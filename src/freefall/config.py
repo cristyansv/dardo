@@ -256,6 +256,10 @@ class Config:
     # Spoken language as an ISO 639-1 code ("es", "fr", "pt-BR" -> "pt"); ""
     # = detect. Sent to the transcription call and named in the planner prompt.
     stt_language: str = ""
+    # Local change (not upstream): the speech model on this computer to use
+    # when `stt` cannot run (push to talk) and for Live with Claude Code, e.g.
+    # "cohere:transcribe-2-nano". "" = the first one downloaded (parakeet:v3).
+    local_stt: str = ""
     partial_every_s: float = 1.0
     # Start transcribing in the pause before push to talk is released (or the
     # VAD closes an utterance), so the transcript is ready sooner

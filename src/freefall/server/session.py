@@ -623,7 +623,9 @@ class Session:
         except AudioTooLong:
             raise
         except Exception as exc:
-            spec = local_speech.downloaded(exclude=self.cfg.stt)
+            spec = local_speech.preferred(getattr(self.cfg, "local_stt", ""), exclude=self.cfg.stt) or local_speech.downloaded(
+                exclude=self.cfg.stt
+            )
             if spec is None:
                 raise
             log(

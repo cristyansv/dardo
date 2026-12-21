@@ -68,6 +68,11 @@ class LocalModel:
     languages: tuple[str, ...] = ()  # must be told the language, one of these; () detects it
 
 
+# Local change (not upstream): Cohere Transcribe 2 Nano, as upstream proposal
+# #1134 adds it. Last in the list, so nothing chooses it by itself: it is used
+# when `local_stt` names it (config.py).
+COHERE_LANGUAGES = ("es", "en", "fr", "de", "it", "pt", "nl", "pl", "el", "ar", "ja", "ko", "zh", "vi")
+
 MODELS = {
     "parakeet:v3": LocalModel(
         "parakeet-tdt-0.6b-v3-int8",
@@ -166,6 +171,25 @@ MODELS = {
         "whisper",
         "quantized",
     ),
+    "cohere:transcribe-2-nano": LocalModel(
+        "cohere-transcribe-2.0-nano-onnx",
+        "melser/cohere-transcribe-2.0-nano-onnx",
+        "8b08c53298bcb9277bd25bdc16f86126a27a9449",
+        {
+            "frontend.f32": ("frontend.f32", 133184, "9146ac7cbdcc9daa9d28e4ef7ee9959b44a6990a30e8af2698ead4ab49176f9f"),
+            "tokenizer.json": ("tokenizer.json", 1816684, "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5"),
+            "cache_init/model.onnx": ("cache_init/model.onnx", 13286, "32736cb129c7929aa5b2e37ae864981eff86832c7e66c1f39ed1c873d48e0f15"),
+            "cache_init/model.onnx.data": ("cache_init/model.onnx.data", 5734400, "d9b3bc0ec71c2166733d0c6bf0bd11cdbf305ea2d50c0f1c997e2ae6b8d1a438"),
+            "decoder/model.onnx": ("decoder/model.onnx", 81613, "217598cecc5bd27cfea934d73c6985d8e603d95500629db2e4116bbcd30f8ca4"),
+            "decoder/model.onnx.data": ("decoder/model.onnx.data", 103862272, "d920308c540eda9bbd5b704ceb0abfc4bc89c8621c86903418baf24c3a786369"),
+            "encoder/model.onnx": ("encoder/model.onnx", 525638, "843be8dcae072d316b6f6bbe3fe2f11ecf5c61db4d467d23479d3a155478d364"),
+            "encoder/model.onnx.data": ("encoder/model.onnx.data", 369399808, "8447360f0ff3d0996b83f4864ff0e4a01649c5e06225a7fa4a8b222d72f22870"),
+            "manifest.json": ("manifest.json", 19392, "fe3f063d2258a27134566fab12b2c003671ca0dec66fd292781956a0c2a1b14e"),
+        },
+        "cohere-transcribe-2",
+        "int4",
+        COHERE_LANGUAGES,
+    ),
 }
 DEFAULT = "parakeet:v3"
 
@@ -220,6 +244,12 @@ def problem(spec: str) -> str | None:
     return None
 
 
+def preferred(spec: str, exclude: str = "") -> str | None:
+    """`spec` (config `local_stt`, a local change) when it is a speech model on
+    this computer that can run now, other than `exclude`; else None."""
+    return spec if spec in MODELS and spec != exclude and problem(spec) is None else None
+
+
 def downloaded(exclude: str = "") -> str | None:
     """A speech model on this computer that can run now, other than `exclude`:
     push to talk's fallback when the configured speech-to-text cannot work."""
@@ -258,6 +288,7 @@ def install(
     try:
         for name, (remote, size, sha) in model.files.items():
             target = folder / name
+            target.parent.mkdir(parents=True, exist_ok=True)  # Cohere's graphs sit in subfolders
 
             # The helper runs within this iteration with these file values.
             def save(chunks: Iterable[bytes], target=target, size=size, sha=sha, done=done) -> bool:
@@ -349,6 +380,12 @@ class Model:
         opts.log_severity_level = 3
         self.np, self.spec = np, spec
         self.options = {"language": language(m.languages)} if m.languages else {}
+        self.cohere = None
+        if m.kind == "cohere-transcribe-2":  # local change: its own decoder (audio/cohere.py)
+            from .cohere import CohereTranscribe
+
+            self.cohere = CohereTranscribe(model_dir(spec), opts)
+            return
         self.asr = onnx_asr.load_model(
             m.kind, str(model_dir(spec)), quantization=m.variant, sess_options=opts, providers=["CPUExecutionProvider"]
         )
@@ -363,6 +400,8 @@ class Model:
             return ""
         # The loaded model is shared. Override its default only for this utterance.
         options = {"language": language_hint} if language_hint in MODELS[self.spec].languages else self.options
+        if self.cohere is not None:
+            return self.cohere.recognize(wave, options.get("language", ""))
         return str(self.asr.recognize(wave, sample_rate=RATE, **options)).strip()
 
 
