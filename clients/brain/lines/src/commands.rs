@@ -38,6 +38,13 @@ pub const VERB_ALIASES: &[(&str, &str)] = &[
     ("write", "type"),
 ];
 pub const ELEMENT_VERBS: &[&str] = &["el_press", "el_type", "el_focus"];
+const MUTATING: &[&str] = &["click", "double", "drag", "type", "press", "hold", "scroll", "open", "copy"];
+const SHOW_VERBS: &[&str] = &["point_at", "el_point"];
+const GUIDE_VERBS: &[&str] = &["say", "done", "note", "task", "wait", "inspect"];
+/// Mouse drawing in one turn: strokes (a `drag`, or a `hold mouse` path), and
+/// `move` points while the button is down.
+pub const MAX_STROKES_PER_TURN: usize = 6;
+pub const MAX_STROKE_POINTS: usize = 40;
 pub const POINTER: &[&str] = &["move", "click", "double", "drag", "scroll", "inspect"];
 pub const RECT_VERBS: &[&str] = &["inspect", "highlight", "copy"];
 pub const STRING_VERBS: &[&str] = &["type", "say", "done", "note", "point", "open"];
@@ -109,6 +116,71 @@ impl Command {
 
     pub fn int(&self, k: &str) -> i64 {
         self.args.get(k).and_then(Value::as_i64).unwrap_or(0)
+    }
+
+    fn str(&self, k: &str) -> &str {
+        self.args.get(k).and_then(Value::as_str).unwrap_or("")
+    }
+
+    /// The words of `type`, `say`, `done`, `note`, `open`, `answer`...
+    pub fn text(&self) -> &str {
+        self.str("text")
+    }
+
+    /// The key of `hold` and `release`: a key name, `mouse` or `all`.
+    pub fn key(&self) -> &str {
+        self.str("key")
+    }
+
+    /// The keys of `press`.
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        self.args.get("keys").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str)
+    }
+
+    /// The table element an element line names.
+    pub fn element(&self) -> Option<&Value> {
+        self.args.get("element").filter(|v| v.is_object())
+    }
+
+    /// `X Y`, when the line has one; where a `drag` starts.
+    pub fn point(&self) -> Option<(i64, i64)> {
+        let (x, y) = if self.verb == "drag" { ("x1", "y1") } else { ("x", "y") };
+        Some((self.args.get(x)?.as_i64()?, self.args.get(y)?.as_i64()?))
+    }
+
+    /// Where the pointer is after the line.
+    pub fn end_point(&self) -> Option<(i64, i64)> {
+        if self.verb == "drag" { Some((self.int("x2"), self.int("y2"))) } else { self.point() }
+    }
+
+    pub fn holds_mouse(&self) -> bool {
+        self.verb == "hold" && self.key() == "mouse"
+    }
+
+    /// The line changes something in an app: it posts input, opens or copies.
+    pub fn is_mutating(&self) -> bool {
+        MUTATING.contains(&self.verb.as_str()) || ELEMENT_VERBS.contains(&self.verb.as_str())
+    }
+
+    /// The line only draws or points on the client's overlay.
+    pub fn only_shows(&self) -> bool {
+        SHOW_VERBS.contains(&self.verb.as_str()) || self.draws()
+    }
+
+    pub fn draws(&self) -> bool {
+        draw::is_any_draw_verb(&self.verb)
+    }
+
+    /// Guide mode lets the line through. A verb added later is refused until
+    /// it is listed here.
+    pub fn fits_guide(&self) -> bool {
+        GUIDE_VERBS.contains(&self.verb.as_str()) || self.only_shows()
+    }
+
+    /// The client resolves `#N` in its own table, acting or not.
+    pub fn refers_to_element(&self) -> bool {
+        let v = self.verb.as_str();
+        ELEMENT_VERBS.contains(&v) || v == "el_point" || (v.starts_with("el_") && self.draws())
     }
 }
 

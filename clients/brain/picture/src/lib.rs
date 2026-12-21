@@ -1,0 +1,303 @@
+//! Reading, cutting and writing screenshots.
+
+use std::fmt;
+
+use jpeg_encoder::{ColorType, Encoder};
+use zune_jpeg::JpegDecoder;
+use zune_jpeg::zune_core::bytestream::ZCursor;
+
+const RGB: usize = 3;
+
+/// An RGB image, 8 bits per channel, rows from the top.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub width: usize,
+    pub height: usize,
+    pub rgb: Vec<u8>,
+}
+
+/// A rectangle in pixels, the right and bottom edges left out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Area {
+    pub left: usize,
+    pub top: usize,
+    pub right: usize,
+    pub bottom: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BadPicture(String);
+
+impl fmt::Display for BadPicture {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "the image cannot be read: {}", self.0)
+    }
+}
+
+impl std::error::Error for BadPicture {}
+
+impl Area {
+    /// `X Y W H` cut to an image of this size; `None` when nothing is left.
+    pub fn within(x: i64, y: i64, w: i64, h: i64, width: usize, height: usize) -> Option<Area> {
+        let clip = |v: i64, max: usize| usize::try_from(v.max(0)).unwrap_or(0).min(max);
+        let area = Area {
+            left: clip(x, width),
+            top: clip(y, height),
+            right: clip(x.saturating_add(w), width),
+            bottom: clip(y.saturating_add(h), height),
+        };
+        (area.right > area.left && area.bottom > area.top).then_some(area)
+    }
+
+    pub fn width(&self) -> usize {
+        self.right - self.left
+    }
+
+    pub fn height(&self) -> usize {
+        self.bottom - self.top
+    }
+}
+
+impl Picture {
+    pub fn from_jpeg(jpeg: &[u8]) -> Result<Picture, BadPicture> {
+        let mut decoder = JpegDecoder::new(ZCursor::new(jpeg));
+        let rgb = decoder.decode().map_err(|e| BadPicture(e.to_string()))?;
+        let (width, height) = decoder
+            .dimensions()
+            .ok_or_else(|| BadPicture("it has no size".into()))?;
+        if rgb.len() != width * height * RGB {
+            return Err(BadPicture("it is not a color image".into()));
+        }
+        Ok(Picture { width, height, rgb })
+    }
+
+    fn row(&self, area: Area, y: usize) -> &[u8] {
+        let start = (y * self.width + area.left) * RGB;
+        &self.rgb[start..start + area.width() * RGB]
+    }
+
+    pub fn crop(&self, area: Area) -> Picture {
+        let rgb = (area.top..area.bottom)
+            .flat_map(|y| self.row(area, y))
+            .copied()
+            .collect();
+        Picture {
+            width: area.width(),
+            height: area.height(),
+            rgb,
+        }
+    }
+
+    /// The same pixels in both pictures.
+    pub fn same_in(&self, other: &Picture, area: Area) -> bool {
+        (area.top..area.bottom).all(|y| self.row(area, y) == other.row(area, y))
+    }
+
+    /// Bigger, for a model to read small text. `scale` is at least 1.
+    pub fn enlarged(&self, scale: f64) -> Picture {
+        let size = |n: usize| ((n as f64 * scale) as usize).max(1);
+        let (width, height) = (size(self.width), size(self.height));
+        let (columns, rows) = (Taps::new(self.width, width), Taps::new(self.height, height));
+        let mut wide = Vec::with_capacity(width * self.height * RGB);
+        for row in self.rgb.chunks_exact(self.width * RGB) {
+            for x in 0..width {
+                wide.extend((0..RGB).map(|c| columns.sum(x, |i| row[i * RGB + c].into())));
+            }
+        }
+        let mut rgb = Vec::with_capacity(width * height * RGB);
+        for y in 0..height {
+            rgb.extend((0..width * RGB).map(|i| rows.sum(y, |row| wide[row * width * RGB + i]).round() as u8));
+        }
+        Picture { width, height, rgb }
+    }
+
+    pub fn to_jpeg(&self, quality: u8) -> Vec<u8> {
+        let mut out = vec![];
+        let (width, height) = self.size_u16();
+        Encoder::new(&mut out, quality)
+            .encode(&self.rgb, width, height, ColorType::Rgb)
+            .expect("the size matches the pixels and memory never fails to write");
+        out
+    }
+
+    fn size_u16(&self) -> (u16, u16) {
+        let side = |n: usize| u16::try_from(n).expect("a screenshot side fits a JPEG");
+        (side(self.width), side(self.height))
+    }
+
+    pub fn to_png(&self) -> Vec<u8> {
+        let mut out = vec![];
+        let mut encoder = png::Encoder::new(&mut out, self.width as u32, self.height as u32);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let write = |e: png::Encoder<_>| e.write_header()?.write_image_data(&self.rgb);
+        write(encoder).expect("the size matches the pixels and memory never fails to write");
+        out
+    }
+}
+
+/// Bicubic interpolation (a = -0.5) along one side: for each new pixel, the
+/// four old ones around it and their weights.
+struct Taps(Vec<[(usize, f64); 4]>);
+
+impl Taps {
+    fn new(old: usize, new: usize) -> Taps {
+        let scale = old as f64 / new as f64;
+        let taps = (0..new).map(|i| {
+            let at = (i as f64 + 0.5) * scale - 0.5;
+            let first = at.floor() - 1.0;
+            std::array::from_fn(|k| {
+                let from = first + k as f64;
+                (from.clamp(0.0, old as f64 - 1.0) as usize, bicubic(at - from))
+            })
+        });
+        Taps(taps.collect())
+    }
+
+    fn sum(&self, i: usize, value: impl Fn(usize) -> f64) -> f64 {
+        self.0[i]
+            .iter()
+            .map(|&(from, weight)| value(from) * weight)
+            .sum::<f64>()
+            .clamp(0.0, 255.0)
+    }
+}
+
+fn bicubic(distance: f64) -> f64 {
+    let d = distance.abs();
+    if d < 1.0 {
+        (1.5 * d - 2.5) * d * d + 1.0
+    } else if d < 2.0 {
+        ((-0.5 * d + 2.5) * d - 4.0) * d + 2.0
+    } else {
+        0.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Gray by default, white inside `area`.
+    fn picture(width: usize, height: usize, area: Option<Area>) -> Picture {
+        let white = |x, y| area.is_some_and(|a| (a.left..a.right).contains(&x) && (a.top..a.bottom).contains(&y));
+        let pixels = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+        let rgb = pixels
+            .flat_map(|(x, y)| [if white(x, y) { 255 } else { 90 }; RGB])
+            .collect();
+        Picture { width, height, rgb }
+    }
+
+    #[test]
+    fn an_area_is_cut_to_the_picture() {
+        let area = |x, y, w, h| Area::within(x, y, w, h, 100, 50);
+        assert_eq!(
+            area(-5, 40, 20, 20),
+            Some(Area {
+                left: 0,
+                top: 40,
+                right: 15,
+                bottom: 50
+            })
+        );
+        assert_eq!(area(i64::MAX, 0, i64::MAX, 1), None);
+        assert_eq!(
+            (area(100, 0, 5, 5), area(5, 5, 0, 5), area(-9, 0, 5, 5)),
+            (None, None, None)
+        );
+    }
+
+    #[test]
+    fn a_crop_survives_a_jpeg() {
+        let spot = Area {
+            left: 16,
+            top: 8,
+            right: 48,
+            bottom: 40,
+        };
+        let read = Picture::from_jpeg(&picture(64, 48, Some(spot)).to_jpeg(95)).unwrap();
+        let crop = read.crop(Area {
+            left: 20,
+            top: 12,
+            right: 40,
+            bottom: 30,
+        });
+        assert_eq!((crop.width, crop.height, crop.rgb.len()), (20, 18, 20 * 18 * 3));
+        assert!(crop.rgb.iter().all(|&v| v > 245), "{:?}", &crop.rgb[..9]);
+        assert!(Picture::from_jpeg(b"not a jpeg").is_err());
+    }
+
+    #[test]
+    fn compares_only_the_area() {
+        let plain = picture(40, 40, None);
+        let spot = picture(
+            40,
+            40,
+            Some(Area {
+                left: 30,
+                top: 30,
+                right: 31,
+                bottom: 31,
+            }),
+        );
+        assert!(plain.same_in(
+            &spot,
+            Area {
+                left: 0,
+                top: 0,
+                right: 30,
+                bottom: 40
+            }
+        ));
+        assert!(!plain.same_in(
+            &spot,
+            Area {
+                left: 0,
+                top: 0,
+                right: 31,
+                bottom: 40
+            }
+        ));
+    }
+
+    #[test]
+    fn enlarging_keeps_flat_areas_flat_and_edges_in_place() {
+        let half = picture(
+            10,
+            4,
+            Some(Area {
+                left: 5,
+                top: 0,
+                right: 10,
+                bottom: 4,
+            }),
+        )
+        .enlarged(4.0);
+        assert_eq!((half.width, half.height), (40, 16));
+        let row: Vec<u8> = half.rgb.chunks(3).take(40).map(|p| p[0]).collect();
+        assert!(
+            row[..12].iter().all(|&v| v == 90) && row[28..].iter().all(|&v| v == 255),
+            "{row:?}"
+        );
+        assert!(row[19] < 172 && row[20] > 172, "{row:?}");
+    }
+
+    #[test]
+    fn a_png_keeps_every_pixel() {
+        let picture = picture(
+            7,
+            5,
+            Some(Area {
+                left: 1,
+                top: 1,
+                right: 3,
+                bottom: 2,
+            }),
+        );
+        let png = picture.to_png();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap();
+        let mut back = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut back).unwrap();
+        assert_eq!(back, picture.rgb);
+    }
+}

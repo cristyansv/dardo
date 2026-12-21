@@ -183,7 +183,7 @@ pub struct ClientState {
     pub frames_held_since: Option<f64>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct FrameMeta {
     pub seq: u64,
