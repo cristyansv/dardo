@@ -40,6 +40,9 @@ LIVE_VENDORS = {
     "qwen-omni": "qwen",
     "dashscope": "qwen",
     "fake": "fake",
+    # Local change (not upstream): speech recognized on this computer, the
+    # user's own Claude Code CLI as the model (live/claude_code.py).
+    "claude-code": "claude_code",
 }
 
 

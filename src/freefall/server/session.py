@@ -1428,16 +1428,23 @@ class Session:
         if provider is not None and not isinstance(provider, str):
             raise ValueError("invalid live provider")
         spec = provider or cfg.live_provider
+        # Local change (not upstream): Live through the user's own Claude Code
+        # CLI (live/claude_code.py) is a choice the app cannot name, so the
+        # brain's config makes it, and it wins over the model the app asked
+        # for. Voice is recognized on this computer and never streamed.
+        on_this_computer = split_spec(cfg.live_provider)[0] == "claude-code"
+        if on_this_computer:
+            spec = cfg.live_provider
         # The app that started the brain sends the user's Live choice; any
         # other client picks only what the brain's config allows (#957/#958).
-        if provider and not self.owner:
+        elif provider and not self.owner:
             try:
                 spec = egress.check("live provider", provider, cfg)
             except ValueError as exc:
                 log(f"refused live.start: {exc}")
                 await self.emit("live.state", on=False, provider=redact(provider[:256]), error=str(exc))
                 raise LiveStartError(str(exc)) from None
-        if voice_stays_local(cfg) and split_spec(spec)[0] != "fake":
+        if voice_stays_local(cfg) and split_spec(spec)[0] != "fake" and not on_this_computer:
             # Live streams the microphone to its model; "voice stays on this
             # Mac" (stt = whisper-local) rules that out, so refuse in code.
             # A speech model the brain runs itself does too, with that switch
@@ -1467,9 +1474,12 @@ class Session:
             try:
                 backend = make_backend(candidate, cfg, silence_ms=cfg.live_silence_ms)
                 grounder = None
-                if cfg.grounder:
+                # With Claude Code as the Live model, the same model finds what
+                # the accessibility tree cannot: no screenshot goes to another company.
+                grounder_spec = candidate if on_this_computer else cfg.grounder
+                if grounder_spec:
                     try:
-                        grounder = ProviderGrounder(cfg.grounder, cfg)
+                        grounder = ProviderGrounder(grounder_spec, cfg)
                     except Exception:
                         grounder = None
                 ax = self.ax_query if "ax.query" in self.capabilities else None
