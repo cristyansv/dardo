@@ -9,7 +9,6 @@ publish.workspace = true
 
 [dependencies]
 async-stream.workspace = true
-base64.workspace = true
 freefall-http.workspace = true
 freefall-kernel.workspace = true
 freefall-lines.workspace = true

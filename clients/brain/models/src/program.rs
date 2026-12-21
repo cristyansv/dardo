@@ -372,7 +372,8 @@ mod tests {
             .unwrap();
         let output = tool.run(&[], Duration::from_secs(10)).await.unwrap();
         let text = String::from_utf8(output.stdout).unwrap();
-        for kept_from_it in [secret, "/evil", "open-to-all"] {
+        // Cargo's variables stand for whatever the brain itself was started with.
+        for kept_from_it in [secret, "/evil", "open-to-all", "CARGO_"] {
             assert!(!text.contains(kept_from_it), "{text}");
         }
         let path = format!("PATH={}/bin:", home.path().display());

@@ -6,6 +6,7 @@
 mod client;
 mod error;
 mod events;
+pub mod image;
 #[cfg(feature = "testing")]
 pub mod testing;
 

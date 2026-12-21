@@ -449,6 +449,7 @@ mod tests {
             ("scroll", json!({"magnitude": "far"}), "; invalid scroll magnitude"),
             ("type", json!({"text": ""}), "; empty type text"),
             ("wait", json!({"seconds": true}), "; invalid seconds"),
+            ("mouse_up", json!({"x": 5}), "; missing or invalid x/y"),
         ] {
             assert_eq!(
                 lines(action, args),

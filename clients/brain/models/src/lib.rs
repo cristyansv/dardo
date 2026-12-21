@@ -11,7 +11,6 @@ mod endpoint;
 mod fake;
 pub mod first_model;
 mod gemini;
-mod image;
 mod json;
 mod make;
 mod openai_compatible;

@@ -79,6 +79,7 @@ mod tests {
     use crate::testing::{Stub, stand_still};
     use futures_util::{FutureExt, StreamExt, TryStreamExt};
     use serde_json::{Value, json};
+    use tokio::time::Instant;
 
     const ANSWER: &str = "start; say \"$n\"; stop; result";
     /// Its first reply goes on until it is interrupted.
@@ -104,10 +105,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn starts_with_what_it_was_given() {
+        let stub = Stub::claude("");
+        let mut kept = KeptClaude::new(ClaudeCode::new(&stub.env()), "", Some("low"), "SYS", 9);
+        assert_eq!(kept.name(), "claude-code:claude-sonnet-5-5");
+        assert_eq!(kept.ready().await, Ok(true));
+        let args = stub.wait_seen("args", 20).await.join(" ");
+        let given = "--model claude-sonnet-5-5 --effort low --system-prompt SYS";
+        assert!(args.ends_with(given), "{args}");
+    }
+
+    #[tokio::test]
     async fn one_process_takes_its_share_of_turns() {
         let stub = Stub::claude(ANSWER);
         let mut kept = kept(&stub, 2);
-        assert_eq!(kept.name(), "claude-code:m");
         for (remembers_nothing, expected) in [(true, "1"), (false, "2"), (true, "1")] {
             assert_eq!(kept.ready().await, Ok(remembers_nothing));
             assert_eq!(ask(&mut kept).await.unwrap(), expected);
@@ -182,7 +193,9 @@ mod tests {
             let clock = stand_still();
             ask_and_drop(&mut kept).await;
             drop(clock);
+            let interrupted = Instant::now();
             assert_eq!(kept.ready().await, Ok(true), "{turn}");
+            assert!(interrupted.elapsed().as_secs() <= 2, "{turn}");
             stub.wait_gone(0).await;
             let _clock = stand_still();
             ask_and_drop(&mut kept).await;

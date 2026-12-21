@@ -171,7 +171,6 @@ fn lines(arguments: &Value) -> Vec<String> {
     };
     let lines = items
         .iter()
-        .take(MAX_LINES)
         .filter_map(Value::as_str)
         .flat_map(|text| text.split(['\r', '\n']));
     lines

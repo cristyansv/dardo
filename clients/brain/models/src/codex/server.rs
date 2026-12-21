@@ -303,3 +303,26 @@ async fn last_lines(errors: ChildStderr) -> String {
     }
     Vec::from(last).join(" | ")
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::testing::{Stub, until};
+
+    #[tokio::test(flavor = "local")]
+    async fn nobody_waits_for_one_that_stopped() {
+        let stub = Stub::codex("");
+        stub.set("exit 1");
+        let codex = super::super::find(&stub.env(), "").unwrap();
+        let launch = Launch {
+            args: vec!["app-server".into()],
+            servers_off: vec![],
+        };
+        let server = Server::start(&codex, &launch, &stub.env().home()).unwrap();
+        until("it stops", || server.inbox.stopped.get().is_some()).await;
+        assert!(server.listen("thr_1").recv().await.is_none());
+        let error = server.request("thread/start", &json!({})).await.unwrap_err();
+        assert_eq!(error.to_string(), "the Codex CLI stopped");
+        assert!(!server.is_running(&codex, &launch));
+    }
+}

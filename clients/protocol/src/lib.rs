@@ -8,6 +8,7 @@
 //! every field of every client-to-brain payload.
 
 pub mod brain;
+pub mod owner;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -346,12 +347,15 @@ pub struct SessionCreated {
     /// the brain holds no token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_proof: Option<String>,
+    /// The brain takes this client's routines (`routines.set`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routines: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct LabelUpdated {
     pub label: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
 }
 
@@ -359,7 +363,7 @@ pub struct LabelUpdated {
 pub struct Target {
     pub x: f64,
     pub y: f64,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display: Option<u32>,
 }
 
@@ -373,16 +377,33 @@ pub struct ElementRef {
 pub struct WireCommand {
     pub cmd_id: String,
     pub line: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seq: Option<u32>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame_seq: Option<u32>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<Mode>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<Target>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub element: Option<ElementRef>,
+    /// Set accessibility focus on the element or refuse the line
+    /// (`ax_focus_failed`): no click or keys at its centre instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ax_only: Option<bool>,
+    /// What a `copy` puts on the clipboard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<WireImage>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct WireImage {
+    /// In base64.
+    pub png: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -428,6 +449,23 @@ pub struct TaskUpdated {
     pub task_id: Value,
     pub state: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<Vec<String>>,
+    /// The steps of a finished task, for the user to look at and save.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routine: Option<brain::RoutinePlan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
+}
+
+/// Who asked for a task.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Origin {
+    /// Typed, spoken or started again in the app.
+    User,
+    /// Written by a model or another program.
+    Model,
 }
 
 /// A decoded brain event. Events this skeleton does not act on stay `Other`.

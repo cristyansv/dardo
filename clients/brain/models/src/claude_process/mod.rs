@@ -177,13 +177,15 @@ impl ClaudeProcess {
                 match &event {
                     Event::Other => {}
                     Event::Started => self.state = State::Answering,
-                    // Of the turn before, which was over with its answer.
+                    // It closes the turn before, which was left at the end of
+                    // its answer.
                     Event::Over(_) if self.turns > 0 => continue,
                     Event::Over(Err(error)) => return Err(error.clone()),
                     _ if self.turns == 0 => {
                         let why = "Claude Code did not report how it started; refusing to plan";
                         return Err(ModelError::other(why));
                     }
+                    // It said in an earlier turn how it started.
                     _ => self.state = State::Answering,
                 }
             }
@@ -333,12 +335,13 @@ mod tests {
     async fn says_why_there_is_no_answer() {
         let signed_out =
             "Claude Code is not signed in. Run `claude` once in Terminal and sign in with your Claude account.";
+        let (long, cut) = ("x".repeat(400), "x".repeat(300));
         for (turn, expected) in [
             (r#"start; fail '"result":"Not logged in"'"#, signed_out),
             (r#"fail '"result":"Invalid API key. Please run /login"'"#, signed_out),
             ("start; echo 'Please run /login' >&2; exit 1", signed_out),
             (
-                r#"start; fail '"result":"You have hit your limit"'"#,
+                r#"start; fail '"subtype":"success","result":"You have hit your limit"'"#,
                 "Claude Code error: You have hit your limit",
             ),
             (
@@ -349,6 +352,14 @@ mod tests {
             (
                 "echo ' no such model ' >&2; exit 1",
                 "Claude Code ended without an answer: no such model",
+            ),
+            (
+                &format!("start; fail '\"result\":\"{long}\"'"),
+                &format!("Claude Code error: {cut}"),
+            ),
+            (
+                &format!("echo {long} >&2; exit 1"),
+                &format!("Claude Code ended without an answer: {cut}"),
             ),
         ] {
             assert_eq!(error(turn).await, expected, "{turn}");

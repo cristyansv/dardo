@@ -41,7 +41,8 @@ const OFFLINE_SPEECH: [&str; 3] = ["fake", "off", "whisper-local"];
 pub const ON_DEVICE_SPEECH: [&str; 4] = ["parakeet", "canary", "cohere", "whisper"];
 /// Servers the user runs: local when their address is this computer's.
 const SELF_HOSTED: [&str; 5] = ["openai-compatible", "ollama", "lmstudio", "vllm", "nemotron"];
-const NEMOTRON_DEFAULT_URL: &str = "http://127.0.0.1:8000/v1";
+/// Where the Nemotron server listens when the settings do not say.
+pub const NEMOTRON_DEFAULT_URL: &str = "http://127.0.0.1:8000/v1";
 /// Vendors that hand the request to another company, named in the model id.
 const ROUTERS: [&str; 2] = ["openrouter", "vercel"];
 const MAX_SPEC: usize = 256;

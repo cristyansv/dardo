@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 
 use async_stream::try_stream;
 use freefall_http::Http;
+use freefall_http::image::DataUrl;
 use freefall_kernel::config::is_loopback_url;
 use freefall_kernel::model::Space;
 use freefall_kernel::redact::redact_provider_text;
@@ -19,7 +20,6 @@ use serde_json::{Map, Value, json};
 use url::Url;
 
 use crate::endpoint::{Endpoint, bearer, count};
-use crate::image::DataUrl;
 use crate::prompt::with_images;
 
 const OLLAMA_PORT: u16 = 11434;
@@ -310,9 +310,14 @@ mod tests {
                 "lmstudio error: XML syntax error on line 3",
             ),
             (json!("plain words"), "lmstudio error: plain words"),
+            // One of no known shape.
             (
-                json!({"message": "bad key vck_AbCdEf0123456789xyz"}),
+                json!({"message": "bad key q8Zr2Lx9Wm4Tb7Vn3Kc6Yd1"}),
                 "lmstudio error: bad key [redacted]",
+            ),
+            (
+                json!("x ".repeat(200)),
+                &format!("lmstudio error: {}", "x ".repeat(100)),
             ),
         ] {
             let server = StubServer::start([events(&[json!({"error": error})])]);

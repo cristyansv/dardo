@@ -74,6 +74,13 @@ fn decode(jpeg: &[u8], colors: ColorSpace) -> Result<(usize, usize, Vec<u8>), Ba
     Ok((width, height, pixels))
 }
 
+/// The width and the height of a JPEG, without decoding its pixels.
+pub fn jpeg_size(jpeg: &[u8]) -> Result<(usize, usize), BadPicture> {
+    let mut decoder = JpegDecoder::new(ZCursor::new(jpeg));
+    decoder.decode_headers().map_err(|e| BadPicture(e.to_string()))?;
+    decoder.dimensions().ok_or_else(|| BadPicture("it has no size".into()))
+}
+
 /// How bright each pixel is, rows from the top.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gray {
@@ -274,6 +281,14 @@ mod tests {
         assert_eq!((crop.width, crop.height, crop.rgb.len()), (20, 18, 20 * 18 * 3));
         assert!(crop.rgb.iter().all(|&v| v > 245), "{:?}", &crop.rgb[..9]);
         assert!(Picture::from_jpeg(b"not a jpeg").is_err());
+    }
+
+    #[test]
+    fn the_header_is_enough_for_the_size() {
+        let jpeg = picture(64, 48, None).to_jpeg(90);
+        assert_eq!(jpeg_size(&jpeg), Ok((64, 48)));
+        assert_eq!(jpeg_size(&jpeg[..jpeg.len() - 40]), Ok((64, 48)));
+        assert!(jpeg_size(b"not a jpeg").is_err() && jpeg_size(b"").is_err());
     }
 
     #[test]

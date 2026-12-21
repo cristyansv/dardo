@@ -1,13 +1,15 @@
 //! The brain side of the protocol against `protocol/freefall-protocol.v1.json`:
 //! every client-to-brain example decodes through `ClientEvent::decode` (for
-//! each of its events) and round-trips, each received type accepts an object
-//! with every property of its schema (the types reject unknown fields, so a
-//! missing field fails here), and the brain-to-client types do the same.
+//! each of its events) and round-trips, each received type keeps every property
+//! of its schema, and the brain-to-client types do the same.
 
 use std::path::PathBuf;
 
 use freefall_protocol::brain::*;
-use freefall_protocol::{BRAIN_TO_CLIENT, CLIENT_TO_BRAIN};
+use freefall_protocol::{
+    BRAIN_TO_CLIENT, CLIENT_TO_BRAIN, ConfirmRequest, ErrorEvent, LabelUpdated, Say, SessionCreated, TaskUpdated,
+    WireCommand,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -71,6 +73,7 @@ fn full(spec: &Value, schema: &Value) -> Value {
             .unwrap()
             .to_string(),
         _ if s.get("properties").is_some() => "object".into(),
+        _ if s.get("oneOf").is_some() => return full(spec, &s["oneOf"][0]),
         other => panic!("no type in {s} ({other})"),
     };
     match ty.as_str() {
@@ -164,6 +167,7 @@ fn client_payloads_round_trip_with_every_field() {
     check::<SessionCreate>(&s, "SessionCreate");
     check::<Display>(&s, "Display");
     check::<InputTextAppend>(&s, "InputTextAppend");
+    check::<InputAudioEnd>(&s, "InputAudioEnd");
     check::<Empty>(&s, "Empty");
     check::<CommandResults>(&s, "CommandResults");
     check::<CommandResult>(&s, "CommandResult");
@@ -187,6 +191,13 @@ fn client_payloads_round_trip_with_every_field() {
 #[test]
 fn brain_payloads_round_trip_with_every_field() {
     let s = spec();
+    check::<SessionCreated>(&s, "SessionCreated");
+    check::<LabelUpdated>(&s, "LabelUpdated");
+    check::<WireCommand>(&s, "WireCommand");
+    check::<ConfirmRequest>(&s, "ConfirmRequest");
+    check::<Say>(&s, "Say");
+    check::<TaskUpdated>(&s, "TaskUpdated");
+    check::<ErrorEvent>(&s, "Error");
     check::<SafetyEvent>(&s, "SafetyEvent");
     check::<ClockReport>(&s, "ClockReport");
     check::<InkDraw>(&s, "InkDraw");
@@ -196,15 +207,16 @@ fn brain_payloads_round_trip_with_every_field() {
 }
 
 #[test]
-fn unknown_fields_and_wrong_directions_are_refused() {
-    let bad = ClientEvent::decode(
-        "confirm.reply",
-        json!({"confirm_id": "1", "approved": true, "extra": 1}),
-    );
-    assert!(bad.is_err());
+fn a_newer_client_is_understood_and_wrong_directions_are_refused() {
+    let reply = json!({"confirm_id": "1", "approved": true, "extra": 1});
+    assert!(matches!(
+        ClientEvent::decode("confirm.reply", reply),
+        Ok(ClientEvent::ConfirmReply(ConfirmReply { approved: true, .. }))
+    ));
+    assert!(ClientEvent::decode("live.stop", json!({"x": 1})).is_ok());
+    assert!(ClientEvent::decode("confirm.reply", json!({"confirm_id": "1"})).is_err());
     assert!(ClientEvent::decode("say", json!({"text": "hi"})).is_err());
     assert!(ClientEvent::decode("no.such.event", json!({})).is_err());
-    assert!(ClientEvent::decode("live.stop", json!({"x": 1})).is_err());
     let task = ClientEvent::decode("task.finish", json!({"task_id": "7"})).unwrap();
     assert_eq!(
         task,
@@ -232,10 +244,7 @@ fn frames_parse_and_encode() {
             cmd_id: "0001".into(),
             risk: Some(0.1),
             outcome: Some(SafetyOutcome::Allow),
-            reason: None,
-            target: None,
-            frame_seq: None,
-            withdrawn: None,
+            ..SafetyEvent::default()
         },
     )
     .unwrap();

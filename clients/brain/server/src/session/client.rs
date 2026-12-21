@@ -1,0 +1,234 @@
+//! The app at the other end: the lines it runs and the questions it answers.
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use freefall_planner::LineId;
+use freefall_protocol::brain::{AxElement, AxResult, CommandResult, CommandResults, ConfirmReply};
+use freefall_protocol::{AxQuery, Commands, ConfirmRequest, WireCommand, ev};
+
+use super::reported::{Reported, name};
+use super::waiting::Waiting;
+use super::wire::{Label, Wire};
+
+const RUNS_WITHIN: Duration = Duration::from_secs(30);
+/// How long the user may think about a line. No answer is a no.
+const CONFIRMS_WITHIN: Duration = Duration::from_secs(60);
+const LISTS_WITHIN: Duration = Duration::from_secs(2);
+
+pub struct Client {
+    pub wire: Rc<Wire>,
+    pub reported: Reported,
+    /// How many lines began so far. The next one has the next number.
+    lines: Cell<LineId>,
+    questions: Cell<u64>,
+    results: Waiting<CommandResult>,
+    confirms: Waiting<bool>,
+    lists: Waiting<Vec<AxElement>>,
+}
+
+impl Client {
+    pub fn new(wire: Rc<Wire>) -> Client {
+        Client {
+            wire,
+            reported: Reported::default(),
+            lines: Cell::default(),
+            questions: Cell::default(),
+            results: Waiting::default(),
+            confirms: Waiting::default(),
+            lists: Waiting::default(),
+        }
+    }
+
+    pub fn ran(&self, CommandResults { results }: CommandResults) {
+        for result in results {
+            self.results.answer(&result.cmd_id.clone(), result);
+        }
+    }
+
+    pub fn confirmed(&self, ConfirmReply { confirm_id, approved }: ConfirmReply) {
+        self.confirms.answer(&confirm_id, approved);
+    }
+
+    pub fn listed(&self, result: AxResult) {
+        self.lists.answer(&result.query_id, result.elements);
+    }
+
+    pub fn begin_line(&self) -> LineId {
+        self.lines.set(self.lines.get() + 1);
+        self.last_line()
+    }
+
+    pub fn last_line(&self) -> LineId {
+        self.lines.get()
+    }
+
+    /// Have the app run a line. It is on its way when this returns; the
+    /// answer is what the app says about it, or why it did not run.
+    pub fn run(&self, cmd: WireCommand) -> impl Future<Output = Result<CommandResult, String>> {
+        let answer = self.results.listen(&cmd.cmd_id);
+        let cmds = Commands {
+            cmds: vec![cmd],
+            frame_seq: None,
+        };
+        self.wire.tell(ev::COMMANDS, &cmds);
+        async move {
+            match answer.within(RUNS_WITHIN).await {
+                Some(result) if result.ok => Ok(result),
+                Some(CommandResult { error: Some(why), .. }) if !why.is_empty() => Err(why),
+                _ => Err("no acknowledgement".into()),
+            }
+        }
+    }
+
+    /// Whether the user lets the line run.
+    pub async fn confirm(&self, line: LineId, summary: String) -> bool {
+        let id = self.question("ask");
+        let answer = self.confirms.listen(&id);
+        self.wire.show(Label::Asking);
+        let request = ConfirmRequest {
+            confirm_id: id,
+            cmd_id: Some(name(line)),
+            summary,
+            countdown_s: CONFIRMS_WITHIN.as_secs_f64(),
+        };
+        self.wire.tell(ev::CONFIRM_REQUEST, &request);
+        let approved = answer.within(CONFIRMS_WITHIN).await == Some(true);
+        self.wire.show(Label::Working);
+        approved
+    }
+
+    /// What accessibility lists now, in frame pixels. `None`: no answer.
+    pub async fn elements(&self) -> Option<Vec<AxElement>> {
+        let id = self.question("ax");
+        let answer = self.lists.listen(&id);
+        let query = AxQuery {
+            query_id: id,
+            app: None,
+        };
+        self.wire.tell(ev::AX_QUERY, &query);
+        answer.within(LISTS_WITHIN).await
+    }
+
+    fn question(&self, kind: &str) -> String {
+        self.questions.set(self.questions.get() + 1);
+        format!("{kind}_{}", self.questions.get())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use freefall_kernel::SessionClock;
+    use futures_util::FutureExt;
+    use futures_util::future::join;
+    use serde_json::{Value, json};
+    use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+    use tokio::time::Instant;
+
+    use super::*;
+
+    fn client() -> (Client, UnboundedReceiver<String>) {
+        let (out, app) = unbounded_channel();
+        let wire = Wire::new("s".into(), SessionClock::start(), out);
+        (Client::new(Rc::new(wire)), app)
+    }
+
+    fn next(app: &mut UnboundedReceiver<String>) -> (String, Value) {
+        let event: Value = serde_json::from_str(&app.try_recv().unwrap()).unwrap();
+        (event["type"].as_str().unwrap().into(), event["data"].clone())
+    }
+
+    fn line(id: LineId) -> WireCommand {
+        serde_json::from_value(json!({"cmd_id": name(id), "line": "press tab"})).unwrap()
+    }
+
+    fn results(results: Value) -> CommandResults {
+        serde_json::from_value(json!({ "results": results })).unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_line_ends_with_what_the_app_says_about_it() {
+        let (client, mut app) = client();
+        assert_eq!(
+            (client.begin_line(), client.begin_line(), client.last_line()),
+            (1, 2, 2)
+        );
+        let done = client.run(line(2));
+        let (event, data) = next(&mut app);
+        assert_eq!(
+            (event.as_str(), &data["cmds"][0]["line"]),
+            ("computer.commands", &json!("press tab"))
+        );
+        client.ran(results(json!([
+            {"cmd_id": name(1), "ok": false, "at": 1.0},
+            {"cmd_id": name(2), "ok": true, "at": 2.0},
+        ])));
+        assert_eq!(done.await.unwrap().at, 2.0);
+        for (answer, why) in [
+            (
+                json!([{"cmd_id": name(2), "ok": false, "at": 1.0, "error": "stale_target"}]),
+                "stale_target",
+            ),
+            (
+                json!([{"cmd_id": name(2), "ok": false, "at": 1.0, "error": ""}]),
+                "no acknowledgement",
+            ),
+            (json!([]), "no acknowledgement"),
+        ] {
+            let done = client.run(line(2));
+            client.ran(results(answer));
+            assert_eq!(done.await, Err(why.into()));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_a_yes_is_a_yes() {
+        let (client, mut app) = client();
+        for approved in [true, false] {
+            let (answer, ()) = join(client.confirm(7, "press cmd+q".into()), async {
+                assert_eq!(next(&mut app).1["label"], "Waiting for you");
+                let (event, request) = next(&mut app);
+                assert_eq!(
+                    (event.as_str(), &request["summary"]),
+                    ("confirm.request", &json!("press cmd+q"))
+                );
+                assert_eq!(
+                    (&request["cmd_id"], &request["countdown_s"]),
+                    (&json!(name(7)), &json!(60.0))
+                );
+                let confirm_id = request["confirm_id"].as_str().unwrap().into();
+                client.confirmed(ConfirmReply { confirm_id, approved });
+            })
+            .await;
+            assert_eq!(answer, approved);
+            assert_eq!(next(&mut app).1["label"], "Working");
+        }
+        let start = Instant::now();
+        assert!(!client.confirm(8, "press cmd+q".into()).await);
+        assert_eq!(start.elapsed(), CONFIRMS_WITHIN);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn asks_accessibility_and_does_not_wait_for_long() {
+        let (client, mut app) = client();
+        let (found, ()) = join(client.elements(), async {
+            let (event, query) = next(&mut app);
+            assert_eq!(event, "ax.query");
+            let button = json!({"role": "AXButton", "x": 1, "y": 2, "w": 3, "h": 4});
+            let result = json!({"query_id": query["query_id"], "elements": [button]});
+            client.listed(serde_json::from_value(result).unwrap());
+        })
+        .await;
+        assert_eq!(found.unwrap()[0].role, "AXButton");
+        assert_eq!(client.elements().await, None);
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_comes_too_late_is_nobodys() {
+        let (client, _app) = client();
+        assert!(client.run(line(1)).now_or_never().is_none());
+        client.ran(results(json!([{"cmd_id": name(1), "ok": true, "at": 1.0}])));
+        assert!(client.run(line(2)).now_or_never().is_none());
+    }
+}

@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use async_stream::try_stream;
+use freefall_http::image::DataUrl;
 use freefall_http::{Http, error_text};
 use freefall_kernel::{Delta, Frame, Model, ModelError, Role, Turn};
 use freefall_pycompat::text::prefix;
@@ -11,7 +12,6 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::endpoint::{Endpoint, bearer, count};
-use crate::image::DataUrl;
 use crate::prompt::with_images;
 
 const MAX_ERROR: usize = 200;

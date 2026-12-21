@@ -665,7 +665,6 @@ name = "freefall-client-core"
 version = "0.3.0"
 dependencies = [
  "freefall-protocol",
- "getrandom 0.4.4",
  "serde",
  "serde_json",
  "tungstenite",
@@ -706,6 +705,7 @@ name = "freefall-http"
 version = "0.3.0"
 dependencies = [
  "async-stream",
+ "base64",
  "freefall-http",
  "freefall-kernel",
  "futures-util",
@@ -775,7 +775,6 @@ name = "freefall-models"
 version = "0.3.0"
 dependencies = [
  "async-stream",
- "base64",
  "freefall-http",
  "freefall-kernel",
  "freefall-lines",
@@ -819,8 +818,10 @@ dependencies = [
 name = "freefall-protocol"
 version = "0.3.0"
 dependencies = [
+ "getrandom 0.4.4",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -830,6 +831,28 @@ dependencies = [
  "fancy-regex",
  "icu_normalizer",
  "serde_json",
+]
+
+[[package]]
+name = "freefall-server"
+version = "0.3.0"
+dependencies = [
+ "base64",
+ "freefall-gate",
+ "freefall-kernel",
+ "freefall-lines",
+ "freefall-live",
+ "freefall-picture",
+ "freefall-planner",
+ "freefall-protocol",
+ "freefall-pycompat",
+ "freefall-speech",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]
@@ -2504,6 +2527,18 @@ checksum = "c9cc2678c2cdd569ef8215e2afd7954ada2ae20b4fdd2c5fe6139a3b02d105db"
 dependencies = [
  "rustls",
  "tokio",
+]
+
+[[package]]
+name = "tokio-tungstenite"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "17a073bfed563fa236697a068031408a93cd9522e08abf9933ead3e73411bd71"
+dependencies = [
+ "futures-util",
+ "log",
+ "tokio",
+ "tungstenite",
 ]
 
 [[package]]

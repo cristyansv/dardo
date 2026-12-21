@@ -9,7 +9,7 @@ fail() { event '{"type":"result","is_error":true,'"$1"'}'; }
 hear() { IFS= read -r line && printf '%s\n' "$line" >> "$seen/messages"; }
 heard() { event '{"type":"control_response","response":{"subtype":"success"}}'; }
 interrupted() { hear; heard; stop; event '{"type":"user"}'; fail '"subtype":"error_during_execution"'; }
-wait_for() { until [ -e "$seen/$1" ]; do sleep 0.01; done; }
+wait_for() { for _ in $(seq 3000); do [ -e "$seen/$1" ] && return; sleep 0.01; done; }
 n=0
 while hear; do
   case "$line" in *control_request*) heard; continue ;; esac

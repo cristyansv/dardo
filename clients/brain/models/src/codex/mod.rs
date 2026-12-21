@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use async_stream::try_stream;
+use freefall_http::image::DataUrl;
 use freefall_kernel::config::Env;
 use freefall_kernel::model::Place;
 use freefall_kernel::{Delta, Frame, Message, Model, ModelError, Turn};
@@ -29,7 +30,6 @@ use self::launch::Launch;
 use self::problem::Asked;
 use self::server::Server;
 use self::turn::{CodexTurn, MAX_LINES, Said, TOOL};
-use crate::image::DataUrl;
 use crate::program::{CAN_TRUST, Program, Programs};
 use crate::prompt::{said, system, transcript};
 
@@ -222,11 +222,12 @@ fn input<'a>(messages: &[Message], images: &'a [Rc<Frame>]) -> Vec<Input<'a>> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::testing::{Stub, frame, reply_to, text_of};
+    use crate::testing::{Stub, frame, reply_to, stand_still, text_of, until};
     use freefall_kernel::Role::{System, User};
     use freefall_kernel::StreamTiming;
     use futures_util::future::join;
     use futures_util::{FutureExt, StreamExt};
+    use std::time::Duration;
 
     const DONE: &str = r#"lines 7 c1 '["press cmd+t","done \"ok\""]'; chat 'All queued.'; finish"#;
 
@@ -344,6 +345,20 @@ mod tests {
         assert_eq!(stub.seen("pids").len(), 1);
     }
 
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn another_command_line_gets_a_process_of_its_own() {
+        let _clock = stand_still();
+        let stub = Stub::codex(DONE);
+        model(&stub, "").warm().await.unwrap();
+        // Meanwhile the user added an MCP server.
+        stub.set(r#"servers='[{"name":"new-server"}]' page='{"result":{"data":[]}}'"#);
+        assert!(text_of(&model(&stub, ""), &[]).await.contains("done"));
+        assert_eq!(stub.seen("pids").len(), 2);
+        // The first one gets the time to end by itself.
+        stub.wait_seen("ended", 1).await;
+        stub.wait_gone(0).await;
+    }
+
     #[tokio::test(flavor = "local")]
     async fn a_turn_during_the_start_waits_for_it() {
         let stub = Stub::codex(DONE);
@@ -353,18 +368,33 @@ mod tests {
         assert_eq!(stub.seen("pids").len(), 1);
     }
 
-    #[tokio::test(flavor = "local")]
+    #[tokio::test(flavor = "local", start_paused = true)]
     async fn a_start_that_is_given_up_leaves_no_process() {
-        let stub = Stub::codex(DONE);
-        stub.set(r#"case "$*" in app-server*) echo $$ >> "$seen/pids"; exec cat > /dev/null ;; esac"#);
-        let codex = model(&stub, "");
-        let mut warm = codex.warm();
-        while stub.seen("pids").is_empty() {
-            assert!((&mut warm).now_or_never().is_none());
-            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        // The second one does not stop when its input ends.
+        for program in ["cat > /dev/null", "sleep 60"] {
+            let clock = stand_still();
+            let stub = Stub::codex(DONE);
+            stub.set(&format!(
+                r#"case "$*" in app-server*) echo $$ >> "$seen/pids"; exec {program} ;; esac"#
+            ));
+            let codex = model(&stub, "");
+            let mut warm = codex.warm();
+            until("it starts", || {
+                assert!((&mut warm).now_or_never().is_none());
+                !stub.seen("pids").is_empty()
+            })
+            .await;
+            drop((warm, clock));
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            stub.wait_gone(0).await;
         }
-        drop(warm);
-        stub.wait_gone(0).await;
+    }
+
+    #[tokio::test(flavor = "local")]
+    async fn one_that_ends_during_the_start_says_why() {
+        let stub = Stub::codex(DONE);
+        stub.set(r#"case "$*" in app-server*) read -r line; echo broken >&2; exit 1 ;; esac"#);
+        assert_eq!(error(&stub, &model(&stub, "")).await, "the Codex CLI stopped: broken");
     }
 
     #[tokio::test(flavor = "local")]
@@ -472,12 +502,24 @@ mod tests {
 
     #[tokio::test(flavor = "local")]
     async fn a_request_outside_the_turn_is_refused() {
-        let call = r#"ask 9 item/tool/call '{"tool":"freefall_commands","arguments":{"lines":["press cmd+q"]}}'"#;
-        let stub = Stub::codex(&format!("thread=other; {call}; thread=thr_1; {DONE}"));
+        // For another thread, and after the turn.
+        let ask = |id| {
+            let call = r#"{"tool":"freefall_commands","arguments":{"lines":["press cmd+q"]}}"#;
+            format!("ask {id} item/tool/call '{call}'")
+        };
+        let turn = format!(
+            "thread=other; {}; thread=thr_1; {DONE}; wait_for end; {}",
+            ask(8),
+            ask(9)
+        );
+        let stub = Stub::codex(&turn);
         assert_eq!(text_of(&model(&stub, ""), &[]).await, "press cmd+t\ndone \"ok\"\n");
-        stub.wait_seen("messages", 9).await;
-        let refused = json!({"id": 9, "error": {"code": -32601, "message": "not supported by Freefall"}});
-        assert!(stub.messages().contains(&refused));
+        stub.tell("end");
+        stub.wait_seen("messages", 10).await;
+        for id in [8, 9] {
+            let refused = json!({"id": id, "error": {"code": -32601, "message": "not supported by Freefall"}});
+            assert!(stub.messages().contains(&refused), "{id}");
+        }
     }
 
     #[tokio::test(flavor = "local")]
@@ -526,8 +568,13 @@ mod tests {
             ),
             (
                 "m",
-                "echo one >&2; echo two >&2; exit 1",
-                "the Codex CLI stopped mid-turn: one | two",
+                "for line in one two three four; do echo $line >&2; done; exit 1",
+                "the Codex CLI stopped mid-turn: two | three | four",
+            ),
+            (
+                "m",
+                "printf '%0500d' 7 >&2; exit 1",
+                &format!("the Codex CLI stopped mid-turn: {:0400}", 7),
             ),
         ] {
             let stub = Stub::codex(turn);

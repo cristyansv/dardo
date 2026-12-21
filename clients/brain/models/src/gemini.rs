@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 
 use async_stream::try_stream;
 use freefall_http::Http;
+use freefall_http::image::{Base64, MIME};
 use freefall_kernel::model::{Cause, Space};
 use freefall_kernel::redact::redact_provider_text;
 use freefall_kernel::{Delta, Frame, Model, ModelError, Role, StreamTiming, Turn};
@@ -17,7 +18,6 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::endpoint::{Endpoint, count};
-use crate::image::{Base64, MIME};
 use crate::prompt::{said, system, with_images};
 
 /// Room for thinking on top of the turn's own tokens. Gemini counts thinking

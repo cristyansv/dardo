@@ -159,7 +159,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_dropped_step_stops_its_process() {
-        let stub = Stub::claude("start; say 'click 1 1'; interrupted");
+        let stub = Stub::claude("start; say 'click 1 1'; exec sleep 60");
         let model = ClaudeCodeModel::new("m", &stub.env());
         let (messages, timing) = ([Message::new(Role::User, "go")], StreamTiming::start());
         let first = model.stream(turn(&messages, &timing)).next().await;

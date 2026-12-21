@@ -3,6 +3,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use tokio::sync::Notify;
+
 /// Notes a prompt shows at most.
 const NOTES_SHOWN: usize = 10;
 
@@ -41,6 +43,7 @@ pub struct Tasks {
     tasks: RefCell<Vec<Task>>,
     /// The task a note belongs to, if any, and its text.
     notes: RefCell<Vec<(Option<u64>, String)>>,
+    news: Notify,
 }
 
 impl Tasks {
@@ -69,7 +72,13 @@ impl Tasks {
             status,
         };
         self.tasks.borrow_mut().push(task.clone());
+        self.news.notify_one();
         task
+    }
+
+    /// Returns once something changed since the last time. For one listener.
+    pub async fn changed(&self) {
+        self.news.notified().await;
     }
 
     fn queue_active(&self) {
@@ -99,6 +108,7 @@ impl Tasks {
     fn set(&self, id: u64, status: Status) -> bool {
         let mut tasks = self.tasks.borrow_mut();
         let task = tasks.iter_mut().find(|t| t.id == id);
+        self.news.notify_one();
         task.map(|t| t.status = status).is_some()
     }
 
@@ -119,6 +129,7 @@ impl Tasks {
     /// A note keeps the task it was written for, or none.
     pub fn note(&self, task: Option<u64>, text: &str) {
         self.notes.borrow_mut().push((task, text.to_owned()));
+        self.news.notify_one();
     }
 
     /// The last notes of a task, oldest first.
@@ -152,6 +163,8 @@ impl Tasks {
 
 #[cfg(test)]
 mod tests {
+    use futures_util::FutureExt;
+
     use super::*;
 
     #[test]
@@ -176,6 +189,22 @@ mod tests {
         let ids = Ids::default();
         assert_eq!(Tasks::new(ids.clone()).add("a", false).id, 1);
         assert_eq!(Tasks::new(ids).add("b", false).id, 2);
+    }
+
+    #[tokio::test]
+    async fn tells_its_listener_of_every_change() {
+        let tasks = Tasks::default();
+        assert!(tasks.changed().now_or_never().is_none());
+        for change in [
+            |t: &Tasks| drop(t.add("a", true)),
+            |t: &Tasks| t.note(Some(1), "found it"),
+            |t: &Tasks| assert!(t.finish(1)),
+            |t: &Tasks| assert!(t.activate(1)),
+        ] {
+            change(&tasks);
+            assert!(tasks.changed().now_or_never().is_some());
+            assert!(tasks.changed().now_or_never().is_none());
+        }
     }
 
     #[test]

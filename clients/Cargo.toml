@@ -22,6 +22,7 @@ members = [
   "brain/speech",
   "brain/planner",
   "brain/live",
+  "brain/server",
 ]
 
 [workspace.package]
@@ -45,10 +46,13 @@ freefall-live = { path = "brain/live" }
 freefall-decide = { path = "brain/decide" }
 freefall-models = { path = "brain/models" }
 freefall-speech = { path = "brain/speech" }
+freefall-server = { path = "brain/server" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 # Plain ws:// to a loopback brain; no TLS stack until a remote brain is supported.
 tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
+# The brain's side of the same socket, on tokio.
+tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 # The brain's deny patterns: regex for the linear-time parts, fancy-regex for
 # the look-around and possessive groups the Python patterns use (backtracking
 # like Python's re, with a backtrack limit; an exceeded limit denies).

@@ -440,7 +440,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_copy_serves_for_a_day_and_when_the_network_fails() {
-        let setup = setup([one("first"), one("second"), Answer::status(503, "{}")]);
+        let away = || Answer::status(503, "{}");
+        let setup = setup([one("first"), one("second"), away(), away()]);
         let load = |now| setup.load(Vendor::OpenRouter, false, now);
         assert_eq!(load(T0).await.unwrap().source, "network");
         let again = load(T0 + 3600.0).await.unwrap();
@@ -454,6 +455,8 @@ mod tests {
             stale.source
         );
         assert_eq!((stale.fetched_at, ids(&stale)), (T0 + DAY, vec!["second"]));
+        // A clock that was set back says nothing about its age.
+        assert!(load(T0).await.unwrap().source.starts_with("stale cache"));
     }
 
     #[tokio::test]

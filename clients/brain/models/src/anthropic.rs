@@ -5,13 +5,13 @@ use std::rc::Rc;
 
 use async_stream::try_stream;
 use freefall_http::Http;
+use freefall_http::image::{Base64, MIME};
 use freefall_kernel::{Delta, Frame, Model, ModelError, Role, StreamTiming, Turn};
 use futures_util::stream::LocalBoxStream;
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::endpoint::{Endpoint, count};
-use crate::image::{Base64, MIME};
 use crate::prompt::{said, system, with_images};
 
 const API_VERSION: &str = "2023-06-01";
