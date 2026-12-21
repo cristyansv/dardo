@@ -237,5 +237,142 @@ def _exit_error(stderr: str) -> str:
     return "Claude Code ended without an answer" + (f": {stderr.strip()[:300]}" if stderr.strip() else "")
 
 
+class ClaudeCodeSession:
+    """One `claude -p` process kept for several turns (Live mode, local change).
+
+    The planner above starts a process per step and keeps nothing in Claude
+    Code between steps. Live talks in short steps, and starting the CLI is
+    about half of each one, so here the process stays: it is started ahead
+    (`start`), every `ask` is one more user message on its stdin, and Claude
+    Code keeps the conversation, earlier screenshots included, until `close`.
+    The caller starts a new one after a number of turns.
+
+    The same boundary as the planner: the user's own CLI with its own sign-in,
+    a trimmed environment with no API keys, no tools, MCP servers, settings,
+    slash commands or saved session, an empty working folder, and a turn that
+    fails closed if a tool turns up. A turn that is cancelled or fails leaves
+    the process unusable: it is stopped, and `usable` says so.
+    """
+
+    def __init__(self, model: str, system: str, config: Any = None):
+        self.model = model or DEFAULT_MODEL
+        self.system = system
+        self._config = config
+        self.proc: asyncio.subprocess.Process | None = None
+        self.turns = 0
+        self.timing = StreamTiming()
+        self._busy = False
+        self._broken = False
+        self._checked = False  # the init event was seen and showed no tools
+        self._workdir = ""
+
+    @property
+    def usable(self) -> bool:
+        return self.proc is not None and self.proc.returncode is None and not self._broken and not self._busy
+
+    async def start(self) -> None:
+        claude = find_claude(self._config)
+        if not claude:
+            raise ProviderError(INSTALL_HINT)
+        self._workdir = tempfile.mkdtemp(prefix="freefall-claude-")
+        try:
+            self.proc = await asyncio.create_subprocess_exec(
+                *argv(claude, self.model, self.system),
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=child_env(claude),
+                cwd=self._workdir,
+                limit=16 << 20,
+            )
+        except OSError as exc:
+            raise ProviderError(f"could not start Claude Code: {exc.strerror or exc}") from exc
+
+    async def ask(self, blocks: list[dict]) -> AsyncIterator[str]:
+        """One turn: `blocks` are the content of one user message (image
+        blocks first, then text). Yields the reply's text as it arrives."""
+        if not self.usable:
+            raise ProviderError("Claude Code session is not available")
+        proc = self.proc
+        assert proc is not None and proc.stdin and proc.stdout
+        self._busy = True
+        self.timing = StreamTiming()
+        finished = False
+        try:
+            turn = {"type": "user", "message": {"role": "user", "content": blocks}}
+            proc.stdin.write((json.dumps(turn) + "\n").encode())
+            await proc.stdin.drain()
+            async with asyncio.timeout(TURN_TIMEOUT_S):
+                async for raw in proc.stdout:
+                    if not raw.strip():
+                        continue
+                    try:
+                        ev = json.loads(raw)
+                    except ValueError:
+                        continue
+                    kind = ev.get("type")
+                    if kind == "system" and ev.get("subtype") == "init":
+                        self.timing.mark_headers()
+                        if ev.get("tools") or ev.get("mcp_servers"):
+                            raise ProviderError("Claude Code started with tools or MCP servers on; refusing to plan")
+                        self._checked = True
+                    elif kind == "stream_event":
+                        e = ev.get("event") or {}
+                        et = e.get("type")
+                        if et == "content_block_delta":
+                            delta = e.get("delta") or {}
+                            if delta.get("type") == "text_delta" and delta.get("text"):
+                                self.timing.mark_token()
+                                yield delta["text"]
+                        elif et == "content_block_start" and (e.get("content_block") or {}).get("type") == "tool_use":
+                            raise ProviderError("Claude Code tried to use a tool; the step stops")
+                        elif et == "message_start":
+                            usage = (e.get("message") or {}).get("usage") or {}
+                            self.timing.input_tokens = usage.get("input_tokens")
+                        elif et == "message_delta":
+                            self.timing.output_tokens = (e.get("usage") or {}).get("output_tokens")
+                    elif kind == "result":
+                        # Unlike the one-step provider, the turn ends here, not at
+                        # message_stop: the next message must find stdout drained.
+                        if ev.get("is_error"):
+                            raise ProviderError(_result_error(ev))
+                        if not self._checked:
+                            raise ProviderError("Claude Code did not report how it started; refusing to plan")
+                        self.timing.mark_done()
+                        self.turns += 1
+                        finished = True
+                        return
+            err = (await proc.stderr.read()).decode(errors="replace") if proc.stderr else ""
+            raise ProviderError(_exit_error(err))
+        except TimeoutError as exc:
+            raise ProviderError(f"Claude Code gave no answer within {TURN_TIMEOUT_S:.0f} s") from exc
+        finally:
+            self._busy = False
+            if not finished:
+                # Cancelled, failed or closed mid-turn: what is left on stdout
+                # belongs to that turn, so this process takes no other.
+                self._broken = True
+                await self.close()
+
+    async def close(self) -> None:
+        proc, self.proc = self.proc, None
+        if proc is None:
+            return
+        if proc.returncode is None:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+        try:
+            async with asyncio.timeout(5):
+                await proc.wait()
+        except (TimeoutError, ProcessLookupError):
+            pass
+
+
+def image_block(frame: Frame) -> dict:
+    return {"type": "image", "source": {"type": "base64", "media_type": frame.mime, "data": frame.b64()}}
+
+
 def create(model: str, config) -> ClaudeCodeProvider:
     return ClaudeCodeProvider(model, config)

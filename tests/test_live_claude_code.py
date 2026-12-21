@@ -40,6 +40,16 @@ def jpeg(w=1280, h=831):
     return b.getvalue()
 
 
+def white(w=1280, h=831, boxes=()):
+    """A white screen; with `boxes`, a black one with only those rectangles white."""
+    b = BytesIO()
+    im = Image.new("RGB", (w, h), "black" if boxes else "white")
+    for box in boxes:
+        im.paste("white", box)
+    im.save(b, "JPEG", quality=95)
+    return b.getvalue()
+
+
 class Scripted:
     """The provider: one scripted reply per step; records what each step was sent."""
 
@@ -95,14 +105,21 @@ def kinds(events):
 
 def test_parse_reply_reads_tool_lines_text_and_markers():
     tools = ["act", "say"]
-    calls, said, marker = cc.parse_reply('TOOL act {"lines": ["click @\\"Apply\\""]}\nHecho.', tools)
-    assert calls == [("act", {"lines": ['click @"Apply"']})] and said == "Hecho." and marker == ""
-    assert cc.parse_reply("SILENT", tools) == ([], "", "silent")
-    assert cc.parse_reply("`LOOK`", tools) == ([], "", "look")
+    r = cc.parse_reply('TOOL act {"lines": ["click @\\"Apply\\""]}\nHecho.', tools)
+    assert r.calls == [("act", {"lines": ['click @"Apply"']})] and r.said == "Hecho." and r.marker == ""
+    assert not r.done and not r.points
+    assert cc.parse_reply("SILENT", tools).marker == "silent" and cc.parse_reply("`LOOK`", tools).marker == "look"
     # A tool it was not given, bad JSON and a fifth call never run.
-    assert cc.parse_reply("TOOL check {}\nTOOL act {oops}\nTOOL shell {}", tools)[0] == []
+    assert cc.parse_reply("TOOL check {}\nTOOL act {oops}\nTOOL shell {}", tools).calls == []
     many = "\n".join('TOOL say {"text": "x"}' for _ in range(9))
-    assert len(cc.parse_reply(many, tools)[0]) == cc.MAX_CALLS
+    assert len(cc.parse_reply(many, tools).calls) == cc.MAX_CALLS
+    # DONE ends the request with its calls; pixels right after the verb are a point.
+    r = cc.parse_reply('TOOL act {"lines": ["click 640 212", "type \\"12 34\\""]}\nDONE Hecho.', tools)
+    assert r.done and r.closing == "Hecho." and r.points and r.said == ""
+    assert not cc.parse_reply('TOOL act {"lines": ["type \\"12 34\\"", "wait 300", "press enter"]}', tools).points
+    # With nothing to run, DONE's words are simply the reply.
+    r = cc.parse_reply("DONE Listo.", tools)
+    assert not r.done and r.said == "Listo."
 
 
 def test_an_instruction_goes_with_the_screen_and_tool_results_bring_the_next_step():
@@ -438,3 +455,402 @@ def test_over_the_wire_the_apps_default_model_becomes_claude_code(monkeypatch):
     assert state["provider"] == "claude-code:test" and off["provider"] == "claude-code:test"
     assert heard["text"] == "say hello" and said["text"] == "hola"
     assert p.steps[0]["images"] == 0  # "say hello" is no instruction to act: judged without the screen
+
+
+# ---------------------------------------------------------------- speed and long replies
+
+
+def test_pixels_from_the_model_run_and_done_ends_the_request_in_one_step(monkeypatch):
+    p = Scripted('TOOL act {"lines": ["click 1200 568"]}\nDONE Hecho.')
+    s, _ = local_session(monkeypatch, p, Recognizer("click the search button"))
+
+    async def run():
+        await s.live_start()
+        assert s.live.raw_points
+        for chunk in (tone(0.6), silence(0.7)):
+            for i in range(0, len(chunk), 1920):
+                s.media(bytes([2]) + b"\0" * 12 + chunk[i : i + 1920])
+            await asyncio.sleep(0.05)
+        for _ in range(100):
+            if any(t.get("agent") for t in s.live.trace):
+                break
+            await asyncio.sleep(0.05)
+        calls, trace = list(s.live.metrics.tool_calls), list(s.live.trace)
+        await s.live_stop()
+        return calls, trace
+
+    calls, trace = asyncio.run(run())
+    result = next(t["result"] for t in trace if t.get("tool") == "act")
+    assert result["ok"] and result["done"][0].startswith("click 1200 568")  # no lookup: the model's own pixels
+    assert len(p.steps) == 1  # no step spent on looking at the result
+    assert any(t.get("agent") == "Hecho." for t in trace)
+
+
+def test_a_backend_that_does_not_point_in_pixels_is_still_refused_raw_coordinates():
+    from freefall.live.fake import FakeLiveBackend
+
+    async def run():
+        s = Session(Config(provider="fake:scripted", decider="local", grounder="", live_provider="fake:fixture"))
+        s.ring.push(Frame(jpeg(), 1280, 831, s.clock.now()))
+        await s.live_start()
+        assert isinstance(s.live.backend, FakeLiveBackend) and not s.live.raw_points
+        out = await s.live.tool_act(["click 100 100"])
+        await s.live_stop()
+        return out
+
+    out = asyncio.run(run())
+    assert not out["ok"] and "raw coordinates" in out["error"]
+
+
+def test_done_does_not_end_a_request_whose_call_failed():
+    async def run():
+        p = Scripted('TOOL act {"lines": ["click 10 10"]}\nDONE Hecho.', "No pude hacerlo.")
+        b = backend(p, Recognizer("click the search button"))
+        await b.connect("SYSTEM", TOOLS)
+        await b.send_frame(Frame(jpeg(), 1280, 831, 0.0, seq=1))
+        await say(b)
+        evs = await collect(b, lambda e: "tool_call" in kinds(e))
+        call = next(e for e in evs if e.kind == "tool_call")
+        await b.send_tool_result(call.call_id, "act", {"ok": False, "done": [], "error": "denied: risk"})
+        evs += await collect(b, lambda e: "turn_complete" in kinds(e))
+        return p, evs
+
+    p, evs = asyncio.run(run())
+    assert len(p.steps) == 2 and any("denied: risk" in c for _, c in p.steps[1]["messages"])
+    assert [e.text for e in evs if e.kind == "transcript_out"] == ["No pude hacerlo."]
+
+
+def test_pixels_without_a_screenshot_are_asked_again_with_one():
+    async def run():
+        # "so, the blue button" is no instruction: the first step has no screenshot.
+        p = Scripted('TOOL act {"lines": ["click 300 300"]}', 'TOOL act {"lines": ["click 640 212"]}\nDONE')
+        b = backend(p, Recognizer("so, the blue button"))
+        await b.connect("SYSTEM", TOOLS)
+        await b.send_frame(Frame(jpeg(), 1280, 831, 0.0, seq=1))
+        await say(b)
+        evs = await collect(b, lambda e: "tool_call" in kinds(e))
+        return p, [e for e in evs if e.kind == "tool_call"]
+
+    p, calls = asyncio.run(run())
+    assert [s["images"] for s in p.steps] == [0, 1]
+    assert len(calls) == 1 and calls[0].args == {"lines": ["click 640 212"]}  # the blind guess never ran
+
+
+def test_pixels_are_asked_again_when_the_screen_changed_while_the_model_answered():
+    class Changing(Scripted):
+        async def stream(self, messages, *, images=(), tools=(), max_tokens=800):
+            if not self.steps:  # another view arrives during the first answer
+                await self.backend.send_frame(Frame(white(), 1280, 831, 1.0, seq=2))
+            async for chunk in Scripted.stream(self, messages, images=images):
+                yield chunk
+
+    async def run():
+        p = Changing('TOOL act {"lines": ["click 300 300"]}', 'TOOL act {"lines": ["click 640 212"]}')
+        b = backend(p, Recognizer("click the search button"))
+        p.backend = b
+        await b.connect("SYSTEM", TOOLS)
+        await b.send_frame(Frame(jpeg(), 1280, 831, 0.0, seq=1))
+        await say(b)
+        evs = await collect(b, lambda e: "tool_call" in kinds(e))
+        return p, [e for e in evs if e.kind == "tool_call"]
+
+    p, calls = asyncio.run(run())
+    assert len(p.steps) == 2 and any("screen changed" in c for _, c in p.steps[1]["messages"])
+    assert len(calls) == 1 and calls[0].args == {"lines": ["click 640 212"]}
+
+
+LONG = "La ventana se llama Preferences. " + "Tiene cuatro casillas y dos botones abajo a la derecha. " * 3
+
+
+def test_a_long_reply_goes_on_the_answer_card_and_a_short_one_on_the_bubble():
+    async def run(card_ok):
+        p = Scripted(LONG, "Vale.")
+        b = backend(p, Recognizer("describe the window", "thanks, describe it again"))
+        await b.connect("SYSTEM", TOOLS)
+        await b.send_frame(Frame(jpeg(), 1280, 831, 0.0, seq=1))
+        await say(b)
+        evs = await collect(b, lambda e: "tool_call" in kinds(e))
+        card = next(e for e in evs if e.kind == "tool_call")
+        await b.send_tool_result(card.call_id, "draw", {"ok": card_ok, "done": []})
+        evs += await collect(b, lambda e: "turn_complete" in kinds(e))
+        steps = len(p.steps)
+        await say(b)
+        short = await collect(b, lambda e: "turn_complete" in kinds(e))
+        return card, evs, steps, short, b
+
+    card, evs, steps, short, b = asyncio.run(run(True))
+    assert card.name == "draw" and card.args["lines"][0].startswith('answer "La ventana se llama Preferences.')
+    assert "transcript_out" not in kinds(evs) and steps == 1 and not b.cards  # the card's result starts no step
+    assert [e.text for e in short if e.kind == "transcript_out"] == ["Vale."]
+    # A client that does not draw: the bubble shows what fits.
+    card, evs, steps, _, _ = asyncio.run(run(False))
+    assert [e.text for e in evs if e.kind == "transcript_out"] == [LONG.strip()[:400]]
+
+
+class KeptProcess:
+    """Stands in for ClaudeCodeSession: records what each turn was sent."""
+
+    made: list = []
+
+    def __init__(self, model, system, config=None):
+        self.model, self.system = model, system
+        self.asks: list[dict] = []
+        self.turns = 0
+        self.started = self.closed = False
+        self.timing = None
+        self.replies = KeptProcess.script
+        self.delay = 0.0
+        KeptProcess.made.append(self)
+
+    @property
+    def usable(self):
+        return self.started and not self.closed
+
+    async def start(self):
+        self.started = True
+
+    async def ask(self, blocks):
+        self.asks.append({"images": sum(b["type"] == "image" for b in blocks), "text": blocks[-1]["text"]})
+        try:
+            if self.delay:
+                await asyncio.sleep(self.delay)
+            yield self.replies.pop(0) if self.replies else "SILENT"
+            self.turns += 1
+        except (asyncio.CancelledError, GeneratorExit):
+            self.closed = True
+            raise
+
+    async def close(self):
+        self.closed = True
+
+
+def kept(*replies):
+    KeptProcess.made, KeptProcess.script = [], list(replies)
+    return KeptProcess
+
+
+def test_the_cli_process_is_kept_and_told_only_what_is_new():
+    async def run():
+        factory = kept('TOOL act {"lines": ["click 640 212"]}', "Hecho.", "Vale.")
+        b = cc.ClaudeCodeLiveBackend("test", Config(), session=factory, stt=Recognizer("click the button", "thank you"))
+        await b.connect("SYSTEM", TOOLS)
+        assert len(factory.made) == 1 and factory.made[0].asks == []  # started ahead, told nothing yet
+        await b.send_frame(Frame(jpeg(), 1280, 831, 0.0, seq=1))
+        await say(b)
+        evs = await collect(b, lambda e: "tool_call" in kinds(e))
+        call = next(e for e in evs if e.kind == "tool_call")
+        await b.send_tool_result(call.call_id, "act", {"ok": True, "done": ["click 640 212 (ok)"]})
+        await collect(b, lambda e: "turn_complete" in kinds(e))
+        await say(b)
+        await collect(b, lambda e: "turn_complete" in kinds(e))
+        await b.close()
+        return factory.made
+
+    made = asyncio.run(run())
+    assert len(made) == 1 and made[0].closed  # one process for the three steps
+    first, second, third = made[0].asks
+    assert first["images"] == 1 and first["text"].startswith("[the user said] click the button")
+    assert second["text"].startswith("[result of act]") and "[the user said] click the button" not in second["text"]
+    assert third["text"].startswith("[the user said] thank you") and "[result of act]" not in third["text"]
+    assert made[0].system == cc.PROMPT and "DONE" in cc.PROMPT and "pixels of the attached screenshot" in cc.PROMPT
+
+
+def test_a_dropped_step_gets_a_new_process_that_is_told_what_happened():
+    async def run():
+        factory = kept("never sent", "Vale.")
+        b = cc.ClaudeCodeLiveBackend(
+            "test", Config(), session=factory, stt=Recognizer("click the button", "no, open the other one")
+        )
+        await b.connect("SYSTEM", TOOLS)
+        factory.made[0].delay = 5.0  # still answering when the user speaks again
+        await say(b)
+        await collect(b, lambda e: "transcript_in" in kinds(e))
+        await asyncio.sleep(0.05)
+        await say(b)
+        await collect(b, lambda e: "turn_complete" in kinds(e))
+        await b.close()
+        return factory.made
+
+    made = asyncio.run(run())
+    assert len(made) == 2 and made[0].closed and len(made[0].asks) == 1
+    told = made[1].asks[0]["text"]
+    assert told.startswith("Earlier in this conversation:") and "click the button" in told
+    assert "no, open the other one" in told
+
+
+def test_a_process_is_replaced_after_its_share_of_turns(monkeypatch):
+    monkeypatch.setattr(cc, "MAX_SESSION_TURNS", 2)
+
+    async def run():
+        factory = kept("Uno.", "Dos.", "Tres.")
+        b = cc.ClaudeCodeLiveBackend("test", Config(), session=factory, stt=Recognizer("click a", "click b", "click c"))
+        await b.connect("SYSTEM", TOOLS)
+        for _ in range(3):
+            await say(b)
+            await collect(b, lambda e: "turn_complete" in kinds(e))
+        await b.close()
+        return factory.made
+
+    made = asyncio.run(run())
+    assert [len(m.asks) for m in made] == [2, 1] and made[0].closed
+    assert made[1].asks[0]["text"].startswith("Earlier in this conversation:")
+
+
+def test_over_the_wire_a_long_live_reply_arrives_as_the_answer_card(monkeypatch):
+    """Live on, a client that draws (the Mac app): a long reply comes whole as
+    one `answer` line, the card that scrolls and stays; a refused card falls
+    back to the bubble."""
+    import json
+
+    from brain_host import as_brain_host
+    from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connection
+
+    from freefall.server import Hub
+    from freefall.server.session import HEADER
+
+    as_brain_host(monkeypatch, "macos")
+    p = Scripted(LONG, LONG)
+
+    def create(model, config, silence_ms=500, **kw):
+        stt = Recognizer("describe the window", "describe it again")
+        return cc.ClaudeCodeLiveBackend(model, config, silence_ms=silence_ms, provider=p, stt=stt)
+
+    monkeypatch.setattr(cc, "create", create)
+
+    async def run():
+        cfg = Config(provider="fake", decider="fake", stt="fake:search", live_provider="claude-code:test")
+        hub = Hub(cfg, owner_token=APP_OWNER_TOKEN)
+
+        async def send(ws, kind, **data):
+            await ws.send(json.dumps(dict(type=kind, data=data)))
+
+        async def until(ws, kind, **fields):
+            async with asyncio.timeout(5):
+                while True:
+                    event = json.loads(await ws.recv())
+                    if event["type"] == kind and fields.items() <= event["data"].items():
+                        return event["data"]
+
+        n = 0
+
+        async def speak(ws):
+            nonlocal n
+            for chunk in (tone(0.6), silence(0.7)):
+                for i in range(0, len(chunk), 1920):
+                    n += 1
+                    await ws.send(HEADER.pack(2, 0.5 + n * 0.04, n) + chunk[i : i + 1920])
+
+        with socket_dir() as tmp:
+            async with ws_connection(hub.websocket, tmp + "/ws") as ws:
+                await send(
+                    ws, "session.create", mode="background", modes=["dry-run", "background", "drive"],
+                    capabilities=["ax.query", "draw", "draw.visible"], platform="macos", **owner_fields(APP_OWNER_TOKEN),
+                )
+                await until(ws, "session.created", brain="freefall/0.2")
+                buf = BytesIO()
+                Image.new("RGB", (128, 96), "white").save(buf, "JPEG")
+                await ws.send(HEADER.pack(1, 0.5, 17) + buf.getvalue())
+                await send(ws, "live.start", provider="gemini-live:gemini-live-1")
+                await until(ws, "live.state", on=True)
+                lines = []
+                for error in (None, "not_drawn"):
+                    await speak(ws)
+                    c = (await until(ws, "computer.commands"))["cmds"][0]
+                    lines.append(c["line"])
+                    r = dict(cmd_id=c["cmd_id"], at=1, ok=error is None) | ({"error": error} if error else {})
+                    await send(ws, "computer.command.results", results=[r])
+                bubble = await until(ws, "live.transcript", role="agent")
+                await send(ws, "live.stop")
+                return lines, bubble
+
+    lines, bubble = asyncio.run(run())
+    assert lines == [f'answer "{LONG.strip()}"'] * 2  # the whole reply, once per question
+    assert bubble["text"] == LONG.strip()[:400]  # the second card was refused: the bubble shows what fits
+
+
+# ---------------------------------------------------------------- which screenshot, and when
+
+
+BUTTON = (600, 200, 680, 224)
+
+
+def test_a_change_away_from_where_the_model_points_does_not_cost_a_step():
+    class Clock(Scripted):
+        async def stream(self, messages, *, images=(), tools=(), max_tokens=800):
+            if not self.steps:  # a clock in the corner ticks during the answer
+                await self.backend.send_frame(Frame(white(boxes=[BUTTON, (1200, 0, 1270, 20)]), 1280, 831, 1.0, seq=2))
+            async for chunk in Scripted.stream(self, messages, images=images):
+                yield chunk
+
+    async def run():
+        p = Clock('TOOL act {"lines": ["click 640 212"]}\nDONE', 'TOOL act {"lines": ["click 1 1"]}')
+        b = backend(p, Recognizer("click the search button"))
+        p.backend = b
+        await b.connect("SYSTEM", TOOLS)
+        await b.send_frame(Frame(white(boxes=[BUTTON]), 1280, 831, 0.0, seq=1))
+        await say(b)
+        evs = await collect(b, lambda e: "tool_call" in kinds(e))
+        return p, [e for e in evs if e.kind == "tool_call"]
+
+    p, calls = asyncio.run(run())
+    assert len(p.steps) == 1 and calls[0].args == {"lines": ["click 640 212"]}  # not asked again
+
+
+class Ring:
+    """A session as LiveAgent hands it over: a frame ring, a clock, a hold."""
+
+    def __init__(self):
+        import time as _t
+
+        from freefall.capture.ring import FrameRing
+
+        self.ring = FrameRing(8)
+        self.clock = type("C", (), {"now": staticmethod(_t.monotonic)})()
+        self.held = None
+
+    def frame_hold(self, frame=None):
+        return self.held
+
+
+def test_a_new_order_never_waits_for_a_frame_and_a_result_step_waits_only_for_a_reaction():
+    import time as _t
+
+    async def timed(coro):
+        t0 = _t.monotonic()
+        out = await coro
+        return out, _t.monotonic() - t0
+
+    async def run():
+        s = Ring()
+        b = backend(Scripted(), Recognizer())
+        b.attach(s)
+        first = s.ring.push(Frame(jpeg(), 1280, 831, s.clock.now()))
+        b.acted_t = s.clock.now()  # an action finished and nothing changed on screen since
+        new_order = await timed(b._fresh_frame(after_act=False))
+        unchanged = await timed(b._fresh_frame(after_act=True))
+        b.acted_t = s.clock.now()
+
+        async def react():
+            await asyncio.sleep(0.15)
+            return s.ring.push(Frame(white(), 1280, 831, s.clock.now()))
+
+        reaction, (frame, waited) = await asyncio.gather(react(), timed(b._fresh_frame(after_act=True)))
+        s.held = "secret on screen"
+        held = await timed(b._fresh_frame(after_act=False))
+        return first, new_order, unchanged, reaction, frame, waited, held
+
+    first, new_order, unchanged, reaction, frame, waited, held = asyncio.run(run())
+    assert new_order[0] is first and new_order[1] < 0.02  # the old code waited 0.8 s here, every time
+    assert unchanged[0] is first and 0.3 < unchanged[1] < 0.6
+    assert frame is reaction and waited < 0.3
+    assert held[0] is None  # a frame from while the app holds frames is never used
+
+
+def test_live_agent_hands_the_session_over():
+    p = Scripted("SILENT")
+    b = backend(p, Recognizer())
+    s = Session(Config(provider="fake:scripted", decider="local", grounder="", live_provider="fake:x"))
+    from freefall.live.agent import LiveAgent
+
+    LiveAgent(s, b, resolver=None, decider=None)
+    assert b.screen is s

@@ -308,6 +308,15 @@ class LiveAgent:
         # Full-duplex models (gemini-live-duplex-1) send no `interrupted` and
         # cancel no tool calls: the agent does both when the user talks.
         self.duplex = getattr(backend, "full_duplex", False) is True
+        # A realtime voice model points poorly, so act refuses its raw
+        # coordinates. A backend whose model is sent the screenshot and points
+        # in its pixels says so (`points_in_pixels`, live/claude_code.py): its
+        # coordinates run, through the same gate as any other line.
+        self.raw_points = getattr(backend, "points_in_pixels", False) is True
+        # A backend that sends the screen only with its own steps reads the
+        # newest frame from the session itself (live/claude_code.py).
+        if (attach := getattr(backend, "attach", None)) is not None:
+            attach(session)
         self.playing_until = NOT_PLAYING  # session clock: estimated end of the voice sent
         self._barged: set[str] = set()  # call ids cancelled by a barge-in
         # Set by a spoken "stop" until the user speaks again: the agent's
@@ -654,7 +663,7 @@ class LiveAgent:
             return None, f"bad line {line!r}: {p.reason}"
         if p is None:
             return None, f"not a command: {line!r}"
-        if p.verb in POINTER:
+        if p.verb in POINTER and not self.raw_points:
             pts = (
                 [(p.args["x1"], p.args["y1"]), (p.args["x2"], p.args["y2"])]
                 if p.verb == "drag"
