@@ -13,7 +13,16 @@ from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
 from ..brain.loop import STOPPED_BEFORE_SEND, Brain
 from ..clock import ActionTiming
-from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, GUIDE_VERBS, MUTATING, Command, describe_command, parse_line
+from ..commands import (
+    COORD_VERBS,
+    ELEMENT_REF_VERBS,
+    GUIDE_VERBS,
+    MUTATING,
+    Command,
+    describe_command,
+    parse_line,
+    quote,
+)
 from ..elements import _clean_text
 from ..platforms import resolve_platform
 from ..act.keys import normalize_key
@@ -496,7 +505,38 @@ class SessionBrain(Brain):
             el["dialog"] = context
         return el
 
+    # Local change (not upstream). The bubble a `say` goes to shows four short
+    # lines for a few seconds; a reply longer than this, or of several lines,
+    # is also put on the answer card, which grows, scrolls and stays until the
+    # user dismisses it (the model is told to write `answer` for those, and
+    # often writes `say`).
+    LONG_SAY = 90
+
+    def long_reply_card(self, cmd, timing, frame):
+        """The `answer` line for a `say` that ran and does not fit the bubble,
+        on a client that draws; else None."""
+        if cmd.verb != "say" or not self.cfg.draw or frame is None:
+            return None
+        if timing.extra.get("verdict") != "allow" or timing.extra.get("error") or timing.extra.get("skipped"):
+            return None
+        text = (cmd.args.get("text") or "").strip()
+        if len(text) <= self.LONG_SAY and "\n" not in text:
+            return None
+        text = "".join(c for c in text[: draw.MAX_ANSWER] if c.isprintable() or c in "\n\t")
+        card = parse_line("answer " + quote(text), width=frame.width, height=frame.height)
+        return card if isinstance(card, Command) and card.verb == "answer" else None
+
     async def _dispatch(self, cmd, timing, frame, assessment=None, plan=None):
+        await self._dispatch_line(cmd, timing, frame, assessment, plan)
+        card = self.long_reply_card(cmd, timing, frame)
+        if card is not None:
+            now = self.clock.now()
+            t = ActionTiming(timing.turn, timing.index, f"{card.raw[:60]}  [the long reply, on the card]", frame.t, now, now, now, now)
+            said = len(self.said)
+            await self._dispatch_line(card, t, frame)
+            del self.said[said:]  # the same words: told once
+
+    async def _dispatch_line(self, cmd, timing, frame, assessment=None, plan=None):
         if cmd.verb == "point" or self.refuses(cmd):
             # Not sent to the client: the pointer lane returns lines, and each
             # one comes back through this method (cmd id, gate, client ack).
