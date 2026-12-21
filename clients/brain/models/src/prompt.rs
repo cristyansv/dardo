@@ -6,7 +6,12 @@ use freefall_kernel::{Frame, Message, Role};
 
 /// The instructions: every system message.
 pub fn system(messages: &[Message]) -> String {
-    joined(messages.iter().filter(|m| m.role == Role::System).map(|m| m.content.as_str()))
+    joined(
+        messages
+            .iter()
+            .filter(|m| m.role == Role::System)
+            .map(|m| m.content.as_str()),
+    )
 }
 
 /// What was said, for a service that takes the instructions apart.
@@ -34,7 +39,11 @@ pub fn with_images<'a, M>(
 /// Messages as text, each under its role, for a program that takes one user
 /// message at a time and keeps nothing between requests.
 pub fn transcript<'a>(messages: impl IntoIterator<Item = &'a Message>) -> String {
-    joined(messages.into_iter().map(|m| format!("[{}]\n{}", m.role.as_str(), m.content)))
+    joined(
+        messages
+            .into_iter()
+            .map(|m| format!("[{}]\n{}", m.role.as_str(), m.content)),
+    )
 }
 
 fn joined(parts: impl Iterator<Item = impl AsRef<str>>) -> String {
@@ -59,11 +68,19 @@ mod tests {
         let images = [frame(1, 1), frame(1, 1)];
         let written = |roles: &[(Role, &str)], images: &[Rc<Frame>]| {
             let messages: Vec<Message> = roles.iter().map(|(r, t)| Message::new(*r, *t)).collect();
-            with_images(&messages, images, |role, text, images| format!("{} {text} {}", role.as_str(), images.len()))
+            with_images(&messages, images, |role, text, images| {
+                format!("{} {text} {}", role.as_str(), images.len())
+            })
         };
         assert_eq!(written(&[(User, "a"), (User, "b")], &images), ["user a 0", "user b 2"]);
-        assert_eq!(written(&[(User, "a"), (Assistant, "b")], &images), ["user a 0", "assistant b 0", "user  2"]);
+        assert_eq!(
+            written(&[(User, "a"), (Assistant, "b")], &images),
+            ["user a 0", "assistant b 0", "user  2"]
+        );
         assert_eq!(written(&[], &images), ["user  2"]);
-        assert_eq!(written(&[(User, "a"), (Assistant, "b")], &[]), ["user a 0", "assistant b 0"]);
+        assert_eq!(
+            written(&[(User, "a"), (Assistant, "b")], &[]),
+            ["user a 0", "assistant b 0"]
+        );
     }
 }

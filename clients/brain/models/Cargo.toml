@@ -27,5 +27,4 @@ rustix.workspace = true
 
 [dev-dependencies]
 freefall-http = { workspace = true, features = ["testing"] }
-freefall-kernel = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["macros", "test-util"] }

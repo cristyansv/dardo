@@ -5,6 +5,8 @@ use std::fmt;
 use jpeg_encoder::{ColorType, Encoder};
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
+use zune_jpeg::zune_core::colorspace::ColorSpace;
+use zune_jpeg::zune_core::options::DecoderOptions;
 
 const RGB: usize = 3;
 
@@ -58,16 +60,63 @@ impl Area {
     }
 }
 
+/// The width, the height and the pixels.
+fn decode(jpeg: &[u8], colors: ColorSpace) -> Result<(usize, usize, Vec<u8>), BadPicture> {
+    let options = DecoderOptions::default().jpeg_set_out_colorspace(colors);
+    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(jpeg), options);
+    let pixels = decoder.decode().map_err(|e| BadPicture(e.to_string()))?;
+    let (width, height) = decoder
+        .dimensions()
+        .ok_or_else(|| BadPicture("it has no size".into()))?;
+    if pixels.len() != width * height * colors.num_components() {
+        return Err(BadPicture(format!("it has no {colors:?} pixels")));
+    }
+    Ok((width, height, pixels))
+}
+
+/// How bright each pixel is, rows from the top.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Gray {
+    pub width: usize,
+    pub height: usize,
+    levels: Vec<u8>,
+}
+
+impl Gray {
+    pub fn from_jpeg(jpeg: &[u8]) -> Result<Gray, BadPicture> {
+        let (width, height, levels) = decode(jpeg, ColorSpace::Luma)?;
+        Ok(Gray { width, height, levels })
+    }
+
+    pub fn whole(&self) -> Area {
+        Area {
+            left: 0,
+            top: 0,
+            right: self.width,
+            bottom: self.height,
+        }
+    }
+
+    /// The share of the area where a picture of the same size differs by more
+    /// than `by` levels, 0 to 1.
+    pub fn changed(&self, other: &Gray, area: Area, by: u8) -> f64 {
+        let row = |gray: &Gray, y: usize| {
+            let start = y * gray.width;
+            start + area.left..start + area.right
+        };
+        let changed: usize = (area.top..area.bottom)
+            .map(|y| {
+                let (ours, theirs) = (&self.levels[row(self, y)], &other.levels[row(other, y)]);
+                ours.iter().zip(theirs).filter(|(a, b)| a.abs_diff(**b) > by).count()
+            })
+            .sum();
+        changed as f64 / (area.width() * area.height()) as f64
+    }
+}
+
 impl Picture {
     pub fn from_jpeg(jpeg: &[u8]) -> Result<Picture, BadPicture> {
-        let mut decoder = JpegDecoder::new(ZCursor::new(jpeg));
-        let rgb = decoder.decode().map_err(|e| BadPicture(e.to_string()))?;
-        let (width, height) = decoder
-            .dimensions()
-            .ok_or_else(|| BadPicture("it has no size".into()))?;
-        if rgb.len() != width * height * RGB {
-            return Err(BadPicture("it is not a color image".into()));
-        }
+        let (width, height, rgb) = decode(jpeg, ColorSpace::RGB)?;
         Ok(Picture { width, height, rgb })
     }
 
@@ -225,6 +274,24 @@ mod tests {
         assert_eq!((crop.width, crop.height, crop.rgb.len()), (20, 18, 20 * 18 * 3));
         assert!(crop.rgb.iter().all(|&v| v > 245), "{:?}", &crop.rgb[..9]);
         assert!(Picture::from_jpeg(b"not a jpeg").is_err());
+    }
+
+    #[test]
+    fn says_how_much_of_an_area_changed() {
+        let spot = Area::within(16, 8, 32, 32, 64, 48).unwrap();
+        let gray = |area| Gray::from_jpeg(&picture(64, 48, area).to_jpeg(95)).unwrap();
+        let (before, after) = (gray(None), gray(Some(spot)));
+        let share = |area| before.changed(&after, area, 24);
+        assert_eq!((before.width, before.height), (64, 48));
+        assert_eq!(share(spot), 1.0);
+        assert_eq!(share(Area::within(0, 0, 16, 48, 64, 48).unwrap()), 0.0);
+        assert!(
+            (share(before.whole()) - 1.0 / 3.0).abs() < 0.01,
+            "{}",
+            share(before.whole())
+        );
+        assert_eq!(before.changed(&before, before.whole(), 0), 0.0);
+        assert!(Gray::from_jpeg(b"not a jpeg").is_err());
     }
 
     #[test]

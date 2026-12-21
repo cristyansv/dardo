@@ -56,8 +56,15 @@ pub fn lines(action: &str, args: &Value, screen: (u32, u32)) -> Vec<String> {
         return vec![line];
     }
     Action { args, screen }.lines(&action).unwrap_or_else(|why| {
-        let intent = args["intent"].as_str().map(str::trim).filter(|i| !i.is_empty()).map(|i| format!("intent: {i}"));
-        let what = format!("Unsupported Gemini action {}", if action.is_empty() { "unknown" } else { &action });
+        let intent = args["intent"]
+            .as_str()
+            .map(str::trim)
+            .filter(|i| !i.is_empty())
+            .map(|i| format!("intent: {i}"));
+        let what = format!(
+            "Unsupported Gemini action {}",
+            if action.is_empty() { "unknown" } else { &action }
+        );
         let said = [Some(what), Some(why).filter(|w| !w.is_empty()), intent];
         vec![say(&said.into_iter().flatten().collect::<Vec<_>>().join("; "))]
     })
@@ -76,8 +83,14 @@ fn held_back(action: &str, args: &Value) -> Option<String> {
         "require_confirmation" => "Confirmation required for",
         _ => return None,
     };
-    let why = decision["explanation"].as_str().map(str::trim).filter(|w| !w.is_empty());
-    Some(say(&format!("{what} {action}{}", why.map(|w| format!(": {w}")).unwrap_or_default())))
+    let why = decision["explanation"]
+        .as_str()
+        .map(str::trim)
+        .filter(|w| !w.is_empty());
+    Some(say(&format!(
+        "{what} {action}{}",
+        why.map(|w| format!(": {w}")).unwrap_or_default()
+    )))
 }
 
 struct Action<'a> {
@@ -107,7 +120,10 @@ impl Action<'_> {
             "wait_5_seconds" => "wait 5000".into(),
             "mouse_down" => return self.mouse(&format!("hold mouse {}", self.button())),
             "mouse_up" => return self.mouse("release mouse"),
-            "long_press" => return Err(self.point().map(|at| format!("at {at}")).unwrap_or_default()),
+            "long_press" => {
+                let at = self.point().map(|at| format!("at ({})", at.replace(' ', ", ")));
+                return Err(at.unwrap_or_default());
+            }
             "navigate" => return Err(self.detail("url")),
             "open_app" => return Err(self.detail("app_name")),
             _ => return Err(String::new()),
@@ -116,11 +132,14 @@ impl Action<'_> {
     }
 
     fn detail(&self, name: &str) -> String {
-        self.args[name].as_str().map(|v| format!("{name}={v}")).unwrap_or_default()
+        self.args[name]
+            .as_str()
+            .map(|v| format!("{name}={v}"))
+            .unwrap_or_default()
     }
 
-    fn has_point(&self) -> bool {
-        self.args.get("x").is_some() || self.args.get("y").is_some()
+    fn has(&self, name: &str) -> bool {
+        self.args.get(name).is_some()
     }
 
     fn point(&self) -> Result<String, String> {
@@ -128,12 +147,18 @@ impl Action<'_> {
     }
 
     fn point_at(&self, x: &str, y: &str) -> Option<String> {
-        Some(format!("{} {}", to_pixel(&self.args[x], self.screen.0)?, to_pixel(&self.args[y], self.screen.1)?))
+        Some(format!(
+            "{} {}",
+            to_pixel(&self.args[x], self.screen.0)?,
+            to_pixel(&self.args[y], self.screen.1)?
+        ))
     }
 
     fn drag(&self) -> Result<String, String> {
         let start = self.point_at("start_x", "start_y").or_else(|| self.point_at("x", "y"));
-        let end = self.point_at("end_x", "end_y").or_else(|| self.point_at("destination_x", "destination_y"));
+        let end = self
+            .point_at("end_x", "end_y")
+            .or_else(|| self.point_at("destination_x", "destination_y"));
         let (start, end) = start.zip(end).ok_or("missing or invalid drag coordinates")?;
         Ok(format!("drag {start} {end}"))
     }
@@ -144,8 +169,15 @@ impl Action<'_> {
             format!("{} {}", half(self.screen.0), half(self.screen.1))
         };
         let at = self.point().unwrap_or_else(|_| middle());
-        let far = ["magnitude_in_pixels", "magnitude"].iter().find_map(|k| self.args.get(*k));
-        let far = far.map_or(Some(SCROLL), number).ok_or("invalid scroll magnitude")?.abs().min(GRID) / GRID;
+        let far = ["magnitude_in_pixels", "magnitude"]
+            .iter()
+            .find_map(|k| self.args.get(*k));
+        let far = far
+            .map_or(Some(SCROLL), number)
+            .ok_or("invalid scroll magnitude")?
+            .abs()
+            .min(GRID)
+            / GRID;
         let along = |size: u32| round(far * f64::from(size)).max(1);
         let (width, height) = self.screen;
         let direction = self.args["direction"].as_str().unwrap_or("down").trim().to_lowercase();
@@ -162,7 +194,7 @@ impl Action<'_> {
     fn typing(&self) -> Result<Vec<String>, String> {
         let is_on = |name: &str| self.args[name] == true;
         let mut lines = vec![];
-        if self.has_point() {
+        if self.has("x") && self.has("y") {
             lines.push(format!("click {}", self.point()?));
         }
         if is_on("clear_before_typing") {
@@ -170,12 +202,18 @@ impl Action<'_> {
             lines.push("press delete".into());
         }
         let text: Vec<char> = self.args["text"].as_str().unwrap_or_default().chars().collect();
-        let pieces = text.chunks(MAX_TYPE_CHARS).map(|piece| piece.iter().collect::<String>());
+        let pieces = text
+            .chunks(MAX_TYPE_CHARS)
+            .map(|piece| piece.iter().collect::<String>());
         lines.extend(pieces.map(|piece| format!("type {}", quote(&piece.replace("\r\n", "\n").replace('\r', "\n")))));
         if is_on("press_enter") {
             lines.push("press return".into());
         }
-        if lines.is_empty() { Err("empty type text".into()) } else { Ok(lines) }
+        if lines.is_empty() {
+            Err("empty type text".into())
+        } else {
+            Ok(lines)
+        }
     }
 
     fn key(&self) -> Result<String, String> {
@@ -201,13 +239,21 @@ impl Action<'_> {
 
     /// A move while the button is held becomes a drag.
     fn mouse(&self, button: &str) -> Result<Vec<String>, String> {
-        let go = if self.has_point() { Some(format!("move {}", self.point()?)) } else { None };
+        let go = if self.has("x") || self.has("y") {
+            Some(format!("move {}", self.point()?))
+        } else {
+            None
+        };
         Ok(go.into_iter().chain([button.to_owned()]).collect())
     }
 
     fn button(&self) -> String {
         let button = self.args["button"].as_str().unwrap_or_default().trim().to_lowercase();
-        if ["right", "middle"].contains(&button.as_str()) { button } else { "left".into() }
+        if ["right", "middle"].contains(&button.as_str()) {
+            button
+        } else {
+            "left".into()
+        }
     }
 }
 
@@ -228,7 +274,10 @@ fn key(name: &Value) -> Result<String, String> {
         return Ok("space".into());
     }
     let token = raw.trim().to_lowercase();
-    let ours = KEYS.iter().find(|(theirs, _)| *theirs == token).map_or(token.as_str(), |(_, ours)| ours);
+    let ours = KEYS
+        .iter()
+        .find(|(theirs, _)| *theirs == token)
+        .map_or(token.as_str(), |(_, ours)| ours);
     let key = normalize_key(ours, false).ok_or_else(unknown)?;
     // Windows reads "delete" as the other one, so say which.
     Ok(if key == "delete" { "backspace".into() } else { key })
@@ -256,12 +305,24 @@ mod tests {
         let select_all = if cfg!(windows) { "press ctrl+a" } else { "press cmd+a" };
         let scroll = |to: &str| json!({"x": 500, "y": 500, "direction": to, "magnitude_in_pixels": 250});
         let cases = [
-            ("click", json!({"x": 500, "y": 250, "intent": "Click search"}), vec!["click 640 200"]),
+            (
+                "click",
+                json!({"x": 500, "y": 250, "intent": "Click search"}),
+                vec!["click 640 200"],
+            ),
             (" Click_At ", json!({"x": 0, "y": 999}), vec!["click 0 799"]),
             ("double_click", json!({"x": 100, "y": 200}), vec!["double 128 160"]),
-            ("triple_click", json!({"x": 100, "y": 200}), vec!["click 128 160 left x3"]),
+            (
+                "triple_click",
+                json!({"x": 100, "y": 200}),
+                vec!["click 128 160 left x3"],
+            ),
             ("right_click", json!({"x": 250, "y": 500}), vec!["click 320 400 right"]),
-            ("middle_click", json!({"x": 250, "y": 500}), vec!["click 320 400 middle"]),
+            (
+                "middle_click",
+                json!({"x": 250, "y": 500}),
+                vec!["click 320 400 middle"],
+            ),
             ("move", json!({"x": 750, "y": 125}), vec!["move 960 100"]),
             ("hover_at", json!({"x": 750, "y": 125}), vec!["move 960 100"]),
             (
@@ -274,33 +335,58 @@ mod tests {
                 json!({"x": 100, "y": 200, "destination_x": 500, "destination_y": 600}),
                 vec!["drag 128 160 640 480"],
             ),
-            ("scroll", json!({"x": 500, "y": 500, "direction": "down"}), vec!["scroll 640 400 0 240"]),
+            (
+                "scroll",
+                json!({"x": 500, "y": 500, "direction": "down"}),
+                vec!["scroll 640 400 0 240"],
+            ),
             ("scroll", scroll("up"), vec!["scroll 640 400 0 -200"]),
             ("scroll", scroll("right"), vec!["scroll 640 400 320 0"]),
             ("scroll", scroll("left"), vec!["scroll 640 400 -320 0"]),
-            ("scroll_document", json!({"magnitude": 500}), vec!["scroll 640 400 0 400"]),
+            (
+                "scroll_document",
+                json!({"magnitude": 500}),
+                vec!["scroll 640 400 0 400"],
+            ),
             ("scroll_document", json!({"magnitude": 0.1}), vec!["scroll 640 400 0 1"]),
-            ("type", json!({"text": "a \"b\"\r\nc", "press_enter": true}), vec![r#"type "a \"b\"\nc""#, "press return"]),
+            (
+                "type",
+                json!({"text": "a \"b\"\r\nc", "press_enter": true}),
+                vec![r#"type "a \"b\"\nc""#, "press return"],
+            ),
             (
                 "type_text_at",
                 json!({"x": 500, "y": 100, "text": "Freefall", "clear_before_typing": true}),
                 vec!["click 640 80", select_all, "press delete", r#"type "Freefall""#],
             ),
+            ("type", json!({"x": 5, "text": "a"}), vec![r#"type "a""#]),
             ("press_key", json!({"key": "Enter"}), vec!["press return"]),
             ("press_key", json!({"key": "BackSpace"}), vec!["press backspace"]),
             ("press_key", json!({"key": "Delete"}), vec!["press forwarddelete"]),
             ("press_key", json!({"key": "ArrowUp"}), vec!["press up"]),
             ("press_key", json!({"key": " "}), vec!["press space"]),
             ("press_key", json!({"key": "Alt_R"}), vec!["press rightoption"]),
-            ("hotkey", json!({"keys": ["Meta", "Shift", "t"]}), vec!["press cmd+shift+t"]),
-            ("key_combination", json!({"keys": "Control_L+c"}), vec!["press control+c"]),
+            (
+                "hotkey",
+                json!({"keys": ["Meta", "Shift", "t"]}),
+                vec!["press cmd+shift+t"],
+            ),
+            (
+                "key_combination",
+                json!({"keys": "Control_L+c"}),
+                vec!["press control+c"],
+            ),
             ("key_down", json!({"key": "Shift_L"}), vec!["hold shift"]),
             ("key_up", json!({"key": "Shift_L"}), vec!["release shift"]),
             ("wait", json!({"seconds": 1.5}), vec!["wait 1500"]),
             ("wait", json!({"seconds": 99}), vec!["wait 10000"]),
             ("wait", json!({}), vec!["wait 1000"]),
             ("wait_5_seconds", json!(null), vec!["wait 5000"]),
-            ("mouse_down", json!({"x": 500, "y": 500, "button": "Right"}), vec!["move 640 400", "hold mouse right"]),
+            (
+                "mouse_down",
+                json!({"x": 500, "y": 500, "button": "Right"}),
+                vec!["move 640 400", "hold mouse right"],
+            ),
             ("mouse_up", json!({}), vec!["release mouse"]),
         ];
         for (action, args, expected) in cases {
@@ -311,41 +397,79 @@ mod tests {
     #[test]
     fn long_text_is_typed_in_pieces() {
         let lines = lines("type", json!({"text": "é".repeat(MAX_TYPE_CHARS + 1)}));
-        assert_eq!(lines, [format!("type \"{}\"", "é".repeat(MAX_TYPE_CHARS)), "type \"é\"".into()]);
+        assert_eq!(
+            lines,
+            [format!("type \"{}\"", "é".repeat(MAX_TYPE_CHARS)), "type \"é\"".into()]
+        );
     }
 
     #[test]
     fn what_cannot_be_done_is_said() {
         for (action, args, why) in [
-            ("take_screenshot", json!({"intent": "Refresh view"}), "; intent: Refresh view"),
-            ("navigate", json!({"url": "https://example.com"}), "; url=https://example.com"),
+            (
+                "take_screenshot",
+                json!({"intent": "Refresh view"}),
+                "; intent: Refresh view",
+            ),
+            (
+                "navigate",
+                json!({"url": "https://example.com"}),
+                "; url=https://example.com",
+            ),
             ("open_app", json!({"app_name": "Safari"}), "; app_name=Safari"),
-            ("long_press", json!({"x": 200, "y": 300, "seconds": 2}), "; at 256 240"),
+            (
+                "long_press",
+                json!({"x": 200, "y": 300, "seconds": 2}),
+                "; at (256, 240)",
+            ),
             ("go_back", json!({}), ""),
-            ("click", json!({"intent": "Missing"}), "; missing or invalid x/y; intent: Missing"),
+            (
+                "click",
+                json!({"intent": "Missing"}),
+                "; missing or invalid x/y; intent: Missing",
+            ),
             ("click", json!({"x": true, "y": "500"}), "; missing or invalid x/y"),
-            ("press_key", json!({"key": "HyperKey999"}), r#"; unknown key \"HyperKey999\""#),
+            (
+                "press_key",
+                json!({"key": "HyperKey999"}),
+                r#"; unknown key \"HyperKey999\""#,
+            ),
             ("press_key", json!({}), "; unknown key null"),
-            ("hotkey", json!({"keys": ["cmd", "NotARealKey"]}), r#"; unknown key \"NotARealKey\""#),
+            (
+                "hotkey",
+                json!({"keys": ["cmd", "NotARealKey"]}),
+                r#"; unknown key \"NotARealKey\""#,
+            ),
             ("hotkey", json!({"keys": 3}), "; missing keys"),
-            ("scroll", json!({"direction": "diagonal"}), r#"; unknown scroll direction \"diagonal\""#),
+            (
+                "scroll",
+                json!({"direction": "diagonal"}),
+                r#"; unknown scroll direction \"diagonal\""#,
+            ),
             ("scroll", json!({"magnitude": "far"}), "; invalid scroll magnitude"),
             ("type", json!({"text": ""}), "; empty type text"),
             ("wait", json!({"seconds": true}), "; invalid seconds"),
         ] {
-            assert_eq!(lines(action, args), [format!("say \"Unsupported Gemini action {action}{why}\"")]);
+            assert_eq!(
+                lines(action, args),
+                [format!("say \"Unsupported Gemini action {action}{why}\"")]
+            );
         }
         assert_eq!(lines("", json!({})), [r#"say "Unsupported Gemini action unknown""#]);
     }
 
     #[test]
     fn an_action_that_was_held_back_is_said() {
-        let click = |decision: &str, why: &str| {
-            json!({"x": 500, "y": 500, "safety_decision": {"decision": decision, "explanation": why}})
-        };
+        let click = |decision: &str, why: &str| json!({"x": 500, "y": 500, "safety_decision": {"decision": decision, "explanation": why}});
         for (args, expected) in [
-            (click("blocked", "Disallowed site"), r#"say "Blocked action click: Disallowed site""#),
-            (click("require_confirmation", ""), r#"say "Confirmation required for click""#),
+            (
+                click("blocked", "Disallowed site"),
+                r#"say "Blocked action click: Disallowed site""#,
+            ),
+            (
+                click("require_confirmation", ""),
+                r#"say "Confirmation required for click""#,
+            ),
             (click("allowed", "fine"), "click 640 400"),
         ] {
             assert_eq!(lines("click", args), [expected]);
@@ -354,9 +478,14 @@ mod tests {
 
     #[test]
     fn a_point_is_always_inside_the_screenshot() {
-        for (value, size, pixel) in
-            [(0.0, 1280, 0), (999.0, 1280, 1278), (-25.0, 1280, 0), (1500.0, 800, 799), (250.0, 1440, 360), (999.0, 1, 0)]
-        {
+        for (value, size, pixel) in [
+            (0.0, 1280, 0),
+            (999.0, 1280, 1278),
+            (-25.0, 1280, 0),
+            (1500.0, 800, 799),
+            (250.0, 1440, 360),
+            (999.0, 1, 0),
+        ] {
             assert_eq!(to_pixel(&value.into(), size), Some(pixel), "{value} of {size}");
         }
     }

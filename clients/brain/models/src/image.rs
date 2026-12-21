@@ -22,7 +22,10 @@ pub struct DataUrl<'a>(pub &'a Frame);
 
 impl Serialize for DataUrl<'_> {
     fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
-        to.collect_str(&format_args!("data:{MIME};base64,{}", Base64Display::new(&self.0.jpeg, &STANDARD)))
+        to.collect_str(&format_args!(
+            "data:{MIME};base64,{}",
+            Base64Display::new(&self.0.jpeg, &STANDARD)
+        ))
     }
 }
 
@@ -34,6 +37,9 @@ mod tests {
     #[test]
     fn writes_a_jpeg_as_text() {
         let frame = Frame::new(b"\xff\xd8jpeg".to_vec(), 10, 10, 0.0);
-        assert_eq!(json!([Base64(&frame), DataUrl(&frame)]), json!(["/9hqcGVn", "data:image/jpeg;base64,/9hqcGVn"]));
+        assert_eq!(
+            json!([Base64(&frame), DataUrl(&frame)]),
+            json!(["/9hqcGVn", "data:image/jpeg;base64,/9hqcGVn"])
+        );
     }
 }

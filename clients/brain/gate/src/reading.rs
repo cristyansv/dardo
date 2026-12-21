@@ -68,13 +68,13 @@ fn latin_lookalike(c: char) -> char {
 #[cfg(test)]
 mod tests {
     use freefall_pycompat::unicode::without_marks;
-    use serde_json::Value;
 
     use super::*;
+    use crate::testing::words;
 
     #[test]
     fn a_text_reads_in_the_same_four_ways_as_in_python() {
-        let fixture: Value = serde_json::from_str(include_str!("../tests/fixtures/words.json")).unwrap();
+        let fixture = words();
         let rows = fixture["readings"].as_array().unwrap();
         assert!(rows.len() >= 500);
         for row in rows {

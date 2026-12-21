@@ -112,12 +112,21 @@ mod tests {
                 r#"say "bye""#,
             ]
         );
-        assert_eq!((timing.input_tokens.get(), timing.output_tokens.get()), (Some(1200), Some(45)));
+        assert_eq!(
+            (timing.input_tokens.get(), timing.output_tokens.get()),
+            (Some(1200), Some(45))
+        );
         assert!(timing.first_token().is_some() && timing.done().is_some());
         let request = &server.requests()[0];
-        assert_eq!(request.path, "/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse");
+        assert_eq!(
+            request.path,
+            "/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse"
+        );
         let body = request.json();
-        assert_eq!(body["tools"], json!([{"computerUse": {"environment": "ENVIRONMENT_DESKTOP"}}]));
+        assert_eq!(
+            body["tools"],
+            json!([{"computerUse": {"environment": "ENVIRONMENT_DESKTOP"}}])
+        );
         assert_eq!(body["contents"][0]["parts"][0]["inlineData"]["mimeType"], "image/jpeg");
         let generation = json!({"maxOutputTokens": 2848, "thinkingConfig": {"thinkingLevel": "low"}});
         assert_eq!(body["generationConfig"], generation);

@@ -111,7 +111,8 @@ pub struct Context<'a> {
     pub settings: &'a Settings,
     /// The keys and buttons the client reports as down.
     pub held: &'a [String],
-    pub confirmed: &'a [String],
+    /// The last lines and how they ended.
+    pub confirmed: &'a str,
     pub feedback: &'a [String],
     pub hints: &'a [String],
     pub notes: &'a [String],
@@ -153,11 +154,8 @@ impl Context<'_> {
             ));
             out.extend_from_slice(self.elements);
         }
-        out.push(format!("Held modifiers: {}", or_none(self.held.join(", "))));
-        out.push(format!(
-            "Confirmed commands: {}",
-            or_none(last(self.confirmed, 12).join("; "))
-        ));
+        out.push(format!("Held modifiers: {}", or_none(&self.held.join(", "))));
+        out.push(format!("Confirmed commands: {}", or_none(self.confirmed)));
         if !self.feedback.is_empty() {
             out.push(format!("Feedback: {}", last(self.feedback, 6).join(" | ")));
         }
@@ -188,8 +186,8 @@ fn last(lines: &[String], n: usize) -> &[String] {
     &lines[lines.len().saturating_sub(n)..]
 }
 
-fn or_none(text: String) -> String {
-    if text.is_empty() { "none".into() } else { text }
+fn or_none(text: &str) -> &str {
+    if text.is_empty() { "none" } else { text }
 }
 
 fn app_notes_lines(notes: &AppNotes) -> Vec<String> {
@@ -280,7 +278,7 @@ mod tests {
             turn: 2,
             settings,
             held: &[],
-            confirmed: &[],
+            confirmed: "",
             feedback: &[],
             hints: &[],
             notes: &[],
@@ -316,7 +314,7 @@ mod tests {
         };
         let text = Context {
             held: &words("k", 2),
-            confirmed: &words("c", 13),
+            confirmed: "c1 (ok); c2 (ok)",
             feedback: &words("f", 7),
             hints: &words("h", 1),
             notes: &words("n", 6),
@@ -336,7 +334,7 @@ mod tests {
             "; write every X Y on the 0-1000 grid",
             "@ = centre in 0-1000 grid, more not listed):\n#0\n#1",
             "Held modifiers: k0, k1",
-            "Confirmed commands: c1; c2",
+            "Confirmed commands: c1 (ok); c2 (ok)\n",
             "Feedback: f1 | f2",
             "h0\nMode: dry-run.",
         ] {

@@ -30,7 +30,10 @@ impl OpenRouter {
     pub fn new(http: &Http, model: &str, key: Option<&str>, base_url: &str) -> OpenRouter {
         let without = "no OpenRouter API key (set OPENROUTER_API_KEY)";
         let chat = OpenAiCompatible::over(http, "openrouter", model, key, Some(without), base_url);
-        OpenRouter { chat: chat.header("x-title", "Freefall"), must_reason: Cell::new(false) }
+        OpenRouter {
+            chat: chat.header("x-title", "Freefall"),
+            must_reason: Cell::new(false),
+        }
     }
 }
 
@@ -68,7 +71,8 @@ impl Model for OpenRouter {
 }
 
 fn is_reasoning_mandatory(e: &ModelError) -> bool {
-    matches!(e.cause, Cause::Status { code: 400, .. }) && e.to_string().to_lowercase().contains("reasoning is mandatory")
+    matches!(e.cause, Cause::Status { code: 400, .. })
+        && e.to_string().to_lowercase().contains("reasoning is mandatory")
 }
 
 #[cfg(test)]
@@ -82,7 +86,12 @@ mod tests {
         r#"{"error": {"message": "Reasoning is mandatory for this endpoint and cannot be disabled.", "code": 400}}"#;
 
     fn model(server: &StubServer) -> OpenRouter {
-        OpenRouter::new(&Http::new(), "google/gemini-3.8-flash", Some("o"), &server.url("/api/v1"))
+        OpenRouter::new(
+            &Http::new(),
+            "google/gemini-3.8-flash",
+            Some("o"),
+            &server.url("/api/v1"),
+        )
     }
 
     fn answer() -> Answer {
@@ -94,11 +103,23 @@ mod tests {
         let server = StubServer::start([answer()]);
         assert_eq!(text_of(&model(&server), &[]).await, "click 1 2");
         let request = &server.requests()[0];
-        assert_eq!((request.header("authorization"), request.header("x-title")), (Some("Bearer o"), Some("Freefall")));
+        assert_eq!(
+            (request.header("authorization"), request.header("x-title")),
+            (Some("Bearer o"), Some("Freefall"))
+        );
         let body = request.json();
-        assert_eq!((&body["reasoning"], &body["max_tokens"]), (&json!({"enabled": false}), &json!(800)));
+        assert_eq!(
+            (&body["reasoning"], &body["max_tokens"]),
+            (&json!({"enabled": false}), &json!(800))
+        );
         assert_eq!(body["usage"], json!({"include": true}));
-        let e = reply_to(&OpenRouter::new(&Http::new(), "m", None, ""), "go", &[], &StreamTiming::start()).await;
+        let e = reply_to(
+            &OpenRouter::new(&Http::new(), "m", None, ""),
+            "go",
+            &[],
+            &StreamTiming::start(),
+        )
+        .await;
         assert!(e.unwrap_err().to_string().contains("OPENROUTER_API_KEY"));
     }
 
@@ -109,7 +130,10 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(text_of(&model, &[]).await, "click 1 2");
         }
-        let asked: Vec<_> = sent(&server).iter().map(|b| (b["reasoning"].clone(), b["max_tokens"].clone())).collect();
+        let asked: Vec<_> = sent(&server)
+            .iter()
+            .map(|b| (b["reasoning"].clone(), b["max_tokens"].clone()))
+            .collect();
         let low = (json!({"effort": "low", "exclude": true}), json!(2848));
         assert_eq!(asked, [(json!({"enabled": false}), json!(800)), low.clone(), low]);
     }
@@ -117,12 +141,19 @@ mod tests {
     #[tokio::test]
     async fn any_other_refusal_ends_the_turn() {
         for answers in [
-            vec![Answer::status(400, r#"{"error": {"message": "max_tokens is too large"}}"#)],
+            vec![Answer::status(
+                400,
+                r#"{"error": {"message": "max_tokens is too large"}}"#,
+            )],
             vec![Answer::status(500, MANDATORY)],
             vec![Answer::status(400, MANDATORY), Answer::status(400, MANDATORY)],
         ] {
             let (asked, server) = (answers.len(), StubServer::start(answers));
-            assert!(reply_to(&model(&server), "go", &[], &StreamTiming::start()).await.is_err());
+            assert!(
+                reply_to(&model(&server), "go", &[], &StreamTiming::start())
+                    .await
+                    .is_err()
+            );
             assert_eq!(sent(&server).len(), asked);
         }
     }

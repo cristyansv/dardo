@@ -15,6 +15,11 @@ pub fn line(text: &str) -> Command {
     parse(text, None)
 }
 
+/// What Python says about words (`tests/fixtures/words.py`).
+pub fn words() -> Value {
+    serde_json::from_str(include_str!("../tests/fixtures/words.json")).unwrap()
+}
+
 /// `type "..."` of any text, line breaks included.
 pub fn typed(text: &str) -> Command {
     let mut cmd = line("type \"x\"");

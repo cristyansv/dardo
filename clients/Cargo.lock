@@ -691,11 +691,13 @@ dependencies = [
  "fancy-regex",
  "freefall-kernel",
  "freefall-lines",
+ "freefall-picture",
  "freefall-pycompat",
  "futures-util",
  "regex",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 
@@ -747,6 +749,25 @@ dependencies = [
  "serde_json",
  "x11rb",
  "zbus",
+]
+
+[[package]]
+name = "freefall-live"
+version = "0.3.0"
+dependencies = [
+ "freefall-gate",
+ "freefall-kernel",
+ "freefall-lines",
+ "freefall-picture",
+ "freefall-planner",
+ "freefall-protocol",
+ "freefall-pycompat",
+ "freefall-speech",
+ "futures-util",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -815,17 +836,21 @@ dependencies = [
 name = "freefall-speech"
 version = "0.3.0"
 dependencies = [
+ "base64",
  "freefall-http",
  "freefall-kernel",
+ "freefall-pycompat",
  "futures-util",
  "ort",
  "realfft",
+ "regex",
  "serde",
  "serde_json",
  "sha2",
  "sys-locale",
  "tempfile",
  "tokio",
+ "url",
 ]
 
 [[package]]

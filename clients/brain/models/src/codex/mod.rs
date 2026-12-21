@@ -34,16 +34,21 @@ use crate::program::{CAN_TRUST, Program, Programs};
 use crate::prompt::{said, system, transcript};
 
 pub const SIGN_IN_HINT: &str = "Run `codex login` in Terminal and choose Sign in with ChatGPT.";
-pub const INSTALL_HINT: &str = "Freefall could not find a trusted Codex CLI. Install it yourself (see \
-                                developers.openai.com/codex), run `codex login`, or set codex_bin / FREEFALL_CODEX_BIN \
-                                to its absolute path.";
-const CANNOT_TRUST: &str = "Freefall could not find a trusted Codex CLI because file ownership checks are unavailable on \
-                            this platform. Choose another provider.";
+/// Without Codex, or without a way to tell whose file it is.
+pub const MISSING: &str = if CAN_TRUST {
+    "Freefall could not find a trusted Codex CLI. Install it yourself (see developers.openai.com/codex), run `codex \
+     login`, or set codex_bin / FREEFALL_CODEX_BIN to its absolute path."
+} else {
+    "Freefall could not find a trusted Codex CLI because file ownership checks are unavailable on this platform. Choose \
+     another provider."
+};
 
 /// The user's Codex CLI: the path they chose in the settings or in
 /// `FREEFALL_CODEX_BIN`, otherwise where it is usually installed.
 pub fn find(env: &Env, codex_bin: &str) -> Option<Program> {
-    let chosen = Some(codex_bin).filter(|c| !c.is_empty()).or_else(|| env.get("FREEFALL_CODEX_BIN"));
+    let chosen = Some(codex_bin)
+        .filter(|c| !c.is_empty())
+        .or_else(|| env.get("FREEFALL_CODEX_BIN"));
     Programs::new(env).find("codex", chosen)
 }
 
@@ -72,8 +77,7 @@ impl ChatGpt {
     }
 
     async fn server(&self) -> Result<Rc<Server>, ModelError> {
-        let missing = if CAN_TRUST { INSTALL_HINT } else { CANNOT_TRUST };
-        let codex = self.codex.as_ref().ok_or_else(|| ModelError::other(missing))?;
+        let codex = self.codex.as_ref().ok_or_else(|| ModelError::other(MISSING))?;
         let launch = self.launch.get_or_try_init(|| Launch::locked_down(codex)).await?;
         private_folder(&self.folder)
             .map_err(|e| ModelError::other(format!("could not create {}: {e}", self.folder.display())))?;
@@ -207,15 +211,20 @@ fn input<'a>(messages: &[Message], images: &'a [Rc<Frame>]) -> Vec<Input<'a>> {
         several => transcript(several.iter().copied()),
     };
     let images = images.iter().map(|f| Input::Image { url: DataUrl(f) });
-    images.chain([Input::Text { text, text_elements: [] }]).collect()
+    images
+        .chain([Input::Text {
+            text,
+            text_elements: [],
+        }])
+        .collect()
 }
 
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::testing::{Stub, frame, reply_to, text_of};
-    use freefall_kernel::StreamTiming;
     use freefall_kernel::Role::{System, User};
+    use freefall_kernel::StreamTiming;
     use futures_util::future::join;
     use futures_util::{FutureExt, StreamExt};
 
@@ -228,7 +237,10 @@ mod tests {
 
     /// The methods it was sent.
     fn asked(stub: &Stub) -> Vec<String> {
-        stub.messages().iter().filter_map(|m| m["method"].as_str().map(str::to_owned)).collect()
+        stub.messages()
+            .iter()
+            .filter_map(|m| m["method"].as_str().map(str::to_owned))
+            .collect()
     }
 
     fn sent(stub: &Stub, method: &str) -> Value {
@@ -243,20 +255,36 @@ mod tests {
 
     #[tokio::test(flavor = "local")]
     async fn plans_one_step_with_the_screenshot() {
-        let usage = r#"note thread/tokenUsage/updated '{"tokenUsage":{"last":{"inputTokens":1200,"outputTokens":30}}}'"#;
+        let usage =
+            r#"note thread/tokenUsage/updated '{"tokenUsage":{"last":{"inputTokens":1200,"outputTokens":30}}}'"#;
         let reasoning = r#"note item/started '{"item":{"type":"reasoning"}}'"#;
         let stub = Stub::codex(&format!("{reasoning}; {usage}; {DONE}"));
         let (codex, timing) = (model(&stub, ""), StreamTiming::start());
         assert_eq!(codex.name(), "chatgpt:default");
         let pieces = reply_to(&codex, "go", &[frame(64, 40)], &timing).await.unwrap();
-        let at = |offset, text: &str| Delta { text: text.into(), place: Some(Place { offset, attempt: 0 }) };
+        let at = |offset, text: &str| Delta {
+            text: text.into(),
+            place: Some(Place { offset, attempt: 0 }),
+        };
         // The chat text after a call is not a command.
         assert_eq!(pieces, [at(0, "press cmd+t\n"), at(12, "done \"ok\"\n")]);
-        assert_eq!((timing.input_tokens.get(), timing.output_tokens.get()), (Some(1200), Some(30)));
+        assert_eq!(
+            (timing.input_tokens.get(), timing.output_tokens.get()),
+            (Some(1200), Some(30))
+        );
         assert!(timing.headers() <= timing.first_token() && timing.first_token() <= timing.done());
 
-        let start = ["initialize", "initialized", "account/read", "mcpServerStatus/list", "mcpServerStatus/list"];
-        assert_eq!(asked(&stub), [start.as_slice(), &["thread/start", "turn/start"]].concat());
+        let start = [
+            "initialize",
+            "initialized",
+            "account/read",
+            "mcpServerStatus/list",
+            "mcpServerStatus/list",
+        ];
+        assert_eq!(
+            asked(&stub),
+            [start.as_slice(), &["thread/start", "turn/start"]].concat()
+        );
         let thread = sent(&stub, "thread/start");
         for (key, value) in [
             ("sandbox", json!("read-only")),
@@ -280,7 +308,10 @@ mod tests {
                 "effort": "low",
             })
         );
-        let answers = stub.messages().into_iter().filter(|m| m["id"] == 7 && m["result"]["success"] == true);
+        let answers = stub
+            .messages()
+            .into_iter()
+            .filter(|m| m["id"] == 7 && m["result"]["success"] == true);
         assert_eq!(answers.count(), 1);
     }
 
@@ -293,7 +324,12 @@ mod tests {
         assert!(folder.ends_with("data/chatgpt-workdir"), "{folder:?}");
         assert_eq!(folder.metadata().unwrap().permissions().mode() & 0o777, 0o700);
         assert_eq!(folder.read_dir().unwrap().count(), 0);
-        assert!(!stub.seen("env").iter().any(|v| v.contains("sk-ant") || v.starts_with("FREEFALL")));
+        assert!(
+            !stub
+                .seen("env")
+                .iter()
+                .any(|v| v.contains("sk-ant") || v.starts_with("FREEFALL"))
+        );
     }
 
     #[tokio::test(flavor = "local")]
@@ -337,7 +373,10 @@ mod tests {
         stub.set("account=null");
         let codex = model(&stub, "");
         for _ in 0..2 {
-            assert_eq!(error(&stub, &codex).await, format!("the Codex CLI is not signed in. {SIGN_IN_HINT}"));
+            assert_eq!(
+                error(&stub, &codex).await,
+                format!("the Codex CLI is not signed in. {SIGN_IN_HINT}")
+            );
         }
         stub.set("");
         assert!(text_of(&codex, &[]).await.contains("done"));
@@ -348,7 +387,10 @@ mod tests {
     #[tokio::test(flavor = "local")]
     async fn a_codex_that_may_have_other_tools_gets_no_thread() {
         for (settings, expected) in [
-            (r#"page='{"result":{"data":[{"name":"other","tools":{}}]}}'"#, r#"the Codex MCP server "other" is still on"#),
+            (
+                r#"page='{"result":{"data":[{"name":"other","tools":{}}]}}'"#,
+                r#"the Codex MCP server "other" is still on"#,
+            ),
             (
                 r#"page='{"result":{"data":[{"name":"demo-server","tools":{"send":{}}}]}}'"#,
                 r#"the Codex MCP server "demo-server" is still on"#,
@@ -357,8 +399,14 @@ mod tests {
                 r#"page='{"error":{"code":-32601,"message":"unknown method"}}'"#,
                 "could not confirm that Codex MCP servers are off (Codex mcpServerStatus/list failed: unknown method)",
             ),
-            ("page='{\"result\":{}}'", "could not confirm that Codex MCP servers are off (unexpected answer)"),
-            ("last_page=$page", "could not confirm that Codex MCP servers are off (too many pages)"),
+            (
+                "page='{\"result\":{}}'",
+                "could not confirm that Codex MCP servers are off (unexpected answer)",
+            ),
+            (
+                "last_page=$page",
+                "could not confirm that Codex MCP servers are off (too many pages)",
+            ),
         ] {
             let stub = Stub::codex(DONE);
             stub.set(settings);
@@ -372,9 +420,17 @@ mod tests {
     async fn any_other_tool_stops_the_step_and_codex() {
         let started = |item: &str| format!("note item/started '{{\"item\":{item}}}'");
         for (turn, what, answer) in [
-            (started(r#"{"type":"commandExecution","command":"ls"}"#), "started a commandExecution step", None),
+            (
+                started(r#"{"type":"commandExecution","command":"ls"}"#),
+                "started a commandExecution step",
+                None,
+            ),
             (started(r#"{"type":"webSearch"}"#), "started a webSearch step", None),
-            (started(r#"{"type":"dynamicToolCall","tool":"other"}"#), "started a dynamicToolCall step", None),
+            (
+                started(r#"{"type":"dynamicToolCall","tool":"other"}"#),
+                "started a dynamicToolCall step",
+                None,
+            ),
             (
                 r#"ask 9 item/commandExecution/requestApproval '{"command":"rm"}'"#.into(),
                 "asked for item/commandExecution/requestApproval",
@@ -390,12 +446,23 @@ mod tests {
                 "asked for item/tool/call",
                 Some(json!({"error": {"code": -32601, "message": "not supported by Freefall"}})),
             ),
+            (
+                r#"ask 9 item/tool/call '{"tool":"freefall_commands","namespace":"mcp","arguments":{"lines":["wait 1"]}}'"#.into(),
+                "asked for item/tool/call",
+                Some(json!({"error": {"code": -32601, "message": "not supported by Freefall"}})),
+            ),
         ] {
             let stub = Stub::codex(&turn);
             let error = error(&stub, &model(&stub, "")).await;
-            assert_eq!(error, format!("Codex {what}, which Freefall does not allow; the step was stopped"));
+            assert_eq!(
+                error,
+                format!("Codex {what}, which Freefall does not allow; the step was stopped")
+            );
             stub.wait_seen("messages", 8 + usize::from(answer.is_some())).await;
-            assert_eq!(sent(&stub, "turn/interrupt"), json!({"threadId": "thr_1", "turnId": "U"}));
+            assert_eq!(
+                sent(&stub, "turn/interrupt"),
+                json!({"threadId": "thr_1", "turnId": "U"})
+            );
             if let Some(mut answer) = answer {
                 answer["id"] = 9.into();
                 assert!(stub.messages().contains(&answer), "{answer}");
@@ -404,11 +471,27 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local")]
+    async fn a_request_outside_the_turn_is_refused() {
+        let call = r#"ask 9 item/tool/call '{"tool":"freefall_commands","arguments":{"lines":["press cmd+q"]}}'"#;
+        let stub = Stub::codex(&format!("thread=other; {call}; thread=thr_1; {DONE}"));
+        assert_eq!(text_of(&model(&stub, ""), &[]).await, "press cmd+t\ndone \"ok\"\n");
+        stub.wait_seen("messages", 9).await;
+        let refused = json!({"id": 9, "error": {"code": -32601, "message": "not supported by Freefall"}});
+        assert!(stub.messages().contains(&refused));
+    }
+
+    #[tokio::test(flavor = "local")]
     async fn text_counts_only_when_the_tool_was_not_called() {
         let retried = "error '{\"willRetry\":true,\"error\":{}}'";
         for (turn, expected) in [
-            (r"chat 'press cmd'; chat '+t\n'; chat 'wait 5'; finish".into(), "press cmd+t\nwait 5\n"),
-            (format!("chat 'click 1'; note {retried}; chat 'wait 5'; finish"), "wait 5\n"),
+            (
+                r"chat 'press cmd'; chat '+t\n'; chat 'wait 5'; finish".into(),
+                "press cmd+t\nwait 5\n",
+            ),
+            (
+                format!("chat 'click 1'; note {retried}; chat 'wait 5'; finish"),
+                "wait 5\n",
+            ),
             ("chat ' '; finish".into(), ""),
             // Delivered twice, it runs once. A second call runs, also with the same line.
             (
@@ -426,7 +509,11 @@ mod tests {
     #[tokio::test(flavor = "local")]
     async fn a_failed_turn_says_why() {
         for (name, turn, expected) in [
-            ("m", r#"note error '{"error":{"message":"rate limited"}}'"#, "Codex error: rate limited"),
+            (
+                "m",
+                r#"note error '{"error":{"message":"rate limited"}}'"#,
+                "Codex error: rate limited",
+            ),
             (
                 "m",
                 r#"note turn/completed '{"turn":{"status":"failed","error":{"message":"model_not_found"}}}'"#,
@@ -437,13 +524,20 @@ mod tests {
                 r#"note error '{"error":{"message":"The model x does not exist"}}'"#,
                 "Codex error: The model x does not exist Freefall asked for no model",
             ),
-            ("m", "echo one >&2; echo two >&2; exit 1", "the Codex CLI stopped mid-turn: one | two"),
+            (
+                "m",
+                "echo one >&2; echo two >&2; exit 1",
+                "the Codex CLI stopped mid-turn: one | two",
+            ),
         ] {
             let stub = Stub::codex(turn);
             let codex = model(&stub, name);
             let error = error(&stub, &codex).await;
             assert!(error.starts_with(expected), "{error}");
-            assert_eq!(sent(&stub, "thread/start")["model"], if name == "m" { json!("m") } else { json!(null) });
+            assert_eq!(
+                sent(&stub, "thread/start")["model"],
+                if name == "m" { json!("m") } else { json!(null) }
+            );
         }
     }
 
@@ -469,7 +563,13 @@ mod tests {
         codex.warm().await.unwrap();
         let messages = [Message::new(System, "SYS"), Message::new(User, "go")];
         let (one, two) = (StreamTiming::start(), StreamTiming::start());
-        let turn = |timing| Turn { messages: &messages, images: &[], tools: &[], max_tokens: 800, timing };
+        let turn = |timing| Turn {
+            messages: &messages,
+            images: &[],
+            tools: &[],
+            max_tokens: 800,
+            timing,
+        };
         // The second starts once the first is on its way.
         let mut first = codex.stream(turn(&one));
         while asked(&stub).len() < 7 {
@@ -488,7 +588,13 @@ mod tests {
             let stub = Stub::codex(r#"lines 7 c1 '["press cmd+t"]'"#);
             let codex = model(&stub, "");
             let (timing, messages) = (StreamTiming::start(), [Message::new(User, "go")]);
-            let turn = Turn { messages: &messages, images: &[], tools: &[], max_tokens: 800, timing: &timing };
+            let turn = Turn {
+                messages: &messages,
+                images: &[],
+                tools: &[],
+                max_tokens: 800,
+                timing: &timing,
+            };
             let mut reply = codex.stream(turn);
             assert_eq!(reply.next().await.unwrap().unwrap().text, "press cmd+t\n");
             if late {
@@ -506,8 +612,13 @@ mod tests {
 
     #[tokio::test]
     async fn without_the_cli_it_says_how_to_install_it() {
-        let codex = ChatGpt::new("", "low", find(&crate::testing::env(&[]), "/nonexistent/codex"), PathBuf::new());
+        let codex = ChatGpt::new(
+            "",
+            "low",
+            find(&crate::testing::env(&[]), "/nonexistent/codex"),
+            PathBuf::new(),
+        );
         let error = reply_to(&codex, "go", &[], &StreamTiming::start()).await.unwrap_err();
-        assert_eq!(error.to_string(), INSTALL_HINT);
+        assert_eq!(error.to_string(), MISSING);
     }
 }

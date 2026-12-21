@@ -52,7 +52,9 @@ impl CodexTurn {
     ) -> Result<CodexTurn, ModelError> {
         let started = server.request("thread/start", thread).await?;
         let thread = started["thread"]["id"].as_str().filter(|id| !id.is_empty());
-        let thread = thread.ok_or_else(|| ModelError::other("Codex thread/start returned no thread id"))?.to_owned();
+        let thread = thread
+            .ok_or_else(|| ModelError::other("Codex thread/start returned no thread id"))?
+            .to_owned();
         let mut turn = CodexTurn {
             messages: server.listen(&thread),
             thread: thread.clone(),
@@ -155,7 +157,9 @@ fn check_allowed(item: &Value) -> Result<(), ModelError> {
 }
 
 fn not_allowed(what: &str) -> ModelError {
-    ModelError::other(format!("Codex {what}, which Freefall does not allow; the step was stopped"))
+    ModelError::other(format!(
+        "Codex {what}, which Freefall does not allow; the step was stopped"
+    ))
 }
 
 /// The command lines in the tool's arguments: no blank ones, and not too
@@ -165,8 +169,17 @@ fn lines(arguments: &Value) -> Vec<String> {
         Value::Array(items) => items.as_slice(),
         one => std::slice::from_ref(one),
     };
-    let lines = items.iter().take(MAX_LINES).filter_map(Value::as_str).flat_map(|text| text.split(['\r', '\n']));
-    lines.map(strip).filter(|l| !l.is_empty()).map(|l| prefix(l, MAX_LINE).to_owned()).take(MAX_LINES).collect()
+    let lines = items
+        .iter()
+        .take(MAX_LINES)
+        .filter_map(Value::as_str)
+        .flat_map(|text| text.split(['\r', '\n']));
+    lines
+        .map(strip)
+        .filter(|l| !l.is_empty())
+        .map(|l| prefix(l, MAX_LINE).to_owned())
+        .take(MAX_LINES)
+        .collect()
 }
 
 #[cfg(test)]
@@ -176,7 +189,10 @@ mod tests {
     #[test]
     fn lines_are_cleaned_and_capped() {
         let cases = [
-            (json!({"lines": ["press cmd+t", " ", 3, "a\nb", "  wait 10  "]}), vec!["press cmd+t", "a", "b", "wait 10"]),
+            (
+                json!({"lines": ["press cmd+t", " ", 3, "a\nb", "  wait 10  "]}),
+                vec!["press cmd+t", "a", "b", "wait 10"],
+            ),
             (json!({"lines": "done \"x\""}), vec!["done \"x\""]),
             (json!({"nope": 1}), vec![]),
             (json!(null), vec![]),

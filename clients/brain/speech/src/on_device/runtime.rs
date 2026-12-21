@@ -13,8 +13,12 @@ use ort::session::builder::AutoDevicePolicy;
 const THREADS: usize = 4;
 
 /// ONNX Runtime allows one per process.
-static ENVIRONMENT: LazyLock<Environment> =
-    LazyLock::new(|| ort::init().with_telemetry(false).build().expect("ONNX Runtime starts once"));
+static ENVIRONMENT: LazyLock<Environment> = LazyLock::new(|| {
+    ort::init()
+        .with_telemetry(false)
+        .build()
+        .expect("ONNX Runtime starts once")
+});
 
 pub(super) fn open(graph: &Path) -> ort::Result<Session> {
     Session::builder(&ENVIRONMENT)?

@@ -7,8 +7,8 @@ use std::sync::LazyLock;
 use async_stream::try_stream;
 use freefall_http::Http;
 use freefall_kernel::config::is_loopback_url;
-use freefall_kernel::redact::redact_provider_text;
 use freefall_kernel::model::Space;
+use freefall_kernel::redact::redact_provider_text;
 use freefall_kernel::{Delta, Frame, Model, ModelError, Role, Turn};
 use freefall_pycompat::text::prefix;
 use futures_util::Stream;
@@ -49,7 +49,11 @@ impl OpenAiCompatible {
         without: Option<&'static str>,
         base_url: &str,
     ) -> OpenAiCompatible {
-        let endpoint = Endpoint::new(http, format!("{vendor}:{model}"), format!("{base_url}/chat/completions"));
+        let endpoint = Endpoint::new(
+            http,
+            format!("{vendor}:{model}"),
+            format!("{base_url}/chat/completions"),
+        );
         OpenAiCompatible {
             vendor: vendor.into(),
             model: model.into(),
@@ -210,10 +214,19 @@ impl<'a> ChatMessage<'a> {
         let content = if images.is_empty() {
             Content::Text(text)
         } else {
-            let images = images.iter().map(|f| Part::ImageUrl { image_url: ImageUrl { url: DataUrl(f) } });
-            Content::Parts(images.chain((!text.is_empty()).then_some(Part::Text { text })).collect())
+            let images = images.iter().map(|f| Part::ImageUrl {
+                image_url: ImageUrl { url: DataUrl(f) },
+            });
+            Content::Parts(
+                images
+                    .chain((!text.is_empty()).then_some(Part::Text { text }))
+                    .collect(),
+            )
         };
-        ChatMessage { role: role.as_str(), content }
+        ChatMessage {
+            role: role.as_str(),
+            content,
+        }
     }
 }
 
@@ -226,9 +239,14 @@ fn is_ollama(vendor: &str, base_url: &str) -> bool {
 /// Models that point on the grid whoever serves them: Gemini, Qwen3-VL,
 /// Qwen3.5 and Holo3, which is made from it. Qwen2.5-VL uses pixels.
 fn space_of(model: &str) -> Space {
-    static ON_GRID: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"gemini|(^|/)(qwen3-vl|qwen3\.5|holo-?3(\.\d+)?)($|[:-][^/]*$)").expect("a constant"));
-    if ON_GRID.is_match(&model.to_lowercase()) { Space::Norm1000 } else { Space::Pixels }
+    static ON_GRID: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"gemini|(^|/)(qwen3-vl|qwen3\.5|holo-?3(\.\d+)?)($|[:-][^/]*$)").expect("a constant")
+    });
+    if ON_GRID.is_match(&model.to_lowercase()) {
+        Space::Norm1000
+    } else {
+        Space::Pixels
+    }
 }
 
 #[cfg(test)]
@@ -257,10 +275,16 @@ mod tests {
         let (model, timing) = (at(&server), StreamTiming::start());
         let pieces = reply_to(&model, "go", &[frame(4, 2)], &timing).await.unwrap();
         assert_eq!(pieces, ["click 1 ".into(), "2\n".into()]);
-        assert_eq!((timing.input_tokens.get(), timing.output_tokens.get()), (Some(7), Some(2)));
+        assert_eq!(
+            (timing.input_tokens.get(), timing.output_tokens.get()),
+            (Some(7), Some(2))
+        );
         assert!(timing.truncated.get() && timing.first_token().is_some() && timing.done().is_some());
         let request = &server.requests()[0];
-        assert_eq!((request.path.as_str(), request.header("authorization")), ("/v1/chat/completions", None));
+        assert_eq!(
+            (request.path.as_str(), request.header("authorization")),
+            ("/v1/chat/completions", None)
+        );
         let image = json!({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,/9hqcGVn"}});
         assert_eq!(
             request.json(),
@@ -281,23 +305,42 @@ mod tests {
     #[tokio::test]
     async fn an_error_in_the_reply_is_shown_without_keys() {
         for (error, shown) in [
-            (json!({"message": "XML syntax error on line 3"}), "lmstudio error: XML syntax error on line 3"),
+            (
+                json!({"message": "XML syntax error on line 3"}),
+                "lmstudio error: XML syntax error on line 3",
+            ),
             (json!("plain words"), "lmstudio error: plain words"),
-            (json!({"message": "bad key vck_AbCdEf0123456789xyz"}), "lmstudio error: bad key [redacted]"),
+            (
+                json!({"message": "bad key vck_AbCdEf0123456789xyz"}),
+                "lmstudio error: bad key [redacted]",
+            ),
         ] {
             let server = StubServer::start([events(&[json!({"error": error})])]);
-            let e = reply_to(&at(&server), "go", &[], &StreamTiming::start()).await.unwrap_err();
+            let e = reply_to(&at(&server), "go", &[], &StreamTiming::start())
+                .await
+                .unwrap_err();
             assert_eq!(e.to_string(), shown);
         }
     }
 
     #[tokio::test]
     async fn a_model_the_server_does_not_have_names_the_setting() {
-        let server = StubServer::start([Answer::status(404, r#"{"error": {"message": "model gone"}, "user_id": "u1"}"#)]);
-        let e = reply_to(&at(&server), "go", &[], &StreamTiming::start()).await.unwrap_err();
+        let server = StubServer::start([Answer::status(
+            404,
+            r#"{"error": {"message": "model gone"}, "user_id": "u1"}"#,
+        )]);
+        let e = reply_to(&at(&server), "go", &[], &StreamTiming::start())
+            .await
+            .unwrap_err();
         let e = e.to_string();
-        assert!(e.starts_with("HTTP 404 from 127.0.0.1: model gone Freefall asked this server for the model"), "{e}");
-        assert!(e.contains(r#""lmstudio:qwen""#) && e.contains(r#"provider = "lmstudio:<model name>""#), "{e}");
+        assert!(
+            e.starts_with("HTTP 404 from 127.0.0.1: model gone Freefall asked this server for the model"),
+            "{e}"
+        );
+        assert!(
+            e.contains(r#""lmstudio:qwen""#) && e.contains(r#"provider = "lmstudio:<model name>""#),
+            "{e}"
+        );
         assert!(!e.contains("u1"), "{e}");
     }
 
@@ -308,12 +351,24 @@ mod tests {
         let url = server.url("/v1");
         let compatible = |vendor| OpenAiCompatible::new(&http, vendor, "m", Some("k"), &url);
         let cases = [
-            (OpenAiCompatible::deepseek(&http, "m", Some("k"), &url), json!({"thinking": {"type": "disabled"}})),
+            (
+                OpenAiCompatible::deepseek(&http, "m", Some("k"), &url),
+                json!({"thinking": {"type": "disabled"}}),
+            ),
             (OpenAiCompatible::vercel(&http, "m", Some("k"), &url), json!({})),
-            (compatible("ollama").thinking(&url, false, "high"), json!({"reasoning_effort": "none", "think": false})),
-            (compatible("ollama").thinking(&url, true, "low"), json!({"reasoning_effort": "low"})),
+            (
+                compatible("ollama").thinking(&url, false, "high"),
+                json!({"reasoning_effort": "none", "think": false}),
+            ),
+            (
+                compatible("ollama").thinking(&url, true, "low"),
+                json!({"reasoning_effort": "low"}),
+            ),
             (compatible("ollama").thinking(&url, true, ""), json!({})),
-            (compatible("vllm").thinking(&url, false, " none "), json!({"reasoning_effort": "none"})),
+            (
+                compatible("vllm").thinking(&url, false, " none "),
+                json!({"reasoning_effort": "none"}),
+            ),
             (compatible("vllm").thinking(&url, false, ""), json!({})),
         ];
         for (i, (model, extra)) in cases.iter().enumerate() {
@@ -321,7 +376,9 @@ mod tests {
             let request = &server.requests()[i];
             assert_eq!(request.header("authorization"), Some("Bearer k"));
             let mut body = request.json();
-            let own = ["thinking", "reasoning_effort", "think"].iter().filter_map(|k| body.as_object_mut()?.remove_entry(*k));
+            let own = ["thinking", "reasoning_effort", "think"]
+                .iter()
+                .filter_map(|k| body.as_object_mut()?.remove_entry(*k));
             assert_eq!(Value::Object(own.collect()), *extra, "{}", model.name());
         }
     }
@@ -330,8 +387,14 @@ mod tests {
     async fn without_its_key_a_service_is_not_asked() {
         let (http, server) = (Http::new(), StubServer::start([Answer::ok("")]));
         for (model, name) in [
-            (OpenAiCompatible::deepseek(&http, "m", None, &server.url("")), "DEEPSEEK_API_KEY"),
-            (OpenAiCompatible::vercel(&http, "m", None, &server.url("")), "AI_GATEWAY_API_KEY"),
+            (
+                OpenAiCompatible::deepseek(&http, "m", None, &server.url("")),
+                "DEEPSEEK_API_KEY",
+            ),
+            (
+                OpenAiCompatible::vercel(&http, "m", None, &server.url("")),
+                "AI_GATEWAY_API_KEY",
+            ),
         ] {
             let e = reply_to(&model, "go", &[], &StreamTiming::start()).await.unwrap_err();
             assert!(e.to_string().contains(name), "{e}");
@@ -360,7 +423,9 @@ mod tests {
         for model in grid.split_whitespace() {
             assert_eq!(space_of(model), Space::Norm1000, "{model}");
         }
-        for model in "qwen2.5vl:7b qwen3:4b qwen3.50-fake holo1.5:7b holonet openai/gpt-5 qwen3.5/other".split_whitespace() {
+        for model in
+            "qwen2.5vl:7b qwen3:4b qwen3.50-fake holo1.5:7b holonet openai/gpt-5 qwen3.5/other".split_whitespace()
+        {
             assert_eq!(space_of(model), Space::Pixels, "{model}");
         }
     }

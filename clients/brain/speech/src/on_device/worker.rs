@@ -16,6 +16,7 @@ use super::catalog::SpeechModel;
 use super::mel::RATE;
 use super::store::Store;
 use super::{Engine, Loaded};
+use crate::audio::resampled;
 
 /// Less than a tenth of a second holds no word.
 const SHORTEST: usize = RATE as usize / 10;
@@ -54,7 +55,10 @@ impl Worker {
     fn start(load: impl Fn(&SpeechModel, &Path) -> Loaded + Send + 'static) -> Worker {
         let (worker, requests) = mpsc::channel();
         let serve = move || serve(&requests, load);
-        thread::Builder::new().name("speech-model".into()).spawn(serve).expect("the system has a thread left");
+        thread::Builder::new()
+            .name("speech-model".into())
+            .spawn(serve)
+            .expect("the system has a thread left");
         Worker(worker)
     }
 
@@ -70,7 +74,15 @@ impl Worker {
         let run = Arc::new(RunOptions::new().map_err(|_| failed())?);
         let _end = EndOnDrop(run.clone());
         let (answer, answered) = oneshot::channel();
-        self.0.send(Request { model, store: store.clone(), recording, run, answer }).map_err(|_| failed())?;
+        self.0
+            .send(Request {
+                model,
+                store: store.clone(),
+                recording,
+                run,
+                answer,
+            })
+            .map_err(|_| failed())?;
         answered.await.map_err(|_| failed())?
     }
 }
@@ -92,11 +104,7 @@ fn serve(requests: &Receiver<Request>, load: impl Fn(&SpeechModel, &Path) -> Loa
 }
 
 impl Request {
-    fn run(
-        &self,
-        ready: &mut Ready,
-        load: impl Fn(&SpeechModel, &Path) -> Loaded,
-    ) -> Result<String, SpeechError> {
+    fn run(&self, ready: &mut Ready, load: impl Fn(&SpeechModel, &Path) -> Loaded) -> Result<String, SpeechError> {
         let spec = self.model.spec;
         // Another model leaves the memory before this one comes in.
         let engine = match ready.take().filter(|(of, _)| *of == spec) {
@@ -104,7 +112,9 @@ impl Request {
             None => self.open(load)?,
         };
         let (_, engine) = ready.insert((spec, engine));
-        let wave = wave(&self.recording.samples, self.recording.rate);
+        let wave: Vec<f32> = resampled(&self.recording.samples, self.recording.rate, RATE)
+            .map(|x| (x / 32_768.0) as f32)
+            .collect();
         if wave.len() < SHORTEST {
             return Ok(String::new());
         }
@@ -121,24 +131,12 @@ impl Request {
                  speech-model install {spec}"
             )));
         }
-        load(self.model, &self.store.folder(self.model))
-            .map_err(|e| SpeechError::Local(format!("The speech model {spec} does not open ({e}). Download it again.")))
+        load(self.model, &self.store.folder(self.model)).map_err(|e| {
+            SpeechError::Local(format!(
+                "The speech model {spec} does not open ({e}). Download it again."
+            ))
+        })
     }
-}
-
-/// From -1 to 1 at the rate the models take, on straight lines between the
-/// samples there are.
-fn wave(samples: &[i16], rate: u32) -> Vec<f32> {
-    let Some(last) = samples.len().checked_sub(1) else { return vec![] };
-    let level = |i: usize| f64::from(samples[i.min(last)]) / 32_768.0;
-    let step = f64::from(rate) / f64::from(RATE);
-    let count = (samples.len() as f64 * f64::from(RATE) / f64::from(rate)) as usize;
-    let at = |i: usize| {
-        let place = i as f64 * step;
-        let before = level(place as usize);
-        (before + (level(place as usize + 1) - before) * place.fract()) as f32
-    };
-    (0..count).map(at).collect()
 }
 
 #[cfg(test)]
@@ -156,15 +154,31 @@ mod tests {
     use super::*;
 
     const fn model(spec: &'static str, files: &'static [ModelFile]) -> SpeechModel {
-        SpeechModel { spec, languages: &[], family: Family::Cohere, folder: "", repo: "", revision: "", files }
+        SpeechModel {
+            spec,
+            languages: &[],
+            family: Family::Cohere,
+            folder: "",
+            repo: "",
+            revision: "",
+            files,
+        }
     }
     static A: SpeechModel = model("a:1", &[]);
     static B: SpeechModel = model("b:1", &[]);
     static BROKEN: SpeechModel = model("broken:1", &[]);
-    static MISSING: SpeechModel = model("missing:1", &[ModelFile { name: "no file", bytes: 1, sha256: "" }]);
+    static MISSING: SpeechModel = model(
+        "missing:1",
+        &[ModelFile {
+            name: "no file",
+            bytes: 1,
+            sha256: "",
+        }],
+    );
 
     /// ONNX for y = x.
-    const SMALLEST_GRAPH: &[u8] = b"\x08\x08B\x02\x10\r:7\n\x10\n\x01x\x12\x01y\"\x08Identity\x12\x01gZ\x0f\n\x01x\x12\n\
+    const SMALLEST_GRAPH: &[u8] =
+        b"\x08\x08B\x02\x10\r:7\n\x10\n\x01x\x12\x01y\"\x08Identity\x12\x01gZ\x0f\n\x01x\x12\n\
         \n\x08\x08\x01\x12\x04\n\x02\x08\x01b\x0f\n\x01y\x12\n\n\x08\x08\x01\x12\x04\n\x02\x08\x01";
 
     /// An engine that says what happens to it. The language is its script.
@@ -197,7 +211,9 @@ mod tests {
             let folder = tempfile::tempdir().unwrap();
             fs::write(folder.path().join("graph"), SMALLEST_GRAPH).unwrap();
             let mut graph = runtime::open(&folder.path().join("graph")).unwrap();
-            let done = graph.run_with_options(ort::inputs![Tensor::from_array(([1], vec![0f32]))?], run).map(|_| ());
+            let done = graph
+                .run_with_options(ort::inputs![Tensor::from_array(([1], vec![0f32]))?], run)
+                .map(|_| ());
             self.say(if done.is_ok() { "finishes" } else { "is stopped" });
             done.map(|()| format!("{} samples", wave.len()))
         }
@@ -217,17 +233,32 @@ mod tests {
             if model.spec == BROKEN.spec {
                 return Err("half a file".into());
             }
-            let engine = Fake { spec: model.spec, events: say.clone(), go: wait.clone() };
+            let engine = Fake {
+                spec: model.spec,
+                events: say.clone(),
+                go: wait.clone(),
+            };
             engine.say("loads");
             Ok(Box::new(engine))
         };
-        Setup { worker: Worker::start(load), events, go }
+        Setup {
+            worker: Worker::start(load),
+            events,
+            go,
+        }
     }
 
     impl Setup {
         async fn ask(&self, model: &'static SpeechModel, script: &'static str) -> Result<String, String> {
-            let recording = Recording { samples: [1; 2400].into(), rate: 24_000, language: script };
-            let text = self.worker.transcribe(model, &Store::new(&Env::default()), recording).await;
+            let recording = Recording {
+                samples: [1; 2400].into(),
+                rate: 24_000,
+                language: script,
+            };
+            let text = self
+                .worker
+                .transcribe(model, &Store::new(&Env::default()), recording)
+                .await;
             text.map_err(|e| e.to_string())
         }
 
@@ -241,7 +272,10 @@ mod tests {
         let t = setup();
         assert_eq!(t.ask(&A, "").await.unwrap(), "1600 samples");
         t.ask(&A, "").await.unwrap();
-        assert_eq!(t.events(), ["a:1 loads", "a:1 hears", "a:1 finishes", "a:1 hears", "a:1 finishes"]);
+        assert_eq!(
+            t.events(),
+            ["a:1 loads", "a:1 hears", "a:1 finishes", "a:1 hears", "a:1 finishes"]
+        );
         t.ask(&B, "").await.unwrap();
         assert_eq!(t.events(), ["a:1 leaves", "b:1 loads", "b:1 hears", "b:1 finishes"]);
     }
@@ -272,21 +306,21 @@ mod tests {
             t.ask(&BROKEN, "").await.unwrap_err(),
             "The speech model broken:1 does not open (half a file). Download it again."
         );
-        assert_eq!(t.ask(&A, "panic").await.unwrap_err(), "The speech model a:1 stopped working. Try again.");
+        assert_eq!(
+            t.ask(&A, "panic").await.unwrap_err(),
+            "The speech model a:1 stopped working. Try again."
+        );
         assert_eq!(t.ask(&A, "").await.unwrap(), "1600 samples");
         assert_eq!(
             t.events(),
-            ["a:1 loads", "a:1 hears", "a:1 leaves", "a:1 loads", "a:1 hears", "a:1 finishes"]
+            [
+                "a:1 loads",
+                "a:1 hears",
+                "a:1 leaves",
+                "a:1 loads",
+                "a:1 hears",
+                "a:1 finishes"
+            ]
         );
-    }
-
-    #[test]
-    fn a_recording_comes_to_the_rate_of_the_models() {
-        let levels = |samples: &[i16], rate| wave(samples, rate).iter().map(|x| x * 32_768.0).collect::<Vec<_>>();
-        // numpy.interp gives the same numbers.
-        assert_eq!(levels(&[0, 100, 200, 300, 400, 500], 24_000), [0.0, 150.0, 300.0, 450.0]);
-        assert_eq!(levels(&[0, 100, 200], 8_000), [0.0, 50.0, 100.0, 150.0, 200.0, 200.0]);
-        assert_eq!(levels(&[-32_768, 7], 16_000), [-32_768.0, 7.0]);
-        assert_eq!(levels(&[], 24_000), [0f32; 0]);
     }
 }

@@ -26,7 +26,10 @@ impl OpenAiResponses {
         let endpoint = Endpoint::new(http, format!("openai:{model}"), format!("{base_url}/responses"));
         let without = "no OpenAI API key (set OPENAI_API_KEY)";
         let endpoint = endpoint.key("authorization", key.map(bearer), Some(without));
-        OpenAiResponses { model: model.into(), endpoint }
+        OpenAiResponses {
+            model: model.into(),
+            endpoint,
+        }
     }
 }
 
@@ -117,7 +120,10 @@ impl<'a> Item<'a> {
             let images = images.iter().map(|f| Part::InputImage { image_url: DataUrl(f) });
             Content::Parts(text.into_iter().chain(images).collect())
         };
-        Item { role: role.as_str(), content }
+        Item {
+            role: role.as_str(),
+            content,
+        }
     }
 }
 
@@ -153,10 +159,16 @@ mod tests {
         assert_eq!(model.name(), "openai:gpt-6-luna");
         let pieces = reply_to(&model, "go", &[frame(4, 2)], &timing).await.unwrap();
         assert_eq!(pieces, ["click 1 ".into(), "2\n".into()]);
-        assert_eq!((timing.input_tokens.get(), timing.output_tokens.get()), (Some(7), Some(2)));
+        assert_eq!(
+            (timing.input_tokens.get(), timing.output_tokens.get()),
+            (Some(7), Some(2))
+        );
         assert!(timing.first_token().is_some() && timing.done().is_some());
         let request = &server.requests()[0];
-        assert_eq!((request.path.as_str(), request.header("authorization")), ("/v1/responses", Some("Bearer k")));
+        assert_eq!(
+            (request.path.as_str(), request.header("authorization")),
+            ("/v1/responses", Some("Bearer k"))
+        );
         let image = json!({"type": "input_image", "image_url": "data:image/jpeg;base64,/9hqcGVn"});
         assert_eq!(
             request.json(),
@@ -181,13 +193,22 @@ mod tests {
                 json!({"type": "response.failed", "response": failed}),
                 "OpenAI Responses: response.failed: overloaded (server_error)",
             ),
-            (json!({"type": "error", "error": {"message": "bad"}}), "OpenAI Responses: error: bad"),
+            (
+                json!({"type": "error", "error": {"message": "bad"}}),
+                "OpenAI Responses: error: bad",
+            ),
             (
                 json!({"type": "response.incomplete", "response": {"incomplete_details": {"reason": "max_output_tokens"}}}),
                 r#"OpenAI Responses: response.incomplete: {"reason":"max_output_tokens"}"#,
             ),
-            (json!({"type": "response.refusal.done"}), "OpenAI Responses: response.refusal.done"),
-            (json!({"type": "response.output_text.delta", "delta": "half"}), "Responses stream ended prematurely"),
+            (
+                json!({"type": "response.refusal.done"}),
+                "OpenAI Responses: response.refusal.done",
+            ),
+            (
+                json!({"type": "response.output_text.delta", "delta": "half"}),
+                "Responses stream ended prematurely",
+            ),
         ] {
             assert_eq!(error(events(&[event])).await, shown);
         }
@@ -214,7 +235,10 @@ mod tests {
             assert_eq!(error(Answer::status(code, body)).await, shown);
         }
         let page = Answer::ok("<html>login</html>").header("content-type", "text/html");
-        assert_eq!(error(page).await, "127.0.0.1 sent no stream events (reply type text/html)");
+        assert_eq!(
+            error(page).await,
+            "127.0.0.1 sent no stream events (reply type text/html)"
+        );
     }
 
     #[tokio::test]

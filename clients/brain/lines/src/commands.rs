@@ -74,6 +74,14 @@ fn alias(v: &str) -> String {
         .map_or_else(|| draw::alias(v), |(_, b)| b.to_string())
 }
 
+/// The verb a line starts with, without reading the rest of it. A bullet or a
+/// backtick before it does not count, and an alias is the verb it stands for.
+pub fn verb_of(line: &str) -> Option<String> {
+    let line = clean(line);
+    let verb = res().verb.match_(&line)?;
+    Some(alias(&group(&verb, 1).to_ascii_lowercase()))
+}
+
 pub fn is_coord_verb(v: &str) -> bool {
     POINTER.contains(&v) || ["point_at", "circle", "arrow", "highlight", "copy"].contains(&v)
 }

@@ -87,5 +87,78 @@ fn reason(error: &io::Error) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{BufRead, BufReader, Read, stdin};
+    use std::process::{Command, Stdio};
+    use std::{env, fs};
+
     use super::*;
+
+    const HOLDER_HOME: &str = "FREEFALL_TEST_HOLDER_HOME";
+
+    #[test]
+    fn a_second_holder_is_refused_until_the_first_lets_go() {
+        let home = tempfile::tempdir().unwrap();
+        let first = lock(home.path()).unwrap();
+        let refused = lock(home.path()).unwrap_err();
+        assert_eq!(refused, ActingError::AnotherAgent);
+        assert!(
+            refused
+                .to_string()
+                .contains("Another Freefall agent is acting on this computer")
+        );
+        drop(first);
+        assert!(lock(home.path()).is_ok(), "free again");
+    }
+
+    /// Not a test of its own: the other process of the test below.
+    #[test]
+    fn holder() {
+        let Some(home) = env::var_os(HOLDER_HOME) else { return };
+        let _held = lock(Path::new(&home)).unwrap();
+        println!("held");
+        let _ = stdin().read(&mut [0]);
+    }
+
+    #[test]
+    fn a_killed_process_lets_go() {
+        let home = tempfile::tempdir().unwrap();
+        let mut holder = Command::new(env::current_exe().unwrap())
+            .args(["acting::tests::holder", "--exact", "--nocapture"])
+            .env(HOLDER_HOME, home.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(holder.stdout.take().unwrap()).lines();
+        assert!(lines.any(|line| line.unwrap().contains("held")));
+        assert_eq!(lock(home.path()).unwrap_err(), ActingError::AnotherAgent);
+        holder.kill().unwrap();
+        holder.wait().unwrap();
+        assert!(lock(home.path()).is_ok(), "no clean exit, and the system still let go");
+    }
+
+    #[test]
+    fn the_file_is_the_python_brains_and_only_the_users() {
+        let home = tempfile::tempdir().unwrap();
+        let _held = lock(home.path()).unwrap();
+        let file = home.path().join(".freefall").join("acting.lock");
+        assert!(file.is_file());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+            assert_eq!((mode(file.parent().unwrap()), mode(&file)), (0o700, 0o600));
+        }
+    }
+
+    #[test]
+    fn a_home_nobody_can_write_to_refuses_and_says_so() {
+        let home = tempfile::tempdir().unwrap();
+        fs::write(home.path().join(".freefall"), "a file where the folder would go").unwrap();
+        let refused = lock(home.path()).unwrap_err();
+        assert!(matches!(refused, ActingError::Unavailable(_)), "{refused:?}");
+        let words = refused.to_string();
+        assert!(words.contains("cannot create its acting lock (") && words.contains("home folder is writable"));
+        assert!(!words.contains("os error"), "{words}");
+    }
 }

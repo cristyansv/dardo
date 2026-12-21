@@ -60,9 +60,9 @@ impl Launch {
         }
         let off = FEATURES.iter().filter(|f| known.contains(**f));
         let disable: Vec<&str> = off.flat_map(|f| ["--disable", *f]).collect();
-        let servers_off = mcp_servers(codex, &disable).await.ok_or_else(|| {
-            ModelError::other("could not list Codex MCP servers, so Freefall cannot turn them off")
-        })?;
+        let servers_off = mcp_servers(codex, &disable)
+            .await
+            .ok_or_else(|| ModelError::other("could not list Codex MCP servers, so Freefall cannot turn them off"))?;
         let mut args = vec!["app-server".to_owned()];
         args.extend(disable.iter().map(|&a| a.to_owned()));
         args.extend(["-c".into(), "web_search=\"disabled\"".into()]);
@@ -74,9 +74,17 @@ impl Launch {
 }
 
 async fn features(codex: &Program) -> HashSet<String> {
-    let output = codex.run(&["features", "list"], LIMIT).await.filter(|o| o.status.success());
-    let text = output.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-    text.lines().filter_map(|l| l.split_whitespace().next()).map(str::to_owned).collect()
+    let output = codex
+        .run(&["features", "list"], LIMIT)
+        .await
+        .filter(|o| o.status.success());
+    let text = output
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    text.lines()
+        .filter_map(|l| l.split_whitespace().next())
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Every server in the user's settings, those that are off too: only our own
@@ -91,7 +99,10 @@ async fn mcp_servers(codex: &Program, disable: &[&str]) -> Option<Vec<String>> {
 
 fn names(json: &[u8]) -> Option<Vec<String>> {
     let servers: Vec<Value> = serde_json::from_slice(json).ok()?;
-    servers.iter().map(|s| s["name"].as_str().filter(|n| !n.is_empty()).map(str::to_owned)).collect()
+    servers
+        .iter()
+        .map(|s| s["name"].as_str().filter(|n| !n.is_empty()).map(str::to_owned))
+        .collect()
 }
 
 fn turned_off(server: &str) -> Result<String, ModelError> {
@@ -134,11 +145,17 @@ mod tests {
     async fn a_codex_that_cannot_be_locked_down_is_refused() {
         let unreadable = "could not list Codex MCP servers, so Freefall cannot turn them off";
         for (settings, expected) in [
-            ("features='plugins stable true'", "this Codex CLI cannot turn off shell_tool"),
+            (
+                "features='plugins stable true'",
+                "this Codex CLI cannot turn off shell_tool",
+            ),
             ("features_fail=1", "this Codex CLI cannot turn off shell_tool"),
             ("servers='Name  Command'", unreadable),
             ("servers_fail=1", unreadable),
-            (r#"servers='[{"name": "my.server"}]'"#, r#"cannot turn off the Codex MCP server "my.server" for Freefall"#),
+            (
+                r#"servers='[{"name": "my.server"}]'"#,
+                r#"cannot turn off the Codex MCP server "my.server" for Freefall"#,
+            ),
         ] {
             let error = launch(settings).await.0.unwrap_err();
             assert!(error.starts_with(expected), "{settings}: {error}");
@@ -147,7 +164,14 @@ mod tests {
 
     #[test]
     fn a_server_without_a_name_makes_the_list_unreadable() {
-        for json in ["", "{}", r#"{"name": "x"}"#, r#"[{"enabled": true}]"#, r#"[{"name": 3}]"#, r#"["x"]"#] {
+        for json in [
+            "",
+            "{}",
+            r#"{"name": "x"}"#,
+            r#"[{"enabled": true}]"#,
+            r#"[{"name": 3}]"#,
+            r#"["x"]"#,
+        ] {
             assert_eq!(names(json.as_bytes()), None, "{json}");
         }
         assert_eq!(names(b"[]"), Some(vec![]));

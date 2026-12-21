@@ -1,6 +1,7 @@
 //! What the gate says about one line.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// From the loosest to the strictest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Action {
     Allow,
     /// Ask the user first.
@@ -55,5 +56,44 @@ impl Verdict {
 
     pub fn deny(reason: impl Into<String>) -> Verdict {
         Verdict::new(Action::Deny, reason)
+    }
+
+    /// `other` when it is stricter, with what judged this one.
+    pub(crate) fn or_stricter(self, other: Option<Verdict>) -> Verdict {
+        match other {
+            Some(other) if other.action > self.action => Verdict {
+                action: other.action,
+                reason: other.reason,
+                fast: false,
+                ..self
+            },
+            _ => self,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rule_only_makes_a_verdict_stricter() {
+        let scored = Verdict {
+            risk: Some(0.2),
+            backend: "vendor:model".into(),
+            fast: true,
+            ..Verdict::allow("low")
+        };
+        let asks = scored.clone().or_stricter(Some(Verdict::confirm("sends")));
+        assert_eq!(
+            (asks.action, asks.reason.as_str(), asks.fast),
+            (Action::Confirm, "sends", false)
+        );
+        assert_eq!((asks.risk, asks.backend.as_str()), (Some(0.2), "vendor:model"));
+        for other in [None, Some(Verdict::allow("rule"))] {
+            assert_eq!(scored.clone().or_stricter(other), scored);
+        }
+        let denied = Verdict::deny("never").or_stricter(Some(Verdict::confirm("sends")));
+        assert_eq!(denied, Verdict::deny("never"));
     }
 }

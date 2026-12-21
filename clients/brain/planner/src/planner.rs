@@ -35,6 +35,8 @@ const HELD_AT_MOST: Duration = Duration::from_secs(30);
 const AFTER_HOLD: Duration = Duration::from_secs(2);
 const NO_FRAMES: &str = "no frames captured (Screen Recording permission? The Mac app also holds frames while \
                          Accessibility is off or a focused password field cannot be hidden)";
+/// Lines that ran, in the prompt.
+const LINES_SHOWN: usize = 12;
 /// At or above this the task ends as soon as a turn acted, without asking the
 /// model whether it is done.
 const SURELY_DONE: f64 = 0.8;
@@ -264,7 +266,7 @@ impl Planner {
             turn: n,
             settings,
             held: &hands.report().held,
-            confirmed: &self.runner.story.lines(),
+            confirmed: &self.runner.story.recent(LINES_SHOWN),
             feedback: &news,
             hints: &hints,
             notes: &tasks.active().map(|t| tasks.notes(t.id)).unwrap_or_default(),

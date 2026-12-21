@@ -1,5 +1,21 @@
 //! Hearing: from microphone samples to words.
 
+mod audio;
+mod early;
+mod fallback;
+mod make;
 mod on_device;
+mod pause;
+mod services;
+#[cfg(test)]
+mod testing;
+mod utterance;
+mod vad;
 
+pub use early::EarlyTranscriber;
+pub use make::{early_enabled, make, push_to_talk, voice_stays_local};
 pub use on_device::{MODELS, NoSuchModel, OnDevice, SpeechModel, Store, StoreError, find};
+pub use pause::{Pause, PauseWatch};
+pub use services::{ServerState, WhisperServer};
+pub use utterance::{clean_transcript, heard_speech, is_stop};
+pub use vad::{Vad, Voice};

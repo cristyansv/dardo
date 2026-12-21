@@ -87,9 +87,13 @@ impl Server {
     fn start(codex: &Program, launch: &Launch, folder: &Path) -> Result<Server, ModelError> {
         let mut command = codex.command();
         command.args(&launch.args).current_dir(folder);
-        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child =
-            command.spawn().map_err(|e| ModelError::other(format!("could not start the Codex CLI ({e})")))?;
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command
+            .spawn()
+            .map_err(|e| ModelError::other(format!("could not start the Codex CLI ({e})")))?;
         let stdin = child.stdin.take().expect("a pipe");
         let stdout = child.stdout.take().expect("a pipe");
         let stderr = child.stderr.take().expect("a pipe");
@@ -119,7 +123,9 @@ impl Server {
         // It reads the sign-in once, at its start. A signed-out one is not
         // kept, so that the next request sees a `codex login`.
         if account["account"].is_null() {
-            return Err(ModelError::other(format!("the Codex CLI is not signed in. {SIGN_IN_HINT}")));
+            return Err(ModelError::other(format!(
+                "the Codex CLI is not signed in. {SIGN_IN_HINT}"
+            )));
         }
         Ok(())
     }
@@ -127,15 +133,20 @@ impl Server {
     /// Asks the running Codex itself. It may only name servers that were
     /// turned off, without tools.
     async fn check_servers_are_off(&self) -> Result<(), ModelError> {
-        let unsure =
-            |why: &str| ModelError::other(format!("could not confirm that Codex MCP servers are off ({why})"));
+        let unsure = |why: &str| {
+            ModelError::other(format!(
+                "could not confirm that Codex MCP servers are off ({why}), so Freefall will not use this Codex"
+            ))
+        };
         let mut ask = json!({"detail": "toolsAndAuthOnly"});
         for _ in 0..MAX_PAGES {
             let page = self.request_within("mcpServerStatus/list", &ask, START_LIMIT).await;
             let page = page.map_err(|e| unsure(&e.to_string()))?;
             for server in page["data"].as_array().ok_or_else(|| unsure("unexpected answer"))? {
                 let name = server["name"].as_str().unwrap_or_default();
-                let tools = server["tools"].as_object().map_or(!server["tools"].is_null(), |t| !t.is_empty());
+                let tools = server["tools"]
+                    .as_object()
+                    .map_or(!server["tools"].is_null(), |t| !t.is_empty());
                 if tools || !self.launch.servers_off.iter().any(|off| off == name) {
                     return Err(ModelError::other(format!(
                         "the Codex MCP server {name:?} is still on, so Freefall will not use this Codex. Disable it in \
@@ -167,8 +178,16 @@ impl Server {
         if self.inbox.stopped.get().is_some() {
             return Err(self.stopped(""));
         }
-        let late = |_| ModelError::other(format!("the Codex CLI did not answer {method} in {} s", limit.as_secs()));
-        let mut answer = timeout(limit, answer).await.map_err(late)?.map_err(|_| self.stopped(""))?;
+        let late = |_| {
+            ModelError::other(format!(
+                "the Codex CLI did not answer {method} in {} s",
+                limit.as_secs()
+            ))
+        };
+        let mut answer = timeout(limit, answer)
+            .await
+            .map_err(late)?
+            .map_err(|_| self.stopped(""))?;
         match answer.get("error") {
             Some(error) => Err(problem(&format!("Codex {method} failed"), error, Asked::Unknown)),
             None => Ok(answer["result"].take()),

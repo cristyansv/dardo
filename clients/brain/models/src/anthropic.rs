@@ -27,7 +27,10 @@ impl Anthropic {
         let endpoint = Endpoint::new(http, format!("anthropic:{model}"), format!("{base_url}/messages"))
             .header("anthropic-version", API_VERSION)
             .key("x-api-key", key.map(str::to_owned), Some(without));
-        Anthropic { model: model.into(), endpoint }
+        Anthropic {
+            model: model.into(),
+            endpoint,
+        }
     }
 }
 
@@ -82,10 +85,19 @@ pub struct Content<'a> {
 
 impl<'a> Content<'a> {
     pub fn new(role: Role, text: &'a str, images: &'a [Rc<Frame>]) -> Content<'a> {
-        let image = |frame| Part::Image { source: Source { r#type: "base64", media_type: MIME, data: Base64(frame) } };
+        let image = |frame| Part::Image {
+            source: Source {
+                r#type: "base64",
+                media_type: MIME,
+                data: Base64(frame),
+            },
+        };
         // The images come first, as Anthropic recommends. It refuses an empty text.
         let text = (!text.is_empty()).then_some(Part::Text { text });
-        Content { role: role.as_str(), content: images.iter().map(|f| image(f)).chain(text).collect() }
+        Content {
+            role: role.as_str(),
+            content: images.iter().map(|f| image(f)).chain(text).collect(),
+        }
     }
 }
 
@@ -123,7 +135,11 @@ pub fn read(event: &Value, timing: &StreamTiming) -> Result<Said, ModelError> {
                 None => None,
             };
             let text = text.ok_or_else(|| ModelError::other("Anthropic sent an invalid content block delta"))?;
-            return Ok(if text.is_empty() { Said::Nothing } else { Said::Text(text.into()) });
+            return Ok(if text.is_empty() {
+                Said::Nothing
+            } else {
+                Said::Text(text.into())
+            });
         }
         Some("message_start") => count(&timing.input_tokens, &event["message"]["usage"]["input_tokens"]),
         Some("message_delta") => {
@@ -158,18 +174,29 @@ mod tests {
         let (server, timing) = (StubServer::start([events(sent)]), StreamTiming::start());
         let model = Anthropic::new(&Http::new(), "m", Some("k"), &server.url(""));
         let pieces = reply_to(&model, "go", &[], &timing).await;
-        (pieces.map(|p| p.into_iter().map(|d| d.text).collect()).map_err(|e| e.to_string()), timing)
+        (
+            pieces
+                .map(|p| p.into_iter().map(|d| d.text).collect())
+                .map_err(|e| e.to_string()),
+            timing,
+        )
     }
 
     #[tokio::test]
     async fn sends_the_screenshot_before_the_text() {
         let server = StubServer::start([events(&[text(json!("ok")), json!({"type": "message_stop"})])]);
         let model = Anthropic::new(&Http::new(), "claude-haiku-5-5", Some("k"), &server.url("/v1"));
-        reply_to(&model, "go", &[frame(4, 2)], &StreamTiming::start()).await.unwrap();
+        reply_to(&model, "go", &[frame(4, 2)], &StreamTiming::start())
+            .await
+            .unwrap();
         let request = &server.requests()[0];
         assert_eq!(request.path, "/v1/messages");
-        assert_eq!((request.header("x-api-key"), request.header("anthropic-version")), (Some("k"), Some("2023-06-01")));
-        let image = json!({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": "/9hqcGVn"}});
+        assert_eq!(
+            (request.header("x-api-key"), request.header("anthropic-version")),
+            (Some("k"), Some("2023-06-01"))
+        );
+        let image =
+            json!({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": "/9hqcGVn"}});
         let messages = json!([{"role": "user", "content": [image, {"type": "text", "text": "go"}]}]);
         assert_eq!(
             request.json(),
@@ -195,7 +222,10 @@ mod tests {
         ])
         .await;
         assert_eq!(reply.unwrap(), "click 1 2\n");
-        assert_eq!((timing.input_tokens.get(), timing.output_tokens.get()), (Some(12), Some(4)));
+        assert_eq!(
+            (timing.input_tokens.get(), timing.output_tokens.get()),
+            (Some(12), Some(4))
+        );
         assert!(timing.truncated.get() && timing.first_token().is_some() && timing.done().is_some());
     }
 
@@ -206,7 +236,10 @@ mod tests {
             (text(json!("half a line")), "Anthropic stream ended before message_stop"),
             (text(json!(["not text"])), invalid),
             (json!({"type": "content_block_delta", "delta": null}), invalid),
-            (json!({"type": "error", "error": {"type": "overloaded_error"}}), "Anthropic error: overloaded_error"),
+            (
+                json!({"type": "error", "error": {"type": "overloaded_error"}}),
+                "Anthropic error: overloaded_error",
+            ),
             (json!({"type": "error"}), "Anthropic error: unknown"),
         ] {
             let (reply, timing) = reply(&[event]).await;

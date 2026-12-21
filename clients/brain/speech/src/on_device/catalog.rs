@@ -13,7 +13,9 @@ use std::fmt;
 pub(crate) enum Family {
     Cohere,
     /// `graphs`: the folder of its two graphs inside the model's folder.
-    Parakeet { graphs: &'static str },
+    Parakeet {
+        graphs: &'static str,
+    },
 }
 
 #[derive(Debug)]
@@ -119,7 +121,10 @@ impl fmt::Display for NoSuchModel {
 impl std::error::Error for NoSuchModel {}
 
 pub fn find(spec: &str) -> Result<&'static SpeechModel, NoSuchModel> {
-    MODELS.iter().find(|m| m.spec == spec).ok_or_else(|| NoSuchModel(spec.to_owned()))
+    MODELS
+        .iter()
+        .find(|m| m.spec == spec)
+        .ok_or_else(|| NoSuchModel(spec.to_owned()))
 }
 
 #[cfg(test)]
@@ -136,10 +141,21 @@ mod tests {
         let hex = |s: &str, len| s.len() == len && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
         for model in MODELS {
             assert!(hex(model.revision, 40), "{}", model.spec);
-            assert!(model.files.iter().all(|f| f.bytes > 0 && hex(f.sha256, 64)), "{}", model.spec);
-            assert!(speech_is_local(model.spec, &Config::default()), "{} keeps the voice here", model.spec);
+            assert!(
+                model.files.iter().all(|f| f.bytes > 0 && hex(f.sha256, 64)),
+                "{}",
+                model.spec
+            );
+            assert!(
+                speech_is_local(model.spec, &Config::default()),
+                "{} keeps the voice here",
+                model.spec
+            );
         }
-        assert_eq!(MODELS.iter().map(|m| m.folder).collect::<HashSet<_>>().len(), MODELS.len());
+        assert_eq!(
+            MODELS.iter().map(|m| m.folder).collect::<HashSet<_>>().len(),
+            MODELS.len()
+        );
     }
 
     #[test]

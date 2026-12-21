@@ -9,6 +9,6 @@ mod events;
 #[cfg(feature = "testing")]
 pub mod testing;
 
-pub use client::{Http, Request};
+pub use client::{Http, Request, json_body};
 pub use error::{HttpError, Problem, error_text};
 pub use events::EventParser;

@@ -1,0 +1,213 @@
+//! What the tests of this crate share: a 320x240 screen, what is on it, and
+//! a session that notes what Live asks of it.
+
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::rc::{Rc, Weak};
+use std::time::Duration;
+
+use freefall_kernel::testing::ScriptedModel;
+use freefall_kernel::{Frame, FrameRing, SessionClock};
+use freefall_picture::Picture;
+use freefall_planner::{Ended, FrameHold, How};
+use freefall_protocol::brain::AxElement;
+use futures_util::future::{LocalBoxFuture, ready};
+use serde_json::{Value, json};
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::time::sleep;
+
+use crate::desk::{ActingTurn, Delegated, Desk, News};
+use crate::eyes::Eyes;
+use crate::finder::Finder;
+use crate::mind::Mind;
+use crate::targets::Targets;
+use crate::tools::Tools;
+
+const WIDTH: usize = 320;
+const HEIGHT: usize = 240;
+const SPOT: usize = 40;
+
+/// One flat color, `level` bright.
+pub fn view(t: f64, width: usize, height: usize, level: u8) -> Frame {
+    frame(
+        t,
+        Picture {
+            width,
+            height,
+            rgb: vec![level; width * height * 3],
+        },
+    )
+}
+
+/// A gray screen with a white square on it, from its left top corner.
+pub fn screen(t: f64, square: Option<(usize, usize)>) -> Frame {
+    let mut rgb = vec![90; WIDTH * HEIGHT * 3];
+    if let Some((left, top)) = square {
+        for y in top..top + SPOT {
+            rgb[(y * WIDTH + left) * 3..(y * WIDTH + left + SPOT) * 3].fill(255);
+        }
+    }
+    frame(
+        t,
+        Picture {
+            width: WIDTH,
+            height: HEIGHT,
+            rgb,
+        },
+    )
+}
+
+fn frame(t: f64, picture: Picture) -> Frame {
+    Frame::new(picture.to_jpeg(90), picture.width as u32, picture.height as u32, t)
+}
+
+/// A 40x20 button, from its left top corner.
+pub fn button(title: &str, x: i64, y: i64) -> AxElement {
+    serde_json::from_value(json!({"role": "AXButton", "title": title, "x": x, "y": y, "w": 40, "h": 20})).unwrap()
+}
+
+pub struct World {
+    pub desk: Rc<FakeDesk>,
+    pub ring: Rc<FrameRing>,
+    pub hold: Rc<FrameHold>,
+}
+
+impl World {
+    /// An app that cannot say what it shows, on an empty screen.
+    pub fn new() -> World {
+        let world = World {
+            desk: Rc::new_cyclic(|me| FakeDesk {
+                me: me.clone(),
+                ..FakeDesk::default()
+            }),
+            ring: Rc::new(FrameRing::new(8)),
+            hold: Rc::default(),
+        };
+        world.push_screen(0.0, None);
+        world
+    }
+
+    pub fn push_screen(&self, t: f64, square: Option<(usize, usize)>) {
+        self.ring.push(screen(t, square));
+    }
+
+    pub fn eyes(&self) -> Eyes {
+        Eyes::new(self.ring.clone(), self.hold.clone())
+    }
+
+    pub fn finder(&self) -> Finder {
+        Finder {
+            desk: self.desk.clone(),
+            eyes: self.eyes(),
+            judge: None,
+            pointer: None,
+        }
+    }
+
+    pub fn tools(&self, notes: UnboundedSender<String>) -> Tools {
+        Tools::new(self.desk.clone(), Targets::new(self.finder()), notes)
+    }
+
+    pub fn mind(&self, model: &Rc<ScriptedModel>) -> Mind {
+        let tools = self.tools(unbounded_channel().0);
+        Mind::new(Box::new(model.clone()), tools, self.eyes(), SessionClock::start())
+    }
+}
+
+/// Every line runs, unless a test says otherwise.
+#[derive(Default)]
+pub struct FakeDesk {
+    me: Weak<FakeDesk>,
+    elements: RefCell<Option<Vec<AxElement>>>,
+    pub news: RefCell<Vec<News>>,
+    /// The lines that got a turn, in order.
+    pub lines: RefCell<Vec<String>>,
+    /// How the next lines end.
+    pub ends: RefCell<VecDeque<Result<How, String>>>,
+    /// How long a line takes.
+    pub takes: Cell<Duration>,
+    /// Turns taken so far.
+    pub turns: Cell<usize>,
+    pub stops: Cell<usize>,
+    acting: Cell<bool>,
+    pub tasks: RefCell<Vec<String>>,
+}
+
+impl FakeDesk {
+    pub fn shows(&self, elements: impl IntoIterator<Item = AxElement>) {
+        self.elements.replace(Some(elements.into_iter().collect()));
+    }
+
+    pub fn is_acting(&self) -> bool {
+        self.acting.get()
+    }
+}
+
+impl Desk for FakeDesk {
+    fn tell(&self, news: News) {
+        self.news.borrow_mut().push(news);
+    }
+
+    fn elements(&self) -> LocalBoxFuture<'_, Option<Vec<AxElement>>> {
+        Box::pin(ready(self.elements.borrow().clone()))
+    }
+
+    fn take_turn(&self) -> Option<Box<dyn ActingTurn>> {
+        if self.acting.replace(true) {
+            return None;
+        }
+        self.turns.set(self.turns.get() + 1);
+        Some(Box::new(FakeTurn(self.me.upgrade()?)))
+    }
+
+    fn delegate(&self, job: &str) -> Result<Delegated, String> {
+        let ended = format!("done: {job}");
+        Ok(Delegated {
+            task: self.add_task(job),
+            ended: Box::pin(ready(ended)),
+        })
+    }
+
+    fn add_task(&self, title: &str) -> u64 {
+        self.tasks.borrow_mut().push(title.into());
+        self.tasks.borrow().len() as u64
+    }
+
+    fn tasks(&self) -> Value {
+        json!(*self.tasks.borrow())
+    }
+
+    fn stop(&self) -> LocalBoxFuture<'_, ()> {
+        self.stops.set(self.stops.get() + 1);
+        Box::pin(ready(()))
+    }
+}
+
+struct FakeTurn(Rc<FakeDesk>);
+
+impl ActingTurn for FakeTurn {
+    fn act<'a>(&'a self, line: &'a str) -> LocalBoxFuture<'a, Result<Ended, String>> {
+        Box::pin(async move {
+            self.0.lines.borrow_mut().push(line.into());
+            sleep(self.0.takes.get()).await;
+            let how = self.0.ends.borrow_mut().pop_front().unwrap_or(Ok(How::Ran));
+            how.map(|how| Ended { line: line.into(), how })
+        })
+    }
+}
+
+impl Drop for FakeTurn {
+    fn drop(&mut self) {
+        self.0.acting.set(false);
+    }
+}
+
+/// Somebody talks, as the microphone hears it at 24 kHz.
+pub fn speech(ms: usize) -> Vec<i16> {
+    let tone = |i: usize| (6_000.0 * (std::f64::consts::TAU * 200.0 * i as f64 / 24_000.0).sin()) as i16;
+    (0..24 * ms).map(tone).collect()
+}
+
+pub fn quiet(ms: usize) -> Vec<i16> {
+    vec![0; 24 * ms]
+}

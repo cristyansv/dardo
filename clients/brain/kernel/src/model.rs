@@ -199,6 +199,27 @@ pub trait Model {
     fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<Delta, ModelError>>;
 }
 
+/// A model that remembers the conversation, so that a turn says only what is
+/// new.
+pub trait Conversation {
+    /// `vendor:model`.
+    fn name(&self) -> &str;
+
+    /// Get ready for the next turn, so that it does not wait: a reply that was
+    /// dropped ends here, and what has to start starts. True when the model
+    /// remembers nothing, so the next turn has to say what happened before.
+    fn ready(&mut self) -> LocalBoxFuture<'_, Result<bool, ModelError>>;
+
+    /// One turn: the text of the reply as it arrives. Dropping the stream
+    /// stops the reply; what was asked stays remembered. Call `ready` first.
+    fn ask<'a>(
+        &'a mut self,
+        text: &'a str,
+        images: &'a [Rc<Frame>],
+        timing: &'a StreamTiming,
+    ) -> LocalBoxStream<'a, Result<String, ModelError>>;
+}
+
 /// Why a model call failed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModelError {

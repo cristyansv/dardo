@@ -73,7 +73,10 @@ impl Engine for Parakeet {
                 ],
                 run,
             )?;
-            let (pieces, jumps) = said["outputs"].try_extract_tensor::<f32>()?.1.split_at(self.words.len());
+            let (pieces, jumps) = said["outputs"]
+                .try_extract_tensor::<f32>()?
+                .1
+                .split_at(self.words.len());
             let (piece, jump) = (highest(pieces), highest(jumps));
             if piece != self.nothing {
                 tokens.push(piece);
@@ -110,6 +113,9 @@ mod tests {
 
     #[test]
     fn turns_rows_into_columns() {
-        assert_eq!(turned(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 3), [1.0, 4.0, 2.0, 5.0, 3.0, 6.0]);
+        assert_eq!(
+            turned(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 3),
+            [1.0, 4.0, 2.0, 5.0, 3.0, 6.0]
+        );
     }
 }

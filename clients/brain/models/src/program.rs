@@ -58,13 +58,19 @@ impl Programs {
         usual.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
         usual.extend(in_home(&[".npm-global/bin", ".bun/bin", ".volta/bin", ".cargo/bin"]));
         usual.extend(node_versions(&home));
-        Programs { env: env.clone(), usual }
+        Programs {
+            env: env.clone(),
+            usual,
+        }
     }
 
     /// Only these folders, so that a test never finds a real program.
     #[cfg(test)]
     pub fn only(env: &Env, folders: Vec<PathBuf>) -> Programs {
-        Programs { env: env.clone(), usual: folders }
+        Programs {
+            env: env.clone(),
+            usual: folders,
+        }
     }
 
     /// The program `name`, in the usual folders or on PATH. With a path the
@@ -77,10 +83,13 @@ impl Programs {
                 .iter()
                 .cloned()
                 .chain(self.on_path())
-                .filter(|folder| only_ours(folder))
                 .find_map(|folder| trusted(&folder.join(name)))?,
         };
-        Some(Program { env: self.environment(&path), home: self.env.home(), path })
+        Some(Program {
+            env: self.environment(&path),
+            home: self.env.home(),
+            path,
+        })
     }
 
     fn in_home(&self, path: &str) -> PathBuf {
@@ -105,15 +114,25 @@ impl Programs {
     /// ones and the system's.
     fn environment(&self, program: &Path) -> Vec<(OsString, OsString)> {
         let real = program.canonicalize().ok();
-        let own = [Some(program), real.as_deref()].into_iter().flatten().filter_map(Path::parent);
-        let others = self.usual.iter().map(PathBuf::as_path).chain(SYSTEM_FOLDERS.iter().map(Path::new));
+        let own = [Some(program), real.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter_map(Path::parent);
+        let others = self
+            .usual
+            .iter()
+            .map(PathBuf::as_path)
+            .chain(SYSTEM_FOLDERS.iter().map(Path::new));
         let mut folders: Vec<&Path> = vec![];
         for folder in own.chain(others) {
             if !folders.contains(&folder) && folder.is_dir() && only_ours(folder) {
                 folders.push(folder);
             }
         }
-        let kept = self.env.iter().filter(|(name, _)| KEPT.contains(name) || name.starts_with("LC_"));
+        let kept = self
+            .env
+            .iter()
+            .filter(|(name, _)| KEPT.contains(name) || name.starts_with("LC_"));
         kept.map(|(name, value)| (name.into(), value.into()))
             .chain([("PATH".into(), std::env::join_paths(folders).unwrap_or_default())])
             .collect()
@@ -123,7 +142,12 @@ impl Programs {
 /// `~/.nvm/versions/node/*/bin`, the newest names first.
 fn node_versions(home: &Path) -> Vec<PathBuf> {
     let versions = std::fs::read_dir(home.join(".nvm/versions/node"));
-    let mut folders: Vec<PathBuf> = versions.into_iter().flatten().flatten().map(|v| v.path().join("bin")).collect();
+    let mut folders: Vec<PathBuf> = versions
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|v| v.path().join("bin"))
+        .collect();
     folders.sort_unstable_by(|a, b| b.cmp(a));
     folders
 }
@@ -189,7 +213,10 @@ impl Program {
     /// when its handle is dropped.
     pub fn command(&self) -> Command {
         let mut command = Command::new(&self.path);
-        command.env_clear().envs(self.env.iter().map(|(k, v)| (k, v))).current_dir(&self.home);
+        command
+            .env_clear()
+            .envs(self.env.iter().map(|(k, v)| (k, v)))
+            .current_dir(&self.home);
         command.stdin(Stdio::null()).kill_on_drop(true);
         command
     }
@@ -248,10 +275,18 @@ mod tests {
         let home = home();
         let at = |folder: &str| script(&home.path().join(folder), "tool-of-ours", "");
         let path = at("elsewhere");
-        let vars = env(&[("HOME", home.path().to_str().unwrap()), ("PATH", path.parent().unwrap().to_str().unwrap())]);
+        let vars = env(&[
+            ("HOME", home.path().to_str().unwrap()),
+            ("PATH", path.parent().unwrap().to_str().unwrap()),
+        ]);
         assert_eq!(found(&Programs::new(&vars), "tool-of-ours"), Some(path));
         // Each of these is searched before the one above it here.
-        for folder in [".nvm/versions/node/v18.0.0/bin", ".nvm/versions/node/v20.0.0/bin", ".cargo/bin", ".local/bin"] {
+        for folder in [
+            ".nvm/versions/node/v18.0.0/bin",
+            ".nvm/versions/node/v20.0.0/bin",
+            ".cargo/bin",
+            ".local/bin",
+        ] {
             let usual = at(folder);
             assert_eq!(found(&Programs::new(&vars), "tool-of-ours"), Some(usual));
         }
@@ -275,10 +310,16 @@ mod tests {
         let tool = script(&bin, "tool", "");
         let programs = Programs::only(&env(&[]), vec![bin.clone()]);
         assert_eq!(found(&programs, "tool"), Some(tool.clone()));
-        for (path, unsafe_mode, safe_mode) in [(&tool, 0o757, 0o755), (&bin, 0o777, 0o755), (&tool, 0o644, 0o755)] {
+        for (path, unsafe_mode) in [
+            (&tool, 0o757),
+            (&tool, 0o775),
+            (&tool, 0o644),
+            (&bin, 0o777),
+            (&bin, 0o775),
+        ] {
             mode(path, unsafe_mode);
             assert_eq!(found(&programs, "tool"), None, "{path:?} {unsafe_mode:o}");
-            mode(path, safe_mode);
+            mode(path, 0o755);
         }
         // A link is as safe as what it points to.
         let links = home.path().join("links");
@@ -299,8 +340,12 @@ mod tests {
         let chosen = |path: &str| programs.find("tool", Some(path)).map(|p| p.path);
         assert_eq!(chosen(tool.to_str().unwrap()), Some(tool.clone()));
         assert_eq!(chosen("~/bin/tool"), Some(tool.clone()));
-        assert_eq!(chosen("  "), Some(tool), "blank is not a choice");
-        for refused in ["bin/tool", "/nonexistent/tool", home.path().to_str().unwrap()] {
+        assert_eq!(chosen("  "), Some(tool.clone()), "blank is not a choice");
+        // Relative, although it leads there from the folder this test runs in.
+        let up = std::env::current_dir().unwrap().components().count() - 1;
+        let relative = "../".repeat(up) + tool.to_str().unwrap().trim_start_matches('/');
+        assert!(Path::new(&relative).exists());
+        for refused in [&relative, "/nonexistent/tool", home.path().to_str().unwrap()] {
             assert_eq!(chosen(refused), None, "{refused}");
         }
     }
@@ -309,6 +354,9 @@ mod tests {
     async fn it_gets_its_settings_and_never_a_key() {
         let home = home();
         script(&home.path().join("bin"), "tool", "env; pwd");
+        let open_to_all = home.path().join("open-to-all");
+        create_dir_all(&open_to_all).unwrap();
+        mode(&open_to_all, 0o777);
         let secret = "sk-test-not-real";
         let vars = env(&[
             ("HOME", home.path().to_str().unwrap()),
@@ -319,24 +367,40 @@ mod tests {
             ("OPENAI_API_KEY", secret),
             ("FREEFALL_BRAIN_TOKEN", secret),
         ]);
-        let tool = Programs::only(&vars, vec![home.path().join("bin")]).find("tool", None).unwrap();
+        let tool = Programs::only(&vars, vec![home.path().join("bin"), open_to_all])
+            .find("tool", None)
+            .unwrap();
         let output = tool.run(&[], Duration::from_secs(10)).await.unwrap();
         let text = String::from_utf8(output.stdout).unwrap();
-        assert!(!text.contains(secret) && !text.contains("/evil"), "{text}");
+        for kept_from_it in [secret, "/evil", "open-to-all"] {
+            assert!(!text.contains(kept_from_it), "{text}");
+        }
         let path = format!("PATH={}/bin:", home.path().display());
         for line in ["LC_ALL=C", "CLAUDE_CONFIG_DIR=/x"] {
             assert!(text.lines().any(|l| l == line), "{line} in {text}");
         }
-        assert!(text.lines().any(|l| l.starts_with(&path) && l.contains("/usr/bin")), "{text}");
-        assert!(text.trim_end().ends_with(home.path().to_str().unwrap()), "runs in the home folder: {text}");
+        assert!(
+            text.lines().any(|l| l.starts_with(&path) && l.contains("/usr/bin")),
+            "{text}"
+        );
+        assert!(
+            text.trim_end().ends_with(home.path().to_str().unwrap()),
+            "runs in the home folder: {text}"
+        );
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_command_that_hangs_is_stopped_with_what_it_started() {
         let home = home();
         let pid = home.path().join("pid");
-        script(&home.path().join("bin"), "tool", &format!("sleep 60 & echo $! > {}.new; mv {0}.new {0}; wait", pid.display()));
-        let tool = Programs::only(&env(&[]), vec![home.path().join("bin")]).find("tool", None).unwrap();
+        script(
+            &home.path().join("bin"),
+            "tool",
+            &format!("sleep 60 & echo $! > {}.new; mv {0}.new {0}; wait", pid.display()),
+        );
+        let tool = Programs::only(&env(&[]), vec![home.path().join("bin")])
+            .find("tool", None)
+            .unwrap();
         let run = tool.run(&[], Duration::from_secs(5));
         tokio::pin!(run);
         // The paused clock runs out as soon as the program only waits, so let

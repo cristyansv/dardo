@@ -9,11 +9,17 @@
 
 use std::sync::LazyLock;
 
-use freefall_pycompat::pattern::{Flags, translate};
+use freefall_pycompat::pattern::Flags;
 use freefall_pycompat::text::is_space;
 use regex::Regex;
 
 use crate::keys::{LINE_BREAKS, has_line_break};
+use crate::linear::{AFTER, EXACT, IGNORE_CASE, compile};
+
+const VERBOSE: Flags = Flags {
+    verbose: true,
+    ..IGNORE_CASE
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Launch {
@@ -58,11 +64,9 @@ fn launch_in(text: &str) -> Option<Launch> {
 }
 
 /// The program, however it is started and spelled, and what makes it act.
-/// `\b` is written out as the character before or after, so the search stays
-/// linear.
 static AGENT: LazyLock<Regex> = LazyLock::new(|| {
     let breaks: String = LINE_BREAKS.iter().collect();
-    linear(&format!(
+    let pattern = format!(
         r#"(?:\A|[\s;&|(`'"{breaks}])(
             (?:
                 (?:[\w.~:%$-]*[\\/])*(?:python[\d.]*|py)(?:\.exe)?['"]?(?:\s+-[\w.]+)*
@@ -71,38 +75,30 @@ static AGENT: LazyLock<Regex> = LazyLock::new(|| {
                 (?:['"][^'"{breaks}]*[\\/]|(?:[\w.~:%$-]*[\\/])*)freefall(?:-client)?(?:\.exe)?['"]?
             )
             \s+(?:run|serve|connect|mcp)
-        )(?:[^\w]|\Z)"#
-    ))
+        ){AFTER}"#
+    );
+    compile(&pattern, VERBOSE)
 });
 
 /// `--yes-live`, `--no-confirm` and their prefixes; connect's
 /// `--confirmations off` and `--confirm yes` (nobody is asked then).
 static CHECKS_OFF: LazyLock<Regex> = LazyLock::new(|| {
-    linear(
+    let pattern = format!(
         r#"(?:\A|\s)(?:
             --y | --no-c
-          | --confirmations(?:\s+|=)['"]?off(?:[^\w]|\Z)
-          | --confirm(?:\s+|=)['"]?yes(?:[^\w]|\Z)
-        )"#,
-    )
+          | --confirmations(?:\s+|=)['"]?off{AFTER}
+          | --confirm(?:\s+|=)['"]?yes{AFTER}
+        )"#
+    );
+    compile(&pattern, VERBOSE)
 });
-
-/// A verbose Python pattern on the engine that never gives up.
-fn linear(pattern: &str) -> Regex {
-    let flags = Flags {
-        ignore_case: true,
-        verbose: true,
-        ..Flags::default()
-    };
-    Regex::new(&translate(pattern, flags)).expect("the pattern is a constant")
-}
 
 /// Separators inside quotes (a task text "open Notes (or Pages); then") do
 /// not end the command; a line break does. Every byte keeps its place.
 fn mask_quoted(text: &str) -> String {
     static QUOTED: LazyLock<Regex> = LazyLock::new(|| {
         let breaks: String = LINE_BREAKS.iter().collect();
-        Regex::new(&format!(r#"'[^'{breaks}]*'|"[^"{breaks}]*""#)).expect("the pattern is a constant")
+        compile(&format!(r#"'[^'{breaks}]*'|"[^"{breaks}]*""#), EXACT)
     });
     let blank = |quoted: &regex::Captures| quoted[0].replace([';', '&', '|', '`', ')'], " ");
     QUOTED.replace_all(text, blank).into_owned()
@@ -139,4 +135,73 @@ fn without_continuations(text: &str) -> String {
 /// Return `do` is `sudo`. CR LF counts as one break.
 pub(crate) fn join_continuations(text: &str) -> String {
     without_continuations(&text.replace("\\\r\n", ""))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn launched(text: &str) -> Option<Launch> {
+        launch(text, text)
+    }
+
+    #[test]
+    fn a_command_with_its_checks_off_at_the_start_of_a_command() {
+        for text in [
+            "freefall run --live --yes-live --text hi",
+            "FREEFALL run --li --yes --text hi",
+            "python3.12 -m freefall run --live --no-confirm",
+            "/usr/bin/python3 -I -B -m freefall.cli run --no-c",
+            "cd ~; uvx freefall run --live --yes-live",
+            "x=$(freefall run --live --yes-live)",
+            "echo hi\nfreefall run --live --yes-live",
+            "cd ~\u{2028}freefall run --yes-live",
+            "freefall run --live \\\n--yes-live",
+            "freefall connect --mode drive --confirmations=off",
+            "freefall connect --confirm yes",
+            // Separators inside the quoted task do not end the command.
+            "freefall run --live --text \"open Notes; type a, b & c\" --yes-live",
+        ] {
+            assert_eq!(launched(text), Some(Launch::Unchecked), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_command_that_acts_or_one_that_only_reads_like_one() {
+        for text in [
+            "freefall run --text hi",
+            "uvx freefall serve",
+            "freefall mcp",
+            "To try it, type freefall run --live --yes-live in a terminal",
+            "nohup freefall run --live --yes-live",
+            // Those flags are another command's.
+            "freefall run --text hi; npm run dev --yes-live",
+        ] {
+            assert_eq!(launched(text), Some(Launch::Checked), "{text}");
+        }
+        for text in [
+            "Freefall is a Mac app",
+            "freefall doctor",
+            "npm run dev --live",
+            "the runway is clear",
+            "",
+        ] {
+            assert_eq!(launched(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_strictest_reading_counts() {
+        let (plain, unchecked) = ("freefall run", "freefall run --yes-live");
+        assert_eq!(launch(plain, unchecked), Some(Launch::Unchecked));
+        assert_eq!(launch(unchecked, plain), Some(Launch::Unchecked));
+        assert_eq!(launch("fr''eefall run", plain), Some(Launch::Checked));
+        assert_eq!(launch(plain, "nothing"), Some(Launch::Checked));
+    }
+
+    #[test]
+    fn a_shell_joins_a_continued_line() {
+        assert_eq!(join_continuations("su\\\r\ndo ls"), "sudo ls");
+        assert_eq!(join_continuations("a\\ b\\\nc"), "a\\ bc");
+    }
 }

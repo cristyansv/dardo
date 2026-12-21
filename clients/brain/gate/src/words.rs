@@ -6,52 +6,31 @@
 
 use std::sync::LazyLock;
 
-use freefall_pycompat::pattern::{Flags, translate};
-use freefall_pycompat::pyclass::WORD;
+use freefall_pycompat::pattern::Flags;
 use freefall_pycompat::unicode::without_marks;
 use regex::{Captures, Regex};
 
+use crate::linear::{AFTER, BEFORE, EXACT, IGNORE_CASE, compile};
 use crate::reading::{in_any_reading, normalize};
 use crate::word_tables as tables;
 
 static RISKY: LazyLock<Regex> = LazyLock::new(|| any_of(tables::RISKY, tables::RISKY_ANYWHERE, IGNORE_CASE));
-static MILD: LazyLock<Regex> = LazyLock::new(|| any_of(tables::MILD, &[], IGNORE_CASE));
+static MILD: LazyLock<Regex> = LazyLock::new(|| {
+    let words = tables::MILD.join("|");
+    compile(&format!("{BEFORE}(?:{words}){AFTER}"), IGNORE_CASE)
+});
 static IMPERATIVE: LazyLock<Regex> =
     LazyLock::new(|| any_of(tables::IMPERATIVE, tables::IMPERATIVE_ANYWHERE, IGNORE_CASE));
-static SENSITIVE: LazyLock<Regex> =
-    LazyLock::new(|| any_of(tables::SENSITIVE, tables::SENSITIVE_ANYWHERE, Flags::default()));
+static SENSITIVE: LazyLock<Regex> = LazyLock::new(|| any_of(tables::SENSITIVE, tables::SENSITIVE_ANYWHERE, EXACT));
 static BACKS_OUT: LazyLock<Regex> = LazyLock::new(|| {
-    let exact = piece(tables::BACKS_OUT, IGNORE_CASE);
-    let start = piece(tables::BACKS_OUT_AT_START, IGNORE_CASE);
-    compile(&format!(r"\A(?:{exact}|{start}(?:[^{WORD}\n].*)?)\n?\z"))
+    let (exact, start) = (tables::BACKS_OUT.join("|"), tables::BACKS_OUT_AT_START.join("|"));
+    compile(&format!(r"\A(?:{exact}|(?:{start})(?:[^\w].*)?)\Z"), IGNORE_CASE)
 });
 
-const IGNORE_CASE: Flags = Flags {
-    ignore_case: true,
-    multiline: false,
-    verbose: false,
-    dotall: false,
-};
-
-/// Any of the words in `whole` on their own, or any in `anywhere`. Python's
-/// `\b` is spelled out as the character next to the word: every word starts
-/// and ends with a word character, and without look-around the search is
-/// linear and cannot fail.
+/// Any of the words in `whole` on their own, or any in `anywhere`.
 fn any_of(whole: &[&str], anywhere: &[&str], flags: Flags) -> Regex {
-    let whole = piece(whole, flags);
-    let anywhere = match anywhere {
-        [] => String::new(),
-        words => format!("|{}", piece(words, flags)),
-    };
-    compile(&format!(r"(?:\A|[^{WORD}]){whole}(?:[^{WORD}]|\z){anywhere}"))
-}
-
-fn piece(words: &[&str], flags: Flags) -> String {
-    format!("(?:{})", translate(&words.join("|"), flags))
-}
-
-fn compile(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("the words are constants")
+    let (whole, anywhere) = (whole.join("|"), anywhere.join("|"));
+    compile(&format!("{BEFORE}(?:{whole}){AFTER}|{anywhere}"), flags)
 }
 
 /// A word for an action that sends, deletes, pays or signs in. Read without
@@ -65,12 +44,18 @@ pub fn risky(text: &str) -> bool {
 
 /// Spanish "pagó" (paid) without its accent would read as "pago" (payment).
 fn without_paid(text: &str) -> String {
-    static WORDS: LazyLock<Regex> = LazyLock::new(|| compile(&format!("[{WORD}]+")));
+    static WORDS: LazyLock<Regex> = LazyLock::new(|| compile(r"\w+", EXACT));
     const PAID: &str = "pagó";
     if !text.contains(PAID) {
         return text.to_owned();
     }
-    let keep = |word: &Captures| if &word[0] == PAID { " ".into() } else { word[0].to_owned() };
+    let keep = |word: &Captures| {
+        if &word[0] == PAID {
+            " ".into()
+        } else {
+            word[0].to_owned()
+        }
+    };
     WORDS.replace_all(text, keep).into_owned()
 }
 
@@ -98,21 +83,18 @@ pub fn sensitive(text: &str) -> bool {
 }
 
 /// The name of a button that leaves a dialog without doing what it asks:
-/// Cancel, No, Keep Editing.
+/// Cancel, No, Keep Editing. The whole name, on one line.
 pub(crate) fn backs_out(name: &str) -> bool {
-    BACKS_OUT.is_match(name)
+    !name.contains('\n') && BACKS_OUT.is_match(name)
 }
 
 #[cfg(test)]
 mod tests {
+    use freefall_pycompat::text::strip;
     use freefall_pycompat::unicode::is_letter;
-    use serde_json::Value;
 
     use super::*;
-
-    fn fixture() -> Value {
-        serde_json::from_str(include_str!("../tests/fixtures/words.json")).unwrap()
-    }
+    use crate::testing::words as fixture;
 
     #[test]
     fn the_tables_hold_pythons_words() {
@@ -139,7 +121,7 @@ mod tests {
         assert!(folds.len() > 200);
         let every: String = ('\0'..=char::MAX).filter(|&c| is_letter(c)).collect();
         for (letter, matched) in folds {
-            let any_case = compile(&translate(letter, IGNORE_CASE));
+            let any_case = compile(letter, IGNORE_CASE);
             let got: String = any_case.find_iter(&every).map(|m| m.as_str()).collect();
             assert_eq!(*matched, got, "{letter}");
         }
@@ -155,7 +137,7 @@ mod tests {
             let got = u64::from(risky(text))
                 | u64::from(MILD.is_match(text)) << 1
                 | u64::from(imperative(text)) << 2
-                | u64::from(backs_out(text)) << 3
+                | u64::from(backs_out(strip(text))) << 3
                 | u64::from(sensitive(text)) << 5;
             assert_eq!(got, want & 0b10_1111, "{text:?}");
         }

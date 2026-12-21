@@ -43,4 +43,5 @@ pub use prompt::AppNotes;
 pub use reaction::Posted;
 pub use runner::{Parts, Runner};
 pub use settings::Settings;
+pub use story::{Ended, How};
 pub use tasks::{Ids, Status, Task, Tasks};

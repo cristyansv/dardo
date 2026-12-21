@@ -9,12 +9,9 @@ use async_stream::try_stream;
 use freefall_kernel::config::Env;
 use freefall_kernel::{Delta, Message, Model, ModelError, Role, Turn};
 use futures_util::stream::LocalBoxStream;
-use futures_util::{StreamExt, pin_mut};
 
-use crate::claude_process::{ClaudeCode, ClaudeProcess};
+use crate::claude_process::{ClaudeCode, ClaudeProcess, or_default};
 use crate::prompt;
-
-pub const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
 
 pub struct ClaudeCodeModel {
     name: String,
@@ -32,7 +29,7 @@ struct Ahead {
 
 impl ClaudeCodeModel {
     pub fn new(model: &str, env: &Env) -> ClaudeCodeModel {
-        let model = if model.is_empty() { DEFAULT_MODEL } else { model };
+        let model = or_default(model);
         ClaudeCodeModel {
             name: format!("claude-code:{model}"),
             model: model.into(),
@@ -48,7 +45,7 @@ impl ClaudeCodeModel {
         {
             return Ok(ahead.process);
         }
-        self.claude.start(&self.model, system)
+        self.claude.start(&self.model, None, system)
     }
 }
 
@@ -62,16 +59,12 @@ impl Model for ClaudeCodeModel {
         let message = message(turn.messages);
         Box::pin(try_stream! {
             let mut process = self.process(&system)?;
-            {
-                let reply = process.ask(&message, turn.images, turn.timing);
-                pin_mut!(reply);
-                while let Some(text) = reply.next().await {
-                    yield text?.into();
-                }
+            for await text in process.ask(&message, turn.images, turn.timing) {
+                yield text?.into();
             }
             drop(process);
             // Without one the next step starts its own, and says why it cannot.
-            let process = self.claude.start(&self.model, &system).ok();
+            let process = self.claude.start(&self.model, None, &system).ok();
             self.next.replace(process.map(|process| Ahead { system, process }));
         })
     }
@@ -87,9 +80,15 @@ fn message(messages: &[Message]) -> String {
     };
     if !earlier.is_empty() {
         let earlier = prompt::transcript(earlier.iter().copied());
-        return format!("Earlier in this conversation:\n\n{earlier}\n\n[user]\n{last}").trim_end().to_owned();
+        return format!("Earlier in this conversation:\n\n{earlier}\n\n[user]\n{last}")
+            .trim_end()
+            .to_owned();
     }
-    if last.is_empty() { "Continue.".into() } else { last.to_owned() }
+    if last.is_empty() {
+        "Continue.".into()
+    } else {
+        last.to_owned()
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -97,15 +96,28 @@ mod tests {
     use super::*;
     use crate::testing::{Stub, frame, text_of};
     use freefall_kernel::StreamTiming;
-    use futures_util::TryStreamExt;
+    use futures_util::{StreamExt, TryStreamExt};
 
     const ANSWER: &str = "start; say 'click 1 1'; stop; result";
 
     async fn step(model: &ClaudeCodeModel, system: &str) -> Result<String, ModelError> {
         let messages = [Message::new(Role::System, system), Message::new(Role::User, "go")];
         let timing = StreamTiming::start();
-        let turn = Turn { messages: &messages, images: &[], tools: &[], max_tokens: 800, timing: &timing };
-        model.stream(turn).map_ok(|d| d.text).try_collect().await
+        model
+            .stream(turn(&messages, &timing))
+            .map_ok(|d| d.text)
+            .try_collect()
+            .await
+    }
+
+    fn turn<'a>(messages: &'a [Message], timing: &'a StreamTiming) -> Turn<'a> {
+        Turn {
+            messages,
+            images: &[],
+            tools: &[],
+            max_tokens: 800,
+            timing,
+        }
     }
 
     #[tokio::test]
@@ -117,7 +129,10 @@ mod tests {
         assert!(stub.seen("args").ends_with(&["--system-prompt".into(), "SYS".into()]));
         assert_eq!(stub.messages()[0]["message"]["content"][0]["type"], "image");
         assert_eq!(stub.messages()[0]["message"]["content"][1]["text"], "go");
-        assert_eq!(ClaudeCodeModel::new("", &stub.env()).name(), "claude-code:claude-sonnet-5-5");
+        assert_eq!(
+            ClaudeCodeModel::new("", &stub.env()).name(),
+            "claude-code:claude-sonnet-5-5"
+        );
     }
 
     #[tokio::test]
@@ -143,16 +158,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_dropped_step_stops_its_process() {
+        let stub = Stub::claude("start; say 'click 1 1'; interrupted");
+        let model = ClaudeCodeModel::new("m", &stub.env());
+        let (messages, timing) = ([Message::new(Role::User, "go")], StreamTiming::start());
+        let first = model.stream(turn(&messages, &timing)).next().await;
+        assert_eq!(first.unwrap().unwrap().text, "click 1 1");
+        stub.wait_gone(0).await;
+        assert_eq!(stub.messages().len(), 1);
+        assert!(model.next.borrow().is_none());
+    }
+
+    #[tokio::test]
     async fn a_failed_step_is_not_followed_by_a_start() {
         let stub = Stub::claude("start; exit 1");
         let model = ClaudeCodeModel::new("m", &stub.env());
-        assert!(step(&model, "A").await.unwrap_err().to_string().contains("without an answer"));
+        assert!(
+            step(&model, "A")
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("without an answer")
+        );
         assert!(model.next.borrow().is_none());
     }
 
     #[test]
     fn earlier_messages_become_a_transcript() {
-        let said = |roles: &[(Role, &str)]| message(&roles.iter().map(|(r, t)| Message::new(*r, *t)).collect::<Vec<_>>());
+        let said =
+            |roles: &[(Role, &str)]| message(&roles.iter().map(|(r, t)| Message::new(*r, *t)).collect::<Vec<_>>());
         use Role::*;
         assert_eq!(said(&[(System, "SYS"), (User, "now")]), "now");
         assert_eq!(said(&[(System, "SYS")]), "Continue.");

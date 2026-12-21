@@ -95,9 +95,7 @@ pub(crate) const BACKS_OUT: &[&str] = &[
 ];
 
 /// Names that back out with more words after them: "Don't Save", "Keep Editing".
-pub(crate) const BACKS_OUT_AT_START: &[&str] = &[
-    "don['’]?t|keep",
-];
+pub(crate) const BACKS_OUT_AT_START: &[&str] = &["don['’]?t|keep"];
 
 /// A request to a computer. Whole words.
 pub(crate) const IMPERATIVE: &[&str] = &[
@@ -193,6 +191,4 @@ pub(crate) const SENSITIVE_ANYWHERE: &[&str] = &[
 ];
 
 /// The same, too short to look for inside another word.
-pub(crate) const SENSITIVE: &[&str] = &[
-    "pin|key|keys|id|ids|dob|otp",
-];
+pub(crate) const SENSITIVE: &[&str] = &["pin|key|keys|id|ids|dob|otp"];

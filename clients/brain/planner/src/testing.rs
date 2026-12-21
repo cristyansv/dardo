@@ -258,6 +258,7 @@ impl World {
     /// Run lines nobody planned; what ran and how it ended.
     pub async fn act(&self, lines: &[&str]) -> Vec<String> {
         let lines: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
-        self.runner().act(&lines).await.unwrap()
+        let ended = self.runner().act(&lines).await.unwrap();
+        ended.iter().map(ToString::to_string).collect()
     }
 }

@@ -36,7 +36,11 @@ impl fmt::Display for StoreError {
         match self {
             StoreError::Folder(e) => write!(f, "Cannot create the speech model folder: {}", Reason(e)),
             StoreError::Download(e) => {
-                write!(f, "Download failed ({}). Check your connection and try again.", e.reason())
+                write!(
+                    f,
+                    "Download failed ({}). Check your connection and try again.",
+                    e.reason()
+                )
             }
             StoreError::Unexpected(name) => {
                 write!(f, "The downloaded file {name} is not the expected one. Try again.")
@@ -80,7 +84,11 @@ impl Store {
             None => home.join(".freefall/models"),
         };
         let other = on_a_mac.then(|| home.join("Library/Application Support/com.pais.handy/models"));
-        Store { root, hub: HUB.into(), other }
+        Store {
+            root,
+            hub: HUB.into(),
+            other,
+        }
     }
 
     pub(crate) fn folder(&self, model: &SpeechModel) -> PathBuf {
@@ -120,7 +128,8 @@ impl Store {
             let part = parts.path().join(file.name);
             fs::create_dir_all(part.parent().unwrap_or(parts.path())).map_err(StoreError::Save)?;
             if !self.copy(model, file, &part).await? {
-                self.download(model, file, &part, http, |got| progress(share(done + got, model))).await?;
+                self.download(model, file, &part, http, |got| progress(share(done + got, model)))
+                    .await?;
             }
             done += file.bytes;
             progress(share(done, model));
@@ -152,11 +161,20 @@ impl Store {
     ) -> Result<(), StoreError> {
         let failed = |e: SpeechError| StoreError::Download(e);
         let ask = async |url: &str| http.send(http.get(url)).await.map_err(|e| failed(e.into()));
-        let mut answer = ask(&format!("{}/{}/resolve/{}/{}", self.hub, model.repo, model.revision, file.name)).await?;
+        let mut answer = ask(&format!(
+            "{}/{}/resolve/{}/{}",
+            self.hub, model.repo, model.revision, file.name
+        ))
+        .await?;
         for _ in 0..MAX_REDIRECTS {
             // Nothing secret is sent and the hash is checked, so any server may have the file.
-            let next = answer.headers().get("location").and_then(|to| answer.url().join(to.to_str().ok()?).ok());
-            let Some(next) = next.filter(|_| answer.status().is_redirection()) else { break };
+            let next = answer
+                .headers()
+                .get("location")
+                .and_then(|to| answer.url().join(to.to_str().ok()?).ok());
+            let Some(next) = next.filter(|_| answer.status().is_redirection()) else {
+                break;
+            };
             answer = ask(next.as_str()).await?;
         }
         if !answer.status().is_success() {
@@ -164,11 +182,13 @@ impl Store {
         }
         let mut out = File::create(part).map_err(StoreError::Save)?;
         let mut got = 0;
-        while let Some(piece) = answer
-            .chunk()
-            .await
-            .map_err(|e| failed(if e.is_timeout() { SpeechError::TimedOut } else { SpeechError::Network }))?
-        {
+        while let Some(piece) = answer.chunk().await.map_err(|e| {
+            failed(if e.is_timeout() {
+                SpeechError::TimedOut
+            } else {
+                SpeechError::Network
+            })
+        })? {
             got += piece.len() as u64;
             if got > file.bytes {
                 return Err(StoreError::Unexpected(file.name));
@@ -176,7 +196,11 @@ impl Store {
             out.write_all(&piece).map_err(StoreError::Save)?;
             progress(got);
         }
-        if verify(part, file).await? { Ok(()) } else { Err(StoreError::Unexpected(file.name)) }
+        if verify(part, file).await? {
+            Ok(())
+        } else {
+            Err(StoreError::Unexpected(file.name))
+        }
     }
 
     /// Give the finished folder its name, in place of what was there.
@@ -282,7 +306,11 @@ mod tests {
     fn setup(answers: impl IntoIterator<Item = Answer>) -> Setup {
         let dir = TempDir::new().unwrap();
         let server = StubServer::start(answers);
-        let store = Store { root: dir.path().join("models"), hub: server.url(""), other: None };
+        let store = Store {
+            root: dir.path().join("models"),
+            hub: server.url(""),
+            other: None,
+        };
         Setup { dir, store, server }
     }
 
@@ -292,7 +320,10 @@ mod tests {
 
     impl Setup {
         async fn install(&self) -> Result<(), String> {
-            self.store.install(&TINY, &Http::new(), |_| ()).await.map_err(|e| e.to_string())
+            self.store
+                .install(&TINY, &Http::new(), |_| ())
+                .await
+                .map_err(|e| e.to_string())
         }
 
         fn asked(&self) -> Vec<String> {
@@ -310,10 +341,19 @@ mod tests {
         let t = setup(both());
         let steps = RefCell::new(vec![]);
         assert!(!t.store.has(&TINY));
-        t.store.install(&TINY, &Http::new(), |p| steps.borrow_mut().push(p)).await.unwrap();
+        t.store
+            .install(&TINY, &Http::new(), |p| steps.borrow_mut().push(p))
+            .await
+            .unwrap();
         assert!(t.store.has(&TINY));
         assert_eq!(fs::read(t.store.root.join("tiny/onnx/a.onnx")).unwrap(), GRAPH);
-        assert_eq!(t.asked(), ["/org/tiny/resolve/abc123/onnx/a.onnx", "/org/tiny/resolve/abc123/vocab.txt"]);
+        assert_eq!(
+            t.asked(),
+            [
+                "/org/tiny/resolve/abc123/onnx/a.onnx",
+                "/org/tiny/resolve/abc123/vocab.txt"
+            ]
+        );
         assert!(steps.borrow().is_sorted() && steps.borrow().last() == Some(&1.0));
         t.store.remove(&TINY).unwrap();
         assert!(!t.store.has(&TINY) && t.left().is_empty());
@@ -321,7 +361,11 @@ mod tests {
 
     #[tokio::test]
     async fn follows_the_hub_to_the_server_with_the_file() {
-        let t = setup([Answer::status(307, "").header("location", "/elsewhere?key=1")].into_iter().chain(both()));
+        let t = setup(
+            [Answer::status(307, "").header("location", "/elsewhere?key=1")]
+                .into_iter()
+                .chain(both()),
+        );
         t.install().await.unwrap();
         assert_eq!(t.asked()[1], "/elsewhere?key=1");
         let away = Answer::status(302, "").header("location", "/again");
@@ -336,10 +380,15 @@ mod tests {
     async fn overlapping_installs_keep_each_download_intact() {
         let t = setup(both());
         let other = StubServer::start(both());
-        let same_folder = Store { hub: other.url(""), ..t.store.clone() };
+        let same_folder = Store {
+            hub: other.url(""),
+            ..t.store.clone()
+        };
         let http = Http::new();
-        let (first, second) =
-            tokio::join!(t.store.install(&TINY, &http, |_| ()), same_folder.install(&TINY, &http, |_| ()));
+        let (first, second) = tokio::join!(
+            t.store.install(&TINY, &http, |_| ()),
+            same_folder.install(&TINY, &http, |_| ())
+        );
         first.and(second).unwrap();
         assert!(t.store.has(&TINY));
         assert_eq!(t.left(), ["tiny"]);
@@ -350,7 +399,10 @@ mod tests {
         for (answers, why) in [
             (vec![Answer::ok([b'x'; 5000])], "onnx/a.onnx is not the expected one"),
             (vec![Answer::ok([b'a'; 6000])], "onnx/a.onnx is not the expected one"),
-            (vec![Answer::ok(GRAPH), Answer::status(404, "")], "Download failed (HTTP 404)."),
+            (
+                vec![Answer::ok(GRAPH), Answer::status(404, "")],
+                "Download failed (HTTP 404).",
+            ),
             (vec![], "Download failed (no server answered)."),
         ] {
             let t = setup(answers);
@@ -362,7 +414,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_dropped_install_leaves_nothing() {
-        let t = setup([Answer::ok(GRAPH), Answer::ok(WORDS).after(std::time::Duration::from_secs(60))]);
+        let t = setup([
+            Answer::ok(GRAPH),
+            Answer::ok(WORDS).after(std::time::Duration::from_secs(60)),
+        ]);
         let half_way = async {
             while t.asked().len() < 2 {
                 tokio::task::yield_now().await;
@@ -395,13 +450,21 @@ mod tests {
         let t = setup(both());
         fs::write(&t.store.root, "occupied").unwrap();
         let e = t.install().await.unwrap_err();
-        assert!(e.starts_with("Cannot create the speech model folder: ") && !e.contains("os error"), "{e}");
+        assert!(
+            e.starts_with("Cannot create the speech model folder: ") && !e.contains("os error"),
+            "{e}"
+        );
         assert_eq!(fs::read(&t.store.root).unwrap(), b"occupied");
 
         let t = setup(both());
         fs::create_dir_all(&t.store.root).unwrap();
         fs::write(t.store.root.join("tiny"), "a file where the folder goes").unwrap();
-        assert!(t.install().await.unwrap_err().starts_with("Cannot save the speech model: "));
+        assert!(
+            t.install()
+                .await
+                .unwrap_err()
+                .starts_with("Cannot save the speech model: ")
+        );
     }
 
     #[test]
@@ -463,7 +526,10 @@ mod tests {
             Store::new(&vars.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()).root
         };
         assert_eq!(store(&[("HOME", "/h"), ("FREEFALL_MODELS_DIR", "/m")]), Path::new("/m"));
-        assert_eq!(store(&[("HOME", "/h"), ("FREEFALL_MODELS_DIR", "~/m")]), Path::new("/h/m"));
+        assert_eq!(
+            store(&[("HOME", "/h"), ("FREEFALL_MODELS_DIR", "~/m")]),
+            Path::new("/h/m")
+        );
         let usual = if cfg!(target_os = "macos") {
             "/h/Library/Application Support/Freefall/models"
         } else {

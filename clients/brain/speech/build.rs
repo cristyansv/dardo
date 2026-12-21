@@ -11,6 +11,9 @@ fn main() {
     }
     let clang = Command::new("xcrun").args(["clang", "--print-resource-dir"]).output();
     let folder = clang.expect("Xcode's command line tools are installed").stdout;
-    println!("cargo::rustc-link-search=native={}/lib/darwin", String::from_utf8_lossy(&folder).trim());
+    println!(
+        "cargo::rustc-link-search=native={}/lib/darwin",
+        String::from_utf8_lossy(&folder).trim()
+    );
     println!("cargo::rustc-link-lib=clang_rt.osx");
 }

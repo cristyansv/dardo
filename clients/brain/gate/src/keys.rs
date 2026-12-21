@@ -32,10 +32,8 @@ pub fn has_line_break(text: &str) -> bool {
 }
 
 /// rightcmd -> cmd: a right-hand modifier counts as the modifier.
-fn unside(key: &str) -> &str {
-    key.strip_prefix("right")
-        .filter(|rest| !rest.is_empty())
-        .unwrap_or(key)
+pub(crate) fn unside(key: &str) -> &str {
+    key.strip_prefix("right").filter(|rest| !rest.is_empty()).unwrap_or(key)
 }
 
 /// A client's held-key name as the gate names it. mouse_left is the mouse;
@@ -126,7 +124,11 @@ impl Held {
     /// character when these turn text into shortcuts (`hold cmd`,
     /// `hold shift`, `type "d"` is Cmd+Shift+D).
     pub(crate) fn chords<'a>(&'a self, cmd: &'a Command) -> impl Iterator<Item = BTreeSet<String>> + 'a {
-        let text = if types_text(cmd) && self.makes_chords() { cmd.text() } else { "" };
+        let text = if types_text(cmd) && self.makes_chords() {
+            cmd.text()
+        } else {
+            ""
+        };
         let typed = text.chars().map(|c| self.with([typed_key(c).as_str()]));
         let pressed = Some(self.with_line(cmd)).filter(|keys| fires(cmd, keys));
         typed.chain(pressed)
@@ -137,8 +139,10 @@ impl Held {
 /// cmd alone does nothing yet, but cmd joining a held delete repeats as
 /// Cmd+Delete.
 fn fires(cmd: &Command, keys: &BTreeSet<String>) -> bool {
-    let holds_modifier = cmd.verb == "hold" && is_modifier(cmd);
-    !keys.is_empty() && !(holds_modifier && keys.iter().all(|k| MODIFIER_KEYS.contains(&k.as_str())))
+    if cmd.verb == "hold" && is_modifier(cmd) {
+        return keys.iter().any(|k| !MODIFIER_KEYS.contains(&k.as_str()));
+    }
+    !keys.is_empty()
 }
 
 /// The parser marks a held modifier.

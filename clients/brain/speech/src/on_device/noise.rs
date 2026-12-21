@@ -22,9 +22,13 @@ pub(super) struct Noise {
 impl Noise {
     pub fn new() -> Noise {
         let curve = |x: f64| (-0.5 * x * x).exp();
-        let mut noise = Noise { inside: [0; LAYERS], width: [0.0; LAYERS], height: [1.0; LAYERS] };
+        let mut noise = Noise {
+            inside: [0; LAYERS],
+            width: [0.0; LAYERS],
+            height: [1.0; LAYERS],
+        };
         // The bottom layer also covers the tail.
-        noise.inside[0] = (TAIL * curve(TAIL) / AREA * STEPS) as u32;
+        noise.inside[0] = (TAIL * curve(TAIL) / AREA * STEPS).round() as u32;
         noise.width[0] = (AREA / curve(TAIL) / STEPS) as f32;
         let mut x = TAIL;
         for layer in (1..LAYERS).rev() {
@@ -32,7 +36,7 @@ impl Noise {
             noise.height[layer] = curve(x) as f32;
             if layer > 1 {
                 let next = (-2.0 * (AREA / x + curve(x)).ln()).sqrt();
-                noise.inside[layer] = (next / x * STEPS) as u32;
+                noise.inside[layer] = (next / x * STEPS).round() as u32;
                 x = next;
             }
         }
@@ -83,7 +87,11 @@ impl Pcg64 {
     fn new(seed: u32) -> Pcg64 {
         let [state, step] = seed_words(seed);
         let step = (step << 1) | 1;
-        let mut bits = Pcg64 { state: step.wrapping_add(state), step, half: None };
+        let mut bits = Pcg64 {
+            state: step.wrapping_add(state),
+            step,
+            half: None,
+        };
         bits.advance();
         bits
     }
@@ -123,7 +131,9 @@ fn seed_words(seed: u32) -> [u128; 2] {
     for from in 0..pool.len() {
         for to in (0..pool.len()).filter(|to| *to != from) {
             let other = scramble(pool[from], &mut hash, 0x931e_8875);
-            let mixed = pool[to].wrapping_mul(0xca01_f9dd).wrapping_sub(other.wrapping_mul(0x4973_f715));
+            let mixed = pool[to]
+                .wrapping_mul(0xca01_f9dd)
+                .wrapping_sub(other.wrapping_mul(0x4973_f715));
             pool[to] = mixed ^ (mixed >> 16);
         }
     }
@@ -143,12 +153,18 @@ mod tests {
 
     #[test]
     fn draws_the_same_numbers_as_numpy() {
-        let drawn: Vec<f32> = Noise::new().series(16_000).take(16_000).collect();
-        // numpy.random.default_rng(16000).standard_normal(16000, dtype=float32)
-        assert_eq!(drawn[..5], [0.701_675_65, -0.610_255_4, 0.397_212_36, 1.028_166_3, 0.675_377_13]);
-        assert_eq!(drawn[15_998..], [0.282_829_94, 0.785_651_27]);
-        // One number out of step would change all that follow.
-        let sum: f64 = drawn.iter().map(|x| f64::from(*x)).sum();
-        assert!((sum + 122.192_704_592_373_06).abs() < 1e-9, "{sum}");
+        let noise = Noise::new();
+        // numpy.random.default_rng(n).standard_normal(n, dtype=float32): the last two and the sum.
+        for (n, last, sum) in [
+            (16_000, [0.282_829_94, 0.785_651_27], -122.192_704_592_373_06),
+            (20_480, [0.125_482_92, -0.462_477_27], -226.088_233_371_336_4),
+            (27_520, [0.374_444_75, 1.255_307_9], 4.142_234_601_302_334),
+        ] {
+            let drawn: Vec<f32> = noise.series(n).take(n as usize).collect();
+            // One number out of step changes all that follow.
+            assert_eq!(drawn[drawn.len() - 2..], last, "{n}");
+            let got: f64 = drawn.iter().map(|x| f64::from(*x)).sum();
+            assert!((got - sum).abs() < 1e-9, "{n}: {got}, not {sum}");
+        }
     }
 }

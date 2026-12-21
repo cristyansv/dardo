@@ -1,23 +1,30 @@
-//! What a speech model on this computer hears in WAV files (16-bit mono):
+//! What speech-to-text hears in WAV files (16-bit mono):
 //! `cargo run --release -p freefall-speech --example transcribe -- <spec> <wav>...`
 //!
-//! One line per file: milliseconds, path, text, with a tab between them. The
-//! model is loaded and warm before the first one. Set FREEFALL_SPEECH_LANGUAGE
-//! for a model that must be told the language.
+//! One line per file: milliseconds, path, text, with a tab between them. A
+//! model on this computer is loaded and warm before the first one. Set
+//! FREEFALL_STT_LANGUAGE to a code such as `es` when it must be told.
 
 use std::error::Error;
 use std::time::Instant;
 
-use freefall_kernel::Recognizer;
+use freefall_http::Http;
+use freefall_kernel::Config;
 use freefall_kernel::config::Env;
-use freefall_speech::{OnDevice, find};
+use freefall_speech::make;
 use tokio::runtime;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
-    let model = find(&args.next().ok_or("usage: transcribe <spec> <wav>...")?)?;
-    let speech = OnDevice::new(model, "", &Env::from_process());
-    let thread = runtime::Builder::new_current_thread().build()?;
+    let spec = args.next().ok_or("usage: transcribe <spec> <wav>...")?;
+    let env = Env::from_process();
+    let config = Config {
+        stt_language: env.get("FREEFALL_STT_LANGUAGE").unwrap_or("").into(),
+        env,
+        ..Config::default()
+    };
+    let speech = make(&spec, &config, &Http::new())?;
+    let thread = runtime::Builder::new_current_thread().enable_all().build()?;
     let start = Instant::now();
     thread.block_on(speech.warm())?;
     eprintln!("{} ready in {:.2} s", speech.name(), start.elapsed().as_secs_f64());
@@ -27,7 +34,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         let start = Instant::now();
         let text = thread.block_on(speech.transcribe(samples.into(), rate))?;
         let ms = start.elapsed().as_secs_f64() * 1000.0;
-        println!("{ms:.1}\t{path}\t{text}");
+        // whisper.cpp starts a line for each sentence.
+        println!("{ms:.1}\t{path}\t{}", text.replace('\n', ""));
         times.push(ms);
     }
     times.sort_by(f64::total_cmp);
@@ -49,7 +57,9 @@ fn read_wav(file: &[u8]) -> Option<(Vec<i16>, u32)> {
                 rate = Some(u32::from_le_bytes(body.get(4..8)?.try_into().ok()?));
             }
             b"data" => {
-                let samples = body[..size.min(body.len())].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]));
+                let samples = body[..size.min(body.len())]
+                    .chunks_exact(2)
+                    .map(|b| i16::from_le_bytes([b[0], b[1]]));
                 return Some((samples.collect(), rate?));
             }
             _ => {}

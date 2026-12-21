@@ -106,16 +106,26 @@ fn normalize(out: &mut [f32]) {
 /// in librosa).
 fn bands() -> Vec<Band> {
     let top = f64::from(RATE) / 2.0;
-    let edges: Vec<f64> = (0..BANDS + 2).map(|i| hertz(mel(top) * i as f64 / (BANDS + 1) as f64)).collect();
+    let edges: Vec<f64> = (0..BANDS + 2)
+        .map(|i| hertz(mel(top) * i as f64 / (BANDS + 1) as f64))
+        .collect();
     let bin = |i: usize| top * i as f64 / (BINS - 1) as f64;
     edges
         .windows(3)
         .map(|edge| {
-            let &[low, peak, high] = edge else { unreachable!("windows of three") };
+            let &[low, peak, high] = edge else {
+                unreachable!("windows of three")
+            };
             let weight = |hz: f64| ((hz - low) / (peak - low)).min((high - hz) / (high - peak)) * 2.0 / (high - low);
             let inside = |i: &usize| weight(bin(*i)) > 0.0;
             let first = (0..BINS).find(inside).unwrap_or(0);
-            Band { first, weights: (first..BINS).take_while(inside).map(|i| weight(bin(i)) as f32).collect() }
+            Band {
+                first,
+                weights: (first..BINS)
+                    .take_while(inside)
+                    .map(|i| weight(bin(i)) as f32)
+                    .collect(),
+            }
         })
         .collect()
 }
@@ -131,11 +141,19 @@ fn log_step() -> f64 {
 }
 
 fn mel(hz: f64) -> f64 {
-    if hz < LOG_FROM_HZ { hz / LINEAR_HZ } else { LOG_FROM_MEL + (hz / LOG_FROM_HZ).ln() / log_step() }
+    if hz < LOG_FROM_HZ {
+        hz / LINEAR_HZ
+    } else {
+        LOG_FROM_MEL + (hz / LOG_FROM_HZ).ln() / log_step()
+    }
 }
 
 fn hertz(mel: f64) -> f64 {
-    if mel < LOG_FROM_MEL { mel * LINEAR_HZ } else { LOG_FROM_HZ * ((mel - LOG_FROM_MEL) * log_step()).exp() }
+    if mel < LOG_FROM_MEL {
+        mel * LINEAR_HZ
+    } else {
+        LOG_FROM_HZ * ((mel - LOG_FROM_MEL) * log_step()).exp()
+    }
 }
 
 #[cfg(test)]
@@ -160,13 +178,13 @@ mod tests {
     /// Bands 0, 5, 40, 90 and 127 of some rows.
     type Rows = [(usize, [f32; 5]); 6];
 
-    /// The rows are printed with four decimals; the rest is rounding on the way.
+    /// The values below have four decimals; the rest is rounding on the way.
     fn assert_close(rows: &[f32], expected: Rows) {
         assert_eq!(rows.len(), 101 * BANDS);
         for (row, bands) in expected {
             for (band, value) in [0, 5, 40, 90, 127].into_iter().zip(bands) {
                 let got = rows[row * BANDS + band];
-                assert!((got - value).abs() < 2e-3, "row {row}, band {band}: {got}, not {value}");
+                assert!((got - value).abs() < 2e-4, "row {row}, band {band}: {got}, not {value}");
             }
         }
         assert!(rows[100 * BANDS..].iter().all(|x| *x == 0.0));
@@ -192,7 +210,11 @@ mod tests {
     fn hears_what_the_python_code_for_cohere_heard() {
         // The model's own front end, with its faint noise.
         let noise = Noise::new();
-        let wave = sweep().into_iter().zip(noise.series(16_000)).map(|(x, n)| x + 1e-5 * n).collect::<Vec<f32>>();
+        let wave = sweep()
+            .into_iter()
+            .zip(noise.series(16_000))
+            .map(|(x, n)| x + 1e-5 * n)
+            .collect::<Vec<f32>>();
         assert_close(
             &Mel::new().rows(&wave),
             [

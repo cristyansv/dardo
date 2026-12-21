@@ -26,11 +26,22 @@ pub async fn reply_to(
     timing: &StreamTiming,
 ) -> Result<Vec<Delta>, ModelError> {
     let messages = [Message::new(Role::System, "SYS"), Message::new(Role::User, text)];
-    model.stream(Turn { messages: &messages, images, tools: &[], max_tokens: 800, timing }).try_collect().await
+    model
+        .stream(Turn {
+            messages: &messages,
+            images,
+            tools: &[],
+            max_tokens: 800,
+            timing,
+        })
+        .try_collect()
+        .await
 }
 
 pub async fn text_of(model: &dyn Model, images: &[Rc<Frame>]) -> String {
-    let pieces = reply_to(model, "go", images, &StreamTiming::start()).await.expect("a reply");
+    let pieces = reply_to(model, "go", images, &StreamTiming::start())
+        .await
+        .expect("a reply");
     pieces.into_iter().map(|d| d.text).collect()
 }
 
@@ -56,6 +67,32 @@ pub fn script(folder: &Path, name: &str, body: &str) -> PathBuf {
     path
 }
 
+/// Waits for something a program does. That takes real time, whatever the
+/// clock of the test says.
+#[cfg(unix)]
+pub async fn until(what: &str, mut done: impl FnMut() -> bool) {
+    for _ in 0..5000 {
+        if done() {
+            return;
+        }
+        let pause = || std::thread::sleep(std::time::Duration::from_millis(2));
+        tokio::task::spawn_blocking(pause).await.unwrap();
+    }
+    panic!("this never happened: {what}");
+}
+
+/// For a test whose clock is paused: no time passes as long as this lives,
+/// however busy the machine is. Afterwards a time limit passes as soon as
+/// nothing else happens.
+#[cfg(unix)]
+#[must_use]
+pub fn stand_still() -> std::sync::mpsc::Sender<()> {
+    let (held, released) = std::sync::mpsc::channel();
+    // Tokio does not move a paused clock while a blocking task runs.
+    tokio::task::spawn_blocking(move || released.recv());
+    held
+}
+
 /// Stands in for a program the user installed: a shell script that writes
 /// down what it is given.
 #[cfg(unix)]
@@ -65,14 +102,20 @@ pub struct Stub(tempfile::TempDir);
 impl Stub {
     fn new(name: &str, body: &str) -> Stub {
         let dir = tempfile::tempdir().unwrap();
-        let start = format!("seen='{}'\nenv > \"$seen/env\"\npwd > \"$seen/folder\"\n", dir.path().display());
+        let start = format!(
+            "seen='{}'\nenv > \"$seen/env\"\npwd > \"$seen/folder\"\n",
+            dir.path().display()
+        );
         script(&dir.path().join("bin"), name, &(start + body));
         Stub(dir)
     }
 
     /// `turn` is run for every message, in shell. It can use `$n` (the
     /// message's number) and these: `start`, `say TEXT` (as JSON writes it),
-    /// `event JSON`, `stop`, `result`.
+    /// `event JSON`, `stop`, `result`, `fail FIELDS` (a result that is an
+    /// error), and `interrupted`, which goes on until it is interrupted and
+    /// ends as the CLI does then. An interrupt between two turns gets `heard`.
+    /// `wait_for NAME` waits until the test tells it NAME.
     pub fn claude(turn: &str) -> Stub {
         Stub::new("claude", &include_str!("testing/claude.sh").replace("TURN", turn))
     }
@@ -102,6 +145,11 @@ impl Stub {
         ])
     }
 
+    /// Lets a program go on that said `wait_for NAME`.
+    pub fn tell(&self, name: &str) {
+        std::fs::write(self.0.path().join(name), "").unwrap();
+    }
+
     /// The lines of what it wrote down.
     pub fn seen(&self, what: &str) -> Vec<String> {
         let text = std::fs::read_to_string(self.0.path().join(what)).unwrap_or_default();
@@ -110,31 +158,29 @@ impl Stub {
 
     /// The messages it was sent.
     pub fn messages(&self) -> Vec<Value> {
-        self.seen("messages").iter().map(|line| serde_json::from_str(line).unwrap()).collect()
+        self.seen("messages")
+            .iter()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
     }
 
     /// Waits until it wrote down `n` lines of `what`.
     pub async fn wait_seen(&self, what: &str, n: usize) -> Vec<String> {
-        for _ in 0..1000 {
-            let seen = self.seen(what);
-            if seen.len() >= n {
-                return seen;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
-        }
-        panic!("{what} has {:?}", self.seen(what));
+        until(&format!("{n} lines of {what}"), || self.seen(what).len() >= n).await;
+        self.seen(what)
     }
 
     /// Waits until the process of start `i` is gone. The runtime has to run
     /// meanwhile: it collects the processes that were dropped.
     pub async fn wait_gone(&self, i: usize) {
-        let pid = self.seen("pids")[i].parse().ok().and_then(rustix::process::Pid::from_raw).unwrap();
-        for _ in 0..500 {
-            if rustix::process::test_kill_process(pid).is_err() {
-                return;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-        panic!("process {i} still runs");
+        let pid = self.seen("pids")[i]
+            .parse()
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+            .unwrap();
+        until(&format!("process {i} is gone"), || {
+            rustix::process::test_kill_process(pid).is_err()
+        })
+        .await;
     }
 }

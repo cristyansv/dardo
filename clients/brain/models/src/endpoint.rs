@@ -21,7 +21,13 @@ pub struct Endpoint {
 impl Endpoint {
     /// `name`: the model as the settings name it, `vendor:model`.
     pub fn new(http: &Http, name: String, url: String) -> Endpoint {
-        Endpoint { http: http.clone(), name, url, headers: vec![], no_key: None }
+        Endpoint {
+            http: http.clone(),
+            name,
+            url,
+            headers: vec![],
+            no_key: None,
+        }
     }
 
     pub fn name(&self) -> &str {

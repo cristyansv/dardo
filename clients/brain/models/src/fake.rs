@@ -80,19 +80,24 @@ fn demo(screenshot: Option<(u32, u32)>) -> String {
 }
 
 fn read_replies(path: &str) -> Result<Vec<String>, ConfigError> {
-    let bytes = std::fs::read(path)
-        .map_err(|e| ConfigError::new(format!("{SCRIPT_FILE}: cannot read {path} ({e})")))?;
+    let bytes =
+        std::fs::read(path).map_err(|e| ConfigError::new(format!("{SCRIPT_FILE}: cannot read {path} ({e})")))?;
     let text = String::from_utf8(bytes)
         .map_err(|_| ConfigError::new(format!("{SCRIPT_FILE}: {path} is not UTF-8 text")))?
         .replace("\r\n", "\n");
     if text.trim().is_empty() {
         return Ok(vec![DEFAULT_REPLY.into()]);
     }
-    Ok(text.split("\n---\n").map(|reply| format!("{}\n", reply.trim_matches('\n'))).collect())
+    Ok(text
+        .split("\n---\n")
+        .map(|reply| format!("{}\n", reply.trim_matches('\n')))
+        .collect())
 }
 
 fn wait(env: &Env, variable: &str) -> Result<Duration, ConfigError> {
-    let Some(raw) = env.get(variable) else { return Ok(Duration::ZERO) };
+    let Some(raw) = env.get(variable) else {
+        return Ok(Duration::ZERO);
+    };
     let ms = raw.trim().parse::<f64>().ok();
     ms.and_then(|ms| Duration::try_from_secs_f64(ms / 1000.0).ok())
         .ok_or_else(|| ConfigError::new(format!("{variable} must be a number of milliseconds, got {raw:?}")))
@@ -173,7 +178,10 @@ mod tests {
         for expected in ["say \"one\"\n", "click 640 360\n", "click 640 360\n"] {
             assert_eq!(text_of(&model, &small).await, expected);
         }
-        assert_eq!(text_of(&fake("demo", &[(SCRIPT_FILE, &path)]), &[]).await, super::demo(None));
+        assert_eq!(
+            text_of(&fake("demo", &[(SCRIPT_FILE, &path)]), &[]).await,
+            super::demo(None)
+        );
     }
 
     #[tokio::test]
@@ -189,11 +197,20 @@ mod tests {
     fn a_wrong_setting_is_named() {
         let error = |name: &str, value: &str| Fake::new("x", &env(&[(name, value)])).err().unwrap().to_string();
         let missing = error(SCRIPT_FILE, "/nonexistent/script.txt");
-        assert!(missing.starts_with("FREEFALL_FAKE_SCRIPT_FILE: cannot read /nonexistent/script.txt ("), "{missing}");
+        assert!(
+            missing.starts_with("FREEFALL_FAKE_SCRIPT_FILE: cannot read /nonexistent/script.txt ("),
+            "{missing}"
+        );
         let (_file, path) = with_file(b"\xff\xfe not utf-8 \x80");
-        assert_eq!(error(SCRIPT_FILE, &path), format!("FREEFALL_FAKE_SCRIPT_FILE: {path} is not UTF-8 text"));
+        assert_eq!(
+            error(SCRIPT_FILE, &path),
+            format!("FREEFALL_FAKE_SCRIPT_FILE: {path} is not UTF-8 text")
+        );
         for bad in ["soon", "-1", "inf"] {
-            assert!(error(PIECE_MS, bad).starts_with("FREEFALL_FAKE_CHUNK_MS must be a number"), "{bad}");
+            assert!(
+                error(PIECE_MS, bad).starts_with("FREEFALL_FAKE_CHUNK_MS must be a number"),
+                "{bad}"
+            );
         }
     }
 

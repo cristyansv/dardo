@@ -57,7 +57,11 @@ impl Cohere {
     fn write(&mut self, wave: &[f32], prompt: &[usize], run: &RunOptions) -> ort::Result<String> {
         // The model was trained with a little noise under every recording.
         let noise = self.noise.series(wave.len() as u32);
-        let wave: Vec<f32> = wave.iter().zip(noise).map(|(x, n)| x + self.format.dither * n).collect();
+        let wave: Vec<f32> = wave
+            .iter()
+            .zip(noise)
+            .map(|(x, n)| x + self.format.dither * n)
+            .collect();
         let rows = self.mel.rows(&wave);
         let count = rows.len() / BANDS;
         let mut mask = vec![true; count];
@@ -86,12 +90,18 @@ impl Cohere {
                     Feed::Heard(i) => (&heard[*i]).into(),
                 })
                 .collect();
-            let mut written = self.decoder.run_with_options(&inputs[..], run)?.into_iter().map(|(_, value)| value);
+            let mut written = self
+                .decoder
+                .run_with_options(&inputs[..], run)?
+                .into_iter()
+                .map(|(_, value)| value);
             let scores = written.next();
             drop(inputs);
             past = written.collect();
             // The prompt goes in one token at a time too.
-            let Some(scores) = scores.filter(|_| step + 1 == tokens.len()) else { continue };
+            let Some(scores) = scores.filter(|_| step + 1 == tokens.len()) else {
+                continue;
+            };
             let next = highest(scores.try_extract_tensor()?.1);
             if next == self.format.eos_token_id {
                 break;
@@ -106,7 +116,10 @@ impl Engine for Cohere {
     fn transcribe(&mut self, wave: &[f32], language: &str, run: &RunOptions) -> ort::Result<String> {
         let prompts = &self.format.prompts;
         let prompt = prompts.get(language).or_else(|| prompts.get("auto"));
-        let prompt = prompt.ok_or_else(|| ort::Error::new("it has no prompt for this language"))?.verbatim.clone();
+        let prompt = prompt
+            .ok_or_else(|| ort::Error::new("it has no prompt for this language"))?
+            .verbatim
+            .clone();
         let mut texts = vec![];
         for part in self.format.parts(wave) {
             texts.push(self.write(part, &prompt, run)?);
@@ -130,16 +143,23 @@ fn feeds(cache_init: &Session, decoder: &Session) -> Result<Vec<Feed>, LoadError
         }
     };
     let names = decoder.inputs().iter().map(|input| input.name());
-    names.map(|name| feed(name).ok_or_else(|| format!("the decoder asks for {name}").into())).collect()
+    names
+        .map(|name| feed(name).ok_or_else(|| format!("the decoder asks for {name}").into()))
+        .collect()
 }
 
 /// Before the first token the decoder has kept nothing.
 fn empty_past(decoder: &Session) -> ort::Result<Vec<DynValue>> {
-    let kept = decoder.outputs().iter().skip(1).filter_map(|output| match output.dtype() {
-        ValueType::Tensor { shape, .. } => Some([1, shape[1], 0, shape[3]]),
-        _ => None,
-    });
-    kept.map(|shape| Ok(Tensor::<f32>::new(&Allocator::default(), shape)?.into_dyn())).collect()
+    let kept = decoder
+        .outputs()
+        .iter()
+        .skip(1)
+        .filter_map(|output| match output.dtype() {
+            ValueType::Tensor { shape, .. } => Some([1, shape[1], 0, shape[3]]),
+            _ => None,
+        });
+    kept.map(|shape| Ok(Tensor::<f32>::new(&Allocator::default(), shape)?.into_dyn()))
+        .collect()
 }
 
 /// What the export says about itself (`manifest.json`).

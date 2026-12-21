@@ -134,7 +134,7 @@ def answers(text: str) -> int:
         local.risky(text)
         | bool(local.MILD.search(text)) << 1
         | local.imperative(text) << 2
-        | bool(local.BACKS_OUT.match(text)) << 3
+        | bool(local.BACKS_OUT.match(text.strip())) << 3
         | gate.fast_name_ok(text) << 4
         | any(bool(gate.SENSITIVE_FIELD.search(r)) for r in local.readings(text)) << 5
     )
@@ -195,6 +195,28 @@ pub(crate) fn script(letter: char) -> Option<Script> {{
 const RANGES: &[(char, char, Script)] = &[
 {rows}
 ];
+
+#[cfg(test)]
+mod tests {{
+    use freefall_pycompat::unicode::is_letter;
+
+    use super::*;
+
+    #[test]
+    fn every_letter_has_the_script_python_names() {{
+        let words = crate::testing::words();
+        let mut letters = ('\\0'..=char::MAX).filter(|&c| is_letter(c));
+        for run in words["letters"].as_array().unwrap() {{
+            let [first, last] = [&run[0], &run[1]].map(|cp| cp.as_u64().unwrap() as u32);
+            for cp in first..=last {{
+                let letter = letters.next().unwrap();
+                let got = script(letter).map_or(String::new(), |s| format!("{{s:?}}"));
+                assert_eq!((letter as u32, got.as_str()), (cp, run[2].as_str().unwrap()));
+            }}
+        }}
+        assert_eq!(letters.next(), None);
+    }}
+}}
 """
 
 

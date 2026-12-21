@@ -38,9 +38,21 @@ async fn runs_lines_in_order_and_says_how_they_ended() {
 #[tokio::test(start_paused = true)]
 async fn lines_that_make_no_sense_never_start() {
     let world = World::new(settings());
-    for lines in [&["click 10 10", "click 5000 10"][..], &["press return\nclick 1 1"], &[]] {
+    for (lines, why) in [
+        (
+            &["click 10 10", "click 5000 10"][..],
+            "bad line \"click 5000 10\": point 5000,10 outside screenshot",
+        ),
+        (
+            &["press return\nclick 1 1"],
+            "more than one line: \"press return\\nclick 1 1\"",
+        ),
+        (&["hello there"], "not a command: \"hello there\""),
+        (&[], "need at least one command"),
+    ] {
         let lines: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
-        assert!(LocalSet::new().run_until(world.runner().act(&lines)).await.is_err());
+        let refused = LocalSet::new().run_until(world.runner().act(&lines)).await;
+        assert_eq!(refused.unwrap_err(), why);
     }
     assert!(world.hands.calls.borrow().is_empty());
 }
@@ -53,7 +65,7 @@ async fn a_no_from_the_user_stops_everything_after_it() {
     world.user.says_no.set(true);
     let log = on(&world, &["click 10 55", "press return"]).await;
     assert!(log[0].starts_with("click 10 55 (denied: "), "{log:?}");
-    assert!(world.user.asked.borrow()[0].contains("Send"));
+    assert_eq!(*world.user.asked.borrow(), ["click 10 55"]);
     assert_eq!(*world.hands.calls.borrow(), ["withdraw click 10 55"]);
 }
 
@@ -79,7 +91,10 @@ async fn a_failed_line_ends_the_turn_and_tells_what_to_do_instead() {
     let runner = world.runner();
     let lines = ["type \"x\"".to_owned(), "press return".into()];
     let log = LocalSet::new().run_until(runner.act(&lines)).await.unwrap();
-    assert_eq!(log, ["type \"x\" (error: no_target_app: none)"]);
+    assert_eq!(
+        (log.len(), log[0].to_string().as_str()),
+        (1, "type \"x\" (error: no_target_app: none)")
+    );
     assert_eq!(runner.halt.stopped(), None);
     assert!(
         runner
@@ -136,7 +151,7 @@ async fn a_line_for_a_screen_that_is_gone_does_not_run() {
     let (log, ()) = LocalSet::new()
         .run_until(futures_util::future::join(runner.act(&lines), changes))
         .await;
-    assert_eq!(log.unwrap()[1..], ["click 420 320 (error: stale_target)"]);
+    assert_eq!(log.unwrap()[1].to_string(), "click 420 320 (error: stale_target)");
     assert_eq!(
         (world.hands.ran(), runner.halt.stopped()),
         (vec!["wait 5".to_owned()], None)

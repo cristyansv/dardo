@@ -21,6 +21,7 @@ members = [
   "brain/models",
   "brain/speech",
   "brain/planner",
+  "brain/live",
 ]
 
 [workspace.package]
@@ -40,6 +41,7 @@ freefall-kernel = { path = "brain/kernel" }
 freefall-http = { path = "brain/http" }
 freefall-picture = { path = "brain/picture" }
 freefall-planner = { path = "brain/planner" }
+freefall-live = { path = "brain/live" }
 freefall-decide = { path = "brain/decide" }
 freefall-models = { path = "brain/models" }
 freefall-speech = { path = "brain/speech" }

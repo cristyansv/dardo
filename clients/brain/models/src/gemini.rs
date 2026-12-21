@@ -107,14 +107,18 @@ impl Service {
     }
 }
 
-fn read(event: &Value, timing: &StreamTiming) -> Result<Vec<Piece>, ModelError> {
+fn read<'e>(event: &'e Value, timing: &StreamTiming) -> Result<Vec<Piece>, ModelError> {
     if !event["error"].is_null() {
         let status = event["error"]["status"].as_str().unwrap_or("unknown");
         let detail = redact_provider_text(event["error"]["message"].as_str().unwrap_or_default());
-        let detail = if detail.is_empty() { detail } else { format!(": {}", prefix(&detail, MAX_ERROR)) };
+        let detail = if detail.is_empty() {
+            detail
+        } else {
+            format!(": {}", prefix(&detail, MAX_ERROR))
+        };
         return Err(ModelError::other(format!("Gemini error: {status}{detail}")));
     }
-    let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let list = |value: &'e Value| value.as_array().into_iter().flatten();
     let mut pieces = vec![];
     for candidate in list(&event["candidates"]) {
         for part in list(&candidate["content"]["parts"]) {
@@ -122,7 +126,10 @@ fn read(event: &Value, timing: &StreamTiming) -> Result<Vec<Piece>, ModelError> 
                 continue;
             }
             if let Some(name) = part["functionCall"]["name"].as_str() {
-                pieces.push(Piece::Call { name: name.into(), args: part["functionCall"]["args"].clone() });
+                pieces.push(Piece::Call {
+                    name: name.into(),
+                    args: part["functionCall"]["args"].clone(),
+                });
             } else if let Some(text) = part["text"].as_str().filter(|t| !t.is_empty()) {
                 pieces.push(Piece::Text(text.into()));
             }
@@ -151,9 +158,20 @@ const LOW: Thinking = Thinking::ThinkingLevel("low");
 fn least_thinking(model: &str) -> Option<Thinking> {
     static VERSION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"gemini-(\d+)(?:\.(\d+))?").expect("a constant"));
     let version = VERSION.captures(model);
-    let number = |i| version.as_ref().and_then(|v| v.get(i)).and_then(|n| n.as_str().parse::<u32>().ok());
+    let number = |i| {
+        version
+            .as_ref()
+            .and_then(|v| v.get(i))
+            .and_then(|n| n.as_str().parse::<u32>().ok())
+    };
     match (number(1).unwrap_or(2), number(2).unwrap_or(0)) {
-        (4.., _) if ["live", "image", "tts", "embedding", "decision"].iter().any(|t| model.contains(t)) => None,
+        (4.., _)
+            if ["live", "image", "tts", "embedding", "decision"]
+                .iter()
+                .any(|t| model.contains(t)) =>
+        {
+            None
+        }
         (4.., _) => Some(LOW),
         _ if !model.contains("flash") => None,
         (..3, _) => Some(NONE),
@@ -193,7 +211,11 @@ struct Generation {
 
 impl Generation {
     fn new(max_tokens: u32, temperature: Option<f64>, thinking: Option<Thinking>) -> Generation {
-        Generation { max_output_tokens: output_limit(max_tokens, thinking), temperature, thinking_config: thinking }
+        Generation {
+            max_output_tokens: output_limit(max_tokens, thinking),
+            temperature,
+            thinking_config: thinking,
+        }
     }
 }
 
@@ -217,7 +239,10 @@ enum Part<'a> {
 
 impl<'a> Content<'a> {
     fn new(role: Role, text: &'a str, images: &'a [Rc<Frame>]) -> Content<'a> {
-        let images = images.iter().map(|f| Part::InlineData { mime_type: MIME, data: Base64(f) });
+        let images = images.iter().map(|f| Part::InlineData {
+            mime_type: MIME,
+            data: Base64(f),
+        });
         Content {
             role: Some(if role == Role::Assistant { "model" } else { "user" }),
             parts: images.chain((!text.is_empty()).then_some(Part::Text(text))).collect(),
@@ -273,7 +298,10 @@ mod tests {
     }
 
     fn refusal() -> Answer {
-        Answer::status(400, r#"{"error": {"message": "Request contains an invalid argument."}}"#)
+        Answer::status(
+            400,
+            r#"{"error": {"message": "Request contains an invalid argument."}}"#,
+        )
     }
 
     #[tokio::test]
@@ -284,13 +312,22 @@ mod tests {
                    "usageMetadata": {"promptTokenCount": 9, "candidatesTokenCount": 3}}),
         ])]);
         let (model, timing) = (at(&server, "models/gemini-3.1-flash-lite"), StreamTiming::start());
-        assert_eq!((model.name(), model.space()), ("gemini:gemini-3.1-flash-lite", Space::Norm1000));
+        assert_eq!(
+            (model.name(), model.space()),
+            ("gemini:gemini-3.1-flash-lite", Space::Norm1000)
+        );
         let pieces = reply_to(&model, "go", &[frame(4, 2)], &timing).await.unwrap();
         assert_eq!(pieces, ["press return\n".into()]);
-        assert_eq!((timing.input_tokens.get(), timing.output_tokens.get()), (Some(9), Some(3)));
+        assert_eq!(
+            (timing.input_tokens.get(), timing.output_tokens.get()),
+            (Some(9), Some(3))
+        );
         assert!(timing.truncated.get() && timing.done().is_some());
         let request = &server.requests()[0];
-        assert_eq!(request.path, "/v1beta/models/gemini-3.1-flash-lite:streamGenerateContent?alt=sse");
+        assert_eq!(
+            request.path,
+            "/v1beta/models/gemini-3.1-flash-lite:streamGenerateContent?alt=sse"
+        );
         assert_eq!(request.header("x-goog-api-key"), Some("g"));
         let image = json!({"inlineData": {"mimeType": "image/jpeg", "data": "/9hqcGVn"}});
         assert_eq!(
@@ -307,6 +344,15 @@ mod tests {
         );
     }
 
+    #[test]
+    fn its_own_messages_are_the_models() {
+        let said = Content::new(Role::Assistant, "ok", &[]);
+        assert_eq!(
+            serde_json::to_value(said).unwrap(),
+            json!({"role": "model", "parts": [{"text": "ok"}]})
+        );
+    }
+
     #[tokio::test]
     async fn a_model_that_refuses_the_thinking_setting_is_asked_without_it() {
         let server = StubServer::start([refusal(), events(&[text(&[" ", "ready"])]), events(&[text(&["ready"])])]);
@@ -314,7 +360,10 @@ mod tests {
         assert_eq!(text_of(&model, &[frame(4, 2)]).await, " ready");
         assert_eq!(text_of(&model, &[frame(4, 2)]).await, "ready");
         let mut sent = sent(&server);
-        let refused = sent[0]["generationConfig"].as_object_mut().unwrap().remove("thinkingConfig");
+        let refused = sent[0]["generationConfig"]
+            .as_object_mut()
+            .unwrap()
+            .remove("thinkingConfig");
         assert_eq!(refused, Some(json!({"thinkingLevel": "low"})));
         assert!(sent.len() == 3 && sent[0] == sent[1] && sent[1] == sent[2]);
     }
@@ -337,13 +386,21 @@ mod tests {
         let body = r#"{"error": {"message": "HTTP 400 from an earlier request"}}"#;
         let in_reply = json!({"error": {"status": "HTTP 400 from ", "message": "an earlier request"}});
         for (answer, shown) in [
-            (Answer::status(429, body), "HTTP 429 from 127.0.0.1: HTTP 400 from an earlier request"),
-            (Answer::status(502, body), "HTTP 502 from 127.0.0.1: HTTP 400 from an earlier request"),
+            (
+                Answer::status(429, body),
+                "HTTP 429 from 127.0.0.1: HTTP 400 from an earlier request",
+            ),
+            (
+                Answer::status(502, body),
+                "HTTP 502 from 127.0.0.1: HTTP 400 from an earlier request",
+            ),
             (events(&[in_reply]), "Gemini error: HTTP 400 from : an earlier request"),
             (events(&[json!({"error": {}})]), "Gemini error: unknown"),
         ] {
             let server = StubServer::start([answer]);
-            let e = reply_to(&at(&server, "gemini-4-neon"), "go", &[], &StreamTiming::start()).await.unwrap_err();
+            let e = reply_to(&at(&server, "gemini-4-neon"), "go", &[], &StreamTiming::start())
+                .await
+                .unwrap_err();
             assert_eq!(e.to_string(), shown);
             assert_eq!(sent(&server).len(), 1);
         }

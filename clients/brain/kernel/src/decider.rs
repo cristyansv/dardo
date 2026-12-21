@@ -101,6 +101,12 @@ impl std::error::Error for DecideError {}
 pub trait Decider {
     fn name(&self) -> &str;
 
+    /// It reads no images, so it cannot see what a pixel click hits: the
+    /// safety gate never takes a score of it below the offline word check's.
+    fn text_only(&self) -> bool {
+        false
+    }
+
     /// One answer per question, in order.
     fn decide<'a>(
         &'a self,

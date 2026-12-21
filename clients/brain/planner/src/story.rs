@@ -1,21 +1,73 @@
 //! What a run did so far, as the next prompt and the user hear it.
 
 use std::cell::{Ref, RefCell};
-use std::fmt::Display;
+use std::fmt;
 
 use freefall_lines::Command;
 
+/// How a line ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum How {
+    Ran,
+    /// It ran in a dry run, where nobody is asked. Outside one the user would
+    /// have been.
+    WouldAsk,
+    /// It could not run as things were.
+    Skipped(String),
+    /// The safety gate or the user said no.
+    Denied(String),
+    /// It went out and failed, or could not go out.
+    Failed(String),
+}
+
+impl fmt::Display for How {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            How::Ran => f.write_str("ok"),
+            How::WouldAsk => f.write_str("ok, would ask user"),
+            How::Skipped(why) => f.write_str(why),
+            How::Denied(why) => write!(f, "denied: {why}"),
+            How::Failed(why) => write!(f, "error: {why}"),
+        }
+    }
+}
+
+/// A line that had its turn. It reads `click 10 20 (ok)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ended {
+    pub line: String,
+    pub how: How,
+}
+
+impl Ended {
+    pub fn ran(&self) -> bool {
+        matches!(self.how, How::Ran | How::WouldAsk)
+    }
+
+    pub fn denied(&self) -> bool {
+        matches!(self.how, How::Denied(_))
+    }
+}
+
+impl fmt::Display for Ended {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} ({})", self.line, self.how)
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Story {
-    lines: RefCell<Vec<String>>,
+    lines: RefCell<Vec<Ended>>,
     news: RefCell<Vec<String>>,
     said: RefCell<Vec<String>>,
 }
 
 impl Story {
-    /// A line and how it ended: `click 10 20 (ok)`.
-    pub fn ended(&self, cmd: &Command, how: impl Display) {
-        self.lines.borrow_mut().push(format!("{} ({how})", cmd.as_written()));
+    pub fn ended(&self, cmd: &Command, how: How) {
+        self.lines.borrow_mut().push(Ended {
+            line: cmd.as_written().to_owned(),
+            how,
+        });
     }
 
     /// Something the model hears on its next turn.
@@ -34,7 +86,7 @@ impl Story {
         self.said.borrow_mut().push(words.to_owned());
     }
 
-    pub fn lines(&self) -> Ref<'_, Vec<String>> {
+    pub fn lines(&self) -> Ref<'_, Vec<Ended>> {
         self.lines.borrow()
     }
 
@@ -59,7 +111,8 @@ impl Story {
     /// The last `n` lines, for a question about the run.
     pub fn recent(&self, n: usize) -> String {
         let lines = self.lines.borrow();
-        lines[lines.len().saturating_sub(n)..].join("; ")
+        let last = &lines[lines.len().saturating_sub(n)..];
+        last.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")
     }
 }
 
@@ -84,10 +137,18 @@ mod tests {
     #[test]
     fn recent_lines_say_how_they_ended() {
         let story = Story::default();
-        for (text, how) in [("click 1 2", "ok"), ("press return", "error: no"), ("wait 5", "ok")] {
+        for (text, how) in [
+            ("click 1 2", How::Ran),
+            ("press return", How::Failed("no".into())),
+            ("wait 5", How::Ran),
+        ] {
             story.ended(&line(text), how);
         }
         assert_eq!(story.recent(2), "press return (error: no); wait 5 (ok)");
         assert!(story.recent(9).starts_with("click 1 2 (ok); "));
+        assert_eq!(
+            story.lines().iter().map(Ended::ran).collect::<Vec<_>>(),
+            [true, false, true]
+        );
     }
 }

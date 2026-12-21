@@ -32,7 +32,7 @@ use crate::refusal::{self, Refusal};
 use crate::repeats::RepeatGuard;
 use crate::settings::Settings;
 use crate::sight;
-use crate::story::Story;
+use crate::story::{Ended, How, Story};
 use crate::strokes::StrokeLimit;
 use crate::tasks::Tasks;
 
@@ -188,24 +188,14 @@ impl Runner {
 
     /// Run lines nobody planned: the user's own, or a voice model's. Returns
     /// what ran and how it ended, one entry per line.
-    pub async fn act(&self, lines: &[String]) -> Result<Vec<String>, &'static str> {
+    pub async fn act(&self, lines: &[String]) -> Result<Vec<Ended>, String> {
         let frame = self.parts.ring.newest().ok_or("need a frame")?;
         self.new_turn(&frame).await;
         let table = self.table();
-        let read = |line: &String| {
-            if line.contains(['\n', '\r']) {
-                None
-            } else {
-                self.read(line, &frame, table.as_deref())
-            }
-        };
-        let commands: Vec<Command> = lines
-            .iter()
-            .map(read)
-            .collect::<Option<_>>()
-            .ok_or("invalid command batch")?;
+        let read = |line: &String| self.read(line, &frame, table.as_deref());
+        let commands = lines.iter().map(read).collect::<Result<Vec<Command>, _>>()?;
         if commands.is_empty() {
-            return Err("need at least one command");
+            return Err("need at least one command".into());
         }
         let work = async {
             for cmd in commands {
@@ -436,7 +426,7 @@ impl Runner {
         } else if cmd.verb == "release" && matches!(cmd.key(), "mouse" | "all") {
             self.mouse_down_at.set(None);
         }
-        self.ended(&cmd, if would_ask { "ok, would ask user" } else { "ok" });
+        self.ended(&cmd, if would_ask { How::WouldAsk } else { How::Ran });
         self.parts.hands.clocks(id, &marks);
         self.update_clocks();
         ran
@@ -445,14 +435,14 @@ impl Runner {
     fn missed(&self, cmd: &Command, miss: Miss) {
         self.forecast.borrow_mut().did_not_run(cmd);
         match miss {
-            Miss::Stopped => self.ended(cmd, "skipped: interrupted"),
+            Miss::Stopped => self.ended(cmd, How::Skipped("skipped: interrupted".into())),
             Miss::Refused(Refusal { why, advice, ends_turn }) => {
-                self.ended(cmd, &why);
+                self.ended(cmd, How::Skipped(why));
                 advice.into_iter().for_each(|a| self.story.tell(a));
                 self.turned.borrow_mut().refused |= ends_turn;
             }
             Miss::Denied(why) => {
-                self.ended(cmd, &format!("denied: {why}"));
+                self.ended(cmd, How::Denied(why));
                 self.give_up();
             }
             Miss::Outdated(why) => {
@@ -474,13 +464,15 @@ impl Runner {
     }
 
     fn failed(&self, cmd: &Command, why: &str) {
-        self.ended(cmd, &format!("error: {why}"));
+        self.ended(cmd, How::Failed(why.into()));
         self.story.tell(format!("{} failed: {why}", cmd.as_written()));
     }
 
-    fn ended(&self, cmd: &Command, how: &str) {
+    fn ended(&self, cmd: &Command, how: How) {
+        self.parts
+            .journal
+            .note("line", json!({"line": cmd.raw, "how": how.to_string()}));
         self.story.ended(cmd, how);
-        self.parts.journal.note("line", json!({"line": cmd.raw, "how": how}));
     }
 
     /// After a line failed: go on, let the model try another way, or stop.
@@ -568,17 +560,21 @@ impl Runner {
         let n = number_at(&table, cmd.point()?)?;
         let label = cmd.args.get("label").and_then(Value::as_str).filter(|l| !l.is_empty());
         let label = label.map(|l| format!(" {}", quote(l))).unwrap_or_default();
-        let mut snapped = self.read(&format!("point #{n}{label}"), frame, Some(&table))?;
+        let mut snapped = self.read(&format!("point #{n}{label}"), frame, Some(&table)).ok()?;
         (snapped.index, snapped.source) = (cmd.index, Some(cmd.as_written().to_owned()));
         Some(snapped)
     }
 
-    fn read(&self, line: &str, frame: &Frame, table: Option<&ElementTable>) -> Option<Command> {
+    fn read(&self, line: &str, frame: &Frame, table: Option<&ElementTable>) -> Result<Command, String> {
+        if line.contains(['\n', '\r']) {
+            return Err(format!("more than one line: {line:?}"));
+        }
         let (width, height) = (Some(frame.width.into()), Some(frame.height.into()));
         let windows = self.parts.settings.platform == Platform::Windows;
-        match parse_line(line, width, height, 0, table.map(Elements::from).as_ref(), windows)? {
-            Parsed::Command(cmd) => Some(cmd),
-            Parsed::Rejected(_) => None,
+        match parse_line(line, width, height, 0, table.map(Elements::from).as_ref(), windows) {
+            Some(Parsed::Command(cmd)) => Ok(cmd),
+            Some(Parsed::Rejected(rejected)) => Err(format!("bad line {line:?}: {}", rejected.reason)),
+            None => Err(format!("not a command: {line:?}")),
         }
     }
 
@@ -591,7 +587,7 @@ impl Runner {
         };
         self.forecast.borrow_mut().pointer_moved((x, y));
         for line in [format!("move {x} {y}"), "release mouse".into()] {
-            let Some(cmd) = self.read(&line, &frame, None) else {
+            let Ok(cmd) = self.read(&line, &frame, None) else {
                 return;
             };
             // The client runs lines in order: when the move takes too long,
@@ -620,8 +616,9 @@ impl Runner {
             ax_only: false,
         };
         let ran = hands.run(line).await;
-        self.ended(cmd, if ran.is_ok() { "ok" } else { "error" });
-        ran.is_ok()
+        let worked = ran.is_ok();
+        self.ended(cmd, ran.map_or_else(How::Failed, |_| How::Ran));
+        worked
     }
 }
 

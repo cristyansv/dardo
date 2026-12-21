@@ -5,11 +5,13 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::Duration;
 
-use futures_util::future::LocalBoxFuture;
+use futures_util::TryStreamExt;
+use futures_util::future::{LocalBoxFuture, ready};
 use futures_util::stream::{self, LocalBoxStream, StreamExt};
 
 use crate::decider::{Answer, DecideError, Decider, Judgment, Kind, Observation, Question};
-use crate::model::{Delta, Message, Model, ModelError, Space, Turn};
+use crate::frame::Frame;
+use crate::model::{Conversation, Delta, Message, Model, ModelError, Role, Space, StreamTiming, Turn};
 use crate::speech::{Recognizer, Samples, SpeechError};
 
 /// One scripted reply: pieces of text, then maybe an error.
@@ -46,12 +48,15 @@ pub struct Sent {
     pub images: usize,
 }
 
-/// A model that plays its replies in order, then says nothing.
+/// A model that plays its replies in order, then says nothing. Behind an `Rc`
+/// it is a conversation too.
 #[derive(Default)]
 pub struct ScriptedModel {
     replies: RefCell<VecDeque<Reply>>,
     pub sent: RefCell<Vec<Sent>>,
     pub space: Space,
+    /// The conversation remembers nothing at its next turn.
+    pub forgot: Cell<bool>,
 }
 
 impl ScriptedModel {
@@ -74,6 +79,31 @@ impl ScriptedModel {
             .map(|m| m.content.clone())
             .unwrap_or_default()
     }
+
+    fn play<'a>(
+        &self,
+        messages: Vec<Message>,
+        images: usize,
+        timing: &'a StreamTiming,
+    ) -> LocalBoxStream<'a, Result<Delta, ModelError>> {
+        self.sent.borrow_mut().push(Sent { messages, images });
+        let reply = self.replies.borrow_mut().pop_front().unwrap_or_default();
+        let (first, between) = (reply.before_first, reply.between);
+        let items = reply.deltas.into_iter().map(Ok).chain(reply.error.map(Err)).enumerate();
+        stream::iter(items)
+            .then(move |(i, item)| async move {
+                let wait = if i == 0 { first } else { between };
+                if !wait.is_zero() {
+                    tokio::time::sleep(wait).await;
+                }
+                if i == 0 {
+                    timing.mark_headers();
+                }
+                timing.mark_token();
+                item
+            })
+            .boxed_local()
+    }
 }
 
 impl Model for ScriptedModel {
@@ -86,25 +116,29 @@ impl Model for ScriptedModel {
     }
 
     fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<Delta, ModelError>> {
-        self.sent.borrow_mut().push(Sent {
-            messages: turn.messages.to_vec(),
-            images: turn.images.len(),
-        });
-        let reply = self.replies.borrow_mut().pop_front().unwrap_or_default();
-        let (first, between) = (reply.before_first, reply.between);
-        let items = reply.deltas.into_iter().map(Ok).chain(reply.error.map(Err)).enumerate();
-        stream::iter(items)
-            .then(move |(i, item)| async move {
-                let wait = if i == 0 { first } else { between };
-                if !wait.is_zero() {
-                    tokio::time::sleep(wait).await;
-                }
-                if i == 0 {
-                    turn.timing.mark_headers();
-                }
-                turn.timing.mark_token();
-                item
-            })
+        self.play(turn.messages.to_vec(), turn.images.len(), turn.timing)
+    }
+}
+
+impl Conversation for Rc<ScriptedModel> {
+    fn name(&self) -> &str {
+        "fake:scripted"
+    }
+
+    fn ready(&mut self) -> LocalBoxFuture<'_, Result<bool, ModelError>> {
+        let remembers_nothing = self.turns() == 0 || self.forgot.take();
+        Box::pin(ready(Ok(remembers_nothing)))
+    }
+
+    fn ask<'a>(
+        &'a mut self,
+        text: &'a str,
+        images: &'a [Rc<Frame>],
+        timing: &'a StreamTiming,
+    ) -> LocalBoxStream<'a, Result<String, ModelError>> {
+        let messages = vec![Message::new(Role::User, text)];
+        self.play(messages, images.len(), timing)
+            .map_ok(|delta| delta.text)
             .boxed_local()
     }
 }

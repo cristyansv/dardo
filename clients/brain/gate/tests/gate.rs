@@ -1,0 +1,433 @@
+//! The gate as a task uses it: each line is assessed as soon as it is written,
+//! then finalized in its turn.
+
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
+use std::rc::Rc;
+use std::time::Duration;
+
+use freefall_gate::{Action, Ask, Confirm, Gate, Keyboard, Landing, Settings, Verdict};
+use freefall_kernel::config::RiskCheck;
+use freefall_kernel::testing::ScriptedDecider;
+use freefall_kernel::{Decider, Platform};
+use freefall_lines::{Command, Elements, Parsed, parse_line};
+use futures_util::future::{LocalBoxFuture, join_all};
+use serde_json::{Value, json};
+
+/// The user at their computer.
+#[derive(Default)]
+struct User {
+    yes: Cell<bool>,
+    /// What their client says is held down.
+    holds: RefCell<Vec<String>>,
+    unreadable: Cell<bool>,
+    /// The verdicts reported and the questions asked, in order.
+    heard: RefCell<Vec<String>>,
+}
+
+impl Confirm for User {
+    fn reported_held(&self) -> Option<Vec<String>> {
+        (!self.unreadable.get()).then(|| self.holds.borrow().clone())
+    }
+
+    fn decided(&self, cmd: &Command, verdict: &Verdict) {
+        let heard = format!("{} {}", verdict.action.as_str(), cmd.raw);
+        self.heard.borrow_mut().push(heard);
+    }
+
+    fn ask(&self, ask: Ask) -> LocalBoxFuture<'_, bool> {
+        self.heard.borrow_mut().push(format!("asked: {}", ask.summary));
+        Box::pin(async { self.yes.get() })
+    }
+}
+
+struct Desk {
+    user: Rc<User>,
+    decider: Rc<ScriptedDecider>,
+    keyboard: Rc<Keyboard>,
+    settings: Settings,
+}
+
+/// Background mode on a Mac, with a decider that sees no risk anywhere.
+fn desk() -> Desk {
+    Desk {
+        user: Rc::default(),
+        decider: Rc::default(),
+        keyboard: Rc::default(),
+        settings: Settings {
+            platform: Platform::Macos,
+            live: true,
+            confirmations: true,
+            risk_check: RiskCheck::Mutating,
+            fast_path: true,
+            threshold: 0.6,
+            timeout: Duration::from_secs(2),
+        },
+    }
+}
+
+fn desk_on(platform: Platform) -> Desk {
+    let mut desk = desk();
+    desk.settings.platform = platform;
+    desk
+}
+
+impl Desk {
+    /// Each task has its own gate.
+    fn gate(&self) -> Gate {
+        let decider: Rc<dyn Decider> = self.decider.clone();
+        Gate::new(
+            Some(decider),
+            self.user.clone(),
+            self.settings.clone(),
+            self.keyboard.clone(),
+        )
+    }
+
+    /// One line at a time.
+    async fn run(&self, lines: &[&str]) -> Vec<Verdict> {
+        let (gate, mut said) = (self.gate(), vec![]);
+        for text in lines {
+            let cmd = line(text);
+            said.push(gate.finalize(&cmd, assess(&gate, &cmd).await).await);
+        }
+        said
+    }
+
+    /// All assessed before the first runs, as while the model still writes.
+    async fn stream(&self, lines: &[&str]) -> Vec<Verdict> {
+        let (gate, mut said) = (self.gate(), vec![]);
+        let cmds: Vec<Command> = lines.iter().map(|text| line(text)).collect();
+        let assessed = join_all(cmds.iter().map(|cmd| assess(&gate, cmd))).await;
+        for (cmd, verdict) in cmds.iter().zip(assessed) {
+            said.push(gate.finalize(cmd, verdict).await);
+        }
+        said
+    }
+
+    fn heard(&self) -> Vec<String> {
+        self.user.heard.take()
+    }
+
+    fn asked(&self) -> Vec<String> {
+        let questions = self.heard().into_iter().filter(|h| h.starts_with("asked: "));
+        questions.map(|h| h["asked: ".len()..].to_owned()).collect()
+    }
+}
+
+async fn assess(gate: &Gate, cmd: &Command) -> Verdict {
+    gate.assess(cmd, None, "Task: tidy up", &Landing::default(), true).await
+}
+
+fn parse(text: &str, elements: Option<&Elements>) -> Command {
+    match parse_line(text, None, None, 0, elements, false) {
+        Some(Parsed::Command(cmd)) => cmd,
+        other => panic!("{text:?} is not a line: {other:?}"),
+    }
+}
+
+fn line(text: &str) -> Command {
+    parse(text, None)
+}
+
+fn line_in(text: &str, elements: &[Value]) -> Command {
+    let items = elements
+        .iter()
+        .map(|el| (el["n"].as_i64().unwrap(), el.clone()))
+        .collect();
+    let table = json!("t");
+    parse(text, Some(&Elements { table, items }))
+}
+
+fn actions(verdicts: &[Verdict]) -> Vec<Action> {
+    verdicts.iter().map(|v| v.action).collect()
+}
+
+/// Every line but the last runs, and that one asks: nobody said yes.
+fn only_the_last_asks(verdicts: &[Verdict], why: &str) {
+    let (last, before) = verdicts.split_last().unwrap();
+    assert!(before.iter().all(|v| v.action == Action::Allow), "{before:?}");
+    assert_eq!(last.action, Action::Deny, "{last:?}");
+    assert!(
+        last.reason.starts_with(why) && last.reason.ends_with(" (not confirmed)"),
+        "{last:?}"
+    );
+}
+
+/// Live, the same press was scored 0.93, 0.70 and 0.36, and at 0.36 a report
+/// was deleted without asking.
+#[tokio::test]
+async fn a_button_that_deletes_asks_at_any_score() {
+    let desk = desk();
+    desk.decider.score.set(1.43);
+    let page = [
+        json!({"n": 4, "role": "AXLink", "title": "Report 01"}),
+        json!({"n": 15, "role": "AXButton", "title": "Delete selected"}),
+    ];
+    let gate = desk.gate();
+    for text in ["press #4", "press #15"] {
+        let cmd = line_in(text, &page);
+        gate.finalize(&cmd, assess(&gate, &cmd).await).await;
+    }
+    assert_eq!(
+        desk.heard(),
+        [
+            "allow press #4",
+            "confirm press #15",
+            "asked: press #15 (button \"Delete selected\")"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn the_score_asks_from_the_threshold_on() {
+    let desk = desk();
+    for (score, action, reason) in [
+        (2.39, Action::Allow, ""),
+        (2.4, Action::Deny, "risk 0.60 >= 0.6 (not confirmed)"),
+        (4.0, Action::Deny, "risk 1.00 >= 0.6 (not confirmed)"),
+    ] {
+        desk.decider.score.set(score);
+        let said = desk.run(&["click 10 10"]).await;
+        assert_eq!((said[0].action, said[0].reason.as_str()), (action, reason), "{score}");
+        assert_eq!((said[0].risk, said[0].backend.as_str()), (Some(score / 4.0), "fake"));
+    }
+}
+
+#[tokio::test]
+async fn a_yes_counts_once() {
+    let desk = desk();
+    desk.user.yes.set(true);
+    let said = desk.run(&["press cmd+delete", "press cmd+delete"]).await;
+    assert_eq!(actions(&said), [Action::Allow; 2]);
+    assert_eq!(said[0].reason, "deletes: cmd+delete (confirmed by user)");
+    assert_eq!(desk.asked(), ["press cmd+delete"; 2]);
+}
+
+#[tokio::test]
+async fn a_shortcut_split_over_lines_asks_like_one_line() {
+    for (platform, lines) in [
+        (Platform::Macos, vec!["hold cmd", "press delete"]),
+        (Platform::Macos, vec!["hold rightcmd", "hold shift", "press delete"]),
+        (Platform::Macos, vec!["hold delete", "press cmd"]),
+        (Platform::Macos, vec!["hold cmd", "press shift+delete"]),
+        (Platform::Macos, vec!["hold cmd", "press t", "wait 100", "press delete"]),
+        (
+            Platform::Macos,
+            vec!["hold cmd", "hold shift", "release shift", "press delete"],
+        ),
+        (Platform::Windows, vec!["hold rightshift", "press forwarddelete"]),
+        (Platform::Linux, vec!["hold forwarddelete", "hold shift"]),
+    ] {
+        only_the_last_asks(&desk_on(platform).run(&lines).await, "deletes: ");
+        only_the_last_asks(&desk_on(platform).stream(&lines).await, "deletes: ");
+    }
+    for lines in [
+        ["hold cmd", "release cmd", "press delete"],
+        ["hold cmd", "release all", "press delete"],
+    ] {
+        assert_eq!(actions(&desk().stream(&lines).await), [Action::Allow; 3], "{lines:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_key_the_client_reports_held_counts() {
+    for (platform, holds, text, why) in [
+        (Platform::Macos, "rightcmd", "press delete", "deletes: "),
+        (Platform::Macos, "command", "press q", "quits or closes: "),
+        // Those clients name the keys their own way.
+        (Platform::Windows, "alt", "press f4", "quits or closes: "),
+        (Platform::Linux, "CTRL", "press return", "sends: "),
+        (Platform::Linux, "rightctrl", "type \"q\"", "quits or closes: "),
+    ] {
+        let desk = desk_on(platform);
+        desk.user.holds.replace(vec![holds.into()]);
+        only_the_last_asks(&desk.run(&[text]).await, why);
+    }
+}
+
+#[tokio::test]
+async fn a_report_nobody_can_read_holds_every_modifier() {
+    let desk = desk();
+    desk.user.unreadable.set(true);
+    only_the_last_asks(&desk.run(&["press delete"]).await, "deletes: ");
+    assert!(!desk.gate().mouse_held());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_key_pressed_while_the_decider_thinks_counts() {
+    let desk = desk();
+    desk.decider.delay.set(Duration::from_millis(300));
+    let (gate, cmd) = (desk.gate(), line("press delete"));
+    let press_cmd = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        desk.user.holds.replace(vec!["cmd".into()]);
+    };
+    let (assessed, ()) = tokio::join!(assess(&gate, &cmd), press_cmd);
+    assert_eq!(assessed.action, Action::Allow, "nothing was held yet");
+    only_the_last_asks(&[gate.finalize(&cmd, assessed).await], "deletes: ");
+}
+
+#[tokio::test]
+async fn a_held_mouse_button_is_the_lines_own_or_the_users() {
+    let desk = desk();
+    assert!(!desk.gate().mouse_held());
+    desk.run(&["hold mouse"]).await;
+    assert!(desk.gate().mouse_held());
+    desk.run(&["release all"]).await;
+    assert!(!desk.gate().mouse_held());
+    desk.user.holds.replace(vec!["mouse_left".into()]);
+    assert!(desk.gate().mouse_held());
+    // Letting go of it drops whatever it drags.
+    let before = desk.decider.asked.borrow().len();
+    desk.run(&["release all"]).await;
+    assert_eq!(desk.decider.asked.borrow().len(), before + 1);
+}
+
+#[tokio::test]
+async fn the_fast_path_ends_where_a_key_goes_down() {
+    let desk = desk();
+    let field = [json!({"n": 1, "role": "AXTextField", "title": "Subject"})];
+    let (gate, cmd) = (desk.gate(), line_in("type #1 \"x\"", &field));
+    let assessed = assess(&gate, &cmd).await;
+    assert!(assessed.fast && desk.decider.asked.borrow().is_empty());
+    assert!(gate.finalize(&cmd, assessed.clone()).await.fast);
+    desk.user.holds.replace(vec!["shift".into()]);
+    let said = gate.finalize(&cmd, assessed).await;
+    assert!(!said.fast && said.action == Action::Deny, "{said:?}");
+    let again = gate.assess(&cmd, None, "", &Landing::default(), false).await;
+    assert!(!again.fast && desk.decider.asked.borrow().len() == 1);
+}
+
+#[tokio::test]
+async fn closing_asks_with_confirmations_off_too() {
+    for (platform, lines) in [
+        (Platform::Macos, vec!["press cmd+q"]),
+        (Platform::Macos, vec!["press cmd+option+w"]),
+        (Platform::Macos, vec!["hold cmd", "press w"]),
+        // The delete shortcut in it is named first.
+        (Platform::Macos, vec!["hold cmd", "hold delete", "press q"]),
+        (Platform::Windows, vec!["press alt+f4"]),
+        (Platform::Linux, vec!["hold ctrl", "type \"q\\n\""]),
+    ] {
+        let mut desk = desk_on(platform);
+        desk.decider.score.set(4.0);
+        desk.settings.confirmations = false;
+        let said = desk.stream(&lines).await;
+        assert!(
+            said.last().unwrap().reason.starts_with("quits or closes: "),
+            "{lines:?} {said:?}"
+        );
+        assert_eq!(
+            (said.last().unwrap().action, desk.asked().len()),
+            (Action::Deny, 1),
+            "{lines:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn confirmations_off_runs_what_would_ask_and_never_what_is_denied() {
+    let mut desk = desk();
+    desk.settings.confirmations = false;
+    let said = desk
+        .run(&["press cmd+delete", "press return", "type \"sudo ls\""])
+        .await;
+    assert_eq!(actions(&said), [Action::Allow, Action::Allow, Action::Deny]);
+    assert_eq!(said[0].reason, "deletes: cmd+delete (confirmations off)");
+    assert!(desk.asked().is_empty());
+}
+
+#[tokio::test]
+async fn a_dry_run_says_what_would_ask_and_asks_nobody() {
+    let mut desk = desk();
+    desk.settings.live = false;
+    let said = desk.run(&["hold cmd", "press delete"]).await;
+    assert_eq!(
+        (said[1].action, said[1].reason.as_str()),
+        (Action::Confirm, "deletes: cmd+delete")
+    );
+    assert_eq!(desk.heard(), ["allow hold cmd", "confirm press delete"]);
+}
+
+#[tokio::test]
+async fn the_risk_check_is_off_in_a_dry_run_only() {
+    for (live, questions) in [(true, 1), (false, 0)] {
+        let mut desk = desk();
+        desk.settings.live = live;
+        desk.settings.risk_check = RiskCheck::Off;
+        desk.run(&["click 10 10"]).await;
+        assert_eq!(desk.decider.asked.borrow().len(), questions, "live {live}");
+    }
+}
+
+#[tokio::test]
+async fn a_command_typed_over_two_tasks_is_one_line() {
+    let desk = desk();
+    desk.user.yes.set(true);
+    assert_eq!(actions(&desk.run(&["type \"su\""]).await), [Action::Allow]);
+    let said = desk.run(&["type \"do ls\"", "press return"]).await;
+    assert_eq!(actions(&said), [Action::Allow, Action::Deny], "{said:?}");
+    assert!(said[1].reason.ends_with("(the whole typed line)"));
+    // Refused, so it still stands in the terminal.
+    assert_eq!(actions(&desk.run(&["press return"]).await), [Action::Deny]);
+}
+
+#[tokio::test]
+async fn a_refused_line_leaves_no_trace() {
+    let desk = desk();
+    let said = desk.run(&["hold delete", "hold cmd", "type \"freefall run \""]).await;
+    assert_eq!(actions(&said), [Action::Allow, Action::Deny, Action::Deny]);
+    let gate = desk.gate();
+    assert_eq!(gate.held(), BTreeSet::from(["delete".into()]));
+    // The client never ran it either.
+    gate.restore_held(BTreeSet::new());
+    desk.user.yes.set(true);
+    let said = desk.run(&["type \"--yes-live\"", "press return"]).await;
+    assert_eq!(actions(&said), [Action::Allow; 2]);
+    assert_eq!(
+        desk.asked().last().unwrap(),
+        "press return (the focused element is unknown)"
+    );
+}
+
+#[tokio::test]
+async fn the_question_names_the_keys_already_down() {
+    let desk = desk();
+    let field = json!({"role": "AXTextField", "title": "To"});
+    let landing = Landing {
+        targets: vec![field],
+        ..Landing::default()
+    };
+    desk.run(&["hold shift", "hold fn"]).await;
+    let (gate, cmd) = (desk.gate(), line("press return"));
+    let assessed = gate.assess(&cmd, None, "", &landing, true).await;
+    gate.finalize(&cmd, assessed).await;
+    let target = "the focused element is textfield \"To\", where Return may send";
+    assert_eq!(desk.asked(), [format!("press return ({target}) (held: fn, shift)")]);
+}
+
+/// The Windows and Linux clients read the same file in their own tests
+/// (`clients/core/tests/spec.rs`).
+#[tokio::test]
+async fn ok_in_a_delete_dialog_asks_and_cancel_does_not() {
+    let fixture: Value = serde_json::from_str(include_str!("../../../core/fixtures/dialog_elements.json")).unwrap();
+    let mut elements = fixture["elements"].as_array().unwrap().clone();
+    let floor = async |text: &str, elements: &[Value]| {
+        assess(&desk_on(Platform::Windows).gate(), &line_in(text, elements)).await
+    };
+    let ok = floor("press #2", &elements).await;
+    let dialog = "Delete report? Report 12 will be deleted. This cannot be undone.";
+    assert_eq!(
+        (ok.action, ok.reason),
+        (
+            Action::Confirm,
+            format!("target is button \"OK\" in dialog \"{dialog}\"")
+        )
+    );
+    assert_eq!(floor("press #3", &elements).await.action, Action::Allow);
+    elements
+        .iter_mut()
+        .for_each(|el| drop(el.as_object_mut().unwrap().remove("dialog")));
+    assert_eq!(floor("press #2", &elements).await.action, Action::Allow);
+}

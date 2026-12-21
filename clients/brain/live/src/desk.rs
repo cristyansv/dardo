@@ -1,0 +1,57 @@
+//! What Live needs from the session it runs in.
+
+use freefall_planner::Ended;
+use freefall_protocol::brain::AxElement;
+use futures_util::future::LocalBoxFuture;
+use serde_json::Value;
+
+/// What the user sees of a live conversation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum News {
+    /// The user began or stopped talking.
+    Talking(bool),
+    /// What they said. They may go on while it is not complete.
+    Heard { words: String, complete: bool },
+    /// A few words from the model.
+    Says(String),
+    /// The model found something here.
+    Found((i64, i64)),
+}
+
+/// The user's computer and tasks, as far as Live may touch them.
+pub trait Desk {
+    fn tell(&self, news: News);
+
+    /// What accessibility lists now, in frame pixels. `None`: the app cannot
+    /// say.
+    fn elements(&self) -> LocalBoxFuture<'_, Option<Vec<AxElement>>>;
+
+    /// The one turn to act. Nothing else acts until it is dropped, not even
+    /// between two of its lines. `None`: something else is acting.
+    fn take_turn(&self) -> Option<Box<dyn ActingTurn>>;
+
+    /// Hand a job to the planner, which works on it beside the conversation.
+    fn delegate(&self, job: &str) -> Result<Delegated, String>;
+
+    /// Note a task for later. The answer is its number.
+    fn add_task(&self, title: &str) -> u64;
+
+    /// The last tasks, for the model to read.
+    fn tasks(&self) -> Value;
+
+    /// Stop everything that works for the user.
+    fn stop(&self) -> LocalBoxFuture<'_, ()>;
+}
+
+pub trait ActingTurn {
+    /// One line, through the safety gate to the app. An error: it could not
+    /// even begin. Dropping the answer stops the line.
+    fn act<'a>(&'a self, line: &'a str) -> LocalBoxFuture<'a, Result<Ended, String>>;
+}
+
+/// A job the planner took.
+pub struct Delegated {
+    pub task: u64,
+    /// How it ended, in a few words, once it has.
+    pub ended: LocalBoxFuture<'static, String>,
+}

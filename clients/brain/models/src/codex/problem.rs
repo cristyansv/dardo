@@ -5,7 +5,9 @@ use std::sync::LazyLock;
 use freefall_kernel::ModelError;
 use freefall_pycompat::text::prefix;
 use regex::Regex;
-use serde_json::{Deserializer, Value};
+use serde_json::Value;
+
+use crate::json::json_in;
 
 const MAX_ERROR: usize = 300;
 const MAX_MODEL: usize = 80;
@@ -26,19 +28,30 @@ pub enum Asked<'a> {
 pub fn problem(what: &str, error: &Value, asked: Asked) -> ModelError {
     let raw = error["message"].as_str().filter(|m| !m.is_empty()).unwrap_or("unknown");
     let (text, code) = inner(raw).unwrap_or_else(|| (raw.to_owned(), String::new()));
-    let hint = if code == "model_not_found" || is_about_the_model(raw) { next_step(asked) } else { String::new() };
+    let hint = if code == "model_not_found" || is_about_the_model(raw) {
+        next_step(asked)
+    } else {
+        String::new()
+    };
     ModelError::other(format!("{what}: {}{hint}", prefix(&text, MAX_ERROR)))
 }
 
 /// The message and the code of the JSON body in `raw`, after any words
 /// before it.
 fn inner(raw: &str) -> Option<(String, String)> {
-    let start = raw.find('{')?;
-    let body = Deserializer::from_str(&raw[start..]).into_iter::<Value>().next()?.ok()?;
-    let error = if body["error"].is_object() { &body["error"] } else { &body };
+    let (before, body) = json_in(raw)?;
+    let error = if body["error"].is_object() {
+        &body["error"]
+    } else {
+        &body
+    };
     let message = error["message"].as_str().map(str::trim).filter(|m| !m.is_empty())?;
-    let before = raw[..start].trim_matches([' ', ':']);
-    let text = if before.is_empty() { message.to_owned() } else { format!("{before}: {message}") };
+    let before = before.trim_matches([' ', ':']);
+    let text = if before.is_empty() {
+        message.to_owned()
+    } else {
+        format!("{before}: {message}")
+    };
     Some((text, error["code"].as_str().unwrap_or_default().to_owned()))
 }
 
@@ -55,12 +68,12 @@ fn next_step(asked: Asked) -> String {
             " Freefall asked Codex for \"{}\". Set the model to \"default\" so Codex picks one your ChatGPT plan includes.",
             prefix(model, MAX_MODEL)
         ),
-        Asked::Nothing => " Freefall asked for no model, so Codex used the model in its own settings (the \"model\" line in \
+        Asked::Nothing => {
+            " Freefall asked for no model, so Codex used the model in its own settings (the \"model\" line in \
                            ~/.codex/config.toml). Remove that line or set a model your ChatGPT plan includes."
-            .into(),
-        Asked::Unknown => {
-            " Set the model to \"default\", and check the \"model\" line in ~/.codex/config.toml.".into()
+                .into()
         }
+        Asked::Unknown => " Set the model to \"default\", and check the \"model\" line in ~/.codex/config.toml.".into(),
     }
 }
 
@@ -79,14 +92,23 @@ mod tests {
         let body = json!({"type": "error", "error": {"message": message, "code": "model_not_found"}}).to_string();
         for (asked, hint) in [
             (Asked::Nothing, "Codex used the model in its own settings"),
-            (Asked::Model("gpt-6.1-terra"), "Freefall asked Codex for \"gpt-6.1-terra\". Set the model to \"default\""),
+            (
+                Asked::Model("gpt-6.1-terra"),
+                "Freefall asked Codex for \"gpt-6.1-terra\". Set the model to \"default\"",
+            ),
         ] {
             let text = shown(json!(body), asked);
-            assert!(text.starts_with(&format!("Codex error: {message} Freefall asked")) && text.contains(hint), "{text}");
+            assert!(
+                text.starts_with(&format!("Codex error: {message} Freefall asked")) && text.contains(hint),
+                "{text}"
+            );
         }
         // Cut short it is no JSON: the raw text stays, and so does the hint.
         let text = shown(json!(body[..body.len() - 9]), Asked::Unknown);
-        assert!(text.starts_with("Codex error: {\"error\"") && text.contains("Set the model to \"default\""), "{text}");
+        assert!(
+            text.starts_with("Codex error: {\"error\"") && text.contains("Set the model to \"default\""),
+            "{text}"
+        );
     }
 
     #[test]
@@ -94,10 +116,15 @@ mod tests {
         for (message, expected) in [
             (json!("rate limited"), "Codex error: rate limited"),
             (json!(null), "Codex error: unknown"),
-            (json!(r#"upstream 400: {"error":{"message":"bad"}}"#), "Codex error: upstream 400: bad"),
+            (
+                json!(r#"upstream 400: {"error":{"message":"bad"}}"#),
+                "Codex error: upstream 400: bad",
+            ),
             (json!(r#"{"detail":1}"#), r#"Codex error: {"detail":1}"#),
         ] {
             assert_eq!(shown(message, Asked::Nothing), expected);
         }
+        let long = shown(json!("x".repeat(400)), Asked::Nothing);
+        assert_eq!(long, format!("Codex error: {}", "x".repeat(300)));
     }
 }

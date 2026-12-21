@@ -80,7 +80,14 @@ fn spaced(piece: &str) -> Vec<u8> {
 
 /// `<0xE4>` is the byte E4.
 fn byte(piece: &str) -> Option<u8> {
-    u8::from_str_radix(piece.strip_prefix("<0x")?.strip_suffix('>').filter(|hex| hex.len() == 2)?, 16).ok()
+    u8::from_str_radix(
+        piece
+            .strip_prefix("<0x")?
+            .strip_suffix('>')
+            .filter(|hex| hex.len() == 2)?,
+        16,
+    )
+    .ok()
 }
 
 #[cfg(test)]
@@ -103,7 +110,10 @@ mod tests {
     #[test]
     fn a_word_list_writes_text() {
         let words = Vocabulary::from_lines("<unk> 0\n\u{2581}the 1\ny 2\n<blk> 3\n");
-        assert_eq!((words.len(), words.id("<blk>"), words.id("nothing")), (4, Some(3), None));
+        assert_eq!(
+            (words.len(), words.id("<blk>"), words.id("nothing")),
+            (4, Some(3), None)
+        );
         assert_eq!(words.text(&[1, 2, 1]), "they the");
     }
 }

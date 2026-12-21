@@ -156,7 +156,12 @@ mod tests {
             (Macos, &[][..], "press cmd+delete", "confirm: deletes: cmd+delete"),
             (Macos, &[], "press control+return", ""),
             (Macos, &["cmd"], "press return", "confirm: sends: cmd+return"),
-            (Windows, &[], "press rightcontrol+return", "confirm: sends: control+return"),
+            (
+                Windows,
+                &[],
+                "press rightcontrol+return",
+                "confirm: sends: control+return",
+            ),
             (
                 Windows,
                 &[],

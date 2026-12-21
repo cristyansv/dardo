@@ -8,11 +8,15 @@ use std::time::Duration;
 use freefall_kernel::config::RiskCheck;
 use freefall_kernel::{Decider, Frame, Platform};
 use freefall_lines::Command;
+use freefall_lines::commands::element_describe;
 use futures_util::future::LocalBoxFuture;
 use serde_json::Value;
 
 use crate::keyboard::Keyboard;
-use crate::verdict::Verdict;
+use crate::keys::{Held, reported_name};
+use crate::rules::{MODIFIER_KEYS, Rules};
+use crate::verdict::{Action, Verdict};
+use crate::{fast_path, floor, risk};
 
 /// Where a line lands, as far as the planner can tell before it runs.
 #[derive(Debug, Clone, Default)]
@@ -71,6 +75,7 @@ pub struct Gate {
     user: Rc<dyn Confirm>,
     settings: Settings,
     keyboard: Rc<Keyboard>,
+    rules: Rules,
 }
 
 impl Gate {
@@ -82,11 +87,20 @@ impl Gate {
         settings: Settings,
         keyboard: Rc<Keyboard>,
     ) -> Gate {
+        let rules = Rules {
+            platform: settings.platform,
+            risk_check: if settings.live {
+                RiskCheck::Mutating
+            } else {
+                settings.risk_check
+            },
+        };
         Gate {
             decider,
             user,
             settings,
             keyboard,
+            rules,
         }
     }
 
@@ -101,15 +115,66 @@ impl Gate {
         landing: &Landing,
         fast: bool,
     ) -> Verdict {
-        let _ = (cmd, frame, context, landing, fast, &self.decider, &self.settings);
-        todo!()
+        let held = self.down(&landing.held);
+        if let Some(verdict) = self.rules.rule_check(cmd, &held) {
+            return verdict;
+        }
+        if !self.rules.needs_risk_check(cmd, &held) {
+            return Verdict::allow("");
+        }
+        if fast
+            && self.settings.fast_path
+            && let Some(why) = fast_path::allows(cmd, &held)
+        {
+            return Verdict {
+                backend: "fast path".into(),
+                decision_ms: Some(0.0),
+                fast: true,
+                ..Verdict::allow(format!("fast path: {why}"))
+            };
+        }
+        let case = risk::Case {
+            cmd,
+            elements: floor::elements(cmd, &landing.targets),
+            frame,
+            context,
+        };
+        let risk = risk::judge(&case, self.decider.as_deref(), self.settings.timeout).await;
+        let threshold = self.settings.threshold;
+        let verdict = match risk.score {
+            None => Verdict::confirm(format!("no usable risk score: {}", risk.backend)),
+            Some(score) if !below(score, threshold) => Verdict::confirm(format!("risk {score:.2} >= {threshold:?}")),
+            Some(_) => match floor::asks(cmd, &landing.targets, self.editor(cmd, landing)) {
+                Some(why) => Verdict::confirm(why),
+                None => Verdict::allow(""),
+            },
+        };
+        Verdict {
+            risk: risk.score,
+            backend: risk.backend,
+            decision_ms: Some(risk.ms),
+            ..verdict
+        }
     }
 
     /// The verdict in line order: checked again with the keys held now, asked
     /// to the user when it must be, and remembered when the line runs.
     pub async fn finalize(&self, cmd: &Command, verdict: Verdict) -> Verdict {
-        let _ = (cmd, verdict, &self.user);
-        todo!()
+        let mut verdict = self.in_order(cmd, verdict);
+        self.user.decided(cmd, &verdict);
+        if verdict.action == Action::Confirm && self.settings.live {
+            let (action, answer) = match self.user.ask(self.question(cmd, &verdict)).await {
+                true => (Action::Allow, " (confirmed by user)"),
+                false => (Action::Deny, " (not confirmed)"),
+            };
+            verdict.action = action;
+            verdict.reason += answer;
+        }
+        if verdict.action != Action::Deny {
+            self.keyboard.press(cmd);
+            self.keyboard.follow_typed(cmd, &self.down(&BTreeSet::new()));
+        }
+        verdict
     }
 
     /// The keys and buttons held by the lines that ran.
@@ -122,7 +187,76 @@ impl Gate {
         self.keyboard.restore_held(held);
     }
 
+    /// By a line that ran or by the user.
     pub fn mouse_held(&self) -> bool {
-        todo!()
+        self.down(&BTreeSet::new()).mouse()
+    }
+
+    /// Lines are assessed at the same time, before the holds in front of them
+    /// ran: `hold cmd`, then `press delete`, must ask like `press cmd+delete`.
+    /// Only ever stricter than the assessment, unless the user turned
+    /// confirmations off.
+    fn in_order(&self, cmd: &Command, assessed: Verdict) -> Verdict {
+        let held = self.down(&BTreeSet::new());
+        let withdrawn = (assessed.fast && !held.is_empty())
+            .then(|| Verdict::confirm("a key or mouse button is held (fast path withdrawn)"));
+        let verdict = assessed
+            .or_stricter(self.rules.rule_check(cmd, &held))
+            .or_stricter(self.keyboard.check_typed(cmd, &held, &self.rules))
+            .or_stricter(withdrawn);
+        if self.settings.confirmations {
+            verdict
+        } else {
+            self.rules.without_confirmations(cmd, verdict, &held)
+        }
+    }
+
+    /// Everything down now: by the lines planned before this one, by the lines
+    /// that ran, and by the user as the client reports it. The client's report
+    /// can miss a key after a reconnect and the lines' own after a pause, so
+    /// a key in either counts.
+    fn down(&self, planned: &BTreeSet<String>) -> Held {
+        let windows_keys = self.settings.platform == Platform::Windows;
+        let reported: Vec<String> = match self.user.reported_held() {
+            Some(names) => names.iter().map(|name| reported_name(name, windows_keys)).collect(),
+            None => MODIFIER_KEYS.iter().map(|&key| key.to_owned()).collect(),
+        };
+        planned.iter().chain(&self.keyboard.held()).chain(&reported).collect()
+    }
+
+    /// The app whose own text area may take a Return without asking: on the
+    /// Mac, for Return alone or with Shift.
+    fn editor<'a>(&self, cmd: &Command, landing: &'a Landing) -> Option<&'a str> {
+        let keys = self.down(&landing.held).with_line(cmd);
+        let plain = keys.iter().all(|key| key == "return" || key == "shift");
+        let app = landing.app.as_deref()?;
+        (plain && self.settings.platform == Platform::Macos).then_some(app)
+    }
+
+    fn question(&self, cmd: &Command, verdict: &Verdict) -> Ask {
+        let own = || cmd.element().map(element_describe);
+        let target = floor::named_target(&verdict.reason).map(str::to_owned).or_else(own);
+        let held = self.keyboard.held();
+        let mut summary = cmd.raw.clone();
+        if let Some(target) = target {
+            summary += &format!(" ({target})");
+        }
+        if !held.is_empty() {
+            let keys: Vec<&str> = held.iter().map(String::as_str).collect();
+            summary += &format!(" (held: {})", keys.join(", "));
+        }
+        Ask {
+            summary,
+            reason: verdict.reason.clone(),
+            held,
+        }
     }
 }
+
+/// A threshold that is not a number is no reason to let anything through.
+fn below(score: f64, threshold: f64) -> bool {
+    score < threshold
+}
+
+#[cfg(test)]
+mod replay;

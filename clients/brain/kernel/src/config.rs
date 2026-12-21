@@ -492,6 +492,27 @@ pub fn split_spec(spec: &str) -> (String, &str) {
     (vendor.trim().to_lowercase(), rest.trim())
 }
 
+/// The vendor whose key `spec` needs. `None`: it needs no key, because it runs
+/// on this computer, its own program is signed in, or it is no model at all.
+pub fn key_vendor(spec: &str) -> Option<String> {
+    let (vendor, rest) = split_spec(spec);
+    let key = match vendor.as_str() {
+        "local" | "heuristic" | "none" | "fake" | "off" => return None,
+        "parakeet" | "canary" | "whisper" | "cohere" | "nemotron" | "whisper-local" => return None,
+        "ollama" | "lmstudio" | "vllm" | "openai-compatible" => return None,
+        "chatgpt" | "codex" | "claude-code" => return None,
+        "structured" => return key_vendor(rest),
+        "jev" | "typesafe" if rest.starts_with("openrouter:") => "openrouter",
+        "jev" => "typesafe",
+        "openai-responses" | "openai-realtime" | "realtime" | "openai-decisions" | "decisions" => "openai",
+        "claude" => "anthropic",
+        "google" | "gemini-live" | "gemini-duplex" | "gemini-computer-use" | "gemini-decision" => "gemini",
+        "qwen" | "qwen-omni" => "dashscope",
+        _ => return Some(vendor),
+    };
+    Some(key.into())
+}
+
 /// A name or address of this computer. Any other name may resolve elsewhere.
 pub fn is_loopback(host: &str) -> bool {
     let name = host.trim_matches(['[', ']']).to_lowercase();
@@ -921,6 +942,27 @@ mod tests {
                 .ollama_thinks("b")
         );
         assert!(home.user_file("[ollama]\nfast = true").load(&[], "", None).is_err());
+    }
+
+    #[test]
+    fn a_spec_names_the_key_it_reads() {
+        for (spec, vendor) in [
+            ("openai-responses:gpt-5.4-mini", Some("openai")),
+            ("structured:openai-responses:gpt-5.4-mini", Some("openai")),
+            ("structured:ollama:qwen3-vl", None),
+            ("Claude:claude-haiku-5-5", Some("anthropic")),
+            ("gemini-live:gemini-live-1", Some("gemini")),
+            ("jev:small", Some("typesafe")),
+            ("jev:openrouter:some/model", Some("openrouter")),
+            ("openrouter:x/y", Some("openrouter")),
+            // Its key and address both come from the settings.
+            ("groq:whisper-large", Some("groq")),
+            ("cohere:transcribe-2-nano", None),
+            ("claude-code:", None),
+            ("fake:demo", None),
+        ] {
+            assert_eq!(key_vendor(spec).as_deref(), vendor, "{spec}");
+        }
     }
 
     #[test]
