@@ -16,6 +16,7 @@ async-stream.workspace = true
 freefall-kernel.workspace = true
 futures-util.workspace = true
 reqwest.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 url.workspace = true
 

@@ -1,0 +1,2 @@
+box #N "label"   circle #N   arrow #N "label"   step K #N "label"   label #N "text"   answer #N "text"
+                          (draw on element #N; it stays on the element when the window moves)

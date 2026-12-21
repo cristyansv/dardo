@@ -1,0 +1,220 @@
+//! Lines that may not run as things are, whatever they do: the wrong mode, or
+//! something this client cannot do.
+
+use freefall_kernel::Platform;
+use freefall_lines::Command;
+use freefall_protocol::Mode;
+
+use crate::settings::Settings;
+use crate::shortcuts::{is_global, is_screenshot};
+
+/// Windows Drive types one character per call with a pause: this many take
+/// about 15 s, half of what the brain waits for a line.
+const WINDOWS_DRIVE_CHARS: usize = 1_000;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// Why, in the list of what ran.
+    pub why: String,
+    /// What the model hears.
+    pub advice: Option<String>,
+    /// The rest of the turn was written as if the line ran: skip it too.
+    pub ends_turn: bool,
+}
+
+impl Refusal {
+    pub fn skipped(why: &str) -> Refusal {
+        Refusal {
+            why: format!("skipped: {why}"),
+            advice: None,
+            ends_turn: false,
+        }
+    }
+}
+
+/// Why the mode or the platform does not take this line.
+pub fn by_mode(cmd: &Command, settings: &Settings) -> Option<Refusal> {
+    let line = cmd.as_written();
+    if settings.guide() {
+        return (!cmd.fits_guide()).then(|| Refusal {
+            why: "refused: guide mode never acts".into(),
+            advice: Some(format!(
+                "{line} refused: Guide mode never acts. Show it with point, circle or arrow and let the user do it."
+            )),
+            ends_turn: false,
+        });
+    }
+    let (why, reason) = one_app_only(cmd, settings).or_else(|| too_long(cmd, settings))?;
+    Some(Refusal {
+        why: format!("refused: {why}"),
+        advice: Some(format!("{reason} The rest of that turn was skipped.")),
+        ends_turn: true,
+    })
+}
+
+fn one_app_only(cmd: &Command, settings: &Settings) -> Option<(&'static str, String)> {
+    if !settings.keys_go_to_one_app() {
+        return None;
+    }
+    let (platform, line) = (settings.platform, cmd.as_written());
+    if settings.mode == Mode::Background {
+        let how = match platform {
+            Platform::Macos => "To launch or switch to an app write open \"App Name\".",
+            _ => "Work inside the app you are given, or click inside one of its windows.",
+        };
+        return is_global(cmd, platform).then(|| {
+            (
+                "background mode",
+                format!(
+                    "{line} refused: in Background mode keys reach only the app in front, so system shortcuts (app \
+                     search, the app switcher) do nothing. {how}"
+                ),
+            )
+        });
+    }
+    (is_global(cmd, platform) || is_screenshot(cmd, platform)).then(|| {
+        (
+            "private mode",
+            format!(
+                "{line} refused: in Private mode keys go only to the shared app, so system shortcuts (app search, the \
+                 app switcher) and screenshots do nothing. Work inside the shared app."
+            ),
+        )
+    })
+}
+
+fn too_long(cmd: &Command, settings: &Settings) -> Option<(&'static str, String)> {
+    let n = cmd.text().chars().count();
+    let typed = cmd.verb == "type" && settings.mode == Mode::Drive && settings.platform == Platform::Windows;
+    (typed && n > WINDOWS_DRIVE_CHARS).then(|| {
+        (
+            "too long for one type line",
+            format!(
+                "type of {n} characters refused: Windows Drive types at most {WINDOWS_DRIVE_CHARS} characters in one \
+                 type line. Nothing was typed. Split the text into type lines of at most {WINDOWS_DRIVE_CHARS} \
+                 characters each."
+            ),
+        )
+    })
+}
+
+/// A `hold mouse` before anything moved the pointer. A refused release has to
+/// let go where the button went down, so that place must be known.
+pub fn unplaced_press(cmd: &Command) -> Refusal {
+    Refusal {
+        why: "refused: hold mouse needs a move or click first".into(),
+        advice: Some(format!(
+            "{} refused: move the pointer to the start point first (move X Y), then hold mouse.",
+            cmd.as_written()
+        )),
+        ends_turn: true,
+    }
+}
+
+/// How the model can go on after the client refused a line and posted
+/// nothing. `None`: it cannot, and the run stops. In Drive the real pointer
+/// and keyboard are in play, so every failure stops there.
+pub fn way_around(error: &str, mode: Mode) -> Option<&'static str> {
+    if !matches!(mode, Mode::Background | Mode::DryRun) {
+        return None;
+    }
+    Some(match error.split(':').next().unwrap_or("").trim() {
+        "no_target_app" => {
+            "no app is receiving input yet. Write open \"App name\" for the app you need, or click inside one of its \
+             windows first; system-wide shortcuts such as Spotlight do not work here."
+        }
+        "open_not_found" => {
+            "no app or folder has that name on this computer. Use the exact app name, or do the job in an app that is \
+             already open."
+        }
+        "off_target_app" => {
+            "this session is limited to one app, so another app or a folder cannot be opened. Do the task inside the \
+             shared app, or tell the user with say what you need them to share."
+        }
+        "element_disabled" => "that element is disabled right now. Look at the screenshot for what must happen first.",
+        "off_target_element" => "that element is not in the app you are working in. Use the elements listed this turn.",
+        "background_focus" => {
+            "focusing that element would bring its app to the front, which Background mode never does. Click it by its \
+             position, or type into it with type #N; if it really needs focus, say so with say and ask the user to \
+             switch to Drive mode."
+        }
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{line, settings};
+
+    #[test]
+    fn each_mode_refuses_what_it_cannot_do() {
+        let refused = |text: &str, mode, private, platform| {
+            by_mode(
+                &line(text),
+                &Settings {
+                    mode,
+                    private,
+                    platform,
+                    ..settings()
+                },
+            )
+        };
+        let long = format!("type \"{}\"", "x".repeat(1_001));
+        for (text, mode, private, platform, why, ends_turn) in [
+            ("click 1 1", Mode::Guide, false, Platform::Macos, "guide mode", false),
+            (
+                "press cmd+space",
+                Mode::Background,
+                false,
+                Platform::Macos,
+                "background mode",
+                true,
+            ),
+            (
+                "press alt+tab",
+                Mode::Background,
+                false,
+                Platform::Windows,
+                "background mode",
+                true,
+            ),
+            (
+                "press cmd+shift+4",
+                Mode::Drive,
+                true,
+                Platform::Macos,
+                "private mode",
+                true,
+            ),
+            (long.as_str(), Mode::Drive, false, Platform::Windows, "too long", true),
+        ] {
+            let refusal = refused(text, mode, private, platform).unwrap();
+            assert!(
+                refusal.why.contains(why) && refusal.ends_turn == ends_turn,
+                "{refusal:?}"
+            );
+        }
+        for (text, mode, private, platform) in [
+            ("say \"hi\"", Mode::Guide, false, Platform::Macos),
+            ("press cmd+space", Mode::Drive, false, Platform::Macos),
+            ("press cmd+l", Mode::Background, true, Platform::Macos),
+            ("press cmd+shift+4", Mode::Background, false, Platform::Macos),
+            (long.as_str(), Mode::Background, false, Platform::Windows),
+            (long.as_str(), Mode::Drive, false, Platform::Macos),
+        ] {
+            assert_eq!(refused(text, mode, private, platform), None, "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_refusal_that_posted_nothing_has_a_way_around() {
+        assert!(
+            way_around("open_not_found: Foo", Mode::Background)
+                .unwrap()
+                .contains("exact app name")
+        );
+        assert_eq!(way_around("open_not_found: Foo", Mode::Drive), None);
+        assert_eq!(way_around("no acknowledgement", Mode::Background), None);
+    }
+}

@@ -11,5 +11,8 @@
 pub mod pattern;
 #[rustfmt::skip]
 pub mod pyclass;
+#[rustfmt::skip]
+mod pyunicode;
 pub mod re;
 pub mod text;
+pub mod unicode;

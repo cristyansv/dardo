@@ -33,6 +33,11 @@ pub fn link_error(name: &str) -> Option<&'static str> {
     }
 }
 
+/// `name` is a link, whatever its scheme, and not the name of an app or folder.
+pub fn is_link(name: &str) -> bool {
+    scheme_end(strip(name)).is_some()
+}
+
 /// `^[a-zA-Z][a-zA-Z0-9+.-]*:`: the index of the colon.
 fn scheme_end(name: &str) -> Option<usize> {
     let b = name.as_bytes();

@@ -22,13 +22,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use fancy_regex::Regex;
 use freefall_gate::deny::{normalize_for_deny_v1, prose_start, windows_asks, windows_deny_v1};
-use freefall_gate::keys::reported_name;
+use freefall_gate::keys::{Held, reported_name};
 use freefall_gate::pattern::{Flags, translate};
 use freefall_gate::pyclass;
-use freefall_gate::{Action, Command, Platform, Rules, Verdict, deny_text, normalize_for_deny, windows_deny_text};
+use freefall_gate::rules::Rules;
+use freefall_gate::{Action, Verdict, deny_text, normalize_for_deny, windows_deny_text};
+use freefall_kernel::Platform;
+use freefall_kernel::config::RiskCheck;
+use freefall_lines::Command;
 use serde_json::{Value, json};
 
 /// `tests/pending_rust.json`: rule cases (by input) and texts where Python
@@ -107,20 +112,17 @@ const OFF_REASON: &str = "risk 0.90 >= 0.5";
 type RuleOut = (Option<(String, String)>, bool, bool, (String, String));
 
 fn rust_rule(c: &Value) -> RuleOut {
-    let platform = Platform::parse(c["p"].as_str().unwrap()).unwrap();
-    let held = strings(&c["h"]);
+    let held: Held = strings(&c["g"]).into_iter().chain(strings(&c["h"])).collect();
     let cmd = command(&c["c"]);
-    let mut rules = Rules::new(platform);
-    rules.held = strings(&c["g"]).into_iter().collect();
+    let mut rules = Rules {
+        platform: Platform::parse(c["p"].as_str().unwrap()).unwrap(),
+        risk_check: RiskCheck::Mutating,
+    };
     let v = rules
         .rule_check(&cmd, &held)
         .map(|v| (v.action.as_str().to_string(), v.reason));
     let r = rules.needs_risk_check(&cmd, &held);
-    let ask = Verdict {
-        action: Action::Confirm,
-        reason: OFF_REASON.into(),
-    };
-    let off = rules.without_confirmations(&cmd, ask, &held);
+    let off = rules.without_confirmations(&cmd, Verdict::confirm(OFF_REASON), &held);
     // without_confirmations asks exactly when closes() names the line.
     let closes = rules.closes(&cmd, &held);
     assert_eq!(
@@ -129,7 +131,7 @@ fn rust_rule(c: &Value) -> RuleOut {
         "closes and without_confirmations disagree on {c}"
     );
     let off = (off.action.as_str().to_string(), off.reason);
-    rules.mode = "off".into();
+    rules.risk_check = RiskCheck::Off;
     (v, r, rules.needs_risk_check(&cmd, &held), off)
 }
 
@@ -600,13 +602,9 @@ fn ranges(v: &Value) -> Vec<(u32, u32)> {
 }
 
 fn command(c: &Value) -> Command {
-    Command {
-        verb: c["verb"].as_str().unwrap().to_string(),
-        text: c.get("text").and_then(Value::as_str).map(str::to_string),
-        keys: c.get("keys").map(strings),
-        key: c.get("key").and_then(Value::as_str).map(str::to_string),
-        modifier: c.get("modifier").and_then(Value::as_bool),
-    }
+    let mut args = c.as_object().unwrap().clone();
+    let verb = args.remove("verb").unwrap();
+    Command::new(verb.as_str().unwrap(), args, "", 0)
 }
 
 fn show(s: &str) -> String {
@@ -1051,6 +1049,23 @@ fn close_cases_are_in_the_fixture() {
     }
 }
 
+/// The sweeps are most of this file's work.
+fn on_every_core<T: Sync>(items: &[T], check: impl Fn(&T) -> Vec<String> + Sync) -> Vec<String> {
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut out = vec![];
+        while let Some(item) = items.get(next.fetch_add(1, Ordering::Relaxed)) {
+            out.extend(check(item));
+        }
+        out
+    };
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..cores).map(|_| scope.spawn(work)).collect();
+        workers.into_iter().flat_map(|w| w.join().unwrap()).collect()
+    })
+}
+
 #[test]
 fn deny_templates_match_python_on_every_swept_code_point() {
     let f = fixture();
@@ -1059,11 +1074,10 @@ fn deny_templates_match_python_on_every_swept_code_point() {
         .flat_map(|(a, b)| a..=b)
         .filter_map(char::from_u32)
         .collect();
-    let mut diffs = vec![];
     let sweeps = f["sweeps"].as_array().unwrap();
     assert!(sweeps.len() >= 39, "sweeps missing: {}", sweeps.len());
     assert!(domain.len() > 10_000, "sweep domain too small: {}", domain.len());
-    for s in sweeps {
+    let diffs = on_every_core(sweeps, |s| {
         let template = s["template"].as_str().unwrap();
         let windows = s["windows"].as_bool().unwrap();
         let bits: Vec<u8> = s["deny"]
@@ -1072,6 +1086,7 @@ fn deny_templates_match_python_on_every_swept_code_point() {
             .chars()
             .map(|d| d.to_digit(16).unwrap() as u8)
             .collect();
+        let mut diffs = vec![];
         for (i, &ch) in domain.iter().enumerate() {
             let want = bits[i / 4] >> (i % 4) & 1 == 1;
             let text = template.replace("{}", &ch.to_string());
@@ -1084,7 +1099,8 @@ fn deny_templates_match_python_on_every_swept_code_point() {
                 diffs.push(format!("{template} with U+{:04X}: rust {got} python {want}", ch as u32));
             }
         }
-    }
+        diffs
+    });
     eprintln!(
         "sweep parity: {} templates x {} code points, {} differences",
         sweeps.len(),

@@ -7,6 +7,7 @@ use freefall_kernel::config::is_loopback_url;
 use freefall_kernel::model::StreamTiming;
 use futures_util::{Stream, StreamExt};
 use reqwest::{Client, RequestBuilder, Response, redirect::Policy};
+use serde::Serialize;
 use serde_json::Value;
 use url::Url;
 
@@ -22,14 +23,24 @@ const READ_TIMEOUT: Duration = Duration::from_secs(60);
 const LOCAL_READ_TIMEOUT: Duration = Duration::from_secs(300);
 const USER_AGENT: &str = concat!("freefall/", env!("CARGO_PKG_VERSION"));
 
-#[derive(Debug, Clone, Copy)]
-pub struct Request<'a> {
+#[derive(Debug)]
+pub struct Request<'a, P: ?Sized = Value> {
     pub url: &'a str,
     pub headers: &'a [(&'a str, String)],
-    pub payload: &'a Value,
+    /// Written straight into the body. A type of its own instead of a `Value`
+    /// saves a copy of every text and screenshot in it.
+    pub payload: &'a P,
     /// For the whole answer, on top of the client's own limits.
     pub timeout: Option<Duration>,
 }
+
+impl<P: ?Sized> Clone for Request<'_, P> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<P: ?Sized> Copy for Request<'_, P> {}
 
 /// Cheap to clone: clones share the pooled connections.
 #[derive(Debug, Clone)]
@@ -97,7 +108,7 @@ impl Http {
         Err(HttpError::status(&host, code, retry_after, &body))
     }
 
-    async fn open(&self, request: Request<'_>) -> Result<Response, HttpError> {
+    async fn open<P: Serialize + ?Sized>(&self, request: Request<'_, P>) -> Result<Response, HttpError> {
         let mut post = self.post(request.url).json(request.payload);
         for (name, value) in request.headers {
             post = post.header(*name, value);
@@ -108,15 +119,15 @@ impl Http {
         self.send(post).await
     }
 
-    pub async fn post_json(&self, request: Request<'_>) -> Result<Value, HttpError> {
+    pub async fn post_json<P: Serialize + ?Sized>(&self, request: Request<'_, P>) -> Result<Value, HttpError> {
         json_body(self.open(request).await?).await
     }
 
     /// Each event's JSON object as it arrives. Dropping the stream closes the
     /// request.
-    pub fn events<'a>(
+    pub fn events<'a, P: Serialize + ?Sized>(
         &'a self,
-        request: Request<'a>,
+        request: Request<'a, P>,
         timing: &'a StreamTiming,
     ) -> impl Stream<Item = Result<Value, HttpError>> + 'a {
         try_stream! {

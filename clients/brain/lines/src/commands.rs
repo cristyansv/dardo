@@ -15,6 +15,7 @@ use freefall_pycompat::text::{self, is_printable, len, lower, prefix, repr, roun
 use serde_json::{Map, Value, json};
 
 use crate::draw;
+use crate::elements::element_role;
 use crate::keys::{is_modifier, normalize_key, parse_combo};
 use crate::links::link_error;
 
@@ -38,7 +39,9 @@ pub const VERB_ALIASES: &[(&str, &str)] = &[
     ("write", "type"),
 ];
 pub const ELEMENT_VERBS: &[&str] = &["el_press", "el_type", "el_focus"];
-const MUTATING: &[&str] = &["click", "double", "drag", "type", "press", "hold", "scroll", "open", "copy"];
+const MUTATING: &[&str] = &[
+    "click", "double", "drag", "type", "press", "hold", "scroll", "open", "copy",
+];
 const SHOW_VERBS: &[&str] = &["point_at", "el_point"];
 const GUIDE_VERBS: &[&str] = &["say", "done", "note", "task", "wait", "inspect"];
 /// Mouse drawing in one turn: strokes (a `drag`, or a `hold mouse` path), and
@@ -134,12 +137,19 @@ impl Command {
 
     /// The keys of `press`.
     pub fn keys(&self) -> impl Iterator<Item = &str> {
-        self.args.get("keys").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str)
+        self.args
+            .get("keys")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
     }
 
     /// The table element an element line names.
     pub fn element(&self) -> Option<&Value> {
-        self.args.get("element").filter(|v| v.is_object())
+        self.args
+            .get("element")
+            .filter(|v| v.as_object().is_some_and(|el| !el.is_empty()))
     }
 
     /// `X Y`, when the line has one; where a `drag` starts.
@@ -150,7 +160,11 @@ impl Command {
 
     /// Where the pointer is after the line.
     pub fn end_point(&self) -> Option<(i64, i64)> {
-        if self.verb == "drag" { Some((self.int("x2"), self.int("y2"))) } else { self.point() }
+        if self.verb == "drag" {
+            Some((self.int("x2"), self.int("y2")))
+        } else {
+            self.point()
+        }
     }
 
     pub fn holds_mouse(&self) -> bool {
@@ -395,15 +409,44 @@ fn label(tail: &str) -> Option<String> {
 
 /// The element's visible name: title, label, placeholder, help, then id.
 pub fn element_name(el: &Value) -> String {
-    for k in NAME_KEYS {
-        if let Some(Value::String(v)) = el.get(*k) {
-            let v = strip(v);
-            if !v.is_empty() {
-                return v.to_string();
-            }
-        }
+    let name = NAME_KEYS.iter().find_map(|k| element_text(el, k));
+    name.unwrap_or_default().to_owned()
+}
+
+fn element_text<'a>(el: &'a Value, key: &str) -> Option<&'a str> {
+    el.get(key).and_then(Value::as_str).map(strip).filter(|v| !v.is_empty())
+}
+
+/// Every name the element goes by: an icon button titled "🗑" may have the id
+/// "delete-button". One without a name goes by its nearest named ancestor.
+pub fn element_names(el: &Value) -> Vec<&str> {
+    let own: Vec<&str> = NAME_KEYS.iter().filter_map(|k| element_text(el, k)).collect();
+    if own.is_empty() {
+        element_text(el, "ancestor").into_iter().collect()
+    } else {
+        own
     }
-    String::new()
+}
+
+/// The title and text of the dialog, sheet or alert the element sits in
+/// (`Delete "Report 12"? This cannot be undone.`), or "".
+pub fn element_dialog(el: &Value) -> &str {
+    element_text(el, "dialog").unwrap_or("")
+}
+
+/// `button "Send"`; an unnamed element by its nearest named ancestor
+/// (`button in "Message actions"`). Untrusted app text, the name cut at 80
+/// characters.
+pub fn element_describe(el: &Value) -> String {
+    let role = el.as_object().map_or_else(|| "element".into(), element_role);
+    let name = element_name(el);
+    if !name.is_empty() {
+        return format!("{role} {}", quote(prefix(&name, 80)));
+    }
+    match element_text(el, "ancestor") {
+        Some(ancestor) => format!("{role} in {}", quote(prefix(ancestor, 80))),
+        None => role,
+    }
 }
 
 fn first_upper(word: &str) -> bool {
@@ -985,5 +1028,42 @@ impl LineParser {
                 vec![p]
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_element_goes_by_its_names_or_its_ancestors() {
+        for (el, name, names, shown) in [
+            (
+                json!({"role": "AXButton", "title": " 🗑 ", "help": "", "id": "delete-button", "ancestor": "Files"}),
+                "🗑",
+                vec!["🗑", "delete-button"],
+                "button \"🗑\"",
+            ),
+            (
+                json!({"role": "AXButton", "title": 5, "ancestor": " Message \"actions\""}),
+                "",
+                vec!["Message \"actions\""],
+                "button in \"Message \\\"actions\\\"\"",
+            ),
+            (json!({"role": "field"}), "", vec![], "field"),
+            (json!({}), "", vec![], "element"),
+        ] {
+            assert_eq!(element_name(&el), name);
+            assert_eq!(element_names(&el), names);
+            assert_eq!(element_describe(&el), shown);
+        }
+        let long = json!({"role": "AXLink", "label": "é".repeat(100)});
+        assert_eq!(element_describe(&long), format!("link \"{}\"", "é".repeat(80)));
+    }
+
+    #[test]
+    fn a_dialog_is_its_own_text() {
+        assert_eq!(element_dialog(&json!({"dialog": " Delete it?\n"})), "Delete it?");
+        assert_eq!(element_dialog(&json!({"dialog": null})), "");
     }
 }

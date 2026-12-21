@@ -1,1 +1,46 @@
-//! One task from request to result.
+//! One task, from what the user asked to what happened: look at the screen,
+//! ask the model for command lines, run them through the safety gate, and
+//! check the result.
+
+mod card;
+mod clocks;
+mod drawings;
+mod elements;
+mod forecast;
+mod halt;
+mod hands;
+mod hold;
+mod journal;
+mod outcome;
+mod planner;
+mod prompt;
+mod reaction;
+mod refusal;
+mod repeats;
+mod reply;
+mod runner;
+mod settings;
+mod shortcuts;
+mod sight;
+mod story;
+mod stream_guard;
+mod strokes;
+mod surprise;
+mod tasks;
+#[cfg(test)]
+mod testing;
+mod verify;
+
+pub use clocks::Marks;
+pub use drawings::drawing_news;
+pub use elements::ElementStore;
+pub use hands::{Hands, Line, LineId, Ran, Report};
+pub use hold::FrameHold;
+pub use journal::Journal;
+pub use outcome::Outcome;
+pub use planner::{Briefing, Planner};
+pub use prompt::AppNotes;
+pub use reaction::Posted;
+pub use runner::{Parts, Runner};
+pub use settings::Settings;
+pub use tasks::{Ids, Status, Task, Tasks};

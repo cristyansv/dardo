@@ -1,0 +1,250 @@
+use std::time::Duration;
+
+use freefall_gate::AX_FOCUS_FAILED;
+use freefall_kernel::job::unless;
+use freefall_protocol::Mode;
+use serde_json::json;
+use tokio::task::LocalSet;
+use tokio::time::sleep;
+
+use super::*;
+use crate::testing::{World, screen, settings};
+
+async fn on(world: &World, lines: &[&str]) -> Vec<String> {
+    LocalSet::new().run_until(world.act(lines)).await
+}
+
+fn in_mode(mode: Mode) -> World {
+    World::new(Settings { mode, ..settings() })
+}
+
+/// A field, and a button that sends.
+fn form(world: &World) {
+    let table = json!({"table": "t", "frame_seq": 1, "frame": [1000, 800], "elements": [
+        {"n": 1, "role": "AXTextField", "title": "Subject", "x": 0, "y": 0, "w": 200, "h": 20},
+        {"n": 2, "role": "AXButton", "title": "Send", "x": 0, "y": 50, "w": 40, "h": 20},
+    ]});
+    world.elements.receive(table.as_object().unwrap()).unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn runs_lines_in_order_and_says_how_they_ended() {
+    let world = World::new(settings());
+    let log = on(&world, &["click 10 10", "type \"hello\"", "say \"done\""]).await;
+    assert_eq!(log, ["click 10 10 (ok)", "type \"hello\" (ok)", "say \"done\" (ok)"]);
+    assert_eq!(world.hands.ran(), ["click 10 10", "type \"hello\"", "say \"done\""]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn lines_that_make_no_sense_never_start() {
+    let world = World::new(settings());
+    for lines in [&["click 10 10", "click 5000 10"][..], &["press return\nclick 1 1"], &[]] {
+        let lines: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+        assert!(LocalSet::new().run_until(world.runner().act(&lines)).await.is_err());
+    }
+    assert!(world.hands.calls.borrow().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_no_from_the_user_stops_everything_after_it() {
+    let world = World::new(settings());
+    form(&world);
+    world.decider.score.set(4.0);
+    world.user.says_no.set(true);
+    let log = on(&world, &["click 10 55", "press return"]).await;
+    assert!(log[0].starts_with("click 10 55 (denied: "), "{log:?}");
+    assert!(world.user.asked.borrow()[0].contains("Send"));
+    assert_eq!(*world.hands.calls.borrow(), ["withdraw click 10 55"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_mode_refuses_lines_before_the_client_hears_of_them() {
+    let world = in_mode(Mode::Background);
+    let log = on(
+        &world,
+        &["hold shift", "press cmd+space", "type \"notes\"", "release shift"],
+    )
+    .await;
+    assert_eq!(world.hands.ran(), ["hold shift"]);
+    assert_eq!(log[1], "press cmd+space (refused: background mode)");
+    let guide = in_mode(Mode::Guide);
+    on(&guide, &["click 1 1", "say \"click there\""]).await;
+    assert_eq!(guide.hands.ran(), ["say \"click there\""]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_line_ends_the_turn_and_tells_what_to_do_instead() {
+    let world = in_mode(Mode::Background);
+    world.hands.fails.borrow_mut().push_back(Some("no_target_app: none"));
+    let runner = world.runner();
+    let lines = ["type \"x\"".to_owned(), "press return".into()];
+    let log = LocalSet::new().run_until(runner.act(&lines)).await.unwrap();
+    assert_eq!(log, ["type \"x\" (error: no_target_app: none)"]);
+    assert_eq!(runner.halt.stopped(), None);
+    assert!(
+        runner
+            .story
+            .take_news()
+            .last()
+            .unwrap()
+            .contains("Write open \"App name\"")
+    );
+
+    // With the real pointer and keyboard in play, any failure stops the run.
+    let world = World::new(settings());
+    world.hands.fails.borrow_mut().push_back(Some("no_target_app"));
+    let runner = world.runner();
+    LocalSet::new().run_until(runner.act(&lines)).await.unwrap();
+    assert!(runner.halt.stopped().is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_drawing_that_fails_does_not_end_anything() {
+    let world = World::new(settings());
+    world.hands.fails.borrow_mut().push_back(Some("drawing paused"));
+    let log = on(&world, &["circle 10 10 5", "click 1 1"]).await;
+    assert_eq!(log, ["circle 10 10 5 (error: drawing paused)", "click 1 1 (ok)"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_field_that_refuses_focus_is_judged_again() {
+    let world = World::new(settings());
+    form(&world);
+    world.hands.fails.borrow_mut().push_back(Some(AX_FOCUS_FAILED));
+    let log = on(&world, &["type #1 \"hello\""]).await;
+    assert_eq!(
+        *world.hands.calls.borrow(),
+        ["try type #1 \"hello\"", "run type #1 \"hello\""]
+    );
+    assert_eq!(log, ["type #1 \"hello\" (ok)"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_line_for_a_screen_that_is_gone_does_not_run() {
+    let world = World::new(settings());
+    world.hands.reacts.set(false);
+    world.ring.push(screen(2, 0.0, None));
+    let runner = world.runner();
+    let lines = ["wait 5".to_owned(), "click 420 320".into(), "press return".into()];
+    let changes = async {
+        sleep(Duration::from_millis(2)).await;
+        world
+            .ring
+            .push(screen(3, 1.0, Area::within(400, 300, 40, 40, 1000, 800)));
+        tokio::time::advance(Duration::from_secs(2)).await;
+    };
+    let (log, ()) = LocalSet::new()
+        .run_until(futures_util::future::join(runner.act(&lines), changes))
+        .await;
+    assert_eq!(log.unwrap()[1..], ["click 420 320 (error: stale_target)"]);
+    assert_eq!(
+        (world.hands.ran(), runner.halt.stopped()),
+        (vec!["wait 5".to_owned()], None)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_acts_on_a_screen_from_before_a_hold() {
+    let world = World::new(settings());
+    world.hold.report(Some("a password field".into()));
+    let log = on(&world, &["click 10 10", "type \"x\""]).await;
+    assert!(log.len() == 1 && log[0].contains("a password field"), "{log:?}");
+    assert!(world.hands.ran().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_mouse_is_let_go_where_it_went_down() {
+    let world = World::new(settings());
+    let path = ["move 10 10", "hold mouse", "move 500 500"];
+    on(&world, &path).await;
+    assert_eq!(
+        world.hands.ran(),
+        [
+            "move 10 10",
+            "hold mouse",
+            "move 500 500",
+            "move 10 10",
+            "release mouse"
+        ]
+    );
+    let world = World::new(settings());
+    on(&world, &["move 10 10", "hold mouse", "move 500 500", "release mouse"]).await;
+    assert_eq!(world.hands.ran().len(), 4);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_mouse_never_goes_down_at_an_unknown_place() {
+    let world = World::new(settings());
+    let log = on(&world, &["hold mouse", "move 5 5"]).await;
+    assert_eq!(log, ["hold mouse (refused: hold mouse needs a move or click first)"]);
+    assert!(world.hands.calls.borrow().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_long_reply_goes_on_the_card_too() {
+    let world = World::new(Settings {
+        draw: true,
+        ..settings()
+    });
+    let long = format!("say \"{}\"", "word ".repeat(30));
+    let runner = world.runner();
+    LocalSet::new().run_until(runner.act(&[long])).await.unwrap();
+    let ran = world.hands.ran();
+    assert!(ran.len() == 2 && ran[1].starts_with("answer \"word word"), "{ran:?}");
+    assert_eq!(runner.story.said().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn pointing_at_an_element_uses_its_place() {
+    let world = World::new(settings());
+    form(&world);
+    let log = on(&world, &["point 10 55", "point 700 700"]).await;
+    assert_eq!(world.hands.ran(), ["point #2", "point 700 700"]);
+    assert_eq!(log[0], "point 10 55 (ok)");
+}
+
+#[tokio::test(start_paused = true)]
+async fn lines_about_the_run_itself_take_effect() {
+    let world = World::new(settings());
+    world.tasks.add("open Notes", true);
+    let runner = world.runner();
+    let lines = [
+        "note \"blue\"",
+        "task add \"next\"",
+        "task done 9",
+        "open \"Notes\"",
+        "inspect 10 10 100 100",
+    ];
+    let lines: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+    world.ring.push(screen(2, 0.0, None));
+    LocalSet::new().run_until(runner.act(&lines)).await.unwrap();
+    assert_eq!(world.tasks.notes(1), ["blue"]);
+    assert_eq!(
+        runner.story.take_news(),
+        ["task #2 added (queued)", "task #9 not found"]
+    );
+    assert_eq!(
+        (runner.opened().as_deref(), runner.zooms.borrow().len()),
+        (Some("Notes"), 1)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_ends_the_question_the_user_was_asked() {
+    let world = World::new(settings());
+    let runner = world.runner();
+    world.decider.delay.set(Duration::from_secs(3));
+    let lines = ["click 10 10".to_owned()];
+    let stop = async {
+        sleep(Duration::from_millis(50)).await;
+        runner.stop("you said stop");
+        std::future::pending::<()>().await
+    };
+    let log = LocalSet::new()
+        .run_until(unless(stop, runner.act(&lines)))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(log.is_empty());
+    assert_eq!(*world.hands.calls.borrow(), ["withdraw click 10 10"]);
+}

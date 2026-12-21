@@ -11,8 +11,9 @@ publish.workspace = true
 freefall-kernel.workspace = true
 freefall-lines.workspace = true
 freefall-pycompat.workspace = true
-regex.workspace = true
 fancy-regex.workspace = true
+futures-util.workspace = true
+regex.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 

@@ -4,19 +4,19 @@
 //! `tests/parity.rs` checks every table the suite parsed and every store it
 //! fed against Python.
 //!
-//! The store's waits (`next_table`, `wait_for`) are async session plumbing
-//! and come with the session (phase 6).
+//! Waiting for a table is the planner's (`freefall_planner::ElementStore`).
 //!
 //! Privacy: elements whose centre is outside the frame are dropped, so
 //! nothing the screenshot does not show reaches a model through the table.
 
-use serde_json::{Map, Value};
-
 use std::collections::HashSet;
+use std::rc::Rc;
+
+use serde_json::{Map, Value};
 
 use freefall_pycompat::text::{is_format_char, is_printable, is_printable_char, len, lower, prefix, round, squash};
 
-use crate::commands::{element_name, quote};
+use crate::commands::{Elements, element_name, quote};
 
 /// What the prompt may carry; the client sends at most this many.
 pub const MAX_ELEMENTS: usize = 150;
@@ -90,6 +90,20 @@ pub struct ElementTable {
     pub height: i64,
     pub elements: Vec<(i64, Map<String, Value>)>,
     pub truncated: bool,
+}
+
+/// What the line parser looks `#N` up in.
+impl From<&ElementTable> for Elements {
+    fn from(table: &ElementTable) -> Elements {
+        Elements {
+            table: table.table.clone().into(),
+            items: table
+                .elements
+                .iter()
+                .map(|(n, el)| (*n, Value::Object(el.clone())))
+                .collect(),
+        }
+    }
 }
 
 fn get_int(el: &Map<String, Value>, k: &str) -> i64 {
@@ -262,13 +276,13 @@ fn py_number(v: &Value) -> Option<f64> {
 /// The newest table from the client (`ElementStore`, without its waits).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ElementStore {
-    pub latest: Option<ElementTable>,
+    pub latest: Option<Rc<ElementTable>>,
     pub received: i64,
 }
 
 impl ElementStore {
     pub fn put(&mut self, table: ElementTable) {
-        self.latest = Some(table);
+        self.latest = Some(Rc::new(table));
         self.received += 1;
     }
 
@@ -284,6 +298,7 @@ impl ElementStore {
                 && py_number(a) == Some(t.width as f64)
                 && py_number(b) == Some(t.height as f64)
             {
+                let t = Rc::make_mut(t);
                 t.frame_seq = t.frame_seq.max(seq);
                 self.received += 1;
             }
@@ -297,7 +312,7 @@ impl ElementStore {
         self.latest = None;
     }
 
-    pub fn for_frame(&self, width: i64, height: i64) -> Option<&ElementTable> {
+    pub fn for_frame(&self, width: i64, height: i64) -> Option<&Rc<ElementTable>> {
         self.latest.as_ref().filter(|t| t.fits(width, height))
     }
 }

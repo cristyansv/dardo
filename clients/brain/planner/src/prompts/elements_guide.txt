@@ -1,0 +1,4 @@
+
+Element ids (this turn lists the app's accessibility elements as #N):
+point #N "label"          (point at element #N; exact, use it whenever the element is in the list)
+- An element marked (in open menu), (in open popover), (in open sheet) or (in open dialog) is on top: point at it rather than a control with the same name behind it.

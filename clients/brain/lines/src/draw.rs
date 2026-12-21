@@ -94,6 +94,19 @@ pub fn is_any_draw_verb(v: &str) -> bool {
     is_draw_verb(v) || v.strip_prefix("el_").is_some_and(|s| ELEMENT_SHAPES.contains(&s))
 }
 
+/// Every client draws this, also one that cannot draw shapes, cards or ink:
+/// `circle`, `arrow`, `highlight` and `clear` without a label, id or option.
+pub fn is_plain_ink(cmd: &Command) -> bool {
+    let keys: &[&str] = match cmd.verb.as_str() {
+        "circle" => &["x", "y", "r"],
+        "arrow" => &["x1", "y1", "x2", "y2"],
+        "highlight" => &["x", "y", "w", "h"],
+        "clear" => &[],
+        _ => return false,
+    };
+    cmd.args.keys().all(|k| keys.contains(&k.as_str()))
+}
+
 pub fn alias(v: &str) -> String {
     DRAW_ALIASES
         .iter()
@@ -450,11 +463,11 @@ pub fn parse(
                 return bad(needs("step").into());
             }
         } else if verb == "stroke" {
-            if n % 2 != 0 || !(4..=2 * MAX_STROKE_POINTS).contains(&n) {
+            if !n.is_multiple_of(2) || !(4..=2 * MAX_STROKE_POINTS).contains(&n) {
                 return bad(needs("stroke").into());
             }
         } else if verb == "pen" || verb == "marker" {
-            if n % 2 != 0 || !(4..=2 + 2 * MAX_INK_MOVES).contains(&n) {
+            if !n.is_multiple_of(2) || !(4..=2 + 2 * MAX_INK_MOVES).contains(&n) {
                 return bad(format!("{verb} needs X Y then 1-{MAX_INK_MOVES} moves DX DY"));
             }
         } else if verb == "erase" {

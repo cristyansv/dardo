@@ -22,6 +22,36 @@ pub enum Platform {
     Linux,
 }
 
+impl Platform {
+    pub fn parse(name: &str) -> Option<Platform> {
+        match name {
+            "macos" => Some(Platform::Macos),
+            "windows" => Some(Platform::Windows),
+            "linux" => Some(Platform::Linux),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Platform::Macos => "macos",
+            Platform::Windows => "windows",
+            Platform::Linux => "linux",
+        }
+    }
+
+    /// This computer, for a client that names none.
+    pub fn host() -> Platform {
+        if cfg!(target_os = "windows") {
+            Platform::Windows
+        } else if cfg!(target_os = "linux") {
+            Platform::Linux
+        } else {
+            Platform::Macos
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Capture {
@@ -608,4 +638,18 @@ pub fn encode_brain(kind: &str, id: &str, session: &str, ts: f64, data: &impl Se
         data: serde_json::to_value(data).map_err(|e| e.to_string())?,
     };
     serde_json::to_string(&env).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_platform_reads_back_from_its_name() {
+        for platform in [Platform::Macos, Platform::Windows, Platform::Linux] {
+            assert_eq!(Platform::parse(platform.as_str()), Some(platform));
+            assert_eq!(serde_json::to_value(platform).unwrap(), platform.as_str());
+        }
+        assert_eq!(Platform::parse("MacOS"), None);
+    }
 }

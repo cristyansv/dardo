@@ -1,10 +1,29 @@
-//! A task that ends when its owner lets go of it.
+//! Work beside the one task that does everything else.
 
 use std::future::Future;
 use std::pin::{Pin, pin};
 use std::task::{Context, Poll};
 
-use tokio::task::{JoinHandle, spawn_local};
+use futures_util::future::{Either, select};
+use tokio::task::{JoinHandle, spawn_blocking, spawn_local};
+
+/// Do heavy work on another thread, so the brain keeps listening meanwhile.
+/// The work goes on to its end even when nobody waits for it any more.
+pub async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    match spawn_blocking(work).await {
+        Ok(value) => value,
+        Err(e) => std::panic::resume_unwind(e.into_panic()),
+    }
+}
+
+/// Do `work` unless `stop` comes first; then `work` is dropped where it was.
+/// When both are ready it is a stop.
+pub async fn unless<S, T>(stop: impl Future<Output = S>, work: impl Future<Output = T>) -> Result<T, S> {
+    match select(pin!(stop), pin!(work)).await {
+        Either::Left((why, _)) => Err(why),
+        Either::Right((done, _)) => Ok(done),
+    }
+}
 
 /// Work that goes on beside its owner. Await it for its result; drop it to
 /// cancel it. Only inside a `LocalSet`, where the whole brain runs.
@@ -48,6 +67,17 @@ mod tests {
 
     use tokio::task::LocalSet;
     use tokio::time::sleep;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_wins_over_work_that_is_ready_too() {
+        let after = |ms, value: &'static str| async move {
+            sleep(Duration::from_millis(ms)).await;
+            value
+        };
+        assert_eq!(unless(after(2, "stop"), after(1, "work")).await, Ok("work"));
+        assert_eq!(unless(after(1, "stop"), after(2, "work")).await, Err("stop"));
+        assert_eq!(unless(async { "stop" }, async { "work" }).await, Err("stop"));
+    }
 
     use super::*;
 

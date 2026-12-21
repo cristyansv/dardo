@@ -1,0 +1,292 @@
+//! The thread that runs the speech models: one model in memory, one recording
+//! at a time. The brain's own thread never waits for it.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, LazyLock};
+use std::thread;
+
+use freefall_kernel::SpeechError;
+use freefall_kernel::speech::Samples;
+use ort::session::RunOptions;
+use tokio::sync::oneshot;
+
+use super::catalog::SpeechModel;
+use super::mel::RATE;
+use super::store::Store;
+use super::{Engine, Loaded};
+
+/// Less than a tenth of a second holds no word.
+const SHORTEST: usize = RATE as usize / 10;
+
+/// One for the whole process: two models at once would only take each other's
+/// memory and cores.
+pub(super) static WORKER: LazyLock<Worker> = LazyLock::new(|| Worker::start(super::load));
+
+pub(super) struct Worker(Sender<Request>);
+
+pub(super) struct Recording {
+    pub samples: Samples,
+    pub rate: u32,
+    /// A code, or empty for a model that hears which it is.
+    pub language: &'static str,
+}
+
+struct Request {
+    model: &'static SpeechModel,
+    store: Store,
+    recording: Recording,
+    run: Arc<RunOptions>,
+    answer: oneshot::Sender<Result<String, SpeechError>>,
+}
+
+/// Ends the run when its caller stops waiting for it.
+struct EndOnDrop(Arc<RunOptions>);
+
+impl Drop for EndOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.terminate();
+    }
+}
+
+impl Worker {
+    fn start(load: impl Fn(&SpeechModel, &Path) -> Loaded + Send + 'static) -> Worker {
+        let (worker, requests) = mpsc::channel();
+        let serve = move || serve(&requests, load);
+        thread::Builder::new().name("speech-model".into()).spawn(serve).expect("the system has a thread left");
+        Worker(worker)
+    }
+
+    /// Dropping the future gives the work up: a run that waits for its turn
+    /// never starts, and one under way ends at its next step.
+    pub async fn transcribe(
+        &self,
+        model: &'static SpeechModel,
+        store: &Store,
+        recording: Recording,
+    ) -> Result<String, SpeechError> {
+        let failed = || SpeechError::Local(format!("The speech model {} stopped working. Try again.", model.spec));
+        let run = Arc::new(RunOptions::new().map_err(|_| failed())?);
+        let _end = EndOnDrop(run.clone());
+        let (answer, answered) = oneshot::channel();
+        self.0.send(Request { model, store: store.clone(), recording, run, answer }).map_err(|_| failed())?;
+        answered.await.map_err(|_| failed())?
+    }
+}
+
+type Ready = Option<(&'static str, Box<dyn Engine>)>;
+
+fn serve(requests: &Receiver<Request>, load: impl Fn(&SpeechModel, &Path) -> Loaded) {
+    let mut ready = None;
+    while let Ok(request) = requests.recv() {
+        if request.answer.is_closed() {
+            continue;
+        }
+        // A panic costs one answer and the loaded model, not the thread.
+        match catch_unwind(AssertUnwindSafe(|| request.run(&mut ready, &load))) {
+            Ok(text) => drop(request.answer.send(text)),
+            Err(_) => ready = None,
+        }
+    }
+}
+
+impl Request {
+    fn run(
+        &self,
+        ready: &mut Ready,
+        load: impl Fn(&SpeechModel, &Path) -> Loaded,
+    ) -> Result<String, SpeechError> {
+        let spec = self.model.spec;
+        // Another model leaves the memory before this one comes in.
+        let engine = match ready.take().filter(|(of, _)| *of == spec) {
+            Some((_, engine)) => engine,
+            None => self.open(load)?,
+        };
+        let (_, engine) = ready.insert((spec, engine));
+        let wave = wave(&self.recording.samples, self.recording.rate);
+        if wave.len() < SHORTEST {
+            return Ok(String::new());
+        }
+        engine
+            .transcribe(&wave, self.recording.language, &self.run)
+            .map_err(|e| SpeechError::Local(format!("The speech model {spec} failed: {e}")))
+    }
+
+    fn open(&self, load: impl Fn(&SpeechModel, &Path) -> Loaded) -> Result<Box<dyn Engine>, SpeechError> {
+        let spec = self.model.spec;
+        if !self.store.has(self.model) {
+            return Err(SpeechError::Local(format!(
+                "The speech model {spec} is not downloaded. Download it in Settings > Voice, or run: freefall \
+                 speech-model install {spec}"
+            )));
+        }
+        load(self.model, &self.store.folder(self.model))
+            .map_err(|e| SpeechError::Local(format!("The speech model {spec} does not open ({e}). Download it again.")))
+    }
+}
+
+/// From -1 to 1 at the rate the models take, on straight lines between the
+/// samples there are.
+fn wave(samples: &[i16], rate: u32) -> Vec<f32> {
+    let Some(last) = samples.len().checked_sub(1) else { return vec![] };
+    let level = |i: usize| f64::from(samples[i.min(last)]) / 32_768.0;
+    let step = f64::from(rate) / f64::from(RATE);
+    let count = (samples.len() as f64 * f64::from(RATE) / f64::from(rate)) as usize;
+    let at = |i: usize| {
+        let place = i as f64 * step;
+        let before = level(place as usize);
+        (before + (level(place as usize + 1) - before) * place.fract()) as f32
+    };
+    (0..count).map(at).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::panic::resume_unwind;
+    use std::sync::Mutex;
+
+    use freefall_kernel::config::Env;
+    use futures_util::FutureExt;
+    use ort::value::Tensor;
+
+    use super::super::catalog::{Family, ModelFile};
+    use super::super::runtime;
+    use super::*;
+
+    const fn model(spec: &'static str, files: &'static [ModelFile]) -> SpeechModel {
+        SpeechModel { spec, languages: &[], family: Family::Cohere, folder: "", repo: "", revision: "", files }
+    }
+    static A: SpeechModel = model("a:1", &[]);
+    static B: SpeechModel = model("b:1", &[]);
+    static BROKEN: SpeechModel = model("broken:1", &[]);
+    static MISSING: SpeechModel = model("missing:1", &[ModelFile { name: "no file", bytes: 1, sha256: "" }]);
+
+    /// ONNX for y = x.
+    const SMALLEST_GRAPH: &[u8] = b"\x08\x08B\x02\x10\r:7\n\x10\n\x01x\x12\x01y\"\x08Identity\x12\x01gZ\x0f\n\x01x\x12\n\
+        \n\x08\x08\x01\x12\x04\n\x02\x08\x01b\x0f\n\x01y\x12\n\n\x08\x08\x01\x12\x04\n\x02\x08\x01";
+
+    /// An engine that says what happens to it. The language is its script.
+    struct Fake {
+        spec: &'static str,
+        events: Sender<String>,
+        go: Arc<Mutex<Receiver<()>>>,
+    }
+
+    impl Fake {
+        fn say(&self, what: &str) {
+            let _ = self.events.send(format!("{} {what}", self.spec));
+        }
+    }
+
+    impl Drop for Fake {
+        fn drop(&mut self) {
+            self.say("leaves");
+        }
+    }
+
+    impl Engine for Fake {
+        fn transcribe(&mut self, wave: &[f32], script: &str, run: &RunOptions) -> ort::Result<String> {
+            self.say("hears");
+            match script {
+                "panic" => resume_unwind(Box::new("on purpose")),
+                "wait" => self.go.lock().unwrap().recv().unwrap(),
+                _ => {}
+            }
+            let folder = tempfile::tempdir().unwrap();
+            fs::write(folder.path().join("graph"), SMALLEST_GRAPH).unwrap();
+            let mut graph = runtime::open(&folder.path().join("graph")).unwrap();
+            let done = graph.run_with_options(ort::inputs![Tensor::from_array(([1], vec![0f32]))?], run).map(|_| ());
+            self.say(if done.is_ok() { "finishes" } else { "is stopped" });
+            done.map(|()| format!("{} samples", wave.len()))
+        }
+    }
+
+    struct Setup {
+        worker: Worker,
+        events: Receiver<String>,
+        go: Sender<()>,
+    }
+
+    fn setup() -> Setup {
+        let (say, events) = mpsc::channel();
+        let (go, wait) = mpsc::channel();
+        let wait = Arc::new(Mutex::new(wait));
+        let load = move |model: &SpeechModel, _: &Path| -> Loaded {
+            if model.spec == BROKEN.spec {
+                return Err("half a file".into());
+            }
+            let engine = Fake { spec: model.spec, events: say.clone(), go: wait.clone() };
+            engine.say("loads");
+            Ok(Box::new(engine))
+        };
+        Setup { worker: Worker::start(load), events, go }
+    }
+
+    impl Setup {
+        async fn ask(&self, model: &'static SpeechModel, script: &'static str) -> Result<String, String> {
+            let recording = Recording { samples: [1; 2400].into(), rate: 24_000, language: script };
+            let text = self.worker.transcribe(model, &Store::new(&Env::default()), recording).await;
+            text.map_err(|e| e.to_string())
+        }
+
+        fn events(&self) -> Vec<String> {
+            self.events.try_iter().collect()
+        }
+    }
+
+    #[tokio::test]
+    async fn keeps_one_model_and_frees_it_before_the_next() {
+        let t = setup();
+        assert_eq!(t.ask(&A, "").await.unwrap(), "1600 samples");
+        t.ask(&A, "").await.unwrap();
+        assert_eq!(t.events(), ["a:1 loads", "a:1 hears", "a:1 finishes", "a:1 hears", "a:1 finishes"]);
+        t.ask(&B, "").await.unwrap();
+        assert_eq!(t.events(), ["a:1 leaves", "b:1 loads", "b:1 hears", "b:1 finishes"]);
+    }
+
+    #[tokio::test]
+    async fn a_dropped_request_never_starts_or_ends_at_once() {
+        let t = setup();
+        let mut under_way = Box::pin(t.ask(&A, "wait"));
+        assert!(under_way.as_mut().now_or_never().is_none());
+        assert_eq!(t.events.recv().unwrap(), "a:1 loads");
+        assert_eq!(t.events.recv().unwrap(), "a:1 hears");
+        assert!(t.ask(&B, "").now_or_never().is_none()); // waits for its turn, and is dropped
+        drop(under_way);
+        t.go.send(()).unwrap();
+        t.ask(&A, "").await.unwrap();
+        assert_eq!(t.events(), ["a:1 is stopped", "a:1 hears", "a:1 finishes"]);
+    }
+
+    #[tokio::test]
+    async fn a_failure_costs_one_answer() {
+        let t = setup();
+        assert_eq!(
+            t.ask(&MISSING, "").await.unwrap_err(),
+            "The speech model missing:1 is not downloaded. Download it in Settings > Voice, or run: freefall \
+             speech-model install missing:1"
+        );
+        assert_eq!(
+            t.ask(&BROKEN, "").await.unwrap_err(),
+            "The speech model broken:1 does not open (half a file). Download it again."
+        );
+        assert_eq!(t.ask(&A, "panic").await.unwrap_err(), "The speech model a:1 stopped working. Try again.");
+        assert_eq!(t.ask(&A, "").await.unwrap(), "1600 samples");
+        assert_eq!(
+            t.events(),
+            ["a:1 loads", "a:1 hears", "a:1 leaves", "a:1 loads", "a:1 hears", "a:1 finishes"]
+        );
+    }
+
+    #[test]
+    fn a_recording_comes_to_the_rate_of_the_models() {
+        let levels = |samples: &[i16], rate| wave(samples, rate).iter().map(|x| x * 32_768.0).collect::<Vec<_>>();
+        // numpy.interp gives the same numbers.
+        assert_eq!(levels(&[0, 100, 200, 300, 400, 500], 24_000), [0.0, 150.0, 300.0, 450.0]);
+        assert_eq!(levels(&[0, 100, 200], 8_000), [0.0, 50.0, 100.0, 150.0, 200.0, 200.0]);
+        assert_eq!(levels(&[-32_768, 7], 16_000), [-32_768.0, 7.0]);
+        assert_eq!(levels(&[], 24_000), [0f32; 0]);
+    }
+}

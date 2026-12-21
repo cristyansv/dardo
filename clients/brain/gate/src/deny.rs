@@ -20,7 +20,7 @@ use freefall_pycompat::pyclass::{SPACE, WORD};
 use freefall_pycompat::text::{digit_value, is_space};
 
 use crate::pypatterns;
-use crate::rules::LINE_BREAKS;
+use crate::keys::LINE_BREAKS;
 
 /// fancy-regex's backtrack limit per search (its default is 1 million).
 /// Python's re has none. Past the limit the search denies (fails closed).

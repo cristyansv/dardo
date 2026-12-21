@@ -692,6 +692,7 @@ dependencies = [
  "freefall-kernel",
  "freefall-lines",
  "freefall-pycompat",
+ "futures-util",
  "regex",
  "serde",
  "serde_json",
@@ -707,6 +708,7 @@ dependencies = [
  "freefall-kernel",
  "futures-util",
  "reqwest",
+ "serde",
  "serde_json",
  "tokio",
  "url",
@@ -755,8 +757,12 @@ dependencies = [
  "base64",
  "freefall-http",
  "freefall-kernel",
+ "freefall-lines",
  "freefall-pycompat",
  "futures-util",
+ "regex",
+ "rustix",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",
@@ -801,6 +807,8 @@ name = "freefall-pycompat"
 version = "0.3.0"
 dependencies = [
  "fancy-regex",
+ "icu_normalizer",
+ "serde_json",
 ]
 
 [[package]]
@@ -810,11 +818,12 @@ dependencies = [
  "freefall-http",
  "freefall-kernel",
  "futures-util",
- "ndarray",
  "ort",
  "realfft",
+ "serde",
  "serde_json",
  "sha2",
+ "sys-locale",
  "tempfile",
  "tokio",
 ]
@@ -2335,6 +2344,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "sys-locale"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

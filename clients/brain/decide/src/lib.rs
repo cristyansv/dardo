@@ -1,1 +1,1 @@
-//! Yes/no, score and choice judgments from a model.
+//! Adapters for the `Decider` port.

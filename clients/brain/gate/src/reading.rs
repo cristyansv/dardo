@@ -1,0 +1,87 @@
+//! How a word check reads the text an app shows: as a person sees it, not as
+//! it is spelled.
+
+use freefall_pycompat::unicode::{casefold, nfkc};
+
+/// Compatibility forms folded (fullwidth Ｓｅｎｄ, math 𝐒𝐞𝐧𝐝 and ligatures become
+/// Send; accents are joined to their letters), case folded (Paßwort becomes
+/// passwort) and invisible characters dropped.
+pub(crate) fn normalize(text: &str) -> String {
+    let visible: String = nfkc(text).chars().filter(|&c| !is_invisible(c)).collect();
+    casefold(&visible)
+}
+
+/// Whether `found` holds for a normalized text in any reading: itself, `bare`
+/// (the same without accents: casefolded Turkish "submi̇t" is submit), and
+/// both with lookalike letters as the Latin ones they imitate. Each reading is
+/// a copy: accented words (eliminación), Devanagari vowel signs and Russian
+/// words need what the other copies lose.
+pub(crate) fn in_any_reading(text: &str, bare: &str, found: impl Fn(&str) -> bool) -> bool {
+    let either = |t: &str| found(t) || (!t.is_ascii() && found(&as_latin(t)));
+    either(text) || (bare != text && either(bare))
+}
+
+/// What an app (or a page) can put inside a word unseen: zero-width spaces and
+/// joiners, soft hyphens, fillers and the other format marks.
+fn is_invisible(c: char) -> bool {
+    matches!(c,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+        | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
+        | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}')
+}
+
+fn as_latin(text: &str) -> String {
+    text.chars().map(latin_lookalike).collect()
+}
+
+/// Cyrillic and Greek letters drawn like Latin ones: "Ѕеnd" (Cyrillic Ѕ, е)
+/// reads as Send.
+fn latin_lookalike(c: char) -> char {
+    match c {
+        'з' => '3',
+        'а' | 'α' => 'a',
+        'в' | 'β' => 'b',
+        'с' | 'ϲ' => 'c',
+        'ԁ' => 'd',
+        'е' | 'ё' | 'ε' => 'e',
+        'н' | 'һ' => 'h',
+        'і' | 'ї' | 'ι' => 'i',
+        'ј' | 'ϳ' => 'j',
+        'к' | 'κ' => 'k',
+        'ӏ' => 'l',
+        'м' => 'm',
+        'η' => 'n',
+        'о' | 'ο' => 'o',
+        'р' | 'ρ' => 'p',
+        'ԛ' => 'q',
+        'ѕ' => 's',
+        'т' | 'τ' => 't',
+        'υ' => 'u',
+        'ν' => 'v',
+        'ԝ' => 'w',
+        'х' | 'χ' => 'x',
+        'у' => 'y',
+        _ => c,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use freefall_pycompat::unicode::without_marks;
+    use serde_json::Value;
+
+    use super::*;
+
+    #[test]
+    fn a_text_reads_in_the_same_four_ways_as_in_python() {
+        let fixture: Value = serde_json::from_str(include_str!("../tests/fixtures/words.json")).unwrap();
+        let rows = fixture["readings"].as_array().unwrap();
+        assert!(rows.len() >= 500);
+        for row in rows {
+            let text = normalize(row[0].as_str().unwrap());
+            let bare = without_marks(&text);
+            let got = [text.clone(), bare.clone(), as_latin(&text), as_latin(&bare)];
+            assert_eq!(serde_json::to_value(got).unwrap(), row[1], "{}", row[0]);
+        }
+    }
+}

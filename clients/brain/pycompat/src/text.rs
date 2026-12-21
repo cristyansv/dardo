@@ -5,7 +5,7 @@
 
 use crate::pyclass::{DIGIT_VALUES, LOWERED, PRINTABLE_RANGES, SPACE_RANGES};
 
-fn in_ranges(ranges: &[(u32, u32)], c: char) -> bool {
+pub(crate) fn in_ranges(ranges: &[(u32, u32)], c: char) -> bool {
     let cp = c as u32;
     ranges
         .binary_search_by(|&(a, b)| {
