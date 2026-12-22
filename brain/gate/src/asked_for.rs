@@ -20,7 +20,7 @@ use crate::reading::normalize;
 use crate::word_tables as tables;
 
 /// What stands for a name in braces.
-const NAMES: [(&str, &str); 6] = [
+const NAMES: [(&str, &str); 9] = [
     // "envíaselo", "bórralas"
     ("{it}", "(?:me|te|se|nos|os)?(?:l[aoe]s?)?"),
     // The same, but not for who talks: "respóndele", no "respóndeme".
@@ -32,6 +32,18 @@ const NAMES: [(&str, &str); 6] = [
         "{first}",
         "(?:^|(?:and|then|please|to|you|just|now|y|luego|entonces|favor|oye|freefall) )",
     ),
+    (
+        "{now}",
+        r"(?:$| (?:nada|todavia|aun|de momento|por ahora|hoy|anything|yet|now|for now|today|back)\b)",
+    ),
+    (
+        "{digas}",
+        "(?:digas|escribas|respondas|contestes|avises|preguntes|pidas)",
+    ),
+    (
+        "{envio}",
+        "(?:envio|enviare|mando|mandare|doy|publico|paso|digo|contesto)",
+    ),
 ];
 
 static REQUESTS: LazyLock<Vec<(Effect, Regex)>> = LazyLock::new(|| {
@@ -40,6 +52,9 @@ static REQUESTS: LazyLock<Vec<(Effect, Regex)>> = LazyLock::new(|| {
 });
 static RETURN: LazyLock<Regex> = LazyLock::new(|| word(tables::RETURN));
 static NOT_THAT: LazyLock<Regex> = LazyLock::new(|| word(tables::NOT_THAT));
+static NOTHING_SENT: LazyLock<Regex> = LazyLock::new(|| begins(tables::NOTHING_SENT));
+static NOTHING_DONE: LazyLock<Regex> = LazyLock::new(|| begins(tables::NOTHING_DONE));
+static THEMSELVES: LazyLock<Regex> = LazyLock::new(|| begins(tables::THEMSELVES));
 static NOTHING_OF_IT: LazyLock<Regex> = LazyLock::new(|| word(tables::NOTHING_OF_IT));
 static GIVES: LazyLock<Regex> = LazyLock::new(|| word(tables::GIVES));
 static MONEY: LazyLock<Regex> = LazyLock::new(|| {
@@ -59,6 +74,11 @@ fn pattern(pattern: &str) -> Regex {
 /// Any of these, as words of their own.
 fn word(words: &[&str]) -> Regex {
     pattern(&format!(r"\b(?:{})\b", words.join("|")))
+}
+
+/// A clause that begins with any of these: "please don't text her".
+fn begins(words: &[&str]) -> Regex {
+    pattern(&format!("^(?:(?:{}) )*(?:{})", tables::BEFORE_A_NO, words.join("|")))
 }
 
 fn whole(text: &str) -> Regex {
@@ -173,15 +193,21 @@ impl Wants {
     /// What they said next. A "no" in it is for all of it: "answer her, but
     /// don't send it".
     fn follow(&mut self, line: &str) {
-        static CLAUSE: LazyLock<Regex> =
-            LazyLock::new(|| pattern(r"[.,;:!?¡¿()…]+|\b(?:pero|but|sino|mejor|instead)\b"));
+        static CLAUSE: LazyLock<Regex> = LazyLock::new(|| pattern(r"[.,;:!?¡¿()…]+|\b(?:pero|but|sino|mejor)\b"));
         // A comma in an amount ends no clause.
         static DECIMAL: LazyLock<Regex> = LazyLock::new(|| pattern(r"(\d)[.,](\d)"));
         let line = &*DECIMAL.replace_all(line, "$1$2");
         let (mut wanted, mut unwanted) = (Wants::default(), Wants::default());
         for clause in CLAUSE.split(line) {
-            let clause = NOTHING_OF_IT.replace_all(clause.trim(), " ");
-            if TAKES_BACK.is_match(&clause) {
+            let clause = clause.trim();
+            if NOTHING_DONE.is_match(clause) {
+                unwanted.extend(Wants::all());
+            } else if NOTHING_SENT.is_match(clause) || THEMSELVES.is_match(clause) {
+                unwanted.effects.insert(Effect::Sends);
+            }
+            let clause = NOTHING_OF_IT.replace_all(clause, " ");
+            let clause = clause.trim();
+            if TAKES_BACK.is_match(clause) {
                 wanted.extend(take(self));
                 // "No, shorter" changes it, and "wait" holds it back.
                 if !clause.starts_with("no") {
@@ -189,18 +215,18 @@ impl Wants {
                 }
                 wanted = Wants::default();
             }
-            let no = NOT_THAT.find(&clause).map_or(usize::MAX, |no| no.start());
+            let no = NOT_THAT.find(clause).map_or(usize::MAX, |no| no.start());
             for (effect, asks) in &*REQUESTS {
-                for found in asks.find_iter(&clause) {
+                for found in asks.find_iter(clause) {
                     let side = if no < found.start() { &mut unwanted } else { &mut wanted };
                     side.effects.insert(*effect);
                 }
             }
-            if let Some(gives) = gives_money(&clause) {
+            if let Some(gives) = gives_money(clause) {
                 let side = if no < gives { &mut unwanted } else { &mut wanted };
                 side.effects.insert(Effect::Pays);
             }
-            for found in RETURN.find_iter(&clause) {
+            for found in RETURN.find_iter(clause) {
                 let side = if no < found.start() { &mut unwanted } else { &mut wanted };
                 side.by_return = true;
             }
@@ -965,6 +991,30 @@ mod tests {
             ("no lo envíes\nespera", Sends, true),
             ("envíalo\nno lo envíes", Sends, true),
             ("envíalo\nno, espera", Sends, true),
+            // In words that no request has.
+            ("escríbele un correo, pero no le respondas todavía", Sends, true),
+            ("no se lo digas a Ana", Sends, true),
+            ("no digas nada", Sends, true),
+            ("don't text her yet", Sends, true),
+            ("write it down, I'll send it myself", Sends, true),
+            ("ya lo envío yo", Sends, true),
+            ("let me send it", Sends, true),
+            ("más tarde lo mandaré yo", Sends, true),
+            ("don't tell her anything yet", Sends, true),
+            ("no le des al botón", Sends, true),
+            ("no invites a nadie", Sends, true),
+            ("guárdalo en vez de enviarlo", Sends, true),
+            ("save it instead of sending it", Sends, true),
+            ("no hagas nada todavía", Closes, true),
+            ("don't do anything", Deletes, true),
+            ("tell Ana I'll send it tomorrow", Sends, false),
+            ("dile a Ana que ya lo envío yo", Sends, false),
+            ("no le digas que llego tarde, dile que no voy", Sends, false),
+            ("envíaselo y no hagas nada más", Sends, false),
+            ("send it and don't ask again", Sends, false),
+            ("send it as it is, don't change anything", Sends, false),
+            ("reply I'll do it tomorrow", Sends, false),
+            ("let me know when Ana answers", Sends, false),
             // Nobody knows to what.
             ("escribe un correo a Ana\nno", Sends, true),
             ("escribe un correo a Ana\ntodavía no", Closes, true),
