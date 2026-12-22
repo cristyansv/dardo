@@ -236,7 +236,7 @@ mod tests {
     use freefall_kernel::decider::NOTHING_TO_SEE;
     use freefall_kernel::model::Cause;
     use freefall_kernel::testing::{Reply, ScriptedModel};
-    use freefall_kernel::{Delta, Model, ModelError, Turn as Asked};
+    use freefall_kernel::{Config, Delta, Model, ModelError, Turn as Asked};
     use freefall_protocol::Origin;
     use freefall_text::text::len;
     use futures_util::future::join;
@@ -308,6 +308,32 @@ mod tests {
             let judged = world.services.decider.asked.borrow().concat();
             assert_eq!(judged, vec!["shown"; usize::from(checked)], "{mode} {model}");
         }
+    }
+
+    /// Played as a model did it: each turn begins with the app. It asked four
+    /// times, because the task says "send".
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_message_asks_once_right_before_it_is_sent() {
+        let turns = [
+            "open \"Messages\"\nclick 20 20\n",
+            "open \"Messages\"\nclick 60 80\ntype \"I am late\"\n",
+            "open \"Messages\"\nclick 60 80\npress return\n",
+            "done \"told Bob\"\n",
+        ];
+        let config = Config {
+            decider: "local".into(),
+            ..Config::default()
+        };
+        let asked = json!({"mode": "drive", "capabilities": ["ax.at"]});
+        let world = World::with(asked, ScriptedModel::new(turns), config);
+        let field = json!({"role": "AXTextArea", "title": "Message", "x": 0, "y": 0, "w": 128, "h": 96});
+        world.app.there.replace(Some(field));
+        world.app.says_yes.set(true);
+        world.app.draws_in.set(Duration::from_millis(1));
+        ask(&world.session.planning, "Send Bob a message: I am late").await;
+        assert_eq!(world.app.lines().last().unwrap(), "done \"told Bob\"");
+        let asked = world.app.values("confirm.request", "summary");
+        assert_eq!(asked, ["Press Return in \"Message\""]);
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

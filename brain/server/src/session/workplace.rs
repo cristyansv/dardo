@@ -1,6 +1,7 @@
 //! What every run of lines shares, whoever wrote them: the app and its
 //! screen, the task list, the keyboard and the one turn to act.
 
+use std::cell::RefCell;
 use std::pin::pin;
 use std::rc::Rc;
 
@@ -10,7 +11,7 @@ use freefall_kernel::clock::seconds;
 use freefall_kernel::job::unless;
 use freefall_kernel::model::Space;
 use freefall_kernel::{Config, Decider, SessionClock};
-use freefall_planner::{ElementStore, Ended, Ids, Journal, Parts, Runner, Settings};
+use freefall_planner::{ElementStore, Ended, Forecast, Ids, Journal, Parts, Runner, Settings};
 use freefall_protocol::{Label, Mode};
 use tokio::sync::oneshot;
 use tokio::task::spawn_local;
@@ -35,6 +36,7 @@ pub struct Workplace {
     pub board: Board,
     pub floor: Rc<Floor>,
     pub journal: Rc<dyn Journal>,
+    forecast: Rc<RefCell<Forecast>>,
 }
 
 impl Workplace {
@@ -57,6 +59,7 @@ impl Workplace {
             screen: Screen::new(config.ring_size, elements, clock),
             board: Board::new(ids, wire),
             floor: Rc::new(Floor::new(move || resting.rest(Label::Listening))),
+            forecast: Rc::new(RefCell::new(Forecast::new(terms.platform))),
             terms: Rc::new(terms),
             config,
             services,
@@ -109,6 +112,7 @@ impl Workplace {
             elements: self.screen.elements.clone(),
             tasks: self.board.tasks.clone(),
             journal: self.journal.clone(),
+            forecast: self.forecast.clone(),
             clock: self.clock,
         };
         Ok(Run {

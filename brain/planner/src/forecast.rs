@@ -72,6 +72,15 @@ impl Forecast {
         }
     }
 
+    /// Other lines ran before, and the user may have done anything since. The
+    /// field that they left has the keys until the app says more.
+    pub fn new_run(&mut self, report: &Report) {
+        self.pointer = None;
+        if report.focus.is_some() {
+            self.focus = None;
+        }
+    }
+
     /// The planned lines ran: start from what is held and in front now.
     pub fn new_turn(&mut self, held: BTreeSet<Hold>, app: Option<String>) {
         self.report_is_old = false;
@@ -182,7 +191,7 @@ impl Forecast {
             // A typed Tab or Escape can move focus to a control nobody can name.
             Verb::Type(text) | Verb::Use(_, Deed::Type(text)) if leaves_field_at(text).is_some() => None,
             Verb::Use(target, Deed::Focus | Deed::Type(_)) => Some(own(target)),
-            Verb::Type(_) => self.focus.clone(),
+            Verb::Type(_) => self.focused(report).first().cloned(),
             // A text field keeps focus once clicked; a button may open a
             // dialog whose default button takes it.
             Verb::Use(target, Deed::Press) => Some(if_text_input(&own(target))),
@@ -469,6 +478,7 @@ mod tests {
             "click 10 55",
             "press tab",
             "press cmd+n",
+            "press cmd+space",
             "type \"a\\tb\"",
             "open \"Notes\"",
             "hold a",
@@ -497,6 +507,34 @@ mod tests {
             names(&forecast.plan(&line("press return"), Some(&form), &reported, nothing)),
             ["To", "Delete"]
         );
+    }
+
+    #[test]
+    fn typing_leaves_the_keys_where_the_app_says_they_are() {
+        for role in ["AXTextArea", "AXButton"] {
+            for typed in ["type \"ab\"", "type \"a b\""] {
+                let targets = last_targets(&[typed, "press return"], &focus_on(role, "Message"));
+                assert_eq!(targets, ["Message"], "{typed} on {role}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_field_that_the_last_run_left_counts_until_the_app_says_more() {
+        let (form, mut forecast) = (form(), forecast());
+        let mut next = |text: &str, report: &Report| {
+            forecast.new_run(report);
+            forecast.new_turn(BTreeSet::new(), None);
+            forecast.plan(&line(text), Some(&form), report, nothing)
+        };
+        let silent = Report::default();
+        next("click 10 10", &silent);
+        assert_eq!(names(&next("press return", &silent)), ["To"]);
+        // The user may have moved the pointer since.
+        assert_eq!(next("hold mouse", &silent).presses_at, None);
+        next("click 10 10", &silent);
+        let reported = focus_on("AXSearchField", "Search");
+        assert_eq!(names(&next("press return", &reported)), ["Search"]);
     }
 
     #[test]

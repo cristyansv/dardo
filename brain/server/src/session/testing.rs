@@ -173,8 +173,13 @@ pub struct App {
     heard: RefCell<Vec<(String, Value)>>,
     /// How the next lines end; they work once these are used up.
     pub fails: RefCell<VecDeque<&'static str>>,
-    /// How long a line takes.
+    /// How long a line takes, and then the screen to show what it did.
     pub takes: Cell<Duration>,
+    pub draws_in: Cell<Duration>,
+    /// What it says is at every place. `None`: it does not answer.
+    pub there: RefCell<Option<Value>>,
+    /// The user says yes to every question, as soon as they see it.
+    pub says_yes: Cell<bool>,
     frames: Cell<u32>,
 }
 
@@ -196,7 +201,16 @@ impl App {
                     json!({"cmd_id": data["cmds"][0]["cmd_id"], "ok": error.is_none(), "at": 1.0, "error": error});
                 let results = serde_json::from_value(json!({"results": [result]})).unwrap();
                 self.place.client.ran(results);
+                sleep(self.draws_in.get()).await;
                 self.show_screen();
+            }
+            if let ("ax.query", Some(there)) = (kind.as_str(), &*self.there.borrow()) {
+                let told = json!({"query_id": data["query_id"], "elements": [there]});
+                self.place.client.listed(serde_json::from_value(told).unwrap());
+            }
+            if kind == "confirm.request" && self.says_yes.get() {
+                let yes = json!({"confirm_id": data["confirm_id"], "approved": true});
+                self.place.client.confirmed(serde_json::from_value(yes).unwrap());
             }
         }
     }
@@ -285,6 +299,9 @@ impl World {
             heard: RefCell::default(),
             fails: RefCell::default(),
             takes: Cell::new(Duration::from_millis(5)),
+            draws_in: Cell::default(),
+            there: RefCell::default(),
+            says_yes: Cell::default(),
             frames: Cell::default(),
         });
         app.show_screen();

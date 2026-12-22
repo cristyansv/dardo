@@ -48,6 +48,9 @@ pub struct Parts {
     pub elements: Rc<ElementStore>,
     pub tasks: Rc<Tasks>,
     pub journal: Rc<dyn Journal>,
+    /// Kept from run to run: the field that one clicked is where the next
+    /// one types.
+    pub forecast: Rc<RefCell<Forecast>>,
     pub clock: SessionClock,
 }
 
@@ -75,7 +78,6 @@ pub struct Runner {
     table: RefCell<Option<Rc<ElementTable>>>,
     /// The app the last `open` brought.
     opened: RefCell<Option<String>>,
-    forecast: RefCell<Forecast>,
     drawings: Drawings,
     unseen: Unseen,
     /// The buttons that lines of this run hold, and where each went down.
@@ -85,6 +87,7 @@ pub struct Runner {
 
 impl Runner {
     pub fn new(task: impl Into<String>, parts: Parts) -> Runner {
+        parts.forecast.borrow_mut().new_run(&parts.hands.report());
         Runner {
             task: task.into(),
             halt: Halt::default(),
@@ -95,7 +98,6 @@ impl Runner {
             turned: RefCell::default(),
             table: RefCell::default(),
             opened: RefCell::default(),
-            forecast: RefCell::new(Forecast::new(parts.settings.platform)),
             drawings: Drawings::new(parts.settings.draw),
             unseen: Unseen::default(),
             mouse_down: RefCell::default(),
@@ -177,9 +179,10 @@ impl Runner {
         self.look(frame).await;
         self.drawings.new_turn();
         self.repeats.borrow_mut().new_turn();
-        self.forecast
-            .borrow_mut()
-            .new_turn(self.parts.gate.held(), self.parts.hands.report().front_bundle);
+        let Parts {
+            gate, hands, forecast, ..
+        } = &self.parts;
+        forecast.borrow_mut().new_turn(gate.held(), hands.report().front_bundle);
         self.turned.take()
     }
 
@@ -194,11 +197,13 @@ impl Runner {
 
     /// Start checking a line while the lines before it still run.
     pub(crate) fn plan(&self, cmd: Command, frame: &Rc<Frame>, marks: Marks) -> Step {
-        let Parts { gate, hands, .. } = &self.parts;
+        let Parts {
+            gate, hands, forecast, ..
+        } = &self.parts;
         let (table, report) = (self.table(), hands.report());
         let elements = table.as_ref().map(|table| &table.elements);
         let ask = |at| hands.under(at, frame);
-        let planned = self.forecast.borrow_mut().plan(&cmd, elements, &report, ask);
+        let planned = forecast.borrow_mut().plan(&cmd, elements, &report, ask);
         let check = {
             let (gate, cmd, frame) = (gate.clone(), cmd.clone(), frame.clone());
             let (context, planned) = (self.context(), planned.clone());

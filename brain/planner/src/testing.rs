@@ -21,6 +21,7 @@ use tokio::time::sleep;
 
 use crate::clocks::Marks;
 use crate::elements::ElementStore;
+use crate::forecast::Forecast;
 use crate::hands::{Hands, Line, LineId, Ran, Report};
 use crate::hold::FrameHold;
 use crate::reaction::Posted;
@@ -228,6 +229,7 @@ impl World {
                 elements: self.elements.clone(),
                 tasks: self.tasks.clone(),
                 journal: Rc::new(()),
+                forecast: Rc::new(RefCell::new(Forecast::new(self.settings.platform))),
                 clock: self.clock,
             },
         ))

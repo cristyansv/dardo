@@ -439,6 +439,30 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_message_is_written_without_asking_and_sent_after_one_question() {
+        let settings = Config {
+            decider: "local".into(),
+            risk_threshold: Config::default().risk_threshold,
+            ..config()
+        };
+        let (world, live) = world(json!({"mode": "drive", "capabilities": ["ax.at"]}), settings);
+        let field = json!({"role": "AXTextArea", "title": "Message", "x": 0, "y": 0, "w": 128, "h": 96});
+        world.app.there.replace(Some(field));
+        world.app.says_yes.set(true);
+        let desk = desk(&world, &live).await;
+        // The model looks at the screen before it sends.
+        for lines in [&["click 10 10", "type \"I send it later\""][..], &["press return"]] {
+            let turn = desk.take_turn().unwrap();
+            for line in lines {
+                assert!(turn.act(line).await.unwrap().ran(), "{line}");
+            }
+        }
+        assert_eq!(world.app.lines().len(), 3);
+        let asked = world.app.values("confirm.request", "summary");
+        assert_eq!(asked, ["Press Return in \"Message\""]);
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
     async fn a_line_nobody_waits_for_ends_by_itself() {
         let (world, live) = world(json!({}), config());
         let desk = desk(&world, &live).await;

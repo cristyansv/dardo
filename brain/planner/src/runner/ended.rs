@@ -71,7 +71,7 @@ impl Runner {
     }
 
     pub(super) fn missed(&self, cmd: &Command, miss: Miss) {
-        self.forecast.borrow_mut().did_not_run(cmd);
+        self.parts.forecast.borrow_mut().did_not_run(cmd);
         match miss {
             Miss::Stopped => self.ended(cmd, How::Skipped("skipped: interrupted".into())),
             Miss::Refused(Refusal { why, advice, ends_turn }) => {
