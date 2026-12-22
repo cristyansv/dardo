@@ -34,6 +34,7 @@ struct State {
     late: usize,
     coming: Option<(usize, String, Attribute)>,
     is_field: bool,
+    form: Option<fn(&str) -> String>,
     actions: Vec<String>,
     done: Vec<String>,
 }
@@ -45,6 +46,9 @@ impl State {
             (_, value) => {
                 self.attributes.insert(name, value);
             }
+        }
+        if let (Some(form), Some(Attribute::Text(text))) = (self.form, self.attributes.get_mut("AXValue")) {
+            *text = form(text);
         }
     }
 
@@ -143,6 +147,11 @@ impl FakeElement {
             "AXValue",
             "AXFocused",
         ])
+    }
+
+    /// Gives whatever is written in it a form of its own.
+    pub fn writing_as(self: Arc<Self>, form: fn(&str) -> String) -> Arc<Self> {
+        self.change(|state| state.form = Some(form))
     }
 
     /// Shows what was set only when it was read that many times.

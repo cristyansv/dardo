@@ -23,45 +23,43 @@ pub fn insert(field: &Handle, text: &str, ticket: &Ticket) -> bool {
     }
     let is_secret = field.facts().is_none_or(|facts| facts.is_secret());
     let read = |name| if is_secret { None } else { field.text(name) };
-    let before = read("AXValue").unwrap_or_default();
+    let before = read("AXValue");
     let selected = read("AXSelectedText").unwrap_or_default();
-    let written = |name, value: &str, once_more| {
+    // Many fields write it their own way, like a card number in groups. So it
+    // is there as soon as the field holds anything else, or does not say.
+    let has_changed = |after: Option<&str>| after != before.as_deref();
+    let written = |name, value: &str| {
         field.can_set(name)
             && field.set(name, Attribute::Text(value.into()))
-            && (is_secret || shows(field, ticket, |after| arrived(text, &before, after, once_more)))
+            && (is_secret || shows(field, ticket, has_changed))
     };
     // Over the selection, at the caret, like typing.
     let is_there = normal(&selected) == normal(text);
-    if !is_secret && is_there || written("AXSelectedText", text, false) {
+    if !is_secret && is_there || written("AXSelectedText", text) {
         return true;
     }
+    let before = before.as_deref().unwrap_or_default();
     // An empty editor of a web page says it holds one line.
-    let is_empty = matches!(&*before, "\n" | "\r\n") && !text.starts_with('\n');
+    let is_empty = matches!(before, "\n" | "\r\n") && !text.starts_with('\n');
     let whole = if is_empty {
         text.into()
     } else {
         format!("{before}{text}")
     };
-    written("AXValue", &whole, true)
+    written("AXValue", &whole)
 }
 
 /// Editors change what they were given: another end of line, a space that
-/// does not break, an empty line at the end. `once_more`: the text was there
-/// before, and must be there one more time.
-fn arrived(text: &str, before: &str, after: &str, once_more: bool) -> bool {
-    let (text, before, after) = (normal(text), normal(before), normal(after));
-    let times = |whole: &str| whole.matches(&text).count();
-    after != before && times(&after) > if once_more { times(&before) } else { 0 }
-}
-
+/// does not break.
 fn normal(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n").replace('\u{a0}', " ")
 }
 
-fn shows(field: &Handle, ticket: &Ticket, is_right: impl Fn(&str) -> bool) -> bool {
+/// `is_right`: of what the field holds, when it says so.
+fn shows(field: &Handle, ticket: &Ticket, is_right: impl Fn(Option<&str>) -> bool) -> bool {
     (0..=LOOKS).any(|look| {
         let goes_on = look == 0 || ticket.rest(LOOK);
-        goes_on && field.value().is_some_and(|value| is_right(&value))
+        goes_on && is_right(field.value().as_deref())
     })
 }
 
@@ -119,7 +117,8 @@ impl Selection {
             .into_iter()
             .find(|name| self.field.can_set(name));
         let is_written = name.is_some_and(|name| self.field.set(name, Attribute::Text(text.into())));
-        if is_written && shows(&self.field, ticket, |value| normal(value) == normal(text)) {
+        let is_right = |value: Option<&str>| value.is_some_and(|value| normal(value) == normal(text));
+        if is_written && shows(&self.field, ticket, is_right) {
             return Ok(());
         }
         // Not once more: it may be there, and would be there twice.
@@ -235,13 +234,25 @@ mod tests {
         assert_eq!(value(&field), "hello");
     }
 
+    /// As fields for a card, a phone number or an amount do.
     #[test]
-    fn a_text_arrives_in_the_form_the_editor_gives_it() {
-        assert!(arrived("hello world", "\n", "hello\u{a0}world\n", false));
-        assert!(arrived("a\r\nb", "", "a\nb", false));
-        assert!(!arrived("hello", "hello", "hello!", true), "it was there before");
-        assert!(arrived("hello", "hello", "hellohello", true));
-        assert!(!arrived("hello", "hello", "hello", false));
+    fn a_text_that_the_field_writes_its_own_way_is_not_left_to_the_keys_too() {
+        let in_groups = |text: &str| {
+            let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+            let groups: Vec<_> = digits.as_bytes().chunks(4).collect();
+            String::from_utf8(groups.join(&b' ')).unwrap()
+        };
+        for (before, after) in [("", "5678 90"), ("1234", "1234 5678 90")] {
+            let field = field(before).writing().writing_as(in_groups);
+            assert!(typed(&field, "567890"), "else the keys type it once more");
+            assert_eq!((value(&field).as_str(), field.done().len()), (after, 1));
+        }
+    }
+
+    #[test]
+    fn a_field_that_never_says_what_it_holds_is_left_to_the_keys() {
+        let field = FakeElement::new("AXTextField").taking(&["AXSelectedText"]);
+        assert!(!typed(&field, "hello"));
     }
 
     fn app(field: &Arc<FakeElement>) -> Handle {
