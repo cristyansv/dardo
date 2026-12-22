@@ -458,6 +458,27 @@ async fn siris_search_asks_only_in_a_task_that_sends() {
     }
 }
 
+/// Return there takes the address. In a bank it sends the money.
+#[tokio::test]
+async fn return_after_an_address_asks_only_where_it_is_for_no_mail() {
+    let to = |app: &str| {
+        Arc::new(Element {
+            app: app.into(),
+            ..element("AXTextField", "To")
+        })
+    };
+    for (app, action) in [
+        ("com.apple.mail", Action::Allow),
+        ("com.google.Chrome", Action::Confirm),
+    ] {
+        for text in ["press return", "type \"Ana\\n\""] {
+            offline("Task: send Ana a mail", &[(text, Some(&to(app)), action)]).await;
+        }
+        let sends = ("press cmd+return", Some(&to(app)), Action::Confirm);
+        offline("Task: send Ana a mail", &[sends]).await;
+    }
+}
+
 #[tokio::test]
 async fn text_for_a_password_field_asks_whatever_it_is_called() {
     for name in ["Password", "Code", ""] {
