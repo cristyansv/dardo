@@ -51,14 +51,7 @@ mod hands {
         let (layout, _following) = Layout::follow(main);
         let desk: Arc<dyn Desk> = Arc::new(Mac);
         let window = Window::open();
-        let area = (0..200).find_map(|_| {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-            let windows = desk.windows().into_iter();
-            windows
-                .filter(|shown| shown.pid == window.pid())
-                .map(|shown| shown.area)
-                .next()
-        });
+        let area = at_rest(&*desk, window.pid());
         let runner = Runner::new(
             desk.clone(),
             OwnWindows::default(),
@@ -67,17 +60,19 @@ mod hands {
         );
         let mut world = World {
             app: desk.elements(window.pid()),
-            area: area.expect("the window shows"),
+            area,
             window,
             desk,
             runner,
             brake: Brake::default(),
         };
         let pointer = world.desk.pointer();
+        let in_front = world.desk.front();
         world.a_button_is_pressed();
         world.a_field_is_written_in();
         world.events_reach_the_window_as_they_were_meant();
         assert_eq!(world.desk.pointer(), pointer, "the pointer never moved");
+        assert_eq!(world.desk.front(), in_front, "its app never came to the front");
         the_user_takes_over(&*world.desk);
         println!("all of it works");
     }
@@ -180,6 +175,26 @@ mod hands {
             expect(Action::Press(vec!["cmd", "+"]), &["key \"+\" cmd"]);
             expect(Action::Press(vec!["escape"]), &["key \"\\u{1b}\" "]);
         }
+    }
+
+    /// Where the window of that process is, once it has opened: it grows while
+    /// it does.
+    fn at_rest(desk: &dyn Desk, pid: i32) -> Rect {
+        let area = || {
+            desk.windows()
+                .into_iter()
+                .find(|shown| shown.pid == pid)
+                .map(|shown| shown.area)
+        };
+        let mut before = None;
+        for _ in 0..50 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            match area() {
+                Some(now) if before == Some(now) => return now,
+                now => before = now,
+            }
+        }
+        panic!("the window does not show")
     }
 
     /// Moves of the pointer to where it already is, as if from the user's hand.

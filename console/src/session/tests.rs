@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use serde_json::{Value, json};
 
+use super::looking::{LOOK_AGAIN, PICTURE_EVERY};
 use super::*;
 use crate::backend::{Capture, Deed, Frame, Input};
 use crate::fakes::{self, FakeCapture, FakeHandles};

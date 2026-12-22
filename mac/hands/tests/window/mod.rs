@@ -7,12 +7,13 @@ use std::process::{Child, ChildStdout, Command, Stdio};
 use std::ptr::NonNull;
 
 use block2::RcBlock;
+use freefall_system::testing::app_behind;
 use objc2::rc::Retained;
 use objc2::runtime::NSObject;
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSEvent, NSEventMask,
-    NSEventModifierFlags, NSEventType, NSScreen, NSTextField, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSAccessibility, NSBackingStoreType, NSButton, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSScreen,
+    NSTextField, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_foundation::{NSObjectProtocol, NSPoint, NSRect, NSSize, ns_string};
 
@@ -77,8 +78,7 @@ define_class!(
 
 pub fn show() {
     let main = MainThreadMarker::new().unwrap();
-    let app = NSApplication::sharedApplication(main);
-    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    let app = app_behind(main);
     let screen = NSScreen::mainScreen(main).unwrap().visibleFrame();
     let corner = NSPoint::new(screen.origin.x + screen.size.width - 340.0, screen.origin.y + 20.0);
     // SAFETY: an ordinary window, released once by `Retained`.

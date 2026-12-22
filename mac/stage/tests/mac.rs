@@ -23,12 +23,11 @@ mod stage {
     use freefall_lines::testing::line;
     use freefall_protocol::Label;
     use freefall_stage::{Choices, Landing, Overlay, Stage, Touch};
-    use freefall_system::{Desk, EVENT_TAG, Mac, OwnWindows, Point};
+    use freefall_system::testing::app_behind;
+    use freefall_system::{Desk, EVENT_TAG, Mac, OwnWindows, Point, address};
     use objc2::MainThreadMarker;
     use objc2::rc::{Retained, autoreleasepool};
-    use objc2_app_kit::{
-        NSAccessibility, NSApplication, NSApplicationActivationPolicy, NSEventMask, NSWindow, NSWorkspace,
-    };
+    use objc2_app_kit::{NSAccessibility, NSApplication, NSEventMask, NSWindow, NSWorkspace};
     use objc2_core_foundation::{CGPoint, CGRect};
     use objc2_core_graphics::{CGEvent, CGEventField, CGEventType, CGMouseButton};
     use objc2_foundation::{NSDate, NSDefaultRunLoopMode};
@@ -64,19 +63,19 @@ mod stage {
 
     impl World {
         fn new(marker: MainThreadMarker) -> World {
-            let app = NSApplication::sharedApplication(marker);
-            app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
-            app.finishLaunching();
+            let app = app_behind(marker);
             let (stage, scenes) = Stage::new(Choices::default(), Instant::now());
             let (touch, touches) = unbounded_channel();
-            World {
+            let world = World {
                 marker,
                 app,
                 stage,
                 _overlay: Overlay::new(marker, scenes, OwnWindows::default(), touch, Arc::new(|| false)),
                 touches,
                 pointer: Mac.pointer(),
-            }
+            };
+            world.run(Duration::from_millis(500));
+            world
         }
 
         /// As the app does, for so long.
@@ -120,20 +119,14 @@ mod stage {
         }
 
         fn click(&self, window: &NSWindow, at: Point, tag: i64) {
+            let mut shown = Mac.windows().into_iter();
+            let shown = shown.find(|shown| shown.id as isize == window.windowNumber()).unwrap();
             for kind in [CGEventType::LeftMouseDown, CGEventType::LeftMouseUp] {
-                let event = CGEvent::new_mouse_event(None, kind, CGPoint::new(at.x, at.y), CGMouseButton::Left);
-                let number = window.windowNumber() as i64;
-                for (field, value) in [
-                    (CGEventField::EventSourceUserData, tag),
-                    (CGEventField::MouseEventWindowUnderMousePointer, number),
-                    (
-                        CGEventField::MouseEventWindowUnderMousePointerThatCanHandleThisEvent,
-                        number,
-                    ),
-                ] {
-                    CGEvent::set_integer_value_field(event.as_deref(), field, value);
-                }
-                CGEvent::post_to_pid(std::process::id() as i32, event.as_deref());
+                let place = CGPoint::new(at.x, at.y);
+                let event = CGEvent::new_mouse_event(None, kind, place, CGMouseButton::Left).unwrap();
+                CGEvent::set_integer_value_field(Some(&event), CGEventField::EventSourceUserData, tag);
+                address(&event, &shown, at);
+                CGEvent::post_to_pid(std::process::id() as i32, Some(&event));
             }
             self.run(Duration::from_millis(300));
         }

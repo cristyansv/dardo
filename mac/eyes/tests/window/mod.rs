@@ -10,12 +10,12 @@ use std::thread;
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, MainThreadBound};
 use freefall_system::Rect;
+use freefall_system::testing::app_behind;
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSAccessibility, NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSApplication,
-    NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSColor, NSScreen, NSSecureTextField, NSTextField,
-    NSView, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSAccessibility, NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSBackingStoreType, NSButton,
+    NSColor, NSScreen, NSSecureTextField, NSTextField, NSView, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSTimer, ns_string};
 
@@ -188,8 +188,7 @@ fn say(what: impl std::fmt::Display) {
 
 pub fn show() {
     let main = MainThreadMarker::new().unwrap();
-    let app = NSApplication::sharedApplication(main);
-    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    let app = app_behind(main);
     let window = window(main);
     let content = window.contentView().unwrap();
     let put = |view: &NSView, [x, y, w, h]: [f64; 4]| {

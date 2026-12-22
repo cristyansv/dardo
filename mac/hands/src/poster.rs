@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use freefall_lines::Button;
 use freefall_lines::keys::Key;
-use freefall_system::{Desk, EVENT_TAG, Point};
+use freefall_system::{Desk, EVENT_TAG, Point, Window, address};
 use objc2_core_foundation::{CFRetained, CGPoint};
 use objc2_core_graphics::{
     CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation, CGEventType,
@@ -70,7 +70,7 @@ impl Quartz {
             Input::Up { button, at, count } => {
                 vec![counted(self.mouse(released(*button), *at, *button, to)?, *count)]
             }
-            Input::Scroll { at, across, down } => vec![self.scroll(*at, *across, *down)?],
+            Input::Scroll { at, across, down } => vec![self.scroll(*at, *across, *down, to)?],
             Input::KeyDown(key) => {
                 let stroke = self.layout.stroke(key)?;
                 self.down.insert(key, stroke);
@@ -99,34 +99,32 @@ impl Quartz {
             Button::Middle => CGMouseButton::Center,
         };
         let event = CGEvent::new_mouse_event(self.source.as_deref(), kind, quartz(at), number)?;
-        if let To::Process(pid) = to
-            && let Some(window) = self.window(pid, at)
-        {
-            // Nobody looks for the window of an event that goes straight to a
-            // process, and without one AppKit does not know whose click it is.
-            let (under, takes) = (
-                CGEventField::MouseEventWindowUnderMousePointer,
-                CGEventField::MouseEventWindowUnderMousePointerThatCanHandleThisEvent,
-            );
-            set(&event, under, window.into());
-            set(&event, takes, window.into());
-        }
+        self.address(&event, at, to);
         Some(event)
     }
 
-    /// The window of the app at that place, else its front one.
-    fn window(&self, pid: i32, at: Point) -> Option<u32> {
-        let mut windows = self.desk.windows();
-        windows.retain(|window| window.pid == pid && window.layer == 0);
-        let there = windows.iter().find(|window| window.area.contains(at));
-        there.or(windows.first()).map(|window| window.id)
-    }
-
-    fn scroll(&self, at: Point, across: i32, down: i32) -> Option<Made> {
+    fn scroll(&self, at: Point, across: i32, down: i32, to: To) -> Option<Made> {
         let lines = CGScrollEventUnit::Line;
         let event = CGEvent::new_scroll_wheel_event2(self.source.as_deref(), lines, 2, down, across, 0)?;
         CGEvent::set_location(Some(&event), quartz(at));
+        self.address(&event, at, to);
         Some(event)
+    }
+
+    fn address(&self, event: &CGEvent, at: Point, to: To) {
+        if let To::Process(pid) = to
+            && let Some(window) = self.window(pid, at)
+        {
+            address(event, &window, at);
+        }
+    }
+
+    /// The window of the app at that place, else its front one.
+    fn window(&self, pid: i32, at: Point) -> Option<Window> {
+        let mut windows = self.desk.windows();
+        windows.retain(|window| window.pid == pid && window.layer == 0);
+        let there = windows.iter().position(|window| window.area.contains(at));
+        (!windows.is_empty()).then(|| windows.swap_remove(there.unwrap_or(0)))
     }
 
     fn key(&self, code: u16, down: bool) -> Option<Made> {
@@ -227,18 +225,17 @@ mod tests {
     }
 
     #[test]
-    fn a_click_for_a_process_names_its_window() {
+    fn an_event_for_a_process_names_its_window() {
         let mut quartz = quartz();
-        let mut window = |at| {
-            let events = made(&mut quartz, Input::Move(at), To::Process(42));
-            field(
-                &events[0],
-                CGEventField::MouseEventWindowUnderMousePointerThatCanHandleThisEvent,
-            )
+        let mut window = |input, to| {
+            let events = made(&mut quartz, input, to);
+            field(&events[0], CGEventField::MouseEventWindowUnderMousePointer)
         };
-        assert_eq!(window(AT), 8);
-        assert_eq!(window(Point::new(10.0, 10.0)), 7);
-        assert_eq!(window(Point::new(900.0, 900.0)), 8, "its front one");
+        let app = To::Process(42);
+        assert_eq!(window(Input::Move(AT), app), 8);
+        assert_eq!(window(Input::Move(Point::new(10.0, 10.0)), app), 7);
+        assert_eq!(window(Input::Move(Point::new(900.0, 900.0)), app), 8, "its front one");
+        assert_eq!(window(Input::Move(AT), To::System), 0, "the Mac finds it");
     }
 
     #[test]

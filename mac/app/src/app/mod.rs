@@ -2,6 +2,8 @@
 //! allows come together here.
 
 mod asking;
+mod seen;
+mod session;
 mod setup;
 mod talking;
 mod telling;
@@ -13,8 +15,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use freefall_data::{AppCheck, Lack};
-use freefall_kernel::config::split_spec;
-use freefall_protocol::{Label, NackScope};
+use freefall_protocol::NackScope;
 use freefall_stage::{Choices, Stage, Touch};
 use freefall_voice::Permission;
 use futures_util::FutureExt;
@@ -28,12 +29,10 @@ use crate::mind::{Mind, Thinker};
 use crate::notice::Notice;
 use crate::open::{self, Open};
 use crate::ports::{Places, Ports};
-use crate::session::Plan;
 use crate::settings::Settings;
-use crate::sharing::Sharing;
 use crate::show::{self, Show, now};
 use crate::tasks::Tasks;
-use crate::view::{Fix, Problem, Rehearsal, Talk, View};
+use crate::view::{Fix, Problem, Rehearsal, View};
 use crate::wait::{first_of, there};
 use crate::wish::Wish;
 
@@ -279,207 +278,6 @@ impl App {
         self.notify(why);
     }
 
-    /// The session there should be. `None`: there can be none now.
-    fn plan(&self) -> Option<Plan> {
-        let can = self.thinker.is_some() && self.blocked().is_none() && self.agreed(false);
-        let plan = Plan::of(&self.view.settings);
-        can.then(|| if self.rehearses() { plan.rehearsed() } else { plan })
-    }
-
-    fn rehearses(&self) -> bool {
-        self.view.rehearsal == Some(Rehearsal::Runs)
-    }
-
-    fn enter(&mut self, plan: Plan) {
-        let Some(Ok(brain)) = self.thinker.as_ref().map(|thinker| &thinker.brain) else {
-            return;
-        };
-        match Open::new(plan, &**brain, self.ports.mac.clone(), self.view.settings.tolerance) {
-            Ok(open) => {
-                self.open = Some(open);
-                self.view.doing = Some(Label::Listening);
-                self.tell_memory();
-            }
-            Err(why) => {
-                self.broken = Some(Problem {
-                    notice: Notice::new("Freefall could not stop for you", why),
-                    fix: Fix::Again,
-                });
-            }
-        }
-    }
-
-    /// Nothing of the session goes on, and nothing that it brought. Why, if it
-    /// was the brain that ended it.
-    async fn leave(&mut self) -> Option<String> {
-        let open = self.open.take()?;
-        self.ports.sound.hush();
-        self.microphone = None;
-        self.live = None;
-        self.view.doing = None;
-        self.tasks.new_session();
-        let stage = &mut self.show.stage;
-        stage.answered(false, now());
-        stage.cancel_preview(now());
-        stage.label(Label::Listening, now());
-        open.close().await
-    }
-
-    async fn thinks(&mut self, news: Result<Thinker, String>) {
-        self.leave().await;
-        self.broken = None;
-        match news {
-            Ok(thinker) => {
-                self.thinker = Some(thinker);
-                self.look_at_models();
-                self.read_notes();
-            }
-            Err(why) => {
-                self.thinker = None;
-                self.broken = Some(Problem {
-                    notice: Notice::new("Your settings file has a mistake", why),
-                    fix: Fix::Again,
-                });
-            }
-        }
-    }
-
-    /// Why nothing can be done, however long the user waits.
-    fn blocked(&self) -> Option<Problem> {
-        let brain = self.thinker.as_ref().and_then(|thinker| thinker.brain.as_ref().err());
-        let brain = brain.map(|why| Problem {
-            notice: Notice::new("Pick another model", why),
-            fix: Fix::Models,
-        });
-        let lacks = [Lack::Screen, Lack::Accessibility];
-        let lack = lacks.into_iter().find(|lack| self.view.lacks.contains(lack));
-        self.broken.clone().or(brain).or_else(|| lack.map(missing))
-    }
-
-    /// With everybody that Live needs, or without.
-    fn sharing(&self, live: bool) -> Option<Sharing> {
-        let thinker = self.thinker.as_ref()?;
-        Some(Sharing::of(&thinker.config, live))
-    }
-
-    fn agreed(&self, live: bool) -> bool {
-        let agreed = self.view.settings.agreed.as_ref();
-        self.sharing(live).is_some_and(|sharing| sharing.is_agreed(agreed))
-    }
-
-    /// They have to agree to what is sent before what they want can happen.
-    fn asks(&self) -> bool {
-        self.thinker.is_some() && !(self.agreed(false) && (!self.wants.live || self.agreed(true)))
-    }
-
-    /// Something they have to know: a line beside the companion, and all of it
-    /// where they can read it.
-    fn notify(&mut self, notice: &Notice) {
-        self.mention(notice);
-        if notice.has_more() {
-            self.view.card = Some(asking::problem_card(notice));
-        }
-    }
-
-    fn mention(&mut self, notice: &Notice) {
-        self.show.stage.error(&notice.short, now());
-        if notice.has_more() {
-            self.show.stage.say(&notice.full, now());
-        }
-    }
-
-    /// Whatever goes wrong with a file, the app goes on.
-    fn saved(&mut self, what: &str, done: io::Result<()>) {
-        if let Err(why) = done {
-            let why = freefall_kernel::private::reason(&why);
-            self.notify(&Notice::new(
-                &format!("Could not save {what}"),
-                format!("Freefall could not save {what}: {why}."),
-            ));
-        }
-    }
-
-    /// Fills in what follows from the rest, and shows it if it is new.
-    fn publish(&mut self) {
-        let config = self.thinker.as_ref().map(|thinker| thinker.config.clone());
-        let chosen = config.as_ref().map(|config| split_spec(&config.provider).0);
-        let provider = self
-            .view
-            .providers
-            .iter()
-            .find(|one| Some(&one.vendor) == chosen.as_ref());
-        let provider = provider.and_then(|provider| {
-            let why = provider.problem.as_ref()?;
-            Some(Problem {
-                notice: Notice::new(&format!("{} is not ready", provider.name), why),
-                fix: Fix::Models,
-            })
-        });
-        let deaf = self.deaf.then(|| missing(Lack::Microphone));
-        let problem = self.blocked().or(provider).or(deaf);
-        let works = |fix: Fix| {
-            let mut others = self.view.providers.iter();
-            let other = others.find(|one| one.problem.is_none() && Some(&one.vendor) != chosen.as_ref());
-            other.filter(|_| fix == Fix::Models).cloned()
-        };
-        let offer = problem.as_ref().and_then(|problem| works(problem.fix));
-        let (sharing, asks) = (self.sharing(self.wants.live), self.asks());
-        let talk = self.talks();
-        let view = &mut self.view;
-        (view.problem, view.offer, view.sharing, view.asks, view.talk) = (problem, offer, sharing, asks, talk);
-        view.tasks = self.tasks.all();
-        if let (Some(config), Some(thinker)) = (&config, &self.thinker) {
-            view.model.clone_from(&config.provider);
-            let listener = match &*config.stt {
-                "off" => &config.local_stt,
-                stt => stt,
-            };
-            listener.clone_into(&mut view.listener);
-            view.remarks.clone_from(&thinker.config.notes);
-        }
-        self.seen.send_if_modified(|seen| {
-            let is_new = *seen != self.view;
-            if is_new {
-                seen.clone_from(&self.view);
-            }
-            is_new
-        });
-        self.write_check();
-    }
-
-    fn talks(&self) -> Talk {
-        let hears = self.microphone.as_ref().filter(|microphone| microphone.is_open());
-        match (hears, &self.live) {
-            (Some(microphone), _) if !microphone.is_live() => Talk::Held,
-            (_, Some((with, fps))) => Talk::Live {
-                with: with.clone(),
-                fps: *fps,
-            },
-            _ if self.wants.live => Talk::LiveStarts,
-            _ => Talk::Off,
-        }
-    }
-
-    /// For `freefall doctor`, which macOS tells nothing about the app.
-    fn write_check(&mut self) {
-        let Some(thinker) = &self.thinker else { return };
-        let config = &thinker.config;
-        let names = config.missing_key(&config.provider);
-        let names = names.and_then(|vendor| config.key_envs.get(&vendor));
-        let check = AppCheck {
-            app: self.ports.places.app.clone(),
-            lacks: self.view.lacks.clone(),
-            shortcut_problem: self.talk_problem.clone(),
-            model: config.provider.clone(),
-            missing_key: names.and_then(|names| names.first()).cloned(),
-        };
-        if self.check.as_ref() != Some(&check) {
-            // It is only for when something else does not work.
-            let _ = check.save(&self.ports.env.home());
-            self.check = Some(check);
-        }
-    }
-
     fn stop(&mut self) {
         self.wants.request = None;
         self.errands.cancel(&Errand::Words);
@@ -512,6 +310,33 @@ impl App {
         let broke = self.broken.take().is_some();
         if failed || (broke && self.thinker.is_none()) {
             self.mind.again();
+        }
+    }
+
+    /// Something they have to know: a line beside the companion, and all of it
+    /// where they can read it.
+    fn notify(&mut self, notice: &Notice) {
+        self.mention(notice);
+        if notice.has_more() {
+            self.view.card = Some(asking::problem_card(notice));
+        }
+    }
+
+    fn mention(&mut self, notice: &Notice) {
+        self.show.stage.error(&notice.short, now());
+        if notice.has_more() {
+            self.show.stage.say(&notice.full, now());
+        }
+    }
+
+    /// Whatever goes wrong with a file, the app goes on.
+    fn saved(&mut self, what: &str, done: io::Result<()>) {
+        if let Err(why) = done {
+            let why = freefall_kernel::private::reason(&why);
+            self.notify(&Notice::new(
+                &format!("Could not save {what}"),
+                format!("Freefall could not save {what}: {why}."),
+            ));
         }
     }
 }

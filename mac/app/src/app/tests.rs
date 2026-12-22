@@ -24,7 +24,7 @@ use tokio::time::{pause, sleep, timeout};
 use super::*;
 use crate::ports::{Provider, Secrets, SpeechModel};
 use crate::testing::{FakeBrain, FakeBrains, FakeMac, FakeSecrets, FakeSound, LEFT, RIGHT, home, settle};
-use crate::view::Status;
+use crate::view::{Status, Talk};
 
 const CLAUDE: &str = "claude-code:claude-opus-5-6";
 const GEMINI: &str = "gemini:gemini-3.1-flash-lite";

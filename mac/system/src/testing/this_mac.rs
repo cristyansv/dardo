@@ -1,5 +1,11 @@
 //! For the tests that act on the Mac they run on.
 
+use std::time::Duration;
+
+use dispatch2::{DispatchQueue, DispatchTime};
+use objc2::MainThreadMarker;
+use objc2::rc::Retained;
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
 use objc2_core_foundation::{CFBoolean, CFDictionary, CFRetained, CFString, CFType};
 use objc2_core_graphics::CGSessionCopyCurrentDictionary;
 
@@ -12,6 +18,20 @@ pub fn on_this_mac(what: &str, tests: impl FnOnce()) {
     } else {
         tests();
     }
+}
+
+/// The app of a test, which has yet to run. Any other that starts from a
+/// terminal comes to the front as soon as it does, over what the user types in.
+pub fn app_behind(main: MainThreadMarker) -> Retained<NSApplication> {
+    let app = NSApplication::sharedApplication(main);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
+    app.finishLaunching();
+    let runs = DispatchTime::try_from(Duration::from_millis(300)).unwrap_or(DispatchTime::NOW);
+    let _ = DispatchQueue::main().after(runs, || {
+        let main = MainThreadMarker::new().expect("it is the queue of the main thread");
+        NSApplication::sharedApplication(main).setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    });
+    app
 }
 
 fn is_locked() -> bool {
