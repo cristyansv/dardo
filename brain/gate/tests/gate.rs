@@ -235,6 +235,19 @@ async fn a_task_that_sends_asks_only_where_it_may_send() {
     offline("Task: send Bob a message: I am late", &lines).await;
 }
 
+/// It shows what is set and changes nothing, whatever it is about.
+#[tokio::test]
+async fn a_page_of_the_settings_opens_without_asking() {
+    let lines = [
+        ("open \"Login Items settings\"", None, Action::Allow),
+        ("open \"Ajustes de Touch ID y contraseña\"", None, Action::Allow),
+        ("open \"Transfer or Reset settings\"", None, Action::Allow),
+        ("open \"Delete files\"", None, Action::Confirm),
+        ("open \"https://example.com/delete?settings\"", None, Action::Confirm),
+    ];
+    offline("Task: turn it off", &lines).await;
+}
+
 /// What it opens is harmless, what it is told to do may not be.
 #[tokio::test]
 async fn siris_search_asks_only_in_a_task_that_sends() {

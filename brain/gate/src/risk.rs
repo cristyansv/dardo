@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use freefall_kernel::decider::{self, DecideError};
 use freefall_kernel::{Answer, Decider, Frame, Observation};
+use freefall_lines::settings::page_of;
 use freefall_lines::{Command, Element, Hold, Verb, quote};
 use freefall_text::text::{prefix, strip};
 use tokio::time::{Instant, timeout};
@@ -46,7 +47,7 @@ pub(crate) async fn judge(case: &Case<'_>, decider: Option<&dyn Decider>, limit:
     let question = decider::risk(LEVELS);
     let (action, text) = case.words();
     // The word check cannot see the screen.
-    let judged = if case.only_writes {
+    let judged = if case.only_writes || case.only_shows() {
         ""
     } else if case.is_told() {
         &action
@@ -89,6 +90,12 @@ pub(crate) async fn judge(case: &Case<'_>, decider: Option<&dyn Decider>, limit:
 }
 
 impl Case<'_> {
+    /// A page of the settings shows what is set and changes nothing: "Login
+    /// Items settings" is no login.
+    fn only_shows(&self) -> bool {
+        matches!(&self.cmd.verb, Verb::Open(name) if page_of(name).is_some())
+    }
+
     /// The line says what it does: to this element, with this app or link, by
     /// this shortcut. The task "send Bob the report" does not make every step
     /// of it ask then. A pixel click says nothing about its target, and Return
