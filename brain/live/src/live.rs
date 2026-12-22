@@ -67,11 +67,12 @@ impl Live {
         let (input, inbox) = unbounded_channel();
         let (news, notes) = unbounded_channel();
         let (desk, eyes) = (parts.finder.desk.clone(), parts.finder.eyes.clone());
+        let asked = desk.clone();
         let tools = Tools::new(desk.clone(), Targets::new(parts.finder), news);
         let talk = Talk {
             sounds: Sounds {
                 inbox,
-                ears: Ears::new(parts.speech, parts.silence),
+                ears: Ears::new(parts.speech, parts.silence, move |words| asked.is_dictation(words)),
             },
             notes,
             user: User::new(desk.clone()),
@@ -709,6 +710,57 @@ mod tests {
                     "{told}"
                 );
                 assert_eq!(call.news().last(), Some(&says("Copied.")));
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_dictation_of_fifty_seconds_is_one_request() {
+        LocalSet::new()
+            .run_until(async {
+                let parts = ok(&["type one two three", "one two three four five", "three four five six"]);
+                let call = Call::start(parts, [PRESS]).await;
+                call.hear(speech(50_000)).await;
+                assert_eq!((call.model.turns(), call.news()), (0, vec![News::Talking(true)]));
+                call.hear(quiet(700)).await;
+                let told = call.model.prompt(0);
+                assert!(
+                    told.starts_with("[the user said] type one two three four five six\n\n"),
+                    "{told}"
+                );
+                assert_eq!((call.model.turns(), call.lines()), (1, vec!["press tab".to_owned()]));
+            })
+            .await;
+    }
+
+    /// It is one of its own, and complete. But the voice goes on, so the model
+    /// is asked only when it stops: "delete it" may be "delete it tomorrow".
+    #[tokio::test(start_paused = true)]
+    async fn any_other_talk_is_a_request_after_twenty_seconds() {
+        LocalSet::new()
+            .run_until(async {
+                let speech_to_text = ScriptedRecognizer::new(ok(&["open the mail", "and close it"]));
+                speech_to_text.delay.set(Duration::from_millis(500));
+                let call = Call::with(speech_to_text, [PRESS]).await;
+                call.hear(speech(20_400)).await;
+                assert_eq!(call.news(), [News::Talking(true)]);
+                call.hear(speech(200)).await;
+                assert_eq!(
+                    call.news(),
+                    [
+                        heard("open the mail", false),
+                        News::Talking(false),
+                        heard("open the mail", true),
+                        News::Talking(true)
+                    ]
+                );
+                call.hear(speech(5000)).await;
+                assert_eq!(call.model.turns(), 0);
+                call.hear(quiet(1200)).await;
+                let told = call.model.prompt(0);
+                assert!(told.contains("[the user said] open the mail\n"), "{told}");
+                assert!(told.contains("[the user said] and close it\n"), "{told}");
+                assert_eq!(call.lines(), ["press tab"]);
             })
             .await;
     }

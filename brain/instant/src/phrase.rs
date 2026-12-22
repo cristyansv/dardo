@@ -41,6 +41,14 @@ pub struct Situation<'a> {
     pub overheard: bool,
 }
 
+/// Whether that begins a text to write, however it goes on: "escribe …", "can
+/// you type …". Nothing else that people ask for takes minutes to say.
+pub fn is_dictation(begins: &str) -> bool {
+    let asked = without_courtesies_before(strip(begins));
+    let words = asked.words.replace('’', "'");
+    dictation::Order::read(&words, asked.asks, true).is_some()
+}
+
 /// The command that `text` asks for. `None`: it is a task for the model.
 pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
     let text = strip(text);

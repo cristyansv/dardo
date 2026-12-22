@@ -28,5 +28,5 @@ mod words;
 pub use dictation::Dictation;
 pub use intent::{InstantError, Intent, did_not_run};
 pub use last::Last;
-pub use phrase::{Situation, recognize};
+pub use phrase::{Situation, is_dictation, recognize};
 pub use pointer::pixel_at;
