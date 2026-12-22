@@ -16,6 +16,17 @@ pub enum News {
     Says(String),
     /// The model found something here.
     Found((i64, i64)),
+    /// What the model answers, from the start of its reply. It goes on while
+    /// it is not complete.
+    Answers { words: String, complete: bool },
+    /// The model's voice, to play after what plays now: 16-bit samples at
+    /// [`crate::RATE`], the low byte first.
+    Voice(Vec<u8>),
+    /// Drop what was not played yet.
+    Hush,
+    /// The model could not do something, and the conversation goes on. Why, in
+    /// words that are safe to show.
+    Problem(String),
 }
 
 /// The user's computer and tasks, as far as Live may touch them.

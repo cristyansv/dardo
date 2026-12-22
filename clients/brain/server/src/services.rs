@@ -1,9 +1,10 @@
 //! What the sessions get from the program they run in.
 
+use std::future::pending;
 use std::rc::Rc;
 
 use freefall_kernel::speech::Samples;
-use freefall_kernel::{Decider, Model, Recognizer, SessionClock};
+use freefall_kernel::{Decider, Model, Platform, Recognizer, SessionClock};
 use freefall_live::{Finder, Live};
 use freefall_planner::{AppNotes, Journal};
 use futures_util::future::LocalBoxFuture;
@@ -21,18 +22,26 @@ pub trait Services {
     fn speech(&self) -> Rc<dyn Recognizer>;
 
     /// Begin a live conversation. The error says why nobody answers.
-    fn live<'a>(
-        &'a self,
-        spec: &'a str,
-        finder: Finder,
-        clock: SessionClock,
-    ) -> LocalBoxFuture<'a, Result<Box<dyn Call>, String>>;
+    fn live<'a>(&'a self, spec: &'a str, parts: LiveParts) -> LocalBoxFuture<'a, Result<Box<dyn Call>, String>>;
 
     /// What earlier tasks learned about an app, when the user lets it be kept.
     fn app_notes(&self, app: &str) -> Option<AppNotes>;
 
     /// Where a session writes down what its tasks do.
     fn journal(&self, session: &str) -> Rc<dyn Journal>;
+}
+
+/// What a live conversation works with.
+pub struct LiveParts {
+    pub finder: Finder,
+    pub clock: SessionClock,
+    /// Of the computer the app is on.
+    pub platform: Platform,
+    /// The app plays the voice of the model.
+    pub speak: bool,
+    /// The app started this brain. Any other one talks only with the models
+    /// that the settings allow.
+    pub owner: bool,
 }
 
 /// A live conversation with some model. It ends when this is dropped.
@@ -42,6 +51,21 @@ pub trait Call {
 
     /// The user stopped everything: what is under way ends here.
     fn stop(&self);
+
+    /// The model it is with, when that may not be the one that was asked for.
+    fn provider(&self) -> Option<&str> {
+        None
+    }
+
+    /// Screenshots a second that go to a service.
+    fn fps(&self) -> Option<f64> {
+        None
+    }
+
+    /// Wait until the other side ends it. The answer is why.
+    fn ended(&self) -> LocalBoxFuture<'static, String> {
+        Box::pin(pending())
+    }
 }
 
 impl Call for Live {

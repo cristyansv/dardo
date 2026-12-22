@@ -8,57 +8,59 @@ use std::process::Output;
 use std::time::Duration;
 
 use freefall_kernel::Config;
-use freefall_kernel::config::split_spec;
 use futures_util::future::join3;
 use serde_json::Value;
 
-use crate::claude_process::ClaudeCode;
-use crate::codex::{self, SIGN_IN_HINT};
+use crate::claude_process::{self, ClaudeCode};
+use crate::codex;
 use crate::json::json_in;
-use crate::program::{CAN_TRUST, Program, Programs};
+use crate::program::{Program, Programs};
 
 const LIMIT: Duration = Duration::from_secs(5);
 
 pub struct Report {
     /// One line for each program.
     pub programs: [String; 3],
-    /// Whether the ChatGPT plan can be used.
-    pub chatgpt: String,
-    /// What to do, when the settings use that plan and it cannot work.
+    pub chatgpt: Plan,
+    pub claude: Plan,
+}
+
+/// A plan of the user's that can run the model, through their own program.
+#[derive(Debug, Clone)]
+pub struct Plan {
+    /// Where the program is and whether they are signed in.
+    pub state: String,
+    /// What they have to do first. `None`: it works.
     pub fix: Option<String>,
 }
 
 /// Asks all of them at once.
 pub async fn check(config: &Config) -> Report {
-    let programs = Programs::new(&config.env);
-    let (codex, claude) = (
-        codex::find(&config.env, &config.codex_bin),
-        ClaudeCode::new(&config.env).find().ok(),
-    );
-    let agy = programs.find("agy", None);
-    let (chatgpt, claude, antigravity) = join3(
-        status(codex.as_ref(), &["login", "status"], of_codex),
-        status(claude.as_ref(), &["auth", "status"], of_claude),
+    let codex = codex::find(&config.env, &config.codex_bin).ok_or(codex::MISSING.to_owned());
+    let claude = ClaudeCode::new(&config.env).find().map_err(|e| e.to_string());
+    let agy = Programs::new(&config.env).find("agy", None);
+    let (with_codex, with_claude, with_agy) = join3(
+        status(codex.as_ref().ok(), &["login", "status"], of_codex),
+        status(claude.as_ref().ok(), &["auth", "status"], of_claude),
         status(agy.as_ref(), &["login", "--status"], |_| SignIn::Yes),
     )
     .await;
-    let (plan, fix) = chatgpt_plan(config, codex.as_ref(), chatgpt);
     Report {
         programs: [
-            line("ChatGPT (codex)", chatgpt, "provider chatgpt: (no API key)"),
+            line("ChatGPT (codex)", with_codex, "provider chatgpt: (no API key)"),
             line(
                 "Claude (claude)",
-                claude,
+                with_claude,
                 "provider claude-code: (runs your own Claude Code CLI, no API key)",
             ),
             line(
                 "Antigravity (agy)",
-                antigravity,
+                with_agy,
                 "a Gemini API key (no Antigravity route yet)",
             ),
         ],
-        chatgpt: plan,
-        fix,
+        chatgpt: plan("Codex CLI", codex, with_codex, codex::SIGN_IN_HINT),
+        claude: plan("Claude Code", claude, with_claude, claude_process::SIGN_IN_HINT),
     }
 }
 
@@ -112,43 +114,43 @@ fn of_claude(text: &str) -> SignIn {
     }
 }
 
-fn line(account: &str, state: SignIn, route: &str) -> String {
-    let words = match state {
-        SignIn::Yes => return format!("{account}: signed in; use {route}"),
-        SignIn::WithApiKey => "signed in with an API key",
-        SignIn::No => "not signed in",
-        SignIn::Unknown => "sign-in state unknown",
-        SignIn::NoAnswer => return format!("{account}: no answer within {} s", LIMIT.as_secs()),
-        SignIn::NotInstalled => "not found",
-    };
-    format!("{account}: {words}")
+impl SignIn {
+    fn words(self) -> &'static str {
+        match self {
+            SignIn::Yes => "signed in",
+            SignIn::WithApiKey => "signed in with an API key (not a ChatGPT plan)",
+            SignIn::No => "not signed in",
+            SignIn::Unknown | SignIn::NoAnswer => "sign-in state unknown",
+            SignIn::NotInstalled => "not found",
+        }
+    }
 }
 
-fn chatgpt_plan(config: &Config, codex: Option<&Program>, state: SignIn) -> (String, Option<String>) {
-    let selected = matches!(split_spec(&config.provider).0.as_str(), "chatgpt" | "codex");
-    let Some(codex) = codex else {
-        let line = if CAN_TRUST {
-            "Codex CLI not found (optional: lets Freefall use your ChatGPT plan, provider chatgpt:)"
-        } else {
-            "Codex CLI lookup skipped (file ownership checks unavailable on this platform)"
-        };
-        return (line.into(), selected.then(|| codex::MISSING.into()));
-    };
-    let words = match state {
-        SignIn::Yes => "signed in with ChatGPT",
-        SignIn::WithApiKey => "signed in with an API key (not a ChatGPT plan)",
-        SignIn::No => "not signed in",
-        _ => "sign-in state unknown",
-    };
-    let then = if selected {
-        "selected"
-    } else {
-        "use it with --provider chatgpt:"
-    };
-    let works = matches!(state, SignIn::Yes | SignIn::WithApiKey);
-    let fix = (selected && !works)
-        .then(|| format!("The ChatGPT plan is selected but the Codex CLI is {words}. {SIGN_IN_HINT}"));
-    (format!("Codex CLI at {}, {words}; {then}", codex.path().display()), fix)
+/// `route`: what the account is good for here.
+fn line(account: &str, state: SignIn, route: &str) -> String {
+    match state {
+        SignIn::Yes => format!("{account}: signed in; use {route}"),
+        SignIn::NoAnswer => format!("{account}: no answer within {} s", LIMIT.as_secs()),
+        _ => format!("{account}: {}", state.words()),
+    }
+}
+
+/// `program`: it, or how to get it.
+fn plan(name: &str, program: Result<Program, String>, state: SignIn, sign_in: &str) -> Plan {
+    let words = state.words();
+    match program {
+        Ok(program) => Plan {
+            state: format!("{name} at {}, {words}", program.path().display()),
+            fix: match state {
+                SignIn::Yes | SignIn::WithApiKey => None,
+                _ => Some(format!("{name}: {words}. {sign_in}")),
+            },
+        },
+        Err(how_to_get_it) => Plan {
+            state: format!("{name} {words}"),
+            fix: Some(how_to_get_it),
+        },
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -203,49 +205,61 @@ mod tests {
             "Antigravity (agy): signed in; use a Gemini API key (no Antigravity route yet)",
         ];
         assert_eq!(report.programs, expected);
-        let codex = home.path().join(".local/bin/codex");
-        let plan = format!(
-            "Codex CLI at {}, signed in with ChatGPT; use it with --provider chatgpt:",
-            codex.display()
-        );
-        assert_eq!((report.chatgpt, report.fix), (plan, None));
+        let bin = home.path().join(".local/bin");
+        let codex = format!("Codex CLI at {}, signed in", bin.join("codex").display());
+        assert_eq!((report.chatgpt.state, report.chatgpt.fix), (codex, None));
+        let claude = format!("Claude Code at {}, signed in", bin.join("claude").display());
+        assert_eq!((report.claude.state, report.claude.fix), (claude, None));
     }
 
     #[tokio::test]
-    async fn a_selected_plan_that_cannot_work_says_what_to_do() {
-        let install = "Freefall could not find a trusted Codex CLI.";
+    async fn a_plan_that_cannot_work_says_what_to_do() {
         for (codex, words, fix) in [
             (
                 Some("echo 'Logged in using ChatGPT'; exit 1"),
-                "not signed in; selected",
-                "is not signed in. Run `codex login`",
+                ", not signed in",
+                "Codex CLI: not signed in. Run `codex login`",
             ),
             (
                 Some("echo hm"),
-                "sign-in state unknown; selected",
-                "is sign-in state unknown. Run `codex login`",
+                ", sign-in state unknown",
+                "Codex CLI: sign-in state unknown. Run",
             ),
             (
                 Some("echo 'Logged in using an API key - sk-***'"),
-                "(not a ChatGPT plan); selected",
+                "(not a ChatGPT plan)",
                 "",
             ),
-            (None, "Codex CLI not found", install),
+            (
+                None,
+                "Codex CLI not found",
+                "Freefall could not find a trusted Codex CLI.",
+            ),
         ] {
             let programs: Vec<_> = codex.map(|body| ("codex", body)).into_iter().collect();
-            let (_home, mut config) = home(&programs);
-            for provider in ["chatgpt:", "codex:", "fake:demo"] {
-                config.provider = provider.into();
-                let report = check(&config).await;
-                let expected = if provider == "fake:demo" { "" } else { fix };
-                assert_eq!(report.fix.is_some(), !expected.is_empty(), "{provider} {words}");
-                assert!(report.fix.unwrap_or_default().contains(expected));
-                assert!(
-                    report.chatgpt.contains(words.trim_end_matches("; selected")),
-                    "{}",
-                    report.chatgpt
-                );
-            }
+            let (_home, config) = home(&programs);
+            let Plan { state, fix: found } = check(&config).await.chatgpt;
+            assert!(state.ends_with(words), "{state}");
+            assert_eq!(found.is_some(), !fix.is_empty(), "{state}");
+            assert!(found.unwrap_or_default().starts_with(fix));
+        }
+        for (claude, words, fix) in [
+            (
+                Some(r#"echo '{"loggedIn": false}'"#),
+                ", not signed in",
+                "Claude Code: not signed in. Run `claude` once in Terminal and sign in with your Claude account.",
+            ),
+            (
+                None,
+                "Claude Code not found",
+                "Freefall could not find a trusted Claude Code CLI.",
+            ),
+        ] {
+            let programs: Vec<_> = claude.map(|body| ("claude", body)).into_iter().collect();
+            let (_home, config) = home(&programs);
+            let Plan { state, fix: found } = check(&config).await.claude;
+            assert!(state.ends_with(words), "{state}");
+            assert!(found.unwrap().starts_with(fix));
         }
     }
 

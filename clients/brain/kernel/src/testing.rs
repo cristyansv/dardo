@@ -217,7 +217,8 @@ impl Decider for ScriptedDecider {
 /// A recognizer that hears its texts in order, then nothing.
 #[derive(Default)]
 pub struct ScriptedRecognizer {
-    texts: RefCell<VecDeque<Result<String, SpeechError>>>,
+    /// What the next recordings say. The ones after them say nothing.
+    pub texts: RefCell<VecDeque<Result<String, SpeechError>>>,
     pub delay: Cell<Duration>,
     /// Samples in each recording it was given.
     pub heard: RefCell<Vec<usize>>,

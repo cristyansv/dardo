@@ -469,18 +469,24 @@ pub enum Origin {
     Model,
 }
 
-/// A decoded brain event. Events this skeleton does not act on stay `Other`.
+/// A decoded brain event.
 #[derive(Debug, Clone, PartialEq)]
 pub enum BrainEvent {
     SessionCreated(SessionCreated),
     Label(LabelUpdated),
     Commands(Commands),
+    SafetyStarted(brain::SafetyEvent),
+    SafetyFinished(brain::SafetyEvent),
     ConfirmRequest(ConfirmRequest),
+    InkDraw(brain::InkDraw),
     Say(Say),
     Error(ErrorEvent),
     AxQuery(AxQuery),
     TaskUpdated(TaskUpdated),
-    Other(String),
+    ClockReport(brain::ClockReport),
+    LiveState(brain::LiveState),
+    LiveTranscript(brain::LiveTranscript),
+    LiveActivity(brain::LiveActivity),
 }
 
 impl BrainEvent {
@@ -503,12 +509,18 @@ impl BrainEvent {
                 }
                 BrainEvent::Commands(batch)
             }
+            ev::SAFETY_STARTED => BrainEvent::SafetyStarted(data(&env)?),
+            ev::SAFETY_FINISHED => BrainEvent::SafetyFinished(data(&env)?),
             ev::CONFIRM_REQUEST => BrainEvent::ConfirmRequest(data(&env)?),
+            ev::INK_DRAW => BrainEvent::InkDraw(data(&env)?),
             ev::SAY => BrainEvent::Say(data(&env)?),
             ev::ERROR => BrainEvent::Error(data(&env)?),
             ev::AX_QUERY => BrainEvent::AxQuery(data(&env)?),
             ev::TASK_UPDATED => BrainEvent::TaskUpdated(data(&env)?),
-            other if BRAIN_TO_CLIENT.contains(&other) => BrainEvent::Other(other.to_string()),
+            ev::CLOCK_REPORT => BrainEvent::ClockReport(data(&env)?),
+            ev::LIVE_STATE => BrainEvent::LiveState(data(&env)?),
+            ev::LIVE_TRANSCRIPT => BrainEvent::LiveTranscript(data(&env)?),
+            ev::LIVE_ACTIVITY => BrainEvent::LiveActivity(data(&env)?),
             other => return Err(format!("unknown event {other}")),
         })
     }
@@ -562,9 +574,14 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(BrainEvent::parse(r#"{"type":"nope","data":{}}"#).is_err());
-        assert_eq!(
-            BrainEvent::parse(r#"{"type":"clock.report","data":{"cmd_id":"c"}}"#).unwrap(),
-            BrainEvent::Other("clock.report".into())
-        );
+    }
+
+    #[test]
+    fn every_event_of_the_brain_is_known() {
+        for kind in BRAIN_TO_CLIENT {
+            let text = format!(r#"{{"type":"{kind}","data":5}}"#);
+            let error = BrainEvent::parse(&text).unwrap_err();
+            assert!(error.starts_with(&format!("bad {kind} data")), "{error}");
+        }
     }
 }

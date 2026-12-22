@@ -1,11 +1,12 @@
 //! Push to talk: the user holds the keys, speaks and lets go.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
 use freefall_kernel::redact::redact;
 use freefall_kernel::{Job, Recognizer, SpeechError};
+use freefall_protocol::brain::Point;
 use freefall_protocol::{ErrorEvent, ev};
 use freefall_pycompat::text::{len, prefix};
 use freefall_speech::{EarlyTranscriber, heard_speech};
@@ -30,6 +31,7 @@ pub struct Talk {
     said: Rc<dyn Fn(String)>,
     recording: RefCell<Recording>,
     transcribing: RefCell<Option<Job<()>>>,
+    pointed: Cell<Option<Point>>,
 }
 
 #[derive(Default)]
@@ -49,6 +51,7 @@ impl Talk {
             said,
             recording: RefCell::default(),
             transcribing: RefCell::default(),
+            pointed: Cell::default(),
         }
     }
 
@@ -72,8 +75,8 @@ impl Talk {
         }
     }
 
-    /// The user let the keys go.
-    pub fn end(&self) {
+    /// The user let the keys go. `pointer`: where they pointed then.
+    pub fn end(&self, pointer: Option<Point>) {
         let recording = self.recording.take();
         if recording.too_long {
             let limit = LONGEST.as_secs();
@@ -93,6 +96,7 @@ impl Talk {
         if recording.samples.is_empty() {
             return self.wire.error("audio_empty", "No audio: hold the talk keys");
         }
+        self.pointed.set(pointer);
         let (speech, wire, said) = (self.speech.clone(), self.wire.clone(), self.said.clone());
         *transcribing = Some(Job::spawn(async move {
             match words(recording, &*speech).await {
@@ -104,6 +108,11 @@ impl Talk {
                 }
             }
         }));
+    }
+
+    /// Where the user pointed at the end of what they said last.
+    pub fn pointed(&self) -> Option<Point> {
+        self.pointed.get()
     }
 
     /// The microphone is for somebody else now.
@@ -177,11 +186,13 @@ mod tests {
     use tokio::time::sleep;
 
     use super::*;
+    use crate::connection::Message;
+    use crate::session::testing::event;
 
     struct World {
         talk: Talk,
         said: Rc<RefCell<Vec<String>>>,
-        app: UnboundedReceiver<String>,
+        app: UnboundedReceiver<Message>,
     }
 
     fn world(speech: &Rc<ScriptedRecognizer>, early: bool) -> World {
@@ -203,9 +214,9 @@ mod tests {
 
     impl World {
         fn error(&mut self) -> Value {
-            let event: Value = serde_json::from_str(&self.app.try_recv().unwrap()).unwrap();
-            assert_eq!(event["type"], "error");
-            event["data"].clone()
+            let (kind, error) = event(self.app.try_recv().unwrap());
+            assert_eq!(kind, "error");
+            error
         }
     }
 
@@ -231,7 +242,7 @@ mod tests {
             let world = world(&speech, early);
             speak(&world.talk, &[sound(500, true), sound(500, false)]).await;
             assert!(world.said.borrow().is_empty());
-            world.talk.end();
+            world.talk.end(None);
             sleep(Duration::from_millis(1)).await;
             assert_eq!(*world.said.borrow(), ["open Notes"]);
             let heard = speech.heard.borrow();
@@ -245,7 +256,7 @@ mod tests {
         let speech = ScriptedRecognizer::saying(["thanks for watching"]);
         let world = world(&speech, true);
         speak(&world.talk, &[sound(900, false)]).await;
-        world.talk.end();
+        world.talk.end(None);
         sleep(Duration::from_secs(1)).await;
         assert_eq!(*world.said.borrow(), [""]);
         assert!(speech.heard.borrow().is_empty());
@@ -256,17 +267,17 @@ mod tests {
         let speech = ScriptedRecognizer::saying(["one", "two"]);
         speech.delay.set(Duration::from_secs(2));
         let mut world = world(&speech, false);
-        world.talk.end();
+        world.talk.end(None);
         assert_eq!(world.error()["code"], "audio_empty");
         world.talk.hear(&sound(500, true));
-        world.talk.end();
+        world.talk.end(None);
         world.talk.hear(&sound(500, true));
-        world.talk.end();
+        world.talk.end(None);
         assert_eq!(world.error()["code"], "audio_busy");
         sleep(Duration::from_secs(9)).await;
         assert_eq!(*world.said.borrow(), ["one"]);
         // What was said meanwhile is not put before the next request.
-        world.talk.end();
+        world.talk.end(None);
         assert_eq!(world.error()["code"], "audio_empty");
     }
 
@@ -277,13 +288,13 @@ mod tests {
         for _ in 0..13 {
             world.talk.hear(&sound(10_000, true));
         }
-        world.talk.end();
+        world.talk.end(None);
         assert_eq!(
             world.error(),
             json!({"code": "audio", "message": "Over 120 s. Say it in parts."})
         );
         world.talk.hear(&sound(500, true));
-        world.talk.end();
+        world.talk.end(None);
         sleep(Duration::from_millis(1)).await;
         assert_eq!(*world.said.borrow(), ["one"]);
     }
@@ -294,12 +305,12 @@ mod tests {
         speech.delay.set(Duration::from_secs(2));
         let mut world = world(&speech, false);
         world.talk.hear(&sound(500, true));
-        world.talk.end();
+        world.talk.end(None);
         world.talk.hear(&sound(500, true));
         world.talk.cancel();
         sleep(Duration::from_secs(9)).await;
         assert!(world.said.borrow().is_empty());
-        world.talk.end();
+        world.talk.end(None);
         assert_eq!(world.error()["code"], "audio_empty");
     }
 
@@ -342,7 +353,7 @@ mod tests {
         ] {
             let mut world = world(&ScriptedRecognizer::new([Err(error)]), false);
             world.talk.hear(&sound(500, true));
-            world.talk.end();
+            world.talk.end(None);
             sleep(Duration::from_millis(1)).await;
             let told = world.error();
             assert_eq!((&told["code"], &told["message"]), (&json!("audio"), &json!(message)));

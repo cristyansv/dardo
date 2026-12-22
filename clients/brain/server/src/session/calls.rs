@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::Session;
-use super::planning::{How, Wanted, What};
+use super::planning::{How, Wanted};
 use super::refusal::BUSY;
 use super::wire::Label;
 use super::workplace::Workplace;
@@ -115,11 +115,8 @@ impl Session {
                     model: allowed(egress::Job::Planner, provider)?,
                     decider: allowed(egress::Job::Decider, decider)?,
                 };
-                let what = What::New {
-                    title: text,
-                    origin: Origin::Model,
-                };
-                let started = self.planning.start(Wanted { what, how });
+                let wanted = Wanted::new(text, Origin::Model);
+                let started = self.planning.start(Wanted { how, ..wanted });
                 let task = started.map_err(|refusal| refusal.to_string())?.task;
                 json!(place.board.report(task))
             }

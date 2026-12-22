@@ -8,12 +8,17 @@ use std::path::{Path, PathBuf};
 use rustix::process::getuid;
 use tokio::net::{UnixListener, UnixStream};
 
+use super::FOLDER;
+
 const PRIVATE: u32 = 0o700;
 const OTHERS: u32 = 0o077;
 const OTHERS_WRITE: u32 = 0o022;
 
 pub struct Door {
     listener: UnixListener,
+    path: PathBuf,
+    /// Tells its socket from one that another brain put there later.
+    inode: u64,
 }
 
 impl Door {
@@ -26,7 +31,9 @@ impl Door {
             fs::remove_file(&path)?;
         }
         Ok(Door {
-            listener: UnixListener::bind(path)?,
+            listener: UnixListener::bind(&path)?,
+            inode: fs::symlink_metadata(&path)?.ino(),
+            path,
         })
     }
 
@@ -40,13 +47,21 @@ impl Door {
     }
 }
 
+impl Drop for Door {
+    fn drop(&mut self) {
+        if fs::symlink_metadata(&self.path).is_ok_and(|file| file.ino() == self.inode) {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
 pub async fn knock(home: &Path, port: u16) -> Option<(UnixStream, Option<String>)> {
     let stream = UnixStream::connect(path(home, port)).await.ok()?;
     Some((stream, None))
 }
 
 fn path(home: &Path, port: u16) -> PathBuf {
-    home.join(".freefall").join(format!("control-{port}.sock"))
+    home.join(FOLDER).join(format!("control-{port}.sock"))
 }
 
 fn make_private(folder: &Path) -> io::Result<()> {
@@ -94,10 +109,22 @@ mod tests {
     #[tokio::test]
     async fn what_a_killed_brain_left_behind_is_replaced() {
         let home = tempfile::tempdir().unwrap();
-        drop(Door::open(home.path(), 1).await.unwrap());
+        make_private(&home.path().join(FOLDER)).unwrap();
+        drop(UnixListener::bind(path(home.path(), 1)).unwrap());
         assert!(path(home.path(), 1).exists());
         assert!(knock(home.path(), 1).await.is_none());
         let _door = Door::open(home.path(), 1).await.unwrap();
+        assert!(knock(home.path(), 1).await.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_brain_takes_its_own_socket_away_and_no_other() {
+        let home = tempfile::tempdir().unwrap();
+        let open = async || Door::open(home.path(), 1).await.unwrap();
+        drop(open().await);
+        assert!(!path(home.path(), 1).exists());
+        let (old, _new) = (open().await, open().await);
+        drop(old);
         assert!(knock(home.path(), 1).await.is_some());
     }
 }

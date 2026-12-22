@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# A session and a screen for the tests of the crates that build on Live.
+testing = []
+
 [dependencies]
 freefall-gate.workspace = true
 freefall-kernel.workspace = true

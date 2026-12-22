@@ -3,12 +3,17 @@
 use freefall_kernel::Platform;
 
 pub fn instructions(platform: Platform) -> String {
+    for_computer(INSTRUCTIONS, platform)
+}
+
+/// A text with the user's `COMPUTER` and its `COMMAND` key by their names.
+pub fn for_computer(text: &str, platform: Platform) -> String {
     let (computer, command) = match platform {
         Platform::Windows => ("Windows PC", "ctrl"),
         Platform::Linux => ("Linux PC", "ctrl"),
         Platform::Macos => ("Mac", "cmd"),
     };
-    INSTRUCTIONS.replace("COMPUTER", computer).replace("COMMAND", command)
+    text.replace("COMPUTER", computer).replace("COMMAND", command)
 }
 
 const INSTRUCTIONS: &str = r#"You are Freefall, a voice and screen assistant on the user's COMPUTER. The user speaks through an open microphone; their words are transcribed on their computer and reach you as text. You act on their computer by writing tool lines.

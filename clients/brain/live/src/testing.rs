@@ -1,4 +1,4 @@
-//! What the tests of this crate share: a 320x240 screen, what is on it, and
+//! What the tests of Live share: a 320x240 screen, what is on it, and
 //! a session that notes what Live asks of it.
 
 use std::cell::{Cell, RefCell};
@@ -6,20 +6,18 @@ use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use freefall_kernel::testing::ScriptedModel;
-use freefall_kernel::{Frame, FrameRing, SessionClock};
+use freefall_kernel::{Frame, FrameRing};
 use freefall_picture::Picture;
 use freefall_planner::{Ended, FrameHold, How};
 use freefall_protocol::brain::AxElement;
 use futures_util::future::{LocalBoxFuture, ready};
 use serde_json::{Value, json};
-use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::sleep;
 
 use crate::desk::{ActingTurn, Delegated, Desk, News};
 use crate::eyes::Eyes;
 use crate::finder::Finder;
-use crate::mind::Mind;
 use crate::targets::Targets;
 use crate::tools::Tools;
 
@@ -107,10 +105,11 @@ impl World {
     pub fn tools(&self, notes: UnboundedSender<String>) -> Tools {
         Tools::new(self.desk.clone(), Targets::new(self.finder()), notes)
     }
+}
 
-    pub fn mind(&self, model: &Rc<ScriptedModel>) -> Mind {
-        let tools = self.tools(unbounded_channel().0);
-        Mind::new(Box::new(model.clone()), tools, self.eyes(), SessionClock::start())
+impl Default for World {
+    fn default() -> World {
+        World::new()
     }
 }
 
@@ -177,9 +176,14 @@ impl Desk for FakeDesk {
         json!(*self.tasks.borrow())
     }
 
+    /// Like a session, it waits until whoever acts has let go.
     fn stop(&self) -> LocalBoxFuture<'_, ()> {
         self.stops.set(self.stops.get() + 1);
-        Box::pin(ready(()))
+        Box::pin(async {
+            while self.is_acting() {
+                sleep(Duration::from_millis(1)).await;
+            }
+        })
     }
 }
 

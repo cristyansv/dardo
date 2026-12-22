@@ -23,7 +23,7 @@ use super::hands::INK;
 use super::planning::{Planning, Wanted};
 use super::wire::Label;
 use super::workplace::Workplace;
-use crate::services::Call;
+use crate::services::{Call, LiveParts};
 
 const MAX_PROBLEM: usize = 300;
 /// Of what the user said, in characters. They see the end of it.
@@ -42,11 +42,12 @@ enum State {
     #[default]
     Off,
     /// The user talks already. The conversation begins with what they said.
-    Starting {
-        heard: Vec<Samples>,
-        _start: Job<()>,
+    Starting { heard: Vec<Samples>, _start: Job<()> },
+    On {
+        call: Box<dyn Call>,
+        /// Notices when the other side hangs up.
+        _end: Job<()>,
     },
-    On(Box<dyn Call>),
 }
 
 impl LiveMode {
@@ -58,8 +59,9 @@ impl LiveMode {
         }
     }
 
-    /// Turn it on, with the model the user picked in the app.
-    pub fn start(self: &Rc<Self>, picked: Option<String>) {
+    /// Turn it on, with the model the user picked in the app. `speak`: the app
+    /// plays the model's voice.
+    pub fn start(self: &Rc<Self>, picked: Option<String>, speak: bool) {
         if !matches!(*self.state.borrow(), State::Off) {
             return;
         }
@@ -75,7 +77,14 @@ impl LiveMode {
         let this = self.clone();
         let start = Job::spawn(async move {
             let place = &this.place;
-            match place.services.live(&spec, this.finder(&spec), place.clock).await {
+            let parts = LiveParts {
+                finder: this.finder(&spec),
+                clock: place.clock,
+                platform: place.terms.platform,
+                speak,
+                owner: place.terms.owner,
+            };
+            match place.services.live(&spec, parts).await {
                 Ok(call) => this.started(&spec, call),
                 Err(why) => this.failed(&spec, &why),
             }
@@ -122,14 +131,19 @@ impl LiveMode {
         }
     }
 
-    fn started(&self, spec: &str, call: Box<dyn Call>) {
+    fn started(self: &Rc<Self>, spec: &str, call: Box<dyn Call>) {
         if let State::Starting { heard, .. } = self.state.take() {
             heard.into_iter().for_each(|samples| call.hear(samples));
         }
-        self.state.replace(State::On(call));
+        let provider = redact(call.provider().unwrap_or(spec));
+        let fps = call.fps();
+        let (this, ended, with) = (self.clone(), call.ended(), provider.clone());
+        let end = Job::spawn(async move { this.failed(&with, &ended.await) });
+        self.state.replace(State::On { call, _end: end });
         self.tell(LiveState {
             on: true,
-            provider: Some(redact(spec)),
+            provider: Some(provider),
+            fps,
             audio_rate: Some(RATE),
             ..LiveState::default()
         });
@@ -142,7 +156,7 @@ impl LiveMode {
     fn failed(&self, spec: &str, why: &str) {
         self.state.take();
         let (spec, why) = (redact(spec), squash(&redact(why)));
-        crate::log(&format!("Live did not start ({spec}): {why}"));
+        crate::log(&format!("Live is off ({spec}): {why}"));
         self.tell(LiveState {
             provider: Some(spec),
             error: Some(prefix(&why, MAX_PROBLEM).into()),
@@ -159,7 +173,7 @@ impl LiveMode {
 
     /// The user stopped everything. The conversation goes on after that.
     pub fn halt(&self) {
-        if let State::On(call) = &*self.state.borrow() {
+        if let State::On { call, .. } = &*self.state.borrow() {
             call.stop();
         }
     }
@@ -169,7 +183,7 @@ impl LiveMode {
         match &mut *self.state.borrow_mut() {
             State::Off => return false,
             State::Starting { heard, .. } => heard.push(samples.clone()),
-            State::On(call) => call.hear(samples.clone()),
+            State::On { call, .. } => call.hear(samples.clone()),
         }
         true
     }
@@ -208,14 +222,20 @@ impl Desk for LiveDesk {
                 };
                 wire.tell(ev::LIVE_ACTIVITY, &activity);
             }
-            News::Heard { words, complete } => {
-                let said = LiveTranscript {
-                    role: Speaker::User,
-                    text: suffix(&words, len(&words).saturating_sub(MAX_WORDS)).into(),
-                    is_final: Some(complete),
-                };
-                wire.tell(ev::LIVE_TRANSCRIPT, &said);
+            News::Heard { words, complete } => wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::User, &words, complete)),
+            News::Answers { words, complete } => {
+                wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::Agent, &words, complete));
             }
+            News::Voice(sound) => wire.play(&sound),
+            News::Hush => {
+                let activity = LiveActivity {
+                    who: Speaker::Agent,
+                    active: false,
+                    interrupted: Some(true),
+                };
+                wire.tell(ev::LIVE_ACTIVITY, &activity);
+            }
+            News::Problem(why) => crate::log(&format!("Live: {}", squash(&redact(&why)))),
             News::Says(text) => wire.tell(ev::SAY, &Say { text }),
             News::Found(at) => wire.tell(ev::INK_DRAW, &circle(at)),
         }
@@ -265,6 +285,14 @@ impl Desk for LiveDesk {
 
     fn stop(&self) -> LocalBoxFuture<'_, ()> {
         Box::pin(self.place.halt("the user said stop"))
+    }
+}
+
+fn said(role: Speaker, words: &str, complete: bool) -> LiveTranscript {
+    LiveTranscript {
+        role,
+        text: suffix(words, len(words).saturating_sub(MAX_WORDS)).into(),
+        is_final: Some(complete),
     }
 }
 
@@ -340,7 +368,7 @@ mod tests {
 
     /// Turned on, and what the model may use.
     async fn desk(world: &World, live: &Rc<LiveMode>) -> Rc<dyn Desk> {
-        live.start(None);
+        live.start(None, false);
         sleep(Duration::from_secs(1)).await;
         let finder = world.services.finder.borrow();
         finder.as_ref().unwrap().desk.clone()
@@ -355,8 +383,8 @@ mod tests {
         let (world, live) = world(json!({}), config());
         world.services.call.starts_in.set(Duration::from_secs(1));
         assert!(!live.hear(&sound(1)));
-        live.start(Some("gemini-live:x".into()));
-        live.start(None);
+        live.start(Some("gemini-live:x".into()), false);
+        live.start(None, false);
         assert!(live.hear(&sound(2)) && live.hear(&sound(3)));
         sleep(Duration::from_secs(2)).await;
         assert!(live.hear(&sound(4)));
@@ -374,10 +402,35 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
+    async fn the_other_side_can_hang_up() {
+        let (world, live) = world(json!({}), config());
+        let (hang_up, why) = tokio::sync::oneshot::channel();
+        world.services.call.hangs_up.replace(Some(why));
+        live.start(None, true);
+        sleep(Duration::from_secs(1)).await;
+        assert!(live.hear(&sound(1)));
+        hang_up.send("the quota is used up".into()).unwrap();
+        sleep(Duration::from_millis(1)).await;
+        assert!(!live.hear(&sound(1)));
+        assert_eq!(world.services.call.ended.get(), 1);
+        let other = "gemini-live:other";
+        assert_eq!(
+            world.app.heard("live.state"),
+            [
+                json!({"on": true, "provider": other, "fps": 1.0, "audio_rate": 24000}),
+                json!({"on": false, "provider": other, "error": "the quota is used up"}),
+            ]
+        );
+        live.start(None, false);
+        sleep(Duration::from_secs(1)).await;
+        assert!(live.hear(&sound(1)));
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
     async fn turned_off_before_it_was_on() {
         let (world, live) = world(json!({}), config());
         world.services.call.starts_in.set(Duration::from_secs(1));
-        live.start(None);
+        live.start(None, false);
         sleep(Duration::from_millis(1)).await;
         live.stop();
         sleep(Duration::from_secs(2)).await;
@@ -390,7 +443,7 @@ mod tests {
         let (world, live) = world(json!({}), config());
         let error = format!("no\n key=sk-{} {}", "a".repeat(40), "x".repeat(400));
         world.services.call.fails.replace(Some(error));
-        live.start(None);
+        live.start(None, false);
         sleep(Duration::from_secs(1)).await;
         let told = &world.app.heard("live.state")[0];
         let why = told["error"].as_str().unwrap();
@@ -399,7 +452,7 @@ mod tests {
             "{why}"
         );
         assert_eq!((&told["on"], &told["provider"]), (&json!(false), &json!(CLAUDE)));
-        live.start(None);
+        live.start(None, false);
         sleep(Duration::from_secs(1)).await;
         assert!(live.hear(&sound(1)));
     }
@@ -422,7 +475,7 @@ mod tests {
             (config(), Some(gemini), ""),
         ] {
             let (world, live) = world(json!({}), config);
-            live.start(picked.map(Into::into));
+            live.start(picked.map(Into::into), false);
             sleep(Duration::from_secs(1)).await;
             let state = &world.app.heard("live.state")[0];
             assert_eq!(state["error"].as_str().unwrap_or_default(), error, "{picked:?}");
@@ -437,7 +490,7 @@ mod tests {
         let world = World::for_guest(json!({}), settings);
         let live = world.session.live.clone();
         for picked in [Some("openai-realtime:x".into()), None] {
-            live.start(picked);
+            live.start(picked, false);
             sleep(Duration::from_secs(1)).await;
         }
         let states = world.app.heard("live.state");
@@ -485,6 +538,30 @@ mod tests {
             "shape": "circle", "params": {"x": 86, "y": 36, "w": 28, "h": 28}, "color": INK, "ttl_ms": 900,
         });
         assert_eq!(app.heard("ink.draw"), [circle]);
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn the_app_plays_the_models_voice() {
+        let (world, live) = world(json!({}), config());
+        let desk = desk(&world, &live).await;
+        for sound in [b"ab", b"cd"] {
+            desk.tell(News::Voice(sound.into()));
+        }
+        for complete in [false, true] {
+            let words = "On it.".into();
+            desk.tell(News::Answers { words, complete });
+        }
+        desk.tell(News::Hush);
+        desk.tell(News::Problem("no quota".into()));
+        sleep(Duration::from_millis(1)).await;
+        let app = &world.app;
+        assert_eq!(app.heard("VoiceOut"), [json!([1, [97, 98]]), json!([2, [99, 100]])]);
+        assert_eq!(
+            app.heard("live.transcript"),
+            [false, true].map(|last| json!({"role": "agent", "text": "On it.", "final": last}))
+        );
+        let hush = json!({"who": "agent", "active": false, "interrupted": true});
+        assert_eq!(app.heard("live.activity"), [hush]);
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

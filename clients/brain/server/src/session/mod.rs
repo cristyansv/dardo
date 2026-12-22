@@ -6,6 +6,7 @@ mod client;
 mod floor;
 mod hands;
 mod insert;
+mod instant;
 mod live;
 mod memory;
 mod planning;
@@ -28,7 +29,7 @@ use std::rc::Rc;
 
 use freefall_kernel::{Config, SessionClock};
 use freefall_planner::Ids;
-use freefall_protocol::brain::{ClientEvent, ClientState, Incoming, InputTextAppend, SessionCreate, TaskId};
+use freefall_protocol::brain::{ClientEvent, ClientState, Incoming, InputTextAppend, LiveStart, SessionCreate, TaskId};
 use freefall_protocol::media::{self, MediaKind};
 use freefall_protocol::owner::random_hex;
 use freefall_protocol::{Mode, NackScope, Origin, SessionCreated, ev};
@@ -38,12 +39,13 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use self::board::Ending;
 use self::live::LiveMode;
-use self::planning::{How, Planning, Wanted, What};
+use self::planning::{Planning, Wanted};
 use self::refusal::Refusal;
 use self::talk::Talk;
 use self::terms::Terms;
 use self::wire::Wire;
 use self::workplace::Workplace;
+use crate::connection::Message;
 use crate::services::Services;
 
 /// What the sessions of a brain share.
@@ -75,7 +77,7 @@ pub enum Wish {
     Rerun(TaskId),
     Close(TaskId, Ending),
     Insert(String),
-    StartLive(Option<String>),
+    StartLive(LiveStart),
     StopLive,
 }
 
@@ -86,7 +88,7 @@ impl Session {
         asked: SessionCreate,
         proof: Option<String>,
         shared: &Shared,
-        out: UnboundedSender<String>,
+        out: UnboundedSender<Message>,
     ) -> Result<(Session, UnboundedReceiver<Wish>), String> {
         let config = shared.config.clone();
         let terms = Terms::agree(asked, proof.is_some(), &config)?;
@@ -194,7 +196,7 @@ impl Session {
             // others.
             ClientEvent::AxElements(table) if place.terms.target_app.is_some() => place.screen.list(&table)?,
             ClientEvent::AxElements(_) => return Err("element tables need a client with a target app".into()),
-            ClientEvent::InputAudioEnd(_) => self.talk.end(),
+            ClientEvent::InputAudioEnd(end) => self.talk.end(end.pointer),
             ClientEvent::SessionCreate(_) => return Err("this is a session already".into()),
             ClientEvent::RoutinesSet(_) => return Err("routines unavailable".into()),
             ClientEvent::InputTextAppend(text) => self.wish(Wish::Text(text)),
@@ -204,7 +206,7 @@ impl Session {
             ClientEvent::TaskDismiss(task) => self.wish(Wish::Close(task.task_id, Ending::Stopped)),
             ClientEvent::TaskFinish(task) => self.wish(Wish::Close(task.task_id, Ending::Done)),
             ClientEvent::AnswerInsert(answer) => self.wish(Wish::Insert(answer.text)),
-            ClientEvent::LiveStart(live) => self.wish(Wish::StartLive(live.provider)),
+            ClientEvent::LiveStart(live) => self.wish(Wish::StartLive(live)),
             ClientEvent::LiveStop => self.wish(Wish::StopLive),
         }
         Ok(())
@@ -243,9 +245,7 @@ impl Session {
                 if self.place.floor.is_busy() {
                     self.stop().await;
                 }
-                let what = What::Again(task);
-                let how = How::default();
-                self.planning.start(Wanted { what, how })?;
+                self.planning.start(Wanted::again(task))?;
             }
             Wish::Close(task, how) => {
                 let task = self.find(&task)?;
@@ -255,9 +255,9 @@ impl Session {
                 self.place.board.close(task, how);
             }
             Wish::Insert(answer) => return insert::insert(&self.place, &answer),
-            Wish::StartLive(model) => {
+            Wish::StartLive(live) => {
                 self.talk.forget();
-                self.live.start(model);
+                self.live.start(live.provider, live.speak == Some(true));
             }
             Wish::StopLive => self.live.stop(),
         }
@@ -295,12 +295,16 @@ impl Session {
             self.place.error(talk::CODE, NOTHING);
         } else if is_stop(&words) {
             self.stop().await;
-        } else if let Err(refusal) = self.planning.start(Wanted::new(words, Origin::User)) {
-            let Refusal::Bad(why) = refusal else {
-                return Err(refusal);
-            };
-            crate::log(&format!("push to talk: {NOT_STARTED} {why}"));
-            self.place.error(talk::CODE, NOT_STARTED);
+        } else {
+            let pointer = self.talk.pointed();
+            let wanted = Wanted::new(words, Origin::User);
+            match self.planning.start(Wanted { pointer, ..wanted }) {
+                Err(Refusal::Bad(why)) => {
+                    crate::log(&format!("push to talk: {NOT_STARTED} {why}"));
+                    self.place.error(talk::CODE, NOT_STARTED);
+                }
+                started => return started.map(drop),
+            }
         }
         Ok(())
     }

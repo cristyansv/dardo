@@ -11,6 +11,8 @@ use freefall_protocol::owner::random_hex;
 use serde::{Deserialize, Serialize};
 use tokio::net::{TcpListener, TcpStream};
 
+use super::FOLDER;
+
 #[derive(Serialize, Deserialize)]
 struct Endpoint {
     port: u16,
@@ -65,7 +67,7 @@ pub async fn knock(home: &Path, port: u16) -> Option<(TcpStream, Option<String>)
 }
 
 fn path(home: &Path, port: u16) -> PathBuf {
-    home.join(".freefall").join(format!("control-{port}.json"))
+    home.join(FOLDER).join(format!("control-{port}.json"))
 }
 
 #[cfg(test)]

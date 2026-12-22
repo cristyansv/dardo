@@ -177,20 +177,21 @@ mod tests {
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
     use super::*;
+    use crate::connection::Message;
+    use crate::session::testing::event;
 
-    fn board() -> (Board, UnboundedReceiver<String>) {
+    fn board() -> (Board, UnboundedReceiver<Message>) {
         let (out, app) = unbounded_channel();
         let wire = Rc::new(Wire::new("s".into(), SessionClock::start(), out));
         (Board::new(Ids::default(), wire), app)
     }
 
     /// What the app heard: number, state, notes.
-    fn heard(app: &mut UnboundedReceiver<String>) -> Vec<(u64, String, usize)> {
+    fn heard(app: &mut UnboundedReceiver<Message>) -> Vec<(u64, String, usize)> {
         let mut updates = vec![];
-        while let Ok(text) = app.try_recv() {
-            let event: Value = serde_json::from_str(&text).unwrap();
-            assert_eq!(event["type"], "task.updated");
-            let task = &event["data"];
+        while let Ok(message) = app.try_recv() {
+            let (kind, task) = event(message);
+            assert_eq!(kind, "task.updated");
             let notes = task["notes"].as_array().unwrap().len();
             updates.push((
                 task["task_id"].as_u64().unwrap(),
@@ -277,8 +278,8 @@ mod tests {
         };
         board.end(id, Ending::Done, Some(routine));
         board.publish();
-        let first: Value = serde_json::from_str(&app.try_recv().unwrap()).unwrap();
-        assert_eq!(first["data"]["routine"]["target"], "Notes");
+        let (_, first) = event(app.try_recv().unwrap());
+        assert_eq!(first["routine"]["target"], "Notes");
         let rest = heard(&mut app);
         assert!(rest.len() <= 1, "{rest:?}");
     }

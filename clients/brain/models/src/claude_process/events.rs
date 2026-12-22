@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::anthropic::{self, Said};
 
-const SIGN_IN_HINT: &str = "Run `claude` once in Terminal and sign in with your Claude account.";
+pub const SIGN_IN_HINT: &str = "Run `claude` once in Terminal and sign in with your Claude account.";
 /// Words of a message about a missing sign-in.
 const SIGN_IN_WORDS: [&str; 6] = ["login", "logged in", "log in", "sign in", "signed in", "auth"];
 const MAX_ERROR: usize = 300;

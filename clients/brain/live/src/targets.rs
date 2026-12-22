@@ -4,7 +4,8 @@ use std::cell::RefCell;
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use freefall_lines::verb_of;
+use freefall_lines::commands::POINTER;
+use freefall_lines::{Command, Parsed, parse_line, verb_of};
 use regex::{Captures, Regex};
 
 use crate::finder::{Finder, Found};
@@ -13,6 +14,9 @@ use crate::finder::{Finder, Found};
 const PATIENCE: Duration = Duration::from_millis(1500);
 /// A question about what is there now.
 const GLANCE: Duration = Duration::from_millis(600);
+
+/// Pixels this close to something that was found mean it, to each side.
+const CLOSE: u64 = 16;
 
 /// The words after these are for an app or for the user: an @ there is an @.
 const TEXT_VERBS: [&str; 7] = ["type", "say", "done", "note", "task", "open", "answer"];
@@ -26,6 +30,7 @@ pub struct Targets {
     finder: Finder,
     /// `t1` is the first one.
     found: RefCell<Vec<Found>>,
+    by_name: bool,
 }
 
 impl Targets {
@@ -33,6 +38,16 @@ impl Targets {
         Targets {
             finder,
             found: RefCell::default(),
+            by_name: false,
+        }
+    }
+
+    /// For a model that cannot tell where in a screenshot something is: its
+    /// pixels are refused, unless something was found there.
+    pub fn by_name(finder: Finder) -> Targets {
+        Targets {
+            by_name: true,
+            ..Targets::new(finder)
         }
     }
 
@@ -62,7 +77,25 @@ impl Targets {
                 rest = whole.end();
             }
         }
-        Ok(placed + &line[rest..])
+        let line = placed + &line[rest..];
+        if self.by_name && self.guesses(&line) {
+            return Err(format!(
+                "{line:?}: use @\"description\" or a find ref, not raw coordinates"
+            ));
+        }
+        Ok(line)
+    }
+
+    /// The line sends the pointer where nothing was found.
+    fn guesses(&self, line: &str) -> bool {
+        let Some(line) = read_line(line).filter(|line| POINTER.contains(&&*line.verb)) else {
+            return false;
+        };
+        let known = |(x, y): (i64, i64)| {
+            let is_close = |found: &Found| found.at.0.abs_diff(x) <= CLOSE && found.at.1.abs_diff(y) <= CLOSE;
+            self.found.borrow().iter().any(is_close)
+        };
+        ends(&line).any(|at| !known(at))
     }
 
     async fn place(&self, target: &Captures<'_>) -> Result<(i64, i64), String> {
@@ -87,6 +120,18 @@ impl Targets {
         let at = found.at;
         self.remember(found);
         Ok(at)
+    }
+}
+
+/// Where a line points, from one end to the other.
+pub fn ends(line: &Command) -> impl Iterator<Item = (i64, i64)> + use<> {
+    [line.point(), line.end_point()].into_iter().flatten()
+}
+
+pub fn read_line(line: &str) -> Option<Command> {
+    match parse_line(line, None, None, 0, None, false)? {
+        Parsed::Command(line) => Some(line),
+        Parsed::Rejected(_) => None,
     }
 }
 
@@ -144,6 +189,40 @@ mod tests {
             targets.put_in("point @t1 \"Press here, not @t2\"").await.as_deref(),
             Ok("point 1200 568 \"Press here, not @t2\"")
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_model_that_guesses_pixels_points_only_at_what_was_found() {
+        let Targets { finder, .. } = targets();
+        let targets = Targets::by_name(finder);
+        let guess = |line: &str| {
+            Err(format!(
+                "{line:?}: use @\"description\" or a find ref, not raw coordinates"
+            ))
+        };
+        assert_eq!(targets.put_in("click 1036 568").await, guess("click 1036 568"));
+        targets.find("search field").await.unwrap();
+        for line in ["click 1036 568", "click 1052 552", "scroll 1036 568 0 5"] {
+            assert_eq!(targets.put_in(line).await.as_deref(), Ok(line));
+        }
+        for line in [
+            "double 1053 568",
+            "move 1036 551",
+            "drag 1036 568 1200 568",
+            "drag 1 2 1036 568",
+        ] {
+            assert_eq!(targets.put_in(line).await, guess(line));
+        }
+        // Both ends count, however each of them is written.
+        assert_eq!(targets.put_in("drag @t1 300 300").await, guess("drag 1036 568 300 300"));
+        assert_eq!(
+            targets.put_in("drag @t1 @\"Go\"").await.as_deref(),
+            Ok("drag 1036 568 1200 568")
+        );
+        // What points at nothing, or only shows, is no guess that can go wrong.
+        for line in ["press enter", "wait 300", "type \"click 1 2\"", "circle 300 300 30"] {
+            assert_eq!(targets.put_in(line).await.as_deref(), Ok(line));
+        }
     }
 
     #[tokio::test(start_paused = true)]

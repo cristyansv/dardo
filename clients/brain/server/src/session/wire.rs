@@ -4,9 +4,12 @@ use std::cell::Cell;
 
 use freefall_kernel::SessionClock;
 use freefall_protocol::brain::encode_brain;
+use freefall_protocol::media::{MediaKind, encode};
 use freefall_protocol::{ErrorEvent, LabelUpdated, ev};
 use serde::Serialize;
 use tokio::sync::mpsc::UnboundedSender;
+
+use crate::connection::Message;
 
 /// What the agent is doing, in the app's words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,18 +37,20 @@ impl Label {
 pub struct Wire {
     session: String,
     clock: SessionClock,
-    out: UnboundedSender<String>,
+    out: UnboundedSender<Message>,
     sent: Cell<u64>,
+    played: Cell<u32>,
     label: Cell<Label>,
 }
 
 impl Wire {
-    pub fn new(session: String, clock: SessionClock, out: UnboundedSender<String>) -> Wire {
+    pub fn new(session: String, clock: SessionClock, out: UnboundedSender<Message>) -> Wire {
         Wire {
             session,
             clock,
             out,
             sent: Cell::new(0),
+            played: Cell::new(0),
             label: Cell::new(Label::Listening),
         }
     }
@@ -60,7 +65,15 @@ impl Wire {
         let text = encode_brain(event, &format!("evt_{n}"), &self.session, self.clock.now(), data)
             .expect("the brain sends its own events");
         // Nobody listens once the app is gone, and the session ends with it.
-        let _ = self.out.send(text);
+        let _ = self.out.send(Message::Text(text));
+    }
+
+    /// A piece of the model's voice.
+    pub fn play(&self, sound: &[u8]) {
+        let n = self.played.get() + 1;
+        self.played.set(n);
+        let media = encode(MediaKind::VoiceOut, self.clock.now(), n, sound);
+        let _ = self.out.send(Message::Media(media));
     }
 
     pub fn error(&self, code: &str, message: impl Into<String>) {
@@ -110,7 +123,7 @@ mod tests {
         wire.tell(ev::SAY, &Say { text: "hi".into() });
         wire.error("audio", "No speech heard");
         let mut heard = vec![];
-        while let Ok(text) = app.try_recv() {
+        while let Ok(Message::Text(text)) = app.try_recv() {
             let event: Value = serde_json::from_str(&text).unwrap();
             assert_eq!(event["session"], "s_1");
             heard.push((event["id"].clone(), event["type"].clone(), event["data"].clone()));

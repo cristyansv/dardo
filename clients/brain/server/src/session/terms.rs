@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use freefall_kernel::{Config, Platform};
 use freefall_protocol::Mode;
-use freefall_protocol::brain::{Capture, SessionCreate};
+use freefall_protocol::brain::{Capture, Display, SessionCreate};
 use freefall_pycompat::text::is_printable;
 
 const MAX_APP_NAME: usize = 256;
@@ -22,8 +22,7 @@ pub struct Terms {
     pub confirmations: bool,
     /// The user's notes about an app may go to the model.
     pub app_notes: bool,
-    /// The display of a frame that names none.
-    pub display: u32,
+    pub displays: Vec<Display>,
     capabilities: HashSet<String>,
     modes: Vec<Mode>,
     drive_allowed: bool,
@@ -55,7 +54,7 @@ impl Terms {
                 _ => config.confirmations,
             },
             app_notes: config.app_notes && asked.app_notes != Some(false),
-            display: asked.displays.iter().flatten().next().map_or(0, |d| d.id),
+            displays: asked.displays.unwrap_or_default(),
             capabilities: asked.capabilities.into_iter().flatten().collect(),
             modes: asked.modes,
             drive_allowed: owner || config.drive_allowed,
@@ -70,6 +69,11 @@ impl Terms {
     /// The app can do this: `draw`, `ax.query`...
     pub fn can(&self, what: &str) -> bool {
         self.capabilities.contains(what)
+    }
+
+    /// The one of a frame that names none.
+    pub fn first_display(&self) -> u32 {
+        self.displays.first().map_or(0, |display| display.id)
     }
 
     pub fn mode(&self) -> Mode {
@@ -216,6 +220,6 @@ mod tests {
         let display = |id| json!({"id": id, "width_pt": 100, "height_pt": 50, "scale": 2, "origin": [0, 0]});
         let terms = terms(json!({"capabilities": ["draw"], "displays": [display(7), display(8)]}));
         assert!(terms.can("draw") && !terms.can("ax.query"));
-        assert_eq!(terms.display, 7);
+        assert_eq!(terms.first_display(), 7);
     }
 }

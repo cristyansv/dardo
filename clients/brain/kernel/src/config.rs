@@ -15,8 +15,8 @@ use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
 use url::Url;
 
-use crate::egress;
 use crate::model::Space;
+use crate::{egress, language};
 
 /// The environment as the brain found it at start.
 #[derive(Clone, Default)]
@@ -397,6 +397,13 @@ impl Config {
             config.meet_app_provider(app);
         }
         config.check()?;
+        config.stt_language = language::normalize(&config.stt_language).map_err(ConfigError::new)?;
+        // No shell reads what is written in a file.
+        for folder in [&mut config.data_dir, &mut config.runs_dir] {
+            if let Ok(rest) = folder.strip_prefix("~") {
+                *folder = config.env.home().join(rest);
+            }
+        }
         config.kept_local = egress::keep_local(&mut config);
         Ok(config)
     }
@@ -804,6 +811,27 @@ mod tests {
             c.named.iter().collect::<Vec<_>>(),
             ["live_silence_ms", "max_seconds", "max_tokens", "max_turns"]
         );
+    }
+
+    #[test]
+    fn a_folder_of_the_settings_may_begin_at_home() {
+        let home = Home::new("folders");
+        home.user_file("data_dir = \"~/data\"\nruns_dir = \"~/data/runs\"");
+        let c = home.load(&[], "", None).unwrap();
+        assert_eq!(
+            (c.data_dir, c.runs_dir),
+            (home.0.join("data"), home.0.join("data/runs"))
+        );
+        let c = home.load(&[("FREEFALL_DATA_DIR", "data/~")], "", None).unwrap();
+        assert_eq!(c.data_dir, Path::new("data/~"));
+    }
+
+    #[test]
+    fn the_spoken_language_is_a_code() {
+        let home = Home::new("language");
+        let spoken = |code: &str| home.load(&[("FREEFALL_STT_LANGUAGE", code)], "", None);
+        assert_eq!(spoken("pt-BR").unwrap().stt_language, "pt");
+        assert!(spoken("klingon").unwrap_err().to_string().contains("ISO 639-1"));
     }
 
     #[test]

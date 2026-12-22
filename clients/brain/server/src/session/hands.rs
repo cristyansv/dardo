@@ -6,6 +6,7 @@ use std::rc::Rc;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use freefall_gate::{Action, Ask, Confirm, Verdict};
+use freefall_instant::Scrolled;
 use freefall_kernel::{Frame, SessionClock};
 use freefall_lines::Command;
 use freefall_lines::commands::is_coord_verb;
@@ -83,7 +84,7 @@ impl RunHands {
         Some(Target {
             x: x as f64,
             y: y as f64,
-            display: Some(display.unwrap_or(self.terms.display)),
+            display: Some(display.unwrap_or(self.terms.first_display())),
         })
     }
 
@@ -150,6 +151,10 @@ impl Hands for RunHands {
             let result = done.await;
             self.note_focus(cmd, id);
             let result = result?;
+            if cmd.verb == "scroll" {
+                let (at, dx, dy) = (self.clock.now(), cmd.int("dx"), cmd.int("dy"));
+                self.client.last_scroll.set(Some(Scrolled { at, dx, dy }));
+            }
             if cmd.verb == "copy" && self.mode != Mode::DryRun && !self.told_clipboard.replace(true) {
                 self.say(CLIPBOARD_NOTICE);
             }
@@ -233,6 +238,8 @@ fn opened(result: &CommandResult) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use freefall_kernel::Config;
+    use std::iter;
+
     use freefall_lines::elements::parse_table;
     use freefall_lines::{Elements, Parsed, parse_line};
     use futures_util::FutureExt;
@@ -240,12 +247,14 @@ mod tests {
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
     use super::*;
+    use crate::connection::Message;
+    use crate::session::testing::event;
     use crate::session::wire::Wire;
 
     struct World {
         hands: RunHands,
         client: Rc<Client>,
-        app: UnboundedReceiver<String>,
+        app: UnboundedReceiver<Message>,
         frame: Rc<Frame>,
     }
 
@@ -289,12 +298,7 @@ mod tests {
         }
 
         fn heard(&mut self) -> Vec<(String, Value)> {
-            let mut events = vec![];
-            while let Ok(text) = self.app.try_recv() {
-                let mut event: Value = serde_json::from_str(&text).unwrap();
-                events.push((event["type"].as_str().unwrap().to_owned(), event["data"].take()));
-            }
-            events
+            iter::from_fn(|| self.app.try_recv().ok()).map(event).collect()
         }
 
         fn heard_of(&mut self, event: &str) -> Vec<Value> {

@@ -9,10 +9,11 @@ use std::time::Duration;
 
 use freefall_kernel::speech::Samples;
 use freefall_kernel::testing::{ScriptedDecider, ScriptedModel, ScriptedRecognizer};
-use freefall_kernel::{Config, Decider, Job, Model, Recognizer, SessionClock};
+use freefall_kernel::{Config, Decider, Job, Model, Recognizer};
 use freefall_live::Finder;
 use freefall_picture::Picture;
 use freefall_planner::{AppNotes, Ids, Journal};
+use freefall_protocol::media::decode;
 use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -21,7 +22,8 @@ use tokio::time::sleep;
 
 use super::workplace::Workplace;
 use super::{Session, Shared};
-use crate::services::{Call, Services};
+use crate::connection::Message;
+use crate::services::{Call, LiveParts, Services};
 
 pub const WIDTH: usize = 128;
 pub const HEIGHT: usize = 96;
@@ -76,13 +78,8 @@ impl Services for FakeServices {
         self.speech.clone()
     }
 
-    fn live<'a>(
-        &'a self,
-        _: &'a str,
-        finder: Finder,
-        _: SessionClock,
-    ) -> LocalBoxFuture<'a, Result<Box<dyn Call>, String>> {
-        self.finder.replace(Some(finder));
+    fn live<'a>(&'a self, _: &'a str, parts: LiveParts) -> LocalBoxFuture<'a, Result<Box<dyn Call>, String>> {
+        self.finder.replace(Some(parts.finder));
         Box::pin(async {
             sleep(self.call.starts_in.get()).await;
             match self.call.fails.take() {
@@ -114,6 +111,8 @@ pub struct FakeCall {
     pub heard: RefCell<Vec<usize>>,
     pub stops: Cell<usize>,
     pub ended: Cell<usize>,
+    /// The other side hangs up: why.
+    pub hangs_up: RefCell<Option<tokio::sync::oneshot::Receiver<String>>>,
 }
 
 struct Caller(Rc<FakeCall>);
@@ -126,12 +125,40 @@ impl Call for Caller {
     fn stop(&self) {
         self.0.stops.set(self.0.stops.get() + 1);
     }
+
+    fn provider(&self) -> Option<&str> {
+        self.0.hangs_up.borrow().as_ref().map(|_| "gemini-live:other")
+    }
+
+    fn fps(&self) -> Option<f64> {
+        self.0.hangs_up.borrow().as_ref().map(|_| 1.0)
+    }
+
+    fn ended(&self) -> LocalBoxFuture<'static, String> {
+        match self.0.hangs_up.take() {
+            Some(why) => Box::pin(async { why.await.unwrap() }),
+            None => Box::pin(std::future::pending()),
+        }
+    }
 }
 
 impl Drop for Caller {
     fn drop(&mut self) {
         self.0.ended.set(self.0.ended.get() + 1);
     }
+}
+
+/// What the app is told: the event and its data.
+pub fn event(message: Message) -> (String, Value) {
+    let text = match message {
+        Message::Text(text) => text,
+        Message::Media(bytes) => {
+            let (kind, _, n, payload) = decode(&bytes).unwrap();
+            return (format!("{kind:?}"), json!([n, payload]));
+        }
+    };
+    let mut event: Value = serde_json::from_str(&text).unwrap();
+    (event["type"].as_str().unwrap().to_owned(), event["data"].take())
 }
 
 /// The app at the other end.
@@ -153,10 +180,9 @@ impl App {
         self.place.screen.show(f64::from(n), n, &jpeg(n as u8)).unwrap();
     }
 
-    async fn run(self: Rc<Self>, mut events: UnboundedReceiver<String>) {
-        while let Some(text) = events.recv().await {
-            let mut event: Value = serde_json::from_str(&text).unwrap();
-            let (kind, data) = (event["type"].as_str().unwrap().to_owned(), event["data"].take());
+    async fn run(self: Rc<Self>, mut events: UnboundedReceiver<Message>) {
+        while let Some(message) = events.recv().await {
+            let (kind, data) = event(message);
             self.heard.borrow_mut().push((kind.clone(), data.clone()));
             if kind == "computer.commands" {
                 let error = self.fails.borrow_mut().pop_front();

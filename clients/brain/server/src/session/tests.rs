@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use freefall_kernel::Config;
 use freefall_kernel::testing::{Reply, ScriptedModel};
+use freefall_kernel::{Config, SpeechError};
 use freefall_protocol::media;
 use serde_json::{Value, json};
 use tokio::time::sleep;
@@ -128,13 +128,46 @@ async fn what_the_user_says_is_a_task_a_stop_or_nothing() {
     let spoken = |text: &str| json!({"text": text, "spoken": true});
     world.say("input.text.append", spoken("[BLANK_AUDIO]")).await;
     assert_eq!(world.app.values("error", "message"), ["No speech heard"]);
-    world.say("input.text.append", spoken("open Notes")).await;
+    world.say("input.text.append", spoken("tidy up my notes")).await;
     assert_eq!(world.app.heard("task.updated")[0]["origin"], "user");
-    world.say("input.text.append", spoken("and then Mail")).await;
+    world.say("input.text.append", spoken("and then the mail")).await;
     let told = world.app.values("error", "message");
     assert_eq!(told[1], "Speech recognized. Task did not start.");
     world.say("input.text.append", spoken("Stop.")).await;
     assert_eq!(world.states(), [ACTIVE, STOPPED]);
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn a_spoken_click_lands_where_the_user_pointed() {
+    let screen = json!([{"id": 7, "width_pt": 128, "height_pt": 96, "scale": 1, "origin": [0, 0]}]);
+    let world = World::new(json!({ "displays": screen }), ScriptedModel::new([""; 0]));
+    let shown = |seq: u32| json!({"seq": seq, "display": 7});
+    world.say("media.frame.meta", shown(1)).await;
+    let heard = [Ok("Click.".into()), Err(SpeechError::Network)];
+    world.services.speech.texts.borrow_mut().extend(heard);
+    let voice: Vec<u8> = (0..24_000)
+        .flat_map(|i| (((f64::from(i) * 0.05).sin() * 6000.0) as i16).to_le_bytes())
+        .collect();
+    for pointer in [json!({"x": 30, "y": 40}), json!({"x": 50, "y": 60})] {
+        world.session.take(&media::encode(MediaKind::AudioIn, 1.0, 1, &voice));
+        world.say("input.audio.end", json!({ "pointer": pointer })).await;
+        sleep(Duration::from_secs(1)).await;
+    }
+    assert_eq!(world.app.lines(), ["click 30 40"]);
+    assert_eq!(world.app.heard("error")[0]["speech_fallback"], true);
+    // The app recognizes by itself what the brain could not.
+    world.say("media.frame.meta", shown(2)).await;
+    world
+        .say("input.text.append", json!({"text": "click", "spoken": true}))
+        .await;
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(world.app.lines()[1..], ["click 50 60"]);
+    // What they type comes from nowhere on the screen.
+    world.say("media.frame.meta", shown(3)).await;
+    world.say("input.text.append", json!({"text": "click"})).await;
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(world.app.lines().len(), 2);
+    assert_eq!(world.app.values("error", "code"), ["audio", "instant"]);
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]

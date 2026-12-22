@@ -6,19 +6,22 @@ use std::rc::Rc;
 
 use freefall_kernel::Job;
 use freefall_lines::draw::is_any_draw_verb;
-use freefall_lines::{Command, Parsed, parse_line, verb_of};
+use freefall_lines::verb_of;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::desk::{Delegated, Desk, News};
-use crate::targets::Targets;
+use crate::targets::{Targets, ends, read_line};
 
 /// Lines of one call.
 pub const MAX_LINES: usize = 12;
 /// Of a message in the bubble, in characters.
 pub const MAX_SAID: usize = 400;
 const MAX_NOTE: usize = 500;
+/// The answer to a call that came after one that touched the screen and did
+/// not go well.
+pub const AFTER_A_FAILURE: &str = "not run: the one before it did not finish";
 const BUSY: &str = "busy: another action is running (task stop to cancel it)";
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -80,17 +83,10 @@ impl Call {
         let Call::Act { lines } = self else {
             return vec![];
         };
-        let ends = |line: &String| read_line(line).map(|cmd| [cmd.point(), cmd.end_point()]);
-        let mut points: Vec<_> = lines.iter().filter_map(ends).flatten().flatten().collect();
+        let lines = lines.iter().filter_map(|line| read_line(line));
+        let mut points: Vec<_> = lines.flat_map(|line| ends(&line)).collect();
         points.dedup();
         points
-    }
-}
-
-fn read_line(line: &str) -> Option<Command> {
-    match parse_line(line, None, None, 0, None, false)? {
-        Parsed::Command(cmd) => Some(cmd),
-        Parsed::Rejected(_) => None,
     }
 }
 
@@ -133,6 +129,11 @@ impl Tools {
     /// A message in the bubble.
     pub fn say(&self, text: &str) {
         self.desk.tell(News::Says(text.chars().take(MAX_SAID).collect()));
+    }
+
+    /// The user stopped everything: how the delegated tasks end is no news.
+    pub fn let_go(&self) {
+        self.delegated.borrow_mut().clear();
     }
 
     async fn act(&self, lines: &[String]) -> Value {
@@ -388,6 +389,23 @@ mod tests {
                 assert_eq!(tools.run(&task("delegate", " ")).await, refused("delegate needs text"));
                 tools.run(&task("stop", "")).await;
                 assert_eq!(world.desk.stops.get(), 1);
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_task_that_was_let_go_tells_nothing() {
+        let world = World::new();
+        let (notes, mut told) = unbounded_channel();
+        LocalSet::new()
+            .run_until(async {
+                let tools = world.tools(notes);
+                tools
+                    .run(&call("task", json!({"op": "delegate", "text": "tidy the desktop"})))
+                    .await;
+                tools.let_go();
+                drop(tools);
+                assert_eq!(told.recv().await, None);
             })
             .await;
     }

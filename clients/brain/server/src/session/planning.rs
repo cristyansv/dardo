@@ -1,15 +1,17 @@
-//! The tasks that the model plans, from the request to what the next task
-//! hears about it.
+//! The tasks, from the request to what the next task hears about it. A model
+//! plans them, but for the few whose words say what to do.
 
 use std::cell::RefCell;
 use std::panic::AssertUnwindSafe;
 use std::rc::{Rc, Weak};
 
 use freefall_kernel::clock::seconds;
+use freefall_kernel::job::unless;
+use freefall_kernel::model::Space;
 use freefall_kernel::redact::redact;
 use freefall_kernel::{Decider, Model, Platform, egress};
 use freefall_planner::{Briefing, Outcome, Planner, Runner, drawing_news};
-use freefall_protocol::brain::DrawEvent;
+use freefall_protocol::brain::{DrawEvent, Point};
 use freefall_protocol::{Mode, Origin};
 use freefall_pycompat::text::{len, prefix, squash};
 use futures_util::FutureExt;
@@ -18,6 +20,7 @@ use tokio::time::sleep;
 
 use super::board::Ending;
 use super::floor::Turn;
+use super::instant::{self, Instant};
 use super::memory::Memory;
 use super::refusal::{BUSY, Refusal, check_key, is_scripted};
 use super::wire::Label;
@@ -31,6 +34,8 @@ const MAX_MESSAGE: usize = 300;
 pub struct Wanted {
     pub what: What,
     pub how: How,
+    /// Where the user pointed when they said it.
+    pub pointer: Option<Point>,
 }
 
 pub enum What {
@@ -58,6 +63,15 @@ impl Wanted {
                 origin,
             },
             how: How::default(),
+            pointer: None,
+        }
+    }
+
+    pub fn again(task: u64) -> Wanted {
+        Wanted {
+            what: What::Again(task),
+            how: How::default(),
+            pointer: None,
         }
     }
 }
@@ -66,6 +80,13 @@ impl Wanted {
 pub struct Started {
     pub task: u64,
     pub work: JoinHandle<()>,
+}
+
+/// How a task gets done.
+enum Way {
+    /// Its words say it.
+    Instant(Instant, Option<Rc<dyn Decider>>),
+    Planned(Minds),
 }
 
 /// What a task is planned with.
@@ -101,7 +122,15 @@ impl Planning {
         }
         let mode = wanted.how.mode.unwrap_or(place.terms.mode());
         place.terms.check(mode)?;
-        let minds = self.minds(mode, wanted.how)?;
+        let instant = match &wanted.what {
+            // Whoever names a model wants that model to do it.
+            What::New { title, .. } if wanted.how.model.is_none() => Instant::read(title, wanted.pointer, place),
+            _ => None,
+        };
+        let way = match instant {
+            Some(instant) => Way::Instant(instant, self.decider(wanted.how.decider)),
+            None => Way::Planned(self.minds(mode, wanted.how)?),
+        };
         place.terms.switch(mode)?;
         let task = match wanted.what {
             What::New { title, origin } => place.board.begin(&title, origin),
@@ -111,8 +140,15 @@ impl Planning {
             }
         };
         let planning = self.clone();
-        let work = spawn_local(async move { planning.work_on(task, turn, minds).await });
+        let work = spawn_local(async move { planning.work_on(task, turn, way).await });
         Ok(Started { task, work })
+    }
+
+    fn decider(&self, named: Option<String>) -> Option<Rc<dyn Decider>> {
+        match named {
+            Some(spec) => self.place.services.decider(&spec),
+            None => self.place.decider(),
+        }
     }
 
     fn minds(&self, mode: Mode, how: How) -> Result<Minds, Refusal> {
@@ -124,27 +160,53 @@ impl Planning {
         }
         Ok(Minds {
             model: place.services.model(&spec)?,
-            decider: match how.decider {
-                Some(spec) => place.services.decider(&spec),
-                None => place.decider(),
-            },
+            decider: self.decider(how.decider),
             spec,
         })
     }
 
-    async fn work_on(&self, task: u64, turn: Turn, minds: Minds) {
+    async fn work_on(&self, task: u64, turn: Turn, way: Way) {
         let turn = Rc::new(turn);
-        let work = AssertUnwindSafe(self.carry_out(task, turn.clone(), minds)).catch_unwind();
-        let ending = work
-            .await
-            .unwrap_or_else(|_| self.gave_up(task, "task", "Task failed".into()));
+        self.place.board.publish();
+        let work = async {
+            match way {
+                Way::Instant(instant, decider) => self.run_line(task, turn.clone(), instant, decider).await,
+                Way::Planned(minds) => self.carry_out(task, turn.clone(), minds).await,
+            }
+        };
+        let ending = AssertUnwindSafe(work).catch_unwind().await;
+        let ending = ending.unwrap_or_else(|_| self.gave_up(task, "task", "Task failed".into()));
         self.place.board.end(task, ending, None);
         drop(turn);
     }
 
+    /// The user asked for one line.
+    async fn run_line(&self, task: u64, turn: Rc<Turn>, instant: Instant, decider: Option<Rc<dyn Decider>>) -> Ending {
+        let place = &self.place;
+        let line = match unless(turn.stopped(), instant.line(place)).await {
+            Ok(Ok(line)) => line,
+            Ok(Err(why)) => return self.gave_up(task, instant::CODE, why),
+            Err(_) => return Ending::Stopped,
+        };
+        let run = match place.run(turn, "", Space::Pixels, decider) {
+            Ok(run) => run,
+            Err(refusal) => return self.gave_up(task, refusal.code(), refusal.to_string()),
+        };
+        match run.finish(self.too_late(), run.runner.act(&[line])).await {
+            (_, Some(Cut::Stopped)) => Ending::Stopped,
+            (_, Some(Cut::Late)) => self.report(task, &Outcome::OutOfTime, ""),
+            (ended, None) => match instant.result(ended) {
+                Ok(note) => {
+                    place.board.note(task, &note);
+                    Ending::Done
+                }
+                Err(why) => self.gave_up(task, instant::CODE, why),
+            },
+        }
+    }
+
     async fn carry_out(&self, task: u64, turn: Rc<Turn>, minds: Minds) -> Ending {
         let place = &self.place;
-        place.board.publish();
         place.show(Label::Thinking);
         let title = place.board.tasks.get(task).map(|t| t.title).unwrap_or_default();
         let space = place.config.coordinate_space.or(minds.model.space());
@@ -154,8 +216,7 @@ impl Planning {
         };
         self.runner.replace(Rc::downgrade(&run.runner));
         let planner = Planner::new(run.runner.clone(), minds.model, minds.decider, self.briefing());
-        let too_late = sleep(seconds(place.config.max_seconds));
-        let outcome = match run.finish(too_late, planner.run()).await {
+        let outcome = match run.finish(self.too_late(), planner.run()).await {
             (_, Some(Cut::Stopped)) => return Ending::Stopped,
             (_, Some(Cut::Late)) => Outcome::OutOfTime,
             (outcome, None) => outcome,
@@ -164,17 +225,22 @@ impl Planning {
         self.report(task, &outcome, &minds.spec)
     }
 
+    /// Ends when a task that began now takes too long.
+    fn too_late(&self) -> impl Future<Output = ()> + use<> {
+        sleep(seconds(self.place.config.max_seconds))
+    }
+
     fn briefing(&self) -> Briefing {
         let place = &self.place;
         let mut hints = self.drawing_news.take();
         hints.extend(place.client.reported.hint());
         hints.extend(self.memory.hints(place.clock.now(), place.terms.mode()));
-        let (services, terms, client) = (place.services.clone(), place.terms.clone(), place.client.clone());
+        let place = place.clone();
         Briefing {
             hints,
             app_notes: Box::new(move || {
-                let app = terms.target_app.clone().or_else(|| client.reported.front_app());
-                app.filter(|_| terms.app_notes).and_then(|app| services.app_notes(&app))
+                let app = place.app().filter(|_| place.terms.app_notes)?;
+                place.services.app_notes(&app)
             }),
         }
     }
@@ -496,11 +562,7 @@ mod tests {
         let (world, _) = World::planning(json!({}), ["done \"one\"\n", "done \"two\"\n"]);
         let planning = &world.session.planning;
         let task = ask(planning, "tidy up").await;
-        let again = Wanted {
-            what: What::Again(task),
-            how: How::default(),
-        };
-        let started = planning.start(again).unwrap();
+        let started = planning.start(Wanted::again(task)).unwrap();
         started.work.await.unwrap();
         sleep(Duration::from_millis(1)).await;
         assert_eq!(started.task, task);

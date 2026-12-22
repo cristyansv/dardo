@@ -20,7 +20,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use crate::eyes::Eyes;
 use crate::history::History;
 use crate::reply::{Line, Lines};
-use crate::tools::{Call, Tools};
+use crate::tools::{AFTER_A_FAILURE, Call, Tools};
 
 /// Replies to one request.
 const MAX_STEPS: usize = 8;
@@ -300,7 +300,7 @@ async fn run(
         let on_screen = matches!(call, Ok(Call::Act { .. } | Call::Draw { .. }));
         let result = match &call {
             Err(why) => refused(why),
-            Ok(_) if on_screen && stuck => refused("not run: the one before it did not finish"),
+            Ok(_) if on_screen && stuck => refused(AFTER_A_FAILURE),
             Ok(call) => tools.run(call).await,
         };
         if matches!(call, Ok(Call::Act { .. })) {
@@ -334,9 +334,14 @@ mod tests {
     const LOOK: &str = "[A screenshot of the screen as it is now is attached; it is 320x240 pixels.]";
     const NO_LOOK: &str = "[No screenshot is attached. Reply LOOK if you need to see the screen.]";
 
+    fn mind(world: &World, model: &Rc<ScriptedModel>) -> Mind {
+        let tools = world.tools(unbounded_channel().0);
+        Mind::new(Box::new(model.clone()), tools, world.eyes(), SessionClock::start())
+    }
+
     /// The user said `words`, and has finished.
     async fn answer(world: &World, model: &Rc<ScriptedModel>, words: &str, look: bool) {
-        let mut mind = world.mind(model);
+        let mut mind = mind(world, model);
         mind.history.tell(words);
         mind.answer(look, &SetOnce::new_with(Some(()))).await;
     }
@@ -471,7 +476,7 @@ mod tests {
                 "" => ScriptedModel::new([Script::from(ModelError::other("no network"))]),
                 reply => ScriptedModel::new([Script::from(reply)]),
             };
-            let mut mind = world.mind(&model);
+            let mut mind = mind(&world, &model);
             mind.history.tell("hello");
             let sure = SetOnce::new();
             {
@@ -543,7 +548,7 @@ mod tests {
             "TOOL say {\"text\": \"on it\"}\nTOOL act {\"lines\": [\"press tab\"]}\nTOOL act {\"lines\": [\"press enter\"]}\nDONE",
             "SILENT",
         ]);
-        let mut mind = world.mind(&model);
+        let mut mind = mind(&world, &model);
         mind.history.tell("fill in the form");
         let sure = SetOnce::new_with(Some(()));
         assert!(

@@ -23,4 +23,4 @@ url.workspace = true
 
 [dev-dependencies]
 freefall-http = { path = ".", features = ["testing"] }
-tokio = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["io-util", "macros"] }

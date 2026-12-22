@@ -14,13 +14,15 @@ mod prompt;
 mod reply;
 mod request;
 mod targets;
-#[cfg(test)]
-mod testing;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 mod tools;
 
 pub use desk::{ActingTurn, Delegated, Desk, News};
 pub use ears::RATE;
-pub use eyes::Eyes;
+pub use eyes::{Eyes, VISIBLY};
 pub use finder::Finder;
 pub use live::{Live, Parts};
-pub use prompt::instructions;
+pub use prompt::{for_computer, instructions};
+pub use targets::Targets;
+pub use tools::{AFTER_A_FAILURE, Call, MAX_LINES, Op, Tools};

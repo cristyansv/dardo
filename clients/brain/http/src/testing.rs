@@ -11,6 +11,10 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+/// Discard, which no computer serves any more. The port of a server that is
+/// gone may be the next test's.
+const NOBODY: u16 = 9;
+
 /// One scripted answer.
 #[derive(Debug, Clone)]
 pub struct Answer {
@@ -80,21 +84,22 @@ pub struct StubServer {
 impl StubServer {
     /// Without answers nobody listens: a server that is not there.
     pub fn start(answers: impl IntoIterator<Item = Answer>) -> StubServer {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
-        let port = listener.local_addr().expect("a bound socket").port();
         let state = Arc::new(Mutex::new(State {
             answers: answers.into_iter().collect(),
             requests: vec![],
         }));
-        if !lock(&state).answers.is_empty() {
-            let shared = state.clone();
-            thread::spawn(move || {
-                for socket in listener.incoming().flatten() {
-                    let state = shared.clone();
-                    thread::spawn(move || serve(socket, &state));
-                }
-            });
+        if lock(&state).answers.is_empty() {
+            return StubServer { port: NOBODY, state };
         }
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let port = listener.local_addr().expect("a bound socket").port();
+        let shared = state.clone();
+        thread::spawn(move || {
+            for socket in listener.incoming().flatten() {
+                let state = shared.clone();
+                thread::spawn(move || serve(socket, &state));
+            }
+        });
         StubServer { port, state }
     }
 

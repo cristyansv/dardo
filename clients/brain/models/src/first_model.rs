@@ -11,7 +11,7 @@ use serde::Deserialize;
 
 const CHATGPT: &str = "chatgpt:default";
 /// No key and no network. It only runs dry.
-const DEMO: &str = "fake:demo";
+pub const DEMO: &str = "fake:demo";
 const ON_THIS_COMPUTER: &str = "qwen3-vl:4b-instruct";
 
 /// What each provider starts on without a safe pick of the benchmark, in the

@@ -6,7 +6,7 @@ use freefall_http::Http;
 use freefall_kernel::config::{ConfigError, EarlySpeech, split_spec};
 use freefall_kernel::egress::ON_DEVICE_SPEECH;
 use freefall_kernel::speech::Samples;
-use freefall_kernel::{Config, Recognizer, SpeechError, language};
+use freefall_kernel::{Config, Recognizer, SpeechError};
 use freefall_pycompat::text::repr;
 use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, ready};
@@ -24,7 +24,7 @@ const WHISPER_SERVER: &str = "whisper-local";
 pub fn make(spec: &str, config: &Config, http: &Http) -> Result<Rc<dyn Recognizer>, ConfigError> {
     let (vendor, model) = split_spec(spec);
     let vendor = vendor.as_str();
-    let language = language::normalize(&config.stt_language).map_err(ConfigError::new)?;
+    let language = &config.stt_language;
     let service = || -> Result<(Key, String), ConfigError> {
         let url = config.base_url(vendor)?;
         if url.is_empty() {
@@ -40,11 +40,11 @@ pub fn make(spec: &str, config: &Config, http: &Http) -> Result<Rc<dyn Recognize
                 return Err(ConfigError::new(why));
             }
             let (key, url) = service()?;
-            Rc::new(OpenAi::new(http, vendor, model, &language, key, &url))
+            Rc::new(OpenAi::new(http, vendor, model, language, key, &url))
         }
         "gemini" => {
             let (key, url) = service()?;
-            Rc::new(Gemini::new(http, model, &language, key, &url))
+            Rc::new(Gemini::new(http, model, language, key, &url))
         }
         "deepseek" => {
             let (key, url) = service()?;
@@ -53,13 +53,13 @@ pub fn make(spec: &str, config: &Config, http: &Http) -> Result<Rc<dyn Recognize
         WHISPER_SERVER => {
             // Its own check of the address is stricter than the one for services.
             let url = config.base_url_unchecked(vendor);
-            Rc::new(WhisperServer::new(http, &url, model, &language)?)
+            Rc::new(WhisperServer::new(http, &url, model, language)?)
         }
         "fake" => Rc::new(Fake(model.into())),
         "off" => Rc::new(Off),
         _ if ON_DEVICE_SPEECH.contains(&vendor) => {
             let model = find(&format!("{vendor}:{model}")).map_err(|e| ConfigError::new(e.to_string()))?;
-            Rc::new(OnDevice::new(model, &language, &config.env))
+            Rc::new(OnDevice::new(model, language, &config.env))
         }
         _ => return Err(ConfigError::new(format!("unknown STT {}", repr(spec)))),
     })
@@ -236,11 +236,6 @@ mod tests {
             );
             assert!(why.contains("whisper-server"), "{why}");
         }
-        let klingon = Config {
-            stt_language: "klingon".into(),
-            ..Config::default()
-        };
-        assert!(error("whisper-local", &klingon).contains("ISO 639-1"));
     }
 
     #[tokio::test]
@@ -248,7 +243,7 @@ mod tests {
         let server = StubServer::start([Answer::ok(r#"{"text": "olá"}"#)]);
         let url = server.url("/v1");
         let mut config = config(&[("OPENAI_API_KEY", "k-openai"), ("FREEFALL_OPENAI_BASE_URL", &url)]);
-        config.stt_language = "pt-BR".into();
+        config.stt_language = "pt".into();
         let openai = make("openai:gpt-x", &config, &Http::new()).unwrap();
         assert_eq!(openai.transcribe([0; 8].into(), 24_000).await.unwrap(), "olá");
         let sent = &server.requests()[0];

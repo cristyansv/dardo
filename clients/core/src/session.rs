@@ -460,7 +460,8 @@ impl<T: Transport> Client<T> {
                     },
                 )?;
             }
-            BrainEvent::TaskUpdated(_) | BrainEvent::Other(_) => {}
+            // It has no overlay, speaks nothing and has no Live mode.
+            _ => {}
         }
         Ok(())
     }

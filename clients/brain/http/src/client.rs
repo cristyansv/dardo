@@ -48,6 +48,9 @@ pub struct Http {
     services: Client,
     /// For servers on this computer: more patience, and never through a proxy.
     local: Client,
+    /// Without HTTP/2, which shares a connection between requests and so can
+    /// never hand it over.
+    upgrades: Client,
 }
 
 impl Http {
@@ -62,6 +65,10 @@ impl Http {
         };
         Http {
             services: client(READ_TIMEOUT).build().expect("the TLS library starts"),
+            upgrades: client(READ_TIMEOUT)
+                .http1_only()
+                .build()
+                .expect("the TLS library starts"),
             local: client(LOCAL_READ_TIMEOUT)
                 .no_proxy()
                 .build()
@@ -84,6 +91,17 @@ impl Http {
 
     pub fn get(&self, url: &str) -> RequestBuilder {
         self.client(url).get(url)
+    }
+
+    /// The request that turns its connection into something else, such as a
+    /// WebSocket. The answer to it is that connection ([`Response::upgrade`]).
+    pub fn upgrade(&self, url: &str) -> RequestBuilder {
+        let client = if is_loopback_url(url) {
+            &self.local
+        } else {
+            &self.upgrades
+        };
+        client.get(url)
     }
 
     /// The answer to any request, or the error a status of 400 and up means.
@@ -195,6 +213,7 @@ mod tests {
     use super::*;
     use crate::testing::{Answer, StubServer};
     use serde_json::json;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     async fn read_events(server: &StubServer) -> Result<Vec<Value>, HttpError> {
         let http = Http::new();
@@ -297,6 +316,32 @@ mod tests {
         assert_eq!(
             ask(slow.url("/x"), Some(Duration::from_millis(50))).await.problem,
             Problem::TimedOut
+        );
+    }
+
+    #[tokio::test]
+    async fn a_connection_can_become_something_else() {
+        let switch = Answer::status(101, "")
+            .header("connection", "upgrade")
+            .header("upgrade", "echo");
+        let server = StubServer::start([switch, Answer::ok("raw")]);
+        let http = Http::new();
+        let request = http
+            .upgrade(&server.url("/live"))
+            .header("connection", "upgrade")
+            .header("upgrade", "echo");
+        let answer = http.send(request).await.unwrap();
+        assert_eq!(answer.status().as_u16(), 101);
+        let mut raw = answer.upgrade().await.unwrap();
+        // From here on nothing stands between the two ends.
+        raw.write_all(b"HELLO there\r\n\r\n").await.unwrap();
+        let mut heard = [0; 19];
+        raw.read_exact(&mut heard).await.unwrap();
+        assert_eq!(&heard, b"HTTP/1.1 200 Stub\r\n");
+        let asked: Vec<_> = server.requests().into_iter().map(|r| (r.method, r.path)).collect();
+        assert_eq!(
+            asked,
+            [("GET".into(), "/live".into()), ("HELLO".into(), "there".into())]
         );
     }
 

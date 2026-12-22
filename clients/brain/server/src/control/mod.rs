@@ -7,6 +7,7 @@ mod loopback;
 mod unix;
 
 use std::convert::Infallible;
+use std::fs;
 use std::io;
 use std::path::Path;
 use std::rc::Rc;
@@ -23,6 +24,8 @@ use self::unix as system;
 use crate::apps::Apps;
 use crate::doors::keep_open;
 
+/// Of the user, for what programs of theirs share.
+const FOLDER: &str = ".freefall";
 const REQUEST_WITHIN: Duration = Duration::from_secs(5);
 /// Of a request, in bytes.
 const MAX_REQUEST: u64 = 256 << 10;
@@ -37,6 +40,25 @@ pub async fn serve(apps: Rc<Apps>, door: Door) -> Infallible {
         async move { attend(&apps, stream, token.as_deref()).await }
     };
     keep_open(async || door.next().await, attend).await
+}
+
+/// Where brains of this user answer, or did.
+pub fn ports(home: &Path) -> Vec<u16> {
+    let names = fs::read_dir(home.join(FOLDER)).into_iter().flatten().flatten();
+    let port = |name: &str| name.strip_prefix("control-")?.split_once('.')?.0.parse().ok();
+    names.filter_map(|file| port(file.file_name().to_str()?)).collect()
+}
+
+/// Where they answer now.
+pub async fn answering(home: &Path) -> Vec<u16> {
+    let mut found = vec![];
+    for port in ports(home) {
+        if system::knock(home, port).await.is_some() {
+            found.push(port);
+        }
+    }
+    found.sort_unstable();
+    found
 }
 
 /// Ask the brain on `port`. `None`: there is none, or no app is connected to

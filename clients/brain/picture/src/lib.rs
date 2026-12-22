@@ -119,6 +119,45 @@ impl Gray {
             .sum();
         changed as f64 / (area.width() * area.height()) as f64
     }
+
+    /// The smallest area with every pixel that differs by more than `by`
+    /// levels from the one in a picture of the same size.
+    pub fn difference(&self, other: &Gray, by: u8) -> Option<Area> {
+        let mut area: Option<Area> = None;
+        let rows = self
+            .levels
+            .chunks_exact(self.width)
+            .zip(other.levels.chunks_exact(self.width));
+        for (y, (ours, theirs)) in rows.enumerate() {
+            let differs = |x: &usize| ours[*x].abs_diff(theirs[*x]) > by;
+            let Some(left) = (0..self.width).find(differs) else {
+                continue;
+            };
+            let right = (left..self.width).rfind(differs).unwrap_or(left) + 1;
+            let above = area.unwrap_or(Area {
+                left,
+                top: y,
+                right,
+                bottom: y,
+            });
+            area = Some(Area {
+                left: above.left.min(left),
+                top: above.top,
+                right: above.right.max(right),
+                bottom: y + 1,
+            });
+        }
+        area
+    }
+
+    /// Smaller, if need be, so that the longest side has at most so many pixels.
+    pub fn shrunk(self, longest: usize) -> Gray {
+        let Some((width, height)) = smaller(self.width, self.height, longest) else {
+            return self;
+        };
+        let levels = shrink::<1>(&self.levels, (self.width, self.height), (width, height));
+        Gray { width, height, levels }
+    }
 }
 
 impl Picture {
@@ -167,6 +206,15 @@ impl Picture {
         Picture { width, height, rgb }
     }
 
+    /// Smaller, if need be, so that the longest side has at most so many pixels.
+    pub fn shrunk(self, longest: usize) -> Picture {
+        let Some((width, height)) = smaller(self.width, self.height, longest) else {
+            return self;
+        };
+        let rgb = shrink::<RGB>(&self.rgb, (self.width, self.height), (width, height));
+        Picture { width, height, rgb }
+    }
+
     pub fn to_jpeg(&self, quality: u8) -> Vec<u8> {
         let mut out = vec![];
         let (width, height) = self.size_u16();
@@ -190,6 +238,49 @@ impl Picture {
         write(encoder).expect("the size matches the pixels and memory never fails to write");
         out
     }
+}
+
+/// The size with this longest side. `None`: it is no longer already.
+fn smaller(width: usize, height: usize, longest: usize) -> Option<(usize, usize)> {
+    let old = width.max(height);
+    let side = |n: usize| ((n * longest + old / 2) / old).max(1);
+    (old > longest).then(|| (side(width), side(height)))
+}
+
+/// Each new pixel is the mean of the old ones it covers. A pixel has `N`
+/// numbers.
+fn shrink<const N: usize>(values: &[u8], old: (usize, usize), new: (usize, usize)) -> Vec<u8> {
+    let columns = shares(old.0, new.0);
+    let mut small = Vec::with_capacity(new.0 * new.1 * N);
+    let mut sums = vec![0.0; new.0 * N];
+    for row in shares(old.1, new.1) {
+        sums.fill(0.0);
+        for (y, height) in row {
+            let line = &values[y * old.0 * N..][..old.0 * N];
+            for (sums, column) in sums.chunks_exact_mut(N).zip(&columns) {
+                for &(x, width) in column {
+                    for (sum, value) in sums.iter_mut().zip(&line[x * N..][..N]) {
+                        *sum += height * width * f32::from(*value);
+                    }
+                }
+            }
+        }
+        small.extend(sums.iter().map(|sum| sum.round() as u8));
+    }
+    small
+}
+
+/// For each new pixel along one side, the old ones it covers and which share
+/// of it each of them is.
+fn shares(old: usize, new: usize) -> Vec<Vec<(usize, f32)>> {
+    let covers = old as f64 / new as f64;
+    let share = |i: usize| {
+        let (start, end) = (i as f64 * covers, (i + 1) as f64 * covers);
+        let part = move |x: usize| end.min(x as f64 + 1.0) - start.max(x as f64);
+        let covered = start as usize..(end.ceil() as usize).min(old);
+        covered.map(move |x| (x, (part(x) / covers) as f32)).collect()
+    };
+    (0..new).map(share).collect()
 }
 
 /// Bicubic interpolation (a = -0.5) along one side: for each new pixel, the
@@ -362,6 +453,50 @@ mod tests {
             "{row:?}"
         );
         assert!(row[19] < 172 && row[20] > 172, "{row:?}");
+    }
+
+    #[test]
+    fn a_smaller_copy_keeps_its_light_and_its_edges() {
+        let half = |width, height| {
+            let right = Area::within(width as i64 / 2, 0, width as i64, height as i64, width, height);
+            picture(width, height, right)
+        };
+        for (from, longest, to) in [
+            ((60, 40), 30, (30, 20)),
+            ((60, 40), 40, (40, 27)),
+            ((40, 60), 40, (27, 40)),
+            ((60, 40), 60, (60, 40)),
+            ((60, 40), 90, (60, 40)),
+            ((60, 1), 6, (6, 1)),
+        ] {
+            let small = half(from.0, from.1).shrunk(longest);
+            assert_eq!(
+                (small.width, small.height, small.rgb.len()),
+                (to.0, to.1, to.0 * to.1 * 3)
+            );
+            let row: Vec<u8> = small.rgb.chunks(3).take(to.0).map(|p| p[0]).collect();
+            let middle = to.0 / 2;
+            assert!(row[..middle].iter().all(|&v| v == 90), "{to:?}: {row:?}");
+            assert!(row[to.0 - middle..].iter().all(|&v| v == 255), "{to:?}: {row:?}");
+        }
+        // A thin line is not skipped, wherever it falls.
+        for x in 0..6 {
+            let line = picture(6, 6, Area::within(x, 0, 1, 6, 6, 6)).shrunk(4);
+            let light: i64 = line.rgb.chunks(3).take(4).map(|p| i64::from(p[0]) - 90).sum();
+            assert!((light - 165 * 4 / 6).abs() <= 1, "{x}: {light}");
+        }
+    }
+
+    #[test]
+    fn says_where_two_pictures_differ() {
+        let gray = |area| Gray::from_jpeg(&picture(64, 48, area).to_jpeg(95)).unwrap();
+        let spot = Area::within(16, 8, 24, 32, 64, 48);
+        assert_eq!(gray(None).difference(&gray(spot), 24), spot);
+        assert_eq!(gray(spot).difference(&gray(None), 24), spot);
+        assert_eq!(gray(spot).difference(&gray(spot), 0), None);
+        let small = |area| gray(area).shrunk(8);
+        assert_eq!((small(None).width, small(None).height), (8, 6));
+        assert_eq!(small(None).difference(&small(spot), 24), Area::within(2, 1, 3, 4, 8, 6));
     }
 
     #[test]

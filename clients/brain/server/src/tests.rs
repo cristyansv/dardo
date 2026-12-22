@@ -1,5 +1,7 @@
 //! A brain as its apps and the user's other programs meet it.
 
+use std::convert::Infallible;
+use std::io;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -14,46 +16,48 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::{Error, Message};
+use tokio_tungstenite::tungstenite::{Error, Message as Frame};
 use tokio_tungstenite::{WebSocketStream, client_async};
 
 use crate::apps::Apps;
 use crate::session::Shared;
 use crate::session::testing::{FakeServices, jpeg};
-use crate::{ask, control, serve};
+use crate::{Brain, Connection, Message, answering, ask, control};
 
-struct Brain {
+struct Served {
     port: u16,
     home: TempDir,
     model: Rc<ScriptedModel>,
-    _serving: Job<()>,
+    _serving: Job<io::Result<Infallible>>,
 }
 
-impl Brain {
-    async fn start<const N: usize>(replies: [&str; N], token: Option<&str>) -> Brain {
-        Brain::with(ScriptedModel::new(replies), token).await
+fn brain(home: &TempDir, model: Rc<ScriptedModel>, token: Option<&str>) -> Brain {
+    let config = Rc::new(Config {
+        provider: "claude-code:m".into(),
+        env: [("HOME".to_owned(), home.path().to_str().unwrap().to_owned())]
+            .into_iter()
+            .collect(),
+        ..Config::default()
+    });
+    let services = Rc::new(FakeServices::with(model));
+    Brain::new(config, services, token.map(str::to_owned)).unwrap()
+}
+
+impl Served {
+    async fn start<const N: usize>(replies: [&str; N], token: Option<&str>) -> Served {
+        Served::with(ScriptedModel::new(replies), token).await
     }
 
-    async fn with(model: Rc<ScriptedModel>, token: Option<&str>) -> Brain {
+    async fn with(model: Rc<ScriptedModel>, token: Option<&str>) -> Served {
         let door = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = door.local_addr().unwrap().port();
         let home = tempfile::tempdir().unwrap();
-        let home_path = home.path().to_str().unwrap().to_owned();
-        let shared = Shared {
-            config: Rc::new(Config {
-                provider: "claude-code:m".into(),
-                env: [("HOME".to_owned(), home_path)].into_iter().collect(),
-                ..Config::default()
-            }),
-            services: Rc::new(FakeServices::with(model.clone())),
-            ids: Rc::default(),
-        };
-        let token = token.map(str::to_owned);
-        Brain {
+        let brain = brain(&home, model.clone(), token);
+        Served {
             port,
             home,
             model,
-            _serving: Job::spawn(async move { serve(door, shared, token).await.unwrap() }),
+            _serving: Job::spawn(async move { brain.serve(door).await }),
         }
     }
 
@@ -102,7 +106,7 @@ impl App {
         self.socket.send(frame.into()).await.unwrap();
     }
 
-    async fn next(&mut self) -> Message {
+    async fn next(&mut self) -> Frame {
         let next = timeout(Duration::from_secs(5), self.socket.next()).await;
         next.expect("the brain says nothing").unwrap().unwrap()
     }
@@ -110,7 +114,7 @@ impl App {
     /// The data of the next event of a kind. Lines run on the way.
     async fn wait(&mut self, kind: &str) -> Value {
         loop {
-            let Message::Text(text) = self.next().await else {
+            let Frame::Text(text) = self.next().await else {
                 panic!("the brain left");
             };
             let mut event: Value = serde_json::from_str(&text).unwrap();
@@ -129,7 +133,7 @@ impl App {
     /// Why the brain hangs up.
     async fn goodbye(&mut self) -> (u16, String) {
         match self.next().await {
-            Message::Close(Some(frame)) => (frame.code.into(), frame.reason.to_string()),
+            Frame::Close(Some(frame)) => (frame.code.into(), frame.reason.to_string()),
             other => panic!("{other:?}"),
         }
     }
@@ -137,7 +141,7 @@ impl App {
 
 #[tokio::test(flavor = "local")]
 async fn an_app_gets_its_task_done() {
-    let brain = Brain::start(["press tab\ndone \"moved on\"\n"], None).await;
+    let brain = Served::start(["press tab\ndone \"moved on\"\n"], None).await;
     let mut app = brain.connect("/v1/session").await;
     app.say("session.create", json!({"modes": ["dry-run"], "mode": "dry-run"}))
         .await;
@@ -157,8 +161,31 @@ async fn an_app_gets_its_task_done() {
 }
 
 #[tokio::test(flavor = "local")]
+async fn an_app_in_the_same_program_needs_no_socket() {
+    let home = tempfile::tempdir().unwrap();
+    let brain = brain(&home, ScriptedModel::new([""; 0]), None);
+    let (mut app, end) = Connection::pair();
+    let served = Job::spawn(async move { brain.attend(end).await });
+    let say = |kind: &str, data: Value| Message::Text(json!({"type": kind, "ts": 1.0, "data": data}).to_string());
+    let mut event = async || match app.heard.recv().await? {
+        Message::Text(text) => serde_json::from_str::<Value>(&text).ok(),
+        Message::Media(_) => None,
+    };
+    app.told
+        .send(say("session.create", json!({"modes": ["dry-run"], "mode": "dry-run"})))
+        .unwrap();
+    assert_eq!(event().await.unwrap()["type"], "session.created");
+    assert_eq!(event().await.unwrap()["type"], "computer.label.updated");
+    app.told.send(Message::Media(vec![1, 2, 3])).unwrap();
+    assert_eq!(event().await.unwrap()["data"]["code"], "bad_event");
+    drop(app.told);
+    assert_eq!(served.await, Ok(()));
+    assert_eq!(event().await, None);
+}
+
+#[tokio::test(flavor = "local")]
 async fn a_message_nobody_understands_ends_nothing() {
-    let brain = Brain::start([], None).await;
+    let brain = Served::start([], None).await;
     let mut app = brain.app().await;
     for (kind, data) in [
         ("task.finish", json!({"task_id": 5})),
@@ -180,7 +207,7 @@ async fn a_message_nobody_understands_ends_nothing() {
 
 #[tokio::test(flavor = "local")]
 async fn only_an_app_that_introduces_itself_gets_in() {
-    let brain = Brain::start([], None).await;
+    let brain = Served::start([], None).await;
     let policy = 1008;
     let mut lost = brain.connect("/v1/other").await;
     assert_eq!(lost.goodbye().await, (policy, "expected /v1/session".into()));
@@ -201,7 +228,7 @@ async fn only_an_app_that_introduces_itself_gets_in() {
 #[tokio::test(flavor = "local")]
 async fn a_brain_with_an_owner_serves_nobody_else() {
     let token = random_hex().unwrap();
-    let brain = Brain::start([], Some(&token)).await;
+    let brain = Served::start([], Some(&token)).await;
     let nonce = random_hex().unwrap();
     let introduce = |token: &str| {
         json!({
@@ -225,7 +252,7 @@ async fn what_an_app_was_doing_ends_when_it_leaves() {
         before_first: Duration::from_secs(600),
         ..Reply::from("done\n")
     };
-    let brain = Brain::with(ScriptedModel::new([endless, "done\n".into()]), None).await;
+    let brain = Served::with(ScriptedModel::new([endless, "done\n".into()]), None).await;
     let mut app = brain.app().await;
     app.show_screen().await;
     app.say("input.text.append", json!({"text": "wait"})).await;
@@ -242,9 +269,16 @@ async fn what_an_app_was_doing_ends_when_it_leaves() {
 
 #[tokio::test(flavor = "local")]
 async fn other_programs_reach_the_session_of_the_app() {
-    let brain = Brain::start(["done \"it is open\"\n"], None).await;
+    let brain = Served::start(["done \"it is open\"\n"], None).await;
     assert_eq!(brain.ask(json!({"op": "observe"})).await, Ok(None));
     let mut app = brain.app().await;
+    let another = brain.home.path().join(".freefall/control-9.sock");
+    std::fs::write(another, "").unwrap();
+    assert_eq!(
+        answering(brain.home.path()).await,
+        [brain.port],
+        "the other one is over"
+    );
     app.show_screen().await;
     let screen = brain.ask(json!({"op": "observe"})).await.unwrap().unwrap();
     assert_eq!((&screen["seq"], &screen["label"]), (&json!(1), &json!("Listening")));

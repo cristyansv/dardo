@@ -690,6 +690,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "freefall-data"
+version = "0.3.0"
+dependencies = [
+ "freefall-kernel",
+ "freefall-planner",
+ "freefall-pycompat",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "freefall-decide"
 version = "0.3.0"
 dependencies = [
@@ -750,6 +764,18 @@ dependencies = [
  "serde_json",
  "tokio",
  "url",
+]
+
+[[package]]
+name = "freefall-instant"
+version = "0.3.0"
+dependencies = [
+ "freefall-kernel",
+ "freefall-lines",
+ "freefall-protocol",
+ "freefall-pycompat",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -870,11 +896,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "freefall-realtime"
+version = "0.3.0"
+dependencies = [
+ "base64",
+ "freefall-http",
+ "freefall-kernel",
+ "freefall-live",
+ "freefall-picture",
+ "freefall-planner",
+ "freefall-pycompat",
+ "freefall-speech",
+ "futures-util",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+ "url",
+]
+
+[[package]]
 name = "freefall-server"
 version = "0.3.0"
 dependencies = [
  "base64",
  "freefall-gate",
+ "freefall-instant",
  "freefall-kernel",
  "freefall-lines",
  "freefall-live",
@@ -884,6 +930,7 @@ dependencies = [
  "freefall-pycompat",
  "freefall-speech",
  "futures-util",
+ "getrandom 0.4.4",
  "rustix",
  "serde",
  "serde_json",

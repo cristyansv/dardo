@@ -1,0 +1,490 @@
+//! What the user can say, and what comes of it.
+
+use freefall_instant::{InstantError, Intent, Scrolled, Situation, did_not_run, pixel_at, recognize};
+use freefall_kernel::{Frame, Platform};
+use freefall_protocol::brain::{Display, FrameMeta, Point};
+
+const MAC: Situation = Situation {
+    platform: Platform::Macos,
+    app: Some("Safari"),
+    now: 100.0,
+    last_scroll: None,
+};
+const WINDOWS: Situation = Situation {
+    platform: Platform::Windows,
+    app: Some("chrome.exe"),
+    ..MAC
+};
+
+fn frame(width: u32, height: u32) -> Frame {
+    Frame::new([], width, height, 0.0)
+}
+
+/// The line on a frame of 1280 x 800, with nobody pointing.
+fn line_in(situation: Situation, text: &str) -> Option<String> {
+    let intent = recognize(text, &situation)?;
+    Some(intent.line(&frame(1280, 800), None).unwrap_or_else(|e| e.to_string()))
+}
+
+fn line(text: &str) -> Option<String> {
+    line_in(MAC, text)
+}
+
+fn assert_lines(situation: Situation, table: &[(&str, &str)]) {
+    for (text, expected) in table {
+        assert_eq!(line_in(situation, text).as_deref(), Some(*expected), "{text:?}");
+    }
+}
+
+fn assert_for_the_model(situation: Situation, texts: &[&str]) {
+    for text in texts {
+        assert_eq!(recognize(text, &situation), None, "{text:?} in {:?}", situation.app);
+    }
+}
+
+#[test]
+fn scrolls_at_the_centre_of_the_frame() {
+    assert_lines(
+        MAC,
+        &[
+            ("scroll down", "scroll 640 400 0 360"),
+            ("Scroll up 5", "scroll 640 400 0 -600"),
+            ("scroll down by 2 notches", "scroll 640 400 0 240"),
+            ("scroll down a bit", "scroll 640 400 0 120"),
+            ("scroll up a lot", "scroll 640 400 0 -960"),
+            // A page is 85% of the frame, so that some of the last one stays.
+            ("Scroll down a full page", "scroll 640 400 0 680"),
+            ("scroll up one whole screen", "scroll 640 400 0 -680"),
+            ("go down 2 pages", "scroll 640 400 0 1360"),
+            ("scroll down three pages", "scroll 640 400 0 2040"),
+            ("scroll up half a page", "scroll 640 400 0 -340"),
+            ("page down", "scroll 640 400 0 680"),
+            ("Page up.", "scroll 640 400 0 -680"),
+        ],
+    );
+    assert_for_the_model(
+        MAC,
+        &[
+            "scroll down 500",
+            "scroll down 0",
+            "scroll down 40 pages",
+            "scroll down by",
+            "scroll down and click buy",
+            "scroll down a page and click the link",
+        ],
+    );
+}
+
+#[test]
+fn a_very_small_frame_still_scrolls_by_a_notch() {
+    let half_a_page = recognize("scroll up half a page", &MAC).unwrap();
+    assert_eq!(half_a_page.line(&frame(9, 9), None).unwrap(), "scroll 4 4 0 -120");
+}
+
+#[test]
+fn again_means_the_scroll_of_the_last_seconds() {
+    let after = |ago, dy| Situation {
+        last_scroll: Some(Scrolled {
+            at: MAC.now - ago,
+            dx: 0,
+            dy,
+        }),
+        ..MAC
+    };
+    assert_lines(
+        after(14.9, 360),
+        &[
+            ("again", "scroll 640 400 0 360"),
+            ("keep going", "scroll 640 400 0 360"),
+            ("another one", "scroll 640 400 0 360"),
+            ("a little more", "scroll 640 400 0 180"),
+        ],
+    );
+    assert_lines(after(1.0, -680), &[("Another page, please", "scroll 640 400 0 -680")]);
+    // Never by less than a line.
+    assert_lines(after(1.0, -40), &[("a bit more", "scroll 640 400 0 -40")]);
+
+    let too_late = after(15.1, -680);
+    assert_for_the_model(too_late, &["again", "a little more", "another one"]);
+    assert_for_the_model(after(1.0, 0), &["again"]);
+    // It still names what to scroll by.
+    assert_lines(too_late, &[("another page", "scroll 640 400 0 680")]);
+    assert_lines(MAC, &[("one more page", "scroll 640 400 0 680")]);
+    assert_for_the_model(
+        MAC,
+        &["again", "a little more", "another", "another one", "another tab"],
+    );
+}
+
+#[test]
+fn presses_keys() {
+    assert_lines(
+        MAC,
+        &[
+            ("next tab", "press control+tab"),
+            ("go to the previous tab", "press control+shift+tab"),
+            ("zoom in", "press cmd+="),
+            ("zoom out", "press cmd+-"),
+            ("press cmd+t", "press cmd+t"),
+            ("press command shift t", "press cmd+shift+t"),
+            ("press the return key", "press return"),
+            ("press\u{a0}cmd+t", "press cmd+t"),
+            ("press delete", "press delete"),
+            ("press comma", "press comma"),
+            ("press command comma", "press cmd+,"),
+            ("press plus", "press plus"),
+            ("press the backtick key", "press backtick"),
+        ],
+    );
+    // There, Delete deletes what comes after the cursor.
+    assert_lines(
+        WINDOWS,
+        &[
+            ("zoom in", "press control+="),
+            ("next tab", "press control+tab"),
+            ("press delete", "press forwarddelete"),
+        ],
+    );
+    assert_for_the_model(MAC, &["press the blue button", "press", "press a b c d e f"]);
+}
+
+#[test]
+fn clicks_only_where_the_user_points() {
+    let pointed = |text| {
+        let intent = recognize(text, &MAC).unwrap();
+        intent.line(&frame(640, 400), Some((10, 20))).unwrap()
+    };
+    for (text, line) in [
+        ("click", "click 10 20"),
+        ("double click", "double 10 20"),
+        ("right-click here", "click 10 20 right"),
+        ("right \t\u{a0} click", "click 10 20 right"),
+        ("scroll up", "scroll 10 20 0 -360"),
+    ] {
+        assert_eq!(pointed(text), line, "{text:?}");
+    }
+    for pointer in [None, Some((640, 20)), Some((10, -1))] {
+        let refused = Intent::Click.line(&frame(640, 400), pointer).unwrap_err();
+        assert_eq!(refused, InstantError::NoPointer);
+        assert!(refused.to_string().starts_with("Point at what to click"));
+    }
+    assert_for_the_model(MAC, &["click the Send button", "left click", "double"]);
+}
+
+#[test]
+fn types_what_does_not_read_like_a_task() {
+    assert_lines(
+        MAC,
+        &[
+            ("type hello world", "type \"hello world\""),
+            ("type\thello", "type \"hello\""),
+            ("type \"see you at 5, ok\"", "type \"see you at 5, ok\""),
+            ("type \"hello  there\" please", "type \"hello  there\""),
+        ],
+    );
+    assert_for_the_model(
+        MAC,
+        &[
+            "type a reply to Anna",
+            "type thanks, see you then",
+            "type",
+            "type \"\"",
+            "type a\u{7}b",
+        ],
+    );
+    // As it was written: neither letters nor accents are changed.
+    for text in ["Ω", "R = 4.7 kΩ", "atra\u{301}s"] {
+        let typed = Some(Intent::Type(text.into()));
+        assert_eq!(recognize(&format!("type {text}"), &MAC), typed);
+        assert_eq!(recognize(&format!("type \"{text}\""), &MAC), typed);
+    }
+    let longest = "x".repeat(2000);
+    assert_eq!(
+        recognize(&format!("type {longest}"), &MAC),
+        Some(Intent::Type(longest.clone()))
+    );
+    assert_eq!(recognize(&format!("type {longest}x"), &MAC), None);
+}
+
+#[test]
+fn opens_apps_and_folders_by_name() {
+    assert_lines(
+        MAC,
+        &[
+            ("open Safari", "open \"Safari\""),
+            ("open\u{a0}Safari", "open \"Safari\""),
+            ("open the Downloads folder", "open \"Downloads\""),
+            ("open System Settings", "open \"System Settings\""),
+            ("open ~/Projects", "open \"~/Projects\""),
+            ("Open Notes.", "open \"Notes\""),
+            ("open Notes.app.", "open \"Notes.app\""),
+            ("open com.apple.Safari", "open \"com.apple.Safari\""),
+            ("open README.md", "open \"README.md\""),
+            ("open budget.csv", "open \"budget.csv\""),
+            ("open /tmp/example.org", "open \"/tmp/example.org\""),
+        ],
+    );
+    assert_for_the_model(
+        MAC,
+        &[
+            "open",
+            "open it",
+            "open settings and turn on dark mode",
+            "open the file in Preview",
+            "open one two three four five",
+        ],
+    );
+}
+
+#[test]
+fn opens_web_pages_and_mail_drafts() {
+    assert_lines(
+        MAC,
+        &[
+            ("open example.com", "open \"https://example.com\""),
+            ("Open github.com/trending", "open \"https://github.com/trending\""),
+            // The full stop of a sentence, unless a path may end in it.
+            ("Open Amazon.com.", "open \"https://Amazon.com\""),
+            ("please open example.org:8443.", "open \"https://example.org:8443\""),
+            ("open news.bbc.co.uk.", "open \"https://news.bbc.co.uk\""),
+            ("open example.com/path.", "open \"https://example.com/path.\""),
+            ("open http://example.com.", "open \"http://example.com.\""),
+            ("open https://example.org/a!", "open \"https://example.org/a!\""),
+            ("open HTTPS://example.org", "open \"HTTPS://example.org\""),
+            (
+                "please open \"example.com/path?q=one&sort=two#top\"",
+                "open \"https://example.com/path?q=one&sort=two#top\"",
+            ),
+            (
+                "open mailto:me@example.org?subject=Hi%20there&body=Hello",
+                "open \"mailto:me@example.org?subject=Hi%20there&body=Hello\"",
+            ),
+        ],
+    );
+    assert_for_the_model(MAC, &["open \"example.com.\"", "open example.com and find the docs"]);
+}
+
+/// The model is never asked to try such an address some other way.
+#[test]
+fn an_address_it_does_not_open_is_refused_at_once() {
+    for (address, why) in [
+        ("file:///Applications/Calculator.app", "open_scheme_refused"),
+        ("javascript:alert(1)", "open_scheme_refused"),
+        ("custom-app:run", "open_scheme_refused"),
+        ("https://user:secret@example.org", "open_invalid_url"),
+        ("mailto:a@example.org?bcc=b@example.org", "open_invalid_url"),
+    ] {
+        for text in [format!("open {address}"), format!("open \"{address}\"")] {
+            let refused = line(&text).unwrap();
+            assert!(refused.starts_with(why), "{text}: {refused}");
+        }
+    }
+    let long = format!("open example.com/{}", "a".repeat(200));
+    assert_eq!(line(&long).unwrap(), "open address exceeds 200 characters");
+}
+
+#[test]
+fn the_shortcuts_of_a_browser_in_two_languages() {
+    let table = [
+        ("find", "cmd+f", "control+f"),
+        ("Open the find bar.", "cmd+f", "control+f"),
+        ("search this page", "cmd+f", "control+f"),
+        ("Abre la barra de búsqueda", "cmd+f", "control+f"),
+        ("buscar en esta pagina", "cmd+f", "control+f"),
+        ("Go back", "cmd+[", "alt+left"),
+        ("Atrás", "cmd+[", "alt+left"),
+        ("atra\u{301}s", "cmd+[", "alt+left"),
+        ("volver atras", "cmd+[", "alt+left"),
+        ("go forward", "cmd+]", "alt+right"),
+        ("¡adelante!", "cmd+]", "alt+right"),
+        ("Reload the page", "cmd+r", "control+r"),
+        ("recarga la página", "cmd+r", "control+r"),
+        ("open a new tab", "cmd+t", "control+t"),
+        ("Nueva pestaña", "cmd+t", "control+t"),
+        ("Undo that, please", "cmd+z", "control+z"),
+        ("Deshacer", "cmd+z", "control+z"),
+    ];
+    let linux = Situation {
+        platform: Platform::Linux,
+        app: Some("Firefox"),
+        ..MAC
+    };
+    for (text, mac, other) in table {
+        assert_lines(MAC, &[(text, &format!("press {mac}"))]);
+        assert_lines(WINDOWS, &[(text, &format!("press {other}"))]);
+        assert_lines(linux, &[(text, &format!("press {other}"))]);
+    }
+    assert_for_the_model(
+        MAC,
+        &[
+            "find Jev on this page",
+            "go back to the inbox",
+            "go back and close it",
+            "undo the last three edits",
+            "forward",
+            "reload the app",
+            "new tab with gmail",
+            "¿Puedes volver atrás?",
+            "busca Jev en esta página",
+            // Words to act on, not a wish.
+            "\"undo\"",
+            "“go back”",
+            "search 'this page'",
+        ],
+    );
+}
+
+/// cmd+r is Run in Xcode and Reply in Mail.
+#[test]
+fn elsewhere_the_model_decides_about_them() {
+    for app in [
+        None,
+        Some(""),
+        Some("Xcode"),
+        Some("Mail"),
+        Some("code.exe"),
+        Some("Arcade"),
+        Some("Mullvad VPN"),
+    ] {
+        let there = Situation { app, ..MAC };
+        assert_for_the_model(
+            there,
+            &[
+                "Open the find bar.",
+                "go back",
+                "go forward",
+                "reload",
+                "open a new tab",
+                "atrás",
+            ],
+        );
+        assert_lines(there, &[("undo", "press cmd+z")]);
+    }
+    for app in [
+        "Safari Technology Preview",
+        "Google Chrome Canary",
+        "Firefox Developer Edition",
+        "Brave Browser",
+        "msedge.exe",
+        " Mullvad Browser.EXE ",
+        "Arc",
+    ] {
+        let there = Situation { app: Some(app), ..MAC };
+        assert_lines(there, &[("reload", "press cmd+r")]);
+    }
+}
+
+#[test]
+fn takes_requests_as_people_make_them() {
+    assert_lines(
+        MAC,
+        &[
+            ("  please scroll down. ", "scroll 640 400 0 360"),
+            ("Hey Freefall, could you scroll down please!", "scroll 640 400 0 360"),
+            ("freefall,scroll down", "scroll 640 400 0 360"),
+            ("SCROLL DOWN, PLEASE", "scroll 640 400 0 360"),
+            ("Please, scroll down", "scroll 640 400 0 360"),
+            ("Hey,\u{a0} freefall, scroll down", "scroll 640 400 0 360"),
+        ],
+    );
+    assert_for_the_model(
+        MAC,
+        &[
+            "",
+            "   ",
+            "please",
+            "freefall,",
+            "scroll down,,please!",
+            "scroll\ndown",
+            "find the cheapest flight",
+        ],
+    );
+}
+
+/// Pasted columns hold long runs of spaces.
+#[test]
+fn spaces_between_words_do_not_matter() {
+    for gap in [" \t\u{a0}", &" ".repeat(600)] {
+        for (text, intent) in [
+            (
+                format!("open my Rain  Notes{gap}APP,{gap}Please.!"),
+                Intent::Open("Rain  Notes".into()),
+            ),
+            (
+                format!("open the Downloads{gap}folder{gap}application"),
+                Intent::Open("Downloads".into()),
+            ),
+            (
+                format!("press the ctrl+t{gap}keys{gap}please"),
+                Intent::Press("control+t".into()),
+            ),
+            (
+                format!("type \"hello  there\"{gap}please"),
+                Intent::Type("hello  there".into()),
+            ),
+        ] {
+            assert_eq!(recognize(&text, &MAC), Some(intent), "{text:?}");
+        }
+        assert_eq!(recognize(&format!("scroll down,,{gap}please!"), &MAC), None);
+        assert_eq!(recognize(&format!("open Notes{gap}and type hello"), &MAC), None);
+    }
+}
+
+#[test]
+fn the_pointer_is_found_in_what_the_frame_shows() {
+    let displays = [Display {
+        id: 7,
+        width_pt: 64.0,
+        height_pt: 48.0,
+        scale: 2.0,
+        origin: [100.0, 50.0],
+    }];
+    let shows = |display, region| {
+        let frame = frame(128, 96);
+        frame.describe(FrameMeta {
+            seq: 1,
+            width: None,
+            height: None,
+            display,
+            scale: None,
+            changed_rect: None,
+            region,
+            windows: None,
+            captured: None,
+        });
+        frame
+    };
+    let at = |x, y, frame: &Frame| pixel_at(&Point { x, y }, frame, &displays);
+    let whole = shows(Some(7), None);
+    assert_eq!(at(110.0, 60.0, &whole), Some((20, 20)));
+    assert_eq!(at(99.0, 60.0, &whole), None);
+    assert_eq!(at(f64::NAN, 60.0, &whole), None);
+    // Of one app alone.
+    assert_eq!(
+        at(128.0, 96.0, &shows(Some(7), Some([0.0, 0.0, 256.0, 192.0]))),
+        Some((64, 48))
+    );
+    assert_eq!(at(1.0, 1.0, &shows(Some(7), Some([0.0; 4]))), None);
+    // Nobody says what it shows.
+    assert_eq!(at(110.0, 60.0, &shows(Some(8), None)), None);
+    assert_eq!(at(110.0, 60.0, &frame(128, 96)), None);
+}
+
+#[test]
+fn says_why_nothing_happened() {
+    for (why, words) in [
+        ("open_not_found", "no app or folder by that name"),
+        ("off_target_app: Notes", "this session only acts in its target app"),
+        ("stale_target", "the screen changed; try again"),
+        (
+            "guide_mode: Guide never acts",
+            "Guide mode never acts; switch to Background or Drive to run it",
+        ),
+        ("blocked by the safety gate", "blocked by the safety gate"),
+    ] {
+        assert_eq!(did_not_run("open Foo", why), format!("“open Foo” did not run: {words}"));
+    }
+    let long = did_not_run(&"x".repeat(90), &"y".repeat(400));
+    assert_eq!(long.chars().count(), 300);
+    assert!(long.starts_with(&format!("“{}” did", "x".repeat(80))));
+}

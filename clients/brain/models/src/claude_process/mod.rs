@@ -29,6 +29,7 @@ use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::anthropic::Content;
+pub(crate) use events::SIGN_IN_HINT;
 use events::{Event, exit_error, read};
 pub use kept::KeptClaude;
 pub use launch::ClaudeCode;

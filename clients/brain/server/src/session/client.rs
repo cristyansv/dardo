@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use freefall_gate::Keyboard;
+use freefall_instant::Scrolled;
 use freefall_planner::LineId;
 use freefall_protocol::brain::{AxElement, AxResult, CommandResult, CommandResults, ConfirmReply};
 use freefall_protocol::{AxQuery, Commands, ConfirmRequest, WireCommand, ev};
@@ -24,6 +25,8 @@ pub struct Client {
     pub reported: Reported,
     /// What the lines hold down there.
     pub keyboard: Rc<Keyboard>,
+    /// For "again", whoever scrolled.
+    pub last_scroll: Cell<Option<Scrolled>>,
     /// How many lines began so far. The next one has the next number.
     lines: Cell<LineId>,
     questions: Cell<u64>,
@@ -38,6 +41,7 @@ impl Client {
             wire,
             reported: Reported::default(),
             keyboard: Rc::default(),
+            last_scroll: Cell::default(),
             lines: Cell::default(),
             questions: Cell::default(),
             results: Waiting::default(),
@@ -138,16 +142,17 @@ mod tests {
     use tokio::time::Instant;
 
     use super::*;
+    use crate::connection::Message;
+    use crate::session::testing::event;
 
-    fn client() -> (Client, UnboundedReceiver<String>) {
+    fn client() -> (Client, UnboundedReceiver<Message>) {
         let (out, app) = unbounded_channel();
         let wire = Wire::new("s".into(), SessionClock::start(), out);
         (Client::new(Rc::new(wire)), app)
     }
 
-    fn next(app: &mut UnboundedReceiver<String>) -> (String, Value) {
-        let event: Value = serde_json::from_str(&app.try_recv().unwrap()).unwrap();
-        (event["type"].as_str().unwrap().into(), event["data"].clone())
+    fn next(app: &mut UnboundedReceiver<Message>) -> (String, Value) {
+        event(app.try_recv().unwrap())
     }
 
     fn line(id: LineId) -> WireCommand {

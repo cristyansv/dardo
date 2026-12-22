@@ -13,6 +13,8 @@ members = [
   "linux",
   "brain/pycompat",
   "brain/lines",
+  "brain/instant",
+  "brain/data",
   "brain/kernel",
   "brain/http",
   "brain/picture",
@@ -22,6 +24,7 @@ members = [
   "brain/speech",
   "brain/planner",
   "brain/live",
+  "brain/realtime",
   "brain/server",
   "mac/hands",
   "mac/system",
@@ -49,6 +52,9 @@ freefall-decide = { path = "brain/decide" }
 freefall-models = { path = "brain/models" }
 freefall-speech = { path = "brain/speech" }
 freefall-server = { path = "brain/server" }
+freefall-data = { path = "brain/data" }
+freefall-instant = { path = "brain/instant" }
+freefall-realtime = { path = "brain/realtime" }
 freefall-hands = { path = "mac/hands" }
 freefall-system = { path = "mac/system" }
 serde = { version = "=1.0.230", features = ["derive"] }
@@ -91,15 +97,20 @@ png = "=0.18.1"
 tempfile = "=3.27.0"
 # Who owns a program before the brain runs it. Already locked through tempfile.
 rustix = { version = "=1.1.6", default-features = false, features = ["std", "fs", "process"] }
-# The Mac app: Apple's frameworks, as they are.
+# To end the brain without the destructors of the C++ in it. Already locked.
 libc = "=0.2.191"
+# The Mac app: Apple's frameworks, as they are.
 block2 = "=0.6.2"
+dispatch2 = "=0.3.1"
 objc2 = "=0.6.5"
 objc2-app-kit = "=0.3.2"
 objc2-application-services = "=0.3.2"
 objc2-core-foundation = "=0.3.2"
 objc2-core-graphics = "=0.3.2"
+objc2-core-media = { version = "=0.3.2", default-features = false, features = ["std", "objc2", "objc2-core-video", "CMSampleBuffer", "CMSync", "CMTime"] }
+objc2-core-video = "=0.3.2"
 objc2-foundation = "=0.3.2"
+objc2-screen-capture-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "dispatch2", "libc", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-media", "SCError", "SCScreenshotManager", "SCShareableContent", "SCStream"] }
 
 # Lines in a backtrace are enough; all of it takes gigabytes.
 [profile.dev]
@@ -109,6 +120,10 @@ debug = "line-tables-only"
 lto = true
 codegen-units = 1
 strip = true
+
+# macOS 27 does not open the derive macros that the strip of Rust 1.93 leaves.
+[profile.release.build-override]
+strip = "none"
 
 # The gate parity test (clients/brain/gate/tests/parity.rs) runs the deny
 # patterns about a million times; optimize the regex engines and the code

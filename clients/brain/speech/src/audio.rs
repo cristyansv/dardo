@@ -12,7 +12,7 @@ pub(crate) const SILENCE_DB: f64 = -55.0;
 pub(crate) const WINDOW: Duration = Duration::from_millis(30);
 
 /// The level in decibels under the loudest sound there is (dBFS).
-pub(crate) fn level(samples: &[i16]) -> f64 {
+pub fn level(samples: &[i16]) -> f64 {
     let energy: i64 = samples.iter().map(|x| i64::from(*x).pow(2)).sum();
     if energy == 0 {
         return NOTHING_DB;
@@ -30,7 +30,7 @@ pub(crate) fn seconds(samples: &[i16], rate: u32) -> f64 {
 
 /// The same sound at another rate, on straight lines between the samples:
 /// good enough for speech. The numbers are levels of 16-bit samples.
-pub(crate) fn resampled(samples: &[i16], from: u32, to: u32) -> impl Iterator<Item = f64> {
+pub fn resampled(samples: &[i16], from: u32, to: u32) -> impl Iterator<Item = f64> {
     let count = samples.len() as u64 * u64::from(to) / u64::from(from.max(1));
     let at = move |i: usize| f64::from(samples[i.min(samples.len() - 1)]);
     (0..count).map(move |i| {
