@@ -1,7 +1,9 @@
+use std::sync::Arc;
 use std::time::Duration;
 
-use freefall_gate::AX_FOCUS_FAILED;
+use freefall_gate::{AX_FOCUS_FAILED, Asks};
 use freefall_kernel::job::unless;
+use freefall_lines::Element;
 use freefall_protocol::Mode;
 use freefall_protocol::brain::{AxElement, AxElements};
 use tokio::task::LocalSet;
@@ -152,6 +154,117 @@ async fn a_key_is_judged_by_what_has_the_keys_in_its_turn() {
         world.hands.keys.replace(Some(message.into()));
         on(&world, lines).await;
         assert_eq!(*world.user.asked.borrow(), asked, "{lines:?}");
+    }
+}
+
+/// What has the keys, as its app tells it.
+fn keys(role: &str, takes_text: Option<bool>) -> Option<Arc<Element>> {
+    let element = element(role, "Sign in");
+    Some(Arc::new(Element { takes_text, ..element }))
+}
+
+const NO_FIELD: &str = "(refused: no field has the keys: click the field first (for a game without fields: press a))";
+
+/// On a page the letters are shortcuts: in a mail program they throw mails
+/// away.
+#[tokio::test(start_paused = true)]
+async fn nothing_is_typed_where_no_text_takes_it() {
+    let (page, button) = (keys("AXWebArea", Some(false)), keys("AXButton", Some(false)));
+    let (ana, both) = ("type \"Ana\"", "type \"Ana and Luis\"");
+    for (lines, keys, runs) in [
+        (&[ana][..], &page, false),
+        (&[both], &page, false),
+        (&[both], &button, false),
+        (&["press tab", ana], &page, false),
+        // The body of a mail.
+        (&[ana], &keys("AXWebArea", Some(true)), true),
+        // A game, and an app that does not answer.
+        (&[ana], &keys("AXGroup", None), true),
+        (&[ana], &None, true),
+        (&["press a"], &page, true),
+    ] {
+        let world = World::new(settings());
+        world.hands.keys.replace(keys.clone());
+        let lines = [lines, &["press return"]].concat();
+        let log = on(&world, &lines).await;
+        let typed = lines.len() - 2;
+        let (ran, how) = if runs { (lines.len(), "(ok)") } else { (typed, NO_FIELD) };
+        assert!(
+            log[typed].starts_with(lines[typed]) && log[typed].ends_with(how),
+            "{log:?}"
+        );
+        // Not the Return after it, either.
+        assert_eq!(world.hands.ran(), lines[..ran], "{keys:?}");
+        assert!(runs || world.user.asked.borrow().is_empty(), "nobody is asked about it");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_model_hears_how_to_type_after_all_and_may_write_it_again() {
+    let world = World::new(settings());
+    world.hands.keys.replace(keys("AXWebArea", Some(false)));
+    let runner = world.runner();
+    let lines = ["type \"Ana\"".to_owned()];
+    LocalSet::new().run_until(runner.act(&lines)).await.unwrap();
+    assert!(runner.story.take_news()[0].contains("Click the field first"));
+    assert_eq!(runner.halt.stopped(), None);
+    let turn = runner.repeats.borrow_mut().end_turn(false);
+    assert_eq!(turn, Repeat::No, "what did not run is no repeat");
+}
+
+/// In a dry run no click gives a field the keys.
+#[tokio::test(start_paused = true)]
+async fn a_dry_run_types_whatever_has_the_keys() {
+    let world = in_mode(Mode::DryRun);
+    world.hands.keys.replace(keys("AXWebArea", Some(false)));
+    let log = on(&world, &["press tab", "type \"Ana\""]).await;
+    assert!(log[1].contains("(ok"), "{log:?}");
+}
+
+/// A search that opens takes the keys a moment after its shortcut.
+#[tokio::test(start_paused = true)]
+async fn a_field_may_take_the_keys_a_little_later() {
+    for (comes_ms, is_new, runs, within_ms) in [
+        (700, false, true, 700..760),
+        (1400, false, false, 1000..1060),
+        // Nothing has moved them for a while, and nothing will.
+        (200, true, false, 0..10),
+    ] {
+        let world = World::new(settings());
+        world.hands.keys.replace(keys("AXWebArea", Some(false)));
+        world.hands.report.borrow_mut().is_new = is_new;
+        let hands = world.hands.clone();
+        let start = Instant::now();
+        let log = LocalSet::new()
+            .run_until(async {
+                tokio::task::spawn_local(async move {
+                    sleep(Duration::from_millis(comes_ms)).await;
+                    hands.keys.replace(keys("AXTextField", Some(true)));
+                });
+                world.act(&["type \"Ana\""]).await
+            })
+            .await;
+        assert_eq!(log[0].ends_with("(ok)"), runs, "{log:?}");
+        let waited = start.elapsed().as_millis() as u64;
+        assert!(within_ms.contains(&waited), "{waited} ms for {comes_ms} ms");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn who_is_never_asked_waits_only_for_the_field_of_a_text() {
+    for (line, asks, needs) in [
+        ("press return", Asks::First, true),
+        ("press return", Asks::Announces, true),
+        ("press return", Asks::Never, false),
+        ("type \"Ana\"", Asks::Never, true),
+    ] {
+        let world = World {
+            asks,
+            ..World::new(settings())
+        };
+        world.hands.keys.replace(keys("AXTextField", Some(true)));
+        on(&world, &["press tab", line]).await;
+        assert_eq!(world.hands.asked_keys.get() > 0, needs, "{line} {asks:?}");
     }
 }
 

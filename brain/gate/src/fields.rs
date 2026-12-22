@@ -146,7 +146,12 @@ static CHAT_OR_TERMINAL: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 pub fn is_text_input(element: &Element) -> bool {
-    TEXT_INPUT_ROLES.contains(&element.role.as_str())
+    TEXT_INPUT_ROLES.contains(&element.role.as_str()) || is_page_to_write_in(element)
+}
+
+/// Not its role says so but its app, as of the body of a mail.
+fn is_page_to_write_in(element: &Element) -> bool {
+    element.takes_text == Some(true) && !SINGLE_LINE_ROLES.contains(&element.role.as_str())
 }
 
 pub(crate) fn is_password(element: &Element) -> bool {
@@ -167,7 +172,7 @@ pub(crate) fn is_item(element: &Element) -> bool {
 /// It keeps the keys when Return goes down there: it starts a line, or sends
 /// what is written. Any other field may have done its job and let go of them.
 pub fn keeps_return(element: &Element) -> bool {
-    MULTILINE_ROLES.contains(&element.role.as_str())
+    MULTILINE_ROLES.contains(&element.role.as_str()) || is_page_to_write_in(element)
 }
 
 /// The line puts the caret into these fields. Or it writes one plain line,
@@ -220,7 +225,7 @@ pub(crate) fn return_may_send(element: &Element, plain: bool) -> bool {
     }
     let starts_a_line = |app: &str| is_document(element, app) || is_quiet(element, app);
     let is_mail = || plain && is_mail_body(element);
-    MULTILINE_ROLES.contains(&role) && !is_mail() && !app.is_some_and(starts_a_line)
+    keeps_return(element) && !is_mail() && !app.is_some_and(starts_a_line)
 }
 
 /// What is written there is for somebody, and waits to be sent.
@@ -229,7 +234,7 @@ pub(crate) fn takes_answers(element: &Element) -> bool {
 }
 
 fn is_mail_body(element: &Element) -> bool {
-    MULTILINE_ROLES.contains(&element.role.as_str()) && MAIL_BODY.is_match(element.name())
+    keeps_return(element) && MAIL_BODY.is_match(element.name())
 }
 
 /// Of a mail. A page has to say that it is one.
@@ -315,6 +320,46 @@ mod tests {
                 "{text} on {elements:?}"
             );
         }
+    }
+
+    fn told(role: &str, name: &str, takes_text: Option<bool>) -> Element {
+        Element {
+            takes_text,
+            ..element(role, name)
+        }
+    }
+
+    #[test]
+    fn a_page_is_a_text_when_its_app_says_so() {
+        for (role, tells, takes, is_open) in [
+            ("AXTextField", None, true, true),
+            ("AXSecureTextField", Some(true), true, false),
+            ("AXWebArea", None, false, false),
+            ("AXWebArea", Some(false), false, false),
+            // A mail is written in it.
+            ("AXWebArea", Some(true), true, true),
+        ] {
+            let element = told(role, "Report", tells);
+            let kinds = (takes_text(&element), is_text_input(&element));
+            assert_eq!(kinds, (takes, is_open), "{element:?}");
+            let writes = only_writes(&line("type \"Hola, Ana\""), &[Arc::new(element)], true);
+            assert_eq!(writes, is_open, "{role} {tells:?}");
+        }
+    }
+
+    /// As every text of many lines does.
+    #[test]
+    fn a_page_to_write_in_may_send_with_return_when_it_is_no_mail() {
+        for (name, sends) in [("message body", false), ("Comment", true)] {
+            let page = told("AXWebArea", name, Some(true));
+            assert!(keeps_return(&page));
+            assert_eq!(return_may_send(&page, true), sends, "{name}");
+            assert!(return_may_send(&page, false), "Cmd+Return sends {name}");
+            assert!(takes_answers(&page), "{name} waits to be sent");
+            let page = [Arc::new(page)];
+            assert_eq!(only_writes(&line("press return"), &page, true), !sends, "{name}");
+        }
+        assert!(!return_may_send(&told("AXWebArea", "Comment", Some(false)), true));
     }
 
     #[test]

@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use freefall_system::{Handle, Rect};
 
+pub(crate) use ask::WEB_AREA;
 pub(crate) use focus::Focus;
 pub use focus::Scope;
 pub use mac::typing;

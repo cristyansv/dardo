@@ -161,6 +161,10 @@ pub struct AxFocus {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<String>,
+    /// Whether what is typed goes into a text there. `None`: the client cannot
+    /// tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub takes_text: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_cmd: Option<String>,
 }
@@ -246,6 +250,9 @@ pub struct AxElement {
     /// The bundle id of the app it belongs to, when the client knows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
+    /// Only of what has the keys: as in `AxFocus`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub takes_text: Option<bool>,
     pub x: i64,
     pub y: i64,
     pub w: i64,

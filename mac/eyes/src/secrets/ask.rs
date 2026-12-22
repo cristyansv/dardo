@@ -5,7 +5,7 @@ use std::array;
 
 use freefall_system::{Answer, Attribute, Facts, Handle, Rect, Unanswered};
 
-pub(super) const WEB_AREA: &str = "AXWebArea";
+pub(crate) const WEB_AREA: &str = "AXWebArea";
 
 /// Several attributes in one message.
 pub(super) fn ask<const N: usize>(element: &Handle, names: [&str; N]) -> [Answer<Attribute>; N] {

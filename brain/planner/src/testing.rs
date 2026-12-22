@@ -83,8 +83,9 @@ pub struct FakeHands {
     pub reacts: Cell<bool>,
     /// What a click anywhere would press.
     pub there: RefCell<Option<Arc<Element>>>,
-    /// What has the keys.
+    /// What has the keys, and how often it was asked.
     pub keys: RefCell<Option<Arc<Element>>>,
+    pub asked_keys: Cell<usize>,
     /// What it was asked, in order: `run click 1 1`, `withdraw click 1 1`.
     pub calls: RefCell<Vec<String>>,
     begun: RefCell<Vec<String>>,
@@ -123,6 +124,7 @@ impl Hands for FakeHands {
     }
 
     fn keys(&self) -> LocalBoxFuture<'static, Option<Arc<Element>>> {
+        self.asked_keys.update(|asked| asked + 1);
         Box::pin(ready(self.keys.borrow().clone()))
     }
 
@@ -180,6 +182,7 @@ impl Confirm for FakeUser {
 /// Everything around a run, with a first frame on the screen.
 pub struct World {
     pub settings: Settings,
+    pub asks: Asks,
     pub hands: Rc<FakeHands>,
     pub user: Rc<FakeUser>,
     pub decider: Rc<ScriptedDecider>,
@@ -196,12 +199,14 @@ impl World {
         ring.push(frame_at(1, 0.0));
         World {
             settings,
+            asks: Asks::First,
             hands: Rc::new(FakeHands {
                 report: RefCell::default(),
                 fails: RefCell::default(),
                 reacts: Cell::new(true),
                 there: RefCell::default(),
                 keys: RefCell::default(),
+                asked_keys: Cell::default(),
                 calls: RefCell::default(),
                 begun: RefCell::default(),
                 ring: ring.clone(),
@@ -221,7 +226,7 @@ impl World {
         let gate = freefall_gate::Settings {
             platform: self.settings.platform,
             live: !self.settings.dry_run(),
-            asks: Asks::First,
+            asks: self.asks,
             risk_check: RiskCheck::Mutating,
             fast_path: true,
             threshold: 0.6,
