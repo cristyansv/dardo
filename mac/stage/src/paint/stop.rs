@@ -28,7 +28,7 @@ impl Stop {
     pub fn new(canvas: Canvas) -> Stop {
         let size = Size::new(STOP, STOP);
         let layer = canvas.group();
-        let glass = Glass::new(canvas);
+        let glass = Glass::new(canvas, canvas.look.glass());
         glass.fit(size, STOP / 2.0);
         layer.addSublayer(&glass.layer);
         let square = Size::new(SQUARE, SQUARE).around(size.at(0.0, 0.0).center());

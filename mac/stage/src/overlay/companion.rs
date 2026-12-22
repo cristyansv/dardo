@@ -39,9 +39,7 @@ impl OnCompanion {
         now: Instant,
     ) -> Option<Instant> {
         let next = self.painter.show(scene, body, now);
-        if setting.look.is_glass() {
-            self.cover.lay(self.painter.panes());
-        }
+        self.cover.lay(self.painter.panes());
         self.tell(scene, setting, press, now);
         self.cover.window.let_see(scene.choices.companion_seen);
         self.cover.window.show();

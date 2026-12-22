@@ -9,6 +9,7 @@ use objc2_quartz_core::{CAGradientLayer, CALayer, CAShapeLayer, kCAFillRuleEvenO
 use super::canvas::{Canvas, colour, cut, shade};
 use super::outline::Outline;
 use super::place::rect;
+use crate::colour::Colour;
 use crate::geometry::Size;
 use crate::theme::{SHADOWS, WHITE};
 
@@ -34,7 +35,8 @@ pub(crate) struct Glass {
 }
 
 impl Glass {
-    pub fn new(canvas: Canvas) -> Glass {
+    /// `tint`: from its top to its bottom.
+    pub fn new(canvas: Canvas, tint: [Colour; 2]) -> Glass {
         let look = canvas.look;
         let layer = canvas.group();
         let shadow = canvas.group();
@@ -49,7 +51,7 @@ impl Glass {
         around.setFillRule(unsafe { kCAFillRuleEvenOdd });
         cut(&shadow, &around);
 
-        let tint = canvas.gradient(Rect::default(), &look.glass(), (0.5, 0.0), (0.5, 1.0));
+        let tint = canvas.gradient(Rect::default(), &tint, (0.5, 0.0), (0.5, 1.0));
         let rim = canvas.gradient(Rect::default(), &look.rim(), (0.5, 0.0), (0.5, 1.0));
         rim.setHidden(!look.is_glass());
         let rim_line = canvas.group();

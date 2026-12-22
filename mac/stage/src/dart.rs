@@ -7,7 +7,7 @@ use freefall_system::Point;
 use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::CGPath;
 
-use crate::paint::Outline;
+use crate::paint::{Outline, laid};
 
 /// The square that it is drawn in, from its top left.
 pub const SIDE: f64 = 28.0;
@@ -36,6 +36,10 @@ const NEEDLE: [Piece; 2] = [
 const NEEDLE_TIP: (f64, f64) = (6.39, 6.39);
 /// How far into the one of a single colour its slit goes.
 const SLIT: Point = Point::new(6.8, 6.8);
+/// From its tip to the end of its wings, and where that points to when it is
+/// drawn, in degrees from the right.
+const LONG: f64 = 25.4;
+const POINTS: f64 = -135.0;
 
 pub fn dart() -> CFRetained<CGPath> {
     both((TIP.x, TIP.y), &HALF, None)
@@ -48,6 +52,12 @@ pub fn needle() -> CFRetained<CGPath> {
 /// The dart in a single colour: a slit stands for its light.
 pub fn mark() -> CFRetained<CGPath> {
     both((TIP.x, TIP.y), &HALF[..HALF.len() - 1], Some(SLIT))
+}
+
+/// So long, at the end of a line that comes from `from`.
+pub(crate) fn head(from: Point, tip: Point, long: f64) -> CFRetained<CGPath> {
+    let way = (tip.y - from.y).atan2(tip.x - from.x).to_degrees();
+    laid(&dart(), TIP, tip, way - POINTS, long / LONG)
 }
 
 /// Along one half, over `turn`, and back along the other one.
@@ -110,6 +120,20 @@ mod tests {
                 (in_dart, in_needle),
                 "{at}"
             );
+        }
+    }
+
+    #[test]
+    fn an_arrow_ends_in_it() {
+        let tip = Point::new(100.0, 50.0);
+        let right = head(Point::new(0.0, 50.0), tip, 20.0);
+        let area = CGPath::path_bounding_box(Some(&right));
+        let near = |a: f64, b: f64| (a - b).abs() < 0.5;
+        assert!(near(area.max().x, 100.0) && near(area.min().x, 80.0), "{area:?}");
+        assert!(near((area.min().y + area.max().y) / 2.0, 50.0), "{area:?}");
+        let down = head(Point::new(100.0, 0.0), tip, 20.0);
+        for (x, y, is_in) in [(100.0, 45.0, true), (100.0, 35.0, false), (95.0, 34.0, true)] {
+            assert_eq!(holds(&down, Point::new(x, y)), is_in, "{x},{y}");
         }
     }
 

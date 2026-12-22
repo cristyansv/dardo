@@ -2,6 +2,7 @@
 //! what the scene, the motion and the layout say.
 
 mod asking;
+mod beam;
 mod canvas;
 mod capsule;
 mod companion;
@@ -27,13 +28,14 @@ pub(crate) use asking::Button;
 pub(crate) use canvas::{Canvas, at_once, colour};
 pub(crate) use companion::Companion;
 pub(crate) use drawings::Drawings;
-pub(crate) use glass::Pane;
+pub(crate) use glass::{Glass, Pane};
 pub(crate) use outline::Outline;
 #[cfg(test)]
 pub(crate) use outline::holds;
 pub(crate) use page::page;
+pub(crate) use parts::sign;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use picture::picture;
-pub(crate) use place::rect;
+pub(crate) use place::{laid, rect};
 pub(crate) use rings::Rings;
 pub(crate) use words::{Style, Words};

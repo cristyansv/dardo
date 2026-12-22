@@ -7,29 +7,32 @@ use objc2::rc::Retained;
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityGroupRole, NSBorderType, NSEvent, NSEventModifierFlags, NSScrollView,
-    NSScrollerStyle, NSTextView, NSView,
+    NSScrollerStyle, NSTextView, NSView, NSWindowOrderingMode,
 };
-use objc2_foundation::{NSSize, ns_string};
+use objc2_foundation::{NSSize, NSString};
+#[cfg(any(test, feature = "testing"))]
 use objc2_quartz_core::CALayer;
 
-use super::button::{Button, HEIGHT};
+use super::button::{Button, Face, HEIGHT};
+use super::glass::Blur;
 use crate::answer::is_one_line;
-use crate::colour::Colour;
+use crate::brand::NAME;
 use crate::drawing::Drawing;
 use crate::geometry::{Size, moved};
 use crate::layout::{self, Row};
-use crate::paint::{Canvas, Style, Words, colour, page, rect};
+use crate::paint::{Canvas, Glass, page, rect, sign};
 use crate::touch::Touch;
 
 const WIDTH: f64 = 380.0;
 /// A longer answer scrolls.
 const HIGHEST: f64 = 420.0;
-const SIDE: f64 = 14.0;
-/// Over its first line, and then to its text.
-const TOP: f64 = 10.0;
+/// Its corners are as round as its buttons, which are so far from them.
+const TOP: f64 = 11.0;
+const ROUND: f64 = TOP + HEIGHT / 2.0;
+const SIDE: f64 = 18.0;
+/// Over its text, and what there is over and under that.
 const HEADER: f64 = TOP + HEIGHT;
-/// Over and under its text.
-const AROUND: f64 = 10.0;
+const AROUND: f64 = 12.0;
 
 pub(crate) struct Card {
     pub view: Retained<NSView>,
@@ -39,22 +42,13 @@ pub(crate) struct Card {
 impl Card {
     /// `tell` hears what the user does with it.
     pub fn new(main: MainThreadMarker, canvas: Canvas, number: u64, answer: &Drawing, tell: Rc<dyn Fn(Touch)>) -> Card {
-        let accent = answer.colour.unwrap_or(canvas.look.accent());
-        let text = text_view(main, canvas, &answer.words, accent);
+        let text = text_view(main, canvas, answer);
         let longest = HIGHEST - HEADER;
         let height = text.frame().size.height;
         let size = Size::new(WIDTH, HEADER + height.min(longest));
 
         let view = Sheet::new(main, size);
-        view.setWantsLayer(true);
-        let layer = view.layer().expect("it has just got one");
-        let (edge, width) = canvas.look.edge();
-        layer.setBackgroundColor(Some(&colour(canvas.look.surface())));
-        layer.setCornerRadius(14.0);
-        layer.setMasksToBounds(true);
-        layer.setBorderColor(Some(&colour(edge)));
-        layer.setBorderWidth(width);
-
+        view.addSubview(&painted(main, canvas, answer, size));
         let scroll = NSScrollView::initWithFrame(
             NSScrollView::alloc(main),
             rect(Rect::new(0.0, HEADER, WIDTH, size.h - HEADER)),
@@ -66,24 +60,29 @@ impl Card {
         scroll.setDocumentView(Some(&text));
         view.addSubview(&scroll);
 
-        for part in header(canvas, answer, accent) {
-            layer.addSublayer(&part);
-        }
-        let mut right = WIDTH - SIDE;
+        let mut right = WIDTH - TOP;
         for button in buttons(main, canvas, number, &answer.words, tell) {
             let width = button.frame().size.width;
             button.setFrame(rect(Rect::new(right - width, TOP, width, HEIGHT)));
-            right -= width + 6.0;
+            right -= width + 7.0;
             view.addSubview(&button);
         }
         view.setAccessibilityElement(true);
         // SAFETY: a constant of AppKit.
         view.setAccessibilityRole(Some(unsafe { NSAccessibilityGroupRole }));
-        view.setAccessibilityLabel(Some(ns_string!("Freefall's answer")));
+        view.setAccessibilityLabel(Some(&NSString::from_str(&format!("{NAME}'s answer"))));
         Card {
             view: view.into_super(),
             size,
         }
+    }
+
+    /// The screen behind it is blurred.
+    pub fn blur(&self, main: MainThreadMarker) {
+        let blur = Blur::new(main);
+        blur.fit(self.size.at(0.0, 0.0), ROUND);
+        self.view
+            .addSubview_positioned_relativeTo(&blur.view, NSWindowOrderingMode::Below, None);
     }
 
     /// On a display.
@@ -132,15 +131,24 @@ impl Card {
     }
 }
 
-/// Who says it, so that nobody takes it for a window of another app.
-fn header(canvas: Canvas, answer: &Drawing, accent: Colour) -> Vec<Retained<CALayer>> {
-    let mut row = Row::new(SIDE, HEIGHT);
-    let icon = moved(row.put(Size::new(14.0, 14.0)), 0.0, TOP);
-    row.skip(6.0);
-    let name = Words::new("Freefall", Style::Label, canvas.look.pale_ink());
-    let name = canvas.line(&name, moved(row.put(name.line(WIDTH)), 0.0, TOP));
-    let icon = canvas.icon(answer.icon.as_deref(), accent, 12.0, icon);
-    icon.into_iter().chain([name.into_super()]).collect()
+/// The glass, and the sign of who says it.
+fn painted(main: MainThreadMarker, canvas: Canvas, answer: &Drawing, size: Size) -> Retained<Sheet> {
+    let view = Sheet::new(main, size);
+    view.setWantsLayer(true);
+    let layer = view.layer().expect("it has just got one");
+    let glass = Glass::new(canvas, canvas.look.glass());
+    glass.fit(size, ROUND);
+    layer.addSublayer(&glass.layer);
+    let mut row = Row::new(SIDE - 1.0, HEIGHT);
+    let at_sign = moved(row.put(Size::new(18.0, 18.0)), 0.0, TOP);
+    layer.addSublayer(&sign(canvas, at_sign, answer.colour));
+    row.skip(7.0);
+    if let Some(icon) = &answer.icon {
+        let area = moved(row.put(Size::new(16.0, 16.0)), 0.0, TOP);
+        let icon = canvas.symbol(icon, canvas.look.pen(answer.colour)[1], 13.0, area);
+        icon.iter().for_each(|icon| layer.addSublayer(icon));
+    }
+    view
 }
 
 /// From the right to the left.
@@ -158,25 +166,25 @@ fn buttons(
     };
     let close = telling(Touch::Dismiss(number));
     let close = Button::new(main, canvas, "Dismiss the answer (Esc)", move |_| close());
-    close.show("xmark", None);
+    close.show(Face::Symbol("xmark"));
     let copy = telling(Touch::Copy(text.clone()));
     let copy = Button::new(main, canvas, "Copy the answer", move |button| {
         copy();
-        button.show("checkmark", Some("Copy"));
+        button.show(Face::Symbol("checkmark"));
     });
-    copy.show("doc.on.doc", Some("Copy"));
+    copy.show(Face::Symbol("doc.on.doc"));
     let mut buttons = vec![close, copy];
     if is_one_line(&text) {
         let insert = telling(Touch::Insert(text));
         let insert = Button::new(main, canvas, "Type the answer where you are", move |_| insert());
-        insert.show("text.insert", Some("Insert"));
+        insert.show(Face::Title("Insert"));
         buttons.push(insert);
     }
     buttons
 }
 
 /// As high as it is with all its lines.
-fn text_view(_: MainThreadMarker, canvas: Canvas, text: &str, accent: Colour) -> Retained<NSTextView> {
+fn text_view(_: MainThreadMarker, canvas: Canvas, answer: &Drawing) -> Retained<NSTextView> {
     // SAFETY: it makes one of the class that it is sent to, here on the main
     // thread.
     let view: Retained<Text> = unsafe { msg_send![Text::class(), textViewUsingTextLayoutManager: false] };
@@ -188,7 +196,8 @@ fn text_view(_: MainThreadMarker, canvas: Canvas, text: &str, accent: Colour) ->
     let parts = unsafe { (view.textStorage(), view.textContainer(), view.layoutManager()) };
     if let (Some(storage), Some(container), Some(lines)) = parts {
         container.setLineFragmentPadding(0.0);
-        storage.setAttributedString(&page(text, canvas.look, accent));
+        let accent = answer.colour.unwrap_or(canvas.look.accent());
+        storage.setAttributedString(&page(&answer.words, canvas.look, accent));
         lines.ensureLayoutForTextContainer(&container);
         let height = lines.usedRectForTextContainer(&container).size.height.ceil();
         view.setFrame(rect(Rect::new(0.0, 0.0, WIDTH, height + 2.0 * AROUND)));

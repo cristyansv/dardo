@@ -53,10 +53,6 @@ impl Look {
         self.pick(brand::INK)
     }
 
-    pub fn pale_ink(self) -> Colour {
-        self.pick(brand::PALE_INK)
-    }
-
     /// What words are on where nothing blurs the screen behind them.
     pub fn surface(self) -> Colour {
         self.pick(brand::SURFACE)
@@ -74,6 +70,29 @@ impl Look {
             look if !look.is_glass() => [look.surface(); 2],
             Look { is_dark: true, .. } => [Colour::hex(0x262834).faded(0.74), Colour::hex(0x0D0E14).faded(0.74)],
             _ => [Colour::hex(0xFFFFFF).faded(0.80), Colour::hex(0xF3F4FC).faded(0.68)],
+        }
+    }
+
+    /// Where the screen is not blurred, but shines through a little.
+    pub fn plate(self) -> [Colour; 2] {
+        match self {
+            look if !look.is_glass() => [look.surface(); 2],
+            Look { is_dark: true, .. } => [Colour::hex(0x23252F).faded(0.95), Colour::hex(0x14151D).faded(0.95)],
+            _ => [Colour::hex(0xFFFFFF).faded(0.96), Colour::hex(0xF4F5FC).faded(0.95)],
+        }
+    }
+
+    /// What the agent draws with, from one end of a line to the other: its
+    /// light, or the colour that it wants.
+    pub fn pen(self, colour: Option<Colour>) -> [Colour; 4] {
+        colour.map_or(brand::PEN.map(Colour::hex), |colour| [colour; 4])
+    }
+
+    /// Under a few letters, and what they are written with.
+    pub fn fill(self, colour: Option<Colour>) -> ([Colour; 2], Colour) {
+        match colour {
+            Some(colour) => ([colour; 2], colour.ink()),
+            None => (brand::FILL.map(Colour::hex), WHITE),
         }
     }
 

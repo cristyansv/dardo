@@ -103,27 +103,27 @@ mod tests {
         assert_eq!(said(0), None, "nothing has happened yet");
 
         stage.label(Label::Working, at(0));
-        assert_eq!(said(0), calmly("Saeta is working"));
+        assert_eq!(said(0), calmly("Dardo is working"));
         assert_eq!(said(100), None, "once");
         stage.label(Label::Paused, at(200));
         assert_eq!(said(200), None, "too soon after the last one");
 
         stage.label(Label::Asking, at(300));
         stage.ask("Press Send", Duration::from_secs(5), at(300));
-        let asked = Some(("Saeta wants to press Send".to_owned(), true));
+        let asked = Some(("Dardo wants to press Send".to_owned(), true));
         assert_eq!(said(300), asked, "also right after another");
         assert_eq!(said(2500), None, "nor that it waits, which is the same");
 
         let buttons = |ms: u64| super::buttons(&scene.borrow(), at(ms));
-        assert_eq!(buttons(2500), "Saeta wants to press Send");
+        assert_eq!(buttons(2500), "Dardo wants to press Send");
 
         stage.answered(true, at(3000));
-        assert_eq!(buttons(3000), "Saeta, Working");
+        assert_eq!(buttons(3000), "Dardo, Working");
         stage.done(at(3000));
-        assert_eq!(said(3000), calmly("Saeta is done"));
+        assert_eq!(said(3000), calmly("Dardo is done"));
         stage.error("No connection to the brain", at(5000));
-        assert_eq!(said(5000), calmly("Saeta: No connection to the brain"));
+        assert_eq!(said(5000), calmly("Dardo: No connection to the brain"));
         stage.label(Label::Listening, at(5100));
-        assert_eq!(said(9500), calmly("Saeta is idle"));
+        assert_eq!(said(9500), calmly("Dardo is idle"));
     }
 }

@@ -2,7 +2,7 @@
 //! the screen, in its windows and in the menu bar.
 
 /// How it calls itself to the user.
-pub const NAME: &str = "Saeta";
+pub const NAME: &str = "Dardo";
 
 /// A colour in light and in dark, as 0xRRGGBB.
 pub type Pair = [u32; 2];
@@ -10,6 +10,8 @@ pub type Pair = [u32; 2];
 /// What the dart is made of, from its tip to its tail. It lies on wallpapers
 /// and not on windows, so it is the same in light and in dark.
 pub const LIGHT: [u32; 5] = [0xE6FBFF, 0x58D3FF, 0x3F7BFF, 0x7C54FF, 0xE874D2];
+/// The same for lines, which have to be seen on white too.
+pub const PEN: [u32; 4] = [0x22B4F5, 0x3F6BFF, 0x7C54FF, 0xE65CC4];
 /// Under white words, from one side to the other.
 pub const FILL: [u32; 2] = [0x3D5BFF, 0x7C54FF];
 /// What can be pressed, and what the agent draws.

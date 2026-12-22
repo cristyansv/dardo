@@ -1,12 +1,7 @@
 //! Lines on the screen: the bend of an arrow, a hand's smooth stroke, and
 //! walking along it.
 
-use std::f64::consts::PI;
-
 use freefall_system::Point;
-
-/// Between an arrow's line and each side of its head.
-const HEAD: f64 = PI / 7.0;
 
 /// Where a curve from `from` to `to` bends: to the side that is up the
 /// screen, like the companion's flight. `share` of the way between them, and
@@ -23,13 +18,6 @@ pub(crate) fn bend(from: Point, to: Point, share: f64, most: f64) -> Point {
     }
     let lift = (far * share).min(most);
     middle.moved(side_x * lift, side_y * lift)
-}
-
-/// The back corners of an arrow's head, whose tip is at `tip` and which comes
-/// from `from`.
-pub(crate) fn head(from: Point, tip: Point, size: f64) -> [Point; 2] {
-    let back = (from.y - tip.y).atan2(from.x - tip.x);
-    [-HEAD, HEAD].map(|turn| tip.moved(size * (back + turn).cos(), size * (back + turn).sin()))
 }
 
 /// Through every point, with two control points before each: a hand has no
@@ -86,14 +74,6 @@ mod tests {
         let down = bend(p(50.0, 0.0), p(50.0, 100.0), 0.2, 80.0);
         assert_eq!(down, p(30.0, 50.0), "one that goes down bends to a side");
         assert_eq!(bend(p(5.0, 5.0), p(5.0, 5.0), 0.2, 80.0), p(5.0, 5.0));
-    }
-
-    #[test]
-    fn a_head_opens_backwards() {
-        let [left, right] = head(p(0.0, 0.0), p(100.0, 0.0), 14.0);
-        assert!(left.x < 100.0 && right.x == left.x);
-        assert!((left.y + right.y).abs() < 1e-9 && left.y != right.y);
-        assert!((left.distance(p(100.0, 0.0)) - 14.0).abs() < 1e-9);
     }
 
     #[test]

@@ -6,17 +6,18 @@ use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::CGPath;
 use objc2_quartz_core::{CALayer, CAShapeLayer};
 
-use super::canvas::{Canvas, shade};
+use super::beam::beam;
+use super::canvas::Canvas;
 use super::outline::{Outline, holds, turning_point};
-use super::parts::{Part, badge, note, tag, text, tie};
+use super::parts::{Part, badge, note, tag, tie};
 use super::place::{grown, rect};
 use crate::colour::Colour;
-use crate::curve::head;
+use crate::dart::head;
 use crate::drawing::Drawing;
 use crate::layout;
 use crate::progress::Progress;
 use crate::shape::{Shape, Tool};
-use crate::theme::{BLACK, Glow};
+use crate::theme::{BLACK, Glow, WHITE};
 
 pub(crate) struct Drawn {
     pub layer: Retained<CALayer>,
@@ -26,7 +27,7 @@ pub(crate) struct Drawn {
     way: f64,
     /// There once the line is whole.
     fill: Option<Retained<CAShapeLayer>>,
-    head: Option<Retained<CALayer>>,
+    heads: Vec<Retained<CAShapeLayer>>,
     words: Option<Retained<CALayer>>,
     /// What grows while it comes.
     body: Option<Retained<CALayer>>,
@@ -65,14 +66,12 @@ impl Drawn {
             lines: Vec::new(),
             way: 1.0,
             fill: None,
-            head: None,
+            heads: Vec::new(),
             words: None,
             body: None,
         };
-        let colour = drawing.colour.unwrap_or(canvas.look.accent());
-        let icon = drawing.icon.as_deref();
+        let (colour, icon) = (drawing.colour, drawing.icon.as_deref());
         match &drawing.shape {
-            Shape::Text(_) => drawn.say(text(canvas, &drawing.words, colour), drawing, display),
             Shape::Note(about) => {
                 let part = note(canvas, &drawing.words, icon, colour);
                 let area = layout::card(part.size, Some(about.grown(1.0)), display.grown(-8.0));
@@ -123,7 +122,7 @@ impl Drawn {
         if let Some(fill) = &self.fill {
             fill.setHidden(line < 1.0);
         }
-        if let Some(layer) = &self.head {
+        for layer in &self.heads {
             layer.setOpacity(head as f32);
         }
         if let Some(layer) = &self.words {
@@ -134,36 +133,47 @@ impl Drawn {
         }
     }
 
-    fn trace(&mut self, canvas: Canvas, drawing: &Drawing, outline: &Outline, colour: Colour) {
+    fn trace(&mut self, canvas: Canvas, drawing: &Drawing, outline: &Outline, colour: Option<Colour>) {
         let width = drawing.width;
         let path = outline.path();
-        let mut into = self.layer.clone();
-        if matches!(drawing.shape, Shape::Ink(Tool::Marker, _)) {
-            self.lines.push(canvas.stroke(path, colour.faded(0.38), width));
-        } else {
-            // Light around it for dark places, and a dark edge for bright ones.
-            let lit = canvas.group();
-            shade(&lit, Glow::new(colour, 5.0, 0.0));
-            self.layer.addSublayer(&lit);
-            let edge = canvas.stroke(path, BLACK.faded(0.28), width + 2.5);
-            self.lines = vec![edge, canvas.stroke(path, colour, width)];
-            into = lit;
+        let pen = canvas.look.pen(colour);
+        let area = drawing.shape.bounds().unwrap_or_default();
+        let mut ends = (Point::new(area.x, area.y), Point::new(area.right(), area.bottom()));
+        if let Shape::Arrow { from, to, straight } = drawing.shape {
+            ends = (to, from);
+            let long = 12.0 + 1.8 * width;
+            self.way = 1.0 - (0.6 * long / from.distance(to).max(1.0)).min(0.5);
+            let from = if straight { from } else { turning_point(from, to) };
+            self.heads = [BLACK, WHITE].map(|ink| canvas.fill(&head(from, to, long), ink)).into();
         }
-        for line in &self.lines {
-            into.addSublayer(line);
+        let is_marker = matches!(drawing.shape, Shape::Ink(Tool::Marker, _));
+        let (light, edge) = if is_marker { (0.38, 0.0) } else { (1.0, 1.5) };
+        self.lines = vec![
+            canvas.stroke(path, BLACK, width + edge),
+            canvas.stroke(path, WHITE.faded(light), width),
+        ];
+        // It bends and it is wide: more room than that it does not need.
+        let room = area.grown(width + 90.0);
+        let part = |n: usize| -> Vec<&CALayer> {
+            let head = self.heads.get(n).map(|head| &***head as &CALayer);
+            [&**self.lines[n] as &CALayer].into_iter().chain(head).collect()
+        };
+        if !is_marker {
+            // A dark edge, for places as bright as the light.
+            let under = canvas.group();
+            under.setOpacity(0.16);
+            for part in part(0) {
+                under.addSublayer(part);
+            }
+            self.layer.addSublayer(&under);
         }
+        let glow = Glow::new(pen[1].faded(0.75), 6.0, 0.0);
+        let lit = beam(canvas, room, &part(1), &pen, ends, (!is_marker).then_some(glow));
+        self.layer.addSublayer(&lit);
         if let Shape::Box(_) = drawing.shape {
-            let fill = canvas.fill(path, colour.faded(0.08));
+            let fill = canvas.fill(path, pen[1].faded(0.06));
             self.layer.addSublayer(&fill);
             self.fill = Some(fill);
-        }
-        if let Shape::Arrow { from, to, straight } = drawing.shape {
-            let size = 11.0 + 1.6 * width;
-            self.way = 1.0 - (0.6 * size / from.distance(to).max(1.0)).min(0.5);
-            let from = if straight { from } else { turning_point(from, to) };
-            let head = arrow_head(canvas, head(from, to, size), to, colour);
-            into.addSublayer(&head);
-            self.head = Some(head);
         }
         self.reach.band = outline.band((width + 8.0).max(12.0));
     }
@@ -182,16 +192,9 @@ impl Drawn {
         self.body = Some(part.layer);
     }
 
-    fn link(&self, canvas: Canvas, card: Rect, about: Rect, colour: Colour) {
+    fn link(&self, canvas: Canvas, card: Rect, about: Rect, colour: Option<Colour>) {
         if let Some(ends) = layout::link(card, about) {
             self.layer.addSublayer(&tie(canvas, ends, colour));
         }
     }
-}
-
-fn arrow_head(canvas: Canvas, [left, right]: [Point; 2], tip: Point, colour: Colour) -> Retained<CALayer> {
-    let outline = Outline::new().start(tip).line(left).line(right).close();
-    let edge = canvas.stroke(outline.path(), BLACK.faded(0.28), 2.5);
-    edge.addSublayer(&canvas.fill(outline.path(), colour));
-    edge.into_super()
 }

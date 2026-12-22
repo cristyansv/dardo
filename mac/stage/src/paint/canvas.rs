@@ -14,12 +14,11 @@ use objc2_quartz_core::{
     kCALineJoinRound, kCATruncationEnd,
 };
 
-use super::outline::Outline;
 use super::place::{point, rect};
 use super::words::{self, Words};
 use crate::colour::Colour;
 use crate::geometry::Size;
-use crate::theme::{Glow, Look, SHADOWS};
+use crate::theme::{Glow, Look};
 
 /// What a layer has to know to look right on its display.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -127,26 +126,6 @@ impl Canvas {
         // SAFETY: what this returns is made to be the contents of a layer.
         unsafe { layer.setContents(Some(&image.layerContentsForContentsScale(self.scale))) };
         Some(layer)
-    }
-
-    /// On a card: without an icon of its own it is the one that speaks.
-    pub fn icon(self, name: Option<&str>, ink: Colour, size: f64, area: Rect) -> Option<Retained<CALayer>> {
-        let symbol = |name: &str| self.symbol(name, ink, size, area);
-        name.and_then(symbol).or_else(|| symbol("text.bubble.fill"))
-    }
-
-    /// What words lie on, over anything.
-    pub fn surface(self, outline: &Outline) -> Retained<CALayer> {
-        let layer = self.group();
-        for shadow in SHADOWS {
-            let cast = self.fill(outline.path(), self.look.surface());
-            shade(&cast, shadow);
-            cast.setShadowPath(Some(outline.path()));
-            layer.addSublayer(&cast);
-        }
-        let (ink, width) = self.look.edge();
-        layer.addSublayer(&self.stroke(outline.path(), ink, width));
-        layer
     }
 }
 

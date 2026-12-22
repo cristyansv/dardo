@@ -17,7 +17,8 @@ pub(super) struct Cover {
     pub display: Display,
     pub window: Window,
     view: Retained<NSView>,
-    panes: Panes,
+    /// None where the user wants no glass.
+    panes: Option<Panes>,
     /// The notes that VoiceOver knows, by their numbers, and where.
     notes: Vec<(u64, Rect)>,
 }
@@ -31,7 +32,7 @@ impl Cover {
         Cover {
             display,
             window: Window::new(setting, level, &view, display.area, None),
-            panes: Panes::new(setting.marker, &view, &on),
+            panes: setting.look.is_glass().then(|| Panes::new(setting.marker, &view, &on)),
             view,
             notes: Vec::new(),
         }
@@ -39,7 +40,9 @@ impl Cover {
 
     /// The screen is blurred there, under what is painted.
     pub fn lay(&mut self, panes: impl IntoIterator<Item = Pane>) {
-        self.panes.lay(panes, self.display.area);
+        if let Some(under) = &mut self.panes {
+            under.lay(panes, self.display.area);
+        }
     }
 
     /// For VoiceOver.

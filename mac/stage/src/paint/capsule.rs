@@ -65,7 +65,7 @@ impl On {
 impl Capsule {
     pub fn new(canvas: Canvas) -> Capsule {
         let layer = canvas.group();
-        let glass = Glass::new(canvas);
+        let glass = Glass::new(canvas, canvas.look.glass());
         layer.addSublayer(&glass.layer);
         Capsule {
             layer,
