@@ -28,7 +28,7 @@ mod scroll {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use freefall_hands::{Action, Brake, Layout, MacWorkspace, Order, Quartz, Runner, Scope, Target};
+    use freefall_hands::{Action, Brake, Done, Layout, MacWorkspace, Order, Quartz, Refusal, Runner, Scope, Target};
     use freefall_lines::Reach;
     use freefall_protocol::Mode;
     use freefall_system::{Desk, Handle, Mac, Point};
@@ -56,20 +56,23 @@ mod scroll {
 
     pub fn try_all() {
         let itself = std::env::current_exe().unwrap();
-        try_in("WebKit", Command::new(itself).arg(crate::webkit::ARGUMENT));
-        if !Path::new(CHROME).exists() {
-            return println!("left out: there is no Chrome");
+        let mut wrong = try_in("WebKit", Command::new(itself).arg(crate::webkit::ARGUMENT));
+        if Path::new(CHROME).exists() {
+            let folder = tempfile::tempdir().unwrap();
+            let page = folder.path().join("parts.html");
+            std::fs::write(&page, crate::PAGE).unwrap();
+            let mut chrome = Command::new(CHROME);
+            chrome.arg(format!("--user-data-dir={}", folder.path().display()));
+            wrong += try_in("Chrome", chrome.args(OF_ITS_OWN).arg(page));
+        } else {
+            println!("left out: there is no Chrome");
         }
-        let folder = tempfile::tempdir().unwrap();
-        let page = folder.path().join("parts.html");
-        std::fs::write(&page, crate::PAGE).unwrap();
-        let mut chrome = Command::new(CHROME);
-        chrome.arg(format!("--user-data-dir={}", folder.path().display()));
-        try_in("Chrome", chrome.args(OF_ITS_OWN).arg(page));
+        assert_eq!(wrong, 0, "so many went somewhere else");
         println!("all of it works");
     }
 
-    fn try_in(name: &str, browser: &mut Command) {
+    /// How many scrolls did not go where they were told.
+    fn try_in(name: &str, browser: &mut Command) -> usize {
         println!("{name}");
         let desk: Arc<dyn Desk> = Arc::new(Mac);
         let in_front = desk.front();
@@ -91,11 +94,12 @@ mod scroll {
         }
         page.goes_to_its_end();
         page.goes_to(Reach::Words("Part 6".into()), 6000);
-        let at = page.at();
-        page.goes(Reach::Top, -at);
+        page.goes(Reach::Top, -page.at());
+        let wrong = page.wrong;
         drop(page);
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(desk.front(), in_front, "it stayed behind, or gave the front back");
+        wrong
     }
 
     /// Closed again, whatever happens.
@@ -104,6 +108,7 @@ mod scroll {
         desk: Arc<dyn Desk>,
         runner: Runner,
         middle: Point,
+        wrong: usize,
     }
 
     impl Drop for Page {
@@ -123,6 +128,7 @@ mod scroll {
             let mut page = Page {
                 runner: Runner::new(desk.clone(), Box::new(quartz), Box::new(workspace)),
                 middle: Point::new(0.0, 0.0),
+                wrong: 0,
                 browser,
                 desk,
             };
@@ -172,63 +178,65 @@ mod scroll {
             panic!("{what} does not show")
         }
 
-        /// How far down it is once it stands still.
-        fn after(&mut self, reach: Reach) -> i32 {
-            let by = match reach {
-                Reach::Pixels(right, down) => (right as f64, down as f64),
-                _ => (0.0, 1.0),
-            };
-            let order = Order::Act(Action::Scroll {
-                at: self.middle,
-                by,
-                reach: Some(reach.clone()).filter(|reach| !matches!(reach, Reach::Pixels(..))),
-            });
-            let scope = Scope {
-                mode: Mode::Background,
-                app: Some(Target {
-                    name: "the browser of the test".into(),
-                    shared: self.desk.process(self.browser.id() as i32),
-                    alone: true,
-                }),
-            };
-            let (before, start) = (self.at(), Instant::now());
-            let done = self.runner.run(&order, &scope, &Brake::default().ticket());
-            let took = start.elapsed();
-            done.unwrap_or_else(|refused| panic!("{reach}: {refused:?}"));
-            let mut last = before;
-            for _ in 0..50 {
-                std::thread::sleep(Duration::from_millis(100));
-                match self.at() {
-                    now if now == last => break,
-                    now => last = now,
-                }
-            }
-            println!("{took:>9.1?}  {reach}: {:+}", last - before);
-            last
-        }
-
         fn goes(&mut self, reach: Reach, far: i32) {
-            let what = reach.to_string();
-            let before = self.at();
-            let went = self.after(reach) - before;
-            assert!((went - far).abs() <= ABOUT, "{what} went {went} and not {far}");
+            let there = self.at() + far;
+            self.comes_to(reach, there);
         }
 
         /// What is `there` in the page stands a tenth below the top of what can
         /// be seen.
         fn goes_to(&mut self, reach: Reach, there: i32) {
-            let what = reach.to_string();
-            let below = there - self.after(reach);
-            let wanted = self.shown() / 10;
-            assert!(
-                (below - wanted).abs() <= ABOUT,
-                "{what} is {below} below the top, not {wanted}"
-            );
+            self.comes_to(reach, there - self.shown() / 10);
         }
 
         fn goes_to_its_end(&mut self) {
-            let at = self.after(Reach::Bottom);
-            assert!((14_000 - self.shown() - at).abs() <= ABOUT, "{at}");
+            self.comes_to(Reach::Bottom, 14_000 - self.shown());
+        }
+
+        fn comes_to(&mut self, reach: Reach, there: i32) {
+            let (before, start) = (self.at(), Instant::now());
+            let done = self.scroll(&reach);
+            let took = start.elapsed();
+            let at = self.once_still();
+            let is_there = done.is_ok() && (at - there).abs() <= ABOUT;
+            let judged = match is_there {
+                true => String::new(),
+                false => format!("  WRONG, it is {there} ({done:?})"),
+            };
+            println!("{took:>9.1?}  {before:>6} -> {at:<6} {reach}{judged}");
+            self.wrong += usize::from(!is_there);
+        }
+
+        fn scroll(&mut self, reach: &Reach) -> Result<Done, Refusal> {
+            let (by, reach) = match reach {
+                Reach::Pixels(right, down) => ((*right as f64, *down as f64), None),
+                reach => ((0.0, 1.0), Some(reach.clone())),
+            };
+            let at = self.middle;
+            let order = Order::Act(Action::Scroll { at, by, reach });
+            let app = Target {
+                name: "the browser of the test".into(),
+                shared: self.desk.process(self.browser.id() as i32),
+                alone: true,
+            };
+            let scope = Scope {
+                mode: Mode::Background,
+                app: Some(app),
+            };
+            self.runner.run(&order, &scope, &Brake::default().ticket())
+        }
+
+        /// How far down it is once it did not move for a while.
+        fn once_still(&self) -> i32 {
+            let (mut last, mut since) = (self.at(), Instant::now());
+            while since.elapsed() < Duration::from_millis(300) {
+                std::thread::sleep(Duration::from_millis(20));
+                match self.at() {
+                    now if now == last => {}
+                    now => (last, since) = (now, Instant::now()),
+                }
+            }
+            last
         }
     }
 }
