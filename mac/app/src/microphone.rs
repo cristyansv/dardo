@@ -26,6 +26,8 @@ pub struct Microphone {
 
 #[derive(Debug, PartialEq)]
 pub enum News {
+    /// It hears from now on, and this is its name.
+    Opened(String),
     Sound {
         samples: Samples,
         /// How loud, from 0 to 1.
@@ -84,6 +86,7 @@ impl Microphone {
             let heard = unless(alarm, self.heard.recv()).await;
             let now = self.since.elapsed().as_secs_f64();
             return match heard {
+                Ok(Some(Heard::Opened(name))) => News::Opened(name),
                 Ok(Some(Heard::Sound { samples, level })) => {
                     if let Some(said) = &mut self.said {
                         let room = KEPT - said.len();

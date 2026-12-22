@@ -172,6 +172,8 @@ how you are signed in. Check that the terms of your plan allow it.
 - Settings, tasks and memory are files that only you can read, in
   `~/Library/Application Support/Freefall`. **Delete all**, at the bottom of the
   history, deletes the tasks, the memory and your notes about apps.
+- When something does not work, `diary.txt` in the same folder says what happened
+  and when: that it heard 15 letters, and never which.
 
 ## Safety
 

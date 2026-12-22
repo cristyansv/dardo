@@ -24,6 +24,7 @@ pub struct Ports {
     pub mac: Rc<dyn Mac>,
     pub sound: Rc<dyn Sound>,
     pub updates: Rc<dyn Updates>,
+    pub diary: Rc<dyn Diary>,
     pub places: Places,
     /// Of this program, without the keys in it.
     pub env: Env,
@@ -140,4 +141,10 @@ pub trait Sound {
 
     /// What was said, as this Mac understands it by itself.
     fn transcribe(&self, samples: Vec<i16>, language: &str) -> LocalBoxFuture<'static, Result<String, String>>;
+}
+
+/// What happened and when, for whoever looks for what went wrong.
+pub trait Diary {
+    /// One line more. That it could not be written is no problem of the user.
+    fn write(&self, line: &str);
 }

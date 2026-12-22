@@ -15,6 +15,7 @@ use tokio::sync::watch;
 
 use crate::VERSION;
 use crate::brains::Brains;
+use crate::diary::Diary;
 use crate::mac::Mac;
 use crate::sound::Sound;
 
@@ -42,6 +43,7 @@ impl Engine {
                 mac: Rc::new(Mac::new(self.hands, self.own, note)),
                 sound: Rc::new(Sound::default()),
                 updates: Rc::new(updates),
+                diary: Rc::new(Diary::new(self.places.folder.join("diary.txt"))),
                 places: self.places,
                 env,
             };

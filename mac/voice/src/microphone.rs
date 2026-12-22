@@ -20,11 +20,13 @@ const AGAIN: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Heard {
+    /// It hears from now on, and this is its name. It comes again when another
+    /// device goes on in its place.
+    Opened(String),
     /// 40 ms at [`RATE`](crate::RATE), one channel, and how loud: 0 to 1. The
     /// last one is shorter.
     Sound { samples: Samples, level: f64 },
-    /// It does not hear any more, and why. A changed device is opened again
-    /// without telling.
+    /// It does not hear any more, and why.
     Lost(String),
 }
 
@@ -69,6 +71,7 @@ pub trait Inputs: Send + 'static {
 
 pub struct Line<D> {
     pub device: D,
+    pub name: String,
     /// Where its sound comes, and how many samples in a second.
     pub ring: Arc<Ring>,
     pub rate: u32,
@@ -157,17 +160,19 @@ impl<I: Inputs> Listener<I> {
     /// Until it is closed, or there is nothing left to open.
     fn listen(&mut self, patience: Duration) -> Result<(), String> {
         let mut line = self.inputs.open(self.input.as_deref(), &self.bell)?;
+        self.tell_name(&line);
         loop {
             // First what the bell may have rung for already, and then it waits.
             let is_over = self.bell.is_closed() || self.told.is_closed();
             if is_over || self.is_another(&line) {
-                let Line { device, ring, rate } = line;
+                let Line { device, ring, rate, .. } = line;
                 drop(device);
                 self.hear(&ring, rate);
                 if is_over {
                     return Ok(());
                 }
                 line = self.open_again(patience)?;
+                self.tell_name(&line);
             } else {
                 self.hear(&line.ring, line.rate);
                 thread::park();
@@ -202,6 +207,10 @@ impl<I: Inputs> Listener<I> {
         while let Some(samples) = self.chunks.next() {
             self.tell(samples);
         }
+    }
+
+    fn tell_name(&self, line: &Line<I::Device>) {
+        let _ = self.told.send(Heard::Opened(line.name.clone()));
     }
 
     fn tell(&self, samples: Samples) {
@@ -290,6 +299,7 @@ mod tests {
             let events = self.events.clone();
             Ok(Line {
                 device: Device { is, events },
+                name: is.0.into(),
                 ring,
                 rate: is.1,
             })
@@ -317,11 +327,16 @@ mod tests {
         let mut lengths = Vec::new();
         while let Some(heard) = heard.blocking_recv() {
             match heard {
+                Heard::Opened(_) => {}
                 Heard::Sound { samples, .. } => lengths.push(samples.len()),
                 Heard::Lost(why) => return (lengths, Some(why)),
             }
         }
         (lengths, None)
+    }
+
+    fn says_it_is(name: &str, heard: &mut UnboundedReceiver<Heard>) -> bool {
+        heard.blocking_recv() == Some(Heard::Opened(name.into()))
     }
 
     #[test]
@@ -331,6 +346,7 @@ mod tests {
         let test = opened(&events);
         test.ring.write([0.5; 4_800]);
         test.bell.ring();
+        assert!(says_it_is("desk", &mut heard));
         let Some(Heard::Sound { samples, level }) = heard.blocking_recv() else {
             panic!("no sound");
         };
@@ -344,7 +360,7 @@ mod tests {
     }
 
     #[test]
-    fn another_device_goes_on_and_nobody_is_told() {
+    fn another_device_goes_on_and_says_which_it_is() {
         let (fake, events) = Fake::new(Ok(("desk", 48_000)));
         let (microphone, mut heard) = listen(fake.clone(), None, PATIENCE);
         let desk = opened(&events);
@@ -356,7 +372,12 @@ mod tests {
         assert_eq!(headset.name, "headset");
         headset.ring.write([0.1; 1_600]);
         drop(microphone);
-        assert_eq!(rest(&mut heard), (vec![960; 5], None));
+        assert!(says_it_is("desk", &mut heard));
+        for _ in 0..2 {
+            assert!(matches!(heard.blocking_recv(), Some(Heard::Sound { .. })));
+        }
+        assert!(says_it_is("headset", &mut heard));
+        assert_eq!(rest(&mut heard), (vec![960; 3], None));
     }
 
     #[test]
@@ -366,6 +387,7 @@ mod tests {
         let test = opened(&events);
         test.ring.write([0.1; 2_048]);
         test.bell.changed();
+        assert!(says_it_is("desk", &mut heard));
         assert!(matches!(heard.blocking_recv(), Some(Heard::Sound { .. })));
         assert!(events.try_recv().is_err(), "it stays open");
         drop(microphone);

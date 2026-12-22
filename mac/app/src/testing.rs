@@ -28,7 +28,7 @@ use tokio::task::yield_now;
 use tokio::time::{sleep, timeout};
 
 use crate::claude::Missing;
-use crate::ports::{Brain, Brains, Guard, Mac, Provider, Running, Sound, SpeechModel};
+use crate::ports::{Brain, Brains, Diary, Guard, Mac, Provider, Running, Sound, SpeechModel};
 
 /// The display where the pointer is, and the one next to it.
 pub const LEFT: u32 = 1;
@@ -472,5 +472,22 @@ impl Sound for FakeSound {
             }
             words.ok_or_else(|| "no words".into())
         })
+    }
+}
+
+/// What stands in it, without the times.
+#[derive(Default)]
+pub struct FakeDiary(RefCell<Vec<String>>);
+
+impl FakeDiary {
+    /// Since the last time.
+    pub fn read(&self) -> Vec<String> {
+        self.0.take()
+    }
+}
+
+impl Diary for FakeDiary {
+    fn write(&self, line: &str) {
+        self.0.borrow_mut().push(line.into());
     }
 }

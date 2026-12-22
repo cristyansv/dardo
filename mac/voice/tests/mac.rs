@@ -64,6 +64,7 @@ fn listen(heard: &mut UnboundedReceiver<Heard>, least: usize) -> usize {
     let mut count = 0;
     while count < least {
         match heard.blocking_recv() {
+            Some(Heard::Opened(name)) => println!("it hears: {name}"),
             Some(Heard::Sound { samples, .. }) => count += samples.len(),
             end => panic!("{end:?} after {count} samples"),
         }

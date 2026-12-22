@@ -59,7 +59,7 @@ async fn after(world: &World, seconds: u32) -> usize {
 }
 
 /// Somebody begins or ends to talk where Live hears it.
-async fn talks(world: &World, active: bool) {
+pub(super) async fn talks(world: &World, active: bool) {
     world
         .say("live.activity", json!({"who": "user", "active": active}))
         .await;
@@ -67,7 +67,7 @@ async fn talks(world: &World, active: bool) {
 
 /// These are the words of the user, or what comes of them. An empty answer:
 /// the brain is through.
-async fn words(world: &World, role: &str, text: &str) {
+pub(super) async fn words(world: &World, role: &str, text: &str) {
     let words = json!({"role": role, "text": text, "final": true});
     world.say("live.transcript", words).await;
 }
