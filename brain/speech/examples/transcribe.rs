@@ -3,7 +3,8 @@
 //!
 //! One line per file: milliseconds, path, text, with a tab between them. A
 //! model on this computer is loaded and warm before the first one. Set
-//! FREEFALL_STT_LANGUAGE to a code such as `es` when it must be told.
+//! FREEFALL_STT_LANGUAGE to a code such as `es` for one language alone, and
+//! FREEFALL_WORDS to words of your own, with a comma between them.
 
 use std::error::Error;
 use std::time::Instant;
@@ -18,8 +19,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let spec = args.next().ok_or("usage: transcribe <spec> <wav>...")?;
     let env = Env::from_process();
+    let words = env.get("FREEFALL_WORDS").unwrap_or("");
     let config = Config {
         stt_language: env.get("FREEFALL_STT_LANGUAGE").unwrap_or("").into(),
+        words: words.split(',').map(str::to_owned).collect::<Vec<_>>().into(),
         env,
         ..Config::default()
     };

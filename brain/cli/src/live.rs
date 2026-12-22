@@ -49,7 +49,7 @@ fn listener(config: &Config) -> Result<OnDevice, String> {
     let model = ready.ok_or_else(|| {
         format!("Live with Claude Code needs a speech model on this computer. {HOW_TO_GET_ONE}. Then turn Live on.")
     })?;
-    Ok(OnDevice::new(model, &config.stt_language, &config.env))
+    Ok(OnDevice::new(model, config))
 }
 
 /// The model reads what the user says.

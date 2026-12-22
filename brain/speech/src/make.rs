@@ -62,7 +62,7 @@ pub fn make(spec: &str, config: &Config, http: &Http) -> Result<Rc<dyn Recognize
         "off" => Rc::new(Off),
         _ if ON_DEVICE_SPEECH.contains(&vendor) => {
             let model = find(&format!("{vendor}:{model}")).map_err(|e| ConfigError::new(e.to_string()))?;
-            Rc::new(OnDevice::new(model, language, &config.env))
+            Rc::new(OnDevice::new(model, config))
         }
         _ => return Err(ConfigError::new(format!("unknown STT {}", quoted(spec)))),
     })
@@ -74,11 +74,10 @@ pub fn make(spec: &str, config: &Config, http: &Http) -> Result<Rc<dyn Recognize
 pub fn push_to_talk(config: &Config, http: &Http) -> Rc<dyn Recognizer> {
     let first = make(&config.stt, config, http).map_err(|e| SpeechError::Other(e.to_string()));
     let store = Store::new(&config.env);
-    let (env, language) = (config.env.clone(), config.stt_language.clone());
-    let (stt, local_stt) = (config.stt.clone(), config.local_stt.clone());
+    let config = config.clone();
     Rc::new(Fallback::new(first, move || {
-        let model = store.ready(&[&local_stt], &stt)?;
-        Some(Rc::new(OnDevice::new(model, &language, &env)))
+        let model = store.ready(&[&config.local_stt], &config.stt)?;
+        Some(Rc::new(OnDevice::new(model, &config)))
     }))
 }
 
