@@ -325,12 +325,18 @@ async fn read(
 ) -> Result<(), Halt> {
     let mut lines = Lines::default();
     // The last line may have no end.
-    let mut pieces = pieces.chain(iter([Ok("\n".to_owned())]));
+    let mut pieces = pieces.map(Some).chain(iter([None]));
     while let Some(piece) = pieces.next().await {
-        let piece = piece.map_err(Halt::Failed)?;
+        let piece = piece.transpose().map_err(Halt::Failed)?;
         let mut reply = reply.borrow_mut();
-        reply.written.push_str(&piece);
-        for line in lines.feed(&piece) {
+        let whole = match &piece {
+            Some(piece) => {
+                reply.written.push_str(piece);
+                lines.feed(piece)
+            }
+            None => lines.end().into_iter().collect(),
+        };
+        for line in whole {
             match line {
                 Line::Do(line, command) => {
                     reply.commands.push((line, None));
