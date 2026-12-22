@@ -34,6 +34,7 @@ fn screen() -> Picture {
 }
 
 pub struct FakeCapture {
+    pub screen: Rc<RefCell<Picture>>,
     pub display: Display,
     pub windows: Vec<WindowInfo>,
     /// The owner the next frames report (Private mode). None = full screen.
@@ -44,6 +45,7 @@ pub struct FakeCapture {
 impl FakeCapture {
     pub fn new() -> Self {
         FakeCapture {
+            screen: Rc::new(RefCell::new(screen())),
             display: Display {
                 id: 1,
                 width_pt: FAKE_SIZE[0].into(),
@@ -85,7 +87,7 @@ impl Capture for FakeCapture {
         // report the owner the test set.
         let owner = if plan.keep.is_some() { self.owner } else { None };
         Ok(Some(Frame {
-            picture: screen(),
+            picture: self.screen.borrow().clone(),
             owner,
         }))
     }
@@ -179,6 +181,7 @@ impl ProcessProbe for FakeProbe {
 
 /// Handles to inspect the fakes after they are boxed into `Backends`.
 pub struct FakeHandles {
+    pub screen: Rc<RefCell<Picture>>,
     pub grabs: Rc<RefCell<u32>>,
     pub tree: Rc<RefCell<Vec<AxNode>>>,
     pub acted: Rc<RefCell<Vec<(String, AxAction)>>>,
@@ -207,6 +210,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
     let ax = FakeAccessibility::default();
     let input = FakeInput::default();
     let handles = FakeHandles {
+        screen: capture.screen.clone(),
         grabs: capture.grabs.clone(),
         tree: ax.tree.clone(),
         acted: ax.acted.clone(),

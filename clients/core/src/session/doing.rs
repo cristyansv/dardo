@@ -59,6 +59,9 @@ impl Client {
             true => Ok(()),
             false => self.act(&line, order),
         };
+        if !line.only_shows() && !self.terms.mode.posts_nothing() {
+            self.expect_a_change();
+        }
         self.words.push(match done.as_ref().map_err(String::as_str) {
             Ok(()) => in_words(&line),
             Err(why @ "off_target_window") => format!("{}: not done, {why}. {}", in_words(&line), hint(&line)),

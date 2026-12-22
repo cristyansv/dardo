@@ -256,6 +256,52 @@ fn while_it_works_the_brain_sees_the_screen_every_second() {
     assert_eq!(kinds(&world.brain.heard()), ["picture", "media.frame.meta"]);
 }
 
+/// Takes the next look now. What the brain hears of it, and when the look
+/// after it is due.
+fn next_look(world: &mut World) -> (usize, Duration) {
+    world.client.due = Instant::now();
+    world.client.pump(Duration::ZERO).unwrap();
+    // Told from now it would be less, by however long that took.
+    let next = match world.client.due.saturating_duration_since(Instant::now()) {
+        wait if wait <= LOOK_AGAIN => LOOK_AGAIN,
+        _ => PICTURE_EVERY,
+    };
+    let pictures = world.brain.heard().iter().filter(|(kind, _)| kind == "picture").count();
+    (pictures, next)
+}
+
+#[test]
+fn after_a_deed_it_looks_often_until_something_changes() {
+    let world = world(Mode::Background, Some("Notes"));
+    *world.fakes.tree.borrow_mut() = form();
+    let mut world = world.at_work();
+    assert_eq!(world.does(&["say \"hello\""]), ["ok"]);
+    assert_eq!(next_look(&mut world), (1, PICTURE_EVERY));
+
+    assert_eq!(world.use_element("press #1", 1), "ok");
+    assert!(world.client.due <= Instant::now() + LOOK_AGAIN);
+    let reads = world.fakes.ax_reads.borrow().len();
+    for _ in 0..3 {
+        assert_eq!(next_look(&mut world), (0, LOOK_AGAIN));
+    }
+    assert_eq!(world.fakes.ax_reads.borrow().len(), reads, "the app is left in peace");
+    world.fakes.screen.borrow_mut().rgb.fill(9);
+    assert_eq!(next_look(&mut world), (1, PICTURE_EVERY));
+
+    // Not for ever, if nothing comes of it.
+    assert_eq!(world.use_element("press #1", 1), "ok");
+    assert_eq!(next_look(&mut world), (0, LOOK_AGAIN));
+    world.client.expects = Some(Instant::now());
+    assert_eq!(next_look(&mut world), (1, PICTURE_EVERY));
+}
+
+#[test]
+fn nothing_comes_of_what_is_only_planned() {
+    let mut world = world(Mode::DryRun, None).at_work();
+    assert_eq!(world.does(&["click 10 10"]), ["ok"]);
+    assert_eq!(next_look(&mut world), (1, PICTURE_EVERY));
+}
+
 #[test]
 fn of_an_app_only_its_windows_and_its_elements_are_shown() {
     let mut world = world(Mode::DryRun, Some("Notes"));
