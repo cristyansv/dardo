@@ -25,6 +25,7 @@ fn main() {
 mod eyes {
     use std::path::Path;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::{Receiver, channel};
     use std::thread;
     use std::time::{Duration, Instant};
@@ -47,6 +48,8 @@ mod eyes {
         desk: Arc<dyn Desk>,
         app: Handle,
         eyes: Eyes,
+        /// The hands are at work, as far as the eyes know.
+        acts: Arc<AtomicBool>,
         since: Instant,
         /// With the moment when it came.
         seen: Receiver<(Instant, Seen)>,
@@ -67,6 +70,7 @@ mod eyes {
         world.a_window_that_is_still_comes_once_a_second();
         world.a_change_comes_soon();
         world.a_window_that_never_rests_comes_four_times_a_second();
+        world.while_the_hands_act_every_picture_comes();
         world.the_picture_follows_the_window();
         world.an_app_that_does_not_answer_holds_the_pictures();
         let window = world.nothing_comes_once_it_is_closed();
@@ -78,14 +82,11 @@ mod eyes {
         fn look_at(window: Window, desk: Arc<dyn Desk>) -> World {
             let since = Instant::now();
             let sight = Sight::App(window.pid().to_string());
-            let nobody_acts = Box::new(|| None);
-            let (eyes, mut coming) = watch(
-                sight,
-                Options::default(),
-                desk.clone(),
-                OwnWindows::default(),
-                nobody_acts,
-            );
+            let acts = Arc::new(AtomicBool::new(false));
+            let hands = acts.clone();
+            let acted = Box::new(move || hands.load(Ordering::Relaxed).then(Instant::now));
+            let own = OwnWindows::default();
+            let (eyes, mut coming) = watch(sight, Options::default(), desk.clone(), own, acted);
             let (told, seen) = channel();
             thread::spawn(move || {
                 while let Some(seen) = coming.blocking_recv() {
@@ -97,6 +98,7 @@ mod eyes {
                 window,
                 desk,
                 eyes,
+                acts,
                 since,
                 seen,
             }
@@ -133,6 +135,22 @@ mod eyes {
                 }
             }
             shots
+        }
+
+        /// What came in ten seconds, and how much of a core it took.
+        fn cost(&self) -> (Vec<Shot>, f64) {
+            let before = cpu();
+            let shots = self.during(Duration::from_secs(10));
+            (shots, (cpu() - before) * 10.0)
+        }
+
+        /// The same while something in the window moves all the time.
+        fn cost_of_moving(&mut self) -> (Vec<Shot>, f64) {
+            self.window.move_inside(true);
+            self.during(Duration::from_secs(1));
+            let cost = self.cost();
+            self.window.move_inside(false);
+            cost
         }
 
         /// A place in the window with nothing on it.
@@ -239,9 +257,7 @@ mod eyes {
 
         fn a_window_that_is_still_comes_once_a_second(&self) {
             self.during(Duration::from_millis(1500));
-            let before = cpu();
-            let shots = self.during(Duration::from_secs(10));
-            let used = (cpu() - before) * 10.0;
+            let (shots, used) = self.cost();
             println!("at rest: {} pictures in 10 s, {used:.2} % of a core", shots.len());
             assert!((8..=11).contains(&shots.len()));
             assert!(shots.iter().all(|shot| shot.changed.is_none()));
@@ -253,7 +269,7 @@ mod eyes {
                 let center = self.window.light.center();
                 let is_on = |shot: &Shot| light(shot, center) > 128;
                 let was_on = is_on(&self.shot(|_| true).1);
-                // Not in step with the stream, which looks four times a second.
+                // Not in step with the stream.
                 self.during(Duration::from_millis(300 + 37 * turn));
                 let flipped = self.window.flip();
                 let (ticks, now) = (uptime(), Instant::now());
@@ -271,15 +287,11 @@ mod eyes {
             println!(
                 "from a change to its picture: {usual:.0?}, at worst {worst:.0?}; on the screen after {shown:.0?}"
             );
+            assert!(usual < Duration::from_millis(100));
         }
 
         fn a_window_that_never_rests_comes_four_times_a_second(&mut self) {
-            self.window.move_inside(true);
-            self.during(Duration::from_secs(1));
-            let before = cpu();
-            let shots = self.during(Duration::from_secs(10));
-            let used = (cpu() - before) * 10.0;
-            self.window.move_inside(false);
+            let (shots, used) = self.cost_of_moving();
             let bytes: usize = shots.iter().map(|shot| shot.jpeg.len()).sum();
             let last = shots.last().expect("some came");
             println!(
@@ -290,6 +302,15 @@ mod eyes {
                 bytes / shots.len() / 1000
             );
             assert!((30..=42).contains(&shots.len()));
+        }
+
+        fn while_the_hands_act_every_picture_comes(&mut self) {
+            self.acts.store(true, Ordering::Relaxed);
+            let (shots, used) = self.cost_of_moving();
+            self.acts.store(false, Ordering::Relaxed);
+            let often = shots.len() as f64 / 10.0;
+            println!("while the hands act: {often:.1} pictures a second, {used:.2} % of a core");
+            assert!(often > 15.0);
         }
 
         fn the_picture_follows_the_window(&mut self) {
