@@ -14,8 +14,8 @@ use objc2_foundation::{NSSize, NSString};
 use objc2_quartz_core::CALayer;
 
 use super::button::{Button, Face, HEIGHT};
-use super::glass::Blur;
 use crate::answer::is_one_line;
+use crate::blur::Blur;
 use crate::brand::NAME;
 use crate::drawing::Drawing;
 use crate::geometry::{Size, moved};

@@ -3,17 +3,16 @@
 use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSAttributedStringNSExtendedStringDrawing, NSColor, NSFont, NSFontAttributeName, NSFontWeightMedium,
-    NSForegroundColorAttributeName, NSLayoutManager, NSStringDrawingOptions, NSTextContainer, NSTextStorage,
-    NSTrackingAttributeName,
+    NSAttributedStringNSExtendedStringDrawing, NSColor, NSFont, NSFontAttributeName, NSForegroundColorAttributeName,
+    NSLayoutManager, NSStringDrawingOptions, NSTextContainer, NSTextStorage, NSTrackingAttributeName,
 };
 use objc2_foundation::{NSAttributedString, NSMutableAttributedString, NSNumber, NSRange, NSSize, NSString};
 
 use crate::answer::Run;
-use crate::brand::{BODY, LARGE, Letters, NAME, SMALL};
+use crate::brand::NAME;
 use crate::colour::Colour;
 use crate::geometry::Size;
-use crate::lettering::{self, Weight};
+use crate::lettering::{self, BODY, LARGE, Letters, SMALL, Weight};
 use crate::theme::WHITE;
 
 /// All there are.
@@ -54,11 +53,7 @@ impl Style {
             Style::Large => Weight::Medium,
             Style::Body => Weight::Regular,
             Style::Strong | Style::Label => Weight::Strong,
-            Style::Code => {
-                // SAFETY: a constant of AppKit.
-                let medium = unsafe { NSFontWeightMedium };
-                return NSFont::monospacedSystemFontOfSize_weight(SMALL.points, medium);
-            }
+            Style::Code => return lettering::code(),
         };
         lettering::font(self.letters(), weight, is_italic, ink.brightness() > 0.5)
     }

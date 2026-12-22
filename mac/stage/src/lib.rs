@@ -5,6 +5,7 @@
 
 mod announcer;
 mod answer;
+mod blur;
 mod board;
 pub mod brand;
 mod breaking;
@@ -41,6 +42,7 @@ pub mod testing;
 mod theme;
 mod touch;
 
+pub use blur::Blur;
 pub use choices::{Choices, Speed};
 pub use following::{Seen, Watch};
 pub use landing::Landing;

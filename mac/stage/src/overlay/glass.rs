@@ -1,27 +1,12 @@
-//! What blurs the screen under the painted glass: only views of AppKit can.
+//! What blurs the screen under each piece of painted glass.
 
 use freefall_system::Rect;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2::runtime::AnyClass;
-use objc2_app_kit::{
-    NSGlassEffectView, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
-    NSVisualEffectView, NSWindowOrderingMode,
-};
+use objc2_app_kit::{NSView, NSWindowOrderingMode};
 
-use crate::paint::{Pane, rect};
-
-/// A view that blurs all that is behind its window.
-pub(super) struct Blur {
-    pub view: Retained<NSView>,
-    glass: Glass,
-}
-
-enum Glass {
-    /// Of the system, which has it from macOS 26 on.
-    Real(Retained<NSGlassEffectView>),
-    Plain,
-}
+use crate::blur::Blur;
+use crate::paint::Pane;
 
 /// Those under what is painted on a view.
 pub(super) struct Panes {
@@ -29,41 +14,6 @@ pub(super) struct Panes {
     on: Retained<NSView>,
     under: Retained<NSView>,
     laid: Vec<(Blur, Option<Pane>)>,
-}
-
-impl Blur {
-    pub fn new(marker: MainThreadMarker) -> Blur {
-        if AnyClass::get(c"NSGlassEffectView").is_some() {
-            let view = NSGlassEffectView::new(marker);
-            return Blur {
-                view: view.clone().into_super(),
-                glass: Glass::Real(view),
-            };
-        }
-        let view = NSVisualEffectView::new(marker);
-        view.setMaterial(NSVisualEffectMaterial::HUDWindow);
-        view.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-        // Its window seldom has the keyboard.
-        view.setState(NSVisualEffectState::Active);
-        view.setWantsLayer(true);
-        Blur {
-            view: view.into_super(),
-            glass: Glass::Plain,
-        }
-    }
-
-    pub fn fit(&self, area: Rect, round: f64) {
-        self.view.setFrame(rect(area));
-        match &self.glass {
-            Glass::Real(view) => view.setCornerRadius(round),
-            Glass::Plain => {
-                if let Some(layer) = self.view.layer() {
-                    layer.setCornerRadius(round);
-                    layer.setMasksToBounds(true);
-                }
-            }
-        }
-    }
 }
 
 impl Panes {

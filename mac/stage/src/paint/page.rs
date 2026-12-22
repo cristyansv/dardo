@@ -12,8 +12,8 @@ use objc2_foundation::{NSArray, NSDictionary, NSMutableAttributedString, NSNumbe
 
 use super::words::{Style, Words, colour};
 use crate::answer::{Block, blocks, runs};
-use crate::brand::BODY;
 use crate::colour::Colour;
+use crate::lettering::BODY;
 use crate::signs::signs;
 use crate::theme::Look;
 
