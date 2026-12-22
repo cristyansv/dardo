@@ -172,7 +172,7 @@ impl Window {
                 | NSWindowCollectionBehavior::IgnoresCycle,
         );
         panel.setSharingType(NSWindowSharingType::None);
-        panel.setHasShadow(level == Level::Answer);
+        panel.setHasShadow(false);
         let takes_clicks = matches!(level, Level::Answer | Level::Catcher);
         // Also said to the ones that take them: left alone, a window lets
         // clicks through where it paints nothing.

@@ -46,6 +46,10 @@ impl Blur {
 
     pub fn fit(&self, area: Rect, round: f64) {
         self.view.setFrame(rect(area));
+        self.round(round);
+    }
+
+    pub fn round(&self, round: f64) {
         match &self.glass {
             Glass::Real(view) => view.setCornerRadius(round),
             Glass::Plain => {

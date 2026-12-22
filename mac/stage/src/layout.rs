@@ -24,13 +24,15 @@ pub(crate) const STOP: f64 = 26.0;
 /// it points at stays free.
 const TO_CAPSULE: Size = Size::new(11.0, 10.0);
 /// How high it is with a single line, and how round.
-pub(crate) const LINE: f64 = 45.0;
+pub(crate) const LINE: f64 = 44.0;
 pub(crate) const ROUND: f64 = LINE / 2.0;
 /// From the companion's middle to that of the button, on the other side.
 const TO_STOP: Size = Size::new(8.0, TO_CAPSULE.h + ROUND);
 /// The room for the largest one. Where there is less it hangs the other way,
 /// also when it is small: it does not jump when it grows.
-const CAPSULE: Size = Size::new(450.0, 170.0);
+const CAPSULE: Size = Size::new(450.0, 172.0);
+/// How round the card of an answer is.
+pub(crate) const CARD: f64 = 24.0;
 /// Between a card and what it is about.
 const CARD_GAP: f64 = 14.0;
 /// Between anything and the edge of the display.
@@ -284,7 +286,7 @@ mod tests {
         };
         let (says, button) = place(500.0, 500.0);
         assert_eq!(says, size(120.0).at(511.0, 510.0));
-        assert_eq!(button, Rect::new(479.0, 519.5, STOP, STOP));
+        assert_eq!(button, Rect::new(479.0, 519.0, STOP, STOP));
         assert!(button.right() < says.x, "and they are side by side");
         assert_eq!(button.center().y, says.center().y);
         assert!(is_left(Point::new(500.0, 500.0), DISPLAY));
@@ -292,7 +294,7 @@ mod tests {
         let (says, button) = place(1400.0, 500.0);
         assert_eq!(says, size(120.0).at(1269.0, 510.0), "to the left");
         assert!(button.x > says.right() && !is_left(Point::new(1400.0, 500.0), DISPLAY));
-        assert_eq!(place(500.0, 900.0).0, size(120.0).at(511.0, 845.0), "over it");
+        assert_eq!(place(500.0, 900.0).0, size(120.0).at(511.0, 846.0), "over it");
     }
 
     #[test]

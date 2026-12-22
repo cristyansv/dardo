@@ -47,6 +47,7 @@ pub use choices::{Choices, Speed};
 pub use following::{Seen, Watch};
 pub use landing::Landing;
 pub use overlay::Overlay;
+pub use paint::cap;
 pub use scene::Scene;
 pub use signs::signs;
 pub use stage::Stage;

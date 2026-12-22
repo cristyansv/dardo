@@ -91,10 +91,14 @@ pub struct Shot {
     pub is_dark: bool,
     /// Increase Contrast.
     pub is_strong: bool,
+    /// Pixels to a point.
+    pub scale: f64,
+    /// Else it is clear, to lay it on another one.
+    pub has_desk: bool,
 }
 
 impl Shot {
-    /// The bytes of a PNG, two pixels to a point.
+    /// The bytes of a PNG.
     pub fn paint(&self, scene: &Scene, now: Instant) -> Vec<u8> {
         let canvas = Canvas {
             look: Look {
@@ -103,11 +107,11 @@ impl Shot {
                 is_still: false,
                 is_opaque: false,
             },
-            scale: 2.0,
+            scale: self.scale,
             still_at: Some(Duration::from_millis(400)),
         };
         at_once(|| {
-            let desk = canvas.desk(self.area);
+            let desk = canvas.desk(self.area, self.has_desk);
             let body = Motion::default().step(scene, self.pointer, false, now);
             let display = Display {
                 id: 1,
@@ -141,7 +145,7 @@ impl Shot {
                 let main = MainThreadMarker::new().expect("AppKit makes a card only on the main thread");
                 let card = Card::new(main, canvas, mark.number, &mark.drawing, Rc::new(|_| {}));
                 let area = card.place(about, self.area);
-                let layer = card.picture(main);
+                let layer = card.picture(main, canvas.scale);
                 // The desk counts from its bottom.
                 let (x, y) = (area.x - self.area.x, self.area.bottom() - area.bottom());
                 layer.setFrame(rect(Rect::new(x, y, area.w, area.h)));

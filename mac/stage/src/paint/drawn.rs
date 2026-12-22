@@ -8,12 +8,14 @@ use objc2_quartz_core::{CALayer, CAShapeLayer};
 
 use super::beam::beam;
 use super::canvas::Canvas;
+use super::glass::Around;
 use super::outline::{Outline, holds, turning_point};
 use super::parts::{Part, badge, note, tag, tie};
-use super::place::{grown, rect};
+use super::place::{grown, point, rect};
 use crate::colour::Colour;
 use crate::dart::head;
 use crate::drawing::Drawing;
+use crate::geometry::Size;
 use crate::layout;
 use crate::progress::Progress;
 use crate::shape::{Shape, Tool};
@@ -74,14 +76,19 @@ impl Drawn {
         match &drawing.shape {
             Shape::Note(about) => {
                 let part = note(canvas, &drawing.words, icon, colour);
-                let area = layout::card(part.size, Some(about.grown(1.0)), display.grown(-8.0));
+                let area = canvas.sharp(layout::card(part.size, Some(about.grown(1.0)), display.grown(-8.0)));
                 drawn.link(canvas, area, *about, colour);
                 drawn.reach.solid.push(area);
                 drawn.add_body(part, area);
                 return drawn;
             }
             Shape::Answer(about) => {
-                if let (Some(about), Some(card)) = (about, card) {
+                let Some(card) = card else { return drawn };
+                let around = Around::new(canvas);
+                around.fit(Size::new(card.w, card.h), layout::CARD);
+                around.layer.setPosition(point(Point::new(card.x, card.y)));
+                drawn.layer.addSublayer(&around.layer);
+                if let Some(about) = about {
                     drawn.link(canvas, card, *about, colour);
                 }
                 return drawn;
@@ -92,12 +99,12 @@ impl Drawn {
                 }
                 if let Shape::Step(number, at) = shape {
                     let part = badge(canvas, *number, colour);
-                    let area = part.size.around(*at);
+                    let area = canvas.sharp(part.size.around(*at));
                     drawn.reach.solid.push(area);
                     drawn.add_body(part, area);
                 }
                 if !drawing.words.is_empty() {
-                    drawn.say(tag(canvas, &drawing.words, icon, colour), drawing, display);
+                    drawn.say(canvas, tag(canvas, &drawing.words, icon, colour), drawing, display);
                 }
             }
         }
@@ -178,8 +185,8 @@ impl Drawn {
         self.reach.band = outline.band((width + 8.0).max(12.0));
     }
 
-    fn say(&mut self, part: Part, drawing: &Drawing, display: Rect) {
-        let area = layout::label(&drawing.shape, part.size, display);
+    fn say(&mut self, canvas: Canvas, part: Part, drawing: &Drawing, display: Rect) {
+        let area = canvas.sharp(layout::label(&drawing.shape, part.size, display));
         part.layer.setFrame(rect(area));
         self.layer.addSublayer(&part.layer);
         self.words = Some(part.layer);

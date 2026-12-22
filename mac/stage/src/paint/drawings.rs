@@ -60,8 +60,7 @@ impl Drawings {
 
     /// Whether anything of it is there now.
     pub fn are_on(scene: &Scene, display: Display, now: Instant) -> bool {
-        // An answer about nothing is only its card, which has its own window.
-        on(scene, display, now).any(|mark| mark.drawing.shape != Shape::Answer(None))
+        on(scene, display, now).next().is_some()
     }
 
     /// `cards`: where the answers are, by their numbers. Returns when it looks
@@ -278,13 +277,20 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_about_nothing_is_only_its_card() {
+    fn what_is_around_a_card_is_drawn_here() {
         let start = Instant::now();
-        let is_on = |line: &str| {
+        let parts = |line: &str, card: Option<Rect>| {
             let (scene, display) = drawn(&[line], start);
-            Drawings::are_on(&scene, display, start)
+            assert!(Drawings::are_on(&scene, display, start));
+            let mut drawings = Drawings::new(CANVAS, display);
+            let cards = card.map(|card| (scene.marks[0].number, card)).into_iter().collect();
+            drawings.show(&scene, &cards, start);
+            // SAFETY: nobody changes them meanwhile.
+            unsafe { drawings.marks[0].drawn.layer.sublayers() }.map_or(0, |parts| parts.len())
         };
-        assert!(!is_on("answer \"It is done.\""));
-        assert!(is_on("answer 100 100 \"It is this one.\""), "a line goes there");
+        let card = Some(Rect::new(400.0, 40.0, 380.0, 120.0));
+        let (done, this) = ("answer \"It is done.\"", "answer 100 100 \"It is this one.\"");
+        assert_eq!([parts(done, None), parts(done, card)], [0, 1], "its shadow");
+        assert_eq!(parts(this, card), 2, "and a line to what it is about");
     }
 }

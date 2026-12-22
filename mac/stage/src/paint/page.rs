@@ -10,10 +10,11 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSDictionary, NSMutableAttributedString, NSNumber, NSRange, NSRect, NSRectEdge};
 
+use super::canvas::Canvas;
+use super::capped::put_on_a_cap;
 use super::words::{Style, Words, colour};
 use crate::answer::{Block, blocks, runs};
 use crate::colour::Colour;
-use crate::lettering::BODY;
 use crate::signs::signs;
 use crate::theme::Look;
 
@@ -23,64 +24,77 @@ const BEGINS: f64 = 8.0;
 /// Before the words of a list.
 const INDENT: f64 = 22.0;
 
-pub(crate) fn page(text: &str, look: Look, accent: Colour) -> Retained<NSMutableAttributedString> {
+pub(crate) fn page(text: &str, canvas: Canvas, accent: Colour) -> Retained<NSMutableAttributedString> {
+    let look = canvas.look;
     let ink = look.ink();
     let blocks = blocks(text);
     let page = NSMutableAttributedString::new();
-    let pitch = BODY.pitch;
     for (n, block) in blocks.iter().enumerate() {
         let is_last = n + 1 == blocks.len();
         let style = NSMutableParagraphStyle::new();
         style.setParagraphSpacing(if is_last { 0.0 } else { GAP });
         style.setLineBreakStrategy(NSLineBreakStrategy::PushOut);
-        style.setMinimumLineHeight(pitch);
-        style.setMaximumLineHeight(pitch);
         let mut words = match block {
             Block::Heading(text) => {
                 style.setParagraphSpacingBefore(if n == 0 { 0.0 } else { BEGINS });
-                written(text, Style::Strong, ink)
+                written(text, Style::Heading, look)
             }
-            Block::Paragraph(text) => written(text, Style::Body, ink),
-            Block::Bullet(text) => listed("•", accent, text, ink, &style),
-            Block::Numbered(number, text) => listed(&format!("{number}."), accent, text, ink, &style),
+            Block::Paragraph(text) => written(text, Style::Body, look),
+            Block::Bullet(text) => listed("•", accent, text, look, &style),
+            Block::Numbered(number, text) => listed(&format!("{number}."), accent, text, look, &style),
             Block::Code(text) => {
                 style.setParagraphSpacing(0.0);
                 inside(&style, &Plate::new(look.sunken(), is_last));
                 Words::new(text, Style::Code, ink)
             }
             Block::Rule => {
-                // Its line of text is only there to carry it.
-                style.setMinimumLineHeight(1.0);
-                style.setMaximumLineHeight(1.0);
                 inside(&style, &rule(look.divider()));
                 Words::new("\u{a0}", Style::Code, ink)
             }
         };
+        let letters = words.letters;
+        // The line of a rule is only there to carry it.
+        let pitch = if matches!(block, Block::Rule) {
+            1.0
+        } else {
+            letters.pitch
+        };
+        style.setMinimumLineHeight(pitch);
+        style.setMaximumLineHeight(pitch);
         if !is_last {
             words.join(&Words::new("\n", Style::Body, ink));
         }
+        // Else its letters stand at the bottom of their lines.
+        let up = letters.pitch - letters.below() - canvas.pixel(letters.base());
         let start = page.length();
         page.appendAttributedString(words.text());
         let block = NSRange::new(start, page.length() - start);
-        // SAFETY: the value is of the kind that this attribute takes, and the
-        // range is inside of the text.
-        unsafe { page.addAttribute_value_range(NSParagraphStyleAttributeName, &style, block) };
+        // SAFETY: the values are of the kinds that these attributes take, and
+        // the range is inside of the text.
+        unsafe {
+            page.addAttribute_value_range(NSParagraphStyleAttributeName, &style, block);
+            page.addAttribute_value_range(NSBaselineOffsetAttributeName, &NSNumber::new_f64(up), block);
+        }
     }
-    // Else letters stand at the bottom of their lines.
-    let font = Style::Body.font(false, ink);
-    let up = NSNumber::new_f64((pitch - font.ascender() + font.descender()) / 2.0);
-    let all = NSRange::new(0, page.length());
-    // SAFETY: as above.
-    unsafe { page.addAttribute_value_range(NSBaselineOffsetAttributeName, &up, all) };
     page
 }
 
-fn written(text: &str, style: Style, ink: Colour) -> Words {
-    Words::marked(&runs(&signs(text)), style, ink)
+fn written(text: &str, style: Style, look: Look) -> Words {
+    let parts = runs(&signs(text));
+    let words = Words::marked(&parts, style, look.ink());
+    let mut start = 0;
+    for part in &parts {
+        let letters = NSRange::new(start, part.text.encode_utf16().count());
+        if part.code && !letters.is_empty() {
+            put_on_a_cap(words.text(), letters, look);
+        }
+        start = letters.end();
+    }
+    words
 }
 
 /// The sign stands alone at the start of the lines.
-fn listed(sign: &str, accent: Colour, text: &str, ink: Colour, style: &NSMutableParagraphStyle) -> Words {
+fn listed(sign: &str, accent: Colour, text: &str, look: Look, style: &NSMutableParagraphStyle) -> Words {
     // SAFETY: a tab needs no options.
     let tab = unsafe {
         NSTextTab::initWithTextAlignment_location_options(
@@ -93,7 +107,7 @@ fn listed(sign: &str, accent: Colour, text: &str, ink: Colour, style: &NSMutable
     style.setTabStops(Some(&NSArray::from_retained_slice(&[tab])));
     style.setHeadIndent(INDENT);
     let mut words = Words::new(&format!("{sign}\t"), Style::Strong, accent);
-    words.join(&written(text, Style::Body, ink));
+    words.join(&written(text, Style::Body, look));
     words
 }
 
@@ -153,8 +167,12 @@ mod tests {
     use super::*;
 
     fn read(text: &str) -> String {
-        let look = Look::default();
-        page(text, look, look.accent()).string().to_string()
+        let canvas = Canvas {
+            look: Look::default(),
+            scale: 2.0,
+            still_at: None,
+        };
+        page(text, canvas, canvas.look.accent()).string().to_string()
     }
 
     #[test]

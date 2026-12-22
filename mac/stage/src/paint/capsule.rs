@@ -99,7 +99,7 @@ impl Capsule {
             self.before = None;
         }
         let next = says.and_then(|says| self.fill(says, now));
-        self.area = layout::capsule(self.size, middle, display);
+        self.area = self.canvas.sharp(layout::capsule(self.size, middle, display));
         self.layer.setFrame(rect(self.area));
         earliest([next, self.presence.changes(now), self.leaving.sweep(now)])
     }
@@ -162,6 +162,7 @@ impl Capsule {
             Some((from, _)) => between(from, goal, ease_out(way)),
             None => goal,
         };
+        let size = Size::new(self.canvas.pixel(size.w), self.canvas.pixel(size.h));
         if self.size != size {
             self.size = size;
             let round = ROUND.min(size.h / 2.0);
@@ -269,7 +270,9 @@ mod tests {
     #[test]
     fn it_goes_from_the_size_of_one_to_that_of_the_other() {
         let mut world = World::new(Look::default());
-        world.stage.transcript("open the budget and send it", world.at(0));
+        world
+            .stage
+            .transcript("open the budget and send it to Ana", world.at(0));
         let (heard, _) = world.show(1000);
         world.stage.ask("Press Send", Duration::from_secs(5), world.at(1000));
         assert_eq!(world.show(1000).0, heard);
@@ -308,10 +311,10 @@ mod tests {
         let text = "and then one more thing about the budget ".repeat(20);
         world.stage.typing(&text, world.at(0));
         assert!(world.show(100).0.h > LINE);
-        assert_eq!(world.show(2000).0.h, LINE + 2.0 * 22.0, "three lines");
+        assert_eq!(world.show(2000).0.h, LINE + 2.0 * 24.0, "three lines");
         world.stage.say(&text, world.at(2000));
         world.show(2000);
-        assert_eq!(world.show(3000).0.h, 25.0 + 7.0 * 20.0, "seven smaller ones");
+        assert_eq!(world.show(3000).0.h, 24.0 + 7.0 * 21.0, "seven smaller ones");
     }
 
     #[test]

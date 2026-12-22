@@ -23,13 +23,15 @@ use objc2::MainThreadMarker;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::watch;
 
-#[cfg(any(test, feature = "testing"))]
 pub(crate) use card::Card;
 use live::{Ground, Live, on};
 use watching::{LookWatch, look};
 
-use crate::paint::warm;
+use crate::drawing::Drawing;
+use crate::paint::{self, Canvas};
 use crate::scene::Scene;
+use crate::shape::Shape;
+use crate::theme::Look;
 use crate::touch::Touch;
 
 /// Paints what the [`Stage`](crate::Stage) has to show, over the screen. All
@@ -56,7 +58,7 @@ impl Overlay {
             look,
             is_unseen: false,
         };
-        warm();
+        warm(main);
         let live = Live::new(main, ground, scenes.clone(), own, touches, is_posting);
         let overlay = Overlay::of(main, live);
         overlay.live.turn();
@@ -71,6 +73,20 @@ impl Overlay {
             live,
         }
     }
+}
+
+/// The system takes a while over the first of everything: letters, signs, and a
+/// text that scrolls. Nobody should wait for those, so they are made now, and
+/// not shown.
+pub(crate) fn warm(main: MainThreadMarker) {
+    let canvas = Canvas {
+        look: Look::default(),
+        scale: 2.0,
+        still_at: None,
+    };
+    paint::warm(canvas);
+    let answer = Drawing::plain(Shape::Answer(None), "One **line** of `code`");
+    Card::new(main, canvas, 0, &answer, Rc::new(|_| {}));
 }
 
 /// Paints each new scene.
@@ -95,7 +111,7 @@ impl Overlay {
     ) -> Overlay {
         let ground = Ground {
             desk,
-            look: |_| crate::theme::Look::default(),
+            look: |_| Look::default(),
             is_unseen: true,
         };
         Overlay::of(main, Live::new(main, ground, scenes, own, touches, is_posting))

@@ -3,7 +3,10 @@
 
 mod asking;
 mod beam;
+mod bitmap;
 mod canvas;
+pub mod cap;
+mod capped;
 mod capsule;
 mod companion;
 mod drawings;
@@ -27,10 +30,12 @@ mod rings;
 mod speech;
 mod stop;
 mod swap;
+mod typeset;
 mod words;
 
 pub(crate) use asking::Button;
-pub(crate) use canvas::{Canvas, at_once, colour, cut, locate};
+pub(crate) use canvas::{Canvas, at_once, colour, cut, locate, warm};
+pub(crate) use capped::Capped;
 pub(crate) use companion::Companion;
 pub(crate) use drawings::Drawings;
 pub(crate) use glass::{Glass, Pane};
@@ -43,8 +48,11 @@ pub(crate) use outline::Outline;
 pub(crate) use outline::holds;
 pub(crate) use page::page;
 pub(crate) use parts::sign;
+#[cfg(test)]
+pub(crate) use picture::covered;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use picture::picture;
 pub(crate) use place::{laid, rect};
 pub(crate) use rings::Rings;
-pub(crate) use words::{Style, Words, warm};
+pub(crate) use typeset::Typeset;
+pub(crate) use words::{Style, Words};

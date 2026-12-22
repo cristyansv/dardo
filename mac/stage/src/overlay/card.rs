@@ -6,10 +6,11 @@ use freefall_system::Rect;
 use objc2::rc::Retained;
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSAccessibility, NSAccessibilityGroupRole, NSBorderType, NSEvent, NSEventModifierFlags, NSScrollView,
-    NSScrollerStyle, NSTextView, NSView, NSWindowOrderingMode,
+    NSAccessibility, NSAccessibilityGroupRole, NSBorderType, NSEvent, NSEventModifierFlags, NSGraphicsContext,
+    NSScrollView, NSScrollerStyle, NSTextView, NSView, NSWindowOrderingMode,
 };
-use objc2_foundation::{NSSize, NSString};
+use objc2_core_graphics::CGContext;
+use objc2_foundation::{NSRect, NSSize, NSString};
 #[cfg(any(test, feature = "testing"))]
 use objc2_quartz_core::CALayer;
 
@@ -20,16 +21,15 @@ use crate::brand::NAME;
 use crate::drawing::Drawing;
 use crate::geometry::{Size, moved};
 use crate::layout::{self, Row};
-use crate::paint::{Canvas, Glass, cut, locate, page, rect, sign};
+use crate::paint::{Canvas, Capped, Glass, cut, locate, page, rect, sign};
 use crate::theme::WHITE;
 use crate::touch::Touch;
 
 const WIDTH: f64 = 380.0;
 /// A longer answer scrolls.
 const HIGHEST: f64 = 420.0;
-/// Its corners are as round as its buttons, which are so far from them.
-const TOP: f64 = 11.0;
-const ROUND: f64 = TOP + HEIGHT / 2.0;
+/// To its buttons, whose corners go along with its own.
+const TOP: f64 = layout::CARD - HEIGHT / 2.0;
 const SIDE: f64 = 18.0;
 /// Over its text, and what there is over and under that.
 const HEADER: f64 = TOP + HEIGHT;
@@ -84,7 +84,7 @@ impl Card {
     /// The screen behind it is blurred.
     pub fn blur(&self, main: MainThreadMarker) {
         let blur = Blur::new(main);
-        blur.fit(self.size.at(0.0, 0.0), ROUND);
+        blur.fit(self.size.at(0.0, 0.0), layout::CARD);
         self.view
             .addSubview_positioned_relativeTo(&blur.view, NSWindowOrderingMode::Below, None);
     }
@@ -98,15 +98,15 @@ impl Card {
         self.size.at(area.x.round(), area.y.round())
     }
 
-    /// For a picture: a layer that shows it, at two pixels to a point.
+    /// For a picture: a layer that shows it, with so many pixels to a point.
     #[cfg(any(test, feature = "testing"))]
-    pub fn picture(&self, main: MainThreadMarker) -> Retained<CALayer> {
+    pub fn picture(&self, main: MainThreadMarker, scale: f64) -> Retained<CALayer> {
         use objc2::AnyThread;
         use objc2::runtime::AnyObject;
         use objc2_app_kit::{NSBackingStoreType, NSBitmapImageRep, NSDeviceRGBColorSpace, NSWindow, NSWindowStyleMask};
 
         let area = rect(self.size.at(0.0, 0.0));
-        let (w, h) = (2 * self.size.w as isize, 2 * self.size.h as isize);
+        let [w, h] = [self.size.w, self.size.h].map(|points| (scale * points) as isize);
         // SAFETY: a window and a bitmap are made with these. A window that is
         // not released when it closes belongs to who holds it.
         let (window, bitmap) = unsafe {
@@ -155,8 +155,9 @@ fn painted(main: MainThreadMarker, canvas: Canvas, answer: &Drawing, size: Size)
     let view = Sheet::new(main, size);
     view.setWantsLayer(true);
     let layer = view.layer().expect("it has just got one");
-    let glass = Glass::new(canvas, canvas.look.glass());
-    glass.fit(size, ROUND);
+    // What is around it does not fit into its window.
+    let glass = Glass::alone(canvas, canvas.look.glass());
+    glass.fit(size, layout::CARD);
     layer.addSublayer(&glass.layer);
     let mut row = Row::new(SIDE - 1.0, HEIGHT);
     let at_sign = moved(row.put(Size::new(18.0, 18.0)), 0.0, TOP);
@@ -212,11 +213,13 @@ fn text_view(_: MainThreadMarker, canvas: Canvas, answer: &Drawing) -> Retained<
     view.setFrame(rect(Rect::new(0.0, 0.0, WIDTH, 0.0)));
     view.setTextContainerInset(NSSize::new(SIDE, AROUND));
     // SAFETY: the view keeps its parts as long as it lives.
-    let parts = unsafe { (view.textStorage(), view.textContainer(), view.layoutManager()) };
-    if let (Some(storage), Some(container), Some(lines)) = parts {
+    let parts = unsafe { (view.textStorage(), view.textContainer()) };
+    if let (Some(storage), Some(container)) = parts {
+        let lines = Capped::new(canvas.look);
+        container.replaceLayoutManager(&lines);
         container.setLineFragmentPadding(0.0);
         let accent = answer.colour.unwrap_or(canvas.look.accent());
-        storage.setAttributedString(&page(&answer.words, canvas.look, accent));
+        storage.setAttributedString(&page(&answer.words, canvas, accent));
         lines.ensureLayoutForTextContainer(&container);
         let height = lines.usedRectForTextContainer(&container).size.height.ceil();
         view.setFrame(rect(Rect::new(0.0, 0.0, WIDTH, height + 2.0 * AROUND)));
@@ -259,6 +262,16 @@ define_class!(
         #[unsafe(method(acceptsFirstMouse:))]
         fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
             true
+        }
+
+        /// Its letters are as strong as the font has them, as all of ours.
+        #[unsafe(method(drawRect:))]
+        fn draw(&self, dirty: NSRect) {
+            if let Some(context) = NSGraphicsContext::currentContext() {
+                CGContext::set_should_smooth_fonts(Some(&context.CGContext()), false);
+            }
+            // SAFETY: with what it was called with.
+            unsafe { msg_send![super(self), drawRect: dirty] }
         }
 
         #[unsafe(method(performKeyEquivalent:))]

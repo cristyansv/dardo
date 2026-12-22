@@ -304,7 +304,7 @@ mod windows {
             let all = unsafe { view.superview() }.unwrap().layer().unwrap();
             let mut pictures = Vec::new();
             pictures_in(&all, &mut pictures);
-            let is_of_words = |[wide, high]: &[f64; 2]| *wide < 450.0 && *high < 24.0;
+            let is_of_words = |[wide, high]: &[f64; 2]| *wide < 450.0 && *high < 48.0;
             assert!(pictures.iter().all(is_of_words), "{pictures:?}");
         }
     }

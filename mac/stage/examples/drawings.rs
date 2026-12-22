@@ -1,7 +1,9 @@
 //! Paints what Freefall shows into picture files, to look at it. Nothing
 //! comes on the screen and nothing of the screen is in them.
 //!
-//! `cargo run -p freefall-stage --features testing --example drawings -- <folder>`
+//! `cargo run -p freefall-stage --features testing --example drawings -- <folder> [clear]`
+//!
+//! `clear`: they lie on nothing, to lay them on a wallpaper.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -261,14 +263,19 @@ mod pictures {
             let is_strong = ["working", "asking", "shapes", "notes", "answer"].contains(name);
             let looks = [("light", false, false), ("dark", true, false), ("strong", false, true)];
             for (look, is_dark, is_strong) in &looks[..if is_strong { 3 } else { 2 }] {
-                let shot = Shot {
-                    area: self.area,
-                    pointer: self.pointer,
-                    is_dark: *is_dark,
-                    is_strong: *is_strong,
-                };
-                let picture = shot.paint(&world.scene.borrow(), start + Duration::from_millis(*later));
-                std::fs::write(folder.join(format!("{name}-{look}.png")), picture)?;
+                // As on a screen of today, and as on one with larger pixels.
+                for (scale, pixels) in [(2.0, ""), (1.0, "-1x")] {
+                    let shot = Shot {
+                        area: self.area,
+                        pointer: self.pointer,
+                        is_dark: *is_dark,
+                        is_strong: *is_strong,
+                        scale,
+                        has_desk: std::env::args().nth(2).is_none(),
+                    };
+                    let picture = shot.paint(&world.scene.borrow(), start + Duration::from_millis(*later));
+                    std::fs::write(folder.join(format!("{name}-{look}{pixels}.png")), picture)?;
+                }
             }
             Ok(())
         }
