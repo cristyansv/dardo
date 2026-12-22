@@ -7,6 +7,11 @@ use crate::element::{Answer, Handle};
 use crate::place::{Display, Point, Rect};
 use crate::process::Process;
 
+/// `kCGMainMenuWindowLevel` and `kCGStatusWindowLevel`.
+pub(crate) const MENU_BAR: i64 = 24;
+const ICON: i64 = 25;
+pub(crate) const WINDOW_SERVER: &str = "Window Server";
+
 /// Everything here is as it is at that moment, from any thread.
 pub trait Desk: Send + Sync {
     /// The main one first.
@@ -18,6 +23,9 @@ pub trait Desk: Send + Sync {
     /// The number of the window that a click at that place reaches. It goes
     /// through some, such as one that only draws over the whole screen.
     fn hit(&self, at: Point) -> Option<u32>;
+    /// Whose part of the menu bar is at that place. Its icons can share one
+    /// window, and only accessibility tells them apart.
+    fn in_menu_bar(&self, at: Point) -> Option<i32>;
     fn apps(&self) -> Vec<App>;
     /// The app whose menu bar shows.
     fn front(&self) -> Option<App>;
@@ -29,6 +37,11 @@ pub trait Desk: Send + Sync {
     fn process(&self, pid: i32) -> Option<Process>;
     /// The root of an app's elements.
     fn elements(&self, pid: i32) -> Handle;
+    /// The same of an app that is only one of many to ask: when it hangs,
+    /// nobody waits for it.
+    fn glance(&self, pid: i32) -> Handle {
+        self.elements(pid)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -41,6 +54,18 @@ pub struct Window {
     pub layer: i64,
     pub area: Rect,
     pub alpha: f64,
+}
+
+impl Window {
+    /// The menu bar of a screen, which belongs to no app.
+    pub fn is_menu_bar(&self) -> bool {
+        (self.layer, &*self.owner) == (MENU_BAR, WINDOW_SERVER)
+    }
+
+    /// One of the icons on its right side, where macOS gives each a window.
+    pub fn is_icon(&self) -> bool {
+        self.layer == ICON
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -78,18 +103,29 @@ impl dyn Desk + '_ {
         self.windows().into_iter().find(|window| window.id == hit)
     }
 
-    /// The app of the ordinary window at a place, but not that one.
+    /// The app that takes a click at a place, but not that one: then it is
+    /// the app of the ordinary window there.
     pub fn app_at(&self, point: Point, but: i32) -> Option<i32> {
-        let mut windows = self.windows().into_iter();
-        let window = windows.find(|window| window.layer == 0 && window.pid != but && window.area.contains(point));
-        window.map(|window| window.pid)
+        let is_other = |window: &Window| window.pid != but;
+        let ordinary = || {
+            let is_there = |window: &Window| window.layer == 0 && window.area.contains(point);
+            self.windows()
+                .into_iter()
+                .find(|window| is_other(window) && is_there(window))
+        };
+        let window = self.clicked(point).filter(is_other).or_else(ordinary)?;
+        match window.is_menu_bar() || window.is_icon() {
+            true => self.in_menu_bar(point).filter(|app| *app != but),
+            false => Some(window.pid),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::FakeDesk;
+    use crate::element::Attribute;
+    use crate::testing::{FakeDesk, FakeElement};
 
     #[test]
     fn an_app_is_found_by_what_people_call_it() {
@@ -117,5 +153,39 @@ mod tests {
         assert_eq!(desk.app_at(Point::new(900.0, 900.0), 0), None);
         assert_eq!(desk.display_at(here).unwrap().id, 1);
         assert_eq!(desk.display_at(Point::new(-1.0, 0.0)), None);
+    }
+
+    #[test]
+    fn what_floats_over_the_windows_takes_the_clicks_that_do_not_go_through_it() {
+        let desk = FakeDesk::new();
+        let area = Rect::new(0.0, 0.0, 500.0, 500.0);
+        desk.open_window(1, 10, area);
+        desk.float_window(2, 20, area);
+        let here = Point::new(150.0, 150.0);
+        let app_at = |but| (&desk as &dyn Desk).app_at(here, but);
+        assert_eq!(app_at(0), Some(20), "a panel");
+        assert_eq!(app_at(20), Some(10));
+        desk.let_through(2);
+        assert_eq!(app_at(0), Some(10), "it only draws over the screen");
+    }
+
+    #[test]
+    fn the_icons_in_the_menu_bar_share_its_window_and_each_belongs_to_an_app() {
+        const FRONT: i32 = 10;
+        const CLOCK: i32 = 20;
+        let desk = FakeDesk::new();
+        desk.show_menu_bar(1, Rect::new(0.0, 0.0, 1440.0, 24.0));
+        let bar = |name, x| {
+            let item = FakeElement::new("AXMenuBarItem").placed(Rect::new(x, 0.0, 40.0, 24.0));
+            let bar = FakeElement::new("AXMenuBar").around(&[item]);
+            FakeElement::new("AXApplication").with(name, Attribute::Element(bar))
+        };
+        desk.describe(FRONT, bar("AXMenuBar", 50.0).of(FRONT));
+        desk.describe(CLOCK, bar("AXExtrasMenuBar", 1400.0).of(CLOCK));
+        let app_at = |x, but| (&desk as &dyn Desk).app_at(Point::new(x, 12.0), but);
+        assert_eq!(app_at(1410.0, 0), Some(CLOCK));
+        assert_eq!(app_at(60.0, 0), Some(FRONT));
+        assert_eq!(app_at(700.0, 0), None, "nothing is there");
+        assert_eq!(app_at(1410.0, CLOCK), None);
     }
 }

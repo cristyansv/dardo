@@ -5,7 +5,7 @@ use std::sync::Arc;
 use freefall_eyes::{Scope, focus, typing};
 use freefall_protocol::Mode;
 use freefall_protocol::brain::{self, AxFocus, ClientState};
-use freefall_system::{App, Desk, Point, Process, Window};
+use freefall_system::{App, Desk, Process};
 
 /// The brain takes no longer one.
 const LONGEST_BUNDLE: usize = 255;
@@ -57,7 +57,7 @@ pub struct Work<'a> {
 }
 
 impl Work<'_> {
-    /// The only app that accessibility is asked about.
+    /// Its only app, else the one in front.
     pub fn app(&self, desk: &dyn Desk) -> Option<i32> {
         match self.only_app {
             Some(name) => self
@@ -81,19 +81,13 @@ impl Work<'_> {
         }
     }
 
-    /// The app that takes a click there: that of the window on top, which over
-    /// the ordinary ones is one of the app in front, such as a menu.
-    pub fn app_at(&self, desk: &dyn Desk, place: Point) -> Option<i32> {
-        let app = self.app(desk)?;
-        if self.only_app.is_some() {
-            return Some(app);
+    /// What it may see and click: all that is on the screen, or its only app.
+    pub fn sees(&self, desk: &dyn Desk) -> Option<Scope> {
+        let app = self.app(desk);
+        match self.only_app {
+            Some(_) => app.map(Scope::App),
+            None => Some(Scope::Screen { front: app }),
         }
-        let own = std::process::id() as i32;
-        let takes_clicks = |window: &Window| window.alpha > 0.0 && window.pid != own && window.area.contains(place);
-        let mut windows = desk.windows().into_iter().filter(takes_clicks);
-        let on_top = windows.find(|window| window.layer == 0 || window.pid == app);
-        let app = on_top.map_or(app, |window| window.pid);
-        (app != own).then_some(app)
     }
 
     pub fn report(&self, desk: &dyn Desk, typing: Option<Typing>, known: Known) -> ClientState {
@@ -125,7 +119,7 @@ fn bundle(app: App) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use freefall_system::testing::{FakeDesk, FakeElement};
-    use freefall_system::{Attribute, Rect};
+    use freefall_system::{Attribute, Point, Rect};
 
     use super::*;
 
@@ -219,37 +213,17 @@ mod tests {
     }
 
     #[test]
-    fn a_click_goes_to_the_app_of_the_window_on_top() {
-        const DOCK: i32 = 12;
-        let desk = desk();
-        let area = |x| Rect::new(x, 0.0, 100.0, 100.0);
-        desk.open_window(1, EDITOR, area(0.0));
-        desk.open_window(2, CHAT, area(50.0));
-        let app_at = |work: Work, x| work.app_at(&desk, Point::new(x, 50.0));
-        let anywhere = || anywhere(Mode::Drive);
-        assert_eq!(app_at(anywhere(), 75.0), Some(CHAT));
-        assert_eq!(app_at(anywhere(), 25.0), Some(EDITOR));
-        assert_eq!(app_at(anywhere(), 500.0), Some(EDITOR), "its menu bar has no window");
-        desk.float_window(3, DOCK, area(0.0));
-        assert_eq!(
-            app_at(anywhere(), 75.0),
-            Some(CHAT),
-            "what floats is of no app to work in"
-        );
-        let own = std::process::id() as i32;
-        desk.open_window(4, own, area(0.0));
-        assert_eq!(
-            app_at(anywhere(), 25.0),
-            Some(EDITOR),
-            "clicks fall through its drawings"
-        );
-        desk.float_window(5, EDITOR, area(50.0));
-        assert_eq!(app_at(anywhere(), 75.0), Some(EDITOR), "its menu");
-        let only = Work {
-            only_app: Some("Chat"),
-            ..anywhere()
+    fn it_sees_the_whole_screen_or_its_only_app() {
+        let sees = |work: Work| work.sees(&desk());
+        assert_eq!(sees(anywhere(Mode::Drive)), Some(Scope::Screen { front: Some(EDITOR) }));
+        let only = |name| Work {
+            only_app: Some(name),
+            ..anywhere(Mode::Drive)
         };
-        assert_eq!(app_at(only, 25.0), Some(CHAT));
+        assert_eq!(sees(only("Chat")), Some(Scope::App(CHAT)));
+        assert_eq!(sees(only("Nobody")), None, "and not what is there instead");
+        let nobody = anywhere(Mode::Drive).sees(&FakeDesk::new());
+        assert_eq!(nobody, Some(Scope::Screen { front: None }));
     }
 
     #[test]

@@ -13,7 +13,7 @@ use tokio::time::{Instant, timeout};
 
 use crate::desk::Desk;
 use crate::eyes::Eyes;
-use crate::matching::{best, reading_order};
+use crate::matching::{best, is_icon, reading_order};
 use crate::pointing::point_at;
 
 /// Between two looks at the accessibility tree when the screen stays still.
@@ -86,7 +86,7 @@ impl Finder {
 
     async fn choose(&self, target: &str, mut elements: Vec<Element>) -> Option<Element> {
         let judge = self.judge.as_ref()?;
-        elements.retain(|e| e.area.w > 0 && e.area.h > 0);
+        elements.retain(|e| e.area.w > 0 && e.area.h > 0 && !is_icon(e));
         elements.truncate(MAX_CHOICES);
         if elements.is_empty() {
             return None;
@@ -226,10 +226,14 @@ mod tests {
         judge.error.replace(Some(DecideError::Unreachable("no".into())));
         assert_eq!(finder.find("the upper one", Duration::ZERO).await, None);
         // An app that lists nothing leaves nothing to choose from.
-        world.desk.shows([]);
-        judge.asked.borrow_mut().clear();
-        assert_eq!(finder.find("the upper one", Duration::ZERO).await, None);
-        assert!(judge.asked.borrow().is_empty());
+        let mut clock = button("Clock", 900, 0);
+        clock.role = "AXMenuBarItem".into();
+        for listed in [vec![], vec![clock]] {
+            world.desk.shows(listed);
+            judge.asked.borrow_mut().clear();
+            assert_eq!(finder.find("the upper one", Duration::ZERO).await, None);
+            assert!(judge.asked.borrow().is_empty());
+        }
     }
 
     #[tokio::test(start_paused = true)]

@@ -620,6 +620,46 @@ async fn the_brain_learns_what_a_click_would_press() {
 }
 
 #[tokio::test(flavor = "local")]
+async fn the_brain_finds_what_is_open_over_the_app_unless_it_works_in_that_app_alone() {
+    let everywhere = (None, vec!["Mute", "Save"], "Mute");
+    let in_editor = (Some("Editor".to_string()), vec!["Save"], "Save");
+    for (only_app, listed, pressed) in [everywhere, in_editor] {
+        let mut world = World::new(|settings| settings.only_app = only_app);
+        world.describe_editor();
+        let mute = FakeElement::new("AXButton").titled("Mute");
+        let mute = mute.placed(Rect::new(20.0, 20.0, 40.0, 20.0));
+        let area = Rect::new(10.0, 10.0, 100.0, 100.0);
+        let panel = FakeElement::new("AXWindow").of(CHAT).placed(area).around(&[mute]);
+        let chat = FakeElement::new("AXApplication").of(CHAT).placed(area);
+        let chat = chat.around(std::slice::from_ref(&panel));
+        let windows = Attribute::Elements(vec![panel]);
+        world.desk.describe(CHAT, chat.with("AXWindows", windows));
+        world.desk.float_window(2, CHAT, area);
+        world.seen().await;
+        let titles = |found: AxResult| -> Vec<_> { found.elements.into_iter().filter_map(|it| it.title).collect() };
+        world.says(ev::AX_QUERY, json!({"query_id": "ax_1"}));
+        assert_eq!(titles(world.found().await), listed);
+        let at = json!({"x": 20, "y": 15, "frame_seq": 1});
+        world.says(ev::AX_QUERY, json!({"query_id": "ax_2", "at": at}));
+        assert_eq!(titles(world.found().await), [pressed]);
+    }
+}
+
+#[tokio::test(flavor = "local")]
+async fn what_was_found_stays_here_when_something_was_hidden_meanwhile() {
+    let mut world = World::new(|_| {});
+    // It takes a moment to look through these.
+    let parts: Vec<_> = (0..3000).map(|_| FakeElement::new("AXGroup")).collect();
+    let _ = world.describe_editor().around(&parts);
+    world.seen().await;
+    world.says(ev::AX_QUERY, json!({"query_id": "ax_1"}));
+    // It has begun to look.
+    yield_now().await;
+    assert!(world.eyes.send(Seen::Held(Hold::NoBounds)).is_ok());
+    assert_eq!(world.found().await.elements, []);
+}
+
+#[tokio::test(flavor = "local")]
 async fn the_name_of_another_app_stays_out_of_the_pictures() {
     for (sees_itself, expected) in [(false, "Blocked by Chat"), (true, "Blocked by another app")] {
         let mut world = World::new(|settings| {
@@ -641,6 +681,8 @@ async fn the_brain_hears_which_app_it_opened() {
     let path = "/Applications/Chat.app";
     world.workspace.knows("chat", Place::App(path.into()));
     world.workspace.opens_in(CHAT, "Chat");
+    world.desk.open_window(2, CHAT, SCREEN);
+    world.desk.bring_forward(CHAT);
     world.line("c_1", "open \"Chat\"");
     let result = world.result().await;
     assert_eq!((result.ok, result.error.clone()), (true, None));

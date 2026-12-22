@@ -13,6 +13,7 @@ mod number;
 mod order;
 mod place;
 mod quotes;
+pub mod settings;
 mod stream;
 mod table;
 #[cfg(any(test, feature = "testing"))]
