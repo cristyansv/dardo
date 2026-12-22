@@ -1,11 +1,14 @@
 //! What the user asked for, in their own words.
 //!
 //! A line that sends, deletes or closes something runs when they said so, and
-//! asks when nobody did. What pays asks whatever they said.
+//! asks when nobody did. What pays asks whatever they said. What they said not
+//! to do waits for a yes, and so does all of it when they want to be asked
+//! first.
 //!
 //! Only what they said or wrote themselves may be read here: never what a
 //! page, a model or another program says.
 
+use std::mem::take;
 use std::sync::LazyLock;
 
 use freefall_text::unicode::without_marks;
@@ -74,6 +77,9 @@ struct Wants {
     effects: Effects,
     /// The Return key, whatever it does there.
     by_return: bool,
+    /// They said not to do that, or not yet.
+    refused: Effects,
+    asks_first: bool,
 }
 
 impl AskedFor {
@@ -88,7 +94,9 @@ impl AskedFor {
         // "Yes" says it all, and what it is about is on the screen.
         if said.lines().last().is_some_and(|line| APPROVES.is(line)) {
             wants.extend(Wants::all());
+            wants.refused.clear();
         }
+        wants.asks_first = asks_first(words);
         AskedFor { known: Some(wants) }
     }
 
@@ -115,6 +123,23 @@ impl AskedFor {
         let may_pay = does.contains(&Effect::Pays) || (self.pays() && does.contains(&Effect::Sends));
         !may_pay && (is_return && wants.by_return || does.is_subset(&wants.effects))
     }
+
+    /// Whether a line that does all this waits for their yes, however they hear
+    /// of the others. `None`: nobody knows what it does.
+    pub(crate) fn waits_for(&self, does: Option<&Effects>) -> bool {
+        let pays = does.is_some_and(|does| does.contains(&Effect::Pays));
+        // Money that they never spoke of.
+        pays && !self.pays() || self.objects(does).is_some()
+    }
+
+    /// What they said against doing it just like that.
+    pub(crate) fn objects(&self, does: Option<&Effects>) -> Option<&'static str> {
+        let wants = self.known.as_ref()?;
+        match wants.refuses(does) {
+            true => Some("the user said not to"),
+            false => wants.asks_first.then_some("the user wants to be asked first"),
+        }
+    }
 }
 
 impl Wants {
@@ -123,7 +148,21 @@ impl Wants {
         Wants {
             effects: [Sends, Deletes, SignsIn, Leaves, Closes].into(),
             by_return: true,
+            ..Wants::default()
         }
+    }
+
+    fn is_nothing(&self) -> bool {
+        self.effects.is_empty() && !self.by_return
+    }
+
+    fn refuses(&self, does: Option<&Effects>) -> bool {
+        let Some(does) = does else {
+            return !self.refused.is_empty();
+        };
+        // What goes out may be the money.
+        let may_pay = does.contains(&Effect::Sends) && self.refused.contains(&Effect::Pays);
+        may_pay || !does.is_disjoint(&self.refused)
     }
 
     fn extend(&mut self, more: Wants) {
@@ -143,7 +182,12 @@ impl Wants {
         for clause in CLAUSE.split(line) {
             let clause = NOTHING_OF_IT.replace_all(clause.trim(), " ");
             if TAKES_BACK.is_match(&clause) {
-                (*self, wanted) = Default::default();
+                wanted.extend(take(self));
+                // "No, shorter" changes it, and "wait" holds it back.
+                if !clause.starts_with("no") {
+                    unwanted.extend(wanted);
+                }
+                wanted = Wants::default();
             }
             let no = NOT_THAT.find(&clause).map_or(usize::MAX, |no| no.start());
             for (effect, asks) in &*REQUESTS {
@@ -164,9 +208,24 @@ impl Wants {
         if ONLY_WRITTEN.is_match(line) && !WRITTEN_GOES_OUT.is_match(line) {
             unwanted.effects.insert(Effect::Sends);
         }
+        // It names nothing, so it is for whatever waits.
+        if wanted.is_nothing() && unwanted.is_nothing() && NO.is(line) {
+            unwanted = Wants::all();
+        }
+        // What sends may be a Return, and a Return what sends.
+        if unwanted.effects.contains(&Effect::Sends) {
+            unwanted.by_return = true;
+        } else if unwanted.by_return && !wanted.effects.contains(&Effect::Sends) {
+            unwanted.effects.insert(Effect::Sends);
+        }
+        if wanted.by_return {
+            self.refused.remove(&Effect::Sends);
+        }
+        self.refused.retain(|effect| !wanted.effects.contains(effect));
         self.extend(wanted);
         self.effects.retain(|effect| !unwanted.effects.contains(effect));
         self.by_return &= !unwanted.by_return;
+        self.refused.extend(unwanted.effects);
     }
 }
 
@@ -190,13 +249,9 @@ pub fn is_yes(words: &str) -> bool {
 
 /// All that they said is a no: "no", "espera", "don't send it yet".
 pub fn is_no(words: &str) -> bool {
-    static NO: LazyLock<Answer> = LazyLock::new(|| {
-        let also = tables::YES.iter().chain(requests()).chain([&tables::WITH_A_NO]);
-        Answer::of([&tables::TAKES_BACK, &tables::NO], also)
-    });
-    // "No, send it"
-    let wants_nothing = AskedFor::in_words(words) == AskedFor::in_words("");
-    wants_nothing && NO.is(&plain(words))
+    // "No, send it" is none.
+    let wants = AskedFor::in_words(words).known;
+    wants.is_some_and(|wants| wants.is_nothing()) && NO.is(&plain(words))
 }
 
 /// They want to be asked before it is done: "ask me first", "don't send it
@@ -287,6 +342,11 @@ pub fn refers_back(words: &str) -> bool {
 
 /// "Yes", whatever it is about.
 static APPROVES: LazyLock<Answer> = LazyLock::new(|| Answer::of(tables::YES, []));
+/// "No", "not yet", and to what it is said.
+static NO: LazyLock<Answer> = LazyLock::new(|| {
+    let also = tables::YES.iter().chain(requests()).chain([&tables::WITH_A_NO]);
+    Answer::of([&tables::TAKES_BACK, &tables::NO], also)
+});
 
 /// What answers a question when nothing else is said with it.
 struct Answer {
@@ -881,6 +941,59 @@ mod tests {
             ("send it without asking\nno, ask me first", true),
         ] {
             assert_eq!(asks_first(words), asks, "{words}");
+        }
+    }
+
+    #[test]
+    fn what_they_refused_waits_until_they_ask_for_it() {
+        use Effect::{Closes, Deletes, Pays, Sends};
+        for (words, does, waits) in [
+            ("escribe a Ana que llego tarde, pero no lo envíes todavía", Sends, true),
+            ("write her back, but don't send it yet", Sends, true),
+            ("escribe un borrador para Ana", Sends, true),
+            ("no pulses enter", Sends, true),
+            ("no borres nada", Deletes, true),
+            ("no borres nada", Sends, false),
+            ("reinicia el servidor sin cerrar nada", Closes, true),
+            ("abre el informe", Sends, false),
+            ("abre el informe", Closes, false),
+            // The last word on each counts.
+            ("no lo envíes\nvale, envíalo", Sends, false),
+            ("no lo envíes\nsí", Sends, false),
+            ("no lo envíes\npulsa enter", Sends, false),
+            ("no lo envíes\ncierra la pestaña", Sends, true),
+            ("no lo envíes\nespera", Sends, true),
+            ("envíalo\nno lo envíes", Sends, true),
+            ("envíalo\nno, espera", Sends, true),
+            // Nobody knows to what.
+            ("escribe un correo a Ana\nno", Sends, true),
+            ("escribe un correo a Ana\ntodavía no", Closes, true),
+            ("escribe un correo a Ana\nno, más corto", Sends, false),
+            // They want to be asked.
+            ("pregúntame antes de enviarlo", Sends, true),
+            ("cierra la pestaña, pero pregúntame antes", Closes, true),
+            ("pregúntame antes de enviarlo\nsí", Sends, false),
+            // Money that they never spoke of.
+            ("abre el informe", Pays, true),
+            ("paga la factura", Pays, false),
+            ("paga la factura", Sends, false),
+            ("no pagues todavía", Pays, true),
+            ("no pagues todavía\nsí", Pays, true),
+            // It may go out with what is sent.
+            ("rellena el formulario, pero no pagues nada", Sends, true),
+        ] {
+            let asked = AskedFor::in_words(words);
+            assert_eq!(asked.waits_for(Some(&[does].into())), waits, "{words}: {does:?}");
+        }
+        let nobody = AskedFor::default();
+        assert!(nobody.waits_for(Some(&[Pays].into())) && !nobody.waits_for(Some(&[Sends].into())));
+        // What nobody can tell may be what they refused.
+        for (words, waits) in [
+            ("no lo envíes", true),
+            ("ask me first", true),
+            ("abre el informe", false),
+        ] {
+            assert_eq!(AskedFor::in_words(words).waits_for(None), waits, "{words}");
         }
     }
 }
