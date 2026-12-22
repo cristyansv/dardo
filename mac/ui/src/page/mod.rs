@@ -33,6 +33,8 @@ pub struct Row {
     pub note: String,
     /// Small, under the name of what the row turns on: an example of it.
     pub about: String,
+    /// More of it, for whoever rests the pointer on the row.
+    pub tip: String,
     /// The words can be clicked.
     pub press: Option<Do<()>>,
     pub controls: Vec<Control>,
@@ -164,6 +166,11 @@ impl Row {
     pub fn explained(self, about: &str) -> Row {
         let about = about.into();
         Row { about, ..self }
+    }
+
+    pub fn hinted(self, tip: impl Into<String>) -> Row {
+        let tip = tip.into();
+        Row { tip, ..self }
     }
 
     pub fn opens(self, press: impl Fn(&mut Own) + 'static) -> Row {

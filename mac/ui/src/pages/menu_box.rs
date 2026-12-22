@@ -7,6 +7,7 @@ use freefall_protocol::Mode;
 use super::first_steps;
 use super::how::how;
 use super::talk_keys;
+use super::tokens::used_today;
 use super::version::in_short;
 use crate::own::{Own, Todo, Window};
 use crate::page::{Light, Mark, Page, Row, bare, line, primary, sentence, turns};
@@ -36,9 +37,13 @@ pub fn page(view: &View, own: &Own) -> Page {
     let settings = line("Settings").noted(in_short(view));
     let settings = settings.opens(|own| own.open(Window::Settings));
     let quit = line("Quit").opens(|own| own.todo.push(Todo::Quit));
-    let menu = [live.apart(), background.close(), settings.apart(), quit.close()];
+    let last = used_today(view, own).into_iter().chain([settings, quit]);
+    let last = last.enumerate().map(|(place, row)| match place {
+        0 => row.apart(),
+        _ => row.close(),
+    });
     let above = [how].into_iter().chain(wrong).chain(trouble);
-    Page(above.chain(menu).collect())
+    Page(above.chain([live.apart(), background.close()]).chain(last).collect())
 }
 
 fn light(status: Status) -> Light {
@@ -73,9 +78,10 @@ mod tests {
 
     use freefall_app::{Fix, Missing, Notice, Problem, Settings, Talk, Update};
     use freefall_protocol::Label;
+    use freefall_protocol::brain::Tokens;
 
     use super::*;
-    use crate::testing::samples::{blind, installed, ready, release, without_claude};
+    use crate::testing::samples::{NOW, blind, installed, ready, release, without_claude};
 
     fn doing(label: Label) -> View {
         View {
@@ -125,6 +131,15 @@ mod tests {
         assert_eq!(shown(&ready()).words(), words("1.2.3"));
         let update = Some(Update::Coming(release()));
         assert_eq!(shown(&View { update, ..ready() }).words(), words("Updating to 9.0.1"));
+        let used = Tokens {
+            input: 1_234_000,
+            cached: 1_100_000,
+            output: 34_000,
+        };
+        let tokens = Some((used, NOW));
+        let mut all = words("1.2.3");
+        all.splice(6..6, ["Tokens today", "1.2M in · 34k out"]);
+        assert_eq!(shown(&View { tokens, ..ready() }).words(), all);
     }
 
     #[test]

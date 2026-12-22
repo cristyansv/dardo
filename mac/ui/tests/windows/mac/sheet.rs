@@ -11,7 +11,7 @@ use objc2_app_kit::{
     NSAccessibility, NSButton, NSControl, NSControlStateValueOff, NSControlStateValueOn, NSPopUpButton, NSTextField,
     NSTextInputClient, NSTextView, NSView,
 };
-use objc2_foundation::{NSRange, NSSize, ns_string};
+use objc2_foundation::{NSRange, NSSize, NSString, ns_string};
 
 use super::look;
 
@@ -174,6 +174,31 @@ pub fn what_a_switch_is_for_stands_under_it_and_is_spoken_as_its_help(mtm: MainT
     assert_eq!(help().as_deref(), Some("Go on typing. It works behind you."));
     shown.sheet.show(page(""), true);
     assert_eq!((shown.sheet.height(), help()), (small, None));
+}
+
+pub fn there_is_more_under_the_pointer_and_for_who_hears_it(mtm: MainThreadMarker) {
+    let used = || label("Tokens today").noted("4k in");
+    let more = "3k of them again.".to_owned();
+    let shown = Shown::new(Page::from([line("Listening"), used().hinted(&more)]), mtm);
+    let is_note = |view: &NSView| {
+        let words = view
+            .accessibilityValue()
+            .and_then(|words| words.downcast::<NSString>().ok());
+        words.is_some_and(|words| words.to_string() == "4k in")
+    };
+    let told = || {
+        let (mut tips, mut help) = (vec![], None);
+        look::each(shown.sheet.view(), &mut |view| {
+            tips.extend(view.toolTip().map(|tip| tip.to_string()));
+            if is_note(view) {
+                help = view.accessibilityHelp().map(|help| help.to_string());
+            }
+        });
+        (tips, help)
+    };
+    assert_eq!(told(), (vec![more.clone()], Some(more.clone())));
+    shown.sheet.show(Page::from([line("Listening"), used()]), true);
+    assert_eq!(told(), (vec![], None));
 }
 
 pub fn every_control_has_a_name_to_be_spoken(mtm: MainThreadMarker) {

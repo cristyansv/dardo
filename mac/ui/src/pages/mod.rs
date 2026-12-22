@@ -13,6 +13,7 @@ pub mod how;
 pub mod menu_box;
 pub mod my_words;
 pub mod settings;
+mod tokens;
 mod version;
 
 fn mode_name(mode: Mode) -> &'static str {

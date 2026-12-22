@@ -139,6 +139,10 @@ impl RowView {
         }
         self.note.say(note);
         self.note.setHidden(note.is_empty());
+        let tip = (!row.tip.is_empty()).then(|| NSString::from_str(&row.tip));
+        self.view.setToolTip(tip.as_deref());
+        // VoiceOver has no pointer to rest there.
+        self.note.setAccessibilityHelp(tip.as_deref());
         if let (Some(view), Some(mark)) = (&self.mark, row.mark) {
             marks::show(view, mark);
         }
