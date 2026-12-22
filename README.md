@@ -89,7 +89,9 @@ later it is a line in `~/.config/freefall/config.toml`.
 - Password fields are black in the pictures and never read. A field that its app
   does not call a password field cannot be known.
 - Keys are in the login keychain. Settings, tasks and memory are files that only
-  you can read, in `~/Library/Application Support/Freefall`.
+  you can read, in `~/Library/Application Support/Freefall`. **Delete all**, at
+  the bottom of the history, deletes the tasks, the memory and your notes about
+  apps.
 
 ## Safety
 

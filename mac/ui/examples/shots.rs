@@ -98,6 +98,12 @@ fn main() {
         let name = format!("settings-{name}");
         shoot(name, Window::Settings, Shown::Settings, view, &own);
     }
+    let asks = Own {
+        forgets: true,
+        ..samples::own()
+    };
+    let name = "history-asks".into();
+    shoot(name, Window::History, Shown::History, &samples::ready(), &asks);
     shoot(
         "history".into(),
         Window::History,

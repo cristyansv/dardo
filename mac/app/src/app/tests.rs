@@ -757,10 +757,11 @@ async fn what_they_ask_for_goes_on_and_is_kept() {
     assert_eq!((view.tasks.len(), view.tasks[0].state), (1, crate::State::Done));
     let view = world.until(|view| !view.memory.is_empty()).await;
     assert!(view.memory[0].contains("open Notes"));
-    world.wish(Wish::ForgetTasks).await;
-    world.wish(Wish::ForgetMemory).await;
+    assert!(view.keeps_anything());
+    world.wish(Wish::Forget).await;
     let view = world.view();
     assert_eq!((view.tasks.len(), view.memory.len()), (0, 0));
+    assert!(!view.keeps_anything());
     assert!(first_view("1.2.3", &world.places()).tasks.is_empty());
 }
 
@@ -2137,7 +2138,7 @@ async fn a_download_can_fail_or_be_given_up() {
 }
 
 #[tokio::test(flavor = "local")]
-async fn they_teach_it_about_their_apps() {
+async fn what_it_was_told_of_their_apps_can_be_forgotten() {
     let mut world = World::new();
     let data = Config::load(Sources {
         env: world.env.clone(),
@@ -2148,18 +2149,14 @@ async fn they_teach_it_about_their_apps() {
     world.start();
     let view = world.until(|view| view.doing.is_some()).await;
     assert_eq!(view.notes["Mail"], ["Be brief"]);
-    world.wish(Wish::ForgetNotes("Mail".into())).await;
-    let note = |app: &str, text: &str| Wish::Note {
-        app: app.into(),
-        text: text.into(),
-    };
-    world.wish(note("Notes", "Cmd-N is a new note")).await;
+    assert!(view.keeps_anything());
+    world.wish(Wish::Forget).await;
     let view = world.view();
-    assert_eq!(view.notes["Notes"], ["Cmd-N is a new note"]);
-    world.wish(note("Notes", "  ")).await;
-    let view = world.view();
-    assert!(view.note_problem.is_some() && view.notes.len() == 1);
-    world.wish(Wish::ForgetNotes("Notes".into())).await;
-    let view = world.view();
-    assert!(view.notes.is_empty() && view.note_problem.is_none());
+    assert!(view.notes.is_empty() && !view.keeps_anything());
+    assert!(!notes.path().exists() && view.card.is_none());
+    // A folder in its place cannot be deleted as a file is.
+    fs::create_dir_all(notes.path().join("full")).unwrap();
+    world.wish(Wish::Forget).await;
+    let card = world.view().card.expect("it says so");
+    assert!(card.text.contains("cannot delete"), "{}", card.text);
 }

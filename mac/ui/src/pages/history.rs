@@ -82,6 +82,22 @@ fn chosen<'a>(view: &'a View, own: &Own) -> Option<&'a Task> {
         .or_else(|| found(view, own).next())
 }
 
+/// Under the tasks, while anything is kept. It asks once, in its own place.
+pub fn forget(view: &View, own: &Own) -> Page {
+    if !view.keeps_anything() {
+        return Page::default();
+    }
+    if !own.forgets {
+        return Page::from([label("Delete all").opens(|own| own.forgets = true)]);
+    }
+    let cancel = button("Cancel", |own| own.forgets = false);
+    let delete = button("Delete", |own| {
+        own.forgets = false;
+        own.wish(Wish::Forget);
+    });
+    Page::from([label("Delete all?").with(cancel).with(delete)])
+}
+
 pub fn task(view: &View, own: &Own) -> Page {
     let Some(task) = chosen(view, own) else {
         return Page::default();
@@ -276,6 +292,26 @@ mod tests {
         let mut own = own();
         super::search(&own).write("Search", "notes", &mut own);
         assert_eq!(own.search, "notes");
+    }
+
+    #[test]
+    fn all_of_it_is_deleted_after_one_question() {
+        let mut own = own();
+        let nothing = view(vec![samples::task("Read the mail", "active", NOW, vec![])]);
+        assert!(forget(&nothing, &own).0.is_empty(), "it still goes on");
+        let view = view(vec![done("Shopping", NOW - 60.0)]);
+        forget(&view, &own).open("Delete all", &mut own);
+        assert_eq!(forget(&view, &own).words(), ["Delete all?"]);
+        forget(&view, &own).press("Cancel", &mut own);
+        assert_eq!(forget(&view, &own).words(), ["Delete all"]);
+        assert!(own.todo.is_empty());
+        own.forgets = true;
+        forget(&view, &own).press("Delete", &mut own);
+        assert!(matches!(own.wishes()[..], [Wish::Forget]));
+        assert!(!own.forgets);
+        own.forgets = true;
+        own.turn_away();
+        assert_eq!(forget(&view, &own).words(), ["Delete all"], "they closed it");
     }
 
     fn asked() -> Step {
