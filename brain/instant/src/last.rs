@@ -25,7 +25,8 @@ const FURTHER_DOWN: &[&str] = &["[mas] abajo"];
 /// file.
 const LOUDER: &[&str] = &["subelo|subela [mas]", "mas alto|alta|fuerte"];
 const SOFTER: &[&str] = &["bajalo|bajala [mas]", "mas bajo|baja|flojo"];
-/// Only of songs. Not "otra vez": that may be the same song.
+/// Of songs, and of the parts of a page. Not "otra vez": that may be the same
+/// song.
 const NEXT: &[&str] = &["next [one]", "[la] siguiente"];
 const PREVIOUS: &[&str] = &["previous [one]", "[la] anterior"];
 const PLAY: &[&str] = &["play", "dale al play"];
@@ -68,7 +69,12 @@ impl Last {
         let key = match &self.act {
             Act::Scroll(by) => {
                 let far = if little { A_BIT } else { 1.0 };
-                let by = if says(&[DOWN, FURTHER_DOWN]) {
+                let is_by_sections = matches!(by, Reach::NextSection | Reach::PreviousSection);
+                let by = if is_by_sections && says(&[NEXT]) {
+                    Reach::NextSection
+                } else if is_by_sections && says(&[PREVIOUS]) {
+                    Reach::PreviousSection
+                } else if says(&[DOWN, FURTHER_DOWN]) {
                     Reach::Pages(far)
                 } else if says(&[UP, FURTHER_UP]) {
                     Reach::Pages(-far)
@@ -122,5 +128,8 @@ fn way(by: &Reach) -> f64 {
     match *by {
         Reach::Pixels(_, down) => down.signum() as f64,
         Reach::Pages(pages) => pages.signum(),
+        Reach::Bottom | Reach::NextSection => 1.0,
+        Reach::Top | Reach::PreviousSection => -1.0,
+        Reach::Words(_) => 0.0,
     }
 }

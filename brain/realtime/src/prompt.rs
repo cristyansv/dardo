@@ -11,9 +11,13 @@ const CHECK: &str = "check";
 
 /// `can_check`: somebody answers questions about the screen.
 pub fn instructions(platform: Platform, can_check: bool) -> String {
-    let lines = INSTRUCTIONS
-        .lines()
-        .filter(|line| can_check || !line.starts_with("- check("));
+    // Only the Mac app finds the parts of a page.
+    let is_there = |line: &&str| match line {
+        line if line.starts_with("- check(") => can_check,
+        line if line.contains("next section") => platform == Platform::Macos,
+        _ => true,
+    };
+    let lines = INSTRUCTIONS.lines().filter(is_there);
     for_computer(&lines.collect::<Vec<_>>().join("\n"), platform)
 }
 
@@ -27,7 +31,8 @@ Tools:
     type "text"        press enter         press COMMAND+a       wait 300
   @"target" is a short description of a visible element ("search field", "Search button", "second result"); Freefall locates it. A ref from find (@t1) also works. Never write pixel coordinates.
   To fill a field: click @"the field", then type "text", then press enter if it should submit.
-  scroll @"target" down shows what comes next in the page or the list where the target is, and up what came before. A number is how many times as much as can be seen of it now: down 0.5, down 3.
+  scroll @"target" down shows what comes next in the page or the list where the target is, and up what came before. A number is how many times as much as can be seen of it now: down 0.5, down 3. bottom and top go to its end and its beginning.
+  scroll @"Installation", with nothing after it, brings the heading or the text with these words to the top, however far from what can be seen it is. scroll next section and scroll previous section go to the heading after or before what is at the top.
 - find(target): check whether an element exists and where; returns a ref like t1.
 - check(question): yes/no question about the current screen, answered by a fast verifier. Use it to confirm an outcome instead of guessing.
 - say(text): show a short message on screen (for things the user must read).
@@ -143,7 +148,10 @@ mod tests {
         let mac = instructions(Platform::Macos, true);
         assert!(mac.starts_with("You are Freefall, a voice and screen assistant on the user's Mac. You hear"));
         assert!(mac.contains("press cmd+a") && mac.ends_with("mean that exact word."));
-        assert!(instructions(Platform::Windows, true).contains("press ctrl+a"));
+        let windows = instructions(Platform::Windows, true);
+        assert!(windows.contains("press ctrl+a"));
+        let names_parts = |text: &str| text.contains("scroll @\"Installation\"");
+        assert!(names_parts(&mac) && !names_parts(&windows), "only its app finds them");
         assert!(!mac.contains("COM"));
     }
 }

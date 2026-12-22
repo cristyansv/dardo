@@ -35,8 +35,12 @@ struct State {
     coming: Option<(usize, String, Attribute)>,
     is_field: bool,
     actions: Vec<String>,
+    /// Where it is once it was brought into view.
+    shown: Option<Rect>,
     done: Vec<String>,
 }
+
+const SHOW: &str = "AXScrollToVisible";
 
 impl State {
     fn show(&mut self, name: String, value: Attribute) {
@@ -161,6 +165,11 @@ impl FakeElement {
         })
     }
 
+    /// `AXScrollToVisible` brings it there.
+    pub fn coming_to(self: Arc<Self>, area: Rect) -> Arc<Self> {
+        self.change(|state| state.shown = Some(area)).doing(&[SHOW])
+    }
+
     /// Its window closed.
     pub fn forget(&self) {
         let mut state = self.state();
@@ -206,10 +215,21 @@ impl Element for FakeElement {
         Ok(caret.and_then(Attribute::element))
     }
 
-    fn text_fields(&self, most: usize) -> Answer<Vec<Handle>> {
+    /// What it has under that name is all there is to find: of the wanted
+    /// kind, when that is headings, and with the words.
+    fn search(&self, key: &str, words: Option<&str>, most: usize) -> Answer<Vec<Handle>> {
         let found = self.ask(&["AXUIElementsForSearchPredicate"]).remove(0)?;
+        let is_wanted = |element: &Handle| {
+            let is_kind = key != "AXHeadingSearchKey" || element.text("AXRole").as_deref() == Some("AXHeading");
+            let has = |words: &str| {
+                ["AXTitle", "AXValue"]
+                    .iter()
+                    .any(|name| element.text(name).is_some_and(|text| text.contains(words)))
+            };
+            is_kind && words.is_none_or(has)
+        };
         let found = found.and_then(Attribute::elements);
-        Ok(found.map(|fields| fields.into_iter().take(most).collect()))
+        Ok(found.map(|found| found.into_iter().filter(is_wanted).take(most).collect()))
     }
 
     fn can_set(&self, name: &str) -> bool {
@@ -241,6 +261,10 @@ impl Element for FakeElement {
         let can = state.actions.iter().any(|name| name == action);
         if can {
             state.done.push(action.into());
+        }
+        if let Some(Rect { x, y, w, h }) = state.shown.filter(|_| can && action == SHOW) {
+            state.show("AXPosition".into(), Attribute::Point(Point::new(x, y)));
+            state.show("AXSize".into(), Attribute::Size(w, h));
         }
         can
     }

@@ -299,7 +299,7 @@ mod tests {
     /// As an app reads it: in points, and not in lines of whatever length.
     #[test]
     fn a_scroll_is_where_it_was_told_and_as_far() {
-        for (across, down) in [(2, -3), (0, -190), (0, 14_000), (0, -30_000)] {
+        for (across, down) in [(2, -3), (0, -190), (0, 14_000), (0, -240_000)] {
             let scroll = Input::Scroll { at: AT, across, down };
             let events = made(&mut quartz(), scroll, To::System);
             assert_eq!(CGEvent::location(Some(&events[0])), super::quartz(AT));

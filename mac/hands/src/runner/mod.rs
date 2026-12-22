@@ -19,7 +19,7 @@ use freefall_system::{Desk, Handle, Process};
 
 use crate::brake::Ticket;
 use crate::field::Selection;
-use crate::order::{Done, Order, Refusal, Scope};
+use crate::order::{Action, Done, Order, Refusal, Scope};
 use crate::plan::{Held, Route, To};
 use crate::poster::Poster;
 use crate::workspace::Workspace;
@@ -48,6 +48,8 @@ pub struct Runner {
     field: Option<Handle>,
     /// For the next line only.
     selection: Option<Selection>,
+    /// When a line last moved a page.
+    scrolled: Option<Instant>,
 }
 
 impl Runner {
@@ -60,6 +62,7 @@ impl Runner {
             app: None,
             field: None,
             selection: None,
+            scrolled: None,
         }
     }
 
@@ -76,6 +79,9 @@ impl Runner {
         };
         if done.is_err() {
             self.let_go();
+        }
+        if done.is_ok() && matches!(order, Order::Act(Action::Scroll { .. })) {
+            self.scrolled = Some(Instant::now());
         }
         done.map(|done| match menu {
             Some(menu) if self.has_closed(&menu, ticket) => Done {

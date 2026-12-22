@@ -470,6 +470,100 @@ fn right_after_an_order_a_word_is_enough() {
     );
 }
 
+#[test]
+fn a_page_goes_to_its_parts_and_its_ends() {
+    assert_orders(
+        LIVE,
+        &[
+            (
+                "scroll 640 400 next section",
+                &[
+                    "Baja hasta la siguiente parte.",
+                    "Baja a la siguiente sección.",
+                    "Siguiente sección.",
+                    "La siguiente parte.",
+                    "Ve a la siguiente sección.",
+                    "¿Puedes bajar hasta la siguiente sección?",
+                    "Baja al siguiente apartado.",
+                    "Haz scroll hasta la siguiente sección.",
+                    "Next section.",
+                    "Go to the next section.",
+                    "Scroll down to the next section.",
+                ],
+            ),
+            (
+                "scroll 640 400 previous section",
+                &[
+                    "Sube a la sección anterior.",
+                    "Vuelve a la parte anterior.",
+                    "Sección anterior.",
+                    "Previous section.",
+                    "Go back to the previous section.",
+                ],
+            ),
+            (
+                "scroll 640 400 bottom",
+                &[
+                    "Baja del todo.",
+                    "Baja hasta el final.",
+                    "Baja al final de la página.",
+                    "Baja hasta abajo.",
+                    "Ve al final.",
+                    "Scroll to the bottom.",
+                    "Go to the end of the page.",
+                    "Scroll all the way down.",
+                ],
+            ),
+            (
+                "scroll 640 400 top",
+                &[
+                    "Vuelve arriba.",
+                    "Sube del todo.",
+                    "Sube arriba del todo.",
+                    "Vuelve al principio.",
+                    "Sube hasta el principio de la página.",
+                    "Haz scroll hasta arriba.",
+                    "Go back to the top.",
+                    "Back to the top.",
+                    "Scroll to the top.",
+                    "Go to the top of the page.",
+                ],
+            ),
+        ],
+    );
+    assert_orders(
+        after("scroll 640 400 next section"),
+        &[
+            (
+                "scroll 640 400 next section",
+                &["Siguiente.", "La siguiente.", "Next.", "Otra.", "Más.", "Keep going."],
+            ),
+            ("scroll 640 400 previous section", &["La anterior.", "Previous."]),
+            ("scroll 640 400 down", &["Baja."]),
+            ("scroll 640 400 down 0.33", &["Un poco más."]),
+        ],
+    );
+    assert_for_the_model(after("scroll 640 400 down"), &["Siguiente.", "La anterior."]);
+    let in_a_chat = Situation {
+        app: Some("Slack"),
+        ..LIVE
+    };
+    let words = [
+        "Siguiente parte.",
+        "Baja hasta el final.",
+        "Vuelve arriba.",
+        "Go to the top.",
+    ];
+    assert_for_the_model(in_a_chat.clone(), &words);
+    assert_orders(
+        in_a_chat,
+        &[(
+            "scroll 640 400 bottom",
+            &["Scroll to the bottom.", "Haz scroll hasta abajo."],
+        )],
+    );
+}
+
 /// The microphone hears the room as well.
 #[test]
 fn down_alone_is_for_the_page_when_there_is_something_to_read() {
@@ -534,8 +628,12 @@ fn whatever_could_mean_something_else_is_for_the_model() {
         "Vuelve un poco atrás.",
         "Go back a bit.",
         "Pausa un poco.",
-        "Baja hasta el final.",
         "Baja al último mensaje.",
+        "Baja hasta la parte de los precios.",
+        "Baja hasta el final y vuelve arriba.",
+        "Al final.",
+        "Del todo.",
+        "Siguiente capítulo.",
         "Siguiente canción de Rosalía.",
         "Pon la canción de ayer.",
         // Something to do with a thing on the screen, not with the Mac.

@@ -38,7 +38,10 @@ impl Runner {
         }
         let only = app.filter(|app| app.alone);
         let there = only.and_then(|app| self.process_of(app)).map(|app| app.pid);
-        let measured = self.measured(action, there);
+        let measured = match scope.mode {
+            Mode::DryRun => None,
+            _ => self.measured(action, there, ticket)?,
+        };
         let events = self.plan(measured.as_ref().unwrap_or(action));
         chords::check(&events, &self.held, only.is_some())?;
         match only {
@@ -72,7 +75,7 @@ impl Runner {
         if self.held.is_empty() && self.ask(&root, action, ticket)? {
             return Ok(Done::since(at));
         }
-        let measured = self.measured(action, Some(process.pid));
+        let measured = self.measured(action, Some(process.pid), ticket)?;
         let events = self.plan(measured.as_ref().unwrap_or(action));
         chords::check(&events, &self.held, true)?;
         self.send(&events, Route::all(To::Process(process.pid)), None, ticket)

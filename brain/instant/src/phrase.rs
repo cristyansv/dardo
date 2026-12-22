@@ -75,8 +75,8 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
             return order.press(situation.platform, situation.app, little);
         }
         let click = || click(&words).filter(|_| !situation.overheard);
-        let alone = !situation.overheard || situation.app.is_some_and(is_to_read);
-        if let Some(intent) = scroll(&words, little, alone).map(Intent::Scroll).or_else(click) {
+        let is_read = !situation.overheard || situation.app.is_some_and(is_to_read);
+        if let Some(intent) = scroll(&words, little, is_read).map(Intent::Scroll).or_else(click) {
             return Some(intent);
         }
     }
