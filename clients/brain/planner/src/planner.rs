@@ -315,7 +315,6 @@ impl Planner {
         let turn = Turn {
             messages,
             images,
-            tools: &[],
             max_tokens: settings.max_tokens,
             timing: &timing,
         };

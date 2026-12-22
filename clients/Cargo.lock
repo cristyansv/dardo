@@ -682,6 +682,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "freefall"
+version = "0.3.0"
+dependencies = [
+ "freefall-data",
+ "freefall-decide",
+ "freefall-http",
+ "freefall-kernel",
+ "freefall-live",
+ "freefall-models",
+ "freefall-planner",
+ "freefall-protocol",
+ "freefall-realtime",
+ "freefall-server",
+ "freefall-speech",
+ "futures-util",
+ "libc",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+ "toml",
+]
+
+[[package]]
 name = "freefall-app"
 version = "0.3.0"
 dependencies = [

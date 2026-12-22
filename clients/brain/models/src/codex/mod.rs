@@ -613,7 +613,6 @@ mod tests {
         let turn = |timing| Turn {
             messages: &messages,
             images: &[],
-            tools: &[],
             max_tokens: 800,
             timing,
         };
@@ -638,7 +637,6 @@ mod tests {
             let turn = Turn {
                 messages: &messages,
                 images: &[],
-                tools: &[],
                 max_tokens: 800,
                 timing: &timing,
             };

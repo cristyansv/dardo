@@ -68,7 +68,6 @@ const KEY_ENVS: &[(&str, &[&str])] = &[
     ("ollama", &["OLLAMA_API_KEY"]),
     ("typesafe", &["TYPESAFE_API_KEY"]),
     ("dashscope", &["DASHSCOPE_API_KEY"]),
-    ("dexter", &["FREEFALL_DEXTER_KEY"]),
 ];
 
 const BASE_URLS: &[(&str, &str)] = &[
@@ -101,8 +100,6 @@ const NOT_FROM_WORKING_DIRECTORY: &[&str] = &[
     "confirmations",
     "data_dir",
     "decider",
-    "dexter_allow_cleartext",
-    "dexter_url",
     "drive_allowed",
     "grounder",
     "key_envs",
@@ -110,8 +107,6 @@ const NOT_FROM_WORKING_DIRECTORY: &[&str] = &[
     "live_provider",
     "local_stt",
     "log_sessions",
-    "pointer",
-    "pointer_guard_box",
     "provider",
     // On a paid server a higher effort bills more tokens.
     "reasoning_effort",
@@ -228,15 +223,6 @@ pub struct Config {
     /// Drive mode for clients other than the app that started this brain.
     pub drive_allowed: bool,
 
-    // The pointer lane: a pointer model does the mouse work of `point` lines.
-    pub pointer: String,
-    pub dexter_url: String,
-    pub dexter_allow_cleartext: bool,
-    pub pointer_max_seconds: f64,
-    pub pointer_max_presses: u32,
-    /// `x0,y0,x1,y1` in frame pixels: refuse any frame lit outside it.
-    pub pointer_guard_box: String,
-
     // Voice.
     pub stt: String,
     /// ISO 639-1; empty: the recognizer detects it.
@@ -305,12 +291,6 @@ impl Default for Config {
             risk_fast_path: true,
             confirmations: true,
             drive_allowed: false,
-            pointer: String::new(),
-            dexter_url: String::new(),
-            dexter_allow_cleartext: false,
-            pointer_max_seconds: 20.0,
-            pointer_max_presses: 2,
-            pointer_guard_box: String::new(),
             stt: "openai:gpt-4o-mini-transcribe".into(),
             stt_language: String::new(),
             local_stt: String::new(),

@@ -3,11 +3,10 @@
 use std::mem::replace;
 
 use freefall_http::image::Base64;
-use freefall_kernel::ToolSpec;
 use serde_json::{Value, json};
 
 use super::openai::OpenAi;
-use super::{Brief, SILENCE, Signal, Wire, call, sound};
+use super::{Brief, SILENCE, Signal, ToolSpec, Wire, call, sound};
 use crate::service::{Facts, Input};
 
 const RATE: u32 = 16_000;

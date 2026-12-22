@@ -46,7 +46,6 @@ impl Structured {
         let turn = Turn {
             messages: &[Message::new(Role::System, PROMPT), Message::new(Role::User, payload)],
             images: about.images,
-            tools: &[],
             max_tokens: MIN_TOKENS.max(ANSWER_TOKENS * questions.len() as u32),
             timing: &StreamTiming::start(),
         };

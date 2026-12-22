@@ -10,7 +10,6 @@ use std::rc::Rc;
 
 use futures_util::future::{LocalBoxFuture, ready};
 use futures_util::stream::LocalBoxStream;
-use serde_json::Value;
 use tokio::time::Instant;
 
 use crate::frame::Frame;
@@ -47,14 +46,6 @@ impl Message {
             content: content.into(),
         }
     }
-}
-
-/// A function the model may call, for the models that call functions.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ToolSpec {
-    pub name: String,
-    pub description: String,
-    pub parameters: Value,
 }
 
 /// The space a model writes X Y in.
@@ -110,7 +101,6 @@ impl From<&str> for Delta {
 pub struct Turn<'a> {
     pub messages: &'a [Message],
     pub images: &'a [Rc<Frame>],
-    pub tools: &'a [ToolSpec],
     pub max_tokens: u32,
     /// Filled in by the adapter while the reply streams.
     pub timing: &'a StreamTiming,

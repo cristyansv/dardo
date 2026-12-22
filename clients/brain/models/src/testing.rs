@@ -30,7 +30,6 @@ pub async fn reply_to(
         .stream(Turn {
             messages: &messages,
             images,
-            tools: &[],
             max_tokens: 800,
             timing,
         })

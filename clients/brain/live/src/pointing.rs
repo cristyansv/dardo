@@ -18,7 +18,6 @@ pub async fn point_at(model: &dyn Model, target: &str, frame: &Rc<Frame>) -> Res
     let turn = Turn {
         messages: &messages,
         images: std::slice::from_ref(frame),
-        tools: &[],
         max_tokens: MAX_TOKENS,
         timing: &timing,
     };

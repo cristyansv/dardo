@@ -8,7 +8,6 @@ mod qwen;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use freefall_http::error_text;
-use freefall_kernel::ToolSpec;
 use freefall_live::RATE;
 use freefall_speech::resampled;
 use serde_json::{Value, json};
@@ -68,6 +67,14 @@ impl From<Event> for Signal {
     fn from(event: Event) -> Signal {
         Signal::Event(event)
     }
+}
+
+/// A function the service may call.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+    pub parameters: Value,
 }
 
 /// What a service is told before the conversation begins.

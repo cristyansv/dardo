@@ -1,8 +1,10 @@
 //! What a service is told about its job, and the tools it gets.
 
-use freefall_kernel::{Platform, ToolSpec};
+use freefall_kernel::Platform;
 use freefall_live::{MAX_LINES, for_computer};
 use serde_json::{Value, json};
+
+use crate::wire::ToolSpec;
 
 const CHECK: &str = "check";
 

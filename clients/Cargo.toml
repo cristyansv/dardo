@@ -1,6 +1,6 @@
-# Freefall Windows and Linux clients (Rust). The macOS client is Swift (app/,
-# later clients/macos/). Build and test from the repo root with `make test-clients`.
-# The Rust brain is rebuilt here one part at a time (clients/brain/).
+# Freefall: the brain (`brain`), the Mac app (`mac`), the clients for Windows
+# and Linux and what the two share (`core`, `protocol`). Build and test from the
+# root of the repo with `make test-clients`.
 #
 # Dependencies are pinned exactly here (`=x.y.z`) and every transitive one is
 # fixed with its checksum in Cargo.lock. Build with `--locked`.
@@ -26,6 +26,7 @@ members = [
   "brain/live",
   "brain/realtime",
   "brain/server",
+  "brain/cli",
   "mac/app",
   "mac/eyes",
   "mac/hands",
@@ -38,7 +39,7 @@ members = [
 [workspace.package]
 version = "0.3.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.92"
 license = "MIT"
 publish = false
 
@@ -95,8 +96,7 @@ toml = "=1.2.3"
 base64 = "=0.23.1"
 sha2 = "=0.11.3"
 # Speech models on this computer.
-ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "download-binaries", "tls-native", "api-24"] }
-ndarray = "=0.17.2"
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-native", "api-24"] }
 realfft = "=3.5.1"
 # The languages the user set on this computer, for a speech model that must be told.
 sys-locale = "=0.3.2"

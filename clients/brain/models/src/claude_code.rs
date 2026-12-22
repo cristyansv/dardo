@@ -114,7 +114,6 @@ mod tests {
         Turn {
             messages,
             images: &[],
-            tools: &[],
             max_tokens: 800,
             timing,
         }
