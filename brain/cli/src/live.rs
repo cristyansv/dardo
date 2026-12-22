@@ -28,12 +28,11 @@ const EFFORT: &str = "low";
 
 /// Begin one with the model of `spec`.
 pub async fn call(spec: &str, parts: LiveParts, config: &Config, http: &Http) -> Result<Box<dyn Call>, String> {
-    Ok(
-        match conversation(spec, &instructions(parts.platform, Reaches::Live), config) {
-            Some(model) => Box::new(with_words(model, parts, config).await?),
-            None => Box::new(with_service(spec, parts, config, http).await?),
-        },
-    )
+    let system = config.words.after(instructions(parts.platform, Reaches::Live));
+    Ok(match conversation(spec, &system, config) {
+        Some(model) => Box::new(with_words(model, parts, config).await?),
+        None => Box::new(with_service(spec, parts, config, http).await?),
+    })
 }
 
 /// With Claude Code. `None` with any other model.
