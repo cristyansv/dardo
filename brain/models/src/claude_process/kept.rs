@@ -108,10 +108,10 @@ mod tests {
     async fn starts_with_what_it_was_given() {
         let stub = Stub::claude("");
         let mut kept = KeptClaude::new(ClaudeCode::new(&stub.env()), "", Some("low"), "SYS", 9);
-        assert_eq!(kept.name(), "claude-code:claude-sonnet-5-5");
+        assert_eq!(kept.name(), "claude-code:claude-sonnet-5-6");
         assert_eq!(kept.ready().await, Ok(true));
         let args = stub.wait_seen("args", 20).await.join(" ");
-        let given = "--model claude-sonnet-5-5 --effort low --system-prompt SYS";
+        let given = "--model claude-sonnet-5-6 --effort low --system-prompt SYS";
         assert!(args.ends_with(given), "{args}");
     }
 

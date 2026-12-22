@@ -4,6 +4,7 @@
 //! reads the same line again. All of them do it with this crate.
 
 mod command;
+mod cutter;
 pub mod drawing;
 mod element;
 pub mod folders;
@@ -23,6 +24,7 @@ mod table;
 pub mod testing;
 
 pub use command::{Button, Command, Deed, Effect, Hold, Task, Verb};
+pub use cutter::Cutter;
 pub use element::{Element, Elements, Target, clean};
 pub use grammar::{Grammar, MAX_OPENED, MAX_TYPED, MAX_WAIT_MS, Rejected, is_verb, verb_of};
 pub use order::{received, sent};

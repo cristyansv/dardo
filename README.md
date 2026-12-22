@@ -7,6 +7,13 @@
 
 <p align="center">Tell your Mac what to do. It looks at the screen, clicks, types, and checks that it worked.</p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/stage-dark.png">
+    <img src="assets/stage-light.png" alt="It answers a mail. Beside its pointer the words light up as it writes them" width="760">
+  </picture>
+</p>
+
 Freefall is an open-source agent for your computer that you talk to. It hears you
 with a speech model on your own Mac, and it thinks with the Claude or ChatGPT
 plan you already have, with an API key, or with a model of your own.
@@ -18,8 +25,76 @@ program of 32 MB in place of a Swift app with a Python program beside it.
 
 ## Install
 
-You need a Mac with Apple silicon and macOS 14 or later,
-[Rust](https://rustup.rs) 1.92 or later, and Apple's command line tools
+You need a Mac with Apple silicon, macOS 14 or later, and a paid Claude plan: Pro
+or more.
+
+1. **Get it.** Download
+   [Freefall.zip](https://github.com/manurueda/freefall-rs/releases/latest/download/Freefall.zip).
+   In your Downloads, double-click it if it is still a zip, and drag Freefall to
+   Applications.
+2. **Open it.** Apple has not checked this app, so the first time macOS answers
+   “Freefall” Not Opened. Click **Done**. Then choose Apple menu > System
+   Settings, click **Privacy & Security**, scroll down to Security, and click
+   **Open Anyway**: that button is there for about an hour. macOS asks once more,
+   and for your password.
+3. **Click Allow** on its first page. One after another, macOS asks whether
+   Freefall may hear you, click and type for you, and see your screen. When it
+   offers **Quit & Reopen**, take it: Freefall comes back by itself. If you have no
+   Claude Code yet, the page gets it first, and you sign in to your Claude plan in
+   the browser.
+
+Now say "open Notes". From here on Freefall keeps itself up to date.
+
+So far it has run on one Mac (M3 Max, macOS 27). If it does not work on yours,
+open an [issue](https://github.com/manurueda/freefall-rs/issues).
+
+### Let Claude install it
+
+Paste this into Claude Code, or into any agent with a terminal on your Mac:
+
+```text
+Install Freefall on this Mac. Follow the "Steps for an agent" in
+https://raw.githubusercontent.com/manurueda/freefall-rs/main/README.md
+and tell me what only I can do.
+```
+
+#### Steps for an agent
+
+Go through them in order, and stop where one fails.
+
+1. **See that the Mac fits.** `uname -m` says `arm64`, and
+   `sw_vers -productVersion` says 14 or later. If `/Applications/Freefall.app` is
+   there already, go on with step 4: it keeps itself up to date.
+2. **Get it, and check who signed it.** Go on only if the last line is
+   `signed by its author`.
+
+   ```sh
+   dir=$(mktemp -d)
+   curl -fsSL -o "$dir/Freefall.zip" https://github.com/manurueda/freefall-rs/releases/latest/download/Freefall.zip
+   ditto -x -k "$dir/Freefall.zip" "$dir"
+   codesign --verify --strict -R='identifier "io.github.manurueda.freefall" and certificate leaf = H"e99719f31689340573d76bdafc0e3aad9348c901"' "$dir/Freefall.app" && echo "signed by its author"
+   ```
+
+   Tell the user that Apple has not checked this app. macOS says so only of what
+   a browser downloaded, so here nobody else tells them.
+3. **Put it in its place.** `mv "$dir/Freefall.app" /Applications/`
+4. **See that Claude Code is there.** `claude auth status` says whether somebody
+   is signed in. Without Claude Code, install it with
+   `curl -fsSL https://claude.ai/install.sh | bash`. If nobody is signed in, ask the
+   user to run `claude auth login`: only they can sign in, in their browser.
+5. **Open it.** `open /Applications/Freefall.app`
+6. **Tell the user what is theirs to do.** On the first page they click **Allow**,
+   and say yes each time macOS asks: Microphone, Accessibility, and Screen &
+   System Audio Recording. When macOS offers **Quit & Reopen**, they take it.
+   Never try to give these permissions for them.
+7. **Check it.** `/Applications/Freefall.app/Contents/MacOS/Freefall doctor` says
+   what is ready and what is missing.
+
+When it is ready, the user says "open Notes", and Notes opens.
+
+### From source
+
+You need [Rust](https://rustup.rs) 1.92 or later and Apple's command line tools
 (`xcode-select --install`).
 
 ```sh
@@ -30,16 +105,9 @@ open target/package/Freefall.app
 ```
 
 `SIGN=local` signs the app with a certificate made for your Mac, in a keychain of
-its own. With it macOS keeps the permissions you gave when you build again. The
-first steps in the app ask for everything else.
-
-Or take `Freefall.zip` from the
-[latest release](https://github.com/manurueda/freefall-rs/releases/latest). Its
-certificate is not one of Apple's, so the first time you have to allow it in
-System Settings > Privacy & Security.
-
-So far it has run on one Mac (M3 Max, macOS 27). If it does not work on yours,
-open an issue with what `freefall doctor` says.
+its own. With it macOS keeps the permissions you gave when you build again. A
+release has another signature, so your own build tells you when there is one and
+does not take it.
 
 ## Use
 
@@ -47,30 +115,44 @@ Just talk. It listens from the start, your words become text on your Mac, and it
 begins a moment after you stop. What needs no thinking happens at once: "scroll
 down", "next tab", "type I'll be late and send it", "take a screenshot".
 
-- **Live**, in the menu bar, is that listening. A tap of **⌃Space** mutes it, and
-  another one goes on. While it is muted, hold the keys, say what you want, and
-  let go. Where macOS switches the keyboard with ⌃Space, it is **⌃⇧Space**.
+- **Live**, in the menu bar, is that listening. Say "mute" or "deja de
+  escuchar", or tap **⌃Space**, and nobody listens until you tap it again. While
+  it is muted, hold the keys, say what you want, and let go. Where macOS switches
+  the keyboard with ⌃Space, it is **⌃⇧Space**.
 - **Background**, below it, is for working in your apps without your mouse. Some
   apps ignore clicks while they are behind. Without it, it uses your mouse and
   keyboard, and stops when you touch them.
 - "**Stop**", or **Esc twice**, stops everything. When nothing runs and you are
   talking, as on a phone call, Esc twice mutes the microphone.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/box-dark.png">
+    <img src="assets/box-light.png" alt="Its menu: Live and Background, each with an example, the settings with the version, and Quit" width="380">
+  </picture>
+</p>
+
 ## Models
 
-| You have | Model | Needs |
+There is nothing to choose. Claude Code with Sonnet 5.6 thinks and talks with
+you, and Cohere Transcribe Nano (14 languages) writes down what you say, on your
+Mac. For another one there is `~/.config/freefall/config.toml`:
+
+```toml
+provider = "chatgpt:default"        # thinks
+live_provider = "off"               # talks with you in Live
+stt = "parakeet:ultra"              # writes down what you say, in 25 languages
+```
+
+| You have | `provider` | Needs |
 |---|---|---|
-| A Claude plan | `claude-code:claude-sonnet-5-6` | [Claude Code](https://code.claude.com), signed in |
+| A Claude plan | `claude-code:claude-sonnet-5-6` | [Claude Code](https://code.claude.com), which the app gets for you |
 | A ChatGPT plan | `chatgpt:default` | [Codex CLI](https://github.com/openai/codex), signed in |
-| An API key | `openai:`, `anthropic:`, `gemini:`, `openrouter:`, `deepseek:` or `vercel:` | The key |
 | A model of your own | `ollama:`, `lmstudio:`, `vllm:` or `openai-compatible:` | A model that sees pictures |
+| An API key | `openai:`, `anthropic:`, `gemini:`, `openrouter:`, `deepseek:` or `vercel:` | `freefall serve`, with the key in its environment |
 
 With a plan, Freefall starts `claude` or `codex` as you would, and never reads
 how you are signed in. Check that the terms of your plan allow it.
-
-Speech runs on your Mac with Cohere Transcribe Nano (14 languages) or Parakeet
-(25 languages), which you download in the first steps. You pick once, there;
-later it is a line in `~/.config/freefall/config.toml`.
 
 ## Privacy
 
@@ -81,15 +163,16 @@ later it is a line in `~/.config/freefall/config.toml`.
   your Mac does.
 - Your voice stays on your Mac, unless you pick a service to hear you.
 - There are no statistics and no reports.
-- Every ten minutes the app asks GitHub for its latest release. The question has
-  nothing about you or your Mac in it. A newer version is only taken with the
-  signature of the one you have. It takes its place while you do nothing with the
-  app, and goes again if it does not start. `updates = false` in
+- The app keeps itself up to date. Every ten minutes it asks GitHub for its latest
+  release, with nothing about you or your Mac in the question, and takes it only
+  with the signature of the one you have. `updates = false` in
   `~/.config/freefall/config.toml` turns that off.
 - Password fields are black in the pictures and never read. A field that its app
   does not call a password field cannot be known.
 - Keys are in the login keychain. Settings, tasks and memory are files that only
-  you can read, in `~/Library/Application Support/Freefall`.
+  you can read, in `~/Library/Application Support/Freefall`. **Delete all**, at
+  the bottom of the history, deletes the tasks, the memory and your notes about
+  apps.
 
 ## Safety
 

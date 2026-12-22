@@ -75,10 +75,6 @@ impl Host for Mac {
         samples::own().clock
     }
 
-    fn apps(&self) -> Vec<String> {
-        samples::own().apps
-    }
-
     fn microphones(&self) -> Vec<Input> {
         samples::own().microphones
     }
@@ -124,8 +120,6 @@ impl Host for Mac {
     fn status_item(&self) -> Option<Retained<NSStatusItem>> {
         None
     }
-
-    fn activate(&self) {}
 
     fn front(&self, window: &NSWindow) {
         self.front.borrow_mut().push(window.into());

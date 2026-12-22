@@ -683,7 +683,7 @@ dependencies = [
 
 [[package]]
 name = "freefall"
-version = "0.4.1"
+version = "0.4.5"
 dependencies = [
  "freefall-data",
  "freefall-decide",
@@ -707,7 +707,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-app"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "base64",
  "freefall-data",
@@ -730,7 +730,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-console"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "freefall",
  "freefall-kernel",
@@ -745,7 +745,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-data"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "freefall-kernel",
  "freefall-planner",
@@ -759,7 +759,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-decide"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "freefall-gate",
  "freefall-http",
@@ -775,7 +775,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-eyes"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "block2",
  "dispatch2",
@@ -800,7 +800,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-gate"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "fancy-regex",
  "freefall-kernel",
@@ -817,7 +817,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-hands"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "block2",
  "freefall-lines",
@@ -837,7 +837,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-http"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "async-stream",
  "base64",
@@ -853,7 +853,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-instant"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "freefall-kernel",
  "freefall-lines",
@@ -865,7 +865,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-kernel"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "freefall-protocol",
  "freefall-text",
@@ -880,7 +880,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-lines"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "freefall-lines",
  "freefall-protocol",
@@ -889,7 +889,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-linux"
-version = "0.4.1"
+version = "0.4.5"
 dependencies = [
  "freefall-console",
  "freefall-lines",
@@ -905,7 +905,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-live"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "freefall-gate",
  "freefall-kernel",
@@ -923,7 +923,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-mac"
-version = "0.4.1"
+version = "0.4.5"
 dependencies = [
  "freefall",
  "freefall-app",
@@ -952,7 +952,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-models"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "async-stream",
  "freefall-http",
@@ -971,7 +971,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-picture"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "jpeg-encoder",
  "png",
@@ -980,7 +980,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-planner"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "freefall-gate",
  "freefall-kernel",
@@ -995,7 +995,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-protocol"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1003,7 +1003,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-realtime"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "base64",
  "freefall-http",
@@ -1024,7 +1024,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-server"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "base64",
  "freefall-gate",
@@ -1049,13 +1049,14 @@ dependencies = [
 
 [[package]]
 name = "freefall-speech"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "base64",
  "freefall-http",
  "freefall-kernel",
  "freefall-text",
  "futures-util",
+ "libc",
  "ort",
  "realfft",
  "regex",
@@ -1070,7 +1071,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-stage"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "block2",
  "freefall-lines",
@@ -1092,7 +1093,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-system"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "dispatch2",
  "libc",
@@ -1108,7 +1109,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-text"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "fancy-regex",
  "icu_normalizer",
@@ -1117,7 +1118,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-ui"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "block2",
  "freefall-app",
@@ -1138,7 +1139,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-update"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "async-stream",
  "freefall-http",
@@ -1158,7 +1159,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-voice"
-version = "0.4.1"
+version = "0.0.0"
 dependencies = [
  "block2",
  "dispatch2",
@@ -1183,7 +1184,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-windows"
-version = "0.4.1"
+version = "0.4.5"
 dependencies = [
  "freefall-console",
  "freefall-lines",

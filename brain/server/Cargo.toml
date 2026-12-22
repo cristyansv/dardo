@@ -1,7 +1,6 @@
 [package]
 name = "freefall-server"
 description = "The brain's sessions: one app each, over a local WebSocket, with one thing acting at a time"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

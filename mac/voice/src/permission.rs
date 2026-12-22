@@ -50,16 +50,12 @@ impl Permission {
         }
     }
 
-    /// For a click on "Allow". macOS asks the user only once: from then on
-    /// they have to go to its settings, where an app is listed when it has
-    /// asked.
+    /// For a click on "Allow". Its question leads to the settings of macOS
+    /// too: both at once would lie over each other.
     pub fn allow(self) {
-        let access = self.access();
-        if self.can_ask(access) {
-            self.ask();
-        }
-        if access != Access::NotAsked {
-            self.open_settings();
+        match self.can_ask(self.access()) {
+            true => self.ask(),
+            false => self.open_settings(),
         }
     }
 

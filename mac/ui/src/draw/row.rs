@@ -1,92 +1,105 @@
 //! A row on the screen.
 
+use freefall_stage::spoken;
+use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
-use objc2::{MainThreadMarker, sel};
-use objc2_app_kit::{
-    NSAccessibility, NSButton, NSControl, NSControlStateValueOff, NSControlStateValueOn, NSImage, NSImageView,
-    NSLayoutAttribute, NSLineBreakMode, NSStackView, NSTextAlignment, NSTextField, NSUserInterfaceLayoutOrientation,
-    NSView,
-};
-use objc2_foundation::{NSString, ns_string};
+use objc2_app_kit::{NSAccessibility, NSLayoutAttribute, NSStackView, NSUserInterfaceLayoutOrientation, NSView};
+use objc2_foundation::{NSEdgeInsets, NSString};
 
+use super::button::Button;
 use super::control::{ControlView, hug, resist, stretches};
-use super::look;
+use super::drawn::Drawn;
+use super::faces::{Face, HEIGHT};
+use super::marks;
 use super::target::{Act, Target};
-use crate::page::{Do, Gap, Kind, Look, Mark, Row, Style, Tone};
+use super::words::{Label, Setting};
+use crate::page::{Control, Do, Gap, Ground, Kind, Look, Mark, Row, Style};
 
-const HEIGHT: f64 = 24.0;
-const MARK: f64 = 14.0;
-const GAP: f64 = 8.0;
+const GAP: f64 = 10.0;
+/// Over and under a sentence, so that one of a single line is as high as any
+/// other row.
+const LIFT: f64 = 4.0;
+
+/// The room of a row, and what of it stays free at both ends.
+#[derive(Clone, Copy)]
+pub struct Room {
+    pub width: f64,
+    pub pad: f64,
+    /// It is never less high, unless it is about the one above it.
+    pub least: f64,
+}
 
 pub struct RowView {
     row: Row,
-    view: Retained<NSStackView>,
-    mark: Option<Retained<NSImageView>>,
-    /// A label, or a button when they can be clicked.
-    words: Retained<NSControl>,
-    target: Option<Retained<Target>>,
-    note: Retained<NSTextField>,
+    /// The room between what stays free at both ends.
+    inside: f64,
+    view: Retained<NSView>,
+    words: Said,
+    note: Retained<Label>,
+    mark: Option<Retained<Drawn>>,
     controls: Vec<ControlView>,
 }
 
+enum Said {
+    Words(Retained<Label>),
+    /// All of the row can be pressed, and then tells this one.
+    Button(Retained<Button>, Retained<Target>),
+}
+
 impl RowView {
-    pub fn new(row: Row, width: f64, act: &Act, mtm: MainThreadMarker) -> RowView {
-        let view = NSStackView::new(mtm);
-        view.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        view.setSpacing(GAP);
-        view.setAlignment(match row.wraps {
-            true => NSLayoutAttribute::Top,
-            false => NSLayoutAttribute::CenterY,
-        });
-        let mark = row.mark.filter(|mark| !matches!(mark, Mark::Chosen(_))).map(|_| {
-            let image = NSImageView::new(mtm);
-            image.widthAnchor().constraintEqualToConstant(MARK).setActive(true);
-            view.addArrangedSubview(&image);
-            image
-        });
-        let target = row
-            .press
-            .clone()
-            .map(|press| Target::new(pressed(press), act.clone(), mtm));
-        let words = match (row.mark, &target) {
-            (Some(Mark::Chosen(_)), target) => radio(target.as_deref(), mtm),
-            (_, Some(target)) => link(row.style, target, mtm),
-            (_, None) => text(&row, width - mark.as_ref().map_or(0.0, |_| MARK + GAP), mtm),
-        };
-        let note = label(Style::Label, mtm);
-        let takes_all = row.words.is_empty() && row.controls.first().is_some_and(stretches);
-        // The words give way, and the controls stand at the right edge.
-        hug(&words, 1.0);
-        resist(&words, 250.0);
-        if !takes_all {
-            view.addArrangedSubview(&words);
+    pub fn new(row: Row, room: Room, act: &Act, mtm: MainThreadMarker) -> RowView {
+        let line = line(&row, room, mtm);
+        let inside = room.width - 2.0 * room.pad;
+        let words = said(&row, inside, act, mtm);
+        let note = Label::new(Setting::of(Style::Label), inside, mtm);
+        let mark = row.mark.map(|mark| marks::make(mark, mtm));
+        let is_before = row.mark.is_some_and(is_before);
+        if let Some(mark) = mark.as_ref().filter(|_| is_before) {
+            line.addArrangedSubview(mark);
         }
-        view.addArrangedSubview(&note);
-        let room = match (takes_all, row.controls.len()) {
-            (false, _) => None,
-            (true, 1) => Some(width),
-            (true, _) => Some(width - HEIGHT - GAP),
-        };
-        let controls = row.controls.iter().cloned();
-        let controls: Vec<ControlView> = controls
-            .map(|control| ControlView::new(control, room, act, mtm))
-            .collect();
-        for (place, control) in controls.iter().enumerate() {
-            hug(&control.view, if takes_all && place == 0 { 1.0 } else { 251.0 });
-            view.addArrangedSubview(&control.view);
+        // Without words the first that can takes the line, and otherwise all
+        // of them stand at its right edge.
+        let widest = (row.controls.iter().position(stretches)).filter(|_| row.words.is_empty());
+        let stands_alone = row.ground == Ground::Window && row.words.is_empty();
+        let begins_left = stands_alone && widest.is_none() && !is_way_on(&row);
+        if widest.is_none() && !begins_left {
+            hug(words.view(), 1.0);
+            resist(words.view(), 250.0);
+            line.addArrangedSubview(words.view());
         }
-        if row.style == Style::Body && !row.wraps {
-            let height = view.heightAnchor().constraintGreaterThanOrEqualToConstant(HEIGHT);
-            height.setActive(true);
+        line.addArrangedSubview(&note);
+        let rest = || {
+            let rest = NSView::new(mtm);
+            hug(&rest, 1.0);
+            line.addArrangedSubview(&rest);
+        };
+        if row.ground == Ground::Window && !stands_alone && !row.controls.is_empty() {
+            hug(words.view(), 251.0);
+            rest();
+        }
+        let alone = widest.filter(|_| row.controls.len() == 1).map(|_| inside);
+        let controls = row.controls.iter().enumerate().map(|(place, control)| {
+            let is_widest = widest == Some(place);
+            let room = alone.or_else(|| is_widest.then_some(inside - HEIGHT - GAP));
+            let made = ControlView::new(control.clone(), room, act, mtm);
+            hug(&made.view, if is_widest { 1.0 } else { 251.0 });
+            line.addArrangedSubview(&made.view);
+            made
+        });
+        let controls = controls.collect();
+        if begins_left {
+            rest();
+        }
+        if let Some(mark) = mark.as_ref().filter(|_| !is_before) {
+            line.addArrangedSubview(mark);
         }
         let made = RowView {
             row,
-            view,
-            mark,
+            inside,
+            view: line.into_super(),
             words,
-            target,
             note,
+            mark,
             controls,
         };
         made.set(&made.row);
@@ -97,7 +110,7 @@ impl RowView {
         if row != self.row {
             self.set(&row);
         }
-        if let (Some(target), Some(press)) = (&self.target, &row.press) {
+        if let (Said::Button(_, target), Some(press)) = (&self.words, &row.press) {
             target.does(pressed(press.clone()));
         }
         for (view, control) in self.controls.iter_mut().zip(&row.controls) {
@@ -107,33 +120,35 @@ impl RowView {
     }
 
     fn set(&self, row: &Row) {
-        let words = NSString::from_str(&row.words);
-        match self.words.downcast_ref::<NSButton>() {
-            Some(button) => {
-                button.setTitle(&words);
-                button.setState(match row.mark {
-                    Some(Mark::Chosen(true)) => NSControlStateValueOn,
-                    _ => NSControlStateValueOff,
-                });
+        let mut note = &*row.note;
+        match &self.words {
+            Said::Words(words) => words.say(&row.words),
+            Said::Button(button, _) => {
+                button.say(&row.words);
+                let all = [&*row.words, note].into_iter().filter(|part| !part.is_empty());
+                let all = spoken(&all.collect::<Vec<_>>().join(", "));
+                button.setAccessibilityLabel(Some(&NSString::from_str(&all)));
             }
-            None => self.words.setStringValue(&words),
         }
-        self.note.setStringValue(&NSString::from_str(&row.note));
-        self.note.setHidden(row.note.is_empty());
-        if let (Some(image), Some(mark)) = (&self.mark, row.mark) {
-            set_mark(image, mark);
+        if let Some(button) = self.whole() {
+            button.note(note);
+            button.explain(&row.about, self.inside);
+            note = "";
+        }
+        self.note.say(note);
+        self.note.setHidden(note.is_empty());
+        if let (Some(view), Some(mark)) = (&self.mark, row.mark) {
+            marks::show(view, mark);
         }
     }
 
     /// It can have the same views: a field keeps its text and the keyboard.
     pub fn is_like(&self, row: &Row) -> bool {
-        let is_radio = |mark| matches!(mark, Mark::Chosen(_));
         let shape = |row: &Row| {
             (
-                row.mark.map(is_radio),
+                (row.ground, row.style, row.wraps, row.gap == Gap::None),
+                row.mark.map(is_before),
                 row.words.is_empty(),
-                row.style,
-                row.wraps,
                 row.press.is_some(),
                 row.controls.len(),
             )
@@ -142,8 +157,25 @@ impl RowView {
             && (self.controls.iter().zip(&row.controls)).all(|(view, control)| view.is_like(control))
     }
 
-    pub fn gap(&self) -> Gap {
-        self.row.gap
+    /// The button that is all of the row: its name and its note are on it.
+    fn whole(&self) -> Option<Retained<Button>> {
+        self.buttons().into_iter().find(|button| button.is_row())
+    }
+
+    /// What one can press in it.
+    pub fn buttons(&self) -> Vec<Retained<Button>> {
+        let words = match &self.words {
+            Said::Button(button, _) => Some(button.clone()),
+            Said::Words(_) => None,
+        };
+        let controls = self.controls.iter();
+        let controls = controls.filter_map(|control| control.view.clone().downcast().ok());
+        words.into_iter().chain(controls).collect()
+    }
+
+    /// What it lies on, and how far it is from the one above it.
+    pub fn place(&self) -> (Ground, Gap) {
+        (self.row.ground, self.row.gap)
     }
 
     pub fn view(&self) -> &NSView {
@@ -151,67 +183,77 @@ impl RowView {
     }
 }
 
+impl Said {
+    fn view(&self) -> &NSView {
+        match self {
+            Said::Words(words) => words,
+            Said::Button(button, _) => button,
+        }
+    }
+}
+
+/// A mark says how what it is at has ended, and the dart begins the row.
+fn is_before(mark: Mark) -> bool {
+    matches!(mark, Mark::Dart(_))
+}
+
+/// The one thing to do on a page: it stands in the corner of the window.
+fn is_way_on(row: &Row) -> bool {
+    let is_primary = |control: &Control| {
+        matches!(
+            control.kind,
+            Kind::Button {
+                look: Look::Primary,
+                ..
+            }
+        )
+    };
+    row.ground == Ground::Window && row.words.is_empty() && row.controls.iter().any(is_primary)
+}
+
+fn line(row: &Row, room: Room, mtm: MainThreadMarker) -> Retained<NSStackView> {
+    let line = NSStackView::new(mtm);
+    line.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+    line.setSpacing(GAP);
+    line.setAlignment(match row.wraps {
+        true => NSLayoutAttribute::Top,
+        false => NSLayoutAttribute::CenterY,
+    });
+    let lift = if row.wraps && row.style == Style::Body {
+        LIFT
+    } else {
+        0.0
+    };
+    line.setEdgeInsets(NSEdgeInsets {
+        top: lift,
+        left: room.pad,
+        bottom: lift,
+        right: if is_way_on(row) { 0.0 } else { room.pad },
+    });
+    // What is said of the row above it is only as high as its words.
+    let is_small = row.style == Style::Label && row.gap == Gap::None;
+    if !row.wraps && !is_small {
+        let height = line.heightAnchor().constraintGreaterThanOrEqualToConstant(room.least);
+        height.setActive(true);
+    }
+    line
+}
+
+/// `room`: for a sentence, which has it for itself.
+fn said(row: &Row, room: f64, act: &Act, mtm: MainThreadMarker) -> Said {
+    let Some(press) = row.press.clone() else {
+        let setting = Setting::of(row.style).wrapped(row.wraps);
+        return Said::Words(Label::new(setting, room, mtm));
+    };
+    let target = Target::new(pressed(press), act.clone(), mtm);
+    let face = match row.style {
+        Style::Label => Face::Quiet,
+        Style::Title | Style::Body => Face::Row,
+    };
+    Said::Button(Button::new(face, &target, mtm), target)
+}
+
 fn pressed(press: Do<()>) -> Kind {
     let (title, look) = (String::new(), Look::Plain);
     Kind::Button { title, look, press }
-}
-
-/// Words that can be clicked.
-fn link(style: Style, target: &Target, mtm: MainThreadMarker) -> Retained<NSControl> {
-    // SAFETY: the target has that method, and is there for as long as the
-    // button: both are of the same `RowView`.
-    let link = unsafe { NSButton::buttonWithTitle_target_action(ns_string!(""), Some(target), Some(sel!(act:)), mtm) };
-    link.setBordered(false);
-    link.setAlignment(NSTextAlignment::Left);
-    link.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-    link.setFont(Some(&look::font(style)));
-    link.into_super()
-}
-
-/// `target`: `None` for one that cannot be chosen now.
-fn radio(target: Option<&Target>, mtm: MainThreadMarker) -> Retained<NSControl> {
-    let target = target.map(|target| target as &AnyObject);
-    // SAFETY: as for a link.
-    let radio = unsafe { NSButton::radioButtonWithTitle_target_action(ns_string!(""), target, Some(sel!(act:)), mtm) };
-    radio.setEnabled(target.is_some());
-    radio.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-    radio.setFont(Some(&look::font(Style::Body)));
-    radio.into_super()
-}
-
-fn text(row: &Row, room: f64, mtm: MainThreadMarker) -> Retained<NSControl> {
-    if !row.wraps {
-        return label(row.style, mtm).into_super();
-    }
-    let sentence = NSTextField::wrappingLabelWithString(ns_string!(""), mtm);
-    sentence.setPreferredMaxLayoutWidth(room);
-    dress(&sentence, row.style);
-    sentence.into_super()
-}
-
-fn label(style: Style, mtm: MainThreadMarker) -> Retained<NSTextField> {
-    let label = NSTextField::labelWithString(ns_string!(""), mtm);
-    label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-    // All of it, under the pointer.
-    label.setAllowsExpansionToolTips(true);
-    dress(&label, style);
-    label
-}
-
-fn dress(text: &NSTextField, style: Style) {
-    text.setFont(Some(&look::font(style)));
-    text.setTextColor(Some(&look::ink(style)));
-}
-
-fn set_mark(view: &NSImageView, mark: Mark) {
-    let (symbol, says, tone) = match mark {
-        Mark::Dot(tone) => (ns_string!("circle.fill"), None, tone),
-        Mark::Done => (ns_string!("checkmark"), Some(ns_string!("Done")), Tone::Good),
-        Mark::Failed => (ns_string!("xmark"), Some(ns_string!("Not done")), Tone::Waits),
-        // The button that has the words shows it.
-        Mark::Chosen(_) => return,
-    };
-    view.setImage(NSImage::imageWithSystemSymbolName_accessibilityDescription(symbol, says).as_deref());
-    view.setContentTintColor(Some(&look::tone(tone)));
-    view.setAccessibilityElement(says.is_some());
 }

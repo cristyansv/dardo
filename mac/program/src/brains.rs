@@ -8,8 +8,9 @@ use freefall_http::Http;
 use freefall_kernel::config::{Env, Sources};
 use freefall_kernel::connection::Connection;
 use freefall_kernel::{Config, Job};
+use freefall_models::claude_process::ClaudeCode;
 use freefall_models::servers::Found;
-use freefall_models::{accounts, first_model, key_check, servers};
+use freefall_models::{accounts, key_check, servers};
 use freefall_speech::{MODELS, Store, find};
 use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, join};
@@ -48,16 +49,6 @@ impl freefall_app::Brains for Brains {
         let brain = Rc::new(brain);
         let _others = Job::spawn(let_others_in(brain.clone()));
         Ok(Rc::new(Brain { brain, _others }))
-    }
-
-    fn first_model(&self, config: Rc<Config>) -> LocalBoxFuture<'static, String> {
-        let http = self.http.clone();
-        let find = async move {
-            let plans = async { accounts::check(&config).await.plans() };
-            let first = first_model::pick(&config, &http, plans).await;
-            first.unwrap_or(first_model::DEMO.into())
-        };
-        find.boxed_local()
     }
 
     fn providers(&self, config: Rc<Config>) -> LocalBoxFuture<'static, Vec<Provider>> {
@@ -114,6 +105,16 @@ impl freefall_app::Brains for Brains {
         let model = find(spec).map_err(|why| why.to_string())?;
         Store::new(&self.env).remove(model).map_err(|why| why.to_string())
     }
+
+    fn install_claude(&self) -> LocalBoxFuture<'static, Result<(), String>> {
+        let claude = ClaudeCode::new(&self.env);
+        async move { claude.install().await }.boxed_local()
+    }
+
+    fn sign_in_to_claude(&self) -> LocalBoxFuture<'static, Result<(), String>> {
+        let claude = ClaudeCode::new(&self.env);
+        async move { claude.sign_in().await }.boxed_local()
+    }
 }
 
 async fn ollama(config: &Config, http: &Http) -> Found {
@@ -148,8 +149,8 @@ mod tests {
     use std::fs;
     use std::time::Duration;
 
-    use freefall_app::Brains as _;
     use freefall_app::testing::{FakeSecrets, home};
+    use freefall_app::{Brains as _, Missing};
     use freefall_http::testing::{Answer, StubServer};
     use freefall_server::answering;
     use tempfile::TempDir;
@@ -227,12 +228,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn without_anything_there_is_the_demo_to_look_at() {
+    async fn who_has_nothing_yet_hears_what_each_needs() {
         let nobody = StubServer::start([]).url("/v1");
         let (_home, brains) = brains(&[("FREEFALL_OLLAMA_BASE_URL", &nobody)]);
         let config = Rc::new(brains.settings().unwrap());
-        assert_eq!(brains.first_model(config.clone()).await, "fake:demo");
         let providers = brains.providers(config).await;
         assert!(providers.iter().all(|one| one.problem.is_some()), "{providers:?}");
+        assert_eq!(providers[0].missing, Some(Missing::Program));
+        assert!(brains.sign_in_to_claude().await.is_err());
     }
 }

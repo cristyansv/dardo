@@ -164,7 +164,9 @@ impl Planning {
 
     async fn work_on(self: &Rc<Self>, task: u64, cause: Cause, turn: Turn, way: Way) {
         let turn = Rc::new(turn);
+        // The app forgets where it worked when a task begins, and when it ends.
         self.place.board.publish();
+        self.place.forgot();
         let work = async {
             match way {
                 Way::Instant(instant, decider, how) => {
@@ -177,6 +179,7 @@ impl Planning {
         let ending = AssertUnwindSafe(work).catch_unwind().await;
         let ending = ending.unwrap_or_else(|_| self.gave_up(task, "task", "Task failed".into()));
         self.place.board.end(task, ending);
+        self.place.forgot();
         drop(turn);
         self.get_ready().await;
     }

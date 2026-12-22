@@ -1,6 +1,6 @@
 //! What a conversation may do in this session, and what the app hears of it.
 
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use freefall_instant::Last;
 use freefall_kernel::Model;
@@ -17,9 +17,10 @@ use serde_json::{Value, json};
 use super::asked::{Asked, Cause, end};
 use super::floor::Turn;
 use super::instant::Instant;
+use super::live::LiveMode;
 use super::planning::{How, Planning, Wanted};
 use super::refusal::BUSY;
-use super::workplace::Workplace;
+use super::workplace::{By, Workplace, needs_an_app};
 
 /// The model reads about this many tasks.
 const TASKS: usize = 8;
@@ -31,6 +32,8 @@ pub struct LiveDesk {
     /// turn.
     pub turn: Option<Rc<Turn>>,
     pub asked: Rc<Asked>,
+    /// Where the conversation is held that this desk is for. A task has none.
+    pub live: Weak<LiveMode>,
 }
 
 impl LiveDesk {
@@ -86,17 +89,16 @@ impl Desk for LiveDesk {
                 self.place.client.did(Last::said(self.place.clock.now()));
             }
             News::Found(at) => wire.tell(ev::INK_DRAW, &circle(at)),
+            News::Muted => {
+                if let Some(live) = self.live.upgrade() {
+                    live.mute();
+                }
+            }
         }
     }
 
     fn begins(&self) {
-        // Nothing cut it off: it has nothing left to do.
-        let activity = LiveActivity {
-            who: Speaker::Agent,
-            active: false,
-            interrupted: None,
-        };
-        self.place.client.wire.tell(ev::LIVE_ACTIVITY, &activity);
+        self.place.begins();
     }
 
     fn elements(&self) -> LocalBoxFuture<'_, Option<Vec<Element>>> {
@@ -115,6 +117,10 @@ impl Desk for LiveDesk {
             let Some(turn) = place.floor.take() else {
                 return Ordered::Failed(BUSY.into());
             };
+            // Before its lines: a text asks the app what has the keys.
+            if order.needs_an_app() {
+                place.next_by(By::Live);
+            }
             let lines = match order.lines(&place).await {
                 Ok(Some(lines)) => lines,
                 Ok(None) => return Ordered::Unknown(order.has_no_place()),
@@ -179,10 +185,10 @@ impl Desk for LiveDesk {
         self.place.client.question()
     }
 
-    fn agree(&self, question: &str, words: &str) {
+    fn answer(&self, question: &str, yes: bool, words: &str) {
         let client = &self.place.client;
         client.wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::User, words, true));
-        client.agree(question);
+        client.answer(question, yes);
     }
 }
 
@@ -231,6 +237,9 @@ struct LiveTurn {
 
 impl ActingTurn for LiveTurn {
     fn act<'a>(&'a self, line: &'a str) -> LocalBoxFuture<'a, Result<Ended, String>> {
+        if needs_an_app(line) {
+            self.place.next_by(By::Live);
+        }
         let ended = self.place.act(self.turn.clone(), self.asked.cause(), vec![line.into()]);
         Box::pin(async {
             let mut lines = ended.await.map_err(|refusal| refusal.to_string())?;

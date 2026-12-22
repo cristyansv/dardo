@@ -4,11 +4,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use freefall_ui::testing::page::*;
-use freefall_ui::testing::{List, OffScreen, Own};
+use freefall_ui::testing::{Act, List, OffScreen, Own};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSTableView, NSTableViewDelegate};
 use objc2_foundation::{NSIndexSet, NSSize};
+
+use super::look;
 
 struct Shown {
     list: List,
@@ -24,16 +26,12 @@ impl Shown {
             let own = own.clone();
             Rc::new(move |what: Box<dyn FnOnce(&mut Own)>| what(&mut own.borrow_mut()))
         };
-        let list = List::new("Tasks", act, mtm);
+        let act: Act = act;
+        let list = List::new("Tasks", &act, mtm);
         list.show(page(rows), chosen);
         let window = OffScreen::new(list.view(), NSSize::new(240.0, 300.0), mtm);
         list.view().layoutSubtreeIfNeeded();
-        let table = list
-            .view()
-            .documentView()
-            .expect("the table")
-            .downcast()
-            .expect("a table");
+        let table = look::first(list.view());
         Shown {
             list,
             table,
@@ -80,8 +78,8 @@ pub fn a_row_that_is_chosen_tells_the_page_and_no_other_does(mtm: MainThreadMark
 pub fn a_list_stays_where_one_scrolled_it(mtm: MainThreadMarker) {
     let shown = Shown::new(200, Some(1), mtm);
     shown.table.scrollRowToVisible(150);
-    let before = shown.list.view().documentVisibleRect();
+    let before = shown.table.visibleRect();
     shown.list.show(page(200), Some(1));
     shown.list.show(page(201), Some(1));
-    assert_eq!(shown.list.view().documentVisibleRect(), before);
+    assert_eq!(shown.table.visibleRect(), before);
 }

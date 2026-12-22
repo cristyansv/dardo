@@ -232,6 +232,11 @@ impl App {
         }
     }
 
+    /// Every event and its data, in order.
+    pub fn events(&self) -> Vec<(String, Value)> {
+        self.heard.borrow().clone()
+    }
+
     /// The data of every event of a kind, in order.
     pub fn heard(&self, kind: &str) -> Vec<Value> {
         let heard = self.heard.borrow();
@@ -310,6 +315,7 @@ impl World {
             false => config.provider.clone(),
         };
         let shared = Shared {
+            version: "1.2.3",
             config: Rc::new(Config {
                 provider,
                 env: [variable].into_iter().collect(),

@@ -19,7 +19,9 @@ impl App {
         if now == before {
             return;
         }
-        self.own.borrow_mut().look_elsewhere(&before, &now);
+        // The next keys are for what they see now, and what it asked them
+        // before is no question any more.
+        self.own.borrow_mut().turn_away();
         let new = now.iter().filter(|shown| !before.contains(shown));
         new.flat_map(|shown| shown.needs())
             .for_each(|need| self.find_out(*need));
@@ -32,10 +34,8 @@ impl App {
     fn find_out(&self, need: Need) {
         let mut own = self.own.borrow_mut();
         match need {
-            Need::Models => own.wish(Wish::SeeModels),
             Need::Permissions => own.wish(Wish::SeePermissions),
             Need::Keyboard => own.keyboard.changes = self.host.keyboard(),
-            Need::Apps => own.apps = self.host.apps(),
             Need::Microphones => own.microphones = self.host.microphones(),
             Need::Login => self.later(self.host.login(), |own, login| own.login = login),
         }

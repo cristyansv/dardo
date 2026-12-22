@@ -3,7 +3,7 @@
 
 use std::fmt;
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use freefall_http::Http;
@@ -12,7 +12,6 @@ use freefall_kernel::config::Env;
 use freefall_kernel::job::off_thread;
 use freefall_kernel::private::reason;
 use sha2::{Digest, Sha256};
-use tempfile::TempDir;
 
 use super::catalog::{MODELS, ModelFile, SpeechModel, find};
 
@@ -20,6 +19,11 @@ const HUB: &str = "https://huggingface.co";
 /// The hub answers with a redirect to the server that has the file.
 const MAX_REDIRECTS: usize = 5;
 const BLOCK: usize = 1 << 20;
+/// HTTP: what follows is only the part that was asked for.
+const PARTIAL: u16 = 206;
+/// In a folder that somebody downloads to. The system lets go of it when their
+/// program ends, however it does.
+const LOCK: &str = "lock";
 
 /// The message is for the user.
 #[derive(Debug)]
@@ -101,31 +105,54 @@ impl Store {
     }
 
     /// Fetch the model. Its folder appears only when every file in it has the
-    /// expected hash, so a stopped download never looks installed; dropping
-    /// the future deletes what it had. `progress` goes from 0 to 1.
+    /// expected hash, so a stopped download never looks installed. What it had
+    /// is the beginning of the next one. `progress` goes from 0 to 1.
     pub async fn install(
         &self,
         model: &'static SpeechModel,
         http: &Http,
         mut progress: impl FnMut(f64),
     ) -> Result<(), StoreError> {
-        fs::create_dir_all(&self.root).map_err(StoreError::Folder)?;
-        let parts = tempfile::Builder::new()
-            .prefix(&parts_prefix(model))
-            .tempdir_in(&self.root)
-            .map_err(StoreError::Folder)?;
+        let (parts, _lock) = self.parts(model).map_err(StoreError::Folder)?;
         let mut done = 0;
         for file in model.files {
-            let part = parts.path().join(file.name);
-            fs::create_dir_all(part.parent().unwrap_or(parts.path())).map_err(StoreError::Save)?;
-            if !self.copy(model, file, &part).await? {
+            let part = parts.join(file.name);
+            fs::create_dir_all(part.parent().unwrap_or(&parts)).map_err(StoreError::Save)?;
+            let is_here = has_size(&part, file.bytes) && verify(&part, file).await?;
+            if !is_here && !self.copy(model, file, &part).await? {
                 self.download(model, file, &part, http, |got| progress(share(done + got, model)))
                     .await?;
             }
             done += file.bytes;
             progress(share(done, model));
         }
-        self.put(model, parts)
+        self.put(model, &parts)
+    }
+
+    /// A folder to download to, and nobody else does while the lock lives: what
+    /// is left of a download that did not come to its end, else a new one.
+    fn parts(&self, model: &SpeechModel) -> io::Result<(PathBuf, File)> {
+        let own = |folder: PathBuf| {
+            let lock = File::create(folder.join(LOCK))?;
+            lock.try_lock()?;
+            Ok((folder, lock))
+        };
+        if let Some(left) = self.left(model).find_map(|folder| own(folder).ok()) {
+            return Ok(left);
+        }
+        fs::create_dir_all(&self.root)?;
+        let new = tempfile::Builder::new()
+            .prefix(&parts_prefix(model))
+            .tempdir_in(&self.root)?;
+        own(new.keep())
+    }
+
+    /// Where downloads of it began.
+    fn left(&self, model: &SpeechModel) -> impl Iterator<Item = PathBuf> {
+        let prefix = parts_prefix(model);
+        let entries = fs::read_dir(&self.root).into_iter().flatten().flatten();
+        let parts = entries.filter(move |entry| entry.file_name().to_string_lossy().starts_with(&prefix));
+        parts.map(|entry| entry.path())
     }
 
     /// True when a file already on this computer was the expected one.
@@ -151,7 +178,16 @@ impl Store {
         mut progress: impl FnMut(u64),
     ) -> Result<(), StoreError> {
         let failed = |e: SpeechError| StoreError::Download(e);
-        let ask = async |url: &str| http.send(http.get(url)).await.map_err(|e| failed(e.into()));
+        let had = fs::metadata(part).map_or(0, |part| part.len());
+        // As large as that and not the right one: it is no beginning of it.
+        let had = if had < file.bytes { had } else { 0 };
+        let ask = async |url: &str| {
+            let mut request = http.get(url);
+            if had > 0 {
+                request = request.header("range", format!("bytes={had}-"));
+            }
+            http.send(request).await.map_err(|e| failed(e.into()))
+        };
         let mut answer = ask(&format!(
             "{}/{}/resolve/{}/{}",
             self.hub, model.repo, model.revision, file.name
@@ -171,8 +207,9 @@ impl Store {
         if !answer.status().is_success() {
             return Err(failed(SpeechError::Status(answer.status().as_u16())));
         }
-        let mut out = File::create(part).map_err(StoreError::Save)?;
-        let mut got = 0;
+        // Not every server knows how to go on.
+        let mut got = if answer.status().as_u16() == PARTIAL { had } else { 0 };
+        let mut out = open_at(part, got).map_err(StoreError::Save)?;
         while let Some(piece) = answer.chunk().await.map_err(|e| {
             failed(if e.is_timeout() {
                 SpeechError::TimedOut
@@ -182,39 +219,37 @@ impl Store {
         })? {
             got += piece.len() as u64;
             if got > file.bytes {
-                return Err(StoreError::Unexpected(file.name));
+                break;
             }
             out.write_all(&piece).map_err(StoreError::Save)?;
             progress(got);
         }
-        if verify(part, file).await? {
-            Ok(())
-        } else {
-            Err(StoreError::Unexpected(file.name))
+        if got == file.bytes && verify(part, file).await? {
+            return Ok(());
         }
+        // The page of a hotel's network, for one. Nothing can go on from it.
+        let _ = fs::remove_file(part);
+        Err(StoreError::Unexpected(file.name))
     }
 
     /// Give the finished folder its name, in place of what was there.
-    fn put(&self, model: &SpeechModel, parts: TempDir) -> Result<(), StoreError> {
+    fn put(&self, model: &SpeechModel, parts: &Path) -> Result<(), StoreError> {
         let folder = self.folder(model);
-        delete(&folder).map_err(StoreError::Save)?;
-        match fs::rename(parts.path(), &folder) {
-            // Another install of it finished between the two lines above.
-            Err(_) if self.has(model) => Ok(()),
+        let done = delete(&folder)
+            .and_then(|()| fs::remove_file(parts.join(LOCK)))
+            .and_then(|()| fs::rename(parts, &folder));
+        match done {
+            // Another install of it finished between two of these.
+            Err(_) if self.has(model) => delete(parts).map_err(StoreError::Save),
             done => done.map_err(StoreError::Save),
         }
     }
 
-    /// Delete the model, and what a killed download of it left behind. A
+    /// Delete the model, and what a download of it left before its end. A
     /// model that is not there is a success.
     pub fn remove(&self, model: &SpeechModel) -> Result<(), StoreError> {
-        delete(&self.folder(model)).map_err(StoreError::Remove)?;
-        for entry in fs::read_dir(&self.root).into_iter().flatten().flatten() {
-            if entry.file_name().to_string_lossy().starts_with(&parts_prefix(model)) {
-                delete(&entry.path()).map_err(StoreError::Remove)?;
-            }
-        }
-        Ok(())
+        let mut folders = [self.folder(model)].into_iter().chain(self.left(model));
+        folders.try_for_each(|folder| delete(&folder).map_err(StoreError::Remove))
     }
 }
 
@@ -236,6 +271,14 @@ fn delete(folder: &Path) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         done => done,
     }
+}
+
+/// To write behind the first `kept` bytes, and what came after them is gone.
+fn open_at(path: &Path, kept: u64) -> io::Result<File> {
+    let mut file = File::options().create(true).write(true).truncate(false).open(path)?;
+    file.set_len(kept)?;
+    file.seek(SeekFrom::Start(kept))?;
+    Ok(file)
 }
 
 /// Whether what is on the disk is the expected file.
@@ -261,6 +304,7 @@ mod tests {
     use std::cell::RefCell;
 
     use freefall_http::testing::{Answer, StubServer};
+    use tempfile::TempDir;
 
     use super::super::catalog::Family;
     use super::*;
@@ -321,6 +365,12 @@ mod tests {
 
         fn asked(&self) -> Vec<String> {
             self.server.requests().into_iter().map(|r| r.path).collect()
+        }
+
+        /// From where on it asked for each, when not from the start.
+        fn ranges(&self) -> Vec<Option<String>> {
+            let requests = self.server.requests();
+            requests.iter().map(|r| r.header("range").map(str::to_owned)).collect()
         }
 
         fn left(&self) -> Vec<String> {
@@ -401,26 +451,79 @@ mod tests {
             let t = setup(answers);
             let e = t.install().await.unwrap_err();
             assert!(e.contains(why), "{e}");
-            assert!(!t.store.has(&TINY) && t.left().is_empty());
+            assert!(!t.store.has(&TINY) && !t.left().contains(&"tiny".into()));
         }
     }
 
     #[tokio::test]
-    async fn a_dropped_install_leaves_nothing() {
+    async fn a_stopped_install_goes_on_the_next_time() {
         let t = setup([
             Answer::ok(GRAPH),
             Answer::ok(WORDS).after(std::time::Duration::from_secs(60)),
+            Answer::ok(WORDS),
         ]);
         let half_way = async {
             while t.asked().len() < 2 {
                 tokio::task::yield_now().await;
             }
-            assert_eq!(t.left().len(), 1);
         };
         tokio::select! {
             done = t.install() => panic!("{done:?}"),
-            () = half_way => assert!(t.left().is_empty()),
+            () = half_way => assert!(!t.store.has(&TINY)),
         }
+        t.install().await.unwrap();
+        assert!(t.store.has(&TINY) && t.asked()[2].ends_with("vocab.txt"));
+        assert_eq!(t.left(), ["tiny"]);
+        let entries = fs::read_dir(t.store.root.join("tiny")).unwrap();
+        assert_eq!(entries.count(), 2, "nothing but the files of the model");
+    }
+
+    #[tokio::test]
+    async fn a_file_that_broke_off_goes_on_where_it_was() {
+        let rest = || Answer::status(206, &GRAPH[2000..]);
+        for (answers, asked) in [
+            (vec![rest(), Answer::ok(WORDS)], 2),
+            // It does not know how to go on.
+            (vec![Answer::ok(GRAPH), Answer::ok(WORDS)], 2),
+            (
+                vec![
+                    Answer::status(307, "").header("location", "/elsewhere"),
+                    rest(),
+                    Answer::ok(WORDS),
+                ],
+                3,
+            ),
+        ] {
+            let t = setup(answers);
+            let begun = t.store.root.join(".tiny.part-x1/onnx");
+            fs::create_dir_all(&begun).unwrap();
+            fs::write(begun.join("a.onnx"), &GRAPH[..2000]).unwrap();
+            let shares = RefCell::new(vec![]);
+            let http = Http::new();
+            let install = t.store.install(&TINY, &http, |share| shares.borrow_mut().push(share));
+            install.await.unwrap();
+            assert_eq!(fs::read(t.store.root.join("tiny/onnx/a.onnx")).unwrap(), GRAPH);
+            let mut ranges = vec![Some("bytes=2000-".to_owned()); asked - 1];
+            ranges.push(None);
+            assert_eq!((t.ranges(), t.left()), (ranges, vec!["tiny".into()]));
+            assert!(shares.borrow().is_sorted() && shares.borrow().last() == Some(&1.0));
+        }
+    }
+
+    #[tokio::test]
+    async fn nothing_goes_on_from_what_was_wrong() {
+        let page = "<html>Welcome to our hotel</html>";
+        let t = setup([Answer::ok(page), Answer::ok(GRAPH), Answer::ok(WORDS)]);
+        t.install().await.unwrap_err();
+        t.install().await.unwrap();
+        assert_eq!(t.ranges(), [None, None, None]);
+        // Another program wrote into it while it was there.
+        let t = setup([Answer::ok(GRAPH), Answer::ok(WORDS)]);
+        let begun = t.store.root.join(".tiny.part-x1/onnx");
+        fs::create_dir_all(&begun).unwrap();
+        fs::write(begun.join("a.onnx"), [b'x'; 5000]).unwrap();
+        t.install().await.unwrap();
+        assert_eq!(t.ranges(), [None, None]);
     }
 
     #[tokio::test]
@@ -483,7 +586,7 @@ mod tests {
     }
 
     #[test]
-    fn removing_also_clears_what_a_killed_download_left() {
+    fn removing_also_clears_what_a_stopped_download_left() {
         let t = setup([]);
         fs::create_dir_all(t.store.root.join(".tiny.part-x1")).unwrap();
         fs::create_dir_all(t.store.root.join("other")).unwrap();

@@ -34,8 +34,10 @@ impl Job {
 
 /// Deciders that never call out: the offline word check and the test script.
 const OFFLINE_DECIDERS: [&str; 4] = ["local", "heuristic", "none", "fake"];
+/// What a job is set to that nobody does.
+const OFF: &str = "off";
 /// Speech-to-text that sends no audio: the test script, and push to talk off.
-const OFFLINE_SPEECH: [&str; 2] = ["fake", "off"];
+const OFFLINE_SPEECH: [&str; 2] = ["fake", OFF];
 /// A server that only ever listens on this computer.
 const WHISPER_SERVER: &str = "whisper-local";
 /// Speech models the brain runs itself (`brain/speech`).
@@ -83,6 +85,11 @@ pub fn speech_is_local(spec: &str, config: &Config) -> bool {
 /// The user picked speech-to-text that never lets the voice leave this
 /// computer, so a live conversation may not send it out either.
 pub fn voice_stays_local(config: &Config) -> bool {
+    config.named.contains("stt") && hears_here(config)
+}
+
+/// Push to talk is understood on this computer.
+pub fn hears_here(config: &Config) -> bool {
     recognizes_here(&split_spec(&config.stt).0)
 }
 
@@ -94,6 +101,11 @@ fn recognizes_here(vendor: &str) -> bool {
 /// this computer, and never their voice.
 pub fn gets_words(live: &str) -> bool {
     split_spec(live).0 == "claude-code"
+}
+
+/// No model runs Live.
+pub fn is_off(live: &str) -> bool {
+    split_spec(live).0 == OFF
 }
 
 /// A planner on this computer keeps every job the user did not name on it:
@@ -122,7 +134,14 @@ pub fn keep_unnamed_local(config: &mut Config, why: &str) {
              stt to choose a hosted one)",
             config.stt
         ));
-        config.stt = "off".into();
+        config.stt = OFF.into();
+    }
+    let live = &config.live_provider;
+    if !config.named.contains("live_provider") && !is_off(live) && service(live) != service(&config.provider) {
+        config.notes.push(format!(
+            "{why}, so Live is off (set live_provider to choose who runs it)"
+        ));
+        config.live_provider = OFF.into();
     }
 }
 
@@ -226,15 +245,40 @@ mod tests {
 
     #[test]
     fn a_local_planner_keeps_the_other_jobs_here() {
-        let mut c = config("ollama:llava");
+        let voice_leaves = |provider: &str| Config {
+            stt: "openai:whisper-1".into(),
+            ..config(provider)
+        };
+        let mut c = voice_leaves("ollama:llava");
         keep_local(&mut c);
-        assert_eq!((&*c.decider, &*c.stt, c.notes.len()), ("local", "off", 2));
-        let mut named = config("ollama:llava");
-        named.named = ["decider", "stt"].map(str::to_owned).into();
-        for mut c in [named, config("openai:gpt-6-luna")] {
+        assert_eq!((&*c.decider, &*c.stt, &*c.live_provider), ("local", "off", "off"));
+        assert_eq!(c.notes.len(), 3, "{:?}", c.notes);
+        let mut named = voice_leaves("ollama:llava");
+        named.named = ["decider", "stt", "live_provider"].map(str::to_owned).into();
+        for mut c in [named, voice_leaves("openai:gpt-6-luna")] {
             keep_local(&mut c);
-            assert_eq!((&c.stt, c.notes.len()), (&Config::default().stt, 0));
+            assert_eq!((&*c.stt, c.notes.len()), ("openai:whisper-1", 0));
+            assert_eq!(c.live_provider, Config::default().live_provider);
         }
+    }
+
+    #[test]
+    fn whoever_plans_may_talk_too() {
+        for (provider, talks) in [("claude-code:claude-opus-5-6", true), ("anthropic:claude-x", false)] {
+            let mut c = config(provider);
+            keep_unnamed_local(&mut c, "you did not name them");
+            assert_eq!(!is_off(&c.live_provider), talks, "{provider}");
+        }
+    }
+
+    #[test]
+    fn the_voice_stays_when_the_user_picked_that() {
+        let mut c = Config::default();
+        assert!(hears_here(&c) && !voice_stays_local(&c), "it is only the default");
+        c.named.insert("stt".into());
+        assert!(voice_stays_local(&c));
+        c.stt = "openai:whisper-1".into();
+        assert!(!hears_here(&c) && !voice_stays_local(&c));
     }
 
     #[test]

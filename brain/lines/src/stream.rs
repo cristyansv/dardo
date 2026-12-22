@@ -1,40 +1,38 @@
 //! Lines out of a text that is still being written.
 
 use crate::command::Command;
+use crate::cutter::Cutter;
 use crate::grammar::{Grammar, Rejected};
 
 pub struct Stream<'a> {
     grammar: Grammar<'a>,
-    /// What came after the last whole line.
-    rest: String,
+    cutter: Cutter,
 }
 
 impl<'a> Stream<'a> {
     pub fn new(grammar: Grammar<'a>) -> Stream<'a> {
         Stream {
             grammar,
-            rest: String::new(),
+            cutter: Cutter::default(),
         }
     }
 
     /// The lines that end with this piece. Prose is left out.
     pub fn feed(&mut self, piece: &str) -> Vec<Result<Command, Rejected>> {
-        self.rest.push_str(piece);
-        let Some(end) = self.rest.rfind('\n') else {
-            return vec![];
-        };
-        let rest = self.rest.split_off(end + 1);
-        let whole = std::mem::replace(&mut self.rest, rest);
-        whole.split('\n').filter_map(|line| self.grammar.read(line)).collect()
+        let read = |line: &str| self.grammar.read(line);
+        let lines = self.cutter.feed(piece, |line| read(line).is_some());
+        lines.iter().filter_map(|line| read(line)).collect()
     }
 
     /// The text ended, and its last line with it.
     pub fn end(&mut self) -> Option<Result<Command, Rejected>> {
-        self.grammar.read(&std::mem::take(&mut self.rest))
+        let read = |line: &str| self.grammar.read(line);
+        let line = self.cutter.end(|line| read(line).is_some())?;
+        read(&line)
     }
 
-    pub fn unfinished(&self) -> &str {
-        self.rest.trim()
+    pub fn unfinished(&self) -> String {
+        self.cutter.unfinished()
     }
 }
 
@@ -58,6 +56,19 @@ mod tests {
         );
         assert_eq!(told(stream.end()), ["wait needs MS"]);
         assert_eq!(told(stream.end()), [""; 0]);
+    }
+
+    #[test]
+    fn a_text_may_have_more_than_one_line() {
+        let mut stream = Stream::new(Grammar::default());
+        assert_eq!(told(stream.feed("type \"Dear Ann,\n\nAll set.\n")), [""; 0]);
+        assert_eq!(
+            told(stream.feed("Best,\nTom\"\npress cmd+return\n")),
+            ["type \"Dear Ann,\\n\\nAll set.\\nBest,\\nTom\"", "press cmd+return"]
+        );
+        // Nothing of it is a command, and nothing runs.
+        assert_eq!(told(stream.feed("type \"Dear Ann,\npress return\n")), [""; 0]);
+        assert_eq!(told(stream.end()), ["unterminated quoted string"]);
     }
 
     #[test]

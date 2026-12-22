@@ -1,7 +1,9 @@
 //! The app itself: what the user wants, what the brain says and what macOS
 //! allows come together here.
 
+mod allowing;
 mod asking;
+mod bringing;
 mod live;
 mod patience;
 mod seen;
@@ -12,6 +14,7 @@ mod telling;
 #[cfg(test)]
 mod tests;
 mod updating;
+mod welcome;
 
 use std::io;
 use std::path::PathBuf;
@@ -20,7 +23,6 @@ use std::sync::Arc;
 use freefall_data::{AppCheck, Lack};
 use freefall_protocol::NackScope;
 use freefall_stage::{Choices, Stage, Touch};
-use freefall_voice::Permission;
 use futures_util::FutureExt;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::watch;
@@ -40,12 +42,14 @@ use crate::tasks::Tasks;
 use crate::view::{Fix, Problem, Rehearsal, View};
 use crate::wait::{first_of, there};
 use crate::wish::Wish;
+use allowing::Asked;
 use live::Live;
 use patience::Patience;
 
 /// What there is to see before the app runs.
-pub fn first_view(places: &Places) -> View {
+pub fn first_view(version: &'static str, places: &Places) -> View {
     View {
+        version,
         settings: Arc::new(Settings::load(&settings_file(places))),
         tasks: Tasks::load(&tasks_file(places)).all(),
         ..View::default()
@@ -81,8 +85,11 @@ struct App {
     wants: Wants,
     /// Why nothing goes on until the user wants something again.
     broken: Option<Problem>,
+    /// Why Claude Code did not come when they wanted it.
+    trouble: Option<String>,
     /// They wanted to speak and macOS does not let the app hear them.
     deaf: bool,
+    asked: Option<Asked>,
     live: Live,
     /// They turned it on, and do not know yet whether it hears them.
     greets: bool,
@@ -125,15 +132,19 @@ enum Request {
 #[derive(PartialEq)]
 enum Errand {
     Providers,
+    Claude,
     Key,
     Download,
     /// What the user said, as this Mac understands it.
     Words,
     /// They are about to allow something.
     Permissions,
+    /// To show them where it lives.
+    Home,
     /// What Live lacks.
     Lacks,
     SignIn,
+    SpeechModel,
     /// A pause, and then what failed.
     Again,
     Updates,
@@ -184,7 +195,9 @@ impl App {
             errands: Errands::default(),
             wants: Wants::default(),
             broken: None,
+            trouble: None,
             deaf: false,
+            asked: None,
             live: Live::default(),
             greets: false,
             setback: None,
@@ -263,19 +276,18 @@ impl App {
             Wish::Insert => self.insert_card(),
             Wish::CloseCard => self.view.card = None,
             Wish::Change(change) => self.change(change),
-            Wish::TryVoice => self.read_aloud("Hi, I'm Freefall. Hold the talk keys and tell me what to do."),
             Wish::Key(name, key) => self.keep_key(name, key),
-            Wish::Allow(permission) => self.allow(permission),
+            Wish::Claude => self.bring_claude(),
+            Wish::Allow => self.allow(),
+            Wish::OpenSystemSettings => self.open_system_settings(),
             Wish::SeePermissions => self.look_at_permissions(),
             Wish::SeeModels => self.look_at_models(),
             Wish::Download(spec) => self.download(spec),
             Wish::CancelDownload => self.cancel_download(),
             Wish::Delete(spec) => self.delete(&spec),
-            Wish::Note { app, text } => self.note(|notes| notes.add(&app, &text).map(drop)),
-            Wish::ForgetNotes(app) => self.note(|notes| notes.remove(&app).map(drop)),
-            Wish::ForgetMemory => self.forget_memory(),
-            Wish::ForgetTasks => self.forget_tasks(),
+            Wish::Forget => self.forget(),
             Wish::TalkKeys(keys) => self.talk_keys = keys,
+            Wish::Icon(icon) => self.show_home(icon),
         }
     }
 
@@ -302,6 +314,7 @@ impl App {
         self.follow_voice();
         self.look_for_needs();
         self.look_for_updates();
+        self.hint();
         self.deliver();
     }
 
@@ -391,14 +404,6 @@ fn missing(lack: Lack) -> Problem {
     Problem {
         notice: Notice::new(&format!("Turn on {} for Freefall", lack.name()), lack.fix()),
         fix: Fix::Allow(lack),
-    }
-}
-
-fn permission(lack: Lack) -> Permission {
-    match lack {
-        Lack::Screen => Permission::Screen,
-        Lack::Accessibility => Permission::Accessibility,
-        Lack::Microphone => Permission::Microphone,
     }
 }
 
