@@ -17,11 +17,13 @@ use crate::{Ask, AskedFor, Asks, Confirm, Gate, Landing, Reply, Settings, Verdic
 /// ones find the patterns there. For a thread of its own, when the program
 /// starts.
 pub fn warm() {
-    judge(
+    for asked in [
         "ask me first\ndon't send it without asking me\nsend it",
-        "hello",
-        ["Message", "Delete"],
-    );
+        // They are asked about the Return.
+        "type hello to all\ntype a note to Ana",
+    ] {
+        judge(asked, "hello", ["Message", "Delete"]);
+    }
 }
 
 /// What the user `asked` for, in a field and with a button of these names.
@@ -99,6 +101,8 @@ mod tests {
             "escribe llego tarde y envíalo",
             "abre el correo",
             "pregúntame antes, no lo envíes",
+            "escribe hola a todos",
+            "escribe un correo a Ana diciendo que llego tarde",
         ] {
             judge(asked, "llego tarde", ["Mensaje", "Eliminar"]);
         }

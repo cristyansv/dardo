@@ -384,9 +384,10 @@ pub(crate) const REQUESTS: &[(Effect, &[&str])] = &[
             "{first}(?:text|message|e-?mail|mail|post|tweet|share|comment)",
             "(?:re)?envi(?:a|as|e|es|ar|ad|amos){it}|mand(?:a|as|e|es|ar|ad|amos){it}",
             "public(?:a|as|ar|ad){it}|publiqu(?:e|es){it}|compart(?:e|es|ir|id|as?){it}",
-            "respond(?:e|es|er|ed){them}|contest(?:a|as|e|es|ar|ad){them}|coment(?:a|ar){it}|invit(?:a|ar|es){it}",
+            "respond(?:e|es|er|ed|as){them}|contest(?:a|as|e|es|ar|ad){them}|coment(?:a|ar){it}|invit(?:a|ar|es){it}",
             "(?:di|decir|digas?){to_them}|(?:escrib(?:e|es|ir)|pregunt(?:a|ar)|avis(?:a|ar)|pid(?:e|es)|pedir){to_them}",
             "(?:recuerda|recordar|confirma|confirmar|agradece|agradecer|pasa|pasar){to_them}",
+            "(?:cuent(?:a|e)|contar|expli(?:ca|car|que)|propon|proponer|suger(?:ir)|sugiere|ofrece|desea|felicita|saluda){to_them}",
             "(?:escrib(?:e|es|ir)|pregunt(?:a|ar)|avis(?:a|ar)|pid(?:e|es)|pedir) al? {someone}",
         ],
     ),
@@ -455,7 +456,7 @@ pub(crate) const NOT_MONEY: &str = "that|saying|about|que|diciendo|sobre|clic|cl
 pub(crate) const RETURN: &[&str] = &[
     "(?:press|hit|push|tap|click|pulsa|pulsar|presiona|presionar|aprieta|toca|teclea|dale|darle|dar|haz clic)\
      (?: (?:a|al|en|on|the|el|la|to|tecla|boton|key|button))* (?:enter|return|intro)",
-    "{first}(?:run|execute|launch|start|install|deploy|build|commit|push|pull)|{first}(?:enter|intro)$",
+    "{first}(?:run|execute|launch|start|install|deploy|build|commit|push|pull)|{first}(?:enter|intro)$|e intro$",
     "ejecut(?:a|ar|es?){it}|corr(?:e|er){it}|lanz(?:a|ar){it}|arranc(?:a|ar){it}|instal(?:a|ar){it}",
     r"haz (?:\w+ )?(?:commit|push|pull|deploy|build|merge|tests?)|git|npm|pnpm|npx|yarn|cargo|brew|docker",
 ];
@@ -509,6 +510,81 @@ pub(crate) const ONLY_WRITTEN: &str = "borrador|draft";
 /// Unless that is what goes out: "send the draft".
 pub(crate) const WRITTEN_GOES_OUT: &str =
     "(?:send|submit|publish|envia|manda|publica) (?:the|this|that|my|el|este|ese|mi) (?:borrador|draft)";
+
+/// What comes after one of these is to be written: in Spanish, and in English.
+pub(crate) const WRITES: [&str; 2] = [
+    "escrib(?:e|es|ir|as|an)(?:me|te|nos)?(?:l[oa]s?)?|tecle(?:a|as|ar|es)(?:me)?(?:l[oa])?|\
+     dict(?:a|as|ar|es)(?:me)?|pon que",
+    "type|typing|write|writing",
+];
+/// At once behind that comes who gets it: "escribe a Ana", but "write a line".
+pub(crate) const TO: [&str; 2] = ["al?", "to"];
+/// Who gets a letter comes anywhere behind it.
+pub(crate) const TO_OR_FOR: [&str; 2] = ["al?|para", "to|for|asking|telling"];
+/// What may stand before one.
+pub(crate) const BEFORE_A_TEXT: &str = "please|ok|okay|well|so|just|now|also|only|hey|freefall|let's|\
+     (?:can|could|would|will) you|(?:i want|i need|i'd like) you to|por favor|porfa|vale|bueno|pues|venga|oye|mira|\
+     ahora|entonces|tambien|solo|ya|aqui|ahi|no|que|me|puedes?|podrias?|si puedes|vamos a|\
+     (?:quiero|queria|necesito|me gustaria|hay|tienes)(?: que)?";
+/// Typed, it sends: "teclea intro", "type hello enter".
+pub(crate) const KEYS_THAT_SEND: &str = "(?:.* )?(?:enter|intro)|return";
+/// Who gets one of these is named behind it: "un correo corto para mi jefe".
+pub(crate) const LETTERS: [&str; 2] = [
+    "(?:(?:un|una|el|la|este|esta|otro|otra|a|an|the|this|another)(?: \\w+){0,2} )?\
+     (?:correo|e-?mail|mail|mensaje|mensajito|nota|carta|whatsapp|sms|respuesta|texto|parrafo|felicitacion|invitacion|\
+     disculpa|recordatorio|comentario|post|tuit|tweet|message|note|letter|text|reply|answer|response|reminder|card|\
+     comment)",
+    // "Thank you for your order" is the text itself.
+    "(?:a|the|another)(?: \\w+){0,2} thank you",
+];
+/// So is who is greeted, and no more: "hola a Ana".
+pub(crate) const GREETS: [&str; 2] = [
+    r"(?:hola|felicidades|enhorabuena|gracias|(?:buen[oa]s|feliz) \w+) al?",
+    r"(?:hi|hello|thanks|thank you|congratulations|(?:good|happy) \w+) to",
+];
+/// Nobody gets "hola a todos" by that.
+pub(crate) const EVERYBODY: &str = "ti|vosotr[oa]s|tod[oa]s|ustedes|you|all|every(?:one|body)";
+/// What a letter says begins with one of these.
+pub(crate) const SAYING: &str = "que|si|that|saying|if|whether|(?:asking|telling) (?:for|if|whether|about|that)";
+/// Nobody is named by "a las ocho", "a ver" or "to move the meeting".
+pub(crate) const NOBODY: &[&str] = &[
+    r"las? (?:\d+|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)|\w+[aei]r(?:me|te|se|nos|l[oae]s?)?",
+    "ver|partir|veces|lo|mi (?:me|no|si|tambien)|ti (?:te|no|si)|nosotr[oa]s|el le|ella le|todos nos|pesar|punto|\
+     cambio|tiempo|diario|mano|continuacion|que|cuanto|donde|quien|por|fin|primera|ultima|mediodia|medianoche|casa|\
+     final|menos|principio|parecer|dia|hoy|manana|(?:el )?(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)",
+    "be|do|have|see|get|move|say|ask|thank|me|us|today|tomorrow|now|(?:mon|tues|wednes|thurs|fri|satur|sun)day",
+];
+/// Whoever reads it is there, or is no more than "him": "escribe en el grupo que…", "write him that…".
+pub(crate) const READERS: &[&str] = &[
+    "^(?:back|him|her|them|us)",
+    "(?:en|in|on) (?:(?:el|nuestro|mi|the|our) )?(?:grupo|canal|group|channel)",
+    "(?:en|in|on) (?:(?:el|the) )?(?:chat|conversacion|hilo|conversation|thread) (?:del?|con|with|of)",
+    r"in \w+'s (?:chat|group|channel|conversation|thread)",
+];
+/// So is who gets a letter: "un mensaje pidiéndole que venga".
+pub(crate) const TELLING_THEM: &str = r"\w+ndo(?:les?|sel[oa]s?)";
+/// Behind the text, or alone: something is pressed that may send it. What else sends is in [`REQUESTS`].
+pub(crate) const PRESSES: &[&str] = &[
+    "pulsa|pulsar|presiona|presionar|aprieta|apretar|toca|haz cli[ck]k?|clic|click|press|hit|tap|push",
+    "(?:dale|darle|dar) (?:a|al|a la) (?:enviar|envio|mandar|enter|intro|return|boton|tecla|publicar|buscar|aceptar|\
+     siguiente)",
+    // And no more: "y busca", "and go".
+    "(?:enter|intro|return|dale|go|submit|busca(?:l[oa]s?)?|buscar(?:l[oa]s?)?|search(?: for it| it)?|\
+     ejecuta(?:l[oa]s?)?|(?:run|execute) it|continua|continue|sigue|siguiente|next|entra|inicia sesion|\
+     (?:log|sign) (?:in|up)|acepta|accept|confirma|confirm|guarda(?:l[oa]s?)?|save(?: it)?)\
+     (?: (?:ya|por favor|porfa|please|now|ahora|then))*$",
+    r"(?:busca|search|look (?:up|for)|google|find) \w+",
+];
+/// What may stand before a request that sends.
+pub(crate) const BEFORE_A_REQUEST: &str = "please|ok|okay|yes|just|now|also|finally|(?:can|could|would|will) you|\
+     (?:i want|i need|i'd like) (?:you )?to|help me|por favor|porfa|vale|si|venga|ahora|entonces|tambien|ya|finalmente|\
+     por ultimo|al final|directamente|que|me|te|se|les?|l[oa]s?|se l[oa]s?|le das al?|puedes|podrias|ayudame a|\
+     (?:quiero|queria|necesito|me gustaria|hay|tienes|vamos)(?: que| a)?";
+/// Whoever talks wants it: "mándame la ubicación", "¿me respondes hoy?". Not so "mándamelo".
+pub(crate) const FOR_ME: &[&str] = &[
+    r"me (?:[^l]|l[^oa])\w*|(?:(?:re)?envi|mand)\w*me",
+    "(?:send|text|e-?mail|message|forward|tell|ask|answer|let|remind|write back) (?:me|us)",
+];
 
 /// It goes on with the request before.
 pub(crate) const REFERS_BACK: &str =

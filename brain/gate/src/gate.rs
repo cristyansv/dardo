@@ -12,7 +12,8 @@ use freefall_lines::{Command, Element, Hold};
 use futures_util::future::LocalBoxFuture;
 
 use crate::asked_for::AskedFor;
-use crate::fields::is_terminal;
+use crate::effect::Effect;
+use crate::fields::{is_terminal, is_terminal_app};
 use crate::harmless::is_harmless;
 use crate::keyboard::Keyboard;
 use crate::keys::{Held, MODIFIER_KEYS, reported_name};
@@ -21,6 +22,10 @@ use crate::rules::Rules;
 use crate::verdict::{Action, Verdict};
 use crate::words::names_a_password;
 use crate::{fast_path, floor, question, risk};
+
+/// Why what they dictated is not sent, for the model.
+const LEAVE_IT: &str = "they asked you to write it, not to send it: leave it in its field";
+const TYPE_IT: &str = "they asked you to write it, not to send it: type it without the line break at the end";
 
 /// Where a line lands, as far as the planner can tell before it runs.
 #[derive(Debug, Clone, Default)]
@@ -220,7 +225,9 @@ impl Gate {
     /// to the user when it must be, and remembered when the line runs.
     pub async fn finalize(&self, cmd: &Command, verdict: Verdict) -> Verdict {
         let (mut verdict, asked_for) = self.in_order(cmd, verdict);
-        self.user.decided(cmd, &verdict);
+        if !verdict.unasked {
+            self.user.decided(cmd, &verdict);
+        }
         let asks = verdict.action == Action::Confirm && self.settings.live;
         if asks {
             let question = self.question(cmd, &verdict);
@@ -242,7 +249,9 @@ impl Gate {
         if verdict.action != Action::Deny {
             self.keyboard.press(cmd);
             let (held, on) = (self.down(&BTreeSet::new()), verdict.target.as_deref());
-            self.keyboard.follow_typed(cmd, on, &held, asks || asked_for);
+            let asked = self.user.asked_for();
+            self.keyboard
+                .follow_typed(cmd, on, &held, asks || asked_for, asked.text());
         }
         verdict
     }
@@ -281,9 +290,13 @@ impl Gate {
             .or_stricter(self.keyboard.check_typed(cmd, &held, &self.rules))
             .or_stricter(answers)
             .or_stricter(withdrawn);
+        let asked = self.user.asked_for();
+        if verdict.action != Action::Deny && self.stays(cmd, &verdict, &held, &asked) {
+            let why = if cmd.typed().is_some() { TYPE_IT } else { LEAVE_IT };
+            return (verdict.unasked(why), false);
+        }
         let does = verdict.does.as_ref();
         if verdict.action == Action::Confirm {
-            let asked = self.user.asked_for();
             if let Some(why) = asked.objects(does) {
                 let reason = format!("{} ({why})", verdict.reason);
                 return (Verdict { reason, ..verdict }, false);
@@ -296,6 +309,22 @@ impl Gate {
             Asks::First | Asks::Announces => (verdict, false),
             Asks::Never => (self.rules.without_confirmations(cmd, verdict, &held), false),
         }
+    }
+
+    /// It would send what they only dictated. Who wants to be asked is asked about
+    /// that, too.
+    fn stays(&self, cmd: &Command, verdict: &Verdict, held: &Held, asked: &AskedFor) -> bool {
+        let (on, does) = (verdict.target.as_deref(), verdict.does.as_ref());
+        // Nobody knows what has the keys. That is no reason to ask, and one to leave
+        // a text where it is.
+        let is_unknown = self.settings.asks == Asks::Announces && on.is_none() && does.is_none();
+        let sends = does.is_some_and(|does| does.contains(&Effect::Sends)) || is_unknown && cmd.presses_return();
+        let is_command = match on {
+            Some(field) => is_terminal(field),
+            None => self.user.app().is_some_and(|app| is_terminal_app(&app)),
+        };
+        let asks = self.settings.asks == Asks::First;
+        sends && !is_command && !asks && self.keyboard.keeps_draft(cmd, on, held, asked.text())
     }
 
     /// Everything down now: by the lines planned before this one, by the lines

@@ -15,6 +15,7 @@ use freefall_text::tongue::Tongue;
 use freefall_text::unicode::without_marks;
 use regex::Regex;
 
+use crate::dictated::Text;
 use crate::effect::{Effect, Effects};
 use crate::linear::build;
 use crate::reading::normalize;
@@ -67,13 +68,13 @@ static TAKES_BACK: LazyLock<Regex> = LazyLock::new(|| whole(&format!("(?:{})", t
 static ONLY_WRITTEN: LazyLock<Regex> = LazyLock::new(|| word(&[tables::ONLY_WRITTEN]));
 static WRITTEN_GOES_OUT: LazyLock<Regex> = LazyLock::new(|| word(&[tables::WRITTEN_GOES_OUT]));
 
-fn pattern(pattern: &str) -> Regex {
+pub(crate) fn pattern(pattern: &str) -> Regex {
     let named = |text: String, (name, stands_for): &(&str, &str)| text.replace(name, stands_for);
     build(&NAMES.iter().fold(pattern.to_owned(), named))
 }
 
 /// Any of these, as words of their own.
-fn word(words: &[&str]) -> Regex {
+pub(crate) fn word(words: &[&str]) -> Regex {
     pattern(&format!(r"\b(?:{})\b", words.join("|")))
 }
 
@@ -106,6 +107,7 @@ struct Wants {
     /// Whatever waited when they said "no" or "wait" and named nothing.
     stopped: Effects,
     asks_first: bool,
+    text: Text,
 }
 
 impl AskedFor {
@@ -122,6 +124,7 @@ impl AskedFor {
             wants.extend(Wants::all());
             wants.refused.clear();
             wants.stopped.clear();
+            wants.text = Text::GoesOut;
         }
         wants.asks_first = asks_first(words);
         AskedFor {
@@ -141,6 +144,13 @@ impl AskedFor {
         }
     }
 
+    /// The same, and the line writes what they dictated: that sends nothing.
+    pub fn this_text() -> AskedFor {
+        let mut asked = AskedFor::this_line();
+        asked.wants.text = Text::Stays(String::new());
+        asked
+    }
+
     /// They went on, in these words.
     pub fn hears(&mut self, words: &str) {
         for line in plain(words).lines() {
@@ -153,10 +163,11 @@ impl AskedFor {
     /// They said this while it was done, and not to whoever does it: that can
     /// take back what they asked for, and is no request for more.
     pub fn overhears(&mut self, words: &str) {
-        let (before, by_return) = (self.wants.effects.clone(), self.wants.by_return);
+        let before = self.wants.clone();
         self.hears(words);
-        self.wants.effects.retain(|effect| before.contains(effect));
-        self.wants.by_return &= by_return;
+        self.wants.effects.retain(|effect| before.effects.contains(effect));
+        self.wants.by_return &= before.by_return;
+        self.wants.text = before.text;
     }
 
     /// `words`: what they said last, each time on a line of its own. It may be
@@ -188,6 +199,16 @@ impl AskedFor {
         self.is_theirs && !may_pay && (is_return && wants.by_return || does.is_subset(&wants.effects))
     }
 
+    /// What becomes of a text that they dictated.
+    pub(crate) fn text(&self) -> &Text {
+        match () {
+            // They are asked about that.
+            () if self.wants.asks_first => &Text::GoesOut,
+            () if self.is_theirs => &self.wants.text,
+            () => &Text::Unsaid,
+        }
+    }
+
     /// Whether a line that does all this waits for their yes, however they hear
     /// of the others. `None`: nobody knows what it does.
     pub(crate) fn waits_for(&self, does: Option<&Effects>) -> bool {
@@ -212,6 +233,7 @@ impl Wants {
         Wants {
             effects: [Sends, Deletes, SignsIn, Leaves, Closes].into(),
             by_return: true,
+            text: Text::GoesOut,
             ..Wants::default()
         }
     }
@@ -246,6 +268,9 @@ impl Wants {
 
     /// What they said not to do stays that way.
     fn take_wanted(&mut self) -> Wants {
+        if self.text == Text::GoesOut {
+            self.text = Text::Unsaid;
+        }
         Wants {
             effects: take(&mut self.effects),
             by_return: take(&mut self.by_return),
@@ -306,6 +331,13 @@ impl Wants {
         if nothing || is_no && wanted.is_nothing() && unwanted.is_nothing() {
             return self.refuse_all();
         }
+        self.text = match (Text::read(line), take(&mut self.text)) {
+            (Text::Unsaid, Text::Stays(beside)) => Text::Stays(format!("{beside} {line}")),
+            (Text::Unsaid, before) => before,
+            // A code goes in with its Return.
+            (Text::Stays(_), _) if wanted.effects.contains(&Effect::SignsIn) => Text::GoesOut,
+            (said, _) => said,
+        };
         // What sends may be a Return, and a Return what sends.
         if unwanted.effects.contains(&Effect::Sends) {
             unwanted.by_return = true;
@@ -492,7 +524,7 @@ impl Answer {
 }
 
 /// Small letters without accents.
-fn plain(words: &str) -> String {
+pub(crate) fn plain(words: &str) -> String {
     without_marks(&normalize(words)).replace('’', "'")
 }
 
@@ -646,6 +678,7 @@ mod tests {
             "dale a intro",
             "dale al enter",
             "escribe hola y pulsa la tecla intro",
+            "escribe hola e intro",
             "press return",
             "hit enter",
             "press the enter key",

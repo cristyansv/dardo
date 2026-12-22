@@ -135,6 +135,15 @@ pub fn no_field() -> Refusal {
     }
 }
 
+/// They asked for less than that, and hear nothing of it.
+pub fn unasked(line: &str, why: &str) -> Refusal {
+    Refusal {
+        why: format!("refused: {why}"),
+        advice: Some(format!("{line} did not run: {why}.")),
+        ends_turn: true,
+    }
+}
+
 /// How the model can go on after the client refused a line and posted
 /// nothing. `None`: it cannot, and the run stops.
 pub fn way_around(error: &str, mode: Mode) -> Option<&'static str> {

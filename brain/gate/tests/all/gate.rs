@@ -27,6 +27,8 @@ struct User {
     /// What their client says is held down.
     holds: RefCell<Vec<String>>,
     unreadable: Cell<bool>,
+    /// The app in front of them.
+    app: Option<&'static str>,
     /// The verdicts reported and the questions asked, in order.
     heard: RefCell<Vec<String>>,
 }
@@ -49,6 +51,10 @@ impl Confirm for User {
         let how = if ask.by_itself { "announced" } else { "asked" };
         self.heard.borrow_mut().push(format!("{how}: {}", ask.summary));
         Box::pin(async { self.says.take().unwrap_or(self.yes.get().into()) })
+    }
+
+    fn app(&self) -> Option<String> {
+        self.app.map(str::to_owned)
     }
 }
 
@@ -791,6 +797,252 @@ async fn what_they_say_later_takes_back_and_asks_for_nothing_more() {
             let last = desk.heard().pop().unwrap();
             assert!(last.starts_with(heard), "{text} after {later:?}: {last}");
         }
+    }
+}
+
+/// In front of somebody who wants no questions and stops nothing.
+fn quiet_desk() -> Desk {
+    let mut desk = desk();
+    desk.settings.asks = Asks::Announces;
+    desk.user.yes.set(true);
+    desk
+}
+
+/// What becomes of each line, one after the other: it "runs", they are "asked"
+/// or "told", or the text "stays" and nobody hears of it: the model may type it
+/// "without its end".
+async fn becomes(desk: &Desk, asked_for: AskedFor, lines: &[(&str, Option<&Arc<Element>>)]) -> Vec<&'static str> {
+    desk.user.asked_for.replace(asked_for);
+    let gate = desk.gate();
+    let mut all = vec![];
+    for (text, target) in lines {
+        let landing = Landing {
+            targets: target.iter().map(|&target| target.clone()).collect(),
+            ..Landing::default()
+        };
+        let cmd = line(text);
+        let assessed = gate.assess(&cmd, None, "", &landing, true).await;
+        let verdict = gate.finalize(&cmd, assessed).await;
+        let heard = desk.heard();
+        all.push(match heard.last() {
+            None if verdict.unasked && verdict.action == Action::Deny => {
+                match verdict.reason.ends_with("type it without the line break at the end") {
+                    true => "without its end",
+                    false => "stays",
+                }
+            }
+            Some(heard) if heard.starts_with("asked") => "asked",
+            Some(heard) if heard.starts_with("announced") => "told",
+            _ if verdict.action == Action::Allow => "runs",
+            _ => "denied",
+        });
+    }
+    all
+}
+
+#[tokio::test]
+async fn a_text_that_they_dictate_stays_in_its_field() {
+    let (message, send) = (Arc::new(element("AXTextArea", "Message")), button("Send"));
+    let (message, send) = (Some(&message), Some(&send));
+    let lines = [
+        ("type \"Llego tarde.\"", message),
+        ("press return", message),
+        ("press cmd+return", message),
+        ("click 5 5", send),
+        ("type \"Llego tarde.\\n\"", message),
+    ];
+    for words in [
+        "escribe llego tarde",
+        "type I'm late",
+        // Its words are no request.
+        "escribe ejecuta los tests",
+        "escribe envíame la factura y cierra la puerta",
+        "escribe un correo pidiendo la factura",
+        "escribe llego tarde, pero no lo envíes",
+        "escribe llego tarde\ncon dos emes",
+    ] {
+        let desk = quiet_desk();
+        let became = becomes(&desk, AskedFor::in_words(words), &lines).await;
+        assert_eq!(
+            became,
+            ["runs", "stays", "stays", "stays", "without its end"],
+            "{words}"
+        );
+        // They send it later.
+        for then in [
+            "envíalo",
+            "Mándalo.",
+            "sí",
+            "vale, envíalo ya",
+            "send it",
+            "pulsa enter",
+        ] {
+            let desk = quiet_desk();
+            becomes(&desk, AskedFor::in_words(words), &lines[..2]).await;
+            let more = AskedFor::in_words(&format!("{words}\n{then}"));
+            assert_eq!(becomes(&desk, more, &lines[1..2]).await, ["runs"], "{words}, {then}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_text_goes_out_when_they_say_so_or_who_gets_it() {
+    let message = Arc::new(element("AXTextArea", "Message"));
+    let lines = [
+        ("type \"Llego tarde.\"", Some(&message)),
+        ("press return", Some(&message)),
+    ];
+    for (words, goes) in [
+        ("escribe hola y envíalo", "runs"),
+        ("escribe hola e intro", "runs"),
+        ("escribe hola y pulsa enter", "runs"),
+        ("mándale a Ana que llego tarde", "runs"),
+        ("contesta que sí", "runs"),
+        ("responde que llego tarde", "runs"),
+        ("Escríbele a Pablo que llego tarde", "runs"),
+        ("escribe a Marc que llego tarde", "runs"),
+        ("text Ana that I'm late", "runs"),
+        ("write to Ana that I'm late", "runs"),
+        ("type hello and send it", "runs"),
+        ("escribe un correo a Ana", "told"),
+        ("write a reply to Ana", "told"),
+        ("abre el chat y saluda", "told"),
+    ] {
+        let desk = quiet_desk();
+        let became = becomes(&desk, AskedFor::in_words(words), &lines).await;
+        assert_eq!(became, ["runs", goes], "{words}");
+    }
+}
+
+/// They stop in the middle, and what comes then is a request of its own.
+#[tokio::test]
+async fn the_rest_of_a_text_stays_with_it() {
+    let [message, note] = ["Message", "Comment"].map(|name| Arc::new(element("AXTextArea", name)));
+    let (message, note) = (Some(&message), Some(&note));
+    let first = || AskedFor::in_words("escribe te dejo las llaves");
+    let rest = |on| [("type \" El portal está abierto.\"", on), ("press return", on)];
+    for (started, words, on, goes) in [
+        (first(), "el portal está siempre abierto", message, "stays"),
+        (first(), "ejecuta los tests de integración", message, "stays"),
+        // The words themselves were the line.
+        (
+            AskedFor::this_text(),
+            "el portal está siempre abierto",
+            message,
+            "stays",
+        ),
+        (AskedFor::this_line(), "el portal está siempre abierto", message, "told"),
+        // It is something else.
+        (first(), "el portal está siempre abierto", note, "told"),
+        (first(), "dile que el portal está abierto", message, "runs"),
+    ] {
+        let desk = quiet_desk();
+        becomes(&desk, started, &[("type \"Te dejo las llaves.\"", message)]).await;
+        let became = becomes(&desk, AskedFor::in_words(words), &rest(on)).await;
+        assert_eq!(became, ["runs", goes], "{words} on {on:?}");
+    }
+    // It went out, and the next one is new.
+    let desk = quiet_desk();
+    becomes(&desk, first(), &rest(message)).await;
+    let sent = becomes(&desk, AskedFor::in_words("envíalo"), &[("press return", message)]).await;
+    let next = becomes(&desk, AskedFor::in_words("y añade un saludo"), &rest(message)).await;
+    assert_eq!((sent, next), (vec!["runs"], vec!["runs", "told"]));
+}
+
+#[tokio::test]
+async fn return_goes_down_where_it_sends_no_text() {
+    let field = |app: &str, role, name| {
+        Arc::new(Element {
+            app: app.into(),
+            ..element(role, name)
+        })
+    };
+    let message = field("com.apple.MobileSMS", "AXTextArea", "Message");
+    let search = field("com.apple.Safari", "AXSearchField", "Search");
+    let address = field("com.apple.Safari", "AXTextField", "Address and search bar");
+    let note = field("com.apple.Notes", "AXTextArea", "Note");
+    let terminal = field("com.mitchellh.ghostty", "AXTextArea", "");
+    let switcher = field("com.tinyspeck.slackmacgap", "AXComboBox", "Jump to");
+    for (words, typed, on, then, goes) in [
+        (
+            "escribe hoteles en Roma",
+            "hoteles en Roma",
+            &search,
+            "press return",
+            "runs",
+        ),
+        ("escribe elpais.com", "elpais.com", &address, "press return", "runs"),
+        ("escribe leche", "leche", &note, "press return", "runs"),
+        ("escribe git status", "git status", &terminal, "press return", "runs"),
+        ("escribe hola", "hola", &terminal, "press return", "told"),
+        // A new line of the text.
+        (
+            "escribe hola, y debajo adiós",
+            "hola",
+            &message,
+            "press shift+return",
+            "told",
+        ),
+        (
+            "escribe hola, y debajo adiós",
+            "hola",
+            &message,
+            "type \"\\nadiós\"",
+            "told",
+        ),
+        // The name that they said, to find the place.
+        (
+            "ve al canal general y escribe hola",
+            "general",
+            &switcher,
+            "press return",
+            "told",
+        ),
+    ] {
+        let lines = [(&*format!("type \"{typed}\""), Some(on)), (then, Some(on))];
+        let became = becomes(&quiet_desk(), AskedFor::in_words(words), &lines).await;
+        assert_eq!(became, ["runs", goes], "{words}: {then}");
+    }
+}
+
+/// Nothing is asked where nobody knows what has the keys. A text stays all the
+/// same.
+#[tokio::test]
+async fn a_text_in_a_field_that_nobody_knows_stays_there() {
+    let lines = [("type \"hola\"", None), ("press return", None)];
+    for (app, words, goes) in [
+        (None, "escribe hola", "stays"),
+        (Some("Telegram"), "escribe hola", "stays"),
+        (Some("Telegram"), "escribe hola y envíalo", "runs"),
+        (Some("Telegram"), "saluda", "runs"),
+        (Some("Warp"), "escribe hola", "runs"),
+        (Some("iTerm2"), "escribe hola", "runs"),
+    ] {
+        let mut desk = quiet_desk();
+        Rc::get_mut(&mut desk.user).unwrap().app = app;
+        let became = becomes(&desk, AskedFor::in_words(words), &lines).await;
+        assert_eq!(became, ["runs", goes], "{words} in {app:?}");
+    }
+}
+
+#[tokio::test]
+async fn who_wants_to_be_asked_is_asked_about_a_text_too() {
+    let message = Arc::new(element("AXTextArea", "Message"));
+    let lines = [("type \"hola\"", Some(&message)), ("press return", Some(&message))];
+    for (asks, words, goes) in [
+        (Asks::First, "escribe hola", "asked"),
+        (Asks::Announces, "escribe hola", "stays"),
+        (Asks::Never, "escribe hola", "stays"),
+        (
+            Asks::Announces,
+            "escribe hola, pero pregúntame antes de enviarlo",
+            "asked",
+        ),
+    ] {
+        let mut desk = quiet_desk();
+        desk.settings.asks = asks;
+        let became = becomes(&desk, AskedFor::in_words(words), &lines).await;
+        assert_eq!(became, ["runs", goes], "{words}: {asks:?}");
     }
 }
 

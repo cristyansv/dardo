@@ -49,6 +49,9 @@ pub struct Verdict {
     pub does: Option<Effects>,
     /// What they said to the question, when it was neither a yes nor a no.
     pub instead: Option<String>,
+    /// Of one that is denied: they asked for less than that. Only the model hears
+    /// of it, and goes on without it.
+    pub unasked: bool,
 }
 
 impl Verdict {
@@ -63,6 +66,7 @@ impl Verdict {
             target: None,
             does: None,
             instead: None,
+            unasked: false,
         }
     }
 
@@ -82,6 +86,16 @@ impl Verdict {
     pub(crate) fn doing(self, does: impl IntoIterator<Item = Effect>) -> Verdict {
         Verdict {
             does: Some(does.into_iter().collect()),
+            ..self
+        }
+    }
+
+    /// It does not run, and nobody is asked. `why`: for the model.
+    pub(crate) fn unasked(self, why: &str) -> Verdict {
+        Verdict {
+            action: Action::Deny,
+            reason: why.into(),
+            unasked: true,
             ..self
         }
     }

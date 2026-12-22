@@ -817,6 +817,47 @@ mod tests {
         }
     }
 
+    fn who_wants_no_questions() -> Value {
+        json!({"mode": "drive", "confirmations": false, "capabilities": ["ax.focus", "countdown"]})
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_somebody_dictates_is_sent_when_they_say_so() {
+        let (world, live) = world(who_wants_no_questions(), judged_by_words());
+        world.app.focused.replace(Some(named("AXTextArea", "Message")));
+        let desk = desk(&world, &live).await;
+        let typed = desk.order("Escribe te dejo las llaves.").unwrap().run.await;
+        assert!(matches!(typed, Ordered::Done(_)), "{typed:?}");
+        let act = async |line: &str| desk.take_turn().unwrap().act(line).await.unwrap().to_string();
+        // They went on, and it came as a request of its own.
+        desk.tell(heard("El portal está siempre abierto.", false));
+        assert!(act("type \" El portal está siempre abierto.\"").await.ends_with("(ok)"));
+        let left = act("press return").await;
+        assert!(left.contains("not to send it"), "{left}");
+        desk.tell(heard("Envíalo.", true));
+        assert!(act("press return").await.ends_with("(ok)"));
+        assert_eq!(world.app.lines().len(), 3);
+        assert_eq!(world.app.values("confirm.request", "summary"), [""; 0]);
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_job_leaves_what_they_dictated_in_its_field() {
+        let sends = "type \"Llego tarde.\"\npress return\ndone \"sent\"\n";
+        let lines = ScriptedModel::new([sends, "done \"written, not sent\"\n"]);
+        let world = World::with(who_wants_no_questions(), lines, judged_by_words());
+        world.app.focused.replace(Some(named("AXTextArea", "Message")));
+        let live = world.session.live.clone();
+        let desk = desk(&world, &live).await;
+        desk.tell(heard("escribe llego tarde", false));
+        let job = desk.delegate("put into the chat that he is late").unwrap();
+        assert_eq!(job.ended.await, "done: written, not sent");
+        assert_eq!(
+            world.app.lines(),
+            ["type \"Llego tarde.\"", "done \"written, not sent\""]
+        );
+        assert_eq!(world.app.values("confirm.request", "summary"), [""; 0]);
+    }
+
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn they_are_asked_in_their_language_and_about_the_app_in_front() {
         let (world, live) = world(json!({"mode": "drive"}), judged_by_words());

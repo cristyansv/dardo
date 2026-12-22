@@ -297,6 +297,16 @@ pub(crate) fn is_terminal(element: &Element) -> bool {
     is_app || around.into_iter().any(|name| NAMES.is_match(&name.replace('_', " ")))
 }
 
+/// By the name that it shows: "Warp", "iTerm2".
+pub(crate) fn is_terminal_app(name: &str) -> bool {
+    let program = |id: &&str| {
+        id.rsplit('.')
+            .next()
+            .is_some_and(|program| program.starts_with(&lower(name)))
+    };
+    !name.is_empty() && TERMINAL_APPS.iter().any(program)
+}
+
 /// What a Return does there depends on what was typed.
 pub(crate) fn takes_requests(element: &Element) -> bool {
     element.app().is_some_and(|app| lower(app) == SIRI_APP)

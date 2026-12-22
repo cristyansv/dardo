@@ -104,6 +104,7 @@ impl Runner {
             if verdict.action == Action::Deny {
                 return Err(match verdict.instead {
                     Some(words) => undone(Miss::Answered(words)),
+                    None if verdict.unasked => undone(Miss::Refused(refusal::unasked(&cmd.written, &verdict.reason))),
                     None => Miss::Denied(verdict.reason),
                 });
             }
