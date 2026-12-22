@@ -1021,7 +1021,11 @@ fn text_goes_into_the_field_clicked_last_until_the_caret_may_be_elsewhere() {
         let notes = only_notes(Mode::Background);
         assert!(world.act(click(INSIDE), &notes).is_ok());
         assert!(world.run(line, &notes).is_ok(), "case {case}");
-        world.sent.sent();
+        let types = |(input, _): &(Input, To)| matches!(input, Input::Text(_));
+        assert!(
+            !world.sent.sent().iter().any(types),
+            "case {case}: it goes there itself"
+        );
         assert!(world.act(text("hi"), &notes).is_ok());
         let field: Handle = field;
         assert_eq!(field.value().unwrap().ends_with("hi"), stays, "case {case}");
