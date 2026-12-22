@@ -53,6 +53,8 @@ pub struct Choices {
     pub speed: Speed,
     /// Of an answer, and of all that the companion says and asks.
     pub text_size: TextSize,
+    /// The app reads its answers aloud, and VoiceOver need not.
+    pub speaks: bool,
     /// The pictures that the model gets have the drawings.
     pub drawings_seen: bool,
     /// They have the companion too.
@@ -66,6 +68,7 @@ impl Default for Choices {
             follows_pointer: true,
             speed: Speed::Normal,
             text_size: TextSize::Standard,
+            speaks: false,
             drawings_seen: true,
             companion_seen: false,
         }
