@@ -5,11 +5,14 @@ use freefall_app::Update;
 /// Of all of the program: its one number.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Where there is room for one thing: this version, unless there is a newer
-/// one.
+/// All in one: this version, and that it is the last one, or else the newer
+/// one. That nobody could look is not worth a word here.
 pub fn in_short(update: Option<&Update>) -> String {
-    let newer = update.filter(|update| update.release().is_some());
-    newer.map_or_else(|| VERSION.into(), |newer| news(Some(newer)))
+    match update {
+        None | Some(Update::NoAnswer) => VERSION.into(),
+        Some(Update::UpToDate) => format!("{VERSION} · {}", news(update)),
+        Some(Update::Coming(_) | Update::Out(_)) => news(update),
+    }
 }
 
 /// To go on after the version. Nothing until somebody has looked.
@@ -31,9 +34,10 @@ mod tests {
     #[test]
     fn in_short_it_is_this_one_until_there_is_a_newer_one() {
         assert_eq!(VERSION.split('.').count(), 3);
-        for nothing_newer in [None, Some(Update::UpToDate), Some(Update::NoAnswer)] {
-            assert_eq!(in_short(nothing_newer.as_ref()), VERSION);
+        for nobody_knows in [None, Some(Update::NoAnswer)] {
+            assert_eq!(in_short(nobody_knows.as_ref()), VERSION);
         }
+        assert_eq!(in_short(Some(&Update::UpToDate)), format!("{VERSION} · Up to date"));
         assert_eq!(in_short(Some(&Update::Coming(release()))), "Updating to 9.0.1");
         assert_eq!(in_short(Some(&Update::Out(release()))), "9.0.1 is out");
     }
