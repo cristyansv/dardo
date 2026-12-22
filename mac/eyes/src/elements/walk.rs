@@ -78,6 +78,7 @@ pub(super) fn walk(app: &Handle, picture: Mapping, most: usize, mut budget: Budg
         let children = children.and_then(Attribute::elements).unwrap_or_default();
         if !children.is_empty() && !facts.takes_text() {
             let inside = inside(&element, &facts, &around);
+            let children = shown(&element, &facts).unwrap_or(children);
             left.extend(children.into_iter().rev().map(|element| Step {
                 element,
                 around: inside.clone(),
@@ -89,6 +90,18 @@ pub(super) fn walk(app: &Handle, picture: Mapping, most: usize, mut budget: Budg
         }
     }
     (rows, false)
+}
+
+/// Of a list its header and the rows that show: a thousand notes take longer
+/// than anybody waits. `None`: it does not say, or is no list.
+fn shown(list: &Handle, facts: &Facts) -> Option<Vec<Handle>> {
+    if !matches!(facts.role.as_str(), "AXTable" | "AXOutline") {
+        return None;
+    }
+    let mut read = list.read(&["AXHeader", "AXVisibleRows"]).into_iter();
+    let header = read.next()?.and_then(Attribute::element);
+    let rows = read.next()??.elements().filter(|rows| !rows.is_empty())?;
+    Some(header.into_iter().chain(rows).collect())
 }
 
 fn inside(container: &Handle, facts: &Facts, around: &Rc<Around>) -> Rc<Around> {

@@ -447,6 +447,30 @@ mod tests {
     }
 
     #[test]
+    fn of_a_long_list_only_the_rows_that_show_are_looked_at() {
+        let rows: Vec<_> = (0..400)
+            .map(|n| FakeElement::new("AXRow").around(&[text(&format!("note {n}"), f64::from(n))]))
+            .collect();
+        let shown = rows[100..103].iter().map(|row| row.clone() as Handle).collect();
+        let header = FakeElement::new("AXGroup").around(&[button("Sort by name", 0.0, 90.0)]);
+        let list = |rows| {
+            let list = FakeElement::new("AXTable").around(rows);
+            list.with("AXHeader", Attribute::Element(header.clone()))
+        };
+        let table = read(&app(&[window(&[
+            list(&rows).with("AXVisibleRows", Attribute::Elements(shown))
+        ])]));
+        assert_eq!(names(&table), ["Sort by name", "note 100", "note 101", "note 102"]);
+        assert_eq!(rows.iter().filter(|row| row.reads() > 0).count(), 3);
+        let table = read(&app(&[window(&[list(&rows[..2])])]));
+        assert_eq!(
+            names(&table),
+            ["note 0", "note 1"],
+            "a list that does not say what shows"
+        );
+    }
+
+    #[test]
     fn the_focus_goes_by_a_name_and_the_dialog_around_it() {
         let told = |focused: &Arc<FakeElement>| {
             let app = FakeElement::new("AXApplication").titled("Mail");
