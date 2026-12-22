@@ -195,6 +195,9 @@ impl App {
     ) -> App {
         let mut view = seen.borrow().clone();
         view.speech = ports.brains.speech_models();
+        // They were told before this start: once is enough.
+        let checked = AppCheck::load(&ports.env.home());
+        let some_apps_only = checked.is_some_and(|(check, _)| check.some_apps_only);
         let mut app = App {
             mind: Mind::new(ports.brains.clone(), ports.env.clone()),
             show: Show::new(stage, touches, ports.mac.desk()),
@@ -213,7 +216,7 @@ impl App {
             broken: None,
             trouble: None,
             deaf: false,
-            some_apps_only: false,
+            some_apps_only,
             asked: None,
             live: Live::default(),
             greets: false,
@@ -428,7 +431,7 @@ fn missing(lack: Lack) -> Problem {
 fn some_apps_only() -> Problem {
     Problem {
         notice: Notice::new("Freefall may use only the apps you chose", SOME_APPS_ONLY),
-        fix: Fix::Again,
+        fix: Fix::OpenSettings,
     }
 }
 

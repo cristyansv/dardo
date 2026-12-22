@@ -57,11 +57,9 @@ impl Lack {
 
 /// Since macOS 27.3 the user can allow the app a few apps in place of the whole
 /// Mac: what does not work then, and the two ways out.
-pub const SOME_APPS_ONLY: &str = "macOS lets Freefall use only the apps you chose. What it types and clicks may not \
-                                  arrive, even in those, and it cannot read any other app. In System Settings > \
-                                  Privacy & Security > System & App Protection Override, allow Freefall the whole Mac \
-                                  (Override System Protections). Or turn on Background in Freefall's menu to work in an \
-                                  app you chose: then it types and clicks in that app alone.";
+pub const SOME_APPS_ONLY: &str = "macOS lets Freefall use only the apps you chose, and what it types may get lost. \
+                                  Allow it the whole Mac in System Settings > Privacy & Security > System & App \
+                                  Protection Override, or turn on Background in the menu to work in one of those apps.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppCheck {

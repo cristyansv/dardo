@@ -476,7 +476,11 @@ async fn it_says_when_macos_allows_only_some_apps_and_goes_on() {
     world.lack(Permission::Accessibility, Access::SomeApps);
     world.wish(Wish::SeePermissions).await;
     let view = world.view();
-    assert_eq!(view.problem.unwrap().notice.full, SOME_APPS_ONLY);
+    let problem = view.problem.unwrap();
+    assert_eq!(
+        (&*problem.notice.full, problem.fix),
+        (SOME_APPS_ONLY, Fix::OpenSettings)
+    );
     assert_eq!(world.scene().bubble.as_deref(), Some(SOME_APPS_ONLY));
     assert!(
         view.lacks.is_empty() && view.doing.is_some(),
@@ -492,6 +496,46 @@ async fn it_says_when_macos_allows_only_some_apps_and_goes_on() {
     world.lack(Permission::Accessibility, Access::Allowed);
     world.wish(Wish::Again).await;
     assert_eq!(world.view().problem, None, "the other one");
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn its_button_leads_to_the_apps_they_chose_and_it_sees_when_they_choose_all() {
+    let world = World::ready().await;
+    world.wish(Wish::OpenSystemSettings).await;
+    assert!(world.mac.opened.borrow().is_empty(), "nothing is to change there");
+    world.lack(Permission::Accessibility, Access::SomeApps);
+    world.wish(Wish::SeePermissions).await;
+    world.wish(Wish::OpenSystemSettings).await;
+    assert_eq!(*world.mac.opened.borrow(), [Permission::Accessibility]);
+    sleep(Duration::from_secs(60)).await;
+    assert!(world.view().problem.is_some());
+    world.lack(Permission::Accessibility, Access::Allowed);
+    sleep(Duration::from_secs(2)).await;
+    assert_eq!(world.view().problem, None);
+}
+
+/// An update starts it again, several times a week.
+#[tokio::test(flavor = "local")]
+async fn that_some_apps_are_not_all_is_said_once_and_not_at_each_start() {
+    let mut world = World::new();
+    let told = AppCheck {
+        app: "/Applications/Freefall.app".into(),
+        lacks: [].into(),
+        some_apps_only: true,
+        shortcut_problem: None,
+        model: GEMINI.into(),
+        missing_key: None,
+    };
+    told.save(&world.env.home()).unwrap();
+    world.lack(Permission::Accessibility, Access::SomeApps);
+    world.start();
+    world.until(|view| view.doing.is_some()).await;
+    assert_eq!(
+        world.view().problem.unwrap().notice.full,
+        SOME_APPS_ONLY,
+        "the menu says it"
+    );
+    assert_ne!(world.scene().bubble.as_deref(), Some(SOME_APPS_ONLY));
 }
 
 #[tokio::test(flavor = "local")]
