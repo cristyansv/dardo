@@ -14,7 +14,7 @@ use freefall_protocol::brain::{
 };
 use freefall_protocol::{NackScope, Say};
 use freefall_system::testing::{FakeDesk, FakeElement};
-use freefall_system::{Attribute, Display, Point, Process};
+use freefall_system::{Attribute, Display, Handle, Point, Process};
 use serde_json::{Value, json};
 use tokio::task::yield_now;
 use tokio::time::timeout;
@@ -183,6 +183,38 @@ impl World {
         self.says(ev::COMMANDS, json!({"cmds": lines}));
     }
 
+    fn task(&self, id: u64, state: &str) {
+        self.says(
+            ev::TASK_UPDATED,
+            json!({"task_id": id, "state": state, "title": "tidy up"}),
+        );
+    }
+
+    /// As Live does it: each of its replies acts for itself, and then the brain
+    /// rests.
+    async fn reply(&mut self, line: &str) {
+        self.knows(Label::Working).await;
+        self.line("c_1", line);
+        assert!(self.result().await.ok, "{line}");
+        self.knows(Label::Listening).await;
+    }
+
+    async fn knows(&self, label: Label) {
+        self.label(label);
+        while self.session.label.get() != label {
+            yield_now().await;
+        }
+    }
+
+    /// Who gets the keys of a line that does not say it.
+    async fn gets_keys(&mut self) -> To {
+        self.sent.sent();
+        self.reply("press cmd+z").await;
+        let sent = self.sent.sent();
+        assert!(sent.iter().all(|(_, to)| *to == sent[0].1), "{sent:?}");
+        sent[0].1
+    }
+
     fn shows(&self, jpeg: &[u8]) {
         let picture = Mapping {
             width: 200,
@@ -221,6 +253,19 @@ impl World {
             );
         self.desk.describe(EDITOR, app);
         save
+    }
+
+    /// An editor with this field, at pixel 10. It does not say whether the
+    /// caret is in it.
+    fn describe_field(&self, field: Arc<FakeElement>) -> Handle {
+        let field = field.of(EDITOR).holding("").writing();
+        let field = field.placed(Rect::new(20.0, 20.0, 40.0, 20.0));
+        let element = |role| FakeElement::new(role).of(EDITOR).placed(SCREEN);
+        let window = element("AXWindow").around(std::slice::from_ref(&field));
+        let app = element("AXApplication").around(std::slice::from_ref(&window));
+        let windows = Attribute::Elements(vec![window]);
+        self.desk.describe(EDITOR, app.with("AXWindows", windows));
+        field
     }
 }
 
@@ -708,6 +753,86 @@ async fn the_app_hears_where_the_agent_looks_and_where_it_would_act() {
     assert_eq!(told!(world, Told::GivesUp(why) => why), None);
     let (area, time) = told!(world, Told::Looked(InkShape::Rect, area, time) => (area, time));
     assert_eq!((area, time.as_millis()), (Rect::new(21.0, 41.0, 60.0, 80.0), 1200));
+}
+
+/// The user goes on in another app while it works in the editor behind.
+#[tokio::test(flavor = "local")]
+async fn the_lines_of_a_task_go_on_from_each_other_and_from_no_others() {
+    let mut world = World::new(|settings| settings.mode = Mode::Background);
+    for (app, field) in [(EDITOR, "Note"), (CHAT, "Message")] {
+        let element = |role| FakeElement::new(role).of(app);
+        let caret = Attribute::Element(element("AXTextArea").titled(field));
+        world
+            .desk
+            .describe(app, element("AXApplication").with("AXFocusedUIElement", caret));
+    }
+    world.desk.open_window(2, CHAT, Rect::new(200.0, 0.0, 200.0, 200.0));
+    world.seen().await;
+    world.task(1, "active");
+    world.reply("click 10 10").await;
+    world.desk.bring_forward(CHAT);
+    // News of it, one for later, and one that was closed.
+    for (id, state) in [(1, "active"), (2, "queued"), (3, "done")] {
+        world.task(id, state);
+    }
+    world.says(ev::LIVE_ACTIVITY, json!({"who": "agent", "active": false}));
+    assert_eq!(world.gets_keys().await, To::Process(EDITOR));
+    world.task(1, "done");
+    // The brain judges the next line by what it hears of the caret.
+    world
+        .state(|state| state.ax_focus.as_ref().is_some_and(|focus| focus.title == "Message"))
+        .await;
+    assert_eq!(world.gets_keys().await, To::Process(CHAT));
+    // Another program that acts line by line begins no task.
+    world.reply("click 10 10").await;
+    assert_eq!(world.gets_keys().await, To::Process(EDITOR));
+    world.task(4, "active");
+    assert_eq!(world.gets_keys().await, To::Process(CHAT));
+}
+
+#[tokio::test(flavor = "local")]
+async fn what_live_does_goes_on_until_they_say_something_new() {
+    let mut world = World::new(|settings| settings.mode = Mode::Background);
+    let field = world.describe_field(FakeElement::new("AXTextField"));
+    world
+        .workspace
+        .knows("editor", Place::App("/Applications/Editor.app".into()));
+    world.workspace.opens_in(EDITOR, "Editor");
+    world.seen().await;
+    world.desk.bring_forward(CHAT);
+    let hears = |world: &World, activity: &[Value]| {
+        activity.iter().for_each(|it| world.says(ev::LIVE_ACTIVITY, it.clone()));
+    };
+    let talks = [true, false].map(|active| json!({"who": "user", "active": active}));
+    world.reply("open \"Editor\"").await;
+    assert_eq!(world.gets_keys().await, To::Process(EDITOR));
+    world.reply("click 10 10").await;
+    world.reply("type \"Dear \"").await;
+    // It asked for the name, and they say it.
+    hears(&world, &talks);
+    world.reply("type \"Ana\"").await;
+    // They cut it off.
+    hears(&world, &[json!({"who": "agent", "active": false, "interrupted": true})]);
+    hears(&world, &talks);
+    world.reply("type \" Maria\"").await;
+    assert_eq!(field.value().as_deref(), Some("Dear Ana Maria"));
+    hears(&world, &[json!({"who": "agent", "active": false})]);
+    hears(&world, &talks);
+    assert_eq!(world.gets_keys().await, To::Process(CHAT));
+}
+
+#[tokio::test(flavor = "local")]
+async fn an_answer_is_inserted_where_the_user_is_writing() {
+    let mut world = World::new(|settings| settings.mode = Mode::Background);
+    world.seen().await;
+    world.reply("click 10 10").await;
+    world.desk.bring_forward(CHAT);
+    world.session.insert("Dear Ana".into());
+    assert_eq!(world.gets_keys().await, To::Process(CHAT));
+    world.reply("click 10 10").await;
+    world.knows(Label::Working).await;
+    world.session.insert("Dear Ana".into());
+    assert_eq!(world.gets_keys().await, To::Process(EDITOR), "it is refused");
 }
 
 #[tokio::test(flavor = "local")]

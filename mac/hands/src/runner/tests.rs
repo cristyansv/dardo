@@ -515,12 +515,13 @@ fn stops_at(answer: usize, element: &Arc<FakeElement>, brake: Brake) -> Arc<Once
 
 #[test]
 fn after_a_stop_an_app_is_told_to_do_nothing() {
+    type Make = fn() -> Arc<FakeElement>;
     type Lines<'a> = &'a dyn Fn(&Arc<FakeElement>) -> Vec<Order>;
     let (behind, notes) = (everywhere(Mode::Background), only_notes(Mode::Background));
     let named = |element: &Arc<FakeElement>, deed| vec![using(use_of(element, deed))];
     let press = |keys: &[Key]| Order::Act(Action::Press(keys.to_vec()));
     let form = || field().doing(&["AXConfirm"]);
-    let cases: [(fn() -> Arc<FakeElement>, Lines, &Scope); 8] = [
+    let cases: [(Make, Lines, &Scope); 8] = [
         (button, &|button| named(button, Deed::Press), &notes),
         (button, &|_| vec![Order::Act(click(INSIDE))], &behind),
         (field, &|field| named(field, Deed::Focus), &notes),
@@ -638,8 +639,13 @@ fn a_field_of_one_app_takes_no_text_for_another() {
     assert_eq!(field.value().as_deref(), Some(""));
 }
 
-/// The app does not say that the field has the caret, as with a page that draws
-/// itself.
+/// A page that draws itself. An app whose caret is there names no field that
+/// has it.
+fn canvas() -> Arc<FakeElement> {
+    let canvas = FakeElement::new("AXGroup").of(NOTES);
+    canvas.placed(Rect::new(300.0, 200.0, 150.0, 150.0))
+}
+
 #[test]
 fn text_goes_into_the_field_clicked_last_until_the_caret_may_be_elsewhere() {
     let at = Point::new(400.0, 300.0);
@@ -662,8 +668,8 @@ fn text_goes_into_the_field_clicked_last_until_the_caret_may_be_elsewhere() {
         let mut world = world();
         world.mac.knows("notes", Place::App("/Applications/Notes.app".into()));
         world.mac.opens_in(NOTES, "Notes");
-        let (field, page) = (field(), FakeElement::new("AXGroup").of(NOTES));
-        world.show(&[field.clone(), page.placed(Rect::new(300.0, 200.0, 150.0, 150.0))]);
+        let field = field();
+        world.show(&[field.clone(), canvas()]);
         let notes = only_notes(Mode::Background);
         assert!(world.act(click(INSIDE), &notes).is_ok());
         assert!(world.run(line, &notes).is_ok(), "case {case}");
@@ -674,6 +680,26 @@ fn text_goes_into_the_field_clicked_last_until_the_caret_may_be_elsewhere() {
         let keys = [(Input::Text("hi".into()), To::Process(NOTES))];
         assert_eq!(world.sent.sent() == keys, !stays, "case {case}");
     }
+}
+
+#[test]
+fn what_does_not_go_on_from_before_is_for_the_app_in_front() {
+    let mut world = world();
+    let behind = everywhere(Mode::Background);
+    let field = field();
+    world.show(&[field.clone(), canvas()]);
+    assert!(world.act(click(INSIDE), &behind).is_ok());
+    world.runner.let_go();
+    assert!(world.act(text("Dear "), &behind).is_ok());
+    world.runner.forget();
+    assert!(world.act(text("Ana"), &behind).is_ok());
+    let field: Handle = field;
+    assert_eq!(field.value().as_deref(), Some("Dear "), "a rest forgets nothing");
+    assert_eq!(world.sent.sent(), [(Input::Text("Ana".into()), To::Process(NOTES))]);
+    world.desk.bring_forward(CHAT);
+    world.runner.forget();
+    assert!(world.act(Action::Press(vec!["cmd", "z"]), &behind).is_ok());
+    assert_eq!(world.keys(), [("cmd", To::Process(CHAT)), ("z", To::Process(CHAT))]);
 }
 
 #[test]

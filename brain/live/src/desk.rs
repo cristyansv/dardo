@@ -33,6 +33,11 @@ pub enum News {
 pub trait Desk {
     fn tell(&self, news: News);
 
+    /// The user begins to say something new: nothing is under way that it could
+    /// be about, and nothing was asked. Its lines do not go on from the ones
+    /// until now.
+    fn begins(&self);
+
     /// What accessibility lists now, in frame pixels. `None`: the app cannot
     /// say.
     fn elements(&self) -> LocalBoxFuture<'_, Option<Vec<Element>>>;

@@ -26,6 +26,7 @@ use tokio::time::{sleep, timeout};
 use crate::brains::Brains;
 
 const EDITOR: i32 = 10;
+const CHAT: i32 = 11;
 const SCREEN: Rect = Rect::new(0.0, 0.0, 400.0, 200.0);
 const MODEL: &str = "vllm:editor";
 
@@ -234,4 +235,28 @@ async fn nothing_that_matters_happens_without_their_yes() {
         world.ends().await;
         assert_eq!(world.clicks().len(), usize::from(yes));
     }
+}
+
+/// The first one worked in the editor. Then the user goes on in a chat.
+#[tokio::test(flavor = "local")]
+async fn the_next_task_begins_in_the_app_in_front() {
+    let settings = Settings {
+        only_app: None,
+        ..in_editor(Mode::Background, MODEL)
+    };
+    let replies = ["click 40 20\ndone \"It is there.\"\n"];
+    let world = World::new(settings, "New note", replies).await;
+    world.ask("I want to write something");
+    world.ends().await;
+    world.mac.desk.open_app(CHAT, "Chat", "org.example.chat");
+    world.mac.sent.sent();
+    world.ask("undo");
+    world
+        .until(|view| view.tasks.len() == 2 && view.tasks[0].state == State::Done)
+        .await;
+    let sent = world.mac.sent.sent();
+    assert!(
+        !sent.is_empty() && sent.iter().all(|(_, to)| *to == To::Process(CHAT)),
+        "{sent:?}"
+    );
 }

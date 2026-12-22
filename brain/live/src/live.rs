@@ -137,8 +137,12 @@ impl User {
         }
     }
 
-    fn talks(&mut self) {
+    /// `goes_on`: about what is under way, or was asked.
+    fn talks(&mut self, goes_on: bool) {
         if !replace(&mut self.talking, true) {
+            if !goes_on {
+                self.desk.begins();
+            }
             self.desk.tell(News::Talking(true));
         }
     }
@@ -220,7 +224,7 @@ impl Talk {
     /// Nothing is under way. The answer is what to do now.
     async fn react(&mut self, event: Event) -> Option<Task> {
         match event {
-            Event::Heard(Heard::Talking) => self.user.talks(),
+            Event::Heard(Heard::Talking) => self.user.talks(self.goes_on()),
             Event::Heard(Heard::Paused(said)) => {
                 self.user.pauses(said);
                 return self.words();
@@ -229,6 +233,7 @@ impl Talk {
                 self.user.finishes();
                 let said = self.user.words();
                 if is_stop(said) {
+                    self.mind.asks = false;
                     self.mind.history.tell(format!(
                         "[the user said] {said}\n[Freefall note] Everything was stopped."
                     ));
@@ -248,14 +253,18 @@ impl Talk {
         None
     }
 
+    /// "The next one" can be about what is under way, or was asked.
+    fn goes_on(&self) -> bool {
+        self.user.interrupted || self.mind.asks
+    }
+
     /// What the words so far ask for.
     fn words(&mut self) -> Option<Task> {
         let (said, interrupted) = (self.user.words(), self.user.interrupted);
         if is_stop(said) || said.is_empty() && !interrupted {
             return None;
         }
-        // "The next one" can be about what is under way, or was asked.
-        let goes_on = interrupted || self.mind.asks;
+        let goes_on = self.goes_on();
         let order = if goes_on { None } else { self.desk.order(said) };
         let history = &mut self.mind.history;
         history.suppose();
@@ -583,6 +592,33 @@ mod tests {
                     let told = call.model.prompt(call.model.turns() - 1);
                     assert!(told.contains(sees), "{told}");
                 }
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_they_say_is_new_when_nothing_is_under_way_and_nothing_was_asked() {
+        LocalSet::new()
+            .run_until(async {
+                const WHICH: &str = "open \"Notes\"\nDONE Which note?";
+                let said = ["open notes", "the first", "no, wait", "open notes", "stop", "undo that"];
+                let call = Call::start(ok(&said), [WHICH, PRESS, PRESS, WHICH, PRESS]).await;
+                let desk = &call.world.desk;
+                call.say().await;
+                assert_eq!(desk.begins.take(), 1);
+                desk.takes.set(Duration::from_secs(9));
+                call.say().await;
+                assert_eq!(desk.begins.take(), 0, "they answer");
+                call.say().await;
+                assert_eq!(desk.begins.take(), 0, "it is at work");
+                sleep(Duration::from_secs(9)).await;
+                desk.takes.set(Duration::ZERO);
+                call.say().await;
+                assert_eq!(desk.begins.take(), 1);
+                call.say().await;
+                assert_eq!(desk.begins.take(), 0, "until they have said it, it can be an answer");
+                call.say().await;
+                assert_eq!(desk.begins.take(), 1, "nothing was asked any more");
             })
             .await;
     }

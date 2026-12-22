@@ -98,6 +98,12 @@ impl Runner {
         self.app
     }
 
+    /// What comes now does not go on from the lines until now.
+    pub fn forget(&mut self) {
+        self.app = None;
+        self.field = None;
+    }
+
     /// Everything goes up where it went down. The names of what did.
     pub fn let_go(&mut self) -> Vec<String> {
         self.selection = None;
