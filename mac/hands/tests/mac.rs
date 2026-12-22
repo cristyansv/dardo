@@ -32,6 +32,7 @@ mod hands {
     use freefall_protocol::Mode;
     use freefall_system::{Desk, Handle, Mac, OwnWindows, Point, Rect};
     use objc2::MainThreadMarker;
+    use objc2_app_kit::NSApplication;
     use objc2_core_foundation::CGPoint;
     use objc2_core_graphics::{CGEvent, CGEventTapLocation, CGEventType, CGMouseButton};
 
@@ -48,6 +49,8 @@ mod hands {
 
     pub fn try_all() {
         let main = MainThreadMarker::new().unwrap();
+        // AppKit says nothing of the windows to a program that is no app.
+        NSApplication::sharedApplication(main);
         let (layout, _following) = Layout::follow(main);
         let desk: Arc<dyn Desk> = Arc::new(Mac);
         let window = Window::open();

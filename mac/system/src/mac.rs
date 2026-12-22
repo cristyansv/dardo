@@ -62,7 +62,8 @@ impl Desk for Mac {
     }
 
     fn hit(&self, at: Point) -> Option<u32> {
-        // AppKit counts from the bottom of the main display.
+        // AppKit counts from the bottom of the main display, and finds none at all
+        // before there is an `NSApplication`.
         let bottom = CGDisplayBounds(CGMainDisplayID()).size.height;
         let at = NSPoint::new(at.x, bottom - at.y);
         // SAFETY: it asks the window server about the windows of every app,
