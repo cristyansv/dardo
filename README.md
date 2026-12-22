@@ -47,9 +47,10 @@ Just talk. It listens from the start, your words become text on your Mac, and it
 begins a moment after you stop. What needs no thinking happens at once: "scroll
 down", "next tab", "type I'll be late and send it", "take a screenshot".
 
-- **Live**, in the menu bar, is that listening. A tap of **⌃Space** mutes it, and
-  another one goes on. While it is muted, hold the keys, say what you want, and
-  let go. Where macOS switches the keyboard with ⌃Space, it is **⌃⇧Space**.
+- **Live**, in the menu bar, is that listening. Say "mute" or "deja de
+  escuchar", or tap **⌃Space**, and nobody listens until you tap it again. While
+  it is muted, hold the keys, say what you want, and let go. Where macOS switches
+  the keyboard with ⌃Space, it is **⌃⇧Space**.
 - **Background**, below it, is for working in your apps without your mouse. Some
   apps ignore clicks while they are behind. Without it, it uses your mouse and
   keyboard, and stops when you touch them.
@@ -81,10 +82,9 @@ later it is a line in `~/.config/freefall/config.toml`.
   your Mac does.
 - Your voice stays on your Mac, unless you pick a service to hear you.
 - There are no statistics and no reports.
-- Every ten minutes the app asks GitHub for its latest release. The question has
-  nothing about you or your Mac in it. A newer version is only taken with the
-  signature of the one you have. It takes its place while you do nothing with the
-  app, and goes again if it does not start. `updates = false` in
+- The app keeps itself up to date. Every ten minutes it asks GitHub for its latest
+  release, with nothing about you or your Mac in the question, and takes it only
+  with the signature of the one you have. `updates = false` in
   `~/.config/freefall/config.toml` turns that off.
 - Password fields are black in the pictures and never read. A field that its app
   does not call a password field cannot be known.

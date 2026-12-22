@@ -488,6 +488,15 @@ pub(crate) const YES: &[&str] = &[
     "me parece bien|confirm(?:o|a|ado|alo)|acept(?:o|a|alo)|pulsalo|dale a enviar",
 ];
 
+/// Words of a no, beside the ones that take a request back.
+pub(crate) const NO: &str = "nope|nah|not|never|don't|dont|hang on|forget it|(?:one|a|just a) (?:moment|second|minute)|\
+     nunca|jamas|cancelalo|anulalo|ni hablar|para nada|un (?:momento|segundo)";
+
+/// Words that change nothing of a no.
+pub(crate) const WITH_A_NO: &str = "yet|better|thanks|thank you|for now|way|i|do|want|to|press|hit|click|\
+     todavia|aun|mejor|gracias|de momento|por ahora|quiero|hace falta|me|te|se l[oa]s?|les?|los|las|hagas|clic|pulses|\
+     des|al?|enter|intro";
+
 /// Words that change nothing of an answer.
 pub(crate) const FILLERS: &str = "please|por favor|now|right now|ya|ahora|ahora mismo|que|pues|and|y|it|them|that|this|lo|eso|just|then|entonces|\
      freefall|the|el|la|mensaje|correo|respuesta|message|e-?mail|mail|reply";

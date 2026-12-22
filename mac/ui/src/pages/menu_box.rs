@@ -138,14 +138,18 @@ mod tests {
     #[test]
     fn it_works_behind_their_windows_or_with_their_mouse() {
         let mut own = Own::default();
-        let behind = Settings::default();
-        assert!(shown(&with(behind.clone())).is_on("Background"));
-        shown(&ready()).turn("Background", false, &mut own);
-        let drives = own.changed(&behind);
-        assert_eq!((drives.mode, drives.drive), (Mode::Drive, true), "nothing is asked");
+        let drives = Settings::default();
         assert!(!shown(&with(drives.clone())).is_on("Background"));
         shown(&with(drives.clone())).turn("Background", true, &mut own);
-        assert_eq!(own.changed(&drives).mode, Mode::Background);
+        let behind = Settings {
+            drive: false,
+            ..own.changed(&drives)
+        };
+        assert_eq!(behind.mode, Mode::Background);
+        assert!(shown(&with(behind.clone())).is_on("Background"));
+        shown(&with(behind.clone())).turn("Background", false, &mut own);
+        let drives = own.changed(&behind);
+        assert_eq!((drives.mode, drives.drive), (Mode::Drive, true), "nothing is asked");
     }
 
     #[test]

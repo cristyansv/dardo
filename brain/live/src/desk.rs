@@ -33,6 +33,8 @@ pub enum News {
     /// The model could not do something, and the conversation goes on. Why, in
     /// words that are safe to show.
     Problem(String),
+    /// The user wants nobody to listen any more: the conversation is over.
+    Muted,
 }
 
 /// The user's computer and tasks, as far as Live may touch them.
@@ -72,9 +74,9 @@ pub trait Desk {
     /// answered it.
     fn question(&self) -> Option<String>;
 
-    /// They said yes to that one, in these words. It counts for nothing when
+    /// They answered that one, in these words. It counts for nothing when
     /// nobody waits for it any more.
-    fn agree(&self, question: &str, words: &str);
+    fn answer(&self, question: &str, yes: bool, words: &str);
 }
 
 /// Something to do that needs no model.
