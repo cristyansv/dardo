@@ -46,6 +46,7 @@ use crate::wish::Wish;
 use allowing::Asked;
 use live::Live;
 use patience::Patience;
+use welcome::Home;
 
 /// What there is to see before the app runs.
 pub fn first_view(version: &'static str, places: &Places) -> View {
@@ -103,6 +104,7 @@ struct App {
     talk_keys: Result<Shortcut, String>,
     /// Whether anything went on at the last two Esc.
     escaped: [bool; 2],
+    home: Home,
     /// What `freefall doctor` knows of the app.
     check: Option<AppCheck>,
     /// When somebody last did or said something.
@@ -204,6 +206,7 @@ impl App {
             said: vec![],
             talk_keys: Ok(Shortcut::talk()),
             escaped: [false; 2],
+            home: Home::default(),
             check: None,
             stirred: Instant::now(),
             is_replaced: false,
@@ -285,7 +288,8 @@ impl App {
             Wish::Delete(spec) => self.delete(&spec),
             Wish::Forget => self.forget(),
             Wish::TalkKeys(keys) => self.talk_keys = keys,
-            Wish::Icon(icon) => self.show_home(icon),
+            Wish::Icon(icon) => self.found_home(icon),
+            Wish::Menu(is_open) => self.home.is_open = is_open,
         }
     }
 

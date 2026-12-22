@@ -1,4 +1,5 @@
-//! Whoever has never used it is told what to say, and where it lives.
+//! Whoever has never used it is told what to say, where it lives, and what it
+//! waits for.
 
 use super::*;
 
@@ -108,6 +109,9 @@ async fn what_it_says_there_is_so() {
     ] {
         let world = new_here().await;
         world.wish(Wish::TalkKeys(keys)).await;
+        world.task(1, "active", "Open Notes").await;
+        world.task(1, "done", "Open Notes").await;
+        assert!(looks(&world).await);
         world.change(move |settings| settings.live = live).await;
         world.wish(Wish::Icon(icon)).await;
         assert_eq!(world.scene().bubble.as_deref(), Some(says));
@@ -122,4 +126,86 @@ async fn whoever_knows_it_hears_nothing_of_this() {
     world.task(1, "active", "Open Notes").await;
     world.task(1, "done", "Open Notes").await;
     assert!(!looks(&world).await);
+}
+
+/// The same, and its speech model is not here yet. Its place is known.
+async fn deaf(icon: Option<Point>) -> World {
+    let mut world = World::live();
+    world.settings.welcomed = false;
+    world.brains.speech_models.replace(vec![speech_model(EAR, false)]);
+    world.start();
+    world.until(|view| view.seeks_icon).await;
+    assert_eq!(hint(&world), None, "it does not know yet where to say it");
+    world.wish(Wish::Icon(icon)).await;
+    assert!(!world.view().seeks_icon);
+    world
+}
+
+/// What stands there, and where.
+fn waits(world: &World) -> (Option<String>, Option<Point>) {
+    (hint(world), world.scene().goes_to)
+}
+
+fn at_the_icon(words: &str) -> (Option<String>, Option<Point>) {
+    (Some(words.to_owned()), Some(ICON))
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_it_waits_for_is_where_it_lives() {
+    let world = deaf(Some(ICON)).await;
+    assert_eq!(waits(&world), at_the_icon("Loading, 0%"));
+    let download = world.brains.download.take().unwrap();
+    download.tell(0.624);
+    settle().await;
+    assert_eq!(waits(&world), at_the_icon("Loading, 62%"));
+
+    download.end(Err("No internet. I go on when it is back.".into()));
+    settle().await;
+    assert_eq!(waits(&world), at_the_icon("No internet. I go on when it is back."));
+    sleep(Duration::from_secs(31)).await;
+    assert_eq!(waits(&world), at_the_icon("Loading, 0%"), "it is back");
+    world.brains.speech_models.replace(vec![speech_model(EAR, true)]);
+    world.brains.download.take().unwrap().end(Ok(()));
+    settle().await;
+    assert_eq!(waits(&world), (None, None));
+    world.speak(&[1]).await;
+    lives(&world).await;
+    assert_eq!(waits(&world), (Some(SAY.to_owned()), None), "that is by the pointer");
+}
+
+#[tokio::test(flavor = "local")]
+async fn its_open_menu_says_that_too() {
+    let world = deaf(Some(ICON)).await;
+    world.wish(Wish::Menu(true)).await;
+    assert_eq!(waits(&world), (None, None));
+    assert!(!world.view().seeks_icon);
+    world.wish(Wish::Menu(false)).await;
+    assert!(world.view().seeks_icon, "it may be elsewhere by now");
+    world.wish(Wish::Icon(Some(ICON))).await;
+    assert_eq!(waits(&world), at_the_icon("Loading, 0%"));
+}
+
+#[tokio::test(flavor = "local")]
+async fn without_an_icon_it_is_said_by_the_pointer() {
+    let world = deaf(None).await;
+    assert_eq!(waits(&world), (Some("Loading, 0%".to_owned()), None));
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn it_is_not_said_there_when_they_have_more_to_do_or_know_it() {
+    let without_a_model = || {
+        let world = World::live();
+        world.brains.speech_models.replace(vec![speech_model(EAR, false)]);
+        world
+    };
+    let mut lacks = without_a_model();
+    lacks.settings.welcomed = false;
+    let access = (Permission::Accessibility, Access::NotAsked);
+    lacks.mac.access.borrow_mut().extend([access]);
+    for mut world in [without_a_model(), lacks] {
+        world.start();
+        world.until(|view| view.download.is_some()).await;
+        settle().await;
+        assert_eq!((world.view().seeks_icon, waits(&world)), (false, (None, None)));
+    }
 }

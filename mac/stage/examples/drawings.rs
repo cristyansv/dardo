@@ -70,7 +70,7 @@ mod pictures {
     type Story<'a> = (&'a str, u64, Tell<'a>);
     type Tell<'a> = &'a dyn Fn(&mut World);
 
-    const COMPANION: [Story; 23] = [
+    const COMPANION: [Story; 25] = [
         ("idle", 0, &|_| {}),
         ("listening", 100, &|world| {
             world.stage.microphone(true, world.start);
@@ -142,10 +142,20 @@ mod pictures {
             world.stage.fly(Point::new(320.0, 60.0), world.start)
         }),
         ("hint", 1000, &|world| {
-            world.stage.hint(Some("Say “open Notes”"), world.start)
+            world.stage.hint(Some("Say “open Notes”"), None, world.start)
         }),
         ("hint-of-the-switch", 1000, &|world| {
-            world.stage.hint(Some("Turn on Dardo"), world.start)
+            world.stage.hint(Some("Turn on Dardo"), None, world.start)
+        }),
+        ("loading", 1000, &|world| {
+            let icon = Some(Point::new(480.0, 24.0));
+            world.stage.hint(Some("Loading, 61%"), icon, world.start);
+            let next = world.start + Duration::from_millis(800);
+            world.stage.hint(Some("Loading, 62%"), icon, next);
+        }),
+        ("no-internet", 1000, &|world| {
+            let text = "No internet. I go on when it is back.";
+            world.stage.hint(Some(text), Some(Point::new(480.0, 24.0)), world.start);
         }),
         ("where-it-lives", 1000, &|world| {
             world.stage.point(Point::new(480.0, 24.0), world.start);

@@ -16,7 +16,7 @@ use crate::choices::Choices;
 use crate::mood::{Mood, Moods};
 use crate::notice::Notice;
 use crate::question::Question;
-use crate::scene::{Does, Scene, Trip};
+use crate::scene::{Does, Hint, Scene, Trip};
 use crate::touch::{Touch, Waits};
 use crate::wait::Wait;
 
@@ -131,13 +131,23 @@ impl Stage {
         self.speak(text, Voice::Typed, now);
     }
 
-    /// What the user can do next, for as long as that is so. All else that
-    /// there is to say comes before it.
-    pub fn hint(&mut self, text: Option<&str>, now: Instant) {
-        if self.scene.borrow().hint.as_ref().map(|hint| &*hint.text) != text {
-            let hint = text.map(|text| Bubble::new(text, Voice::Hints, None, now));
-            self.change(|scene| scene.hint = hint);
-        }
+    /// What the user can do next, or what the agent waits for, for as long as
+    /// that is so. All else that there is to say comes before it. `at`: where
+    /// the companion goes to say it. `None`: it stays by the pointer.
+    pub fn hint(&mut self, text: Option<&str>, at: Option<Point>, now: Instant) {
+        let hint = {
+            let scene = self.scene.borrow();
+            let before = scene.hint.as_ref();
+            if before.map(|hint| (&*hint.bubble.text, hint.at)) == text.map(|text| (text, at)) {
+                return;
+            }
+            let before = before.filter(|hint| hint.at == at).map(|hint| &hint.bubble);
+            text.map(|text| Hint {
+                bubble: Bubble::new(text, Voice::Hints, before, now),
+                at,
+            })
+        };
+        self.change(|scene| scene.hint = hint);
     }
 
     /// Whether the user still has something to read: an answer, or what went
@@ -606,7 +616,7 @@ mod tests {
     #[test]
     fn what_to_do_next_shows_while_there_is_nothing_else_to_say() {
         let mut world = World::new();
-        world.stage.hint(Some("Say “open Notes”"), world.start);
+        world.stage.hint(Some("Say “open Notes”"), None, world.start);
         let hint = ["Hints: Say “open Notes”"];
         assert_eq!(read(&world, 86_400_000), hint, "for as long as it takes");
         world.stage.error("No connection", world.at(100));
@@ -617,7 +627,7 @@ mod tests {
         assert_eq!(read(&world, 6600), hint, "it is still so");
 
         world.scene.mark_unchanged();
-        world.stage.hint(Some("Say “open Notes”"), world.at(7000));
+        world.stage.hint(Some("Say “open Notes”"), None, world.at(7000));
         assert!(!world.scene.has_changed().unwrap(), "it does not come in again");
         world.stage.choose(Choices {
             companion: false,
@@ -625,8 +635,37 @@ mod tests {
         });
         assert!(read(&world, 7000).is_empty(), "a hidden one gives none");
         world.stage.choose(Choices::default());
-        world.stage.hint(None, world.at(7000));
+        world.stage.hint(None, None, world.at(7000));
         assert!(read(&world, 7000).is_empty());
+    }
+
+    #[test]
+    fn what_it_waits_for_is_said_where_that_is() {
+        let mut world = World::new();
+        let there = Point::new(900.0, 30.0);
+        let goes_to = |world: &World, ms: u64| world.scene().read(world.at(ms)).goes_to;
+        world.stage.hint(Some("Loading, 61%"), Some(there), world.start);
+        assert_eq!(goes_to(&world, 1000), Some(there));
+        world.stage.say("It is Tuesday.", world.at(1000));
+        assert_eq!(goes_to(&world, 1000), None, "that is said by the pointer");
+        assert_eq!(goes_to(&world, 9000), Some(there), "it is still so");
+
+        world.scene.mark_unchanged();
+        world.stage.hint(Some("Loading, 61%"), Some(there), world.at(9000));
+        assert!(!world.scene.has_changed().unwrap(), "nothing is new");
+        world.stage.hint(Some("Loading, 62%"), Some(there), world.at(9000));
+        let hint = |world: &World| world.scene().hint.unwrap().bubble;
+        assert_eq!(
+            (hint(&world).up, hint(&world).known),
+            (world.start, 10),
+            "a number counts"
+        );
+        world.stage.hint(Some("Loading, 62%"), None, world.at(9500));
+        assert_eq!(
+            (hint(&world).up, goes_to(&world, 9500)),
+            (world.at(9500), None),
+            "it goes elsewhere"
+        );
     }
 
     #[test]
@@ -634,7 +673,7 @@ mod tests {
         let mut world = World::new();
         let is_read = |world: &World, ms: u64| world.stage.is_read(world.at(ms));
         world.stage.transcript("what day is it", world.start);
-        world.stage.hint(Some("Say “open Notes”"), world.start);
+        world.stage.hint(Some("Say “open Notes”"), None, world.start);
         assert!(!is_read(&world, 100));
         world.stage.say("It is Tuesday.", world.at(200));
         // 14 letters take 196 ms to come, and 3840 to read.

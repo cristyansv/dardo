@@ -40,14 +40,16 @@ fn key(code: u16, modifiers: NSEventModifierFlags) -> Retained<NSEvent> {
 }
 
 pub fn the_shortcut_opens_the_box_under_the_menu_bar_and_closes_it(mtm: MainThreadMarker) {
-    let stage = Stage::new(samples::ready(), mtm);
+    let mut stage = Stage::new(samples::ready(), mtm);
     assert_eq!(stage.app.shown(), []);
     stage.hot_key(Key::Open);
     assert_eq!(stage.app.shown(), [Shown::Box]);
+    assert!(matches!(stage.wishes()[..], [Wish::Menu(true)]), "the app hears of it");
     let frame = stage.window().frame();
     assert_eq!((frame.mid().x, frame.max().y, frame.size.width), (960.0, 1047.0, 300.0));
     stage.hot_key(Key::Open);
     assert_eq!(stage.app.shown(), []);
+    assert!(matches!(stage.wishes()[..], [Wish::Menu(false)]));
 }
 
 pub fn the_box_grows_downwards_for_what_is_wrong(mtm: MainThreadMarker) {
@@ -89,7 +91,7 @@ pub fn the_arrows_and_return_do_what_they_do_in_a_menu(mtm: MainThreadMarker) {
         assert_eq!(lit(&stage).as_deref(), Some(name));
     }
     assert!(press(&stage, RETURN));
-    assert!(matches!(stage.wishes()[..], [Wish::Live(false)]));
+    assert!(matches!(stage.wishes()[..], [Wish::Menu(true), Wish::Live(false)]));
     assert_eq!(stage.app.shown(), [Shown::Box], "one sees that it is off");
     stage.hot_key(Key::Open);
     stage.hot_key(Key::Open);
@@ -153,7 +155,7 @@ pub fn the_settings_find_out_what_they_show(mtm: MainThreadMarker) {
     stage.hot_key(Key::Open);
     stage.press(SETTINGS);
     assert_eq!(stage.app.shown(), [Shown::Settings]);
-    assert!(stage.wishes().is_empty());
+    assert!(matches!(stage.wishes()[..], [Wish::Menu(true), Wish::Menu(false)]));
     let microphone = stage.named::<NSPopUpButton>("Microphone");
     let names = microphone.itemTitles();
     assert!(names.iter().any(|name| name.to_string() == "Studio Display Microphone"));
@@ -319,6 +321,7 @@ pub fn nobody_wishes_for_anything_after_they_quit(mtm: MainThreadMarker) {
     stage.hot_key(Key::Open);
     stage.press("Quit");
     assert!(stage.mac.has_quit.get());
+    stage.wishes();
     stage.app.end();
     assert!(matches!(stage.wishes.try_recv(), Err(TryRecvError::Disconnected)));
     stage.hot_key(Key::Stop);

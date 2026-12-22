@@ -188,6 +188,16 @@ pub struct Download {
     pub share: Result<f64, String>,
 }
 
+impl Download {
+    /// How far it is, or why it did not come.
+    pub fn words(&self) -> Result<String, &str> {
+        let share = self.share.as_ref();
+        share
+            .map(|share| format!("Loading, {:.0}%", 100.0 * share))
+            .map_err(String::as_str)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
