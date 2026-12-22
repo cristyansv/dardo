@@ -217,8 +217,6 @@ pub fn new() -> View {
             agreed: Some(["Anthropic".into()].into()),
             ..Settings::default()
         }),
-        model: "claude-code:claude-opus-5-6".into(),
-        listener: "cohere:transcribe-2-nano".into(),
         sharing: Some(sharing()),
         doing: Some(Label::Listening),
         ..View::default()
@@ -285,7 +283,7 @@ pub fn loading() -> View {
     View {
         talk: Talk::LiveStarts,
         download: Some(Download {
-            spec: new().listener,
+            spec: "cohere:transcribe-2-nano".into(),
             share: Ok(0.62),
         }),
         ..new()

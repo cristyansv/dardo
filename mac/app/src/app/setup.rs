@@ -1,16 +1,14 @@
-//! What the user changes: settings, keys, models, and what is kept of them.
+//! What the user changes: the settings, and what is kept of them.
 
 use std::sync::Arc;
 
 use freefall_data::Notes;
-use freefall_kernel::job::off_thread;
 use futures_util::stream::once;
 
 use super::{App, Errand, choices, memory_file, settings_file, tasks_file, then};
 use crate::memory::Memory;
 use crate::notice::Notice;
 use crate::settings::Settings;
-use crate::view::NewKey;
 
 impl App {
     pub(super) fn change(&mut self, change: impl FnOnce(&mut Settings)) {
@@ -57,58 +55,6 @@ impl App {
             then(move |app| app.view.providers = providers)
         };
         self.errands.start(Errand::Providers, once(news));
-    }
-
-    /// An empty key is none.
-    pub(super) fn keep_key(&mut self, name: String, key: Option<String>) {
-        let key = key.map(|key| key.trim().to_owned()).filter(|key| !key.is_empty());
-        let (brains, secrets) = (self.ports.brains.clone(), self.ports.secrets.clone());
-        self.view.new_key = Some(NewKey {
-            name: name.clone(),
-            came: None,
-        });
-        let news = async move {
-            if let Some(key) = &key
-                && let Err(why) = brains.try_key(&name, key).await
-            {
-                return then(move |app| app.key_came(name, None, Err(why)));
-            }
-            let (its_name, new) = (name.clone(), key.clone());
-            let done = off_thread(move || match new {
-                Some(key) => secrets.set(&its_name, &key),
-                None => secrets.remove(&its_name),
-            });
-            let done = done.await;
-            then(move |app| app.key_came(name, key, done))
-        };
-        self.errands.start(Errand::Key, once(news));
-    }
-
-    fn key_came(&mut self, name: String, key: Option<String>, done: Result<(), String>) {
-        if done.is_ok() {
-            match key {
-                Some(_) => self.view.keys.insert(name.clone()),
-                None => self.view.keys.remove(&name),
-            };
-            self.mind.key(&name, key);
-        }
-        self.view.new_key = Some(NewKey { name, came: Some(done) });
-    }
-
-    pub(super) fn cancel_download(&mut self) {
-        self.errands.cancel(&Errand::Download);
-        self.view.download = None;
-    }
-
-    pub(super) fn delete(&mut self, spec: &str) {
-        if let Err(why) = self.ports.brains.delete(spec) {
-            let notice = Notice::new(
-                "Could not delete it",
-                format!("Freefall could not delete {spec}: {why}."),
-            );
-            self.notify(&notice);
-        }
-        self.view.speech = self.ports.brains.speech_models();
     }
 
     /// Without them where they cannot be read, as a task goes on.

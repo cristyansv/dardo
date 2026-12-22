@@ -19,12 +19,7 @@ pub enum Wish {
     Again,
     /// To who gets what, as the view says it.
     Agree(bool),
-    /// Write the answer where they were writing.
-    Insert,
-    CloseCard,
     Change(Box<dyn FnOnce(&mut Settings) + Send>),
-    /// A key by its name, or no key of that name any more.
-    Key(String, Option<String>),
     /// What is missing of Claude Code: it comes, and then their browser opens
     /// so that they can sign in.
     Claude,
@@ -34,14 +29,8 @@ pub enum Wish {
     OpenSystemSettings,
     /// They look at what macOS allows: what does it allow now?
     SeePermissions,
-    /// They look at the models: which of them work now?
-    SeeModels,
     /// They look at the version: is there a newer one now?
     SeeVersion,
-    /// A speech model.
-    Download(String),
-    CancelDownload,
-    Delete(String),
     /// All that is kept of them: the tasks, what it remembers, and what it was
     /// told to know in one app only.
     Forget,

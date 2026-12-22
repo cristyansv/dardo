@@ -21,12 +21,6 @@ pub struct View {
     pub settings: Arc<Settings>,
     /// What the user has to put right before anything can be done.
     pub problem: Option<Problem>,
-    /// `vendor:model` that thinks. Empty until it is known.
-    pub model: String,
-    /// Who writes down what the user says, in the same form.
-    pub listener: String,
-    /// What the brain does in another way than the user may expect, and why.
-    pub remarks: Vec<String>,
     /// Who gets what. `None` until it is known.
     pub sharing: Option<Sharing>,
     /// The user has to say yes to that first.
@@ -39,7 +33,6 @@ pub struct View {
     /// Why Live does not go on although it is turned on, when `problem` and
     /// `asks` do not say it. It goes on by itself once it can.
     pub live_waits: Option<Notice>,
-    pub card: Option<Card>,
     pub rehearsal: Option<Rehearsal>,
     /// The newest first.
     pub tasks: Arc<Vec<Task>>,
@@ -52,11 +45,6 @@ pub struct View {
     pub seeks_icon: bool,
     /// Empty until somebody asked them what they need.
     pub providers: Vec<Provider>,
-    /// One that works, for when the chosen one does not.
-    pub offer: Option<Provider>,
-    /// The names of the keys that are saved.
-    pub keys: BTreeSet<String>,
-    pub new_key: Option<NewKey>,
     pub speech: Vec<SpeechModel>,
     pub download: Option<Download>,
     /// What the model knows about the user.
@@ -153,16 +141,6 @@ pub enum Talk {
     },
 }
 
-/// What was said last, for as long as nobody closes it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Card {
-    pub text: String,
-    /// It is why something did not work, and not an answer.
-    pub is_problem: bool,
-    /// What came of writing it into another app.
-    pub note: Option<&'static str>,
-}
-
 /// Something that is only shown, and not done.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Rehearsal {
@@ -170,15 +148,6 @@ pub enum Rehearsal {
     /// The newest task has its steps.
     Done,
     Failed(String),
-}
-
-/// The last key they gave.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NewKey {
-    pub name: String,
-    /// `None`: whoever gave it is being asked whether it is good. An error is
-    /// why it was not saved.
-    pub came: Option<Result<(), String>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -81,17 +81,6 @@ impl Mind {
         }
     }
 
-    /// The user saved this key, or deleted it.
-    pub fn key(&mut self, name: &str, key: Option<String>) {
-        self.unread.remove(name);
-        self.refused.remove(name);
-        match key {
-            Some(key) => self.choice.keys.insert(name.to_owned(), key),
-            None => self.choice.keys.remove(name),
-        };
-        self.again();
-    }
-
     /// From the start, whatever came of it before.
     pub fn again(&mut self) {
         self.reading = None;
@@ -236,22 +225,6 @@ mod tests {
         assert_eq!(world.mind.learned(), None);
         config.words.learn("STAGE", false).unwrap();
         assert_eq!(world.mind.learned().unwrap(), ["Supabase"]);
-    }
-
-    #[tokio::test(flavor = "local", start_paused = true)]
-    async fn it_has_the_key_that_the_user_just_gave() {
-        let mut world = World::new(&[("GEMINI_API_KEY", "old")]);
-        world.choose(Some(GEMINI));
-        assert_eq!(world.thinks().await.api_key("gemini"), Some("old"));
-        world.mind.key("GEMINI_API_KEY", Some("new".into()));
-        assert_eq!(world.thinks().await.api_key("gemini"), Some("new"));
-        world.mind.key("GEMINI_API_KEY", None);
-        assert_eq!(world.thinks().await.api_key("gemini"), None);
-        assert_eq!(
-            world.secrets.read(),
-            ["GEMINI_API_KEY"],
-            "macOS asks the user once at most"
-        );
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

@@ -117,7 +117,7 @@ async fn github_is_asked_once_the_user_agreed_and_when_they_want_it() {
     assert!(world.view().update.is_some());
     world.set("updates = false");
     world.change(|settings| settings.model = Some(GEMINI.into())).await;
-    world.until(|view| view.model == GEMINI).await;
+    world.until(|view| view.asks).await;
     assert_eq!((world.updates.is_looking(), world.view().update), (false, None));
     assert_eq!(after(&world, 2 * QUIET).await, 0);
 }
@@ -181,20 +181,29 @@ async fn it_waits_while_somebody_does_something() {
     world.task(1, "done", "Open Notes").await;
     pass(&world, QUIET - 1).await;
     assert_eq!(tick(&world).await, 0, "they look at what came of it");
-    world.wish(Wish::SeeModels).await;
+    world.wish(Wish::SeePermissions).await;
     pass(&world, QUIET - 1).await;
     assert_eq!(tick(&world).await, 0, "they looked at something");
     world.label("Thinking").await;
     pass(&world, 600).await;
     assert_eq!(tick(&world).await, 0, "an answer is on its way");
     world.label("Listening").await;
-    world.wish(Wish::Download(EAR.into())).await;
-    pass(&world, 600).await;
-    assert_eq!(tick(&world).await, 0, "a model comes");
-    world.wish(Wish::CancelDownload).await;
     world.wish(Wish::Talk(true)).await;
     pass(&world, 12).await;
     assert_eq!(tick(&world).await, 0, "they hold the talk keys");
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn it_waits_until_its_speech_model_is_here() {
+    let mut world = World::new();
+    world.brains.speech_models.replace(vec![speech_model(EAR, false)]);
+    world.updates.is_here.set(true);
+    world.start();
+    pass(&world, 600).await;
+    assert_eq!(tick(&world).await, 0, "it comes");
+    world.brains.speech_models.replace(vec![speech_model(EAR, true)]);
+    world.brains.download.take().unwrap().end(Ok(()));
+    assert_eq!(after(&world, QUIET).await, 1);
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]

@@ -14,8 +14,6 @@ use serde::Deserialize;
 use crate::servers;
 
 const CHATGPT: &str = "chatgpt:default";
-/// No key and no network. It only runs dry.
-const DEMO: &str = "fake:demo";
 /// The one for Ollama.
 pub const ON_THIS_COMPUTER: &str = "qwen3-vl:4b-instruct";
 
@@ -62,16 +60,6 @@ pub async fn pick(config: &Config, http: &Http, plans: impl Future<Output = Plan
         ollama.look(config, http).await.models.unwrap_or_default()
     };
     PICKS.first(has_key, plans, ollama_models).await
-}
-
-/// The model that a provider starts on, when it is always the same one.
-pub fn of(vendor: &str) -> Option<&'static str> {
-    let of_a_plan = [CHATGPT, CLAUDE, DEMO]
-        .into_iter()
-        .filter_map(|spec| spec.split_once(':'));
-    let measured = PICKS.measured().into_iter();
-    let mut all = of_a_plan.chain(measured).chain(DEFAULTS);
-    all.find(|(whose, _)| *whose == vendor).map(|(_, model)| model)
 }
 
 /// How models did in the original Freefall's benchmark of whole tasks.
@@ -210,21 +198,6 @@ mod tests {
             let plans = ready(Plans { chatgpt, claude });
             let spec = PICKS.first(|v| v == key, plans, ready(pulled(ollama))).await;
             assert_eq!(spec.as_deref(), expected, "{key} {ollama:?}");
-        }
-    }
-
-    #[test]
-    fn a_provider_starts_on_its_best_model() {
-        for (vendor, model) in [
-            ("claude-code", Some("claude-sonnet-5-6")),
-            ("chatgpt", Some("default")),
-            ("openai", Some("gpt-6-luna")),
-            ("gemini", Some("gemini-3.1-flash-lite")),
-            ("fake", Some("demo")),
-            // It depends on what the user has there.
-            ("ollama", None),
-        ] {
-            assert_eq!(of(vendor), model, "{vendor}");
         }
     }
 

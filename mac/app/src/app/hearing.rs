@@ -29,12 +29,6 @@ impl App {
         self.look_while(is_missing && failed, Errand::SpeechModel, PAUSE, App::fetch);
     }
 
-    fn fetch(&mut self) {
-        if let Some(model) = self.missing_speech_model() {
-            self.download(model.spec.clone());
-        }
-    }
-
     /// The one that the settings name, for the talk keys or for Live. If they
     /// name none, Live takes any, and the first is the best.
     fn missing_speech_model(&self) -> Option<&SpeechModel> {
@@ -55,7 +49,11 @@ impl App {
         self.view.download.as_ref()?.share.as_ref().err()
     }
 
-    pub(super) fn download(&mut self, spec: String) {
+    fn fetch(&mut self) {
+        let Some(model) = self.missing_speech_model() else {
+            return;
+        };
+        let spec = model.spec.clone();
         let (told, mut shares) = unbounded_channel();
         let tell = move |share| {
             let _ = told.send(share);

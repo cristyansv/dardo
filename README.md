@@ -166,10 +166,10 @@ how you are signed in. Check that the terms of your plan allow it.
   have. `updates = false` in `~/.config/freefall/config.toml` turns that off.
 - Password fields are black in the pictures and never read. A field that its app
   does not call a password field cannot be known.
-- Keys are in the login keychain. Settings, tasks and memory are files that only
-  you can read, in `~/Library/Application Support/Freefall`. **Delete all**, at
-  the bottom of the history, deletes the tasks, the memory and your notes about
-  apps.
+- Settings, tasks and memory are files that only you can read, in
+  `~/Library/Application Support/Freefall`. **Delete all**, at the bottom of the
+  history, deletes the tasks, the memory and your notes about apps. A key that
+  you gave to an earlier version is in the login keychain.
 
 ## Safety
 
