@@ -36,8 +36,8 @@ async fn a_newer_version_comes_once_and_waits() {
     let waits = world.other();
     assert_eq!(version_of(&waits).as_deref(), Some("1.0.1"));
     assert_eq!(version_of(&world.app()).as_deref(), Some("1.0.0"), "it only waits");
-    // It says so again and again, and asks every ten minutes.
-    assert_eq!(world.mac.told(&mut news, minutes(10)).await, ["1.0.1 comes"]);
+    // It says so again and again, and asks every two minutes.
+    assert_eq!(world.mac.told(&mut news, minutes(2)).await, ["1.0.1 comes"]);
     assert_eq!(asked(&server), ["latest", FILE, KEPT, "latest"]);
     assert_eq!(world.mac.verified.load(Relaxed), 1, "and reads all of it once");
     // The app starts again before it is in place.
@@ -93,7 +93,7 @@ async fn nothing_but_the_right_app_is_taken_and_it_is_asked_for_once() {
         let [kept, app] = file(came);
         let server = StubServer::start([latest("1.0.1"), kept, app, latest("1.0.1")]);
         let mut news = world.updater(&server).news();
-        let told = world.mac.told(&mut news, minutes(15)).await;
+        let told = world.mac.told(&mut news, minutes(3)).await;
         assert_eq!(told, ["1.0.1 comes", "up to date"], "{what}");
         assert_eq!(asked(&server), ["latest", FILE, KEPT, "latest"], "{what}");
         let left: Vec<_> = fs::read_dir(world.folder()).unwrap().collect();
@@ -121,7 +121,7 @@ async fn only_a_newer_version_is_fetched() {
         let world = World::new();
         let server = StubServer::start([latest(version), latest(version)]);
         let mut news = world.updater(&server).news();
-        assert_eq!(world.mac.told(&mut news, minutes(11)).await, ["up to date"]);
+        assert_eq!(world.mac.told(&mut news, minutes(3)).await, ["up to date"]);
         assert_eq!(asked(&server), ["latest", "latest"], "{version}");
         assert!(!world.folder().exists());
     }
@@ -134,7 +134,7 @@ async fn a_version_that_was_taken_back_does_not_come() {
     let server = StubServer::start([latest("1.0.1"), kept, app, latest("1.0.0")]);
     let updater = world.updater(&server);
     let mut news = updater.news();
-    let told = world.mac.told(&mut news, minutes(15)).await;
+    let told = world.mac.told(&mut news, minutes(3)).await;
     assert_eq!(told, ["1.0.1 comes", "up to date"]);
     assert!(!updater.install().await);
 }
@@ -182,8 +182,8 @@ async fn it_looks_again_when_nobody_answered_and_after_the_mac_wakes() {
     assert_eq!(asked(&server).len(), 1);
     world.mac.sleep(minutes(5));
     let told = world.mac.told(&mut news, minutes(1)).await;
-    assert_eq!(told, ["no answer", "up to date"], "it did not wait for ten minutes");
-    let told = world.mac.told(&mut news, minutes(10)).await;
+    assert_eq!(told, ["no answer", "up to date"], "it did not wait for two minutes");
+    let told = world.mac.told(&mut news, minutes(2)).await;
     assert_eq!(told, ["up to date", "no answer"]);
     assert_eq!(asked(&server).len(), 3);
 }
@@ -195,7 +195,7 @@ async fn a_version_that_is_here_comes_also_without_a_network() {
     let server = StubServer::start([latest("1.0.1"), kept, app, Answer::status(503, "later")]);
     let updater = world.updater(&server);
     let mut news = updater.news();
-    assert_eq!(world.mac.told(&mut news, minutes(15)).await, ["1.0.1 comes"]);
+    assert_eq!(world.mac.told(&mut news, minutes(3)).await, ["1.0.1 comes"]);
     assert_eq!(asked(&server).len(), 4);
     assert!(updater.install().await);
 }
@@ -212,7 +212,7 @@ async fn a_file_that_does_not_come_is_asked_for_again() {
         app,
     ]);
     let mut news = world.updater(&server).news();
-    let told = world.mac.told(&mut news, minutes(15)).await;
+    let told = world.mac.told(&mut news, minutes(3)).await;
     assert_eq!(told, ["1.0.1 comes", "no answer", "1.0.1 comes"]);
     assert_eq!(asked(&server), ["latest", FILE, "latest", FILE, KEPT]);
 }
@@ -258,7 +258,7 @@ async fn what_waits_is_checked_again_before_it_takes_the_place() {
     assert!(!updater.install().await);
     assert_eq!(version_of(&world.app()).as_deref(), Some("1.0.0"));
     assert!(world.mac.opens.lock().unwrap().is_empty() && !world.other().exists());
-    let told = world.mac.told(&mut news, minutes(5)).await;
+    let told = world.mac.told(&mut news, minutes(1)).await;
     assert_eq!(told, [""; 0], "it has to come again");
 }
 
@@ -269,7 +269,7 @@ async fn what_waits_stays_out_once_there_is_a_newer_one() {
     let server = StubServer::start([latest("1.0.1"), kept, app, latest("1.0.2")]);
     let updater = world.updater(&server);
     let mut news = updater.news();
-    assert_eq!(world.mac.told(&mut news, minutes(10)).await, ["1.0.1 comes"]);
+    assert_eq!(world.mac.told(&mut news, minutes(2)).await, ["1.0.1 comes"]);
     world.mac.give(minutes(1));
     let is_newer = |update: &Update| update.release().unwrap().version.to_string() == "1.0.2";
     while !is_newer(&news.next().await.unwrap()) {}
@@ -298,9 +298,9 @@ async fn where_the_app_may_not_write_the_user_has_to_get_it() {
     let server = StubServer::start([latest("1.0.1"), Answer::status(503, "later")]);
     let updater = world.updater(&server);
     let mut news = updater.news();
-    assert_eq!(world.mac.told(&mut news, minutes(5)).await, [OUT]);
+    assert_eq!(world.mac.told(&mut news, minutes(1)).await, [OUT]);
     assert!(!updater.install().await);
-    assert_eq!(world.mac.told(&mut news, minutes(10)).await, [OUT]);
+    assert_eq!(world.mac.told(&mut news, minutes(2)).await, [OUT]);
     assert_eq!(asked(&server), ["latest", "latest"], "it does not come for nothing");
     fs::set_permissions(&applications, Permissions::from_mode(0o700)).unwrap();
 }
