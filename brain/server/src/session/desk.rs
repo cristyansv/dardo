@@ -179,6 +179,10 @@ impl Desk for LiveDesk {
         json!(self.place.board.reports(TASKS))
     }
 
+    fn learn(&self, word: &str, on: bool) -> Result<(), String> {
+        self.place.config.words.learn(word, on)
+    }
+
     fn stop(&self) -> LocalBoxFuture<'_, ()> {
         Box::pin(self.place.halt("the user said stop"))
     }

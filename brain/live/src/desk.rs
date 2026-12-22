@@ -73,6 +73,10 @@ pub trait Desk {
     /// The last tasks, for the model to read.
     fn tasks(&self) -> Value;
 
+    /// The user wants this to be one of their own words, or none any more. The
+    /// error says why it cannot.
+    fn learn(&self, word: &str, on: bool) -> Result<(), String>;
+
     /// Stop everything that works for the user.
     fn stop(&self) -> LocalBoxFuture<'_, ()>;
 

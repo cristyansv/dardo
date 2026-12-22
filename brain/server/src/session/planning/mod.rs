@@ -279,6 +279,7 @@ impl Planning {
         let place = &self.place;
         let mut hints = self.drawing_news.take();
         hints.extend(place.client.reported.hint());
+        hints.extend(place.config.words.told());
         hints.extend(self.memory.hints(place.clock.now(), place.terms.mode()));
         let place = place.clone();
         Briefing {

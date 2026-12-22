@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
+use freefall_kernel::config::Words;
 use freefall_kernel::{Frame, FrameRing, SessionClock};
 use freefall_lines::{Area, Element};
 use freefall_picture::Picture;
@@ -156,6 +157,8 @@ pub struct FakeDesk {
     pub answers: RefCell<Vec<(bool, String)>>,
     acting: Cell<bool>,
     pub tasks: RefCell<Vec<String>>,
+    /// The user's own.
+    pub words: Words,
 }
 
 impl FakeDesk {
@@ -232,6 +235,10 @@ impl Desk for FakeDesk {
 
     fn tasks(&self) -> Value {
         json!(*self.tasks.borrow())
+    }
+
+    fn learn(&self, word: &str, on: bool) -> Result<(), String> {
+        self.words.learn(word, on)
     }
 
     /// Like a session, it waits until whoever acts has let go.

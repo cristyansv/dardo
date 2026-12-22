@@ -10,6 +10,7 @@ mod env;
 mod keys;
 mod layers;
 mod load;
+mod words;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -24,6 +25,7 @@ pub use env::Env;
 use keys::KEY_ENVS;
 pub use keys::{key_vendor, split_spec};
 pub use load::Sources;
+pub use words::Words;
 
 /// Who thinks and talks when the user names nobody: Claude Code, with the plan
 /// they have. As right and as quick as the larger model (BENCHMARKS.md).
@@ -140,6 +142,9 @@ pub struct Config {
     /// ISO 639-1. Empty: the recognizer finds it out, and a model on this
     /// computer goes by the languages of the computer.
     pub stt_language: String,
+    /// The user's own words, which are written as they write them. In the app
+    /// those of its settings count.
+    pub words: Words,
     /// The speech model on this computer for Live with Claude Code, and for
     /// push to talk when `stt` cannot run. Empty: the first one downloaded.
     pub local_stt: String,
@@ -209,6 +214,7 @@ impl Default for Config {
             drive_allowed: false,
             stt: "cohere:transcribe-2-nano".into(),
             stt_language: String::new(),
+            words: Words::default(),
             local_stt: String::new(),
             stt_early: EarlySpeech::Auto,
             live_provider: CLAUDE.into(),

@@ -41,6 +41,8 @@ const NOT_FROM_WORKING_DIRECTORY: &[&str] = &[
     "stt",
     "stt_early",
     "updates",
+    // A model reads them.
+    "words",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
