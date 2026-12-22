@@ -64,13 +64,10 @@ impl Stage {
         self.change(|scene| scene.moods.label(label, microphone, now));
     }
 
-    /// It opens when the user begins to speak, or goes live.
+    /// Whether somebody hears the user. In Live it can open while they read.
     pub fn microphone(&mut self, open: bool, now: Instant) {
         if self.microphone != open {
             self.microphone = open;
-            if open {
-                self.user_begins();
-            }
             let label = if open { Label::Listening } else { self.label };
             self.change(|scene| scene.moods.label(label, open, now));
         }
@@ -473,8 +470,7 @@ mod tests {
 
     #[test]
     fn nothing_to_read_stays_when_the_user_begins() {
-        let ways: [fn(&mut World); 4] = [
-            |world| world.stage.microphone(true, world.at(500)),
+        let ways: [fn(&mut World); 3] = [
             |world| world.stage.transcript("open Notes", world.at(500)),
             |world| world.stage.user_begins(),
             |world| {
@@ -491,11 +487,25 @@ mod tests {
                 tell(&mut world);
                 assert_eq!(read(&world, 500).len(), 2);
                 begin(&mut world);
-                let heard: &[&str] = if n == 1 { &["Heard: open Notes"] } else { &[] };
+                let heard: &[&str] = if n == 0 { &["Heard: open Notes"] } else { &[] };
                 assert_eq!(read(&world, 500), heard);
                 assert_ne!(world.mood(500), Mood::Error);
             }
         }
+    }
+
+    #[test]
+    fn what_there_is_to_read_stays_while_they_only_could_speak() {
+        let mut world = World::new();
+        world.stage.error("No connection", world.start);
+        world.stage.microphone(true, world.at(100));
+        world.stage.label(Label::Listening, world.at(200));
+        assert_eq!(read(&world, 500), ["Warns: No connection"]);
+        world.stage.transcript("open Notes", world.at(500));
+        assert_eq!(
+            (read(&world, 500), world.mood(500)),
+            (vec!["Heard: open Notes".into()], Mood::Listening)
+        );
     }
 
     #[test]

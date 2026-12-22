@@ -1,8 +1,10 @@
 //! Which session there is now, or why there can be none.
 
 use freefall_data::Lack;
+use freefall_kernel::config::split_spec;
 use freefall_protocol::Label;
 
+use super::live::Live;
 use super::{App, missing};
 use crate::mind::Thinker;
 use crate::notice::Notice;
@@ -39,6 +41,7 @@ impl App {
                     notice: Notice::new("Freefall could not stop for you", why),
                     fix: Fix::Again,
                 });
+                self.brain_failed();
             }
         }
     }
@@ -49,7 +52,7 @@ impl App {
         let open = self.open.take()?;
         self.ports.sound.hush();
         self.microphone = None;
-        self.live = None;
+        self.live = Live::Off;
         self.view.doing = None;
         self.tasks.new_session();
         let stage = &mut self.show.stage;
@@ -90,6 +93,29 @@ impl App {
         self.broken.clone().or(brain).or_else(|| lack.map(missing))
     }
 
+    /// What the user has to put right.
+    pub(super) fn problem(&self) -> Option<Problem> {
+        let goes_live = self.view.settings.live;
+        let config = self.thinker.as_ref().map(|thinker| &thinker.config);
+        let provider = config.and_then(|config| {
+            let thinks = self.not_ready(&config.provider);
+            thinks.or_else(|| self.not_ready(&config.live_provider).filter(|_| goes_live))
+        });
+        let is_deaf = self.deaf || goes_live && self.view.lacks.contains(&Lack::Microphone);
+        let deaf = is_deaf.then(|| missing(Lack::Microphone));
+        self.blocked().or(provider).or(deaf)
+    }
+
+    /// Whose model this is, when they cannot be used now.
+    pub(super) fn not_ready(&self, model: &str) -> Option<Problem> {
+        let (vendor, _) = split_spec(model);
+        let provider = self.view.providers.iter().find(|one| one.vendor == vendor)?;
+        Some(Problem {
+            notice: Notice::new(&format!("{} is not ready", provider.name), provider.problem.as_ref()?),
+            fix: Fix::Models,
+        })
+    }
+
     /// With everybody that Live needs, or without.
     pub(super) fn sharing(&self, live: bool) -> Option<Sharing> {
         let thinker = self.thinker.as_ref()?;
@@ -101,8 +127,8 @@ impl App {
         self.sharing(live).is_some_and(|sharing| sharing.is_agreed(agreed))
     }
 
-    /// They have to agree to what is sent before what they want can happen.
-    pub(super) fn asks(&self) -> bool {
-        self.thinker.is_some() && !(self.agreed(false) && (!self.wants.live || self.agreed(true)))
+    /// They have to agree to what is sent before that can happen.
+    pub(super) fn asks(&self, live: bool) -> bool {
+        self.thinker.is_some() && !self.agreed(live)
     }
 }
