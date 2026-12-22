@@ -53,9 +53,9 @@ impl App {
         self.try_again();
         let asks = self.asks(live);
         if asks {
-            self.mention(&Notice::line("First see what is sent"));
+            self.notify(&Notice::line("First see what is sent"));
         } else if self.open.is_none() {
-            self.mention(&Notice::line("Still starting"));
+            self.notify(&Notice::line("Still starting"));
         }
         !asks
     }
@@ -140,7 +140,7 @@ impl App {
                 let is_busy = matches!(self.view.doing, Some(Label::Thinking | Label::Working | Label::Asking));
                 // One that Live tries only is lost in a moment.
                 if !is_busy && !self.begins_live() {
-                    self.mention(&Notice::line("No microphone audio"));
+                    self.notify(&Notice::line("No microphone audio"));
                 }
             }
             News::Said(said) => {

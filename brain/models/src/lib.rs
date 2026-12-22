@@ -12,7 +12,6 @@ mod fake;
 pub mod first_model;
 mod gemini;
 mod json;
-pub mod key_check;
 mod make;
 mod openai_compatible;
 mod openai_responses;

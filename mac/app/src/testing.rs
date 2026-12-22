@@ -312,8 +312,6 @@ pub struct FakeBrains {
     started: RefCell<Vec<Rc<Config>>>,
     broken: RefCell<Option<String>>,
     pub providers: RefCell<Vec<Provider>>,
-    /// Why keys are not good.
-    pub bad_keys: RefCell<Option<String>>,
     pub speech_models: RefCell<Vec<SpeechModel>>,
     pub download: RefCell<Option<FakeDownload>>,
     pub claude: FakeClaude,
@@ -384,10 +382,6 @@ impl Brains for FakeBrains {
         Box::pin(ready(self.providers.borrow().clone()))
     }
 
-    fn try_key(&self, _name: &str, _key: &str) -> LocalBoxFuture<'static, Result<(), String>> {
-        Box::pin(ready(self.bad_keys.borrow().clone().map_or(Ok(()), Err)))
-    }
-
     fn speech_models(&self) -> Vec<SpeechModel> {
         self.speech_models.borrow().clone()
     }
@@ -396,11 +390,6 @@ impl Brains for FakeBrains {
         let (end, ended) = oneshot::channel();
         self.download.replace(Some(FakeDownload { tell, end }));
         Box::pin(async move { ended.await.unwrap() })
-    }
-
-    fn delete(&self, spec: &str) -> Result<(), String> {
-        self.speech_models.borrow_mut().retain(|model| model.spec != spec);
-        Ok(())
     }
 
     fn install_claude(&self) -> LocalBoxFuture<'static, Result<(), String>> {
@@ -498,9 +487,14 @@ impl FakeSecrets {
     pub fn holding(keys: &[(&str, &str)]) -> FakeSecrets {
         let secrets = FakeSecrets::default();
         for (name, key) in keys {
-            secrets.set(name, key).unwrap();
+            secrets.set(name, key);
         }
         secrets
+    }
+
+    /// They saved one with an earlier version.
+    pub fn set(&self, name: &str, key: &str) {
+        self.saved.lock().unwrap().insert(name.into(), key.into());
     }
 
     /// macOS asks the user whether Freefall can have one. They answer when
@@ -517,10 +511,6 @@ impl FakeSecrets {
     pub fn read(&self) -> Vec<String> {
         self.read.lock().unwrap().clone()
     }
-
-    fn unless_refused<T>(&self, done: T) -> Result<T, String> {
-        self.refused.lock().unwrap().clone().map_or(Ok(done), Err)
-    }
 }
 
 impl Secrets for FakeSecrets {
@@ -531,18 +521,7 @@ impl Secrets for FakeSecrets {
     fn get(&self, name: &str) -> Result<Option<String>, String> {
         self.read.lock().unwrap().push(name.into());
         let _answered = self.question.lock().unwrap();
-        self.unless_refused(self.saved.lock().unwrap().get(name).cloned())
-    }
-
-    fn set(&self, name: &str, secret: &str) -> Result<(), String> {
-        self.unless_refused(())?;
-        self.saved.lock().unwrap().insert(name.into(), secret.into());
-        Ok(())
-    }
-
-    fn remove(&self, name: &str) -> Result<(), String> {
-        self.unless_refused(())?;
-        self.saved.lock().unwrap().remove(name);
-        Ok(())
+        let refused = self.refused.lock().unwrap().clone();
+        refused.map_or_else(|| Ok(self.saved.lock().unwrap().get(name).cloned()), Err)
     }
 }

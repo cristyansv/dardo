@@ -135,8 +135,8 @@ async fn it_is_the_one_that_somebody_needs() {
         (format!("{claude}\nstt = 'off'"), false, None),
     ] {
         let mut world = new_here();
-        world.secrets.set("GEMINI_API_KEY", "k").unwrap();
-        world.secrets.set("OPENAI_API_KEY", "k").unwrap();
+        world.secrets.set("GEMINI_API_KEY", "k");
+        world.secrets.set("OPENAI_API_KEY", "k");
         (world.settings.model, world.settings.speech) = (None, None);
         world.settings.live = live;
         world.set(&config);

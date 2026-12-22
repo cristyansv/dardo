@@ -49,10 +49,6 @@ pub trait Brains {
     /// Everybody whose models can be used, and what each needs to work now.
     fn providers(&self, config: Rc<Config>) -> LocalBoxFuture<'static, Vec<Provider>>;
 
-    /// Asks whoever gave the user this key whether it is good. An error is
-    /// their no; without any answer it may be good.
-    fn try_key(&self, name: &str, key: &str) -> LocalBoxFuture<'static, Result<(), String>>;
-
     /// The speech models that can run on this Mac.
     fn speech_models(&self) -> Vec<SpeechModel>;
 
@@ -60,8 +56,6 @@ pub trait Brains {
     /// its end goes on where it was the next time. An error is why, for the
     /// end of a sentence: "the disk is full".
     fn download(&self, spec: &str, told: Box<dyn Fn(f64)>) -> LocalBoxFuture<'static, Result<(), String>>;
-
-    fn delete(&self, spec: &str) -> Result<(), String>;
 
     /// Has Claude Code come to this Mac. An error is why it did not, in a
     /// sentence.
@@ -82,10 +76,6 @@ pub struct Provider {
     pub vendor: String,
     /// "Claude".
     pub name: String,
-    /// Models of theirs that do well here, the one to begin with first.
-    pub models: Vec<String>,
-    /// The name of its key, when it needs one: `OPENAI_API_KEY`.
-    pub key: Option<String>,
     /// What stops it, and what to do about it. `None`: it works.
     pub problem: Option<String>,
     /// What stops it, when the app can have that brought.
@@ -95,10 +85,6 @@ pub struct Provider {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpeechModel {
     pub spec: String,
-    pub name: String,
-    /// What it is good at, in a few words.
-    pub about: String,
-    pub megabytes: u32,
     pub is_here: bool,
 }
 
@@ -156,11 +142,9 @@ pub trait Sound {
     fn transcribe(&self, samples: Vec<i16>, language: &str) -> LocalBoxFuture<'static, Result<String, String>>;
 }
 
-/// The keys the user saved in the app, by name. Whoever asks may have to wait
-/// until the user has answered to macOS.
+/// The keys the user once saved in the app, by name. Whoever asks may have to
+/// wait until the user has answered to macOS.
 pub trait Secrets: Send + Sync {
     fn names(&self) -> Vec<String>;
     fn get(&self, name: &str) -> Result<Option<String>, String>;
-    fn set(&self, name: &str, secret: &str) -> Result<(), String>;
-    fn remove(&self, name: &str) -> Result<(), String>;
 }
