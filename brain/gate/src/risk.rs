@@ -11,7 +11,7 @@ use freefall_lines::{Command, Element, Hold, Verb, quote};
 use freefall_text::text::{prefix, strip};
 use tokio::time::{Instant, timeout};
 
-use crate::fields::is_text_input;
+use crate::fields::{is_text_input, takes_requests};
 use crate::keys::is_focus_key;
 use crate::words::risk_level;
 
@@ -33,6 +33,8 @@ pub(crate) struct Case<'a> {
     pub elements: &'a [Arc<Element>],
     /// Neither its text nor the name of a field can do harm (`only_writes`).
     pub only_writes: bool,
+    /// The app that a plain Return goes to, if known.
+    pub app: Option<&'a str>,
     pub frame: Option<&'a Rc<Frame>>,
     pub context: &'a str,
 }
@@ -91,11 +93,14 @@ impl Case<'_> {
     /// this shortcut. The task "send Bob the report" does not make every step
     /// of it ask then. A pixel click says nothing about its target, and Return
     /// may send whatever has the keys: there the task's words count too. Not in
-    /// a text field, where a Return that may send asks at any score (`floor`).
+    /// a text field, where a Return that may send asks at any score (`floor`),
+    /// unless it takes requests.
     fn is_told(&self) -> bool {
         let is_known = !self.elements.is_empty();
         match self.cmd.verb {
-            _ if is_focus_key(self.cmd) => is_known && self.elements.iter().all(|el| is_text_input(el)),
+            _ if is_focus_key(self.cmd) => {
+                is_known && !takes_requests(self.app) && self.elements.iter().all(|el| is_text_input(el))
+            }
             Verb::Open(_) | Verb::Press(_) | Verb::Hold(Hold::Key(_)) => true,
             _ => is_known,
         }
@@ -200,6 +205,7 @@ mod tests {
             cmd,
             elements: crate::floor::elements(cmd, targets),
             only_writes: false,
+            app: None,
             frame: None,
             context,
         };

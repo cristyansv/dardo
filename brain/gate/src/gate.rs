@@ -121,6 +121,7 @@ impl Gate {
             elements,
             // A held key turns typing and presses into shortcuts.
             only_writes: held.is_empty() && only_writes(cmd, elements),
+            app: self.returns_to(cmd, landing),
             frame,
             context,
         };
@@ -154,7 +155,7 @@ impl Gate {
         let threshold = self.settings.threshold;
         let asks = match case.only_writes {
             true => None,
-            false => floor::asks(cmd, &landing.targets, self.editor(cmd, landing)),
+            false => floor::asks(cmd, &landing.targets, case.app),
         };
         let target = asks.as_ref().map(|asks| asks.on.clone());
         let verdict = match (risk.score, asks) {
@@ -243,9 +244,9 @@ impl Gate {
         of_lines.chain(reported.iter().map(String::as_str)).collect()
     }
 
-    /// The app whose own text area may take a Return without asking: on the
+    /// The app whose text area or search says whether a Return asks: on the
     /// Mac, for Return alone or with Shift.
-    fn editor<'a>(&self, cmd: &Command, landing: &'a Landing) -> Option<&'a str> {
+    fn returns_to<'a>(&self, cmd: &Command, landing: &'a Landing) -> Option<&'a str> {
         let keys = self.down(&landing.held).with_line(cmd);
         let plain = keys.iter().all(|key| key == "return" || key == "shift");
         let app = landing.app.as_deref()?;

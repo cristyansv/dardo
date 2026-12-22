@@ -80,6 +80,10 @@ const CODE_EDITOR_APPS: &[&str] = &[
     "com.sublimetext.4",
 ];
 
+/// Siri has the system's search since macOS 27: the field that finds an app
+/// also takes a request ("send Ana a message"), and Return is all it needs.
+const SIRI_APP: &str = "com.apple.campo";
+
 /// How a code editor's text area names itself: Xcode's "Source Editor", VS
 /// Code's and Cursor's "Editor content; ...", JetBrains' "Editor for <file>".
 static EDITOR_AREA: LazyLock<Regex> = LazyLock::new(|| {
@@ -137,6 +141,12 @@ pub(crate) fn return_may_send(element: &Element, app: Option<&str>) -> bool {
         return role != "AXSearchField" && !is_address_bar(element);
     }
     MULTILINE_ROLES.contains(&role) && !app.is_some_and(|app| is_document(element, &lower(app)))
+}
+
+/// What a Return does there depends on what was typed. `app`: see
+/// `return_may_send`.
+pub(crate) fn takes_requests(app: Option<&str>) -> bool {
+    app.is_some_and(|app| lower(app) == SIRI_APP)
 }
 
 /// Return there searches or loads, it does not send.

@@ -235,6 +235,27 @@ async fn a_task_that_sends_asks_only_where_it_may_send() {
     offline("Task: send Bob a message: I am late", &lines).await;
 }
 
+/// What it opens is harmless, what it is told to do may not be.
+#[tokio::test]
+async fn siris_search_asks_only_in_a_task_that_sends() {
+    let desk = desk();
+    let gate = Gate::new(None, desk.user.clone(), desk.settings.clone(), desk.keyboard.clone());
+    let search = Arc::new(element("AXSearchField", "Spotlight Search"));
+    for (app, task, action) in [
+        ("com.apple.campo", "Task: open Audio MIDI Setup", Action::Allow),
+        ("com.apple.campo", "Task: send Bob a message", Action::Confirm),
+        ("com.apple.Spotlight", "Task: send Bob a message", Action::Allow),
+    ] {
+        let landing = Landing {
+            targets: vec![search.clone()],
+            app: Some(app.into()),
+            ..Landing::default()
+        };
+        let verdict = gate.assess(&line("press return"), None, task, &landing, true).await;
+        assert_eq!(verdict.action, action, "{app}, {task}: {}", verdict.reason);
+    }
+}
+
 #[tokio::test]
 async fn text_for_a_password_field_asks_whatever_it_is_called() {
     for name in ["Password", "Code", ""] {
