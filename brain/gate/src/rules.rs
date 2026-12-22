@@ -52,11 +52,11 @@ impl Rules {
             return Some(Verdict::confirm("changes Microsoft Defender's protection"));
         }
         if agent == Some(Launch::Checked) {
-            return Some(Verdict::confirm("starts another Freefall agent"));
+            return Some(Verdict::confirm("starts another Freefall agent").needing_yes());
         }
         // Escape codes that spell a letter ($'\x73'udo) may hide a command
         // from the readings above, whatever the quoting around them.
-        spells_command(text).then(|| Verdict::confirm("types text spelled in escape codes"))
+        spells_command(text).then(|| Verdict::confirm("types text spelled in escape codes").needing_yes())
     }
 
     /// Never, or only after asking. `None`: the rules have nothing to say.

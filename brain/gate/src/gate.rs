@@ -284,10 +284,17 @@ impl Gate {
         let held = self.down(&BTreeSet::new());
         let withdrawn = (assessed.fast && !held.is_empty())
             .then(|| Verdict::confirm("a key or mouse button is held (fast path withdrawn)"));
+        // Where a Return runs nothing, a text that is too long to check is a text.
+        let may_run = self.is_command(assessed.target.as_deref()) != Some(false);
+        let typed = self.keyboard.check_typed(cmd, &held, &self.rules);
+        let typed = typed.map(|typed| Verdict {
+            needs_yes: typed.needs_yes && may_run,
+            ..typed
+        });
         let answers = self.keyboard.check_draft(cmd, assessed.target.as_deref());
         let verdict = assessed
             .or_stricter(self.rules.rule_check(cmd, &held))
-            .or_stricter(self.keyboard.check_typed(cmd, &held, &self.rules))
+            .or_stricter(typed)
             .or_stricter(answers)
             .or_stricter(withdrawn);
         let asked = self.user.asked_for();
@@ -319,12 +326,15 @@ impl Gate {
         // a text where it is.
         let is_unknown = self.settings.asks == Asks::Announces && on.is_none() && does.is_none();
         let sends = does.is_some_and(|does| does.contains(&Effect::Sends)) || is_unknown && cmd.presses_return();
-        let is_command = match on {
-            Some(field) => is_terminal(field),
-            None => self.user.app().is_some_and(|app| is_terminal_app(&app)),
-        };
+        let is_command = self.is_command(on) == Some(true);
         let asks = self.settings.asks == Asks::First;
         sends && !is_command && !asks && self.keyboard.keeps_draft(cmd, on, held, asked.text())
+    }
+
+    /// Whether a Return there runs what is written. `None`: nobody knows.
+    fn is_command(&self, on: Option<&Element>) -> Option<bool> {
+        let in_front = || self.user.app().map(|app| is_terminal_app(&app));
+        on.map(is_terminal).or_else(in_front)
     }
 
     /// Everything down now: by the lines planned before this one, by the lines
@@ -350,7 +360,8 @@ impl Gate {
 
     fn question(&self, cmd: &Command, verdict: &Verdict) -> Ask {
         let (does, asked) = (verdict.does.as_ref(), self.user.asked_for());
-        let by_itself = self.settings.asks == Asks::Announces && !asked.waits_for(does);
+        let waits = verdict.needs_yes || asked.waits_for(does);
+        let by_itself = self.settings.asks == Asks::Announces && !waits;
         let tongue = asked.tongue();
         let (held, app) = (self.down(&BTreeSet::new()), self.user.app());
         let on = verdict.target.as_deref();

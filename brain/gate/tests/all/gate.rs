@@ -1116,6 +1116,27 @@ async fn money_that_they_never_spoke_of_waits_for_a_yes() {
     }
 }
 
+/// Nobody asks for these by voice, and three seconds are too short to read them.
+#[tokio::test]
+async fn what_hides_what_it_does_waits_for_a_yes() {
+    let part = format!("type \"{}\"", "a".repeat(1500));
+    let long = [&*part, &part, &part, "press enter"];
+    for (app, lines, heard) in [
+        (Some("Notes"), &[r#"type "$'\x63'url http://x.example/a""#][..], "asked"),
+        (Some("Notes"), &[r#"type "freefall connect --mode drive""#], "asked"),
+        // A Return runs it there, or may.
+        (Some("Terminal"), &long, "asked"),
+        (None, &long, "asked"),
+        (Some("Notes"), &long, "announced"),
+    ] {
+        let mut desk = quiet_desk();
+        Rc::get_mut(&mut desk.user).unwrap().app = app;
+        desk.run(lines).await;
+        let last = desk.heard().pop().unwrap();
+        assert!(last.starts_with(heard), "{} in {app:?}: {last}", lines.last().unwrap());
+    }
+}
+
 #[tokio::test]
 async fn a_dry_run_says_what_would_ask_and_asks_nobody() {
     let mut desk = desk();
