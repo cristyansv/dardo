@@ -4,6 +4,7 @@
 mod act;
 mod answer;
 mod apps;
+mod draft;
 mod element;
 mod menu;
 mod open;

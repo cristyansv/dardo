@@ -10,7 +10,7 @@ use freefall_system::Process;
 use objc2::rc::autoreleasepool;
 use tokio::sync::oneshot;
 
-use crate::brake::Brake;
+use crate::brake::{Brake, Ticket};
 use crate::order::{Done, Order, Refusal, Scope};
 use crate::runner::Runner;
 
@@ -26,6 +26,8 @@ pub struct Hands {
 }
 
 type Job = Box<dyn FnOnce(&mut Runner) + Send>;
+
+type Run = fn(&mut Runner, &Order, &Scope, &Ticket) -> Result<Done, Refusal>;
 
 impl Hands {
     /// `make`: on the thread where the hands stay.
@@ -50,9 +52,18 @@ impl Hands {
 
     /// Whoever stops waiting for it stops it.
     pub async fn run(&self, order: Order, scope: Scope) -> Result<Done, Refusal> {
+        self.begin(Runner::run, order, scope).await
+    }
+
+    /// The same for an order that is there to send what is written.
+    pub async fn run_to_send(&self, order: Order, scope: Scope) -> Result<Done, Refusal> {
+        self.begin(Runner::run_to_send, order, scope).await
+    }
+
+    async fn begin(&self, run: Run, order: Order, scope: Scope) -> Result<Done, Refusal> {
         let ticket = self.brake.ticket();
         let mut unless_done = PullOnDrop(Some(&self.brake));
-        let done = self.act(move |runner| runner.run(&order, &scope, &ticket)).await;
+        let done = self.act(move |runner| run(runner, &order, &scope, &ticket)).await;
         unless_done.0 = None;
         done.unwrap_or_else(|| Err(Refusal::new("the hands have stopped")))
     }

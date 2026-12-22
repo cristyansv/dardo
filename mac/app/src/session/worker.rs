@@ -194,7 +194,10 @@ impl Worker {
                 let types = wanted.line.typed().is_some();
                 let hides = || types && self.screen.hides_typing();
                 let hid = hides();
-                let done = self.hands.run(order, scope).await?;
+                let done = match wanted.sends {
+                    true => self.hands.run_to_send(order, scope).await?,
+                    false => self.hands.run(order, scope).await?,
+                };
                 // The text can bring its own Return, and a password field.
                 let secret = done.secret || hid || hides();
                 if let Some(text) = text.filter(|_| !secret) {

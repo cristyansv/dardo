@@ -421,6 +421,24 @@ async fn a_line_that_cannot_be_done_says_why() {
     );
 }
 
+/// The brain says which line is there to send it: a Return can also begin a new
+/// line.
+#[tokio::test(flavor = "local")]
+async fn what_was_sent_and_is_still_in_its_field_was_not_sent() {
+    let mut world = World::new(|_| {});
+    let field = FakeElement::new("AXTextArea").of(EDITOR).holding("I'm late");
+    let app = FakeElement::new("AXApplication").of(EDITOR);
+    let app = app.with("AXFocusedUIElement", Attribute::Element(field));
+    world.desk.describe(EDITOR, app);
+    world.seen().await;
+    world.lines(json!([
+        {"cmd_id": "c_1", "line": "press return"},
+        {"cmd_id": "c_2", "line": "press return", "sends": true},
+    ]));
+    let ended = [world.result().await, world.result().await].map(|result| (result.ok, result.error));
+    assert_eq!(ended, [(true, None), (false, Some("still_there".into()))]);
+}
+
 #[tokio::test(flavor = "local")]
 async fn when_the_user_takes_over_everything_lets_go_until_the_brain_has_stopped() {
     let mut world = World::new(|_| {});

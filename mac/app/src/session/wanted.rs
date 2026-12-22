@@ -23,6 +23,8 @@ pub struct Wanted {
     pub line: Command,
     pub mode: Mode,
     pub what: What,
+    /// It is there to send what is written.
+    pub sends: bool,
 }
 
 pub enum What {
@@ -90,6 +92,7 @@ impl Wanted {
             line: command,
             mode,
             what,
+            sends: line.sends == Some(true),
         })
     }
 }

@@ -180,7 +180,7 @@ impl Runner {
     }
 
     /// The one with the caret, else the one that the last click was on.
-    fn field_of(&self, app: &Handle) -> Option<(Handle, Facts)> {
+    pub(super) fn field_of(&self, app: &Handle) -> Option<(Handle, Facts)> {
         let fields = [app.focused(), self.field.clone()].into_iter().flatten();
         let its_own = fields.filter(|field| field.pid() == app.pid());
         let mut known = its_own.filter_map(|field| field.facts().map(|facts| (field, facts)));
