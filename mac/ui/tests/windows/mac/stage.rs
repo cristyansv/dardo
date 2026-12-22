@@ -31,8 +31,6 @@ pub struct Mac {
     pub taken: Vec<Shortcut>,
     /// The ones that change the language of its keyboard.
     pub changes: Vec<Shortcut>,
-    /// Another app has come to the front.
-    pub stepped_back: RefCell<Option<Box<dyn FnOnce()>>>,
     pub has_quit: Cell<bool>,
 }
 
@@ -50,7 +48,6 @@ impl Default for Mac {
             told: RefCell::default(),
             taken: vec![],
             changes: vec![],
-            stepped_back: RefCell::default(),
             has_quit: Cell::new(false),
         }
     }
@@ -129,10 +126,6 @@ impl Host for Mac {
 
     fn front(&self, window: &NSWindow) {
         self.front.borrow_mut().push(window.into());
-    }
-
-    fn step_back(&self, then: Box<dyn FnOnce()>) {
-        *self.stepped_back.borrow_mut() = Some(then);
     }
 
     fn quit(&self) {

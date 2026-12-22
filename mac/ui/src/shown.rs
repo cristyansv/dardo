@@ -6,7 +6,7 @@ use crate::own::Own;
 use crate::page::Page;
 use crate::pages::first_steps::{self, Step};
 use crate::pages::settings::Pane;
-use crate::pages::{command_box, history};
+use crate::pages::{history, menu_box};
 
 /// A page that the user looks at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +52,7 @@ pub enum Content {
 impl Shown {
     pub fn content(self, view: &View, own: &Own) -> Content {
         match self {
-            Shown::Box => Content::Box(command_box::page(view, own)),
+            Shown::Box => Content::Box(menu_box::page(view, own)),
             Shown::Pane(pane) => Content::Pane(pane.page(view, own)),
             Shown::History => Content::History {
                 search: history::search(own),

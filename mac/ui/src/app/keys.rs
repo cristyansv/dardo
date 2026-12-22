@@ -55,10 +55,10 @@ impl App {
             self.act(Box::new(move |own| own.pressed(keys, &settings)));
             return true;
         }
-        let command_box = &self.windows.command_box;
-        let closes = keys.code == ESC && command_box.is_open() && !command_box.is_composing();
+        let menu_box = &self.windows.menu_box;
+        let closes = keys.code == ESC && menu_box.is_open();
         if closes {
-            command_box.close();
+            menu_box.close();
         }
         closes
     }

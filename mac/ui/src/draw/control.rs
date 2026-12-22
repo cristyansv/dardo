@@ -3,18 +3,16 @@
 use objc2::rc::Retained;
 use objc2::{DowncastTarget, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSAccessibility, NSButton, NSColor, NSControlStateValueOff, NSControlStateValueOn, NSImage,
-    NSLayoutConstraintOrientation, NSMenuItem, NSPopUpButton, NSProgressIndicator, NSSegmentedControl, NSSlider,
-    NSSwitch, NSTextField, NSView,
+    NSAccessibility, NSButton, NSControlStateValueOff, NSControlStateValueOn, NSLayoutConstraintOrientation,
+    NSMenuItem, NSPopUpButton, NSProgressIndicator, NSSegmentedControl, NSSlider, NSSwitch, NSTextField, NSView,
 };
 use objc2_foundation::NSString;
 
-use super::look;
 use super::make::make;
 use super::parts::{self, Parts};
 use super::reading::Reading;
 use super::target::{Act, Target};
-use crate::page::{Control, Kind, Look, Tone};
+use crate::page::{Control, Kind};
 
 pub struct ControlView {
     control: Control,
@@ -41,10 +39,6 @@ impl ControlView {
         self.control = control;
     }
 
-    pub fn is_field(&self) -> bool {
-        matches!(self.control.kind, Kind::Field { .. })
-    }
-
     /// It can have the same view.
     pub fn is_like(&self, control: &Control) -> bool {
         self.control.name == control.name
@@ -55,22 +49,7 @@ impl ControlView {
 /// Only what is not so already: setting it again can take the user's place.
 fn set(view: &NSView, control: &Control) {
     match &control.kind {
-        Kind::Button { title, look, .. } => {
-            let button: &NSButton = as_made(view);
-            match look {
-                Look::Symbol(symbol) => set_symbol(button, symbol, &control.name),
-                _ => button.setTitle(&NSString::from_str(title)),
-            }
-        }
-        Kind::Hold { symbol, is_held, .. } => {
-            let button: &NSButton = as_made(view);
-            set_symbol(button, symbol, &control.name);
-            let color = match is_held {
-                true => look::tone(Tone::Busy),
-                false => NSColor::secondaryLabelColor(),
-            };
-            button.setContentTintColor(Some(&color));
-        }
+        Kind::Button { title, .. } => as_made::<NSButton>(view).setTitle(&NSString::from_str(title)),
         Kind::Switch { is_on, .. } => {
             let state = match is_on {
                 true => NSControlStateValueOn,
@@ -140,13 +119,6 @@ fn set(view: &NSView, control: &Control) {
         }
         Kind::Dart => {}
     }
-}
-
-fn set_symbol(button: &NSButton, symbol: &str, name: &str) {
-    let name = NSString::from_str(name);
-    let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(symbol), Some(&name));
-    button.setImage(image.as_deref());
-    button.setToolTip(Some(&name));
 }
 
 fn shows(menu: &NSPopUpButton, options: &[String]) -> bool {

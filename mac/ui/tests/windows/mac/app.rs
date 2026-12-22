@@ -8,16 +8,13 @@ use freefall_ui::testing::{Pane, Shown, Step, samples};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSEventType, NSPopUpButton,
-    NSScrollView, NSSwitch, NSTextField, NSTextInputClient, NSTextView,
+    NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSEventType, NSPopUpButton, NSSwitch,
 };
-use objc2_foundation::{NSNotFound, NSPoint, NSRange, ns_string};
+use objc2_foundation::{NSPoint, ns_string};
 use tokio::sync::mpsc::error::TryRecvError;
 
-use super::look;
-use super::stage::{Mac, Stage, rect};
+use super::stage::{Mac, Stage};
 
-const ASK: &str = "Ask Freefall to do something";
 const ESC: u16 = 53;
 
 fn with(view: View, change: impl FnOnce(&mut Settings)) -> View {
@@ -42,52 +39,31 @@ pub fn the_shortcut_opens_the_box_under_the_menu_bar_and_closes_it(mtm: MainThre
     stage.hot_key(Key::Open);
     assert_eq!(stage.app.shown(), [Shown::Box]);
     let frame = stage.window().frame();
-    assert_eq!((frame.mid().x, frame.max().y, frame.size.width), (960.0, 1043.0, 360.0));
-    let field = stage.named::<NSTextField>(ASK);
-    assert!(field.currentEditor().is_some(), "one can write at once");
+    assert_eq!((frame.mid().x, frame.max().y, frame.size.width), (960.0, 1043.0, 240.0));
     stage.hot_key(Key::Open);
     assert_eq!(stage.app.shown(), []);
 }
 
-pub fn the_box_grows_then_scrolls_and_shrinks_back(mtm: MainThreadMarker) {
-    let low = Mac {
-        display: Display {
-            frame: rect(0.0, 0.0, 1280.0, 540.0),
-            visible: rect(0.0, 0.0, 1280.0, 515.0),
-            notch: None,
-        },
-        ..Mac::default()
-    };
-    let stage = Stage::on(low, samples::new(), mtm);
+pub fn the_box_grows_downwards_for_what_is_wrong(mtm: MainThreadMarker) {
+    let stage = Stage::new(samples::ready(), mtm);
     stage.hot_key(Key::Open);
-    let window = stage.window();
-    let small = window.frame();
-    let long = View {
-        tasks: samples::working().tasks,
-        ..samples::answered()
-    };
-    stage.app.hear(long);
-    let tall = window.frame();
+    let small = stage.window().frame();
+    stage.app.hear(samples::blind());
+    let tall = stage.window().frame();
     assert!(small.size.height < tall.size.height);
-    assert_eq!(tall.size.height, 467.0, "48 less than there is");
-    assert_eq!(tall.max().y, small.max().y, "where one writes stays there");
-
-    let scroll: Retained<NSScrollView> = window.contentView().expect("a page").downcast().expect("it scrolls");
-    scroll.layoutSubtreeIfNeeded();
-    let page = scroll.documentView().expect("a page");
-    page.scrollPoint(NSPoint::new(0.0, page.frame().size.height));
-    let end = scroll.documentVisibleRect().max().y;
-    assert!(end >= page.frame().max().y - 1.0, "one gets to its end");
-
-    stage.app.hear(samples::new());
-    assert_eq!(window.frame(), small);
+    assert_eq!((tall.min().x, tall.max().y), (small.min().x, small.max().y));
+    stage.app.hear(samples::ready());
+    assert_eq!(stage.window().frame(), small);
 }
 
 pub fn the_box_closes_with_esc_and_when_they_go_elsewhere(mtm: MainThreadMarker) {
     let stage = Stage::new(samples::ready(), mtm);
     let esc = key(ESC, NSEventModifierFlags(0));
     stage.hot_key(Key::Open);
-    assert!(!stage.app.key_down(&key(0, NSEventModifierFlags(0))), "they write an a");
+    assert!(
+        !stage.app.key_down(&key(0, NSEventModifierFlags(0))),
+        "an a means nothing"
+    );
     assert!(stage.app.key_down(&esc));
     assert_eq!(stage.app.shown(), []);
     assert!(!stage.app.key_down(&esc), "it is for somebody else now");
@@ -120,41 +96,16 @@ pub fn the_menus_have_the_keys_that_one_expects_in_a_field(mtm: MainThreadMarker
     assert_eq!(keys, [",", "q", "z", "Z", "x", "c", "v", "a", "w"]);
 }
 
-pub fn esc_leaves_a_letter_that_is_half_written_to_the_keyboard(mtm: MainThreadMarker) {
-    let stage = Stage::new(samples::ready(), mtm);
-    stage.hot_key(Key::Open);
-    let editor = stage.named::<NSTextField>(ASK).currentEditor().expect("one can write");
-    let editor: Retained<NSTextView> = editor.downcast().expect("the editor of the window");
-    let here = NSRange::new(NSNotFound as usize, 0);
-    // SAFETY: a string, where the selection is.
-    unsafe { editor.setMarkedText_selectedRange_replacementRange(ns_string!("か"), NSRange::new(1, 0), here) };
-    let esc = key(ESC, NSEventModifierFlags(0));
-    assert!(!stage.app.key_down(&esc));
-    editor.unmarkText();
-    assert!(stage.app.key_down(&esc));
-}
-
-pub fn the_box_is_gone_before_the_answer_is_written_elsewhere(mtm: MainThreadMarker) {
-    let mut stage = Stage::new(samples::answered(), mtm);
-    stage.hot_key(Key::Open);
-    stage.press("Insert");
-    assert_eq!(stage.app.shown(), []);
-    assert!(stage.wishes().is_empty(), "we could still have the keyboard");
-    let then = stage.mac.stepped_back.take().expect("another app comes to the front");
-    then();
-    assert!(matches!(stage.wishes()[..], [Wish::Insert]));
-}
-
 pub fn a_window_shows_what_is_new_only_while_it_is_open(mtm: MainThreadMarker) {
     let stage = Stage::new(samples::ready(), mtm);
     stage.hot_key(Key::Open);
-    stage.app.hear(samples::working());
-    assert!(stage.has("Stop"));
+    stage.app.hear(samples::broken());
+    assert!(stage.has("Try again"));
     stage.hot_key(Key::Open);
     stage.app.hear(samples::ready());
-    assert!(stage.has("Stop"), "nobody sees it");
+    assert!(stage.has("Try again"), "nobody sees it");
     stage.hot_key(Key::Open);
-    assert!(!stage.has("Stop"));
+    assert!(!stage.has("Try again"));
 }
 
 pub fn a_pane_finds_out_what_it_shows(mtm: MainThreadMarker) {
@@ -310,17 +261,13 @@ pub fn the_app_hears_that_somebody_else_has_our_keys(mtm: MainThreadMarker) {
     assert!(stage.wishes().is_empty(), "it knows");
 }
 
-pub fn a_task_opens_from_the_box(mtm: MainThreadMarker) {
+pub fn the_history_opens_from_the_settings(mtm: MainThreadMarker) {
     let stage = Stage::new(samples::ready(), mtm);
     stage.hot_key(Key::Open);
-    stage.press("Rename the holiday photos");
-    assert_eq!(stage.app.shown(), [Shown::History]);
+    stage.press("Settings");
+    stage.press("Open the history");
+    assert!(stage.app.shown().contains(&Shown::History));
     assert_eq!(stage.window().title().to_string(), "History");
-    let all = look::words(&stage.window().contentView().expect("a window has one"));
-    assert!(
-        all.iter().any(|words| words == "14 Dec 12:37 · Background · 12 s"),
-        "{all:?}"
-    );
 }
 
 pub fn nobody_wishes_for_anything_after_they_quit(mtm: MainThreadMarker) {

@@ -81,11 +81,11 @@ impl App {
                 host,
             }
         });
-        // The first layout, drawing and field take AppKit its time: now, and
-        // not when the user waits for the box.
+        // The first layout takes AppKit its time: now, and not when the user
+        // waits for the box.
         if let Some(display) = app.host.displays().first() {
             app.draw(Shown::Box, true);
-            app.windows.command_box.place(*display);
+            app.windows.menu_box.place(*display);
         }
         app
     }
@@ -105,9 +105,6 @@ impl App {
 
     /// Another pane shows, or a window has closed.
     fn moved(&self) {
-        if !self.windows.command_box.is_open() {
-            self.own.borrow_mut().let_go();
-        }
         self.follow(true);
     }
 
@@ -133,15 +130,6 @@ impl App {
             Todo::Copy(text) => {
                 self.host.copy(&text);
                 self.own.borrow_mut().copied = text;
-            }
-            Todo::Insert => {
-                self.windows.command_box.close();
-                let me = self.me.clone();
-                self.host.step_back(Box::new(move || {
-                    if let Some(app) = me.upgrade() {
-                        app.wish(Wish::Insert);
-                    }
-                }));
             }
             Todo::OpenAtLogin(on) => self.later(self.host.open_at_login(on), |own, login| own.login = login),
             Todo::CloseSteps => self.windows.frame(Window::FirstSteps).close(),
@@ -172,14 +160,14 @@ impl App {
         if !self.view.borrow().settings.welcomed {
             self.open(Window::FirstSteps);
             self.follow(true);
-        } else if !self.windows.command_box.is_open() {
+        } else if !self.windows.menu_box.is_open() {
             self.open_box();
         }
     }
 
     fn toggle(&self) {
-        if self.windows.command_box.is_open() {
-            self.windows.command_box.close();
+        if self.windows.menu_box.is_open() {
+            self.windows.menu_box.close();
         } else {
             self.open_box();
         }
@@ -189,7 +177,7 @@ impl App {
     pub fn clicked(&self) {
         match &self.icon {
             Some(icon) if icon.is_menu_wanted() => icon.show_menu(),
-            _ if self.windows.command_box.has_just_closed() => {}
+            _ if self.windows.menu_box.has_just_closed() => {}
             _ => self.toggle(),
         }
     }
@@ -203,21 +191,21 @@ impl App {
             .icon
             .as_ref()
             .and_then(|icon| Some((icon, icon.display(&displays)?)));
-        let command_box = &self.windows.command_box;
+        let menu_box = &self.windows.menu_box;
         // It has all it shows, and its size, before anybody sees it.
         self.draw(Shown::Box, true);
         let hangs = icon.is_some_and(|(icon, display)| {
             self.host.activate();
-            command_box.hang(icon.view(), display)
+            menu_box.hang(icon.view(), display)
         });
         if !hangs {
-            self.host.front(command_box.float(*under_the_pointer));
+            self.host.front(menu_box.float(*under_the_pointer));
         }
         self.follow(true);
     }
 
     fn open(&self, window: Window) {
-        self.windows.command_box.close();
+        self.windows.menu_box.close();
         let frame = self.windows.frame(window);
         self.own
             .borrow_mut()

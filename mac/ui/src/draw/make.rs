@@ -4,25 +4,24 @@ use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSAccessibilityImageRole, NSButton, NSCellImagePosition, NSColor, NSControl, NSControlSize,
-    NSImageAlignment, NSImageView, NSPopUpButton, NSProgressIndicator, NSSecureTextField, NSSegmentDistribution,
-    NSSegmentSwitchTracking, NSSegmentedControl, NSSlider, NSSwitch, NSTextField, NSTextFieldBezelStyle, NSView,
+    NSAccessibility, NSAccessibilityImageRole, NSButton, NSControl, NSControlSize, NSImageAlignment, NSImageView,
+    NSPopUpButton, NSProgressIndicator, NSSecureTextField, NSSegmentDistribution, NSSegmentSwitchTracking,
+    NSSegmentedControl, NSSlider, NSSwitch, NSTextField, NSTextFieldBezelStyle, NSView,
 };
 use objc2_foundation::ns_string;
 
 use super::dart;
-use super::hold::HoldButton;
 use super::look;
 use super::parts::Parts;
 use super::reading::Reading;
 use super::target::Target;
-use crate::page::{Kind, Look, Style};
+use crate::page::{Kind, Look};
 
-const SYMBOL: f64 = 24.0;
 const DART: f64 = 48.0;
 /// Of a slider, and of what shows progress.
 const BAR: f64 = 150.0;
 const PARTS: f64 = 180.0;
+const PARTS_HIGH: f64 = 24.0;
 /// Of a field with words before it.
 const FIELD: f64 = 240.0;
 /// A menu is as wide as its longest option, up to here.
@@ -32,12 +31,6 @@ const MENU: f64 = 260.0;
 pub fn make(kind: &Kind, room: Option<f64>, target: &Target, mtm: MainThreadMarker) -> Retained<NSView> {
     match kind {
         Kind::Button { look, .. } => button(*look, target, mtm).into_super().into_super(),
-        Kind::Hold { .. } => {
-            let button = HoldButton::new(mtm).into_super();
-            symbol(&button);
-            tells(&button, target);
-            button.into_super().into_super()
-        }
         Kind::Switch { .. } => {
             let switch = NSSwitch::new(mtm);
             tells(&switch, target);
@@ -80,7 +73,7 @@ pub fn make(kind: &Kind, room: Option<f64>, target: &Target, mtm: MainThreadMark
         Kind::Parts(_) => {
             let bar = Parts::new(mtm);
             bar.widthAnchor().constraintEqualToConstant(PARTS).setActive(true);
-            bar.heightAnchor().constraintEqualToConstant(SYMBOL).setActive(true);
+            bar.heightAnchor().constraintEqualToConstant(PARTS_HIGH).setActive(true);
             bar.into_super()
         }
         Kind::Painted(_) => {
@@ -110,24 +103,9 @@ fn button(look: Look, target: &Target, mtm: MainThreadMarker) -> Retained<NSButt
             // Return presses it.
             button.setKeyEquivalent(ns_string!("\r"));
         }
-        Look::Link => {
-            button.setBordered(false);
-            button.setFont(Some(&look::font(Style::Label)));
-            button.setContentTintColor(Some(&look::link()));
-        }
-        Look::Symbol(_) => symbol(&button),
     }
     tells(&button, target);
     button
-}
-
-/// Room for a symbol, and nothing around it.
-fn symbol(button: &NSButton) {
-    button.setBordered(false);
-    button.setImagePosition(NSCellImagePosition::ImageOnly);
-    button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
-    button.widthAnchor().constraintEqualToConstant(SYMBOL).setActive(true);
-    button.heightAnchor().constraintEqualToConstant(SYMBOL).setActive(true);
 }
 
 fn field(is_secret: bool, room: Option<f64>, target: &Target, mtm: MainThreadMarker) -> Retained<NSTextField> {

@@ -2,7 +2,6 @@
 
 mod control;
 mod dart;
-mod hold;
 mod icon;
 mod list;
 mod look;
@@ -145,14 +144,6 @@ impl Sheet {
     /// Of all of the page.
     pub fn height(&self) -> f64 {
         self.column.fittingSize().height
-    }
-
-    /// One can write in its first field at once.
-    pub fn focus(&self) {
-        let field = self.rows.borrow().iter().find_map(RowView::field);
-        if let (Some(window), Some(field)) = (self.scroll.window(), field) {
-            window.makeFirstResponder(Some(&field));
-        }
     }
 
     /// It is as high as its page, whatever is next to it.

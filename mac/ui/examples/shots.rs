@@ -11,7 +11,7 @@ fn main() {
     use std::path::PathBuf;
     use std::rc::Rc;
 
-    use freefall_app::View;
+    use freefall_app::{Shortcut, View};
     use freefall_ui::testing::{Act, Content, OffScreen, Own, Pane, Sheet, Shown, Step, Window, Windows, samples};
     use objc2::MainThreadMarker;
     use objc2_foundation::NSSize;
@@ -30,24 +30,23 @@ fn main() {
         let Content::Box(page) = Shown::Box.content(view, own) else {
             unreachable!()
         };
-        let sheet = Sheet::new(360.0, act.clone(), mtm);
+        let sheet = Sheet::new(240.0, act.clone(), mtm);
         sheet.show(page, true);
-        let size = NSSize::new(360.0, sheet.height());
+        let size = NSSize::new(240.0, sheet.height());
         save(format!("box-{name}"), OffScreen::new(sheet.view(), size, mtm));
     };
     let mut own = samples::own();
-    for (name, view) in [
-        ("new", samples::new()),
-        ("ready", samples::ready()),
-        ("working", samples::working()),
-        ("broken", samples::broken()),
-        ("blind", samples::blind()),
-        ("answered", samples::answered()),
+    let mut taken = samples::own();
+    taken.keyboard.taken = vec![Shortcut::talk()];
+    for (name, view, own) in [
+        ("ready", samples::ready(), &own),
+        ("live", samples::live(), &own),
+        ("broken", samples::broken(), &own),
+        ("blind", samples::blind(), &own),
+        ("taken", samples::ready(), &taken),
     ] {
-        shoot_box(name, &view, &own);
+        shoot_box(name, &view, own);
     }
-    own.wants_drive = true;
-    shoot_box("drive", &samples::ready(), &own);
 
     let shoot = |name: String, window: Window, shown: Shown, view: &View, own: &Own| {
         let windows = Windows::new(act.clone(), Rc::new(|| {}), mtm);

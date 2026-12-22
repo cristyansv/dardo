@@ -1,10 +1,9 @@
 //! The real windows on this Mac, with an app that only plays. For a look by
-//! hand: the icon, the box, the menus and the shortcuts.
+//! hand: the icon, the menu, the windows and the shortcuts.
 //!
 //! `cargo run -p freefall-ui --example windows`
 //!
-//! Quit Freefall first: both would have the same shortcuts. What you ask it
-//! for goes on until you stop it, and then there is an answer.
+//! Quit Freefall first: both would have the same shortcuts.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -39,10 +38,8 @@ mod play {
         match wish {
             Wish::Change(change) => change(Arc::make_mut(&mut view.settings)),
             Wish::Agree(yes) => view.asks = !yes,
-            Wish::Ask(_) => *view = with_settings_of(view, samples::working()),
-            Wish::Stop => *view = with_settings_of(view, samples::answered()),
-            Wish::CloseCard | Wish::Insert => view.card = None,
-            Wish::Talk(is_down) => view.talk = if is_down { Talk::Held } else { Talk::Off },
+            Wish::Again => *view = with_settings_of(view, samples::ready()),
+            Wish::Live(true) => view.talk = samples::live().talk,
             Wish::Live(false) => view.talk = Talk::Off,
             Wish::Rehearse(_) => view.rehearsal = Some(Rehearsal::Done),
             Wish::Key(name, Some(_)) => {

@@ -69,13 +69,6 @@ impl Page {
         }
     }
 
-    pub fn hold(&self, name: &str, down: bool, own: &mut Own) {
-        match self.control(name) {
-            Kind::Hold { hold, .. } => hold.run(down, own),
-            _ => panic!("{name:?} cannot be held"),
-        }
-    }
-
     /// The words of a row, which can be clicked.
     pub fn open(&self, words: &str, own: &mut Own) {
         let row = self.0.iter().find(|row| row.words == words);

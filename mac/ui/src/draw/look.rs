@@ -38,11 +38,6 @@ pub fn ink(style: Style) -> Retained<NSColor> {
     }
 }
 
-/// Of words that one can click.
-pub fn link() -> Retained<NSColor> {
-    NSColor::linkColor()
-}
-
 pub fn tone(tone: Tone) -> Retained<NSColor> {
     match tone {
         Tone::Good => dynamic(brand::GREEN),
@@ -133,7 +128,6 @@ mod tests {
                     ("a title", ink(Style::Title), window),
                     ("a body", ink(Style::Body), window),
                     ("a label", ink(Style::Label), window),
-                    ("a link", link(), window),
                     ("the first button", NSColor::whiteColor(), seen(&primary(), window)),
                 ] {
                     let contrast = contrast(seen(&words, ground), ground);
