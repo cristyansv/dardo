@@ -5,6 +5,7 @@ use std::fmt::Display;
 use std::time::Duration;
 
 use freefall_lines::{Grammar, Point, Verb, is_verb, said, verb_of};
+use freefall_planner::How;
 use freefall_text::text::prefix;
 use tokio::time::{Instant, sleep};
 
@@ -44,6 +45,8 @@ pub struct Outcome {
     pub went_well: bool,
     /// For the model.
     pub told: String,
+    /// The user was asked about it, and said something else than yes or no.
+    pub held_back: bool,
 }
 
 impl Command {
@@ -99,6 +102,7 @@ impl Outcome {
         Outcome {
             went_well,
             told: format!("{} ({how})", prefix(line, MAX_LINE)),
+            held_back: false,
         }
     }
 }
@@ -187,7 +191,10 @@ impl<'a> Doer<'a> {
         match ended {
             Ok(ended) => {
                 let on = ended.on.iter().map(|name| format!(" on {name}")).collect::<String>();
-                Outcome::new(&format!("{}{on}", ended.line), ended.ran(), ended.how)
+                Outcome {
+                    held_back: matches!(ended.how, How::Answered(_)),
+                    ..Outcome::new(&format!("{}{on}", ended.line), ended.ran(), ended.how)
+                }
             }
             Err(why) => Outcome::new(line, false, why),
         }
@@ -196,7 +203,7 @@ impl<'a> Doer<'a> {
 
 #[cfg(test)]
 mod tests {
-    use freefall_planner::{How, Posted};
+    use freefall_planner::Posted;
     use futures_util::future::join;
     use tokio::sync::mpsc::unbounded_channel;
     use tokio::task::LocalSet;

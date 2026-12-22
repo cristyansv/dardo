@@ -6,7 +6,7 @@ use std::pin::pin;
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_gate::{is_no, is_yes};
+use freefall_gate::{Question, is_yes};
 use freefall_kernel::job::unless;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::{Conversation, Job, ModelError, Recognizer, SpeechError};
@@ -15,10 +15,10 @@ use tokio::sync::SetOnce;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::sleep;
 
-use crate::desk::{Desk, News, Order};
+use crate::desk::{Desk, NOT_UNDERSTOOD, News, Order};
 use crate::ears::{Ears, Heard};
 use crate::finder::Finder;
-use crate::mind::Mind;
+use crate::mind::{HELD_BACK, Mind};
 use crate::request::needs_screen;
 use crate::targets::Targets;
 use crate::tools::Tools;
@@ -34,10 +34,6 @@ const SOON: Duration = Duration::from_millis(80);
 /// What the model is told of words that broke off its work.
 const INTERRUPTED: &str = "[Freefall note] Those words interrupted what you were doing. If they were not for you, \
                            carry on with it; if they change the request, follow them.";
-/// Its last line was waiting for their yes.
-const HELD_BACK: &str = "[Freefall note] Your last command was waiting for their yes, and they said that instead. If \
-                         they ask something, only answer it, in words and without a command: they say when to go on. \
-                         If they change the request, follow them. If it was not for you, carry on.";
 
 /// What a conversation is made of.
 pub struct Parts {
@@ -139,9 +135,9 @@ struct User {
     interrupted: Option<&'static str>,
     /// What they said is about what was under way, or was asked.
     goes_on: bool,
-    /// The question about a line that was there when they began to talk.
-    asked: Option<String>,
-    /// What they said to it: a yes or a no, or only a noise.
+    /// The line that waited for them when they began to talk.
+    asked: Option<Question>,
+    /// What they said, or only a noise, is for that line and not for the model.
     answer: Option<String>,
 }
 
@@ -180,15 +176,23 @@ impl User {
     fn finishes(&mut self) {
         (self.talking, self.interrupted) = (false, None);
         self.desk.tell(News::Talking(false));
-        if let Some((question, words)) = self.asked.take().zip(self.answer.take()) {
+        let (asked, answer) = (self.asked.take(), self.answer.take());
+        if let Some(words) = answer {
+            self.desk.answer(&words, asked.as_ref());
             if !words.is_empty() {
-                self.desk.answer(&question, is_yes(&words), &words);
+                self.desk.tell(News::Answered(words));
             }
             return;
         }
         self.show_words(true);
         if let Err(problem) = &self.said {
             self.desk.tell(News::Says(problem.to_string()));
+        }
+        // What the model hears is no yes to the line of a job, so it does not go
+        // by itself any more. A stop ends all.
+        let goes = self.desk.question().is_some_and(|line| line.by_itself);
+        if goes && !is_stop(self.words()) {
+            self.desk.answer(self.said.as_deref().unwrap_or(NOT_UNDERSTOOD), None);
         }
     }
 
@@ -224,7 +228,7 @@ impl User {
 
     /// Whether that may be all they say to what they were asked. A cough is no
     /// answer, and takes nothing back.
-    fn answers(&mut self, said: &Result<String, SpeechError>, is_answer: fn(&str) -> bool) -> bool {
+    fn answers(&mut self, said: &Result<String, SpeechError>, is_answer: impl Fn(&str) -> bool) -> bool {
         let says = said.as_ref().ok().filter(|words| words.is_empty() || is_answer(words));
         self.answer = says.filter(|_| self.asked.is_some()).cloned();
         self.answer.is_some()
@@ -285,8 +289,17 @@ impl Talk {
         match event {
             Event::Heard(Heard::Talking) => self.user.talks(self.goes_on()),
             Event::Heard(Heard::Paused(said)) => {
-                let is_answer = |words: &str| is_yes(words) || is_no(words) && !is_stop(words);
                 // A job asks. What the model asked itself comes first.
+                let asks = self
+                    .desk
+                    .question()
+                    .filter(|asks| self.user.asked.as_ref() == Some(asks));
+                let is_answer = |words: &str| {
+                    let is_for_it = asks
+                        .as_ref()
+                        .is_some_and(|line| line.reply(words, asks.as_ref()).is_some());
+                    is_yes(words) || is_for_it && !is_stop(words) && !is_mute(words)
+                };
                 if !self.goes_on() && self.user.answers(&said, is_answer) {
                     return None;
                 }
@@ -365,7 +378,7 @@ impl Talk {
 
     /// Until it is done, or something breaks it off: then that comes next.
     async fn answer(&mut self, task: Task) -> Option<Event> {
-        let mut was_waiting = false;
+        let mut asks = false;
         let gives_time = self.mind.gives_time.clone();
         // It may be set when the last answer was broken off.
         gives_time.set(false);
@@ -422,13 +435,15 @@ impl Talk {
                     Event::Stop | Event::Note(_) => false,
                 };
                 if !goes_on {
-                    was_waiting = self.desk.question().is_some();
+                    asks = self.desk.question().is_some();
                     break Some(next);
                 }
             }
         };
         self.sounds.ears.is_patient = false;
         let sure = task.sure.initialized();
+        // It can be a job that asks.
+        let was_waiting = asks && self.mind.was_acting();
         match event {
             None => {}
             Some(Event::Stop) => self.mind.break_off("not run: the user stopped it", was_waiting),
@@ -460,6 +475,7 @@ impl Talk {
 
 #[cfg(test)]
 mod tests {
+    use freefall_gate::Reply as Says;
     use freefall_kernel::testing::{Reply, ScriptedModel, ScriptedRecognizer};
     use tokio::task::LocalSet;
 
@@ -846,7 +862,7 @@ mod tests {
                 let call = asked_and_said(&["Sí, envíalo."], &answer).await;
                 assert_eq!(call.world.desk.answers.take(), [], "they may go on");
                 call.hear(quiet(200)).await;
-                assert_eq!(call.world.desk.answers.take(), [(true, "Sí, envíalo.".into())]);
+                assert_eq!(call.world.desk.answers.take(), [Says::Yes]);
                 assert!(!call.world.desk.is_acting());
                 assert_eq!(call.model.turns(), 1, "the model has nothing to answer");
                 assert_eq!(call.news().last(), Some(&says("All set.")));
@@ -916,7 +932,7 @@ mod tests {
                 assert_eq!(desk.answers.take(), []);
                 assert!(desk.is_acting(), "it goes on waiting");
                 call.say().await;
-                assert_eq!(desk.answers.take(), [(true, "yes".into())]);
+                assert_eq!(desk.answers.take(), [Says::Yes]);
                 assert_eq!(call.model.turns(), 1);
             })
             .await;
@@ -944,33 +960,119 @@ mod tests {
             .await;
     }
 
-    /// Live has nothing to do itself then.
+    /// Live has nothing to do itself then. A line that goes by itself stops at
+    /// anything but a yes, and the job hears what it was.
     #[tokio::test(start_paused = true)]
-    async fn a_job_that_was_handed_over_hears_a_yes_and_a_no() {
-        for (says, answers) in [
-            ("yes", Some(true)),
-            ("no", Some(false)),
-            ("no, wait", Some(false)),
-            ("", None),
+    async fn a_job_that_was_handed_over_hears_what_they_say_to_its_line() {
+        for (says, waits, goes) in [
+            ("yes", Some(Says::Yes), Some(Says::Yes)),
+            ("no", Some(Says::No), Some(Says::No)),
+            ("no, wait", Some(Says::No), Some(Says::No)),
+            ("", None, None),
             // It stops the job, and everything else.
-            ("cancel", None),
-            ("is it the right one", None),
+            ("cancel", None, None),
+            ("save it first", None, Some(Says::Else("save it first".into()))),
+        ] {
+            for (goes_by_itself, answers) in [(false, waits), (true, goes)] {
+                LocalSet::new()
+                    .run_until(async {
+                        let call = Call::start(ok(&["write to Ana", says]), ["delegate \"write\"\nDONE", "DONE"]).await;
+                        let desk = &call.world.desk;
+                        desk.jobs_take.set(Duration::from_secs(60));
+                        call.say().await;
+                        match goes_by_itself {
+                            true => desk.announce("I press enter"),
+                            false => desk.ask("may I press enter?"),
+                        }
+                        call.say().await;
+                        let is_answer = answers.is_some();
+                        assert_eq!(desk.answers.take().pop(), answers, "{says}");
+                        let told = call.news().contains(&News::Answered(says.into()));
+                        assert_eq!(told, is_answer, "{says}: the user reads what was heard");
+                        assert_eq!(desk.stops.get(), usize::from(says == "cancel"), "{says}");
+                        let is_for_the_model = says == "save it first" && !is_answer;
+                        assert_eq!(call.model.turns(), 1 + usize::from(is_for_the_model), "{says}");
+                    })
+                    .await;
+            }
+        }
+    }
+
+    /// The model hears it as well when it asked something itself, when it was
+    /// at work, and when they had begun before the line was there. It had no
+    /// line of its own that waited.
+    #[tokio::test(start_paused = true)]
+    async fn what_they_say_to_the_model_stops_the_line_of_a_job() {
+        for (reply, takes, began) in [
+            ("DONE It is on its way. Which song next?", 0, false),
+            ("task \"call Ana\"\nDONE", 5, false),
+            ("DONE", 0, true),
         ] {
             LocalSet::new()
                 .run_until(async {
-                    let call = Call::start(ok(&["write to Ana", says]), ["delegate \"write\"\nDONE", "DONE"]).await;
+                    let said = ok(&["write to Ana", "and a task for that", "the second one", "no"]);
+                    let reply = Reply {
+                        deltas: reply.split_inclusive('\n').map(Into::into).collect(),
+                        between: Duration::from_secs(takes),
+                        ..Reply::default()
+                    };
+                    let replies = ["delegate \"write\"\nDONE".into(), reply, "DONE".into(), "DONE".into()];
+                    let call = Call::start(said, replies).await;
                     let desk = &call.world.desk;
                     desk.jobs_take.set(Duration::from_secs(60));
                     call.say().await;
-                    desk.ask("may I press enter?");
                     call.say().await;
-                    let answered: Vec<_> = answers.map(|yes| (yes, says.to_owned())).into_iter().collect();
-                    assert_eq!(desk.answers.take(), answered, "{says}");
-                    assert_eq!(desk.stops.get(), usize::from(says == "cancel"), "{says}");
-                    assert_eq!(call.model.turns(), 1 + usize::from(says.starts_with("is it")), "{says}");
+                    if began {
+                        call.hear(speech(300)).await;
+                    }
+                    desk.announce("I press enter");
+                    call.say().await;
+                    let words = "the second one";
+                    assert_eq!(desk.answers.take(), [Says::Else(words.into())], "{takes} {began}");
+                    let told = call.model.prompt(2);
+                    assert!(told.contains("[the user said] the second one"), "{told}");
+                    assert!(!told.contains(HELD_BACK) && !told.contains("not run"), "{told}");
+                    assert!(!call.news().contains(&News::HeldBack));
+                    // No question of theirs is left, so this is only for it.
+                    call.say().await;
+                    assert_eq!((desk.answers.take(), call.model.turns()), (vec![], 4));
                 })
                 .await;
         }
+    }
+
+    /// Nobody knows what they said, so it may have been a no.
+    #[tokio::test(start_paused = true)]
+    async fn what_nobody_understood_is_no_yes_to_the_line_of_a_job() {
+        LocalSet::new()
+            .run_until(async {
+                let said = [Ok("write to Ana".to_owned()), Err(SpeechError::Network)];
+                let call = Call::start(said, ["delegate \"write\"\nDONE"]).await;
+                let desk = &call.world.desk;
+                desk.jobs_take.set(Duration::from_secs(60));
+                call.say().await;
+                desk.announce("I press enter");
+                call.say().await;
+                assert_eq!(desk.answers.take(), [Says::Else(NOT_UNDERSTOOD.into())]);
+            })
+            .await;
+    }
+
+    /// They want nobody to listen, and that is no yes.
+    #[tokio::test(start_paused = true)]
+    async fn mute_stops_the_line_of_a_job_too() {
+        LocalSet::new()
+            .run_until(async {
+                let call = Call::start(ok(&["write to Ana", "mute"]), ["delegate \"write\"\nDONE"]).await;
+                let desk = &call.world.desk;
+                desk.jobs_take.set(Duration::from_secs(60));
+                call.say().await;
+                desk.announce("I press enter");
+                call.say().await;
+                assert_eq!(desk.answers.take(), [Says::Else("mute".into())]);
+                assert!(call.news().contains(&News::Muted));
+            })
+            .await;
     }
 
     /// Such as one that they typed.
@@ -983,27 +1085,39 @@ mod tests {
                 call.say().await;
                 desk.ask("may I press enter?");
                 call.say().await;
-                assert_eq!((desk.answers.take(), desk.stops.get()), (vec![(true, "yes".into())], 1));
+                assert_eq!((desk.answers.take(), desk.stops.get()), (vec![Says::Yes], 1));
             })
             .await;
     }
 
-    /// Whether "yes" is for the model or for the job, only they know.
+    /// Whether it is for the model or for the job, only they know. What waits
+    /// for a yes goes on waiting.
     #[tokio::test(start_paused = true)]
-    async fn a_yes_to_the_model_lets_no_line_run() {
-        LocalSet::new()
-            .run_until(async {
-                let replies = ["delegate \"write\"\nDONE I am on it. Shall I open the notes?", "DONE"];
-                let call = Call::start(ok(&["write to Ana", "yes"]), replies).await;
-                let desk = &call.world.desk;
-                desk.jobs_take.set(Duration::from_secs(60));
-                call.say().await;
-                desk.ask("may I press enter?");
-                call.say().await;
-                assert_eq!(desk.answers.take(), []);
-                assert!(call.model.prompt(1).contains("[the user said] yes"));
-            })
-            .await;
+    async fn an_answer_to_the_model_is_none_to_the_line_of_a_job() {
+        for (says, by_itself, answers) in [
+            ("yes", false, &[][..]),
+            ("yes", true, &[]),
+            ("no", false, &[]),
+            ("no", true, &[Says::No]),
+        ] {
+            LocalSet::new()
+                .run_until(async {
+                    let replies = ["delegate \"write\"\nDONE I am on it. Shall I open the notes?", "DONE"];
+                    let call = Call::start(ok(&["write to Ana", says]), replies).await;
+                    let desk = &call.world.desk;
+                    desk.jobs_take.set(Duration::from_secs(60));
+                    call.say().await;
+                    match by_itself {
+                        true => desk.announce("I press enter"),
+                        false => desk.ask("may I press enter?"),
+                    }
+                    call.say().await;
+                    assert_eq!(desk.answers.take(), answers, "{says} {by_itself}");
+                    let told = call.model.prompt(1);
+                    assert!(told.contains(&format!("[the user said] {says}")), "{told}");
+                })
+                .await;
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -1014,7 +1128,7 @@ mod tests {
                 let call = asked_and_said(&["(cough)", "yes"], &sounds).await;
                 assert!(call.world.desk.is_acting() && call.world.desk.question().is_some());
                 call.say().await;
-                assert_eq!(call.world.desk.answers.take(), [(true, "yes".into())]);
+                assert_eq!(call.world.desk.answers.take(), [Says::Yes]);
             })
             .await;
     }

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
-use freefall_gate::{Action, Ask, Confirm, Verdict};
+use freefall_gate::{Action, Ask, AskedFor, Confirm, Reply, Verdict};
 use freefall_instant::Last;
 use freefall_kernel::{Frame, SessionClock};
 use freefall_lines::{Area, Command, Element, Point, Verb, sent};
@@ -17,6 +17,7 @@ use freefall_protocol::{AxPlace, ElementRef, Label, Mode, Say, WireCommand, Wire
 use freefall_text::text::is_printable;
 use futures_util::future::{LocalBoxFuture, ready};
 
+use super::asked::Asked;
 use super::client::{Client, TELLS_WITHIN};
 use super::reported::name;
 use super::terms::Terms;
@@ -32,6 +33,7 @@ pub struct RunHands {
     client: Rc<Client>,
     terms: Rc<Terms>,
     clock: SessionClock,
+    asked: Rc<Asked>,
     mode: Mode,
     /// The line whose turn it is.
     line: Cell<LineId>,
@@ -42,13 +44,14 @@ pub struct RunHands {
 }
 
 impl RunHands {
-    /// For a run in the mode the session is in now.
-    pub fn new(client: Rc<Client>, terms: Rc<Terms>, clock: SessionClock) -> RunHands {
+    /// For a run in the mode the session is in now, and for what they `asked`.
+    pub fn new(client: Rc<Client>, terms: Rc<Terms>, clock: SessionClock, asked: Rc<Asked>) -> RunHands {
         RunHands {
             mode: terms.mode(),
             client,
             terms,
             clock,
+            asked,
             line: Cell::default(),
             previewed: Cell::default(),
             told_clipboard: Cell::default(),
@@ -193,6 +196,10 @@ impl Hands for RunHands {
 }
 
 impl Confirm for RunHands {
+    fn asked_for(&self) -> AskedFor {
+        self.asked.cause().asked
+    }
+
     fn reported_held(&self) -> Option<Vec<String>> {
         Some(self.client.reported.held())
     }
@@ -212,8 +219,12 @@ impl Confirm for RunHands {
         self.client.wire.tell(ev::SAFETY_FINISHED, &finished);
     }
 
-    fn ask(&self, ask: Ask) -> LocalBoxFuture<'_, bool> {
-        Box::pin(self.client.confirm(self.line.get(), ask.summary, ask.by_itself))
+    fn ask(&self, ask: Ask) -> LocalBoxFuture<'_, Reply> {
+        Box::pin(async move {
+            let reply = self.client.confirm(self.line.get(), ask.summary, ask.by_itself).await;
+            self.asked.answered(&reply);
+            reply
+        })
     }
 
     fn app(&self) -> Option<String> {
@@ -289,7 +300,7 @@ mod tests {
             let mut frame = Frame::new(*b"a frame", 100, 80, 0.0);
             frame.seq = 5;
             World {
-                hands: RunHands::new(client.clone(), Rc::new(terms), clock),
+                hands: RunHands::new(client.clone(), Rc::new(terms), clock, Rc::default()),
                 client,
                 app,
                 frame: Rc::new(frame),

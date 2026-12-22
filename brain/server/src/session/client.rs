@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_gate::Keyboard;
+use freefall_gate::{Keyboard, Question, Reply, is_yes};
 use freefall_instant::Last;
 use freefall_kernel::SessionClock;
 use freefall_lines::Element;
@@ -38,7 +38,9 @@ pub struct Client {
     lines: Cell<LineId>,
     questions: Cell<u64>,
     results: Waiting<CommandResult>,
-    confirms: Waiting<bool>,
+    confirms: Waiting<Reply>,
+    /// The line that waits for the user goes by itself.
+    announced: Cell<bool>,
     lists: Waiting<Vec<Element>>,
 }
 
@@ -54,6 +56,7 @@ impl Client {
             questions: Cell::default(),
             results: Waiting::default(),
             confirms: Waiting::default(),
+            announced: Cell::default(),
             lists: Waiting::default(),
         }
     }
@@ -77,17 +80,29 @@ impl Client {
     }
 
     pub fn confirmed(&self, ConfirmReply { confirm_id, approved }: ConfirmReply) {
-        self.confirms.answer(&confirm_id, approved);
+        self.confirms.answer(&confirm_id, approved.into());
     }
 
-    /// The question whether a line may run, until the user has answered it.
-    pub fn question(&self) -> Option<String> {
-        self.confirms.open()
+    /// A line that waits for the user, until they have answered.
+    pub fn question(&self) -> Option<Question> {
+        let name = self.confirms.open()?;
+        let by_itself = self.announced.get();
+        Some(Question { name, by_itself })
     }
 
-    /// They answered that one, and not in the app.
-    pub fn answer(&self, question: &str, yes: bool) {
-        self.confirms.answer(question, yes);
+    /// Whether they said that to a line that waits for them. `seen`: the one
+    /// that was there when they began.
+    pub fn hears(&self, words: &str, seen: Option<&Question>) -> bool {
+        let question = self.question();
+        let reply = question.as_ref().and_then(|question| question.reply(words, seen));
+        match question.zip(reply) {
+            Some((question, reply)) => {
+                self.confirms.answer(&question.name, reply);
+                true
+            }
+            // They clicked on it, too.
+            None => seen.is_some() && is_yes(words),
+        }
     }
 
     pub fn listed(&self, result: AxResult) {
@@ -118,11 +133,12 @@ impl Client {
         }
     }
 
-    /// Whether the user lets the line run. `by_itself`: they do, unless they say
-    /// no while the app counts down.
-    pub async fn confirm(&self, line: LineId, summary: String, by_itself: bool) -> bool {
+    /// What the user says to a line. `by_itself`: the app says yes for them,
+    /// unless they say something while it counts down.
+    pub async fn confirm(&self, line: LineId, summary: String, by_itself: bool) -> Reply {
         let id = self.next_question("ask");
         let answer = self.confirms.listen(&id);
+        self.announced.set(by_itself);
         self.wire.show(Label::Asking);
         let request = ConfirmRequest {
             confirm_id: id,
@@ -132,9 +148,9 @@ impl Client {
             by_itself: by_itself.then_some(true),
         };
         self.wire.tell(ev::CONFIRM_REQUEST, &request);
-        let approved = answer.within(CONFIRMS_WITHIN).await == Some(true);
+        let reply = answer.within(CONFIRMS_WITHIN).await;
         self.wire.show(Label::Working);
-        approved
+        reply.unwrap_or(Reply::Nothing)
     }
 
     /// What accessibility lists now, in frame pixels. `None`: no answer.
@@ -269,13 +285,13 @@ mod tests {
                 client.confirmed(ConfirmReply { confirm_id, approved });
             })
             .await;
-            assert_eq!(answer, approved);
+            assert_eq!(answer, approved.into());
             assert_eq!(next(&mut app).1["label"], "Working");
         }
         // Also when it goes by itself: then it is the app that says yes.
         for by_itself in [false, true] {
             let start = Instant::now();
-            assert!(!client.confirm(8, "press cmd+q".into(), by_itself).await);
+            assert_eq!(client.confirm(8, "press cmd+q".into(), by_itself).await, Reply::Nothing);
             assert_eq!(start.elapsed(), CONFIRMS_WITHIN);
             let asked = event_of(&mut app, "confirm.request");
             assert_eq!(asked.get("by_itself"), by_itself.then_some(&json!(true)));
@@ -286,20 +302,34 @@ mod tests {
     async fn a_yes_that_is_said_is_for_one_question() {
         let (client, _app) = client();
         assert_eq!(client.question(), None);
+        assert!(!client.hears("yes", None), "nothing waits");
         let (answer, first) = join(client.confirm(7, "press cmd+q".into(), false), async {
-            let question = client.question().unwrap();
-            client.answer(&question, true);
+            let question = client.question();
+            assert!(client.hears("yes", question.as_ref()));
             assert_eq!(client.question(), None);
             question
         })
         .await;
-        assert!(answer);
-        let (answer, ()) = join(client.confirm(8, "press cmd+q".into(), false), async {
-            client.answer(&first, true);
-            assert!(client.question().is_some_and(|question| question != first));
-        })
-        .await;
-        assert!(!answer);
+        assert_eq!(answer, Reply::Yes);
+        for (by_itself, goes_on, other) in [
+            (false, true, None),
+            (true, false, Some(Reply::Else("save it first".into()))),
+        ] {
+            let (answer, ()) = join(client.confirm(8, "press cmd+q".into(), by_itself), async {
+                assert!(
+                    client
+                        .question()
+                        .is_some_and(|question| question.by_itself == by_itself)
+                );
+                // They began before it was there.
+                assert!(!client.hears("yes", None));
+                assert!(client.hears("yes", first.as_ref()), "it was to the first one");
+                assert_eq!(client.hears("save it first", first.as_ref()), other.is_some());
+                assert_eq!(client.question().is_some(), goes_on);
+            })
+            .await;
+            assert_eq!(answer, other.unwrap_or(Reply::Nothing));
+        }
     }
 
     #[tokio::test(start_paused = true)]

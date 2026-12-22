@@ -108,6 +108,24 @@ async fn a_question_for_the_user_ends_the_run() {
     );
 }
 
+/// "Wait, save it first": what they say instead of a yes is what they want now.
+#[tokio::test(start_paused = true)]
+async fn what_they_say_to_a_line_that_asks_is_heard_in_the_next_turn() {
+    let world = World::new(settings());
+    world.user.says.replace(["espera, guarda antes".to_owned()].into());
+    let replies = [
+        "press cmd+q\npress tab\ndone \"tidy\"\n",
+        "press cmd+s\npress cmd+q\ndone \"saved\"\n",
+    ];
+    let run = run(world, replies).await;
+    assert_eq!(run.outcome, done("saved"));
+    assert_eq!(run.ran(), ["press cmd+s", "press cmd+q", "done \"saved\""]);
+    assert_eq!(run.world.user.asked.borrow().len(), 2);
+    let told = run.prompt(2);
+    let said = "press cmd+q (not run: the user was asked about it, and said this instead: \"espera, guarda antes\")";
+    assert!(told.contains(said) && told.contains("waits for their yes"), "{told}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn done_is_not_believed_when_the_screen_does_not_show_it() {
     let world = World::new(Settings {

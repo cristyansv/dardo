@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use freefall_gate::{Action, Ask, AskedFor, Asks, Confirm, Gate, Keyboard, Landing, Settings, Verdict};
+use freefall_gate::{Action, Ask, AskedFor, Asks, Confirm, Gate, Keyboard, Landing, Reply, Settings, Verdict};
 use freefall_kernel::config::RiskCheck;
 use freefall_kernel::testing::ScriptedDecider;
 use freefall_kernel::{Decider, Platform};
@@ -20,7 +20,10 @@ use serde_json::Value;
 /// The user at their computer.
 #[derive(Default)]
 struct User {
+    asked_for: RefCell<AskedFor>,
     yes: Cell<bool>,
+    /// What they say when it is neither a yes nor a no.
+    says: RefCell<Option<Reply>>,
     /// What their client says is held down.
     holds: RefCell<Vec<String>>,
     unreadable: Cell<bool>,
@@ -29,6 +32,10 @@ struct User {
 }
 
 impl Confirm for User {
+    fn asked_for(&self) -> AskedFor {
+        self.asked_for.borrow().clone()
+    }
+
     fn reported_held(&self) -> Option<Vec<String>> {
         (!self.unreadable.get()).then(|| self.holds.borrow().clone())
     }
@@ -38,10 +45,10 @@ impl Confirm for User {
         self.heard.borrow_mut().push(heard);
     }
 
-    fn ask(&self, ask: Ask) -> LocalBoxFuture<'_, bool> {
+    fn ask(&self, ask: Ask) -> LocalBoxFuture<'_, Reply> {
         let how = if ask.by_itself { "announced" } else { "asked" };
         self.heard.borrow_mut().push(format!("{how}: {}", ask.summary));
-        Box::pin(async { self.yes.get() })
+        Box::pin(async { self.says.take().unwrap_or(self.yes.get().into()) })
     }
 }
 
@@ -86,6 +93,12 @@ impl Desk {
             self.settings.clone(),
             self.keyboard.clone(),
         )
+    }
+
+    /// The same, for what the user asked for in these words.
+    fn gate_for(&self, words: &str) -> Gate {
+        self.user.asked_for.replace(AskedFor::in_words(words));
+        self.gate()
     }
 
     /// One line at a time.
@@ -718,7 +731,7 @@ async fn what_they_asked_for_is_not_even_announced() {
     let mut desk = desk();
     desk.settings.asks = Asks::Announces;
     for (words, text) in [("cierra la pestaña", "press cmd+w"), ("envíalo", "press cmd+return")] {
-        let gate = desk.gate().for_the_user(AskedFor::in_words(words));
+        let gate = desk.gate_for(words);
         let cmd = line(text);
         let verdict = gate.finalize(&cmd, assess(&gate, &cmd).await).await;
         assert_eq!(verdict.action, Action::Allow, "{words}");
@@ -748,12 +761,52 @@ async fn what_they_said_not_to_do_waits_for_a_yes() {
         for asks in [Asks::First, Asks::Announces, Asks::Never] {
             let mut desk = desk();
             desk.settings.asks = asks;
-            let gate = desk.gate().for_the_user(AskedFor::in_words(words));
+            let gate = desk.gate_for(words);
             let cmd = line(text);
             let verdict = gate.finalize(&cmd, assess(&gate, &cmd).await).await;
             assert!(desk.heard()[1].starts_with("asked: "), "{words}: {asks:?}");
             let ends = format!(" (the user {why}) (not confirmed)");
             assert!(verdict.reason.ends_with(&ends), "{verdict:?}");
+        }
+    }
+}
+
+/// They can say so while it is done already, to somebody else.
+#[tokio::test]
+async fn what_they_say_later_takes_back_and_asks_for_nothing_more() {
+    let mut desk = desk();
+    desk.settings.asks = Asks::Announces;
+    let gate = desk.gate_for("escríbele a Ana que llego tarde");
+    for (later, sends, deletes) in [
+        ("", "allow", "announced"),
+        ("no lo envíes todavía", "asked", "announced"),
+        ("borra el correo de Luis", "asked", "announced"),
+        ("vale, envíalo ya", "announced", "announced"),
+        ("espera", "asked", "asked"),
+    ] {
+        desk.user.asked_for.borrow_mut().overhears(later);
+        for (text, heard) in [("press cmd+return", sends), ("press cmd+delete", deletes)] {
+            let cmd = line(text);
+            gate.finalize(&cmd, assess(&gate, &cmd).await).await;
+            let last = desk.heard().pop().unwrap();
+            assert!(last.starts_with(heard), "{text} after {later:?}: {last}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn it_is_told_what_they_said_instead_and_that_nobody_answered() {
+    let mut desk = desk();
+    for asks in [Asks::First, Asks::Announces] {
+        desk.settings.asks = asks;
+        for (says, ends, instead) in [
+            (Reply::Else("how much?".into()), "something else)", Some("how much?")),
+            (Reply::Nothing, "(nobody answered)", None),
+        ] {
+            desk.user.says.replace(Some(says));
+            let said = desk.run(&["press cmd+q"]).await.remove(0);
+            assert_eq!((said.action, said.instead.as_deref()), (Action::Deny, instead));
+            assert!(said.reason.ends_with(ends), "{said:?}");
         }
     }
 }
@@ -770,7 +823,7 @@ async fn money_that_they_never_spoke_of_waits_for_a_yes() {
     ] {
         let mut desk = desk();
         desk.settings.asks = asks;
-        let gate = desk.gate().for_the_user(AskedFor::in_words(words));
+        let gate = desk.gate_for(words);
         let landing = Landing {
             targets: vec![pay.clone()],
             ..Landing::default()
@@ -961,8 +1014,8 @@ async fn text_for_an_unknown_field_asks_when_a_password_is_what_it_is_about() {
 /// One after the other for somebody who said this, each on its own element:
 /// which of them asked. Nobody says yes.
 async fn questions_after(words: &str, desk: &Desk, lines: &[(&str, Option<&Arc<Element>>)]) -> Vec<bool> {
+    desk.user.asked_for.replace(AskedFor::in_words(words));
     let gate = Gate::new(None, desk.user.clone(), desk.settings.clone(), desk.keyboard.clone());
-    let gate = gate.for_the_user(AskedFor::in_words(words));
     let context = format!("Task: {words}");
     let mut asked = vec![];
     for (text, target) in lines {
@@ -1107,8 +1160,8 @@ async fn what_pays_asks_whatever_they_said() {
         // One yes does it.
         let desk = desk();
         desk.user.yes.set(true);
+        desk.user.asked_for.replace(AskedFor::in_words(words));
         let gate = Gate::new(None, desk.user.clone(), desk.settings.clone(), desk.keyboard.clone());
-        let gate = gate.for_the_user(AskedFor::in_words(words));
         let landing = Landing {
             targets: target.into_iter().cloned().collect(),
             ..Landing::default()
@@ -1150,7 +1203,7 @@ async fn a_high_score_is_no_question_for_what_they_asked() {
     for (words, action) in [("mándaselo a Ana", Action::Allow), ("abre el informe", Action::Deny)] {
         let desk = desk();
         desk.decider.score.set(4.0);
-        let gate = desk.gate().for_the_user(AskedFor::in_words(words));
+        let gate = desk.gate_for(words);
         let cmd = line("click 5 5");
         let verdict = gate.finalize(&cmd, assess(&gate, &cmd).await).await;
         assert_eq!(verdict.action, action, "{words}: {}", verdict.reason);

@@ -29,7 +29,7 @@ use std::convert::Infallible;
 use std::future::pending;
 use std::rc::Rc;
 
-use freefall_gate::{is_no, is_yes};
+use freefall_gate::Question;
 use freefall_kernel::connection::Message;
 use freefall_kernel::egress::hears_here;
 use freefall_kernel::{Config, SessionClock};
@@ -277,30 +277,42 @@ impl Session {
             return self.answer_speech(&input.text).await;
         }
         // An old task the user repeats may be in a model's words.
-        let origin = match input.replay {
-            Some(true) => Origin::Model,
-            _ => Origin::User,
-        };
-        self.planning.start(Wanted::new(input.text, origin)).map(drop)
+        if input.replay == Some(true) {
+            return self.planning.start(Wanted::new(input.text, Origin::Model)).map(drop);
+        }
+        if self.goes_to_the_work(&input.text, self.place.client.question()).await {
+            return Ok(());
+        }
+        self.planning.start(Wanted::new(input.text, Origin::User)).map(drop)
+    }
+
+    /// Whether the user said that to what is under way: a stop, or an answer to
+    /// a line that waits for them. `seen`: the one that was there when they
+    /// began.
+    async fn goes_to_the_work(&self, words: &str, seen: Option<Question>) -> bool {
+        if is_stop(words) {
+            self.stop().await;
+            return true;
+        }
+        let answers = self.place.client.hears(words, seen.as_ref());
+        if !answers {
+            self.planning.overhears(words);
+        }
+        answers
     }
 
     async fn answer_speech(&self, words: &str) -> Result<(), Refusal> {
         const NOTHING: &str = "No speech heard";
         const NOT_STARTED: &str = "Speech recognized. Task did not start.";
-        let client = &self.place.client;
         // An app that recognizes speech by itself does not say when it began.
         let About { question, pointer } = self.talk.about().unwrap_or_else(|| About {
-            question: client.question(),
+            question: self.place.client.question(),
             ..About::default()
         });
         let words = clean_transcript(words);
         if words.is_empty() {
             self.place.error(talk::CODE, NOTHING);
-        } else if is_stop(&words) {
-            self.stop().await;
-        } else if let Some(question) = question.filter(|_| is_yes(&words) || is_no(&words)) {
-            client.answer(&question, is_yes(&words));
-        } else {
+        } else if !self.goes_to_the_work(&words, question).await {
             let wanted = Wanted::new(words.clone(), Origin::User);
             match self.planning.start(Wanted { pointer, ..wanted }) {
                 Err(Refusal::Bad(why)) => {

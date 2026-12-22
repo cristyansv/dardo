@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
+use freefall_gate::{Question, Reply};
 use freefall_kernel::config::Words;
 use freefall_kernel::{Frame, FrameRing, SessionClock};
 use freefall_lines::{Area, Element};
@@ -153,8 +154,8 @@ pub struct FakeDesk {
     pub turns: Cell<usize>,
     pub stops: Cell<usize>,
     /// A line waits until the user answers this.
-    pub asks: RefCell<Option<String>>,
-    pub answers: RefCell<Vec<(bool, String)>>,
+    pub asks: RefCell<Option<Question>>,
+    pub answers: RefCell<Vec<Reply>>,
     acting: Cell<bool>,
     pub tasks: RefCell<Vec<String>>,
     /// The user's own.
@@ -171,7 +172,18 @@ impl FakeDesk {
     }
 
     pub fn ask(&self, question: &str) {
-        self.asks.replace(Some(question.into()));
+        self.asks.replace(Some(Question {
+            name: question.into(),
+            by_itself: false,
+        }));
+    }
+
+    /// The same, but it runs in a moment, unless they say something else.
+    pub fn announce(&self, question: &str) {
+        self.asks.replace(Some(Question {
+            name: question.into(),
+            by_itself: true,
+        }));
     }
 }
 
@@ -260,13 +272,16 @@ impl Desk for FakeDesk {
         })
     }
 
-    fn question(&self) -> Option<String> {
+    fn question(&self) -> Option<Question> {
         self.asks.borrow().clone()
     }
 
-    fn answer(&self, question: &str, yes: bool, words: &str) {
-        let asked = self.asks.borrow_mut().take_if(|asked| asked == question);
-        self.answers.borrow_mut().extend(asked.map(|_| (yes, words.into())));
+    fn answer(&self, words: &str, seen: Option<&Question>) {
+        let reply = self.question().and_then(|question| question.reply(words, seen));
+        if reply.is_some() {
+            self.asks.take();
+        }
+        self.answers.borrow_mut().extend(reply);
     }
 }
 
@@ -277,9 +292,11 @@ impl ActingTurn for FakeTurn {
         Box::pin(async move {
             self.0.lines.borrow_mut().push(line.into());
             sleep(self.0.takes.get()).await;
+            let asks = Asks(&self.0);
             while self.0.question().is_some() {
                 sleep(Duration::from_millis(1)).await;
             }
+            drop(asks);
             let how = self.0.ends.borrow_mut().pop_front().unwrap_or(Ok(How::Ran));
             how.map(|how| Ended {
                 line: line.into(),
@@ -288,6 +305,15 @@ impl ActingTurn for FakeTurn {
                 posted: self.0.posted.get(),
             })
         })
+    }
+}
+
+/// Whoever drops a line has no question any more.
+struct Asks<'a>(&'a FakeDesk);
+
+impl Drop for Asks<'_> {
+    fn drop(&mut self) {
+        self.0.asks.take();
     }
 }
 

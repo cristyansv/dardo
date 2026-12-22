@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use freefall_decide::make;
-use freefall_gate::{Action, Ask, Asks, Confirm, Gate, Landing, Settings, Verdict};
+use freefall_gate::{Action, Ask, Asks, Confirm, Gate, Landing, Reply, Settings, Verdict};
 use freefall_http::Http;
 use freefall_http::testing::{Answer, StubServer};
 use freefall_kernel::config::{ConfigError, RiskCheck};
@@ -46,7 +46,7 @@ impl Confirm for Nobody {
 
     fn decided(&self, _: &Command, _: &Verdict) {}
 
-    fn ask(&self, _: Ask) -> LocalBoxFuture<'_, bool> {
+    fn ask(&self, _: Ask) -> LocalBoxFuture<'_, Reply> {
         unreachable!("nothing is finalized")
     }
 }

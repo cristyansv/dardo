@@ -89,8 +89,9 @@ fn whole(text: &str) -> Regex {
 /// What the lines of a task may do without a question.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AskedFor {
-    /// `None`: nobody knows what the user said, or it was not the user.
-    known: Option<Wants>,
+    wants: Wants,
+    /// The task is in the words of the user. If not, they can only say no to it.
+    is_theirs: bool,
     /// They said it in this language, and are asked in it.
     tongue: Tongue,
 }
@@ -124,7 +125,8 @@ impl AskedFor {
         }
         wants.asks_first = asks_first(words);
         AskedFor {
-            known: Some(wants),
+            wants,
+            is_theirs: true,
             ..AskedFor::default()
         }
         .in_the_tongue_of(words)
@@ -133,9 +135,28 @@ impl AskedFor {
     /// The line itself is what they said: "close the tab".
     pub fn this_line() -> AskedFor {
         AskedFor {
-            known: Some(Wants::all()),
+            wants: Wants::all(),
+            is_theirs: true,
             ..AskedFor::default()
         }
+    }
+
+    /// They went on, in these words.
+    pub fn hears(&mut self, words: &str) {
+        for line in plain(words).lines() {
+            self.wants.follow(line);
+        }
+        self.wants.asks_first |= asks_first(words);
+        words.lines().for_each(|line| self.tongue.hears(line));
+    }
+
+    /// They said this while it was done, and not to whoever does it: that can
+    /// take back what they asked for, and is no request for more.
+    pub fn overhears(&mut self, words: &str) {
+        let (before, by_return) = (self.wants.effects.clone(), self.wants.by_return);
+        self.hears(words);
+        self.wants.effects.retain(|effect| before.contains(effect));
+        self.wants.by_return &= by_return;
     }
 
     /// `words`: what they said last, each time on a line of its own. It may be
@@ -149,8 +170,9 @@ impl AskedFor {
         self.tongue
     }
 
+    /// `None`: nobody knows what the user wants.
     pub(crate) fn effects(&self) -> Option<&Effects> {
-        self.known.as_ref().map(|wants| &wants.effects)
+        self.is_theirs.then_some(&self.wants.effects)
     }
 
     /// They spoke of money that has to go out.
@@ -160,10 +182,10 @@ impl AskedFor {
 
     /// Whether a line that does all this is what they asked for.
     pub(crate) fn covers(&self, does: &Effects, is_return: bool) -> bool {
-        let Some(wants) = &self.known else { return false };
         // What goes out may be the money.
         let may_pay = does.contains(&Effect::Pays) || (self.pays() && does.contains(&Effect::Sends));
-        !may_pay && (is_return && wants.by_return || does.is_subset(&wants.effects))
+        let wants = &self.wants;
+        self.is_theirs && !may_pay && (is_return && wants.by_return || does.is_subset(&wants.effects))
     }
 
     /// Whether a line that does all this waits for their yes, however they hear
@@ -176,10 +198,9 @@ impl AskedFor {
 
     /// What they said against doing it just like that.
     pub(crate) fn objects(&self, does: Option<&Effects>) -> Option<&'static str> {
-        let wants = self.known.as_ref()?;
-        match wants.refuses(does) {
+        match self.wants.refuses(does) {
             true => Some("the user said not to"),
-            false => wants.asks_first.then_some("the user wants to be asked first"),
+            false => self.wants.asks_first.then_some("the user wants to be asked first"),
         }
     }
 }
@@ -329,8 +350,7 @@ pub fn is_yes(words: &str) -> bool {
 /// All that they said is a no: "no", "espera", "don't send it yet".
 pub fn is_no(words: &str) -> bool {
     // "No, send it" is none.
-    let wants = AskedFor::in_words(words).known;
-    wants.is_some_and(|wants| wants.is_nothing()) && NO.is(&plain(words))
+    AskedFor::in_words(words).wants.is_nothing() && NO.is(&plain(words))
 }
 
 /// They want to be asked before it is done: "ask me first", "don't send it
@@ -692,6 +712,35 @@ mod tests {
         assert!(!nobody.covers(&[Sends].into(), true) && nobody.effects().is_none());
         let asked = AskedFor::in_words("envíalo");
         assert!(asked.covers(&[Sends].into(), false) && !asked.covers(&[Sends, Deletes].into(), false));
+    }
+
+    /// Who does it for a model or another program hears a no of the user, and
+    /// no request.
+    #[test]
+    fn they_can_say_no_to_what_they_did_not_ask_for() {
+        let sends = &[Sends].into();
+        let mut nobody = AskedFor::default();
+        for (words, waits) in [("envíalo", false), ("no lo envíes", true), ("vale, envíalo", false)] {
+            nobody.hears(words);
+            assert_eq!(nobody.waits_for(Some(sends)), waits, "{words}");
+            assert!(!nobody.covers(sends, true) && nobody.effects().is_none());
+        }
+    }
+
+    /// The words that come later are as if they had been there from the start.
+    #[test]
+    fn who_goes_on_asks_for_more_or_less() {
+        for (first, then) in [
+            ("escribe un correo a Ana", "y envíalo"),
+            ("envíalo", "espera, guarda antes"),
+            ("envíalo", "not yet"),
+            ("cierra la ventana", "pero pregúntame antes"),
+            ("paga la factura", "how much is it?"),
+        ] {
+            let mut asked = AskedFor::in_words(first);
+            asked.hears(then);
+            assert_eq!(asked, AskedFor::in_words(&format!("{first}\n{then}")), "{then}");
+        }
     }
 
     #[test]

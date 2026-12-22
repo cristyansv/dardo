@@ -47,6 +47,8 @@ pub struct Verdict {
     /// Of one that asks: what the user has to have asked for, so that it runs
     /// without a question. `None`: nothing they said is enough.
     pub does: Option<Effects>,
+    /// What they said to the question, when it was neither a yes nor a no.
+    pub instead: Option<String>,
 }
 
 impl Verdict {
@@ -60,6 +62,7 @@ impl Verdict {
             fast: false,
             target: None,
             does: None,
+            instead: None,
         }
     }
 

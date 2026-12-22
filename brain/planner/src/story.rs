@@ -3,7 +3,7 @@
 use std::cell::{Ref, RefCell};
 use std::fmt;
 
-use freefall_lines::Command;
+use freefall_lines::{Command, quote};
 
 use crate::reaction::Posted;
 
@@ -18,6 +18,8 @@ pub enum How {
     Skipped(String),
     /// The safety gate or the user said no.
     Denied(String),
+    /// The user was asked about it, and said this instead of a yes or a no.
+    Answered(String),
     /// It went out and failed, or could not go out.
     Failed(String),
 }
@@ -29,6 +31,11 @@ impl fmt::Display for How {
             How::WouldAsk => f.write_str("ok, would ask user"),
             How::Skipped(why) => f.write_str(why),
             How::Denied(why) => write!(f, "denied: {why}"),
+            How::Answered(words) => write!(
+                f,
+                "not run: the user was asked about it, and said this instead: {}",
+                quote(words)
+            ),
             How::Failed(why) => write!(f, "error: {why}"),
         }
     }

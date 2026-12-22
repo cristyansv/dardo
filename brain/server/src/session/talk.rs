@@ -4,8 +4,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use freefall_gate::Question;
 use freefall_kernel::redact::redact;
 use freefall_kernel::{Job, Recognizer, SpeechError};
+use freefall_live::NOT_UNDERSTOOD;
 use freefall_protocol::brain::Point;
 use freefall_protocol::{ErrorEvent, ev};
 use freefall_speech::{EarlyTranscriber, heard_speech};
@@ -38,8 +40,8 @@ pub struct Talk {
 /// What the user can mean by what they said.
 #[derive(Debug, Default)]
 pub struct About {
-    /// The question about a line that was there when they began.
-    pub question: Option<String>,
+    /// The line that waited for them when they began.
+    pub question: Option<Question>,
     /// Where they pointed at the end.
     pub pointer: Option<Point>,
 }
@@ -50,7 +52,7 @@ struct Recording {
     early: Option<EarlyTranscriber>,
     /// The user went on for too long, so nothing of it is kept.
     too_long: bool,
-    asked: Option<String>,
+    asked: Option<Question>,
 }
 
 impl Talk {
@@ -94,6 +96,7 @@ impl Talk {
         let mut recording = self.recording.take();
         let wire = &self.client.wire;
         if recording.too_long {
+            self.client.hears(NOT_UNDERSTOOD, None);
             let limit = LONGEST.as_secs();
             return tell(
                 wire,
@@ -106,6 +109,7 @@ impl Talk {
         // short press ends before the microphone has started.
         let mut transcribing = self.transcribing.borrow_mut();
         if transcribing.as_ref().is_some_and(|job| !job.is_finished()) {
+            self.client.hears(NOT_UNDERSTOOD, None);
             return wire.error("audio_busy", "Still transcribing, try again");
         }
         if recording.samples.is_empty() {
@@ -113,14 +117,17 @@ impl Talk {
         }
         let question = recording.asked.take();
         self.about.replace(Some(About { question, pointer }));
-        let (speech, wire, said) = (self.speech.clone(), wire.clone(), self.said.clone());
+        let (speech, client, said) = (self.speech.clone(), self.client.clone(), self.said.clone());
         *transcribing = Some(Job::spawn(async move {
             match words(recording, &*speech).await {
                 Ok(words) => said(words),
                 Err(error) => {
                     // The app may try again with the speech model of the system.
                     let again = !matches!(error, SpeechError::TooLong { .. });
-                    tell(&wire, &short(&error), &error.to_string(), again);
+                    if !again {
+                        client.hears(NOT_UNDERSTOOD, None);
+                    }
+                    tell(&client.wire, &short(&error), &error.to_string(), again);
                 }
             }
         }));
@@ -195,8 +202,10 @@ fn fit<const N: usize>(lines: [&str; N]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use freefall_gate::Reply;
     use freefall_kernel::SessionClock;
     use freefall_kernel::testing::ScriptedRecognizer;
+    use futures_util::future::join;
     use serde_json::{Value, json};
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
     use tokio::time::sleep;
@@ -207,6 +216,7 @@ mod tests {
 
     struct World {
         talk: Talk,
+        client: Rc<Client>,
         said: Rc<RefCell<Vec<String>>>,
         app: UnboundedReceiver<Message>,
     }
@@ -221,9 +231,10 @@ mod tests {
             talk: Talk::new(
                 speech.clone(),
                 early,
-                client,
+                client.clone(),
                 Rc::new(move |text| words.borrow_mut().push(text)),
             ),
+            client,
             said,
             app,
         }
@@ -314,6 +325,37 @@ mod tests {
         world.talk.end(None);
         sleep(Duration::from_millis(1)).await;
         assert_eq!(*world.said.borrow(), ["one"]);
+    }
+
+    /// It may have been a no.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_nobody_understands_is_no_yes_to_a_line() {
+        let too_long = SpeechError::TooLong {
+            service: "DeepSeek".into(),
+            seconds: 130.2,
+            limit: 120.0,
+        };
+        let (long, short) = (sound(130_000, true), sound(500, true));
+        // The last one while the one before it is still written down.
+        for (said, by_itself) in [
+            (&[&long][..], true),
+            (&[&short], true),
+            (&[&short, &short], true),
+            (&[&long], false),
+        ] {
+            let speech = ScriptedRecognizer::new([Err(too_long.clone())]);
+            let world = world(&speech, false);
+            let line = world.client.confirm(7, "Send it".into(), by_itself);
+            let (reply, ()) = join(line, async {
+                for samples in said {
+                    samples.chunks(480).for_each(|chunk| world.talk.hear(chunk));
+                    world.talk.end(None);
+                }
+            })
+            .await;
+            let stops = Reply::Else(NOT_UNDERSTOOD.into());
+            assert_eq!(reply, if by_itself { stops } else { Reply::Nothing });
+        }
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

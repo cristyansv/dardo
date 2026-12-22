@@ -16,6 +16,7 @@ use crate::fields::is_terminal;
 use crate::harmless::is_harmless;
 use crate::keyboard::Keyboard;
 use crate::keys::{Held, MODIFIER_KEYS, reported_name};
+use crate::reply::Reply;
 use crate::rules::Rules;
 use crate::verdict::{Action, Verdict};
 use crate::words::names_a_password;
@@ -60,6 +61,12 @@ pub enum Asks {
 
 /// The user's side of the gate.
 pub trait Confirm {
+    /// What they asked for, with all that they said about it until now. Without
+    /// this, nobody did.
+    fn asked_for(&self) -> AskedFor {
+        AskedFor::default()
+    }
+
     /// The keys and buttons the client says are down now, as it names them.
     /// `None`: it sent a report nobody can read.
     fn reported_held(&self) -> Option<Vec<String>>;
@@ -67,9 +74,8 @@ pub trait Confirm {
     /// The verdict of a line in its turn, before the user is asked.
     fn decided(&self, cmd: &Command, verdict: &Verdict);
 
-    /// Whether the user says yes, or lets it go `by_itself`. No answer to a
-    /// question is a no.
-    fn ask(&self, ask: Ask) -> LocalBoxFuture<'_, bool>;
+    /// What they say to it. It is a yes, too, when they let it go `by_itself`.
+    fn ask(&self, ask: Ask) -> LocalBoxFuture<'_, Reply>;
 
     /// The app that the lines go to, by the name it shows. `None`: nobody knows.
     fn app(&self) -> Option<String> {
@@ -98,7 +104,6 @@ pub struct Gate {
     settings: Settings,
     keyboard: Rc<Keyboard>,
     rules: Rules,
-    asked: AskedFor,
 }
 
 impl Gate {
@@ -124,13 +129,7 @@ impl Gate {
             settings,
             keyboard,
             rules,
-            asked: AskedFor::default(),
         }
-    }
-
-    /// For lines that the user `asked` for. Without this, nobody did.
-    pub fn for_the_user(self, asked: AskedFor) -> Gate {
-        Gate { asked, ..self }
     }
 
     /// The rules and a risk score, without asking anybody: safe to run ahead
@@ -149,6 +148,7 @@ impl Gate {
         let plain = self.is_plain(cmd, &held);
         // Nobody knows the field, and the words say that it may be one.
         let hides = elements.is_empty() && cmd.typed().is_some() && names_a_password(context);
+        let asked = self.user.asked_for();
         let case = risk::Case {
             cmd,
             elements,
@@ -157,7 +157,7 @@ impl Gate {
             plain,
             frame,
             context,
-            asked: &self.asked,
+            asked: &asked,
         };
         let verdict = self.judge(case, &held, landing, fast).await;
         Verdict {
@@ -189,7 +189,7 @@ impl Gate {
         let threshold = self.settings.threshold;
         let asks = match case.harmless {
             true => None,
-            false => floor::asks(cmd, &landing.targets, case.plain, self.asked.pays()),
+            false => floor::asks(cmd, &landing.targets, case.plain, case.asked.pays()),
         };
         let target = asks.as_ref().map(|asks| asks.on.clone());
         let asks = asks.map(|asks| Verdict::confirm(asks.why).doing(asks.does));
@@ -226,10 +226,15 @@ impl Gate {
             let question = self.question(cmd, &verdict);
             let by_itself = question.by_itself;
             let (action, answer) = match (self.user.ask(question).await, by_itself) {
-                (true, false) => (Action::Allow, " (confirmed by user)"),
-                (false, false) => (Action::Deny, " (not confirmed)"),
-                (true, true) => (Action::Allow, " (not stopped by the user)"),
-                (false, true) => (Action::Deny, " (stopped by the user)"),
+                (Reply::Yes, false) => (Action::Allow, " (confirmed by user)"),
+                (Reply::No, false) => (Action::Deny, " (not confirmed)"),
+                (Reply::Yes, true) => (Action::Allow, " (not stopped by the user)"),
+                (Reply::No, true) => (Action::Deny, " (stopped by the user)"),
+                (Reply::Else(words), _) => {
+                    verdict.instead = Some(words);
+                    (Action::Deny, " (the user said something else)")
+                }
+                (Reply::Nothing, _) => (Action::Deny, " (nobody answered)"),
             };
             verdict.action = action;
             verdict.reason += answer;
@@ -278,11 +283,12 @@ impl Gate {
             .or_stricter(withdrawn);
         let does = verdict.does.as_ref();
         if verdict.action == Action::Confirm {
-            if let Some(why) = self.asked.objects(does) {
+            let asked = self.user.asked_for();
+            if let Some(why) = asked.objects(does) {
                 let reason = format!("{} ({why})", verdict.reason);
                 return (Verdict { reason, ..verdict }, false);
             }
-            if does.is_some_and(|does| self.asked.covers(does, cmd.presses_return())) {
+            if does.is_some_and(|does| asked.covers(does, cmd.presses_return())) {
                 return (verdict.let_through(" (asked for)"), true);
             }
         }
@@ -314,8 +320,9 @@ impl Gate {
     }
 
     fn question(&self, cmd: &Command, verdict: &Verdict) -> Ask {
-        let (does, tongue) = (verdict.does.as_ref(), self.asked.tongue());
-        let by_itself = self.settings.asks == Asks::Announces && !self.asked.waits_for(does);
+        let (does, asked) = (verdict.does.as_ref(), self.user.asked_for());
+        let by_itself = self.settings.asks == Asks::Announces && !asked.waits_for(does);
+        let tongue = asked.tongue();
         let (held, app) = (self.down(&BTreeSet::new()), self.user.app());
         let on = verdict.target.as_deref();
         let is_command = |line: &String| on.is_some_and(is_terminal) || self.rules.text_rules(line).is_some();

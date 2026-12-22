@@ -3,8 +3,9 @@
 //! what it is for.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
-use freefall_gate::{AskedFor, refers_back};
+use freefall_gate::{AskedFor, Reply, refers_back};
 use freefall_text::text::{len, suffix};
 
 /// Of what the user said, in characters. They see the end of it.
@@ -50,17 +51,38 @@ struct Said {
 
 #[derive(Default)]
 pub struct Asked {
-    /// Of a request in writing, which stays what it is.
-    once: Option<Cause>,
-    /// Each time the user spoke, the last time last.
+    /// Of one request, with what they said about it since.
+    once: Option<RefCell<Cause>>,
+    /// In a conversation: each time the user spoke, the last time last.
     said: RefCell<Vec<Said>>,
 }
 
 impl Asked {
-    pub fn once(cause: Cause) -> Asked {
-        Asked {
-            once: Some(cause),
+    pub fn once(cause: Cause) -> Rc<Asked> {
+        Rc::new(Asked {
+            once: Some(cause.into()),
             ..Asked::default()
+        })
+    }
+
+    /// What they said to a line of it that waited for them. Unless it was a
+    /// yes, nothing goes by itself until they ask for it again.
+    pub fn answered(&self, reply: &Reply) {
+        let words = match reply {
+            Reply::Yes | Reply::Nothing => return,
+            Reply::No => "not yet",
+            Reply::Else(words) => &format!("not yet\n{words}"),
+        };
+        match &self.once {
+            Some(cause) => cause.borrow_mut().asked.hears(words),
+            None => self.hear(words, true, true),
+        }
+    }
+
+    /// They said this while one request is carried out, and to somebody else.
+    pub fn overhear(&self, words: &str) {
+        if let Some(cause) = &self.once {
+            cause.borrow_mut().asked.overhears(words);
         }
     }
 
@@ -84,7 +106,7 @@ impl Asked {
 
     pub fn cause(&self) -> Cause {
         if let Some(cause) = &self.once {
-            return cause.clone();
+            return cause.borrow().clone();
         }
         let said = self.said.borrow();
         let lines = |said: &[Said]| {

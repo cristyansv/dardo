@@ -434,3 +434,124 @@ async fn the_app_leaves() {
     assert!(!world.place.floor.is_busy());
     assert_eq!(world.services.call.ended.get(), 1);
 }
+
+/// The modes of an app that counts down, and what a model writes there: the
+/// planner, and one that is kept running.
+fn announcing<R: Into<Reply>>(mode: &str, replies: impl IntoIterator<Item = R>) -> (World, Rc<ScriptedModel>) {
+    let terms = json!({"mode": mode, "confirmations": false, "capabilities": ["countdown"]});
+    let model = ScriptedModel::new(replies);
+    let world = World::with(terms, model.clone(), judged_by_words());
+    if mode == "drive" {
+        world.services.kept.replace(Some(model.clone()));
+    }
+    (world, model)
+}
+
+impl World {
+    async fn types(&self, text: &str, spoken: bool) {
+        self.say("input.text.append", json!({"text": text, "spoken": spoken}))
+            .await;
+        sleep(Duration::from_secs(1)).await;
+    }
+
+    /// The line that waits for the user, and whether the app counts down.
+    fn waits(&self) -> Option<(String, bool)> {
+        self.place.client.question()?;
+        let asked = self.app.heard("confirm.request").pop()?;
+        Some((asked["summary"].as_str()?.into(), asked["by_itself"] == true))
+    }
+}
+
+/// A yes lets it go, a no ends it, and the model hears everything else. If it
+/// writes the line again then, that one waits for a yes.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_they_say_while_it_counts_down_stops_it_and_is_heard() {
+    for (mode, done) in [("background", "done"), ("drive", "DONE")] {
+        for (text, spoken) in [
+            ("espera, guarda antes", true),
+            ("how much is it?", true),
+            ("no, a Ana", false),
+            ("mejor mañana", false),
+        ] {
+            let replies = [
+                format!("press cmd+q\npress tab\n{done} \"tidy\"\n"),
+                format!("press cmd+s\npress cmd+q\n{done} \"saved\"\n"),
+            ];
+            let (world, model) = announcing(mode, replies.iter().map(String::as_str));
+            world.types("tidy up", false).await;
+            assert_eq!(world.waits(), Some(("Quit this app".into(), true)));
+            world.types(text, spoken).await;
+            // The screen has to come to rest.
+            sleep(Duration::from_secs(2)).await;
+            assert!(model.prompt(1).contains(text), "{}", model.prompt(1));
+            assert_eq!(world.app.lines(), ["press cmd+s"], "{text}");
+            let (asked, goes) = world.waits().unwrap();
+            assert!(asked.ends_with('?') && !goes, "{asked}");
+            // Until they say so.
+            world.types("vale", spoken).await;
+            assert_eq!(world.app.lines()[1], "press cmd+q");
+            assert_eq!(world.app.values("error", "message"), [""; 0]);
+        }
+        for (text, spoken) in [("cancela", true), ("cancela", false), ("no", false), ("stop", false)] {
+            let replies = [
+                format!("press cmd+q\npress tab\n{done}"),
+                format!("{done} \"all right\""),
+            ];
+            let (world, _) = announcing(mode, replies.iter().map(String::as_str));
+            world.types("tidy up", false).await;
+            world.types(text, spoken).await;
+            assert_eq!((world.waits(), world.app.lines()), (None, vec![]), "{text}");
+            assert!(!world.place.floor.is_busy(), "{text}");
+        }
+    }
+}
+
+/// They held the keys before the line was there: a yes is for something else,
+/// and all the rest stops it.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_they_began_to_say_before_it_counts_down_is_no_yes_to_it() {
+    for (says, stops) in [("Sí.", false), ("No.", true), ("Espera, guarda antes.", true)] {
+        let slow = Reply {
+            before_first: Duration::from_secs(2),
+            ..Reply::from("press cmd+q\ndone \"tidy\"\n")
+        };
+        let (world, _) = announcing("background", [slow, "say \"All right.\"\ndone \"\"\n".into()]);
+        world.services.speech.texts.borrow_mut().push_back(Ok(says.into()));
+        world.types("tidy up", false).await;
+        world.session.take(&voice());
+        sleep(Duration::from_secs(2)).await;
+        assert!(world.waits().is_some_and(|(_, goes)| goes), "it is announced");
+        world.session.take(&voice());
+        world.say("input.audio.end", json!({})).await;
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(world.waits().is_none(), stops, "{says}");
+        assert!(!world.app.lines().contains(&"press cmd+q".into()), "{says}");
+    }
+}
+
+/// The one who is at work hears what they do not want any more, also when they
+/// say it to nobody.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_they_refuse_while_a_task_is_at_work_waits_for_a_yes() {
+    for (says, goes) in [("pero no cierres nada", false), ("abre el correo", true)] {
+        let slow = Reply {
+            before_first: Duration::from_secs(2),
+            ..Reply::from("press cmd+w\ndone \"tidy\"\n")
+        };
+        let (world, _) = announcing("background", [slow]);
+        world.types("ordena esto", false).await;
+        world.types(says, true).await;
+        assert_eq!(world.app.heard("error").len(), 1, "it is busy");
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(world.waits().unwrap().1, goes, "{says}");
+    }
+}
+
+/// The app counts down, and is gone.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn nobody_stopped_what_nobody_answered() {
+    let (world, _) = announcing("background", [""]);
+    let act = json!({"op": "act", "lines": ["press cmd+q"]});
+    let ran = world.call(act).await.unwrap();
+    assert!(ran[0].as_str().unwrap().contains("nobody answered"), "{ran}");
+}
