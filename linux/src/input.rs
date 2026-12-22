@@ -106,7 +106,7 @@ mod tests {
         // In pixels of the picture, down and right; 120 are one click.
         assert_eq!(scroll("scroll 64 48 0 360"), [click(5, 3)]);
         assert_eq!(scroll("scroll 64 48 80 -120"), [click(4, 1), click(7, 1)]);
-        assert_eq!(scroll("scroll 64 48 0 3"), [click(5, 1)]);
+        assert_eq!(scroll("scroll 64 48 0 31"), [click(5, 1)]);
         assert_eq!(scroll("scroll 64 48 -80000 0"), [click(6, 100)]);
     }
 

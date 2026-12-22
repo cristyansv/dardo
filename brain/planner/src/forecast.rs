@@ -2,48 +2,85 @@
 //!
 //! Lines are checked while the model is still writing, before the earlier
 //! ones ran. The safety gate needs to know what each will hit: the element
-//! under the pointer, the element with keyboard focus, the keys held down and
-//! the app that keys go to. The forecast follows the lines in order. The app
-//! is asked about a place that is in no table; what nobody knows stays
-//! unknown, and the gate then asks the user.
+//! under the pointer, the element with keyboard focus and the keys held down.
+//! The forecast follows the lines in order. The app is asked what is at a place
+//! that is in no table, and what has the keys while no line on its way moves
+//! them; what nobody knows stays unknown.
 
 use std::collections::BTreeSet;
 use std::future::ready;
 use std::sync::Arc;
 
-use freefall_gate::keys::{is_focus_key, makes_chords};
-use freefall_gate::{Landing, is_text_input, leaves_field_at};
+use freefall_gate::keys::{is_delete_key, is_focus_key};
+use freefall_gate::{Landing, keeps_return, leaves_field_at, takes_text};
 use freefall_kernel::Platform;
-use freefall_lines::keys::{Key, is_modifier};
-use freefall_lines::{Command, Deed, Effect, Element, Elements, Hold, Point, Target, Verb};
+use freefall_lines::keys::{Key, has_line_break, is_modifier};
+use freefall_lines::{Command, Deed, Element, Elements, Hold, Point, Target, Verb};
 use futures_util::future::{FutureExt, LocalBoxFuture, Shared, join_all};
 
 use crate::hands::Report;
 
+/// What the app says, when it is asked.
+type Asked = LocalBoxFuture<'static, Option<Arc<Element>>>;
+
 /// An element, as soon as somebody has said which.
-type Found = Shared<LocalBoxFuture<'static, Option<Arc<Element>>>>;
+type Found = Shared<Asked>;
 
 fn known(element: Arc<Element>) -> Found {
     ready(Some(element)).boxed_local().shared()
+}
+
+/// The app is asked only when the first is nobody.
+fn or_else(first: Option<Found>, second: Found) -> Found {
+    let found = async {
+        let first = match first {
+            Some(first) => first.await,
+            None => None,
+        };
+        match first {
+            None => second.await,
+            known => known,
+        }
+    };
+    found.boxed_local().shared()
+}
+
+/// What the app is asked about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Where {
+    /// What a click there would press.
+    Under(Point),
+    /// What has the keys.
+    Keys,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Planned {
     targets: Vec<Found>,
     held: BTreeSet<Hold>,
-    app: Option<String>,
     /// Where a `hold mouse` line presses the button.
     pub presses_at: Option<Point>,
+    /// It uses the keys, and a line on its way moves them.
+    is_early: bool,
 }
 
 impl Planned {
+    /// Nobody could say before what the line uses. In its turn the app can.
+    pub async fn waits_for_the_keys(&self) -> bool {
+        self.is_early && self.landing().await.targets.is_empty()
+    }
+
     /// Where it lands, once the app has said what is there.
     pub async fn landing(&self) -> Landing {
-        let targets = join_all(self.targets.iter().cloned()).await;
+        let mut targets = vec![];
+        for found in join_all(self.targets.iter().cloned()).await.into_iter().flatten() {
+            if !targets.contains(&found) {
+                targets.push(found);
+            }
+        }
         Landing {
-            targets: targets.into_iter().flatten().collect(),
+            targets,
             held: self.held.clone(),
-            app: self.app.clone(),
         }
     }
 }
@@ -56,7 +93,6 @@ pub struct Forecast {
     /// A line planned this turn moves focus: the client's report is old.
     report_is_old: bool,
     held: BTreeSet<Hold>,
-    app: Option<String>,
 }
 
 impl Forecast {
@@ -68,15 +104,22 @@ impl Forecast {
             focus: None,
             report_is_old: false,
             held: BTreeSet::new(),
-            app: None,
         }
     }
 
-    /// The planned lines ran: start from what is held and in front now.
-    pub fn new_turn(&mut self, held: BTreeSet<Hold>, app: Option<String>) {
+    /// Other lines ran before, and the user may have done anything since. The
+    /// field that they left has the keys until the app says more.
+    pub fn new_run(&mut self, report: &Report) {
+        self.pointer = None;
+        if report.is_new {
+            self.focus = None;
+        }
+    }
+
+    /// The planned lines ran: start from what is held now.
+    pub fn new_turn(&mut self, held: BTreeSet<Hold>) {
         self.report_is_old = false;
         self.held = held;
-        self.app = app;
     }
 
     /// The held button went back to where it was pressed.
@@ -96,34 +139,46 @@ impl Forecast {
     }
 
     /// Where `cmd` lands. Call once per line, in order: it also moves the
-    /// forecast past the line. `ask` asks the app what is at a place.
+    /// forecast past the line. `ask` asks the app.
     pub fn plan(
         &mut self,
         cmd: &Command,
         elements: Option<&Elements>,
         report: &Report,
-        ask: impl FnOnce(Point) -> LocalBoxFuture<'static, Option<Arc<Element>>>,
+        ask: impl FnOnce(Where) -> Asked,
     ) -> Planned {
         let held = self.held.clone();
-        let app = self.app.clone();
         let listed = |at| Some(elements?.at(at)?.element);
-        let hit = cmd.point().and_then(listed);
+        let mut keys = self.focused(report);
+        let is_early = uses_keys(cmd) && self.report_is_old;
         let targets = match self.presses(cmd) {
-            Some(at) => vec![listed(at).map_or_else(|| ask(at).shared(), known)],
-            None => self.with_keys(cmd, report),
+            Some(at) => vec![listed(at).map_or_else(|| ask(Where::Under(at)).shared(), known)],
+            None if uses_keys(cmd) => {
+                // Once a line is on its way that moves them, the app would say
+                // where they were.
+                if report.focus.is_none() && !self.report_is_old {
+                    let told = ask(Where::Keys).shared();
+                    keys = vec![or_else(self.focus.clone(), told.clone())];
+                    // Text only needs a field. What a key presses is checked
+                    // against both: they may have left the field since.
+                    keys.extend(cmd.typed().is_none_or(has_line_break).then_some(told));
+                }
+                match cmd.typed() {
+                    // Letters alone press nothing: they only count in a text
+                    // field.
+                    Some(text) if !text.contains(' ') && !has_line_break(text) => keys.iter().map(if_field).collect(),
+                    _ => keys.clone(),
+                }
+            }
+            None => vec![],
         };
-        let focus = self.focus.clone().and_then(|found| found.now_or_never().flatten());
-        let clicks_keep_app = report.clicks_keep_app;
-        if !keeps_app(cmd, hit.as_deref(), focus.as_deref(), &held, clicks_keep_app) {
-            self.app = None;
-        }
-        self.advance(cmd, &targets, report);
+        self.advance(cmd, &targets, &keys);
         let presses_at = cmd.holds_mouse().then_some(self.pointer).flatten();
         Planned {
             targets,
             held,
-            app,
             presses_at,
+            is_early,
         }
     }
 
@@ -140,17 +195,6 @@ impl Forecast {
         }
     }
 
-    /// The focused element, for Space, Return and typed text. Letters alone
-    /// press nothing: they only count in a text field.
-    fn with_keys(&self, cmd: &Command, report: &Report) -> Vec<Found> {
-        match &cmd.verb {
-            Verb::Type(text) if text.contains([' ', '\n', '\r']) => self.focused(report),
-            Verb::Type(_) => self.focused(report).iter().map(if_text_input).collect(),
-            _ if is_focus_key(cmd) => self.focused(report),
-            _ => vec![],
-        }
-    }
-
     /// What Space or Return would press: the planned focus and, unless a line
     /// planned since may have moved it, the client's report. Both are checked:
     /// a fresh report of button "Delete selected" asks even when an earlier
@@ -160,7 +204,7 @@ impl Forecast {
         self.focus.clone().into_iter().chain(reported.map(known)).collect()
     }
 
-    fn advance(&mut self, cmd: &Command, targets: &[Found], report: &Report) {
+    fn advance(&mut self, cmd: &Command, targets: &[Found], keys: &[Found]) {
         match &cmd.verb {
             Verb::Move(_) | Verb::Click { .. } | Verb::Double(_) | Verb::Drag { .. } | Verb::Scroll { .. } => {
                 self.pointer = cmd.end_point();
@@ -171,31 +215,48 @@ impl Forecast {
             _ => {}
         }
         if moves_focus(cmd, self.platform) {
-            self.focus = self.focus_after(cmd, targets, report);
+            self.focus = self.focus_after(cmd, targets, keys);
             self.report_is_old = true;
         }
     }
 
-    fn focus_after(&self, cmd: &Command, targets: &[Found], report: &Report) -> Option<Found> {
+    /// `keys`: what has them before the line.
+    fn focus_after(&self, cmd: &Command, targets: &[Found], keys: &[Found]) -> Option<Found> {
         let own = |target: &Target| known(target.element.clone());
         match &cmd.verb {
             // A typed Tab or Escape can move focus to a control nobody can name.
             Verb::Type(text) | Verb::Use(_, Deed::Type(text)) if leaves_field_at(text).is_some() => None,
             Verb::Use(target, Deed::Focus | Deed::Type(_)) => Some(own(target)),
-            Verb::Type(_) => self.focus.clone(),
+            Verb::Type(text) if has_line_break(text) => keys.first().map(if_keeps_return),
+            Verb::Type(_) => keys.first().cloned(),
             // A text field keeps focus once clicked; a button may open a
             // dialog whose default button takes it.
-            Verb::Use(target, Deed::Press) => Some(if_text_input(&own(target))),
-            Verb::Click { .. } | Verb::Double(_) => targets.first().map(if_text_input),
-            _ if is_focus_key(cmd) => targets.first().map(if_text_input),
-            Verb::Press(keys) if edits(keys, self.platform) => self.focused(report).first().map(if_text_input),
+            Verb::Use(target, Deed::Press) => Some(if_field(&own(target))),
+            Verb::Click { .. } | Verb::Double(_) => targets.first().map(if_field),
+            _ if cmd.presses_return() => targets.first().map(if_keeps_return),
+            _ if is_focus_key(cmd) => targets.first().map(if_field),
+            Verb::Press(pressed) if edits(pressed, self.platform) => keys.first().map(if_field),
             _ => None,
         }
     }
 }
 
-fn if_text_input(found: &Found) -> Found {
-    let found = found.clone().map(|element| element.filter(|e| is_text_input(e)));
+/// It types, or presses whatever has the keys.
+fn uses_keys(cmd: &Command) -> bool {
+    matches!(cmd.verb, Verb::Type(_)) || is_focus_key(cmd) || is_delete_key(cmd)
+}
+
+/// It keeps the keys, and text goes into it.
+fn if_field(found: &Found) -> Found {
+    only(found, takes_text)
+}
+
+fn if_keeps_return(found: &Found) -> Found {
+    only(found, keeps_return)
+}
+
+fn only(found: &Found, is_such: fn(&Element) -> bool) -> Found {
+    let found = found.clone().map(move |element| element.filter(|e| is_such(e)));
     found.boxed_local().shared()
 }
 
@@ -246,32 +307,11 @@ pub fn moves_focus(cmd: &Command, platform: Platform) -> bool {
     }
 }
 
-/// A line after which keys surely still go to the same app. In Background
-/// mode keys go to the app last pointed at, so even a scroll over another
-/// window moves them; in Drive a click on a covered part of a window brings
-/// the other window forward.
-fn keeps_app(
-    cmd: &Command,
-    hit: Option<&Element>,
-    focus: Option<&Element>,
-    held: &BTreeSet<Hold>,
-    clicks_keep_app: bool,
-) -> bool {
-    if held.iter().any(|held| makes_chords(held.name())) {
-        return false;
-    }
-    match &cmd.verb {
-        Verb::Move(_) | Verb::Scroll { .. } => hit.is_some(),
-        Verb::Type(_) => true,
-        Verb::Click { .. } | Verb::Double(_) => clicks_keep_app && hit.is_some_and(is_text_input),
-        Verb::Use(target, _) => clicks_keep_app && is_text_input(&target.element),
-        Verb::Press(keys) => !keys.iter().any(|key| makes_chords(key)) && focus.is_some_and(is_text_input),
-        _ => matches!(cmd.effect(), Effect::Shows | Effect::None),
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
     use freefall_lines::Area;
 
     use super::*;
@@ -293,6 +333,7 @@ mod tests {
     /// The app says that this has the focus.
     fn focus_on(role: &str, title: &str) -> Report {
         Report {
+            is_new: true,
             focus: Some(element(role, title).into()),
             ..Report::default()
         }
@@ -312,8 +353,8 @@ mod tests {
         targets.iter().map(|element| element.title.clone()).collect()
     }
 
-    /// The app sees nothing there either.
-    fn nothing(_: Point) -> LocalBoxFuture<'static, Option<Arc<Element>>> {
+    /// The app cannot say either.
+    fn nothing(_: Where) -> Asked {
         ready(None).boxed_local()
     }
 
@@ -347,43 +388,122 @@ mod tests {
         }
     }
 
-    /// Plan the lines while the app says `there` is everywhere: the places it
-    /// was asked about, and the targets of the last line.
-    fn asking(lines: &[&str], elements: Option<&Elements>, there: &Element) -> (Vec<Point>, Vec<String>) {
-        let mut asked = vec![];
-        let mut forecast = forecast();
-        let mut planned = Planned::default();
-        for text in lines {
-            planned = forecast.plan(&line(text), elements, &Report::default(), |at| {
-                asked.push(at);
-                ready(Some(there.clone().into())).boxed_local()
-            });
+    /// The app says that `there` is everywhere.
+    struct World {
+        forecast: Forecast,
+        elements: Option<Elements>,
+        there: Arc<Element>,
+        asked: Rc<RefCell<Vec<Where>>>,
+    }
+
+    impl World {
+        fn new(elements: Option<Elements>, there: &Element) -> World {
+            World {
+                forecast: forecast(),
+                elements,
+                there: Arc::new(there.clone()),
+                asked: Rc::default(),
+            }
         }
-        (asked, names(&planned))
+
+        /// The targets of a line of the same turn.
+        fn plan(&mut self, text: &str) -> Vec<String> {
+            let (asked, there) = (self.asked.clone(), self.there.clone());
+            let ask = |place| {
+                let answer = async move {
+                    asked.borrow_mut().push(place);
+                    Some(there)
+                };
+                answer.boxed_local()
+            };
+            let elements = self.elements.as_ref();
+            names(&self.forecast.plan(&line(text), elements, &Report::default(), ask))
+        }
+
+        /// The same once the lines before it have run, as in a conversation.
+        fn run(&mut self, text: &str) -> Vec<String> {
+            self.forecast.new_run(&Report::default());
+            self.forecast.new_turn(BTreeSet::new());
+            self.plan(text)
+        }
+
+        /// What it was asked since the last time.
+        fn asked(&self) -> Vec<Where> {
+            self.asked.take()
+        }
+    }
+
+    /// Plan the lines in one turn: what the app was asked, and the targets of
+    /// the last line.
+    fn asking(lines: &[&str], elements: Option<Elements>, there: &Element) -> (Vec<Where>, Vec<String>) {
+        let mut world = World::new(elements, there);
+        let targets = lines.iter().map(|line| world.plan(line)).last();
+        (world.asked(), targets.unwrap_or_default())
     }
 
     #[test]
-    fn the_app_is_asked_what_a_line_presses_that_is_in_no_table() {
-        let form = form();
+    fn the_app_is_asked_what_a_line_presses_that_nobody_knows() {
         let button = element("AXButton", "Reply");
-        for (lines, elements, at, targets) in [
-            (&["click 900 700"][..], Some(&form), Some((900, 700)), &["Reply"][..]),
-            (&["drag 10 55 900 700"], Some(&form), Some((900, 700)), &["Reply"]),
-            (
-                &["move 900 700", "hold mouse"],
-                Some(&form),
-                Some((900, 700)),
-                &["Reply"],
-            ),
-            (&["click 10 55"], None, Some((10, 55)), &["Reply"]),
-            (&["click 10 55"], Some(&form), None, &["Send"]),
-            (&["move 900 700"], Some(&form), None, &[]),
-            (&["press return"], Some(&form), None, &[]),
+        let there = Where::Under((900, 700));
+        for (lines, is_listed, asked, targets) in [
+            (&["click 900 700"][..], true, Some(there), &["Reply"][..]),
+            (&["drag 10 55 900 700"], true, Some(there), &["Reply"]),
+            (&["move 900 700", "hold mouse"], true, Some(there), &["Reply"]),
+            (&["click 10 55"], false, Some(Where::Under((10, 55))), &["Reply"]),
+            (&["click 10 55"], true, None, &["Send"]),
+            (&["move 900 700"], true, None, &[]),
+            (&["press return"], true, Some(Where::Keys), &["Reply"]),
+            (&["press shift", "press delete"], false, Some(Where::Keys), &["Reply"]),
+            (&["type \"a b\""], false, Some(Where::Keys), &["Reply"]),
+            (&["type \"a\\nb\""], false, Some(Where::Keys), &["Reply"]),
+            // It would press nothing.
+            (&["type \"ab\""], false, Some(Where::Keys), &[]),
+            (&["press left"], false, None, &[]),
+            // Where they were before the Tab is no answer.
+            (&["press tab", "press return"], false, None, &[]),
         ] {
-            let (asked, names) = asking(lines, elements, &button);
-            assert_eq!(asked, Vec::from_iter(at), "{lines:?}");
+            let (was, names) = asking(lines, is_listed.then(form), &button);
+            assert_eq!(was, Vec::from_iter(asked), "{lines:?}");
             assert_eq!(names, targets, "{lines:?}");
         }
+    }
+
+    #[test]
+    fn the_app_is_asked_again_before_a_key_presses_something() {
+        let mut world = World::new(None, &element("AXTextArea", "Note"));
+        for (text, asks) in [
+            ("type \"milk\"", true),
+            ("press return", true),
+            // It is in the field where that Return started a line.
+            ("type \"two eggs\"", false),
+            ("press delete", true),
+            ("press cmd+n", false),
+            ("type \"bread\"", true),
+        ] {
+            let targets = world.run(text);
+            assert_eq!(world.asked(), Vec::from_iter(asks.then_some(Where::Keys)), "{text}");
+            assert_eq!(targets.is_empty(), text == "press cmd+n", "{text}");
+        }
+    }
+
+    #[test]
+    fn a_key_is_checked_against_the_field_that_was_clicked_and_the_one_it_is_in() {
+        let mut world = World::new(Some(form()), &element("AXTextArea", "Message"));
+        world.run("click 10 10");
+        assert_eq!(world.run("type \"Bob\""), ["To"]);
+        assert!(world.asked().is_empty());
+        assert_eq!(world.run("press return"), ["To", "Message"]);
+        // Return has done its job in "To", and may have left it.
+        assert_eq!(world.run("type \"hi\""), ["Message"]);
+        assert_eq!(world.run("press return"), ["Message"]);
+    }
+
+    #[test]
+    fn the_app_is_asked_what_a_button_gave_the_keys_to() {
+        let mut world = World::new(Some(form()), &element("AXTextArea", "Message"));
+        world.run("click 10 55");
+        assert_eq!(world.run("type \"on my way\""), ["Message"]);
+        assert_eq!(world.asked(), [Where::Keys]);
     }
 
     #[test]
@@ -451,6 +571,7 @@ mod tests {
         for (line, role, targets) in [
             ("type \"ab\"", "AXButton", &[][..]),
             ("type \"ab\"", "AXTextField", &["Delete"]),
+            ("type \"ab\"", "AXSecureTextField", &["Delete"]),
             ("type \"a b\"", "AXButton", &["Delete"]),
         ] {
             assert_eq!(
@@ -469,6 +590,7 @@ mod tests {
             "click 10 55",
             "press tab",
             "press cmd+n",
+            "press cmd+space",
             "type \"a\\tb\"",
             "open \"Notes\"",
             "hold a",
@@ -492,11 +614,57 @@ mod tests {
         );
         let (form, mut forecast) = (form(), forecast());
         forecast.plan(&line_in("click 10 10", &form), Some(&form), &reported, nothing);
-        forecast.new_turn(BTreeSet::new(), None);
+        forecast.new_turn(BTreeSet::new());
         assert_eq!(
             names(&forecast.plan(&line("press return"), Some(&form), &reported, nothing)),
             ["To", "Delete"]
         );
+    }
+
+    #[test]
+    fn a_click_leaves_the_keys_in_a_password_field() {
+        let form = listed([element("AXSecureTextField", "Code")]);
+        let silent = Report::default();
+        let mut forecast = forecast();
+        let mut next = |text: &str| names(&forecast.plan(&line_in(text, &form), Some(&form), &silent, nothing));
+        assert_eq!(next("press #1"), Vec::<String>::new());
+        assert_eq!(next("type \"ab\""), ["Code"]);
+        assert_eq!(next("press return"), ["Code"]);
+    }
+
+    #[test]
+    fn typing_leaves_the_keys_where_the_app_says_they_are() {
+        for role in ["AXTextArea", "AXButton"] {
+            for typed in ["type \"ab\"", "type \"a b\""] {
+                let targets = last_targets(&[typed, "press return"], &focus_on(role, "Message"));
+                assert_eq!(targets, ["Message"], "{typed} on {role}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_field_that_the_last_run_left_counts_until_the_app_says_more() {
+        let (form, mut forecast) = (form(), forecast());
+        let mut next = |text: &str, report: &Report| {
+            forecast.new_run(report);
+            forecast.new_turn(BTreeSet::new());
+            forecast.plan(&line(text), Some(&form), report, nothing)
+        };
+        let silent = Report::default();
+        next("click 10 10", &silent);
+        assert_eq!(names(&next("press return", &silent)), ["To"]);
+        // The user may have moved the pointer since.
+        assert_eq!(next("hold mouse", &silent).presses_at, None);
+        next("click 10 10", &silent);
+        let reported = focus_on("AXSearchField", "Search");
+        assert_eq!(names(&next("press return", &reported)), ["Search"]);
+        // The user went on by hand, and nothing there says that it has them.
+        next("click 10 10", &silent);
+        let nowhere = Report {
+            is_new: true,
+            ..Report::default()
+        };
+        assert!(names(&next("press return", &nowhere)).is_empty());
     }
 
     #[test]
@@ -532,39 +700,5 @@ mod tests {
         assert_eq!(presses("hold mouse"), None);
         assert_eq!(presses("move 5 6"), None);
         assert_eq!(presses("hold mouse"), Some((5, 6)));
-    }
-
-    #[test]
-    fn the_app_in_front_is_unknown_after_a_line_that_may_change_it() {
-        let form = form();
-        let app_after = |lines: &[&str], clicks_keep_app| {
-            let mut forecast = forecast();
-            forecast.new_turn(BTreeSet::new(), Some("com.apple.Notes".into()));
-            let reported = Report {
-                clicks_keep_app,
-                ..Report::default()
-            };
-            for text in lines {
-                forecast.plan(&line_in(text, &form), Some(&form), &reported, nothing);
-            }
-            landing(&forecast.plan(&line("wait 1"), Some(&form), &reported, nothing)).app
-        };
-        for (lines, clicks_keep_app, same) in [
-            (&["type \"x\""][..], false, true),
-            (&["scroll 10 10 0 5"], false, true),
-            (&["scroll 900 700 0 5"], false, false),
-            (&["click 10 10"], true, true),
-            (&["click 10 10"], false, false),
-            (&["click 10 55"], true, false),
-            (&["click 10 10", "press return"], true, true),
-            (&["press return"], true, false),
-            (&["point 900 700", "circle 9 9 5", "say \"Here.\""], true, true),
-            (&["click 10 10", "press cmd+w"], true, false),
-            (&["click 10 10", "press rightcmd+tab"], true, false),
-            (&["hold cmd", "type \"w\""], true, false),
-            (&["open \"Mail\""], true, false),
-        ] {
-            assert_eq!(app_after(lines, clicks_keep_app).is_some(), same, "{lines:?}");
-        }
     }
 }

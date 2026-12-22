@@ -21,6 +21,7 @@ use tokio::time::sleep;
 
 use crate::clocks::Marks;
 use crate::elements::ElementStore;
+use crate::forecast::Forecast;
 use crate::hands::{Hands, Line, LineId, Ran, Report};
 use crate::hold::FrameHold;
 use crate::reaction::Posted;
@@ -30,6 +31,9 @@ use crate::tasks::Tasks;
 
 pub const WIDTH: u32 = 1000;
 pub const HEIGHT: u32 = 800;
+
+/// From the brain to the client and back.
+pub const LINE_TAKES: Duration = Duration::from_millis(5);
 
 /// A frame nobody looks into.
 pub fn frame_at(seq: u64, t: f64) -> Frame {
@@ -79,6 +83,8 @@ pub struct FakeHands {
     pub reacts: Cell<bool>,
     /// What a click anywhere would press.
     pub there: RefCell<Option<Arc<Element>>>,
+    /// What has the keys.
+    pub keys: RefCell<Option<Arc<Element>>>,
     /// What it was asked, in order: `run click 1 1`, `withdraw click 1 1`.
     pub calls: RefCell<Vec<String>>,
     begun: RefCell<Vec<String>>,
@@ -116,11 +122,15 @@ impl Hands for FakeHands {
         Box::pin(ready(self.there.borrow().clone()))
     }
 
+    fn keys(&self) -> LocalBoxFuture<'static, Option<Arc<Element>>> {
+        Box::pin(ready(self.keys.borrow().clone()))
+    }
+
     fn run<'a>(&'a self, line: Line<'a>) -> LocalBoxFuture<'a, Result<Ran, String>> {
         self.called(if line.ax_only { "try" } else { "run" }, &line.cmd.to_string());
         let fails = self.fails.borrow_mut().pop_front().flatten();
         Box::pin(async move {
-            sleep(Duration::from_millis(5)).await;
+            sleep(LINE_TAKES).await;
             if let Some(why) = fails {
                 return Err(why.to_owned());
             }
@@ -191,6 +201,7 @@ impl World {
                 fails: RefCell::default(),
                 reacts: Cell::new(true),
                 there: RefCell::default(),
+                keys: RefCell::default(),
                 calls: RefCell::default(),
                 begun: RefCell::default(),
                 ring: ring.clone(),
@@ -228,6 +239,7 @@ impl World {
                 elements: self.elements.clone(),
                 tasks: self.tasks.clone(),
                 journal: Rc::new(()),
+                forecast: Rc::new(RefCell::new(Forecast::new(self.settings.platform))),
                 clock: self.clock,
             },
         ))

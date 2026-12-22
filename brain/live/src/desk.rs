@@ -10,8 +10,14 @@ use serde_json::Value;
 pub enum News {
     /// The user began or stopped talking.
     Talking(bool),
-    /// What they said. They may go on while it is not complete.
-    Heard { words: String, complete: bool },
+    /// What they said. They may go on while it is not complete. `goes_on`:
+    /// with what they asked for before, which was still under way or which the
+    /// model asked about.
+    Heard {
+        words: String,
+        complete: bool,
+        goes_on: bool,
+    },
     /// A few words from the model.
     Says(String),
     /// The model found something here.
@@ -33,9 +39,18 @@ pub enum News {
 pub trait Desk {
     fn tell(&self, news: News);
 
+    /// The user begins to say something new: nothing is under way that it could
+    /// be about, and nothing was asked. Its lines do not go on from the ones
+    /// until now.
+    fn begins(&self);
+
     /// What accessibility lists now, in frame pixels. `None`: the app cannot
     /// say.
     fn elements(&self) -> LocalBoxFuture<'_, Option<Vec<Element>>>;
+
+    /// What to do for words that say it all, such as "next song". `None`: a
+    /// model has to read them.
+    fn order(&self, words: &str) -> Option<Order>;
 
     /// The one turn to act. Nothing else acts until it is dropped, not even
     /// between two of its lines. `None`: something else is acting.
@@ -52,6 +67,31 @@ pub trait Desk {
 
     /// Stop everything that works for the user.
     fn stop(&self) -> LocalBoxFuture<'_, ()>;
+
+    /// The user is asked whether a line may run, and did not answer yet.
+    fn is_asking(&self) -> bool;
+
+    /// They said yes to that, in these words.
+    fn agree(&self, words: &str);
+}
+
+/// Something to do that needs no model.
+pub struct Order {
+    /// Whether it does no harm when the user had not finished.
+    pub is_harmless: bool,
+    /// It runs while it is awaited.
+    pub run: LocalBoxFuture<'static, Ordered>,
+}
+
+/// What came of an order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ordered {
+    /// For the model: the line that ran.
+    Done(String),
+    /// For the user: why it did not.
+    Failed(String),
+    /// The same, but nothing here is called so: the words mean something else.
+    Unknown(String),
 }
 
 pub trait ActingTurn {

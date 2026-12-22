@@ -3,15 +3,17 @@
 use std::sync::LazyLock;
 
 use freefall_text::pattern::{Flags, Pattern, group};
-use freefall_text::text::{int, is_printable, len, lower, quoted, squash, strip};
+use freefall_text::text::{int, is_printable, is_space, len, lower, quoted, squash, strip};
 
 use crate::command::{Button, Command, Deed, Hold, Task, Verb};
+use crate::drawing;
 use crate::element::{Elements, Target};
 use crate::keys::{combo, key};
 use crate::links::link_error;
 use crate::number::{NUMBER, begins_with_number, number};
-use crate::place::{Area, Place, Scale};
+use crate::place::{Area, Place, Point, Scale};
 use crate::quotes::{is_quoted, said, unquote};
+use crate::reach::{self, Reach};
 
 pub const MAX_TYPED: usize = 2_000;
 pub const MAX_OPENED: usize = 200;
@@ -43,6 +45,12 @@ const ALIASES: [(&str, &str); 21] = [
     ("badge", "step"),
     ("eraser", "erase"),
     ("callout", "card"),
+];
+
+/// All verbs but the ones that draw.
+const VERBS: [&str; 19] = [
+    "click", "copy", "done", "double", "drag", "focus", "hold", "inspect", "move", "note", "open", "point", "press",
+    "release", "say", "scroll", "task", "type", "wait",
 ];
 
 /// Bullets, a number or backticks before a line.
@@ -109,6 +117,11 @@ pub fn verb_of(line: &str) -> Option<String> {
     Some(full_name(&verb.to_ascii_lowercase()).to_owned())
 }
 
+/// Whether the grammar has this verb. It is a full name, as [`verb_of`] says it.
+pub fn is_verb(verb: &str) -> bool {
+    VERBS.contains(&verb) || drawing::draws(verb)
+}
+
 /// The line without what a model puts around it.
 fn clean(line: &str) -> String {
     let plain = |c| match c {
@@ -159,13 +172,14 @@ impl Grammar<'_> {
         }
         match verb {
             "type" | "say" | "done" | "note" | "open" | "focus" if is_capital && !is_quoted(rest) => Err(No::Prose),
-            "point" if is_capital && !begins_with_number(rest) => Err(No::Prose),
+            "point" | "scroll" if is_capital && !begins_with_number(rest) => Err(No::Prose),
             _ if takes_element && (verb == "focus" || rest.starts_with('#')) => {
                 Err(format!("{verb} needs #N (an element id from the table)").into())
             }
             "type" | "say" | "done" | "note" | "open" => with_words(verb, rest),
             "point" => self.point(rest),
-            "move" | "double" | "click" | "drag" | "scroll" | "inspect" | "copy" => self.pointer(verb, rest, button),
+            "scroll" => self.scroll(rest),
+            "move" | "double" | "click" | "drag" | "inspect" | "copy" => self.pointer(verb, rest, button),
             "press" | "hold" | "release" => self.with_keys(verb, rest),
             "wait" => wait(rest),
             "task" => task(rest),
@@ -205,13 +219,19 @@ impl Grammar<'_> {
     }
 
     fn point(&self, rest: &str) -> Read<Verb> {
-        let found = POINT.at_start(rest);
-        let place = found
-            .as_ref()
-            .and_then(|found| Some((number(group(found, 1))?, number(group(found, 2))?)));
-        let at = self.scale.pixel(place.ok_or("point needs X Y: point X Y \"label\"")?)?;
-        let label = label("point X Y", found.as_ref().map_or("", |found| group(found, 3)))?;
-        Ok(Verb::Point(Place::At(at), label))
+        let (place, rest) = place(rest).ok_or("point needs X Y: point X Y \"label\"")?;
+        let at = self.scale.pixel(place)?;
+        Ok(Verb::Point(Place::At(at), label("point X Y", rest)?))
+    }
+
+    /// Without a place it is in the middle of the picture.
+    fn scroll(&self, rest: &str) -> Read<Verb> {
+        let (at, far) = match place(rest) {
+            Some((at, far)) => (self.scale.pixel(at)?, far),
+            None => (self.scale.middle().ok_or(reach::NEEDED)?, rest),
+        };
+        let by = Reach::read(far).ok_or(reach::NEEDED)?;
+        Ok(Verb::Scroll { at, by })
     }
 
     fn pointer(&self, verb: &str, rest: &str, button: Button) -> Read<Verb> {
@@ -223,13 +243,6 @@ impl Grammar<'_> {
                 Verb::Drag {
                     from: pixel(x1, y1)?,
                     to: pixel(x2, y2)?,
-                }
-            }
-            "scroll" => {
-                let [x, y, dx, dy] = numbers(&said).ok_or("scroll needs X Y DX DY")?;
-                Verb::Scroll {
-                    at: pixel(x, y)?,
-                    by: (dx, dy),
                 }
             }
             "inspect" => {
@@ -304,6 +317,16 @@ impl Grammar<'_> {
 pub(crate) fn element_number(text: &str) -> Option<(i64, &str)> {
     let found = ELEMENT.at_start(text)?;
     Some((int(group(&found, 1))?, strip(group(&found, 2))))
+}
+
+/// `X Y`, and what comes after it.
+fn place(text: &str) -> Option<(Point, &str)> {
+    let found = POINT.at_start(text)?;
+    let at = (number(group(&found, 1))?, number(group(&found, 2))?);
+    Some((
+        at,
+        group(&found, 3).trim_start_matches(|c: char| c == ',' || is_space(c)),
+    ))
 }
 
 fn words(rest: &str) -> Vec<&str> {

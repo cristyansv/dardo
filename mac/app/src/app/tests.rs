@@ -28,6 +28,8 @@ use crate::view::{Status, Talk};
 
 const CLAUDE: &str = "claude-code:claude-opus-5-6";
 const GEMINI: &str = "gemini:gemini-3.1-flash-lite";
+/// It hears them on this Mac.
+const EAR: &str = "cohere:transcribe-2-nano";
 const EDITOR: i32 = 10;
 
 struct World {
@@ -51,19 +53,24 @@ struct Running {
 }
 
 impl World {
-    /// Everything is allowed, and the user agreed to everybody.
+    /// Everything is there and allowed, and the user agreed to everybody.
+    /// Live is off.
     fn new() -> World {
         let (home, env) = home(&[]);
         let agreed = ["Anthropic", "Google", "OpenAI"];
+        let brains = FakeBrains::default();
+        brains.providers.replace(vec![provider("claude-code", None)]);
+        brains.speech_models.replace(vec![speech_model(EAR, true)]);
         World {
             mac: Rc::new(FakeMac::with_two_displays()),
-            brains: Rc::default(),
+            brains: Rc::new(brains),
             sound: Rc::default(),
             secrets: Arc::default(),
             settings: Settings {
                 model: Some(CLAUDE.into()),
-                speech: Some("cohere:transcribe-2-nano".into()),
+                speech: Some(EAR.into()),
                 agreed: Some(agreed.map(String::from).into()),
+                live: false,
                 ..Settings::default()
             },
             env,
@@ -72,12 +79,32 @@ impl World {
         }
     }
 
+    /// The same, with Live as they find it.
+    fn live() -> World {
+        let mut world = World::new();
+        world.settings.live = Settings::default().live;
+        world
+    }
+
     /// The same, and a session is open.
     async fn ready() -> World {
         let mut world = World::new();
         world.start();
         world.until(|view| view.doing.is_some()).await;
         world.brain().heard();
+        world
+    }
+
+    /// The same, and Live hears them.
+    async fn hearing() -> World {
+        let mut world = World::live();
+        world.start();
+        world.until(|view| view.doing.is_some()).await;
+        settle().await;
+        world.speak(&[1]).await;
+        lives(&world).await;
+        world.brain().heard();
+        world.brain().voice();
         world
     }
 
@@ -112,6 +139,11 @@ impl World {
             scene,
             app: Job::spawn(run(ports, wished, seen, stage, touched)),
         });
+    }
+
+    /// What macOS says of this from now on.
+    fn lack(&self, permission: Permission, access: Access) {
+        self.mac.access.borrow_mut().insert(permission, access);
     }
 
     fn places(&self) -> Places {
@@ -149,6 +181,12 @@ impl World {
     /// The brain says this.
     async fn say(&self, kind: &str, data: Value) {
         self.brain().say(kind, data);
+        settle().await;
+    }
+
+    /// They say something, and the brain hears of Live with it.
+    async fn speak(&self, samples: &[i16]) {
+        self.sound.speak(samples);
         settle().await;
     }
 
@@ -271,6 +309,11 @@ async fn it_opens_a_session_as_the_user_chose() {
     assert_eq!((view.status(), view.problem, view.asks), (Status::Ready, None, false));
     assert_eq!((&*view.model, &*view.listener), (CLAUDE, "cohere:transcribe-2-nano"));
     assert_eq!(view.speech, [speech_model("cohere:x", true)]);
+    assert_eq!(
+        (view.talk, world.sound.is_open()),
+        (Talk::Off, false),
+        "they turned Live off"
+    );
     let sharing = view.sharing.unwrap();
     assert_eq!(sharing.to(), ["Anthropic"]);
     let heard = world.brain().heard();
@@ -594,19 +637,21 @@ async fn a_rehearsal_only_shows_what_it_would_do() {
 
 #[tokio::test(flavor = "local")]
 async fn a_rehearsal_makes_room_for_what_they_really_want() {
-    let world = World::ready().await;
-    world.wish(Wish::Live(true)).await;
-    lives(&world).await;
+    let world = World::hearing().await;
     world.wish(Wish::Rehearse("open Notes".into())).await;
     world.after_sessions(1).await;
-    assert_eq!((world.view().talk, world.sound.is_open()), (Talk::LiveStarts, false));
-    let goes_live = |event: &ClientEvent| matches!(event, ClientEvent::LiveStart(_));
-    assert!(!world.brain().heard().iter().any(goes_live), "nobody disturbs it");
+    assert_eq!(
+        (world.view().talk, world.sound.is_open()),
+        (Talk::LiveStarts, false),
+        "nobody disturbs it"
+    );
     world.wish(Wish::Ask("open Mail".into())).await;
     world.after_sessions(2).await;
     assert_eq!(world.view().rehearsal, None);
+    world.speak(&[1]).await;
     let heard = world.brain().heard();
     assert!(matches!(&heard[0], ClientEvent::SessionCreate(greeting) if greeting.mode == Mode::Background));
+    let goes_live = |event: &ClientEvent| matches!(event, ClientEvent::LiveStart(_));
     assert!(
         heard.iter().any(asked("open Mail")) && heard.iter().any(goes_live),
         "{heard:?}"
@@ -727,7 +772,8 @@ async fn an_answer_stays_until_they_close_it() {
     world.say("say", json!({"text": "It is Tuesday."})).await;
     assert_eq!(*world.sound.read.borrow(), ["It is Tuesday."]);
     world.wish(Wish::Ask("open Notes".into())).await;
-    assert_eq!(world.view().card, None, "that was about something else");
+    let left = (world.view().card, world.scene().bubble);
+    assert_eq!(left, (None, None), "that was about something else");
 }
 
 #[tokio::test(flavor = "local")]
@@ -762,9 +808,14 @@ async fn an_answer_can_be_written_into_an_app() {
 async fn they_talk_for_as_long_as_they_hold_the_keys() {
     let world = World::ready().await;
     world.change(|settings| settings.microphone = Some("desk".into())).await;
+    world.say("say", json!({"text": "It is Tuesday."})).await;
     world.wish(Wish::Talk(true)).await;
     assert_eq!(*world.sound.opened.borrow(), [Some("desk".into())]);
-    assert_eq!(world.sound.hushed.get(), 1, "not another word meanwhile");
+    assert_eq!(
+        (world.sound.hushed.get(), world.scene().bubble),
+        (1, None),
+        "not another word meanwhile"
+    );
     assert_eq!((world.view().talk, &*world.scene().pill), (Talk::Held, "Listening"));
     world.sound.speak(&[1, 2]);
     settle().await;
@@ -841,7 +892,7 @@ async fn they_can_talk_as_soon_as_it_has_started() {
     assert!(world.sound.is_open());
 }
 
-#[tokio::test(flavor = "local")]
+#[tokio::test(flavor = "local", start_paused = true)]
 async fn macos_understands_them_when_the_brain_cannot() {
     let world = World::ready().await;
     let error = json!({"code": "audio", "message": "Speech service timed out.", "speech_fallback": true});
@@ -882,6 +933,29 @@ async fn macos_understands_them_when_the_brain_cannot() {
     world.say("say", json!({"text": ""})).await;
     world.say("error", error).await;
     assert_eq!(world.scene().pill, "Speech service timed out.");
+}
+
+#[tokio::test(flavor = "local")]
+async fn what_they_said_before_a_stop_is_for_no_request() {
+    let world = World::ready().await;
+    world.sound.words.replace(Some("open Notes".into()));
+    for lets_go in [false, true] {
+        world.wish(Wish::Talk(true)).await;
+        world.sound.speak(&[1, 2]);
+        settle().await;
+        if lets_go {
+            world.wish(Wish::Talk(false)).await;
+        }
+        world.brain().heard();
+        world.touch(Touch::Stop).await;
+        assert_eq!((world.view().talk, world.sound.is_open()), (Talk::Off, false));
+        world.wish(Wish::Talk(false)).await;
+        // The brain had begun with it.
+        let error = json!({"code": "audio", "message": "It timed out.", "speech_fallback": true});
+        world.say("error", error).await;
+        let heard = world.brain().heard();
+        assert!(matches!(heard[..], [ClientEvent::InputNack(_)]), "{heard:?}");
+    }
 }
 
 #[tokio::test(flavor = "local")]
@@ -957,23 +1031,62 @@ async fn lives(world: &World) {
     world.say("live.state", on).await;
 }
 
-#[tokio::test(flavor = "local")]
-async fn live_hears_them_until_they_turn_it_off() {
-    let world = World::ready().await;
-    world.change(|settings| settings.speaks = true).await;
-    world.wish(Wish::Live(true)).await;
-    assert_eq!((world.view().talk, world.sound.is_open()), (Talk::LiveStarts, true));
+/// How many times the brain heard that Live begins, since it was asked last.
+fn begins(world: &World) -> usize {
     let heard = world.brain().heard();
-    assert!(matches!(&heard[..], [ClientEvent::LiveStart(live)] if live.speak == Some(true)));
-    world.sound.speak(&[1, 2]);
+    heard
+        .iter()
+        .filter(|event| matches!(event, ClientEvent::LiveStart(_)))
+        .count()
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn live_goes_on_from_the_start_until_they_turn_it_off() {
+    let mut world = World::live();
+    world.settings.speaks = true;
+    world.start();
+    world.until(|view| view.doing.is_some()).await;
     settle().await;
-    assert_eq!(world.brain().voice(), [1, 2]);
+    assert_eq!((world.view().talk, world.sound.is_open()), (Talk::LiveStarts, true));
+    assert_eq!(begins(&world), 0, "nobody knows yet whether the microphone works");
+    world.speak(&[1, 2]).await;
+    let heard = world.brain().heard();
+    assert!(
+        matches!(&heard[..], [ClientEvent::LiveStart(live)] if live.speak == Some(true)),
+        "{heard:?}"
+    );
+    world.speak(&[3]).await;
+    assert_eq!((world.brain().voice(), begins(&world)), (vec![1, 2, 3], 0));
     lives(&world).await;
     let live = Talk::Live {
         with: "claude-opus-5-6".into(),
         fps: Some(1.0),
     };
-    assert_eq!(world.view().talk, live);
+    assert_eq!((world.view().talk, &*world.scene().pill), (live, "Listening"));
+
+    let hushed = world.sound.hushed.get();
+    world.wish(Wish::Live(false)).await;
+    assert_eq!((world.view().talk, world.sound.is_open()), (Talk::Off, false));
+    assert_eq!(world.sound.hushed.get(), hushed + 1);
+    assert!(matches!(world.brain().heard()[..], [ClientEvent::LiveStop]));
+    lives(&world).await;
+    assert_eq!(world.view().talk, Talk::Off);
+    assert!(matches!(world.brain().heard()[..], [ClientEvent::LiveStop]), "too late");
+
+    assert!(!Settings::load(&settings_file(&world.places())).live);
+    sleep(Duration::from_secs(600)).await;
+    assert!(!world.sound.is_open(), "it stays as they left it");
+    world.wish(Wish::Live(true)).await;
+    assert!(world.sound.is_open() && Settings::load(&settings_file(&world.places())).live);
+}
+
+#[tokio::test(flavor = "local")]
+async fn what_is_said_in_live_is_shown_and_not_read_aloud() {
+    let world = World::hearing().await;
+    world.change(|settings| settings.speaks = true).await;
+    world.speak(&[1]).await;
+    lives(&world).await;
+    let live = world.view().talk;
     world.wish(Wish::Talk(true)).await;
     assert_eq!(world.view().talk, live, "it hears them anyway");
     let words = |role: &str, text: &str| json!({"role": role, "text": text});
@@ -983,49 +1096,353 @@ async fn live_hears_them_until_they_turn_it_off() {
     assert_eq!(world.scene().bubble.as_deref(), Some("Done."));
     world.say("say", json!({"text": "It is Tuesday."})).await;
     assert!(world.sound.read.borrow().is_empty(), "the model has a voice of its own");
-    let hushed = world.sound.hushed.get();
-    world.wish(Wish::Live(false)).await;
-    assert_eq!((world.view().talk, world.sound.is_open()), (Talk::Off, false));
-    assert_eq!(world.sound.hushed.get(), hushed + 1);
-    assert!(matches!(world.brain().heard()[..], [ClientEvent::LiveStop]));
-    lives(&world).await;
-    assert_eq!(world.view().talk, Talk::Off);
-    assert!(matches!(world.brain().heard()[..], [ClientEvent::LiveStop]), "too late");
+}
+
+/// What Live waits for, and how it comes.
+struct Missing {
+    /// As they find it.
+    without: fn(&World),
+    /// What the app says about it.
+    says: fn(&View) -> bool,
+    comes: fn(&World),
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn live_begins_by_itself_once_nothing_is_missing() {
+    let cases = [
+        Missing {
+            without: |world| world.lack(Permission::Microphone, Access::NotAsked),
+            says: |view| view.problem.as_ref().unwrap().fix == Fix::Allow(Lack::Microphone),
+            comes: |world| world.mac.access.borrow_mut().clear(),
+        },
+        Missing {
+            without: |world| world.lack(Permission::Screen, Access::Denied),
+            says: |view| view.problem.as_ref().unwrap().fix == Fix::Allow(Lack::Screen),
+            comes: |world| world.mac.access.borrow_mut().clear(),
+        },
+        Missing {
+            without: |world| {
+                let signed_out = provider("claude-code", Some("Sign in to Claude Code."));
+                world.brains.providers.replace(vec![signed_out]);
+            },
+            says: |view| view.problem.as_ref().unwrap().notice.full == "Sign in to Claude Code.",
+            comes: |world| {
+                world.brains.providers.replace(vec![provider("claude-code", None)]);
+            },
+        },
+        Missing {
+            without: |world| world.mac.deaf.set(true),
+            says: |view| view.problem.as_ref().unwrap().fix == Fix::Again,
+            comes: |world| world.mac.deaf.set(false),
+        },
+        Missing {
+            without: |world| world.brains.break_with(Some("Claude Code is not installed.")),
+            says: |view| view.problem.as_ref().unwrap().notice.full == "Claude Code is not installed.",
+            comes: |world| world.brains.break_with(None),
+        },
+    ];
+    for case in cases {
+        let mut world = World::live();
+        (world.settings.mode, world.settings.drive) = (Mode::Drive, true);
+        (case.without)(&world);
+        world.start();
+        sleep(Duration::from_secs(60)).await;
+        let view = world.view();
+        assert!((case.says)(&view), "{view:#?}");
+        assert_eq!((view.talk, view.live_waits), (Talk::LiveStarts, None), "that says it");
+        assert_eq!((view.card, &*world.scene().pill), (None, ""), "nobody is disturbed");
+        assert!(world.sound.opened.borrow().is_empty() && world.mac.allowed.borrow().is_empty());
+        (case.comes)(&world);
+        let comes = async {
+            while !world.sound.is_open() {
+                sleep(Duration::from_millis(100)).await;
+            }
+        };
+        timeout(Duration::from_secs(61), comes).await.expect("by itself");
+        assert_eq!(world.view().problem, None);
+        world.speak(&[1]).await;
+        assert_eq!(begins(&world), 1);
+    }
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn live_waits_for_the_speech_model() {
+    let mut world = World::live();
+    world.brains.speech_models.replace(vec![speech_model(EAR, false)]);
+    world.start();
+    sleep(Duration::from_secs(60)).await;
+    let view = world.view();
+    assert_eq!((view.problem, world.sound.is_open()), (None, false));
+    assert_eq!(view.live_waits.unwrap().short, "Live waits for its speech model");
+    // They can hold the keys meanwhile.
+    world.wish(Wish::Talk(true)).await;
+    assert_eq!(world.view().talk, Talk::Held);
+    world.speak(&[1]).await;
+    world.wish(Wish::Talk(false)).await;
+    let heard = world.brain().heard();
+    assert!(
+        heard.iter().any(|event| matches!(event, ClientEvent::InputAudioEnd(_))),
+        "{heard:?}"
+    );
+
+    world.wish(Wish::Download(EAR.into())).await;
+    world.brains.speech_models.replace(vec![speech_model(EAR, true)]);
+    world.brains.download.take().unwrap().end(Ok(()));
+    // The next brain finds it.
+    world.after_sessions(1).await;
+    assert_eq!((world.view().live_waits, world.sound.is_open()), (None, true));
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn the_microphone_stays_closed_before_they_agree() {
+    let mut world = World::live();
+    world.settings.agreed = None;
+    world.start();
+    sleep(Duration::from_secs(60)).await;
+    let view = world.view();
+    assert!(view.asks && !world.sound.is_open() && view.live_waits.is_none());
+    assert_eq!(world.brain().sessions(), 0);
+    world.wish(Wish::Agree(false)).await;
+    assert!(world.view().settings.live, "that was about more than Live");
+    world.wish(Wish::Agree(true)).await;
+    settle().await;
+    assert!(world.sound.is_open());
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn live_goes_on_when_the_microphone_is_back() {
+    let world = World::hearing().await;
+    let unplug = async || {
+        world.sound.tell(Heard::Lost("it was unplugged".into()));
+        settle().await;
+    };
+    unplug().await;
+    let view = world.view();
+    assert_eq!((view.talk, world.sound.is_open()), (Talk::LiveStarts, false));
+    assert_eq!(view.live_waits.unwrap().short, "Live waits for the microphone");
+    assert_eq!((view.card, &*world.scene().pill), (None, ""), "it may be back at once");
+    sleep(Duration::from_secs(1)).await;
+    settle().await;
+    assert!(world.sound.is_open());
+    begins(&world);
+    world.speak(&[1]).await;
+    assert_eq!((begins(&world), world.view().live_waits), (1, None));
+
+    for says in ["Live waits for the microphone", "", ""] {
+        unplug().await;
+        assert_eq!(
+            (&*world.scene().pill, world.view().card),
+            (says, None),
+            "once is enough"
+        );
+        sleep(Duration::from_secs(10)).await;
+        settle().await;
+        assert!(world.sound.is_open());
+    }
+    // It gives no sound at all.
+    sleep(Duration::from_secs(5)).await;
+    assert_eq!((&*world.scene().pill, begins(&world)), ("", 0));
+    let waits = world.view().live_waits.unwrap();
+    assert!(waits.full.contains("it was unplugged"), "{waits:?}");
+    world.wish(Wish::Live(true)).await;
+    assert_eq!(
+        (&*world.scene().pill, world.view().live_waits),
+        ("", None),
+        "that was before"
+    );
 }
 
 #[tokio::test(flavor = "local")]
-async fn live_says_why_it_ended() {
-    let world = World::ready().await;
-    world.label("Working").await;
-    world.wish(Wish::Live(true)).await;
+async fn live_comes_back_after_a_brain_that_ended() {
+    let world = World::hearing().await;
+    world.brain().refuse("It ran out of memory.");
+    let view = world.until(|view| view.problem.is_some()).await;
+    assert!(view.card.unwrap().text.contains("It ran out of memory."));
+    assert!(!world.sound.is_open());
+    world.wish(Wish::CloseCard).await;
+    world.after_sessions(1).await;
+    assert_eq!(world.view().problem, None);
+    world.speak(&[1]).await;
+    assert_eq!(begins(&world), 1);
+    world.brain().refuse("It ran out of memory.");
+    let view = world.until(|view| view.problem.is_some()).await;
+    assert_eq!(view.card, None, "they know that already");
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn live_says_why_it_stopped_and_tries_again() {
+    let mut world = World::live();
+    world.start();
+    world.until(|view| view.doing.is_some()).await;
+    settle().await;
+    let refuse = async || {
+        let why = json!({"on": false, "error": "The plan has no use left."});
+        world.say("live.state", why).await;
+    };
+    let told = async || {
+        let card = world.view().card.map(|card| card.text);
+        world.wish(Wish::CloseCard).await;
+        card
+    };
+    let why = Some("The plan has no use left.".to_owned());
+    world.speak(&[1]).await;
     lives(&world).await;
     world.say("live.state", json!({"on": false})).await;
     assert!(matches!(world.view().talk, Talk::Live { .. }), "an echo of before");
+    refuse().await;
+    assert_eq!((world.view().talk, world.sound.is_open()), (Talk::LiveStarts, false));
+    assert_eq!((told().await, &*world.scene().pill), (why.clone(), "Live stopped"));
+    assert!(world.view().settings.live, "they did not turn it off");
+
+    sleep(Duration::from_secs(1)).await;
+    settle().await;
+    begins(&world);
+    world.speak(&[1]).await;
+    assert_eq!(
+        (begins(&world), &*world.scene().pill),
+        (1, "Live stopped"),
+        "they still read"
+    );
+    refuse().await;
+    assert_eq!(told().await, None, "they know");
+    assert_eq!(world.view().live_waits.unwrap().full, "The plan has no use left.");
+    sleep(Duration::from_secs(1)).await;
+    settle().await;
+    assert!(!world.sound.is_open(), "less and less often");
+    sleep(Duration::from_secs(1)).await;
+    settle().await;
+    world.speak(&[1]).await;
+    // Now it fails at something they said.
+    lives(&world).await;
+    refuse().await;
+    assert_eq!(told().await, why);
+    world.wish(Wish::Live(true)).await;
+    assert!(world.sound.is_open(), "they want it now");
+    world.speak(&[1]).await;
+    refuse().await;
+    assert_eq!(told().await, why, "and want to know why not");
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn whoever_was_signed_out_meanwhile_hears_what_to_do() {
+    let world = World::hearing().await;
+    let claude = |problem| world.brains.providers.replace(vec![provider("claude-code", problem)]);
+    claude(Some("Sign in to Claude Code."));
     world
-        .say("live.state", json!({"on": false, "error": "The plan has no use left."}))
+        .say("live.state", json!({"on": false, "error": "Claude Code answered 401."}))
         .await;
     let view = world.view();
-    assert_eq!((view.talk, world.sound.is_open()), (Talk::Off, false));
-    assert_eq!(view.card.unwrap().text, "The plan has no use left.");
-    assert_eq!(world.scene().pill, "Live is off");
+    assert_eq!(view.problem.unwrap().notice.full, "Sign in to Claude Code.");
+    let opened = world.sound.opened.borrow().len();
+    sleep(Duration::from_secs(60)).await;
+    assert_eq!(world.sound.opened.borrow().len(), opened);
+    claude(None);
+    sleep(Duration::from_secs(11)).await;
+    assert_eq!(
+        (world.view().problem, world.sound.opened.borrow().len()),
+        (None, opened + 1)
+    );
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn whoever_answers_in_live_has_to_be_ready_too() {
+    let mut world = World::live();
+    world.set("live_provider = 'openai:gpt-realtime'\ndecider = 'local'");
+    world.secrets.set("OPENAI_API_KEY", "k").unwrap();
+    world.settings.speech = Some("off".into());
+    let openai = provider("openai", Some("OpenAI does not answer."));
+    world
+        .brains
+        .providers
+        .replace(vec![provider("claude-code", None), openai]);
+    world.start();
+    sleep(Duration::from_secs(60)).await;
+    let view = world.view();
+    assert_eq!(view.problem.unwrap().notice.full, "OpenAI does not answer.");
+    assert!(view.doing.is_some() && !world.sound.is_open());
+    world.wish(Wish::Live(false)).await;
+    assert_eq!(world.view().problem, None, "nobody needs it");
+}
+
+#[tokio::test(flavor = "local")]
+async fn live_begins_after_the_last_of_what_they_said_with_the_keys() {
+    let world = World::ready().await;
+    world.wish(Wish::Talk(true)).await;
+    world.wish(Wish::Live(true)).await;
+    assert_eq!(world.view().talk, Talk::Held);
+    world.speak(&[1]).await;
+    world.brain().heard();
+    world.sound.speak(&[2]);
+    world.wish(Wish::Talk(false)).await;
+    let heard = world.brain().heard();
+    assert!(matches!(heard[..], [ClientEvent::InputAudioEnd(_)]), "{heard:?}");
+    assert_eq!((world.brain().voice(), world.sound.is_open()), (vec![1, 2], true));
+    world.speak(&[3]).await;
+    assert_eq!(begins(&world), 1);
+}
+
+#[tokio::test(flavor = "local")]
+async fn who_turns_live_on_hears_what_is_missing() {
+    let world = World::ready().await;
+    world.lack(Permission::Microphone, Access::NotAsked);
+    world.wish(Wish::Live(true)).await;
+    assert_eq!(*world.mac.allowed.borrow(), [Permission::Microphone], "macOS asks them");
+    assert_eq!((&*world.scene().pill, world.sound.is_open()), ("", false));
+    world.lack(Permission::Microphone, Access::Denied);
+    world.wish(Wish::Live(true)).await;
+    assert!(
+        world.scene().pill.starts_with("Turn on Microphone"),
+        "{:?}",
+        world.scene()
+    );
+    assert_eq!(world.mac.allowed.borrow().len(), 1);
+
+    let world = World::ready().await;
+    world.brains.speech_models.take();
+    world.wish(Wish::SeeModels).await;
+    world.wish(Wish::Live(true)).await;
+    assert_eq!(world.scene().pill, "Live waits for its speech model");
+}
+
+/// The brain ends Live by itself then, and gives no reason.
+#[tokio::test(flavor = "local")]
+async fn live_begins_again_when_they_stopped_everything() {
+    let world = World::hearing().await;
+    world.mac.touch(Takeover::StopAll);
+    settle().await;
+    assert_eq!((world.view().talk, world.sound.is_open()), (Talk::LiveStarts, true));
+    world.brain().heard();
+    world.speak(&[1]).await;
+    assert_eq!(begins(&world), 1);
+    world.say("live.state", json!({"on": false})).await;
+    lives(&world).await;
+    assert!(matches!(world.view().talk, Talk::Live { .. }));
 }
 
 #[tokio::test(flavor = "local")]
 async fn live_waits_for_their_yes_to_whoever_hears_them() {
-    let mut world = World::new();
+    let mut world = World::live();
     world.set("live_provider = 'openai:gpt-realtime'\ndecider = 'local'");
     world.secrets.set("OPENAI_API_KEY", "k").unwrap();
     world.settings.speech = Some("groq:whisper-large-v3-turbo".into());
     world.settings.agreed = Some(["Anthropic", "Groq"].map(String::from).into());
     world.start();
     world.until(|view| view.doing.is_some()).await;
-    world.wish(Wish::Live(true)).await;
+    settle().await;
     let view = world.view();
     assert!(view.asks && view.sharing.unwrap().to().contains(&"OpenAI".to_owned()));
-    assert!(!world.sound.is_open() && view.doing.is_some(), "the rest goes on");
+    assert!(!world.sound.is_open(), "the rest goes on");
+    world.wish(Wish::Ask("open Notes".into())).await;
+    assert!(world.brain().heard().iter().any(asked("open Notes")));
+    world.wish(Wish::Talk(true)).await;
+    assert_eq!((world.view().talk, &*world.scene().pill), (Talk::Held, "Listening"));
+    world.wish(Wish::Talk(false)).await;
+
     world.wish(Wish::Agree(false)).await;
-    assert_eq!((world.view().asks, world.view().talk), (false, Talk::Off));
+    let view = world.view();
+    assert_eq!((view.asks, view.talk, view.settings.live), (false, Talk::Off, false));
     world.wish(Wish::Live(true)).await;
+    assert_eq!(world.scene().pill, "First see what is sent");
     world.wish(Wish::Agree(true)).await;
     let view = world.view();
     assert_eq!(
@@ -1036,41 +1453,33 @@ async fn live_waits_for_their_yes_to_whoever_hears_them() {
 
 #[tokio::test(flavor = "local")]
 async fn live_does_not_send_a_voice_that_should_stay() {
-    let mut world = World::new();
+    let mut world = World::live();
     world.set("live_provider = 'openai:gpt-realtime'");
     world.secrets.set("OPENAI_API_KEY", "k").unwrap();
     world.start();
     world.until(|view| view.doing.is_some()).await;
-    world.wish(Wish::Live(true)).await;
+    settle().await;
     let view = world.view();
-    assert_eq!((view.asks, view.talk, world.sound.is_open()), (false, Talk::Off, false));
-    let why = view.card.unwrap().text;
-    assert!(
-        why.contains("openai:gpt-realtime") && why.contains("cohere:transcribe-2-nano"),
-        "{why}"
-    );
+    assert_eq!((view.asks, view.card, world.sound.is_open()), (false, None, false));
+    let why = view.live_waits.unwrap().full;
+    assert!(why.contains("openai:gpt-realtime") && why.contains(EAR), "{why}");
 }
 
 #[tokio::test(flavor = "local")]
 async fn live_goes_on_after_what_they_change() {
-    let world = World::ready().await;
-    world.wish(Wish::Live(true)).await;
-    lives(&world).await;
+    let world = World::hearing().await;
     world.brain().heard();
     world.change(|settings| settings.rate = 0.7).await;
     assert_eq!(*world.sound.opened.borrow(), [None], "it hears them as before");
     world.change(|settings| settings.microphone = Some("desk".into())).await;
     assert_eq!(*world.sound.opened.borrow(), [None, Some("desk".into())]);
+    world.speak(&[1]).await;
     assert!(matches!(world.view().talk, Talk::Live { .. }));
-    assert!(
-        !world
-            .brain()
-            .heard()
-            .iter()
-            .any(|event| matches!(event, ClientEvent::LiveStop))
-    );
+    let heard = world.brain().heard();
+    assert!(heard.is_empty(), "the conversation goes on: {heard:?}");
 
     world.change(|settings| settings.speaks = true).await;
+    world.speak(&[1]).await;
     let heard = world.brain().heard();
     assert!(
         matches!(&heard[..], [ClientEvent::LiveStop, ClientEvent::LiveStart(live)] if live.speak == Some(true)),
@@ -1079,15 +1488,9 @@ async fn live_goes_on_after_what_they_change() {
     lives(&world).await;
     world.change(|settings| settings.only_app = Some("Notes".into())).await;
     world.after_sessions(1).await;
-    assert!(
-        world
-            .brain()
-            .heard()
-            .iter()
-            .any(|event| matches!(event, ClientEvent::LiveStart(_)))
-    );
-    world.until(|view| view.talk == Talk::LiveStarts).await;
-    assert!(world.sound.is_open());
+    assert_eq!((world.view().talk, world.sound.is_open()), (Talk::LiveStarts, true));
+    world.speak(&[1]).await;
+    assert_eq!(begins(&world), 1);
 }
 
 #[tokio::test(flavor = "local")]

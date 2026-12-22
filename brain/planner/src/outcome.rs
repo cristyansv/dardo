@@ -1,9 +1,14 @@
 //! How a run ended, and what the user reads about it.
 
+use freefall_kernel::ModelError;
+use freefall_kernel::model::Cause;
 use freefall_kernel::redact::redact;
 
 /// The longest message an overlay shows.
 const MAX_CHARS: usize = 300;
+/// Of what a server answered, and of the name of a model.
+pub(crate) const MAX_CAUSE: usize = 200;
+const MAX_MODEL: usize = 80;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
@@ -43,6 +48,23 @@ impl Outcome {
             why: why.into(),
             model: None,
             late: false,
+        }
+    }
+
+    /// The model did not answer. `tries`: said of the call, such as " after
+    /// one retry".
+    pub fn call_failed(model: &str, error: &ModelError, tries: &str) -> Outcome {
+        let why = match error.next_step() {
+            Some(step) => {
+                let cause: String = error.to_string().chars().take(MAX_CAUSE).collect();
+                format!("{step} (the model call failed{tries}: {cause})")
+            }
+            None => error.to_string(),
+        };
+        Outcome::Failed {
+            why,
+            model: Some(model.chars().take(MAX_MODEL).collect()),
+            late: error.cause == Cause::TimedOut,
         }
     }
 

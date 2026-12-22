@@ -3,7 +3,7 @@
 use std::iter;
 
 pub use freefall_lines::Button;
-use freefall_lines::keys::Key;
+use freefall_lines::keys::{Key, is_modifier};
 use freefall_lines::{Command, Hold, Point, Verb};
 
 /// Where the pixels of one picture are on the screens.
@@ -80,13 +80,9 @@ const LINE_PX: f64 = 40.0;
 /// Windows and the toolkits of X11 scroll three lines.
 pub const LINES_PER_NOTCH: i64 = 3;
 
-/// At least one line for any distance. A positive distance goes down or
-/// right, positive lines go up or left.
+/// A positive distance goes down or right, positive lines go up or left.
 fn wheel(pixels: i64) -> i64 {
-    match (pixels as f64 / LINE_PX).round_ties_even() as i64 {
-        0 => -pixels.signum(),
-        lines => -lines,
-    }
+    -((pixels as f64 / LINE_PX).round_ties_even() as i64)
 }
 
 /// The events of a line that uses the mouse or the keyboard. `picture`: the
@@ -111,17 +107,20 @@ pub fn plan(line: &Command, picture: Option<&Mapping>) -> Result<Vec<PlannedEven
             go(*to)?,
             MouseUp { button: Button::Left },
         ],
-        Verb::Scroll { at, by: (right, down) } => vec![
-            go(*at)?,
-            Scroll {
-                dx: wheel(*right),
-                dy: wheel(*down),
-            },
-        ],
+        Verb::Scroll { at, by } => {
+            let there = go(*at)?;
+            let (right, down) = by.pixels(picture.map_or(0, |picture| picture.frame[1]));
+            let (dx, dy) = (wheel(right), wheel(down));
+            vec![there, Scroll { dx, dy }]
+        }
         Verb::Type(text) => vec![Unicode { text: text.clone() }],
         Verb::Press(keys) => {
-            let down = keys.iter().map(|key| KeyDown { key });
-            down.chain(keys.iter().rev().map(|key| KeyUp { key })).collect()
+            // The modifiers are down all along. A key that is named twice is pressed twice.
+            let (modifiers, others): (Vec<Key>, Vec<Key>) = keys.iter().partition(|key| is_modifier(key));
+            let down = modifiers.iter().map(|key| KeyDown { key });
+            let strokes = others.iter().flat_map(|key| [KeyDown { key }, KeyUp { key }]);
+            let up = modifiers.iter().rev().map(|key| KeyUp { key });
+            down.chain(strokes).chain(up).collect()
         }
         Verb::Hold(Hold::Key(key)) => vec![KeyDown { key }],
         Verb::Hold(Hold::Mouse(button)) => vec![MouseDown { button: *button }],
@@ -290,6 +289,8 @@ mod tests {
             planned("press cmd+shift+t"),
             [down("cmd"), down("shift"), down("t"), up("t"), up("shift"), up("cmd")]
         );
+        let once = || [down("volumeup"), up("volumeup")];
+        assert_eq!(planned("press volumeup+volumeup"), [once(), once()].concat());
         assert_eq!(planned(r#"type "a b""#), [Unicode { text: "a b".into() }]);
         assert!(planned("wait 10").is_empty());
     }
@@ -302,16 +303,18 @@ mod tests {
 
     #[test]
     fn pixels_become_lines_of_a_wheel() {
-        for (dx, dy, across, along) in [
-            (0, 360, 0, -9),
-            // Any distance is a line, and half a line goes to the even one.
-            (120, -5, -3, 1),
-            (-1, 0, 1, 0),
-            (59, -60, -1, 2),
-            (100, -100, -2, 2),
+        for (far, across, along) in [
+            ("0 360", 0, -9),
+            // Half a line goes to the even one.
+            ("120 -31", -3, 1),
+            ("59 -60", -1, 2),
+            ("100 -100", -2, 2),
+            // Nobody here can see how high what scrolls is.
+            ("down", 0, -14),
+            ("up 0.5", 0, 7),
         ] {
             let scroll = Scroll { dx: across, dy: along };
-            assert_eq!(planned(&format!("scroll 0 0 {dx} {dy}")), [at((100.25, 50.25)), scroll]);
+            assert_eq!(planned(&format!("scroll 0 0 {far}")), [at((100.25, 50.25)), scroll]);
         }
         assert!(wheel(i64::MIN) > 0 && wheel(i64::MAX) < 0);
     }

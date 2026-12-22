@@ -162,13 +162,13 @@ mod tests {
 
     #[tokio::test]
     async fn hears_the_recording_at_the_rate_of_whisper() {
-        let server = StubServer::start([Answer::ok(r#"{"text": " Abre una pestaña nueva. "}"#)]);
+        let server = StubServer::start([Answer::ok(r#"{"text": " Open the café menu. "}"#)]);
         let whisper = at(&server.url("/v1/"));
         assert_eq!(whisper.name(), "whisper-local:whisper-1");
         let samples = vec![16; 24].into();
         assert_eq!(
             whisper.transcribe(samples, 24_000).await.unwrap(),
-            "Abre una pestaña nueva."
+            "Open the café menu."
         );
         let sent = &server.requests()[0];
         assert_eq!(

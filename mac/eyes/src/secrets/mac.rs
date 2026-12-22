@@ -11,7 +11,6 @@ use freefall_system::{Answer, Desk, Handle, Node, Process};
 use objc2::rc::autoreleasepool;
 use objc2_application_services::AXIsProcessTrusted;
 
-use super::ask::{ask, element};
 use super::focus::{self, Focus, Keys, Scope};
 use super::probe::Probe;
 use super::trees::{self, Trees};
@@ -131,11 +130,15 @@ fn run(errand: Errand, desk: &dyn Desk) -> Found {
 
 struct MacKeys(Arc<dyn Desk>);
 
+/// The app that gets what is typed, as far as anybody can tell. It asks
+/// accessibility, which may take a moment.
+pub fn typing(desk: &Arc<dyn Desk>, scope: Scope) -> Option<i32> {
+    focus::typing(scope, &MacKeys(desk.clone()))
+}
+
 impl Keys for MacKeys {
     fn app(&self) -> Answer<Handle> {
-        let system: Handle = Arc::new(Node::whole_system());
-        let [app] = ask(&system, ["AXFocusedApplication"]);
-        Ok(element(app)?.map(|app| quick(app.pid())))
+        Ok(self.0.typing()?.map(quick))
     }
 
     fn app_of(&self, pid: i32) -> Handle {
@@ -147,14 +150,8 @@ impl Keys for MacKeys {
     }
 
     fn are_secret(&self) -> bool {
-        // SAFETY: it takes nothing, and answers from any thread.
-        unsafe { IsSecureEventInputEnabled() != 0 }
+        self.0.types_in_secret()
     }
-}
-
-#[link(name = "Carbon", kind = "framework")]
-unsafe extern "C" {
-    fn IsSecureEventInputEnabled() -> u8;
 }
 
 fn quick(pid: i32) -> Handle {

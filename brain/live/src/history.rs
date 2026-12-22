@@ -24,8 +24,8 @@ pub struct History {
 }
 
 impl History {
-    /// Something for the model to read: words of the user, what came of a
-    /// call, a note.
+    /// Something for the model to read: words of the user, what came of its
+    /// commands, a note.
     pub fn tell(&mut self, news: impl Into<String>) {
         self.add(Role::User, news.into());
         self.new += 1;
@@ -100,14 +100,14 @@ mod tests {
         assert_eq!(history.next_message(true), "");
         history.tell("open Slack");
         assert_eq!(history.next_message(true), "open Slack");
-        history.wrote("TOOL act {}\n");
+        history.wrote("press tab\n");
         history.tell("it is open");
         history.tell("now close it");
         assert_eq!(history.next_message(false), "it is open\n\nnow close it");
         assert_eq!(history.next_message(false), "");
         assert_eq!(
             history.next_message(true),
-            "Earlier in this conversation:\n\n[user]\nopen Slack\n\n[assistant]\nTOOL act {}\n\n[user]\nit is \
+            "Earlier in this conversation:\n\n[user]\nopen Slack\n\n[assistant]\npress tab\n\n[user]\nit is \
              open\n\n[user]\nnow close it"
         );
     }

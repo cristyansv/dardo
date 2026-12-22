@@ -9,6 +9,7 @@ use freefall_protocol::{ErrorEvent, NackScope, TaskUpdated};
 use freefall_stage::Touch;
 use futures_util::stream::once;
 
+use super::live::Live;
 use super::{App, Errand, then};
 use crate::notice::Notice;
 use crate::open;
@@ -37,7 +38,7 @@ impl App {
             Told::Clock(report) => self.tasks.took(&report),
             Told::Says(text) => {
                 stage.say(&text, now());
-                if self.view.settings.speaks && !self.wants.live {
+                if self.view.settings.speaks && self.live == Live::Off {
                     self.read_aloud(&text);
                 }
                 self.answer(text);
@@ -57,6 +58,7 @@ impl App {
                 }
             }
             Told::Acts(at) => stage.fly(at, now()),
+            Told::Types(text) => stage.typing(&text, now()),
             Told::Shows(what) => self.show.draw(*what, only),
             Told::Looked(shape, area, lasts) => self.show.look(shape, area, lasts, only),
             Told::Sees(sees) => self.sees(sees),
@@ -199,15 +201,17 @@ impl App {
         }
     }
 
-    /// The next thing they want opens another session.
+    /// Another session opens after a pause, or for the next thing they want.
     async fn lost_brain(&mut self) {
         let why = self.leave().await;
         let why = why.map_or_else(String::new, |why| format!(" {why}"));
         let notice = Notice::new(
             "Freefall stopped",
-            format!("Freefall stopped.{why} Ask again to go on."),
+            format!("Freefall stopped.{why} It starts again by itself."),
         );
-        self.give_up(&notice);
+        if self.brain_failed() == 1 {
+            self.give_up(&notice);
+        }
         self.broken = Some(Problem {
             notice,
             fix: Fix::Again,

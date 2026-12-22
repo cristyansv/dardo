@@ -1,8 +1,10 @@
 //! One app's session: what the app says, and what comes of it.
 
+mod asked;
 mod board;
 mod calls;
 mod client;
+mod desk;
 mod floor;
 mod hands;
 mod insert;
@@ -27,6 +29,7 @@ use std::convert::Infallible;
 use std::future::pending;
 use std::rc::Rc;
 
+use freefall_gate::is_yes;
 use freefall_kernel::connection::Message;
 use freefall_kernel::egress::voice_stays_local;
 use freefall_kernel::{Config, SessionClock};
@@ -35,7 +38,7 @@ use freefall_protocol::brain::{ClientEvent, ClientState, Incoming, InputTextAppe
 use freefall_protocol::media::{self, MediaKind};
 use freefall_protocol::{Mode, NackScope, Origin, SessionCreated, ev};
 use freefall_speech::{clean_transcript, early_enabled, is_stop};
-use futures_util::future::join;
+use futures_util::future::join3;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use self::board::Ending;
@@ -133,7 +136,7 @@ impl Session {
                 }
             }
         };
-        join(fulfil, self.place.board.follow()).await;
+        join3(fulfil, self.place.board.follow(), self.planning.get_ready()).await;
         pending().await
     }
 
@@ -290,6 +293,8 @@ impl Session {
             self.place.error(talk::CODE, NOTHING);
         } else if is_stop(&words) {
             self.stop().await;
+        } else if self.place.client.is_asking() && is_yes(&words) {
+            self.place.client.agree();
         } else {
             let pointer = self.talk.pointed();
             let wanted = Wanted::new(words, Origin::User);

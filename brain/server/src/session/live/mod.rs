@@ -1,7 +1,5 @@
 //! Live in this session: turning it on and off.
 
-mod desk;
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -10,12 +8,12 @@ use freefall_kernel::egress::{self, ON_DEVICE_SPEECH};
 use freefall_kernel::redact::redact;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::{Config, Job};
-use freefall_live::{Eyes, Finder};
+use freefall_live::Finder;
 use freefall_protocol::brain::LiveState;
 use freefall_protocol::{Label, ev};
 use freefall_text::text::{prefix, squash};
 
-use self::desk::LiveDesk;
+use super::desk::LiveDesk;
 use super::planning::Planning;
 use super::workplace::Workplace;
 use crate::services::{Call, LiveParts};
@@ -70,7 +68,6 @@ impl LiveMode {
             let place = &this.place;
             let parts = LiveParts {
                 finder: this.finder(&spec),
-                clock: place.clock,
                 platform: place.terms.platform,
                 speak,
                 ours: place.terms.ours,
@@ -104,22 +101,16 @@ impl LiveMode {
 
     fn finder(&self, spec: &str) -> Finder {
         let place = &self.place;
-        // No other company gets to see the screen because of Claude Code.
-        let pointer = if egress::gets_words(spec) {
-            spec
-        } else {
-            &place.config.grounder
+        // Claude Code points by itself, in the screenshot that it gets when
+        // something was not found.
+        let pointer = (!egress::gets_words(spec)).then_some(&place.config.grounder);
+        let desk = LiveDesk {
+            place: place.clone(),
+            planning: self.planning.clone(),
+            turn: None,
+            asked: Rc::default(),
         };
-        Finder {
-            desk: Rc::new(LiveDesk {
-                place: place.clone(),
-                planning: self.planning.clone(),
-            }),
-            eyes: Eyes::new(place.screen.ring.clone(), place.screen.hold.clone()),
-            // One that cannot be made is told with the first line.
-            judge: place.decider().unwrap_or_default(),
-            pointer: place.services.model(pointer).ok(),
-        }
+        desk.finder(pointer.and_then(|spec| place.services.model(spec).ok()))
     }
 
     fn started(self: &Rc<Self>, spec: &str, call: Box<dyn Call>) {
@@ -195,15 +186,17 @@ fn kept_here_by(config: &Config) -> String {
 mod tests {
     use std::time::Duration;
 
+    use freefall_instant::did_not_run;
     use freefall_kernel::testing::{Reply, ScriptedModel};
-    use freefall_live::{Desk, News};
+    use freefall_live::{Desk, News, Ordered};
     use freefall_text::text::len;
     use serde_json::{Value, json};
     use tokio::time::{sleep, timeout};
 
-    use super::desk::MAX_WORDS;
     use super::*;
-    use crate::session::testing::{FakeCall, World};
+    use crate::session::asked::MAX_WORDS;
+    use crate::session::refusal::BUSY;
+    use crate::session::testing::{FakeCall, World, named};
 
     const CLAUDE: &str = "claude-code:opus";
 
@@ -359,32 +352,32 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
-    async fn only_claude_sees_the_screen_with_claude_code() {
-        let (world, live) = world(json!({}), config());
-        desk(&world, &live).await;
-        assert_eq!(world.services.asked.borrow().last().unwrap(), CLAUDE);
-        let (world, live) = self::world(json!({}), Config::default());
-        desk(&world, &live).await;
-        assert_eq!(
-            *world.services.asked.borrow().last().unwrap(),
-            Config::default().grounder
-        );
+    async fn no_other_model_sees_the_screen_with_claude_code() {
+        let grounder = Config::default().grounder;
+        for (config, asks) in [(config(), false), (Config::default(), true)] {
+            let (world, live) = world(json!({}), config);
+            desk(&world, &live).await;
+            assert_eq!(world.services.asked.borrow().contains(&grounder), asks);
+        }
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn the_app_shows_the_conversation() {
         let (world, live) = world(json!({}), config());
         let desk = desk(&world, &live).await;
+        desk.begins();
         desk.tell(News::Talking(true));
         desk.tell(News::Heard {
             words: format!("{}the end", "x".repeat(MAX_WORDS)),
             complete: false,
+            goes_on: false,
         });
         desk.tell(News::Says("Done.".into()));
         desk.tell(News::Found((100, 50)));
         sleep(Duration::from_millis(1)).await;
         let app = &world.app;
-        assert_eq!(app.heard("live.activity"), [json!({"who": "user", "active": true})]);
+        let activity = [("agent", false), ("user", true)].map(|(who, active)| json!({"who": who, "active": active}));
+        assert_eq!(app.heard("live.activity"), activity);
         let said = &app.heard("live.transcript")[0];
         assert_eq!((&said["role"], &said["final"]), (&json!("user"), &json!(false)));
         let words = said["text"].as_str().unwrap();
@@ -436,6 +429,200 @@ mod tests {
         world.place.screen.held(Some("a password".into())).unwrap();
         let why = desk.take_turn().unwrap().act("press tab").await.unwrap_err();
         assert!(why.contains("a password"), "{why}");
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn an_order_that_says_it_all_runs_by_itself() {
+        let (world, live) = world(json!({"mode": "drive"}), config());
+        let desk = desk(&world, &live).await;
+        let next = desk.order("next song").unwrap();
+        assert!(world.app.lines().is_empty(), "the user may go on");
+        assert!(next.is_harmless && !desk.order("close the tab").is_some_and(|order| order.is_harmless));
+        assert_eq!(next.run.await, Ordered::Done("press nexttrack (ok)".into()));
+        assert_eq!(world.app.lines(), ["press nexttrack"]);
+        world.app.fails.borrow_mut().push_back("open_not_found");
+        let unknown = desk.order("open Cosmonaut").unwrap().run.await;
+        assert!(matches!(unknown, Ordered::Unknown(_)), "{unknown:?}");
+        assert!(desk.order("open the letter from Ana and answer it").is_none());
+        let _turn = desk.take_turn().unwrap();
+        let busy = desk.order("next song").unwrap().run.await;
+        assert_eq!(busy, Ordered::Failed(BUSY.into()));
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_it_said_goes_when_they_say_so() {
+        let (world, live) = world(json!({"mode": "drive"}), config());
+        let desk = desk(&world, &live).await;
+        assert!(desk.order("Cierra eso.").is_none(), "nothing was said");
+        desk.tell(News::Says("It is Tuesday.".into()));
+        let order = desk.order("Cierra eso.").unwrap();
+        assert_eq!(order.run.await, Ordered::Done("clear (ok)".into()));
+        assert_eq!(world.app.lines(), ["clear"]);
+        assert!(desk.order("Cierra eso.").is_none(), "it has gone");
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_somebody_dictates_is_typed_only_where_a_text_has_the_keys() {
+        let nowhere = || {
+            Ordered::Unknown(did_not_run(
+                "Escribe hola.",
+                "click where the text goes, and say it again",
+            ))
+        };
+        for (focused, ended) in [
+            (
+                Some("AXTextArea"),
+                Ordered::Done("type \"hola\" on \"Message\" (ok)".into()),
+            ),
+            (Some("AXButton"), nowhere()),
+            (None, nowhere()),
+        ] {
+            let asked = json!({"mode": "drive", "capabilities": ["ax.focus"]});
+            let (world, live) = world(asked, judged_by_words());
+            let desk = desk(&world, &live).await;
+            world.app.focused.replace(focused.map(|role| named(role, "Message")));
+            let typed = usize::from(matches!(ended, Ordered::Done(_)));
+            assert_eq!(desk.order("Escribe hola.").unwrap().run.await, ended, "{focused:?}");
+            assert_eq!(world.app.lines().len(), typed, "{focused:?}");
+        }
+        let (world, live) = world(json!({"mode": "drive"}), judged_by_words());
+        let order = desk(&world, &live).await.order("Escribe hola.").unwrap();
+        assert_eq!(order.run.await, nowhere(), "nobody can tell");
+    }
+
+    /// Only the words of a line and of its task say how risky it is.
+    fn judged_by_words() -> Config {
+        Config {
+            decider: "local".into(),
+            risk_threshold: Config::default().risk_threshold,
+            ..config()
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn the_systems_search_opens_an_app_without_a_question() {
+        let (world, live) = world(json!({"mode": "drive"}), judged_by_words());
+        let desk = desk(&world, &live).await;
+        let turn = desk.take_turn().unwrap();
+        let run = async |lines: &[&str]| {
+            for line in lines {
+                assert!(turn.act(line).await.unwrap().ran(), "{line}");
+            }
+        };
+        // Before anybody says what has the keys.
+        run(&["press cmd+space", "type \"audio midi\"", "press return"]).await;
+        run(&["press cmd+space"]).await;
+        sleep(Duration::from_secs(2)).await;
+        let search = json!({"role": "AXSearchField", "title": "Spotlight Search", "after_cmd": "c_000000000004"});
+        let state = json!({
+            "held": [], "pointer": {"x": 0, "y": 0}, "drive_consent": true,
+            "frontmost_app": "Chat", "frontmost_bundle": "com.apple.campo", "ax_focus": search,
+        });
+        world.say("client.state", state).await;
+        run(&["type \"mail\"", "press return"]).await;
+        assert_eq!(world.app.lines().len(), 6);
+        assert_eq!(world.app.values("confirm.request", "summary"), [""; 0]);
+    }
+
+    fn heard(words: &str, goes_on: bool) -> News {
+        News::Heard {
+            words: words.into(),
+            complete: true,
+            goes_on,
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_message_is_sent_without_a_question_when_they_said_to_send_it() {
+        for (says, asks) in [
+            (&[("write it down", false)][..], &["Press Return in \"Message\""][..]),
+            (&[("tell Bob that I send it later", false)], &[]),
+            (&[("tell Bob", false), ("that I send it later", true)], &[]),
+            // Those words were for something else.
+            (
+                &[("tell Bob", false), ("write it down", false)],
+                &["Press Return in \"Message\""],
+            ),
+        ] {
+            let (world, live) = world(json!({"mode": "drive", "capabilities": ["ax.at"]}), judged_by_words());
+            let field = json!({"role": "AXTextArea", "title": "Message", "x": 0, "y": 0, "w": 128, "h": 96});
+            world.app.there.replace(Some(field));
+            world.app.says_yes.set(true);
+            let desk = desk(&world, &live).await;
+            says.iter()
+                .for_each(|&(words, goes_on)| desk.tell(heard(words, goes_on)));
+            // The model looks at the screen before it sends.
+            for lines in [&["click 10 10", "type \"I send it later\""][..], &["press return"]] {
+                let turn = desk.take_turn().unwrap();
+                for line in lines {
+                    assert!(turn.act(line).await.unwrap().ran(), "{line}");
+                }
+            }
+            assert_eq!(world.app.lines().len(), 3);
+            assert_eq!(world.app.values("confirm.request", "summary"), asks, "{says:?}");
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_click_nobody_can_name_is_judged_by_what_they_said() {
+        for (says, asked) in [
+            ("pay the invoice", 1),
+            ("send Bob the message", 0),
+            ("show me the calendar", 0),
+        ] {
+            let (world, live) = world(json!({"mode": "drive", "capabilities": ["ax.at"]}), judged_by_words());
+            world.app.says_yes.set(true);
+            let desk = desk(&world, &live).await;
+            desk.tell(heard(says, false));
+            let turn = desk.take_turn().unwrap();
+            assert!(turn.act("click 10 10").await.unwrap().ran(), "{says}");
+            assert_eq!(world.app.values("confirm.request", "summary").len(), asked, "{says}");
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_question_can_be_answered_by_voice() {
+        let (world, live) = world(json!({"mode": "drive"}), judged_by_words());
+        let desk = desk(&world, &live).await;
+        desk.tell(heard("pay the invoice", false));
+        let turn = desk.take_turn().unwrap();
+        let mut pays = turn.act("click 10 10");
+        assert!(!desk.is_asking());
+        assert!(timeout(Duration::from_secs(9), &mut pays).await.is_err(), "it waits");
+        assert!(desk.is_asking());
+        desk.agree("yes, pay it");
+        assert!(pays.await.unwrap().ran());
+        assert!(!desk.is_asking());
+        let said = &world.app.heard("live.transcript")[1];
+        assert_eq!((&said["text"], &said["final"]), (&json!("yes, pay it"), &json!(true)));
+        // It was a yes to that, and to nothing else.
+        assert!(
+            timeout(Duration::from_secs(9), turn.act("press cmd+delete"))
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_they_asked_for_counts_in_a_job_that_is_handed_over() {
+        for (says, asks) in [
+            ("clear it all out: delete the drafts", 0),
+            ("have a look at the drafts", 1),
+        ] {
+            let config = Config {
+                decider: "local".into(),
+                ..judged_by_words()
+            };
+            let lines = ScriptedModel::new(["press cmd+delete\ndone \"did it\"\n"]);
+            let world = World::with(json!({"mode": "drive"}), lines, config);
+            let live = world.session.live.clone();
+            world.app.says_yes.set(true);
+            let desk = desk(&world, &live).await;
+            desk.tell(heard(says, false));
+            let job = desk.delegate("delete all drafts").unwrap();
+            assert_eq!(job.ended.await, "done: did it");
+            assert_eq!(world.app.values("confirm.request", "summary").len(), asks, "{says}");
+        }
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

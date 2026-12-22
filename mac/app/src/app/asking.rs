@@ -24,6 +24,7 @@ impl App {
         if !text.is_empty() {
             // Whatever is only shown has to make room.
             self.view.rehearsal = None;
+            self.show.stage.user_begins();
             self.want(Request::Ask(text.into()));
         }
     }
@@ -37,10 +38,9 @@ impl App {
         self.try_again();
         self.view.card = None;
         self.wants.request = Some(request);
-        if !self.asks() {
-            return;
+        if self.asks(false) {
+            self.mention(&Notice::line("First see what is sent"));
         }
-        self.mention(&Notice::line("First see what is sent"));
     }
 
     /// Hands what the user asked for to the session, if there is one.
@@ -59,7 +59,7 @@ impl App {
     }
 
     pub(super) fn agree(&mut self, yes: bool) {
-        let Some(sharing) = self.sharing(self.wants.live) else {
+        let Some(sharing) = self.sharing(self.view.settings.live) else {
             return;
         };
         if yes {
@@ -69,8 +69,11 @@ impl App {
             });
         } else {
             self.wants.request = None;
-            self.wants.live = false;
             self.view.rehearsal = None;
+            if self.agreed(false) {
+                // It was about somebody who is there for Live only.
+                self.change(|settings| settings.live = false);
+            }
         }
     }
 

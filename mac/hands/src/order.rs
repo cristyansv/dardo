@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::time::Instant;
 
 use freefall_lines::keys::Key;
-use freefall_lines::{Button, Command, Deed, Hold, Verb};
+use freefall_lines::{Button, Command, Deed, Hold, Reach, Verb};
 use freefall_protocol::Mode;
 use freefall_system::{Facts, Handle, Mapping, Point, Process, Rect};
 
@@ -21,11 +21,13 @@ pub enum Action {
         from: Point,
         to: Point,
     },
-    /// In lines of a wheel. `down` below 0 moves on, as a wheel says it.
+    /// `by` is how far to the right and down, in points.
     Scroll {
         at: Point,
-        across: i32,
-        down: i32,
+        by: (f64, f64),
+        /// What it was asked for when that is no distance: where somebody can
+        /// see what scrolls there, it goes that far.
+        reach: Option<Reach>,
     },
     Type(String),
     Press(Vec<Key>),
@@ -40,7 +42,7 @@ pub enum Action {
 pub enum Order {
     Act(Action),
     Use(Box<Use>),
-    /// An app, a folder or a link, as the user calls it.
+    /// An app, a folder, a page of System Settings or a link, as the user calls it.
     Open(String),
     /// A picture in PNG for the clipboard.
     Copy(Vec<u8>),
@@ -79,7 +81,8 @@ pub struct Target {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Done {
-    /// When it began. A picture from before does not show it.
+    /// When it began, or the last moment when it was known not to be there yet.
+    /// A picture from before does not show it.
     pub at: Instant,
     /// The name of the app that was opened and brought to the front.
     pub opened: Option<String>,
@@ -125,17 +128,12 @@ impl Refusal {
 
 pub(crate) const NO_PLACE: &str = "no_frame_mapping";
 
-/// Pixels of a picture to a line of a wheel.
-const LINE: f64 = 40.0;
-
 impl Action {
     /// The line as something to do. `picture`: where the picture its numbers
     /// are about lies on the screens.
     pub fn read(line: &Command, picture: Option<Mapping>) -> Result<Action, Refusal> {
-        let place = |(x, y): (i64, i64)| {
-            let picture = picture.ok_or_else(|| Refusal::new(NO_PLACE))?;
-            Ok(picture.on_screen(x as f64, y as f64))
-        };
+        let picture = || picture.ok_or_else(|| Refusal::new(NO_PLACE));
+        let place = |(x, y): (i64, i64)| Ok(picture()?.on_screen(x as f64, y as f64));
         let click = |at, button, count| {
             Ok(Action::Click {
                 at: place(at)?,
@@ -151,10 +149,10 @@ impl Action {
                 from: place(*from)?,
                 to: place(*to)?,
             }),
-            Verb::Scroll { at, by: (right, down) } => Ok(Action::Scroll {
+            Verb::Scroll { at, by } => Ok(Action::Scroll {
                 at: place(*at)?,
-                across: wheel(*right),
-                down: wheel(*down),
+                by: in_points(by, picture()?),
+                reach: (!matches!(by, Reach::Pixels(..))).then(|| by.clone()),
             }),
             Verb::Type(text) => Ok(Action::Type(text.clone())),
             Verb::Press(keys) => Ok(Action::Press(keys.clone())),
@@ -181,12 +179,14 @@ impl Action {
     }
 }
 
-/// At least one line for any distance.
-fn wheel(pixels: i64) -> i32 {
-    match (pixels as f64 / LINE).round() as i32 {
-        0 => -pixels.signum() as i32,
-        lines => -lines,
-    }
+/// The distance that is as long on the screen as it is in the picture.
+fn in_points(reach: &Reach, picture: Mapping) -> (f64, f64) {
+    let (right, down) = reach.pixels(picture.height);
+    let point = |pixels: i64, length: f64, side: u32| pixels as f64 * length / f64::from(side);
+    (
+        point(right, picture.area.w, picture.width),
+        point(down, picture.area.h, picture.height),
+    )
 }
 
 #[cfg(test)]
@@ -228,13 +228,21 @@ mod tests {
         assert_eq!(read("release all"), Ok(Action::ReleaseAll));
     }
 
+    /// The picture has half as many pixels as the screen has points.
     #[test]
-    fn a_scroll_is_in_lines_of_a_wheel() {
-        let at = Point::new(10.5, 20.5);
-        let scroll = |across, down| Ok(Action::Scroll { at, across, down });
-        assert_eq!(read("scroll 10 20 0 400"), scroll(0, -10));
-        assert_eq!(read("scroll 10 20 -80 0"), scroll(2, 0));
-        assert_eq!(read("scroll 10 20 5 -5"), scroll(-1, 1), "a little is a line");
+    fn a_scroll_is_as_long_on_the_screen_as_in_the_picture() {
+        let screen = Display {
+            id: 1,
+            area: Rect::new(0.0, 0.0, 2000.0, 1000.0),
+            scale: 2.0,
+        };
+        let read = |text| Action::read(&line(text), Some(screen.picture_of(screen.area, 1000)));
+        let at = Point::new(21.0, 41.0);
+        let scroll = |by, reach| Ok(Action::Scroll { at, by, reach });
+        assert_eq!(read("scroll 10 20 0 400"), scroll((0.0, 800.0), None));
+        assert_eq!(read("scroll 10 20 -80 0"), scroll((-160.0, 0.0), None));
+        let up = Some(Reach::Pages(-1.0));
+        assert_eq!(read("scroll 10 20 up"), scroll((0.0, -700.0), up), "and what was asked");
     }
 
     #[test]

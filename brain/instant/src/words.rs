@@ -1,15 +1,81 @@
 //! Taking a request apart, word by word.
 
 use freefall_text::text::{is_space, lower, lstrip, rstrip, strip};
-use freefall_text::unicode::is_letter;
+use freefall_text::unicode::{is_letter, without_marks};
 
-const COURTESIES: [&[&str]; 5] = [
+use crate::pattern::fits;
+
+const NAME: &str = "freefall";
+/// What comes before a request.
+const BEFORE: [&[&str]; 13] = [
     &["please"],
-    &["hey", "freefall"],
-    &["freefall"],
+    &["hey"],
+    &["ok"],
+    &["okay"],
+    &["now"],
+    &["por", "favor"],
+    &["porfa"],
+    &["oye"],
+    &["vale"],
+    &["venga"],
+    &["bueno"],
+    &["a", "ver"],
+    &["ahora"],
+];
+/// They make a question of a request.
+const ASKING: [&[&str]; 6] = [
     &["can", "you"],
     &["could", "you"],
+    &["puedes"],
+    &["podrias"],
+    &["me", "puedes"],
+    &["me", "podrias"],
 ];
+const AFTER: [&[&str]; 5] = [&["please"], &["thanks"], &["por", "favor"], &["porfa"], &["gracias"]];
+
+/// Spanish verbs as an order says them, and the other ways to ask for it.
+const VERBS: [(&str, &[&str]); 38] = [
+    ("abre", &["abrir", "abra", "abreme", "abrirme", "me abres"]),
+    ("activa", &["activar"]),
+    ("actualiza", &["actualizar"]),
+    ("apaga", &["apagar", "me apagas"]),
+    ("baja", &["bajar", "bajame", "bajarme", "me bajas"]),
+    ("busca", &["buscar"]),
+    ("cambia", &["cambiar"]),
+    ("captura", &["capturar", "capturame", "me capturas"]),
+    ("cierra", &["cerrar", "cierrame", "cerrarme", "me cierras"]),
+    ("cierralo", &["cerrarlo"]),
+    ("cierralas", &["cerrarlas"]),
+    ("cierralos", &["cerrarlos"]),
+    ("copia", &["copiar"]),
+    ("copialo", &["copiarlo"]),
+    ("deshaz", &["deshacer", "deshace"]),
+    ("deshazlo", &["deshacerlo"]),
+    ("haz", &["hacer", "hazme", "hazle", "hacerme", "me haces"]),
+    ("esconde", &["esconder"]),
+    ("oculta", &["ocultar"]),
+    ("para", &["parar", "me paras"]),
+    ("pasa", &["pasar"]),
+    ("pausa", &["pausar"]),
+    ("pega", &["pegar"]),
+    ("pegalo", &["pegarlo"]),
+    ("pon", &["poner", "ponme", "ponerme", "me pones"]),
+    ("quita", &["quitar", "quitame", "me quitas"]),
+    ("quitalas", &["quitarlas"]),
+    ("quitalo", &["quitarlo"]),
+    ("reanuda", &["reanudar"]),
+    ("recarga", &["recargar"]),
+    ("saca", &["sacar", "sacame", "sacarme", "me sacas"]),
+    ("salta", &["saltar"]),
+    ("selecciona", &["seleccionar"]),
+    ("silencia", &["silenciar"]),
+    ("sube", &["subir", "subeme", "subirme", "me subes"]),
+    ("toma", &["tomar"]),
+    ("ve", &["ir"]),
+    ("vuelve", &["volver"]),
+];
+
+const A_BIT: [&str; 2] = ["[a] little|tiny|wee|bit [bit]", "un poco|poquito|pelin"];
 
 const ARTICLES: [&str; 8] = ["a", "an", "the", "my", "some", "this", "that", "new"];
 /// What joins two wishes, or says more about one.
@@ -18,26 +84,100 @@ const JOINING: [&str; 19] = [
     "so", "that", "which", "if",
 ];
 
-/// The request without "please", "can you" and the name of the agent.
-pub fn without_courtesies(request: &str) -> &str {
-    let mut request = request;
-    while let Some(rest) = COURTESIES.iter().find_map(|said| after(request, said)) {
-        request = rest;
+/// A request without "please", "can you" and the name of the agent.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Bare<'a> {
+    pub words: &'a str,
+    /// It was put as a question.
+    pub asks: bool,
+    is_named: bool,
+    /// Something came before it: "okay", "please".
+    had_more: bool,
+}
+
+impl Bare<'_> {
+    /// People say it to each other, too: "can you mute?", "okay, pause". With
+    /// the name of the agent they do not.
+    pub fn is_for_anybody(&self) -> bool {
+        !self.is_named && (self.asks || self.had_more && !self.words.contains(is_space))
     }
-    match split_last(request.trim_end_matches(['.', '!'])) {
-        Some((before, last)) if last.eq_ignore_ascii_case("please") => before.strip_suffix(',').unwrap_or(before),
-        _ => request,
+}
+
+pub fn without_courtesies(request: &str) -> Bare<'_> {
+    let bare = without_courtesies_before(request);
+    let words = without_courtesies_after(bare.words);
+    // "¿Me abres Slack?"
+    let asks = bare.asks || plain(split_first(words).0) == "me";
+    Bare { words, asks, ..bare }
+}
+
+pub fn without_courtesies_before(request: &str) -> Bare<'_> {
+    let (mut rest, mut asks, mut is_named) = (request, false, false);
+    let after_one = |request, all: &[&[&str]]| all.iter().find_map(|said| after(request, said));
+    loop {
+        if let Some(more) = after_one(rest, &BEFORE) {
+            rest = more;
+        } else if let Some(more) = after_one(rest, &ASKING) {
+            (rest, asks) = (more, true);
+        } else if let Some(more) = after(rest, &[NAME]) {
+            (rest, is_named) = (more, true);
+        } else {
+            break;
+        }
     }
+    Bare {
+        words: rest,
+        asks,
+        is_named,
+        had_more: rest.len() < request.len(),
+    }
+}
+
+pub fn without_courtesies_after(request: &str) -> &str {
+    AFTER.iter().find_map(|said| before(request, said)).unwrap_or(request)
 }
 
 fn after<'a>(request: &'a str, said: &[&str]) -> Option<&'a str> {
     let between = |c: char| is_space(c) || c == ',';
     said.iter().try_fold(request, |request, word| {
         let (first, rest) = request.split_once(between)?;
-        first
-            .eq_ignore_ascii_case(word)
-            .then(|| rest.trim_start_matches(between))
+        (plain(first) == *word).then(|| rest.trim_start_matches(between))
     })
+}
+
+fn before<'a>(request: &'a str, said: &[&str]) -> Option<&'a str> {
+    let request = request.trim_end_matches(['.', '!', '?']);
+    let before = said.iter().rev().try_fold(request, |request, word| {
+        let (before, last) = split_last(request)?;
+        (plain(last) == *word).then_some(before)
+    })?;
+    Some(before.strip_suffix(',').unwrap_or(before))
+}
+
+/// In small letters, without accents and the marks of a sentence.
+fn plain(word: &str) -> String {
+    without_marks(&lower(word.trim_matches(['.', '…', '!', '¡', '?', '¿'])))
+}
+
+/// The first of the words as an order says it, and how many words it takes:
+/// "abre" for "abrir", for "ábreme" and for "me abres".
+pub fn as_order<'a>(words: &[&'a str]) -> (&'a str, usize) {
+    let is_said = |form: &&str| words.starts_with(&form.split(' ').collect::<Vec<_>>());
+    let order = VERBS.iter().find_map(|(order, forms)| {
+        let form = forms.iter().find(|form| is_said(form))?;
+        Some((*order, form.split(' ').count()))
+    });
+    order.unwrap_or((words.first().unwrap_or(&""), 1))
+}
+
+/// The words without "a bit", and whether they had it.
+pub fn without_a_bit<'a>(words: &[&'a str]) -> (Vec<&'a str>, bool) {
+    let is_a_bit = |from: usize, to: usize| A_BIT.iter().any(|pattern| fits(pattern, &words[from..to]));
+    let ends = |from| (from + 1..=words.len()).rev().map(move |to| (from, to));
+    match (0..words.len()).flat_map(ends).find(|&(from, to)| is_a_bit(from, to)) {
+        Some((from, to)) => ([&words[..from], &words[to..]].concat(), true),
+        None => (words.to_vec(), false),
+    }
 }
 
 /// The first word, and what follows it.
@@ -106,6 +246,8 @@ mod tests {
             ("Hey Freefall, could you please click it, please!", "click it"),
             ("freefall,  scroll", "scroll"),
             ("open Amazon.com.", "open Amazon.com."),
+            ("Vale. Abre Slack, por favor.", "Abre Slack"),
+            ("Oye… ábreme Slack, porfa", "ábreme Slack"),
             // Nothing asked for, or part of a longer word.
             ("please", "please"),
             ("freefall.app", "freefall.app"),
@@ -113,8 +255,51 @@ mod tests {
             ("say please and go", "say please and go"),
             ("ñ please", "ñ"),
         ] {
-            assert_eq!(without_courtesies(request), bare, "{request}");
+            assert_eq!(without_courtesies(request).words, bare, "{request}");
         }
+    }
+
+    #[test]
+    fn a_request_may_be_put_as_a_question() {
+        for (request, asked) in [
+            ("¿Puedes abrir Slack?", ("abrir Slack?", true)),
+            ("¿Me puedes abrir Slack, por favor?", ("abrir Slack", true)),
+            ("Vale, ¿podrías abrirlo?", ("abrirlo?", true)),
+            ("¿Me abres Slack?", ("¿Me abres Slack?", true)),
+            ("¿Abre Slack?", ("¿Abre Slack?", false)),
+        ] {
+            let Bare { words, asks, .. } = without_courtesies(request);
+            assert_eq!((words, asks), asked, "{request}");
+        }
+    }
+
+    #[test]
+    fn a_verb_has_many_forms_and_one_order() {
+        for (said, order) in [
+            ("abre slack", ("abre", 1)),
+            ("abrirme slack", ("abre", 1)),
+            ("me abres slack", ("abre", 2)),
+            ("abres slack", ("abres", 1)),
+            ("me voy", ("me", 1)),
+            ("", ("", 1)),
+        ] {
+            let words: Vec<&str> = said.split_whitespace().collect();
+            assert_eq!(as_order(&words), order, "{said}");
+        }
+    }
+
+    #[test]
+    fn a_bit_is_how_much() {
+        for (said, rest) in [
+            ("sube un poco el volumen", "sube el volumen"),
+            ("turn it up a little bit", "turn it up"),
+            ("un poco", ""),
+        ] {
+            let words: Vec<&str> = said.split(' ').collect();
+            let (without, had) = without_a_bit(&words);
+            assert_eq!((without.join(" ").as_str(), had), (rest, true), "{said}");
+        }
+        assert_eq!(without_a_bit(&["un", "poema"]), (vec!["un", "poema"], false));
     }
 
     #[test]

@@ -7,7 +7,7 @@ use std::rc::Rc;
 use freefall_data::{Notes, RunLog};
 use freefall_http::Http;
 use freefall_kernel::config::ConfigError;
-use freefall_kernel::{Config, Model, Recognizer, split_spec};
+use freefall_kernel::{Config, Conversation, Model, Recognizer, split_spec};
 use freefall_planner::{AppNotes, Journal};
 use freefall_server::{Call, Judge, LiveParts, Services};
 use freefall_speech::push_to_talk;
@@ -53,6 +53,10 @@ impl Adapters {
 impl Services for Adapters {
     fn model(&self, spec: &str) -> Result<Rc<dyn Model>, String> {
         self.model_for(spec, spec).map_err(|e| e.to_string())
+    }
+
+    fn conversation(&self, spec: &str, system: &str) -> Option<Box<dyn Conversation>> {
+        live::conversation(spec, system, &self.config)
     }
 
     fn decider(&self, spec: &str) -> Judge {
@@ -105,6 +109,14 @@ mod tests {
         // It holds the conversation of its task.
         assert!(!same("chatgpt:gpt-6"));
         assert!(adapters.model("acme:x").is_err());
+    }
+
+    #[test]
+    fn only_claude_code_goes_on_with_a_conversation() {
+        let adapters = adapters(&[]);
+        let name = |spec| adapters.conversation(spec, "SYS").map(|it| it.name().to_owned());
+        assert_eq!(name("claude-code:m").as_deref(), Some("claude-code:m"));
+        assert_eq!(name("openai:gpt-6-luna"), None);
     }
 
     #[test]

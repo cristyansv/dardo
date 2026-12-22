@@ -68,7 +68,7 @@ mod tests {
     #[tokio::test]
     async fn sends_the_form_openai_documents() {
         let server = StubServer::start([
-            Answer::ok(r#"{"text": " Abre una pestaña.\n"}"#),
+            Answer::ok(r#"{"text": " Open the café menu.\n"}"#),
             Answer::ok(r#"{"text": null}"#),
         ]);
         let openai = OpenAi::new(&Http::new(), "openai", "gpt-x", "pt", key(), &server.url("/v1"));
@@ -76,7 +76,7 @@ mod tests {
         let samples: Samples = [1, -2, 3].into();
         assert_eq!(
             openai.transcribe(samples.clone(), 24_000).await.unwrap(),
-            "Abre una pestaña."
+            "Open the café menu."
         );
         // A server of the user's, without a key or a language.
         let own = OpenAi::new(&Http::new(), "openai-compatible", "w", "", Ok(None), &server.url("/v1"));

@@ -10,19 +10,17 @@ use std::sync::Arc;
 use freefall_lines::{Command, Element, quote};
 use freefall_text::text::prefix;
 
-use crate::fields::return_may_send;
-use crate::keys::{has_line_break, is_focus_key};
-use crate::typed_line::leaves_field_at;
-use crate::words::{backs_out, risky};
+use crate::effect::{Effect, Effects};
+use crate::fields::{is_item, is_password, return_may_send};
+use crate::keys::is_delete_key;
+use crate::words::{agrees, backs_out, effects};
 
-/// The gate cannot tell a search field from a Send button.
-const UNKNOWN_FOCUS: &str = "the focused element is unknown";
-
-/// Why a line asks, and what it would act on, if anybody knows.
+/// Why a line asks, and what it would act on.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Asks<'a> {
     pub why: String,
-    pub on: Option<&'a Arc<Element>>,
+    pub does: Effects,
+    pub on: &'a Arc<Element>,
 }
 
 /// The elements a line acts on: its own, else the ones the planner found.
@@ -30,81 +28,74 @@ pub(crate) fn elements<'a>(cmd: &'a Command, targets: &'a [Arc<Element>]) -> &'a
     cmd.target().map_or(targets, |own| slice::from_ref(&own.element))
 }
 
-/// `None`: the line follows its score. `app`: see `return_may_send`.
-pub(crate) fn asks<'a>(cmd: &'a Command, targets: &'a [Arc<Element>], app: Option<&str>) -> Option<Asks<'a>> {
+/// `None`: the line follows its score. So does one that lands where nobody
+/// knows: that is every line right after a click or a shortcut, and who is
+/// asked about each of them learns to say yes. `plain`: see `return_may_send`.
+/// `pays`: they spoke of money that has to go out.
+pub(crate) fn asks<'a>(cmd: &'a Command, targets: &'a [Arc<Element>], plain: bool, pays: bool) -> Option<Asks<'a>> {
     let elements = elements(cmd, targets);
-    let on = |el: &'a Arc<Element>, why: String| Asks { why, on: Some(el) };
-    let unknown = || Asks {
-        why: UNKNOWN_FOCUS.to_owned(),
-        on: None,
-    };
-    elements
-        .iter()
-        .find_map(|el| Some(on(el, risky_target(el)?)))
-        .or_else(|| (elements.is_empty() && presses_focus(cmd)).then(unknown))
-        .or_else(|| {
-            // A known text field is no reason to trust the score: Return in a
-            // chat box sends, and a low score let it run.
-            let field = elements
-                .iter()
-                .find(|el| presses_return(cmd) && return_may_send(el, app))?;
-            let name = field.describe();
-            Some(on(
-                field,
-                format!("the focused element is {name}, where Return may send"),
-            ))
-        })
-        .or_else(|| cmd.typed().is_some_and(tabs_then_presses).then(unknown))
+    let risky = elements.iter().filter_map(|element| risky_target(element, pays));
+    // A known text field is no reason to trust the score: Return in a chat box
+    // sends, and a low score let it run.
+    let sends = |field: &&Arc<Element>| cmd.presses_return() && return_may_send(field, plain);
+    let sends = elements.iter().filter(sends).map(|field| Asks {
+        why: format!("the focused element is {}, where Return may send", field.describe()),
+        does: [Effect::Sends].into(),
+        on: field,
+    });
+    let deletes = |item: &&Arc<Element>| is_delete_key(cmd) && is_item(item);
+    let deletes = elements.iter().filter(deletes).map(|item| Asks {
+        why: format!("the focused element is {}, which Delete throws away", item.describe()),
+        does: [Effect::Deletes].into(),
+        on: item,
+    });
+    let signs_in = |field: &&Arc<Element>| cmd.typed().is_some() && is_password(field);
+    let signs_in = elements.iter().filter(signs_in).map(|field| Asks {
+        why: format!("types into {}", field.describe()),
+        does: [Effect::SignsIn].into(),
+        on: field,
+    });
+    // The first says why. What it does is all that any of them does.
+    let all = risky.chain(sends).chain(deletes).chain(signs_in);
+    all.reduce(|first, next| Asks {
+        does: &first.does | &next.does,
+        ..first
+    })
 }
 
 /// A target one of whose names is a risky word (button "Delete selected", an
 /// icon button with help "Move to Trash"), or a button in a dialog whose text
-/// is risky (OK under "Delete Report 12?") unless it backs out (Cancel).
-fn risky_target(element: &Element) -> Option<String> {
-    if element.names().into_iter().any(risky) {
-        return Some(format!("target is {}", element.describe()));
+/// is risky (OK under "Delete Report 12?") unless it backs out (Cancel). In a
+/// request that `pays` any button that agrees may be the last one: "Confirm".
+fn risky_target(element: &Arc<Element>, pays: bool) -> Option<Asks<'_>> {
+    let mut by_name: Effects = element.names().into_iter().flat_map(effects).collect();
+    if pays && element.names().into_iter().any(agrees) {
+        by_name.insert(Effect::Pays);
     }
-    if element.dialog.is_empty() || backs_out(element.name()) || !risky(&element.dialog) {
-        return None;
+    let agrees = !element.dialog.is_empty() && !backs_out(element.name());
+    let by_dialog = if agrees {
+        effects(&element.dialog)
+    } else {
+        Effects::new()
+    };
+    let mut why = format!("target is {}", element.describe());
+    if by_name.is_empty() {
+        why += &format!(" in dialog {}", quote(prefix(&element.dialog, 80)));
     }
-    let dialog = quote(prefix(&element.dialog, 80));
-    Some(format!("target is {} in dialog {dialog}", element.describe()))
-}
-
-/// Space or Return reaching whatever has focus: the key, or typed text with a
-/// space or a line break in it.
-fn presses_focus(cmd: &Command) -> bool {
-    is_focus_key(cmd) || cmd.typed().is_some_and(presses)
-}
-
-fn presses(text: &str) -> bool {
-    text.contains(' ') || has_line_break(text)
-}
-
-/// Return goes down, whatever goes down with it.
-fn presses_return(cmd: &Command) -> bool {
-    cmd.keys().contains(&"return")
-}
-
-/// Tab moves focus mid-text; a space or line break after it presses whatever
-/// took focus.
-fn tabs_then_presses(text: &str) -> bool {
-    leaves_field_at(text).is_some_and(|i| presses(&text[i..]))
+    let does = &by_name | &by_dialog;
+    (!does.is_empty()).then_some(Asks { why, does, on: element })
 }
 
 #[cfg(test)]
 mod tests {
-    use freefall_lines::{Deed, Verb};
-
     use super::*;
     use crate::testing::{element, line, line_on, typed};
 
     const DIALOG: &str = "Delete “Report 12”? This cannot be undone.";
 
-    /// Why, when nobody knows whether the app is a document.
     fn why(cmd: &Command, targets: &[Element]) -> Option<String> {
         let targets: Vec<Arc<Element>> = targets.iter().cloned().map(Arc::new).collect();
-        Some(asks(cmd, &targets, None)?.why)
+        Some(asks(cmd, &targets, true, false)?.why)
     }
 
     fn button(title: &str) -> Element {
@@ -140,9 +131,63 @@ mod tests {
             let targets = [element("AXTextField", "To"), el].map(Arc::new);
             let expected = Asks {
                 why: reason,
-                on: Some(&targets[1]),
+                does: [Effect::Deletes].into(),
+                on: &targets[1],
             };
-            assert_eq!(asks(&line("click 5 5"), &targets, None), Some(expected));
+            // "→" sends.
+            let expected = match targets[1].id.is_empty() {
+                true => expected,
+                false => Asks {
+                    does: [Effect::Sends].into(),
+                    ..expected
+                },
+            };
+            assert_eq!(asks(&line("click 5 5"), &targets, true, false), Some(expected));
+        }
+    }
+
+    #[test]
+    fn says_all_that_a_line_would_do() {
+        use Effect::{Deletes, Pays, Sends, SignsIn};
+        let message = || element("AXTextArea", "Message");
+        for (cmd, targets, does) in [
+            (line("click 5 5"), vec![button("Delete selected")], vec![Deletes]),
+            (line("click 5 5"), vec![in_dialog("OK", DIALOG)], vec![Deletes]),
+            (
+                line("click 5 5"),
+                vec![in_dialog("Send", "Pay $20 to Ana?")],
+                vec![Sends, Pays],
+            ),
+            (line("press return"), vec![message()], vec![Sends]),
+            (
+                line("press return"),
+                vec![message(), button("Delete")],
+                vec![Sends, Deletes],
+            ),
+            (
+                line("press delete"),
+                vec![element("AXRow", "Ana, Lunch")],
+                vec![Deletes],
+            ),
+            (
+                line("press forwarddelete"),
+                vec![element("AXTable", "Messages")],
+                vec![Deletes],
+            ),
+            (
+                typed("hunter2"),
+                vec![element("AXSecureTextField", "Code")],
+                vec![SignsIn],
+            ),
+            (
+                typed("hunter2\n"),
+                vec![element("AXSecureTextField", "Code")],
+                vec![Sends, SignsIn],
+            ),
+        ] {
+            let targets: Vec<Arc<Element>> = targets.into_iter().map(Arc::new).collect();
+            let asks = asks(&cmd, &targets, true, false).unwrap();
+            assert_eq!(asks.does.into_iter().collect::<Vec<_>>(), does, "{cmd} on {targets:?}");
         }
     }
 
@@ -160,23 +205,20 @@ mod tests {
     }
 
     #[test]
-    fn what_presses_the_focused_element_asks_while_nobody_knows_it() {
-        for (cmd, unknown) in [
-            (line("press return"), true),
-            (line("press space"), true),
-            (line("hold return"), true),
-            (typed(" "), true),
-            (typed("Bob Smith"), true),
-            (typed("one\ntwo"), true),
-            (typed("Bob"), false),
-            (line("press tab"), false),
-            (line("click 5 5"), false),
-        ] {
-            let reason = unknown.then(|| UNKNOWN_FOCUS.to_owned());
-            assert_eq!(why(&cmd, &[]), reason, "{cmd}");
-        }
+    fn not_knowing_what_has_the_keys_is_no_reason_to_ask() {
         let search = [element("AXSearchField", "Search")];
-        for cmd in [line("press return"), line("press space"), typed("Bob Smith")] {
+        for cmd in [
+            line("press return"),
+            line("press space"),
+            line("hold return"),
+            typed(" "),
+            typed("Bob Smith"),
+            typed("one\ntwo"),
+            // Whatever takes the keys after the Tab is pressed.
+            typed("Bob\t "),
+            typed("Bob\tSmith\n"),
+        ] {
+            assert_eq!(why(&cmd, &[]), None, "{cmd}");
             assert_eq!(why(&cmd, &search), None, "{cmd}");
         }
     }
@@ -188,23 +230,15 @@ mod tests {
         for text in ["press return", "press shift+return", "hold return"] {
             assert_eq!(why(&line(text), &message).as_deref(), Some(reason), "{text}");
         }
+        assert_eq!(why(&typed("one\ntwo"), &message).as_deref(), Some(reason));
+        assert_eq!(why(&typed("one two"), &message), None);
         assert_eq!(why(&line("press space"), &message), None);
-        let note = [Arc::new(element("AXTextArea", "Note"))];
-        assert_eq!(asks(&line("press return"), &note, Some("com.apple.Notes")), None);
-    }
-
-    #[test]
-    fn text_that_tabs_away_and_presses_asks_though_its_field_is_known() {
-        let field = element("AXTextField", "Name");
-        for (text, unknown) in [
-            ("Jev\t ", true),
-            ("Jev\tSmith\n", true),
-            ("Jev Smith\t", false),
-            ("Jev\tSmith", false),
-        ] {
-            let own = line_on("press #1", &field).target().unwrap().clone();
-            let cmd = Command::new(Verb::Use(own, Deed::Type(text.into())));
-            assert_eq!(why(&cmd, &[]).is_some(), unknown, "{text:?}");
+        let note = [Element {
+            app: "com.apple.Notes".into(),
+            ..element("AXTextArea", "Note")
+        }];
+        for cmd in [line("press return"), typed("one\ntwo")] {
+            assert_eq!(why(&cmd, &note), None, "{cmd}");
         }
     }
 }

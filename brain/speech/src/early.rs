@@ -6,13 +6,10 @@
 //! for a whole transcription. When they go on, it is thrown away.
 
 use std::rc::Rc;
-use std::time::Duration;
 
 use freefall_kernel::{Job, Recognizer, SpeechError};
 
 use crate::pause::{Pause, PauseWatch};
-
-const PAUSE: Duration = Duration::from_millis(250);
 
 /// Dropping it drops the run under way.
 pub struct EarlyTranscriber {
@@ -29,7 +26,7 @@ impl EarlyTranscriber {
         EarlyTranscriber {
             speech,
             rate,
-            watch: PauseWatch::new(rate, PAUSE),
+            watch: PauseWatch::new(rate),
             recording: vec![],
             run: None,
         }
@@ -97,8 +94,8 @@ mod tests {
             early.take().await
         };
         assert_eq!(LocalSet::new().run_until(run).await.as_deref(), Some("search for jev"));
-        // Once: the speech and the 250 ms of quiet that showed the pause.
-        assert_eq!(*model.heard.borrow(), [880 * 24]);
+        // Once: the speech and the quiet that showed the pause.
+        assert_eq!(*model.heard.borrow(), [720 * 24]);
     }
 
     #[tokio::test(start_paused = true)]
@@ -130,7 +127,7 @@ mod tests {
             early.take().await
         };
         assert_eq!(LocalSet::new().run_until(run).await.as_deref(), Some("both halves"));
-        assert_eq!(*model.heard.borrow(), [880 * 24, 880 * 24, 1600 * 24]);
+        assert_eq!(*model.heard.borrow(), [720 * 24, 720 * 24, 1440 * 24]);
     }
 
     #[tokio::test(start_paused = true)]

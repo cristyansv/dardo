@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
-use crate::desk::{App, Desk, Window};
+use crate::desk::{App, Desk, MENU_BAR, WINDOW_SERVER, Window};
 use crate::element::{Answer, Attribute, Element, Handle, Unanswered};
 use crate::place::{Display, Point, Rect};
 use crate::process::Process;
@@ -34,6 +34,9 @@ struct State {
     late: usize,
     coming: Option<(usize, String, Attribute)>,
     is_field: bool,
+    form: Option<fn(&str) -> String>,
+    is_busy_after: bool,
+    meanwhile: Option<Arc<dyn Fn() + Send + Sync>>,
     actions: Vec<String>,
     done: Vec<String>,
 }
@@ -45,6 +48,9 @@ impl State {
             (_, value) => {
                 self.attributes.insert(name, value);
             }
+        }
+        if let (Some(form), Some(Attribute::Text(text))) = (self.form, self.attributes.get_mut("AXValue")) {
+            *text = form(text);
         }
     }
 
@@ -145,6 +151,21 @@ impl FakeElement {
         ])
     }
 
+    /// Gives whatever is written in it a form of its own.
+    pub fn writing_as(self: Arc<Self>, form: fn(&str) -> String) -> Arc<Self> {
+        self.change(|state| state.form = Some(form))
+    }
+
+    /// Has no answer any more once it got a text: its app is busy with it.
+    pub fn busy_after_a_text(self: Arc<Self>) -> Arc<Self> {
+        self.change(|state| state.is_busy_after = true)
+    }
+
+    /// What happens each time its app thinks about an answer.
+    pub fn meanwhile(self: Arc<Self>, happens: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
+        self.change(|state| state.meanwhile = Some(Arc::new(happens)))
+    }
+
     /// Shows what was set only when it was read that many times.
     pub fn late(self: Arc<Self>, reads: usize) -> Arc<Self> {
         self.change(|state| state.late = reads)
@@ -169,6 +190,13 @@ impl FakeElement {
         state.actions.clear();
     }
 
+    fn think(&self) {
+        let meanwhile = self.state().meanwhile.clone();
+        if let Some(happens) = meanwhile {
+            happens();
+        }
+    }
+
     /// Actions performed on it and attributes set, in order.
     pub fn done(&self) -> Vec<String> {
         self.state().done.clone()
@@ -187,6 +215,7 @@ impl Element for FakeElement {
 
     fn ask(&self, names: &[&str]) -> Vec<Answer<Attribute>> {
         self.reads.fetch_add(1, Ordering::Relaxed);
+        self.think();
         let mut state = self.state();
         match state.coming.take() {
             Some((0, name, value)) => state.show(name, value),
@@ -213,15 +242,19 @@ impl Element for FakeElement {
     }
 
     fn can_set(&self, name: &str) -> bool {
+        self.think();
         self.state().settable.iter().any(|settable| settable == name)
     }
 
     fn set(&self, name: &str, value: Attribute) -> bool {
-        if !self.can_set(name) {
+        let mut state = self.state();
+        if !state.settable.iter().any(|settable| settable == name) {
             return false;
         }
-        let mut state = self.state();
         state.done.push(format!("{name} = {value:?}"));
+        if state.is_busy_after && matches!(value, Attribute::Text(_)) {
+            state.silent.insert("AXValue".into(), Unanswered::NoReply);
+        }
         if state.deaf.iter().any(|deaf| deaf == name) {
             return true;
         }
@@ -233,6 +266,7 @@ impl Element for FakeElement {
     }
 
     fn actions(&self) -> Vec<String> {
+        self.think();
         self.state().actions.clone()
     }
 
@@ -278,6 +312,8 @@ struct On {
     opened: u64,
     starts: HashMap<i32, u64>,
     front: Option<i32>,
+    typing: Answer<i32>,
+    types_in_secret: bool,
     elements: HashMap<i32, Handle>,
 }
 
@@ -297,6 +333,8 @@ impl Default for FakeDesk {
                 opened: 0,
                 starts: HashMap::new(),
                 front: None,
+                typing: Err(Unanswered::NoReply),
+                types_in_secret: false,
                 elements: HashMap::new(),
             }),
         }
@@ -342,6 +380,13 @@ impl FakeDesk {
         on.front = Some(pid);
     }
 
+    /// It works in the background only.
+    pub fn leave_the_dock(&self, pid: i32) {
+        let mut on = self.on();
+        let app = on.apps.iter_mut().find(|app| app.pid == pid);
+        app.expect("it runs").in_dock = false;
+    }
+
     /// With its windows.
     pub fn quit(&self, pid: i32) {
         let mut on = self.on();
@@ -356,6 +401,16 @@ impl FakeDesk {
         self.on().front = Some(pid);
     }
 
+    /// What the system says of who gets the keys. By default it does not.
+    pub fn say_who_types(&self, app: Answer<i32>) {
+        self.on().typing = app;
+    }
+
+    /// A password field has the keys, or no longer.
+    pub fn type_in_secret(&self, secret: bool) {
+        self.on().types_in_secret = secret;
+    }
+
     /// Over the others.
     pub fn open_window(&self, id: u32, pid: i32, area: Rect) {
         self.open(id, pid, area, 0);
@@ -364,6 +419,18 @@ impl FakeDesk {
     /// Over all ordinary ones: a menu, the Dock.
     pub fn float_window(&self, id: u32, pid: i32, area: Rect) {
         self.open(id, pid, area, 101);
+    }
+
+    /// The menu bar of a screen.
+    pub fn show_menu_bar(&self, id: u32, area: Rect) {
+        self.show(Window {
+            id,
+            pid: 1,
+            owner: WINDOW_SERVER.into(),
+            layer: MENU_BAR,
+            area,
+            alpha: 1.0,
+        });
     }
 
     fn open(&self, id: u32, pid: i32, area: Rect, layer: i64) {
@@ -421,6 +488,18 @@ impl Desk for FakeDesk {
         on.windows.iter().find(takes_it).map(|window| window.id)
     }
 
+    /// Its menus and icons are where accessibility says.
+    fn in_menu_bar(&self, at: Point) -> Option<i32> {
+        let apps = self.on().elements.clone();
+        let is_there = |app: &Handle| {
+            let mut bars = ["AXMenuBar", "AXExtrasMenuBar"]
+                .iter()
+                .filter_map(|bar| app.element(bar));
+            bars.any(|bar| bar.at(at).is_some())
+        };
+        apps.into_iter().find(|(_, app)| is_there(app)).map(|(pid, _)| pid)
+    }
+
     fn apps(&self) -> Vec<App> {
         self.on().apps.clone()
     }
@@ -428,6 +507,14 @@ impl Desk for FakeDesk {
     fn front(&self) -> Option<App> {
         let on = self.on();
         on.apps.iter().find(|app| Some(app.pid) == on.front).cloned()
+    }
+
+    fn typing(&self) -> Answer<i32> {
+        self.on().typing
+    }
+
+    fn types_in_secret(&self) -> bool {
+        self.on().types_in_secret
     }
 
     fn process(&self, pid: i32) -> Option<Process> {

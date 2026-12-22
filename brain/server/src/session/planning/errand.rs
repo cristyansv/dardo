@@ -1,0 +1,289 @@
+//! A request that a model does as it does things in Live: it writes the whole
+//! way at once, and looks again only where it has to. That takes a model that
+//! is kept running, which is Claude Code. The planner asks the others.
+
+use std::rc::Rc;
+
+use freefall_kernel::Conversation;
+use freefall_kernel::job::unless;
+use freefall_live::{Answer, Errand, Reaches, instructions};
+use freefall_planner::{Briefing, Outcome};
+use freefall_protocol::{Label, Mode};
+
+use super::{How, Planning};
+use crate::session::asked::{Asked, Cause};
+use crate::session::board::Ending;
+use crate::session::desk::LiveDesk;
+use crate::session::floor::Turn;
+use crate::session::workplace::{Cut, cut};
+
+impl Planning {
+    /// Has a model started for what the user asks next.
+    pub async fn get_ready(&self) {
+        let spec = self.place.config.provider.clone();
+        if let Some(mut model) = self.for_an_errand(self.place.terms.mode(), &How::default()) {
+            // Whoever asks it gets the problem.
+            let _ = model.ready().await;
+            self.next.replace(Some((spec, model)));
+        }
+    }
+
+    /// `None`: the planner has to do it. Only Drive has all of the screen to
+    /// act on.
+    pub(super) fn for_an_errand(&self, mode: Mode, how: &How) -> Option<Box<dyn Conversation>> {
+        if mode != Mode::Drive || how.is_long || how.decider.is_some() {
+            return None;
+        }
+        let place = &self.place;
+        let spec = how.model.as_ref().unwrap_or(&place.config.provider);
+        match self.next.take() {
+            Some((ready, model)) if ready == *spec => Some(model),
+            _ => {
+                let system = instructions(place.terms.platform, Reaches::AsRequest);
+                place.services.conversation(spec, &system)
+            }
+        }
+    }
+
+    pub(super) async fn run_errand(
+        self: &Rc<Self>,
+        task: u64,
+        cause: Cause,
+        turn: Rc<Turn>,
+        model: Box<dyn Conversation>,
+    ) -> Ending {
+        let place = &self.place;
+        place.show(Label::Thinking);
+        let (title, spec) = (cause.task.clone(), model.name().to_owned());
+        let Briefing { hints, app_notes } = self.briefing();
+        let about = app_notes().map(|notes| notes.told().join("\n"));
+        let desk = LiveDesk {
+            place: place.clone(),
+            planning: self.clone(),
+            turn: Some(turn.clone()),
+            asked: Rc::new(Asked::once(cause)),
+        };
+        let errand = Errand {
+            model,
+            finder: desk.finder(None),
+            steps: place.config.turns_for(true) as usize,
+        };
+        let work = errand.run(about.into_iter().chain(hints).collect(), &title);
+        let outcome = match unless(cut(&turn, self.too_late()), work).await {
+            Err((Cut::Stopped, _)) => return Ending::Stopped,
+            Err((Cut::Late, _)) => Outcome::OutOfTime,
+            Ok(Answer::Given(words)) => Outcome::Done {
+                summary: Some(words).filter(|words| !words.is_empty()),
+            },
+            Ok(Answer::Asked(question)) => Outcome::Asked { question },
+            Ok(Answer::Unfinished(steps)) => Outcome::OutOfTurns(steps as u32),
+            Ok(Answer::Failed(error)) => Outcome::call_failed(&spec, &error, ""),
+        };
+        self.remember(task, &title, &outcome, "");
+        self.report(task, &outcome, &spec)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use freefall_kernel::ModelError;
+    use freefall_kernel::testing::{Reply, ScriptedModel};
+    use freefall_protocol::Origin;
+    use serde_json::json;
+    use tokio::time::sleep;
+
+    use super::*;
+    use crate::session::planning::Wanted;
+    use crate::session::testing::{World, judged_by_words, named};
+
+    /// The model that is kept running plays `replies`; the planner has none.
+    fn world<R: Into<Reply>>(mode: &str, replies: impl IntoIterator<Item = R>) -> (World, Rc<ScriptedModel>) {
+        let (world, _) = World::planning(json!({"mode": mode}), [""; 0]);
+        let kept = ScriptedModel::new(replies);
+        world.services.kept.replace(Some(kept.clone()));
+        (world, kept)
+    }
+
+    async fn ask(world: &World, wanted: Wanted) -> serde_json::Value {
+        let started = world.session.planning.start(wanted).unwrap();
+        started.work.await.unwrap();
+        // Let the app read the last of it.
+        sleep(Duration::from_millis(1)).await;
+        json!(world.place.board.describe(started.task).unwrap())
+    }
+
+    fn typed(words: &str) -> Wanted {
+        Wanted::new(words, Origin::User)
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn the_whole_way_is_one_reply() {
+        let (world, model) = world("drive", ["press tab\npress space\nDONE Checked."]);
+        let done = ask(&world, typed("check the box")).await;
+        assert_eq!(world.app.lines(), ["press tab", "press space"]);
+        assert_eq!((&done["state"], &done["notes"]), (&json!("done"), &json!(["Checked."])));
+        assert_eq!(world.app.heard("say"), [json!({"text": "Checked."})]);
+        assert_eq!(world.app.labels(), ["Thinking", "Working", "Listening"]);
+        let told = model.prompt(0);
+        assert!(
+            told.contains("[the user asks] check the box") && model.sent.borrow()[0].images == 1,
+            "{told}"
+        );
+        assert!(!world.place.floor.is_busy());
+    }
+
+    /// What the user is asked while a request runs that is these lines, written
+    /// by the planner and by the model that is kept running. They say yes.
+    async fn questions(asked: &str, lines: &str, can: &[&str], setup: impl Fn(&World)) -> [Vec<String>; 2] {
+        let mut questions = [vec![], vec![]];
+        for (at_once, questions) in [false, true].into_iter().zip(&mut questions) {
+            let planned = ScriptedModel::new([&*format!("{lines}done \"did it\"\n")]);
+            let terms = json!({"mode": "drive", "capabilities": can});
+            let world = World::with(terms, planned, judged_by_words());
+            if at_once {
+                let kept = ScriptedModel::new([&*format!("{lines}DONE Did it.")]);
+                world.services.kept.replace(Some(kept));
+            }
+            world.app.says_yes.set(true);
+            setup(&world);
+            ask(&world, typed(asked)).await;
+            *questions = world.app.values("confirm.request", "summary");
+        }
+        questions
+    }
+
+    /// Where nobody knows what a click or a Return does, what was asked says
+    /// how risky it is.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn the_gate_hears_what_was_asked_whoever_writes_the_lines() {
+        const MESSAGE: &str = "press cmd+n\ntype \"Bob\"\npress return\ntype \"I am late\"\npress return\n";
+        const CLICK: &str = "click 10 10\n";
+        for (asked, lines, asks) in [
+            // They said so.
+            ("Send Bob a message: I am late", MESSAGE, 0),
+            ("Delete the last report", CLICK, 0),
+            ("Note down that Bob is late", MESSAGE, 0),
+            ("Open the last report", CLICK, 0),
+            ("Pay the invoice of March", CLICK, 1),
+        ] {
+            for questions in questions(asked, lines, &[], |_| {}).await {
+                assert_eq!(questions.len(), asks, "{asked}: {questions:?}");
+            }
+        }
+    }
+
+    /// Mail throws a letter away with it and asks nothing.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_nobody_said_to_delete_asks_before_the_delete_key() {
+        let app = |world: &World| {
+            let letter = named("AXRow", "Ana, Lunch on Friday");
+            world.app.there.replace(Some(letter.clone()));
+            world.app.focused.replace(Some(letter));
+        };
+        let lines = "click 10 10\npress delete\n";
+        let asks = ["Press Delete on \"Ana, Lunch on Friday\""];
+        for (asked, expected) in [
+            ("Delete the email from Ana", &[][..]),
+            ("Borra el correo de Ana", &[]),
+            ("Answer the email from Ana", &asks),
+            ("Go back to the list", &asks),
+        ] {
+            for questions in questions(asked, lines, &["ax.at", "ax.focus"], app).await {
+                assert_eq!(questions, expected, "{asked}");
+            }
+        }
+    }
+
+    /// The way everybody fills in a form: the name, Tab, the password.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_password_asks_after_a_tab_as_after_a_click() {
+        for lines in [
+            "click 10 10\ntype \"hunter2\"\n",
+            "click 10 10\npress tab\ntype \"hunter2\"\n",
+        ] {
+            let app = |world: &World| {
+                let password = named("AXSecureTextField", "Password");
+                let clicked = if lines.contains("tab") {
+                    named("AXTextField", "Name")
+                } else {
+                    password.clone()
+                };
+                world.app.there.replace(Some(clicked));
+                world.app.focused.replace(Some(password));
+            };
+            for questions in questions("fill in what Bob uses", lines, &["ax.at", "ax.focus"], app).await {
+                assert_eq!(questions, ["Type a password in \"Password\""], "{lines}");
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_question_and_a_failure_end_the_task_as_such() {
+        let (world, _) = world("drive", ["Which Marta?"]);
+        ask(&world, typed("text Marta")).await;
+        let reports = world.place.board.reports(1);
+        assert_eq!(reports[0]["outcome"], "needs_input");
+
+        let (world, _) = self::world("drive", [ModelError::other("no network")]);
+        let failed = ask(&world, typed("text Marta")).await;
+        assert_eq!(failed["state"], "stopped");
+        let errors = world.app.values("error", "message");
+        assert!(errors[0].contains("no network"), "{errors:?}");
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_stop_ends_it_in_the_middle_of_a_line() {
+        let (world, _) = world("drive", ["press tab\npress space\nDONE"]);
+        world.app.takes.set(Duration::from_secs(3));
+        let started = world.session.planning.start(typed("check the box")).unwrap();
+        sleep(Duration::from_secs(1)).await;
+        let nack = json!({"scope": "user-input", "cmd_ids": [], "released": []});
+        world.say("computer.input.nack", nack).await;
+        started.work.await.unwrap();
+        assert_eq!(world.app.lines(), ["press tab"]);
+        assert_eq!(
+            json!(world.place.board.describe(started.task).unwrap())["state"],
+            "stopped"
+        );
+        assert!(!world.place.floor.is_busy());
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn the_planner_keeps_what_is_not_for_an_errand() {
+        let long = How {
+            is_long: true,
+            ..How::default()
+        };
+        for (mode, how) in [
+            ("drive", long),
+            ("background", How::default()),
+            ("guide", How::default()),
+        ] {
+            let (world, model) = world(mode, ["DONE"]);
+            ask(
+                &world,
+                Wanted {
+                    how,
+                    ..typed("tidy up")
+                },
+            )
+            .await;
+            assert_eq!(model.turns(), 0, "{mode}");
+            assert_eq!(world.services.asked.borrow()[0], "claude-code:m");
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn the_next_request_finds_a_model_that_has_started() {
+        let (world, model) = world("drive", ["DONE One.", "DONE Two."]);
+        let planning = &world.session.planning;
+        ask(&world, typed("one")).await;
+        let (spec, _) = planning.next.take().expect("one is ready");
+        assert_eq!(spec, "claude-code:m");
+        planning.get_ready().await;
+        ask(&world, typed("two")).await;
+        assert_eq!(model.turns(), 2);
+    }
+}

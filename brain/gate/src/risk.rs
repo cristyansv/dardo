@@ -7,12 +7,16 @@ use std::time::Duration;
 
 use freefall_kernel::decider::{self, DecideError};
 use freefall_kernel::{Answer, Decider, Frame, Observation};
-use freefall_lines::{Command, Element, quote};
+use freefall_lines::settings::page_of;
+use freefall_lines::{Command, Element, Hold, Verb, quote};
 use freefall_text::text::{prefix, strip};
 use tokio::time::{Instant, timeout};
 
-use crate::keys::is_focus_key;
-use crate::words::risk_level;
+use crate::asked_for::AskedFor;
+use crate::effect::Effects;
+use crate::fields::{is_text_input, takes_requests};
+use crate::keys::{is_delete_key, is_focus_key};
+use crate::words::{effects, mild_level};
 
 const LEVELS: u32 = 5;
 const TOP: f64 = LEVELS as f64 - 1.0;
@@ -24,16 +28,21 @@ pub(crate) struct Risk {
     /// What judged it.
     pub backend: String,
     pub ms: f64,
+    /// What the line does, as far as words tell.
+    pub does: Effects,
 }
 
 /// What the line does, on what, and in which task.
 pub(crate) struct Case<'a> {
     pub cmd: &'a Command,
     pub elements: &'a [Arc<Element>],
-    /// Neither its text nor the name of a field can do harm (`only_writes`).
-    pub only_writes: bool,
+    /// Neither its text nor the name of its target can do harm.
+    pub harmless: bool,
+    /// See `return_may_send`.
+    pub plain: bool,
     pub frame: Option<&'a Rc<Frame>>,
     pub context: &'a str,
+    pub asked: &'a AskedFor,
 }
 
 /// Ask the decider, or the offline word check when there is none, it fails or
@@ -42,19 +51,9 @@ pub(crate) async fn judge(case: &Case<'_>, decider: Option<&dyn Decider>, limit:
     let started = Instant::now();
     let question = decider::risk(LEVELS);
     let (action, text) = case.words();
-    // The word check cannot see the screen. An element says what is pressed or
-    // typed into, so the action alone decides, and the task "send Bob the
-    // report" does not make every step of it ask. A pixel click or plain
-    // typing says nothing about its target, and Return in a known field may
-    // still send: then the task's words count too.
-    let judged = if case.only_writes {
-        ""
-    } else if case.elements.is_empty() || is_focus_key(case.cmd) {
-        &text
-    } else {
-        &action
-    };
-    let offline = || f64::from(risk_level(judged, LEVELS)) / TOP;
+    let (does, level) = case.offline(&action, &text);
+    // The word check cannot see the screen.
+    let offline = || f64::from(level) / TOP;
     let (score, backend) = match decider {
         None => (Some(offline()), "local".to_owned()),
         Some(decider) => {
@@ -86,10 +85,54 @@ pub(crate) async fn judge(case: &Case<'_>, decider: Option<&dyn Decider>, limit:
         score,
         backend,
         ms: started.elapsed().as_secs_f64() * 1000.0,
+        does,
     }
 }
 
 impl Case<'_> {
+    /// What words alone say of it, and how risky that is.
+    fn offline(&self, action: &str, text: &str) -> (Effects, u32) {
+        if self.harmless || self.only_shows() {
+            return (Effects::new(), 0);
+        }
+        let is_told = self.is_told();
+        let judged = if is_told { action } else { text };
+        let does = match self.asked.effects() {
+            // It may be any of what they asked for. What they only spoke of,
+            // such as "the payment of March", is nothing it does.
+            Some(asked) if !is_told => &effects(action) | asked,
+            _ => effects(judged),
+        };
+        let level = match does.is_empty() {
+            true => mild_level(judged, LEVELS),
+            false => LEVELS - 1,
+        };
+        (does, level)
+    }
+
+    /// A page of the settings shows what is set and changes nothing: "Login
+    /// Items settings" is no login.
+    fn only_shows(&self) -> bool {
+        matches!(&self.cmd.verb, Verb::Open(name) if page_of(name).is_some())
+    }
+
+    /// The line says what it does: to this element, with this app or link, by
+    /// this shortcut. The task "send Bob the report" does not make every step
+    /// of it ask then. A pixel click says nothing about its target, Return may
+    /// send whatever has the keys, and Delete deletes it: there the task's words
+    /// count too. Not in a text field, where a Return that may send asks at any
+    /// score (`floor`) and Delete takes a letter, unless it takes requests.
+    fn is_told(&self) -> bool {
+        let is_known = !self.elements.is_empty();
+        match self.cmd.verb {
+            _ if is_focus_key(self.cmd) || self.cmd.presses_return() || is_delete_key(self.cmd) => {
+                is_known && self.elements.iter().all(|el| is_text_input(el) && !takes_requests(el))
+            }
+            Verb::Open(_) | Verb::Press(_) | Verb::Hold(Hold::Key(_)) => true,
+            _ => is_known,
+        }
+    }
+
     /// The action alone, and with the task it belongs to. The element's role
     /// and name come from the target app: their own line, marked untrusted.
     fn words(&self) -> (String, String) {
@@ -179,21 +222,33 @@ mod tests {
         }
     }
 
+    async fn risk(
+        cmd: &Command,
+        targets: &[Arc<Element>],
+        context: &str,
+        asked: &AskedFor,
+        decider: Option<&Says>,
+    ) -> Risk {
+        let case = Case {
+            cmd,
+            elements: crate::floor::elements(cmd, targets),
+            harmless: false,
+            plain: true,
+            frame: None,
+            context,
+            asked,
+        };
+        let decider = decider.map(|d| d as &dyn Decider);
+        judge(&case, decider, Duration::from_secs(2)).await
+    }
+
     async fn judged(
         cmd: &Command,
         targets: &[Arc<Element>],
         context: &str,
         decider: Option<&Says>,
     ) -> (Option<f64>, String) {
-        let case = Case {
-            cmd,
-            elements: crate::floor::elements(cmd, targets),
-            only_writes: false,
-            frame: None,
-            context,
-        };
-        let decider = decider.map(|d| d as &dyn Decider);
-        let risk = judge(&case, decider, Duration::from_secs(2)).await;
+        let risk = risk(cmd, targets, context, &AskedFor::default(), decider).await;
         (risk.score, risk.backend)
     }
 
@@ -268,7 +323,9 @@ mod tests {
         for (cmd, targets, score) in [
             (line("click 5 5"), vec![], 1.0),
             (line("type \"hello\""), vec![], 1.0),
-            (line("press return"), known(), 1.0),
+            (line("press return"), vec![], 1.0),
+            (line("press return"), vec![Arc::new(element("AXRow", "Notes"))], 1.0),
+            (line("press return"), known(), 0.0),
             (line("click 5 5"), known(), 0.0),
             (line_on("type #1 \"hello\"", &field), vec![], 0.0),
             (line_on("type #1 \"delete it\"", &field), vec![], 1.0),

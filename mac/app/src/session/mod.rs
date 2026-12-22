@@ -22,22 +22,25 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use freefall_eyes::{Seen, focus};
+use freefall_eyes::Seen;
 use freefall_hands::Hands;
 use freefall_kernel::connection::Message;
 use freefall_kernel::job::{off_thread, unless};
 use freefall_kernel::wire::Wire;
-use freefall_protocol::brain::{AxElement, AxFocus, AxResult, InkDraw, SafetyEvent, SafetyOutcome};
+use freefall_protocol::brain::{
+    AxElement, AxFocus, AxResult, InkDraw, LiveActivity, SafetyEvent, SafetyOutcome, Speaker,
+};
 use freefall_protocol::media::{self, MediaKind};
-use freefall_protocol::{AxPlace, AxQuery, BrainEvent, Label, Mode, ev};
+use freefall_protocol::{AxPlace, AxQuery, BrainEvent, Label, Mode, TaskUpdated, ev};
 use freefall_system::{Desk, Mapping, Rect};
 use futures_util::future::join5;
+use serde_json::Value;
 use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::sleep;
 
 pub use self::plan::Plan;
-use self::report::{Known, Work};
+use self::report::{Known, Typing, Work};
 use self::screen::Screen;
 #[cfg(test)]
 pub use self::told::On;
@@ -65,8 +68,10 @@ pub struct Session {
     label: Cell<Label>,
     /// It was told to stop, and has not said yet that it did.
     stopping: Cell<bool>,
+    /// The task at work.
+    task: RefCell<Option<Value>>,
     question: RefCell<Option<Question>>,
-    focus: RefCell<Option<AxFocus>>,
+    typing: RefCell<Option<Typing>>,
     sees: Cell<bool>,
     /// What it asks of accessibility, the first question first.
     queries: RefCell<VecDeque<AxQuery>>,
@@ -96,8 +101,9 @@ impl Session {
             screen,
             label: Cell::new(Label::Listening),
             stopping: Cell::default(),
+            task: RefCell::default(),
             question: RefCell::default(),
-            focus: RefCell::default(),
+            typing: RefCell::default(),
             sees: Cell::default(),
             queries: RefCell::default(),
             asks: Notify::new(),
@@ -186,10 +192,11 @@ impl Session {
                 self.asks.notified().await;
                 continue;
             };
-            let elements = match query.at {
-                Some(at) => self.under(at).await.into_iter().collect(),
-                None => match self.place().app(&*self.devices.desk) {
-                    Some(app) => self.screen.search(app).await,
+            let elements = match (query.focus, query.at) {
+                (Some(true), _) => self.focused().await.map(Typing::element).into_iter().collect(),
+                (_, Some(at)) => self.under(at).await.into_iter().collect(),
+                _ => match self.place().sees(&*self.devices.desk) {
+                    Some(scope) => self.screen.search(scope).await,
                     None => vec![],
                 },
             };
@@ -204,20 +211,30 @@ impl Session {
     async fn under(&self, at: AxPlace) -> Option<AxElement> {
         let picture = self.screen.frames.borrow().mapping(Some(at.frame_seq))?;
         let place = picture.on_screen(at.x as f64, at.y as f64);
-        let app = self.place().app_at(&*self.devices.desk, place)?;
-        self.screen.under(app, place, picture).await
+        let scope = self.place().sees(&*self.devices.desk)?;
+        self.screen.under(scope, place, picture).await
+    }
+
+    /// What has the keys now. Of a password field, too, while it keeps back the
+    /// pictures.
+    async fn focused(&self) -> Option<Typing> {
+        let desk = self.devices.desk.clone();
+        let scope = self.place().scope(&*desk)?;
+        off_thread(move || Typing::find(&desk, scope)).await
     }
 
     async fn report(&self) -> Infallible {
         loop {
             // What a line that runs meanwhile does to it, the next one tells.
             let after_cmd = self.worker.last();
-            let app = self.place().app(&*self.devices.desk);
-            let focus = match app.map(|app| self.devices.desk.elements(app)) {
-                Some(app) => off_thread(move || focus(&app)).await,
-                None => None,
-            };
-            self.focus.replace(focus.map(|focus| AxFocus { after_cmd, ..focus }));
+            let found = self.focused().await;
+            self.typing.replace(found.map(|found| Typing {
+                focus: AxFocus {
+                    after_cmd,
+                    ..found.focus
+                },
+                ..found
+            }));
             self.tell_state();
             sleep(REPORTS).await;
         }
@@ -229,8 +246,8 @@ impl Session {
             hides: self.screen.hides.get().map(|why| why.reason().into()),
             drive: self.worker.plan.drive,
         };
-        let focus = self.focus.borrow().clone();
-        let state = self.place().report(&*self.devices.desk, focus, known);
+        let typing = self.typing.borrow().clone();
+        let state = self.place().report(&*self.devices.desk, typing, known);
         self.wire.tell(ev::CLIENT_STATE, &state);
     }
 
@@ -319,12 +336,38 @@ impl Session {
             }
             BrainEvent::Say(said) => Told::Says(said.text),
             BrainEvent::Error(error) => Told::Error(error),
-            BrainEvent::TaskUpdated(task) => Told::Task(task),
+            BrainEvent::TaskUpdated(task) => {
+                self.follow_task(&task);
+                Told::Task(task)
+            }
             BrainEvent::ClockReport(report) => Told::Clock(report),
             BrainEvent::LiveState(state) => Told::Live(state),
             BrainEvent::LiveTranscript(words) => Told::Heard(words),
-            BrainEvent::LiveActivity(activity) => Told::Talks(activity),
+            BrainEvent::LiveActivity(activity) => {
+                self.follow_talk(&activity);
+                Told::Talks(activity)
+            }
         });
+    }
+
+    /// The lines of a task go on from each other, and from no others.
+    fn follow_task(&self, task: &TaskUpdated) {
+        let mut at_work = self.task.borrow_mut();
+        let is_active = task.state == "active";
+        if is_active != (at_work.as_ref() == Some(&task.task_id)) {
+            *at_work = is_active.then(|| task.task_id.clone());
+            self.devices.hands.forget();
+        }
+    }
+
+    /// Live has nothing left to do and nobody cut it off: what the user says
+    /// now is new. A task goes on beside that.
+    fn follow_talk(&self, activity: &LiveActivity) {
+        let cut_off = activity.interrupted == Some(true);
+        let is_done = activity.who == Speaker::Agent && !activity.active && !cut_off;
+        if is_done && self.task.borrow().is_none() {
+            self.devices.hands.forget();
+        }
     }
 
     fn picture(&self, check: &SafetyEvent) -> Option<Mapping> {

@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use freefall_http::Http;
-use freefall_kernel::{Config, Job, Platform, SessionClock};
+use freefall_kernel::{Config, Job, Platform};
 use freefall_live::News;
 use freefall_live::testing::World;
 use freefall_realtime::{Parts, Realtime, make};
@@ -103,7 +103,6 @@ impl Stub {
     async fn call(&self, spec: &str, ours: bool) -> Result<Realtime, String> {
         let parts = Parts {
             finder: self.world.finder(),
-            clock: SessionClock::start(),
             platform: Platform::Macos,
             speak: true,
             ours,

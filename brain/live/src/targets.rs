@@ -1,15 +1,17 @@
 //! `@"Search button"` and `@t1` in a command line become the place they name.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::LazyLock;
 use std::time::Duration;
 
+use freefall_lines::links::is_link;
 use freefall_lines::{Grammar, Point, Verb, verb_of};
 use regex::{Captures, Regex};
 
 use crate::finder::{Finder, Found};
+use crate::matching::Fit;
 
-/// An action may come right after the one that brings its target.
+/// What an app or a page brings may come late.
 const PATIENCE: Duration = Duration::from_millis(1500);
 /// A question about what is there now.
 const GLANCE: Duration = Duration::from_millis(600);
@@ -29,6 +31,9 @@ pub struct Targets {
     finder: Finder,
     /// `t1` is the first one.
     found: RefCell<Vec<Found>>,
+    /// The last line opened a page. Until it is there, the browser shows only
+    /// its own "Search Tabs" and "Address and search bar".
+    page_comes: Cell<bool>,
     by_name: bool,
 }
 
@@ -37,6 +42,7 @@ impl Targets {
         Targets {
             finder,
             found: RefCell::default(),
+            page_comes: Cell::default(),
             by_name: false,
         }
     }
@@ -52,7 +58,7 @@ impl Targets {
 
     /// Look for something now, and give it a name (`t1`).
     pub async fn find(&self, target: &str) -> Option<(String, Found)> {
-        let found = self.finder.find(target, GLANCE).await?;
+        let found = self.finder.find(target, GLANCE, Fit::More).await?;
         Some((self.remember(found.clone()), found))
     }
 
@@ -63,18 +69,15 @@ impl Targets {
 
     /// The line with a place for every target.
     pub async fn put_in(&self, line: &str) -> Result<String, String> {
-        if verb_of(line).is_none_or(|verb| TEXT_VERBS.contains(&&*verb)) {
-            return Ok(line.to_owned());
-        }
+        let page_comes = self.page_comes.replace(opens_a_page(line));
+        let enough = if page_comes { Fit::Exact } else { Fit::More };
         let (mut placed, mut rest) = (String::new(), 0);
-        for target in QUOTES_AND_TARGETS.captures_iter(line) {
+        for target in targets_of(line) {
             let whole = target.get(0).expect("a match has its text");
-            if whole.as_str().starts_with('@') {
-                let (x, y) = self.place(&target).await?;
-                placed += &line[rest..whole.start()];
-                placed += &format!("{x} {y}");
-                rest = whole.end();
-            }
+            let (x, y) = self.place(&target, enough).await?;
+            placed += &line[rest..whole.start()];
+            placed += &format!("{x} {y}");
+            rest = whole.end();
         }
         let line = placed + &line[rest..];
         if self.by_name && self.guesses(&line) {
@@ -95,7 +98,7 @@ impl Targets {
         !ends(line).iter().all(is_known)
     }
 
-    async fn place(&self, target: &Captures<'_>) -> Result<Point, String> {
+    async fn place(&self, target: &Captures<'_>, enough: Fit) -> Result<Point, String> {
         if let Some(number) = target.get(3) {
             let found = self.found.borrow();
             let known = number
@@ -112,12 +115,32 @@ impl Targets {
             .or(target.get(2))
             .expect("one of the three matched")
             .as_str();
-        let found = self.finder.find(words, PATIENCE).await;
+        let found = self.finder.find(words, PATIENCE, enough).await;
         let found = found.ok_or_else(|| format!("could not find {words:?} on screen"))?;
         let at = found.at;
         self.remember(found);
         Ok(at)
     }
+}
+
+/// The targets that a line has in place of pixels.
+fn targets_of(line: &str) -> Vec<Captures<'_>> {
+    if verb_of(line).is_none_or(|verb| TEXT_VERBS.contains(&&*verb)) {
+        return vec![];
+    }
+    let parts = QUOTES_AND_TARGETS.captures_iter(line);
+    parts.filter(|part| part[0].starts_with('@')).collect()
+}
+
+/// The line names something by its words, which has to be looked for on the
+/// screen.
+pub fn has_to_look(line: &str) -> bool {
+    targets_of(line).iter().any(|target| target.get(3).is_none())
+}
+
+fn opens_a_page(line: &str) -> bool {
+    let line = Grammar::default().read(line).and_then(Result::ok);
+    line.is_some_and(|line| matches!(line.verb, Verb::Open(name) if is_link(&name)))
 }
 
 /// Where a line sends the pointer, when it says so in pixels: once, or the two ends of a drag.
@@ -134,6 +157,8 @@ pub fn ends(line: &str) -> Vec<Point> {
 
 #[cfg(test)]
 mod tests {
+    use tokio::time::{Instant, sleep};
+
     use super::*;
     use crate::testing::{World, button};
 
@@ -153,7 +178,7 @@ mod tests {
         for (line, placed) in [
             ("click @t1", "click 1200 568"),
             ("click @\"search field\"", "click 1036 568"),
-            ("scroll @'search field' 0 5", "scroll 1036 568 0 5"),
+            ("scroll @'search field' down", "scroll 1036 568 down"),
             ("drag @\"search field\" @\"Go\"", "drag 1036 568 1200 568"),
             ("- circle @t1 30", "- circle 1200 568 30"),
             ("press enter", "press enter"),
@@ -162,6 +187,39 @@ mod tests {
         }
         // What was named in a line can be used again.
         assert_eq!(targets.put_in("click @t2").await.as_deref(), Ok("click 1036 568"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_page_that_opens_is_worth_the_wait() {
+        let world = World::new();
+        let targets = Targets::new(world.finder());
+        let bar = || button("Address and search button", 100, 0);
+        let link = "open \"https://example.com\"";
+        for (before, named, line, waited) in [
+            (link, "Search", "click 120 90", 100),
+            // The page may still bring one without other words.
+            (link, "Search mail", "click 120 90", 600),
+            ("press escape", "Search", "click 120 10", 0),
+        ] {
+            world.desk.shows([bar()]);
+            world.push_screen(world.clock.now(), None);
+            targets.put_in(before).await.unwrap();
+            let start = Instant::now();
+            let loads = async {
+                sleep(Duration::from_millis(100)).await;
+                world.desk.shows([bar(), button(named, 100, 80)]);
+                world.push_screen(world.clock.now(), Some((0, 0)));
+            };
+            let clicks = async {
+                assert_eq!(
+                    targets.put_in("click @\"Search\"").await.as_deref(),
+                    Ok(line),
+                    "{before}"
+                );
+                assert_eq!(start.elapsed().as_millis(), waited, "{before}");
+            };
+            futures_util::future::join(loads, clicks).await;
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -188,6 +246,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn knows_what_has_to_be_looked_for() {
+        for (line, has_to) in [
+            ("click @\"Go\"", true),
+            ("drag 1 2 @'Trash'", true),
+            ("click @t1", false),
+            ("click 1 2", false),
+            ("type 'ask @\"Go\"'", false),
+        ] {
+            assert_eq!(has_to_look(line), has_to, "{line}");
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_model_that_guesses_pixels_points_only_at_what_was_found() {
         let Targets { finder, .. } = targets();
@@ -199,7 +270,7 @@ mod tests {
         };
         assert_eq!(targets.put_in("click 1036 568").await, guess("click 1036 568"));
         targets.find("search field").await.unwrap();
-        for line in ["click 1036 568", "click 1052 552", "scroll 1036 568 0 5"] {
+        for line in ["click 1036 568", "click 1052 552", "scroll 1036 568 down"] {
             assert_eq!(targets.put_in(line).await.as_deref(), Ok(line));
         }
         for line in [

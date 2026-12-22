@@ -2,11 +2,10 @@
 
 use freefall_kernel::ModelError;
 use freefall_kernel::clock::seconds;
-use freefall_kernel::model::Cause;
 use tokio::time::sleep;
 
 use super::Planner;
-use crate::outcome::Outcome;
+use crate::outcome::{MAX_CAUSE, Outcome};
 
 /// The kinds of failure a turn was already planned again for.
 #[derive(Default)]
@@ -43,22 +42,18 @@ impl Planner {
     }
 
     pub(super) fn call_failed(&self, error: &ModelError, tried: &Tried) -> Outcome {
-        let cause: String = error.to_string().chars().take(200).collect();
-        let why = match error.next_step() {
-            _ if tried.unreadable && error.unreadable_reply() => format!(
+        let tries = if tried.blip { " after one retry" } else { "" };
+        let mut failed = Outcome::call_failed(self.minds.model.name(), error, tries);
+        if let Outcome::Failed { why, .. } = &mut failed
+            && tried.unreadable
+            && error.unreadable_reply()
+        {
+            let cause: String = error.to_string().chars().take(MAX_CAUSE).collect();
+            *why = format!(
                 "the model server could not read the model's reply twice in a row, so the task stopped ({cause}). Try \
                  again, or pick another model."
-            ),
-            Some(step) => {
-                let again = if tried.blip { " after one retry" } else { "" };
-                format!("{step} (the model call failed{again}: {cause})")
-            }
-            None => error.to_string(),
-        };
-        Outcome::Failed {
-            why,
-            model: Some(self.minds.model.name().chars().take(80).collect()),
-            late: error.cause == Cause::TimedOut,
+            );
         }
+        failed
     }
 }

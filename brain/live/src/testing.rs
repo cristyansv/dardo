@@ -6,16 +6,17 @@ use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use freefall_kernel::{Frame, FrameRing};
+use freefall_kernel::{Frame, FrameRing, SessionClock};
 use freefall_lines::{Area, Element};
 use freefall_picture::Picture;
-use freefall_planner::{Ended, FrameHold, How};
+use freefall_planner::{Ended, FrameHold, How, Posted};
 use futures_util::future::{LocalBoxFuture, ready};
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedSender;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
-use crate::desk::{ActingTurn, Delegated, Desk, News};
+use crate::desk::{ActingTurn, Delegated, Desk, News, Order, Ordered};
 use crate::eyes::Eyes;
 use crate::finder::Finder;
 use crate::targets::Targets;
@@ -73,6 +74,7 @@ pub struct World {
     pub desk: Rc<FakeDesk>,
     pub ring: Rc<FrameRing>,
     pub hold: Rc<FrameHold>,
+    pub clock: SessionClock,
 }
 
 impl World {
@@ -85,6 +87,7 @@ impl World {
             }),
             ring: Rc::new(FrameRing::new(8)),
             hold: Rc::default(),
+            clock: SessionClock::start(),
         };
         world.push_screen(0.0, None);
         world
@@ -95,7 +98,7 @@ impl World {
     }
 
     pub fn eyes(&self) -> Eyes {
-        Eyes::new(self.ring.clone(), self.hold.clone())
+        Eyes::new(self.ring.clone(), self.hold.clone(), self.clock)
     }
 
     pub fn finder(&self) -> Finder {
@@ -124,15 +127,30 @@ pub struct FakeDesk {
     me: Weak<FakeDesk>,
     elements: RefCell<Option<Vec<Element>>>,
     pub news: RefCell<Vec<News>>,
+    /// How many times something new began.
+    pub begins: Cell<usize>,
     /// The lines that got a turn, in order.
     pub lines: RefCell<Vec<String>>,
     /// How the next lines end.
     pub ends: RefCell<VecDeque<Result<How, String>>>,
+    /// When the app did the next lines, if it says so.
+    pub posted: Cell<Option<Posted>>,
+    /// What comes of the next words, which are orders then.
+    pub orders: RefCell<VecDeque<Ordered>>,
+    pub is_harmless: Cell<bool>,
+    /// The orders that began.
+    pub ordered: Rc<RefCell<Vec<String>>>,
     /// How long a line takes.
     pub takes: Cell<Duration>,
+    /// How long a job of the planner takes, unless it is stopped.
+    pub jobs_take: Cell<Duration>,
+    stopped: Rc<Notify>,
     /// Turns taken so far.
     pub turns: Cell<usize>,
     pub stops: Cell<usize>,
+    /// A line waits until the user agrees.
+    pub asks: Cell<bool>,
+    pub agreed: RefCell<Vec<String>>,
     acting: Cell<bool>,
     pub tasks: RefCell<Vec<String>>,
 }
@@ -152,8 +170,27 @@ impl Desk for FakeDesk {
         self.news.borrow_mut().push(news);
     }
 
+    fn begins(&self) {
+        self.begins.set(self.begins.get() + 1);
+    }
+
     fn elements(&self) -> LocalBoxFuture<'_, Option<Vec<Element>>> {
         Box::pin(ready(self.elements.borrow().clone()))
+    }
+
+    fn order(&self, words: &str) -> Option<Order> {
+        let (came, ordered, words) = (
+            self.orders.borrow_mut().pop_front()?,
+            self.ordered.clone(),
+            words.to_owned(),
+        );
+        Some(Order {
+            is_harmless: self.is_harmless.get(),
+            run: Box::pin(async move {
+                ordered.borrow_mut().push(words);
+                came
+            }),
+        })
     }
 
     fn take_turn(&self) -> Option<Box<dyn ActingTurn>> {
@@ -165,10 +202,16 @@ impl Desk for FakeDesk {
     }
 
     fn delegate(&self, job: &str) -> Result<Delegated, String> {
-        let ended = format!("done: {job}");
+        if self.is_acting() {
+            return Err("busy".into());
+        }
+        let (takes, stopped, job) = (self.jobs_take.get(), self.stopped.clone(), job.to_owned());
         Ok(Delegated {
-            task: self.add_task(job),
-            ended: Box::pin(ready(ended)),
+            task: self.add_task(&job),
+            ended: Box::pin(async move {
+                let ended = timeout(takes, stopped.notified()).await;
+                format!("{}: {job}", if ended.is_ok() { "stopped" } else { "done" })
+            }),
         })
     }
 
@@ -184,11 +227,21 @@ impl Desk for FakeDesk {
     /// Like a session, it waits until whoever acts has let go.
     fn stop(&self) -> LocalBoxFuture<'_, ()> {
         self.stops.set(self.stops.get() + 1);
+        self.stopped.notify_waiters();
         Box::pin(async {
             while self.is_acting() {
                 sleep(Duration::from_millis(1)).await;
             }
         })
+    }
+
+    fn is_asking(&self) -> bool {
+        self.asks.get()
+    }
+
+    fn agree(&self, words: &str) {
+        self.asks.set(false);
+        self.agreed.borrow_mut().push(words.into());
     }
 }
 
@@ -199,11 +252,15 @@ impl ActingTurn for FakeTurn {
         Box::pin(async move {
             self.0.lines.borrow_mut().push(line.into());
             sleep(self.0.takes.get()).await;
+            while self.0.is_asking() {
+                sleep(Duration::from_millis(1)).await;
+            }
             let how = self.0.ends.borrow_mut().pop_front().unwrap_or(Ok(How::Ran));
             how.map(|how| Ended {
                 line: line.into(),
                 on: None,
                 how,
+                posted: self.0.posted.get(),
             })
         })
     }

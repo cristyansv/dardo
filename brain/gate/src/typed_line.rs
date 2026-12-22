@@ -7,11 +7,11 @@
 //! click did to it, and any Return ends it. Not seen: keys that erase or move
 //! the cursor, except a Delete alone, text pasted or taken from the history.
 
-use freefall_lines::keys::unside;
+use freefall_lines::keys::{LINE_BREAKS, has_line_break, unside};
 use freefall_lines::{Command, Verb};
 use freefall_text::text::{len, suffix};
 
-use crate::keys::{Held, LINE_BREAKS, has_line_break, typed_key};
+use crate::keys::{Held, typed_key};
 use crate::rules::Rules;
 use crate::verdict::Verdict;
 
@@ -93,8 +93,8 @@ fn after_last_return(text: &str) -> Option<&str> {
 }
 
 /// The byte where typed text can first move focus out of the field: Tab,
-/// backtab, Escape and every other control character but a line break (a line
-/// break presses the focused element; it is checked apart).
+/// backtab, Escape and every other control character but a line break, which
+/// presses what has the keys and is checked apart.
 pub fn leaves_field_at(text: &str) -> Option<usize> {
     let leaves = |&(_, c): &(usize, char)| c.is_control() && !LINE_BREAKS.contains(&c);
     text.char_indices().find(leaves).map(|(i, _)| i)

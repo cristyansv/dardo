@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use freefall_lines::Deed;
 use freefall_protocol::Mode;
+use freefall_system::Point;
 
 use super::Runner;
 use super::send::LOOK;
@@ -33,7 +34,10 @@ impl Runner {
         }
         let pid = match order {
             Order::Use(it) if it.deed == Deed::Press && it.as_it_was.role == "AXMenuItem" => it.element.pid(),
-            Order::Act(Action::Click { at, .. }) => self.desk.clicked(*at).filter(|window| window.layer == LAYER)?.pid,
+            Order::Act(Action::Click { at, .. }) => {
+                let window = self.desk.clicked(*at).filter(|window| window.layer == LAYER)?;
+                Some(window.pid).filter(|pid| !self.is_panel(*pid, *at))?
+            }
             Order::Act(Action::Press(keys)) if matches!(keys[..], ["return" | "space"]) => self.desk.front()?.pid,
             _ => return None,
         };
@@ -52,9 +56,78 @@ impl Runner {
         true
     }
 
+    /// The Control Center is on that layer too, and stays open. An app that
+    /// does not know what is there answers with itself.
+    fn is_panel(&self, pid: i32, at: Point) -> bool {
+        let there = self.desk.elements(pid).at(at).into_iter();
+        let roles = there
+            .flat_map(|element| element.outwards())
+            .map(|(_, facts)| facts.role);
+        let around: Vec<_> = roles.take_while(|role| role != "AXApplication").collect();
+        !around.is_empty() && around.iter().all(|role| role != "AXMenu")
+    }
+
     fn menus(&self, pid: i32) -> BTreeSet<u32> {
         let windows = self.desk.windows().into_iter();
         let menus = windows.filter(|window| window.pid == pid && window.layer == LAYER);
         menus.map(|window| window.id).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use freefall_lines::Button;
+    use freefall_system::testing::{FakeDesk, FakeElement};
+    use freefall_system::{Point, Rect};
+
+    use super::*;
+    use crate::testing::{FakePoster, FakeWorkspace};
+
+    const CENTER: i32 = 20;
+    const AREA: Rect = Rect::new(100.0, 100.0, 200.0, 200.0);
+
+    /// Whether a click waits for a menu when this is all that is open there.
+    fn waits(open: &Arc<FakeElement>) -> bool {
+        let desk = Arc::new(FakeDesk::new());
+        desk.open_app(CENTER, "Control Center", "org.example.center");
+        desk.float_window(1, CENTER, AREA);
+        let app = FakeElement::new("AXApplication").of(CENTER).placed(AREA);
+        desk.describe(CENTER, app.around(std::slice::from_ref(open)));
+        let runner = Runner::new(
+            desk,
+            Box::new(FakePoster::default()),
+            Box::new(FakeWorkspace::default()),
+        );
+        let click = Action::Click {
+            at: Point::new(150.0, 150.0),
+            button: Button::Left,
+            count: 1,
+        };
+        let scope = Scope {
+            mode: Mode::Drive,
+            app: None,
+        };
+        runner.menu_of(&Order::Act(click), &scope).is_some()
+    }
+
+    fn open(role: &str, inside: &str) -> Arc<FakeElement> {
+        let inside = FakeElement::new(inside).placed(AREA);
+        FakeElement::new(role).placed(AREA).around(&[inside])
+    }
+
+    #[test]
+    fn a_panel_on_the_layer_of_the_menus_stays_so_nobody_waits_for_it() {
+        assert!(waits(&open("AXMenu", "AXMenuItem")));
+        assert!(
+            waits(&open("AXMenu", "AXButton")),
+            "in an item that shows more than words"
+        );
+        assert!(!waits(&open("AXWindow", "AXCheckBox")));
+        assert!(
+            waits(&FakeElement::new("AXWindow")),
+            "the app does not know what is there"
+        );
     }
 }

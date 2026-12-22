@@ -4,14 +4,17 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use freefall_lines::Button;
-use freefall_lines::keys::Key;
+use freefall_lines::keys::{Key, is_media};
 use freefall_system::{Desk, EVENT_TAG, Point, Window, address};
+use objc2::rc::autoreleasepool;
+use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
 use objc2_core_foundation::{CFRetained, CGPoint};
 use objc2_core_graphics::{
     CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation, CGEventType,
     CGMouseButton, CGScrollEventUnit,
 };
 
+use crate::keys::media_code;
 use crate::layout::{Layout, Stroke};
 use crate::order::Refusal;
 use crate::plan::{Event, Input, To};
@@ -71,6 +74,8 @@ impl Quartz {
                 vec![counted(self.mouse(released(*button), *at, *button, to)?, *count)]
             }
             Input::Scroll { at, across, down } => vec![self.scroll(*at, *across, *down, to)?],
+            Input::KeyDown(key) if is_media(key) => vec![media(key, true)?],
+            Input::KeyUp(key) if is_media(key) => vec![media(key, false)?],
             Input::KeyDown(key) => {
                 let stroke = self.layout.stroke(key)?;
                 self.down.insert(key, stroke);
@@ -104,8 +109,9 @@ impl Quartz {
     }
 
     fn scroll(&self, at: Point, across: i32, down: i32, to: To) -> Option<Made> {
-        let lines = CGScrollEventUnit::Line;
-        let event = CGEvent::new_scroll_wheel_event2(self.source.as_deref(), lines, 2, down, across, 0)?;
+        // A line is as long as each app likes, and mostly short.
+        let points = CGScrollEventUnit::Pixel;
+        let event = CGEvent::new_scroll_wheel_event2(self.source.as_deref(), points, 2, down, across, 0)?;
         CGEvent::set_location(Some(&event), quartz(at));
         self.address(&event, at, to);
         Some(event)
@@ -138,6 +144,30 @@ impl Quartz {
         unsafe { CGEvent::keyboard_set_unicode_string(Some(&event), units.len() as _, units.as_ptr()) };
         Some(event)
     }
+}
+
+/// The key for the sound, the brightness or the music. It has no place on the keyboard: the Mac hears of it in an event
+/// of another kind.
+fn media(key: Key, down: bool) -> Option<Made> {
+    /// `NX_SUBTYPE_AUX_CONTROL_BUTTONS`.
+    const MEDIA_KEYS: i16 = 8;
+    let state = if down { 0xA } else { 0xB };
+    let what = isize::from(media_code(key)?) << 16 | state << 8;
+    autoreleasepool(|_| {
+        let event =
+            NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
+                NSEventType::SystemDefined,
+                CGPoint::ZERO,
+                NSEventModifierFlags::empty(),
+                0.0,
+                0,
+                None,
+                MEDIA_KEYS,
+                what,
+                -1,
+            );
+        event?.CGEvent().map(Into::into)
+    })
 }
 
 fn pressed(button: Button) -> CGEventType {
@@ -256,16 +286,28 @@ mod tests {
     }
 
     #[test]
-    fn a_scroll_is_where_it_was_told() {
-        let scroll = Input::Scroll {
-            at: AT,
-            across: 2,
-            down: -3,
-        };
-        let events = made(&mut quartz(), scroll, To::System);
-        assert_eq!(CGEvent::location(Some(&events[0])), super::quartz(AT));
-        assert_eq!(field(&events[0], CGEventField::ScrollWheelEventDeltaAxis1), -3);
-        assert_eq!(field(&events[0], CGEventField::ScrollWheelEventDeltaAxis2), 2);
+    fn a_key_for_the_mac_itself_is_another_kind_of_event_and_still_ours() {
+        for (input, state) in [(Input::KeyDown("nexttrack"), 0xA), (Input::KeyUp("nexttrack"), 0xB)] {
+            let events = made(&mut quartz(), input, To::System);
+            assert_eq!(field(&events[0], CGEventField::EventSourceUserData), EVENT_TAG);
+            let event = NSEvent::eventWithCGEvent(&events[0]).unwrap();
+            assert_eq!((event.r#type(), event.subtype().0), (NSEventType::SystemDefined, 8));
+            assert_eq!(event.data1(), 17 << 16 | state << 8);
+        }
+    }
+
+    /// As an app reads it: in points, and not in lines of whatever length.
+    #[test]
+    fn a_scroll_is_where_it_was_told_and_as_far() {
+        for (across, down) in [(2, -3), (0, -190), (0, 14_000), (0, -30_000)] {
+            let scroll = Input::Scroll { at: AT, across, down };
+            let events = made(&mut quartz(), scroll, To::System);
+            assert_eq!(CGEvent::location(Some(&events[0])), super::quartz(AT));
+            let event = NSEvent::eventWithCGEvent(&events[0]).unwrap();
+            assert!(event.hasPreciseScrollingDeltas());
+            let far = (event.scrollingDeltaX(), event.scrollingDeltaY());
+            assert_eq!(far, (across.into(), down.into()));
+        }
     }
 
     #[test]

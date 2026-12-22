@@ -81,6 +81,14 @@ impl Scale {
         })
     }
 
+    /// The pixel in the middle of the picture, when its size is known.
+    pub(crate) fn middle(self) -> Option<Point> {
+        match self {
+            Scale::Unknown => None,
+            Scale::Pixels(w, h) | Scale::Grid(w, h) => Some((w / 2, h / 2)),
+        }
+    }
+
     /// The numbers of a line for this pixel.
     pub(crate) fn written(self, (x, y): Point) -> Point {
         let number = |pixel: i64, size: i64| round(pixel as f64 * GRID as f64 / size.max(1) as f64);

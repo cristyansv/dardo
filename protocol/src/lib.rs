@@ -243,6 +243,10 @@ pub struct WireCommand {
     /// What a `copy` puts on the clipboard.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<WireImage>,
+    /// How far a `scroll` goes, for who can look at what scrolls there. The
+    /// line says about as much in pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -284,12 +288,15 @@ pub struct ErrorEvent {
     pub speech_fallback: Option<bool>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 pub struct AxQuery {
     pub query_id: String,
     /// Only what takes a click there, for a client that can `ax.at`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<AxPlace>,
+    /// Only what has the keys, for a client that can `ax.focus`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<bool>,
 }
 
 /// In pixels of a frame.

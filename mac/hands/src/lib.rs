@@ -5,12 +5,14 @@
 
 mod aim;
 mod brake;
+mod bundle;
 mod chords;
 mod field;
 mod find;
 pub mod keys;
 mod layout;
 mod order;
+mod pages;
 mod places;
 mod plan;
 mod poster;
@@ -19,6 +21,7 @@ mod takeover;
 mod tap;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+mod view;
 mod worker;
 mod workspace;
 

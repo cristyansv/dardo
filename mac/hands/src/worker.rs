@@ -63,6 +63,19 @@ impl Hands {
         self.act(Runner::let_go).await.unwrap_or_default()
     }
 
+    /// The lines from now on do not go on from the ones until now: they are for
+    /// the app in front, unless they say where. It stops nothing.
+    pub fn forget(&self) {
+        let work = self.work.clone();
+        let job = move |runner: &mut Runner| {
+            runner.forget();
+            work.now(|now| now.app = runner.app());
+        };
+        if let Some(jobs) = &self.jobs {
+            let _ = jobs.send(Box::new(job));
+        }
+    }
+
     pub fn brake(&self) -> Brake {
         self.brake.clone()
     }
@@ -123,10 +136,15 @@ struct Now {
 }
 
 impl Work {
+    /// When the hands were last at it: now, while they are. `None`: never.
+    pub fn last(&self) -> Option<Instant> {
+        self.now(|now| if now.is_acting { Some(Instant::now()) } else { now.ended })
+    }
+
     /// Input that comes now may be the hands' own, and is no answer of the
     /// user.
     pub fn is_acting(&self) -> bool {
-        self.now(|now| now.is_acting || now.ended.is_some_and(|ended| ended.elapsed() < GRACE))
+        self.last().is_some_and(|last| last.elapsed() < GRACE)
     }
 
     /// The keys and buttons that are down, as the brain is told of them.
@@ -200,6 +218,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn everybody_knows_when_the_hands_were_last_at_it() {
+        let (hands, _) = hands();
+        let work = hands.work();
+        assert_eq!(work.last(), None);
+        let meanwhile = async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let now = Instant::now();
+            assert!(work.last().unwrap() >= now, "they still are");
+        };
+        let (done, ()) = tokio::join!(hands.run(drag(), DRIVE), meanwhile);
+        done.unwrap();
+        let ended = work.last();
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(work.last(), ended);
+    }
+
+    #[tokio::test]
     async fn everybody_knows_which_app_behind_the_others_gets_the_next_keys() {
         let desk = FakeDesk::new();
         desk.open_app(500, "Notes", "org.example.notes");
@@ -219,8 +254,20 @@ mod tests {
             app: None,
         };
         let there = Order::Act(Action::Move(Point::new(5.0, 5.0)));
-        hands.run(there, behind).await.unwrap();
-        assert_eq!(hands.work().app().unwrap().pid, 500);
+        hands.run(there, behind.clone()).await.unwrap();
+        hands.let_go().await;
+        assert_eq!(hands.work().app().unwrap().pid, 500, "also after a rest");
+        hands.forget();
+        let key = Order::Act(Action::Press(vec!["tab"]));
+        hands.run(key, behind).await.unwrap();
+        assert_eq!(hands.work().app().unwrap().pid, 600, "the one in front");
+        hands.forget();
+        let forgets = async {
+            while hands.work().app().is_some() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), forgets).await.unwrap();
     }
 
     #[tokio::test]

@@ -7,7 +7,8 @@ move X Y
 click X Y [left|right|middle] [xN]
 double X Y
 drag X1 Y1 X2 Y2
-scroll X Y DX DY          (DY > 0 scrolls down by about DY pixels)
+scroll X Y down | scroll X Y up   (what comes next, or came before, in the page or list at X Y; down 0.5 or down 3 is that many times what can be seen of it)
+scroll X Y DX DY          (the same in pixels, DY > 0 is down)
 type "text"               (types into the focused field; \n for newline)
 press KEY[+KEY]           (e.g. press {modifier}+l, press return, press {modifier}+shift+t)
 hold KEY | release KEY    (modifiers only, release what you hold)
