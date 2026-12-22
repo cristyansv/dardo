@@ -8,6 +8,7 @@ use std::cell::Cell;
 use std::fmt;
 use std::rc::Rc;
 
+use dardo_protocol::brain::Tokens;
 use futures_util::future::{LocalBoxFuture, ready};
 use futures_util::stream::LocalBoxStream;
 use tokio::time::Instant;
@@ -105,7 +106,11 @@ pub struct StreamTiming {
     headers: Cell<Option<Instant>>,
     first_token: Cell<Option<Instant>>,
     done: Cell<Option<Instant>>,
+    /// All that the model read: what is new, and what it kept of earlier
+    /// requests.
     pub input_tokens: Cell<Option<u64>>,
+    /// The part of `input_tokens` that it had kept, when it tells them apart.
+    pub cached_tokens: Cell<Option<u64>>,
     pub output_tokens: Cell<Option<u64>>,
     /// The reply stopped at the token limit: its last line may be cut in the
     /// middle, so it is not run.
@@ -120,6 +125,7 @@ impl StreamTiming {
             first_token: Cell::new(None),
             done: Cell::new(None),
             input_tokens: Cell::new(None),
+            cached_tokens: Cell::new(None),
             output_tokens: Cell::new(None),
             truncated: Cell::new(false),
         }
@@ -149,6 +155,16 @@ impl StreamTiming {
 
     pub fn done(&self) -> Option<Instant> {
         self.done.get()
+    }
+
+    /// What is known by now of what it used.
+    pub fn tokens(&self) -> Tokens {
+        let known = |tokens: &Cell<Option<u64>>| tokens.get().unwrap_or_default();
+        Tokens {
+            input: known(&self.input_tokens),
+            cached: known(&self.cached_tokens),
+            output: known(&self.output_tokens),
+        }
     }
 }
 

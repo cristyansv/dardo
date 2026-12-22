@@ -1,6 +1,6 @@
 [package]
 name = "dardo-data"
-description = "What Dardo keeps in files of the user: the notes about apps, the logs of its sessions, a report on the data folder, and the Mac app's check of itself"
+description = "What Dardo keeps in files of the user: the notes about apps, the logs of its sessions, the tokens of today, a report on the data folder, and the Mac app's check of itself"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -10,9 +10,11 @@ publish.workspace = true
 dardo-kernel.workspace = true
 dardo-planner.workspace = true
 dardo-text.workspace = true
+libc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+tokio.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true

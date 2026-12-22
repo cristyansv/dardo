@@ -526,6 +526,15 @@ pub struct LiveActivity {
     pub interrupted: Option<bool>,
 }
 
+/// What models read and wrote.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Tokens {
+    pub input: u64,
+    /// The part of `input` that a model had kept of earlier requests.
+    pub cached: u64,
+    pub output: u64,
+}
+
 /// One brain envelope as JSON text: brain frames always carry id, session and ts.
 pub fn encode_brain(kind: &str, id: &str, session: &str, ts: f64, data: &impl Serialize) -> Result<String, String> {
     if !BRAIN_TO_CLIENT.contains(&kind) {

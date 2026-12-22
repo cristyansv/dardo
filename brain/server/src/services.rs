@@ -4,10 +4,11 @@ use std::future::pending;
 use std::rc::Rc;
 
 use dardo_kernel::speech::Samples;
-use dardo_kernel::{Conversation, Decider, Model, Platform, Recognizer};
+use dardo_kernel::{Conversation, Decider, Model, Platform, Recognizer, Tokens};
 use dardo_live::{Finder, Live};
 use dardo_planner::{AppNotes, Journal};
 use futures_util::future::LocalBoxFuture;
+use tokio::sync::watch;
 
 /// Whoever judges, if anybody does.
 pub type Judge = Result<Option<Rc<dyn Decider>>, String>;
@@ -36,6 +37,9 @@ pub trait Services {
 
     /// Where a session writes down what its tasks do.
     fn journal(&self, session: &str) -> Rc<dyn Journal>;
+
+    /// What all of them have read and written today.
+    fn tokens(&self) -> watch::Receiver<Tokens>;
 }
 
 /// What a live conversation works with.

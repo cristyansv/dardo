@@ -66,7 +66,7 @@ fn said(talk: &mut String) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{events, frame, reply_to, sent, text_of};
+    use crate::testing::{counted, events, frame, reply_to, sent, text_of};
     use dardo_http::testing::{Answer, StubServer};
     use dardo_kernel::StreamTiming;
     use serde_json::Value;
@@ -112,10 +112,7 @@ mod tests {
                 r#"say "bye""#,
             ]
         );
-        assert_eq!(
-            (timing.input_tokens.get(), timing.output_tokens.get()),
-            (Some(1200), Some(45))
-        );
+        assert_eq!(counted(&timing), (Some(1200), None, Some(45)));
         assert!(timing.first_token().is_some() && timing.done().is_some());
         let request = &server.requests()[0];
         assert_eq!(

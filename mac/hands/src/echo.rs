@@ -84,7 +84,7 @@ impl Echo {
                 self.end = self.end.chars().skip(more).collect();
                 self.at = Some(Instant::now());
             }
-            Input::KeyUp(_) | Input::Rest(_) => {}
+            Input::KeyUp(_) | Input::Rest(_) | Input::Taken => {}
             _ => *self = Echo::default(),
         }
     }

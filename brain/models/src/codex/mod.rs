@@ -222,7 +222,7 @@ fn input<'a>(messages: &[Message], images: &'a [Rc<Frame>]) -> Vec<Input<'a>> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::testing::{Stub, frame, reply_to, stand_still, text_of, until};
+    use crate::testing::{Stub, counted, frame, reply_to, stand_still, text_of, until};
     use dardo_kernel::Role::{System, User};
     use dardo_kernel::StreamTiming;
     use futures_util::future::join;
@@ -256,8 +256,8 @@ mod tests {
 
     #[tokio::test(flavor = "local")]
     async fn plans_one_step_with_the_screenshot() {
-        let usage =
-            r#"note thread/tokenUsage/updated '{"tokenUsage":{"last":{"inputTokens":1200,"outputTokens":30}}}'"#;
+        let usage = r#"{"inputTokens":1200,"cachedInputTokens":900,"outputTokens":30}"#;
+        let usage = format!(r#"note thread/tokenUsage/updated '{{"tokenUsage":{{"last":{usage}}}}}'"#);
         let reasoning = r#"note item/started '{"item":{"type":"reasoning"}}'"#;
         let stub = Stub::codex(&format!("{reasoning}; {usage}; {DONE}"));
         let (codex, timing) = (model(&stub, ""), StreamTiming::start());
@@ -269,10 +269,7 @@ mod tests {
         };
         // The chat text after a call is not a command.
         assert_eq!(pieces, [at(0, "press cmd+t\n"), at(12, "done \"ok\"\n")]);
-        assert_eq!(
-            (timing.input_tokens.get(), timing.output_tokens.get()),
-            (Some(1200), Some(30))
-        );
+        assert_eq!(counted(&timing), (Some(1200), Some(900), Some(30)));
         assert!(timing.headers() <= timing.first_token() && timing.first_token() <= timing.done());
 
         let start = [

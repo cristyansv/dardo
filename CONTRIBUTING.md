@@ -38,6 +38,12 @@ things are and which rules the code keeps.
   DARDO_MAC=1 cargo test -p dardo-hands --test scroll
   ```
 
+  One drags a tab in a window of its own, which nobody sees:
+
+  ```sh
+  DARDO_MAC=1 cargo test -p dardo-hands --test tabs
+  ```
+
   One opens a tiny app without a window, which brings itself up to date.
 
   ```sh

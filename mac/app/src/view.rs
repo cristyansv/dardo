@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use dardo_data::Lack;
 use dardo_protocol::Label;
+use dardo_protocol::brain::Tokens;
 use dardo_update::Update;
 
 use crate::claude::{Claude, Missing};
@@ -54,6 +55,9 @@ pub struct View {
     /// What is known of newer versions. `None`: nobody has looked yet, or
     /// nobody does.
     pub update: Option<Update>,
+    /// What the models have read and written on one day, and when that was, in
+    /// seconds since 1970. `None`: the brain has not said it.
+    pub tokens: Option<(Tokens, f64)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

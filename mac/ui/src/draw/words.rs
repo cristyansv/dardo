@@ -88,6 +88,8 @@ pub struct Said {
     setting: Setting,
     /// They are never wider.
     widest: f64,
+    /// They stand at the end of a row, and end where it ends.
+    is_note: bool,
     words: RefCell<String>,
 }
 
@@ -107,8 +109,12 @@ define_class!(
 
         #[unsafe(method(drawRect:))]
         fn draw(&self, _: NSRect) {
-            let area = self.bounds();
+            let mut area = self.bounds();
             let text = self.text(area.size.width);
+            if self.ivars().is_note {
+                // Its room is a little wider than the words.
+                area.origin.x += area.size.width - text.size().width;
+            }
             match self.ivars().setting.wraps {
                 true => text.paint(area.origin),
                 false => text.paint_in(area),
@@ -117,7 +123,9 @@ define_class!(
 
         #[unsafe(method(intrinsicContentSize))]
         fn size(&self) -> NSSize {
-            let Said { setting, widest, words } = self.ivars();
+            let Said {
+                setting, widest, words, ..
+            } = self.ivars();
             setting.size(&words.borrow(), *widest)
         }
 
@@ -132,9 +140,18 @@ define_class!(
 
 impl Label {
     pub fn new(setting: Setting, widest: f64, mtm: MainThreadMarker) -> Retained<Label> {
+        Label::made(setting, widest, false, mtm)
+    }
+
+    pub fn note(widest: f64, mtm: MainThreadMarker) -> Retained<Label> {
+        Label::made(Setting::of(Style::Label), widest, true, mtm)
+    }
+
+    fn made(setting: Setting, widest: f64, is_note: bool, mtm: MainThreadMarker) -> Retained<Label> {
         let label = Label::alloc(mtm).set_ivars(Said {
             setting,
             widest,
+            is_note,
             words: RefCell::default(),
         });
         // SAFETY: `init` of an NSView.

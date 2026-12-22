@@ -239,7 +239,7 @@ fn not_available() -> ModelError {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::testing::{Stub, frame, until};
+    use crate::testing::{Stub, counted, frame, until};
     use futures_util::TryStreamExt;
 
     fn started(stub: &Stub) -> ClaudeProcess {
@@ -276,10 +276,7 @@ mod tests {
             .unwrap();
         assert_eq!(pieces, ["click 10 20\n", "type \"hi\"\n"]);
         assert!(timing.headers() <= timing.first_token() && timing.first_token() <= timing.done());
-        assert_eq!(
-            (timing.input_tokens.get(), timing.output_tokens.get()),
-            (Some(7), Some(9))
-        );
+        assert_eq!(counted(&timing), (Some(7), None, Some(9)));
         let image =
             json!({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": "/9hqcGVn"}});
         let content = json!([image, {"type": "text", "text": "now"}]);

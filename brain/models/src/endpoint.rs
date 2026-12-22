@@ -86,9 +86,10 @@ pub fn bearer(key: &str) -> String {
     format!("Bearer {key}")
 }
 
-/// Keeps a token count when the event has one.
-pub fn count(tokens: &Cell<Option<u64>>, value: &Value) {
-    if let Some(n) = value.as_u64() {
-        tokens.set(Some(n));
+/// Keeps a token count when `usage` has one. Some services tell it in parts.
+pub fn count(tokens: &Cell<Option<u64>>, usage: &Value, parts: &[&str]) {
+    let parts = parts.iter().filter_map(|part| usage[part].as_u64());
+    if let Some(all) = parts.reduce(u64::saturating_add) {
+        tokens.set(Some(all));
     }
 }

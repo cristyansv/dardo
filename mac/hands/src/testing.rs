@@ -56,7 +56,7 @@ impl FakePoster {
 impl Poster for FakePoster {
     fn post(&mut self, event: &Event, to: To) -> Result<(), Refusal> {
         let mut out = self.out();
-        if matches!(event.input, Input::Rest(_)) {
+        if matches!(event.input, Input::Rest(_) | Input::Taken) {
             return Ok(());
         }
         match &mut out.room {

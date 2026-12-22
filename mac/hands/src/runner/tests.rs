@@ -6,7 +6,7 @@ use std::time::Duration;
 use dardo_lines::keys::Key;
 use dardo_lines::{Button, Deed, Reach};
 use dardo_system::testing::{FakeDesk, FakeElement};
-use dardo_system::{Attribute, Element, OwnWindows, Point, Rect, Window};
+use dardo_system::{Attribute, Element, OwnWindows, Point, Rect, Unanswered, Window};
 
 use super::open::SHOWS_WITHIN;
 use super::send::{LEFT_FRONT, LOOK};
@@ -892,6 +892,36 @@ fn a_pulled_brake_stops_between_two_events() {
         },
         "back where it went down"
     );
+}
+
+/// As a terminal that draws what is in the tab: it would find all of the drag at once.
+#[test]
+fn a_drag_waits_for_an_app_that_is_busy() {
+    let mut world = world();
+    let app = || FakeElement::new("AXApplication").of(NOTES);
+    world
+        .desk
+        .describe(NOTES, app().silent_on("AXRole", Unanswered::NoReply));
+    let (sent, free) = (world.sent.clone(), app());
+    let meanwhile = later(&world, move |desk| {
+        let (button, count) = (Button::Left, 1);
+        let grab = [
+            Input::Move(INSIDE),
+            Input::Down {
+                button,
+                at: INSIDE,
+                count,
+            },
+        ];
+        assert_eq!(sent.sent(), grab.map(|input| (input, To::System)), "no step yet");
+        desk.describe(NOTES, free);
+    });
+    let (from, to) = (INSIDE, Point::new(400.0, 300.0));
+    assert!(world.act(Action::Drag { from, to }, &everywhere(Mode::Drive)).is_ok());
+    meanwhile.join().unwrap();
+    let sent = world.sent.sent();
+    assert_eq!(sent.len(), 8 + 1);
+    assert_eq!(sent[7].0, Input::Drag(Button::Left, to));
 }
 
 #[test]

@@ -23,6 +23,10 @@ harness = false
 name = "shortcuts"
 harness = false
 
+[[test]]
+name = "tabs"
+harness = false
+
 [features]
 ## Hands that touch nothing, for the tests of other crates.
 testing = []
@@ -45,5 +49,6 @@ objc2-foundation.workspace = true
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 dardo-lines = { workspace = true, features = ["testing"] }
 dardo-system = { workspace = true, features = ["testing"] }
+dispatch2.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros"] }

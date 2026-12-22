@@ -25,4 +25,5 @@ rustix.workspace = true
 
 [dev-dependencies]
 dardo-http = { workspace = true, features = ["testing"] }
+dardo-kernel = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["macros", "test-util"] }

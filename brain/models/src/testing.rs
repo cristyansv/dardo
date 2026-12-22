@@ -44,6 +44,17 @@ pub async fn text_of(model: &dyn Model, images: &[Rc<Frame>]) -> String {
     pieces.into_iter().map(|d| d.text).collect()
 }
 
+/// The tokens it read, those of them that it had kept, and those it wrote.
+pub fn counted(timing: &StreamTiming) -> (Option<u64>, Option<u64>, Option<u64>) {
+    let StreamTiming {
+        input_tokens,
+        cached_tokens,
+        output_tokens,
+        ..
+    } = timing;
+    (input_tokens.get(), cached_tokens.get(), output_tokens.get())
+}
+
 /// A reply of a service: its events, and the end.
 pub fn events(events: &[Value]) -> Answer {
     let lines: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();

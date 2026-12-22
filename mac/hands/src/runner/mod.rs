@@ -23,6 +23,7 @@ use crate::brake::Ticket;
 use crate::echo::Echo;
 use crate::field::Selection;
 use crate::order::{Action, Done, Order, Refusal, Scope};
+use crate::pace::Pace;
 use crate::plan::{Held, Route, To};
 use crate::poster::Poster;
 use crate::workspace::Workspace;
@@ -45,6 +46,8 @@ pub struct Runner {
     poster: Box<dyn Poster>,
     workspace: Box<dyn Workspace>,
     held: Held,
+    /// For as long as a button is down.
+    pace: Option<Pace>,
     /// The app behind the others that the last line went to. The next one
     /// goes there too when it does not say where.
     app: Option<Process>,
@@ -66,6 +69,7 @@ impl Runner {
             poster,
             workspace,
             held: Held::default(),
+            pace: None,
             app: None,
             field: None,
             selection: None,

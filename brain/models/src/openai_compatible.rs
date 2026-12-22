@@ -135,8 +135,10 @@ impl OpenAiCompatible {
                         timing.truncated.set(true);
                     }
                 }
-                count(&timing.input_tokens, &event["usage"]["prompt_tokens"]);
-                count(&timing.output_tokens, &event["usage"]["completion_tokens"]);
+                let usage = &event["usage"];
+                count(&timing.input_tokens, usage, &["prompt_tokens"]);
+                count(&timing.cached_tokens, &usage["prompt_tokens_details"], &["cached_tokens"]);
+                count(&timing.output_tokens, usage, &["completion_tokens"]);
             }
             timing.mark_done();
         }
@@ -252,7 +254,7 @@ fn space_of(model: &str) -> Space {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{events, frame, reply_to, sent, text_of};
+    use crate::testing::{counted, events, frame, reply_to, sent, text_of};
     use dardo_http::testing::{Answer, StubServer};
     use dardo_kernel::StreamTiming;
 
@@ -266,19 +268,17 @@ mod tests {
 
     #[tokio::test]
     async fn streams_a_reply_to_a_screenshot() {
+        let usage = json!({"prompt_tokens": 7, "prompt_tokens_details": {"cached_tokens": 5}, "completion_tokens": 2});
         let server = StubServer::start([events(&[
             json!({"choices": [{"delta": {"role": "assistant", "content": null, "reasoning_content": "hidden"}}]}),
             text("click 1 "),
             json!({"choices": [{"delta": {"content": "2\n"}, "finish_reason": "length"}], "usage": null, "error": null}),
-            json!({"choices": [], "usage": {"prompt_tokens": 7, "completion_tokens": 2}}),
+            json!({"choices": [], "usage": usage}),
         ])]);
         let (model, timing) = (at(&server), StreamTiming::start());
         let pieces = reply_to(&model, "go", &[frame(4, 2)], &timing).await.unwrap();
         assert_eq!(pieces, ["click 1 ".into(), "2\n".into()]);
-        assert_eq!(
-            (timing.input_tokens.get(), timing.output_tokens.get()),
-            (Some(7), Some(2))
-        );
+        assert_eq!(counted(&timing), (Some(7), Some(5), Some(2)));
         assert!(timing.truncated.get() && timing.first_token().is_some() && timing.done().is_some());
         let request = &server.requests()[0];
         assert_eq!(

@@ -176,6 +176,36 @@ pub fn what_a_switch_is_for_stands_under_it_and_is_spoken_as_its_help(mtm: MainT
     assert_eq!((shown.sheet.height(), help()), (small, None));
 }
 
+pub fn there_is_more_under_the_pointer_and_for_who_hears_it(mtm: MainThreadMarker) {
+    let used = || label("Tokens today").noted("4k in");
+    let more = "3k of them again.".to_owned();
+    let shown = Shown::new(Page::from([line("Listening"), used().hinted(&more)]), mtm);
+    let told = || {
+        let mut tips = vec![];
+        look::each(shown.sheet.view(), &mut |view| {
+            tips.extend(view.toolTip().map(|tip| tip.to_string()));
+        });
+        let help = look::saying(shown.sheet.view(), "4k in").accessibilityHelp();
+        (tips, help.map(|help| help.to_string()))
+    };
+    assert_eq!(told(), (vec![more.clone()], Some(more.clone())));
+    shown.sheet.show(Page::from([line("Listening"), used()]), true);
+    assert_eq!(told(), (vec![], None));
+}
+
+pub fn every_note_ends_at_the_edge(mtm: MainThreadMarker) {
+    // The first is only there to be read, and all of the second is a button.
+    let page = Page::from([
+        label("Tokens today").noted("4k in"),
+        line("Settings").noted("4k in").opens(|_| {}),
+    ]);
+    let shown = Shown::new(page, mtm);
+    let read = look::saying(shown.sheet.view(), "4k in");
+    let button = shown.named::<NSButton>("Settings, 4k in");
+    let (read, button) = (look::ends(&read), look::ends(&button));
+    assert!((read - button).abs() <= 0.5, "{read} {button}");
+}
+
 pub fn every_control_has_a_name_to_be_spoken(mtm: MainThreadMarker) {
     let page = Page::from([
         ask(""),

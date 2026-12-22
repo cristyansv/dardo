@@ -89,6 +89,7 @@ impl App {
                     self.ports.sound.play(&samples);
                 }
             }
+            Told::Tokens(tokens) => self.view.tokens = Some((tokens, since_1970())),
             Told::Ended => self.lost_brain().await,
         }
     }
@@ -171,10 +172,9 @@ impl App {
 
     fn follow_task(&mut self, task: TaskUpdated) {
         let Some(open) = &self.open else { return };
-        let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
         let (title, state) = (task.title.clone(), task.state.clone());
         let note = task.notes.as_ref().and_then(|notes| notes.last()).cloned();
-        let begins = self.tasks.update(task, open.plan.mode, since_1970.as_secs_f64());
+        let begins = self.tasks.update(task, open.plan.mode, since_1970());
         if state == "done" {
             self.show.stage.done(now());
             self.serves();
@@ -267,4 +267,9 @@ impl App {
         let settings = &self.view.settings;
         self.ports.sound.read(text, settings.voice.as_deref(), settings.rate);
     }
+}
+
+fn since_1970() -> f64 {
+    let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH);
+    since_1970.unwrap_or_default().as_secs_f64()
 }

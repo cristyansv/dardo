@@ -5,7 +5,7 @@ use std::time::Duration;
 use dardo_eyes::Hold;
 use dardo_hands::Refusal;
 use dardo_lines::Command;
-use dardo_protocol::brain::{ClockReport, InkShape, LiveActivity, LiveState, LiveTranscript};
+use dardo_protocol::brain::{ClockReport, InkShape, LiveActivity, LiveState, LiveTranscript, Tokens};
 use dardo_protocol::{ErrorEvent, Label, TaskUpdated};
 use dardo_system::{Facts, Handle, Mapping, Point, Rect};
 use tokio::sync::oneshot;
@@ -48,6 +48,8 @@ pub enum Told {
     Talks(LiveActivity),
     /// Of the model, at 24 kHz.
     Voice(Vec<i16>),
+    /// What the models have read and written today.
+    Tokens(Tokens),
     /// The brain is gone.
     Ended,
 }

@@ -21,6 +21,7 @@ mod terms;
 pub mod testing;
 #[cfg(test)]
 mod tests;
+mod tokens;
 mod waiting;
 mod wire;
 mod workplace;
@@ -40,7 +41,7 @@ use dardo_protocol::brain::{
 use dardo_protocol::media::{self, MediaKind};
 use dardo_protocol::{Mode, Origin, SessionCreated, ev};
 use dardo_speech::{clean_transcript, early_enabled, is_stop};
-use futures_util::future::join3;
+use futures_util::future::join4;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use self::board::Ending;
@@ -139,7 +140,13 @@ impl Session {
                 }
             }
         };
-        join3(fulfil, self.place.board.follow(), self.planning.get_ready()).await;
+        let place = &self.place;
+        let count = async {
+            if place.terms.can("tokens") {
+                tokens::tell(place.services.tokens(), &place.client.wire).await;
+            }
+        };
+        join4(fulfil, place.board.follow(), self.planning.get_ready(), count).await;
         pending().await
     }
 

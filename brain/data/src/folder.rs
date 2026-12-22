@@ -24,7 +24,7 @@ pub fn report(folder: &Path) -> Vec<String> {
     let (privacy, why) = privacy(&info);
     let state = format!("{privacy}, {}; {why}", writable(folder));
     let mut lines = vec![format!("Data folder: {} ({state})", folder.display())];
-    let stores = [notes(folder), catalog(folder), logs(folder)];
+    let stores = [notes(folder), catalog(folder), logs(folder), tokens(folder)];
     lines.extend(stores.into_iter().flatten().map(|store| {
         let size = size(store.bytes);
         format!("  {:<14}  {size:>8}  {}", store.name, store.holds)
@@ -75,6 +75,13 @@ fn logs(folder: &Path) -> Option<Store> {
         bytes,
         holds: count(logs.len(), "timing log"),
     })
+}
+
+fn tokens(folder: &Path) -> Option<Store> {
+    let name = "tokens.json";
+    let bytes = fs::metadata(folder.join(name)).ok()?.len();
+    let holds = "how many tokens the models used today".into();
+    Some(Store { name, bytes, holds })
 }
 
 /// The files of one kind, and how big they are together.
@@ -178,12 +185,14 @@ mod tests {
         fs::create_dir(folder.path().join("catalog")).unwrap();
         let list = json!({"fetched_at": 1, "models": [], "more": "x".repeat(3 << 20)});
         fs::write(folder.path().join("catalog/openrouter.json"), list.to_string()).unwrap();
+        fs::write(folder.path().join("tokens.json"), "{}").unwrap();
         assert_eq!(
             on(&folder)[1..],
             [
                 "  app-notes.json      83 B  per-app notes",
                 "  catalog/          3.0 MB  1 saved model list",
                 "  runs/               2 KB  2 timing logs",
+                "  tokens.json          2 B  how many tokens the models used today",
             ]
         );
     }

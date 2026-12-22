@@ -31,7 +31,7 @@ pub mod wire;
 
 pub use clock::SessionClock;
 pub use config::{Config, split_spec};
-pub use dardo_protocol::brain::Platform;
+pub use dardo_protocol::brain::{Platform, Tokens};
 pub use decider::{Answer, Decider, Observation, Question};
 pub use frame::Frame;
 pub use job::Job;

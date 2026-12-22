@@ -51,7 +51,7 @@ impl RowView {
         let line = line(&row, room, mtm);
         let inside = room.width - 2.0 * room.pad;
         let words = said(&row, inside, act, mtm);
-        let note = Label::new(Setting::of(Style::Label), inside, mtm);
+        let note = Label::note(inside, mtm);
         let mark = row.mark.filter(|_| dart_on_it(&row).is_none());
         let mark = mark.map(|mark| marks::make(mark, mtm));
         let is_before = row.mark.is_some_and(is_before);
@@ -139,6 +139,10 @@ impl RowView {
         }
         self.note.say(note);
         self.note.setHidden(note.is_empty());
+        let tip = (!row.tip.is_empty()).then(|| NSString::from_str(&row.tip));
+        self.view.setToolTip(tip.as_deref());
+        // VoiceOver has no pointer to rest there.
+        self.note.setAccessibilityHelp(tip.as_deref());
         if let (Some(view), Some(mark)) = (&self.mark, row.mark) {
             marks::show(view, mark);
         }

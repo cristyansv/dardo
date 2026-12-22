@@ -88,8 +88,10 @@ impl CodexTurn {
                 "item/started" => check_allowed(&params["item"])?,
                 "item/agentMessage/delta" => self.chat += params["delta"].as_str().unwrap_or_default(),
                 "thread/tokenUsage/updated" => {
-                    count(&timing.input_tokens, &params["tokenUsage"]["last"]["inputTokens"]);
-                    count(&timing.output_tokens, &params["tokenUsage"]["last"]["outputTokens"]);
+                    let usage = &params["tokenUsage"]["last"];
+                    count(&timing.input_tokens, usage, &["inputTokens"]);
+                    count(&timing.cached_tokens, usage, &["cachedInputTokens"]);
+                    count(&timing.output_tokens, usage, &["outputTokens"]);
                 }
                 // It asks the model again and goes on with the reply: what the
                 // failed try wrote as chat is void, the calls it finished are not.

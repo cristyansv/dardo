@@ -30,6 +30,8 @@ const TESTS: &[Test] = tests! {
         a_control_shows_what_the_user_did_until_there_is_news
         two_options_may_have_the_same_name
         what_a_switch_is_for_stands_under_it_and_is_spoken_as_its_help
+        there_is_more_under_the_pointer_and_for_who_hears_it
+        every_note_ends_at_the_edge
         every_control_has_a_name_to_be_spoken;
     list:
         a_long_list_makes_only_the_rows_one_sees

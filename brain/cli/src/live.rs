@@ -11,6 +11,7 @@ use dardo_kernel::speech::Samples;
 use dardo_kernel::{Config, Conversation, Recognizer, split_spec};
 use dardo_live::{Live, Parts, Reaches, instructions};
 use dardo_models::claude_process::{ClaudeCode, KeptClaude};
+use dardo_models::counted::{Count, Counted};
 use dardo_realtime::{self as realtime, Realtime};
 use dardo_server::{Call, LiveParts};
 use dardo_speech::{HOW_TO_GET_ONE, OnDevice, Store};
@@ -27,19 +28,26 @@ const TURNS: u32 = 24;
 const EFFORT: &str = "low";
 
 /// Begin one with the model of `spec`.
-pub async fn call(spec: &str, parts: LiveParts, config: &Config, http: &Http) -> Result<Box<dyn Call>, String> {
+pub async fn call(
+    spec: &str,
+    parts: LiveParts,
+    config: &Config,
+    http: &Http,
+    count: &Count,
+) -> Result<Box<dyn Call>, String> {
     let system = config.words.after(instructions(parts.platform, Reaches::Live));
-    Ok(match conversation(spec, &system, config) {
+    Ok(match conversation(spec, &system, config, count) {
         Some(model) => Box::new(with_words(model, parts, config).await?),
         None => Box::new(with_service(spec, parts, config, http).await?),
     })
 }
 
 /// With Claude Code. `None` with any other model.
-pub fn conversation(spec: &str, system: &str, config: &Config) -> Option<Box<dyn Conversation>> {
+pub fn conversation(spec: &str, system: &str, config: &Config, count: &Count) -> Option<Box<dyn Conversation>> {
     let (vendor, model) = split_spec(spec);
     let claude = || KeptClaude::new(ClaudeCode::new(&config.env), model, Some(EFFORT), system, TURNS);
-    (vendor == "claude-code").then(|| Box::new(claude()) as Box<dyn Conversation>)
+    let counted = || Counted::new(claude(), count.clone());
+    (vendor == "claude-code").then(|| Box::new(counted()) as Box<dyn Conversation>)
 }
 
 /// The voice stays on this computer whatever push to talk uses.

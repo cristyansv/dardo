@@ -13,6 +13,7 @@ mod find;
 pub mod keys;
 mod layout;
 mod order;
+mod pace;
 mod pages;
 mod places;
 mod plan;
