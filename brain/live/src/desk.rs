@@ -18,6 +18,9 @@ pub enum News {
         complete: bool,
         goes_on: bool,
     },
+    /// They did not say yes to a line that waited for it, but something else:
+    /// it was broken off, and is not to go by itself the next time.
+    HeldBack,
     /// A few words from the model.
     Says(String),
     /// The model found something here.

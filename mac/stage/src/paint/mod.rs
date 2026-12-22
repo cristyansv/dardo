@@ -39,6 +39,7 @@ mod words;
 
 pub(crate) use asking::Button;
 pub(crate) use canvas::{Canvas, at_once, colour, cut, locate, warm};
+pub(crate) use cap::SIDE as CAP;
 pub(crate) use capped::Capped;
 pub(crate) use companion::Companion;
 pub(crate) use drawings::Drawings;
@@ -56,6 +57,8 @@ pub(crate) use parts::sign;
 pub(crate) use picture::picture;
 #[cfg(test)]
 pub(crate) use picture::{coloured, covered};
+#[cfg(any(test, feature = "testing"))]
+pub(crate) use place::grown;
 pub(crate) use place::{laid, rect};
 pub(crate) use rings::Rings;
 pub use text::{Setting, Text, letters_as_they_are, spoken};

@@ -835,6 +835,29 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_they_say_instead_of_a_yes_holds_the_line_back() {
+        let terms = json!({"mode": "drive", "confirmations": false, "capabilities": ["countdown"]});
+        let (world, live) = world(terms, judged_by_words());
+        let desk = desk(&world, &live).await;
+        let turn = desk.take_turn().unwrap();
+        for (says, goes_on, by_itself) in [
+            ("pay the water bill", false, true),
+            ("how much is it?", true, false),
+            ("yes", true, true),
+            ("from which account?", true, false),
+            ("pay it", true, true),
+        ] {
+            desk.tell(heard(says, goes_on));
+            let pays = turn.act("click 10 10");
+            assert!(timeout(Duration::from_secs(1), pays).await.is_err(), "{says}");
+            let asked = world.app.heard("confirm.request").pop().unwrap();
+            assert_eq!(asked.get("by_itself").is_some(), by_itself, "{says}");
+            // They begin to talk, and it is no yes.
+            desk.tell(News::HeldBack);
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
     async fn what_they_asked_for_counts_in_a_job_that_is_handed_over() {
         for (says, asks) in [
             ("clear it all out: delete the drafts", 0),
