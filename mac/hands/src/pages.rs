@@ -9,7 +9,7 @@ use freefall_text::unicode::without_marks;
 use objc2::rc::autoreleasepool;
 use objc2_foundation::{NSString, ns_string};
 
-use crate::bundle;
+use crate::bundle::{self, Table};
 
 const EXTENSIONS: &str = "/System/Library/ExtensionKit/Extensions";
 /// What an extension that is such a page extends.
@@ -77,27 +77,19 @@ impl Pages {
     }
 }
 
-/// `None`: it is another kind of extension, or no link opens it.
+/// `None`: it is another kind of extension.
 fn page_in(extension: &Path) -> Option<Page> {
     let info = bundle::info(extension)?;
     let extends = bundle::table(&info, ns_string!("EXAppExtensionAttributes"))?;
-    let is_page = bundle::text(&extends, ns_string!("EXExtensionPointIdentifier"))? == SETTINGS;
-    let page = bundle::table(&extends, ns_string!("SettingsExtensionAttributes")).filter(|_| is_page)?;
-    if !bundle::flag(&page, ns_string!("allowsXAppleSystemPreferencesURLScheme")) {
+    if bundle::text(&extends, ns_string!("EXExtensionPointIdentifier"))? != SETTINGS {
         return None;
     }
     let mut names: Vec<String> = once(&info)
         .chain(&bundle::translations(extension, "InfoPlist"))
         .flat_map(bundle::names)
         .collect();
-    // What the sidebar calls it, where that is something else. The battery has
-    // no other name.
-    let sidebar = bundle::tables(&page, ns_string!("representations"));
-    let sidebar = sidebar
-        .iter()
-        .filter_map(|it| bundle::text(it, ns_string!("sidebar-name")));
-    let longer = bundle::text(&page, ns_string!("alt_name"));
-    let keys: Vec<String> = sidebar.chain(longer).collect();
+    let more = bundle::table(&extends, ns_string!("SettingsExtensionAttributes"));
+    let keys = more.as_ref().map(other_names).unwrap_or_default();
     if !keys.is_empty() {
         let languages = bundle::translations(extension, "Localizable");
         let in_language = |language| {
@@ -116,6 +108,16 @@ fn page_in(extension: &Path) -> Option<Page> {
     names.dedup();
     let id = bundle::text(&info, ns_string!("CFBundleIdentifier"))?;
     Some(Page { id, names })
+}
+
+/// What the sidebar calls it, where that is something else, and what it is
+/// called in full. The battery has no other name.
+fn other_names(page: &Table) -> Vec<String> {
+    let parts = bundle::tables(page, ns_string!("representations"));
+    let sidebar = parts
+        .iter()
+        .filter_map(|part| bundle::text(part, ns_string!("sidebar-name")));
+    sidebar.chain(bundle::text(page, ns_string!("alt_name"))).collect()
 }
 
 /// Each in small letters, in one piece and without accents: "Wi-Fi" has one,
@@ -166,25 +168,17 @@ mod tests {
     /// opens at login, as the Mac has them.
     fn mac() -> Mac {
         let mac = Mac(tempfile::tempdir().unwrap());
-        let has_link = "<key>allowsXAppleSystemPreferencesURLScheme</key><true/>";
-        mac.install("Bluetooth", PAGE, has_link, "Bluetooth", &[]);
-        mac.install("Wi-Fi", PAGE, has_link, "WiFiSettings", &["Wi\u{2011}Fi"]);
-        mac.install("Displays", PAGE, has_link, "DisplaysExt", &["Displays", "Pantallas"]);
-        mac.install(
-            "DateTime",
-            PAGE,
-            has_link,
-            "",
-            &["Date &amp; Time", "Fecha y\u{a0}hora"],
-        );
+        mac.install("Bluetooth", PAGE, "", "Bluetooth", &[]);
+        mac.install("Wi-Fi", PAGE, "", "WiFiSettings", &["Wi\u{2011}Fi"]);
+        mac.install("Displays", PAGE, "", "DisplaysExt", &["Displays", "Pantallas"]);
+        mac.install("DateTime", PAGE, "", "", &["Date &amp; Time", "Fecha y\u{a0}hora"]);
         let in_sidebar = "<key>representations</key><array><dict><key>hidden</key><true/></dict>\
             <dict><key>sidebar-name</key><string>TITLE</string></dict></array>";
-        mac.install("Battery", PAGE, &format!("{has_link}{in_sidebar}"), "Power", &[]);
+        mac.install("Battery", PAGE, in_sidebar, "Power", &[]);
         mac.translate("Battery", "Localizable", "TITLE", &["Battery", "Batería"]);
         let alt_name = "<key>alt_name</key><string>Login Items &amp; Extensions</string>";
-        mac.install("Login", PAGE, &format!("{has_link}{alt_name}"), "", &["Login Items"]);
-        mac.install("Home", PAGE, "", "Home", &[]);
-        mac.install("Tide", "com.apple.wallpaper", has_link, "Tide", &[]);
+        mac.install("Login", PAGE, alt_name, "", &["Login Items"]);
+        mac.install("Tide", "com.apple.wallpaper", "", "Tide", &[]);
         fs::write(mac.0.path().join("Broken.appex"), "").unwrap();
         mac
     }
@@ -242,7 +236,7 @@ mod tests {
         ] {
             assert_eq!(id(pages.called(name)), Some(&*format!("org.example.{page}")), "{name}");
         }
-        for name in ["", "Date", "Display", "Home", "Tide", "Origin", "y"] {
+        for name in ["", "Date", "Display", "Tide", "Origin", "y"] {
             assert_eq!(pages.called(name), None, "{name}");
         }
         let page = pages.called("Bluetooth").unwrap();
@@ -268,11 +262,10 @@ mod tests {
                 "{subject}"
             );
         }
-        for subject in ["", "items", "blue", "bluetoothing", "home"] {
+        for subject in ["", "items", "blue", "bluetoothing"] {
             assert_eq!(pages.about(subject), None, "{subject}");
         }
-        let has_link = "<key>allowsXAppleSystemPreferencesURLScheme</key><true/>";
-        mac.install("Zone", PAGE, has_link, "Time &amp; Place", &[]);
+        mac.install("Zone", PAGE, "", "Time &amp; Place", &[]);
         let pages = mac.pages();
         assert_eq!(pages.about("time"), None, "it could be either");
         assert_eq!(id(pages.about("place")), Some("org.example.Zone"));
