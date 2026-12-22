@@ -57,6 +57,13 @@ impl Instant {
         self.intent.line(&frame, pointer).map_err(|e| e.to_string())
     }
 
+    /// Nobody has an app or a folder of that name, so nothing happened and
+    /// the words mean something else: "abre internet".
+    pub fn missed(&self, ended: &Result<Vec<Ended>, String>) -> bool {
+        let is_unknown = |line: &Ended| matches!(&line.how, How::Failed(why) if why.starts_with("open_not_found"));
+        self.intent.may_miss() && ended.as_ref().is_ok_and(|lines| lines.last().is_some_and(is_unknown))
+    }
+
     /// What to note about the line that ran. The error is for the user.
     pub fn result(&self, ended: Result<Vec<Ended>, String>) -> Result<String, String> {
         let line = ended.and_then(|mut lines| lines.pop().ok_or("stopped".into()));
@@ -202,6 +209,28 @@ mod tests {
             assert_eq!(world.app.heard("error"), [json!({"code": CODE, "message": message})]);
             assert_eq!(world.app.values("task.updated", "state"), ["active", "stopped"]);
             assert_eq!(last_note(&world), message);
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_name_that_nobody_has_is_for_the_model() {
+        for is_kept_running in [true, false] {
+            let turn_by_turn = ["open Safari\ndone \"there it is\"\n"];
+            let (world, planner) = World::planning(json!({"mode": "drive"}), turn_by_turn);
+            let at_once = ScriptedModel::new(["open \"Safari\"\nDONE there it is"]);
+            world.services.kept.replace(is_kept_running.then(|| at_once.clone()));
+            world.app.fails.borrow_mut().extend(["open_not_found"]);
+            say(&world, "Abre internet.").await;
+            assert_eq!(world.app.lines()[..2], ["open \"internet\"", "open \"Safari\""]);
+            assert_eq!(world.app.values("task.updated", "state"), ["active", "done"]);
+            assert_eq!(last_note(&world), "there it is");
+            assert!(world.app.heard("error").is_empty());
+            // Another failure says nothing about the words.
+            world.app.fails.borrow_mut().extend(["app_not_ready"]);
+            say(&world, "Abre Safari.").await;
+            assert_eq!(world.app.values("error", "code"), [CODE]);
+            let asked = [at_once.turns(), planner.turns()];
+            assert_eq!(asked, if is_kept_running { [1, 0] } else { [0, 1] });
         }
     }
 

@@ -281,9 +281,14 @@ impl World {
         let home = tempfile::tempdir().unwrap();
         let variable = ("HOME".to_owned(), home.path().to_str().unwrap().to_owned());
         let services = Rc::new(FakeServices::with(model));
+        // One that needs no key, unless the test names another.
+        let provider = match config.provider == Config::default().provider {
+            true => "claude-code:m".into(),
+            false => config.provider.clone(),
+        };
         let shared = Shared {
             config: Rc::new(Config {
-                provider: "claude-code:m".into(),
+                provider,
                 env: [variable].into_iter().collect(),
                 ..config
             }),

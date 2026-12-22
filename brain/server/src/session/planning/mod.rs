@@ -40,8 +40,8 @@ pub struct Started {
 
 /// How a task gets done.
 enum Way {
-    /// Its words say it.
-    Instant(Instant, Option<Rc<dyn Decider>>),
+    /// Its words say it. How a model does it is for when they do not.
+    Instant(Instant, Option<Rc<dyn Decider>>, How),
     /// By a model that writes the whole way at once.
     Errand(Box<dyn Conversation>),
     /// Turn by turn, by the model of this name.
@@ -83,11 +83,11 @@ impl Planning {
             _ => None,
         };
         let way = match instant {
-            Some(instant) => Way::Instant(instant, self.decider(wanted.how.decider)?),
-            None => match self.for_an_errand(mode, &wanted.how) {
-                Some(model) => Way::Errand(model),
-                None => self.planned(mode, wanted.how)?,
-            },
+            Some(instant) => {
+                let decider = self.decider(wanted.how.decider.clone())?;
+                Way::Instant(instant, decider, wanted.how)
+            }
+            None => self.by_a_model(mode, wanted.how)?,
         };
         place.terms.switch(mode)?;
         let task = match wanted.what {
@@ -106,6 +106,13 @@ impl Planning {
         match named {
             Some(spec) => self.place.services.decider(&spec),
             None => self.place.decider(),
+        }
+    }
+
+    fn by_a_model(&self, mode: Mode, how: How) -> Result<Way, Refusal> {
+        match self.for_an_errand(mode, &how) {
+            Some(model) => Ok(Way::Errand(model)),
+            None => self.planned(mode, how),
         }
     }
 
@@ -147,7 +154,7 @@ impl Planning {
         self.place.board.publish();
         let work = async {
             match way {
-                Way::Instant(instant, decider) => self.run_line(task, turn.clone(), instant, decider).await,
+                Way::Instant(instant, decider, how) => self.run_line(task, turn.clone(), instant, decider, how).await,
                 Way::Errand(model) => self.run_errand(task, turn.clone(), model).await,
                 Way::Planned(model, minds) => self.carry_out(task, turn.clone(), &model, minds).await,
             }
@@ -164,27 +171,44 @@ impl Planning {
     }
 
     /// The user asked for one line.
-    async fn run_line(&self, task: u64, turn: Rc<Turn>, instant: Instant, decider: Option<Rc<dyn Decider>>) -> Ending {
+    async fn run_line(
+        self: &Rc<Self>,
+        task: u64,
+        turn: Rc<Turn>,
+        instant: Instant,
+        decider: Option<Rc<dyn Decider>>,
+        how: How,
+    ) -> Ending {
         let place = &self.place;
         let line = match unless(turn.stopped(), instant.line(place)).await {
             Ok(Ok(line)) => line,
             Ok(Err(why)) => return self.gave_up(task, instant::CODE, why),
             Err(_) => return Ending::Stopped,
         };
-        let run = match place.run(turn, "", Space::Pixels, decider) {
+        let run = match place.run(turn.clone(), "", Space::Pixels, decider) {
             Ok(run) => run,
             Err(refusal) => return self.gave_up(task, refusal.code(), refusal.to_string()),
         };
         match run.finish(self.too_late(), run.runner.act(&[line])).await {
             (_, Some(Cut::Stopped)) => Ending::Stopped,
             (_, Some(Cut::Late)) => self.report(task, &Outcome::OutOfTime, ""),
-            (ended, None) => match instant.result(ended) {
-                Ok(note) => {
-                    place.board.note(task, &note);
-                    Ending::Done
+            (ended, None) => {
+                if instant.missed(&ended) {
+                    drop(run);
+                    match self.by_a_model(place.terms.mode(), how) {
+                        Ok(Way::Errand(model)) => return self.run_errand(task, turn, model).await,
+                        Ok(Way::Planned(model, minds)) => return self.carry_out(task, turn, &model, minds).await,
+                        _ => {}
+                    }
                 }
-                Err(why) => self.gave_up(task, instant::CODE, why),
-            },
+                match instant.result(ended) {
+                    Ok(note) => {
+                        place.board.note(task, &note);
+                        Ending::Done
+                    }
+                    Err(why) => self.gave_up(task, instant::CODE, why),
+                }
+            }
         }
     }
 
