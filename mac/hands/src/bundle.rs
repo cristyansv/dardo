@@ -6,8 +6,7 @@ use std::path::Path;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_foundation::{
-    NSArray, NSData, NSDictionary, NSNumber, NSPropertyListReadOptions, NSPropertyListSerialization, NSString,
-    ns_string,
+    NSArray, NSData, NSDictionary, NSPropertyListReadOptions, NSPropertyListSerialization, NSString, ns_string,
 };
 
 pub type Table = Retained<NSDictionary<NSString, AnyObject>>;
@@ -42,12 +41,6 @@ pub fn names(table: &Table) -> impl Iterator<Item = String> {
 pub fn text(table: &Table, key: &NSString) -> Option<String> {
     let value = table.objectForKey(key)?;
     Some(value.downcast_ref::<NSString>()?.to_string())
-}
-
-pub fn flag(table: &Table, key: &NSString) -> bool {
-    let value = table.objectForKey(key);
-    let number = value.as_ref().and_then(|value| value.downcast_ref::<NSNumber>());
-    number.is_some_and(NSNumber::as_bool)
 }
 
 pub fn table(table: &Table, key: &NSString) -> Option<Table> {

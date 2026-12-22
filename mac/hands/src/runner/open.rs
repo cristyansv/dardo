@@ -51,8 +51,7 @@ impl Runner {
         if let Some(not_yet) = app.and_then(|app| self.shows_up(app, page, is_drive, patience, ticket)) {
             done.at = not_yet;
         }
-        // Not every Mac has every page: another one is there instead.
-        if ticket.holds() && page.is_some_and(|page| !self.shows(opened.pid, page)) {
+        if ticket.holds() && page.is_some_and(|page| self.shows_another(opened.pid, page)) {
             return Err(Refusal::new(NOT_FOUND).since(asked));
         }
         match opening {
@@ -102,9 +101,23 @@ impl Runner {
 
     /// The settings call their window as the page in it.
     fn shows(&self, settings: i32, page: &Page) -> bool {
-        let windows = self.desk.glance(settings).windows().into_iter();
-        let mut titles = windows.filter_map(|window| window.text("AXTitle"));
+        let mut titles = self.titles(settings);
         titles.any(|title| page.is_called(&title))
+    }
+
+    /// Not every Mac has every page. A title that is no page says nothing: the
+    /// one for the account may be called as the user.
+    fn shows_another(&self, settings: i32, page: &Page) -> bool {
+        let is_another = |title: String| {
+            let named = self.workspace.find(&format!("{title} settings"));
+            matches!(named, Some(Place::Page(named)) if named != *page)
+        };
+        !self.shows(settings, page) && self.titles(settings).any(is_another)
+    }
+
+    fn titles(&self, app: i32) -> impl Iterator<Item = String> {
+        let windows = self.desk.glance(app).windows().into_iter();
+        windows.filter_map(|window| window.text("AXTitle"))
     }
 
     /// With an app to act in, only that app opens, and links in it.
