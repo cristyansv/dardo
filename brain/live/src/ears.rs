@@ -2,6 +2,8 @@
 //!
 //! The words are transcribed in the first short pause, before it is long
 //! enough to say that the user has finished: when it does, they are ready.
+//! When somebody goes on for long, the first part of it is transcribed for
+//! good, and only the rest in every pause.
 
 use std::collections::VecDeque;
 use std::future::pending;
@@ -11,7 +13,8 @@ use std::time::Duration;
 
 use freefall_kernel::speech::Samples;
 use freefall_kernel::{Job, Recognizer, SpeechError};
-use freefall_speech::{Pause, PauseWatch, Vad, Voice, clean_transcript, heard_speech, wake};
+use freefall_speech::{AGAIN, Pause, PauseWatch, Vad, Voice, clean_transcript, heard_speech, join, wake};
+use futures_util::future::{FutureExt, Shared};
 
 /// Of the microphone, in samples per second.
 pub const RATE: u32 = 24_000;
@@ -36,14 +39,18 @@ pub struct Ears {
     vad: Vad,
     /// While somebody talks, unless nobody has to hear it.
     watch: Option<PauseWatch>,
+    /// The first part of what they say, when it is long.
+    before: Option<Shared<Job<Words>>>,
     /// They paused, and what they said until then is or was transcribed.
     paused: bool,
     coming: VecDeque<Coming>,
 }
 
+type Words = Result<String, SpeechError>;
+
 enum Coming {
     Ready(Heard),
-    Words(Job<Result<String, SpeechError>>),
+    Words(Job<Words>),
 }
 
 impl Ears {
@@ -55,6 +62,7 @@ impl Ears {
             waking: None,
             vad: Vad::new(RATE, silence),
             watch: None,
+            before: None,
             paused: false,
             coming: VecDeque::new(),
         }
@@ -68,26 +76,37 @@ impl Ears {
                 let mut watch = self.vad.pause_watch();
                 watch.feed(self.vad.utterance());
                 self.watch = Some(watch);
+                self.before = None;
                 self.paused = false;
             }
-            Some(Voice::Ended(all)) => {
+            Some(Voice::Part(part)) => {
+                if self.watch.is_some() {
+                    self.before = Some(self.words(part).shared());
+                }
+                self.look_for_a_pause(samples);
+            }
+            Some(Voice::Ended(rest)) => {
                 if self.watch.take().is_none() {
                     return;
                 }
                 if !take(&mut self.paused) {
-                    self.transcribe(all);
+                    self.transcribe(rest);
                 }
                 self.coming.push_back(Coming::Ready(Heard::Done));
             }
-            None => match self.watch.as_mut().and_then(|watch| watch.feed(samples)) {
-                Some(Pause::Began) => {
-                    self.went_on();
-                    self.transcribe(self.vad.utterance().into());
-                    self.paused = true;
-                }
-                Some(Pause::Broken) => self.went_on(),
-                None => {}
-            },
+            None => self.look_for_a_pause(samples),
+        }
+    }
+
+    fn look_for_a_pause(&mut self, samples: &[i16]) {
+        match self.watch.as_mut().and_then(|watch| watch.feed(samples)) {
+            Some(Pause::Began) => {
+                self.went_on();
+                self.transcribe(self.vad.utterance().into());
+                self.paused = true;
+            }
+            Some(Pause::Broken) => self.went_on(),
+            None => {}
         }
     }
 
@@ -120,16 +139,26 @@ impl Ears {
 
     fn transcribe(&mut self, samples: Samples) {
         self.waking = None;
-        let speech = self.speech.clone();
-        self.coming.push_back(Coming::Words(Job::spawn(async move {
-            if !heard_speech(&samples, RATE) {
-                return Ok(String::new());
+        let words = self.words(samples);
+        self.coming.push_back(Coming::Words(words));
+    }
+
+    /// All they said in one go until the end of `samples`.
+    fn words(&self, samples: Samples) -> Job<Words> {
+        let (speech, before) = (self.speech.clone(), self.before.clone());
+        Job::spawn(async move {
+            let Some(before) = before else {
+                return words_in(&*speech, samples).await;
+            };
+            let before = before.await?;
+            let rest = words_in(&*speech, samples.clone()).await?;
+            if let Some(all) = join(&before, &rest) {
+                return Ok(all);
             }
-            speech
-                .transcribe(samples, RATE)
-                .await
-                .map(|text| clean_transcript(&text))
-        })));
+            let again = AGAIN.as_secs() as usize * RATE as usize;
+            let rest = words_in(&*speech, samples[again..].into()).await?;
+            Ok(format!("{before} {rest}").trim().to_owned())
+        })
     }
 
     /// Nothing is lost when this is dropped before it is ready.
@@ -152,6 +181,13 @@ impl Ears {
 
 fn is_a_word(heard: &Heard) -> bool {
     matches!(heard, Heard::Paused(Ok(words)) if !words.is_empty() && !words.contains(' '))
+}
+
+async fn words_in(speech: &dyn Recognizer, samples: Samples) -> Words {
+    match heard_speech(&samples, RATE) {
+        true => Ok(clean_transcript(&speech.transcribe(samples, RATE).await?)),
+        false => Ok(String::new()),
+    }
 }
 
 #[cfg(test)]
@@ -251,6 +287,65 @@ mod tests {
                 Heard::Done
             ]
         );
+    }
+
+    /// They read a long text aloud. Only its first part is transcribed for good,
+    /// and what follows belongs to it.
+    #[tokio::test(start_paused = true)]
+    async fn who_goes_on_for_long_is_heard_as_one() {
+        let model = ScriptedRecognizer::saying([
+            "type one two three.",
+            "type one two three.",
+            "one two three four",
+            "something else",
+            "five",
+        ]);
+        let mut ears = ears(&model);
+        // The first part is over while the second pause begins.
+        let sounds = [
+            speech(12_000),
+            quiet(300),
+            speech(7_580),
+            quiet(300),
+            speech(2_000),
+            quiet(800),
+        ];
+        assert_eq!(
+            heard(&mut ears, &sounds).await,
+            [
+                (Heard::Talking, 160),
+                (paused("type one two three."), 12_120),
+                (Heard::Talking, 12_340),
+                (paused("type one two three four"), 20_020),
+                (Heard::Talking, 20_200),
+                // The two parts have nothing in common.
+                (paused("type one two three. five"), 22_320),
+                (Heard::Done, 22_680)
+            ]
+        );
+        let seconds: Vec<_> = model.heard.borrow().iter().map(|samples| samples / 24_000).collect();
+        assert_eq!(seconds, [12, 12, 11, 14, 10]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_was_said_long_before_is_not_heard_again() {
+        let model = ScriptedRecognizer::saying(["one two three", "one two three four", "close it"]);
+        let mut ears = ears(&model);
+        let long = [speech(21_000), quiet(800)];
+        let heard = [Heard::Talking, paused("one two three four"), Heard::Done];
+        assert_eq!(in_order(&mut ears, &long).await, heard);
+        let heard = [Heard::Talking, paused("close it"), Heard::Done];
+        assert_eq!(in_order(&mut ears, &[speech(1000), quiet(800)]).await, heard);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nobody_transcribes_the_rest_of_a_long_text_that_was_stopped() {
+        let model = ScriptedRecognizer::saying([]);
+        let mut ears = ears(&model);
+        assert_eq!(in_order(&mut ears, &[speech(5000)]).await, [Heard::Talking]);
+        ears.forget();
+        assert_eq!(in_order(&mut ears, &[speech(20_000), quiet(800)]).await, []);
+        assert!(model.heard.borrow().is_empty());
     }
 
     #[tokio::test(start_paused = true)]
