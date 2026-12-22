@@ -39,6 +39,7 @@ mod scripts;
 mod testing;
 mod typed_line;
 mod verdict;
+mod warm;
 mod word_tables;
 pub mod words;
 
@@ -50,3 +51,4 @@ pub use gate::{Ask, Confirm, Gate, Landing, Settings};
 pub use keyboard::Keyboard;
 pub use typed_line::leaves_field_at;
 pub use verdict::{Action, Verdict};
+pub use warm::warm;

@@ -12,6 +12,7 @@ use freefall_text::unicode::without_marks;
 use regex::Regex;
 
 use crate::effect::{Effect, Effects};
+use crate::linear::build;
 use crate::reading::normalize;
 use crate::word_tables as tables;
 
@@ -49,7 +50,7 @@ static WRITTEN_GOES_OUT: LazyLock<Regex> = LazyLock::new(|| word(&[tables::WRITT
 
 fn pattern(pattern: &str) -> Regex {
     let named = |text: String, (name, stands_for): &(&str, &str)| text.replace(name, stands_for);
-    Regex::new(&NAMES.iter().fold(pattern.to_owned(), named)).expect("the pattern is a constant")
+    build(&NAMES.iter().fold(pattern.to_owned(), named))
 }
 
 /// Any of these, as words of their own.
