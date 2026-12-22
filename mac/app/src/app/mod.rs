@@ -47,8 +47,9 @@ use live::Live;
 use patience::Patience;
 
 /// What there is to see before the app runs.
-pub fn first_view(places: &Places) -> View {
+pub fn first_view(version: &'static str, places: &Places) -> View {
     View {
+        version,
         settings: Arc::new(Settings::load(&settings_file(places))),
         tasks: Tasks::load(&tasks_file(places)).all(),
         ..View::default()
@@ -143,6 +144,7 @@ enum Errand {
     /// What Live lacks.
     Lacks,
     SignIn,
+    SpeechModel,
     /// A pause, and then what failed.
     Again,
     Updates,
@@ -274,7 +276,6 @@ impl App {
             Wish::Insert => self.insert_card(),
             Wish::CloseCard => self.view.card = None,
             Wish::Change(change) => self.change(change),
-            Wish::TryVoice => self.read_aloud("Hi, I'm Freefall. Hold the talk keys and tell me what to do."),
             Wish::Key(name, key) => self.keep_key(name, key),
             Wish::Claude => self.bring_claude(),
             Wish::Allow => self.allow(),
@@ -284,10 +285,7 @@ impl App {
             Wish::Download(spec) => self.download(spec),
             Wish::CancelDownload => self.cancel_download(),
             Wish::Delete(spec) => self.delete(&spec),
-            Wish::Note { app, text } => self.note(|notes| notes.add(&app, &text).map(drop)),
-            Wish::ForgetNotes(app) => self.note(|notes| notes.remove(&app).map(drop)),
-            Wish::ForgetMemory => self.forget_memory(),
-            Wish::ForgetTasks => self.forget_tasks(),
+            Wish::Forget => self.forget(),
             Wish::TalkKeys(keys) => self.talk_keys = keys,
             Wish::Icon(icon) => self.show_home(icon),
         }

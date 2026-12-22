@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use freefall_http::Http;
 use freefall_kernel::config::{ConfigError, EarlySpeech, split_spec};
-use freefall_kernel::egress::{ON_DEVICE_SPEECH, voice_stays_local};
+use freefall_kernel::egress::{ON_DEVICE_SPEECH, hears_here};
 use freefall_kernel::speech::Samples;
 use freefall_kernel::{Config, Recognizer, SpeechError};
 use freefall_text::text::quoted;
@@ -86,7 +86,7 @@ pub fn push_to_talk(config: &Config, http: &Http) -> Rc<dyn Recognizer> {
 /// ask twice for one request, so a service is only asked when the user says so.
 pub fn early_enabled(config: &Config) -> bool {
     match config.stt_early {
-        EarlySpeech::Auto => voice_stays_local(config),
+        EarlySpeech::Auto => hears_here(config),
         EarlySpeech::On => true,
         EarlySpeech::Off => false,
     }
@@ -281,13 +281,13 @@ mod tests {
     }
 
     #[test]
-    fn the_voice_stays_when_a_recognizer_here_was_picked() {
+    fn what_hears_here_may_be_asked_twice() {
         let picked = |stt: &str, stt_early| Config {
             stt: stt.into(),
             stt_early,
             ..Config::default()
         };
-        for (stt, stays) in [
+        for (stt, here) in [
             ("whisper-local", true),
             ("whisper-local:x", true),
             ("cohere:transcribe-2-nano", true),
@@ -299,10 +299,9 @@ mod tests {
             ("fake:x", false),
         ] {
             let auto = picked(stt, EarlySpeech::Auto);
-            assert_eq!(voice_stays_local(&auto), stays, "{stt}");
-            assert!(!stays || speech_is_local(stt, &auto), "{stt}");
-            // Early transcription may ask twice, so by itself it asks no service.
-            assert_eq!(early_enabled(&auto), stays, "{stt}");
+            assert_eq!(hears_here(&auto), here, "{stt}");
+            assert!(!here || speech_is_local(stt, &auto), "{stt}");
+            assert_eq!(early_enabled(&auto), here, "{stt}");
             assert!(early_enabled(&picked(stt, EarlySpeech::On)));
             assert!(!early_enabled(&picked(stt, EarlySpeech::Off)));
         }

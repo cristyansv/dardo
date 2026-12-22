@@ -212,6 +212,7 @@ pub fn stale() -> View {
 /// Nothing goes on, and nothing did.
 pub fn new() -> View {
     View {
+        version: "1.2.3",
         settings: Arc::new(Settings {
             agreed: Some(["Anthropic".into()].into()),
             ..Settings::default()

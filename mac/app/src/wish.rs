@@ -23,8 +23,6 @@ pub enum Wish {
     Insert,
     CloseCard,
     Change(Box<dyn FnOnce(&mut Settings) + Send>),
-    /// Hear the voice that reads the answers.
-    TryVoice,
     /// A key by its name, or no key of that name any more.
     Key(String, Option<String>),
     /// What is missing of Claude Code: it comes, and then their browser opens
@@ -42,14 +40,9 @@ pub enum Wish {
     Download(String),
     CancelDownload,
     Delete(String),
-    /// The model has to know this in one app only.
-    Note {
-        app: String,
-        text: String,
-    },
-    ForgetNotes(String),
-    ForgetMemory,
-    ForgetTasks,
+    /// All that is kept of them: the tasks, what it remembers, and what it was
+    /// told to know in one app only.
+    Forget,
     /// The keys to talk on this Mac, or why they do not work.
     TalkKeys(Result<Shortcut, String>),
     /// Where its icon is, to [`View::seeks_icon`](crate::View::seeks_icon).

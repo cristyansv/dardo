@@ -16,6 +16,8 @@ use crate::tasks::Task;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct View {
+    /// Of the program.
+    pub version: &'static str,
     pub settings: Arc<Settings>,
     /// What the user has to put right before anything can be done.
     pub problem: Option<Problem>,
@@ -61,8 +63,6 @@ pub struct View {
     pub memory: Vec<String>,
     /// By app.
     pub notes: BTreeMap<String, Vec<String>>,
-    /// Why the last one was not taken.
-    pub note_problem: Option<String>,
     /// What is known of newer versions. `None`: nobody has looked yet, or
     /// nobody does.
     pub update: Option<Update>,
@@ -84,6 +84,12 @@ pub enum Status {
 }
 
 impl View {
+    /// Whether there is anything of them that can be forgotten.
+    pub fn keeps_anything(&self) -> bool {
+        let is_over = self.tasks.iter().any(|task| task.state.is_over());
+        is_over || !self.memory.is_empty() || !self.notes.is_empty()
+    }
+
     /// All of it in one word, for the icon in the menu bar and for whoever
     /// opens the box.
     pub fn status(&self) -> Status {

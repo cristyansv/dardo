@@ -24,6 +24,7 @@ macro_rules! tests {
 const TESTS: &[Test] = tests! {
     sheet:
         a_field_keeps_its_text_its_selection_and_the_keyboard
+        a_hint_is_as_high_as_what_is_written_in_its_place
         a_cleared_field_is_empty
         what_the_user_does_reaches_the_page
         a_control_shows_what_the_user_did_until_there_is_news

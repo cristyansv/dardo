@@ -5,7 +5,7 @@ use freefall_stage::brand::NAME;
 use freefall_voice::login_item::State;
 
 use super::capital;
-use super::version::{VERSION, news};
+use super::version::news;
 use crate::own::{Login, Own, Todo, Window};
 use crate::page::{Page, Row, button, choice, label, line, switch, title};
 
@@ -21,10 +21,10 @@ pub fn page(view: &View, own: &Own) -> Page {
     let history = button("Open", |own| own.open(Window::History)).named("Open the history");
     let last = [
         microphone(settings, own),
-        line("Ask before what I did not ask for").with(asks),
+        line("Ask before anything I didn’t ask for").with(asks),
         line("What is sent").with(sent),
         line("History").with(history),
-        version(view.update.as_ref()),
+        version(view),
     ];
     let first = vec![title("Settings")];
     let all = [first, at_login(&own.login), talk_key(settings, own), last.into()];
@@ -33,13 +33,14 @@ pub fn page(view: &View, own: &Own) -> Page {
 
 /// And where it comes from: a newer one that does not come by itself is there
 /// to be fetched.
-fn version(update: Option<&Update>) -> Row {
-    let (title, page) = match update {
+fn version(view: &View) -> Row {
+    let (title, page) = match &view.update {
         Some(Update::Out(release)) => ("Download", release.page.to_string()),
         _ => ("GitHub", HOME.to_owned()),
     };
     let home = button(title, move |own| own.todo.push(Todo::Browse(page.clone())));
-    line(format!("{NAME} {VERSION}")).noted(news(update)).loose().with(home)
+    let version = line(format!("{NAME} {}", view.version));
+    version.noted(news(view)).loose().with(home)
 }
 
 fn at_login(Login { state, trouble }: &Login) -> Vec<Row> {
@@ -75,7 +76,7 @@ fn microphone(settings: &Settings, own: &Own) -> Row {
         .microphones
         .iter()
         .map(|one| (Some(one.id.clone()), one.name.clone()));
-    let mut options: Vec<_> = [(None, "The usual one".to_owned())].into_iter().chain(here).collect();
+    let mut options: Vec<_> = [(None, "System default".to_owned())].into_iter().chain(here).collect();
     if !options.iter().any(|(id, _)| *id == settings.microphone) {
         options.push((settings.microphone.clone(), "One that is not connected".into()));
     }
@@ -93,8 +94,7 @@ mod tests {
     use freefall_voice::Input;
 
     use super::*;
-    use crate::pages::menu_box;
-    use crate::testing::samples::release;
+    use crate::testing::samples::{ready, release, with_news};
 
     const CHANGE: &str = "Change the talk key, now Control and Space";
 
@@ -106,7 +106,7 @@ mod tests {
     }
 
     fn shown(own: &Own) -> Page {
-        page(&View::default(), own)
+        page(&ready(), own)
     }
 
     fn keys(text: &str) -> Shortcut {
@@ -115,7 +115,6 @@ mod tests {
 
     #[test]
     fn there_is_only_this() {
-        let version = format!("{NAME} {VERSION}");
         assert_eq!(
             shown(&Own::default()).words(),
             [
@@ -124,10 +123,10 @@ mod tests {
                 "Talk key",
                 "⌃Space",
                 "Microphone",
-                "Ask before what I did not ask for",
+                "Ask before anything I didn’t ask for",
                 "What is sent",
                 "History",
-                &version,
+                &format!("{NAME} 1.2.3"),
             ]
         );
     }
@@ -143,7 +142,7 @@ mod tests {
         };
         let usual = Settings::default();
         let page = shown(&own);
-        page.turn("Ask before what I did not ask for", !usual.confirmations, &mut own);
+        page.turn("Ask before anything I didn’t ask for", !usual.confirmations, &mut own);
         page.choose("Microphone", "AirPods", &mut own);
         let expected = Settings {
             confirmations: !usual.confirmations,
@@ -163,7 +162,7 @@ mod tests {
         assert_eq!(
             page.options("Microphone"),
             (
-                vec!["The usual one", "One that is not connected"],
+                vec!["System default", "One that is not connected"],
                 Some("One that is not connected")
             )
         );
@@ -189,23 +188,12 @@ mod tests {
 
     #[test]
     fn a_newer_version_comes_by_itself_or_is_there_to_be_fetched() {
-        let with = |update| View {
-            update: Some(update),
-            ..View::default()
-        };
         let mut own = Own::default();
-        let comes = page(&with(Update::Coming(release())), &own);
+        let comes = page(&with_news(Update::Coming(release())), &own);
         assert_eq!(comes.words().last(), Some(&"Updating to 9.0.1"));
         assert!(comes.has("GitHub"));
-        page(&with(Update::Out(release())), &own).press("Download", &mut own);
+        page(&with_news(Update::Out(release())), &own).press("Download", &mut own);
         assert!(matches!(&own.todo[..], [Todo::Browse(page)] if *page == release().page.to_string()));
-    }
-
-    #[test]
-    fn the_menu_says_the_same_version() {
-        let (view, own) = (View::default(), Own::default());
-        let says = |page: Page| page.words().iter().any(|words| words.ends_with(VERSION));
-        assert!(says(page(&view, &own)) && says(menu_box::page(&view, &own)));
     }
 
     #[test]

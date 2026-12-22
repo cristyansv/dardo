@@ -19,8 +19,9 @@ impl App {
         if now == before {
             return;
         }
-        // The next keys are for what they see now.
-        self.own.borrow_mut().record(false);
+        // The next keys are for what they see now, and what it asked them
+        // before is no question any more.
+        self.own.borrow_mut().turn_away();
         let new = now.iter().filter(|shown| !before.contains(shown));
         new.flat_map(|shown| shown.needs())
             .for_each(|need| self.find_out(*need));

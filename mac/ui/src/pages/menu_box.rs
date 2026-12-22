@@ -28,7 +28,7 @@ pub fn page(view: &View, own: &Own) -> Page {
     let live = live.noted(keys).explained(LIVE);
     let is_behind = view.settings.mode == Mode::Background;
     let background = turns("Background", is_behind, stay_behind).explained(BACKGROUND);
-    let settings = line("Settings").noted(in_short(view.update.as_ref()));
+    let settings = line("Settings").noted(in_short(view));
     let settings = settings.opens(|own| own.open(Window::Settings));
     let quit = line("Quit").opens(|own| own.todo.push(Todo::Quit));
     let menu = [live.apart(), background.close(), settings.apart(), quit.close()];
@@ -82,20 +82,7 @@ mod tests {
     use freefall_protocol::Label;
 
     use super::*;
-    use crate::pages::version::VERSION;
-    use crate::testing::samples::release;
-
-    /// Live hears them.
-    fn ready() -> View {
-        View {
-            doing: Some(Label::Listening),
-            talk: Talk::Live {
-                with: "Claude".into(),
-                fps: None,
-            },
-            ..View::default()
-        }
-    }
+    use crate::testing::samples::{ready, release};
 
     fn doing(label: Label) -> View {
         View {
@@ -142,7 +129,7 @@ mod tests {
             let switches = ["Live", "⌃Space", LIVE, "Background", BACKGROUND];
             [&["Listening"][..], &switches, &["Settings", version, "Quit"]].concat()
         };
-        assert_eq!(shown(&ready()).words(), words(VERSION));
+        assert_eq!(shown(&ready()).words(), words("1.2.3"));
         let update = Some(Update::Coming(release()));
         assert_eq!(shown(&View { update, ..ready() }).words(), words("Updating to 9.0.1"));
     }

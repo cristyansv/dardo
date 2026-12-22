@@ -53,7 +53,7 @@ use freefall_console::runner::System;
 use freefall_protocol::brain::Platform;
 
 pub const LINUX: System = System {
-    name: "freefall-linux",
+    name: concat!("freefall-linux/", env!("CARGO_PKG_VERSION")),
     platform: Platform::Linux,
     how_to_stop: "Press Esc twice to stop it. On Wayland no program sees your keys: use the shortcut your desktop \
                   asks you to confirm when it starts.",

@@ -246,7 +246,11 @@ fn said(row: &Row, room: f64, act: &Act, mtm: MainThreadMarker) -> Said {
         return Said::Words(Label::new(setting, room, mtm));
     };
     let target = Target::new(pressed(press), act.clone(), mtm);
-    Said::Button(Button::new(Face::Row, &target, mtm), target)
+    let face = match row.style {
+        Style::Label => Face::Quiet,
+        Style::Title | Style::Body => Face::Row,
+    };
+    Said::Button(Button::new(face, &target, mtm), target)
 }
 
 fn pressed(press: Do<()>) -> Kind {

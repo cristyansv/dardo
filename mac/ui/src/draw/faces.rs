@@ -40,6 +40,8 @@ pub enum Face {
     Row,
     /// The same with a switch at the right.
     Turn,
+    /// The same in small words, for what is seldom wanted.
+    Quiet,
 }
 
 /// What is on it.
@@ -80,6 +82,7 @@ impl Face {
             Face::Plain | Face::Choice => body.weighing(Weight::Medium),
             Face::Primary => body.weighing(Weight::Medium).inked(ON_INK),
             Face::Row | Face::Turn | Face::Switch => body,
+            Face::Quiet => small(false),
         }
     }
 
@@ -87,7 +90,7 @@ impl Face {
     fn pad(self) -> f64 {
         match self {
             Face::Plain | Face::Primary | Face::Choice => 14.0,
-            Face::Row | Face::Turn => 10.0,
+            Face::Row | Face::Turn | Face::Quiet => 10.0,
             Face::Switch => 0.0,
         }
     }
@@ -100,7 +103,7 @@ impl Face {
 
     /// As in a menu, one of them at most is lit.
     pub fn is_row(self) -> bool {
-        matches!(self, Face::Row | Face::Turn)
+        matches!(self, Face::Row | Face::Turn | Face::Quiet)
     }
 
     pub fn size(self, words: &str) -> NSSize {
@@ -166,7 +169,7 @@ impl Face {
                 fill(&capsule(whole), INK.faded(share));
                 write(&on.words, setting.ink, inside);
             }
-            Face::Row | Face::Turn => {
+            Face::Row | Face::Turn | Face::Quiet => {
                 if let Some(shade) = state.ground() {
                     fill(&plate(whole, LIT), shade);
                 }
@@ -181,7 +184,8 @@ impl Face {
                     about.paint(NSPoint::new(room.origin.x, whole.origin.y + UNDER));
                 }
                 let words = small_at_the_right(&on.note, room, ink, state.theme);
-                write(&on.words, setting.ink, words);
+                let ink = if self == Face::Quiet { ink } else { setting.ink };
+                write(&on.words, ink, words);
             }
             Face::Switch => switch(whole, state),
         }

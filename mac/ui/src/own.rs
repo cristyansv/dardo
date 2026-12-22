@@ -21,6 +21,8 @@ pub struct Own {
     pub search: String,
     /// The task they look at there, by when it began.
     pub task: Option<f64>,
+    /// It asks them there whether to delete it all.
+    pub forgets: bool,
 
     /// The next keys they press are the ones to talk.
     pub is_recording: bool,
@@ -87,6 +89,7 @@ impl Default for Own {
             microphones: vec![],
             search: String::new(),
             task: None,
+            forgets: false,
             is_recording: false,
             refusal: None,
             was_needed: false,
@@ -147,6 +150,12 @@ impl Own {
     pub fn record(&mut self, on: bool) {
         self.is_recording = on;
         self.refusal = None;
+    }
+
+    /// They see something else now: what a page waited for does not come.
+    pub fn turn_away(&mut self) {
+        self.record(false);
+        self.forgets = false;
     }
 
     /// What cannot wait for the user to look for it opens by itself, and goes

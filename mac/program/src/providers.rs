@@ -17,7 +17,7 @@ const WITH_A_KEY: [(&str, &str); 5] = [
     ("deepseek", "DeepSeek"),
 ];
 /// After the one that Claude Code starts on.
-const MORE_OF_CLAUDE: [&str; 2] = ["claude-sonnet-5-6", "claude-haiku-5-5"];
+const MORE_OF_CLAUDE: [&str; 2] = ["claude-opus-5-6", "claude-haiku-5-5"];
 
 /// What was found out about this Mac and its user.
 pub struct Facts<'a> {
@@ -161,7 +161,7 @@ mod tests {
         assert!(all.iter().all(|one| !one.models.is_empty()));
         assert_eq!(
             all[0].models,
-            ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"]
+            ["claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5"]
         );
         let works: Vec<_> = all
             .iter()

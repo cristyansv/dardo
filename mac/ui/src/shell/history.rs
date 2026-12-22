@@ -29,6 +29,13 @@ const SEARCH: Floor = Floor {
     pad: 0.0,
     lie: Lie::Plates,
 };
+/// It is under the list, with its words under those of that one.
+const FORGET: Floor = Floor {
+    bottom: 0.0,
+    edge: 20.0,
+    lie: Lie::Menu,
+    ..SEARCH
+};
 const TASK: Floor = Floor {
     width: 548.0,
     top: 26.0,
@@ -42,16 +49,18 @@ pub struct History {
     pub frame: Frame,
     search: Sheet,
     list: List,
+    forget: Sheet,
     task: Sheet,
 }
 
 impl History {
     pub fn new(act: &Act, moved: Moved, mtm: MainThreadMarker) -> History {
-        let search = Sheet::new(SEARCH, act, mtm);
+        let [search, forget, task] = [SEARCH, FORGET, TASK].map(|floor| Sheet::new(floor, act, mtm));
         search.hug();
+        forget.hug();
         let list = List::new("Tasks", act, mtm);
-        let task = Sheet::new(TASK, act, mtm);
-        let all = beside(&above(search.view(), list.view(), mtm), task.view(), mtm);
+        let left = column(&[search.view(), list.view(), forget.view()], mtm);
+        let all = beside(&left, task.view(), mtm);
         let frame = Frame::new("History", &all, moved, mtm);
         let window = &frame.window;
         window.setStyleMask(window.styleMask() | NSWindowStyleMask::Resizable);
@@ -63,24 +72,26 @@ impl History {
             frame,
             search,
             list,
+            forget,
             task,
         }
     }
 
-    pub fn show(&self, search: Page, (tasks, chosen): (Page, Option<usize>), task: Page, is_news: bool) {
+    pub fn show(&self, [search, forget, task]: [Page; 3], (tasks, chosen): (Page, Option<usize>), is_news: bool) {
         self.search.show(search, is_news);
         self.list.show(tasks, chosen);
+        self.forget.show(forget, is_news);
         self.task.show(task, is_news);
     }
 }
 
-/// The list has all that the search leaves.
-fn above(search: &NSView, list: &NSView, mtm: MainThreadMarker) -> Retained<NSStackView> {
-    let column = NSStackView::stackViewWithViews(&NSArray::from_slice(&[search, list]), mtm);
+/// The list has all that the others leave.
+fn column(views: &[&NSView], mtm: MainThreadMarker) -> Retained<NSStackView> {
+    let column = NSStackView::stackViewWithViews(&NSArray::from_slice(views), mtm);
     column.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     column.setAlignment(NSLayoutAttribute::Leading);
     column.setSpacing(0.0);
-    for view in [search, list] {
+    for view in views {
         let width = view.widthAnchor().constraintEqualToConstant(SEARCH.width);
         width.setActive(true);
     }
