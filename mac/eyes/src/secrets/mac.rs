@@ -86,6 +86,11 @@ impl Looker for Accessibility {
 
     fn send(&mut self, errand: Errand) {
         let is_ours = matches!(errand, Errand::Scan(app) if app == own_pid());
+        let priority = match errand {
+            // No picture leaves before its answer, and the user waits for one.
+            Errand::Check(_) => DispatchQoS::UserInitiated,
+            Errand::Scan(_) => DispatchQoS::Utility,
+        };
         let (desk, found) = (self.desk.clone(), self.found.clone());
         let work = move || autoreleasepool(|_| found(run(errand, &*desk)));
         if is_ours {
@@ -93,8 +98,8 @@ impl Looker for Accessibility {
             // one would wait for it with accessibility locked for everybody.
             DispatchQueue::main().exec_async(work);
         } else {
-            let quiet = GlobalQueueIdentifier::QualityOfService(DispatchQoS::Utility);
-            DispatchQueue::global_queue(quiet).exec_async(work);
+            let queue = GlobalQueueIdentifier::QualityOfService(priority);
+            DispatchQueue::global_queue(queue).exec_async(work);
         }
     }
 }
@@ -168,9 +173,32 @@ fn own_pid() -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use freefall_system::testing::FakeDesk;
+    use std::sync::mpsc::channel;
 
+    use freefall_system::testing::{FakeDesk, FakeElement};
+
+    use super::super::ask::WEB_AREA;
     use super::*;
+
+    /// On a busy Mac quiet work can take seconds, and the user would wait for
+    /// a picture that long.
+    #[test]
+    fn what_a_picture_waits_for_is_no_quiet_work() {
+        let (found, answers) = channel();
+        let tells_its_priority = move |_| {
+            let mut class = libc::qos_class_t::QOS_CLASS_UNSPECIFIED;
+            // SAFETY: it only reads what this thread has.
+            unsafe { libc::pthread_get_qos_class_np(libc::pthread_self(), &mut class, &mut 0) };
+            let _ = found.send(class as u32);
+        };
+        let mut looker = Accessibility::new(Arc::new(FakeDesk::new()), None, tells_its_priority);
+        looker.send(Errand::Check(FakeElement::new(WEB_AREA)));
+        let priority = answers.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert!(
+            priority >= libc::qos_class_t::QOS_CLASS_USER_INITIATED as u32,
+            "{priority:#x}"
+        );
+    }
 
     /// Who asks it off the main thread waits for that one.
     #[test]
