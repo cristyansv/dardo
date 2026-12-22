@@ -29,9 +29,16 @@ pub const GREEN: Pair = [0x0C8F62, 0x4ADE9F];
 pub const RED: Pair = [0xD92D5B, 0xFF6B8E];
 /// What the agent answers, to be told from what the user says.
 pub const ANSWER: Pair = [0x0A2D9E, 0xA9E1FF];
-/// What that is about, which is bold too: nearer to white, and on a light
-/// ground a step as large away from it.
-pub const STRESSED: Pair = [0x09278A, 0xC6EBFF];
+/// What that is about, which is bold too: white, and on a light ground the ink
+/// of the user's own words.
+pub const STRESSED: Pair = [INK[0], 0xFFFFFF];
+/// Of the line under that, from its first letter to its last.
+pub const UNDER: [Pair; 4] = [
+    [0x0B82DB, 0x58D3FF],
+    [0x2563FF, 0x4AA8FF],
+    [0x4F3FF0, 0x7387FF],
+    [0x7E35E0, 0xA976FF],
+];
 /// Of words, and of those that matter less.
 pub const INK: Pair = [0x14151C, 0xF5F6FA];
 pub const PALE_INK: Pair = [0x555A68, 0xA9AEBD];
@@ -63,23 +70,35 @@ mod tests {
     fn an_answer_can_be_read_and_told_from_what_the_user_says() {
         for (look, glasses) in GLASS.iter().enumerate() {
             let blue = |ink: u32| f64::from(ink & 0xFF) - f64::from(ink >> 16);
-            for (ink, bluer) in [(ANSWER[look], 70.0), (STRESSED[look], 50.0)] {
-                for glass in glasses {
-                    let contrast = contrast(Colour::hex(ink), Colour::hex(*glass));
-                    assert!(contrast >= 7.0, "{ink:06X} on {glass:06X}: {contrast}");
-                }
-                assert!(blue(ink) - blue(INK[look]) > bluer, "{ink:06X}");
+            for (ink, glass) in [ANSWER, STRESSED]
+                .iter()
+                .flat_map(|ink| glasses.map(|glass| (ink[look], glass)))
+            {
+                let contrast = contrast(Colour::hex(ink), Colour::hex(glass));
+                assert!(contrast >= 7.0, "{ink:06X} on {glass:06X}: {contrast}");
+            }
+            assert!(blue(ANSWER[look]) - blue(INK[look]) > 70.0, "{:06X}", ANSWER[look]);
+        }
+    }
+
+    #[test]
+    fn the_line_under_what_it_is_about_is_seen_on_the_glass() {
+        for (look, glasses) in GLASS.iter().enumerate() {
+            for (part, glass) in UNDER.iter().flat_map(|part| glasses.map(|glass| (part[look], glass))) {
+                let contrast = contrast(Colour::hex(part), Colour::hex(glass));
+                assert!(contrast >= 2.5, "{part:06X} on {glass:06X}: {contrast}");
             }
         }
     }
 
     #[test]
-    fn what_an_answer_is_about_stands_out_as_much_in_light_as_in_dark() {
-        let [light, dark] = [0, 1].map(|look| contrast(Colour::hex(STRESSED[look]), Colour::hex(ANSWER[look])));
-        assert!(dark > 1.1 && (light - dark).abs() < 0.01, "{light} {dark}");
-        let on = |ink: Pair, look: usize| contrast(Colour::hex(ink[look]), Colour::hex(SURFACE[look]));
+    fn what_an_answer_is_about_stands_out_from_the_rest_of_it() {
         for look in [0, 1] {
-            assert!(on(STRESSED, look) > on(ANSWER, look) && on(STRESSED, look) < on(INK, look));
+            let between = |one: Pair, other: Pair| contrast(Colour::hex(one[look]), Colour::hex(other[look]));
+            let from = between(STRESSED, ANSWER);
+            assert!(from >= 1.4, "{from}");
+            // No words are farther from what they are on.
+            assert!(between(STRESSED, SURFACE) >= between(INK, SURFACE));
         }
     }
 

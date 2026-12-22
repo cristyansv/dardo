@@ -13,10 +13,12 @@ use objc2_foundation::{NSArray, NSDictionary, NSMutableAttributedString, NSRange
 use super::canvas::Canvas;
 use super::capped::{put_on_a_cap, stand};
 use super::text::reads_from_the_right;
+use super::underlined::underline;
 use super::words::{Style, Words, colour};
 use crate::answer::{Block, blocks, runs};
 use crate::colour::Colour;
 use crate::signs::signs;
+use crate::stress::lined;
 
 /// From one block to the next, and more before one that begins something.
 const GAP: f64 = 8.0;
@@ -29,9 +31,9 @@ const INDENT: f64 = 22.0;
 pub(crate) struct Inks {
     /// What is said.
     pub words: Colour,
-    /// What that is about.
+    /// What that is about, and titles.
     pub stressed: Colour,
-    /// Titles, and what is there to be typed or pressed.
+    /// What is there to be typed or pressed.
     pub names: Colour,
     /// The signs of lists.
     pub signs: Colour,
@@ -49,9 +51,9 @@ pub(crate) fn page(text: &str, canvas: Canvas, inks: Inks) -> Retained<NSMutable
         let mut words = match block {
             Block::Heading(text) => {
                 style.setParagraphSpacingBefore(if n == 0 { 0.0 } else { BEGINS });
-                written(text, Style::Heading, inks.names, inks)
+                said(text, Style::Heading, inks, &style)
             }
-            Block::Paragraph(text) => said(text, inks, &style),
+            Block::Paragraph(text) => said(text, Style::Body, inks, &style),
             Block::Bullet(text) => listed("•", text, inks, &style),
             Block::Numbered(number, text) => listed(&format!("{number}."), text, inks, &style),
             Block::Code(text) => {
@@ -88,11 +90,20 @@ pub(crate) fn page(text: &str, canvas: Canvas, inks: Inks) -> Retained<NSMutable
     page
 }
 
-fn written(text: &str, style: Style, ink: Colour, inks: Inks) -> Words {
+/// A title, or words to read. What is read from the right begins there.
+fn said(text: &str, style: Style, inks: Inks, lines: &NSMutableParagraphStyle) -> Words {
     let parts = runs(&signs(text));
-    // All of a title stands out.
-    let stressed = if style == Style::Heading { ink } else { inks.stressed };
-    let words = Words::marked(&parts, style, ink, stressed);
+    let is_title = style == Style::Heading;
+    let ink = if is_title { inks.stressed } else { inks.words };
+    let words = Words::marked(&parts, style, ink, inks.stressed);
+    let letters: Vec<char> = parts.iter().flat_map(|part| part.text.chars()).collect();
+    let units = |letters: &[char]| letters.iter().map(|letter| letter.len_utf16()).sum::<usize>();
+    // A title stands out by itself.
+    let lined = if is_title { Vec::new() } else { lined(&parts) };
+    for part in lined {
+        let place = NSRange::new(units(&letters[..part.start]), units(&letters[part]));
+        underline(words.text(), place, style.letters().capitals());
+    }
     let mut start = 0;
     for part in &parts {
         let letters = NSRange::new(start, part.text.encode_utf16().count());
@@ -109,14 +120,8 @@ fn written(text: &str, style: Style, ink: Colour, inks: Inks) -> Words {
         }
         start = letters.end();
     }
-    words
-}
-
-/// What is read from the right begins there.
-fn said(text: &str, inks: Inks, style: &NSMutableParagraphStyle) -> Words {
-    let words = written(text, Style::Body, inks.words, inks);
     if words.typeset().is_from_right() {
-        reads_from_the_right(style);
+        reads_from_the_right(lines);
     }
     words
 }
@@ -135,7 +140,7 @@ fn listed(sign: &str, text: &str, inks: Inks, style: &NSMutableParagraphStyle) -
     style.setTabStops(Some(&NSArray::from_retained_slice(&[tab])));
     style.setHeadIndent(INDENT);
     let mut words = Words::new(&format!("{sign}\t"), Style::Strong, inks.signs);
-    words.join(&said(text, inks, style));
+    words.join(&said(text, Style::Body, inks, style));
     words
 }
 
@@ -196,7 +201,7 @@ mod tests {
     use objc2_foundation::NSSize;
 
     use super::*;
-    use crate::paint::Capped;
+    use crate::paint::{Capped, underlines};
     use crate::theme::Look;
 
     const INKS: Inks = Inks {
@@ -219,9 +224,8 @@ mod tests {
         set(text).string().to_string()
     }
 
-    /// Of each line in that room: its height, where its letters stand from its
-    /// top, and where they begin and end.
-    fn lines(text: &str, room: f64) -> Vec<[f64; 4]> {
+    /// Laid out in a room that wide.
+    fn laid_out(text: &str, room: f64) -> (Retained<Capped>, Retained<NSTextContainer>, Retained<NSTextStorage>) {
         let layout = Capped::new(Look::default());
         let storage = NSTextStorage::new();
         storage.setAttributedString(&set(text));
@@ -230,6 +234,13 @@ mod tests {
         layout.addTextContainer(&container);
         storage.addLayoutManager(&layout);
         layout.ensureLayoutForTextContainer(&container);
+        (layout, container, storage)
+    }
+
+    /// Of each line in that room: its height, where its letters stand from its
+    /// top, and where they begin and end.
+    fn lines(text: &str, room: f64) -> Vec<[f64; 4]> {
+        let (layout, _room, _text) = laid_out(text, room);
         let mut lines = Vec::new();
         let mut glyph = 0;
         while glyph < layout.numberOfGlyphs() {
@@ -256,12 +267,100 @@ mod tests {
 
     #[test]
     fn what_is_read_from_the_right_begins_there() {
-        for text in ["مرحبا بالعالم", "- مرحبا بالعالم", "1. مرحبا بالعالم"] {
+        for text in [
+            "مرحبا بالعالم",
+            "- مرحبا بالعالم",
+            "1. مرحبا بالعالم",
+            "## مرحبا بالعالم",
+        ] {
             let [_, _, from, to] = lines(text, 300.0)[0];
             assert!(from > 100.0 && to > 299.0, "{text}: {from} {to}");
         }
         let [_, _, from, _] = lines("- Open it", 300.0)[0];
         assert_eq!(from, 0.0);
+    }
+
+    /// The lines under its words: from where to where, how far down, and
+    /// whether they grow from the right.
+    fn under(text: &str, room: f64) -> Vec<(f64, f64, f64, bool)> {
+        let (layout, _room, _text) = laid_out(text, room);
+        let lines = underlines(&layout).into_iter();
+        lines
+            .map(|line| (line.area.x, line.area.right(), line.area.y, line.is_from_right))
+            .collect()
+    }
+
+    fn wide(text: &str, style: Style) -> f64 {
+        Words::new(text, style, INKS.words).typeset().width()
+    }
+
+    #[test]
+    fn a_line_is_under_what_stands_out_and_not_under_a_title() {
+        let lines = under(
+            "## **Today**:\n- **10:00** Review\n- **13:30,** lunch, with **Ana**\n\nIt is all.",
+            300.0,
+        );
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        for (line, (hour, base)) in lines
+            .iter()
+            .zip([("10:00", 24.0 + GAP + 15.5), ("13:30", 24.0 + 21.0 + 2.0 * GAP + 15.5)])
+        {
+            let long = wide(hour, Style::Strong);
+            assert!(
+                (line.0 - INDENT).abs() < 0.5 && (line.1 - INDENT - long).abs() < 1.5,
+                "{line:?} {long}"
+            );
+            assert!((line.2 - base - 0.3 * 14.0 * 0.71).abs() < 1e-6, "{line:?}");
+        }
+        assert!(under("It is at four, in `notes.md`.", 300.0).is_empty());
+    }
+
+    #[test]
+    fn a_part_that_goes_on_in_the_next_line_has_one_in_each() {
+        let (text, room) = ("It is **the third budget of the design team**, for now.", 130.0);
+        let (lines, all) = (under(text, room), lines(text, room));
+        let space = wide(" ", Style::Strong);
+        assert!(lines.len() > 1, "{lines:?}");
+        for (n, (from, to, down, is_from_right)) in lines.iter().enumerate() {
+            let row = (down / 21.0) as usize;
+            assert_eq!((row, is_from_right), (n + (lines[0].2 / 21.0) as usize, &false));
+            assert!(*from >= 0.0 && *to <= room && to > from, "{lines:?}");
+            assert!(n == 0 || *from < 0.01, "it goes on at the start of the line");
+            let is_last = n + 1 == lines.len();
+            assert!(
+                is_last || (all[row][3] - space - to).abs() < 0.5,
+                "not under the space at its end: {to} {all:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_line_lies_under_its_words_and_no_farther() {
+        for text in [
+            "It is at **four**, with Ana.",
+            "הפגישה הבאה ב־**16:00**, בחדר",
+            "الاجتماع في الساعة **الرابعة** مع فريق",
+            "The next is **الرابعة** then",
+        ] {
+            let [(from, to, _, is_from_right)] = under(text, 400.0)[..] else {
+                panic!("one is under {text}")
+            };
+            // As one line is set that nobody breaks.
+            let runs = runs(text);
+            let words = Words::marked(&runs, Style::Body, INKS.words, INKS.stressed);
+            let [before, long] = [0, 1].map(|part| runs[part].text.encode_utf16().count());
+            let span = words.typeset().span(before..before + long).unwrap();
+            assert_eq!(is_from_right, words.typeset().is_from_right(), "{text}");
+            let left = if is_from_right {
+                400.0 - words.typeset().width()
+            } else {
+                0.0
+            };
+            assert!(
+                (from - left - span.start).abs() < 0.5 && (to - left - span.end).abs() < 0.5,
+                "{text}: {from} {to} and not {span:?} from {left}"
+            );
+        }
     }
 
     #[test]
@@ -290,8 +389,10 @@ mod tests {
         for word in ["Words", ".", "One"] {
             assert_eq!(ink(word), colour(INKS.words), "{word}");
         }
-        assert_eq!(ink("bold"), colour(INKS.stressed));
-        for word in ["Title", "and more", "cmd", "cargo"] {
+        for word in ["bold", "Title", "and more"] {
+            assert_eq!(ink(word), colour(INKS.stressed), "{word}");
+        }
+        for word in ["cmd", "cargo"] {
             assert_eq!(ink(word), colour(INKS.names), "{word}");
         }
         assert_eq!(ink("•"), colour(INKS.signs));

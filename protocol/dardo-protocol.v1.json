@@ -383,7 +383,7 @@
     },
     "ConfirmRequest": {
       "x-events": ["confirm.request"], "x-direction": "brain-to-client",
-      "description": "A client without UI answers from its policy; the default is deny. A timeout is a denial. by_itself, only for clients that announce countdown, and true: the user said that nobody has to ask them. The client shows what is about to happen and how to stop it, waits a few seconds, longer while somebody talks, and then answers yes.",
+      "description": "summary says what will happen, in the language the user talks in. A client without UI answers from its policy; the default is deny. A timeout is a denial. by_itself, only for clients that announce countdown, and true: the user said that nobody has to ask them. The client shows what is about to happen and how to stop it, waits a few seconds, longer while somebody talks, and then answers yes.",
       "type": "object", "required": ["confirm_id", "summary", "countdown_s"], "additionalProperties": false,
       "properties": {
         "confirm_id": {"type": "string"},
@@ -393,8 +393,8 @@
         "by_itself": {"type": "boolean"}
       },
       "examples": [
-        {"confirm_id": "0004", "cmd_id": "0004", "summary": "press return (send)", "countdown_s": 60},
-        {"confirm_id": "0005", "cmd_id": "0005", "summary": "press return (send)", "countdown_s": 60, "by_itself": true}
+        {"confirm_id": "0004", "cmd_id": "0004", "summary": "Send the message?", "countdown_s": 60},
+        {"confirm_id": "0005", "cmd_id": "0005", "summary": "Envío el mensaje", "countdown_s": 60, "by_itself": true}
       ]
     },
     "InkDraw": {

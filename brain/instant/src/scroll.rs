@@ -1,9 +1,9 @@
 //! Scrolling, by as much as was said.
 
 use dardo_lines::Reach;
+use dardo_lines::apps::is_browser;
 use dardo_text::text::{int, lower, split, strip};
 
-use crate::orders::is_browser;
 use crate::pattern::fits;
 
 /// "A bit", in pages.

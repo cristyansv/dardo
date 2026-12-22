@@ -30,14 +30,11 @@ You need a Mac with Apple silicon, macOS 14 or later, and a paid Claude plan: Pr
 or more.
 
 1. **Get it.** Download
-   [Dardo.zip](https://github.com/manurueda/dardo/releases/latest/download/Dardo.zip).
+   [Dardo for Mac](https://github.com/manurueda/dardo/releases/latest/download/Dardo-for-Mac.zip).
    In your Downloads, double-click it if it is still a zip, and drag Dardo to
    Applications.
-2. **Open it.** Apple has not checked this app, so the first time macOS answers
-   “Dardo” Not Opened. Click **Done**. Then choose Apple menu > System
-   Settings, click **Privacy & Security**, scroll down to Security, and click
-   **Open Anyway**: that button is there for about an hour. macOS asks once more,
-   and for your password.
+2. **Open it.** The first time, macOS says that it came from the internet and that
+   Apple found nothing bad in it. Click **Open**.
 3. **Click Allow** on its first page. One after another, macOS asks whether
    Dardo may hear you, click and type for you, and see your screen. When it
    offers **Quit & Reopen**, take it: Dardo comes back by itself. If you have no
@@ -69,17 +66,15 @@ Go through them in order, and stop where one fails.
    `sw_vers -productVersion` says 14 or later. If `/Applications/Dardo.app` is
    there already, go on with step 4: it keeps itself up to date.
 2. **Get it, and check who signed it.** Go on only if the last line is
-   `signed by its author`.
+   `signed by its author, checked by Apple`.
 
    ```sh
    dir=$(mktemp -d)
-   curl -fsSL -o "$dir/Dardo.zip" https://github.com/manurueda/dardo/releases/latest/download/Dardo.zip
+   curl -fsSL -o "$dir/Dardo.zip" https://github.com/manurueda/dardo/releases/latest/download/Dardo-for-Mac.zip
    ditto -x -k "$dir/Dardo.zip" "$dir"
-   codesign --verify --strict -R='identifier "io.github.manurueda.dardo" and certificate leaf = H"e99719f31689340573d76bdafc0e3aad9348c901"' "$dir/Dardo.app" && echo "signed by its author"
+   codesign --verify --strict -R='identifier "io.github.manurueda.dardo" and anchor apple generic and certificate leaf[subject.OU] = E7DSAREY76 and notarized' "$dir/Dardo.app" && echo "signed by its author, checked by Apple"
    ```
 
-   Tell the user that Apple has not checked this app. macOS says so only of what
-   a browser downloaded, so here nobody else tells them.
 3. **Put it in its place.** `mv "$dir/Dardo.app" /Applications/`
 4. **See that Claude Code is there.** `claude auth status` says whether somebody
    is signed in. Without Claude Code, install it with
@@ -181,9 +176,9 @@ how you are signed in. Check that the terms of your plan allow it.
 
 - What you ask for is done: say "send it", and it is sent, without a question.
 - It does not ask for permission. When it is about to send, delete, close or sign
-  in to something you did not name, it shows what and counts down: 3, 2, 1. Say
-  "cancel" or press Esc, and it does not happen. The count stands still while you
-  talk.
+  in to something you did not name, it says so in plain words, in English or
+  Spanish as you talk, and counts down: 3, 2, 1. Say "cancel" or press Esc, and
+  it does not happen. The count stands still while you talk.
 - Only two things wait for your yes: money you never spoke of, and what you said
   not to do.
 - If you want to be asked, say "ask me first", or turn on **Ask me before it

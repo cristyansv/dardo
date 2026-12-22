@@ -1,6 +1,7 @@
 //! A line of words as the system sets it: where each of its letters stands,
 //! and their picture and their outline.
 
+use std::ops::Range;
 use std::ptr::{NonNull, null, null_mut};
 
 use dardo_system::Point;
@@ -44,6 +45,23 @@ impl Typeset {
             place
         };
         along.clamp(0.0, width.max(0.0))
+    }
+
+    /// From where to where these of its letters go, as `NSString` counts them.
+    /// They look different from those beside them. `None`: none are there.
+    pub fn span(&self, letters: Range<usize>) -> Option<Range<f64>> {
+        let parts = self.runs().into_iter().filter_map(|run| {
+            // SAFETY: there is room for the place of one letter, and each run
+            // has one. The null pointers are for what is not wanted.
+            let (first, from, long) = unsafe {
+                let mut place = CGPoint::ZERO;
+                run.positions(CFRange { location: 0, length: 1 }, NonNull::from(&mut place));
+                let long = run.typographic_bounds(ALL, null_mut(), null_mut(), null_mut());
+                (run.string_range().location, place.x, long)
+            };
+            letters.contains(&(first as usize)).then_some(from..from + long)
+        });
+        parts.reduce(|one, other| one.start.min(other.start)..one.end.max(other.end))
     }
 
     /// Whether it is read from the right to the left.
@@ -140,6 +158,7 @@ fn is_coloured(run: &CTRun) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::answer::Run;
     use crate::paint::{Style, Words};
     use crate::theme::WHITE;
 
@@ -191,6 +210,42 @@ mod tests {
             "{family:?}"
         );
         assert!(set("open ").width() > set("open").width() + 3.0, "a space counts");
+    }
+
+    #[test]
+    fn what_stands_out_is_found_where_it_stands() {
+        for text in [
+            "It is at |four|, with Ana.",
+            "|Ana| and Bo",
+            "Quedan |214 correos|",
+            // In a line that is read from the right, a number is not.
+            "הפגישה ב־|16:00|, בחדר",
+        ] {
+            let pieces: Vec<&str> = text.split('|').collect();
+            let run = |(n, text): (usize, &&str)| Run {
+                text: (*text).to_owned(),
+                bold: n == 1,
+                ..Run::default()
+            };
+            let runs: Vec<Run> = pieces.iter().enumerate().map(run).collect();
+            let set = |runs: &[Run]| Words::marked(runs, Style::Large, WHITE, WHITE).typeset().clone();
+            let units = |text: &str| text.encode_utf16().count();
+            let (line, first) = (set(&runs), units(pieces[0]));
+            let span = line.span(first..first + units(pieces[1])).unwrap();
+            let alone = set(&runs[1..2]).width();
+            assert!(
+                (span.end - span.start - alone).abs() < 1.0,
+                "{text}: {span:?} and not {alone}"
+            );
+            let from = if line.is_from_right() {
+                line.width() - span.end
+            } else {
+                span.start
+            };
+            let before = set(&runs[..1]).width();
+            assert!((from - before).abs() < 1.0, "{text}: {span:?} and not after {before}");
+        }
+        assert_eq!(set("Nothing").span(3..3), None);
     }
 
     #[test]

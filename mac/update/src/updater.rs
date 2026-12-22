@@ -187,7 +187,8 @@ impl Parts {
         }
         let parts = folder.parts().map_err(for_now)?;
         let zip = parts.path().join("app.zip");
-        GitHub::new(self.releases.clone()).get(release, &zip).await?;
+        let file = release.file(&check.signer);
+        GitHub::new(self.releases.clone()).get(file, &zip).await?;
         off_thread(move || {
             let ready = parts.path().join("ready");
             unpack(&zip, &ready).map_err(Failed::ForGood)?;

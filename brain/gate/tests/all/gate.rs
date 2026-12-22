@@ -151,7 +151,7 @@ async fn a_button_that_deletes_asks_at_any_score() {
     }
     assert_eq!(
         desk.heard(),
-        ["allow press #1", "confirm press #1", "asked: Press \"Delete selected\""]
+        ["allow press #1", "confirm press #1", "asked: Press “Delete selected”?"]
     );
 }
 
@@ -512,7 +512,7 @@ async fn a_yes_counts_once() {
     let said = desk.run(&["press cmd+delete", "press cmd+delete"]).await;
     assert_eq!(actions(&said), [Action::Allow; 2]);
     assert_eq!(said[0].reason, "deletes: cmd+delete (confirmed by user)");
-    assert_eq!(desk.asked(), ["Press Cmd+Delete"; 2]);
+    assert_eq!(desk.asked(), ["Delete what is selected?"; 2]);
 }
 
 #[tokio::test]
@@ -735,10 +735,11 @@ async fn what_they_said_not_to_do_waits_for_a_yes() {
 #[tokio::test]
 async fn money_that_they_never_spoke_of_waits_for_a_yes() {
     let pay = button("Pay $41.20");
-    for (asks, words, how) in [
-        (Asks::Announces, "abre el informe", "asked"),
-        (Asks::Announces, "paga la factura", "announced"),
-        (Asks::First, "paga la factura", "asked"),
+    for (asks, words, heard) in [
+        (Asks::Announces, "abre el informe", "asked: ¿Pago $41.20?"),
+        (Asks::Announces, "paga la factura", "announced: Pago $41.20"),
+        (Asks::First, "paga la factura", "asked: ¿Pago $41.20?"),
+        (Asks::First, "pay the bill", "asked: Pay $41.20?"),
     ] {
         let mut desk = desk();
         desk.settings.asks = asks;
@@ -750,7 +751,7 @@ async fn money_that_they_never_spoke_of_waits_for_a_yes() {
         let cmd = line("click 5 5");
         let assessed = gate.assess(&cmd, None, words, &landing, true).await;
         gate.finalize(&cmd, assessed).await;
-        assert_eq!(desk.heard()[1], format!("{how}: Press \"Pay $41.20\""), "{words}");
+        assert_eq!(desk.heard()[1], heard, "{words}");
     }
 }
 
@@ -804,7 +805,7 @@ async fn a_refused_line_leaves_no_trace() {
     desk.user.yes.set(true);
     let said = desk.run(&["type \"--yes-live\"", "press return"]).await;
     assert_eq!(actions(&said), [Action::Allow; 2]);
-    assert_eq!(desk.asked().last().unwrap(), "Press Return wherever the cursor is");
+    assert_eq!(desk.asked().last().unwrap(), "Confirm what is on the screen?");
 }
 
 #[tokio::test]
@@ -812,12 +813,12 @@ async fn the_question_names_what_the_line_acts_on_whatever_made_it_ask() {
     let field = Arc::new(element("AXTextField", "To"));
     let [archive, delete] = ["Archive", "Delete"].map(|title| Arc::new(element("AXButton", title)));
     for (text, targets, score, words) in [
-        ("press return", vec![&field], 0.0, "Press Return in \"To\""),
-        ("click 40 18", vec![&archive], 4.0, "Press \"Archive\""),
-        ("click 40 18", vec![], 4.0, "Press something the app does not name"),
+        ("press return", vec![&field], 0.0, "Send what is in “To”?"),
+        ("click 40 18", vec![&archive], 4.0, "Press “Archive”?"),
+        ("click 40 18", vec![], 4.0, "Press something without a name?"),
         // The one that asks, and not the one it would rather be.
-        ("press space", vec![&field, &delete], 0.0, "Press Space on \"Delete\""),
-        ("press space", vec![&field, &delete], 4.0, "Press Space on \"Delete\""),
+        ("press space", vec![&field, &delete], 0.0, "Delete it?"),
+        ("press space", vec![&field, &delete], 4.0, "Delete it?"),
     ] {
         let desk = desk();
         desk.decider.score.set(score);
@@ -829,7 +830,45 @@ async fn the_question_names_what_the_line_acts_on_whatever_made_it_ask() {
         let (gate, cmd) = (desk.gate(), line(text));
         let assessed = gate.assess(&cmd, None, "", &landing, true).await;
         gate.finalize(&cmd, assessed).await;
-        assert_eq!(desk.asked(), [format!("{words} while holding Shift")]);
+        assert_eq!(desk.asked(), [words]);
+    }
+}
+
+/// Nobody can say yes to a command that they do not see.
+#[tokio::test]
+async fn a_command_is_told_as_it_was_typed() {
+    let terminal = Arc::new(element("AXTextArea", "Terminal 1, zsh"));
+    for (lines, on, words) in [
+        (
+            &["type \"npm \"", "type \"test\"", "press return"][..],
+            Some(&terminal),
+            "Run “npm test”?",
+        ),
+        (&["type \"npm test\\n\""], Some(&terminal), "Run “npm test”?"),
+        // It was written by somebody else.
+        (&["press return"], Some(&terminal), "Run the command?"),
+        // It is one wherever it goes.
+        (
+            &["type \"dardo run --li\"", "type \"ve\"", "press return"],
+            None,
+            "Run “dardo run --live”?",
+        ),
+        (&["type \"ls\"", "press return"], None, "Confirm what is on the screen?"),
+    ] {
+        let desk = desk();
+        desk.user.yes.set(true);
+        let landing = Landing {
+            targets: on.into_iter().cloned().collect(),
+            ..Landing::default()
+        };
+        let gate = desk.gate();
+        for (i, text) in lines.iter().enumerate() {
+            desk.decider.score.set(if i + 1 == lines.len() { 4.0 } else { 0.0 });
+            let cmd = line(text);
+            let assessed = gate.assess(&cmd, None, "", &landing, true).await;
+            gate.finalize(&cmd, assessed).await;
+        }
+        assert_eq!(desk.asked().last().unwrap(), words, "{lines:?}");
     }
 }
 

@@ -15,6 +15,7 @@ use crate::notice::Notice;
 use crate::open;
 use crate::session::{Sees, Told};
 use crate::show::{self, now};
+use crate::tongue::stops;
 use crate::view::{Fix, Problem, Rehearsal};
 
 impl App {
@@ -49,7 +50,7 @@ impl App {
             Told::Asks { about, by_itself } => {
                 let lasts = Duration::from_secs(self.view.settings.countdown.into());
                 match by_itself {
-                    true => stage.notice(&about, self.tongue.stops(self.live.is_on()), lasts, now()),
+                    true => stage.notice(&about, stops(self.tongue, self.live.is_on()), lasts, now()),
                     false => stage.ask(&about, lasts, now()),
                 }
             }
@@ -74,7 +75,7 @@ impl App {
                 }
                 Speaker::Agent if text.is_empty() => self.live.answers(),
                 Speaker::Agent => {
-                    stage.saying(&text, now());
+                    stage.say(&text, now());
                     self.serves();
                 }
             },

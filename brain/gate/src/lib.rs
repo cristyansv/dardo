@@ -34,6 +34,7 @@ mod harmless;
 mod keyboard;
 pub mod keys;
 mod linear;
+mod phrases;
 mod question;
 mod reading;
 mod risk;

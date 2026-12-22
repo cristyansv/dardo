@@ -27,16 +27,21 @@ pub(crate) struct TypedLine {
 impl TypedLine {
     /// What the rules say about the whole line, when `cmd` runs it.
     pub(crate) fn check(&self, cmd: &Command, held: &Held, rules: &Rules) -> Option<Verdict> {
-        if (self.text.is_empty() && !self.overflow) || !runs_line(cmd, held) {
+        if self.text.is_empty() && !self.overflow {
             return None;
         }
-        let line = format!("{}{}", self.text, typed_by(cmd, held).unwrap_or(""));
+        let line = self.run_by(cmd, held)?;
         if let Some(verdict) = rules.text_rules(&line) {
             let reason = verdict.reason + " (the whole typed line)";
             return Some(Verdict { reason, ..verdict });
         }
         let too_long = || Verdict::confirm(format!("the typed line is over {CAP} characters, too long to check"));
         self.overflow.then(too_long)
+    }
+
+    /// The whole line, with what `cmd` types itself. `None`: it does not run it.
+    pub(crate) fn run_by(&self, cmd: &Command, held: &Held) -> Option<String> {
+        runs_line(cmd, held).then(|| format!("{}{}", self.text, typed_by(cmd, held).unwrap_or("")))
     }
 
     /// Follow a line that runs. `held` includes what the line itself holds.

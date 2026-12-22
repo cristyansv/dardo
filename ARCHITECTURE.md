@@ -59,7 +59,7 @@ A crate uses only those below it.
 | `kernel` | What everybody shares: settings, the clock, private files, what must not be shown, and the traits a part asks for |
 | `lines` | The lines a model writes, the names of keys, the list of elements |
 | `picture` | Pictures of a screen: made, cut, compared, encoded |
-| `text` | What is a letter, a space or the same letter, for whatever must be safe |
+| `text` | What is a letter, a space or the same letter, for whatever must be safe, and the language somebody talks in |
 
 | `mac/` | One job |
 |---|---|

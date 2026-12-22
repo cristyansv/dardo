@@ -718,7 +718,7 @@ mod tests {
             task().await;
             let questions = world.app.values("confirm.request", "summary");
             let about: Vec<_> = questions.iter().filter_map(|asked| asked.split(' ').next()).collect();
-            let all = ["Press", "Press", "Type", "Press"];
+            let all = ["Send", "Send", "Type", "Send"];
             assert_eq!(about, if stays { &all[..] } else { &all[3..] }, "{asked}");
         }
     }
@@ -768,14 +768,11 @@ mod tests {
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn a_message_is_sent_without_a_question_when_they_said_to_send_it() {
         for (says, asks) in [
-            (&[("write it down", false)][..], &["Press Return in \"Message\""][..]),
+            (&[("write it down", false)][..], &["Send the message?"][..]),
             (&[("tell Bob that I send it later", false)], &[]),
             (&[("tell Bob", false), ("that I send it later", true)], &[]),
             // Those words were for something else.
-            (
-                &[("tell Bob", false), ("write it down", false)],
-                &["Press Return in \"Message\""],
-            ),
+            (&[("tell Bob", false), ("write it down", false)], &["Send the message?"]),
         ] {
             let (world, live) = world(json!({"mode": "drive", "capabilities": ["ax.at"]}), judged_by_words());
             let field = json!({"role": "AXTextArea", "title": "Message", "x": 0, "y": 0, "w": 128, "h": 96});
@@ -793,6 +790,30 @@ mod tests {
             }
             assert_eq!(world.app.lines().len(), 3);
             assert_eq!(world.app.values("confirm.request", "summary"), asks, "{says:?}");
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn they_are_asked_in_their_language_and_about_the_app_in_front() {
+        let (world, live) = world(json!({"mode": "drive"}), judged_by_words());
+        world.app.says_yes.set(true);
+        let pointer = json!({"x": 0, "y": 0});
+        let front = json!({"held": [], "pointer": pointer, "drive_consent": true, "frontmost_app": "Safari"});
+        world.say("client.state", front).await;
+        let desk = desk(&world, &live).await;
+        for (says, line, asks) in [
+            ("What is the weather in Rome?", "press cmd+w", "Close this tab?"),
+            ("Busca un vuelo a Roma.", "press cmd+w", "¿Cierro esta pestaña?"),
+            // It is of any language, so they still talk in the one before.
+            ("Slack.", "press cmd+q", "¿Cierro Safari?"),
+        ] {
+            desk.tell(heard(says, false));
+            assert!(desk.take_turn().unwrap().act(line).await.unwrap().ran(), "{says}");
+            assert_eq!(
+                world.app.values("confirm.request", "summary").last().unwrap(),
+                asks,
+                "{says}"
+            );
         }
     }
 
@@ -840,18 +861,22 @@ mod tests {
         let (world, live) = world(terms, judged_by_words());
         let desk = desk(&world, &live).await;
         let turn = desk.take_turn().unwrap();
-        for (says, goes_on, by_itself) in [
-            ("pay the water bill", false, true),
-            ("how much is it?", true, false),
-            ("yes", true, true),
-            ("from which account?", true, false),
-            ("pay it", true, true),
+        for (says, goes_on, asks) in [
+            ("pay the water bill", false, "Press something that may pay"),
+            ("how much is it?", true, "Press something that may pay?"),
+            ("yes", true, "Press something that may pay"),
+            ("from which account?", true, "Press something that may pay?"),
+            ("pay it", true, "Press something that may pay"),
+            ("¿cuánto es?", true, "¿Pulso algo que quizá pague?"),
+            // It is of any language.
+            ("ok", true, "Pulso algo que quizá pague"),
         ] {
             desk.tell(heard(says, goes_on));
             let pays = turn.act("click 10 10");
             assert!(timeout(Duration::from_secs(1), pays).await.is_err(), "{says}");
             let asked = world.app.heard("confirm.request").pop().unwrap();
-            assert_eq!(asked.get("by_itself").is_some(), by_itself, "{says}");
+            assert_eq!(asked["summary"], asks, "{says}");
+            assert_eq!(asked.get("by_itself").is_some(), !asks.ends_with('?'), "{says}");
             // They begin to talk, and it is no yes.
             desk.tell(News::HeldBack);
         }

@@ -35,12 +35,20 @@ pub(crate) enum Voice {
     Hints,
 }
 
+/// A part of a text that stands out.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Stressed {
+    /// So many, from the first one of the text on.
+    pub letters: Range<usize>,
+    /// When the last of them has come.
+    pub there: Instant,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Bubble {
     /// Without the stars of the model.
     pub text: String,
-    /// What stands out of it: so many letters, from the first one on.
-    pub stressed: Vec<Range<usize>>,
+    pub stressed: Vec<Stressed>,
     pub voice: Voice,
     /// When it came up. Its words can be others since.
     pub up: Instant,
@@ -76,7 +84,8 @@ impl Bubble {
                 .count()
         };
         let known = before.map_or(0, same);
-        let settles = now + coming(voice, text.chars().count() - known);
+        let new = text.chars().count() - known;
+        let settles = now + coming(voice, new);
         let mut stay = match voice {
             Voice::Heard => Stay::of(WAITS, settles),
             Voice::Said | Voice::Warns => Stay::to_read(&text, settles),
@@ -85,10 +94,21 @@ impl Bubble {
         };
         // The pointer has not left it.
         stay.point(before.is_some_and(|before| before.stay.is_held()), now);
-        let stressed = match before {
-            Some(before) => kept(&before.stressed, &stressed, known),
-            None => stressed,
+        let old = before.map_or(&[][..], |before| &before.stressed);
+        let comes = |letter: usize| {
+            let share = letter.saturating_sub(known) as f64 / new.max(1) as f64;
+            now + (settles - now).mul_f64(share.min(1.0))
         };
+        let part = |letters: Range<usize>| {
+            // One that was there grows, and does not come anew.
+            let same = old.iter().find(|old| old.letters.start == letters.start);
+            let there = same.map(|old| old.there).filter(|there| *there <= now);
+            Stressed {
+                there: there.unwrap_or_else(|| comes(letters.end)),
+                letters,
+            }
+        };
+        let stressed = kept(old, &stressed, known).into_iter().map(part).collect();
         Bubble {
             text,
             stressed,
@@ -172,8 +192,11 @@ impl Bubble {
 }
 
 /// A word stays as heavy as it came, or all that is after it would move.
-fn kept(before: &[Range<usize>], stressed: &[Range<usize>], known: usize) -> Vec<Range<usize>> {
-    let there = before.iter().filter(|part| part.start < known);
+fn kept(before: &[Stressed], stressed: &[Range<usize>], known: usize) -> Vec<Range<usize>> {
+    let there = before
+        .iter()
+        .map(|part| &part.letters)
+        .filter(|part| part.start < known);
     let grown = there.map(|part| stressed.iter().find(|new| new.start == part.start).unwrap_or(part));
     let new = stressed.iter().filter(|part| part.start >= known);
     grown.chain(new).cloned().collect()
@@ -194,6 +217,7 @@ fn coming(voice: Voice, letters: usize) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::underline::GROWS;
 
     const fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
@@ -349,7 +373,8 @@ mod tests {
         let mut last: Option<Bubble> = None;
         let mut say = |text: &str, ms: u64| -> (usize, Vec<(usize, usize)>) {
             let bubble = Bubble::new(text, Voice::Said, last.as_ref(), start + Duration::from_millis(ms));
-            let stressed = bubble.stressed.iter().map(|part| (part.start, part.end)).collect();
+            let letters = bubble.stressed.iter().map(|part| &part.letters);
+            let stressed = letters.map(|part| (part.start, part.end)).collect();
             let known = bubble.known;
             last = Some(bubble);
             (known, stressed)
@@ -361,6 +386,30 @@ mod tests {
         assert_eq!(say("Done. I sent it to **Ana**.", 4000), (4, vec![(0, 4), (19, 22)]));
         assert_eq!(say("Yes", 5000), (0, vec![]));
         assert_eq!(say("**Yes**, it is", 6000), (3, vec![]), "it does not become it");
+    }
+
+    #[test]
+    fn it_knows_when_what_stands_out_is_there() {
+        let start = Instant::now();
+        let there = |bubble: &Bubble| -> Vec<f64> {
+            let parts = bubble.stressed.iter();
+            let passed = parts.map(|part| (part.there - start).as_secs_f64() * 1000.0);
+            passed.map(f64::round).collect()
+        };
+        // Each letter takes 14 ms. The last one of "four" is the 13th.
+        let one = said("It is at **four**. Bring **it", start);
+        assert_eq!(there(&one), [182.0, 322.0]);
+        let more = |text: &str, before: &Bubble, at: u64| Bubble::new(text, Voice::Said, Some(before), start + ms(at));
+        let grows = more("It is at **four**. Bring **it to Ana", &one, 200);
+        assert_eq!((grows.known, there(&grows)), (14, vec![182.0, 200.0 + 16.0 * 14.0]));
+        let longer = more("It is at **four**. Bring **it to Ana and Bo**.", &grows, 1000);
+        assert_eq!(longer.stressed[1].letters, 21..37);
+        assert_eq!(there(&longer), there(&grows), "what is there does not come anew");
+        // All that comes after it is over before the light on its letters is.
+        for bubble in [&one, &grows, &longer] {
+            let last = bubble.stressed.iter().map(|part| part.there + GROWS).max();
+            assert!(last.is_some_and(|last| bubble.changes(last) == Some(last)));
+        }
     }
 
     #[test]

@@ -17,7 +17,6 @@ use crate::mood::{Mood, Moods};
 use crate::notice::Notice;
 use crate::question::Question;
 use crate::scene::{Does, Hint, Scene, Trip};
-use crate::stress::whole;
 use crate::touch::{Touch, Waits};
 use crate::wait::Wait;
 
@@ -100,13 +99,9 @@ impl Stage {
         self.change(|scene| scene.moods.done(now));
     }
 
-    /// All of an answer. Right after an error it is all of what went wrong.
+    /// What the agent says: all of it so far. Right after an error it is all of
+    /// what went wrong.
     pub fn say(&mut self, text: &str, now: Instant) {
-        self.saying(&whole(text.trim()), now);
-    }
-
-    /// What the agent says while it speaks: all of it so far.
-    pub fn saying(&mut self, text: &str, now: Instant) {
         let failed = self.scene.borrow().moods.at(now).mood == Mood::Error;
         self.speak(text, if failed { Voice::Warns } else { Voice::Said }, now);
     }
@@ -319,8 +314,6 @@ impl Stage {
 
 #[cfg(test)]
 mod tests {
-    use std::ops::Range;
-
     use dardo_system::testing::FakeDesk;
     use dardo_system::{Handle, Mapping, Rect};
 
@@ -514,19 +507,18 @@ mod tests {
     }
 
     #[test]
-    fn a_short_answer_stands_out_once_it_is_all_there() {
+    fn only_what_the_model_has_marked_stands_out() {
         let mut world = World::new();
-        let stressed = |world: &World| -> Vec<String> {
+        for (text, all) in [
+            (" Done. ", &[][..]),
+            ("**Done.**", &["Done"]),
+            ("It is at **four**", &["four"]),
+        ] {
+            world.stage.say(text, world.start);
             let bubble = world.scene().bubble.unwrap();
-            let part = |part: &Range<usize>| bubble.text[part.clone()].to_owned();
-            bubble.stressed.iter().map(part).collect()
-        };
-        world.stage.say(" Done. ", world.start);
-        assert_eq!(stressed(&world), ["Done"]);
-        world.stage.saying("Your", world.at(10));
-        assert!(stressed(&world).is_empty(), "the agent goes on");
-        world.stage.saying("Your next meeting is at **four**", world.at(20));
-        assert_eq!(stressed(&world), ["four"]);
+            let parts = bubble.stressed.iter().map(|part| &bubble.text[part.letters.clone()]);
+            assert_eq!(parts.collect::<Vec<_>>(), all, "{text}");
+        }
     }
 
     #[test]

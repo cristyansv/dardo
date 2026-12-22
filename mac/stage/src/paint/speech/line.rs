@@ -1,14 +1,18 @@
 //! A line of what the companion says, and how its letters come in.
 
+use std::time::Instant;
+
 use dardo_system::Rect;
 use objc2::rc::Retained;
 use objc2_core_foundation::CGPoint;
 use objc2_quartz_core::{CAGradientLayer, CALayer};
 
 use crate::lettering::Letters;
+use crate::paint::bar::Bar;
 use crate::paint::canvas::{Canvas, cut, dye, locate};
 use crate::paint::words::Words;
 use crate::theme::WHITE;
+use crate::underline::{Underline, grown};
 
 /// Letters come in over so much of a line behind the caret, and light is on so
 /// much of it.
@@ -20,6 +24,8 @@ pub(super) struct Line {
     pub width: f64,
     pub is_from_right: bool,
     comes: Comes,
+    /// Each with the moment when the words over it are there.
+    pub bars: Vec<(Bar, Option<Instant>)>,
 }
 
 /// How far a line has come. The places are from its start.
@@ -47,12 +53,24 @@ enum Comes {
 }
 
 impl Line {
-    /// Its places are from its top left corner.
-    pub fn new(canvas: Canvas, words: &Words, width: f64, is_lit: bool) -> Line {
+    /// Its places are from its top left corner. `under`: the lines under it,
+    /// and since when their words are there.
+    pub fn new(
+        canvas: Canvas,
+        words: &Words,
+        width: f64,
+        is_lit: bool,
+        under: Vec<(Underline, Option<Instant>)>,
+    ) -> Line {
         let Letters { points, pitch, .. } = words.letters;
         let is_from_right = words.typeset().is_from_right();
         let place = Rect::new(0.0, 0.0, width, pitch);
         let layer = canvas.group();
+        let bars = under.into_iter().map(|(line, there)| (Bar::new(canvas, line), there));
+        let bars: Vec<_> = bars.collect();
+        for (bar, _) in &bars {
+            layer.addSublayer(&bar.layer);
+        }
         layer.addSublayer(&canvas.line(words, place));
         // Some letters reach out of their line, and none of them is cut.
         let across = |x: f64, wide: f64| Rect::new(x, -points, wide, pitch + 2.0 * points);
@@ -78,6 +96,7 @@ impl Line {
             width,
             is_from_right,
             comes,
+            bars,
         }
     }
 
@@ -93,7 +112,10 @@ impl Line {
         self.layer.setOpacity((left * left) as f32);
     }
 
-    pub fn show(&self, seen: Seen) {
+    pub fn show(&self, seen: Seen, now: Instant) {
+        for (bar, there) in &self.bars {
+            bar.show(grown(*there, now));
+        }
         let mask = match &self.comes {
             Comes::Softly(mask) => {
                 let is_there = seen.come >= 1.0 || seen.from >= self.width;

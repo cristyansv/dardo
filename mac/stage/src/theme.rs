@@ -66,6 +66,11 @@ impl Look {
         self.pick(brand::STRESSED)
     }
 
+    /// Of the line under that, from its first letter to its last.
+    pub fn underline(self) -> [Colour; 4] {
+        brand::UNDER.map(|part| self.pick(part))
+    }
+
     /// What words are on where nothing blurs the screen behind them.
     pub fn surface(self) -> Colour {
         self.pick(brand::SURFACE)

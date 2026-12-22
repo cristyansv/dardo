@@ -19,6 +19,7 @@ dardo-lines.workspace = true
 dardo-protocol.workspace = true
 dardo-stage.workspace = true
 dardo-system.workspace = true
+dardo-text.workspace = true
 dardo-update.workspace = true
 dardo-voice.workspace = true
 base64.workspace = true

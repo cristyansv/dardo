@@ -61,8 +61,8 @@ impl GitHub {
         Ok(None)
     }
 
-    pub async fn get(&self, release: &Release, to: &Path) -> Result<(), Failed> {
-        let mut at = release.file();
+    pub async fn get(&self, file: Url, to: &Path) -> Result<(), Failed> {
+        let mut at = file;
         for _ in 0..REDIRECTS {
             if !self.releases.has_files(&at) {
                 break;
@@ -131,10 +131,13 @@ mod tests {
         server.requests().into_iter().map(|request| request.path).collect()
     }
 
-    async fn get(github: &GitHub, release: &Release) -> (TempDir, Result<Vec<u8>, Failed>) {
+    const FILE: &str = "/manurueda/dardo/releases/download/v1.2.3/Dardo.zip";
+
+    /// That file of the server.
+    async fn get(github: &GitHub, server: &StubServer) -> (TempDir, Result<Vec<u8>, Failed>) {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("app.zip");
-        let got = github.get(release, &file).await;
+        let got = github.get(Url::parse(&server.url(FILE)).unwrap(), &file).await;
         (folder, got.map(|()| fs::read(file).unwrap()))
     }
 
@@ -187,27 +190,23 @@ mod tests {
         assert_eq!(at(&broken).latest().await, Err(Failed::ForNow));
         // The release is there before its file is.
         let early = StubServer::start([Answer::status(404, "Not Found")]);
-        let (_folder, got) = get(&at(&early), &release(&early)).await;
+        let (_folder, got) = get(&at(&early), &early).await;
         assert_eq!(got, Err(Failed::ForNow));
     }
 
     #[tokio::test(flavor = "local")]
     async fn the_file_comes_from_where_github_keeps_it() {
         let server = StubServer::start([sent_to("/kept/here?signature=1"), Answer::ok("the app")]);
-        let (_folder, got) = get(&at(&server), &release(&server)).await;
+        let (_folder, got) = get(&at(&server), &server).await;
         assert_eq!(got.unwrap(), b"the app");
-        let asked = [
-            "/manurueda/dardo/releases/download/v1.2.3/Dardo.zip",
-            "/kept/here?signature=1",
-        ];
-        assert_eq!(paths(&server), asked);
+        assert_eq!(paths(&server), [FILE, "/kept/here?signature=1"]);
     }
 
     #[tokio::test(flavor = "local")]
     async fn nobody_else_is_asked_for_the_file() {
         let other = StubServer::start([Answer::ok("another app")]);
         let server = StubServer::start([sent_to(&other.url("/Dardo.zip"))]);
-        let (_folder, got) = get(&at(&server), &release(&server)).await;
+        let (_folder, got) = get(&at(&server), &server).await;
         assert!(matches!(got, Err(Failed::ForGood(_))), "{got:?}");
         assert!(other.requests().is_empty());
     }
@@ -217,9 +216,9 @@ mod tests {
         let server = StubServer::start([Answer::ok("eight by"), Answer::ok("nine byte")]);
         let mut github = at(&server);
         github.limit = 8;
-        let (_folder, fits) = get(&github, &release(&server)).await;
+        let (_folder, fits) = get(&github, &server).await;
         assert_eq!(fits.unwrap(), b"eight by");
-        let (_folder, more) = get(&github, &release(&server)).await;
+        let (_folder, more) = get(&github, &server).await;
         assert_eq!(more, Err(Failed::ForGood("its file is too large".into())));
     }
 }

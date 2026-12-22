@@ -399,7 +399,7 @@ mod tests {
         ];
         for (origin, asks) in [
             // Another program wants it.
-            (Origin::Model, &["Press Return in \"Message\""][..]),
+            (Origin::Model, &["Send the message?"][..]),
             (Origin::User, &[]),
         ] {
             let asked = json!({"mode": "drive", "capabilities": ["ax.at"]});

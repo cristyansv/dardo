@@ -185,12 +185,13 @@ mod tests {
             world.app.focused.replace(Some(letter));
         };
         let lines = "click 10 10\npress delete\n";
-        let asks = ["Press Delete on \"Ana, Lunch on Friday\""];
+        let asks = ["Delete “Ana, Lunch on Friday”?"];
         for (asked, expected) in [
             ("Delete the email from Ana", &[][..]),
             ("Borra el correo de Ana", &[]),
             ("Answer the email from Ana", &asks),
             ("Go back to the list", &asks),
+            ("Contesta al correo de Ana", &["¿Borro «Ana, Lunch on Friday»?"]),
         ] {
             for questions in questions(asked, lines, &["ax.at", "ax.focus"], app).await {
                 assert_eq!(questions, expected, "{asked}");
@@ -216,7 +217,7 @@ mod tests {
                 world.app.focused.replace(Some(password));
             };
             for questions in questions("fill in what Bob uses", lines, &["ax.at", "ax.focus"], app).await {
-                assert_eq!(questions, ["Type a password in \"Password\""], "{lines}");
+                assert_eq!(questions, ["Type your password?"], "{lines}");
             }
         }
     }

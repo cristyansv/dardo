@@ -1,7 +1,6 @@
 //! What an answer is about. The model writes stars around it, and nobody sees
 //! those: it stands out by how it looks.
 
-use std::borrow::Cow;
 use std::ops::Range;
 
 use crate::answer::Run;
@@ -93,24 +92,35 @@ fn is_end(words: &[char], at: usize) -> bool {
     }
 }
 
-/// An answer of one or two words is about all of them, also when the model
-/// has not said so.
-pub(crate) fn whole(text: &str) -> Cow<'_, str> {
-    let count = text.split_whitespace().count();
-    if (1..=2).contains(&count) && !text.contains('*') && !text.chars().any(is_unspaced) {
-        format!("**{text}**").into()
-    } else {
-        text.into()
+/// Where such words are, so many letters from the first one on. Those side by
+/// side are one part.
+pub(crate) fn joined(runs: &[Run], is_such: impl Fn(&Run) -> bool) -> Vec<Range<usize>> {
+    let mut parts: Vec<Range<usize>> = Vec::new();
+    let mut at = 0;
+    for run in runs {
+        let from = at;
+        at += run.text.chars().count();
+        match parts.last_mut() {
+            _ if !is_such(run) => {}
+            Some(last) if last.end == from => last.end = at,
+            _ => parts.push(from..at),
+        }
     }
+    parts
 }
 
-/// Whether nobody sees there how many words there are: in Chinese, Japanese,
-/// Thai, Lao, Burmese and Khmer.
-fn is_unspaced(letter: char) -> bool {
-    matches!(
-        letter,
-        '\u{e00}'..='\u{eff}' | '\u{1000}'..='\u{109f}' | '\u{1780}'..='\u{17ff}' | '\u{3040}'..='\u{9fff}'
-    )
+/// Where a line belongs under them: under what stands out, if that is a few
+/// words. None is under the signs around it, nor under code: it is on a cap.
+pub(crate) fn lined(runs: &[Run]) -> Vec<Range<usize>> {
+    let words: Vec<char> = runs.iter().flat_map(|run| run.text.chars()).collect();
+    let parts = joined(runs, |run| run.bold && !run.code).into_iter();
+    parts.filter_map(|part| bare(&words, part)).filter(are_few).collect()
+}
+
+/// Under about as many letters as fit side by side, a line looks like that of
+/// a link.
+pub(crate) fn are_few(letters: &Range<usize>) -> bool {
+    letters.len() <= 40
 }
 
 /// The same words, and bold is what stands out. `from`: so many letters of the
@@ -164,9 +174,36 @@ mod tests {
             ("הפגישה ב־**16:00**.", "הפגישה ב־[16:00]."),
             ("Nothing of **** or **.** it", "Nothing of  or . it"),
             ("Just words.", "Just words."),
+            ("Hecho.", "Hecho."),
             ("", ""),
         ] {
             assert_eq!(seen(text), all, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_line_belongs_under_what_stands_out_and_not_under_signs_or_code() {
+        let run = |text: &str| Run {
+            text: text.trim_matches(['*', '`']).to_owned(),
+            bold: text.starts_with('*'),
+            code: text.ends_with('`'),
+            italic: text.ends_with("1"),
+        };
+        for (runs, lined) in [
+            (&["It is at ", "*four*", ", with Ana."][..], &["four"][..]),
+            (
+                &["*One *", "*slanted 1", "* part*", " and", "* more*"],
+                &["One slanted 1 part", "more"],
+            ),
+            (&["*Open *", "*notes.md`", "* now.*"], &["Open", "now"]),
+            (&["*!*"], &[]),
+            (&["It is ", "*the twelve-month plan for two of the design team*"], &[]),
+        ] {
+            let runs: Vec<Run> = runs.iter().map(|text| run(text)).collect();
+            let words: Vec<char> = runs.iter().flat_map(|run| run.text.chars()).collect();
+            let parts = super::lined(&runs).into_iter();
+            let parts: Vec<String> = parts.map(|part| words[part].iter().collect()).collect();
+            assert_eq!(parts, lined);
         }
     }
 
@@ -217,23 +254,5 @@ mod tests {
             assert_eq!(seen(text), text);
         }
         assert_eq!(seen("It is *here*, not *there*"), "It is here, not there");
-    }
-
-    #[test]
-    fn a_short_answer_stands_out_whole() {
-        for (text, all) in [
-            ("Hecho.", "[Hecho]."),
-            ("¡Todo listo!", "¡[Todo listo]!"),
-            ("25 %", "[25 %]"),
-            ("**Done.**", "[Done]."),
-            ("**No**, gracias", "[No], gracias"),
-            ("It is done.", "It is done."),
-            ("完了しました。", "完了しました。"),
-            ("เสร็จแล้ว", "เสร็จแล้ว"),
-            ("완료했습니다.", "[완료했습니다]."),
-            (" ", ""),
-        ] {
-            assert_eq!(seen(&whole(text)), all, "{text}");
-        }
     }
 }

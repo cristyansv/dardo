@@ -46,6 +46,11 @@ impl Keyboard {
         self.typed.borrow().check(cmd, held, rules)
     }
 
+    /// The whole line typed so far, when `cmd` runs it.
+    pub(crate) fn run_by(&self, cmd: &Command, held: &Held) -> Option<String> {
+        self.typed.borrow().run_by(cmd, held)
+    }
+
     /// Whether `cmd` may send what is written. `on`: what it acts on.
     pub(crate) fn check_draft(&self, cmd: &Command, on: Option<&Element>) -> Option<Verdict> {
         self.draft.borrow().check(cmd, on)

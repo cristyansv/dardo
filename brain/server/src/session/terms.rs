@@ -9,6 +9,8 @@ use dardo_protocol::Mode;
 use dardo_protocol::brain::{Capture, SessionCreate};
 use dardo_text::text::is_printable;
 
+use super::reported::Reported;
+
 const MAX_APP_NAME: usize = 256;
 
 pub struct Terms {
@@ -80,6 +82,11 @@ impl Terms {
     /// With each frame the app sends what accessibility lists of its target.
     pub fn lists_elements(&self) -> bool {
         self.target_app.is_some() && self.can("ax.elements")
+    }
+
+    /// The one that input goes to. `None`: nobody knows it.
+    pub fn app(&self, reported: &Reported) -> Option<String> {
+        self.target_app.clone().or_else(|| reported.front_app())
     }
 
     pub fn mode(&self) -> Mode {

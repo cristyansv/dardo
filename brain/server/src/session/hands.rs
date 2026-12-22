@@ -215,6 +215,10 @@ impl Confirm for RunHands {
     fn ask(&self, ask: Ask) -> LocalBoxFuture<'_, bool> {
         Box::pin(self.client.confirm(self.line.get(), ask.summary, ask.by_itself))
     }
+
+    fn app(&self) -> Option<String> {
+        self.terms.app(&self.client.reported)
+    }
 }
 
 fn image(picture: &Picture) -> WireImage {

@@ -13,18 +13,19 @@ use futures_util::future::{LocalBoxFuture, ready};
 
 use crate::{Ask, AskedFor, Asks, Confirm, Gate, Landing, Settings, Verdict};
 
-/// Judges a text and a Return that nobody wrote, so that the next ones find
-/// the patterns there. For a thread of its own, when the program starts.
+/// Judges a text, a Return and a button that nobody wrote, so that the next
+/// ones find the patterns there. For a thread of its own, when the program
+/// starts.
 pub fn warm() {
     judge(
         "ask me first\ndon't send it without asking me\nsend it",
         "hello",
-        "Message",
+        ["Message", "Delete"],
     );
 }
 
-/// What the user `asked` for, in a field of this name.
-fn judge(asked: &str, text: &str, field: &str) {
+/// What the user `asked` for, in a field and with a button of these names.
+fn judge(asked: &str, text: &str, [field, button]: [&str; 2]) {
     let settings = Settings {
         platform: Platform::host(),
         live: true,
@@ -35,17 +36,24 @@ fn judge(asked: &str, text: &str, field: &str) {
         timeout: Duration::ZERO,
     };
     let gate = Gate::new(None, Rc::new(Nobody), settings, Rc::default()).for_the_user(AskedFor::in_words(asked));
-    let field = Element {
-        role: "AXTextArea".into(),
-        title: field.into(),
+    let element = |role: &str, title: &str, dialog: String| Element {
+        role: role.into(),
+        title: title.into(),
+        dialog,
         ..Element::default()
     };
-    let landing = Landing {
-        targets: vec![Arc::new(field)],
-        ..Landing::default()
-    };
-    for verb in [Verb::Type(text.into()), Verb::Press(vec!["return"])] {
+    let field = element("AXTextArea", field, String::new());
+    let button = element("AXButton", button, format!("{button} Report 12?"));
+    for (verb, on) in [
+        (Verb::Type(text.into()), &field),
+        (Verb::Press(vec!["return"]), &field),
+        (Verb::Press(vec!["space"]), &button),
+    ] {
         let cmd = Command::new(verb);
+        let landing = Landing {
+            targets: vec![Arc::new(on.clone())],
+            ..Landing::default()
+        };
         let judged = async {
             gate.finalize(&cmd, gate.assess(&cmd, None, "", &landing, true).await)
                 .await
@@ -86,7 +94,7 @@ mod tests {
             "abre el correo",
             "pregúntame antes, no lo envíes",
         ] {
-            judge(asked, "llego tarde", "Mensaje");
+            judge(asked, "llego tarde", ["Mensaje", "Eliminar"]);
         }
         assert_eq!(BUILT.get(), built);
     }
