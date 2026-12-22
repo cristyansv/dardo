@@ -20,7 +20,7 @@ the tag `python-and-swift`.
 
 ## Gone
 
-- The installer, the updates, the feed of versions.
+- The installer and the feed of versions. The app looks for its own releases.
 - `freefall run`, `replay` and `bench`: the brain has no eyes and hands of its own
   any more. The apps have them.
 - MCP over HTTP. `freefall mcp` talks over standard input and output.

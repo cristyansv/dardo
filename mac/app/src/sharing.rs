@@ -9,6 +9,10 @@ use freefall_kernel::recipient::recipients;
 
 use crate::settings::Settings;
 
+/// Also when nobody gets anything else.
+const UPDATES: &str =
+    " Every ten minutes Freefall asks GitHub for a newer version, and takes only one that its author signed.";
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Sharing {
     /// Companies, and servers that are not on this Mac.
@@ -17,6 +21,8 @@ pub struct Sharing {
     voice_stays: bool,
     /// All the time, and not only when the user asks for something.
     live: bool,
+    /// It looks for newer versions of itself.
+    updates: bool,
 }
 
 impl Sharing {
@@ -33,7 +39,12 @@ impl Sharing {
             }
         }
         let to = recipients(asked.into_iter().map(String::as_str), config);
-        Sharing { to, voice_stays, live }
+        Sharing {
+            to,
+            voice_stays,
+            live,
+            updates: config.updates,
+        }
     }
 
     pub fn to(&self) -> &[String] {
@@ -53,6 +64,11 @@ impl Sharing {
 
     /// For whoever reads it before they agree, and at any time after that.
     pub fn sentence(&self, settings: &Settings) -> String {
+        let updates = if self.updates { UPDATES } else { "" };
+        format!("{}{updates}", self.of_the_user(settings))
+    }
+
+    fn of_the_user(&self, settings: &Settings) -> String {
         if self.to.is_empty() {
             return "Your screen and your voice stay on this Mac.".into();
         }
@@ -101,6 +117,7 @@ mod tests {
             decider: "local".into(),
             stt: "cohere:transcribe-2-nano".into(),
             live_provider: "claude-code:claude-opus-5-6".into(),
+            updates: false,
             ..Config::default()
         }
     }
@@ -180,12 +197,21 @@ mod tests {
     }
 
     #[test]
-    fn one_sentence_says_what_goes_where() {
+    fn a_few_words_say_what_goes_where() {
         let settings = Settings::default();
         let sentence = |sharing: &Sharing| sharing.sentence(&settings);
         assert_eq!(
             sentence(&Sharing::default()),
             "Your screen and your voice stay on this Mac."
+        );
+        let updates = Sharing {
+            updates: true,
+            ..Sharing::default()
+        };
+        assert_eq!(
+            sentence(&updates),
+            "Your screen and your voice stay on this Mac. Every ten minutes Freefall asks GitHub for a newer version, \
+             and takes only one that its author signed."
         );
         let sharing = Sharing::of(&claude(), false);
         assert_eq!(
@@ -202,6 +228,7 @@ mod tests {
             to: vec!["Anthropic".into(), "OpenAI".into()],
             voice_stays: false,
             live: true,
+            updates: false,
         };
         assert_eq!(
             live.sentence(&private),

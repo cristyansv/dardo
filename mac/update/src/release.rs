@@ -5,7 +5,7 @@ use url::{Origin, Url};
 use crate::version::Version;
 
 /// The page of this app, which has its releases.
-pub const REPOSITORY: &str = "https://github.com/manurueda/dardo";
+pub(crate) const REPOSITORY: &str = "https://github.com/manurueda/dardo";
 /// The app, as `mac/program/package/release.sh` puts it there.
 const FILE: &str = "Freefall.zip";
 /// GitHub keeps the files of releases at names under this one.
