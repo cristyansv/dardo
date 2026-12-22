@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use freefall_kernel::Config;
-use freefall_kernel::egress::{gets_words, voice_stays_local};
+use freefall_kernel::egress::{gets_words, is_off, voice_stays_local};
 use freefall_protocol::brain::LiveState;
 use freefall_voice::{Access, Permission};
 use futures_util::stream::{once, unfold};
@@ -145,7 +145,7 @@ impl App {
         } else if self.open.is_none() || view.providers.is_empty() || self.errands.is_under_way(&Errand::Again) {
             Some(Need::News)
         } else {
-            let own = keeps_voice(config).map(Need::Own);
+            let own = nobody_talks(config).or(keeps_voice(config)).map(Need::Own);
             own.or((!is_heard).then_some(Need::SpeechModel))
         }
     }
@@ -303,6 +303,16 @@ impl App {
         // They may have to sign in again.
         self.look_at_models();
     }
+}
+
+/// The model that thinks runs on this Mac, or the user wants none for Live.
+fn nobody_talks(config: &Config) -> Option<Notice> {
+    is_off(&config.live_provider).then(|| {
+        Notice::new(
+            "No model runs Live",
+            "Name one as live_provider in ~/.config/freefall/config.toml, or hold the talk keys while you speak.",
+        )
+    })
 }
 
 /// The user chose that their voice does not leave, and Live would send it.

@@ -149,6 +149,10 @@ async fn an_app_gets_its_task_done() {
     assert!(created["session"].as_str().unwrap().starts_with("s_"));
     assert_eq!(created["provider"], "claude-code:m");
     assert_eq!(created["brain"], "freefall/1.2.3");
+    assert_eq!(
+        created["voice_local"], true,
+        "it hears them here, though nobody chose that"
+    );
     assert_eq!(app.wait("computer.label.updated").await["label"], "Listening");
     app.show_screen().await;
     app.say("input.text.append", json!({"text": "go to the next field"}))
