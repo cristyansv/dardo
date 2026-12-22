@@ -133,6 +133,9 @@ impl Computer<'_> {
 
     pub async fn live(&self) -> Access {
         let (config, spec) = (self.config, &self.config.live_provider);
+        if egress::is_off(spec) {
+            return Access::ready("nobody runs it");
+        }
         let gets_words = egress::gets_words(spec);
         let mut access = self.model(spec).await;
         if !gets_words && egress::voice_stays_local(config) {
@@ -144,7 +147,8 @@ impl Computer<'_> {
             let needs = format!("needs a speech model on this computer. {HOW_TO_GET_ONE}");
             access = Access::stopped("no speech model is on this computer", needs);
         }
-        // Nobody misses the one in the defaults.
+        // Without one of their own they get the one that plans, which is a
+        // problem of its own already.
         access.problem = access.problem.filter(|_| config.named.contains("live_provider"));
         access
     }
@@ -223,6 +227,8 @@ impl Computer<'_> {
 
 #[cfg(test)]
 pub mod testing {
+    use freefall_models::accounts::SignIn;
+
     use super::*;
 
     /// The user is signed in to these programs, or has to do it first.
@@ -233,6 +239,7 @@ pub mod testing {
                 if works { "signed in" } else { "not signed in" }
             ),
             fix: (!works).then(|| format!("{name}: not signed in. Sign in.")),
+            sign_in: if works { SignIn::Yes } else { SignIn::No },
         };
         Report {
             programs: ["one", "two"].map(str::to_owned),
@@ -354,7 +361,7 @@ mod tests {
         let ready = "Or use a model that is ready: --provider ";
         for (key, at, signed_in, another) in [
             ("OPENAI_API_KEY", &nobody, (true, true), "openai:gpt-6-luna"),
-            ("NO_KEY", &nobody, (true, true), "claude-code:claude-opus-5-6"),
+            ("NO_KEY", &nobody, (true, true), "claude-code:claude-sonnet-5-6"),
             ("NO_KEY", &nobody, (true, false), "chatgpt:default"),
             ("NO_KEY", &ollama, (false, false), "ollama:qwen3-vl:4b"),
             ("NO_KEY", &nobody, (false, false), ""),
@@ -452,6 +459,7 @@ mod tests {
     async fn live_sends_no_voice_that_has_to_stay_here() {
         let here = "cohere:transcribe-2-nano";
         for (live, stt, signed_in, state, problem) in [
+            ("off", here, true, "nobody runs it", ""),
             ("gemini-live:x", "openai:x", true, "key found in $GEMINI_API_KEY", ""),
             (
                 "realtime:x",
@@ -495,6 +503,7 @@ mod tests {
             (config.live_provider, config.stt) = (live.into(), stt.into());
             let look = async |computer: Computer<'_>| computer.live().await;
             // Only what the user picked is a problem.
+            config.named.insert("stt".into());
             check(&found(config.clone(), (false, signed_in), look).await, state, "");
             config.named.insert("live_provider".into());
             check(&found(config, (false, signed_in), look).await, state, problem);

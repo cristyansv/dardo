@@ -25,6 +25,9 @@ pub enum Wish {
     Change(Box<dyn FnOnce(&mut Settings) + Send>),
     /// A key by its name, or no key of that name any more.
     Key(String, Option<String>),
+    /// What is missing of Claude Code: it comes, and then their browser opens
+    /// so that they can sign in.
+    Claude,
     /// macOS asks for what is missing, one after another.
     Allow,
     /// They change there what it asked for last.

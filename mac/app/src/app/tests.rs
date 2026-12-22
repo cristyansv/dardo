@@ -1,5 +1,6 @@
 //! The whole app, with a Mac, a brain and a user that the tests play.
 
+mod bringing;
 mod updating;
 mod welcome;
 
@@ -28,7 +29,7 @@ use tokio::time::{pause, sleep, timeout};
 use super::*;
 use crate::ports::{Provider, Secrets, SpeechModel};
 use crate::testing::{FakeBrain, FakeBrains, FakeMac, FakeSecrets, FakeSound, LEFT, RIGHT, home, settle};
-use crate::view::{Status, Talk, Way};
+use crate::view::{Download, Status, Talk, Way};
 
 const CLAUDE: &str = "claude-code:claude-opus-5-6";
 const GEMINI: &str = "gemini:gemini-3.1-flash-lite";
@@ -310,6 +311,7 @@ fn provider(vendor: &str, problem: Option<&str>) -> Provider {
         models: vec!["best".into()],
         key: None,
         problem: problem.map(String::from),
+        missing: None,
     }
 }
 
@@ -1036,15 +1038,14 @@ async fn they_can_talk_again_before_it_has_heard_the_last_of_it() {
 #[tokio::test(flavor = "local")]
 async fn they_can_talk_as_soon_as_it_has_started() {
     let mut world = World::new();
-    world.settings.model = None;
+    world.settings.model = Some(GEMINI.into());
+    world.secrets.set("GEMINI_API_KEY", "k").unwrap();
+    let secrets = world.secrets.clone();
+    let question = secrets.ask();
     world.start();
-    settle().await;
     world.wish(Wish::Talk(true)).await;
     assert_eq!((&*world.scene().pill, world.sound.is_open()), ("Still starting", false));
-    world.brains.finds(CLAUDE);
-    world
-        .wish(Wish::Change(Box::new(|settings| settings.model = Some(CLAUDE.into()))))
-        .await;
+    drop(question);
     world.until(|view| view.talk == Talk::Held).await;
     assert!(world.sound.is_open());
 }
@@ -1322,7 +1323,7 @@ async fn live_begins_by_itself_once_nothing_is_missing() {
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
-async fn live_waits_for_the_speech_model() {
+async fn live_fetches_its_speech_model_and_waits_for_it() {
     let mut world = World::live();
     world.brains.speech_models.replace(vec![speech_model(EAR, false)]);
     world.start();
@@ -1330,6 +1331,8 @@ async fn live_waits_for_the_speech_model() {
     let view = world.view();
     assert_eq!((view.problem, world.sound.is_open()), (None, false));
     assert_eq!(view.live_waits.unwrap().short, "Live waits for its speech model");
+    let (spec, share) = (EAR.into(), Ok(0.0));
+    assert_eq!(view.download, Some(Download { spec, share }), "nobody asked for it");
     // They can hold the keys meanwhile.
     world.wish(Wish::Talk(true)).await;
     assert_eq!(world.view().talk, Talk::Held);
@@ -1341,12 +1344,48 @@ async fn live_waits_for_the_speech_model() {
         "{heard:?}"
     );
 
-    world.wish(Wish::Download(EAR.into())).await;
+    let ended = |how| world.brains.download.take().unwrap().end(how);
+    ended(Err("There is no network.".into()));
+    settle().await;
+    let why = world.view().live_waits.unwrap().full;
+    assert!(why.starts_with("There is no network. "), "{why}");
+    assert!(world.brains.download.borrow().is_none(), "not again at once");
+    sleep(Duration::from_secs(60)).await;
     world.brains.speech_models.replace(vec![speech_model(EAR, true)]);
-    world.brains.download.take().unwrap().end(Ok(()));
+    ended(Ok(()));
     // The next brain finds it.
     world.after_sessions(1).await;
     assert_eq!((world.view().live_waits, world.sound.is_open()), (None, true));
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn nothing_is_fetched_before_they_agree() {
+    let mut world = World::live();
+    world.settings.agreed = None;
+    world.brains.speech_models.replace(vec![speech_model(EAR, false)]);
+    world.start();
+    sleep(Duration::from_secs(60)).await;
+    assert_eq!(world.view().download, None);
+    world.wish(Wish::Agree(true)).await;
+    settle().await;
+    assert!(world.view().download.is_some());
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn nobody_hears_them_when_no_model_runs_live() {
+    let mut world = World::live();
+    world.settings.model = None;
+    world.set("provider = 'ollama:qwen3-vl:4b'");
+    world.start();
+    sleep(Duration::from_secs(60)).await;
+    let view = world.view();
+    assert_eq!(
+        (view.problem, view.live_waits.unwrap().short),
+        (None, "No model runs Live".into())
+    );
+    assert!(world.sound.opened.borrow().is_empty());
+    world.wish(Wish::Talk(true)).await;
+    assert_eq!(world.view().talk, Talk::Held, "the keys work all the same");
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]

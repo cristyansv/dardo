@@ -2,7 +2,8 @@
 //! nobody else could have put there, and running it without the brain's keys.
 //!
 //! Such a program signs in by itself. The brain never reads, copies or
-//! forwards its credentials, and never installs or downloads one.
+//! forwards its credentials. It installs none, unless the user asks for it
+//! (`claude_process::setup`).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -226,9 +227,12 @@ impl Program {
     pub async fn run(&self, args: &[&str], limit: Duration) -> Option<Output> {
         let mut command = self.command();
         command.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
+        command.stdin(Stdio::piped());
         #[cfg(unix)]
         command.process_group(0);
-        let child = command.spawn().ok()?;
+        let mut child = command.spawn().ok()?;
+        // Nobody writes to it. Its end would be an answer to whoever asks.
+        let _input = child.stdin.take();
         let mut group = Group(child.id());
         let output = tokio::time::timeout(limit, child.wait_with_output()).await.ok()?.ok();
         group.0 = None;

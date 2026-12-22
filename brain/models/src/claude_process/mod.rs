@@ -10,6 +10,7 @@
 mod events;
 mod kept;
 mod launch;
+mod setup;
 
 use std::collections::VecDeque;
 use std::fs::File;

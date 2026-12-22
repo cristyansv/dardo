@@ -21,10 +21,10 @@ impl App {
         let offer = problem.as_ref().and_then(|problem| works(problem.fix));
         let is_live = self.view.settings.live;
         let (sharing, asks) = (self.sharing(is_live), self.asks(is_live));
-        let (talk, live_waits) = (self.talks(), self.live_waits());
+        let (talk, live_waits, claude) = (self.talks(), self.live_waits(), self.claude());
         let view = &mut self.view;
         (view.problem, view.offer, view.sharing, view.asks) = (problem, offer, sharing, asks);
-        (view.talk, view.live_waits) = (talk, live_waits);
+        (view.talk, view.live_waits, view.claude) = (talk, live_waits, claude);
         view.tasks = self.tasks.all();
         if let (Some(config), Some(thinker)) = (&config, &self.thinker) {
             view.model.clone_from(&config.provider);
