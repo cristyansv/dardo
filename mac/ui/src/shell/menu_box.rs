@@ -21,8 +21,9 @@ use crate::draw::{Act, Button, Floor, Glass, Lie, Sheet, pane};
 use crate::page::Page;
 use crate::place::Display;
 
+/// What a switch is for has two lines at most next to it.
 const FLOOR: Floor = Floor {
-    width: 240.0,
+    width: 300.0,
     top: 6.0,
     bottom: 6.0,
     edge: 16.0,

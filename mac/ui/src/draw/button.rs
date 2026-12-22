@@ -9,7 +9,7 @@ use objc2_app_kit::{
     NSAccessibility, NSAccessibilitySwitchSubrole, NSButton, NSButtonType, NSControlStateValueOff,
     NSControlStateValueOn, NSEvent, NSFocusRingType, NSTrackingArea, NSTrackingAreaOptions, NSView,
 };
-use objc2_foundation::{NSEdgeInsets, NSRect, NSSize, ns_string};
+use objc2_foundation::{NSEdgeInsets, NSRect, NSSize, NSString, ns_string};
 
 use super::faces::{Face, On, State};
 use super::look::Theme;
@@ -19,6 +19,8 @@ pub struct Ivars {
     face: Face,
     /// AppKit has no words of ours: it would draw them too.
     on: RefCell<On>,
+    /// Than one that has only its words.
+    taller: Cell<f64>,
     is_near: Cell<bool>,
 }
 
@@ -50,7 +52,9 @@ define_class!(
 
         #[unsafe(method(intrinsicContentSize))]
         fn size(&self) -> NSSize {
-            self.ivars().face.size(&self.ivars().on.borrow().words)
+            let Ivars { face, on, taller, .. } = self.ivars();
+            let NSSize { width, height } = face.size(&on.borrow().words);
+            NSSize::new(width, height + taller.get())
         }
 
         #[unsafe(method(alignmentRectInsets))]
@@ -106,6 +110,7 @@ impl Button {
         let button = Button::alloc(mtm).set_ivars(Ivars {
             face,
             on: RefCell::default(),
+            taller: Cell::new(0.0),
             is_near: Cell::new(false),
         });
         // SAFETY: `init` of an NSButton.
@@ -146,6 +151,17 @@ impl Button {
 
     pub fn note(&self, note: &str) {
         note.clone_into(&mut self.ivars().on.borrow_mut().note);
+        NSView::setNeedsDisplay(self, true);
+    }
+
+    /// `inside`: the room of the row, with the switch.
+    pub fn explain(&self, about: &str, inside: f64) {
+        let Ivars { face, on, taller, .. } = self.ivars();
+        about.clone_into(&mut on.borrow_mut().about);
+        taller.set(face.taller(about, inside));
+        let help = (!about.is_empty()).then(|| NSString::from_str(&about.replace('\n', " ")));
+        self.setAccessibilityHelp(help.as_deref());
+        self.invalidateIntrinsicContentSize();
         NSView::setNeedsDisplay(self, true);
     }
 

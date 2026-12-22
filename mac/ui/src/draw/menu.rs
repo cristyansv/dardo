@@ -36,8 +36,8 @@ define_class!(
                 is_enabled: self.isEnabled(),
                 theme: Theme::of(self),
             };
-            let (words, note) = (self.words(), String::new());
-            Face::Choice.draw(self.bounds(), &On { words, note }, state);
+            let on = On { words: self.words(), ..On::default() };
+            Face::Choice.draw(self.bounds(), &on, state);
         }
 
         #[unsafe(method(wantsUpdateLayer))]

@@ -31,6 +31,8 @@ pub struct Room {
 
 pub struct RowView {
     row: Row,
+    /// The room between what stays free at both ends.
+    inside: f64,
     view: Retained<NSView>,
     words: Said,
     note: Retained<Label>,
@@ -93,6 +95,7 @@ impl RowView {
         }
         let made = RowView {
             row,
+            inside,
             view: line.into_super(),
             words,
             note,
@@ -129,6 +132,7 @@ impl RowView {
         }
         if let Some(button) = self.whole() {
             button.note(note);
+            button.explain(&row.about, self.inside);
             note = "";
         }
         self.note.say(note);

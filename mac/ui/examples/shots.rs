@@ -49,6 +49,9 @@ fn main() {
     let own = samples::own();
     let mut taken = samples::own();
     taken.keyboard.taken = vec![Shortcut::talk()];
+    // Where ⌃Space changes the language of the keyboard.
+    let mut others = samples::own();
+    others.keyboard.changes = vec![Shortcut::talk()];
     let asks = View {
         doing: Some(Label::Asking),
         ..samples::working()
@@ -68,7 +71,8 @@ fn main() {
         ("muted", samples::muted(), &own, 1),
         ("broken", samples::broken(), &own, 0),
         ("loading", samples::loading(), &own, 0),
-        ("driving", samples::driving(), &own, 3),
+        ("behind", samples::behind(), &own, 2),
+        ("other-keys", samples::ready(), &others, 3),
         ("working", samples::working(), &own, 2),
         ("asks", asks, &own, 0),
         ("blind", samples::blind(), &own, 0),

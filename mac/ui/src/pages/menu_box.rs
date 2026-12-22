@@ -11,6 +11,11 @@ use super::version::in_short;
 use crate::own::{Own, Todo, Window};
 use crate::page::{Light, Mark, Page, Row, bare, line, primary, sentence, turns};
 
+/// What each of the two switches is for, by something to say. It is the same
+/// when they are on, and so one knows it before.
+const LIVE: &str = "Say “open Notes” at any time.\nNo key to hold.";
+const BACKGROUND: &str = "Say “play some jazz” and go on typing.\nIt leaves your mouse alone.";
+
 pub fn page(view: &View, own: &Own) -> Page {
     let how = line(how(view)).marked(Mark::Dart(light(view.status())));
     // A tap of these keys does the same as the switch.
@@ -18,8 +23,10 @@ pub fn page(view: &View, own: &Own) -> Page {
         Ok(keys) => (keys.to_string(), vec![]),
         Err(trouble) => (String::new(), trouble),
     };
-    let live = turns("Live", view.settings.live, |on, own| own.wish(Wish::Live(on))).noted(keys);
-    let background = turns("Background", view.settings.mode == Mode::Background, stay_behind);
+    let live = turns("Live", view.settings.live, |on, own| own.wish(Wish::Live(on)));
+    let live = live.noted(keys).explained(LIVE);
+    let is_behind = view.settings.mode == Mode::Background;
+    let background = turns("Background", is_behind, stay_behind).explained(BACKGROUND);
     let settings = line("Settings").noted(in_short(view.update.as_ref()));
     let settings = settings.opens(|own| own.open(Window::Settings));
     let quit = line("Quit").opens(|own| own.todo.push(Todo::Quit));
@@ -126,7 +133,10 @@ mod tests {
 
     #[test]
     fn there_is_only_this() {
-        let words = |version| ["Listening", "Live", "⌃Space", "Background", "Settings", version, "Quit"];
+        let words = |version| {
+            let switches = ["Live", "⌃Space", LIVE, "Background", BACKGROUND];
+            [&["Listening"][..], &switches, &["Settings", version, "Quit"]].concat()
+        };
         assert_eq!(shown(&ready()).words(), words(VERSION));
         let update = Some(Update::Coming(release()));
         assert_eq!(shown(&View { update, ..ready() }).words(), words("Updating to 9.0.1"));

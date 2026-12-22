@@ -45,7 +45,7 @@ pub fn the_shortcut_opens_the_box_under_the_menu_bar_and_closes_it(mtm: MainThre
     stage.hot_key(Key::Open);
     assert_eq!(stage.app.shown(), [Shown::Box]);
     let frame = stage.window().frame();
-    assert_eq!((frame.mid().x, frame.max().y, frame.size.width), (960.0, 1047.0, 240.0));
+    assert_eq!((frame.mid().x, frame.max().y, frame.size.width), (960.0, 1047.0, 300.0));
     stage.hot_key(Key::Open);
     assert_eq!(stage.app.shown(), []);
 }

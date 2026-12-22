@@ -31,6 +31,8 @@ pub struct Row {
     /// Small, at the right, before the controls. On the window itself it goes
     /// on after the words.
     pub note: String,
+    /// Small, under the name of what the row turns on: an example of it.
+    pub about: String,
     /// The words can be clicked.
     pub press: Option<Do<()>>,
     pub controls: Vec<Control>,
@@ -157,6 +159,11 @@ impl Row {
     pub fn noted(self, note: impl Into<String>) -> Row {
         let note = note.into();
         Row { note, ..self }
+    }
+
+    pub fn explained(self, about: &str) -> Row {
+        let about = about.into();
+        Row { about, ..self }
     }
 
     pub fn opens(self, press: impl Fn(&mut Own) + 'static) -> Row {

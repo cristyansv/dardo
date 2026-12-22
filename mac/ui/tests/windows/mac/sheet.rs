@@ -8,8 +8,8 @@ use freefall_ui::testing::{Act, Floor, Lie, OffScreen, Own, Sheet};
 use objc2::rc::Retained;
 use objc2::{DowncastTarget, MainThreadMarker};
 use objc2_app_kit::{
-    NSButton, NSControl, NSControlStateValueOff, NSControlStateValueOn, NSPopUpButton, NSTextField, NSTextInputClient,
-    NSTextView, NSView,
+    NSAccessibility, NSButton, NSControl, NSControlStateValueOff, NSControlStateValueOn, NSPopUpButton, NSTextField,
+    NSTextInputClient, NSTextView, NSView,
 };
 use objc2_foundation::{NSRange, NSSize, ns_string};
 
@@ -150,6 +150,20 @@ pub fn two_options_may_have_the_same_name(mtm: MainThreadMarker) {
     let shown = Shown::new(page, mtm);
     let menu = shown.named::<NSPopUpButton>("Microphone");
     assert_eq!((menu.numberOfItems(), menu.indexOfSelectedItem()), (3, 1));
+}
+
+pub fn what_a_switch_is_for_stands_under_it_and_is_spoken_as_its_help(mtm: MainThreadMarker) {
+    let page = |about: &str| Page::from([turns("Background", false, |_, _| {}).explained(about)]);
+    let shown = Shown::new(page(""), mtm);
+    let switch = shown.named::<NSButton>("Background");
+    let help = || switch.accessibilityHelp().map(|help| help.to_string());
+    let small = shown.sheet.height();
+    assert_eq!(help(), None);
+    shown.sheet.show(page("Go on typing.\nIt works behind you."), true);
+    assert!(shown.sheet.height() > small, "it has room of its own");
+    assert_eq!(help().as_deref(), Some("Go on typing. It works behind you."));
+    shown.sheet.show(page(""), true);
+    assert_eq!((shown.sheet.height(), help()), (small, None));
 }
 
 pub fn every_control_has_a_name_to_be_spoken(mtm: MainThreadMarker) {

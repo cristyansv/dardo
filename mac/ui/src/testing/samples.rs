@@ -278,11 +278,10 @@ pub fn working() -> View {
     }
 }
 
-/// It does all with their mouse and keyboard.
-pub fn driving() -> View {
+/// It works behind their windows.
+pub fn behind() -> View {
     let settings = Settings {
-        mode: Mode::Drive,
-        drive: true,
+        mode: Mode::Background,
         ..Settings::clone(&new().settings)
     };
     View {
