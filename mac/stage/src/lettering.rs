@@ -75,9 +75,9 @@ impl Letters {
 pub enum Weight {
     /// To read.
     Regular = 400,
-    /// To press, and what stands out in a text.
+    /// To press.
     Medium = 500,
-    /// Of titles.
+    /// Of titles, and what stands out in a text.
     Strong = 600,
 }
 

@@ -10,6 +10,7 @@ publish.workspace = true
 [[bin]]
 name = "freefall-linux"
 path = "src/main.rs"
+test = false
 
 [features]
 # Wayland capture through PipeWire. Needs libpipewire-0.3 and clang at build

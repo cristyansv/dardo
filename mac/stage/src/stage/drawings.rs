@@ -16,6 +16,7 @@ use crate::landing::{Erase, Landing, Look, Placed, Wish};
 use crate::life::Life;
 use crate::scene::{BREATH, Does, Ring, Trip};
 use crate::shape::{Shape, Tool};
+use crate::stress::read;
 
 /// How long it stays after its last stroke, and where it points.
 const AFTER_INK: Duration = Duration::from_millis(1500);
@@ -82,7 +83,8 @@ impl Stage {
         }
         if let Some(answer) = answer {
             // What is too long for the bubble comes as a card too.
-            let is_same = |bubble: &mut Bubble| bubble.is_to_read() && bubble.text.starts_with(answer.trim());
+            let (answer, _) = read(answer.trim());
+            let is_same = |bubble: &mut Bubble| bubble.is_to_read() && bubble.text.starts_with(&answer);
             self.change(|scene| drop(scene.bubble.take_if(is_same)));
         }
         Ok(())
@@ -231,7 +233,7 @@ mod tests {
     #[test]
     fn the_same_words_are_not_there_twice() {
         let mut world = World::new();
-        let long = "One more line of it. ".repeat(8);
+        let long = "One **more** line of it. ".repeat(8);
         world.stage.say(&long, world.start);
         world.draw(&format!("answer \"{}\"", long.trim())).unwrap();
         assert_eq!((world.drawn().len(), world.scene().bubble), (1, None));

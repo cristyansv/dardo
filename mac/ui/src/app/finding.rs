@@ -9,7 +9,7 @@ use objc2_foundation::NSTimer;
 use super::App;
 use crate::host::Soon;
 use crate::own::Own;
-use crate::shown::Need;
+use crate::shown::{Need, Shown};
 
 impl App {
     /// Finds out what a page needs that the user did not see before.
@@ -22,6 +22,10 @@ impl App {
         // The next keys are for what they see now, and what it asked them
         // before is no question any more.
         self.own.borrow_mut().turn_away();
+        let is_open = now.contains(&Shown::Box);
+        if is_open != before.contains(&Shown::Box) {
+            self.own.borrow_mut().wish(Wish::Menu(is_open));
+        }
         let new = now.iter().filter(|shown| !before.contains(shown));
         new.flat_map(|shown| shown.needs())
             .for_each(|need| self.find_out(*need));

@@ -220,6 +220,8 @@ pub struct ScriptedRecognizer {
     /// What the next recordings say. The ones after them say nothing.
     pub texts: RefCell<VecDeque<Result<String, SpeechError>>>,
     pub delay: Cell<Duration>,
+    /// How often it was made ready. That takes `delay` too.
+    pub warmed: Cell<usize>,
     /// Samples in each recording it was given.
     pub heard: RefCell<Vec<usize>>,
 }
@@ -240,6 +242,14 @@ impl ScriptedRecognizer {
 impl Recognizer for ScriptedRecognizer {
     fn name(&self) -> &str {
         "fake"
+    }
+
+    fn warm(&self) -> LocalBoxFuture<'_, Result<(), SpeechError>> {
+        Box::pin(async {
+            tokio::time::sleep(self.delay.get()).await;
+            self.warmed.set(self.warmed.get() + 1);
+            Ok(())
+        })
     }
 
     fn transcribe(&self, samples: Samples, _rate: u32) -> LocalBoxFuture<'_, Result<String, SpeechError>> {

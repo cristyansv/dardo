@@ -384,7 +384,7 @@ pub(crate) const REQUESTS: &[(Effect, &[&str])] = &[
             "{first}(?:text|message|e-?mail|mail|post|tweet|share|comment)",
             "(?:re)?envi(?:a|as|e|es|ar|ad|amos){it}|mand(?:a|as|e|es|ar|ad|amos){it}",
             "public(?:a|as|ar|ad){it}|publiqu(?:e|es){it}|compart(?:e|es|ir|id|as?){it}",
-            "respond(?:e|es|er|ed){them}|contest(?:a|as|e|es|ar|ad){them}|coment(?:a|ar){it}|invit(?:a|ar){it}",
+            "respond(?:e|es|er|ed){them}|contest(?:a|as|e|es|ar|ad){them}|coment(?:a|ar){it}|invit(?:a|ar|es){it}",
             "(?:di|decir|digas?){to_them}|(?:escrib(?:e|es|ir)|pregunt(?:a|ar)|avis(?:a|ar)|pid(?:e|es)|pedir){to_them}",
             "(?:recuerda|recordar|confirma|confirmar|agradece|agradecer|pasa|pasar){to_them}",
             "(?:escrib(?:e|es|ir)|pregunt(?:a|ar)|avis(?:a|ar)|pid(?:e|es)|pedir) al? {someone}",
@@ -452,12 +452,37 @@ pub(crate) const RETURN: &[&str] = &[
 ];
 
 /// Before one of the words above: the user does not want that, or not yet.
-pub(crate) const NOT_THAT: &[&str] =
-    &["no|not|never|don't|dont|without|before|ready to|nunca|jamas|sin|ni|tampoco|antes de|list[oa]s? para"];
+pub(crate) const NOT_THAT: &[&str] = &[
+    "no|not|never|don't|dont|shouldn't|without|before|ready to|instead of|rather than",
+    "nunca|jamas|sin|ni|tampoco|antes de|list[oa]s? para|en vez de|en lugar de|evita(?:r)?",
+];
+
+/// Nothing goes out, in words that no request has: "no le respondas". `{now}`:
+/// "no le digas que llego tarde" only changes the message.
+pub(crate) const NOTHING_SENT: &[&str] = &[
+    "(?:don't|dont|do not|never) (?:text|message|e-?mail|mail|write|write to|tell|answer) {someone}{now}",
+    r"(?:don't|dont|do not|never) (?:(?:post|tweet|share|comment)\b|answer$|(?:press|hit|click|push) the button)",
+    r"no (?:les?|se l[aoe]s?) {digas}(?: al? \w+)?{now}|no (?:digas|respondas|contestes|comentes) nada\b|no respondas{now}",
+    "no (?:lo subas|le des al? |(?:presiones|aprietes) (?:el |la )?(?:enter|intro|boton|tecla))",
+];
+/// They do it themselves. In "tell Ana I'll send it" that is what she hears.
+pub(crate) const THEMSELVES: &[&str] = &[
+    r"(?:i'll|i will|let me) (?:\w+ )?(?:send|press|hit|click|submit|post|publish|reply|answer|do (?:it|that))\b",
+    r"yo (?:ya )?(?:se )?l[aoe]s? {envio}\b|(?:se )?l[aoe]s? {envio} yo\b|dejame (?:enviar|mandar|publicar)",
+];
+/// Nothing at all is done. "Don't change anything" is about the text.
+pub(crate) const NOTHING_DONE: &[&str] = &[
+    "(?:don't|dont|do not) (?:do|touch|press|click|run) anything{now}|do nothing{now}",
+    "no (?:hagas|toques|pulses|ejecutes) nada{now}|no sigas{now}",
+];
+/// What may stand before one of the three above.
+pub(crate) const BEFORE_A_NO: &str = "and|so|then|please|no|ok|okay|well|just|actually|freefall|\
+     y|ya|que|oye|vale|bueno|por favor|luego|despues|manana|mas tarde";
 
 /// These look like a refusal, or like something for somebody else, and are
 /// neither.
 pub(crate) const NOTHING_OF_IT: &[&str] = &[
+    "(?:don't|dont|do not|never|stop) ask(?:ing)?(?: (?:again|anymore|anything|questions|for))?",
     "don't forget|why not|why don't you|no (?:te |se te )?olvid(?:es|e|ar)|por que no",
     "(?:tell|ask|answer|write back|write to|let|remind) (?:to )?(?:me|us|you)",
     // "a reply", "his last post", "la compra"

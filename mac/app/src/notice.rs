@@ -39,7 +39,7 @@ impl Notice {
             "agent_acting" => "Another agent is acting",
             "acting_lock" => "Cannot create the acting lock",
             "audio" | "audio_busy" | "audio_empty" => "I could not hear that",
-            "dry_run_only" => "Pick a real model to act",
+            "dry_run_only" => "This model only replays a script",
             _ if said.is_empty() => "That did not work",
             _ => said,
         };
@@ -100,10 +100,10 @@ mod tests {
 
     #[test]
     fn of_a_model_that_failed_the_line_says_what_to_do() {
-        let why = "Wait a minute or pick another model. OpenAI answered HTTP 429: too many requests.";
+        let why = "Wait a minute, then try again. OpenAI answered HTTP 429: too many requests.";
         assert_eq!(
             told("error", why),
-            Notice::new("Wait a minute or pick another model…", why)
+            Notice::new("Wait a minute, then try again. OpenAI…", why)
         );
     }
 
