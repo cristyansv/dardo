@@ -74,9 +74,22 @@ pub fn tells_with_a_pronoun(words: &[Word]) -> bool {
         "te" => is_next(&[I_DO_TO_YOU, IT_DOES_TO_US]) || ends_as_a_verb(next) || goes_on(),
         "nos" => is_next(&[WE_DO_TO_US, IT_DOES_TO_US]) || goes_on(),
         "se" => is_next(&[WHOM, IT_DOES_TO_US]) || goes_on(),
-        "lo" | "la" | "los" | "las" => is_next(&[I_DO_IT, DONE_WITH_IT]),
+        "lo" | "la" | "los" | "las" => is_next(&[I_DO_IT, DONE_WITH_IT]) && is_about_it(&words[1..]),
         _ => false,
     }
+}
+
+/// "Necesito para mañana" needs its "lo". "Necesito enviarlo" does not: that is
+/// why they want it written.
+fn is_about_it(words: &[Word]) -> bool {
+    let has_done = is(&words[0], HAVE);
+    let Some((verb, rest)) = words[usize::from(has_done)..].split_first() else {
+        return false;
+    };
+    let is_done = |word: &Word| is(word, DONE_TO_IT) || ends_as_done(word) && !is(word, NOT_DONE_TO_IT);
+    let is_all = rest.is_empty() || verb.ends != Ends::Nothing;
+    let goes_on = || [&WHEN[..], &WITH_IT].iter().any(|ways| begins(rest, ways).is_some());
+    (!has_done || is_done(verb)) && (is_all || goes_on() || is_done(&rest[0]))
 }
 
 /// "A ti te toca", "a mí me va bien".
@@ -86,9 +99,12 @@ fn tells_of_whom(words: &[Word]) -> bool {
 
 /// "Recibida la transferencia", and not "traducido al inglés".
 fn tells_what_is_done(words: &[Word]) -> bool {
+    matches!(words, [done, thing, ..] if ends_as_done(done) && is(thing, THE_THING_DONE))
+}
+
+fn ends_as_done(word: &Word) -> bool {
     const ENDINGS: [&str; 8] = ["ado", "ada", "ados", "adas", "ido", "ida", "idos", "idas"];
-    let is_done = |word: &Word| ENDINGS.iter().any(|end| word.key.ends_with(end));
-    matches!(words, [done, thing, ..] if is_done(done) && is(thing, THE_THING_DONE))
+    ENDINGS.iter().any(|end| word.key.ends_with(end))
 }
 
 /// "Revisa el informe", "apúntame para el jueves", "check the logs".

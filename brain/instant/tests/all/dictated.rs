@@ -420,7 +420,6 @@ fn the_verb_comes_in_many_ways() {
     ]);
 }
 
-/// People ask that of each other, too, and the microphone is always open.
 /// Said in one breath, the pronoun sounds like the end of the verb.
 #[test]
 fn a_pronoun_at_the_verb_goes_back_to_the_text() {
@@ -451,6 +450,13 @@ fn a_pronoun_at_the_verb_goes_back_to_the_text() {
         ("Escríbelo tengo casi terminado.", "lo tengo casi terminado"),
         ("Escríbelo he probado y va perfecto.", "lo he probado y va perfecto"),
         ("Escríbela llamo esta tarde.", "la llamo esta tarde"),
+        ("Escríbelo necesito para mañana.", "lo necesito para mañana"),
+        ("Escríbelo siento, llego tarde.", "lo siento, llego tarde"),
+        ("Escríbela tengo apuntada.", "la tengo apuntada"),
+        ("Escríbela tengo", "la tengo"),
+        ("Escríbelo he visto y me gusta.", "lo he visto y me gusta"),
+        ("Escríbelo hago yo.", "lo hago yo"),
+        ("Escríbelo mando a las 9.", "lo mando a las 9"),
         ("Escribe: te dejo las llaves.", "te dejo las llaves"),
     ]);
     assert_sent(&[("Escríbete llamo luego y envíalo.", "te llamo luego")]);
@@ -464,6 +470,15 @@ fn a_pronoun_at_the_verb_goes_back_to_the_text() {
         "Escríbelo luego.",
         "Escríbela otra vez.",
         "Escríbelos en una lista.",
+        // And this is why.
+        "Escríbelo necesito enviarlo ya.",
+        "Escríbelo tengo que salir.",
+        "Escríbelo tengo prisa.",
+        "Escríbelo espero que te guste.",
+        "Escríbelo espero a Marta.",
+        "Escríbelo he visto un error.",
+        "Escríbelo he quedado a las 8.",
+        "Escríbelo hago el resto el lunes.",
         // Both could be meant.
         "Escríbeme voy a casa.",
         "Escríbeme falta una hora.",
@@ -474,6 +489,7 @@ fn a_pronoun_at_the_verb_goes_back_to_the_text() {
     ]);
 }
 
+/// People ask that of each other, too, and the microphone is always open.
 #[test]
 fn a_question_is_an_order_when_it_is_surely_for_the_agent() {
     for (said, text) in [

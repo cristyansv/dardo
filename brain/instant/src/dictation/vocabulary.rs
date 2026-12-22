@@ -103,6 +103,16 @@ pub const I_DO_IT: &str = "digo|doy|tengo|tenemos|dejo|dejamos|veo|vemos|subo|su
                            hacemos|miro|miramos|reviso|revisamos|pongo|ponemos|saco|traigo|compro|pruebo|termino|he|\
                            hemos|ha|han|siento|sé|necesito|necesitamos|quiero|queremos|entiendo|espero|pido|busco|\
                            paso|llevo|recojo|cojo|apunto|cierro|confirmo|adjunto|llamo|hablamos|pensamos|sabemos";
+/// What follows "lo tengo" when nothing else is meant: a time, a place, how.
+pub const WITH_IT: [&str; 2] = [
+    "yo|casi|todo|toda|todos|todas|muy|mucho|muchisimo|bien|mal|mejor|claro|listo|lista|en|con|para|por|desde|hasta|\
+     sin|y|e|o|pero|cuando|si|aunque|porque|pronto|antes|aqui|ahi|enseguida|otra|no",
+    "a las|la|primera|ultima|mediodia",
+];
+pub const HAVE: &str = "he|ha|hemos|han";
+pub const DONE_TO_IT: &str = "hecho|dicho|visto|puesto|escrito|abierto|resuelto|devuelto|impreso";
+/// "He quedado": there is nothing that they did it to.
+pub const NOT_DONE_TO_IT: &str = "quedado|llegado|salido|ido|venido|estado|sido|tenido|podido|querido";
 pub const WE_DO_TO_US: &str = "vemos|vamos|hablamos|llamamos|encontramos|quedamos|apuntamos|ponemos|hemos|conocemos|\
                                juntamos|reunimos|pasamos|volvemos|escribimos|acercamos|animamos";
 pub const IT_DOES_TO_US: &str = "ha|han|va|van|viene|vienen|vendria|parece|parecen|gusta|gustan|gustaria|encanta|\
