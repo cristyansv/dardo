@@ -39,25 +39,22 @@ impl RepeatGuard {
     /// Record a line that acts. It is refused when this turn is starting a
     /// third copy.
     pub fn refuse(&mut self, cmd: &Command) -> Option<Refusal> {
-        if !cmd.is_mutating() {
+        if !cmd.acts() {
             return None;
         }
-        self.turn.push(cmd.as_written().to_owned());
+        self.turn.push(cmd.written.clone());
         if self.streak == 0 || !self.last.starts_with(&self.turn) {
             return None;
         }
         // What was typed never leaves the run.
-        let typed = matches!(cmd.verb.as_str(), "type" | "el_type");
-        self.skipped
-            .push(if typed { "type [redacted]" } else { cmd.as_written() }.to_owned());
+        let shown = cmd.typed().map_or(cmd.written.as_str(), |_| "type [redacted]");
+        self.skipped.push(shown.to_owned());
         Some(Refusal::skipped("the same action already ran in the last two turns"))
     }
 
     /// A line that was going to run did not.
     pub fn forget(&mut self, cmd: &Command) {
-        if self.turn.last().is_some_and(|line| line == cmd.as_written()) {
-            self.turn.pop();
-        }
+        self.turn.pop_if(|line| *line == cmd.written);
     }
 
     pub fn end_turn(&mut self, screen_changed: bool) -> Repeat {

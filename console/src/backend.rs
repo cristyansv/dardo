@@ -1,6 +1,7 @@
 //! What each system does for a session. [`crate::fakes`] does it on any of
 //! them, without touching the screen, the mouse or the keyboard.
 
+pub use freefall_lines::Deed;
 use freefall_picture::Picture;
 use freefall_protocol::Mode;
 use freefall_protocol::brain::AxElement;
@@ -30,19 +31,12 @@ pub trait Capture {
     fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Option<Frame>, String>;
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum AxAction {
-    Press,
-    Focus,
-    Insert(String),
-}
-
 pub trait Accessibility {
     /// What the app shows, in the pixels of a picture. Reads that process
     /// only.
     fn tree(&mut self, target: TargetBinding, picture: &Mapping) -> Result<Vec<AxNode>, String>;
     /// Without the pointer.
-    fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<(), String>;
+    fn act(&mut self, target: TargetBinding, element: &AxElement, deed: &Deed) -> Result<(), String>;
 }
 
 /// Whoever implements it keeps a [`crate::plan::Held`], leaves what the agent

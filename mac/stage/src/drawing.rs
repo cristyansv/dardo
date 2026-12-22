@@ -2,9 +2,8 @@
 
 use std::time::Duration;
 
-use freefall_lines::Command;
+use freefall_lines::drawing;
 use freefall_system::Point;
-use serde_json::Value;
 
 use crate::colour::Colour;
 use crate::curve;
@@ -31,23 +30,15 @@ pub(crate) struct Drawing {
 
 impl Drawing {
     /// `None`: the line draws nothing there.
-    pub fn read(line: &Command, ground: Ground) -> Option<Drawing> {
-        let say = |key: &str| {
-            line.args
-                .get(key)
-                .and_then(Value::as_str)
-                .filter(|text| !text.is_empty())
-        };
-        let number = |key: &str| line.args.get(key).and_then(Value::as_f64);
-        let words = say("text").or(say("label")).unwrap_or_default();
-        let mut drawing = Drawing::plain(placing::shape(line, ground)?, words);
-        drawing.name = say("id").map(str::to_owned);
-        drawing.icon = say("icon").map(str::to_owned);
-        drawing.colour = say("color").and_then(Colour::read);
-        drawing.width = number("width").unwrap_or(drawing.width);
-        drawing.keep |= line.args.get("keep").and_then(Value::as_bool).unwrap_or(false);
-        if let (Some(speed), Shape::Ink(_, points)) = (number("speed"), &drawing.shape) {
-            drawing.draws = by_hand(points, speed);
+    pub fn read(line: &drawing::Drawing, ground: Ground) -> Option<Drawing> {
+        let mut drawing = Drawing::plain(placing::shape(line, ground)?, &line.words);
+        drawing.name = line.id.clone();
+        drawing.icon = line.icon.clone();
+        drawing.colour = line.color.as_deref().and_then(Colour::read);
+        drawing.width = line.width.map_or(drawing.width, f64::from);
+        drawing.keep |= line.keep;
+        if let (Some(speed), Shape::Ink(_, points)) = (line.speed, &drawing.shape) {
+            drawing.draws = by_hand(points, f64::from(speed));
         }
         Some(drawing)
     }
@@ -87,7 +78,7 @@ mod tests {
     use freefall_system::{Mapping, Rect};
 
     use super::*;
-    use crate::testing::line;
+    use crate::testing::drawing;
 
     fn read(text: &str) -> Drawing {
         let picture = Mapping {
@@ -96,7 +87,7 @@ mod tests {
             display: 1,
             area: Rect::new(0.0, 0.0, 2000.0, 1000.0),
         };
-        Drawing::read(&line(text), Ground::Picture(picture)).unwrap()
+        Drawing::read(&drawing(text), Ground::Picture(picture)).unwrap()
     }
 
     #[test]

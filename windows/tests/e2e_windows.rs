@@ -218,7 +218,7 @@ fn what_drive_mode_holds_is_let_go_of_and_stays_on_the_app() {
     // SAFETY: only reads the state of a key.
     let shift_is_down = || unsafe { GetAsyncKeyState(0xA0) } < 0;
 
-    let hold = [PlannedEvent::KeyDown { key: "shift".into() }];
+    let hold = [PlannedEvent::KeyDown { key: "shift" }];
     hands.post(&hold, Mode::Drive, None).unwrap();
     assert!(shift_is_down());
     assert_eq!(hands.held(), ["shift"]);

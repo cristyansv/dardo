@@ -5,14 +5,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use freefall_kernel::Job;
-use freefall_lines::draw::is_any_draw_verb;
-use freefall_lines::verb_of;
+use freefall_lines::{Point, drawing, verb_of};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::desk::{Delegated, Desk, News};
-use crate::targets::{Targets, ends, read_line};
+use crate::targets::{Targets, ends};
 
 /// Lines of one call.
 pub const MAX_LINES: usize = 12;
@@ -79,14 +78,11 @@ impl Call {
     }
 
     /// Where it clicks, drags or scrolls, when it says so in pixels.
-    pub fn points(&self) -> Vec<(i64, i64)> {
-        let Call::Act { lines } = self else {
-            return vec![];
-        };
-        let lines = lines.iter().filter_map(|line| read_line(line));
-        let mut points: Vec<_> = lines.flat_map(|line| ends(&line)).collect();
-        points.dedup();
-        points
+    pub fn points(&self) -> Vec<Point> {
+        match self {
+            Call::Act { lines } => lines.iter().flat_map(|line| ends(line)).collect(),
+            _ => vec![],
+        }
     }
 }
 
@@ -207,7 +203,7 @@ impl Tools {
 }
 
 fn draws(line: &str) -> bool {
-    verb_of(line).is_some_and(|verb| is_any_draw_verb(&verb))
+    verb_of(line).is_some_and(|verb| drawing::draws(&verb))
 }
 
 fn refused(why: impl Into<String>) -> Value {

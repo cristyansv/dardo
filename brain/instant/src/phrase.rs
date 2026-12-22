@@ -1,8 +1,8 @@
 //! The phrases themselves.
 
 use freefall_kernel::Platform;
-use freefall_lines::commands::MAX_TYPE_CHARS;
-use freefall_lines::keys::parse_combo;
+use freefall_lines::MAX_TYPED;
+use freefall_lines::keys::{combo, joined};
 use freefall_text::text::{int, is_printable, len, lower, split, strip};
 use freefall_text::unicode::without_marks;
 
@@ -74,7 +74,7 @@ impl Scrolled {
 /// The command that `text` asks for. `None`: it is a task for the model.
 pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
     let text = strip(text);
-    if text.contains('\n') || len(text) > MAX_TYPE_CHARS + ROOM_FOR_THE_VERB {
+    if text.contains('\n') || len(text) > MAX_TYPED + ROOM_FOR_THE_VERB {
         return None;
     }
     let request = without_courtesies(text);
@@ -116,7 +116,7 @@ fn text_to_type(said: &str) -> Option<String> {
         None if is_task(said) => return None,
         None => said,
     };
-    let fits = !text.is_empty() && len(text) <= MAX_TYPE_CHARS && is_printable(text);
+    let fits = !text.is_empty() && len(text) <= MAX_TYPED && is_printable(text);
     fits.then(|| text.to_owned())
 }
 
@@ -138,14 +138,8 @@ fn chord(said: &str, platform: Platform) -> Option<String> {
     if keys.len() > MAX_KEYS {
         return None;
     }
-    let keys = parse_combo(&keys.join("+"), platform == Platform::Windows)?.join("+");
-    // Alone, these signs would not be read as a key.
-    Some(match keys.as_str() {
-        "," => "comma".into(),
-        "+" => "plus".into(),
-        "`" => "backtick".into(),
-        _ => keys,
-    })
+    let keys = combo(&keys.join("+"), platform == Platform::Windows)?;
+    Some(joined(&keys))
 }
 
 fn scroll(words: &[&str]) -> Option<Intent> {

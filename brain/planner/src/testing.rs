@@ -4,6 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use freefall_gate::{Ask, Confirm, Gate, Verdict};
@@ -11,17 +12,15 @@ use freefall_kernel::config::RiskCheck;
 use freefall_kernel::model::Space;
 use freefall_kernel::testing::ScriptedDecider;
 use freefall_kernel::{Decider, Frame, FrameRing, Platform, SessionClock};
-use freefall_lines::elements::{ElementTable, parse_table};
-use freefall_lines::{Command, Elements, Parsed, parse_line};
+pub use freefall_lines::testing::{element, line, line_in, line_on, listed};
+use freefall_lines::{Command, Element, Point};
 use freefall_picture::{Area, Picture};
 use freefall_protocol::Mode;
 use futures_util::future::{LocalBoxFuture, ready};
-use serde_json::{Value, json};
 use tokio::time::sleep;
 
 use crate::clocks::Marks;
 use crate::elements::ElementStore;
-use crate::forecast::Point;
 use crate::hands::{Hands, Line, LineId, Ran, Report};
 use crate::hold::FrameHold;
 use crate::reaction::Posted;
@@ -31,35 +30,6 @@ use crate::tasks::Tasks;
 
 pub const WIDTH: u32 = 1000;
 pub const HEIGHT: u32 = 800;
-
-fn parse(text: &str, elements: Option<&ElementTable>) -> Command {
-    let elements = elements.map(Elements::from);
-    match parse_line(
-        text,
-        Some(WIDTH.into()),
-        Some(HEIGHT.into()),
-        0,
-        elements.as_ref(),
-        false,
-    ) {
-        Some(Parsed::Command(cmd)) => cmd,
-        other => panic!("{text:?} is not a line: {other:?}"),
-    }
-}
-
-pub fn line(text: &str) -> Command {
-    parse(text, None)
-}
-
-pub fn line_in(text: &str, table: &ElementTable) -> Command {
-    parse(text, Some(table))
-}
-
-/// The elements a client read for frame 1.
-pub fn table(elements: Value) -> ElementTable {
-    let data = json!({"table": "t", "frame_seq": 1, "frame": [WIDTH, HEIGHT], "elements": elements});
-    parse_table(data.as_object().unwrap()).unwrap()
-}
 
 /// A frame nobody looks into.
 pub fn frame_at(seq: u64, t: f64) -> Frame {
@@ -108,7 +78,7 @@ pub struct FakeHands {
     /// Whether the screen changes after a line that acts.
     pub reacts: Cell<bool>,
     /// What a click anywhere would press.
-    pub there: RefCell<Option<Value>>,
+    pub there: RefCell<Option<Arc<Element>>>,
     /// What it was asked, in order: `run click 1 1`, `withdraw click 1 1`.
     pub calls: RefCell<Vec<String>>,
     begun: RefCell<Vec<String>>,
@@ -138,23 +108,23 @@ impl Hands for FakeHands {
     }
 
     fn begin(&self, cmd: &Command, _: &Frame) -> LineId {
-        self.begun.borrow_mut().push(cmd.raw.clone());
+        self.begun.borrow_mut().push(cmd.to_string());
         self.begun.borrow().len() as LineId
     }
 
-    fn under(&self, _: Point, _: &Frame) -> LocalBoxFuture<'static, Option<Value>> {
+    fn under(&self, _: Point, _: &Frame) -> LocalBoxFuture<'static, Option<Arc<Element>>> {
         Box::pin(ready(self.there.borrow().clone()))
     }
 
     fn run<'a>(&'a self, line: Line<'a>) -> LocalBoxFuture<'a, Result<Ran, String>> {
-        self.called(if line.ax_only { "try" } else { "run" }, &line.cmd.raw);
+        self.called(if line.ax_only { "try" } else { "run" }, &line.cmd.to_string());
         let fails = self.fails.borrow_mut().pop_front().flatten();
         Box::pin(async move {
             sleep(Duration::from_millis(5)).await;
             if let Some(why) = fails {
                 return Err(why.to_owned());
             }
-            if line.cmd.is_mutating() && self.reacts.get() {
+            if line.cmd.acts() && self.reacts.get() {
                 let seq = self.ring.newest().map_or(0, |f| f.seq) + 1;
                 self.ring.push(frame_at(seq, self.clock.now()));
             }

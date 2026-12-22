@@ -10,7 +10,7 @@
 
 use std::slice;
 
-use freefall_lines::elements::MAX_ELEMENTS;
+use freefall_lines::MAX_ELEMENTS;
 use freefall_protocol::brain::AxElement;
 
 /// One app instance. A pid alone can be reused; the start time pins it.

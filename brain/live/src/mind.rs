@@ -7,8 +7,8 @@ use std::future::pending;
 use std::rc::Rc;
 
 use freefall_kernel::{Conversation, Frame, ModelError, SessionClock, StreamTiming};
-use freefall_lines::commands::quote;
-use freefall_lines::draw::MAX_ANSWER;
+use freefall_lines::drawing::MAX_ANSWER;
+use freefall_lines::quote;
 use freefall_text::text::{is_printable_char, prefix};
 use futures_util::StreamExt;
 use futures_util::future::try_join;

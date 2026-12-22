@@ -123,34 +123,33 @@ impl Shot {
 }
 
 #[cfg(test)]
-pub(crate) use lines::{drawn, line, line_on};
+pub(crate) use lines::{drawing, drawn, line};
 
 /// Lines of the agent, as the brain sends them.
 #[cfg(test)]
 mod lines {
-    use std::collections::BTreeMap;
     use std::time::Instant;
 
-    use freefall_lines::{Command, Elements, Parsed, parse_line};
+    use freefall_lines::testing::{element, line_on};
+    use freefall_lines::{Command, Verb, drawing};
     use freefall_system::testing::FakeDesk;
     use freefall_system::{Desk, Display, Mapping};
-    use serde_json::json;
 
     use crate::choices::Choices;
     use crate::landing::Landing;
     use crate::scene::Scene;
     use crate::stage::Stage;
 
-    fn read(text: &str, elements: Option<&Elements>) -> Command {
-        match parse_line(text, Some(100_000), Some(100_000), 0, elements, false) {
-            Some(Parsed::Command(line)) => line,
-            other => panic!("{text}: {other:?}"),
-        }
+    /// A line in the numbers of a picture, or about `#1`, which is a button.
+    pub fn line(text: &str) -> Command {
+        line_on(text, &element("AXButton", "Save"))
     }
 
-    /// A line in the numbers of a picture.
-    pub fn line(text: &str) -> Command {
-        read(text, None)
+    pub fn drawing(text: &str) -> drawing::Drawing {
+        match line(text).verb {
+            Verb::Draw(drawing) => drawing,
+            other => panic!("{text} draws nothing: {other:?}"),
+        }
     }
 
     /// All of them drawn at once on the first display, in its points.
@@ -170,25 +169,6 @@ mod lines {
         }
         let scene = scene.borrow().clone();
         (scene, display)
-    }
-
-    /// A line about an element, written without its name: `box "Save"`.
-    pub fn line_on(text: &str) -> Command {
-        let (verb, rest) = text.split_once(' ').unwrap_or((text, ""));
-        let (verb, rest) = match (verb, rest.split_once(' ')) {
-            ("step", Some((number, rest))) => (format!("step {number}"), rest),
-            ("step", None) => (format!("step {rest}"), ""),
-            _ => (verb.to_string(), rest),
-        };
-        let words = match verb.as_str() {
-            "label" | "card" | "answer" if rest.is_empty() => "\"x\"",
-            _ => rest,
-        };
-        let elements = Elements {
-            table: json!("t1"),
-            items: BTreeMap::from([(1, json!({"role": "AXButton", "label": "Save"}))]),
-        };
-        read(format!("{verb} #1 {words}").trim(), Some(&elements))
     }
 }
 

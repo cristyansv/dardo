@@ -1,21 +1,21 @@
 //! Where the user points, in the pixels of a frame.
 
 use freefall_kernel::Frame;
-use freefall_lines::mapping::Mapping;
-use freefall_protocol::brain::Point;
+use freefall_lines::Point;
+use freefall_protocol::brain;
 
-/// The pixel of `frame` at a point of the screens, or `None` when the frame
-/// does not show that point, or the app did not say what it shows.
-pub fn pixel_at(point: &Point, frame: &Frame) -> Option<(i64, i64)> {
-    let [origin_x, origin_y, width_pt, height_pt] = frame.details().as_ref()?.region?;
-    let mapping = Mapping {
-        shot_w: frame.width.into(),
-        shot_h: frame.height.into(),
-        origin_x,
-        origin_y,
-        width_pt,
-        height_pt,
-        display_id: 0,
+/// The pixel of `frame` at a point of the screens. `None`: the frame does
+/// not show that point, or the app did not say what it shows.
+pub fn pixel_at(point: &brain::Point, frame: &Frame) -> Option<Point> {
+    let [left, top, width, height] = frame.details().as_ref()?.region?;
+    let pixel = |at: f64, start: f64, length: f64, size: u32| {
+        let along = at - start;
+        (0.0..length)
+            .contains(&along)
+            .then(|| (along * f64::from(size) / length) as i64)
     };
-    mapping.to_shot(point.x, point.y)
+    Some((
+        pixel(point.x, left, width, frame.width)?,
+        pixel(point.y, top, height, frame.height)?,
+    ))
 }

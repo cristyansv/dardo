@@ -7,10 +7,11 @@
 //! click did to it, and any Return ends it. Not seen: keys that erase or move
 //! the cursor, except a Delete alone, text pasted or taken from the history.
 
-use freefall_lines::Command;
+use freefall_lines::keys::unside;
+use freefall_lines::{Command, Verb};
 use freefall_text::text::{len, suffix};
 
-use crate::keys::{Held, LINE_BREAKS, has_line_break, typed_key, types_text, unside};
+use crate::keys::{Held, LINE_BREAKS, has_line_break, typed_key};
 use crate::rules::Rules;
 use crate::verdict::Verdict;
 
@@ -54,7 +55,7 @@ impl TypedLine {
                 return;
             }
             self.text.push('\n'); // the backslash continues the line
-        } else if cmd.verb == "press" && cmd.keys().eq(["delete"]) {
+        } else if matches!(cmd.verb, Verb::Press(_)) && cmd.keys() == ["delete"] {
             self.text.pop();
         }
         if let Some(over @ 1..) = len(&self.text).checked_sub(CAP) {
@@ -66,24 +67,21 @@ impl TypedLine {
 
 /// The text a line types, unless the keys held make shortcuts of it.
 fn typed_by<'a>(cmd: &'a Command, held: &Held) -> Option<&'a str> {
-    (types_text(cmd) && !held.makes_chords()).then(|| cmd.text())
+    cmd.typed().filter(|_| !held.makes_chords())
 }
 
 /// Return goes down, or Control+M or Control+J (a carriage return and a line
 /// feed in a terminal): as keys, or as text typed under a held Control.
 fn runs_line(cmd: &Command, held: &Held) -> bool {
-    let keys: Vec<&str> = match cmd.verb.as_str() {
-        "press" => cmd.keys().map(unside).collect(),
-        "hold" => vec![unside(cmd.key())],
-        _ if !types_text(cmd) => return false,
-        _ if held.has("control") => {
-            let runs = |c| matches!(typed_key(c).as_str(), "m" | "j" | "return");
-            return cmd.text().chars().any(runs);
-        }
-        _ => return has_line_break(cmd.text()),
-    };
+    let runs = |key: &str| matches!(key, "m" | "j" | "return");
+    match cmd.typed() {
+        Some(text) if held.has("control") => return text.chars().any(|c| runs(&typed_key(c))),
+        Some(text) => return has_line_break(text),
+        None => {}
+    }
+    let keys: Vec<&str> = cmd.keys().iter().map(|key| unside(key)).collect();
     let control = held.has("control") || keys.contains(&"control");
-    keys.contains(&"return") || (control && (keys.contains(&"m") || keys.contains(&"j")))
+    keys.contains(&"return") || (control && keys.into_iter().any(runs))
 }
 
 /// The text after its last line break that ends a line, if one does. A
@@ -152,7 +150,7 @@ mod tests {
                 line("press ctrl+m"),
             ] {
                 let said = so_far.check(&cmd, &nothing, &RULES).unwrap();
-                assert_eq!(said.action, action, "{:?} {}", so_far.text, cmd.raw);
+                assert_eq!(said.action, action, "{:?} {cmd}", so_far.text);
                 assert!(said.reason.ends_with(" (the whole typed line)"), "{}", said.reason);
             }
             assert_eq!(so_far.check(&line("press tab"), &nothing, &RULES), None);
@@ -171,7 +169,7 @@ mod tests {
             (line("press m"), &nothing, false),
             (typed("a"), &control, false),
         ] {
-            assert_eq!(verdict(&sudo, &cmd, held).is_some(), runs, "{}", cmd.raw);
+            assert_eq!(verdict(&sudo, &cmd, held).is_some(), runs, "{cmd}");
         }
     }
 

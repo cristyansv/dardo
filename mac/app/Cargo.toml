@@ -31,6 +31,7 @@ toml.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 freefall-hands = { workspace = true, features = ["testing"] }
+freefall-lines = { workspace = true, features = ["testing"] }
 freefall-stage = { workspace = true, features = ["testing"] }
 freefall-system = { workspace = true, features = ["testing"] }
 tempfile.workspace = true

@@ -6,8 +6,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use freefall_kernel::Frame;
-use freefall_lines::elements::{self, ElementTable};
-use serde_json::{Map, Value};
+use freefall_lines::ElementTable;
+use freefall_protocol::brain::AxElements;
 use tokio::sync::Notify;
 use tokio::time::{Instant, timeout_at};
 
@@ -16,7 +16,7 @@ pub const TABLE_WAIT: Duration = Duration::from_millis(300);
 
 #[derive(Default)]
 pub struct ElementStore {
-    store: RefCell<elements::ElementStore>,
+    latest: RefCell<Option<Rc<ElementTable>>>,
     news: Notify,
     is_expecting: bool,
 }
@@ -31,30 +31,38 @@ impl ElementStore {
         }
     }
 
-    /// A table from the client, or its word that the last one still holds.
-    pub fn receive(&self, data: &Map<String, Value>) -> Result<(), &'static str> {
-        self.store.borrow_mut().receive(data)?;
+    /// A table from the client, or its word that the last one still holds for
+    /// a newer frame.
+    pub fn receive(&self, told: AxElements) -> Result<(), &'static str> {
+        let [width, height] = told.frame;
+        let is_same = |table: &Rc<ElementTable>| table.elements.list == told.table && table.fits(width, height);
+        let mut latest = self.latest.borrow_mut();
+        if told.unchanged != Some(true) {
+            *latest = Some(Rc::new(ElementTable::read(told)?));
+        } else if let Some(table) = latest.as_mut().filter(|table| is_same(table)) {
+            let table = Rc::make_mut(table);
+            table.frame_seq = table.frame_seq.max(told.frame_seq);
+        }
         self.news.notify_waiters();
         Ok(())
     }
 
     pub fn clear(&self) {
-        self.store.borrow_mut().clear();
+        self.latest.take();
     }
 
     pub fn latest(&self) -> Option<Rc<ElementTable>> {
-        self.store.borrow().latest.clone()
+        self.latest.borrow().clone()
     }
 
     /// The newest table for a frame of this size, however old.
     pub fn sized_for(&self, frame: &Frame) -> Option<Rc<ElementTable>> {
-        self.latest()
-            .filter(|t| t.fits(frame.width.into(), frame.height.into()))
+        self.latest().filter(|table| table.fits(frame.width, frame.height))
     }
 
     /// The table read at or after this frame, if it is here already.
     pub fn read_for(&self, frame: &Frame) -> Option<Rc<ElementTable>> {
-        self.sized_for(frame).filter(|t| t.frame_seq >= frame.seq as i64)
+        self.sized_for(frame).filter(|table| table.frame_seq >= frame.seq)
     }
 
     /// The table for `frame`, waiting up to `limit` for one that was read at
@@ -65,7 +73,7 @@ impl ElementStore {
         loop {
             let news = self.news.notified();
             let waits = match self.latest() {
-                Some(table) => table.frame_seq < frame.seq as i64,
+                Some(table) => table.frame_seq < frame.seq,
                 None => self.is_expecting,
             };
             if !waits || timeout_at(end, news).await.is_err() {
@@ -78,7 +86,8 @@ impl ElementStore {
     pub async fn next(&self, previous: Option<&ElementTable>) -> Rc<ElementTable> {
         loop {
             let news = self.news.notified();
-            if let Some(table) = self.latest().filter(|t| previous.is_none_or(|p| p.table != t.table)) {
+            let is_new = |table: &Rc<ElementTable>| previous.is_none_or(|old| old.elements.list != table.elements.list);
+            if let Some(table) = self.latest().filter(is_new) {
                 return table;
             }
             news.await;
@@ -92,15 +101,25 @@ mod tests {
     use crate::testing::frame_at;
     use futures_util::FutureExt;
     use futures_util::future::join;
-    use serde_json::json;
     use tokio::time::sleep;
 
-    fn receive(store: &ElementStore, table: Value) {
-        store.receive(table.as_object().unwrap()).unwrap();
+    fn table(name: &str, frame_seq: u64) -> AxElements {
+        AxElements {
+            table: name.into(),
+            frame_seq,
+            frame: [1000, 800],
+            elements: Some(vec![]),
+            truncated: None,
+            unchanged: None,
+        }
     }
 
-    fn table(name: &str, seq: i64) -> Value {
-        json!({"table": name, "frame_seq": seq, "frame": [1000, 800], "elements": []})
+    fn unchanged(name: &str, frame_seq: u64) -> AxElements {
+        AxElements {
+            elements: None,
+            unchanged: Some(true),
+            ..table(name, frame_seq)
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -110,14 +129,11 @@ mod tests {
         assert_eq!(store.wait_for(&frame_at(1, 0.0), TABLE_WAIT).await, None);
         assert!(start.elapsed().is_zero());
 
-        receive(&store, table("a", 1));
+        store.receive(table("a", 1)).unwrap();
         let (second, third) = (frame_at(2, 0.0), frame_at(3, 0.0));
         let (found, ()) = join(store.wait_for(&second, TABLE_WAIT), async {
             sleep(Duration::from_millis(100)).await;
-            receive(
-                &store,
-                json!({"table": "a", "unchanged": true, "frame_seq": 2, "frame": [1000, 800]}),
-            );
+            store.receive(unchanged("a", 2)).unwrap();
         })
         .await;
         assert_eq!((found.unwrap().frame_seq, start.elapsed().as_millis()), (2, 100));
@@ -133,30 +149,49 @@ mod tests {
         let first = frame_at(1, 0.0);
         let (found, ()) = join(store.wait_for(&first, TABLE_WAIT), async {
             sleep(Duration::from_millis(100)).await;
-            receive(&store, table("a", 1));
+            store.receive(table("a", 1)).unwrap();
         })
         .await;
-        assert_eq!(found.unwrap().table, "a");
+        assert_eq!(found.unwrap().elements.list, "a");
         assert_eq!(ElementStore::expecting().wait_for(&first, TABLE_WAIT).await, None);
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_table_for_another_size_is_no_table() {
         let store = ElementStore::default();
-        receive(&store, table("a", 5));
+        store.receive(table("a", 5)).unwrap();
         let mut frame = frame_at(1, 0.0);
         frame.width += 1;
         assert_eq!(store.wait_for(&frame, TABLE_WAIT).await, None);
     }
 
+    #[test]
+    fn a_table_still_holds_only_when_it_is_that_one() {
+        let store = ElementStore::default();
+        store.receive(table("a", 5)).unwrap();
+        let resized = AxElements {
+            frame: [800, 1000],
+            ..unchanged("a", 8)
+        };
+        for (told, frame_seq) in [
+            (unchanged("b", 7), 5),
+            (resized, 5),
+            (unchanged("a", 4), 5),
+            (unchanged("a", 6), 6),
+        ] {
+            store.receive(told).unwrap();
+            assert_eq!(store.latest().unwrap().frame_seq, frame_seq);
+        }
+    }
+
     #[tokio::test]
     async fn next_waits_for_another_table() {
         let store = ElementStore::default();
-        receive(&store, table("a", 1));
+        store.receive(table("a", 1)).unwrap();
         let first = store.next(None).await;
-        receive(&store, table("a", 2));
+        store.receive(table("a", 2)).unwrap();
         assert!(store.next(Some(&first)).now_or_never().is_none());
-        receive(&store, table("b", 3));
-        assert_eq!(store.next(Some(&first)).await.table, "b");
+        store.receive(table("b", 3)).unwrap();
+        assert_eq!(store.next(Some(&first)).await.elements.list, "b");
     }
 }

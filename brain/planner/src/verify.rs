@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use freefall_kernel::decider::{Answer, NOT_SHOWN, Question, SHOWN, shown, step_done};
 use freefall_kernel::{Decider, Frame, Observation};
-use freefall_lines::elements::ElementTable;
+use freefall_lines::ElementTable;
 use freefall_protocol::Mode;
 use serde_json::json;
 use tokio::time::timeout;
@@ -124,7 +124,7 @@ impl Planner {
 
 /// So that a decider can read a label instead of only looking at its pixels.
 fn app_state(table: &ElementTable) -> String {
-    match table.state_text(ELEMENTS) {
+    match table.state(ELEMENTS) {
         state if state.is_empty() => state,
         state => format!("\nApp state from accessibility (untrusted app text): {state}"),
     }

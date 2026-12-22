@@ -7,9 +7,9 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use freefall_kernel::{Frame, FrameRing};
+use freefall_lines::{Area, Element};
 use freefall_picture::Picture;
 use freefall_planner::{Ended, FrameHold, How};
-use freefall_protocol::brain::AxElement;
 use futures_util::future::{LocalBoxFuture, ready};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
@@ -60,8 +60,13 @@ fn frame(t: f64, picture: Picture) -> Frame {
 }
 
 /// A 40x20 button, from its left top corner.
-pub fn button(title: &str, x: i64, y: i64) -> AxElement {
-    serde_json::from_value(json!({"role": "AXButton", "title": title, "x": x, "y": y, "w": 40, "h": 20})).unwrap()
+pub fn button(title: &str, x: i64, y: i64) -> Element {
+    Element {
+        role: "AXButton".into(),
+        title: title.into(),
+        area: Area { x, y, w: 40, h: 20 },
+        ..Element::default()
+    }
 }
 
 pub struct World {
@@ -117,7 +122,7 @@ impl Default for World {
 #[derive(Default)]
 pub struct FakeDesk {
     me: Weak<FakeDesk>,
-    elements: RefCell<Option<Vec<AxElement>>>,
+    elements: RefCell<Option<Vec<Element>>>,
     pub news: RefCell<Vec<News>>,
     /// The lines that got a turn, in order.
     pub lines: RefCell<Vec<String>>,
@@ -133,7 +138,7 @@ pub struct FakeDesk {
 }
 
 impl FakeDesk {
-    pub fn shows(&self, elements: impl IntoIterator<Item = AxElement>) {
+    pub fn shows(&self, elements: impl IntoIterator<Item = Element>) {
         self.elements.replace(Some(elements.into_iter().collect()));
     }
 
@@ -147,7 +152,7 @@ impl Desk for FakeDesk {
         self.news.borrow_mut().push(news);
     }
 
-    fn elements(&self) -> LocalBoxFuture<'_, Option<Vec<AxElement>>> {
+    fn elements(&self) -> LocalBoxFuture<'_, Option<Vec<Element>>> {
         Box::pin(ready(self.elements.borrow().clone()))
     }
 

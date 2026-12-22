@@ -10,7 +10,7 @@ use freefall_picture::Picture;
 use freefall_protocol::Mode;
 use freefall_protocol::brain::AxElement;
 
-use crate::backend::{Accessibility, AxAction, Backends, Capture, Frame, Input};
+use crate::backend::{Accessibility, Backends, Capture, Deed, Frame, Input};
 use crate::plan::{Held, Mapping, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 
@@ -82,7 +82,7 @@ impl Capture for FakeCapture {
 #[derive(Default)]
 pub struct FakeAccessibility {
     pub tree: Rc<RefCell<Vec<AxNode>>>,
-    pub acted: Rc<RefCell<Vec<(String, AxAction)>>>,
+    pub acted: Rc<RefCell<Vec<(String, Deed)>>>,
     pub reads: Rc<RefCell<Vec<TargetBinding>>>,
 }
 
@@ -91,9 +91,9 @@ impl Accessibility for FakeAccessibility {
         self.reads.borrow_mut().push(target);
         Ok(self.tree.borrow().clone())
     }
-    fn act(&mut self, _target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<(), String> {
+    fn act(&mut self, _target: TargetBinding, element: &AxElement, deed: &Deed) -> Result<(), String> {
         let name = element.title.clone().or(element.label.clone()).unwrap_or_default();
-        self.acted.borrow_mut().push((name, action.clone()));
+        self.acted.borrow_mut().push((name, deed.clone()));
         Ok(())
     }
 }
@@ -167,7 +167,7 @@ pub struct FakeHandles {
     pub screen: Rc<RefCell<Picture>>,
     pub grabs: Rc<RefCell<u32>>,
     pub tree: Rc<RefCell<Vec<AxNode>>>,
-    pub acted: Rc<RefCell<Vec<(String, AxAction)>>>,
+    pub acted: Rc<RefCell<Vec<(String, Deed)>>>,
     pub ax_reads: Rc<RefCell<Vec<TargetBinding>>>,
     pub posted: Rc<RefCell<Vec<(Mode, PlannedEvent)>>>,
     pub held: Rc<RefCell<Held>>,

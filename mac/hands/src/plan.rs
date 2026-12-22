@@ -2,11 +2,13 @@
 
 use std::time::Duration;
 
-use freefall_lines::keys::{flags_for, is_modifier};
+use freefall_lines::Button;
+use freefall_lines::keys::{Key, is_modifier};
 use freefall_system::Point;
 use objc2_core_foundation::CFString;
 
-use crate::order::{Action, Button, Key};
+use crate::keys::flags_of;
+use crate::order::Action;
 
 /// Where events go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,7 +158,7 @@ impl Held {
     }
 
     fn flags(&self) -> u64 {
-        flags_for(self.keys())
+        flags_of(self.keys())
     }
 
     /// Everything goes up, the last key first. The button goes up at `at`.
@@ -172,7 +174,7 @@ impl Held {
         while let Some(key) = keys.pop() {
             events.push(Event {
                 input: Input::KeyUp(key),
-                flags: flags_for(keys.iter().copied()),
+                flags: flags_of(keys.iter().copied()),
             });
         }
         events
@@ -253,12 +255,12 @@ pub fn plan(action: &Action, held: &Held, pointer: Point) -> Vec<Event> {
         Action::Hold(key) if held.keys().any(|held| held == *key) => vec![],
         Action::Hold(key) => vec![Event {
             input: Input::KeyDown(key),
-            flags: flags | flags_for([*key]),
+            flags: flags | flags_of([*key]),
         }],
         Action::Release(key) if held.keys().all(|held| held != *key) => vec![],
         Action::Release(key) => vec![Event {
             input: Input::KeyUp(key),
-            flags: flags_for(held.keys().filter(|held| held != key)),
+            flags: flags_of(held.keys().filter(|held| held != key)),
         }],
         Action::ReleaseAll => held.release(Some(pointer)),
     }
@@ -271,7 +273,7 @@ fn press(keys: &[Key], held: u64) -> Vec<Event> {
     let mut flags = held;
     let mut events = Vec::new();
     for key in &modifiers {
-        flags |= flags_for([*key]);
+        flags |= flags_of([*key]);
         events.push(Event {
             input: Input::KeyDown(key),
             flags,
@@ -283,7 +285,7 @@ fn press(keys: &[Key], held: u64) -> Vec<Event> {
         }
     }
     for key in modifiers.iter().rev() {
-        flags &= !flags_for([*key]) | held;
+        flags &= !flags_of([*key]) | held;
         events.push(Event {
             input: Input::KeyUp(key),
             flags,

@@ -1,6 +1,6 @@
 [package]
 name = "freefall-lines"
-description = "Freefall brain command lines in Rust: the line grammar, key names, draw lines, element tables and input event plans, line for line with the Python brain"
+description = "The lines that a model writes to act, point and draw: how they are read and written"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,9 +8,11 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+freefall-protocol.workspace = true
 freefall-text.workspace = true
-serde_json.workspace = true
 
 [dev-dependencies]
-# The fixture's floats must parse to the exact doubles Python wrote.
-serde_json = { workspace = true, features = ["float_roundtrip"] }
+freefall-lines = { path = ".", features = ["testing"] }
+
+[features]
+testing = []

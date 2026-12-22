@@ -57,15 +57,6 @@ pub enum Space {
     Norm1000,
 }
 
-impl Space {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Space::Pixels => "pixels",
-            Space::Norm1000 => "norm1000",
-        }
-    }
-}
-
 /// Where a piece of text belongs, from an adapter that may hand over the same
 /// text twice (a retried turn, a stream that resends after a reconnect).
 /// A reply that starts over counts `attempt` up and starts again at offset 0.

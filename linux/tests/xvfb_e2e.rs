@@ -12,7 +12,7 @@
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
-use freefall_console::backend::{Accessibility, AxAction, Capture, Frame, Input};
+use freefall_console::backend::{Accessibility, Capture, Deed, Frame, Input};
 use freefall_console::plan::{Mapping, PlannedEvent};
 use freefall_console::privacy::{CaptureScope, ProcessProbe, TargetBinding, element_table, plan_capture};
 use freefall_console::safety::{EVENT_TAG, UserEventKind};
@@ -180,10 +180,10 @@ fn its_elements_are_used_without_the_pointer() {
             .all(|element| element.title.as_deref() != Some("Password")),
         "{elements:?}"
     );
-    ax.act(target, &named(&elements, "Press me"), &AxAction::Press).unwrap();
+    ax.act(target, &named(&elements, "Press me"), &Deed::Press).unwrap();
     wait_for("the press", || presses(APP) == pressed + 1);
-    ax.act(target, &named(&elements, "Name"), &AxAction::Focus).unwrap();
-    ax.act(target, &named(&elements, "Name"), &AxAction::Insert("Ada".into()))
+    ax.act(target, &named(&elements, "Name"), &Deed::Focus).unwrap();
+    ax.act(target, &named(&elements, "Name"), &Deed::Type("Ada".into()))
         .unwrap();
     wait_for("the text", || typed("Ada"));
     assert_eq!(presses(OTHER), others);
@@ -198,8 +198,8 @@ fn what_the_agent_types_is_not_taken_for_the_user() {
     let mut monitor = Monitor::start(start_monitor).unwrap();
     thread::sleep(Duration::from_millis(200));
     let escape = [
-        PlannedEvent::KeyDown { key: "escape".into() },
-        PlannedEvent::KeyUp { key: "escape".into() },
+        PlannedEvent::KeyDown { key: "escape" },
+        PlannedEvent::KeyUp { key: "escape" },
     ];
     let mut hands = XTestInput::new(X11::connect().unwrap()).unwrap();
     hands.post(&escape, Mode::Drive, None).unwrap();

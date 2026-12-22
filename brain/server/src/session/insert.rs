@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use freefall_lines::commands::{MAX_TYPE_CHARS, quote};
+use freefall_lines::{MAX_TYPED, quote};
 use freefall_planner::Ended;
 use freefall_protocol::Mode;
 use freefall_text::text::{is_format_char, len};
@@ -18,7 +18,7 @@ const CODE: &str = "insert";
 /// the mode of the session.
 pub fn insert(place: &Rc<Workplace>, answer: &str) -> Result<(), Refusal> {
     let text = one_line(answer);
-    if text.is_empty() || len(&text) > MAX_TYPE_CHARS {
+    if text.is_empty() || len(&text) > MAX_TYPED {
         return Err("invalid answer".into());
     }
     let turn = place.floor.take().ok_or(BUSY)?;
@@ -97,7 +97,7 @@ mod tests {
         assert_eq!(world.app.lines(), [r#"type "it is \"here\" or there""#]);
         assert_eq!(world.app.labels(), ["Working", "Listening"]);
         assert!(world.app.heard("error").is_empty() && !world.place.floor.is_busy());
-        for bad in [String::new(), "x".repeat(MAX_TYPE_CHARS + 1)] {
+        for bad in [String::new(), "x".repeat(MAX_TYPED + 1)] {
             assert_eq!(insert(&world.place, &bad), Err("invalid answer".into()));
         }
     }

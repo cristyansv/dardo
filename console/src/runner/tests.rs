@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 
 use super::*;
-use crate::backend::{AxAction, Capture, Frame};
+use crate::backend::{Capture, Deed, Frame};
 use crate::fakes::FakeHandles;
 use crate::privacy::{AxNode, CapturePlan, WindowInfo};
 use crate::safety::{UserEvent, UserEventKind};
@@ -173,8 +173,8 @@ fn in_the_background_it_acts_in_one_app() {
         Err("Not verified: Searched".into())
     );
     let acted = screen(|screen| screen.acted.borrow().clone()).unwrap();
-    let hello = AxAction::Insert("hello".into());
-    assert_eq!(acted, [("Message".into(), hello), ("Search".into(), AxAction::Press)]);
+    let hello = Deed::Type("hello".into());
+    assert_eq!(acted, [("Message".into(), hello), ("Search".into(), Deed::Press)]);
     assert!(
         user.told[0].contains("the windows of Notes and nothing else"),
         "{:?}",

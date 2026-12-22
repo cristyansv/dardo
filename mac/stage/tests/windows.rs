@@ -19,7 +19,7 @@ mod windows {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
-    use freefall_lines::{Parsed, parse_line};
+    use freefall_lines::testing::line;
     use freefall_protocol::Label;
     use freefall_protocol::brain::InkShape;
     use freefall_stage::{Choices, Landing, Overlay, Stage, Touch};
@@ -146,12 +146,8 @@ mod windows {
         }
 
         fn draw(&mut self, text: &str, on: Display) {
-            let line = match parse_line(text, Some(100_000), Some(100_000), 0, None, false) {
-                Some(Parsed::Command(line)) => line,
-                other => panic!("{text}: {other:?}"),
-            };
             let picture = on.picture_of(on.area, on.area.w as u32);
-            let landing = Landing::find(&*self.desk, &line, Some(picture), None, None, |_| Vec::new());
+            let landing = Landing::find(&*self.desk, &line(text), Some(picture), None, None, |_| Vec::new());
             self.stage.draw(landing, self.start).unwrap();
         }
 

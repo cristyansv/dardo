@@ -20,7 +20,7 @@ mod stage {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use freefall_lines::{Parsed, parse_line};
+    use freefall_lines::testing::line;
     use freefall_protocol::Label;
     use freefall_stage::{Choices, Landing, Overlay, Stage, Touch};
     use freefall_system::{Desk, EVENT_TAG, Mac, OwnWindows, Point};
@@ -182,10 +182,8 @@ mod stage {
 
         fn an_answer_gives_the_keyboard_back(&mut self) {
             self.stage.label(Label::Listening, Instant::now());
-            let Some(Parsed::Command(line)) = parse_line("answer \"It is done.\"", None, None, 0, None, false) else {
-                unreachable!()
-            };
-            let landing = Landing::find(&Mac, &line, None, None, None, |_| Vec::new());
+            let answer = line("answer \"It is done.\"");
+            let landing = Landing::find(&Mac, &answer, None, None, None, |_| Vec::new());
             self.stage.draw(landing, Instant::now()).unwrap();
             self.run(Duration::from_millis(500));
             let card = self.window_at(ANSWER);

@@ -1,10 +1,9 @@
 //! Reads whole command lines out of a reply the model is still writing.
 
 use freefall_kernel::{Delta, Frame, ModelError, Platform};
-use freefall_lines::elements::ElementTable;
-use freefall_lines::{Command, Elements, LineParser, Parsed};
+use freefall_lines::{Command, Elements, Grammar, Rejected, Stream, Verb};
 
-use crate::settings::Settings;
+use crate::settings::{Settings, scale};
 use crate::story::Story;
 use crate::stream_guard::{Diverged, StreamGuard};
 
@@ -19,7 +18,7 @@ pub struct Written {
 pub struct Reply<'a> {
     /// Where the model hears what became of its reply.
     story: &'a Story,
-    parser: LineParser,
+    stream: Stream<'a>,
     guard: StreamGuard,
     line_started: Option<f64>,
     lines: usize,
@@ -33,21 +32,15 @@ pub struct Reply<'a> {
 }
 
 impl<'a> Reply<'a> {
-    pub fn new(frame: &Frame, table: Option<&ElementTable>, settings: &Settings, story: &'a Story) -> Reply<'a> {
-        let parser = LineParser {
-            width: Some(frame.width.into()),
-            height: Some(frame.height.into()),
-            space: settings.space.as_str().into(),
-            elements: table.map(Elements::from),
-            windows_keys: settings.platform == Platform::Windows,
-            buffer: String::new(),
-            count: 0,
-            in_fence: false,
-            prose: vec![],
+    pub fn new(frame: &Frame, elements: Option<&'a Elements>, settings: &Settings, story: &'a Story) -> Reply<'a> {
+        let grammar = Grammar {
+            scale: scale(settings.space, frame),
+            elements,
+            windows: settings.platform == Platform::Windows,
         };
         Reply {
             story,
-            parser,
+            stream: Stream::new(grammar),
             guard: StreamGuard::default(),
             line_started: None,
             lines: 0,
@@ -73,10 +66,10 @@ impl<'a> Reply<'a> {
         if !text.trim().is_empty() {
             self.line_started.get_or_insert(now);
         }
-        let parsed = self.parser.feed(&text);
-        let written = self.take(parsed, now);
+        let lines = self.stream.feed(&text);
+        let written = self.take(lines, now);
         if text.contains('\n') {
-            self.line_started = (!self.parser.buffer.trim().is_empty()).then_some(now);
+            self.line_started = (!self.stream.unfinished().is_empty()).then_some(now);
         }
         Ok(written)
     }
@@ -84,7 +77,7 @@ impl<'a> Reply<'a> {
     /// The reply ended. `cut`: at the token limit, so its last line may be
     /// `click 640 3` of a `click 640 300` and must not run.
     pub fn end(&mut self, cut: bool, now: f64) -> Result<Vec<Written>, ModelError> {
-        let rest = self.parser.buffer.trim();
+        let rest = self.stream.unfinished();
         let mut last = vec![];
         if self.guard.missing() > 0 {
             self.story
@@ -99,8 +92,8 @@ impl<'a> Reply<'a> {
                 shown(rest)
             ));
         } else {
-            let parsed = self.parser.flush();
-            last = self.take(parsed, now);
+            let line = self.stream.end();
+            last = self.take(line, now);
             if self.lines == 0 && self.skipped.is_empty() {
                 self.story
                     .tell("Your last reply had no valid command lines. Reply with commands only.");
@@ -111,7 +104,7 @@ impl<'a> Reply<'a> {
                 .skipped
                 .iter()
                 .take(5)
-                .map(|raw| format!("{:?}", shown(raw)))
+                .map(|line| format!("{:?}", shown(line)))
                 .collect();
             let more = if self.skipped.len() > 5 { "; ..." } else { "" };
             self.story.tell(format!(
@@ -124,35 +117,35 @@ impl<'a> Reply<'a> {
         Ok(last)
     }
 
-    fn take(&mut self, parsed: Vec<Parsed>, now: f64) -> Vec<Written> {
+    fn take(&mut self, lines: impl IntoIterator<Item = Result<Command, Rejected>>, now: f64) -> Vec<Written> {
         let started = self.line_started.unwrap_or(now);
         let mut written = vec![];
-        for parsed in parsed {
-            match parsed {
+        for line in lines {
+            match line {
                 _ if self.done => {}
-                Parsed::Command(cmd) if !self.rejected => {
+                Ok(cmd) if !self.rejected => {
                     self.lines += 1;
-                    self.done = cmd.verb == "done";
+                    self.done = matches!(cmd.verb, Verb::Done(_));
                     written.push(Written {
                         cmd,
                         started,
                         ended: now,
                     });
                 }
-                Parsed::Rejected(line) if !self.rejected => {
+                Err(Rejected { line, reason }) if !self.rejected => {
                     self.rejected = true;
-                    self.story.tell(format!("rejected {:?}: {}", line.raw, line.reason));
+                    self.story.tell(format!("rejected {line:?}: {reason}"));
                 }
-                Parsed::Command(Command { raw, .. }) => self.skipped.push(raw),
-                Parsed::Rejected(line) => self.skipped.push(line.raw),
+                Ok(cmd) => self.skipped.push(cmd.written),
+                Err(rejected) => self.skipped.push(rejected.line),
             }
         }
         written
     }
 }
 
-fn shown(raw: &str) -> String {
-    raw.chars().take(80).collect()
+fn shown(line: &str) -> String {
+    line.chars().take(80).collect()
 }
 
 #[cfg(test)]
@@ -169,7 +162,7 @@ mod tests {
             lines.extend(reply.feed(&(*piece).into(), 1.0 + i as f64).unwrap());
         }
         lines.extend(reply.end(cut, 9.0).unwrap());
-        (lines.into_iter().map(|w| w.cmd.raw).collect(), story.take_news())
+        (lines.into_iter().map(|w| w.cmd.written).collect(), story.take_news())
     }
 
     #[test]
@@ -179,7 +172,7 @@ mod tests {
         assert_eq!(reply.feed(&"cli".into(), 1.0).unwrap(), []);
         let written = reply.feed(&"ck 1 2\nwait".into(), 2.0).unwrap();
         assert_eq!(
-            (written[0].cmd.raw.as_str(), written[0].started, written[0].ended),
+            (written[0].cmd.written.as_str(), written[0].started, written[0].ended),
             ("click 1 2", 1.0, 2.0)
         );
         let written = reply.end(false, 4.0).unwrap();

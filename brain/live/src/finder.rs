@@ -7,9 +7,8 @@ use std::time::Duration;
 
 use freefall_kernel::decider::{Judgment, Kind};
 use freefall_kernel::{Decider, Model, Observation, Question};
-use freefall_lines::commands::{element_describe, quote};
-use freefall_protocol::brain::AxElement;
-use serde_json::json;
+use freefall_lines::{Element, Point, quote};
+use freefall_text::text::prefix;
 use tokio::time::{Instant, timeout};
 
 use crate::desk::Desk;
@@ -32,15 +31,15 @@ const VALUE_SHOWN: usize = 40;
 /// A place on the screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
-    pub at: (i64, i64),
+    pub at: Point,
     pub label: String,
 }
 
-impl From<&AxElement> for Found {
-    fn from(element: &AxElement) -> Found {
+impl From<&Element> for Found {
+    fn from(element: &Element) -> Found {
         Found {
-            at: (element.x + element.w / 2, element.y + element.h / 2),
-            label: element_describe(&json!(element)),
+            at: element.area.center(),
+            label: element.describe(),
         }
     }
 }
@@ -83,9 +82,9 @@ impl Finder {
         self.point(target).await
     }
 
-    async fn choose(&self, target: &str, mut elements: Vec<AxElement>) -> Option<AxElement> {
+    async fn choose(&self, target: &str, mut elements: Vec<Element>) -> Option<Element> {
         let judge = self.judge.as_ref()?;
-        elements.retain(|e| e.w > 0 && e.h > 0);
+        elements.retain(|e| e.area.w > 0 && e.area.h > 0);
         elements.truncate(MAX_CHOICES);
         if elements.is_empty() {
             return None;
@@ -128,14 +127,11 @@ impl Finder {
     }
 }
 
-fn option(number: usize, element: &AxElement) -> String {
-    let what = element_describe(&json!(element));
-    match element.value.as_deref().filter(|value| !value.is_empty()) {
-        Some(value) => {
-            let value: String = value.chars().take(VALUE_SHOWN).collect();
-            format!("{number}. {what} = {}", quote(&value))
-        }
-        None => format!("{number}. {what}"),
+fn option(number: usize, element: &Element) -> String {
+    let what = element.describe();
+    match prefix(&element.value, VALUE_SHOWN) {
+        "" => format!("{number}. {what}"),
+        value => format!("{number}. {what} = {}", quote(value)),
     }
 }
 
@@ -149,7 +145,7 @@ mod tests {
 
     const PATIENCE: Duration = Duration::from_millis(1500);
 
-    fn place(at: (i64, i64), label: &str) -> Option<Found> {
+    fn place(at: Point, label: &str) -> Option<Found> {
         Some(Found {
             at,
             label: label.into(),

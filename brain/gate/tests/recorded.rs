@@ -13,9 +13,8 @@ use freefall_gate::rules::Rules;
 use freefall_gate::{Action, Verdict};
 use freefall_kernel::Platform;
 use freefall_kernel::config::RiskCheck;
-use freefall_lines::Command;
+use freefall_lines::testing::{element, line_on};
 use serde::Deserialize;
-use serde_json::{Map, Value};
 
 static RECORDED: LazyLock<Recorded> =
     LazyLock::new(|| serde_json::from_str(include_str!("fixtures/gate_cases.json")).unwrap());
@@ -26,7 +25,7 @@ struct Recorded {
     texts: Vec<Text>,
     probes: Vec<Text>,
     fuzz: Vec<Text>,
-    cases: Vec<Line>,
+    lines: Vec<Line>,
     domain: Vec<(u32, u32)>,
     sweeps: Vec<Sweep>,
     reported: Reported,
@@ -38,16 +37,17 @@ struct Text(String, u8, #[serde(default)] Option<String>);
 
 #[derive(Deserialize)]
 struct Line {
-    p: Platform,
-    c: Map<String, Value>,
+    line: String,
+    on: Platform,
     #[serde(default)]
-    g: Vec<String>,
+    held: Vec<String>,
+    /// By the rules alone, if they say anything.
+    verdict: Option<(String, String)>,
+    /// It gets a risk score.
     #[serde(default)]
-    h: Vec<String>,
-    v: Option<(String, String)>,
-    r: u8,
-    o: u8,
-    x: Option<String>,
+    scored: bool,
+    /// Why it asks even with confirmations off.
+    closes: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -127,13 +127,12 @@ fn every_text_is_read_and_caught_as_recorded() {
 
 #[test]
 fn every_line_gets_its_verdict() {
-    check(&RECORDED.cases, |line| {
-        let held: Held = line.g.iter().chain(&line.h).collect();
-        let mut args = line.c.clone();
-        let verb = args.remove("verb").unwrap();
-        let cmd = Command::new(verb.as_str().unwrap(), args, "", 0);
+    let button = element("AXButton", "OK");
+    check(&RECORDED.lines, |line| {
+        let held: Held = line.held.iter().collect();
+        let cmd = line_on(&line.line, &button);
         let rules = |risk_check| Rules {
-            platform: line.p,
+            platform: line.on,
             risk_check,
         };
         let mutating = rules(RiskCheck::Mutating);
@@ -143,14 +142,14 @@ fn every_line_gets_its_verdict() {
         let scored = [mutating, rules(RiskCheck::Off)].map(|rules| rules.needs_risk_check(&cmd, &held));
         let unasked = mutating.without_confirmations(&cmd, Verdict::confirm("risky"), &held);
         let still_asks = (unasked.action == Action::Confirm).then_some(unasked.reason);
-        let same = verdict == line.v
-            && scored == [line.r == 1, line.o == 1]
-            && still_asks == line.x
-            && mutating.closes(&cmd, &held) == line.x;
+        let same = verdict == line.verdict
+            && scored == [line.scored, false]
+            && still_asks == line.closes
+            && mutating.closes(&cmd, &held) == line.closes;
         let show = || {
             format!(
-                "{:?} {:?} {held:?}: {verdict:?} {scored:?} {still_asks:?}",
-                line.p, line.c
+                "{cmd} on {:?} with {held:?}: {verdict:?} {scored:?} {still_asks:?}",
+                line.on
             )
         };
         (!same).then(show)

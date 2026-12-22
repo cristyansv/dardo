@@ -26,6 +26,7 @@ use crate::prompt::{self, AppNotes, Context};
 use crate::repeats::Repeat;
 use crate::reply::{Reply, Written};
 use crate::runner::{Parts, Runner, Step, Turned};
+use crate::settings::scale;
 use crate::surprise::Restless;
 use crate::verify::Look;
 
@@ -261,7 +262,10 @@ impl Planner {
             .collect();
         journal.note(
             "turn",
-            json!({"turn": n, "frame": frame.seq, "elements": table.as_ref().map_or(0, |t| t.len()), "news": news}),
+            json!({
+                "turn": n, "frame": frame.seq, "news": news,
+                "elements": table.as_ref().map_or(0, |table| table.elements.rows.len()),
+            }),
         );
         let background = settings.mode == Mode::Background && settings.platform == Platform::Macos;
         let hints: Vec<_> = background
@@ -283,9 +287,9 @@ impl Planner {
             app_notes: (self.briefing.app_notes)().as_ref(),
             elements: &table
                 .as_ref()
-                .map(|t| t.lines(settings.space.as_str(), usize::MAX))
+                .map(|table| table.lines(scale(settings.space, frame)))
                 .unwrap_or_default(),
-            more_elements: table.as_ref().is_some_and(|t| t.truncated),
+            more_elements: table.as_ref().is_some_and(|table| table.is_cut),
         }
         .text();
         let system = prompt::system(settings, table.is_some());
@@ -333,7 +337,9 @@ impl Planner {
                 let _ = queue.send(runner.plan(cmd, frame, marks));
             }
         };
-        let mut reply = Reply::new(frame, runner.table().as_deref(), settings, &runner.story);
+        let table = runner.table();
+        let elements = table.as_ref().map(|table| &table.elements);
+        let mut reply = Reply::new(frame, elements, settings, &runner.story);
         let mut stream = self.minds.model.stream(turn);
         loop {
             let Ok(piece) = unless(runner.halt.asked(), stream.next()).await else {

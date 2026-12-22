@@ -4,9 +4,10 @@ use std::cell::Cell;
 
 use freefall_eyes::{Hold, Shot};
 use freefall_hands::testing::{FakePoster, FakeWorkspace};
-use freefall_hands::{Button, Input, Place, Refusal, Runner, To};
+use freefall_hands::{Input, Place, Refusal, Runner, To};
 use freefall_kernel::connection::Connection;
 use freefall_kernel::job::Job;
+use freefall_lines::Button;
 use freefall_protocol::brain::{
     self, ClientEvent, ClientState, CommandResult, ConfirmReply, Incoming, InkShape, InputAudioEnd, InputNack,
     InputTextAppend, LiveStart, encode_brain,
@@ -14,7 +15,7 @@ use freefall_protocol::brain::{
 use freefall_protocol::{NackScope, Say};
 use freefall_system::testing::{FakeDesk, FakeElement};
 use freefall_system::{Attribute, Display, OwnWindows, Point, Process};
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::task::yield_now;
 use tokio::time::timeout;
 
@@ -457,10 +458,8 @@ async fn what_the_agent_shows_is_there_when_the_app_says_so() {
     world.seen().await;
     world.line("c_1", "circle 10 20 30");
     let showing = told!(world, Told::Shows(showing) => showing);
-    assert_eq!(
-        (showing.line.verb.as_str(), showing.on.picture.unwrap().width),
-        ("circle", 200)
-    );
+    assert_eq!(showing.line.to_string(), "circle 10 20 30");
+    assert_eq!(showing.on.picture.unwrap().width, 200);
     assert!(showing.done.send(Err(Refusal::new("draw_limit"))).is_ok());
     assert_eq!(world.result().await.error.as_deref(), Some("draw_limit"));
     world.line("c_2", "circle 10 20 30");
@@ -648,8 +647,8 @@ async fn the_app_hears_where_the_agent_looks_and_where_it_would_act() {
     finished(json!({"cmd_id": "c_1", "outcome": "allow", "reason": "fine"}));
     finished(json!({"cmd_id": "c_1", "outcome": "block", "reason": "it pays"}));
     finished(json!({"cmd_id": "c_1", "withdrawn": true}));
-    let params = json!({"x": 10, "y": 20, "w": 30, "h": 40});
-    world.says(ev::INK_DRAW, json!({"shape": "rect", "params": params, "ttl_ms": 1200}));
+    let ink = json!({"shape": "rect", "x": 10, "y": 20, "w": 30, "h": 40, "ttl_ms": 1200});
+    world.says(ev::INK_DRAW, ink);
     assert_eq!(told!(world, Told::GivesUp(why) => why).as_deref(), Some("it pays"));
     assert_eq!(told!(world, Told::GivesUp(why) => why), None);
     let (area, time) = told!(world, Told::Looked(InkShape::Rect, area, time) => (area, time));

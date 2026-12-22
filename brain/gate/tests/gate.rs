@@ -4,15 +4,18 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use freefall_gate::{Action, Ask, Confirm, Gate, Keyboard, Landing, Settings, Verdict};
 use freefall_kernel::config::RiskCheck;
 use freefall_kernel::testing::ScriptedDecider;
 use freefall_kernel::{Decider, Platform};
-use freefall_lines::{Command, Elements, Parsed, parse_line};
+use freefall_lines::testing::{element, line, line_on};
+use freefall_lines::{Command, Element, Hold};
+use freefall_protocol::brain::AxElement;
 use futures_util::future::{LocalBoxFuture, join_all};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 /// The user at their computer.
 #[derive(Default)]
@@ -31,7 +34,7 @@ impl Confirm for User {
     }
 
     fn decided(&self, cmd: &Command, verdict: &Verdict) {
-        let heard = format!("{} {}", verdict.action.as_str(), cmd.raw);
+        let heard = format!("{} {}", verdict.action.as_str(), cmd.written);
         self.heard.borrow_mut().push(heard);
     }
 
@@ -119,26 +122,6 @@ async fn assess(gate: &Gate, cmd: &Command) -> Verdict {
     gate.assess(cmd, None, "Task: tidy up", &Landing::default(), true).await
 }
 
-fn parse(text: &str, elements: Option<&Elements>) -> Command {
-    match parse_line(text, None, None, 0, elements, false) {
-        Some(Parsed::Command(cmd)) => cmd,
-        other => panic!("{text:?} is not a line: {other:?}"),
-    }
-}
-
-fn line(text: &str) -> Command {
-    parse(text, None)
-}
-
-fn line_in(text: &str, elements: &[Value]) -> Command {
-    let items = elements
-        .iter()
-        .map(|el| (el["n"].as_i64().unwrap(), el.clone()))
-        .collect();
-    let table = json!("t");
-    parse(text, Some(&Elements { table, items }))
-}
-
 fn actions(verdicts: &[Verdict]) -> Vec<Action> {
     verdicts.iter().map(|v| v.action).collect()
 }
@@ -160,22 +143,14 @@ fn only_the_last_asks(verdicts: &[Verdict], why: &str) {
 async fn a_button_that_deletes_asks_at_any_score() {
     let desk = desk();
     desk.decider.score.set(1.43);
-    let page = [
-        json!({"n": 4, "role": "AXLink", "title": "Report 01"}),
-        json!({"n": 15, "role": "AXButton", "title": "Delete selected"}),
-    ];
     let gate = desk.gate();
-    for text in ["press #4", "press #15"] {
-        let cmd = line_in(text, &page);
+    for target in [element("AXLink", "Report 01"), element("AXButton", "Delete selected")] {
+        let cmd = line_on("press #1", &target);
         gate.finalize(&cmd, assess(&gate, &cmd).await).await;
     }
     assert_eq!(
         desk.heard(),
-        [
-            "allow press #4",
-            "confirm press #15",
-            "asked: Press \"Delete selected\""
-        ]
+        ["allow press #1", "confirm press #1", "asked: Press \"Delete selected\""]
     );
 }
 
@@ -185,10 +160,10 @@ async fn a_button_that_deletes_asks_at_any_score() {
 async fn a_reply_is_written_without_asking_and_sent_only_after_it() {
     let desk = desk();
     let gate = Gate::new(None, desk.user.clone(), desk.settings.clone(), desk.keyboard.clone());
-    let field = json!({"role": "AXTextArea", "title": "Write a reply"});
-    let button = json!({"role": "AXButton", "title": "Reply"});
-    let password = json!({"role": "AXTextField", "title": "Password"});
-    let secret = json!({"role": "AXTextField", "title": "Reply", "subrole": "AXSecureTextField"});
+    let field = element("AXTextArea", "Write a reply");
+    let button = element("AXButton", "Reply");
+    let password = element("AXTextField", "Password");
+    let secret = element("AXSecureTextField", "Reply");
     for (text, target, held, action) in [
         ("click 5 5", &field, None, Action::Allow),
         ("type \"I will send it\"", &field, None, Action::Allow),
@@ -197,17 +172,17 @@ async fn a_reply_is_written_without_asking_and_sent_only_after_it() {
         ("click 5 5", &password, None, Action::Confirm),
         ("click 5 5", &secret, None, Action::Confirm),
         // Every letter is a shortcut now.
-        ("type \"m\"", &field, Some("control"), Action::Confirm),
+        ("type \"m\"", &field, Some(Hold::Key("control")), Action::Confirm),
     ] {
         let landing = Landing {
-            targets: vec![target.clone()],
-            held: held.map(str::to_owned).into_iter().collect(),
+            targets: vec![target.clone().into()],
+            held: held.into_iter().collect(),
             app: None,
         };
         let verdict = gate
             .assess(&line(text), None, "Task: reply to Bob", &landing, true)
             .await;
-        assert_eq!(verdict.action, action, "{text} on {target}: {}", verdict.reason);
+        assert_eq!(verdict.action, action, "{text} on {target:?}: {}", verdict.reason);
     }
 }
 
@@ -327,8 +302,8 @@ async fn a_held_mouse_button_is_the_lines_own_or_the_users() {
 #[tokio::test]
 async fn the_fast_path_ends_where_a_key_goes_down() {
     let desk = desk();
-    let field = [json!({"n": 1, "role": "AXTextField", "title": "Subject"})];
-    let (gate, cmd) = (desk.gate(), line_in("type #1 \"x\"", &field));
+    let cmd = line_on("type #1 \"x\"", &element("AXTextField", "Subject"));
+    let gate = desk.gate();
     let assessed = assess(&gate, &cmd).await;
     assert!(assessed.fast && desk.decider.asked.borrow().is_empty());
     assert!(gate.finalize(&cmd, assessed.clone()).await.fast);
@@ -419,7 +394,7 @@ async fn a_refused_line_leaves_no_trace() {
     let said = desk.run(&["hold delete", "hold cmd", "type \"freefall run \""]).await;
     assert_eq!(actions(&said), [Action::Allow, Action::Deny, Action::Deny]);
     let gate = desk.gate();
-    assert_eq!(gate.held(), BTreeSet::from(["delete".into()]));
+    assert_eq!(gate.held(), BTreeSet::from([Hold::Key("delete")]));
     // The client never ran it either.
     gate.restore_held(BTreeSet::new());
     desk.user.yes.set(true);
@@ -430,11 +405,8 @@ async fn a_refused_line_leaves_no_trace() {
 
 #[tokio::test]
 async fn the_question_names_what_the_line_acts_on_whatever_made_it_ask() {
-    let field = json!({"role": "AXTextField", "title": "To"});
-    let (archive, delete) = (
-        json!({"role": "AXButton", "title": "Archive"}),
-        json!({"role": "AXButton", "title": "Delete"}),
-    );
+    let field = Arc::new(element("AXTextField", "To"));
+    let [archive, delete] = ["Archive", "Delete"].map(|title| Arc::new(element("AXButton", title)));
     for (text, targets, score, words) in [
         ("press return", vec![&field], 0.0, "Press Return in \"To\""),
         ("click 40 18", vec![&archive], 4.0, "Press \"Archive\""),
@@ -461,12 +433,15 @@ async fn the_question_names_what_the_line_acts_on_whatever_made_it_ask() {
 /// (`console/src/privacy.rs`).
 #[tokio::test]
 async fn ok_in_a_delete_dialog_asks_and_cancel_does_not() {
-    let fixture: Value = serde_json::from_str(include_str!("../../../console/fixtures/dialog_elements.json")).unwrap();
-    let mut elements = fixture["elements"].as_array().unwrap().clone();
-    let floor = async |text: &str, elements: &[Value]| {
-        assess(&desk_on(Platform::Windows).gate(), &line_in(text, elements)).await
+    let mut fixture: Value =
+        serde_json::from_str(include_str!("../../../console/fixtures/dialog_elements.json")).unwrap();
+    let rows: Vec<AxElement> = serde_json::from_value(fixture["elements"].take()).unwrap();
+    let rows: Vec<Element> = rows.into_iter().filter_map(Element::read).collect();
+    let press = async |target: Element| {
+        let cmd = line_on("press #1", &target);
+        assess(&desk_on(Platform::Windows).gate(), &cmd).await
     };
-    let ok = floor("press #2", &elements).await;
+    let ok = press(rows[1].clone()).await;
     let dialog = "Delete report? Report 12 will be deleted. This cannot be undone.";
     assert_eq!(
         (ok.action, ok.reason),
@@ -475,9 +450,10 @@ async fn ok_in_a_delete_dialog_asks_and_cancel_does_not() {
             format!("target is button \"OK\" in dialog \"{dialog}\"")
         )
     );
-    assert_eq!(floor("press #3", &elements).await.action, Action::Allow);
-    elements
-        .iter_mut()
-        .for_each(|el| drop(el.as_object_mut().unwrap().remove("dialog")));
-    assert_eq!(floor("press #2", &elements).await.action, Action::Allow);
+    assert_eq!(press(rows[2].clone()).await.action, Action::Allow);
+    let outside = Element {
+        dialog: String::new(),
+        ..rows[1].clone()
+    };
+    assert_eq!(press(outside).await.action, Action::Allow);
 }

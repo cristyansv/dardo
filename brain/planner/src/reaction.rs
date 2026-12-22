@@ -4,7 +4,7 @@ use std::cell::RefCell;
 
 use freefall_kernel::clock::seconds;
 use freefall_kernel::ring::FrameRing;
-use freefall_lines::Command;
+use freefall_lines::{Command, Deed, Verb};
 
 /// When a line was posted.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -104,23 +104,24 @@ impl Ran {
 }
 
 fn no_change_advice(cmd: &Command) -> Option<String> {
-    let advice = match cmd.verb.as_str() {
-        "press" if cmd.keys().any(|k| k == "return") => {
+    let advice = match &cmd.verb {
+        Verb::Press(keys) if keys.contains(&"return") => {
             "In web browsers or background mode, Return may not submit the form: try clicking the Search or Submit \
              button or focusing the field first."
         }
-        "click" | "double" | "el_press" => "Verify the target position or try a different control.",
+        Verb::Click { .. } | Verb::Double(_) | Verb::Use(_, Deed::Press) => {
+            "Verify the target position or try a different control."
+        }
         _ => return None,
     };
-    Some(format!("No visible screen change after {}. {advice}", cmd.as_written()))
+    Some(format!("No visible screen change after {}. {advice}", cmd.written))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{frame_at, line_in, table};
+    use crate::testing::{element, frame_at, line_on};
     use freefall_protocol::brain::FrameMeta;
-    use serde_json::json;
     use tokio::time::Instant;
 
     const AT: Posted = Posted {
@@ -146,8 +147,7 @@ mod tests {
             }
             ring.push(frame);
         }
-        let ok = table(json!([{"n": 1, "role": "AXButton", "title": "OK", "x": 0, "y": 0, "w": 9, "h": 9}]));
-        reaction.ran(&line_in(text, &ok), posted, before);
+        reaction.ran(&line_on(text, &element("AXButton", "OK")), posted, before);
         reaction.settle(&ring, 1.5).await
     }
 

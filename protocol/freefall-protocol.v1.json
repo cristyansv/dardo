@@ -388,14 +388,15 @@
     },
     "InkDraw": {
       "x-events": ["ink.draw"], "x-direction": "brain-to-client",
-      "type": "object", "required": ["shape", "params"], "additionalProperties": false,
+      "description": "Where the brain looks, in pixels of the last frame. The client shows it for a moment.",
+      "type": "object", "required": ["shape", "x", "y", "w", "h", "ttl_ms"], "additionalProperties": false,
       "properties": {
-        "shape": {"enum": ["circle", "rect", "arrow", "line", "text", "clear"]},
-        "params": {"type": "object"},
-        "color": {"type": "string"},
+        "shape": {"enum": ["circle", "rect"]},
+        "x": {"type": "integer"}, "y": {"type": "integer"},
+        "w": {"type": "integer", "minimum": 0}, "h": {"type": "integer", "minimum": 0},
         "ttl_ms": {"type": "integer", "minimum": 0}
       },
-      "examples": [{"shape": "rect", "params": {"x": 10, "y": 10, "w": 40, "h": 20}, "color": "#4285ff", "ttl_ms": 1200}]
+      "examples": [{"shape": "rect", "x": 10, "y": 10, "w": 40, "h": 20, "ttl_ms": 1200}]
     },
     "Say": {
       "x-events": ["say"], "x-direction": "brain-to-client",

@@ -466,20 +466,17 @@ pub struct ClockReport {
 pub enum InkShape {
     Circle,
     Rect,
-    Arrow,
-    Line,
-    Text,
-    Clear,
 }
 
+/// Where the brain looks, in pixels of the last frame. The app shows it for a moment.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct InkDraw {
     pub shape: InkShape,
-    pub params: Map<String, Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub color: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ttl_ms: Option<u64>,
+    pub x: i64,
+    pub y: i64,
+    pub w: i64,
+    pub h: i64,
+    pub ttl_ms: u64,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]

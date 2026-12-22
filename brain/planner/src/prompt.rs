@@ -12,7 +12,7 @@ use crate::settings::Settings;
 
 const ACT: &str = include_str!("prompts/act.txt");
 const GUIDE: &str = include_str!("prompts/guide.txt");
-/// For a client that cannot draw shapes, cards or ink.
+/// Where nothing is drawn.
 const GUIDE_PLAIN: &str = include_str!("prompts/guide_plain.txt");
 const DRAW: &str = include_str!("prompts/draw.txt");
 const DRAW_IN_APP: &str = include_str!("prompts/draw_in_app.txt");
@@ -236,38 +236,88 @@ fn plain_note(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{frame_at, settings};
+    use crate::drawings::Drawings;
+    use crate::refusal::by_mode;
+    use crate::testing::{element, frame_at, line_in, listed, settings};
     use freefall_protocol::Mode;
-    use serde_json::Value;
-    use sha2::{Digest, Sha256};
 
-    /// The prompts Python wrote for each kind of session, by their hash.
+    /// The lines that a prompt shows, with numbers for X, Y and the like.
+    fn shown(prompt: &str) -> Vec<String> {
+        let between = Pattern::plain(r"\s+(?:or|\|)\s+|\s{2,}");
+        let optional = Pattern::plain(r"\s?\[[^\]]*\]|\s\.\.\.$");
+        let number = Pattern::plain(r"\b(?:D?[XY]\d?|[WHRKN]|MS|ID)\b");
+        let rows = prompt
+            .lines()
+            .filter(|row| row.starts_with(|c: char| c.is_ascii_lowercase()));
+        let lines = rows.flat_map(|row| between.split(row.split(" (").next().unwrap_or(row)));
+        let filled = lines.map(|line| {
+            let mut numbers = 10..;
+            let line = optional.replace(line, |_| String::new());
+            let line = number.replace(&line, |_| numbers.next().unwrap().to_string());
+            line.replace("KEY", "a")
+        });
+        filled.filter(|line| !line.is_empty()).collect()
+    }
+
     #[test]
-    fn says_what_python_said() {
-        let cases: Vec<Value> = serde_json::from_str(include_str!("../tests/fixtures/prompts.json")).unwrap();
-        for case in &cases {
-            let on = |name: &str| case[name].as_bool().unwrap();
-            let settings = Settings {
-                space: if on("grid") { Space::Norm1000 } else { Space::Pixels },
-                mode: if on("guide") { Mode::Guide } else { Mode::Drive },
-                draw: on("draw"),
-                draw_visible: on("draw_visible"),
-                language: case["language"].as_str().unwrap().into(),
-                platform: serde_json::from_value(case["platform"].clone()).unwrap(),
-                ..settings()
-            };
-            let text = system(&settings, on("elements"));
-            let hash: String = Sha256::digest(&text).iter().map(|b| format!("{b:02x}")).collect();
-            assert_eq!(
-                (text.len(), hash.as_str()),
-                (
-                    case["bytes"].as_u64().unwrap() as usize,
-                    case["sha256"].as_str().unwrap(),
-                ),
-                "{settings:?}\n{text}"
-            );
+    fn it_shows_only_lines_that_can_be_read_and_may_run() {
+        let elements = listed(vec![element("AXTextField", "To"); 12]);
+        for mode in [Mode::Drive, Mode::Background, Mode::Guide] {
+            for platform in [Platform::Macos, Platform::Windows, Platform::Linux] {
+                for draw in [true, false] {
+                    let settings = Settings {
+                        mode,
+                        platform,
+                        draw,
+                        ..settings()
+                    };
+                    let lines = shown(&system(&settings, true));
+                    let shows = |verb: &str| lines.iter().any(|line| line.starts_with(verb));
+                    assert!(shows("inspect") && shows("click") != settings.guide(), "{lines:?}");
+                    assert_eq!(
+                        (shows("answer"), shows("open")),
+                        (draw, !settings.guide() && platform == Platform::Macos)
+                    );
+                    for line in lines {
+                        let line = line_in(&line, &elements);
+                        assert_eq!(by_mode(&line, &settings), None);
+                        assert_eq!(Drawings::new(draw).refuse(&line, 0.0), None);
+                    }
+                }
+            }
         }
-        assert_eq!(cases.len(), 56);
+    }
+
+    #[test]
+    fn it_fits_the_computer_and_the_model() {
+        for platform in [Platform::Macos, Platform::Windows, Platform::Linux] {
+            for mode in [Mode::Drive, Mode::Guide] {
+                for space in [Space::Pixels, Space::Norm1000] {
+                    let settings = Settings {
+                        mode,
+                        platform,
+                        space,
+                        draw: true,
+                        ..settings()
+                    };
+                    let text = system(&settings, false);
+                    let says = |words: &str| text.contains(words);
+                    assert!(!says("{") && !says("Element") && !says("Language"), "{text}");
+                    assert_eq!(
+                        (says(PIXELS), says(GRID)),
+                        (space == Space::Pixels, space == Space::Norm1000)
+                    );
+                    let is_named = [says("Mac") || says("macOS"), says("Windows"), says("Linux")];
+                    let is_used = [Platform::Macos, Platform::Windows, Platform::Linux].map(|other| other == platform);
+                    assert_eq!(is_named, is_used, "{text}");
+                }
+            }
+        }
+        let spanish = Settings {
+            language: "es".into(),
+            ..settings()
+        };
+        assert!(system(&spanish, false).contains("the user speaks Spanish"));
     }
 
     fn context<'a>(frame: &'a Frame, settings: &'a Settings) -> Context<'a> {

@@ -188,10 +188,10 @@ mod tests {
     fn text_is_chars_and_named_keys_are_key_messages() {
         let ev = [
             PlannedEvent::Unicode { text: "é😀".into() },
-            PlannedEvent::KeyDown { key: "return".into() },
-            PlannedEvent::KeyUp { key: "return".into() },
-            PlannedEvent::KeyDown { key: ";".into() },
-            PlannedEvent::KeyUp { key: ";".into() },
+            PlannedEvent::KeyDown { key: "return" },
+            PlannedEvent::KeyUp { key: "return" },
+            PlannedEvent::KeyDown { key: ";" },
+            PlannedEvent::KeyUp { key: ";" },
         ];
         let m = messages(&ev).unwrap();
         assert_eq!(m.len(), 3 + 2 + 1);
@@ -208,8 +208,8 @@ mod tests {
     #[test]
     fn modifier_shortcuts_are_refused_in_background() {
         let ev = [
-            PlannedEvent::KeyDown { key: "control".into() },
-            PlannedEvent::KeyDown { key: "s".into() },
+            PlannedEvent::KeyDown { key: "control" },
+            PlannedEvent::KeyDown { key: "s" },
         ];
         assert!(messages(&ev).unwrap_err().contains("drive mode"));
     }

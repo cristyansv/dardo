@@ -91,7 +91,7 @@ impl Input for ElementsOnly {
 #[cfg(test)]
 mod tests {
     use freefall_console::plan::{Mapping, plan};
-    use freefall_console::testing::command;
+    use freefall_lines::testing::line;
 
     use super::*;
 
@@ -101,7 +101,7 @@ mod tests {
             region: [0.0, 0.0, 1280.0, 800.0],
             frame: [1280, 800],
         };
-        let scroll = |line: &str| ops(&plan(&command(line), Some(&picture)).unwrap()).unwrap()[1..].to_vec();
+        let scroll = |text: &str| ops(&plan(&line(text), Some(&picture)).unwrap()).unwrap()[1..].to_vec();
         let click = |x_button, count| Op::Scroll { x_button, count };
         // In pixels of the picture, down and right; 120 are one click.
         assert_eq!(scroll("scroll 64 48 0 360"), [click(5, 3)]);
@@ -117,8 +117,8 @@ mod tests {
             PlannedEvent::MouseDown { button: Button::Left },
             PlannedEvent::MouseUp { button: Button::Left },
             PlannedEvent::Scroll { dx: 0, dy: -6 },
-            PlannedEvent::KeyDown { key: "control".into() },
-            PlannedEvent::KeyUp { key: "control".into() },
+            PlannedEvent::KeyDown { key: "control" },
+            PlannedEvent::KeyUp { key: "control" },
             PlannedEvent::Unicode { text: "é\n".into() },
             PlannedEvent::Sleep { ms: 5 },
         ];
@@ -153,7 +153,7 @@ mod tests {
                 },
             ]
         );
-        assert!(ops(&[PlannedEvent::KeyDown { key: "hyper".into() }]).is_err());
+        assert!(ops(&[PlannedEvent::KeyDown { key: "hyper" }]).is_err());
         assert!(ops(&[PlannedEvent::Unicode { text: "\u{7}".into() }]).is_err());
     }
 

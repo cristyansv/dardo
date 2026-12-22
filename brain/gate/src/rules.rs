@@ -5,17 +5,14 @@ use std::collections::BTreeSet;
 
 use freefall_kernel::Platform;
 use freefall_kernel::config::RiskCheck;
-use freefall_lines::Command;
+use freefall_lines::keys::is_modifier;
+use freefall_lines::{Command, Deed, Hold, Verb};
 
 use crate::agent::{Launch, join_continuations, launch};
 use crate::combos::Combos;
 use crate::deny::{deny_text, normalize_for_deny, spells_command, windows_asks, windows_deny_text};
-use crate::keys::{Held, SAFE_KEYS, has_line_break, is_focus_key, is_modifier, types_text};
+use crate::keys::{Held, SAFE_KEYS, has_line_break, is_focus_key};
 use crate::verdict::{Action, Verdict};
-
-const CHECK_VERBS: &[&str] = &[
-    "click", "double", "drag", "type", "press", "el_press", "el_type", "open",
-];
 
 #[derive(Debug, Clone, Copy)]
 pub struct Rules {
@@ -62,11 +59,11 @@ impl Rules {
 
     /// Never, or only after asking. `None`: the rules have nothing to say.
     pub fn rule_check(&self, cmd: &Command, held: &Held) -> Option<Verdict> {
-        if types_text(cmd) {
-            if let Some(verdict) = self.text_rules(cmd.text()) {
+        if let Some(text) = cmd.typed() {
+            if let Some(verdict) = self.text_rules(text) {
                 return Some(verdict);
             }
-            if has_line_break(cmd.text()) {
+            if has_line_break(text) {
                 // Typing this presses Return mid-text in whatever app has focus.
                 return Some(Verdict::confirm("multiline text presses Return"));
             }
@@ -105,18 +102,24 @@ impl Rules {
         if self.risk_check == RiskCheck::Off {
             return false;
         }
-        match cmd.verb.as_str() {
+        match &cmd.verb {
+            Verb::Click { .. } | Verb::Double(_) | Verb::Drag { .. } | Verb::Open(_) => true,
+            Verb::Type(_) | Verb::Use(_, Deed::Press | Deed::Type(_)) => true,
             // Same risk as a click: a button fires where it is let go.
-            "hold" | "release" if cmd.key() == "mouse" => true,
-            "release" => cmd.key() == "all" && held.mouse(),
-            _ if is_focus_key(cmd) => true,
+            Verb::Hold(Hold::Mouse(_)) | Verb::Release(Some(Hold::Mouse(_))) => true,
+            Verb::Release(None) => held.mouse(),
             // A held key goes down like a press.
-            "hold" => !is_modifier(cmd) && !SAFE_KEYS.contains(&cmd.key()),
-            "press" => {
-                let keys: BTreeSet<&str> = cmd.keys().collect();
+            Verb::Hold(Hold::Key(key)) => !is_modifier(key) && !SAFE_KEYS.contains(key),
+            Verb::Press(_) if is_focus_key(cmd) => true,
+            Verb::Press(keys) => {
+                let keys: BTreeSet<&str> = keys.iter().copied().collect();
                 !keys.iter().all(|k| SAFE_KEYS.contains(k)) && !self.combos().is_safe(&keys)
             }
-            verb => CHECK_VERBS.contains(&verb),
+            Verb::Release(Some(Hold::Key(_))) | Verb::Move(_) | Verb::Scroll { .. } => false,
+            Verb::Use(_, Deed::Focus) | Verb::Copy(_) => false,
+            Verb::Point(..) | Verb::Draw(_) | Verb::Erase(_) | Verb::Clear => false,
+            Verb::Wait(_) | Verb::Inspect(_) => false,
+            Verb::Say(_) | Verb::Done(_) | Verb::Note(_) | Verb::Task(_) => false,
         }
     }
 }

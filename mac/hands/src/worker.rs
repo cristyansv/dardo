@@ -148,12 +148,13 @@ impl Work {
 mod tests {
     use std::sync::Arc;
 
+    use freefall_lines::Button;
     use freefall_protocol::Mode;
     use freefall_system::testing::FakeDesk;
     use freefall_system::{OwnWindows, Point, Rect};
 
     use super::*;
-    use crate::order::{Action, Button};
+    use crate::order::Action;
     use crate::plan::{Input, To};
     use crate::testing::{FakePoster, FakeWorkspace};
 

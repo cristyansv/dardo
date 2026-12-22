@@ -1,30 +1,40 @@
-//! What the model may draw on the client's overlay, and what became of it.
+//! What the model may draw over the user's screen, and what became of it.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 
-use freefall_lines::Command;
-use freefall_lines::draw::{DrawBudget, is_plain_ink};
+use freefall_lines::drawing::{Drawing, Erase, Shape};
+use freefall_lines::{Command, Verb};
 use freefall_protocol::brain::{DrawBy, DrawEvent, DrawKind};
 
 use crate::refusal::Refusal;
 
+const PER_TURN: usize = 12;
+const ANSWERS_PER_TURN: usize = 2;
+/// A model that is stuck cannot fill the screen: at most so many in so many
+/// seconds.
+const MOST_AT_ONCE: usize = 24;
+const AT_ONCE_S: f64 = 10.0;
+/// Drawings that stay until a line erases them.
+const MAX_KEPT: usize = 8;
+
 pub struct Drawings {
-    /// The client draws shapes, cards and ink, not only the plain marks every
-    /// client knows.
-    any_shape: bool,
-    budget: RefCell<DrawBudget>,
+    /// The app draws, and the user lets it.
+    allowed: bool,
+    budget: RefCell<Budget>,
 }
 
 impl Drawings {
-    pub fn new(any_shape: bool) -> Drawings {
+    pub fn new(allowed: bool) -> Drawings {
         Drawings {
-            any_shape,
+            allowed,
             budget: RefCell::default(),
         }
     }
 
     pub fn new_turn(&self) {
-        self.budget.borrow_mut().new_turn();
+        let mut budget = self.budget.borrow_mut();
+        (budget.drawn, budget.answers) = (0, 0);
     }
 
     /// Count a line that draws. A refused drawing is not an action: the run
@@ -33,16 +43,13 @@ impl Drawings {
         if !cmd.draws() {
             return None;
         }
-        let why = if self.any_shape || is_plain_ink(cmd) {
-            self.budget.borrow_mut().check(&cmd.verb, &cmd.args, now)?
-        } else {
-            "this client cannot draw that; use say, point, or plain circle, arrow and highlight lines without \
-             labels, ids or options"
-                .into()
+        let counted = match self.allowed {
+            true => self.budget.borrow_mut().count(&cmd.verb, now),
+            false => Err("nothing is drawn here; use say, and point to show where".into()),
         };
-        let why = format!("not drawn: {why}");
+        let why = format!("not drawn: {}", counted.err()?);
         Some(Refusal {
-            advice: Some(format!("{} {why}", cmd.as_written())),
+            advice: Some(format!("{} {why}", cmd.written)),
             why,
             ends_turn: false,
         })
@@ -50,20 +57,87 @@ impl Drawings {
 
     /// A line that was counted never reached the screen.
     pub fn not_shown(&self, cmd: &Command) {
-        if cmd.draws() {
-            self.budget.borrow_mut().release(&cmd.verb, &cmd.args);
+        if let Verb::Draw(drawing) = &cmd.verb
+            && drawing.keep
+        {
+            self.budget.borrow_mut().is_gone(drawing.id.as_deref());
         }
     }
 
     pub fn changed(&self, event: &DrawEvent) {
-        match event.kind {
-            DrawKind::Cleared => self.budget.borrow_mut().cleared(),
-            DrawKind::Dismissed => self
-                .budget
-                .borrow_mut()
-                .dismissed(event.ids.as_deref().unwrap_or_default()),
-            DrawKind::Moved | DrawKind::Paused | DrawKind::Resumed => {}
+        let mut budget = self.budget.borrow_mut();
+        match (event.kind, event.ids.as_deref().unwrap_or_default()) {
+            (DrawKind::Cleared, _) => budget.clear(),
+            (DrawKind::Dismissed, []) => budget.is_gone(None),
+            (DrawKind::Dismissed, ids) => ids.iter().for_each(|id| budget.is_gone(Some(id))),
+            (DrawKind::Moved | DrawKind::Paused | DrawKind::Resumed, _) => {}
         }
+    }
+}
+
+/// How much was drawn, and what of it stays.
+#[derive(Default)]
+struct Budget {
+    /// In this turn.
+    drawn: usize,
+    answers: usize,
+    /// When each of the last ones was drawn.
+    times: Vec<f64>,
+    kept: BTreeSet<String>,
+    kept_without_name: usize,
+}
+
+impl Budget {
+    /// An error says why the line draws nothing.
+    fn count(&mut self, verb: &Verb, now: f64) -> Result<(), String> {
+        match verb {
+            Verb::Draw(drawing) => return self.draw(drawing, now),
+            Verb::Erase(Erase::Named(name)) => drop(self.kept.remove(name)),
+            Verb::Clear => self.clear(),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn draw(&mut self, drawing: &Drawing, now: f64) -> Result<(), String> {
+        self.times.retain(|drawn| now - drawn < AT_ONCE_S);
+        let is_answer = drawing.shape == Shape::Answer;
+        let is_kept = drawing.id.as_ref().is_some_and(|id| self.kept.contains(id));
+        if self.drawn >= PER_TURN {
+            return Err(format!("at most {PER_TURN} drawings in one turn"));
+        }
+        if self.times.len() >= MOST_AT_ONCE {
+            return Err(format!("at most {MOST_AT_ONCE} drawings in {AT_ONCE_S:.0} s"));
+        }
+        if is_answer && self.answers >= ANSWERS_PER_TURN {
+            return Err(format!("at most {ANSWERS_PER_TURN} answer cards in one turn"));
+        }
+        if drawing.keep && !is_kept && self.kept.len() + self.kept_without_name >= MAX_KEPT {
+            return Err(format!("at most {MAX_KEPT} kept drawings; erase or clear first"));
+        }
+        match (&drawing.id, drawing.keep) {
+            (Some(id), true) => drop(self.kept.insert(id.clone())),
+            // Drawn again, and this time it goes by itself.
+            (Some(id), false) => drop(self.kept.remove(id)),
+            (None, keep) => self.kept_without_name += usize::from(keep),
+        }
+        self.drawn += 1;
+        self.answers += usize::from(is_answer);
+        self.times.push(now);
+        Ok(())
+    }
+
+    /// `None`: one of those without a name.
+    fn is_gone(&mut self, id: Option<&str>) {
+        match id {
+            Some(id) => drop(self.kept.remove(id)),
+            None => self.kept_without_name = self.kept_without_name.saturating_sub(1),
+        }
+    }
+
+    fn clear(&mut self) {
+        self.kept.clear();
+        self.kept_without_name = 0;
     }
 }
 
@@ -106,39 +180,83 @@ mod tests {
         DrawEvent { kind, ids, by }
     }
 
+    /// Draw these in one turn that starts at `now`: why the last one is not
+    /// drawn, if it is not.
+    fn turn(drawings: &Drawings, now: f64, lines: &[&str]) -> Option<String> {
+        drawings.new_turn();
+        let refused = lines.iter().map(|text| drawings.refuse(&line(text), now));
+        Some(refused.last()??.why)
+    }
+
     #[test]
-    fn a_client_that_cannot_draw_still_gets_plain_marks() {
-        let plain = Drawings::new(false);
-        assert_eq!(plain.refuse(&line("circle 10 10 5"), 0.0), None);
-        assert_eq!(plain.refuse(&line("click 10 10"), 0.0), None);
-        let refusal = plain.refuse(&line("circle 10 10 5 \"here\""), 0.0).unwrap();
-        assert!(refusal.why.contains("cannot draw that") && !refusal.ends_turn);
-        assert_eq!(Drawings::new(true).refuse(&line("circle 10 10 5 \"here\""), 0.0), None);
+    fn nothing_is_drawn_when_the_app_or_the_user_does_not_want_it() {
+        let off = Drawings::new(false);
+        assert_eq!(off.refuse(&line("point 10 10 \"here\""), 0.0), None);
+        for text in ["circle 10 10 5", "answer \"Because.\"", "clear"] {
+            let refusal = off.refuse(&line(text), 0.0).unwrap();
+            assert!(refusal.why.contains("nothing is drawn here") && !refusal.ends_turn);
+            assert_eq!(Drawings::new(true).refuse(&line(text), 0.0), None);
+        }
+    }
+
+    #[test]
+    fn a_turn_draws_only_so_much() {
+        let (circle, answer) = ("circle 10 10 5", "answer \"Because.\"");
+        let drawings = Drawings::new(true);
+        assert_eq!(turn(&drawings, 0.0, &[circle; 12]), None);
+        assert_eq!(turn(&drawings, 1.0, &[answer; 2]), None);
+        assert_eq!(
+            turn(&drawings, 2.0, &[answer; 3]).unwrap(),
+            "not drawn: at most 2 answer cards in one turn"
+        );
+        assert_eq!(
+            turn(&drawings, 20.0, &[circle; 13]).unwrap(),
+            "not drawn: at most 12 drawings in one turn"
+        );
+        assert_eq!(turn(&drawings, 21.0, &[circle; 12]), None);
+        assert_eq!(
+            turn(&drawings, 29.9, &[circle]).unwrap(),
+            "not drawn: at most 24 drawings in 10 s"
+        );
+        assert_eq!(turn(&drawings, 30.0, &[circle]), None);
     }
 
     #[test]
     fn a_kept_drawing_that_is_gone_frees_its_place() {
         let drawings = Drawings::new(true);
-        let mut n = 0;
-        let mut draw = |drawings: &Drawings| {
-            n += 1;
-            drawings.new_turn();
-            let kept = line(&format!("circle 10 10 5 @c{n} keep"));
-            (drawings.refuse(&kept, f64::from(n) * 100.0), kept)
-        };
-        let mut last = draw(&drawings);
-        while last.0.is_none() {
-            last = draw(&drawings);
+        let draws = |text: &str, now| turn(&drawings, now, &[text]).is_none();
+        for n in 0..4 {
+            assert!(draws(&format!("circle 10 10 5 @c{n} keep"), 0.0));
+            assert!(draws("circle 10 10 5 keep", 0.0));
         }
-        assert!(last.0.unwrap().advice.unwrap().contains("kept drawings"));
-        drawings.changed(&event(DrawKind::Dismissed, &["c1"], None));
-        let (refusal, kept) = draw(&drawings);
-        assert_eq!(refusal, None);
-        assert!(draw(&drawings).0.is_some());
-        drawings.not_shown(&kept);
-        assert_eq!(draw(&drawings).0, None);
+        let (another, nameless) = ("box 1 1 9 9 @new keep", "box 1 1 9 9 keep");
+        let refusal = drawings.refuse(&line(another), 100.0).unwrap();
+        assert!(
+            refusal
+                .advice
+                .unwrap()
+                .ends_with("at most 8 kept drawings; erase or clear first")
+        );
+        assert!(draws("circle 20 20 5 @c1 keep", 100.0), "it takes its own place");
+        assert!(!draws(nameless, 100.0) && draws("circle 1 1 5", 100.0));
+        for (gone, next) in [
+            (Some(event(DrawKind::Dismissed, &["c1"], None)), another),
+            (Some(event(DrawKind::Dismissed, &[], None)), nameless),
+            (None, another),
+        ] {
+            match gone {
+                Some(event) => drawings.changed(&event),
+                None => drawings.not_shown(&line(another)),
+            }
+            assert!(draws(next, 200.0) && !draws("circle 1 1 5 keep", 200.0));
+        }
+        for frees_one in ["erase @c2", "circle 1 1 5 @c3"] {
+            assert!(draws(frees_one, 300.0) && draws("circle 1 1 5 keep", 300.0));
+            assert!(!draws("circle 1 1 5 keep", 300.0));
+        }
         drawings.changed(&event(DrawKind::Cleared, &[], None));
-        assert_eq!(draw(&drawings).0, None);
+        assert!((0..8).all(|_| draws(nameless, 400.0)) && !draws(nameless, 400.0));
+        assert!(draws("clear", 400.0) && draws(nameless, 400.0));
     }
 
     #[test]

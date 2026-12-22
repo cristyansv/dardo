@@ -13,7 +13,7 @@
 //! none of those patterns). One action is chosen in `uia::plan_act`; never a
 //! password field.
 
-use freefall_console::backend::{Accessibility, AxAction};
+use freefall_console::backend::{Accessibility, Deed};
 use freefall_console::plan::Mapping;
 use freefall_console::privacy::{AxNode, TargetBinding};
 use freefall_protocol::brain::AxElement;
@@ -229,7 +229,7 @@ impl Accessibility for WinAx {
         Ok(self.last.iter().map(|e| uia::to_ax(e, &start)).collect())
     }
 
-    fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<(), String> {
+    fn act(&mut self, target: TargetBinding, element: &AxElement, deed: &Deed) -> Result<(), String> {
         let start = probe::memo_start_time();
         let found = uia::locate(&self.last, element, &start, target)
             .ok_or("stale_target")?
@@ -239,7 +239,7 @@ impl Accessibility for WinAx {
         e.patterns = Self::patterns(&live);
         // The current text, to append to (never read for a password field:
         // plan_act refuses those before anything is read or written).
-        let current = if matches!(action, AxAction::Insert(_)) && !e.is_password {
+        let current = if matches!(deed, Deed::Type(_)) && !e.is_password {
             // SAFETY: ValuePattern on a live, non-password element of the target.
             unsafe {
                 let p = live
@@ -255,7 +255,7 @@ impl Accessibility for WinAx {
         } else {
             None
         };
-        let act = uia::plan_act(&e, action, current.as_deref())?;
+        let act = uia::plan_act(&e, deed, current.as_deref())?;
         // SAFETY: pattern calls on a live element of the bound target.
         unsafe {
             match &act {

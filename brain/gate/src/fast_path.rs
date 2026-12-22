@@ -4,13 +4,11 @@
 //! Anything the name checks do not understand takes the normal path: a false
 //! alarm here costs one question to the decider.
 
-use freefall_lines::Command;
-use freefall_lines::commands::{element_describe, element_dialog, element_name, element_names};
+use freefall_lines::{Command, Deed, Element, Verb};
 use freefall_text::text::digit_value;
 use freefall_text::unicode::is_letter;
-use serde_json::Value;
 
-use crate::fields::{is_plain_line, is_secure};
+use crate::fields::is_plain_line;
 use crate::keys::Held;
 use crate::reading::normalize;
 use crate::scripts::{Script, script};
@@ -25,26 +23,21 @@ const FIELD_ROLES: &[&str] = &["AXTextField", "AXSearchField"];
 
 /// Why the line needs no question to the decider, or `None`.
 pub(crate) fn allows(cmd: &Command, held: &Held) -> Option<String> {
-    let el = cmd.element()?;
-    let does = match cmd.verb.as_str() {
-        "el_press" => "focuses",
-        "el_type" if is_plain_line(cmd.text()) => "one line into",
+    let (element, does) = match &cmd.verb {
+        Verb::Use(target, Deed::Press) => (&target.element, "focuses"),
+        Verb::Use(target, Deed::Type(text)) if is_plain_line(text) => (&target.element, "one line into"),
         _ => return None,
     };
     // A held key turns typing and presses into shortcuts.
-    let safe = held.is_empty() && is_ordinary_field(el);
-    safe.then(|| format!("{does} {}", element_describe(el)))
+    let safe = held.is_empty() && is_ordinary_field(element);
+    safe.then(|| format!("{does} {}", element.describe()))
 }
 
 /// A named text field, not in a dialog, that asks for nothing sensitive.
-fn is_ordinary_field(el: &Value) -> bool {
-    let role = el.get("role").and_then(Value::as_str).unwrap_or("");
-    let named = || {
-        let names = element_names(el);
-        // One without a name of its own goes by its ancestor's.
-        !element_name(el).is_empty() && names.into_iter().all(is_ordinary_name)
-    };
-    FIELD_ROLES.contains(&role) && !is_secure(el) && element_dialog(el).is_empty() && named()
+fn is_ordinary_field(element: &Element) -> bool {
+    // One without a name of its own goes by its ancestor's.
+    let named = || !element.name().is_empty() && element.names().into_iter().all(is_ordinary_name);
+    FIELD_ROLES.contains(&element.role.as_str()) && element.dialog.is_empty() && named()
 }
 
 /// A field name the word lists understand and that names nothing sensitive.
@@ -66,13 +59,11 @@ fn is_ordinary_name(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
-    use crate::testing::{line, line_on, typed, words};
+    use crate::testing::{element, line, line_on, typed, words};
 
-    fn field(title: &str) -> Value {
-        json!({"role": "AXTextField", "title": title})
+    fn field(title: &str) -> Element {
+        element("AXTextField", title)
     }
 
     #[test]
@@ -88,9 +79,10 @@ mod tests {
         for cmd in [
             line("click 40 18"),
             typed("Jev"),
-            line_on("press #1", &json!({"role": "AXButton", "title": "Subject"})),
+            line_on("focus #1", &field("Subject")),
+            line_on("press #1", &element("AXButton", "Subject")),
         ] {
-            assert_eq!(fast(&cmd), None, "{}", cmd.raw);
+            assert_eq!(fast(&cmd), None, "{cmd}");
         }
     }
 
@@ -121,28 +113,27 @@ mod tests {
 
     #[test]
     fn a_field_the_words_cannot_vouch_for_is_not_ordinary() {
-        let with = |key: &str, value: &str| {
-            let mut el = field("Subject");
-            el[key] = json!(value);
-            el
+        let with = |change: fn(&mut Element)| {
+            let mut field = field("Subject");
+            change(&mut field);
+            field
         };
-        assert!(is_ordinary_field(&field("Subject")) && is_ordinary_field(&with("placeholder", "Search")));
+        assert!(is_ordinary_field(&field("Subject")));
+        assert!(is_ordinary_field(&with(|el| el.placeholder = "Search".into())));
         for el in [
-            field(""),
             field("Password"),
-            with("placeholder", "Your password"),
-            with("help", "Delete all"),
-            with("id", "send-box"),
-            with("dialog", "Rename the file"),
-            with("subrole", "AXSecureTextField"),
-            with("role", "AXSecureTextField"),
+            with(|el| el.placeholder = "Your password".into()),
+            with(|el| el.help = "Delete all".into()),
+            with(|el| el.id = "send-box".into()),
+            with(|el| el.dialog = "Rename the file".into()),
+            with(|el| (el.title, el.ancestor) = (String::new(), "Search".into())),
+            element("AXSecureTextField", "Subject"),
             // One typed letter can pick "Delete".
-            with("role", "AXComboBox"),
+            element("AXComboBox", "Subject"),
             // Documents, terminals and editors.
-            with("role", "AXTextArea"),
-            json!({"role": "AXTextField", "ancestor": "Search"}),
+            element("AXTextArea", "Subject"),
         ] {
-            assert!(!is_ordinary_field(&el), "{el}");
+            assert!(!is_ordinary_field(&el), "{el:?}");
         }
     }
 

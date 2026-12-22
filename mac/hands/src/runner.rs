@@ -6,13 +6,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use freefall_lines::links::{is_link, link_error};
+use freefall_lines::{Button, Deed};
 use freefall_protocol::Mode;
 use freefall_system::{Desk, Facts, Handle, OwnWindows, Point, Process};
 
 use crate::brake::Ticket;
 use crate::field::{self, Selection};
 use crate::find;
-use crate::order::{Action, Button, Done, How, NO_PLACE, Order, Refusal, Scope, Target, Use};
+use crate::order::{Action, Done, NO_PLACE, Order, Refusal, Scope, Target, Use};
 use crate::places::{self, Place};
 use crate::plan::{Event, Held, Input, Route, To, plan};
 use crate::poster::Poster;
@@ -214,7 +215,7 @@ impl Runner {
             return Err(Refusal::new("off_target_element"));
         }
         let now = find::unchanged(&it.element, &it.as_it_was)?;
-        if !now.enabled && it.how != How::Focus {
+        if !now.enabled && it.deed != Deed::Focus {
             return Err(Refusal::new("element_disabled"));
         }
         let at = Instant::now();
@@ -235,20 +236,20 @@ impl Runner {
         ticket: &Ticket,
     ) -> Result<(), Refusal> {
         let root = self.desk.elements(process.pid);
-        if let (Some(selection), How::Type(text)) = (selection, &it.how) {
+        if let (Some(selection), Deed::Type(text)) = (selection, &it.deed) {
             return selection.replace(&root, Some(&it.element), text, ticket);
         }
         // With a key held, it is a click of another kind.
         let may_ask = self.held.is_empty();
         let is_done = may_ask
-            && match it.how {
-                How::Press if !now.takes_text() => it.element.can("AXPress") && it.element.perform("AXPress"),
+            && match it.deed {
+                Deed::Press if !now.takes_text() => it.element.can("AXPress") && it.element.perform("AXPress"),
                 _ => self.focus(&it.element),
             };
         if !is_done {
             self.click_on(it, now, scope, ticket)?;
         }
-        let How::Type(text) = &it.how else { return Ok(()) };
+        let Deed::Type(text) = &it.deed else { return Ok(()) };
         // A click puts the caret where the app wants it. Without one, the app
         // can still be on its way there from another field.
         let field = if is_done {
@@ -492,12 +493,12 @@ fn no_app() -> Refusal {
 
 #[cfg(test)]
 mod tests {
+    use freefall_lines::keys::Key;
     use freefall_system::testing::{FakeDesk, FakeElement};
     use freefall_system::{Attribute, Rect};
 
     use super::*;
     use crate::brake::Brake;
-    use crate::order::Key;
     use crate::testing::{FakePoster, FakeWorkspace};
 
     /// Its window is at 100, 100 and of 400 x 300.
@@ -617,12 +618,12 @@ mod tests {
         button.placed(Rect::new(140.0, 140.0, 100.0, 20.0))
     }
 
-    fn use_of(element: &Arc<FakeElement>, how: How) -> Use {
+    fn use_of(element: &Arc<FakeElement>, deed: Deed) -> Use {
         let element: Handle = element.clone();
         Use {
             as_it_was: element.facts().unwrap(),
             element,
-            how,
+            deed,
             seen: Rect::new(0.0, 0.0, 1440.0, 900.0),
             only_ax: false,
         }
@@ -638,7 +639,7 @@ mod tests {
         let button = button();
         for order in [
             Order::Act(click(INSIDE)),
-            using(use_of(&button, How::Press)),
+            using(use_of(&button, Deed::Press)),
             Order::Open("Notes".into()),
             Order::Copy(PNG.into()),
         ] {
@@ -666,7 +667,7 @@ mod tests {
         let button = button();
         assert!(
             world
-                .run(using(use_of(&button, How::Press)), &only_notes(Mode::DryRun))
+                .run(using(use_of(&button, Deed::Press)), &only_notes(Mode::DryRun))
                 .is_ok()
         );
         assert!(world.run(Order::Copy(PNG.into()), &dry).is_ok());
@@ -856,7 +857,7 @@ mod tests {
             Order::Act(click(INSIDE)),
             Order::Open("Notes".into()),
             Order::Copy(PNG.into()),
-            using(use_of(&button, How::Press)),
+            using(use_of(&button, Deed::Press)),
         ] {
             let refused = world.runner.run(&order, &only_notes(Mode::Drive), &before);
             assert_eq!(code(refused), Err("interrupted"));
@@ -889,7 +890,7 @@ mod tests {
         assert!(world.act(click(INSIDE), &behind).is_ok());
         assert_eq!(button.done().len(), 1, "with shift it is another kind of click");
         let notes = only_notes(Mode::Background);
-        assert!(world.run(using(use_of(&button, How::Press)), &notes).is_ok());
+        assert!(world.run(using(use_of(&button, Deed::Press)), &notes).is_ok());
         assert_eq!(button.done().len(), 1, "also when the line names the button");
     }
 
@@ -1007,9 +1008,13 @@ mod tests {
         world.show(&[button.clone(), field.clone()]);
         for mode in [Mode::Drive, Mode::Background] {
             let notes = only_notes(mode);
-            assert!(world.run(using(use_of(&button, How::Press)), &notes).is_ok());
-            assert!(world.run(using(use_of(&field, How::Type("hi".into()))), &notes).is_ok());
-            assert!(world.run(using(use_of(&field, How::Press)), &notes).is_ok());
+            assert!(world.run(using(use_of(&button, Deed::Press)), &notes).is_ok());
+            assert!(
+                world
+                    .run(using(use_of(&field, Deed::Type("hi".into()))), &notes)
+                    .is_ok()
+            );
+            assert!(world.run(using(use_of(&field, Deed::Press)), &notes).is_ok());
         }
         assert_eq!(button.done(), ["AXPress", "AXPress"]);
         let field: Handle = field;
@@ -1024,7 +1029,7 @@ mod tests {
         let mut world = world();
         let (wanted, other) = (field(), field());
         world.show(&[wanted.clone(), other.clone()]);
-        let order = using(use_of(&wanted, How::Type("hi".into())));
+        let order = using(use_of(&wanted, Deed::Type("hi".into())));
         assert!(world.run(order, &only_notes(Mode::Background)).is_ok());
         let (wanted, other): (Handle, Handle) = (wanted, other);
         assert_eq!([wanted.value().unwrap(), other.value().unwrap()], ["hi", ""]);
@@ -1035,20 +1040,20 @@ mod tests {
         let mut world = world();
         let notes = only_notes(Mode::Background);
         let button = button();
-        let order = using(use_of(&button, How::Press));
+        let order = using(use_of(&button, Deed::Press));
         let _ = button.clone().titled("Delete");
         assert_eq!(code(world.run(order, &notes)), Err("stale_target"));
         let _ = button.clone().with("AXEnabled", Attribute::Flag(false));
         assert_eq!(
-            code(world.run(using(use_of(&button, How::Press)), &notes)),
+            code(world.run(using(use_of(&button, Deed::Press)), &notes)),
             Err("element_disabled")
         );
         let other = button.clone().of(CHAT);
         assert_eq!(
-            code(world.run(using(use_of(&other, How::Press)), &notes)),
+            code(world.run(using(use_of(&other, Deed::Press)), &notes)),
             Err("off_target_element")
         );
-        let order = using(use_of(&other, How::Press));
+        let order = using(use_of(&other, Deed::Press));
         assert_eq!(code(world.run(order, &everywhere(Mode::Drive))), Err("no_target_app"));
         assert!(button.done().is_empty() && world.sent.sent().is_empty());
     }
@@ -1059,7 +1064,7 @@ mod tests {
         let notes = only_notes(Mode::Drive);
         let plain = FakeElement::new("AXGroup").of(NOTES);
         let plain = plain.placed(Rect::new(140.0, 140.0, 100.0, 20.0));
-        let mut it = use_of(&plain, How::Press);
+        let mut it = use_of(&plain, Deed::Press);
         assert!(world.run(using(it.clone()), &notes).is_ok());
         assert_eq!(
             world.sent.sent()[0],
@@ -1078,7 +1083,7 @@ mod tests {
         let notes = only_notes(Mode::Drive);
         let field = FakeElement::new("AXTextArea").of(NOTES).taking(&["AXFocused"]);
         let field = field.placed(Rect::new(140.0, 140.0, 100.0, 20.0));
-        let it = use_of(&field, How::Type("hi".into()));
+        let it = use_of(&field, Deed::Type("hi".into()));
         assert!(world.run(using(it.clone()), &notes).is_ok());
         assert_eq!(world.sent.sent(), [(Input::Text("hi".into()), To::Process(NOTES))]);
         world.desk.bring_forward(CHAT);

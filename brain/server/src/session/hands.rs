@@ -2,28 +2,25 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use freefall_gate::{Action, Ask, Confirm, Verdict};
 use freefall_instant::Scrolled;
 use freefall_kernel::{Frame, SessionClock};
-use freefall_lines::Command;
-use freefall_lines::commands::is_coord_verb;
-use freefall_lines::elements::clean_element;
+use freefall_lines::{Area, Command, Element, Point, Verb};
 use freefall_picture::Picture;
-use freefall_planner::{Hands, Line, LineId, Marks, Point, Posted, Ran, Report, moves_focus};
+use freefall_planner::{Hands, Line, LineId, Marks, Posted, Ran, Report, moves_focus};
 use freefall_protocol::brain::{self, CommandResult, InkDraw, InkShape, SafetyEvent, SafetyOutcome};
 use freefall_protocol::{AxPlace, ElementRef, Label, Mode, Say, WireCommand, WireImage, ev};
 use freefall_text::text::is_printable;
 use futures_util::future::{LocalBoxFuture, ready};
-use serde_json::Value;
 
 use super::client::Client;
 use super::reported::name;
 use super::terms::Terms;
 
-pub const INK: &str = "#4285ff";
 const INSPECT_SHOWS_MS: u64 = 1200;
 const MAX_APP_NAME: usize = 256;
 const CLIPBOARD_NOTICE: &str = "I copied a picture to your clipboard. It replaced what you had copied before.";
@@ -59,10 +56,13 @@ impl RunHands {
         let Line { id, cmd, frame, .. } = line;
         WireCommand {
             cmd_id: name(id),
-            line: cmd.raw.clone(),
+            line: cmd.to_string(),
             frame_seq: Some(frame.seq as u32),
             mode: Some(self.mode),
-            element: element(cmd),
+            element: cmd.target().map(|target| ElementRef {
+                table: target.list.clone(),
+                n: target.number,
+            }),
             ax_only: line.ax_only.then_some(true),
             image: line.picture.map(|picture| image(&picture)),
         }
@@ -70,14 +70,16 @@ impl RunHands {
 
     /// Some lines show the user something, too.
     fn show(&self, cmd: &Command) {
-        match cmd.verb.as_str() {
-            "say" => self.say(cmd.text()),
-            "inspect" => {
+        match &cmd.verb {
+            Verb::Say(text) => self.say(text),
+            &Verb::Inspect(Area { x, y, w, h }) => {
                 let frame = InkDraw {
                     shape: InkShape::Rect,
-                    params: cmd.args.clone(),
-                    color: Some(INK.into()),
-                    ttl_ms: Some(INSPECT_SHOWS_MS),
+                    x,
+                    y,
+                    w,
+                    h,
+                    ttl_ms: INSPECT_SHOWS_MS,
                 };
                 self.client.wire.tell(ev::INK_DRAW, &frame);
             }
@@ -103,22 +105,18 @@ impl Hands for RunHands {
             .report(self.client.last_line(), self.terms.clicks_keep_app())
     }
 
-    fn under(&self, (x, y): Point, frame: &Frame) -> LocalBoxFuture<'static, Option<Value>> {
+    fn under(&self, (x, y): Point, frame: &Frame) -> LocalBoxFuture<'static, Option<Arc<Element>>> {
         if !self.terms.can("ax.at") {
             return Box::pin(ready(None));
         }
         let client = self.client.clone();
         let frame_seq = frame.seq as u32;
-        Box::pin(async move {
-            let found = client.under(AxPlace { x, y, frame_seq }).await?;
-            let found = serde_json::to_value(found).ok()?;
-            clean_element(found.as_object()?).map(Value::Object)
-        })
+        Box::pin(async move { client.under(AxPlace { x, y, frame_seq }).await.map(Arc::new) })
     }
 
     fn begin(&self, cmd: &Command, frame: &Frame) -> LineId {
         let id = self.client.begin_line();
-        let acts = cmd.is_mutating() && cmd.verb != "copy" && self.mode != Mode::Guide;
+        let acts = cmd.acts() && !matches!(cmd.verb, Verb::Copy(_)) && self.mode != Mode::Guide;
         let target = acts.then(|| place(cmd)).flatten();
         self.line.set(id);
         self.previewed.set(target.is_some());
@@ -144,11 +142,11 @@ impl Hands for RunHands {
             let result = done.await;
             self.note_focus(cmd, id);
             let result = result?;
-            if cmd.verb == "scroll" {
-                let (at, dx, dy) = (self.clock.now(), cmd.int("dx"), cmd.int("dy"));
+            if let Verb::Scroll { by: (dx, dy), .. } = cmd.verb {
+                let at = self.clock.now();
                 self.client.last_scroll.set(Some(Scrolled { at, dx, dy }));
             }
-            if cmd.verb == "copy" && self.mode != Mode::DryRun && !self.told_clipboard.replace(true) {
+            if matches!(cmd.verb, Verb::Copy(_)) && self.mode != Mode::DryRun && !self.told_clipboard.replace(true) {
                 self.say(CLIPBOARD_NOTICE);
             }
             Ok(Ran {
@@ -156,7 +154,7 @@ impl Hands for RunHands {
                     at: self.clock.now(),
                     client_at: Some(result.at).filter(|at| at.is_finite()),
                 },
-                opened: opened(&result).filter(|_| cmd.verb == "open" && self.mode == Mode::Drive),
+                opened: opened(&result).filter(|_| matches!(cmd.verb, Verb::Open(_)) && self.mode == Mode::Drive),
             })
         })
     }
@@ -202,18 +200,6 @@ impl Confirm for RunHands {
     }
 }
 
-/// The app looks the element up in its own table and reads it again.
-fn element(cmd: &Command) -> Option<ElementRef> {
-    let table = cmd.args.get("table")?.as_str()?.to_owned();
-    let n = u32::try_from(cmd.int("el")).ok()?;
-    cmd.refers_to_element().then_some(ElementRef { table, n })
-}
-
-fn centre(element: &Value) -> Option<(i64, i64)> {
-    let at = |key: &str| element.get(key).and_then(Value::as_i64);
-    Some((at("x")? + at("w")? / 2, at("y")? + at("h")? / 2))
-}
-
 fn image(picture: &Picture) -> WireImage {
     WireImage {
         png: BASE64_STANDARD.encode(picture.to_png()),
@@ -224,13 +210,8 @@ fn image(picture: &Picture) -> WireImage {
 
 /// Where a line acts.
 fn place(cmd: &Command) -> Option<brain::Point> {
-    let (x, y) = if cmd.refers_to_element() {
-        centre(cmd.element()?)?
-    } else if is_coord_verb(&cmd.verb) {
-        cmd.point()?
-    } else {
-        return None;
-    };
+    let element = cmd.element().map(|element| element.area.center());
+    let (x, y) = element.or(cmd.point())?;
     Some(brain::Point {
         x: x as f64,
         y: y as f64,
@@ -245,14 +226,14 @@ fn opened(result: &CommandResult) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use freefall_kernel::Config;
     use std::iter;
 
-    use freefall_lines::elements::parse_table;
-    use freefall_lines::{Elements, Parsed, parse_line};
+    use freefall_kernel::Config;
+    use freefall_lines::Elements;
+    use freefall_lines::testing::{element, line_in};
     use futures_util::FutureExt;
     use futures_util::future::join;
-    use serde_json::json;
+    use serde_json::{Value, json};
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
     use super::*;
@@ -324,15 +305,16 @@ mod tests {
     }
 
     fn line(text: &str) -> Command {
-        let table = json!({
-            "table": "t9", "frame_seq": 5, "frame": [100, 80],
-            "elements": [{"n": 3, "role": "AXButton", "title": "OK", "x": 10, "y": 20, "w": 30, "h": 11}],
-        });
-        let table = parse_table(table.as_object().unwrap()).unwrap();
-        match parse_line(text, Some(100), Some(80), 0, Some(&Elements::from(&table)), false) {
-            Some(Parsed::Command(cmd)) => cmd,
-            other => panic!("{text:?} is not a line: {other:?}"),
-        }
+        let (x, y, w, h) = (10, 20, 30, 11);
+        let button = Element {
+            area: Area { x, y, w, h },
+            ..element("AXButton", "OK")
+        };
+        let elements = Elements {
+            list: "t9".into(),
+            rows: vec![(3, button.into())],
+        };
+        line_in(text, &elements)
     }
 
     #[tokio::test(start_paused = true)]
@@ -348,7 +330,7 @@ mod tests {
             world.client.listed(serde_json::from_value(result).unwrap());
         };
         let (found, ()) = join(there, answer).await;
-        assert_eq!(found.unwrap()["title"], "OK", "only its words");
+        assert_eq!(found.unwrap().title, "OK", "only its words");
         let there = world.hands.under((40, 60), &world.frame);
         assert_eq!(there.await, None, "it does not answer");
         world.heard();
@@ -440,7 +422,8 @@ mod tests {
             of("say"),
             [&json!({"text": "here it is"}), &json!({"text": CLIPBOARD_NOTICE})]
         );
-        assert_eq!(of("ink.draw")[0]["shape"], "rect");
+        let looked = json!({"shape": "rect", "x": 1, "y": 2, "w": 30, "h": 40, "ttl_ms": INSPECT_SHOWS_MS});
+        assert_eq!(of("ink.draw"), [&looked]);
     }
 
     #[tokio::test]

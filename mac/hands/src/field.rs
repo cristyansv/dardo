@@ -4,10 +4,11 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
+use freefall_lines::keys::Key;
 use freefall_system::{Attribute, Handle};
 
 use crate::brake::Ticket;
-use crate::order::{Key, Refusal};
+use crate::order::Refusal;
 
 /// An app with a web page inside says yes at once and shows the text a
 /// moment later. Keys sent in between would type it twice.

@@ -2,8 +2,9 @@
 
 use std::time::Duration;
 
-use freefall_kernel::Platform;
 use freefall_kernel::model::Space;
+use freefall_kernel::{Frame, Platform};
+use freefall_lines::Scale;
 use freefall_protocol::Mode;
 
 #[derive(Debug, Clone)]
@@ -42,5 +43,14 @@ impl Settings {
     /// app switcher would do nothing, or reach the wrong app.
     pub fn keys_go_to_one_app(&self) -> bool {
         self.mode == Mode::Background || (self.mode == Mode::Drive && self.private)
+    }
+}
+
+/// What the numbers count in a line that a model writes about this frame.
+pub fn scale(space: Space, frame: &Frame) -> Scale {
+    let (width, height) = (frame.width.into(), frame.height.into());
+    match space {
+        Space::Pixels => Scale::Pixels(width, height),
+        Space::Norm1000 => Scale::Grid(width, height),
     }
 }

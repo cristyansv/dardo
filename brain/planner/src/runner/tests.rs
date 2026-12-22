@@ -3,12 +3,12 @@ use std::time::Duration;
 use freefall_gate::AX_FOCUS_FAILED;
 use freefall_kernel::job::unless;
 use freefall_protocol::Mode;
-use serde_json::json;
+use freefall_protocol::brain::{AxElement, AxElements};
 use tokio::task::LocalSet;
 use tokio::time::sleep;
 
 use super::*;
-use crate::testing::{World, screen, settings};
+use crate::testing::{World, element, screen, settings};
 
 async fn on(world: &World, lines: &[&str]) -> Vec<String> {
     LocalSet::new().run_until(world.act(lines)).await
@@ -20,11 +20,27 @@ fn in_mode(mode: Mode) -> World {
 
 /// A field, and a button that sends.
 fn form(world: &World) {
-    let table = json!({"table": "t", "frame_seq": 1, "frame": [1000, 800], "elements": [
-        {"n": 1, "role": "AXTextField", "title": "Subject", "x": 0, "y": 0, "w": 200, "h": 20},
-        {"n": 2, "role": "AXButton", "title": "Send", "x": 0, "y": 50, "w": 40, "h": 20},
-    ]});
-    world.elements.receive(table.as_object().unwrap()).unwrap();
+    let row = |n, role: &str, title: &str, y, w| AxElement {
+        n: Some(n),
+        role: role.into(),
+        title: Some(title.into()),
+        y,
+        w,
+        h: 20,
+        ..AxElement::default()
+    };
+    let table = AxElements {
+        table: "t".into(),
+        frame_seq: 1,
+        frame: [1000, 800],
+        elements: Some(vec![
+            row(1, "AXTextField", "Subject", 0, 200),
+            row(2, "AXButton", "Send", 50, 40),
+        ]),
+        truncated: None,
+        unchanged: None,
+    };
+    world.elements.receive(table).unwrap();
 }
 
 #[tokio::test(start_paused = true)]
@@ -71,7 +87,7 @@ async fn a_no_from_the_user_stops_everything_after_it() {
 
 #[tokio::test(start_paused = true)]
 async fn a_click_is_judged_by_what_the_client_finds_there() {
-    let there = |title: &str| json!({"role": "AXButton", "title": title});
+    let there = |title: &str| element("AXButton", title);
     for (there, log, asked) in [
         (None, "click 10 55 (ok)", &[][..]),
         (Some(there("Save")), "click 10 55 on \"Save\" (ok)", &[]),
@@ -82,7 +98,7 @@ async fn a_click_is_judged_by_what_the_client_finds_there() {
         ),
     ] {
         let world = World::new(settings());
-        world.hands.there.replace(there);
+        world.hands.there.replace(there.map(Into::into));
         assert_eq!(on(&world, &["click 10 55"]).await, [log]);
         assert_eq!(*world.user.asked.borrow(), asked);
     }
@@ -91,8 +107,8 @@ async fn a_click_is_judged_by_what_the_client_finds_there() {
 #[tokio::test(start_paused = true)]
 async fn a_field_is_written_into_after_a_click_and_only_return_asks() {
     let world = World::new(settings());
-    let field = json!({"role": "AXTextArea", "title": "Write a reply"});
-    world.hands.there.replace(Some(field));
+    let field = element("AXTextArea", "Write a reply");
+    world.hands.there.replace(Some(field.into()));
     on(&world, &["click 10 55", "type \"Yes, on Friday\""]).await;
     assert!(world.user.asked.borrow().is_empty());
     on(&world, &["click 10 55", "press return"]).await;
@@ -145,7 +161,10 @@ async fn a_failed_line_ends_the_turn_and_tells_what_to_do_instead() {
 
 #[tokio::test(start_paused = true)]
 async fn a_drawing_that_fails_does_not_end_anything() {
-    let world = World::new(settings());
+    let world = World::new(Settings {
+        draw: true,
+        ..settings()
+    });
     world.hands.fails.borrow_mut().push_back(Some("drawing paused"));
     let log = on(&world, &["circle 10 10 5", "click 1 1"]).await;
     assert_eq!(log, ["circle 10 10 5 (error: drawing paused)", "click 1 1 (ok)"]);
@@ -215,6 +234,13 @@ async fn the_mouse_is_let_go_where_it_went_down() {
     let world = World::new(settings());
     on(&world, &["move 10 10", "hold mouse", "move 500 500", "release mouse"]).await;
     assert_eq!(world.hands.ran().len(), 4);
+    let world = World::new(settings());
+    let both = ["move 1 1", "hold mouse right", "move 2 2", "hold mouse"];
+    on(&world, &both).await;
+    assert_eq!(
+        world.hands.ran()[4..],
+        ["move 2 2", "release mouse", "move 1 1", "release mouse right"]
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -237,6 +263,7 @@ async fn a_long_reply_goes_on_the_card_too() {
     let ran = world.hands.ran();
     assert!(ran.len() == 2 && ran[1].starts_with("answer \"word word"), "{ran:?}");
     assert_eq!(runner.story.said().len(), 1);
+    assert!(runner.turned().asks(), "no model wrote the card");
 }
 
 #[tokio::test(start_paused = true)]

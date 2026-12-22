@@ -2,9 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use freefall_lines::keys::flags_for;
+use freefall_lines::keys::{Key, unside};
 
-use crate::order::{Key, Refusal};
+use crate::keys::flags_of;
+use crate::order::Refusal;
 use crate::plan::{Event, Held, Input, To};
 
 const SESSION: &str = "bad_command: system chord (lock, log out or Force Quit) is never sent";
@@ -52,7 +53,7 @@ pub fn check(plan: &[Event], held: &Held, one_app: bool) -> Result<(), Refusal> 
         held.note(&event.input, To::Nowhere);
         match event.input {
             Input::KeyDown(_) => refuse(held.keys(), one_app)?,
-            Input::Text(_) if has_shortcut(event.flags) || has_shortcut(flags_for(held.keys())) => {
+            Input::Text(_) if has_shortcut(event.flags) || has_shortcut(flags_of(held.keys())) => {
                 return Err(Refusal::new(SHORTCUTS));
             }
             _ => {}
@@ -62,14 +63,11 @@ pub fn check(plan: &[Event], held: &Held, one_app: bool) -> Result<(), Refusal> 
 }
 
 fn has_shortcut(flags: u64) -> bool {
-    flags & flags_for(["cmd", "control"]) != 0
+    flags & flags_of(["cmd", "control"]) != 0
 }
 
 fn refuse(down: impl Iterator<Item = Key>, one_app: bool) -> Result<(), Refusal> {
-    let down: BTreeSet<Key> = down
-        .map(|key| key.strip_prefix("right").filter(|side| !side.is_empty()).unwrap_or(key))
-        .filter(|key| *key != "fn")
-        .collect();
+    let down: BTreeSet<&str> = down.map(unside).filter(|key| *key != "fn").collect();
     let is_one_of = |chords: &[&[Key]]| chords.iter().any(|chord| down == chord.iter().copied().collect());
     if is_one_of(&SESSION_CHORDS) {
         return Err(Refusal::new(SESSION));
@@ -82,11 +80,11 @@ fn refuse(down: impl Iterator<Item = Key>, one_app: bool) -> Result<(), Refusal>
 
 #[cfg(test)]
 mod tests {
-    use freefall_lines::keys::parse_combo;
+    use freefall_lines::keys::combo;
     use freefall_system::Point;
 
     use super::*;
-    use crate::order::{Action, key};
+    use crate::order::Action;
     use crate::plan::plan;
 
     /// Whether the keys are for one app only.
@@ -110,9 +108,8 @@ mod tests {
         })
     }
 
-    fn combo(keys: &str) -> Action {
-        let keys = parse_combo(keys, false).expect(keys);
-        Action::Press(keys.iter().map(|name| key(name).unwrap()).collect())
+    fn press(keys: &str) -> Action {
+        Action::Press(combo(keys, false).expect(keys))
     }
 
     #[test]
@@ -129,7 +126,7 @@ mod tests {
             "cmd+option+shift+escape",
         ] {
             for whose in [APP, MAC] {
-                assert_eq!(sent(combo(keys), &[], whose), Err(SESSION), "{keys}");
+                assert_eq!(sent(press(keys), &[], whose), Err(SESSION), "{keys}");
             }
         }
     }
@@ -156,8 +153,8 @@ mod tests {
             "fn+ctrl+f2",
             "rightcmd+space",
         ] {
-            assert_eq!(sent(combo(keys), &[], APP), Err(SYSTEM), "{keys}");
-            assert_eq!(sent(combo(keys), &[], MAC), Ok(()), "{keys}");
+            assert_eq!(sent(press(keys), &[], APP), Err(SYSTEM), "{keys}");
+            assert_eq!(sent(press(keys), &[], MAC), Ok(()), "{keys}");
         }
     }
 
@@ -176,16 +173,16 @@ mod tests {
             "ctrl+space",
             "f5",
         ] {
-            assert_eq!(sent(combo(keys), &[], APP), Ok(()), "{keys}");
+            assert_eq!(sent(press(keys), &[], APP), Ok(()), "{keys}");
         }
     }
 
     #[test]
     fn keys_held_by_earlier_lines_count() {
         let held = ["control", "cmd"];
-        assert_eq!(sent(combo("q"), &held, APP), Err(SESSION));
+        assert_eq!(sent(press("q"), &held, APP), Err(SESSION));
         assert_eq!(sent(Action::Hold("q"), &held, APP), Err(SESSION));
-        assert_eq!(sent(combo("q"), &["cmd"], APP), Ok(()));
+        assert_eq!(sent(press("q"), &["cmd"], APP), Ok(()));
         assert_eq!(
             sent(Action::Hold("cmd"), &["shift", "q"], APP),
             Err(SESSION),
@@ -204,7 +201,7 @@ mod tests {
         assert_eq!(sent(text(), &["shift"], APP), Ok(()), "shift is only capitals");
         let made = [Event {
             input: Input::Text("q".into()),
-            flags: flags_for(["cmd"]),
+            flags: flags_of(["cmd"]),
         }];
         assert!(check(&made, &Held::default(), APP).is_err(), "whatever made the event");
     }

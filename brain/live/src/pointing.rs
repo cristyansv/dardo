@@ -5,14 +5,15 @@ use std::rc::Rc;
 
 use freefall_kernel::model::Space;
 use freefall_kernel::{Frame, Message, Model, ModelError, Role, StreamTiming, Turn};
-use freefall_lines::commands::{GRID, LineParser, POINTER, Parsed};
+use freefall_lines::{Command, GRID, Grammar, Point, Rejected, Stream, Verb};
+use freefall_planner::scale;
 use futures_util::StreamExt;
 
 const MAX_TOKENS: u32 = 200;
 
 /// The middle of `target` in pixels of the screenshot, as the model answers
 /// with one `click X Y` line. `None`: it is not there.
-pub async fn point_at(model: &dyn Model, target: &str, frame: &Rc<Frame>) -> Result<Option<(i64, i64)>, ModelError> {
+pub async fn point_at(model: &dyn Model, target: &str, frame: &Rc<Frame>) -> Result<Option<Point>, ModelError> {
     let messages = question(target, frame, model.space());
     let timing = StreamTiming::start();
     let turn = Turn {
@@ -22,15 +23,17 @@ pub async fn point_at(model: &dyn Model, target: &str, frame: &Rc<Frame>) -> Res
         timing: &timing,
     };
     let mut reply = model.stream(turn);
-    let size = (Some(frame.width.into()), Some(frame.height.into()));
-    let mut parser = LineParser::new(size.0, size.1, model.space().as_str(), None, false).map_err(ModelError::other)?;
+    let mut lines = Stream::new(Grammar {
+        scale: scale(model.space(), frame),
+        ..Grammar::default()
+    });
     // The first point is the answer. What comes after it is not waited for.
     while let Some(piece) = reply.next().await {
-        if let Some(point) = point_in(parser.feed(&piece?.text)) {
+        if let Some(point) = point_in(lines.feed(&piece?.text)) {
             return Ok(Some(point));
         }
     }
-    Ok(point_in(parser.flush()))
+    Ok(point_in(lines.end()))
 }
 
 fn question(target: &str, frame: &Frame, space: Space) -> [Message; 2] {
@@ -54,9 +57,9 @@ fn question(target: &str, frame: &Frame, space: Space) -> [Message; 2] {
     ]
 }
 
-fn point_in(lines: Vec<Parsed>) -> Option<(i64, i64)> {
-    lines.into_iter().find_map(|line| match line {
-        Parsed::Command(c) if POINTER.contains(&c.verb.as_str()) && c.verb != "drag" => c.point(),
+fn point_in(lines: impl IntoIterator<Item = Result<Command, Rejected>>) -> Option<Point> {
+    lines.into_iter().flatten().find_map(|line| match line.verb {
+        Verb::Click { at, .. } | Verb::Double(at) | Verb::Move(at) | Verb::Scroll { at, .. } => Some(at),
         _ => None,
     })
 }
@@ -71,7 +74,7 @@ mod tests {
     }
 
     /// Where the Save button is, and the question that was asked.
-    async fn found(reply: &str, space: Space) -> (Option<(i64, i64)>, String) {
+    async fn found(reply: &str, space: Space) -> (Option<Point>, String) {
         let mut model = ScriptedModel::new([reply]);
         Rc::get_mut(&mut model).unwrap().space = space;
         let found = point_at(&*model, "the Save button", &full_hd()).await;

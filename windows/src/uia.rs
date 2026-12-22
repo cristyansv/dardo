@@ -3,7 +3,7 @@
 //! a cache request scoped to the target's top-level windows) and hands them
 //! here, so the mapping and the privacy rules are tested on any OS.
 
-use freefall_console::backend::AxAction;
+use freefall_console::backend::Deed;
 use freefall_console::privacy::{AxNode, TargetBinding};
 use freefall_protocol::brain::AxElement;
 
@@ -242,28 +242,28 @@ pub enum UiaAct {
 /// field's ValuePattern.Value read just before (never for a password field);
 /// typed text is appended to it. What would bring the window to the front in
 /// Background mode never gets here: the session refuses it on every system.
-pub fn plan_act(e: &UiaElement, action: &AxAction, current: Option<&str>) -> Result<UiaAct, String> {
+pub fn plan_act(e: &UiaElement, deed: &Deed, current: Option<&str>) -> Result<UiaAct, String> {
     if e.is_password {
         return Err("bad_command: secure text fields are never read or typed by element".into());
     }
     let p = e.patterns;
     let field = matches!(role(e.control_type), "field" | "combobox" | "document");
-    Ok(match action {
-        AxAction::Focus => UiaAct::Focus,
-        AxAction::Press if p.invoke => UiaAct::Invoke,
-        AxAction::Press if p.toggle => UiaAct::Toggle,
-        AxAction::Press if p.selection_item => UiaAct::Select,
-        AxAction::Press if p.expand_collapse => UiaAct::Expand,
+    Ok(match deed {
+        Deed::Focus => UiaAct::Focus,
+        Deed::Press if p.invoke => UiaAct::Invoke,
+        Deed::Press if p.toggle => UiaAct::Toggle,
+        Deed::Press if p.selection_item => UiaAct::Select,
+        Deed::Press if p.expand_collapse => UiaAct::Expand,
         // "press #N" on a text field focuses it (the planner prompt says so).
-        AxAction::Press if field => UiaAct::Focus,
+        Deed::Press if field => UiaAct::Focus,
         // Only when no modern pattern is there: one action, chosen here, never a try-and-fall-through.
-        AxAction::Press if p.default_action => UiaAct::DefaultAction,
-        AxAction::Press => return Err("bad_command: element has no press action".into()),
-        AxAction::Insert(text) if p.value => {
+        Deed::Press if p.default_action => UiaAct::DefaultAction,
+        Deed::Press => return Err("bad_command: element has no press action".into()),
+        Deed::Type(text) if p.value => {
             let current = current.ok_or("bad_command: could not read the current field value")?;
             UiaAct::SetValue(format!("{current}{text}"))
         }
-        AxAction::Insert(_) => return Err("bad_command: element takes no text".into()),
+        Deed::Type(_) => return Err("bad_command: element takes no text".into()),
     })
 }
 
@@ -453,29 +453,29 @@ mod tests {
     fn actions_pick_a_pattern_without_the_pointer() {
         let (window, _) = fixture();
         let [pw, field, button] = [&window.children[0], &window.children[1], &window.children[2]];
-        assert_eq!(plan_act(button, &AxAction::Press, None).unwrap(), UiaAct::Invoke);
-        assert_eq!(plan_act(button, &AxAction::Focus, None).unwrap(), UiaAct::Focus);
-        assert!(plan_act(button, &AxAction::Insert("x".into()), None).is_err());
-        assert_eq!(plan_act(field, &AxAction::Press, None).unwrap(), UiaAct::Focus);
-        let insert = AxAction::Insert("lo".into());
+        assert_eq!(plan_act(button, &Deed::Press, None).unwrap(), UiaAct::Invoke);
+        assert_eq!(plan_act(button, &Deed::Focus, None).unwrap(), UiaAct::Focus);
+        assert!(plan_act(button, &Deed::Type("x".into()), None).is_err());
+        assert_eq!(plan_act(field, &Deed::Press, None).unwrap(), UiaAct::Focus);
+        let insert = Deed::Type("lo".into());
         let set = plan_act(field, &insert, Some("hel")).unwrap();
         assert_eq!(set, UiaAct::SetValue("hello".into()));
         let empty = plan_act(field, &insert, Some("")).unwrap();
         assert_eq!(empty, UiaAct::SetValue("lo".into()));
         assert!(plan_act(field, &insert, None).is_err());
-        assert!(plan_act(pw, &AxAction::Insert("secret".into()), None).is_err());
-        assert!(plan_act(pw, &AxAction::Press, None).is_err());
+        assert!(plan_act(pw, &Deed::Type("secret".into()), None).is_err());
+        assert!(plan_act(pw, &Deed::Press, None).is_err());
         let mut check = UiaElement {
             control_type: control::CHECK_BOX,
             ..Default::default()
         };
         check.patterns.toggle = true;
-        assert_eq!(plan_act(&check, &AxAction::Press, None).unwrap(), UiaAct::Toggle);
+        assert_eq!(plan_act(&check, &Deed::Press, None).unwrap(), UiaAct::Toggle);
         let text = UiaElement {
             control_type: control::TEXT,
             ..Default::default()
         };
-        assert!(plan_act(&text, &AxAction::Press, None).is_err());
+        assert!(plan_act(&text, &Deed::Press, None).is_err());
     }
 
     #[test]
@@ -486,19 +486,16 @@ mod tests {
             ..Default::default()
         };
         legacy.patterns.default_action = true;
-        assert_eq!(
-            plan_act(&legacy, &AxAction::Press, None).unwrap(),
-            UiaAct::DefaultAction
-        );
+        assert_eq!(plan_act(&legacy, &Deed::Press, None).unwrap(), UiaAct::DefaultAction);
         // A modern pattern always wins; a text field is still focused, not "pressed".
         legacy.patterns.invoke = true;
-        assert_eq!(plan_act(&legacy, &AxAction::Press, None).unwrap(), UiaAct::Invoke);
+        assert_eq!(plan_act(&legacy, &Deed::Press, None).unwrap(), UiaAct::Invoke);
         let mut field = UiaElement {
             control_type: control::EDIT,
             ..Default::default()
         };
         field.patterns.default_action = true;
-        assert_eq!(plan_act(&field, &AxAction::Press, None).unwrap(), UiaAct::Focus);
+        assert_eq!(plan_act(&field, &Deed::Press, None).unwrap(), UiaAct::Focus);
         // Never on a password field, and never for typing.
         let mut pw = UiaElement {
             control_type: control::EDIT,
@@ -506,13 +503,13 @@ mod tests {
             ..Default::default()
         };
         pw.patterns.default_action = true;
-        assert!(plan_act(&pw, &AxAction::Press, None).is_err());
+        assert!(plan_act(&pw, &Deed::Press, None).is_err());
         let mut other = UiaElement {
             control_type: control::BUTTON,
             ..Default::default()
         };
         other.patterns.default_action = true;
-        assert!(plan_act(&other, &AxAction::Insert("x".into()), None).is_err());
+        assert!(plan_act(&other, &Deed::Type("x".into()), None).is_err());
     }
 
     #[test]

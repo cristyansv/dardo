@@ -3,32 +3,31 @@
 //! and remember how it ended.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
 use freefall_gate::{AX_FOCUS_FAILED, Action, Gate, Verdict};
 use freefall_kernel::job::unless;
 use freefall_kernel::{Frame, FrameRing, Job, Platform, SessionClock};
-use freefall_lines::commands::quote;
-use freefall_lines::elements::ElementTable;
-use freefall_lines::{Command, Elements, Parsed, links, parse_line};
+use freefall_lines::drawing::Shape;
+use freefall_lines::{Button, Command, ElementTable, Elements, Grammar, Hold, Place, Point, Scale, Task, Verb, links};
 use freefall_picture::{Area, Picture};
 use freefall_protocol::brain::DrawEvent;
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::time::timeout;
 
 use crate::card;
 use crate::clocks::{Marks, Unseen};
 use crate::drawings::{Drawings, drawing_news};
 use crate::elements::{ElementStore, TABLE_WAIT};
-use crate::forecast::{Forecast, Planned, Point, number_at};
+use crate::forecast::{Forecast, Planned};
 use crate::halt::Halt;
 use crate::hands::{Hands, Line, LineId, Ran};
 use crate::hold::FrameHold;
 use crate::journal::Journal;
 use crate::reaction::{Before, Posted, Reaction};
-use crate::refusal::{self, Refusal};
+use crate::refusal::{self, Refusal, lets_go};
 use crate::repeats::RepeatGuard;
 use crate::settings::Settings;
 use crate::sight;
@@ -66,8 +65,11 @@ pub struct Step {
 /// What the lines of a turn did.
 #[derive(Debug, Default)]
 pub struct Turned {
-    /// The verbs it used, those of refused lines too.
-    verbs: BTreeSet<String>,
+    /// The model told the user something.
+    told: bool,
+    /// It wrote a line that does more than to talk or to take notes, whether
+    /// that one ran or not.
+    worked: bool,
     strokes: StrokeLimit,
     /// A line could not run, and the lines after it were written as if it had.
     refused: bool,
@@ -81,9 +83,17 @@ pub struct Turned {
 }
 
 impl Turned {
-    /// It said something and did nothing else: the model needs the user.
+    fn wrote(&mut self, cmd: &Command) {
+        match cmd.verb {
+            Verb::Say(_) => self.told = true,
+            Verb::Note(_) | Verb::Task(_) => {}
+            _ => self.worked = true,
+        }
+    }
+
+    /// It only talked: the model needs the user.
     pub fn asks(&self) -> bool {
-        self.verbs.contains("say") && self.verbs.iter().all(|v| matches!(v.as_str(), "say" | "note" | "task"))
+        self.told && !self.worked
     }
 
     /// It acted, and none of its lines was left out.
@@ -134,7 +144,8 @@ pub struct Runner {
     forecast: RefCell<Forecast>,
     drawings: Drawings,
     unseen: Unseen,
-    mouse_down_at: Cell<Option<Point>>,
+    /// The buttons that lines of this run hold, and where each went down.
+    mouse_down: RefCell<BTreeMap<Button, Point>>,
     recoveries: Cell<u32>,
 }
 
@@ -153,7 +164,7 @@ impl Runner {
             forecast: RefCell::new(Forecast::new(parts.settings.platform)),
             drawings: Drawings::new(parts.settings.draw),
             unseen: Unseen::default(),
-            mouse_down_at: Cell::default(),
+            mouse_down: RefCell::default(),
             recoveries: Cell::default(),
             parts,
         }
@@ -202,7 +213,8 @@ impl Runner {
         let frame = self.parts.ring.newest().ok_or("need a frame")?;
         self.new_turn(&frame).await;
         let table = self.table();
-        let read = |line: &String| self.read(line, &frame, table.as_deref());
+        let elements = table.as_ref().map(|table| &table.elements);
+        let read = |line: &String| self.read(line, &frame, elements);
         let commands = lines.iter().map(read).collect::<Result<Vec<Command>, _>>()?;
         if commands.is_empty() {
             return Err("need at least one command".into());
@@ -250,8 +262,9 @@ impl Runner {
     pub(crate) fn plan(&self, cmd: Command, frame: &Rc<Frame>, marks: Marks) -> Step {
         let Parts { gate, hands, .. } = &self.parts;
         let (table, report) = (self.table(), hands.report());
+        let elements = table.as_ref().map(|table| &table.elements);
         let ask = |at| hands.under(at, frame);
-        let planned = self.forecast.borrow_mut().plan(&cmd, table.as_deref(), &report, ask);
+        let planned = self.forecast.borrow_mut().plan(&cmd, elements, &report, ask);
         let check = {
             let (gate, cmd, frame) = (gate.clone(), cmd.clone(), frame.clone());
             let (context, planned) = (self.context(), planned.clone());
@@ -276,12 +289,13 @@ impl Runner {
     /// Run a line in its turn.
     pub(crate) async fn run(&self, step: Step, frame: &Rc<Frame>) {
         let cmd = step.cmd.clone();
+        self.turned.borrow_mut().wrote(&cmd);
         let Some(ran) = self.attempt(step, frame).await else {
             return;
         };
         self.took_effect(&cmd, ran, frame).await;
         if self.parts.settings.draw
-            && let Some(card) = card::for_long_reply(&cmd, frame)
+            && let Some(card) = card::for_long_reply(&cmd)
         {
             let marks = Marks::at(self.parts.clock.now(), frame.t);
             self.attempt(self.plan(card, frame, marks), frame).await;
@@ -289,7 +303,6 @@ impl Runner {
     }
 
     async fn attempt(&self, mut step: Step, frame: &Rc<Frame>) -> Option<Ran> {
-        self.turned.borrow_mut().verbs.insert(step.cmd.verb.clone());
         let sent = if self.halt.is_set() {
             Err(Miss::Stopped)
         } else if let Some(refusal) = self.refusal(&step) {
@@ -314,11 +327,10 @@ impl Runner {
     /// Why a line may not run as things are. Nobody is asked about it.
     fn refusal(&self, step: &Step) -> Option<Refusal> {
         let cmd = &step.cmd;
-        let mouse_down = self.mouse_down_at.get().is_some() || self.parts.gate.mouse_held();
+        let mouse_down = !self.mouse_down.borrow().is_empty() || self.parts.gate.mouse_held();
         let mut turned = self.turned.borrow_mut();
         if turned.refused {
-            let lets_go = cmd.verb == "release" && (cmd.key() != "mouse" || mouse_down);
-            return (!lets_go).then(|| Refusal::skipped("an earlier line was refused"));
+            return (!lets_go(cmd, mouse_down)).then(|| Refusal::skipped("an earlier line was refused"));
         }
         refusal::by_mode(cmd, &self.parts.settings)
             .or_else(|| self.drawings.refuse(cmd, self.parts.clock.now()))
@@ -330,7 +342,7 @@ impl Runner {
     /// Ask the gate and post the line.
     async fn send(&self, step: &mut Step, frame: &Rc<Frame>) -> Result<Sent, Miss> {
         let Parts { gate, hands, ring, .. } = &self.parts;
-        let snapped = self.on_element(&step.cmd, frame);
+        let snapped = self.on_element(&step.cmd);
         let cmd = snapped.as_ref().unwrap_or(&step.cmd);
         let preview = Preview {
             hands: &**hands,
@@ -390,20 +402,20 @@ impl Runner {
     async fn last_look(&self, cmd: &Command, frame: &Rc<Frame>) -> Result<Option<Picture>, Miss> {
         let Parts { ring, hold, clock, .. } = &self.parts;
         let changed = sight::changed_under(cmd, frame, ring, clock.now()).await;
-        let picture = match cmd.verb.as_str() {
-            "copy" => sight::cut(cmd, frame).await.map(|(_, picture)| picture),
+        let copied = match cmd.verb {
+            Verb::Copy(area) => Some(sight::cut(area, frame).await),
             _ => None,
         };
         if self.halt.is_set() {
             Err(Miss::Stopped)
         } else if changed {
             Err(Miss::Outdated("stale_target".into()))
-        } else if cmd.verb != "release" && hold.covers(frame) {
+        } else if !matches!(cmd.verb, Verb::Release(_)) && hold.covers(frame) {
             Err(Miss::Outdated(hold.message()))
-        } else if cmd.verb == "copy" && picture.is_none() {
+        } else if let Some(None) = copied {
             Err(Miss::Failed("bad_command: nothing to copy in that region".into()))
         } else {
-            Ok(picture)
+            Ok(copied.flatten().map(|(_, picture)| picture))
         }
     }
 
@@ -425,21 +437,27 @@ impl Runner {
             ..
         } = step;
         marks.posted = Some(ran.posted.at);
-        if cmd.is_mutating() {
+        if cmd.acts() {
             self.reaction.ran(&cmd, ran.posted, before);
             self.recoveries.set(0);
             self.turned.borrow_mut().acted = true;
             self.unseen.add(id, marks);
         }
-        if cmd.holds_mouse() {
-            self.mouse_down_at.set(planned.presses_at);
-        } else if cmd.verb == "release" && matches!(cmd.key(), "mouse" | "all") {
-            self.mouse_down_at.set(None);
-        }
+        self.follow_mouse(&cmd, &planned);
         self.ended_on(&cmd, on, if would_ask { How::WouldAsk } else { How::Ran });
         self.parts.hands.clocks(id, &marks);
         self.update_clocks();
         ran
+    }
+
+    fn follow_mouse(&self, cmd: &Command, planned: &Planned) {
+        let mut down = self.mouse_down.borrow_mut();
+        match cmd.verb {
+            Verb::Hold(Hold::Mouse(button)) => down.extend(planned.presses_at.map(|at| (button, at))),
+            Verb::Release(Some(Hold::Mouse(button))) => drop(down.remove(&button)),
+            Verb::Release(None) => down.clear(),
+            _ => {}
+        }
     }
 
     fn missed(&self, cmd: &Command, miss: Miss) {
@@ -460,7 +478,7 @@ impl Runner {
                 self.end_turn();
             }
             Miss::Failed(why) => {
-                if cmd.is_mutating() {
+                if cmd.acts() {
                     // It may have reached the app: give the screen time to react.
                     self.reaction.sent(Posted {
                         at: self.parts.clock.now(),
@@ -475,7 +493,7 @@ impl Runner {
 
     fn failed(&self, cmd: &Command, why: &str) {
         self.ended(cmd, How::Failed(why.into()));
-        self.story.tell(format!("{} failed: {why}", cmd.as_written()));
+        self.story.tell(format!("{} failed: {why}", cmd.written));
     }
 
     fn ended(&self, cmd: &Command, how: How) {
@@ -483,21 +501,22 @@ impl Runner {
     }
 
     fn ended_on(&self, cmd: &Command, on: Option<String>, how: How) {
-        self.parts
-            .journal
-            .note("line", json!({"line": cmd.raw, "on": on, "how": how.to_string()}));
+        self.parts.journal.note(
+            "line",
+            json!({"line": cmd.to_string(), "on": on, "how": how.to_string()}),
+        );
         self.story.ended(cmd, on, how);
     }
 
     /// After a line failed: go on, let the model try another way, or stop.
     fn recover(&self, cmd: &Command, why: &str) {
-        if cmd.draws() || cmd.verb == "inspect" {
+        if cmd.draws() || matches!(cmd.verb, Verb::Inspect(_)) {
             return; // nothing was acted on
         }
         match refusal::way_around(why, self.parts.settings.mode) {
             Some(hint) if self.recoveries.get() < MAX_RECOVERIES => {
                 self.recoveries.set(self.recoveries.get() + 1);
-                self.story.tell(format!("{} did not run: {hint}", cmd.raw));
+                self.story.tell(format!("{} did not run: {hint}", cmd.written));
                 self.end_turn();
             }
             _ => self.give_up(),
@@ -516,20 +535,24 @@ impl Runner {
 
     /// What a line that ran means for the run.
     async fn took_effect(&self, cmd: &Command, ran: Ran, frame: &Rc<Frame>) {
-        let text = cmd.text();
-        match cmd.verb.as_str() {
-            "say" | "answer" | "el_answer" => self.story.say(text),
-            "done" => self.turned.borrow_mut().done = Some(if text.is_empty() { "done" } else { text }.into()),
-            "note" => self.parts.tasks.note(self.parts.tasks.active().map(|t| t.id), text),
-            "task" => self.story.tell(self.change_tasks(cmd)),
+        let tasks = &self.parts.tasks;
+        match &cmd.verb {
+            Verb::Say(words) => self.story.say(words),
+            Verb::Draw(drawing) if drawing.shape == Shape::Answer => self.story.say(&drawing.words),
+            Verb::Done(words) => {
+                let summary = if words.is_empty() { "done" } else { words };
+                self.turned.borrow_mut().done = Some(summary.into());
+            }
+            Verb::Note(words) => tasks.note(tasks.active().map(|task| task.id), words),
+            Verb::Task(change) => self.story.tell(self.change_tasks(change)),
             // A link names a page, not the browser or mail app that shows it.
-            "open" => {
-                let app = (!links::is_link(text)).then(|| ran.opened.unwrap_or_else(|| text.to_owned()));
+            Verb::Open(what) => {
+                let app = (!links::is_link(what)).then(|| ran.opened.unwrap_or_else(|| what.clone()));
                 self.opened.replace(app);
             }
-            "inspect" => {
+            Verb::Inspect(area) => {
                 self.turned.borrow_mut().inspected = true;
-                match sight::zoom(cmd, frame).await {
+                match sight::zoom(*area, frame).await {
                     Some(zoom) => self.zooms.borrow_mut().push(zoom),
                     None => self.story.tell("inspect failed: region outside the screenshot"),
                 }
@@ -538,15 +561,15 @@ impl Runner {
         }
     }
 
-    fn change_tasks(&self, cmd: &Command) -> String {
-        let (tasks, id) = (&self.parts.tasks, cmd.int("id") as u64);
-        let (known, now) = match cmd.args.get("op").and_then(Value::as_str) {
-            Some("add") => {
-                let task = tasks.add(cmd.text(), false);
+    fn change_tasks(&self, change: &Task) -> String {
+        let tasks = &self.parts.tasks;
+        let (id, known, now) = match change {
+            Task::Add(title) => {
+                let task = tasks.add(title, false);
                 return format!("task #{} added ({})", task.id, task.status.as_str());
             }
-            Some("activate") => (tasks.activate(id), "activated"),
-            _ => (tasks.finish(id), "done"),
+            Task::Activate(id) => (id, tasks.activate(*id), "activated"),
+            Task::Done(id) => (id, tasks.finish(*id), "done"),
         };
         format!("task #{id} {}", if known { now } else { "not found" })
     }
@@ -569,45 +592,49 @@ impl Runner {
 
     /// `point X Y` on a known element points at the element: the client then
     /// flies to its exact place and not to the model's guess.
-    fn on_element(&self, cmd: &Command, frame: &Frame) -> Option<Command> {
-        let table = self.table().filter(|_| cmd.verb == "point_at")?;
-        let n = number_at(&table, cmd.point()?)?;
-        let label = cmd.args.get("label").and_then(Value::as_str).filter(|l| !l.is_empty());
-        let label = label.map(|l| format!(" {}", quote(l))).unwrap_or_default();
-        let mut snapped = self.read(&format!("point #{n}{label}"), frame, Some(&table)).ok()?;
-        (snapped.index, snapped.source) = (cmd.index, Some(cmd.as_written().to_owned()));
-        Some(snapped)
+    fn on_element(&self, cmd: &Command) -> Option<Command> {
+        let Verb::Point(Place::At(at), label) = &cmd.verb else {
+            return None;
+        };
+        let target = self.table()?.elements.at(*at)?;
+        Some(Command {
+            verb: Verb::Point(Place::On(target), label.clone()),
+            written: cmd.written.clone(),
+        })
     }
 
-    fn read(&self, line: &str, frame: &Frame, table: Option<&ElementTable>) -> Result<Command, String> {
+    /// A line of somebody who counts in pixels.
+    fn read(&self, line: &str, frame: &Frame, elements: Option<&Elements>) -> Result<Command, String> {
         if line.contains(['\n', '\r']) {
             return Err(format!("more than one line: {line:?}"));
         }
-        let (width, height) = (Some(frame.width.into()), Some(frame.height.into()));
-        let windows = self.parts.settings.platform == Platform::Windows;
-        match parse_line(line, width, height, 0, table.map(Elements::from).as_ref(), windows) {
-            Some(Parsed::Command(cmd)) => Ok(cmd),
-            Some(Parsed::Rejected(rejected)) => Err(format!("bad line {line:?}: {}", rejected.reason)),
+        let grammar = Grammar {
+            scale: Scale::Pixels(frame.width.into(), frame.height.into()),
+            elements,
+            windows: self.parts.settings.platform == Platform::Windows,
+        };
+        match grammar.read(line) {
+            Some(Ok(cmd)) => Ok(cmd),
+            Some(Err(rejected)) => Err(format!("bad line {line:?}: {}", rejected.reason)),
             None => Err(format!("not a command: {line:?}")),
         }
     }
 
-    /// Never leave the mouse button down. Letting go where the pointer is now
+    /// Never leave a mouse button down. Letting go where the pointer is now
     /// would press what is under it, so it goes back to where it went down
     /// first. Both lines undo a press the gate allowed, and run after a stop.
     pub(crate) async fn let_go(&self) {
-        let (Some((x, y)), Some(frame)) = (self.mouse_down_at.take(), self.parts.ring.newest()) else {
+        let Some(frame) = self.parts.ring.newest() else {
             return;
         };
-        self.forecast.borrow_mut().pointer_moved((x, y));
-        for line in [format!("move {x} {y}"), "release mouse".into()] {
-            let Ok(cmd) = self.read(&line, &frame, None) else {
-                return;
-            };
-            // The client runs lines in order: when the move takes too long,
-            // the button still goes up after it.
-            if timeout(LET_GO, self.undo(&cmd, &frame)).await == Ok(false) {
-                return;
+        for (button, at) in self.mouse_down.take() {
+            self.forecast.borrow_mut().pointer_moved(at);
+            for verb in [Verb::Move(at), Verb::Release(Some(Hold::Mouse(button)))] {
+                // The client runs lines in order: when the move takes too
+                // long, the button still goes up after it.
+                if timeout(LET_GO, self.undo(&Command::new(verb), &frame)).await == Ok(false) {
+                    return;
+                }
             }
         }
     }

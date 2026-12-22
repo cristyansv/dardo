@@ -9,16 +9,16 @@ use freefall_kernel::egress::{self, ON_DEVICE_SPEECH};
 use freefall_kernel::redact::redact;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::{Config, Job};
+use freefall_lines::{Element, Point};
 use freefall_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News};
 use freefall_planner::Ended;
-use freefall_protocol::brain::{AxElement, InkDraw, InkShape, LiveActivity, LiveState, LiveTranscript, Speaker};
+use freefall_protocol::brain::{InkDraw, InkShape, LiveActivity, LiveState, LiveTranscript, Speaker};
 use freefall_protocol::{Label, Origin, Say, ev};
 use freefall_text::text::{len, prefix, squash, suffix};
 use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
 
 use super::floor::Turn;
-use super::hands::INK;
 use super::planning::{Planning, Wanted};
 use super::workplace::Workplace;
 use crate::services::{Call, LiveParts};
@@ -234,7 +234,7 @@ impl Desk for LiveDesk {
         }
     }
 
-    fn elements(&self) -> LocalBoxFuture<'_, Option<Vec<AxElement>>> {
+    fn elements(&self) -> LocalBoxFuture<'_, Option<Vec<Element>>> {
         Box::pin(async {
             match self.place.terms.can("ax.query") {
                 true => self.place.client.elements().await,
@@ -290,16 +290,17 @@ fn said(role: Speaker, words: &str, complete: bool) -> LiveTranscript {
 }
 
 /// Where the model found something.
-fn circle((x, y): (i64, i64)) -> InkDraw {
+fn circle((x, y): Point) -> InkDraw {
     const RADIUS: i64 = 14;
     const SHOWS_MS: u64 = 900;
     let size = 2 * RADIUS;
-    let params = json!({"x": x - RADIUS, "y": y - RADIUS, "w": size, "h": size});
     InkDraw {
         shape: InkShape::Circle,
-        params: serde_json::from_value(params).expect("an object"),
-        color: Some(INK.into()),
-        ttl_ms: Some(SHOWS_MS),
+        x: x - RADIUS,
+        y: y - RADIUS,
+        w: size,
+        h: size,
+        ttl_ms: SHOWS_MS,
     }
 }
 
@@ -527,9 +528,7 @@ mod tests {
         let words = said["text"].as_str().unwrap();
         assert!(len(words) == MAX_WORDS && words.ends_with("the end"));
         assert_eq!(app.heard("say"), [json!({"text": "Done."})]);
-        let circle = json!({
-            "shape": "circle", "params": {"x": 86, "y": 36, "w": 28, "h": 28}, "color": INK, "ttl_ms": 900,
-        });
+        let circle = json!({"shape": "circle", "x": 86, "y": 36, "w": 28, "h": 28, "ttl_ms": 900});
         assert_eq!(app.heard("ink.draw"), [circle]);
     }
 
@@ -571,7 +570,7 @@ mod tests {
         drop(turn);
         sleep(Duration::from_millis(1)).await;
         assert_eq!(world.app.labels(), ["Working", "Listening"]);
-        assert_eq!(world.app.lines(), ["press tab", "press enter"]);
+        assert_eq!(world.app.lines(), ["press tab", "press return"]);
         world.place.screen.held(Some("a password".into())).unwrap();
         let why = desk.take_turn().unwrap().act("press tab").await.unwrap_err();
         assert!(why.contains("a password"), "{why}");

@@ -11,7 +11,8 @@ use freefall_http::testing::{Answer, StubServer};
 use freefall_kernel::config::{ConfigError, RiskCheck};
 use freefall_kernel::testing::ScriptedModel;
 use freefall_kernel::{Config, Decider, Platform};
-use freefall_lines::{Command, Parsed, parse_line};
+use freefall_lines::Command;
+use freefall_lines::testing::line;
 use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
 
@@ -71,10 +72,8 @@ async fn click(decider: Option<Rc<dyn Decider>>, task: &str) -> Verdict {
         timeout: Duration::from_secs(20),
     };
     let gate = Gate::new(decider, Rc::new(Nobody), settings, Rc::default());
-    let Some(Parsed::Command(cmd)) = parse_line("click 500 300", None, None, 0, None, false) else {
-        panic!("a click");
-    };
-    gate.assess(&cmd, None, task, &Landing::default(), true).await
+    gate.assess(&line("click 500 300"), None, task, &Landing::default(), true)
+        .await
 }
 
 fn ok(body: Value) -> Answer {

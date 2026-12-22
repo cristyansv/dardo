@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-use freefall_lines::Command;
+use freefall_lines::{Command, Hold, Verb};
 
 use crate::keys::Held;
 use crate::rules::Rules;
@@ -14,30 +14,26 @@ use crate::verdict::Verdict;
 /// since the last Return. One per session, shared by the gates of its tasks.
 #[derive(Debug, Default)]
 pub struct Keyboard {
-    held: RefCell<BTreeSet<String>>,
+    held: RefCell<BTreeSet<Hold>>,
     typed: RefCell<TypedLine>,
 }
 
 impl Keyboard {
-    pub(crate) fn held(&self) -> BTreeSet<String> {
+    pub(crate) fn held(&self) -> BTreeSet<Hold> {
         self.held.borrow().clone()
     }
 
-    pub fn restore_held(&self, held: BTreeSet<String>) {
+    pub fn restore_held(&self, held: BTreeSet<Hold>) {
         *self.held.borrow_mut() = held;
     }
 
     /// The line runs: what it holds and lets go.
     pub(crate) fn press(&self, cmd: &Command) {
         let mut held = self.held.borrow_mut();
-        match (cmd.verb.as_str(), cmd.key()) {
-            ("hold", key) => {
-                held.insert(key.to_owned());
-            }
-            ("release", "all") => held.clear(),
-            ("release", key) => {
-                held.remove(key);
-            }
+        match &cmd.verb {
+            Verb::Hold(what) => drop(held.insert(*what)),
+            Verb::Release(Some(what)) => drop(held.remove(what)),
+            Verb::Release(None) => held.clear(),
             _ => {}
         }
     }
@@ -56,7 +52,7 @@ impl Keyboard {
 
 #[cfg(test)]
 impl Keyboard {
-    pub(crate) fn holding(held: BTreeSet<String>, typed: &str, overflow: bool) -> Keyboard {
+    pub(crate) fn holding(held: BTreeSet<Hold>, typed: &str, overflow: bool) -> Keyboard {
         let typed = TypedLine {
             text: typed.to_owned(),
             overflow,
@@ -86,11 +82,14 @@ mod tests {
             ("hold mouse", vec!["cmd", "mouse"]),
             ("press shift+a", vec!["cmd", "mouse"]),
             ("release cmd", vec!["mouse"]),
-            ("hold rightshift", vec!["mouse", "rightshift"]),
+            ("hold rightshift", vec!["rightshift", "mouse"]),
+            // Another button than the one that is down.
+            ("release mouse right", vec!["rightshift", "mouse"]),
             ("release all", vec![]),
         ] {
             keyboard.press(&line(text));
-            assert_eq!(keyboard.held().into_iter().collect::<Vec<_>>(), held, "{text}");
+            let names: Vec<&str> = keyboard.held().into_iter().map(Hold::name).collect();
+            assert_eq!(names, held, "{text}");
         }
     }
 }

@@ -193,7 +193,7 @@ impl Session {
             ClientEvent::ClientState(state) => self.learn(state)?,
             // A client bound to one app sends that app's elements and no
             // others.
-            ClientEvent::AxElements(table) if place.terms.target_app.is_some() => place.screen.list(&table)?,
+            ClientEvent::AxElements(table) if place.terms.target_app.is_some() => place.screen.list(table)?,
             ClientEvent::AxElements(_) => return Err("element tables need a client with a target app".into()),
             ClientEvent::InputAudioEnd(end) => self.talk.end(end.pointer),
             ClientEvent::SessionCreate(_) => return Err("this is a session already".into()),

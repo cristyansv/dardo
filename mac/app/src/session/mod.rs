@@ -32,7 +32,6 @@ use freefall_protocol::media::{self, MediaKind};
 use freefall_protocol::{AxPlace, AxQuery, BrainEvent, Label, Mode, ev};
 use freefall_system::{Desk, Mapping, Rect};
 use futures_util::future::join5;
-use serde_json::Value;
 use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::sleep;
@@ -308,10 +307,10 @@ impl Session {
                 _ => return,
             },
             BrainEvent::InkDraw(ink) => {
-                let Some(area) = self.screen.frames.borrow().mapping(None).and_then(|on| area(&ink, on)) else {
+                let Some(picture) = self.screen.frames.borrow().mapping(None) else {
                     return;
                 };
-                Told::Looked(ink.shape, area, Duration::from_millis(ink.ttl_ms.unwrap_or_default()))
+                Told::Looked(ink.shape, area(&ink, picture), Duration::from_millis(ink.ttl_ms))
             }
             BrainEvent::AxQuery(query) => {
                 self.queries.borrow_mut().push_back(query);
@@ -339,9 +338,8 @@ impl Session {
 }
 
 /// Where on the screens.
-fn area(ink: &InkDraw, picture: Mapping) -> Option<Rect> {
-    let number = |name: &str| ink.params.get(name).and_then(Value::as_f64);
-    let (x, y, w, h) = (number("x")?, number("y")?, number("w")?, number("h")?);
-    let (from, to) = (picture.on_screen(x, y), picture.on_screen(x + w, y + h));
-    Some(Rect::new(from.x, from.y, to.x - from.x, to.y - from.y))
+fn area(ink: &InkDraw, picture: Mapping) -> Rect {
+    let place = |x, y| picture.on_screen(x as f64, y as f64);
+    let (from, to) = (place(ink.x, ink.y), place(ink.x + ink.w, ink.y + ink.h));
+    Rect::new(from.x, from.y, to.x - from.x, to.y - from.y)
 }

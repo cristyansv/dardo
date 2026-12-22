@@ -68,7 +68,7 @@ pub struct Story {
 impl Story {
     pub fn ended(&self, cmd: &Command, on: Option<String>, how: How) {
         self.lines.borrow_mut().push(Ended {
-            line: cmd.as_written().to_owned(),
+            line: cmd.written.clone(),
             on,
             how,
         });

@@ -6,7 +6,8 @@
 
 use std::collections::BTreeSet;
 
-use freefall_lines::Command;
+use freefall_lines::keys::unside;
+use freefall_lines::{Command, Verb};
 use freefall_protocol::brain::Platform;
 
 /// Chords of the macOS login window, which acts on them even when they are
@@ -77,15 +78,8 @@ pub fn is_screenshot(cmd: &Command, platform: Platform) -> bool {
 }
 
 fn presses(cmd: &Command, chords: &[&str]) -> bool {
-    if cmd.verb != "press" {
-        return false;
-    }
-    // Right-hand modifiers count as left; fn and globe do not count.
-    let keys: BTreeSet<&str> = cmd
-        .keys()
-        .map(|k| k.strip_prefix("right").filter(|rest| !rest.is_empty()).unwrap_or(k))
-        .filter(|k| !matches!(*k, "fn" | "globe"))
-        .collect();
+    let Verb::Press(keys) = &cmd.verb else { return false };
+    let keys: BTreeSet<&str> = keys.iter().map(|key| unside(key)).filter(|key| *key != "fn").collect();
     chords
         .iter()
         .any(|chord| chord.split(' ').collect::<BTreeSet<_>>() == keys)

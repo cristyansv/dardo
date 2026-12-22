@@ -4,13 +4,10 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
-use freefall_eyes::Row;
-use freefall_hands::{Action, How, Order, Refusal, Use};
-use freefall_lines::commands::Elements;
-use freefall_lines::{Command, Parsed, parse_line};
+use freefall_hands::{Action, Order, Refusal, Use};
+use freefall_lines::{Command, Verb, received};
 use freefall_protocol::{Mode, WireCommand};
-use freefall_system::{Mapping, Point};
-use serde_json::json;
+use freefall_system::Point;
 
 use super::frames::Frames;
 use super::tables::Tables;
@@ -54,26 +51,29 @@ impl Wanted {
             None => None,
         };
         let picture = frames.mapping(line.frame_seq);
-        let command = parse(line, row, picture)?;
+        let size = picture.map(|picture| (picture.width, picture.height));
+        let command = received(line, size, row.map(|row| &row.info), false).map_err(Refusal::new)?;
         let element = row.map(|row| (row.element.clone(), row.facts.clone()));
-        let what = match (command.verb.as_str(), element) {
-            ("say" | "done" | "note" | "task" | "inspect", _) => What::Nothing,
-            ("wait", _) => What::Rest(Duration::from_millis(command.int("ms") as u64)),
-            (_, element) if command.only_shows() => What::Show(Box::new(On { picture, element })),
-            ("open", _) => What::Do {
-                order: Order::Open(command.text().into()),
+        let what = match (&command.verb, element) {
+            (Verb::Say(_) | Verb::Done(_) | Verb::Note(_) | Verb::Task(_) | Verb::Inspect(_), _) => What::Nothing,
+            (Verb::Wait(ms), _) => What::Rest(Duration::from_millis(*ms)),
+            (Verb::Point(..) | Verb::Draw(_) | Verb::Erase(_) | Verb::Clear, element) => {
+                What::Show(Box::new(On { picture, element }))
+            }
+            (Verb::Open(what), _) => What::Do {
+                order: Order::Open(what.clone()),
                 at: None,
             },
-            ("copy", _) => What::Do {
+            (Verb::Copy(_), _) => What::Do {
                 order: Order::Copy(copied(line)),
                 at: None,
             },
-            (_, Some((element, as_it_was))) => What::Do {
+            (Verb::Use(_, deed), Some((element, as_it_was))) => What::Do {
                 at: as_it_was.area.map(|area| area.center()),
                 order: Order::Use(Box::new(Use {
                     element,
                     as_it_was,
-                    how: how(&command)?,
+                    deed: deed.clone(),
                     seen: frames.mapping(None).map(|last| last.area).unwrap_or_default(),
                     only_ax: line.ax_only == Some(true),
                 })),
@@ -94,29 +94,6 @@ impl Wanted {
     }
 }
 
-fn parse(line: &WireCommand, row: Option<&Row>, picture: Option<Mapping>) -> Result<Command, Refusal> {
-    let elements = line.element.as_ref().zip(row).map(|(element, row)| Elements {
-        table: element.table.clone().into(),
-        items: [(element.n.into(), json!(row.info))].into(),
-    });
-    let size = picture.map(|picture| (picture.width.into(), picture.height.into()));
-    let (width, height) = size.unzip();
-    match parse_line(&line.line, width, height, 0, elements.as_ref(), false) {
-        Some(Parsed::Command(command)) => Ok(command),
-        Some(Parsed::Rejected(rejected)) => Err(bad(&rejected.reason)),
-        None => Err(bad("unparsed")),
-    }
-}
-
-fn how(command: &Command) -> Result<How, Refusal> {
-    match command.verb.as_str() {
-        "el_press" => Ok(How::Press),
-        "el_focus" => Ok(How::Focus),
-        "el_type" => Ok(How::Type(command.text().into())),
-        _ => Err(bad("not something to do with an element")),
-    }
-}
-
 /// The hands refuse a copy of nothing.
 fn copied(line: &WireCommand) -> Vec<u8> {
     let image = line.image.as_ref();
@@ -124,18 +101,15 @@ fn copied(line: &WireCommand) -> Vec<u8> {
     png.unwrap_or_default()
 }
 
-fn bad(why: &str) -> Refusal {
-    Refusal::new(format!("bad_command: {why}"))
-}
-
 #[cfg(test)]
 mod tests {
-    use freefall_eyes::{Shot, Table};
+    use freefall_eyes::{Row, Shot, Table};
     use freefall_kernel::SessionClock;
+    use freefall_lines::Deed;
     use freefall_protocol::brain::AxElement;
     use freefall_protocol::{ElementRef, WireImage};
     use freefall_system::testing::FakeElement;
-    use freefall_system::{Handle, Rect};
+    use freefall_system::{Handle, Mapping, Rect};
 
     use super::*;
 
@@ -272,7 +246,7 @@ mod tests {
             panic!("a use")
         };
         assert_eq!(it.as_it_was, seen().save.facts().unwrap());
-        assert_eq!((it.how, it.only_ax), (How::Type("hello".into()), true));
+        assert_eq!((it.deed, it.only_ax), (Deed::Type("hello".into()), true));
         assert_eq!(it.seen, LAST, "what the brain sees now");
         assert_eq!(at, Some(Point::new(25.0, 40.0)));
         // What was done is told with its name.

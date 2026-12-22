@@ -8,14 +8,14 @@ use std::ptr::{self, NonNull};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use block2::RcBlock;
-use freefall_lines::keys::{flags_for, key_code};
+use freefall_lines::keys::Key;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2_core_foundation::{CFData, CFRetained, CFString, CFType};
 use objc2_foundation::{NSDistributedNotificationCenter, NSOperationQueue, ns_string};
 
-use crate::order::Key;
+use crate::keys::{code, flags_of};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stroke {
@@ -79,7 +79,7 @@ impl Layout {
                 let table = self.0.read().unwrap_or_else(PoisonError::into_inner);
                 table.get(&character).copied()
             }
-            _ => key_code(key).map(|code| Stroke { code, flags: 0 }),
+            _ => code(key).map(|code| Stroke { code, flags: 0 }),
         }
     }
 }
@@ -108,7 +108,7 @@ fn table(types: impl Fn(u16, u32) -> Option<char>) -> HashMap<char, Stroke> {
         for with in [PLAIN, SHIFT, OPTION, SHIFT | OPTION] {
             let modifiers = [(SHIFT, "shift"), (OPTION, "option")];
             let down = modifiers.iter().filter(|(bit, _)| with & bit != 0);
-            let flags = flags_for(down.map(|(_, name)| *name));
+            let flags = flags_of(down.map(|(_, name)| *name));
             for &code in &codes {
                 let mut small = types(code, with).into_iter().flat_map(char::to_lowercase);
                 if let (Some(character), None) = (small.next(), small.next())
@@ -234,7 +234,7 @@ mod tests {
         let table = table(spanish);
         let stroke = |character| table.get(&character).copied();
         let key = |code, modifiers: &[&str]| {
-            let flags = flags_for(modifiers.iter().copied());
+            let flags = flags_of(modifiers.iter().copied());
             Some(Stroke { code, flags })
         };
         assert_eq!(stroke('a'), key(0, &[]));

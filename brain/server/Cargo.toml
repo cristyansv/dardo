@@ -31,5 +31,6 @@ rustix.workspace = true
 
 [dev-dependencies]
 freefall-kernel = { workspace = true, features = ["testing"] }
+freefall-lines = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "test-util"] }

@@ -9,30 +9,28 @@
 
 use std::collections::BTreeSet;
 use std::future::ready;
+use std::sync::Arc;
 
-use freefall_gate::keys::{CHORD_MODIFIERS, FOCUS_KEYS, MODIFIER_KEYS};
+use freefall_gate::keys::{is_focus_key, makes_chords};
 use freefall_gate::{Landing, is_text_input, leaves_field_at};
 use freefall_kernel::Platform;
-use freefall_lines::Command;
-use freefall_lines::elements::ElementTable;
+use freefall_lines::keys::{Key, is_modifier};
+use freefall_lines::{Command, Deed, Effect, Element, Elements, Hold, Point, Target, Verb};
 use futures_util::future::{FutureExt, LocalBoxFuture, Shared, join_all};
-use serde_json::{Map, Value};
 
 use crate::hands::Report;
 
-pub type Point = (i64, i64);
-
 /// An element, as soon as somebody has said which.
-type Element = Shared<LocalBoxFuture<'static, Option<Value>>>;
+type Found = Shared<LocalBoxFuture<'static, Option<Arc<Element>>>>;
 
-fn known(el: Value) -> Element {
-    ready(Some(el)).boxed_local().shared()
+fn known(element: Arc<Element>) -> Found {
+    ready(Some(element)).boxed_local().shared()
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Planned {
-    targets: Vec<Element>,
-    held: BTreeSet<String>,
+    targets: Vec<Found>,
+    held: BTreeSet<Hold>,
     app: Option<String>,
     /// Where a `hold mouse` line presses the button.
     pub presses_at: Option<Point>,
@@ -54,31 +52,11 @@ impl Planned {
 pub struct Forecast {
     platform: Platform,
     pointer: Option<Point>,
-    focus: Option<Element>,
+    focus: Option<Found>,
     /// A line planned this turn moves focus: the client's report is old.
     report_is_old: bool,
-    held: BTreeSet<String>,
+    held: BTreeSet<Hold>,
     app: Option<String>,
-}
-
-/// The number of the smallest element of the table under a point.
-pub fn number_at(table: &ElementTable, (x, y): Point) -> Option<i64> {
-    let inside = |el: &Map<String, Value>| {
-        let n = |k: &str| el.get(k).and_then(Value::as_i64).unwrap_or(0);
-        let (left, top, w, h) = (n("x"), n("y"), n("w"), n("h"));
-        (left <= x && x < left + w && top <= y && y < top + h).then_some(w * h)
-    };
-    table
-        .elements
-        .iter()
-        .filter_map(|(n, el)| Some((inside(el)?, *n)))
-        .min()
-        .map(|(_, n)| n)
-}
-
-pub fn element_at(table: Option<&ElementTable>, at: Point) -> Option<Value> {
-    let table = table?;
-    table.get(number_at(table, at)?).map(|el| Value::Object(el.clone()))
 }
 
 impl Forecast {
@@ -95,7 +73,7 @@ impl Forecast {
     }
 
     /// The planned lines ran: start from what is held and in front now.
-    pub fn new_turn(&mut self, held: BTreeSet<String>, app: Option<String>) {
+    pub fn new_turn(&mut self, held: BTreeSet<Hold>, app: Option<String>) {
         self.report_is_old = false;
         self.held = held;
         self.app = app;
@@ -112,8 +90,8 @@ impl Forecast {
         if moves_focus(cmd, self.platform) {
             self.focus = None;
         }
-        if cmd.holds_mouse() {
-            self.held.remove("mouse");
+        if let Verb::Hold(button @ Hold::Mouse(_)) = &cmd.verb {
+            self.held.remove(button);
         }
     }
 
@@ -122,22 +100,21 @@ impl Forecast {
     pub fn plan(
         &mut self,
         cmd: &Command,
-        table: Option<&ElementTable>,
+        elements: Option<&Elements>,
         report: &Report,
-        ask: impl FnOnce(Point) -> LocalBoxFuture<'static, Option<Value>>,
+        ask: impl FnOnce(Point) -> LocalBoxFuture<'static, Option<Arc<Element>>>,
     ) -> Planned {
         let held = self.held.clone();
         let app = self.app.clone();
-        let hit = match cmd.verb.as_str() {
-            "click" | "double" | "move" | "scroll" => cmd.point().and_then(|p| element_at(table, p)),
-            _ => None,
-        };
+        let listed = |at| Some(elements?.at(at)?.element);
+        let hit = cmd.point().and_then(listed);
         let targets = match self.presses(cmd) {
-            Some(at) => vec![element_at(table, at).map_or_else(|| ask(at).shared(), known)],
+            Some(at) => vec![listed(at).map_or_else(|| ask(at).shared(), known)],
             None => self.with_keys(cmd, report),
         };
-        let focus = self.focus.clone().and_then(|el| el.now_or_never().flatten());
-        if !keeps_app(cmd, hit.as_ref(), focus.as_ref(), &held, report.clicks_keep_app) {
+        let focus = self.focus.clone().and_then(|found| found.now_or_never().flatten());
+        let clicks_keep_app = report.clicks_keep_app;
+        if !keeps_app(cmd, hit.as_deref(), focus.as_deref(), &held, clicks_keep_app) {
             self.app = None;
         }
         self.advance(cmd, &targets, report);
@@ -154,22 +131,22 @@ impl Forecast {
     /// pointer when the button goes down or up (it fires where it is
     /// released).
     fn presses(&self, cmd: &Command) -> Option<Point> {
-        let buttons = cmd.key() == "mouse" || (cmd.key() == "all" && self.held.contains("mouse"));
-        match cmd.verb.as_str() {
-            "click" | "double" => cmd.point(),
-            "drag" => cmd.end_point(),
-            "hold" | "release" if buttons => self.pointer,
+        let is_button = |hold: &Hold| matches!(hold, Hold::Mouse(_));
+        match &cmd.verb {
+            Verb::Click { .. } | Verb::Double(_) | Verb::Drag { .. } => cmd.end_point(),
+            Verb::Hold(what) | Verb::Release(Some(what)) if is_button(what) => self.pointer,
+            Verb::Release(None) if self.held.iter().any(is_button) => self.pointer,
             _ => None,
         }
     }
 
     /// The focused element, for Space, Return and typed text. Letters alone
     /// press nothing: they only count in a text field.
-    fn with_keys(&self, cmd: &Command, report: &Report) -> Vec<Element> {
-        match cmd.verb.as_str() {
-            "type" if cmd.text().contains([' ', '\n', '\r']) => self.focused(report),
-            "type" => self.focused(report).iter().map(if_text_input).collect(),
-            _ if presses_focused(cmd) => self.focused(report),
+    fn with_keys(&self, cmd: &Command, report: &Report) -> Vec<Found> {
+        match &cmd.verb {
+            Verb::Type(text) if text.contains([' ', '\n', '\r']) => self.focused(report),
+            Verb::Type(_) => self.focused(report).iter().map(if_text_input).collect(),
+            _ if is_focus_key(cmd) => self.focused(report),
             _ => vec![],
         }
     }
@@ -178,25 +155,19 @@ impl Forecast {
     /// planned since may have moved it, the client's report. Both are checked:
     /// a fresh report of button "Delete selected" asks even when an earlier
     /// turn planned focus on a text field.
-    fn focused(&self, report: &Report) -> Vec<Element> {
+    fn focused(&self, report: &Report) -> Vec<Found> {
         let reported = report.focus.clone().filter(|_| !self.report_is_old);
         self.focus.clone().into_iter().chain(reported.map(known)).collect()
     }
 
-    fn advance(&mut self, cmd: &Command, targets: &[Element], report: &Report) {
-        if matches!(cmd.verb.as_str(), "move" | "click" | "double" | "scroll" | "drag")
-            && let Some(at) = cmd.end_point()
-        {
-            self.pointer = Some(at);
-        }
-        match (cmd.verb.as_str(), cmd.key()) {
-            ("hold", key) => {
-                self.held.insert(key.to_owned());
+    fn advance(&mut self, cmd: &Command, targets: &[Found], report: &Report) {
+        match &cmd.verb {
+            Verb::Move(_) | Verb::Click { .. } | Verb::Double(_) | Verb::Drag { .. } | Verb::Scroll { .. } => {
+                self.pointer = cmd.end_point();
             }
-            ("release", "all") => self.held.clear(),
-            ("release", key) => {
-                self.held.remove(key);
-            }
+            Verb::Hold(what) => drop(self.held.insert(*what)),
+            Verb::Release(Some(what)) => drop(self.held.remove(what)),
+            Verb::Release(None) => self.held.clear(),
             _ => {}
         }
         if moves_focus(cmd, self.platform) {
@@ -205,42 +176,33 @@ impl Forecast {
         }
     }
 
-    fn focus_after(&self, cmd: &Command, targets: &[Element], report: &Report) -> Option<Element> {
-        let own = || cmd.element().cloned().map(known);
-        match cmd.verb.as_str() {
+    fn focus_after(&self, cmd: &Command, targets: &[Found], report: &Report) -> Option<Found> {
+        let own = |target: &Target| known(target.element.clone());
+        match &cmd.verb {
             // A typed Tab or Escape can move focus to a control nobody can name.
-            "type" | "el_type" if leaves_field_at(cmd.text()).is_some() => None,
-            "el_focus" | "el_type" => own(),
-            "type" => self.focus.clone(),
+            Verb::Type(text) | Verb::Use(_, Deed::Type(text)) if leaves_field_at(text).is_some() => None,
+            Verb::Use(target, Deed::Focus | Deed::Type(_)) => Some(own(target)),
+            Verb::Type(_) => self.focus.clone(),
             // A text field keeps focus once clicked; a button may open a
             // dialog whose default button takes it.
-            "el_press" => own().as_ref().map(if_text_input),
-            "click" | "double" => targets.first().map(if_text_input),
-            _ if presses_focused(cmd) => targets.first().map(if_text_input),
-            "press" if edits(cmd, self.platform) => self.focused(report).first().map(if_text_input),
+            Verb::Use(target, Deed::Press) => Some(if_text_input(&own(target))),
+            Verb::Click { .. } | Verb::Double(_) => targets.first().map(if_text_input),
+            _ if is_focus_key(cmd) => targets.first().map(if_text_input),
+            Verb::Press(keys) if edits(keys, self.platform) => self.focused(report).first().map(if_text_input),
             _ => None,
         }
     }
 }
 
-fn if_text_input(el: &Element) -> Element {
-    let el = el.clone().map(|el| el.filter(is_text_input));
-    el.boxed_local().shared()
+fn if_text_input(found: &Found) -> Found {
+    let found = found.clone().map(|element| element.filter(|e| is_text_input(e)));
+    found.boxed_local().shared()
 }
 
-/// `press` or `hold` of a key that acts on whatever has focus.
-fn presses_focused(cmd: &Command) -> bool {
-    match cmd.verb.as_str() {
-        "press" => cmd.keys().any(|k| FOCUS_KEYS.contains(&k)),
-        "hold" => FOCUS_KEYS.contains(&cmd.key()),
-        _ => false,
-    }
-}
-
-/// `press` of keys that move the caret of a text field or change its text.
-/// Elsewhere they walk through a list or a menu.
-fn edits(cmd: &Command, platform: Platform) -> bool {
-    const KEYS: &[&str] = &[
+/// Keys that move the caret of a text field or change its text. Elsewhere they
+/// walk through a list or a menu.
+fn edits(keys: &[Key], platform: Platform) -> bool {
+    const KEYS: &[Key] = &[
         "left",
         "right",
         "up",
@@ -253,33 +215,33 @@ fn edits(cmd: &Command, platform: Platform) -> bool {
         "forwarddelete",
     ];
     // The others switch desktops, snap windows or go back a page.
-    let modifiers: &[&str] = match platform {
+    let modifiers: &[Key] = match platform {
         Platform::Macos => &["shift", "option", "cmd"],
         _ => &["shift", "control"],
     };
-    cmd.keys().all(|key| KEYS.contains(&key) || modifiers.contains(&key))
+    keys.iter().all(|key| KEYS.contains(key) || modifiers.contains(key))
 }
 
 /// Select all, cut, copy, paste or undo. They act where the focus is.
-fn is_edit_menu(cmd: &Command, platform: Platform) -> bool {
+fn is_edit_menu(keys: &[Key], platform: Platform) -> bool {
     let modifier = match platform {
         Platform::Macos => "cmd",
         _ => "control",
     };
-    let mut others = cmd.keys().filter(|&key| key != modifier);
-    let key = others.next().filter(|key| ["a", "x", "c", "v", "z"].contains(key));
-    key.is_some() && others.next().is_none() && cmd.keys().count() == 2
+    matches!(keys, [held, "a" | "x" | "c" | "v" | "z"] if *held == modifier)
 }
 
 /// A line after which keyboard focus may be somewhere else: the client's last
 /// focus report does not count until a newer one arrives.
 pub fn moves_focus(cmd: &Command, platform: Platform) -> bool {
-    match cmd.verb.as_str() {
-        "el_focus" | "el_type" | "el_press" | "click" | "double" | "drag" | "open" | "type" => true,
+    match &cmd.verb {
+        Verb::Click { .. } | Verb::Double(_) | Verb::Drag { .. } | Verb::Use(..) => true,
+        Verb::Open(_) | Verb::Type(_) | Verb::Release(None) => true,
         // Any key but a lone modifier: arrows move through a dialog's buttons,
         // Escape closes a sheet, a letter with Cmd held may open a window.
-        "hold" | "release" => !MODIFIER_KEYS.contains(&cmd.key()),
-        "press" => cmd.keys().any(|k| !MODIFIER_KEYS.contains(&k)) && !is_edit_menu(cmd, platform),
+        Verb::Hold(Hold::Key(key)) | Verb::Release(Some(Hold::Key(key))) => !is_modifier(key),
+        Verb::Hold(Hold::Mouse(_)) | Verb::Release(Some(Hold::Mouse(_))) => true,
+        Verb::Press(keys) => !keys.iter().all(|key| is_modifier(key)) && !is_edit_menu(keys, platform),
         _ => false,
     }
 }
@@ -290,37 +252,50 @@ pub fn moves_focus(cmd: &Command, platform: Platform) -> bool {
 /// the other window forward.
 fn keeps_app(
     cmd: &Command,
-    hit: Option<&Value>,
-    focus: Option<&Value>,
-    held: &BTreeSet<String>,
+    hit: Option<&Element>,
+    focus: Option<&Element>,
+    held: &BTreeSet<Hold>,
     clicks_keep_app: bool,
 ) -> bool {
-    if held.iter().any(|k| CHORD_MODIFIERS.contains(&k.as_str())) {
+    if held.iter().any(|held| makes_chords(held.name())) {
         return false;
     }
-    match cmd.verb.as_str() {
-        "move" | "scroll" => cmd.point().is_none() || hit.is_some(),
-        "wait" | "say" | "note" | "point" | "inspect" | "type" => true,
-        "click" | "double" => clicks_keep_app && hit.is_some_and(is_text_input),
-        "el_focus" | "el_type" | "el_press" => clicks_keep_app && cmd.element().is_some_and(is_text_input),
-        "press" => !cmd.keys().any(|k| CHORD_MODIFIERS.contains(&k)) && focus.is_some_and(is_text_input),
-        _ => false,
+    match &cmd.verb {
+        Verb::Move(_) | Verb::Scroll { .. } => hit.is_some(),
+        Verb::Type(_) => true,
+        Verb::Click { .. } | Verb::Double(_) => clicks_keep_app && hit.is_some_and(is_text_input),
+        Verb::Use(target, _) => clicks_keep_app && is_text_input(&target.element),
+        Verb::Press(keys) => !keys.iter().any(|key| makes_chords(key)) && focus.is_some_and(is_text_input),
+        _ => matches!(cmd.effect(), Effect::Shows | Effect::None),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use freefall_lines::Area;
+
     use super::*;
-    use crate::testing::{line, line_in, table};
-    use serde_json::json;
+    use crate::testing::{element, line, line_in, listed};
 
     /// A field and a button inside a group: the smaller one wins.
-    fn form() -> ElementTable {
-        table(json!([
-            {"n": 1, "role": "AXTextField", "title": "To", "x": 0, "y": 0, "w": 100, "h": 20},
-            {"n": 2, "role": "AXButton", "title": "Send", "x": 0, "y": 50, "w": 40, "h": 20},
-            {"n": 3, "role": "AXGroup", "title": "Form", "x": 0, "y": 0, "w": 500, "h": 500},
-        ]))
+    fn form() -> Elements {
+        let at = |role, title, y, w, h| Element {
+            area: Area { x: 0, y, w, h },
+            ..element(role, title)
+        };
+        listed([
+            at("AXTextField", "To", 0, 100, 20),
+            at("AXButton", "Send", 50, 40, 20),
+            at("AXGroup", "Form", 0, 500, 500),
+        ])
+    }
+
+    /// The app says that this has the focus.
+    fn focus_on(role: &str, title: &str) -> Report {
+        Report {
+            focus: Some(element(role, title).into()),
+            ..Report::default()
+        }
     }
 
     fn forecast() -> Forecast {
@@ -333,12 +308,12 @@ mod tests {
     }
 
     fn names(planned: &Planned) -> Vec<String> {
-        let name = |el: &Value| el["title"].as_str().unwrap_or("?").to_owned();
-        landing(planned).targets.iter().map(name).collect()
+        let targets = landing(planned).targets;
+        targets.iter().map(|element| element.title.clone()).collect()
     }
 
     /// The app sees nothing there either.
-    fn nothing(_: Point) -> LocalBoxFuture<'static, Option<Value>> {
+    fn nothing(_: Point) -> LocalBoxFuture<'static, Option<Arc<Element>>> {
         ready(None).boxed_local()
     }
 
@@ -374,14 +349,14 @@ mod tests {
 
     /// Plan the lines while the app says `there` is everywhere: the places it
     /// was asked about, and the targets of the last line.
-    fn asking(lines: &[&str], table: Option<&ElementTable>, there: &Value) -> (Vec<Point>, Vec<String>) {
+    fn asking(lines: &[&str], elements: Option<&Elements>, there: &Element) -> (Vec<Point>, Vec<String>) {
         let mut asked = vec![];
         let mut forecast = forecast();
         let mut planned = Planned::default();
         for text in lines {
-            planned = forecast.plan(&line(text), table, &Report::default(), |at| {
+            planned = forecast.plan(&line(text), elements, &Report::default(), |at| {
                 asked.push(at);
-                ready(Some(there.clone())).boxed_local()
+                ready(Some(there.clone().into())).boxed_local()
             });
         }
         (asked, names(&planned))
@@ -390,8 +365,8 @@ mod tests {
     #[test]
     fn the_app_is_asked_what_a_line_presses_that_is_in_no_table() {
         let form = form();
-        let button = json!({"role": "AXButton", "title": "Reply"});
-        for (lines, table, at, targets) in [
+        let button = element("AXButton", "Reply");
+        for (lines, elements, at, targets) in [
             (&["click 900 700"][..], Some(&form), Some((900, 700)), &["Reply"][..]),
             (&["drag 10 55 900 700"], Some(&form), Some((900, 700)), &["Reply"]),
             (
@@ -405,7 +380,7 @@ mod tests {
             (&["move 900 700"], Some(&form), None, &[]),
             (&["press return"], Some(&form), None, &[]),
         ] {
-            let (asked, names) = asking(lines, table, &button);
+            let (asked, names) = asking(lines, elements, &button);
             assert_eq!(asked, Vec::from_iter(at), "{lines:?}");
             assert_eq!(names, targets, "{lines:?}");
         }
@@ -413,7 +388,7 @@ mod tests {
 
     #[test]
     fn a_text_field_that_only_the_app_knows_keeps_the_focus_of_a_click() {
-        let field = json!({"role": "AXTextArea", "title": "Write a reply"});
+        let field = element("AXTextArea", "Write a reply");
         for after in [
             &["type \"a b\""][..],
             &["type \"ab\""],
@@ -423,7 +398,7 @@ mod tests {
             let lines = [&["click 900 700"], after].concat();
             assert_eq!(asking(&lines, None, &field).1, ["Write a reply"], "{lines:?}");
             // What a button opens may take it.
-            let button = json!({"role": "AXButton", "title": "Reply"});
+            let button = element("AXButton", "Reply");
             assert!(asking(&lines, None, &button).1.is_empty(), "{lines:?}");
         }
         assert!(
@@ -437,10 +412,7 @@ mod tests {
     fn editing_leaves_the_focus_in_its_field() {
         let after = |keys: &str, role: &str, platform| {
             let mut forecast = Forecast::new(platform);
-            let reported = Report {
-                focus: Some(json!({"role": role, "title": "To"})),
-                ..Report::default()
-            };
+            let reported = focus_on(role, "To");
             forecast.plan(&line(&format!("press {keys}")), None, &reported, nothing);
             names(&forecast.plan(&line("type \"a b\""), None, &reported, nothing))
         };
@@ -476,16 +448,16 @@ mod tests {
 
     #[test]
     fn letters_press_no_button() {
-        let reported = |role: &str| Report {
-            focus: Some(json!({"role": role, "title": "Delete"})),
-            ..Report::default()
-        };
         for (line, role, targets) in [
             ("type \"ab\"", "AXButton", &[][..]),
             ("type \"ab\"", "AXTextField", &["Delete"]),
             ("type \"a b\"", "AXButton", &["Delete"]),
         ] {
-            assert_eq!(last_targets(&[line], &reported(role)), targets, "{line} on {role}");
+            assert_eq!(
+                last_targets(&[line], &focus_on(role, "Delete")),
+                targets,
+                "{line} on {role}"
+            );
         }
     }
 
@@ -512,10 +484,7 @@ mod tests {
 
     #[test]
     fn the_clients_report_counts_until_a_line_moves_focus() {
-        let reported = Report {
-            focus: Some(json!({"role": "AXButton", "title": "Delete"})),
-            ..Report::default()
-        };
+        let reported = focus_on("AXButton", "Delete");
         assert_eq!(last_targets(&["press return"], &reported), ["Delete"]);
         assert_eq!(
             last_targets(&["press tab", "press return"], &reported),
@@ -545,7 +514,8 @@ mod tests {
         let mut forecast = forecast();
         let mut held = |text: &str| {
             let planned = forecast.plan(&line(text), None, &Report::default(), nothing);
-            landing(&planned).held.into_iter().collect::<Vec<_>>().join("+")
+            let held = landing(&planned).held;
+            held.into_iter().map(Hold::name).collect::<Vec<_>>().join("+")
         };
         assert_eq!(held("hold cmd"), "");
         assert_eq!(held("hold shift"), "cmd");
@@ -588,7 +558,9 @@ mod tests {
             (&["click 10 55"], true, false),
             (&["click 10 10", "press return"], true, true),
             (&["press return"], true, false),
+            (&["point 900 700", "circle 9 9 5", "say \"Here.\""], true, true),
             (&["click 10 10", "press cmd+w"], true, false),
+            (&["click 10 10", "press rightcmd+tab"], true, false),
             (&["hold cmd", "type \"w\""], true, false),
             (&["open \"Mail\""], true, false),
         ] {

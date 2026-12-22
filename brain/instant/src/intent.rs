@@ -4,8 +4,8 @@ use std::error::Error;
 use std::fmt;
 
 use freefall_kernel::Frame;
-use freefall_lines::commands::{MAX_OPEN_CHARS, quote};
 use freefall_lines::links::link_error;
+use freefall_lines::{MAX_OPENED, Point, quote};
 use freefall_text::text::{len, prefix};
 
 /// The share of a frame that a page scrolls by. Some of the last one stays.
@@ -37,7 +37,7 @@ impl Intent {
     /// The line that does it on this frame. `pointer`: the pixel of the frame
     /// that the user points at, when it is known. A click needs it. Without
     /// it, a scroll lands in the middle.
-    pub fn line(&self, frame: &Frame, pointer: Option<(i64, i64)>) -> Result<String, InstantError> {
+    pub fn line(&self, frame: &Frame, pointer: Option<Point>) -> Result<String, InstantError> {
         let (width, height) = (i64::from(frame.width), i64::from(frame.height));
         let pointer = pointer.filter(|(x, y)| (0..width).contains(x) && (0..height).contains(y));
         let scroll = |dx: i64, dy: i64| {
@@ -51,7 +51,7 @@ impl Intent {
         Ok(match self {
             Intent::Open(name) => match link_error(name) {
                 Some(why) => return Err(InstantError::Address(why)),
-                None if len(name) > MAX_OPEN_CHARS => return Err(InstantError::LongAddress),
+                None if len(name) > MAX_OPENED => return Err(InstantError::LongAddress),
                 None => format!("open {}", quote(name)),
             },
             Intent::Type(text) => format!("type {}", quote(text)),
@@ -81,7 +81,7 @@ impl fmt::Display for InstantError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             InstantError::Address(why) => f.write_str(why),
-            InstantError::LongAddress => write!(f, "open address exceeds {MAX_OPEN_CHARS} characters"),
+            InstantError::LongAddress => write!(f, "open address exceeds {MAX_OPENED} characters"),
             InstantError::NoPointer => f.write_str(
                 "Point at what to click, then hold the talk keys and say “click”: the pointer is not over the screen \
                  Freefall sees.",

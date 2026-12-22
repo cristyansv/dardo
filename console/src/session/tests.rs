@@ -4,7 +4,7 @@ use std::rc::Rc;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::backend::{AxAction, Capture, Frame, Input};
+use crate::backend::{Capture, Deed, Frame, Input};
 use crate::fakes::{self, FakeCapture, FakeHandles};
 use crate::plan::{Button, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, TargetBinding, WindowInfo};
@@ -420,7 +420,7 @@ fn the_keys_have_the_names_of_the_system() {
         let mut world = with(Mode::Drive, None, platform, |_| {}).at_work();
         assert_eq!(world.does(&["press delete"]), ["ok"]);
         match &world.posted()[0] {
-            PlannedEvent::KeyDown { key } => key.clone(),
+            PlannedEvent::KeyDown { key } => *key,
             other => panic!("{other:?}"),
         }
     };
@@ -435,10 +435,7 @@ fn elements_are_used_without_the_pointer() {
     let mut world = world.at_work();
     assert_eq!(world.use_element("press #1", 1), "ok");
     assert_eq!(world.use_element("type #2 \"Ada\"", 2), "ok");
-    let acted = [
-        ("Save".into(), AxAction::Press),
-        ("Name".into(), AxAction::Insert("Ada".into())),
-    ];
+    let acted = [("Save".into(), Deed::Press), ("Name".into(), Deed::Type("Ada".into()))];
     assert_eq!(world.fakes.acted.take(), acted);
     assert_eq!(world.client.words(), ["press #1 (Save)", "type #2 \"Ada\" (Name)"]);
     assert!(world.posted().is_empty());

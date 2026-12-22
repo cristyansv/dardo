@@ -118,7 +118,7 @@ mod tests {
 
     #[test]
     fn every_key_a_line_can_name_is_on_the_keyboard_but_the_one_of_a_mac() {
-        let missing: Vec<_> = freefall_lines::keys::KEY_NAMES
+        let missing: Vec<_> = freefall_lines::keys::KEYS
             .iter()
             .filter(|name| keysym(name).is_err())
             .collect();

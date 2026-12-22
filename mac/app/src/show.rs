@@ -160,7 +160,7 @@ async fn follow(watch: Watch, desk: Arc<dyn Desk>) -> Seen {
 #[cfg(test)]
 mod tests {
     use freefall_kernel::job::unless;
-    use freefall_lines::{Command, Parsed, parse_line};
+    use freefall_lines::testing::line;
     use freefall_protocol::brain::{DrawBy, DrawKind};
     use freefall_system::Mapping;
     use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -191,7 +191,7 @@ mod tests {
         }
 
         /// For whoever waits until it is there.
-        fn draw(&mut self, line: &str) -> oneshot::Receiver<Result<(), Refusal>> {
+        fn draw(&mut self, text: &str) -> oneshot::Receiver<Result<(), Refusal>> {
             let (done, drawn) = oneshot::channel();
             let picture = Mapping {
                 width: 200,
@@ -203,7 +203,7 @@ mod tests {
                 picture: Some(picture),
                 element: None,
             };
-            let line = command(line);
+            let line = line(text);
             self.show.draw(Showing { line, on, done }, None);
             drawn
         }
@@ -216,13 +216,6 @@ mod tests {
                 }
             };
             soon(async { unless(drawn, goes_on).await.unwrap_err() }).await.unwrap()
-        }
-    }
-
-    fn command(line: &str) -> Command {
-        match parse_line(line, Some(200), Some(100), 0, None, false) {
-            Some(Parsed::Command(command)) => command,
-            _ => panic!("not a line: {line}"),
         }
     }
 

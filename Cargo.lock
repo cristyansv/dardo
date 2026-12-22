@@ -804,6 +804,7 @@ dependencies = [
  "fancy-regex",
  "freefall-kernel",
  "freefall-lines",
+ "freefall-protocol",
  "freefall-text",
  "futures-util",
  "regex",
@@ -879,8 +880,9 @@ dependencies = [
 name = "freefall-lines"
 version = "0.3.0"
 dependencies = [
+ "freefall-lines",
+ "freefall-protocol",
  "freefall-text",
- "serde_json",
 ]
 
 [[package]]
@@ -986,7 +988,6 @@ dependencies = [
  "freefall-text",
  "futures-util",
  "serde_json",
- "sha2",
  "tokio",
 ]
 

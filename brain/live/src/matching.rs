@@ -4,7 +4,7 @@
 use std::cmp::Reverse;
 use std::collections::HashSet;
 
-use freefall_protocol::brain::AxElement;
+use freefall_lines::Element;
 use freefall_text::unicode::without_marks;
 
 /// Below this share of its words a name is not what the user means.
@@ -113,8 +113,8 @@ impl Wanted {
     }
 
     /// How well an element fits, 0 to 1.
-    fn score(&self, element: &AxElement) -> f64 {
-        if element.w <= 0 || element.h <= 0 {
+    fn score(&self, element: &Element) -> f64 {
+        if element.area.w <= 0 || element.area.h <= 0 {
             return 0.0;
         }
         let role = element.role.as_str();
@@ -135,7 +135,7 @@ impl Wanted {
     }
 
     /// The share of the words that the element's names have.
-    fn share_named_by(&self, element: &AxElement) -> f64 {
+    fn share_named_by(&self, element: &Element) -> f64 {
         if self.words.is_empty() {
             return if self.roles.is_empty() { 0.0 } else { 0.6 };
         }
@@ -151,7 +151,7 @@ impl Wanted {
 }
 
 /// The element `target` means. `None`: no name comes close enough.
-pub fn best<'a>(target: &str, elements: &'a [AxElement]) -> Option<&'a AxElement> {
+pub fn best<'a>(target: &str, elements: &'a [Element]) -> Option<&'a Element> {
     let wanted = Wanted::read(target);
     let scored = || elements.iter().map(|e| (wanted.score(e), e));
     let top = scored().map(|(score, _)| score).fold(0.0, f64::max);
@@ -164,7 +164,7 @@ pub fn best<'a>(target: &str, elements: &'a [AxElement]) -> Option<&'a AxElement
         None => scored()
             .filter(|(score, _)| *score == top)
             .map(|(_, e)| e)
-            .min_by_key(|e| (e.layer.is_none(), e.y)),
+            .min_by_key(|e| (e.layer.is_empty(), e.area.y)),
         Some(place) => nth(
             place,
             scored().filter(|(score, _)| *score >= top - SAME_LIST).map(|(_, e)| e),
@@ -174,8 +174,8 @@ pub fn best<'a>(target: &str, elements: &'a [AxElement]) -> Option<&'a AxElement
 
 /// One of the rows of a list, in reading order. The heading above it may have
 /// the same words, so only the most common role counts.
-fn nth<'a>(place: Place, rows: impl Iterator<Item = &'a AxElement>) -> Option<&'a AxElement> {
-    let mut rows: Vec<&AxElement> = rows.collect();
+fn nth<'a>(place: Place, rows: impl Iterator<Item = &'a Element>) -> Option<&'a Element> {
+    let mut rows: Vec<&Element> = rows.collect();
     let count = |role: &str| rows.iter().filter(|e| e.role == role).count();
     let role = rows
         .iter()
@@ -190,27 +190,23 @@ fn nth<'a>(place: Place, rows: impl Iterator<Item = &'a AxElement>) -> Option<&'
 }
 
 /// Top to bottom, then left to right: a few pixels up or down are one row.
-pub fn reading_order(element: &AxElement) -> (i64, i64) {
-    ((element.y + 4).div_euclid(8), element.x)
+pub fn reading_order(element: &Element) -> (i64, i64) {
+    (element.area.y.saturating_add(4).div_euclid(8), element.area.x)
 }
 
 fn is_control(role: &str) -> bool {
     [TEXT, BUTTON, OTHER].iter().any(|roles| roles.contains(&role))
 }
 
-fn names(element: &AxElement) -> impl Iterator<Item = &str> {
-    let AxElement {
-        title,
-        label,
-        placeholder,
-        id,
-        value,
-        ..
-    } = element;
-    [title, label, placeholder, id, value]
-        .into_iter()
-        .flatten()
-        .map(String::as_str)
+fn names(element: &Element) -> impl Iterator<Item = &str> {
+    let names = [
+        &element.title,
+        &element.label,
+        &element.placeholder,
+        &element.id,
+        &element.value,
+    ];
+    names.into_iter().map(String::as_str)
 }
 
 /// Small letters without accents, and without the s of a plural.
@@ -230,13 +226,15 @@ fn words(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use freefall_protocol::brain::AxElement;
     use serde_json::{Value, json};
 
-    fn screen(elements: Value) -> Vec<AxElement> {
-        serde_json::from_value(elements).unwrap()
+    fn screen(elements: Value) -> Vec<Element> {
+        let told: Vec<AxElement> = serde_json::from_value(elements).unwrap();
+        told.into_iter().filter_map(Element::read).collect()
     }
 
-    fn results() -> Vec<AxElement> {
+    fn results() -> Vec<Element> {
         screen(json!([
             {"role": "AXStaticText", "value": "Fixture", "x": 907, "y": 526, "w": 54, "h": 20},
             {"role": "AXTextField", "placeholder": "Search", "id": "search-field", "x": 907, "y": 558, "w": 259, "h": 20},
@@ -248,8 +246,8 @@ mod tests {
         ]))
     }
 
-    fn found<'a>(target: &str, elements: &'a [AxElement]) -> Option<&'a str> {
-        best(target, elements).and_then(|e| e.id.as_deref())
+    fn found<'a>(target: &str, elements: &'a [Element]) -> Option<&'a str> {
+        best(target, elements).map(|e| e.id.as_str())
     }
 
     #[test]

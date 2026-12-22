@@ -2,7 +2,7 @@
 //! act on its elements without the pointer (Action, Component.GrabFocus,
 //! EditableText). Generic over the D-Bus seam so it is tested on any OS.
 
-use freefall_console::backend::{Accessibility, AxAction};
+use freefall_console::backend::{Accessibility, Deed};
 use freefall_console::plan::Mapping;
 use freefall_console::privacy::{AxNode, ProcessProbe, TargetBinding};
 use freefall_protocol::brain::AxElement;
@@ -36,7 +36,7 @@ impl<S: Source> Accessibility for AtspiAx<S> {
         Ok(roots)
     }
 
-    fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<(), String> {
+    fn act(&mut self, target: TargetBinding, element: &AxElement, deed: &Deed) -> Result<(), String> {
         if self.last_target != Some(target) || self.probe.start_time(target.pid) != Some(target.start_time) {
             return Err("stale_target".into());
         }
@@ -51,10 +51,10 @@ impl<S: Source> Accessibility for AtspiAx<S> {
         .ok_or("stale_target")?
         .obj
         .clone();
-        match action {
-            AxAction::Press => self.src.do_action(&found, &PRESS_ACTIONS),
-            AxAction::Focus => self.src.grab_focus(&found),
-            AxAction::Insert(text) => self.src.insert_text(&found, text),
+        match deed {
+            Deed::Press => self.src.do_action(&found, &PRESS_ACTIONS),
+            Deed::Focus => self.src.grab_focus(&found),
+            Deed::Type(text) => self.src.insert_text(&found, text),
         }
     }
 }
@@ -82,9 +82,9 @@ mod tests {
             .find(|e| e.title.as_deref() == Some("Name"))
             .unwrap()
             .clone();
-        assert_eq!(ax.act(target, &go, &AxAction::Press), Ok(()));
-        assert_eq!(ax.act(target, &name, &AxAction::Focus), Ok(()));
-        assert_eq!(ax.act(target, &name, &AxAction::Insert("hi".into())), Ok(()));
+        assert_eq!(ax.act(target, &go, &Deed::Press), Ok(()));
+        assert_eq!(ax.act(target, &name, &Deed::Focus), Ok(()));
+        assert_eq!(ax.act(target, &name, &Deed::Type("hi".into())), Ok(()));
         assert_eq!(
             ax.src.acted,
             vec![
@@ -95,9 +95,9 @@ mod tests {
         );
         let mut moved = go.clone();
         moved.x += 5;
-        assert_eq!(ax.act(target, &moved, &AxAction::Press), Err("stale_target".into()));
+        assert_eq!(ax.act(target, &moved, &Deed::Press), Err("stale_target".into()));
         let other = TargetBinding { pid: 20, start_time: 9 };
-        assert_eq!(ax.act(other, &go, &AxAction::Press), Err("stale_target".into()));
+        assert_eq!(ax.act(other, &go, &Deed::Press), Err("stale_target".into()));
         // A password field is never in the table, so it can not be typed into.
         let pw = AxElement {
             role: "field".into(),
@@ -108,9 +108,6 @@ mod tests {
             h: 24,
             ..Default::default()
         };
-        assert_eq!(
-            ax.act(target, &pw, &AxAction::Insert("x".into())),
-            Err("stale_target".into())
-        );
+        assert_eq!(ax.act(target, &pw, &Deed::Type("x".into())), Err("stale_target".into()));
     }
 }

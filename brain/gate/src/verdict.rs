@@ -1,6 +1,8 @@
 //! What the gate says about one line.
 
-use serde_json::Value;
+use std::sync::Arc;
+
+use freefall_lines::Element;
 
 use crate::question;
 
@@ -38,7 +40,7 @@ pub struct Verdict {
     pub fast: bool,
     /// The element the line acts on, if anybody knows, and of two the one
     /// that made it ask.
-    pub target: Option<Value>,
+    pub target: Option<Arc<Element>>,
 }
 
 impl Verdict {
@@ -68,7 +70,7 @@ impl Verdict {
 
     /// The app's name for what the line acts on, in quotes: `"Send"`.
     pub fn on(&self) -> Option<String> {
-        self.target.as_ref().map(question::name)
+        self.target.as_deref().map(question::name)
     }
 
     /// `other` when it is stricter, with what judged this one.

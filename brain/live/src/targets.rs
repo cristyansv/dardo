@@ -4,8 +4,7 @@ use std::cell::RefCell;
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use freefall_lines::commands::POINTER;
-use freefall_lines::{Command, Parsed, parse_line, verb_of};
+use freefall_lines::{Grammar, Point, Verb, verb_of};
 use regex::{Captures, Regex};
 
 use crate::finder::{Finder, Found};
@@ -88,17 +87,15 @@ impl Targets {
 
     /// The line sends the pointer where nothing was found.
     fn guesses(&self, line: &str) -> bool {
-        let Some(line) = read_line(line).filter(|line| POINTER.contains(&&*line.verb)) else {
-            return false;
+        let found = self.found.borrow();
+        let is_known = |(x, y): &Point| {
+            let is_close = |found: &Found| found.at.0.abs_diff(*x) <= CLOSE && found.at.1.abs_diff(*y) <= CLOSE;
+            found.iter().any(is_close)
         };
-        let known = |(x, y): (i64, i64)| {
-            let is_close = |found: &Found| found.at.0.abs_diff(x) <= CLOSE && found.at.1.abs_diff(y) <= CLOSE;
-            self.found.borrow().iter().any(is_close)
-        };
-        ends(&line).any(|at| !known(at))
+        !ends(line).iter().all(is_known)
     }
 
-    async fn place(&self, target: &Captures<'_>) -> Result<(i64, i64), String> {
+    async fn place(&self, target: &Captures<'_>) -> Result<Point, String> {
         if let Some(number) = target.get(3) {
             let found = self.found.borrow();
             let known = number
@@ -123,15 +120,15 @@ impl Targets {
     }
 }
 
-/// Where a line points, from one end to the other.
-pub fn ends(line: &Command) -> impl Iterator<Item = (i64, i64)> + use<> {
-    [line.point(), line.end_point()].into_iter().flatten()
-}
-
-pub fn read_line(line: &str) -> Option<Command> {
-    match parse_line(line, None, None, 0, None, false)? {
-        Parsed::Command(line) => Some(line),
-        Parsed::Rejected(_) => None,
+/// Where a line sends the pointer, when it says so in pixels: once, or the two ends of a drag.
+pub fn ends(line: &str) -> Vec<Point> {
+    let Some(Ok(line)) = Grammar::default().read(line) else {
+        return vec![];
+    };
+    match line.verb {
+        Verb::Click { at, .. } | Verb::Double(at) | Verb::Move(at) | Verb::Scroll { at, .. } => vec![at],
+        Verb::Drag { from, to } => vec![from, to],
+        _ => vec![],
     }
 }
 

@@ -1,7 +1,10 @@
 //! A line as the events an input backend posts, and what they leave held.
 
-use freefall_lines::Command;
-use serde_json::Value;
+use std::iter;
+
+pub use freefall_lines::Button;
+use freefall_lines::keys::Key;
+use freefall_lines::{Command, Hold, Point, Verb};
 
 /// Where the pixels of one picture are on the screens.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -14,7 +17,7 @@ pub struct Mapping {
 
 impl Mapping {
     /// The middle of a pixel.
-    pub fn to_global(&self, (px, py): (i64, i64)) -> (f64, f64) {
+    pub fn to_global(&self, (px, py): Point) -> (f64, f64) {
         let [x, y, w, h] = self.region;
         let [across, down] = self.frame.map(f64::from);
         (x + (px as f64 + 0.5) * w / across, y + (py as f64 + 0.5) * h / down)
@@ -29,29 +32,12 @@ impl Mapping {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Button {
-    Left,
-    Right,
-    Middle,
-}
-
-impl Button {
-    fn of(line: &Command) -> Button {
-        match line.args.get("button").and_then(Value::as_str) {
-            Some("right") => Button::Right,
-            Some("middle") => Button::Middle,
-            _ => Button::Left,
-        }
-    }
-
-    /// As the brain is told of it when it is held or let go of.
-    fn name(self) -> &'static str {
-        match self {
-            Button::Left => "mouse_left",
-            Button::Right => "mouse_right",
-            Button::Middle => "mouse_middle",
-        }
+/// As the brain is told of it when it is held or let go of.
+fn name(button: Button) -> &'static str {
+    match button {
+        Button::Left => "mouse_left",
+        Button::Right => "mouse_right",
+        Button::Middle => "mouse_middle",
     }
 }
 
@@ -72,12 +58,11 @@ pub enum PlannedEvent {
         dx: i64,
         dy: i64,
     },
-    /// By the names of [`freefall_lines::keys`].
     KeyDown {
-        key: String,
+        key: Key,
     },
     KeyUp {
-        key: String,
+        key: Key,
     },
     /// Characters, whatever the keys that type them.
     Unicode {
@@ -108,50 +93,40 @@ fn wheel(pixels: i64) -> i64 {
 /// one its places are of. Nothing for any other line.
 pub fn plan(line: &Command, picture: Option<&Mapping>) -> Result<Vec<PlannedEvent>, &'static str> {
     use PlannedEvent::*;
-    let go = |place: Option<(i64, i64)>| {
-        let (Some(place), Some(picture)) = (place, picture) else {
-            return Err("no_frame_mapping");
-        };
-        let (x, y) = picture.to_global(place);
-        Ok(MouseMove { x, y })
+    let go = |place: Point| {
+        let there = picture.map(|picture| picture.to_global(place));
+        there.map(|(x, y)| MouseMove { x, y }).ok_or("no_frame_mapping")
     };
-    let click = |button, times| -> Result<Vec<PlannedEvent>, &'static str> {
+    let click = |place, button, times| {
         let presses = (0..times).flat_map(|_| [MouseDown { button }, MouseUp { button }]);
-        Ok(std::iter::once(go(line.point())?).chain(presses).collect())
+        go(place).map(|there| iter::once(there).chain(presses).collect())
     };
-    Ok(match line.verb.as_str() {
-        "move" => vec![go(line.point())?],
-        "click" => click(Button::of(line), line.int("count"))?,
-        "double" => click(Button::Left, 2)?,
-        "drag" => vec![
-            go(line.point())?,
+    Ok(match &line.verb {
+        Verb::Move(to) => vec![go(*to)?],
+        Verb::Click { at, button, times } => click(*at, *button, *times)?,
+        Verb::Double(at) => click(*at, Button::Left, 2)?,
+        Verb::Drag { from, to } => vec![
+            go(*from)?,
             MouseDown { button: Button::Left },
-            go(line.end_point())?,
+            go(*to)?,
             MouseUp { button: Button::Left },
         ],
-        "scroll" => vec![
-            go(line.point())?,
+        Verb::Scroll { at, by: (right, down) } => vec![
+            go(*at)?,
             Scroll {
-                dx: wheel(line.int("dx")),
-                dy: wheel(line.int("dy")),
+                dx: wheel(*right),
+                dy: wheel(*down),
             },
         ],
-        "type" => vec![Unicode {
-            text: line.text().into(),
-        }],
-        "press" => {
-            let keys: Vec<String> = line.keys().map(String::from).collect();
-            let up: Vec<_> = keys.iter().rev().map(|key| KeyUp { key: key.clone() }).collect();
-            keys.into_iter().map(|key| KeyDown { key }).chain(up).collect()
+        Verb::Type(text) => vec![Unicode { text: text.clone() }],
+        Verb::Press(keys) => {
+            let down = keys.iter().map(|key| KeyDown { key });
+            down.chain(keys.iter().rev().map(|key| KeyUp { key })).collect()
         }
-        "hold" if line.holds_mouse() => vec![MouseDown {
-            button: Button::of(line),
-        }],
-        "hold" => vec![KeyDown { key: line.key().into() }],
-        "release" if line.key() == "mouse" => vec![MouseUp {
-            button: Button::of(line),
-        }],
-        "release" => vec![KeyUp { key: line.key().into() }],
+        Verb::Hold(Hold::Key(key)) => vec![KeyDown { key }],
+        Verb::Hold(Hold::Mouse(button)) => vec![MouseDown { button: *button }],
+        Verb::Release(Some(Hold::Key(key))) => vec![KeyUp { key }],
+        Verb::Release(Some(Hold::Mouse(button))) => vec![MouseUp { button: *button }],
         _ => vec![],
     })
 }
@@ -163,7 +138,7 @@ pub fn plan(line: &Command, picture: Option<&Mapping>) -> Result<Vec<PlannedEven
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Held {
     /// In the order they went down.
-    keys: Vec<String>,
+    keys: Vec<Key>,
     buttons: Vec<Button>,
     /// Where the last event left the pointer.
     pointer: Option<(f64, f64)>,
@@ -175,7 +150,7 @@ impl Held {
     /// One event went out whole.
     pub fn apply(&mut self, event: &PlannedEvent) {
         match event {
-            PlannedEvent::KeyDown { key } if !self.keys.contains(key) => self.keys.push(key.clone()),
+            PlannedEvent::KeyDown { key } if !self.keys.contains(key) => self.keys.push(key),
             PlannedEvent::KeyUp { key } => self.keys.retain(|held| held != key),
             PlannedEvent::MouseMove { x, y } => self.pointer = Some((*x, *y)),
             PlannedEvent::MouseDown { button } if !self.buttons.contains(button) => {
@@ -198,14 +173,14 @@ impl Held {
         self.keys.is_empty() && self.buttons.is_empty()
     }
 
-    pub fn keys(&self) -> &[String] {
+    pub fn keys(&self) -> &[Key] {
         &self.keys
     }
 
     /// As the brain is told of it.
     pub fn names(&self) -> Vec<String> {
-        let buttons = self.buttons.iter().map(|button| button.name().into());
-        self.keys.iter().cloned().chain(buttons).collect()
+        let buttons = self.buttons.iter().map(|button| name(*button));
+        self.keys.iter().copied().chain(buttons).map(String::from).collect()
     }
 
     /// Let go of everything where the pointer is: the end of a drag.
@@ -214,11 +189,7 @@ impl Held {
             .buttons
             .iter()
             .map(|button| PlannedEvent::MouseUp { button: *button });
-        let keys = self
-            .keys
-            .iter()
-            .rev()
-            .map(|key| PlannedEvent::KeyUp { key: key.clone() });
+        let keys = self.keys.iter().rev().map(|key| PlannedEvent::KeyUp { key });
         buttons.chain(keys).collect()
     }
 
@@ -242,21 +213,9 @@ mod tests {
     use std::slice;
 
     use PlannedEvent::*;
-
-    #[test]
-    fn an_area_of_the_screen_is_found_in_a_smaller_picture() {
-        let picture = Mapping {
-            region: [100.0, 100.0, 2560.0, 1600.0],
-            frame: [1280, 800],
-        };
-        assert_eq!(picture.to_picture([300.0, 200.0, 100.0, 40.0]), [100, 50, 50, 20]);
-        assert_eq!(picture.to_picture([90.0, 100.0, 10.0, 3.0]), [-5, 0, 5, 2]);
-        // Its middle is where a click on it goes.
-        assert_eq!(picture.to_global((125, 60)), (351.0, 221.0));
-    }
+    use freefall_lines::testing::line;
 
     use super::*;
-    use crate::testing::command;
 
     /// A display at two pixels to a point, to the right of another.
     const PICTURE: Mapping = Mapping {
@@ -264,8 +223,8 @@ mod tests {
         frame: [1280, 800],
     };
 
-    fn planned(line: &str) -> Vec<PlannedEvent> {
-        plan(&command(line), Some(&PICTURE)).unwrap()
+    fn planned(text: &str) -> Vec<PlannedEvent> {
+        plan(&line(text), Some(&PICTURE)).unwrap()
     }
 
     fn after(lines: &[&str]) -> Held {
@@ -281,12 +240,24 @@ mod tests {
         MouseMove { x, y }
     }
 
-    fn down(key: &str) -> PlannedEvent {
-        KeyDown { key: key.into() }
+    fn down(key: Key) -> PlannedEvent {
+        KeyDown { key }
     }
 
-    fn up(key: &str) -> PlannedEvent {
-        KeyUp { key: key.into() }
+    fn up(key: Key) -> PlannedEvent {
+        KeyUp { key }
+    }
+
+    #[test]
+    fn an_area_of_the_screen_is_found_in_a_smaller_picture() {
+        let picture = Mapping {
+            region: [100.0, 100.0, 2560.0, 1600.0],
+            frame: [1280, 800],
+        };
+        assert_eq!(picture.to_picture([300.0, 200.0, 100.0, 40.0]), [100, 50, 50, 20]);
+        assert_eq!(picture.to_picture([90.0, 100.0, 10.0, 3.0]), [-5, 0, 5, 2]);
+        // Its middle is where a click on it goes.
+        assert_eq!(picture.to_global((125, 60)), (351.0, 221.0));
     }
 
     #[test]
@@ -325,8 +296,8 @@ mod tests {
 
     #[test]
     fn only_a_place_needs_its_picture() {
-        assert_eq!(plan(&command("click 1 1"), None), Err("no_frame_mapping"));
-        assert_eq!(plan(&command("press a"), None), Ok(vec![down("a"), up("a")]));
+        assert_eq!(plan(&line("click 1 1"), None), Err("no_frame_mapping"));
+        assert_eq!(plan(&line("press a"), None), Ok(vec![down("a"), up("a")]));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 use freefall_instant::{Scrolled, Situation, recognize};
 use freefall_kernel::{Frame, Platform};
-use freefall_lines::{Parsed, parse_line};
+use freefall_lines::{Grammar, Scale};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -49,9 +49,13 @@ impl Fixture {
                 return Some(Answer::Refused { error });
             }
         };
-        let size = [width, height].map(|side| Some((*side).into()));
-        let read = parse_line(&line, size[0], size[1], 0, None, platform == Platform::Windows);
-        assert!(matches!(read, Some(Parsed::Command(_))), "{text:?}: {line} {read:?}");
+        let grammar = Grammar {
+            scale: Scale::Pixels((*width).into(), (*height).into()),
+            windows: platform == Platform::Windows,
+            ..Grammar::default()
+        };
+        let read = grammar.read(&line);
+        assert!(matches!(read, Some(Ok(_))), "{text:?}: {line} {read:?}");
         Some(Answer::Line(line))
     }
 }

@@ -1,15 +1,14 @@
 //! The port for the client: it runs the lines and says what it sees.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use freefall_kernel::Frame;
-use freefall_lines::Command;
+use freefall_lines::{Command, Element, Point};
 use freefall_picture::Picture;
 use futures_util::future::LocalBoxFuture;
-use serde_json::Value;
 
 use crate::clocks::Marks;
-use crate::forecast::Point;
 use crate::reaction::Posted;
 
 /// What the client last said about itself.
@@ -21,7 +20,7 @@ pub struct Report {
     /// last line ran.
     pub front_bundle: Option<String>,
     /// The element with keyboard focus, if no line moved focus since.
-    pub focus: Option<Value>,
+    pub focus: Option<Arc<Element>>,
     /// Keys go to one app whatever a click hits.
     pub clicks_keep_app: bool,
     /// The keys and buttons that are down.
@@ -59,7 +58,7 @@ pub trait Hands {
     fn begin(&self, cmd: &Command, frame: &Frame) -> LineId;
 
     /// What a click there would press, when the client can tell.
-    fn under(&self, at: Point, frame: &Frame) -> LocalBoxFuture<'static, Option<Value>>;
+    fn under(&self, at: Point, frame: &Frame) -> LocalBoxFuture<'static, Option<Arc<Element>>>;
 
     /// Post a line and wait until the client ran it. It is posted before the
     /// first `await`, so nothing can come between the last check and it.

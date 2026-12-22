@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use freefall_gate::Keyboard;
 use freefall_instant::Scrolled;
+use freefall_lines::Element;
 use freefall_planner::LineId;
-use freefall_protocol::brain::{AxElement, AxResult, CommandResult, CommandResults, ConfirmReply};
+use freefall_protocol::brain::{AxResult, CommandResult, CommandResults, ConfirmReply};
 use freefall_protocol::{AxPlace, AxQuery, Commands, ConfirmRequest, Label, WireCommand, ev};
 
 use super::reported::{Reported, name};
@@ -34,7 +35,7 @@ pub struct Client {
     questions: Cell<u64>,
     results: Waiting<CommandResult>,
     confirms: Waiting<bool>,
-    lists: Waiting<Vec<AxElement>>,
+    lists: Waiting<Vec<Element>>,
 }
 
 impl Client {
@@ -69,7 +70,8 @@ impl Client {
     }
 
     pub fn listed(&self, result: AxResult) {
-        self.lists.answer(&result.query_id, result.elements);
+        let elements = result.elements.into_iter().filter_map(Element::read).collect();
+        self.lists.answer(&result.query_id, elements);
     }
 
     pub fn begin_line(&self) -> LineId {
@@ -113,16 +115,16 @@ impl Client {
     }
 
     /// What accessibility lists now, in frame pixels. `None`: no answer.
-    pub async fn elements(&self) -> Option<Vec<AxElement>> {
+    pub async fn elements(&self) -> Option<Vec<Element>> {
         self.list(None, LISTS_WITHIN).await
     }
 
     /// What a click there would press, of an app that can `ax.at`.
-    pub async fn under(&self, at: AxPlace) -> Option<AxElement> {
+    pub async fn under(&self, at: AxPlace) -> Option<Element> {
         self.list(Some(at), TELLS_WITHIN).await?.pop()
     }
 
-    async fn list(&self, at: Option<AxPlace>, limit: Duration) -> Option<Vec<AxElement>> {
+    async fn list(&self, at: Option<AxPlace>, limit: Duration) -> Option<Vec<Element>> {
         let id = self.question("ax");
         let answer = self.lists.listen(&id);
         self.wire.tell(ev::AX_QUERY, &AxQuery { query_id: id, at });

@@ -1,7 +1,7 @@
 //! What Live needs from the session it runs in.
 
+use freefall_lines::{Element, Point};
 use freefall_planner::Ended;
-use freefall_protocol::brain::AxElement;
 use futures_util::future::LocalBoxFuture;
 use serde_json::Value;
 
@@ -15,7 +15,7 @@ pub enum News {
     /// A few words from the model.
     Says(String),
     /// The model found something here.
-    Found((i64, i64)),
+    Found(Point),
     /// What the model answers, from the start of its reply. It goes on while
     /// it is not complete.
     Answers { words: String, complete: bool },
@@ -35,7 +35,7 @@ pub trait Desk {
 
     /// What accessibility lists now, in frame pixels. `None`: the app cannot
     /// say.
-    fn elements(&self) -> LocalBoxFuture<'_, Option<Vec<AxElement>>>;
+    fn elements(&self) -> LocalBoxFuture<'_, Option<Vec<Element>>>;
 
     /// The one turn to act. Nothing else acts until it is dropped, not even
     /// between two of its lines. `None`: something else is acting.

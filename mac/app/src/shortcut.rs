@@ -6,7 +6,8 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::str::FromStr;
 
-use freefall_lines::keys::{KEY_NAMES, key_code, normalize_key};
+use freefall_hands::keys;
+use freefall_lines::keys::key;
 use serde::{Deserialize, Serialize};
 
 /// In the order macOS shows them.
@@ -40,18 +41,6 @@ pub struct Shortcut {
     pub code: u16,
     pub modifiers: BTreeSet<Modifier>,
 }
-
-/// Keys that no line of the agent presses.
-const MORE_KEYS: [(&str, u16); 8] = [
-    ("f13", 105),
-    ("f14", 107),
-    ("f15", 113),
-    ("f16", 106),
-    ("f17", 64),
-    ("f18", 79),
-    ("f19", 80),
-    ("f20", 90),
-];
 
 /// What macOS and nearly every app do with them.
 const TAKEN: [(&str, &str); 35] = [
@@ -144,15 +133,7 @@ impl Shortcut {
     }
 
     fn key(&self) -> Cow<'static, str> {
-        let mut known = KEY_NAMES
-            .iter()
-            .copied()
-            .filter(|name| key_code(name) == Some(self.code));
-        let more = MORE_KEYS
-            .iter()
-            .find(|(_, code)| *code == self.code)
-            .map(|(name, _)| *name);
-        match known.next().or(more) {
+        match keys::name(self.code) {
             Some(name) => name.into(),
             None => format!("key{}", self.code).into(),
         }
@@ -210,10 +191,11 @@ impl FromStr for Shortcut {
         let mut modifiers = BTreeSet::new();
         let mut codes = vec![];
         for part in text.split('+') {
-            let name = normalize_key(part, false).unwrap_or_else(|| part.to_lowercase());
+            let part = part.to_lowercase();
+            let name = key(&part, false).unwrap_or(&part);
             match Modifier::ALL.into_iter().find(|m| m.names().0 == name) {
                 Some(modifier) => drop(modifiers.insert(modifier)),
-                None => codes.push(code(&name).ok_or_else(unknown)?),
+                None => codes.push(code(name).ok_or_else(unknown)?),
             }
         }
         match codes[..] {
@@ -224,9 +206,8 @@ impl FromStr for Shortcut {
 }
 
 fn code(key: &str) -> Option<u16> {
-    let more = || MORE_KEYS.iter().find(|(name, _)| *name == key).map(|(_, code)| *code);
     let number = || key.strip_prefix("key")?.parse().ok();
-    key_code(key).or_else(more).or_else(number)
+    keys::code(key).or_else(number)
 }
 
 #[cfg(test)]

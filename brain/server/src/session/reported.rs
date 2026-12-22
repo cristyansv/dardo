@@ -1,17 +1,16 @@
 //! What the app last said about the computer, as far as it can still be true.
 
 use std::cell::{Cell, RefCell};
+use std::sync::Arc;
 
-use freefall_lines::elements::clean_text;
+use freefall_lines::Element;
 use freefall_planner::{LineId, Report};
-use freefall_protocol::brain::{AxFocus, ClientState};
+use freefall_protocol::brain::{AxElement, AxFocus, ClientState};
 use freefall_text::text::prefix;
-use serde_json::{Map, Value};
 
 /// A report that arrives sooner than this after a line moved keyboard focus,
 /// in seconds, may have been read before it.
 const FOCUS_LAG: f64 = 1.2;
-const MAX_ROLE: usize = 64;
 const MAX_HINT: usize = 1024;
 
 /// How a line is named on the wire.
@@ -100,23 +99,21 @@ impl Reported {
     }
 }
 
-/// The way the safety gate reads an element. `None`: it has no role.
-fn element(focus: AxFocus) -> Option<Value> {
-    let clean = |text: String| clean_text(Some(&Value::from(text)));
-    let mut element = Map::new();
-    element.insert("role".into(), prefix(&clean(focus.role)?, MAX_ROLE).into());
-    if let Some(title) = clean(focus.title) {
-        element.insert("title".into(), title.into());
-    }
-    if let Some(dialog) = focus.context.and_then(clean) {
-        element.insert("dialog".into(), dialog.into());
-    }
-    Some(element.into())
+/// `None`: it has no role.
+fn element(focus: AxFocus) -> Option<Arc<Element>> {
+    let told = AxElement {
+        role: focus.role,
+        title: Some(focus.title),
+        dialog: focus.context,
+        ..AxElement::default()
+    };
+    Element::read(told).map(Arc::new)
 }
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use freefall_lines::testing::element;
+    use serde_json::{Value, json};
 
     use super::*;
 
@@ -170,10 +167,11 @@ mod tests {
         let reported = Reported::default();
         reported.update(1.3, state(focus_after(None)));
         let report = reported.report(0, true);
-        assert_eq!(
-            report.focus,
-            Some(json!({"role": "AXButton", "title": "OK", "dialog": "Delete?"}))
-        );
+        let button = Element {
+            dialog: "Delete?".into(),
+            ..element("AXButton", "OK")
+        };
+        assert_eq!(report.focus.as_deref(), Some(&button));
         assert_eq!(report.front_app.as_deref(), Some("Notes"));
         assert!(report.clicks_keep_app);
     }

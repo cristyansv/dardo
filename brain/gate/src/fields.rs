@@ -1,12 +1,10 @@
 //! What kind of element a line acts on, from what its app says about it.
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
-use freefall_lines::Command;
-use freefall_lines::commands::element_names;
-use freefall_text::text::{is_format_char, lower, strip};
+use freefall_lines::{Command, Deed, Element, Verb};
+use freefall_text::text::{is_format_char, lower};
 use regex::Regex;
-use serde_json::Value;
 
 use crate::keys::has_line_break;
 use crate::linear::{AFTER, BEFORE, IGNORE_CASE, compile};
@@ -15,7 +13,8 @@ use crate::words::sensitive;
 /// Text inputs as the clients report them: macOS roles, and "field" and
 /// "combobox" from Windows and Linux. A click or a press leaves keyboard focus
 /// in one of these. A "document" is none of them, though Return may send
-/// there too (`return_may_send`).
+/// there too (`return_may_send`), nor is a password field, which the Mac names
+/// by a role of its own and the others never list.
 const TEXT_INPUT_ROLES: &[&str] = &[
     "AXTextField",
     "AXTextArea",
@@ -26,7 +25,14 @@ const TEXT_INPUT_ROLES: &[&str] = &[
 ];
 
 /// Return in one of these can be harmless: a search or an address bar.
-const SINGLE_LINE_ROLES: &[&str] = &["AXTextField", "AXSearchField", "AXComboBox", "field", "combobox"];
+const SINGLE_LINE_ROLES: &[&str] = &[
+    "AXTextField",
+    "AXSecureTextField",
+    "AXSearchField",
+    "AXComboBox",
+    "field",
+    "combobox",
+];
 /// Return in one of these can start a new line.
 const MULTILINE_ROLES: &[&str] = &["AXTextArea", "document"];
 
@@ -86,31 +92,21 @@ static CHAT_OR_TERMINAL: LazyLock<Regex> = LazyLock::new(|| {
     compile(&format!("{BEFORE}(?:{chat}|(?:{terminal}){AFTER})"), IGNORE_CASE)
 });
 
-pub fn is_text_input(el: &Value) -> bool {
-    TEXT_INPUT_ROLES.contains(&role(el))
-}
-
-fn role(el: &Value) -> &str {
-    el.get("role").and_then(Value::as_str).unwrap_or("")
+pub fn is_text_input(element: &Element) -> bool {
+    TEXT_INPUT_ROLES.contains(&element.role.as_str())
 }
 
 /// The line puts the caret into these fields, or writes one plain line there.
 /// That sends, pays and deletes nothing, whatever a field is called ("Write a
 /// reply"), and only one that asks for something personal has to be judged.
-pub(crate) fn only_writes(cmd: &Command, elements: &[Value]) -> bool {
-    let writes = match cmd.verb.as_str() {
-        "click" | "double" | "el_press" | "el_focus" => true,
-        "type" | "el_type" => is_plain_line(cmd.text()),
+pub(crate) fn only_writes(cmd: &Command, elements: &[Arc<Element>]) -> bool {
+    let writes = match &cmd.verb {
+        Verb::Click { .. } | Verb::Double(_) | Verb::Use(_, Deed::Press | Deed::Focus) => true,
+        Verb::Type(text) | Verb::Use(_, Deed::Type(text)) => is_plain_line(text),
         _ => false,
     };
-    let personal = |el: &Value| is_secure(el) || element_names(el).into_iter().any(sensitive);
+    let personal = |element: &Element| element.names().into_iter().any(sensitive);
     writes && !elements.is_empty() && elements.iter().all(|el| is_text_input(el) && !personal(el))
-}
-
-/// It hides what is written.
-pub(crate) fn is_secure(el: &Value) -> bool {
-    let subrole = el.get("subrole");
-    subrole.is_some_and(|s| s.to_string().to_ascii_lowercase().contains("secure"))
 }
 
 /// No line break, no control character (Tab, Escape ...) and no format
@@ -123,33 +119,30 @@ pub(crate) fn is_plain_line(text: &str) -> bool {
 /// search or address field and, in an editor app, the document itself. `app`
 /// is the bundle id of the app the line goes to, when that is known and Return
 /// goes down alone or with Shift.
-pub(crate) fn return_may_send(el: &Value, app: Option<&str>) -> bool {
-    let role = role(el);
+pub(crate) fn return_may_send(element: &Element, app: Option<&str>) -> bool {
+    let role = element.role.as_str();
     if SINGLE_LINE_ROLES.contains(&role) {
-        return role != "AXSearchField" && !is_address_bar(el);
+        return role != "AXSearchField" && !is_address_bar(element);
     }
-    MULTILINE_ROLES.contains(&role) && !app.is_some_and(|app| is_document(el, &lower(app)))
+    MULTILINE_ROLES.contains(&role) && !app.is_some_and(|app| is_document(element, &lower(app)))
 }
 
 /// Return there searches or loads, it does not send.
-fn is_address_bar(el: &Value) -> bool {
-    let id = el.get("id").and_then(Value::as_str).unwrap_or("");
-    ADDRESS_BAR_IDS.contains(&lower(strip(id)).as_str())
-        || element_names(el)
-            .into_iter()
-            .any(|name| ADDRESS_BAR_NAMES.contains(&lower(name).as_str()))
+fn is_address_bar(element: &Element) -> bool {
+    let is_one_of = |names: &[&str], name| names.contains(&lower(name).as_str());
+    let mut names = element.names().into_iter();
+    is_one_of(ADDRESS_BAR_IDS, &element.id) || names.any(|name| is_one_of(ADDRESS_BAR_NAMES, name))
 }
 
 /// A text area where Return starts a new line, in an app known for them. Never
 /// one that reads, itself or around it, like a chat, a prompt or a terminal.
-fn is_document(el: &Value, app: &str) -> bool {
+fn is_document(element: &Element, app: &str) -> bool {
     let code_editor = CODE_EDITOR_APPS.contains(&app);
     if !code_editor && !DOCUMENT_APPS.contains(&app) {
         return false;
     }
-    let names = element_names(el);
-    let around = ["ancestor", "dialog", "layer", "context"];
-    let around = around.iter().filter_map(|k| el.get(k).and_then(Value::as_str));
+    let names = element.names();
+    let around = [&element.ancestor, &element.dialog, &element.layer].map(String::as_str);
     // "terminal_output" is a terminal.
     let sends = |text: &str| CHAT_OR_TERMINAL.is_match(&text.replace('_', " "));
     let is_editor = || !code_editor || names.iter().any(|name| EDITOR_AREA.is_match(name));
@@ -158,15 +151,14 @@ fn is_document(el: &Value, app: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
-    use crate::testing::line;
+    use crate::testing::{element, line};
 
     #[test]
     fn only_plain_words_into_plain_fields_do_nothing_else() {
-        let field = json!({"role": "AXTextArea", "title": "Write a reply"});
-        let button = json!({"role": "AXButton", "title": "Notes"});
+        let field = Arc::new(element("AXTextArea", "Write a reply"));
+        let button = Arc::new(element("AXButton", "Notes"));
+        let password = Arc::new(element("AXSecureTextField", "Reply"));
         for (text, elements, only) in [
             ("click 5 5", vec![&field], true),
             ("double 5 5", vec![&field], true),
@@ -176,82 +168,76 @@ mod tests {
             ("drag 1 1 5 5", vec![&field], false),
             ("click 5 5", vec![], false),
             ("click 5 5", vec![&button], false),
+            ("click 5 5", vec![&password], false),
             ("click 5 5", vec![&field, &button], false),
         ] {
-            let elements: Vec<Value> = elements.into_iter().cloned().collect();
+            let elements: Vec<Arc<Element>> = elements.into_iter().cloned().collect();
             assert_eq!(only_writes(&line(text), &elements), only, "{text} on {elements:?}");
         }
     }
 
     #[test]
     fn return_sends_a_field_that_neither_searches_nor_loads() {
+        let placeholder = Element {
+            placeholder: "Search or enter address".into(),
+            ..element("combobox", "")
+        };
+        let id = Element {
+            id: "WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD".into(),
+            ..element("AXTextField", "")
+        };
         for (el, sends) in [
-            (json!({"role": "AXTextField", "title": "Name"}), true),
-            (json!({"role": "AXSearchField", "title": "Search"}), false),
+            (element("AXTextField", "Name"), true),
+            (element("AXSearchField", "Search"), false),
             // Windows and Linux have no search role, and a label is no proof.
-            (json!({"role": "field", "title": "Search"}), true),
-            (json!({"role": "AXTextField", "title": "Address and search bar"}), false),
-            (
-                json!({"role": "combobox", "placeholder": "Search or enter address"}),
-                false,
-            ),
-            (
-                json!({"role": "AXTextField", "id": " WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD"}),
-                false,
-            ),
-            (json!({"role": "AXTextField", "title": "Email address"}), true),
-            (json!({"role": "AXTextArea"}), true),
-            (json!({"role": "document"}), true),
-            (json!({"role": "AXButton", "title": "Send"}), false),
-            (json!({"title": "no role"}), false),
+            (element("field", "Search"), true),
+            (element("AXTextField", "Address and search bar"), false),
+            (placeholder, false),
+            (id, false),
+            (element("AXTextField", "Email address"), true),
+            (element("AXSecureTextField", "Password"), true),
+            (element("AXTextArea", ""), true),
+            (element("document", ""), true),
+            (element("AXButton", "Send"), false),
         ] {
-            assert_eq!(return_may_send(&el, None), sends, "{el}");
+            assert_eq!(return_may_send(&el, None), sends, "{el:?}");
         }
     }
 
     #[test]
     fn return_starts_a_new_line_in_a_document() {
         let (notes, code) = ("com.apple.Notes", "com.microsoft.VSCode");
+        let area = |title| element("AXTextArea", title);
+        // What is around it counts as much as its own name.
+        let (terminal, message, chat) = (
+            Element {
+                ancestor: "terminal_output".into(),
+                ..area("")
+            },
+            Element {
+                dialog: "New message".into(),
+                ..area("Note")
+            },
+            Element {
+                ancestor: "Copilot chat".into(),
+                ..area("Editor content")
+            },
+        );
         for (app, el, sends) in [
-            (notes, json!({"role": "AXTextArea", "title": "Note"}), false),
-            (notes, json!({"role": "AXTextField", "title": "Title"}), true),
-            (notes, json!({"role": "AXTextArea", "title": "Ask anything"}), true),
-            (
-                notes,
-                json!({"role": "AXTextArea", "ancestor": "terminal_output"}),
-                true,
-            ),
-            (notes, json!({"role": "document", "layer": "Comments"}), true),
-            // What is around it counts as much as its own name.
-            (
-                notes,
-                json!({"role": "AXTextArea", "title": "Note", "dialog": "New message"}),
-                true,
-            ),
-            (
-                code,
-                json!({"role": "AXTextArea", "title": "Editor content", "ancestor": "Copilot chat"}),
-                true,
-            ),
-            (
-                code,
-                json!({"role": "AXTextArea", "title": "Editor content; press Alt+F1"}),
-                false,
-            ),
-            (code, json!({"role": "AXTextArea", "title": "Filter files"}), true),
-            (code, json!({"role": "AXTextArea"}), true),
-            (
-                "com.apple.Notes.beta",
-                json!({"role": "AXTextArea", "title": "Note"}),
-                true,
-            ),
-            (
-                "com.tinyspeck.slackmacgap",
-                json!({"role": "AXTextArea", "title": "Note"}),
-                true,
-            ),
+            (notes, area("Note"), false),
+            (notes, element("document", "Note"), false),
+            (notes, element("AXTextField", "Title"), true),
+            (notes, area("Ask anything"), true),
+            (notes, terminal, true),
+            (notes, message, true),
+            (code, chat, true),
+            (code, area("Editor content; press Alt+F1"), false),
+            (code, area("Filter files"), true),
+            (code, area(""), true),
+            ("com.apple.Notes.beta", area("Note"), true),
+            ("com.tinyspeck.slackmacgap", area("Note"), true),
         ] {
-            assert_eq!(return_may_send(&el, Some(app)), sends, "{app} {el}");
+            assert_eq!(return_may_send(&el, Some(app)), sends, "{app} {el:?}");
         }
     }
 }

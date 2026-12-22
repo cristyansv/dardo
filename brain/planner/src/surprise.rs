@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use freefall_kernel::decider::needs_replan;
 use freefall_kernel::{Decider, Frame};
-use freefall_lines::elements::ElementTable;
+use freefall_lines::ElementTable;
 
 use crate::planner::Planner;
 use crate::runner::Parts;
@@ -109,8 +109,10 @@ impl Planner {
             return false;
         };
         let now = self.parts().elements.wait_for(frame, TABLE).await;
-        let same = |now: &ElementTable| now.table == planned.table || now.elements == planned.elements;
-        now.is_some_and(|now| now.frame_seq >= frame.seq as i64 && same(&now))
+        let planned = &planned.elements;
+        let same =
+            |ElementTable { elements: now, .. }: &ElementTable| now.list == planned.list || now.rows == planned.rows;
+        now.is_some_and(|now| now.frame_seq >= frame.seq && same(&now))
     }
 }
 

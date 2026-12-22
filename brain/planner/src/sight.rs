@@ -5,7 +5,7 @@ use std::rc::Rc;
 use freefall_kernel::Frame;
 use freefall_kernel::job::off_thread;
 use freefall_kernel::ring::FrameRing;
-use freefall_lines::Command;
+use freefall_lines::{self as lines, Command, Verb};
 use freefall_picture::{Area, Picture};
 
 /// For this long after the model saw the screen, a line acts without looking
@@ -22,7 +22,8 @@ const ZOOM_QUALITY: u8 = 80;
 /// Element lines are never stale: the client reads the element again. Nor is
 /// `inspect`, which posts nothing and cuts from the frame the model saw.
 pub async fn changed_under(cmd: &Command, seen: &Rc<Frame>, ring: &FrameRing, now: f64) -> bool {
-    if cmd.refers_to_element() || cmd.verb == "inspect" || now - seen.t <= TRUSTED_S {
+    let looks = cmd.target().is_some() || matches!(cmd.verb, Verb::Inspect(_));
+    if looks || now - seen.t <= TRUSTED_S {
         return false;
     }
     let (Some((x, y)), Some((u, v)), Some(newest)) = (cmd.point(), cmd.end_point(), ring.newest()) else {
@@ -57,17 +58,17 @@ fn area(frame: &Frame, x: i64, y: i64, w: i64, h: i64) -> Option<Area> {
     Area::within(x, y, w, h, frame.width as usize, frame.height as usize)
 }
 
-/// The rectangle a `copy` or an `inspect` names, cut out of the frame.
-pub async fn cut(cmd: &Command, frame: &Frame) -> Option<(Area, Picture)> {
-    let area = area(frame, cmd.int("x"), cmd.int("y"), cmd.int("w"), cmd.int("h"))?;
+/// A part of the frame, for a `copy` or an `inspect`.
+pub async fn cut(lines::Area { x, y, w, h }: lines::Area, frame: &Frame) -> Option<(Area, Picture)> {
+    let area = area(frame, x, y, w, h)?;
     let jpeg = frame.jpeg.clone();
     let picture = off_thread(move || Picture::from_jpeg(&jpeg).ok().map(|p| p.crop(area))).await?;
     Some((area, picture))
 }
 
-/// The rectangle an `inspect` names, enlarged for the model's next turn.
-pub async fn zoom(cmd: &Command, frame: &Frame) -> Option<(Area, Rc<Frame>)> {
-    let (area, picture) = cut(cmd, frame).await?;
+/// The same enlarged, for the model's next turn.
+pub async fn zoom(area: lines::Area, frame: &Frame) -> Option<(Area, Rc<Frame>)> {
+    let (area, picture) = cut(area, frame).await?;
     let t = frame.t;
     let (jpeg, width, height) = off_thread(move || {
         let scale = (ZOOM_SIDE / picture.width.max(picture.height) as f64).min(ZOOM_MOST);
@@ -85,8 +86,7 @@ pub async fn zoom(cmd: &Command, frame: &Frame) -> Option<(Area, Rc<Frame>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{line, line_in, screen, table};
-    use serde_json::json;
+    use crate::testing::{element, line, line_on, screen};
 
     /// A screen with a white square, `seq` and `t` as given.
     fn at(seq: u64, t: f64, square: Option<Area>) -> Rc<Frame> {
@@ -128,8 +128,8 @@ mod tests {
         );
         let ring = FrameRing::new(2);
         ring.push((*newest).clone());
-        let button = table(json!([{"n": 1, "role": "AXButton", "x": 400, "y": 300, "w": 40, "h": 40}]));
-        assert!(!changed_under(&line_in("press #1", &button), &seen, &ring, 6.0).await);
+        let button = line_on("press #1", &element("AXButton", "Send"));
+        assert!(!changed_under(&button, &seen, &ring, 6.0).await);
     }
 
     #[tokio::test]
@@ -142,11 +142,17 @@ mod tests {
     #[tokio::test]
     async fn a_zoom_shows_the_area_bigger() {
         let frame = at(1, 0.0, SQUARE);
-        let (area, zoom) = zoom(&line("inspect 400 300 40 40"), &frame).await.unwrap();
+        let square = lines::Area {
+            x: 400,
+            y: 300,
+            w: 40,
+            h: 40,
+        };
+        let (area, zoom) = zoom(square, &frame).await.unwrap();
         assert_eq!((area.left, area.bottom, zoom.width, zoom.height), (400, 340, 160, 160));
         let picture = Picture::from_jpeg(&zoom.jpeg).unwrap();
         assert!(picture.rgb.iter().all(|v| *v > 200));
-        let (_, cut) = cut(&line("copy 380 300 40 40"), &frame).await.unwrap();
+        let (_, cut) = cut(square, &frame).await.unwrap();
         assert_eq!((cut.width, cut.height), (40, 40));
     }
 }

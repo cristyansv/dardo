@@ -8,26 +8,15 @@ use freefall::Settings;
 use freefall_kernel::Config;
 use freefall_kernel::config::Env;
 use freefall_kernel::connection::{Connection, Message};
-use freefall_lines::{Command, Parsed, parse_line};
 use freefall_protocol::Label;
 use freefall_protocol::media::decode;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use crate::args::Args;
-use crate::fakes::FAKE_SIZE;
 use crate::link::Link;
 use crate::runner::{System, run};
 use crate::terminal::Terminal;
-
-/// A line as it is read for a picture of the fake screen.
-pub fn command(line: &str) -> Command {
-    let [width, height] = FAKE_SIZE.map(|side| Some(i64::from(side)));
-    match parse_line(line, width, height, 0, None, false) {
-        Some(Parsed::Command(line)) => line,
-        other => panic!("{line}: {other:?}"),
-    }
-}
 
 /// The environment of somebody without any settings, whose files are in
 /// `home`.

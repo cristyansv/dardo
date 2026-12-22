@@ -1,17 +1,28 @@
-//! Freefall's command lines in Rust (Rust brain phase 2a).
+//! The lines a model writes: `click 10 20`, `type "hi"`, `press cmd+t`, `box #3 "Search"`.
 //!
-//! The line grammar the planner writes (`click 10 20`, `type "hi"`,
-//! `press cmd+t`, `box #3 "Search"` ...): parsing, validation, the canonical
-//! line, element lines against the turn's table, the 0-1000 grid, key names
-//! and draw lines. The Python parser stays the reference:
-//! `tests/parity.rs` runs every line the Python test suite parsed, every
-//! streamed session, and sweeps of code points, and requires the same result.
+//! The brain reads a line as soon as the model has ended it, the gate judges what it says, and the app that does it
+//! reads the same line again. All of them do it with this crate.
 
-pub mod commands;
-pub mod draw;
-pub mod elements;
+mod command;
+pub mod drawing;
+mod element;
+mod grammar;
 pub mod keys;
 pub mod links;
-pub mod mapping;
+mod number;
+mod order;
+mod place;
+mod quotes;
+mod stream;
+mod table;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 
-pub use commands::{Command, Elements, LineParser, Parsed, Rejected, parse_line, verb_of};
+pub use command::{Button, Command, Deed, Effect, Hold, Task, Verb};
+pub use element::{Element, Elements, Target, clean};
+pub use grammar::{Grammar, MAX_OPENED, MAX_TYPED, MAX_WAIT_MS, Rejected, verb_of};
+pub use order::received;
+pub use place::{Area, GRID, Place, Point, Scale};
+pub use quotes::quote;
+pub use stream::Stream;
+pub use table::{ElementTable, MAX_ELEMENTS};

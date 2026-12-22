@@ -604,8 +604,8 @@ pub fn records_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use freefall_lines::commands::MAX_TYPE_CHARS;
-    use freefall_lines::keys::KEY_NAMES;
+    use freefall_lines::MAX_TYPED;
+    use freefall_lines::keys::KEYS;
 
     #[test]
     fn named_letters_function_and_layout_keys() {
@@ -624,7 +624,7 @@ mod tests {
 
     #[test]
     fn every_key_a_line_can_name_is_on_the_keyboard_but_the_one_of_a_mac() {
-        let unknown: Vec<_> = KEY_NAMES.iter().filter(|key| virtual_key(key).is_err()).collect();
+        let unknown: Vec<_> = KEYS.iter().filter(|key| virtual_key(key).is_err()).collect();
         assert_eq!(unknown, [&"fn"]);
     }
 
@@ -654,8 +654,8 @@ mod tests {
         );
         let r = records(
             &[
-                PlannedEvent::KeyDown { key: "control".into() },
-                PlannedEvent::KeyUp { key: "right".into() },
+                PlannedEvent::KeyDown { key: "control" },
+                PlannedEvent::KeyUp { key: "right" },
             ],
             screen,
         )
@@ -709,7 +709,7 @@ mod tests {
                 .len(),
             1
         );
-        assert!(records(&ev(PlannedEvent::KeyDown { key: ";".into() }), screen).is_err());
+        assert!(records(&ev(PlannedEvent::KeyDown { key: ";" }), screen).is_err());
     }
 
     #[test]
@@ -720,14 +720,14 @@ mod tests {
         // deltas scroll up and right.
         use crate::background::{Msg, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, messages};
         use freefall_console::plan::{Mapping, plan};
-        use freefall_console::testing::command;
+        use freefall_lines::testing::line;
 
         let map = Mapping {
             region: [0.0, 0.0, 1920.0, 1080.0],
             frame: [1920, 1080],
         };
         let screen = [0, 0, 1920, 1080];
-        let planned = |line: &str| plan(&command(line), Some(&map)).unwrap();
+        let planned = |text: &str| plan(&line(text), Some(&map)).unwrap();
         let wheel = |line: &str| -> Vec<(u32, i32)> {
             records(&planned(line), screen)
                 .unwrap()
@@ -805,7 +805,7 @@ mod tests {
         assert!(layout_vk('§', -1).is_err());
         let screen = [0, 0, 1920, 1080];
         let us = |c: char| Some(if c == ';' { 0x00BA } else { 0x01BA });
-        let r = records_with(&[PlannedEvent::KeyDown { key: ";".into() }], screen, &us).unwrap();
+        let r = records_with(&[PlannedEvent::KeyDown { key: ";" }], screen, &us).unwrap();
         assert_eq!(
             r,
             vec![Record::Key {
@@ -814,7 +814,7 @@ mod tests {
                 flags: 0
             }]
         );
-        assert!(records_with(&[PlannedEvent::KeyDown { key: ":".into() }], screen, &us).is_err());
+        assert!(records_with(&[PlannedEvent::KeyDown { key: ":" }], screen, &us).is_err());
     }
 
     #[test]
@@ -834,7 +834,7 @@ mod tests {
     fn keys_the_agent_holds_are_left_out_of_the_guard() {
         // `hold control` went out: GetAsyncKeyState now reports left ctrl down.
         let mut held = Held::default();
-        held.apply(&PlannedEvent::KeyDown { key: "control".into() });
+        held.apply(&PlannedEvent::KeyDown { key: "control" });
         let agent = held_vks(&held);
         assert_eq!(agent, vec![0xA2]);
         let left_ctrl_down = |vk: u16| vk == 0xA2;
@@ -864,7 +864,7 @@ mod tests {
         let mut held = Held::default();
         let mut down = Vec::new();
         drive(
-            &[PlannedEvent::KeyDown { key: ";".into() }],
+            &[PlannedEvent::KeyDown { key: ";" }],
             SCREEN,
             &us,
             &mut held,
@@ -923,14 +923,14 @@ mod tests {
             _ => None,
         };
         let (mut held, mut pin) = (Held::default(), HeldLayout::default());
-        let down = batch(&[PlannedEvent::KeyDown { key: ";".into() }], 1, &mut held, &mut pin);
+        let down = batch(&[PlannedEvent::KeyDown { key: ";" }], 1, &mut held, &mut pin);
         assert_eq!(vk(&down), Some(0xBA));
         // Another window, with layout 2, is now in front.
-        let up = batch(&[PlannedEvent::KeyUp { key: ";".into() }], 2, &mut held, &mut pin);
+        let up = batch(&[PlannedEvent::KeyUp { key: ";" }], 2, &mut held, &mut pin);
         assert_eq!(vk(&up), Some(0xBA), "the key that went down goes up");
         assert!(held.is_empty());
         // Nothing held: the front window's layout again.
-        let press = batch(&[PlannedEvent::KeyDown { key: ";".into() }], 2, &mut held, &mut pin);
+        let press = batch(&[PlannedEvent::KeyDown { key: ";" }], 2, &mut held, &mut pin);
         assert_eq!(vk(&press), Some(0x5A));
 
         // release all / Esc twice / a takeover: the same rule.
@@ -946,7 +946,7 @@ mod tests {
         let mut sent: Vec<Vec<Record>> = Vec::new();
         let mut slept = Vec::new();
         let events = [
-            PlannedEvent::KeyDown { key: "control".into() },
+            PlannedEvent::KeyDown { key: "control" },
             PlannedEvent::Sleep { ms: 5 },
             PlannedEvent::MouseMove { x: 10.0, y: 10.0 },
             PlannedEvent::MouseDown { button: Button::Left },
@@ -990,7 +990,7 @@ mod tests {
     #[test]
     fn typing_is_split_into_one_character_per_event() {
         let events = [
-            PlannedEvent::KeyDown { key: "shift".into() },
+            PlannedEvent::KeyDown { key: "shift" },
             PlannedEvent::Unicode {
                 text: "a😀\r\nb".into(),
             },
@@ -1008,7 +1008,7 @@ mod tests {
         assert_eq!(
             paced,
             vec![
-                PlannedEvent::KeyDown { key: "shift".into() },
+                PlannedEvent::KeyDown { key: "shift" },
                 ch("a"),
                 gap.clone(),
                 ch("😀"), // a surrogate pair stays one character
@@ -1075,7 +1075,7 @@ mod tests {
         let mut pauses = 0;
         let r = drive(
             &[
-                PlannedEvent::KeyDown { key: "shift".into() },
+                PlannedEvent::KeyDown { key: "shift" },
                 PlannedEvent::Unicode { text: "abcdef".into() },
             ],
             SCREEN,
@@ -1217,7 +1217,7 @@ mod tests {
         };
         assert!(pause_list(String::new()).is_empty());
         assert!(pause_list("a".into()).is_empty());
-        for n in [2, 100, 801, 802, 1000, 1500, MAX_TYPE_CHARS] {
+        for n in [2, 100, 801, 802, 1000, 1500, MAX_TYPED] {
             let pauses = pause_list("a".repeat(n));
             assert_eq!(pauses.len(), n - 1, "{n} characters");
             assert!(
@@ -1234,12 +1234,12 @@ mod tests {
         let max_pauses_ms: u64 = pause_list("a".repeat(1_000)).into_iter().sum();
         assert_eq!(max_pauses_ms, 999 * TYPE_GAP_MS);
         assert!(max_pauses_ms <= 15_000);
-        // A stop mid-line still cuts a MAX_TYPE_CHARS line at the next pause.
+        // A stop mid-line still cuts a MAX_TYPED line at the next pause.
         let mut held = Held::default();
         let sent = std::cell::Cell::new(0usize);
         let err = drive(
             &[PlannedEvent::Unicode {
-                text: "a".repeat(MAX_TYPE_CHARS),
+                text: "a".repeat(MAX_TYPED),
             }],
             SCREEN,
             &no_layout,
@@ -1266,9 +1266,9 @@ mod tests {
     #[test]
     fn a_cut_short_batch_releases_everything_held_and_the_half_typed_key() {
         let mut held = Held::default();
-        held.apply(&PlannedEvent::KeyDown { key: "shift".into() }); // from an earlier post
+        held.apply(&PlannedEvent::KeyDown { key: "shift" }); // from an earlier post
         let events = [
-            PlannedEvent::KeyDown { key: "control".into() },
+            PlannedEvent::KeyDown { key: "control" },
             PlannedEvent::Unicode { text: "ab".into() },
         ];
         let mut sent: Vec<Vec<Record>> = Vec::new();
@@ -1314,7 +1314,7 @@ mod tests {
         let mut calls = 0;
         assert!(
             drive(
-                &[PlannedEvent::KeyDown { key: "hyper".into() }],
+                &[PlannedEvent::KeyDown { key: "hyper" }],
                 SCREEN,
                 &no_layout,
                 &mut held,
@@ -1370,7 +1370,7 @@ mod tests {
         assert!(
             require_on_target(
                 &[
-                    PlannedEvent::KeyUp { key: "control".into() },
+                    PlannedEvent::KeyUp { key: "control" },
                     PlannedEvent::MouseUp { button: Button::Left }
                 ],
                 (900.0, 0.0),

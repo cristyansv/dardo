@@ -4,11 +4,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use freefall_lines::Command;
-use freefall_lines::draw::base_verb;
+use freefall_lines::{Command, Place, Verb, drawing};
 use freefall_protocol::brain::InkShape;
 use freefall_system::{Desk, Display, Facts, Handle, Mapping, Point, Rect, Window};
-use serde_json::Value;
 
 use crate::drawing::Drawing;
 use crate::following::Host;
@@ -17,8 +15,6 @@ use crate::placing::{self, Ground};
 use crate::shape::Shape;
 
 const NO_PICTURE: &str = "no_frame_mapping";
-/// How long a look shows when the brain does not say.
-const LOOK: Duration = Duration::from_millis(1200);
 /// From where the companion lands to the words under it.
 const UNDER_COMPANION: f64 = 34.0;
 
@@ -75,9 +71,9 @@ impl Landing {
         only: Option<i32>,
         passwords: impl Fn(&Handle) -> Vec<Rect>,
     ) -> Landing {
-        match base_verb(&line.verb) {
-            "clear" => return Landing(Ok(Wish::Clear)),
-            "erase" => return Landing(Ok(Wish::Erase(erase(line, picture)))),
+        match &line.verb {
+            Verb::Clear => return Landing(Ok(Wish::Clear)),
+            Verb::Erase(what) => return Landing(Ok(Wish::Erase(erase(what, picture)))),
             _ => {}
         }
         let (displays, pointer) = (desk.displays(), desk.pointer());
@@ -109,7 +105,7 @@ impl Landing {
                 marks.retain(|mark| !over_password(mark));
                 Wish::Point { at, marks, home }
             }
-            Shown::Drawing(drawing) => Wish::Draw(Box::new(Placed {
+            Shown::Drawing(drawing, line) => Wish::Draw(Box::new(Placed {
                 over_password: over_password(&drawing),
                 drawing,
                 home,
@@ -134,27 +130,34 @@ impl Landing {
             area,
             home,
             clip: only.map(windows),
-            lasts: if lasts.is_zero() { LOOK } else { lasts },
+            lasts,
         })))
     }
 }
 
 /// What a line shows, before anybody asks the Mac what is there.
-enum Shown {
-    Drawing(Drawing),
+enum Shown<'a> {
+    /// With its line.
+    Drawing(Drawing, &'a drawing::Drawing),
     /// The companion goes there and stays a while.
     Point(Point, Vec<Drawing>),
 }
 
-impl Shown {
-    fn read(line: &Command, ground: Ground) -> Option<Shown> {
-        if !matches!(line.verb.as_str(), "point_at" | "el_point") {
-            return Drawing::read(line, ground).map(Shown::Drawing);
+impl Shown<'_> {
+    fn read(line: &Command, ground: Ground) -> Option<Shown<'_>> {
+        match &line.verb {
+            Verb::Draw(line) => Some(Shown::Drawing(Drawing::read(line, ground)?, line)),
+            Verb::Point(place, label) => Shown::point(place, label, ground),
+            _ => None,
         }
-        let area = match ground {
-            Ground::Element { area, .. } => area,
-            Ground::Picture(picture) => Rect::at(picture.on_screen(line.int("x") as f64, line.int("y") as f64)),
-            Ground::Nowhere => return None,
+    }
+
+    /// An element is outlined, and without a label it is its name that shows.
+    fn point<'a>(place: &Place, label: &str, ground: Ground) -> Option<Shown<'a>> {
+        let (area, name) = match (place, ground) {
+            (Place::On(target), Ground::Element { area, .. }) => (area, target.element.short_name()),
+            (Place::At(at), Ground::Picture(picture)) => (Rect::at(placing::point(*at, picture)), ""),
+            _ => return None,
         };
         let at = area.center();
         let mut marks = Vec::new();
@@ -163,7 +166,7 @@ impl Shown {
             marks.push(Drawing::plain(Shape::Box(area.grown(4.0)), ""));
             below = below.max(area.bottom() + 8.0);
         }
-        let words = line.args.get("label").and_then(Value::as_str).unwrap_or_default();
+        let words = if label.is_empty() { name } else { label };
         if !words.is_empty() {
             marks.push(Drawing::plain(Shape::Label(Point::new(at.x, below)), words));
         }
@@ -173,19 +176,19 @@ impl Shown {
     /// `None`: nowhere in particular.
     fn place(&self) -> Option<Rect> {
         match self {
-            Shown::Drawing(drawing) => drawing.shape.bounds(),
+            Shown::Drawing(drawing, _) => drawing.shape.bounds(),
             Shown::Point(at, _) => Some(Rect::at(*at)),
         }
     }
 }
 
-fn erase(line: &Command, picture: Option<Mapping>) -> Erase {
-    let name = line.args.get("id").and_then(Value::as_str);
-    let area = || picture.and_then(|picture| placing::area(line, picture));
-    match name {
-        Some(name) => Erase::Named(name.to_owned()),
+fn erase(what: &drawing::Erase, picture: Option<Mapping>) -> Erase {
+    match what {
+        drawing::Erase::Named(name) => Erase::Named(name.clone()),
         // Without its picture it is nowhere, and erases nothing.
-        None => Erase::Area(area().unwrap_or_default()),
+        drawing::Erase::In(part) => {
+            Erase::Area(picture.map_or(Rect::default(), |picture| placing::area(*part, picture)))
+        }
     }
 }
 
@@ -203,7 +206,7 @@ mod tests {
     use freefall_system::testing::{FakeDesk, FakeElement};
 
     use super::*;
-    use crate::testing::{line, line_on};
+    use crate::testing::line;
 
     const WINDOW: Rect = Rect::new(100.0, 50.0, 500.0, 250.0);
     const PICTURE: Mapping = Mapping {
@@ -283,7 +286,7 @@ mod tests {
         let element = button(60, Rect::new(200.0, 100.0, 50.0, 20.0));
         assert_eq!(asked(&line("box 0 0 40 40"), None, None), [50], "the one of its window");
         assert_eq!(
-            asked(&line_on("box"), Some(&element), None),
+            asked(&line("box #1"), Some(&element), None),
             [60],
             "the one of its element"
         );
@@ -307,7 +310,7 @@ mod tests {
             assert_eq!(landing.0.err(), Some(NO_PICTURE), "{text}");
         }
         let nowhere = (button(50, WINDOW).0, Facts::default());
-        let landing = Landing::find(&desk, &line_on("box"), None, Some(&nowhere), None, passwords);
+        let landing = Landing::find(&desk, &line("box #1"), None, Some(&nowhere), None, passwords);
         assert_eq!(landing.0.err(), Some(NO_PICTURE), "nor an element that is on no screen");
         for text in ["answer \"x\"", "erase 1 1 5 5", "erase @a", "clear"] {
             assert!(
@@ -337,7 +340,7 @@ mod tests {
         let desk = desk();
         desk.open_window(8, 60, WINDOW);
         let element = button(50, Rect::new(200.0, 100.0, 50.0, 20.0));
-        let landing = Landing::find(&desk, &line_on("box"), None, Some(&element), None, passwords);
+        let landing = Landing::find(&desk, &line("box #1"), None, Some(&element), None, passwords);
         let placed = placed(landing.0);
         assert!(
             matches!(placed.host, Host::Element { window: Some(9), .. }),
@@ -353,7 +356,7 @@ mod tests {
             Ok(Wish::Point { at, marks, .. }) => (at, marks),
             _ => panic!("no point"),
         };
-        let label = |x: f64, y: f64| Drawing::plain(Shape::Label(Point::new(x, y)), "Search");
+        let label = |x: f64, y: f64, words| Drawing::plain(Shape::Label(Point::new(x, y)), words);
 
         let landing = Landing::find(
             &desk,
@@ -365,7 +368,7 @@ mod tests {
         );
         assert_eq!(
             marks(landing),
-            (Point::new(110.3, 60.3), vec![label(110.3, 94.3)]),
+            (Point::new(110.3, 60.3), vec![label(110.3, 94.3, "Search")]),
             "under the companion"
         );
         let landing = Landing::find(&desk, &line("point 20 20"), Some(PICTURE), None, None, passwords);
@@ -373,39 +376,40 @@ mod tests {
 
         let area = Rect::new(150.0, 150.0, 100.0, 80.0);
         let element = button(50, area);
-        let landing = Landing::find(
-            &desk,
-            &line_on("point \"Search\""),
-            None,
-            Some(&element),
-            None,
-            passwords,
-        );
         let outline = Drawing::plain(Shape::Box(area.grown(4.0)), "");
-        assert_eq!(
-            marks(landing),
-            (Point::new(200.0, 190.0), vec![outline, label(200.0, 238.0)])
-        );
+        for (text, words) in [("point #1 \"Search\"", "Search"), ("point #1", "Save")] {
+            let landing = Landing::find(&desk, &line(text), None, Some(&element), None, passwords);
+            assert_eq!(
+                marks(landing),
+                (
+                    Point::new(200.0, 190.0),
+                    vec![outline.clone(), label(200.0, 238.0, words)]
+                )
+            );
+        }
 
         let secret = button(50, FIELD);
         desk.describe(50, FakeElement::new("AXApplication").of(50));
         let landing = Landing::find(
             &desk,
-            &line_on("point \"Password\""),
+            &line("point #1 \"Password\""),
             None,
             Some(&secret),
             None,
             passwords,
         );
-        let words = Drawing::plain(Shape::Label(Point::new(300.0, 136.0)), "Password");
-        assert_eq!(marks(landing).1, [words], "no outline over the field");
+        assert_eq!(
+            marks(landing).1,
+            [label(300.0, 136.0, "Password")],
+            "no outline over the field"
+        );
     }
 
     #[test]
     fn a_look_stays_in_the_windows_of_the_shared_app() {
         let desk = desk();
         desk.open_window(8, 60, Rect::new(0.0, 0.0, 10.0, 10.0));
-        let look = |only| match Landing::of_look(&desk, InkShape::Circle, FIELD, Duration::ZERO, only).0 {
+        let look = |only| match Landing::of_look(&desk, InkShape::Circle, FIELD, Duration::from_secs(1), only).0 {
             Ok(Wish::Look(look)) => look,
             _ => panic!("no look"),
         };
@@ -415,11 +419,6 @@ mod tests {
             look(Some(70)).clip.as_deref(),
             Some(&[][..]),
             "it has none: nothing shows"
-        );
-        assert_eq!(
-            look(None).lasts,
-            Duration::from_millis(1200),
-            "unless the brain says how long"
         );
         assert!(look(None).is_round);
     }

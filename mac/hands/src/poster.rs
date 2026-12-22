@@ -3,6 +3,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use freefall_lines::Button;
+use freefall_lines::keys::Key;
 use freefall_system::{Desk, EVENT_TAG, Point};
 use objc2_core_foundation::{CFRetained, CGPoint};
 use objc2_core_graphics::{
@@ -11,7 +13,7 @@ use objc2_core_graphics::{
 };
 
 use crate::layout::{Layout, Stroke};
-use crate::order::{Button, Key, Refusal};
+use crate::order::Refusal;
 use crate::plan::{Event, Input, To};
 
 pub trait Poster {
@@ -179,11 +181,11 @@ fn set(event: &CGEvent, field: CGEventField, value: i64) {
 
 #[cfg(test)]
 mod tests {
-    use freefall_lines::keys::flags_for;
     use freefall_system::Rect;
     use freefall_system::testing::FakeDesk;
 
     use super::*;
+    use crate::keys::flags_of;
 
     const AT: Point = Point::new(120.0, 130.0);
 
@@ -194,13 +196,13 @@ mod tests {
         desk.open_window(9, 43, Rect::new(100.0, 100.0, 50.0, 50.0));
         let slash = Stroke {
             code: 26,
-            flags: flags_for(["shift"]),
+            flags: flags_of(["shift"]),
         };
         Quartz::new(Arc::new(desk), Layout::of([('/', slash)]))
     }
 
     fn made(quartz: &mut Quartz, input: Input, to: To) -> Vec<Made> {
-        let flags = flags_for(["cmd"]);
+        let flags = flags_of(["cmd"]);
         quartz.make(&Event { input, flags }, to).unwrap()
     }
 
@@ -221,7 +223,7 @@ mod tests {
         assert_eq!(CGEvent::location(Some(event)), super::quartz(AT));
         assert_eq!(field(event, CGEventField::EventSourceUserData), EVENT_TAG);
         assert_eq!(field(event, CGEventField::MouseEventClickState), 2);
-        assert_eq!(CGEvent::flags(Some(event)).0, flags_for(["cmd"]));
+        assert_eq!(CGEvent::flags(Some(event)).0, flags_of(["cmd"]));
     }
 
     #[test]
@@ -244,7 +246,7 @@ mod tests {
         let mut quartz = quartz();
         let down = made(&mut quartz, Input::KeyDown("/"), To::System);
         assert_eq!(field(&down[0], CGEventField::KeyboardEventKeycode), 26);
-        assert_eq!(CGEvent::flags(Some(&down[0])).0, flags_for(["cmd", "shift"]));
+        assert_eq!(CGEvent::flags(Some(&down[0])).0, flags_of(["cmd", "shift"]));
         quartz.layout = Layout::default();
         let up = made(&mut quartz, Input::KeyUp("/"), To::System);
         assert_eq!(CGEvent::r#type(Some(&up[0])), CGEventType::KeyUp);

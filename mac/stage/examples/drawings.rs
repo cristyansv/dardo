@@ -16,7 +16,7 @@ mod pictures {
     use std::path::Path;
     use std::time::{Duration, Instant};
 
-    use freefall_lines::{Parsed, parse_line};
+    use freefall_lines::testing::line;
     use freefall_protocol::Label;
     use freefall_protocol::brain::InkShape;
     use freefall_stage::testing::Shot;
@@ -47,10 +47,7 @@ mod pictures {
                 area,
             };
             for text in lines {
-                let Some(Parsed::Command(line)) = parse_line(text, Some(420), Some(480), 0, None, false) else {
-                    panic!("not a line: {text}")
-                };
-                let landing = Landing::find(&self.desk, &line, Some(picture), None, None, |_| Vec::new());
+                let landing = Landing::find(&self.desk, &line(text), Some(picture), None, None, |_| Vec::new());
                 self.stage
                     .draw(landing, self.start)
                     .unwrap_or_else(|error| panic!("{text}: {error}"));

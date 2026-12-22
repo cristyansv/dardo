@@ -2,7 +2,7 @@
 //! something this client cannot do.
 
 use freefall_kernel::Platform;
-use freefall_lines::Command;
+use freefall_lines::{Command, Effect, Hold, Verb};
 use freefall_protocol::Mode;
 
 use crate::settings::Settings;
@@ -32,14 +32,24 @@ impl Refusal {
     }
 }
 
+/// A line that lets go of something runs also after one that did not.
+pub fn lets_go(cmd: &Command, mouse_down: bool) -> bool {
+    match cmd.verb {
+        Verb::Release(Some(Hold::Mouse(_))) => mouse_down,
+        Verb::Release(_) => true,
+        _ => false,
+    }
+}
+
 /// Why the mode or the platform does not take this line.
 pub fn by_mode(cmd: &Command, settings: &Settings) -> Option<Refusal> {
-    let line = cmd.as_written();
     if settings.guide() {
-        return (!cmd.fits_guide()).then(|| Refusal {
+        let shows = matches!(cmd.effect(), Effect::Shows | Effect::None);
+        return (!shows).then(|| Refusal {
             why: "refused: guide mode never acts".into(),
             advice: Some(format!(
-                "{line} refused: Guide mode never acts. Show it with point, circle or arrow and let the user do it."
+                "{} refused: Guide mode never acts. Point at it and let the user do it.",
+                cmd.written
             )),
             ends_turn: false,
         });
@@ -56,7 +66,7 @@ fn one_app_only(cmd: &Command, settings: &Settings) -> Option<(&'static str, Str
     if !settings.keys_go_to_one_app() {
         return None;
     }
-    let (platform, line) = (settings.platform, cmd.as_written());
+    let (platform, line) = (settings.platform, &cmd.written);
     if settings.mode == Mode::Background {
         let how = match platform {
             Platform::Macos => "To launch or switch to an app write open \"App Name\".",
@@ -84,9 +94,10 @@ fn one_app_only(cmd: &Command, settings: &Settings) -> Option<(&'static str, Str
 }
 
 fn too_long(cmd: &Command, settings: &Settings) -> Option<(&'static str, String)> {
-    let n = cmd.text().chars().count();
-    let typed = cmd.verb == "type" && settings.mode == Mode::Drive && settings.platform == Platform::Windows;
-    (typed && n > WINDOWS_DRIVE_CHARS).then(|| {
+    let Verb::Type(text) = &cmd.verb else { return None };
+    let n = text.chars().count();
+    let is_slow = settings.mode == Mode::Drive && settings.platform == Platform::Windows;
+    (is_slow && n > WINDOWS_DRIVE_CHARS).then(|| {
         (
             "too long for one type line",
             format!(
@@ -105,7 +116,7 @@ pub fn unplaced_press(cmd: &Command) -> Refusal {
         why: "refused: hold mouse needs a move or click first".into(),
         advice: Some(format!(
             "{} refused: move the pointer to the start point first (move X Y), then hold mouse.",
-            cmd.as_written()
+            cmd.written
         )),
         ends_turn: true,
     }

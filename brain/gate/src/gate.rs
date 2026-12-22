@@ -3,13 +3,13 @@
 
 use std::collections::BTreeSet;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use freefall_kernel::config::RiskCheck;
 use freefall_kernel::{Decider, Frame, Platform};
-use freefall_lines::Command;
+use freefall_lines::{Command, Element, Hold};
 use futures_util::future::LocalBoxFuture;
-use serde_json::Value;
 
 use crate::fields::only_writes;
 use crate::keyboard::Keyboard;
@@ -24,9 +24,9 @@ pub struct Landing {
     /// The table elements it acts on: under a click or the pointer, or with
     /// keyboard focus for Space, Return and typed text. An element line
     /// carries its own.
-    pub targets: Vec<Value>,
-    /// Keys and buttons the lines planned before it hold down.
-    pub held: BTreeSet<String>,
+    pub targets: Vec<Arc<Element>>,
+    /// What the lines planned before it hold down.
+    pub held: BTreeSet<Hold>,
     /// The bundle id of the app keys go to, when it is surely still in front.
     pub app: Option<String>,
 }
@@ -37,7 +37,7 @@ pub struct Ask {
     /// In words: `Press "Send"`.
     pub summary: String,
     pub reason: String,
-    pub held: BTreeSet<String>,
+    pub held: BTreeSet<Hold>,
 }
 
 /// The user's side of the gate.
@@ -195,12 +195,12 @@ impl Gate {
     }
 
     /// The keys and buttons held by the lines that ran.
-    pub fn held(&self) -> BTreeSet<String> {
+    pub fn held(&self) -> BTreeSet<Hold> {
         self.keyboard.held()
     }
 
     /// A line that was finalized did not run after all.
-    pub fn restore_held(&self, held: BTreeSet<String>) {
+    pub fn restore_held(&self, held: BTreeSet<Hold>) {
         self.keyboard.restore_held(held);
     }
 
@@ -232,13 +232,15 @@ impl Gate {
     /// that ran, and by the user as the client reports it. The client's report
     /// can miss a key after a reconnect and the lines' own after a pause, so
     /// a key in either counts.
-    fn down(&self, planned: &BTreeSet<String>) -> Held {
+    fn down(&self, planned: &BTreeSet<Hold>) -> Held {
         let windows_keys = self.settings.platform == Platform::Windows;
         let reported: Vec<String> = match self.user.reported_held() {
             Some(names) => names.iter().map(|name| reported_name(name, windows_keys)).collect(),
             None => MODIFIER_KEYS.iter().map(|&key| key.to_owned()).collect(),
         };
-        planned.iter().chain(&self.keyboard.held()).chain(&reported).collect()
+        let of_lines = self.keyboard.held();
+        let of_lines = planned.iter().chain(&of_lines).map(|hold| hold.name());
+        of_lines.chain(reported.iter().map(String::as_str)).collect()
     }
 
     /// The app whose own text area may take a Return without asking: on the
@@ -253,7 +255,7 @@ impl Gate {
     fn question(&self, cmd: &Command, verdict: &Verdict) -> Ask {
         let held = self.keyboard.held();
         Ask {
-            summary: question::in_words(cmd, verdict.target.as_ref(), &held),
+            summary: question::in_words(cmd, verdict.target.as_deref(), &held),
             reason: verdict.reason.clone(),
             held,
         }

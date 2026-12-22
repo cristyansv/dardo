@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use freefall_console::args::Args;
-use freefall_console::backend::{Accessibility, AxAction, Backends, Capture, Input};
+use freefall_console::backend::{Accessibility, Backends, Capture, Deed, Input};
 use freefall_console::plan::Mapping;
 use freefall_console::privacy::{AxNode, ProcessProbe, TargetBinding};
 use freefall_console::runner::Opened;
@@ -132,7 +132,7 @@ impl Accessibility for NoElements {
         Ok(vec![])
     }
 
-    fn act(&mut self, _: TargetBinding, _: &AxElement, _: &AxAction) -> Result<(), String> {
+    fn act(&mut self, _: TargetBinding, _: &AxElement, _: &Deed) -> Result<(), String> {
         Err("no_target_app".into())
     }
 }

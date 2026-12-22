@@ -24,7 +24,7 @@ freefall-protocol.workspace = true
 
 [dev-dependencies]
 freefall-console = { workspace = true, features = ["testing"] }
-freefall-lines.workspace = true
+freefall-lines = { workspace = true, features = ["testing"] }
 
 # Microsoft's own projection of the Windows API, pinned exactly (Cargo.lock
 # holds every transitive crate with its checksum). Only the features used.

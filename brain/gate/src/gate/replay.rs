@@ -6,9 +6,13 @@ use std::cell::{Cell, RefCell};
 
 use freefall_kernel::decider::{DecideError, Judgment};
 use freefall_kernel::{Answer, Observation, Question};
+use freefall_lines::Button;
+use freefall_lines::keys::key;
 use serde::Deserialize;
+use serde_json::Value;
 
 use super::*;
+use crate::testing::{line, line_on};
 
 /// The user, as a test says: the keys they hold and their answer.
 #[derive(Default)]
@@ -44,17 +48,17 @@ struct Case {
     off: bool,
     fast_path: bool,
     threshold: f64,
-    held: BTreeSet<String>,
+    held: Vec<String>,
     reported: Option<Vec<String>>,
     typed: String,
     overflow: bool,
 
-    verb: String,
-    args: serde_json::Map<String, Value>,
-    raw: String,
+    line: String,
+    /// What the line calls `#1`.
+    own: Option<Row>,
 
-    targets: Vec<Value>,
-    planned: BTreeSet<String>,
+    targets: Vec<Row>,
+    planned: Vec<String>,
     app: Option<String>,
     context: String,
     fast: bool,
@@ -63,6 +67,48 @@ struct Case {
 
     given: Option<Given>,
     want: Want,
+}
+
+/// An element, by what its app says about it.
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+struct Row {
+    role: String,
+    title: String,
+    label: String,
+    placeholder: String,
+    help: String,
+    id: String,
+    ancestor: String,
+    dialog: String,
+    layer: String,
+}
+
+impl From<&Row> for Element {
+    fn from(row: &Row) -> Element {
+        let row = row.clone();
+        Element {
+            role: row.role,
+            title: row.title,
+            label: row.label,
+            placeholder: row.placeholder,
+            help: row.help,
+            id: row.id,
+            ancestor: row.ancestor,
+            dialog: row.dialog,
+            layer: row.layer,
+            ..Element::default()
+        }
+    }
+}
+
+/// What these names hold down.
+fn holds(names: &[String]) -> BTreeSet<Hold> {
+    let hold = |name: &String| match name.as_str() {
+        "mouse" => Hold::Mouse(Button::Left),
+        name => Hold::Key(key(name, false).unwrap()),
+    };
+    names.iter().map(hold).collect()
 }
 
 #[derive(Deserialize, Default)]
@@ -75,8 +121,9 @@ struct Given {
     quick: bool,
 }
 
+/// Action, reason, risk, what judged it, whether it was fast.
 type Told = (String, String, Option<f64>, String, bool);
-/// Action, reason, held keys, typed line, whether that is cut.
+/// Action, reason, what is held, typed line, whether that is cut.
 type End = (String, String, BTreeSet<String>, String, bool);
 
 #[derive(Deserialize, Default)]
@@ -101,15 +148,14 @@ impl Default for Case {
             off: false,
             fast_path: true,
             threshold: 0.6,
-            held: BTreeSet::new(),
+            held: vec![],
             reported: Some(vec![]),
             typed: String::new(),
             overflow: false,
-            verb: String::new(),
-            args: Default::default(),
-            raw: String::new(),
+            line: String::new(),
+            own: None,
             targets: vec![],
-            planned: BTreeSet::new(),
+            planned: vec![],
             app: None,
             context: String::new(),
             fast: true,
@@ -185,7 +231,10 @@ fn same(got: &Told, want: &Told) -> bool {
 
 impl Case {
     fn command(&self) -> Command {
-        Command::new(&self.verb, self.args.clone(), &self.raw, 0)
+        match &self.own {
+            Some(own) => line_on(&self.line, &own.into()),
+            None => line(&self.line),
+        }
     }
 
     fn gate(&self, yes: bool) -> (Gate, Rc<User>, Rc<Says>) {
@@ -208,7 +257,7 @@ impl Case {
             threshold: self.threshold,
             timeout: Duration::from_secs(2),
         };
-        let keyboard = Rc::new(Keyboard::holding(self.held.clone(), &self.typed, self.overflow));
+        let keyboard = Rc::new(Keyboard::holding(holds(&self.held), &self.typed, self.overflow));
         let used = (!self.says.is_null()).then(|| decider.clone() as Rc<dyn Decider>);
         (Gate::new(used, user.clone(), settings, keyboard), user, decider)
     }
@@ -217,8 +266,8 @@ impl Case {
         let cmd = self.command();
         let Some(given) = &self.given else {
             let landing = Landing {
-                targets: self.targets.clone(),
-                held: self.planned.clone(),
+                targets: self.targets.iter().map(|row| Arc::new(row.into())).collect(),
+                held: holds(&self.planned),
                 app: self.app.clone(),
             };
             let (gate, _, decider) = self.gate(false);
@@ -250,7 +299,8 @@ impl Case {
             let turn = told(&user.decided.take()[0]);
             let asked = user.asked.take().pop().map(|ask| ask.summary);
             let (typed, overflow) = gate.keyboard.typed();
-            let end: End = (end.action.as_str().into(), end.reason, gate.held(), typed, overflow);
+            let held = gate.held().into_iter().map(|hold| hold.name().to_owned()).collect();
+            let end: End = (end.action.as_str().into(), end.reason, held, typed, overflow);
             let want_turn = self.want.turn.as_ref().unwrap();
             if !same(&turn, want_turn) || asked != self.want.asked || end != *want {
                 let recorded = (want_turn, &self.want.asked, want);

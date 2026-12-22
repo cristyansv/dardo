@@ -16,7 +16,7 @@ mod screen {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use freefall_lines::{Parsed, parse_line};
+    use freefall_lines::testing::line;
     use freefall_protocol::Label;
     use freefall_stage::{Choices, Landing, Overlay, Stage};
     use freefall_system::{Desk, Mac, OwnWindows};
@@ -32,10 +32,7 @@ mod screen {
         let mut picture = main.picture_of(main.area, 1000);
         picture.height = 1000;
         for text in lines {
-            let Some(Parsed::Command(line)) = parse_line(text, Some(1000), Some(1000), 0, None, false) else {
-                panic!("not a line: {text}")
-            };
-            let landing = Landing::find(&Mac, &line, Some(picture), None, None, |_| Vec::new());
+            let landing = Landing::find(&Mac, &line(text), Some(picture), None, None, |_| Vec::new());
             if let Err(error) = stage.draw(landing, Instant::now()) {
                 println!("{text}: {error}");
             }

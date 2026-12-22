@@ -1,6 +1,6 @@
 //! Colours, also as the agent writes them.
 
-use freefall_lines::draw::MIN_ALPHA;
+use freefall_lines::drawing::MIN_ALPHA;
 
 /// In sRGB, each part from 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -48,8 +48,8 @@ impl Colour {
         match digits.len() {
             6 => Some(Colour::hex(number)),
             8 => {
-                let alpha = i64::from(number & 0xFF).max(MIN_ALPHA);
-                Some(Colour::hex(number >> 8).faded(alpha as f64 / 255.0))
+                let alpha = (number & 0xFF).max(MIN_ALPHA.into());
+                Some(Colour::hex(number >> 8).faded(f64::from(alpha) / 255.0))
             }
             _ => None,
         }
@@ -76,7 +76,7 @@ const NAMED: [(&str, u32); 15] = [
 
 #[cfg(test)]
 mod tests {
-    use freefall_lines::draw::COLORS;
+    use freefall_lines::drawing::COLORS;
 
     use super::*;
 
@@ -106,6 +106,6 @@ mod tests {
 
     #[test]
     fn nothing_is_drawn_too_faint_to_see() {
-        assert_eq!(Colour::read("#00000001").unwrap().a, MIN_ALPHA as f64 / 255.0);
+        assert_eq!(Colour::read("#00000001").unwrap().a, f64::from(MIN_ALPHA) / 255.0);
     }
 }

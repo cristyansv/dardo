@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use freefall_lines::Command;
+use freefall_lines::drawing;
 use freefall_protocol::brain::{DrawBy, DrawEvent, DrawKind};
 use freefall_system::{Attribute, Desk, Display, Handle, Rect, Unanswered, Window};
 
@@ -28,14 +28,14 @@ pub(crate) enum Host {
         element: Handle,
         area: Rect,
         /// Draws it again when the element moves.
-        line: Command,
+        line: drawing::Drawing,
         window: Option<u32>,
     },
 }
 
 impl Host {
     /// An element's drawing moves with it, also inside its window.
-    pub fn new(window: Option<Window>, element: Option<(&Handle, Option<Rect>)>, line: &Command) -> Host {
+    pub fn new(window: Option<Window>, element: Option<(&Handle, Option<Rect>)>, line: &drawing::Drawing) -> Host {
         match (element, window) {
             (Some((element, Some(area))), window) => Host::Element {
                 element: element.clone(),
@@ -218,7 +218,7 @@ mod tests {
 
     use super::*;
     use crate::drawing::Drawing;
-    use crate::testing::line_on;
+    use crate::testing::drawing;
 
     const HOME: Display = Display {
         id: 1,
@@ -241,7 +241,7 @@ mod tests {
     }
 
     fn on_element(board: &mut Board, element: Handle, window: Option<u32>) {
-        let line = line_on("box");
+        let line = drawing("box #1");
         let host = Host::Element {
             element,
             area: BUTTON,

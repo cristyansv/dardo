@@ -59,11 +59,12 @@ fn covered_by(owner: &str) -> Refusal {
 
 #[cfg(test)]
 mod tests {
+    use freefall_lines::Button;
     use freefall_system::testing::FakeDesk;
     use freefall_system::{OwnWindows, Rect, Window};
 
     use super::*;
-    use crate::order::{Action, Button};
+    use crate::order::Action;
     use crate::plan::{Held, To, plan};
 
     const TARGET: i32 = 500;

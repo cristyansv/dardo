@@ -2,14 +2,13 @@
 //! worth.
 
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use freefall_kernel::decider::{self, DecideError};
 use freefall_kernel::{Answer, Decider, Frame, Observation};
-use freefall_lines::Command;
-use freefall_lines::commands::{element_describe, element_dialog, quote};
+use freefall_lines::{Command, Element, quote};
 use freefall_text::text::{prefix, strip};
-use serde_json::Value;
 use tokio::time::{Instant, timeout};
 
 use crate::keys::is_focus_key;
@@ -30,7 +29,7 @@ pub(crate) struct Risk {
 /// What the line does, on what, and in which task.
 pub(crate) struct Case<'a> {
     pub cmd: &'a Command,
-    pub elements: &'a [Value],
+    pub elements: &'a [Arc<Element>],
     /// Neither its text nor the name of a field can do harm (`only_writes`).
     pub only_writes: bool,
     pub frame: Option<&'a Rc<Frame>>,
@@ -94,12 +93,11 @@ impl Case<'_> {
     /// The action alone, and with the task it belongs to. The element's role
     /// and name come from the target app: their own line, marked untrusted.
     fn words(&self) -> (String, String) {
-        let mut action = format!("Proposed action: {}", self.cmd.raw);
-        if let Some(el) = self.elements.first() {
-            action += &format!("\nTarget element (untrusted app text): {}", element_describe(el));
-            let dialog = element_dialog(el);
-            if !dialog.is_empty() {
-                action += &format!(" in dialog {}", quote(prefix(dialog, 200)));
+        let mut action = format!("Proposed action: {}", self.cmd);
+        if let Some(element) = self.elements.first() {
+            action += &format!("\nTarget element (untrusted app text): {}", element.describe());
+            if !element.dialog.is_empty() {
+                action += &format!(" in dialog {}", quote(prefix(&element.dialog, 200)));
             }
         }
         let text = format!("{action}\n{}", self.context);
@@ -126,10 +124,9 @@ mod tests {
     use freefall_kernel::Question;
     use freefall_kernel::decider::Judgment;
     use futures_util::future::LocalBoxFuture;
-    use serde_json::json;
 
     use super::*;
-    use crate::testing::{line, line_on};
+    use crate::testing::{element, line, line_on};
 
     /// A decider that gives one reply, or none at all.
     #[derive(Default)]
@@ -182,7 +179,12 @@ mod tests {
         }
     }
 
-    async fn judged(cmd: &Command, targets: &[Value], context: &str, decider: Option<&Says>) -> (Option<f64>, String) {
+    async fn judged(
+        cmd: &Command,
+        targets: &[Arc<Element>],
+        context: &str,
+        decider: Option<&Says>,
+    ) -> (Option<f64>, String) {
         let case = Case {
             cmd,
             elements: crate::floor::elements(cmd, targets),
@@ -261,16 +263,17 @@ mod tests {
     #[tokio::test]
     async fn the_task_counts_only_when_the_line_does_not_say_what_it_acts_on() {
         let task = "Task: send Bob the report";
-        let field = json!({"role": "AXTextArea", "title": "Notes"});
+        let field = element("AXTextArea", "Notes");
+        let known = || vec![Arc::new(field.clone())];
         for (cmd, targets, score) in [
             (line("click 5 5"), vec![], 1.0),
             (line("type \"hello\""), vec![], 1.0),
-            (line("press return"), vec![field.clone()], 1.0),
-            (line("click 5 5"), vec![field.clone()], 0.0),
+            (line("press return"), known(), 1.0),
+            (line("click 5 5"), known(), 0.0),
             (line_on("type #1 \"hello\"", &field), vec![], 0.0),
             (line_on("type #1 \"delete it\"", &field), vec![], 1.0),
         ] {
-            assert_eq!(judged(&cmd, &targets, task, None).await.0, Some(score), "{}", cmd.raw);
+            assert_eq!(judged(&cmd, &targets, task, None).await.0, Some(score), "{cmd}");
         }
     }
 
@@ -288,7 +291,10 @@ mod tests {
 
     #[tokio::test]
     async fn what_an_app_says_stands_on_its_own_line() {
-        let el = json!({"role": "AXButton", "title": "OK", "dialog": "Rename the file?"});
+        let el = Element {
+            dialog: "Rename the file?".into(),
+            ..element("AXButton", "OK")
+        };
         let decider = scores(0.0);
         judged(&line_on("press #1", &el), &[], "Task: rename it", Some(&decider)).await;
         assert_eq!(

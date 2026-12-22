@@ -1,8 +1,7 @@
 //! What a Gemini computer-use model asks for, as command lines. Its points
 //! are on a grid from 0 to 999 over the screenshot; the lines have pixels.
 
-use freefall_lines::commands::{MAX_TYPE_CHARS, MAX_WAIT_MS, quote};
-use freefall_lines::keys::normalize_key;
+use freefall_lines::{MAX_TYPED, MAX_WAIT_MS, keys, quote};
 use freefall_text::text::{round, squash};
 use serde_json::Value;
 
@@ -202,9 +201,7 @@ impl Action<'_> {
             lines.push("press delete".into());
         }
         let text: Vec<char> = self.args["text"].as_str().unwrap_or_default().chars().collect();
-        let pieces = text
-            .chunks(MAX_TYPE_CHARS)
-            .map(|piece| piece.iter().collect::<String>());
+        let pieces = text.chunks(MAX_TYPED).map(|piece| piece.iter().collect::<String>());
         lines.extend(pieces.map(|piece| format!("type {}", quote(&piece.replace("\r\n", "\n").replace('\r', "\n")))));
         if is_on("press_enter") {
             lines.push("press return".into());
@@ -278,24 +275,28 @@ fn key(name: &Value) -> Result<String, String> {
         .iter()
         .find(|(theirs, _)| *theirs == token)
         .map_or(token.as_str(), |(_, ours)| ours);
-    let key = normalize_key(ours, false).ok_or_else(unknown)?;
-    // Windows reads "delete" as the other one, so say which.
-    Ok(if key == "delete" { "backspace".into() } else { key })
+    keys::key(ours, false)
+        .map(|key| keys::joined(&[key]))
+        .ok_or_else(unknown)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use freefall_lines::commands::{Parsed, parse_line};
+    use freefall_lines::{Grammar, Scale};
     use serde_json::json;
 
     const SCREEN: (u32, u32) = (1280, 800);
 
     fn lines(action: &str, args: Value) -> Vec<String> {
         let lines = super::lines(action, &args, SCREEN);
+        let grammar = Grammar {
+            scale: Scale::Pixels(1280, 800),
+            ..Grammar::default()
+        };
         for line in &lines {
-            let parsed = parse_line(line, Some(1280), Some(800), 0, None, false);
-            assert!(matches!(parsed, Some(Parsed::Command(_))), "{line}: {parsed:?}");
+            let read = grammar.read(line);
+            assert!(matches!(read, Some(Ok(_))), "{line}: {read:?}");
         }
         lines
     }
@@ -396,10 +397,10 @@ mod tests {
 
     #[test]
     fn long_text_is_typed_in_pieces() {
-        let lines = lines("type", json!({"text": "é".repeat(MAX_TYPE_CHARS + 1)}));
+        let lines = lines("type", json!({"text": "é".repeat(MAX_TYPED + 1)}));
         assert_eq!(
             lines,
-            [format!("type \"{}\"", "é".repeat(MAX_TYPE_CHARS)), "type \"é\"".into()]
+            [format!("type \"{}\"", "é".repeat(MAX_TYPED)), "type \"é\"".into()]
         );
     }
 

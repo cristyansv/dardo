@@ -3,24 +3,10 @@
 use std::borrow::Cow;
 use std::time::Instant;
 
-use freefall_lines::Command;
-use freefall_lines::keys::KEY_NAMES;
+use freefall_lines::keys::Key;
+use freefall_lines::{Button, Command, Deed, Hold, Verb};
 use freefall_protocol::Mode;
 use freefall_system::{Facts, Handle, Mapping, Point, Process, Rect};
-
-/// The canonical name of a key, such as "cmd" or "return".
-pub type Key = &'static str;
-
-pub fn key(name: &str) -> Option<Key> {
-    KEY_NAMES.iter().find(|key| **key == name).copied()
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Button {
-    Left,
-    Right,
-    Middle,
-}
 
 /// What a person does with a mouse and a keyboard.
 #[derive(Debug, Clone, PartialEq)]
@@ -66,18 +52,11 @@ pub struct Use {
     pub element: Handle,
     /// What the agent saw of it when it chose it.
     pub as_it_was: Facts,
-    pub how: How,
+    pub deed: Deed,
     /// The part of the screens in the picture the agent saw.
     pub seen: Rect,
     /// Only through accessibility: when that fails, no click and no keys.
     pub only_ax: bool,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum How {
-    Press,
-    Focus,
-    Type(String),
 }
 
 /// Where the hands may act.
@@ -153,42 +132,37 @@ impl Action {
     /// The line as something to do. `picture`: where the picture its numbers
     /// are about lies on the screens.
     pub fn read(line: &Command, picture: Option<Mapping>) -> Result<Action, Refusal> {
-        let place = |spot: Option<(i64, i64)>| {
-            let (Some((x, y)), Some(picture)) = (spot, picture) else {
-                return Err(Refusal::new(NO_PLACE));
-            };
+        let place = |(x, y): (i64, i64)| {
+            let picture = picture.ok_or_else(|| Refusal::new(NO_PLACE))?;
             Ok(picture.on_screen(x as f64, y as f64))
         };
-        let a_key = |name| key(name).ok_or_else(|| Refusal::new("bad_command: no such key"));
-        let click = |button, count| {
+        let click = |at, button, count| {
             Ok(Action::Click {
-                at: place(line.point())?,
+                at: place(at)?,
                 button,
                 count,
             })
         };
-        match line.verb.as_str() {
-            "move" => Ok(Action::Move(place(line.point())?)),
-            "click" => click(button(line), line.int("count").clamp(1, 3) as u8),
-            "double" => click(Button::Left, 2),
-            "drag" => Ok(Action::Drag {
-                from: place(line.point())?,
-                to: place(line.end_point())?,
+        match &line.verb {
+            Verb::Move(at) => Ok(Action::Move(place(*at)?)),
+            Verb::Click { at, button, times } => click(*at, *button, *times),
+            Verb::Double(at) => click(*at, Button::Left, 2),
+            Verb::Drag { from, to } => Ok(Action::Drag {
+                from: place(*from)?,
+                to: place(*to)?,
             }),
-            "scroll" => Ok(Action::Scroll {
-                at: place(line.point())?,
-                across: wheel(line.int("dx")),
-                down: wheel(line.int("dy")),
+            Verb::Scroll { at, by: (right, down) } => Ok(Action::Scroll {
+                at: place(*at)?,
+                across: wheel(*right),
+                down: wheel(*down),
             }),
-            "type" => Ok(Action::Type(line.text().into())),
-            "press" => Ok(Action::Press(line.keys().map(a_key).collect::<Result<_, _>>()?)),
-            "hold" if line.holds_mouse() => Ok(Action::HoldMouse(button(line))),
-            "hold" => Ok(Action::Hold(a_key(line.key())?)),
-            "release" => match line.key() {
-                "all" => Ok(Action::ReleaseAll),
-                "mouse" => Ok(Action::ReleaseMouse),
-                name => Ok(Action::Release(a_key(name)?)),
-            },
+            Verb::Type(text) => Ok(Action::Type(text.clone())),
+            Verb::Press(keys) => Ok(Action::Press(keys.clone())),
+            Verb::Hold(Hold::Key(key)) => Ok(Action::Hold(key)),
+            Verb::Hold(Hold::Mouse(button)) => Ok(Action::HoldMouse(*button)),
+            Verb::Release(Some(Hold::Key(key))) => Ok(Action::Release(key)),
+            Verb::Release(Some(Hold::Mouse(_))) => Ok(Action::ReleaseMouse),
+            Verb::Release(None) => Ok(Action::ReleaseAll),
             _ => Err(Refusal::new(
                 "bad_command: not something to do with the mouse or the keyboard",
             )),
@@ -207,14 +181,6 @@ impl Action {
     }
 }
 
-fn button(line: &Command) -> Button {
-    match line.args.get("button").and_then(|name| name.as_str()) {
-        Some("right") => Button::Right,
-        Some("middle") => Button::Middle,
-        _ => Button::Left,
-    }
-}
-
 /// At least one line for any distance.
 fn wheel(pixels: i64) -> i32 {
     match (pixels as f64 / LINE).round() as i32 {
@@ -225,26 +191,19 @@ fn wheel(pixels: i64) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use freefall_lines::{Parsed, parse_line};
+    use freefall_lines::testing::line;
     use freefall_system::Display;
 
     use super::*;
 
-    fn read(line: &str) -> Result<Action, Refusal> {
+    fn read(text: &str) -> Result<Action, Refusal> {
         let laptop = Display {
             id: 1,
             area: Rect::new(0.0, 0.0, 1000.0, 500.0),
             scale: 1.0,
         };
         let picture = laptop.picture_of(laptop.area, 1000);
-        Action::read(&parsed(line), Some(picture))
-    }
-
-    fn parsed(line: &str) -> Command {
-        match parse_line(line, None, None, 0, None, false) {
-            Some(Parsed::Command(command)) => command,
-            _ => panic!("not a line: {line}"),
-        }
+        Action::read(&line(text), Some(picture))
     }
 
     #[test]
@@ -280,15 +239,15 @@ mod tests {
 
     #[test]
     fn a_place_needs_a_picture() {
-        let refused = Action::read(&parsed("click 10 20"), None).unwrap_err();
+        let refused = Action::read(&line("click 10 20"), None).unwrap_err();
         assert_eq!(refused.error, "no_frame_mapping");
-        assert!(Action::read(&parsed("press a"), None).is_ok());
+        assert!(Action::read(&line("press a"), None).is_ok());
     }
 
     #[test]
     fn what_is_said_or_shown_is_nothing_to_do() {
-        for line in ["say \"hi\"", "done \"ok\"", "wait 100", "open \"Safari\""] {
-            assert!(read(line).unwrap_err().error.starts_with("bad_command: "), "{line}");
+        for text in ["say \"hi\"", "done \"ok\"", "wait 100", "open \"Safari\""] {
+            assert!(read(text).unwrap_err().error.starts_with("bad_command: "), "{text}");
         }
     }
 }

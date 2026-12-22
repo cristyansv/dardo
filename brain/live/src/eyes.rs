@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use freefall_kernel::job::off_thread;
 use freefall_kernel::{Frame, FrameRing};
+use freefall_lines::Point;
 use freefall_picture::{Area, Gray};
 use freefall_planner::FrameHold;
 
@@ -77,7 +78,7 @@ impl Eyes {
     /// Whether what a model points at changed since the screenshot it was
     /// shown, or most of the screen did. A clock or a cursor somewhere else
     /// does not count: asking the model again takes a whole step.
-    pub async fn moved(&self, shown: &Rc<Frame>, points: Vec<(i64, i64)>) -> bool {
+    pub async fn moved(&self, shown: &Rc<Frame>, points: Vec<Point>) -> bool {
         let Some(now) = self.look().filter(|now| now.jpeg != shown.jpeg) else {
             return false;
         };
@@ -91,7 +92,7 @@ impl Eyes {
     }
 }
 
-fn changed_at(before: &Gray, after: &Gray, points: &[(i64, i64)]) -> bool {
+fn changed_at(before: &Gray, after: &Gray, points: &[Point]) -> bool {
     let (width, height) = (before.width, before.height);
     if (after.width, after.height) != (width, height) {
         return true;
