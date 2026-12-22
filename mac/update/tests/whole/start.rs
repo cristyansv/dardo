@@ -18,12 +18,11 @@ use crate::world::{World, tiny, version_of};
 fn opened() -> World {
     let world = World::new();
     let home = world.home.path();
-    let old = world.folder().join("old");
-    fs::create_dir_all(&old).unwrap();
-    fs::rename(world.app(), old.join("Tiny.app")).unwrap();
+    fs::create_dir_all(world.other().parent().unwrap()).unwrap();
+    fs::rename(world.app(), world.other()).unwrap();
     tiny("1.0.1").build(world.app().parent().unwrap());
     let note = world.folder().join("installed-1.0.1.json");
-    fs::write(&note, r#"{"version":"1.0.1","why":"it did not start","live":true}"#).unwrap();
+    fs::write(&note, r#"{"version":"1.0.1","why":"it did not start"}"#).unwrap();
     let open = home.join("open");
     fs::write(&open, "#!/bin/sh\necho \"$2\" >> \"$0ed\"\n").unwrap();
     fs::set_permissions(&open, fs::Permissions::from_mode(0o700)).unwrap();
@@ -58,7 +57,7 @@ fn a_version_that_starts_stays() {
     // It takes a moment to start.
     sleep(Duration::from_millis(300));
     let nobody = StubServer::start([]);
-    assert!(world.updater_of("1.0.1", &nobody).arrived().unwrap().live);
+    assert!(world.updater_of("1.0.1", &nobody).arrived().is_some());
     // It has put another one in its place already, which did not start yet.
     let other = world.folder().join("installed-1.0.2.json");
     fs::write(&other, "{}").unwrap();
@@ -84,6 +83,6 @@ fn a_version_that_does_not_start_goes_and_is_not_tried_again() {
     );
     let nobody = StubServer::start([]);
     assert_eq!(world.updater(&nobody).arrived(), None);
-    let left: Vec<_> = fs::read_dir(world.folder()).unwrap().collect();
-    assert_eq!(left.len(), 1, "{left:?}");
+    let failed = world.folder().join("failed");
+    assert!(!failed.exists() && !world.other().exists(), "nothing of it stays");
 }

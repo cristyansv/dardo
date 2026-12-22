@@ -12,6 +12,8 @@ mod release;
 mod rhythm;
 mod signer;
 mod start;
+#[cfg(feature = "testing")]
+pub mod testing;
 mod this_mac;
 mod tool;
 mod updater;
@@ -20,7 +22,7 @@ mod version;
 use futures_util::future::LocalBoxFuture;
 use futures_util::stream::LocalBoxStream;
 
-pub use release::{Release, Releases};
+pub use release::{REPOSITORY, Release, Releases};
 pub use signer::Signer;
 pub use start::start;
 pub use this_mac::{Mac, ThisMac};
@@ -29,42 +31,39 @@ pub use version::Version;
 
 /// Newer versions of the app that runs.
 pub trait Updates {
-    /// When this version has just taken the place of another. It is said once,
-    /// and what the other one needed goes.
-    fn arrived(&self) -> Option<Arrived>;
+    /// This version, when it has just taken the place of another. It is said
+    /// once, and what the other one needed goes.
+    fn arrived(&self) -> Option<Version>;
 
-    /// It looks for as long as somebody listens. What there is comes again and
-    /// again, until something else is so.
-    fn news(&self) -> LocalBoxStream<'static, News>;
+    /// It looks for as long as somebody listens, and tells every few seconds
+    /// what it knows. It never ends.
+    fn news(&self) -> LocalBoxStream<'static, Update>;
 
-    /// Puts the one that is ready in the place of this app, and opens it once
-    /// this program is gone. `live`: whether Live is on now. False: nothing
-    /// has changed.
-    fn install(&self, live: bool) -> LocalBoxFuture<'static, bool>;
-
-    /// The page of the one that the user has to get.
-    fn show_page(&self);
+    /// Puts the one that is coming in the place of this app, and opens it once
+    /// this program is gone. False: everything is as it was, and it may still
+    /// be on its way.
+    fn install(&self) -> LocalBoxFuture<'static, bool>;
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Arrived {
-    pub version: Version,
-    /// Live was on before.
-    pub live: bool,
-}
-
+/// What is known of newer versions.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum News {
-    /// It is here, and right.
-    Ready(Release),
-    /// This app cannot put it in its place: the user has to get it.
-    ByHand(Release),
+pub enum Update {
+    /// There is none for this Mac.
+    UpToDate,
+    /// It is being fetched, or waits until nobody would notice.
+    Coming(Release),
+    /// This app cannot write where it is: the user has to get it.
+    Out(Release),
+    /// GitHub did not answer, as without a network. It is asked again.
+    NoAnswer,
 }
 
-impl News {
-    pub fn release(&self) -> &Release {
+impl Update {
+    /// The newer version, if there is one.
+    pub fn release(&self) -> Option<&Release> {
         match self {
-            News::Ready(release) | News::ByHand(release) => release,
+            Update::Coming(release) | Update::Out(release) => Some(release),
+            Update::UpToDate | Update::NoAnswer => None,
         }
     }
 }

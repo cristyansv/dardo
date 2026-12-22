@@ -32,12 +32,11 @@ mod app {
     use std::{fs, process, thread};
 
     use freefall_system::testing::app_behind;
-    use freefall_update::{Mac, News, Releases, Setting, Signer, ThisMac, Updater, Updates, Version};
+    use freefall_update::{Mac, Releases, Setting, Signer, ThisMac, Update, Updater, Updates, Version};
     use futures_util::future::LocalBoxFuture;
     use futures_util::{FutureExt, StreamExt};
     use objc2::MainThreadMarker;
     use tokio::runtime::LocalOptions;
-    use url::Url;
 
     pub const ID: &str = "org.example.tiny-update";
 
@@ -60,8 +59,6 @@ mod app {
         fn open_later(&self, app: &Path, note: &Path) -> io::Result<()> {
             ThisMac.open_later(app, note)
         }
-
-        fn show(&self, _page: &Url) {}
     }
 
     pub fn run(app: &Path) -> ! {
@@ -98,17 +95,16 @@ mod app {
             mac: Arc::new(Hurried),
         });
         say("starts");
-        if let Some(arrived) = updater.arrived() {
-            return say(&format!("arrived, live {}", arrived.live));
+        if updater.arrived().is_some() {
+            return say("has the place");
         }
-        match updater.news().next().await {
-            Some(News::Ready(release)) => say(&format!("has {}", release.version)),
-            other => return say(&format!("has {other:?}")),
+        let mut news = updater.news();
+        while let Some(Update::Coming(_)) = news.next().await {
+            if updater.install().await {
+                return say("goes");
+            }
         }
-        match updater.install(true).await {
-            true => say("goes"),
-            false => say("stays"),
-        }
+        say("stays");
     }
 
     pub fn version(app: &Path) -> String {
@@ -159,15 +155,14 @@ mod test {
         run("/usr/bin/open", &["-g"], &[&app]);
         let log = || fs::read_to_string(home.join("log")).unwrap_or_default();
         let start = Instant::now();
-        while !log().contains("arrived") && start.elapsed() < Duration::from_secs(40) {
+        while !log().contains("place") && start.elapsed() < Duration::from_secs(40) {
             sleep(Duration::from_millis(50));
         }
         let left: Vec<_> = fs::read_dir(home.join("updates")).unwrap().collect();
         for folder in [&app, &newer.join("Tiny.app")] {
             let _ = Command::new(REGISTER).arg("-u").arg(folder).output();
         }
-        let did = "1.0.0 starts\n1.0.0 has 1.0.1\n1.0.0 goes\n1.0.1 starts\n1.0.1 arrived, live true\n";
-        assert_eq!(log(), did);
+        assert_eq!(log(), "1.0.0 starts\n1.0.0 goes\n1.0.1 starts\n1.0.1 has the place\n");
         assert_eq!(version(&app), "1.0.1");
         assert!(left.is_empty(), "{left:?}");
         println!("it opened again, up to date, after {:?}", start.elapsed());

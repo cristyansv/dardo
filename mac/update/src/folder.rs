@@ -12,26 +12,21 @@ use tempfile::TempDir;
 
 use crate::version::Version;
 
-/// With the app that takes the place of this one.
-const NEXT: &str = "next";
-/// With the app that had the place before.
-const OLD: &str = "old";
-/// `start.rs` has this name and the one above too.
+/// With the app that takes the place of this one, and after that with the old
+/// one. `start.rs` has these names too.
+const OTHER: &str = "other";
 const SKIPPED: &str = "skipped.json";
 
 #[derive(Debug, Clone)]
 pub struct Folder(PathBuf);
 
 /// A version, and what is to be known of it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Note {
-    pub version: String,
+#[derive(Serialize, Deserialize)]
+struct Note {
+    version: String,
     /// Why it is not tried again. Before it starts for the first time: why it
     /// would not be, if it never does.
-    pub why: String,
-    /// Live was on when the version before it ended.
-    #[serde(default)]
-    pub live: bool,
+    why: String,
 }
 
 impl Folder {
@@ -54,76 +49,60 @@ impl Folder {
     }
 
     /// The folder with the version that waits, if one does.
-    pub fn next(&self) -> PathBuf {
-        self.0.join(NEXT)
+    pub fn other(&self) -> PathBuf {
+        self.0.join(OTHER)
     }
 
     /// What is in this folder waits from now on.
     pub fn wait(&self, ready: &Path) -> io::Result<()> {
-        self.drop_next();
-        fs::rename(ready, self.next())
+        self.drop_other();
+        fs::rename(ready, self.other())
     }
 
-    pub fn drop_next(&self) {
-        let _ = fs::remove_dir_all(self.next());
-    }
-
-    /// The folder with the version that waited, where the old one goes.
-    pub fn old(&self) -> io::Result<PathBuf> {
-        let old = self.0.join(OLD);
-        let _ = fs::remove_dir_all(&old);
-        fs::rename(self.next(), &old)?;
-        Ok(old)
+    pub fn drop_other(&self) {
+        let _ = fs::remove_dir_all(self.other());
     }
 
     /// For the version that takes the place of this one. It is there until
     /// that one starts.
-    pub fn leave(&self, version: Version, live: bool) -> io::Result<PathBuf> {
+    pub fn leave(&self, version: Version) -> io::Result<PathBuf> {
         let name = left_for(version);
-        self.write(&name, version, "it did not start", live)?;
+        self.write(&name, version, "it did not start")?;
         Ok(self.0.join(name))
     }
 
-    /// What the version before this one left. Only one of those who ask gets
-    /// it.
-    pub fn take(&self, version: Version) -> Option<Note> {
-        let name = left_for(version);
-        let note = self.read(&name);
-        fs::remove_file(self.0.join(name)).ok()?;
-        note
+    /// Whether the version before this one left a note. Only one of those who
+    /// ask gets it.
+    pub fn take(&self, version: Version) -> bool {
+        fs::remove_file(self.0.join(left_for(version))).is_ok()
     }
 
-    /// Nothing stays that only the version before this one needed, or that
-    /// never came to its end.
+    /// Nothing stays that never came to its end.
     pub fn tidy(&self) {
         let there = fs::read_dir(&self.0).into_iter().flatten().flatten();
-        for thing in there.filter(|thing| thing.file_name() != NEXT && thing.file_name() != SKIPPED) {
-            let _ = fs::remove_dir_all(thing.path());
+        for thing in there.filter(|thing| thing.file_name() != OTHER && thing.file_name() != SKIPPED) {
+            let path = thing.path();
+            let _ = fs::remove_dir_all(&path).or_else(|_| fs::remove_file(&path));
         }
     }
 
     /// This version is not for this Mac, and is not fetched again.
     pub fn skip(&self, version: Version, why: &str) -> io::Result<()> {
-        self.write(SKIPPED, version, why, false)
+        self.write(SKIPPED, version, why)
     }
 
     pub fn skips(&self, version: Version) -> bool {
-        self.read(SKIPPED)
-            .is_some_and(|note| note.version == version.to_string())
+        let note = fs::read(self.0.join(SKIPPED)).unwrap_or_default();
+        let note = serde_json::from_slice::<Note>(&note);
+        note.is_ok_and(|note| note.version == version.to_string())
     }
 
-    fn write(&self, name: &str, version: Version, why: &str, live: bool) -> io::Result<()> {
+    fn write(&self, name: &str, version: Version, why: &str) -> io::Result<()> {
         let note = Note {
             version: version.to_string(),
             why: why.into(),
-            live,
         };
         private::replace(&self.0.join(name), &serde_json::to_vec(&note)?)
-    }
-
-    fn read(&self, name: &str) -> Option<Note> {
-        let text = fs::read(self.0.join(name)).ok()?;
-        serde_json::from_slice(&text).ok()
     }
 }
 
@@ -179,9 +158,9 @@ mod tests {
         let (_home, folder) = made();
         comes(&folder, "one");
         comes(&folder, "two");
-        assert_eq!(names(&folder.next()), ["two"]);
-        folder.drop_next();
-        assert!(!folder.next().exists());
+        assert_eq!(names(&folder.other()), ["two"]);
+        folder.drop_other();
+        assert!(!folder.other().exists());
     }
 
     #[test]
@@ -195,20 +174,24 @@ mod tests {
     }
 
     #[test]
-    fn one_version_leaves_a_note_for_the_next_and_what_it_needed_goes() {
+    fn a_note_is_for_one_version_and_is_there_once() {
         let (_home, folder) = made();
-        assert_eq!(folder.take(version("1.2.3")), None);
+        assert!(!folder.take(version("1.2.3")));
+        folder.leave(version("1.2.3")).unwrap();
+        assert!(!folder.take(version("1.2.2")), "it is for another");
+        assert!(folder.take(version("1.2.3")));
+        assert!(!folder.take(version("1.2.3")));
+    }
+
+    #[test]
+    fn only_what_waits_and_what_is_known_stays() {
+        let (_home, folder) = made();
         folder.skip(version("1.2.2"), "it did not start").unwrap();
         comes(&folder, "Tiny.app");
-        assert_eq!(folder.old().unwrap(), folder.path().join("old"));
-        folder.leave(version("1.2.3"), true).unwrap();
-        comes(&folder, "Tiny.app");
+        folder.leave(version("1.2.3")).unwrap();
         let part = folder.parts().unwrap().keep();
         assert!(part.exists());
-        assert_eq!(folder.take(version("1.2.2")), None, "it is for another");
-        assert!(folder.take(version("1.2.3")).unwrap().live);
-        assert_eq!(folder.take(version("1.2.3")), None, "it is there once");
         folder.tidy();
-        assert_eq!(names(folder.path()), ["next", "skipped.json"]);
+        assert_eq!(names(folder.path()), ["other", "skipped.json"]);
     }
 }

@@ -9,7 +9,6 @@ use freefall_system::Reopen;
 use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
 use tokio::time::sleep;
-use url::Url;
 
 use crate::signer::Signer;
 use crate::start::start;
@@ -33,9 +32,6 @@ pub trait Mac: Send + Sync {
     /// Once this program is gone. `note`: what was left for it. The old one
     /// comes back if it does not start.
     fn open_later(&self, app: &Path, note: &Path) -> io::Result<()>;
-
-    /// A page in the browser of the user.
-    fn show(&self, page: &Url);
 }
 
 pub struct ThisMac;
@@ -66,9 +62,5 @@ impl Mac for ThisMac {
 
     fn open_later(&self, app: &Path, note: &Path) -> io::Result<()> {
         start(&Reopen::default(), app, note, PATIENCE)
-    }
-
-    fn show(&self, page: &Url) {
-        let _ = run(Command::new("/usr/bin/open").arg(page.as_str()));
     }
 }

@@ -13,7 +13,6 @@ use freefall_kernel::job::off_thread;
 use futures_util::future::LocalBoxFuture;
 use futures_util::stream::LocalBoxStream;
 use futures_util::{FutureExt, StreamExt};
-use tokio::task::spawn_blocking;
 
 use crate::change::{Change, Kept};
 use crate::folder::Folder;
@@ -25,21 +24,21 @@ use crate::rhythm::{Rhythm, TICK};
 use crate::signer::Signer;
 use crate::this_mac::{Mac, ThisMac};
 use crate::version::Version;
-use crate::{Arrived, News, Updates};
+use crate::{Update, Updates};
 
-/// The real one.
-pub struct Updater(Rc<Parts>);
-
-/// What it works with, which a test chooses.
+/// What this app looks for, and with what.
 pub struct Setting {
-    /// The app that runs, and its version.
+    /// The one that runs.
     pub app: PathBuf,
     pub ours: Version,
-    /// Where a newer one waits.
+    /// Its own, for what it gets. It is on the disk of the app, or the user
+    /// has to do it.
     pub folder: PathBuf,
     pub releases: Releases,
     pub mac: Arc<dyn Mac>,
 }
+
+pub struct Updater(Rc<Parts>);
 
 struct Parts {
     app: PathBuf,
@@ -47,16 +46,16 @@ struct Parts {
     folder: Folder,
     releases: Releases,
     mac: Arc<dyn Mac>,
-    /// What there is to tell now.
-    found: RefCell<Option<News>>,
+    /// Since the last look. One that is coming is here already.
+    known: RefCell<Option<Update>>,
 }
 
 impl Updater {
-    /// `app`: the one that runs. `folder`: its own, for what comes.
+    /// Of the app that this is a part of.
     pub fn new(app: PathBuf, folder: PathBuf) -> Updater {
         Updater::with(Setting {
             app,
-            ours: Version::read(env!("CARGO_PKG_VERSION")).expect("three numbers"),
+            ours: Version::read(env!("CARGO_PKG_VERSION")).expect("a version"),
             folder,
             releases: Releases::of_this_app(),
             mac: Arc::new(ThisMac),
@@ -70,53 +69,47 @@ impl Updater {
             folder: Folder::new(setting.folder),
             releases: setting.releases,
             mac: setting.mac,
-            found: RefCell::default(),
+            known: RefCell::default(),
         }))
     }
 }
 
 impl Updates for Updater {
-    fn news(&self) -> LocalBoxStream<'static, News> {
+    fn arrived(&self) -> Option<Version> {
+        let Parts { folder, ours, .. } = &*self.0;
+        let is_new = folder.take(*ours);
+        if is_new {
+            // It is the old one by now.
+            folder.drop_other();
+        }
+        folder.tidy();
+        is_new.then_some(*ours)
+    }
+
+    fn news(&self) -> LocalBoxStream<'static, Update> {
         let parts = self.0.clone();
         let news = stream! {
-            // Only an app that says whose it is can tell who made another.
-            let Some(signer) = parts.signer().await else { return };
             let mut rhythm = Rhythm::new();
             loop {
                 let passed = parts.mac.wait(TICK).await;
-                if rhythm.is_time(passed) {
-                    parts.look(&signer).await;
+                if rhythm.is_time(passed)
+                    && let Some(release) = parts.look().await
+                {
+                    yield Update::Coming(release.clone());
+                    parts.fetch(release).await;
                 }
-                let found = parts.found.borrow().clone();
-                if let Some(news) = found {
-                    yield news;
+                let known = parts.known.borrow().clone();
+                if let Some(known) = known {
+                    yield known;
                 }
             }
         };
         news.boxed_local()
     }
 
-    fn arrived(&self) -> Option<Arrived> {
-        let Parts { folder, ours, .. } = &*self.0;
-        let note = folder.take(*ours);
-        folder.tidy();
-        Some(Arrived {
-            version: *ours,
-            live: note?.live,
-        })
-    }
-
-    fn install(&self, live: bool) -> LocalBoxFuture<'static, bool> {
+    fn install(&self) -> LocalBoxFuture<'static, bool> {
         let parts = self.0.clone();
-        async move { parts.install(live).await }.boxed_local()
-    }
-
-    fn show_page(&self) {
-        let page = self.0.found.borrow().as_ref().map(|news| news.release().page.clone());
-        let mac = self.0.mac.clone();
-        if let Some(page) = page {
-            spawn_blocking(move || mac.show(&page));
-        }
+        async move { parts.install().await }.boxed_local()
     }
 }
 
@@ -126,46 +119,61 @@ impl Parts {
         off_thread(move || mac.signer(&app)).await
     }
 
-    /// Whatever goes wrong, it says nothing of it, and looks again.
-    async fn look(&self, signer: &Signer) {
-        let github = GitHub::new(self.releases.clone());
-        let Ok(latest) = github.latest().await else { return };
-        let is_new = |release: &Release| release.version > self.ours && !self.folder.skips(release.version);
-        let newer = latest.filter(is_new);
-        let known = self.found.borrow().as_ref().map(|news| news.release().clone());
-        if newer == known {
-            return;
-        }
-        // The one that was found may have been taken back.
-        self.found.take();
-        let Some(release) = newer else { return };
-        if self.folder.make().is_err() || !is_free(&self.app, self.folder.path()) {
-            self.found.replace(Some(News::ByHand(release)));
-            return;
-        }
-        match self.have(&github, &release, signer).await {
-            Ok(()) => {
-                self.found.replace(Some(News::Ready(release)));
+    /// The answer is a newer version that is not here yet.
+    async fn look(&self) -> Option<Release> {
+        // Only an app that says whose it is can tell who made another.
+        self.signer().await?;
+        let latest = GitHub::new(self.releases.clone()).latest().await;
+        let mut known = self.known.borrow_mut();
+        let newer = known.as_ref().and_then(Update::release);
+        let Ok(latest) = latest else {
+            // What was newer still is.
+            if newer.is_none() {
+                *known = Some(Update::NoAnswer);
             }
-            Err(Failed::ForNow) => {}
+            return None;
+        };
+        let is_new = |release: &Release| release.version > self.ours && !self.folder.skips(release.version);
+        let Some(release) = latest.filter(is_new) else {
+            *known = Some(Update::UpToDate);
+            return None;
+        };
+        if newer == Some(&release) {
+            return None;
+        }
+        if self.folder.make().is_err() || !is_free(&self.app, self.folder.path()) {
+            *known = Some(Update::Out(release));
+            return None;
+        }
+        // The one before may have been taken back.
+        *known = None;
+        Some(release)
+    }
+
+    async fn fetch(&self, release: Release) {
+        let known = match self.have(&release).await {
+            Ok(()) => Update::Coming(release),
+            Err(Failed::ForNow) => Update::NoAnswer,
             Err(Failed::ForGood(why)) => {
                 let _ = self.folder.skip(release.version, &why);
+                Update::UpToDate
             }
-        }
+        };
+        self.known.replace(Some(known));
     }
 
     /// It waits in its folder after that, and is right.
-    async fn have(&self, github: &GitHub, release: &Release, signer: &Signer) -> Result<(), Failed> {
-        let check = self.check(release, signer.clone());
+    async fn have(&self, release: &Release) -> Result<(), Failed> {
+        let check = self.check(release).await.ok_or(Failed::ForNow)?;
         let folder = self.folder.clone();
-        let (next, this) = (folder.next(), check.clone());
-        if off_thread(move || this.find(&next).is_ok()).await {
+        let (other, this) = (folder.other(), check.clone());
+        if off_thread(move || this.find(&other).is_ok()).await {
             // It came before the app started the last time.
             return Ok(());
         }
         let parts = folder.parts().map_err(for_now)?;
         let zip = parts.path().join("app.zip");
-        github.get(release, &zip).await?;
+        GitHub::new(self.releases.clone()).get(release, &zip).await?;
         off_thread(move || {
             let ready = parts.path().join("ready");
             unpack(&zip, &ready).map_err(Failed::ForGood)?;
@@ -176,33 +184,37 @@ impl Parts {
         .await
     }
 
-    fn check(&self, release: &Release, signer: Signer) -> Check {
-        Check {
+    async fn check(&self, release: &Release) -> Option<Check> {
+        Some(Check {
             version: release.version,
-            signer,
+            signer: self.signer().await?,
             mac: self.mac.clone(),
-        }
+        })
     }
 
-    async fn install(&self, live: bool) -> bool {
-        let Some(News::Ready(release)) = self.found.take() else {
+    async fn install(&self) -> bool {
+        let known = self.known.borrow().clone();
+        let Some(Update::Coming(release)) = known else {
             return false;
         };
-        let Some(signer) = self.signer().await else {
+        let Some(check) = self.check(&release).await else {
             return false;
         };
         let change = Change {
             app: self.app.clone(),
             folder: self.folder.clone(),
-            check: self.check(&release, signer),
+            check,
             mac: self.mac.clone(),
-            live,
         };
-        let done = off_thread(move || change.make()).await;
-        if done == Err(Kept::NotOurs) {
-            self.found.replace(Some(News::ByHand(release)));
+        let kept = off_thread(move || change.make()).await.err();
+        if let Some(why) = kept {
+            self.known.replace(match why {
+                // It has to come again.
+                Kept::Wrong => None,
+                Kept::NotOurs => Some(Update::Out(release)),
+            });
         }
-        done.is_ok()
+        kept.is_none()
     }
 }
 

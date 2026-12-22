@@ -11,7 +11,7 @@ use freefall_system::Reopen;
 const OR_ELSE: &str = r#"
 sleep "$2"
 cd "$(dirname "$1")" && mv "$1" skipped.json || exit 0
-mkdir -p failed && mv "$app" failed && { mv old/*.app "$app" || mv failed/*.app "$app"; }
+mkdir -p failed && mv "$app" failed && { mv other/*.app "$app" || mv failed/*.app "$app"; }
 "$open" -g "$app"
 "#;
 

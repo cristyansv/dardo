@@ -12,12 +12,11 @@ use std::task::Poll;
 use std::time::Duration;
 
 use freefall_http::testing::{Answer, StubServer};
-use freefall_update::{Mac, News, Releases, Setting, Signer, ThisMac, Updater, Version};
-use futures_util::future::{LocalBoxFuture, poll_fn};
-use futures_util::stream::LocalBoxStream;
+use freefall_update::{Mac, Releases, Setting, Signer, ThisMac, Update, Updater, Version};
+use futures_util::future::{self, LocalBoxFuture};
+use futures_util::stream::{LocalBoxStream, poll_fn};
 use futures_util::{FutureExt, StreamExt};
 use tempfile::TempDir;
-use url::Url;
 
 pub const OURS: &str = "org.example.tiny";
 const REPOSITORY: &str = "/manurueda/dardo";
@@ -38,7 +37,6 @@ pub struct TestMac {
     /// What opens when this program is gone.
     pub opens: Mutex<Vec<PathBuf>>,
     pub cannot_open: AtomicBool,
-    pub shown: Mutex<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -60,26 +58,34 @@ impl TestMac {
         self.time.lock().unwrap().slept += time;
     }
 
-    /// What it tells within that time, in words. What it does meanwhile takes
-    /// no time.
-    pub async fn told(&self, news: &mut LocalBoxStream<'static, News>, within: Duration) -> String {
-        self.time.lock().unwrap().left = within;
-        let news = poll_fn(|cx| match news.poll_next_unpin(cx) {
+    /// From now on. What anybody does meanwhile takes none of it.
+    pub fn give(&self, time: Duration) {
+        self.time.lock().unwrap().left = time;
+    }
+
+    /// What it tells within that time, in words, and each time that changes.
+    pub async fn told(&self, news: &mut LocalBoxStream<'static, Update>, within: Duration) -> Vec<String> {
+        self.give(within);
+        let in_time = poll_fn(|cx| match news.poll_next_unpin(cx) {
             Poll::Pending if self.time.lock().unwrap().is_over => Poll::Ready(None),
             news => news,
         });
-        match news.await {
-            None => "nothing".into(),
-            Some(News::Ready(release)) => format!("{} is ready", release.version),
-            Some(News::ByHand(release)) => format!("get {}", release.version),
-        }
+        let words = |update| match update {
+            Update::UpToDate => "up to date".to_owned(),
+            Update::Coming(release) => format!("{} comes", release.version),
+            Update::Out(release) => format!("{} is out at {}", release.version, release.page.path()),
+            Update::NoAnswer => "no answer".to_owned(),
+        };
+        let mut all: Vec<_> = in_time.map(words).collect().await;
+        all.dedup();
+        all
     }
 }
 
 impl Mac for TestMac {
     fn wait(&self, time: Duration) -> LocalBoxFuture<'static, Duration> {
         let clock = self.time.clone();
-        let wait = poll_fn(move |_| {
+        let wait = future::poll_fn(move |_| {
             let mut clock = clock.lock().unwrap();
             clock.is_over = clock.left < time;
             if clock.is_over {
@@ -107,10 +113,6 @@ impl Mac for TestMac {
         }
         self.opens.lock().unwrap().push(app.into());
         Ok(())
-    }
-
-    fn show(&self, page: &Url) {
-        self.shown.lock().unwrap().push(page.to_string());
     }
 }
 
@@ -213,6 +215,11 @@ impl World {
     /// The app that runs.
     pub fn app(&self) -> PathBuf {
         self.home.path().join("Applications/Tiny.app")
+    }
+
+    /// Where the newer one waits, and the old one after that.
+    pub fn other(&self) -> PathBuf {
+        self.folder().join("other/Tiny.app")
     }
 
     pub fn folder(&self) -> PathBuf {
