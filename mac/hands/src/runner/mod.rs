@@ -80,6 +80,10 @@ impl Runner {
             Order::Open(name) => self.open(name, scope, ticket),
             Order::Copy(png) => self.copy(png, scope.mode),
         };
+        if matches!(order, Order::Act(Action::Type(text)) if text.contains(char::is_control)) {
+            // It went there itself, and a tab in it can take the caret on.
+            self.field = None;
+        }
         if done.is_err() {
             self.let_go();
         }
@@ -136,11 +140,10 @@ fn no_app() -> Refusal {
     Refusal::new(NO_APP)
 }
 
-/// Whether the caret is surely where it was.
+/// Whether the caret is surely where it was, or a text is on its way there.
 fn leaves_the_caret(order: &Order) -> bool {
     match order {
-        Order::Act(Action::Type(text)) => !text.contains(char::is_control),
-        Order::Act(action) => matches!(action, Action::Move(_) | Action::Scroll { .. }),
+        Order::Act(action) => matches!(action, Action::Type(_) | Action::Move(_) | Action::Scroll { .. }),
         Order::Copy(_) => true,
         Order::Use(_) | Order::Open(_) => false,
     }
