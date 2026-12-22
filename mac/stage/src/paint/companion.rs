@@ -72,8 +72,11 @@ impl Companion {
     /// Returns when it looks different the next time by itself.
     pub fn show(&mut self, scene: &Scene, body: &Body, now: Instant) -> Option<Instant> {
         let is_shown = scene.shows_companion();
-        let middle = body.pose.tip.moved(MIDDLE.x - TIP.x, MIDDLE.y - TIP.y);
-        self.ribbon.show(&body.trail);
+        let middle = |tip: Point| tip.moved(MIDDLE.x - TIP.x, MIDDLE.y - TIP.y);
+        // It turns around its middle: its tip is not where its light would end.
+        let trail: Vec<Point> = body.trail.iter().map(|tip| middle(*tip)).collect();
+        self.ribbon.show(&trail);
+        let middle = middle(body.pose.tip);
         show_pulse(&self.ripple, body.ripple);
         show_pulse(&self.burst, body.burst.map(|share| (middle, share)));
         self.show_figure(is_shown.then(|| scene.moods.at(now).mood), body, middle, now);
@@ -202,6 +205,28 @@ mod tests {
 
         fn buttons(&self) -> Vec<Button> {
             self.companion.buttons().map(|(button, _)| button).collect()
+        }
+    }
+
+    #[test]
+    fn its_light_comes_from_under_it_whichever_way_it_flies() {
+        for to in [(900.0, 320.0), (20.0, 320.0), (320.0, 20.0), (320.0, 700.0)] {
+            let mut world = World::new();
+            world.show(0);
+            world.stage.fly(Point::new(to.0, to.1), world.at(0));
+            // It turns on its way, and has landed at the last of these.
+            for ms in [50, 120, 200, 260] {
+                world.show(ms);
+                let Companion { ribbon, body, .. } = &world.companion;
+                assert!(!ribbon.layer.isHidden(), "to {to:?} at {ms}");
+                let (from, area, middle) = (ribbon.layer.startPoint(), ribbon.layer.frame(), body.position());
+                let from = (
+                    area.origin.x + from.x * area.size.width,
+                    area.origin.y + from.y * area.size.height,
+                );
+                let off = (from.0 - middle.x).hypot(from.1 - middle.y);
+                assert!(off < 0.01, "to {to:?} at {ms}: {off:.1} beside it");
+            }
         }
     }
 
