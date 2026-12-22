@@ -10,7 +10,7 @@ use freefall_kernel::clock::seconds;
 use freefall_kernel::job::unless;
 use freefall_kernel::model::Space;
 use freefall_kernel::{Config, Decider, SessionClock};
-use freefall_planner::{Ended, Ids, Journal, Parts, Runner, Settings};
+use freefall_planner::{ElementStore, Ended, Ids, Journal, Parts, Runner, Settings};
 use freefall_protocol::{Label, Mode};
 use tokio::sync::oneshot;
 use tokio::task::spawn_local;
@@ -48,9 +48,13 @@ impl Workplace {
     ) -> Workplace {
         let client = Rc::new(Client::new(wire.clone()));
         let resting = client.clone();
+        let elements = match terms.lists_elements() {
+            true => ElementStore::expecting(),
+            false => ElementStore::default(),
+        };
         Workplace {
             journal: services.journal(wire.session()),
-            screen: Screen::new(config.ring_size, clock),
+            screen: Screen::new(config.ring_size, elements, clock),
             board: Board::new(ids, wire),
             floor: Rc::new(Floor::new(move || resting.rest(Label::Listening))),
             terms: Rc::new(terms),

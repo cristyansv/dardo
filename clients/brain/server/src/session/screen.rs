@@ -25,11 +25,11 @@ pub struct Screen {
 
 impl Screen {
     /// `size`: how many frames to keep.
-    pub fn new(size: usize, clock: SessionClock) -> Screen {
+    pub fn new(size: usize, elements: ElementStore, clock: SessionClock) -> Screen {
         Screen {
             ring: Rc::new(FrameRing::new(size)),
             hold: Rc::default(),
-            elements: Rc::default(),
+            elements: Rc::new(elements),
             clock,
         }
     }
@@ -123,7 +123,7 @@ mod tests {
     }
 
     fn screen() -> Screen {
-        Screen::new(4, SessionClock::start())
+        Screen::new(4, ElementStore::default(), SessionClock::start())
     }
 
     #[tokio::test(start_paused = true)]

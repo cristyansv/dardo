@@ -18,9 +18,19 @@ pub const TABLE_WAIT: Duration = Duration::from_millis(300);
 pub struct ElementStore {
     store: RefCell<elements::ElementStore>,
     news: Notify,
+    is_expecting: bool,
 }
 
 impl ElementStore {
+    /// Of a client that reads a table for every frame, so the first one comes
+    /// too.
+    pub fn expecting() -> ElementStore {
+        ElementStore {
+            is_expecting: true,
+            ..ElementStore::default()
+        }
+    }
+
     /// A table from the client, or its word that the last one still holds.
     pub fn receive(&self, data: &Map<String, Value>) -> Result<(), &'static str> {
         self.store.borrow_mut().receive(data)?;
@@ -48,13 +58,17 @@ impl ElementStore {
     }
 
     /// The table for `frame`, waiting up to `limit` for one that was read at
-    /// or after it. The older one when none comes: it may still be right. A
-    /// client that never sent a table is not waited for.
+    /// or after it. The older one when none comes: it may still be right.
+    /// Nobody waits for a client that never sent a table and may have none.
     pub async fn wait_for(&self, frame: &Frame, limit: Duration) -> Option<Rc<ElementTable>> {
         let end = Instant::now() + limit;
         loop {
             let news = self.news.notified();
-            if self.latest().is_none_or(|t| t.frame_seq >= frame.seq as i64) || timeout_at(end, news).await.is_err() {
+            let waits = match self.latest() {
+                Some(table) => table.frame_seq < frame.seq as i64,
+                None => self.is_expecting,
+            };
+            if !waits || timeout_at(end, news).await.is_err() {
                 return self.sized_for(frame);
             }
         }
@@ -111,6 +125,19 @@ mod tests {
         // The older one after the wait: it may still be right.
         assert!(store.wait_for(&third, TABLE_WAIT).await.is_some());
         assert_eq!(start.elapsed().as_millis(), 400);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_first_one_is_worth_the_wait_when_it_comes() {
+        let store = ElementStore::expecting();
+        let first = frame_at(1, 0.0);
+        let (found, ()) = join(store.wait_for(&first, TABLE_WAIT), async {
+            sleep(Duration::from_millis(100)).await;
+            receive(&store, table("a", 1));
+        })
+        .await;
+        assert_eq!(found.unwrap().table, "a");
+        assert_eq!(ElementStore::expecting().wait_for(&first, TABLE_WAIT).await, None);
     }
 
     #[tokio::test(start_paused = true)]

@@ -71,6 +71,11 @@ impl Terms {
         self.capabilities.contains(what)
     }
 
+    /// With each frame the app sends what accessibility lists of its target.
+    pub fn lists_elements(&self) -> bool {
+        self.target_app.is_some() && self.can("ax.elements")
+    }
+
     /// The one of a frame that names none.
     pub fn first_display(&self) -> u32 {
         self.displays.first().map_or(0, |display| display.id)
@@ -221,5 +226,17 @@ mod tests {
         let terms = terms(json!({"capabilities": ["draw"], "displays": [display(7), display(8)]}));
         assert!(terms.can("draw") && !terms.can("ax.query"));
         assert_eq!(terms.first_display(), 7);
+    }
+
+    #[test]
+    fn an_app_lists_the_elements_of_its_target_only() {
+        for (target, can, lists) in [
+            ("Notes", "ax.elements", true),
+            ("Notes", "ax.query", false),
+            ("", "ax.elements", false),
+        ] {
+            let terms = terms(json!({"target_app": target, "capabilities": [can]}));
+            assert_eq!(terms.lists_elements(), lists, "{target} {can}");
+        }
     }
 }
