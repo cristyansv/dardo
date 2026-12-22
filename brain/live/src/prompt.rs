@@ -103,7 +103,7 @@ learn "word"
 unlearn "word"{more}
 
 - X Y are pixels of the attached screenshot: point at the middle of what you see there. For something that is not in it, such as what an earlier command brings, write @"its words" in place of X Y: the words that are on it ("Search field", "second result"). Freefall waits until it is there and locates it. The screen may be in another language than the user speaks: write the words in the language of the screen, and also in the user's when you have not seen it yet, as in @"Search|Buscar".{open}
-- To fill a field: click it, then type, then press enter if it should submit.
+- To fill a field: click it, then type, then press enter if it should submit. A code that they ask you to put in goes in with what confirms it: type it, then press enter or click its button.
 - In most apps press control+tab goes to the next tab, and press control+shift+tab to the one before.
 - wait 3000 gives the user three seconds to look at what is there. To show them three tabs for three seconds each: wait 3000, press control+tab, wait 3000, press control+tab, wait 3000. Never write it for what a command brings: Freefall waits for that by itself.
 - scroll X Y down shows what comes next in the page or the list at X Y, and scroll X Y up what came before. A number is how many times as much as can be seen of it now (scroll X Y down 0.5, scroll X Y down 3), and two are pixels to the right and down (scroll X Y 0 300). scroll X Y bottom and scroll X Y top go to its end and its beginning.{parts}
