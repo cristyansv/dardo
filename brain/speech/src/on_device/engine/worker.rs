@@ -250,15 +250,21 @@ mod tests {
 
     impl Setup {
         async fn ask(&self, model: &'static SpeechModel, script: &'static str) -> Result<String, String> {
+            self.ask_with(&Store::new(&Env::default()), model, script).await
+        }
+
+        async fn ask_with(
+            &self,
+            store: &Store,
+            model: &'static SpeechModel,
+            script: &'static str,
+        ) -> Result<String, String> {
             let recording = Recording {
                 samples: [1; 2400].into(),
                 rate: 24_000,
                 language: script,
             };
-            let text = self
-                .worker
-                .transcribe(model, &Store::new(&Env::default()), recording)
-                .await;
+            let text = self.worker.transcribe(model, store, recording).await;
             text.map_err(|e| e.to_string())
         }
 
@@ -292,6 +298,18 @@ mod tests {
         t.go.send(()).unwrap();
         t.ask(&A, "").await.unwrap();
         assert_eq!(t.events(), ["a:1 is stopped", "a:1 hears", "a:1 finishes"]);
+    }
+
+    #[tokio::test]
+    async fn one_that_comes_later_is_found() {
+        let folder = tempfile::tempdir().unwrap();
+        let env = [("FREEFALL_MODELS_DIR".into(), folder.path().to_str().unwrap().into())];
+        let (t, store) = (setup(), Store::new(&env.into_iter().collect()));
+        t.ask_with(&store, &MISSING, "").await.unwrap_err();
+        let file = store.folder(&MISSING).join(MISSING.files[0].name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "x").unwrap();
+        assert_eq!(t.ask_with(&store, &MISSING, "").await.unwrap(), "1600 samples");
     }
 
     #[tokio::test]
