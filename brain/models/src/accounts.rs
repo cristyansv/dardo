@@ -33,6 +33,7 @@ pub struct Plan {
     pub state: String,
     /// What they have to do first. `None`: it works.
     pub fix: Option<String>,
+    pub sign_in: SignIn,
 }
 
 impl Report {
@@ -67,8 +68,9 @@ pub async fn check(config: &Config) -> Report {
     }
 }
 
+/// Whether somebody is signed in to a program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SignIn {
+pub enum SignIn {
     Yes,
     WithApiKey,
     No,
@@ -148,10 +150,12 @@ fn plan(name: &str, program: Result<Program, String>, state: SignIn, sign_in: &s
                 SignIn::Yes | SignIn::WithApiKey => None,
                 _ => Some(format!("{name}: {words}. {sign_in}")),
             },
+            sign_in: state,
         },
         Err(how_to_get_it) => Plan {
             state: format!("{name} {words}"),
             fix: Some(how_to_get_it),
+            sign_in: state,
         },
     }
 }
@@ -239,28 +243,31 @@ mod tests {
         ] {
             let programs: Vec<_> = codex.map(|body| ("codex", body)).into_iter().collect();
             let (_home, config) = home(&programs);
-            let Plan { state, fix: found } = check(&config).await.chatgpt;
+            let Plan { state, fix: found, .. } = check(&config).await.chatgpt;
             assert!(state.ends_with(words), "{state}");
             assert_eq!(found.is_some(), !fix.is_empty(), "{state}");
             assert!(found.unwrap_or_default().starts_with(fix));
         }
-        for (claude, words, fix) in [
+        for (claude, words, fix, sign_in) in [
             (
                 Some(r#"echo '{"loggedIn": false}'"#),
                 ", not signed in",
                 "Claude Code: not signed in. Run `claude` once in Terminal and sign in with your Claude account.",
+                SignIn::No,
             ),
             (
                 None,
                 "Claude Code not found",
                 "Freefall could not find a trusted Claude Code CLI.",
+                SignIn::NotInstalled,
             ),
         ] {
             let programs: Vec<_> = claude.map(|body| ("claude", body)).into_iter().collect();
             let (_home, config) = home(&programs);
-            let Plan { state, fix: found } = check(&config).await.claude;
-            assert!(state.ends_with(words), "{state}");
-            assert!(found.unwrap().starts_with(fix));
+            let claude = check(&config).await.claude;
+            assert!(claude.state.ends_with(words), "{}", claude.state);
+            assert!(claude.fix.unwrap().starts_with(fix));
+            assert_eq!(claude.sign_in, sign_in);
         }
     }
 

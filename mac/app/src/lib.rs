@@ -4,6 +4,7 @@
 
 mod app;
 mod choice;
+mod claude;
 mod errands;
 mod memory;
 mod microphone;
@@ -25,6 +26,7 @@ mod wish;
 mod words;
 
 pub use app::{first_view, run};
+pub use claude::{Claude, Missing};
 pub use freefall_stage::Speed;
 pub use freefall_update::{Release, Update, Version};
 pub use notice::Notice;

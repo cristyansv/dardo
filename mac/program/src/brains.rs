@@ -8,6 +8,7 @@ use freefall_http::Http;
 use freefall_kernel::config::{Env, Sources};
 use freefall_kernel::connection::Connection;
 use freefall_kernel::{Config, Job};
+use freefall_models::claude_process::ClaudeCode;
 use freefall_models::servers::Found;
 use freefall_models::{accounts, key_check, servers};
 use freefall_speech::{MODELS, Store, find};
@@ -104,6 +105,16 @@ impl freefall_app::Brains for Brains {
         let model = find(spec).map_err(|why| why.to_string())?;
         Store::new(&self.env).remove(model).map_err(|why| why.to_string())
     }
+
+    fn install_claude(&self) -> LocalBoxFuture<'static, Result<(), String>> {
+        let claude = ClaudeCode::new(&self.env);
+        async move { claude.install().await }.boxed_local()
+    }
+
+    fn sign_in_to_claude(&self) -> LocalBoxFuture<'static, Result<(), String>> {
+        let claude = ClaudeCode::new(&self.env);
+        async move { claude.sign_in().await }.boxed_local()
+    }
 }
 
 async fn ollama(config: &Config, http: &Http) -> Found {
@@ -138,8 +149,8 @@ mod tests {
     use std::fs;
     use std::time::Duration;
 
-    use freefall_app::Brains as _;
     use freefall_app::testing::{FakeSecrets, home};
+    use freefall_app::{Brains as _, Missing};
     use freefall_http::testing::{Answer, StubServer};
     use freefall_server::answering;
     use tempfile::TempDir;
@@ -223,5 +234,7 @@ mod tests {
         let config = Rc::new(brains.settings().unwrap());
         let providers = brains.providers(config).await;
         assert!(providers.iter().all(|one| one.problem.is_some()), "{providers:?}");
+        assert_eq!(providers[0].missing, Some(Missing::Program));
+        assert!(brains.sign_in_to_claude().await.is_err());
     }
 }

@@ -140,7 +140,7 @@ impl App {
         let is_heard = !gets_words(&config.live_provider) || view.speech.iter().any(|model| model.is_here);
         if !view.lacks.is_empty() {
             Some(Need::Permission)
-        } else if thinker.brain.is_err() || self.not_ready(&config.live_provider).is_some() {
+        } else if thinker.brain.is_err() || self.is_not_ready(&config.live_provider).is_some() {
             Some(Need::Provider)
         } else if self.open.is_none() || view.providers.is_empty() || self.errands.is_under_way(&Errand::Again) {
             Some(Need::News)
@@ -157,7 +157,8 @@ impl App {
             .filter(|_| self.view.settings.live && self.live == Live::Off);
         let permission = matches!(need, Some(Need::Permission));
         self.look_while(permission, Errand::Lacks, PERMISSIONS, App::look_at_permissions);
-        let provider = matches!(need, Some(Need::Provider));
+        // They may bring Claude Code by themselves, before anything else.
+        let provider = matches!(need, Some(Need::Provider)) || self.missing_of_claude().is_some();
         self.look_while(provider, Errand::SignIn, PROVIDERS, App::look_for_provider);
         let speech_model = matches!(need, Some(Need::SpeechModel));
         if speech_model && self.view.download.is_none() {
