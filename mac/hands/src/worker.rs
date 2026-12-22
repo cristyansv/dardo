@@ -200,6 +200,19 @@ mod tests {
         Order::Act(Action::Drag { from, to })
     }
 
+    /// The hands stand still in the middle of the next drag. Told once they are
+    /// there, and they go on when the other end is dropped.
+    fn halfway(sent: &FakePoster) -> (oneshot::Receiver<()>, Sender<()>) {
+        let (told, are_there) = oneshot::channel();
+        let (go_on, wait) = channel();
+        let mut told = Some(told);
+        sent.after(3, move || {
+            let _ = told.take().map(|told| told.send(()));
+            let _ = wait.recv();
+        });
+        (are_there, go_on)
+    }
+
     fn is_up(sent: &[(Input, To)]) -> bool {
         matches!(sent.last(), Some((Input::Up { at, .. }, _)) if *at == Point::new(1.0, 1.0))
     }
@@ -220,13 +233,15 @@ mod tests {
 
     #[tokio::test]
     async fn everybody_knows_when_the_hands_were_last_at_it() {
-        let (hands, _) = hands();
+        let (hands, sent) = hands();
         let work = hands.work();
         assert_eq!(work.last(), None);
+        let (are_there, go_on) = halfway(&sent);
         let meanwhile = async {
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            are_there.await.unwrap();
             let now = Instant::now();
             assert!(work.last().unwrap() >= now, "they still are");
+            drop(go_on);
         };
         let (done, ()) = tokio::join!(hands.run(drag(), DRIVE), meanwhile);
         done.unwrap();
@@ -286,9 +301,10 @@ mod tests {
     #[tokio::test]
     async fn letting_go_does_not_wait_for_the_line_to_end() {
         let (hands, sent) = hands();
+        let (are_there, go_on) = halfway(&sent);
         let (dragged, _) = tokio::join!(hands.run(drag(), DRIVE), async {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-            hands.let_go().await
+            are_there.await.unwrap();
+            tokio::join!(biased; hands.let_go(), async { drop(go_on) })
         });
         assert_eq!(dragged.unwrap_err().error, "interrupted");
         assert!(is_up(&sent.sent()), "where the button went down");
@@ -297,8 +313,12 @@ mod tests {
     #[tokio::test]
     async fn an_order_nobody_waits_for_stops() {
         let (hands, sent) = hands();
-        let given_up = tokio::time::timeout(Duration::from_millis(20), hands.run(drag(), DRIVE)).await;
-        assert!(given_up.is_err());
+        let (are_there, go_on) = halfway(&sent);
+        tokio::select! {
+            _ = hands.run(drag(), DRIVE) => unreachable!("they stand still"),
+            there = are_there => there.unwrap(),
+        }
+        drop(go_on);
         let click = Action::Click {
             at: Point::new(5.0, 5.0),
             button: Button::Left,
