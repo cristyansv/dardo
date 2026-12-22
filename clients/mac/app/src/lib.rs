@@ -3,15 +3,19 @@
 #![cfg(target_os = "macos")]
 #![allow(dead_code, reason = "the app that uses the session comes next")]
 
+mod choice;
 mod memory;
 mod microphone;
 mod notice;
+mod open;
 mod ports;
 mod session;
 mod settings;
 mod sharing;
 mod shortcut;
 mod tasks;
+#[cfg(test)]
+mod testing;
 mod view;
 mod wish;
 mod words;
