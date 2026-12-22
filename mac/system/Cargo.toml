@@ -24,6 +24,7 @@ objc2-core-graphics.workspace = true
 objc2-foundation.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
+tempfile.workspace = true
 tokio.workspace = true
 
 [[test]]
