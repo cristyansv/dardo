@@ -75,8 +75,10 @@ impl Display {
         let (min, max) = (self.visible.min(), self.visible.max());
         let width = box_.size.width.min(self.visible.size.width);
         let height = box_.size.height.min(self.visible.size.height);
-        let x = box_.min().x.clamp(min.x, max.x - width);
-        let top = box_.max().y.clamp(min.y + height, max.y);
+        // Not `clamp`: rounding can turn the limits around for a box as large
+        // as the room, and then it panics.
+        let x = box_.min().x.min(max.x - width).max(min.x);
+        let top = box_.max().y.min(max.y).max(min.y + height);
         NSRect::new(NSPoint::new(x, top - height), NSSize::new(width, height))
     }
 

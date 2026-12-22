@@ -147,7 +147,9 @@ pub(crate) fn balloon(size: Size, middle: Point, display: Rect) -> Balloon {
     let area = inside(area, display.grown(-EDGE));
     // The tail leaves from where the side is straight.
     let corner = (size.h / 2.0).min(ROUND + TAIL_BASE / 2.0);
-    let y = middle.y.clamp(area.y + corner, area.bottom() - corner);
+    // On one line both limits are its middle, and rounding can turn them
+    // around, where `clamp` panics.
+    let y = middle.y.min(area.bottom() - corner).max(area.y + corner);
     Balloon {
         area,
         tail: Point::new(middle.x + side * (TO_BUBBLE - TAIL), y),
@@ -298,5 +300,14 @@ mod tests {
         assert_eq!(place(1400.0, 500.0), left);
         assert_eq!(place(500.0, 10.0).area, size.at(524.0, 8.0));
         assert_eq!(place(500.0, 2.0).tail.y, 25.0, "it does not leave the bubble");
+    }
+
+    #[test]
+    fn a_bubble_of_one_line_goes_anywhere() {
+        for n in 0..1000 {
+            let y = 20.0 + f64::from(n) * 0.9;
+            let Balloon { area, tail } = balloon(Size::new(120.0, 34.0), Point::new(500.0, y), DISPLAY);
+            assert!((tail.y - area.center().y).abs() < 1e-6, "{y}");
+        }
     }
 }
