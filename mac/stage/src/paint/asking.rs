@@ -29,7 +29,7 @@ pub(crate) enum Button {
 
 const WIDEST: f64 = 340.0;
 /// Of a button, which is as far from the end of the glass as from its sides.
-const HIGH: f64 = 31.0;
+const HIGH: f64 = 30.0;
 /// How wide the light is, and how far it lies inside of the edge.
 const LIGHT: f64 = 1.75;
 const INSET: f64 = 0.75;
@@ -143,5 +143,56 @@ impl Asking {
 
 /// "Press Send" is what it would do.
 fn asked(about: &str) -> String {
-    format!("{}?", signs(about.trim_end_matches(['.', '?'])))
+    let about = signs(about.trim_end_matches('.'));
+    let asks = about.ends_with(['?', '!', '？', '！', '؟']);
+    if asks { about } else { format!("{about}?") }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::theme::Look;
+
+    #[test]
+    fn it_ends_with_one_sign() {
+        for (about, asks) in [
+            ("Press Send", "Press Send?"),
+            ("Press Send.", "Press Send?"),
+            ("¿Lo envío?", "¿Lo envío?"),
+            ("Say \"Go!\"", "Say “Go!”?"),
+            ("送信しますか？", "送信しますか？"),
+        ] {
+            assert_eq!(asked(about), asks);
+        }
+    }
+
+    #[test]
+    fn nothing_on_it_is_cut_or_touches_the_next_thing() {
+        let canvas = Canvas {
+            look: Look::default(),
+            scale: 1.0,
+            still_at: None,
+        };
+        for about in ["Press Send", "Move 214 messages from last year to the bin", "Go"] {
+            let question = Question::new(about, Duration::from_secs(5), Instant::now());
+            let asking = Asking::new(canvas, &question, true);
+            let [(_, no), (_, yes)] = asking.buttons;
+            for (says, area) in [("No", no), ("Yes", yes)] {
+                let wide = Words::new(says, Style::Strong, WHITE).line(WIDEST).w;
+                assert!(area.w - wide >= 24.0, "{says} has room at its sides");
+                assert_eq!(
+                    [area.x, area.y, area.w, area.h].map(f64::fract),
+                    [0.0; 4],
+                    "{about}: it is sharp"
+                );
+            }
+            assert!(
+                no.right() + 6.0 == yes.x && yes.right() + 7.0 == asking.size.w,
+                "{about}"
+            );
+            assert!(no.x >= 18.0 + 18.0);
+        }
+    }
 }

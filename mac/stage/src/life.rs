@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant};
 
+use crate::stay::Stay;
 use crate::theme::Look;
 
 /// How long one that is not kept stays, once it is drawn.
@@ -14,15 +15,23 @@ pub(crate) struct Life {
     /// When drawing it begins, and how long that takes. Ink waits for the
     /// companion, so it can lie ahead. `None`: it is there already.
     drawing: Option<(Instant, Duration)>,
-    /// When it begins to fade. `None`: it is kept.
-    until: Option<Instant>,
+    /// Until it begins to fade. `None`: it is kept.
+    stay: Option<Stay>,
 }
 
 impl Life {
     pub fn new(since: Instant, draws: Duration, keep: bool) -> Life {
         Life {
             drawing: Some((since, draws)),
-            until: (!keep).then(|| since + draws + STAYS),
+            stay: (!keep).then(|| Stay::of(STAYS, since + draws)),
+        }
+    }
+
+    /// There at once, for as long as it takes to read it.
+    pub fn to_read(text: &str, since: Instant) -> Life {
+        Life {
+            drawing: Some((since, Duration::ZERO)),
+            stay: Some(Stay::to_read(text, since)),
         }
     }
 
@@ -30,8 +39,19 @@ impl Life {
     pub fn brief(since: Instant, lasts: Duration) -> Life {
         Life {
             drawing: Some((since, Duration::ZERO)),
-            until: Some(since + lasts.saturating_sub(FADES_OUT)),
+            stay: Some(Stay::of(lasts.saturating_sub(FADES_OUT), since)),
         }
+    }
+
+    /// Whether the pointer is on it now.
+    pub fn point(&mut self, is_on: bool, now: Instant) {
+        if let Some(stay) = &mut self.stay {
+            stay.point(is_on, now);
+        }
+    }
+
+    fn until(self) -> Option<Instant> {
+        self.stay?.until()
     }
 
     /// Who wants no motion sees it from the first moment.
@@ -41,11 +61,11 @@ impl Life {
     }
 
     pub fn is_kept(self) -> bool {
-        self.until.is_none()
+        self.stay.is_none()
     }
 
     pub fn is_gone(self, now: Instant) -> bool {
-        self.until.is_some_and(|until| now >= until + FADES_OUT)
+        self.until().is_some_and(|until| now >= until + FADES_OUT)
     }
 
     /// How much of it is drawn, from 0 to 1, at an even pace.
@@ -55,7 +75,7 @@ impl Life {
 
     pub fn opacity(self, now: Instant) -> f64 {
         let comes = self.drawing.map_or(1.0, |(since, _)| share(since, FADES_IN, now));
-        let goes = self.until.map_or(0.0, |until| share(until, FADES_OUT, now));
+        let goes = self.until().map_or(0.0, |until| share(until, FADES_OUT, now));
         comes * (1.0 - goes)
     }
 
@@ -68,7 +88,7 @@ impl Life {
         let drawing = self
             .drawing
             .filter(|(since, lasts)| now < *since + (*lasts).max(FADES_IN));
-        let next = drawing.map(|(since, _)| since).or(self.until)?;
+        let next = drawing.map(|(since, _)| since).or(self.until())?;
         Some(next.max(now))
     }
 }
@@ -179,6 +199,23 @@ mod tests {
         let late = start + Duration::from_secs(1_000_000);
         assert!(kept.is_kept() && !kept.is_gone(late) && kept.opacity(late) == 1.0);
         assert_eq!(kept.changes(late), None);
+    }
+
+    #[test]
+    fn what_is_to_be_read_does_not_fade_under_the_pointer() {
+        let start = Instant::now();
+        let mut life = Life::to_read("It is Tuesday.", start);
+        assert!(!life.is_kept() && life.drawn(start) == 1.0);
+        assert_eq!(life.changes(start + ms(1000)), Some(start + ms(3840)));
+        life.point(true, start + ms(4000));
+        let late = start + ms(60_000);
+        assert_eq!(
+            (life.opacity(late), life.changes(late), life.is_gone(late)),
+            (1.0, None, false)
+        );
+        life.point(false, late);
+        assert_eq!(life.changes(late), Some(late + ms(3000)));
+        assert!(life.is_gone(late + ms(3800)));
     }
 
     #[test]

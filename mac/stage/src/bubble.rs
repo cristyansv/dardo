@@ -4,15 +4,14 @@
 use std::time::{Duration, Instant};
 
 use crate::life::share;
+use crate::stay::Stay;
 
 /// The new letters come one after another, and all of them soon.
 const LETTER: Duration = Duration::from_millis(14);
+/// Those of the user fade in together, and are read at once.
+const FADES_IN: Duration = Duration::from_millis(180);
 /// The light over the newest ones goes out after them.
 const GLOWS: Duration = Duration::from_millis(500);
-/// Then there is time to read what was said: some, and more for each word.
-const STAYS: Duration = Duration::from_millis(2500);
-const WORD: Duration = Duration::from_millis(160);
-const LONGEST: Duration = Duration::from_secs(12);
 /// What was written is in the app too.
 const SEEN: Duration = Duration::from_millis(1500);
 /// Who speaks may stop to think, and then goes on.
@@ -25,6 +24,8 @@ pub(crate) enum Voice {
     Heard,
     /// The agent's, for the user.
     Said,
+    /// About what went wrong.
+    Warns,
     /// The agent's, for an app.
     Typed,
 }
@@ -39,6 +40,9 @@ pub(crate) struct Bubble {
     pub since: Instant,
     /// How many of its letters were there before.
     pub known: usize,
+    /// When all of the others have come.
+    settles: Instant,
+    stay: Stay,
 }
 
 impl Bubble {
@@ -57,68 +61,105 @@ impl Bubble {
                 .take_while(|(old, new)| old == new)
                 .count()
         };
+        let known = before.map_or(0, same);
+        let settles = now + coming(voice, text.chars().count() - known);
+        let mut stay = match voice {
+            Voice::Heard => Stay::of(WAITS, settles),
+            Voice::Said | Voice::Warns => Stay::to_read(text, settles),
+            Voice::Typed => Stay::of(SEEN, settles),
+        };
+        // The pointer has not left it.
+        stay.point(before.is_some_and(|before| before.stay.is_held()), now);
         Bubble {
             text: text.to_owned(),
             voice,
             up: before.map_or(now, |before| before.up),
             since: now,
-            known: before.map_or(0, same),
+            known,
+            settles,
+            stay,
         }
+    }
+
+    /// Whether the pointer is on it. It is there to be read, or it goes on by
+    /// itself.
+    pub fn point(&mut self, is_on: bool, now: Instant) {
+        self.stay.point(is_on && self.is_to_read(), now);
+    }
+
+    pub fn is_to_read(&self) -> bool {
+        matches!(self.voice, Voice::Said | Voice::Warns)
+    }
+
+    /// Whether these are its words, now perhaps with their signs: what was
+    /// heard comes once more when all of it was understood.
+    pub fn is_same(&self, text: &str) -> bool {
+        let letters = |text: &str| -> String {
+            let letters = text.chars().filter(|letter| letter.is_alphanumeric());
+            letters.flat_map(char::to_lowercase).collect()
+        };
+        letters(&self.text) == letters(text)
     }
 
     /// How much of its new letters has come, from 0 to 1.
     pub fn come(&self, now: Instant) -> f64 {
-        share(self.since, self.coming(), now)
+        share(self.since, self.settles - self.since, now)
     }
 
-    /// How bright the light over them is, from 0 to 1.
+    /// How bright the light over them is, from 0 to 1. The user's own have
+    /// none.
     pub fn light(&self, now: Instant) -> f64 {
-        1.0 - share(self.settles(), GLOWS, now)
+        match self.glows() {
+            Duration::ZERO => 0.0,
+            glows => 1.0 - share(self.settles, glows, now),
+        }
     }
 
     pub fn is_over(&self, now: Instant) -> bool {
-        now >= self.until()
+        self.stay.over(now).is_some()
     }
 
     /// When it looks different the next time, as in `Life::changes`.
     pub fn changes(&self, now: Instant) -> Option<Instant> {
-        let is_lit = now < self.settles() + GLOWS;
-        (!self.is_over(now)).then(|| if is_lit { now } else { self.until() })
+        if self.is_over(now) {
+            return None;
+        }
+        let is_moving = now < self.settles + self.glows();
+        if is_moving { Some(now) } else { self.stay.until() }
     }
 
-    /// How many of its letters have come.
+    /// How many of its letters have come. Of those that fade in none begins
+    /// anew.
     fn shown(&self, now: Instant) -> usize {
-        self.known + (self.new_letters() as f64 * self.come(now)) as usize
+        match self.voice {
+            Voice::Heard => self.known + self.new_letters(),
+            _ => self.known + (self.new_letters() as f64 * self.come(now)) as usize,
+        }
     }
 
     fn new_letters(&self) -> usize {
         self.text.chars().count() - self.known
     }
 
-    fn coming(&self) -> Duration {
-        let most = match self.voice {
-            Voice::Heard => 160,
-            Voice::Said => 650,
-            Voice::Typed => 450,
-        };
-        LETTER
-            .saturating_mul(u32::try_from(self.new_letters()).unwrap_or(u32::MAX))
-            .min(Duration::from_millis(most))
+    fn glows(&self) -> Duration {
+        if self.voice == Voice::Heard {
+            Duration::ZERO
+        } else {
+            GLOWS
+        }
     }
+}
 
-    fn settles(&self) -> Instant {
-        self.since + self.coming()
-    }
-
-    fn until(&self) -> Instant {
-        let words = self.text.split_whitespace().count() as u32;
-        let stays = match self.voice {
-            Voice::Heard => WAITS,
-            Voice::Said => (STAYS + WORD.saturating_mul(words)).min(LONGEST),
-            Voice::Typed => SEEN,
-        };
-        self.settles() + stays
-    }
+/// How long so many letters take.
+fn coming(voice: Voice, letters: usize) -> Duration {
+    let most = match voice {
+        Voice::Heard => return FADES_IN,
+        Voice::Said | Voice::Warns => 650,
+        Voice::Typed => 450,
+    };
+    LETTER
+        .saturating_mul(u32::try_from(letters).unwrap_or(u32::MAX))
+        .min(Duration::from_millis(most))
 }
 
 #[cfg(test)]
@@ -144,23 +185,68 @@ mod tests {
         for (at, light) in [(0, 1.0), (280, 1.0), (530, 0.5), (780, 0.0)] {
             assert!((bubble.light(start + ms(at)) - light).abs() < 1e-6, "at {at} ms");
         }
-        // 2.5 seconds and four words later it goes.
-        assert!(!bubble.is_over(start + ms(3419)) && bubble.is_over(start + ms(3420)));
+        // 3 seconds and 20 letters later it goes.
+        assert!(!bubble.is_over(start + ms(4479)) && bubble.is_over(start + ms(4480)));
+    }
+
+    #[test]
+    fn what_the_user_says_has_no_light() {
+        let start = Instant::now();
+        let heard = Bubble::new("open the budget", Voice::Heard, None, start);
+        for at in [0, 80, 160, 300] {
+            assert_eq!(heard.light(start + ms(at)), 0.0, "at {at} ms");
+        }
+        assert_eq!(heard.changes(start + ms(179)), Some(start + ms(179)));
+        assert_eq!(
+            heard.changes(start + ms(180)),
+            Some(start + ms(6180)),
+            "it stands still"
+        );
+    }
+
+    #[test]
+    fn what_is_to_be_read_waits_while_the_pointer_is_on_it() {
+        let start = Instant::now();
+        for (voice, waits) in [
+            (Voice::Said, true),
+            (Voice::Warns, true),
+            (Voice::Heard, false),
+            (Voice::Typed, false),
+        ] {
+            let mut bubble = Bubble::new("Opening it", voice, None, start);
+            bubble.point(true, start + ms(1000));
+            assert_eq!(!bubble.is_over(start + ms(60_000)), waits, "{voice:?}");
+            if waits {
+                assert_eq!(bubble.changes(start + ms(1000)), None, "nothing moves");
+                let more = Bubble::new("Opening it now", voice, Some(&bubble), start + ms(2000));
+                assert!(!more.is_over(start + ms(60_000)), "the pointer is still there");
+            }
+            bubble.point(false, start + ms(60_000));
+            assert!(bubble.is_over(start + ms(63_000)));
+            assert_eq!(bubble.is_over(start + ms(62_999)), !waits);
+        }
     }
 
     #[test]
     fn nobody_waits_for_the_letters_of_a_long_one() {
         let start = Instant::now();
         let long = "é ".repeat(500);
-        for (voice, last) in [(Voice::Heard, 160), (Voice::Said, 650), (Voice::Typed, 450)] {
+        for (voice, last) in [
+            (Voice::Heard, 180),
+            (Voice::Said, 650),
+            (Voice::Warns, 650),
+            (Voice::Typed, 450),
+        ] {
             let bubble = Bubble::new(&long, voice, None, start);
             assert!(bubble.come(start + ms(last - 1)) < 1.0 && bubble.come(start + ms(last)) == 1.0);
         }
-        let said = said(&long, start);
-        assert!(
-            !said.is_over(start + ms(12_600)) && said.is_over(start + ms(12_650)),
-            "nor forever"
-        );
+    }
+
+    #[test]
+    fn it_knows_its_words_without_their_signs() {
+        let heard = Bubble::new("open the budget", Voice::Heard, None, Instant::now());
+        assert!(heard.is_same("Open the budget.") && heard.is_same("open the budget"));
+        assert!(!heard.is_same("Open the budgets") && !heard.is_same("Open"));
     }
 
     #[test]
@@ -169,11 +255,11 @@ mod tests {
         let first = Bubble::new("open the", Voice::Heard, None, start);
         let more = Bubble::new("open the budget", Voice::Heard, Some(&first), start + ms(400));
         assert_eq!((more.known, more.up, more.since), (8, start, start + ms(400)));
-        assert_eq!(more.come(start + ms(449)), 0.5, "only what is new comes in");
+        assert_eq!(more.come(start + ms(490)), 0.5, "only what is new comes in");
         let other = Bubble::new("opera", Voice::Heard, Some(&more), start + ms(800));
         assert_eq!(other.known, 3, "it was heard wrong");
         assert!(!more.is_over(start + ms(6000)), "who speaks may stop to think");
-        assert!(more.is_over(start + ms(6500)));
+        assert!(more.is_over(start + ms(6600)));
     }
 
     #[test]
@@ -182,6 +268,16 @@ mod tests {
         let first = said("Opening it", start);
         let more = Bubble::new("Opening it now", Voice::Said, Some(&first), start + ms(70));
         assert_eq!(more.known, 5);
+    }
+
+    #[test]
+    fn the_words_of_the_user_fade_in_together() {
+        let start = Instant::now();
+        let first = Bubble::new("Send", Voice::Heard, None, start);
+        assert_eq!((first.come(start + ms(90)), first.come(start + ms(180))), (0.5, 1.0));
+        let more = Bubble::new("Send it to Ana", Voice::Heard, Some(&first), start + ms(40));
+        assert_eq!(more.known, 4, "one that is still coming does not begin again");
+        assert_eq!(more.come(start + ms(220)), 1.0);
     }
 
     #[test]
@@ -207,8 +303,8 @@ mod tests {
     fn it_tells_when_it_changes_next() {
         let start = Instant::now();
         let bubble = said("One two", start);
-        // 98 ms to come, 500 ms of light, and 2820 ms to read it.
-        for (at, next) in [(0, Some(0)), (597, Some(597)), (598, Some(2918)), (2918, None)] {
+        // 98 ms to come, 500 ms of light, and 3420 ms to read it.
+        for (at, next) in [(0, Some(0)), (597, Some(597)), (598, Some(3518)), (3518, None)] {
             assert_eq!(
                 bubble.changes(start + ms(at)),
                 next.map(|next| start + ms(next)),
