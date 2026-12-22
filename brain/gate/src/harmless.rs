@@ -2,10 +2,19 @@
 
 use std::sync::Arc;
 
+use freefall_lines::links::is_link;
+use freefall_lines::settings::page_of;
 use freefall_lines::{Command, Deed, Element, Verb};
 
 use crate::fields::{only_writes, takes_text};
 use crate::words::{self, risky};
+
+/// `open` with that name shows what is there and changes nothing, whatever the
+/// name says: a page of the web, the draft of a mail, or a page of the settings.
+/// "shop/buy-mac" buys no Mac: that takes a click on the page.
+pub(crate) fn opens_a_page(name: &str) -> bool {
+    is_link(name) || page_of(name).is_some()
+}
 
 /// It writes words into a field, or presses a button that opens the place to
 /// write an answer in, or the row of a page of the settings. `plain`: see

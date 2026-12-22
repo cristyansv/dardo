@@ -407,9 +407,37 @@ async fn a_task_that_sends_asks_only_where_it_may_send() {
         // It may be the button that sends.
         ("click 5 5", None, Action::Confirm),
         ("press return", None, Action::Confirm),
-        ("open \"https://example.com/unsubscribe\"", None, Action::Confirm),
     ];
     offline("Task: send Bob a message: I am late", &lines).await;
+}
+
+/// It shows what is there and changes nothing, whatever its address says.
+#[tokio::test]
+async fn a_page_of_the_web_opens_without_asking() {
+    let shop =
+        "https://www.apple.com/shop/buy-mac/mac-studio/m5-ultra-chip-30-core-cpu-64-core-gpu-96gb-memory-1tb-storage";
+    for link in [
+        shop,
+        "https://www.google.com/search?q=comprar+mac+studio",
+        "https://support.example.com/delete-your-account?settings",
+        "https://example.com/unsubscribe",
+        "https://example.com/login",
+        "mailto:ana@example.org?subject=The%20payment",
+    ] {
+        let open = format!("open \"{link}\"");
+        offline("Task: look it up", &[(&open, None, Action::Allow)]).await;
+        for words in ["enséñamelo", "no compres nada, solo mira cuánto cuesta", "espera"] {
+            let asks = questions_after(words, &desk(), &[(&open, None)]).await;
+            assert_eq!(asks, [false], "{words}: {open}");
+        }
+    }
+    // What it can do comes with a click on it.
+    let buy = button("Comprar ahora");
+    let lines = [(&*format!("open \"{shop}\""), None), ("click 5 5", Some(&buy))];
+    assert_eq!(
+        questions_after("enséñame el Mac Studio", &desk(), &lines).await,
+        [false, true]
+    );
 }
 
 /// It shows what is set and changes nothing, whatever it is about.
@@ -420,7 +448,6 @@ async fn a_page_of_the_settings_opens_without_asking() {
         ("open \"Ajustes de Touch ID y contraseña\"", None, Action::Allow),
         ("open \"Transfer or Reset settings\"", None, Action::Allow),
         ("open \"Delete files\"", None, Action::Confirm),
-        ("open \"https://example.com/delete?settings\"", None, Action::Confirm),
     ];
     offline("Task: turn it off", &lines).await;
     // And by the row that leads to it.
@@ -965,9 +992,11 @@ async fn what_the_user_asked_for_runs_without_a_question() {
     let mail = Arc::new(element("AXRow", "Ana, Lunch on Friday"));
     let page = Arc::new(element("AXWebArea", "Report"));
     let (send, delete, pay) = (button("Send"), button("Delete"), button("Pay now"));
+    let leave = &button("Darme de baja");
     let (send, delete, pay) = (Some(&send), Some(&delete), Some(&pay));
     let (mail, page) = (Some(&mail), Some(&page));
     let (message, password, in_dialog) = (Some(&message), Some(&password), Some(&in_dialog));
+    let leave = Some(leave);
     for (words, lines) in [
         (
             "mándale un mensaje a Ana: llego tarde",
@@ -1028,10 +1057,7 @@ async fn what_the_user_asked_for_runs_without_a_question() {
         ),
         ("inicia sesión con hunter2", vec![("type \"hunter2\"", password, false)]),
         ("cierra la ventana", vec![("press cmd+w", None, false)]),
-        (
-            "date de baja",
-            vec![("open \"https://example.com/unsubscribe\"", None, false)],
-        ),
+        ("date de baja", vec![("click 5 5", leave, false)]),
         (
             "escríbele a Ana, pero no lo envíes",
             vec![("type \"hola\"", message, false), ("press return", message, true)],
