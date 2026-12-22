@@ -84,9 +84,9 @@ struct Reply {
 
 /// Why a reply was not read to its end.
 enum Halt {
-    /// It needs the screen as it is now. Its commands did not run, because
-    /// of this.
-    Look(&'static str),
+    /// It needs the screen as it is now, after what it did last. The commands
+    /// that are left did not run, because of this.
+    Look(&'static str, Option<Act>),
     Failed(ModelError),
 }
 
@@ -169,9 +169,9 @@ impl Mind {
             };
             match self.step(limits).await {
                 Ok(last_act) => acted = last_act,
-                Err(Halt::Look(why)) => {
+                Err(Halt::Look(why, last_act)) => {
                     self.close(why);
-                    (look, recheck) = (true, false);
+                    (acted, look, recheck) = (last_act, true, false);
                     continue;
                 }
                 Err(Halt::Failed(problem)) => {
@@ -319,7 +319,8 @@ async fn read(
                     let blind = points && limits.shown.is_none();
                     let command = match command {
                         _ if blind && limits.may_look && reply.commands.len() == 1 => {
-                            return Err(Halt::Look("not run: you had no screenshot to point in. Here it is."));
+                            let why = "not run: you had no screenshot to point in. Here it is.";
+                            return Err(Halt::Look(why, None));
                         }
                         _ if blind => Err("not run: you have no screenshot to point in".into()),
                         _ if reply.commands.len() > MAX_COMMANDS => {
@@ -330,7 +331,7 @@ async fn read(
                     // Nobody takes it when the running of commands was halted.
                     let _ = commands.send(command);
                 }
-                Line::Look if limits.may_look && reply.commands.is_empty() => return Err(Halt::Look("")),
+                Line::Look if limits.may_look && reply.commands.is_empty() => return Err(Halt::Look("", None)),
                 Line::Look => {}
                 Line::Silent => reply.silent = true,
                 Line::Done(words) => reply.done = Some(words),
@@ -359,9 +360,8 @@ async fn run(
         let points = command.as_ref().map(Command::points).unwrap_or_default();
         if let Some(shown) = to_recheck.filter(|_| !points.is_empty()) {
             if eyes.moved(shown, points).await {
-                return Err(Halt::Look(
-                    "not run: the screen changed after that screenshot. Here it is now.",
-                ));
+                let why = "not run: the screen changed after that screenshot. Here it is now.";
+                return Err(Halt::Look(why, doer.acted));
             }
             to_recheck = None;
         }
@@ -502,6 +502,24 @@ mod tests {
         futures_util::future::join(answer(&world, &model, "press accept", true), changes).await;
         assert_eq!(*world.desk.lines.borrow(), ["click 9 9"]);
         assert!(model.prompt(1).contains("the screen changed after that screenshot"));
+    }
+
+    /// Not a picture of a window that is still on its way.
+    #[tokio::test(start_paused = true)]
+    async fn looks_again_when_what_it_did_has_settled() {
+        let world = World::new();
+        world.desk.takes.set(Duration::from_millis(40));
+        let model = ScriptedModel::new(["press cmd+n\nclick 100 100\nDONE", "click 9 9\nDONE"]);
+        let slides_in = async {
+            for step in 0..5 {
+                sleep(Duration::from_millis(30)).await;
+                world.push_screen(world.clock.now(), Some((90 + 10 * step, 90)));
+            }
+            model.turns()
+        };
+        let (_, turns) = futures_util::future::join(answer(&world, &model, "a new note", true), slides_in).await;
+        assert!(model.prompt(1).contains("the screen changed after that screenshot"));
+        assert_eq!(turns, 1);
     }
 
     #[tokio::test(start_paused = true)]
