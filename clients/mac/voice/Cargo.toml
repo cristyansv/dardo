@@ -1,0 +1,32 @@
+[package]
+name = "freefall-voice"
+description = "The microphone and the agent's voice on a Mac, Apple's speech recognition, permissions and the keychain"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tokio.workspace = true
+block2.workspace = true
+dispatch2.workspace = true
+objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-application-services.workspace = true
+objc2-audio-toolbox.workspace = true
+objc2-av-foundation.workspace = true
+objc2-avf-audio.workspace = true
+objc2-core-audio.workspace = true
+objc2-core-audio-types.workspace = true
+objc2-core-foundation.workspace = true
+objc2-core-graphics.workspace = true
+objc2-foundation.workspace = true
+objc2-service-management.workspace = true
+objc2-speech.workspace = true
+security-framework.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+libc.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros"] }

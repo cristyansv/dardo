@@ -7,14 +7,13 @@ use base64::prelude::BASE64_STANDARD;
 use freefall_kernel::decider::{Answer, Judgment, Kind};
 use freefall_kernel::{Observation, Question, egress};
 use freefall_planner::Ended;
-use freefall_protocol::{Mode, Origin};
+use freefall_protocol::{Label, Mode, Origin};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::Session;
 use super::planning::{How, Wanted};
 use super::refusal::BUSY;
-use super::wire::Label;
 use super::workplace::Workplace;
 
 /// The model behind a judgment sees this many of the last frames.

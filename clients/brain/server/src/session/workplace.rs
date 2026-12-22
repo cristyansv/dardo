@@ -11,7 +11,7 @@ use freefall_kernel::job::unless;
 use freefall_kernel::model::Space;
 use freefall_kernel::{Config, Decider, SessionClock};
 use freefall_planner::{Ended, Ids, Journal, Parts, Runner, Settings};
-use freefall_protocol::Mode;
+use freefall_protocol::{Label, Mode};
 use tokio::sync::oneshot;
 use tokio::task::spawn_local;
 
@@ -22,7 +22,7 @@ use super::hands::RunHands;
 use super::refusal::Refusal;
 use super::screen::Screen;
 use super::terms::Terms;
-use super::wire::{Label, Wire};
+use super::wire::Wire;
 use crate::services::Services;
 
 pub struct Workplace {

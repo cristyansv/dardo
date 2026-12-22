@@ -12,7 +12,7 @@ use freefall_kernel::{Config, Job};
 use freefall_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, RATE};
 use freefall_planner::Ended;
 use freefall_protocol::brain::{AxElement, InkDraw, InkShape, LiveActivity, LiveState, LiveTranscript, Speaker};
-use freefall_protocol::{Origin, Say, ev};
+use freefall_protocol::{Label, Origin, Say, ev};
 use freefall_pycompat::text::{len, prefix, squash, suffix};
 use freefall_speech::voice_stays_local;
 use futures_util::future::LocalBoxFuture;
@@ -21,7 +21,6 @@ use serde_json::{Value, json};
 use super::floor::Turn;
 use super::hands::INK;
 use super::planning::{Planning, Wanted};
-use super::wire::Label;
 use super::workplace::Workplace;
 use crate::services::{Call, LiveParts};
 

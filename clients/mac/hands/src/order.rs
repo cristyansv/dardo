@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use freefall_lines::Command;
 use freefall_lines::keys::KEY_NAMES;
+use freefall_protocol::Mode;
 use freefall_system::{Facts, Handle, Mapping, Point, Process, Rect};
 
 /// The canonical name of a key, such as "cmd" or "return".
@@ -77,18 +78,6 @@ pub enum How {
     Press,
     Focus,
     Type(String),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Mode {
-    /// Shows and says, and never acts.
-    Guide,
-    /// Says what it would do.
-    DryRun,
-    /// Acts without the user's pointer and without bringing apps forward.
-    Background,
-    /// Moves the user's pointer and types where the user would.
-    Drive,
 }
 
 /// Where the hands may act.

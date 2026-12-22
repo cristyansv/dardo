@@ -42,9 +42,9 @@ mod hands {
     use std::time::Instant;
 
     use freefall_hands::{
-        Action, Brake, Button, Done, Layout, MacWorkspace, Mode, Order, Quartz, Refusal, Runner, Scope, Takeover, Tap,
-        Target,
+        Action, Brake, Button, Done, Layout, MacWorkspace, Order, Quartz, Refusal, Runner, Scope, Takeover, Tap, Target,
     };
+    use freefall_protocol::Mode;
     use freefall_system::{Desk, Handle, Mac, OwnWindows, Point, Rect};
     use objc2::MainThreadMarker;
     use objc2_core_foundation::CGPoint;

@@ -9,11 +9,11 @@ use freefall_gate::Keyboard;
 use freefall_instant::Scrolled;
 use freefall_planner::LineId;
 use freefall_protocol::brain::{AxElement, AxResult, CommandResult, CommandResults, ConfirmReply};
-use freefall_protocol::{AxQuery, Commands, ConfirmRequest, WireCommand, ev};
+use freefall_protocol::{AxQuery, Commands, ConfirmRequest, Label, WireCommand, ev};
 
 use super::reported::{Reported, name};
 use super::waiting::Waiting;
-use super::wire::{Label, Wire};
+use super::wire::Wire;
 
 const RUNS_WITHIN: Duration = Duration::from_secs(30);
 /// How long the user may think about a line. No answer is a no.

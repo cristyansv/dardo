@@ -18,6 +18,7 @@ testing = []
 
 [target.'cfg(target_os = "macos")'.dependencies]
 freefall-lines.workspace = true
+freefall-protocol.workspace = true
 freefall-system.workspace = true
 tokio.workspace = true
 block2.workspace = true

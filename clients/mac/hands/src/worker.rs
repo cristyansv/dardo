@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use freefall_system::Process;
 use objc2::rc::autoreleasepool;
 use tokio::sync::oneshot;
 
@@ -80,6 +81,7 @@ impl Hands {
                 now.is_acting = false;
                 now.ended = Some(Instant::now());
                 now.held = runner.held();
+                now.app = runner.app();
             });
             let _ = told.send(done);
         };
@@ -117,6 +119,7 @@ struct Now {
     is_acting: bool,
     ended: Option<Instant>,
     held: Vec<String>,
+    app: Option<Process>,
 }
 
 impl Work {
@@ -131,6 +134,11 @@ impl Work {
         self.now(|now| now.held.clone())
     }
 
+    /// The app behind the others that the last line went to.
+    pub fn app(&self) -> Option<Process> {
+        self.now(|now| now.app)
+    }
+
     fn now<T>(&self, look: impl FnOnce(&mut Now) -> T) -> T {
         look(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
     }
@@ -140,11 +148,12 @@ impl Work {
 mod tests {
     use std::sync::Arc;
 
+    use freefall_protocol::Mode;
     use freefall_system::testing::FakeDesk;
-    use freefall_system::{OwnWindows, Point};
+    use freefall_system::{OwnWindows, Point, Rect};
 
     use super::*;
-    use crate::order::{Action, Button, Mode};
+    use crate::order::{Action, Button};
     use crate::plan::{Input, To};
     use crate::testing::{FakePoster, FakeWorkspace};
 
@@ -188,6 +197,31 @@ mod tests {
         assert!(hands.work().held().is_empty());
         assert_eq!(sent.sent().len(), 2);
         assert!(hands.let_go().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn everybody_knows_which_app_behind_the_others_gets_the_next_keys() {
+        let desk = FakeDesk::new();
+        desk.open_app(500, "Notes", "org.example.notes");
+        desk.open_app(600, "Chat", "org.example.chat");
+        desk.open_window(1, 500, Rect::new(0.0, 0.0, 100.0, 100.0));
+        let make = move || {
+            Runner::new(
+                Arc::new(desk),
+                OwnWindows::default(),
+                Box::new(FakePoster::default()),
+                Box::new(FakeWorkspace::default()),
+            )
+        };
+        let hands = Hands::start(make).unwrap();
+        assert_eq!(hands.work().app(), None);
+        let behind = Scope {
+            mode: Mode::Background,
+            app: None,
+        };
+        let there = Order::Act(Action::Move(Point::new(5.0, 5.0)));
+        hands.run(there, behind).await.unwrap();
+        assert_eq!(hands.work().app().unwrap().pid, 500);
     }
 
     #[tokio::test]

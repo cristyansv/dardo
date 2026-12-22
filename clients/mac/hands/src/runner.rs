@@ -6,12 +6,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use freefall_lines::links::{is_link, link_error};
+use freefall_protocol::Mode;
 use freefall_system::{Desk, Facts, Handle, OwnWindows, Point, Process};
 
 use crate::brake::Ticket;
 use crate::field::{self, Selection};
 use crate::find;
-use crate::order::{Action, Button, Done, How, Mode, NO_PLACE, Order, Refusal, Scope, Target, Use};
+use crate::order::{Action, Button, Done, How, NO_PLACE, Order, Refusal, Scope, Target, Use};
 use crate::places::{self, Place};
 use crate::plan::{Event, Held, Input, Route, To, plan};
 use crate::poster::Poster;
@@ -87,6 +88,11 @@ impl Runner {
 
     pub fn held(&self) -> Vec<String> {
         self.held.names()
+    }
+
+    /// Where the next keys go when nothing comes to the front.
+    pub fn app(&self) -> Option<Process> {
+        self.app
     }
 
     /// Everything goes up where it went down. The names of what did.

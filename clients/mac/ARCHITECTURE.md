@@ -36,7 +36,8 @@ and only the program knows everything.
 - **Engine**: one tokio thread with the brain and the session. It never blocks.
 - **Hands**: a thread that runs one line at a time. The thread of the input tap can stop it between two events.
 - **Eyes**: the queue ScreenCaptureKit calls, and one thread for what accessibility reads: an app that hangs answers late.
-- **Sound**: the threads AVFoundation calls.
+- **Sound**: the threads that Core Audio calls only pass the sound through a ring. A thread of its own opens the microphone,
+  follows it from one device to another and gives out what it hears.
 
 The engine publishes what there is to see as a value (`watch`), and the main thread paints it; what the user does goes back
 as a value (`mpsc`). Neither side calls the other.

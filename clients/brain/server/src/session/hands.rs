@@ -13,7 +13,7 @@ use freefall_lines::commands::is_coord_verb;
 use freefall_picture::Picture;
 use freefall_planner::{Hands, Line, LineId, Marks, Posted, Ran, Report, moves_focus};
 use freefall_protocol::brain::{CommandResult, InkDraw, InkShape, SafetyEvent, SafetyOutcome};
-use freefall_protocol::{ElementRef, Mode, Say, Target, WireCommand, WireImage, ev};
+use freefall_protocol::{ElementRef, Label, Mode, Say, Target, WireCommand, WireImage, ev};
 use freefall_pycompat::text::is_printable;
 use futures_util::future::LocalBoxFuture;
 use serde_json::Value;
@@ -21,7 +21,6 @@ use serde_json::Value;
 use super::client::Client;
 use super::reported::name;
 use super::terms::Terms;
-use super::wire::Label;
 
 pub const INK: &str = "#4285ff";
 const INSPECT_SHOWS_MS: u64 = 1200;

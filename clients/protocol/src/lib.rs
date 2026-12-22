@@ -353,6 +353,47 @@ pub struct SessionCreated {
     pub routines: Option<bool>,
 }
 
+/// What the agent is doing, as `computer.label.updated` says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Label {
+    /// Nothing, whether or not a microphone is open.
+    Listening,
+    Thinking,
+    Working,
+    /// It waits for a word of the user.
+    Asking,
+    Paused,
+}
+
+impl Label {
+    const ALL: [Label; 5] = [
+        Label::Listening,
+        Label::Thinking,
+        Label::Working,
+        Label::Asking,
+        Label::Paused,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Label::Listening => "Listening",
+            Label::Thinking => "Thinking",
+            Label::Working => "Working",
+            Label::Asking => "Waiting for you",
+            Label::Paused => "Paused",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Label> {
+        Label::ALL.into_iter().find(|label| label.as_str() == name)
+    }
+
+    /// Nothing acts now: no line is wanted any more and nothing stays held.
+    pub fn is_rest(self) -> bool {
+        matches!(self, Label::Listening | Label::Paused)
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct LabelUpdated {
     pub label: String,
@@ -550,6 +591,16 @@ mod tests {
         assert_eq!(serde_json::to_string(&Mode::Guide).unwrap(), "\"guide\"");
         assert_eq!(Mode::parse("guide"), Some(Mode::Guide));
         assert!(Mode::Guide.posts_nothing() && Mode::DryRun.posts_nothing() && !Mode::Background.posts_nothing());
+    }
+
+    #[test]
+    fn labels_use_wire_names() {
+        for label in Label::ALL {
+            assert_eq!(Label::parse(label.as_str()), Some(label));
+        }
+        assert_eq!(Label::parse("Waiting for you"), Some(Label::Asking));
+        assert_eq!(Label::parse("Idle"), None);
+        assert_eq!(Label::ALL.map(Label::is_rest), [true, false, false, false, true]);
     }
 
     #[test]

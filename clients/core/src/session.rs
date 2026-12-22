@@ -411,7 +411,7 @@ impl<T: Transport> Client<T> {
         match event {
             BrainEvent::SessionCreated(c) => self.session = Some(c.session.clone()),
             BrainEvent::Label(l) => {
-                if matches!(l.label.as_str(), "Paused" | "Listening") {
+                if Label::parse(&l.label).is_some_and(Label::is_rest) {
                     // The task ended. As on macOS, what is left never runs and
                     // nothing stays held; the brain forgets its holds here too.
                     self.queue.clear();

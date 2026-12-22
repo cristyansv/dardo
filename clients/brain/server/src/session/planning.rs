@@ -12,7 +12,7 @@ use freefall_kernel::redact::redact;
 use freefall_kernel::{Decider, Model, Platform, egress};
 use freefall_planner::{Briefing, Outcome, Planner, Runner, drawing_news};
 use freefall_protocol::brain::{DrawEvent, Point};
-use freefall_protocol::{Mode, Origin};
+use freefall_protocol::{Label, Mode, Origin};
 use freefall_pycompat::text::{len, prefix, squash};
 use futures_util::FutureExt;
 use tokio::task::{JoinHandle, spawn_local};
@@ -23,7 +23,6 @@ use super::floor::Turn;
 use super::instant::{self, Instant};
 use super::memory::Memory;
 use super::refusal::{BUSY, Refusal, check_key, is_scripted};
-use super::wire::Label;
 use super::workplace::{Cut, Workplace};
 
 /// What the user did to the drawings since the last task, in lines.

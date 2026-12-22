@@ -6,32 +6,9 @@ use freefall_kernel::SessionClock;
 use freefall_kernel::connection::Message;
 use freefall_protocol::brain::encode_brain;
 use freefall_protocol::media::{MediaKind, encode};
-use freefall_protocol::{ErrorEvent, LabelUpdated, ev};
+use freefall_protocol::{ErrorEvent, Label, LabelUpdated, ev};
 use serde::Serialize;
 use tokio::sync::mpsc::UnboundedSender;
-
-/// What the agent is doing, in the app's words.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Label {
-    /// Nothing, whether or not a microphone is open.
-    Listening,
-    Thinking,
-    Working,
-    Asking,
-    Paused,
-}
-
-impl Label {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Label::Listening => "Listening",
-            Label::Thinking => "Thinking",
-            Label::Working => "Working",
-            Label::Asking => "Waiting for you",
-            Label::Paused => "Paused",
-        }
-    }
-}
 
 pub struct Wire {
     session: String,
