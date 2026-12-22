@@ -1039,7 +1039,7 @@ mod tests {
             .await;
     }
 
-    const TOUR: &str = "wait 3000\npress control+tab\nwait 3000\npress control+tab\nDONE";
+    const TOUR: &str = "show 3000\npress control+tab\nshow 3000\npress control+tab\nDONE";
 
     #[tokio::test(start_paused = true)]
     async fn a_cough_takes_no_time_from_them_to_look() {
@@ -1092,7 +1092,7 @@ mod tests {
                 assert_eq!(call.lines(), [""; 0], "their time was over by then");
                 call.hear(quiet(700)).await;
                 let told = call.model.prompt(1);
-                assert!(told.contains("wait 3000 (broken off: "), "{told}");
+                assert!(told.contains("show 3000 (broken off: "), "{told}");
                 assert!(told.contains("press control+tab (not run: the user started talking over you)"));
                 assert!(told.contains("[the user said] no, only the first one\n\n[Freefall note] Those words"));
                 assert_eq!(call.lines(), ["press tab"]);

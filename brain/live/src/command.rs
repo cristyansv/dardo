@@ -21,9 +21,11 @@ pub enum Command {
     /// On the screen, in the words of [`freefall_lines`]. `@"Send"` in it is
     /// the place of what is called so.
     Act(String),
-    /// Exactly so long, for the user to look. What a command brings is waited
-    /// for without it.
+    /// Until the screen has done what the last command makes it do, and for so
+    /// long at most.
     Wait(Duration),
+    /// Exactly so long, for the user to look at what is there.
+    Show(Duration),
     /// A job for the planner.
     Delegate(String),
     /// A task for later.
@@ -67,6 +69,7 @@ impl Command {
             "unlearn" => words(|word| Command::Learn { word, on: false }),
             "stop" if rest.is_empty() => Ok(Command::Stop),
             "wait" => Ok(wait(line)),
+            "show" => Ok(Command::Show(Duration::from_millis(rest.parse().ok()?))),
             verb if is_verb(verb) => Ok(Command::Act(line.to_owned())),
             _ => return None,
         })
@@ -128,7 +131,13 @@ impl<'a> Doer<'a> {
     pub async fn run(&mut self, line: &str, command: &Command) -> Outcome {
         let how = match command {
             Command::Act(line) => return self.act(line).await,
-            Command::Wait(time) => {
+            Command::Wait(limit) => {
+                let now = self.eyes.at(Instant::now());
+                let since = self.acted.map_or(now, |act| act.posted);
+                self.eyes.settle(since, *limit).await;
+                Ok("ok".into())
+            }
+            Command::Show(time) => {
                 self.gives_time.set(true);
                 sleep(*time).await;
                 self.gives_time.set(false);
@@ -211,6 +220,7 @@ mod tests {
             ("circle 640 212 30", Command::Act("circle 640 212 30".into())),
             ("wait 800", Command::Wait(Duration::from_millis(800))),
             ("wait a bit", Command::Act("wait a bit".into())),
+            ("show 3000", Command::Show(Duration::from_secs(3))),
             ("delegate \"tidy \\\"up\\\"\"", Command::Delegate("tidy \"up\"".into())),
             ("task \"buy milk\"", Command::Task("buy milk".into())),
             ("`tasks`", Command::Tasks),
@@ -224,6 +234,7 @@ mod tests {
             "Click on File, then on Export.",
             "Stop",
             "stop the music first",
+            "show me the way",
             "¿Lo abro?",
             "ya está abierto",
             "3",
@@ -315,16 +326,29 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_wait_is_as_long_as_it_says() {
+    async fn waits_for_the_screen_and_not_for_the_time() {
         let world = World::new();
         let start = Instant::now();
         let changes = async {
             sleep(Duration::from_millis(300)).await;
             world.push_screen(0.3, Some((40, 40)));
         };
-        let (came, ()) = join(outcomes(&world, &["press tab", "wait 3000", "wait 700"]), changes).await;
-        assert_eq!(told(&came)[1], (true, "wait 3000 (ok)"));
-        assert_eq!(start.elapsed().as_millis(), 3700, "also when the screen is still");
+        let (came, ()) = join(outcomes(&world, &["press tab", "wait 5000", "wait 700"]), changes).await;
+        assert_eq!(told(&came)[1], (true, "wait 5000 (ok)"));
+        assert_eq!(
+            start.elapsed().as_millis(),
+            450,
+            "it had settled, and did not change again"
+        );
+        outcomes(&world, &["press tab", "wait 700"]).await;
+        assert_eq!(start.elapsed().as_millis(), 1150);
+        let came = outcomes(&world, &["show 3000", "press tab", "show 700"]).await;
+        assert_eq!(told(&came)[0], (true, "show 3000 (ok)"));
+        assert_eq!(
+            start.elapsed().as_millis(),
+            4850,
+            "time to look is not over when the screen is still"
+        );
     }
 
     #[tokio::test(start_paused = true)]
