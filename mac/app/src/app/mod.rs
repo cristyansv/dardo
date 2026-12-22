@@ -4,6 +4,7 @@
 mod allowing;
 mod asking;
 mod bringing;
+mod hearing;
 mod live;
 mod patience;
 mod seen;
@@ -102,9 +103,6 @@ struct App {
     talk_keys: Result<Shortcut, String>,
     /// Whether anything went on at the last two Esc.
     escaped: [bool; 2],
-    /// The brain does not know of a speech model that is here, or is not any
-    /// more. It looks for them when it starts.
-    is_stale: bool,
     /// What `freefall doctor` knows of the app.
     check: Option<AppCheck>,
     /// When somebody last did or said something.
@@ -144,6 +142,7 @@ enum Errand {
     /// What Live lacks.
     Lacks,
     SignIn,
+    /// Until it is fetched again.
     SpeechModel,
     /// A pause, and then what failed.
     Again,
@@ -205,7 +204,6 @@ impl App {
             said: vec![],
             talk_keys: Ok(Shortcut::talk()),
             escaped: [false; 2],
-            is_stale: false,
             check: None,
             stirred: Instant::now(),
             is_replaced: false,
@@ -294,10 +292,6 @@ impl App {
     /// Makes what there is what the user wants.
     async fn settle(&mut self) {
         self.mind.choose(&self.view.settings);
-        if self.is_stale && self.tasks.active().is_none() {
-            self.is_stale = false;
-            self.mind.again();
-        }
         let plan = self.plan();
         let fits = |open: &Open| plan.as_ref().is_some_and(|plan| open.plan.serves(plan));
         if !self.open.as_ref().is_some_and(fits) {
@@ -312,6 +306,7 @@ impl App {
             self.give_up(&problem.notice);
         }
         self.follow_voice();
+        self.fetch_speech_model();
         self.look_for_needs();
         self.look_for_updates();
         self.hint();
