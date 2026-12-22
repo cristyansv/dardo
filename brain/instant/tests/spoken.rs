@@ -186,6 +186,74 @@ fn what_an_edit_menu_does() {
     );
 }
 
+#[test]
+fn a_screenshot_is_one_that_the_user_keeps() {
+    assert_orders(
+        LIVE,
+        &[(
+            "press cmd+shift+3",
+            &[
+                "Haz una captura.",
+                "Haz una captura de pantalla.",
+                "Hazme una captura, por favor.",
+                "Haz otra captura.",
+                "Haz captura de pantalla.",
+                "Haz una captura de toda la pantalla.",
+                "Haz una captura de pantalla completa.",
+                "Vale, haz una captura de la pantalla.",
+                "Saca una captura.",
+                "Captura la pantalla.",
+                "Capturar pantalla.",
+                "Captura de pantalla.",
+                "Captura esto.",
+                "Hazme un pantallazo.",
+                "Haz un pantallazo de esto.",
+                "Sácame un pantallazo.",
+                "Pantallazo.",
+                "Haz un screenshot.",
+                "Hazme un screenshot de la pantalla.",
+                "Hazle una foto a la pantalla.",
+                "Take a screenshot.",
+                "Take a screenshot, please.",
+                "Take another screenshot.",
+                "Take a screenshot of the whole screen.",
+                "Take a screen shot.",
+                "Screenshot.",
+                "Screenshot this.",
+                "Capture the screen.",
+            ],
+        )],
+    );
+    // Of a part, for somebody, or not one at all.
+    assert_for_the_model(
+        LIVE,
+        &[
+            "Haz una captura de esta ventana.",
+            "Haz una captura de esta parte.",
+            "Haz una captura y envíasela a Ana.",
+            "Haz una captura de",
+            "Abre la última captura.",
+            "Captura el momento.",
+            "Take a screenshot of this window.",
+            "Take a screenshot and send it to Ana.",
+            "Take a screenshot of",
+            "Did you take a screenshot?",
+            "Haz una foto.",
+        ],
+    );
+}
+
+#[test]
+fn what_harms_nobody_need_not_wait() {
+    let is_harmless = |text| recognize(text, &LIVE).unwrap().is_harmless();
+    for text in ["Haz una captura.", "Siguiente canción.", "Más volumen.", "Abre Slack."] {
+        assert!(is_harmless(text), "{text}");
+    }
+    for text in ["Cierra la pestaña.", "Copia.", "Deshaz."] {
+        assert!(!is_harmless(text), "{text}");
+    }
+}
+
 /// In a terminal, control+c stops the program that runs. The keys for the
 /// sound go to nobody in Background, which is all that these systems offer, and
 /// their programs open nothing.
@@ -199,6 +267,7 @@ fn what_only_a_mac_does_is_for_the_model_elsewhere() {
         };
         let words = [
             "Copia.",
+            "Haz una captura.",
             "Pega.",
             "Select all.",
             "Siguiente canción.",

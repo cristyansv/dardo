@@ -42,7 +42,11 @@ pub fn words(said: &str) -> Vec<Word<'_>> {
         let at = said.len() - rest.len();
         let (word, after) = split_first(rest);
         rest = after;
-        let bare = word.trim_matches(|c: char| !c.is_alphanumeric());
+        // "-la" is an option of a command, and a hyphen alone is a dash.
+        let is_mark = |c: char| !c.is_alphanumeric();
+        let bare = word
+            .trim_start_matches(|c| is_mark(c) && c != '-')
+            .trim_end_matches(is_mark);
         // A dash.
         if bare.is_empty() {
             if let Some(last) = words.last_mut().filter(|last| last.ends == Ends::Nothing) {

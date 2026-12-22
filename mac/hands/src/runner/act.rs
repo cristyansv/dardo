@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use freefall_lines::Button;
-use freefall_lines::keys::is_media;
+use freefall_lines::keys::{is_media, is_screenshot};
 use freefall_protocol::Mode;
 use freefall_system::Handle;
 
@@ -15,10 +15,11 @@ use crate::order::{Action, Done, Refusal, Scope, Target};
 use crate::plan::{Route, To};
 use crate::{aim, chords, find};
 
-/// No app would do anything with that key: it is for the sound, the brightness or the music.
+/// No app would do anything with those keys: they are for the sound, the brightness or the music, or take a picture of
+/// the screen.
 fn is_for_the_mac(action: &Action) -> bool {
     match action {
-        Action::Press(keys) => keys.iter().any(|key| is_media(key)),
+        Action::Press(keys) => keys.iter().any(|key| is_media(key)) || is_screenshot(keys),
         Action::Hold(key) | Action::Release(key) => is_media(key),
         _ => false,
     }

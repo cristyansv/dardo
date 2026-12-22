@@ -243,6 +243,8 @@ mod tests {
             (&[], "press tab+escape", false),
             (&[], "press cmd+l", false),
             (&[], "press cmd+shift+l", true),
+            (&[], "press cmd+shift+3", false),
+            (&[], "press cmd+shift+4", true),
             (&[], "press space", true),
             (&[], "press cmd+space", true),
             (&[], "hold return", true),

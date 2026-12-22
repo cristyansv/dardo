@@ -8,6 +8,7 @@
 
 mod said;
 mod signs;
+mod vocabulary;
 
 use freefall_lines::MAX_TYPED;
 use freefall_text::text::{is_printable, is_space, len, lower, strip};
