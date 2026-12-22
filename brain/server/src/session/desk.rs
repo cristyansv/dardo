@@ -73,6 +73,7 @@ impl Desk for LiveDesk {
             News::Answered(words) => wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::User, &words, true)),
             News::HeldBack => self.asked.answered(&Reply::No),
             News::Answers { words, complete } => {
+                self.asked.told(&words);
                 wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::Agent, &words, complete));
             }
             News::Through => wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::Agent, "", true)),
@@ -87,6 +88,7 @@ impl Desk for LiveDesk {
             }
             News::Problem(why) => crate::log(&format!("Live: {}", squash(&redact(&why)))),
             News::Says(text) => {
+                self.asked.told(&text);
                 wire.tell(ev::SAY, &Say { text });
                 self.place.client.did(Last::said(self.place.clock.now()));
             }

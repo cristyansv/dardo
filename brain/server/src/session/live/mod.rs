@@ -955,6 +955,35 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_yes_to_another_question_lifts_no_refusal() {
+        let says = |text: &str| News::Says(text.into());
+        let answers = |text: &str| News::Answers {
+            words: text.into(),
+            complete: true,
+        };
+        for (asks, runs) in [
+            (says("¿Lo envío?"), true),
+            (says("¿Le pongo un asunto?"), false),
+            (answers("¿Lo envío?"), true),
+            (answers("¿Le pongo un asunto?"), false),
+        ] {
+            let terms = json!({"mode": "drive", "confirmations": false, "capabilities": ["countdown", "ax.at"]});
+            let (world, live) = world(terms, judged_by_words());
+            world.app.there.replace(Some(named("AXButton", "Send")));
+            let desk = desk(&world, &live).await;
+            desk.tell(heard("escribe a Ana, pero no lo envíes todavía", false));
+            desk.tell(asks);
+            desk.tell(heard("sí", true));
+            let turn = desk.take_turn().unwrap();
+            let sends = timeout(Duration::from_secs(1), turn.act("click 10 10")).await;
+            assert_eq!(sends.is_ok_and(|sent| sent.unwrap().ran()), runs);
+            let asked = world.app.heard("confirm.request");
+            assert_eq!(asked.len(), usize::from(!runs));
+            assert!(asked.iter().all(|asked| asked.get("by_itself").is_none()), "{asked:?}");
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
     async fn a_no_with_the_button_is_kept() {
         let terms = json!({"mode": "drive", "confirmations": false, "capabilities": ["countdown"]});
         let (world, live) = world(terms, judged_by_words());

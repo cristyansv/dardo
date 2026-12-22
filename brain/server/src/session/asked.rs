@@ -55,6 +55,8 @@ struct Said {
     complete: bool,
     /// It is about what was said before it.
     goes_on: bool,
+    /// What the model had told them by then.
+    to: String,
 }
 
 #[derive(Default)]
@@ -63,6 +65,8 @@ pub struct Asked {
     once: Option<RefCell<Cause>>,
     /// In a conversation: each time the user spoke, the last time last.
     said: RefCell<Vec<Said>>,
+    /// What the model said last.
+    told: RefCell<String>,
     /// The line that was announced last, and they let it go. Until something runs,
     /// or they say something.
     let_go: RefCell<Option<String>>,
@@ -88,6 +92,11 @@ impl Asked {
             Some(cause) => cause.borrow_mut().asked.hears(words),
             None => self.hear(words, true, true),
         }
+    }
+
+    /// The model says this. What they say next may be the answer.
+    pub fn told(&self, words: &str) {
+        self.told.replace(words.into());
     }
 
     /// They were told that this line runs now, and did not stop it.
@@ -122,6 +131,7 @@ impl Asked {
             words: words.into(),
             complete,
             goes_on: goes_on || refers_back(words),
+            to: self.told.borrow().clone(),
         });
         let too_old = said.iter().rev().scan(0, |length, said| {
             *length += len(&said.words);
@@ -145,9 +155,12 @@ impl Asked {
                 .join("\n")
         };
         let begins = said.iter().rposition(|said| !said.goes_on).unwrap_or(0);
+        let told = said.last().map_or("", |said| &said.to);
         Cause {
             task: end(&lines(&said)).trim().into(),
-            asked: AskedFor::in_words(&lines(&said[begins..])).in_the_tongue_of(&lines(&said)),
+            asked: AskedFor::in_words(&lines(&said[begins..]))
+                .to(told)
+                .in_the_tongue_of(&lines(&said)),
             ..Cause::default()
         }
     }

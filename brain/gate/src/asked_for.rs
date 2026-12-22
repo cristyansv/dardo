@@ -107,6 +107,8 @@ struct Wants {
     by_return: bool,
     /// They said not to do that, or not yet.
     refused: Effects,
+    /// The same, until they said yes to whatever it was.
+    lifted: Effects,
     /// Whatever waited when they said "no" or "wait" and named nothing.
     stopped: Effects,
     asks_first: bool,
@@ -125,7 +127,7 @@ impl AskedFor {
         // "Yes" says it all, and what it is about is on the screen.
         if said.lines().last().is_some_and(|line| APPROVES.is(line)) {
             wants.extend(Wants::all());
-            wants.refused.clear();
+            wants.lifted = take(&mut wants.refused);
             wants.stopped.clear();
             wants.text = Text::GoesOut;
         }
@@ -136,6 +138,19 @@ impl AskedFor {
             ..AskedFor::default()
         }
         .in_the_tongue_of(words)
+    }
+
+    /// `told`: what the model said right before the last thing they said. A yes to
+    /// "Shall I add a title?" leaves "don't send it yet" as it was.
+    pub fn to(mut self, told: &str) -> AskedFor {
+        if !told.is_empty() {
+            let (wants, offers) = (&mut self.wants, offers(told));
+            wants.lifted.retain(|effect| !offers.contains(effect));
+            wants.effects.retain(|effect| !wants.lifted.contains(effect));
+            wants.by_return &= !wants.lifted.contains(&Effect::Sends);
+            wants.refused.append(&mut wants.lifted);
+        }
+        self
     }
 
     /// The line itself is what they said: "close the tab".
@@ -380,6 +395,25 @@ fn gives_money(clause: &str) -> Option<usize> {
         next.any(|word| MONEY.is_match(word))
     };
     GIVES.find_iter(clause).find(is_money).map(|gives| gives.start())
+}
+
+/// What a model asks whether it should: "¿Lo envío?", "Do you want me to delete it?".
+fn offers(told: &str) -> Effects {
+    static QUESTION: LazyLock<Regex> = LazyLock::new(|| pattern(r"[^.!?¿\n]*\?"));
+    static OFFERS: LazyLock<Vec<(Effect, Regex)>> = LazyLock::new(|| {
+        let read = |(effect, words): &(Effect, &str)| (*effect, word(&[words]));
+        tables::OFFERS.iter().map(read).collect()
+    });
+    let told = plain(told);
+    let asks = |words: &Regex| {
+        QUESTION
+            .find_iter(&told)
+            .any(|question| words.is_match(question.as_str()))
+    };
+    let all = REQUESTS.iter().chain(&*OFFERS);
+    all.filter(|(_, words)| asks(words))
+        .map(|(effect, _)| *effect)
+        .collect()
 }
 
 /// All that they said is a yes: "sí", "vale, envíalo", "go ahead".
@@ -1187,6 +1221,42 @@ mod tests {
         ] {
             assert_eq!(asks_first(words), asks, "{words}");
         }
+    }
+
+    #[test]
+    fn a_yes_lifts_only_what_the_question_was_about() {
+        for (refuses, does, told, waits) in [
+            ("no lo envíes todavía", Sends, "Está escrito. ¿Lo envío?", false),
+            ("no lo envíes todavía", Sends, "¿Quieres que se lo mande ya?", false),
+            ("don't send it yet", Sends, "Do you want me to send it now?", false),
+            ("no lo envíes todavía", Sends, "¿Le pongo un asunto?", true),
+            (
+                "no lo envíes todavía",
+                Sends,
+                "Escrito, sin enviar. ¿Le pongo un asunto?",
+                true,
+            ),
+            ("no lo envíes todavía", Sends, "Hecho, no lo he enviado.", true),
+            ("don't send it yet", Sends, "Should I add a title?", true),
+            ("no borres nada", Deletes, "¿Borro la nota?", false),
+            ("no borres nada", Deletes, "¿Lo envío?", true),
+            ("no cierres nada", Closes, "¿Cierro la pestaña?", false),
+            ("no cierres nada", Closes, "¿Abro el calendario?", true),
+            // It asked nothing, as far as anybody knows.
+            ("no lo envíes todavía", Sends, "", false),
+        ] {
+            let asked = AskedFor::in_words(&format!("{refuses}\nsí")).to(told);
+            let (does, is_return) = ([does].into(), does == Sends);
+            assert_eq!(asked.waits_for(Some(&does)), waits, "{refuses}: {told}");
+            assert_eq!(asked.covers(&does, is_return), !waits, "{refuses}: {told}");
+            assert!(
+                asked.covers(&[Effect::SignsIn].into(), false),
+                "the yes is for all the rest"
+            );
+        }
+        // They name it themselves.
+        let asked = AskedFor::in_words("no lo envíes todavía\nsí, envíalo").to("¿Le pongo un asunto?");
+        assert!(asked.covers(&[Sends].into(), true) && !asked.waits_for(Some(&[Sends].into())));
     }
 
     #[test]

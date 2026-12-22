@@ -440,6 +440,19 @@ pub(crate) const REQUESTS: &[(Effect, &[&str])] = &[
     ),
 ];
 
+/// What a model asks whether it should do it: "¿Lo envío?". In English these are
+/// the words of [`REQUESTS`].
+pub(crate) const OFFERS: &[(Effect, &str)] = &[
+    (Effect::Sends, "{envio}|reenvio|respondo|comparto|escribo|aviso|invito"),
+    (
+        Effect::Deletes,
+        "borro|elimino|quito|suprimo|descarto|tiro|vacio|desinstalo",
+    ),
+    (Effect::SignsIn, "inicio sesion|entro|accedo"),
+    (Effect::Leaves, "cancelo|doy de baja|abandono"),
+    (Effect::Closes, "cierro|salgo"),
+];
+
 /// It is money that goes out when money comes next: "send Marta 20 euros".
 pub(crate) const GIVES: &[&str] = &[
     "send(?:ing)?|giv(?:e|ing)|wire|lend|tip",
