@@ -92,8 +92,10 @@ impl Capsule {
         self.layer.setOpacity(opacity as f32);
         if let Some(says) = says {
             self.put(says, layout::is_left(middle, display), now);
-        } else if opacity == 0.0 {
-            self.shown = None;
+        } else if opacity == 0.0
+            && let Some(old) = self.shown.take()
+        {
+            old.on.layer().removeFromSuperlayer();
             self.before = None;
         }
         let next = says.and_then(|says| self.fill(says, now));
@@ -276,6 +278,28 @@ mod tests {
         assert!(way.w < heard.w && way.w > question.w, "{heard:?} {way:?} {question:?}");
         assert_eq!(next, Some(1100));
         assert_eq!(world.show(2000), (question, None));
+    }
+
+    #[test]
+    fn nothing_is_left_of_what_was_there_before() {
+        let mut world = World::new(Look::default());
+        // SAFETY: nobody else changes them.
+        let layers = |world: &World| unsafe { world.capsule.layer.sublayers() }.unwrap().count();
+        world.stage.say("Opening the budget", world.at(0));
+        world.show(0);
+        world.show(1000);
+        assert_eq!(layers(&world), 2, "the glass and the words");
+        world.show(3300);
+        world.show(3500);
+        assert_eq!(layers(&world), 1, "they have faded");
+        world.stage.transcript("send it", world.at(4000));
+        world.show(4000);
+        world.show(4400);
+        world.stage.ask("Press Send", Duration::from_secs(5), world.at(5000));
+        world.show(5000);
+        assert_eq!(layers(&world), 3, "one goes while the other comes");
+        world.show(5300);
+        assert_eq!(layers(&world), 2, "it is gone");
     }
 
     #[test]
