@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use freefall_kernel::{Frame, FrameRing};
+use freefall_kernel::{Frame, FrameRing, SessionClock};
 use freefall_lines::{Area, Element};
 use freefall_picture::Picture;
 use freefall_planner::{Ended, FrameHold, How};
@@ -73,6 +73,7 @@ pub struct World {
     pub desk: Rc<FakeDesk>,
     pub ring: Rc<FrameRing>,
     pub hold: Rc<FrameHold>,
+    pub clock: SessionClock,
 }
 
 impl World {
@@ -85,6 +86,7 @@ impl World {
             }),
             ring: Rc::new(FrameRing::new(8)),
             hold: Rc::default(),
+            clock: SessionClock::start(),
         };
         world.push_screen(0.0, None);
         world
@@ -95,7 +97,7 @@ impl World {
     }
 
     pub fn eyes(&self) -> Eyes {
-        Eyes::new(self.ring.clone(), self.hold.clone())
+        Eyes::new(self.ring.clone(), self.hold.clone(), self.clock)
     }
 
     pub fn finder(&self) -> Finder {

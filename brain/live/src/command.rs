@@ -1,10 +1,13 @@
 //! What the model writes to have something done: one command on each line.
 
 use std::fmt::Display;
+use std::time::Duration;
 
-use freefall_lines::{Point, is_verb, said, verb_of};
+use freefall_kernel::SessionClock;
+use freefall_lines::{Grammar, Point, Verb, is_verb, said, verb_of};
 use freefall_text::text::prefix;
 
+use crate::eyes::Eyes;
 use crate::targets::ends;
 use crate::tools::{Tools, Turn};
 
@@ -17,6 +20,9 @@ pub enum Command {
     /// On the screen, in the words of [`freefall_lines`]. `@"Send"` in it is
     /// the place of what is called so.
     Act(String),
+    /// Until the screen has done what the last command makes it do, and for so
+    /// long at most.
+    Wait(Duration),
     /// A job for the planner.
     Delegate(String),
     /// A task for later.
@@ -55,6 +61,7 @@ impl Command {
             "task" => words(Command::Task),
             "tasks" if rest.is_empty() => Ok(Command::Tasks),
             "stop" if rest.is_empty() => Ok(Command::Stop),
+            "wait" => Ok(wait(line)),
             verb if is_verb(verb) => Ok(Command::Act(line.to_owned())),
             _ => return None,
         })
@@ -66,6 +73,15 @@ impl Command {
             Command::Act(line) => ends(line),
             _ => vec![],
         }
+    }
+}
+
+/// What is wrong with it is for the grammar to say.
+fn wait(line: &str) -> Command {
+    let read = Grammar::default().read(line);
+    match read.map(|read| read.map(|line| line.verb)) {
+        Some(Ok(Verb::Wait(ms))) => Command::Wait(Duration::from_millis(ms)),
+        _ => Command::Act(line.to_owned()),
     }
 }
 
@@ -82,20 +98,39 @@ impl Outcome {
 /// Does the commands of one reply, one after another.
 pub struct Doer<'a> {
     tools: &'a Tools,
+    eyes: &'a Eyes,
+    clock: SessionClock,
+    /// When the last command on the screen ended.
+    pub acted: Option<f64>,
     /// From the first command on the screen: nothing else acts between two of
     /// them.
     turn: Option<Turn<'a>>,
 }
 
 impl<'a> Doer<'a> {
-    pub fn new(tools: &'a Tools) -> Doer<'a> {
-        Doer { tools, turn: None }
+    pub fn new(tools: &'a Tools, eyes: &'a Eyes, clock: SessionClock) -> Doer<'a> {
+        Doer {
+            tools,
+            eyes,
+            clock,
+            acted: None,
+            turn: None,
+        }
     }
 
     /// `line`: the command as the model wrote it.
     pub async fn run(&mut self, line: &str, command: &Command) -> Outcome {
         let how = match command {
-            Command::Act(line) => return self.act(line).await,
+            Command::Act(line) => {
+                let outcome = self.act(line).await;
+                self.acted = Some(self.clock.now());
+                return outcome;
+            }
+            Command::Wait(limit) => {
+                let since = self.acted.unwrap_or_else(|| self.clock.now());
+                self.eyes.settle(since, *limit).await;
+                Ok("ok".into())
+            }
             Command::Delegate(job) => {
                 // The planner takes it.
                 self.turn = None;
@@ -138,8 +173,10 @@ impl<'a> Doer<'a> {
 #[cfg(test)]
 mod tests {
     use freefall_planner::How;
+    use futures_util::future::join;
     use tokio::sync::mpsc::unbounded_channel;
     use tokio::task::LocalSet;
+    use tokio::time::{Instant, sleep};
 
     use super::*;
     use crate::desk::Desk;
@@ -157,6 +194,8 @@ mod tests {
             ("2. press enter", Command::Act("press enter".into())),
             ("doubleclick @\"Mail\"", Command::Act("doubleclick @\"Mail\"".into())),
             ("circle 640 212 30", Command::Act("circle 640 212 30".into())),
+            ("wait 800", Command::Wait(Duration::from_millis(800))),
+            ("wait a bit", Command::Act("wait a bit".into())),
             ("delegate \"tidy \\\"up\\\"\"", Command::Delegate("tidy \"up\"".into())),
             ("task \"buy milk\"", Command::Task("buy milk".into())),
             ("`tasks`", Command::Tasks),
@@ -201,8 +240,8 @@ mod tests {
 
     /// Do them, and say what came of each.
     async fn outcomes(world: &World, lines: &[&str]) -> Vec<Outcome> {
-        let tools = world.tools(unbounded_channel().0);
-        let mut doer = Doer::new(&tools);
+        let (tools, eyes) = (world.tools(unbounded_channel().0), world.eyes());
+        let mut doer = Doer::new(&tools, &eyes, world.clock);
         let mut outcomes = vec![];
         for line in lines {
             outcomes.push(doer.run(line, &read(line)).await);
@@ -256,6 +295,25 @@ mod tests {
             [(false, "press tab (busy: another action is running, and stop ends it)")]
         );
         drop(turn);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waits_for_the_screen_and_not_for_the_time() {
+        let world = World::new();
+        let start = Instant::now();
+        let changes = async {
+            sleep(Duration::from_millis(300)).await;
+            world.push_screen(0.3, Some((40, 40)));
+        };
+        let (came, ()) = join(outcomes(&world, &["press tab", "wait 5000", "wait 700"]), changes).await;
+        assert_eq!(told(&came)[1], (true, "wait 5000 (ok)"));
+        assert_eq!(
+            start.elapsed().as_millis(),
+            450,
+            "it had settled, and did not change again"
+        );
+        outcomes(&world, &["press tab", "wait 700"]).await;
+        assert_eq!(start.elapsed().as_millis(), 1150);
     }
 
     #[tokio::test(start_paused = true)]

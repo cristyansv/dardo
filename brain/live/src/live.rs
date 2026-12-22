@@ -328,7 +328,7 @@ mod tests {
                 speech: ScriptedRecognizer::new(words),
                 silence: Duration::from_millis(500),
                 finder: world.finder(),
-                clock: SessionClock::start(),
+                clock: world.clock,
             };
             let live = Live::start(parts).await.unwrap();
             Call { world, model, live }

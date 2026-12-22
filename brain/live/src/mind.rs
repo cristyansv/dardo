@@ -288,8 +288,8 @@ async fn run(
     clock: &SessionClock,
 ) -> Result<Option<f64>, Halt> {
     let mut to_recheck = limits.shown.filter(|_| limits.recheck);
-    let mut doer = Doer::new(tools);
-    let (mut acted, mut stuck) = (None, false);
+    let mut doer = Doer::new(tools, eyes, *clock);
+    let mut stuck = false;
     let mut n = 0;
     while let Some(command) = commands.recv().await {
         limits.sure.wait().await;
@@ -308,14 +308,11 @@ async fn run(
             Ok(_) if stuck => Outcome::new(&line, false, AFTER_A_FAILURE),
             Ok(command) => doer.run(&line, command).await,
         };
-        if matches!(command, Ok(Command::Act(_))) {
-            acted = Some(clock.now());
-        }
         stuck |= !outcome.went_well;
         reply.borrow_mut().commands[n].1 = Some(outcome);
         n += 1;
     }
-    Ok(acted)
+    Ok(doer.acted)
 }
 
 #[cfg(test)]
@@ -333,7 +330,7 @@ mod tests {
 
     fn mind(world: &World, model: &Rc<ScriptedModel>) -> Mind {
         let tools = world.tools(unbounded_channel().0);
-        Mind::new(Box::new(model.clone()), tools, world.eyes(), SessionClock::start())
+        Mind::new(Box::new(model.clone()), tools, world.eyes(), world.clock)
     }
 
     /// The user said `words`, and has finished.

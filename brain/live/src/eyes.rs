@@ -3,11 +3,13 @@
 use std::rc::Rc;
 use std::time::Duration;
 
+use freefall_kernel::clock::seconds;
 use freefall_kernel::job::off_thread;
-use freefall_kernel::{Frame, FrameRing};
+use freefall_kernel::{Frame, FrameRing, SessionClock};
 use freefall_lines::Point;
 use freefall_picture::{Area, Gray};
 use freefall_planner::FrameHold;
+use tokio::time::timeout;
 
 /// The screen seldom reacts to an action sooner than this, in seconds: a
 /// change that comes earlier is from before it.
@@ -16,6 +18,10 @@ const REACTS_AFTER: f64 = 0.1;
 const A_LONG_TIME: Duration = Duration::from_secs(60 * 60);
 /// An action that changed nothing by now changes nothing.
 const REACTS_WITHIN: Duration = Duration::from_millis(450);
+/// Nothing opens or slides any more when nothing changed for so long.
+const STILL: Duration = Duration::from_millis(150);
+/// A video never holds still.
+const MOVES_FOR: Duration = Duration::from_millis(500);
 
 /// A pixel changed by more levels than a JPEG changes on its own.
 pub const VISIBLY: u8 = 24;
@@ -29,11 +35,12 @@ const SPOT: i64 = 30;
 pub struct Eyes {
     ring: Rc<FrameRing>,
     hold: Rc<FrameHold>,
+    clock: SessionClock,
 }
 
 impl Eyes {
-    pub fn new(ring: Rc<FrameRing>, hold: Rc<FrameHold>) -> Eyes {
-        Eyes { ring, hold }
+    pub fn new(ring: Rc<FrameRing>, hold: Rc<FrameHold>, clock: SessionClock) -> Eyes {
+        Eyes { ring, hold, clock }
     }
 
     /// The newest screenshot, unless the app hides something on the screen.
@@ -58,11 +65,36 @@ impl Eyes {
         self.hold.why()
     }
 
-    /// The screen after an action that ended at `t`, as soon as it reacts.
+    /// The screen after an action that ended at `t`, once it has settled.
     pub async fn look_after(&self, t: f64) -> Option<Rc<Frame>> {
-        let reacted = |frame: &Frame| frame.changed && frame.t > t + REACTS_AFTER;
-        self.ring.wait_for(reacted, REACTS_WITHIN).await;
+        self.settle(t, REACTS_WITHIN).await;
         self.look()
+    }
+
+    /// Wait until the screen has reacted to an action that ended at `t`, for
+    /// so long at most, and then until it holds still.
+    pub async fn settle(&self, t: f64, reacts_within: Duration) {
+        let reacted = |frame: &Frame| frame.changed && frame.t > t + REACTS_AFTER;
+        if self.ring.wait_for(reacted, reacts_within).await.is_none() {
+            return;
+        }
+        let holds_still = async {
+            loop {
+                let rest = self.moves_for();
+                if rest.is_zero() {
+                    break;
+                }
+                self.wait_change(self.changes(), rest).await;
+            }
+        };
+        // One that never does is looked at as it is.
+        let _ = timeout(MOVES_FOR, holds_still).await;
+    }
+
+    /// The screen is still when nothing changes for so much longer.
+    fn moves_for(&self) -> Duration {
+        let changed = self.ring.last_changed_t();
+        changed.map_or(Duration::ZERO, |t| STILL.saturating_sub(seconds(self.clock.now() - t)))
     }
 
     /// How many times the screen changed so far.
@@ -111,11 +143,13 @@ mod tests {
     use super::*;
     use crate::testing::screen;
     use futures_util::future::join;
-    use tokio::time::{Instant, sleep};
+    use std::future::pending;
+    use tokio::time::{Instant, sleep, sleep_until};
 
     fn eyes() -> (Rc<FrameRing>, Rc<FrameHold>, Eyes) {
         let (ring, hold) = (Rc::new(FrameRing::new(8)), Rc::new(FrameHold::default()));
-        (ring.clone(), hold.clone(), Eyes::new(ring, hold))
+        let clock = SessionClock::start();
+        (ring.clone(), hold.clone(), Eyes::new(ring, hold, clock))
     }
 
     #[test]
@@ -132,20 +166,45 @@ mod tests {
         assert!(eyes.look().is_none());
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn waits_for_the_screen_to_react_but_not_for_long() {
+    /// An action ended at the start, and the screen changes after so many
+    /// milliseconds each time. When what is seen changed, and when it is seen,
+    /// by somebody who looks from `from` on.
+    async fn seen_after(changes: impl IntoIterator<Item = u64>, from: u64) -> (u64, u64) {
         let (ring, _, eyes) = eyes();
-        ring.push(screen(5.0, None));
+        ring.push(screen(0.0, None));
         let start = Instant::now();
-        assert_eq!(eyes.look_after(5.0).await.unwrap().t, 5.0);
-        assert_eq!(start.elapsed(), REACTS_WITHIN);
-        // One from right after the action does not show its effect; one from
-        // later does.
-        ring.push(screen(5.05, Some((0, 0))));
-        ring.push(screen(5.2, Some((40, 40))));
-        let start = Instant::now();
-        assert_eq!(eyes.look_after(5.0).await.unwrap().t, 5.2);
-        assert!(start.elapsed().is_zero());
+        let changing = async {
+            for ms in changes {
+                sleep_until(start + Duration::from_millis(ms)).await;
+                ring.push(screen(ms as f64 / 1000.0, Some((ms as usize % 200, 0))));
+            }
+            pending::<()>().await;
+        };
+        let looking = async {
+            sleep(Duration::from_millis(from)).await;
+            let seen = eyes.look_after(0.0).await.unwrap();
+            ((seen.t * 1000.0).round() as u64, start.elapsed().as_millis() as u64)
+        };
+        tokio::select! { seen = looking => seen, () = changing => unreachable!() }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn looks_once_the_screen_has_reacted_and_settled() {
+        assert_eq!(seen_after([200], 0).await, (200, 350));
+        assert_eq!(seen_after([200, 260, 320, 380], 0).await, (380, 530), "a window opened");
+        assert_eq!(
+            seen_after([200, 260], 1000).await,
+            (260, 1000),
+            "it has been still for long"
+        );
+        // One from right after the action does not show its effect.
+        assert_eq!(seen_after([50], 0).await, (50, 450));
+        assert_eq!(seen_after([], 0).await, (0, 450));
+        assert_eq!(
+            seen_after((1..50).map(|i| 90 * i), 0).await,
+            (630, 680),
+            "a video plays"
+        );
     }
 
     #[tokio::test(start_paused = true)]
