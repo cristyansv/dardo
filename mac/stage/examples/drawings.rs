@@ -40,7 +40,7 @@ mod pictures {
 
     impl World {
         fn notice(&mut self, about: &str) {
-            let stops = "Say \"cancel\" to stop";
+            let stops = "Di “cancela” para cancelar";
             self.stage.notice(about, stops, Duration::from_secs(3), self.start);
         }
 

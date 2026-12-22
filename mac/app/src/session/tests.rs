@@ -456,7 +456,8 @@ async fn when_the_user_takes_over_everything_lets_go_until_the_brain_has_stopped
     assert!(!world.busy.get());
     world.state(|state| state.held.is_empty()).await;
     world.label(Label::Paused);
-    let asks = told!(world, news @ (Told::Asks(_) | Told::Label(Label::Paused)) => matches!(news, Told::Asks(_)));
+    let asks =
+        told!(world, news @ (Told::Asks { .. } | Told::Label(Label::Paused)) => matches!(news, Told::Asks { .. }));
     assert!(!asks, "nobody waits for that answer");
     // At rest there is nothing to wait for.
     world.session.stop(NackScope::Escape);
@@ -517,7 +518,8 @@ async fn a_question_waits_for_the_user_and_its_step_tells_for_how_long() {
     let ask = |id: &str| json!({"confirm_id": id, "cmd_id": "c_1", "summary": "Send it", "countdown_s": 60.0});
     world.label(Label::Asking);
     world.says(ev::CONFIRM_REQUEST, ask("ask_1"));
-    assert_eq!(told!(world, Told::Asks(summary) => summary), "Send it");
+    let asked = told!(world, Told::Asks { about, by_itself } => (about, by_itself));
+    assert_eq!(asked, ("Send it".into(), false));
     std::thread::sleep(Duration::from_millis(20));
     world.session.answer(true);
     world.session.answer(false);
@@ -534,7 +536,7 @@ async fn a_question_waits_for_the_user_and_its_step_tells_for_how_long() {
     assert_eq!(told!(world, Told::Step(step) => step.asked), 0.0);
     // After a no, another line comes.
     world.says(ev::CONFIRM_REQUEST, ask("ask_2"));
-    told!(world, Told::Asks(_) => ());
+    told!(world, Told::Asks { .. } => ());
     std::thread::sleep(Duration::from_millis(20));
     world.session.answer(false);
     world.line("c_3", "press tab");

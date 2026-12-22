@@ -54,6 +54,11 @@ pub(super) enum Voice {
 }
 
 impl Live {
+    /// It hears them.
+    pub fn is_on(&self) -> bool {
+        matches!(self, Live::On { .. })
+    }
+
     /// Somebody talks, or did a moment ago.
     pub fn is_talked_to(&self) -> bool {
         match self {

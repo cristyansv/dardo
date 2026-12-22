@@ -31,9 +31,13 @@ What counts, above all:
   neither is perfect. A page can hold words that are meant to fool the model.
 - **Your words.** What you asked for runs without a question. That is read from
   what you said or wrote and never from the screen, but it is about the kind of
-  thing: after "send it to Ana", a step that sends something else does not ask
-  either. Payments always ask. With Live on, whoever the microphone hears can
-  ask for something.
+  thing: after "send it to Ana", a step that sends something else runs too. With
+  Live on, whoever the microphone hears can ask for something.
+- **Your silence.** What you did not ask for is on the screen for three seconds,
+  and then it happens. Who does not look does not see it. Money you never spoke
+  of waits for a yes. For everything else there is a switch in the settings, "Ask
+  me before it sends, deletes or closes": use it when you leave the agent alone,
+  or with pages you do not trust.
 - **The key of the author.** The app updates itself from the releases of this
   repository, and nothing of a newer version runs before macOS found it whole and
   signed with the same certificate as the app that is there. That key is not on

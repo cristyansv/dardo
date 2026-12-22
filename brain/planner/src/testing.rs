@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use freefall_gate::{Ask, Confirm, Gate, Verdict};
+use freefall_gate::{Ask, Asks, Confirm, Gate, Verdict};
 use freefall_kernel::config::RiskCheck;
 use freefall_kernel::model::Space;
 use freefall_kernel::testing::ScriptedDecider;
@@ -221,7 +221,7 @@ impl World {
         let gate = freefall_gate::Settings {
             platform: self.settings.platform,
             live: !self.settings.dry_run(),
-            confirmations: true,
+            asks: Asks::First,
             risk_check: RiskCheck::Mutating,
             fast_path: true,
             threshold: 0.6,

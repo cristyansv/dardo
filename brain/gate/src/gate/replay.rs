@@ -258,7 +258,7 @@ impl Case {
         let settings = Settings {
             platform: self.platform,
             live: self.live,
-            confirmations: self.confirmations,
+            asks: if self.confirmations { Asks::First } else { Asks::Never },
             risk_check: if self.off { RiskCheck::Off } else { RiskCheck::Mutating },
             fast_path: self.fast_path,
             threshold: self.threshold,

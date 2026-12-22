@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use freefall_decide::make;
-use freefall_gate::{Action, Ask, Confirm, Gate, Landing, Settings, Verdict};
+use freefall_gate::{Action, Ask, Asks, Confirm, Gate, Landing, Settings, Verdict};
 use freefall_http::Http;
 use freefall_http::testing::{Answer, StubServer};
 use freefall_kernel::config::{ConfigError, RiskCheck};
@@ -65,7 +65,7 @@ async fn click(decider: Option<Rc<dyn Decider>>, task: &str) -> Verdict {
     let settings = Settings {
         platform: Platform::Macos,
         live: true,
-        confirmations: true,
+        asks: Asks::First,
         risk_check: RiskCheck::Mutating,
         fast_path: true,
         threshold: 0.6,

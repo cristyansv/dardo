@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use freefall_gate::{Action, Ask, AskedFor, Confirm, Gate, Keyboard, Landing, Settings, Verdict};
+use freefall_gate::{Action, Ask, AskedFor, Asks, Confirm, Gate, Keyboard, Landing, Settings, Verdict};
 use freefall_kernel::config::RiskCheck;
 use freefall_kernel::testing::ScriptedDecider;
 use freefall_kernel::{Decider, Platform};
@@ -39,7 +39,8 @@ impl Confirm for User {
     }
 
     fn ask(&self, ask: Ask) -> LocalBoxFuture<'_, bool> {
-        self.heard.borrow_mut().push(format!("asked: {}", ask.summary));
+        let how = if ask.by_itself { "announced" } else { "asked" };
+        self.heard.borrow_mut().push(format!("{how}: {}", ask.summary));
         Box::pin(async { self.yes.get() })
     }
 }
@@ -60,7 +61,7 @@ fn desk() -> Desk {
         settings: Settings {
             platform: Platform::Macos,
             live: true,
-            confirmations: true,
+            asks: Asks::First,
             risk_check: RiskCheck::Mutating,
             fast_path: true,
             threshold: 0.6,
@@ -630,7 +631,7 @@ async fn closing_asks_with_confirmations_off_too() {
     ] {
         let mut desk = desk_on(platform);
         desk.decider.score.set(4.0);
-        desk.settings.confirmations = false;
+        desk.settings.asks = Asks::Never;
         let said = desk.stream(&lines).await;
         assert!(
             said.last().unwrap().reason.starts_with("quits or closes: "),
@@ -647,13 +648,110 @@ async fn closing_asks_with_confirmations_off_too() {
 #[tokio::test]
 async fn confirmations_off_runs_what_would_ask_and_never_what_is_denied() {
     let mut desk = desk();
-    desk.settings.confirmations = false;
+    desk.settings.asks = Asks::Never;
     let said = desk
         .run(&["press cmd+delete", "press return", "type \"sudo ls\""])
         .await;
     assert_eq!(actions(&said), [Action::Allow, Action::Allow, Action::Deny]);
     assert_eq!(said[0].reason, "deletes: cmd+delete (confirmations off)");
     assert!(desk.asked().is_empty());
+}
+
+/// They want no questions: they are told, and only their no stops it.
+#[tokio::test]
+async fn what_nobody_asked_for_is_announced_and_goes_unless_they_say_no() {
+    let lines = [
+        "press cmd+w",
+        "press cmd+q",
+        "press cmd+delete",
+        "press cmd+return",
+        "type \"sudo ls\"",
+    ];
+    let mut desk = desk();
+    desk.settings.asks = Asks::Announces;
+    for (goes, action, why) in [
+        (true, Action::Allow, "(not stopped by the user)"),
+        (false, Action::Deny, "(stopped by the user)"),
+    ] {
+        desk.user.heard.take();
+        desk.user.yes.set(goes);
+        let said = desk.run(&lines).await;
+        assert_eq!(actions(&said), [action, action, action, action, Action::Deny]);
+        assert!(said[..4].iter().all(|said| said.reason.ends_with(why)), "{said:?}");
+        let announced = desk
+            .heard()
+            .into_iter()
+            .filter(|heard| heard.starts_with("announced: "));
+        assert_eq!((announced.count(), desk.asked()), (4, vec![]));
+    }
+}
+
+#[tokio::test]
+async fn what_they_asked_for_is_not_even_announced() {
+    let mut desk = desk();
+    desk.settings.asks = Asks::Announces;
+    for (words, text) in [("cierra la pestaña", "press cmd+w"), ("envíalo", "press cmd+return")] {
+        let gate = desk.gate().for_the_user(AskedFor::in_words(words));
+        let cmd = line(text);
+        let verdict = gate.finalize(&cmd, assess(&gate, &cmd).await).await;
+        assert_eq!(verdict.action, Action::Allow, "{words}");
+    }
+    assert_eq!(desk.heard(), ["allow press cmd+w", "allow press cmd+return"]);
+}
+
+#[tokio::test]
+async fn what_they_said_not_to_do_waits_for_a_yes() {
+    for (words, text, why) in [
+        (
+            "escríbele, pero no lo envíes todavía",
+            "press cmd+return",
+            "said not to",
+        ),
+        (
+            "ordena el escritorio sin borrar nada",
+            "press cmd+delete",
+            "said not to",
+        ),
+        (
+            "cierra la pestaña, pero pregúntame antes",
+            "press cmd+w",
+            "wants to be asked first",
+        ),
+    ] {
+        for asks in [Asks::First, Asks::Announces, Asks::Never] {
+            let mut desk = desk();
+            desk.settings.asks = asks;
+            let gate = desk.gate().for_the_user(AskedFor::in_words(words));
+            let cmd = line(text);
+            let verdict = gate.finalize(&cmd, assess(&gate, &cmd).await).await;
+            assert!(desk.heard()[1].starts_with("asked: "), "{words}: {asks:?}");
+            let ends = format!(" (the user {why}) (not confirmed)");
+            assert!(verdict.reason.ends_with(&ends), "{verdict:?}");
+        }
+    }
+}
+
+/// The one question that is left when they said nothing about it.
+#[tokio::test]
+async fn money_that_they_never_spoke_of_waits_for_a_yes() {
+    let pay = button("Pay $41.20");
+    for (asks, words, how) in [
+        (Asks::Announces, "abre el informe", "asked"),
+        (Asks::Announces, "paga la factura", "announced"),
+        (Asks::First, "paga la factura", "asked"),
+    ] {
+        let mut desk = desk();
+        desk.settings.asks = asks;
+        let gate = desk.gate().for_the_user(AskedFor::in_words(words));
+        let landing = Landing {
+            targets: vec![pay.clone()],
+            ..Landing::default()
+        };
+        let cmd = line("click 5 5");
+        let assessed = gate.assess(&cmd, None, words, &landing, true).await;
+        gate.finalize(&cmd, assessed).await;
+        assert_eq!(desk.heard()[1], format!("{how}: Press \"Pay $41.20\""), "{words}");
+    }
 }
 
 #[tokio::test]
@@ -975,7 +1073,7 @@ async fn money_that_is_only_spoken_of_asks_nothing() {
 #[tokio::test]
 async fn closing_what_they_said_to_close_asks_nothing_with_confirmations_off_either() {
     let mut desk = desk();
-    desk.settings.confirmations = false;
+    desk.settings.asks = Asks::Never;
     let lines = [("press cmd+q", None)];
     assert_eq!(questions_after("sal de Chrome", &desk, &lines).await, [false]);
     assert_eq!(questions_after("abre el informe", &desk, &lines).await, [true]);

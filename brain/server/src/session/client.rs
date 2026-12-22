@@ -118,8 +118,9 @@ impl Client {
         }
     }
 
-    /// Whether the user lets the line run.
-    pub async fn confirm(&self, line: LineId, summary: String) -> bool {
+    /// Whether the user lets the line run. `by_itself`: they do, unless they say
+    /// no while the app counts down.
+    pub async fn confirm(&self, line: LineId, summary: String, by_itself: bool) -> bool {
         let id = self.next_question("ask");
         let answer = self.confirms.listen(&id);
         self.wire.show(Label::Asking);
@@ -128,6 +129,7 @@ impl Client {
             cmd_id: Some(name(line)),
             summary,
             countdown_s: CONFIRMS_WITHIN.as_secs_f64(),
+            by_itself: by_itself.then_some(true),
         };
         self.wire.tell(ev::CONFIRM_REQUEST, &request);
         let approved = answer.within(CONFIRMS_WITHIN).await == Some(true);
@@ -196,6 +198,15 @@ mod tests {
         event(app.try_recv().unwrap())
     }
 
+    fn event_of(app: &mut UnboundedReceiver<Message>, kind: &str) -> Value {
+        loop {
+            let (event, data) = next(app);
+            if event == kind {
+                return data;
+            }
+        }
+    }
+
     fn line(id: LineId) -> WireCommand {
         serde_json::from_value(json!({"cmd_id": name(id), "line": "press tab"})).unwrap()
     }
@@ -243,7 +254,7 @@ mod tests {
     async fn only_a_yes_is_a_yes() {
         let (client, mut app) = client();
         for approved in [true, false] {
-            let (answer, ()) = join(client.confirm(7, "press cmd+q".into()), async {
+            let (answer, ()) = join(client.confirm(7, "press cmd+q".into(), false), async {
                 assert_eq!(next(&mut app).1["label"], "Waiting for you");
                 let (event, request) = next(&mut app);
                 assert_eq!(
@@ -261,16 +272,21 @@ mod tests {
             assert_eq!(answer, approved);
             assert_eq!(next(&mut app).1["label"], "Working");
         }
-        let start = Instant::now();
-        assert!(!client.confirm(8, "press cmd+q".into()).await);
-        assert_eq!(start.elapsed(), CONFIRMS_WITHIN);
+        // Also when it goes by itself: then it is the app that says yes.
+        for by_itself in [false, true] {
+            let start = Instant::now();
+            assert!(!client.confirm(8, "press cmd+q".into(), by_itself).await);
+            assert_eq!(start.elapsed(), CONFIRMS_WITHIN);
+            let asked = event_of(&mut app, "confirm.request");
+            assert_eq!(asked.get("by_itself"), by_itself.then_some(&json!(true)));
+        }
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_yes_that_is_said_is_for_one_question() {
         let (client, _app) = client();
         assert_eq!(client.question(), None);
-        let (answer, first) = join(client.confirm(7, "press cmd+q".into()), async {
+        let (answer, first) = join(client.confirm(7, "press cmd+q".into(), false), async {
             let question = client.question().unwrap();
             client.answer(&question, true);
             assert_eq!(client.question(), None);
@@ -278,7 +294,7 @@ mod tests {
         })
         .await;
         assert!(answer);
-        let (answer, ()) = join(client.confirm(8, "press cmd+q".into()), async {
+        let (answer, ()) = join(client.confirm(8, "press cmd+q".into(), false), async {
             client.answer(&first, true);
             assert!(client.question().is_some_and(|question| question != first));
         })
