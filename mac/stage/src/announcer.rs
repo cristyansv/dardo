@@ -45,8 +45,9 @@ impl Announcer {
             Some((_, words)) if is_urgent => words,
             // It waits, and that was said.
             Some(_) => return None,
-            None => match self.answer(scene, now) {
-                Some(words) => words,
+            // It says more than the mood that comes with it.
+            None => match self.unsaid(scene, now) {
+                Some(answer) => self.answer(answer, now)?,
                 None if is_new && !is_soon => mood(&state),
                 None => return None,
             },
@@ -57,12 +58,13 @@ impl Announcer {
 
     /// When it has something to say although nothing happens until then.
     pub fn changes(&self, scene: &Scene, now: Instant) -> Option<Instant> {
-        self.unsaid(scene, now).map(|(answer, _)| answer.since + QUIET)
+        // An answer waits for what the user says to a question.
+        let answer = self.unsaid(scene, now).filter(|_| scene.wait().is_none());
+        answer.map(|(answer, _)| answer.since + QUIET)
     }
 
     /// What of an answer is new, once no more of it comes.
-    fn answer(&mut self, scene: &Scene, now: Instant) -> Option<String> {
-        let (answer, said) = self.unsaid(scene, now)?;
+    fn answer(&mut self, (answer, said): (&Bubble, usize), now: Instant) -> Option<String> {
         if now < answer.since + QUIET {
             return None;
         }
@@ -128,94 +130,142 @@ fn inside(words: &str) -> String {
 #[cfg(test)]
 mod tests {
     use freefall_protocol::Label;
+    use tokio::sync::watch;
 
     use super::*;
     use crate::choices::Choices;
     use crate::stage::Stage;
 
+    struct World {
+        stage: Stage,
+        scene: watch::Receiver<Scene>,
+        announcer: Announcer,
+        start: Instant,
+    }
+
+    impl World {
+        fn new() -> World {
+            let start = Instant::now();
+            let (stage, scene) = Stage::new(Choices::default(), start);
+            let mut world = World {
+                stage,
+                scene,
+                announcer: Announcer::default(),
+                start,
+            };
+            assert_eq!(world.said(0), None, "nothing has happened yet");
+            world
+        }
+
+        fn at(&self, ms: u64) -> Instant {
+            self.start + Duration::from_millis(ms)
+        }
+
+        /// What it says then, and whether that is urgent.
+        fn said(&mut self, ms: u64) -> Option<(String, bool)> {
+            let now = self.at(ms);
+            let said = self.announcer.read(&self.scene.borrow(), now);
+            said.map(|said| (said.words, said.is_urgent))
+        }
+
+        /// When it says something by itself.
+        fn next(&self, ms: u64) -> Option<Instant> {
+            self.announcer.changes(&self.scene.borrow(), self.at(ms))
+        }
+    }
+
+    fn calmly(words: &str) -> Option<(String, bool)> {
+        Some((words.to_owned(), false))
+    }
+
+    fn at_once(words: &str) -> Option<(String, bool)> {
+        Some((words.to_owned(), true))
+    }
+
     #[test]
     fn it_says_what_changes_and_what_it_wants_at_once() {
-        let start = Instant::now();
-        let at = |ms: u64| start + Duration::from_millis(ms);
-        let (mut stage, scene) = Stage::new(Choices::default(), start);
-        let mut announcer = Announcer::default();
-        let mut said = |ms: u64| {
-            let said = announcer.read(&scene.borrow(), at(ms));
-            said.map(|said| (said.words, said.is_urgent))
-        };
-        let calmly = |words: &str| Some((words.to_owned(), false));
-        assert_eq!(said(0), None, "nothing has happened yet");
+        let mut world = World::new();
+        world.stage.label(Label::Working, world.at(0));
+        assert_eq!(world.said(0), calmly("Dardo is working"));
+        assert_eq!(world.said(100), None, "once");
+        world.stage.label(Label::Paused, world.at(200));
+        assert_eq!(world.said(200), None, "too soon after the last one");
 
-        stage.label(Label::Working, at(0));
-        assert_eq!(said(0), calmly("Dardo is working"));
-        assert_eq!(said(100), None, "once");
-        stage.label(Label::Paused, at(200));
-        assert_eq!(said(200), None, "too soon after the last one");
+        world.stage.label(Label::Asking, world.at(300));
+        world.stage.ask("Press Send", Duration::from_secs(5), world.at(300));
+        let asked = at_once("Dardo wants to press Send");
+        assert_eq!(world.said(300), asked, "also right after another");
+        assert_eq!(world.said(2500), None, "nor that it waits, which is the same");
 
-        stage.label(Label::Asking, at(300));
-        stage.ask("Press Send", Duration::from_secs(5), at(300));
-        let asked = Some(("Dardo wants to press Send".to_owned(), true));
-        assert_eq!(said(300), asked, "also right after another");
-        assert_eq!(said(2500), None, "nor that it waits, which is the same");
+        let buttons = |world: &World, ms: u64| super::buttons(&world.scene.borrow(), world.at(ms));
+        assert_eq!(buttons(&world, 2500), "Dardo wants to press Send");
 
-        let buttons = |ms: u64| super::buttons(&scene.borrow(), at(ms));
-        assert_eq!(buttons(2500), "Dardo wants to press Send");
+        world.stage.answered(true, world.at(3000));
+        assert_eq!(buttons(&world, 3000), "Dardo, Working");
+        world.stage.done(world.at(3000));
+        assert_eq!(world.said(3000), calmly("Dardo is done"));
+        world.stage.error("No connection to the brain", world.at(5000));
+        assert_eq!(world.said(5000), calmly("Dardo: No connection to the brain"));
+        world.stage.label(Label::Listening, world.at(5100));
+        assert_eq!(world.said(9600), calmly("Dardo is idle"));
 
-        stage.answered(true, at(3000));
-        assert_eq!(buttons(3000), "Dardo, Working");
-        stage.done(at(3000));
-        assert_eq!(said(3000), calmly("Dardo is done"));
-        stage.error("No connection to the brain", at(5000));
-        assert_eq!(said(5000), calmly("Dardo: No connection to the brain"));
-        stage.label(Label::Listening, at(5100));
-        assert_eq!(said(9600), calmly("Dardo is idle"));
-
-        stage.notice(
-            "Send “Hi” to Ana",
-            "Say “cancel” to stop",
-            Duration::from_secs(3),
-            at(9700),
-        );
-        let told = Some(("Dardo: Send “Hi” to Ana. Say “cancel” to stop".to_owned(), true));
-        assert_eq!(said(9700), told, "with how to stop it");
-        assert_eq!(said(20_000), None, "once");
+        let (about, stops) = ("Send “Hi” to Ana", "Say “cancel” to stop");
+        world.stage.notice(about, stops, Duration::from_secs(3), world.at(9700));
+        let told = at_once("Dardo: Send “Hi” to Ana. Say “cancel” to stop");
+        assert_eq!(world.said(9700), told, "with how to stop it");
+        assert_eq!(world.said(20_000), None, "once");
     }
 
     #[test]
     fn it_says_an_answer_once_and_not_piece_by_piece() {
-        let start = Instant::now();
-        let at = |ms: u64| start + Duration::from_millis(ms);
-        let (mut stage, scene) = Stage::new(Choices::default(), start);
-        let mut announcer = Announcer::default();
-        // What it says then, and when it has something to say by itself.
-        let mut said = |ms: u64| {
-            let said = announcer.read(&scene.borrow(), at(ms));
-            let next = announcer.changes(&scene.borrow(), at(ms));
-            (said.map(|said| (said.words, said.is_urgent)), next)
-        };
-        let calmly = |words: &str| (Some((words.to_owned(), false)), None);
-        assert_eq!(said(0), (None, None));
+        let mut world = World::new();
+        world.stage.transcript("When is it?", world.at(0));
+        assert_eq!(world.said(700), None, "these are the user's own words");
+        world.stage.say("It is at", world.at(1000));
+        assert_eq!(world.said(1000), None, "it goes on");
+        world.stage.say("It is at **four**, in `Room 2`.", world.at(1500));
+        assert_eq!(world.said(1600), None);
+        assert_eq!(world.next(1600), Some(world.at(2100)));
+        assert_eq!(world.said(2100), calmly("It is at four, in Room 2."));
+        assert_eq!(world.next(2100), None, "once");
+        world
+            .stage
+            .say("It is at **four**, in `Room 2`. With Ana.", world.at(2700));
+        assert_eq!(world.said(3300), calmly("With Ana."));
 
-        stage.transcript("When is it?", at(0));
-        assert_eq!(said(700), (None, None), "these are the user's own words");
-        stage.say("It is at", at(1000));
-        assert_eq!(said(1000), (None, Some(at(1600))), "it goes on");
-        stage.say("It is at **four**, in `Room 2`.", at(1500));
-        assert_eq!(said(1600), (None, Some(at(2100))));
-        assert_eq!(said(2100), calmly("It is at four, in Room 2."));
-        assert_eq!(said(2600), (None, None), "once");
-        stage.say("It is at **four**, in `Room 2`. With Ana.", at(2700));
-        assert_eq!(said(3300), calmly("With Ana."));
+        world.stage.transcript("And after that?", world.at(4000));
+        world.stage.say("It is at", world.at(5000));
+        assert_eq!(world.said(5600), calmly("It is at"), "that is another answer");
 
-        stage.transcript("And after that?", at(4000));
-        stage.say("It is at", at(5000));
-        assert_eq!(said(5600), calmly("It is at"), "that is another answer");
-
-        stage.choose(Choices {
+        world.stage.choose(Choices {
             speaks: true,
             ..Choices::default()
         });
-        stage.say("It is at five.", at(6000));
-        assert_eq!(said(6600), (None, None), "the app says it itself");
+        world.stage.say("It is at five.", world.at(6000));
+        assert_eq!(world.said(6600), None, "the app says it itself");
+    }
+
+    #[test]
+    fn a_question_comes_before_an_answer() {
+        let mut world = World::new();
+        world.stage.say("It is at four.", world.at(0));
+        world
+            .stage
+            .ask("Send it to Ana", Duration::from_secs(60), world.at(100));
+        assert_eq!(world.said(100), at_once("Dardo wants to send it to Ana"));
+        assert_eq!(world.said(900), None);
+        assert_eq!(world.next(900), None, "nothing happens until they answer");
+        world.stage.answered(true, world.at(1000));
+        assert_eq!(world.said(1000), calmly("It is at four."));
+    }
+
+    #[test]
+    fn an_answer_says_more_than_a_mood() {
+        let mut world = World::new();
+        let all = "The model took too long, so I stopped. Say it once more.";
+        world.stage.error("Took too long, so I stopped", world.at(100));
+        world.stage.say(all, world.at(100));
+        assert_eq!(world.said(100), None, "that is in it too");
+        assert_eq!(world.said(700), calmly(all));
     }
 }
