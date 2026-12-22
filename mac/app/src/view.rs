@@ -70,6 +70,7 @@ pub enum Status {
     /// See [`View::problem`] and [`View::asks`].
     NeedsYou,
     Starting,
+    /// Live is off: they hold the talk keys while they speak.
     Ready,
     Listening,
     Thinking,
@@ -77,21 +78,6 @@ pub enum Status {
     /// There is a question on the screen.
     Asking,
     Paused,
-}
-
-impl Status {
-    pub fn words(self) -> &'static str {
-        match self {
-            Status::NeedsYou => "Needs you",
-            Status::Starting => "Starting",
-            Status::Ready => "Ready",
-            Status::Listening => "Listening",
-            Status::Thinking => "Thinking",
-            Status::Working => "Working",
-            Status::Asking => "Waiting for you",
-            Status::Paused => "Paused",
-        }
-    }
 }
 
 impl View {
