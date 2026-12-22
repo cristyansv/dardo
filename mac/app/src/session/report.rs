@@ -7,6 +7,9 @@ use freefall_protocol::Mode;
 use freefall_protocol::brain::{self, AxElement, AxFocus, ClientState};
 use freefall_system::{Desk, Process};
 
+/// Its programs tell of every field they have.
+const OF_THE_SYSTEM: &str = "com.apple.";
+
 /// What the session knows by itself.
 #[derive(Default)]
 pub struct Known {
@@ -29,10 +32,14 @@ impl Typing {
     /// It asks accessibility, which may take a moment.
     pub fn find(desk: &Arc<dyn Desk>, scope: Scope) -> Option<Typing> {
         let app = typing(desk, scope)?;
-        Some(Typing {
-            focus: focus(&desk.elements(app))?,
-            bundle: bundle_of(&**desk, app),
-        })
+        let (mut focus, bundle) = (focus(&desk.elements(app))?, bundle_of(&**desk, app));
+        let is_over_another = matches!(scope, Scope::Screen { front: Some(front) } if front != app);
+        let is_of_the_system = bundle.as_deref().is_some_and(|id| id.starts_with(OF_THE_SYSTEM));
+        if is_over_another && is_of_the_system {
+            // An open menu of the menu bar, such as Sound, keeps every key to itself.
+            focus.takes_text.get_or_insert(false);
+        }
+        Some(Typing { bundle, focus })
     }
 
     /// As one of the elements. Nobody asked where it is.
@@ -262,6 +269,29 @@ mod tests {
         };
         assert_eq!(typing(with_search(SEARCH), &only("Chat")), chat());
         assert_eq!(typing(with_search(SEARCH), &only("Nobody")), None);
+    }
+
+    /// They beep, and the message stays unwritten.
+    #[test]
+    fn a_menu_of_the_menu_bar_keeps_the_keys_to_itself() {
+        const OVER: i32 = 12;
+        let takes_text = |bundle: &str, role: &str, front: i32| {
+            let desk = desk();
+            desk.open_app(OVER, "Over", bundle);
+            desk.bring_forward(front);
+            desk.say_who_types(Ok(Some(OVER)));
+            let root = FakeElement::new("AXApplication").of(OVER);
+            let focused = Attribute::Element(FakeElement::new(role));
+            desk.describe(OVER, root.with("AXFocusedUIElement", focused));
+            let desk: Arc<dyn Desk> = Arc::new(desk);
+            let scope = anywhere(Mode::Drive).scope(&*desk).unwrap();
+            Typing::find(&desk, scope).unwrap().focus.takes_text
+        };
+        assert_eq!(takes_text("com.apple.controlcenter", "AXWindow", EDITOR), Some(false));
+        assert_eq!(takes_text("com.apple.Spotlight", "AXTextField", EDITOR), Some(true));
+        // Another app may not say that it has a field.
+        assert_eq!(takes_text("org.example.launcher", "AXWindow", EDITOR), None);
+        assert_eq!(takes_text("com.apple.finder", "AXOutline", OVER), None);
     }
 
     #[test]

@@ -7,6 +7,7 @@ use freefall_system::Process;
 
 use super::{Runner, STOPPED};
 use crate::brake::Ticket;
+use crate::echo;
 use crate::order::{Action, Done, Refusal};
 use crate::plan::{Event, Input, Route, To, plan};
 
@@ -45,10 +46,20 @@ impl Runner {
         if types && front.is_some_and(|app| !self.comes_forward(app, ticket)) {
             return Err(Refusal::new(NOT_IN_FRONT));
         }
+        let terminal = types.then(|| echo::terminal(&*self.desk, route.keys)).flatten();
+        let events = match terminal {
+            Some(_) => echo::apart(events),
+            None => events.into(),
+        };
         let at = Instant::now();
-        for event in events {
-            let sent = self.send_one(event, route, front, ticket);
+        for event in &*events {
+            let heard = match terminal {
+                Some(app) => self.echo.wait(&event.input, &*self.desk, app, ticket),
+                None => Ok(()),
+            };
+            let sent = heard.and_then(|()| self.send_one(event, route, front, ticket));
             sent.map_err(|refused| refused.since(at))?;
+            self.echo.note(&event.input, terminal.is_some());
         }
         Ok(Done::since(at))
     }
