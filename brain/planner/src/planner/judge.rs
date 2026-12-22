@@ -1,8 +1,12 @@
 //! What a finished turn means for the run.
 
 use std::ops::ControlFlow::{self, Break, Continue};
+use std::rc::Rc;
+
+use freefall_kernel::Frame;
 
 use super::Planner;
+use crate::circles::{AGAIN, Round};
 use crate::outcome::Outcome;
 use crate::repeats::Repeat;
 use crate::runner::{Parts, Turned};
@@ -10,7 +14,13 @@ use crate::verify::Look;
 
 impl Planner {
     /// What a finished turn means for the run.
-    pub(super) async fn judge(&self, n: u32, turned: &Turned, changes: u64) -> ControlFlow<Outcome> {
+    pub(super) async fn judge(
+        &self,
+        n: u32,
+        turned: &Turned,
+        changes: u64,
+        shown: Option<Rc<Frame>>,
+    ) -> ControlFlow<Outcome> {
         let (runner, settings) = (&self.runner, &self.parts().settings);
         if turned.acted {
             self.doubted.set(false);
@@ -26,7 +36,7 @@ impl Planner {
             });
         }
         if let Some(claim) = &turned.done {
-            return self.check_done(n, claim, changes).await;
+            return self.check_done(n, claim, changes, shown).await;
         }
         if let Some(question) = runner.story.said().last().filter(|_| turned.asks()) {
             // Another turn would only ask again on the same screen.
@@ -35,11 +45,11 @@ impl Planner {
             });
         }
         self.settle().await;
-        self.progress(changes)
+        self.progress(changes, shown).await
     }
 
     /// The model said done. Believe it when the screen shows it.
-    async fn check_done(&self, n: u32, claim: &str, changes: u64) -> ControlFlow<Outcome> {
+    async fn check_done(&self, n: u32, claim: &str, changes: u64, shown: Option<Rc<Frame>>) -> ControlFlow<Outcome> {
         let settings = &self.parts().settings;
         let done = || {
             Break(Outcome::Done {
@@ -66,7 +76,7 @@ impl Planner {
         if self.doubted.replace(true) {
             return unverified(format!("but {doubt}"));
         }
-        self.progress(changes)?;
+        self.progress(changes, shown).await?;
         if n >= settings.max_turns {
             return unverified(format!("but {doubt}; no turns left"));
         }
@@ -91,9 +101,18 @@ impl Planner {
     }
 
     /// Notice a run that goes round in circles.
-    fn progress(&self, changes: u64) -> ControlFlow<Outcome> {
+    async fn progress(&self, changes: u64, shown: Option<Rc<Frame>>) -> ControlFlow<Outcome> {
         let moved = self.parts().ring.changes() > changes;
+        let did = self.runner.repeats.borrow().did();
+        let mut circles = self.circles.take();
+        let round = match did {
+            Some(did) => circles.turn(did, shown).await,
+            None => Round::New,
+        };
+        self.circles.replace(circles);
         match self.runner.repeats.borrow_mut().end_turn(moved) {
+            Repeat::No if round == Round::Stuck => return Break(Outcome::Stuck(vec![])),
+            Repeat::No if round == Round::Again => self.runner.story.tell(AGAIN),
             Repeat::No => {}
             Repeat::Stuck(lines) => return Break(Outcome::Stuck(lines)),
             Repeat::First(lines) => self.runner.story.tell(format!(

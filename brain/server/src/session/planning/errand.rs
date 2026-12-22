@@ -67,7 +67,7 @@ impl Planning {
         let errand = Errand {
             model,
             finder: desk.finder(None),
-            steps: place.config.turns_for(true) as usize,
+            steps: place.config.most_turns() as usize,
         };
         let work = errand.run(about.into_iter().chain(hints).collect(), &title);
         let outcome = match unless(cut(&turn, self.too_late()), work).await {
@@ -78,6 +78,7 @@ impl Planning {
             },
             Ok(Answer::Asked(question)) => Outcome::Asked { question },
             Ok(Answer::Unfinished(steps)) => Outcome::OutOfTurns(steps as u32),
+            Ok(Answer::Stuck) => Outcome::Stuck(vec![]),
             Ok(Answer::Failed(error)) => Outcome::call_failed(&spec, &error, ""),
         };
         self.remember(task, &title, &outcome, "");

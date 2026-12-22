@@ -3,6 +3,7 @@
 //! check the result.
 
 mod card;
+mod circles;
 mod clocks;
 mod drawings;
 mod elements;
@@ -31,6 +32,7 @@ mod tasks;
 mod testing;
 mod verify;
 
+pub use circles::{AGAIN, Circles, Round};
 pub use clocks::Marks;
 pub use drawings::drawing_news;
 pub use elements::ElementStore;

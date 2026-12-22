@@ -15,9 +15,11 @@ mod words;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::clock::seconds;
 use crate::model::Space;
 use address::BASE_URLS;
 pub use address::{is_loopback, is_loopback_url};
@@ -30,11 +32,6 @@ pub use words::Words;
 /// Who thinks and talks when the user names nobody: Claude Code, with the plan
 /// they have. As right and as quick as the larger model (BENCHMARKS.md).
 pub const CLAUDE: &str = "claude-code:claude-sonnet-5-6";
-
-const DEFAULT_MAX_TURNS: u32 = 6;
-/// Drive tasks often need more turns than the other modes. The repeat guard
-/// and Esc twice still stop a run that goes nowhere.
-const DRIVE_MAX_TURNS: u32 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -112,8 +109,10 @@ pub struct Config {
     // The planner loop.
     /// Screenshots kept in memory.
     pub ring_size: usize,
-    /// 0: the mode's own limit ([`Config::turns_for`]).
+    /// Replies to one request. 0: as many as it takes. One that goes round in
+    /// circles ends by itself, and the user can stop it.
     pub max_turns: u32,
+    /// 0: as long as it takes.
     pub max_seconds: f64,
     pub max_tokens: u32,
     pub frames_per_turn: usize,
@@ -202,7 +201,7 @@ impl Default for Config {
             allowed_deciders: vec![],
             ring_size: 8,
             max_turns: 0,
-            max_seconds: 120.0,
+            max_seconds: 0.0,
             max_tokens: 600,
             frames_per_turn: 1,
             app_response_timeout_s: 1.5,
@@ -267,11 +266,17 @@ impl Config {
         }
     }
 
-    pub fn turns_for(&self, drive: bool) -> u32 {
-        match (self.max_turns, drive) {
-            (0, true) => DRIVE_MAX_TURNS,
-            (0, false) => DEFAULT_MAX_TURNS,
-            (n, _) => n,
+    pub fn most_turns(&self) -> u32 {
+        match self.max_turns {
+            0 => u32::MAX,
+            most => most,
+        }
+    }
+
+    pub fn most_time(&self) -> Duration {
+        match self.max_seconds > 0.0 {
+            true => seconds(self.max_seconds),
+            false => Duration::MAX,
         }
     }
 }
@@ -281,11 +286,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn turn_limits() {
+    fn a_request_takes_as_long_as_it_takes() {
         let mut c = Config::default();
-        assert_eq!((c.turns_for(false), c.turns_for(true)), (6, 10));
-        c.max_turns = 3;
-        assert_eq!((c.turns_for(false), c.turns_for(true)), (3, 3));
+        assert_eq!((c.most_turns(), c.most_time()), (u32::MAX, Duration::MAX));
+        (c.max_turns, c.max_seconds) = (3, 90.0);
+        assert_eq!((c.most_turns(), c.most_time()), (3, Duration::from_secs(90)));
     }
 
     #[test]

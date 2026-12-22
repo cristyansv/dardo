@@ -7,7 +7,7 @@ mod judge;
 #[cfg(test)]
 mod tests;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ops::ControlFlow::{self, Break, Continue};
 use std::rc::Rc;
 use std::time::Duration;
@@ -19,6 +19,7 @@ use tokio::time::Instant;
 
 use self::again::Tried;
 use self::ask::Cut;
+use crate::circles::Circles;
 use crate::outcome::Outcome;
 use crate::prompt::AppNotes;
 use crate::runner::{Parts, Runner};
@@ -61,6 +62,7 @@ pub struct Planner {
     pub(crate) minds: Minds,
     briefing: Briefing,
     pub(crate) restless: Restless,
+    circles: RefCell<Circles>,
     /// The model heard that the screen does not show its task done, and has
     /// not acted since.
     doubted: Cell<bool>,
@@ -73,6 +75,7 @@ impl Planner {
             minds,
             briefing,
             restless: Restless::default(),
+            circles: RefCell::default(),
             doubted: Cell::default(),
         }
     }
@@ -119,13 +122,13 @@ impl Planner {
         }
         let changes = self.parts().ring.changes();
         let mut tried = Tried::default();
-        loop {
+        let shown = loop {
             let frames = match self.frames().await {
                 Ok(frames) => frames,
                 Err(why) => return Break(Outcome::failed(why)),
             };
             match self.ask(n, &frames, maybe_done && !tried.any()).await {
-                Ok(()) => break,
+                Ok(()) => break frames.last().cloned(),
                 Err(Cut::Done) => return Break(Outcome::Done { summary: None }),
                 Err(Cut::Failed(error, lines)) => {
                     if lines > 0 || !self.worth_another_try(&error, &mut tried).await {
@@ -133,12 +136,12 @@ impl Planner {
                     }
                 }
             }
-        }
+        };
         if let Some(why) = runner.halt.stopped() {
             return Break(Outcome::Stopped(why));
         }
         let turned = runner.turned();
-        self.judge(n, &turned, changes).await?;
+        self.judge(n, &turned, changes, shown).await?;
         Continue(turned.is_whole())
     }
 

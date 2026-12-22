@@ -279,8 +279,8 @@ impl Workplace {
             draw_visible: terms.can("draw.visible"),
             frames_per_turn: config.frames_per_turn,
             max_tokens: config.max_tokens,
-            max_turns: config.turns_for(mode == Mode::Drive),
-            max_time: seconds(config.max_seconds),
+            max_turns: config.most_turns(),
+            max_time: config.most_time(),
             reaction: seconds(config.app_response_timeout_s),
             blind: false,
         }
