@@ -82,7 +82,9 @@ impl Cohere {
         )?;
         let mut encoded = values(encoded);
         let (hidden, mask) = (encoded.next(), encoded.next());
-        let (hidden, mask) = hidden.zip(mask).ok_or_else(|| ort::Error::new("the encoder wrote nothing"))?;
+        let (hidden, mask) = hidden
+            .zip(mask)
+            .ok_or_else(|| ort::Error::new("the encoder wrote nothing"))?;
         let kept = self.cache_init.run_with_options(ort::inputs![&hidden, &mask], run)?;
         let kept = values(kept).collect();
         Ok(Heard { mask, kept })
@@ -108,7 +110,9 @@ impl Cohere {
             })
             .collect();
         let mut written = values(self.decoder.run_with_options(&inputs[..], run)?);
-        let scores = written.next().ok_or_else(|| ort::Error::new("the decoder wrote nothing"))?;
+        let scores = written
+            .next()
+            .ok_or_else(|| ort::Error::new("the decoder wrote nothing"))?;
         Ok(Step {
             scores: scores.try_extract_tensor()?.1.to_vec(),
             past: written.collect(),
