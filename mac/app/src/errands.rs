@@ -26,6 +26,11 @@ impl<K: PartialEq, T> Errands<K, T> {
         self.0.retain(|(other, _)| other != kind);
     }
 
+    /// One that has just told its last news still is.
+    pub fn is_under_way(&self, kind: &K) -> bool {
+        self.0.iter().any(|(other, _)| other == kind)
+    }
+
     /// Waits when there is none.
     pub async fn next(&mut self) -> T {
         poll_fn(|cx| {
@@ -85,7 +90,8 @@ mod tests {
         errands.start("search", once(after(5, "new")));
         assert_eq!(soon(errands.next()).await, "new");
         errands.start("search", once(after(5, "cancelled")));
+        assert!(errands.is_under_way(&"search") && !errands.is_under_way(&"other"));
         errands.cancel(&"search");
-        assert!(is_waiting(errands.next()).await);
+        assert!(is_waiting(errands.next()).await && !errands.is_under_way(&"search"));
     }
 }

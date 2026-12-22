@@ -53,6 +53,11 @@ impl Look {
         self.pick(brand::INK)
     }
 
+    /// Of the words of an answer.
+    pub fn answer(self) -> Colour {
+        self.pick(brand::ANSWER)
+    }
+
     /// What words are on where nothing blurs the screen behind them.
     pub fn surface(self) -> Colour {
         self.pick(brand::SURFACE)
@@ -136,9 +141,9 @@ impl Look {
     /// The dart's, from its tip to its tail.
     pub fn light(self, mood: Mood) -> [Colour; 5] {
         match mood {
-            Mood::Asking => [0xFFF8E8, 0xFFDC93, 0xFFB648, 0xFF8A55, 0xF0689E],
-            Mood::Error => [0xFFF0F3, 0xFFA3B7, 0xFF5C7E, 0xE8386A, 0xB92B78],
-            Mood::Paused => [0xF4F6FA, 0xCBD2DE, 0x9CA6B8, 0x7E889C, 0x6C7489],
+            Mood::Asking => brand::WAITS,
+            Mood::Error => brand::FAILED,
+            Mood::Paused => brand::OFF,
             _ => brand::LIGHT,
         }
         .map(Colour::hex)

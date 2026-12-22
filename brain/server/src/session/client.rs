@@ -7,10 +7,12 @@ use std::time::Duration;
 
 use freefall_gate::Keyboard;
 use freefall_instant::Last;
+use freefall_kernel::SessionClock;
 use freefall_lines::Element;
 use freefall_planner::LineId;
 use freefall_protocol::brain::{AxResult, CommandResult, CommandResults, ConfirmReply};
 use freefall_protocol::{AxPlace, AxQuery, Commands, ConfirmRequest, Label, WireCommand, ev};
+use tokio::time::sleep;
 
 use super::reported::{Reported, name};
 use super::waiting::Waiting;
@@ -28,7 +30,7 @@ pub struct Client {
     pub reported: Reported,
     /// What the lines hold down there.
     pub keyboard: Rc<Keyboard>,
-    /// For "again" and "a bit more", whoever did it.
+    /// For "again", "a bit more" and "close it", whoever did it.
     pub last: RefCell<Option<Last>>,
     /// When the keys are where the last line put them, at the earliest.
     pub settles: Cell<f64>,
@@ -56,6 +58,12 @@ impl Client {
         }
     }
 
+    /// The agent did or showed something, which the next words can be about.
+    pub fn did(&self, last: Last) {
+        let before = self.last.take();
+        self.last.replace(Some(last.after(before)));
+    }
+
     /// Nothing acts now. The app lets go of every key when it hears so.
     pub fn rest(&self, label: Label) {
         self.keyboard.restore_held(BTreeSet::new());
@@ -70,6 +78,16 @@ impl Client {
 
     pub fn confirmed(&self, ConfirmReply { confirm_id, approved }: ConfirmReply) {
         self.confirms.answer(&confirm_id, approved);
+    }
+
+    /// The question whether a line may run, until the user has answered it.
+    pub fn question(&self) -> Option<String> {
+        self.confirms.open()
+    }
+
+    /// They said yes to that one, and not in the app.
+    pub fn agree(&self, question: &str) {
+        self.confirms.answer(question, true);
     }
 
     pub fn listed(&self, result: AxResult) {
@@ -102,7 +120,7 @@ impl Client {
 
     /// Whether the user lets the line run.
     pub async fn confirm(&self, line: LineId, summary: String) -> bool {
-        let id = self.question("ask");
+        let id = self.next_question("ask");
         let answer = self.confirms.listen(&id);
         self.wire.show(Label::Asking);
         let request = ConfirmRequest {
@@ -131,8 +149,11 @@ impl Client {
         self.list(query, TELLS_WITHIN).await?.pop()
     }
 
-    /// What has the keys, of an app that can `ax.focus`.
-    pub async fn focused(&self) -> Option<Element> {
+    /// What has the keys once they are where the last line put them, of an app
+    /// that can `ax.focus`.
+    pub async fn focused(&self, clock: SessionClock) -> Option<Element> {
+        let settles_in = self.settles.get() - clock.now();
+        sleep(Duration::from_secs_f64(settles_in.max(0.0))).await;
         let query = AxQuery {
             focus: Some(true),
             ..AxQuery::default()
@@ -141,13 +162,13 @@ impl Client {
     }
 
     async fn list(&self, query: AxQuery, limit: Duration) -> Option<Vec<Element>> {
-        let query_id = self.question("ax");
+        let query_id = self.next_question("ax");
         let answer = self.lists.listen(&query_id);
         self.wire.tell(ev::AX_QUERY, &AxQuery { query_id, ..query });
         answer.within(limit).await
     }
 
-    fn question(&self, kind: &str) -> String {
+    fn next_question(&self, kind: &str) -> String {
         self.questions.set(self.questions.get() + 1);
         format!("{kind}_{}", self.questions.get())
     }
@@ -155,7 +176,6 @@ impl Client {
 
 #[cfg(test)]
 mod tests {
-    use freefall_kernel::SessionClock;
     use futures_util::FutureExt;
     use futures_util::future::join;
     use serde_json::{Value, json};
@@ -244,6 +264,26 @@ mod tests {
         let start = Instant::now();
         assert!(!client.confirm(8, "press cmd+q".into()).await);
         assert_eq!(start.elapsed(), CONFIRMS_WITHIN);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_yes_that_is_said_is_for_one_question() {
+        let (client, _app) = client();
+        assert_eq!(client.question(), None);
+        let (answer, first) = join(client.confirm(7, "press cmd+q".into()), async {
+            let question = client.question().unwrap();
+            client.agree(&question);
+            assert_eq!(client.question(), None);
+            question
+        })
+        .await;
+        assert!(answer);
+        let (answer, ()) = join(client.confirm(8, "press cmd+q".into()), async {
+            client.agree(&first);
+            assert!(client.question().is_some_and(|question| question != first));
+        })
+        .await;
+        assert!(!answer);
     }
 
     #[tokio::test(start_paused = true)]

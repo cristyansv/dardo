@@ -10,6 +10,7 @@ use freefall_system::Point;
 
 use super::Stage;
 use crate::board::event;
+use crate::bubble::Bubble;
 use crate::flight;
 use crate::following::{Host, Seen, Watch};
 use crate::landing::{Erase, Landing, Look, Placed, Wish};
@@ -69,6 +70,7 @@ impl Stage {
             return Err("draw_secure_field: never drawn over a password field");
         }
         let trip = self.hand(&placed, now);
+        let answer = placed.drawing.is_answer().then(|| placed.drawing.words.clone());
         let begins = match &trip {
             Some(Trip {
                 does: Does::Ink { since, .. },
@@ -79,6 +81,11 @@ impl Stage {
         self.board.add(placed.drawing, placed.home, placed.host, begins)?;
         if trip.is_some() {
             self.change(|scene| scene.trip = trip);
+        }
+        if let Some(answer) = answer {
+            // What is too long for the bubble comes as a card too.
+            let is_same = |bubble: &mut Bubble| bubble.is_to_read() && bubble.text.starts_with(answer.trim());
+            self.change(|scene| drop(scene.bubble.take_if(is_same)));
         }
         Ok(())
     }
@@ -123,13 +130,16 @@ impl Stage {
         });
     }
 
-    /// Everything drawn goes, as when the user presses Esc. Returns what the
-    /// brain has to hear, as everything here that returns an event does.
+    /// Everything drawn or said goes, as when the user presses Esc. Returns
+    /// what the brain has to hear, as everything here that returns an event
+    /// does.
     pub fn clear(&mut self, now: Instant) -> Option<DrawEvent> {
         self.board.forget_gone(now);
         let cleared = self.board.clear();
         self.show_board();
         self.change(|scene| {
+            scene.bubble = None;
+            scene.moods.forget();
             scene.rings = Arc::default();
             // One that shows something has nothing to show any more.
             scene.trip.take_if(|trip| !trip.stays.is_zero());
@@ -200,6 +210,36 @@ mod tests {
         assert_eq!(world.drawn(), ["It is there."]);
         world.draw("clear").unwrap();
         assert!(world.drawn().is_empty());
+    }
+
+    #[test]
+    fn clear_takes_what_was_said_too() {
+        let tells: [fn(&mut World); 4] = [
+            |world| world.stage.say("It is Tuesday.", world.start),
+            |world| world.stage.typing("Hi Ana", world.start),
+            |world| world.stage.error("No connection", world.start),
+            |world| world.draw("answer \"It is Tuesday.\" @a").unwrap(),
+        ];
+        for tell in tells {
+            let mut world = World::new();
+            tell(&mut world);
+            assert_eq!(world.scene().says(world.start).is_some(), world.drawn().is_empty());
+            world.draw("clear").unwrap();
+            assert_eq!(world.scene().says(world.start), None);
+            assert!(world.drawn().is_empty());
+        }
+    }
+
+    #[test]
+    fn the_same_words_are_not_there_twice() {
+        let mut world = World::new();
+        let long = "One more line of it. ".repeat(8);
+        world.stage.say(&long, world.start);
+        world.draw(&format!("answer \"{}\"", long.trim())).unwrap();
+        assert_eq!((world.drawn().len(), world.scene().bubble), (1, None));
+        world.stage.say("Opening it", world.start);
+        world.draw("answer \"It is Tuesday.\"").unwrap();
+        assert!(world.scene().bubble.is_some(), "that says something else");
     }
 
     #[test]

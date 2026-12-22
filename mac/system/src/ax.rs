@@ -49,19 +49,14 @@ impl Node {
     }
 
     /// Wait at most that long for each answer of this app: one that hangs
-    /// would hold us up for seconds.
-    pub fn patient_for(self, seconds: f32) -> Node {
+    /// would hold us up for seconds. The same for every element found from this
+    /// one: by themselves they do not know of it.
+    pub fn patient_throughout(self, seconds: f32) -> Node {
         // SAFETY: a plain call on an element we hold.
         let _ = unsafe { self.element.set_messaging_timeout(seconds) };
-        self
-    }
-
-    /// The same, and for every element found from this one: by themselves
-    /// they do not know of it.
-    pub fn patient_throughout(self, seconds: f32) -> Node {
         Node {
             patience: Some(seconds),
-            ..self.patient_for(seconds)
+            ..self
         }
     }
 
@@ -157,6 +152,13 @@ unsafe fn copied<T: Type, W>(call: impl FnOnce(NonNull<*const W>) -> AXError) ->
     }
 }
 
+/// Whether an app does what it was told to. One that did not answer in time has
+/// heard it: it is busy, or it shows an alert or a menu and answers when that
+/// has closed.
+fn is_done(told: AXError) -> bool {
+    matches!(told, AXError::Success | AXError::CannotComplete)
+}
+
 fn unanswered<T>(error: AXError) -> Answer<T> {
     match error {
         AXError::NoValue | AXError::AttributeUnsupported => Ok(None),
@@ -213,7 +215,7 @@ impl Element for Node {
     fn set(&self, name: &str, value: Attribute) -> bool {
         let name = CFString::from_str(name);
         // SAFETY: the app refuses a value of a kind it did not expect.
-        let set = |value: &CFType| unsafe { self.element.set_attribute_value(&name, value) } == AXError::Success;
+        let set = |value: &CFType| is_done(unsafe { self.element.set_attribute_value(&name, value) });
         match value {
             Attribute::Text(text) => set(&CFString::from_str(&text)),
             Attribute::Flag(on) => set(CFBoolean::new(on)),
@@ -245,7 +247,7 @@ impl Element for Node {
 
     fn perform(&self, action: &str) -> bool {
         // SAFETY: a plain call on an element we hold.
-        unsafe { self.element.perform_action(&CFString::from_str(action)) == AXError::Success }
+        is_done(unsafe { self.element.perform_action(&CFString::from_str(action)) })
     }
 
     fn at(&self, point: Point) -> Option<Handle> {
@@ -345,6 +347,22 @@ mod tests {
         assert!(matches!(said(AXError::APIDisabled), Err(Unanswered::NotAllowed)));
         assert!(matches!(said(AXError::CannotComplete), Err(Unanswered::NoReply)));
         assert!(matches!(said(AXError::InvalidUIElement), Err(Unanswered::Failed)));
+    }
+
+    /// Measured on macOS 27: a press that opens an alert is answered with this
+    /// after a second and a half, and a second press then gets through as well.
+    #[test]
+    fn what_an_app_did_not_answer_in_time_is_not_told_to_it_again() {
+        assert!(is_done(AXError::CannotComplete) && is_done(AXError::Success));
+        for no in [
+            AXError::ActionUnsupported,
+            AXError::AttributeUnsupported,
+            AXError::InvalidUIElement,
+            AXError::APIDisabled,
+            AXError::Failure,
+        ] {
+            assert!(!is_done(no), "{no:?}");
+        }
     }
 
     #[test]

@@ -31,7 +31,7 @@ mod scroll {
     use freefall_hands::{Action, Brake, Done, Layout, MacWorkspace, Order, Quartz, Refusal, Runner, Scope, Target};
     use freefall_lines::Reach;
     use freefall_protocol::Mode;
-    use freefall_system::{Desk, Handle, Mac, Point};
+    use freefall_system::{Desk, Handle, Mac, OwnWindows, Point};
     use objc2::MainThreadMarker;
 
     const CHROME: &str = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -126,7 +126,12 @@ mod scroll {
             let quartz = Quartz::new(desk.clone(), layout);
             let workspace = MacWorkspace::new(desk.clone());
             let mut page = Page {
-                runner: Runner::new(desk.clone(), Box::new(quartz), Box::new(workspace)),
+                runner: Runner::new(
+                    desk.clone(),
+                    OwnWindows::default(),
+                    Box::new(quartz),
+                    Box::new(workspace),
+                ),
                 middle: Point::new(0.0, 0.0),
                 wrong: 0,
                 browser,
@@ -217,7 +222,6 @@ mod scroll {
             let app = Target {
                 name: "the browser of the test".into(),
                 shared: self.desk.process(self.browser.id() as i32),
-                alone: true,
             };
             let scope = Scope {
                 mode: Mode::Background,

@@ -68,6 +68,10 @@ impl Session {
 
     /// Writes the answer where the user is writing.
     pub fn insert(&self, text: String) {
+        // While something else is at work, it is refused.
+        if self.label.get().is_rest() {
+            self.devices.hands.forget();
+        }
         self.wire.tell(ev::ANSWER_INSERT, &AnswerInsert { text });
     }
 

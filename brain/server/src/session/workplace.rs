@@ -16,6 +16,7 @@ use freefall_protocol::{Label, Mode};
 use tokio::sync::oneshot;
 use tokio::task::spawn_local;
 
+use super::asked::Cause;
 use super::board::Board;
 use super::client::Client;
 use super::floor::{Floor, Turn};
@@ -87,12 +88,12 @@ impl Workplace {
         self.services.decider(&self.config.decider)
     }
 
-    /// Get ready to run lines for `what`, in the mode the session is in now.
-    /// `space`: how they write X Y.
+    /// Get ready to run lines, in the mode the session is in now. `space`: how
+    /// they write X Y.
     pub fn run(
         &self,
         turn: Rc<Turn>,
-        what: &str,
+        cause: Cause,
         space: Space,
         decider: Option<Rc<dyn Decider>>,
     ) -> Result<Run, Refusal> {
@@ -105,7 +106,7 @@ impl Workplace {
         let gate = Gate::new(decider, hands.clone(), self.safety(mode), self.client.keyboard.clone());
         let parts = Parts {
             settings: self.settings(mode, space),
-            gate: Rc::new(gate),
+            gate: Rc::new(gate.for_the_user(cause.asked)),
             hands,
             ring: self.screen.ring.clone(),
             hold: self.screen.hold.clone(),
@@ -116,26 +117,26 @@ impl Workplace {
             clock: self.clock,
         };
         Ok(Run {
-            runner: Rc::new(Runner::new(what, parts)),
+            runner: Rc::new(Runner::new(&cause.task, parts)),
             turn,
             _acting: acting,
         })
     }
 
     /// Run lines nobody planned: the user's own, another program's or a voice
-    /// model's. `what`: what they are for, when somebody asked for something.
-    /// The answer is which ones ran and how they ended. They run by themselves:
-    /// dropping the answer stops them, and then they still let go of the mouse.
+    /// model's. The answer is which ones ran and how they ended. They run by
+    /// themselves: dropping the answer stops them, and then they still let go
+    /// of the mouse.
     pub fn act(
         self: &Rc<Self>,
         turn: Rc<Turn>,
-        what: String,
+        cause: Cause,
         lines: Vec<String>,
     ) -> impl Future<Output = Result<Vec<Ended>, Refusal>> + use<> {
         let place = self.clone();
         let (mut answer, ended) = oneshot::channel();
         spawn_local(async move {
-            let ended = place.run_lines(turn, &what, &lines, answer.closed()).await;
+            let ended = place.run_lines(turn, cause, &lines, answer.closed()).await;
             let _ = answer.send(ended);
         });
         async { ended.await.unwrap_or_else(|_| Err("the lines broke off".into())) }
@@ -144,7 +145,7 @@ impl Workplace {
     async fn run_lines(
         &self,
         turn: Rc<Turn>,
-        what: &str,
+        cause: Cause,
         lines: &[String],
         unwanted: impl Future<Output = ()>,
     ) -> Result<Vec<Ended>, Refusal> {
@@ -152,7 +153,7 @@ impl Workplace {
         unless(turn.stopped(), self.screen.fresh())
             .await
             .map_err(|_| INTERRUPTED)??;
-        let run = self.run(turn, what, Space::Pixels, self.decider()?)?;
+        let run = self.run(turn, cause, Space::Pixels, self.decider()?)?;
         match run.finish(unwanted, run.runner.act(lines)).await {
             (_, Some(_)) => Err(INTERRUPTED.into()),
             (ended, None) => Ok(ended?),
@@ -162,8 +163,9 @@ impl Workplace {
     /// Stop whatever acts, and wait until it has let go of everything.
     pub async fn halt(&self, why: &str) {
         self.screen.hold.stopped(self.clock.now());
+        let stops = self.floor.is_busy();
         self.floor.clear(why).await;
-        self.client.rest(Label::Paused);
+        self.client.rest(if stops { Label::Paused } else { Label::Listening });
     }
 
     fn safety(&self, mode: Mode) -> freefall_gate::Settings {

@@ -50,7 +50,7 @@ impl Shown {
 
 /// The first one is a heading.
 fn page(rows: usize) -> Page {
-    let entry = |n: usize| entry(format!("Task {n}")).opens(move |own| own.ask += &format!("{n} "));
+    let entry = |n: usize| entry(format!("Task {n}")).opens(move |own| own.search += &format!("{n} "));
     Page([label("Today")].into_iter().chain((1..rows).map(entry)).collect())
 }
 
@@ -64,13 +64,13 @@ pub fn a_long_list_makes_only_the_rows_one_sees(mtm: MainThreadMarker) {
 pub fn a_row_that_is_chosen_tells_the_page_and_no_other_does(mtm: MainThreadMarker) {
     let shown = Shown::new(9, Some(3), mtm);
     assert_eq!(shown.table.selectedRow(), 3);
-    assert_eq!(shown.own.borrow().ask, "", "the page knows it already");
+    assert_eq!(shown.own.borrow().search, "", "the page knows it already");
     shown.select(5);
-    assert_eq!(shown.own.borrow().ask, "5 ");
+    assert_eq!(shown.own.borrow().search, "5 ");
     // The page says so itself, and there is more in it.
     shown.list.show(page(12), Some(7));
     assert_eq!((shown.table.selectedRow(), shown.table.numberOfRows()), (7, 12));
-    assert_eq!(shown.own.borrow().ask, "5 ");
+    assert_eq!(shown.own.borrow().search, "5 ");
     // SAFETY: the list still holds it.
     let delegate = unsafe { shown.table.delegate() }.expect("whoever knows the rows");
     let can = |row| delegate.tableView_shouldSelectRow(&shown.table, row);

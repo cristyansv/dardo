@@ -1,6 +1,6 @@
 //! What the user can say, and what comes of it.
 
-use freefall_instant::{InstantError, Intent, Last, Situation, did_not_run, pixel_at, recognize};
+use freefall_instant::{Dictation, InstantError, Intent, Last, Situation, did_not_run, pixel_at, recognize};
 use freefall_kernel::{Frame, Platform};
 use freefall_lines::testing::line as command;
 use freefall_protocol::brain::{FrameMeta, Point};
@@ -25,7 +25,8 @@ fn frame(width: u32, height: u32) -> Frame {
 /// The line on a frame of 1280 x 800, with nobody pointing.
 fn line_in(situation: Situation, text: &str) -> Option<String> {
     let intent = recognize(text, &situation)?;
-    Some(intent.line(&frame(1280, 800), None).unwrap_or_else(|e| e.to_string()))
+    let lines = intent.lines(&frame(1280, 800), None);
+    Some(lines.map_or_else(|e| e.to_string(), |lines| lines.join("\n")))
 }
 
 fn line(text: &str) -> Option<String> {
@@ -160,7 +161,7 @@ fn presses_keys() {
 fn clicks_only_where_the_user_points() {
     let pointed = |text| {
         let intent = recognize(text, &MAC).unwrap();
-        intent.line(&frame(640, 400), Some((10, 20))).unwrap()
+        intent.lines(&frame(640, 400), Some((10, 20))).unwrap()
     };
     for (text, line) in [
         ("click", "click 10 20"),
@@ -169,49 +170,14 @@ fn clicks_only_where_the_user_points() {
         ("right \t\u{a0} click", "click 10 20 right"),
         ("scroll up", "scroll 10 20 up"),
     ] {
-        assert_eq!(pointed(text), line, "{text:?}");
+        assert_eq!(pointed(text), [line], "{text:?}");
     }
     for pointer in [None, Some((640, 20)), Some((10, -1))] {
-        let refused = Intent::Click.line(&frame(640, 400), pointer).unwrap_err();
+        let refused = Intent::Click.lines(&frame(640, 400), pointer).unwrap_err();
         assert_eq!(refused, InstantError::NoPointer);
         assert!(refused.to_string().starts_with("Point at what to click"));
     }
     assert_for_the_model(MAC, &["click the Send button", "left click", "double"]);
-}
-
-#[test]
-fn types_what_does_not_read_like_a_task() {
-    assert_lines(
-        MAC,
-        &[
-            ("type hello world", "type \"hello world\""),
-            ("type\thello", "type \"hello\""),
-            ("type \"see you at 5, ok\"", "type \"see you at 5, ok\""),
-            ("type \"hello  there\" please", "type \"hello  there\""),
-        ],
-    );
-    assert_for_the_model(
-        MAC,
-        &[
-            "type a reply to Anna",
-            "type thanks, see you then",
-            "type",
-            "type \"\"",
-            "type a\u{7}b",
-        ],
-    );
-    // As it was written: neither letters nor accents are changed.
-    for text in ["Ω", "R = 4.7 kΩ", "atra\u{301}s"] {
-        let typed = Some(Intent::Type(text.into()));
-        assert_eq!(recognize(&format!("type {text}"), &MAC), typed);
-        assert_eq!(recognize(&format!("type \"{text}\""), &MAC), typed);
-    }
-    let longest = "x".repeat(2000);
-    assert_eq!(
-        recognize(&format!("type {longest}"), &MAC),
-        Some(Intent::Type(longest.clone()))
-    );
-    assert_eq!(recognize(&format!("type {longest}x"), &MAC), None);
 }
 
 #[test]
@@ -420,7 +386,6 @@ fn takes_requests_as_people_make_them() {
     );
 }
 
-/// Pasted columns hold long runs of spaces.
 #[test]
 fn for_the_music_and_stop_the_music_are_the_same_words_in_spanish() {
     let orders = ["Para la música.", "¿Me paras la canción?", "Para el vídeo"];
@@ -429,6 +394,7 @@ fn for_the_music_and_stop_the_music_are_the_same_words_in_spanish() {
     assert_for_the_model(overheard, &orders);
 }
 
+/// Pasted columns hold long runs of spaces.
 #[test]
 fn spaces_between_words_do_not_matter() {
     for gap in [" \t\u{a0}", &" ".repeat(600)] {
@@ -447,7 +413,10 @@ fn spaces_between_words_do_not_matter() {
             ),
             (
                 format!("type \"hello  there\"{gap}please"),
-                Intent::Type("hello  there".into()),
+                Intent::Type(Dictation {
+                    text: "hello  there".into(),
+                    is_sent: false,
+                }),
             ),
         ] {
             assert_eq!(recognize(&text, &MAC), Some(intent), "{text:?}");

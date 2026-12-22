@@ -1,7 +1,7 @@
 //! What somebody says while the microphone is open, as a speech model writes
 //! it: some of it is an order, and much of it is not.
 
-use freefall_instant::{Intent, Last, Situation, recognize};
+use freefall_instant::{Last, Situation, recognize};
 use freefall_kernel::{Frame, Platform};
 use freefall_lines::testing::line as command;
 
@@ -15,7 +15,8 @@ const LIVE: Situation = Situation {
 
 fn line_in(situation: Situation, text: &str) -> Option<String> {
     let intent = recognize(text, &situation)?;
-    Some(intent.line(&Frame::new([], 1280, 800, 0.0), None).unwrap())
+    let lines = intent.lines(&Frame::new([], 1280, 800, 0.0), None).unwrap();
+    Some(lines.join("\n"))
 }
 
 /// Each line, and all the ways to ask for it.
@@ -52,14 +53,8 @@ fn an_app_opens_by_its_name() {
                 "open \"Slack\"",
                 &[
                     "Ábreme Slack",
-                    "¿Puedes abrir Slack?",
-                    "¿Me abres Slack?",
-                    "¿Me puedes abrir Slack, por favor?",
-                    "¿Podrías abrirme Slack?",
                     "Oye, abre Slack, porfa.",
                     "Venga, abre Slack.",
-                    "Can you open Slack?",
-                    "Could you please open Slack?",
                     "Okay, open Slack, please.",
                     "Open Slack, thanks.",
                 ],
@@ -87,10 +82,9 @@ fn an_app_opens_by_its_name() {
                 "open \"Preview\"",
                 &["Open the Preview app.", "Abre la app de Preview."],
             ),
-            (
-                "open \"https://google.com\"",
-                &["Abre google.com.", "Can you open google.com?"],
-            ),
+            ("open \"https://google.com\"", &["Abre google.com."]),
+            // Nobody may have one of that name. Then the words are for the model.
+            ("open \"PDF\"", &["Abre el PDF."]),
         ],
     );
 }
@@ -118,7 +112,6 @@ fn the_tabs_and_pages_of_a_browser() {
                     "Cierra la pestaña.",
                     "Cierra esta pestaña, por favor.",
                     "Cierra el tab.",
-                    "¿Puedes cerrar la pestaña?",
                     "Close the tab.",
                     "Close this tab.",
                 ],
@@ -149,9 +142,9 @@ fn the_tabs_and_pages_of_a_browser() {
                     "Atrás.",
                     "Vuelve atrás.",
                     "Ve para atrás.",
-                    "¿Puedes volver atrás?",
                     "Vuelve a la página anterior.",
                     "Go back.",
+                    "Okay, go back.",
                 ],
             ),
             ("press cmd+]", &["Ve hacia adelante.", "Go forward."]),
@@ -193,6 +186,80 @@ fn what_an_edit_menu_does() {
     );
 }
 
+#[test]
+fn a_screenshot_is_one_that_the_user_keeps() {
+    assert_orders(
+        LIVE,
+        &[(
+            "press cmd+shift+3",
+            &[
+                "Haz una captura.",
+                "Haz una captura de pantalla.",
+                "Hazme una captura, por favor.",
+                "Haz otra captura.",
+                "Haz captura de pantalla.",
+                "Haz una captura de toda la pantalla.",
+                "Haz una captura de pantalla completa.",
+                "Vale, haz una captura de la pantalla.",
+                "Saca una captura.",
+                "Captura la pantalla.",
+                "Capturar pantalla.",
+                "Captura de pantalla.",
+                "Captura esto.",
+                "Hazme un pantallazo.",
+                "Haz un pantallazo de esto.",
+                "Sácame un pantallazo.",
+                "Pantallazo.",
+                "Haz un screenshot.",
+                "Hazme un screenshot de la pantalla.",
+                "Hazle una foto a la pantalla.",
+                "Take a screenshot.",
+                "Take a screenshot, please.",
+                "Take another screenshot.",
+                "Take a screenshot of the whole screen.",
+                "Take a screen shot.",
+                "Screenshot.",
+                "Screenshot this.",
+                "Capture the screen.",
+            ],
+        )],
+    );
+    // Of a part, for somebody, or not one at all.
+    assert_for_the_model(
+        LIVE,
+        &[
+            "Haz una captura de esta ventana.",
+            "Haz una captura de esta parte.",
+            "Haz una captura y envíasela a Ana.",
+            "Haz una captura de",
+            "Abre la última captura.",
+            "Captura el momento.",
+            "Take a screenshot of this window.",
+            "Take a screenshot and send it to Ana.",
+            "Take a screenshot of",
+            "Did you take a screenshot?",
+            "Haz una foto.",
+        ],
+    );
+}
+
+#[test]
+fn what_harms_nobody_need_not_wait() {
+    let is_harmless = |text| recognize(text, &LIVE).unwrap().is_harmless();
+    for text in [
+        "Haz una captura.",
+        "Siguiente canción.",
+        "Más volumen.",
+        "Abre Slack.",
+        "Cierra los tooltips.",
+    ] {
+        assert!(is_harmless(text), "{text}");
+    }
+    for text in ["Cierra la pestaña.", "Copia.", "Deshaz."] {
+        assert!(!is_harmless(text), "{text}");
+    }
+}
+
 /// In a terminal, control+c stops the program that runs. The keys for the
 /// sound go to nobody in Background, which is all that these systems offer, and
 /// their programs open nothing.
@@ -206,6 +273,7 @@ fn what_only_a_mac_does_is_for_the_model_elsewhere() {
         };
         let words = [
             "Copia.",
+            "Haz una captura.",
             "Pega.",
             "Select all.",
             "Siguiente canción.",
@@ -231,8 +299,7 @@ fn the_sound_the_music_and_the_brightness() {
                 &[
                     "Sube el volumen.",
                     "Súbeme el volumen",
-                    "¿Me subes el volumen?",
-                    "¿Puedes subir el volumen?",
+                    "Vale, sube el volumen.",
                     "Sube la música.",
                     "Más volumen.",
                     "Pon la música más alta.",
@@ -265,16 +332,13 @@ fn the_sound_the_music_and_the_brightness() {
             ),
             (
                 "press volumedown",
-                &[
-                    "Baja el volumen un poquito.",
-                    "¿Puedes bajar un poco la música?",
-                    "Turn the music down a little bit.",
-                ],
+                &["Baja el volumen un poquito.", "Turn the music down a little bit."],
             ),
             (
                 "press mute",
                 &[
                     "Mute.",
+                    "Freefall, mute.",
                     "Silencia el sonido.",
                     "Quita el sonido.",
                     "Mute the sound.",
@@ -290,6 +354,7 @@ fn the_sound_the_music_and_the_brightness() {
                 "press playpause",
                 &[
                     "Pausa.",
+                    "Hey Freefall, can you pause?",
                     "Pausa la música.",
                     "Apaga la música.",
                     "Pause.",
@@ -306,7 +371,6 @@ fn the_sound_the_music_and_the_brightness() {
                 &[
                     "Siguiente canción.",
                     "Pon la siguiente canción.",
-                    "¿Me pones la siguiente canción?",
                     "Pasa a la siguiente canción.",
                     "Pasa de canción.",
                     "Cambia de canción.",
@@ -351,7 +415,6 @@ fn a_page_scrolls_in_spanish() {
                 "scroll 640 400 down",
                 &[
                     "Baja.",
-                    "¿Puedes bajar?",
                     "Go down.",
                     "Haz scroll hacia abajo.",
                     "Haz scroll.",
@@ -373,7 +436,6 @@ fn a_page_scrolls_in_spanish() {
                     "Baja un poco.",
                     "Baja un poquito.",
                     "Baja un poco más.",
-                    "¿Puedes bajar un poco?",
                     "Scroll down a bit.",
                 ],
             ),
@@ -483,7 +545,6 @@ fn a_page_goes_to_its_parts_and_its_ends() {
                     "Siguiente sección.",
                     "La siguiente parte.",
                     "Ve a la siguiente sección.",
-                    "¿Puedes bajar hasta la siguiente sección?",
                     "Baja al siguiente apartado.",
                     "Haz scroll hasta la siguiente sección.",
                     "Next section.",
@@ -585,6 +646,131 @@ fn down_alone_is_for_the_page_when_there_is_something_to_read() {
     for app in [Some("Slack"), Some("Spotify"), None] {
         assert_for_the_model(with(app), &words);
         assert_orders(with(app), &[("scroll 640 400 down", &["Scroll down.", "Baja más."])]);
+    }
+}
+
+#[test]
+fn what_the_agent_shows_goes_by_its_name() {
+    let clear: &[(&str, &[&str])] = &[(
+        "clear",
+        &[
+            "Cierra los tooltips.",
+            "Cierra todos los tooltips.",
+            "Cierra el tooltip.",
+            "Cierra las tarjetas.",
+            "Quita las tarjetas, por favor.",
+            "Quítame las tarjetas.",
+            "Quita los avisos de Freefall.",
+            "Freefall, esconde los globos.",
+            "Close the cards.",
+            "Close all the cards.",
+            "Close all the tooltips.",
+            "Dismiss the tooltips.",
+            "Hide your cards.",
+        ],
+    )];
+    assert_orders(LIVE, clear);
+    let elsewhere = Situation {
+        platform: Platform::Windows,
+        ..LIVE
+    };
+    assert_for_the_model(elsewhere, clear[0].1);
+    // One of Trello, one of the system, one of the page.
+    assert_for_the_model(
+        LIVE,
+        &[
+            "Cierra la tarjeta.",
+            "Quita los avisos.",
+            "Cierra el mensaje.",
+            "Cierra las tarjetas de Trello.",
+            "Cierra el aviso de cookies.",
+            "Close the card.",
+            "Close the cards on the left.",
+        ],
+    );
+}
+
+#[test]
+fn right_after_something_was_shown_little_says_that_it_can_go() {
+    let little = &[
+        "Ciérralas todas.",
+        "Ciérralas.",
+        "Ciérralo.",
+        "Cierra eso.",
+        "Cierra esto.",
+        "Quita eso.",
+        "Quítalo.",
+        "Cierra la tarjeta.",
+        "Quita el aviso.",
+        "Close it.",
+        "Close that.",
+        "Close them all.",
+        "Dismiss that.",
+        "Dismiss.",
+    ];
+    let said = |ago| Situation {
+        last: Some(Last::said(LIVE.now - ago)),
+        ..LIVE
+    };
+    for shown in [
+        said(3.0),
+        after("answer \"Because.\""),
+        after("label 10 10 \"here\""),
+        after("point 9 9"),
+    ] {
+        assert_orders(shown.clone(), &[("clear", little)]);
+        assert_for_the_model(shown, &["Cierra la ventana.", "Más.", "Sí.", "Ciérralo todo y apaga."]);
+    }
+    // Later, and after anything else, it is about something else.
+    for other in [
+        LIVE,
+        said(15.1),
+        after("open \"Notes\""),
+        after("click 10 10"),
+        after("clear"),
+        after("press cmd+shift+3"),
+    ] {
+        assert_for_the_model(other, little);
+    }
+}
+
+/// Asked for while the keys are held, or typed: that is for nobody else.
+#[test]
+fn a_question_is_an_order_when_it_is_for_the_agent() {
+    let asked = Situation {
+        overheard: false,
+        ..LIVE
+    };
+    let orders: &[(&str, &[&str])] = &[
+        (
+            "open \"Slack\"",
+            &[
+                "¿Me abres Slack?",
+                "¿Podrías abrirme Slack?",
+                "Could you please open Slack?",
+            ],
+        ),
+        ("press cmd+[", &["Can you go back?", "¿Puedes volver atrás?"]),
+        (
+            "press playpause",
+            &["Can you pause?", "Vale, pausa.", "Hey Freefall, can you pause?"],
+        ),
+        (
+            "press volumeup+volumeup",
+            &["¿Me subes el volumen?", "¿Puedes subir el volumen?"],
+        ),
+        ("press nexttrack", &["¿Me pones la siguiente canción?"]),
+        ("scroll 640 400 down", &["¿Puedes bajar?"]),
+        ("scroll 640 400 down 0.33", &["¿Puedes bajar un poco?"]),
+        (
+            "scroll 640 400 next section",
+            &["¿Puedes bajar hasta la siguiente sección?"],
+        ),
+    ];
+    assert_orders(asked, orders);
+    for (_, texts) in orders {
+        let texts = texts.iter().filter(|text| !text.contains("Freefall"));
+        assert_for_the_model(LIVE, &texts.copied().collect::<Vec<_>>());
     }
 }
 
@@ -723,6 +909,17 @@ fn whatever_could_mean_something_else_is_for_the_model() {
         "Más claro.",
         "Darker.",
         "Brighter.",
+        // For the others on a call.
+        "Can you mute?",
+        "Can you go back, please?",
+        "Could you reload the page?",
+        "¿Puedes pausar?",
+        "¿Me bajas el volumen?",
+        "Vale, pausa.",
+        "Bueno, pausa.",
+        "Okay, copy.",
+        "Please mute.",
+        "Hey, undo.",
         // For a person, or about one.
         "Baja la voz.",
         "Sube la voz.",
@@ -861,8 +1058,6 @@ fn whatever_could_mean_something_else_is_for_the_model() {
         // Whoever helps somebody else on a call says these, too.
         "Press enter.",
         "Press command T.",
-        "Type hello.",
-        "Type B is better.",
         "Click.",
         "Click here.",
         "Double click.",
@@ -874,22 +1069,4 @@ fn whatever_could_mean_something_else_is_for_the_model() {
         ..LIVE
     };
     assert_for_the_model(slack, &words);
-}
-
-/// Then the words are for the model after all: "abre Internet".
-#[test]
-fn only_a_name_that_nobody_has_costs_nothing() {
-    let may_miss = |text| recognize(text, &LIVE).unwrap().may_miss();
-    for text in [
-        "Abre Internet.",
-        "Abre el PDF.",
-        "Open Gmail.",
-        "Abre la carpeta de facturas.",
-    ] {
-        assert!(may_miss(text), "{text}");
-    }
-    for text in ["Abre google.com.", "Mute.", "Cierra la pestaña.", "Baja un poco."] {
-        assert!(!may_miss(text), "{text}");
-    }
-    assert!(!Intent::Click.may_miss());
 }

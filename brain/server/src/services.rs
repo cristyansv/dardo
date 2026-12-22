@@ -4,7 +4,7 @@ use std::future::pending;
 use std::rc::Rc;
 
 use freefall_kernel::speech::Samples;
-use freefall_kernel::{Conversation, Decider, Model, Platform, Recognizer, SessionClock};
+use freefall_kernel::{Conversation, Decider, Model, Platform, Recognizer};
 use freefall_live::{Finder, Live};
 use freefall_planner::{AppNotes, Journal};
 use futures_util::future::LocalBoxFuture;
@@ -41,7 +41,6 @@ pub trait Services {
 /// What a live conversation works with.
 pub struct LiveParts {
     pub finder: Finder,
-    pub clock: SessionClock,
     /// Of the computer the app is on.
     pub platform: Platform,
     /// The app plays the voice of the model.

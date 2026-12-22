@@ -16,7 +16,6 @@ mod own;
 mod page;
 mod pages;
 mod place;
-mod report;
 mod run;
 mod shell;
 mod shortcuts;

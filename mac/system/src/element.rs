@@ -8,8 +8,9 @@ use std::{fmt, iter};
 use crate::place::{Point, Rect};
 
 /// An element, or an app as the root of its elements. Every call goes to that
-/// app and comes back empty when it does not answer; whoever asks has another
-/// way or does without.
+/// app. What it does not answer comes back empty, and whoever asks has another
+/// way or does without. What it was told to do it may do all the same: only a
+/// `false` says that nothing happened.
 pub trait Element: Send + Sync + 'static {
     fn pid(&self) -> i32;
     /// Attributes in one go, in the order of `names`, for whoever must know a

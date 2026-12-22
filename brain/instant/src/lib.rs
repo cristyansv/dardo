@@ -2,9 +2,9 @@
 //! "Siguiente canción", "turn it down a bit", "nueva pestaña", "scroll down two
 //! pages", "open example.com".
 //!
-//! [`recognize`] reads what the user typed or said, and [`Intent::line`] makes
-//! a command line of it. That line goes through the safety gate and the mode
-//! of the session like any other.
+//! [`recognize`] reads what the user typed or said, and [`Intent::lines`] makes
+//! command lines of it. They go through the safety gate and the mode of the
+//! session like any other.
 //!
 //! The whole phrase has to be the order. Whatever could mean something else
 //! ("baja el volumen a la mitad", "sube el archivo", "type a reply to Anna")
@@ -12,6 +12,8 @@
 //!
 //! No clock and no I/O: the caller says what time it is.
 
+mod cards;
+mod dictation;
 mod intent;
 mod last;
 mod link;
@@ -23,6 +25,7 @@ mod pointer;
 mod scroll;
 mod words;
 
+pub use dictation::Dictation;
 pub use intent::{InstantError, Intent, did_not_run};
 pub use last::Last;
 pub use phrase::{Situation, recognize};

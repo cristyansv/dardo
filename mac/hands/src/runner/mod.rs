@@ -2,6 +2,7 @@
 //! cannot.
 
 mod act;
+mod answer;
 mod apps;
 mod element;
 mod menu;
@@ -15,7 +16,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use freefall_protocol::Mode;
-use freefall_system::{Desk, Handle, Process};
+use freefall_system::{Desk, Handle, OwnWindows, Process};
 
 use crate::brake::Ticket;
 use crate::field::Selection;
@@ -38,13 +39,15 @@ const LARGEST_PICTURE: usize = 12 * 1024 * 1024;
 
 pub struct Runner {
     desk: Arc<dyn Desk>,
+    own: OwnWindows,
     poster: Box<dyn Poster>,
     workspace: Box<dyn Workspace>,
     held: Held,
     /// The app behind the others that the last line went to. The next one
     /// goes there too when it does not say where.
     app: Option<Process>,
-    /// The field that the last click put the caret in.
+    /// The field that the last click put the caret in, until a line may have
+    /// moved it.
     field: Option<Handle>,
     /// For the next line only.
     selection: Option<Selection>,
@@ -53,9 +56,10 @@ pub struct Runner {
 }
 
 impl Runner {
-    pub fn new(desk: Arc<dyn Desk>, poster: Box<dyn Poster>, workspace: Box<dyn Workspace>) -> Runner {
+    pub fn new(desk: Arc<dyn Desk>, own: OwnWindows, poster: Box<dyn Poster>, workspace: Box<dyn Workspace>) -> Runner {
         Runner {
             desk,
+            own,
             poster,
             workspace,
             held: Held::default(),
@@ -68,6 +72,9 @@ impl Runner {
 
     pub fn run(&mut self, order: &Order, scope: &Scope, ticket: &Ticket) -> Result<Done, Refusal> {
         let selection = self.selection.take();
+        if !leaves_the_caret(order) {
+            self.field = None;
+        }
         let menu = self.menu_of(order, scope);
         let done = match order {
             _ if scope.mode == Mode::Guide => Err(Refusal::new(GUIDE)),
@@ -77,6 +84,10 @@ impl Runner {
             Order::Open(name) => self.open(name, scope, ticket),
             Order::Copy(png) => self.copy(png, scope.mode),
         };
+        if matches!(order, Order::Act(Action::Type(text)) if text.contains(char::is_control)) {
+            // It went there itself, and a tab in it can take the caret on.
+            self.field = None;
+        }
         if done.is_err() {
             self.let_go();
         }
@@ -99,6 +110,12 @@ impl Runner {
     /// Where the next keys go when nothing comes to the front.
     pub fn app(&self) -> Option<Process> {
         self.app
+    }
+
+    /// What comes now does not go on from the lines until now.
+    pub fn forget(&mut self) {
+        self.app = None;
+        self.field = None;
     }
 
     /// Everything goes up where it went down. The names of what did.
@@ -128,4 +145,13 @@ impl Runner {
 
 fn no_app() -> Refusal {
     Refusal::new(NO_APP)
+}
+
+/// Whether the caret is surely where it was, or a text is on its way there.
+fn leaves_the_caret(order: &Order) -> bool {
+    match order {
+        Order::Act(action) => matches!(action, Action::Type(_) | Action::Move(_) | Action::Scroll { .. }),
+        Order::Copy(_) => true,
+        Order::Use(_) | Order::Open(_) => false,
+    }
 }

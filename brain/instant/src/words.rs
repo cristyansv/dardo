@@ -5,14 +5,14 @@ use freefall_text::unicode::{is_letter, without_marks};
 
 use crate::pattern::fits;
 
+const NAME: &str = "freefall";
 /// What comes before a request.
-const BEFORE: [&[&str]; 14] = [
+const BEFORE: [&[&str]; 13] = [
     &["please"],
     &["hey"],
     &["ok"],
     &["okay"],
     &["now"],
-    &["freefall"],
     &["por", "favor"],
     &["porfa"],
     &["oye"],
@@ -34,7 +34,7 @@ const ASKING: [&[&str]; 6] = [
 const AFTER: [&[&str]; 5] = [&["please"], &["thanks"], &["por", "favor"], &["porfa"], &["gracias"]];
 
 /// Spanish verbs as an order says them, and the other ways to ask for it.
-const VERBS: [(&str, &[&str]); 28] = [
+const VERBS: [(&str, &[&str]); 38] = [
     ("abre", &["abrir", "abra", "abreme", "abrirme", "me abres"]),
     ("activa", &["activar"]),
     ("actualiza", &["actualizar"]),
@@ -42,25 +42,35 @@ const VERBS: [(&str, &[&str]); 28] = [
     ("baja", &["bajar", "bajame", "bajarme", "me bajas"]),
     ("busca", &["buscar"]),
     ("cambia", &["cambiar"]),
+    ("captura", &["capturar", "capturame", "me capturas"]),
     ("cierra", &["cerrar", "cierrame", "cerrarme", "me cierras"]),
+    ("cierralo", &["cerrarlo"]),
+    ("cierralas", &["cerrarlas"]),
+    ("cierralos", &["cerrarlos"]),
     ("copia", &["copiar"]),
     ("copialo", &["copiarlo"]),
     ("deshaz", &["deshacer", "deshace"]),
     ("deshazlo", &["deshacerlo"]),
-    ("haz", &["hacer"]),
+    ("haz", &["hacer", "hazme", "hazle", "hacerme", "me haces"]),
+    ("esconde", &["esconder"]),
+    ("oculta", &["ocultar"]),
     ("para", &["parar", "me paras"]),
     ("pasa", &["pasar"]),
     ("pausa", &["pausar"]),
     ("pega", &["pegar"]),
     ("pegalo", &["pegarlo"]),
     ("pon", &["poner", "ponme", "ponerme", "me pones"]),
-    ("quita", &["quitar", "me quitas"]),
+    ("quita", &["quitar", "quitame", "me quitas"]),
+    ("quitalas", &["quitarlas"]),
+    ("quitalo", &["quitarlo"]),
     ("reanuda", &["reanudar"]),
     ("recarga", &["recargar"]),
+    ("saca", &["sacar", "sacame", "sacarme", "me sacas"]),
     ("salta", &["saltar"]),
     ("selecciona", &["seleccionar"]),
     ("silencia", &["silenciar"]),
     ("sube", &["subir", "subeme", "subirme", "me subes"]),
+    ("toma", &["tomar"]),
     ("ve", &["ir"]),
     ("vuelve", &["volver"]),
 ];
@@ -74,23 +84,57 @@ const JOINING: [&str; 19] = [
     "so", "that", "which", "if",
 ];
 
-/// The request without "please", "can you" and the name of the agent, and
-/// whether it was put as a question.
-pub fn without_courtesies(request: &str) -> (&str, bool) {
-    let (mut request, mut asks) = (request, false);
+/// A request without "please", "can you" and the name of the agent.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Bare<'a> {
+    pub words: &'a str,
+    /// It was put as a question.
+    pub asks: bool,
+    is_named: bool,
+    /// Something came before it: "okay", "please".
+    had_more: bool,
+}
+
+impl Bare<'_> {
+    /// People say it to each other, too: "can you mute?", "okay, pause". With
+    /// the name of the agent they do not.
+    pub fn is_for_anybody(&self) -> bool {
+        !self.is_named && (self.asks || self.had_more && !self.words.contains(is_space))
+    }
+}
+
+pub fn without_courtesies(request: &str) -> Bare<'_> {
+    let bare = without_courtesies_before(request);
+    let words = without_courtesies_after(bare.words);
+    // "¿Me abres Slack?"
+    let asks = bare.asks || plain(split_first(words).0) == "me";
+    Bare { words, asks, ..bare }
+}
+
+pub fn without_courtesies_before(request: &str) -> Bare<'_> {
+    let (mut rest, mut asks, mut is_named) = (request, false, false);
     let after_one = |request, all: &[&[&str]]| all.iter().find_map(|said| after(request, said));
     loop {
-        if let Some(rest) = after_one(request, &BEFORE) {
-            request = rest;
-        } else if let Some(rest) = after_one(request, &ASKING) {
-            (request, asks) = (rest, true);
+        if let Some(more) = after_one(rest, &BEFORE) {
+            rest = more;
+        } else if let Some(more) = after_one(rest, &ASKING) {
+            (rest, asks) = (more, true);
+        } else if let Some(more) = after(rest, &[NAME]) {
+            (rest, is_named) = (more, true);
         } else {
             break;
         }
     }
-    let bare = AFTER.iter().find_map(|said| before(request, said)).unwrap_or(request);
-    // "¿Me abres Slack?"
-    (bare, asks || plain(split_first(bare).0) == "me")
+    Bare {
+        words: rest,
+        asks,
+        is_named,
+        had_more: rest.len() < request.len(),
+    }
+}
+
+pub fn without_courtesies_after(request: &str) -> &str {
+    AFTER.iter().find_map(|said| before(request, said)).unwrap_or(request)
 }
 
 fn after<'a>(request: &'a str, said: &[&str]) -> Option<&'a str> {
@@ -211,7 +255,7 @@ mod tests {
             ("say please and go", "say please and go"),
             ("ñ please", "ñ"),
         ] {
-            assert_eq!(without_courtesies(request).0, bare, "{request}");
+            assert_eq!(without_courtesies(request).words, bare, "{request}");
         }
     }
 
@@ -224,7 +268,8 @@ mod tests {
             ("¿Me abres Slack?", ("¿Me abres Slack?", true)),
             ("¿Abre Slack?", ("¿Abre Slack?", false)),
         ] {
-            assert_eq!(without_courtesies(request), asked, "{request}");
+            let Bare { words, asks, .. } = without_courtesies(request);
+            assert_eq!((words, asks), asked, "{request}");
         }
     }
 

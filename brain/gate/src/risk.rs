@@ -12,9 +12,11 @@ use freefall_lines::{Command, Element, Hold, Verb, quote};
 use freefall_text::text::{prefix, strip};
 use tokio::time::{Instant, timeout};
 
+use crate::asked_for::AskedFor;
+use crate::effect::Effects;
 use crate::fields::{is_text_input, takes_requests};
 use crate::keys::{is_delete_key, is_focus_key};
-use crate::words::risk_level;
+use crate::words::{effects, mild_level};
 
 const LEVELS: u32 = 5;
 const TOP: f64 = LEVELS as f64 - 1.0;
@@ -26,6 +28,8 @@ pub(crate) struct Risk {
     /// What judged it.
     pub backend: String,
     pub ms: f64,
+    /// What the line does, as far as words tell.
+    pub does: Effects,
 }
 
 /// What the line does, on what, and in which task.
@@ -38,6 +42,7 @@ pub(crate) struct Case<'a> {
     pub plain: bool,
     pub frame: Option<&'a Rc<Frame>>,
     pub context: &'a str,
+    pub asked: &'a AskedFor,
 }
 
 /// Ask the decider, or the offline word check when there is none, it fails or
@@ -46,15 +51,9 @@ pub(crate) async fn judge(case: &Case<'_>, decider: Option<&dyn Decider>, limit:
     let started = Instant::now();
     let question = decider::risk(LEVELS);
     let (action, text) = case.words();
+    let (does, level) = case.offline(&action, &text);
     // The word check cannot see the screen.
-    let judged = if case.harmless || case.only_shows() {
-        ""
-    } else if case.is_told() {
-        &action
-    } else {
-        &text
-    };
-    let offline = || f64::from(risk_level(judged, LEVELS)) / TOP;
+    let offline = || f64::from(level) / TOP;
     let (score, backend) = match decider {
         None => (Some(offline()), "local".to_owned()),
         Some(decider) => {
@@ -86,10 +85,31 @@ pub(crate) async fn judge(case: &Case<'_>, decider: Option<&dyn Decider>, limit:
         score,
         backend,
         ms: started.elapsed().as_secs_f64() * 1000.0,
+        does,
     }
 }
 
 impl Case<'_> {
+    /// What words alone say of it, and how risky that is.
+    fn offline(&self, action: &str, text: &str) -> (Effects, u32) {
+        if self.harmless || self.only_shows() {
+            return (Effects::new(), 0);
+        }
+        let is_told = self.is_told();
+        let judged = if is_told { action } else { text };
+        let does = match self.asked.effects() {
+            // It may be any of what they asked for. What they only spoke of,
+            // such as "the payment of March", is nothing it does.
+            Some(asked) if !is_told => &effects(action) | asked,
+            _ => effects(judged),
+        };
+        let level = match does.is_empty() {
+            true => mild_level(judged, LEVELS),
+            false => LEVELS - 1,
+        };
+        (does, level)
+    }
+
     /// A page of the settings shows what is set and changes nothing: "Login
     /// Items settings" is no login.
     fn only_shows(&self) -> bool {
@@ -202,12 +222,13 @@ mod tests {
         }
     }
 
-    async fn judged(
+    async fn risk(
         cmd: &Command,
         targets: &[Arc<Element>],
         context: &str,
+        asked: &AskedFor,
         decider: Option<&Says>,
-    ) -> (Option<f64>, String) {
+    ) -> Risk {
         let case = Case {
             cmd,
             elements: crate::floor::elements(cmd, targets),
@@ -215,9 +236,19 @@ mod tests {
             plain: true,
             frame: None,
             context,
+            asked,
         };
         let decider = decider.map(|d| d as &dyn Decider);
-        let risk = judge(&case, decider, Duration::from_secs(2)).await;
+        judge(&case, decider, Duration::from_secs(2)).await
+    }
+
+    async fn judged(
+        cmd: &Command,
+        targets: &[Arc<Element>],
+        context: &str,
+        decider: Option<&Says>,
+    ) -> (Option<f64>, String) {
+        let risk = risk(cmd, targets, context, &AskedFor::default(), decider).await;
         (risk.score, risk.backend)
     }
 

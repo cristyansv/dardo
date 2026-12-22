@@ -10,7 +10,6 @@ use objc2_foundation::NSString;
 use crate::draw::{Act, Target};
 use crate::own::Window;
 use crate::page::button;
-use crate::pages::settings::Pane;
 
 /// For the other button of the mouse.
 pub fn of_the_icon(act: &Act, mtm: MainThreadMarker) -> Retained<NSMenu> {
@@ -44,7 +43,7 @@ pub fn main(act: &Act, mtm: MainThreadMarker) -> Retained<NSMenu> {
 }
 
 fn settings(act: &Act, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
-    let open = button("Settings", |own| own.open(Window::Settings(Pane::General)));
+    let open = button("Settings", |own| own.open(Window::Settings));
     let target = Target::new(open.kind, act.clone(), mtm);
     let item = item("Settings…", sel!(act:), ",", mtm);
     // SAFETY: the target has that method, and the item holds it.

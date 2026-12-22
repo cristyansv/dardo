@@ -65,7 +65,7 @@ pub struct Use {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scope {
     pub mode: Mode,
-    /// The app to act in. `None`: any.
+    /// The only app to act in: the agent sees nothing else. `None`: any.
     pub app: Option<Target>,
 }
 
@@ -75,8 +75,6 @@ pub struct Target {
     pub name: String,
     /// The process whose windows are shared, once they are.
     pub shared: Option<Process>,
-    /// The agent sees nothing else, and must not touch anything else.
-    pub alone: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -86,11 +84,18 @@ pub struct Done {
     pub at: Instant,
     /// The name of the app that was opened and brought to the front.
     pub opened: Option<String>,
+    /// What was typed may be in a password field. When only macOS knows, which
+    /// tells it of the app in front, that is not said here.
+    pub secret: bool,
 }
 
 impl Done {
-    pub(crate) fn since(at: Instant) -> Done {
-        Done { at, opened: None }
+    pub fn since(at: Instant) -> Done {
+        Done {
+            at,
+            opened: None,
+            secret: false,
+        }
     }
 }
 

@@ -29,8 +29,6 @@ const TESTS: &[Test] = tests! {
         a_control_shows_what_the_user_did_until_there_is_news
         a_row_that_was_a_radio_button_is_no_link_afterwards
         two_options_may_have_the_same_name
-        an_answer_is_as_high_as_its_text
-        a_long_answer_begins_at_its_beginning_and_grows_where_one_reads
         every_control_has_a_name_to_be_spoken;
     list:
         a_long_list_makes_only_the_rows_one_sees
@@ -39,17 +37,15 @@ const TESTS: &[Test] = tests! {
     whole:
         nothing_is_cut_off
         everything_one_can_use_has_a_name_to_be_spoken
-        the_settings_grow_downwards_as_far_as_there_is_room;
+        the_settings_are_as_high_as_their_page;
     app:
         the_shortcut_opens_the_box_under_the_menu_bar_and_closes_it
-        the_box_grows_then_scrolls_and_shrinks_back
+        the_box_grows_downwards_for_what_is_wrong
         the_box_closes_with_esc_and_when_they_go_elsewhere
         the_click_that_closes_the_box_does_not_open_it_again
         the_menus_have_the_keys_that_one_expects_in_a_field
-        esc_leaves_a_letter_that_is_half_written_to_the_keyboard
-        the_box_is_gone_before_the_answer_is_written_elsewhere
         a_window_shows_what_is_new_only_while_it_is_open
-        a_pane_finds_out_what_it_shows
+        the_settings_find_out_what_they_show
         what_takes_a_moment_comes_later
         permissions_are_looked_at_for_as_long_as_they_show
         the_first_steps_open_by_themselves_and_end
@@ -58,7 +54,8 @@ const TESTS: &[Test] = tests! {
         it_does_not_go_on_listening_when_the_keys_they_hold_change
         the_talk_keys_are_others_where_those_change_the_keyboard
         the_app_hears_that_somebody_else_has_our_keys
-        a_task_opens_from_the_box
+        what_is_sent_is_there_to_read_again
+        the_history_opens_from_the_settings
         nobody_wishes_for_anything_after_they_quit;
     hotkeys:
         a_key_of_ours_is_told_when_it_goes_down_and_up
@@ -66,7 +63,8 @@ const TESTS: &[Test] = tests! {
     run:
         the_program_ends_once_the_app_has_put_everything_back
         the_program_does_not_wait_forever_for_the_app
-        the_program_ends_with_the_app;
+        the_program_ends_with_the_app
+        the_app_opens_again_when_system_settings_quits_it;
 };
 
 const MEASURES: &[Test] = tests! {

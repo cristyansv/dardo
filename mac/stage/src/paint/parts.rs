@@ -21,8 +21,6 @@ use crate::theme::{BLACK, Glow, WHITE};
 
 /// None of its lines of words is longer.
 const WIDEST: f64 = 260.0;
-const SIGN: Size = Size::new(16.0, 16.0);
-const ICON: Size = Size::new(14.0, 14.0);
 
 pub(crate) struct Part {
     pub layer: Retained<CALayer>,
@@ -64,30 +62,49 @@ pub(crate) fn sign(canvas: Canvas, area: Rect, colour: Option<Colour>) -> Retain
     beam(canvas, area, &[&lit], &canvas.look.pen(colour), ends, None)
 }
 
+/// How words lie on their glass.
+struct Lying {
+    /// From the edge to what is on it.
+    around: Size,
+    round: f64,
+    /// Before the first line, in the middle of its height.
+    sign: f64,
+    icon: f64,
+}
+
 /// Words in a capsule of glass.
 pub(crate) fn tag(canvas: Canvas, text: &str, icon: Option<&str>, colour: Option<Colour>) -> Part {
-    let words = lines(canvas, text, Style::Label);
-    signed(canvas, &words, icon, colour, Size::new(9.0, 5.0), 13.0)
+    let lying = Lying {
+        around: Size::new(9.0, 5.0),
+        round: 13.0,
+        sign: 16.0,
+        icon: 14.0,
+    };
+    signed(canvas, &lines(canvas, text, Style::Label), icon, colour, lying)
 }
 
 /// A few words on a card.
 pub(crate) fn note(canvas: Canvas, text: &str, icon: Option<&str>, colour: Option<Colour>) -> Part {
-    let words = lines(canvas, text, Style::Body);
-    signed(canvas, &words, icon, colour, Size::new(12.0, 10.0), 16.0)
+    let lying = Lying {
+        around: Size::new(12.0, 10.0),
+        round: 16.0,
+        sign: 17.0,
+        icon: 15.0,
+    };
+    signed(canvas, &lines(canvas, text, Style::Body), icon, colour, lying)
 }
 
 fn lines(canvas: Canvas, text: &str, style: Style) -> Lines {
     Lines::new(&signs(text), style, canvas.look.ink(), WIDEST, usize::MAX)
 }
 
-/// `around`: from the edge of the glass to what is on it.
-fn signed(canvas: Canvas, words: &Lines, icon: Option<&str>, colour: Option<Colour>, around: Size, round: f64) -> Part {
-    // The sign and the icon are beside the first of its lines.
+fn signed(canvas: Canvas, words: &Lines, icon: Option<&str>, colour: Option<Colour>, lying: Lying) -> Part {
+    let Lying { around, round, .. } = lying;
     let mut row = Row::new(around.w, words.pitch);
-    let at_sign = moved(row.put(SIGN), 0.0, around.h);
+    let at_sign = moved(row.put(Size::new(lying.sign, lying.sign)), 0.0, around.h);
     row.skip(6.0);
     let picture = icon.and_then(|icon| {
-        let area = moved(row.put(ICON), 0.0, around.h);
+        let area = moved(row.put(Size::new(lying.icon, lying.icon)), 0.0, around.h);
         row.skip(5.0);
         canvas.symbol(icon, canvas.look.pen(colour)[1], 12.0, area)
     });
@@ -98,7 +115,7 @@ fn signed(canvas: Canvas, words: &Lines, icon: Option<&str>, colour: Option<Colo
     if let Some(picture) = picture {
         part.add(&picture);
     }
-    part.add(&words.paint(canvas, text));
+    part.add(&words.paint(canvas, words.size.at(text.x, text.y)));
     part
 }
 
@@ -167,7 +184,7 @@ mod tests {
         assert_eq!(round(Some("star.fill")).w, label + 62.0);
         assert_eq!(round(Some("no such icon")).w, label + 62.0, "its place stays free");
         let card = note(CANVAS, "Save", None, None).size;
-        assert_eq!(card, Size::new(body + 49.0, 40.0));
+        assert_eq!(card, Size::new(body + 50.0, 41.0));
     }
 
     #[test]
@@ -175,5 +192,15 @@ mod tests {
         let long = "Press this one first, and then the one beside it, until the list is empty";
         let [short, long] = ["Save", long].map(|text| tag(CANVAS, text, None, None).size);
         assert!(long.w < WIDEST + 45.0 && long.h > 1.5 * short.h, "{long:?}");
+    }
+
+    #[test]
+    fn every_number_fits_on_its_disc() {
+        for number in 1..100 {
+            let wide = Words::new(&number.to_string(), Style::Label, WHITE).line(WIDEST).w;
+            // Its corners are farther from the middle than its sides.
+            let corner = (wide / 2.0).hypot(Style::Label.letters().capitals() / 2.0);
+            assert!(corner < BADGE / 2.0 - 2.0, "{number}: {wide}");
+        }
     }
 }

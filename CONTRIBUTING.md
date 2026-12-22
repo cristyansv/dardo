@@ -38,6 +38,12 @@ things are and which rules the code keeps.
   FREEFALL_MAC=1 cargo test -p freefall-hands --test scroll
   ```
 
+  One opens a tiny app without a window, which brings itself up to date.
+
+  ```sh
+  FREEFALL_MAC=1 cargo test -p freefall-update --test mac
+  ```
+
 - To see the windows of the app without the app:
   `cargo run -p freefall-ui --example shots -- some/folder`.
 

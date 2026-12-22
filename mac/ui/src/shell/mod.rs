@@ -1,11 +1,11 @@
 //! The windows that hold the pages.
 
-mod command_box;
 mod first_steps;
 mod frame;
 mod history;
 mod icon;
 pub mod menu;
+mod menu_box;
 mod settings;
 
 use std::rc::Rc;
@@ -15,14 +15,14 @@ use objc2::rc::Retained;
 use objc2_app_kit::{NSLayoutAttribute, NSStackView, NSUserInterfaceLayoutOrientation, NSView};
 use objc2_foundation::NSArray;
 
-pub use command_box::CommandBox;
 pub use first_steps::FirstSteps;
 pub use frame::Frame;
 pub use history::History;
 pub use icon::Icon;
+pub use menu_box::MenuBox;
 pub use settings::Settings;
 
-/// Another pane shows, or a window has closed.
+/// A window has closed.
 pub type Moved = Rc<dyn Fn()>;
 
 /// One above the other, or side by side, with nothing between them.

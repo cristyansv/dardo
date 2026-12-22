@@ -1,25 +1,24 @@
 //! One pure function for each page: what the app says and what only the
 //! windows know, as rows.
 
-use freefall_app::{Step, View};
+use freefall_app::{Shortcut, Step, View};
 use freefall_protocol::Mode;
 
 use crate::clock::took;
 use crate::own::{Own, Window};
-use crate::page::{Control, Mark, Row, bare, button, entry, label, link};
-use settings::Pane;
+use crate::page::{Control, Mark, Row, bare, button, entry, sentence};
 
-pub mod command_box;
 pub mod first_steps;
 pub mod history;
+pub mod menu_box;
 mod permissions;
 mod providers;
 pub mod settings;
 mod sight;
 mod speech;
 
-/// In the order of how much it does by itself.
-const MODES: [Mode; 4] = [Mode::DryRun, Mode::Background, Mode::Guide, Mode::Drive];
+/// Of all of the program: its one number.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn mode_name(mode: Mode) -> &'static str {
     match mode {
@@ -30,14 +29,14 @@ fn mode_name(mode: Mode) -> &'static str {
     }
 }
 
-/// The shortcut to talk, or what is wrong with it.
-fn how_to_talk(view: &View, own: &Own) -> Vec<Row> {
+/// `Err`: why it does not work, and what puts that right.
+fn talk_keys(view: &View, own: &Own) -> Result<Shortcut, Vec<Row>> {
     let talk = view.settings.talk_shortcut(&own.keyboard.changes);
     let Some(why) = own.keyboard.trouble(&talk) else {
-        return vec![label(format!("Hold {talk} to talk from any app"))];
+        return Ok(talk);
     };
-    let change = link("Change it", |own| own.open(Window::Settings(Pane::Shortcuts)));
-    vec![label(why).wrapped(), bare(change)]
+    let change = button("Change it", |own| own.open(Window::Settings));
+    Err(vec![sentence(why), bare(change)])
 }
 
 /// For what cannot be undone: the button asks in its own place.

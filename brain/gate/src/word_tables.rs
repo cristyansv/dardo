@@ -4,72 +4,197 @@
 //!
 //! Each entry is a piece of a pattern: alternatives with `|` between them.
 
-/// Irreversible, high-risk actions only: sending (a form submit sends what was
-/// typed), deleting, paying, credentials (signing in sends them), leaving a list
-/// or a plan. Each word with the forms an instruction or a button uses
-/// ("deleting", "payments"), spelled out so a longer word that merely starts the
-/// same way ("postcard", "payload", "spending") never matches. Past participles
-/// stay out: they name folders and states ("Deleted Items", "Paid"), not actions.
-///
-/// Whole words, in the languages that separate them with spaces.
-pub(crate) const RISKY: &[&str] = &[
-    // English
-    "send(?:s|ing)?|sent|submit(?:s|ting)?|submissions?|repl(?:y|ies|ying)|forward(?:s|ing)?",
-    "publish(?:es|ing)?|post(?:s|ing)?|tweet(?:s|ing)?|delet(?:e|es|ing|ions?)|remov(?:e|es|ing|al)",
-    r"eras(?:e|es|ing|ure)|trash(?:es|ing)?|empty(?:ing)?\s+(?:the\s+)?trash|permanently",
-    r"uninstall(?:s|ing)?|format|rm\s+-rf|drop\s+table|buy(?:s|ing)?|purchas(?:e|es|ing)|pay(?:s|ing)?",
-    r"payments?|checkout|plac(?:e|es|ing)\s+(?:an?\s+|the\s+|your\s+)?orders?|order\s+now|transfer(?:s|ring)?",
-    r"wires?|passwords?|passcodes?|passphrases?|credentials?|(?:api|secret|private)\s+keys?",
-    r"unsubscrib(?:e|es|ing)|sign(?:s|ing)?[\s-]*in|log(?:s|ging)?[\s-]*in|logins?|resend(?:s|ing)?",
-    r"cancel(?:s|ing|ling)?\s+(?:my\s+|the\s+|your\s+)?(?:subscriptions?|membership|plan|account|order)",
-    // Spanish
-    "envía|enviar|envia|manda|mandar|borra|borrar|elimina|eliminar|compra|comprar|paga|pagar|publica|publicar",
-    "transfiere|transferir|suprimir|pago|contraseña|iniciar sesión|darse de baja|darme de baja",
-    "cancelar (?:la )?suscripción|realizar pedido|enviando|envío|envíos|eliminando|eliminación|borrando",
-    "pagando|pagos|comprando|contraseñas|suprime|suprimiendo",
-    // French
-    "envoie|envoyer|supprime|supprimer|efface|effacer|achète|acheter|paie|paye|payer|publie|publier|transfère",
-    "transférer|virement|soumettre|retirer|paiement|mot de passe|se connecter|connexion|se désabonner",
-    "désabonner|se désinscrire|désinscrire|commander|valider la commande|envoyez|envoyant|envoi|supprimez",
-    "supprimant|suppression|payez|payant|paiements|achetez|achat|effacez|publiez|soumettez|mots de passe",
-    "connectez-vous|désabonnez-vous",
-    // German
-    "sende|senden|schick|schicke|schicken|lösche|löschen|kaufe|kaufen|bezahle|bezahlen|zahle|zahlen",
-    "veröffentliche|veröffentlichen|überweise|überweisen|absenden|abschicken|einreichen|entfernen",
-    "zahlung|passwort|kennwort|anmelden|einloggen|abbestellen|bestellen|zahlungspflichtig bestellen",
-    "sendet|versenden|versende|verschicken|löscht|löschung|kauft|kauf|bezahlung|zahlungen|passwörter",
-    "kennwörter|entferne|anmeldung",
-    // Portuguese
-    "envie|apague|apagar|exclua|excluir|compre|pague|publique|transfira|senha|pagamento",
-    "finalizar compra|cancelar inscrição|enviando|envio|excluindo|exclusão|apagando|pagando|pagamentos",
-    "comprando|senhas|remover|removendo",
-    // Russian
-    "отправь|отправить|удали|удалить|купи|купить|оплати|оплатить|опубликуй|опубликовать|переведи|перевести",
-    "отправка|удаление|стереть|оплата|пароль|войти|вход|отписаться|заказать|оформить заказ",
-    "отправки|отправляю|отправлять|отправляет|отправьте|удаления|удаляю|удалять|удаляет|удалите|оплаты",
-    "оплачиваю|оплатите|покупка|покупки|купите|пароли|пароля|паролем|войдите|отпишитесь|отписка",
+use crate::effect::Effect;
+
+/// Words for one effect.
+pub(crate) struct Risky {
+    pub effect: Effect,
+    /// Whole words, in the languages that separate them with spaces.
+    pub whole: &'static [&'static str],
+    /// Anywhere in the text, in the languages whose words are not split by
+    /// spaces, or change at their start.
+    pub anywhere: &'static [&'static str],
+}
+
+/// Irreversible, high-risk actions only. Each word with the forms an
+/// instruction or a button uses ("deleting", "payments"), spelled out so a
+/// longer word that merely starts the same way ("postcard", "payload",
+/// "spending") never matches. Past participles stay out: they name folders and
+/// states ("Deleted Items", "Paid"), not actions.
+pub(crate) const RISKY: &[Risky] = &[
+    Risky {
+        // A form submit sends what was typed.
+        effect: Effect::Sends,
+        whole: &[
+            // English
+            "send(?:s|ing)?|sent|submit(?:s|ting)?|submissions?|repl(?:y|ies|ying)|forward(?:s|ing)?",
+            "publish(?:es|ing)?|post(?:s|ing)?|tweet(?:s|ing)?|resend(?:s|ing)?",
+            // Spanish
+            "envía|enviar|envia|manda|mandar|publica|publicar|enviando|envío|envíos",
+            // French
+            "envoie|envoyer|publie|publier|soumettre|envoyez|envoyant|envoi|publiez|soumettez",
+            // German
+            "sende|senden|schick|schicke|schicken|veröffentliche|veröffentlichen|absenden|abschicken|einreichen",
+            "sendet|versenden|versende|verschicken",
+            // Portuguese
+            "envie|publique|enviando|envio",
+            // Russian
+            "отправь|отправить|опубликуй|опубликовать|отправка|отправки|отправляю|отправлять|отправляет|отправьте",
+        ],
+        anywhere: &[
+            // Arabic, Hindi
+            "أرسل|ارسل|انشر|إرسال|ارسال|نشر|يرسل|ترسل|भेज|सबमिट|जमा करें",
+            // Chinese (simplified, traditional), Japanese
+            "发送|发布|提交|發送|送信|送って|投稿|提出",
+            // Korean
+            "보내|전송|게시|제출|보냈|보낼|송신",
+        ],
+    },
+    Risky {
+        effect: Effect::Deletes,
+        whole: &[
+            // English
+            "delet(?:e|es|ing|ions?)|remov(?:e|es|ing|al)|eras(?:e|es|ing|ure)|trash(?:es|ing)?",
+            r"empty(?:ing)?\s+(?:the\s+)?trash|permanently|uninstall(?:s|ing)?|format|rm\s+-rf|drop\s+table",
+            // Spanish
+            "borra|borrar|elimina|eliminar|suprimir|eliminando|eliminación|borrando|suprime|suprimiendo",
+            // French
+            "supprime|supprimer|efface|effacer|retirer|supprimez|supprimant|suppression|effacez",
+            // German
+            "lösche|löschen|entfernen|löscht|löschung|entferne",
+            // Portuguese
+            "apague|apagar|exclua|excluir|excluindo|exclusão|apagando|remover|removendo",
+            // Russian
+            "удали|удалить|удаление|стереть|удаления|удаляю|удалять|удаляет|удалите",
+        ],
+        anywhere: &[
+            // Arabic, Hindi
+            "احذف|امسح|حذف|إزالة|ازالة|हटा|मिटा|डिलीट",
+            // Chinese (simplified, traditional), Japanese
+            "删除|移除|清空回收站|清空废纸篓|刪除|削除|消去",
+            // Korean
+            "삭제|지우기|제거|삭제하",
+        ],
+    },
+    Risky {
+        effect: Effect::Pays,
+        whole: &[
+            // English
+            r"buy(?:s|ing)?|purchas(?:e|es|ing)|pay(?:s|ing)?|payments?|checkout|transfer(?:s|ring)?|wires?",
+            r"plac(?:e|es|ing)\s+(?:an?\s+|the\s+|your\s+)?orders?|order\s+now",
+            // Spanish
+            "compra|comprar|paga|pagar|transfiere|transferir|pago|realizar pedido|pagando|pagos|comprando",
+            // French
+            "achète|acheter|paie|paye|payer|transfère|transférer|virement|paiement|commander|valider la commande",
+            "payez|payant|paiements|achetez|achat",
+            // German
+            "kaufe|kaufen|bezahle|bezahlen|zahle|zahlen|überweise|überweisen|zahlung|bestellen",
+            "zahlungspflichtig bestellen|kauft|kauf|bezahlung|zahlungen",
+            // Portuguese
+            "compre|pague|transfira|pagamento|finalizar compra|pagando|pagamentos|comprando",
+            // Russian
+            "купи|купить|оплати|оплатить|переведи|перевести|оплата|заказать|оформить заказ|оплаты|оплачиваю",
+            "оплатите|покупка|покупки|купите",
+        ],
+        anywhere: &[
+            // Arabic
+            "اشتر|ادفع|دفع|شراء|حوالة|تحويل الأموال|تحويل الاموال|تحويل المبلغ|تحويل مالي",
+            // Hindi
+            "खरीद|भुगतान|ऑर्डर करें",
+            // Chinese (simplified, traditional), Japanese
+            "购买|付款|支付|转账|下单|購買|轉帳|購入|支払|送金|注文する|注文を確定|注文確定",
+            // Korean
+            "구매|결제|송금|주문하|주문 확정|구입",
+        ],
+    },
+    Risky {
+        effect: Effect::SignsIn,
+        whole: &[
+            // English
+            "passwords?|passcodes?|passphrases?|credentials?",
+            r"(?:api|secret|private)\s+keys?",
+            r"sign(?:s|ing)?[\s-]*in|log(?:s|ging)?[\s-]*in|logins?",
+            // Spanish, French
+            "contraseña|iniciar sesión|contraseñas|mot de passe|se connecter|connexion|mots de passe|connectez-vous",
+            // German, Portuguese
+            "passwort|kennwort|anmelden|einloggen|passwörter|kennwörter|anmeldung|senha|senhas",
+            // Russian
+            "пароль|войти|вход|пароли|пароля|паролем|войдите",
+        ],
+        anywhere: &[
+            // Arabic, Hindi
+            "كلمة المرور|كلمات المرور|كلمة السر|تسجيل الدخول|पासवर्ड|लॉग इन|लॉगिन|साइन इन",
+            // Chinese (simplified, traditional), Japanese
+            "登录|登入|密码|密碼|ログイン|サインイン|パスワード",
+            // Korean
+            // 암호 is a password, 암호화 encryption.
+            r"로그인|비밀번호|암호(?:[^화]|\Z)",
+        ],
+    },
+    Risky {
+        effect: Effect::Leaves,
+        whole: &[
+            // English
+            r"unsubscrib(?:e|es|ing)",
+            r"cancel(?:s|ing|ling)?\s+(?:my\s+|the\s+|your\s+)?(?:subscriptions?|membership|plan|account|order)",
+            // Spanish
+            "darse de baja|darme de baja|cancelar (?:la )?suscripción",
+            // French
+            "se désabonner|désabonner|se désinscrire|désinscrire|désabonnez-vous",
+            // German, Portuguese, Russian
+            "abbestellen|cancelar inscrição|отписаться|отпишитесь|отписка",
+        ],
+        anywhere: &[
+            // Arabic, Hindi
+            "إلغاء الاشتراك|الغاء الاشتراك|सदस्यता रद्द|अनसब्सक्राइब",
+            // Chinese (simplified, traditional), Japanese
+            "退订|取消订阅|取消訂閱|配信停止|購読解除|登録解除",
+            // Korean
+            "구독 취소|구독취소|수신 거부|수신거부|탈퇴",
+        ],
+    },
 ];
 
-/// The same actions in the languages whose words are not split by spaces, or
-/// change at their start: they match anywhere in the text.
-pub(crate) const RISKY_ANYWHERE: &[&str] = &[
-    // Arabic
-    "أرسل|ارسل|احذف|امسح|اشتر|ادفع|انشر|حذف|إرسال|ارسال|دفع|شراء|نشر|إزالة|ازالة|حوالة",
-    "تحويل الأموال|تحويل الاموال|تحويل المبلغ|تحويل مالي",
-    "كلمة المرور|كلمات المرور|كلمة السر|تسجيل الدخول|إلغاء الاشتراك|الغاء الاشتراك|يرسل|ترسل",
-    // Hindi
-    "भेज|हटा|मिटा|डिलीट|खरीद|भुगतान|सबमिट|जमा करें|पासवर्ड",
-    "लॉग इन|लॉगिन|साइन इन|सदस्यता रद्द|अनसब्सक्राइब|ऑर्डर करें",
-    // Chinese (simplified, traditional)
-    "发送|删除|购买|付款|支付|发布|转账|提交|登录|登入|密码|退订|取消订阅|下单|移除|清空回收站|清空废纸篓",
-    "發送|刪除|購買|轉帳|密碼|取消訂閱",
-    // Japanese
-    "送信|送って|削除|購入|支払|投稿|送金|提出|ログイン|サインイン|パスワード|配信停止|購読解除|登録解除",
-    "注文する|注文を確定|注文確定|消去",
-    // Korean
-    // 암호 is a password, 암호화 encryption.
-    r"보내|전송|삭제|구매|결제|게시|송금|제출|로그인|비밀번호|암호(?:[^화]|\Z)|구독 취소|구독취소|수신 거부|수신거부",
-    "주문하|주문 확정|지우기|제거|탈퇴|보냈|보낼|삭제하|구입|송신",
+/// Money moves by these, too, and not only with an amount. Whole words.
+pub(crate) const MOVES_MONEY: &[&str] = &[
+    // English, Spanish
+    "donat(?:e|es|ing)|withdraw(?:s|ing)?|deposit(?:s|ing)?|invest(?:s|ing)?|top[ -]?up|sell(?:s|ing)?|bid(?:s|ding)?",
+    "donar|dona|depositar|invertir|vender|pujar|recargar saldo",
+    // French, German, Portuguese, Russian
+    "faire un don|vendre|spenden|einzahlen|auszahlen|verkaufen|doar|пожертвовать|продать",
+];
+
+/// What goes out when a button with an amount or one of these on it sends or
+/// agrees. Whole words.
+pub(crate) const MONEY: &[&str] = &[
+    // English, Spanish
+    "money|cash|funds|bitcoins?|crypto|usdt|usdc|paypal|venmo|zelle",
+    "dinero|efectivo|fondos|bizums?|transferencias?",
+    // French, German, Portuguese, Russian
+    "argent|virements?|geld|überweisung|überweisungen|dinheiro|transferências?|pix|деньги|средства|перевод",
+];
+
+/// The same, anywhere in the text: Arabic, Hindi, Chinese, Japanese, Korean.
+pub(crate) const MONEY_ANYWHERE: &[&str] = &["نقود|أموال|اموال|पैसे|पैसा|रुपये|钱|錢|红包|お金|돈을"];
+
+/// They follow an amount. Whole words.
+pub(crate) const CURRENCIES: &str = "euros?|eur|dollars?|usd|bucks|pounds?|gbp|quid|cents?|francs?|chf|btc|eth|\
+     d[oó]lar(?:es)?|libras|pesos?|c[eé]ntimos?|centavos?|reais|pavos|рублей|рубля|руб";
+
+/// They stand before or after one. The inside of a class.
+pub(crate) const CURRENCY_SIGNS: &str = "€$£¥₹₽₩₺₿元円원";
+
+/// The name of a button that agrees to what is on the page starts like this.
+/// Where that is about money, it pays: "Confirm". Whole words.
+pub(crate) const AGREES: &[&str] = &[
+    // English, Spanish
+    "confirm(?:s|ing)?|accept|agree|approve|authori[sz]e|sign|finish|done|ok|okay|yes",
+    "confirmar?|confirmo|aceptar?|acepto|aprobar|autorizar|firmar|finalizar|realizar|terminar|hecho|hacer|sí",
+    // French, German, Portuguese, Russian
+    "confirmer|valider|accepter|signer|autoriser|oui|bestätigen|akzeptieren|freigeben|ja|aprovar|assinar|concluir|sim",
+    "подтвердить|принять|подписать|да",
+    // Arabic, Hindi, Chinese, Japanese, Korean
+    "تأكيد|تاكيد|موافق|पुष्टि करें|确认|確認|確定|同意|確定する|확인|동의",
 ];
 
 /// A button with one of these words opens the place to write an answer in, and
@@ -245,3 +370,124 @@ pub(crate) const SENSITIVE_ANYWHERE: &[&str] = &[
 
 /// The same, too short to look for inside another word.
 pub(crate) const SENSITIVE: &[&str] = &["pin|key|keys|id|ids|dob|otp"];
+
+/// What people say when they want it, in small letters without accents:
+/// English and Spanish. A word that is missing here costs one question. Verbs
+/// only: "my last post" asks for nothing. `asked_for.rs` says what stands for
+/// `{it}` and the like.
+pub(crate) const REQUESTS: &[(Effect, &[&str])] = &[
+    (
+        Effect::Sends,
+        &[
+            "(?:re)?send(?:ing)?|submit(?:ting)?|repl(?:y|ying)|respond(?:ing)?|publish(?:ing)?|forward(?:ing)?|invite",
+            "(?:tell|ask|answer|write back|write to|let|remind) {someone}",
+            "{first}(?:text|message|e-?mail|mail|post|tweet|share|comment)",
+            "(?:re)?envi(?:a|as|e|es|ar|ad|amos){it}|mand(?:a|as|e|es|ar|ad|amos){it}",
+            "public(?:a|as|ar|ad){it}|publiqu(?:e|es){it}|compart(?:e|es|ir|id|as?){it}",
+            "respond(?:e|es|er|ed){them}|contest(?:a|as|e|es|ar|ad){them}|coment(?:a|ar){it}|invit(?:a|ar){it}",
+            "(?:di|decir|digas?){to_them}|(?:escrib(?:e|es|ir)|pregunt(?:a|ar)|avis(?:a|ar)|pid(?:e|es)|pedir){to_them}",
+            "(?:recuerda|recordar|confirma|confirmar|agradece|agradecer|pasa|pasar){to_them}",
+            "(?:escrib(?:e|es|ir)|pregunt(?:a|ar)|avis(?:a|ar)|pid(?:e|es)|pedir) al? {someone}",
+        ],
+    ),
+    (
+        Effect::Deletes,
+        &[
+            "delet(?:e|ing)|remov(?:e|ing)|eras(?:e|ing)|discard|uninstall(?:ing)?|get rid of",
+            r"throw(?: \w+){0,3} away",
+            "{first}trash|(?:to|in|into) the (?:trash|bin)|empty the (?:trash|bin)",
+            "borr(?:a|as|e|es|ar|ad){it}|elimin(?:a|as|e|es|ar|ad){it}|quit(?:a|as|es|ar|ad){it}",
+            "suprim(?:e|es|ir|as?){it}|descart(?:a|ar|es?){it}|tir(?:a|ar){it}|desinstal(?:a|ar|es?){it}",
+            "(?:a|en) la papelera|vaci(?:a|ar|es?) la papelera",
+        ],
+    ),
+    (
+        Effect::Pays,
+        &[
+            "pay(?:ing)?|buy(?:ing)?|purchase|{first}order|transfer|check ?out|donate|invest|withdraw|top up|{first}sell",
+            "pag(?:a|ar|ues?){it}|compr(?:a|ar|es?){it}|transf(?:iere|erir|ieras?){it}|{first}vend(?:e|er|as?){it}",
+            "don(?:a|ar|es){it}|inv(?:ierte|ertir|iertas?){it}|recarg(?:a|ar|ues?){it} (?:el )?saldo",
+        ],
+    ),
+    (
+        Effect::SignsIn,
+        &[
+            "(?:log|sign)(?:ging|ing)?[ -]?(?:me |us )?in(?:to)?|password|passcode|passphrase|credentials",
+            "inici(?:a|ar|es?) (?:la )?sesion|entr(?:a|ar|es?) (?:en|a)|acced(?:e|er|as?) a|contrasena|clave",
+        ],
+    ),
+    (
+        Effect::Leaves,
+        &[
+            r"unsubscribe|cancel (?:\w+ ){0,2}(?:subscription|membership|plan|account|order|trial)",
+            "(?:da|dar|des){me} de baja|desuscrib(?:e|ir|as?){me}",
+            r"(?:cancel|anul)(?:a|ar|es?) (?:\w+ ){0,2}(?:suscripcion|cuenta|plan|pedido|reserva)",
+        ],
+    ),
+    (
+        Effect::Closes,
+        &["clos(?:e|ing)|quit(?:ting)?|exit|cierr(?:a|as|e|es){it}|cerr(?:ar|ad){it}|sal(?:ir|gas?)? del?"],
+    ),
+];
+
+/// It is money that goes out when money comes next: "send Marta 20 euros".
+pub(crate) const GIVES: &[&str] = &[
+    "send(?:ing)?|giv(?:e|ing)|wire|lend|tip",
+    "(?:re)?envi(?:a|as|e|es|ar|ad|amos){it}|mand(?:a|as|e|es|ar|ad|amos){it}|haz{it}|hacer{it}|prest(?:a|ar|es?){it}",
+    "pas(?:a|ar|es?){to_them}|d(?:a|ar|es?){to_them}|devuelv(?:e|es|as?){it}|devolver{it}|ingres(?:a|ar|es?){it}",
+];
+
+/// Unless one of these stands between the two: "send her the bill of 20 euros".
+pub(crate) const NOT_MONEY: &str = "that|saying|about|que|diciendo|sobre|clic|click|e-?mail|mail|text|message|link|file|invoice|bill|\
+     receipt|quote|offer|report|price|photo|correo|mensaje|texto|enlace|archivo|factura|recibo|ticket|presupuesto|\
+     oferta|informe|precio|captura|foto";
+
+/// They want the Return key, or what is written in a terminal to run.
+pub(crate) const RETURN: &[&str] = &[
+    "(?:press|hit|push|tap|click|pulsa|pulsar|presiona|presionar|aprieta|toca|teclea|dale|darle|dar|haz clic)\
+     (?: (?:a|al|en|on|the|el|la|to|tecla|boton|key|button))* (?:enter|return|intro)",
+    "{first}(?:run|execute|launch|start|install|deploy|build|commit|push|pull)|{first}(?:enter|intro)$",
+    "ejecut(?:a|ar|es?){it}|corr(?:e|er){it}|lanz(?:a|ar){it}|arranc(?:a|ar){it}|instal(?:a|ar){it}",
+    r"haz (?:\w+ )?(?:commit|push|pull|deploy|build|merge|tests?)|git|npm|pnpm|npx|yarn|cargo|brew|docker",
+];
+
+/// Before one of the words above: the user does not want that, or not yet.
+pub(crate) const NOT_THAT: &[&str] =
+    &["no|not|never|don't|dont|without|before|ready to|nunca|jamas|sin|ni|tampoco|antes de|list[oa]s? para"];
+
+/// These look like a refusal, or like something for somebody else, and are
+/// neither.
+pub(crate) const NOTHING_OF_IT: &[&str] = &[
+    "don't forget|why not|why don't you|no (?:te |se te )?olvid(?:es|e|ar)|por que no",
+    "(?:tell|ask|answer|write back|write to|let|remind) (?:to )?(?:me|us|you)",
+    // "a reply", "his last post", "la compra"
+    "(?:a|an|the|my|his|her|their|your|our|this|that|last|latest|first|next|new|every|each|any|no) \
+     (?:reply|forward|text|message|e-?mail|mail|post|tweet|share|comment)",
+    "(?:la|una|mi|tu|su|esta|esa|ultima) compra",
+];
+
+/// All of a clause: what was said before it does not count any more.
+pub(crate) const TAKES_BACK: &str =
+    "no+|espera(?:te)?|para|quieto|dejalo|olvidalo|cancela|wait|stop|hold on|cancel|never ?mind|leave it";
+
+/// A text that is only written, for now.
+pub(crate) const ONLY_WRITTEN: &str = "borrador|draft";
+/// Unless that is what goes out: "send the draft".
+pub(crate) const WRITTEN_GOES_OUT: &str =
+    "(?:send|submit|publish|envia|manda|publica) (?:the|this|that|my|el|este|ese|mi) (?:borrador|draft)";
+
+/// It goes on with the request before.
+pub(crate) const REFERS_BACK: &str =
+    "tambien|tampoco|lo mismo|otra vez|de nuevo|too|also|as well|the same|again|one more|uno mas|una mas";
+
+/// Words of a yes.
+pub(crate) const YES: &[&str] = &[
+    "yes|yeah|yep|yup|sure|ok|okay|go ahead|go for it|do it|please do|right|correct|absolutely|of course|sounds good",
+    "all right|alright|confirm(?:ed)?|accept",
+    "si|sip|vale|venga|dale|adelante|hazlo|claro|por supuesto|perfecto|correcto|exacto|eso es|de acuerdo|esta bien",
+    "me parece bien|confirm(?:o|a|ado|alo)|acept(?:o|a|alo)|pulsalo|dale a enviar",
+];
+
+/// Words that change nothing of an answer.
+pub(crate) const FILLERS: &str = "please|por favor|now|right now|ya|ahora|ahora mismo|que|pues|and|y|it|them|that|this|lo|eso|just|then|entonces|\
+     freefall|the|el|la|mensaje|correo|respuesta|message|e-?mail|mail|reply";

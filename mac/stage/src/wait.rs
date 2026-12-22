@@ -1,0 +1,75 @@
+//! A while that runs out, and stands still for as long as somebody holds it.
+
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Wait {
+    pub since: Instant,
+    pub lasts: Duration,
+    /// How long it was held before.
+    held: Duration,
+    /// Since when it is held.
+    holds: Option<Instant>,
+}
+
+impl Wait {
+    pub fn new(lasts: Duration, now: Instant) -> Wait {
+        Wait {
+            since: now,
+            // There is always time to read what it is about.
+            lasts: lasts.max(Duration::from_secs(1)),
+            held: Duration::ZERO,
+            holds: None,
+        }
+    }
+
+    pub fn hold(&mut self, is_held: bool, now: Instant) {
+        match self.holds {
+            None if is_held => self.holds = Some(now),
+            Some(since) if !is_held => {
+                self.held += now.saturating_duration_since(since);
+                self.holds = None;
+            }
+            _ => {}
+        }
+    }
+
+    pub fn left(&self, now: Instant) -> Duration {
+        let ran = self.holds.unwrap_or(now).saturating_duration_since(self.since);
+        self.lasts.saturating_sub(ran.saturating_sub(self.held))
+    }
+
+    pub fn is_held(&self) -> bool {
+        self.holds.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_runs_out_but_not_while_somebody_holds_it() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut wait = Wait::new(Duration::from_secs(3), start);
+        let left = |wait: &Wait, ms: u64| wait.left(at(ms)).as_millis();
+        assert_eq!((left(&wait, 0), left(&wait, 1000)), (3000, 2000));
+        wait.hold(true, at(1000));
+        wait.hold(true, at(1500));
+        assert_eq!(left(&wait, 60_000), 2000, "as long as they like");
+        assert!(wait.is_held());
+        wait.hold(false, at(60_000));
+        wait.hold(false, at(60_100));
+        assert_eq!(left(&wait, 60_500), 1500);
+        wait.hold(true, at(61_000));
+        assert_eq!(left(&wait, 90_000), 1000, "again");
+        wait.hold(false, at(90_000));
+        assert_eq!(left(&wait, 95_000), 0);
+    }
+
+    #[test]
+    fn there_is_always_time_to_read_it() {
+        assert_eq!(Wait::new(Duration::ZERO, Instant::now()).lasts, Duration::from_secs(1));
+    }
+}

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use freefall_data::Lack;
 use freefall_protocol::Label;
+use freefall_update::Update;
 
 use crate::notice::Notice;
 use crate::ports::{Provider, SpeechModel};
@@ -30,6 +31,9 @@ pub struct View {
     /// What the agent is doing. `None`: nobody is there yet.
     pub doing: Option<Label>,
     pub talk: Talk,
+    /// Why Live does not go on although it is turned on, when `problem` and
+    /// `asks` do not say it. It goes on by itself once it can.
+    pub live_waits: Option<Notice>,
     pub card: Option<Card>,
     pub rehearsal: Option<Rehearsal>,
     /// The newest first.
@@ -51,6 +55,9 @@ pub struct View {
     pub notes: BTreeMap<String, Vec<String>>,
     /// Why the last one was not taken.
     pub note_problem: Option<String>,
+    /// What is known of newer versions. `None`: nobody has looked yet, or
+    /// nobody does.
+    pub update: Option<Update>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +102,7 @@ impl View {
             _ if self.problem.is_some() || self.asks => Status::NeedsYou,
             None => Status::Starting,
             Some(Label::Paused) => Status::Paused,
+            Some(Label::Listening) if self.talk == Talk::LiveStarts => Status::Starting,
             Some(Label::Listening) => Status::Ready,
         }
     }
@@ -219,5 +227,7 @@ mod tests {
         view.talk = Talk::LiveStarts;
         view.doing = Some(Label::Thinking);
         assert_eq!(view.status(), Status::Thinking);
+        (view.doing, view.asks) = (Some(Label::Listening), false);
+        assert_eq!(view.status(), Status::Starting, "nobody hears them yet");
     }
 }

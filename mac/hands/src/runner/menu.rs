@@ -38,7 +38,10 @@ impl Runner {
                 let window = self.desk.clicked(*at).filter(|window| window.layer == LAYER)?;
                 Some(window.pid).filter(|pid| !self.is_panel(*pid, *at))?
             }
-            Order::Act(Action::Press(keys)) if matches!(keys[..], ["return" | "space"]) => self.desk.front()?.pid,
+            Order::Act(Action::Press(keys)) if matches!(keys[..], ["return" | "space"]) => match scope.mode {
+                Mode::Background => self.app_behind(scope.app.as_ref(), None)?.pid,
+                _ => self.desk.front()?.pid,
+            },
             _ => return None,
         };
         let open = self.menus(pid);
@@ -80,7 +83,7 @@ mod tests {
 
     use freefall_lines::Button;
     use freefall_system::testing::{FakeDesk, FakeElement};
-    use freefall_system::{Point, Rect};
+    use freefall_system::{OwnWindows, Point, Rect};
 
     use super::*;
     use crate::testing::{FakePoster, FakeWorkspace};
@@ -97,6 +100,7 @@ mod tests {
         desk.describe(CENTER, app.around(std::slice::from_ref(open)));
         let runner = Runner::new(
             desk,
+            OwnWindows::default(),
             Box::new(FakePoster::default()),
             Box::new(FakeWorkspace::default()),
         );

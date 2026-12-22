@@ -11,7 +11,10 @@ use crate::bubble::{Bubble, Voice};
 use crate::choices::Choices;
 use crate::life::Life;
 use crate::mood::{Mood, Moods};
+use crate::notice::Notice;
 use crate::question::Question;
+use crate::touch::Waits;
+use crate::wait::Wait;
 
 /// Between where the companion lands and the first of its ink.
 pub(crate) const BREATH: Duration = Duration::from_millis(50);
@@ -24,6 +27,8 @@ pub struct Scene {
     pub(crate) choices: Choices,
     pub(crate) moods: Moods,
     pub(crate) question: Option<Question>,
+    /// Never together with a question.
+    pub(crate) notice: Option<Notice>,
     pub(crate) bubble: Option<Bubble>,
     pub(crate) trip: Option<Trip>,
     /// How loud the user speaks, from 0 to 1.
@@ -37,6 +42,8 @@ pub struct Scene {
 pub(crate) enum Says<'a> {
     /// May the agent do that?
     Question(&'a Question),
+    /// It does that after a while.
+    Notice(&'a Notice),
     /// Words, also a few about what went wrong.
     Bubble(Cow<'a, Bubble>),
 }
@@ -47,11 +54,14 @@ impl Scene {
         if let Some(question) = &self.question {
             return Some(Says::Question(question));
         }
+        if let Some(notice) = &self.notice {
+            return Some(Says::Notice(notice));
+        }
         if let Some(bubble) = self.speech(now) {
             return Some(Says::Bubble(Cow::Borrowed(bubble)));
         }
         let error = Some(self.moods.at(now)).filter(|state| state.mood == Mood::Error && self.shows_companion())?;
-        let words = Bubble::new(&error.words, Voice::Said, None, error.since);
+        let words = Bubble::new(&error.words, Voice::Warns, None, error.since);
         Some(Says::Bubble(Cow::Owned(words)))
     }
 
@@ -61,22 +71,54 @@ impl Scene {
         bubble.filter(|_| self.shows_companion())
     }
 
-    /// From when on there is a button that stops the agent. A question has
-    /// its own way to do that.
+    /// What the pointer is on waits for it.
+    pub(crate) fn point(&mut self, on: Option<Waits>, now: Instant) {
+        if let Some(question) = &mut self.question {
+            let is_on = on == Some(Waits::Question(question.wait.since));
+            question.wait.hold(is_on, now);
+        }
+        let words = match on {
+            Some(Waits::Words(up)) => Some(up),
+            _ => None,
+        };
+        if let Some(bubble) = &mut self.bubble {
+            bubble.point(words == Some(bubble.up), now);
+        }
+        self.moods.point(words, now);
+    }
+
+    /// Nobody reads any more what the agent said, or what went wrong.
+    pub(crate) fn hush(&mut self) {
+        self.bubble.take_if(|bubble| bubble.is_to_read());
+        self.moods.forget();
+    }
+
+    /// How long it waits with what it wants to do. `None`: it wants nothing.
+    pub(crate) fn wait(&self) -> Option<&Wait> {
+        let asks = self.question.as_ref().map(|question| &question.wait);
+        asks.or_else(|| self.notice.as_ref().map(|notice| &notice.wait))
+    }
+
+    fn wants(&self) -> bool {
+        self.wait().is_some()
+    }
+
+    /// From when on there is a button that stops the agent. What it wants to
+    /// do has its own way to stop it.
     pub(crate) fn stops(&self) -> Option<Instant> {
-        let is_there = self.question.is_none() && self.shows_companion();
+        let is_there = !self.wants() && self.shows_companion();
         self.moods.stops().filter(|_| is_there)
     }
 
-    /// A hidden one comes out to ask: nobody else would tell the user.
+    /// A hidden one comes out for that: nobody else would tell the user.
     pub(crate) fn shows_companion(&self) -> bool {
-        self.choices.companion || self.question.is_some()
+        self.choices.companion || self.wants()
     }
 
-    /// At work it stays where it acts, and a question does not run away from
-    /// the pointer that is about to answer it.
+    /// At work it stays where it acts, a question does not run away from the
+    /// pointer that is about to answer it, and a notice stands still to be read.
     pub(crate) fn follows_pointer(&self, mood: Mood) -> bool {
-        let is_busy = self.question.is_some() || matches!(mood, Mood::Working | Mood::Asking);
+        let is_busy = self.wants() || matches!(mood, Mood::Working | Mood::Asking);
         self.choices.follows_pointer && !is_busy
     }
 }

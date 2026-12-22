@@ -1,7 +1,9 @@
 //! Paints what Freefall shows into picture files, to look at it. Nothing
 //! comes on the screen and nothing of the screen is in them.
 //!
-//! `cargo run -p freefall-stage --features testing --example drawings -- <folder>`
+//! `cargo run -p freefall-stage --features testing --example drawings -- <folder> [clear]`
+//!
+//! `clear`: they lie on nothing, to lay them on a wallpaper.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -37,8 +39,17 @@ mod pictures {
     const TALL: f64 = 480.0;
 
     impl World {
+        fn notice(&mut self, about: &str) {
+            let stops = "Say \"cancel\" to stop";
+            self.stage.notice(about, stops, Duration::from_secs(3), self.start);
+        }
+
         /// Lines of the agent, whose numbers are points here.
         fn draw(&mut self, lines: &[&str]) {
+            self.draw_at(lines, 0);
+        }
+
+        fn draw_at(&mut self, lines: &[&str], later: u64) {
             let area = Rect::new(0.0, 0.0, AREA.w, TALL);
             let picture = Mapping {
                 width: area.w as u32,
@@ -49,66 +60,88 @@ mod pictures {
             for text in lines {
                 let landing = Landing::find(&self.desk, &line(text), Some(picture), None, None, |_| Vec::new());
                 self.stage
-                    .draw(landing, self.start)
+                    .draw(landing, self.start + Duration::from_millis(later))
                     .unwrap_or_else(|error| panic!("{text}: {error}"));
             }
         }
     }
 
     /// What happens before the picture, and how many milliseconds later it is.
-    type Story<'a> = (&'a str, u64, fn(&mut World));
+    type Story<'a> = (&'a str, u64, Tell<'a>);
+    type Tell<'a> = &'a dyn Fn(&mut World);
 
-    const COMPANION: [Story; 16] = [
-        ("idle", 0, |_| {}),
-        ("listening", 100, |world| {
+    const COMPANION: [Story; 20] = [
+        ("idle", 0, &|_| {}),
+        ("listening", 100, &|world| {
             world.stage.microphone(true, world.start);
             world.stage.level(0.7);
         }),
-        ("heard", 460, |world| {
+        ("heard", 520, &|world| {
             world.stage.microphone(true, world.start);
             world.stage.level(0.5);
             world.stage.transcript("Open the budget", world.start);
             let later = world.start + Duration::from_millis(400);
             world.stage.transcript("Open the budget and send it", later);
         }),
-        ("thinking", 100, |world| world.stage.label(Label::Thinking, world.start)),
-        ("working", 1600, |world| {
+        ("question", 600, &|world| {
+            world.stage.microphone(true, world.start);
+            world.stage.level(0.5);
+            world.stage.transcript("When is my next meeting?", world.start);
+        }),
+        ("reply", 2000, &|world| {
+            let text = "At four, with the design team. It takes an hour.";
+            world.stage.say(text, world.start);
+        }),
+        ("thinking", 100, &|world| {
+            world.stage.label(Label::Thinking, world.start)
+        }),
+        ("working", 1600, &|world| {
             world.stage.label(Label::Working, world.start);
             world.stage.say("Opening the budget in Numbers.", world.start);
         }),
-        ("said", 300, |world| {
+        ("said", 300, &|world| {
             world.stage.say("Opening the budget in Numbers.", world.start)
         }),
-        ("two-lines", 560, |world| {
+        ("two-lines", 560, &|world| {
             let text = "I found three budgets. The newest one is from Monday.";
             world.stage.say(text, world.start);
         }),
-        ("long", 3000, |world| {
+        ("long", 3000, &|world| {
             let text = "I found three budgets. The newest one is from Monday, and its first sheet has the totals that \
                     you asked for, with the numbers of each team and a chart that nobody has looked at since.";
             world.stage.say(text, world.start);
         }),
-        ("asking", 1300, |world| {
+        ("asking", 1300, &|world| {
             world.stage.label(Label::Asking, world.start);
             world.stage.ask("Press Send", Duration::from_secs(5), world.start);
         }),
-        ("asking-long", 200, |world| {
+        ("asking-long", 200, &|world| {
             world.stage.label(Label::Asking, world.start);
             let about = "Move 214 messages from last year to the bin";
             world.stage.ask(about, Duration::from_secs(5), world.start);
         }),
-        ("paused", 1000, |world| world.stage.label(Label::Paused, world.start)),
-        ("error", 1000, |world| {
+        ("notice", 1000, &|world| {
+            world.stage.label(Label::Working, world.start);
+            let about = "Send \"I'll be late\" to Ana";
+            world.notice(about);
+        }),
+        ("notice-long", 200, &|world| {
+            world.stage.label(Label::Working, world.start);
+            let about = "Send \"I'll be late, the train stands still and nobody knows for how long\" to Ana";
+            world.notice(about);
+        }),
+        ("paused", 1000, &|world| world.stage.label(Label::Paused, world.start)),
+        ("error", 1000, &|world| {
             world.stage.error("No connection to the brain", world.start)
         }),
-        ("done", 160, |world| world.stage.done(world.start)),
-        ("flying", 90, |world| {
+        ("done", 160, &|world| world.stage.done(world.start)),
+        ("flying", 90, &|world| {
             world.stage.fly(Point::new(320.0, 30.0), world.start)
         }),
-        ("landed", 300, |world| {
+        ("landed", 300, &|world| {
             world.stage.fly(Point::new(320.0, 60.0), world.start)
         }),
-        ("at-the-edge", 700, |world| {
+        ("at-the-edge", 700, &|world| {
             world.stage.fly(Point::new(480.0, 60.0), world.start);
             world.stage.label(Label::Working, world.start);
             world.stage.say("It is in the other window.", world.start);
@@ -120,24 +153,59 @@ mod pictures {
                          team follow. Tell me if anything is missing before Friday, and I will add it.";
     const FRAMES: [u64; 8] = [20, 60, 110, 170, 240, 330, 450, 700];
 
+    /// Of all alphabets, with what reaches far up and down.
+    const LETTERS: [&str; 11] = [
+        "¿Envío el mensaje a Íñigo? ¡Él dijo que sí!",
+        "ÁÉÍÓÚ Ñ Ü Ç À Ê Õ Å Š Ž gjpqy",
+        "Naïve façade — “quotes” … 12,50 € 3½ ²",
+        "Привет, как дела?",
+        "你好，世界",
+        "こんにちは",
+        "안녕하세요",
+        "नमस्ते दुनिया",
+        "مرحبا بالعالم",
+        "👩\u{200d}👩\u{200d}👧 🇪🇸 👍🏽 e\u{301}",
+        "ÁÉÑ gjpqy ÁÉÑ gjpqy ÁÉÑ gjpqy ÁÉÑ gjpqy ÁÉÑ gjpqy ÁÉÑ gjpqy ÁÉÑ gjpqy",
+    ];
+
     const LONG: &str = r###"answer "## Export the search results as a PDF\nYou can do it from this window in four steps:\n1. Type what you want in the **Search** field (it already says `invoice`).\n2. Click **Search**. The results list shows 3 invoices.\n3. Open the one you need, for example *invoice result 1*.\n4. Press `cmd+p`, then choose **Save as PDF** in the print dialog.\n## Good to know\n- The PDF keeps the result's links.\n- Nothing is sent until you click **Send**.\n```\nFile > Print... > PDF > Save as PDF\n```\n---\nIf you do not see **Save as PDF**, update macOS and try again. That is all there is to it, and it works in every other app too.""###;
 
-    const ANSWERS: [Story; 4] = [
-        ("answer", 1000, |world| {
-            world.draw(&["answer 30 60 \"The **Search** box is at the top.\"", "step 1 300 300"]);
-        }),
-        ("answer-code", 1000, |world| {
-            world.draw(&[r#"answer "Run this:\n```\ncargo test\n  --all\n```""#]);
-        }),
-        ("answer-long", 1000, |world| world.draw(&[LONG])),
-        ("answer-scrolls", 1000, |world| {
-            let text = LONG.replace("app too.", "app too.\\n1. One\\n2. Two\\n3. Three\\n4. Four\\n5. Five");
-            world.draw(&[&text]);
+    const TODAY: &str = r###"answer "## Today\n- **10:00** Review of the budget\n- **13:30** Lunch\n- **16:00** The design team, for an hour\n\nThe evening is free.""###;
+
+    /// On all of a display: the second one takes the place of the first.
+    const ROW: [Story; 2] = [
+        ("row-first", 1000, &|world| world.draw(&[TODAY])),
+        ("row-second", 3000, &|world| {
+            world.draw(&[TODAY]);
+            world.draw_at(
+                &["answer 420 260 \"The **budget** is this file. It is from Monday.\""],
+                2000,
+            );
         }),
     ];
 
+    const ANSWERS: [Story; 5] = [
+        ("answer-today", 1000, &|world| world.draw(&[TODAY])),
+        ("answer", 1000, &|world| {
+            world.draw(&["answer 30 60 \"The **Search** box is at the top.\"", "step 1 300 300"]);
+        }),
+        ("answer-beside", 1000, &|world| {
+            let answer = "answer 40 60 \"It is **here**. Press `cmd+f`, or [click it](x).\"";
+            world.draw(&["box 60 200 120 34 \"Search\"", "box 60 260 120 34 \"Send it\"", answer]);
+        }),
+        ("answer-code", 1000, &|world| {
+            world.draw(&[r#"answer "Run this:\n```\ncargo test\n  --all\n```""#]);
+        }),
+        ("answer-long", 1000, &|world| world.draw(&[LONG])),
+    ];
+    /// In its middle, and at its end.
+    const SCROLLED: [Story; 2] = [
+        ("answer-middle", 1000, &|world| world.draw(&[LONG])),
+        ("answer-end", 1000, &|world| world.draw(&[LONG])),
+    ];
+
     const DRAWINGS: [Story; 7] = [
-        ("shapes", 1000, |world| {
+        ("shapes", 1000, &|world| {
             world.draw(&[
                 "box 40 40 90 28 \"Search\"",
                 "ellipse 40 102 90 36 \"This one\"",
@@ -146,7 +214,7 @@ mod pictures {
                 "highlight 40 170 90 24",
             ]);
         }),
-        ("steps", 1000, |world| {
+        ("steps", 1000, &|world| {
             world.draw(&[
                 "step 1 60 40 \"Type the name\"",
                 "step 2 300 90 \"Press Search\"",
@@ -157,21 +225,21 @@ mod pictures {
                 "text 240 250 \"And here\" color=blue",
             ]);
         }),
-        ("strokes", 7000, |world| {
+        ("strokes", 7000, &|world| {
             world.draw(&[
                 "stroke 40 60 100 40 160 80 220 60 keep",
                 "pen 40 140 40 -30 40 40 40 -40 40 40 keep",
                 "marker 40 220 180 0 color=yellow keep",
             ]);
         }),
-        ("notes", 1000, |world| {
+        ("notes", 1000, &|world| {
             world.draw(&[
             "card 40 60 \"Sends to the whole team.\"",
             "card 400 130 \"The totals of this sheet come from the other three. Change them there and they follow.\"",
             "card 290 30 \"Dark\" icon=moon.fill color=purple",
         ]);
         }),
-        ("halfway", 150, |world| {
+        ("halfway", 150, &|world| {
             world.draw(&[
                 "box 40 40 90 28 \"Search\"",
                 "ellipse 40 102 90 36 \"This one\"",
@@ -180,10 +248,10 @@ mod pictures {
                 "stroke 240 220 390 220",
             ]);
         }),
-        ("hovered", 1000, |world| {
+        ("hovered", 1000, &|world| {
             world.draw(&["box 24 36 90 28 \"Search\"", "step 1 200 150 \"Type\""])
         }),
-        ("looked", 400, |world| {
+        ("looked", 400, &|world| {
             world.desk.open_app(7, "Mail", "com.apple.mail");
             world.desk.open_window(1, 7, Rect::new(0.0, 200.0, 180.0, 80.0));
             let look =
@@ -204,37 +272,81 @@ mod pictures {
         stories: &'a [Story<'a>],
         area: Rect,
         pointer: Point,
+        /// How much of a long answer is above what shows.
+        scrolled: f64,
         /// Without the companion one sees the drawings better.
         companion: bool,
     }
 
     pub fn paint() -> std::io::Result<()> {
         let folder = std::env::args().nth(1).expect("the folder for the pictures");
-        let typing: fn(&mut World) = |world| world.stage.typing(TYPED, world.start);
+        let typing = |world: &mut World| world.stage.typing(TYPED, world.start);
         let names = FRAMES.map(|later| format!("typing-{later:03}"));
         let frames: Vec<Story> = FRAMES
             .iter()
             .zip(&names)
-            .map(|(later, name)| (&**name, *later, typing))
+            .map(|(later, name)| (&**name, *later, &typing as Tell))
             .collect();
         let drawn = |stories, area| Scenes {
             stories,
             area,
             pointer: Point::new(24.0, 50.0),
+            scrolled: 0.0,
             companion: false,
         };
         let told = |stories| Scenes {
             stories,
             area: Rect::new(0.0, 0.0, 540.0, 232.0),
             pointer: Point::new(10.0, 10.0),
+            scrolled: 0.0,
             companion: true,
         };
+        let whole = |stories| Scenes {
+            area: Rect::new(0.0, 0.0, 960.0, 600.0),
+            pointer: Point::new(380.0, 300.0),
+            ..told(stories)
+        };
         let tall = Rect::new(0.0, 0.0, AREA.w, TALL);
+        let scrolled = |stories, scrolled| Scenes {
+            scrolled,
+            ..drawn(stories, tall)
+        };
+        for (n, text) in LETTERS.iter().enumerate() {
+            let typed = |world: &mut World| world.stage.typing(text, world.start);
+            let said = |world: &mut World| world.stage.say(text, world.start);
+            let asked = |world: &mut World| {
+                world.stage.label(Label::Asking, world.start);
+                world.stage.ask(text, Duration::from_secs(5), world.start);
+            };
+            let ways: [Story; 4] = [
+                ("typed", 900, &typed),
+                ("coming", 180, &typed),
+                ("said", 1300, &said),
+                ("asked", 900, &asked),
+            ];
+            for (how, later, tell) in ways {
+                let name = format!("letters-{how}-{n:02}");
+                told(&[]).paint(Path::new(&folder), &(&name, later, tell))?;
+            }
+        }
+        // A line that draws takes neither a quote nor what joins people.
+        let letters = LETTERS.map(|text| text.replace(['“', '”', '\u{200d}'], ""));
+        let answer = format!("answer \"## {}\\n{}\"", letters[0], letters[1..10].join("\\n"));
+        let list = format!("answer \"1. {}\"", letters[..10].join("\\n- "));
+        let answered = |world: &mut World| world.draw(&[&answer]);
+        let listed = |world: &mut World| world.draw(&[&list]);
         for scenes in [
             told(&frames),
             told(&COMPANION),
+            whole(&ROW),
             drawn(&DRAWINGS, AREA),
             drawn(&ANSWERS, tall),
+            scrolled(&SCROLLED[..1], 90.0),
+            scrolled(&SCROLLED[1..], 9000.0),
+            drawn(
+                &[("letters-card", 1000, &answered), ("letters-list", 1000, &listed)],
+                tall,
+            ),
         ] {
             for story in scenes.stories {
                 scenes.paint(Path::new(&folder), story)?;
@@ -261,14 +373,20 @@ mod pictures {
             let is_strong = ["working", "asking", "shapes", "notes", "answer"].contains(name);
             let looks = [("light", false, false), ("dark", true, false), ("strong", false, true)];
             for (look, is_dark, is_strong) in &looks[..if is_strong { 3 } else { 2 }] {
-                let shot = Shot {
-                    area: self.area,
-                    pointer: self.pointer,
-                    is_dark: *is_dark,
-                    is_strong: *is_strong,
-                };
-                let picture = shot.paint(&world.scene.borrow(), start + Duration::from_millis(*later));
-                std::fs::write(folder.join(format!("{name}-{look}.png")), picture)?;
+                // As on a screen of today, and as on one with larger pixels.
+                for (scale, pixels) in [(2.0, ""), (1.0, "-1x")] {
+                    let shot = Shot {
+                        area: self.area,
+                        pointer: self.pointer,
+                        is_dark: *is_dark,
+                        is_strong: *is_strong,
+                        scale,
+                        scrolled: self.scrolled,
+                        has_desk: std::env::args().nth(2).is_none(),
+                    };
+                    let picture = shot.paint(&world.scene.borrow(), start + Duration::from_millis(*later));
+                    std::fs::write(folder.join(format!("{name}-{look}{pixels}.png")), picture)?;
+                }
             }
             Ok(())
         }

@@ -34,11 +34,14 @@ impl Runner {
             return Err(Refusal::new("element_disabled"));
         }
         let at = Instant::now();
-        if scope.mode == Mode::DryRun {
-            return Ok(Done::since(at));
+        if scope.mode != Mode::DryRun {
+            let used = self.use_in(process, it, &now, scope, selection, ticket);
+            used.map_err(|refused| refused.since(at))?;
         }
-        let used = self.use_in(process, it, &now, scope, selection, ticket);
-        used.map(|()| Done::since(at)).map_err(|refused| refused.since(at))
+        Ok(Done {
+            secret: matches!(it.deed, Deed::Type(_)) && self.is_secret(Some(&now), process),
+            ..Done::since(at)
+        })
     }
 
     fn use_in(
@@ -58,21 +61,19 @@ impl Runner {
         let may_ask = self.held.is_empty();
         let is_done = may_ask
             && match it.deed {
-                Deed::Press if !now.takes_text() => it.element.can("AXPress") && it.element.perform("AXPress"),
-                _ => self.focus(&it.element),
+                Deed::Press if !now.takes_text() => {
+                    it.element.can("AXPress") && ticket.holds() && it.element.perform("AXPress")
+                }
+                _ => self.focus(&it.element, ticket),
             };
         if !is_done {
             self.click_on(it, now, scope, ticket)?;
         }
         let Deed::Type(text) = &it.deed else { return Ok(()) };
-        // A click puts the caret where the app wants it. Without one, the app
-        // can still be on its way there from another field.
-        let field = if is_done {
-            Some(it.element.clone())
-        } else {
-            self.field_of(&root)
-        };
-        if may_ask && field.is_some_and(|field| field::insert(&field, text, ticket)) {
+        // After a click the caret can still be in another field. The keys come
+        // after the click.
+        let has_caret = || is_done || root.focused().is_some_and(|field| field.is(&*it.element));
+        if may_ask && has_caret() && field::insert(&it.element, now, text, ticket) {
             return Ok(());
         }
         if scope.mode == Mode::Drive && !self.is_front(process) {
@@ -84,13 +85,11 @@ impl Runner {
             }
         }
         let events = self.plan(&Action::Type(text.clone()));
-        let is_alone = scope.app.as_ref().is_some_and(|app| app.alone);
         let (route, front) = match scope.mode {
-            Mode::Drive if is_alone => (only_keys(process), Some(process)),
-            Mode::Drive => (Route::all(To::System), None),
+            Mode::Drive => (only_keys(process), Some(process)),
             _ => (Route::all(To::Process(process.pid)), None),
         };
-        chords::check(&events, &self.held, route.keys != To::System)?;
+        chords::check(&events, &self.held, true)?;
         self.send(&events, route, front, ticket).map(drop)
     }
 
