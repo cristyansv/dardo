@@ -14,6 +14,7 @@ use objc2_foundation::{NSEdgeInsets, NSRect, NSSize, NSString, ns_string};
 use super::faces::{Face, On, State};
 use super::look::Theme;
 use super::target::Target;
+use crate::page::Light;
 
 pub struct Ivars {
     face: Face,
@@ -146,6 +147,11 @@ impl Button {
     pub fn say(&self, words: &str) {
         words.clone_into(&mut self.ivars().on.borrow_mut().words);
         self.invalidateIntrinsicContentSize();
+        NSView::setNeedsDisplay(self, true);
+    }
+
+    pub fn mark(&self, dart: Option<Light>) {
+        self.ivars().on.borrow_mut().dart = dart;
         NSView::setNeedsDisplay(self, true);
     }
 

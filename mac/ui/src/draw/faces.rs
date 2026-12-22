@@ -5,11 +5,13 @@ use objc2::rc::Retained;
 use objc2_app_kit::NSBezierPath;
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
+use super::dart;
 use super::look::{INK, KNOB, ON_INK, PALE, PRESSED, SHADOW, Shade, Theme, lit};
+use super::marks::BEFORE;
 use super::shapes::{area, blend, capsule, fill, glowing, plate, rim, within};
 use super::symbols::{put, symbol};
 use super::words::Setting;
-use crate::page::Style;
+use crate::page::{Light, Style};
 
 pub const HEIGHT: f64 = 28.0;
 /// Of one that is all of a row.
@@ -47,6 +49,8 @@ pub enum Face {
 /// What is on it.
 #[derive(Default)]
 pub struct On {
+    /// The dart before the words of a row, in its light.
+    pub dart: Option<Light>,
     pub words: String,
     pub note: String,
     /// Under the words, as far as the switch.
@@ -176,6 +180,11 @@ impl Face {
                 // What lights up can be read at least as well as before.
                 let ink = state.ground().map_or(PALE, |_| INK.faded(0.8));
                 let mut room = inside;
+                if let Some(light) = on.dart {
+                    dart::draw(area(room.origin.x, room.origin.y, BEFORE, ROW), BEFORE, light);
+                    room.origin.x += BEFORE + GAP;
+                    room.size.width -= BEFORE + GAP;
+                }
                 if self == Face::Turn {
                     let (left, top) = (inside.max().x - SWITCH.width, inside.mid().y - SWITCH.height / 2.0);
                     switch(area(left, top, SWITCH.width, SWITCH.height), state);

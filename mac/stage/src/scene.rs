@@ -30,13 +30,21 @@ pub struct Scene {
     /// Never together with a question.
     pub(crate) notice: Option<Notice>,
     pub(crate) bubble: Option<Bubble>,
-    /// What the user can do next. It shows while there is nothing else to say.
-    pub(crate) hint: Option<Bubble>,
+    pub(crate) hint: Option<Hint>,
     pub(crate) trip: Option<Trip>,
     /// How loud the user speaks, from 0 to 1.
     pub(crate) voice: f64,
     pub(crate) rings: Arc<[Ring]>,
     pub(crate) marks: Arc<[Arc<Mark>]>,
+}
+
+/// What the user can do next, or what the agent waits for. It shows while there
+/// is nothing else to say.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Hint {
+    pub bubble: Bubble,
+    /// Where the companion says it. `None`: by the pointer.
+    pub at: Option<Point>,
 }
 
 /// What is by the companion: one thing at a time.
@@ -71,7 +79,14 @@ impl Scene {
             return Some(Says::Bubble(Cow::Owned(words)));
         }
         let hint = self.hint.as_ref();
-        hint.map(|hint| Says::Bubble(Cow::Borrowed(hint)))
+        hint.map(|hint| Says::Bubble(Cow::Borrowed(&hint.bubble)))
+    }
+
+    /// Where the companion has to be for what it says. `None`: by the pointer.
+    pub(crate) fn place(&self, now: Instant) -> Option<Point> {
+        let place = self.hint.as_ref()?.at;
+        let is_hint = |says: &Says| matches!(says, Says::Bubble(bubble) if bubble.voice == Voice::Hints);
+        place.filter(|_| self.says(now).as_ref().is_some_and(is_hint))
     }
 
     /// `None`: nobody says anything now.

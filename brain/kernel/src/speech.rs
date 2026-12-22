@@ -69,8 +69,8 @@ impl fmt::Display for SpeechError {
                 )
             }
             SpeechError::Off => f.write_str(
-                "push to talk is off: your model runs on this computer, so your voice is not sent anywhere. Pick a \
-                 speech model on this computer in Settings > Voice",
+                "push to talk has no speech model. Name one as stt in ~/.config/freefall/config.toml: \
+                 cohere:transcribe-2-nano hears you on this computer",
             ),
             SpeechError::Local(message) | SpeechError::Other(message) => f.write_str(message),
             other => write!(f, "speech-to-text failed: {}", other.reason()),

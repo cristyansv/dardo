@@ -126,7 +126,7 @@ impl Request {
         let spec = self.model.spec;
         if !self.store.has(self.model) {
             return Err(SpeechError::Local(format!(
-                "The speech model {spec} is not downloaded. Download it in Settings > Voice, or run: freefall \
+                "The speech model {spec} is not here yet. The app fetches it by itself; in a terminal, run: freefall \
                  speech-model install {spec}"
             )));
         }
@@ -250,15 +250,21 @@ mod tests {
 
     impl Setup {
         async fn ask(&self, model: &'static SpeechModel, script: &'static str) -> Result<String, String> {
+            self.ask_with(&Store::new(&Env::default()), model, script).await
+        }
+
+        async fn ask_with(
+            &self,
+            store: &Store,
+            model: &'static SpeechModel,
+            script: &'static str,
+        ) -> Result<String, String> {
             let recording = Recording {
                 samples: [1; 2400].into(),
                 rate: 24_000,
                 language: script,
             };
-            let text = self
-                .worker
-                .transcribe(model, &Store::new(&Env::default()), recording)
-                .await;
+            let text = self.worker.transcribe(model, store, recording).await;
             text.map_err(|e| e.to_string())
         }
 
@@ -313,11 +319,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn one_that_comes_later_is_found() {
+        let folder = tempfile::tempdir().unwrap();
+        let env = [("FREEFALL_MODELS_DIR".into(), folder.path().to_str().unwrap().into())];
+        let (t, store) = (setup(), Store::new(&env.into_iter().collect()));
+        t.ask_with(&store, &MISSING, "").await.unwrap_err();
+        let file = store.folder(&MISSING).join(MISSING.files[0].name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "x").unwrap();
+        assert_eq!(t.ask_with(&store, &MISSING, "").await.unwrap(), "1600 samples");
+    }
+
+    #[tokio::test]
     async fn a_failure_costs_one_answer() {
         let t = setup();
         assert_eq!(
             t.ask(&MISSING, "").await.unwrap_err(),
-            "The speech model missing:1 is not downloaded. Download it in Settings > Voice, or run: freefall \
+            "The speech model missing:1 is not here yet. The app fetches it by itself; in a terminal, run: freefall \
              speech-model install missing:1"
         );
         assert_eq!(
