@@ -30,6 +30,9 @@ pub struct Quartz {
     /// The keys that are down: they go up as they went down, also when the
     /// user changes the keyboard meanwhile.
     down: HashMap<Key, Stroke>,
+    /// The window of a process that the button went down in: all of a drag is
+    /// for that one, wherever the pointer goes.
+    pressed: Option<Window>,
 }
 
 impl Poster for Quartz {
@@ -59,21 +62,24 @@ impl Quartz {
             desk,
             layout,
             down: HashMap::new(),
+            pressed: None,
         }
     }
 
     fn make(&mut self, event: &Event, to: To) -> Option<Vec<Made>> {
         let mut flags = event.flags;
+        let window = self.window_of(&event.input, to);
+        let window = window.as_ref();
         let made = match &event.input {
-            Input::Move(at) => vec![self.mouse(CGEventType::MouseMoved, *at, Button::Left, to)?],
-            Input::Drag(button, at) => vec![self.mouse(dragged(*button), *at, *button, to)?],
+            Input::Move(at) => vec![self.mouse(CGEventType::MouseMoved, *at, Button::Left, window)?],
+            Input::Drag(button, at) => vec![self.mouse(dragged(*button), *at, *button, window)?],
             Input::Down { button, at, count } => {
-                vec![counted(self.mouse(pressed(*button), *at, *button, to)?, *count)]
+                vec![counted(self.mouse(pressed(*button), *at, *button, window)?, *count)]
             }
             Input::Up { button, at, count } => {
-                vec![counted(self.mouse(released(*button), *at, *button, to)?, *count)]
+                vec![counted(self.mouse(released(*button), *at, *button, window)?, *count)]
             }
-            Input::Scroll { at, across, down } => vec![self.scroll(*at, *across, *down, to)?],
+            Input::Scroll { at, across, down } => vec![self.scroll(*at, *across, *down, window)?],
             Input::KeyDown(key) if is_media(key) => vec![media(key, true)?],
             Input::KeyUp(key) if is_media(key) => vec![media(key, false)?],
             Input::KeyDown(key) => {
@@ -97,39 +103,54 @@ impl Quartz {
         Some(made)
     }
 
-    fn mouse(&self, kind: CGEventType, at: Point, button: Button, to: To) -> Option<Made> {
+    fn mouse(&self, kind: CGEventType, at: Point, button: Button, window: Option<&Window>) -> Option<Made> {
         let number = match button {
             Button::Left => CGMouseButton::Left,
             Button::Right => CGMouseButton::Right,
             Button::Middle => CGMouseButton::Center,
         };
         let event = CGEvent::new_mouse_event(self.source.as_deref(), kind, quartz(at), number)?;
-        self.address(&event, at, to);
+        window.iter().for_each(|window| address(&event, window, at));
         Some(event)
     }
 
-    fn scroll(&self, at: Point, across: i32, down: i32, to: To) -> Option<Made> {
+    fn scroll(&self, at: Point, across: i32, down: i32, window: Option<&Window>) -> Option<Made> {
         let lines = CGScrollEventUnit::Line;
         let event = CGEvent::new_scroll_wheel_event2(self.source.as_deref(), lines, 2, down, across, 0)?;
         CGEvent::set_location(Some(&event), quartz(at));
-        self.address(&event, at, to);
+        window.iter().for_each(|window| address(&event, window, at));
         Some(event)
     }
 
-    fn address(&self, event: &CGEvent, at: Point, to: To) {
-        if let To::Process(pid) = to
-            && let Some(window) = self.window(pid, at)
-        {
-            address(event, &window, at);
+    /// The window that an event is for. `None`: the Mac finds it.
+    fn window_of(&mut self, input: &Input, to: To) -> Option<Window> {
+        let To::Process(pid) = to else { return None };
+        match input {
+            Input::Move(at) | Input::Scroll { at, .. } => self.window(pid, *at),
+            Input::Down { at, .. } => {
+                self.pressed = self.window(pid, *at);
+                self.pressed.clone()
+            }
+            Input::Drag(..) | Input::Up { .. } => {
+                let pressed = self.pressed.as_ref()?;
+                let mut windows = self.desk.windows().into_iter();
+                // It may have moved along, or be gone.
+                windows.find(|window| window.id == pressed.id).or(self.pressed.clone())
+            }
+            _ => None,
         }
     }
 
-    /// The window of the app at that place, else its front one.
+    /// The window of an app that takes a click at that place, or would if no
+    /// other app covered it. None of them is there: its front one.
     fn window(&self, pid: i32, at: Point) -> Option<Window> {
-        let mut windows = self.desk.windows();
-        windows.retain(|window| window.pid == pid && window.layer == 0);
-        let there = windows.iter().position(|window| window.area.contains(at));
-        (!windows.is_empty()).then(|| windows.swap_remove(there.unwrap_or(0)))
+        let (hit, windows) = (self.desk.hit(at), self.desk.windows());
+        // Clicks go through the ones that lie over it.
+        let first = windows.iter().position(|window| Some(window.id) == hit).unwrap_or(0);
+        let its_own = |window: &&Window| window.pid == pid;
+        let mut below = windows[first..].iter().filter(its_own);
+        let front = || windows.iter().filter(its_own).find(|window| window.layer == 0);
+        below.find(|window| window.area.contains(at)).or_else(front).cloned()
     }
 
     fn key(&self, code: u16, down: bool) -> Option<Made> {
@@ -265,6 +286,46 @@ mod tests {
         assert_eq!(window(Input::Move(Point::new(10.0, 10.0)), app), 7);
         assert_eq!(window(Input::Move(Point::new(900.0, 900.0)), app), 8, "its front one");
         assert_eq!(window(Input::Move(AT), To::System), 0, "the Mac finds it");
+    }
+
+    /// A panel or a menu lies over the ordinary window of the same app.
+    #[test]
+    fn an_event_over_a_panel_does_not_name_the_window_beneath() {
+        let desk = FakeDesk::new();
+        desk.open_window(8, 42, Rect::new(100.0, 100.0, 50.0, 50.0));
+        desk.float_window(10, 42, Rect::new(110.0, 110.0, 30.0, 30.0));
+        desk.float_window(11, 42, Rect::new(0.0, 0.0, 1440.0, 900.0));
+        desk.let_through(11);
+        let mut quartz = Quartz::new(Arc::new(desk), Layout::default());
+        let mut window = |input| {
+            let events = made(&mut quartz, input, To::Process(42));
+            field(&events[0], CGEventField::MouseEventWindowUnderMousePointer)
+        };
+        assert_eq!(window(Input::Move(AT)), 10);
+        assert_eq!(window(Input::Move(Point::new(105.0, 105.0))), 8, "beside it");
+    }
+
+    #[test]
+    fn all_of_a_drag_is_for_the_window_it_began_in() {
+        let desk = Arc::new(FakeDesk::new());
+        let (area, moved) = (Rect::new(100.0, 100.0, 50.0, 50.0), Rect::new(300.0, 100.0, 50.0, 50.0));
+        desk.open_window(8, 42, Rect::new(0.0, 0.0, 900.0, 900.0));
+        desk.float_window(10, 42, area);
+        let mut quartz = Quartz::new(desk.clone(), Layout::default());
+        let mut window = |input| {
+            quartz
+                .window_of(&input, To::Process(42))
+                .map(|window| (window.id, window.area))
+        };
+        let (button, count, to) = (Button::Left, 1, Point::new(320.0, 130.0));
+        assert_eq!(window(Input::Down { button, at: AT, count }), Some((10, area)));
+        assert_eq!(window(Input::Drag(button, to)), Some((10, area)), "over the other one");
+        desk.close_window(10);
+        desk.float_window(10, 42, moved);
+        assert_eq!(window(Input::Drag(button, to)), Some((10, moved)), "it moved along");
+        desk.close_window(10);
+        let up = Input::Up { button, at: to, count };
+        assert_eq!(window(up), Some((10, area)), "it is gone");
     }
 
     #[test]
