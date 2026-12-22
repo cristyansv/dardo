@@ -15,7 +15,8 @@ const SHORT: usize = 6;
 /// And in this many, a word such as "volume" says what is wanted of it.
 const BRIEF: usize = 8;
 
-/// Orders open a sentence: "abre el correo", "next".
+/// Orders open a sentence: "abre el correo", "next". Those that count wherever
+/// they stand, such as "open", are in [`imperative`].
 static ENGLISH: LazyLock<HashSet<&str>> = LazyLock::new(|| {
     let words = "accept add answer approve arrange back book brighten buy call cancel change check choose clear commit \
                  compare connect continue copy create cut decline delete deploy dim disable disconnect download drag draw \

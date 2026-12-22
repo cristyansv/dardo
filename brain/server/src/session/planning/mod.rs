@@ -13,6 +13,7 @@ use freefall_kernel::clock::seconds;
 use freefall_kernel::job::unless;
 use freefall_kernel::model::Space;
 use freefall_kernel::{Conversation, Decider, egress};
+use freefall_live::Ordered;
 use freefall_planner::{Briefing, Minds, Outcome, Planner, Runner, drawing_news};
 use freefall_protocol::brain::DrawEvent;
 use freefall_protocol::{Label, Mode};
@@ -211,25 +212,21 @@ impl Planning {
         match run.finish(self.too_late(), run.runner.act(&[line])).await {
             (_, Some(Cut::Stopped)) => Ending::Stopped,
             (_, Some(Cut::Late)) => self.report(task, &Outcome::OutOfTime, ""),
-            (ended, None) => {
-                if instant.missed(&ended) {
+            (ended, None) => match instant.came(ended) {
+                Ordered::Done(line) => {
+                    place.board.note(task, &format!("instant: {line}"));
+                    Ending::Done
+                }
+                Ordered::Failed(why) => self.gave_up(task, instant::CODE, why),
+                Ordered::Unknown(why) => {
                     drop(run);
                     match self.by_a_model(place.terms.mode(), how) {
-                        Ok(Way::Errand(model)) => return self.run_errand(task, cause, turn, model).await,
-                        Ok(Way::Planned(model, minds)) => {
-                            return self.carry_out(task, cause, turn, &model, minds).await;
-                        }
-                        _ => {}
+                        Ok(Way::Errand(model)) => self.run_errand(task, cause, turn, model).await,
+                        Ok(Way::Planned(model, minds)) => self.carry_out(task, cause, turn, &model, minds).await,
+                        _ => self.gave_up(task, instant::CODE, why),
                     }
                 }
-                match instant.result(ended) {
-                    Ok(line) => {
-                        place.board.note(task, &format!("instant: {line}"));
-                        Ending::Done
-                    }
-                    Err(why) => self.gave_up(task, instant::CODE, why),
-                }
-            }
+            },
         }
     }
 
@@ -538,7 +535,7 @@ mod tests {
         assert_eq!(refused("a", model("openai:x", Mode::DryRun)).code(), "missing_key");
         assert_eq!(refused("a", model("fake:demo", Mode::Background)), Refusal::Scripted);
         let turn = world.place.floor.take();
-        assert_eq!(refused("a", How::default()), "busy, stop the active task first".into());
+        assert_eq!(refused("a", How::default()), BUSY.into());
         drop(turn);
         assert_eq!(world.place.terms.mode(), Mode::DryRun);
         assert!(world.place.board.reports(9).is_empty() && !world.place.floor.is_busy());

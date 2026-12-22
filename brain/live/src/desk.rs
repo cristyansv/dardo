@@ -90,8 +90,8 @@ pub enum Ordered {
     Done(String),
     /// For the user: why it did not.
     Failed(String),
-    /// Nothing here is called so. The words mean something else.
-    Unknown,
+    /// The same, but nothing here is called so: the words mean something else.
+    Unknown(String),
 }
 
 pub trait ActingTurn {

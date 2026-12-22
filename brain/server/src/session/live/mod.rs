@@ -440,7 +440,8 @@ mod tests {
         assert_eq!(next.run.await, Ordered::Done("press nexttrack (ok)".into()));
         assert_eq!(world.app.lines(), ["press nexttrack"]);
         world.app.fails.borrow_mut().push_back("open_not_found");
-        assert_eq!(desk.order("open Cosmonaut").unwrap().run.await, Ordered::Unknown);
+        let unknown = desk.order("open Cosmonaut").unwrap().run.await;
+        assert!(matches!(unknown, Ordered::Unknown(_)), "{unknown:?}");
         assert!(desk.order("open the letter from Ana and answer it").is_none());
         let _turn = desk.take_turn().unwrap();
         let busy = desk.order("next song").unwrap().run.await;

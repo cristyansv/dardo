@@ -138,7 +138,7 @@ impl Mind {
             let (note, problem) = match came {
                 Ordered::Done(line) => (format!("That is done: {line}."), None),
                 Ordered::Failed(why) => (format!("That did not work: {why}"), Some(why)),
-                Ordered::Unknown => return self.answer(look, sure).await.problem(),
+                Ordered::Unknown(_) => return self.answer(look, sure).await.problem(),
             };
             self.history.tell(format!("[Freefall note] {note}"));
             return problem;

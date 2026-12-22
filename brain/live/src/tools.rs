@@ -18,7 +18,9 @@ const MAX_NOTE: usize = 500;
 /// What becomes of something that was to follow an action that did not go
 /// well.
 pub const AFTER_A_FAILURE: &str = "not run: the one before it did not finish";
-const BUSY: &str = "busy: another action is running, and stop ends it";
+/// No order to stop it: a model would, and the other action may be what the
+/// user waits for.
+pub const BUSY: &str = "busy: another action is running, and stop ends it";
 
 pub struct Tools {
     desk: Rc<dyn Desk>,
