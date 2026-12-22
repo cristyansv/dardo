@@ -13,8 +13,8 @@ use serde_json::Value;
 
 use crate::fields::only_writes;
 use crate::keyboard::Keyboard;
-use crate::keys::{Held, reported_name};
-use crate::rules::{MODIFIER_KEYS, Rules};
+use crate::keys::{Held, MODIFIER_KEYS, reported_name};
+use crate::rules::Rules;
 use crate::verdict::{Action, Verdict};
 use crate::{fast_path, floor, question, risk};
 

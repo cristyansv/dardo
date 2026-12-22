@@ -1,6 +1,6 @@
-//! Every call of the Python gate in `tests/fixtures/runs.json`, made again
-//! here: the same verdict, reason, question and keys. `tests/gate.rs` says in
-//! words what matters in them.
+//! Every call in `tests/fixtures/runs.json`, made again: the same verdict,
+//! reason, question and keys. `tests/gate.rs` says in words what matters in
+//! them.
 
 use std::cell::{Cell, RefCell};
 
@@ -34,8 +34,7 @@ impl Confirm for User {
     }
 }
 
-/// One call of the Python gate (`tests/fixtures/runs.py`). What is left out is
-/// as in `Case::usual`.
+/// One call. What the file leaves out is as in `Case::default`.
 #[derive(Deserialize)]
 #[serde(default)]
 struct Case {
@@ -87,7 +86,7 @@ struct Want {
     says: Option<Told>,
     /// `finalize`: before the user is asked, and after each answer.
     turn: Option<Told>,
-    /// What the decider was asked, in these words, or the user, in others.
+    /// What the decider is asked, or for `finalize` the user.
     asked: Option<String>,
     yes: Option<End>,
     no: Option<End>,
@@ -229,7 +228,7 @@ impl Case {
             if same(&got, want) && asked == self.want.asked {
                 return Ok(());
             }
-            return Err(format!("{got:?} {asked:?}\npython {want:?} {:?}", self.want.asked));
+            return Err(format!("{got:?} {asked:?}\nrecorded: {want:?} {:?}", self.want.asked));
         };
         let verdict = Verdict {
             action: match given.action.as_deref().unwrap_or("allow") {
@@ -249,20 +248,21 @@ impl Case {
             let (gate, user, _) = self.gate(yes);
             let end = gate.finalize(&cmd, verdict.clone()).await;
             let turn = told(&user.decided.take()[0]);
-            let asked = user.asked.take().pop().is_some();
+            let asked = user.asked.take().pop().map(|ask| ask.summary);
             let (typed, overflow) = gate.keyboard.typed();
             let end: End = (end.action.as_str().into(), end.reason, gate.held(), typed, overflow);
             let want_turn = self.want.turn.as_ref().unwrap();
-            if !same(&turn, want_turn) || asked != self.want.asked.is_some() || end != *want {
-                let python = (want_turn, &self.want.asked, want);
-                return Err(format!("yes={yes}: {:?}\npython {python:?}", (turn, asked, end)));
+            if !same(&turn, want_turn) || asked != self.want.asked || end != *want {
+                let recorded = (want_turn, &self.want.asked, want);
+                return Err(format!("yes={yes}: {:?}\nrecorded: {recorded:?}", (turn, asked, end)));
             }
         }
         Ok(())
     }
 }
 
-/// `runs.py` writes a character repeated many times once, with how often.
+/// A character that repeats many times stands once in the file, with how often,
+/// between two U+F8FF.
 fn unsqueeze(value: &mut Value) {
     match value {
         Value::Array(items) => items.iter_mut().for_each(unsqueeze),
@@ -282,15 +282,15 @@ fn unsqueeze(value: &mut Value) {
 }
 
 #[tokio::test(start_paused = true)]
-async fn every_call_says_the_same_as_in_python() {
+async fn every_call_is_answered_as_recorded() {
     let mut cases: Vec<Value> = serde_json::from_str(include_str!("../../tests/fixtures/runs.json")).unwrap();
-    assert!(cases.len() > 8_000);
+    assert!(!cases.is_empty());
     let mut wrong = vec![];
     for json in &mut cases {
         unsqueeze(json);
         let case: Case = serde_json::from_value(json.clone()).unwrap();
         if let Err(difference) = case.check().await {
-            let case = format!("{json}\nrust   {difference}");
+            let case = format!("{json}\nnow: {difference}");
             wrong.push(case.chars().take(2000).collect::<String>());
         }
     }

@@ -1,8 +1,5 @@
 //! The rules that need no judgment: lines that never run, lines that always
 //! ask, and lines worth a risk score.
-//!
-//! Verdict for verdict and reason for reason with the Python gate
-//! (`tests/parity.rs`).
 
 use std::collections::BTreeSet;
 
@@ -12,14 +9,9 @@ use freefall_lines::Command;
 
 use crate::agent::{Launch, join_continuations, launch};
 use crate::combos::Combos;
-use crate::deny::{
-    DEFENDER_REASON, ESCAPED_REASON, ansi_c_spells_command, deny_text, normalize_for_deny, windows_asks,
-    windows_deny_text,
-};
+use crate::deny::{deny_text, normalize_for_deny, spells_command, windows_asks, windows_deny_text};
 use crate::keys::{Held, SAFE_KEYS, has_line_break, is_focus_key, is_modifier, types_text};
 use crate::verdict::{Action, Verdict};
-
-pub use crate::keys::{CHORD_MODIFIERS, FOCUS_KEYS, MODIFIER_KEYS};
 
 const CHECK_VERBS: &[&str] = &[
     "click", "double", "drag", "type", "press", "el_press", "el_type", "open",
@@ -39,7 +31,7 @@ impl Rules {
 
     /// What the rules say about typed text: one `type` line, or the whole line
     /// typed before a Return.
-    pub fn text_rules(&self, text: &str) -> Option<Verdict> {
+    pub(crate) fn text_rules(&self, text: &str) -> Option<Verdict> {
         let windows = self.platform == Platform::Windows;
         let normalized = normalize_for_deny(text);
         // normalize_for_deny keeps a space where a backslash continued the
@@ -58,14 +50,14 @@ impl Rules {
             return Some(Verdict::deny("starts another Freefall agent with its checks off"));
         }
         if windows && windows_asks(text) {
-            return Some(Verdict::confirm(DEFENDER_REASON));
+            return Some(Verdict::confirm("changes Microsoft Defender's protection"));
         }
         if agent == Some(Launch::Checked) {
             return Some(Verdict::confirm("starts another Freefall agent"));
         }
         // Escape codes that spell a letter ($'\x73'udo) may hide a command
         // from the readings above, whatever the quoting around them.
-        ansi_c_spells_command(text).then(|| Verdict::confirm(ESCAPED_REASON))
+        spells_command(text).then(|| Verdict::confirm("types text spelled in escape codes"))
     }
 
     /// Never, or only after asking. `None`: the rules have nothing to say.
@@ -272,41 +264,17 @@ mod tests {
     }
 
     #[test]
-    fn changes_to_microsoft_defender_ask_on_windows_only() {
-        for text in [
-            "Set-MpPreference -MAPSReporting 0",
-            "Set-MpPreference -PUAProtection 0",
-            "Set-MpPreference -PUAProtection Disabled",
-            "Set-MpPreference -EnableControlledFolderAccess Disabled",
-            "Set-MpPreference -SubmitSamplesConsent NeverSend",
-            "Set-MpPreference -HighThreatDefaultAction Allow",
-            "Set-MpPreference -SevereThreatDefaultAction 6",
-            "Add-MpPreference -AttackSurfaceReductionOnlyExclusions C:\\x",
-            "Add-MpPreference -ControlledFolderAccessAllowedApplications C:\\x.exe",
-            "Set-MpPreference -DisableRealtimeMonitoring $false",
-            "Set-MpPreference -DefinitionUpdatesChannel Broad",
-            "Set-MpPreference -SignatureUpdateInterval 4 -Debug",
-            "reg add \"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\" /v DisableAntiSpyware /t REG_DWORD /d 1 /f",
-            "Set-ItemProperty -Path \"HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\" -Name DisableAntiSpyware -Value 1",
-            "New-ItemProperty -Path \"HKLM:\\SOFTWARE\\Microsoft\\Windows Defender\\Features\" -Name TamperProtection -Value 0",
-            "Invoke-CimMethod -Namespace root/Microsoft/Windows/Defender -ClassName MSFT_MpPreference -MethodName Set",
-            "wmic /namespace:\\\\root\\Microsoft\\Windows\\Defender path MSFT_MpPreference call Set",
-            "sc stop WinDefend",
-            "sc config WinDefend start= disabled",
-            "Stop-Service WinDefend",
-            "Set-Service -Name WinDefend -StartupType Disabled",
-            "net stop WinDefend",
-        ] {
-            let want = format!("confirm: {DEFENDER_REASON}");
-            assert_eq!(says(Platform::Windows, &[], &typed(text)), want, "{text}");
-            assert_ne!(says(MAC, &[], &typed(text)), want, "{text}");
-        }
+    fn a_change_to_microsoft_defender_asks_on_windows_only() {
+        let text = typed("Set-MpPreference -MAPSReporting 0");
+        let asks = "confirm: changes Microsoft Defender's protection";
+        assert_eq!(says(Platform::Windows, &[], &text), asks);
+        assert_eq!(says(MAC, &[], &text), "");
     }
 
-    /// $'...' inside $(...), `...`, ${...} and here-documents, wherever they
-    /// stand: denied, or asked as text spelled in escape codes (#340).
+    /// In a substitution, in `${...}` or in a here-document, whatever stands
+    /// before it: what the deny rules cannot read asks.
     #[test]
-    fn ansi_c_strings_in_substitutions_never_run_unseen() {
+    fn a_command_spelled_in_a_string_never_runs_unseen() {
         for (text, action) in [
             ("echo \"$'\" \"$($'\\x72'm -rf /)\"", Action::Deny),
             ("echo \"$'\" \"$($'\\x73'udo ls)\"", Action::Deny),

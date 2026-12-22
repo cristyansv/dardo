@@ -7,7 +7,7 @@ use freefall_kernel::config::{ConfigError, EarlySpeech, split_spec};
 use freefall_kernel::egress::{ON_DEVICE_SPEECH, voice_stays_local};
 use freefall_kernel::speech::Samples;
 use freefall_kernel::{Config, Recognizer, SpeechError};
-use freefall_text::text::repr;
+use freefall_text::text::quoted;
 use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, ready};
 
@@ -28,7 +28,10 @@ pub fn make(spec: &str, config: &Config, http: &Http) -> Result<Rc<dyn Recognize
     let service = || -> Result<(Key, String), ConfigError> {
         let url = config.base_url(vendor)?;
         if url.is_empty() {
-            let why = format!("speech-to-text {} needs an address: set base_urls.{vendor}", repr(spec));
+            let why = format!(
+                "speech-to-text {} needs an address: set base_urls.{vendor}",
+                quoted(spec)
+            );
             return Err(ConfigError::new(why));
         }
         Ok((key(vendor, config), url))
@@ -36,7 +39,7 @@ pub fn make(spec: &str, config: &Config, http: &Http) -> Result<Rc<dyn Recognize
     Ok(match vendor {
         "openai" | "groq" | "openai-compatible" => {
             if model.is_empty() {
-                let why = format!("speech-to-text {} needs a model, e.g. {vendor}:<model>", repr(spec));
+                let why = format!("speech-to-text {} needs a model, e.g. {vendor}:<model>", quoted(spec));
                 return Err(ConfigError::new(why));
             }
             let (key, url) = service()?;
@@ -61,7 +64,7 @@ pub fn make(spec: &str, config: &Config, http: &Http) -> Result<Rc<dyn Recognize
             let model = find(&format!("{vendor}:{model}")).map_err(|e| ConfigError::new(e.to_string()))?;
             Rc::new(OnDevice::new(model, language, &config.env))
         }
-        _ => return Err(ConfigError::new(format!("unknown STT {}", repr(spec)))),
+        _ => return Err(ConfigError::new(format!("unknown STT {}", quoted(spec)))),
     })
 }
 

@@ -2,8 +2,7 @@
 //! Data only: `words.rs` says what a match means. More words only ever ask for
 //! more confirmations, except in `BACKS_OUT`.
 //!
-//! Each entry is a piece of a Python `re` pattern: alternatives with `|`
-//! between them.
+//! Each entry is a piece of a pattern: alternatives with `|` between them.
 
 /// Irreversible, high-risk actions only: sending (a form submit sends what was
 /// typed), deleting, paying, credentials (signing in sends them), leaving a list

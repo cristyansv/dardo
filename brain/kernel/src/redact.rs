@@ -8,8 +8,7 @@
 use std::collections::BTreeSet;
 use std::sync::{LazyLock, RwLock};
 
-use freefall_text::pattern::Flags;
-use freefall_text::re::{PyRe, group};
+use freefall_text::pattern::{Flags, Pattern, group};
 use freefall_text::text;
 use url::Url;
 
@@ -71,7 +70,7 @@ fn percent_decoded(s: &str) -> String {
 }
 
 struct Shape {
-    pattern: PyRe,
+    pattern: Pattern,
     /// Keep group 1 before the mark.
     keep: bool,
     space: bool,
@@ -83,12 +82,12 @@ static SHAPES: LazyLock<Vec<Shape>> = LazyLock::new(|| {
         ..Flags::default()
     };
     let labelled = |p: String| Shape {
-        pattern: PyRe::new(&p, any_case),
+        pattern: Pattern::new(&p, any_case),
         keep: true,
         space: false,
     };
     let bare = |p: &str| Shape {
-        pattern: PyRe::plain(p),
+        pattern: Pattern::plain(p),
         keep: false,
         space: false,
     };
@@ -138,7 +137,7 @@ pub fn redact(text: &str) -> String {
         out = scrub_url_credentials(&out);
     }
     for shape in SHAPES.iter() {
-        out = shape.pattern.sub(&out, 0, |c| match (shape.keep, shape.space) {
+        out = shape.pattern.replace(&out, |c| match (shape.keep, shape.space) {
             (true, true) => format!("{} {MARK}", group(c, 1)),
             (true, false) => format!("{}{MARK}", group(c, 1)),
             _ => MARK.into(),
@@ -166,11 +165,11 @@ fn scrub_url_credentials(text: &str) -> String {
 
 /// A run of characters a key is made of, or one with a `****` mask in it.
 /// "+", "/" and "=" belong to it, so a base64 secret is scrubbed whole.
-static KEYISH: LazyLock<PyRe> =
-    LazyLock::new(|| PyRe::plain(r"(?<![A-Za-z0-9_\-*+/=])[A-Za-z0-9_\-*+/=]{12,}(?![A-Za-z0-9_\-*+/=])"));
+static KEYISH: LazyLock<Pattern> =
+    LazyLock::new(|| Pattern::plain(r"(?<![A-Za-z0-9_\-*+/=])[A-Za-z0-9_\-*+/=]{12,}(?![A-Za-z0-9_\-*+/=])"));
 /// Request ids a user quotes to a provider's support.
-static SUPPORT_ID: LazyLock<PyRe> = LazyLock::new(|| {
-    PyRe::new(
+static SUPPORT_ID: LazyLock<Pattern> = LazyLock::new(|| {
+    Pattern::new(
         r"(?:req_|gen-)[A-Za-z0-9]",
         Flags {
             ignore_case: true,
@@ -178,8 +177,8 @@ static SUPPORT_ID: LazyLock<PyRe> = LazyLock::new(|| {
         },
     )
 });
-static ID_LABEL: LazyLock<PyRe> = LazyLock::new(|| {
-    PyRe::new(
+static ID_LABEL: LazyLock<Pattern> = LazyLock::new(|| {
+    Pattern::new(
         r#"\b(?:request[\s_-]?id|cf[\s_-]?ray|trace[\s_-]?id|trace|correlation[\s_-]?id)["']?\s*(?:[:=]|is)?\s*["'`(]?\s*$"#,
         Flags {
             ignore_case: true,
@@ -193,7 +192,7 @@ static ID_LABEL: LazyLock<PyRe> = LazyLock::new(|| {
 /// and request ids stay.
 pub fn redact_provider_text(text: &str) -> String {
     let text = redact(text);
-    KEYISH.sub(&text, 0, |c| {
+    KEYISH.replace(&text, |c| {
         let run = c.get(0).expect("group 0 always matches");
         let before = &text[..run.start()];
         let near = before.char_indices().rev().nth(39).map_or(0, |(i, _)| i);
@@ -206,7 +205,7 @@ pub fn redact_provider_text(text: &str) -> String {
 }
 
 fn is_keyish(run: &str, before: &str) -> bool {
-    if SUPPORT_ID.match_(run).is_some() || ID_LABEL.is_search(before) {
+    if SUPPORT_ID.at_start(run).is_some() || ID_LABEL.is_in(before) {
         return false;
     }
     let masked = run.contains("****") && run.chars().any(|c| c.is_ascii_alphanumeric());
@@ -235,13 +234,13 @@ fn looks_base64(run: &str) -> bool {
     switches as f64 >= 0.3 * compact.len() as f64
 }
 
-static URL: LazyLock<PyRe> = LazyLock::new(|| PyRe::plain(r#"\b[A-Za-z][A-Za-z0-9+.\-]*://[^\s'"<>]+"#));
+static URL: LazyLock<Pattern> = LazyLock::new(|| Pattern::plain(r#"\b[A-Za-z][A-Za-z0-9+.\-]*://[^\s'"<>]+"#));
 
 /// One line that is safe to show and log: scrubbed first, so a key is never
 /// left half visible at the limit, and every URL cut to its scheme and host,
 /// so a path or query that carries a key never shows.
 pub fn error_line(text: &str, limit: usize) -> String {
-    let short = URL.sub(&redact(text), 0, |c| url_origin(group(c, 0)));
+    let short = URL.replace(&redact(text), |c| url_origin(group(c, 0)));
     text::prefix(&text::squash(&short), limit).to_owned()
 }
 
@@ -249,7 +248,7 @@ fn url_origin(whole: &str) -> String {
     let end = url_end(whole);
     let (url, tail) = whole.split_at(end);
     let tail = if tail.contains("://") {
-        URL.sub(tail, 0, |c| url_origin(group(c, 0)))
+        URL.replace(tail, |c| url_origin(group(c, 0)))
     } else {
         tail.to_owned()
     };

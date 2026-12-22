@@ -4,8 +4,8 @@
 //! --yes-live"`, `press return`) passes each piece's check, so the Return that
 //! runs it checks the whole line against the deny and agent rules. It spans a
 //! session's tasks, clicks and focus changes, since the gate cannot see what a
-//! click did to it, and any Return ends it. Not seen: erase and reorder keys
-//! but a lone Delete, history recall and pasted text (docs/safety.md).
+//! click did to it, and any Return ends it. Not seen: keys that erase or move
+//! the cursor, except a Delete alone, text pasted or taken from the history.
 
 use freefall_lines::Command;
 use freefall_text::text::{len, suffix};

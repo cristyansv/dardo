@@ -804,7 +804,6 @@ dependencies = [
  "fancy-regex",
  "freefall-kernel",
  "freefall-lines",
- "freefall-picture",
  "freefall-text",
  "futures-util",
  "regex",

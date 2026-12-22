@@ -1,11 +1,12 @@
 //! Typed text that starts another Freefall agent.
 //!
-//! Under Drive a model once retyped a `freefall run --live --yes-live` it saw
-//! on the screen into a terminal and pressed Return, at risk 0. Such a command
-//! asks; one that also turns the new agent's checks off never runs. Versions
-//! before the CLI took whole flag names only read `--yes` as `--yes-live` and
-//! `--no-c` as `--no-confirm`, so prefixes still count. Shell history and
-//! aliases are not seen here: the acting lock (`acting.rs`) stops a second run.
+//! In Drive a model once retyped a `freefall run --live --yes-live` it saw on
+//! the screen into a terminal and pressed Return, at risk 0. Such a command
+//! asks; one that also turns the new agent's checks off never runs. `run`,
+//! `connect` and the flags are those of older versions, which may still be
+//! installed; some take `--yes` for `--yes-live` and `--no-c` for
+//! `--no-confirm`, so the beginning of a flag counts. Shell history and aliases
+//! are not seen here: the acting lock (`acting.rs`) stops a second run.
 
 use std::sync::LazyLock;
 

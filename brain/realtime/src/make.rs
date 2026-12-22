@@ -5,7 +5,7 @@ use std::rc::Rc;
 use freefall_http::Http;
 use freefall_kernel::config::split_spec;
 use freefall_kernel::{Config, egress};
-use freefall_text::text::repr;
+use freefall_text::text::quoted;
 
 use crate::check::can_check;
 use crate::link::{Dial, Link};
@@ -126,7 +126,7 @@ impl Choice<'_> {
             known.sort();
             return Err(format!(
                 "unknown live provider {}; known: {}",
-                repr(&name),
+                quoted(&name),
                 known.join(", ")
             ));
         };
@@ -145,7 +145,7 @@ impl Choice<'_> {
         let given = config.base_url(vendor.account).map_err(|e| e.to_string())?;
         let address = if given.is_empty() { vendor.address } else { &given };
         if address.is_empty() {
-            let name = repr(&self.name());
+            let name = quoted(&self.name());
             return Err(format!(
                 "live provider {name} needs an address: set base_urls.{}",
                 vendor.account

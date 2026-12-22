@@ -19,7 +19,7 @@ pub struct Keyboard {
 }
 
 impl Keyboard {
-    pub fn held(&self) -> BTreeSet<String> {
+    pub(crate) fn held(&self) -> BTreeSet<String> {
         self.held.borrow().clone()
     }
 

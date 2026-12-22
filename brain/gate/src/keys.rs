@@ -1,9 +1,4 @@
 //! Key names as the gate reads them, and which keys and buttons are down.
-//!
-//! The names and `normalize_key` are the line parser's (`freefall_lines::keys`);
-//! `strip` and `lower` read characters as Python does (`freefall_text`).
-//! `tests/parity.rs` checks every name, alias and swept code point of a
-//! client's report against Python.
 
 use std::collections::BTreeSet;
 
@@ -14,7 +9,7 @@ use freefall_text::text::{lower, strip};
 /// Space and Return press whatever has keyboard focus.
 pub const FOCUS_KEYS: &[&str] = &["return", "space"];
 /// Alone they only move around.
-pub const SAFE_KEYS: &[&str] = &[
+pub(crate) const SAFE_KEYS: &[&str] = &[
     "up", "down", "left", "right", "tab", "escape", "pageup", "pagedown", "home", "end",
 ];
 pub const MODIFIER_KEYS: &[&str] = &["cmd", "control", "option", "shift", "fn"];
@@ -23,11 +18,11 @@ pub const CHORD_MODIFIERS: &[&str] = &["cmd", "control", "option"];
 /// Characters that type as Return: line feed, carriage return, Enter
 /// (U+0003), vertical tab, form feed, the file/group/record separators, next
 /// line, and the Unicode line and paragraph separators.
-pub const LINE_BREAKS: &[char] = &[
+pub(crate) const LINE_BREAKS: &[char] = &[
     '\n', '\r', '\x03', '\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\u{85}', '\u{2028}', '\u{2029}',
 ];
 
-pub fn has_line_break(text: &str) -> bool {
+pub(crate) fn has_line_break(text: &str) -> bool {
     text.contains(LINE_BREAKS)
 }
 
@@ -51,18 +46,18 @@ pub fn reported_name(name: &str, windows_keys: bool) -> String {
 }
 
 /// The key a typed character goes down as, for shortcuts under held keys.
-pub fn typed_key(ch: char) -> String {
+pub(crate) fn typed_key(ch: char) -> String {
     match ch {
         _ if LINE_BREAKS.contains(&ch) => "return".into(),
         ' ' => "space".into(),
         '\t' => "tab".into(),
-        // Python's ch.lower(): U+1C89 stays (Rust's newer Unicode lowers it).
+        // Not Rust's own lower case: it changes with the version of Rust.
         _ => lower(ch.encode_utf8(&mut [0; 4])),
     }
 }
 
 /// `press` or `hold` of Space or Return.
-pub fn is_focus_key(cmd: &Command) -> bool {
+pub(crate) fn is_focus_key(cmd: &Command) -> bool {
     match cmd.verb.as_str() {
         "press" => cmd.keys().any(|k| FOCUS_KEYS.contains(&k)),
         "hold" => FOCUS_KEYS.contains(&cmd.key()),
@@ -87,11 +82,11 @@ impl<S: AsRef<str>> FromIterator<S> for Held {
 }
 
 impl Held {
-    pub fn mouse(&self) -> bool {
+    pub(crate) fn mouse(&self) -> bool {
         self.mouse
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.keys.is_empty() && !self.mouse
     }
 
@@ -100,7 +95,7 @@ impl Held {
     }
 
     /// Typed characters go down as shortcuts, not as text.
-    pub fn makes_chords(&self) -> bool {
+    pub(crate) fn makes_chords(&self) -> bool {
         CHORD_MODIFIERS.iter().any(|k| self.has(k))
     }
 
@@ -112,7 +107,7 @@ impl Held {
 
     /// The keys a `press` or a key `hold` puts down together with these:
     /// `hold cmd` then `press return` is Cmd+Return. Empty for other lines.
-    pub fn with_line(&self, cmd: &Command) -> BTreeSet<String> {
+    pub(crate) fn with_line(&self, cmd: &Command) -> BTreeSet<String> {
         match cmd.verb.as_str() {
             "press" => self.with(cmd.keys()),
             "hold" if cmd.key() != "mouse" => self.with([cmd.key()]),

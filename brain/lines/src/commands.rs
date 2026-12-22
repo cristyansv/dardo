@@ -9,9 +9,8 @@
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use freefall_text::pattern::Flags;
-use freefall_text::re::{PyRe, group};
-use freefall_text::text::{self, is_printable, len, lower, prefix, repr, round, strip, suffix};
+use freefall_text::pattern::{Flags, Pattern, group};
+use freefall_text::text::{self, is_printable, len, lower, prefix, round, strip, suffix};
 use serde_json::{Map, Value, json};
 
 use crate::draw;
@@ -78,7 +77,7 @@ fn alias(v: &str) -> String {
 /// backtick before it does not count, and an alias is the verb it stands for.
 pub fn verb_of(line: &str) -> Option<String> {
     let line = clean(line);
-    let verb = res().verb.match_(&line)?;
+    let verb = res().verb.at_start(&line)?;
     Some(alias(&group(&verb, 1).to_ascii_lowercase()))
 }
 
@@ -251,16 +250,16 @@ macro_rules! args {
 pub(crate) use args;
 
 pub(crate) struct Res {
-    pub prefix: PyRe,
-    pub call: PyRe,
-    pub verb: PyRe,
-    pub num: PyRe,
-    pub element: PyRe,
-    pub point: PyRe,
-    pub sep: PyRe,
-    pub click_count: PyRe,
-    pub task_id: PyRe,
-    pub fence_tag: PyRe,
+    pub prefix: Pattern,
+    pub call: Pattern,
+    pub verb: Pattern,
+    pub num: Pattern,
+    pub element: Pattern,
+    pub point: Pattern,
+    pub sep: Pattern,
+    pub click_count: Pattern,
+    pub task_id: Pattern,
+    pub fence_tag: Pattern,
 }
 
 const NUM: &str = r"-?\d+(?:\.\d+)?";
@@ -273,16 +272,16 @@ pub(crate) fn res() -> &'static Res {
             ..Flags::default()
         };
         Res {
-            prefix: PyRe::plain(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?"),
-            call: PyRe::plain(r"^([A-Za-z_]+)\((.*)\)\s*;?$"),
-            verb: PyRe::plain(r"([A-Za-z_]+)\b(.*)$"),
-            num: PyRe::plain(NUM),
-            element: PyRe::new(r"#(\d{1,6})\b(.*)$", dotall),
-            point: PyRe::new(&format!(r"({NUM})[\s,]+({NUM})(.*)$"), dotall),
-            sep: PyRe::plain(r"[\s,]+"),
-            click_count: PyRe::plain(r"x[1-3]"),
-            task_id: PyRe::plain(r"[0-9]{1,18}"),
-            fence_tag: PyRe::plain(r"[A-Za-z0-9_-]+"),
+            prefix: Pattern::plain(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?"),
+            call: Pattern::plain(r"^([A-Za-z_]+)\((.*)\)\s*;?$"),
+            verb: Pattern::plain(r"([A-Za-z_]+)\b(.*)$"),
+            num: Pattern::plain(NUM),
+            element: Pattern::new(r"#(\d{1,6})\b(.*)$", dotall),
+            point: Pattern::new(&format!(r"({NUM})[\s,]+({NUM})(.*)$"), dotall),
+            sep: Pattern::plain(r"[\s,]+"),
+            click_count: Pattern::plain(r"x[1-3]"),
+            task_id: Pattern::plain(r"[0-9]{1,18}"),
+            fence_tag: Pattern::plain(r"[A-Za-z0-9_-]+"),
         }
     })
 }
@@ -366,15 +365,15 @@ fn clean(line: &str) -> String {
         .collect();
     let r = res();
     let s = strip(&s).to_string();
-    let s = r.prefix.sub(&s, 1, |_| String::new());
+    let s = r.prefix.replace(&s, |_| String::new());
     let s = strip(s.trim_end_matches('`')).to_string();
     // click(10, 20) / click 10,20 -> click 10 20
-    r.call.sub(&s, 0, |c| format!("{} {}", group(c, 1), group(c, 2)))
+    r.call.replace(&s, |c| format!("{} {}", group(c, 1), group(c, 2)))
 }
 
 /// A number token: `float()` then `round()`, within a 32-bit int, or None.
 pub(crate) fn number(t: &str) -> Option<i64> {
-    if !res().num.is_full(t) {
+    if !res().num.is_whole(t) {
         return None;
     }
     let v = text::float(t)?;
@@ -392,7 +391,7 @@ fn nums(tokens: &[&str], n: usize) -> Option<Vec<i64>> {
 }
 
 fn starts_with_num(s: &str) -> bool {
-    res().num.match_(s).is_some()
+    res().num.at_start(s).is_some()
 }
 
 /// An optional quoted label after a point: "" when absent, None when the
@@ -472,7 +471,7 @@ fn element_line(
     elements: Option<&Elements>,
 ) -> Option<Parsed> {
     let bad = |reason: String| rejected(raw, reason, index);
-    let Some(m) = res().element.match_(rest) else {
+    let Some(m) = res().element.at_start(rest) else {
         return if first_upper(verb_word) {
             None
         } else {
@@ -592,7 +591,7 @@ pub fn parse_line(
     if s.is_empty() || s.starts_with('#') || s.starts_with("//") {
         return None;
     }
-    let m = r.verb.match_(&s)?;
+    let m = r.verb.at_start(&s)?;
     let verb_word = group(&m, 1).to_string();
     let verb_raw = verb_word.to_ascii_lowercase();
     let mut verb = alias(&verb_raw);
@@ -605,7 +604,7 @@ pub fn parse_line(
     let bounds = Bounds { width, height };
 
     if verb == "ink" {
-        let sub = r.verb.match_(&rest);
+        let sub = r.verb.at_start(&rest);
         let sub_verb = match &sub {
             Some(c) => draw::alias(&lower(group(c, 1))),
             None => String::new(),
@@ -627,7 +626,7 @@ pub fn parse_line(
     }
 
     if verb == "point" && starts_with_num(&rest) {
-        let pm = r.point.match_(&rest);
+        let pm = r.point.at_start(&rest);
         let xy = pm.as_ref().and_then(|c| nums(&[group(c, 1), group(c, 2)], 2));
         let Some(xy) = xy else {
             return bad("point needs X Y: point X Y \"label\"".into());
@@ -725,10 +724,10 @@ pub fn parse_line(
                 let tl = lower(t);
                 if ["left", "right", "middle"].contains(&tl.as_str()) {
                     button = tl;
-                } else if r.click_count.is_full(&tl) {
+                } else if r.click_count.is_whole(&tl) {
                     count = text::int(suffix(&tl, 1)).unwrap_or(0);
                 } else {
-                    return bad(format!("unknown click option {}", repr(t)));
+                    return bad(format!("unknown click option {}", text::quoted(t)));
                 }
             }
             if !(1..=3).contains(&count) {
@@ -789,7 +788,7 @@ pub fn parse_line(
             };
             match combo {
                 Some(keys) => cmd("press", args! {"keys" => keys}),
-                None => bad(format!("unknown key in {}", repr(&rest))),
+                None => bad(format!("unknown key in {}", text::quoted(&rest))),
             }
         }
         "hold" | "release" => {
@@ -799,7 +798,7 @@ pub fn parse_line(
             if lower(tokens[0]) == "mouse" {
                 let button = tokens.get(1).map_or("left".to_string(), |b| lower(b));
                 if !["left", "right", "middle"].contains(&button.as_str()) {
-                    return bad(format!("unknown mouse button {}", repr(tokens[1])));
+                    return bad(format!("unknown mouse button {}", text::quoted(tokens[1])));
                 }
                 return cmd(&verb, args! {"key" => "mouse", "button" => button, "modifier" => false});
             }
@@ -809,7 +808,7 @@ pub fn parse_line(
                     cmd(&verb, args! {"key" => key, "modifier" => m})
                 }
                 None if verb == "release" && lower(tokens[0]) == "all" => cmd("release", args! {"key" => "all"}),
-                None => bad(format!("unknown key {}", repr(tokens[0]))),
+                None => bad(format!("unknown key {}", text::quoted(tokens[0]))),
             }
         }
         "wait" => {
@@ -836,7 +835,7 @@ pub fn parse_line(
             }
             if sub == "activate" || sub == "done" {
                 let tid = strip(tail).trim_matches('"');
-                if !r.task_id.is_full(tid) {
+                if !r.task_id.is_whole(tid) {
                     return bad(format!("task {sub} needs a numeric ID"));
                 }
                 return cmd("task", args! {"op" => sub, "id" => text::int(tid)?});
@@ -945,7 +944,7 @@ impl LineParser {
         if space != PIXELS && space != NORM1000 {
             return Err(format!(
                 "unknown coordinate space {}; use one of ('pixels', 'norm1000')",
-                repr(space)
+                text::quoted(space)
             ));
         }
         if space == NORM1000 && !matches!((width, height), (Some(w), Some(h)) if w > 0 && h > 0) {
@@ -996,7 +995,7 @@ impl LineParser {
             self.in_fence = !self.in_fence;
             let rest = strip(stripped.trim_start_matches('`')).to_string();
             // ```text -> language tag, ignore; ```click 1 2``` -> command
-            if rest.is_empty() || res().fence_tag.is_full(&rest) && !is_verb(&lower(&rest)) {
+            if rest.is_empty() || res().fence_tag.is_whole(&rest) && !is_verb(&lower(&rest)) {
                 return vec![];
             }
             line = rest;

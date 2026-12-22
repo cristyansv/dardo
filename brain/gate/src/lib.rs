@@ -1,6 +1,5 @@
-//! What keeps the agent safe: the gate a line passes before it runs (`Gate`),
-//! the lock that lets one agent act at a time (`acting`) and the check that a
-//! frame shows only the app it may show (`privacy`).
+//! What keeps the agent safe: the gate a line passes before it runs (`Gate`)
+//! and the lock that lets one agent act at a time (`acting`).
 //!
 //! A line passes, in this order: the rules on typed text and shortcuts
 //! (`rules`, `deny`), the fast path for an ordinary text field, a risk score
@@ -10,10 +9,8 @@
 //! (`question`). When something cannot be known, it asks. Writing into a text
 //! field never does, whatever the field is called: sending it does.
 //!
-//! `tests/fixtures` holds what the Python gate it was ported from said about
-//! thousands of rules, texts and whole calls. It must go on saying the same.
-//! On purpose it differs in 34 of the 10,443 calls (`runs.json`), which write
-//! into a field with a name like "Reply", and in the words of its questions.
+//! `tests/fixtures` holds what the gate says about thousands of texts, lines
+//! and whole calls. Whoever changes a rule sees there everything it reaches.
 
 pub mod acting;
 mod agent;
@@ -26,9 +23,6 @@ mod gate;
 mod keyboard;
 pub mod keys;
 mod linear;
-pub mod privacy;
-#[rustfmt::skip]
-pub mod pypatterns;
 mod question;
 mod reading;
 mod risk;
@@ -41,11 +35,7 @@ mod verdict;
 mod word_tables;
 pub mod words;
 
-/// Python's character tables and the pattern translator (shared crate).
-pub use freefall_text::{pattern, pyclass};
-
-pub use deny::{deny_text, normalize_for_deny, windows_deny_text};
-pub use fast_path::{AX_FOCUS_FAILED, is_ordinary_field, is_ordinary_name};
+pub use fast_path::AX_FOCUS_FAILED;
 pub use fields::is_text_input;
 pub use gate::{Ask, Confirm, Gate, Landing, Settings};
 pub use keyboard::Keyboard;

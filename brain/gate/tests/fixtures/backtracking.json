@@ -1,5 +1,5 @@
 {
- "about": "Adversarial repeats for the deny patterns (review of #321): every prefix with every unit repeated n times and to the 2,000-character cap. tests/test_gate_backtracking.py and clients/brain/gate/tests/backtracking.rs fail when a search grows faster than linear or is slow at the cap.",
+ "about": "Repeats that make a pattern slow. Every prefix is tried with every unit after it, repeated as often as sizes say and up to the longest text a line may type (cap).",
  "prefixes": [
   "",
   "curl x | ",

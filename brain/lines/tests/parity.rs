@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use freefall_lines::commands::{Elements, LineParser, Parsed, parse_line};
 use freefall_lines::draw::{asks_for_secret, strip_links};
 use freefall_lines::keys::{normalize_key, parse_combo};
-use freefall_text::text::repr;
+use freefall_text::text::quoted;
 use serde_json::{Value, json};
 
 const SENTINEL: &str = "\u{27e6}c\u{27e7}";
@@ -69,7 +69,7 @@ fn normalize(v: &Value, ch: char) -> Value {
     match v {
         Value::String(s) => {
             let c = ch.to_string();
-            let r = repr(&c);
+            let r = quoted(&c);
             let esc = &r[1..r.len() - 1];
             let mut s = s.clone();
             if esc != c && !esc.contains(ch) {
@@ -295,10 +295,4 @@ fn line_templates_match_python_on_every_swept_code_point() {
         diffs.len(),
         diffs[..diffs.len().min(40)].join("\n")
     );
-}
-
-#[test]
-fn tables_come_from_the_fixture_python() {
-    let f = fixture();
-    assert_eq!(f["unidata"], freefall_text::pyclass::UNIDATA);
 }

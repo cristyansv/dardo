@@ -6,11 +6,10 @@
 //! a terminal cannot start a second agent behind the first one's back, however
 //! the command was typed.
 //!
-//! The Python brain takes the same lock on the same file (`flock` on macOS and
-//! Linux, a byte-range lock that covers its first byte on Windows), so the two
-//! exclude each other. The lock belongs to the open file: a run that crashes
-//! or is killed lets go at once, and two sessions of one brain exclude each
-//! other like two processes do.
+//! The lock belongs to the open file: a run that crashes or is killed lets go
+//! at once, and two sessions of one brain exclude each other like two processes
+//! do. Older versions of Freefall lock the same file, so one that is still
+//! installed is kept out as well.
 
 use std::fmt;
 use std::fs::{File, TryLockError};
@@ -128,7 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn the_file_is_the_python_brains_and_only_the_users() {
+    fn the_file_has_its_place_and_is_only_the_users() {
         let home = tempfile::tempdir().unwrap();
         let _held = lock(home.path()).unwrap();
         let file = home.path().join(".freefall").join("acting.lock");

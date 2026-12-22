@@ -1,18 +1,14 @@
-//! How Python's `str` and `re` read text, for the Rust brain.
+//! One reading of characters for everything that decides.
 //!
-//! The Python brain stays the reference while it is rebuilt in Rust
-//! (the Rust brain plan in the dev repo). Its rules are written with
-//! `re` patterns and `str` methods, which read characters differently from
-//! Rust's `regex` and `str`: whitespace, word characters, digits of other
-//! scripts, printable characters, case folding, `$`, rounding. This crate
-//! gives the Rust brain Python's behaviour, from tables generated with the
-//! Python the app ships (`pyclass.rs`).
+//! What is a letter, a digit or a space, and which letters differ only in
+//! case, comes from tables of this crate. They are those of one version of
+//! Unicode and stay so: a newer Rust or a newer crate must not change what a
+//! safety rule catches.
 
 pub mod pattern;
 #[rustfmt::skip]
-pub mod pyclass;
-#[rustfmt::skip]
-mod pyunicode;
-pub mod re;
+mod tables;
+#[cfg(test)]
+mod testing;
 pub mod text;
 pub mod unicode;

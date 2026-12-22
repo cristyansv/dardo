@@ -37,7 +37,7 @@ pub(crate) fn allows(cmd: &Command, held: &Held) -> Option<String> {
 }
 
 /// A named text field, not in a dialog, that asks for nothing sensitive.
-pub fn is_ordinary_field(el: &Value) -> bool {
+fn is_ordinary_field(el: &Value) -> bool {
     let role = el.get("role").and_then(Value::as_str).unwrap_or("");
     let named = || {
         let names = element_names(el);
@@ -51,7 +51,7 @@ pub fn is_ordinary_field(el: &Value) -> bool {
 /// Not one with digits (one-time code boxes such as "Digit 1"), fewer than two
 /// letters, a letter from a script the lists do not cover, or Latin mixed with
 /// Cyrillic (Сard with a Cyrillic С).
-pub fn is_ordinary_name(name: &str) -> bool {
+fn is_ordinary_name(name: &str) -> bool {
     let read = normalize(name);
     if read.chars().any(|c| digit_value(c).is_some()) {
         return false;
@@ -164,7 +164,7 @@ mod tests {
     }
 
     #[test]
-    fn every_name_is_as_ordinary_as_in_python() {
+    fn every_name_is_as_ordinary_as_recorded() {
         for case in words()["texts"].as_array().unwrap() {
             let (name, said) = (case[0].as_str().unwrap(), case[1].as_u64().unwrap());
             assert_eq!(is_ordinary_name(name), said & 1 << 4 != 0, "{name:?}");

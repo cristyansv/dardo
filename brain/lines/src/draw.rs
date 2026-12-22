@@ -5,9 +5,8 @@
 
 use std::sync::OnceLock;
 
-use freefall_text::pattern::Flags;
-use freefall_text::re::{PyRe, group};
-use freefall_text::text::{self, is_printable, is_printable_char, is_space, len, lower, repr, strip};
+use freefall_text::pattern::{Flags, Pattern, group};
+use freefall_text::text::{self, is_printable, is_printable_char, is_space, len, lower, strip};
 use serde_json::{Map, Value, json};
 
 use crate::commands::{
@@ -145,23 +144,23 @@ fn needs(verb: &str) -> &'static str {
 }
 
 struct Res {
-    id: PyRe,
-    hex: PyRe,
-    icon: PyRe,
-    elem: PyRe,
-    asks_secret: PyRe,
-    md_link: PyRe,
-    autolink: PyRe,
+    id: Pattern,
+    hex: Pattern,
+    icon: Pattern,
+    elem: Pattern,
+    asks_secret: Pattern,
+    md_link: Pattern,
+    autolink: Pattern,
 }
 
 fn res() -> &'static Res {
     static R: OnceLock<Res> = OnceLock::new();
     R.get_or_init(|| Res {
-        id: PyRe::plain(r"[A-Za-z0-9_-]{1,24}"),
-        hex: PyRe::plain(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})"),
-        icon: PyRe::plain(r"[a-z0-9.]{1,48}"),
-        elem: PyRe::plain(r"#(\d{1,6})"),
-        asks_secret: PyRe::new(
+        id: Pattern::plain(r"[A-Za-z0-9_-]{1,24}"),
+        hex: Pattern::plain(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})"),
+        icon: Pattern::plain(r"[a-z0-9.]{1,48}"),
+        elem: Pattern::plain(r"#(\d{1,6})"),
+        asks_secret: Pattern::new(
             concat!(
                 r"\b(?:enter|type|give|send|share|tell|provide|paste|input|write|re-?enter|confirm|submit|say|read out|",
                 r"what(?:'s| is))\b[^.\n]{0,30}?\b(?:password|passcode|passphrase|pin|",
@@ -172,21 +171,21 @@ fn res() -> &'static Res {
                 ..Flags::default()
             },
         ),
-        md_link: PyRe::plain(r"\[([^\]\n]*)\]\(([^)\n]*)\)"),
-        autolink: PyRe::plain(r"<([a-zA-Z][a-zA-Z0-9+.-]*:[^>\s]*)>"),
+        md_link: Pattern::plain(r"\[([^\]\n]*)\]\(([^)\n]*)\)"),
+        autolink: Pattern::plain(r"<([a-zA-Z][a-zA-Z0-9+.-]*:[^>\s]*)>"),
     })
 }
 
 /// Text that asks the user for a password or code: never drawn.
 pub fn asks_for_secret(text: &str) -> bool {
-    res().asks_secret.is_search(text)
+    res().asks_secret.is_in(text)
 }
 
 /// Markdown links and autolinks become their plain text.
 pub fn strip_links(text: &str) -> String {
     let r = res();
-    let s = r.md_link.sub(text, 0, |c| group(c, 1).to_string());
-    r.autolink.sub(&s, 0, |c| group(c, 1).to_string())
+    let s = r.md_link.replace(text, |c| group(c, 1).to_string());
+    r.autolink.replace(&s, |c| group(c, 1).to_string())
 }
 
 /// Split on spaces and commas outside quotes. A quote that never closes is an error.
@@ -277,8 +276,8 @@ fn options(verb: &str, opts: &[String]) -> Result<Map<String, Value>, String> {
         let key = lower(key);
         if o.starts_with('@') || key == "id" && eq {
             let name = o.strip_prefix('@').unwrap_or(value);
-            if !r.id.is_full(name) {
-                return Err(format!("bad id {}: 1-24 letters, digits, - or _", repr(o)));
+            if !r.id.is_whole(name) {
+                return Err(format!("bad id {}: 1-24 letters, digits, - or _", text::quoted(o)));
             }
             out.insert("id".into(), json!(name));
         } else if key == "keep" && !eq {
@@ -289,29 +288,32 @@ fn options(verb: &str, opts: &[String]) -> Result<Map<String, Value>, String> {
             let c = if eq { value.to_string() } else { key.clone() };
             if COLORS.contains(&lower(&c).as_str()) {
                 out.insert("color".into(), json!(lower(&c)));
-            } else if r.hex.is_full(&c) {
+            } else if r.hex.is_whole(&c) {
                 if c.len() == 9 && i64::from_str_radix(&c[7..], 16).unwrap_or(0) < MIN_ALPHA {
                     return Err(format!(
                         "color {} is nearly invisible: alpha at least {MIN_ALPHA:02x}",
-                        repr(&c)
+                        text::quoted(&c)
                     ));
                 }
                 out.insert("color".into(), json!(lower(&c)));
             } else {
                 return Err(format!(
                     "unknown color {}: use a name ({}...) or #RRGGBB",
-                    repr(&c),
+                    text::quoted(&c),
                     COLORS[..6].join(", ")
                 ));
             }
         } else if key == "icon" && eq && ICONS.contains(&verb) {
-            if !r.icon.is_full(value) {
-                return Err(format!("bad icon {}: an SF Symbol name like star.fill", repr(value)));
+            if !r.icon.is_whole(value) {
+                return Err(format!(
+                    "bad icon {}: an SF Symbol name like star.fill",
+                    text::quoted(value)
+                ));
             }
             if REFUSED_ICONS.contains(&value) {
                 return Err(format!(
                     "icon {} is not allowed: a drawing never wears the system's marks",
-                    repr(value)
+                    text::quoted(value)
                 ));
             }
             out.insert("icon".into(), json!(value));
@@ -338,7 +340,7 @@ fn options(verb: &str, opts: &[String]) -> Result<Map<String, Value>, String> {
                 }
             }
         } else {
-            return Err(format!("unknown {verb} option {}", repr(o)));
+            return Err(format!("unknown {verb} option {}", text::quoted(o)));
         }
     }
     Ok(out)
@@ -380,7 +382,7 @@ pub fn parse(
     let first = toks.first().cloned().unwrap_or_default();
     let mut starts = !first.is_empty()
         && (number(&first).is_some()
-            || r.elem.is_full(&first)
+            || r.elem.is_whole(&first)
             || quoted(&first)
             || (verb == "erase" && first.starts_with('@')));
     if verb == "answer" && !toks.is_empty() && !starts && !prose_ok {
@@ -406,7 +408,7 @@ pub fn parse(
         a.insert("n".into(), json!(k));
         i = 1;
     }
-    if let Some(m) = toks.get(i).and_then(|t| r.elem.fullmatch(t)) {
+    if let Some(m) = toks.get(i).and_then(|t| r.elem.whole(t)) {
         if !ELEMENT_SHAPES.contains(&verb) {
             return bad(format!("{verb} takes coordinates, not #N"));
         }

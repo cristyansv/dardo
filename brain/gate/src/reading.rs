@@ -1,14 +1,25 @@
 //! How a word check reads the text an app shows: as a person sees it, not as
 //! it is spelled.
 
+use std::sync::LazyLock;
+
 use freefall_text::unicode::{casefold, nfkc};
+use regex::Regex;
+
+use crate::linear::{EXACT, compile};
+
+/// What an app (or a page) can put inside a word unseen: zero-width spaces and
+/// joiners, soft hyphens, fillers and the other format marks. The inside of a
+/// class.
+pub(crate) const INVISIBLE: &str = "\u{ad}\u{34f}\u{61c}\u{115f}\u{1160}\u{17b4}\u{17b5}\u{180b}-\u{180f}\
+    \u{200b}-\u{200f}\u{202a}-\u{202e}\u{2060}-\u{206f}\u{3164}\u{fe00}-\u{fe0f}\u{feff}\u{ffa0}";
 
 /// Compatibility forms folded (fullwidth Ｓｅｎｄ, math 𝐒𝐞𝐧𝐝 and ligatures become
 /// Send; accents are joined to their letters), case folded (Paßwort becomes
 /// passwort) and invisible characters dropped.
 pub(crate) fn normalize(text: &str) -> String {
-    let visible: String = nfkc(text).chars().filter(|&c| !is_invisible(c)).collect();
-    casefold(&visible)
+    static UNSEEN: LazyLock<Regex> = LazyLock::new(|| compile(&format!("[{INVISIBLE}]"), EXACT));
+    casefold(&UNSEEN.replace_all(&nfkc(text), ""))
 }
 
 /// Whether `found` holds for a normalized text in any reading: itself, `bare`
@@ -19,15 +30,6 @@ pub(crate) fn normalize(text: &str) -> String {
 pub(crate) fn in_any_reading(text: &str, bare: &str, found: impl Fn(&str) -> bool) -> bool {
     let either = |t: &str| found(t) || (!t.is_ascii() && found(&as_latin(t)));
     either(text) || (bare != text && either(bare))
-}
-
-/// What an app (or a page) can put inside a word unseen: zero-width spaces and
-/// joiners, soft hyphens, fillers and the other format marks.
-fn is_invisible(c: char) -> bool {
-    matches!(c,
-        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
-        | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
-        | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}')
 }
 
 fn as_latin(text: &str) -> String {
@@ -75,7 +77,7 @@ mod tests {
     use crate::testing::words;
 
     #[test]
-    fn a_text_reads_in_the_same_four_ways_as_in_python() {
+    fn a_text_reads_in_the_four_recorded_ways() {
         let fixture = words();
         let rows = fixture["readings"].as_array().unwrap();
         assert!(rows.len() >= 500);
@@ -88,7 +90,7 @@ mod tests {
     }
 
     #[test]
-    fn no_character_hides_or_imitates_a_letter_that_python_sees_through() {
+    fn only_the_recorded_characters_are_unseen_or_taken_for_another() {
         let fixture = words();
         let unseen = fixture["unseen"].as_str().unwrap();
         let char_of = |text: &str| text.chars().next().unwrap();

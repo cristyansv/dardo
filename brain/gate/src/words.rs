@@ -36,7 +36,7 @@ fn any_of(whole: &[&str], anywhere: &[&str], flags: Flags) -> Regex {
 /// A word for an action that sends, deletes, pays or signs in. Read without
 /// accents and lookalike letters too (SUBMİT, Cyrillic Ѕ). An underscore is a
 /// space: `send_button` may be the only name an icon button has.
-pub fn risky(text: &str) -> bool {
+pub(crate) fn risky(text: &str) -> bool {
     let text = normalize(text).replace('_', " ");
     let bare = without_marks(&without_paid(&text));
     in_any_reading(&text, &bare, |t| RISKY.is_match(t))
@@ -77,7 +77,7 @@ pub fn imperative(text: &str) -> bool {
 }
 
 /// A field name, or a text, about credentials, payment, identity or recovery.
-pub fn sensitive(text: &str) -> bool {
+pub(crate) fn sensitive(text: &str) -> bool {
     let text = normalize(text);
     in_any_reading(&text, &without_marks(&text), |t| SENSITIVE.is_match(t))
 }
@@ -97,7 +97,7 @@ mod tests {
     use crate::testing::words as fixture;
 
     #[test]
-    fn the_tables_hold_pythons_words() {
+    fn no_table_loses_a_word() {
         let fixture = fixture();
         for (name, words) in [
             ("RISKY", tables::RISKY),
@@ -115,7 +115,7 @@ mod tests {
     }
 
     #[test]
-    fn every_letter_of_the_words_ignores_case_as_in_python() {
+    fn a_letter_matches_the_recorded_ones_when_case_is_ignored() {
         let fixture = fixture();
         let folds = fixture["folds"].as_object().unwrap();
         assert!(folds.len() > 200);
@@ -128,7 +128,7 @@ mod tests {
     }
 
     #[test]
-    fn every_text_means_the_same_as_in_python() {
+    fn every_text_means_what_is_recorded() {
         let fixture = fixture();
         let texts = fixture["texts"].as_array().unwrap();
         assert!(texts.len() > 15_000);

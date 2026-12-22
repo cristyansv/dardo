@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 use std::future::ready;
 
-use freefall_gate::rules::{CHORD_MODIFIERS, FOCUS_KEYS, MODIFIER_KEYS};
+use freefall_gate::keys::{CHORD_MODIFIERS, FOCUS_KEYS, MODIFIER_KEYS};
 use freefall_gate::{Landing, is_text_input, leaves_field_at};
 use freefall_kernel::Platform;
 use freefall_lines::Command;

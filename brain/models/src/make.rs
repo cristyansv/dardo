@@ -5,7 +5,7 @@ use std::rc::Rc;
 use freefall_http::Http;
 use freefall_kernel::config::{ConfigError, split_spec};
 use freefall_kernel::{Config, Model};
-use freefall_text::text::repr;
+use freefall_text::text::quoted;
 
 use crate::anthropic::Anthropic;
 use crate::claude_code::ClaudeCodeModel;
@@ -47,11 +47,11 @@ pub fn make(spec: &str, config: &Config, http: &Http) -> Result<Rc<dyn Model>, C
         let known = VENDORS.join(", ");
         return Err(ConfigError::new(format!(
             "unknown provider vendor {}; known: {known}",
-            repr(vendor)
+            quoted(vendor)
         )));
     }
     if model.is_empty() && !matches!(vendor, "fake" | "chatgpt" | "codex" | "claude-code") {
-        let why = format!("provider spec {} needs a model, e.g. {vendor}:<model>", repr(spec));
+        let why = format!("provider spec {} needs a model, e.g. {vendor}:<model>", quoted(spec));
         return Err(ConfigError::new(why));
     }
     let service = |name: &str| Ok::<_, ConfigError>((config.api_key(name), config.base_url(name)?));

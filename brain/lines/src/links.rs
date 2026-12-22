@@ -7,8 +7,7 @@
 
 use std::sync::OnceLock;
 
-use freefall_text::pattern::Flags;
-use freefall_text::re::PyRe;
+use freefall_text::pattern::Pattern;
 use freefall_text::text::{is_printable, is_space, lower, nfkc_has_url_delimiter, strip};
 
 pub const REFUSED: &str = "open_scheme_refused: use an HTTP or HTTPS link or a mailto draft";
@@ -108,9 +107,9 @@ fn hex(b: &u8) -> Option<u8> {
     (*b as char).to_digit(16).map(|d| d as u8)
 }
 
-fn mailto_path() -> &'static PyRe {
-    static R: OnceLock<PyRe> = OnceLock::new();
-    R.get_or_init(|| PyRe::new(r"[^@/:,;?&%]+@[\w.-]+", Flags::default()))
+fn mailto_path() -> &'static Pattern {
+    static R: OnceLock<Pattern> = OnceLock::new();
+    R.get_or_init(|| Pattern::plain(r"[^@/:,;?&%]+@[\w.-]+"))
 }
 
 /// `urlsplit(name)` and link_error's checks of its parts: false where
@@ -148,7 +147,7 @@ fn url_ok(name: &str, colon: usize, scheme: &str) -> bool {
     }
     if scheme == "mailto" {
         // Only ordinary draft fields, never mail-client options.
-        if name[7..].starts_with("//") || name.contains('#') || !mailto_path().is_full(url) {
+        if name[7..].starts_with("//") || name.contains('#') || !mailto_path().is_whole(url) {
             return false;
         }
         let bad_field = |f: &str| {

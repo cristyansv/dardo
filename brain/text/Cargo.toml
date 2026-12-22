@@ -1,6 +1,6 @@
 [package]
 name = "freefall-text"
-description = "How Python str and re read characters, for the Rust brain: generated character tables and a pattern translator for fancy-regex"
+description = "One reading of letters, digits, spaces and case for everything that decides, from fixed Unicode tables"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

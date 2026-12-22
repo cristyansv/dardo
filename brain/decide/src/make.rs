@@ -6,7 +6,7 @@ use freefall_http::Http;
 use freefall_kernel::config::{ConfigError, split_spec};
 use freefall_kernel::egress::NEMOTRON_DEFAULT_URL;
 use freefall_kernel::{Config, Decider, Model};
-use freefall_text::text::repr;
+use freefall_text::text::quoted;
 
 use crate::fake::Fake;
 use crate::gemini::{self, Gemini};
@@ -81,7 +81,7 @@ pub fn make(
         }
         _ => {
             let known = KINDS.join(", ");
-            let why = format!("unknown decider {}; known: {known}", repr(&kind));
+            let why = format!("unknown decider {}; known: {known}", quoted(&kind));
             return Err(ConfigError::new(why));
         }
     })

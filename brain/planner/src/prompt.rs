@@ -5,8 +5,7 @@ use std::sync::LazyLock;
 
 use freefall_kernel::model::Space;
 use freefall_kernel::{Frame, Platform, language};
-use freefall_text::pattern::Flags;
-use freefall_text::re::PyRe;
+use freefall_text::pattern::{Flags, Pattern};
 use freefall_text::text::squash;
 
 use crate::settings::Settings;
@@ -212,8 +211,8 @@ fn app_notes_lines(notes: &AppNotes) -> Vec<String> {
 
 /// What could pass for prompt structure in a note: code fences, chat-template
 /// tokens and role tags, heading or quote markers, separator runs.
-static MARKERS: LazyLock<PyRe> = LazyLock::new(|| {
-    PyRe::new(
+static MARKERS: LazyLock<Pattern> = LazyLock::new(|| {
+    Pattern::new(
         r"`{3,}|~{3,}|<\|[^|<>]*\|>|</?\s*(?:system|user|assistant|developer|instructions?|tool)\b[^>]*>|\[/?INST\]|<<\s*/?\s*SYS\s*>>|^[#>\s]+|[-=_*]{3,}",
         Flags {
             ignore_case: true,
@@ -226,7 +225,7 @@ static MARKERS: LazyLock<PyRe> = LazyLock::new(|| {
 fn plain_note(text: &str) -> String {
     let mut out = squash(text);
     loop {
-        let cleaned = squash(&MARKERS.sub(&out, 0, |_| " ".into()));
+        let cleaned = squash(&MARKERS.replace(&out, |_| " ".into()));
         if cleaned == out {
             return out;
         }
