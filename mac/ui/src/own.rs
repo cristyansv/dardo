@@ -1,6 +1,6 @@
 //! What only the windows know, and what the user has just asked them for.
 
-use dardo_app::{Settings, Shortcut, View, Wish};
+use dardo_app::{Settings, Shortcut, TalkKey, View, Wish};
 use dardo_voice::{Input, login_item};
 
 use crate::clock::Clock;
@@ -39,7 +39,7 @@ pub struct Own {
     /// And it wanted to know where the icon is.
     pub was_sought: bool,
     /// What the app knows of the talk keys.
-    pub talk_keys: Option<Result<Shortcut, String>>,
+    pub talk_keys: Option<Result<TalkKey, String>>,
 
     /// For whoever holds the windows, in this order.
     pub todo: Vec<Todo>,
@@ -125,7 +125,7 @@ impl Own {
 
     /// The app says elsewhere too which they are, or why they do not work.
     pub fn look_at_the_talk_keys(&mut self, settings: &Settings) {
-        let keys = settings.talk_shortcut(&self.keyboard.changes);
+        let keys = settings.talk_key();
         let keys = self.keyboard.trouble(&keys).map_or(Ok(keys), Err);
         if self.talk_keys.as_ref() != Some(&keys) {
             self.talk_keys = Some(keys.clone());
@@ -143,7 +143,7 @@ impl Own {
             return self.record(false);
         }
         let others = [Key::Open, Key::Stop];
-        let others = others.map(|other| other.shortcut(settings, &self.keyboard));
+        let others = others.map(|other| other.shortcut(settings));
         let others: Vec<_> = others.into_iter().flatten().collect();
         self.refusal = keys.refusal(&others);
         if self.refusal.is_none() {
@@ -265,9 +265,9 @@ mod tests {
         let settings = Settings::default();
         own.look_at_the_talk_keys(&settings);
         own.look_at_the_talk_keys(&settings);
-        assert!(matches!(&own.wishes()[..], [Wish::TalkKeys(Ok(keys))] if *keys == Shortcut::talk()));
-        own.keyboard.taken = vec![Shortcut::talk()];
+        assert!(matches!(own.wishes()[..], [Wish::TalkKeys(Ok(TalkKey::ControlTwice))]));
+        own.keyboard.dictates = true;
         own.look_at_the_talk_keys(&settings);
-        assert!(matches!(&own.wishes()[..], [Wish::TalkKeys(Err(why))] if why.starts_with("Another app uses ⌃Space")));
+        assert!(matches!(&own.wishes()[..], [Wish::TalkKeys(Err(why))] if why.starts_with("macOS starts")));
     }
 }

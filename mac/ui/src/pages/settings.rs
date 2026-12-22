@@ -1,6 +1,6 @@
 //! The settings: all there is to set, on one page.
 
-use dardo_app::{Settings, Update, View};
+use dardo_app::{Settings, TalkKey, Update, View};
 use dardo_stage::TextSize;
 use dardo_stage::brand::NAME;
 use dardo_voice::login_item::State;
@@ -56,23 +56,47 @@ fn at_login(Login { state, trouble }: &Login) -> Vec<Row> {
     let is_waiting = *state == State::NeedsApproval;
     let approve = is_waiting.then(|| "Approve it in System Settings > General > Login Items".to_owned());
     let wrong = trouble.as_deref().map(capital).or(approve);
-    with_what_is_wrong(line("Open at login").with(opens), wrong)
+    with_a_note(line("Open at login").with(opens), wrong)
 }
 
 fn talk_key(settings: &Settings, own: &Own) -> Vec<Row> {
-    let row = line("Talk key");
+    let row = line("Mute and unmute");
     if own.is_recording {
         let cancel = button("Cancel", |own| own.record(false));
-        return with_what_is_wrong(row.noted("Press the keys").with(cancel), own.refusal.clone());
+        return with_a_note(row.noted("Press the keys").with(cancel), own.refusal.clone());
     }
-    let now = settings.talk_shortcut(&own.keyboard.changes);
-    let change = button("Change", |own| own.record(true)).named(format!("Change the talk key, now {}", now.words()));
-    with_what_is_wrong(row.noted(now.to_string()).with(change), own.keyboard.trouble(&now))
+    let now = settings.talk_key();
+    let mut keys = vec![TalkKey::ControlTwice, now.clone()];
+    keys.dedup();
+    let keys = keys.into_iter().map(|key| (key.words(), Some(key)));
+    let keys = keys.chain([("Other keys…".to_owned(), None)]);
+    let keys = keys.map(|(words, key)| (key, words)).collect();
+    let note = own.keyboard.trouble(&now).unwrap_or_else(|| how_to_mute(&now));
+    let keys = choice(keys, &Some(now), |key, own| match key.clone() {
+        Some(TalkKey::ControlTwice) => own.change(|settings| settings.talk = None),
+        Some(TalkKey::Keys(keys)) => own.change(|settings| settings.talk = Some(keys)),
+        None => own.record(true),
+    });
+    with_a_note(row.with(keys), Some(note))
 }
 
-fn with_what_is_wrong(row: Row, why: Option<String>) -> Vec<Row> {
-    let why = why.map(|why| label(why).wrapped().close());
-    [Some(row), why].into_iter().flatten().collect()
+/// Nobody would guess the last of it.
+fn how_to_mute(key: &TalkKey) -> String {
+    match key {
+        TalkKey::ControlTwice => {
+            "Press Control twice to mute, and twice again to unmute. To say one thing while muted, \
+                                  keep it down the second time."
+                .into()
+        }
+        TalkKey::Keys(keys) => {
+            format!("Press {keys} to mute, and once more to unmute. To say one thing while muted, hold them down.")
+        }
+    }
+}
+
+fn with_a_note(row: Row, note: Option<String>) -> Vec<Row> {
+    let note = note.map(|note| label(note).wrapped().close());
+    [Some(row), note].into_iter().flatten().collect()
 }
 
 fn microphone(settings: &Settings, own: &Own) -> Row {
@@ -113,7 +137,8 @@ mod tests {
     use super::*;
     use crate::testing::samples::{ready, release, with_news};
 
-    const CHANGE: &str = "Change the talk key, now Control and Space";
+    const MUTE: &str = "Mute and unmute";
+    const OTHERS: &str = "Other keys…";
 
     fn with(settings: Settings) -> View {
         View {
@@ -137,8 +162,8 @@ mod tests {
             [
                 "Settings",
                 "Open at login",
-                "Talk key",
-                "⌃Space",
+                MUTE,
+                &how_to_mute(&TalkKey::ControlTwice),
                 "Microphone",
                 "My words",
                 "Text size of answers",
@@ -279,33 +304,48 @@ mod tests {
     #[test]
     fn the_next_keys_they_press_are_the_ones_to_talk() {
         let mut own = Own::default();
-        shown(&own).press(CHANGE, &mut own);
+        assert_eq!(
+            shown(&own).options(MUTE),
+            (vec!["Control twice", OTHERS], Some("Control twice"))
+        );
+        shown(&own).choose(MUTE, OTHERS, &mut own);
         assert!(shown(&own).words().contains(&"Press the keys"));
         own.pressed(keys("option+cmd+k"), &Settings::default());
         let settings = own.changed(&Settings::default());
         assert_eq!(settings.talk, Some(keys("option+cmd+k")));
-        assert!(page(&with(settings), &own).words().contains(&"⌥⌘K"));
         // Nobody asked for these.
         own.pressed(keys("option+cmd+j"), &Settings::default());
         assert!(own.todo.is_empty());
+
+        let page = page(&with(settings.clone()), &own);
+        let theirs = "Option, Command and K";
+        assert_eq!(
+            page.options(MUTE),
+            (vec!["Control twice", theirs, OTHERS], Some(theirs))
+        );
+        assert!(page.words().iter().any(|words| words.starts_with("Press ⌥⌘K to mute")));
+        page.choose(MUTE, theirs, &mut own);
+        assert_eq!(own.changed(&settings).talk, settings.talk);
+        page.choose(MUTE, "Control twice", &mut own);
+        assert_eq!(own.changed(&settings).talk, None);
     }
 
     #[test]
     fn esc_or_cancel_leaves_them_as_they_were() {
         let mut own = Own::default();
-        shown(&own).press(CHANGE, &mut own);
+        shown(&own).choose(MUTE, OTHERS, &mut own);
         own.pressed(keys("escape"), &Settings::default());
-        assert!(shown(&own).has(CHANGE));
-        shown(&own).press(CHANGE, &mut own);
+        assert!(shown(&own).has(MUTE));
+        shown(&own).choose(MUTE, OTHERS, &mut own);
         shown(&own).press("Cancel", &mut own);
-        assert!(shown(&own).has(CHANGE));
+        assert!(shown(&own).has(MUTE));
         assert!(own.todo.is_empty());
     }
 
     #[test]
     fn keys_they_cannot_have_are_refused_and_it_waits_for_others() {
         let mut own = Own::default();
-        shown(&own).press(CHANGE, &mut own);
+        shown(&own).choose(MUTE, OTHERS, &mut own);
         for (refused, why) in [
             ("cmd+space", "Spotlight"),
             ("shift+cmd+space", "already a Dardo shortcut"),
@@ -322,11 +362,15 @@ mod tests {
     #[test]
     fn it_says_when_another_app_has_them() {
         let mut own = Own::default();
-        own.keyboard.taken = vec![Shortcut::talk()];
-        assert!(
-            shown(&own)
-                .words()
-                .contains(&"Another app uses ⌃Space. Pick another shortcut.")
+        let theirs = keys("option+cmd+k");
+        own.keyboard.taken = vec![theirs.clone()];
+        let page = page(
+            &with(Settings {
+                talk: Some(theirs),
+                ..Settings::default()
+            }),
+            &own,
         );
+        assert!(page.words().contains(&"Another app uses ⌥⌘K. Pick other keys."));
     }
 }

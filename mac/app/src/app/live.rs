@@ -128,14 +128,34 @@ enum Need {
 impl App {
     /// The switch, which stays as they leave it.
     pub(super) fn go_live(&mut self, on: bool) {
+        let opens = match &self.talk_keys {
+            Ok(keys) => format!("Press {keys} to unmute."),
+            Err(_) => "The menu of Dardo turns Live on again.".into(),
+        };
+        self.switched_by_esc = None;
+        self.switch(on, &opens);
+    }
+
+    /// In a terminal Esc twice is an everyday gesture. So it mutes only who
+    /// talks, as on a phone call, and unmutes only what it muted.
+    pub(super) fn does_esc_switch(&self) -> bool {
+        match (self.view.settings.live, self.switched_by_esc) {
+            (true, at) => self.live.is_talked_to() || at.is_some_and(|at| at.elapsed() <= RECENT),
+            (false, at) => at.is_some(),
+        }
+    }
+
+    pub(super) fn switch_with_esc(&mut self) {
+        self.switched_by_esc = Some(Instant::now());
+        self.switch(!self.view.settings.live, "Press Esc twice to unmute.");
+    }
+
+    /// `opens`: what they do to be heard again.
+    fn switch(&mut self, on: bool, opens: &str) {
         self.change(move |settings| settings.live = on);
         self.greets = on;
         if !on {
-            let muted = match &self.talk_keys {
-                Ok(keys) => format!("Muted. Tap {keys} to unmute."),
-                Err(_) => "Muted. The menu of Dardo turns Live on again.".into(),
-            };
-            return self.show.stage.say(&muted, now());
+            return self.show.stage.say(&format!("Muted. {opens}"), now());
         }
         if !self.can_begin(true) {
             return;

@@ -3,7 +3,7 @@
 use dardo_system::Point;
 
 use crate::settings::Settings;
-use crate::shortcut::Shortcut;
+use crate::shortcut::TalkKey;
 
 pub enum Wish {
     /// Something they typed.
@@ -34,8 +34,8 @@ pub enum Wish {
     /// All that is kept of them: the tasks, what it remembers, and what it was
     /// told to know in one app only.
     Forget,
-    /// The keys to talk on this Mac, or why they do not work.
-    TalkKeys(Result<Shortcut, String>),
+    /// What they talk with on this Mac, or why it does not work.
+    TalkKeys(Result<TalkKey, String>),
     /// Where its icon is, to [`View::seeks_icon`](crate::View::seeks_icon).
     /// `None`: the menu bar has no room for it.
     Icon(Option<Point>),

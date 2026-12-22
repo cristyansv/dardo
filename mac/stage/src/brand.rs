@@ -24,8 +24,6 @@ pub const FILL: [u32; 2] = [0x3D5BFF, 0x7C54FF];
 pub const ACCENT: Pair = [0x3D5BFF, 0x8EA2FF];
 /// It waits for the user.
 pub const AMBER: Pair = [0xC27400, 0xFFC15C];
-/// All is well.
-pub const GREEN: Pair = [0x0C8F62, 0x4ADE9F];
 pub const RED: Pair = [0xD92D5B, 0xFF6B8E];
 /// What the agent answers, to be told from what the user says.
 pub const ANSWER: Pair = [0x0A2D9E, 0xA9E1FF];
@@ -111,9 +109,8 @@ mod tests {
                 (PALE_INK, 6.0),
                 (ACCENT, 4.5),
                 (RED, 4.5),
-                // No words have these.
+                // No words have it.
                 (AMBER, 3.0),
-                (GREEN, 3.0),
             ] {
                 assert!(on(pair) >= least, "{:06X}: {}", pair[look], on(pair));
             }

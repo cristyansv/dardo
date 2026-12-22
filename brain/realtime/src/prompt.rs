@@ -33,7 +33,7 @@ Tools:
   To fill a field: click @"the field", then type "text", then press enter if it should submit.
   scroll @"target" down shows what comes next in the page or the list where the target is, and up what came before. A number is how many times as much as can be seen of it now: down 0.5, down 3. bottom and top go to its end and its beginning.
   scroll @"Installation", with nothing after it, brings the heading or the text with these words to the top, however far from what can be seen it is. scroll next section and scroll previous section go to the heading after or before what is at the top.
-  In most apps press control+tab goes to the next tab, and press control+shift+tab to the one before. wait 3000 gives the user three seconds to look.
+  In most apps press control+tab goes to the next tab, and press control+shift+tab to the one before. When the user wants time to look at something, wait 3000 gives them three seconds.
 - find(target): check whether an element exists and where; returns a ref like t1.
 - check(question): yes/no question about the current screen, answered by a fast verifier. Use it to confirm an outcome instead of guessing.
 - say(text): show a short message on screen (for things the user must read).

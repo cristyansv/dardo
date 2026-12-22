@@ -113,15 +113,16 @@ Just talk. It listens from the start, your words become text on your Mac, and it
 begins a moment after you stop. What needs no thinking happens at once: "scroll
 down", "next tab", "type I'll be late and send it", "take a screenshot".
 
-- **Live**, in the menu bar, is that listening. Say "mute" or "deja de
-  escuchar", or tap **⌃Space**, and nobody listens until you tap it again. While
-  it is muted, hold the keys, say what you want, and let go. Where macOS switches
-  the keyboard with ⌃Space, it is **⌃⇧Space**.
-- **Background**, below it, is for working in your apps without your mouse. Some
-  apps ignore clicks while they are behind. Without it, it uses your mouse and
-  keyboard, and stops when you touch them.
+- **Live**, in the menu bar, is that listening. Press **Control twice** to mute it,
+  and twice again to unmute it. "Mute" and "deja de escuchar" mute it too. To say
+  one thing while it is muted, keep Control down the second time.
+- **Background**, below it, is for working behind your windows while you go on with
+  your mouse and keyboard. Some apps ignore clicks while they are behind. Without
+  it, it uses your mouse and keyboard, and stops when you touch them. The two
+  switches have nothing to do with each other: you can have both.
 - "**Stop**", or **Esc twice**, stops everything. When nothing runs and you are
-  talking, as on a phone call, Esc twice mutes the microphone.
+  talking, as on a phone call, Esc twice mutes the microphone, and Esc twice again
+  unmutes it.
 
 <p align="center">
   <picture>
@@ -161,7 +162,7 @@ how you are signed in. Check that the terms of your plan allow it.
   your Mac does.
 - Your voice stays on your Mac, unless you pick a service to hear you.
 - There are no statistics and no reports.
-- The app keeps itself up to date. Every ten minutes, and when you open its menu or
+- The app keeps itself up to date. Every two minutes, and when you open its menu or
   its settings, it asks GitHub for its latest release, with nothing about you or
   your Mac in the question, and takes it only with the signature of the one you
   have. `updates = false` in `~/.config/dardo/config.toml` turns that off.

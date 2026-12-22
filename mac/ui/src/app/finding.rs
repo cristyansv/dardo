@@ -39,7 +39,7 @@ impl App {
         let mut own = self.own.borrow_mut();
         match need {
             Need::Permissions => own.wish(Wish::SeePermissions),
-            Need::Keyboard => own.keyboard.changes = self.host.keyboard(),
+            Need::Keyboard => own.keyboard.dictates = self.host.dictates(),
             Need::Microphones => own.microphones = self.host.microphones(),
             Need::Login => self.later(self.host.login(), |own, login| own.login = login),
             Need::Version => own.wish(Wish::SeeVersion),

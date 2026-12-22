@@ -17,11 +17,10 @@ use crate::show::{self, now};
 
 /// So long nobody did anything, and it did nothing for them. It is short: who
 /// talks to it all day never leaves a long one.
-const QUIET: Duration = Duration::from_secs(10);
+const QUIET: Duration = Duration::from_secs(5);
+/// A window that nobody touched for so long was left open.
+const LEFT_OPEN: Duration = Duration::from_secs(60);
 const LOOKS: Duration = Duration::from_secs(1);
-/// No menu bar is higher, in points. The box that opens from the icon has the
-/// same level as that, and is much higher.
-const MENU_BAR: f64 = 50.0;
 
 impl Event {
     /// Somebody did something, or it did something for them. That there is talk
@@ -42,9 +41,16 @@ impl Event {
 impl App {
     /// An older version was here a moment ago.
     pub(super) fn say_if_updated(&mut self) {
-        if let Some(version) = self.ports.updates.arrived() {
-            self.show.stage.say(&format!("Updated to {version}"), now());
-        }
+        let Some(version) = self.ports.updates.arrived() else {
+            return;
+        };
+        let settings = &self.view.settings;
+        // It comes back as they left it, and they may have forgotten how.
+        let muted = match settings.live {
+            true => String::new(),
+            false => format!(". Still muted: press {} to unmute", settings.talk_key()),
+        };
+        self.show.stage.say(&format!("🎉 Updated to {version}{muted}"), now());
     }
 
     /// Looks for newer versions for as long as the user wants that.
@@ -89,15 +95,16 @@ impl App {
             || self.live.is_in_talk()
             || self.show.stage.is_read(now())
             || errands.any(|errand| self.errands.is_under_way(errand));
-        !is_busy && self.stirred.elapsed() >= QUIET && !self.has_open_windows()
+        let quiet = if self.has_open_windows() { LEFT_OPEN } else { QUIET };
+        !is_busy && self.stirred.elapsed() >= quiet
     }
 
     /// Also what the agent drew is in one. The icon and the companion are
-    /// always there.
+    /// always there, and whoever opens the box of the icon reads in it that a
+    /// newer version comes.
     fn has_open_windows(&self) -> bool {
-        let is_icon = |window: &Window| window.is_icon() && window.area.h <= MENU_BAR;
         let is_open = |window: &Window| {
-            i64::from(window.pid) == i64::from(process::id()) && window.layer != COMPANION && !is_icon(window)
+            i64::from(window.pid) == i64::from(process::id()) && window.layer != COMPANION && !window.is_icon()
         };
         self.ports.mac.desk().windows().iter().any(is_open)
     }

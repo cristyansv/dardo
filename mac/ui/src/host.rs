@@ -32,8 +32,8 @@ pub trait Host {
     /// Opens a page of the web in their browser.
     fn browse(&self, page: &str);
 
-    /// What macOS changes the language of the keyboard with.
-    fn keyboard(&self) -> Vec<Shortcut>;
+    /// Whether macOS itself begins to dictate with Control twice.
+    fn dictates(&self) -> bool;
     /// From now on these are ours in every app, and no others. The answer is
     /// those that another app has.
     fn grab(&self, keys: &[(Key, Shortcut)], told: Told) -> Vec<Shortcut>;

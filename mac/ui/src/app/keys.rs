@@ -20,7 +20,7 @@ impl App {
     pub(super) fn grab(&self) {
         let settings = self.view.borrow().settings.clone();
         let mut own = self.own.borrow_mut();
-        let wanted = shortcuts::wanted(&settings, &own.keyboard, own.is_recording);
+        let wanted = shortcuts::wanted(&settings, own.is_recording);
         if *self.ours.borrow() != wanted {
             let taken = self.host.grab(&wanted, self.told());
             // While they choose others, nothing is known to be better.

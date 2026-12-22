@@ -261,10 +261,10 @@ pub fn the_app_hears_that_there_is_no_icon(mtm: MainThreadMarker) {
 pub fn the_next_keys_are_the_new_shortcut(mtm: MainThreadMarker) {
     let mut stage = Stage::new(samples::ready(), mtm);
     let ours = stage.mac.ours.borrow().clone();
-    assert_eq!(ours, [(Key::Talk, Shortcut::talk()), (Key::Open, Shortcut::open())]);
+    assert_eq!(ours, [(Key::Open, Shortcut::open())]);
     stage.hot_key(Key::Open);
     stage.press(SETTINGS);
-    stage.press("Change the talk key, now Control and Space");
+    stage.choose("Mute and unmute", "Other keys…");
     assert_eq!(*stage.mac.ours.borrow(), [], "they can press the old ones too");
 
     let modifiers = NSEventModifierFlags::Option | NSEventModifierFlags::Command;
@@ -289,30 +289,32 @@ pub fn it_does_not_go_on_listening_when_the_keys_they_hold_change(mtm: MainThrea
         talks.collect()
     };
     stage.hot_key(Key::Talk);
-    let another = |settings: &mut Settings| settings.stop = Some(Shortcut::talk_elsewhere());
+    let another = |settings: &mut Settings| settings.stop = "option+cmd+k".parse().ok();
     stage.app.hear(with(samples::ready(), another));
     assert_eq!(talks(stage.wishes()), [true, false]);
     stage.app.hear(samples::ready());
     assert!(talks(stage.wishes()).is_empty(), "once is enough");
 }
 
-pub fn the_talk_keys_are_others_where_those_change_the_keyboard(mtm: MainThreadMarker) {
+pub fn the_app_hears_that_macos_dictates_with_the_same_keys(mtm: MainThreadMarker) {
     let mac = Mac {
-        changes: vec![Shortcut::talk()],
-        ..Mac::default()
-    };
-    let stage = Stage::on(mac, samples::ready(), mtm);
-    assert_eq!(stage.mac.ours.borrow()[0], (Key::Talk, Shortcut::talk_elsewhere()));
-}
-
-pub fn the_app_hears_that_somebody_else_has_our_keys(mtm: MainThreadMarker) {
-    let mac = Mac {
-        taken: vec![Shortcut::talk()],
+        dictates: true,
         ..Mac::default()
     };
     let mut stage = Stage::on(mac, samples::ready(), mtm);
     assert!(matches!(&stage.wishes()[..], [Wish::TalkKeys(Err(_))]));
-    stage.app.hear(samples::working());
+}
+
+pub fn the_app_hears_that_somebody_else_has_our_keys(mtm: MainThreadMarker) {
+    let theirs = || "option+cmd+k".parse::<Shortcut>().expect("a shortcut");
+    let talk = |settings: &mut Settings| settings.talk = Some(theirs());
+    let mac = Mac {
+        taken: vec![theirs()],
+        ..Mac::default()
+    };
+    let mut stage = Stage::on(mac, with(samples::ready(), talk), mtm);
+    assert!(matches!(&stage.wishes()[..], [Wish::TalkKeys(Err(_))]));
+    stage.app.hear(with(samples::working(), talk));
     assert!(stage.wishes().is_empty(), "it knows");
 }
 

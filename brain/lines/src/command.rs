@@ -195,10 +195,6 @@ impl Command {
         self.effect() == Effect::Acts
     }
 
-    pub fn only_shows(&self) -> bool {
-        self.effect() == Effect::Shows
-    }
-
     /// It changes what is drawn over the screen.
     pub fn draws(&self) -> bool {
         matches!(self.verb, Verb::Draw(_) | Verb::Erase(_) | Verb::Clear)

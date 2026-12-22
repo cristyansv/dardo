@@ -38,7 +38,7 @@ use crate::notice::Notice;
 use crate::open::{self, Open};
 use crate::ports::{Places, Ports};
 use crate::settings::Settings;
-use crate::shortcut::Shortcut;
+use crate::shortcut::TalkKey;
 use crate::show::{self, Show, now};
 use crate::tasks::Tasks;
 use crate::view::{Fix, Problem, Rehearsal, View};
@@ -98,13 +98,15 @@ struct App {
     live: Live,
     /// They turned it on, and do not know yet whether it hears them.
     greets: bool,
+    /// Since Esc twice muted it, or unmuted it, nothing else has.
+    switched_by_esc: Option<Instant>,
     /// Why Live does not go on. It is tried again.
     setback: Option<Notice>,
     patience: Patience,
     /// What they said last with the talk keys.
     said: Vec<i16>,
     /// Which they are, or why they do not work.
-    talk_keys: Result<Shortcut, String>,
+    talk_keys: Result<TalkKey, String>,
     /// Whether anything went on at the last two Esc.
     escaped: [bool; 2],
     home: Home,
@@ -207,10 +209,11 @@ impl App {
             asked: None,
             live: Live::default(),
             greets: false,
+            switched_by_esc: None,
             setback: None,
             patience: Patience::default(),
             said: vec![],
-            talk_keys: Ok(Shortcut::talk()),
+            talk_keys: Ok(TalkKey::ControlTwice),
             escaped: [false; 2],
             home: Home::default(),
             check: None,

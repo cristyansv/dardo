@@ -1,5 +1,4 @@
-//! A key with modifiers that works in every app, and which ones the user can
-//! have.
+//! What the user presses in any app, and which keys they can have for it.
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -42,9 +41,18 @@ pub struct Shortcut {
     pub modifiers: BTreeSet<Modifier>,
 }
 
+/// It mutes and unmutes, and held while muted it is there to say one thing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TalkKey {
+    ControlTwice,
+    Keys(Shortcut),
+}
+
 /// What macOS and nearly every app do with them.
-const TAKEN: [(&str, &str); 35] = [
+const TAKEN: [(&str, &str); 37] = [
     ("cmd+space", "Spotlight"),
+    ("control+space", "switching the keyboard"),
+    ("control+option+space", "switching the keyboard"),
     ("option+cmd+space", "Finder search"),
     ("control+cmd+space", "Emoji & Symbols"),
     ("cmd+tab", "the app switcher"),
@@ -82,16 +90,6 @@ const TAKEN: [(&str, &str); 35] = [
 ];
 
 impl Shortcut {
-    /// Hold it to talk.
-    pub fn talk() -> Shortcut {
-        Shortcut::of("control+space")
-    }
-
-    /// To talk where macOS changes the keyboard with the other one.
-    pub fn talk_elsewhere() -> Shortcut {
-        Shortcut::of("control+shift+space")
-    }
-
     /// Opens the box to write in, from any app.
     pub fn open() -> Shortcut {
         Shortcut::of("shift+cmd+space")
@@ -154,6 +152,25 @@ impl Shortcut {
                 Some(code) => format!("Key {code}"),
                 None => key[..1].to_uppercase() + &key[1..],
             },
+        }
+    }
+}
+
+impl TalkKey {
+    /// Without signs, as in [`Shortcut::words`].
+    pub fn words(&self) -> String {
+        match self {
+            TalkKey::ControlTwice => self.to_string(),
+            TalkKey::Keys(keys) => keys.words(),
+        }
+    }
+}
+
+impl fmt::Display for TalkKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TalkKey::ControlTwice => f.write_str("Control twice"),
+            TalkKey::Keys(keys) => keys.fmt(f),
         }
     }
 }
@@ -229,12 +246,18 @@ mod tests {
             let json = serde_json::to_string(&shortcut).unwrap();
             assert_eq!(serde_json::from_str::<Shortcut>(&json).unwrap(), shortcut);
         }
-        let talk = Shortcut {
+        let open = Shortcut {
             code: 49,
-            modifiers: [Modifier::Control].into(),
+            modifiers: [Modifier::Command, Modifier::Shift].into(),
         };
-        assert_eq!(Shortcut::talk(), talk);
-        assert_eq!(serde_json::to_string(&talk).unwrap(), "\"control+space\"");
+        assert_eq!(Shortcut::open(), open);
+        assert_eq!(serde_json::to_string(&open).unwrap(), "\"shift+cmd+space\"");
+        let keys = TalkKey::Keys(open);
+        assert_eq!(
+            (&*keys.to_string(), &*keys.words()),
+            ("⇧⌘Space", "Shift, Command and Space")
+        );
+        assert_eq!(TalkKey::ControlTwice.words(), "Control twice");
         for bad in ["cmd+shift", "a+b", "", "cmd+nothing"] {
             assert!(bad.parse::<Shortcut>().is_err(), "{bad}");
         }
@@ -242,17 +265,17 @@ mod tests {
 
     #[test]
     fn what_something_else_needs_is_refused() {
-        let why = |text: &str| Shortcut::of(text).refusal(&[Shortcut::talk()]).expect(text);
+        let why = |text: &str| Shortcut::of(text).refusal(&[Shortcut::open()]).expect(text);
         for (text, what) in TAKEN {
             assert!(why(text).ends_with(&format!("is used by macOS for {what}.")), "{text}");
         }
         assert_eq!(why("cmd+space"), "⌘Space is used by macOS for Spotlight.");
         assert!(why("control+escape").contains("Esc twice"));
         assert!(why("k").contains("normal typing") && why("shift+k").contains("normal typing"));
-        assert!(why("control+space").contains("already a Dardo shortcut"));
+        assert!(why("shift+cmd+space").contains("already a Dardo shortcut"));
         for fine in ["f13", "option+cmd+k", "control+option+cmd+.", "control+shift+space"] {
-            assert_eq!(Shortcut::of(fine).refusal(&[Shortcut::talk()]), None);
+            assert_eq!(Shortcut::of(fine).refusal(&[Shortcut::open()]), None);
         }
-        assert_eq!(Shortcut::open().refusal(&[Shortcut::talk_elsewhere()]), None);
+        assert_eq!(Shortcut::open().refusal(&[]), None);
     }
 }

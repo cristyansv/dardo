@@ -94,7 +94,7 @@ drag X1 Y1 X2 Y2
 type "text"
 press enter
 press COMMAND+a{open_line}
-wait 3000
+show 3000
 circle X Y 30
 arrow X1 Y1 X2 Y2
 label X Y "text"
@@ -105,7 +105,7 @@ unlearn "word"{more}
 - X Y are pixels of the attached screenshot: point at the middle of what you see there. For something that is not in it, such as what an earlier command brings, write @"its words" in place of X Y: the words that are on it ("Search field", "second result"). Dardo waits until it is there and locates it. The screen may be in another language than the user speaks: write the words in the language of the screen, and also in the user's when you have not seen it yet, as in @"Search|Buscar".{open}
 - To fill a field: click it, then type, then press enter if it should submit. A code that they ask you to put in goes in with what confirms it: type it, then press enter or click its button.
 - In most apps press control+tab goes to the next tab, and press control+shift+tab to the one before.
-- wait 3000 gives the user three seconds to look at what is there. To show them three tabs for three seconds each: wait 3000, press control+tab, wait 3000, press control+tab, wait 3000. Never write it for what a command brings: Dardo waits for that by itself.
+- show 3000 gives the user three seconds to look at what is there, when they want that. To show them three tabs for three seconds each: show 3000, press control+tab, show 3000, press control+tab, show 3000. What a command brings needs no time from you: Dardo waits for it by itself.
 - scroll X Y down shows what comes next in the page or the list at X Y, and scroll X Y up what came before. A number is how many times as much as can be seen of it now (scroll X Y down 0.5, scroll X Y down 3), and two are pixels to the right and down (scroll X Y 0 300). scroll X Y bottom and scroll X Y top go to its end and its beginning.{parts}
 - circle, arrow and label show where on the screen something is and never act; clear takes them away, and with them the cards and bubbles of Dardo itself. Never click on those: when the user wants them gone, write clear.
 - learn is for a word or a name that the user wants you to know from now on ("apréndete Supabase", "add Siobhan to my words"), and unlearn for one that they want out of their words. Write it as it is written: the screen may show it, and what they said may be spelled wrong. Then tell them how you wrote it.{more_about}
@@ -125,6 +125,7 @@ mod tests {
     use dardo_lines::Grammar;
 
     use super::*;
+    use crate::command::Command;
 
     #[test]
     fn names_the_computer_and_its_command_key() {
@@ -189,12 +190,13 @@ mod tests {
     #[test]
     fn a_look_at_every_tab_is_written_as_commands() {
         let text = instructions(Platform::Macos, Reaches::AsRequest);
-        assert!(text.contains("\nwait 3000\n"));
-        for line in ["wait 3000", "press control+tab", "press control+shift+tab"] {
+        assert!(text.contains("\nshow 3000\n"));
+        for line in ["show 3000", "press control+tab", "press control+shift+tab"] {
             assert!(text.contains(line), "{line}");
-            let read = Grammar::default().read(line);
-            assert!(matches!(read, Some(Ok(_))), "{line}: {read:?}");
+            assert!(matches!(Command::read(line), Some(Ok(_))), "{line}");
         }
+        // Models write it for what loads, and the user waits for nothing.
+        assert!(!text.contains("wait 3000"));
     }
 
     #[test]

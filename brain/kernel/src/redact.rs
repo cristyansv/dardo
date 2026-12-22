@@ -234,57 +234,6 @@ fn looks_base64(run: &str) -> bool {
     switches as f64 >= 0.3 * compact.len() as f64
 }
 
-static URL: LazyLock<Pattern> = LazyLock::new(|| Pattern::plain(r#"\b[A-Za-z][A-Za-z0-9+.\-]*://[^\s'"<>]+"#));
-
-/// One line that is safe to show and log: scrubbed first, so a key is never
-/// left half visible at the limit, and every URL cut to its scheme and host,
-/// so a path or query that carries a key never shows.
-pub fn error_line(text: &str, limit: usize) -> String {
-    let short = URL.replace(&redact(text), |c| url_origin(group(c, 0)));
-    text::prefix(&text::squash(&short), limit).to_owned()
-}
-
-fn url_origin(whole: &str) -> String {
-    let end = url_end(whole);
-    let (url, tail) = whole.split_at(end);
-    let tail = if tail.contains("://") {
-        URL.replace(tail, |c| url_origin(group(c, 0)))
-    } else {
-        tail.to_owned()
-    };
-    let origin = Url::parse(url).ok().and_then(|u| {
-        let host = u.host_str().filter(|h| !h.is_empty())?;
-        let port = u.port().map(|p| format!(":{p}")).unwrap_or_default();
-        let more = !u.path().trim_matches('/').is_empty() || u.query().is_some() || u.fragment().is_some();
-        Some(format!("{}://{host}{port}{}", u.scheme(), if more { "/…" } else { "" }))
-    });
-    origin.unwrap_or_else(|| "[url]".into()) + &tail
-}
-
-/// Where a URL inside a sentence ends: at a ")" that closes a parenthesis
-/// opened before it, at a "(" it never closes or that follows the host, and
-/// before the sentence's own punctuation.
-fn url_end(url: &str) -> usize {
-    let host = url.find("://").map_or(0, |i| i + 3);
-    let host_end = url[host..].find(['/', '?', '#']).map_or(url.len(), |i| host + i);
-    let mut end = url[host..host_end].find(['(', ')']).map_or(url.len(), |i| host + i);
-    let mut open = vec![];
-    for (i, c) in url[..end].char_indices() {
-        match c {
-            '(' => open.push(i),
-            ')' if open.pop().is_none() => {
-                end = i;
-                break;
-            }
-            _ => {}
-        }
-    }
-    if let Some(&first) = open.first() {
-        end = end.min(first);
-    }
-    url[..end].trim_end_matches(['.', ',', ';', ':', '!', '?']).len()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -361,19 +310,5 @@ mod tests {
         ] {
             assert_eq!(redact_provider_text(kept), kept);
         }
-    }
-
-    #[test]
-    fn cuts_urls_to_their_host() {
-        for (text, clean) in [
-            ("see https://h.example:8443/v1/x?a=b.", "see https://h.example:8443/…."),
-            ("(see https://h.example/x)", "(see https://h.example/…)"),
-            ("https://h.example(retry 2)", "https://h.example(retry 2)"),
-            ("at https://h.example/", "at https://h.example"),
-            ("two\n lines", "two lines"),
-        ] {
-            assert_eq!(error_line(text, 300), clean, "{text}");
-        }
-        assert_eq!(error_line("abcdef", 3), "abc");
     }
 }

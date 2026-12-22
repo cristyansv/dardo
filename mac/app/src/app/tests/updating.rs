@@ -12,7 +12,7 @@ use crate::claude::Missing;
 const SCREEN: Rect = Rect::new(0.0, 0.0, 400.0, 200.0);
 
 /// So many seconds nobody wanted anything of it.
-const QUIET: u32 = 10;
+const QUIET: u32 = 5;
 
 /// A session is open, a newer version is here, and nobody did anything for a
 /// moment. The app hears of that version with the next [`tick`].
@@ -94,12 +94,18 @@ fn open(world: &World, layer: i64, height: f64) {
 
 #[tokio::test(flavor = "local", start_paused = true)]
 async fn it_says_once_that_it_is_a_newer_version() {
-    let mut world = World::new();
-    world.updates.arrived.set(Version::read("1.2.3"));
-    world.start();
-    settle().await;
-    assert_eq!(world.scene().bubble.as_deref(), Some("Updated to 1.2.3"));
-    assert_eq!(world.updates.arrived.get(), None);
+    for (live, says) in [
+        (true, "🎉 Updated to 1.2.3"),
+        (false, "🎉 Updated to 1.2.3. Still muted: press Control twice to unmute"),
+    ] {
+        let mut world = World::new();
+        world.settings.live = live;
+        world.updates.arrived.set(Version::read("1.2.3"));
+        world.start();
+        settle().await;
+        assert_eq!(world.scene().bubble.as_deref(), Some(says));
+        assert_eq!(world.updates.arrived.get(), None);
+    }
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
@@ -315,18 +321,22 @@ async fn what_happens_by_itself_does_not_keep_it_waiting() {
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
-async fn it_waits_while_a_window_of_its_own_is_open() {
-    for (what, layer, height) in [
-        ("the settings", 0, 200.0),
-        ("the box of the icon", 25, 200.0),
-        ("a menu", 101, 30.0),
-        ("a drawing", 998, 200.0),
-        ("an answer", 999, 200.0),
+async fn it_waits_a_minute_while_a_window_of_its_own_is_open() {
+    for (what, layer) in [
+        ("the settings", 0),
+        ("a menu", 101),
+        ("a drawing", 998),
+        ("an answer", 999),
     ] {
         let world = quiet().await;
-        open(&world, layer, height);
+        open(&world, layer, 200.0);
         assert_eq!(tick(&world).await, 0, "{what}");
+        assert_eq!(after(&world, 59 - QUIET).await, 0, "{what}");
+        assert_eq!(after(&world, 1).await, 1, "{what} was left open");
     }
+    let world = quiet().await;
+    open(&world, 25, 200.0);
+    assert_eq!(tick(&world).await, 1, "the box of the icon says that it comes");
     let world = quiet().await;
     world.mac.desk.open_window(8, EDITOR, SCREEN);
     open(&world, 25, 30.0);

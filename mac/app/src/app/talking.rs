@@ -36,6 +36,12 @@ impl App {
         self.wants.pressed = (!self.asks(false)).then(Instant::now);
     }
 
+    /// They went on to press something else with it.
+    pub(super) fn meant_another_key(&mut self) {
+        self.wants.pressed = None;
+        self.talk(false);
+    }
+
     /// The talk keys are the switch of Live too.
     fn tapped(&mut self) {
         if std::mem::take(&mut self.wants.talks) {
