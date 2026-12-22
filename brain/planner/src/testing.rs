@@ -32,6 +32,9 @@ use crate::tasks::Tasks;
 pub const WIDTH: u32 = 1000;
 pub const HEIGHT: u32 = 800;
 
+/// From the brain to the client and back.
+pub const LINE_TAKES: Duration = Duration::from_millis(5);
+
 /// A frame nobody looks into.
 pub fn frame_at(seq: u64, t: f64) -> Frame {
     let mut frame = Frame::new(format!("frame {seq}").into_bytes(), WIDTH, HEIGHT, t);
@@ -121,7 +124,7 @@ impl Hands for FakeHands {
         self.called(if line.ax_only { "try" } else { "run" }, &line.cmd.to_string());
         let fails = self.fails.borrow_mut().pop_front().flatten();
         Box::pin(async move {
-            sleep(Duration::from_millis(5)).await;
+            sleep(LINE_TAKES).await;
             if let Some(why) = fails {
                 return Err(why.to_owned());
             }
