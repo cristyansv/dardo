@@ -2,6 +2,7 @@
 //! that they do nothing, and `codesign` signs them for nobody.
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering::Relaxed;
@@ -16,6 +17,7 @@ use futures_util::future::{LocalBoxFuture, poll_fn};
 use futures_util::stream::LocalBoxStream;
 use futures_util::{FutureExt, StreamExt};
 use tempfile::TempDir;
+use url::Url;
 
 pub const OURS: &str = "org.example.tiny";
 const REPOSITORY: &str = "/manurueda/dardo";
@@ -33,6 +35,10 @@ pub struct TestMac {
     knows_nobody: AtomicBool,
     /// How many times it read a whole app.
     pub verified: AtomicUsize,
+    /// What opens when this program is gone.
+    pub opens: Mutex<Vec<PathBuf>>,
+    pub cannot_open: AtomicBool,
+    pub shown: Mutex<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -54,15 +60,19 @@ impl TestMac {
         self.time.lock().unwrap().slept += time;
     }
 
-    /// The version it tells of within that time. What it does meanwhile takes
+    /// What it tells within that time, in words. What it does meanwhile takes
     /// no time.
-    pub async fn told(&self, news: &mut LocalBoxStream<'static, News>, within: Duration) -> Option<String> {
+    pub async fn told(&self, news: &mut LocalBoxStream<'static, News>, within: Duration) -> String {
         self.time.lock().unwrap().left = within;
         let news = poll_fn(|cx| match news.poll_next_unpin(cx) {
             Poll::Pending if self.time.lock().unwrap().is_over => Poll::Ready(None),
             news => news,
         });
-        news.await.map(|news| news.release().version.to_string())
+        match news.await {
+            None => "nothing".into(),
+            Some(News::Ready(release)) => format!("{} is ready", release.version),
+            Some(News::ByHand(release)) => format!("get {}", release.version),
+        }
     }
 }
 
@@ -89,6 +99,18 @@ impl Mac for TestMac {
     fn verify(&self, app: &Path, signer: &Signer) -> Result<(), String> {
         self.verified.fetch_add(1, Relaxed);
         ThisMac.verify(app, signer)
+    }
+
+    fn open_later(&self, app: &Path, _note: &Path) -> io::Result<()> {
+        if self.cannot_open.load(Relaxed) {
+            return Err(io::Error::other("no shell"));
+        }
+        self.opens.lock().unwrap().push(app.into());
+        Ok(())
+    }
+
+    fn show(&self, page: &Url) {
+        self.shown.lock().unwrap().push(page.to_string());
     }
 }
 
@@ -198,9 +220,14 @@ impl World {
     }
 
     pub fn updater(&self, server: &StubServer) -> Updater {
+        self.updater_of("1.0.0", server)
+    }
+
+    /// Of an app with that version.
+    pub fn updater_of(&self, version: &str, server: &StubServer) -> Updater {
         Updater::with(Setting {
             app: self.app(),
-            ours: Version::read("1.0.0").unwrap(),
+            ours: Version::read(version).unwrap(),
             folder: self.folder(),
             releases: Releases::of(&server.url(REPOSITORY)),
             mac: self.mac.clone(),

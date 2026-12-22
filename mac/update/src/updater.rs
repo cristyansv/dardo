@@ -1,26 +1,31 @@
-//! All of it together: looks, gets what is newer, and checks it.
+//! All of it together: looks, gets what is newer, checks it, and puts it in
+//! the place of this app.
 
 use std::cell::RefCell;
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use async_stream::stream;
 use freefall_kernel::job::off_thread;
-use futures_util::StreamExt;
+use futures_util::future::LocalBoxFuture;
 use futures_util::stream::LocalBoxStream;
+use futures_util::{FutureExt, StreamExt};
+use tokio::task::spawn_blocking;
 
+use crate::change::{Change, Kept};
 use crate::folder::Folder;
 use crate::github::{Failed, GitHub};
-use crate::package::{facts, fits, macos, only_app, unpack};
+use crate::package::{Check, unpack};
+use crate::place::is_free;
 use crate::release::{Release, Releases};
 use crate::rhythm::{Rhythm, TICK};
 use crate::signer::Signer;
 use crate::this_mac::{Mac, ThisMac};
 use crate::version::Version;
-use crate::{News, Updates};
+use crate::{Arrived, News, Updates};
 
 /// The real one.
 pub struct Updater(Rc<Parts>);
@@ -90,6 +95,29 @@ impl Updates for Updater {
         };
         news.boxed_local()
     }
+
+    fn arrived(&self) -> Option<Arrived> {
+        let Parts { folder, ours, .. } = &*self.0;
+        let note = folder.take(*ours);
+        folder.tidy();
+        Some(Arrived {
+            version: *ours,
+            live: note?.live,
+        })
+    }
+
+    fn install(&self, live: bool) -> LocalBoxFuture<'static, bool> {
+        let parts = self.0.clone();
+        async move { parts.install(live).await }.boxed_local()
+    }
+
+    fn show_page(&self) {
+        let page = self.0.found.borrow().as_ref().map(|news| news.release().page.clone());
+        let mac = self.0.mac.clone();
+        if let Some(page) = page {
+            spawn_blocking(move || mac.show(&page));
+        }
+    }
 }
 
 impl Parts {
@@ -111,6 +139,10 @@ impl Parts {
         // The one that was found may have been taken back.
         self.found.take();
         let Some(release) = newer else { return };
+        if self.folder.make().is_err() || !is_free(&self.app, self.folder.path()) {
+            self.found.replace(Some(News::ByHand(release)));
+            return;
+        }
         match self.have(&github, &release, signer).await {
             Ok(()) => {
                 self.found.replace(Some(News::Ready(release)));
@@ -124,11 +156,7 @@ impl Parts {
 
     /// It waits in its folder after that, and is right.
     async fn have(&self, github: &GitHub, release: &Release, signer: &Signer) -> Result<(), Failed> {
-        let check = Check {
-            version: release.version,
-            signer: signer.clone(),
-            mac: self.mac.clone(),
-        };
+        let check = self.check(release, signer.clone());
         let folder = self.folder.clone();
         let (next, this) = (folder.next(), check.clone());
         if off_thread(move || this.find(&next).is_ok()).await {
@@ -147,28 +175,37 @@ impl Parts {
         })
         .await
     }
+
+    fn check(&self, release: &Release, signer: Signer) -> Check {
+        Check {
+            version: release.version,
+            signer,
+            mac: self.mac.clone(),
+        }
+    }
+
+    async fn install(&self, live: bool) -> bool {
+        let Some(News::Ready(release)) = self.found.take() else {
+            return false;
+        };
+        let Some(signer) = self.signer().await else {
+            return false;
+        };
+        let change = Change {
+            app: self.app.clone(),
+            folder: self.folder.clone(),
+            check: self.check(&release, signer),
+            mac: self.mac.clone(),
+            live,
+        };
+        let done = off_thread(move || change.make()).await;
+        if done == Err(Kept::NotOurs) {
+            self.found.replace(Some(News::ByHand(release)));
+        }
+        done.is_ok()
+    }
 }
 
 fn for_now(_: io::Error) -> Failed {
     Failed::ForNow
-}
-
-/// What a newer version has to be.
-#[derive(Clone)]
-pub(crate) struct Check {
-    version: Version,
-    signer: Signer,
-    mac: Arc<dyn Mac>,
-}
-
-impl Check {
-    /// The app in that folder, if it is the right one. An error is what is
-    /// wrong with it. It takes a moment: every byte of it is read.
-    pub(crate) fn find(&self, folder: &Path) -> Result<PathBuf, String> {
-        let app = only_app(folder)?;
-        self.mac.verify(&app, &self.signer)?;
-        // What it says of itself is worth something now.
-        fits(&facts(&app)?, self.version, &macos()?)?;
-        Ok(app)
-    }
 }

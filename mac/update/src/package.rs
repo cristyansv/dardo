@@ -4,16 +4,39 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 
+use crate::signer::Signer;
+use crate::this_mac::Mac;
 use crate::tool::run;
 use crate::version::Version;
 
+/// What a newer version has to be.
+#[derive(Clone)]
+pub struct Check {
+    pub version: Version,
+    /// Of the app that runs.
+    pub signer: Signer,
+    pub mac: Arc<dyn Mac>,
+}
+
+impl Check {
+    /// The app in that folder, if it is the right one. An error is what is
+    /// wrong with it. It takes a moment: every byte of it is read.
+    pub fn find(&self, folder: &Path) -> Result<PathBuf, String> {
+        let app = only_app(folder)?;
+        self.mac.verify(&app, &self.signer)?;
+        // What it says of itself is worth something now.
+        fits(&facts(&app)?, self.version, &macos()?)?;
+        Ok(app)
+    }
+}
+
 /// What an app says of itself. Its signature covers that too.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Facts {
-    pub version: String,
+struct Facts {
+    version: String,
     /// The oldest macOS it runs on, such as "14.0".
-    pub needs: String,
+    needs: String,
 }
 
 /// `ditto` leaves no file outside of that folder, whatever is in the zip.
@@ -22,7 +45,7 @@ pub fn unpack(zip: &Path, into: &Path) -> Result<(), String> {
 }
 
 /// The one thing in a folder, if it is an app.
-pub fn only_app(folder: &Path) -> Result<PathBuf, String> {
+fn only_app(folder: &Path) -> Result<PathBuf, String> {
     let there: Vec<_> = fs::read_dir(folder)
         .and_then(Iterator::collect)
         .map_err(|why| why.to_string())?;
@@ -37,7 +60,7 @@ fn is_app(folder: &Path) -> bool {
     folder.extension().is_some_and(|end| end == "app")
 }
 
-pub fn facts(app: &Path) -> Result<Facts, String> {
+fn facts(app: &Path) -> Result<Facts, String> {
     let list = app.join("Contents/Info.plist");
     let says = |key| {
         let mut plutil = Command::new("/usr/bin/plutil");
@@ -50,12 +73,12 @@ pub fn facts(app: &Path) -> Result<Facts, String> {
 }
 
 /// Of this Mac, such as "27.0".
-pub fn macos() -> Result<String, String> {
+fn macos() -> Result<String, String> {
     run(Command::new("/usr/bin/sw_vers").arg("-productVersion"))
 }
 
 /// Whether it is the version it came as, and runs on this macOS.
-pub fn fits(facts: &Facts, wanted: Version, macos: &str) -> Result<(), String> {
+fn fits(facts: &Facts, wanted: Version, macos: &str) -> Result<(), String> {
     let Facts { version, needs } = facts;
     if *version != wanted.to_string() {
         return Err(format!("it came as {wanted} and is {version}"));

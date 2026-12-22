@@ -1,17 +1,23 @@
 //! What it needs of the Mac.
 
+use std::io;
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, SystemTime};
 
+use freefall_system::Reopen;
 use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
 use tokio::time::sleep;
+use url::Url;
 
 use crate::signer::Signer;
+use crate::start::start;
 use crate::tool::run;
 
 const CODESIGN: &str = "/usr/bin/codesign";
+/// How long a version may take to start. A Mac can have a lot to do.
+const PATIENCE: Duration = Duration::from_secs(120);
 
 pub trait Mac: Send + Sync {
     /// Says how long it was, on a clock that goes on while the Mac sleeps.
@@ -23,6 +29,13 @@ pub trait Mac: Send + Sync {
     /// Whether all of the app is as that signer left it. An error is what is
     /// wrong.
     fn verify(&self, app: &Path, signer: &Signer) -> Result<(), String>;
+
+    /// Once this program is gone. `note`: what was left for it. The old one
+    /// comes back if it does not start.
+    fn open_later(&self, app: &Path, note: &Path) -> io::Result<()>;
+
+    /// A page in the browser of the user.
+    fn show(&self, page: &Url);
 }
 
 pub struct ThisMac;
@@ -49,5 +62,13 @@ impl Mac for ThisMac {
             .args(["--verify", "--deep", "--strict", &wanted])
             .arg(app))
         .map(drop)
+    }
+
+    fn open_later(&self, app: &Path, note: &Path) -> io::Result<()> {
+        start(&Reopen::default(), app, note, PATIENCE)
+    }
+
+    fn show(&self, page: &Url) {
+        let _ = run(Command::new("/usr/bin/open").arg(page.as_str()));
     }
 }

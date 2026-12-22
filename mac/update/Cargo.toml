@@ -14,9 +14,11 @@ testing = []
 [target.'cfg(target_os = "macos")'.dependencies]
 freefall-http.workspace = true
 freefall-kernel.workspace = true
+freefall-system.workspace = true
 async-stream.workspace = true
 futures-util.workspace = true
 reqwest.workspace = true
+rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
@@ -25,5 +27,11 @@ url.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 freefall-http = { workspace = true, features = ["testing"] }
+freefall-system = { workspace = true, features = ["testing"] }
 freefall-update = { path = ".", features = ["testing"] }
-tokio = { workspace = true, features = ["macros", "test-util"] }
+objc2.workspace = true
+tokio = { workspace = true, features = ["macros"] }
+
+[[test]]
+name = "mac"
+harness = false
