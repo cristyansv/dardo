@@ -1,7 +1,8 @@
 //! Tasks whose words say what to do: "scroll down", "next tab", "open
-//! example.com". No model plans them. Their line goes past the safety gate
-//! like any other.
+//! example.com", "type hello". No model plans them. Their lines go past the
+//! safety gate like any other.
 
+use freefall_gate::takes_text;
 use freefall_instant::{Intent, Situation, did_not_run, pixel_at, recognize};
 use freefall_planner::{Ended, How};
 use freefall_protocol::Mode;
@@ -17,6 +18,7 @@ pub struct Instant {
     intent: Intent,
     /// Where the user pointed when they said it.
     pointer: Option<Point>,
+    overheard: bool,
 }
 
 impl Instant {
@@ -35,6 +37,7 @@ impl Instant {
             title: title.into(),
             intent,
             pointer,
+            overheard,
         })
     }
 
@@ -42,8 +45,9 @@ impl Instant {
         self.intent.is_harmless()
     }
 
-    /// Its line, for the screen as it is now. The error is for the user.
-    pub async fn line(&self, place: &Workplace) -> Result<String, String> {
+    /// Its lines, for the screen as it is now. `None`: a text is dictated, and
+    /// a model has to find where it goes. The error is for the user.
+    pub async fn lines(&self, place: &Workplace) -> Result<Option<Vec<String>>, String> {
         if place.terms.mode() == Mode::Guide {
             return Err(did_not_run(&self.title, "guide_mode"));
         }
@@ -58,8 +62,26 @@ impl Instant {
                 false => "No screen yet: Freefall needs Screen Recording to act.".into(),
             });
         };
+        if matches!(self.intent, Intent::Type(_)) && !self.goes_into_a_text(place).await {
+            return Ok(None);
+        }
         let pointer = self.pointer.as_ref().and_then(|point| pixel_at(point, &frame));
-        self.intent.line(&frame, pointer).map_err(|e| e.to_string())
+        self.intent.lines(&frame, pointer).map(Some).map_err(|e| e.to_string())
+    }
+
+    /// Whether what is typed now lands in a text. When the app cannot tell,
+    /// whoever turned to Freefall to say it knows where the caret is.
+    async fn goes_into_a_text(&self, place: &Workplace) -> bool {
+        let field = match place.terms.can("ax.focus") {
+            true => place.client.focused(place.clock).await,
+            false => None,
+        };
+        field.map_or(!self.overheard, |field| takes_text(&field))
+    }
+
+    /// No model could look for the place of the text.
+    pub fn has_no_place(&self) -> String {
+        did_not_run(&self.title, "click where the text goes, and say it again")
     }
 
     /// Nobody has an app or a folder of that name, so nothing happened and
@@ -69,14 +91,21 @@ impl Instant {
         self.intent.may_miss() && ended.as_ref().is_ok_and(|lines| lines.last().is_some_and(is_unknown))
     }
 
-    /// The line that ran, and how. The error is for the user.
+    /// The lines that ran, and how. The error is for the user.
     pub fn result(&self, ended: Result<Vec<Ended>, String>) -> Result<String, String> {
-        let line = ended.and_then(|mut lines| lines.pop().ok_or("stopped".into()));
-        let line = line.map_err(|why| did_not_run(&self.title, &why))?;
-        match &line.how {
-            How::Ran | How::WouldAsk => Ok(line.to_string()),
-            How::Denied(_) => Err(did_not_run(&self.title, "blocked by the safety gate")),
-            How::Skipped(why) | How::Failed(why) => Err(did_not_run(&self.title, why)),
+        let lines = ended.and_then(|lines| match lines.is_empty() {
+            true => Err("stopped".into()),
+            false => Ok(lines),
+        });
+        let lines = lines.map_err(|why| did_not_run(&self.title, &why))?;
+        let refused = lines.iter().find_map(|line| match &line.how {
+            How::Ran | How::WouldAsk => None,
+            How::Denied(_) => Some("blocked by the safety gate"),
+            How::Skipped(why) | How::Failed(why) => Some(why),
+        });
+        match refused {
+            Some(why) => Err(did_not_run(&self.title, why)),
+            None => Ok(lines.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")),
         }
     }
 }
@@ -93,7 +122,7 @@ mod tests {
 
     use super::*;
     use crate::session::planning::{How as Way, Wanted};
-    use crate::session::testing::World;
+    use crate::session::testing::{World, judged_by_words, named};
 
     /// A session whose model must not be asked: it has no key.
     fn world(asked: Value) -> World {
@@ -236,6 +265,62 @@ mod tests {
             assert_eq!(world.app.values("error", "code"), [CODE]);
             let asked = [at_once.turns(), planner.turns()];
             assert_eq!(asked, if is_kept_running { [1, 0] } else { [0, 1] });
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_text_goes_where_the_caret_is_and_else_a_model_finds_its_place() {
+        let can_tell = json!({"mode": "drive", "capabilities": ["ax.focus"]});
+        let cannot = json!({"mode": "drive"});
+        let typed = &["type \"llego tarde\""][..];
+        let placed = &["click 10 20", "type \"llego tarde\"", "done \"typed\""][..];
+        for (asked, focused, lines) in [
+            (&can_tell, Some("AXTextArea"), typed),
+            (&can_tell, Some("AXButton"), placed),
+            // Nobody knows. The user turned to Freefall to say it.
+            (&can_tell, None, typed),
+            (&cannot, Some("AXButton"), typed),
+        ] {
+            let by_a_model = ScriptedModel::new(["click 10 20\ntype \"llego tarde\"\ndone \"typed\"\n"]);
+            let world = World::with(asked.clone(), by_a_model, judged_by_words());
+            world.app.focused.replace(focused.map(|role| named(role, "Note")));
+            say(&world, "Escribe llego tarde.").await;
+            assert_eq!(world.app.lines(), lines, "{focused:?}");
+            assert_eq!(world.app.values("task.updated", "state"), ["active", "done"]);
+        }
+        // Without a model nobody can look for it.
+        let world = world(can_tell);
+        world.app.focused.replace(Some(named("AXButton", "Send")));
+        say(&world, "Escribe llego tarde.").await;
+        assert!(world.app.lines().is_empty());
+        assert!(
+            world.app.values("error", "message")[0]
+                .ends_with("did not run: click where the text goes, and say it again")
+        );
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_text_is_sent_only_when_it_is_there() {
+        for (fails, lines, note) in [
+            (
+                None,
+                &["type \"llego tarde\"", "press return"][..],
+                "instant: type \"llego tarde\" on \"Message\" (ok), press return on \"Message\" (ok)",
+            ),
+            (
+                Some("app_not_ready"),
+                &["type \"llego tarde\""],
+                "“Escribe llego tarde y envíalo.” did not run: app_not_ready",
+            ),
+        ] {
+            let asked = json!({"mode": "drive", "capabilities": ["ax.focus"]});
+            let world = World::with(asked, ScriptedModel::new([""; 0]), judged_by_words());
+            world.app.focused.replace(Some(named("AXTextArea", "Message")));
+            world.app.says_yes.set(true);
+            world.app.fails.borrow_mut().extend(fails);
+            say(&world, "Escribe llego tarde y envíalo.").await;
+            assert_eq!(world.app.lines(), lines);
+            assert_eq!(last_note(&world), note);
         }
     }
 

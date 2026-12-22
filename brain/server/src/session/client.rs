@@ -7,10 +7,12 @@ use std::time::Duration;
 
 use freefall_gate::Keyboard;
 use freefall_instant::Last;
+use freefall_kernel::SessionClock;
 use freefall_lines::Element;
 use freefall_planner::LineId;
 use freefall_protocol::brain::{AxResult, CommandResult, CommandResults, ConfirmReply};
 use freefall_protocol::{AxPlace, AxQuery, Commands, ConfirmRequest, Label, WireCommand, ev};
+use tokio::time::sleep;
 
 use super::reported::{Reported, name};
 use super::waiting::Waiting;
@@ -131,8 +133,11 @@ impl Client {
         self.list(query, TELLS_WITHIN).await?.pop()
     }
 
-    /// What has the keys, of an app that can `ax.focus`.
-    pub async fn focused(&self) -> Option<Element> {
+    /// What has the keys once they are where the last line put them, of an app
+    /// that can `ax.focus`.
+    pub async fn focused(&self, clock: SessionClock) -> Option<Element> {
+        let settles_in = self.settles.get() - clock.now();
+        sleep(Duration::from_secs_f64(settles_in.max(0.0))).await;
         let query = AxQuery {
             focus: Some(true),
             ..AxQuery::default()
@@ -155,7 +160,6 @@ impl Client {
 
 #[cfg(test)]
 mod tests {
-    use freefall_kernel::SessionClock;
     use futures_util::FutureExt;
     use futures_util::future::join;
     use serde_json::{Value, json};

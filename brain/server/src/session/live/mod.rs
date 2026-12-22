@@ -196,7 +196,7 @@ mod tests {
     use super::*;
     use crate::session::asked::MAX_WORDS;
     use crate::session::refusal::BUSY;
-    use crate::session::testing::{FakeCall, World};
+    use crate::session::testing::{FakeCall, World, named};
 
     const CLAUDE: &str = "claude-code:opus";
 
@@ -443,6 +443,29 @@ mod tests {
         let _turn = desk.take_turn().unwrap();
         let busy = desk.order("next song").unwrap().run.await;
         assert_eq!(busy, Ordered::Failed(BUSY.into()));
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_somebody_dictates_is_typed_only_where_a_text_has_the_keys() {
+        for (focused, ended) in [
+            (
+                Some("AXTextArea"),
+                Ordered::Done("type \"hola\" on \"Message\" (ok)".into()),
+            ),
+            (Some("AXButton"), Ordered::Unknown),
+            (None, Ordered::Unknown),
+        ] {
+            let asked = json!({"mode": "drive", "capabilities": ["ax.focus"]});
+            let (world, live) = world(asked, judged_by_words());
+            let desk = desk(&world, &live).await;
+            world.app.focused.replace(focused.map(|role| named(role, "Message")));
+            let typed = usize::from(matches!(ended, Ordered::Done(_)));
+            assert_eq!(desk.order("Escribe hola.").unwrap().run.await, ended, "{focused:?}");
+            assert_eq!(world.app.lines().len(), typed, "{focused:?}");
+        }
+        let (world, live) = world(json!({"mode": "drive"}), judged_by_words());
+        let order = desk(&world, &live).await.order("Escribe hola.").unwrap();
+        assert_eq!(order.run.await, Ordered::Unknown, "nobody can tell");
     }
 
     /// Only the words of a line and of its task say how risky it is.

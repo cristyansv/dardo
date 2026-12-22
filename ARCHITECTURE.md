@@ -23,7 +23,7 @@ may run, and checks what came of it.
 1. The app sends what the user wrote, or their voice while they hold the key.
    `speech` makes text of it.
 2. "Next song", "turn it down a bit" and other words that say it all need no
-   model, in English or Spanish: `instant` makes a line of them.
+   model, in English or Spanish: `instant` makes lines of them.
 3. In Live, and for what is asked in Drive, `live` lets Claude Code write the
    whole way at once, a line for each step: `open "Notes"`, `press cmd+n`,
    `type "Laura"`. What is not on the screen yet goes by its words, as in

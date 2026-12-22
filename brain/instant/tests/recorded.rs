@@ -46,8 +46,8 @@ impl Fixture {
             overheard: false,
         };
         let frame = Frame::new([], *width, *height, self.now);
-        let line = match recognize(text, &situation)?.line(&frame, *pointer) {
-            Ok(line) => line,
+        let line = match recognize(text, &situation)?.lines(&frame, *pointer) {
+            Ok(lines) => lines.concat(),
             Err(error) => {
                 let error = error.to_string();
                 return Some(Answer::Refused { error });

@@ -6,23 +6,26 @@ use freefall_kernel::Platform;
 use freefall_lines::MAX_TYPED;
 use freefall_lines::keys::{combo, joined};
 use freefall_lines::links::link_error;
-use freefall_text::text::{is_printable, len, lower, split, strip};
+use freefall_text::text::{len, lower, split, strip};
 use freefall_text::unicode::without_marks;
 
 use crate::Intent;
+use crate::dictation;
 use crate::last::Last;
 use crate::link::link;
 use crate::name::name_to_open;
 use crate::orders;
 use crate::scroll::scroll;
 use crate::words::{
-    as_order, is_task, quoted, split_first, without_a_bit, without_courtesies, without_first, without_last,
+    as_order, split_first, without_a_bit, without_courtesies, without_courtesies_before, without_first, without_last,
 };
 
 const MAX_KEYS: usize = 5;
 /// Around a text to type.
 const ROOM_FOR_THE_VERB: usize = 16;
 const QUOTATION_MARKS: [char; 7] = ['"', '\'', '“', '”', '‘', '«', '»'];
+/// Return sends nothing there.
+const MAIL: [&str; 5] = ["Mail", "Microsoft Outlook", "Outlook", "Spark", "Thunderbird"];
 
 /// What the words alone do not say.
 #[derive(Debug, Clone, Copy)]
@@ -43,6 +46,13 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
     if text.contains('\n') || len(text) > MAX_TYPED + ROOM_FOR_THE_VERB {
         return None;
     }
+    // Before anything else: "gracias" and "por favor" may be what to type.
+    let (asked, asks) = without_courtesies_before(text);
+    let asked = asked.replace('’', "'");
+    if let Some(order) = dictation::Order::read(&asked, asks, situation.overheard) {
+        let is_mail = situation.app.is_some_and(|app| MAIL.contains(&app));
+        return order.text(is_mail).map(Intent::Type);
+    }
     let (whole, asks) = without_courtesies(text);
     let whole = whole.trim_start_matches(['¡', '¿']);
     let whole = if asks { whole.trim_end_matches('?') } else { whole };
@@ -56,8 +66,7 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
     let rest = after_the_verb(request);
     match verb {
         // "Para la música" is also "for the music".
-        "type" | "press" | "para" if situation.overheard => return None,
-        "type" => return text_to_type(rest).map(Intent::Type),
+        "press" | "para" if situation.overheard => return None,
         "press" => return chord(rest, situation.platform).map(Intent::Press),
         _ => {}
     }
@@ -95,16 +104,6 @@ fn to_open(said: &str, name: &str, situation: &Situation) -> Option<String> {
         Some(link) => Some(link).filter(|link| opens || link_error(link).is_some()),
         None => name_to_open(name, situation.overheard).filter(|_| opens),
     }
-}
-
-fn text_to_type(said: &str) -> Option<String> {
-    let text = match quoted(said) {
-        Some(text) => text,
-        None if is_task(said) => return None,
-        None => said,
-    };
-    let fits = !text.is_empty() && len(text) <= MAX_TYPED && is_printable(text);
-    fits.then(|| text.to_owned())
 }
 
 /// "cmd+shift+t", "command shift t", "the return key".

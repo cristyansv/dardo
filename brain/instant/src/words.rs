@@ -77,6 +77,13 @@ const JOINING: [&str; 19] = [
 /// The request without "please", "can you" and the name of the agent, and
 /// whether it was put as a question.
 pub fn without_courtesies(request: &str) -> (&str, bool) {
+    let (request, asks) = without_courtesies_before(request);
+    let bare = without_courtesies_after(request);
+    // "¿Me abres Slack?"
+    (bare, asks || plain(split_first(bare).0) == "me")
+}
+
+pub fn without_courtesies_before(request: &str) -> (&str, bool) {
     let (mut request, mut asks) = (request, false);
     let after_one = |request, all: &[&[&str]]| all.iter().find_map(|said| after(request, said));
     loop {
@@ -88,9 +95,11 @@ pub fn without_courtesies(request: &str) -> (&str, bool) {
             break;
         }
     }
-    let bare = AFTER.iter().find_map(|said| before(request, said)).unwrap_or(request);
-    // "¿Me abres Slack?"
-    (bare, asks || plain(split_first(bare).0) == "me")
+    (request, asks)
+}
+
+pub fn without_courtesies_after(request: &str) -> &str {
+    AFTER.iter().find_map(|said| before(request, said)).unwrap_or(request)
 }
 
 fn after<'a>(request: &'a str, said: &[&str]) -> Option<&'a str> {
