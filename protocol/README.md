@@ -32,7 +32,7 @@ same lines, and only shows them.
 
 When it asks something (`confirm.request`), show its `summary` as it is: it says
 what will happen, in the language the user talks in. Then answer `confirm.reply`.
-The user can also say yes out loud: then the label is no longer `Waiting for
+The user can also answer out loud: then the label is no longer `Waiting for
 you`, and the question is over. When the user takes over, send
 `computer.input.nack`: the task stops.
 
