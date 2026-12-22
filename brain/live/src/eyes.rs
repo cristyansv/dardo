@@ -9,7 +9,7 @@ use freefall_kernel::{Frame, FrameRing, SessionClock};
 use freefall_lines::Point;
 use freefall_picture::{Area, Gray};
 use freefall_planner::{FrameHold, Posted};
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 
 /// The screen may stay as it is.
 const A_LONG_TIME: Duration = Duration::from_secs(60 * 60);
@@ -39,16 +39,6 @@ pub struct Act {
     pub opened: bool,
 }
 
-impl Act {
-    /// Only its end is known, on the session clock.
-    pub fn ended(at: f64) -> Act {
-        Act {
-            posted: Posted { at, client_at: None },
-            opened: false,
-        }
-    }
-}
-
 #[derive(Clone)]
 pub struct Eyes {
     ring: Rc<FrameRing>,
@@ -59,6 +49,14 @@ pub struct Eyes {
 impl Eyes {
     pub fn new(ring: Rc<FrameRing>, hold: Rc<FrameHold>, clock: SessionClock) -> Eyes {
         Eyes { ring, hold, clock }
+    }
+
+    /// Something was done at that moment. The app did not say when it was.
+    pub fn at(&self, moment: Instant) -> Posted {
+        Posted {
+            at: self.clock.at(moment),
+            client_at: None,
+        }
     }
 
     /// The newest screenshot, unless the app hides something on the screen.

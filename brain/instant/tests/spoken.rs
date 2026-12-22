@@ -1,7 +1,7 @@
 //! What somebody says while the microphone is open, as a speech model writes
 //! it: some of it is an order, and much of it is not.
 
-use freefall_instant::{Intent, Last, Situation, recognize};
+use freefall_instant::{Last, Situation, recognize};
 use freefall_kernel::{Frame, Platform};
 use freefall_lines::testing::line as command;
 
@@ -53,14 +53,8 @@ fn an_app_opens_by_its_name() {
                 "open \"Slack\"",
                 &[
                     "Ábreme Slack",
-                    "¿Puedes abrir Slack?",
-                    "¿Me abres Slack?",
-                    "¿Me puedes abrir Slack, por favor?",
-                    "¿Podrías abrirme Slack?",
                     "Oye, abre Slack, porfa.",
                     "Venga, abre Slack.",
-                    "Can you open Slack?",
-                    "Could you please open Slack?",
                     "Okay, open Slack, please.",
                     "Open Slack, thanks.",
                 ],
@@ -88,10 +82,9 @@ fn an_app_opens_by_its_name() {
                 "open \"Preview\"",
                 &["Open the Preview app.", "Abre la app de Preview."],
             ),
-            (
-                "open \"https://google.com\"",
-                &["Abre google.com.", "Can you open google.com?"],
-            ),
+            ("open \"https://google.com\"", &["Abre google.com."]),
+            // Nobody may have one of that name. Then the words are for the model.
+            ("open \"PDF\"", &["Abre el PDF."]),
         ],
     );
 }
@@ -119,7 +112,6 @@ fn the_tabs_and_pages_of_a_browser() {
                     "Cierra la pestaña.",
                     "Cierra esta pestaña, por favor.",
                     "Cierra el tab.",
-                    "¿Puedes cerrar la pestaña?",
                     "Close the tab.",
                     "Close this tab.",
                 ],
@@ -150,9 +142,9 @@ fn the_tabs_and_pages_of_a_browser() {
                     "Atrás.",
                     "Vuelve atrás.",
                     "Ve para atrás.",
-                    "¿Puedes volver atrás?",
                     "Vuelve a la página anterior.",
                     "Go back.",
+                    "Okay, go back.",
                 ],
             ),
             ("press cmd+]", &["Ve hacia adelante.", "Go forward."]),
@@ -301,8 +293,7 @@ fn the_sound_the_music_and_the_brightness() {
                 &[
                     "Sube el volumen.",
                     "Súbeme el volumen",
-                    "¿Me subes el volumen?",
-                    "¿Puedes subir el volumen?",
+                    "Vale, sube el volumen.",
                     "Sube la música.",
                     "Más volumen.",
                     "Pon la música más alta.",
@@ -335,16 +326,13 @@ fn the_sound_the_music_and_the_brightness() {
             ),
             (
                 "press volumedown",
-                &[
-                    "Baja el volumen un poquito.",
-                    "¿Puedes bajar un poco la música?",
-                    "Turn the music down a little bit.",
-                ],
+                &["Baja el volumen un poquito.", "Turn the music down a little bit."],
             ),
             (
                 "press mute",
                 &[
                     "Mute.",
+                    "Freefall, mute.",
                     "Silencia el sonido.",
                     "Quita el sonido.",
                     "Mute the sound.",
@@ -360,6 +348,7 @@ fn the_sound_the_music_and_the_brightness() {
                 "press playpause",
                 &[
                     "Pausa.",
+                    "Hey Freefall, can you pause?",
                     "Pausa la música.",
                     "Apaga la música.",
                     "Pause.",
@@ -376,7 +365,6 @@ fn the_sound_the_music_and_the_brightness() {
                 &[
                     "Siguiente canción.",
                     "Pon la siguiente canción.",
-                    "¿Me pones la siguiente canción?",
                     "Pasa a la siguiente canción.",
                     "Pasa de canción.",
                     "Cambia de canción.",
@@ -419,12 +407,7 @@ fn a_page_scrolls_in_spanish() {
         &[
             (
                 "scroll 640 400 0 120",
-                &[
-                    "Baja un poco.",
-                    "Baja un poquito.",
-                    "Baja un poco más.",
-                    "¿Puedes bajar un poco?",
-                ],
+                &["Baja un poco.", "Baja un poquito.", "Baja un poco más."],
             ),
             (
                 "scroll 640 400 0 -120",
@@ -518,6 +501,41 @@ fn right_after_an_order_a_word_is_enough() {
     assert_for_the_model(long_ago, &["Más.", "Otra vez.", "Baja.", "Un poco más.", "Más alto."]);
     // Then it is about the page.
     assert_orders(long_ago, &[("scroll 640 400 0 120", &["Baja un poco."])]);
+}
+
+/// Asked for while the keys are held, or typed: that is for nobody else.
+#[test]
+fn a_question_is_an_order_when_it_is_for_the_agent() {
+    let asked = Situation {
+        overheard: false,
+        ..LIVE
+    };
+    let orders: &[(&str, &[&str])] = &[
+        (
+            "open \"Slack\"",
+            &[
+                "¿Me abres Slack?",
+                "¿Podrías abrirme Slack?",
+                "Could you please open Slack?",
+            ],
+        ),
+        ("press cmd+[", &["Can you go back?", "¿Puedes volver atrás?"]),
+        (
+            "press playpause",
+            &["Can you pause?", "Vale, pausa.", "Hey Freefall, can you pause?"],
+        ),
+        (
+            "press volumeup+volumeup",
+            &["¿Me subes el volumen?", "¿Puedes subir el volumen?"],
+        ),
+        ("press nexttrack", &["¿Me pones la siguiente canción?"]),
+        ("scroll 640 400 0 120", &["¿Puedes bajar un poco?"]),
+    ];
+    assert_orders(asked, orders);
+    for (_, texts) in orders {
+        let texts = texts.iter().filter(|text| !text.contains("Freefall"));
+        assert_for_the_model(LIVE, &texts.copied().collect::<Vec<_>>());
+    }
 }
 
 /// Whoever wants one of these waits a second for the model. That is better
@@ -651,6 +669,17 @@ fn whatever_could_mean_something_else_is_for_the_model() {
         "Más claro.",
         "Darker.",
         "Brighter.",
+        // For the others on a call.
+        "Can you mute?",
+        "Can you go back, please?",
+        "Could you reload the page?",
+        "¿Puedes pausar?",
+        "¿Me bajas el volumen?",
+        "Vale, pausa.",
+        "Bueno, pausa.",
+        "Okay, copy.",
+        "Please mute.",
+        "Hey, undo.",
         // For a person, or about one.
         "Baja la voz.",
         "Sube la voz.",
@@ -801,22 +830,4 @@ fn whatever_could_mean_something_else_is_for_the_model() {
         ..LIVE
     };
     assert_for_the_model(slack, &words);
-}
-
-/// Then the words are for the model after all: "abre Internet".
-#[test]
-fn only_a_name_that_nobody_has_costs_nothing() {
-    let may_miss = |text| recognize(text, &LIVE).unwrap().may_miss();
-    for text in [
-        "Abre Internet.",
-        "Abre el PDF.",
-        "Open Gmail.",
-        "Abre la carpeta de facturas.",
-    ] {
-        assert!(may_miss(text), "{text}");
-    }
-    for text in ["Abre google.com.", "Mute.", "Cierra la pestaña.", "Baja un poco."] {
-        assert!(!may_miss(text), "{text}");
-    }
-    assert!(!Intent::Click.may_miss());
 }

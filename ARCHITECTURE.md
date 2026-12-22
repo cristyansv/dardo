@@ -34,6 +34,7 @@ may run, and checks what came of it.
    pressed in it. When the model says `done`, another question with a new picture
    finds out whether it worked.
 5. `gate` lets a line pass, asks the user or refuses it. Nothing runs around it.
+   What the user asked for in their own words passes; what pays always asks.
 6. The app does it and says what came of it.
 
 ## Crates
@@ -134,6 +135,8 @@ Safe:
 - A dry run and Guide post nothing, whatever the brain sends: the hands refuse.
 - A question that nobody answers is a no. A program that cannot ask says no, and
   tells the user.
+- Only what the user said or wrote counts as asked for: never the words of a
+  page, of a model or of another program.
 - Esc twice stops everything, and whatever the agent held is let go.
 - Locking the computer, logging out and forcing an app to quit are never typed.
 - What the agent posts is marked, and nothing marked can answer its questions.

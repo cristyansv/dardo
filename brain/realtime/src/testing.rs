@@ -5,8 +5,8 @@ use std::future::pending;
 use std::rc::Rc;
 use std::time::Duration;
 
+use freefall_kernel::Platform;
 use freefall_kernel::speech::Samples;
-use freefall_kernel::{Platform, SessionClock};
 use freefall_live::testing::World;
 use freefall_live::{Finder, News};
 use futures_util::future::LocalBoxFuture;
@@ -179,7 +179,6 @@ impl Scene {
 pub fn parts(finder: Finder, speak: bool) -> Parts {
     Parts {
         finder,
-        clock: SessionClock::start(),
         platform: Platform::Macos,
         speak,
         ours: true,

@@ -74,6 +74,18 @@ impl Client {
         self.confirms.answer(&confirm_id, approved);
     }
 
+    /// The user is asked whether a line may run, and did not answer yet.
+    pub fn is_asking(&self) -> bool {
+        self.confirms.open().is_some()
+    }
+
+    /// They said yes, and not in the app.
+    pub fn agree(&self) {
+        if let Some(question) = self.confirms.open() {
+            self.confirms.answer(&question, true);
+        }
+    }
+
     pub fn listed(&self, result: AxResult) {
         let elements = result.elements.into_iter().filter_map(Element::read).collect();
         self.lists.answer(&result.query_id, elements);
@@ -248,6 +260,20 @@ mod tests {
         let start = Instant::now();
         assert!(!client.confirm(8, "press cmd+q".into()).await);
         assert_eq!(start.elapsed(), CONFIRMS_WITHIN);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_yes_can_be_said_while_there_is_a_question() {
+        let (client, _app) = client();
+        client.agree();
+        assert!(!client.is_asking());
+        let (answer, ()) = join(client.confirm(7, "press cmd+q".into()), async {
+            assert!(client.is_asking());
+            client.agree();
+            assert!(!client.is_asking());
+        })
+        .await;
+        assert!(answer);
     }
 
     #[tokio::test(start_paused = true)]

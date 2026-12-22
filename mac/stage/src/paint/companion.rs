@@ -101,6 +101,11 @@ impl Companion {
         self.capsule.pane().into_iter().chain(self.stop.pane())
     }
 
+    /// Where the glass is with what it says or asks.
+    pub fn says(&self) -> Option<Rect> {
+        self.capsule.pane().map(|pane| pane.area)
+    }
+
     /// What of it can be pressed, all of it.
     pub fn pressed(&self) -> Option<Rect> {
         let question = self.capsule.buttons().next().and_then(|_| self.capsule.pane());

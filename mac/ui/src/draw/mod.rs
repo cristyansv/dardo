@@ -3,6 +3,7 @@
 mod control;
 mod dart;
 mod hold;
+mod icon;
 mod list;
 mod look;
 mod make;
@@ -19,7 +20,7 @@ use objc2_app_kit::{NSLayoutAttribute, NSScrollView, NSStackView, NSUserInterfac
 use objc2_foundation::NSEdgeInsets;
 
 use crate::page::{Gap, Page, Row};
-pub use dart::icon;
+pub use icon::{Sign, icon};
 pub use list::List;
 use row::RowView;
 pub use target::{Act, Target};

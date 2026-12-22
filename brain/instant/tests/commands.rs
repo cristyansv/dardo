@@ -383,7 +383,6 @@ fn takes_requests_as_people_make_them() {
     );
 }
 
-/// Pasted columns hold long runs of spaces.
 #[test]
 fn for_the_music_and_stop_the_music_are_the_same_words_in_spanish() {
     let orders = ["Para la música.", "¿Me paras la canción?", "Para el vídeo"];
@@ -392,6 +391,7 @@ fn for_the_music_and_stop_the_music_are_the_same_words_in_spanish() {
     assert_for_the_model(overheard, &orders);
 }
 
+/// Pasted columns hold long runs of spaces.
 #[test]
 fn spaces_between_words_do_not_matter() {
     for gap in [" \t\u{a0}", &" ".repeat(600)] {

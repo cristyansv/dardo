@@ -26,6 +26,20 @@ const TEXT_INPUT_ROLES: &[&str] = &[
 
 const PASSWORD_ROLE: &str = "AXSecureTextField";
 
+/// They have the keys when their app does not say what in them has.
+const PLACE_ROLES: &[&str] = &[
+    "",
+    "AXApplication",
+    "AXGroup",
+    "AXScrollArea",
+    "AXUnknown",
+    "AXWebArea",
+    "AXWindow",
+    "document",
+    "pane",
+    "window",
+];
+
 /// Return in one of these can be harmless: a search or an address bar.
 const SINGLE_LINE_ROLES: &[&str] = &[
     "AXTextField",
@@ -118,6 +132,12 @@ pub(crate) fn is_password(element: &Element) -> bool {
 /// What is typed while this has the keys goes into it.
 pub fn takes_text(element: &Element) -> bool {
     is_text_input(element) || is_password(element)
+}
+
+/// What Delete throws away when it has the keys: a mail, an event, a file, or
+/// the list they are selected in.
+pub(crate) fn is_item(element: &Element) -> bool {
+    !takes_text(element) && !PLACE_ROLES.contains(&element.role.as_str())
 }
 
 /// It keeps the keys when Return goes down there: it starts a line, or sends

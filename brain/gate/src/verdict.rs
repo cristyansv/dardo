@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use freefall_lines::Element;
 
+use crate::effect::{Effect, Effects};
 use crate::question;
 
 /// From the loosest to the strictest.
@@ -41,6 +42,9 @@ pub struct Verdict {
     /// The element the line acts on, if anybody knows, and of two the one
     /// that made it ask.
     pub target: Option<Arc<Element>>,
+    /// Of one that asks: what the user has to have asked for, so that it runs
+    /// without a question. `None`: nothing they said is enough.
+    pub does: Option<Effects>,
 }
 
 impl Verdict {
@@ -53,6 +57,7 @@ impl Verdict {
             decision_ms: None,
             fast: false,
             target: None,
+            does: None,
         }
     }
 
@@ -68,18 +73,41 @@ impl Verdict {
         Verdict::new(Action::Deny, reason)
     }
 
+    /// It asks because of this.
+    pub(crate) fn doing(self, does: impl IntoIterator<Item = Effect>) -> Verdict {
+        Verdict {
+            does: Some(does.into_iter().collect()),
+            ..self
+        }
+    }
+
+    /// It asks no more. `why`: after the reason that it had to.
+    pub(crate) fn let_through(self, why: &str) -> Verdict {
+        Verdict {
+            action: Action::Allow,
+            reason: self.reason + why,
+            ..self
+        }
+    }
+
     /// The app's name for what the line acts on, in quotes: `"Send"`.
     pub fn on(&self) -> Option<String> {
         self.target.as_deref().map(question::name)
     }
 
-    /// `other` when it is stricter, with what judged this one.
+    /// `other` when it is stricter, with what judged this one. When both ask,
+    /// it is about what each of them is about.
     pub(crate) fn or_stricter(self, other: Option<Verdict>) -> Verdict {
         match other {
             Some(other) if other.action > self.action => Verdict {
                 action: other.action,
                 reason: other.reason,
+                does: other.does,
                 fast: false,
+                ..self
+            },
+            Some(other) if other.action == self.action => Verdict {
+                does: self.does.zip(other.does).map(|(one, more)| &one | &more),
                 ..self
             },
             _ => self,
@@ -110,5 +138,18 @@ mod tests {
         }
         let denied = Verdict::deny("never").or_stricter(Some(Verdict::confirm("sends")));
         assert_eq!(denied, Verdict::deny("never"));
+    }
+
+    #[test]
+    fn two_that_ask_are_about_both() {
+        use Effect::{Closes, Sends};
+        let sends = || Verdict::confirm("sends").doing([Sends]);
+        let both = sends().or_stricter(Some(Verdict::confirm("closes").doing([Closes])));
+        assert_eq!(both, Verdict::confirm("sends").doing([Sends, Closes]));
+        let one = Verdict::allow("").or_stricter(Some(sends()));
+        assert_eq!(one, sends());
+        // Nothing that anybody says is enough for the other.
+        let never = sends().or_stricter(Some(Verdict::confirm("starts another agent")));
+        assert_eq!(never, Verdict::confirm("sends"));
     }
 }

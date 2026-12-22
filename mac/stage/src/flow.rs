@@ -2,7 +2,8 @@
 //! takes meanwhile.
 
 /// So far before the end of a line there begins to be room for the next one.
-const OPENS: f64 = 40.0;
+/// When letters come fast it is still seen to open.
+const OPENS: f64 = 120.0;
 
 /// How wide each line is, and from where on them the letters are new: so many
 /// points along all of them, one after the other.
@@ -84,7 +85,7 @@ mod tests {
     use super::*;
 
     fn three() -> Flow {
-        Flow::new(vec![100.0, 80.0, 20.0], 0.0)
+        Flow::new(vec![300.0, 240.0, 60.0], 0.0)
     }
 
     #[test]
@@ -92,16 +93,16 @@ mod tests {
         let flow = three();
         for (share, caret) in [
             (0.0, (0, 0.0)),
-            (0.25, (0, 50.0)),
-            (0.5, (0, 100.0)),
-            (0.75, (1, 50.0)),
-            (0.9, (1, 80.0)),
-            (1.0, (2, 20.0)),
+            (0.25, (0, 150.0)),
+            (0.5, (0, 300.0)),
+            (0.75, (1, 150.0)),
+            (0.9, (1, 240.0)),
+            (1.0, (2, 60.0)),
         ] {
             assert_eq!(flow.caret(flow.along(share)), caret, "at {share}");
         }
-        let seen: Vec<f64> = flow.on_lines(150.0).collect();
-        assert_eq!(seen, [150.0, 50.0, -30.0]);
+        let seen: Vec<f64> = flow.on_lines(450.0).collect();
+        assert_eq!(seen, [450.0, 150.0, -90.0]);
     }
 
     #[test]
@@ -117,11 +118,11 @@ mod tests {
         let flow = three();
         let room = |share: f64| (flow.width(flow.along(share)), flow.rows(flow.along(share)));
         assert_eq!(room(0.0), (0.0, 1.0));
-        assert_eq!(room(0.25), (50.0, 1.0));
-        assert_eq!(room(0.4), (80.0, 1.5), "the second line opens");
-        assert_eq!(room(0.5), (100.0, 2.0));
-        assert_eq!(room(0.6), (100.0, 2.0));
-        assert_eq!(room(1.0), (100.0, 3.0));
+        assert_eq!(room(0.25), (150.0, 1.0));
+        assert_eq!(room(0.4), (240.0, 1.5), "the second line opens");
+        assert_eq!(room(0.5), (300.0, 2.0));
+        assert_eq!(room(0.6), (300.0, 2.0));
+        assert_eq!(room(1.0), (300.0, 3.0));
     }
 
     #[test]

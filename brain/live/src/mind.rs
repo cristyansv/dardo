@@ -4,9 +4,10 @@
 use std::cell::RefCell;
 use std::convert::Infallible;
 use std::future::pending;
+use std::mem::take;
 use std::rc::Rc;
 
-use freefall_kernel::{Conversation, Frame, ModelError, SessionClock, StreamTiming};
+use freefall_kernel::{Conversation, Frame, ModelError, StreamTiming};
 use freefall_lines::drawing::MAX_ANSWER;
 use freefall_lines::quote;
 use freefall_text::text::{is_printable_char, prefix, squash};
@@ -28,6 +29,8 @@ const MAX_COMMANDS: usize = 40;
 /// What the model is told of one, in characters.
 const MAX_TOLD: usize = 1200;
 const MAX_PROBLEM: usize = 240;
+/// Of a command that began and of which nothing more was heard.
+const BROKEN_OFF: &str = "broken off: it may be done, or a part of it";
 /// A longer answer, or one of several lines, goes on a card. The bubble shows
 /// four short lines for a few seconds.
 const LONG: usize = 90;
@@ -39,11 +42,12 @@ pub struct Mind {
     pub asks: bool,
     tools: Tools,
     eyes: Eyes,
-    clock: SessionClock,
     /// Replies to one request.
     most_steps: usize,
     /// The reply under way.
     reply: RefCell<Reply>,
+    /// An order that needs no model is under way.
+    ordered: bool,
 }
 
 /// How the answer to a request ended.
@@ -84,9 +88,9 @@ struct Reply {
 
 /// Why a reply was not read to its end.
 enum Halt {
-    /// It needs the screen as it is now. Its commands did not run, because
-    /// of this.
-    Look(&'static str),
+    /// It needs the screen as it is now, after what it did last. The commands
+    /// that are left did not run, because of this.
+    Look(&'static str, Option<Act>),
     Failed(ModelError),
 }
 
@@ -103,16 +107,16 @@ struct Limits<'a> {
 }
 
 impl Mind {
-    pub fn new(model: Box<dyn Conversation>, tools: Tools, eyes: Eyes, clock: SessionClock, most_steps: usize) -> Mind {
+    pub fn new(model: Box<dyn Conversation>, tools: Tools, eyes: Eyes, most_steps: usize) -> Mind {
         Mind {
             model,
             history: History::default(),
             asks: false,
             tools,
             eyes,
-            clock,
             most_steps,
             reply: RefCell::default(),
+            ordered: false,
         }
     }
 
@@ -128,10 +132,13 @@ impl Mind {
     pub async fn carry_out(&mut self, order: Option<Order>, look: bool, sure: &SetOnce<()>) -> Option<String> {
         if let Some(order) = order {
             sure.wait().await;
-            let (note, problem) = match order.run.await {
+            self.ordered = true;
+            let came = order.run.await;
+            self.ordered = false;
+            let (note, problem) = match came {
                 Ordered::Done(line) => (format!("That is done: {line}."), None),
                 Ordered::Failed(why) => (format!("That did not work: {why}"), Some(why)),
-                Ordered::Unknown => return self.answer(look, sure).await.problem(),
+                Ordered::Unknown(_) => return self.answer(look, sure).await.problem(),
             };
             self.history.tell(format!("[Freefall note] {note}"));
             return problem;
@@ -142,13 +149,15 @@ impl Mind {
     /// Answer what the history has for the model, until there is nothing left
     /// to do. `look`: with the screen from the start.
     pub async fn answer(&mut self, look: bool, sure: &SetOnce<()>) -> Answer {
-        match self.steps(look, sure).await {
+        let answer = match self.steps(look, sure).await {
             Ok(answer) => answer,
             Err(problem) => {
                 sure.wait().await;
                 Answer::Failed(problem)
             }
-        }
+        };
+        self.asks = matches!(answer, Answer::Asked(_));
+        answer
     }
 
     async fn steps(&mut self, mut look: bool, sure: &SetOnce<()>) -> Result<Answer, ModelError> {
@@ -167,9 +176,9 @@ impl Mind {
             };
             match self.step(limits).await {
                 Ok(last_act) => acted = last_act,
-                Err(Halt::Look(why)) => {
+                Err(Halt::Look(why, last_act)) => {
                     self.close(why);
-                    (look, recheck) = (true, false);
+                    (acted, look, recheck) = (last_act, true, false);
                     continue;
                 }
                 Err(Halt::Failed(problem)) => {
@@ -185,9 +194,8 @@ impl Mind {
                 }
                 reply.words.extend(reply.done.filter(|words| !words.is_empty()));
                 let words = reply.words.join("\n");
-                self.asks = words.contains('?');
                 self.show(&words).await;
-                return Ok(match self.asks {
+                return Ok(match asks(&words) {
                     true => Answer::Asked(words),
                     false => Answer::Given(words),
                 });
@@ -213,7 +221,7 @@ impl Mind {
         );
         let (commands, queue) = unbounded_channel();
         let reading = read(stream, &limits, &self.reply, commands);
-        let running = run(queue, &limits, &self.reply, &self.tools, &self.eyes, &self.clock);
+        let running = run(queue, &limits, &self.reply, &self.tools, &self.eyes);
         try_join(reading, running).await.map(|((), acted)| acted)
     }
 
@@ -228,13 +236,32 @@ impl Mind {
         }
     }
 
-    /// The work was dropped where it was. `why`: for the model.
-    pub fn break_off(&mut self, why: &str) {
+    /// Everything was stopped: how a job of the planner ends is no news, and
+    /// no question waits for an answer.
+    pub fn let_go(&mut self) {
+        self.tools.let_go();
+        self.asks = false;
+    }
+
+    /// The work was dropped where it was. `why`: for the model, of what had
+    /// not begun. The last line had not either if it was waiting for a yes.
+    pub fn break_off(&mut self, why: &str, was_waiting: bool) {
+        let commands = &mut self.reply.get_mut().commands;
+        if let Some((_, last)) = commands
+            .iter_mut()
+            .rfind(|(_, outcome)| was_waiting && outcome.is_some())
+        {
+            *last = None;
+        }
         self.close(why);
+        if take(&mut self.ordered) {
+            let what = if was_waiting { why } else { BROKEN_OFF };
+            self.history.tell(format!("[Freefall note] That was {what}."));
+        }
     }
 
     /// The reply is over: it and what came of it are history. `why`: what to
-    /// say of the commands that did not run to their end.
+    /// say of the commands that did not begin.
     fn close(&mut self, why: &str) -> Reply {
         let mut reply = self.reply.take();
         if reply.written.is_empty() {
@@ -283,6 +310,12 @@ impl Reply {
     }
 }
 
+/// The words end with a question. A "?" before that can be part of a link.
+fn asks(words: &str) -> bool {
+    let is_after_it = |c: char| !c.is_alphanumeric() && c != '?';
+    words.trim_end_matches(is_after_it).ends_with('?')
+}
+
 /// Read a reply to its end. Its commands go out as soon as each is written.
 async fn read(
     pieces: LocalBoxStream<'_, Result<String, ModelError>>,
@@ -305,7 +338,8 @@ async fn read(
                     let blind = points && limits.shown.is_none();
                     let command = match command {
                         _ if blind && limits.may_look && reply.commands.len() == 1 => {
-                            return Err(Halt::Look("not run: you had no screenshot to point in. Here it is."));
+                            let why = "not run: you had no screenshot to point in. Here it is.";
+                            return Err(Halt::Look(why, None));
                         }
                         _ if blind => Err("not run: you have no screenshot to point in".into()),
                         _ if reply.commands.len() > MAX_COMMANDS => {
@@ -316,7 +350,7 @@ async fn read(
                     // Nobody takes it when the running of commands was halted.
                     let _ = commands.send(command);
                 }
-                Line::Look if limits.may_look && reply.commands.is_empty() => return Err(Halt::Look("")),
+                Line::Look if limits.may_look && reply.commands.is_empty() => return Err(Halt::Look("", None)),
                 Line::Look => {}
                 Line::Silent => reply.silent = true,
                 Line::Done(words) => reply.done = Some(words),
@@ -334,10 +368,9 @@ async fn run(
     reply: &RefCell<Reply>,
     tools: &Tools,
     eyes: &Eyes,
-    clock: &SessionClock,
 ) -> Result<Option<Act>, Halt> {
     let mut to_recheck = limits.shown.filter(|_| limits.recheck);
-    let mut doer = Doer::new(tools, eyes, *clock);
+    let mut doer = Doer::new(tools, eyes);
     let mut stuck = false;
     let mut n = 0;
     while let Some(command) = commands.recv().await {
@@ -345,13 +378,13 @@ async fn run(
         let points = command.as_ref().map(Command::points).unwrap_or_default();
         if let Some(shown) = to_recheck.filter(|_| !points.is_empty()) {
             if eyes.moved(shown, points).await {
-                return Err(Halt::Look(
-                    "not run: the screen changed after that screenshot. Here it is now.",
-                ));
+                let why = "not run: the screen changed after that screenshot. Here it is now.";
+                return Err(Halt::Look(why, doer.acted));
             }
             to_recheck = None;
         }
         let line = reply.borrow().commands[n].0.clone();
+        reply.borrow_mut().commands[n].1 = Some(Outcome::new(&line, false, BROKEN_OFF));
         let outcome = match &command {
             Err(why) => Outcome::new(&line, false, why),
             Ok(_) if stuck => Outcome::new(&line, false, AFTER_A_FAILURE),
@@ -371,6 +404,7 @@ mod tests {
     use crate::testing::{World, button};
     use freefall_kernel::testing::{Reply as Script, ScriptedModel};
     use freefall_planner::How;
+    use std::future::pending;
     use std::time::Duration;
     use tokio::time::{Instant, sleep, timeout};
 
@@ -380,7 +414,7 @@ mod tests {
 
     fn mind(world: &World, model: &Rc<ScriptedModel>) -> Mind {
         let tools = world.tools(unbounded_channel().0);
-        Mind::new(Box::new(model.clone()), tools, world.eyes(), world.clock, STEPS)
+        Mind::new(Box::new(model.clone()), tools, world.eyes(), STEPS)
     }
 
     /// The user said `words`, and has finished.
@@ -490,6 +524,24 @@ mod tests {
         assert!(model.prompt(1).contains("the screen changed after that screenshot"));
     }
 
+    /// Not a picture of a window that is still on its way.
+    #[tokio::test(start_paused = true)]
+    async fn looks_again_when_what_it_did_has_settled() {
+        let world = World::new();
+        world.desk.takes.set(Duration::from_millis(40));
+        let model = ScriptedModel::new(["press cmd+n\nclick 100 100\nDONE", "click 9 9\nDONE"]);
+        let slides_in = async {
+            for step in 0..5 {
+                sleep(Duration::from_millis(30)).await;
+                world.push_screen(world.clock.now(), Some((90 + 10 * step, 90)));
+            }
+            model.turns()
+        };
+        let (_, turns) = futures_util::future::join(answer(&world, &model, "a new note", true), slides_in).await;
+        assert!(model.prompt(1).contains("the screen changed after that screenshot"));
+        assert_eq!(turns, 1);
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_command_runs_while_the_rest_is_still_written() {
         let world = World::new();
@@ -537,6 +589,20 @@ mod tests {
         let model = ScriptedModel::new([ModelError::other(format!("no\n  credit{}", ".".repeat(300)))]);
         let problem = answer(&world, &model, "hello", false).await.problem().unwrap();
         assert!(problem.starts_with("no credit..") && problem.len() == MAX_PROBLEM);
+    }
+
+    #[test]
+    fn a_question_ends_with_its_mark() {
+        for (words, is_one) in [
+            ("Which Marta?", true),
+            ("On it.\n¿Se lo mando a Marta (la de \"ventas\")?", true),
+            ("Shall I write \"Are you coming?\"", true),
+            ("It is at example.com/?q=flights", false),
+            ("How late? It is three.", false),
+            ("", false),
+        ] {
+            assert_eq!(asks(words), is_one, "{words}");
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -590,15 +656,69 @@ mod tests {
                 .is_err()
         );
         assert!(!world.desk.is_acting(), "the turn was given back");
-        mind.break_off("stopped by the user");
+        mind.break_off("not run: the user stopped it", false);
         mind.answer(false, &sure).await;
         assert_eq!(
             model.prompt(1),
             format!(
-                "[what came of your commands]\ntask \"buy milk\" (noted as task #1)\npress tab (stopped by the \
-                 user)\npress enter (stopped by the user)\n\n{NO_LOOK}"
+                "[what came of your commands]\ntask \"buy milk\" (noted as task #1)\npress tab (broken off: it may be \
+                 done, or a part of it)\npress enter (not run: the user stopped it)\n\n{NO_LOOK}"
             )
         );
         assert_eq!(*world.desk.lines.borrow(), ["press tab"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_waited_for_a_yes_was_not_run() {
+        let world = World::new();
+        world.desk.takes.set(Duration::from_secs(5));
+        let model = ScriptedModel::new(["press tab\npress enter\nDONE", "SILENT"]);
+        let mut mind = mind(&world, &model);
+        let sure = SetOnce::new_with(Some(()));
+        let _ = timeout(Duration::from_secs(7), mind.answer(false, &sure)).await;
+        mind.break_off("not run: no", true);
+        let order = Order {
+            is_harmless: false,
+            run: Box::pin(pending()),
+        };
+        let _ = timeout(Duration::from_secs(1), mind.carry_out(Some(order), false, &sure)).await;
+        mind.break_off("not run: no", true);
+        mind.answer(false, &sure).await;
+        assert_eq!(
+            model.prompt(1),
+            format!(
+                "[what came of your commands]\npress tab (ok)\npress enter (not run: no)\n\n[Freefall note] That \
+                 was not run: no.\n\n{NO_LOOK}"
+            )
+        );
+    }
+
+    /// The model would do it again.
+    #[tokio::test(start_paused = true)]
+    async fn an_order_that_was_broken_off_may_be_done() {
+        let world = World::new();
+        let model = ScriptedModel::new(["SILENT"]);
+        let mut mind = mind(&world, &model);
+        let sure = SetOnce::new_with(Some(()));
+        for seconds in [0, 5] {
+            let next_song = Order {
+                is_harmless: true,
+                run: Box::pin(async move {
+                    sleep(Duration::from_secs(seconds)).await;
+                    Ordered::Done("press nexttrack (ok)".into())
+                }),
+            };
+            let _ = timeout(Duration::from_secs(1), mind.carry_out(Some(next_song), false, &sure)).await;
+            mind.break_off("not run", false);
+        }
+        mind.break_off("not run", false);
+        mind.answer(false, &sure).await;
+        assert_eq!(
+            model.prompt(0),
+            format!(
+                "Earlier in this conversation:\n\n[user]\n[Freefall note] That is done: press nexttrack \
+                 (ok).\n\n[user]\n[Freefall note] That was broken off: it may be done, or a part of it.\n\n{NO_LOOK}"
+            )
+        );
     }
 }

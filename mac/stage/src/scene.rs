@@ -12,6 +12,7 @@ use crate::choices::Choices;
 use crate::life::Life;
 use crate::mood::{Mood, Moods};
 use crate::question::Question;
+use crate::touch::Waits;
 
 /// Between where the companion lands and the first of its ink.
 pub(crate) const BREATH: Duration = Duration::from_millis(50);
@@ -51,7 +52,7 @@ impl Scene {
             return Some(Says::Bubble(Cow::Borrowed(bubble)));
         }
         let error = Some(self.moods.at(now)).filter(|state| state.mood == Mood::Error && self.shows_companion())?;
-        let words = Bubble::new(&error.words, Voice::Said, None, error.since);
+        let words = Bubble::new(&error.words, Voice::Warns, None, error.since);
         Some(Says::Bubble(Cow::Owned(words)))
     }
 
@@ -59,6 +60,27 @@ impl Scene {
     pub(crate) fn speech(&self, now: Instant) -> Option<&Bubble> {
         let bubble = self.bubble.as_ref().filter(|bubble| !bubble.is_over(now));
         bubble.filter(|_| self.shows_companion())
+    }
+
+    /// What the pointer is on waits for it.
+    pub(crate) fn point(&mut self, on: Option<Waits>, now: Instant) {
+        if let Some(question) = &mut self.question {
+            question.point(on == Some(Waits::Question(question.since)), now);
+        }
+        let words = match on {
+            Some(Waits::Words(up)) => Some(up),
+            _ => None,
+        };
+        if let Some(bubble) = &mut self.bubble {
+            bubble.point(words == Some(bubble.up), now);
+        }
+        self.moods.point(words, now);
+    }
+
+    /// Nobody reads any more what the agent said, or what went wrong.
+    pub(crate) fn hush(&mut self) {
+        self.bubble.take_if(|bubble| bubble.is_to_read());
+        self.moods.forget();
     }
 
     /// From when on there is a button that stops the agent. A question has

@@ -7,6 +7,7 @@ use freefall_system::{Point, Rect};
 use crate::geometry::{Size, moved};
 use crate::placing::edge;
 use crate::shape::Shape;
+use crate::taken::Taken;
 
 /// Things side by side, each at half the height of the row.
 pub(crate) struct Row {
@@ -24,15 +25,18 @@ pub(crate) const STOP: f64 = 26.0;
 /// it points at stays free.
 const TO_CAPSULE: Size = Size::new(11.0, 10.0);
 /// How high it is with a single line, and how round.
-pub(crate) const LINE: f64 = 45.0;
+pub(crate) const LINE: f64 = 44.0;
 pub(crate) const ROUND: f64 = LINE / 2.0;
 /// From the companion's middle to that of the button, on the other side.
 const TO_STOP: Size = Size::new(8.0, TO_CAPSULE.h + ROUND);
 /// The room for the largest one. Where there is less it hangs the other way,
 /// also when it is small: it does not jump when it grows.
-const CAPSULE: Size = Size::new(450.0, 170.0);
-/// Between a card and what it is about.
-const CARD_GAP: f64 = 14.0;
+const CAPSULE: Size = Size::new(450.0, 172.0);
+/// How round the card of an answer is.
+pub(crate) const CARD: f64 = 24.0;
+/// Between a note and what it is about. When that is farther away a line goes
+/// there.
+const NEAR: f64 = 14.0;
 /// Between anything and the edge of the display.
 const EDGE: f64 = 8.0;
 
@@ -56,62 +60,83 @@ impl Row {
     }
 }
 
-/// The words of a drawing: beside it, for lists and forms run down and not
-/// across.
-pub(crate) fn label(shape: &Shape, size: Size, display: Rect) -> Rect {
-    let area = match shape {
-        Shape::Label(at) => size.at(at.x - size.w / 2.0, at.y),
-        Shape::Text(at) => size.at(at.x, at.y - size.h / 2.0),
+/// Where the words of a drawing can go, the best place first: beside it, for
+/// lists and forms run down and not across. `taken`: where others are.
+pub(crate) fn label(shape: &Shape, size: Size, display: Rect, taken: &Taken) -> Vec<Rect> {
+    let room = display.grown(-EDGE);
+    // What it is about, and the places around that.
+    let (about, places) = match shape {
+        Shape::Label(at) => (None, vec![size.at(at.x - size.w / 2.0, at.y)]),
+        Shape::Text(at) => (None, vec![size.at(at.x, at.y - size.h / 2.0)]),
         Shape::Step(_, at) => {
-            let left = size.at(at.x - BADGE / 2.0 - 6.0 - size.w, at.y - size.h / 2.0);
-            let right = size.at(at.x + BADGE / 2.0 + 6.0, left.y);
-            if left.x >= display.x + EDGE { left } else { right }
+            let badge = Size::new(BADGE, BADGE).around(*at);
+            let y = at.y - size.h / 2.0;
+            let sides = [size.at(badge.x - 6.0 - size.w, y), size.at(badge.right() + 6.0, y)];
+            (Some(badge), sides.into())
         }
         // At the tail, away from the head.
         Shape::Line(from, to) | Shape::Arrow { from, to, .. } => {
-            let y = if from.y <= to.y {
-                from.y - size.h - 8.0
-            } else {
-                from.y + 8.0
-            };
-            size.at(from.x - size.w / 2.0, y)
+            let tail = Rect::at(*from).grown(8.0);
+            let y = if from.y <= to.y { tail.y - size.h } else { tail.bottom() };
+            let x = if from.x <= to.x { tail.x - size.w } else { tail.right() };
+            let ends = [size.at(from.x - size.w / 2.0, y), size.at(x, from.y - size.h / 2.0)];
+            (Some(tail), ends.into())
         }
-        _ => beside(shape.bounds().unwrap_or_default(), size, display),
+        _ => {
+            let area = shape.bounds().unwrap_or_default();
+            let middle = size.around(area.center());
+            let places = [
+                size.at(area.right() + 10.0, middle.y),
+                size.at(middle.x, area.bottom() + 8.0),
+                size.at(middle.x, area.y - size.h - 8.0),
+                size.at(area.x - 10.0 - size.w, middle.y),
+            ];
+            (Some(area), places.into())
+        }
     };
-    inside(area, display.grown(-EDGE))
+    // Rather a little aside than over the words of another.
+    let near = |first: &Rect| taken.aside(*first, about.unwrap_or(Rect::at(first.center())));
+    let aside = places.first().map(near);
+    let places = places.into_iter().chain(aside.into_iter().flatten());
+    beside(places.map(|place| inside(place, room)).collect(), about)
 }
 
-fn beside(area: Rect, size: Size, display: Rect) -> Rect {
-    let middle = area.center();
-    let right = size.at(area.right() + 10.0, middle.y - size.h / 2.0);
-    let below = size.at(middle.x - size.w / 2.0, area.bottom() + 8.0);
-    if right.right() <= display.right() - EDGE {
-        right
-    } else if below.bottom() <= display.bottom() - EDGE {
-        below
-    } else {
-        size.at(below.x, area.y - size.h - 8.0)
-    }
+/// Those that do not hide what they are about, if there are any.
+fn beside(places: Vec<Rect>, about: Option<Rect>) -> Vec<Rect> {
+    let is_free = |place: &Rect| about.is_none_or(|about| place.common(about).is_none());
+    let free: Vec<Rect> = places.iter().copied().filter(is_free).collect();
+    if free.is_empty() { places } else { free }
 }
 
-/// A card beside what it is about, or in the corner when that is nothing in
-/// particular. It stays inside of `room`.
-pub(crate) fn card(size: Size, about: Option<Rect>, room: Rect) -> Rect {
-    let Some(about) = about else {
-        return size.at(room.right() - size.w, room.y);
-    };
-    let right = size.at(about.right() + CARD_GAP, about.y);
-    let left = size.at(about.x - CARD_GAP - size.w, about.y);
-    let below = size.at(about.x, about.bottom() + CARD_GAP);
-    let fits = |place: &Rect| place.y >= room.y && place.x >= room.x && place.right() <= room.right();
-    inside([right, left, below].into_iter().find(fits).unwrap_or(right), room)
+/// Where a note can go, the best place first: beside what it is about, and
+/// never over that. All of them are inside of `room`.
+pub(crate) fn note(size: Size, about: Rect, room: Rect, taken: &Taken) -> Vec<Rect> {
+    let right = size.at(about.right() + NEAR, about.y);
+    let places = [
+        right,
+        size.at(about.x - NEAR - size.w, about.y),
+        size.at(about.x, about.bottom() + NEAR),
+        size.at(about.x, about.y - NEAR - size.h),
+    ];
+    let places = places.into_iter().chain(taken.aside(right, about));
+    let places = places.map(|place| inside(place, room)).chain(corners(size, room));
+    beside(places.collect(), Some(about.grown(1.0)))
+}
+
+/// Where the card of an answer can go. The user looks for it in the first
+/// corner; the others are for when it would hide something there.
+pub(crate) fn corners(size: Size, room: Rect) -> [Rect; 4] {
+    let (left, top) = (room.x, room.y);
+    let (right, bottom) = (room.right() - size.w, room.bottom() - size.h);
+    let corners = [(right, top), (left, top), (right, bottom), (left, bottom)];
+    corners.map(|(x, y)| inside(size.at(x, y), room))
 }
 
 /// From a card to what it is about. `None`: they are next to each other.
 pub(crate) fn link(card: Rect, about: Rect) -> Option<(Point, Point)> {
     let from = edge(card, about.center());
     let to = edge(about.grown(4.0), from);
-    (from.distance(to) > 12.0).then_some((from, to))
+    (from.distance(to) > NEAR).then_some((from, to))
 }
 
 /// The button that takes a drawing away. The pointer finds it at its corner.
@@ -215,7 +240,44 @@ mod tests {
             ("alone", Shape::Text(point(200.0, 100.0)), (200.0, 89.0)),
         ];
         for (name, shape, (x, y)) in cases {
-            assert_eq!(label(&shape, WORDS, DISPLAY), WORDS.at(x, y), "{name}");
+            assert_eq!(alone(&shape, WORDS), WORDS.at(x, y), "{name}");
+        }
+    }
+
+    /// Where the words go while nothing else is there.
+    fn alone(shape: &Shape, size: Size) -> Rect {
+        label(shape, size, DISPLAY, &Taken::default())[0]
+    }
+
+    #[test]
+    fn words_leave_room_between_them() {
+        let point = Point::new;
+        let on = |x: f64, y: f64| Shape::Box(Rect::new(x, y, 100.0, 40.0));
+        let arrow = Shape::Arrow {
+            from: point(340.0, 340.0),
+            to: point(500.0, 500.0),
+            straight: true,
+        };
+        let cases = [
+            ("under it, where its right is taken", on(200.0, 300.0), (220.0, 348.0)),
+            ("a little aside", arrow, (374.0, 310.0)),
+            (
+                "on the other side of a step",
+                Shape::Step(1, point(400.0, 320.0)),
+                (419.0, 309.0),
+            ),
+            ("under the other", Shape::Label(point(340.0, 312.0)), (310.0, 335.0)),
+            ("where it was", on(600.0, 300.0), (710.0, 309.0)),
+        ];
+        for (name, shape, (x, y)) in cases {
+            // The words of a box at 200, 300.
+            let taken = Taken {
+                words: vec![WORDS.at(310.0, 309.0)],
+                ..Taken::default()
+            };
+            let place = taken.best(label(&shape, WORDS, DISPLAY, &taken)).unwrap();
+            assert_eq!(place, WORDS.at(x, y), "{name}");
+            assert_eq!(taken.hidden_by(place), 0.0, "{name}");
         }
     }
 
@@ -223,33 +285,67 @@ mod tests {
     fn words_stay_on_the_display() {
         let wide = Size::new(200.0, 22.0);
         let left = Shape::Label(Point::new(20.0, 975.0));
-        assert_eq!(label(&left, wide, DISPLAY), wide.at(8.0, 952.0));
-        let all = Shape::Box(DISPLAY);
-        assert_eq!(label(&all, wide, DISPLAY), wide.at(656.0, 8.0));
+        assert_eq!(alone(&left, wide), wide.at(8.0, 952.0));
+        let all = alone(&Shape::Box(DISPLAY), wide);
+        assert_eq!(all, wide.at(1304.0, 480.0), "it is around all there is");
     }
 
     #[test]
-    fn a_card_stays_on_the_display() {
+    fn a_note_stays_on_the_display() {
         let size = Size::new(380.0, 300.0);
         let room = Rect::new(16.0, 40.0, 1480.0, 926.0);
-        let near = |x: f64, y: f64| Some(Rect::new(x, y, 50.0, 20.0));
+        let near = |x: f64, y: f64| Rect::new(x, y, 50.0, 20.0);
         let cases = [
-            ("about nothing: in the corner", None, (1116.0, 40.0)),
             ("right of it", near(100.0, 200.0), (164.0, 200.0)),
             ("left of it", near(1400.0, 200.0), (1006.0, 200.0)),
             ("at the bottom", near(100.0, 900.0), (164.0, 666.0)),
             (
                 "under something wide",
-                Some(Rect::new(50.0, 100.0, 1400.0, 20.0)),
+                Rect::new(50.0, 100.0, 1400.0, 20.0),
                 (50.0, 134.0),
             ),
             ("at the top", near(100.0, 0.0), (164.0, 40.0)),
         ];
         for (name, about, (x, y)) in cases {
-            assert_eq!(card(size, about, room), size.at(x, y), "{name}");
+            let places = note(size, about, room, &Taken::default());
+            assert_eq!(places[0], size.at(x, y), "{name}");
         }
+        let all = note(size, DISPLAY, room, &Taken::default())[0];
+        assert_eq!(all, size.at(1116.0, 40.0), "about all there is");
+    }
+
+    #[test]
+    fn a_note_hides_neither_what_it_is_about_nor_the_words_there() {
+        let size = Size::new(380.0, 300.0);
+        let room = Rect::new(16.0, 40.0, 1480.0, 926.0);
+        let about = Rect::new(600.0, 400.0, 100.0, 40.0);
+        let place = |words: &[Rect]| {
+            let taken = Taken {
+                words: words.to_vec(),
+                ..Taken::default()
+            };
+            let place = taken.best(note(size, about, room, &taken)).unwrap();
+            assert_eq!((taken.hidden_by(place), place.common(about)), (0.0, None));
+            (place.x, place.y)
+        };
+        let words = |x: f64, y: f64| WORDS.at(x, y);
+        let [right, left, below] = [words(710.0, 409.0), words(500.0, 409.0), words(620.0, 460.0)];
+        assert_eq!(place(&[]), (714.0, 400.0));
+        assert_eq!(place(&[right]), (206.0, 400.0), "on the other side");
+        assert_eq!(place(&[right, left]), (600.0, 454.0));
+        assert_eq!(place(&[right, left, below]), (600.0, 86.0));
+        let all = [right, left, below, words(620.0, 200.0)];
+        assert_eq!(place(&all), (714.0, 105.0), "a little aside");
+    }
+
+    #[test]
+    fn a_card_has_its_corner() {
+        let size = Size::new(380.0, 300.0);
+        let room = Rect::new(16.0, 40.0, 1480.0, 926.0);
+        let places = corners(size, room).map(|place| (place.x, place.y));
+        assert_eq!(places, [(1116.0, 40.0), (16.0, 40.0), (1116.0, 666.0), (16.0, 666.0)]);
         let tall = Size::new(380.0, 2000.0);
-        assert_eq!(card(tall, None, room).y, 40.0, "its top shows");
+        assert_eq!(corners(tall, room)[0].y, 40.0, "its top shows");
     }
 
     #[test]
@@ -257,11 +353,10 @@ mod tests {
         let about = Rect::new(100.0, 100.0, 100.0, 40.0);
         let (from, to) = link(Rect::new(300.0, 100.0, 100.0, 40.0), about).unwrap();
         assert_eq!((from, to), (Point::new(300.0, 120.0), Point::new(204.0, 120.0)));
-        assert_eq!(
-            link(Rect::new(214.0, 100.0, 100.0, 40.0), about),
-            None,
-            "it is right beside it"
-        );
+        for x in [213.0, 214.0, 215.0] {
+            let beside = Rect::new(x, 100.0, 100.0, 40.0);
+            assert_eq!(link(beside, about), None, "it is right beside it");
+        }
     }
 
     #[test]
@@ -284,7 +379,7 @@ mod tests {
         };
         let (says, button) = place(500.0, 500.0);
         assert_eq!(says, size(120.0).at(511.0, 510.0));
-        assert_eq!(button, Rect::new(479.0, 519.5, STOP, STOP));
+        assert_eq!(button, Rect::new(479.0, 519.0, STOP, STOP));
         assert!(button.right() < says.x, "and they are side by side");
         assert_eq!(button.center().y, says.center().y);
         assert!(is_left(Point::new(500.0, 500.0), DISPLAY));
@@ -292,7 +387,7 @@ mod tests {
         let (says, button) = place(1400.0, 500.0);
         assert_eq!(says, size(120.0).at(1269.0, 510.0), "to the left");
         assert!(button.x > says.right() && !is_left(Point::new(1400.0, 500.0), DISPLAY));
-        assert_eq!(place(500.0, 900.0).0, size(120.0).at(511.0, 845.0), "over it");
+        assert_eq!(place(500.0, 900.0).0, size(120.0).at(511.0, 846.0), "over it");
     }
 
     #[test]

@@ -4,32 +4,33 @@ use std::rc::Rc;
 
 use freefall_system::Rect;
 use objc2::rc::Retained;
-use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{
-    NSAccessibility, NSAccessibilityGroupRole, NSBorderType, NSEvent, NSEventModifierFlags, NSScrollView,
-    NSScrollerStyle, NSTextView, NSView, NSWindowOrderingMode,
-};
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2_app_kit::{NSAccessibility, NSAccessibilityGroupRole, NSView, NSWindowOrderingMode};
 use objc2_foundation::{NSSize, NSString};
 #[cfg(any(test, feature = "testing"))]
 use objc2_quartz_core::CALayer;
 
 use super::button::{Button, Face, HEIGHT};
-use super::glass::Blur;
 use crate::answer::is_one_line;
+use crate::blur::Blur;
 use crate::brand::NAME;
 use crate::drawing::Drawing;
 use crate::geometry::{Size, moved};
 use crate::layout::{self, Row};
-use crate::paint::{Canvas, Glass, cut, locate, page, rect, sign};
-use crate::theme::WHITE;
+#[cfg(any(test, feature = "testing"))]
+use crate::paint::cut;
+use crate::paint::{Canvas, Glass, Inks, rect, sign};
+use crate::reading::Reading;
+#[cfg(any(test, feature = "testing"))]
+use crate::reading::Scroll;
+use crate::taken::Taken;
 use crate::touch::Touch;
 
 const WIDTH: f64 = 380.0;
 /// A longer answer scrolls.
 const HIGHEST: f64 = 420.0;
-/// Its corners are as round as its buttons, which are so far from them.
-const TOP: f64 = 11.0;
-const ROUND: f64 = TOP + HEIGHT / 2.0;
+/// To its buttons, whose corners go along with its own.
+const TOP: f64 = layout::CARD - HEIGHT / 2.0;
 const SIDE: f64 = 18.0;
 /// Over its text, and what there is over and under that.
 const HEADER: f64 = TOP + HEIGHT;
@@ -38,38 +39,40 @@ const AROUND: f64 = 12.0;
 pub(crate) struct Card {
     pub view: Retained<NSView>,
     pub size: Size,
+    /// Where the button is that closes it.
+    pub cross: Rect,
 }
 
 impl Card {
     /// `tell` hears what the user does with it.
     pub fn new(main: MainThreadMarker, canvas: Canvas, number: u64, answer: &Drawing, tell: Rc<dyn Fn(Touch)>) -> Card {
-        let text = text_view(main, canvas, answer);
-        let longest = HIGHEST - HEADER;
-        let height = text.frame().size.height;
-        let size = Size::new(WIDTH, HEADER + height.min(longest));
+        let text = Reading::new(WIDTH, NSSize::new(SIDE, AROUND), main);
+        let inks = Inks {
+            words: canvas.look.answer(),
+            names: canvas.look.ink(),
+            signs: answer.colour.unwrap_or(canvas.look.accent()),
+        };
+        let height = text.show(&answer.words, canvas, inks).min(HIGHEST - HEADER);
+        let size = Size::new(WIDTH, HEADER + height);
 
         let view = Sheet::new(main, size);
         view.addSubview(&painted(main, canvas, answer, size));
-        let scroll = NSScrollView::initWithFrame(
-            NSScrollView::alloc(main),
-            rect(Rect::new(0.0, HEADER, WIDTH, size.h - HEADER)),
-        );
-        scroll.setDrawsBackground(false);
-        scroll.setBorderType(NSBorderType::NoBorder);
-        scroll.setHasVerticalScroller(height > longest);
-        scroll.setScrollerStyle(NSScrollerStyle::Overlay);
-        scroll.setDocumentView(Some(&text));
-        if height > longest {
-            fade(canvas, &scroll);
-        }
-        view.addSubview(&scroll);
+        text.view.setFrame(rect(Rect::new(0.0, HEADER, WIDTH, height)));
+        view.addSubview(&text.view);
 
+        // From the right to the left.
         let mut right = WIDTH - TOP;
-        for button in buttons(main, canvas, number, &answer.words, tell) {
+        let mut put = |button: &Button| {
             let width = button.frame().size.width;
-            button.setFrame(rect(Rect::new(right - width, TOP, width, HEIGHT)));
+            let area = Rect::new(right - width, TOP, width, HEIGHT);
+            button.setFrame(rect(area));
             right -= width + 7.0;
-            view.addSubview(&button);
+            view.addSubview(button);
+            area
+        };
+        let cross = put(&closes(main, canvas, number, tell.clone()));
+        for button in uses(main, canvas, &answer.words, tell) {
+            put(&button);
         }
         view.setAccessibilityElement(true);
         // SAFETY: a constant of AppKit.
@@ -78,76 +81,92 @@ impl Card {
         Card {
             view: view.into_super(),
             size,
+            cross,
         }
     }
 
     /// The screen behind it is blurred.
     pub fn blur(&self, main: MainThreadMarker) {
         let blur = Blur::new(main);
-        blur.fit(self.size.at(0.0, 0.0), ROUND);
+        blur.fit(self.size.at(0.0, 0.0), layout::CARD);
         self.view
             .addSubview_positioned_relativeTo(&blur.view, NSWindowOrderingMode::Below, None);
     }
 
-    /// On a display.
-    pub fn place(&self, about: Option<Rect>, display: Rect) -> Rect {
+    /// On a display: always in the same corner, unless it hides there what it
+    /// is about, or what is `taken`.
+    pub fn place(&self, about: Option<Rect>, display: Rect, taken: &Taken) -> Rect {
         let room = display.grown(-16.0);
         let under_menus = Rect::new(room.x, room.y + 24.0, room.w, room.h - 24.0);
-        let area = layout::card(self.size, about, under_menus);
         // A window is on whole points.
-        self.size.at(area.x.round(), area.y.round())
+        let places = layout::corners(self.size, under_menus);
+        let places = places.map(|place| self.size.at(place.x.round(), place.y.round()));
+        let mut taken = taken.clone();
+        taken.shapes.extend(about);
+        taken.best(places).expect("there are four")
     }
 
-    /// For a picture: a layer that shows it, at two pixels to a point.
+    /// For a picture: a layer that shows it. `above`: how much of a long text is
+    /// above what shows.
     #[cfg(any(test, feature = "testing"))]
-    pub fn picture(&self, main: MainThreadMarker) -> Retained<CALayer> {
-        use objc2::AnyThread;
-        use objc2::runtime::AnyObject;
-        use objc2_app_kit::{NSBackingStoreType, NSBitmapImageRep, NSDeviceRGBColorSpace, NSWindow, NSWindowStyleMask};
+    pub fn picture(&self, main: MainThreadMarker, canvas: Canvas, above: f64) -> Retained<CALayer> {
+        use objc2_app_kit::{NSBackingStoreType, NSWindow, NSWindowStyleMask};
 
-        let area = rect(self.size.at(0.0, 0.0));
-        let (w, h) = (2 * self.size.w as isize, 2 * self.size.h as isize);
-        // SAFETY: a window and a bitmap are made with these. A window that is
-        // not released when it closes belongs to who holds it.
-        let (window, bitmap) = unsafe {
+        // SAFETY: a window that is not released when it closes belongs to who
+        // holds it.
+        let window = unsafe {
             let window = NSWindow::initWithContentRect_styleMask_backing_defer(
                 NSWindow::alloc(main),
-                area,
+                rect(self.size.at(0.0, 0.0)),
                 NSWindowStyleMask::Borderless,
                 NSBackingStoreType::Buffered,
                 false,
             );
             window.setReleasedWhenClosed(false);
-            let bitmap = NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
-                NSBitmapImageRep::alloc(), std::ptr::null_mut(), w, h, 8, 4, true, false, NSDeviceRGBColorSpace, 0, 0,
-            );
-            (window, bitmap.expect("no memory for a picture"))
+            window
         };
-        bitmap.setSize(area.size);
         window.setContentView(Some(&self.view));
-        self.view.cacheDisplayInRect_toBitmapImageRep(area, &bitmap);
-        let image = bitmap.CGImage().expect("a picture that is no picture");
-        let layer = CALayer::layer();
-        let image: &AnyObject = (*image).as_ref();
-        // SAFETY: an image can be the contents of a layer.
-        unsafe { layer.setContents(Some(image)) };
-        layer
+        let parts = self.view.subviews();
+        let text = parts.iter().find_map(|part| part.downcast::<Scroll>().ok());
+        let text = text.expect("each has its text");
+        text.scroll(above);
+        // A picture of a view knows nothing of what its layer hides.
+        text.setHidden(true);
+        let card = pictured(&self.view, canvas);
+        text.setHidden(false);
+        let words = pictured(&text, canvas);
+        words.setGeometryFlipped(true);
+        cut(&words, text.seen());
+        card.addSublayer(&words);
+        card
     }
 }
 
-/// Its first and its last line run out softly, as far as there is nothing over
-/// and under all of them.
-fn fade(canvas: Canvas, scroll: &NSScrollView) {
-    scroll.setWantsLayer(true);
-    let size = scroll.frame().size;
-    let area = Rect::new(0.0, 0.0, size.width, size.height);
-    let clear = WHITE.faded(0.0);
-    let soft = canvas.gradient(area, &[clear, WHITE, WHITE, clear], (0.5, 0.0), (0.5, 1.0));
-    let share = AROUND / area.h;
-    locate(&soft, &[0.0, share, 1.0 - share, 1.0]);
-    if let Some(layer) = scroll.layer() {
-        cut(&layer, &soft);
-    }
+/// A layer with a picture of a view, at the bottom of whatever it is put on.
+#[cfg(any(test, feature = "testing"))]
+fn pictured(view: &NSView, canvas: Canvas) -> Retained<CALayer> {
+    use objc2::AnyThread;
+    use objc2::runtime::AnyObject;
+    use objc2_app_kit::{NSBitmapImageRep, NSDeviceRGBColorSpace};
+
+    let area = view.bounds();
+    let [wide, high] = [area.size.width, area.size.height].map(|points| (canvas.scale * points) as isize);
+    // SAFETY: a bitmap is made with these.
+    let bitmap = unsafe {
+        NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
+            NSBitmapImageRep::alloc(), std::ptr::null_mut(), wide, high, 8, 4, true, false, NSDeviceRGBColorSpace, 0, 0,
+        )
+    };
+    let bitmap = bitmap.expect("no memory for a picture");
+    bitmap.setSize(area.size);
+    view.cacheDisplayInRect_toBitmapImageRep(area, &bitmap);
+    let image = bitmap.CGImage().expect("a picture that is no picture");
+    let layer = canvas.group();
+    layer.setFrame(rect(Rect::new(0.0, 0.0, area.size.width, area.size.height)));
+    let image: &AnyObject = (*image).as_ref();
+    // SAFETY: an image can be the contents of a layer.
+    unsafe { layer.setContents(Some(image)) };
+    layer
 }
 
 /// The glass, and the sign of who says it.
@@ -155,8 +174,9 @@ fn painted(main: MainThreadMarker, canvas: Canvas, answer: &Drawing, size: Size)
     let view = Sheet::new(main, size);
     view.setWantsLayer(true);
     let layer = view.layer().expect("it has just got one");
-    let glass = Glass::new(canvas, canvas.look.glass());
-    glass.fit(size, ROUND);
+    // What is around it does not fit into its window.
+    let glass = Glass::alone(canvas, canvas.look.glass());
+    glass.fit(size, layout::CARD);
     layer.addSublayer(&glass.layer);
     let mut row = Row::new(SIDE - 1.0, HEIGHT);
     let at_sign = moved(row.put(Size::new(18.0, 18.0)), 0.0, TOP);
@@ -170,29 +190,29 @@ fn painted(main: MainThreadMarker, canvas: Canvas, answer: &Drawing, size: Size)
     view
 }
 
-/// From the right to the left.
-fn buttons(
-    main: MainThreadMarker,
-    canvas: Canvas,
-    number: u64,
-    text: &str,
-    tell: Rc<dyn Fn(Touch)>,
-) -> Vec<Retained<Button>> {
+/// The button that takes it away.
+fn closes(main: MainThreadMarker, canvas: Canvas, number: u64, tell: Rc<dyn Fn(Touch)>) -> Retained<Button> {
+    let close = Button::new(main, canvas, "Dismiss the answer (Esc)", move |_| {
+        tell(Touch::Dismiss(number));
+    });
+    close.show(Face::Symbol("xmark"));
+    close
+}
+
+/// Those that do something with its text.
+fn uses(main: MainThreadMarker, canvas: Canvas, text: &str, tell: Rc<dyn Fn(Touch)>) -> Vec<Retained<Button>> {
     let text = text.trim().to_owned();
     let telling = |touch: Touch| {
         let tell = tell.clone();
         move || tell(touch.clone())
     };
-    let close = telling(Touch::Dismiss(number));
-    let close = Button::new(main, canvas, "Dismiss the answer (Esc)", move |_| close());
-    close.show(Face::Symbol("xmark"));
     let copy = telling(Touch::Copy(text.clone()));
     let copy = Button::new(main, canvas, "Copy the answer", move |button| {
         copy();
         button.show(Face::Symbol("checkmark"));
     });
     copy.show(Face::Symbol("doc.on.doc"));
-    let mut buttons = vec![close, copy];
+    let mut buttons = vec![copy];
     if is_one_line(&text) {
         let insert = telling(Touch::Insert(text));
         let insert = Button::new(main, canvas, "Type the answer where you are", move |_| insert());
@@ -200,28 +220,6 @@ fn buttons(
         buttons.push(insert);
     }
     buttons
-}
-
-/// As high as it is with all its lines.
-fn text_view(_: MainThreadMarker, canvas: Canvas, answer: &Drawing) -> Retained<NSTextView> {
-    // SAFETY: it makes one of the class that it is sent to, here on the main
-    // thread.
-    let view: Retained<Text> = unsafe { msg_send![Text::class(), textViewUsingTextLayoutManager: false] };
-    view.setEditable(false);
-    view.setDrawsBackground(false);
-    view.setFrame(rect(Rect::new(0.0, 0.0, WIDTH, 0.0)));
-    view.setTextContainerInset(NSSize::new(SIDE, AROUND));
-    // SAFETY: the view keeps its parts as long as it lives.
-    let parts = unsafe { (view.textStorage(), view.textContainer(), view.layoutManager()) };
-    if let (Some(storage), Some(container), Some(lines)) = parts {
-        container.setLineFragmentPadding(0.0);
-        let accent = answer.colour.unwrap_or(canvas.look.accent());
-        storage.setAttributedString(&page(&answer.words, canvas.look, accent));
-        lines.ensureLayoutForTextContainer(&container);
-        let height = lines.usedRectForTextContainer(&container).size.height.ceil();
-        view.setFrame(rect(Rect::new(0.0, 0.0, WIDTH, height + 2.0 * AROUND)));
-    }
-    view.into_super()
 }
 
 define_class!(
@@ -244,45 +242,5 @@ impl Sheet {
         let sheet = Sheet::alloc(main).set_ivars(());
         // SAFETY: a view is made with its frame.
         unsafe { msg_send![super(sheet), initWithFrame: rect(size.at(0.0, 0.0))] }
-    }
-}
-
-define_class!(
-    // SAFETY: a text view may have subclasses, and this one keeps nothing.
-    #[unsafe(super(NSTextView))]
-    #[thread_kind = MainThreadOnly]
-    /// Words can be selected at once, although its window has not the
-    /// keyboard yet.
-    struct Text;
-
-    impl Text {
-        #[unsafe(method(acceptsFirstMouse:))]
-        fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
-            true
-        }
-
-        #[unsafe(method(performKeyEquivalent:))]
-        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
-            self.does(event)
-        }
-    }
-);
-
-impl Text {
-    /// The menu bar may be that of another app, or have no such item.
-    fn does(&self, shortcut: &NSEvent) -> bool {
-        type Held = NSEventModifierFlags;
-        let any = Held::Command | Held::Shift | Held::Option | Held::Control;
-        if shortcut.modifierFlags() & any != Held::Command {
-            return false;
-        }
-        let key = shortcut.charactersIgnoringModifiers().map(|key| key.to_string());
-        // SAFETY: nobody in particular asks for it.
-        match key.as_deref() {
-            Some("c") => unsafe { self.copy(None) },
-            Some("a") => unsafe { self.selectAll(None) },
-            _ => return false,
-        }
-        true
     }
 }

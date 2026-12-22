@@ -114,7 +114,7 @@ impl Button {
                 let line = words.line(200.0);
                 let size = Size::new(line.w + 24.0, HEIGHT);
                 let on = canvas.line(&words, line.around(size.at(0.0, 0.0).center()));
-                (size, Some(on.into_super()))
+                (size, Some(on))
             }
         };
         if let Some(layer) = self.layer() {

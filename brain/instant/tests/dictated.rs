@@ -320,9 +320,7 @@ fn the_verb_comes_in_many_ways() {
         ("Por favor, escribe hola.", "hola"),
         ("Ahora escribe hola.", "hola"),
         ("Freefall, escribe hola.", "hola"),
-        ("¿Puedes escribir hola?", "hola"),
-        ("¿Podrías escribir llego tarde?", "llego tarde"),
-        ("Can you type hello?", "hello"),
+        ("Freefall, ¿puedes escribir hola?", "hola"),
         ("Teclea hola.", "hola"),
         ("Teclea 1234.", "1234"),
         ("Dicta hola, ¿qué tal?", "hola, ¿qué tal?"),
@@ -334,6 +332,19 @@ fn the_verb_comes_in_many_ways() {
         ("Type \"it.\"", "it."),
         ("Write \"a poem\".", "a poem"),
     ]);
+}
+
+/// People ask that of each other, too, and the microphone is always open.
+#[test]
+fn a_question_is_an_order_when_it_is_surely_for_the_agent() {
+    for (said, text) in [
+        ("¿Puedes escribir hola?", "hola"),
+        ("¿Podrías escribir llego tarde?", "llego tarde"),
+        ("Can you type hello?", "hello"),
+    ] {
+        assert_eq!(lines(said, LIVE), None, "{said}");
+        assert_eq!(lines(said, ASKED), Some(vec![typed(text)]), "{said}");
+    }
 }
 
 /// A name or a search has no full stop. Two sentences do.
@@ -420,8 +431,8 @@ fn an_ending_that_sends_it_is_no_text() {
         ),
         ("Type hola y dale a enter.", "hola"),
         ("Escribe on my way and send it.", "on my way"),
-        ("¿Puedes escribir hola y enviarlo?", "hola"),
-        ("¿Puedes escribir hola y dar a enter?", "hola"),
+        ("Freefall, ¿puedes escribir hola y enviarlo?", "hola"),
+        ("Freefall, ¿puedes escribir hola y dar a enter?", "hola"),
     ]);
 }
 

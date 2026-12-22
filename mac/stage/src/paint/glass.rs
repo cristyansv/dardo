@@ -1,5 +1,5 @@
-//! A sheet of glass for words to lie on: its tint, the light on its edge and
-//! the shadow under it. Layers cannot blur the screen behind it: the overlay
+//! A sheet of glass for words to lie on: its tint and the light on its edge,
+//! and what is around it. Layers cannot blur the screen behind it: the overlay
 //! lays a view of AppKit under it that does.
 
 use freefall_system::Rect;
@@ -24,12 +24,19 @@ pub(crate) struct Pane {
 /// Its places are from its own top left corner.
 pub(crate) struct Glass {
     pub layer: Retained<CALayer>,
-    casts: [Retained<CALayer>; SHADOWS.len()],
-    /// All but the sheet: one would see its shadow through it.
-    around: Retained<CAShapeLayer>,
+    around: Option<Around>,
     tint: Retained<CAGradientLayer>,
     rim: Retained<CAGradientLayer>,
     rim_line: Retained<CALayer>,
+}
+
+/// The shadow of a sheet, and a fine line against what is as light or as dark
+/// as it. Its places are from the top left corner of the sheet.
+pub(crate) struct Around {
+    pub layer: Retained<CALayer>,
+    casts: [Retained<CALayer>; SHADOWS.len()],
+    /// All but the sheet: one would see its shadow through it.
+    beyond: Retained<CAShapeLayer>,
     edge: Retained<CALayer>,
     edge_width: f64,
 }
@@ -37,7 +44,50 @@ pub(crate) struct Glass {
 impl Glass {
     /// `tint`: from its top to its bottom.
     pub fn new(canvas: Canvas, tint: [Colour; 2]) -> Glass {
+        let mut glass = Glass::alone(canvas, tint);
+        let around = Around::new(canvas);
+        glass.layer.insertSublayer_atIndex(&around.layer, 0);
+        glass.around = Some(around);
+        glass
+    }
+
+    /// Without what is around it.
+    pub fn alone(canvas: Canvas, tint: [Colour; 2]) -> Glass {
         let look = canvas.look;
+        let layer = canvas.group();
+        let tint = canvas.gradient(Rect::default(), &tint, (0.5, 0.0), (0.5, 1.0));
+        let rim = canvas.gradient(Rect::default(), &look.rim(), (0.5, 0.0), (0.5, 1.0));
+        rim.setHidden(!look.is_glass());
+        let rim_line = canvas.group();
+        rim_line.setBorderColor(Some(&colour(WHITE)));
+        rim_line.setBorderWidth(1.0);
+        cut(&rim, &rim_line);
+        layer.addSublayer(&tint);
+        layer.addSublayer(&rim);
+        Glass {
+            layer,
+            around: None,
+            tint,
+            rim,
+            rim_line,
+        }
+    }
+
+    pub fn fit(&self, size: Size, round: f64) {
+        let area = size.at(0.0, 0.0);
+        self.layer.setFrame(rect(area));
+        for layer in [&self.tint, &self.rim, &self.rim_line] as [&CALayer; 3] {
+            layer.setFrame(rect(area));
+            layer.setCornerRadius(round);
+        }
+        if let Some(around) = &self.around {
+            around.fit(size, round);
+        }
+    }
+}
+
+impl Around {
+    pub fn new(canvas: Canvas) -> Around {
         let layer = canvas.group();
         let shadow = canvas.group();
         let casts = SHADOWS.map(|glow| {
@@ -46,32 +96,20 @@ impl Glass {
             shadow.addSublayer(&cast);
             cast
         });
-        let around = canvas.fill(Outline::new().path(), WHITE);
+        let beyond = canvas.fill(Outline::new().path(), WHITE);
         // SAFETY: a constant of Core Animation.
-        around.setFillRule(unsafe { kCAFillRuleEvenOdd });
-        cut(&shadow, &around);
-
-        let tint = canvas.gradient(Rect::default(), &tint, (0.5, 0.0), (0.5, 1.0));
-        let rim = canvas.gradient(Rect::default(), &look.rim(), (0.5, 0.0), (0.5, 1.0));
-        rim.setHidden(!look.is_glass());
-        let rim_line = canvas.group();
-        rim_line.setBorderColor(Some(&colour(WHITE)));
-        rim_line.setBorderWidth(1.0);
-        cut(&rim, &rim_line);
-        let (ink, edge_width) = look.edge();
+        beyond.setFillRule(unsafe { kCAFillRuleEvenOdd });
+        cut(&shadow, &beyond);
+        let (ink, edge_width) = canvas.look.edge();
         let edge = canvas.group();
         edge.setBorderColor(Some(&colour(ink)));
         edge.setBorderWidth(edge_width);
-        for part in [&shadow, &tint, &rim, &edge] as [&CALayer; 4] {
-            layer.addSublayer(part);
-        }
-        Glass {
+        layer.addSublayer(&shadow);
+        layer.addSublayer(&edge);
+        Around {
             layer,
             casts,
-            around,
-            tint,
-            rim,
-            rim_line,
+            beyond,
             edge,
             edge_width,
         }
@@ -79,17 +117,12 @@ impl Glass {
 
     pub fn fit(&self, size: Size, round: f64) {
         let area = size.at(0.0, 0.0);
-        self.layer.setFrame(rect(area));
         let outline = Outline::new().rounded(area, round);
         for cast in &self.casts {
             cast.setShadowPath(Some(outline.path()));
         }
         let all = Outline::new().rounded(area.grown(80.0), 0.0).rounded(area, round);
-        self.around.setPath(Some(all.path()));
-        for layer in [&self.tint, &self.rim, &self.rim_line] as [&CALayer; 3] {
-            layer.setFrame(rect(area));
-            layer.setCornerRadius(round);
-        }
+        self.beyond.setPath(Some(all.path()));
         self.edge.setFrame(rect(area.grown(self.edge_width)));
         self.edge.setCornerRadius(round + self.edge_width);
     }

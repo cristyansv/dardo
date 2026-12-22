@@ -63,6 +63,19 @@ impl Hands {
         self.act(Runner::let_go).await.unwrap_or_default()
     }
 
+    /// The lines from now on do not go on from the ones until now: they are for
+    /// the app in front, unless they say where. It stops nothing.
+    pub fn forget(&self) {
+        let work = self.work.clone();
+        let job = move |runner: &mut Runner| {
+            runner.forget();
+            work.now(|now| now.app = runner.app());
+        };
+        if let Some(jobs) = &self.jobs {
+            let _ = jobs.send(Box::new(job));
+        }
+    }
+
     pub fn brake(&self) -> Brake {
         self.brake.clone()
     }
@@ -241,8 +254,20 @@ mod tests {
             app: None,
         };
         let there = Order::Act(Action::Move(Point::new(5.0, 5.0)));
-        hands.run(there, behind).await.unwrap();
-        assert_eq!(hands.work().app().unwrap().pid, 500);
+        hands.run(there, behind.clone()).await.unwrap();
+        hands.let_go().await;
+        assert_eq!(hands.work().app().unwrap().pid, 500, "also after a rest");
+        hands.forget();
+        let key = Order::Act(Action::Press(vec!["tab"]));
+        hands.run(key, behind).await.unwrap();
+        assert_eq!(hands.work().app().unwrap().pid, 600, "the one in front");
+        hands.forget();
+        let forgets = async {
+            while hands.work().app().is_some() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), forgets).await.unwrap();
     }
 
     #[tokio::test]

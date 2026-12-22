@@ -2,6 +2,8 @@
 //! allows come together here.
 
 mod asking;
+mod live;
+mod patience;
 mod seen;
 mod session;
 mod setup;
@@ -35,6 +37,8 @@ use crate::tasks::Tasks;
 use crate::view::{Fix, Problem, Rehearsal, View};
 use crate::wait::{first_of, there};
 use crate::wish::Wish;
+use live::Live;
+use patience::Patience;
 
 /// What there is to see before the app runs.
 pub fn first_view(places: &Places) -> View {
@@ -76,8 +80,10 @@ struct App {
     broken: Option<Problem>,
     /// They wanted to speak and macOS does not let the app hear them.
     deaf: bool,
-    /// With whom Live is on, and how many pictures a second they get.
-    live: Option<(String, Option<f64>)>,
+    live: Live,
+    /// Why Live does not go on. It is tried again.
+    setback: Option<Notice>,
+    patience: Patience,
     /// What they said last with the talk keys.
     said: Vec<i16>,
     /// Why the shortcut to talk does not work.
@@ -95,7 +101,6 @@ struct Wants {
     request: Option<Request>,
     /// They hold the talk keys.
     talks: bool,
-    live: bool,
 }
 
 enum Request {
@@ -111,7 +116,13 @@ enum Errand {
     Download,
     /// What the user said, as this Mac understands it.
     Words,
+    /// They are about to allow something.
     Permissions,
+    /// What Live lacks.
+    Lacks,
+    SignIn,
+    /// A pause, and then what failed.
+    Again,
 }
 
 /// What comes of an errand.
@@ -159,7 +170,9 @@ impl App {
             wants: Wants::default(),
             broken: None,
             deaf: false,
-            live: None,
+            live: Live::default(),
+            setback: None,
+            patience: Patience::default(),
             said: vec![],
             talk_problem: None,
             is_stale: false,
@@ -208,7 +221,7 @@ impl App {
                     samples,
                     level,
                     is_back: false,
-                }) => self.pass_on(&samples, level),
+                }) if !self.begins_live() => self.pass_on(&samples, level),
                 event => return event,
             }
         }
@@ -263,11 +276,12 @@ impl App {
             self.give_up(&problem.notice);
         }
         self.follow_voice();
+        self.look_for_needs();
         self.deliver();
     }
 
     fn wants_anything(&self) -> bool {
-        self.wants.request.is_some() || self.wants.talks || self.wants.live
+        self.wants.request.is_some() || self.wants.talks
     }
 
     fn give_up(&mut self, why: &Notice) {
@@ -279,21 +293,29 @@ impl App {
     }
 
     fn stop(&mut self) {
-        self.wants.request = None;
+        if let Some(open) = &self.open {
+            open.session.stop(NackScope::Escape);
+        }
+        // Nothing that they said until now is for what comes next.
+        self.wants = Wants::default();
+        self.end_live();
+        self.microphone = None;
+        self.said.clear();
         self.errands.cancel(&Errand::Words);
         self.ports.sound.hush();
         self.inserted("Insert did not run");
         if self.rehearses() {
             self.view.rehearsal = Some(Rehearsal::Failed("You stopped it.".into()));
         }
-        if let Some(open) = &self.open {
-            open.session.stop(NackScope::Escape);
-        }
         self.show.stage.cancel_preview(now());
     }
 
     /// What went wrong may not go wrong any more.
     fn try_again(&mut self) {
+        self.setback = None;
+        self.patience = Patience::default();
+        self.errands.cancel(&Errand::Again);
+        self.look_at_permissions();
         if self
             .view
             .problem
@@ -305,7 +327,6 @@ impl App {
         if self.open.is_some() {
             return;
         }
-        self.look_at_permissions();
         let failed = self.thinker.take_if(|thinker| thinker.brain.is_err()).is_some();
         let broke = self.broken.take().is_some();
         if failed || (broke && self.thinker.is_none()) {

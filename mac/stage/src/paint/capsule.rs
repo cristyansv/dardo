@@ -13,6 +13,7 @@ use super::glass::{Glass, Pane};
 use super::place::rect;
 use super::speech::Speech;
 use super::swap::Leaving;
+use crate::bubble::Bubble;
 use crate::geometry::{Size, between, moved};
 use crate::layout::{self, ROUND};
 use crate::life::{Presence, earliest, ease_out, share};
@@ -92,12 +93,14 @@ impl Capsule {
         self.layer.setOpacity(opacity as f32);
         if let Some(says) = says {
             self.put(says, layout::is_left(middle, display), now);
-        } else if opacity == 0.0 {
-            self.shown = None;
+        } else if opacity == 0.0
+            && let Some(old) = self.shown.take()
+        {
+            old.on.layer().removeFromSuperlayer();
             self.before = None;
         }
         let next = says.and_then(|says| self.fill(says, now));
-        self.area = layout::capsule(self.size, middle, display);
+        self.area = self.canvas.sharp(layout::capsule(self.size, middle, display));
         self.layer.setFrame(rect(self.area));
         earliest([next, self.presence.changes(now), self.leaving.sweep(now)])
     }
@@ -141,30 +144,33 @@ impl Capsule {
             _ => 1.0,
         };
         let way = glides(&self.before);
+        let come = |bubble: &Bubble| if is_still { 1.0 } else { bubble.come(now) };
         let shown = self.shown.as_mut()?;
-        let (goal, next) = match (&mut shown.on, says) {
+        let (goal, next) = match (&shown.on, says) {
             (On::Speech(speech), Says::Bubble(bubble)) => {
-                let come = if is_still { 1.0 } else { bubble.come(now) };
-                speech.show(bubble, come, now);
                 // Where something else was, the glass does not close first.
                 let goes_on = self.before.is_none() || bubble.known > 0;
-                (speech.size(if goes_on { come } else { 1.0 }), bubble.changes(now))
+                let come = if goes_on { come(bubble) } else { 1.0 };
+                (speech.size(come), bubble.changes(now))
             }
-            (On::Question(asking), Says::Question(question)) => {
-                asking.show(question, now);
-                (asking.size, None)
-            }
+            (On::Question(asking), _) => (asking.size, None),
             _ => return None,
         };
         let size = match self.before {
             Some((from, _)) => between(from, goal, ease_out(way)),
             None => goal,
         };
+        let size = Size::new(self.canvas.pixel(size.w), self.canvas.pixel(size.h));
         if self.size != size {
             self.size = size;
             let round = ROUND.min(size.h / 2.0);
             self.glass.fit(size, round);
             shown.on.fit(size, round);
+        }
+        match (&mut shown.on, says) {
+            (On::Speech(speech), Says::Bubble(bubble)) => speech.show(bubble, come(bubble), now),
+            (On::Question(asking), Says::Question(question)) => asking.show(question, now),
+            _ => return None,
         }
         earliest([next, (way < 1.0).then_some(now)])
     }
@@ -248,9 +254,9 @@ mod tests {
         let (half, _) = world.show(126);
         let (all, _) = world.show(252);
         assert!(half.w > LINE && half.w < all.w && half.h == LINE, "{half:?} {all:?}");
-        assert_eq!(world.show(752), (all, Some(3232)), "it waits to be read");
-        assert_eq!(world.show(3232), (all, Some(3232)), "and fades");
-        assert_eq!(world.show(3500), (all, None));
+        assert_eq!(world.show(752), (all, Some(4332)), "it waits to be read");
+        assert_eq!(world.show(4332), (all, Some(4332)), "and fades");
+        assert_eq!(world.show(4600), (all, None));
         assert_eq!(world.capsule.pane(), None);
     }
 
@@ -267,7 +273,9 @@ mod tests {
     #[test]
     fn it_goes_from_the_size_of_one_to_that_of_the_other() {
         let mut world = World::new(Look::default());
-        world.stage.transcript("open the budget and send it", world.at(0));
+        world
+            .stage
+            .transcript("open the budget and send it to Ana", world.at(0));
         let (heard, _) = world.show(1000);
         world.stage.ask("Press Send", Duration::from_secs(5), world.at(1000));
         assert_eq!(world.show(1000).0, heard);
@@ -279,15 +287,37 @@ mod tests {
     }
 
     #[test]
+    fn nothing_is_left_of_what_was_there_before() {
+        let mut world = World::new(Look::default());
+        // SAFETY: nobody else changes them.
+        let layers = |world: &World| unsafe { world.capsule.layer.sublayers() }.unwrap().count();
+        world.stage.say("Opening the budget", world.at(0));
+        world.show(0);
+        world.show(1000);
+        assert_eq!(layers(&world), 2, "the glass and the words");
+        world.show(4400);
+        world.show(4600);
+        assert_eq!(layers(&world), 1, "they have faded");
+        world.stage.transcript("send it", world.at(5000));
+        world.show(5000);
+        world.show(5400);
+        world.stage.ask("Press Send", Duration::from_secs(5), world.at(6000));
+        world.show(6000);
+        assert_eq!(layers(&world), 3, "one goes while the other comes");
+        world.show(6300);
+        assert_eq!(layers(&world), 2, "it is gone");
+    }
+
+    #[test]
     fn a_long_text_is_no_higher_than_what_is_read_of_it() {
         let mut world = World::new(Look::default());
         let text = "and then one more thing about the budget ".repeat(20);
         world.stage.typing(&text, world.at(0));
         assert!(world.show(100).0.h > LINE);
-        assert_eq!(world.show(2000).0.h, LINE + 2.0 * 22.0, "three lines");
+        assert_eq!(world.show(2000).0.h, LINE + 2.0 * 24.0, "three lines");
         world.stage.say(&text, world.at(2000));
         world.show(2000);
-        assert_eq!(world.show(3000).0.h, 25.0 + 7.0 * 20.0, "seven smaller ones");
+        assert_eq!(world.show(3000).0.h, 24.0 + 7.0 * 21.0, "seven smaller ones");
     }
 
     #[test]

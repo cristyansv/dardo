@@ -5,6 +5,7 @@
 
 mod announcer;
 mod answer;
+mod blur;
 mod board;
 pub mod brand;
 mod breaking;
@@ -32,20 +33,25 @@ mod placing;
 mod press;
 mod progress;
 mod question;
+mod reading;
 mod scene;
 mod shape;
 mod signs;
 mod stage;
+mod stay;
+mod taken;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod theme;
 mod touch;
 
+pub use blur::Blur;
 pub use choices::{Choices, Speed};
 pub use following::{Seen, Watch};
 pub use landing::Landing;
 pub use overlay::Overlay;
+pub use paint::{Setting, Text, letters_as_they_are, spoken};
+pub use reading::{Reading, Scroll};
 pub use scene::Scene;
-pub use signs::signs;
 pub use stage::Stage;
-pub use touch::Touch;
+pub use touch::{Touch, Waits};

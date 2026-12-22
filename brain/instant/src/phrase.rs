@@ -46,16 +46,18 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
     if text.contains('\n') || len(text) > MAX_TYPED + ROOM_FOR_THE_VERB {
         return None;
     }
+    let bare = without_courtesies(text);
+    if situation.overheard && bare.is_for_anybody() {
+        return None;
+    }
     // Before anything else: "gracias" and "por favor" may be what to type.
-    let (asked, asks) = without_courtesies_before(text);
-    let asked = asked.replace('’', "'");
-    if let Some(order) = dictation::Order::read(&asked, asks, situation.overheard) {
+    let asked = without_courtesies_before(text).words.replace('’', "'");
+    if let Some(order) = dictation::Order::read(&asked, bare.asks, situation.overheard) {
         let is_mail = situation.app.is_some_and(|app| MAIL.contains(&app));
         return order.text(is_mail).map(Intent::Type);
     }
-    let (whole, asks) = without_courtesies(text);
-    let whole = whole.trim_start_matches(['¡', '¿']);
-    let whole = if asks { whole.trim_end_matches('?') } else { whole };
+    let whole = bare.words.trim_start_matches(['¡', '¿']);
+    let whole = if bare.asks { whole.trim_end_matches('?') } else { whole };
     let request = whole.replace('’', "'");
     let request = strip(request.trim_end_matches([' ', '.', '!']));
     // Dictation and keyboards leave accents out, or write them apart.
