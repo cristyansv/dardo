@@ -56,7 +56,8 @@ tasks
 stop"#;
 const ABOUT_LIVE_COMMANDS: &str = "
 - delegate hands a long job to the planner, which sees the screen itself and works while the user keeps talking. Do \
-                                   everything else yourself.
+                                   everything else yourself: what you can write as commands is no long job, however many \
+                                   seconds it takes.
 - task notes something for later, tasks lists what was noted, and stop ends what the planner does.";
 
 const AS_REQUEST: &str = "The user types what they want, or says it while they hold a key.";
@@ -93,6 +94,7 @@ drag X1 Y1 X2 Y2
 type "text"
 press enter
 press COMMAND+a{open_line}
+wait 3000
 circle X Y 30
 arrow X1 Y1 X2 Y2
 label X Y "text"
@@ -100,6 +102,8 @@ clear{more}
 
 - X Y are pixels of the attached screenshot: point at the middle of what you see there. For something that is not in it, such as what an earlier command brings, write @"its words" in place of X Y: the words that are on it ("Search field", "second result"). Freefall waits until it is there and locates it. The screen may be in another language than the user speaks: write the words in the language of the screen, and also in the user's when you have not seen it yet, as in @"Search|Buscar".{open}
 - To fill a field: click it, then type, then press enter if it should submit.
+- In most apps press control+tab goes to the next tab, and press control+shift+tab to the one before.
+- wait 3000 gives the user three seconds to look at what is there. To show them three tabs for three seconds each: wait 3000, press control+tab, wait 3000, press control+tab, wait 3000. Never write it for what a command brings: Freefall waits for that by itself.
 - scroll X Y down shows what comes next in the page or the list at X Y, and scroll X Y up what came before. A number is how many times as much as can be seen of it now (scroll X Y down 0.5, scroll X Y down 3), and two are pixels to the right and down (scroll X Y 0 300). scroll X Y bottom and scroll X Y top go to its end and its beginning.{parts}
 - circle, arrow and label show where on the screen something is and never act; clear takes them away, and with them the cards and bubbles of Freefall itself. Never click on those: when the user wants them gone, write clear.{more_about}
 
@@ -176,6 +180,17 @@ mod tests {
             assert!(text.contains(&format!("scroll X Y {far}")), "{far}");
             let read = Grammar::default().read(&format!("scroll 5 6 {far}"));
             assert!(matches!(read, Some(Ok(_))), "{far}: {read:?}");
+        }
+    }
+
+    #[test]
+    fn a_look_at_every_tab_is_written_as_commands() {
+        let text = instructions(Platform::Macos, Reaches::AsRequest);
+        assert!(text.contains("\nwait 3000\n"));
+        for line in ["wait 3000", "press control+tab", "press control+shift+tab"] {
+            assert!(text.contains(line), "{line}");
+            let read = Grammar::default().read(line);
+            assert!(matches!(read, Some(Ok(_))), "{line}: {read:?}");
         }
     }
 
