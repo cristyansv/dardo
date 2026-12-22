@@ -18,10 +18,12 @@ use super::{Errand, Found, Looker, front, page, scan};
 use crate::budget::{Budget, after};
 use crate::hold::Hold;
 
-/// How long a picture waits to know what has the keys.
-const WAIT: Duration = Duration::from_millis(100);
+/// How long a picture waits to know what has the keys. An app that is late is
+/// asked with the next picture again, and one that always needs longer than
+/// this would hold them all: on a busy Mac a tenth of a second was too short.
+const WAIT: Duration = Duration::from_millis(500);
 /// How long one answer of an app may take, in seconds.
-const PATIENCE: f32 = 0.08;
+const PATIENCE: f32 = 0.4;
 /// How long an app is looked through for its password fields.
 const LOOK: Duration = Duration::from_millis(300);
 /// How long an answer about the permission holds.
@@ -76,12 +78,12 @@ impl Accessibility {
 }
 
 impl Looker for Accessibility {
-    fn focus(&mut self, scope: Scope) -> Focus {
+    fn focus(&mut self, scope: Scope) -> (Focus, Duration) {
         if !self.is_allowed(Instant::now()) {
-            return Focus::Unsure(Hold::NoAccess);
+            return (Focus::Unsure(Hold::NoAccess), Duration::ZERO);
         }
-        let focus = self.keys.ask(scope, WAIT);
-        focus.unwrap_or(Focus::Unsure(Hold::FocusUnknown))
+        let (focus, took) = self.keys.time(scope, WAIT);
+        (focus.unwrap_or(Focus::Unsure(Hold::FocusUnknown)), took)
     }
 
     fn send(&mut self, errand: Errand) {
@@ -179,25 +181,17 @@ mod tests {
 
     use super::super::ask::WEB_AREA;
     use super::*;
+    use crate::hurried::testing::is_hurried;
 
     /// On a busy Mac quiet work can take seconds, and the user would wait for
     /// a picture that long.
     #[test]
     fn what_a_picture_waits_for_is_no_quiet_work() {
-        let (found, answers) = channel();
-        let tells_its_priority = move |_| {
-            let mut class = libc::qos_class_t::QOS_CLASS_UNSPECIFIED;
-            // SAFETY: it only reads what this thread has.
-            unsafe { libc::pthread_get_qos_class_np(libc::pthread_self(), &mut class, &mut 0) };
-            let _ = found.send(class as u32);
-        };
-        let mut looker = Accessibility::new(Arc::new(FakeDesk::new()), None, tells_its_priority);
+        let (tell, told) = channel();
+        let found = move |_| tell.send(is_hurried()).unwrap();
+        let mut looker = Accessibility::new(Arc::new(FakeDesk::new()), None, found);
         looker.send(Errand::Check(FakeElement::new(WEB_AREA)));
-        let priority = answers.recv_timeout(Duration::from_secs(20)).unwrap();
-        assert!(
-            priority >= libc::qos_class_t::QOS_CLASS_USER_INITIATED as u32,
-            "{priority:#x}"
-        );
+        assert!(told.recv_timeout(Duration::from_secs(20)).unwrap());
     }
 
     /// Who asks it off the main thread waits for that one.

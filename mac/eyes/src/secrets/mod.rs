@@ -1,8 +1,10 @@
 //! Password fields: where they are in a picture, and when nobody can tell.
 //!
 //! The field with the keys is asked for with every picture, and any doubt
-//! about it holds the picture. The others are looked for now and then: they
-//! show only dots, and an app can have too many elements to be sure.
+//! about it holds the picture. An answer that comes late is about another
+//! moment than the picture, so it needs one from before that says the same.
+//! The other fields are looked for now and then: they show only dots, and an
+//! app can have too many elements to be sure.
 
 mod ask;
 mod focus;
@@ -32,12 +34,19 @@ const AGAIN: Duration = Duration::from_millis(500);
 /// How long the check of a page holds.
 const GOOD: Duration = Duration::from_secs(1);
 const FORGET: Duration = Duration::from_secs(10);
+/// How old a picture may be when the answer about the keys comes, for that
+/// answer alone to let it go.
+const FRESH: Duration = Duration::from_millis(150);
+/// How far apart two answers may be to speak for the time between them. A still
+/// screen is looked at once a second, and what gets other keys changes it.
+const APART: Duration = Duration::from_secs(2);
 
 /// Who has the keys, and who looks for what takes longer than a picture can
 /// wait.
 pub(crate) trait Looker {
-    /// Answers at once: [`Hold::FocusUnknown`] when an app does not.
-    fn focus(&mut self, scope: Scope) -> Focus;
+    /// And how long it took: [`Hold::FocusUnknown`] when an app does not say so
+    /// in time.
+    fn focus(&mut self, scope: Scope) -> (Focus, Duration);
     /// What it finds comes back later, to [`Secrets::learn`].
     fn send(&mut self, errand: Errand);
 }
@@ -64,9 +73,17 @@ pub(crate) fn fields_of(app: &Handle, is_late: &dyn Fn() -> bool) -> Vec<Rect> {
 
 #[derive(Default)]
 pub(crate) struct Secrets {
+    keys: Option<Keys>,
     scan: Option<LastScan>,
     is_scanning: bool,
     pages: Vec<KnownPage>,
+}
+
+/// What the last answers about the keys agree on.
+struct Keys {
+    password: Option<Rect>,
+    since: Instant,
+    last: Instant,
 }
 
 struct LastScan {
@@ -82,20 +99,52 @@ struct KnownPage {
 }
 
 impl Secrets {
-    /// The fields to hide in a picture of `scope` that is taken now.
-    pub fn verdict(&mut self, scope: Scope, now: Instant, looker: &mut impl Looker) -> Result<Vec<Rect>, Hold> {
-        let (focused, hold) = match looker.focus(scope) {
+    /// The fields to hide in a picture of `scope` that was `taken` then.
+    pub fn verdict(
+        &mut self,
+        scope: Scope,
+        taken: Instant,
+        now: Instant,
+        looker: &mut impl Looker,
+    ) -> Result<Vec<Rect>, Hold> {
+        let (focus, took) = looker.focus(scope);
+        let (focused, hold) = match focus {
             Focus::Harmless => (None, None),
             Focus::Password(field) => (Some(field), None),
             Focus::Page(page) => (None, self.hold_of(page, now, looker)),
-            Focus::HiddenPage(_) => return Err(Hold::PageHidden),
-            Focus::Unsure(hold) => return Err(hold),
+            // It says nothing about any moment.
+            Focus::Unsure(Hold::FocusUnknown) => return Err(Hold::FocusUnknown),
+            Focus::Unsure(hold) => return self.doubt(hold),
+            Focus::HiddenPage(_) => return self.doubt(Hold::PageHidden),
         };
         let others = scope.app().map(|app| self.fields_of(app, now, looker));
-        match hold {
-            Some(hold) => Err(hold),
-            None => Ok(focused.into_iter().chain(others.into_iter().flatten()).collect()),
+        if let Some(hold) = hold {
+            return self.doubt(hold);
         }
+        let came = now + took;
+        let since = self.agree(focused, came);
+        if since > taken && came.duration_since(taken) > FRESH {
+            return Err(Hold::FocusUnknown);
+        }
+        Ok(focused.into_iter().chain(others.into_iter().flatten()).collect())
+    }
+
+    /// Since when every answer about the keys was this one.
+    fn agree(&mut self, password: Option<Rect>, came: Instant) -> Instant {
+        let same = |keys: &Keys| keys.password == password && came.duration_since(keys.last) < APART;
+        let since = self.keys.take().filter(same).map_or(came, |keys| keys.since);
+        self.keys = Some(Keys {
+            password,
+            since,
+            last: came,
+        });
+        since
+    }
+
+    /// A password may have the keys now, so no answer from before counts.
+    fn doubt<T>(&mut self, hold: Hold) -> Result<T, Hold> {
+        self.keys = None;
+        Err(hold)
     }
 
     /// Whether pictures that this page held can leave now.
@@ -165,6 +214,7 @@ pub(crate) mod testing {
     /// Knows what a test told it, and keeps the errands it was given.
     pub(crate) struct FakeLooker {
         pub focus: Focus,
+        pub took: Duration,
         pub scopes: Vec<Scope>,
         /// What happens while it looks.
         pub meanwhile: Box<dyn Fn()>,
@@ -175,6 +225,7 @@ pub(crate) mod testing {
         fn default() -> FakeLooker {
             FakeLooker {
                 focus: Focus::Harmless,
+                took: Duration::ZERO,
                 scopes: Vec::new(),
                 meanwhile: Box::new(|| {}),
                 errands: Vec::new(),
@@ -194,10 +245,10 @@ pub(crate) mod testing {
     }
 
     impl Looker for FakeLooker {
-        fn focus(&mut self, scope: Scope) -> Focus {
+        fn focus(&mut self, scope: Scope) -> (Focus, Duration) {
             self.scopes.push(scope);
             (self.meanwhile)();
-            self.focus.clone()
+            (self.focus.clone(), self.took)
         }
 
         fn send(&mut self, errand: Errand) {
@@ -238,9 +289,13 @@ mod tests {
         }
 
         fn take(&mut self, seconds: f64, focus: Focus, app: i32) -> Result<Vec<Rect>, Hold> {
-            let now = self.at(seconds);
+            self.take_old(seconds, seconds, focus, app)
+        }
+
+        fn take_old(&mut self, taken: f64, now: f64, focus: Focus, app: i32) -> Result<Vec<Rect>, Hold> {
+            let (taken, now) = (self.at(taken), self.at(now));
             self.looker.focus = focus;
-            self.secrets.verdict(Scope::App(app), now, &mut self.looker)
+            self.secrets.verdict(Scope::App(app), taken, now, &mut self.looker)
         }
 
         fn scanned(&mut self, seconds: f64, app: i32, fields: &[Rect]) {
@@ -294,8 +349,8 @@ mod tests {
     fn a_password_prompt_is_hidden_even_when_no_app_is_in_front() {
         let (mut secrets, mut looker) = (Secrets::default(), FakeLooker::default());
         looker.focus = Focus::Password(FOCUSED);
-        let nobody = Scope::Screen { front: None };
-        assert_eq!(secrets.verdict(nobody, Instant::now(), &mut looker), Ok(vec![FOCUSED]));
+        let (nobody, now) = (Scope::Screen { front: None }, Instant::now());
+        assert_eq!(secrets.verdict(nobody, now, now, &mut looker), Ok(vec![FOCUSED]));
         assert!(looker.given_out().is_empty());
     }
 
@@ -307,6 +362,77 @@ mod tests {
         }
         assert_eq!(pictures.take(0.0, Focus::HiddenPage(APP), APP), Err(Hold::PageHidden));
         assert!(pictures.given_out().is_empty());
+    }
+
+    /// On a busy Mac an app needs half a second to say what has the keys, and
+    /// what had them when the picture was taken is not in its answer.
+    #[test]
+    fn a_late_answer_counts_when_the_one_from_before_was_the_same() {
+        const LATE: Result<Vec<Rect>, Hold> = Err(Hold::FocusUnknown);
+        let mut pictures = Pictures::new();
+        pictures.looker.took = Duration::from_millis(400);
+        assert_eq!(
+            pictures.take(0.0, Focus::Harmless, APP),
+            LATE,
+            "nobody knows what had them"
+        );
+        assert_eq!(
+            pictures.take_old(0.3, 0.5, Focus::Harmless, APP),
+            LATE,
+            "it is from before"
+        );
+        assert_eq!(pictures.take(1.0, Focus::Harmless, APP), Ok(vec![]));
+        // An app that did not answer at all takes nothing back.
+        assert_eq!(pictures.take(1.5, Focus::Unsure(Hold::FocusUnknown), APP), LATE);
+        assert_eq!(pictures.take(2.0, Focus::Harmless, APP), Ok(vec![]));
+
+        assert_eq!(pictures.take(2.5, Focus::Password(FOCUSED), APP), LATE);
+        assert_eq!(pictures.take(3.0, Focus::Password(FOCUSED), APP), Ok(vec![FOCUSED]));
+        assert_eq!(pictures.take(3.5, Focus::Password(OTHER), APP), LATE, "it moved");
+        assert_eq!(pictures.take(4.0, Focus::Harmless, APP), LATE, "it had them until now");
+        assert_eq!(pictures.take(4.5, Focus::Harmless, APP), Ok(vec![]));
+        assert_eq!(
+            pictures.take(5.0, Focus::Unsure(Hold::NoBounds), APP),
+            Err(Hold::NoBounds)
+        );
+        assert_eq!(pictures.take(5.5, Focus::Harmless, APP), LATE, "a password had them");
+        assert_eq!(
+            pictures.take(8.0, Focus::Harmless, APP),
+            LATE,
+            "nobody asked for too long"
+        );
+    }
+
+    #[test]
+    fn a_picture_that_waited_for_long_needs_an_answer_from_before_it() {
+        let mut pictures = Pictures::new();
+        assert_eq!(pictures.take_old(0.0, 0.1, Focus::Harmless, APP), Ok(vec![]));
+        assert_eq!(
+            pictures.take_old(0.2, 0.5, Focus::Password(FOCUSED), APP),
+            Err(Hold::FocusUnknown)
+        );
+        assert_eq!(
+            pictures.take_old(0.6, 0.9, Focus::Password(FOCUSED), APP),
+            Ok(vec![FOCUSED])
+        );
+    }
+
+    #[test]
+    fn a_page_without_a_password_field_is_like_any_other_place() {
+        let (mut pictures, page) = (Pictures::new(), page("mail"));
+        pictures.looker.took = Duration::from_millis(400);
+        let _ = pictures.take(0.0, Focus::Harmless, APP);
+        assert_eq!(pictures.take(0.5, Focus::Harmless, APP), Ok(vec![]));
+        let keys = || Focus::Page(page.clone());
+        assert_eq!(pictures.take(1.0, keys(), APP), Err(Hold::PageUnknown));
+        assert_eq!(
+            pictures.take(1.5, Focus::Harmless, APP),
+            Err(Hold::FocusUnknown),
+            "a password field in it may have had them"
+        );
+        pictures.checked(1.9, &page, Page::Clean);
+        assert_eq!(pictures.take(2.0, keys(), APP), Ok(vec![]));
+        assert_eq!(pictures.take(2.5, Focus::Harmless, APP), Ok(vec![]));
     }
 
     #[test]

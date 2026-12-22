@@ -40,21 +40,15 @@ const PATIENCE: Duration = Duration::from_secs(2);
 
 pub(crate) enum Event<P> {
     /// What the screen showed at that time. `is_new`: it did not before.
-    Picture {
-        pixels: P,
-        at: Instant,
-        is_new: bool,
-    },
+    Picture { pixels: P, at: Instant, is_new: bool },
     /// The stream called, and there is nothing to see.
     Blank,
     /// The answer to [`Camera::snap`].
-    Snapshot {
-        pixels: Option<P>,
-        asked: Instant,
-    },
+    Snapshot { pixels: Option<P>, asked: Instant },
     /// The stream ended.
     Ended(End),
-    Found(Found),
+    /// When it was known: whoever takes it may have been waiting for an app.
+    Found(Found, Instant),
     /// Nobody looks any more.
     Closed,
 }
@@ -164,7 +158,7 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
         let Some(target) = self.follow(now)?.filter(|target| !target.is_empty()) else {
             return Ok(());
         };
-        if self.hold.is_some() && self.secrets_in(&target, now)?.is_none() {
+        if self.hold.is_some() && self.secrets_in(&target, now, now)?.is_none() {
             self.next = now + RETRY;
             return Ok(());
         }
@@ -210,8 +204,8 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
                 }
             }
             Event::Snapshot { .. } => {}
-            Event::Found(found) => {
-                let is_good_news = self.secrets.learn(found, now);
+            Event::Found(found, at) => {
+                let is_good_news = self.secrets.learn(found, at);
                 if is_good_news && self.hold.is_some() && self.asked.is_none() {
                     self.next = now;
                 }
@@ -253,16 +247,16 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
         Ok(None)
     }
 
-    /// The password fields to hide in a picture taken now. `None`: it cannot
-    /// leave.
-    fn secrets_in(&mut self, target: &Target, now: Instant) -> Result<Option<Vec<Rect>>, End> {
+    /// The password fields to hide in a picture that was `taken` then. `None`:
+    /// it cannot leave.
+    fn secrets_in(&mut self, target: &Target, taken: Instant, now: Instant) -> Result<Option<Vec<Rect>>, End> {
         let scope = match target.app {
             Some(app) => Scope::App(app.pid),
             None => Scope::Screen {
                 front: self.desk.front().map(|front| front.pid),
             },
         };
-        match self.secrets.verdict(scope, now, &mut self.looker) {
+        match self.secrets.verdict(scope, taken, now, &mut self.looker) {
             Ok(secrets) => Ok(Some(secrets)),
             Err(why) => self.hold_back(why, now).map(|()| None),
         }
@@ -279,7 +273,7 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
             return Ok(false);
         }
         self.pace.looks(now);
-        let Some(secrets) = self.secrets_in(&target, now)? else {
+        let Some(secrets) = self.secrets_in(&target, at, now)? else {
             return Ok(false);
         };
         self.hold = None;
