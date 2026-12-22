@@ -519,7 +519,7 @@ mod tests {
         assert_eq!(*world.desk.news.borrow(), [says("I cannot see the screen.")]);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn points_again_when_the_screen_changed_there() {
         let world = World::new();
         let slow = Script {
