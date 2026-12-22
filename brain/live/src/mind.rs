@@ -178,6 +178,7 @@ impl Mind {
     /// to do. `request`: what the user asks for, when that goes on from nothing.
     /// `look`: with the screen from the start.
     pub async fn answer(&mut self, request: Option<&str>, look: bool, sure: &SetOnce<()>) -> Answer {
+        self.tools.begin();
         let first = match request {
             Some(request) => self.tools.first_step(request).await,
             None => None,
@@ -238,6 +239,9 @@ impl Mind {
             if reply.finishes() {
                 if reply.silent {
                     return Ok(Answer::Given(String::new()));
+                }
+                if reply.done.is_some() {
+                    self.tools.finish();
                 }
                 self.show(&words).await;
                 return Ok(match asks(&words) {
@@ -339,8 +343,10 @@ impl Mind {
         let (mut came, mut held_back) = (String::new(), false);
         for (line, outcome) in &mut reply.commands {
             let outcome = outcome.get_or_insert_with(|| Outcome::new(line, false, why));
-            came += "\n";
-            came += prefix(&outcome.told, MAX_TOLD);
+            if !outcome.told.is_empty() {
+                came += "\n";
+                came += prefix(&outcome.told, MAX_TOLD);
+            }
             held_back |= outcome.held_back;
         }
         if !came.is_empty() {
@@ -546,6 +552,7 @@ async fn run(
 mod tests {
     use super::*;
     use crate::desk::News;
+    use crate::plan::Plan;
     use crate::testing::{World, button};
     use freefall_kernel::testing::{Reply as Script, ScriptedModel};
     use freefall_planner::{How, Posted};
@@ -667,6 +674,56 @@ mod tests {
         let model = ScriptedModel::new(["press enter", "SILENT"]);
         answer(&world, &model, "tell it to stop", true).await;
         assert!(world.desk.unread.get().is_some());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn crosses_off_what_is_done_as_it_is_done() {
+        let world = World::new();
+        world.desk.takes.set(Duration::from_secs(1));
+        let model = ScriptedModel::new([
+            "open \"Mail\"\nplan \"Find it\" \"Copy it\" \"Send it\"\nclick 1 1\ntick",
+            "press COMMAND+c\ntick\nclick 2 2\nDONE Sent.",
+        ]);
+        let mut mind = mind(&world, &model);
+        mind.history.tell("send it to Ana");
+        let sure = SetOnce::new_with(Some(()));
+        // What came, and how many lines had begun: the next one does as soon as a part is crossed off.
+        let seen = RefCell::new(vec![]);
+        let look = || {
+            let ran = world.desk.lines.borrow().len();
+            let news = world.desk.news.take().into_iter();
+            seen.borrow_mut().extend(news.map(|news| (ran, news)));
+        };
+        let watch = async {
+            loop {
+                look();
+                sleep(Duration::from_millis(100)).await;
+            }
+        };
+        tokio::select! {
+            _ = mind.answer(None, true, &sure) => {}
+            () = watch => {}
+        }
+        look();
+        let plan = |done| {
+            let steps = ["Find it", "Copy it", "Send it"].map(Into::into).into();
+            News::Plan(Plan { steps, done })
+        };
+        assert_eq!(
+            *seen.borrow(),
+            [
+                (2, plan(0)),
+                (2, plan(1)),
+                (4, plan(2)),
+                (4, plan(3)),
+                (4, says("Sent."))
+            ]
+        );
+        let told = model.prompt(1);
+        assert!(
+            told.contains("[what came of your commands]\nopen \"Mail\" (ok)\nclick 1 1 (ok)\n\n"),
+            "{told}"
+        );
     }
 
     /// Such as words that they typed: nothing broke off the reply.

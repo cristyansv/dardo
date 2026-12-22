@@ -7,9 +7,9 @@ use freefall_instant::{Last, is_dictation, is_unfinished};
 use freefall_kernel::Model;
 use freefall_kernel::redact::redact;
 use freefall_lines::{Element, Point};
-use freefall_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, Order, Ordered};
+use freefall_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, Order, Ordered, Plan};
 use freefall_planner::Ended;
-use freefall_protocol::brain::{InkDraw, InkShape, LiveActivity, LiveTranscript, Speaker, Unread};
+use freefall_protocol::brain::{InkDraw, InkShape, LiveActivity, LiveTranscript, PlanUpdated, Speaker, Unread};
 use freefall_protocol::{Origin, Say, TaskUpdated, ev};
 use freefall_text::text::squash;
 use futures_util::future::LocalBoxFuture;
@@ -95,6 +95,7 @@ impl Desk for LiveDesk {
                 self.place.client.did(Last::said(self.place.clock.now()));
             }
             News::Found(at) => wire.tell(ev::INK_DRAW, &circle(at)),
+            News::Plan(Plan { steps, done }) => wire.tell(ev::PLAN_UPDATED, &PlanUpdated { steps, done }),
             News::Muted => {
                 if let Some(live) = self.live.upgrade() {
                     live.mute();

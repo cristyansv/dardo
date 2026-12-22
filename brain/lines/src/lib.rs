@@ -30,7 +30,7 @@ pub use element::{Element, Elements, Target, clean};
 pub use grammar::{Grammar, MAX_OPENED, MAX_TYPED, MAX_WAIT_MS, Rejected, is_verb, verb_of};
 pub use order::{received, sent};
 pub use place::{Area, GRID, Place, Point, Scale};
-pub use quotes::{quote, said};
+pub use quotes::{all_said, quote, said};
 pub use reach::{MIN_SCROLLED, Reach};
 pub use stream::Stream;
 pub use table::{ElementTable, MAX_ELEMENTS};

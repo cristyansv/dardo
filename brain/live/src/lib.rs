@@ -11,6 +11,7 @@ mod history;
 mod live;
 mod matching;
 mod mind;
+mod plan;
 mod pointing;
 mod prompt;
 #[cfg(test)]
@@ -29,6 +30,7 @@ pub use eyes::{Act, Eyes, VISIBLY};
 pub use finder::Finder;
 pub use live::{Live, Parts};
 pub use mind::{Answer, QUESTION_MARKS};
+pub use plan::Plan;
 pub use prompt::{Reaches, for_computer, instructions};
 pub use targets::Targets;
 pub use tools::{AFTER_A_FAILURE, BUSY, Tools};

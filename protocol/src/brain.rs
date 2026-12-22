@@ -506,6 +506,14 @@ pub struct InkDraw {
     pub ttl_ms: u64,
 }
 
+/// What the agent is going to do for a longer request, part by part. Each one takes the place of the one before.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+pub struct PlanUpdated {
+    pub steps: Vec<String>,
+    /// So many of them are done, from the first one.
+    pub done: usize,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 pub struct LiveState {
     pub on: bool,

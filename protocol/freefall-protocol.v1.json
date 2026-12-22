@@ -69,8 +69,8 @@
           "task.activate", "task.dismiss", "task.finish", "confirm.reply", "client.state", "media.frame.meta",
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
-          "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "clock.report", "error",
-          "live.state", "live.transcript", "live.activity", "ax.query", "tokens.today"
+          "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "plan.updated", "clock.report",
+          "error", "live.state", "live.transcript", "live.activity", "ax.query", "tokens.today"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
         "session": {"type": ["string", "null"], "maxLength": 128},
@@ -102,6 +102,7 @@
         {"if": {"properties": {"type": {"const": "ink.draw"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/InkDraw"}}}},
         {"if": {"properties": {"type": {"const": "say"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Say"}}}},
         {"if": {"properties": {"type": {"const": "task.updated"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/TaskUpdated"}}}},
+        {"if": {"properties": {"type": {"const": "plan.updated"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/PlanUpdated"}}}},
         {"if": {"properties": {"type": {"const": "clock.report"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ClockReport"}}}},
         {"if": {"properties": {"type": {"const": "error"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Error"}}}},
         {"if": {"properties": {"type": {"const": "live.state"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveState"}}}},
@@ -432,6 +433,16 @@
         "origin": {"enum": ["user", "model"], "description": "user: typed, spoken or re-activated in the app; model: added by the model, delegated by the Live model or started by an MCP client; re-activation keeps the origin. Memory keeps only user tasks."}
       },
       "examples": [{"task_id": 1, "state": "active", "title": "show me a dry run", "notes": [], "origin": "user"}]
+    },
+    "PlanUpdated": {
+      "x-events": ["plan.updated"], "x-direction": "brain-to-client",
+      "description": "What the agent is going to do for a longer request, part by part, and how many of them are done, from the first one. Each one takes the place of the one before. A client shows it as a list while the agent works, and for a few seconds after that.",
+      "type": "object", "required": ["steps", "done"], "additionalProperties": false,
+      "properties": {
+        "steps": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 80}, "maxItems": 9},
+        "done": {"type": "integer", "minimum": 0}
+      },
+      "examples": [{"steps": ["Find the invoice", "Copy the total", "Write it to Ana"], "done": 1}]
     },
     "ClockReport": {
       "x-events": ["clock.report"], "x-direction": "brain-to-client",

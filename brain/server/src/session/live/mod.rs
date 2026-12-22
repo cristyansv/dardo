@@ -208,7 +208,7 @@ mod tests {
 
     use freefall_instant::did_not_run;
     use freefall_kernel::testing::{Reply, ScriptedModel};
-    use freefall_live::{Desk, News, Ordered};
+    use freefall_live::{Desk, News, Ordered, Plan};
     use freefall_protocol::Origin;
     use freefall_text::text::len;
     use futures_util::FutureExt;
@@ -458,6 +458,10 @@ mod tests {
         desk.tell(News::Says("Done.".into()));
         desk.tell(News::Through);
         desk.tell(News::Found((100, 50)));
+        desk.tell(News::Plan(Plan {
+            steps: vec!["Find it".into(), "Send it".into()],
+            done: 1,
+        }));
         sleep(Duration::from_millis(1)).await;
         let app = &world.app;
         let activity = [("agent", false), ("user", true)].map(|(who, active)| json!({"who": who, "active": active}));
@@ -471,6 +475,8 @@ mod tests {
         assert_eq!(app.heard("live.transcript").last(), Some(&through));
         let circle = json!({"shape": "circle", "x": 86, "y": 36, "w": 28, "h": 28, "ttl_ms": 900});
         assert_eq!(app.heard("ink.draw"), [circle]);
+        let plan = json!({"steps": ["Find it", "Send it"], "done": 1});
+        assert_eq!(app.heard("plan.updated"), [plan]);
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

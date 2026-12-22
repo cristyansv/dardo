@@ -53,6 +53,20 @@ pub fn said(text: &str) -> Result<String, &'static str> {
     }
 }
 
+/// Every text in quotes of a line, in order: `"one" "two"`.
+pub fn all_said(line: &str) -> Vec<String> {
+    let mut all = vec![];
+    let mut rest = line;
+    while let Some(start) = rest.find('"')
+        && let Some(end) = quoted_end(&rest[start..])
+    {
+        let end = start + end;
+        all.push(unquote(&rest[start..end]));
+        rest = &rest[end..];
+    }
+    all
+}
+
 /// Where the quoted text that `text` begins with ends. `None`: the line was cut off.
 pub(crate) fn quoted_end(text: &str) -> Option<usize> {
     let mut letters = text.char_indices();
@@ -97,6 +111,17 @@ mod tests {
             ("'a\"", "'a\""),
         ] {
             assert_eq!(unquote(written), text, "{written}");
+        }
+    }
+
+    #[test]
+    fn finds_every_text_of_a_line() {
+        for (line, texts) in [
+            (r#""one" "two""#, vec!["one", "two"]),
+            (r#""it's \"it\"", "b", and "c"#, vec!["it's \"it\"", "b"]),
+            ("none", vec![]),
+        ] {
+            assert_eq!(all_said(line), texts, "{line}");
         }
     }
 

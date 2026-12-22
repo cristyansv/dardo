@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::fmt::Display;
 use std::time::Duration;
 
-use freefall_lines::{Grammar, Point, Verb, drawing, is_verb, said, verb_of};
+use freefall_lines::{Grammar, Point, Verb, all_said, drawing, is_verb, said, verb_of};
 use freefall_planner::How;
 use freefall_text::text::prefix;
 use tokio::time::{Instant, sleep};
@@ -35,6 +35,10 @@ pub enum Command {
     Tasks,
     /// A word is one of the user's own from now on, or not any more.
     Learn { word: String, on: bool },
+    /// The user sees these parts of what they asked for, as a list.
+    Plan(Vec<String>),
+    /// The next of them is done.
+    Tick,
     /// Nothing goes on that works for the user.
     Stop,
 }
@@ -70,6 +74,8 @@ impl Command {
             "tasks" if rest.is_empty() => Ok(Command::Tasks),
             "learn" => words(|word| Command::Learn { word, on: true }),
             "unlearn" => words(|word| Command::Learn { word, on: false }),
+            "plan" if rest.starts_with('"') => Ok(Command::Plan(all_said(rest))),
+            "tick" if rest.is_empty() => Ok(Command::Tick),
             "stop" if rest.is_empty() => Ok(Command::Stop),
             "wait" => Ok(wait(line)),
             "show" => Ok(Command::Show(Duration::from_millis(rest.parse().ok()?))),
@@ -103,6 +109,15 @@ fn wait(line: &str) -> Command {
 }
 
 impl Outcome {
+    /// It went well, and the model needs no word about it.
+    fn quiet() -> Outcome {
+        Outcome {
+            went_well: true,
+            told: String::new(),
+            held_back: false,
+        }
+    }
+
     /// `how` it ended, or why it did not.
     pub fn new(line: &str, went_well: bool, how: impl Display) -> Outcome {
         Outcome {
@@ -169,6 +184,14 @@ impl<'a> Doer<'a> {
             Command::Task(title) => Ok(format!("noted as task #{}", self.tools.add_task(title))),
             Command::Tasks => Ok(self.tools.tasks().to_string()),
             Command::Learn { word, on } => self.tools.learn(word, *on).map(|()| "ok".into()),
+            Command::Plan(steps) => {
+                self.tools.plan(steps);
+                return Outcome::quiet();
+            }
+            Command::Tick => {
+                self.tools.tick();
+                return Outcome::quiet();
+            }
             Command::Stop => {
                 // It waits until nobody has it.
                 self.turn = None;
@@ -246,6 +269,11 @@ mod tests {
             ("`tasks`", Command::Tasks),
             ("learn \"Ada Byron\"", learn("Ada Byron", true)),
             ("unlearn \"STAGE\"", learn("STAGE", false)),
+            (
+                "plan \"Find it\" \"Send it\"",
+                Command::Plan(vec!["Find it".into(), "Send it".into()]),
+            ),
+            ("tick", Command::Tick),
             ("stop", Command::Stop),
         ] {
             assert_eq!(read(line), command, "{line}");
@@ -254,6 +282,8 @@ mod tests {
             "Click on File, then on Export.",
             "Stop",
             "stop the music first",
+            "plan the trip with her",
+            "tick the box",
             "show me the way",
             "¿Lo abro?",
             "ya está abierto",
