@@ -55,6 +55,7 @@ pub(crate) mod testing {
 
     impl Pixels for Drawing {
         fn read<T>(&self, read: impl FnOnce(Planes) -> T) -> Option<T> {
+            self.reads.update(|reads| reads + 1);
             Some(read(self.planes()))
         }
     }
