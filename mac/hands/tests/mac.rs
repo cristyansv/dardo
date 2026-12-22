@@ -75,6 +75,7 @@ mod hands {
         world.a_field_is_written_in();
         world.a_pick_is_there_for_the_next_line();
         world.events_reach_the_window_as_they_were_meant();
+        world.the_wheel_turns_as_far_as_it_was_meant();
         assert_eq!(world.desk.pointer(), pointer, "the pointer never moved");
         assert_eq!(world.desk.front(), in_front, "its app never came to the front");
         the_user_takes_over(&*world.desk);
@@ -189,14 +190,27 @@ mod hands {
             drag.extend(["drag"; 8]);
             drag.push("up 1");
             expect(Action::Drag { from, to }, &drag);
-            let turns = [15, 13, 11, 9, 7, 5, 3, 1].map(|down| format!("scroll 0 -{down}"));
-            let mut scroll = vec!["move"];
-            scroll.extend(turns.iter().map(String::as_str));
-            let (at, by, reach) = (from, (0.0, 64.0), None);
-            expect(Action::Scroll { at, by, reach }, &scroll);
             expect(Action::Press(vec!["shift", "a"]), &["key \"A\" shift"]);
             expect(Action::Press(vec!["cmd", "+"]), &["key \"+\" cmd"]);
             expect(Action::Press(vec!["escape"]), &["key \"\\u{1b}\" "]);
+        }
+
+        /// In 8 turns, and macOS makes one of those that a busy app has not taken yet.
+        fn the_wheel_turns_as_far_as_it_was_meant(&mut self) {
+            let Rect { x, y, h, .. } = self.area;
+            let at = Point::new(x + 40.0, y + h - 40.0);
+            let (by, reach) = ((0.0, 64.0), None);
+            self.act(Action::Scroll { at, by, reach }).unwrap();
+            assert_eq!(self.window.next(), "move");
+            let mut left = 64;
+            while left > 0 {
+                let turn = self.window.next();
+                let down = turn
+                    .strip_prefix("scroll 0 -")
+                    .and_then(|down| down.parse::<i32>().ok());
+                left -= down.unwrap_or_else(|| panic!("{turn}"));
+            }
+            assert_eq!(left, 0);
         }
     }
 
