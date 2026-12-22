@@ -12,7 +12,7 @@ use serde::Deserialize;
 
 use super::mel::{BANDS, HOP, Mel};
 use super::noise::Noise;
-use super::runtime::{highest, open};
+use super::runtime::{highest, open, open_encoder};
 use super::vocabulary::Vocabulary;
 use super::{Engine, LoadError};
 
@@ -40,14 +40,14 @@ enum Feed {
 
 impl Cohere {
     pub fn load(folder: &Path) -> Result<Cohere, LoadError> {
-        let graph = |name: &str| open(&folder.join(name).join("model.onnx"));
-        let (cache_init, decoder) = (graph("cache_init")?, graph("decoder")?);
+        let graph = |name: &str| folder.join(name).join("model.onnx");
+        let (cache_init, decoder) = (open(&graph("cache_init"))?, open(&graph("decoder"))?);
         Ok(Cohere {
             format: serde_json::from_str(&fs::read_to_string(folder.join("manifest.json"))?)?,
             words: Vocabulary::from_tokenizer(&fs::read_to_string(folder.join("tokenizer.json"))?)?,
             mel: Mel::new(),
             noise: Noise::new(),
-            encoder: graph("encoder")?,
+            encoder: open_encoder(&graph("encoder"))?,
             feeds: feeds(&cache_init, &decoder)?,
             cache_init,
             decoder,

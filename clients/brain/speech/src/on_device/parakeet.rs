@@ -10,7 +10,7 @@ use ort::session::{RunOptions, Session};
 use ort::value::{DynValue, Tensor, TensorRef};
 
 use super::mel::{BANDS, Mel};
-use super::runtime::{highest, open};
+use super::runtime::{highest, open, open_encoder};
 use super::vocabulary::Vocabulary;
 use super::{Engine, LoadError};
 
@@ -36,7 +36,7 @@ impl Parakeet {
             nothing: words.id("<blk>").ok_or("vocab.txt has no <blk>")?,
             words,
             mel: Mel::new(),
-            encoder: open(&graphs.join("encoder-model.int8.onnx"))?,
+            encoder: open_encoder(&graphs.join("encoder-model.int8.onnx"))?,
             walker: open(&graphs.join("decoder_joint-model.int8.onnx"))?,
         })
     }
