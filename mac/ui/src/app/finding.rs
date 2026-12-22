@@ -42,6 +42,7 @@ impl App {
             Need::Keyboard => own.keyboard.changes = self.host.keyboard(),
             Need::Microphones => own.microphones = self.host.microphones(),
             Need::Login => self.later(self.host.login(), |own, login| own.login = login),
+            Need::Version => own.wish(Wish::SeeVersion),
         }
     }
 

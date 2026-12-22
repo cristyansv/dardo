@@ -22,6 +22,8 @@ pub struct FakeUpdates {
     pub is_here: Cell<bool>,
     /// How many times somebody wanted that.
     pub installs: Cell<usize>,
+    /// How many times it had to look at once.
+    pub looks: Cell<usize>,
 }
 
 /// One of this app.
@@ -59,6 +61,10 @@ impl Updates for FakeUpdates {
             told.recv().await.map(|update| (update, told))
         })
         .boxed_local()
+    }
+
+    fn look_now(&self) {
+        self.looks.set(self.looks.get() + 1);
     }
 
     fn install(&self) -> LocalBoxFuture<'static, bool> {

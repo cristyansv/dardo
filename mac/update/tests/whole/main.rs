@@ -126,6 +126,28 @@ async fn a_version_that_was_taken_back_does_not_come() {
 }
 
 #[tokio::test(flavor = "local")]
+async fn it_looks_at_once_for_whoever_wants_to_know() {
+    let world = World::new();
+    let [kept, app] = file(zip(&tiny("1.0.1"), |_| {}));
+    let server = StubServer::start([latest("1.0.0"), latest("1.0.1"), kept, app, latest("1.0.1")]);
+    let updater = world.updater(&server);
+    let mut news = updater.news();
+    assert_eq!(world.mac.told(&mut news, minutes(1)).await, ["up to date"]);
+    updater.look_now();
+    let told = world.mac.told(&mut news, Duration::ZERO).await;
+    assert_eq!(told, ["1.0.1 comes"], "nothing else is told while it looks");
+    assert_eq!(asked(&server), ["latest", "latest", FILE, KEPT]);
+    for _ in 0..4 {
+        updater.look_now();
+        world.mac.told(&mut news, Duration::from_secs(5)).await;
+    }
+    assert_eq!(asked(&server).len(), 4, "it had just looked");
+    updater.look_now();
+    assert_eq!(world.mac.told(&mut news, Duration::ZERO).await, ["1.0.1 comes"]);
+    assert_eq!(asked(&server).len(), 5, "who looks again and again does not put it off");
+}
+
+#[tokio::test(flavor = "local")]
 async fn an_app_that_nobody_signed_asks_nobody() {
     let world = World::new();
     assert_eq!(ThisMac.signer(&world.app()), None, "as macOS says");

@@ -9,10 +9,13 @@ pub const TICK: Duration = Duration::from_secs(10);
 /// moment, and the network is not back yet.
 const SOON: Duration = Duration::from_secs(30);
 const EVERY: Duration = Duration::from_secs(10 * 60);
+/// What was found so short a time ago still holds.
+const FRESH: Duration = Duration::from_secs(20);
 /// A Mac that has a lot to do is not so late with a tick. One that slept is.
 const SLEPT: Duration = Duration::from_secs(70);
 
 pub struct Rhythm {
+    /// Until the next look.
     left: Duration,
 }
 
@@ -33,6 +36,16 @@ impl Rhythm {
             self.left = EVERY;
         }
         is_time
+    }
+
+    /// Whether to look now for somebody who wants to know. If so, the next tick
+    /// begins now too.
+    pub fn is_wanted(&mut self) -> bool {
+        let is_old = self.left <= EVERY - FRESH;
+        if is_old {
+            self.left = EVERY;
+        }
+        is_old
     }
 }
 
@@ -58,6 +71,20 @@ mod tests {
     fn it_looks_soon_after_the_start_and_then_every_ten_minutes() {
         assert_eq!(looks(2, None), [0_u64; 0]);
         assert_eq!(looks(130, None), [30, 630, 1230]);
+    }
+
+    #[test]
+    fn it_looks_at_once_for_whoever_wants_to_know_and_not_twice() {
+        let mut rhythm = Rhythm::new();
+        assert!(rhythm.is_wanted(), "also before it ever looked");
+        assert!(!rhythm.is_wanted());
+        assert!(
+            !rhythm.is_time(TICK) && !rhythm.is_wanted(),
+            "it knows since ten seconds"
+        );
+        assert!(!rhythm.is_time(TICK) && rhythm.is_wanted());
+        let next = (1..).find(|_| rhythm.is_time(TICK));
+        assert_eq!(next, Some(60), "by itself it looks ten minutes later");
     }
 
     #[test]

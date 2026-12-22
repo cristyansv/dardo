@@ -9,10 +9,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use async_stream::stream;
-use freefall_kernel::job::off_thread;
+use freefall_kernel::job::{off_thread, unless};
 use futures_util::future::LocalBoxFuture;
 use futures_util::stream::LocalBoxStream;
 use futures_util::{FutureExt, StreamExt};
+use tokio::sync::Notify;
 
 use crate::change::{Change, Kept};
 use crate::folder::Folder;
@@ -48,6 +49,8 @@ struct Parts {
     mac: Arc<dyn Mac>,
     /// Since the last look. One that is coming is here already.
     known: RefCell<Option<Update>>,
+    /// Somebody wants to know now.
+    wanted: Notify,
 }
 
 impl Updater {
@@ -70,6 +73,7 @@ impl Updater {
             releases: setting.releases,
             mac: setting.mac,
             known: RefCell::default(),
+            wanted: Notify::new(),
         }))
     }
 }
@@ -90,11 +94,17 @@ impl Updates for Updater {
         let parts = self.0.clone();
         let news = stream! {
             let mut rhythm = Rhythm::new();
+            let mut tick = parts.mac.wait(TICK);
             loop {
-                let passed = parts.mac.wait(TICK).await;
-                if rhythm.is_time(passed)
-                    && let Some(release) = parts.look().await
-                {
+                let is_time = match unless(parts.wanted.notified(), &mut tick).await {
+                    Ok(passed) => rhythm.is_time(passed),
+                    Err(()) if rhythm.is_wanted() => true,
+                    // The tick goes on.
+                    Err(()) => continue,
+                };
+                tick = parts.mac.wait(TICK);
+                // What is known stays until there is an answer.
+                if is_time && let Some(release) = parts.look().await {
                     yield Update::Coming(release.clone());
                     parts.fetch(release).await;
                 }
@@ -105,6 +115,10 @@ impl Updates for Updater {
             }
         };
         news.boxed_local()
+    }
+
+    fn look_now(&self) {
+        self.0.wanted.notify_one();
     }
 
     fn install(&self) -> LocalBoxFuture<'static, bool> {

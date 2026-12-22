@@ -36,6 +36,8 @@ pub enum Wish {
     SeePermissions,
     /// They look at the models: which of them work now?
     SeeModels,
+    /// They look at the version: is there a newer one now?
+    SeeVersion,
     /// A speech model.
     Download(String),
     CancelDownload,

@@ -292,6 +292,7 @@ impl App {
             Wish::OpenSystemSettings => self.open_system_settings(),
             Wish::SeePermissions => self.look_at_permissions(),
             Wish::SeeModels => self.look_at_models(),
+            Wish::SeeVersion => self.ports.updates.look_now(),
             Wish::Download(spec) => self.download(spec),
             Wish::CancelDownload => self.cancel_download(),
             Wish::Delete(spec) => self.delete(&spec),
