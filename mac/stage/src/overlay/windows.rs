@@ -35,8 +35,8 @@ pub(super) struct Windows {
     /// The question that the pointer is over, by when it came up.
     over: Option<Instant>,
     hears: Hears,
-    /// What the rest of the app knows of these windows.
-    known: Known,
+    /// The windows with drawings that a screenshot may show.
+    seen: Vec<u32>,
 }
 
 /// Who hears what the user does.
@@ -46,12 +46,6 @@ pub(super) struct Hears {
     /// With VoiceOver.
     pub press: voice_over::Press,
     pub click: Clicked,
-}
-
-#[derive(Default, PartialEq)]
-struct Known {
-    drawings: Vec<u32>,
-    takes_clicks: Vec<Rect>,
 }
 
 struct Sheet<Painter> {
@@ -79,7 +73,7 @@ impl Windows {
             announcer: Announcer::default(),
             over: None,
             hears,
-            known: Known::default(),
+            seen: Vec::new(),
         }
     }
 
@@ -178,7 +172,7 @@ impl Windows {
             self.over = over;
             (self.hears.touch)(Touch::Over(over.is_some()));
         }
-        self.tell_own(scene);
+        self.tell_seen(scene);
     }
 
     /// What there is to press at a place, and how much around it is on that
@@ -193,21 +187,13 @@ impl Windows {
         drawing.map(|(number, area)| (Target::Drawing(number), area))
     }
 
-    fn tell_own(&mut self, scene: &Scene) {
-        let answers = self.answers.windows();
+    fn tell_seen(&mut self, scene: &Scene) {
         let covers = self.drawings.iter().map(|sheet| &sheet.cover.window);
-        let known = Known {
-            drawings: if scene.choices.drawings_seen {
-                covers.chain(answers.clone()).map(Window::number).collect()
-            } else {
-                Vec::new()
-            },
-            takes_clicks: answers.map(Window::area).chain(self.catcher.area()).collect(),
-        };
-        if known != self.known {
-            self.setting.own.draw_on(known.drawings.iter().copied());
-            self.setting.own.take_clicks("stage", known.takes_clicks.clone());
-            self.known = known;
+        let drawn_on = covers.chain(self.answers.windows()).map(Window::number);
+        let seen: Vec<_> = drawn_on.filter(|_| scene.choices.drawings_seen).collect();
+        if seen != self.seen {
+            self.setting.own.draw_on(seen.iter().copied());
+            self.seen = seen;
         }
     }
 
@@ -230,12 +216,6 @@ impl Windows {
     /// The main display.
     pub fn main(&self) -> Rect {
         self.setting.main()
-    }
-}
-
-impl Drop for Windows {
-    fn drop(&mut self) {
-        self.setting.own.take_clicks("stage", Vec::new());
     }
 }
 

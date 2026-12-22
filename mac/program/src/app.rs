@@ -38,7 +38,7 @@ fn start() -> io::Result<()> {
     let places = places();
     let own = OwnWindows::default();
     let (layout, _following) = Layout::follow(main);
-    let hands = mac::hands(own.clone(), layout)?;
+    let hands = mac::hands(layout)?;
     let (stage, scene) = Stage::new(Choices::default(), Instant::now());
     let (touches, touched) = unbounded_channel();
     let (wishes, wished) = unbounded_channel();

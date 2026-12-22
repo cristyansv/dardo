@@ -4,6 +4,7 @@
 mod act;
 mod apps;
 mod element;
+mod menu;
 mod open;
 mod send;
 #[cfg(test)]
@@ -13,7 +14,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use freefall_protocol::Mode;
-use freefall_system::{Desk, Handle, OwnWindows, Process};
+use freefall_system::{Desk, Handle, Process};
 
 use crate::brake::Ticket;
 use crate::field::Selection;
@@ -36,7 +37,6 @@ const LARGEST_PICTURE: usize = 12 * 1024 * 1024;
 
 pub struct Runner {
     desk: Arc<dyn Desk>,
-    ours: OwnWindows,
     poster: Box<dyn Poster>,
     workspace: Box<dyn Workspace>,
     held: Held,
@@ -50,15 +50,9 @@ pub struct Runner {
 }
 
 impl Runner {
-    pub fn new(
-        desk: Arc<dyn Desk>,
-        ours: OwnWindows,
-        poster: Box<dyn Poster>,
-        workspace: Box<dyn Workspace>,
-    ) -> Runner {
+    pub fn new(desk: Arc<dyn Desk>, poster: Box<dyn Poster>, workspace: Box<dyn Workspace>) -> Runner {
         Runner {
             desk,
-            ours,
             poster,
             workspace,
             held: Held::default(),
@@ -70,6 +64,7 @@ impl Runner {
 
     pub fn run(&mut self, order: &Order, scope: &Scope, ticket: &Ticket) -> Result<Done, Refusal> {
         let selection = self.selection.take();
+        let menu = self.menu_of(order, scope);
         let done = match order {
             _ if scope.mode == Mode::Guide => Err(Refusal::new(GUIDE)),
             _ if !ticket.holds() => Err(Refusal::new(STOPPED)),
@@ -81,7 +76,13 @@ impl Runner {
         if done.is_err() {
             self.let_go();
         }
-        done
+        done.map(|done| match menu {
+            Some(menu) if self.has_closed(&menu, ticket) => Done {
+                at: Instant::now(),
+                ..done
+            },
+            _ => done,
+        })
     }
 
     pub fn held(&self) -> Vec<String> {

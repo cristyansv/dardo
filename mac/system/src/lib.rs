@@ -22,6 +22,6 @@ pub use element::{Answer, Attribute, Element, Facts, Handle, Unanswered};
 pub use event::{EVENT_TAG, address};
 pub use mac::Mac;
 pub use main_thread::spawn_on_main;
-pub use own::{Known, OwnWindows};
+pub use own::OwnWindows;
 pub use place::{Display, Mapping, Point, Rect};
 pub use process::Process;

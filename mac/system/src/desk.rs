@@ -15,6 +15,9 @@ pub trait Desk: Send + Sync {
     /// The windows on the screens on every layer, the front one first: also
     /// the Dock, menus and banners.
     fn windows(&self) -> Vec<Window>;
+    /// The number of the window that a click at that place reaches. It goes
+    /// through some, such as one that only draws over the whole screen.
+    fn hit(&self, at: Point) -> Option<u32>;
     fn apps(&self) -> Vec<App>;
     /// The app whose menu bar shows.
     fn front(&self) -> Option<App>;
@@ -62,6 +65,12 @@ impl dyn Desk + '_ {
         by(&|app| is(app.bundle.as_deref()))
             .or_else(|| by(&|app| is(Some(&app.name))))
             .or_else(|| by(&|app| is(app.program.as_deref())))
+    }
+
+    /// What a click at that place reaches.
+    pub fn clicked(&self, at: Point) -> Option<Window> {
+        let hit = self.hit(at)?;
+        self.windows().into_iter().find(|window| window.id == hit)
     }
 
     /// The app of the ordinary window at a place, but not that one.

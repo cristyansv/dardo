@@ -3,7 +3,7 @@
 mod this_mac;
 
 use std::any::Any;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
@@ -272,6 +272,7 @@ struct On {
     displays: Vec<Display>,
     pointer: Point,
     windows: Vec<Window>,
+    see_through: HashSet<u32>,
     apps: Vec<App>,
     /// How many apps were ever opened, and when each of these was.
     opened: u64,
@@ -291,6 +292,7 @@ impl Default for FakeDesk {
                 }],
                 pointer: Point::default(),
                 windows: Vec::new(),
+                see_through: HashSet::new(),
                 apps: Vec::new(),
                 opened: 0,
                 starts: HashMap::new(),
@@ -385,6 +387,11 @@ impl FakeDesk {
         on.windows.insert(0, window);
     }
 
+    /// Clicks go through that window.
+    pub fn let_through(&self, id: u32) {
+        self.on().see_through.insert(id);
+    }
+
     pub fn close_window(&self, id: u32) {
         self.on().windows.retain(|window| window.id != id);
     }
@@ -406,6 +413,12 @@ impl Desk for FakeDesk {
 
     fn windows(&self) -> Vec<Window> {
         self.on().windows.clone()
+    }
+
+    fn hit(&self, at: Point) -> Option<u32> {
+        let on = self.on();
+        let takes_it = |window: &&Window| window.area.contains(at) && !on.see_through.contains(&window.id);
+        on.windows.iter().find(takes_it).map(|window| window.id)
     }
 
     fn apps(&self) -> Vec<App> {

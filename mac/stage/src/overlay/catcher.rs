@@ -47,10 +47,6 @@ impl Catcher {
             }
         }
     }
-
-    pub fn area(&self) -> Option<Rect> {
-        self.window.as_ref().map(Window::area)
-    }
 }
 
 define_class!(

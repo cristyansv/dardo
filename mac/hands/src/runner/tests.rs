@@ -17,6 +17,7 @@ use crate::workspace::Opening;
 /// Its window is at 100, 100 and of 400 x 300.
 const NOTES: i32 = 500;
 const CHAT: i32 = 600;
+const MENU: u32 = 7;
 const INSIDE: Point = Point::new(150.0, 150.0);
 const OUTSIDE: Point = Point::new(50.0, 50.0);
 
@@ -35,12 +36,7 @@ fn world() -> World {
     desk.open_app(NOTES, "Notes", "org.example.notes");
     desk.open_window(1, NOTES, Rect::new(100.0, 100.0, 400.0, 300.0));
     let (sent, mac) = (FakePoster::default(), FakeWorkspace::default());
-    let runner = Runner::new(
-        desk.clone(),
-        OwnWindows::default(),
-        Box::new(sent.clone()),
-        Box::new(mac.clone()),
-    );
+    let runner = Runner::new(desk.clone(), Box::new(sent.clone()), Box::new(mac.clone()));
     World {
         desk,
         sent,
@@ -313,6 +309,90 @@ fn what_was_held_when_the_app_left_goes_up_in_it() {
     assert_eq!(world.act(keys, &only_notes(Mode::Drive)), Err("target_changed"));
     let sent = [Input::KeyDown("cmd"), Input::KeyUp("cmd")];
     assert_eq!(world.sent.sent(), sent.map(|input| (input, To::Process(NOTES))));
+}
+
+fn item() -> Arc<FakeElement> {
+    let item = FakeElement::new("AXMenuItem").of(NOTES).titled("France");
+    item.placed(Rect::new(140.0, 140.0, 100.0, 20.0)).doing(&["AXPress"])
+}
+
+/// A menu of Notes is open.
+fn world_with_menu() -> World {
+    let world = world();
+    world
+        .desk
+        .float_window(MENU, NOTES, Rect::new(140.0, 140.0, 100.0, 80.0));
+    world
+}
+
+/// The app does what was picked only then.
+#[test]
+fn what_comes_after_a_pick_waits_until_the_menu_has_closed() {
+    for pick in [
+        using(use_of(&item(), Deed::Press)),
+        Order::Act(click(INSIDE)),
+        Order::Act(Action::Press(vec!["return"])),
+    ] {
+        let mut world = world_with_menu();
+        let desk = world.desk.clone();
+        let closing = std::thread::spawn(move || {
+            std::thread::sleep(3 * LOOK);
+            let closed = Instant::now();
+            desk.close_window(MENU);
+            closed
+        });
+        let done = world.run(pick, &only_notes(Mode::Drive)).unwrap();
+        assert!(done.at >= closing.join().unwrap(), "no picture from before shows it");
+    }
+}
+
+#[test]
+fn a_menu_that_opens_another_one_is_ready() {
+    let mut world = world_with_menu();
+    let desk = world.desk.clone();
+    world.sent.after(1, move || {
+        desk.float_window(8, NOTES, Rect::new(240.0, 140.0, 100.0, 80.0))
+    });
+    let start = Instant::now();
+    assert!(world.act(click(INSIDE), &only_notes(Mode::Drive)).unwrap().at > start);
+}
+
+#[test]
+fn a_stop_ends_the_wait_for_a_menu() {
+    let mut world = world_with_menu();
+    let brake = world.brake.clone();
+    let start = Instant::now();
+    let stopping = std::thread::spawn(move || {
+        std::thread::sleep(3 * LOOK);
+        brake.pull();
+    });
+    let done = world.act(click(INSIDE), &only_notes(Mode::Drive));
+    assert!(done.is_ok(), "it was pressed");
+    assert!(start.elapsed() < Duration::from_millis(900));
+    stopping.join().unwrap();
+}
+
+#[test]
+fn only_a_pick_in_a_menu_waits() {
+    let (menu, none) = (world_with_menu(), world());
+    let press = |keys: &[Key]| Order::Act(Action::Press(keys.to_vec()));
+    let picks = |world: &World, order: Order, mode| world.runner.menu_of(&order, &only_notes(mode)).is_some();
+    for mode in [Mode::Drive, Mode::Background] {
+        assert!(picks(&menu, using(use_of(&item(), Deed::Press)), mode));
+        assert!(picks(&menu, Order::Act(click(INSIDE)), mode));
+        assert!(picks(&menu, press(&["space"]), mode));
+        for order in [
+            using(use_of(&button(), Deed::Press)),
+            Order::Act(click(Point::new(400.0, 300.0))),
+            Order::Act(text("Fra")),
+            press(&["down"]),
+            press(&["cmd", "return"]),
+        ] {
+            assert!(!picks(&menu, order, mode));
+        }
+        assert!(!picks(&none, press(&["return"]), mode));
+    }
+    assert!(!picks(&menu, Order::Act(click(INSIDE)), Mode::DryRun));
 }
 
 #[test]

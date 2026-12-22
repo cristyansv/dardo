@@ -127,7 +127,7 @@ impl<C: Camera> Aim<C> {
             Sight::Screen(id) => {
                 let wanted = |id| displays.iter().find(|display| display.id == id).copied();
                 let display = id.map_or(main, wanted)?;
-                Some((View::of_screen(display, self.own.now().drawings, self.longest), None))
+                Some((View::of_screen(display, self.own.drawings(), self.longest), None))
             }
             Sight::App(name) => {
                 let app = match process_id(name) {
@@ -163,7 +163,7 @@ impl<C: Camera> Aim<C> {
             None => {
                 let same = displays.iter().find(|display| display.id == shown.view.display.id);
                 let display = *same.ok_or(Refused::Gone)?;
-                (View::of_screen(display, self.own.now().drawings, self.longest), None)
+                (View::of_screen(display, self.own.drawings(), self.longest), None)
             }
         };
         let hides_us = shown.live.is_some_and(|live| live.hides_us) || !shows_us(&wanted, &*self.desk);

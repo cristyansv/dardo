@@ -34,13 +34,7 @@ impl Runner {
             None => self.send(&events, Route::all(To::System), None, ticket),
             Some(app) => {
                 let process = self.process_of(app).ok_or_else(no_app)?;
-                aim::check(
-                    &*self.desk,
-                    &self.ours.now(),
-                    &app.name,
-                    process.pid,
-                    &aim::presses(&events),
-                )?;
+                aim::check(&*self.desk, &app.name, process.pid, &aim::presses(&events))?;
                 self.send(&events, only_keys(process), Some(process), ticket)
             }
         }

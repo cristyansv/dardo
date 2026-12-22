@@ -30,7 +30,7 @@ mod hands {
     };
     use freefall_lines::Button;
     use freefall_protocol::Mode;
-    use freefall_system::{Desk, Handle, Mac, OwnWindows, Point, Rect};
+    use freefall_system::{Desk, Handle, Mac, Point, Rect};
     use objc2::MainThreadMarker;
     use objc2_core_foundation::CGPoint;
     use objc2_core_graphics::{CGEvent, CGEventTapLocation, CGEventType, CGMouseButton};
@@ -54,7 +54,6 @@ mod hands {
         let area = at_rest(&*desk, window.pid());
         let runner = Runner::new(
             desk.clone(),
-            OwnWindows::default(),
             Box::new(Quartz::new(desk.clone(), layout)),
             Box::new(MacWorkspace::new(desk.clone())),
         );

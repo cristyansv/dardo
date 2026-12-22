@@ -1,7 +1,7 @@
 //! Where a press may land when the agent has one app only: on a part of its
 //! windows that nothing covers.
 
-use freefall_system::{Desk, Known, Point};
+use freefall_system::{Desk, Point};
 
 use crate::order::Refusal;
 use crate::plan::{Event, Input};
@@ -19,25 +19,12 @@ pub fn presses(plan: &[Event]) -> Vec<Point> {
     places
 }
 
-/// Every window counts, on every layer: a banner, the Dock or a panel of
-/// another app takes the click that was meant for what is under it.
-/// `ours`: Freefall's windows, which clicks fall through in part.
-pub fn check(desk: &dyn Desk, ours: &Known, app: &str, pid: i32, places: &[Point]) -> Result<(), Refusal> {
-    if places.is_empty() {
-        return Ok(());
-    }
+/// Every window counts that would take the click, on every layer: a banner, the
+/// Dock, a panel of another app or a button of Freefall.
+pub fn check(desk: &dyn Desk, app: &str, pid: i32, places: &[Point]) -> Result<(), Refusal> {
     let own = std::process::id() as i32;
-    let windows = desk.windows();
-    let solid = |window: &&freefall_system::Window| {
-        let falls_through = window.pid == own && ours.click_through.contains(&window.id);
-        window.alpha > 0.0 && !falls_through
-    };
     for place in places {
-        if ours.taking_clicks().any(|part| part.contains(*place)) {
-            return Err(covered_by("Freefall"));
-        }
-        let top = windows.iter().filter(solid).find(|window| window.area.contains(*place));
-        match top {
+        match desk.clicked(*place) {
             Some(window) if window.pid == pid && pid != own => {}
             Some(window) => return Err(covered_by(&window.owner)),
             None => {
@@ -61,7 +48,7 @@ fn covered_by(owner: &str) -> Refusal {
 mod tests {
     use freefall_lines::Button;
     use freefall_system::testing::FakeDesk;
-    use freefall_system::{OwnWindows, Rect, Window};
+    use freefall_system::{Rect, Window};
 
     use super::*;
     use crate::order::Action;
@@ -91,7 +78,7 @@ mod tests {
     }
 
     fn at(desk: &FakeDesk, x: f64, y: f64) -> Result<(), Refusal> {
-        check(desk, &Known::default(), "Notes", TARGET, &[Point::new(x, y)])
+        check(desk, "Notes", TARGET, &[Point::new(x, y)])
     }
 
     fn is_covered(result: Result<(), Refusal>, note: &str) {
@@ -108,14 +95,8 @@ mod tests {
         assert!(gap.error.starts_with("off_target_window: ") && gap.error.contains("Notes"));
         assert_eq!(gap.note, None);
         let places = [Point::new(150.0, 150.0), Point::new(50.0, 50.0)];
-        assert!(
-            check(&desk, &Known::default(), "Notes", TARGET, &places).is_err(),
-            "both ends of a drag"
-        );
-        assert!(
-            check(&desk, &Known::default(), "Notes", TARGET, &[]).is_ok(),
-            "keys have no place"
-        );
+        assert!(check(&desk, "Notes", TARGET, &places).is_err(), "both ends of a drag");
+        assert!(check(&desk, "Notes", TARGET, &[]).is_ok(), "keys have no place");
     }
 
     #[test]
@@ -128,14 +109,16 @@ mod tests {
         }
     }
 
+    /// Many apps draw over the whole screen: Freefall does, too.
     #[test]
-    fn one_that_nobody_sees_does_not() {
-        let desk = desk();
-        desk.show(Window {
-            alpha: 0.0,
-            ..floating(2, OTHER, 3, Rect::new(150.0, 150.0, 100.0, 80.0))
-        });
-        assert!(at(&desk, 200.0, 200.0).is_ok());
+    fn one_that_lets_clicks_through_does_not() {
+        for pid in [OTHER, std::process::id() as i32] {
+            let desk = desk();
+            desk.show(floating(2, pid, 1000, Rect::new(0.0, 0.0, 1440.0, 900.0)));
+            assert!(at(&desk, 200.0, 200.0).is_err());
+            desk.let_through(2);
+            assert!(at(&desk, 200.0, 200.0).is_ok());
+        }
     }
 
     #[test]
@@ -156,34 +139,11 @@ mod tests {
     }
 
     #[test]
-    fn clicks_fall_through_freefall_but_not_through_its_buttons() {
-        let own = std::process::id() as i32;
-        let desk = desk();
-        desk.show(floating(42, own, 1000, Rect::new(0.0, 0.0, 800.0, 600.0)));
-        let ours = OwnWindows::default();
-        let try_at = |x, y| check(&desk, &ours.now(), "Notes", TARGET, &[Point::new(x, y)]);
-        assert!(
-            try_at(200.0, 200.0).is_err(),
-            "it takes every click until it says otherwise"
-        );
-        ours.click_through([42]);
-        assert!(try_at(200.0, 200.0).is_ok());
-        ours.take_clicks("pill", vec![Rect::new(180.0, 180.0, 60.0, 40.0)]);
-        is_covered(try_at(200.0, 200.0), "Blocked by Freefall");
-        assert!(try_at(300.0, 300.0).is_ok());
-        desk.show(floating(42, OTHER, 1001, Rect::new(290.0, 290.0, 50.0, 50.0)));
-        assert!(
-            try_at(300.0, 300.0).is_err(),
-            "the same number of another app is not ours"
-        );
-    }
-
-    #[test]
     fn freefall_itself_is_never_the_app_to_act_in() {
         let own = std::process::id() as i32;
         let desk = desk();
         desk.open_window(9, own, Rect::new(0.0, 0.0, 800.0, 600.0));
-        assert!(check(&desk, &Known::default(), "Freefall", own, &[Point::new(5.0, 5.0)]).is_err());
+        assert!(check(&desk, "Freefall", own, &[Point::new(5.0, 5.0)]).is_err());
     }
 
     #[test]

@@ -273,7 +273,6 @@ mod windows {
         for window in &windows {
             assert!(window.ignoresMouseEvents() && !window.canBecomeKeyWindow() && !window.canBecomeMainWindow());
         }
-        assert_eq!(world.own.now().click_through, numbers(&windows));
 
         drop((windows, drawings));
         for ms in 0..200 {
@@ -338,7 +337,7 @@ mod windows {
         assert_eq!(count(), 1);
         world.frame(AWAY, 10_000);
         assert_eq!(count(), 0, "it has faded");
-        assert_eq!(world.own.now().click_through, BTreeSet::new());
+        assert_eq!(world.own.drawings(), BTreeSet::new());
     }
 
     fn the_displays_wake_up(marker: MainThreadMarker) {
@@ -378,7 +377,7 @@ mod windows {
         };
         assert_eq!(seen(&world), [true, true, false]);
         let drawn = [world.window_at(DRAWINGS), world.window_at(ANSWER)];
-        assert_eq!(world.own.now().drawings, numbers(&drawn));
+        assert_eq!(world.own.drawings(), numbers(&drawn));
         world.stage.choose(Choices {
             drawings_seen: false,
             companion_seen: true,
@@ -386,7 +385,7 @@ mod windows {
         });
         world.frame(AWAY, 750);
         assert_eq!(seen(&world), [false, false, true]);
-        assert_eq!(world.own.now().drawings, BTreeSet::new());
+        assert_eq!(world.own.drawings(), BTreeSet::new());
     }
 
     fn a_yes_comes_only_from_the_user(marker: MainThreadMarker) {
@@ -426,11 +425,10 @@ mod windows {
         let stop = world.button("Stop task");
         world.moved(stop, true, 10);
         assert_eq!(world.windows_at(CATCHER).len(), 0, "Freefall took the pointer there");
-        assert_eq!(world.own.now().taking_clicks().count(), 0);
         world.moved(stop, false, 10);
-        let areas: Vec<_> = world.own.now().taking_clicks().collect();
-        assert_eq!(areas.len(), 1);
-        assert!(areas[0].contains(stop) && areas[0].h < 40.0);
+        let [x, y, w, h] = frame_of(&world.window_at(CATCHER));
+        let area = Rect::new(x, MAIN.area.h - y - h, w, h);
+        assert!(area.contains(stop) && h < 40.0);
         world.click(stop);
         assert_eq!(world.touch(), Some(Touch::Stop));
     }
@@ -456,10 +454,6 @@ mod windows {
         world.frame(AWAY, 700);
         let card = world.window_at(ANSWER);
         assert!(!card.ignoresMouseEvents() && card.canBecomeKeyWindow() && !card.canBecomeMainWindow());
-        let [x, y, w, h] = frame_of(&card);
-        let area = Rect::new(x, MAIN.area.h - y - h, w, h);
-        assert_eq!(world.own.now().taking_clicks().collect::<Vec<_>>(), [area]);
-        assert!(!world.own.now().click_through.contains(&(card.windowNumber() as u32)));
 
         for (says, does) in [
             ("Copy the answer", Touch::Copy("It is done.".into())),

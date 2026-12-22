@@ -3,13 +3,15 @@
 use std::ptr;
 use std::sync::Arc;
 
-use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
+use objc2::{ClassType, msg_send};
+use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWindow, NSWorkspace};
 use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect, ConcreteType};
 use objc2_core_graphics::{
     CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode, CGEvent, CGGetActiveDisplayList, CGMainDisplayID,
     CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowAlpha,
     kCGWindowBounds, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerName, kCGWindowOwnerPID,
 };
+use objc2_foundation::NSPoint;
 
 use crate::ax::Node;
 use crate::desk::{App, Desk, Window};
@@ -48,6 +50,17 @@ impl Desk for Mac {
         // SAFETY: it is documented as an array of dictionaries by name.
         let windows = unsafe { windows.cast_unchecked::<CFDictionary<CFString, CFType>>() };
         windows.iter().filter_map(|window| read_window(&window)).collect()
+    }
+
+    fn hit(&self, at: Point) -> Option<u32> {
+        // AppKit counts from the bottom of the main display.
+        let bottom = CGDisplayBounds(CGMainDisplayID()).size.height;
+        let at = NSPoint::new(at.x, bottom - at.y);
+        // SAFETY: it asks the window server about the windows of every app,
+        // and touches none of this one, so any thread may ask.
+        let number: isize =
+            unsafe { msg_send![NSWindow::class(), windowNumberAtPoint: at, belowWindowWithWindowNumber: 0_isize] };
+        u32::try_from(number).ok().filter(|number| *number > 0)
     }
 
     fn apps(&self) -> Vec<App> {

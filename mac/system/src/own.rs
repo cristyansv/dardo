@@ -1,60 +1,29 @@
-//! Freefall's own windows, for the parts of the app that must not mistake
-//! them for somebody else's.
+//! Which of Freefall's own windows hold what the agent drew: a screenshot may
+//! show those, and none of the others.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::place::Rect;
-
-/// Shared by whoever shows the windows, whoever clicks and whoever captures.
+/// Shared by whoever shows the windows and whoever captures the screen.
 #[derive(Clone, Default)]
-pub struct OwnWindows(Arc<Mutex<Known>>);
-
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Known {
-    /// Windows a click falls through.
-    pub click_through: BTreeSet<u32>,
-    /// Parts of them that take clicks all the same.
-    taking_clicks: BTreeMap<&'static str, Vec<Rect>>,
-    /// Windows with what the agent drew, when screenshots may show it.
-    pub drawings: BTreeSet<u32>,
-}
-
-impl Known {
-    pub fn taking_clicks(&self) -> impl Iterator<Item = Rect> {
-        self.taking_clicks.values().flatten().copied()
-    }
-}
+pub struct OwnWindows(Arc<Mutex<BTreeSet<u32>>>);
 
 impl OwnWindows {
-    pub fn now(&self) -> Known {
-        self.change(|known| known.clone())
+    pub fn drawings(&self) -> BTreeSet<u32> {
+        self.change(|drawings| drawings.clone())
     }
 
-    pub fn click_through(&self, windows: impl IntoIterator<Item = u32>) {
-        self.change(|known| known.click_through.extend(windows));
-    }
-
-    /// Its windows are gone, or take every click from now on.
-    pub fn forget(&self, windows: impl IntoIterator<Item = u32>) {
-        self.change(|known| {
-            for window in windows {
-                known.click_through.remove(&window);
-                known.drawings.remove(&window);
-            }
-        });
-    }
-
-    /// `part`: of the app, which knows only its own areas.
-    pub fn take_clicks(&self, part: &'static str, areas: Vec<Rect>) {
-        self.change(|known| known.taking_clicks.insert(part, areas));
-    }
-
+    /// On these, and on no other.
     pub fn draw_on(&self, windows: impl IntoIterator<Item = u32>) {
-        self.change(|known| known.drawings = windows.into_iter().collect());
+        self.change(|drawings| *drawings = windows.into_iter().collect());
     }
 
-    fn change<T>(&self, change: impl FnOnce(&mut Known) -> T) -> T {
+    /// It is closed, and its number may go to another window.
+    pub fn forget(&self, window: u32) {
+        self.change(|drawings| drawings.remove(&window));
+    }
+
+    fn change<T>(&self, change: impl FnOnce(&mut BTreeSet<u32>) -> T) -> T {
         change(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
@@ -64,19 +33,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_part_of_the_app_says_only_what_is_its_own() {
-        let ours = OwnWindows::default();
-        ours.click_through([1, 2, 3]);
-        ours.draw_on([2]);
-        let pill = Rect::new(0.0, 0.0, 10.0, 10.0);
-        ours.clone().take_clicks("pill", vec![pill]);
-        ours.take_clicks("drawings", vec![]);
-        ours.forget([2]);
-        let known = ours.now();
-        assert_eq!(known.click_through, BTreeSet::from([1, 3]));
-        assert!(known.drawings.is_empty());
-        assert_eq!(known.taking_clicks().collect::<Vec<_>>(), [pill]);
-        ours.take_clicks("pill", vec![]);
-        assert_eq!(ours.now().taking_clicks().count(), 0);
+    fn everybody_knows_where_there_are_drawings_now() {
+        let own = OwnWindows::default();
+        own.clone().draw_on([1, 2]);
+        own.forget(2);
+        assert_eq!(own.drawings(), BTreeSet::from([1]));
+        own.draw_on([3]);
+        assert_eq!(own.drawings(), BTreeSet::from([3]));
     }
 }

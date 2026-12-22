@@ -178,17 +178,13 @@ impl Window {
         // clicks through where it paints nothing.
         panel.setIgnoresMouseEvents(!takes_clicks);
         panel.setContentView(Some(view));
-        let window = Window {
+        Window {
             setting: setting.clone(),
             panel,
             area,
             is_shown: false,
             is_seen: false,
-        };
-        if !takes_clicks {
-            setting.own.click_through([window.number()]);
         }
-        window
     }
 
     /// Over the others of its level, once what is in it is ready.
@@ -245,8 +241,7 @@ impl Window {
 
 impl Drop for Window {
     fn drop(&mut self) {
-        // Its number may go to another window, which takes clicks.
-        self.setting.own.forget([self.number()]);
+        self.setting.own.forget(self.number());
         self.panel.close();
     }
 }
