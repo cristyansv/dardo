@@ -20,6 +20,7 @@ use dardo_protocol::Mode;
 use dardo_system::{Desk, Handle, OwnWindows, Process};
 
 use crate::brake::Ticket;
+use crate::echo::Echo;
 use crate::field::Selection;
 use crate::order::{Action, Done, Order, Refusal, Scope};
 use crate::plan::{Held, Route, To};
@@ -54,6 +55,7 @@ pub struct Runner {
     selection: Option<Selection>,
     /// When a line last moved a page.
     scrolled: Option<Instant>,
+    echo: Echo,
 }
 
 impl Runner {
@@ -68,6 +70,7 @@ impl Runner {
             field: None,
             selection: None,
             scrolled: None,
+            echo: Echo::default(),
         }
     }
 

@@ -7,6 +7,7 @@ mod aim;
 mod brake;
 mod bundle;
 mod chords;
+mod echo;
 mod field;
 mod find;
 pub mod keys;

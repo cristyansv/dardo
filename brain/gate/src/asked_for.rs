@@ -201,11 +201,10 @@ impl AskedFor {
 
     /// What becomes of a text that they dictated.
     pub(crate) fn text(&self) -> &Text {
-        match () {
+        match self.wants.asks_first {
             // They are asked about that.
-            () if self.wants.asks_first => &Text::GoesOut,
-            () if self.is_theirs => &self.wants.text,
-            () => &Text::Unsaid,
+            true => &Text::GoesOut,
+            false => &self.wants.text,
         }
     }
 
@@ -805,6 +804,26 @@ mod tests {
         }
         for words in ["abre el correo", "open the mail", "mándaselo a Ana"] {
             assert!(!refers_back(words), "{words}");
+        }
+    }
+
+    #[test]
+    fn what_becomes_of_a_text_is_for_whoever_writes_it() {
+        let mut asked = AskedFor::in_words("escribe hola");
+        asked.overhears("envíalo");
+        assert!(matches!(asked.text(), Text::Stays(_)));
+        asked.hears("envíalo");
+        assert_eq!(*asked.text(), Text::GoesOut);
+        asked.hears("con dos emes");
+        assert_eq!(*asked.text(), Text::GoesOut);
+        asked.hears("no, espera");
+        assert_eq!(*asked.text(), Text::Unsaid);
+        // A code goes in with its Return.
+        for code in [
+            "type in the code from my mail",
+            "escribe el código de verificación 482913",
+        ] {
+            assert_eq!(*AskedFor::in_words(code).text(), Text::GoesOut, "{code}");
         }
     }
 

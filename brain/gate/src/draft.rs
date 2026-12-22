@@ -71,11 +71,10 @@ impl Draft {
         } else if writes(cmd, held) && on.is_none_or(takes_answers) {
             let field = Field::of(on);
             self.waits = true;
-            self.dictated = match text {
-                Text::GoesOut => None,
-                _ if text.is_in(cmd.typed()) => Some(field),
+            self.dictated = match text.is_in(cmd.typed()) {
+                true => Some(field),
                 // More of it, or something else.
-                _ => self.dictated.take().filter(|dictated| *dictated == field),
+                false => self.dictated.take().filter(|dictated| *dictated == field),
             };
         }
     }

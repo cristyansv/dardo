@@ -6,7 +6,7 @@ use std::time::Duration;
 use dardo_lines::keys::Key;
 use dardo_lines::{Button, Deed, Reach};
 use dardo_system::testing::{FakeDesk, FakeElement};
-use dardo_system::{Attribute, OwnWindows, Point, Rect, Window};
+use dardo_system::{Attribute, Element, OwnWindows, Point, Rect, Window};
 
 use super::open::SHOWS_WITHIN;
 use super::send::{LEFT_FRONT, LOOK};
@@ -691,6 +691,39 @@ fn a_click_may_still_be_bringing_it_forward() {
     });
     assert!(world.act(text("hi"), &only_notes(Mode::Drive)).is_ok());
     click.join().unwrap();
+}
+
+/// In one piece they are something pasted to the program there, and nothing is sent.
+#[test]
+fn a_return_in_a_terminal_goes_when_the_text_is_there() {
+    const TERMINAL: i32 = 700;
+    let mut world = world();
+    world.desk.open_app(TERMINAL, "Terminal", "com.apple.Terminal");
+    let field = FakeElement::new("AXTextArea").with("AXValue", Attribute::Text("$ ".into()));
+    let field = field.writing().late(3);
+    let root = FakeElement::new("AXApplication").of(TERMINAL);
+    let root = root.with("AXFocusedUIElement", Attribute::Element(field.clone()));
+    world.desk.describe(TERMINAL, root);
+
+    field.set("AXValue", Attribute::Text("$ make".into()));
+    world
+        .act(Action::Type("make\n".into()), &everywhere(Mode::Drive))
+        .unwrap();
+    let sent: Vec<_> = world.sent.sent().into_iter().map(|(input, _)| input).collect();
+    let make = [
+        Input::Text("make".into()),
+        Input::KeyDown("return"),
+        Input::KeyUp("return"),
+    ];
+    assert_eq!((sent, field.reads()), (make.to_vec(), 4));
+
+    // Something else has the keys.
+    world
+        .act(Action::Type("make test".into()), &everywhere(Mode::Drive))
+        .unwrap();
+    let refused = world.act(Action::Press(vec!["return"]), &everywhere(Mode::Drive));
+    assert_eq!(refused.unwrap_err(), "no_echo");
+    assert_eq!(world.keys(), []);
 }
 
 #[test]

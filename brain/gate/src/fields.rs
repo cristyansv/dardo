@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, LazyLock};
 
+use dardo_lines::apps;
 use dardo_lines::keys::{LINE_BREAKS, has_line_break};
 use dardo_lines::{Command, Deed, Element, Verb};
 use dardo_text::text::{is_format_char, lower};
@@ -144,16 +145,6 @@ static CHAT_OR_TERMINAL: LazyLock<Regex> = LazyLock::new(|| {
     compile(&format!("{BEFORE}(?:{chat}|(?:{TERMINALS}){AFTER})"), IGNORE_CASE)
 });
 const TERMINALS: &str = "terminal|console|shell|bash|zsh|fish|powershell|pwsh|cmd|ssh|tty";
-const TERMINAL_APPS: &[&str] = &[
-    "com.apple.terminal",
-    "com.github.wez.wezterm",
-    "com.googlecode.iterm2",
-    "com.mitchellh.ghostty",
-    "dev.warp.warp-stable",
-    "net.kovidgoyal.kitty",
-    "org.alacritty",
-];
-
 /// Where a page asks for the code that it has sent: "Verification code", "Digit
 /// 1 of 6". Not a "Security code", which is a card's, nor a zip or promo code.
 static SENT_CODE: LazyLock<Regex> = LazyLock::new(|| {
@@ -291,9 +282,7 @@ pub(crate) fn is_mail(element: &Element) -> bool {
 pub(crate) fn is_terminal(element: &Element) -> bool {
     static NAMES: LazyLock<Regex> = LazyLock::new(|| compile(&format!("{BEFORE}(?:{TERMINALS}){AFTER}"), IGNORE_CASE));
     let around = [element.name(), &element.ancestor, &element.dialog];
-    let is_app = element
-        .app()
-        .is_some_and(|app| TERMINAL_APPS.contains(&lower(app).as_str()));
+    let is_app = element.app().is_some_and(apps::is_terminal);
     is_app || around.into_iter().any(|name| NAMES.is_match(&name.replace('_', " ")))
 }
 
@@ -304,7 +293,7 @@ pub(crate) fn is_terminal_app(name: &str) -> bool {
             .next()
             .is_some_and(|program| program.starts_with(&lower(name)))
     };
-    !name.is_empty() && TERMINAL_APPS.iter().any(program)
+    !name.is_empty() && apps::TERMINALS.iter().any(program)
 }
 
 /// What a Return does there depends on what was typed.
