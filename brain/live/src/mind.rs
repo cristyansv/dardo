@@ -36,6 +36,8 @@ const LONG: usize = 90;
 pub struct Mind {
     pub model: Box<dyn Conversation>,
     pub history: History,
+    /// Its last words were a question, so what the user says next is for it.
+    pub asks: bool,
     tools: Tools,
     eyes: Eyes,
     clock: SessionClock,
@@ -81,6 +83,7 @@ impl Mind {
         Mind {
             model,
             history: History::default(),
+            asks: false,
             tools,
             eyes,
             clock,
@@ -137,7 +140,9 @@ impl Mind {
             if reply.finishes() {
                 reply.words.extend(reply.done.filter(|words| !words.is_empty()));
                 if !reply.silent {
-                    self.show(&reply.words.join("\n")).await;
+                    let words = reply.words.join("\n");
+                    self.asks = words.contains('?');
+                    self.show(&words).await;
                 }
                 return Ok(());
             }

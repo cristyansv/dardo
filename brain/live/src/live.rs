@@ -258,7 +258,7 @@ impl Talk {
             }
         }
         Some(Task {
-            look: interrupted || needs_screen(said),
+            look: interrupted || self.mind.asks || needs_screen(said),
             sure: SetOnce::new(),
         })
     }
@@ -451,6 +451,21 @@ mod tests {
                         .prompt(2)
                         .starts_with("[the user said] fine\n\n[No screenshot")
                 );
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_to_its_question_comes_with_the_screen() {
+        LocalSet::new()
+            .run_until(async {
+                let said = ok(&["yesterday was fine", "the one from work", "fine"]);
+                let call = Call::start(said, ["Which Marta?", "DONE Sent.", "SILENT"]).await;
+                for sees in ["[No screenshot", "[A screenshot", "[No screenshot"] {
+                    call.say().await;
+                    let told = call.model.prompt(call.model.turns() - 1);
+                    assert!(told.contains(sees), "{told}");
+                }
             })
             .await;
     }
