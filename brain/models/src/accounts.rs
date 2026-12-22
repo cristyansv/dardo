@@ -140,15 +140,17 @@ fn line(account: &str, state: SignIn, route: &str) -> String {
     }
 }
 
-/// `program`: it, or how to get it.
+/// `program`: it, or how to get it. Whoever gives no clear answer may be signed
+/// in: a busy computer is late with it, and nothing may wait for that. If they
+/// are not, the first request says so.
 fn plan(name: &str, program: Result<Program, String>, state: SignIn, sign_in: &str) -> Plan {
     let words = state.words();
     match program {
         Ok(program) => Plan {
             state: format!("{name} at {}, {words}", program.path().display()),
             fix: match state {
-                SignIn::Yes | SignIn::WithApiKey => None,
-                _ => Some(format!("{name}: {words}. {sign_in}")),
+                SignIn::No => Some(format!("{name}: {words}. {sign_in}")),
+                _ => None,
             },
             sign_in: state,
         },
@@ -226,11 +228,6 @@ mod tests {
                 "Codex CLI: not signed in. Run `codex login`",
             ),
             (
-                Some("echo hm"),
-                ", sign-in state unknown",
-                "Codex CLI: sign-in state unknown. Run",
-            ),
-            (
                 Some("echo 'Logged in using an API key - sk-***'"),
                 "(not a ChatGPT plan)",
                 "",
@@ -264,6 +261,23 @@ mod tests {
             assert!(claude.state.ends_with(words), "{}", claude.state);
             assert!(claude.fix.unwrap().starts_with(fix));
             assert_eq!(claude.sign_in, sign_in);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn whoever_gives_no_clear_answer_may_be_signed_in() {
+        for body in ["exec sleep 60", "echo hm"] {
+            let (_home, config) = home(&[("codex", body), ("claude", body)]);
+            let report = check(&config).await;
+            for plan in [&report.chatgpt, &report.claude] {
+                assert!(plan.state.ends_with(", sign-in state unknown"), "{}", plan.state);
+                assert_eq!(plan.fix, None, "{body}");
+            }
+            let both = Plans {
+                chatgpt: true,
+                claude: true,
+            };
+            assert_eq!(report.plans(), both, "{body}");
         }
     }
 
