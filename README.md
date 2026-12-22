@@ -53,8 +53,8 @@ down", "next tab", "type I'll be late and send it", "take a screenshot".
 - **Background**, below it, is for working in your apps without your mouse. Some
   apps ignore clicks while they are behind. Without it, it uses your mouse and
   keyboard, and stops when you touch them.
-- "**Stop**", or **Esc twice**, stops everything. When nothing runs, Esc twice
-  mutes the microphone.
+- "**Stop**", or **Esc twice**, stops everything. When nothing runs and you are
+  talking, as on a phone call, Esc twice mutes the microphone.
 
 ## Models
 
