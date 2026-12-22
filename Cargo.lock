@@ -1054,6 +1054,7 @@ dependencies = [
  "freefall-kernel",
  "freefall-text",
  "futures-util",
+ "libc",
  "ort",
  "realfft",
  "regex",
