@@ -1,0 +1,132 @@
+//! The desk of this Mac.
+
+use std::ptr;
+use std::sync::Arc;
+
+use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
+use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect, ConcreteType};
+use objc2_core_graphics::{
+    CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode, CGEvent, CGGetActiveDisplayList, CGMainDisplayID,
+    CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowAlpha,
+    kCGWindowBounds, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerName, kCGWindowOwnerPID,
+};
+
+use crate::ax::Node;
+use crate::desk::{App, Desk, Window};
+use crate::element::Handle;
+use crate::place::{Display, Point, Rect};
+use crate::process::Process;
+
+/// How long an app may take to answer about one of its elements.
+const PATIENCE: f32 = 1.0;
+
+pub struct Mac;
+
+impl Desk for Mac {
+    fn displays(&self) -> Vec<Display> {
+        const MOST: u32 = 16;
+        let mut ids = [0; MOST as usize];
+        let mut count = 0;
+        // SAFETY: there is room for as many as it is told.
+        unsafe { CGGetActiveDisplayList(MOST, ids.as_mut_ptr(), &raw mut count) };
+        let mut displays: Vec<_> = ids[..count.min(MOST) as usize].iter().map(|id| display(*id)).collect();
+        displays.sort_by_key(|display| display.id != CGMainDisplayID());
+        displays
+    }
+
+    fn pointer(&self) -> Point {
+        let now = CGEvent::new(None);
+        let at = CGEvent::location(now.as_deref());
+        Point::new(at.x, at.y)
+    }
+
+    fn windows(&self) -> Vec<Window> {
+        let shown = CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
+        let Some(windows) = CGWindowListCopyWindowInfo(shown, 0) else {
+            return Vec::new();
+        };
+        // SAFETY: it is documented as an array of dictionaries by name.
+        let windows = unsafe { windows.cast_unchecked::<CFDictionary<CFString, CFType>>() };
+        windows.iter().filter_map(|window| read_window(&window)).collect()
+    }
+
+    fn apps(&self) -> Vec<App> {
+        let running = NSWorkspace::sharedWorkspace().runningApplications();
+        running.iter().map(|app| describe(&app)).collect()
+    }
+
+    fn front(&self) -> Option<App> {
+        let front = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+        Some(describe(&front))
+    }
+
+    fn process(&self, pid: i32) -> Option<Process> {
+        Process::of(pid)
+    }
+
+    fn elements(&self, pid: i32) -> Handle {
+        Arc::new(Node::app(pid).patient_for(PATIENCE))
+    }
+}
+
+fn display(id: u32) -> Display {
+    let mode = CGDisplayCopyDisplayMode(id);
+    let mode = mode.as_deref();
+    let (points, pixels) = (CGDisplayMode::width(mode), CGDisplayMode::pixel_width(mode));
+    Display {
+        id,
+        area: rect(CGDisplayBounds(id)),
+        scale: match points {
+            0 => 1.0,
+            _ => pixels as f64 / points as f64,
+        },
+    }
+}
+
+fn rect(from: CGRect) -> Rect {
+    Rect::new(from.origin.x, from.origin.y, from.size.width, from.size.height)
+}
+
+fn describe(app: &NSRunningApplication) -> App {
+    let path = app.bundleURL().and_then(|url| url.to_file_path());
+    let program = app.executableURL().and_then(|url| url.lastPathComponent());
+    App {
+        pid: app.processIdentifier(),
+        name: app.localizedName().map(|name| name.to_string()).unwrap_or_default(),
+        bundle: app.bundleIdentifier().map(|id| id.to_string()),
+        path,
+        program: program.map(|name| name.to_string()),
+        in_dock: app.activationPolicy() == NSApplicationActivationPolicy::Regular,
+    }
+}
+
+fn read_window(window: &CFDictionary<CFString, CFType>) -> Option<Window> {
+    fn of<T: ConcreteType>(window: &CFDictionary<CFString, CFType>, key: &CFString) -> Option<CFRetained<T>> {
+        window.get(key)?.downcast().ok()
+    }
+    let number = |key| of::<CFNumber>(window, key);
+    // SAFETY: names of the system, there for as long as the program runs.
+    let (id, pid, layer, alpha, name, bounds) = unsafe {
+        (
+            number(kCGWindowNumber)?,
+            number(kCGWindowOwnerPID)?,
+            number(kCGWindowLayer)?,
+            number(kCGWindowAlpha),
+            of::<CFString>(window, kCGWindowOwnerName),
+            of::<CFDictionary>(window, kCGWindowBounds)?,
+        )
+    };
+    let mut area = CGRect::default();
+    // SAFETY: `area` outlives the call.
+    let has_area = unsafe { CGRectMakeWithDictionaryRepresentation(Some(&bounds), ptr::from_mut(&mut area)) };
+    has_area.then(|| {
+        Some(Window {
+            id: id.as_i64()?.try_into().ok()?,
+            pid: pid.as_i32()?,
+            owner: name.map(|name| name.to_string()).unwrap_or_default(),
+            layer: layer.as_i64()?,
+            area: rect(area),
+            alpha: alpha.and_then(|alpha| alpha.as_f64()).unwrap_or(1.0),
+        })
+    })?
+}
