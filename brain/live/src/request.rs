@@ -63,12 +63,13 @@ const WISHED: [&str; 32] = [
     "reproduzca", "salga", "salgan", "salte", "suba", "suene", "suenen", "vaya", "vea", "vean",
 ];
 
-/// Said before the order.
+/// Said before the order. They alone ask for nothing.
 #[rustfmt::skip]
-const BEFORE_IT: [&str; 43] = [
-    "a", "ah", "ahora", "and", "bien", "bueno", "claude", "eh", "entonces", "freefall", "hey", "hola", "i", "just",
-    "la", "las", "le", "les", "lo", "los", "luego", "me", "mira", "mejor", "no", "nos", "now", "oh", "ok", "okay",
-    "oye", "pues", "se", "si", "so", "te", "then", "tio", "vale", "venga", "ver", "y", "yes",
+const BEFORE_IT: [&str; 47] = [
+    "a", "ah", "ahora", "and", "bien", "bueno", "claude", "eh", "entonces", "favor", "freefall", "hey", "hola", "i",
+    "just", "la", "las", "le", "les", "lo", "los", "luego", "me", "mira", "mejor", "no", "nos", "now", "oh", "ok",
+    "okay", "oye", "please", "por", "porfa", "pues", "se", "si", "so", "te", "then", "tio", "vale", "venga", "ver", "y",
+    "yes",
 ];
 
 /// What is on a screen.
@@ -276,7 +277,9 @@ mod tests {
         I can't hear anything
         any new emails?
         connect my AirPods
-        dim the screen a bit";
+        dim the screen a bit
+        please next
+        porfa ciérralo";
 
     const NOT_FOR_IT: &str = "
         qué hora es
@@ -319,7 +322,11 @@ mod tests {
         I sent him an email yesterday and he never replied
         she told me the wifi was down all day
         do you want some coffee?
-        let me think about it";
+        let me think about it
+        Please.
+        Por favor.
+        porfa
+        please, please";
 
     fn lines(text: &str) -> impl Iterator<Item = &str> {
         text.lines().map(str::trim).filter(|line| !line.is_empty())
