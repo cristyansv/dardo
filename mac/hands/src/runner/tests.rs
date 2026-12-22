@@ -741,10 +741,14 @@ fn sends(
     code(sent).map(drop)
 }
 
-fn says(field: &Arc<FakeElement>, value: &'static str) -> (usize, impl FnMut() + Send + 'static) {
-    let field = field.clone();
-    (1, move || {
-        field.set("AXValue", Attribute::Text(value.into()));
+/// Its window closes when there is no `value`.
+fn says(field: &Arc<FakeElement>, value: impl Into<Option<&'static str>>) -> (usize, impl FnMut() + Send + 'static) {
+    let (field, value) = (field.clone(), value.into());
+    (1, move || match value {
+        Some(value) => {
+            field.set("AXValue", Attribute::Text(value.into()));
+        }
+        None => field.forget(),
     })
 }
 
@@ -753,21 +757,22 @@ fn what_is_sent_leaves_its_field() {
     let type_it = || Order::Act(text("Hi\n"));
     let press_send = || Order::Act(click(INSIDE));
     for (order, before, then, done) in [
-        (RETURN(), "I'm late", "\n", Ok(())),
-        (press_send(), "I'm late", "Message", Ok(())),
-        (type_it(), "", "", Ok(())),
+        (RETURN(), "I'm late", Some("\n"), Ok(())),
+        (press_send(), "I'm late", Some("Message"), Ok(())),
+        (press_send(), "I'm late", None, Ok(())),
+        (type_it(), "", Some(""), Ok(())),
         // There it begins a new line.
-        (RETURN(), "I'm late", "I'm late\n", Err("still_there")),
+        (RETURN(), "I'm late", Some("I'm late\n"), Err("still_there")),
         // And it mends the last word.
         (
             RETURN(),
-            "The train is late, so I'm late toda",
-            "The train is late, so I'm late today\n",
+            "The train is late again, so I'm laet",
+            Some("The train is late again, so I'm late\n"),
             Err("still_there"),
         ),
-        (type_it(), "", "Hi\n", Err("still_there")),
+        (type_it(), "", Some("Hi\n"), Err("still_there")),
         // The button is off.
-        (press_send(), "I'm late", "I'm late", Err("still_there")),
+        (press_send(), "I'm late", Some("I'm late"), Err("still_there")),
     ] {
         let (mut world, field) = (world(), field().holding(before));
         world.show(std::slice::from_ref(&field));
@@ -800,11 +805,15 @@ fn it_is_the_field_of_the_app_that_the_line_is_for() {
     for (order, scope) in [
         (RETURN(), only_notes(Mode::Drive)),
         (RETURN(), only_notes(Mode::Background)),
+        // It goes on from the click before it.
+        (RETURN(), everywhere(Mode::Background)),
         (using(use_of(&button(), Deed::Press)), only_notes(Mode::Background)),
     ] {
         let mut world = world();
         let (button, field) = (button(), field().holding("Hi"));
         world.show(&[button.clone(), field]);
+        world.act(click(INSIDE), &scope).unwrap();
+        world.desk.say_who_types(Ok(Some(CHAT)));
         if scope.mode == Mode::Background {
             world.desk.bring_forward(CHAT);
         }
@@ -818,21 +827,18 @@ fn it_is_the_field_of_the_app_that_the_line_is_for() {
 fn a_field_that_does_not_say_what_it_holds_counts_as_sent() {
     let secret = || Attribute::Text("AXSecureTextField".into());
     let empty = "\u{feff}\n";
-    let gone = field().holding("Hi");
-    let closes = gone.clone();
     for (field, mode) in [
         (field().silent_on("AXValue", Unanswered::NoReply), Mode::Drive),
         (field().holding("Hi").with("AXSubrole", secret()), Mode::Drive),
         (field().holding(empty), Mode::Drive),
         (button().holding("Hi"), Mode::Drive),
-        (gone, Mode::Drive),
         // Nothing goes out.
         (self::field().holding("Hi"), Mode::DryRun),
     ] {
         let mut world = world();
         world.show(&[field]);
-        let (since, closes) = (Instant::now(), closes.clone());
-        let sent = sends(&mut world, RETURN(), &everywhere(mode), (1, move || closes.forget()));
+        let since = Instant::now();
+        let sent = sends(&mut world, RETURN(), &everywhere(mode), (1, || {}));
         assert_eq!(sent, Ok(()));
         assert!(since.elapsed() < LEAVES_WITHIN);
     }
