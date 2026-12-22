@@ -42,7 +42,7 @@ pub async fn talk(service: Box<dyn Service>, parts: Parts, orders: UnboundedRece
     let (say, events) = unbounded_channel();
     let (note, notes) = unbounded_channel();
     let pace = Rc::new(Pace::new(&facts));
-    let check = Check::new(&parts.finder, parts.clock, pace.clone());
+    let check = Check::new(&parts.finder, pace.clone());
     let screen = Screen {
         eyes: parts.finder.eyes.clone(),
         facts,

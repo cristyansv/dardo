@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use freefall_kernel::job::unless;
 use freefall_kernel::speech::Samples;
-use freefall_kernel::{Conversation, Job, ModelError, Recognizer, SessionClock, SpeechError};
+use freefall_kernel::{Conversation, Job, ModelError, Recognizer, SpeechError};
 use freefall_speech::is_stop;
 use tokio::sync::SetOnce;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -38,7 +38,6 @@ pub struct Parts {
     /// The user has finished after this much of it.
     pub silence: Duration,
     pub finder: Finder,
-    pub clock: SessionClock,
 }
 
 /// A live conversation. It ends when this is dropped.
@@ -67,7 +66,7 @@ impl Live {
             },
             notes,
             user: User::new(desk.clone()),
-            mind: Mind::new(parts.model, tools, eyes, parts.clock, STEPS),
+            mind: Mind::new(parts.model, tools, eyes, STEPS),
             desk,
         };
         Ok(Live {
@@ -387,7 +386,6 @@ mod tests {
                 speech,
                 silence: Duration::from_millis(500),
                 finder: world.finder(),
-                clock: world.clock,
             };
             let live = Live::start(parts).await.unwrap();
             Call { world, model, live }

@@ -7,7 +7,7 @@ use std::future::pending;
 use std::mem::take;
 use std::rc::Rc;
 
-use freefall_kernel::{Conversation, Frame, ModelError, SessionClock, StreamTiming};
+use freefall_kernel::{Conversation, Frame, ModelError, StreamTiming};
 use freefall_lines::drawing::MAX_ANSWER;
 use freefall_lines::quote;
 use freefall_text::text::{is_printable_char, prefix, squash};
@@ -42,7 +42,6 @@ pub struct Mind {
     pub asks: bool,
     tools: Tools,
     eyes: Eyes,
-    clock: SessionClock,
     /// Replies to one request.
     most_steps: usize,
     /// The reply under way.
@@ -108,14 +107,13 @@ struct Limits<'a> {
 }
 
 impl Mind {
-    pub fn new(model: Box<dyn Conversation>, tools: Tools, eyes: Eyes, clock: SessionClock, most_steps: usize) -> Mind {
+    pub fn new(model: Box<dyn Conversation>, tools: Tools, eyes: Eyes, most_steps: usize) -> Mind {
         Mind {
             model,
             history: History::default(),
             asks: false,
             tools,
             eyes,
-            clock,
             most_steps,
             reply: RefCell::default(),
             ordered: false,
@@ -223,7 +221,7 @@ impl Mind {
         );
         let (commands, queue) = unbounded_channel();
         let reading = read(stream, &limits, &self.reply, commands);
-        let running = run(queue, &limits, &self.reply, &self.tools, &self.eyes, &self.clock);
+        let running = run(queue, &limits, &self.reply, &self.tools, &self.eyes);
         try_join(reading, running).await.map(|((), acted)| acted)
     }
 
@@ -362,10 +360,9 @@ async fn run(
     reply: &RefCell<Reply>,
     tools: &Tools,
     eyes: &Eyes,
-    clock: &SessionClock,
 ) -> Result<Option<Act>, Halt> {
     let mut to_recheck = limits.shown.filter(|_| limits.recheck);
-    let mut doer = Doer::new(tools, eyes, *clock);
+    let mut doer = Doer::new(tools, eyes);
     let mut stuck = false;
     let mut n = 0;
     while let Some(command) = commands.recv().await {
@@ -408,7 +405,7 @@ mod tests {
 
     fn mind(world: &World, model: &Rc<ScriptedModel>) -> Mind {
         let tools = world.tools(unbounded_channel().0);
-        Mind::new(Box::new(model.clone()), tools, world.eyes(), world.clock, STEPS)
+        Mind::new(Box::new(model.clone()), tools, world.eyes(), STEPS)
     }
 
     /// The user said `words`, and has finished.
