@@ -17,7 +17,7 @@ use freefall_lines::testing::{element, line_on};
 use serde::Deserialize;
 
 static RECORDED: LazyLock<Recorded> =
-    LazyLock::new(|| serde_json::from_str(include_str!("fixtures/gate_cases.json")).unwrap());
+    LazyLock::new(|| serde_json::from_str(include_str!("../fixtures/gate_cases.json")).unwrap());
 
 /// What the letters of the file mean is in its `about`.
 #[derive(Deserialize)]

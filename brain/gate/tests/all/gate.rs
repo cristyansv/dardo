@@ -806,7 +806,7 @@ async fn the_question_names_what_the_line_acts_on_whatever_made_it_ask() {
 #[tokio::test]
 async fn ok_in_a_delete_dialog_asks_and_cancel_does_not() {
     let mut fixture: Value =
-        serde_json::from_str(include_str!("../../../console/fixtures/dialog_elements.json")).unwrap();
+        serde_json::from_str(include_str!("../../../../console/fixtures/dialog_elements.json")).unwrap();
     let rows: Vec<AxElement> = serde_json::from_value(fixture["elements"].take()).unwrap();
     let rows: Vec<Element> = rows.into_iter().filter_map(Element::read).collect();
     let press = async |target: Element| {

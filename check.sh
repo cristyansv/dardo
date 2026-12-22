@@ -12,4 +12,5 @@ lint -p freefall -p freefall-speech --no-default-features
 lint -p freefall-linux -p freefall-windows
 # And the app without what only its tests ask for.
 [ "$(uname)" != Darwin ] || cargo clippy --locked -p freefall-mac -- -D warnings
-cargo test --locked --workspace
+# Not the examples, which the lints have seen. No comment holds a test.
+cargo test --locked --workspace --tests
