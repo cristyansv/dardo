@@ -8,7 +8,7 @@ use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send}
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSTextView};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
-use crate::paint::{Canvas, Capped, Inks, letters_as_they_are, page};
+use crate::paint::{CAP, Canvas, Capped, Inks, letters_as_they_are, page};
 use crate::theme::Look;
 pub use scroll::Scroll;
 
@@ -28,12 +28,14 @@ impl Reading {
         text.setEditable(false);
         text.setDrawsBackground(false);
         text.setFrame(NSRect::new(NSPoint::ZERO, NSSize::new(width, 0.0)));
-        text.setTextContainerInset(around);
+        // AppKit paints nothing beside the room of the lines, and a cap at the
+        // start of one begins before its letters.
+        text.setTextContainerInset(NSSize::new(around.width - CAP, around.height));
         let lines = Capped::new(Look::default());
         // SAFETY: the view keeps its room as long as it lives.
         let room = unsafe { text.textContainer() }.expect("a text view has one");
         room.replaceLayoutManager(&lines);
-        room.setLineFragmentPadding(0.0);
+        room.setLineFragmentPadding(CAP);
         let view = Scroll::new(&text, main);
         Reading { view, text, lines }
     }

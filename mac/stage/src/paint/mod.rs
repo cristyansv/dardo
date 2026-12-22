@@ -39,6 +39,7 @@ mod words;
 
 pub(crate) use asking::Button;
 pub(crate) use canvas::{Canvas, at_once, colour, cut, locate, warm};
+pub(crate) use cap::SIDE as CAP;
 pub(crate) use capped::Capped;
 pub(crate) use companion::Companion;
 pub(crate) use drawings::Drawings;

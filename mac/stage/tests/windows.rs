@@ -74,7 +74,7 @@ mod windows {
 
     type Test = fn(MainThreadMarker);
 
-    const TESTS: [(&str, Test); 16] = [
+    const TESTS: [(&str, Test); 17] = [
         ("each display has its own window", each_display_has_its_own_window),
         (
             "a full-screen window has no picture",
@@ -89,6 +89,7 @@ mod windows {
         ("an answer has its corner", an_answer_has_its_corner),
         ("an answer hides no words", an_answer_hides_no_words),
         ("a long answer dissolves", a_long_answer_dissolves),
+        ("a cap at an edge is whole", a_cap_at_an_edge_is_whole),
         ("pictures of the screen", pictures_of_the_screen),
         ("a yes comes only from the user", a_yes_comes_only_from_the_user),
         ("the agent clicks through", the_agent_clicks_through),
@@ -453,6 +454,21 @@ mod windows {
                 text.scrollRangeToVisible(NSRange::new(text.string().length(), 0));
                 assert_eq!(ends(), [is_long, false]);
             });
+        }
+    }
+
+    fn a_cap_at_an_edge_is_whole(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.draw("answer \"`notes.md` has it.\"", MAIN);
+        world.frame(AWAY, 700);
+        let card = world.window_at(ANSWER);
+        card.display();
+        let text = text_in(&card.contentView().unwrap()).unwrap().layer().unwrap();
+        text.displayIfNeeded();
+        // SAFETY: nobody changes them meanwhile.
+        for letters in unsafe { text.sublayers() }.iter().flatten() {
+            let area = letters.frame();
+            assert!(area.origin.x <= 13.0 && area.max().x >= 18.0 + 70.0, "{area:?}");
         }
     }
 
