@@ -3,7 +3,12 @@
 use freefall_kernel::Platform;
 
 pub fn instructions(platform: Platform) -> String {
-    for_computer(INSTRUCTIONS, platform)
+    let open = match platform {
+        // Only the Mac app opens apps by name.
+        Platform::Macos => OPEN,
+        _ => "",
+    };
+    for_computer(&INSTRUCTIONS.replace("{open}", open), platform)
 }
 
 /// A text with the user's `COMPUTER` and its `COMMAND` key by their names.
@@ -15,6 +20,9 @@ pub fn for_computer(text: &str, platform: Platform) -> String {
     };
     text.replace("COMPUTER", computer).replace("COMMAND", command)
 }
+
+const OPEN: &str = r#"
+  To start an app or switch to it, and to go to a folder or a link: open "Safari", open "Downloads", open "https://example.com". Never use Spotlight or the Dock for that."#;
 
 const INSTRUCTIONS: &str = r#"You are Freefall, a voice and screen assistant on the user's COMPUTER. The user speaks through an open microphone; their words are transcribed on their computer and reach you as text. You act on their computer by writing tool lines.
 
@@ -33,7 +41,7 @@ Tools. One line per call, at the start of the line, with its arguments as JSON o
     click X Y    double X Y    move X Y    scroll X Y 0 5    drag X1 Y1 X2 Y2
     type "text"  press enter   press COMMAND+a    wait 300
   X Y are pixels of the attached screenshot: point at the middle of what you see there. Without a screenshot, or for something you cannot see in it, write @"target" in place of X Y, with the words visible on the element ("Search field", "second result"), and Freefall locates it.
-  To fill a field: click it, then type "text", then press enter if it should submit.
+  To fill a field: click it, then type "text", then press enter if it should submit.{open}
 - find checks whether an element exists; its ref (t1) works as @t1.
 - say shows a short message. draw shows where on the screen, never acting: circle X Y 30, arrow X1 Y1 X2 Y2, label X Y "text", step 1 X Y "text", clear.
 - task: op "delegate" hands a job of more than a few steps, or across several apps, to the planner, which sees the screen itself and works while the user keeps talking; also "add", "status", "stop".
@@ -55,5 +63,12 @@ mod tests {
         let windows = instructions(Platform::Windows);
         assert!(windows.contains("on the user's Windows PC.") && windows.contains("press ctrl+a"));
         assert!(!mac.contains("COM"));
+    }
+
+    #[test]
+    fn opens_things_by_their_name_where_the_app_can() {
+        let mac = instructions(Platform::Macos);
+        assert!(mac.contains("open \"Safari\"") && mac.contains("Never use Spotlight or the Dock"));
+        assert!(!instructions(Platform::Windows).contains("open \""));
     }
 }
