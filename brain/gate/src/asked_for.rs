@@ -163,6 +163,7 @@ impl AskedFor {
 }
 
 impl Wants {
+    /// What a yes can be about. Money takes more than that.
     fn all() -> Wants {
         use Effect::{Closes, Deletes, Leaves, Sends, SignsIn};
         Wants {
@@ -170,6 +171,13 @@ impl Wants {
             by_return: true,
             ..Wants::default()
         }
+    }
+
+    /// Not now, whatever it is. What they asked for is still what they want
+    /// once they say yes.
+    fn refuse_all(&mut self) {
+        self.refused = Wants::all().effects;
+        self.refused.insert(Effect::Pays);
     }
 
     fn is_nothing(&self) -> bool {
@@ -198,11 +206,11 @@ impl Wants {
         static DECIMAL: LazyLock<Regex> = LazyLock::new(|| pattern(r"(\d)[.,](\d)"));
         let line = &*DECIMAL.replace_all(line, "$1$2");
         let (mut wanted, mut unwanted) = (Wants::default(), Wants::default());
+        let (is_no, mut nothing) = (NO.is(line), false);
         for clause in CLAUSE.split(line) {
             let clause = clause.trim();
-            if NOTHING_DONE.is_match(clause) {
-                unwanted.extend(Wants::all());
-            } else if NOTHING_SENT.is_match(clause) || THEMSELVES.is_match(clause) {
+            nothing |= NOTHING_DONE.is_match(clause);
+            if NOTHING_SENT.is_match(clause) || THEMSELVES.is_match(clause) {
                 unwanted.effects.insert(Effect::Sends);
             }
             let clause = NOTHING_OF_IT.replace_all(clause, " ");
@@ -210,7 +218,7 @@ impl Wants {
             if TAKES_BACK.is_match(clause) {
                 wanted.extend(take(self));
                 // "No, shorter" changes it, and "wait" holds it back.
-                if !clause.starts_with("no") {
+                if !clause.starts_with("no") && !is_no {
                     unwanted.extend(wanted);
                 }
                 wanted = Wants::default();
@@ -234,9 +242,9 @@ impl Wants {
         if ONLY_WRITTEN.is_match(line) && !WRITTEN_GOES_OUT.is_match(line) {
             unwanted.effects.insert(Effect::Sends);
         }
-        // It names nothing, so it is for whatever waits.
-        if wanted.is_nothing() && unwanted.is_nothing() && NO.is(line) {
-            unwanted = Wants::all();
+        // A no that names nothing is for whatever waits.
+        if nothing || is_no && wanted.is_nothing() && unwanted.is_nothing() {
+            return self.refuse_all();
         }
         // What sends may be a Return, and a Return what sends.
         if unwanted.effects.contains(&Effect::Sends) {
@@ -1015,6 +1023,15 @@ mod tests {
             ("send it as it is, don't change anything", Sends, false),
             ("reply I'll do it tomorrow", Sends, false),
             ("let me know when Ana answers", Sends, false),
+            // Money, too. They still want it, only later.
+            ("paga la factura\ntodavía no", Pays, true),
+            ("paga la factura\nno hagas nada todavía", Pays, true),
+            ("paga la factura\ntodavía no\n¿cuánto es?", Pays, true),
+            ("paga la factura\ntodavía no\n¿cuánto es?\nsí", Pays, false),
+            ("paga la factura\ntodavía no\n¿cuánto es?\npágala", Pays, false),
+            ("envía el correo\ntodavía no", Sends, true),
+            ("envía el correo\nespera", Deletes, true),
+            ("envía el correo\ntodavía no\nahora sí", Sends, false),
             // Nobody knows to what.
             ("escribe un correo a Ana\nno", Sends, true),
             ("escribe un correo a Ana\ntodavía no", Closes, true),
