@@ -34,6 +34,11 @@ impl Watch {
         self.told.take().is_some()
     }
 
+    /// Somebody else told that no sound comes.
+    pub fn knows(&mut self, at: f64) {
+        (self.heard, self.told) = (at, Some(Alarm::Silent));
+    }
+
     /// Tells each alarm once.
     pub fn look(&mut self, at: f64) -> Option<Alarm> {
         self.next().filter(|next| at >= *next)?;
@@ -87,6 +92,14 @@ mod tests {
         assert_eq!(watch.look(11.9), None);
         assert_eq!(watch.look(12.0), Some(Alarm::Dead));
         assert_eq!((watch.next(), watch.look(60.0)), (None, None));
+    }
+
+    #[test]
+    fn nobody_is_told_what_they_know() {
+        let mut watch = Watch::new(0.0);
+        watch.knows(1.0);
+        assert_eq!((watch.look(3.0), watch.next()), (None, Some(13.0)));
+        assert!(watch.heard(4.0), "it came back");
     }
 
     #[test]

@@ -6,11 +6,14 @@ use std::sync::Arc;
 use block2::RcBlock;
 use objc2_core_audio::{
     AudioDeviceCreateIOProcIDWithBlock, AudioDeviceDestroyIOProcID, AudioDeviceIOProcID, AudioDeviceStart,
-    AudioDeviceStop,
+    AudioDeviceStop, kAudioDeviceTransportTypeBuiltIn,
 };
 use objc2_core_audio_types::{AudioBufferList, AudioTimeStamp, kAudioFormatFlagIsFloat, kAudioFormatLinearPCM};
 
-use crate::core_audio::{DEFAULT_INPUT, DEVICES, FORMAT, ID, INPUT_STREAMS, Listener, NAME, Object, SYSTEM, check};
+use crate::core_audio::{
+    DEFAULT_INPUT, DEVICES, FORMAT, ID, INPUT_STREAMS, Listener, NAME, Object, SYSTEM, TRANSPORT, check,
+};
+use crate::lid;
 use crate::microphone::{Bell, Inputs, Line};
 use crate::ring::Ring;
 
@@ -107,6 +110,10 @@ impl Inputs for CoreAudio {
 
     fn is_current(&self, device: &Device, input: Option<&str>) -> bool {
         find(input) == Some(device.is) && rate(device.stream) == Some(device.rate)
+    }
+
+    fn is_shut(&self, device: &Device) -> bool {
+        device.is.get(&TRANSPORT) == Some(kAudioDeviceTransportTypeBuiltIn) && lid::is_closed()
     }
 }
 

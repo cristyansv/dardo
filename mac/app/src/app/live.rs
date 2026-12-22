@@ -125,6 +125,14 @@ enum Need {
     Own(Notice),
 }
 
+/// At a screen on the desk, for example.
+pub(super) fn lid_is_closed() -> Notice {
+    Notice::new(
+        "I can't hear you: the lid is closed",
+        "With the lid closed, this Mac turns its own microphone off. Connect a headset, pick another microphone in          Settings, or open the lid.",
+    )
+}
+
 impl App {
     /// The switch, which stays as they leave it.
     pub(super) fn go_live(&mut self, on: bool) {
@@ -172,8 +180,11 @@ impl App {
         self.view.settings.live && !self.rehearses() && (self.live != Live::Off || self.need().is_none())
     }
 
-    /// Why it does not go on, when that is no problem of the whole app.
+    /// Why nobody hears them, when that is no problem of the whole app.
     pub(super) fn live_waits(&self) -> Option<Notice> {
+        if self.is_shut() {
+            return Some(lid_is_closed());
+        }
         if !self.view.settings.live || self.live != Live::Off {
             return None;
         }
@@ -277,9 +288,6 @@ impl App {
         open.session.start_live(self.view.settings.speaks);
         self.live = Live::Starts;
         self.setback = None;
-        if std::mem::take(&mut self.greets) {
-            self.show.stage.say("Listening", now());
-        }
     }
 
     /// It begins again by itself if the user still wants it.

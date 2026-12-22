@@ -21,7 +21,7 @@ fn starting(view: &View) -> String {
     let download = view.download.as_ref();
     match download.and_then(|download| download.words().ok()) {
         Some(words) => words,
-        None if view.live_waits.is_some() => "Waiting".into(),
+        None if view.live_waits.is_some() => "Can't hear you".into(),
         None => "Starting".into(),
     }
 }
@@ -54,11 +54,11 @@ mod tests {
         let mut view = with(Talk::LiveStarts);
         assert_eq!(how(&view), "Starting");
         view.live_waits = Some(Notice::line("Live waits for the microphone"));
-        assert_eq!(how(&view), "Waiting");
+        assert_eq!(how(&view), "Can't hear you");
         for (share, says) in [
             (Ok(0.0), "Loading, 0%"),
             (Ok(0.624), "Loading, 62%"),
-            (Err("The disk is full.".into()), "Waiting"),
+            (Err("The disk is full.".into()), "Can't hear you"),
         ] {
             let spec = String::new();
             view.download = Some(Download { spec, share });

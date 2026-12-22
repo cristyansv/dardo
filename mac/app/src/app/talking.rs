@@ -8,7 +8,7 @@ use freefall_stage::Touch;
 use freefall_voice::{Access, Permission};
 use tokio::time::Instant;
 
-use super::live::Live;
+use super::live::{Live, lid_is_closed};
 use super::{App, missing};
 use crate::microphone::{Microphone, News};
 use crate::notice::Notice;
@@ -96,7 +96,7 @@ impl App {
                 self.listen(is_live);
             }
         }
-        let is_heard = wanted == Some(false) || self.live != Live::Off;
+        let is_heard = (wanted == Some(false) || self.live != Live::Off) && !self.is_shut();
         let stage = &mut self.show.stage;
         stage.microphone(is_heard, now());
         if !is_heard {
@@ -140,14 +140,18 @@ impl App {
                 if self.begins_live() {
                     self.begin_live();
                 }
+                if std::mem::take(&mut self.greets) {
+                    self.show.stage.say("Listening", now());
+                }
                 self.pass_on(&samples, level);
             }
-            News::Silent => {
-                let is_busy = matches!(self.view.doing, Some(Label::Thinking | Label::Working | Label::Asking));
+            News::Silent if self.begins_live() => {
                 // One that Live tries only is lost in a moment.
-                if !is_busy && !self.begins_live() {
-                    self.notify(&Notice::line("No microphone audio"));
-                }
+            }
+            News::Silent => self.is_not_heard("No microphone audio"),
+            News::Shut => {
+                self.greets = is_live;
+                self.is_not_heard(&lid_is_closed().short);
             }
             News::Said(said) => {
                 self.microphone = None;
@@ -169,6 +173,17 @@ impl App {
                 ));
             }
         }
+    }
+
+    /// While the agent is at work, they wait for something else.
+    fn is_not_heard(&mut self, why: &str) {
+        if !matches!(self.view.doing, Some(Label::Thinking | Label::Working | Label::Asking)) {
+            self.notify(&Notice::line(why));
+        }
+    }
+
+    pub(super) fn is_shut(&self) -> bool {
+        self.microphone.as_ref().is_some_and(Microphone::is_shut)
     }
 
     fn spoken(&mut self, said: Vec<i16>) {

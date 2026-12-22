@@ -30,8 +30,8 @@ pub struct View {
     /// What the agent is doing. `None`: nobody is there yet.
     pub doing: Option<Label>,
     pub talk: Talk,
-    /// Why Live does not go on although it is turned on, when `problem` and
-    /// `asks` do not say it. It goes on by itself once it can.
+    /// Why nobody hears them although they want it, when `problem` and `asks`
+    /// do not say it. It goes on by itself once it can.
     pub live_waits: Option<Notice>,
     pub rehearsal: Option<Rehearsal>,
     /// The newest first.
@@ -81,7 +81,7 @@ impl View {
     /// All of it in one word, for the icon in the menu bar and for whoever
     /// opens the box.
     pub fn status(&self) -> Status {
-        let hears = matches!(self.talk, Talk::Held | Talk::Live { .. });
+        let hears = self.live_waits.is_none() && matches!(self.talk, Talk::Held | Talk::Live { .. });
         match self.doing {
             Some(Label::Asking) => Status::Asking,
             Some(Label::Working) => Status::Working,
@@ -90,7 +90,7 @@ impl View {
             _ if self.problem.is_some() || self.asks => Status::NeedsYou,
             None => Status::Starting,
             Some(Label::Paused) => Status::Paused,
-            Some(Label::Listening) if self.talk == Talk::LiveStarts => Status::Starting,
+            Some(Label::Listening) if self.live_waits.is_some() || self.talk == Talk::LiveStarts => Status::Starting,
             Some(Label::Listening) => Status::Ready,
         }
     }
@@ -221,5 +221,14 @@ mod tests {
         assert_eq!(view.status(), Status::Thinking);
         (view.doing, view.asks) = (Some(Label::Listening), false);
         assert_eq!(view.status(), Status::Starting, "nobody hears them yet");
+        view.live_waits = Some(Notice::line("The lid is closed"));
+        for (label, status) in [
+            (Label::Listening, Status::Starting),
+            (Label::Thinking, Status::Thinking),
+            (Label::Working, Status::Working),
+        ] {
+            (view.doing, view.talk) = (Some(label), Talk::Held);
+            assert_eq!(view.status(), status, "nobody hears them now");
+        }
     }
 }

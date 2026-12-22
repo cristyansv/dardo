@@ -168,6 +168,8 @@ async fn a_microphone_that_fails_and_comes_back_can_be_followed() {
     world.diary.read();
     sleep(Duration::from_secs(3)).await;
     world.speak(&[1]).await;
+    world.sound.tell(Heard::Shut);
+    world.speak(&[1]).await;
     world.sound.tell(Heard::Lost("there is no microphone".into()));
     settle().await;
     sleep(Duration::from_secs(2)).await;
@@ -178,6 +180,8 @@ async fn a_microphone_that_fails_and_comes_back_can_be_followed() {
         world.diary.read(),
         [
             "The microphone gives no sound",
+            "The microphone gives sound again",
+            "Problem: I can't hear you: the lid is closed",
             "The microphone gives sound again",
             "The microphone fails: there is no microphone",
             "The microphone closes",
