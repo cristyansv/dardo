@@ -12,6 +12,9 @@ pub(crate) struct Wait {
     holds: Option<Instant>,
 }
 
+/// Whoever has just talked has so long to see that it goes on.
+const AFTER_TALK: Duration = Duration::from_secs(1);
+
 impl Wait {
     pub fn new(lasts: Duration, now: Instant) -> Wait {
         Wait {
@@ -29,6 +32,7 @@ impl Wait {
             Some(since) if !is_held => {
                 self.held += now.saturating_duration_since(since);
                 self.holds = None;
+                self.lasts += AFTER_TALK.saturating_sub(self.left(now));
             }
             _ => {}
         }
@@ -66,6 +70,18 @@ mod tests {
         assert_eq!(left(&wait, 90_000), 1000, "again");
         wait.hold(false, at(90_000));
         assert_eq!(left(&wait, 95_000), 0);
+    }
+
+    #[test]
+    fn who_has_just_talked_has_a_moment_left() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut wait = Wait::new(Duration::from_secs(3), start);
+        wait.hold(true, at(2_900));
+        assert_eq!(wait.left(at(10_000)).as_millis(), 100);
+        wait.hold(false, at(10_000));
+        assert_eq!(wait.left(at(10_000)).as_millis(), 1000);
+        assert_eq!(wait.left(at(10_600)).as_millis(), 400);
     }
 
     #[test]

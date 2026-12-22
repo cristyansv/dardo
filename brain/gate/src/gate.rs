@@ -12,6 +12,7 @@ use freefall_lines::{Command, Element, Hold};
 use futures_util::future::LocalBoxFuture;
 
 use crate::asked_for::AskedFor;
+use crate::effect::Effect;
 use crate::harmless::is_harmless;
 use crate::keyboard::Keyboard;
 use crate::keys::{Held, MODIFIER_KEYS, reported_name};
@@ -38,6 +39,22 @@ pub struct Ask {
     pub summary: String,
     pub reason: String,
     pub held: BTreeSet<Hold>,
+    /// The user wants no questions: whoever shows them this says yes for them
+    /// once they had the time to stop it.
+    pub by_itself: bool,
+}
+
+/// How the user hears of a line that may do what they did not ask for. The deny
+/// rules always apply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asks {
+    /// It waits for a yes.
+    First,
+    /// They are told, and it runs a few seconds later unless they say no. Money
+    /// that they never spoke of still waits for a yes.
+    Announces,
+    /// It runs. Only quit and close shortcuts ask.
+    Never,
 }
 
 /// The user's side of the gate.
@@ -49,7 +66,8 @@ pub trait Confirm {
     /// The verdict of a line in its turn, before the user is asked.
     fn decided(&self, cmd: &Command, verdict: &Verdict);
 
-    /// Whether the user says yes. No answer is a no.
+    /// Whether the user says yes, or lets it go `by_itself`. No answer to a
+    /// question is a no.
     fn ask(&self, ask: Ask) -> LocalBoxFuture<'_, bool>;
 }
 
@@ -59,9 +77,7 @@ pub struct Settings {
     pub platform: Platform,
     /// False in a dry run: nothing is posted, so nobody is asked.
     pub live: bool,
-    /// Off: only quit and close shortcuts ask, when nobody asked for them. The
-    /// deny rules always apply.
-    pub confirmations: bool,
+    pub asks: Asks,
     /// Off counts in a dry run only.
     pub risk_check: RiskCheck,
     pub fast_path: bool,
@@ -201,9 +217,13 @@ impl Gate {
         self.user.decided(cmd, &verdict);
         let asks = verdict.action == Action::Confirm && self.settings.live;
         if asks {
-            let (action, answer) = match self.user.ask(self.question(cmd, &verdict)).await {
-                true => (Action::Allow, " (confirmed by user)"),
-                false => (Action::Deny, " (not confirmed)"),
+            let question = self.question(cmd, &verdict);
+            let by_itself = question.by_itself;
+            let (action, answer) = match (self.user.ask(question).await, by_itself) {
+                (true, false) => (Action::Allow, " (confirmed by user)"),
+                (false, false) => (Action::Deny, " (not confirmed)"),
+                (true, true) => (Action::Allow, " (not stopped by the user)"),
+                (false, true) => (Action::Deny, " (stopped by the user)"),
             };
             verdict.action = action;
             verdict.reason += answer;
@@ -249,9 +269,9 @@ impl Gate {
         if verdict.action == Action::Confirm && verdict.does.as_ref().is_some_and(wanted) {
             return (verdict.let_through(" (asked for)"), true);
         }
-        match self.settings.confirmations {
-            true => (verdict, false),
-            false => (self.rules.without_confirmations(cmd, verdict, &held), false),
+        match self.settings.asks {
+            Asks::First | Asks::Announces => (verdict, false),
+            Asks::Never => (self.rules.without_confirmations(cmd, verdict, &held), false),
         }
     }
 
@@ -278,10 +298,12 @@ impl Gate {
 
     fn question(&self, cmd: &Command, verdict: &Verdict) -> Ask {
         let held = self.keyboard.held();
+        let pays = verdict.does.as_ref().is_some_and(|does| does.contains(&Effect::Pays));
         Ask {
             summary: question::in_words(cmd, verdict.target.as_deref(), &held),
             reason: verdict.reason.clone(),
             held,
+            by_itself: self.settings.asks == Asks::Announces && (!pays || self.asked.pays()),
         }
     }
 }

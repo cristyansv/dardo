@@ -18,6 +18,8 @@ const TAP: Duration = Duration::from_millis(300);
 
 impl App {
     pub(super) fn talk(&mut self, on: bool) {
+        // What they say may be a no to what is about to happen.
+        self.show.stage.hold(on, now());
         if !on {
             let pressed = self.wants.pressed.take();
             return match pressed.is_some_and(|pressed| pressed.elapsed() < TAP) {
