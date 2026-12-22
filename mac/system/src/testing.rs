@@ -6,6 +6,7 @@ use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::time::{Duration, Instant};
 
 use crate::desk::{App, Desk, MENU_BAR, WINDOW_SERVER, Window};
 use crate::element::{Answer, Attribute, Element, Handle, Unanswered};
@@ -38,14 +39,25 @@ struct State {
     is_busy_after: bool,
     meanwhile: Option<Arc<dyn Fn() + Send + Sync>>,
     actions: Vec<String>,
-    /// Where it is once it was brought into view.
-    shown: Option<Rect>,
+    /// Where it is on its way into view, each after some time, and when that
+    /// began.
+    way: Vec<(Duration, Rect)>,
+    began: Option<Instant>,
     done: Vec<String>,
 }
 
 const SHOW: &str = "AXScrollToVisible";
 
 impl State {
+    fn glide(&mut self) {
+        let Some(began) = self.began else { return };
+        let mut reached = self.way.iter().filter(|(after, _)| *after <= began.elapsed());
+        if let Some((_, Rect { x, y, w, h })) = reached.next_back().copied() {
+            self.show("AXPosition".into(), Attribute::Point(Point::new(x, y)));
+            self.show("AXSize".into(), Attribute::Size(w, h));
+        }
+    }
+
     fn show(&mut self, name: String, value: Attribute) {
         match (&*name, value) {
             ("AXSelectedText", Attribute::Text(text)) if self.is_field => self.write(&text),
@@ -188,7 +200,14 @@ impl FakeElement {
 
     /// `AXScrollToVisible` brings it there.
     pub fn coming_to(self: Arc<Self>, area: Rect) -> Arc<Self> {
-        self.change(|state| state.shown = Some(area)).doing(&[SHOW])
+        self.gliding(&[(0, area)])
+    }
+
+    /// The same by a way: how many milliseconds later it is where.
+    pub fn gliding(self: Arc<Self>, way: &[(u64, Rect)]) -> Arc<Self> {
+        let after = |&(ms, area): &(u64, Rect)| (Duration::from_millis(ms), area);
+        self.change(|state| state.way = way.iter().map(after).collect())
+            .doing(&[SHOW])
     }
 
     /// Its window closed.
@@ -226,6 +245,7 @@ impl Element for FakeElement {
         self.reads.fetch_add(1, Ordering::Relaxed);
         self.think();
         let mut state = self.state();
+        state.glide();
         match state.coming.take() {
             Some((0, name, value)) => state.show(name, value),
             Some((reads, name, value)) => state.coming = Some((reads - 1, name, value)),
@@ -296,9 +316,8 @@ impl Element for FakeElement {
         if can {
             state.done.push(action.into());
         }
-        if let Some(Rect { x, y, w, h }) = state.shown.filter(|_| can && action == SHOW) {
-            state.show("AXPosition".into(), Attribute::Point(Point::new(x, y)));
-            state.show("AXSize".into(), Attribute::Size(w, h));
+        if can && action == SHOW {
+            state.began = Some(Instant::now());
         }
         can
     }

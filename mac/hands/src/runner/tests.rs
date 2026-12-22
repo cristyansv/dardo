@@ -362,31 +362,63 @@ fn a_section_comes_to_the_top() {
 /// Its browser says of what is below only that it is.
 #[test]
 fn what_is_far_below_comes_into_view_first() {
-    let middle = Rect::new(200.0, 230.0, 250.0, 20.0);
-    let far = || heading("Usage", 339.0, 1.0);
-    let usage = || Reach::Words("usage".into());
-    let drive = everywhere(Mode::Drive);
-
     let mut world = world();
-    let part = far().coming_to(middle);
+    // The page keeps some room at its top free: it is not quite the middle.
+    let part = heading("Usage", 339.0, 1.0).coming_to(Rect::new(200.0, 240.0, 250.0, 20.0));
+    let usage = || Reach::Words("usage".into());
     world.show_page(std::slice::from_ref(&part));
     let dry = everywhere(Mode::DryRun);
     assert!(world.act(scroll(INSIDE, usage()), &dry).is_ok());
     assert!(part.done().is_empty(), "it only says what it would do");
     let is_nowhere = |(_, to): (Input, To)| to == To::Nowhere;
     assert!(world.sent.sent().into_iter().all(is_nowhere));
-    assert_eq!(world.scroll(INSIDE, usage(), &drive).1, 70);
+    assert_eq!(world.scroll(INSIDE, usage(), &everywhere(Mode::Drive)).1, 80);
     assert_eq!(part.done(), ["AXScrollToVisible"]);
+    // Fifty times a second while something is waited for.
+    assert!(part.reads() < 12, "a page that jumped is there");
+}
 
-    let mut glides = self::world();
-    let part = far().coming_to(Rect::new(200.0, 325.0, 250.0, 15.0));
-    glides.show_page(std::slice::from_ref(&part));
-    let arrives = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(400));
-        let _ = part.placed(Rect { y: 250.0, ..middle });
-    });
-    assert_eq!(glides.scroll(INSIDE, usage(), &drive).1, 90);
-    arrives.join().unwrap();
+/// A wheel that turns while the page still glides turns for nothing. Chrome
+/// tells only now and then where things are on the way.
+#[test]
+fn a_page_that_glides_is_waited_for() {
+    let at = |y: f64| Rect::new(200.0, y, 250.0, 20.0);
+    let edge = Rect::new(200.0, 339.0, 250.0, 1.0);
+    for (way, far, arrives_ms) in [
+        // 700 points, and it tells of the last one before it is there.
+        (
+            &[
+                (0, edge),
+                (340, at(270.0)),
+                (500, at(236.0)),
+                (670, at(231.0)),
+                (730, at(230.0)),
+            ][..],
+            70,
+            730,
+        ),
+        // 7600 points.
+        (
+            &[
+                (0, edge),
+                (1000, at(320.0)),
+                (1200, at(280.0)),
+                (1350, at(238.0)),
+                (1500, at(230.0)),
+            ],
+            70,
+            1500,
+        ),
+        // At the end of a page nothing comes to the middle.
+        (&[(0, edge), (340, at(310.0)), (500, at(300.0))], 140, 500),
+    ] {
+        let mut world = world();
+        world.show_page(&[heading("Usage", 339.0, 1.0).gliding(way)]);
+        let start = Instant::now();
+        let went = world.scroll(INSIDE, Reach::Words("usage".into()), &everywhere(Mode::Drive));
+        assert_eq!(went.1, far, "{way:?}");
+        assert!(start.elapsed() > Duration::from_millis(arrives_ms), "{way:?}");
+    }
 }
 
 #[test]
