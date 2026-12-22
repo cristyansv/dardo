@@ -165,6 +165,9 @@ impl Desk for FakeDesk {
     }
 
     fn delegate(&self, job: &str) -> Result<Delegated, String> {
+        if self.is_acting() {
+            return Err("busy".into());
+        }
         let ended = format!("done: {job}");
         Ok(Delegated {
             task: self.add_task(job),

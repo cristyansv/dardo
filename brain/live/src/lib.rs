@@ -1,6 +1,7 @@
 //! Live: an open microphone, a model that hears the user and sees the screen,
 //! and the tools it works with.
 
+mod command;
 mod desk;
 mod ears;
 mod eyes;

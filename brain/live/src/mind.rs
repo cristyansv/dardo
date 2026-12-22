@@ -13,21 +13,21 @@ use freefall_text::text::{is_printable_char, prefix};
 use futures_util::StreamExt;
 use futures_util::future::try_join;
 use futures_util::stream::{LocalBoxStream, iter};
-use serde_json::{Value, json};
 use tokio::sync::SetOnce;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
+use crate::command::{Command, Doer, Outcome};
 use crate::eyes::Eyes;
 use crate::history::History;
 use crate::reply::{Line, Lines};
-use crate::tools::{AFTER_A_FAILURE, Call, Tools};
+use crate::tools::{AFTER_A_FAILURE, Tools};
 
 /// Replies to one request.
 const MAX_STEPS: usize = 8;
-/// Calls of one reply.
-const MAX_CALLS: usize = 4;
-/// Of a result, in characters.
-const MAX_RESULT: usize = 1200;
+/// Commands of one reply. A long form needs fewer.
+const MAX_COMMANDS: usize = 40;
+/// What the model is told of one, in characters.
+const MAX_TOLD: usize = 1200;
 const MAX_PROBLEM: usize = 240;
 /// A longer answer, or one of several lines, goes on a card. The bubble shows
 /// four short lines for a few seconds.
@@ -46,20 +46,20 @@ pub struct Mind {
 #[derive(Debug, Default)]
 struct Reply {
     written: String,
-    /// The tool of each call, and what came of it, if anything did yet.
-    calls: Vec<(String, Option<Value>)>,
+    /// Each command, and what came of it, if anything did yet.
+    commands: Vec<(String, Option<Outcome>)>,
     /// For the user.
     words: Vec<String>,
     /// Nothing is for the user: what was said was not for the model.
     silent: bool,
-    /// The calls finish the request, and then it says this.
+    /// The commands finish the request, and then it says this.
     done: Option<String>,
 }
 
 /// Why a reply was not read to its end.
 enum Halt {
-    /// It needs the screen as it is now. Its calls did not run, because of
-    /// this.
+    /// It needs the screen as it is now. Its commands did not run, because
+    /// of this.
     Look(&'static str),
     Failed(ModelError),
 }
@@ -150,7 +150,8 @@ impl Mind {
         Ok(())
     }
 
-    /// One reply, and its calls. The answer is when the last action ended.
+    /// One reply, and its commands. The answer is when the last one on the
+    /// screen ended.
     async fn step(&mut self, limits: Limits<'_>) -> Result<Option<f64>, Halt> {
         let remembers_nothing = self.model.ready().await.map_err(Halt::Failed)?;
         let news = self.history.next_message(remembers_nothing);
@@ -161,8 +162,8 @@ impl Mind {
             limits.shown.map(std::slice::from_ref).unwrap_or(&[]),
             &timing,
         );
-        let (calls, queue) = unbounded_channel();
-        let reading = read(stream, &limits, &self.reply, calls);
+        let (commands, queue) = unbounded_channel();
+        let reading = read(stream, &limits, &self.reply, commands);
         let running = run(queue, &limits, &self.reply, &self.tools, &self.eyes, &self.clock);
         try_join(reading, running).await.map(|((), acted)| acted)
     }
@@ -184,19 +185,21 @@ impl Mind {
     }
 
     /// The reply is over: it and what came of it are history. `why`: what to
-    /// say of the calls that did not run to their end.
+    /// say of the commands that did not run to their end.
     fn close(&mut self, why: &str) -> Reply {
         let mut reply = self.reply.take();
         if reply.written.is_empty() {
             return reply;
         }
         self.history.wrote(&reply.written);
-        for (tool, result) in &mut reply.calls {
-            let result = result.get_or_insert_with(|| refused(why));
-            self.history.tell(format!(
-                "[result of {tool}] {}",
-                prefix(&result.to_string(), MAX_RESULT)
-            ));
+        let mut came = String::new();
+        for (line, outcome) in &mut reply.commands {
+            let outcome = outcome.get_or_insert_with(|| Outcome::new(line, false, why));
+            came += "\n";
+            came += prefix(&outcome.told, MAX_TOLD);
+        }
+        if !came.is_empty() {
+            self.history.tell(format!("[what came of your commands]{came}"));
         }
         reply
     }
@@ -208,9 +211,12 @@ impl Mind {
                 .chars()
                 .filter(|&c| is_printable_char(c) || c == '\n' || c == '\t')
                 .collect();
-            let lines = vec![format!("answer {}", quote(&text))];
+            let on_card = match self.tools.take_turn() {
+                Ok(turn) => turn.act(&format!("answer {}", quote(&text))).await,
+                Err(why) => Err(why),
+            };
             // A client that does not draw shows what fits in the bubble.
-            if went_well(&self.tools.run(&Call::Draw { lines }).await) {
+            if on_card.is_ok_and(|card| card.ran()) {
                 return;
             }
         }
@@ -223,20 +229,17 @@ impl Mind {
 impl Reply {
     /// Nothing is left to do for the request.
     fn finishes(&self) -> bool {
-        let all_went_well = self
-            .calls
-            .iter()
-            .all(|(_, result)| result.as_ref().is_some_and(went_well));
-        self.calls.is_empty() || self.done.is_some() && all_went_well
+        let went_well = |(_, outcome): &(String, Option<Outcome>)| outcome.as_ref().is_some_and(|it| it.went_well);
+        self.commands.is_empty() || self.done.is_some() && self.commands.iter().all(went_well)
     }
 }
 
-/// Read a reply to its end. Its calls go out as soon as each is written.
+/// Read a reply to its end. Its commands go out as soon as each is written.
 async fn read(
     pieces: LocalBoxStream<'_, Result<String, ModelError>>,
     limits: &Limits<'_>,
     reply: &RefCell<Reply>,
-    calls: UnboundedSender<Result<Call, String>>,
+    commands: UnboundedSender<Result<Command, String>>,
 ) -> Result<(), Halt> {
     let mut lines = Lines::default();
     // The last line may have no end.
@@ -247,23 +250,24 @@ async fn read(
         reply.written.push_str(&piece);
         for line in lines.feed(&piece) {
             match line {
-                Line::Tool(tool, call) => {
-                    reply.calls.push((tool, None));
-                    let blind = limits.shown.is_none() && call.as_ref().is_ok_and(|call| !call.points().is_empty());
-                    let call = match call {
-                        _ if blind && limits.may_look && reply.calls.len() == 1 => {
+                Line::Do(line, command) => {
+                    reply.commands.push((line, None));
+                    let points = command.as_ref().is_ok_and(|command| !command.points().is_empty());
+                    let blind = points && limits.shown.is_none();
+                    let command = match command {
+                        _ if blind && limits.may_look && reply.commands.len() == 1 => {
                             return Err(Halt::Look("not run: you had no screenshot to point in. Here it is."));
                         }
                         _ if blind => Err("not run: you have no screenshot to point in".into()),
-                        _ if reply.calls.len() > MAX_CALLS => {
-                            Err(format!("not run: at most {MAX_CALLS} calls in one reply"))
+                        _ if reply.commands.len() > MAX_COMMANDS => {
+                            Err(format!("not run: at most {MAX_COMMANDS} commands in one reply"))
                         }
-                        call => call,
+                        command => command,
                     };
-                    // Nobody takes it when the running of calls was halted.
-                    let _ = calls.send(call);
+                    // Nobody takes it when the running of commands was halted.
+                    let _ = commands.send(command);
                 }
-                Line::Look if limits.may_look && reply.calls.is_empty() => return Err(Halt::Look("")),
+                Line::Look if limits.may_look && reply.commands.is_empty() => return Err(Halt::Look("")),
                 Line::Look => {}
                 Line::Silent => reply.silent = true,
                 Line::Done(words) => reply.done = Some(words),
@@ -274,9 +278,9 @@ async fn read(
     Ok(())
 }
 
-/// Run the calls one after another, once the user has finished talking.
+/// Run the commands one after another, once the user has finished talking.
 async fn run(
-    mut calls: UnboundedReceiver<Result<Call, String>>,
+    mut commands: UnboundedReceiver<Result<Command, String>>,
     limits: &Limits<'_>,
     reply: &RefCell<Reply>,
     tools: &Tools,
@@ -284,11 +288,12 @@ async fn run(
     clock: &SessionClock,
 ) -> Result<Option<f64>, Halt> {
     let mut to_recheck = limits.shown.filter(|_| limits.recheck);
+    let mut doer = Doer::new(tools);
     let (mut acted, mut stuck) = (None, false);
     let mut n = 0;
-    while let Some(call) = calls.recv().await {
+    while let Some(command) = commands.recv().await {
         limits.sure.wait().await;
-        let points = call.as_ref().map(Call::points).unwrap_or_default();
+        let points = command.as_ref().map(Command::points).unwrap_or_default();
         if let Some(shown) = to_recheck.filter(|_| !points.is_empty()) {
             if eyes.moved(shown, points).await {
                 return Err(Halt::Look(
@@ -297,28 +302,20 @@ async fn run(
             }
             to_recheck = None;
         }
-        let on_screen = matches!(call, Ok(Call::Act { .. } | Call::Draw { .. }));
-        let result = match &call {
-            Err(why) => refused(why),
-            Ok(_) if on_screen && stuck => refused(AFTER_A_FAILURE),
-            Ok(call) => tools.run(call).await,
+        let line = reply.borrow().commands[n].0.clone();
+        let outcome = match &command {
+            Err(why) => Outcome::new(&line, false, why),
+            Ok(_) if stuck => Outcome::new(&line, false, AFTER_A_FAILURE),
+            Ok(command) => doer.run(&line, command).await,
         };
-        if matches!(call, Ok(Call::Act { .. })) {
+        if matches!(command, Ok(Command::Act(_))) {
             acted = Some(clock.now());
         }
-        stuck |= on_screen && !went_well(&result);
-        reply.borrow_mut().calls[n].1 = Some(result);
+        stuck |= !outcome.went_well;
+        reply.borrow_mut().commands[n].1 = Some(outcome);
         n += 1;
     }
     Ok(acted)
-}
-
-fn went_well(result: &Value) -> bool {
-    result["ok"] == true
-}
-
-fn refused(why: &str) -> Value {
-    json!({"ok": false, "error": why})
 }
 
 #[cfg(test)]
@@ -353,7 +350,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn acts_and_closes_without_a_second_reply() {
         let world = World::new();
-        let model = ScriptedModel::new(["TOOL act {\"lines\": [\"click 100 50\", \"press enter\"]}\nDONE Done."]);
+        let model = ScriptedModel::new(["click 100 50\npress enter\nDONE Done."]);
         answer(&world, &model, "press accept", true).await;
         assert_eq!(*world.desk.lines.borrow(), ["click 100 50", "press enter"]);
         assert_eq!(*world.desk.news.borrow(), [says("Done.")]);
@@ -364,43 +361,41 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn looks_at_the_result_when_more_depends_on_it() {
         let world = World::new();
-        let model = ScriptedModel::new(["TOOL act {\"lines\": \"click 100 50\"}", "It is open now."]);
+        let model = ScriptedModel::new(["click 100 50", "It is open now."]);
         let start = Instant::now();
         answer(&world, &model, "open the mail", true).await;
         assert_eq!(*world.desk.news.borrow(), [says("It is open now.")]);
         assert_eq!(
             model.prompt(1),
-            format!("[result of act] {{\"done\":[\"click 100 50 (ok)\"],\"ok\":true}}\n\n{LOOK}")
+            format!("[what came of your commands]\nclick 100 50 (ok)\n\n{LOOK}")
         );
         assert_eq!(start.elapsed().as_millis(), 450, "the screen had its time to react");
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_failed_call_gets_another_reply_even_after_done() {
+    async fn a_failed_command_gets_another_reply_even_after_done() {
         let world = World::new();
         world.desk.ends.borrow_mut().push_back(Ok(How::Denied("no".into())));
-        let model = ScriptedModel::new([
-            "TOOL act {\"lines\": [\"click 1 1\"]}\nTOOL act {\"lines\": [\"click 2 2\"]}\nTOOL say {\"text\": \"mm\"}\nDONE \
-             Hecho.",
-            "I could not.",
-        ]);
+        let model = ScriptedModel::new(["click 1 1\npress enter\nMm.\nDONE Hecho.", "I could not."]);
         answer(&world, &model, "delete everything", true).await;
         assert_eq!(
             *world.desk.lines.borrow(),
             ["click 1 1"],
             "what was to follow does not run"
         );
-        assert_eq!(*world.desk.news.borrow(), [says("mm"), says("I could not.")]);
+        assert_eq!(*world.desk.news.borrow(), [says("Mm."), says("I could not.")]);
         let told = model.prompt(1);
-        assert!(told.contains("click 1 1 (denied: no)"), "{told}");
-        assert!(told.contains("not run: the one before it did not finish"), "{told}");
+        assert!(
+            told.contains("\nclick 1 1 (denied: no)\npress enter (not run: the one before it did not finish)\n"),
+            "{told}"
+        );
     }
 
     #[tokio::test(start_paused = true)]
     async fn gets_the_screen_when_it_asks_or_points_without_one() {
-        for first in ["LOOK", "TOOL act {\"lines\": [\"click 5 5\"]}\nDONE"] {
+        for first in ["LOOK", "click 5 5\nDONE"] {
             let world = World::new();
-            let model = ScriptedModel::new([first, "TOOL act {\"lines\": [\"click 100 50\"]}\nDONE"]);
+            let model = ScriptedModel::new([first, "click 100 50\nDONE"]);
             answer(&world, &model, "go ahead", false).await;
             assert_eq!(model.prompt(0), format!("go ahead\n\n{NO_LOOK}"));
             assert!(model.prompt(1).ends_with(LOOK));
@@ -409,7 +404,7 @@ mod tests {
         // It may name what it wants without having seen it.
         let world = World::new();
         world.desk.shows([button("Send", 100, 40)]);
-        let model = ScriptedModel::new(["TOOL act {\"lines\": [\"click @'Send'\"]}\nDONE"]);
+        let model = ScriptedModel::new(["click @'Send'\nDONE"]);
         answer(&world, &model, "press send", false).await;
         assert_eq!(
             (&*world.desk.lines.borrow(), model.turns()),
@@ -421,11 +416,7 @@ mod tests {
     async fn says_so_when_there_is_nothing_to_see() {
         let world = World::new();
         world.hold.report(Some("a password field".into()));
-        let model = ScriptedModel::new([
-            "LOOK",
-            "TOOL act {\"lines\": [\"click 5 5\"]}\nDONE",
-            "I cannot see the screen.",
-        ]);
+        let model = ScriptedModel::new(["LOOK", "click 5 5\nDONE", "I cannot see the screen."]);
         answer(&world, &model, "go ahead", false).await;
         assert_eq!(model.prompt(1), "[The screen cannot be shown now: a password field.]");
         assert!(model.prompt(2).contains("you have no screenshot to point in"));
@@ -439,9 +430,9 @@ mod tests {
         let world = World::new();
         let slow = Script {
             before_first: Duration::from_millis(30),
-            ..Script::from("TOOL act {\"lines\": [\"click 100 100\"]}\nDONE")
+            ..Script::from("click 100 100\nDONE")
         };
-        let model = ScriptedModel::new([slow.clone(), "TOOL act {\"lines\": [\"click 9 9\"]}\nDONE".into()]);
+        let model = ScriptedModel::new([slow.clone(), "click 9 9\nDONE".into()]);
         let changes = async {
             sleep(Duration::from_millis(10)).await;
             world.push_screen(1.0, Some((90, 90)));
@@ -452,10 +443,10 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_call_runs_while_the_rest_is_still_written() {
+    async fn a_command_runs_while_the_rest_is_still_written() {
         let world = World::new();
         let model = ScriptedModel::new([Script {
-            deltas: vec!["TOOL act {\"lines\": [\"press tab\"]}\n".into(), "DONE Done.".into()],
+            deltas: vec!["press tab\n".into(), "DONE Done.".into()],
             between: Duration::from_secs(5),
             ..Script::default()
         }]);
@@ -471,7 +462,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn nothing_runs_or_shows_until_the_user_has_finished() {
         let world = World::new();
-        for reply in ["TOOL act {\"lines\": [\"press tab\"]}\nDONE", "It is three.", ""] {
+        for reply in ["press tab\nDONE", "It is three.", ""] {
             let model = match reply {
                 "" => ScriptedModel::new([Script::from(ModelError::other("no network"))]),
                 reply => ScriptedModel::new([Script::from(reply)]),
@@ -528,26 +519,26 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn stops_after_many_replies_and_many_calls() {
+    async fn stops_after_many_replies_and_many_commands() {
         let world = World::new();
-        let again = "TOOL say {\"text\": \"a\"}\n".repeat(MAX_CALLS + 1);
+        let again = "press tab\n".repeat(MAX_COMMANDS + 1);
         let model = ScriptedModel::new([again.as_str(); 20]);
         answer(&world, &model, "go on", false).await;
         assert_eq!(model.turns(), MAX_STEPS);
-        assert!(model.prompt(1).contains("at most 4 calls in one reply"));
-        let news = world.desk.news.take();
-        assert_eq!(news.len(), MAX_STEPS * MAX_CALLS + 1);
-        assert_eq!(news.last(), Some(&says("Stopped after 8 steps.")));
+        assert!(
+            model
+                .prompt(1)
+                .contains("press tab (not run: at most 40 commands in one reply)")
+        );
+        assert_eq!(world.desk.lines.borrow().len(), MAX_STEPS * MAX_COMMANDS);
+        assert_eq!(*world.desk.news.borrow(), [says("Stopped after 8 steps.")]);
     }
 
     #[tokio::test(start_paused = true)]
     async fn remembers_what_was_broken_off() {
         let world = World::new();
         world.desk.takes.set(Duration::from_secs(5));
-        let model = ScriptedModel::new([
-            "TOOL say {\"text\": \"on it\"}\nTOOL act {\"lines\": [\"press tab\"]}\nTOOL act {\"lines\": [\"press enter\"]}\nDONE",
-            "SILENT",
-        ]);
+        let model = ScriptedModel::new(["task \"buy milk\"\npress tab\npress enter\nDONE", "SILENT"]);
         let mut mind = mind(&world, &model);
         mind.history.tell("fill in the form");
         let sure = SetOnce::new_with(Some(()));
@@ -562,8 +553,8 @@ mod tests {
         assert_eq!(
             model.prompt(1),
             format!(
-                "[result of say] {{\"ok\":true}}\n\n[result of act] {{\"error\":\"stopped by the \
-                 user\",\"ok\":false}}\n\n[result of act] {{\"error\":\"stopped by the user\",\"ok\":false}}\n\n{NO_LOOK}"
+                "[what came of your commands]\ntask \"buy milk\" (noted as task #1)\npress tab (stopped by the \
+                 user)\npress enter (stopped by the user)\n\n{NO_LOOK}"
             )
         );
         assert_eq!(*world.desk.lines.borrow(), ["press tab"]);

@@ -1,0 +1,292 @@
+//! What the model writes to have something done: one command on each line.
+
+use std::fmt::Display;
+
+use freefall_lines::{Point, is_verb, said, verb_of};
+use freefall_text::text::prefix;
+
+use crate::targets::ends;
+use crate::tools::{Tools, Turn};
+
+/// Of a command, when the model is told what came of it, in characters. It
+/// knows what it wrote.
+const MAX_LINE: usize = 160;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    /// On the screen, in the words of [`freefall_lines`]. `@"Send"` in it is
+    /// the place of what is called so.
+    Act(String),
+    /// A job for the planner.
+    Delegate(String),
+    /// A task for later.
+    Task(String),
+    /// Which tasks there are.
+    Tasks,
+    /// Nothing goes on that works for the user.
+    Stop,
+}
+
+/// What came of a command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outcome {
+    pub went_well: bool,
+    /// For the model.
+    pub told: String,
+}
+
+impl Command {
+    /// `None`: these are words for the user, and those begin with a capital
+    /// letter. The error says what the model wrote wrong.
+    pub fn read(line: &str) -> Option<Result<Command, String>> {
+        let line = line.trim_start_matches(|c: char| !c.is_alphabetic());
+        if !line.starts_with(char::is_lowercase) {
+            return None;
+        }
+        let rest = line.split_once(char::is_whitespace).map_or("", |(_, rest)| rest);
+        let rest = rest.trim_matches(['`', ' ']);
+        let words = |of: fn(String) -> Command| match said(rest) {
+            Ok(words) if words.is_empty() => Err("it needs text in quotes".into()),
+            Ok(words) => Ok(of(words)),
+            Err(why) => Err(why.to_owned()),
+        };
+        Some(match &*verb_of(line)? {
+            "delegate" => words(Command::Delegate),
+            "task" => words(Command::Task),
+            "tasks" if rest.is_empty() => Ok(Command::Tasks),
+            "stop" if rest.is_empty() => Ok(Command::Stop),
+            verb if is_verb(verb) => Ok(Command::Act(line.to_owned())),
+            _ => return None,
+        })
+    }
+
+    /// Where it clicks, drags or scrolls, when it says so in pixels.
+    pub fn points(&self) -> Vec<Point> {
+        match self {
+            Command::Act(line) => ends(line),
+            _ => vec![],
+        }
+    }
+}
+
+impl Outcome {
+    /// `how` it ended, or why it did not.
+    pub fn new(line: &str, went_well: bool, how: impl Display) -> Outcome {
+        Outcome {
+            went_well,
+            told: format!("{} ({how})", prefix(line, MAX_LINE)),
+        }
+    }
+}
+
+/// Does the commands of one reply, one after another.
+pub struct Doer<'a> {
+    tools: &'a Tools,
+    /// From the first command on the screen: nothing else acts between two of
+    /// them.
+    turn: Option<Turn<'a>>,
+}
+
+impl<'a> Doer<'a> {
+    pub fn new(tools: &'a Tools) -> Doer<'a> {
+        Doer { tools, turn: None }
+    }
+
+    /// `line`: the command as the model wrote it.
+    pub async fn run(&mut self, line: &str, command: &Command) -> Outcome {
+        let how = match command {
+            Command::Act(line) => return self.act(line).await,
+            Command::Delegate(job) => {
+                // The planner takes it.
+                self.turn = None;
+                let task = self.tools.delegate(job);
+                task.map(|task| format!("the planner works on it as task #{task}; you get a note when it ends"))
+            }
+            Command::Task(title) => Ok(format!("noted as task #{}", self.tools.add_task(title))),
+            Command::Tasks => Ok(self.tools.tasks().to_string()),
+            Command::Stop => {
+                // It waits until nobody has it.
+                self.turn = None;
+                self.tools.stop().await;
+                Ok("ok".into())
+            }
+        };
+        match how {
+            Ok(how) => Outcome::new(line, true, how),
+            Err(why) => Outcome::new(line, false, why),
+        }
+    }
+
+    async fn act(&mut self, line: &str) -> Outcome {
+        if self.turn.is_none() {
+            self.turn = match self.tools.take_turn() {
+                Ok(turn) => Some(turn),
+                Err(why) => return Outcome::new(line, false, why),
+            };
+        }
+        let turn = self.turn.as_ref().expect("it was taken");
+        match turn.act(line).await {
+            Ok(ended) => {
+                let on = ended.on.iter().map(|name| format!(" on {name}")).collect::<String>();
+                Outcome::new(&format!("{}{on}", ended.line), ended.ran(), ended.how)
+            }
+            Err(why) => Outcome::new(line, false, why),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use freefall_planner::How;
+    use tokio::sync::mpsc::unbounded_channel;
+    use tokio::task::LocalSet;
+
+    use super::*;
+    use crate::desk::Desk;
+    use crate::testing::{World, button};
+
+    fn read(line: &str) -> Command {
+        Command::read(line).unwrap().unwrap()
+    }
+
+    #[test]
+    fn a_command_is_in_small_letters_and_words_are_not() {
+        for (line, command) in [
+            ("click 640 212", Command::Act("click 640 212".into())),
+            ("- `click 640 212`", Command::Act("click 640 212`".into())),
+            ("2. press enter", Command::Act("press enter".into())),
+            ("doubleclick @\"Mail\"", Command::Act("doubleclick @\"Mail\"".into())),
+            ("circle 640 212 30", Command::Act("circle 640 212 30".into())),
+            ("delegate \"tidy \\\"up\\\"\"", Command::Delegate("tidy \"up\"".into())),
+            ("task \"buy milk\"", Command::Task("buy milk".into())),
+            ("`tasks`", Command::Tasks),
+            ("stop", Command::Stop),
+        ] {
+            assert_eq!(read(line), command, "{line}");
+        }
+        for words in [
+            "Click on File, then on Export.",
+            "Stop",
+            "stop the music first",
+            "¿Lo abro?",
+            "ya está abierto",
+            "3",
+            "",
+        ] {
+            assert_eq!(Command::read(words), None, "{words}");
+        }
+        for (line, why) in [
+            ("delegate", "it needs text in quotes"),
+            ("task \"\"", "it needs text in quotes"),
+            ("delegate \"tidy the", "unterminated quoted string"),
+        ] {
+            assert_eq!(Command::read(line), Some(Err(why.into())), "{line}");
+        }
+    }
+
+    #[test]
+    fn knows_where_a_command_points() {
+        for (line, points) in [
+            ("click 640 212", &[(640, 212)][..]),
+            ("drag 1 2 30 40", &[(1, 2), (30, 40)]),
+            ("scroll 5 6 0 5", &[(5, 6)]),
+            ("type \"12 34\"", &[]),
+            ("click @\"Apply\"", &[]),
+            ("circle 1 2 3", &[]),
+            ("tasks", &[]),
+        ] {
+            assert_eq!(read(line).points(), points, "{line}");
+        }
+    }
+
+    /// Do them, and say what came of each.
+    async fn outcomes(world: &World, lines: &[&str]) -> Vec<Outcome> {
+        let tools = world.tools(unbounded_channel().0);
+        let mut doer = Doer::new(&tools);
+        let mut outcomes = vec![];
+        for line in lines {
+            outcomes.push(doer.run(line, &read(line)).await);
+        }
+        outcomes
+    }
+
+    fn told(outcomes: &[Outcome]) -> Vec<(bool, &str)> {
+        outcomes.iter().map(|it| (it.went_well, &*it.told)).collect()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nothing_else_acts_between_two_commands() {
+        let world = World::new();
+        world.desk.shows([button("Search field", 1016, 558)]);
+        let came = outcomes(&world, &["click @\"search field\"", "type \"Jev\"", "press enter"]).await;
+        assert_eq!(
+            told(&came),
+            [
+                (true, "click 1036 568 (ok)"),
+                (true, "type \"Jev\" (ok)"),
+                (true, "press enter (ok)")
+            ]
+        );
+        assert_eq!((world.desk.turns.get(), world.desk.is_acting()), (1, false));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn says_why_a_command_did_not_go_well() {
+        let world = World::new();
+        world
+            .desk
+            .ends
+            .borrow_mut()
+            .extend([Ok(How::Denied("no".into())), Err("held: a password field".into())]);
+        let long = format!("type \"{}\"", "a".repeat(500));
+        let came = outcomes(&world, &["click 1 2", "press tab", "click @t9", &long]).await;
+        assert_eq!(
+            told(&came)[..3],
+            [
+                (false, "click 1 2 (denied: no)"),
+                (false, "press tab (held: a password field)"),
+                (false, "click @t9 (unknown ref t9)"),
+            ]
+        );
+        assert!(came[3].told.ends_with("aaa (ok)") && came[3].told.len() < 200);
+        let turn = world.desk.take_turn();
+        let came = outcomes(&world, &["press tab"]).await;
+        assert_eq!(
+            told(&came),
+            [(false, "press tab (busy: another action is running, and stop ends it)")]
+        );
+        drop(turn);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_planner_and_a_stop_get_the_turn() {
+        let world = World::new();
+        LocalSet::new()
+            .run_until(async {
+                let lines = [
+                    "press tab",
+                    "delegate \"tidy up\"",
+                    "press tab",
+                    "stop",
+                    "task \"buy milk\"",
+                    "tasks",
+                ];
+                let came = outcomes(&world, &lines).await;
+                assert_eq!(
+                    told(&came)[1..],
+                    [
+                        (
+                            true,
+                            "delegate \"tidy up\" (the planner works on it as task #1; you get a note when it ends)"
+                        ),
+                        (true, "press tab (ok)"),
+                        (true, "stop (ok)"),
+                        (true, "task \"buy milk\" (noted as task #2)"),
+                        (true, "tasks ([\"tidy up\",\"buy milk\"])"),
+                    ]
+                );
+                assert_eq!((world.desk.turns.get(), world.desk.stops.get()), (2, 1));
+            })
+            .await;
+    }
+}

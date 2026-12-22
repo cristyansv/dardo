@@ -2,7 +2,7 @@
 
 use freefall_lines::keys::KEYS;
 use freefall_lines::testing::{element, listed};
-use freefall_lines::{Area, Command, Element, Elements, Grammar, Hold, Scale, Verb};
+use freefall_lines::{Area, Command, Element, Elements, Grammar, Hold, Scale, Verb, is_verb, verb_of};
 
 /// #1 is a field, #2 a button, #3 a disabled button and #4 a button without a name of its own.
 fn elements() -> Elements {
@@ -22,7 +22,10 @@ fn elements() -> Elements {
 
 /// The line as this program writes it, why it is refused, or "prose".
 fn told(grammar: Grammar, line: &str) -> String {
-    match grammar.read(line) {
+    let read = grammar.read(line);
+    let is_known = verb_of(line).is_some_and(|verb| is_verb(&verb));
+    assert!(is_known || read.is_none(), "{line}");
+    match read {
         None => "prose".into(),
         Some(Err(no)) => format!("no: {}", no.reason),
         Some(Ok(command)) => {

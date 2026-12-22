@@ -5,13 +5,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use freefall_kernel::Job;
-use freefall_lines::{Point, drawing, verb_of};
+use freefall_lines::{drawing, verb_of};
+use freefall_planner::Ended;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::desk::{Delegated, Desk, News};
-use crate::targets::{Targets, ends};
+use crate::desk::{ActingTurn, Delegated, Desk, News};
+use crate::targets::Targets;
 
 /// Lines of one call.
 pub const MAX_LINES: usize = 12;
@@ -21,7 +22,7 @@ const MAX_NOTE: usize = 500;
 /// The answer to a call that came after one that touched the screen and did
 /// not go well.
 pub const AFTER_A_FAILURE: &str = "not run: the one before it did not finish";
-const BUSY: &str = "busy: another action is running (task stop to cancel it)";
+const BUSY: &str = "busy: another action is running, and stop ends it";
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tool", content = "args", rename_all = "lowercase")]
@@ -76,14 +77,6 @@ impl Call {
     pub fn read(tool: &str, args: Value) -> Result<Call, String> {
         serde_json::from_value(json!({"tool": tool, "args": args})).map_err(|e| e.to_string())
     }
-
-    /// Where it clicks, drags or scrolls, when it says so in pixels.
-    pub fn points(&self) -> Vec<Point> {
-        match self {
-            Call::Act { lines } => lines.iter().flat_map(|line| ends(line)).collect(),
-            _ => vec![],
-        }
-    }
 }
 
 pub struct Tools {
@@ -122,6 +115,13 @@ impl Tools {
         }
     }
 
+    /// Nothing else acts until it is dropped.
+    pub fn take_turn(&self) -> Result<Turn<'_>, String> {
+        let turn = self.desk.take_turn().ok_or(BUSY)?;
+        let targets = &self.targets;
+        Ok(Turn { targets, turn })
+    }
+
     /// A message in the bubble.
     pub fn say(&self, text: &str) {
         self.desk.tell(News::Says(text.chars().take(MAX_SAID).collect()));
@@ -140,16 +140,13 @@ impl Tools {
         if lines.len() > MAX_LINES {
             return refused(format!("at most {MAX_LINES} lines in one call. No lines ran."));
         }
-        let Some(turn) = self.desk.take_turn() else {
-            return refused(BUSY);
+        let turn = match self.take_turn() {
+            Ok(turn) => turn,
+            Err(why) => return refused(why),
         };
         let mut done = vec![];
         for line in lines {
-            let ended = match self.targets.put_in(line.trim()).await {
-                Ok(line) => turn.act(&line).await,
-                Err(why) => Err(why),
-            };
-            match ended {
+            match turn.act(line).await {
                 Ok(ended) if ended.ran() => done.push(ended.to_string()),
                 Ok(ended) => return json!({"ok": false, "done": done, "error": ended.to_string()}),
                 Err(why) => return json!({"ok": false, "done": done, "error": why}),
@@ -169,25 +166,45 @@ impl Tools {
     async fn task(&self, op: Op, text: &str) -> Value {
         match op {
             Op::Delegate if text.trim().is_empty() => refused("delegate needs text"),
-            Op::Delegate => match self.desk.delegate(text) {
-                Ok(job) => {
-                    let task = job.task;
-                    self.watch(job);
-                    json!({
-                        "ok": true,
-                        "task_id": task,
-                        "note": "the planner is working; you will get a note when it ends",
-                    })
-                }
+            Op::Delegate => match self.delegate(text) {
+                Ok(task) => json!({
+                    "ok": true,
+                    "task_id": task,
+                    "note": "the planner is working; you will get a note when it ends",
+                }),
                 Err(why) => refused(why),
             },
-            Op::Add => json!({"ok": true, "task_id": self.desk.add_task(text)}),
-            Op::Status => json!({"ok": true, "tasks": self.desk.tasks()}),
+            Op::Add => json!({"ok": true, "task_id": self.add_task(text)}),
+            Op::Status => json!({"ok": true, "tasks": self.tasks()}),
             Op::Stop => {
-                self.desk.stop().await;
+                self.stop().await;
                 json!({"ok": true})
             }
         }
+    }
+
+    /// Hand a job to the planner. The answer is the number of its task; how it
+    /// ends comes as a note.
+    pub fn delegate(&self, job: &str) -> Result<u64, String> {
+        let job = self.desk.delegate(job)?;
+        let task = job.task;
+        self.watch(job);
+        Ok(task)
+    }
+
+    /// Note a task for later. The answer is its number.
+    pub fn add_task(&self, title: &str) -> u64 {
+        self.desk.add_task(title)
+    }
+
+    /// The last tasks, for the model to read.
+    pub fn tasks(&self) -> Value {
+        self.desk.tasks()
+    }
+
+    /// Stop everything that works for the user.
+    pub async fn stop(&self) {
+        self.desk.stop().await;
     }
 
     fn watch(&self, job: Delegated) {
@@ -199,6 +216,21 @@ impl Tools {
             // Nobody listens once the conversation is over.
             let _ = notes.send(note.chars().take(MAX_NOTE).collect());
         }));
+    }
+}
+
+/// The one turn to act.
+pub struct Turn<'a> {
+    targets: &'a Targets,
+    turn: Box<dyn ActingTurn>,
+}
+
+impl Turn<'_> {
+    /// One line. It may name what it is about, as `click @"Send"`. An error:
+    /// it could not even begin.
+    pub async fn act(&self, line: &str) -> Result<Ended, String> {
+        let line = self.targets.put_in(line.trim()).await?;
+        self.turn.act(&line).await
     }
 }
 
@@ -253,21 +285,6 @@ mod tests {
             let error = Call::read(tool, args).unwrap_err();
             assert!(error.contains(why), "{tool}: {error}");
         }
-    }
-
-    #[test]
-    fn knows_where_a_call_points() {
-        for (lines, points) in [
-            (
-                &["click 640 212", "type \"12 34\"", "press enter"][..],
-                &[(640, 212)][..],
-            ),
-            (&["drag 1 2 30 40", "scroll 5 6 0 5"], &[(1, 2), (30, 40), (5, 6)]),
-            (&["click @\"Apply\"", "wait 300"], &[]),
-        ] {
-            assert_eq!(act(lines).points(), points, "{lines:?}");
-        }
-        assert!(call("draw", json!({"lines": ["circle 1 2 3"]})).points().is_empty());
     }
 
     #[tokio::test(start_paused = true)]

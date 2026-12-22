@@ -306,7 +306,7 @@ mod tests {
     use super::*;
     use crate::testing::{World, quiet, speech};
 
-    const PRESS: &str = "TOOL act {\"lines\": [\"press tab\"]}\nDONE All set.";
+    const PRESS: &str = "press tab\nDONE All set.";
 
     struct Call {
         world: World,
@@ -514,7 +514,7 @@ mod tests {
     async fn tells_how_a_delegated_job_ended_when_nobody_talks() {
         LocalSet::new()
             .run_until(async {
-                let delegate = "TOOL task {\"op\": \"delegate\", \"text\": \"tidy up\"}\nDONE On it.";
+                let delegate = "delegate \"tidy up\"\nDONE On it.";
                 let call = Call::start(ok(&["tidy the desktop"]), [delegate, "It is tidy now."]).await;
                 call.say().await;
                 assert_eq!(call.model.turns(), 2);

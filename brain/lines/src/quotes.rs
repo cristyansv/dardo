@@ -45,7 +45,7 @@ pub(crate) fn unquote(text: &str) -> String {
 }
 
 /// What a line says, in quotes or without. One that was cut off does not say it all.
-pub(crate) fn said(text: &str) -> Result<String, &'static str> {
+pub fn said(text: &str) -> Result<String, &'static str> {
     let text = strip(text);
     match text.starts_with(['"', '\'']) && quoted_end(text).is_none() {
         true => Err(CUT_OFF),
