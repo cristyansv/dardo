@@ -3,6 +3,7 @@
 //! like any other.
 
 use freefall_instant::{Intent, Situation, did_not_run, pixel_at, recognize};
+use freefall_live::Ordered;
 use freefall_planner::{Ended, How};
 use freefall_protocol::Mode;
 use freefall_protocol::brain::Point;
@@ -62,21 +63,22 @@ impl Instant {
         self.intent.line(&frame, pointer).map_err(|e| e.to_string())
     }
 
-    /// Nobody has an app or a folder of that name, so nothing happened and
-    /// the words mean something else: "abre internet".
-    pub fn missed(&self, ended: &Result<Vec<Ended>, String>) -> bool {
-        let is_unknown = |line: &Ended| matches!(&line.how, How::Failed(why) if why.starts_with("open_not_found"));
-        self.intent.may_miss() && ended.as_ref().is_ok_and(|lines| lines.last().is_some_and(is_unknown))
-    }
-
-    /// The line that ran, and how. The error is for the user.
-    pub fn result(&self, ended: Result<Vec<Ended>, String>) -> Result<String, String> {
-        let line = ended.and_then(|mut lines| lines.pop().ok_or("stopped".into()));
-        let line = line.map_err(|why| did_not_run(&self.title, &why))?;
+    /// What came of it, by how its line `ended`.
+    pub fn came(&self, ended: Result<Vec<Ended>, String>) -> Ordered {
+        let failed = |why: &str| Ordered::Failed(did_not_run(&self.title, why));
+        let line = match ended.map(|mut lines| lines.pop()) {
+            Ok(Some(line)) => line,
+            Ok(None) => return failed("stopped"),
+            Err(why) => return failed(&why),
+        };
         match &line.how {
-            How::Ran | How::WouldAsk => Ok(line.to_string()),
-            How::Denied(_) => Err(did_not_run(&self.title, "blocked by the safety gate")),
-            How::Skipped(why) | How::Failed(why) => Err(did_not_run(&self.title, why)),
+            How::Ran | How::WouldAsk => Ordered::Done(line.to_string()),
+            How::Denied(_) => failed("blocked by the safety gate"),
+            // "Abre internet": nothing happened.
+            How::Failed(why) if self.intent.may_miss() && why.starts_with("open_not_found") => {
+                Ordered::Unknown(did_not_run(&self.title, why))
+            }
+            How::Skipped(why) | How::Failed(why) => failed(why),
         }
     }
 }

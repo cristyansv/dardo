@@ -524,9 +524,10 @@ mod tests {
     async fn what_only_sounds_like_an_order_is_for_the_model() {
         LocalSet::new()
             .run_until(async {
+                let unknown = || Ordered::Unknown("no app by that name".into());
                 let said = ok(&["open the internet", "next song no, the one before"]);
                 let call = Call::start(said, ["DONE Which page?", "DONE It plays."]).await;
-                call.world.desk.orders.borrow_mut().push_back(Ordered::Unknown);
+                call.world.desk.orders.borrow_mut().push_back(unknown());
                 call.say().await;
                 let told = call.model.prompt(0);
                 assert!(
@@ -534,7 +535,7 @@ mod tests {
                     "{told}"
                 );
                 // It asked, so what they say now is an answer.
-                call.world.desk.orders.borrow_mut().push_back(Ordered::Unknown);
+                call.world.desk.orders.borrow_mut().push_back(unknown());
                 call.say().await;
                 assert_eq!(call.world.desk.orders.borrow().len(), 1);
                 assert_eq!(call.model.turns(), 2);
