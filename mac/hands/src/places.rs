@@ -1,6 +1,8 @@
 //! What the user calls by a name: an app, a folder or a page of System
 //! Settings. Only what is there and has that name, never the nearest one.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -43,6 +45,15 @@ pub struct Places {
     /// Where apps are, the first ones first.
     apps: Vec<PathBuf>,
     pages: Pages,
+    /// Of the apps that were asked for them.
+    names: RefCell<HashMap<PathBuf, Names>>,
+}
+
+/// What an app is called, in small letters.
+struct Names {
+    own: Vec<String>,
+    /// In every language, also one the user did not choose.
+    translated: Vec<String>,
 }
 
 impl Places {
@@ -56,8 +67,22 @@ impl Places {
         ];
         let mut apps: Vec<PathBuf> = system.iter().map(PathBuf::from).collect();
         apps.push(home.join("Applications"));
-        let pages = Pages::of_this_mac();
-        Places { home, apps, pages }
+        let places = Places::new(home, apps, Pages::of_this_mac());
+        // It takes a moment: once, before anybody waits for it.
+        for app in places.installed() {
+            places.named(&app, "");
+        }
+        places
+    }
+
+    fn new(home: PathBuf, apps: Vec<PathBuf>, pages: Pages) -> Places {
+        let names = RefCell::default();
+        Places {
+            home,
+            apps,
+            pages,
+            names,
+        }
     }
 
     pub fn find(&self, name: &str, desk: &dyn Desk) -> Option<Place> {
@@ -113,14 +138,28 @@ impl Places {
         let wanted = name.to_lowercase();
         let (mut own, mut translated) = (Vec::new(), Vec::new());
         for app in self.installed() {
-            autoreleasepool(|_| match named(&app, &wanted) {
+            match self.named(&app, &wanted) {
                 Some(Named::Own) => own.push(app),
                 Some(Named::Translated) => translated.push(app),
                 None => {}
-            });
+            }
         }
         let mut found = if own.is_empty() { translated } else { own };
         (found.len() == 1).then(|| found.remove(0))
+    }
+
+    /// `wanted`: in small letters.
+    fn named(&self, app: &Path, wanted: &str) -> Option<Named> {
+        let mut known = self.names.borrow_mut();
+        if !known.contains_key(app) {
+            known.insert(app.to_owned(), names_of(app)?);
+        }
+        let names = &known[app];
+        let is_among = |names: &[String]| names.iter().any(|name| name == wanted);
+        if is_among(&names.own) {
+            return Some(Named::Own);
+        }
+        is_among(&names.translated).then_some(Named::Translated)
     }
 
     fn installed(&self) -> impl Iterator<Item = PathBuf> {
@@ -158,21 +197,22 @@ fn is_folder(path: &Path) -> bool {
 
 enum Named {
     Own,
-    /// In some language, also one the user did not choose.
     Translated,
 }
 
-/// `wanted`: in small letters.
-fn named(app: &Path, wanted: &str) -> Option<Named> {
-    let is_wanted = |name: String| name.to_lowercase() == wanted;
-    let own = bundle::info(app)?;
-    let id = bundle::text(&own, ns_string!("CFBundleIdentifier"));
-    if id.into_iter().chain(bundle::names(&own)).any(is_wanted) {
-        return Some(Named::Own);
-    }
-    let translations = bundle::translations(app, "InfoPlist");
-    let is_translated = translations.iter().flat_map(bundle::names).any(is_wanted);
-    is_translated.then_some(Named::Translated)
+/// `None`: the app does not say, as one that is still being installed.
+fn names_of(app: &Path) -> Option<Names> {
+    let small = |name: String| name.to_lowercase();
+    autoreleasepool(|_| {
+        let info = bundle::info(app)?;
+        let id = bundle::text(&info, ns_string!("CFBundleIdentifier"));
+        let own = id.into_iter().chain(bundle::names(&info)).map(small).collect();
+        let languages = bundle::translations(app, "InfoPlist");
+        let mut translated: Vec<String> = languages.iter().flat_map(bundle::names).map(small).collect();
+        translated.sort();
+        translated.dedup();
+        Some(Names { own, translated })
+    })
 }
 
 #[cfg(test)]
@@ -204,18 +244,18 @@ mod tests {
         }
         Mac {
             folder,
-            places: Places { home, apps, pages },
+            places: Places::new(home, apps, pages),
             desk: FakeDesk::new(),
         }
     }
 
     /// The names of an app: its bundle id, its own and one in French.
-    struct Names<'a>(&'a str, &'a str, Option<&'a str>);
+    struct Called<'a>(&'a str, &'a str, Option<&'a str>);
 
     impl Mac {
-        fn install(&self, place: usize, file: &str, names: Names) -> PathBuf {
+        fn install(&self, place: usize, file: &str, names: Called) -> PathBuf {
             let app = self.places.apps[place].join(file);
-            let Names(id, own, french) = names;
+            let Called(id, own, french) = names;
             let resources = app.join("Contents/Resources/fr.lproj");
             fs::create_dir_all(&resources).unwrap();
             let info = format!(
@@ -259,7 +299,7 @@ mod tests {
     fn a_path_is_a_plain_folder_or_nothing() {
         let mac = mac();
         fs::write(mac.folder.path().join("home/notes.txt"), "").unwrap();
-        let app = mac.install(0, "Tool.app", Names("org.example.tool", "Tool", None));
+        let app = mac.install(0, "Tool.app", Called("org.example.tool", "Tool", None));
         for path in [
             "~/notes.txt",
             "~/missing",
@@ -276,8 +316,8 @@ mod tests {
     #[test]
     fn an_app_is_found_by_its_file_in_any_case() {
         let mac = mac();
-        let code = mac.install(0, "Visual Studio Code.app", Names("org.example.code", "Code", None));
-        let notes = mac.install(1, "Notes.app", Names("org.example.notes", "Notes", None));
+        let code = mac.install(0, "Visual Studio Code.app", Called("org.example.code", "Code", None));
+        let notes = mac.install(1, "Notes.app", Called("org.example.notes", "Notes", None));
         fs::write(mac.places.apps[0].join("Notes.txt"), "").unwrap();
         assert_eq!(mac.find("visual studio code"), Some(Place::App(code)));
         assert_eq!(mac.find("Notes"), Some(Place::App(notes.clone())));
@@ -302,7 +342,7 @@ mod tests {
         let app = mac.install(
             0,
             "Reckoner.app",
-            Names("org.example.sum", "Sums", Some("Calculatrice")),
+            Called("org.example.sum", "Sums", Some("Calculatrice")),
         );
         for name in ["Sums", "ORG.example.sum", " calculatrice "] {
             assert_eq!(mac.find(name), Some(Place::App(app.clone())), "{name}");
@@ -310,6 +350,22 @@ mod tests {
         assert_eq!(mac.find("CFBundleDisplayName"), None);
         assert_eq!(bundle_id(&app).as_deref(), Some("org.example.sum"));
         assert_eq!(plain_name(&app), "Reckoner");
+    }
+
+    #[test]
+    fn an_app_is_asked_for_its_names_only_once() {
+        let mac = mac();
+        let sum = Called("org.example.sum", "Sums", Some("Calculatrice"));
+        let app = mac.install(0, "Reckoner.app", sum);
+        assert_eq!(mac.find("Calculatrice"), Some(Place::App(app.clone())));
+        fs::remove_dir_all(app.join("Contents")).unwrap();
+        for name in ["Calculatrice", "Sums"] {
+            assert_eq!(mac.find(name), Some(Place::App(app.clone())), "{name}");
+        }
+        let later = mac.install(1, "Later.app", Called("org.example.later", "New", None));
+        assert_eq!(mac.find("New"), Some(Place::App(later)), "one that came since then");
+        fs::remove_dir_all(app).unwrap();
+        assert_eq!(mac.find("Sums"), None, "it is gone");
     }
 
     #[test]
@@ -326,8 +382,12 @@ mod tests {
     #[test]
     fn a_page_of_the_settings_has_a_name_that_nothing_else_has() {
         let mac = mac();
-        let siri = mac.install(1, "Siri.app", Names("org.example.siri", "Siri", None));
-        mac.install(1, "Ears.app", Names("org.example.ears", "Ears", Some("Sound settings")));
+        let siri = mac.install(1, "Siri.app", Called("org.example.siri", "Siri", None));
+        mac.install(
+            1,
+            "Ears.app",
+            Called("org.example.ears", "Ears", Some("Sound settings")),
+        );
         let is_page = |name: &str| Some(Place::Page(page(name, name)));
         assert_eq!(mac.find("sound"), is_page("Sound"));
         assert_eq!(mac.find("Siri"), Some(Place::App(siri)));
@@ -342,16 +402,20 @@ mod tests {
             is_page("Sound"),
             "Ears is so in French only"
         );
-        let app = mac.install(0, "Sound Settings.app", Names("org.example.sound", "Sound", None));
+        let app = mac.install(0, "Sound Settings.app", Called("org.example.sound", "Sound", None));
         assert_eq!(mac.find("sound settings"), Some(Place::App(app)));
     }
 
     #[test]
     fn a_translation_never_hides_the_real_name_of_another_app() {
         let mac = mac();
-        let alpha = mac.install(0, "Alpha.app", Names("org.example.alpha", "Alpha Writer", None));
-        mac.install(0, "One.app", Names("org.example.one", "One", Some("org.example.alpha")));
-        mac.install(0, "Two.app", Names("org.example.two", "Two", Some("Alpha Writer")));
+        let alpha = mac.install(0, "Alpha.app", Called("org.example.alpha", "Alpha Writer", None));
+        mac.install(
+            0,
+            "One.app",
+            Called("org.example.one", "One", Some("org.example.alpha")),
+        );
+        mac.install(0, "Two.app", Called("org.example.two", "Two", Some("Alpha Writer")));
         assert_eq!(mac.find("org.example.alpha"), Some(Place::App(alpha.clone())));
         assert_eq!(mac.find("Alpha Writer"), Some(Place::App(alpha)));
     }
@@ -359,16 +423,16 @@ mod tests {
     #[test]
     fn two_apps_of_one_name_are_none() {
         let mac = mac();
-        mac.install(0, "One.app", Names("org.example.one", "Twin", None));
-        mac.install(1, "Two.app", Names("org.example.two", "Twin", None));
-        mac.install(1, "Three.app", Names("org.example.three", "Three", Some("Twin")));
+        mac.install(0, "One.app", Called("org.example.one", "Twin", None));
+        mac.install(1, "Two.app", Called("org.example.two", "Twin", None));
+        mac.install(1, "Three.app", Called("org.example.three", "Three", Some("Twin")));
         assert_eq!(mac.find("Twin"), None, "and no translation takes their place");
     }
 
     #[test]
     fn a_link_to_an_app_is_that_app() {
         let mac = mac();
-        let app = mac.install(1, "Browser.app", Names("org.example.browser", "Browser", None));
+        let app = mac.install(1, "Browser.app", Called("org.example.browser", "Browser", None));
         let link = mac.places.apps[0].join("Browser.app");
         std::os::unix::fs::symlink(&app, &link).unwrap();
         assert!(is_same(&link, &app) && !is_same(&link, &mac.places.apps[0]));
@@ -381,10 +445,10 @@ mod tests {
     #[ignore = "reads the apps of this Mac, to measure"]
     fn asking_every_app_for_its_names() {
         let start = std::time::Instant::now();
-        assert_eq!(
-            Places::of_this_mac().find("no app has this name", &FakeDesk::new()),
-            None
-        );
-        println!("{:?}", start.elapsed());
+        let places = Places::of_this_mac();
+        println!("once: {:?}", start.elapsed());
+        let start = std::time::Instant::now();
+        assert_eq!(places.find("no app has this name", &FakeDesk::new()), None);
+        println!("for each name: {:?}", start.elapsed());
     }
 }
