@@ -63,18 +63,39 @@ async fn it_is_tried_again_after_a_while() {
     let mut world = new_here();
     world.start();
     settle().await;
-    ends(&world, Err("There is no network.")).await;
-    assert_eq!(comes(&world), Some((EAR.into(), Err("There is no network.".into()))));
-    let why = world.view().live_waits.unwrap().full;
-    assert!(why.starts_with("There is no network. "), "{why}");
-    sleep(Duration::from_secs(29)).await;
+    ends(&world, Err("HTTP 503")).await;
+    let why = "The speech model did not come: HTTP 503. I try again by myself.";
+    let failed = Some((EAR.into(), Err(why.to_owned())));
+    assert_eq!(comes(&world), failed);
+    assert_eq!(world.view().live_waits.unwrap().full, why);
+    sleep(Duration::from_secs(9)).await;
     assert!(world.brains.download.borrow().is_none(), "not again at once");
     sleep(Duration::from_secs(2)).await;
-    assert_eq!(comes(&world), Some((EAR.into(), Ok(0.0))));
+    assert!(world.brains.download.borrow().is_some());
+    sleep(Duration::from_secs(60)).await;
+    assert_eq!(comes(&world), failed, "nothing has come yet");
+    is_told(&world, 0.4).await;
+    assert_eq!(comes(&world), Some((EAR.into(), Ok(0.4))));
     ends(&world, Ok(())).await;
     assert_eq!((world.view().live_waits, world.sound.is_open()), (None, true));
     sleep(Duration::from_secs(60)).await;
     assert_eq!(comes(&world), None);
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn without_internet_it_says_only_that() {
+    let mut world = new_here();
+    world.mac.offline.set(true);
+    world.start();
+    settle().await;
+    ends(&world, Err("no server answered")).await;
+    let waits = world.view().live_waits.unwrap();
+    assert_eq!(waits.full, "No internet. I go on when it is back.");
+    assert_eq!(comes(&world), Some((EAR.into(), Err(waits.full))));
+    sleep(Duration::from_secs(11)).await;
+    world.mac.offline.set(false);
+    ends(&world, Ok(())).await;
+    assert_eq!((world.view().live_waits, world.sound.is_open()), (None, true));
 }
 
 /// macOS has a question for each, and the last one begins the app again.
@@ -92,9 +113,9 @@ async fn it_comes_while_macos_asks_for_the_rest() {
     world.wish(Wish::Agree(true)).await;
     world.wish(Wish::Allow).await;
     assert_eq!(comes(&world), Some((EAR.into(), Ok(0.0))));
-    ends(&world, Err("There is no network.")).await;
-    sleep(Duration::from_secs(31)).await;
-    assert_eq!(comes(&world), Some((EAR.into(), Ok(0.0))), "again, too");
+    ends(&world, Err("HTTP 503")).await;
+    sleep(Duration::from_secs(11)).await;
+    assert!(world.brains.download.borrow().is_some(), "again, too");
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]

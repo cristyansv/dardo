@@ -63,6 +63,18 @@ impl fmt::Display for StoreError {
 
 impl std::error::Error for StoreError {}
 
+impl StoreError {
+    /// For the end of a sentence: what went wrong, and nothing to do about it.
+    pub fn reason(&self) -> String {
+        match self {
+            StoreError::Folder(e) | StoreError::Save(e) | StoreError::Remove(e) => reason(e),
+            StoreError::Full(bytes) => format!("the disk is full, and it needs {} MB", bytes / 1_000_000),
+            StoreError::Download(e) => e.reason(),
+            StoreError::Unexpected(_) => "what came was not the model".into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Store {
     root: PathBuf,
@@ -111,7 +123,8 @@ impl Store {
 
     /// Fetch the model. Its folder appears only when every file in it has the
     /// expected hash, so a stopped download never looks installed. What it had
-    /// is the beginning of the next one. `progress` goes from 0 to 1.
+    /// is the beginning of the next one. `progress`: how much of it is here,
+    /// from 0 to 1, each time that more has come.
     pub async fn install(
         &self,
         model: &'static SpeechModel,
@@ -149,12 +162,13 @@ impl Store {
             let part = parts.join(file.name);
             fs::create_dir_all(part.parent().unwrap_or(parts)).map_err(StoreError::Save)?;
             let is_here = has_size(&part, file.bytes) && verify(&part, file).await?;
-            if !is_here && !self.copy(model, file, &part).await? {
+            if !is_here && self.copy(model, file, &part).await? {
+                progress(share(done + file.bytes, model));
+            } else if !is_here {
                 self.download(model, file, &part, http, |got| progress(share(done + got, model)))
                     .await?;
             }
             done += file.bytes;
-            progress(share(done, model));
         }
         Ok(())
     }
@@ -516,7 +530,10 @@ mod tests {
             done = t.install() => panic!("{done:?}"),
             () = half_way => assert!(!t.store.has(&TINY)),
         }
-        t.install().await.unwrap();
+        let (shares, http) = (RefCell::new(vec![]), Http::new());
+        let install = t.store.install(&TINY, &http, |share| shares.borrow_mut().push(share));
+        install.await.unwrap();
+        assert_eq!(*shares.borrow(), [1.0], "of what has come since");
         assert!(t.store.has(&TINY) && t.asked()[2].ends_with("vocab.txt"));
         assert_eq!(t.left(), ["tiny"]);
         let entries = fs::read_dir(t.store.root.join("tiny")).unwrap();
@@ -606,6 +623,19 @@ mod tests {
                 .unwrap_err()
                 .starts_with("Cannot save the speech model: ")
         );
+    }
+
+    #[test]
+    fn a_reason_ends_a_sentence() {
+        let refused = io::Error::from(io::ErrorKind::PermissionDenied);
+        for (error, reason) in [
+            (StoreError::Full(481_000_000), "the disk is full, and it needs 481 MB"),
+            (StoreError::Download(SpeechError::Status(503)), "HTTP 503"),
+            (StoreError::Unexpected("a.onnx"), "what came was not the model"),
+            (StoreError::Save(refused), "permission denied"),
+        ] {
+            assert_eq!(error.reason(), reason);
+        }
     }
 
     #[cfg(unix)]
