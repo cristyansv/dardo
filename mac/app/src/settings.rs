@@ -17,6 +17,10 @@ use crate::shortcut::Shortcut;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// It has done something for them, and they know where it lives: nobody
+    /// has to tell them any more how it goes.
+    pub welcomed: bool,
+
     // What it may do.
     pub mode: Mode,
     /// It may use their mouse and keyboard.
@@ -75,6 +79,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
+            welcomed: false,
             mode: Mode::Background,
             drive: false,
             confirmations: true,

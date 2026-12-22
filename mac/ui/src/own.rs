@@ -29,6 +29,8 @@ pub struct Own {
 
     /// The app could do nothing without the first steps when it spoke last.
     pub was_needed: bool,
+    /// And it wanted to know where the icon is.
+    pub was_sought: bool,
     /// What the app knows of the talk keys.
     pub talk_keys: Option<Result<Shortcut, String>>,
 
@@ -53,6 +55,8 @@ pub enum Todo {
     Browse(&'static str),
     OpenAtLogin(bool),
     Close(Window),
+    /// The app hears where the icon is.
+    Icon,
     /// Quit, and come back.
     Restart,
     Quit,
@@ -84,6 +88,7 @@ impl Default for Own {
             is_recording: false,
             refusal: None,
             was_needed: false,
+            was_sought: false,
             talk_keys: None,
             todo: vec![],
         }
@@ -150,6 +155,9 @@ impl Own {
             (true, false) => self.todo.push(Todo::Close(Window::FirstSteps)),
             _ => {}
         }
+        if !std::mem::replace(&mut self.was_sought, view.seeks_icon) && view.seeks_icon {
+            self.todo.push(Todo::Icon);
+        }
     }
 }
 
@@ -179,6 +187,21 @@ mod tests {
             comes_of(&somebody_new_gets_it)[..],
             [Todo::Open(Window::FirstSteps)]
         ));
+    }
+
+    #[test]
+    fn the_app_hears_once_where_the_icon_is_each_time_it_asks() {
+        let mut own = Own::default();
+        let mut comes_of = |seeks_icon: bool| {
+            let view = View { seeks_icon, ..ready() };
+            own.hear(&view);
+            std::mem::take(&mut own.todo)
+        };
+        for _ in 0..2 {
+            assert!(comes_of(false).is_empty());
+            assert!(matches!(comes_of(true)[..], [Todo::Icon]));
+            assert!(comes_of(true).is_empty());
+        }
     }
 
     #[test]

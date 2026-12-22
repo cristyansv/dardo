@@ -180,6 +180,17 @@ pub fn the_first_steps_open_by_themselves_and_go(mtm: MainThreadMarker) {
     assert_eq!(stage.mac.front.borrow().len(), opened, "it is there already");
 }
 
+pub fn the_app_hears_that_there_is_no_icon(mtm: MainThreadMarker) {
+    let mut stage = Stage::new(samples::ready(), mtm);
+    stage.wishes();
+    let view = View {
+        seeks_icon: true,
+        ..samples::ready()
+    };
+    stage.app.hear(view);
+    assert!(matches!(stage.wishes()[..], [Wish::Icon(None)]));
+}
+
 pub fn the_next_keys_are_the_new_shortcut(mtm: MainThreadMarker) {
     let mut stage = Stage::new(samples::ready(), mtm);
     let ours = stage.mac.ours.borrow().clone();

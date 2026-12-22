@@ -42,6 +42,7 @@ impl App {
                     self.read_aloud(&text);
                 }
                 self.answer(text);
+                self.serves();
             }
             Told::Error(error) => self.failed(error),
             Told::Blocked(note) => self.mention(&Notice::line(&note)),
@@ -65,7 +66,10 @@ impl App {
             Told::Live(state) => self.follow_live(state),
             Told::Heard(LiveTranscript { role, text, .. }) => match role {
                 Speaker::User => stage.transcript(&text, now()),
-                Speaker::Agent => stage.say(&text, now()),
+                Speaker::Agent => {
+                    stage.say(&text, now());
+                    self.serves();
+                }
             },
             Told::Talks(activity) => {
                 if activity.who == Speaker::User {
@@ -112,7 +116,7 @@ impl App {
     }
 
     /// Something goes on that they may want to stop.
-    fn is_at_work(&self) -> bool {
+    pub(super) fn is_at_work(&self) -> bool {
         let is_busy = matches!(self.view.doing, Some(Label::Thinking | Label::Working | Label::Asking));
         is_busy || self.tasks.active().is_some()
     }
@@ -154,6 +158,7 @@ impl App {
         let begins = self.tasks.update(task, open.plan.mode, since_1970.as_secs_f64());
         if state == "done" {
             self.show.stage.done(now());
+            self.serves();
         }
         if self.rehearses() {
             match &*state {

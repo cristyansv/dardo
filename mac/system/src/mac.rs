@@ -7,9 +7,10 @@ use objc2::{ClassType, msg_send};
 use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWindow, NSWorkspace};
 use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect, ConcreteType};
 use objc2_core_graphics::{
-    CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode, CGEvent, CGGetActiveDisplayList, CGMainDisplayID,
-    CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowAlpha,
-    kCGWindowBounds, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerName, kCGWindowOwnerPID,
+    CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode, CGEvent, CGEventSource, CGEventSourceStateID,
+    CGEventType, CGGetActiveDisplayList, CGMainDisplayID, CGRectMakeWithDictionaryRepresentation,
+    CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer, kCGWindowNumber,
+    kCGWindowOwnerName, kCGWindowOwnerPID,
 };
 use objc2_foundation::NSPoint;
 
@@ -25,6 +26,12 @@ const PATIENCE: f32 = 1.0;
 const GLANCE: f32 = 0.2;
 
 pub struct Mac;
+
+/// How many times somebody clicked since the Mac started, in any app. It needs
+/// no permission.
+pub fn clicks() -> u32 {
+    CGEventSource::counter_for_event_type(CGEventSourceStateID::HIDSystemState, CGEventType::LeftMouseDown)
+}
 
 impl Desk for Mac {
     fn displays(&self) -> Vec<Display> {

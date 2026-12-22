@@ -58,15 +58,17 @@ impl Icon {
         &self.button
     }
 
-    /// The one where the user can see it. `None`: macOS had no room for it.
-    pub fn display(&self, all: &[Display]) -> Option<Display> {
+    /// Where the user can see it, and on which display. `None`: macOS had no
+    /// room for it.
+    pub fn place(&self, all: &[Display]) -> Option<(NSRect, Display)> {
         let window = self.button.window()?;
         if !window.occlusionState().contains(NSWindowOcclusionState::Visible) {
             return None;
         }
         let place = self.button.convertRect_toView(self.button.bounds(), None);
         let place: NSRect = window.convertRectToScreen(place);
-        all.iter().find(|display| display.shows(place)).copied()
+        let display = all.iter().find(|display| display.shows(place))?;
+        Some((place, *display))
     }
 
     /// The other button of the mouse, or Control.

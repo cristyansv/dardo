@@ -30,6 +30,8 @@ pub struct Scene {
     /// Never together with a question.
     pub(crate) notice: Option<Notice>,
     pub(crate) bubble: Option<Bubble>,
+    /// What the user can do next. It shows while there is nothing else to say.
+    pub(crate) hint: Option<Bubble>,
     pub(crate) trip: Option<Trip>,
     /// How loud the user speaks, from 0 to 1.
     pub(crate) voice: f64,
@@ -60,9 +62,16 @@ impl Scene {
         if let Some(bubble) = self.speech(now) {
             return Some(Says::Bubble(Cow::Borrowed(bubble)));
         }
-        let error = Some(self.moods.at(now)).filter(|state| state.mood == Mood::Error && self.shows_companion())?;
-        let words = Bubble::new(&error.words, Voice::Warns, None, error.since);
-        Some(Says::Bubble(Cow::Owned(words)))
+        if !self.shows_companion() {
+            return None;
+        }
+        let state = self.moods.at(now);
+        if state.mood == Mood::Error {
+            let words = Bubble::new(&state.words, Voice::Warns, None, state.since);
+            return Some(Says::Bubble(Cow::Owned(words)));
+        }
+        let hint = self.hint.as_ref();
+        hint.map(|hint| Says::Bubble(Cow::Borrowed(hint)))
     }
 
     /// `None`: nobody says anything now.

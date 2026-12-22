@@ -92,6 +92,10 @@ impl freefall_app::Mac for Mac {
         permission.open_settings();
     }
 
+    fn clicks(&self) -> u32 {
+        freefall_system::clicks()
+    }
+
     fn copy(&self, text: &str) {
         let clipboard = NSPasteboard::generalPasteboard();
         clipboard.clearContents();
