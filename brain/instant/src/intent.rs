@@ -6,14 +6,11 @@ use std::fmt;
 use freefall_kernel::Frame;
 use freefall_lines::keys::{combo, is_media, is_screenshot};
 use freefall_lines::links::link_error;
-use freefall_lines::{MAX_OPENED, Point, quote};
+use freefall_lines::{MAX_OPENED, Point, Reach, Verb, quote};
 use freefall_text::text::{len, prefix};
 
 use crate::Dictation;
 
-/// The share of a frame that a page scrolls by. Some of the last one stays.
-const PAGE: f64 = 0.85;
-const SHORTEST_PAGE: f64 = 120.0;
 const MAX_TITLE: usize = 80;
 const MAX_MESSAGE: usize = 300;
 
@@ -25,13 +22,7 @@ pub enum Intent {
     Type(Dictation),
     /// Keys pressed together, such as `cmd+shift+t`.
     Press(String),
-    /// In pixels of the frame.
-    Scroll {
-        dx: i64,
-        dy: i64,
-    },
-    /// Down by so many pages, or up when it is negative.
-    ScrollPages(f64),
+    Scroll(Reach),
     Click,
     DoubleClick,
     RightClick,
@@ -44,7 +35,7 @@ impl Intent {
     /// the start of "next song by Rosalía".
     pub fn is_harmless(&self) -> bool {
         match self {
-            Intent::Open(_) | Intent::Scroll { .. } | Intent::ScrollPages(_) | Intent::Clear => true,
+            Intent::Open(_) | Intent::Scroll(_) | Intent::Clear => true,
             Intent::Press(keys) => {
                 combo(keys, false).is_some_and(|keys| keys.iter().all(|key| is_media(key)) || is_screenshot(&keys))
             }
@@ -58,10 +49,6 @@ impl Intent {
     pub fn lines(&self, frame: &Frame, pointer: Option<Point>) -> Result<Vec<String>, InstantError> {
         let (width, height) = (i64::from(frame.width), i64::from(frame.height));
         let pointer = pointer.filter(|(x, y)| (0..width).contains(x) && (0..height).contains(y));
-        let scroll = |dx: i64, dy: i64| {
-            let (x, y) = pointer.unwrap_or((width / 2, height / 2));
-            format!("scroll {x} {y} {dx} {dy}")
-        };
         let at_pointer = || match pointer {
             Some((x, y)) => Ok(format!("{x} {y}")),
             None => Err(InstantError::NoPointer),
@@ -78,10 +65,9 @@ impl Intent {
                 return Ok([Some(line), sends].into_iter().flatten().collect());
             }
             Intent::Press(keys) => format!("press {keys}"),
-            Intent::Scroll { dx, dy } => scroll(*dx, *dy),
-            Intent::ScrollPages(pages) => {
-                let size = (pages.abs() * f64::from(frame.height) * PAGE).round_ties_even();
-                scroll(0, size.max(SHORTEST_PAGE).copysign(*pages) as i64)
+            Intent::Scroll(by) => {
+                let (at, by) = (pointer.unwrap_or((width / 2, height / 2)), by.clone());
+                Verb::Scroll { at, by }.to_string()
             }
             Intent::Click => format!("click {}", at_pointer()?),
             Intent::DoubleClick => format!("double {}", at_pointer()?),

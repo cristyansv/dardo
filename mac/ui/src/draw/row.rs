@@ -142,12 +142,6 @@ impl RowView {
             && (self.controls.iter().zip(&row.controls)).all(|(view, control)| view.is_like(control))
     }
 
-    /// The first one to write in.
-    pub fn field(&self) -> Option<Retained<NSView>> {
-        let field = self.controls.iter().find(|control| control.is_field());
-        field.map(|field| field.view.clone())
-    }
-
     pub fn gap(&self) -> Gap {
         self.row.gap
     }

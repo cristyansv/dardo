@@ -4,7 +4,7 @@
 use freefall_app::{Rehearsal, View, Wish};
 use freefall_kernel::split_spec;
 
-use super::{capital, how_to_talk, permissions, providers, sight, speech, step};
+use super::{capital, permissions, providers, sight, speech, step, talk_keys};
 use crate::own::{Own, Todo};
 use crate::page::{Mark, Page, Paint, Row, bare, button, dart, label, line, painted, primary, sentence, title};
 
@@ -114,7 +114,10 @@ fn try_it(view: &View, own: &Own) -> Vec<Row> {
         Some(Rehearsal::Done) => rows.extend(view.tasks.iter().take(1).flat_map(|task| &task.steps).map(step)),
         Some(Rehearsal::Failed(why)) => rows.push(sentence(why)),
     }
-    rows.extend(how_to_talk(view, own));
+    match talk_keys(view, own) {
+        Ok(talk) => rows.push(label(format!("Hold {talk} to talk from any app"))),
+        Err(trouble) => rows.extend(trouble),
+    }
     rows.push(label("Press Esc twice to stop everything"));
     rows
 }

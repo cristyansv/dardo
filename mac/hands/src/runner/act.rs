@@ -37,8 +37,10 @@ impl Runner {
         if scope.mode == Mode::Background && !is_for_the_mac(action) {
             return self.act_behind(action, app, selection, ticket);
         }
-        let events = self.plan(action);
         let only = app.filter(|app| app.alone);
+        let there = only.and_then(|app| self.process_of(app)).map(|app| app.pid);
+        let measured = self.measured(action, there);
+        let events = self.plan(measured.as_ref().unwrap_or(action));
         chords::check(&events, &self.held, only.is_some())?;
         match only {
             _ if scope.mode == Mode::DryRun => self.send(&events, Route::all(To::Nowhere), None, ticket),
@@ -71,7 +73,8 @@ impl Runner {
         if self.held.is_empty() && self.ask(&root, action, ticket)? {
             return Ok(Done::since(at));
         }
-        let events = self.plan(action);
+        let measured = self.measured(action, Some(process.pid));
+        let events = self.plan(measured.as_ref().unwrap_or(action));
         chords::check(&events, &self.held, true)?;
         self.send(&events, Route::all(To::Process(process.pid)), None, ticket)
     }

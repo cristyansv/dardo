@@ -42,7 +42,7 @@ impl Shown {
 }
 
 fn ask(text: &str) -> Row {
-    bare(field(text, "Ask", |text, own| own.ask = text, |own| own.ask.push('!')).named("Ask"))
+    bare(field(text, "Ask", |text, own| own.search = text, |own| own.search.push('!')).named("Ask"))
 }
 
 pub fn a_field_keeps_its_text_its_selection_and_the_keyboard(mtm: MainThreadMarker) {
@@ -85,14 +85,16 @@ pub fn what_the_user_does_reaches_the_page(mtm: MainThreadMarker) {
     let speeds = vec![(1, "Slow".into()), (2, "Fast".into())];
     let page = Page::from([
         ask(""),
-        line("Mode").with(segments(speeds.clone(), &1, |speed, own| own.ask += &speed.to_string())),
-        line("Voice").with(choice(speeds, &1, |speed, own| own.ask += &speed.to_string())),
-        line("Live").with(switch(false, |on, own| own.ask += &on.to_string())),
-        line("Send").with(button("Now", |own| own.ask += "now")),
-        entry("An old task").opens(|own| own.ask += "old"),
+        line("Mode").with(segments(speeds.clone(), &1, |speed, own| {
+            own.search += &speed.to_string()
+        })),
+        line("Voice").with(choice(speeds, &1, |speed, own| own.search += &speed.to_string())),
+        line("Live").with(switch(false, |on, own| own.search += &on.to_string())),
+        line("Send").with(button("Now", |own| own.search += "now")),
+        entry("An old task").opens(|own| own.search += "old"),
     ]);
     let shown = Shown::new(page, mtm);
-    let did = || std::mem::take(&mut shown.own.borrow_mut().ask);
+    let did = || std::mem::take(&mut shown.own.borrow_mut().search);
     // SAFETY: nobody else is told.
     let click = |view: &NSControl| unsafe { view.performClick(None) };
 
@@ -119,7 +121,7 @@ pub fn what_the_user_does_reaches_the_page(mtm: MainThreadMarker) {
     let editor: Retained<NSTextView> = editor.downcast().expect("the editor of the window");
     // SAFETY: a string, where the selection is.
     unsafe { editor.insertText_replacementRange(ns_string!("hello"), editor.selectedRange()) };
-    assert_eq!(shown.own.borrow().ask, "hello");
+    assert_eq!(shown.own.borrow().search, "hello");
     // SAFETY: what Return does.
     unsafe { editor.doCommandBySelector(objc2::sel!(insertNewline:)) };
     assert_eq!(did(), "hello!");
@@ -192,20 +194,11 @@ pub fn every_control_has_a_name_to_be_spoken(mtm: MainThreadMarker) {
     let page = Page::from([
         ask(""),
         line("Live").with(switch(false, |_, _| {})),
-        bare(symbol("Settings", "gearshape", |_| {})),
-        bare(hold("Talk", "mic", false, |_, _| {})),
         line("Notes").with(button("Remove", |_| {}).named("Remove the notes for Mail")),
         bare(reading("A long answer").named("The answer")),
     ]);
     let shown = Shown::new(page, mtm);
-    for name in [
-        "Ask",
-        "Live",
-        "Settings",
-        "Talk",
-        "Remove the notes for Mail",
-        "The answer",
-    ] {
+    for name in ["Ask", "Live", "Remove the notes for Mail", "The answer"] {
         shown.named::<NSView>(name);
     }
 }

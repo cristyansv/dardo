@@ -343,7 +343,7 @@ pub fn by_steps(key: &str, little: bool) -> Intent {
 }
 
 /// By the name that the system gives the app.
-fn is_browser(app: &str) -> bool {
+pub fn is_browser(app: &str) -> bool {
     let app = lower(strip(app));
     let app = app.strip_suffix(".exe").unwrap_or(&app);
     matches!(

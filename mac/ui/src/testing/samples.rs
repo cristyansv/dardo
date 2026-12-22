@@ -3,11 +3,11 @@
 use std::sync::Arc;
 
 use freefall_app::{
-    Card, Download, Fix, NewKey, Notice, Problem, Provider, Settings, Sharing, SpeechModel, Step, Talk, Task, View,
+    Download, Fix, NewKey, Notice, Problem, Provider, Settings, Sharing, SpeechModel, Step, Talk, Task, View,
 };
 use freefall_data::Lack;
 use freefall_kernel::Config;
-use freefall_protocol::Label;
+use freefall_protocol::{Label, Mode};
 use freefall_voice::{Input, Voice};
 use serde_json::json;
 
@@ -251,6 +251,23 @@ pub fn working() -> View {
     }
 }
 
+/// It hears all they say, and has their mouse.
+pub fn live() -> View {
+    let settings = Settings {
+        mode: Mode::Drive,
+        drive: true,
+        ..Settings::clone(&new().settings)
+    };
+    View {
+        settings: Arc::new(settings),
+        talk: Talk::Live {
+            with: "Claude".into(),
+            fps: Some(1.0),
+        },
+        ..ready()
+    }
+}
+
 pub fn broken() -> View {
     View {
         problem: Some(Problem {
@@ -275,26 +292,6 @@ pub fn blind() -> View {
             fix: Fix::Allow(Lack::Screen),
         }),
         ..new()
-    }
-}
-
-pub fn answered() -> View {
-    let text = "The invoice from Alonso is for 420 euros and is due on Friday, 8 January.\n\n\
-                You paid the one before on 3 December, from the business account. This one has the same IBAN, and the \
-                amount is 35 euros higher: they added the emergency visit of 28 November, which is on line 4.\n\n\
-                There is one more invoice in the same mail, from the laboratory: 96 euros, due on 15 January. It has \
-                another IBAN, so check it before you pay it.\n\nBoth files are open in Preview.";
-    View {
-        card: Some(Card {
-            text: text.into(),
-            is_problem: false,
-            note: None,
-        }),
-        talk: Talk::Live {
-            with: "Gemini".into(),
-            fps: Some(1.0),
-        },
-        ..ready()
     }
 }
 

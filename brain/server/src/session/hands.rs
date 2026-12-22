@@ -9,7 +9,7 @@ use base64::prelude::BASE64_STANDARD;
 use freefall_gate::{Action, Ask, Confirm, Verdict};
 use freefall_instant::Last;
 use freefall_kernel::{Frame, SessionClock};
-use freefall_lines::{Area, Command, Element, Point, Verb};
+use freefall_lines::{Area, Command, Element, Point, Verb, sent};
 use freefall_picture::Picture;
 use freefall_planner::{Hands, Line, LineId, Marks, Posted, Ran, Report, moves_focus};
 use freefall_protocol::brain::{self, CommandResult, InkDraw, InkShape, SafetyEvent, SafetyOutcome};
@@ -57,9 +57,10 @@ impl RunHands {
 
     fn command(&self, line: Line) -> WireCommand {
         let Line { id, cmd, frame, .. } = line;
+        let (written, reach) = sent(cmd, frame.height);
         WireCommand {
             cmd_id: name(id),
-            line: cmd.to_string(),
+            line: written,
             frame_seq: Some(frame.seq as u32),
             mode: Some(self.mode),
             element: cmd.target().map(|target| ElementRef {
@@ -68,6 +69,7 @@ impl RunHands {
             }),
             ax_only: line.ax_only.then_some(true),
             image: line.picture.map(|picture| image(&picture)),
+            reach,
         }
     }
 
@@ -411,6 +413,17 @@ mod tests {
             events[2].1["cmds"][0],
             json!({"cmd_id": "c_000000000001", "line": "click 40 60", "frame_seq": 5, "mode": "drive"})
         );
+    }
+
+    #[tokio::test]
+    async fn a_scroll_says_how_far_in_pixels_and_in_pages() {
+        let mut world = World::new("drive");
+        world.run(&line("scroll 40 60 down 3"), json!(null)).unwrap();
+        world.run(&line("scroll 40 60 0 300"), json!(null)).unwrap();
+        let sent = world.heard_of("computer.commands");
+        let told = |i: usize| (sent[i]["cmds"][0]["line"].clone(), sent[i]["cmds"][0]["reach"].clone());
+        assert_eq!(told(0), (json!("scroll 40 60 0 168"), json!("down 3")));
+        assert_eq!(told(1), (json!("scroll 40 60 0 300"), json!(null)));
     }
 
     #[tokio::test]

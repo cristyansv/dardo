@@ -19,12 +19,6 @@ pub enum Kind {
         look: Look,
         press: Do<()>,
     },
-    /// Something goes on for as long as it is pressed.
-    Hold {
-        symbol: &'static str,
-        is_held: bool,
-        hold: Do<bool>,
-    },
     Switch {
         is_on: bool,
         turn: Do<bool>,
@@ -81,10 +75,6 @@ pub enum Look {
     Plain,
     /// The one thing to do on this page.
     Primary,
-    /// Only words.
-    Link,
-    /// One of Apple's symbols, by its name, and no words.
-    Symbol(&'static str),
 }
 
 impl Control {
@@ -118,19 +108,6 @@ pub fn button(title: impl Into<String>, press: impl Fn(&mut Own) + 'static) -> C
 
 pub fn primary(title: impl Into<String>, press: impl Fn(&mut Own) + 'static) -> Control {
     button(title, press).looks(Look::Primary)
-}
-
-pub fn link(title: impl Into<String>, press: impl Fn(&mut Own) + 'static) -> Control {
-    button(title, press).looks(Look::Link)
-}
-
-pub fn symbol(name: &str, symbol: &'static str, press: impl Fn(&mut Own) + 'static) -> Control {
-    button(name, press).looks(Look::Symbol(symbol))
-}
-
-pub fn hold(name: &str, symbol: &'static str, is_held: bool, hold: impl Fn(bool, &mut Own) + 'static) -> Control {
-    let hold = Do::new(hold);
-    unnamed(Kind::Hold { symbol, is_held, hold }).named(name)
 }
 
 pub fn switch(is_on: bool, turn: impl Fn(bool, &mut Own) + 'static) -> Control {

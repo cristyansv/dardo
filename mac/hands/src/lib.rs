@@ -21,6 +21,7 @@ mod takeover;
 mod tap;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+mod view;
 mod worker;
 mod workspace;
 

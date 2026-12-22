@@ -48,7 +48,5 @@ pub trait Host {
     fn activate(&self);
     /// The user sees it now, and writes in it.
     fn front(&self, window: &NSWindow);
-    /// The app they come from has the keyboard again, and then this happens.
-    fn step_back(&self, then: Box<dyn FnOnce()>);
     fn quit(&self);
 }

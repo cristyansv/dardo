@@ -3,25 +3,22 @@
 use std::cell::RefCell;
 use std::ffi::CStr;
 use std::ptr;
-use std::rc::Rc;
 use std::thread;
 use std::time::SystemTime;
 
-use block2::RcBlock;
 use freefall_app::Shortcut;
-use freefall_system::{Desk, Mac, spawn_on_main};
+use freefall_system::{Desk, Mac};
 use freefall_voice::{Input, Voice, login_item};
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2_app_kit::{
     NSApplication, NSEvent, NSPasteboard, NSPasteboardTypeString, NSScreen, NSSquareStatusItemLength, NSStatusBar,
-    NSStatusItem, NSWindow, NSWorkspace, NSWorkspaceDidActivateApplicationNotification,
+    NSStatusItem, NSWindow,
 };
 use objc2_foundation::{
-    NSDate, NSDateFormatter, NSHomeDirectory, NSLocale, NSPoint, NSProcessInfo, NSString, NSTimeZone, NSTimer,
-    ns_string,
+    NSDate, NSDateFormatter, NSHomeDirectory, NSLocale, NSPoint, NSProcessInfo, NSString, NSTimeZone, ns_string,
 };
-use tokio::sync::{Notify, oneshot};
+use tokio::sync::oneshot;
 
 use crate::clock::Clock;
 use crate::host::{Host, Soon, Told};
@@ -31,9 +28,6 @@ use crate::own::Login;
 use crate::place::Display;
 use crate::report::Machine;
 use crate::shortcuts::Key;
-
-/// How long another app may take to come to the front.
-const STEP: f64 = 0.5;
 
 pub struct ThisMac {
     mtm: MainThreadMarker,
@@ -139,30 +133,6 @@ impl Host for ThisMac {
     fn front(&self, window: &NSWindow) {
         self.activate();
         window.makeKeyAndOrderFront(None);
-    }
-
-    fn step_back(&self, then: Box<dyn FnOnce()>) {
-        let is_time = Rc::new(Notify::new());
-        let (elsewhere, late) = (is_time.clone(), is_time.clone());
-        let news = NSWorkspace::sharedWorkspace().notificationCenter();
-        let elsewhere = RcBlock::new(move |_| elsewhere.notify_one());
-        let late = RcBlock::new(move |_| late.notify_one());
-        // SAFETY: both blocks run on this thread, the main one, where a
-        // workspace posts and a timer fires.
-        let (observer, timer) = unsafe {
-            let name = NSWorkspaceDidActivateApplicationNotification;
-            let observer = news.addObserverForName_object_queue_usingBlock(Some(name), None, None, &elsewhere);
-            let timer = NSTimer::scheduledTimerWithTimeInterval_repeats_block(STEP, false, &late);
-            (observer, timer)
-        };
-        self.app().deactivate();
-        spawn_on_main(self.mtm, async move {
-            is_time.notified().await;
-            // SAFETY: the one that was added there.
-            unsafe { news.removeObserver(observer.as_ref()) };
-            timer.invalidate();
-            then();
-        });
     }
 
     fn quit(&self) {

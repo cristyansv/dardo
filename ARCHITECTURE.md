@@ -63,7 +63,7 @@ A crate uses only those below it.
 | `mac/` | One job |
 |---|---|
 | `program` | The app for the menu bar, and the only place that knows all the others |
-| `ui` | The box, the settings, the history, the first steps, the shortcuts |
+| `ui` | The menu, the settings, the history, the first steps, the shortcuts |
 | `app` | The session with the brain and the state of the app, without windows |
 | `stage` | The companion, its question, and what the agent draws over the screen |
 | `eyes` | Pictures that may leave the Mac, and the elements in them |

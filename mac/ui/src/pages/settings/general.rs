@@ -45,6 +45,8 @@ pub fn page(view: &View, own: &Own) -> Page {
             })),
         );
     }
+    let history = button("Open", |own| own.open(Window::History)).named("Open the history");
+    page.add(line("History").apart().with(history));
     let first_steps = line("First steps").with(button("See them again", |own| own.open(Window::FirstSteps)));
     let Login { state, trouble } = &own.login;
     if *state == State::Unavailable {

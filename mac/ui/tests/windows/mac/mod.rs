@@ -42,12 +42,10 @@ const TESTS: &[Test] = tests! {
         the_settings_grow_downwards_as_far_as_there_is_room;
     app:
         the_shortcut_opens_the_box_under_the_menu_bar_and_closes_it
-        the_box_grows_then_scrolls_and_shrinks_back
+        the_box_grows_downwards_for_what_is_wrong
         the_box_closes_with_esc_and_when_they_go_elsewhere
         the_click_that_closes_the_box_does_not_open_it_again
         the_menus_have_the_keys_that_one_expects_in_a_field
-        esc_leaves_a_letter_that_is_half_written_to_the_keyboard
-        the_box_is_gone_before_the_answer_is_written_elsewhere
         a_window_shows_what_is_new_only_while_it_is_open
         a_pane_finds_out_what_it_shows
         what_takes_a_moment_comes_later
@@ -58,7 +56,7 @@ const TESTS: &[Test] = tests! {
         it_does_not_go_on_listening_when_the_keys_they_hold_change
         the_talk_keys_are_others_where_those_change_the_keyboard
         the_app_hears_that_somebody_else_has_our_keys
-        a_task_opens_from_the_box
+        the_history_opens_from_the_settings
         nobody_wishes_for_anything_after_they_quit;
     hotkeys:
         a_key_of_ours_is_told_when_it_goes_down_and_up

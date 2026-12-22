@@ -234,7 +234,7 @@ mod tests {
         for (line, points) in [
             ("click 640 212", &[(640, 212)][..]),
             ("drag 1 2 30 40", &[(1, 2), (30, 40)]),
-            ("scroll 5 6 0 5", &[(5, 6)]),
+            ("scroll 5 6 down", &[(5, 6)]),
             ("type \"12 34\"", &[]),
             ("click @\"Apply\"", &[]),
             ("circle 1 2 3", &[]),
