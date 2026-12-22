@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use freefall_app::testing::{FakeMac, FakeSecrets, FakeSound, LEFT, home};
+use freefall_app::testing::{FakeMac, FakeSound, LEFT, home};
 use freefall_app::{Places, Ports, Rehearsal, Settings, State, View, Wish, first_view};
 use freefall_eyes::{Seen, Shot, Sight};
 use freefall_hands::{Input, Takeover, To};
@@ -55,12 +55,10 @@ impl World {
         mac.desk.open_app(EDITOR, "Editor", "org.example.editor");
         mac.desk.open_window(1, EDITOR, SCREEN);
         mac.desk.describe(EDITOR, editor(button));
-        let secrets = Arc::new(FakeSecrets::default());
         let ports = Ports {
-            brains: Rc::new(Brains::new(env.clone(), secrets.clone())),
+            brains: Rc::new(Brains::new(env.clone())),
             mac: mac.clone(),
             sound: Rc::new(FakeSound::default()),
-            secrets,
             updates: Rc::new(FakeUpdates::default()),
             places: Places {
                 app: PathBuf::from("/Applications/Freefall.app"),
@@ -226,6 +224,17 @@ async fn it_clicks_where_the_model_says() {
         ("I want to write something", "Clicked")
     );
     assert_eq!(task.notes, ["Not verified: It is there."], "no model checks it here");
+}
+
+/// The app reads no key.
+#[tokio::test(flavor = "local")]
+async fn a_model_that_needs_a_key_is_said_with_what_to_do() {
+    let world = World::new(in_editor(Mode::Drive, "openai:gpt-6-luna"), "New note", []).await;
+    let view = world.until(|view| view.problem.is_some()).await;
+    let notice = view.problem.unwrap().notice;
+    assert_eq!(notice.short, "OpenAI is not ready");
+    let what = "OpenAI needs an API key, and this app uses none: name another model in ~/.config/freefall/config.toml.";
+    assert_eq!(notice.full, what);
 }
 
 #[tokio::test(flavor = "local")]

@@ -159,8 +159,8 @@ how you are signed in. Check that the terms of your plan allow it.
 - Your screen and what you ask go to the model you picked, and to nobody with a
   model on your computer. The app names everybody who gets something, and asks
   before the first picture leaves.
-- With an OpenAI key, OpenAI also judges which steps are risky. Without one,
-  your Mac does.
+- Your Mac judges which steps are risky. Only `freefall serve` with an OpenAI key
+  asks OpenAI, too.
 - Your voice stays on your Mac, unless you pick a service to hear you.
 - There are no statistics and no reports.
 - The app keeps itself up to date. Every two minutes, and when you open its menu or
@@ -171,8 +171,7 @@ how you are signed in. Check that the terms of your plan allow it.
   does not call a password field cannot be known.
 - Settings, tasks and memory are files that only you can read, in
   `~/Library/Application Support/Freefall`. **Delete all**, at the bottom of the
-  history, deletes the tasks, the memory and your notes about apps. A key that
-  you gave to an earlier version is in the login keychain.
+  history, deletes the tasks, the memory and your notes about apps.
 
 ## Safety
 

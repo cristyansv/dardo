@@ -31,7 +31,7 @@ pub use claude::{Claude, Missing};
 pub use freefall_stage::Speed;
 pub use freefall_update::{Release, Update, Version};
 pub use notice::Notice;
-pub use ports::{Brain, Brains, Guard, Mac, Places, Ports, Provider, Running, Secrets, Sound, SpeechModel};
+pub use ports::{Brain, Brains, Guard, Mac, Places, Ports, Provider, Running, Sound, SpeechModel};
 pub use settings::Settings;
 pub use sharing::{Sharing, list};
 pub use shortcut::{Modifier, Shortcut, TalkKey};

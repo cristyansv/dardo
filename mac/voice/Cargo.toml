@@ -1,6 +1,6 @@
 [package]
 name = "freefall-voice"
-description = "The microphone and the agent's voice on a Mac, Apple's speech recognition, permissions and the keychain"
+description = "The microphone and the agent's voice on a Mac, Apple's speech recognition, and permissions"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -23,7 +23,6 @@ objc2-core-graphics.workspace = true
 objc2-foundation.workspace = true
 objc2-service-management.workspace = true
 objc2-speech.workspace = true
-security-framework.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 libc.workspace = true

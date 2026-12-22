@@ -1,7 +1,6 @@
 //! What only a real Mac shows. The microphone is open for a few seconds: what
-//! it hears is counted, and nothing of it is kept. The keychain gets a made-up
-//! secret in a service of its own, and loses it again. Apple recognizes a
-//! sentence that a voice of the Mac says into a file.
+//! it hears is counted, and nothing of it is kept. Apple recognizes a sentence
+//! that a voice of the Mac says into a file.
 //!
 //! `cargo test --release -p freefall-voice --test mac -- --ignored --nocapture --test-threads 1`
 //!
@@ -9,11 +8,10 @@
 //! speech recognition: they are never asked for here.
 #![cfg(target_os = "macos")]
 
-use std::hash::{BuildHasher, RandomState};
 use std::ptr::{self, NonNull};
 use std::time::{Duration, Instant};
 
-use freefall_voice::{Access, Heard, Keychain, Microphone, Permission, RATE, inputs, transcribe};
+use freefall_voice::{Access, Heard, Microphone, Permission, RATE, inputs, transcribe};
 use objc2_core_audio::{
     AudioHardwareCreateAggregateDevice, AudioHardwareDestroyAggregateDevice, AudioObjectGetPropertyData, AudioObjectID,
     AudioObjectPropertyAddress, kAudioAggregateDeviceIsPrivateKey, kAudioAggregateDeviceNameKey,
@@ -147,47 +145,6 @@ fn cpu_time() -> Duration {
     unsafe { libc::getrusage(libc::RUSAGE_SELF, &raw mut usage) };
     let time = |time: libc::timeval| Duration::new(time.tv_sec as u64, time.tv_usec as u32 * 1_000);
     time(usage.ru_utime) + time(usage.ru_stime)
-}
-
-#[test]
-#[ignore = "writes a made-up secret to the login keychain, and removes it"]
-fn a_secret_is_in_the_keychain_until_it_is_removed() {
-    let own = OwnKeychain::new();
-    let (keychain, account) = (&own.0, "OPENROUTER_API_KEY");
-    assert!(!keychain.has(account) && keychain.accounts().is_empty());
-    assert_eq!(keychain.get(account), Ok(None));
-    for secret in ["made-up", "another one, just as made-up"] {
-        assert_eq!(keychain.set(account, secret), Ok(()));
-        assert!(keychain.has(account));
-        assert!(keychain.get(account) == Ok(Some(secret.into())));
-        assert_eq!(keychain.accounts(), [account]);
-    }
-    assert_eq!(keychain.set("OPENAI_API_KEY", ""), Ok(()));
-    assert_eq!(keychain.accounts(), ["OPENAI_API_KEY", account]);
-    assert_eq!(keychain.get("OPENAI_API_KEY"), Ok(None), "nothing is no secret");
-    assert_eq!((keychain.remove(account), keychain.remove(account)), (Ok(()), Ok(())));
-    assert!(!keychain.has(account));
-    let same = keychain.clone();
-    drop(own);
-    assert!(same.accounts().is_empty(), "nothing is left");
-}
-
-/// A service of this test. Nothing of it is left, also when the test fails.
-struct OwnKeychain(Keychain);
-
-impl OwnKeychain {
-    fn new() -> OwnKeychain {
-        let random = RandomState::new().hash_one(std::process::id());
-        OwnKeychain(Keychain::new(&format!("ai.freefall.test.{random:016x}")))
-    }
-}
-
-impl Drop for OwnKeychain {
-    fn drop(&mut self) {
-        for account in self.0.accounts() {
-            let _ = self.0.remove(&account);
-        }
-    }
 }
 
 #[tokio::test]

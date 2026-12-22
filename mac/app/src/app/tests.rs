@@ -29,7 +29,7 @@ use tokio::time::{pause, sleep, timeout};
 
 use super::*;
 use crate::ports::{Provider, SpeechModel};
-use crate::testing::{FakeBrain, FakeBrains, FakeMac, FakeSecrets, FakeSound, LEFT, RIGHT, home, settle};
+use crate::testing::{FakeBrain, FakeBrains, FakeMac, FakeSound, LEFT, RIGHT, home, settle};
 use crate::view::{Status, Talk, Way};
 
 const CLAUDE: &str = "claude-code:claude-opus-5-6";
@@ -43,7 +43,6 @@ struct World {
     mac: Rc<FakeMac>,
     brains: Rc<FakeBrains>,
     sound: Rc<FakeSound>,
-    secrets: Arc<FakeSecrets>,
     updates: Rc<FakeUpdates>,
     /// Before the app starts: what the user chose the last time.
     settings: Settings,
@@ -73,7 +72,6 @@ impl World {
             mac: Rc::new(FakeMac::with_two_displays()),
             brains: Rc::new(brains),
             sound: Rc::default(),
-            secrets: Arc::default(),
             updates: Rc::default(),
             settings: Settings {
                 welcomed: true,
@@ -127,6 +125,13 @@ impl World {
         file
     }
 
+    /// A key that the program finds all the same: the file can name a variable
+    /// that holds one.
+    fn give_key(&mut self, name: &str) {
+        let own = self.env.iter().chain([(name, "k")]);
+        self.env = own.map(|(name, value)| (name.into(), value.into())).collect();
+    }
+
     fn start(&mut self) {
         let places = self.places();
         self.settings.save(&settings_file(&places)).unwrap();
@@ -134,7 +139,6 @@ impl World {
             brains: self.brains.clone(),
             mac: self.mac.clone(),
             sound: self.sound.clone(),
-            secrets: self.secrets.clone(),
             updates: self.updates.clone(),
             places,
             env: self.env.clone(),
@@ -982,14 +986,10 @@ async fn they_can_talk_again_before_it_has_heard_the_last_of_it() {
 #[tokio::test(flavor = "local")]
 async fn they_can_talk_as_soon_as_it_has_started() {
     let mut world = World::new();
-    world.settings.model = Some(GEMINI.into());
-    world.secrets.set("GEMINI_API_KEY", "k");
-    let secrets = world.secrets.clone();
-    let question = secrets.ask();
     world.start();
+    // They were faster than the brain.
     world.wish(Wish::Talk(true)).await;
-    assert_eq!((&*world.scene().pill, world.sound.is_open()), ("Still starting", false));
-    drop(question);
+    assert_eq!(world.scene().pill, "Still starting");
     world.until(|view| view.talk == Talk::Held).await;
     assert!(world.sound.is_open());
 }
@@ -1434,7 +1434,7 @@ async fn whoever_was_signed_out_meanwhile_hears_what_to_do() {
 async fn whoever_answers_in_live_has_to_be_ready_too() {
     let mut world = World::live();
     world.set("live_provider = 'openai:gpt-realtime'\ndecider = 'local'");
-    world.secrets.set("OPENAI_API_KEY", "k");
+    world.give_key("OPENAI_API_KEY");
     world.settings.speech = Some("off".into());
     let openai = provider("openai", Some("OpenAI does not answer."));
     world
@@ -1733,7 +1733,7 @@ async fn esc_twice_unmutes_what_it_muted() {
 async fn live_waits_for_their_yes_to_whoever_hears_them() {
     let mut world = World::live();
     world.set("live_provider = 'openai:gpt-realtime'\ndecider = 'local'");
-    world.secrets.set("OPENAI_API_KEY", "k");
+    world.give_key("OPENAI_API_KEY");
     world.settings.speech = Some("groq:whisper-large-v3-turbo".into());
     world.settings.agreed = Some(["Anthropic", "Groq"].map(String::from).into());
     world.start();
@@ -1765,7 +1765,7 @@ async fn live_waits_for_their_yes_to_whoever_hears_them() {
 async fn live_does_not_send_a_voice_that_should_stay() {
     let mut world = World::live();
     world.set("live_provider = 'openai:gpt-realtime'");
-    world.secrets.set("OPENAI_API_KEY", "k");
+    world.give_key("OPENAI_API_KEY");
     world.start();
     world.until(|view| view.doing.is_some()).await;
     settle().await;

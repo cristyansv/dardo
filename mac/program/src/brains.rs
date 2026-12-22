@@ -1,9 +1,8 @@
 //! Brains inside this program, and what they can think with.
 
 use std::rc::Rc;
-use std::sync::Arc;
 
-use freefall_app::{Provider, Secrets, SpeechModel};
+use freefall_app::{Provider, SpeechModel};
 use freefall_http::Http;
 use freefall_kernel::config::Env;
 use freefall_kernel::connection::Connection;
@@ -24,13 +23,12 @@ const NO_PORT: u16 = 0;
 pub struct Brains {
     env: Env,
     http: Http,
-    keys: Arc<dyn Secrets>,
 }
 
 impl Brains {
-    pub fn new(env: Env, keys: Arc<dyn Secrets>) -> Brains {
+    pub fn new(env: Env) -> Brains {
         let http = Http::new();
-        Brains { env, http, keys }
+        Brains { env, http }
     }
 }
 
@@ -43,12 +41,11 @@ impl freefall_app::Brains for Brains {
     }
 
     fn providers(&self, config: Rc<Config>) -> LocalBoxFuture<'static, Vec<Provider>> {
-        let (http, keys) = (self.http.clone(), self.keys.names());
+        let http = self.http.clone();
         let look = async move {
             let (accounts, ollama) = join(accounts::check(&config), ollama(&config, &http)).await;
             providers::all(&Facts {
                 config: &config,
-                keys: &keys,
                 accounts: &accounts,
                 ollama: &ollama,
             })
@@ -116,7 +113,7 @@ async fn let_others_in(brain: Rc<freefall_server::Brain>) {
 mod tests {
     use std::time::Duration;
 
-    use freefall_app::testing::{FakeSecrets, home};
+    use freefall_app::testing::home;
     use freefall_app::{Brains as _, Missing};
     use freefall_http::testing::StubServer;
     use freefall_kernel::config::Sources;
@@ -131,7 +128,7 @@ mod tests {
         // A real one could be anywhere.
         let nowhere = [("FREEFALL_CLAUDE_BIN", "/nowhere"), ("FREEFALL_CODEX_BIN", "/nowhere")];
         let (home, env) = home(&[&nowhere, vars].concat());
-        (home, Brains::new(env, Arc::new(FakeSecrets::default())))
+        (home, Brains::new(env))
     }
 
     async fn until(mut is_so: impl AsyncFnMut() -> bool) {

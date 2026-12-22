@@ -113,8 +113,6 @@ tempfile = "=3.27.0"
 rustix = { version = "=1.1.6", default-features = false, features = ["std", "fs", "process"] }
 # To end the brain without the destructors of the C++ in it. Already locked.
 libc = "=0.2.191"
-# The login keychain. Already locked through reqwest.
-security-framework = { version = "=3.7.0", default-features = false }
 # The Mac app: Apple's frameworks, as they are.
 block2 = "=0.6.2"
 dispatch2 = "=0.3.1"

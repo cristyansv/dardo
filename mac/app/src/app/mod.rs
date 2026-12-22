@@ -187,9 +187,8 @@ impl App {
     ) -> App {
         let mut view = seen.borrow().clone();
         view.speech = ports.brains.speech_models();
-        let keys = ports.secrets.names().into_iter().collect();
         let mut app = App {
-            mind: Mind::new(ports.brains.clone(), ports.secrets.clone(), ports.env.clone(), keys),
+            mind: Mind::new(ports.brains.clone(), ports.env.clone()),
             show: Show::new(stage, touches, ports.mac.desk()),
             tasks: Tasks::new(view.tasks.clone()),
             memory: Memory::load(&memory_file(&ports.places)),

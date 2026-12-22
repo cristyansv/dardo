@@ -1180,7 +1180,6 @@ dependencies = [
  "objc2-foundation",
  "objc2-service-management",
  "objc2-speech",
- "security-framework",
  "tempfile",
  "tokio",
 ]
