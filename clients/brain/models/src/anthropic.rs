@@ -14,7 +14,7 @@ use serde_json::Value;
 use crate::endpoint::{Endpoint, count};
 use crate::prompt::{said, system, with_images};
 
-const API_VERSION: &str = "2023-06-01";
+pub const API_VERSION: &str = "2023-06-01";
 
 pub struct Anthropic {
     model: String,

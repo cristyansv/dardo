@@ -269,6 +269,8 @@ mod tests {
     const WORDS: [u8; 10] = [b'b'; 10];
     static TINY: SpeechModel = SpeechModel {
         spec: "tiny:v1",
+        title: "a model",
+        about: "for a test",
         languages: &[],
         family: Family::Cohere,
         folder: "tiny",

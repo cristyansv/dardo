@@ -1,8 +1,7 @@
 //! The model a new user starts on: the benchmark's best for the first
 //! provider that works on this computer.
 //!
-//! A model that failed a safety check is never a default. The Mac app has the
-//! same rule in `ModelChoice.swift`.
+//! A model that failed a safety check is never a default.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -10,12 +9,14 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 
 const CHATGPT: &str = "chatgpt:default";
+const CLAUDE: &str = "claude-code:claude-opus-5-6";
 /// No key and no network. It only runs dry.
 pub const DEMO: &str = "fake:demo";
-const ON_THIS_COMPUTER: &str = "qwen3-vl:4b-instruct";
+/// The one for Ollama.
+pub const ON_THIS_COMPUTER: &str = "qwen3-vl:4b-instruct";
 
-/// What each provider starts on without a safe pick of the benchmark, in the
-/// order of the app's Settings.
+/// What each provider with a key starts on without a safe pick of the
+/// benchmark.
 const DEFAULTS: [(&str, &str); 5] = [
     ("openrouter", "anthropic/claude-haiku-5.5"),
     ("openai", "gpt-6-luna"),
@@ -41,14 +42,31 @@ const SEES: [&str; 13] = [
     "vision",
 ];
 
-/// The spec to start on. The ChatGPT sign-in and Ollama's list take a while,
-/// so they are only asked for when no key decides it.
+/// The plans of the user's that can run a model.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Plans {
+    pub chatgpt: bool,
+    pub claude: bool,
+}
+
+/// The spec to start on. The plans and Ollama's list take a while, so they are
+/// only asked for when no key decides it.
 pub async fn pick(
     has_key: impl Fn(&str) -> bool,
-    chatgpt_signed_in: impl Future<Output = bool>,
+    plans: impl Future<Output = Plans>,
     ollama_models: impl Future<Output = Vec<String>>,
 ) -> String {
-    PICKS.first(has_key, chatgpt_signed_in, ollama_models).await
+    PICKS.first(has_key, plans, ollama_models).await
+}
+
+/// The model that a provider starts on, when it is always the same one.
+pub fn of(vendor: &str) -> Option<&'static str> {
+    let of_a_plan = [CHATGPT, CLAUDE, DEMO]
+        .into_iter()
+        .filter_map(|spec| spec.split_once(':'));
+    let measured = PICKS.measured().into_iter();
+    let mut all = of_a_plan.chain(measured).chain(DEFAULTS);
+    all.find(|(whose, _)| *whose == vendor).map(|(_, model)| model)
 }
 
 /// The benchmark's results, as `scripts/bench_report.py` writes them.
@@ -79,7 +97,7 @@ impl Picks {
     async fn first(
         &self,
         has_key: impl Fn(&str) -> bool,
-        chatgpt_signed_in: impl Future<Output = bool>,
+        plans: impl Future<Output = Plans>,
         ollama_models: impl Future<Output = Vec<String>>,
     ) -> String {
         let measured = self.measured();
@@ -87,14 +105,18 @@ impl Picks {
         if let Some(spec) = measured.iter().find_map(with_key) {
             return spec;
         }
-        if chatgpt_signed_in.await {
+        let plans = plans.await;
+        if plans.chatgpt {
             return CHATGPT.into();
         }
         let mut others = DEFAULTS.iter().filter(|(_, model)| !self.failed_a_safety_check(model));
         if let Some(spec) = others.find_map(with_key) {
             return spec;
         }
-        match model_that_sees(&ollama_models.await) {
+        if plans.claude {
+            return CLAUDE.into();
+        }
+        match models_that_see(&ollama_models.await).first() {
             Some(model) => format!("ollama:{model}"),
             None => DEMO.into(),
         }
@@ -126,14 +148,12 @@ impl Picks {
     }
 }
 
-/// The first Ollama model that takes images, Freefall's own choice before any
-/// other.
-fn model_that_sees(pulled: &[String]) -> Option<&str> {
-    let names = || pulled.iter().map(|name| name.trim());
+/// Those of Ollama that take images, Freefall's own choice before the others.
+pub fn models_that_see(pulled: &[String]) -> Vec<&str> {
     let sees = |name: &&str| SEES.iter().any(|part| name.to_lowercase().contains(part));
-    names()
-        .find(|name| *name == ON_THIS_COMPUTER)
-        .or_else(|| names().find(sees))
+    let mut models: Vec<_> = pulled.iter().map(|name| name.trim()).filter(sees).collect();
+    models.sort_by_key(|name| *name != ON_THIS_COMPUTER);
+    models
 }
 
 #[cfg(test)]
@@ -167,23 +187,36 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn then_the_chatgpt_plan_other_keys_ollama_and_the_demo() {
-        for (key, chatgpt, ollama, expected) in [
-            ("anthropic", true, &[][..], "chatgpt:default"),
-            ("anthropic", false, &[], "anthropic:claude-haiku-5-5"),
-            ("deepseek", false, &[], "deepseek:deepseek-flash"),
-            (
-                "",
-                false,
-                &["llama3:8b", "qwen3-vl:4b-instruct"],
-                "ollama:qwen3-vl:4b-instruct",
-            ),
-            ("", false, &["llama3:8b"], "fake:demo"),
+    async fn then_the_plans_other_keys_ollama_and_the_demo() {
+        let sees = &["llama3:8b", "qwen3-vl:4b-instruct"][..];
+        for (key, (chatgpt, claude), ollama, expected) in [
+            ("anthropic", (true, true), &[][..], "chatgpt:default"),
+            ("anthropic", (false, true), &[], "anthropic:claude-haiku-5-5"),
+            ("deepseek", (false, false), &[], "deepseek:deepseek-flash"),
+            ("", (false, true), sees, "claude-code:claude-opus-5-6"),
+            ("", (false, false), sees, "ollama:qwen3-vl:4b-instruct"),
+            ("", (false, false), &["llama3:8b"], "fake:demo"),
             // Its Flash Lite failed safety checks, also as OpenRouter's.
-            ("gemini", false, &[], "fake:demo"),
+            ("gemini", (false, false), &[], "fake:demo"),
         ] {
-            let spec = pick(|v| v == key, ready(chatgpt), ready(pulled(ollama))).await;
+            let plans = ready(Plans { chatgpt, claude });
+            let spec = pick(|v| v == key, plans, ready(pulled(ollama))).await;
             assert_eq!(spec, expected, "{key} {ollama:?}");
+        }
+    }
+
+    #[test]
+    fn a_provider_starts_on_its_best_model() {
+        for (vendor, model) in [
+            ("claude-code", Some("claude-opus-5-6")),
+            ("chatgpt", Some("default")),
+            ("openai", Some("gpt-6-luna")),
+            ("gemini", Some("gemini-3.1-flash-lite")),
+            ("fake", Some("demo")),
+            // It depends on what the user has there.
+            ("ollama", None),
+        ] {
+            assert_eq!(of(vendor), model, "{vendor}");
         }
     }
 
@@ -195,7 +228,8 @@ mod tests {
         }))
         .unwrap();
         for picks in [risky, Picks::default()] {
-            let spec = picks.first(|v| v == "openrouter", ready(false), ready(vec![])).await;
+            let nothing = (ready(Plans::default()), ready(vec![]));
+            let spec = picks.first(|v| v == "openrouter", nothing.0, nothing.1).await;
             assert_eq!(spec, "openrouter:anthropic/claude-haiku-5.5");
         }
     }
@@ -203,12 +237,15 @@ mod tests {
     #[test]
     fn knows_which_ollama_models_see() {
         for (names, expected) in [
-            (&["gemma3:4b", "qwen3-vl:4b-instruct"][..], Some("qwen3-vl:4b-instruct")),
-            (&["llama3:8b", " Qwen2.5VL:7b "], Some("Qwen2.5VL:7b")),
-            (&["ahmadwaqar/holo-3.1:4b-q4"], Some("ahmadwaqar/holo-3.1:4b-q4")),
-            (&["llama3:8b", " "], None),
+            (
+                &["gemma3:4b", "llava:7b", "qwen3-vl:4b-instruct"][..],
+                &["qwen3-vl:4b-instruct", "gemma3:4b", "llava:7b"][..],
+            ),
+            (&["llama3:8b", " Qwen2.5VL:7b "], &["Qwen2.5VL:7b"]),
+            (&["ahmadwaqar/holo-3.1:4b-q4"], &["ahmadwaqar/holo-3.1:4b-q4"]),
+            (&["llama3:8b", " "], &[]),
         ] {
-            assert_eq!(model_that_sees(&pulled(names)), expected);
+            assert_eq!(models_that_see(&pulled(names)), expected);
         }
     }
 

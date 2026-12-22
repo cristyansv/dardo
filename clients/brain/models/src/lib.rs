@@ -12,12 +12,14 @@ mod fake;
 pub mod first_model;
 mod gemini;
 mod json;
+pub mod key_check;
 mod make;
 mod openai_compatible;
 mod openai_responses;
 mod openrouter;
 mod program;
 mod prompt;
+pub mod servers;
 #[cfg(test)]
 mod testing;
 

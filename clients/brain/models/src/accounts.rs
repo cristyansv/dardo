@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use crate::claude_process::{self, ClaudeCode};
 use crate::codex;
+use crate::first_model::Plans;
 use crate::json::json_in;
 use crate::program::{Program, Programs};
 
@@ -32,6 +33,15 @@ pub struct Plan {
     pub state: String,
     /// What they have to do first. `None`: it works.
     pub fix: Option<String>,
+}
+
+impl Report {
+    pub fn plans(&self) -> Plans {
+        Plans {
+            chatgpt: self.chatgpt.fix.is_none(),
+            claude: self.claude.fix.is_none(),
+        }
+    }
 }
 
 /// Asks all of them at once.

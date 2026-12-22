@@ -156,6 +156,8 @@ mod tests {
     const fn model(spec: &'static str, files: &'static [ModelFile]) -> SpeechModel {
         SpeechModel {
             spec,
+            title: "a model",
+            about: "for a test",
             languages: &[],
             family: Family::Cohere,
             folder: "",

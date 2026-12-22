@@ -22,6 +22,9 @@ pub(crate) enum Family {
 pub struct SpeechModel {
     /// What the settings name.
     pub spec: &'static str,
+    pub title: &'static str,
+    /// What it is good at, for whoever has to pick one.
+    pub about: &'static str,
     /// Must be told the language, one of these. Empty: it hears which it is.
     pub languages: &'static [&'static str],
     pub(crate) family: Family,
@@ -40,7 +43,7 @@ pub(crate) struct ModelFile {
 }
 
 impl SpeechModel {
-    pub(crate) fn bytes(&self) -> u64 {
+    pub fn bytes(&self) -> u64 {
         self.files.iter().map(|f| f.bytes).sum()
     }
 }
@@ -53,6 +56,8 @@ const fn file(name: &'static str, bytes: u64, sha256: &'static str) -> ModelFile
 pub static MODELS: &[SpeechModel] = &[
     SpeechModel {
         spec: "cohere:transcribe-2-nano",
+        title: "Cohere Transcribe Nano",
+        about: "Understands best. 14 languages, and it has to know which.",
         languages: &["es", "en", "fr", "de", "it", "pt", "nl", "pl", "el", "ar", "ja", "ko", "zh", "vi"],
         family: Family::Cohere,
         folder: "cohere-transcribe-2.0-nano-onnx",
@@ -73,6 +78,8 @@ pub static MODELS: &[SpeechModel] = &[
     // Parakeet v3, trained further by Moondream for the same graphs.
     SpeechModel {
         spec: "parakeet:ultra",
+        title: "Parakeet Ultra",
+        about: "The quickest. Hears which of 25 European languages it is.",
         languages: &[],
         family: Family::Parakeet { graphs: "int8" },
         folder: "parakeet-tdt-0.6b-v3-ultra-int8",
@@ -87,6 +94,8 @@ pub static MODELS: &[SpeechModel] = &[
     },
     SpeechModel {
         spec: "parakeet:v3",
+        title: "Parakeet v3",
+        about: "What Ultra was made from. As quick, and wrong a little more often.",
         languages: &[],
         family: Family::Parakeet { graphs: "" },
         folder: "parakeet-tdt-0.6b-v3-int8",
