@@ -1,4 +1,4 @@
-//! Freefall for the Mac: the app, and with arguments the command line.
+//! Dardo for the Mac: the app, and with arguments the command line.
 #![cfg(target_os = "macos")]
 
 mod app;
@@ -15,6 +15,6 @@ mod together;
 fn main() {
     match std::env::args_os().len() {
         0 | 1 => app::run(),
-        _ => freefall::main(),
+        _ => dardo::main(),
     }
 }

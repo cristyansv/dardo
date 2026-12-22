@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-  Build the installer of Freefall for Windows x64.
+  Build the installer of Dardo for Windows x64.
 
 .DESCRIPTION
   1. cargo builds the program, with the C runtime linked in and no path of
      this machine in it. Both are checked.
-  2. WiX Toolset 5 (pinned) builds out\Freefall-<version>-x64.msi.
+  2. WiX Toolset 5 (pinned) builds out\Dardo-<version>-x64.msi.
 
   It builds a file. It does not sign, upload or publish anything.
 
@@ -24,7 +24,7 @@ $Here = $PSScriptRoot
 $Root = (Resolve-Path -LiteralPath (Join-Path $Here "..\..")).Path
 $Out = Join-Path $Here "out"
 $Stage = Join-Path $Out "stage"
-$Exe = Join-Path $Stage "bin\freefall.exe"
+$Exe = Join-Path $Stage "bin\dardo.exe"
 
 if (Test-Path -LiteralPath $Stage) { Remove-Item -LiteralPath $Stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Exe) | Out-Null
@@ -36,13 +36,13 @@ Write-Host "1/2 the program"
 $CargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME ".cargo" }
 $PreviousRustFlags = $env:RUSTFLAGS
 try {
-  $env:RUSTFLAGS = "-C target-feature=+crt-static --remap-path-prefix=$Root=freefall --remap-path-prefix=$CargoHome=cargo"
-  cargo build --locked --release --manifest-path (Join-Path $Root "Cargo.toml") -p freefall-windows --bin freefall-windows
+  $env:RUSTFLAGS = "-C target-feature=+crt-static --remap-path-prefix=$Root=dardo --remap-path-prefix=$CargoHome=cargo"
+  cargo build --locked --release --manifest-path (Join-Path $Root "Cargo.toml") -p dardo-windows --bin dardo-windows
   if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
 } finally {
   $env:RUSTFLAGS = $PreviousRustFlags
 }
-Copy-Item -LiteralPath (Join-Path $Root "target\release\freefall-windows.exe") -Destination $Exe
+Copy-Item -LiteralPath (Join-Path $Root "target\release\dardo-windows.exe") -Destination $Exe
 
 # A program names the DLLs it imports. A machine that builds has the runtime,
 # so to start the program here would not tell.
@@ -70,7 +70,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $Tools "wix.exe"))) {
   if ($LASTEXITCODE -ne 0) { throw "cannot install WiX $WixVersion" }
 }
 $Wix = Join-Path $Tools "wix.exe"
-$Msi = Join-Path $Out "Freefall-$Version-x64.msi"
+$Msi = Join-Path $Out "Dardo-$Version-x64.msi"
 # WiX reads .wix\extensions in the current folder: from out\ it uses no
 # extension of this machine.
 $Pages = "WixToolset.UI.wixext/$WixVersion"
@@ -78,7 +78,7 @@ Push-Location -LiteralPath $Out
 try {
   & $Wix extension add $Pages
   if ($LASTEXITCODE -ne 0) { throw "cannot add $Pages" }
-  & $Wix build (Join-Path $Here "Freefall.wxs") -arch x64 -ext $Pages `
+  & $Wix build (Join-Path $Here "Dardo.wxs") -arch x64 -ext $Pages `
     -d "Version=$Version" -d "StageDir=$Stage" -d "LicenseRtf=$LicenseRtf" -o $Msi
   if ($LASTEXITCODE -ne 0) { throw "wix build failed" }
 } finally {

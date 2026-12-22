@@ -19,7 +19,7 @@ thread_local! {
 }
 
 const SYSTEM: System = System {
-    name: "freefall-test",
+    name: "dardo-test",
     platform: Platform::Windows,
     how_to_stop: "Esc twice stops it.",
     open,
@@ -80,7 +80,7 @@ fn it_does_what_the_user_asks_for_and_ends() {
     assert_eq!(
         told,
         [
-            "While it works, Freefall looks at your whole screen. Nothing leaves this computer.",
+            "While it works, Dardo looks at your whole screen. Nothing leaves this computer.",
             "Esc twice stops it.",
             "This is a dry run: it tells what it would do, and does not click or type.",
             "On it",
@@ -117,7 +117,7 @@ fn a_made_up_screen_needs_no_yes_and_no_system() {
         Ok(())
     );
     assert!(user.asked.is_empty() && screen(|_| ()).is_none());
-    assert!(!computer.home.path().join(".freefall/client-consent.json").exists());
+    assert!(!computer.home.path().join(".dardo/client-consent.json").exists());
 }
 
 #[test]

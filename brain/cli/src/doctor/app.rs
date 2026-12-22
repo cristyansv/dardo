@@ -1,4 +1,4 @@
-//! What Freefall.app wrote down about itself.
+//! What Dardo.app wrote down about itself.
 //!
 //! macOS gives a terminal permissions of its own. After an install by somebody
 //! else, such as an AI agent, they are often on the terminal while the app has
@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use freefall_data::{AppCheck, Lack};
+use dardo_data::{AppCheck, Lack};
 
 #[derive(Debug)]
 pub struct App {
@@ -22,7 +22,7 @@ impl App {
     pub fn look(home: &Path) -> App {
         let folders = [PathBuf::from("/Applications"), home.join("Applications")];
         App {
-            place: installed(&folders.map(|folder| folder.join("Freefall.app"))),
+            place: installed(&folders.map(|folder| folder.join("Dardo.app"))),
             check: AppCheck::load(home),
         }
     }
@@ -39,13 +39,13 @@ impl App {
     pub fn lines(&self) -> Vec<String> {
         let Some((check, age)) = &self.check else {
             return vec![match &self.place {
-                Some(app) => format!("Freefall.app at {}: no check recorded yet.", app.display()),
-                None => "Freefall.app: not found in /Applications or ~/Applications.".into(),
+                Some(app) => format!("Dardo.app at {}: no check recorded yet.", app.display()),
+                None => "Dardo.app: not found in /Applications or ~/Applications.".into(),
             }];
         };
         let row = |what, state: &str| format!("  {what:<17} {state}");
         let title = format!(
-            "Freefall.app's own permissions (recorded by the app {}, {}):",
+            "Dardo.app's own permissions (recorded by the app {}, {}):",
             ago(*age),
             check.app.display()
         );
@@ -64,18 +64,18 @@ impl App {
 
     pub fn fixes(&self) -> Vec<String> {
         let Some((check, _)) = &self.check else {
-            let open = "Open Freefall.app once (open -a Freefall) so it records its own permissions, then run freefall \
+            let open = "Open Dardo.app once (open -a Dardo) so it records its own permissions, then run dardo \
                         doctor again.";
             return self.place.iter().map(|_| open.into()).collect();
         };
         let lacks = check.lacks.iter().map(|lack| lack.fix().to_owned());
         let shortcut = check.shortcut_problem.iter().map(|problem| {
-            format!("Freefall.app's talk shortcut does not work: {problem} Pick another in Freefall > Settings.")
+            format!("Dardo.app's talk shortcut does not work: {problem} Pick another in Dardo > Settings.")
         });
         let key = check.missing_key.iter().map(|key| {
             let model = &check.model;
             format!(
-                "Freefall.app uses {model}, which needs {key}, and none is saved in the app. Paste it in Freefall > \
+                "Dardo.app uses {model}, which needs {key}, and none is saved in the app. Paste it in Dardo > \
                  Settings > Models, or pick another model there."
             )
         });
@@ -105,7 +105,7 @@ pub mod testing {
     /// The app, which wrote this 3 minutes ago.
     pub fn app(change: impl FnOnce(&mut AppCheck)) -> App {
         let mut check = AppCheck {
-            app: "/Applications/Freefall.app".into(),
+            app: "/Applications/Dardo.app".into(),
             lacks: [].into(),
             shortcut_problem: None,
             model: "openai:gpt-6-luna".into(),
@@ -132,7 +132,7 @@ mod tests {
         assert_eq!(
             app.lines(),
             [
-                "Freefall.app's own permissions (recorded by the app 3 min ago, /Applications/Freefall.app):",
+                "Dardo.app's own permissions (recorded by the app 3 min ago, /Applications/Dardo.app):",
                 "  Screen Recording  ok",
                 "  Accessibility     ok",
                 "  Microphone        ok",
@@ -165,10 +165,10 @@ mod tests {
             [
                 Lack::Screen.fix(),
                 Lack::Microphone.fix(),
-                "Freefall.app's talk shortcut does not work: ⌥Space is already used by another app. Pick another in \
-                 Freefall > Settings.",
-                "Freefall.app uses openai:gpt-6-luna, which needs OPENAI_API_KEY, and none is saved in the app. Paste \
-                 it in Freefall > Settings > Models, or pick another model there.",
+                "Dardo.app's talk shortcut does not work: ⌥Space is already used by another app. Pick another in \
+                 Dardo > Settings.",
+                "Dardo.app uses openai:gpt-6-luna, which needs OPENAI_API_KEY, and none is saved in the app. Paste \
+                 it in Dardo > Settings > Models, or pick another model there.",
             ]
         );
     }
@@ -176,7 +176,7 @@ mod tests {
     #[test]
     fn an_app_that_never_looked_at_itself_has_to_be_opened_once() {
         let home = tempfile::tempdir().unwrap();
-        let place = home.path().join("Applications/Freefall.app");
+        let place = home.path().join("Applications/Dardo.app");
         let places = [home.path().join("nowhere"), place.clone()];
         assert_eq!(installed(&places), None);
         fs::create_dir_all(&place).unwrap();
@@ -188,12 +188,12 @@ mod tests {
         };
         assert_eq!(
             app.lines(),
-            [format!("Freefall.app at {}: no check recorded yet.", place.display())]
+            [format!("Dardo.app at {}: no check recorded yet.", place.display())]
         );
         assert_eq!(
             app.fixes(),
             [
-                "Open Freefall.app once (open -a Freefall) so it records its own permissions, then run freefall doctor \
+                "Open Dardo.app once (open -a Dardo) so it records its own permissions, then run dardo doctor \
               again."
             ]
         );
@@ -203,7 +203,7 @@ mod tests {
         };
         assert_eq!(
             nowhere.lines(),
-            ["Freefall.app: not found in /Applications or ~/Applications."]
+            ["Dardo.app: not found in /Applications or ~/Applications."]
         );
         assert_eq!(nowhere.fixes(), [""; 0]);
         assert!(!nowhere.is_here());

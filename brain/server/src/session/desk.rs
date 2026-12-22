@@ -2,25 +2,24 @@
 
 use std::rc::Rc;
 
-use freefall_kernel::Model;
-use freefall_kernel::redact::redact;
-use freefall_lines::{Element, Point};
-use freefall_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, Order, Ordered};
-use freefall_planner::Ended;
-use freefall_protocol::brain::{InkDraw, InkShape, LiveActivity, LiveTranscript, Speaker};
-use freefall_protocol::{Origin, Say, ev};
-use freefall_text::text::{len, squash, suffix};
+use dardo_instant::Last;
+use dardo_kernel::Model;
+use dardo_kernel::redact::redact;
+use dardo_lines::{Element, Point};
+use dardo_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, Order, Ordered};
+use dardo_planner::Ended;
+use dardo_protocol::brain::{InkDraw, InkShape, LiveActivity, LiveTranscript, Speaker};
+use dardo_protocol::{Origin, Say, ev};
+use dardo_text::text::squash;
 use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
 
+use super::asked::{Asked, Cause, end};
 use super::floor::Turn;
 use super::instant::Instant;
 use super::planning::{How, Planning, Wanted};
 use super::refusal::BUSY;
 use super::workplace::Workplace;
-
-/// Of what the user said, in characters. They see the end of it.
-pub const MAX_WORDS: usize = 400;
 
 /// The model reads about this many tasks.
 const TASKS: usize = 8;
@@ -31,6 +30,7 @@ pub struct LiveDesk {
     /// Of the task that it is for. Without one, each reply that acts takes the
     /// turn.
     pub turn: Option<Rc<Turn>>,
+    pub asked: Rc<Asked>,
 }
 
 impl LiveDesk {
@@ -60,7 +60,14 @@ impl Desk for LiveDesk {
                 };
                 wire.tell(ev::LIVE_ACTIVITY, &activity);
             }
-            News::Heard { words, complete } => wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::User, &words, complete)),
+            News::Heard {
+                words,
+                complete,
+                goes_on,
+            } => {
+                self.asked.hear(&words, complete, goes_on);
+                wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::User, &words, complete));
+            }
             News::Answers { words, complete } => {
                 wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::Agent, &words, complete));
             }
@@ -74,9 +81,22 @@ impl Desk for LiveDesk {
                 wire.tell(ev::LIVE_ACTIVITY, &activity);
             }
             News::Problem(why) => crate::log(&format!("Live: {}", squash(&redact(&why)))),
-            News::Says(text) => wire.tell(ev::SAY, &Say { text }),
+            News::Says(text) => {
+                wire.tell(ev::SAY, &Say { text });
+                self.place.client.did(Last::said(self.place.clock.now()));
+            }
             News::Found(at) => wire.tell(ev::INK_DRAW, &circle(at)),
         }
+    }
+
+    fn begins(&self) {
+        // Nothing cut it off: it has nothing left to do.
+        let activity = LiveActivity {
+            who: Speaker::Agent,
+            active: false,
+            interrupted: None,
+        };
+        self.place.client.wire.tell(ev::LIVE_ACTIVITY, &activity);
     }
 
     fn elements(&self) -> LocalBoxFuture<'_, Option<Vec<Element>>> {
@@ -95,16 +115,13 @@ impl Desk for LiveDesk {
             let Some(turn) = place.floor.take() else {
                 return Ordered::Failed(BUSY.into());
             };
-            let line = match order.line(&place).await {
-                Ok(line) => line,
+            let lines = match order.lines(&place).await {
+                Ok(Some(lines)) => lines,
+                Ok(None) => return Ordered::Unknown(order.has_no_place()),
                 Err(why) => return Ordered::Failed(why),
             };
-            let ended = place.act(Rc::new(turn), vec![line]).await;
-            let ended = ended.map_err(|refusal| refusal.to_string());
-            if order.missed(&ended) {
-                return Ordered::Unknown;
-            }
-            order.result(ended).map_or_else(Ordered::Failed, Ordered::Done)
+            let ended = place.act(Rc::new(turn), Cause::this_line(), lines).await;
+            order.came(ended.map_err(|refusal| refusal.to_string()))
         });
         Some(Order { is_harmless, run })
     }
@@ -114,8 +131,8 @@ impl Desk for LiveDesk {
             Some(turn) => turn.clone(),
             None => Rc::new(self.place.floor.take()?),
         };
-        let place = self.place.clone();
-        Some(Box::new(LiveTurn { place, turn }))
+        let (place, asked) = (self.place.clone(), self.asked.clone());
+        Some(Box::new(LiveTurn { place, turn, asked }))
     }
 
     fn delegate(&self, job: &str) -> Result<Delegated, String> {
@@ -123,8 +140,12 @@ impl Desk for LiveDesk {
             is_long: true,
             ..How::default()
         };
-        let wanted = Wanted::new(job, Origin::Model);
-        let started = self.planning.start(Wanted { how, ..wanted });
+        let wanted = Wanted {
+            how,
+            asked: Some(self.asked.cause().asked),
+            ..Wanted::new(job, Origin::Model)
+        };
+        let started = self.planning.start(wanted);
         let started = started.map_err(|refusal| refusal.to_string())?;
         let mut working = Working {
             place: self.place.clone(),
@@ -153,12 +174,22 @@ impl Desk for LiveDesk {
     fn stop(&self) -> LocalBoxFuture<'_, ()> {
         Box::pin(self.place.halt("the user said stop"))
     }
+
+    fn is_asking(&self) -> bool {
+        self.place.client.is_asking()
+    }
+
+    fn agree(&self, words: &str) {
+        let client = &self.place.client;
+        client.wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::User, words, true));
+        client.agree();
+    }
 }
 
 fn said(role: Speaker, words: &str, complete: bool) -> LiveTranscript {
     LiveTranscript {
         role,
-        text: suffix(words, len(words).saturating_sub(MAX_WORDS)).into(),
+        text: end(words).into(),
         is_final: Some(complete),
     }
 }
@@ -195,11 +226,12 @@ impl Drop for Working {
 struct LiveTurn {
     place: Rc<Workplace>,
     turn: Rc<Turn>,
+    asked: Rc<Asked>,
 }
 
 impl ActingTurn for LiveTurn {
     fn act<'a>(&'a self, line: &'a str) -> LocalBoxFuture<'a, Result<Ended, String>> {
-        let ended = self.place.act(self.turn.clone(), vec![line.into()]);
+        let ended = self.place.act(self.turn.clone(), self.asked.cause(), vec![line.into()]);
         Box::pin(async {
             let mut lines = ended.await.map_err(|refusal| refusal.to_string())?;
             lines.pop().ok_or("the line did not run".into())

@@ -3,13 +3,14 @@
 
 use std::collections::VecDeque;
 
-use freefall_eyes::{Row, Table};
-use freefall_protocol::ElementRef;
-use freefall_protocol::brain::AxElements;
-use freefall_system::Mapping;
+use dardo_eyes::{Row, Table};
+use dardo_protocol::ElementRef;
+use dardo_protocol::brain::AxElements;
+use dardo_system::Mapping;
 
-/// A line can still be about the one before the last.
-const KEPT: usize = 8;
+/// More than come while a model writes its lines: each is about the one that
+/// the model saw.
+const KEPT: usize = 32;
 
 #[derive(Default)]
 pub struct Tables {
@@ -74,9 +75,9 @@ fn looks_same(some: &[Row], others: &[Row]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use freefall_protocol::brain::AxElement;
-    use freefall_system::testing::FakeElement;
-    use freefall_system::{Facts, Handle, Rect};
+    use dardo_protocol::brain::AxElement;
+    use dardo_system::testing::FakeElement;
+    use dardo_system::{Facts, Handle, Rect};
 
     use super::*;
 

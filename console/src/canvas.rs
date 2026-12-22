@@ -1,7 +1,7 @@
 //! A picture of the screen while it is put together: black, and on it what
 //! was captured of the parts a plan lets the brain see. Nothing else gets in.
 
-use freefall_picture::Picture;
+use dardo_picture::Picture;
 
 use crate::backend::Frame;
 use crate::plan::Mapping;

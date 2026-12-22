@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
 /// The program in a home of its own, with no settings and no keys.
-fn freefall(home: &TempDir, args: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_freefall"));
+fn dardo(home: &TempDir, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_dardo"));
     command
         .args(args)
         .env_clear()
@@ -25,7 +25,7 @@ fn freefall(home: &TempDir, args: &[&str]) -> Command {
 
 fn ran(args: &[&str]) -> (i32, String, String) {
     let home = tempfile::tempdir().unwrap();
-    let Output { status, stdout, stderr } = freefall(&home, args).output().unwrap();
+    let Output { status, stdout, stderr } = dardo(&home, args).output().unwrap();
     let text = |bytes| String::from_utf8(bytes).unwrap();
     (status.code().unwrap(), text(stdout), text(stderr))
 }
@@ -55,14 +55,11 @@ fn ended(brain: &mut Child) -> Option<i32> {
 
 #[test]
 fn a_mistake_in_the_command_is_not_a_failure_of_the_program() {
-    assert_eq!(
-        ran(&["--version"]).1,
-        format!("freefall {}\n", env!("CARGO_PKG_VERSION"))
-    );
+    assert_eq!(ran(&["--version"]).1, format!("dardo {}\n", env!("CARGO_PKG_VERSION")));
     let (code, _, why) = ran(&["serve", "--pointer", "x"]);
     assert_eq!(
         (code, &why[..]),
-        (2, "error: there is no option --pointer: see freefall --help\n")
+        (2, "error: there is no option --pointer: see dardo --help\n")
     );
     let (code, _, why) = ran(&["serve", "--port", "0", "--stt-language", "klingon"]);
     assert_eq!(code, 2);
@@ -93,10 +90,7 @@ fn a_taken_port_is_said() {
 #[test]
 fn a_brain_goes_on_until_it_is_told_to_end() {
     let home = tempfile::tempdir().unwrap();
-    let (mut brain, said) = started(&mut freefall(
-        &home,
-        &["serve", "--port", "0", "--provider", "openai:m"],
-    ));
+    let (mut brain, said) = started(&mut dardo(&home, &["serve", "--port", "0", "--provider", "openai:m"]));
     assert!(said.contains("(provider=openai:m decider=local)"), "{said}");
     std::thread::sleep(Duration::from_millis(50));
     assert!(brain.try_wait().unwrap().is_none());
@@ -106,14 +100,14 @@ fn a_brain_goes_on_until_it_is_told_to_end() {
     let mut why = String::new();
     brain.stderr.take().unwrap().read_to_string(&mut why).unwrap();
     assert_eq!(why, "");
-    let left = home.path().join(".freefall").read_dir().unwrap();
+    let left = home.path().join(".dardo").read_dir().unwrap();
     assert_eq!(left.count(), 0, "nothing says that a brain is there");
 }
 
 #[test]
 fn another_agent_gets_its_answers_over_stdio() {
     let home = tempfile::tempdir().unwrap();
-    let mut mcp = freefall(&home, &["mcp"]).stdin(Stdio::piped()).spawn().unwrap();
+    let mut mcp = dardo(&home, &["mcp"]).stdin(Stdio::piped()).spawn().unwrap();
     let mut input = mcp.stdin.take().unwrap();
     writeln!(input, r#"{{"jsonrpc": "2.0", "id": 1, "method": "ping"}}"#).unwrap();
     let mut answer = String::new();

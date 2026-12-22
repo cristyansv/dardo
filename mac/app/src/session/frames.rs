@@ -2,13 +2,14 @@
 
 use std::collections::VecDeque;
 
-use freefall_eyes::Shot;
-use freefall_kernel::SessionClock;
-use freefall_protocol::brain::FrameMeta;
-use freefall_system::Mapping;
+use dardo_eyes::Shot;
+use dardo_kernel::SessionClock;
+use dardo_protocol::brain::FrameMeta;
+use dardo_system::Mapping;
 
-/// The brain keeps fewer.
-const KEPT: usize = 64;
+/// More than come while a model writes its lines, 30 a second at most. The
+/// brain keeps fewer.
+const KEPT: usize = 512;
 
 #[derive(Default)]
 pub struct Frames(VecDeque<(u32, Mapping)>);
@@ -45,7 +46,7 @@ impl Frames {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use freefall_system::Rect;
+    use dardo_system::Rect;
 
     use super::*;
 
@@ -68,11 +69,12 @@ mod tests {
     fn a_line_finds_the_picture_it_was_written_for() {
         let (mut frames, clock) = (Frames::default(), SessionClock::start());
         assert_eq!(frames.mapping(Some(1)), None);
-        let numbers: Vec<_> = (1..=100).map(|width| frames.add(&shot(width), clock).0).collect();
-        assert_eq!(numbers, (1..=100).collect::<Vec<_>>());
+        let last = KEPT as u32 + 36;
+        let numbers: Vec<_> = (1..=last).map(|width| frames.add(&shot(width), clock).0).collect();
+        assert_eq!(numbers, (1..=last).collect::<Vec<_>>());
         let width = |number| frames.mapping(number).unwrap().width;
         assert_eq!((width(Some(99)), width(Some(37))), (99, 37));
-        assert_eq!((width(Some(36)), width(None)), (100, 100), "too old, and none");
+        assert_eq!((width(Some(36)), width(None)), (last, last), "too old, and none");
     }
 
     #[tokio::test]

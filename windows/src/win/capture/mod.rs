@@ -13,10 +13,10 @@ mod stream;
 
 use std::collections::HashMap;
 
-use freefall_console::backend::{Capture, Frame};
-use freefall_console::canvas::Canvas;
-use freefall_console::privacy::{CapturePlan, TargetBinding, WindowInfo};
-use freefall_picture::Picture;
+use dardo_console::backend::{Capture, Frame};
+use dardo_console::canvas::Canvas;
+use dardo_console::privacy::{CapturePlan, TargetBinding, WindowInfo};
+use dardo_picture::Picture;
 use windows::Graphics::Capture::{GraphicsCaptureItem, GraphicsCaptureSession};
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::GetCurrentProcessId;

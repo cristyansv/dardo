@@ -1,6 +1,6 @@
 //! When what the user does with the mouse or the keyboard means: stop.
 
-use freefall_system::Point;
+use dardo_system::Point;
 use serde::{Deserialize, Serialize};
 
 /// What the user did.

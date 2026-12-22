@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use freefall_system::{Display, Mapping, Rect, Window};
+use dardo_system::{Display, Mapping, Rect, Window};
 
 /// Points left around the windows of an app.
 const MARGIN: f64 = 8.0;
@@ -22,7 +22,7 @@ pub(crate) struct View {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Subject {
-    /// All there is but Freefall's own windows, except these of them.
+    /// All there is but Dardo's own windows, except these of them.
     Screen { but_show: BTreeSet<u32> },
     /// The windows of that process, and nothing else.
     App(i32),

@@ -1,9 +1,9 @@
 use std::time::Duration;
 
-use freefall_kernel::ModelError;
-use freefall_kernel::decider::{NOT_SHOWN, NOTHING_TO_SEE, SHOWN};
-use freefall_kernel::testing::{Reply as Script, ScriptedDecider, ScriptedModel};
-use freefall_protocol::Mode;
+use dardo_kernel::ModelError;
+use dardo_kernel::decider::{NOT_SHOWN, NOTHING_TO_SEE, SHOWN};
+use dardo_kernel::testing::{Reply as Script, ScriptedDecider, ScriptedModel};
+use dardo_protocol::Mode;
 use tokio::task::LocalSet;
 use tokio::time::sleep;
 

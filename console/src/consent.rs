@@ -3,8 +3,8 @@
 
 use std::path::PathBuf;
 
-use freefall_kernel::config::Env;
-use freefall_kernel::private;
+use dardo_kernel::config::Env;
+use dardo_kernel::private;
 use serde::{Deserialize, Serialize};
 
 use crate::terminal::Terminal;
@@ -26,8 +26,8 @@ impl Sharing {
     pub fn sentence(&self) -> String {
         let what = &self.what;
         match and(&self.whom) {
-            Some(whom) => format!("While it works, Freefall sends {what} and what you ask for to {whom}."),
-            None => format!("While it works, Freefall looks at {what}. Nothing leaves this computer."),
+            Some(whom) => format!("While it works, Dardo sends {what} and what you ask for to {whom}."),
+            None => format!("While it works, Dardo looks at {what}. Nothing leaves this computer."),
         }
     }
 
@@ -58,7 +58,7 @@ impl Sharing {
 }
 
 fn file(env: &Env) -> PathBuf {
-    env.home().join(".freefall").join("client-consent.json")
+    env.home().join(".dardo").join("client-consent.json")
 }
 
 /// `None`: the user never agreed, or nobody can tell to what.
@@ -101,7 +101,7 @@ mod tests {
     fn it_says_who_sees_what() {
         assert_eq!(
             sharing(&["Anthropic", "OpenAI", "Google"]).sentence(),
-            "While it works, Freefall sends your screen and what you ask for to Anthropic, OpenAI and Google."
+            "While it works, Dardo sends your screen and what you ask for to Anthropic, OpenAI and Google."
         );
         assert!(
             sharing(&[])

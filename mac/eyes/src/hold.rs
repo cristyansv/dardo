@@ -1,9 +1,9 @@
 //! Why no picture leaves the Mac, in the words of the brain and of the user.
 
-/// Freefall cannot rule out that a password would be in the picture.
+/// Dardo cannot rule out that a password would be in the picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Hold {
-    /// Nobody lets Freefall use accessibility, so it sees no password field.
+    /// Nobody lets Dardo use accessibility, so it sees no password field.
     NoAccess,
     /// An app did not say what has the keys.
     FocusUnknown,
@@ -36,17 +36,15 @@ impl Hold {
     pub fn advice(self) -> &'static str {
         match self {
             Hold::NoAccess => "Allow Accessibility to share the screen",
-            Hold::FocusUnknown => {
-                "Freefall can't check the focused field for a password. Click into the app to continue."
-            }
+            Hold::FocusUnknown => "Dardo can't check the focused field for a password. Click into the app to continue.",
             Hold::NoBounds => "Screen paused: a password field is focused",
-            Hold::PageUnknown => "Freefall can't check this page for password fields. Click into the page to continue.",
+            Hold::PageUnknown => "Dardo can't check this page for password fields. Click into the page to continue.",
             Hold::PageTooLarge => {
                 "This page is too large to check for password fields. Click into a field to continue."
             }
-            Hold::PageHidden => "Freefall can't see this page's content, so it can't check it for password fields.",
+            Hold::PageHidden => "Dardo can't see this page's content, so it can't check it for password fields.",
             Hold::CannotFollow => {
-                "Freefall could not follow the app to another place and tries again. Reconnect if it stays blank."
+                "Dardo could not follow the app to another place and tries again. Reconnect if it stays blank."
             }
         }
     }

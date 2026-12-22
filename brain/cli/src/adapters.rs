@@ -4,13 +4,13 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use freefall_data::{Notes, RunLog};
-use freefall_http::Http;
-use freefall_kernel::config::ConfigError;
-use freefall_kernel::{Config, Conversation, Model, Recognizer, split_spec};
-use freefall_planner::{AppNotes, Journal};
-use freefall_server::{Call, Judge, LiveParts, Services};
-use freefall_speech::push_to_talk;
+use dardo_data::{Notes, RunLog};
+use dardo_http::Http;
+use dardo_kernel::config::ConfigError;
+use dardo_kernel::{Config, Conversation, Model, Recognizer, split_spec};
+use dardo_planner::{AppNotes, Journal};
+use dardo_server::{Call, Judge, LiveParts, Services};
+use dardo_speech::push_to_talk;
 use futures_util::future::LocalBoxFuture;
 
 use crate::live;
@@ -36,7 +36,7 @@ impl Adapters {
     }
 
     fn model_for(&self, job: &str, spec: &str) -> Result<Rc<dyn Model>, ConfigError> {
-        let make = || freefall_models::make(spec, &self.config, &self.http);
+        let make = || dardo_models::make(spec, &self.config, &self.http);
         if split_spec(spec).0 != "claude-code" {
             return make();
         }
@@ -62,7 +62,7 @@ impl Services for Adapters {
     fn decider(&self, spec: &str) -> Judge {
         let config = &self.config;
         let model = |model: &str| self.model_for(spec, model);
-        let judge = freefall_decide::make(spec, config, &self.http, model).map_err(|e| e.to_string())?;
+        let judge = dardo_decide::make(spec, config, &self.http, model).map_err(|e| e.to_string())?;
         let has_key = config.missing_key(spec).is_none();
         let is_offline = matches!(&split_spec(spec).0[..], "local" | "heuristic" | "none");
         Ok(Some(judge).filter(|_| has_key && !is_offline))

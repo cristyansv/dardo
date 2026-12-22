@@ -2,13 +2,14 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use freefall_eyes::Hold;
-use freefall_hands::Takeover;
-use freefall_protocol::brain::{LiveTranscript, Speaker};
-use freefall_protocol::{ErrorEvent, NackScope, TaskUpdated};
-use freefall_stage::Touch;
+use dardo_eyes::Hold;
+use dardo_hands::Takeover;
+use dardo_protocol::brain::{LiveTranscript, Speaker};
+use dardo_protocol::{ErrorEvent, NackScope, TaskUpdated};
+use dardo_stage::Touch;
 use futures_util::stream::once;
 
+use super::live::Live;
 use super::{App, Errand, then};
 use crate::notice::Notice;
 use crate::open;
@@ -37,7 +38,7 @@ impl App {
             Told::Clock(report) => self.tasks.took(&report),
             Told::Says(text) => {
                 stage.say(&text, now());
-                if self.view.settings.speaks && !self.wants.live {
+                if self.view.settings.speaks && self.live == Live::Off {
                     self.read_aloud(&text);
                 }
                 self.answer(text);
@@ -57,6 +58,7 @@ impl App {
                 }
             }
             Told::Acts(at) => stage.fly(at, now()),
+            Told::Types(text) => stage.typing(&text, now()),
             Told::Shows(what) => self.show.draw(*what, only),
             Told::Looked(shape, area, lasts) => self.show.look(shape, area, lasts, only),
             Told::Sees(sees) => self.sees(sees),
@@ -193,21 +195,23 @@ impl App {
             Sees::Lost { why, .. } => {
                 self.look_at_permissions();
                 if self.blocked().is_none() {
-                    self.notify(&Notice::new("Freefall cannot see the screen", why));
+                    self.notify(&Notice::new("Dardo cannot see the screen", why));
                 }
             }
         }
     }
 
-    /// The next thing they want opens another session.
+    /// Another session opens after a pause, or for the next thing they want.
     async fn lost_brain(&mut self) {
         let why = self.leave().await;
         let why = why.map_or_else(String::new, |why| format!(" {why}"));
         let notice = Notice::new(
-            "Freefall stopped",
-            format!("Freefall stopped.{why} Ask again to go on."),
+            "Dardo stopped",
+            format!("Dardo stopped.{why} It starts again by itself."),
         );
-        self.give_up(&notice);
+        if self.brain_failed() == 1 {
+            self.give_up(&notice);
+        }
         self.broken = Some(Problem {
             notice,
             fix: Fix::Again,

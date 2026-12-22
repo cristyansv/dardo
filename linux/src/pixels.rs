@@ -1,6 +1,6 @@
 //! The pixels X11 and PipeWire hand over, as they are laid out there.
 
-use freefall_picture::Picture;
+use dardo_picture::Picture;
 
 /// How one pixel is laid out in the source image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

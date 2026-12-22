@@ -4,7 +4,7 @@
 use std::ffi::{c_ulong, c_void};
 use std::ptr;
 
-use freefall_app::Shortcut;
+use dardo_app::Shortcut;
 use objc2::MainThreadMarker;
 
 use crate::host::Told;
@@ -119,7 +119,7 @@ const fn code(letters: &[u8; 4]) -> u32 {
     u32::from_be_bytes(*letters)
 }
 
-/// Freefall's.
+/// Dardo's.
 const OURS: u32 = code(b"FFLL");
 const KEYBOARD: u32 = code(b"keyb");
 const PRESSED: u32 = 5;

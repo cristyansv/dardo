@@ -25,7 +25,7 @@ mod wish;
 mod words;
 
 pub use app::{first_view, run};
-pub use freefall_stage::Speed;
+pub use dardo_stage::Speed;
 pub use notice::Notice;
 pub use ports::{Brain, Brains, Guard, Mac, Places, Ports, Provider, Running, Secrets, Sound, SpeechModel};
 pub use settings::Settings;

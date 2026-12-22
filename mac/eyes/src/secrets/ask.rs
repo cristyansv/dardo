@@ -3,7 +3,7 @@
 
 use std::array;
 
-use freefall_system::{Answer, Attribute, Facts, Handle, Rect, Unanswered};
+use dardo_system::{Answer, Attribute, Facts, Handle, Rect, Unanswered};
 
 pub(super) const WEB_AREA: &str = "AXWebArea";
 

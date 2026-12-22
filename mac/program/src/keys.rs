@@ -1,7 +1,7 @@
 //! The keys the user saved, in their login keychain.
 
-use freefall_app::Secrets;
-use freefall_voice::Keychain;
+use dardo_app::Secrets;
+use dardo_voice::Keychain;
 
 pub struct Keys(pub Keychain);
 

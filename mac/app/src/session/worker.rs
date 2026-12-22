@@ -6,11 +6,11 @@ use std::convert::Infallible;
 use std::rc::Rc;
 use std::time::Instant;
 
-use freefall_hands::{Done, Hands, Refusal, Scope, Target, unchanged};
-use freefall_kernel::job::{off_thread, unless};
-use freefall_kernel::wire::Wire;
-use freefall_protocol::brain::{CommandResult, CommandResults};
-use freefall_protocol::{WireCommand, ev};
+use dardo_hands::{Action, Done, Hands, Order, Refusal, Scope, Target, unchanged};
+use dardo_kernel::job::{off_thread, unless};
+use dardo_kernel::wire::Wire;
+use dardo_protocol::brain::{CommandResult, CommandResults};
+use dardo_protocol::{WireCommand, ev};
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::{Notify, oneshot};
@@ -176,7 +176,16 @@ impl Worker {
                     mode: wanted.mode,
                     app: self.plan.only_app.as_ref().map(only),
                 };
-                return self.hands.run(order, scope).await;
+                let text = match &order {
+                    Order::Act(Action::Type(text)) if !self.screen.hides_typing() => Some(text.clone()),
+                    _ => None,
+                };
+                let done = self.hands.run(order, scope).await?;
+                // The text can bring its own Return, and a password field.
+                if let Some(text) = text.filter(|_| !self.screen.hides_typing()) {
+                    self.tell(Told::Types(text));
+                }
+                return Ok(done);
             }
         }
         Ok(Done { at, opened: None })

@@ -1,6 +1,6 @@
 //! The windows over the screen, on the main thread.
 
-mod answers;
+mod answer;
 mod button;
 mod call;
 mod card;
@@ -8,6 +8,7 @@ mod catcher;
 mod clock;
 mod companion;
 mod cover;
+mod glass;
 mod live;
 mod panel;
 mod voice_over;
@@ -17,17 +18,20 @@ mod windows;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-use freefall_system::{Mac, OwnWindows, spawn_on_main};
+use dardo_system::{Mac, OwnWindows, spawn_on_main};
 use objc2::MainThreadMarker;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::watch;
 
-#[cfg(any(test, feature = "testing"))]
 pub(crate) use card::Card;
 use live::{Ground, Live, on};
 use watching::{LookWatch, look};
 
+use crate::drawing::Drawing;
+use crate::paint::{self, Canvas};
 use crate::scene::Scene;
+use crate::shape::Shape;
+use crate::theme::Look;
 use crate::touch::Touch;
 
 /// Paints what the [`Stage`](crate::Stage) has to show, over the screen. All
@@ -40,7 +44,7 @@ pub struct Overlay {
 impl Overlay {
     /// `touches` hears what the user does there, and it is for
     /// [`Stage::touched`](crate::Stage::touched) first of all. `is_posting`:
-    /// whether Freefall itself presses something now, which is never an
+    /// whether Dardo itself presses something now, which is never an
     /// answer of the user.
     pub fn new(
         main: MainThreadMarker,
@@ -54,6 +58,7 @@ impl Overlay {
             look,
             is_unseen: false,
         };
+        warm(main);
         let live = Live::new(main, ground, scenes.clone(), own, touches, is_posting);
         let overlay = Overlay::of(main, live);
         overlay.live.turn();
@@ -70,6 +75,20 @@ impl Overlay {
     }
 }
 
+/// The system takes a while over the first of everything: letters, signs, and a
+/// text that scrolls. Nobody should wait for those, so they are made now, and
+/// not shown.
+pub(crate) fn warm(main: MainThreadMarker) {
+    let canvas = Canvas {
+        look: Look::default(),
+        scale: 2.0,
+        still_at: None,
+    };
+    paint::warm(canvas);
+    let answer = Drawing::plain(Shape::Answer(None), "One **line** of `code`");
+    Card::new(main, canvas, 0, &answer, Rc::new(|_| {}));
+}
+
 /// Paints each new scene.
 async fn follow(live: Weak<Live>, mut scenes: watch::Receiver<Scene>) {
     while scenes.changed().await.is_ok() {
@@ -84,7 +103,7 @@ impl Overlay {
     /// Its windows are never shown.
     pub fn unseen(
         main: MainThreadMarker,
-        desk: Arc<dyn freefall_system::Desk>,
+        desk: Arc<dyn dardo_system::Desk>,
         scenes: watch::Receiver<Scene>,
         own: OwnWindows,
         touches: UnboundedSender<Touch>,
@@ -92,7 +111,7 @@ impl Overlay {
     ) -> Overlay {
         let ground = Ground {
             desk,
-            look: |_| crate::theme::Look::default(),
+            look: |_| Look::default(),
             is_unseen: true,
         };
         Overlay::of(main, Live::new(main, ground, scenes, own, touches, is_posting))
@@ -103,7 +122,7 @@ impl Overlay {
         self.live.paint(now)
     }
 
-    /// The pointer moved, or Freefall itself moved it.
+    /// The pointer moved, or Dardo itself moved it.
     pub fn moved(&self, is_posted: bool) {
         self.live.is_posted.set(is_posted);
     }

@@ -1,8 +1,8 @@
 //! The language of the lines, by example.
 
-use freefall_lines::keys::KEYS;
-use freefall_lines::testing::{element, listed};
-use freefall_lines::{Area, Command, Element, Elements, Grammar, Hold, Scale, Verb, is_verb, verb_of};
+use dardo_lines::keys::KEYS;
+use dardo_lines::testing::{element, listed};
+use dardo_lines::{Area, Command, Element, Elements, Grammar, Hold, Scale, Verb, is_verb, verb_of};
 
 /// #1 is a field, #2 a button, #3 a disabled button and #4 a button without a name of its own.
 fn elements() -> Elements {
@@ -105,6 +105,50 @@ fn a_line_acts() {
     ]);
 }
 
+const NO_REACH: &str = "no: scroll needs X Y and how far: down, up, down 2 (pages) or DX DY (pixels)";
+
+#[test]
+fn a_scroll_goes_by_pages_or_by_pixels() {
+    check(&[
+        ("scroll 5 6 down", "scroll 5 6 down"),
+        ("scroll 5, 6, Down 1", "scroll 5 6 down"),
+        ("scroll 5 6 up 2 pages", "scroll 5 6 up 2"),
+        ("scroll(5, 6, down, 0.333)", "scroll 5 6 down 0.33"),
+        ("scroll 5 6 0 -300", "scroll 5 6 0 -300"),
+        ("scroll 5 6 0, 31 slowly", "scroll 5 6 0 31"),
+    ]);
+}
+
+#[test]
+fn a_model_that_scrolls_by_a_few_means_steps_and_not_pixels() {
+    check(&[
+        ("scroll 5 6 0 5", "scroll 5 6 0 600"),
+        ("scroll 5 6 0 -1", "scroll 5 6 0 -120"),
+        ("scroll 5 6 -2 30", "scroll 5 6 -240 3600"),
+    ]);
+}
+
+#[test]
+fn a_scroll_without_a_place_is_in_the_middle() {
+    check(&[
+        ("scroll down", "scroll 640 400 down"),
+        ("scroll up 0.5", "scroll 640 400 up 0.5"),
+        ("Scroll down", "prose"),
+        ("Scroll down to see more", "prose"),
+        ("scroll down to see more", NO_REACH),
+    ]);
+    let grid = Grammar {
+        scale: Scale::Grid(1280, 800),
+        ..Grammar::default()
+    };
+    assert_eq!(told(grid, "scroll down"), "scroll 640 400 down");
+    assert_eq!(
+        told(Grammar::default(), "scroll down"),
+        NO_REACH,
+        "of a picture nobody has"
+    );
+}
+
 #[test]
 fn a_line_names_an_element_by_its_number() {
     check(&[
@@ -182,7 +226,13 @@ fn a_wrong_line_says_what_is_wrong() {
         ("click 10", "no: click needs X Y"),
         ("click 10 20 sideways", "no: unknown click option 'sideways'"),
         ("drag 1 2 3", "no: drag needs X1 Y1 X2 Y2"),
-        ("scroll 1 2 3", "no: scroll needs X Y DX DY"),
+        ("scroll 1 2 3", NO_REACH),
+        ("scroll 1 2", NO_REACH),
+        ("scroll 1 2 there", NO_REACH),
+        ("scroll 1 2 down 0", NO_REACH),
+        ("scroll 1 2 down 51", NO_REACH),
+        ("scroll 1 2 down a lot", NO_REACH),
+        ("scroll 5000 2 down", "no: point 5000,2 outside screenshot"),
         ("copy 1 2 3 200", "no: copy needs W and H of at least 8"),
         ("copy 5000 2 30 200", "no: point 5000,2 outside screenshot"),
         ("inspect 1 2 0 4", "no: inspect needs positive W H"),
@@ -252,7 +302,7 @@ fn a_wrong_drawing_says_what_is_wrong() {
         ),
         (
             "label 1 2 \"Enter your password\"",
-            "no: label text asks for a password or code: Freefall never asks for one on screen",
+            "no: label text asks for a password or code: Dardo never asks for one on screen",
         ),
         ("card 1 2 \"a\u{7}b\"", "no: card text has control characters"),
         ("erase 1 2 3", "no: erase needs @id or X Y W H"),

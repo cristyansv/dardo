@@ -1,8 +1,8 @@
 //! What a page shows that somebody has to find out first.
 
 use block2::RcBlock;
-use freefall_app::Wish;
-use freefall_system::spawn_on_main;
+use dardo_app::Wish;
+use dardo_system::spawn_on_main;
 use objc2::rc::Retained;
 use objc2_foundation::NSTimer;
 
@@ -37,7 +37,6 @@ impl App {
             Need::Keyboard => own.keyboard.changes = self.host.keyboard(),
             Need::Apps => own.apps = self.host.apps(),
             Need::Microphones => own.microphones = self.host.microphones(),
-            Need::Voices => self.later(self.host.voices(), |own, voices| own.voices = voices),
             Need::Login => self.later(self.host.login(), |own, login| own.login = login),
         }
     }

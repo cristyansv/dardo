@@ -20,7 +20,7 @@ hear() { IFS= read -r line && printf '%s\n' "$line" >> "$seen/messages"; }
 answer() { printf '%s\n' "{\"id\":$id,${1#?}"; }
 note() { printf '%s\n' "{\"method\":\"$1\",\"params\":{\"threadId\":\"$thread\",${2#?}}"; }
 ask() { printf '%s\n' "{\"id\":$1,\"method\":\"$2\",\"params\":{\"threadId\":\"$thread\",${3#?}}"; }
-lines() { ask "$1" item/tool/call "{\"callId\":\"$2\",\"tool\":\"freefall_commands\",\"arguments\":{\"lines\":$3}}"; hear; }
+lines() { ask "$1" item/tool/call "{\"callId\":\"$2\",\"tool\":\"dardo_commands\",\"arguments\":{\"lines\":$3}}"; hear; }
 wait_for() { for _ in $(seq 3000); do [ -e "$seen/$1" ] && return; sleep 0.01; done; }
 chat() { note item/agentMessage/delta "{\"delta\":\"$1\"}"; }
 finish() { note turn/completed '{"turn":{"id":"U","status":"completed"}}'; }

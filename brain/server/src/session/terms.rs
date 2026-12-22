@@ -3,10 +3,10 @@
 use std::cell::Cell;
 use std::collections::HashSet;
 
-use freefall_kernel::{Config, Platform};
-use freefall_protocol::Mode;
-use freefall_protocol::brain::{Capture, SessionCreate};
-use freefall_text::text::is_printable;
+use dardo_kernel::{Config, Platform};
+use dardo_protocol::Mode;
+use dardo_protocol::brain::{Capture, SessionCreate};
+use dardo_text::text::is_printable;
 
 const MAX_APP_NAME: usize = 256;
 
@@ -105,12 +105,6 @@ impl Terms {
     pub fn takes_scripts(&self, mode: Mode) -> bool {
         mode.posts_nothing() || (mode == Mode::Background && self.target_app.is_some())
     }
-
-    /// Keys go to the target's process whatever a click hits. Otherwise they
-    /// follow the app in front, which a click can change.
-    pub fn clicks_keep_app(&self) -> bool {
-        self.target_app.is_some() && (self.mode() == Mode::Background || self.private)
-    }
 }
 
 #[cfg(test)]
@@ -199,18 +193,6 @@ mod tests {
                 (bare, with_target)
             );
         }
-    }
-
-    #[test]
-    fn keys_stay_with_a_target_in_background_and_in_private() {
-        let screen = terms(json!({"target_app": "Notes", "capture": "screen", "drive_consent": true}));
-        for (mode, keep) in [(Mode::Background, true), (Mode::Drive, false)] {
-            screen.switch(mode).unwrap();
-            assert_eq!(screen.clicks_keep_app(), keep);
-        }
-        assert!(terms(json!({"target_app": "Notes"})).clicks_keep_app());
-        let free = terms(json!({"mode": "background"}));
-        assert!(!free.clicks_keep_app());
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use std::fmt::{self, Display, Formatter};
 
-use freefall_text::text::round;
+use dardo_text::text::round;
 
 use crate::element::Target;
 
@@ -79,6 +79,14 @@ impl Scale {
             Scale::Grid(w, h) => (pixel(x, w), pixel(y, h)),
             _ => (x, y),
         })
+    }
+
+    /// The pixel in the middle of the picture, when its size is known.
+    pub(crate) fn middle(self) -> Option<Point> {
+        match self {
+            Scale::Unknown => None,
+            Scale::Pixels(w, h) | Scale::Grid(w, h) => Some((w / 2, h / 2)),
+        }
     }
 
     /// The numbers of a line for this pixel.

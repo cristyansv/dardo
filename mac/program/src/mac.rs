@@ -7,11 +7,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
-use freefall_app::{Guard, Running};
-use freefall_eyes::{Eyes, Options, Seen, Sight};
-use freefall_hands::{Hands, Layout, MacWorkspace, Quartz, Runner, Takeover, Tap, Tolerance};
-use freefall_system::{Desk, OwnWindows};
-use freefall_voice::{Access, Permission};
+use dardo_app::{Guard, Running};
+use dardo_eyes::{Eyes, Options, Seen, Sight};
+use dardo_hands::{Hands, Layout, MacWorkspace, Quartz, Runner, Takeover, Tap, Tolerance};
+use dardo_system::{Desk, OwnWindows};
+use dardo_voice::{Access, Permission};
 use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
 use objc2_foundation::NSString;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -35,12 +35,12 @@ pub fn hands(layout: Layout) -> io::Result<Hands> {
 }
 
 fn desk() -> Arc<dyn Desk> {
-    Arc::new(freefall_system::Mac)
+    Arc::new(dardo_system::Mac)
 }
 
 impl Mac {
     pub fn new(hands: Hands, own: OwnWindows, note: PathBuf) -> Mac {
-        freefall_eyes::undo_a_crash(&note);
+        dardo_eyes::undo_a_crash(&note);
         Mac {
             desk: desk(),
             own,
@@ -51,7 +51,7 @@ impl Mac {
     }
 }
 
-impl freefall_app::Mac for Mac {
+impl dardo_app::Mac for Mac {
     fn desk(&self) -> Arc<dyn Desk> {
         self.desk.clone()
     }
@@ -65,7 +65,9 @@ impl freefall_app::Mac for Mac {
             note: Some(self.note.clone()),
             ..Options::default()
         };
-        let (eyes, seen) = freefall_eyes::watch(sight, options, self.desk.clone(), self.own.clone());
+        let work = self.hands.work();
+        let acted = Box::new(move || work.last());
+        let (eyes, seen) = dardo_eyes::watch(sight, options, self.desk.clone(), self.own.clone(), acted);
         let watching = Watching {
             eyes: Some(eyes),
             leaving: self.leaving.clone(),

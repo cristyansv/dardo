@@ -3,10 +3,9 @@
 use std::fmt::Display;
 use std::time::Duration;
 
-use freefall_kernel::SessionClock;
-use freefall_lines::{Grammar, Point, Verb, is_verb, said, verb_of};
-use freefall_planner::Posted;
-use freefall_text::text::prefix;
+use dardo_lines::{Grammar, Point, Verb, is_verb, said, verb_of};
+use dardo_text::text::prefix;
+use tokio::time::Instant;
 
 use crate::eyes::{Act, Eyes};
 use crate::targets::{ends, has_to_look};
@@ -18,7 +17,7 @@ const MAX_LINE: usize = 160;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    /// On the screen, in the words of [`freefall_lines`]. `@"Send"` in it is
+    /// On the screen, in the words of [`dardo_lines`]. `@"Send"` in it is
     /// the place of what is called so.
     Act(String),
     /// Until the screen has done what the last command makes it do, and for so
@@ -100,7 +99,6 @@ impl Outcome {
 pub struct Doer<'a> {
     tools: &'a Tools,
     eyes: &'a Eyes,
-    clock: SessionClock,
     /// The last command on the screen.
     pub acted: Option<Act>,
     /// From the first command on the screen: nothing else acts between two of
@@ -109,11 +107,10 @@ pub struct Doer<'a> {
 }
 
 impl<'a> Doer<'a> {
-    pub fn new(tools: &'a Tools, eyes: &'a Eyes, clock: SessionClock) -> Doer<'a> {
+    pub fn new(tools: &'a Tools, eyes: &'a Eyes) -> Doer<'a> {
         Doer {
             tools,
             eyes,
-            clock,
             acted: None,
             turn: None,
         }
@@ -124,7 +121,8 @@ impl<'a> Doer<'a> {
         let how = match command {
             Command::Act(line) => return self.act(line).await,
             Command::Wait(limit) => {
-                let since = self.acted.map_or_else(|| self.now(), |act| act.posted);
+                let now = self.eyes.at(Instant::now());
+                let since = self.acted.map_or(now, |act| act.posted);
                 self.eyes.settle(since, *limit).await;
                 Ok("ok".into())
             }
@@ -149,13 +147,6 @@ impl<'a> Doer<'a> {
         }
     }
 
-    fn now(&self) -> Posted {
-        Posted {
-            at: self.clock.now(),
-            client_at: None,
-        }
-    }
-
     async fn act(&mut self, line: &str) -> Outcome {
         if self.turn.is_none() {
             self.turn = match self.tools.take_turn() {
@@ -172,7 +163,7 @@ impl<'a> Doer<'a> {
         let ended = turn.act(line).await;
         let posted = ended.as_ref().ok().and_then(|ended| ended.posted);
         self.acted = Some(Act {
-            posted: posted.unwrap_or_else(|| self.now()),
+            posted: posted.unwrap_or_else(|| self.eyes.at(Instant::now())),
             opened: posted.is_some() && verb_of(line).is_some_and(|verb| verb == "open"),
         });
         match ended {
@@ -187,11 +178,11 @@ impl<'a> Doer<'a> {
 
 #[cfg(test)]
 mod tests {
-    use freefall_planner::How;
+    use dardo_planner::{How, Posted};
     use futures_util::future::join;
     use tokio::sync::mpsc::unbounded_channel;
     use tokio::task::LocalSet;
-    use tokio::time::{Instant, sleep};
+    use tokio::time::sleep;
 
     use super::*;
     use crate::desk::Desk;
@@ -243,7 +234,7 @@ mod tests {
         for (line, points) in [
             ("click 640 212", &[(640, 212)][..]),
             ("drag 1 2 30 40", &[(1, 2), (30, 40)]),
-            ("scroll 5 6 0 5", &[(5, 6)]),
+            ("scroll 5 6 down", &[(5, 6)]),
             ("type \"12 34\"", &[]),
             ("click @\"Apply\"", &[]),
             ("circle 1 2 3", &[]),
@@ -256,7 +247,7 @@ mod tests {
     /// Do them, and say what came of each.
     async fn outcomes(world: &World, lines: &[&str]) -> Vec<Outcome> {
         let (tools, eyes) = (world.tools(unbounded_channel().0), world.eyes());
-        let mut doer = Doer::new(&tools, &eyes, world.clock);
+        let mut doer = Doer::new(&tools, &eyes);
         let mut outcomes = vec![];
         for line in lines {
             outcomes.push(doer.run(line, &read(line)).await);

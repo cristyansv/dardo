@@ -4,12 +4,12 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_kernel::redact::redact;
-use freefall_kernel::{Job, Recognizer, SpeechError};
-use freefall_protocol::brain::Point;
-use freefall_protocol::{ErrorEvent, ev};
-use freefall_speech::{EarlyTranscriber, heard_speech};
-use freefall_text::text::{len, prefix};
+use dardo_kernel::redact::redact;
+use dardo_kernel::{Job, Recognizer, SpeechError};
+use dardo_protocol::brain::Point;
+use dardo_protocol::{ErrorEvent, ev};
+use dardo_speech::{EarlyTranscriber, heard_speech};
+use dardo_text::text::{len, prefix};
 
 use super::wire::Wire;
 
@@ -179,15 +179,15 @@ fn fit<const N: usize>(lines: [&str; N]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use freefall_kernel::SessionClock;
-    use freefall_kernel::testing::ScriptedRecognizer;
+    use dardo_kernel::SessionClock;
+    use dardo_kernel::testing::ScriptedRecognizer;
     use serde_json::{Value, json};
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
     use tokio::time::sleep;
 
     use super::*;
     use crate::session::testing::event;
-    use freefall_kernel::connection::Message;
+    use dardo_kernel::connection::Message;
 
     struct World {
         talk: Talk,

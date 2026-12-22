@@ -2,7 +2,7 @@
 
 use std::mem::replace;
 
-use freefall_http::image::Base64;
+use dardo_http::image::Base64;
 use serde_json::{Value, json};
 
 use super::openai::OpenAi;

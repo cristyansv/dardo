@@ -2,8 +2,8 @@
 
 use std::sync::LazyLock;
 
-use freefall_kernel::ModelError;
-use freefall_text::text::prefix;
+use dardo_kernel::ModelError;
+use dardo_text::text::prefix;
 use regex::Regex;
 use serde_json::Value;
 
@@ -12,7 +12,7 @@ use crate::json::json_in;
 const MAX_ERROR: usize = 300;
 const MAX_MODEL: usize = 80;
 
-/// The model Freefall asked Codex for.
+/// The model Dardo asked Codex for.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Asked<'a> {
     Model(&'a str),
@@ -65,11 +65,11 @@ fn is_about_the_model(raw: &str) -> bool {
 fn next_step(asked: Asked) -> String {
     match asked {
         Asked::Model(model) => format!(
-            " Freefall asked Codex for \"{}\". Set the model to \"default\" so Codex picks one your ChatGPT plan includes.",
+            " Dardo asked Codex for \"{}\". Set the model to \"default\" so Codex picks one your ChatGPT plan includes.",
             prefix(model, MAX_MODEL)
         ),
         Asked::Nothing => {
-            " Freefall asked for no model, so Codex used the model in its own settings (the \"model\" line in \
+            " Dardo asked for no model, so Codex used the model in its own settings (the \"model\" line in \
                            ~/.codex/config.toml). Remove that line or set a model your ChatGPT plan includes."
                 .into()
         }
@@ -94,12 +94,12 @@ mod tests {
             (Asked::Nothing, "Codex used the model in its own settings"),
             (
                 Asked::Model("gpt-6.1-terra"),
-                "Freefall asked Codex for \"gpt-6.1-terra\". Set the model to \"default\"",
+                "Dardo asked Codex for \"gpt-6.1-terra\". Set the model to \"default\"",
             ),
         ] {
             let text = shown(json!(body), asked);
             assert!(
-                text.starts_with(&format!("Codex error: {message} Freefall asked")) && text.contains(hint),
+                text.starts_with(&format!("Codex error: {message} Dardo asked")) && text.contains(hint),
                 "{text}"
             );
         }

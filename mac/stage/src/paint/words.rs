@@ -1,45 +1,74 @@
 //! Words with their looks, measured.
 
+use std::cell::OnceCell;
+
 use objc2::AnyThread;
 use objc2::rc::Retained;
-use objc2_app_kit::{
-    NSAttributedStringNSExtendedStringDrawing, NSColor, NSFont, NSFontAttributeName, NSFontDescriptorSymbolicTraits,
-    NSFontWeightRegular, NSFontWeightSemibold, NSForegroundColorAttributeName, NSParagraphStyle,
-    NSParagraphStyleAttributeName, NSStringDrawingOptions,
-};
-use objc2_foundation::{NSAttributedString, NSMutableAttributedString, NSRange, NSSize, NSString};
+use objc2_app_kit::{NSColor, NSFont, NSForegroundColorAttributeName};
+use objc2_core_text::CTTypesetter;
+use objc2_foundation::{NSAttributedString, NSMutableAttributedString, NSRange, NSString};
 
+use super::typeset::Typeset;
 use crate::answer::Run;
 use crate::colour::Colour;
 use crate::geometry::Size;
+use crate::lettering::{self, BODY, CODE, HEADING, LARGE, Letters, SMALL, Weight};
 
 /// All there are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Style {
-    /// On pills and buttons, and beside drawings.
-    Label,
+    /// What the companion says, to read at a glance.
+    Large,
+    /// Over a part of an answer.
+    Heading,
     /// To read.
     Body,
+    /// To press, and what stands out in a text.
+    Strong,
+    /// Beside a drawing.
+    Label,
     Code,
 }
 
-/// The font of a style. Labels are never bold: they are strong already.
-pub(crate) fn font(style: Style, bold: bool, italic: bool) -> Retained<NSFont> {
-    // SAFETY: both are constants of AppKit.
-    let (regular, strong) = unsafe { (NSFontWeightRegular, NSFontWeightSemibold) };
-    let weight = if bold || style == Style::Label { strong } else { regular };
-    let font = match style {
-        Style::Label => NSFont::systemFontOfSize_weight(12.0, weight),
-        Style::Body => NSFont::systemFontOfSize_weight(13.0, weight),
-        Style::Code => NSFont::monospacedSystemFontOfSize_weight(11.5, weight),
-    };
-    if !italic {
-        return font;
+impl Style {
+    pub const ALL: [Style; 6] = [
+        Style::Large,
+        Style::Heading,
+        Style::Body,
+        Style::Strong,
+        Style::Label,
+        Style::Code,
+    ];
+
+    pub fn letters(self) -> Letters {
+        match self {
+            Style::Large => LARGE,
+            Style::Heading => HEADING,
+            Style::Body | Style::Strong => BODY,
+            Style::Label => SMALL,
+            Style::Code => CODE,
+        }
     }
-    let descriptor = font.fontDescriptor();
-    let traits = descriptor.symbolicTraits() | NSFontDescriptorSymbolicTraits::TraitItalic;
-    let leaning = descriptor.fontDescriptorWithSymbolicTraits(traits);
-    NSFont::fontWithDescriptor_size(&leaning, font.pointSize()).unwrap_or(font)
+
+    pub fn font(self, is_italic: bool) -> Retained<NSFont> {
+        let weight = match self {
+            Style::Large | Style::Body => Weight::Regular,
+            Style::Strong | Style::Label => Weight::Medium,
+            Style::Heading => Weight::Strong,
+            Style::Code => return lettering::code(),
+        };
+        lettering::font(self.letters(), weight, is_italic)
+    }
+
+    /// Of a part of a text in this one. A title has no parts.
+    fn of(self, part: &Run) -> Style {
+        match part {
+            _ if self != Style::Body => self,
+            Run { code: true, .. } => Style::Code,
+            Run { bold: true, .. } => Style::Strong,
+            _ => self,
+        }
+    }
 }
 
 pub(crate) fn colour(colour: Colour) -> Retained<NSColor> {
@@ -48,82 +77,93 @@ pub(crate) fn colour(colour: Colour) -> Retained<NSColor> {
 
 pub(crate) struct Words {
     text: Retained<NSMutableAttributedString>,
+    /// The first of them.
+    pub letters: Letters,
+    line: OnceCell<Typeset>,
 }
 
 impl Words {
     pub fn new(text: &str, style: Style, ink: Colour) -> Words {
-        let mut words = Words {
-            text: NSMutableAttributedString::new(),
-        };
-        words.add(text, &font(style, false, false), ink);
-        words
-    }
-
-    /// To read at a glance.
-    pub fn strong(text: &str, ink: Colour) -> Words {
         let run = Run {
             text: text.to_owned(),
             ..Run::default()
         };
-        Words::marked(&[run], true, ink)
+        Words::marked(&[run], style, ink)
     }
 
-    /// Of an answer, with its bold and italic parts and its code.
-    pub fn marked(runs: &[Run], bold: bool, ink: Colour) -> Words {
-        let mut words = Words {
-            text: NSMutableAttributedString::new(),
-        };
+    /// With their bold and italic parts, and with code.
+    pub fn marked(runs: &[Run], style: Style, ink: Colour) -> Words {
+        let text = NSMutableAttributedString::new();
         for run in runs {
-            let style = if run.code { Style::Code } else { Style::Body };
-            words.add(&run.text, &font(style, bold || run.bold, run.italic), ink);
+            let style = style.of(run);
+            let part = lettering::written(&run.text, style.letters(), &style.font(run.italic));
+            text.appendAttributedString(&part);
         }
-        words
-    }
-
-    pub fn add(&mut self, text: &str, font: &NSFont, ink: Colour) {
-        let start = self.text.length();
-        let text = NSAttributedString::initWithString(NSAttributedString::alloc(), &NSString::from_str(text));
-        self.text.appendAttributedString(&text);
-        let added = NSRange::new(start, text.length());
-        // SAFETY: the values are of the kinds that these attributes take, and
-        // the range is inside of the text.
-        unsafe {
-            self.text.addAttribute_value_range(NSFontAttributeName, font, added);
-            self.text
-                .addAttribute_value_range(NSForegroundColorAttributeName, &colour(ink), added);
+        let all = NSRange::new(0, text.length());
+        // SAFETY: a colour is what this attribute takes, and the range is all
+        // of the text.
+        unsafe { text.addAttribute_value_range(NSForegroundColorAttributeName, &colour(ink), all) };
+        Words {
+            text,
+            letters: style.letters(),
+            line: OnceCell::new(),
         }
     }
 
     pub fn join(&mut self, more: &Words) {
         self.text.appendAttributedString(&more.text);
-    }
-
-    /// Of all its lines.
-    pub fn lay(&mut self, style: &NSParagraphStyle) {
-        let all = NSRange::new(0, self.text.length());
-        // SAFETY: the value is of the kind that this attribute takes, and the
-        // range is the whole text.
-        unsafe {
-            self.text
-                .addAttribute_value_range(NSParagraphStyleAttributeName, style, all);
-        }
+        self.line.take();
     }
 
     pub fn text(&self) -> &NSMutableAttributedString {
         &self.text
     }
 
-    /// What they fill on one line, which is never longer than that.
-    pub fn line(&self, longest: f64) -> Size {
-        let size = self.size(f64::from(f32::MAX));
-        Size::new(size.w.min(longest), size.h)
+    /// All of them on one line.
+    pub fn typeset(&self) -> &Typeset {
+        self.line.get_or_init(|| Typeset::new(&self.text))
     }
 
-    /// What they fill when no line is longer than `width`.
-    pub fn size(&self, width: f64) -> Size {
-        let options = NSStringDrawingOptions::UsesLineFragmentOrigin | NSStringDrawingOptions::UsesFontLeading;
-        let room = NSSize::new(width, f64::from(f32::MAX));
-        let area = self.text.boundingRectWithSize_options_context(room, options, None);
-        Size::new(area.size.width.ceil(), area.size.height.ceil())
+    /// The same when there is so much room, or as many as fit there and dots.
+    pub fn fitted(&self, width: f64) -> Typeset {
+        let line = self.typeset();
+        let last = self.text.length().saturating_sub(1);
+        if last == 0 || line.width() <= width + 0.01 {
+            return line.clone();
+        }
+        // SAFETY: the place is inside of the text, and the null pointer is for
+        // what is not wanted. What comes of it is a look.
+        let dots = unsafe {
+            let look = self.text.attributesAtIndex_effectiveRange(last, std::ptr::null_mut());
+            NSAttributedString::initWithString_attributes(
+                NSAttributedString::alloc(),
+                &NSString::from_str("…"),
+                Some(&look),
+            )
+        };
+        line.shortened(width, &Typeset::new(&dots))
+    }
+
+    /// What they fill on one line, which is never longer than that.
+    pub fn line(&self, longest: f64) -> Size {
+        Size::new(self.typeset().width().ceil().min(longest), self.letters.pitch)
+    }
+
+    /// As they break into lines of that width. Each keeps the space it ends
+    /// with.
+    pub fn lines(&self, width: f64) -> Vec<String> {
+        // SAFETY: a typesetter is made of an attributed text.
+        let breaks = unsafe { CTTypesetter::with_attributed_string((**self.text).as_ref()) };
+        let text = self.text.string();
+        let mut lines = Vec::new();
+        let mut next = 0;
+        while next < text.length() {
+            // SAFETY: the place is inside of the text.
+            let long = unsafe { breaks.suggest_line_break(next as isize, width) };
+            let line = NSRange::new(next, long.max(1) as usize);
+            lines.push(text.substringWithRange(line).to_string());
+            next += line.length;
+        }
+        lines
     }
 }

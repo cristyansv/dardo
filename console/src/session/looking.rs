@@ -3,9 +3,9 @@
 use std::mem;
 use std::time::{Duration, Instant};
 
-use freefall_picture::Picture;
-use freefall_protocol::brain::{AxElement, AxResult, FrameMeta};
-use freefall_protocol::{AxQuery, ev};
+use dardo_picture::Picture;
+use dardo_protocol::brain::{AxElement, AxResult, FrameMeta};
+use dardo_protocol::{AxQuery, ev};
 
 use super::{Client, Terms};
 use crate::backend::Backends;

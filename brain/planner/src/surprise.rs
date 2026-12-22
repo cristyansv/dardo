@@ -7,9 +7,9 @@ use std::future::pending;
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_kernel::decider::needs_replan;
-use freefall_kernel::{Decider, Frame};
-use freefall_lines::ElementTable;
+use dardo_kernel::decider::needs_replan;
+use dardo_kernel::{Decider, Frame};
+use dardo_lines::ElementTable;
 
 use crate::planner::Planner;
 use crate::runner::Parts;
@@ -136,7 +136,7 @@ fn same_windows(frame: &Frame, base: &Frame) -> bool {
 mod tests {
     use super::*;
     use crate::testing::frame_at;
-    use freefall_protocol::brain::FrameMeta;
+    use dardo_protocol::brain::FrameMeta;
 
     #[test]
     fn an_area_that_keeps_changing_is_known() {

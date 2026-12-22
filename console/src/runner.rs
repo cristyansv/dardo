@@ -4,10 +4,10 @@ use std::env;
 use std::mem;
 use std::time::Duration;
 
-use freefall_kernel::config::Env;
-use freefall_kernel::recipient::recipients;
-use freefall_protocol::brain::Platform;
-use freefall_protocol::{BrainEvent, Mode, Origin};
+use dardo_kernel::config::Env;
+use dardo_kernel::recipient::recipients;
+use dardo_protocol::brain::Platform;
+use dardo_protocol::{BrainEvent, Mode, Origin};
 
 use crate::args::{Args, HELP};
 use crate::backend::Backends;
@@ -47,29 +47,29 @@ pub fn main(system: &System) -> ! {
     match args.first().map(String::as_str) {
         Some("-h" | "--help") => {
             Console.tell(HELP.trim_end());
-            freefall::leave(0)
+            dardo::leave(0)
         }
-        // What the brain can do besides, such as `freefall doctor`.
-        Some(command) if command == "--version" || !command.starts_with('-') => freefall::main(),
+        // What the brain can do besides, such as `dardo doctor`.
+        Some(command) if command == "--version" || !command.starts_with('-') => dardo::main(),
         _ => {}
     }
     let args = match Args::read(&args) {
         Ok(args) => args,
         Err(why) => {
             eprintln!("error: {why}");
-            freefall::leave(2)
+            dardo::leave(2)
         }
     };
     let stays = args.text.is_none();
     let Err(why) = run(system, args, &Env::from_process(), &mut Console) else {
-        freefall::leave(0)
+        dardo::leave(0)
     };
     eprintln!("error: {why}");
     if stays {
         // Its window closes with it, and nobody could read this.
         Console.ask("Press Enter to close.");
     }
-    freefall::leave(1)
+    dardo::leave(1)
 }
 
 /// An error is a sentence for the user.
@@ -117,7 +117,7 @@ pub fn run(system: &System, mut args: Args, env: &Env, terminal: &mut dyn Termin
 
 fn converse(client: &mut Client, terminal: &mut dyn Terminal) -> Result<(), String> {
     let mut is_there = false;
-    while let Some(text) = terminal.ask("\nWhat should Freefall do?") {
+    while let Some(text) = terminal.ask("\nWhat should Dardo do?") {
         is_there = true;
         if text.is_empty() {
             continue;

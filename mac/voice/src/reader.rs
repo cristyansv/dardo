@@ -175,7 +175,7 @@ mod tests {
 
     #[test]
     fn a_voice_that_is_gone_is_the_macs_own() {
-        assert!(Aloud::new(Some("ai.freefall.test.nobody"), 0.5).voice.is_none());
+        assert!(Aloud::new(Some("ai.dardo.test.nobody"), 0.5).voice.is_none());
     }
 
     #[test]

@@ -2,21 +2,20 @@
 //!
 //! A run that moves the pointer or types holds an exclusive lock on one file
 //! in the user's home, whatever `data_dir` says. Two agents typing into the
-//! same screen fight over it, and a model that types a Freefall command into
+//! same screen fight over it, and a model that types a Dardo command into
 //! a terminal cannot start a second agent behind the first one's back, however
 //! the command was typed.
 //!
 //! The lock belongs to the open file: a run that crashes or is killed lets go
 //! at once, and two sessions of one brain exclude each other like two processes
-//! do. Older versions of Freefall lock the same file, so one that is still
-//! installed is kept out as well.
+//! do.
 
 use std::fmt;
 use std::fs::{File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use freefall_kernel::private;
+use dardo_kernel::private;
 
 /// Holds the lock until it is dropped.
 #[derive(Debug)]
@@ -44,12 +43,12 @@ impl fmt::Display for ActingError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ActingError::AnotherAgent => f.write_str(
-                "Another Freefall agent is acting on this computer. Stop it first (Esc twice, or Stop in the app), \
+                "Another Dardo agent is acting on this computer. Stop it first (Esc twice, or Stop in the app), \
                  then try again.",
             ),
             ActingError::Unavailable(why) => write!(
                 f,
-                "Freefall cannot create its acting lock ({why}), so it will not act. Check that your home folder is \
+                "Dardo cannot create its acting lock ({why}), so it will not act. Check that your home folder is \
                  writable, then try again."
             ),
         }
@@ -71,7 +70,7 @@ pub fn lock(home: &Path) -> Result<Acting, ActingError> {
 }
 
 fn lock_path(home: &Path) -> PathBuf {
-    home.join(".freefall").join("acting.lock")
+    home.join(".dardo").join("acting.lock")
 }
 
 #[cfg(test)]
@@ -82,7 +81,7 @@ mod tests {
 
     use super::*;
 
-    const HOLDER_HOME: &str = "FREEFALL_TEST_HOLDER_HOME";
+    const HOLDER_HOME: &str = "DARDO_TEST_HOLDER_HOME";
 
     #[test]
     fn a_second_holder_is_refused_until_the_first_lets_go() {
@@ -93,7 +92,7 @@ mod tests {
         assert!(
             refused
                 .to_string()
-                .contains("Another Freefall agent is acting on this computer")
+                .contains("Another Dardo agent is acting on this computer")
         );
         drop(first);
         assert!(lock(home.path()).is_ok(), "free again");
@@ -130,7 +129,7 @@ mod tests {
     fn the_file_has_its_place_and_is_only_the_users() {
         let home = tempfile::tempdir().unwrap();
         let _held = lock(home.path()).unwrap();
-        let file = home.path().join(".freefall").join("acting.lock");
+        let file = home.path().join(".dardo").join("acting.lock");
         assert!(file.is_file());
         #[cfg(unix)]
         {
@@ -143,7 +142,7 @@ mod tests {
     #[test]
     fn a_home_nobody_can_write_to_refuses_and_says_so() {
         let home = tempfile::tempdir().unwrap();
-        fs::write(home.path().join(".freefall"), "a file where the folder would go").unwrap();
+        fs::write(home.path().join(".dardo"), "a file where the folder would go").unwrap();
         let refused = lock(home.path()).unwrap_err();
         assert!(matches!(refused, ActingError::Unavailable(_)), "{refused:?}");
         let words = refused.to_string();

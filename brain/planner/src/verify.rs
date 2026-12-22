@@ -3,10 +3,10 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_kernel::decider::{Answer, NOT_SHOWN, Question, SHOWN, shown, step_done};
-use freefall_kernel::{Decider, Frame, Observation};
-use freefall_lines::ElementTable;
-use freefall_protocol::Mode;
+use dardo_kernel::decider::{Answer, NOT_SHOWN, Question, SHOWN, shown, step_done};
+use dardo_kernel::{Decider, Frame, Observation};
+use dardo_lines::ElementTable;
+use dardo_protocol::Mode;
 use serde_json::json;
 use tokio::time::timeout;
 

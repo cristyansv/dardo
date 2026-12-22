@@ -2,9 +2,9 @@
 
 use std::time::Instant;
 
-use freefall_lines::{Button, Deed};
-use freefall_protocol::Mode;
-use freefall_system::{Facts, Process};
+use dardo_lines::{Button, Deed};
+use dardo_protocol::Mode;
+use dardo_system::{Facts, Process};
 
 use super::send::only_keys;
 use super::{Runner, no_app};
@@ -58,21 +58,19 @@ impl Runner {
         let may_ask = self.held.is_empty();
         let is_done = may_ask
             && match it.deed {
-                Deed::Press if !now.takes_text() => it.element.can("AXPress") && it.element.perform("AXPress"),
-                _ => self.focus(&it.element),
+                Deed::Press if !now.takes_text() => {
+                    it.element.can("AXPress") && ticket.holds() && it.element.perform("AXPress")
+                }
+                _ => self.focus(&it.element, ticket),
             };
         if !is_done {
             self.click_on(it, now, scope, ticket)?;
         }
         let Deed::Type(text) = &it.deed else { return Ok(()) };
-        // A click puts the caret where the app wants it. Without one, the app
-        // can still be on its way there from another field.
-        let field = if is_done {
-            Some(it.element.clone())
-        } else {
-            self.field_of(&root)
-        };
-        if may_ask && field.is_some_and(|field| field::insert(&field, text, ticket)) {
+        // After a click the caret can still be in another field. The keys come
+        // after the click.
+        let has_caret = || is_done || root.focused().is_some_and(|field| field.is(&*it.element));
+        if may_ask && has_caret() && field::insert(&it.element, text, ticket) {
             return Ok(());
         }
         if scope.mode == Mode::Drive && !self.is_front(process) {

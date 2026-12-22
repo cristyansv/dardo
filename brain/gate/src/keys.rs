@@ -2,29 +2,19 @@
 
 use std::collections::BTreeSet;
 
-use freefall_lines::keys::{Key, is_media, is_modifier, key, unside};
-use freefall_lines::{Command, Hold, Verb};
-use freefall_text::text::{lower, strip};
+use dardo_lines::keys::{Key, LINE_BREAKS, is_media, is_modifier, key, unside};
+use dardo_lines::{Command, Hold, Verb};
+use dardo_text::text::{lower, strip};
 
 /// Alone they only move around.
 const MOVING_KEYS: &[Key] = &[
     "up", "down", "left", "right", "tab", "escape", "pageup", "pagedown", "home", "end",
 ];
 pub(crate) const MODIFIER_KEYS: &[&str] = &["cmd", "control", "option", "shift", "fn"];
-/// Characters that type as Return: line feed, carriage return, Enter
-/// (U+0003), vertical tab, form feed, the file/group/record separators, next
-/// line, and the Unicode line and paragraph separators.
-pub(crate) const LINE_BREAKS: &[char] = &[
-    '\n', '\r', '\x03', '\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\u{85}', '\u{2028}', '\u{2029}',
-];
 
 /// Alone it does nothing to an app or a file: it moves around, or changes the sound, the brightness or the music.
 pub(crate) fn is_safe(key: Key) -> bool {
     MOVING_KEYS.contains(&key) || is_media(key)
-}
-
-pub(crate) fn has_line_break(text: &str) -> bool {
-    text.contains(LINE_BREAKS)
 }
 
 /// Held down, it turns every typed character into a shortcut.
@@ -62,6 +52,12 @@ pub fn is_focus_key(cmd: &Command) -> bool {
     let keys = cmd.keys();
     let is_shortcut = keys.iter().any(|key| makes_chords(key));
     keys.contains(&"return") || (keys.contains(&"space") && !is_shortcut)
+}
+
+/// Delete with nothing else, either way: a letter in a text field, and
+/// elsewhere the mail or the event that is selected.
+pub fn is_delete_key(cmd: &Command) -> bool {
+    matches!(cmd.keys(), ["delete" | "forwarddelete"])
 }
 
 /// The keys and buttons down while a line runs, whoever holds them: a line

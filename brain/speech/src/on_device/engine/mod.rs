@@ -10,8 +10,8 @@ mod worker;
 
 use std::path::Path;
 
-use freefall_kernel::SpeechError;
-use freefall_kernel::speech::Samples;
+use dardo_kernel::SpeechError;
+use dardo_kernel::speech::Samples;
 use ort::session::RunOptions;
 
 use super::catalog::{Family, SpeechModel};

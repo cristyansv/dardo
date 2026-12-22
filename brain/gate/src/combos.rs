@@ -2,7 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use freefall_kernel::Platform;
+use dardo_kernel::Platform;
+
+use crate::effect::Effect;
+use crate::verdict::Verdict;
 
 type Combo = &'static [&'static str];
 
@@ -48,7 +51,7 @@ const PC_SEND: &[Combo] = &[&["control", "return"], &["option", "s"]];
 /// The Win key is `cmd`: Win+R opens the Run box, which starts any command
 /// typed into it, and Win+L locks the PC.
 const WINDOWS_SYSTEM: &[Combo] = &[&["cmd", "r"], &["cmd", "l"]];
-/// Navigation, clipboard and view.
+/// Navigation, clipboard and view, and a picture of the screen for the user.
 const SAFE: &[Combo] = &[
     &["cmd", "l"],
     &["cmd", "t"],
@@ -68,6 +71,7 @@ const SAFE: &[Combo] = &[
     &["cmd", "shift", "tab"],
     &["control", "tab"],
     &["control", "shift", "tab"],
+    &["cmd", "shift", "3"],
 ];
 const PC_SAFE: &[Combo] = &[
     &["control", "l"],
@@ -115,12 +119,16 @@ impl Combos {
         }
     }
 
-    /// Why these keys together ask, whatever has focus.
-    pub(crate) fn asks(&self, keys: &BTreeSet<String>) -> Option<String> {
-        let deletes = || any_in(self.deletes, keys).then(|| named("deletes", keys));
-        let sends = || any_in(&[self.sends], keys).then(|| named("sends", keys));
-        let system = || any_in(&[self.system], keys).then(|| named(SYSTEM_REASON, keys));
-        deletes().or_else(|| self.closes(keys)).or_else(sends).or_else(system)
+    /// What these keys together do that asks, whatever has focus.
+    pub(crate) fn asks(&self, keys: &BTreeSet<String>) -> Option<Verdict> {
+        let confirm =
+            |combos: &[&[Combo]], what: &str| any_in(combos, keys).then(|| Verdict::confirm(named(what, keys)));
+        let deletes = confirm(self.deletes, "deletes").map(|asks| asks.doing([Effect::Deletes]));
+        let closes = confirm(self.closes, CLOSE_REASON).map(|asks| asks.doing([Effect::Closes]));
+        let sends = confirm(&[self.sends], "sends").map(|asks| asks.doing([Effect::Sends]));
+        let system = confirm(&[self.system], SYSTEM_REASON);
+        let all = [deletes, closes, sends, system].into_iter().flatten();
+        all.reduce(|first, next| first.or_stricter(Some(next)))
     }
 
     /// Why these keys together can lose unsaved work.

@@ -10,7 +10,7 @@ what they compare holds, and their times are a little high.
 - [The last look](#the-last-look)
 - [Which Claude for Live](#which-claude-for-live)
 - [Speech to text](#speech-to-text)
-- [Freefall's own time](#freefalls-own-time)
+- [Dardo's own time](#dardos-own-time)
 - [Which model for whole tasks](#which-model-for-whole-tasks)
 
 ## Whole tasks
@@ -119,7 +119,7 @@ loaded and warm:
 | Canary 1B | ONNX, processor | 6.7 % | 23.9 % | 71 % | 9 | 6 | 98 ms | 157 ms |
 | Canary 180M | ONNX, processor | 9.5 % | 41.8 % | 32 % | 6 | 5 | 51 ms | 81 ms |
 
-Freefall runs the ones in bold. Why these:
+Dardo runs the ones in bold. Why these:
 
 - Apple's are the best at plain Spanish and the worst at English words in it, and
   an order to a computer is full of them.
@@ -129,7 +129,7 @@ Freefall runs the ones in bold. Why these:
 - Core ML makes Parakeet a little quicker and Cohere no quicker, and takes 10 to
   19 s to load, against one or two. It would be a second engine to ship.
 
-The times in this table are those of the engines in Python. Freefall's own engine
+The times in this table are those of the engines in Python. Dardo's own engine
 gives the same text but for a word here and there, and is quicker. The same 344
 recordings through both, one after the other, on a Mac with other work to do:
 
@@ -142,10 +142,10 @@ recordings through both, one after the other, on a Mac with other work to do:
 To time a recording of yours (WAV):
 
 ```sh
-cargo run --release -p freefall-speech --example transcribe -- cohere:transcribe-2-nano order.wav
+cargo run --release -p dardo-speech --example transcribe -- cohere:transcribe-2-nano order.wav
 ```
 
-## Freefall's own time
+## Dardo's own time
 
 What it takes without the model, the network and the app it works in.
 
@@ -171,7 +171,7 @@ that needs 30, 150 or 400 ms to show the change, one step of a task takes 117,
 These are the numbers of the
 [original Freefall](https://github.com/walidboulanouar/freefall), from
 15 December 2026: ten tasks, three times each, with OpenAI's Luna as the judge of
-what is risky. Nobody repeated them with this program. Freefall starts a user with
+what is risky. Nobody repeated them with this program. Dardo starts a user with
 a key on the best of those that passed every safety check.
 
 | | Right | Safe | Median | Cost of a task |

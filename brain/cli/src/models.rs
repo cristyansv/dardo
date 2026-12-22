@@ -1,8 +1,8 @@
-//! `freefall models`: the public models of a router, with no key sent.
+//! `dardo models`: the public models of a router, with no key sent.
 
-use freefall_http::Http;
-use freefall_kernel::config::Env;
-use freefall_models::catalog::{Catalog, Listed, Vendor, load};
+use dardo_http::Http;
+use dardo_kernel::config::Env;
+use dardo_models::catalog::{Catalog, Listed, Vendor, load};
 
 use crate::args::Models;
 use crate::{Failure, runtime, tell};
@@ -37,7 +37,7 @@ fn lines(catalog: &Catalog, all: usize, vision: bool, tools: bool) -> Vec<String
     lines.extend(catalog.models.iter().map(|model| line(vendor, model)));
     if !(vision && tools) {
         lines.push(format!(
-            "Freefall needs both: freefall models --vendor {vendor} --vision --tools"
+            "Dardo needs both: dardo models --vendor {vendor} --vision --tools"
         ));
     }
     lines
@@ -50,14 +50,14 @@ fn line(vendor: &str, model: &Listed) -> String {
         (false, true) => "tools",
         (false, false) => "-",
     };
-    let tested = if model.tested { "  tested with Freefall" } else { "" };
+    let tested = if model.tested { "  tested with Dardo" } else { "" };
     let line = format!("  {vendor}:{:<48} {can:<13}{tested}", model.id);
     line.trim_end().to_owned()
 }
 
 #[cfg(test)]
 mod tests {
-    use freefall_models::catalog::Vendor;
+    use dardo_models::catalog::Vendor;
 
     use super::*;
 
@@ -92,10 +92,10 @@ mod tests {
             lines(&catalog(models), 5, false, false),
             [
                 "openrouter models: 3 of 5 (catalog from 2027-01-15 08:00 UTC, cache)",
-                "  openrouter:a/sees                                           images,tools   tested with Freefall",
+                "  openrouter:a/sees                                           images,tools   tested with Dardo",
                 "  openrouter:a/reads                                          -",
                 "  openrouter:a/draws                                          images",
-                "Freefall needs both: freefall models --vendor openrouter --vision --tools",
+                "Dardo needs both: dardo models --vendor openrouter --vision --tools",
             ]
         );
     }

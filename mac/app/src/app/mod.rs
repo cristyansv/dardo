@@ -2,6 +2,8 @@
 //! allows come together here.
 
 mod asking;
+mod live;
+mod patience;
 mod seen;
 mod session;
 mod setup;
@@ -14,10 +16,10 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use freefall_data::{AppCheck, Lack};
-use freefall_protocol::NackScope;
-use freefall_stage::{Choices, Stage, Touch};
-use freefall_voice::Permission;
+use dardo_data::{AppCheck, Lack};
+use dardo_protocol::NackScope;
+use dardo_stage::{Choices, Stage, Touch};
+use dardo_voice::Permission;
 use futures_util::FutureExt;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::watch;
@@ -35,6 +37,8 @@ use crate::tasks::Tasks;
 use crate::view::{Fix, Problem, Rehearsal, View};
 use crate::wait::{first_of, there};
 use crate::wish::Wish;
+use live::Live;
+use patience::Patience;
 
 /// What there is to see before the app runs.
 pub fn first_view(places: &Places) -> View {
@@ -76,8 +80,10 @@ struct App {
     broken: Option<Problem>,
     /// They wanted to speak and macOS does not let the app hear them.
     deaf: bool,
-    /// With whom Live is on, and how many pictures a second they get.
-    live: Option<(String, Option<f64>)>,
+    live: Live,
+    /// Why Live does not go on. It is tried again.
+    setback: Option<Notice>,
+    patience: Patience,
     /// What they said last with the talk keys.
     said: Vec<i16>,
     /// Why the shortcut to talk does not work.
@@ -85,7 +91,7 @@ struct App {
     /// The brain does not know of a speech model that is here, or is not any
     /// more. It looks for them when it starts.
     is_stale: bool,
-    /// What `freefall doctor` knows of the app.
+    /// What `dardo doctor` knows of the app.
     check: Option<AppCheck>,
 }
 
@@ -95,7 +101,6 @@ struct Wants {
     request: Option<Request>,
     /// They hold the talk keys.
     talks: bool,
-    live: bool,
 }
 
 enum Request {
@@ -111,7 +116,13 @@ enum Errand {
     Download,
     /// What the user said, as this Mac understands it.
     Words,
+    /// They are about to allow something.
     Permissions,
+    /// What Live lacks.
+    Lacks,
+    SignIn,
+    /// A pause, and then what failed.
+    Again,
 }
 
 /// What comes of an errand.
@@ -159,7 +170,9 @@ impl App {
             wants: Wants::default(),
             broken: None,
             deaf: false,
-            live: None,
+            live: Live::default(),
+            setback: None,
+            patience: Patience::default(),
             said: vec![],
             talk_problem: None,
             is_stale: false,
@@ -208,7 +221,7 @@ impl App {
                     samples,
                     level,
                     is_back: false,
-                }) => self.pass_on(&samples, level),
+                }) if !self.begins_live() => self.pass_on(&samples, level),
                 event => return event,
             }
         }
@@ -226,7 +239,7 @@ impl App {
             Wish::Insert => self.insert_card(),
             Wish::CloseCard => self.view.card = None,
             Wish::Change(change) => self.change(change),
-            Wish::TryVoice => self.read_aloud("Hi, I'm Freefall. Hold the talk keys and tell me what to do."),
+            Wish::TryVoice => self.read_aloud("Hi, I'm Dardo. Hold the talk keys and tell me what to do."),
             Wish::Key(name, key) => self.keep_key(name, key),
             Wish::Allow(permission) => self.allow(permission),
             Wish::SeePermissions => self.look_at_permissions(),
@@ -263,11 +276,12 @@ impl App {
             self.give_up(&problem.notice);
         }
         self.follow_voice();
+        self.look_for_needs();
         self.deliver();
     }
 
     fn wants_anything(&self) -> bool {
-        self.wants.request.is_some() || self.wants.talks || self.wants.live
+        self.wants.request.is_some() || self.wants.talks
     }
 
     fn give_up(&mut self, why: &Notice) {
@@ -279,21 +293,29 @@ impl App {
     }
 
     fn stop(&mut self) {
-        self.wants.request = None;
+        if let Some(open) = &self.open {
+            open.session.stop(NackScope::Escape);
+        }
+        // Nothing that they said until now is for what comes next.
+        self.wants = Wants::default();
+        self.end_live();
+        self.microphone = None;
+        self.said.clear();
         self.errands.cancel(&Errand::Words);
         self.ports.sound.hush();
         self.inserted("Insert did not run");
         if self.rehearses() {
             self.view.rehearsal = Some(Rehearsal::Failed("You stopped it.".into()));
         }
-        if let Some(open) = &self.open {
-            open.session.stop(NackScope::Escape);
-        }
         self.show.stage.cancel_preview(now());
     }
 
     /// What went wrong may not go wrong any more.
     fn try_again(&mut self) {
+        self.setback = None;
+        self.patience = Patience::default();
+        self.errands.cancel(&Errand::Again);
+        self.look_at_permissions();
         if self
             .view
             .problem
@@ -305,7 +327,6 @@ impl App {
         if self.open.is_some() {
             return;
         }
-        self.look_at_permissions();
         let failed = self.thinker.take_if(|thinker| thinker.brain.is_err()).is_some();
         let broke = self.broken.take().is_some();
         if failed || (broke && self.thinker.is_none()) {
@@ -332,10 +353,10 @@ impl App {
     /// Whatever goes wrong with a file, the app goes on.
     fn saved(&mut self, what: &str, done: io::Result<()>) {
         if let Err(why) = done {
-            let why = freefall_kernel::private::reason(&why);
+            let why = dardo_kernel::private::reason(&why);
             self.notify(&Notice::new(
                 &format!("Could not save {what}"),
-                format!("Freefall could not save {what}: {why}."),
+                format!("Dardo could not save {what}: {why}."),
             ));
         }
     }
@@ -343,7 +364,7 @@ impl App {
 
 fn missing(lack: Lack) -> Problem {
     Problem {
-        notice: Notice::new(&format!("Turn on {} for Freefall", lack.name()), lack.fix()),
+        notice: Notice::new(&format!("Turn on {} for Dardo", lack.name()), lack.fix()),
         fix: Fix::Allow(lack),
     }
 }

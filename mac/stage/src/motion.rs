@@ -5,28 +5,28 @@ use std::f64::consts::TAU;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use freefall_system::Point;
+use dardo_system::Point;
 
 use crate::choices::Speed;
 use crate::curve::along;
-use crate::flight::{self, Dot, Flight, Pose};
+use crate::flight::{self, Flight, Pose};
 use crate::life::share;
 use crate::mood::{Mood, State};
 use crate::scene::{BREATH, Does, Scene, Trip};
 
 /// How stiff the spring is, and how much it swings: 1 is not at all.
-const STIFF: f64 = 120.0;
-const DAMPED: f64 = 0.72;
+const STIFF: f64 = 240.0;
+const DAMPED: f64 = 0.78;
 /// How far the pointer goes from one that thinks before it comes along: else
 /// nobody could press the button on its pill.
 const NEAR: f64 = 120.0;
 /// A step after standing still, and the longest one: more would throw it.
 const FIRST_STEP: f64 = 1.0 / 60.0;
-const LONGEST_STEP: f64 = 0.05;
-const RIPPLE: Duration = Duration::from_millis(600);
-const BURST: Duration = Duration::from_millis(600);
+const LONGEST_STEP: f64 = 1.0 / 30.0;
+const RIPPLE: Duration = Duration::from_millis(420);
+const BURST: Duration = Duration::from_millis(520);
 const SHAKES: Duration = Duration::from_millis(400);
-/// How fast its rings follow a voice that gets louder, or quieter.
+/// How fast its light follows a voice that gets louder, or quieter.
 const LOUDER: f64 = 0.04;
 const QUIETER: f64 = 0.18;
 
@@ -48,12 +48,13 @@ pub(crate) struct Motion {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Body {
     pub pose: Pose,
-    pub trail: Vec<Dot>,
+    /// Where it was a moment ago, the newest place first.
+    pub trail: Vec<Point>,
     /// Where it landed, and how far its ripple is, from 0 to 1.
     pub ripple: Option<(Point, f64)>,
     /// How far to the side it is, after an error.
     pub shake: f64,
-    /// How far the ring that says "done" is, from 0 to 1.
+    /// How far the light that says "done" is, from 0 to 1.
     pub burst: Option<f64>,
     pub voice: f64,
     /// When it is somewhere else next: now while it moves. `None`: it stays
@@ -217,7 +218,7 @@ impl Going {
     /// As in [`Body::changes`]. `None`: the trip is over.
     fn changes(&self, now: Instant) -> Option<Instant> {
         let ink = self.ink.as_ref().map(|(_, since, lasts)| *since + *lasts);
-        let arrives = ink.unwrap_or_else(|| self.flight.lands());
+        let arrives = ink.unwrap_or_else(|| self.flight.rests());
         match now {
             now if now < arrives => Some(now),
             now if now < self.until => Some(self.until),
@@ -228,7 +229,7 @@ impl Going {
 
 #[cfg(test)]
 mod tests {
-    use freefall_protocol::Label;
+    use dardo_protocol::Label;
 
     use super::*;
     use crate::choices::Choices;
@@ -359,11 +360,11 @@ mod tests {
     fn it_flies_and_lands_with_a_ripple() {
         let mut world = World::new();
         world.stage.fly(TARGET, world.at(0));
-        let body = world.step(300);
+        let body = world.step(100);
         assert!(!body.trail.is_empty() && body.pose.scale > 1.0 && body.ripple.is_none());
-        assert_eq!(body.changes, Some(world.at(300)));
-        // 547 points take 608 ms.
-        let body = world.step(758);
+        assert_eq!(body.changes, Some(world.at(100)));
+        // 547 points take 238 ms.
+        let body = world.step(343);
         assert_eq!(
             body.pose,
             Pose {
@@ -373,7 +374,7 @@ mod tests {
         );
         let (at, share) = body.ripple.unwrap();
         assert!(at == TARGET && (0.24..0.26).contains(&share), "{share}");
-        let body = world.run(760..=4000);
+        let body = world.run(350..=4000);
         assert_eq!((body.ripple, body.pose.tip), (None, REST), "it goes back by itself");
     }
 
@@ -381,11 +382,11 @@ mod tests {
     fn it_flies_from_where_it_is() {
         let mut world = World::new();
         world.stage.fly(TARGET, world.at(0));
-        let half = world.step(300).pose.tip;
-        world.stage.fly(REST, world.at(300));
-        let body = world.step(300);
+        let half = world.step(100).pose.tip;
+        world.stage.fly(REST, world.at(100));
+        let body = world.step(100);
         assert!(body.pose.tip.distance(half) < 0.1);
-        assert_eq!(world.run(300..=2000).pose.tip, REST);
+        assert_eq!(world.run(100..=2000).pose.tip, REST);
         assert_eq!(body.ripple, None, "it never landed there");
     }
 
@@ -400,7 +401,7 @@ mod tests {
         let body = world.step(2000);
         assert_eq!((body.pose.tip, body.changes), (TARGET, None), "it waits there");
         world.stage.cancel_preview(world.at(2000));
-        assert!(world.step(2300).pose.scale > 1.0, "it flies back");
+        assert!(world.step(2100).pose.scale > 1.0, "it flies back");
         let body = world.step(4000);
         assert_eq!((body.pose.tip, body.ripple), (REST, None));
     }
@@ -504,16 +505,16 @@ mod tests {
     }
 
     #[test]
-    fn it_says_done_with_a_ring() {
+    fn it_says_done_with_a_light() {
         let mut world = World::new();
         world.stage.done(world.at(0));
-        assert_eq!(world.step(300).burst, Some(0.5));
+        assert_eq!(world.step(260).burst, Some(0.5));
         let body = world.step(600);
         assert_eq!((body.burst, body.changes), (None, None));
     }
 
     #[test]
-    fn its_rings_follow_the_voice() {
+    fn its_light_follows_the_voice() {
         let mut world = World::new();
         world.stage.microphone(true, world.start);
         world.step(0);

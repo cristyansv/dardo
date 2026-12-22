@@ -3,8 +3,8 @@
 
 use std::rc::Rc;
 
-use freefall_kernel::speech::Samples;
-use freefall_kernel::{Recognizer, SpeechError};
+use dardo_kernel::speech::Samples;
+use dardo_kernel::{Recognizer, SpeechError};
 use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
 
@@ -64,7 +64,7 @@ impl Recognizer for Fallback {
 
 #[cfg(test)]
 mod tests {
-    use freefall_kernel::testing::ScriptedRecognizer;
+    use dardo_kernel::testing::ScriptedRecognizer;
 
     use super::*;
 

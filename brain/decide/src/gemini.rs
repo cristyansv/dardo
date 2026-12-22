@@ -1,9 +1,9 @@
 //! Google's Gemini Decisions API
 //! (<https://aistudio.google.com/docs/decisions-api>).
 
-use freefall_http::Http;
-use freefall_http::image::{Base64, MIME};
-use freefall_kernel::decider::{Answer, DecideError, Decider, Judgment, Observation, Question};
+use dardo_http::Http;
+use dardo_http::image::{Base64, MIME};
+use dardo_kernel::decider::{Answer, DecideError, Decider, Judgment, Observation, Question};
 use futures_util::future::LocalBoxFuture;
 use serde::Serialize;
 use serde_json::Value;
@@ -121,8 +121,8 @@ fn input(about: Observation<'_>) -> Vec<Block<'_>> {
 
 #[cfg(test)]
 mod tests {
-    use freefall_http::testing::{Answer as Reply, StubServer};
-    use freefall_kernel::decider::risk;
+    use dardo_http::testing::{Answer as Reply, StubServer};
+    use dardo_kernel::decider::risk;
     use serde_json::json;
 
     use super::*;

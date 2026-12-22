@@ -1,9 +1,9 @@
 use std::time::Duration;
 
-use freefall_gate::AX_FOCUS_FAILED;
-use freefall_kernel::job::unless;
-use freefall_protocol::Mode;
-use freefall_protocol::brain::{AxElement, AxElements};
+use dardo_gate::AX_FOCUS_FAILED;
+use dardo_kernel::job::unless;
+use dardo_protocol::Mode;
+use dardo_protocol::brain::{AxElement, AxElements};
 use tokio::task::LocalSet;
 use tokio::time::{Instant, sleep};
 
@@ -136,6 +136,23 @@ async fn a_field_is_written_into_after_a_click_and_only_return_asks() {
     assert!(world.user.asked.borrow().is_empty());
     on(&world, &["click 10 55", "press return"]).await;
     assert_eq!(*world.user.asked.borrow(), ["Press Return in \"Write a reply\""]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_key_is_judged_by_what_has_the_keys_in_its_turn() {
+    let asks = ["Press Return in \"Message\""];
+    for (lines, asked) in [
+        (&["press return"][..], &asks[..]),
+        // It was written before the Tab moved them.
+        (&["press tab", "press return"], &asks),
+        (&["press tab", "type \"I am late\""], &[]),
+    ] {
+        let world = World::new(settings());
+        let message = element("AXTextArea", "Message");
+        world.hands.keys.replace(Some(message.into()));
+        on(&world, lines).await;
+        assert_eq!(*world.user.asked.borrow(), asked, "{lines:?}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

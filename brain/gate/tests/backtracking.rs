@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use freefall_gate::deny::{deny_text, normalize_for_deny, windows_asks, windows_deny_text};
+use dardo_gate::deny::{deny_text, normalize_for_deny, windows_asks, windows_deny_text};
 use serde::Deserialize;
 
 /// Twice the text takes twice the time. When every place in it is tried with

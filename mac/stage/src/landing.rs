@@ -4,9 +4,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use freefall_lines::{Command, Place, Verb, drawing};
-use freefall_protocol::brain::InkShape;
-use freefall_system::{Desk, Display, Facts, Handle, Mapping, Point, Rect, Window};
+use dardo_lines::{Command, Place, Verb, drawing};
+use dardo_protocol::brain::InkShape;
+use dardo_system::{Desk, Display, Facts, Handle, Mapping, Point, Rect, Window};
 
 use crate::drawing::Drawing;
 use crate::following::Host;
@@ -192,7 +192,7 @@ fn erase(what: &drawing::Erase, picture: Option<Mapping>) -> Erase {
     }
 }
 
-/// The front one there that is not Freefall's. `app`: only one of that app.
+/// The front one there that is not Dardo's. `app`: only one of that app.
 fn window_under(desk: &dyn Desk, place: Point, app: Option<i32>) -> Option<Window> {
     let me = std::process::id().cast_signed();
     desk.windows().into_iter().find(|window| {
@@ -203,7 +203,7 @@ fn window_under(desk: &dyn Desk, place: Point, app: Option<i32>) -> Option<Windo
 
 #[cfg(test)]
 mod tests {
-    use freefall_system::testing::{FakeDesk, FakeElement};
+    use dardo_system::testing::{FakeDesk, FakeElement};
 
     use super::*;
     use crate::testing::line;

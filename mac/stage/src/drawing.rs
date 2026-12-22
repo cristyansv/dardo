@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
-use freefall_lines::drawing;
-use freefall_system::Point;
+use dardo_lines::drawing;
+use dardo_system::Point;
 
 use crate::colour::Colour;
 use crate::curve;
@@ -19,7 +19,7 @@ pub(crate) struct Drawing {
     pub words: String,
     /// A symbol of the system.
     pub icon: Option<String>,
-    /// `None`: Freefall's.
+    /// `None`: Dardo's.
     pub colour: Option<Colour>,
     /// Of its line, in points.
     pub width: f64,
@@ -36,7 +36,8 @@ impl Drawing {
         drawing.icon = line.icon.clone();
         drawing.colour = line.color.as_deref().and_then(Colour::read);
         drawing.width = line.width.map_or(drawing.width, f64::from);
-        drawing.keep |= line.keep;
+        // An answer goes when it was read.
+        drawing.keep = line.keep && !drawing.is_answer();
         if let (Some(speed), Shape::Ink(_, points)) = (line.speed, &drawing.shape) {
             drawing.draws = by_hand(points, f64::from(speed));
         }
@@ -54,7 +55,7 @@ impl Drawing {
         };
         Drawing {
             name: None,
-            keep: matches!(shape, Shape::Answer(_)),
+            keep: false,
             shape,
             words: words.to_owned(),
             icon: None,
@@ -62,6 +63,10 @@ impl Drawing {
             width,
             draws,
         }
+    }
+
+    pub fn is_answer(&self) -> bool {
+        matches!(self.shape, Shape::Answer(_))
     }
 }
 
@@ -75,7 +80,7 @@ fn by_hand(points: &[Point], speed: f64) -> Duration {
 
 #[cfg(test)]
 mod tests {
-    use freefall_system::{Mapping, Rect};
+    use dardo_system::{Mapping, Rect};
 
     use super::*;
     use crate::testing::drawing;
@@ -108,10 +113,8 @@ mod tests {
             read("card 10 20 \"Sends it\" icon=star.fill").icon.as_deref(),
             Some("star.fill")
         );
-        assert!(
-            read("answer \"It is there.\"").keep,
-            "it stays until the user closes it"
-        );
+        let answer = read("answer \"It is there.\" keep");
+        assert!(answer.is_answer() && !answer.keep, "none of them stays behind");
     }
 
     #[test]

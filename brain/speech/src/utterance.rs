@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
-use freefall_text::unicode::without_marks;
+use dardo_text::unicode::without_marks;
 use regex::Regex;
 
 use crate::audio::{SILENCE_DB, WINDOW, level, samples_in};
@@ -60,7 +60,7 @@ const POLITE: [&str; 9] = [
     "ok",
     "okay",
     "please",
-    "freefall",
+    "dardo",
     "s'il te plait",
     "por favor",
     "bitte",
@@ -161,9 +161,9 @@ mod tests {
             "Stop, stop.",
             "stop stop stop",
             "please stop",
-            "Freefall, stop.",
+            "Dardo, stop.",
             "stop it",
-            "Hey Freefall, stop please!",
+            "Hey Dardo, stop please!",
             "Cancel.",
             "never mind",
             "Arrête.",

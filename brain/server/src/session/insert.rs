@@ -2,12 +2,13 @@
 
 use std::rc::Rc;
 
-use freefall_lines::{MAX_TYPED, quote};
-use freefall_planner::Ended;
-use freefall_protocol::Mode;
-use freefall_text::text::{is_format_char, len};
+use dardo_lines::{MAX_TYPED, quote};
+use dardo_planner::Ended;
+use dardo_protocol::Mode;
+use dardo_text::text::{is_format_char, len};
 use tokio::task::spawn_local;
 
+use super::asked::Cause;
 use super::refusal::{BUSY, Refusal};
 use super::workplace::Workplace;
 
@@ -34,7 +35,9 @@ pub fn insert(place: &Rc<Workplace>, answer: &str) -> Result<(), Refusal> {
     }
     let place = place.clone();
     spawn_local(async move {
-        let ended = place.act(Rc::new(turn), vec![format!("type {}", quote(&text))]).await;
+        let ended = place
+            .act(Rc::new(turn), Cause::default(), vec![format!("type {}", quote(&text))])
+            .await;
         if let Err(refusal @ Refusal::Acting(_)) = &ended {
             place.error(refusal.code(), refusal.to_string());
         }
@@ -59,9 +62,9 @@ fn one_line(text: &str) -> String {
 mod tests {
     use std::time::Duration;
 
-    use freefall_gate::acting;
-    use freefall_kernel::Config;
-    use freefall_kernel::testing::ScriptedModel;
+    use dardo_gate::acting;
+    use dardo_kernel::Config;
+    use dardo_kernel::testing::ScriptedModel;
     use serde_json::{Value, json};
     use tokio::time::sleep;
 

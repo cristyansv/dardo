@@ -1,25 +1,19 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/freefall-logo-dark.png">
-    <img src="assets/freefall-logo-light.png" alt="Freefall" width="320">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/dardo-logo-dark.png">
+    <img src="assets/dardo-logo-light.png" alt="Dardo" width="320">
   </picture>
 </p>
 
 <p align="center">Tell your Mac what to do. It looks at the screen, clicks, types, and checks that it worked.</p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/box-dark.png">
-    <img src="assets/box-light.png" alt="The box of Freefall with a task it is doing, its steps, and the last tasks" width="360">
-  </picture>
-</p>
-
-Freefall is an open-source agent for your computer that you talk to. It hears you
+Dardo is an open-source agent for your computer that you talk to. It hears you
 with a speech model on your own Mac, and it thinks with the Claude or ChatGPT
 plan you already have, with an API key, or with a model of your own.
 
-This is an independent rewrite in Rust of
-[Freefall by Walid Boulanouar](https://github.com/walidboulanouar/freefall): one
+Dardo began as
+[Freefall by Walid Boulanouar](https://github.com/walidboulanouar/freefall),
+and is an independent rewrite of it in Rust: one
 program of 32 MB in place of a Swift app with a Python program beside it.
 [What is different](DIFFERENCES.md).
 
@@ -30,50 +24,53 @@ You need a Mac with Apple silicon and macOS 14 or later,
 (`xcode-select --install`).
 
 ```sh
-git clone https://github.com/manurueda/freefall-rs
-cd freefall-rs
+git clone https://github.com/manurueda/dardo
+cd dardo
 SIGN=local mac/program/package/build.sh
-open target/package/Freefall.app
+open target/package/Dardo.app
 ```
 
 `SIGN=local` signs the app with a certificate made for your Mac, in a keychain of
 its own. With it macOS keeps the permissions you gave when you build again. The
 first steps in the app ask for everything else.
 
+Or take `Dardo.zip` from the
+[latest release](https://github.com/manurueda/dardo/releases/latest). Its
+certificate is not one of Apple's, so the first time you have to allow it in
+System Settings > Privacy & Security.
+
 So far it has run on one Mac (M3 Max, macOS 27). If it does not work on yours,
-open an issue with what `freefall doctor` says.
+open an issue with what `dardo doctor` says.
 
 ## Use
 
-- Hold **⌃Space**, say what you want, and let go. Where macOS switches the
-  keyboard with ⌃Space, it is **⌃⇧Space**.
-- **⇧⌘Space** opens the box to write it.
-- **Live** listens all the time, so you do not hold a key.
-- **Esc twice** stops everything.
+Just talk. It listens from the start, your words become text on your Mac, and it
+begins a moment after you stop. What needs no thinking happens at once: "scroll
+down", "next tab", "type I'll be late and send it", "take a screenshot".
 
-| Mode | |
-|---|---|
-| Dry run | It shows what it would do, and does nothing |
-| Guide | It explains, points and draws on your screen, and never acts |
-| Background | It works in your apps without your mouse. Some apps ignore clicks while they are behind |
-| Drive | It uses your mouse and keyboard. You have to allow it first |
-
-It can see the whole screen, or only one app that you pick.
+- **Live**, in the menu bar, is that listening. Without it, hold **⌃Space**, say
+  what you want, and let go. Where macOS switches the keyboard with ⌃Space, it is
+  **⌃⇧Space**.
+- **Background**, below it, is for working in your apps without your mouse. Some
+  apps ignore clicks while they are behind. Without it, it uses your mouse and
+  keyboard, and stops when you touch them.
+- "**Stop**", or **Esc twice**, stops everything.
 
 ## Models
 
 | You have | Model | Needs |
 |---|---|---|
-| A Claude plan | `claude-code:claude-opus-5-6` | [Claude Code](https://code.claude.com), signed in |
+| A Claude plan | `claude-code:claude-sonnet-5-6` | [Claude Code](https://code.claude.com), signed in |
 | A ChatGPT plan | `chatgpt:default` | [Codex CLI](https://github.com/openai/codex), signed in |
 | An API key | `openai:`, `anthropic:`, `gemini:`, `openrouter:`, `deepseek:` or `vercel:` | The key |
 | A model of your own | `ollama:`, `lmstudio:`, `vllm:` or `openai-compatible:` | A model that sees pictures |
 
-With a plan, Freefall starts `claude` or `codex` as you would, and never reads
+With a plan, Dardo starts `claude` or `codex` as you would, and never reads
 how you are signed in. Check that the terms of your plan allow it.
 
 Speech runs on your Mac with Cohere Transcribe Nano (14 languages) or Parakeet
-(25 languages), which you download in the app. You can pick a service instead.
+(25 languages), which you download in the first steps. You pick once, there;
+later it is a line in `~/.config/dardo/config.toml`.
 
 ## Privacy
 
@@ -87,13 +84,16 @@ Speech runs on your Mac with Cohere Transcribe Nano (14 languages) or Parakeet
 - Password fields are black in the pictures and never read. A field that its app
   does not call a password field cannot be known.
 - Keys are in the login keychain. Settings, tasks and memory are files that only
-  you can read, and you can delete them in Settings.
+  you can read, in `~/Library/Application Support/Dardo`.
 
 ## Safety
 
-- It asks before it sends, deletes, pays or types a password. No answer is a no.
-  You can turn these questions off.
-- In Drive it stops when you touch the mouse or the keyboard.
+- What you ask for is done: say "send it", and it is sent, without a question.
+- It asks before it sends, deletes, closes or signs in to something you did not
+  ask for, and before money leaves, whatever you said. Say yes, press the key or
+  click; no answer is a no. You can turn these questions off.
+- It stops when you touch the mouse or the keyboard, unless it works in the
+  background.
 - It never locks the Mac, logs you out or forces an app to quit.
 - At the end it looks at the screen again. If it cannot see that it worked, it
   says so.
@@ -124,21 +124,21 @@ best for Live, how it was measured, and what was not.
 The app is also a command:
 
 ```sh
-alias freefall=/Applications/Freefall.app/Contents/MacOS/Freefall   # where you put it
-freefall doctor     # what works here, and what to fix
-freefall help
+alias dardo=/Applications/Dardo.app/Contents/MacOS/Dardo   # where you put it
+dardo doctor     # what works here, and what to fix
+dardo help
 ```
 
 Other agents can use the app that is open, with the mode and the permissions you
 gave it:
 
 ```sh
-claude mcp add freefall -- /Applications/Freefall.app/Contents/MacOS/Freefall mcp
+claude mcp add dardo -- /Applications/Dardo.app/Contents/MacOS/Dardo mcp
 ```
 
-`freefall serve` opens the brain for a front end of your own, which talks to it
+`dardo serve` opens the brain for a front end of your own, which talks to it
 as [protocol](protocol/README.md) says. What the app does not show can be set in
-`~/.config/freefall/config.toml`: every setting is in
+`~/.config/dardo/config.toml`: every setting is in
 [config](brain/kernel/src/config/mod.rs).
 
 ## Windows and Linux
@@ -150,7 +150,7 @@ what they decide is tested, but **nobody has run them on a real desktop yet**.
 ## Development
 
 ```sh
-./check.sh        # format, lints and 1,900 tests, without network or screen
+./check.sh        # format, lints and 2,200 tests, without network or screen
 ```
 
 [ARCHITECTURE.md](ARCHITECTURE.md) says what is where,
@@ -167,5 +167,7 @@ what they decide is tested, but **nobody has run them on a real desktop yet**.
   (MIT), for the keys of Windows.
 - Cohere (Apache 2.0), NVIDIA and Moondream (CC BY 4.0) for the speech models,
   and melser, istupakov and Olicorne for making ONNX files of them.
+- [Geist](https://github.com/vercel/geist-font) by Vercel and basement.studio
+  (SIL Open Font License 1.1), for the letters.
 
 [MIT](LICENSE), as the original.

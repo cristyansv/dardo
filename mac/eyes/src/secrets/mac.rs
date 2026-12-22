@@ -6,8 +6,8 @@ use std::process;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use dardo_system::{Answer, Desk, Handle, Node, Process};
 use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
-use freefall_system::{Answer, Desk, Handle, Node, Process};
 use objc2::rc::autoreleasepool;
 use objc2_application_services::AXIsProcessTrusted;
 
@@ -89,7 +89,7 @@ impl Looker for Accessibility {
         let (desk, found) = (self.desk.clone(), self.found.clone());
         let work = move || autoreleasepool(|_| found(run(errand, &*desk)));
         if is_ours {
-            // Only the main thread can tell of Freefall's own windows: another
+            // Only the main thread can tell of Dardo's own windows: another
             // one would wait for it with accessibility locked for everybody.
             DispatchQueue::main().exec_async(work);
         } else {
@@ -105,7 +105,7 @@ impl Drop for Accessibility {
     }
 }
 
-/// For when Freefall starts: what it left switched on in other apps when it
+/// For when Dardo starts: what it left switched on in other apps when it
 /// did not get to end.
 pub(crate) fn undo_a_crash(note: &Path, desk: &dyn Desk) {
     trees::undo_a_crash(note, desk, quick);
@@ -150,14 +150,8 @@ impl Keys for MacKeys {
     }
 
     fn are_secret(&self) -> bool {
-        // SAFETY: it takes nothing, and answers from any thread.
-        unsafe { IsSecureEventInputEnabled() != 0 }
+        self.0.types_in_secret()
     }
-}
-
-#[link(name = "Carbon", kind = "framework")]
-unsafe extern "C" {
-    fn IsSecureEventInputEnabled() -> u8;
 }
 
 fn quick(pid: i32) -> Handle {

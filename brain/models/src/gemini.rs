@@ -5,12 +5,12 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use async_stream::try_stream;
-use freefall_http::Http;
-use freefall_http::image::{Base64, MIME};
-use freefall_kernel::model::{Cause, Space};
-use freefall_kernel::redact::redact_provider_text;
-use freefall_kernel::{Delta, Frame, Model, ModelError, Role, StreamTiming, Turn};
-use freefall_text::text::prefix;
+use dardo_http::Http;
+use dardo_http::image::{Base64, MIME};
+use dardo_kernel::model::{Cause, Space};
+use dardo_kernel::redact::redact_provider_text;
+use dardo_kernel::{Delta, Frame, Model, ModelError, Role, StreamTiming, Turn};
+use dardo_text::text::prefix;
 use futures_util::Stream;
 use futures_util::stream::LocalBoxStream;
 use regex::Regex;
@@ -285,7 +285,7 @@ impl Model for Gemini {
 mod tests {
     use super::*;
     use crate::testing::{events, frame, reply_to, sent, text_of};
-    use freefall_http::testing::{Answer, StubServer};
+    use dardo_http::testing::{Answer, StubServer};
     use serde_json::json;
 
     fn at(server: &StubServer, model: &str) -> Gemini {

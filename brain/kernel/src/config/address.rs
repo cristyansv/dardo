@@ -28,7 +28,7 @@ impl Config {
             check_base_url(
                 vendor,
                 &url,
-                self.env.get("FREEFALL_ALLOW_CLEARTEXT_BASE_URL") == Some("1"),
+                self.env.get("DARDO_ALLOW_CLEARTEXT_BASE_URL") == Some("1"),
             )?;
         }
         Ok(url)
@@ -36,7 +36,7 @@ impl Config {
 
     /// The configured address, for a caller with a stricter check of its own.
     pub fn base_url_unchecked(&self, vendor: &str) -> String {
-        let name = format!("FREEFALL_{}_BASE_URL", vendor.to_uppercase().replace('-', "_"));
+        let name = format!("DARDO_{}_BASE_URL", vendor.to_uppercase().replace('-', "_"));
         let url = self
             .env
             .get(&name)
@@ -86,7 +86,7 @@ fn check_base_url(vendor: &str, url: &str, cleartext_ok: bool) -> Result<(), Con
     if parsed.scheme() == "http" && !is_loopback(host) && !cleartext_ok {
         return bad(format!(
             "uses cleartext http:// to {host:?}, which would send keys and screenshots unencrypted; use https://, an \
-             SSH tunnel to a local port, or set FREEFALL_ALLOW_CLEARTEXT_BASE_URL=1"
+             SSH tunnel to a local port, or set DARDO_ALLOW_CLEARTEXT_BASE_URL=1"
         ));
     }
     Ok(())

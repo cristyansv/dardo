@@ -72,7 +72,7 @@ fn make_private(folder: &Path) -> io::Result<()> {
     let found = fs::metadata(folder)?;
     let open_to = found.mode() & OTHERS;
     if found.uid() != getuid().as_raw() || open_to & OTHERS_WRITE != 0 {
-        let why = "~/.freefall must be private (0700)";
+        let why = "~/.dardo must be private (0700)";
         return Err(io::Error::new(ErrorKind::PermissionDenied, why));
     }
     // Others could read it but never write to it, so nothing in it is theirs.
@@ -89,7 +89,7 @@ mod tests {
     #[test]
     fn the_folder_is_only_for_the_user() {
         let home = tempfile::tempdir().unwrap();
-        let folder = home.path().join(".freefall");
+        let folder = home.path().join(".dardo");
         let mode = || fs::metadata(&folder).unwrap().mode() & 0o777;
         make_private(&folder).unwrap();
         assert_eq!(mode(), 0o700);

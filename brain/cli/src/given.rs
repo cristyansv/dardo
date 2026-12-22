@@ -4,13 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::env::current_dir;
 use std::io;
 
-use freefall_http::Http;
-use freefall_kernel::Config;
-use freefall_kernel::config::{ConfigError, Env, Sources};
-use freefall_kernel::egress::keep_unnamed_local;
-use freefall_kernel::keyless::leave_out;
-use freefall_models::accounts;
-use freefall_models::first_model::{self, Plans};
+use dardo_http::Http;
+use dardo_kernel::Config;
+use dardo_kernel::config::{ConfigError, Env, Sources};
+use dardo_kernel::egress::keep_unnamed_local;
+use dardo_kernel::keyless::leave_out;
+use dardo_models::accounts;
+use dardo_models::first_model::{self, Plans};
 use tokio::runtime::{Builder, LocalOptions};
 use toml::{Table, Value};
 
@@ -52,7 +52,7 @@ impl Given {
             } else if flags.contains(&name) && value.is_none() {
                 given.flags.insert(name.into());
             } else {
-                return Err(format!("there is no option {arg}: see freefall --help"));
+                return Err(format!("there is no option {arg}: see dardo --help"));
             }
         }
         Ok(given)

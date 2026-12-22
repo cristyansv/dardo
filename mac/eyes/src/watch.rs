@@ -8,12 +8,13 @@ use std::sync::mpsc::{Sender, channel};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
-use freefall_system::{Desk, Mac, OwnWindows};
+use dardo_system::{Desk, Mac, OwnWindows};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use crate::aim::Aim;
 use crate::audience::Audience;
 use crate::camera::Refused;
+use crate::pace::{Acted, Pace};
 use crate::secrets::{self, Accessibility};
 use crate::seen::{Options, Seen, Sight};
 use crate::stream::{Buffer, Stream};
@@ -27,7 +28,13 @@ pub struct Eyes {
 }
 
 /// What goes wrong comes as [`Seen::Lost`].
-pub fn watch(sight: Sight, options: Options, desk: Arc<dyn Desk>, own: OwnWindows) -> (Eyes, UnboundedReceiver<Seen>) {
+pub fn watch(
+    sight: Sight,
+    options: Options,
+    desk: Arc<dyn Desk>,
+    own: OwnWindows,
+    acted: Acted,
+) -> (Eyes, UnboundedReceiver<Seen>) {
     let (told, seen) = unbounded_channel();
     let (events, coming) = channel();
     let is_gone = Arc::new(AtomicBool::new(false));
@@ -42,9 +49,9 @@ pub fn watch(sight: Sight, options: Options, desk: Arc<dyn Desk>, own: OwnWindow
             let _ = from_looker.send(Event::Found(found));
         };
         let looker = Accessibility::new(desk.clone(), options.note, found);
-        let camera = Stream::new(options.pace, from_stream);
-        let aim = Aim::new(sight, options.longest, desk.clone(), own, camera);
-        Watcher::new(aim, looker, desk, watching, options.quality, Instant::now()).run(&coming);
+        let aim = Aim::new(sight, options.longest, desk.clone(), own, Stream::new(from_stream));
+        let pace = Pace::new(options.pace, acted);
+        Watcher::new(aim, pace, looker, desk, watching, options.quality, Instant::now()).run(&coming);
     };
     let thread = thread::Builder::new().name("eyes".into()).spawn(look).ok();
     if thread.is_none() {

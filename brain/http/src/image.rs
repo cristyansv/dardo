@@ -3,7 +3,7 @@
 
 use base64::display::Base64Display;
 use base64::engine::general_purpose::STANDARD;
-use freefall_kernel::Frame;
+use dardo_kernel::Frame;
 use serde::{Serialize, Serializer};
 
 pub const MIME: &str = "image/jpeg";

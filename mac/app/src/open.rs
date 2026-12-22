@@ -3,13 +3,13 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_eyes::{Seen, Sight};
-use freefall_hands::{Takeover, Tolerance};
-use freefall_kernel::Job;
-use freefall_kernel::connection::Connection;
-use freefall_kernel::job::unless;
-use freefall_protocol::Mode;
-use freefall_system::Desk;
+use dardo_eyes::{Seen, Sight};
+use dardo_hands::{Takeover, Tolerance};
+use dardo_kernel::Job;
+use dardo_kernel::connection::Connection;
+use dardo_kernel::job::unless;
+use dardo_protocol::Mode;
+use dardo_system::Desk;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::sleep;
 
@@ -142,9 +142,9 @@ async fn watch(mac: Rc<dyn Mac>, sight: Sight, seen: UnboundedSender<Seen>) {
 
 #[cfg(test)]
 mod tests {
-    use freefall_protocol::NackScope;
-    use freefall_protocol::brain::ClientEvent;
-    use freefall_system::Point;
+    use dardo_protocol::NackScope;
+    use dardo_protocol::brain::ClientEvent;
+    use dardo_system::Point;
 
     use super::*;
     use crate::settings::Settings;

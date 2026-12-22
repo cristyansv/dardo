@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::str::FromStr;
 
-use freefall_hands::keys;
-use freefall_lines::keys::key;
+use dardo_hands::keys;
+use dardo_lines::keys::key;
 use serde::{Deserialize, Serialize};
 
 /// In the order macOS shows them.
@@ -111,7 +111,7 @@ impl Shortcut {
     }
 
     /// Why the user cannot have it. `others`: what they already use in
-    /// Freefall.
+    /// Dardo.
     pub fn refusal(&self, others: &[Shortcut]) -> Option<String> {
         let key = self.key();
         if key == "escape" {
@@ -119,7 +119,7 @@ impl Shortcut {
         }
         if others.contains(self) {
             return Some(format!(
-                "{self} is already a Freefall shortcut. Each one needs its own keys."
+                "{self} is already a Dardo shortcut. Each one needs its own keys."
             ));
         }
         let types = self.modifiers.iter().all(|m| *m == Modifier::Shift);
@@ -249,7 +249,7 @@ mod tests {
         assert_eq!(why("cmd+space"), "⌘Space is used by macOS for Spotlight.");
         assert!(why("control+escape").contains("Esc twice"));
         assert!(why("k").contains("normal typing") && why("shift+k").contains("normal typing"));
-        assert!(why("control+space").contains("already a Freefall shortcut"));
+        assert!(why("control+space").contains("already a Dardo shortcut"));
         for fine in ["f13", "option+cmd+k", "control+option+cmd+.", "control+shift+space"] {
             assert_eq!(Shortcut::of(fine).refusal(&[Shortcut::talk()]), None);
         }

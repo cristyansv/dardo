@@ -1,5 +1,5 @@
 [package]
-name = "freefall-picture"
+name = "dardo-picture"
 description = "Reading, cutting and writing screenshots"
 version.workspace = true
 edition.workspace = true

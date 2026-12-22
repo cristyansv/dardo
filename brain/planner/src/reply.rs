@@ -1,7 +1,7 @@
 //! Reads whole command lines out of a reply the model is still writing.
 
-use freefall_kernel::{Delta, Frame, ModelError, Platform};
-use freefall_lines::{Command, Elements, Grammar, Rejected, Stream, Verb};
+use dardo_kernel::{Delta, Frame, ModelError, Platform};
+use dardo_lines::{Command, Elements, Grammar, Rejected, Stream, Verb};
 
 use crate::settings::{Settings, scale};
 use crate::story::Story;

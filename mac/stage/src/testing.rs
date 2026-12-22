@@ -1,27 +1,32 @@
 //! For tests: what is shown, as somebody who looks at the screen can tell it.
 
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use freefall_system::{Display, Point, Rect};
+use dardo_system::{Display, Point, Rect};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_quartz_core::CALayer;
 
 use crate::board::Mark;
+use crate::colour::{self, Colour};
 use crate::motion::Motion;
 use crate::overlay::Card;
-use crate::paint::{Canvas, Companion, Drawings, Rings, at_once, picture, rect};
-use crate::scene::{Says, Scene};
-use crate::shape::Shape;
+use crate::paint::{self, Canvas, Companion, Drawings, ICON, Rings, at_once, picture, rect};
+use crate::scene::Scene;
+use crate::taken::Taken;
 use crate::theme::Look;
+
+/// How well two colours can be told apart, from 1 to 21, as WCAG counts it.
+pub fn contrast(this: u32, that: u32) -> f64 {
+    colour::contrast(Colour::hex(this), Colour::hex(that))
+}
 
 /// What somebody who looks at the screen can tell, for tests.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Read {
-    /// The words on the pill: those of the question while there is one.
-    /// Empty: none.
+    /// What it is doing, in a word, or what the question is about. Empty:
+    /// nothing.
     pub pill: String,
     /// All of it, also while its letters still come.
     pub bubble: Option<String>,
@@ -38,9 +43,9 @@ pub struct Read {
 impl Scene {
     pub fn read(&self, now: Instant) -> Read {
         Read {
-            pill: match self.says(now) {
-                Some(Says::Mood(state)) => state.words,
-                Some(Says::Question(question)) => question.about.clone(),
+            pill: match &self.question {
+                Some(question) => question.about.clone(),
+                None if self.shows_companion() => self.moods.at(now).words,
                 None => String::new(),
             },
             bubble: self.speech(now).map(|bubble| bubble.text.clone()),
@@ -52,7 +57,31 @@ impl Scene {
     }
 }
 
-/// A picture of what is over a gray desktop, made without a window.
+/// The app's icon, so many pixels wide: the bytes of a PNG.
+pub fn icon(pixels: u32) -> Vec<u8> {
+    let scale = f64::from(pixels) / ICON.w;
+    let canvas = Canvas {
+        look: Look::default(),
+        scale,
+        still_at: Some(Duration::ZERO),
+    };
+    at_once(|| picture(&paint::icon(canvas, pixels <= 32), scale))
+}
+
+/// The logo, so many pixels to each of its points: the bytes of a PNG.
+pub fn logo(is_dark: bool, scale: f64) -> Vec<u8> {
+    let canvas = Canvas {
+        look: Look {
+            is_dark,
+            ..Look::default()
+        },
+        scale,
+        still_at: Some(Duration::ZERO),
+    };
+    at_once(|| picture(&paint::logo(canvas), scale))
+}
+
+/// A picture of what is over a wallpaper, made without a window.
 #[derive(Debug, Clone, Copy)]
 pub struct Shot {
     /// The part of the screens in it, as if that was a display.
@@ -61,39 +90,46 @@ pub struct Shot {
     pub is_dark: bool,
     /// Increase Contrast.
     pub is_strong: bool,
+    /// Pixels to a point.
+    pub scale: f64,
+    /// So many points of a long answer are above what shows of it.
+    pub scrolled: f64,
+    /// Else it is clear, to lay it on another one.
+    pub has_desk: bool,
 }
 
 impl Shot {
-    /// The bytes of a PNG, two pixels to a point.
+    /// The bytes of a PNG.
     pub fn paint(&self, scene: &Scene, now: Instant) -> Vec<u8> {
         let canvas = Canvas {
             look: Look {
                 is_dark: self.is_dark,
                 is_strong: self.is_strong,
                 is_still: false,
+                is_opaque: false,
             },
-            scale: 2.0,
+            scale: self.scale,
             still_at: Some(Duration::from_millis(400)),
         };
         at_once(|| {
-            let desk = canvas.desk(self.area);
+            let desk = canvas.desk(self.area, self.has_desk);
             let body = Motion::default().step(scene, self.pointer, false, now);
             let display = Display {
                 id: 1,
                 area: self.area,
                 scale: canvas.scale,
             };
-            let cards = self.cards(canvas, scene);
-            let places = cards.iter().map(|(number, area, _)| (*number, *area)).collect();
             let mut rings = Rings::new(canvas, display);
             rings.show(scene, now);
             desk.addSublayer(&rings.layer);
             let mut drawings = Drawings::new(canvas, display);
-            drawings.show(scene, &places, now);
+            drawings.arrange(scene, None, now);
+            let card = self.card(canvas, scene, &drawings.taken());
+            drawings.show(scene, card.as_ref().map(|(number, area, _)| (*number, *area)), now);
             let hovered = drawings.at(self.pointer, now);
             drawings.hover(hovered.map(|(number, _)| number));
             desk.addSublayer(&drawings.layer);
-            for (_, _, card) in cards {
+            if let Some((_, _, card)) = card {
                 desk.addSublayer(&card);
             }
             let mut companion = Companion::new(canvas, self.area);
@@ -103,22 +139,17 @@ impl Shot {
         })
     }
 
-    /// The answers, whose windows are never shown.
-    fn cards(&self, canvas: Canvas, scene: &Scene) -> Vec<(u64, Rect, Retained<CALayer>)> {
-        let answer = |mark: &Arc<Mark>| match mark.drawing.shape {
-            Shape::Answer(about) => {
-                let main = MainThreadMarker::new().expect("AppKit makes a card only on the main thread");
-                let card = Card::new(main, canvas, mark.number, &mark.drawing, Rc::new(|_| {}));
-                let area = card.place(about, self.area);
-                let layer = card.picture(main);
-                // The desk counts from its bottom.
-                let (x, y) = (area.x - self.area.x, self.area.bottom() - area.bottom());
-                layer.setFrame(rect(Rect::new(x, y, area.w, area.h)));
-                Some((mark.number, area, layer))
-            }
-            _ => None,
-        };
-        scene.marks.iter().filter_map(answer).collect()
+    /// The answer, whose window is never shown: its number, and where it is.
+    fn card(&self, canvas: Canvas, scene: &Scene, taken: &Taken) -> Option<(u64, Rect, Retained<CALayer>)> {
+        let Mark { number, drawing, .. } = &**scene.marks.iter().find(|mark| mark.drawing.is_answer())?;
+        let main = MainThreadMarker::new().expect("AppKit makes a card only on the main thread");
+        let card = Card::new(main, canvas, *number, drawing, Rc::new(|_| {}));
+        let area = card.place(drawing.shape.bounds(), self.area, taken);
+        let layer = card.picture(main, canvas, self.scrolled);
+        // The desk counts from its bottom.
+        let (x, y) = (area.x - self.area.x, self.area.bottom() - area.bottom());
+        layer.setFrame(rect(Rect::new(x, y, area.w, area.h)));
+        Some((*number, area, layer))
     }
 }
 
@@ -130,10 +161,10 @@ pub(crate) use lines::{drawing, drawn, line};
 mod lines {
     use std::time::Instant;
 
-    use freefall_lines::testing::{element, line_on};
-    use freefall_lines::{Command, Verb, drawing};
-    use freefall_system::testing::FakeDesk;
-    use freefall_system::{Desk, Display, Mapping};
+    use dardo_lines::testing::{element, line_on};
+    use dardo_lines::{Command, Verb, drawing};
+    use dardo_system::testing::FakeDesk;
+    use dardo_system::{Desk, Display, Mapping};
 
     use crate::choices::Choices;
     use crate::landing::Landing;
@@ -176,7 +207,7 @@ mod lines {
 mod tests {
     use std::time::Duration;
 
-    use freefall_protocol::Label;
+    use dardo_protocol::Label;
 
     use super::*;
     use crate::choices::Choices;

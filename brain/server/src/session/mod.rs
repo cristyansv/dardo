@@ -1,5 +1,6 @@
 //! One app's session: what the app says, and what comes of it.
 
+mod asked;
 mod board;
 mod calls;
 mod client;
@@ -28,14 +29,15 @@ use std::convert::Infallible;
 use std::future::pending;
 use std::rc::Rc;
 
-use freefall_kernel::connection::Message;
-use freefall_kernel::egress::voice_stays_local;
-use freefall_kernel::{Config, SessionClock};
-use freefall_planner::Ids;
-use freefall_protocol::brain::{ClientEvent, ClientState, Incoming, InputTextAppend, LiveStart, SessionCreate, TaskId};
-use freefall_protocol::media::{self, MediaKind};
-use freefall_protocol::{Mode, NackScope, Origin, SessionCreated, ev};
-use freefall_speech::{clean_transcript, early_enabled, is_stop};
+use dardo_gate::is_yes;
+use dardo_kernel::connection::Message;
+use dardo_kernel::egress::voice_stays_local;
+use dardo_kernel::{Config, SessionClock};
+use dardo_planner::Ids;
+use dardo_protocol::brain::{ClientEvent, ClientState, Incoming, InputTextAppend, LiveStart, SessionCreate, TaskId};
+use dardo_protocol::media::{self, MediaKind};
+use dardo_protocol::{Mode, NackScope, Origin, SessionCreated, ev};
+use dardo_speech::{clean_transcript, early_enabled, is_stop};
 use futures_util::future::join3;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -98,7 +100,7 @@ impl Session {
         let wire = Rc::new(Wire::new(format!("s_{}", random_hex()?), clock, out));
         let created = SessionCreated {
             session: wire.session().into(),
-            brain: concat!("freefall/", env!("CARGO_PKG_VERSION")).into(),
+            brain: concat!("dardo/", env!("CARGO_PKG_VERSION")).into(),
             provider: Some(config.provider.clone()),
             decider: Some(config.decider.clone()),
             stt: Some(config.stt.clone()),
@@ -291,6 +293,8 @@ impl Session {
             self.place.error(talk::CODE, NOTHING);
         } else if is_stop(&words) {
             self.stop().await;
+        } else if self.place.client.is_asking() && is_yes(&words) {
+            self.place.client.agree();
         } else {
             let pointer = self.talk.pointed();
             let wanted = Wanted::new(words, Origin::User);

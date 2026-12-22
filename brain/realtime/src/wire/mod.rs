@@ -7,9 +7,9 @@ mod qwen;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use freefall_http::error_text;
-use freefall_live::RATE;
-use freefall_speech::resampled;
+use dardo_http::error_text;
+use dardo_live::RATE;
+use dardo_speech::resampled;
 use serde_json::{Value, json};
 use url::Url;
 
@@ -155,7 +155,7 @@ fn google(base_url: &str) -> (String, String) {
 mod testing {
     use std::rc::Rc;
 
-    use freefall_kernel::Frame;
+    use dardo_kernel::Frame;
     use tokio::sync::oneshot;
 
     use super::*;

@@ -1,8 +1,8 @@
 //! Long replies.
 
-use freefall_lines::drawing::{Drawing, MAX_ANSWER, Shape};
-use freefall_lines::{Command, Place, Verb};
-use freefall_text::text::is_printable_char;
+use dardo_lines::drawing::{Drawing, MAX_ANSWER, Shape};
+use dardo_lines::{Command, Place, Verb};
+use dardo_text::text::is_printable_char;
 
 /// The bubble a `say` goes to shows four short lines for a few seconds.
 const BUBBLE_CHARS: usize = 90;

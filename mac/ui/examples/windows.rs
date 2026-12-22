@@ -1,10 +1,9 @@
 //! The real windows on this Mac, with an app that only plays. For a look by
-//! hand: the icon, the box, the menus and the shortcuts.
+//! hand: the icon, the menu, the windows and the shortcuts.
 //!
-//! `cargo run -p freefall-ui --example windows`
+//! `cargo run -p dardo-ui --example windows`
 //!
-//! Quit Freefall first: both would have the same shortcuts. What you ask it
-//! for goes on until you stop it, and then there is an answer.
+//! Quit Dardo first: both would have the same shortcuts.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -13,7 +12,7 @@ fn main() {}
 fn main() {
     use std::thread;
 
-    use freefall_ui::testing::samples;
+    use dardo_ui::testing::samples;
     use objc2::MainThreadMarker;
     use tokio::sync::{mpsc, watch};
 
@@ -25,24 +24,22 @@ fn main() {
             tell.send_modify(|view| play::answer(view, wish));
         }
     });
-    freefall_ui::run(mtm, view, wishes, || {});
+    dardo_ui::run(mtm, view, wishes, || {});
 }
 
 #[cfg(target_os = "macos")]
 mod play {
     use std::sync::Arc;
 
-    use freefall_app::{NewKey, Rehearsal, Talk, View, Wish};
-    use freefall_ui::testing::samples;
+    use dardo_app::{NewKey, Rehearsal, Talk, View, Wish};
+    use dardo_ui::testing::samples;
 
     pub fn answer(view: &mut View, wish: Wish) {
         match wish {
             Wish::Change(change) => change(Arc::make_mut(&mut view.settings)),
             Wish::Agree(yes) => view.asks = !yes,
-            Wish::Ask(_) => *view = with_settings_of(view, samples::working()),
-            Wish::Stop => *view = with_settings_of(view, samples::answered()),
-            Wish::CloseCard | Wish::Insert => view.card = None,
-            Wish::Talk(is_down) => view.talk = if is_down { Talk::Held } else { Talk::Off },
+            Wish::Again => *view = with_settings_of(view, samples::ready()),
+            Wish::Live(true) => view.talk = samples::live().talk,
             Wish::Live(false) => view.talk = Talk::Off,
             Wish::Rehearse(_) => view.rehearsal = Some(Rehearsal::Done),
             Wish::Key(name, Some(_)) => {

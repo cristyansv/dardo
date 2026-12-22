@@ -1,24 +1,30 @@
-//! What Freefall shows over the screen: the companion with its pill and its
+//! What Dardo shows over the screen: the companion with its pill and its
 //! bubble, and what the agent draws. [`Stage`] knows what there is to show,
 //! on the engine's thread; [`Overlay`] paints it, on the main one.
 #![cfg(target_os = "macos")]
 
 mod announcer;
 mod answer;
+mod blur;
 mod board;
 pub mod brand;
+mod breaking;
 mod bubble;
 mod choices;
 mod colour;
 mod curve;
+pub mod dart;
 mod drawing;
 mod fitting;
 mod flight;
+mod flow;
 mod following;
 mod geometry;
 mod landing;
 mod layout;
+pub mod lettering;
 mod life;
+pub mod logo;
 mod mood;
 mod motion;
 mod overlay;
@@ -27,18 +33,25 @@ mod placing;
 mod press;
 mod progress;
 mod question;
+mod reading;
 mod scene;
 mod shape;
+mod signs;
 mod stage;
+mod stay;
+mod taken;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod theme;
 mod touch;
 
+pub use blur::Blur;
 pub use choices::{Choices, Speed};
 pub use following::{Seen, Watch};
 pub use landing::Landing;
 pub use overlay::Overlay;
+pub use paint::{Setting, Text, letters_as_they_are, spoken};
+pub use reading::{Reading, Scroll};
 pub use scene::Scene;
 pub use stage::Stage;
-pub use touch::Touch;
+pub use touch::{Touch, Waits};

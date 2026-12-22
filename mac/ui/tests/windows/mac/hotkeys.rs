@@ -6,7 +6,7 @@ use std::ffi::{c_ulong, c_void};
 use std::ptr;
 use std::rc::Rc;
 
-use freefall_ui::testing::host::*;
+use dardo_ui::testing::host::*;
 use objc2::MainThreadMarker;
 
 const PRESSED: u32 = 5;

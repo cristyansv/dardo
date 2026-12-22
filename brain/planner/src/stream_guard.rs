@@ -6,7 +6,7 @@
 //! parser would see `click 10 20` twice and click twice.
 //!
 //! An adapter that can see repeats says where each piece belongs
-//! ([`freefall_kernel::model::Place`]). The guard turns the pieces back into
+//! ([`dardo_kernel::model::Place`]). The guard turns the pieces back into
 //! the reply, in order and once. A new attempt passes on only the text beyond
 //! what already ran, after checking that it starts with that text; one that
 //! disagrees is a different plan, so the turn stops and the planner looks
@@ -17,7 +17,7 @@
 
 use std::collections::BTreeMap;
 
-use freefall_kernel::model::{Delta, Place};
+use dardo_kernel::model::{Delta, Place};
 
 /// Pieces waiting for a gap; beyond this the stream is broken.
 const MAX_PENDING: usize = 256;

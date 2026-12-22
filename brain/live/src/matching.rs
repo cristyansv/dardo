@@ -1,16 +1,20 @@
 //! Which element on the screen a description means: "the search field",
-//! "second result", "el botón Guardar". No model, a few microseconds.
+//! "second result", "el botón Guardar". No model, about a millisecond.
+//!
+//! A name fits when it has all the words of the description, and the one with
+//! the fewest others is meant. One with fewer words may do when nothing better
+//! comes, but not one with others in their place: "Turn off" is not "Turn on",
+//! and "New Tab" no "New issue".
 
 use std::cmp::Reverse;
-use std::collections::HashSet;
 
-use freefall_lines::Element;
-use freefall_text::unicode::without_marks;
+use dardo_lines::Element;
+use dardo_text::unicode::without_marks;
 
-/// Below this share of its words a name is not what the user means.
-const ENOUGH: f64 = 0.5;
+/// Of 100. Below this share of its words a name is not what the user means.
+const ENOUGH: usize = 50;
 /// Names this close to the best one are the rows of the same list.
-const SAME_LIST: f64 = 0.15;
+const SAME_LIST: usize = 15;
 
 const TEXT: &[&str] = &["AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"];
 const BUTTON: &[&str] = &[
@@ -27,8 +31,16 @@ const LINK: &[&str] = &["AXLink"];
 const CHECKBOX: &[&str] = &["AXCheckBox"];
 const TAB: &[&str] = &["AXTab", "AXRadioButton"];
 const MENU: &[&str] = &["AXMenuItem", "AXMenuButton", "AXPopUpButton", "AXMenuBarItem"];
+const ICON: &[&str] = &["AXMenuBarItem", "AXImage", "AXButton"];
 /// Named like a control, and worth a click too.
-const OTHER: &[&str] = &["AXCell", "AXRow", "AXMenuBarItem", "AXDisclosureTriangle", "AXImage"];
+const OTHER: &[&str] = &[
+    "AXCell",
+    "AXRow",
+    "AXMenuBarItem",
+    "AXDisclosureTriangle",
+    "AXImage",
+    "AXSlider",
+];
 const PLAIN_TEXT: &str = "AXStaticText";
 
 /// Words that name a kind of element, in English and Spanish.
@@ -50,9 +62,10 @@ const KINDS: &[(&[&str], &[&str])] = &[
     ),
     (&["button", "boton"], BUTTON),
     (&["link", "enlace"], LINK),
-    (&["checkbox", "casilla"], CHECKBOX),
+    (&["checkbox", "casilla", "switch", "toggle", "interruptor"], CHECKBOX),
     (&["tab", "pestana"], TAB),
     (&["menu"], MENU),
+    (&["icon", "icono"], ICON),
 ];
 
 const ORDINALS: &[(usize, &[&str])] = &[
@@ -72,10 +85,16 @@ const LAST: &[&str] = &["last", "ultimo", "ultima"];
 /// Words around a name that are not part of it.
 #[rustfmt::skip]
 const FILLERS: &[&str] = &[
-    "the", "a", "an", "on", "in", "of", "to", "at", "for", "please", "that", "this", "it", "one", "item", "element",
-    "named", "called", "labeled", "with", "list", "page", "screen", "window", "click", "open", "press", "tap",
+    "the", "a", "an", "of", "at", "for", "please", "that", "this", "it", "one", "element", "named", "called",
+    "labeled", "with", "click", "press", "tap",
     "el", "la", "lo", "los", "las", "un", "una", "de", "del", "en", "al", "que", "pone", "dice", "llamado", "llamada",
-    "lista", "pagina", "pantalla", "ventana", "elemento",
+    "elemento",
+];
+/// These are part of it in "Turn on" and "New Window", and not in "the last
+/// result on the page".
+#[rustfmt::skip]
+const VAGUE: &[&str] = &[
+    "on", "in", "to", "item", "list", "page", "screen", "window", "lista", "pagina", "pantalla", "ventana",
 ];
 
 #[derive(Clone, Copy)]
@@ -84,116 +103,204 @@ enum Place {
     Last,
 }
 
+/// What a description says.
+#[derive(Default)]
 struct Wanted {
+    /// All of it, but the kind.
     words: Vec<String>,
-    /// The roles its kind can have. Empty: the description names none.
+    /// What the name cannot do without.
+    name: Vec<String>,
+    kinds: Vec<String>,
+    /// The roles that they can have. Empty: the description names no kind.
     roles: Vec<&'static str>,
     place: Option<Place>,
 }
 
-impl Wanted {
-    fn read(target: &str) -> Wanted {
-        let mut wanted = Wanted {
-            words: vec![],
-            roles: vec![],
-            place: None,
-        };
-        for word in words(target) {
-            if let Some((_, roles)) = KINDS.iter().find(|(names, _)| names.contains(&&*word)) {
-                wanted.roles.extend_from_slice(roles);
-            } else if let Some((n, _)) = ORDINALS.iter().find(|(_, names)| names.contains(&&*word)) {
-                wanted.place.get_or_insert(Place::Nth(*n));
-            } else if LAST.contains(&&*word) {
-                wanted.place.get_or_insert(Place::Last);
-            } else if !FILLERS.contains(&&*word) {
-                wanted.words.push(word);
-            }
-        }
-        wanted
-    }
+/// An element, and the words of each of its names and of all of them together.
+struct Named<'a> {
+    element: &'a Element,
+    names: Vec<Vec<String>>,
+}
 
-    /// How well an element fits, 0 to 1.
-    fn score(&self, element: &Element) -> f64 {
-        if element.area.w <= 0 || element.area.h <= 0 {
-            return 0.0;
-        }
-        let role = element.role.as_str();
-        let mut score = self.share_named_by(element);
-        if !self.roles.is_empty() {
-            score = if self.roles.contains(&role) {
-                score + 0.3
-            } else {
-                score * 0.5
-            };
-        }
-        if role == PLAIN_TEXT {
-            score *= 0.8;
-        } else if !is_control(role) {
-            score *= 0.6;
-        }
-        score.min(1.0)
-    }
+/// How far a name is from a description. What comes first counts most.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Distance {
+    /// How well its words and its kind fit, of 100.
+    score: Reverse<usize>,
+    /// An open menu or dialog is on top of it.
+    is_covered: bool,
+    /// What speaks against it: "Playlists" only begins like "Play", and
+    /// "Search Tabs" on a button is about something else than "Search".
+    unlike: usize,
+    /// Words that only the name has.
+    others: usize,
+    /// Words that it does not have, needed or not.
+    missing: usize,
+    y: i64,
+}
 
-    /// The one that fits best, and how well.
-    fn best_of<'a>(&self, elements: &'a [Element]) -> Option<(f64, &'a Element)> {
-        let scored = || elements.iter().map(|e| (self.score(e), e));
-        let top = scored().map(|(score, _)| score).fold(0.0, f64::max);
-        if top < ENOUGH {
-            return None;
-        }
-        let element = match self.place {
-            // Of equal names the one in an open menu or dialog, which is on
-            // top, and then the higher one.
-            None => scored()
-                .filter(|(score, _)| *score == top)
-                .map(|(_, e)| e)
-                .min_by_key(|e| (e.layer.is_empty(), e.area.y)),
-            Some(place) => nth(
-                place,
-                scored().filter(|(score, _)| *score >= top - SAME_LIST).map(|(_, e)| e),
-            ),
-        };
-        Some((top, element?))
-    }
-
-    /// The share of the words that the element's names have.
-    fn share_named_by(&self, element: &Element) -> f64 {
-        if self.words.is_empty() {
-            return if self.roles.is_empty() { 0.0 } else { 0.6 };
-        }
-        let names: HashSet<String> = names(element).flat_map(words).collect();
-        let named = |word: &&String| {
-            names.contains(*word)
-                || names
-                    .iter()
-                    .any(|name| name.chars().count() > 2 && (name.starts_with(*word) || word.starts_with(name)))
-        };
-        self.words.iter().filter(named).count() as f64 / self.words.len() as f64
-    }
+/// How much of a description a name has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Fit {
+    /// Not all of it, or of something else.
+    Part,
+    /// All of it, and other words.
+    More,
+    Exact,
 }
 
 /// The element `target` means. It can have several names, as in
 /// `Appearance|Apariencia`: whoever wrote it did not know the language of the
 /// screen. `None`: no name comes close enough.
-pub fn best<'a>(target: &str, elements: &'a [Element]) -> Option<&'a Element> {
-    let found = target
-        .split('|')
-        .filter_map(|name| Wanted::read(name).best_of(elements));
-    let (_, element) = found.reduce(|first, next| if next.0 > first.0 { next } else { first })?;
-    Some(element)
+pub fn best<'a>(target: &str, elements: &'a [Element]) -> Option<(&'a Element, Fit)> {
+    let elements: Vec<Named> = elements.iter().filter_map(Named::read).collect();
+    let names = target.split('|').map(Wanted::read);
+    let nearest = names.filter_map(|wanted| wanted.nearest(&elements));
+    let (distance, element) = nearest.min_by_key(|(distance, _)| *distance)?;
+    let fit = match (distance.unlike, distance.others) {
+        (0, 0) => Fit::Exact,
+        (0, _) => Fit::More,
+        _ => Fit::Part,
+    };
+    Some((element, fit))
+}
+
+impl<'a> Named<'a> {
+    /// `None`: it cannot be seen.
+    fn read(element: &'a Element) -> Option<Named<'a>> {
+        if element.area.w <= 0 || element.area.h <= 0 {
+            return None;
+        }
+        let mut names: Vec<_> = names(element).map(words).filter(|name| !name.is_empty()).collect();
+        names.push(names.concat());
+        Some(Named { element, names })
+    }
+}
+
+impl Wanted {
+    fn read(target: &str) -> Wanted {
+        let mut wanted = Wanted::default();
+        for word in words(target) {
+            if let Some((_, roles)) = KINDS.iter().find(|(names, _)| names.contains(&&*word)) {
+                wanted.roles.extend_from_slice(roles);
+                wanted.kinds.push(word);
+                continue;
+            }
+            if let Some(place) = Place::read(&word) {
+                wanted.place.get_or_insert(place);
+            } else if !is_vague(&word) {
+                wanted.name.push(word.clone());
+            }
+            wanted.words.push(word);
+        }
+        // "To" is a name, and "the first box on the page" has none.
+        if wanted.name.is_empty() && wanted.place.is_none() {
+            wanted.name = wanted.words.clone();
+        }
+        wanted
+    }
+
+    fn nearest<'a>(&self, elements: &[Named<'a>]) -> Option<(Distance, &'a Element)> {
+        let near = |is_row: bool| {
+            let distance = move |it: &Named<'a>| Some((self.distance(it, is_row)?, it.element));
+            elements.iter().filter_map(distance)
+        };
+        let by_name = near(false).min_by_key(|(distance, _)| *distance);
+        // "Last name" is no place in a list.
+        let by_place = self.place.and_then(|place| nth(place, near(true).collect()));
+        by_name
+            .into_iter()
+            .chain(by_place)
+            .min_by_key(|(distance, _)| *distance)
+    }
+
+    /// `is_row`: of a list, whose names have other words, too. `None`: it is
+    /// something else.
+    fn distance(&self, named: &Named<'_>, is_row: bool) -> Option<Distance> {
+        let element = named.element;
+        let by_name = named
+            .names
+            .iter()
+            .filter_map(|name| self.compare(name, element, is_row));
+        by_name.min().or_else(|| {
+            // "The button": any of that kind will do.
+            let is_meant = self.name.is_empty() && self.roles.contains(&&*element.role) && !is_icon(element);
+            (is_meant && is_row == self.place.is_some()).then_some(Distance {
+                score: Reverse(90),
+                is_covered: element.layer.is_empty(),
+                unlike: 0,
+                others: 0,
+                missing: self.words.len(),
+                y: element.area.y,
+            })
+        })
+    }
+
+    fn compare(&self, name: &[String], element: &Element, is_row: bool) -> Option<Distance> {
+        let role = element.role.as_str();
+        let is_kind = self.roles.contains(&role);
+        let says_kind = self.kinds.iter().all(|kind| name.contains(kind));
+        // A link is as good as a button, but not as a field.
+        let is_far = !is_kind && !says_kind && TEXT.contains(&role) != self.roles.contains(&TEXT[0]);
+        let lacks = |words: &[String]| words.iter().filter(|word| !name.contains(word)).count();
+        let missing = lacks(&self.words) + usize::from(is_far);
+        let is_wanted = |it: &&String| self.words.iter().chain(&self.kinds).any(|word| is_like(it, word));
+        let others: Vec<_> = name.iter().filter(|it| !is_wanted(it)).collect();
+
+        let is_exact = !name.is_empty() && others.is_empty() && missing == 0;
+        let is_told = !self.name.iter().all(|word| is_vague(word));
+        let may_lack = is_row || others.is_empty() && self.place.is_none();
+        if !(is_exact || is_told && (missing == 0 || may_lack)) {
+            return None;
+        }
+
+        let has_like = |word: &&String| name.iter().any(|it| is_like(it, word));
+        let share = match self.name.len() {
+            0 => 100,
+            all => 100 * self.name.iter().filter(has_like).count() / all,
+        };
+        let score = match share {
+            share if is_kind => share + 30,
+            share if says_kind => share,
+            share => share / 2,
+        };
+        let score = (score * weight(element) / 100).min(100);
+        let is_other_kind = |(names, roles): &(&[&str], &[&str])| {
+            !roles.contains(&role) && others.iter().any(|it| names.contains(&it.as_str()))
+        };
+        (score >= ENOUGH).then(|| Distance {
+            score: Reverse(score),
+            is_covered: element.layer.is_empty(),
+            unlike: lacks(&self.name) + usize::from(is_far || KINDS.iter().any(is_other_kind)),
+            others: others.len(),
+            missing,
+            y: element.area.y,
+        })
+    }
+}
+
+impl Place {
+    fn read(word: &str) -> Option<Place> {
+        if LAST.contains(&word) {
+            return Some(Place::Last);
+        }
+        let (n, _) = ORDINALS.iter().find(|(_, names)| names.contains(&word))?;
+        Some(Place::Nth(*n))
+    }
 }
 
 /// One of the rows of a list, in reading order. The heading above it may have
 /// the same words, so only the most common role counts.
-fn nth<'a>(place: Place, rows: impl Iterator<Item = &'a Element>) -> Option<&'a Element> {
-    let mut rows: Vec<&Element> = rows.collect();
-    let count = |role: &str| rows.iter().filter(|e| e.role == role).count();
+fn nth(place: Place, mut rows: Vec<(Distance, &Element)>) -> Option<(Distance, &Element)> {
+    let best = rows.iter().map(|(distance, _)| distance.score.0).max()?;
+    rows.retain(|(distance, _)| distance.score.0 + SAME_LIST >= best);
+    let count = |role: &str| rows.iter().filter(|(_, e)| e.role == role).count();
     let role = rows
         .iter()
-        .min_by_key(|e| (Reverse(count(&e.role)), !is_control(&e.role)))
-        .map(|e| e.role.clone())?;
-    rows.retain(|e| e.role == role);
-    rows.sort_by_key(|e| reading_order(e));
+        .min_by_key(|(_, e)| (Reverse(count(&e.role)), !is_control(&e.role)))
+        .map(|(_, e)| e.role.clone())?;
+    rows.retain(|(_, e)| e.role == role);
+    rows.sort_by_key(|(_, e)| reading_order(e));
     match place {
         Place::Nth(n) => rows.get(n - 1).copied(),
         Place::Last => rows.last().copied(),
@@ -205,8 +312,33 @@ pub fn reading_order(element: &Element) -> (i64, i64) {
     (element.area.y.saturating_add(4).div_euclid(8), element.area.x)
 }
 
+/// Of 100: what most often is not what somebody means weighs less.
+fn weight(element: &Element) -> usize {
+    match element.role.as_str() {
+        // What the windows have of that name is meant first.
+        _ if is_icon(element) => 75,
+        PLAIN_TEXT => 80,
+        role if !is_control(role) => 60,
+        _ => 100,
+    }
+}
+
+/// One in the menu bar of the Mac, which is there whatever the user works in.
+pub fn is_icon(element: &Element) -> bool {
+    element.role == "AXMenuBarItem" && element.layer.is_empty()
+}
+
 fn is_control(role: &str) -> bool {
     [TEXT, BUTTON, OTHER].iter().any(|roles| roles.contains(&role))
+}
+
+fn is_vague(word: &str) -> bool {
+    VAGUE.contains(&word)
+}
+
+/// A word of a name is this one, or one of them begins with the other.
+fn is_like(it: &str, word: &str) -> bool {
+    it == word || it.chars().count() > 2 && (it.starts_with(word) || word.starts_with(it))
 }
 
 fn names(element: &Element) -> impl Iterator<Item = &str> {
@@ -220,13 +352,17 @@ fn names(element: &Element) -> impl Iterator<Item = &str> {
     names.into_iter().map(String::as_str)
 }
 
-/// Small letters without accents, and without the s of a plural.
+/// Small letters without accents, and without the s of a plural. The fillers
+/// count when there is nothing else: "Press" can be a link.
 fn words(text: &str) -> Vec<String> {
     let text = without_marks(&text.to_lowercase());
-    let words = text
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty());
-    words
+    let words = || {
+        text.split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+    };
+    let has_others = words().any(|word| !FILLERS.contains(&word));
+    words()
+        .filter(|word| !has_others || !FILLERS.contains(word))
         .map(|word| match word.strip_suffix('s') {
             Some(one) if one.chars().count() > 2 && !one.ends_with('s') => one.to_owned(),
             _ => word.to_owned(),
@@ -237,7 +373,7 @@ fn words(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use freefall_protocol::brain::AxElement;
+    use dardo_protocol::brain::AxElement;
     use serde_json::{Value, json};
 
     fn screen(elements: Value) -> Vec<Element> {
@@ -258,7 +394,7 @@ mod tests {
     }
 
     fn found<'a>(target: &str, elements: &'a [Element]) -> Option<&'a str> {
-        best(target, elements).map(|e| e.id.as_str())
+        best(target, elements).map(|(element, _)| element.id.as_str())
     }
 
     #[test]
@@ -323,6 +459,116 @@ mod tests {
         assert_eq!(found("Apariencia|Aspecto", &screen), None);
         // The better fit wins, whichever comes first.
         assert_eq!(found("Accessibility settings|Appearance", &screen), Some("look"));
+    }
+
+    #[test]
+    fn an_icon_in_the_menu_bar_is_meant_when_nothing_else_is_called_so() {
+        let mut screen = screen(json!([
+            {"role": "AXMenuBarItem", "title": "Wi\u{2011}Fi, connected, 3 bars", "id": "wifi", "x": 900, "y": 0, "w": 20, "h": 12},
+            {"role": "AXMenuBarItem", "title": "Control Center", "id": "controlcenter", "x": 930, "y": 0, "w": 20, "h": 12},
+            {"role": "AXStaticText", "value": "Wi-Fi", "id": "row", "x": 0, "y": 90, "w": 40, "h": 20},
+        ]));
+        for (target, id) in [
+            ("Wi-Fi", Some("row")),
+            ("the Wi-Fi icon", Some("wifi")),
+            ("Control Center", Some("controlcenter")),
+            ("el icono de Control Center", Some("controlcenter")),
+            ("the menu", None),
+            ("the first icon", None),
+        ] {
+            assert_eq!(found(target, &screen), id, "{target}");
+        }
+        screen[0].layer = "menu".into();
+        assert_eq!(found("Wi-Fi", &screen), Some("wifi"), "it is in an open menu");
+        screen.truncate(2);
+        screen[0].layer.clear();
+        assert_eq!(found("Wi-Fi", &screen), Some("wifi"));
+    }
+
+    /// One below the other, each with its title as its id.
+    fn list(role: &str, titles: &[&str]) -> Vec<Element> {
+        let row = |(i, title): (usize, &&str)| json!({"role": role, "title": title, "id": title, "x": 10, "y": 30 + 22 * i, "w": 200, "h": 20});
+        screen(titles.iter().enumerate().map(row).collect())
+    }
+
+    #[test]
+    fn the_name_as_it_is_written_wins() {
+        for (target, titles, id) in [
+            (
+                "New Window",
+                &["New Tab", "New Window", "New Incognito Window"][..],
+                "New Window",
+            ),
+            ("New Tab", &["New Window", "New Private Window", "New Tab"], "New Tab"),
+            (
+                "Close Tab",
+                &["Reopen Closed Tab", "Close Window", "Close Tab"],
+                "Close Tab",
+            ),
+            ("Search|Buscar", &["Search Tabs", "Buscar"], "Buscar"),
+            ("Play", &["Playlists", "Play"], "Play"),
+            ("Reply", &["Reply All", "Reply"], "Reply"),
+            ("Ana", &["Anabel", "Ana López"], "Ana López"),
+            // The one with the fewest other words.
+            ("Save", &["Save Page As…", "Save As…"], "Save As…"),
+            ("Search", &["Search Tabs", "Search or jump to…"], "Search or jump to…"),
+        ] {
+            assert_eq!(found(target, &list("AXMenuItem", titles)), Some(id), "{target}");
+        }
+        let form = list("AXTextField", &["First name", "Last name", "Company name", "To:"]);
+        for (target, id) in [
+            ("Last name", "Last name"),
+            ("the last name field", "Last name"),
+            ("the last field", "To:"),
+            ("To field", "To:"),
+        ] {
+            assert_eq!(found(target, &form), Some(id), "{target}");
+        }
+    }
+
+    #[test]
+    fn a_name_with_another_word_in_its_place_is_something_else() {
+        for (target, title) in [
+            ("New Window", "New Tab"),
+            ("New issue", "New Tab"),
+            ("Turn on", "Turn off"),
+            ("Start recording", "Stop recording"),
+            ("Iniciar sesión", "Cerrar sesión"),
+            ("the window", "Close Window"),
+            ("To", "Add to cart"),
+        ] {
+            assert_eq!(found(target, &list("AXButton", &[title])), None, "{target}");
+        }
+    }
+
+    #[test]
+    fn small_words_count_when_there_are_no_others() {
+        let screen = list("AXButton", &["Cancel", "Press", "On", "Open File…", "EN"]);
+        for (target, id) in [
+            ("Press", Some("Press")),
+            ("the On button", Some("On")),
+            ("Open", Some("Open File…")),
+            ("en", Some("EN")),
+            ("In", None),
+            ("the second button on the page", Some("Press")),
+        ] {
+            assert_eq!(found(target, &screen), id, "{target}");
+        }
+    }
+
+    #[test]
+    fn says_how_much_of_the_description_a_name_has() {
+        for (target, title, fit) in [
+            ("the Displays page", "Displays", Fit::Exact),
+            ("Inbox", "Inbox, 12 unread", Fit::More),
+            ("Compose email", "Compose", Fit::Part),
+            ("Play", "Playlists", Fit::Part),
+            ("the Email field", "Email", Fit::Part),
+            ("Search", "Search Tabs", Fit::Part),
+        ] {
+            let screen = list("AXButton", &[title]);
+            assert_eq!(best(target, &screen).map(|(_, fit)| fit), Some(fit), "{target}");
+        }
     }
 
     #[test]

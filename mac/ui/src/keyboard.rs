@@ -1,7 +1,7 @@
 //! The shortcuts macOS itself changes the language of the keyboard with, as it
 //! keeps them in its settings.
 
-use freefall_app::Shortcut;
+use dardo_app::Shortcut;
 use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;

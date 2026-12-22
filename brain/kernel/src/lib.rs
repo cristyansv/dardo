@@ -2,8 +2,8 @@
 //! the clock of a session, the settings), how secrets are taken out of a text,
 //! and the traits a part asks for instead of naming a company.
 //!
-//! A part depends on this crate and on the rules it needs (`freefall-gate`,
-//! `freefall-lines`), and never on another part that talks to a service. Only
+//! A part depends on this crate and on the rules it needs (`dardo-gate`,
+//! `dardo-lines`), and never on another part that talks to a service. Only
 //! a program (`brain/cli`, `mac/program`) picks those.
 //!
 //! Everything runs on one thread, so what is shared is `Rc` and `Cell`. What
@@ -31,9 +31,9 @@ pub mod wire;
 
 pub use clock::SessionClock;
 pub use config::{Config, split_spec};
+pub use dardo_protocol::brain::Platform;
 pub use decider::{Answer, Decider, Observation, Question};
 pub use frame::Frame;
-pub use freefall_protocol::brain::Platform;
 pub use job::Job;
 pub use model::{Conversation, Delta, Message, Model, ModelError, Role, StreamTiming, Turn};
 pub use ring::FrameRing;

@@ -4,11 +4,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use freefall_http::Http;
-use freefall_kernel::{Config, Job, Platform, SessionClock};
-use freefall_live::News;
-use freefall_live::testing::World;
-use freefall_realtime::{Parts, Realtime, make};
+use dardo_http::Http;
+use dardo_kernel::{Config, Job, Platform};
+use dardo_live::News;
+use dardo_live::testing::World;
+use dardo_realtime::{Parts, Realtime, make};
 use futures_util::future::join;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -103,7 +103,6 @@ impl Stub {
     async fn call(&self, spec: &str, ours: bool) -> Result<Realtime, String> {
         let parts = Parts {
             finder: self.world.finder(),
-            clock: SessionClock::start(),
             platform: Platform::Macos,
             speak: true,
             ours,
@@ -227,7 +226,7 @@ async fn each_service_speaks_and_gets_things_done() {
             assert_eq!((&*line.path, &line.key), (path, key));
             // The key is in that header only, and the model knows its job.
             let hello = line.hello.to_string();
-            assert!(!hello.contains(KEY) && hello.contains("You are Freefall"), "{hello}");
+            assert!(!hello.contains(KEY) && hello.contains("You are Dardo"), "{hello}");
             assert!(
                 ["act", "find", "say", "draw", "task"]
                     .iter()

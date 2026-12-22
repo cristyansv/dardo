@@ -1,6 +1,6 @@
 //! What it sees, and who gets it.
 
-use freefall_app::View;
+use dardo_app::View;
 
 use crate::own::Own;
 use crate::page::{Row, choice, line, sentence};
@@ -28,7 +28,7 @@ pub fn rows(view: &View, own: &Own) -> Vec<Row> {
 mod tests {
     use std::sync::Arc;
 
-    use freefall_app::Settings;
+    use dardo_app::Settings;
 
     use super::*;
     use crate::page::Page;

@@ -1,9 +1,9 @@
 //! Lines that may not run as things are, whatever they do: the wrong mode, or
 //! something this client cannot do.
 
-use freefall_kernel::Platform;
-use freefall_lines::{Command, Effect, Hold, Verb};
-use freefall_protocol::Mode;
+use dardo_kernel::Platform;
+use dardo_lines::{Command, Effect, Hold, Verb};
+use dardo_protocol::Mode;
 
 use crate::settings::Settings;
 use crate::shortcuts::{is_global, is_screenshot};

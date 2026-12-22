@@ -4,9 +4,9 @@
 use std::rc::Rc;
 
 use async_stream::try_stream;
-use freefall_http::Http;
-use freefall_http::image::{Base64, MIME};
-use freefall_kernel::{Delta, Frame, Model, ModelError, Role, StreamTiming, Turn};
+use dardo_http::Http;
+use dardo_http::image::{Base64, MIME};
+use dardo_kernel::{Delta, Frame, Model, ModelError, Role, StreamTiming, Turn};
 use futures_util::stream::LocalBoxStream;
 use serde::Serialize;
 use serde_json::Value;
@@ -162,7 +162,7 @@ pub fn read(event: &Value, timing: &StreamTiming) -> Result<Said, ModelError> {
 mod tests {
     use super::*;
     use crate::testing::{events, frame, reply_to, sent};
-    use freefall_http::testing::{Answer, StubServer};
+    use dardo_http::testing::{Answer, StubServer};
     use serde_json::json;
 
     fn text(text: Value) -> Value {

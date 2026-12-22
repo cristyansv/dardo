@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant};
 
+use crate::stay::Stay;
 use crate::theme::Look;
 
 /// How long one that is not kept stays, once it is drawn.
@@ -14,15 +15,23 @@ pub(crate) struct Life {
     /// When drawing it begins, and how long that takes. Ink waits for the
     /// companion, so it can lie ahead. `None`: it is there already.
     drawing: Option<(Instant, Duration)>,
-    /// When it begins to fade. `None`: it is kept.
-    until: Option<Instant>,
+    /// Until it begins to fade. `None`: it is kept.
+    stay: Option<Stay>,
 }
 
 impl Life {
     pub fn new(since: Instant, draws: Duration, keep: bool) -> Life {
         Life {
             drawing: Some((since, draws)),
-            until: (!keep).then(|| since + draws + STAYS),
+            stay: (!keep).then(|| Stay::of(STAYS, since + draws)),
+        }
+    }
+
+    /// There at once, for as long as it takes to read it.
+    pub fn to_read(text: &str, since: Instant) -> Life {
+        Life {
+            drawing: Some((since, Duration::ZERO)),
+            stay: Some(Stay::to_read(text, since)),
         }
     }
 
@@ -30,8 +39,19 @@ impl Life {
     pub fn brief(since: Instant, lasts: Duration) -> Life {
         Life {
             drawing: Some((since, Duration::ZERO)),
-            until: Some(since + lasts.saturating_sub(FADES_OUT)),
+            stay: Some(Stay::of(lasts.saturating_sub(FADES_OUT), since)),
         }
+    }
+
+    /// Whether the pointer is on it now.
+    pub fn point(&mut self, is_on: bool, now: Instant) {
+        if let Some(stay) = &mut self.stay {
+            stay.point(is_on, now);
+        }
+    }
+
+    fn until(self) -> Option<Instant> {
+        self.stay?.until()
     }
 
     /// Who wants no motion sees it from the first moment.
@@ -41,11 +61,11 @@ impl Life {
     }
 
     pub fn is_kept(self) -> bool {
-        self.until.is_none()
+        self.stay.is_none()
     }
 
     pub fn is_gone(self, now: Instant) -> bool {
-        self.until.is_some_and(|until| now >= until + FADES_OUT)
+        self.until().is_some_and(|until| now >= until + FADES_OUT)
     }
 
     /// How much of it is drawn, from 0 to 1, at an even pace.
@@ -55,7 +75,7 @@ impl Life {
 
     pub fn opacity(self, now: Instant) -> f64 {
         let comes = self.drawing.map_or(1.0, |(since, _)| share(since, FADES_IN, now));
-        let goes = self.until.map_or(0.0, |until| share(until, FADES_OUT, now));
+        let goes = self.until().map_or(0.0, |until| share(until, FADES_OUT, now));
         comes * (1.0 - goes)
     }
 
@@ -68,8 +88,51 @@ impl Life {
         let drawing = self
             .drawing
             .filter(|(since, lasts)| now < *since + (*lasts).max(FADES_IN));
-        let next = drawing.map(|(since, _)| since).or(self.until)?;
+        let next = drawing.map(|(since, _)| since).or(self.until())?;
         Some(next.max(now))
+    }
+}
+
+/// Whether something is there, which comes and goes softly.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Presence {
+    is_there: bool,
+    /// When that changed, and how much of it one saw then.
+    changed: Option<(Instant, f64)>,
+}
+
+impl Presence {
+    const COMES: Duration = Duration::from_millis(120);
+    const GOES: Duration = Duration::from_millis(180);
+
+    pub fn be(&mut self, is_there: bool, now: Instant) {
+        if self.is_there != is_there {
+            self.changed = Some((now, self.opacity(now)));
+            self.is_there = is_there;
+        }
+    }
+
+    /// There or not, without a way between them.
+    pub fn at_once(is_there: bool) -> Presence {
+        Presence {
+            is_there,
+            changed: None,
+        }
+    }
+
+    pub fn opacity(&self, now: Instant) -> f64 {
+        let (goal, lasts) = match self.is_there {
+            true => (1.0, Presence::COMES),
+            false => (0.0, Presence::GOES),
+        };
+        let way = |(since, from): (Instant, f64)| from + (goal - from) * share(since, lasts, now);
+        self.changed.map_or(goal, way)
+    }
+
+    /// As in [`Life::changes`].
+    pub fn changes(&self, now: Instant) -> Option<Instant> {
+        let goal = f64::from(u8::from(self.is_there));
+        (self.opacity(now) != goal).then_some(now)
     }
 }
 
@@ -87,6 +150,11 @@ pub(crate) fn share(since: Instant, lasts: Duration, now: Instant) -> f64 {
         return 1.0;
     }
     passed.as_secs_f64() / lasts.as_secs_f64()
+}
+
+/// Away at once, softly in.
+pub(crate) fn ease_out(share: f64) -> f64 {
+    1.0 - (1.0 - share).powi(3)
 }
 
 #[cfg(test)]
@@ -134,6 +202,23 @@ mod tests {
     }
 
     #[test]
+    fn what_is_to_be_read_does_not_fade_under_the_pointer() {
+        let start = Instant::now();
+        let mut life = Life::to_read("It is Tuesday.", start);
+        assert!(!life.is_kept() && life.drawn(start) == 1.0);
+        assert_eq!(life.changes(start + ms(1000)), Some(start + ms(3840)));
+        life.point(true, start + ms(4000));
+        let late = start + ms(60_000);
+        assert_eq!(
+            (life.opacity(late), life.changes(late), life.is_gone(late)),
+            (1.0, None, false)
+        );
+        life.point(false, late);
+        assert_eq!(life.changes(late), Some(late + ms(3000)));
+        assert!(life.is_gone(late + ms(3800)));
+    }
+
+    #[test]
     fn it_tells_when_it_changes_next() {
         let start = Instant::now();
         let life = Life::new(start + ms(1000), ms(450), false);
@@ -167,6 +252,24 @@ mod tests {
         let life = Life::new(start + ms(900), ms(450), false).seen_with(still);
         assert_eq!((life.drawn(start), life.opacity(start)), (1.0, 1.0));
         assert_eq!(life.changes(start), Some(start + ms(7350)), "it goes when it would");
+    }
+
+    #[test]
+    fn it_comes_and_goes_softly_from_where_it_is() {
+        let start = Instant::now();
+        let mut there = Presence::default();
+        assert_eq!((there.opacity(start), there.changes(start)), (0.0, None));
+        there.be(true, start);
+        there.be(true, start + ms(50));
+        assert_eq!(there.opacity(start + ms(60)), 0.5);
+        assert_eq!(there.changes(start + ms(60)), Some(start + ms(60)));
+        there.be(false, start + ms(60));
+        assert_eq!(there.opacity(start + ms(60)), 0.5, "it goes from there");
+        assert_eq!(there.opacity(start + ms(150)), 0.25);
+        let gone = start + ms(240);
+        assert_eq!((there.opacity(gone), there.changes(gone)), (0.0, None));
+        let at_once = Presence::at_once(true);
+        assert_eq!((at_once.opacity(start), at_once.changes(start)), (1.0, None));
     }
 
     #[test]

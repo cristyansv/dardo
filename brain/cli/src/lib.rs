@@ -1,4 +1,4 @@
-//! The brain of Freefall, put together: the only place that picks adapters.
+//! The brain of Dardo, put together: the only place that picks adapters.
 //! And the command line over it.
 
 mod adapters;
@@ -18,7 +18,7 @@ use std::env::args_os;
 use std::fmt;
 use std::io::{self, Write};
 
-use freefall_kernel::config::{ConfigError, Env};
+use dardo_kernel::config::{ConfigError, Env};
 
 use crate::args::Command;
 pub use crate::given::{Given, Settings};
@@ -50,7 +50,7 @@ fn tell(line: impl fmt::Display) {
     let _ = writeln!(io::stdout(), "{line}");
 }
 
-/// The `freefall` program.
+/// The `dardo` program.
 pub fn main() -> ! {
     let code = match run() {
         Ok(()) => 0,
@@ -77,7 +77,7 @@ fn run() -> Result<(), Failure> {
     let env = Env::from_process();
     match command {
         Command::Help => tell(args::HELP),
-        Command::Version => tell(concat!("freefall ", env!("CARGO_PKG_VERSION"))),
+        Command::Version => tell(concat!("dardo ", env!("CARGO_PKG_VERSION"))),
         Command::Serve(serve) => serve::run(serve, env)?,
         Command::SpeechModel(action) => speech_model::run(action, env)?,
         Command::Notes(notes) => notes::run(notes, env)?,

@@ -1,10 +1,10 @@
 //! The user talks: with the keys held, or all the time with Live.
 
-use freefall_kernel::egress::{gets_words, voice_stays_local};
-use freefall_protocol::Label;
-use freefall_protocol::brain::LiveState;
-use freefall_voice::{Access, Permission};
+use dardo_data::Lack;
+use dardo_protocol::Label;
+use dardo_voice::{Access, Permission};
 
+use super::live::Live;
 use super::{App, missing};
 use crate::microphone::{Microphone, News};
 use crate::notice::Notice;
@@ -13,67 +13,44 @@ use crate::show::now;
 impl App {
     pub(super) fn talk(&mut self, on: bool) {
         if on {
-            // Not another word of Freefall while they speak.
+            // Not another word of Dardo while they speak.
             self.ports.sound.hush();
+            self.show.stage.user_begins();
         }
-        if !on || self.wants.live {
-            self.wants.talks = false;
-            return;
-        }
+        // Live hears them anyway.
+        let begins = on && self.live == Live::Off;
+        self.wants.talks = begins && self.can_begin(false) && self.may_hear();
+    }
+
+    /// Whether the user can be heard, or soon. If not, they know what to do.
+    pub(super) fn can_begin(&mut self, live: bool) -> bool {
         self.try_again();
-        if self.asks() {
-            return self.mention(&Notice::line("First see what is sent"));
-        }
-        if self.open.is_none() {
+        let asks = self.asks(live);
+        if asks {
+            self.mention(&Notice::line("First see what is sent"));
+        } else if self.open.is_none() {
             self.mention(&Notice::line("Still starting"));
         }
-        self.wants.talks = self.may_hear();
-    }
-
-    pub(super) fn go_live(&mut self, on: bool) {
-        if !on {
-            self.wants.live = false;
-            return;
-        }
-        self.try_again();
-        if let Some(why) = self.keeps_voice() {
-            return self.notify(&why);
-        }
-        self.wants.live = self.may_hear();
-    }
-
-    /// The user chose that their voice does not leave, and Live would send it.
-    fn keeps_voice(&self) -> Option<Notice> {
-        let config = &self.thinker.as_ref()?.config;
-        let keeps = voice_stays_local(config) && !gets_words(&config.live_provider);
-        keeps.then(|| {
-            let (stt, live) = (&config.stt, &config.live_provider);
-            Notice::new(
-                "Your voice stays here: Live is off",
-                format!(
-                    "Live with {live} hears your voice, and you chose {stt} so that it stays on this Mac. \
-                     Pick another speech recognition in Settings > Voice, or another model for Live."
-                ),
-            )
-        })
+        !asks
     }
 
     fn may_hear(&mut self) -> bool {
         let access = self.ports.mac.access(Permission::Microphone);
         self.deaf = matches!(access, Access::Denied | Access::Restricted);
         if self.deaf {
-            self.notify(&missing(freefall_data::Lack::Microphone).notice);
+            self.notify(&missing(Lack::Microphone).notice);
         }
         !self.deaf
     }
 
     /// Opens and closes the microphone as the user wants it.
     pub(super) fn follow_voice(&mut self) {
-        let goes_live = self.wants.live && self.agreed(true) && !self.rehearses();
+        // The last of what they said with the keys comes first.
+        let is_free = self.microphone.as_ref().is_none_or(Microphone::is_live);
         let wanted = match self.open {
             None => None,
             Some(_) if self.wants.talks => Some(false),
-            Some(_) => goes_live.then_some(true),
+            Some(_) => (is_free && self.goes_live()).then_some(true),
         };
         let hears = self.microphone.as_ref().filter(|microphone| microphone.is_open());
         let hears = hears.map(Microphone::is_live);
@@ -88,9 +65,10 @@ impl App {
                 self.listen(is_live);
             }
         }
+        let is_heard = wanted == Some(false) || self.live != Live::Off;
         let stage = &mut self.show.stage;
-        stage.microphone(wanted.is_some(), now());
-        if wanted.is_none() {
+        stage.microphone(is_heard, now());
+        if !is_heard {
             stage.level(0.0);
         }
     }
@@ -101,26 +79,11 @@ impl App {
             // They speak again before the last of it was heard.
             open.session.end_of_speech();
         }
-        if self.tasks.active().is_none() {
+        if !is_live && self.tasks.active().is_none() {
             open.look();
         }
-        let settings = &self.view.settings;
-        if is_live {
-            open.session.start_live(settings.speaks);
-        }
-        let device = self.ports.sound.listen(settings.microphone.as_deref());
+        let device = self.ports.sound.listen(self.view.settings.microphone.as_deref());
         self.microphone = Some(Microphone::new(device, is_live));
-    }
-
-    /// It begins again by itself if the user still wants it.
-    pub(super) fn end_live(&mut self) {
-        if self.microphone.take_if(|microphone| microphone.is_live()).is_some() {
-            self.live = None;
-            self.ports.sound.hush();
-            if let Some(open) = &self.open {
-                open.session.stop_live();
-            }
-        }
     }
 
     pub(super) fn pass_on(&mut self, samples: &[i16], level: f64) {
@@ -131,17 +94,26 @@ impl App {
     }
 
     pub(super) fn heard(&mut self, news: News) {
+        let is_live = self.microphone.as_ref().is_some_and(Microphone::is_live);
         match news {
-            News::Sound { samples, level, .. } => {
+            News::Sound {
+                samples,
+                level,
+                is_back,
+            } => {
+                if self.begins_live() {
+                    self.begin_live();
+                }
                 self.pass_on(&samples, level);
-                // It does not say any more that there is none.
-                self.show
-                    .stage
-                    .label(self.view.doing.unwrap_or(Label::Listening), now());
+                if is_back {
+                    // It does not say any more that there is none.
+                    self.show.stage.user_begins();
+                }
             }
             News::Silent => {
                 let is_busy = matches!(self.view.doing, Some(Label::Thinking | Label::Working | Label::Asking));
-                if !is_busy {
+                // One that Live tries only is lost in a moment.
+                if !is_busy && !self.begins_live() {
                     self.mention(&Notice::line("No microphone audio"));
                 }
             }
@@ -149,20 +121,19 @@ impl App {
                 self.microphone = None;
                 self.spoken(said);
             }
+            News::Lost { why, .. } if is_live => self.lost_live_microphone(&why),
             News::Lost { why, said } => {
-                let short = match self.wants.live {
-                    true => "Microphone stopped: Live is off",
-                    false => "Microphone stopped",
-                };
-                (self.wants.live, self.wants.talks) = (false, false);
-                self.end_live();
+                self.wants.talks = false;
                 self.microphone = None;
                 // The reason is the last thing on the pill.
                 self.follow_voice();
                 if !said.is_empty() {
                     self.spoken(said);
                 }
-                self.notify(&Notice::new(short, format!("The microphone stopped: {why}.")));
+                self.notify(&Notice::new(
+                    "Microphone stopped",
+                    format!("The microphone stopped: {why}."),
+                ));
             }
         }
     }
@@ -171,24 +142,6 @@ impl App {
         self.said = said;
         if let Some(open) = &self.open {
             open.session.end_of_speech();
-        }
-    }
-
-    pub(super) fn follow_live(&mut self, state: LiveState) {
-        let hears = self.microphone.as_ref().is_some_and(Microphone::is_live);
-        if let Some(why) = state.error {
-            self.wants.live = false;
-            self.follow_voice();
-            self.notify(&Notice::new("Live is off", why));
-        } else if state.on && hears {
-            let with = state.provider.unwrap_or_default();
-            let model = with.split_once(':').map_or(&*with, |(_, model)| model);
-            self.live = Some((model.into(), state.fps));
-        } else if state.on
-            && let Some(open) = &self.open
-        {
-            // The user changed their mind meanwhile.
-            open.session.stop_live();
         }
     }
 }

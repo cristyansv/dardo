@@ -484,6 +484,494 @@ dependencies = [
 ]
 
 [[package]]
+name = "dardo"
+version = "0.4.0"
+dependencies = [
+ "dardo-data",
+ "dardo-decide",
+ "dardo-http",
+ "dardo-kernel",
+ "dardo-live",
+ "dardo-models",
+ "dardo-planner",
+ "dardo-protocol",
+ "dardo-realtime",
+ "dardo-server",
+ "dardo-speech",
+ "futures-util",
+ "libc",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+ "toml",
+]
+
+[[package]]
+name = "dardo-app"
+version = "0.4.0"
+dependencies = [
+ "base64",
+ "dardo-data",
+ "dardo-eyes",
+ "dardo-hands",
+ "dardo-kernel",
+ "dardo-lines",
+ "dardo-protocol",
+ "dardo-stage",
+ "dardo-system",
+ "dardo-voice",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "toml",
+]
+
+[[package]]
+name = "dardo-console"
+version = "0.4.0"
+dependencies = [
+ "dardo",
+ "dardo-kernel",
+ "dardo-lines",
+ "dardo-picture",
+ "dardo-protocol",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "dardo-data"
+version = "0.4.0"
+dependencies = [
+ "dardo-kernel",
+ "dardo-planner",
+ "dardo-text",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "dardo-decide"
+version = "0.4.0"
+dependencies = [
+ "dardo-gate",
+ "dardo-http",
+ "dardo-kernel",
+ "dardo-lines",
+ "dardo-text",
+ "futures-util",
+ "getrandom 0.4.4",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "dardo-eyes"
+version = "0.4.0"
+dependencies = [
+ "block2",
+ "dardo-picture",
+ "dardo-protocol",
+ "dardo-system",
+ "dispatch2",
+ "jpeg-encoder",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-application-services",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-media",
+ "objc2-core-video",
+ "objc2-foundation",
+ "objc2-screen-capture-kit",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "dardo-gate"
+version = "0.4.0"
+dependencies = [
+ "dardo-kernel",
+ "dardo-lines",
+ "dardo-protocol",
+ "dardo-text",
+ "fancy-regex",
+ "futures-util",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "dardo-hands"
+version = "0.4.0"
+dependencies = [
+ "block2",
+ "dardo-lines",
+ "dardo-protocol",
+ "dardo-system",
+ "dardo-text",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "serde",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "dardo-http"
+version = "0.4.0"
+dependencies = [
+ "async-stream",
+ "base64",
+ "dardo-http",
+ "dardo-kernel",
+ "futures-util",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "dardo-instant"
+version = "0.4.0"
+dependencies = [
+ "dardo-kernel",
+ "dardo-lines",
+ "dardo-protocol",
+ "dardo-text",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "dardo-kernel"
+version = "0.4.0"
+dependencies = [
+ "dardo-protocol",
+ "dardo-text",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "toml",
+ "url",
+]
+
+[[package]]
+name = "dardo-lines"
+version = "0.4.0"
+dependencies = [
+ "dardo-lines",
+ "dardo-protocol",
+ "dardo-text",
+]
+
+[[package]]
+name = "dardo-linux"
+version = "0.4.0"
+dependencies = [
+ "dardo-console",
+ "dardo-lines",
+ "dardo-picture",
+ "dardo-protocol",
+ "pipewire",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "x11rb",
+ "zbus",
+]
+
+[[package]]
+name = "dardo-live"
+version = "0.4.0"
+dependencies = [
+ "dardo-gate",
+ "dardo-kernel",
+ "dardo-lines",
+ "dardo-picture",
+ "dardo-planner",
+ "dardo-protocol",
+ "dardo-speech",
+ "dardo-text",
+ "futures-util",
+ "regex",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "dardo-mac"
+version = "0.4.0"
+dependencies = [
+ "dardo",
+ "dardo-app",
+ "dardo-eyes",
+ "dardo-hands",
+ "dardo-http",
+ "dardo-kernel",
+ "dardo-models",
+ "dardo-picture",
+ "dardo-protocol",
+ "dardo-server",
+ "dardo-speech",
+ "dardo-stage",
+ "dardo-system",
+ "dardo-ui",
+ "dardo-voice",
+ "futures-util",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "dardo-models"
+version = "0.4.0"
+dependencies = [
+ "async-stream",
+ "dardo-http",
+ "dardo-kernel",
+ "dardo-lines",
+ "dardo-text",
+ "futures-util",
+ "regex",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "dardo-picture"
+version = "0.4.0"
+dependencies = [
+ "jpeg-encoder",
+ "png",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "dardo-planner"
+version = "0.4.0"
+dependencies = [
+ "dardo-gate",
+ "dardo-kernel",
+ "dardo-lines",
+ "dardo-picture",
+ "dardo-protocol",
+ "dardo-text",
+ "futures-util",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "dardo-protocol"
+version = "0.4.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "dardo-realtime"
+version = "0.4.0"
+dependencies = [
+ "base64",
+ "dardo-http",
+ "dardo-kernel",
+ "dardo-lines",
+ "dardo-live",
+ "dardo-picture",
+ "dardo-planner",
+ "dardo-speech",
+ "dardo-text",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+ "url",
+]
+
+[[package]]
+name = "dardo-server"
+version = "0.4.0"
+dependencies = [
+ "base64",
+ "dardo-gate",
+ "dardo-instant",
+ "dardo-kernel",
+ "dardo-lines",
+ "dardo-live",
+ "dardo-picture",
+ "dardo-planner",
+ "dardo-protocol",
+ "dardo-speech",
+ "dardo-text",
+ "futures-util",
+ "getrandom 0.4.4",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+]
+
+[[package]]
+name = "dardo-speech"
+version = "0.4.0"
+dependencies = [
+ "base64",
+ "dardo-http",
+ "dardo-kernel",
+ "dardo-text",
+ "futures-util",
+ "ort",
+ "realfft",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sys-locale",
+ "tempfile",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "dardo-stage"
+version = "0.4.0"
+dependencies = [
+ "block2",
+ "dardo-lines",
+ "dardo-protocol",
+ "dardo-stage",
+ "dardo-system",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-text",
+ "objc2-foundation",
+ "objc2-quartz-core",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "dardo-system"
+version = "0.4.0"
+dependencies = [
+ "dispatch2",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-application-services",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "tokio",
+]
+
+[[package]]
+name = "dardo-text"
+version = "0.4.0"
+dependencies = [
+ "fancy-regex",
+ "icu_normalizer",
+ "serde_json",
+]
+
+[[package]]
+name = "dardo-ui"
+version = "0.4.0"
+dependencies = [
+ "block2",
+ "dardo-app",
+ "dardo-data",
+ "dardo-kernel",
+ "dardo-protocol",
+ "dardo-stage",
+ "dardo-system",
+ "dardo-ui",
+ "dardo-voice",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "dardo-voice"
+version = "0.4.0"
+dependencies = [
+ "block2",
+ "dispatch2",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-application-services",
+ "objc2-audio-toolbox",
+ "objc2-av-foundation",
+ "objc2-avf-audio",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "objc2-service-management",
+ "objc2-speech",
+ "security-framework",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "dardo-windows"
+version = "0.4.0"
+dependencies = [
+ "dardo-console",
+ "dardo-lines",
+ "dardo-picture",
+ "dardo-protocol",
+ "windows",
+]
+
+[[package]]
 name = "data-encoding"
 version = "2.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -679,493 +1167,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
-]
-
-[[package]]
-name = "freefall"
-version = "0.3.0"
-dependencies = [
- "freefall-data",
- "freefall-decide",
- "freefall-http",
- "freefall-kernel",
- "freefall-live",
- "freefall-models",
- "freefall-planner",
- "freefall-protocol",
- "freefall-realtime",
- "freefall-server",
- "freefall-speech",
- "futures-util",
- "libc",
- "serde_json",
- "tempfile",
- "tokio",
- "tokio-tungstenite",
- "toml",
-]
-
-[[package]]
-name = "freefall-app"
-version = "0.3.0"
-dependencies = [
- "base64",
- "freefall-data",
- "freefall-eyes",
- "freefall-hands",
- "freefall-kernel",
- "freefall-lines",
- "freefall-protocol",
- "freefall-stage",
- "freefall-system",
- "freefall-voice",
- "futures-util",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "toml",
-]
-
-[[package]]
-name = "freefall-console"
-version = "0.3.0"
-dependencies = [
- "freefall",
- "freefall-kernel",
- "freefall-lines",
- "freefall-picture",
- "freefall-protocol",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "freefall-data"
-version = "0.3.0"
-dependencies = [
- "freefall-kernel",
- "freefall-planner",
- "freefall-text",
- "rustix",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "freefall-decide"
-version = "0.3.0"
-dependencies = [
- "freefall-gate",
- "freefall-http",
- "freefall-kernel",
- "freefall-lines",
- "freefall-text",
- "futures-util",
- "getrandom 0.4.4",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "freefall-eyes"
-version = "0.3.0"
-dependencies = [
- "block2",
- "dispatch2",
- "freefall-picture",
- "freefall-protocol",
- "freefall-system",
- "jpeg-encoder",
- "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-application-services",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-media",
- "objc2-core-video",
- "objc2-foundation",
- "objc2-screen-capture-kit",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "freefall-gate"
-version = "0.3.0"
-dependencies = [
- "fancy-regex",
- "freefall-kernel",
- "freefall-lines",
- "freefall-protocol",
- "freefall-text",
- "futures-util",
- "regex",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "freefall-hands"
-version = "0.3.0"
-dependencies = [
- "block2",
- "freefall-lines",
- "freefall-protocol",
- "freefall-system",
- "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation",
- "serde",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "freefall-http"
-version = "0.3.0"
-dependencies = [
- "async-stream",
- "base64",
- "freefall-http",
- "freefall-kernel",
- "futures-util",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "freefall-instant"
-version = "0.3.0"
-dependencies = [
- "freefall-kernel",
- "freefall-lines",
- "freefall-protocol",
- "freefall-text",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "freefall-kernel"
-version = "0.3.0"
-dependencies = [
- "freefall-protocol",
- "freefall-text",
- "futures-util",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "toml",
- "url",
-]
-
-[[package]]
-name = "freefall-lines"
-version = "0.3.0"
-dependencies = [
- "freefall-lines",
- "freefall-protocol",
- "freefall-text",
-]
-
-[[package]]
-name = "freefall-linux"
-version = "0.3.0"
-dependencies = [
- "freefall-console",
- "freefall-lines",
- "freefall-picture",
- "freefall-protocol",
- "pipewire",
- "serde",
- "serde_json",
- "tempfile",
- "x11rb",
- "zbus",
-]
-
-[[package]]
-name = "freefall-live"
-version = "0.3.0"
-dependencies = [
- "freefall-gate",
- "freefall-kernel",
- "freefall-lines",
- "freefall-picture",
- "freefall-planner",
- "freefall-protocol",
- "freefall-speech",
- "freefall-text",
- "futures-util",
- "regex",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "freefall-mac"
-version = "0.3.0"
-dependencies = [
- "freefall",
- "freefall-app",
- "freefall-eyes",
- "freefall-hands",
- "freefall-http",
- "freefall-kernel",
- "freefall-models",
- "freefall-picture",
- "freefall-protocol",
- "freefall-server",
- "freefall-speech",
- "freefall-stage",
- "freefall-system",
- "freefall-ui",
- "freefall-voice",
- "futures-util",
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "freefall-models"
-version = "0.3.0"
-dependencies = [
- "async-stream",
- "freefall-http",
- "freefall-kernel",
- "freefall-lines",
- "freefall-text",
- "futures-util",
- "regex",
- "rustix",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "freefall-picture"
-version = "0.3.0"
-dependencies = [
- "jpeg-encoder",
- "png",
- "zune-jpeg",
-]
-
-[[package]]
-name = "freefall-planner"
-version = "0.3.0"
-dependencies = [
- "freefall-gate",
- "freefall-kernel",
- "freefall-lines",
- "freefall-picture",
- "freefall-protocol",
- "freefall-text",
- "futures-util",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "freefall-protocol"
-version = "0.3.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "freefall-realtime"
-version = "0.3.0"
-dependencies = [
- "base64",
- "freefall-http",
- "freefall-kernel",
- "freefall-lines",
- "freefall-live",
- "freefall-picture",
- "freefall-planner",
- "freefall-speech",
- "freefall-text",
- "futures-util",
- "serde",
- "serde_json",
- "tokio",
- "tokio-tungstenite",
- "url",
-]
-
-[[package]]
-name = "freefall-server"
-version = "0.3.0"
-dependencies = [
- "base64",
- "freefall-gate",
- "freefall-instant",
- "freefall-kernel",
- "freefall-lines",
- "freefall-live",
- "freefall-picture",
- "freefall-planner",
- "freefall-protocol",
- "freefall-speech",
- "freefall-text",
- "futures-util",
- "getrandom 0.4.4",
- "rustix",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tokio-tungstenite",
-]
-
-[[package]]
-name = "freefall-speech"
-version = "0.3.0"
-dependencies = [
- "base64",
- "freefall-http",
- "freefall-kernel",
- "freefall-text",
- "futures-util",
- "ort",
- "realfft",
- "regex",
- "serde",
- "serde_json",
- "sha2",
- "sys-locale",
- "tempfile",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "freefall-stage"
-version = "0.3.0"
-dependencies = [
- "block2",
- "freefall-lines",
- "freefall-protocol",
- "freefall-stage",
- "freefall-system",
- "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation",
- "objc2-quartz-core",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "freefall-system"
-version = "0.3.0"
-dependencies = [
- "dispatch2",
- "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-application-services",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation",
- "tokio",
-]
-
-[[package]]
-name = "freefall-text"
-version = "0.3.0"
-dependencies = [
- "fancy-regex",
- "icu_normalizer",
- "serde_json",
-]
-
-[[package]]
-name = "freefall-ui"
-version = "0.3.0"
-dependencies = [
- "block2",
- "freefall-app",
- "freefall-data",
- "freefall-hands",
- "freefall-kernel",
- "freefall-protocol",
- "freefall-stage",
- "freefall-system",
- "freefall-ui",
- "freefall-voice",
- "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "freefall-voice"
-version = "0.3.0"
-dependencies = [
- "block2",
- "dispatch2",
- "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-application-services",
- "objc2-audio-toolbox",
- "objc2-av-foundation",
- "objc2-avf-audio",
- "objc2-core-audio",
- "objc2-core-audio-types",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation",
- "objc2-service-management",
- "objc2-speech",
- "security-framework",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "freefall-windows"
-version = "0.3.0"
-dependencies = [
- "freefall-console",
- "freefall-lines",
- "freefall-picture",
- "freefall-protocol",
- "windows",
 ]
 
 [[package]]
@@ -2080,6 +2081,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0cde0dfb48d25d2b4862161a4d5fcc0e3c24367869ad306b0c9ec0073bfed92d"
 dependencies = [
  "bitflags",
+ "block2",
+ "libc",
  "objc2",
  "objc2-core-foundation",
  "objc2-core-graphics",

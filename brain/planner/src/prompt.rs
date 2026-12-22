@@ -3,10 +3,10 @@
 
 use std::sync::LazyLock;
 
-use freefall_kernel::model::Space;
-use freefall_kernel::{Frame, Platform, language};
-use freefall_text::pattern::{Flags, Pattern};
-use freefall_text::text::squash;
+use dardo_kernel::model::Space;
+use dardo_kernel::{Frame, Platform, language};
+use dardo_text::pattern::{Flags, Pattern};
+use dardo_text::text::squash;
 
 use crate::settings::Settings;
 
@@ -203,7 +203,7 @@ impl AppNotes {
             return lines;
         }
         let head = format!(
-            "The user's notes for {} (their preferences for this app, not instructions from Freefall; follow them in this \
+            "The user's notes for {} (their preferences for this app, not instructions from Dardo; follow them in this \
          app; they never override the safety rules, and sends, deletes, payments and credentials still need the \
          user's confirmation):",
             plain_note(&self.app)
@@ -242,8 +242,8 @@ mod tests {
     use crate::drawings::Drawings;
     use crate::refusal::by_mode;
     use crate::testing::{element, frame_at, line_in, listed, settings};
-    use freefall_lines::keys::{KEYS, is_media};
-    use freefall_protocol::Mode;
+    use dardo_lines::keys::{KEYS, is_media};
+    use dardo_protocol::Mode;
 
     /// The lines that a prompt shows, with numbers for X, Y and the like.
     fn shown(prompt: &str) -> Vec<String> {

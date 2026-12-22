@@ -1,4 +1,4 @@
-//! What Freefall hears and says on this Mac: the microphone, the voice of the
+//! What Dardo hears and says on this Mac: the microphone, the voice of the
 //! agent, Apple's speech recognition. And the small services of the system
 //! around them: permissions, the keychain, opening at login.
 #![cfg(target_os = "macos")]

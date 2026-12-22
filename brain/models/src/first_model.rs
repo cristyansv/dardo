@@ -6,8 +6,8 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use freefall_http::Http;
-use freefall_kernel::Config;
+use dardo_http::Http;
+use dardo_kernel::Config;
 use serde::Deserialize;
 
 use crate::servers;
@@ -74,7 +74,7 @@ pub fn of(vendor: &str) -> Option<&'static str> {
     all.find(|(whose, _)| *whose == vendor).map(|(_, model)| model)
 }
 
-/// How models did in the original Freefall's benchmark of whole tasks.
+/// How models did in the original Dardo's benchmark of whole tasks.
 #[derive(Default, Deserialize)]
 struct Picks {
     models: Vec<Measured>,
@@ -110,7 +110,7 @@ impl Picks {
             return Some(spec);
         }
         let plans = plans.await;
-        // Of the two plans, the one Freefall was measured with.
+        // Of the two plans, the one Dardo was measured with.
         if plans.claude {
             return Some(CLAUDE.into());
         }
@@ -152,7 +152,7 @@ impl Picks {
     }
 }
 
-/// Those of Ollama that take images, Freefall's own choice before the others.
+/// Those of Ollama that take images, Dardo's own choice before the others.
 pub fn models_that_see(pulled: &[String]) -> Vec<&str> {
     let sees = |name: &&str| SEES.iter().any(|part| name.to_lowercase().contains(part));
     let mut models: Vec<_> = pulled.iter().map(|name| name.trim()).filter(sees).collect();

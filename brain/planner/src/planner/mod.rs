@@ -12,8 +12,8 @@ use std::ops::ControlFlow::{self, Break, Continue};
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_kernel::job::unless;
-use freefall_kernel::{Decider, Frame, Model};
+use dardo_kernel::job::unless;
+use dardo_kernel::{Decider, Frame, Model};
 use serde_json::json;
 use tokio::time::Instant;
 

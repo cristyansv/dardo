@@ -2,23 +2,23 @@
 
 use std::time::Instant;
 
-use freefall_system::Display;
+use dardo_system::{Display, Point};
 use objc2::rc::Retained;
-use objc2_foundation::{NSArray, NSNumber};
-use objc2_quartz_core::{CALayer, CAShapeLayer};
+use objc2_quartz_core::CALayer;
 
-use super::canvas::{Canvas, cover};
+use super::beam::beam;
+use super::canvas::{Canvas, cover, cut};
 use super::outline::Outline;
 use crate::life::earliest;
 use crate::scene::{Ring, Scene};
-use crate::theme::WHITE;
+use crate::theme::{Glow, WHITE};
 
 pub(crate) struct Rings {
     pub layer: Retained<CALayer>,
     canvas: Canvas,
     display: Display,
     /// By their numbers.
-    shown: Vec<(u64, Retained<CAShapeLayer>)>,
+    shown: Vec<(u64, Retained<CALayer>)>,
 }
 
 impl Rings {
@@ -69,21 +69,23 @@ fn on(scene: &Scene, display: Display, now: Instant) -> impl Iterator<Item = &Ri
     scene.rings.iter().filter(is_on)
 }
 
-fn draw(canvas: Canvas, ring: &Ring) -> Retained<CAShapeLayer> {
-    let orange = canvas.look.orange();
-    let layer = if ring.is_round {
-        canvas.stroke(Outline::new().oval(ring.area).path(), orange, 3.0)
-    } else {
-        let layer = canvas.stroke(Outline::new().rounded(ring.area, 6.0).path(), orange, 2.0);
-        layer.setLineDashPattern(Some(&NSArray::from_retained_slice(&[6, 4].map(NSNumber::new_i32))));
-        layer
+fn draw(canvas: Canvas, ring: &Ring) -> Retained<CALayer> {
+    let outline = Outline::new();
+    let outline = match ring.is_round {
+        true => outline.oval(ring.area),
+        false => outline.rounded(ring.area, 8.0),
     };
+    let line = canvas.stroke(outline.path(), WHITE, 2.0);
+    let area = ring.area.grown(2.0);
+    let ends = (Point::new(area.x, area.y), Point::new(area.right(), area.bottom()));
+    let pen = canvas.look.pen(None);
+    let glow = Glow::new(pen[1].faded(0.75), 6.0, 0.0);
+    let layer = beam(canvas, area, &[&line], &pen, ends, Some(glow));
     if let Some(clip) = &ring.clip {
         let windows = clip
             .iter()
             .fold(Outline::new(), |all, window| all.rounded(*window, 0.0));
-        // SAFETY: the mask belongs to nobody else.
-        unsafe { layer.setMask(Some(&canvas.fill(windows.path(), WHITE))) };
+        cut(&layer, &canvas.fill(windows.path(), WHITE));
     }
     layer
 }

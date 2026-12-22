@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::order::Refusal;
@@ -74,6 +75,11 @@ struct Inside {
     places: HashMap<String, Place>,
     browsers: Vec<PathBuf>,
     opener: Option<Opened>,
+    /// What happens on the desk when something opens.
+    then: Option<Box<dyn FnMut() + Send>>,
+    is_silent: bool,
+    /// Whoever asked still waits for these.
+    unanswered: Vec<Sender<Option<Opened>>>,
     opened: Vec<(Opening, bool)>,
     copied: Vec<Vec<u8>>,
 }
@@ -93,7 +99,24 @@ impl FakeWorkspace {
 
     /// The process that whatever opens next opens in. Without one it fails.
     pub fn opens_in(&self, pid: i32, name: &str) {
-        self.inside().opener = Some(Opened { pid, name: name.into() });
+        self.opens(Opened {
+            pid,
+            name: name.into(),
+            in_dock: true,
+        });
+    }
+
+    pub fn opens(&self, opener: Opened) {
+        self.inside().opener = Some(opener);
+    }
+
+    pub fn then(&self, then: impl FnMut() + Send + 'static) {
+        self.inside().then = Some(Box::new(then));
+    }
+
+    /// The Mac does not say whether anything opens.
+    pub fn say_nothing(&self) {
+        self.inside().is_silent = true;
     }
 
     /// Since the last time somebody asked, and whether it came to the front.
@@ -119,10 +142,19 @@ impl Workspace for FakeWorkspace {
         self.inside().browsers.iter().any(|browser| browser == app)
     }
 
-    fn open(&self, what: &Opening, front: bool) -> Result<Opened, Refusal> {
+    fn open(&self, what: &Opening, front: bool) -> Result<Receiver<Option<Opened>>, Refusal> {
         let mut inside = self.inside();
         inside.opened.push((what.clone(), front));
-        inside.opener.clone().ok_or_else(|| Refusal::new("open_failed"))
+        if let Some(then) = &mut inside.then {
+            then();
+        }
+        let (told, opened) = channel();
+        if inside.is_silent {
+            inside.unanswered.push(told);
+        } else {
+            let _ = told.send(inside.opener.clone());
+        }
+        Ok(opened)
     }
 
     fn copy(&self, png: &[u8]) -> bool {

@@ -42,7 +42,7 @@ fn with(mode: Mode, app: Option<&str>, platform: Platform, change: impl FnOnce(&
     let user = Rc::new(RefCell::new(vec![]));
     let theirs = user.clone();
     let terms = Terms {
-        client: "freefall-test/1".into(),
+        client: "dardo-test/1".into(),
         platform,
         mode,
         scope,
@@ -143,7 +143,7 @@ fn it_says_first_what_the_user_agreed_to() {
         heard.remove(0).1
     };
     let screen = greeting(Mode::DryRun, None, Platform::Linux);
-    assert_eq!(screen["client"], "freefall-test/1");
+    assert_eq!(screen["client"], "dardo-test/1");
     assert_eq!(
         (&screen["mode"], &screen["modes"]),
         (&json!("dry-run"), &json!(["dry-run"]))

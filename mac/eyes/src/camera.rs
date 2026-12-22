@@ -26,13 +26,13 @@ pub(crate) trait Pixels {
 pub(crate) struct Live {
     /// A picture from before may be one of something else.
     pub since: Instant,
-    /// Freefall's own windows are left out, also those that open later.
+    /// Dardo's own windows are left out, also those that open later.
     pub hides_us: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Refused {
-    /// The user does not let Freefall record the screen.
+    /// The user does not let Dardo record the screen.
     NotAllowed,
     /// That app or display is not there.
     Gone,
@@ -55,6 +55,7 @@ pub(crate) mod testing {
 
     impl Pixels for Drawing {
         fn read<T>(&self, read: impl FnOnce(Planes) -> T) -> Option<T> {
+            self.reads.update(|reads| reads + 1);
             Some(read(self.planes()))
         }
     }

@@ -48,8 +48,8 @@ impl ImageBuffer for Rows<'_, '_> {
 
 #[cfg(test)]
 mod tests {
-    use freefall_picture::Picture;
-    use freefall_system::{Mapping, Rect};
+    use dardo_picture::Picture;
+    use dardo_system::{Mapping, Rect};
 
     use super::*;
     use crate::pixels::testing::Drawing;

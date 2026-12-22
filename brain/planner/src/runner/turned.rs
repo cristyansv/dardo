@@ -1,6 +1,6 @@
 //! What the lines of a turn did.
 
-use freefall_lines::{Command, Verb};
+use dardo_lines::{Command, Verb};
 
 use crate::strokes::StrokeLimit;
 

@@ -2,9 +2,9 @@
 
 use std::time::{Duration, Instant};
 
-use freefall_lines::{Command, Deed, Effect, Hold, Verb, received};
-use freefall_protocol::brain::{AxElement, Platform};
-use freefall_protocol::{Mode, WireCommand};
+use dardo_lines::{Command, Deed, Effect, Hold, Verb, received};
+use dardo_protocol::brain::{AxElement, Platform};
+use dardo_protocol::{Mode, WireCommand};
 
 use super::Client;
 use crate::plan::plan;

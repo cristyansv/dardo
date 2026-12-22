@@ -49,7 +49,7 @@ fn pop(share: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use freefall_system::{Point, Rect};
+    use dardo_system::{Point, Rect};
 
     use super::*;
     use crate::shape::Tool;

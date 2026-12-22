@@ -16,8 +16,8 @@ pub mod testing;
 
 use std::collections::HashMap;
 
-use freefall_console::plan::Mapping;
-use freefall_console::privacy::{AxNode, ProcessProbe, TargetBinding};
+use dardo_console::plan::Mapping;
+use dardo_console::privacy::{AxNode, ProcessProbe, TargetBinding};
 
 use self::roles::{has_state, is_dialog, is_secure, role, state};
 
@@ -245,7 +245,7 @@ pub fn find<'a>(
 
 #[cfg(test)]
 mod tests {
-    use freefall_console::privacy::element_table;
+    use dardo_console::privacy::element_table;
 
     use super::roles::ROLE_DIALOG;
     use super::testing::{Alive, FakeBus, obj};

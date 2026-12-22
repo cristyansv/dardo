@@ -1,16 +1,18 @@
 //! The app at the other end: the lines it runs and the questions it answers.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_gate::Keyboard;
-use freefall_instant::Last;
-use freefall_lines::Element;
-use freefall_planner::LineId;
-use freefall_protocol::brain::{AxResult, CommandResult, CommandResults, ConfirmReply};
-use freefall_protocol::{AxPlace, AxQuery, Commands, ConfirmRequest, Label, WireCommand, ev};
+use dardo_gate::Keyboard;
+use dardo_instant::Last;
+use dardo_kernel::SessionClock;
+use dardo_lines::Element;
+use dardo_planner::LineId;
+use dardo_protocol::brain::{AxResult, CommandResult, CommandResults, ConfirmReply};
+use dardo_protocol::{AxPlace, AxQuery, Commands, ConfirmRequest, Label, WireCommand, ev};
+use tokio::time::sleep;
 
 use super::reported::{Reported, name};
 use super::waiting::Waiting;
@@ -20,7 +22,7 @@ const RUNS_WITHIN: Duration = Duration::from_secs(30);
 /// How long the user may think about a line. No answer is a no.
 const CONFIRMS_WITHIN: Duration = Duration::from_secs(60);
 const LISTS_WITHIN: Duration = Duration::from_secs(2);
-/// Of one place only. A line waits for it.
+/// Of one element only. A line waits for it.
 const TELLS_WITHIN: Duration = Duration::from_millis(300);
 
 pub struct Client {
@@ -28,8 +30,10 @@ pub struct Client {
     pub reported: Reported,
     /// What the lines hold down there.
     pub keyboard: Rc<Keyboard>,
-    /// For "again" and "a bit more", whoever did it.
-    pub last: Cell<Option<Last>>,
+    /// For "again", "a bit more" and "close it", whoever did it.
+    pub last: RefCell<Option<Last>>,
+    /// When the keys are where the last line put them, at the earliest.
+    pub settles: Cell<f64>,
     /// How many lines began so far. The next one has the next number.
     lines: Cell<LineId>,
     questions: Cell<u64>,
@@ -44,13 +48,20 @@ impl Client {
             wire,
             reported: Reported::default(),
             keyboard: Rc::default(),
-            last: Cell::default(),
+            last: RefCell::default(),
+            settles: Cell::default(),
             lines: Cell::default(),
             questions: Cell::default(),
             results: Waiting::default(),
             confirms: Waiting::default(),
             lists: Waiting::default(),
         }
+    }
+
+    /// The agent did or showed something, which the next words can be about.
+    pub fn did(&self, last: Last) {
+        let before = self.last.take();
+        self.last.replace(Some(last.after(before)));
     }
 
     /// Nothing acts now. The app lets go of every key when it hears so.
@@ -67,6 +78,18 @@ impl Client {
 
     pub fn confirmed(&self, ConfirmReply { confirm_id, approved }: ConfirmReply) {
         self.confirms.answer(&confirm_id, approved);
+    }
+
+    /// The user is asked whether a line may run, and did not answer yet.
+    pub fn is_asking(&self) -> bool {
+        self.confirms.open().is_some()
+    }
+
+    /// They said yes, and not in the app.
+    pub fn agree(&self) {
+        if let Some(question) = self.confirms.open() {
+            self.confirms.answer(&question, true);
+        }
     }
 
     pub fn listed(&self, result: AxResult) {
@@ -116,18 +139,34 @@ impl Client {
 
     /// What accessibility lists now, in frame pixels. `None`: no answer.
     pub async fn elements(&self) -> Option<Vec<Element>> {
-        self.list(None, LISTS_WITHIN).await
+        self.list(AxQuery::default(), LISTS_WITHIN).await
     }
 
     /// What a click there would press, of an app that can `ax.at`.
     pub async fn under(&self, at: AxPlace) -> Option<Element> {
-        self.list(Some(at), TELLS_WITHIN).await?.pop()
+        let query = AxQuery {
+            at: Some(at),
+            ..AxQuery::default()
+        };
+        self.list(query, TELLS_WITHIN).await?.pop()
     }
 
-    async fn list(&self, at: Option<AxPlace>, limit: Duration) -> Option<Vec<Element>> {
-        let id = self.question("ax");
-        let answer = self.lists.listen(&id);
-        self.wire.tell(ev::AX_QUERY, &AxQuery { query_id: id, at });
+    /// What has the keys once they are where the last line put them, of an app
+    /// that can `ax.focus`.
+    pub async fn focused(&self, clock: SessionClock) -> Option<Element> {
+        let settles_in = self.settles.get() - clock.now();
+        sleep(Duration::from_secs_f64(settles_in.max(0.0))).await;
+        let query = AxQuery {
+            focus: Some(true),
+            ..AxQuery::default()
+        };
+        self.list(query, TELLS_WITHIN).await?.pop()
+    }
+
+    async fn list(&self, query: AxQuery, limit: Duration) -> Option<Vec<Element>> {
+        let query_id = self.question("ax");
+        let answer = self.lists.listen(&query_id);
+        self.wire.tell(ev::AX_QUERY, &AxQuery { query_id, ..query });
         answer.within(limit).await
     }
 
@@ -139,7 +178,6 @@ impl Client {
 
 #[cfg(test)]
 mod tests {
-    use freefall_kernel::SessionClock;
     use futures_util::FutureExt;
     use futures_util::future::join;
     use serde_json::{Value, json};
@@ -148,7 +186,7 @@ mod tests {
 
     use super::*;
     use crate::session::testing::event;
-    use freefall_kernel::connection::Message;
+    use dardo_kernel::connection::Message;
 
     fn client() -> (Client, UnboundedReceiver<Message>) {
         let (out, app) = unbounded_channel();
@@ -228,6 +266,20 @@ mod tests {
         let start = Instant::now();
         assert!(!client.confirm(8, "press cmd+q".into()).await);
         assert_eq!(start.elapsed(), CONFIRMS_WITHIN);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_yes_can_be_said_while_there_is_a_question() {
+        let (client, _app) = client();
+        client.agree();
+        assert!(!client.is_asking());
+        let (answer, ()) = join(client.confirm(7, "press cmd+q".into()), async {
+            assert!(client.is_asking());
+            client.agree();
+            assert!(!client.is_asking());
+        })
+        .await;
+        assert!(answer);
     }
 
     #[tokio::test(start_paused = true)]

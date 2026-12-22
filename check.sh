@@ -8,6 +8,6 @@ cargo fmt --all --check
 lint --workspace
 # What the whole workspace hides: a brain without the engine for speech models,
 # and each program of the terminal alone.
-lint -p freefall -p freefall-speech --no-default-features
-lint -p freefall-linux -p freefall-windows
+lint -p dardo -p dardo-speech --no-default-features
+lint -p dardo-linux -p dardo-windows
 cargo test --locked --workspace

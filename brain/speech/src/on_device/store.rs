@@ -6,11 +6,11 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use freefall_http::Http;
-use freefall_kernel::SpeechError;
-use freefall_kernel::config::Env;
-use freefall_kernel::job::off_thread;
-use freefall_kernel::private::reason;
+use dardo_http::Http;
+use dardo_kernel::SpeechError;
+use dardo_kernel::config::Env;
+use dardo_kernel::job::off_thread;
+use dardo_kernel::private::reason;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
@@ -66,13 +66,13 @@ impl Store {
     pub fn new(env: &Env) -> Store {
         let home = env.home();
         let on_a_mac = cfg!(target_os = "macos");
-        let root = match env.get("FREEFALL_MODELS_DIR") {
+        let root = match env.get("DARDO_MODELS_DIR") {
             Some(named) => match named.strip_prefix("~/") {
                 Some(rest) => home.join(rest),
                 None => named.into(),
             },
-            None if on_a_mac => home.join("Library/Application Support/Freefall/models"),
-            None => home.join(".freefall/models"),
+            None if on_a_mac => home.join("Library/Application Support/Dardo/models"),
+            None => home.join(".dardo/models"),
         };
         let other = on_a_mac.then(|| home.join("Library/Application Support/com.pais.handy/models"));
         Store {
@@ -260,7 +260,7 @@ fn sha256(path: &Path) -> io::Result<String> {
 mod tests {
     use std::cell::RefCell;
 
-    use freefall_http::testing::{Answer, StubServer};
+    use dardo_http::testing::{Answer, StubServer};
 
     use super::super::catalog::Family;
     use super::*;
@@ -518,15 +518,12 @@ mod tests {
         let store = |vars: &[(&str, &str)]| {
             Store::new(&vars.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()).root
         };
-        assert_eq!(store(&[("HOME", "/h"), ("FREEFALL_MODELS_DIR", "/m")]), Path::new("/m"));
-        assert_eq!(
-            store(&[("HOME", "/h"), ("FREEFALL_MODELS_DIR", "~/m")]),
-            Path::new("/h/m")
-        );
+        assert_eq!(store(&[("HOME", "/h"), ("DARDO_MODELS_DIR", "/m")]), Path::new("/m"));
+        assert_eq!(store(&[("HOME", "/h"), ("DARDO_MODELS_DIR", "~/m")]), Path::new("/h/m"));
         let usual = if cfg!(target_os = "macos") {
-            "/h/Library/Application Support/Freefall/models"
+            "/h/Library/Application Support/Dardo/models"
         } else {
-            "/h/.freefall/models"
+            "/h/.dardo/models"
         };
         assert_eq!(store(&[("HOME", "/h")]), Path::new(usual));
     }

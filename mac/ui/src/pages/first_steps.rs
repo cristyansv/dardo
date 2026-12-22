@@ -1,12 +1,12 @@
 //! What there is to choose and to allow before the first task, one question on
 //! each page.
 
-use freefall_app::{Rehearsal, View, Wish};
-use freefall_kernel::split_spec;
+use dardo_app::{Rehearsal, View, Wish};
+use dardo_kernel::split_spec;
 
-use super::{capital, how_to_talk, permissions, providers, sight, speech, step};
+use super::{capital, permissions, providers, sight, speech, step, talk_keys};
 use crate::own::{Own, Todo};
-use crate::page::{Mark, Page, Paint, Row, bare, button, drop, label, line, painted, primary, sentence, title};
+use crate::page::{Mark, Page, Paint, Row, bare, button, dart, label, line, painted, primary, sentence, title};
 
 /// Only shown, and nothing is done.
 const TRY: &str = "Find the most obvious button on screen and say what it does. Dry run: do not change anything.";
@@ -59,7 +59,7 @@ pub fn page(view: &View, own: &Own) -> Page {
         Step::Voice => ("How it hears you", speech::rows(view, own)),
         Step::Try => ("Try it", try_it(view, own)),
     };
-    Page([bare(drop()), title(question)].into_iter().chain(rows).collect())
+    Page([bare(dart()), title(question)].into_iter().chain(rows).collect())
 }
 
 fn agents(view: &View, own: &Own) -> Vec<Row> {
@@ -114,7 +114,10 @@ fn try_it(view: &View, own: &Own) -> Vec<Row> {
         Some(Rehearsal::Done) => rows.extend(view.tasks.iter().take(1).flat_map(|task| &task.steps).map(step)),
         Some(Rehearsal::Failed(why)) => rows.push(sentence(why)),
     }
-    rows.extend(how_to_talk(view, own));
+    match talk_keys(view, own) {
+        Ok(talk) => rows.push(label(format!("Hold {talk} to talk from any app"))),
+        Err(trouble) => rows.extend(trouble),
+    }
     rows.push(label("Press Esc twice to stop everything"));
     rows
 }
@@ -122,6 +125,10 @@ fn try_it(view: &View, own: &Own) -> Vec<Row> {
 /// How far they are, and the way on.
 pub fn foot(view: &View, own: &Own) -> Page {
     let now = own.step;
+    let is_asked = view.asks || view.settings.agreed.is_none();
+    if own.is_alone && !is_asked {
+        return Page::from([bare(primary("Done", |own| own.todo.push(Todo::CloseSteps)))]);
+    }
     if own.is_alone {
         let answer = |yes| {
             move |own: &mut Own| {
@@ -149,7 +156,7 @@ pub fn foot(view: &View, own: &Own) -> Page {
             }))
         }
         Step::Sharing if !is_known(view) => None,
-        Step::Sharing if view.asks || view.settings.agreed.is_none() => Some(primary("I understand", |own| {
+        Step::Sharing if is_asked => Some(primary("I understand", |own| {
             own.wish(Wish::Agree(true));
             go_on(own);
         })),
@@ -180,7 +187,7 @@ fn model(view: &View, own: &Own) -> Option<String> {
 mod tests {
     use std::sync::Arc;
 
-    use freefall_app::{Provider, Settings};
+    use dardo_app::{Provider, Settings};
 
     use super::*;
     use crate::page::Kind;
@@ -393,6 +400,22 @@ mod tests {
     }
 
     #[test]
+    fn what_they_agreed_to_is_only_there_to_read() {
+        let mut own = Own {
+            is_alone: true,
+            ..at(Step::Sharing)
+        };
+        let view = View {
+            asks: false,
+            ..with(agreed(None))
+        };
+        let foot = foot(&view, &own);
+        assert!(!foot.has("Not now") && !foot.has("I understand"));
+        foot.press("Done", &mut own);
+        assert!(matches!(own.todo[..], [Todo::CloseSteps]));
+    }
+
+    #[test]
     fn it_goes_on_without_a_permission() {
         let mut own = at(Step::Permissions);
         let view = with(agreed(None));
@@ -449,6 +472,6 @@ mod tests {
         let mut own = at(Step::Agent);
         page(&view, &own).open("Claude", &mut own);
         foot(&view, &own).press("Continue", &mut own);
-        assert!(own.todo.is_empty(), "which model it is they say in the settings");
+        assert!(own.todo.is_empty(), "nobody knows which model it would be");
     }
 }

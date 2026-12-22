@@ -1,6 +1,6 @@
 //! The keys as macOS numbers them, and what an event says of those that change others.
 
-use freefall_lines::keys::unside;
+use dardo_lines::keys::unside;
 use objc2_core_graphics::CGEventFlags;
 
 /// Each key by its name in a line, or by what is on it on an American keyboard. No line presses those after F12.
@@ -63,7 +63,7 @@ pub fn flags_of<'a>(keys: impl IntoIterator<Item = &'a str>) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use freefall_lines::keys::{KEYS, is_media};
+    use dardo_lines::keys::{KEYS, is_media};
 
     use super::*;
 

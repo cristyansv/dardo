@@ -1,6 +1,8 @@
 //! Colours, also as the agent writes them.
 
-use freefall_lines::drawing::MIN_ALPHA;
+use dardo_lines::drawing::MIN_ALPHA;
+
+use crate::brand::INK;
 
 /// In sRGB, each part from 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -29,10 +31,14 @@ impl Colour {
         }
     }
 
+    /// From 0 to 1.
+    pub fn brightness(self) -> f64 {
+        0.2126 * self.r + 0.7152 * self.g + 0.0722 * self.b
+    }
+
     /// What can be read on it: white, but for the brightest colours.
     pub fn ink(self) -> Colour {
-        let brightness = 0.2126 * self.r + 0.7152 * self.g + 0.0722 * self.b;
-        Colour::hex(if brightness > 0.7 { 0x15171C } else { 0xFFFFFF })
+        Colour::hex(if self.brightness() > 0.7 { INK[0] } else { 0xFFFFFF })
     }
 
     /// A name of the draw lines, or `#RRGGBB[AA]`.
@@ -56,6 +62,21 @@ impl Colour {
     }
 }
 
+/// How well one can be told from the other, from 1 to 21, as WCAG counts it.
+#[cfg(any(test, feature = "testing"))]
+pub(crate) fn contrast(this: Colour, that: Colour) -> f64 {
+    let light = |part: f64| {
+        if part <= 0.04045 {
+            part / 12.92
+        } else {
+            ((part + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let shines = |colour: Colour| 0.2126 * light(colour.r) + 0.7152 * light(colour.g) + 0.0722 * light(colour.b) + 0.05;
+    let (this, that) = (shines(this), shines(that));
+    this.max(that) / this.min(that)
+}
+
 const NAMED: [(&str, u32); 15] = [
     ("red", 0xFF3B30),
     ("orange", 0xFF9500),
@@ -76,7 +97,7 @@ const NAMED: [(&str, u32); 15] = [
 
 #[cfg(test)]
 mod tests {
-    use freefall_lines::drawing::COLORS;
+    use dardo_lines::drawing::COLORS;
 
     use super::*;
 
@@ -88,6 +109,15 @@ mod tests {
             .filter(|name| Colour::read(name).unwrap().ink().r < 0.5)
             .collect();
         assert_eq!(bright, ["yellow", "white"]);
+    }
+
+    #[test]
+    fn contrast_is_counted_as_designers_do() {
+        let (black, white) = (Colour::hex(0x000000), Colour::hex(0xFFFFFF));
+        assert_eq!(contrast(black, white), 21.0);
+        assert_eq!(contrast(white, white), 1.0);
+        let gray = contrast(Colour::hex(0x767676), white);
+        assert!((4.5..4.6).contains(&gray), "{gray}");
     }
 
     #[test]

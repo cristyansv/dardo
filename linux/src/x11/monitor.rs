@@ -54,7 +54,7 @@ pub fn start_monitor(tx: Sender<Signal>) -> Result<(), String> {
         .check()
         .map_err(e)?;
     thread::Builder::new()
-        .name("freefall-xi2-monitor".into())
+        .name("dardo-xi2-monitor".into())
         .spawn(move || {
             let start = Instant::now();
             loop {

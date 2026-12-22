@@ -147,7 +147,7 @@ impl FrameRing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use freefall_protocol::brain::FrameMeta;
+    use dardo_protocol::brain::FrameMeta;
 
     fn frame(seq: u64, t: f64, changed: bool) -> Frame {
         let mut frame = Frame::new([seq as u8], 10, 10, t);

@@ -1,7 +1,7 @@
 //! `chatgpt:` plans on the user's ChatGPT plan, through their own Codex CLI.
 //!
 //! Codex runs as an app-server that is locked down (`launch`): it can only
-//! hand command lines to the one tool Freefall offers. They go through the
+//! hand command lines to the one tool Dardo offers. They go through the
 //! same parser and safety gate as those of any other model. Each turn is a
 //! thread of its own that Codex does not save, since the planner sends the
 //! whole prompt and context every time.
@@ -15,11 +15,11 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use async_stream::try_stream;
-use freefall_http::image::DataUrl;
-use freefall_kernel::config::Env;
-use freefall_kernel::model::Place;
-use freefall_kernel::{Delta, Frame, Message, Model, ModelError, Turn};
-use freefall_text::text::strip;
+use dardo_http::image::DataUrl;
+use dardo_kernel::config::Env;
+use dardo_kernel::model::Place;
+use dardo_kernel::{Delta, Frame, Message, Model, ModelError, Turn};
+use dardo_text::text::strip;
 use futures_util::future::LocalBoxFuture;
 use futures_util::stream::LocalBoxStream;
 use serde::Serialize;
@@ -36,19 +36,19 @@ use crate::prompt::{said, system, transcript};
 pub const SIGN_IN_HINT: &str = "Run `codex login` in Terminal and choose Sign in with ChatGPT.";
 /// Without Codex, or without a way to tell whose file it is.
 pub const MISSING: &str = if CAN_TRUST {
-    "Freefall could not find a trusted Codex CLI. Install it yourself (see developers.openai.com/codex), run `codex \
-     login`, or set codex_bin / FREEFALL_CODEX_BIN to its absolute path."
+    "Dardo could not find a trusted Codex CLI. Install it yourself (see developers.openai.com/codex), run `codex \
+     login`, or set codex_bin / DARDO_CODEX_BIN to its absolute path."
 } else {
-    "Freefall could not find a trusted Codex CLI because file ownership checks are unavailable on this platform. Choose \
+    "Dardo could not find a trusted Codex CLI because file ownership checks are unavailable on this platform. Choose \
      another provider."
 };
 
 /// The user's Codex CLI: the path they chose in the settings or in
-/// `FREEFALL_CODEX_BIN`, otherwise where it is usually installed.
+/// `DARDO_CODEX_BIN`, otherwise where it is usually installed.
 pub fn find(env: &Env, codex_bin: &str) -> Option<Program> {
     let chosen = Some(codex_bin)
         .filter(|c| !c.is_empty())
-        .or_else(|| env.get("FREEFALL_CODEX_BIN"));
+        .or_else(|| env.get("DARDO_CODEX_BIN"));
     Programs::new(env).find("codex", chosen)
 }
 
@@ -92,7 +92,7 @@ impl ChatGpt {
             "ephemeral": true,
             "dynamicTools": [tool()],
             "config": {"web_search": "disabled"},
-            "serviceName": "freefall",
+            "serviceName": "dardo",
             "cwd": self.folder,
         });
         if !self.model.is_empty() {
@@ -155,7 +155,7 @@ fn private_folder(path: &PathBuf) -> std::io::Result<()> {
 
 fn preamble() -> String {
     format!(
-        "You are running inside Freefall through the Codex CLI. You have exactly one tool, {TOOL}. Deliver this turn's \
+        "You are running inside Dardo through the Codex CLI. You have exactly one tool, {TOOL}. Deliver this turn's \
          command lines by calling {TOOL} once with all of them, then end your turn. Do not write the commands as chat \
          text and do not use any other tool.\n\n"
     )
@@ -165,9 +165,9 @@ fn tool() -> Value {
     json!({
         "type": "function",
         "name": TOOL,
-        "description": "Hand Freefall the next command lines to run on the user's Mac. Each string is one command in the \
-            Freefall grammar from your instructions (for example: press cmd+t, click 412 230, type \"hello\", done \
-            \"summary\"). Freefall checks every line with its safety gate before anything happens.",
+        "description": "Hand Dardo the next command lines to run on the user's Mac. Each string is one command in the \
+            Dardo grammar from your instructions (for example: press cmd+t, click 412 230, type \"hello\", done \
+            \"summary\"). Dardo checks every line with its safety gate before anything happens.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -223,8 +223,8 @@ fn input<'a>(messages: &[Message], images: &'a [Rc<Frame>]) -> Vec<Input<'a>> {
 mod tests {
     use super::*;
     use crate::testing::{Stub, frame, reply_to, stand_still, text_of, until};
-    use freefall_kernel::Role::{System, User};
-    use freefall_kernel::StreamTiming;
+    use dardo_kernel::Role::{System, User};
+    use dardo_kernel::StreamTiming;
     use futures_util::future::join;
     use futures_util::{FutureExt, StreamExt};
     use std::time::Duration;
@@ -329,7 +329,7 @@ mod tests {
             !stub
                 .seen("env")
                 .iter()
-                .any(|v| v.contains("sk-ant") || v.starts_with("FREEFALL"))
+                .any(|v| v.contains("sk-ant") || v.starts_with("DARDO"))
         );
     }
 
@@ -474,19 +474,19 @@ mod tests {
             (
                 r#"ask 9 item/tool/call '{"tool":"other","arguments":{"lines":["wait 1"]}}'"#.into(),
                 "asked for item/tool/call",
-                Some(json!({"error": {"code": -32601, "message": "not supported by Freefall"}})),
+                Some(json!({"error": {"code": -32601, "message": "not supported by Dardo"}})),
             ),
             (
-                r#"ask 9 item/tool/call '{"tool":"freefall_commands","namespace":"mcp","arguments":{"lines":["wait 1"]}}'"#.into(),
+                r#"ask 9 item/tool/call '{"tool":"dardo_commands","namespace":"mcp","arguments":{"lines":["wait 1"]}}'"#.into(),
                 "asked for item/tool/call",
-                Some(json!({"error": {"code": -32601, "message": "not supported by Freefall"}})),
+                Some(json!({"error": {"code": -32601, "message": "not supported by Dardo"}})),
             ),
         ] {
             let stub = Stub::codex(&turn);
             let error = error(&stub, &model(&stub, "")).await;
             assert_eq!(
                 error,
-                format!("Codex {what}, which Freefall does not allow; the step was stopped")
+                format!("Codex {what}, which Dardo does not allow; the step was stopped")
             );
             stub.wait_seen("messages", 8 + usize::from(answer.is_some())).await;
             assert_eq!(
@@ -504,7 +504,7 @@ mod tests {
     async fn a_request_outside_the_turn_is_refused() {
         // For another thread, and after the turn.
         let ask = |id| {
-            let call = r#"{"tool":"freefall_commands","arguments":{"lines":["press cmd+q"]}}"#;
+            let call = r#"{"tool":"dardo_commands","arguments":{"lines":["press cmd+q"]}}"#;
             format!("ask {id} item/tool/call '{call}'")
         };
         let turn = format!(
@@ -517,7 +517,7 @@ mod tests {
         stub.tell("end");
         stub.wait_seen("messages", 10).await;
         for id in [8, 9] {
-            let refused = json!({"id": id, "error": {"code": -32601, "message": "not supported by Freefall"}});
+            let refused = json!({"id": id, "error": {"code": -32601, "message": "not supported by Dardo"}});
             assert!(stub.messages().contains(&refused), "{id}");
         }
     }
@@ -559,12 +559,12 @@ mod tests {
             (
                 "m",
                 r#"note turn/completed '{"turn":{"status":"failed","error":{"message":"model_not_found"}}}'"#,
-                "Codex turn failed: model_not_found Freefall asked Codex for \"m\".",
+                "Codex turn failed: model_not_found Dardo asked Codex for \"m\".",
             ),
             (
                 "default",
                 r#"note error '{"error":{"message":"The model x does not exist"}}'"#,
-                "Codex error: The model x does not exist Freefall asked for no model",
+                "Codex error: The model x does not exist Dardo asked for no model",
             ),
             (
                 "m",

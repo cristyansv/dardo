@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::time::Duration;
 
-use freefall_kernel::config::Env;
+use dardo_kernel::config::Env;
 use tokio::process::Command;
 
 /// All a program is told: how to run, where its own settings are and how to
@@ -365,7 +365,7 @@ mod tests {
             ("CLAUDE_CONFIG_DIR", "/x"),
             ("ANTHROPIC_API_KEY", secret),
             ("OPENAI_API_KEY", secret),
-            ("FREEFALL_BRAIN_TOKEN", secret),
+            ("DARDO_BRAIN_TOKEN", secret),
         ]);
         let tool = Programs::only(&vars, vec![home.path().join("bin"), open_to_all])
             .find("tool", None)

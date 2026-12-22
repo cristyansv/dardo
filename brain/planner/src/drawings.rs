@@ -3,9 +3,9 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-use freefall_lines::drawing::{Drawing, Erase, Shape};
-use freefall_lines::{Command, Verb};
-use freefall_protocol::brain::{DrawBy, DrawEvent, DrawKind};
+use dardo_lines::drawing::{Drawing, Erase, Shape};
+use dardo_lines::{Command, Verb};
+use dardo_protocol::brain::{DrawBy, DrawEvent, DrawKind};
 
 use crate::refusal::Refusal;
 
@@ -40,7 +40,8 @@ impl Drawings {
     /// Count a line that draws. A refused drawing is not an action: the run
     /// goes on.
     pub fn refuse(&self, cmd: &Command, now: f64) -> Option<Refusal> {
-        if !cmd.draws() {
+        // What was said goes with it, too, where nothing is drawn.
+        if !cmd.draws() || cmd.verb == Verb::Clear && !self.allowed {
             return None;
         }
         let counted = match self.allowed {
@@ -192,7 +193,8 @@ mod tests {
     fn nothing_is_drawn_when_the_app_or_the_user_does_not_want_it() {
         let off = Drawings::new(false);
         assert_eq!(off.refuse(&line("point 10 10 \"here\""), 0.0), None);
-        for text in ["circle 10 10 5", "answer \"Because.\"", "clear"] {
+        assert_eq!(off.refuse(&line("clear"), 0.0), None, "what was said goes with it");
+        for text in ["circle 10 10 5", "answer \"Because.\"", "erase @one"] {
             let refusal = off.refuse(&line(text), 0.0).unwrap();
             assert!(refusal.why.contains("nothing is drawn here") && !refusal.ends_turn);
             assert_eq!(Drawings::new(true).refuse(&line(text), 0.0), None);

@@ -5,15 +5,15 @@ use std::io::{Write, stderr};
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_http::Http;
-use freefall_kernel::redact::redact;
-use freefall_kernel::speech::Samples;
-use freefall_kernel::{Config, Conversation, Recognizer, split_spec};
-use freefall_live::{Live, Parts, Reaches, instructions};
-use freefall_models::claude_process::{ClaudeCode, KeptClaude};
-use freefall_realtime::{self as realtime, Realtime};
-use freefall_server::{Call, LiveParts};
-use freefall_speech::{HOW_TO_GET_ONE, OnDevice, Store};
+use dardo_http::Http;
+use dardo_kernel::redact::redact;
+use dardo_kernel::speech::Samples;
+use dardo_kernel::{Config, Conversation, Recognizer, split_spec};
+use dardo_live::{Live, Parts, Reaches, instructions};
+use dardo_models::claude_process::{ClaudeCode, KeptClaude};
+use dardo_realtime::{self as realtime, Realtime};
+use dardo_server::{Call, LiveParts};
+use dardo_speech::{HOW_TO_GET_ONE, OnDevice, Store};
 use futures_util::future::LocalBoxFuture;
 use tokio::task::spawn_local;
 
@@ -63,7 +63,6 @@ async fn with_words(model: Box<dyn Conversation>, parts: LiveParts, config: &Con
         speech,
         silence: Duration::from_millis(config.live_silence_ms.max(SHORTEST_SILENCE_MS).into()),
         finder: parts.finder,
-        clock: parts.clock,
     };
     Live::start(parts).await.map_err(|e| e.to_string())
 }
@@ -71,14 +70,12 @@ async fn with_words(model: Box<dyn Conversation>, parts: LiveParts, config: &Con
 async fn with_service(spec: &str, parts: LiveParts, config: &Config, http: &Http) -> Result<Service, String> {
     let LiveParts {
         finder,
-        clock,
         platform,
         speak,
         ours,
     } = parts;
     let parts = realtime::Parts {
         finder,
-        clock,
         platform,
         speak,
         ours,
@@ -122,10 +119,10 @@ impl Call for Service {
 
 #[cfg(test)]
 mod tests {
-    use freefall_kernel::Job;
-    use freefall_kernel::connection::{Connection, Message};
-    use freefall_protocol::media::{self, MediaKind};
-    use freefall_server::Brain;
+    use dardo_kernel::Job;
+    use dardo_kernel::connection::{Connection, Message};
+    use dardo_protocol::media::{self, MediaKind};
+    use dardo_server::Brain;
     use futures_util::{SinkExt, StreamExt};
     use serde_json::{Value, json};
     use tokio::net::TcpListener;

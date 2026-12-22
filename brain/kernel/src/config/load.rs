@@ -14,7 +14,7 @@ pub struct Sources {
     pub env: Env,
     /// `--config`: this file instead of the user's and the working directory's.
     pub file: Option<PathBuf>,
-    /// The folder `./freefall.toml` is read from.
+    /// The folder `./dardo.toml` is read from.
     pub working_directory: Option<PathBuf>,
     /// Command line flags.
     pub overrides: Table,
@@ -35,9 +35,9 @@ impl Config {
         match file {
             Some(path) => layers.add_file(&path, true, Trust::Full)?,
             None => {
-                layers.add_file(&env.home().join(".config/freefall/config.toml"), false, Trust::Full)?;
+                layers.add_file(&env.home().join(".config/dardo/config.toml"), false, Trust::Full)?;
                 if let Some(dir) = working_directory {
-                    layers.add_file(&dir.join("freefall.toml"), false, Trust::WorkingDirectory)?;
+                    layers.add_file(&dir.join("dardo.toml"), false, Trust::WorkingDirectory)?;
                 }
             }
         }
@@ -111,19 +111,19 @@ mod tests {
 
     impl Home {
         fn new(name: &str) -> Home {
-            let dir = std::env::temp_dir().join(format!("freefall-config-{}-{name}", std::process::id()));
-            fs::create_dir_all(dir.join(".config/freefall")).unwrap();
+            let dir = std::env::temp_dir().join(format!("dardo-config-{}-{name}", std::process::id()));
+            fs::create_dir_all(dir.join(".config/dardo")).unwrap();
             fs::create_dir_all(dir.join("project")).unwrap();
             Home(dir)
         }
 
         fn user_file(&self, text: &str) -> &Home {
-            fs::write(self.0.join(".config/freefall/config.toml"), text).unwrap();
+            fs::write(self.0.join(".config/dardo/config.toml"), text).unwrap();
             self
         }
 
         fn project_file(&self, text: &str) -> &Home {
-            fs::write(self.0.join("project/freefall.toml"), text).unwrap();
+            fs::write(self.0.join("project/dardo.toml"), text).unwrap();
             self
         }
 
@@ -154,7 +154,7 @@ mod tests {
         let home = Home::new("defaults");
         let c = home.load(&[], "", None).unwrap();
         assert_eq!(c.provider, "openrouter:anthropic/claude-haiku-5.5");
-        assert_eq!(c.data_dir, home.0.join(".freefall"));
+        assert_eq!(c.data_dir, home.0.join(".dardo"));
         assert!(c.named.is_empty());
     }
 
@@ -164,7 +164,7 @@ mod tests {
         home.user_file("max_turns = 3\nmax_tokens = 100\nlive-silence-ms = 200")
             .project_file("max_turns = 4");
         let c = home
-            .load(&[("FREEFALL_MAX_TOKENS", "200")], "max_seconds = 9", None)
+            .load(&[("DARDO_MAX_TOKENS", "200")], "max_seconds = 9", None)
             .unwrap();
         assert_eq!(
             (c.max_turns, c.max_tokens, c.live_silence_ms, c.max_seconds),
@@ -185,14 +185,14 @@ mod tests {
             (c.data_dir, c.runs_dir),
             (home.0.join("data"), home.0.join("data/runs"))
         );
-        let c = home.load(&[("FREEFALL_DATA_DIR", "data/~")], "", None).unwrap();
+        let c = home.load(&[("DARDO_DATA_DIR", "data/~")], "", None).unwrap();
         assert_eq!(c.data_dir, Path::new("data/~"));
     }
 
     #[test]
     fn the_spoken_language_is_a_code() {
         let home = Home::new("language");
-        let spoken = |code: &str| home.load(&[("FREEFALL_STT_LANGUAGE", code)], "", None);
+        let spoken = |code: &str| home.load(&[("DARDO_STT_LANGUAGE", code)], "", None);
         assert_eq!(spoken("pt-BR").unwrap().stt_language, "pt");
         assert!(spoken("klingon").unwrap_err().to_string().contains("ISO 639-1"));
     }
@@ -210,8 +210,8 @@ mod tests {
         );
         assert_eq!(c.key_envs["openai"], ["OPENAI_API_KEY"]);
         assert!(!c.named.contains("provider"));
-        let note = "./freefall.toml cannot set confirmations, keys, local_stt, provider, because it may have come with \
-                    the folder: use ~/.config/freefall/config.toml or --config";
+        let note = "./dardo.toml cannot set confirmations, keys, local_stt, provider, because it may have come with \
+                    the folder: use ~/.config/dardo/config.toml or --config";
         assert_eq!(c.notes, [note]);
     }
 
@@ -224,7 +224,7 @@ mod tests {
             (c.max_turns, &c.key_envs["openai"][..]),
             (4, &["OPENAI_API_KEY".to_owned()][..])
         );
-        let file = home.0.join(".config/freefall/config.toml");
+        let file = home.0.join(".config/dardo/config.toml");
         let note = |name: &str| format!("{}: there is no setting {name}", file.display());
         assert_eq!(c.notes, ["key_envs", "max-turn", "pointer"].map(note));
         assert_eq!(c.named.len(), 1);
@@ -247,10 +247,10 @@ mod tests {
         assert!(e.contains("risk_check") && e.contains("mutating"), "{e}");
         let e = home
             .user_file("")
-            .load(&[("FREEFALL_MAX_SECONDS", "soon")], "", None)
+            .load(&[("DARDO_MAX_SECONDS", "soon")], "", None)
             .unwrap_err()
             .to_string();
-        assert_eq!(e, "FREEFALL_MAX_SECONDS must be a finite number, got \"soon\"");
+        assert_eq!(e, "DARDO_MAX_SECONDS must be a finite number, got \"soon\"");
         let e = home.load(&[], "ring_size = 0", None).unwrap_err().to_string();
         assert!(e.contains("ring_size"), "{e}");
     }
@@ -265,7 +265,7 @@ mod tests {
             .unwrap_err()
             .to_string()
         };
-        assert!(load("/nonexistent/freefall.toml").contains("/nonexistent/freefall.toml"));
+        assert!(load("/nonexistent/dardo.toml").contains("/nonexistent/dardo.toml"));
         assert!(load("/dev/zero").contains("not a regular file"));
     }
 

@@ -1,8 +1,8 @@
 //! What macOS lets the app do.
 
-use freefall_app::{View, Wish};
-use freefall_data::Lack;
-use freefall_voice::Permission;
+use dardo_app::{View, Wish};
+use dardo_data::Lack;
+use dardo_voice::Permission;
 
 use crate::page::{Mark, Row, Tone, button, line};
 

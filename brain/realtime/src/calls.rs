@@ -5,7 +5,7 @@ use std::future::poll_fn;
 use std::rc::Rc;
 use std::task::Poll;
 
-use freefall_live::{AFTER_A_FAILURE, Tools};
+use dardo_live::{AFTER_A_FAILURE, Tools};
 use futures_util::future::LocalBoxFuture;
 use serde_json::Value;
 
@@ -244,9 +244,9 @@ impl Calls {
 mod tests {
     use std::time::Duration;
 
-    use freefall_live::Targets;
-    use freefall_live::testing::{World, button};
-    use freefall_planner::How;
+    use dardo_live::Targets;
+    use dardo_live::testing::{World, button};
+    use dardo_planner::How;
     use serde_json::json;
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
     use tokio::task::LocalSet;

@@ -2,8 +2,8 @@
 
 use std::sync::LazyLock;
 
-use freefall_text::pattern::Pattern;
-use freefall_text::text::{float, round};
+use dardo_text::pattern::Pattern;
+use dardo_text::text::{float, round};
 
 pub(crate) const NUMBER: &str = r"-?\d+(?:\.\d+)?";
 static PATTERN: LazyLock<Pattern> = LazyLock::new(|| Pattern::plain(NUMBER));

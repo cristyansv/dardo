@@ -1,14 +1,14 @@
 //! Web pages and mail drafts to open.
 
-use freefall_lines::links::is_link;
-use freefall_text::text::{is_space, strip};
+use dardo_lines::links::is_link;
+use dardo_text::text::{is_space, strip};
 
 use crate::words::quoted;
 
 /// `com.apple.Notes` is an app.
 const BUNDLES: [&str; 4] = ["com.", "org.", "net.", "io."];
-/// Files and apps whose suffix is a top-level domain, too, or looks like one.
-const FILES: [&str; 7] = [".app", ".exe", ".txt", ".md", ".pdf", ".docx", ".xlsx"];
+/// Files and apps whose suffix is a top-level domain, too.
+const FILES: [&str; 7] = [".app", ".md", ".zip", ".mov", ".py", ".java", ".ps"];
 const LONGEST_LABEL: usize = 63;
 
 /// The address in what follows "open". One that nobody may open counts, too.
@@ -69,6 +69,12 @@ mod tests {
             "a-b.dev?q=1",
             "x.io#top",
             "com.uk",
+            // These endings are of files, too, and people open such pages by name.
+            "claude.ai",
+            "notion.so",
+            "docs.rs",
+            "bun.sh",
+            "allegro.pl",
         ] {
             assert_eq!(web_page(page), Some(format!("https://{page}")));
         }
@@ -78,6 +84,11 @@ mod tests {
             "Safari.app",
             "com.apple.Safari",
             "budget.csv",
+            "backup.zip",
+            "video.mov",
+            "script.py",
+            "Main.java",
+            "thesis.ps",
             "a_b.dev",
             "-a.dev",
             "a..dev",
@@ -111,5 +122,9 @@ mod tests {
     fn knows_the_top_level_domains() {
         assert!(["com", "org", "io", "uk", "de", "app"].into_iter().all(is_top_level));
         assert!(!["csv", "heic", "local", "localhost", ""].into_iter().any(is_top_level));
+        assert!(
+            FILES.iter().all(|end| is_top_level(&end[1..])),
+            "the others are no pages"
+        );
     }
 }

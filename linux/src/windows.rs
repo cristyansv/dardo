@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use freefall_console::privacy::{ProcessProbe, TargetBinding, WindowInfo};
+use dardo_console::privacy::{ProcessProbe, TargetBinding, WindowInfo};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct X11Window {
@@ -181,7 +181,7 @@ impl PaintTracker {
 
 #[cfg(test)]
 mod tests {
-    use freefall_console::privacy::{CaptureScope, plan_capture};
+    use dardo_console::privacy::{CaptureScope, plan_capture};
 
     use super::*;
 

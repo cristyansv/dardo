@@ -1,10 +1,10 @@
 //! What each system does for a session. [`crate::fakes`] does it on any of
 //! them, without touching the screen, the mouse or the keyboard.
 
-pub use freefall_lines::Deed;
-use freefall_picture::Picture;
-use freefall_protocol::Mode;
-use freefall_protocol::brain::AxElement;
+pub use dardo_lines::Deed;
+use dardo_picture::Picture;
+use dardo_protocol::Mode;
+use dardo_protocol::brain::AxElement;
 
 use crate::plan::{Mapping, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};

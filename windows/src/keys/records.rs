@@ -1,7 +1,7 @@
 //! Planned events as the records that `SendInput` takes.
 
-use freefall_console::plan::{Button, Held, PlannedEvent};
-use freefall_console::safety::EVENT_TAG;
+use dardo_console::plan::{Button, Held, PlannedEvent};
+use dardo_console::safety::EVENT_TAG;
 
 use super::{Typed, Vk, is_extended, layout_vk, typed, virtual_key, wheel_units};
 
@@ -304,8 +304,8 @@ mod tests {
         // brain's NOTCH_PX) one notch of WHEEL_DELTA; the wheel's positive
         // deltas scroll up and right.
         use crate::background::{Msg, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, messages};
-        use freefall_console::plan::{Mapping, plan};
-        use freefall_lines::testing::line;
+        use dardo_console::plan::{Mapping, plan};
+        use dardo_lines::testing::line;
 
         let map = Mapping {
             region: [0.0, 0.0, 1920.0, 1080.0],
@@ -325,7 +325,7 @@ mod tests {
                 })
                 .collect()
         };
-        // "scroll down" (360 px, three notches) scrolls down three notches.
+        // 360 px are three notches.
         assert_eq!(wheel("scroll 10 10 0 360"), [(MOUSEEVENTF_WHEEL, -360)]);
         assert_eq!(wheel("scroll 10 10 0 -360"), [(MOUSEEVENTF_WHEEL, 360)]);
         assert_eq!(
@@ -335,7 +335,7 @@ mod tests {
         // Most of a 1080-line frame is no longer out of range.
         assert_eq!(wheel("scroll 10 10 0 918"), [(MOUSEEVENTF_WHEEL, -920)]);
         // Small distances still move one line, the right way.
-        assert_eq!(wheel("scroll 10 10 0 3"), [(MOUSEEVENTF_WHEEL, -40)]);
+        assert_eq!(wheel("scroll 10 10 0 31"), [(MOUSEEVENTF_WHEEL, -40)]);
         assert_eq!(wheel("scroll 10 10 0 -59"), [(MOUSEEVENTF_WHEEL, 40)]);
         // DX > 0 scrolls right: positive horizontal wheel data.
         assert_eq!(wheel("scroll 10 10 120 0"), [(MOUSEEVENTF_HWHEEL, 120)]);

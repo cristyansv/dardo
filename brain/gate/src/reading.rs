@@ -3,7 +3,7 @@
 
 use std::sync::LazyLock;
 
-use freefall_text::unicode::{casefold, nfkc};
+use dardo_text::unicode::{casefold, nfkc};
 use regex::Regex;
 
 use crate::linear::{EXACT, compile};
@@ -71,7 +71,7 @@ fn latin_lookalike(c: char) -> char {
 mod tests {
     use std::collections::HashMap;
 
-    use freefall_text::unicode::without_marks;
+    use dardo_text::unicode::without_marks;
 
     use super::*;
     use crate::testing::words;

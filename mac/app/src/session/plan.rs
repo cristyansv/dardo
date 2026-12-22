@@ -1,7 +1,7 @@
 //! What a session is opened with. A change of any of it needs another one.
 
-use freefall_protocol::brain::{Capture, Platform, SessionCreate};
-use freefall_protocol::{CAPABILITIES, Mode};
+use dardo_protocol::brain::{Capture, Platform, SessionCreate};
+use dardo_protocol::{CAPABILITIES, Mode};
 
 use crate::settings::Settings;
 
@@ -16,7 +16,7 @@ pub struct Plan {
     pub drawing: bool,
     /// The model finds its drawings in the pictures.
     pub drawings_seen: bool,
-    /// Freefall's own windows are in the pictures too.
+    /// Dardo's own windows are in the pictures too.
     pub sees_itself: bool,
 }
 
@@ -28,7 +28,7 @@ impl Plan {
             only_app: settings.only_app.clone(),
             confirmations: settings.confirmations,
             drawing: settings.drawing,
-            // Nothing of Freefall is in the pictures of one app.
+            // Nothing of Dardo is in the pictures of one app.
             drawings_seen: settings.drawing && settings.drawings_seen && settings.only_app.is_none(),
             sees_itself: settings.sees_itself,
         }
@@ -58,11 +58,11 @@ impl Plan {
         let mut modes = vec![Mode::DryRun];
         modes.extend(Some(self.mode).filter(|mode| *mode != Mode::DryRun));
         let mut can = CAPABILITIES.to_vec();
-        can.push("ax.at");
+        can.extend(["ax.at", "ax.focus"]);
         can.extend(self.drawing.then_some("draw"));
         can.extend(self.drawings_seen.then_some("draw.visible"));
         SessionCreate {
-            client: Some(concat!("Freefall.app/", env!("CARGO_PKG_VERSION")).into()),
+            client: Some(concat!("Dardo.app/", env!("CARGO_PKG_VERSION")).into()),
             modes,
             mode: self.mode,
             target_app: self.only_app.clone(),

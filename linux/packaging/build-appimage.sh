@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Freefall-x86_64.AppImage. Builds only; never uploads or publishes.
+# Build Dardo-x86_64.AppImage. Builds only; never uploads or publishes.
 #
 #   linux/packaging/build-appimage.sh [--no-pipewire]
 #
@@ -7,13 +7,13 @@
 # --no-pipewire), curl, sha256sum. What it downloads is pinned, and checked
 # against its SHA-256 before use.
 #
-# Output: target/appimage/Freefall-x86_64.AppImage
+# Output: target/appimage/Dardo-x86_64.AppImage
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 HERE="$ROOT/linux/packaging"
 OUT="$ROOT/target/appimage"
-APPDIR="$OUT/Freefall.AppDir"
+APPDIR="$OUT/Dardo.AppDir"
 FEATURES=(--features pipewire)
 [ "${1:-}" = "--no-pipewire" ] && FEATURES=()
 
@@ -45,15 +45,15 @@ echo "1/2 the program"
 # Panic locations name the checkout, the cargo registry and with them the
 # home folder: all are mapped to neutral names. Whichever mapping wins for a
 # path under two of them, no real one stays.
-export RUSTFLAGS="--remap-path-prefix=$HOME=/build-home --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$ROOT=/freefall"
+export RUSTFLAGS="--remap-path-prefix=$HOME=/build-home --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$ROOT=/dardo"
 # Its own target dir: other RUSTFLAGS would build the normal one again.
 export CARGO_TARGET_DIR="$OUT/target"
-cargo build --locked --release --manifest-path "$ROOT/Cargo.toml" -p freefall-linux "${FEATURES[@]}"
+cargo build --locked --release --manifest-path "$ROOT/Cargo.toml" -p dardo-linux "${FEATURES[@]}"
 
 rm -rf "${APPDIR:?}"
-install -D -m 0755 "$CARGO_TARGET_DIR/release/freefall-linux" "$APPDIR/usr/bin/freefall"
+install -D -m 0755 "$CARGO_TARGET_DIR/release/dardo-linux" "$APPDIR/usr/bin/dardo"
 install -m 0755 "$HERE/AppRun" "$APPDIR/AppRun"
-install -m 0644 "$HERE/freefall.desktop" "$HERE/freefall.svg" "$ROOT/LICENSE" "$APPDIR/"
+install -m 0644 "$HERE/dardo.desktop" "$HERE/dardo.svg" "$ROOT/LICENSE" "$APPDIR/"
 if grep -rlF --binary-files=text -e "$HOME" -e "$ROOT" "$APPDIR"; then
   echo "these hold paths of this machine" >&2
   exit 1
@@ -65,6 +65,6 @@ RUNTIME_PATH=$(fetch "$RUNTIME")
 chmod +x "$TOOL_PATH"
 # --appimage-extract-and-run: no FUSE needed on build machines.
 ARCH=x86_64 "$TOOL_PATH" --appimage-extract-and-run --runtime-file "$RUNTIME_PATH" --no-appstream \
-  "$APPDIR" "$OUT/Freefall-x86_64.AppImage"
-sha256sum "$OUT/Freefall-x86_64.AppImage"
-echo "built $OUT/Freefall-x86_64.AppImage (not published)"
+  "$APPDIR" "$OUT/Dardo-x86_64.AppImage"
+sha256sum "$OUT/Dardo-x86_64.AppImage"
+echo "built $OUT/Dardo-x86_64.AppImage (not published)"

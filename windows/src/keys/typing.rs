@@ -1,6 +1,6 @@
 //! Typing one character at a time, and what ends it in the middle of a line.
 
-use freefall_console::plan::{Held, PlannedEvent};
+use dardo_console::plan::{Held, PlannedEvent};
 
 /// Drive mode's pause between typed characters, in milliseconds. Notepad on
 /// Windows 11 drops and repeats characters that come faster, although

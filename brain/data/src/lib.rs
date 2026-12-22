@@ -1,4 +1,4 @@
-//! What Freefall keeps in files of the user, which nobody else can read: the
+//! What Dardo keeps in files of the user, which nobody else can read: the
 //! notes about apps, the logs of its sessions, a report on their folder, and
 //! what the Mac app found out about itself.
 

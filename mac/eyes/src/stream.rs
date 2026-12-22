@@ -31,9 +31,11 @@ const PATIENCE: Duration = Duration::from_secs(5);
 /// Pictures the stream can have out at once: one that is looked at, one that
 /// waits for that, and one that it paints.
 const DEPTH: isize = 3;
+/// Pictures a second at most. They come only when something changes, and who
+/// gets them decides which ones count.
+const PACE: i32 = 30;
 
 pub(crate) struct Stream {
-    pace: u32,
     events: Sender<Event<Buffer>>,
     running: Option<Running>,
 }
@@ -49,19 +51,15 @@ struct Running {
 }
 
 impl Stream {
-    pub fn new(pace: u32, events: Sender<Event<Buffer>>) -> Stream {
-        Stream {
-            pace: pace.max(1),
-            events,
-            running: None,
-        }
+    pub fn new(events: Sender<Event<Buffer>>) -> Stream {
+        Stream { events, running: None }
     }
 
     fn start(&self, view: &View) -> Result<Running, Refused> {
         let filter = Filter::of(view)?;
-        let configuration = configuration(view, self.pace);
+        let configuration = configuration(view);
         let output = Output::new(self.events.clone());
-        let queue = DispatchQueue::new("freefall.eyes", None);
+        let queue = DispatchQueue::new("dardo.eyes", None);
         let delegate = ProtocolObject::from_ref(&*output);
         // SAFETY: the output can be called on any thread.
         let stream = unsafe {
@@ -96,7 +94,7 @@ impl Camera for Stream {
             self.running = Some(running);
             return Ok(Live { since, hides_us });
         };
-        running.change(view, self.pace)?;
+        running.change(view)?;
         Ok(Live {
             since: Instant::now(),
             hides_us: running.filter.hides_us,
@@ -123,7 +121,7 @@ impl Camera for Stream {
 }
 
 impl Running {
-    fn change(&mut self, view: &View, pace: u32) -> Result<(), Refused> {
+    fn change(&mut self, view: &View) -> Result<(), Refused> {
         let before = self.shows.take();
         let is_of_the_same = before.is_some_and(|before| before.of == view.of && before.display == view.display);
         if !is_of_the_same || !self.filter.hides_us {
@@ -135,7 +133,7 @@ impl Running {
             })?;
             self.filter = filter;
         }
-        let configuration = configuration(view, pace);
+        let configuration = configuration(view);
         // SAFETY: as above.
         finish(|done| unsafe {
             self.stream
@@ -156,7 +154,7 @@ impl Drop for Running {
 
 struct Filter {
     filter: Retained<SCContentFilter>,
-    /// It leaves out Freefall's windows, also those that open later.
+    /// It leaves out Dardo's windows, also those that open later.
     hides_us: bool,
 }
 
@@ -228,7 +226,7 @@ struct List(Retained<SCShareableContent>);
 // thread that brings it lets go of it.
 unsafe impl Send for List {}
 
-fn configuration(view: &View, pace: u32) -> Retained<SCStreamConfiguration> {
+fn configuration(view: &View) -> Retained<SCStreamConfiguration> {
     let (picture, display) = (view.mapping, view.display.area);
     // SAFETY: setters of numbers and of names of the system.
     unsafe {
@@ -241,7 +239,7 @@ fn configuration(view: &View, pace: u32) -> Retained<SCStreamConfiguration> {
         }
         configuration.setMinimumFrameInterval(CMTime {
             value: 1,
-            timescale: pace as i32,
+            timescale: PACE,
             flags: CMTimeFlags::Valid,
             epoch: 0,
         });
@@ -325,7 +323,7 @@ impl Output {
 mod tests {
     use std::ptr;
 
-    use freefall_system::{Display, Rect};
+    use dardo_system::{Display, Rect};
     use objc2_foundation::ns_string;
 
     use super::*;
@@ -339,7 +337,7 @@ mod tests {
     #[test]
     fn the_stream_scales_and_crops_by_itself() {
         let set = |view: &View| {
-            let is = configuration(view, 4);
+            let is = configuration(view);
             // SAFETY: getters.
             unsafe {
                 let rect = is.sourceRect();
@@ -349,7 +347,7 @@ mod tests {
         };
         let (size, whole, pause) = set(&View::of_screen(DISPLAY, [].into(), 1280));
         assert_eq!(size, [1280, 720]);
-        assert_eq!((pause.value, pause.timescale), (1, 4));
+        assert_eq!((pause.value, pause.timescale), (1, PACE));
         let window = Rect::new(-1000.0, 200.0, 384.0, 184.0);
         let view = View::of_app(42, &[window], DISPLAY, 200).unwrap();
         let (size, crop, _) = set(&view);

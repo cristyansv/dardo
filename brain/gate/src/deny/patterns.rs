@@ -6,8 +6,8 @@
 
 use std::sync::LazyLock;
 
+use dardo_text::pattern::{Flags, compile};
 use fancy_regex::Regex;
-use freefall_text::pattern::{Flags, compile};
 
 use crate::reading::INVISIBLE;
 

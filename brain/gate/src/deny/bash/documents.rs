@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use freefall_text::text::is_space;
+use dardo_text::text::is_space;
 
 use super::grammar::ends_word;
 

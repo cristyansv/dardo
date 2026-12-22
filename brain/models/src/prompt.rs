@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use freefall_kernel::{Frame, Message, Role};
+use dardo_kernel::{Frame, Message, Role};
 
 /// The instructions: every system message.
 pub fn system(messages: &[Message]) -> String {

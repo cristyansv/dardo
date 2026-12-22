@@ -2,7 +2,7 @@
 
 use std::f64::consts::TAU;
 
-use freefall_http::testing::Received;
+use dardo_http::testing::Received;
 
 /// A steady tone whose level is `dbfs`.
 pub fn tone(rate: u32, ms: u32, dbfs: f64, hz: f64) -> Vec<i16> {

@@ -3,8 +3,8 @@
 use std::cell::Cell;
 
 use async_stream::try_stream;
-use freefall_http::{Http, HttpError, Request};
-use freefall_kernel::{ModelError, StreamTiming};
+use dardo_http::{Http, HttpError, Request};
+use dardo_kernel::{ModelError, StreamTiming};
 use futures_util::Stream;
 use serde::Serialize;
 use serde_json::Value;
@@ -74,8 +74,8 @@ impl Endpoint {
         }
         let vendor = self.name.split(':').next().unwrap_or_default();
         let hint = format!(
-            " Freefall asked this server for the model \"{}\", from the `provider` setting. Pick a model the server has: \
-             in the app, Settings > Models; in ~/.config/freefall/config.toml, provider = \"{vendor}:<model name>\".",
+            " Dardo asked this server for the model \"{}\", from the `provider` setting. Pick a model the server has: \
+             in the app, Settings > Models; in ~/.config/dardo/config.toml, provider = \"{vendor}:<model name>\".",
             self.name
         );
         e.with_hint(&hint).into()

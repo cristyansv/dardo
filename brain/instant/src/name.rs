@@ -1,7 +1,9 @@
-//! The name of an app or a folder, in what follows "open".
+//! The name of an app, a folder or a page of the settings, in what follows
+//! "open".
 
-use freefall_text::text::{len, lower, split};
-use freefall_text::unicode::without_marks;
+use dardo_lines::settings::page_of;
+use dardo_text::text::{len, lower, split};
+use dardo_text::unicode::without_marks;
 
 use crate::words::{is_task, is_word, split_first, without_first, without_last};
 
@@ -45,7 +47,7 @@ pub fn name_to_open(said: &str, overheard: bool) -> Option<String> {
     let whole = without_first(said, &["the", "my", "el", "la", "los", "las", "mi", "mis"]);
     let has_article = whole != said;
     let name = without_kind(whole);
-    let says_what = name != whole;
+    let says_what = name != whole || page_of(name).is_some();
 
     let is_name = name.chars().all(|c| is_word(c) || " .'&+~/-".contains(c));
     let fits = len(name) <= MAX_NAME && split(name).len() <= MAX_WORDS;

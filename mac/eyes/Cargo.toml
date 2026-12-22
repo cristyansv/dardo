@@ -1,5 +1,5 @@
 [package]
-name = "freefall-eyes"
+name = "dardo-eyes"
 description = "Pictures of the screen that may leave a Mac, and what accessibility lists in them"
 version.workspace = true
 edition.workspace = true
@@ -8,8 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-freefall-protocol.workspace = true
-freefall-system.workspace = true
+dardo-protocol.workspace = true
+dardo-system.workspace = true
 tokio.workspace = true
 block2.workspace = true
 dispatch2.workspace = true
@@ -26,13 +26,17 @@ objc2-foundation.workspace = true
 objc2-screen-capture-kit.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-freefall-picture.workspace = true
-freefall-system = { workspace = true, features = ["testing"] }
+dardo-picture.workspace = true
+dardo-system = { workspace = true, features = ["testing"] }
 objc2-app-kit.workspace = true
 objc2-core-media = { workspace = true, features = ["CMFormatDescription"] }
 tempfile.workspace = true
 
-# Its window needs the main thread, which the usual harness keeps for itself.
+# These need the main thread, which the usual harness keeps for itself.
 [[test]]
 name = "mac"
+harness = false
+
+[[test]]
+name = "on_top"
 harness = false

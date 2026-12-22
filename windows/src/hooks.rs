@@ -9,7 +9,7 @@
 //! and counts as the user's, which is the safe side. Background mode posts
 //! window messages that never pass through these hooks.
 
-use freefall_console::safety::{EVENT_TAG, UserEvent, UserEventKind};
+use dardo_console::safety::{EVENT_TAG, UserEvent, UserEventKind};
 
 pub const WM_KEYDOWN: u32 = 0x0100;
 pub const WM_KEYUP: u32 = 0x0101;
@@ -104,7 +104,7 @@ pub fn mouse(wparam: u32, extra: usize, t: f64) -> Option<UserEvent> {
 mod tests {
     use super::*;
     use crate::keys::EXTRA_INFO;
-    use freefall_console::safety::{Decision, InputArbiter};
+    use dardo_console::safety::{Decision, InputArbiter};
 
     #[test]
     fn user_escape_twice_stops_and_agent_input_is_ignored() {

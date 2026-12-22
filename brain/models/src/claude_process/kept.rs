@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use freefall_kernel::{Conversation, Frame, ModelError, StreamTiming};
+use dardo_kernel::{Conversation, Frame, ModelError, StreamTiming};
 use futures_util::future::LocalBoxFuture;
 use futures_util::stream::{LocalBoxStream, iter};
 

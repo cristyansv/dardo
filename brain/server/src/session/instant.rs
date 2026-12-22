@@ -1,11 +1,13 @@
 //! Tasks whose words say what to do: "scroll down", "next tab", "open
-//! example.com". No model plans them. Their line goes past the safety gate
-//! like any other.
+//! example.com", "type hello". No model plans them. Their lines go past the
+//! safety gate like any other.
 
-use freefall_instant::{Intent, Situation, did_not_run, pixel_at, recognize};
-use freefall_planner::{Ended, How};
-use freefall_protocol::Mode;
-use freefall_protocol::brain::Point;
+use dardo_gate::takes_text;
+use dardo_instant::{Intent, Situation, did_not_run, pixel_at, recognize};
+use dardo_live::Ordered;
+use dardo_planner::{Ended, How};
+use dardo_protocol::Mode;
+use dardo_protocol::brain::Point;
 
 use super::workplace::Workplace;
 
@@ -17,6 +19,7 @@ pub struct Instant {
     intent: Intent,
     /// Where the user pointed when they said it.
     pointer: Option<Point>,
+    overheard: bool,
 }
 
 impl Instant {
@@ -28,13 +31,14 @@ impl Instant {
             platform: place.terms.platform,
             app: app.as_deref(),
             now: place.clock.now(),
-            last: place.client.last.get(),
+            last: place.client.last.borrow().clone(),
             overheard,
         };
         recognize(title, &situation).map(|intent| Instant {
             title: title.into(),
             intent,
             pointer,
+            overheard,
         })
     }
 
@@ -42,9 +46,10 @@ impl Instant {
         self.intent.is_harmless()
     }
 
-    /// Its line, for the screen as it is now. The error is for the user.
-    pub async fn line(&self, place: &Workplace) -> Result<String, String> {
-        if place.terms.mode() == Mode::Guide {
+    /// Its lines, for the screen as it is now. `None`: a text is dictated, and
+    /// a model has to find where it goes. The error is for the user.
+    pub async fn lines(&self, place: &Workplace) -> Result<Option<Vec<String>>, String> {
+        if place.terms.mode() == Mode::Guide && self.intent != Intent::Clear {
             return Err(did_not_run(&self.title, "guide_mode"));
         }
         let screen = &place.screen;
@@ -55,29 +60,52 @@ impl Instant {
                     let why = screen.hold.why();
                     format!("Nothing was done: the app stopped sending the screen ({why}).")
                 }
-                false => "No screen yet: Freefall needs Screen Recording to act.".into(),
+                false => "No screen yet: Dardo needs Screen Recording to act.".into(),
             });
         };
-        let pointer = self.pointer.as_ref().and_then(|point| pixel_at(point, &frame));
-        self.intent.line(&frame, pointer).map_err(|e| e.to_string())
-    }
-
-    /// Nobody has an app or a folder of that name, so nothing happened and
-    /// the words mean something else: "abre internet".
-    pub fn missed(&self, ended: &Result<Vec<Ended>, String>) -> bool {
-        let is_unknown = |line: &Ended| matches!(&line.how, How::Failed(why) if why.starts_with("open_not_found"));
-        self.intent.may_miss() && ended.as_ref().is_ok_and(|lines| lines.last().is_some_and(is_unknown))
-    }
-
-    /// The line that ran, and how. The error is for the user.
-    pub fn result(&self, ended: Result<Vec<Ended>, String>) -> Result<String, String> {
-        let line = ended.and_then(|mut lines| lines.pop().ok_or("stopped".into()));
-        let line = line.map_err(|why| did_not_run(&self.title, &why))?;
-        match &line.how {
-            How::Ran | How::WouldAsk => Ok(line.to_string()),
-            How::Denied(_) => Err(did_not_run(&self.title, "blocked by the safety gate")),
-            How::Skipped(why) | How::Failed(why) => Err(did_not_run(&self.title, why)),
+        if matches!(self.intent, Intent::Type(_)) && !self.goes_into_a_text(place).await {
+            return Ok(None);
         }
+        let pointer = self.pointer.as_ref().and_then(|point| pixel_at(point, &frame));
+        self.intent.lines(&frame, pointer).map(Some).map_err(|e| e.to_string())
+    }
+
+    /// Whether what is typed now lands in a text. When the app cannot tell,
+    /// whoever turned to Dardo to say it knows where the caret is.
+    async fn goes_into_a_text(&self, place: &Workplace) -> bool {
+        let field = match place.terms.can("ax.focus") {
+            true => place.client.focused(place.clock).await,
+            false => None,
+        };
+        field.map_or(!self.overheard, |field| takes_text(&field))
+    }
+
+    /// No model could look for the place of the text.
+    pub fn has_no_place(&self) -> String {
+        did_not_run(&self.title, "click where the text goes, and say it again")
+    }
+
+    /// What came of it, by how its lines `ended`.
+    pub fn came(&self, ended: Result<Vec<Ended>, String>) -> Ordered {
+        let failed = |why: &str| Ordered::Failed(did_not_run(&self.title, why));
+        let lines = match ended {
+            Ok(lines) if lines.is_empty() => return failed("stopped"),
+            Ok(lines) => lines,
+            Err(why) => return failed(&why),
+        };
+        let refused = lines.iter().find_map(|line| match &line.how {
+            How::Ran | How::WouldAsk => None,
+            How::Denied(_) => Some(failed("blocked by the safety gate")),
+            // "Abre internet": nobody has an app or a folder of that name.
+            How::Failed(why) if why.starts_with("open_not_found") => {
+                Some(Ordered::Unknown(did_not_run(&self.title, why)))
+            }
+            How::Skipped(why) | How::Failed(why) => Some(failed(why)),
+        });
+        refused.unwrap_or_else(|| {
+            let ran: Vec<String> = lines.iter().map(ToString::to_string).collect();
+            Ordered::Done(ran.join(", "))
+        })
     }
 }
 
@@ -85,15 +113,15 @@ impl Instant {
 mod tests {
     use std::time::Duration;
 
-    use freefall_kernel::Config;
-    use freefall_kernel::testing::ScriptedModel;
-    use freefall_protocol::Origin;
+    use dardo_kernel::Config;
+    use dardo_kernel::testing::ScriptedModel;
+    use dardo_protocol::Origin;
     use serde_json::{Value, json};
     use tokio::time::sleep;
 
     use super::*;
     use crate::session::planning::{How as Way, Wanted};
-    use crate::session::testing::World;
+    use crate::session::testing::{World, judged_by_words, named};
 
     /// A session whose model must not be asked: it has no key.
     fn world(asked: Value) -> World {
@@ -134,10 +162,10 @@ mod tests {
     async fn no_model_hears_of_it() {
         let world = world(json!({}));
         say(&world, "Scroll down.").await;
-        assert_eq!(world.app.lines(), ["scroll 64 48 0 360"]);
+        assert_eq!(world.app.lines(), ["scroll 64 48 0 120"], "for apps that know no pages");
         assert_eq!(world.app.labels(), ["Working", "Listening"]);
         assert_eq!(world.app.values("task.updated", "state"), ["active", "done"]);
-        assert_eq!(last_note(&world), "instant: scroll 64 48 0 360 (ok)");
+        assert_eq!(last_note(&world), "instant: scroll 64 48 down (ok)");
         assert!(world.app.heard("error").is_empty() && !world.place.floor.is_busy());
     }
 
@@ -163,6 +191,25 @@ mod tests {
         let (world, model) = World::planning(json!({}), lines);
         say(&world, "do what I showed you").await;
         say(&world, "again").await;
+        assert_eq!(model.sent.borrow().len(), 2);
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_was_shown_goes_when_they_say_so() {
+        for mode in ["drive", "guide"] {
+            let answers = ["answer \"It is Tuesday.\"\ndone \"\"\n"];
+            let asked = json!({"mode": mode, "modes": ["drive", "guide"], "capabilities": ["draw"]});
+            let (world, model) = World::planning(asked, answers);
+            say(&world, "what day is it?").await;
+            say(&world, "close it").await;
+            assert_eq!(world.app.lines().last().unwrap(), "clear", "{mode}");
+            assert_eq!(model.sent.borrow().len(), 1);
+        }
+        // Now "it" is the app.
+        let lines = ["press cmd+l\nsay \"Here it is\"\ndone \"\"\n", "done \"\"\n"];
+        let (world, model) = World::planning(json!({}), lines);
+        say(&world, "go to the address").await;
+        say(&world, "close it").await;
         assert_eq!(model.sent.borrow().len(), 2);
     }
 
@@ -240,17 +287,76 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
-    async fn the_safety_gate_still_asks_the_user() {
+    async fn a_text_goes_where_the_caret_is_and_else_a_model_finds_its_place() {
+        let can_tell = json!({"mode": "drive", "capabilities": ["ax.focus"]});
+        let cannot = json!({"mode": "drive"});
+        let typed = &["type \"llego tarde\""][..];
+        let placed = &["click 10 20", "type \"llego tarde\"", "done \"typed\""][..];
+        for (asked, focused, lines) in [
+            (&can_tell, Some("AXTextArea"), typed),
+            (&can_tell, Some("AXButton"), placed),
+            // Nobody knows. The user turned to Dardo to say it.
+            (&can_tell, None, typed),
+            (&cannot, Some("AXButton"), typed),
+        ] {
+            let by_a_model = ScriptedModel::new(["click 10 20\ntype \"llego tarde\"\ndone \"typed\"\n"]);
+            let world = World::with(asked.clone(), by_a_model, judged_by_words());
+            world.app.focused.replace(focused.map(|role| named(role, "Note")));
+            say(&world, "Escribe llego tarde.").await;
+            assert_eq!(world.app.lines(), lines, "{focused:?}");
+            assert_eq!(world.app.values("task.updated", "state"), ["active", "done"]);
+        }
+        // Without a model nobody can look for it.
+        let world = world(can_tell);
+        world.app.focused.replace(Some(named("AXButton", "Send")));
+        say(&world, "Escribe llego tarde.").await;
+        assert!(world.app.lines().is_empty());
+        assert!(
+            world.app.values("error", "message")[0]
+                .ends_with("did not run: click where the text goes, and say it again")
+        );
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_text_is_sent_only_when_it_is_there() {
+        for (fails, lines, note) in [
+            (
+                None,
+                &["type \"llego tarde\"", "press return"][..],
+                "instant: type \"llego tarde\" on \"Message\" (ok), press return on \"Message\" (ok)",
+            ),
+            (
+                Some("app_not_ready"),
+                &["type \"llego tarde\""],
+                "“Escribe llego tarde y envíalo.” did not run: app_not_ready",
+            ),
+        ] {
+            let asked = json!({"mode": "drive", "capabilities": ["ax.focus"]});
+            let world = World::with(asked, ScriptedModel::new([""; 0]), judged_by_words());
+            world.app.focused.replace(Some(named("AXTextArea", "Message")));
+            world.app.says_yes.set(true);
+            world.app.fails.borrow_mut().extend(fails);
+            say(&world, "Escribe llego tarde y envíalo.").await;
+            assert_eq!(world.app.lines(), lines);
+            assert_eq!(last_note(&world), note);
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn the_safety_gate_asks_the_user_when_the_words_are_not_theirs() {
         let world = world(json!({"mode": "background", "target_app": "Notes"}));
         world.services.decider.score.set(4.0);
-        let started = world.session.planning.start(Wanted::new("press enter", Origin::User));
+        say(&world, "press enter").await;
+        assert_eq!(world.app.lines(), ["press return"]);
+        assert!(world.app.heard("confirm.request").is_empty());
+        let started = world.session.planning.start(Wanted::new("press enter", Origin::Model));
         sleep(Duration::from_secs(1)).await;
         let question = &world.app.heard("confirm.request")[0];
         let no = json!({"confirm_id": question["confirm_id"], "approved": false});
         world.say("confirm.reply", no).await;
         started.unwrap().work.await.unwrap();
         sleep(Duration::from_millis(1)).await;
-        assert!(world.app.lines().is_empty());
+        assert_eq!(world.app.lines().len(), 1);
         let message = &world.app.values("error", "message")[0];
         assert!(message.ends_with("blocked by the safety gate"), "{message}");
     }
@@ -267,7 +373,7 @@ mod tests {
             world.app.values("error", "message"),
             [
                 "Nothing was done: the app stopped sending the screen (a password field).",
-                "No screen yet: Freefall needs Screen Recording to act.",
+                "No screen yet: Dardo needs Screen Recording to act.",
             ]
         );
         assert!(world.app.lines().is_empty());

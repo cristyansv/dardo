@@ -5,7 +5,7 @@
 //! same click on a wizard's Next, or the same scroll down a page, makes
 //! progress.
 
-use freefall_lines::Command;
+use dardo_lines::Command;
 
 use crate::refusal::Refusal;
 

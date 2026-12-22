@@ -1,7 +1,7 @@
 //! What a line of Claude Code's output says.
 
-use freefall_kernel::{ModelError, StreamTiming};
-use freefall_text::text::prefix;
+use dardo_kernel::{ModelError, StreamTiming};
+use dardo_text::text::prefix;
 use serde_json::Value;
 
 use crate::anthropic::{self, Said};

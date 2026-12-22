@@ -4,8 +4,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use freefall_planner::{Ids, Status, Tasks};
-use freefall_protocol::{Origin, TaskUpdated, ev};
+use dardo_planner::{Ids, Status, Tasks};
+use dardo_protocol::{Origin, TaskUpdated, ev};
 use serde_json::{Value, json};
 
 use super::wire::Wire;
@@ -161,13 +161,13 @@ impl Board {
 
 #[cfg(test)]
 mod tests {
-    use freefall_kernel::SessionClock;
+    use dardo_kernel::SessionClock;
     use futures_util::FutureExt;
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
     use super::*;
     use crate::session::testing::event;
-    use freefall_kernel::connection::Message;
+    use dardo_kernel::connection::Message;
 
     fn board() -> (Board, UnboundedReceiver<Message>) {
         let (out, app) = unbounded_channel();

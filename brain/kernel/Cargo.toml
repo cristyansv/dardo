@@ -1,5 +1,5 @@
 [package]
-name = "freefall-kernel"
+name = "dardo-kernel"
 description = "What every part of the Rust brain shares: frames, the session clock, settings, secret scrubbing and the ports"
 version.workspace = true
 edition.workspace = true
@@ -12,8 +12,8 @@ publish.workspace = true
 testing = []
 
 [dependencies]
-freefall-protocol.workspace = true
-freefall-text.workspace = true
+dardo-protocol.workspace = true
+dardo-text.workspace = true
 futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true

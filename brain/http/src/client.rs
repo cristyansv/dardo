@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use async_stream::try_stream;
-use freefall_kernel::config::is_loopback_url;
-use freefall_kernel::model::StreamTiming;
+use dardo_kernel::config::is_loopback_url;
+use dardo_kernel::model::StreamTiming;
 use futures_util::{Stream, StreamExt};
 use reqwest::{Client, RequestBuilder, Response, redirect::Policy};
 use serde::Serialize;
@@ -21,7 +21,7 @@ const READ_TIMEOUT: Duration = Duration::from_secs(60);
 /// before its first word. Nothing is billed and nothing leaves the machine;
 /// the task's own time limit still ends a run that takes too long.
 const LOCAL_READ_TIMEOUT: Duration = Duration::from_secs(300);
-const USER_AGENT: &str = concat!("freefall/", env!("CARGO_PKG_VERSION"));
+const USER_AGENT: &str = concat!("dardo/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Debug)]
 pub struct Request<'a, P: ?Sized = Value> {
@@ -241,7 +241,7 @@ mod tests {
         assert_eq!(read_events(&server).await.unwrap(), [json!({"n": 1})]);
         let sent = &server.requests()[0];
         assert_eq!((sent.path.as_str(), sent.json()), ("/v1/chat", json!({})));
-        assert!(sent.header("user-agent").unwrap().starts_with("freefall/"));
+        assert!(sent.header("user-agent").unwrap().starts_with("dardo/"));
     }
 
     #[tokio::test]

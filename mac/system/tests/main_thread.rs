@@ -6,7 +6,7 @@ fn main() {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use freefall_system::spawn_on_main;
+    use dardo_system::spawn_on_main;
     use objc2::MainThreadMarker;
     use objc2_core_foundation::{CFRunLoop, kCFRunLoopDefaultMode};
     use tokio::sync::mpsc::unbounded_channel;

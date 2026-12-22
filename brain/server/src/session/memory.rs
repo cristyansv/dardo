@@ -2,8 +2,8 @@
 
 use std::cell::RefCell;
 
-use freefall_protocol::Mode;
-use freefall_text::text::{prefix, squash};
+use dardo_protocol::Mode;
+use dardo_text::text::{prefix, squash};
 
 const MAX_ABOUT: usize = 2000;
 /// Earlier tasks, for "that game" or "the same again".

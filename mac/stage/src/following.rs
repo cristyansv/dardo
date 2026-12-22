@@ -3,9 +3,9 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use freefall_lines::drawing;
-use freefall_protocol::brain::{DrawBy, DrawEvent, DrawKind};
-use freefall_system::{Attribute, Desk, Display, Handle, Rect, Unanswered, Window};
+use dardo_lines::drawing;
+use dardo_protocol::brain::{DrawBy, DrawEvent, DrawKind};
+use dardo_system::{Attribute, Desk, Display, Handle, Rect, Unanswered, Window};
 
 use crate::board::{Board, Item, event};
 use crate::geometry::display_of;
@@ -213,8 +213,8 @@ fn told(kind: DrawKind, names: Vec<String>) -> DrawEvent {
 
 #[cfg(test)]
 mod tests {
-    use freefall_system::Point;
-    use freefall_system::testing::{FakeDesk, FakeElement};
+    use dardo_system::Point;
+    use dardo_system::testing::{FakeDesk, FakeElement};
 
     use super::*;
     use crate::drawing::Drawing;

@@ -6,7 +6,7 @@
 
 use std::sync::LazyLock;
 
-use freefall_text::pattern::{Flags, translate};
+use dardo_text::pattern::{Flags, translate};
 use regex::Regex;
 
 /// `\b` before a word character.

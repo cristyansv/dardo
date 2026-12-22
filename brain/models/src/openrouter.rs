@@ -7,9 +7,9 @@
 use std::cell::Cell;
 
 use async_stream::try_stream;
-use freefall_http::Http;
-use freefall_kernel::model::{Cause, Space};
-use freefall_kernel::{Delta, Model, ModelError, Turn};
+use dardo_http::Http;
+use dardo_kernel::model::{Cause, Space};
+use dardo_kernel::{Delta, Model, ModelError, Turn};
 use futures_util::stream::LocalBoxStream;
 use serde_json::json;
 
@@ -31,7 +31,7 @@ impl OpenRouter {
         let without = "no OpenRouter API key (set OPENROUTER_API_KEY)";
         let chat = OpenAiCompatible::over(http, "openrouter", model, key, Some(without), base_url);
         OpenRouter {
-            chat: chat.header("x-title", "Freefall"),
+            chat: chat.header("x-title", "Dardo"),
             must_reason: Cell::new(false),
         }
     }
@@ -79,8 +79,8 @@ fn is_reasoning_mandatory(e: &ModelError) -> bool {
 mod tests {
     use super::*;
     use crate::testing::{events, reply_to, sent, text_of};
-    use freefall_http::testing::{Answer, StubServer};
-    use freefall_kernel::StreamTiming;
+    use dardo_http::testing::{Answer, StubServer};
+    use dardo_kernel::StreamTiming;
 
     const MANDATORY: &str =
         r#"{"error": {"message": "Reasoning is mandatory for this endpoint and cannot be disabled.", "code": 400}}"#;
@@ -105,7 +105,7 @@ mod tests {
         let request = &server.requests()[0];
         assert_eq!(
             (request.header("authorization"), request.header("x-title")),
-            (Some("Bearer o"), Some("Freefall"))
+            (Some("Bearer o"), Some("Dardo"))
         );
         let body = request.json();
         assert_eq!(

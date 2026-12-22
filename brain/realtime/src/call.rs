@@ -1,8 +1,8 @@
 //! One thing the model wants done, as it asks for it: a tool and its
 //! arguments, and the answer it reads.
 
-use freefall_lines::{drawing, verb_of};
-use freefall_live::Tools;
+use dardo_lines::{drawing, verb_of};
+use dardo_live::Tools;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 
@@ -138,9 +138,9 @@ pub fn refused(why: impl Into<String>) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use freefall_live::testing::{World, button};
-    use freefall_live::{Desk, News};
-    use freefall_planner::How;
+    use dardo_live::testing::{World, button};
+    use dardo_live::{Desk, News};
+    use dardo_planner::How;
     use tokio::sync::mpsc::unbounded_channel;
     use tokio::task::LocalSet;
 

@@ -1,8 +1,9 @@
-//! A window over the others, which never makes Freefall the app in front.
+//! A window over the others, which never makes Dardo the app in front.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
-use freefall_system::{Display, EVENT_TAG, OwnWindows, Rect};
+use dardo_system::{Display, EVENT_TAG, OwnWindows, Point, Rect};
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
@@ -35,13 +36,43 @@ impl Level {
     }
 }
 
+/// How a window goes when nobody wants it any more.
+pub(super) struct Closes {
+    close: Box<dyn Fn()>,
+    /// Where its X is, from its top left corner.
+    cross: Rect,
+    /// The agent pressed the X, and has not let go yet.
+    is_pressed: Cell<bool>,
+}
+
+impl Closes {
+    /// `close`: what its X does, and Esc while it has the keyboard.
+    pub fn new(cross: Rect, close: impl Fn() + 'static) -> Closes {
+        Closes {
+            close: Box::new(close),
+            cross,
+            is_pressed: Cell::new(false),
+        }
+    }
+
+    /// The agent may take its answer away as the user does.
+    fn pressed_by_the_agent(&self, kind: NSEventType, place: Point) {
+        let is_on = self.cross.contains(place);
+        match kind {
+            NSEventType::LeftMouseDown => self.is_pressed.set(is_on),
+            NSEventType::LeftMouseUp if self.is_pressed.take() && is_on => (self.close)(),
+            _ => {}
+        }
+    }
+}
+
 define_class!(
     // SAFETY: a panel may have subclasses, and this one is not dropped in a
     // way of its own.
     #[unsafe(super(NSPanel))]
     #[thread_kind = MainThreadOnly]
-    /// What Esc does while it has the keyboard. `None`: it never has it.
-    #[ivars = Option<Box<dyn Fn()>>]
+    /// `None`: it never has the keyboard, and does not go by itself.
+    #[ivars = Option<Closes>]
     struct Panel;
 
     impl Panel {
@@ -58,18 +89,22 @@ define_class!(
         #[unsafe(method(sendEvent:))]
         fn send_event(&self, event: &NSEvent) {
             let kind = event.r#type();
+            let closes = self.ivars().as_ref();
             if is_input(kind) && is_posted(event.CGEvent().as_deref()) {
+                let place = event.locationInWindow();
+                let place = Point::new(place.x, self.frame().size.height - place.y);
+                closes.iter().for_each(|closes| closes.pressed_by_the_agent(kind, place));
                 return;
             }
-            match self.ivars() {
-                Some(escape) if kind == NSEventType::KeyDown && event.keyCode() == ESCAPE => escape(),
+            match closes {
+                Some(closes) if kind == NSEventType::KeyDown && event.keyCode() == ESCAPE => (closes.close)(),
                 // SAFETY: this is how a window gets its events.
                 _ => unsafe { msg_send![super(self), sendEvent: event] },
             }
         }
 
         /// Shortcuts come this way first. Those of the agent end here: they
-        /// are for an app, and in the menu of this one "cmd+q" means Freefall.
+        /// are for an app, and in the menu of this one "cmd+q" means Dardo.
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
             is_posted(event.CGEvent().as_deref())
@@ -96,7 +131,7 @@ fn is_input(kind: NSEventType) -> bool {
     .contains(&kind)
 }
 
-/// By Freefall itself, for the agent.
+/// By Dardo itself, for the agent.
 pub(super) fn is_posted(event: Option<&CGEvent>) -> bool {
     event.is_some_and(|event| CGEvent::integer_value_field(Some(event), CGEventField::EventSourceUserData) == EVENT_TAG)
 }
@@ -139,11 +174,11 @@ pub(super) struct Window {
 }
 
 impl Window {
-    /// Around a view, and not shown yet. `escape`: what Esc does there, for
-    /// one that takes the keyboard when its words are selected.
-    pub fn new(setting: &Setting, level: Level, view: &NSView, area: Rect, escape: Option<Box<dyn Fn()>>) -> Window {
+    /// Around a view, and not shown yet. `closes`: of one that takes the
+    /// keyboard when its words are selected.
+    pub fn new(setting: &Setting, level: Level, view: &NSView, area: Rect, closes: Option<Closes>) -> Window {
         let area = whole(area);
-        let panel = Panel::alloc(setting.marker).set_ivars(escape);
+        let panel = Panel::alloc(setting.marker).set_ivars(closes);
         // SAFETY: a panel is made with these.
         let panel: Retained<Panel> = unsafe {
             msg_send![
@@ -172,7 +207,7 @@ impl Window {
                 | NSWindowCollectionBehavior::IgnoresCycle,
         );
         panel.setSharingType(NSWindowSharingType::None);
-        panel.setHasShadow(level == Level::Answer);
+        panel.setHasShadow(false);
         let takes_clicks = matches!(level, Level::Answer | Level::Catcher);
         // Also said to the ones that take them: left alone, a window lets
         // clicks through where it paints nothing.
@@ -254,7 +289,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_key_or_a_click_that_freefall_posted_answers_nothing() {
+    fn the_agent_closes_it_only_with_a_click_on_its_x() {
+        let closed = Rc::new(Cell::new(0));
+        let closes = {
+            let closed = closed.clone();
+            Closes::new(Rect::new(340.0, 10.0, 28.0, 28.0), move || closed.set(closed.get() + 1))
+        };
+        let (on, off) = (Point::new(350.0, 20.0), Point::new(300.0, 20.0));
+        let (down, up) = (NSEventType::LeftMouseDown, NSEventType::LeftMouseUp);
+        for (events, times) in [
+            (vec![(down, on), (up, on)], 1),
+            (vec![(up, on)], 1),
+            (vec![(down, off), (up, on)], 1),
+            (vec![(down, on), (up, off), (up, on)], 1),
+            (
+                vec![(NSEventType::RightMouseDown, on), (NSEventType::RightMouseUp, on)],
+                1,
+            ),
+            (vec![(NSEventType::KeyDown, on), (NSEventType::KeyUp, on)], 1),
+            (vec![(down, on), (up, on)], 2),
+        ] {
+            for (kind, place) in events {
+                closes.pressed_by_the_agent(kind, place);
+            }
+            assert_eq!(closed.get(), times);
+        }
+    }
+
+    #[test]
+    fn a_key_or_a_click_that_dardo_posted_answers_nothing() {
         let click = |kind| CGEvent::new_mouse_event(None, kind, CGPoint::new(1.0, 1.0), CGMouseButton::Left);
         let events = [
             (CGEvent::new_keyboard_event(None, 36, true), NSEventType::KeyDown),

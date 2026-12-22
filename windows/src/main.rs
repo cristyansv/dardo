@@ -1,3 +1,3 @@
 fn main() {
-    freefall_console::runner::main(&freefall_windows::WINDOWS)
+    dardo_console::runner::main(&dardo_windows::WINDOWS)
 }

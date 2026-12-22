@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use freefall_app::Wish;
+use dardo_app::Wish;
 use objc2_app_kit::NSEvent;
 
 use super::App;
@@ -15,11 +15,11 @@ impl App {
     pub(super) fn grab(&self) {
         let settings = self.view.borrow().settings.clone();
         let mut own = self.own.borrow_mut();
-        let wanted = shortcuts::wanted(&settings, &own.keyboard, own.recording);
+        let wanted = shortcuts::wanted(&settings, &own.keyboard, own.is_recording);
         if *self.ours.borrow() != wanted {
             let taken = self.host.grab(&wanted, self.told());
-            // While they choose another one, nothing is known to be better.
-            if own.recording.is_none() {
+            // While they choose others, nothing is known to be better.
+            if !own.is_recording {
                 own.keyboard.taken = taken;
             }
             self.ours.replace(wanted);
@@ -50,15 +50,15 @@ impl App {
     /// In one of our windows. `true`: nobody else gets it.
     pub fn key_down(&self, event: &NSEvent) -> bool {
         let keys = shortcuts::from_flags(event.keyCode(), event.modifierFlags().0 as u64);
-        if self.own.borrow().recording.is_some() {
+        if self.own.borrow().is_recording {
             let settings = self.view.borrow().settings.clone();
             self.act(Box::new(move |own| own.pressed(keys, &settings)));
             return true;
         }
-        let command_box = &self.windows.command_box;
-        let closes = keys.code == ESC && command_box.is_open() && !command_box.is_composing();
+        let menu_box = &self.windows.menu_box;
+        let closes = keys.code == ESC && menu_box.is_open();
         if closes {
-            command_box.close();
+            menu_box.close();
         }
         closes
     }

@@ -1,7 +1,7 @@
 //! Where a press may land when the agent has one app only: on a part of its
 //! windows that nothing covers.
 
-use freefall_system::{Desk, Point};
+use dardo_system::{Desk, Point};
 
 use crate::order::Refusal;
 use crate::plan::{Event, Input};
@@ -20,7 +20,7 @@ pub fn presses(plan: &[Event]) -> Vec<Point> {
 }
 
 /// Every window counts that would take the click, on every layer: a banner, the
-/// Dock, a panel of another app or a button of Freefall.
+/// Dock, a panel of another app or a button of Dardo.
 pub fn check(desk: &dyn Desk, app: &str, pid: i32, places: &[Point]) -> Result<(), Refusal> {
     let own = std::process::id() as i32;
     for place in places {
@@ -46,9 +46,9 @@ fn covered_by(owner: &str) -> Refusal {
 
 #[cfg(test)]
 mod tests {
-    use freefall_lines::Button;
-    use freefall_system::testing::FakeDesk;
-    use freefall_system::{Rect, Window};
+    use dardo_lines::Button;
+    use dardo_system::testing::FakeDesk;
+    use dardo_system::{Rect, Window};
 
     use super::*;
     use crate::order::Action;
@@ -109,7 +109,7 @@ mod tests {
         }
     }
 
-    /// Many apps draw over the whole screen: Freefall does, too.
+    /// Many apps draw over the whole screen: Dardo does, too.
     #[test]
     fn one_that_lets_clicks_through_does_not() {
         for pid in [OTHER, std::process::id() as i32] {
@@ -139,11 +139,11 @@ mod tests {
     }
 
     #[test]
-    fn freefall_itself_is_never_the_app_to_act_in() {
+    fn dardo_itself_is_never_the_app_to_act_in() {
         let own = std::process::id() as i32;
         let desk = desk();
         desk.open_window(9, own, Rect::new(0.0, 0.0, 800.0, 600.0));
-        assert!(check(&desk, "Freefall", own, &[Point::new(5.0, 5.0)]).is_err());
+        assert!(check(&desk, "Dardo", own, &[Point::new(5.0, 5.0)]).is_err());
     }
 
     #[test]

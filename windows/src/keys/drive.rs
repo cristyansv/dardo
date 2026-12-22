@@ -1,6 +1,6 @@
 //! Drive mode: sends the events of a line and knows what they leave down.
 
-use freefall_console::plan::{Held, PlannedEvent};
+use dardo_console::plan::{Held, PlannedEvent};
 
 use super::records::{Record, VirtualScreen, records_with, release_records, ups_for};
 use super::typing::pace_typing;
@@ -109,8 +109,8 @@ impl<L: Copy> HeldLayout<L> {
 
 #[cfg(test)]
 mod tests {
-    use freefall_console::plan::Button;
-    use freefall_lines::MAX_TYPED;
+    use dardo_console::plan::Button;
+    use dardo_lines::MAX_TYPED;
 
     use super::*;
     use crate::keys::VK_RETURN;

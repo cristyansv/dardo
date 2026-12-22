@@ -3,8 +3,8 @@
 
 use std::time::Instant;
 
-use freefall_ui::testing::host::Key;
-use freefall_ui::testing::samples;
+use dardo_ui::testing::host::Key;
+use dardo_ui::testing::samples;
 use objc2::MainThreadMarker;
 
 use super::stage::Stage;
@@ -52,7 +52,8 @@ pub fn how_long_a_long_history_takes_to_open(mtm: MainThreadMarker) {
     let stage = Stage::new(samples::busy(200), mtm);
     tell("200 tasks", || {
         stage.hot_key(Key::Open);
-        stage.press("See all");
+        stage.press("Settings");
+        stage.press("Open the history");
         stage.window().layoutIfNeeded();
         stage.close();
     });

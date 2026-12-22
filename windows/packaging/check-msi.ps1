@@ -1,17 +1,17 @@
 <#
 .SYNOPSIS
-  Install the built Freefall MSI, check what a user finds, then remove it.
+  Install the built Dardo MSI, check what a user finds, then remove it.
 
 .DESCRIPTION
   For a throwaway Windows machine, as administrator. After the install:
-  - Apps and features lists Freefall, with its version and how to remove it;
+  - Apps and features lists Dardo, with its version and how to remove it;
   - the Start menu has an entry that starts it;
-  - `freefall` in a new terminal is the installed one, and starts.
+  - `dardo` in a new terminal is the installed one, and starts.
   After it was removed, nothing of that is left.
   Both logs of msiexec are written next to the MSI.
 
 .EXAMPLE
-  pwsh windows/packaging/check-msi.ps1 -Msi windows/packaging/out/Freefall-0.3.0-x64.msi
+  pwsh windows/packaging/check-msi.ps1 -Msi windows/packaging/out/Dardo-0.3.0-x64.msi
 #>
 param(
   [Parameter(Mandatory = $true)] [string] $Msi
@@ -21,18 +21,18 @@ $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
 $Msi = (Resolve-Path -LiteralPath $Msi).Path
-if ((Split-Path -Leaf $Msi) -notmatch '^Freefall-(\d+\.\d+\.\d+)-x64\.msi$') { throw "no version in the name of $Msi" }
+if ((Split-Path -Leaf $Msi) -notmatch '^Dardo-(\d+\.\d+\.\d+)-x64\.msi$') { throw "no version in the name of $Msi" }
 $Version = $Matches[1]
 $Logs = Split-Path -Parent $Msi
-$InstallDir = Join-Path $env:ProgramFiles "Freefall"
+$InstallDir = Join-Path $env:ProgramFiles "Dardo"
 $BinDir = Join-Path $InstallDir "bin"
-$Exe = Join-Path $BinDir "freefall.exe"
-$Shortcut = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Freefall.lnk"
+$Exe = Join-Path $BinDir "dardo.exe"
+$Shortcut = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Dardo.lnk"
 
 function Get-AppsEntry {
   $Keys = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*"
   @(Get-ItemProperty -Path $Keys -ErrorAction SilentlyContinue |
-    Where-Object { $_.PSObject.Properties["DisplayName"] -and $_.DisplayName -ceq "Freefall" })
+    Where-Object { $_.PSObject.Properties["DisplayName"] -and $_.DisplayName -ceq "Dardo" })
 }
 
 function Get-MachinePath {
@@ -47,11 +47,11 @@ function Invoke-Msiexec([string] $Action, [string] $Log) {
   if ($Process.ExitCode -notin @(0, 3010, 1641)) { throw "msiexec $Action ended with $($Process.ExitCode)" }
 }
 
-if (Get-AppsEntry) { throw "Freefall is already installed: this check needs a machine without it" }
+if (Get-AppsEntry) { throw "Dardo is already installed: this check needs a machine without it" }
 
 Invoke-Msiexec "/i" "install.log"
 $Entry = @(Get-AppsEntry)
-if ($Entry.Count -ne 1) { throw "Apps and features has $($Entry.Count) entries of Freefall" }
+if ($Entry.Count -ne 1) { throw "Apps and features has $($Entry.Count) entries of Dardo" }
 if ($Entry[0].DisplayVersion -ne $Version) { throw "Apps and features says version $($Entry[0].DisplayVersion)" }
 if ($Entry[0].UninstallString -notmatch "MsiExec\.exe") { throw "Apps and features cannot remove it" }
 
@@ -64,17 +64,17 @@ $OldPath = $env:Path
 $env:Path = (Get-MachinePath) -join ";"
 Push-Location -LiteralPath $env:TEMP
 try {
-  $Found = @(& where.exe freefall)
-  if (-not $Found -or $Found[0].Trim() -ne $Exe) { throw "'freefall' is '$Found', not '$Exe'" }
-  $Says = & freefall --version
-  if ($LASTEXITCODE -ne 0 -or $Says -notmatch [regex]::Escape($Version)) { throw "freefall --version says '$Says'" }
+  $Found = @(& where.exe dardo)
+  if (-not $Found -or $Found[0].Trim() -ne $Exe) { throw "'dardo' is '$Found', not '$Exe'" }
+  $Says = & dardo --version
+  if ($LASTEXITCODE -ne 0 -or $Says -notmatch [regex]::Escape($Version)) { throw "dardo --version says '$Says'" }
 } finally {
   Pop-Location
   $env:Path = $OldPath
 }
 
 Invoke-Msiexec "/x" "uninstall.log"
-if (Get-AppsEntry) { throw "Apps and features still lists Freefall" }
+if (Get-AppsEntry) { throw "Apps and features still lists Dardo" }
 if (Test-Path -LiteralPath $Shortcut) { throw "the Start menu entry is still there" }
 if (Test-Path -LiteralPath $InstallDir) { throw "$InstallDir is still there" }
 if ((Get-MachinePath) -contains $BinDir) { throw "PATH still has $BinDir" }

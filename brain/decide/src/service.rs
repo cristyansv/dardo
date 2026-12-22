@@ -3,8 +3,8 @@
 
 use std::time::Duration;
 
-use freefall_http::{Http, HttpError, Problem, Request};
-use freefall_kernel::decider::DecideError;
+use dardo_http::{Http, HttpError, Problem, Request};
+use dardo_kernel::decider::DecideError;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -114,7 +114,7 @@ pub fn bearer(key: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use freefall_http::testing::{Answer, StubServer};
+    use dardo_http::testing::{Answer, StubServer};
     use serde_json::json;
 
     use super::DecideError::{Malformed, Unreachable};

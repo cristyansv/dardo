@@ -3,10 +3,10 @@
 use std::future::pending;
 use std::rc::Rc;
 
-use freefall_kernel::speech::Samples;
-use freefall_kernel::{Conversation, Decider, Model, Platform, Recognizer, SessionClock};
-use freefall_live::{Finder, Live};
-use freefall_planner::{AppNotes, Journal};
+use dardo_kernel::speech::Samples;
+use dardo_kernel::{Conversation, Decider, Model, Platform, Recognizer};
+use dardo_live::{Finder, Live};
+use dardo_planner::{AppNotes, Journal};
 use futures_util::future::LocalBoxFuture;
 
 /// Whoever judges, if anybody does.
@@ -41,7 +41,6 @@ pub trait Services {
 /// What a live conversation works with.
 pub struct LiveParts {
     pub finder: Finder,
-    pub clock: SessionClock,
     /// Of the computer the app is on.
     pub platform: Platform,
     /// The app plays the voice of the model.
@@ -53,7 +52,7 @@ pub struct LiveParts {
 
 /// A live conversation with some model. It ends when this is dropped.
 pub trait Call {
-    /// What the microphone hears next, at [`freefall_live::RATE`].
+    /// What the microphone hears next, at [`dardo_live::RATE`].
     fn hear(&self, samples: Samples);
 
     /// The user stopped everything: what is under way ends here.

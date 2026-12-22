@@ -1,8 +1,8 @@
 //! How a run ended, and what the user reads about it.
 
-use freefall_kernel::ModelError;
-use freefall_kernel::model::Cause;
-use freefall_kernel::redact::redact;
+use dardo_kernel::ModelError;
+use dardo_kernel::model::Cause;
+use dardo_kernel::redact::redact;
 
 /// The longest message an overlay shows.
 const MAX_CHARS: usize = 300;

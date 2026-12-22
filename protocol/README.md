@@ -1,8 +1,8 @@
 # What the brain and an app say to each other
 
-[freefall-protocol.v1.json](freefall-protocol.v1.json) is the contract, as JSON
+[dardo-protocol.v1.json](dardo-protocol.v1.json) is the contract, as JSON
 Schema (draft 2020-12) with an example of every message. This page is for whoever
-builds an app of their own: start `freefall serve`, and connect to
+builds an app of their own: start `dardo serve`, and connect to
 `ws://127.0.0.1:8765/v1/session`.
 
 One connection is one session. A text message is an envelope:
@@ -30,8 +30,14 @@ Every line reaches the app, also those that do nothing, such as `say` and `done`
 Coordinates are pixels of the picture that `frame_seq` names. A dry run gets the
 same lines, and only shows them.
 
-When it asks something (`confirm.request`), answer `confirm.reply`. When the user
-takes over, send `computer.input.nack`: the task stops.
+When it asks something (`confirm.request`), answer `confirm.reply`. The user can
+also say yes out loud: then the label is no longer `Waiting for you`, and the
+question is over. When the user takes over, send `computer.input.nack`: the task
+stops.
+
+An app that can tell what is under a point or what has the keyboard says so in
+`capabilities` (`ax.at`, `ax.focus`). The brain asks it with `ax.query` before a
+click, a Return or a text, and judges the line by what it hears.
 
 ## What an app has to keep
 
@@ -46,6 +52,6 @@ takes over, send `computer.input.nack`: the task stops.
 
 ## A change
 
-The schema comes first, with an example. `cargo test -p freefall-protocol` checks
+The schema comes first, with an example. `cargo test -p dardo-protocol` checks
 every type of [src](src) against it, both ways. A new optional field is still v1.
 Another meaning of one that is there is not.

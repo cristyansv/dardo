@@ -2,13 +2,12 @@
 
 use std::fmt;
 
-use freefall_gate::acting::ActingError;
-use freefall_kernel::config::split_spec;
-use freefall_kernel::{Config, Platform};
+use dardo_gate::acting::ActingError;
+use dardo_kernel::config::split_spec;
+use dardo_kernel::{Config, Platform};
+pub use dardo_live::BUSY;
 
 use super::terms::Terms;
-
-pub const BUSY: &str = "busy, stop the active task first";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
@@ -84,8 +83,8 @@ pub fn check_key(spec: &str, config: &Config, terms: &Terms) -> Result<(), Refus
         // The Mac app gives its brain the keys of its own settings and
         // nothing of the user's shell.
         Platform::Macos if terms.ours => "Paste it in Settings > Models.".into(),
-        Platform::Windows => format!("Run setx {variable} <your key> in a terminal, then start Freefall again."),
-        _ => format!("Run export {variable}=<your key>, then start Freefall from that terminal."),
+        Platform::Windows => format!("Run setx {variable} <your key> in a terminal, then start Dardo again."),
+        _ => format!("Run export {variable}=<your key>, then start Dardo from that terminal."),
     };
     Err(Refusal::MissingKey(format!("No key for {}. {where_to}", name(&vendor))))
 }

@@ -2,9 +2,9 @@
 
 use std::cell::RefCell;
 
-use freefall_kernel::clock::seconds;
-use freefall_kernel::ring::FrameRing;
-use freefall_lines::{Command, Deed, Verb};
+use dardo_kernel::clock::seconds;
+use dardo_kernel::ring::FrameRing;
+use dardo_lines::{Command, Deed, Verb};
 
 /// When a line was posted.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -121,7 +121,7 @@ fn no_change_advice(cmd: &Command) -> Option<String> {
 mod tests {
     use super::*;
     use crate::testing::{element, frame_at, line_on};
-    use freefall_protocol::brain::FrameMeta;
+    use dardo_protocol::brain::FrameMeta;
     use tokio::time::Instant;
 
     const AT: Posted = Posted {

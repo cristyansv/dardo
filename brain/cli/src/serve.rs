@@ -1,11 +1,11 @@
-//! `freefall serve`: a brain for a front end of your own, over a WebSocket.
+//! `dardo serve`: a brain for a front end of your own, over a WebSocket.
 
 use std::io::{self, ErrorKind};
 use std::net::Ipv4Addr;
 use std::rc::Rc;
 
-use freefall_kernel::config::Env;
-use freefall_protocol::SESSION_PATH;
+use dardo_kernel::config::Env;
+use dardo_protocol::SESSION_PATH;
 use tokio::net::TcpListener;
 
 use crate::args::Serve;

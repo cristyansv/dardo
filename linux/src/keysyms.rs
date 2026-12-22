@@ -5,7 +5,7 @@
 //! in the keyboard map. The RemoteDesktop portal (Wayland drive mode) takes
 //! the keysym itself.
 
-use freefall_console::plan::{Button, LINES_PER_NOTCH};
+use dardo_console::plan::{Button, LINES_PER_NOTCH};
 
 /// By the names the brain's lines have for them: what others call "enter" or
 /// "ctrl" arrives as "return" and "control", and "delete" deletes backwards.
@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn every_key_a_line_can_name_is_on_the_keyboard_but_the_one_of_a_mac() {
-        let missing: Vec<_> = freefall_lines::keys::KEYS
+        let missing: Vec<_> = dardo_lines::keys::KEYS
             .iter()
             .filter(|name| keysym(name).is_err())
             .collect();

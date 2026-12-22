@@ -1,23 +1,23 @@
-# Freefall for Windows
+# Dardo for Windows
 
 One program, for the terminal and the Start menu. The brain is part of it:
 nothing else has to run, and it opens no port.
 
 ```
-freefall                                      # asks you what to do, time after time
-freefall --text "find the invoice of March"   # does that and ends
-freefall --mode background --private notepad --text "write down the date"
-freefall --help
+dardo                                      # asks you what to do, time after time
+dardo --text "find the invoice of March"   # does that and ends
+dardo --mode background --private notepad --text "write down the date"
+dardo --help
 ```
 
-As it starts, Freefall only tells what it would do. `--mode background` lets
+As it starts, Dardo only tells what it would do. `--mode background` lets
 it act, in the one app `--private` names, without your mouse; `--mode guide`
 explains. `--fake` tries it on a screen that is none, on any system.
 
 Whoever names no model gets the first that works: a key in the environment,
 the Claude or ChatGPT plan of a Claude Code or Codex CLI that is signed in, or
-Ollama. Before the first picture Freefall says who gets to see what, and asks
-for your yes, once per service (kept in `%USERPROFILE%\.freefall`). Esc twice
+Ollama. Before the first picture Dardo says who gets to see what, and asks
+for your yes, once per service (kept in `%USERPROFILE%\.dardo`). Esc twice
 stops everything.
 
 `--private` takes the name of the program (`notepad`) and picks its topmost
@@ -51,7 +51,7 @@ some), every point is checked against the app before it is pressed, nothing is
 typed unless that app is in front, and a key or a button of yours stops it and
 lets go of whatever it held.
 
-Freefall does not see Esc while a window that runs as administrator has the
+Dardo does not see Esc while a window that runs as administrator has the
 focus: Windows keeps the keys of such a window from other programs. Click
 another window first.
 
@@ -60,12 +60,12 @@ session stays on the display that showed most of the app when it started.
 
 ## Tests
 
-`cargo test -p freefall-windows` runs what decides, on any system. From
+`cargo test -p dardo-windows` runs what decides, on any system. From
 another system, `cargo clippy --target x86_64-pc-windows-msvc -p
-freefall-windows --all-targets` checks the types of the rest.
+dardo-windows --all-targets` checks the types of the rest.
 
 `tests/e2e_windows.rs` needs a real Windows desktop and
-`FREEFALL_WINDOWS_E2E=1`. It opens a small window of its own
+`DARDO_WINDOWS_E2E=1`. It opens a small window of its own
 (`src/bin/fixture.rs`: a field, a password field with a secret in it, a
 button), fills it in with the whole program and a scripted model, and checks
 that the secret is in no list, that every picture is of that window alone, and
@@ -80,10 +80,10 @@ checkout is too long for the linker: set `CARGO_TARGET_DIR` to a short folder.
 
 ```
 pwsh windows/packaging/build-msi.ps1
-pwsh windows/packaging/check-msi.ps1 -Msi windows/packaging/out/Freefall-0.3.0-x64.msi
+pwsh windows/packaging/check-msi.ps1 -Msi windows/packaging/out/Dardo-0.3.0-x64.msi
 ```
 
-The first builds `Freefall-<version>-x64.msi` with WiX 5: `freefall.exe` in
+The first builds `Dardo-<version>-x64.msi` with WiX 5: `dardo.exe` in
 Program Files and on PATH, and an entry in the Start menu. The program needs
 no Visual C++ runtime and holds no path of the machine that built it; the
 build fails otherwise. The second installs it on a throwaway machine, looks

@@ -4,11 +4,11 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_kernel::{Frame, FrameRing, SessionClock};
-use freefall_picture::jpeg_size;
-use freefall_planner::{ElementStore, FrameHold};
-use freefall_protocol::brain::{AxElements, FrameMeta};
-use freefall_text::text::is_printable;
+use dardo_kernel::{Frame, FrameRing, SessionClock};
+use dardo_picture::jpeg_size;
+use dardo_planner::{ElementStore, FrameHold};
+use dardo_protocol::brain::{AxElements, FrameMeta};
+use dardo_text::text::is_printable;
 
 const MAX_PIXELS: usize = 16_000_000;
 const MAX_REASON: usize = 200;
@@ -108,7 +108,7 @@ impl Screen {
 
 #[cfg(test)]
 mod tests {
-    use freefall_picture::Picture;
+    use dardo_picture::Picture;
     use futures_util::future::join;
     use tokio::time::{Instant, advance, sleep};
 

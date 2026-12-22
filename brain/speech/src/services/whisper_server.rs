@@ -5,10 +5,10 @@
 
 use std::time::Duration;
 
-use freefall_http::{Http, Problem, json_body};
-use freefall_kernel::config::ConfigError;
-use freefall_kernel::speech::Samples;
-use freefall_kernel::{Recognizer, SpeechError};
+use dardo_http::{Http, Problem, json_body};
+use dardo_kernel::config::ConfigError;
+use dardo_kernel::speech::Samples;
+use dardo_kernel::{Recognizer, SpeechError};
 use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
 use url::{Host, Url};
@@ -140,7 +140,7 @@ fn on_this_computer(base_url: &str) -> Result<Url, String> {
 
 #[cfg(test)]
 mod tests {
-    use freefall_http::testing::{Answer, StubServer};
+    use dardo_http::testing::{Answer, StubServer};
 
     use super::*;
     use crate::testing::form;

@@ -1,10 +1,10 @@
 //! What the user says and wants, on its way to the brain.
 
-use freefall_protocol::brain::{
+use dardo_protocol::brain::{
     AnswerInsert, ConfirmReply, DrawEvent, Empty, InputAudioEnd, InputNack, InputTextAppend, LiveStart, MemorySet,
     Point,
 };
-use freefall_protocol::{NackScope, ev};
+use dardo_protocol::{NackScope, ev};
 
 use super::Session;
 
@@ -68,6 +68,10 @@ impl Session {
 
     /// Writes the answer where the user is writing.
     pub fn insert(&self, text: String) {
+        // While something else is at work, it is refused.
+        if self.label.get().is_rest() {
+            self.devices.hands.forget();
+        }
         self.wire.tell(ev::ANSWER_INSERT, &AnswerInsert { text });
     }
 

@@ -1,5 +1,5 @@
 [package]
-name = "freefall-planner"
+name = "dardo-planner"
 description = "One task from request to result: look at the screen, ask the model, run its lines, check what happened"
 version.workspace = true
 edition.workspace = true
@@ -8,17 +8,17 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-freefall-gate.workspace = true
-freefall-kernel.workspace = true
-freefall-lines.workspace = true
-freefall-picture.workspace = true
-freefall-protocol.workspace = true
-freefall-text.workspace = true
+dardo-gate.workspace = true
+dardo-kernel.workspace = true
+dardo-lines.workspace = true
+dardo-picture.workspace = true
+dardo-protocol.workspace = true
+dardo-text.workspace = true
 futures-util.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-freefall-kernel = { workspace = true, features = ["testing"] }
-freefall-lines = { workspace = true, features = ["testing"] }
+dardo-kernel = { workspace = true, features = ["testing"] }
+dardo-lines = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["macros", "test-util"] }

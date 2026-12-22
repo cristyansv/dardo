@@ -1,0 +1,164 @@
+//! What the user asked for. The safety gate has to know it: what they said to
+//! send is sent, and a click on something without a name is harmless or not by
+//! what it is for.
+
+use std::cell::RefCell;
+
+use dardo_gate::{AskedFor, refers_back};
+use dardo_text::text::{len, suffix};
+
+/// Of what the user said, in characters. They see the end of it.
+pub const MAX_WORDS: usize = 400;
+
+/// What some lines are for.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Cause {
+    /// In anybody's words.
+    pub task: String,
+    /// By the user, in theirs.
+    pub asked: AskedFor,
+}
+
+impl Cause {
+    /// The user's request, word for word.
+    pub fn request(words: String) -> Cause {
+        Cause {
+            asked: AskedFor::in_words(&words),
+            task: words,
+        }
+    }
+
+    /// Their words are the line.
+    pub fn this_line() -> Cause {
+        Cause {
+            asked: AskedFor::this_line(),
+            ..Cause::default()
+        }
+    }
+}
+
+struct Said {
+    words: String,
+    complete: bool,
+    /// It is about what was said before it.
+    goes_on: bool,
+}
+
+#[derive(Default)]
+pub struct Asked {
+    /// Of a request in writing, which stays what it is.
+    once: Option<Cause>,
+    /// Each time the user spoke, the last time last.
+    said: RefCell<Vec<Said>>,
+}
+
+impl Asked {
+    pub fn once(cause: Cause) -> Asked {
+        Asked {
+            once: Some(cause),
+            ..Asked::default()
+        }
+    }
+
+    pub fn hear(&self, words: &str, complete: bool, goes_on: bool) {
+        let mut said = self.said.borrow_mut();
+        said.pop_if(|last| !last.complete);
+        said.push(Said {
+            words: words.into(),
+            complete,
+            goes_on: goes_on || refers_back(words),
+        });
+        let too_old = said.iter().rev().scan(0, |length, said| {
+            *length += len(&said.words);
+            (*length <= MAX_WORDS).then_some(())
+        });
+        // The last one stays, however long it is.
+        let kept = too_old.count().max(1);
+        let old = said.len() - kept;
+        said.drain(..old);
+    }
+
+    pub fn cause(&self) -> Cause {
+        if let Some(cause) = &self.once {
+            return cause.clone();
+        }
+        let said = self.said.borrow();
+        let lines = |said: &[Said]| {
+            said.iter()
+                .map(|said| said.words.as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let begins = said.iter().rposition(|said| !said.goes_on).unwrap_or(0);
+        Cause {
+            task: end(&lines(&said)).trim().into(),
+            asked: AskedFor::in_words(&lines(&said[begins..])),
+        }
+    }
+}
+
+/// The last of it, when it is long.
+pub fn end(words: &str) -> &str {
+    suffix(words, len(words).saturating_sub(MAX_WORDS))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn knows_what_was_said_and_what_is_being_said() {
+        let asked = Asked::default();
+        assert_eq!(asked.cause(), Cause::request(String::new()));
+        asked.hear("write to", false, false);
+        assert_eq!(asked.cause().task, "write to");
+        asked.hear("write to Ana", true, false);
+        asked.hear("and", false, false);
+        asked.hear("and send it", false, false);
+        assert_eq!(asked.cause().task, "write to Ana\nand send it");
+        asked.hear("and send it", true, false);
+        assert_eq!(asked.cause().task, "write to Ana\nand send it", "once");
+    }
+
+    #[test]
+    fn a_new_request_asks_for_nothing_of_the_one_before() {
+        let asks_for = |said: &[(&str, bool)], request: &str| {
+            let asked = Asked::default();
+            for (words, goes_on) in said {
+                asked.hear(words, true, *goes_on);
+            }
+            assert_eq!(asked.cause().asked, AskedFor::in_words(request), "{said:?}");
+        };
+        asks_for(
+            &[("send it to Ana", false), ("open the calendar", false)],
+            "open the calendar",
+        );
+        // It was still under way, or the model asked something.
+        asks_for(
+            &[("send it to Ana", false), ("the one from work", true)],
+            "send it to Ana",
+        );
+        asks_for(&[("send it to Ana", false), ("no, wait", true)], "");
+        // The words say so themselves.
+        asks_for(
+            &[("mándaselo a Ana", false), ("y a Juan también", false)],
+            "mándaselo a Ana",
+        );
+        asks_for(
+            &[("borra la nota", false), ("abre el correo", false), ("otra vez", false)],
+            "abre el correo",
+        );
+    }
+
+    #[test]
+    fn forgets_what_was_said_long_ago_and_nothing_of_a_request_in_writing() {
+        let asked = Asked::default();
+        asked.hear("send it", true, false);
+        asked.hear(&"é".repeat(MAX_WORDS), true, true);
+        assert_eq!(asked.cause(), Cause::request("é".repeat(MAX_WORDS)));
+        asked.hear(&"a".repeat(2 * MAX_WORDS), true, true);
+        assert_eq!(asked.cause().task, "a".repeat(MAX_WORDS));
+        let task = Cause::request("send it ".repeat(100));
+        assert_eq!(Asked::once(task.clone()).cause(), task);
+    }
+}

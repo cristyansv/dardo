@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use freefall_system::{Attribute, Facts, Handle};
+use dardo_system::{Attribute, Desk, Facts, Handle};
 
 const DIALOG: usize = 200;
 /// Of a name, a help text and a value.
@@ -13,6 +13,16 @@ pub(super) const NAME: usize = 120;
 const PARTS: usize = 80;
 /// How far up the dialog around an element is looked for.
 const PARENTS: usize = 32;
+/// The windows of these call themselves dialogs and ask nothing: they hold
+/// switches, the names of networks and devices, and what was notified. None of
+/// that is about the button next to it.
+const PANELS: [&str; 3] = [
+    "com.apple.controlcenter",
+    "com.apple.notificationcenterui",
+    "com.apple.MenuBarAgent",
+];
+/// Each notification asks for itself: "Delete" in one is about that one.
+const NOTIFICATION: &str = "AXNotificationCenter";
 
 /// What opens over an app for a moment, in the words of the wire. The user
 /// looks at it, and what is behind it is often covered.
@@ -23,6 +33,7 @@ pub(super) fn layer_of(facts: &Facts) -> Option<&'static str> {
         ("AXSheet", _) => Some("sheet"),
         ("AXDialog", _) => Some("dialog"),
         (_, "AXDialog" | "AXSystemDialog" | "AXApplicationDialog" | "AXApplicationAlertDialog") => Some("dialog"),
+        (_, subrole) if subrole.starts_with(NOTIFICATION) => Some("dialog"),
         _ => None,
     }
 }
@@ -86,14 +97,22 @@ fn one_line(texts: &[String]) -> String {
     cut(&texts.join(" "), DIALOG).to_string()
 }
 
+/// The windows of that app are no questions, whatever they say of themselves.
+pub(super) fn is_panel(desk: &dyn Desk, app: i32) -> bool {
+    let app = desk.apps().into_iter().find(|running| running.pid == app);
+    let bundle = app.and_then(|app| app.bundle);
+    bundle.is_some_and(|bundle| PANELS.contains(&&*bundle))
+}
+
 /// Of the nearest dialog around it, for what is looked at before the window
-/// it sits in: a popover in "Delete account?".
-pub(super) fn dialog_around(element: &Handle) -> String {
+/// it sits in: a popover in "Delete account?". `in_panel`: the window is none.
+pub(super) fn dialog_around(element: &Handle, in_panel: bool) -> String {
     for (around, facts) in element.clone().outwards().skip(1).take(PARENTS) {
-        if is_dialog(&facts) {
+        let is_end = matches!(facts.role.as_str(), "AXWindow" | "AXApplication");
+        if is_dialog(&facts) && !(is_end && in_panel) {
             return dialog_text(&around, &facts);
         }
-        if matches!(facts.role.as_str(), "AXWindow" | "AXApplication") {
+        if is_end {
             break;
         }
     }
@@ -105,7 +124,7 @@ mod tests {
     use std::slice;
     use std::sync::Arc;
 
-    use freefall_system::testing::FakeElement;
+    use dardo_system::testing::{FakeDesk, FakeElement};
 
     use super::*;
 
@@ -128,6 +147,7 @@ mod tests {
             ("AXWindow", "AXSystemDialog", Some("dialog")),
             ("AXGroup", "AXApplicationDialog", Some("dialog")),
             ("AXGroup", "AXApplicationAlertDialog", Some("dialog")),
+            ("AXGroup", "AXNotificationCenterBannerStack", Some("dialog")),
             ("AXWindow", "AXStandardWindow", None),
             ("AXMenuBar", "", None),
             ("AXGroup", "", None),
@@ -189,7 +209,7 @@ mod tests {
     }
 
     fn around(element: Arc<FakeElement>) -> String {
-        dialog_around(&(element as Handle))
+        dialog_around(&(element as Handle), false)
     }
 
     #[test]
@@ -230,6 +250,26 @@ mod tests {
             .around(&[text("All data will be lost."), menu.clone()]);
         let _window = window("AXDialog", "Preferences", &[sheet]);
         assert_eq!(around(menu), "Erase disk? All data will be lost.");
+    }
+
+    #[test]
+    fn a_panel_of_the_system_asks_nothing_and_a_notification_in_it_does() {
+        let desk = FakeDesk::new();
+        desk.open_app(10, "Centro de control", "com.apple.controlcenter");
+        desk.open_app(11, "Installer", "com.apple.installer");
+        assert!(is_panel(&desk, 10) && !is_panel(&desk, 11) && !is_panel(&desk, 12));
+
+        let (switch, clear) = (FakeElement::new("AXCheckBox"), FakeElement::new("AXButton"));
+        let banner = FakeElement::new("AXGroup")
+            .with("AXSubrole", Attribute::Text("AXNotificationCenterBanner".into()))
+            .with("AXDescription", Attribute::Text("Disk Utility, Erase the disk?".into()))
+            .around(slice::from_ref(&clear));
+        let song = text("Delete it all");
+        let _panel = window("AXSystemDialog", "", &[song.clone(), switch.clone(), banner]);
+        let around = |element: Arc<FakeElement>| dialog_around(&(element as Handle), true);
+        assert_eq!(around(switch), "");
+        assert_eq!(song.reads(), 0, "nobody looks for a question");
+        assert_eq!(around(clear), "Disk Utility, Erase the disk?");
     }
 
     #[test]

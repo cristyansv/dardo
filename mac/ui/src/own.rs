@@ -1,12 +1,10 @@
 //! What only the windows know, and what the user has just asked them for.
 
-use freefall_app::{Settings, Shortcut, View, Wish};
-use freefall_voice::{Input, Voice, login_item};
+use dardo_app::{Settings, Shortcut, View, Wish};
+use dardo_voice::{Input, login_item};
 
 use crate::clock::Clock;
 use crate::pages::first_steps::Step;
-use crate::pages::settings::Pane;
-use crate::report::Machine;
 use crate::shortcuts::{Key, Keyboard};
 use crate::shown::Shown;
 
@@ -17,21 +15,11 @@ pub const ESC: u16 = 53;
 pub struct Own {
     pub clock: Clock,
     pub keyboard: Keyboard,
-    pub machine: Machine,
     pub login: Login,
     /// The names of the apps that run.
     pub apps: Vec<String>,
     pub microphones: Vec<Input>,
-    pub voices: Vec<Voice>,
-    /// What we wrote on the clipboard last.
-    pub copied: String,
 
-    /// What they are writing in the box.
-    pub ask: String,
-    /// They hold the button to talk.
-    pub talks: bool,
-    /// They chose Drive, and have to allow it first.
-    pub wants_drive: bool,
     /// Which of the first steps they are at.
     pub step: Step,
     /// Only that one: somebody new would get what it sees.
@@ -45,18 +33,14 @@ pub struct Own {
 
     /// What cannot be undone and they have to confirm, by its name.
     pub sure: Option<String>,
-    /// Whose model they are writing the name of, and what there is of it.
-    pub model: Option<(String, String)>,
     /// The name of the key they are pasting, and what there is of it.
     pub key: Option<(String, String)>,
     /// The speech model that is to be used as soon as it is here.
     pub speech: Option<String>,
-    /// The shortcut that is the next keys they press.
-    pub recording: Option<Key>,
-    /// Why it cannot be the last ones.
+    /// The next keys they press are the ones to talk.
+    pub is_recording: bool,
+    /// Why the last ones cannot be.
     pub refusal: Option<String>,
-    /// The app they are writing a note for, and the note.
-    pub note: (String, String),
 
     /// The first steps have opened by themselves.
     pub is_greeted: bool,
@@ -82,8 +66,8 @@ pub enum Todo {
     Toggle,
     Open(Window),
     Copy(String),
-    /// Write the answer into the app the user comes from.
-    Insert,
+    /// A page of the web, in their browser.
+    Browse(&'static str),
     OpenAtLogin(bool),
     /// The window with the first steps.
     CloseSteps,
@@ -92,7 +76,7 @@ pub enum Todo {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Window {
-    Settings(Pane),
+    Settings,
     History,
     FirstSteps,
     /// Only who gets what, for the user to agree.
@@ -108,30 +92,22 @@ impl Default for Own {
                 is_twelve_hours: false,
             },
             keyboard: Keyboard::default(),
-            machine: Machine::default(),
             login: Login {
                 state: login_item::State::Off,
                 trouble: None,
             },
             apps: vec![],
             microphones: vec![],
-            voices: vec![],
-            copied: String::new(),
-            ask: String::new(),
-            talks: false,
-            wants_drive: false,
             step: Step::Agent,
             is_alone: false,
             whose: None,
             search: String::new(),
             task: None,
             sure: None,
-            model: None,
             key: None,
             speech: None,
-            recording: None,
+            is_recording: false,
             refusal: None,
-            note: Default::default(),
             is_greeted: false,
             was_asked: false,
             talk_trouble: None,
@@ -155,18 +131,6 @@ impl Own {
 
     pub fn copy(&mut self, text: String) {
         self.todo.push(Todo::Copy(text));
-    }
-
-    pub fn talk(&mut self, is_down: bool) {
-        self.talks = is_down;
-        self.wish(Wish::Talk(is_down));
-    }
-
-    /// The box closes, and nobody would hear that the button goes up.
-    pub fn let_go(&mut self) {
-        if self.talks {
-            self.talk(false);
-        }
     }
 
     /// Where the steps begin. `are_open`: the user sees them already, and is
@@ -195,10 +159,9 @@ impl Own {
     /// comes and goes over the others.
     pub fn look_elsewhere(&mut self, before: &[Shown], now: &[Shown]) {
         // The next keys are for that.
-        self.record(None);
+        self.record(false);
         if before.iter().any(|shown| *shown != Shown::Box && !now.contains(shown)) {
             self.sure = None;
-            self.model = None;
             self.key = None;
         }
     }
@@ -212,26 +175,27 @@ impl Own {
         }
     }
 
-    /// The keys that a shortcut they are changing is to have. Esc leaves it
-    /// as it was, and after keys that cannot be it waits for others.
+    /// Esc leaves the ones to talk as they were, and after keys that cannot be
+    /// it waits for others.
     pub fn pressed(&mut self, keys: Shortcut, settings: &Settings) {
-        let Some(key) = self.recording else { return };
-        if keys.code == ESC && keys.modifiers.is_empty() {
-            return self.record(None);
+        if !self.is_recording {
+            return;
         }
-        let others = Key::ALL.into_iter().filter(|other| *other != key);
-        let others: Vec<_> = others
-            .filter_map(|other| other.shortcut(settings, &self.keyboard))
-            .collect();
+        if keys.code == ESC && keys.modifiers.is_empty() {
+            return self.record(false);
+        }
+        let others = [Key::Open, Key::Stop];
+        let others = others.map(|other| other.shortcut(settings, &self.keyboard));
+        let others: Vec<_> = others.into_iter().flatten().collect();
         self.refusal = keys.refusal(&others);
         if self.refusal.is_none() {
-            self.recording = None;
-            self.change(move |settings| key.set(Some(keys), settings));
+            self.is_recording = false;
+            self.change(move |settings| settings.talk = Some(keys));
         }
     }
 
-    pub fn record(&mut self, key: Option<Key>) {
-        self.recording = key;
+    pub fn record(&mut self, on: bool) {
+        self.is_recording = on;
         self.refusal = None;
     }
 
@@ -246,18 +210,9 @@ impl Own {
             true if view.asks && !was_asked => self.open(Window::Sharing),
             _ => {}
         }
-        self.wants_drive &= !view.settings.drive;
         let is_here = |spec: &mut String| view.speech.iter().any(|model| model.spec == *spec && model.is_here);
         if let Some(spec) = self.speech.take_if(is_here) {
             self.change(|settings| settings.speech = Some(spec));
-        }
-        let (app, note) = &mut self.note;
-        if view
-            .notes
-            .get(app)
-            .is_some_and(|notes| notes.iter().any(|taken| taken == note.trim()))
-        {
-            note.clear();
         }
     }
 }
@@ -326,19 +281,19 @@ mod tests {
 
     #[test]
     fn what_was_not_finished_is_over_with_its_page() {
-        let models = Shown::Pane(Pane::Models);
+        let models = Shown::Step(Step::Agent);
         let mut own = Own {
             sure: Some("Remove the key".into()),
             key: Some(("OPENAI_API_KEY".into(), "sk-".into())),
-            recording: Some(Key::Stop),
+            is_recording: true,
             ..Own::default()
         };
         own.look_elsewhere(&[models], &[Shown::Box, models]);
         assert!(own.sure.is_some() && own.key.is_some(), "the box is over it");
-        assert_eq!(own.recording, None, "what they type now is for the box");
+        assert!(!own.is_recording, "what they press now is for the box");
         own.look_elsewhere(&[Shown::Box, models], &[models]);
         assert!(own.sure.is_some() && own.key.is_some());
-        own.look_elsewhere(&[models], &[Shown::Pane(Pane::Voice)]);
+        own.look_elsewhere(&[models], &[Shown::Step(Step::Sharing)]);
         assert!(own.sure.is_none() && own.key.is_none());
     }
 
@@ -359,17 +314,6 @@ mod tests {
         own.is_alone = true;
         own.begin(Window::FirstSteps, &view(true, true), true);
         assert_eq!((own.step, own.is_alone), (Step::Agent, false));
-    }
-
-    #[test]
-    fn a_box_that_closes_lets_go_of_the_button_to_talk() {
-        let mut own = Own::default();
-        own.let_go();
-        assert!(own.todo.is_empty());
-        own.talk(true);
-        own.let_go();
-        own.let_go();
-        assert!(matches!(own.wishes()[..], [Wish::Talk(true), Wish::Talk(false)]));
     }
 
     #[test]

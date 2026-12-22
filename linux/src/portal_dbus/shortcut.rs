@@ -21,7 +21,7 @@ pub fn start_shortcut_monitor(tx: Sender<monitor::Signal>) -> Result<(), String>
     // GlobalShortcuts; GNOME refuses with "An app id is required". Registering
     // must be the connection's first portal call, and it is best-effort: older
     // portals have no Registry (monitor::bind_error).
-    let app_id = monitor::app_id(std::env::var("FREEFALL_APP_ID").ok());
+    let app_id = monitor::app_id(std::env::var("DARDO_APP_ID").ok());
     let registered = p
         .conn
         .call_method(
@@ -38,7 +38,7 @@ pub fn start_shortcut_monitor(tx: Sender<monitor::Signal>) -> Result<(), String>
     let mut o = Options::new();
     o.insert("handle_token", Value::from(token.as_str()));
     let mut props: HashMap<&str, Value> = HashMap::new();
-    props.insert("description", Value::from("Stop Freefall (everything it is doing)"));
+    props.insert("description", Value::from("Stop Dardo (everything it is doing)"));
     props.insert("preferred_trigger", Value::from(monitor::STOP_SHORTCUT_TRIGGER));
     let shortcuts = vec![(monitor::STOP_SHORTCUT_ID, props)];
     let results = p
@@ -64,7 +64,7 @@ pub fn start_shortcut_monitor(tx: Sender<monitor::Signal>) -> Result<(), String>
         .map_err(e)?;
     let activated = proxy.receive_signal("Activated").map_err(e)?;
     thread::Builder::new()
-        .name("freefall-stop-shortcut".into())
+        .name("dardo-stop-shortcut".into())
         .spawn(move || {
             let _keep = (p, session.clone());
             for msg in activated {

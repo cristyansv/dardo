@@ -6,13 +6,13 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use freefall_eyes::{Seen, Sight};
-use freefall_hands::{Hands, Takeover, Tolerance};
-use freefall_kernel::Config;
-use freefall_kernel::config::Env;
-use freefall_kernel::connection::Connection;
-use freefall_system::Desk;
-use freefall_voice::{Access, Heard, Permission};
+use dardo_eyes::{Seen, Sight};
+use dardo_hands::{Hands, Takeover, Tolerance};
+use dardo_kernel::Config;
+use dardo_kernel::config::Env;
+use dardo_kernel::connection::Connection;
+use dardo_system::Desk;
+use dardo_voice::{Access, Heard, Permission};
 use futures_util::future::LocalBoxFuture;
 use tokio::sync::mpsc::UnboundedReceiver;
 

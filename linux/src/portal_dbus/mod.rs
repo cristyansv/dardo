@@ -52,7 +52,7 @@ impl Portal {
 
     fn token(&mut self) -> String {
         self.tokens += 1;
-        format!("freefall_{}_{}", std::process::id(), self.tokens)
+        format!("dardo_{}_{}", std::process::id(), self.tokens)
     }
 
     /// Call a portal method that answers through a Request object, and wait
@@ -88,7 +88,7 @@ impl Portal {
         let mut responses = proxy.receive_signal("Response").map_err(e)?;
         let (answer, answered) = std::sync::mpsc::channel();
         std::thread::Builder::new()
-            .name("freefall-portal-response".into())
+            .name("dardo-portal-response".into())
             .spawn(move || {
                 let _ = answer.send(responses.next());
             })

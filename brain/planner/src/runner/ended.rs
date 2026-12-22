@@ -1,6 +1,6 @@
 //! How a line ended, and what that means for the lines after it.
 
-use freefall_lines::{Command, Hold, Verb};
+use dardo_lines::{Command, Hold, Verb};
 use serde_json::json;
 
 use super::send::Sent;

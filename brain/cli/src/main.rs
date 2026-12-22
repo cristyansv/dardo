@@ -1,5 +1,5 @@
-//! The brain of Freefall as a program.
+//! The brain of Dardo as a program.
 
 fn main() {
-    freefall::main()
+    dardo::main()
 }

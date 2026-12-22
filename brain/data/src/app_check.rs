@@ -1,5 +1,5 @@
 //! What the Mac app finds when it looks at itself. macOS gives a terminal
-//! permissions of its own, so `freefall doctor` cannot see those of the app:
+//! permissions of its own, so `dardo doctor` cannot see those of the app:
 //! the app writes them down.
 
 use std::collections::BTreeSet;
@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{fs, io};
 
-use freefall_kernel::private;
+use dardo_kernel::private;
 use serde::{Deserialize, Serialize};
 
-const FILE: &str = "Library/Application Support/Freefall/check.json";
+const FILE: &str = "Library/Application Support/Dardo/check.json";
 
 /// What macOS does not let the app do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -37,18 +37,18 @@ impl Lack {
     pub fn fix(self) -> &'static str {
         match self {
             Lack::Screen => {
-                "Freefall cannot see the screen. In System Settings > Privacy & Security > Screen & System Audio \
-                 Recording, turn on Freefall (not your terminal), then quit and reopen Freefall. Already on? Remove it \
+                "Dardo cannot see the screen. In System Settings > Privacy & Security > Screen & System Audio \
+                 Recording, turn on Dardo (not your terminal), then quit and reopen Dardo. Already on? Remove it \
                  there with - and add this copy with +."
             }
             Lack::Accessibility => {
-                "Freefall cannot read or use other apps, so no screen is sent and nothing is clicked or typed. In \
+                "Dardo cannot read or use other apps, so no screen is sent and nothing is clicked or typed. In \
                  System Settings > Privacy & Security > Accessibility (since macOS 27.3: System & App Protection \
-                 Override), turn on Freefall (not your terminal). Already on? Remove it there with - and add this copy \
+                 Override), turn on Dardo (not your terminal). Already on? Remove it there with - and add this copy \
                  with +."
             }
             Lack::Microphone => {
-                "Freefall cannot hear you. In System Settings > Privacy & Security > Microphone, turn on Freefall, or \
+                "Dardo cannot hear you. In System Settings > Privacy & Security > Microphone, turn on Dardo, or \
                  type your request instead."
             }
         }
@@ -91,7 +91,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         assert!(AppCheck::load(home.path()).is_none());
         let check = AppCheck {
-            app: "/Applications/Freefall.app".into(),
+            app: "/Applications/Dardo.app".into(),
             lacks: [Lack::Microphone, Lack::Screen].into(),
             shortcut_problem: None,
             model: "openai:gpt-6-luna".into(),

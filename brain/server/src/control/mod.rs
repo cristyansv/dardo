@@ -1,4 +1,4 @@
-//! Requests of the user's other programs (`freefall mcp`) to the session of
+//! Requests of the user's other programs (`dardo mcp`) to the session of
 //! the app: one JSON line each, answered with one.
 
 #[cfg(any(windows, test))]
@@ -26,7 +26,7 @@ use crate::doors::keep_open;
 use crate::secret::matches;
 
 /// Of the user, for what programs of theirs share.
-const FOLDER: &str = ".freefall";
+const FOLDER: &str = ".dardo";
 const REQUEST_WITHIN: Duration = Duration::from_secs(5);
 /// Of a request, in bytes.
 const MAX_REQUEST: u64 = 256 << 10;

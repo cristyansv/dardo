@@ -4,8 +4,8 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_kernel::{ModelError, StreamTiming};
-use freefall_text::text::{prefix, strip};
+use dardo_kernel::{ModelError, StreamTiming};
+use dardo_text::text::{prefix, strip};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -15,7 +15,7 @@ use super::problem::{Asked, problem};
 use super::server::{Server, refusal};
 use crate::endpoint::count;
 
-pub const TOOL: &str = "freefall_commands";
+pub const TOOL: &str = "dardo_commands";
 pub const MAX_LINES: usize = 24;
 const MAX_LINE: usize = 2000;
 const LIMIT: Duration = Duration::from_secs(90);
@@ -128,7 +128,7 @@ impl CodexTurn {
         let is_new = call.is_empty() || self.calls.insert(call.to_owned());
         let lines = if is_new { lines(&params["arguments"]) } else { vec![] };
         let text = format!(
-            "Freefall received {} line(s). Each one goes through its safety gate; you will see the result in the next \
+            "Dardo received {} line(s). Each one goes through its safety gate; you will see the result in the next \
              screenshot. End your turn now.",
             lines.len()
         );
@@ -158,7 +158,7 @@ fn check_allowed(item: &Value) -> Result<(), ModelError> {
 
 fn not_allowed(what: &str) -> ModelError {
     ModelError::other(format!(
-        "Codex {what}, which Freefall does not allow; the step was stopped"
+        "Codex {what}, which Dardo does not allow; the step was stopped"
     ))
 }
 

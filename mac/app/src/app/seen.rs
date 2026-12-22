@@ -1,41 +1,30 @@
 //! What the user sees of it all.
 
-use freefall_data::{AppCheck, Lack};
-use freefall_kernel::config::split_spec;
+use dardo_data::AppCheck;
+use dardo_kernel::config::split_spec;
 
-use super::{App, missing};
-use crate::notice::Notice;
-use crate::view::{Fix, Problem, Talk};
+use super::App;
+use super::live::Live;
+use crate::view::{Fix, Talk};
 
 impl App {
     /// Fills in what follows from the rest, and shows it if it is new.
     pub(super) fn publish(&mut self) {
         let config = self.thinker.as_ref().map(|thinker| thinker.config.clone());
         let chosen = config.as_ref().map(|config| split_spec(&config.provider).0);
-        let provider = self
-            .view
-            .providers
-            .iter()
-            .find(|one| Some(&one.vendor) == chosen.as_ref());
-        let provider = provider.and_then(|provider| {
-            let why = provider.problem.as_ref()?;
-            Some(Problem {
-                notice: Notice::new(&format!("{} is not ready", provider.name), why),
-                fix: Fix::Models,
-            })
-        });
-        let deaf = self.deaf.then(|| missing(Lack::Microphone));
-        let problem = self.blocked().or(provider).or(deaf);
+        let problem = self.problem();
         let works = |fix: Fix| {
             let mut others = self.view.providers.iter();
             let other = others.find(|one| one.problem.is_none() && Some(&one.vendor) != chosen.as_ref());
             other.filter(|_| fix == Fix::Models).cloned()
         };
         let offer = problem.as_ref().and_then(|problem| works(problem.fix));
-        let (sharing, asks) = (self.sharing(self.wants.live), self.asks());
-        let talk = self.talks();
+        let is_live = self.view.settings.live;
+        let (sharing, asks) = (self.sharing(is_live), self.asks(is_live));
+        let (talk, live_waits) = (self.talks(), self.live_waits());
         let view = &mut self.view;
-        (view.problem, view.offer, view.sharing, view.asks, view.talk) = (problem, offer, sharing, asks, talk);
+        (view.problem, view.offer, view.sharing, view.asks) = (problem, offer, sharing, asks);
+        (view.talk, view.live_waits) = (talk, live_waits);
         view.tasks = self.tasks.all();
         if let (Some(config), Some(thinker)) = (&config, &self.thinker) {
             view.model.clone_from(&config.provider);
@@ -60,16 +49,16 @@ impl App {
         let hears = self.microphone.as_ref().filter(|microphone| microphone.is_open());
         match (hears, &self.live) {
             (Some(microphone), _) if !microphone.is_live() => Talk::Held,
-            (_, Some((with, fps))) => Talk::Live {
+            (_, Live::On(with, fps)) => Talk::Live {
                 with: with.clone(),
                 fps: *fps,
             },
-            _ if self.wants.live => Talk::LiveStarts,
+            _ if self.view.settings.live => Talk::LiveStarts,
             _ => Talk::Off,
         }
     }
 
-    /// For `freefall doctor`, which macOS tells nothing about the app.
+    /// For `dardo doctor`, which macOS tells nothing about the app.
     fn write_check(&mut self) {
         let Some(thinker) = &self.thinker else { return };
         let config = &thinker.config;

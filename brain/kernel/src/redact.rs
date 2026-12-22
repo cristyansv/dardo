@@ -8,8 +8,8 @@
 use std::collections::BTreeSet;
 use std::sync::{LazyLock, RwLock};
 
-use freefall_text::pattern::{Flags, Pattern, group};
-use freefall_text::text;
+use dardo_text::pattern::{Flags, Pattern, group};
+use dardo_text::text;
 use url::Url;
 
 use crate::config::Config;

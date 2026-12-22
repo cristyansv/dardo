@@ -1,7 +1,7 @@
 //! What the tests of this crate share.
 
-pub use freefall_lines::testing::{element, line, line_on};
-use freefall_lines::{Command, Verb};
+pub use dardo_lines::testing::{element, line, line_on};
+use dardo_lines::{Command, Verb};
 use serde_json::Value;
 
 /// What the word checks must go on saying. `tables`: the words of each table.

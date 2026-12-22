@@ -1,8 +1,8 @@
 //! Where the user points, in the pixels of a frame.
 
-use freefall_kernel::Frame;
-use freefall_lines::Point;
-use freefall_protocol::brain;
+use dardo_kernel::Frame;
+use dardo_lines::Point;
+use dardo_protocol::brain;
 
 /// The pixel of `frame` at a point of the screens. `None`: the frame does
 /// not show that point, or the app did not say what it shows.

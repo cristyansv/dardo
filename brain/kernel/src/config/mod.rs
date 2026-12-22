@@ -1,6 +1,6 @@
 //! Settings, from the lowest priority to the highest: the defaults, the
-//! user's file (`~/.config/freefall/config.toml`), `./freefall.toml`, the
-//! environment (`FREEFALL_*`) and the command line.
+//! user's file (`~/.config/dardo/config.toml`), `./dardo.toml`, the
+//! environment (`DARDO_*`) and the command line.
 //!
 //! Keys are never stored here. The settings only name the environment
 //! variable that holds each key.
@@ -126,7 +126,7 @@ pub struct Config {
     /// Ask before irreversible, high-risk actions. Off: ask only before quit
     /// and close shortcuts; the deny rules always apply.
     pub confirmations: bool,
-    /// Drive mode for a front end that is not of this program (`freefall serve`).
+    /// Drive mode for a front end that is not of this program (`dardo serve`).
     pub drive_allowed: bool,
 
     // Voice.

@@ -1,5 +1,5 @@
 [package]
-name = "freefall-live"
+name = "dardo-live"
 description = "Live: an open microphone, a model that hears the user and sees the screen, and the tools it works with"
 version.workspace = true
 edition.workspace = true
@@ -12,19 +12,19 @@ publish.workspace = true
 testing = []
 
 [dependencies]
-freefall-gate.workspace = true
-freefall-kernel.workspace = true
-freefall-lines.workspace = true
-freefall-picture.workspace = true
-freefall-planner.workspace = true
-freefall-protocol.workspace = true
-freefall-text.workspace = true
-freefall-speech.workspace = true
+dardo-gate.workspace = true
+dardo-kernel.workspace = true
+dardo-lines.workspace = true
+dardo-picture.workspace = true
+dardo-planner.workspace = true
+dardo-protocol.workspace = true
+dardo-text.workspace = true
+dardo-speech.workspace = true
 futures-util.workspace = true
 regex.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-freefall-kernel = { workspace = true, features = ["testing"] }
+dardo-kernel = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["macros", "test-util"] }

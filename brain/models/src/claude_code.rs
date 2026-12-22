@@ -6,8 +6,8 @@
 use std::cell::RefCell;
 
 use async_stream::try_stream;
-use freefall_kernel::config::Env;
-use freefall_kernel::{Delta, Message, Model, ModelError, Role, Turn};
+use dardo_kernel::config::Env;
+use dardo_kernel::{Delta, Message, Model, ModelError, Role, Turn};
 use futures_util::stream::LocalBoxStream;
 
 use crate::claude_process::{ClaudeCode, ClaudeProcess, or_default};
@@ -95,7 +95,7 @@ fn message(messages: &[Message]) -> String {
 mod tests {
     use super::*;
     use crate::testing::{Stub, frame, text_of};
-    use freefall_kernel::StreamTiming;
+    use dardo_kernel::StreamTiming;
     use futures_util::{StreamExt, TryStreamExt};
 
     const ANSWER: &str = "start; say 'click 1 1'; stop; result";

@@ -4,8 +4,8 @@ use std::collections::VecDeque;
 use std::io;
 use std::process::Stdio;
 
-use freefall_kernel::ModelError;
-use freefall_kernel::config::Env;
+use dardo_kernel::ModelError;
+use dardo_kernel::config::Env;
 use tokio::io::BufReader;
 
 use super::{ClaudeProcess, State};
@@ -13,9 +13,9 @@ use crate::program::{Program, Programs};
 
 const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
 
-const INSTALL_HINT: &str = "Freefall could not find a trusted Claude Code CLI. Install it yourself (see \
+const INSTALL_HINT: &str = "Dardo could not find a trusted Claude Code CLI. Install it yourself (see \
                                        claude.com/claude-code), run `claude` once to sign in, or set \
-                                       FREEFALL_CLAUDE_BIN to its absolute path.";
+                                       DARDO_CLAUDE_BIN to its absolute path.";
 
 const LOCKED_DOWN: [&str; 14] = [
     "-p",
@@ -43,7 +43,7 @@ pub(crate) fn or_default(model: &str) -> &str {
 #[derive(Debug, Clone)]
 pub struct ClaudeCode {
     programs: Programs,
-    /// `FREEFALL_CLAUDE_BIN`, an absolute path.
+    /// `DARDO_CLAUDE_BIN`, an absolute path.
     chosen: Option<String>,
 }
 
@@ -51,7 +51,7 @@ impl ClaudeCode {
     pub fn new(env: &Env) -> ClaudeCode {
         ClaudeCode {
             programs: Programs::new(env),
-            chosen: env.get("FREEFALL_CLAUDE_BIN").map(str::to_owned),
+            chosen: env.get("DARDO_CLAUDE_BIN").map(str::to_owned),
         }
     }
 
@@ -76,7 +76,7 @@ impl ClaudeCode {
 }
 
 fn spawn(program: &Program, args: &[&str]) -> io::Result<ClaudeProcess> {
-    let folder = tempfile::Builder::new().prefix("freefall-claude-").tempdir()?;
+    let folder = tempfile::Builder::new().prefix("dardo-claude-").tempdir()?;
     let errors = tempfile::tempfile()?;
     let mut child = program
         .command()
@@ -124,10 +124,10 @@ mod tests {
             let args = stub.wait_seen("args", expected.split(' ').count()).await;
             assert_eq!(args.join(" "), expected);
             let vars = stub.seen("env");
-            assert!(!vars.iter().any(|v| v.contains("sk-ant") || v.starts_with("FREEFALL")));
+            assert!(!vars.iter().any(|v| v.contains("sk-ant") || v.starts_with("DARDO")));
             let folder = PathBuf::from(&stub.seen("folder")[0]);
             let name = folder.file_name().unwrap().to_str().unwrap();
-            assert!(name.starts_with("freefall-claude-"), "{name}");
+            assert!(name.starts_with("dardo-claude-"), "{name}");
             assert_eq!(folder.read_dir().unwrap().count(), 0);
             drop(process);
             stub.wait_gone(0).await;
@@ -138,7 +138,7 @@ mod tests {
     #[test]
     fn a_missing_program_says_how_to_install_it() {
         for chosen in ["claude", "/nonexistent/claude"] {
-            let error = ClaudeCode::new(&env(&[("FREEFALL_CLAUDE_BIN", chosen)]))
+            let error = ClaudeCode::new(&env(&[("DARDO_CLAUDE_BIN", chosen)]))
                 .start("m", None, "SYS")
                 .unwrap_err();
             assert_eq!(error.to_string(), INSTALL_HINT);

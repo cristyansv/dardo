@@ -3,8 +3,8 @@
 use std::net::Ipv6Addr;
 use std::sync::LazyLock;
 
-use freefall_text::pattern::Pattern;
-use freefall_text::text::{is_printable, is_space, lower, nfkc_has_url_delimiter, strip};
+use dardo_text::pattern::Pattern;
+use dardo_text::text::{is_printable, is_space, lower, nfkc_has_url_delimiter, strip};
 
 const REFUSED: &str = "open_scheme_refused: use an HTTP or HTTPS link or a mailto draft";
 const INVALID: &str = "open_invalid_url: check the address and encode spaces as %20";

@@ -4,70 +4,133 @@
 use objc2::rc::Retained;
 use objc2::{AnyThread, define_class, msg_send};
 use objc2_app_kit::{
-    NSBezierPath, NSLayoutManager, NSMutableParagraphStyle, NSTextAlignment, NSTextBlock, NSTextBlockLayer,
-    NSTextBlockValueType, NSTextTab, NSView,
+    NSBezierPath, NSForegroundColorAttributeName, NSLayoutManager, NSLineBreakStrategy, NSMutableParagraphStyle,
+    NSParagraphStyleAttributeName, NSTextAlignment, NSTextBlock, NSTextBlockLayer, NSTextBlockValueType, NSTextTab,
+    NSView,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSMutableAttributedString, NSRange, NSRect, NSRectEdge};
 
-use super::words::{Style, Words, colour, font};
+use super::canvas::Canvas;
+use super::capped::{put_on_a_cap, stand};
+use super::text::reads_from_the_right;
+use super::words::{Style, Words, colour};
 use crate::answer::{Block, blocks, runs};
 use crate::colour::Colour;
-use crate::theme::Look;
+use crate::signs::signs;
 
-/// From one block to the next.
+/// From one block to the next, and more before one that begins something.
 const GAP: f64 = 8.0;
+const BEGINS: f64 = 8.0;
 /// Before the words of a list.
 const INDENT: f64 = 22.0;
 
-pub(crate) fn page(text: &str, look: Look, accent: Colour) -> Retained<NSMutableAttributedString> {
-    let ink = look.ink();
+/// What it is written with.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Inks {
+    /// What is said.
+    pub words: Colour,
+    /// Titles, and what is there to be typed or pressed.
+    pub names: Colour,
+    /// The signs of lists.
+    pub signs: Colour,
+}
+
+pub(crate) fn page(text: &str, canvas: Canvas, inks: Inks) -> Retained<NSMutableAttributedString> {
+    let look = canvas.look;
     let blocks = blocks(text);
     let page = NSMutableAttributedString::new();
     for (n, block) in blocks.iter().enumerate() {
         let is_last = n + 1 == blocks.len();
         let style = NSMutableParagraphStyle::new();
         style.setParagraphSpacing(if is_last { 0.0 } else { GAP });
+        style.setLineBreakStrategy(NSLineBreakStrategy::PushOut);
         let mut words = match block {
-            Block::Heading(text) => Words::marked(&runs(text), true, ink),
-            Block::Paragraph(text) => Words::marked(&runs(text), false, ink),
-            Block::Bullet(text) => listed("•", accent, text, ink, &style),
-            Block::Numbered(number, text) => listed(&format!("{number}."), accent, text, ink, &style),
+            Block::Heading(text) => {
+                style.setParagraphSpacingBefore(if n == 0 { 0.0 } else { BEGINS });
+                written(text, Style::Heading, inks.names, inks)
+            }
+            Block::Paragraph(text) => said(text, inks, &style),
+            Block::Bullet(text) => listed("•", text, inks, &style),
+            Block::Numbered(number, text) => listed(&format!("{number}."), text, inks, &style),
             Block::Code(text) => {
                 style.setParagraphSpacing(0.0);
                 inside(&style, &Plate::new(look.sunken(), is_last));
-                Words::new(text, Style::Code, ink)
+                Words::new(text, Style::Code, inks.names)
             }
             Block::Rule => {
-                // Its line of text is only there to carry it.
-                style.setMaximumLineHeight(1.0);
                 inside(&style, &rule(look.divider()));
-                Words::new("\u{a0}", Style::Code, ink)
+                Words::new("\u{a0}", Style::Code, inks.names)
             }
         };
+        let letters = words.letters;
+        // The line of a rule is only there to carry it.
+        let pitch = if matches!(block, Block::Rule) {
+            1.0
+        } else {
+            letters.pitch
+        };
+        style.setMinimumLineHeight(pitch);
+        style.setMaximumLineHeight(pitch);
         if !is_last {
-            words.add("\n", &font(Style::Body, false, false), ink);
+            words.join(&Words::new("\n", Style::Body, inks.words));
         }
-        words.lay(&style);
+        let start = page.length();
         page.appendAttributedString(words.text());
+        let block = NSRange::new(start, page.length() - start);
+        stand(&page, block, canvas.pixel(letters.base()));
+        // SAFETY: the value is of the kind that this attribute takes, and the
+        // range is inside of the text.
+        unsafe { page.addAttribute_value_range(NSParagraphStyleAttributeName, &style, block) };
     }
     page
 }
 
+fn written(text: &str, style: Style, ink: Colour, inks: Inks) -> Words {
+    let parts = runs(&signs(text));
+    let words = Words::marked(&parts, style, ink);
+    let mut start = 0;
+    for part in &parts {
+        let letters = NSRange::new(start, part.text.encode_utf16().count());
+        if part.code && !letters.is_empty() {
+            put_on_a_cap(words.text(), letters);
+            // SAFETY: a colour is what this attribute takes, and the letters
+            // are inside of the text.
+            unsafe {
+                let ink = colour(inks.names);
+                words
+                    .text()
+                    .addAttribute_value_range(NSForegroundColorAttributeName, &ink, letters);
+            }
+        }
+        start = letters.end();
+    }
+    words
+}
+
+/// What is read from the right begins there.
+fn said(text: &str, inks: Inks, style: &NSMutableParagraphStyle) -> Words {
+    let words = written(text, Style::Body, inks.words, inks);
+    if words.typeset().is_from_right() {
+        reads_from_the_right(style);
+    }
+    words
+}
+
 /// The sign stands alone at the start of the lines.
-fn listed(sign: &str, accent: Colour, text: &str, ink: Colour, style: &NSMutableParagraphStyle) -> Words {
+fn listed(sign: &str, text: &str, inks: Inks, style: &NSMutableParagraphStyle) -> Words {
     // SAFETY: a tab needs no options.
     let tab = unsafe {
         NSTextTab::initWithTextAlignment_location_options(
             NSTextTab::alloc(),
-            NSTextAlignment::Left,
+            NSTextAlignment::Natural,
             INDENT,
             &NSDictionary::new(),
         )
     };
     style.setTabStops(Some(&NSArray::from_retained_slice(&[tab])));
     style.setHeadIndent(INDENT);
-    let mut words = Words::strong(&format!("{sign}\t"), accent);
-    words.join(&Words::marked(&runs(text), false, ink));
+    let mut words = Words::new(&format!("{sign}\t"), Style::Strong, inks.signs);
+    words.join(&said(text, inks, style));
     words
 }
 
@@ -101,7 +164,7 @@ define_class!(
             frame.size.height -= self.widthForLayer_edge(NSTextBlockLayer::Margin, NSRectEdge::MaxY);
             if let Some(colour) = self.backgroundColor() {
                 colour.setFill();
-                NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(frame, 6.0, 6.0).fill();
+                NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(frame, 10.0, 10.0).fill();
             }
         }
     }
@@ -124,11 +187,75 @@ impl Plate {
 
 #[cfg(test)]
 mod tests {
+    use objc2_app_kit::{NSColor, NSTextContainer, NSTextStorage};
+    use objc2_foundation::NSSize;
+
     use super::*;
+    use crate::paint::Capped;
+    use crate::theme::Look;
+
+    const INKS: Inks = Inks {
+        words: Colour::hex(0x112233),
+        names: Colour::hex(0x778899),
+        signs: Colour::hex(0x445566),
+    };
+
+    fn set(text: &str) -> Retained<NSMutableAttributedString> {
+        let canvas = Canvas {
+            look: Look::default(),
+            scale: 2.0,
+            still_at: None,
+        };
+        page(text, canvas, INKS)
+    }
 
     fn read(text: &str) -> String {
-        let look = Look::default();
-        page(text, look, look.orange()).string().to_string()
+        set(text).string().to_string()
+    }
+
+    /// Of each line in that room: its height, where its letters stand from its
+    /// top, and where they begin and end.
+    fn lines(text: &str, room: f64) -> Vec<[f64; 4]> {
+        let layout = Capped::new(Look::default());
+        let storage = NSTextStorage::new();
+        storage.setAttributedString(&set(text));
+        let container = NSTextContainer::initWithSize(NSTextContainer::alloc(), NSSize::new(room, 1e6));
+        container.setLineFragmentPadding(0.0);
+        layout.addTextContainer(&container);
+        storage.addLayoutManager(&layout);
+        layout.ensureLayoutForTextContainer(&container);
+        let mut lines = Vec::new();
+        let mut glyph = 0;
+        while glyph < layout.numberOfGlyphs() {
+            let mut glyphs = NSRange::default();
+            // SAFETY: the glyph is there, and the range is to be written.
+            let used = unsafe { layout.lineFragmentUsedRectForGlyphAtIndex_effectiveRange(glyph, &mut glyphs) };
+            let whole = unsafe { layout.lineFragmentRectForGlyphAtIndex_effectiveRange(glyph, std::ptr::null_mut()) };
+            let down = layout.locationForGlyphAtIndex(glyph).y - (used.min().y - whole.min().y);
+            lines.push([used.size.height, down, used.min().x, used.max().x]);
+            glyph = glyphs.end();
+        }
+        lines
+    }
+
+    #[test]
+    fn letters_of_other_alphabets_do_not_move_their_line() {
+        let text = "Export it as a PDF, 你好，世界, こんにちは, नमस्ते दुनिया, 안녕하세요, 👍🏽 and then مرحبا بالعالم too.\n\n- ok 你好\n- नमस्ते 👍🏽\n- ok";
+        let lines = lines(text, 200.0);
+        assert!(lines.len() > 5, "{lines:?}");
+        for line in &lines {
+            assert_eq!(line[..2], [21.0, 15.5], "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_read_from_the_right_begins_there() {
+        for text in ["مرحبا بالعالم", "- مرحبا بالعالم", "1. مرحبا بالعالم"] {
+            let [_, _, from, to] = lines(text, 300.0)[0];
+            assert!(from > 100.0 && to > 299.0, "{text}: {from} {to}");
+        }
+        let [_, _, from, _] = lines("- Open it", 300.0)[0];
+        assert_eq!(from, 0.0);
     }
 
     #[test]
@@ -139,6 +266,28 @@ mod tests {
             read(text),
             "Export a PDF\nOpen the file first.\n1.\tChoose File.\n•\tBest quality\ncmd+e\n  or cmd+p\n\u{a0}\nThat is all."
         );
+    }
+
+    #[test]
+    fn what_is_said_has_an_ink_of_its_own() {
+        let page = set("## Title\nWords, **more** and `cmd`.\n- One\n```\ncargo test\n```");
+        let text = page.string().to_string();
+        let ink = |word: &str| {
+            let place = text[..text.find(word).unwrap()].encode_utf16().count();
+            // SAFETY: the place is inside of the text, and the null pointer is
+            // for what is not wanted.
+            let ink = unsafe {
+                page.attribute_atIndex_effectiveRange(NSForegroundColorAttributeName, place, std::ptr::null_mut())
+            };
+            ink.unwrap().downcast::<NSColor>().unwrap()
+        };
+        for word in ["Words", "more", " and", ".", "One"] {
+            assert_eq!(ink(word), colour(INKS.words), "{word}");
+        }
+        for word in ["Title", "cmd", "cargo"] {
+            assert_eq!(ink(word), colour(INKS.names), "{word}");
+        }
+        assert_eq!(ink("•"), colour(INKS.signs));
     }
 
     #[test]

@@ -5,8 +5,8 @@
 mod actions;
 
 use async_stream::try_stream;
-use freefall_http::Http;
-use freefall_kernel::{Delta, Model, ModelError, Turn};
+use dardo_http::Http;
+use dardo_kernel::{Delta, Model, ModelError, Turn};
 use futures_util::stream::LocalBoxStream;
 use serde_json::json;
 
@@ -67,8 +67,8 @@ fn said(talk: &mut String) -> Option<String> {
 mod tests {
     use super::*;
     use crate::testing::{events, frame, reply_to, sent, text_of};
-    use freefall_http::testing::{Answer, StubServer};
-    use freefall_kernel::StreamTiming;
+    use dardo_http::testing::{Answer, StubServer};
+    use dardo_kernel::StreamTiming;
     use serde_json::Value;
 
     fn at(server: &StubServer) -> ComputerUse {
@@ -90,7 +90,7 @@ mod tests {
             parts(json!([
                 {"text": "Now I "},
                 {"text": "type"},
-                call("type", json!({"text": "Freefall", "press_enter": true})),
+                call("type", json!({"text": "Dardo", "press_enter": true})),
                 call("teleport_cursor", json!({})),
             ])),
             parts(json!([{"text": " \n"}, {"text": "All\ndone"}, {"text": "bye"}])),
@@ -105,7 +105,7 @@ mod tests {
             [
                 "click 720 225",
                 r#"say "Now I type""#,
-                r#"type "Freefall""#,
+                r#"type "Dardo""#,
                 "press return",
                 r#"say "Unsupported Gemini action teleport_cursor""#,
                 r#"say "All done""#,

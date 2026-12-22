@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use freefall_http::image::{Base64, MIME};
+use dardo_http::image::{Base64, MIME};
 use serde_json::{Value, json};
 use tokio::time::Instant;
 

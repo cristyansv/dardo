@@ -1,5 +1,5 @@
 //! The public model lists of OpenRouter and Vercel AI Gateway, to find the
-//! models that can drive Freefall: they take images and call tools.
+//! models that can drive Dardo: they take images and call tools.
 //!
 //! The list is asked for without a key and kept for a day in the data folder.
 //! When the network fails, the copy is used whatever its age.
@@ -11,9 +11,9 @@ use std::path::Path;
 use std::str::FromStr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use freefall_http::{Http, json_body};
-use freefall_kernel::config::ConfigError;
-use freefall_kernel::{Config, ModelError};
+use dardo_http::{Http, json_body};
+use dardo_kernel::config::ConfigError;
+use dardo_kernel::{Config, ModelError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -69,7 +69,7 @@ pub struct Listed {
     pub vision: bool,
     pub tools: bool,
     pub context: u64,
-    /// It passed the Freefall benchmark. That list comes with the app, so a
+    /// It passed the Dardo benchmark. That list comes with the app, so a
     /// saved copy does not decide it.
     #[serde(skip_deserializing)]
     pub tested: bool,
@@ -267,7 +267,7 @@ fn civil(day: i64) -> (i64, i64, i64) {
 mod tests {
     use super::*;
     use crate::testing::env;
-    use freefall_http::testing::{Answer, StubServer};
+    use dardo_http::testing::{Answer, StubServer};
     use tempfile::TempDir;
 
     const DAY: f64 = FRESH_SECONDS;
@@ -283,8 +283,8 @@ mod tests {
     fn setup(answers: impl IntoIterator<Item = Answer>) -> Setup {
         let (folder, server) = (tempfile::tempdir().unwrap(), StubServer::start(answers));
         let env = env(&[
-            ("FREEFALL_OPENROUTER_BASE_URL", &server.url("/api/v1")),
-            ("FREEFALL_VERCEL_BASE_URL", &server.url("/v1")),
+            ("DARDO_OPENROUTER_BASE_URL", &server.url("/api/v1")),
+            ("DARDO_VERCEL_BASE_URL", &server.url("/v1")),
             ("OPENROUTER_API_KEY", "sk-or-test-not-real"),
             ("AI_GATEWAY_API_KEY", "vck_test-not-real"),
         ]);

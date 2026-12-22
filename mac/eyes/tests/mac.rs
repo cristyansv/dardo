@@ -1,10 +1,10 @@
 //! The eyes on this Mac. They look at a window of their own and at nothing
 //! else, and say how long things take.
 //!
-//! `FREEFALL_MAC=1 cargo test --release -p freefall-eyes --test mac`
+//! `DARDO_MAC=1 cargo test --release -p dardo-eyes --test mac`
 //!
 //! It needs the permissions of the app, for the terminal that runs it. With
-//! `FREEFALL_PICTURES` set to a folder, a picture of the window stays there.
+//! `DARDO_PICTURES` set to a folder, a picture of the window stays there.
 
 #[cfg(target_os = "macos")]
 mod window;
@@ -17,7 +17,7 @@ fn main() {
     if std::env::args().any(|arg| arg == window::ARGUMENT) {
         window::show();
     } else {
-        freefall_system::testing::on_this_mac("it opens a window and records it", eyes::try_all);
+        dardo_system::testing::on_this_mac("it opens a window and records it", eyes::try_all);
     }
 }
 
@@ -25,14 +25,17 @@ fn main() {
 mod eyes {
     use std::path::Path;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::{Receiver, channel};
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use freefall_eyes::{Eyes, Hold, Options, Seen, Shot, Sight, focus, search, secure_fields, table, watch};
-    use freefall_picture::Picture;
-    use freefall_protocol::brain::AxElement;
-    use freefall_system::{Desk, Handle, Mac, OwnWindows, Point, Rect};
+    use dardo_eyes::{
+        Eyes, Hold, Options, Scope, Seen, Shot, Sight, Table, focus, search, secure_fields, table, watch,
+    };
+    use dardo_picture::Picture;
+    use dardo_protocol::brain::AxElement;
+    use dardo_system::{Desk, Handle, Mac, Mapping, OwnWindows, Point, Rect};
 
     use crate::window::{SECRET, Window, uptime};
 
@@ -47,6 +50,8 @@ mod eyes {
         desk: Arc<dyn Desk>,
         app: Handle,
         eyes: Eyes,
+        /// The hands are at work, as far as the eyes know.
+        acts: Arc<AtomicBool>,
         since: Instant,
         /// With the moment when it came.
         seen: Receiver<(Instant, Seen)>,
@@ -67,6 +72,7 @@ mod eyes {
         world.a_window_that_is_still_comes_once_a_second();
         world.a_change_comes_soon();
         world.a_window_that_never_rests_comes_four_times_a_second();
+        world.while_the_hands_act_every_picture_comes();
         world.the_picture_follows_the_window();
         world.an_app_that_does_not_answer_holds_the_pictures();
         let window = world.nothing_comes_once_it_is_closed();
@@ -78,7 +84,11 @@ mod eyes {
         fn look_at(window: Window, desk: Arc<dyn Desk>) -> World {
             let since = Instant::now();
             let sight = Sight::App(window.pid().to_string());
-            let (eyes, mut coming) = watch(sight, Options::default(), desk.clone(), OwnWindows::default());
+            let acts = Arc::new(AtomicBool::new(false));
+            let hands = acts.clone();
+            let acted = Box::new(move || hands.load(Ordering::Relaxed).then(Instant::now));
+            let own = OwnWindows::default();
+            let (eyes, mut coming) = watch(sight, Options::default(), desk.clone(), own, acted);
             let (told, seen) = channel();
             thread::spawn(move || {
                 while let Some(seen) = coming.blocking_recv() {
@@ -90,6 +100,7 @@ mod eyes {
                 window,
                 desk,
                 eyes,
+                acts,
                 since,
                 seen,
             }
@@ -128,9 +139,29 @@ mod eyes {
             shots
         }
 
+        /// What came in ten seconds, and how much of a core it took.
+        fn cost(&self) -> (Vec<Shot>, f64) {
+            let before = cpu();
+            let shots = self.during(Duration::from_secs(10));
+            (shots, (cpu() - before) * 10.0)
+        }
+
+        /// The same while something in the window moves all the time.
+        fn cost_of_moving(&mut self) -> (Vec<Shot>, f64) {
+            self.window.move_inside(true);
+            self.during(Duration::from_secs(1));
+            let cost = self.cost();
+            self.window.move_inside(false);
+            cost
+        }
+
         /// A place in the window with nothing on it.
         fn empty(&self) -> Point {
             Point::new(self.window.area.x + 280.0, self.window.field.center().y)
+        }
+
+        fn table(&self, picture: Mapping) -> Table {
+            table(&*self.desk, self.window.pid(), picture)
         }
 
         fn it_says_whose_windows_it_shows(&self) {
@@ -152,7 +183,7 @@ mod eyes {
                 area, field, password, ..
             } = self.window;
             let (_, shot) = self.shot(|shot| light(shot, password.center()) < BLACK);
-            if let Some(folder) = std::env::var_os("FREEFALL_PICTURES") {
+            if let Some(folder) = std::env::var_os("DARDO_PICTURES") {
                 std::fs::write(Path::new(&folder).join("window.jpg"), &shot.jpeg).unwrap();
             }
             for share in (0..20).map(|step| (f64::from(step) + 0.5) / 20.0) {
@@ -172,7 +203,7 @@ mod eyes {
 
         fn the_table_lists_what_can_be_used(&self) {
             let (_, shot) = self.shot(|_| true);
-            let listed = table(&self.app, shot.mapping);
+            let listed = self.table(shot.mapping);
             let is_named = |info: &AxElement, name: &str| {
                 [&info.title, &info.label]
                     .iter()
@@ -204,10 +235,11 @@ mod eyes {
             assert_eq!(hidden.len(), 1);
             assert!(hidden[0].center().distance(self.window.password.center()) < 3.0);
             let rows: Vec<_> = listed.rows.iter().map(|row| &row.info).collect();
-            let told = format!("{rows:?} {:?} {:?}", search(&self.app, shot.mapping), focus(&self.app));
+            let found = search(&*self.desk, Scope::App(self.window.pid()), shot.mapping);
+            let told = format!("{rows:?} {found:?} {:?}", focus(&self.app));
             assert!(told.contains("Ada Lovelace") && !told.contains(SECRET));
 
-            let time = median(|| drop(table(&self.app, shot.mapping)));
+            let time = median(|| drop(self.table(shot.mapping)));
             println!("the table of {} rows: {time:.2?}", rows.len());
             let at_once = median(|| listed.rows.iter().for_each(|row| drop(row.element.facts())));
             let one_by_one = median(|| {
@@ -232,9 +264,7 @@ mod eyes {
 
         fn a_window_that_is_still_comes_once_a_second(&self) {
             self.during(Duration::from_millis(1500));
-            let before = cpu();
-            let shots = self.during(Duration::from_secs(10));
-            let used = (cpu() - before) * 10.0;
+            let (shots, used) = self.cost();
             println!("at rest: {} pictures in 10 s, {used:.2} % of a core", shots.len());
             assert!((8..=11).contains(&shots.len()));
             assert!(shots.iter().all(|shot| shot.changed.is_none()));
@@ -246,7 +276,7 @@ mod eyes {
                 let center = self.window.light.center();
                 let is_on = |shot: &Shot| light(shot, center) > 128;
                 let was_on = is_on(&self.shot(|_| true).1);
-                // Not in step with the stream, which looks four times a second.
+                // Not in step with the stream.
                 self.during(Duration::from_millis(300 + 37 * turn));
                 let flipped = self.window.flip();
                 let (ticks, now) = (uptime(), Instant::now());
@@ -264,15 +294,12 @@ mod eyes {
             println!(
                 "from a change to its picture: {usual:.0?}, at worst {worst:.0?}; on the screen after {shown:.0?}"
             );
+            // A debug build alone takes 60 ms to pack one.
+            assert!(usual < Duration::from_millis(150));
         }
 
         fn a_window_that_never_rests_comes_four_times_a_second(&mut self) {
-            self.window.move_inside(true);
-            self.during(Duration::from_secs(1));
-            let before = cpu();
-            let shots = self.during(Duration::from_secs(10));
-            let used = (cpu() - before) * 10.0;
-            self.window.move_inside(false);
+            let (shots, used) = self.cost_of_moving();
             let bytes: usize = shots.iter().map(|shot| shot.jpeg.len()).sum();
             let last = shots.last().expect("some came");
             println!(
@@ -283,6 +310,15 @@ mod eyes {
                 bytes / shots.len() / 1000
             );
             assert!((30..=42).contains(&shots.len()));
+        }
+
+        fn while_the_hands_act_every_picture_comes(&mut self) {
+            self.acts.store(true, Ordering::Relaxed);
+            let (shots, used) = self.cost_of_moving();
+            self.acts.store(false, Ordering::Relaxed);
+            let often = shots.len() as f64 / 10.0;
+            println!("while the hands act: {often:.1} pictures a second, {used:.2} % of a core");
+            assert!(often > 6.0, "it is 4 while they rest, and a debug build is slow");
         }
 
         fn the_picture_follows_the_window(&mut self) {
@@ -310,7 +346,7 @@ mod eyes {
             println!("an app that does not answer: told after {:.1?}", when - start);
             assert!(why == Hold::FocusUnknown && on_their_way <= 1);
             let start = Instant::now();
-            assert!(table(&self.app, shot.mapping).rows.is_empty());
+            assert!(self.table(shot.mapping).rows.is_empty());
             println!("its table is given up after {:.1?}", start.elapsed());
             assert!(self.during(Duration::from_secs(2)).is_empty());
             self.window.wake();

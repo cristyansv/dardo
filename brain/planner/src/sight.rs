@@ -2,11 +2,11 @@
 
 use std::rc::Rc;
 
-use freefall_kernel::Frame;
-use freefall_kernel::job::off_thread;
-use freefall_kernel::ring::FrameRing;
-use freefall_lines::{self as lines, Command, Verb};
-use freefall_picture::{Area, Picture};
+use dardo_kernel::Frame;
+use dardo_kernel::job::off_thread;
+use dardo_kernel::ring::FrameRing;
+use dardo_lines::{self as lines, Command, Verb};
+use dardo_picture::{Area, Picture};
 
 /// For this long after the model saw the screen, a line acts without looking
 /// again.

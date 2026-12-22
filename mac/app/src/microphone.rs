@@ -4,8 +4,8 @@
 use std::future::pending;
 use std::time::Duration;
 
-use freefall_kernel::job::unless;
-use freefall_voice::{Alarm, Heard, RATE, Samples, Watch};
+use dardo_kernel::job::unless;
+use dardo_voice::{Alarm, Heard, RATE, Samples, Watch};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::{Instant, sleep_until};
 

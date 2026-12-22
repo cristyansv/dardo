@@ -3,9 +3,9 @@
 
 use std::iter;
 
-use freefall_http::Http;
-use freefall_http::image::{Base64, DataUrl};
-use freefall_kernel::decider::{Answer, DecideError, Decider, Judgment, Observation, Question};
+use dardo_http::Http;
+use dardo_http::image::{Base64, DataUrl};
+use dardo_kernel::decider::{Answer, DecideError, Decider, Judgment, Observation, Question};
 use futures_util::future::LocalBoxFuture;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -134,7 +134,7 @@ fn uuid() -> Result<String, DecideError> {
 
 #[cfg(test)]
 mod tests {
-    use freefall_http::testing::{Answer as Reply, Received, StubServer};
+    use dardo_http::testing::{Answer as Reply, Received, StubServer};
 
     use super::*;
     use crate::testing::{choice, frame, judgments, predicate, score};
@@ -158,7 +158,7 @@ mod tests {
 
     #[tokio::test]
     async fn images_travel_as_assets_in_the_order_of_the_frames() {
-        let other = std::rc::Rc::new(freefall_kernel::Frame::new(*b"other", 1, 1, 0.0));
+        let other = std::rc::Rc::new(dardo_kernel::Frame::new(*b"other", 1, 1, 0.0));
         let state = json!({"app": "Mail"});
         let about = Observation {
             text: "hi",

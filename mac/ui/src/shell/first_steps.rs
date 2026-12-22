@@ -25,7 +25,7 @@ impl FirstSteps {
         let all = together(&[page.view(), foot.view()], true, mtm);
         keep_width(page.view(), SIZE.width);
         keep_width(foot.view(), SIZE.width);
-        let frame = Frame::new("Freefall", SIZE, moved, mtm);
+        let frame = Frame::new("Dardo", SIZE, moved, mtm);
         // The page says what it is about.
         frame.window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
         frame.window.setTitlebarAppearsTransparent(true);

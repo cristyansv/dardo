@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Dardo
+Comment=Say what to do, and see it done on your computer
+Exec=dardo
+Icon=dardo
+Terminal=true
+Categories=Utility;

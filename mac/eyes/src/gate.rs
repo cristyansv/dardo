@@ -83,7 +83,7 @@ fn difference(before: &[u8], now: &[u8]) -> Option<((usize, usize), (usize, usiz
 
 #[cfg(test)]
 mod tests {
-    use freefall_system::{Mapping, Rect};
+    use dardo_system::{Mapping, Rect};
 
     use super::*;
     use crate::pixels::Cover;

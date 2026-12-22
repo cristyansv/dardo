@@ -1,6 +1,6 @@
 # Security
 
-Freefall sees your screen and can use your apps. Treat it like somebody who sits
+Dardo sees your screen and can use your apps. Treat it like somebody who sits
 at your computer.
 
 ## Tell us about a hole
@@ -18,8 +18,8 @@ What counts, above all:
 
 ## What it relies on
 
-- **Your account.** A program that runs as you can read what Freefall reads.
-  `freefall mcp` comes in through a socket that only you can open. `freefall
+- **Your account.** A program that runs as you can read what Dardo reads.
+  `dardo mcp` comes in through a socket that only you can open. `dardo
   serve` takes whoever connects from this computer, and no page of a browser:
   start it only while you use it.
 - **What apps say of themselves.** A password field is known because its app calls
@@ -29,5 +29,10 @@ What counts, above all:
   it may send what is there.
 - **The gate.** What is risky is found by rules on the words and by a judge, and
   neither is perfect. A page can hold words that are meant to fool the model.
+- **Your words.** What you asked for runs without a question. That is read from
+  what you said or wrote and never from the screen, but it is about the kind of
+  thing: after "send it to Ana", a step that sends something else does not ask
+  either. Payments always ask. With Live on, whoever the microphone hears can
+  ask for something.
 
 [README.md](README.md) says what leaves the computer and what it asks first.

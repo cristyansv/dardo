@@ -11,7 +11,7 @@ use super::{Config, ConfigError, Env};
 /// file is not read.
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 
-/// What `./freefall.toml` may not set. It can ride along with a cloned
+/// What `./dardo.toml` may not set. It can ride along with a cloned
 /// repository, so it may not choose who receives the screen, the voice or a
 /// key, weaken the safety checks, run a program or turn logging on.
 const NOT_FROM_WORKING_DIRECTORY: &[&str] = &[
@@ -59,7 +59,7 @@ pub(super) struct Layers {
 impl Layers {
     pub(super) fn new(env: &Env) -> Result<Layers, ConfigError> {
         let defaults = Config {
-            data_dir: env.home().join(".freefall"),
+            data_dir: env.home().join(".dardo"),
             ..Config::default()
         };
         let table = Table::try_from(defaults).map_err(|e| ConfigError::new(e.to_string()))?;
@@ -102,8 +102,8 @@ impl Layers {
                 .collect();
             if !dropped.is_empty() {
                 self.notes.push(format!(
-                    "./freefall.toml cannot set {}, because it may have come with the folder: use \
-                     ~/.config/freefall/config.toml or --config",
+                    "./dardo.toml cannot set {}, because it may have come with the folder: use \
+                     ~/.config/dardo/config.toml or --config",
                     dropped.join(", ")
                 ));
                 layer.retain(|k, _| !dropped.iter().any(|d| d == k));
@@ -117,7 +117,7 @@ impl Layers {
     pub(super) fn add_env(&mut self, env: &Env) -> Result<(), ConfigError> {
         let mut layer = Table::new();
         for (name, default) in &self.table {
-            let variable = format!("FREEFALL_{}", name.to_uppercase());
+            let variable = format!("DARDO_{}", name.to_uppercase());
             let Some(raw) = env.get(&variable) else { continue };
             let wrong = |kind| ConfigError(format!("{variable} must be {kind}, got {raw:?}"));
             let value = match default {

@@ -1,6 +1,6 @@
 //! The line of a drawing: `box 10 20 300 40 "Here" keep`, `arrow #3`, `erase @here`.
 
-use freefall_text::text::is_space;
+use dardo_text::text::is_space;
 
 use super::look::id;
 use super::{Drawing, Erase, Shape, words};

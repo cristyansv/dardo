@@ -1,8 +1,8 @@
 //! OpenAI's Decisions API: all questions about one observation in one request.
 
-use freefall_http::Http;
-use freefall_http::image::DataUrl;
-use freefall_kernel::decider::{Answer, DecideError, Decider, Judgment, Kind, Observation, Question};
+use dardo_http::Http;
+use dardo_http::image::DataUrl;
+use dardo_kernel::decider::{Answer, DecideError, Decider, Judgment, Kind, Observation, Question};
 use futures_util::future::LocalBoxFuture;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -142,7 +142,7 @@ impl<'a> From<&'a Question> for Asked<'a> {
 
 #[cfg(test)]
 mod tests {
-    use freefall_http::testing::{Answer as Reply, StubServer};
+    use dardo_http::testing::{Answer as Reply, StubServer};
     use serde_json::json;
 
     use super::*;

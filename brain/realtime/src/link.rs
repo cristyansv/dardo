@@ -6,8 +6,8 @@ use std::convert::Infallible;
 use std::future::pending;
 use std::time::Duration;
 
-use freefall_kernel::job::unless;
-use freefall_kernel::redact::redact_provider_text;
+use dardo_kernel::job::unless;
+use dardo_kernel::redact::redact_provider_text;
 use futures_util::future::LocalBoxFuture;
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
@@ -282,7 +282,7 @@ async fn put(
 mod tests {
     use std::rc::Rc;
 
-    use freefall_kernel::{Frame, Job};
+    use dardo_kernel::{Frame, Job};
     use futures_util::future::join;
     use serde_json::json;
     use tokio::io::duplex;

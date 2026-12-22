@@ -1,5 +1,5 @@
 [package]
-name = "freefall-realtime"
+name = "dardo-realtime"
 description = "Live with a service that hears the microphone, sees the screen and speaks"
 version.workspace = true
 edition.workspace = true
@@ -9,13 +9,13 @@ publish.workspace = true
 
 [dependencies]
 base64.workspace = true
-freefall-http.workspace = true
-freefall-kernel.workspace = true
-freefall-lines.workspace = true
-freefall-live.workspace = true
-freefall-picture.workspace = true
-freefall-text.workspace = true
-freefall-speech.workspace = true
+dardo-http.workspace = true
+dardo-kernel.workspace = true
+dardo-lines.workspace = true
+dardo-live.workspace = true
+dardo-picture.workspace = true
+dardo-text.workspace = true
+dardo-speech.workspace = true
 futures-util = { workspace = true, features = ["sink"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -24,8 +24,8 @@ tokio-tungstenite.workspace = true
 url.workspace = true
 
 [dev-dependencies]
-freefall-http = { workspace = true, features = ["testing"] }
-freefall-kernel = { workspace = true, features = ["testing"] }
-freefall-live = { workspace = true, features = ["testing"] }
-freefall-planner.workspace = true
+dardo-http = { workspace = true, features = ["testing"] }
+dardo-kernel = { workspace = true, features = ["testing"] }
+dardo-live = { workspace = true, features = ["testing"] }
+dardo-planner.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "test-util"] }

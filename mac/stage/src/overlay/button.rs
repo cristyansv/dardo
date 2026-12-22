@@ -5,13 +5,18 @@ use objc2::runtime::AnyObject;
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{NSAccessibility, NSButton, NSEvent, NSTrackingArea, NSTrackingAreaOptions};
 use objc2_foundation::NSString;
-use objc2_quartz_core::CALayer;
 
 use crate::geometry::Size;
-use crate::layout::Row;
-use crate::paint::{Canvas, Style, Words, colour, rect};
+use crate::paint::{Canvas, Style, Words, colour};
 
-pub(super) const HEIGHT: f64 = 22.0;
+pub(super) const HEIGHT: f64 = 26.0;
+
+/// What is on it.
+pub(super) enum Face {
+    /// By its name in the system.
+    Symbol(&'static str),
+    Title(&'static str),
+}
 
 pub(super) struct State {
     canvas: Canvas,
@@ -40,12 +45,12 @@ define_class!(
 
         #[unsafe(method(mouseEntered:))]
         fn mouse_entered(&self, _event: &NSEvent) {
-            self.shade(0.12);
+            self.shade(0.18);
         }
 
         #[unsafe(method(mouseExited:))]
         fn mouse_exited(&self, _event: &NSEvent) {
-            self.shade(0.06);
+            self.shade(0.09);
         }
     }
 );
@@ -91,30 +96,27 @@ impl Button {
             )
         };
         button.addTrackingArea(&area);
-        button.shade(0.06);
+        button.shade(0.09);
         button
     }
 
     /// It gets as wide as what is on it.
-    pub fn show(&self, symbol: &str, title: Option<&str>) {
+    pub fn show(&self, face: Face) {
         let canvas = self.ivars().canvas;
-        let ink = canvas.look.pale_ink();
-        let mut row = Row::new(if title.is_some() { 8.0 } else { 5.0 }, HEIGHT);
-        let mut parts: Vec<Retained<CALayer>> = Vec::new();
-        parts.extend(canvas.symbol(symbol, ink, 10.0, row.put(Size::new(12.0, 12.0))));
-        if let Some(title) = title {
-            row.skip(4.0);
-            let words = Words::new(title, Style::Label, ink);
-            parts.push(canvas.line(&words, row.put(words.line(200.0))).into_super());
-            row.skip(4.0);
-        }
-        row.skip(5.0);
-        let size = row.size();
-        let face = canvas.group();
-        face.setFrame(rect(size.at(0.0, 0.0)));
-        for part in parts {
-            face.addSublayer(&part);
-        }
+        let ink = canvas.look.ink();
+        let (size, on) = match face {
+            Face::Symbol(name) => {
+                let size = Size::new(HEIGHT, HEIGHT);
+                (size, canvas.symbol(name, ink, 11.0, size.at(0.0, 0.0)))
+            }
+            Face::Title(title) => {
+                let words = Words::new(title, Style::Label, ink);
+                let line = words.line(200.0);
+                let size = Size::new(line.w + 24.0, HEIGHT);
+                let on = canvas.line(&words, line.around(size.at(0.0, 0.0).center()));
+                (size, Some(on))
+            }
+        };
         if let Some(layer) = self.layer() {
             layer.setCornerRadius(HEIGHT / 2.0);
             // SAFETY: only the main thread changes these layers.
@@ -122,7 +124,9 @@ impl Button {
             for old in old.iter().flatten() {
                 old.removeFromSuperlayer();
             }
-            layer.addSublayer(&face);
+            if let Some(on) = on {
+                layer.addSublayer(&on);
+            }
         }
         let mut area = self.frame();
         (area.size.width, area.size.height) = (size.w, size.h);

@@ -4,8 +4,8 @@
 use std::thread;
 use std::time::Duration;
 
-use freefall_console::plan::PlannedEvent;
-use freefall_console::privacy::TargetBinding;
+use dardo_console::plan::PlannedEvent;
+use dardo_console::privacy::TargetBinding;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC, MapVirtualKeyW};

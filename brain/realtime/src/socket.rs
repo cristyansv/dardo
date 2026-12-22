@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use freefall_http::Http;
+use dardo_http::Http;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::time::timeout;
 use tokio_tungstenite::WebSocketStream;
@@ -64,7 +64,7 @@ pub fn host(url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use freefall_http::testing::{Answer, StubServer};
+    use dardo_http::testing::{Answer, StubServer};
     use futures_util::future::join;
     use futures_util::{SinkExt, StreamExt};
     use tokio::net::TcpListener;
@@ -106,7 +106,7 @@ mod tests {
         };
         let ((path, key, agent), ()) = join(server, client).await;
         assert_eq!((&*path, &*key), ("/v1/realtime?model=m", "k1"));
-        assert!(agent.starts_with("freefall/"), "{agent}");
+        assert!(agent.starts_with("dardo/"), "{agent}");
     }
 
     #[tokio::test]

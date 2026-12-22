@@ -5,7 +5,7 @@
 //! the rest of the turn is skipped and the model finishes the drawing next
 //! turn.
 
-use freefall_lines::{Command, Verb};
+use dardo_lines::{Command, Verb};
 
 use crate::refusal::{Refusal, lets_go};
 

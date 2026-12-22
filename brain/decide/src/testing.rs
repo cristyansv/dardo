@@ -2,9 +2,9 @@
 
 use std::rc::Rc;
 
-use freefall_kernel::Frame;
-use freefall_kernel::config::Env;
-use freefall_kernel::decider::{DecideError, Decider, Judgment, Kind, Observation, Question};
+use dardo_kernel::Frame;
+use dardo_kernel::config::Env;
+use dardo_kernel::decider::{DecideError, Decider, Judgment, Kind, Observation, Question};
 
 pub fn predicate(name: &'static str) -> Question {
     question(name, Kind::Predicate)

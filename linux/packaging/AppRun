@@ -1,16 +1,16 @@
 #!/bin/sh
-# What runs when the AppImage is opened: Freefall, with whatever was typed.
+# What runs when the AppImage is opened: Dardo, with whatever was typed.
 set -eu
-freefall="$(dirname "$(readlink -f "$0")")/usr/bin/freefall"
+dardo="$(dirname "$(readlink -f "$0")")/usr/bin/dardo"
 
 # It is linked against PipeWire's library, to look at a Wayland screen. That
 # is not in the AppImage, because it has to fit the PipeWire of this computer,
 # and without it the program does not even start.
-case "$("$freefall" --version 2>&1 || true)" in
+case "$("$dardo" --version 2>&1 || true)" in
   *libpipewire*)
     cat >&2 <<'WORDS'
-error: Freefall looks at your screen through PipeWire, whose library this computer does not have.
-Install it, and start Freefall again:
+error: Dardo looks at your screen through PipeWire, whose library this computer does not have.
+Install it, and start Dardo again:
   Debian, Ubuntu    sudo apt install libpipewire-0.3-0t64   (older releases: libpipewire-0.3-0)
   Fedora            sudo dnf install pipewire-libs
   Arch              sudo pacman -S libpipewire
@@ -19,4 +19,4 @@ WORDS
     exit 1
     ;;
 esac
-exec "$freefall" "$@"
+exec "$dardo" "$@"

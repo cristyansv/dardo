@@ -5,7 +5,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use freefall_kernel::private;
+use dardo_kernel::private;
 use serde::{Deserialize, Serialize};
 
 /// Of each kind.

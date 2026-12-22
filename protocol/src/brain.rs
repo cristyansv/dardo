@@ -243,6 +243,9 @@ pub struct AxElement {
     /// of the app ("menu", "popover", "sheet" or "dialog"); listed first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layer: Option<String>,
+    /// The bundle id of the app it belongs to, when the client knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
     pub x: i64,
     pub y: i64,
     pub w: i64,

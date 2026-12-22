@@ -1,7 +1,7 @@
 //! One request, answered as Live answers: the model writes the whole way to
 //! what the user wants, and sees the screen again only where it has to.
 
-use freefall_kernel::{Conversation, SessionClock};
+use dardo_kernel::Conversation;
 use tokio::sync::SetOnce;
 use tokio::sync::mpsc::unbounded_channel;
 
@@ -14,7 +14,6 @@ pub struct Errand {
     /// It was told the [`crate::instructions`].
     pub model: Box<dyn Conversation>,
     pub finder: Finder,
-    pub clock: SessionClock,
     /// Replies that it may write.
     pub steps: usize,
 }
@@ -26,7 +25,7 @@ impl Errand {
         let (desk, eyes) = (self.finder.desk.clone(), self.finder.eyes.clone());
         // Nobody waits for a task that it hands over.
         let tools = Tools::new(desk, Targets::new(self.finder), unbounded_channel().0);
-        let mut mind = Mind::new(self.model, tools, eyes, self.clock, self.steps);
+        let mut mind = Mind::new(self.model, tools, eyes, self.steps);
         about.push(format!("[the user asks] {asked}"));
         mind.history.tell(about.join("\n\n"));
         mind.answer(true, &SetOnce::new_with(Some(()))).await
@@ -35,7 +34,7 @@ impl Errand {
 
 #[cfg(test)]
 mod tests {
-    use freefall_kernel::testing::ScriptedModel;
+    use dardo_kernel::testing::ScriptedModel;
 
     use super::*;
     use crate::testing::{World, button};
@@ -50,7 +49,6 @@ mod tests {
         let errand = Errand {
             model: Box::new(model.clone()),
             finder: world.finder(),
-            clock: world.clock,
             steps: 8,
         };
         let ended = errand

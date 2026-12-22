@@ -3,9 +3,9 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_gate::{Action, Verdict};
-use freefall_kernel::Frame;
-use freefall_lines::{Command, Hold, Verb};
+use dardo_gate::{Action, Verdict};
+use dardo_kernel::Frame;
+use dardo_lines::{Command, Hold, Verb};
 use tokio::time::timeout;
 
 use super::{Parts, Runner};

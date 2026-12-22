@@ -2,10 +2,10 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use freefall_http::{Http, Request};
-use freefall_kernel::language;
-use freefall_kernel::speech::Samples;
-use freefall_kernel::{Recognizer, SpeechError};
+use dardo_http::{Http, Request};
+use dardo_kernel::language;
+use dardo_kernel::speech::Samples;
+use dardo_kernel::{Recognizer, SpeechError};
 use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
@@ -85,7 +85,7 @@ fn list(value: &Value) -> impl Iterator<Item = &Value> {
 
 #[cfg(test)]
 mod tests {
-    use freefall_http::testing::{Answer, StubServer};
+    use dardo_http::testing::{Answer, StubServer};
     use serde_json::json;
 
     use super::*;

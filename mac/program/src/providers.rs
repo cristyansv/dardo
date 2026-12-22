@@ -1,10 +1,10 @@
 //! Everybody whose models the user can pick, and what each needs to work.
 
-use freefall_app::Provider;
-use freefall_kernel::Config;
-use freefall_models::accounts::Report;
-use freefall_models::first_model::{self, ON_THIS_COMPUTER, models_that_see};
-use freefall_models::servers::Found;
+use dardo_app::Provider;
+use dardo_kernel::Config;
+use dardo_models::accounts::Report;
+use dardo_models::first_model::{self, ON_THIS_COMPUTER, models_that_see};
+use dardo_models::servers::Found;
 
 const DEMO: &str = "This is a demo: it shows a plan and where it would act, and never clicks or types. Pick a real \
                     model to get work done.";
@@ -90,7 +90,7 @@ fn ollama(found: &Found) -> Provider {
 
 #[cfg(test)]
 mod tests {
-    use freefall_models::accounts::Plan;
+    use dardo_models::accounts::Plan;
 
     use super::*;
 

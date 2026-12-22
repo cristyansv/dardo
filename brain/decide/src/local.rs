@@ -2,8 +2,8 @@
 
 use std::collections::BTreeSet;
 
-use freefall_gate::words::{imperative, risk_level};
-use freefall_kernel::decider::{Answer, DecideError, Decider, Judgment, Kind, Observation, Question};
+use dardo_gate::words::{imperative, risk_level};
+use dardo_kernel::decider::{Answer, DecideError, Decider, Judgment, Kind, Observation, Question};
 use futures_util::future::{LocalBoxFuture, ready};
 use tokio::time::Instant;
 
@@ -65,7 +65,7 @@ fn words(text: &str) -> BTreeSet<String> {
 
 #[cfg(test)]
 mod tests {
-    use freefall_kernel::decider::{addressed_to_agent, needs_replan, step_done};
+    use dardo_kernel::decider::{addressed_to_agent, needs_replan, step_done};
 
     use super::*;
     use crate::testing::{choice, score};
@@ -101,7 +101,7 @@ mod tests {
     async fn hears_who_a_request_is_for() {
         for (text, p) in [
             ("please open the browser", 0.85),
-            ("freefall, what is this", 0.85),
+            ("dardo, what is this", 0.85),
             ("abre el correo, por favor", 0.85),
             ("nice weather today", 0.3),
         ] {

@@ -5,9 +5,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_kernel::Frame;
-use freefall_lines::ElementTable;
-use freefall_protocol::brain::AxElements;
+use dardo_kernel::Frame;
+use dardo_lines::ElementTable;
+use dardo_protocol::brain::AxElements;
 use tokio::sync::Notify;
 use tokio::time::{Instant, timeout_at};
 

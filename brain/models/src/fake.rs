@@ -5,9 +5,9 @@ use std::cell::Cell;
 use std::time::Duration;
 
 use async_stream::stream;
-use freefall_kernel::config::{ConfigError, Env};
-use freefall_kernel::{Delta, Model, ModelError, Turn};
-use freefall_text::text::prefix;
+use dardo_kernel::config::{ConfigError, Env};
+use dardo_kernel::{Delta, Model, ModelError, Turn};
+use dardo_text::text::prefix;
 use futures_util::stream::LocalBoxStream;
 
 const DEFAULT_REPLY: &str = "open \"Safari\"\nwait 500\ndone \"opened Safari (scripted)\"\n";
@@ -16,9 +16,9 @@ const PIECE: usize = 7;
 /// Where the demo clicks when the screenshot reaches that far.
 const DEMO_TARGET: (u32, u32) = (640, 360);
 
-const SCRIPT_FILE: &str = "FREEFALL_FAKE_SCRIPT_FILE";
-const FIRST_TOKEN_MS: &str = "FREEFALL_FAKE_TTFT_MS";
-const PIECE_MS: &str = "FREEFALL_FAKE_CHUNK_MS";
+const SCRIPT_FILE: &str = "DARDO_FAKE_SCRIPT_FILE";
+const FIRST_TOKEN_MS: &str = "DARDO_FAKE_TTFT_MS";
+const PIECE_MS: &str = "DARDO_FAKE_CHUNK_MS";
 
 enum Script {
     Demo,
@@ -36,9 +36,9 @@ pub struct Fake {
 
 impl Fake {
     /// `fake:demo` plays the first-run dry run. Any other name plays the file
-    /// that `FREEFALL_FAKE_SCRIPT_FILE` names (replies are separated by a line
-    /// `---`), or one short reply. `FREEFALL_FAKE_TTFT_MS` and
-    /// `FREEFALL_FAKE_CHUNK_MS` are the waits before the first piece of a
+    /// that `DARDO_FAKE_SCRIPT_FILE` names (replies are separated by a line
+    /// `---`), or one short reply. `DARDO_FAKE_TTFT_MS` and
+    /// `DARDO_FAKE_CHUNK_MS` are the waits before the first piece of a
     /// reply and before each one.
     pub fn new(model: &str, env: &Env) -> Result<Fake, ConfigError> {
         let script = match (model, env.get(SCRIPT_FILE)) {
@@ -74,7 +74,7 @@ fn demo(screenshot: Option<(u32, u32)>) -> String {
         "say \"This is a dry run. I plan every click and key, and post nothing.\"\n\
          move {x} {y}\n\
          click {x} {y}\n\
-         type \"hello from Freefall\"\n\
+         type \"hello from Dardo\"\n\
          done \"dry run finished, nothing was sent to your apps\"\n"
     )
 }
@@ -136,7 +136,7 @@ impl Model for Fake {
 mod tests {
     use super::*;
     use crate::testing::{env, frame, reply_to, text_of};
-    use freefall_kernel::StreamTiming;
+    use dardo_kernel::StreamTiming;
     use tokio::time::Instant;
 
     fn fake(model: &str, vars: &[(&str, &str)]) -> Fake {
@@ -198,17 +198,17 @@ mod tests {
         let error = |name: &str, value: &str| Fake::new("x", &env(&[(name, value)])).err().unwrap().to_string();
         let missing = error(SCRIPT_FILE, "/nonexistent/script.txt");
         assert!(
-            missing.starts_with("FREEFALL_FAKE_SCRIPT_FILE: cannot read /nonexistent/script.txt ("),
+            missing.starts_with("DARDO_FAKE_SCRIPT_FILE: cannot read /nonexistent/script.txt ("),
             "{missing}"
         );
         let (_file, path) = with_file(b"\xff\xfe not utf-8 \x80");
         assert_eq!(
             error(SCRIPT_FILE, &path),
-            format!("FREEFALL_FAKE_SCRIPT_FILE: {path} is not UTF-8 text")
+            format!("DARDO_FAKE_SCRIPT_FILE: {path} is not UTF-8 text")
         );
         for bad in ["soon", "-1", "inf"] {
             assert!(
-                error(PIECE_MS, bad).starts_with("FREEFALL_FAKE_CHUNK_MS must be a number"),
+                error(PIECE_MS, bad).starts_with("DARDO_FAKE_CHUNK_MS must be a number"),
                 "{bad}"
             );
         }

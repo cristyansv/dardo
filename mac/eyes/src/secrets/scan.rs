@@ -1,7 +1,7 @@
 //! Every password field in the windows of an app, also those without the
 //! keys. As many as can be found: an app that hides one hides it from here.
 
-use freefall_system::{Handle, Rect};
+use dardo_system::{Handle, Rect};
 
 use super::ask::{WEB_AREA, area, ask, elements, kind};
 use crate::budget::Budget;
@@ -43,8 +43,8 @@ mod tests {
     use std::slice;
     use std::sync::Arc;
 
-    use freefall_system::testing::FakeElement;
-    use freefall_system::{Attribute, Unanswered};
+    use dardo_system::testing::FakeElement;
+    use dardo_system::{Attribute, Unanswered};
 
     use super::*;
     use crate::budget::testing::never;

@@ -8,9 +8,9 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use freefall_kernel::private::{self, reason};
-use freefall_planner::AppNotes;
-use freefall_text::text::is_printable;
+use dardo_kernel::private::{self, reason};
+use dardo_planner::AppNotes;
+use dardo_text::text::is_printable;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -367,7 +367,7 @@ mod tests {
             ("", "EOF while parsing a value at line 1 column 0"),
             ("[]", "no apps table"),
             (r#"{"version": 1, "apps": []}"#, "no apps table"),
-            // Of a newer Freefall.
+            // Of a newer Dardo.
             (
                 r#"{"version": 2, "apps": {"Mail": ["x"]}}"#,
                 "unsupported app-notes version",

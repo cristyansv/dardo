@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use freefall_protocol::media::{self, MediaKind};
+use dardo_protocol::media::{self, MediaKind};
 use serde::Serialize;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -29,7 +29,7 @@ impl Wire {
 
     pub fn tell(&self, event: &str, data: &impl Serialize) {
         self.events.set(self.events.get() + 1);
-        let text = freefall_protocol::encode(event, None, self.clock.now(), self.events.get(), data);
+        let text = dardo_protocol::encode(event, None, self.clock.now(), self.events.get(), data);
         self.send(Message::Text(text));
     }
 
@@ -55,8 +55,8 @@ impl Wire {
 
 #[cfg(test)]
 mod tests {
-    use freefall_protocol::brain::{ClientEvent, Incoming, MemorySet};
-    use freefall_protocol::ev;
+    use dardo_protocol::brain::{ClientEvent, Incoming, MemorySet};
+    use dardo_protocol::ev;
     use tokio::sync::mpsc::unbounded_channel;
 
     use super::*;

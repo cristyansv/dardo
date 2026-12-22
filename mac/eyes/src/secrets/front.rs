@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use freefall_system::{Rect, Window};
+use dardo_system::{Rect, Window};
 
 /// `kCGMainMenuWindowLevel` and `kCGStatusWindowLevel`.
 const MENU_BAR: i64 = 24;
@@ -31,7 +31,7 @@ const NEVER_TAKE_KEYS: [(&str, &str); 7] = [
 const WINDOW_SERVER: &str = "/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer";
 const WINDOW_SERVER_LINK: &str = "/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer";
 
-/// `windows` from the front one back, and `own` the process of Freefall. Not
+/// `windows` from the front one back, and `own` the process of Dardo. Not
 /// when the app has no window.
 pub(crate) fn has_the_keys(front: i32, windows: &[Window], own: i32, program: impl Fn(i32) -> Option<PathBuf>) -> bool {
     let is_system = |window: &Window| {
@@ -64,12 +64,12 @@ fn is_menu_bar_icon(window: &Window, menu_bars: &[Rect]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use freefall_system::Desk;
+    use dardo_system::Desk;
 
     use super::*;
 
     const APP: i32 = 42;
-    const FREEFALL: i32 = 1;
+    const DARDO: i32 = 1;
 
     fn window(pid: i32, owner: &str, layer: i64, area: Rect) -> Window {
         Window {
@@ -103,7 +103,7 @@ mod tests {
     }
 
     fn keys(windows: &[Window]) -> bool {
-        has_the_keys(APP, windows, FREEFALL, program)
+        has_the_keys(APP, windows, DARDO, program)
     }
 
     fn under(above: Window) -> bool {
@@ -113,7 +113,7 @@ mod tests {
     #[test]
     fn an_app_has_the_keys_when_its_window_is_the_front_one() {
         assert!(keys(&[of(APP, "App", 0), of(7, "Passwords", 0)]));
-        assert!(under(of(FREEFALL, "Freefall", 101)), "what Freefall shows takes none");
+        assert!(under(of(DARDO, "Dardo", 101)), "what Dardo shows takes none");
         let invisible = Window {
             alpha: 0.0,
             ..of(9, "Ghost", 0)
@@ -191,7 +191,7 @@ mod tests {
     #[test]
     #[ignore = "reads where this Mac's menu bars are: it needs a screen that is on and unlocked"]
     fn the_window_list_tells_where_the_menu_bars_are() {
-        let desk = freefall_system::Mac;
+        let desk = dardo_system::Mac;
         let is_bar = |window: &Window| window.layer == MENU_BAR && window.owner == "Window Server";
         let bars: Vec<_> = desk.windows().into_iter().filter(is_bar).collect();
         for display in desk.displays() {

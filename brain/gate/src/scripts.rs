@@ -1,7 +1,7 @@
 //! Which letters belong to a script the word lists cover.
 //!
 //! The ranges were made from the names of the characters in Unicode 15.1, the
-//! version of `freefall_text`: do not edit them by hand. What is no letter may
+//! version of `dardo_text`: do not edit them by hand. What is no letter may
 //! fall inside a range.
 
 use Script::{Cyrillic, Latin, Other};
@@ -68,7 +68,7 @@ const RANGES: &[(char, char, Script)] = &[
 
 #[cfg(test)]
 mod tests {
-    use freefall_text::unicode::is_letter;
+    use dardo_text::unicode::is_letter;
 
     use super::*;
 

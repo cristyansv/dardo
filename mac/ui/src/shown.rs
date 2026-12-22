@@ -1,18 +1,17 @@
 //! What the user sees, and what somebody has to find out for it first.
 
-use freefall_app::View;
+use dardo_app::View;
 
 use crate::own::Own;
 use crate::page::Page;
 use crate::pages::first_steps::{self, Step};
-use crate::pages::settings::Pane;
-use crate::pages::{command_box, history};
+use crate::pages::{history, menu_box, settings};
 
 /// A page that the user looks at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shown {
     Box,
-    Pane(Pane),
+    Settings,
     History,
     Step(Step),
 }
@@ -27,7 +26,6 @@ pub enum Need {
     Keyboard,
     Apps,
     Microphones,
-    Voices,
     /// Whether the app opens when they log in.
     Login,
 }
@@ -35,7 +33,7 @@ pub enum Need {
 /// What is in it, as values.
 pub enum Content {
     Box(Page),
-    Pane(Page),
+    Settings(Page),
     History {
         search: Page,
         /// And which of them they look at.
@@ -52,8 +50,8 @@ pub enum Content {
 impl Shown {
     pub fn content(self, view: &View, own: &Own) -> Content {
         match self {
-            Shown::Box => Content::Box(command_box::page(view, own)),
-            Shown::Pane(pane) => Content::Pane(pane.page(view, own)),
+            Shown::Box => Content::Box(menu_box::page(view, own)),
+            Shown::Settings => Content::Settings(settings::page(view, own)),
             Shown::History => Content::History {
                 search: history::search(own),
                 tasks: history::tasks(view, own),
@@ -68,14 +66,12 @@ impl Shown {
 
     pub fn needs(self) -> &'static [Need] {
         match self {
-            Shown::Box | Shown::Pane(Pane::Shortcuts) | Shown::Step(Step::Try) => &[Need::Keyboard],
-            Shown::Pane(Pane::General) => &[Need::Login],
-            Shown::Pane(Pane::Models) | Shown::Step(Step::Agent) => &[Need::Models],
-            Shown::Pane(Pane::Privacy) => &[Need::Permissions, Need::Apps],
-            Shown::Pane(Pane::Voice) => &[Need::Microphones, Need::Voices],
+            Shown::Box | Shown::Step(Step::Try) => &[Need::Keyboard],
+            Shown::Settings => &[Need::Login, Need::Keyboard, Need::Microphones],
+            Shown::Step(Step::Agent) => &[Need::Models],
             Shown::Step(Step::Sharing) => &[Need::Apps],
             Shown::Step(Step::Permissions) => &[Need::Permissions],
-            Shown::Pane(Pane::Safety | Pane::About) | Shown::History | Shown::Step(Step::Voice) => &[],
+            Shown::History | Shown::Step(Step::Voice) => &[],
         }
     }
 }
@@ -87,27 +83,19 @@ mod tests {
     #[test]
     fn a_page_that_shows_it_finds_it_out() {
         let who = |need: Need| {
-            let panes = Pane::ALL.map(Shown::Pane);
             let steps = Step::ALL.map(Shown::Step);
-            let all = [Shown::Box].into_iter().chain(panes).chain(steps);
+            let all = [Shown::Box, Shown::Settings].into_iter().chain(steps);
             all.filter(move |shown| shown.needs().contains(&need))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(who(Need::Models), [Shown::Pane(Pane::Models), Shown::Step(Step::Agent)]);
-        assert_eq!(
-            who(Need::Permissions),
-            [Shown::Pane(Pane::Privacy), Shown::Step(Step::Permissions)]
-        );
+        assert_eq!(who(Need::Models), [Shown::Step(Step::Agent)]);
+        assert_eq!(who(Need::Permissions), [Shown::Step(Step::Permissions)]);
         assert_eq!(
             who(Need::Keyboard),
-            [Shown::Box, Shown::Pane(Pane::Shortcuts), Shown::Step(Step::Try)]
+            [Shown::Box, Shown::Settings, Shown::Step(Step::Try)]
         );
-        assert_eq!(
-            who(Need::Apps),
-            [Shown::Pane(Pane::Privacy), Shown::Step(Step::Sharing)]
-        );
-        assert_eq!(who(Need::Microphones), [Shown::Pane(Pane::Voice)]);
-        assert_eq!(who(Need::Voices), [Shown::Pane(Pane::Voice)]);
-        assert_eq!(who(Need::Login), [Shown::Pane(Pane::General)]);
+        assert_eq!(who(Need::Apps), [Shown::Step(Step::Sharing)]);
+        assert_eq!(who(Need::Microphones), [Shown::Settings]);
+        assert_eq!(who(Need::Login), [Shown::Settings]);
     }
 }

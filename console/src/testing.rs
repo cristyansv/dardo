@@ -4,12 +4,12 @@ use std::collections::VecDeque;
 use std::fs;
 use std::path::Path;
 
-use freefall::Settings;
-use freefall_kernel::Config;
-use freefall_kernel::config::Env;
-use freefall_kernel::connection::{Connection, Message};
-use freefall_protocol::Label;
-use freefall_protocol::media::decode;
+use dardo::Settings;
+use dardo_kernel::Config;
+use dardo_kernel::config::Env;
+use dardo_kernel::connection::{Connection, Message};
+use dardo_protocol::Label;
+use dardo_protocol::media::decode;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -144,7 +144,7 @@ impl Computer {
         let args: Vec<String> = offline.iter().chain(given).map(|arg| arg.to_string()).collect();
         let script = self.home.path().join("script");
         let script = script.to_str().expect("a folder with a plain name");
-        let env = env(self.home.path(), &[("FREEFALL_FAKE_SCRIPT_FILE", script)]);
+        let env = env(self.home.path(), &[("DARDO_FAKE_SCRIPT_FILE", script)]);
         run(system, Args::read(&args)?, &env, user)
     }
 }

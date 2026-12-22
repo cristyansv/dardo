@@ -1,4 +1,4 @@
-//! What Freefall writes on the events it posts.
+//! What Dardo writes on the events it posts.
 
 use std::ffi::c_void;
 use std::mem;

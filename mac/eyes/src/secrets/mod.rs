@@ -15,7 +15,7 @@ mod trees;
 
 use std::time::{Duration, Instant};
 
-use freefall_system::{Handle, Rect};
+use dardo_system::{Handle, Rect};
 
 pub(crate) use focus::Focus;
 pub use focus::Scope;
@@ -208,7 +208,7 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
-    use freefall_system::testing::FakeElement;
+    use dardo_system::testing::FakeElement;
 
     use super::testing::FakeLooker;
     use super::*;

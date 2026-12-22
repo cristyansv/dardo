@@ -1,4 +1,4 @@
-//! `freefall doctor`: what works on this computer, and what to fix, in plain
+//! `dardo doctor`: what works on this computer, and what to fix, in plain
 //! words. A key is named by its variable and never shown.
 
 mod access;
@@ -7,13 +7,13 @@ mod app;
 use std::future::ready;
 use std::path::Path;
 
-use freefall_http::Http;
-use freefall_kernel::config::Env;
-use freefall_kernel::keyless::{who_listens, who_talks};
-use freefall_kernel::model::StreamTiming;
-use freefall_kernel::redact::{self, redact};
-use freefall_kernel::{Config, Message, Model, Role, Turn};
-use freefall_models::accounts::{self, Report};
+use dardo_http::Http;
+use dardo_kernel::config::Env;
+use dardo_kernel::keyless::{who_listens, who_talks};
+use dardo_kernel::model::StreamTiming;
+use dardo_kernel::redact::{self, redact};
+use dardo_kernel::{Config, Message, Model, Role, Turn};
+use dardo_models::accounts::{self, Report};
 use futures_util::TryStreamExt;
 use tokio::time::Instant;
 
@@ -24,9 +24,9 @@ use crate::given::{keep_to_the_named, name_a_model};
 use crate::{Failure, runtime, tell};
 
 const START: &str = if cfg!(target_os = "macos") {
-    "Freefall.app starts one by itself; by hand: freefall serve"
+    "Dardo.app starts one by itself; by hand: dardo serve"
 } else {
-    "start one with: freefall serve"
+    "start one with: dardo serve"
 };
 
 /// What was found on this computer.
@@ -60,7 +60,7 @@ pub fn run(args: Doctor, env: Env) -> Result<(), Failure> {
         if let Some(spec) = who_talks(&config) {
             config.live_provider = spec;
         }
-        let brains = freefall_server::answering(&home).await;
+        let brains = dardo_server::answering(&home).await;
         look(&config, &http, accounts, brains, args.ping).await
     })?;
     let report = facts.map(|facts| report(&config, app.as_ref(), &facts));
@@ -89,7 +89,7 @@ async fn look(config: &Config, http: &Http, accounts: Report, brains: Vec<u16>, 
     let mut said = None;
     if ping
         && planner.problem.is_none()
-        && let Ok(model) = freefall_models::make(&config.provider, config, http)
+        && let Ok(model) = dardo_models::make(&config.provider, config, http)
     {
         said = Some(ask(&*model).await);
     }
@@ -99,7 +99,7 @@ async fn look(config: &Config, http: &Http, accounts: Report, brains: Vec<u16>, 
         speech: computer.speech().await,
         live: computer.live().await,
         brains,
-        folder: freefall_data::report(&config.data_dir),
+        folder: dardo_data::report(&config.data_dir),
         ping: said,
         programs: accounts.programs,
     }
@@ -127,7 +127,7 @@ async fn ask(model: &dyn Model) -> Result<String, String> {
 
 fn report(config: &Config, app: Option<&App>, facts: &Facts) -> Vec<String> {
     let parts = [
-        vec![format!("freefall {} doctor", env!("CARGO_PKG_VERSION"))],
+        vec![format!("dardo {} doctor", env!("CARGO_PKG_VERSION"))],
         app.map(App::lines).unwrap_or_default(),
         picks(config, facts),
         surroundings(facts),
@@ -183,11 +183,11 @@ fn ping(config: &Config, facts: &Facts) -> Vec<String> {
 /// What is good to know and needs no fix.
 fn notes(config: &Config, app: Option<&App>, facts: &Facts) -> Vec<String> {
     let app = app.and_then(App::model).map(|model| {
-        format!("This is about a brain you start in this terminal. Freefall.app uses {model}, and keys of its own.")
+        format!("This is about a brain you start in this terminal. Dardo.app uses {model}, and keys of its own.")
     });
     let checker = facts.decider.problem.as_ref().map(|problem| {
         let spec = &config.decider;
-        format!("The safety checker {spec} {problem} Until then Freefall uses the offline 'local' checker or asks you.")
+        format!("The safety checker {spec} {problem} Until then Dardo uses the offline 'local' checker or asks you.")
     });
     let notes = app.into_iter().chain(config.notes.iter().cloned()).chain(checker);
     notes.map(|note| format!("Note: {note}")).collect()
@@ -222,10 +222,10 @@ fn to_do(config: &Config, app: Option<&App>, facts: &Facts) -> Vec<String> {
     }
     let next = match app {
         Some(app) if app.is_here() => {
-            "Try a request in Freefall.app: hold the talk shortcut, or click its menu bar icon and type."
+            "Try a request in Dardo.app: hold the talk shortcut, or click its menu bar icon and type."
         }
         _ if !facts.brains.is_empty() => "The brain is running.",
-        _ => "Start the brain with: freefall serve",
+        _ => "Start the brain with: dardo serve",
     };
     vec![format!("All good. {next}")]
 }
@@ -234,10 +234,10 @@ fn to_do(config: &Config, app: Option<&App>, facts: &Facts) -> Vec<String> {
 mod tests {
     use std::time::Duration;
 
-    use freefall_data::Lack;
-    use freefall_http::testing::{Answer, StubServer};
-    use freefall_kernel::ModelError;
-    use freefall_kernel::testing::{Reply, ScriptedModel};
+    use dardo_data::Lack;
+    use dardo_http::testing::{Answer, StubServer};
+    use dardo_kernel::ModelError;
+    use dardo_kernel::testing::{Reply, ScriptedModel};
 
     use super::access::testing::{accounts, config};
     use super::app::testing::app;
@@ -261,7 +261,7 @@ mod tests {
     fn a_computer_where_all_is_well() {
         let words = report(&config(&[]), None, &facts()).join("\n");
         let expected = format!(
-            "freefall {} doctor
+            "dardo {} doctor
 
 What the settings pick:
   Model            openrouter:anthropic/claude-haiku-5.5, key found in $OPENROUTER_API_KEY
@@ -291,8 +291,8 @@ All good. The brain is running.",
             ),
             (
                 r"C:\Users\dana",
-                r"Data folder: C:\Users\dana\.freefall",
-                r"Data folder: ~\.freefall",
+                r"Data folder: C:\Users\dana\.dardo",
+                r"Data folder: ~\.dardo",
             ),
             // Where there is none, a `/` or a `.` is not a name.
             ("/", "/usr/bin/codex", "/usr/bin/codex"),
@@ -348,7 +348,7 @@ To fix (4):
         let end = "
 
 Note: it runs here
-Note: The safety checker openai:gpt-6-luna needs OPENAI_API_KEY, which is not set. Until then Freefall uses the offline \
+Note: The safety checker openai:gpt-6-luna needs OPENAI_API_KEY, which is not set. Until then Dardo uses the offline \
                    'local' checker or asks you.
 
 All good. The brain is running.";
@@ -358,19 +358,16 @@ All good. The brain is running.";
     #[test]
     fn the_app_comes_first_and_has_keys_of_its_own() {
         for (lacks, end) in [
-            (vec![Lack::Screen], "To fix (1):\n  1. Freefall cannot see the screen. "),
-            (
-                vec![],
-                "All good. Try a request in Freefall.app: hold the talk shortcut, ",
-            ),
+            (vec![Lack::Screen], "To fix (1):\n  1. Dardo cannot see the screen. "),
+            (vec![], "All good. Try a request in Dardo.app: hold the talk shortcut, "),
         ] {
             let app = app(|check| check.lacks = lacks.into_iter().collect());
             let report = report(&config(&[]), Some(&app), &facts()).join("\n");
-            let (_, after) = report.split_once(" doctor\n\nFreefall.app's own permissions ").unwrap();
+            let (_, after) = report.split_once(" doctor\n\nDardo.app's own permissions ").unwrap();
             let (_, after) = after
                 .split_once("\n\nNote: This is about a brain you start in this terminal. ")
                 .unwrap();
-            let own = "Freefall.app uses openai:gpt-6-luna, and keys of its own.\n\n";
+            let own = "Dardo.app uses openai:gpt-6-luna, and keys of its own.\n\n";
             assert!(after.starts_with(&format!("{own}{end}")), "{after}");
         }
     }
@@ -387,10 +384,7 @@ All good. The brain is running.";
             (Some(models), "\n\nAll good. The brain is running."),
         ] {
             let server = StubServer::start(answer);
-            let mut config = config(&[
-                ("OPENAI_API_KEY", "x"),
-                ("FREEFALL_LMSTUDIO_BASE_URL", &server.url("/v1")),
-            ]);
+            let mut config = config(&[("OPENAI_API_KEY", "x"), ("DARDO_LMSTUDIO_BASE_URL", &server.url("/v1"))]);
             (config.provider, config.decider) = ("lmstudio:fixture".into(), "local".into());
             let facts = look(&config, &Http::new(), accounts(false, false), vec![1], false).await;
             let report = report(&config, None, &facts).join("\n");
@@ -407,7 +401,7 @@ All good. The brain is running.";
         let report = report(&config(&[]), None, &facts).join("\n");
         assert!(report.contains("\nBrain: not running ("), "{report}");
         assert!(
-            report.ends_with("\nAll good. Start the brain with: freefall serve"),
+            report.ends_with("\nAll good. Start the brain with: dardo serve"),
             "{report}"
         );
     }
@@ -442,7 +436,7 @@ All good. The brain is running.";
     async fn only_who_asks_for_a_ping_pays_for_one() {
         let word = r#"data: {"choices": [{"delta": {"content": "ok"}}]}"#;
         let server = StubServer::start([Answer::ok(format!("{word}\n\ndata: [DONE]\n\n"))]);
-        let mut config = config(&[("FREEFALL_OPENAI_COMPATIBLE_BASE_URL", &server.url("/v1"))]);
+        let mut config = config(&[("DARDO_OPENAI_COMPATIBLE_BASE_URL", &server.url("/v1"))]);
         config.provider = "openai-compatible:m".into();
         let quiet = look(&config, &Http::new(), accounts(false, false), vec![], false).await;
         assert!(quiet.ping.is_none());

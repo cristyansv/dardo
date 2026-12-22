@@ -1,17 +1,18 @@
-//! What another program asks of a session (`freefall mcp`), and the answers.
+//! What another program asks of a session (`dardo mcp`), and the answers.
 
 use std::rc::Rc;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
-use freefall_kernel::decider::{Answer, Judgment, Kind};
-use freefall_kernel::{Observation, Question, egress};
-use freefall_planner::Ended;
-use freefall_protocol::{Label, Mode, Origin};
+use dardo_kernel::decider::{Answer, Judgment, Kind};
+use dardo_kernel::{Observation, Question, egress};
+use dardo_planner::Ended;
+use dardo_protocol::{Label, Mode, Origin};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::Session;
+use super::asked::Cause;
 use super::planning::{How, Wanted};
 use super::refusal::BUSY;
 use super::workplace::Workplace;
@@ -122,7 +123,7 @@ impl Session {
             }
             Call::Act { lines } => {
                 let turn = place.floor.take().ok_or(BUSY)?;
-                let ended = place.act(Rc::new(turn), lines).await;
+                let ended = place.act(Rc::new(turn), Cause::default(), lines).await;
                 let ended = ended.map_err(|refusal| refusal.to_string())?;
                 json!(ended.iter().map(Ended::to_string).collect::<Vec<_>>())
             }

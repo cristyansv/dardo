@@ -3,9 +3,9 @@
 use std::cell::Cell;
 use std::time::Duration;
 
-use freefall_kernel::clock::seconds;
-use freefall_kernel::job::unless;
-use freefall_speech::level;
+use dardo_kernel::clock::seconds;
+use dardo_kernel::job::unless;
+use dardo_speech::level;
 use tokio::sync::Notify;
 use tokio::time::{Instant, sleep_until};
 
@@ -120,7 +120,7 @@ fn within(ended: &Cell<Option<Instant>>, limit: Duration, at: Instant) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use freefall_kernel::job::unless;
+    use dardo_kernel::job::unless;
     use tokio::time::{advance, sleep};
 
     use super::*;

@@ -1,7 +1,7 @@
 //! Shows the real windows over the screen for some seconds, to see how they
 //! move. Nothing is pressed, and it ends by itself.
 //!
-//! `cargo run -p freefall-stage --example live`
+//! `cargo run -p dardo-stage --example live`
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -16,10 +16,10 @@ mod screen {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use freefall_lines::testing::line;
-    use freefall_protocol::Label;
-    use freefall_stage::{Choices, Landing, Overlay, Stage};
-    use freefall_system::{Desk, Mac, OwnWindows};
+    use dardo_lines::testing::line;
+    use dardo_protocol::Label;
+    use dardo_stage::{Choices, Landing, Overlay, Stage};
+    use dardo_system::{Desk, Mac, OwnWindows};
     use objc2::MainThreadMarker;
     use objc2::rc::autoreleasepool;
     use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEventMask};

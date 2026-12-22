@@ -2,9 +2,9 @@
 
 use std::rc::Rc;
 
-use freefall_kernel::decider::{Answer, DecideError, Decider, Judgment, Kind, Observation, Question};
-use freefall_kernel::model::Cause;
-use freefall_kernel::{Message, Model, ModelError, Role, StreamTiming, Turn};
+use dardo_kernel::decider::{Answer, DecideError, Decider, Judgment, Kind, Observation, Question};
+use dardo_kernel::model::Cause;
+use dardo_kernel::{Message, Model, ModelError, Role, StreamTiming, Turn};
 use futures_util::TryStreamExt;
 use futures_util::future::LocalBoxFuture;
 use serde::Serialize;
@@ -128,7 +128,7 @@ impl<'a> From<&'a Question> for Asked<'a> {
 
 #[cfg(test)]
 mod tests {
-    use freefall_kernel::testing::{Reply, ScriptedModel};
+    use dardo_kernel::testing::{Reply, ScriptedModel};
     use serde_json::json;
 
     use super::*;
@@ -268,7 +268,7 @@ mod tests {
         fn stream<'a>(
             &'a self,
             turn: Turn<'a>,
-        ) -> futures_util::stream::LocalBoxStream<'a, Result<freefall_kernel::Delta, ModelError>> {
+        ) -> futures_util::stream::LocalBoxStream<'a, Result<dardo_kernel::Delta, ModelError>> {
             self.max_tokens.borrow_mut().push(turn.max_tokens);
             Box::pin(futures_util::stream::empty())
         }

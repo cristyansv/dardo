@@ -1,5 +1,5 @@
 [package]
-name = "freefall-app"
+name = "dardo-app"
 description = "The Mac app without its windows: what the user chose, a session with the brain, and what there is to see"
 version.workspace = true
 edition.workspace = true
@@ -9,18 +9,18 @@ publish.workspace = true
 
 [features]
 ## A Mac, a brain and a user that a test plays, for the tests of other crates.
-testing = ["dep:tempfile", "freefall-hands/testing", "freefall-system/testing"]
+testing = ["dep:tempfile", "dardo-hands/testing", "dardo-system/testing"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
-freefall-data.workspace = true
-freefall-eyes.workspace = true
-freefall-hands.workspace = true
-freefall-kernel.workspace = true
-freefall-lines.workspace = true
-freefall-protocol.workspace = true
-freefall-stage.workspace = true
-freefall-system.workspace = true
-freefall-voice.workspace = true
+dardo-data.workspace = true
+dardo-eyes.workspace = true
+dardo-hands.workspace = true
+dardo-kernel.workspace = true
+dardo-lines.workspace = true
+dardo-protocol.workspace = true
+dardo-stage.workspace = true
+dardo-system.workspace = true
+dardo-voice.workspace = true
 base64.workspace = true
 futures-util.workspace = true
 serde.workspace = true
@@ -30,9 +30,9 @@ tokio.workspace = true
 toml.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-freefall-hands = { workspace = true, features = ["testing"] }
-freefall-lines = { workspace = true, features = ["testing"] }
-freefall-stage = { workspace = true, features = ["testing"] }
-freefall-system = { workspace = true, features = ["testing"] }
+dardo-hands = { workspace = true, features = ["testing"] }
+dardo-lines = { workspace = true, features = ["testing"] }
+dardo-stage = { workspace = true, features = ["testing"] }
+dardo-system = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "test-util"] }

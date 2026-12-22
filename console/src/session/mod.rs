@@ -14,11 +14,11 @@ use std::collections::VecDeque;
 use std::mem;
 use std::time::{Duration, Instant};
 
-use freefall_picture::Picture;
-use freefall_protocol::brain::{
+use dardo_picture::Picture;
+use dardo_protocol::brain::{
     CommandResult, CommandResults, ConfirmReply, InputNack, InputTextAppend, Platform, SessionCreate,
 };
-use freefall_protocol::{BrainEvent, CAPABILITIES, ConfirmRequest, Label, Mode, NackScope, WireCommand, ev};
+use dardo_protocol::{BrainEvent, CAPABILITIES, ConfirmRequest, Label, Mode, NackScope, WireCommand, ev};
 
 use self::shown::Shown;
 use crate::backend::Backends;

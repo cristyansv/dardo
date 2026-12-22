@@ -1,6 +1,6 @@
-//! Freefall for Windows.
+//! Dardo for Windows.
 //!
-//! What a session is comes from `freefall-console`, and the brain is part
+//! What a session is comes from `dardo-console`, and the brain is part
 //! of the program. This crate adds what only Windows has:
 //!
 //! - its screen, with Windows.Graphics.Capture. The whole of a display (the
@@ -29,15 +29,15 @@ pub mod winlist;
 #[cfg(windows)]
 pub mod win;
 
-use freefall_console::args::Args;
-use freefall_console::runner::{Opened, System};
-use freefall_protocol::brain::Platform;
+use dardo_console::args::Args;
+use dardo_console::runner::{Opened, System};
+use dardo_protocol::brain::Platform;
 
 pub const WINDOWS: System = System {
-    name: "freefall-windows",
+    name: "dardo-windows",
     platform: Platform::Windows,
-    how_to_stop: "Windows draws a yellow border around what Freefall looks at. Press Esc twice to stop it. While a \
-                  window that runs as administrator has the focus Freefall cannot see that: click another window \
+    how_to_stop: "Windows draws a yellow border around what Dardo looks at. Press Esc twice to stop it. While a \
+                  window that runs as administrator has the focus Dardo cannot see that: click another window \
                   first, or close this one.",
     open,
 };

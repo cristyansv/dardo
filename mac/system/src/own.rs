@@ -1,4 +1,4 @@
-//! Which of Freefall's own windows hold what the agent drew: a screenshot may
+//! Which of Dardo's own windows hold what the agent drew: a screenshot may
 //! show those, and none of the others.
 
 use std::collections::BTreeSet;

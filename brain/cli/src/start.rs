@@ -3,8 +3,8 @@
 use std::io;
 use std::rc::Rc;
 
-use freefall_kernel::{Config, Recognizer, SpeechError, redact};
-use freefall_server::{Brain, Services};
+use dardo_kernel::{Config, Recognizer, SpeechError, redact};
+use dardo_server::{Brain, Services};
 use tokio::task::spawn_local;
 
 use crate::adapters::Adapters;

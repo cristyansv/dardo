@@ -5,10 +5,10 @@ use std::io;
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_kernel::connection::{Connection, Message};
-use freefall_kernel::testing::{Reply, ScriptedModel};
-use freefall_kernel::{Config, Job};
-use freefall_protocol::media::{self, MediaKind};
+use dardo_kernel::connection::{Connection, Message};
+use dardo_kernel::testing::{Reply, ScriptedModel};
+use dardo_kernel::{Config, Job};
+use dardo_protocol::media::{self, MediaKind};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -248,7 +248,7 @@ async fn other_programs_reach_the_session_of_the_app() {
     let brain = Served::start(["done \"it is open\"\n"]).await;
     assert_eq!(brain.ask(json!({"op": "observe"})).await, Ok(None));
     let mut app = brain.app().await;
-    let another = brain.home.path().join(".freefall/control-9.sock");
+    let another = brain.home.path().join(".dardo/control-9.sock");
     std::fs::write(another, "").unwrap();
     assert_eq!(
         answering(brain.home.path()).await,

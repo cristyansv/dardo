@@ -18,8 +18,8 @@ if [ "$(uname -s)" != "Linux" ]; then
 fi
 
 # Re-run inside a private D-Bus session so nothing reaches the user's bus.
-if [ -z "${FREEFALL_E2E_INNER:-}" ]; then
-  exec env FREEFALL_E2E_INNER=1 dbus-run-session -- "$0" "$@"
+if [ -z "${DARDO_E2E_INNER:-}" ]; then
+  exec env DARDO_E2E_INNER=1 dbus-run-session -- "$0" "$@"
 fi
 
 mkdir -p "$ROOT/target"
@@ -82,12 +82,12 @@ start_fixture() { # status name color x y
   exit 1
 }
 
-start_fixture "$SCRATCH/target.json" freefall-fixture '#2050c0' 100 100
-start_fixture "$SCRATCH/other.json" freefall-other '#e02020' 300 200
+start_fixture "$SCRATCH/target.json" dardo-fixture '#2050c0' 100 100
+start_fixture "$SCRATCH/other.json" dardo-other '#e02020' 300 200
 sleep 0.5
 
-export FREEFALL_LINUX_E2E=1
-export FREEFALL_FIXTURE_STATUS="$SCRATCH/target.json"
-export FREEFALL_OTHER_STATUS="$SCRATCH/other.json"
-cargo test --locked --manifest-path "$ROOT/Cargo.toml" -p freefall-linux --test xvfb_e2e -- \
+export DARDO_LINUX_E2E=1
+export DARDO_FIXTURE_STATUS="$SCRATCH/target.json"
+export DARDO_OTHER_STATUS="$SCRATCH/other.json"
+cargo test --locked --manifest-path "$ROOT/Cargo.toml" -p dardo-linux --test xvfb_e2e -- \
   --nocapture --test-threads 1

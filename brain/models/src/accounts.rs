@@ -1,4 +1,4 @@
-//! Whose plan can be used here: what `freefall doctor` says about the agent
+//! Whose plan can be used here: what `dardo doctor` says about the agent
 //! programs the user signed in to.
 //!
 //! Each program is asked through its own status command. What it prints can
@@ -7,7 +7,7 @@
 use std::process::Output;
 use std::time::Duration;
 
-use freefall_kernel::Config;
+use dardo_kernel::Config;
 use futures_util::future::join;
 use serde_json::Value;
 
@@ -174,8 +174,8 @@ mod tests {
         let env = env(&[
             ("HOME", home.path().to_str().unwrap()),
             ("PATH", ""),
-            ("FREEFALL_CODEX_BIN", &path("codex")),
-            ("FREEFALL_CLAUDE_BIN", &path("claude")),
+            ("DARDO_CODEX_BIN", &path("codex")),
+            ("DARDO_CLAUDE_BIN", &path("claude")),
             ("ANTHROPIC_API_KEY", "sk-ant-test-not-real"),
         ]);
         (
@@ -231,11 +231,7 @@ mod tests {
                 "(not a ChatGPT plan)",
                 "",
             ),
-            (
-                None,
-                "Codex CLI not found",
-                "Freefall could not find a trusted Codex CLI.",
-            ),
+            (None, "Codex CLI not found", "Dardo could not find a trusted Codex CLI."),
         ] {
             let programs: Vec<_> = codex.map(|body| ("codex", body)).into_iter().collect();
             let (_home, config) = home(&programs);
@@ -253,7 +249,7 @@ mod tests {
             (
                 None,
                 "Claude Code not found",
-                "Freefall could not find a trusted Claude Code CLI.",
+                "Dardo could not find a trusted Claude Code CLI.",
             ),
         ] {
             let programs: Vec<_> = claude.map(|body| ("claude", body)).into_iter().collect();

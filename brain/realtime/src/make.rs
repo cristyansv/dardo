@@ -2,10 +2,10 @@
 
 use std::rc::Rc;
 
-use freefall_http::Http;
-use freefall_kernel::config::split_spec;
-use freefall_kernel::{Config, egress};
-use freefall_text::text::quoted;
+use dardo_http::Http;
+use dardo_kernel::config::split_spec;
+use dardo_kernel::{Config, egress};
+use dardo_text::text::quoted;
 
 use crate::check::can_check;
 use crate::link::{Dial, Link};
@@ -75,7 +75,7 @@ static VENDORS: [Vendor; 4] = [
 ];
 
 const NO_GEMINI_KEY: &str = "no Gemini API key (set GEMINI_API_KEY)";
-/// Live as well, but it only gets words: `freefall-live` talks to it.
+/// Live as well, but it only gets words: `dardo-live` talks to it.
 const CLAUDE_CODE: &str = "claude-code";
 
 /// Who steps in for a model that is out of quota or not served. Never another
@@ -186,7 +186,7 @@ fn dial(http: &Http, url: String, key: (&'static str, String)) -> Dial {
 
 #[cfg(test)]
 mod tests {
-    use freefall_live::testing::World;
+    use dardo_live::testing::World;
 
     use super::*;
     use crate::testing::parts;

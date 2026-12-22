@@ -1,6 +1,6 @@
 //! What the user wants, from the windows of the app.
 
-use freefall_voice::Permission;
+use dardo_voice::Permission;
 
 use crate::settings::Settings;
 

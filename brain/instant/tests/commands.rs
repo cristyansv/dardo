@@ -1,9 +1,9 @@
 //! What the user can say, and what comes of it.
 
-use freefall_instant::{InstantError, Intent, Last, Situation, did_not_run, pixel_at, recognize};
-use freefall_kernel::{Frame, Platform};
-use freefall_lines::testing::line as command;
-use freefall_protocol::brain::{FrameMeta, Point};
+use dardo_instant::{Dictation, InstantError, Intent, Last, Situation, did_not_run, pixel_at, recognize};
+use dardo_kernel::{Frame, Platform};
+use dardo_lines::testing::line as command;
+use dardo_protocol::brain::{FrameMeta, Point};
 
 const MAC: Situation = Situation {
     platform: Platform::Macos,
@@ -25,7 +25,8 @@ fn frame(width: u32, height: u32) -> Frame {
 /// The line on a frame of 1280 x 800, with nobody pointing.
 fn line_in(situation: Situation, text: &str) -> Option<String> {
     let intent = recognize(text, &situation)?;
-    Some(intent.line(&frame(1280, 800), None).unwrap_or_else(|e| e.to_string()))
+    let lines = intent.lines(&frame(1280, 800), None);
+    Some(lines.map_or_else(|e| e.to_string(), |lines| lines.join("\n")))
 }
 
 fn line(text: &str) -> Option<String> {
@@ -34,7 +35,7 @@ fn line(text: &str) -> Option<String> {
 
 fn assert_lines(situation: Situation, table: &[(&str, &str)]) {
     for (text, expected) in table {
-        assert_eq!(line_in(situation, text).as_deref(), Some(*expected), "{text:?}");
+        assert_eq!(line_in(situation.clone(), text).as_deref(), Some(*expected), "{text:?}");
     }
 }
 
@@ -49,19 +50,20 @@ fn scrolls_at_the_centre_of_the_frame() {
     assert_lines(
         MAC,
         &[
-            ("scroll down", "scroll 640 400 0 360"),
+            ("scroll down", "scroll 640 400 down"),
+            ("scroll down 3 times", "scroll 640 400 down 3"),
             ("Scroll up 5", "scroll 640 400 0 -600"),
             ("scroll down by 2 notches", "scroll 640 400 0 240"),
-            ("scroll down a bit", "scroll 640 400 0 120"),
-            ("scroll up a lot", "scroll 640 400 0 -960"),
-            // A page is 85% of the frame, so that some of the last one stays.
-            ("Scroll down a full page", "scroll 640 400 0 680"),
-            ("scroll up one whole screen", "scroll 640 400 0 -680"),
-            ("go down 2 pages", "scroll 640 400 0 1360"),
-            ("scroll down three pages", "scroll 640 400 0 2040"),
-            ("scroll up half a page", "scroll 640 400 0 -340"),
-            ("page down", "scroll 640 400 0 680"),
-            ("Page up.", "scroll 640 400 0 -680"),
+            ("scroll down a bit", "scroll 640 400 down 0.33"),
+            ("scroll up a lot", "scroll 640 400 up 3"),
+            // The app sees how much a page is there.
+            ("Scroll down a full page", "scroll 640 400 down"),
+            ("scroll up one whole screen", "scroll 640 400 up"),
+            ("go down 2 pages", "scroll 640 400 down 2"),
+            ("scroll down three pages", "scroll 640 400 down 3"),
+            ("scroll up half a page", "scroll 640 400 up 0.5"),
+            ("page down", "scroll 640 400 down"),
+            ("Page up.", "scroll 640 400 up"),
         ],
     );
     assert_for_the_model(
@@ -78,36 +80,38 @@ fn scrolls_at_the_centre_of_the_frame() {
 }
 
 #[test]
-fn a_very_small_frame_still_scrolls_by_a_notch() {
-    let half_a_page = recognize("scroll up half a page", &MAC).unwrap();
-    assert_eq!(half_a_page.line(&frame(9, 9), None).unwrap(), "scroll 4 4 0 -120");
-}
-
-#[test]
 fn again_means_the_scroll_of_the_last_seconds() {
-    let after = |ago, dy| Situation {
-        last: Last::of(&command(&format!("scroll 0 0 0 {dy}")), MAC.now - ago),
+    let after = |ago, far: &str| Situation {
+        last: Last::of(&command(&format!("scroll 0 0 {far}")), MAC.now - ago),
         ..MAC
     };
     assert_lines(
-        after(14.9, 360),
+        after(14.9, "0 360"),
         &[
             ("again", "scroll 640 400 0 360"),
             ("keep scrolling", "scroll 640 400 0 360"),
             ("another one", "scroll 640 400 0 360"),
-            ("a little more", "scroll 640 400 0 180"),
+            ("a little more", "scroll 640 400 down 0.33"),
+            ("another page", "scroll 640 400 down"),
         ],
     );
-    assert_lines(after(1.0, -680), &[("Another page, please", "scroll 640 400 0 -680")]);
-    // Never by less than a line.
-    assert_lines(after(1.0, -40), &[("a bit more", "scroll 640 400 0 -40")]);
+    assert_lines(
+        after(1.0, "up 2"),
+        &[
+            ("again", "scroll 640 400 up 2"),
+            ("Another page, please", "scroll 640 400 up"),
+            ("a bit more", "scroll 640 400 up 0.33"),
+        ],
+    );
+    // To the side there are no pages.
+    assert_lines(after(1.0, "-200 0"), &[("a bit more", "scroll 640 400 -200 0")]);
 
-    let too_late = after(15.1, -680);
-    assert_for_the_model(too_late, &["again", "a little more", "another one"]);
-    assert_for_the_model(after(1.0, 0), &["again"]);
+    let too_late = || after(15.1, "up");
+    assert_for_the_model(too_late(), &["again", "a little more", "another one"]);
+    assert_for_the_model(after(1.0, "0 0"), &["again"]);
     // It still names what to scroll by.
-    assert_lines(too_late, &[("another page", "scroll 640 400 0 680")]);
-    assert_lines(MAC, &[("one more page", "scroll 640 400 0 680")]);
+    assert_lines(too_late(), &[("another page", "scroll 640 400 down")]);
+    assert_lines(MAC, &[("one more page", "scroll 640 400 down")]);
     assert_for_the_model(
         MAC,
         &[
@@ -157,58 +161,23 @@ fn presses_keys() {
 fn clicks_only_where_the_user_points() {
     let pointed = |text| {
         let intent = recognize(text, &MAC).unwrap();
-        intent.line(&frame(640, 400), Some((10, 20))).unwrap()
+        intent.lines(&frame(640, 400), Some((10, 20))).unwrap()
     };
     for (text, line) in [
         ("click", "click 10 20"),
         ("double click", "double 10 20"),
         ("right-click here", "click 10 20 right"),
         ("right \t\u{a0} click", "click 10 20 right"),
-        ("scroll up", "scroll 10 20 0 -360"),
+        ("scroll up", "scroll 10 20 up"),
     ] {
-        assert_eq!(pointed(text), line, "{text:?}");
+        assert_eq!(pointed(text), [line], "{text:?}");
     }
     for pointer in [None, Some((640, 20)), Some((10, -1))] {
-        let refused = Intent::Click.line(&frame(640, 400), pointer).unwrap_err();
+        let refused = Intent::Click.lines(&frame(640, 400), pointer).unwrap_err();
         assert_eq!(refused, InstantError::NoPointer);
         assert!(refused.to_string().starts_with("Point at what to click"));
     }
     assert_for_the_model(MAC, &["click the Send button", "left click", "double"]);
-}
-
-#[test]
-fn types_what_does_not_read_like_a_task() {
-    assert_lines(
-        MAC,
-        &[
-            ("type hello world", "type \"hello world\""),
-            ("type\thello", "type \"hello\""),
-            ("type \"see you at 5, ok\"", "type \"see you at 5, ok\""),
-            ("type \"hello  there\" please", "type \"hello  there\""),
-        ],
-    );
-    assert_for_the_model(
-        MAC,
-        &[
-            "type a reply to Anna",
-            "type thanks, see you then",
-            "type",
-            "type \"\"",
-            "type a\u{7}b",
-        ],
-    );
-    // As it was written: neither letters nor accents are changed.
-    for text in ["Ω", "R = 4.7 kΩ", "atra\u{301}s"] {
-        let typed = Some(Intent::Type(text.into()));
-        assert_eq!(recognize(&format!("type {text}"), &MAC), typed);
-        assert_eq!(recognize(&format!("type \"{text}\""), &MAC), typed);
-    }
-    let longest = "x".repeat(2000);
-    assert_eq!(
-        recognize(&format!("type {longest}"), &MAC),
-        Some(Intent::Type(longest.clone()))
-    );
-    assert_eq!(recognize(&format!("type {longest}x"), &MAC), None);
 }
 
 #[test]
@@ -327,7 +296,7 @@ fn the_shortcuts_of_a_browser_in_two_languages() {
     for (text, mac, other) in table {
         assert_lines(MAC, &[(text, &format!("press {mac}"))]);
         assert_lines(WINDOWS, &[(text, &format!("press {other}"))]);
-        assert_lines(linux, &[(text, &format!("press {other}"))]);
+        assert_lines(linux.clone(), &[(text, &format!("press {other}"))]);
     }
     assert_for_the_model(
         MAC,
@@ -364,7 +333,7 @@ fn elsewhere_the_model_decides_about_them() {
     ] {
         let there = Situation { app, ..MAC };
         assert_for_the_model(
-            there,
+            there.clone(),
             &[
                 "Open the find bar.",
                 "go back",
@@ -395,12 +364,12 @@ fn takes_requests_as_people_make_them() {
     assert_lines(
         MAC,
         &[
-            ("  please scroll down. ", "scroll 640 400 0 360"),
-            ("Hey Freefall, could you scroll down please!", "scroll 640 400 0 360"),
-            ("freefall,scroll down", "scroll 640 400 0 360"),
-            ("SCROLL DOWN, PLEASE", "scroll 640 400 0 360"),
-            ("Please, scroll down", "scroll 640 400 0 360"),
-            ("Hey,\u{a0} freefall, scroll down", "scroll 640 400 0 360"),
+            ("  please scroll down. ", "scroll 640 400 down"),
+            ("Hey Dardo, could you scroll down please!", "scroll 640 400 down"),
+            ("dardo,scroll down", "scroll 640 400 down"),
+            ("SCROLL DOWN, PLEASE", "scroll 640 400 down"),
+            ("Please, scroll down", "scroll 640 400 down"),
+            ("Hey,\u{a0} dardo, scroll down", "scroll 640 400 down"),
         ],
     );
     assert_for_the_model(
@@ -409,7 +378,7 @@ fn takes_requests_as_people_make_them() {
             "",
             "   ",
             "please",
-            "freefall,",
+            "dardo,",
             "scroll down,,please!",
             "scroll\ndown",
             "find the cheapest flight",
@@ -417,7 +386,6 @@ fn takes_requests_as_people_make_them() {
     );
 }
 
-/// Pasted columns hold long runs of spaces.
 #[test]
 fn for_the_music_and_stop_the_music_are_the_same_words_in_spanish() {
     let orders = ["Para la música.", "¿Me paras la canción?", "Para el vídeo"];
@@ -426,6 +394,7 @@ fn for_the_music_and_stop_the_music_are_the_same_words_in_spanish() {
     assert_for_the_model(overheard, &orders);
 }
 
+/// Pasted columns hold long runs of spaces.
 #[test]
 fn spaces_between_words_do_not_matter() {
     for gap in [" \t\u{a0}", &" ".repeat(600)] {
@@ -444,7 +413,10 @@ fn spaces_between_words_do_not_matter() {
             ),
             (
                 format!("type \"hello  there\"{gap}please"),
-                Intent::Type("hello  there".into()),
+                Intent::Type(Dictation {
+                    text: "hello  there".into(),
+                    is_sent: false,
+                }),
             ),
         ] {
             assert_eq!(recognize(&text, &MAC), Some(intent), "{text:?}");

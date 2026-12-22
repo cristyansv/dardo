@@ -3,9 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use freefall_http::testing::{Answer, StubServer};
-use freefall_kernel::config::Env;
-use freefall_kernel::{Delta, Frame, Message, Model, ModelError, Role, StreamTiming, Turn};
+use dardo_http::testing::{Answer, StubServer};
+use dardo_kernel::config::Env;
+use dardo_kernel::{Delta, Frame, Message, Model, ModelError, Role, StreamTiming, Turn};
 use futures_util::TryStreamExt;
 use serde_json::Value;
 
@@ -139,8 +139,8 @@ impl Stub {
         env(&[
             ("HOME", self.0.path().to_str().unwrap()),
             ("PATH", ""),
-            ("FREEFALL_CLAUDE_BIN", &bin("claude")),
-            ("FREEFALL_CODEX_BIN", &bin("codex")),
+            ("DARDO_CLAUDE_BIN", &bin("claude")),
+            ("DARDO_CODEX_BIN", &bin("codex")),
             ("ANTHROPIC_API_KEY", "sk-ant-test-not-real"),
         ])
     }

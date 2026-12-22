@@ -3,10 +3,10 @@
 use std::rc::Rc;
 
 use async_stream::try_stream;
-use freefall_http::image::DataUrl;
-use freefall_http::{Http, error_text};
-use freefall_kernel::{Delta, Frame, Model, ModelError, Role, Turn};
-use freefall_text::text::prefix;
+use dardo_http::image::DataUrl;
+use dardo_http::{Http, error_text};
+use dardo_kernel::{Delta, Frame, Model, ModelError, Role, Turn};
+use dardo_text::text::prefix;
 use futures_util::stream::LocalBoxStream;
 use serde::Serialize;
 use serde_json::Value;
@@ -131,8 +131,8 @@ impl<'a> Item<'a> {
 mod tests {
     use super::*;
     use crate::testing::{events, frame, reply_to, sent};
-    use freefall_http::testing::{Answer, StubServer};
-    use freefall_kernel::StreamTiming;
+    use dardo_http::testing::{Answer, StubServer};
+    use dardo_kernel::StreamTiming;
     use serde_json::json;
 
     fn at(server: &StubServer) -> OpenAiResponses {

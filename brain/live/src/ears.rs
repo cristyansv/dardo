@@ -9,9 +9,9 @@ use std::mem::take;
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_kernel::speech::Samples;
-use freefall_kernel::{Job, Recognizer, SpeechError};
-use freefall_speech::{Pause, PauseWatch, Vad, Voice, clean_transcript, heard_speech};
+use dardo_kernel::speech::Samples;
+use dardo_kernel::{Job, Recognizer, SpeechError};
+use dardo_speech::{Pause, PauseWatch, Vad, Voice, clean_transcript, heard_speech};
 
 /// Of the microphone, in samples per second.
 pub const RATE: u32 = 24_000;
@@ -30,7 +30,7 @@ pub enum Heard {
 pub struct Ears {
     speech: Rc<dyn Recognizer>,
     vad: Vad,
-    /// While somebody talks.
+    /// While somebody talks, unless nobody has to hear it.
     watch: Option<PauseWatch>,
     /// They paused, and what they said until then is or was transcribed.
     paused: bool,
@@ -61,9 +61,12 @@ impl Ears {
                 let mut watch = self.vad.pause_watch();
                 watch.feed(self.vad.utterance());
                 self.watch = Some(watch);
+                self.paused = false;
             }
             Some(Voice::Ended(all)) => {
-                self.watch = None;
+                if self.watch.take().is_none() {
+                    return;
+                }
                 if !take(&mut self.paused) {
                     self.transcribe(all);
                 }
@@ -86,7 +89,13 @@ impl Ears {
     pub fn finish(&mut self) {
         self.vad.end();
         self.watch = None;
-        self.paused = false;
+    }
+
+    /// What was said until now is for nobody, and neither is the rest of a
+    /// sentence that goes on: "delete it" is not what "do not delete it" means.
+    pub fn forget(&mut self) {
+        self.coming.clear();
+        self.watch = None;
     }
 
     /// What was transcribed is not all of it. Nobody has to know when it was
@@ -131,7 +140,7 @@ impl Ears {
 mod tests {
     use super::*;
     use crate::testing::{quiet, speech};
-    use freefall_kernel::testing::ScriptedRecognizer;
+    use dardo_kernel::testing::ScriptedRecognizer;
     use futures_util::FutureExt;
     use tokio::task::LocalSet;
     use tokio::time::sleep;

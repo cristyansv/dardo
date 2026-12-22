@@ -2,7 +2,7 @@
 //! sees them. [`Painted`] is the only way to read any: nothing that encodes,
 //! compares or hands on a picture can get at what is hidden in it.
 
-use freefall_system::{Mapping, Rect};
+use dardo_system::{Mapping, Rect};
 
 /// Black around a password field, for one that is not quite where
 /// accessibility says it is.
@@ -188,6 +188,9 @@ impl<'a> Painted<'a> {
 
 #[cfg(test)]
 pub(crate) mod testing {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
     use super::*;
 
     /// A picture that a test paints itself, with room between its rows as the
@@ -198,6 +201,8 @@ pub(crate) mod testing {
         pub height: usize,
         light: Vec<u8>,
         colours: Vec<u8>,
+        /// How often somebody read it.
+        pub reads: Rc<Cell<usize>>,
     }
 
     impl Drawing {
@@ -213,6 +218,7 @@ pub(crate) mod testing {
                 height,
                 light: vec![255; stride * height],
                 colours: [Drawing::BLUE, Drawing::RED].repeat(pairs),
+                reads: Rc::default(),
             };
             for y in 0..height {
                 for x in 0..width {

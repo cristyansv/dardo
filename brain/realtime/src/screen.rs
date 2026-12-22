@@ -4,10 +4,10 @@
 use std::convert::Infallible;
 use std::rc::Rc;
 
-use freefall_kernel::Frame;
-use freefall_kernel::job::off_thread;
-use freefall_live::{Eyes, VISIBLY};
-use freefall_picture::{Area, Gray, Picture};
+use dardo_kernel::Frame;
+use dardo_kernel::job::off_thread;
+use dardo_live::{Eyes, VISIBLY};
+use dardo_picture::{Area, Gray, Picture};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -167,10 +167,10 @@ fn about(area: Area, width: usize, height: usize) -> String {
 mod tests {
     use std::time::Duration;
 
-    use freefall_kernel::Frame;
-    use freefall_kernel::job::unless;
-    use freefall_live::testing::{World, screen, view};
-    use freefall_picture::{Gray, Picture};
+    use dardo_kernel::Frame;
+    use dardo_kernel::job::unless;
+    use dardo_live::testing::{World, screen, view};
+    use dardo_picture::{Gray, Picture};
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
     use tokio::time::{Instant, sleep, timeout};
 

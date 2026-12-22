@@ -2,9 +2,9 @@
 
 use std::fmt;
 
-use freefall_kernel::model::{Cause, ModelError};
-use freefall_kernel::redact::redact_provider_text;
-use freefall_kernel::speech::SpeechError;
+use dardo_kernel::model::{Cause, ModelError};
+use dardo_kernel::redact::redact_provider_text;
+use dardo_kernel::speech::SpeechError;
 use serde_json::Value;
 
 /// A provider's error body is shown up to here.

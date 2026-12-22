@@ -7,7 +7,7 @@
 
 use std::rc::Rc;
 
-use freefall_kernel::{Job, Recognizer, SpeechError};
+use dardo_kernel::{Job, Recognizer, SpeechError};
 
 use crate::pause::{Pause, PauseWatch};
 
@@ -60,9 +60,9 @@ mod tests {
     use std::future::pending;
     use std::time::Duration;
 
-    use freefall_kernel::SpeechError;
-    use freefall_kernel::speech::Samples;
-    use freefall_kernel::testing::ScriptedRecognizer;
+    use dardo_kernel::SpeechError;
+    use dardo_kernel::speech::Samples;
+    use dardo_kernel::testing::ScriptedRecognizer;
     use futures_util::future::LocalBoxFuture;
     use tokio::task::LocalSet;
     use tokio::time::sleep;

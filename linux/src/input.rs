@@ -6,10 +6,10 @@
 //! posts system input through XTest (X11) or the RemoteDesktop portal
 //! (Wayland); both use the operations below.
 
-use freefall_console::backend::Input;
-use freefall_console::plan::{Button, PlannedEvent};
-use freefall_console::privacy::TargetBinding;
-use freefall_protocol::Mode;
+use dardo_console::backend::Input;
+use dardo_console::plan::{Button, PlannedEvent};
+use dardo_console::privacy::TargetBinding;
+use dardo_protocol::Mode;
 
 use crate::keysyms;
 
@@ -90,8 +90,8 @@ impl Input for ElementsOnly {
 
 #[cfg(test)]
 mod tests {
-    use freefall_console::plan::{Mapping, plan};
-    use freefall_lines::testing::line;
+    use dardo_console::plan::{Mapping, plan};
+    use dardo_lines::testing::line;
 
     use super::*;
 
@@ -106,7 +106,7 @@ mod tests {
         // In pixels of the picture, down and right; 120 are one click.
         assert_eq!(scroll("scroll 64 48 0 360"), [click(5, 3)]);
         assert_eq!(scroll("scroll 64 48 80 -120"), [click(4, 1), click(7, 1)]);
-        assert_eq!(scroll("scroll 64 48 0 3"), [click(5, 1)]);
+        assert_eq!(scroll("scroll 64 48 0 31"), [click(5, 1)]);
         assert_eq!(scroll("scroll 64 48 -80000 0"), [click(6, 100)]);
     }
 

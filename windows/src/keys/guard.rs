@@ -1,7 +1,7 @@
 //! When Drive mode may post at all: while the user holds no modifier and, with one
 //! app chosen, only on that app's window.
 
-use freefall_console::plan::{Held, PlannedEvent};
+use dardo_console::plan::{Held, PlannedEvent};
 
 use super::{Vk, virtual_key};
 
@@ -18,7 +18,7 @@ pub const MODIFIER_VKS: [u16; 8] = [0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x
 /// ([`held_vks`]) and are left out.
 pub fn modifier_guard(is_down: &dyn Fn(u16) -> bool, agent_holds: &[u16]) -> Result<(), String> {
     if MODIFIER_VKS.iter().any(|vk| !agent_holds.contains(vk) && is_down(*vk)) {
-        return Err("bad_command: release Shift, Ctrl, Alt and Win before Freefall types".into());
+        return Err("bad_command: release Shift, Ctrl, Alt and Win before Dardo types".into());
     }
     Ok(())
 }
@@ -69,7 +69,7 @@ pub fn require_on_target(
 
 #[cfg(test)]
 mod tests {
-    use freefall_console::plan::Button;
+    use dardo_console::plan::Button;
 
     use super::*;
 

@@ -1,9 +1,9 @@
 //! How a task ended: for the user, for the task list and for the tasks after it.
 
-use freefall_kernel::redact::redact;
-use freefall_kernel::{Platform, egress};
-use freefall_planner::Outcome;
-use freefall_text::text::{len, prefix, squash};
+use dardo_kernel::redact::redact;
+use dardo_kernel::{Platform, egress};
+use dardo_planner::Outcome;
+use dardo_text::text::{len, prefix, squash};
 
 use super::Planning;
 use crate::session::board::Ending;

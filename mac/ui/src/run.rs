@@ -5,8 +5,8 @@ use std::ptr::{self, NonNull};
 use std::rc::Rc;
 
 use block2::RcBlock;
-use freefall_app::{View, Wish};
-use freefall_system::spawn_on_main;
+use dardo_app::{View, Wish};
+use dardo_system::spawn_on_main;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};

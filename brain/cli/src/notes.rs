@@ -1,9 +1,9 @@
-//! `freefall notes`: what the user wants the model to know in one app only.
+//! `dardo notes`: what the user wants the model to know in one app only.
 
 use std::process::Command;
 
-use freefall_data::{Notes as Store, NotesError, same_app};
-use freefall_kernel::config::Env;
+use dardo_data::{Notes as Store, NotesError, same_app};
+use dardo_kernel::config::Env;
 
 use crate::args::{Change, Notes};
 use crate::{Failure, tell};
@@ -28,7 +28,7 @@ fn lines(notes: &Store, change: Change, sent: bool, running: fn() -> String) -> 
             let other_name = shown_as(&kept.app, &running()).map(|shown| {
                 format!(
                     "note: macOS shows this app as \"{shown}\" here, and notes are matched by that name, so these will \
-                     not be used. Add them under it: freefall notes add \"{shown}\" \"...\""
+                     not be used. Add them under it: dardo notes add \"{shown}\" \"...\""
                 )
             });
             [count].into_iter().chain(other_name).collect()
@@ -51,7 +51,7 @@ fn list(notes: &Store, sent: bool) -> Result<Vec<String>, NotesError> {
         lines.extend(its_notes.iter().map(|note| format!("  - {note}")));
     }
     if lines.is_empty() {
-        lines.push("no app notes yet: freefall notes add <App> \"<note>\"".into());
+        lines.push("no app notes yet: dardo notes add <App> \"<note>\"".into());
     }
     lines.push(format!(
         "(up to {} apps, {} notes each, {} characters per note; stored in {})",
@@ -125,7 +125,7 @@ mod tests {
             "(up to 10 apps, 5 notes each, 200 characters per note; stored in {})",
             home.path().join("app-notes.json").display()
         );
-        let none = format!("no app notes yet: freefall notes add <App> \"<note>\"\n{limits}");
+        let none = format!("no app notes yet: dardo notes add <App> \"<note>\"\n{limits}");
         assert_eq!(told(&[]), Ok(none));
         assert_eq!(told(&["add", "Mail", SIGN]), Ok("Mail: 1 of 5 notes".into()));
         // The name it is kept under, not the one that was typed.
@@ -196,7 +196,7 @@ mod tests {
             [
                 "Mail: 1 of 5 notes",
                 "note: macOS shows this app as \"Courrier\" here, and notes are matched by that name, so these will not \
-                 be used. Add them under it: freefall notes add \"Courrier\" \"...\"",
+                 be used. Add them under it: dardo notes add \"Courrier\" \"...\"",
             ]
         );
     }

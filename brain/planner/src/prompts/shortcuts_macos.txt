@@ -1,2 +1,3 @@
 - Use app menus by keyboard, never by clicking the menu bar (in drive mode that click is refused): press the item's shortcut (cmd+o, cmd+s, cmd+,), or press cmd+shift+/ to search the Help menu, type the item name, then press down and return.
 - Sound, music and brightness: press volumeup (it also ends mute; volumeup+volumeup is two steps), volumedown, mute, playpause, nexttrack, previoustrack, brightnessup or brightnessdown. They work from any app.
+- When the user wants a screenshot, press cmd+shift+3: that saves it for them and shows it. The pictures that you get are not it.

@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use freefall_kernel::config::{ConfigError, Env};
-use freefall_kernel::decider::{Answer, DecideError, Decider, Judgment, Kind, Observation, Question};
+use dardo_kernel::config::{ConfigError, Env};
+use dardo_kernel::decider::{Answer, DecideError, Decider, Judgment, Kind, Observation, Question};
 use futures_util::future::LocalBoxFuture;
 use serde_json::{Map, Value};
 use tokio::time::Instant;
@@ -12,8 +12,8 @@ use tokio::time::Instant;
 use crate::answers::answers;
 
 const NAME: &str = "fake";
-const ANSWERS: &str = "FREEFALL_FAKE_ANSWERS";
-const WAIT_MS: &str = "FREEFALL_FAKE_DECIDE_MS";
+const ANSWERS: &str = "DARDO_FAKE_ANSWERS";
+const WAIT_MS: &str = "DARDO_FAKE_DECIDE_MS";
 
 pub struct Fake {
     script: Map<String, Value>,
@@ -21,8 +21,8 @@ pub struct Fake {
 }
 
 impl Fake {
-    /// `FREEFALL_FAKE_ANSWERS` holds a JSON object of answers by question
-    /// name: a probability, an option or a score. `FREEFALL_FAKE_DECIDE_MS` is
+    /// `DARDO_FAKE_ANSWERS` holds a JSON object of answers by question
+    /// name: a probability, an option or a score. `DARDO_FAKE_DECIDE_MS` is
     /// how long they take.
     pub fn new(env: &Env) -> Result<Fake, ConfigError> {
         let script = serde_json::from_str(env.get(ANSWERS).unwrap_or("{}"))

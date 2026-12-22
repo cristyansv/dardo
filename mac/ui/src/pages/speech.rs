@@ -1,7 +1,7 @@
 //! How what the user says becomes text.
 
-use freefall_app::{SpeechModel, View, Wish};
-use freefall_kernel::language;
+use dardo_app::{SpeechModel, View, Wish};
+use dardo_kernel::language;
 
 use super::after_a_question;
 use crate::own::Own;
@@ -95,7 +95,7 @@ fn spoken(now: &String) -> Row {
 mod tests {
     use std::sync::Arc;
 
-    use freefall_app::{Download, Settings};
+    use dardo_app::{Download, Settings};
 
     use super::*;
     use crate::page::{Kind, Mark, Page};

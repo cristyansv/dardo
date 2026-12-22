@@ -2,9 +2,9 @@
 
 use std::cell::RefCell;
 
-use freefall_kernel::clock::ms;
-use freefall_kernel::ring::FrameRing;
-use freefall_protocol::brain::ClockReport;
+use dardo_kernel::clock::ms;
+use dardo_kernel::ring::FrameRing;
+use dardo_protocol::brain::ClockReport;
 
 use crate::hands::LineId;
 

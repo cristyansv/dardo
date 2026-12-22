@@ -1,7 +1,7 @@
 //! After a call to the model that failed: once more, or what the user hears.
 
-use freefall_kernel::ModelError;
-use freefall_kernel::clock::seconds;
+use dardo_kernel::ModelError;
+use dardo_kernel::clock::seconds;
 use tokio::time::sleep;
 
 use super::Planner;

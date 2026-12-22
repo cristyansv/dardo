@@ -3,9 +3,9 @@
 use crate::given::{Given, Settings};
 
 pub const HELP: &str = "\
-The brain of Freefall, the voice and screen agent for your computer.
+The brain of Dardo, the voice and screen agent for your computer.
 
-usage: freefall <command> [options]
+usage: dardo <command> [options]
 
   serve           a brain for a front end of your own, at ws://127.0.0.1:PORT/v1/session
     --port PORT                 8765 unless you say another
@@ -18,7 +18,7 @@ usage: freefall <command> [options]
     --ping                      ask the model for a word
   mcp             tools for other agents, over stdio
 
-Settings come from ~/.config/freefall/config.toml, ./freefall.toml, FREEFALL_* and these options:
+Settings come from ~/.config/dardo/config.toml, ./dardo.toml, DARDO_* and these options:
   --config FILE  --provider SPEC  --decider SPEC  --stt SPEC  --stt-language CODE  --runs-dir FOLDER
 A SPEC is vendor:model, such as claude-code:claude-opus-5-6. Whoever names no
 provider gets the first that works: a key, the plan of a CLI signed in here, Ollama.";
@@ -44,7 +44,7 @@ pub struct Serve {
 #[derive(Debug, PartialEq)]
 pub enum SpeechModel {
     List,
-    /// `None`: the one Freefall suggests.
+    /// `None`: the one Dardo suggests.
     Install(Option<String>),
     Remove(String),
 }
@@ -142,7 +142,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             })
         }
         "mcp" => Command::Mcp,
-        other => return Err(format!("there is no command {other:?}: see freefall --help")),
+        other => return Err(format!("there is no command {other:?}: see dardo --help")),
     })
 }
 
@@ -181,16 +181,16 @@ mod tests {
     #[test]
     fn what_a_command_does_not_take_is_named() {
         for (line, why) in [
-            ("run", "there is no command \"run\": see freefall --help"),
-            ("serve --pointer x", "there is no option --pointer: see freefall --help"),
+            ("run", "there is no command \"run\": see dardo --help"),
+            ("serve --pointer x", "there is no option --pointer: see dardo --help"),
             // Nor a short form of one.
             (
                 "models --vendor vercel --vis",
-                "there is no option --vis: see freefall --help",
+                "there is no option --vis: see dardo --help",
             ),
             (
                 "models --vendor vercel --vision=no",
-                "there is no option --vision=no: see freefall --help",
+                "there is no option --vision=no: see dardo --help",
             ),
             ("serve --port", "--port needs a value"),
             ("serve --port 70000", "port must be 0-65535, got 70000"),

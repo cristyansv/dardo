@@ -3,8 +3,8 @@
 use std::thread;
 use std::time::Duration;
 
-use freefall_console::plan::{Held, PlannedEvent};
-use freefall_console::privacy::TargetBinding;
+use dardo_console::plan::{Held, PlannedEvent};
+use dardo_console::privacy::TargetBinding;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS,

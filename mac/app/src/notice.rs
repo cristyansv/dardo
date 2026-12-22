@@ -1,7 +1,7 @@
 //! What the app says when something goes wrong: a line for the companion,
 //! and all of it for the card.
 
-use freefall_protocol::ErrorEvent;
+use dardo_protocol::ErrorEvent;
 
 /// Of the companion's line, in characters.
 const LINE: usize = 40;

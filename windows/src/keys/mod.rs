@@ -15,7 +15,7 @@ mod guard;
 mod records;
 mod typing;
 
-use freefall_console::plan::LINES_PER_NOTCH;
+use dardo_console::plan::LINES_PER_NOTCH;
 
 pub use drive::{HeldLayout, drive};
 pub use guard::{MODIFIER_VKS, held_vks, modifier_guard, require_on_target};
@@ -164,7 +164,7 @@ pub fn typed(text: &str) -> Vec<Typed> {
 
 #[cfg(test)]
 mod tests {
-    use freefall_lines::keys::KEYS;
+    use dardo_lines::keys::KEYS;
 
     use super::*;
 

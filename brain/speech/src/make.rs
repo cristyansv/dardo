@@ -2,12 +2,12 @@
 
 use std::rc::Rc;
 
-use freefall_http::Http;
-use freefall_kernel::config::{ConfigError, EarlySpeech, split_spec};
-use freefall_kernel::egress::{ON_DEVICE_SPEECH, voice_stays_local};
-use freefall_kernel::speech::Samples;
-use freefall_kernel::{Config, Recognizer, SpeechError};
-use freefall_text::text::quoted;
+use dardo_http::Http;
+use dardo_kernel::config::{ConfigError, EarlySpeech, split_spec};
+use dardo_kernel::egress::{ON_DEVICE_SPEECH, voice_stays_local};
+use dardo_kernel::speech::Samples;
+use dardo_kernel::{Config, Recognizer, SpeechError};
+use dardo_text::text::quoted;
 use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, ready};
 
@@ -132,7 +132,7 @@ impl Recognizer for Off {
     }
 }
 
-/// `stt = "fake:<text>"`, for trying Freefall without a voice.
+/// `stt = "fake:<text>"`, for trying Dardo without a voice.
 struct Fake(String);
 
 impl Recognizer for Fake {
@@ -151,10 +151,10 @@ impl Recognizer for Fake {
 
 #[cfg(test)]
 mod tests {
-    use freefall_http::testing::{Answer, StubServer};
-    use freefall_kernel::SpeechError;
-    use freefall_kernel::config::Env;
-    use freefall_kernel::egress::speech_is_local;
+    use dardo_http::testing::{Answer, StubServer};
+    use dardo_kernel::SpeechError;
+    use dardo_kernel::config::Env;
+    use dardo_kernel::egress::speech_is_local;
 
     use super::*;
     use crate::is_stop;
@@ -204,9 +204,9 @@ mod tests {
     #[test]
     fn what_cannot_be_made_is_an_error_of_the_settings() {
         let config = config(&[
-            ("FREEFALL_WHISPER_LOCAL_BASE_URL", "http://192.168.1.20:8178/v1"),
+            ("DARDO_WHISPER_LOCAL_BASE_URL", "http://192.168.1.20:8178/v1"),
             // Lets other services use plain http, and not this one.
-            ("FREEFALL_ALLOW_CLEARTEXT_BASE_URL", "1"),
+            ("DARDO_ALLOW_CLEARTEXT_BASE_URL", "1"),
         ]);
         for (spec, why) in [
             ("nonsense", "unknown STT 'nonsense'"),
@@ -223,11 +223,11 @@ mod tests {
         ] {
             assert_eq!(error(spec, &config), why);
         }
-        // Freefall ran these once: say what there is now, and the way to the others.
+        // Dardo ran these once: say what there is now, and the way to the others.
         for spec in ["whisper:turbo", "canary:180m-flash"] {
             let why = error(spec, &config);
             assert!(
-                why.starts_with(&format!("Freefall does not run {spec}: pick one of cohere:")),
+                why.starts_with(&format!("Dardo does not run {spec}: pick one of cohere:")),
                 "{why}"
             );
             assert!(why.contains("whisper-server"), "{why}");
@@ -238,7 +238,7 @@ mod tests {
     async fn a_service_gets_its_key_and_the_language() {
         let server = StubServer::start([Answer::ok(r#"{"text": "olá"}"#)]);
         let url = server.url("/v1");
-        let mut config = config(&[("OPENAI_API_KEY", "k-openai"), ("FREEFALL_OPENAI_BASE_URL", &url)]);
+        let mut config = config(&[("OPENAI_API_KEY", "k-openai"), ("DARDO_OPENAI_BASE_URL", &url)]);
         config.stt_language = "pt".into();
         let openai = make("openai:gpt-x", &config, &Http::new()).unwrap();
         assert_eq!(openai.transcribe([0; 8].into(), 24_000).await.unwrap(), "olá");
@@ -307,7 +307,7 @@ mod tests {
             assert!(!early_enabled(&picked(stt, EarlySpeech::Off)));
         }
     }
-    /// `cargo test -p freefall-speech -- --ignored`
+    /// `cargo test -p dardo-speech -- --ignored`
     #[tokio::test]
     #[ignore = "needs a downloaded speech model"]
     async fn push_to_talk_works_without_a_service() {

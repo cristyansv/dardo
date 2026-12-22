@@ -7,13 +7,13 @@ use std::process::{Child, ChildStdout, Command, Stdio};
 use std::ptr::NonNull;
 
 use block2::RcBlock;
-use freefall_system::testing::app_behind;
+use dardo_system::testing::app_behind;
 use objc2::rc::Retained;
-use objc2::runtime::NSObject;
-use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::runtime::{AnyObject, NSObject, Sel};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSBackingStoreType, NSButton, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSScreen,
-    NSTextField, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSAccessibility, NSBackingStoreType, NSButton, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType,
+    NSPopUpButton, NSScreen, NSTextField, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_foundation::{NSObjectProtocol, NSPoint, NSRect, NSSize, ns_string};
 
@@ -59,21 +59,34 @@ fn say(line: &str) {
     let _ = std::io::stdout().flush();
 }
 
+struct Form {
+    count: Cell<u32>,
+    colour: Retained<NSPopUpButton>,
+}
+
 define_class!(
     // SAFETY: NSObject asks nothing of its subclasses.
     #[unsafe(super(NSObject))]
-    #[ivars = Cell<u32>]
-    struct Counter;
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Form]
+    struct Pressed;
 
-    impl Counter {
+    impl Pressed {
         #[unsafe(method(count:))]
         fn count(&self, _: &NSButton) {
-            self.ivars().set(self.ivars().get() + 1);
-            say(&format!("count {}", self.ivars().get()));
+            let count = &self.ivars().count;
+            count.set(count.get() + 1);
+            say(&format!("count {}", count.get()));
+        }
+
+        #[unsafe(method(save:))]
+        fn save(&self, _: &NSButton) {
+            let colour = self.ivars().colour.titleOfSelectedItem();
+            say(&format!("saved {}", colour.expect("one is always picked")));
         }
     }
 
-    unsafe impl NSObjectProtocol for Counter {}
+    unsafe impl NSObjectProtocol for Pressed {}
 );
 
 pub fn show() {
@@ -93,22 +106,39 @@ pub fn show() {
         window.setReleasedWhenClosed(false);
         window
     };
-    window.setTitle(ns_string!("Freefall test"));
+    window.setTitle(ns_string!("Dardo test"));
     window.setAcceptsMouseMovedEvents(true);
     window.setCollectionBehavior(NSWindowCollectionBehavior::CanJoinAllSpaces);
     let field = NSTextField::textFieldWithString(ns_string!(""), main);
     field.setFrame(NSRect::new(NSPoint::new(20.0, 150.0), NSSize::new(180.0, 24.0)));
     field.setAccessibilityLabel(Some(ns_string!("Name")));
-    // SAFETY: `init` of an NSObject.
-    let counter: Retained<Counter> = unsafe { msg_send![super(Counter::alloc().set_ivars(Cell::new(0))), init] };
-    // SAFETY: the counter has that method, and outlives the button.
-    let button = unsafe {
-        NSButton::buttonWithTitle_target_action(ns_string!("Count"), Some(&counter), Some(sel!(count:)), main)
+    let colour = NSPopUpButton::initWithFrame_pullsDown(
+        NSPopUpButton::alloc(main),
+        NSRect::new(NSPoint::new(20.0, 100.0), NSSize::new(180.0, 26.0)),
+        false,
+    );
+    for name in [ns_string!("Red"), ns_string!("Green"), ns_string!("Blue")] {
+        colour.addItemWithTitle(name);
+    }
+    colour.setAccessibilityLabel(Some(ns_string!("Colour")));
+    let form = Form {
+        count: Cell::new(0),
+        colour: colour.clone(),
     };
-    button.setFrame(NSRect::new(NSPoint::new(210.0, 146.0), NSSize::new(90.0, 32.0)));
+    // SAFETY: `init` of an NSObject.
+    let pressed: Retained<Pressed> = unsafe { msg_send![super(Pressed::alloc(main).set_ivars(form)), init] };
+    let button = |title, action: Sel, y| {
+        let target: &AnyObject = &pressed;
+        // SAFETY: it has that method, and outlives the button.
+        let button = unsafe { NSButton::buttonWithTitle_target_action(title, Some(target), Some(action), main) };
+        button.setFrame(NSRect::new(NSPoint::new(210.0, y), NSSize::new(90.0, 32.0)));
+        button
+    };
     let content = window.contentView().unwrap();
     content.addSubview(&field);
-    content.addSubview(&button);
+    content.addSubview(&colour);
+    content.addSubview(&button(ns_string!("Count"), sel!(count:), 146.0));
+    content.addSubview(&button(ns_string!("Save"), sel!(save:), 96.0));
     let told = RcBlock::new(|event: NonNull<NSEvent>| {
         // SAFETY: the event is there for as long as this call.
         match describe(unsafe { event.as_ref() }) {

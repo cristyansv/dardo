@@ -4,8 +4,8 @@
 //! screenshot is sent, and a question about the screen is judged from the
 //! words that come with it.
 
-use freefall_http::Http;
-use freefall_kernel::decider::{Answer, DecideError, Decider, Judgment, Observation, Question};
+use dardo_http::Http;
+use dardo_kernel::decider::{Answer, DecideError, Decider, Judgment, Observation, Question};
 use futures_util::future::LocalBoxFuture;
 use serde_json::Map;
 
@@ -62,7 +62,7 @@ impl Decider for Nemotron {
 
 #[cfg(test)]
 mod tests {
-    use freefall_http::testing::{Answer as Reply, StubServer};
+    use dardo_http::testing::{Answer as Reply, StubServer};
     use serde_json::json;
 
     use super::*;

@@ -1,32 +1,37 @@
-//! The companion itself: a drop with its tip up and to the left, whose colour
-//! and sign say its mood.
+//! The companion itself: a dart of light, whose colour and whose movement say
+//! its mood.
 
 use std::time::Duration;
 
-use freefall_system::{Point, Rect};
+use dardo_system::{Point, Rect};
 use objc2::rc::Retained;
-use objc2_quartz_core::{CALayer, CAShapeLayer};
+use objc2_quartz_core::{CAGradientLayer, CALayer};
 
-use super::canvas::{Canvas, cover, shade};
-use super::looping::{Loop, SWEEP};
-use super::outline::Outline;
+use super::canvas::{Canvas, cover, cut, shade};
+use super::looping::{Loop, RUNS};
 use super::place::{grown, point, rect, turned};
-use crate::brand::{MIDDLE, SIDE, drop};
-use crate::colour::Colour;
+use crate::dart::{MIDDLE, SIDE, dart, needle};
+use crate::geometry::Size;
 use crate::mood::Mood;
-use crate::theme::WHITE;
+use crate::theme::{BLACK, Glow, WHITE};
 
-/// It is drawn in this square, and turns and grows around the middle of its
-/// round part.
+/// It is drawn in this square, and turns and grows around its middle.
 const SQUARE: Rect = Rect::new(0.0, 0.0, SIDE, SIDE);
-/// With the light around it.
-const ROOM: f64 = 52.0;
+/// With the light around it, which is so wide while nobody speaks.
+const ROOM: f64 = 80.0;
+const HALO: [f64; 2] = [50.0, 72.0];
+/// How much larger the light gets when somebody speaks as loud as they can.
+const LOUD: [f64; 2] = [0.5, 0.9];
+/// At rest it takes less of the screen.
+const AT_REST: f64 = 0.86;
+/// Dark, so that one sees it on white.
+const SHADOW: Glow = Glow::new(BLACK.faded(0.34), 2.5, 1.5);
 
 pub(crate) struct Figure {
     /// Its middle is where the layer around it begins.
     pub layer: Retained<CALayer>,
-    /// While it listens.
-    rings: Option<[Retained<CAShapeLayer>; 2]>,
+    /// Near it, and farther out.
+    halo: [Retained<CAGradientLayer>; 2],
 }
 
 impl Figure {
@@ -34,102 +39,89 @@ impl Figure {
         let layer = canvas.group();
         cover(&layer, Rect::at(MIDDLE).grown(ROOM));
         layer.setPosition(point(Point::default()));
-        let rings = (mood == Mood::Listening).then(|| {
-            let ring = |width: f64, opacity: f32| {
-                let ring = ring(canvas, canvas.look.orange(), 11.0, width);
-                ring.setPosition(point(MIDDLE));
-                ring.setOpacity(opacity);
-                layer.addSublayer(&ring);
-                ring
-            };
-            [ring(1.6, 0.55), ring(1.2, 0.22)]
-        });
+        let halo = halo(canvas, mood);
         let figure = canvas.group();
         cover(&figure, Rect::at(MIDDLE).grown(ROOM));
         figure.setPosition(point(MIDDLE));
+        for light in &halo {
+            layer.addSublayer(light);
+        }
         layer.addSublayer(&figure);
         for part in body(canvas, mood) {
             figure.addSublayer(&part);
         }
-        if let Some(sign) = sign(canvas, mood) {
-            figure.addSublayer(&sign);
+        if matches!(mood, Mood::Idle | Mood::Paused) {
+            layer.setAffineTransform(grown(AT_REST));
         }
         breathe(canvas, &figure, mood);
-        let figure = Figure { layer, rings };
-        figure.hear(canvas, 0.0);
-        figure
+        Figure { layer, halo }
     }
 
     /// How loud the user speaks, from 0 to 1.
     pub fn hear(&self, canvas: Canvas, level: f64) {
-        let Some([near, far]) = &self.rings else { return };
-        if canvas.look.is_still {
-            near.setAffineTransform(grown(1.3));
-            near.setOpacity((0.2 + level * 0.5) as f32);
-            far.setHidden(true);
-        } else {
-            near.setAffineTransform(grown(1.0 + level * 0.9));
-            far.setAffineTransform(grown(1.3 + level * 1.3));
+        for (light, loud) in self.halo.iter().zip(LOUD) {
+            let grows = if canvas.look.is_still { 0.0 } else { loud * level };
+            light.setAffineTransform(grown(1.0 + grows));
+            light.setOpacity((1.0 + level) as f32 / 2.0);
         }
     }
 }
 
-/// Around a point: place it there, and then make it grow.
-pub(crate) fn ring(canvas: Canvas, ink: Colour, radius: f64, width: f64) -> Retained<CAShapeLayer> {
-    canvas.stroke(Outline::new().circle(Point::new(0.0, 0.0), radius).path(), ink, width)
+fn halo(canvas: Canvas, mood: Mood) -> [Retained<CAGradientLayer>; 2] {
+    let [near, far] = canvas.look.halo(mood);
+    [(near, HALO[0]), (far, HALO[1])].map(|(ink, wide)| {
+        let fades = [1.0, 0.55, 0.18, 0.0].map(|share| ink.faded(share));
+        let light = canvas.radial(Size::new(wide, wide).around(MIDDLE), &fades);
+        if mood == Mood::Thinking {
+            Loop::returning("transform.scale", 0.9, 1.25, 2 * RUNS).run(&light, canvas);
+        }
+        light
+    })
 }
 
 fn body(canvas: Canvas, mood: Mood) -> Vec<Retained<CALayer>> {
-    let drop = drop();
+    let (dart, needle) = (dart(), needle());
     let look = canvas.look;
-    let mut parts: Vec<Retained<CALayer>> = Vec::new();
-    let light = canvas.fill(&drop, look.orange());
-    shade(&light, look.glow(mood));
-    light.setShadowPath(Some(&drop));
-    parts.push(light.into_super());
-    parts.push(
-        canvas
-            .gradient(SQUARE, &look.body(mood), (0.0, 0.0), (1.0, 1.0))
-            .into_super(),
-    );
-    if mood == Mood::Thinking {
-        parts.push(band(canvas));
+    let light = look.light(mood);
+    let ground = canvas.fill(&dart, light[2]);
+    shade(&ground, SHADOW);
+    ground.setShadowPath(Some(&dart));
+    let along = |colours: &[_]| canvas.gradient(SQUARE, colours, (0.1, 0.1), (0.85, 0.85));
+
+    let glass = canvas.group();
+    glass.setFrame(rect(SQUARE));
+    glass.addSublayer(&along(&light));
+    if matches!(mood, Mood::Thinking | Mood::Working) {
+        glass.addSublayer(&beam(canvas));
     }
-    // Only inside of the drop.
-    for part in &parts[1..] {
-        // SAFETY: the mask belongs to nobody else.
-        unsafe { part.setMask(Some(&canvas.fill(&drop, WHITE))) };
-    }
-    let shine = canvas.fill(
-        Outline::new().oval(Rect::new(-4.5, -3.0, 9.0, 6.0)).path(),
-        WHITE.faded(0.35),
-    );
-    shine.setPosition(point(Point::new(12.5, 12.5)));
-    shine.setAffineTransform(turned(-45.0));
-    parts.push(shine.into_super());
+    cut(&glass, &canvas.fill(&dart, WHITE));
+
+    let edge = canvas.stroke(&dart, WHITE.faded(0.55), 0.75);
+    // It is white in the dart, and takes the colour of its tail behind it.
+    let ray = along(&[WHITE, WHITE, WHITE, light[1].faded(0.95), light[3].faded(0.25)]);
+    cut(&ray, &canvas.fill(&needle, WHITE));
+    let mut parts: Vec<Retained<CALayer>> = vec![ground.into_super(), glass, edge.into_super(), ray.into_super()];
     if look.is_strong {
-        parts.push(canvas.stroke(&drop, look.ink().faded(0.6), 2.6).into_super());
+        let line = canvas.stroke(&dart, look.ink(), 1.5);
+        parts.insert(3, line.into_super());
     }
-    parts.push(canvas.stroke(&drop, WHITE.faded(0.95), 1.6).into_super());
     parts
 }
 
-/// A light that passes over it while it thinks.
-fn band(canvas: Canvas) -> Retained<CALayer> {
-    let sky = canvas.look.sky().faded(0.5);
-    let light = [WHITE.faded(0.0), WHITE.faded(0.8), sky, sky.faded(0.0)];
-    let band = canvas.gradient(Rect::new(7.0, -10.0, 14.0, 48.0), &light, (0.0, 0.5), (1.0, 0.5));
-    band.setAffineTransform(turned(25.0));
-    let moving = canvas.group();
-    moving.setFrame(rect(SQUARE));
-    moving.addSublayer(&band);
-    Loop::new("transform.translation.x", -24.0, 24.0, SWEEP).run(&moving, canvas);
-    let inside = canvas.group();
-    inside.setFrame(rect(SQUARE));
+/// A light that runs through it, from its tail to its tip, while it is busy.
+fn beam(canvas: Canvas) -> Retained<CALayer> {
+    let light = [0.0, 0.9, 0.0].map(|share| WHITE.faded(share));
+    let long = Size::new(SIDE * 0.6, SIDE * 2.0).around(MIDDLE);
+    let beam = canvas.gradient(long, &light, (0.0, 0.5), (1.0, 0.5));
+    Loop::new("transform.translation.x", 24.0, -24.0, RUNS).run(&beam, canvas);
+    // Its own left is where the tip is.
+    let along = canvas.group();
+    along.setFrame(rect(SQUARE));
+    along.addSublayer(&beam);
+    along.setAffineTransform(turned(45.0));
     // Without motion it is not there at all.
-    inside.setHidden(canvas.look.is_still);
-    inside.addSublayer(&moving);
-    inside
+    along.setHidden(canvas.look.is_still);
+    along
 }
 
 /// It lives, also when nothing happens.
@@ -139,7 +131,7 @@ fn breathe(canvas: Canvas, figure: &CALayer, mood: Mood) {
         waits: Duration::from_secs(2),
         // At rest it falls asleep: it is on the screen all day.
         times: (mood == Mood::Idle).then_some(10),
-        ..Loop::returning("transform.scale", 1.0, 1.035, half)
+        ..Loop::returning("transform.scale", 1.0, 1.04, half)
     };
     breath.run(figure, canvas);
     let lift = Loop {
@@ -149,29 +141,4 @@ fn breathe(canvas: Canvas, figure: &CALayer, mood: Mood) {
         ..breath
     };
     lift.run(figure, canvas);
-}
-
-/// In the middle of it.
-fn sign(canvas: Canvas, mood: Mood) -> Option<Retained<CALayer>> {
-    let at = |x: f64, y: f64| MIDDLE.moved(x, y);
-    let sign = match mood {
-        Mood::Asking | Mood::Paused => {
-            let bar =
-                |outline: Outline, x: f64| outline.rounded(Rect::new(at(x, 0.0).x, at(0.0, -3.5).y, 2.2, 7.0), 0.8);
-            canvas.fill(bar(bar(Outline::new(), -3.3), 1.1).path(), WHITE)
-        }
-        Mood::Error => {
-            let line = Outline::new().start(at(0.0, -3.4)).line(at(0.0, 0.7));
-            canvas.stroke(line.start(at(0.0, 3.4)).line(at(0.0, 3.4)).path(), WHITE, 1.9)
-        }
-        Mood::Done => {
-            let check = Outline::new()
-                .start(at(-3.0, 0.3))
-                .line(at(-0.9, 2.4))
-                .line(at(3.0, -2.3));
-            canvas.stroke(check.path(), WHITE, 1.8)
-        }
-        Mood::Idle | Mood::Listening | Mood::Thinking | Mood::Working => return None,
-    };
-    Some(sign.into_super())
 }

@@ -1,13 +1,12 @@
 //! The one renderer: a page with AppKit's own controls.
 
 mod control;
-mod drop;
-mod hold;
+mod dart;
+mod icon;
 mod list;
 mod look;
 mod make;
 mod parts;
-mod reading;
 mod row;
 mod target;
 
@@ -19,7 +18,7 @@ use objc2_app_kit::{NSLayoutAttribute, NSScrollView, NSStackView, NSUserInterfac
 use objc2_foundation::NSEdgeInsets;
 
 use crate::page::{Gap, Page, Row};
-pub use drop::icon;
+pub use icon::{Sign, icon};
 pub use list::List;
 use row::RowView;
 pub use target::{Act, Target};
@@ -144,14 +143,6 @@ impl Sheet {
     /// Of all of the page.
     pub fn height(&self) -> f64 {
         self.column.fittingSize().height
-    }
-
-    /// One can write in its first field at once.
-    pub fn focus(&self) {
-        let field = self.rows.borrow().iter().find_map(RowView::field);
-        if let (Some(window), Some(field)) = (self.scroll.window(), field) {
-            window.makeFirstResponder(Some(&field));
-        }
     }
 
     /// It is as high as its page, whatever is next to it.

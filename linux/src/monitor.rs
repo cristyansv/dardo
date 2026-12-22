@@ -15,9 +15,9 @@
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Instant;
 
-use freefall_console::safety::{EVENT_TAG, UserEvent, UserEventKind};
-use freefall_console::session::UserMonitor;
-use freefall_protocol::Mode;
+use dardo_console::safety::{EVENT_TAG, UserEvent, UserEventKind};
+use dardo_console::session::UserMonitor;
+use dardo_protocol::Mode;
 
 /// XInput2 raw event types (XI2.h).
 pub const XI_RAW_KEY_PRESS: u16 = 13;
@@ -51,7 +51,7 @@ pub fn is_xtest_device(name: &str) -> bool {
 }
 
 /// Shortcut id bound through the GlobalShortcuts portal.
-pub const STOP_SHORTCUT_ID: &str = "freefall-stop";
+pub const STOP_SHORTCUT_ID: &str = "dardo-stop";
 pub const STOP_SHORTCUT_TRIGGER: &str = "LOGO+Escape";
 
 /// What the OS side sends to the session.
@@ -79,12 +79,12 @@ pub fn bound_trigger(shortcuts: &[(String, String)]) -> Result<String, String> {
         .ok_or_else(|| "the compositor bound no keys to the stop shortcut".into())
 }
 
-/// The app id Freefall registers with the portal before binding the stop
+/// The app id Dardo registers with the portal before binding the stop
 /// shortcut: GNOME refuses BindShortcuts from an unregistered host app with
 /// "An app id is required". The portal accepts an id only when
-/// a `.desktop` file of that basename is installed, so FREEFALL_APP_ID names
+/// a `.desktop` file of that basename is installed, so DARDO_APP_ID names
 /// another one (for example the id a package manager gave the AppImage).
-pub const DEFAULT_APP_ID: &str = "ai.freefall.app";
+pub const DEFAULT_APP_ID: &str = "ai.dardo.app";
 
 pub fn app_id(env: Option<String>) -> String {
     env.map(|s| s.trim().to_string())
@@ -101,7 +101,7 @@ pub fn bind_error(err: String, app_id: &str, registered: &Result<(), String>) ->
         Ok(()) => err,
         Err(why) => format!(
             "{err}; registering the portal app id {app_id:?} failed ({why}): install {app_id}.desktop \
-             or set FREEFALL_APP_ID to the id of an installed .desktop file"
+             or set DARDO_APP_ID to the id of an installed .desktop file"
         ),
     }
 }
@@ -167,7 +167,7 @@ pub fn user(mode: Mode, monitor: Result<Monitor, String>) -> Result<UserMonitor,
         Ok(mut monitor) => Ok(Box::new(move || monitor.drain())),
         Err(_) if mode.posts_nothing() => Ok(Box::new(Vec::new)),
         Err(why) => Err(format!(
-            "{} mode needs a way to stop Freefall (Esc twice on X11, the shortcut you confirm on Wayland), and there \
+            "{} mode needs a way to stop Dardo (Esc twice on X11, the shortcut you confirm on Wayland), and there \
              is none: {why}",
             mode.as_str()
         )),
@@ -176,7 +176,7 @@ pub fn user(mode: Mode, monitor: Result<Monitor, String>) -> Result<UserMonitor,
 
 #[cfg(test)]
 mod tests {
-    use freefall_console::safety::{Decision, InputArbiter};
+    use dardo_console::safety::{Decision, InputArbiter};
 
     use super::*;
 
@@ -184,19 +184,16 @@ mod tests {
     fn the_portal_app_id_defaults_and_can_be_overridden() {
         assert_eq!(app_id(None), DEFAULT_APP_ID);
         assert_eq!(app_id(Some("  ".into())), DEFAULT_APP_ID);
-        assert_eq!(app_id(Some("io.example.Freefall".into())), "io.example.Freefall");
+        assert_eq!(app_id(Some("io.example.Dardo".into())), "io.example.Dardo");
     }
 
     #[test]
     fn a_failed_registration_is_named_only_when_binding_fails() {
         let bind = "An app id is required".to_string();
         assert_eq!(bind_error(bind.clone(), DEFAULT_APP_ID, &Ok(())), bind);
-        let e = bind_error(bind, "ai.freefall.app", &Err("App info not found".into()));
+        let e = bind_error(bind, "ai.dardo.app", &Err("App info not found".into()));
         assert!(e.starts_with("An app id is required; registering"), "{e}");
-        assert!(
-            e.contains("ai.freefall.app.desktop") && e.contains("FREEFALL_APP_ID"),
-            "{e}"
-        );
+        assert!(e.contains("ai.dardo.app.desktop") && e.contains("DARDO_APP_ID"), "{e}");
     }
 
     #[test]

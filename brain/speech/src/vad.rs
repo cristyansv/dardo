@@ -9,7 +9,7 @@
 use std::mem::take;
 use std::time::Duration;
 
-use freefall_kernel::speech::Samples;
+use dardo_kernel::speech::Samples;
 
 use crate::audio::{NOTHING_DB, level, samples_in};
 use crate::pause::PauseWatch;

@@ -1,6 +1,6 @@
 //! Who can think, and the key they ask for.
 
-use freefall_app::{Provider, View, Wish};
+use dardo_app::{Provider, View, Wish};
 
 use super::after_a_question;
 use crate::own::Own;
@@ -81,7 +81,7 @@ fn empty(provider: &Provider, name: String, pasted: &str, is_saved: bool) -> Row
 
 #[cfg(test)]
 mod tests {
-    use freefall_app::NewKey;
+    use dardo_app::NewKey;
 
     use super::*;
     use crate::page::Page;

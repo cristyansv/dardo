@@ -6,9 +6,9 @@
 
 use std::collections::BTreeSet;
 
-use freefall_lines::keys::unside;
-use freefall_lines::{Command, Verb};
-use freefall_protocol::brain::Platform;
+use dardo_lines::keys::unside;
+use dardo_lines::{Command, Verb};
+use dardo_protocol::brain::Platform;
 
 /// Chords of the macOS login window, which acts on them even when they are
 /// posted to one app's process (control+cmd+q sent to a single pid locks the

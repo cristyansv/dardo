@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use freefall_system::Rect;
+use dardo_system::Rect;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
@@ -81,9 +81,9 @@ impl Pill {
         let buttons = buttons.map(|which| {
             let element = Element::new(marker, button, Some((which, press.clone())));
             element.say(match which {
-                Button::Stop => "Stop task",
-                Button::No => "Cancel",
-                Button::Yes => "Do it now",
+                Button::Stop => "Stop",
+                Button::No => "No",
+                Button::Yes => "Yes",
             });
             group.accessibilityAddChildElement(&element);
             (which, element)

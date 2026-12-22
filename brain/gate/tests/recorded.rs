@@ -7,13 +7,13 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-use freefall_gate::deny::{deny_text, normalize_for_deny, windows_asks, windows_deny_text};
-use freefall_gate::keys::{Held, reported_name};
-use freefall_gate::rules::Rules;
-use freefall_gate::{Action, Verdict};
-use freefall_kernel::Platform;
-use freefall_kernel::config::RiskCheck;
-use freefall_lines::testing::{element, line_on};
+use dardo_gate::deny::{deny_text, normalize_for_deny, windows_asks, windows_deny_text};
+use dardo_gate::keys::{Held, reported_name};
+use dardo_gate::rules::Rules;
+use dardo_gate::{Action, Verdict};
+use dardo_kernel::Platform;
+use dardo_kernel::config::RiskCheck;
+use dardo_lines::testing::{element, line_on};
 use serde::Deserialize;
 
 static RECORDED: LazyLock<Recorded> =

@@ -10,8 +10,8 @@
 
 use std::slice;
 
-use freefall_lines::MAX_ELEMENTS;
-use freefall_protocol::brain::AxElement;
+use dardo_lines::MAX_ELEMENTS;
+use dardo_protocol::brain::AxElement;
 
 /// One app instance. A pid alone can be reused; the start time pins it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

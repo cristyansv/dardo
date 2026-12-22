@@ -7,7 +7,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use freefall_kernel::Frame;
+use dardo_kernel::Frame;
 
 #[derive(Debug, Default)]
 pub struct FrameHold {

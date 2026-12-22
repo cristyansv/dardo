@@ -10,7 +10,7 @@
 //! modifiers (ctrl+s) are refused here: they need drive mode. So are the keys
 //! for sound and music, which are for Windows and not for a window.
 
-use freefall_console::plan::{Button, PlannedEvent};
+use dardo_console::plan::{Button, PlannedEvent};
 
 use crate::keys::{self, Vk};
 

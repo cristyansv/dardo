@@ -2,8 +2,8 @@
 
 use std::sync::LazyLock;
 
-use freefall_text::pattern::{Flags, Pattern, group};
-use freefall_text::text::{is_printable, is_printable_char, len, squash, strip};
+use dardo_text::pattern::{Flags, Pattern, group};
+use dardo_text::text::{is_printable, is_printable_char, len, squash, strip};
 
 use super::Shape;
 use crate::quotes::unquote;
@@ -37,7 +37,7 @@ pub(super) fn read(quoted: &str, shape: Shape) -> Result<String, String> {
     };
     match ASKS_FOR_SECRET.is_in(&text) {
         true => Err(format!(
-            "{name} text asks for a password or code: Freefall never asks for one on screen"
+            "{name} text asks for a password or code: Dardo never asks for one on screen"
         )),
         false => Ok(text),
     }

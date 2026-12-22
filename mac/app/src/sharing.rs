@@ -3,9 +3,9 @@
 
 use std::collections::BTreeSet;
 
-use freefall_kernel::Config;
-use freefall_kernel::egress::{gets_words, speech_is_local};
-use freefall_kernel::recipient::recipients;
+use dardo_kernel::Config;
+use dardo_kernel::egress::{gets_words, speech_is_local};
+use dardo_kernel::recipient::recipients;
 
 use crate::settings::Settings;
 
@@ -76,7 +76,7 @@ impl Sharing {
         } else {
             ""
         };
-        format!("{when}, Freefall sends {} to {}.{voice}", list(&what), list(&self.to))
+        format!("{when}, Dardo sends {} to {}.{voice}", list(&what), list(&self.to))
     }
 }
 
@@ -190,7 +190,7 @@ mod tests {
         let sharing = Sharing::of(&claude(), false);
         assert_eq!(
             sentence(&sharing),
-            "When you ask for something, Freefall sends your screen, the text in it and what you asked before to \
+            "When you ask for something, Dardo sends your screen, the text in it and what you asked before to \
              Anthropic. Your voice stays on this Mac."
         );
         let private = Settings {
@@ -205,7 +205,7 @@ mod tests {
         };
         assert_eq!(
             live.sentence(&private),
-            "While Live is on, Freefall sends the windows of Notes, the text in them and your voice to Anthropic and \
+            "While Live is on, Dardo sends the windows of Notes, the text in them and your voice to Anthropic and \
              OpenAI."
         );
     }

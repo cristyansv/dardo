@@ -7,8 +7,8 @@ use std::borrow::Cow;
 use std::iter::once;
 use std::sync::LazyLock;
 
+use dardo_text::text::{digit_value, is_space, lower, split};
 use fancy_regex::Error;
-use freefall_text::text::{digit_value, is_space, lower, split};
 use regex::Regex;
 
 use super::patterns::{START_ANYWHERE, WINDOWS, WINDOWS_ASK, unseen};

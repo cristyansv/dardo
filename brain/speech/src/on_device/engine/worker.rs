@@ -7,8 +7,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, LazyLock};
 use std::thread;
 
-use freefall_kernel::SpeechError;
-use freefall_kernel::speech::Samples;
+use dardo_kernel::SpeechError;
+use dardo_kernel::speech::Samples;
 use ort::session::RunOptions;
 use tokio::sync::oneshot;
 
@@ -125,7 +125,7 @@ impl Request {
         let spec = self.model.spec;
         if !self.store.has(self.model) {
             return Err(SpeechError::Local(format!(
-                "The speech model {spec} is not downloaded. Download it in Settings > Voice, or run: freefall \
+                "The speech model {spec} is not downloaded. Download it in Settings > Voice, or run: dardo \
                  speech-model install {spec}"
             )));
         }
@@ -143,7 +143,7 @@ mod tests {
     use std::panic::resume_unwind;
     use std::sync::Mutex;
 
-    use freefall_kernel::config::Env;
+    use dardo_kernel::config::Env;
     use futures_util::FutureExt;
     use ort::value::Tensor;
 
@@ -299,7 +299,7 @@ mod tests {
         let t = setup();
         assert_eq!(
             t.ask(&MISSING, "").await.unwrap_err(),
-            "The speech model missing:1 is not downloaded. Download it in Settings > Voice, or run: freefall \
+            "The speech model missing:1 is not downloaded. Download it in Settings > Voice, or run: dardo \
              speech-model install missing:1"
         );
         assert_eq!(

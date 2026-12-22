@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use freefall_system::{App, Mapping, Process};
+use dardo_system::{App, Mapping, Process};
 
 use crate::hold::Hold;
 
@@ -17,7 +17,8 @@ pub enum Sight {
 
 #[derive(Debug, Clone)]
 pub struct Options {
-    /// At most so many pictures a second.
+    /// At most so many pictures a second while nobody waits for what the
+    /// hands did.
     pub pace: u32,
     /// Pixels of the longer side of a picture, at most.
     pub longest: u32,

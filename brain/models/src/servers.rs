@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
-use freefall_http::{Http, json_body};
-use freefall_kernel::Config;
+use dardo_http::{Http, json_body};
+use dardo_kernel::Config;
 use serde_json::Value;
 
 /// One on this computer answers at once, unless it is loading a model.
@@ -84,7 +84,7 @@ fn listed(body: &Value) -> Option<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use freefall_http::testing::{Answer, StubServer};
+    use dardo_http::testing::{Answer, StubServer};
 
     use super::*;
 
@@ -93,7 +93,7 @@ mod tests {
     /// What is found where nothing else is than this answer.
     async fn found(vendor: &str, answer: Option<Answer>, vars: &[(&str, &str)]) -> (Found, StubServer) {
         let server = StubServer::start(answer);
-        let name = format!("FREEFALL_{}_BASE_URL", vendor.to_uppercase());
+        let name = format!("DARDO_{}_BASE_URL", vendor.to_uppercase());
         let at = (name, server.url("/v1"));
         let vars = vars.iter().map(|(name, value)| (name.to_string(), value.to_string()));
         let config = Config {

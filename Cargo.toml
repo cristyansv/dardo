@@ -38,39 +38,39 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT"
 publish = false
 
 [workspace.dependencies]
-freefall-console = { path = "console" }
-freefall-protocol = { path = "protocol" }
+dardo-console = { path = "console" }
+dardo-protocol = { path = "protocol" }
 # Without the engine for speech models: a program that listens asks for it.
-freefall = { path = "brain/cli", default-features = false }
-freefall-gate = { path = "brain/gate" }
-freefall-text = { path = "brain/text" }
-freefall-lines = { path = "brain/lines" }
-freefall-kernel = { path = "brain/kernel" }
-freefall-http = { path = "brain/http" }
-freefall-picture = { path = "brain/picture" }
-freefall-planner = { path = "brain/planner" }
-freefall-live = { path = "brain/live" }
-freefall-decide = { path = "brain/decide" }
-freefall-models = { path = "brain/models" }
-freefall-speech = { path = "brain/speech", default-features = false }
-freefall-server = { path = "brain/server" }
-freefall-data = { path = "brain/data" }
-freefall-instant = { path = "brain/instant" }
-freefall-realtime = { path = "brain/realtime" }
-freefall-app = { path = "mac/app" }
-freefall-eyes = { path = "mac/eyes" }
-freefall-hands = { path = "mac/hands" }
-freefall-stage = { path = "mac/stage" }
-freefall-system = { path = "mac/system" }
-freefall-ui = { path = "mac/ui" }
-freefall-voice = { path = "mac/voice" }
+dardo = { path = "brain/cli", default-features = false }
+dardo-gate = { path = "brain/gate" }
+dardo-text = { path = "brain/text" }
+dardo-lines = { path = "brain/lines" }
+dardo-kernel = { path = "brain/kernel" }
+dardo-http = { path = "brain/http" }
+dardo-picture = { path = "brain/picture" }
+dardo-planner = { path = "brain/planner" }
+dardo-live = { path = "brain/live" }
+dardo-decide = { path = "brain/decide" }
+dardo-models = { path = "brain/models" }
+dardo-speech = { path = "brain/speech", default-features = false }
+dardo-server = { path = "brain/server" }
+dardo-data = { path = "brain/data" }
+dardo-instant = { path = "brain/instant" }
+dardo-realtime = { path = "brain/realtime" }
+dardo-app = { path = "mac/app" }
+dardo-eyes = { path = "mac/eyes" }
+dardo-hands = { path = "mac/hands" }
+dardo-stage = { path = "mac/stage" }
+dardo-system = { path = "mac/system" }
+dardo-ui = { path = "mac/ui" }
+dardo-voice = { path = "mac/voice" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 # The socket other programs reach the brain through.
@@ -125,6 +125,7 @@ objc2-core-audio-types = { version = "=0.3.2", default-features = false, feature
 objc2-core-foundation = "=0.3.2"
 objc2-core-graphics = "=0.3.2"
 objc2-core-media = { version = "=0.3.2", default-features = false, features = ["std", "objc2", "objc2-core-video", "CMSampleBuffer", "CMSync", "CMTime"] }
+objc2-core-text = "=0.3.2"
 objc2-core-video = "=0.3.2"
 objc2-foundation = "=0.3.2"
 objc2-quartz-core = { version = "=0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "CAAnimation", "CABase", "CADisplayLink", "CAFrameRateRange", "CAGradientLayer", "CALayer", "CAMediaTiming", "CAMediaTimingFunction", "CAShapeLayer", "CATextLayer", "CATransaction", "CATransform3D"] }
@@ -146,10 +147,10 @@ strip = true
 strip = "none"
 
 # The tests of the gate run its patterns about a million times.
-[profile.dev.package.freefall-gate]
+[profile.dev.package.dardo-gate]
 opt-level = 3
 
-[profile.dev.package.freefall-text]
+[profile.dev.package.dardo-text]
 opt-level = 3
 
 [profile.dev.package.fancy-regex]

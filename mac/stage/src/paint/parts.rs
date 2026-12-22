@@ -1,19 +1,26 @@
 //! What drawings are made of besides their lines. Each part says its size,
 //! and its places are from its own top left corner.
 
-use freefall_system::{Point, Rect};
+use dardo_system::{Point, Rect};
 use objc2::rc::Retained;
-use objc2_foundation::{NSArray, NSNumber};
 use objc2_quartz_core::CALayer;
 
+use super::beam::beam;
 use super::canvas::{Canvas, shade};
+use super::glass::Glass;
+use super::lines::Lines;
 use super::outline::Outline;
-use super::place::rect;
+use super::place::{laid, rect};
 use super::words::{Style, Words};
 use crate::colour::Colour;
-use crate::geometry::Size;
+use crate::dart::{SIDE, mark};
+use crate::geometry::{Size, moved};
 use crate::layout::{BADGE, Row};
+use crate::signs::signs;
 use crate::theme::{BLACK, Glow, WHITE};
+
+/// None of its lines of words is longer.
+const WIDEST: f64 = 260.0;
 
 pub(crate) struct Part {
     pub layer: Retained<CALayer>,
@@ -27,142 +34,128 @@ impl Part {
         Part { layer, size }
     }
 
+    fn on_glass(canvas: Canvas, size: Size, round: f64) -> Part {
+        let part = Part::new(canvas, size);
+        let glass = Glass::new(canvas, canvas.look.plate());
+        glass.fit(size, round);
+        part.add(&glass.layer);
+        part
+    }
+
     fn add(&self, layer: &CALayer) {
         self.layer.addSublayer(layer);
     }
 }
 
-const BRAND: Size = Size::new(14.0, 14.0);
-const ICON: Size = Size::new(14.0, 14.0);
-
-/// Before all that Freefall writes on the screen, so that nobody takes it for
-/// words of the system or of another app.
-fn brand(canvas: Canvas, area: Rect, disc: Colour, ink: Colour) -> Retained<CALayer> {
-    let at = |x: f64, y: f64| area.center().moved(x, y);
-    let layer = canvas.fill(Outline::new().oval(area).path(), disc);
-    let letter = Outline::new()
-        .start(at(2.2, -2.9))
-        .line(at(-1.7, -2.9))
-        .line(at(-1.7, 3.0));
-    let letter = letter.start(at(-1.7, 0.1)).line(at(1.6, 0.1));
-    layer.addSublayer(&canvas.stroke(letter.path(), ink, 1.9));
-    layer.into_super()
+/// The dart before all that Dardo writes on the screen, so that nobody
+/// takes it for words of the system or of another app.
+pub(crate) fn sign(canvas: Canvas, area: Rect, colour: Option<Colour>) -> Retained<CALayer> {
+    let mark = laid(
+        &mark(),
+        Point::default(),
+        Point::new(area.x, area.y),
+        0.0,
+        area.w / SIDE,
+    );
+    let ends = (Point::new(area.x, area.y), Point::new(area.right(), area.bottom()));
+    let lit = canvas.fill(&mark, WHITE);
+    beam(canvas, area, &[&lit], &canvas.look.pen(colour), ends, None)
 }
 
-/// Words in a pill of that colour.
-pub(crate) fn tag(canvas: Canvas, text: &str, icon: Option<&str>, colour: Colour) -> Part {
-    let ink = colour.ink();
-    let words = Words::new(text, Style::Label, ink);
-    let size = words.size(280.0);
-    let mut row = Row::new(8.0, size.h + 8.0);
-    let mark = row.put(BRAND);
+/// How words lie on their glass.
+struct Lying {
+    /// From the edge to what is on it.
+    around: Size,
+    round: f64,
+    /// Before the first line, in the middle of its height.
+    sign: f64,
+    icon: f64,
+}
+
+/// Words in a capsule of glass.
+pub(crate) fn tag(canvas: Canvas, text: &str, icon: Option<&str>, colour: Option<Colour>) -> Part {
+    let lying = Lying {
+        around: Size::new(9.0, 5.0),
+        round: 13.0,
+        sign: 16.0,
+        icon: 14.0,
+    };
+    signed(canvas, &lines(canvas, text, Style::Label), icon, colour, lying)
+}
+
+/// A few words on a card.
+pub(crate) fn note(canvas: Canvas, text: &str, icon: Option<&str>, colour: Option<Colour>) -> Part {
+    let lying = Lying {
+        around: Size::new(12.0, 10.0),
+        round: 16.0,
+        sign: 17.0,
+        icon: 15.0,
+    };
+    signed(canvas, &lines(canvas, text, Style::Body), icon, colour, lying)
+}
+
+fn lines(canvas: Canvas, text: &str, style: Style) -> Lines {
+    Lines::new(&signs(text), style, canvas.look.ink(), WIDEST, usize::MAX)
+}
+
+fn signed(canvas: Canvas, words: &Lines, icon: Option<&str>, colour: Option<Colour>, lying: Lying) -> Part {
+    let Lying { around, round, .. } = lying;
+    let mut row = Row::new(around.w, words.pitch);
+    let at_sign = moved(row.put(Size::new(lying.sign, lying.sign)), 0.0, around.h);
     row.skip(6.0);
-    let picture = icon.map(|icon| (icon, row.put(ICON)));
-    if picture.is_some() {
-        row.skip(4.0);
+    let picture = icon.and_then(|icon| {
+        let area = moved(row.put(Size::new(lying.icon, lying.icon)), 0.0, around.h);
+        row.skip(5.0);
+        canvas.symbol(icon, canvas.look.pen(colour)[1], 12.0, area)
+    });
+    let text = Point::new(row.size().w, around.h);
+    let all = Size::new(text.x + words.size.w + around.w + 3.0, words.size.h + 2.0 * around.h);
+    let part = Part::on_glass(canvas, all, round);
+    part.add(&sign(canvas, at_sign, colour));
+    if let Some(picture) = picture {
+        part.add(&picture);
     }
-    let text = row.put(size);
-    row.skip(10.0);
-
-    let part = Part::new(canvas, row.size());
-    let area = part.size.at(0.0, 0.0);
-    let outline = Outline::new().rounded(area, (area.h / 2.0).min(12.0));
-    let back = canvas.fill(outline.path(), colour);
-    shade(&back, Glow::new(BLACK.faded(0.25), 4.0, 2.0));
-    back.setShadowPath(Some(outline.path()));
-    part.add(&back);
-    part.add(&canvas.stroke(outline.path(), WHITE.faded(0.85), 1.0));
-    part.add(&brand(canvas, mark, ink, colour));
-    if let Some(symbol) = picture.and_then(|(icon, area)| canvas.symbol(icon, ink, 11.0, area)) {
-        part.add(&symbol);
-    }
-    part.add(&canvas.words(&words, text));
-    part
-}
-
-/// Words alone, in that colour.
-pub(crate) fn text(canvas: Canvas, text: &str, colour: Colour) -> Part {
-    let words = Words::strong(text, colour);
-    let size = words.size(1000.0);
-    let mut row = Row::new(0.0, size.h);
-    let mark = row.put(BRAND);
-    row.skip(4.0);
-    let area = row.put(size);
-    let part = Part::new(canvas, row.size());
-    part.add(&brand(canvas, mark, colour, colour.ink()));
-    let words = canvas.words(&words, area);
-    shade(&words, Glow::new(BLACK.faded(0.55), 2.0, 0.0));
-    part.add(&words);
+    part.add(&words.paint(canvas, text));
     part
 }
 
 /// The number of a step.
-pub(crate) fn badge(canvas: Canvas, number: u8, colour: Colour) -> Part {
+pub(crate) fn badge(canvas: Canvas, number: u8, colour: Option<Colour>) -> Part {
     let part = Part::new(canvas, Size::new(BADGE, BADGE));
     let area = part.size.at(0.0, 0.0);
     let disc = Outline::new().oval(area);
-    let back = canvas.fill(disc.path(), colour);
-    shade(&back, Glow::new(BLACK.faded(0.30), 4.0, 2.0));
-    back.setShadowPath(Some(disc.path()));
-    part.add(&back);
-    part.add(&canvas.stroke(disc.path(), WHITE, 2.0));
-    let number = Words::new(&number.to_string(), Style::Label, colour.ink());
+    let (fill, ink) = canvas.look.fill(colour);
+    let ground = canvas.fill(disc.path(), fill[1]);
+    shade(&ground, Glow::new(BLACK.faded(0.34), 4.0, 2.0));
+    ground.setShadowPath(Some(disc.path()));
+    let face = canvas.gradient(area, &fill, (0.1, 0.1), (0.9, 0.9));
+    face.setCornerRadius(BADGE / 2.0);
+    let rim = Outline::new().oval(area.grown(-0.5));
+    let number = Words::new(&number.to_string(), Style::Label, ink);
+    part.add(&ground);
+    part.add(&face);
+    part.add(&canvas.stroke(rim.path(), WHITE.faded(0.6), 1.0));
     part.add(&canvas.line(&number, number.line(BADGE).around(area.center())));
-    part
-}
-
-/// A few words on a card.
-pub(crate) fn note(canvas: Canvas, text: &str, icon: Option<&str>, colour: Colour) -> Part {
-    const SIDE: f64 = 14.0;
-    const EDGE: f64 = 11.0;
-    const HEADER: f64 = 16.0;
-    let look = canvas.look;
-    let words = Words::new(text, Style::Body, look.ink());
-    let size = words.size(232.0);
-    let name = Words::new("Freefall", Style::Label, look.pale_ink());
-    let mut row = Row::new(SIDE, HEADER);
-    let picture = row.put(ICON);
-    row.skip(5.0);
-    let title = row.put(name.line(100.0));
-    let width = (size.w + SIDE).max(row.size().w) + SIDE;
-
-    let part = Part::new(canvas, Size::new(width, EDGE + HEADER + 4.0 + size.h + EDGE));
-    let area = part.size.at(0.0, 0.0);
-    part.add(&canvas.surface(&Outline::new().rounded(area, 10.0)));
-    let bar = Outline::new().rounded(Rect::new(4.0, 8.0, 3.0, area.h - 16.0), 1.5);
-    part.add(&canvas.fill(bar.path(), colour));
-    let header = Part::new(canvas, row.size());
-    header.layer.setFrame(rect(header.size.at(0.0, EDGE)));
-    if let Some(icon) = canvas.icon(icon, colour, 11.0, picture) {
-        header.add(&icon);
-    }
-    header.add(&canvas.line(&name, title));
-    part.add(&header.layer);
-    part.add(&canvas.words(&words, size.at(SIDE, EDGE + HEADER + 4.0)));
     part
 }
 
 /// What takes a drawing away.
 pub(crate) fn close(canvas: Canvas, area: Rect) -> Retained<CALayer> {
-    let look = canvas.look;
-    let disc = Outline::new().oval(area);
-    let layer = canvas.fill(disc.path(), look.surface().faded(0.95));
-    shade(&layer, Glow::new(BLACK.faded(0.30), 3.0, 1.0));
-    layer.setShadowPath(Some(disc.path()));
-    layer.addSublayer(&canvas.stroke(disc.path(), look.ink().faded(0.15), 0.5));
-    let at = |x: f64, y: f64| area.center().moved(x, y);
-    let cross = Outline::new().start(at(-3.5, -3.5)).line(at(3.5, 3.5));
-    let cross = cross.start(at(3.5, -3.5)).line(at(-3.5, 3.5));
-    layer.addSublayer(&canvas.stroke(cross.path(), look.ink().faded(0.8), 1.6));
-    layer.into_super()
+    let part = Part::on_glass(canvas, Size::new(area.w, area.h), area.h / 2.0);
+    let at = |x: f64, y: f64| Point::new(area.w / 2.0 + x, area.h / 2.0 + y);
+    let cross = Outline::new().start(at(-3.0, -3.0)).line(at(3.0, 3.0));
+    let cross = cross.start(at(3.0, -3.0)).line(at(-3.0, 3.0));
+    part.add(&canvas.stroke(cross.path(), canvas.look.ink(), 1.5));
+    part.layer.setFrame(rect(area));
+    part.layer
 }
 
 /// From a card to what it is about.
-pub(crate) fn tie(canvas: Canvas, (from, to): (Point, Point), colour: Colour) -> Retained<CALayer> {
-    let line = canvas.stroke(Outline::new().start(from).line(to).path(), colour.faded(0.8), 1.5);
-    line.setLineDashPattern(Some(&NSArray::from_retained_slice(&[4, 4].map(NSNumber::new_i32))));
+pub(crate) fn tie(canvas: Canvas, (from, to): (Point, Point), colour: Option<Colour>) -> Retained<CALayer> {
+    let ink = canvas.look.pen(colour)[1];
+    let line = canvas.stroke(Outline::new().start(from).line(to).path(), ink, 1.5);
     let dot = Outline::new().oval(Size::new(6.0, 6.0).around(to));
-    line.addSublayer(&canvas.fill(dot.path(), colour.faded(0.8)));
+    line.addSublayer(&canvas.fill(dot.path(), ink));
     line.into_super()
 }
 
@@ -176,35 +169,38 @@ mod tests {
             is_dark: false,
             is_strong: false,
             is_still: false,
+            is_opaque: false,
         },
         scale: 2.0,
         still_at: None,
     };
 
     #[test]
-    fn all_that_is_written_carries_the_mark() {
-        let orange = CANVAS.look.orange();
-        let words = Words::new("Save", Style::Label, orange).size(280.0);
-        assert_eq!(tag(CANVAS, "Save", None, orange).size.w, words.w + 38.0);
-        assert_eq!(tag(CANVAS, "Save", Some("star.fill"), orange).size.w, words.w + 56.0);
-        let words = Words::strong("Save", orange).size(280.0);
-        assert_eq!(text(CANVAS, "Save", orange).size.w, words.w + 18.0);
-        let words = Words::new("Save", Style::Body, orange).size(280.0);
-        assert_eq!(
-            note(CANVAS, "Save", None, orange).size.h,
-            words.h + 42.0,
-            "its first line is who says it"
-        );
+    fn all_that_is_written_carries_the_sign() {
+        let words = |style| Words::new("Save", style, WHITE).line(WIDEST).w;
+        let (label, body) = (words(Style::Label), words(Style::Body));
+        let round = |icon| tag(CANVAS, "Save", icon, None).size;
+        assert_eq!(round(None), Size::new(label + 43.0, 26.0));
+        assert_eq!(round(Some("star.fill")).w, label + 62.0);
+        assert_eq!(round(Some("no such icon")).w, label + 62.0, "its place stays free");
+        let card = note(CANVAS, "Save", None, None).size;
+        assert_eq!(card, Size::new(body + 50.0, 41.0));
     }
 
     #[test]
     fn a_long_label_goes_on_below() {
-        let orange = CANVAS.look.orange();
         let long = "Press this one first, and then the one beside it, until the list is empty";
-        let (short, long) = (
-            tag(CANVAS, "Save", None, orange).size,
-            tag(CANVAS, long, None, orange).size,
-        );
-        assert!(long.w < 280.0 + 40.0 && long.h > 1.5 * short.h, "{long:?}");
+        let [short, long] = ["Save", long].map(|text| tag(CANVAS, text, None, None).size);
+        assert!(long.w < WIDEST + 45.0 && long.h > 1.5 * short.h, "{long:?}");
+    }
+
+    #[test]
+    fn every_number_fits_on_its_disc() {
+        for number in 1..100 {
+            let wide = Words::new(&number.to_string(), Style::Label, WHITE).line(WIDEST).w;
+            // Its corners are farther from the middle than its sides.
+            let corner = (wide / 2.0).hypot(Style::Label.letters().capitals() / 2.0);
+            assert!(corner < BADGE / 2.0 - 2.0, "{number}: {wide}");
+        }
     }
 }

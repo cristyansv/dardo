@@ -1,6 +1,6 @@
 //! Text in quotes, as lines carry it.
 
-use freefall_text::text::strip;
+use dardo_text::text::strip;
 
 pub(crate) const CUT_OFF: &str = "unterminated quoted string";
 

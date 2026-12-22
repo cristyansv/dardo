@@ -23,7 +23,7 @@ the tag `python-and-swift`.
 - The installer, the updates, the feed of versions.
 - `freefall run`, `replay` and `bench`: the brain has no eyes and hands of its own
   any more. The apps have them.
-- MCP over HTTP. `freefall mcp` talks over standard input and output.
+- MCP over HTTP. `dardo mcp` talks over standard input and output.
 - Saved routines and the pointer models: they were experiments.
 - Whisper and Canary through ONNX: slower or less precise than what stays.
   Whisper runs through whisper.cpp (`whisper-local`).
@@ -33,13 +33,19 @@ the tag `python-and-swift`.
 
 ## Changed
 
+- **The name**, and with it those of the program, its files and its variables:
+  `dardo`, `~/.config/dardo/`, `DARDO_*`.
+- **What you ask for is no question.** "Send it" sends it, "delete the draft"
+  deletes it. The original asked each time. It still asks for what you did not
+  ask for, and for every payment. You can answer with the voice.
 - **Fewer questions.** Writing into a field of its own window does not ask because
   of what the field is called. Sending what is in it does. A line does not ask
   either because nobody knows which field has the keyboard, as is so right after
   every click and shortcut.
 - **A step waits for the screen**, not for a fixed time.
 - **Settings.** The app keeps its own in one JSON file, and does not read those of
-  the original. `~/.config/freefall/config.toml` is as it was. A setting that
+  the original. `config.toml` has the form it had; it is now
+  in `~/.config/dardo/`. A setting that
   does not exist, or not any more, is told and does nothing.
 - **A key alone changes nothing** in a terminal: only the services that you named
   get something. The app names them all and asks.

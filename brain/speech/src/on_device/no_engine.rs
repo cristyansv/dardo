@@ -1,8 +1,8 @@
-//! A Freefall that runs no model itself. Its catalog is empty, so nobody has
+//! A Dardo that runs no model itself. Its catalog is empty, so nobody has
 //! one to ask for.
 
-use freefall_kernel::SpeechError;
-use freefall_kernel::speech::Samples;
+use dardo_kernel::SpeechError;
+use dardo_kernel::speech::Samples;
 
 use super::catalog::SpeechModel;
 use super::store::Store;

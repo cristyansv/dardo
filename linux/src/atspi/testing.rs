@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use freefall_console::privacy::ProcessProbe;
+use dardo_console::privacy::ProcessProbe;
 
 use super::roles::{ROLE_PASSWORD_TEXT, state};
 use super::{NodeInfo, ObjRef, Source};
@@ -89,7 +89,7 @@ impl FakeBus {
             obj(":1.5", "/w"),
             "frame",
             23,
-            "Freefall Fixture",
+            "Dardo Fixture",
             [100, 100, 400, 300],
             vec![
                 obj(":1.5", "/name"),

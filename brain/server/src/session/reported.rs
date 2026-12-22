@@ -3,10 +3,10 @@
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
-use freefall_lines::Element;
-use freefall_planner::{LineId, Report};
-use freefall_protocol::brain::{AxElement, AxFocus, ClientState};
-use freefall_text::text::prefix;
+use dardo_lines::Element;
+use dardo_planner::{LineId, Report};
+use dardo_protocol::brain::{AxElement, AxFocus, ClientState};
+use dardo_text::text::prefix;
 
 /// A report that arrives sooner than this after a line moved keyboard focus,
 /// in seconds, may have been read before it.
@@ -52,32 +52,23 @@ impl Reported {
     }
 
     /// For the planner. `last`: the last line that was sent.
-    pub fn report(&self, last: LineId, clicks_keep_app: bool) -> Report {
-        let focus = self.focus(last);
-        let bundle = |focus: &AxFocus| {
-            // Any line since then may have sent the keys to another app.
-            let current = number(focus.after_cmd.as_deref()) == last;
-            self.read(|state| state.frontmost_bundle.clone().filter(|_| current))
+    pub fn report(&self, last: LineId) -> Report {
+        let (moved_at, mover) = self.moved.get();
+        let reported = self.last.borrow();
+        let new = reported.as_ref().filter(|(at, _)| *at >= moved_at + FOCUS_LAG);
+        // A slow read can report old focus long after, so the app says after
+        // which line it began to read.
+        let is_now = |focus: &&AxFocus| (mover..=last).contains(&number(focus.after_cmd.as_deref()));
+        let focused = |state: &ClientState| {
+            let focus = state.ax_focus.as_ref().filter(is_now)?;
+            element(focus.clone(), state.frontmost_bundle.clone())
         };
         Report {
             front_app: self.front_app(),
-            front_bundle: focus.as_ref().and_then(bundle),
-            focus: focus.and_then(element),
-            clicks_keep_app,
+            is_new: new.is_some_and(|(_, state)| state.ax_focus.as_ref().is_none_or(|focus| is_now(&focus))),
+            focus: new.and_then(|(_, state)| focused(state)),
             held: self.held(),
         }
-    }
-
-    /// The focused element, unless the report may be from before the last
-    /// line that moved focus. A slow read can report old focus long after, so
-    /// the app says after which line it began to read.
-    fn focus(&self, last: LineId) -> Option<AxFocus> {
-        let (moved_at, mover) = self.moved.get();
-        let reported = self.last.borrow();
-        let (at, state) = reported.as_ref()?;
-        let focus = state.ax_focus.clone()?;
-        let after = number(focus.after_cmd.as_deref());
-        (*at >= moved_at + FOCUS_LAG && (mover..=last).contains(&after)).then_some(focus)
     }
 
     /// For the prompt. The focus is app text for the safety gate only, and
@@ -99,12 +90,13 @@ impl Reported {
     }
 }
 
-/// `None`: it has no role.
-fn element(focus: AxFocus) -> Option<Arc<Element>> {
+/// `app`: the bundle id of the one it is in. `None`: it has no role.
+fn element(focus: AxFocus, app: Option<String>) -> Option<Arc<Element>> {
     let told = AxElement {
         role: focus.role,
         title: Some(focus.title),
         dialog: focus.context,
+        app,
         ..AxElement::default()
     };
     Element::read(told).map(Arc::new)
@@ -112,7 +104,7 @@ fn element(focus: AxFocus) -> Option<Arc<Element>> {
 
 #[cfg(test)]
 mod tests {
-    use freefall_lines::testing::element;
+    use dardo_lines::testing::element;
     use serde_json::{Value, json};
 
     use super::*;
@@ -145,35 +137,37 @@ mod tests {
         reported.focus_moved(10.0, 5);
         let found = |at, after: Option<&str>, last| {
             reported.update(at, state(focus_after(after)));
-            let report = reported.report(last, false);
-            (report.focus.is_some(), report.front_bundle.is_some())
+            let report = reported.report(last);
+            assert_eq!(report.focus.is_some(), report.is_new);
+            report.is_new
         };
         let (fourth, fifth, sixth) = (name(4), name(5), name(6));
-        assert_eq!(found(11.3, Some(&fifth), 5), (true, true));
-        assert_eq!(found(11.1, Some(&fifth), 5), (false, false), "too soon");
-        assert_eq!(found(20.0, Some(&fourth), 5), (false, false), "read before the move");
-        assert_eq!(found(20.0, None, 5), (false, false));
-        assert_eq!(
-            found(20.0, Some(&sixth), 5),
-            (false, false),
-            "a line that was never sent"
-        );
-        // A scroll since then does not move focus, but keys may go elsewhere.
-        assert_eq!(found(20.0, Some(&fifth), 6), (true, false));
+        assert!(found(11.3, Some(&fifth), 5));
+        assert!(!found(11.1, Some(&fifth), 5), "too soon");
+        assert!(!found(20.0, Some(&fourth), 5), "read before the move");
+        assert!(!found(20.0, None, 5));
+        assert!(!found(20.0, Some(&sixth), 5), "a line that was never sent");
+        assert!(found(20.0, Some(&fifth), 6), "a scroll since then moves nothing");
+        // Nobody knows what has the keys, and that is news, too.
+        for (at, is_new) in [(11.1, false), (11.3, true)] {
+            reported.update(at, state(json!({})));
+            let report = reported.report(5);
+            assert_eq!((report.is_new, report.focus), (is_new, None));
+        }
     }
 
     #[test]
     fn before_any_line_a_report_without_one_counts() {
         let reported = Reported::default();
         reported.update(1.3, state(focus_after(None)));
-        let report = reported.report(0, true);
+        let report = reported.report(0);
         let button = Element {
             dialog: "Delete?".into(),
+            app: "com.apple.Notes".into(),
             ..element("AXButton", "OK")
         };
         assert_eq!(report.focus.as_deref(), Some(&button));
         assert_eq!(report.front_app.as_deref(), Some("Notes"));
-        assert!(report.clicks_keep_app);
     }
 
     #[test]
@@ -182,11 +176,8 @@ mod tests {
         assert_eq!(reported.hint(), None);
         reported.update(9.0, state(focus_after(None)));
         reported.update(10.0, state(json!({"held": ["cmd"]})));
-        let report = reported.report(0, false);
-        assert_eq!(
-            (report.focus, report.front_app, report.front_bundle),
-            (None, None, None)
-        );
+        let report = reported.report(0);
+        assert_eq!((report.focus, report.front_app), (None, None));
         assert_eq!(report.held, ["cmd"]);
     }
 

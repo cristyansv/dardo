@@ -2,12 +2,12 @@
 
 use std::time::Duration;
 
-use freefall_eyes::Hold;
-use freefall_hands::Refusal;
-use freefall_lines::Command;
-use freefall_protocol::brain::{ClockReport, InkShape, LiveActivity, LiveState, LiveTranscript};
-use freefall_protocol::{ErrorEvent, Label, TaskUpdated};
-use freefall_system::{Facts, Handle, Mapping, Point, Rect};
+use dardo_eyes::Hold;
+use dardo_hands::Refusal;
+use dardo_lines::Command;
+use dardo_protocol::brain::{ClockReport, InkShape, LiveActivity, LiveState, LiveTranscript};
+use dardo_protocol::{ErrorEvent, Label, TaskUpdated};
+use dardo_system::{Facts, Handle, Mapping, Point, Rect};
 use tokio::sync::oneshot;
 
 use crate::tasks::Step;
@@ -31,6 +31,8 @@ pub enum Told {
     /// It does not. Why, when the user should know.
     GivesUp(Option<String>),
     Acts(Point),
+    /// It has written this into an app.
+    Types(String),
     Shows(Box<Showing>),
     /// Where the brain looked, and for how long to show it.
     Looked(InkShape, Rect, Duration),

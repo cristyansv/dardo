@@ -5,13 +5,13 @@ use std::env;
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_console::args::Args;
-use freefall_console::backend::{Accessibility, Backends, Capture, Deed, Input};
-use freefall_console::plan::Mapping;
-use freefall_console::privacy::{AxNode, ProcessProbe, TargetBinding};
-use freefall_console::runner::Opened;
-use freefall_protocol::Mode;
-use freefall_protocol::brain::AxElement;
+use dardo_console::args::Args;
+use dardo_console::backend::{Accessibility, Backends, Capture, Deed, Input};
+use dardo_console::plan::Mapping;
+use dardo_console::privacy::{AxNode, ProcessProbe, TargetBinding};
+use dardo_console::runner::Opened;
+use dardo_protocol::Mode;
+use dardo_protocol::brain::AxElement;
 
 use crate::atspi_dbus::DbusSource;
 use crate::ax::AtspiAx;

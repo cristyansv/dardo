@@ -13,10 +13,10 @@
 //! none of those patterns). One action is chosen in `uia::plan_act`; never a
 //! password field.
 
-use freefall_console::backend::{Accessibility, Deed};
-use freefall_console::plan::Mapping;
-use freefall_console::privacy::{AxNode, TargetBinding};
-use freefall_protocol::brain::AxElement;
+use dardo_console::backend::{Accessibility, Deed};
+use dardo_console::plan::Mapping;
+use dardo_console::privacy::{AxNode, TargetBinding};
+use dardo_protocol::brain::AxElement;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationExpandCollapsePattern,

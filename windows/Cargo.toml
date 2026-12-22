@@ -1,6 +1,6 @@
 [package]
-name = "freefall-windows"
-description = "Freefall for Windows"
+name = "dardo-windows"
+description = "Dardo for Windows"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,23 +8,23 @@ license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "freefall-windows"
+name = "dardo-windows"
 path = "src/main.rs"
 
 # Win32 test target for the end-to-end test on windows-latest: a window with
 # a text field, a password field and a button. On other OSes it only says so.
 [[bin]]
-name = "freefall-fixture"
+name = "dardo-fixture"
 path = "src/bin/fixture.rs"
 
 [dependencies]
-freefall-console.workspace = true
-freefall-picture.workspace = true
-freefall-protocol.workspace = true
+dardo-console.workspace = true
+dardo-picture.workspace = true
+dardo-protocol.workspace = true
 
 [dev-dependencies]
-freefall-console = { workspace = true, features = ["testing"] }
-freefall-lines = { workspace = true, features = ["testing"] }
+dardo-console = { workspace = true, features = ["testing"] }
+dardo-lines = { workspace = true, features = ["testing"] }
 
 # Microsoft's own projection of the Windows API, pinned exactly (Cargo.lock
 # holds every transitive crate with its checksum). Only the features used.

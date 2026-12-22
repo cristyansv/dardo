@@ -1,6 +1,6 @@
-//! What this crate needs of places that `freefall-system` does not have.
+//! What this crate needs of places that `dardo-system` does not have.
 
-use freefall_system::{Display, Point, Rect};
+use dardo_system::{Display, Point, Rect};
 use objc2_core_foundation::CGPoint;
 
 /// How large something is, wherever it goes.
@@ -24,6 +24,12 @@ impl Size {
     pub fn around(self, center: Point) -> Rect {
         self.at(center.x - self.w / 2.0, center.y - self.h / 2.0)
     }
+}
+
+/// So far on the way from one to the other.
+pub(crate) fn between(from: Size, to: Size, share: f64) -> Size {
+    let mix = |from: f64, to: f64| from + (to - from) * share;
+    Size::new(mix(from.w, to.w), mix(from.h, to.h))
 }
 
 pub(crate) fn moved(area: Rect, dx: f64, dy: f64) -> Rect {

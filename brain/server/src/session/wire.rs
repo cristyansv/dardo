@@ -2,11 +2,11 @@
 
 use std::cell::Cell;
 
-use freefall_kernel::SessionClock;
-use freefall_kernel::connection::Message;
-use freefall_protocol::brain::encode_brain;
-use freefall_protocol::media::{MediaKind, encode};
-use freefall_protocol::{ErrorEvent, Label, LabelUpdated, ev};
+use dardo_kernel::SessionClock;
+use dardo_kernel::connection::Message;
+use dardo_protocol::brain::encode_brain;
+use dardo_protocol::media::{MediaKind, encode};
+use dardo_protocol::{ErrorEvent, Label, LabelUpdated, ev};
 use serde::Serialize;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -83,7 +83,7 @@ impl Wire {
 
 #[cfg(test)]
 mod tests {
-    use freefall_protocol::Say;
+    use dardo_protocol::Say;
     use serde_json::{Value, json};
     use tokio::sync::mpsc::unbounded_channel;
 

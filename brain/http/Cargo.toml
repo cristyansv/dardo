@@ -1,5 +1,5 @@
 [package]
-name = "freefall-http"
+name = "dardo-http"
 description = "One HTTP client for every service the brain calls: pooled connections, errors that are safe to show, event streams"
 version.workspace = true
 edition.workspace = true
@@ -14,7 +14,7 @@ testing = []
 [dependencies]
 async-stream.workspace = true
 base64.workspace = true
-freefall-kernel.workspace = true
+dardo-kernel.workspace = true
 futures-util.workspace = true
 reqwest.workspace = true
 serde.workspace = true
@@ -22,5 +22,5 @@ serde_json.workspace = true
 url.workspace = true
 
 [dev-dependencies]
-freefall-http = { path = ".", features = ["testing"] }
+dardo-http = { path = ".", features = ["testing"] }
 tokio = { workspace = true, features = ["io-util", "macros"] }

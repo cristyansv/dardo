@@ -2,7 +2,7 @@
 
 use std::mem::{replace, take};
 
-use freefall_http::image::DataUrl;
+use dardo_http::image::DataUrl;
 use serde_json::{Value, json};
 use url::Url;
 

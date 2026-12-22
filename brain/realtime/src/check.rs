@@ -3,9 +3,9 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_kernel::decider::{Answer, Kind};
-use freefall_kernel::{Decider, Observation, Question, SessionClock};
-use freefall_live::{Act, Eyes, Finder};
+use dardo_kernel::decider::{Answer, Kind};
+use dardo_kernel::{Decider, Observation, Question};
+use dardo_live::{Act, Eyes, Finder};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
@@ -18,18 +18,16 @@ const SETTLED: Duration = Duration::from_secs(1);
 pub struct Check {
     judge: Rc<dyn Decider>,
     eyes: Eyes,
-    clock: SessionClock,
     /// It knows when the last action ended.
     pace: Rc<Pace>,
 }
 
 impl Check {
     /// `None`: nobody here can answer (`can_check`).
-    pub fn new(finder: &Finder, clock: SessionClock, pace: Rc<Pace>) -> Option<Check> {
+    pub fn new(finder: &Finder, pace: Rc<Pace>) -> Option<Check> {
         Some(Check {
             judge: judge(finder)?,
             eyes: finder.eyes.clone(),
-            clock,
             pace,
         })
     }
@@ -48,7 +46,10 @@ impl Check {
 
     async fn probability(&self, question: &str) -> Result<f64, String> {
         let frame = match self.pace.acted().filter(|ended| ended.elapsed() < SETTLED) {
-            Some(ended) => self.eyes.look_after(Act::ended(self.clock.at(ended))).await,
+            Some(ended) => {
+                let posted = self.eyes.at(ended);
+                self.eyes.look_after(Act { posted, opened: false }).await
+            }
             None => self.eyes.look(),
         };
         let frame = frame.ok_or_else(|| format!("the screen cannot be shown now: {}", self.eyes.why_not()))?;
@@ -81,9 +82,9 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use std::time::Duration;
 
-    use freefall_kernel::decider::{Answer, DecideError, Judgment, Kind};
-    use freefall_kernel::{Decider, Observation, Question};
-    use freefall_live::testing::World;
+    use dardo_kernel::decider::{Answer, DecideError, Judgment, Kind};
+    use dardo_kernel::{Decider, Observation, Question};
+    use dardo_live::testing::World;
     use futures_util::future::{LocalBoxFuture, join};
     use serde_json::json;
     use tokio::time::{Instant, advance, sleep};
@@ -147,14 +148,14 @@ mod tests {
             judge: Some(judge.clone()),
             ..world.finder()
         };
-        let check = Check::new(&finder, SessionClock::start(), pace.clone());
+        let check = Check::new(&finder, pace.clone());
         (pace, check)
     }
 
     #[test]
     fn needs_a_judge_that_sees() {
         let (world, pace) = (World::new(), Rc::new(Pace::new(&facts())));
-        assert!(Check::new(&world.finder(), SessionClock::start(), pace).is_none());
+        assert!(Check::new(&world.finder(), pace).is_none());
         assert!(check(&world, &judge(true)).1.is_none());
         assert!(check(&world, &judge(false)).1.is_some());
     }

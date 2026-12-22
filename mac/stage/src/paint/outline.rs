@@ -3,13 +3,12 @@
 use std::f64::consts::FRAC_PI_2;
 use std::ptr::null;
 
-use freefall_system::{Point, Rect};
+use dardo_system::{Point, Rect};
 use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::{CGLineCap, CGLineJoin, CGMutablePath, CGPath};
 
 use super::place::{point, rect};
 use crate::curve::{bend, smooth};
-use crate::layout::{Balloon, ROUND, TAIL_BASE};
 use crate::shape::Shape;
 
 /// A line without a width, in pieces. Each piece goes on from the last one.
@@ -119,37 +118,24 @@ impl Outline {
             .close()
     }
 
-    /// The whole circle, from the top and around.
-    pub fn circle(self, middle: Point, radius: f64) -> Outline {
-        self.arc(middle, radius, -FRAC_PI_2, 4.0 * FRAC_PI_2)
-    }
-
-    /// Of a bubble, with a tail that ends at who speaks.
-    pub fn balloon(self, Balloon { area, tail }: Balloon) -> Outline {
-        let (left, top, right, bottom) = (area.x, area.y, area.right(), area.bottom());
-        let radius = ROUND.min(area.h / 2.0);
-        let corner = |line: Outline, x: f64, y: f64, quarter: f64| {
-            line.arc(Point::new(x, y), radius, quarter * FRAC_PI_2, FRAC_PI_2)
+    /// Around an area with round corners, from the middle of its right side,
+    /// or of its left one, and back there.
+    pub fn around(self, area: Rect, radius: f64, from_right: bool) -> Outline {
+        let radius = radius.min(area.w / 2.0).min(area.h / 2.0).max(0.0);
+        let inner = area.grown(-radius);
+        // In quarters of a turn from the right, as the corners come.
+        let corner = |line: Outline, quarter: usize| {
+            let (x, y) = [
+                (inner.right(), inner.bottom()),
+                (inner.x, inner.bottom()),
+                (inner.x, inner.y),
+                (inner.right(), inner.y),
+            ][quarter % 4];
+            line.arc(Point::new(x, y), radius, quarter as f64 * FRAC_PI_2, FRAC_PI_2)
         };
-        // Down on the right side and up on the left one, as the outline goes.
-        let side = |line: Outline, x: f64, out: f64| {
-            if (tail.x - x) * out <= 0.0 {
-                return line;
-            }
-            let at = |by: f64| Point::new(x, tail.y + by * out);
-            let half = TAIL_BASE / 2.0;
-            let line = line.line(at(-half)).bend(at(-1.0).moved(2.0 * out, 0.0), tail);
-            line.bend(at(1.0).moved(2.0 * out, 0.0), at(half))
-        };
-        let line = self.start(Point::new(left + radius, top));
-        let line = side(corner(line, right - radius, top + radius, -1.0), right, 1.0);
-        let line = corner(
-            corner(line, right - radius, bottom - radius, 0.0),
-            left + radius,
-            bottom - radius,
-            1.0,
-        );
-        corner(side(line, left, -1.0), left + radius, top + radius, 2.0).close()
+        let (x, first) = if from_right { (area.right(), 0) } else { (area.x, 2) };
+        let start = self.start(Point::new(x, area.center().y));
+        (first..first + 4).fold(start, corner).close()
     }
 
     /// All that a line of that width along this one covers.

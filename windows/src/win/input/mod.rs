@@ -4,10 +4,10 @@
 mod background;
 mod drive;
 
-use freefall_console::backend::Input;
-use freefall_console::plan::{Held, PlannedEvent};
-use freefall_console::privacy::TargetBinding;
-use freefall_protocol::Mode;
+use dardo_console::backend::Input;
+use dardo_console::plan::{Held, PlannedEvent};
+use dardo_console::privacy::TargetBinding;
+use dardo_protocol::Mode;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::HKL;
 

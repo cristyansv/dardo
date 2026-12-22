@@ -2,11 +2,11 @@
 
 use std::rc::Rc;
 
-use freefall_http::Http;
-use freefall_kernel::config::{ConfigError, split_spec};
-use freefall_kernel::egress::NEMOTRON_DEFAULT_URL;
-use freefall_kernel::{Config, Decider, Model};
-use freefall_text::text::quoted;
+use dardo_http::Http;
+use dardo_kernel::config::{ConfigError, split_spec};
+use dardo_kernel::egress::NEMOTRON_DEFAULT_URL;
+use dardo_kernel::{Config, Decider, Model};
+use dardo_text::text::quoted;
 
 use crate::fake::Fake;
 use crate::gemini::{self, Gemini};
@@ -105,10 +105,10 @@ fn or<'a>(given: &'a str, default: &'a str) -> &'a str {
 
 #[cfg(test)]
 mod tests {
-    use freefall_http::testing::{Answer, StubServer};
-    use freefall_kernel::Observation;
-    use freefall_kernel::egress::{Job, is_local};
-    use freefall_kernel::testing::ScriptedModel;
+    use dardo_http::testing::{Answer, StubServer};
+    use dardo_kernel::Observation;
+    use dardo_kernel::egress::{Job, is_local};
+    use dardo_kernel::testing::ScriptedModel;
 
     use super::*;
     use crate::testing::{env, judgments, predicate};
@@ -176,7 +176,7 @@ mod tests {
             assert_eq!(made(spec, &Config::default()).err().expect(spec).to_string(), why);
         }
         let away = Config {
-            env: env(&[("FREEFALL_NEMOTRON_BASE_URL", "http://example.com/v1")]),
+            env: env(&[("DARDO_NEMOTRON_BASE_URL", "http://example.com/v1")]),
             ..Config::default()
         };
         assert!(made("nemotron", &away).is_err(), "its address is not this computer's");

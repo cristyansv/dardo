@@ -1,9 +1,10 @@
 //! What is open over an app: its menus, popovers, sheets and dialogs. Found
 //! without walking the app, so that no limit cuts them.
 
-use freefall_system::{Attribute, Facts, Handle};
+use dardo_system::{Attribute, Facts, Handle};
 
 use super::context::layer_of;
+use super::walk::shows;
 
 /// How far up from the element with the keys what opened is looked for.
 const PARENTS: usize = 16;
@@ -12,7 +13,7 @@ pub(super) fn open_containers(app: &Handle, windows: &[Handle]) -> Vec<Handle> {
     let mut open: Vec<Handle> = Vec::new();
     let mut add = |element: Handle, facts: &Facts| {
         // A menu that is closed is there too, and nowhere.
-        let shows = facts.area.is_some_and(|area| area.w > 1.0 && area.h > 1.0);
+        let shows = facts.area.is_some_and(shows);
         if layer_of(facts).is_some() && shows && !open.iter().any(|known| known.is(&*element)) {
             open.push(element);
         }

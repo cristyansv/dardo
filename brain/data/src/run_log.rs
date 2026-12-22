@@ -6,9 +6,9 @@ use std::fs::File;
 use std::io::{self, Write, stderr};
 use std::path::{Path, PathBuf};
 
-use freefall_kernel::SessionClock;
-use freefall_kernel::private::{self, reason};
-use freefall_planner::Journal;
+use dardo_kernel::SessionClock;
+use dardo_kernel::private::{self, reason};
+use dardo_planner::Journal;
 use serde::Serialize;
 use serde_json::Value;
 

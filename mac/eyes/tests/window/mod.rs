@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::thread;
 
 use block2::RcBlock;
+use dardo_system::Rect;
+use dardo_system::testing::app_behind;
 use dispatch2::{DispatchQueue, MainThreadBound};
-use freefall_system::Rect;
-use freefall_system::testing::app_behind;
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
@@ -257,7 +257,7 @@ fn window(main: MainThreadMarker) -> Retained<NSWindow> {
         window.setReleasedWhenClosed(false);
         window
     };
-    window.setTitle(ns_string!("Freefall test"));
+    window.setTitle(ns_string!("Dardo test"));
     // SAFETY: a name of the system.
     let bright = NSAppearance::appearanceNamed(unsafe { NSAppearanceNameAqua });
     window.setAppearance(bright.as_deref());

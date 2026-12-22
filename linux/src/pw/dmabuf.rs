@@ -64,7 +64,7 @@ mod tests {
         // is ignored, as on a buffer that needs no sync.
         use std::io::Write;
         use std::os::fd::AsRawFd;
-        let path = std::env::temp_dir().join(format!("freefall-dmabuf-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("dardo-dmabuf-{}", std::process::id()));
         let mut file = std::fs::File::create(&path).unwrap();
         let bytes: Vec<u8> = (0..=255).cycle().take(8192).collect();
         file.write_all(&bytes).unwrap();

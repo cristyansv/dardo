@@ -9,9 +9,9 @@ mod engine;
 mod language;
 mod store;
 
-use freefall_kernel::config::Env;
-use freefall_kernel::speech::Samples;
-use freefall_kernel::{Recognizer, SpeechError};
+use dardo_kernel::config::Env;
+use dardo_kernel::speech::Samples;
+use dardo_kernel::{Recognizer, SpeechError};
 use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
 
@@ -55,7 +55,7 @@ mod tests {
     use super::*;
     use crate::testing::recorded;
 
-    /// `cargo test -p freefall-speech -- --ignored`
+    /// `cargo test -p dardo-speech -- --ignored`
     #[tokio::test]
     #[ignore = "needs a downloaded speech model"]
     async fn the_downloaded_models_understand_recorded_speech() {

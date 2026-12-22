@@ -1,17 +1,17 @@
 //! What speech-to-text hears in WAV files (16-bit mono):
-//! `cargo run --release -p freefall-speech --example transcribe -- <spec> <wav>...`
+//! `cargo run --release -p dardo-speech --example transcribe -- <spec> <wav>...`
 //!
 //! One line per file: milliseconds, path, text, with a tab between them. A
 //! model on this computer is loaded and warm before the first one. Set
-//! FREEFALL_STT_LANGUAGE to a code such as `es` when it must be told.
+//! DARDO_STT_LANGUAGE to a code such as `es` when it must be told.
 
 use std::error::Error;
 use std::time::Instant;
 
-use freefall_http::Http;
-use freefall_kernel::Config;
-use freefall_kernel::config::Env;
-use freefall_speech::make;
+use dardo_http::Http;
+use dardo_kernel::Config;
+use dardo_kernel::config::Env;
+use dardo_speech::make;
 use tokio::runtime;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -19,7 +19,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let spec = args.next().ok_or("usage: transcribe <spec> <wav>...")?;
     let env = Env::from_process();
     let config = Config {
-        stt_language: env.get("FREEFALL_STT_LANGUAGE").unwrap_or("").into(),
+        stt_language: env.get("DARDO_STT_LANGUAGE").unwrap_or("").into(),
         env,
         ..Config::default()
     };

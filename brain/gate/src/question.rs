@@ -5,12 +5,12 @@
 
 use std::collections::BTreeSet;
 
-use freefall_lines::keys::Key;
-use freefall_lines::{Button, Command, Deed, Element, Hold, Verb, quote};
-use freefall_text::text::prefix;
+use dardo_lines::keys::Key;
+use dardo_lines::{Button, Command, Deed, Element, Hold, Verb, quote};
+use dardo_text::text::prefix;
 
-use crate::fields::is_text_input;
-use crate::keys::is_focus_key;
+use crate::fields::{is_password, takes_text};
+use crate::keys::{is_delete_key, is_focus_key};
 
 const NAME_CHARS: usize = 60;
 const TEXT_CHARS: usize = 120;
@@ -18,7 +18,7 @@ const TEXT_CHARS: usize = 120;
 /// `on`: what the line acts on, if anybody knows. `held`: the keys already
 /// down.
 pub(crate) fn in_words(cmd: &Command, on: Option<&Element>, held: &BTreeSet<Hold>) -> String {
-    let (name, field) = (on.map(name), on.is_some_and(is_text_input));
+    let (name, field) = (on.map(name), on.is_some_and(takes_text));
     let does = |what: &str| match &name {
         Some(name) => format!("{what} {name}"),
         None => format!("{what} something the app does not name"),
@@ -40,9 +40,15 @@ pub(crate) fn in_words(cmd: &Command, on: Option<&Element>, held: &BTreeSet<Hold
         Verb::Drag { .. } => does("Drop it on"),
         Verb::Hold(Hold::Mouse(_)) => does("Hold the mouse button on"),
         Verb::Release(_) => does("Let go of the mouse button on"),
-        Verb::Press(pressed) if is_focus_key(cmd) => at_the_cursor(format!("Press {}", keys(pressed))),
+        Verb::Press(pressed) if is_focus_key(cmd) || is_delete_key(cmd) && on.is_some() => {
+            at_the_cursor(format!("Press {}", keys(pressed)))
+        }
         Verb::Press(pressed) => format!("Press {}", keys(pressed)),
         Verb::Hold(Hold::Key(key)) => format!("Hold {}", keys(&[key])),
+        // Whoever looks over their shoulder reads it, too.
+        Verb::Type(_) | Verb::Use(_, Deed::Type(_)) if on.is_some_and(is_password) => {
+            at_the_cursor("Type a password".into())
+        }
         Verb::Type(text) | Verb::Use(_, Deed::Type(text)) => at_the_cursor(format!("Type {}", short(text, TEXT_CHARS))),
         Verb::Open(what) => format!("Open {}", short(what, TEXT_CHARS)),
         _ => cmd.to_string(),
@@ -99,6 +105,7 @@ mod tests {
     fn says_what_the_line_does_and_on_what() {
         let send = || Some(element("AXButton", "Send"));
         let field = || Some(element("AXTextArea", "Message"));
+        let secret = || Some(element("AXSecureTextField", "Code"));
         for (text, on, words) in [
             ("click 5 5", send(), "Press \"Send\""),
             ("click 5 5", field(), "Click into \"Message\""),
@@ -111,11 +118,14 @@ mod tests {
             ("release mouse", send(), "Let go of the mouse button on \"Send\""),
             ("press return", field(), "Press Return in \"Message\""),
             ("press space", send(), "Press Space on \"Send\""),
+            ("press delete", send(), "Press Delete on \"Send\""),
+            ("press delete", None, "Press Delete"),
             ("press cmd+return", None, "Press Cmd+Return wherever the cursor is"),
             ("press cmd+delete", None, "Press Cmd+Delete"),
             ("hold delete", None, "Hold Delete"),
             ("type \"On my way\"", field(), "Type \"On my way\" in \"Message\""),
             ("type \"a\\nb\"", None, "Type \"a\\nb\" wherever the cursor is"),
+            ("type \"hunter2\"", secret(), "Type a password in \"Code\""),
             ("open \"Mail\"", None, "Open \"Mail\""),
         ] {
             assert_eq!(asked(&line(text), on), words, "{text}");

@@ -11,8 +11,8 @@ use objc2_core_graphics::CGSessionCopyCurrentDictionary;
 
 /// Runs them when the user asked for it. `what`: they do to the Mac.
 pub fn on_this_mac(what: &str, tests: impl FnOnce()) {
-    if std::env::var_os("FREEFALL_MAC").is_none() {
-        println!("left out: {what} (FREEFALL_MAC=1 runs it)");
+    if std::env::var_os("DARDO_MAC").is_none() {
+        println!("left out: {what} (DARDO_MAC=1 runs it)");
     } else if is_locked() {
         println!("left out: the screen is locked, and no app shows or says what is in its windows");
     } else {

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds Freefall.app into target/package: package/build.sh [--dmg]
+# Builds Dardo.app into target/package: package/build.sh [--dmg]
 #
 #   --dmg   a disk image of it, too
 #   SIGN    how macOS knows it. It ties what you allow an app (your screen,
@@ -15,7 +15,7 @@ set -eu
 here="$(cd "$(dirname "$0")" && pwd -P)"
 cd "$here/../../.."
 out="$PWD/target/package"
-app="$out/Freefall.app"
+app="$out/Dardo.app"
 sign="${SIGN:-adhoc}"
 
 # What this Mac calls its folders is nobody's business: not in the messages of
@@ -24,18 +24,18 @@ CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
 export MACOSX_DEPLOYMENT_TARGET=14.0
 export CFLAGS="-ffile-prefix-map=$CARGO_HOME=cargo ${CFLAGS:-}"
 export CXXFLAGS="-ffile-prefix-map=$CARGO_HOME=cargo ${CXXFLAGS:-}"
-export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=cargo --remap-path-prefix=$PWD=freefall ${RUSTFLAGS:-}"
-cargo build --release --locked -p freefall-mac
+export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=cargo --remap-path-prefix=$PWD=dardo ${RUSTFLAGS:-}"
+cargo build --release --locked -p dardo-mac
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp target/release/freefall-mac "$app/Contents/MacOS/Freefall"
+cp target/release/dardo-mac "$app/Contents/MacOS/Dardo"
 cp "$here/AppIcon.icns" "$app/Contents/Resources/"
 cp "$here/Info.plist" "$app/Contents/Info.plist"
-version="$(cargo pkgid --locked -p freefall-mac | sed 's/.*[#@]//')"
+version="$(cargo pkgid --locked -p dardo-mac | sed 's/.*[#@]//')"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 printf 'APPL????' > "$app/Contents/PkgInfo"
-if grep -q -a -F "$HOME" "$app/Contents/MacOS/Freefall"; then
+if grep -q -a -F "$HOME" "$app/Contents/MacOS/Dardo"; then
   echo "error: the name of your home folder is in the program" >&2
   exit 1
 fi
@@ -50,11 +50,11 @@ case "$sign" in
     # codesign finds an identity only in the keychains that are searched.
     trap 'search "$known"' EXIT
     search "$known
-$HOME/Library/Keychains/freefall-signing.keychain-db"
+$HOME/Library/Keychains/dardo-signing.keychain-db"
     ;;
   *) identity="$sign" time=--timestamp ;;
 esac
-codesign --force --options runtime "$time" --entitlements "$here/Freefall.entitlements" --sign "$identity" "$app"
+codesign --force --options runtime "$time" --entitlements "$here/Dardo.entitlements" --sign "$identity" "$app"
 codesign --verify --strict "$app"
 
 notarize() {
@@ -63,19 +63,19 @@ notarize() {
   xcrun stapler staple "$2"
 }
 if [ -n "${NOTARY_PROFILE:-}" ]; then
-  ditto -c -k --keepParent "$app" "$out/Freefall.zip"
-  notarize "$out/Freefall.zip" "$app"
-  rm "$out/Freefall.zip"
+  ditto -c -k --keepParent "$app" "$out/Dardo.zip"
+  notarize "$out/Dardo.zip" "$app"
+  rm "$out/Dardo.zip"
 fi
 echo "$app"
 
 [ "${1:-}" = --dmg ] || exit 0
-dmg="$out/Freefall.dmg"
+dmg="$out/Dardo.dmg"
 rm -rf "$out/dmg"
 mkdir "$out/dmg"
-ditto "$app" "$out/dmg/Freefall.app"
+ditto "$app" "$out/dmg/Dardo.app"
 ln -s /Applications "$out/dmg/Applications"
-hdiutil create -quiet -volname Freefall -srcfolder "$out/dmg" -fs APFS -format ULMO -ov "$dmg"
+hdiutil create -quiet -volname Dardo -srcfolder "$out/dmg" -fs APFS -format ULMO -ov "$dmg"
 rm -r "$out/dmg"
 [ "$identity" = - ] || codesign --force "$time" --sign "$identity" "$dmg"
 notarize "$dmg" "$dmg"

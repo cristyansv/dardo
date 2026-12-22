@@ -1,12 +1,12 @@
 use std::time::Duration;
 
-use freefall_kernel::testing::{Reply, ScriptedModel};
-use freefall_kernel::{Config, SpeechError};
-use freefall_protocol::media;
+use dardo_kernel::testing::{Reply, ScriptedModel};
+use dardo_kernel::{Config, SpeechError};
+use dardo_protocol::media;
 use serde_json::{Value, json};
 use tokio::time::sleep;
 
-use super::testing::World;
+use super::testing::{World, judged_by_words};
 use super::*;
 
 const ACTIVE: &str = "active";
@@ -131,6 +131,24 @@ async fn what_the_user_says_is_a_task_a_stop_or_nothing() {
     assert_eq!(told[1], "Speech recognized. Task did not start.");
     world.say("input.text.append", spoken("Stop.")).await;
     assert_eq!(world.states(), [ACTIVE, STOPPED]);
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn a_question_hears_a_yes_that_is_said_with_the_keys_held() {
+    let lines = ScriptedModel::new(["click 10 10\ndone \"paid\"\n"]);
+    let world = World::with(json!({"mode": "background"}), lines, judged_by_words());
+    world.say("input.text.append", json!({"text": "pay the invoice"})).await;
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(world.app.heard("confirm.request").len(), 1);
+    let spoken = |text: &str| json!({"text": text, "spoken": true});
+    // It is no answer, and there is a task at work.
+    world.say("input.text.append", spoken("open the calendar")).await;
+    assert_eq!(world.app.heard("error").len(), 1);
+    assert!(world.app.lines().is_empty());
+    world.say("input.text.append", spoken("Sí, págala.")).await;
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(world.app.lines(), ["click 10 10", "done \"paid\""]);
+    assert_eq!(world.states(), [ACTIVE, "done"]);
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]

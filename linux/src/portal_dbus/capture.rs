@@ -3,9 +3,9 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use freefall_console::backend::{Capture, Frame};
-use freefall_console::canvas::Canvas;
-use freefall_console::privacy::{CapturePlan, TargetBinding, WindowInfo};
+use dardo_console::backend::{Capture, Frame};
+use dardo_console::canvas::Canvas;
+use dardo_console::privacy::{CapturePlan, TargetBinding, WindowInfo};
 
 use super::PortalSession;
 use crate::pixels::PixelFormat;

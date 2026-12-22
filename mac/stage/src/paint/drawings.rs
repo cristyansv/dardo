@@ -1,10 +1,9 @@
 //! All that the agent draws on a display.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
-use freefall_system::{Display, Point, Rect};
+use dardo_system::{Display, Point, Rect};
 use objc2::rc::Retained;
 use objc2_quartz_core::CALayer;
 
@@ -13,9 +12,11 @@ use super::drawn::Drawn;
 use super::parts::close;
 use crate::board::Mark;
 use crate::geometry::Size;
+use crate::layout::BADGE;
 use crate::life::earliest;
 use crate::scene::Scene;
 use crate::shape::Shape;
+use crate::taken::Taken;
 
 /// One that is about to go does not take clicks any more.
 const VISIBLE: f64 = 0.3;
@@ -60,14 +61,13 @@ impl Drawings {
 
     /// Whether anything of it is there now.
     pub fn are_on(scene: &Scene, display: Display, now: Instant) -> bool {
-        // An answer about nothing is only its card, which has its own window.
-        on(scene, display, now).any(|mark| mark.drawing.shape != Shape::Answer(None))
+        on(scene, display, now).next().is_some()
     }
 
-    /// `cards`: where the answers are, by their numbers. Returns when it looks
+    /// `card`: the number of the answer, and where it is. Returns when it looks
     /// different the next time by itself.
-    pub fn show(&mut self, scene: &Scene, cards: &HashMap<u64, Rect>, now: Instant) -> Option<Instant> {
-        self.keep(scene, cards, now);
+    pub fn show(&mut self, scene: &Scene, card: Option<(u64, Rect)>, now: Instant) -> Option<Instant> {
+        self.arrange(scene, card, now);
         let mut next = None;
         for Shown { mark, drawn, .. } in &self.marks {
             let life = mark.life.seen_with(self.canvas.look);
@@ -77,16 +77,31 @@ impl Drawings {
         next
     }
 
-    /// What was painted before is painted again only when it is another.
-    fn keep(&mut self, scene: &Scene, cards: &HashMap<u64, Rect>, now: Instant) {
+    /// What was painted before is painted again only when it is another, or
+    /// when its words have to make room.
+    pub fn arrange(&mut self, scene: &Scene, card: Option<(u64, Rect)>, now: Instant) {
+        let (canvas, display) = (self.canvas, self.display.area);
+        // The answer and the numbers of steps have their places. The words of
+        // each drawing leave those free, and the words of the ones before it.
+        let badge = |mark: &Arc<Mark>| match mark.drawing.shape {
+            Shape::Step(_, at) => Some(Size::new(BADGE, BADGE).around(at)),
+            _ => None,
+        };
+        let mut taken = Taken::default();
+        taken.words.extend(card.map(|(_, area)| area));
+        taken.words.extend(on(scene, self.display, now).filter_map(badge));
         let mut before = std::mem::take(&mut self.marks);
         for (n, mark) in on(scene, self.display, now).enumerate() {
-            let card = cards.get(&mark.number).copied();
-            let same = |shown: &Shown| Arc::ptr_eq(&shown.mark, mark) && shown.card == card;
+            let card = card.filter(|(number, _)| *number == mark.number).map(|(_, area)| area);
+            let shape = &mark.drawing.shape;
+            let same = |shown: &Shown| {
+                let is_it = Arc::ptr_eq(&shown.mark, mark) && shown.card == card;
+                is_it && !shown.drawn.gives_way(canvas, shape, display, &taken)
+            };
             let shown = match before.iter().position(same) {
                 Some(place) => before.swap_remove(place),
                 None => {
-                    let drawn = Drawn::new(self.canvas, &mark.drawing, self.display.area, card);
+                    let drawn = Drawn::new(canvas, &mark.drawing, display, card, &taken);
                     self.layer.addSublayer(&drawn.layer);
                     Shown {
                         mark: mark.clone(),
@@ -97,10 +112,20 @@ impl Drawings {
             };
             // The last one is on top, also when an older one was made again.
             shown.drawn.layer.setZPosition(n as f64);
+            taken.words.extend(shown.drawn.reach.solids());
             self.marks.push(shown);
         }
         for gone in before {
             gone.drawn.layer.removeFromSuperlayer();
+        }
+    }
+
+    /// What an answer should leave free.
+    pub fn taken(&self) -> Taken {
+        let marks = self.marks.iter().filter(|shown| !shown.mark.drawing.is_answer());
+        Taken {
+            words: marks.clone().flat_map(|shown| shown.drawn.reach.solids()).collect(),
+            shapes: marks.filter_map(|shown| shown.mark.drawing.shape.bounds()).collect(),
         }
     }
 
@@ -169,6 +194,7 @@ mod tests {
             is_dark: false,
             is_strong: false,
             is_still: false,
+            is_opaque: false,
         },
         scale: 2.0,
         still_at: None,
@@ -180,7 +206,7 @@ mod tests {
         let (scene, display) = drawn(lines, start);
         let now = start + Duration::from_secs(1);
         let mut drawings = Drawings::new(CANVAS, display);
-        drawings.show(&scene, &HashMap::new(), now);
+        drawings.show(&scene, None, now);
         (drawings, scene, now)
     }
 
@@ -241,9 +267,64 @@ mod tests {
         let mut moved = (*scene.marks[0]).clone();
         moved.drawing.shape = moved.drawing.shape.moved(50.0, 0.0);
         scene.marks = [Arc::new(moved)].into();
-        drawings.show(&scene, &HashMap::new(), now);
+        drawings.show(&scene, None, now);
         drawings.hover(number);
         assert_eq!(drawings.close.as_ref().unwrap().area.center(), at(350.0, 100.0));
+    }
+
+    /// Where the words of each drawing are.
+    fn said(drawings: &Drawings) -> Vec<Rect> {
+        drawings.marks.iter().filter_map(|shown| shown.drawn.said).collect()
+    }
+
+    #[test]
+    fn no_words_touch_others_whoever_comes_first() {
+        let lines = [
+            "box 40 40 90 28 \"Search\"",
+            "arrow 260 60 380 130 \"Send it\"",
+            "step 1 60 220 \"Type the name\"",
+            "step 2 170 220 \"Press it\"",
+            "label 180 48 \"Here\"",
+            "card 150 30 \"Sends to the whole team.\"",
+        ];
+        let mut turned = lines;
+        turned.reverse();
+        for lines in [lines, turned] {
+            let (drawings, ..) = painted(&lines);
+            assert_eq!(said(&drawings).len(), lines.len());
+            for (n, one) in drawings.taken().words.iter().enumerate() {
+                let all = &drawings.taken().words;
+                for other in &all[..n] {
+                    assert_eq!(one.grown(3.9).common(*other), None, "{one:?} {other:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn words_stay_where_they_are_while_others_come_and_go() {
+        let start = Instant::now();
+        let (all, display) = drawn(
+            &["box 40 40 90 28 \"Search\"", "box 40 80 90 28", "label 180 48 \"Here\""],
+            start,
+        );
+        let now = start + Duration::from_secs(1);
+        let mut drawings = Drawings::new(CANVAS, display);
+        let mut show = |marks: &[usize], card: Option<Rect>| {
+            let scene = Scene {
+                marks: marks.iter().map(|n| all.marks[*n].clone()).collect(),
+                ..all.clone()
+            };
+            drawings.show(&scene, card.map(|card| (99, card)), now);
+            said(&drawings)
+        };
+        let first = show(&[0], None);
+        let both = show(&[0, 1, 2], None);
+        assert_eq!(both[0], first[0]);
+        assert_eq!(show(&[2], None), [both[1]], "it does not jump back");
+        let card = first[0].grown(20.0);
+        let aside = show(&[0, 2], Some(card));
+        assert!(aside.iter().all(|words| words.common(card).is_none()), "{aside:?}");
     }
 
     #[test]
@@ -258,7 +339,7 @@ mod tests {
             "gone by then"
         );
         let mut drawings = Drawings::new(CANVAS, other);
-        assert_eq!(drawings.show(&scene, &HashMap::new(), start), None);
+        assert_eq!(drawings.show(&scene, None, start), None);
     }
 
     #[test]
@@ -267,7 +348,7 @@ mod tests {
         let (scene, display) = drawn(&["box 100 100 200 80"], start);
         let mut drawings = Drawings::new(CANVAS, display);
         let mut next = |ms: u64| {
-            let next = drawings.show(&scene, &HashMap::new(), start + Duration::from_millis(ms));
+            let next = drawings.show(&scene, None, start + Duration::from_millis(ms));
             next.map(|next| (next - start).as_millis())
         };
         assert_eq!(next(100), Some(100), "it is being drawn");
@@ -277,13 +358,20 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_about_nothing_is_only_its_card() {
+    fn what_is_around_a_card_is_drawn_here() {
         let start = Instant::now();
-        let is_on = |line: &str| {
+        let parts = |line: &str, card: Option<Rect>| {
             let (scene, display) = drawn(&[line], start);
-            Drawings::are_on(&scene, display, start)
+            assert!(Drawings::are_on(&scene, display, start));
+            let mut drawings = Drawings::new(CANVAS, display);
+            let card = card.map(|card| (scene.marks[0].number, card));
+            drawings.show(&scene, card, start);
+            // SAFETY: nobody changes them meanwhile.
+            unsafe { drawings.marks[0].drawn.layer.sublayers() }.map_or(0, |parts| parts.len())
         };
-        assert!(!is_on("answer \"It is done.\""));
-        assert!(is_on("answer 100 100 \"It is this one.\""), "a line goes there");
+        let card = Some(Rect::new(400.0, 40.0, 380.0, 120.0));
+        let (done, this) = ("answer \"It is done.\"", "answer 100 100 \"It is this one.\"");
+        assert_eq!([parts(done, None), parts(done, card)], [0, 1], "its shadow");
+        assert_eq!(parts(this, card), 2, "and a line to what it is about");
     }
 }

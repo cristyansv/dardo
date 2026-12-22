@@ -2,10 +2,10 @@
 
 use std::rc::Rc;
 
-use freefall_http::Http;
-use freefall_kernel::config::{ConfigError, split_spec};
-use freefall_kernel::{Config, Model};
-use freefall_text::text::quoted;
+use dardo_http::Http;
+use dardo_kernel::config::{ConfigError, split_spec};
+use dardo_kernel::{Config, Model};
+use dardo_text::text::quoted;
 
 use crate::anthropic::Anthropic;
 use crate::claude_code::ClaudeCodeModel;
@@ -109,10 +109,10 @@ pub fn make(spec: &str, config: &Config, http: &Http) -> Result<Rc<dyn Model>, C
 mod tests {
     use super::*;
     use crate::testing::{env, events, reply_to, sent};
-    use freefall_http::testing::{Answer, StubServer};
-    use freefall_kernel::StreamTiming;
-    use freefall_kernel::config::{Ollama, Think, key_vendor};
-    use freefall_kernel::model::Space;
+    use dardo_http::testing::{Answer, StubServer};
+    use dardo_kernel::StreamTiming;
+    use dardo_kernel::config::{Ollama, Think, key_vendor};
+    use dardo_kernel::model::Space;
     use serde_json::{Value, json};
 
     fn error(spec: &str) -> String {
@@ -181,7 +181,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_address_or_a_key_that_is_not_usable_sends_nothing() {
-        let away = env(&[("FREEFALL_OPENROUTER_BASE_URL", "http://example.com/v1")]);
+        let away = env(&[("DARDO_OPENROUTER_BASE_URL", "http://example.com/v1")]);
         let config = Config {
             env: away,
             ..Config::default()

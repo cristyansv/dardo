@@ -1,11 +1,12 @@
 //! Decides when a picture leaves and what is black in it. The camera,
 //! accessibility and the time are handed to it.
 
+use std::iter;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use freefall_system::{Desk, Rect};
+use dardo_system::{Desk, Rect};
 use objc2::rc::autoreleasepool;
 
 use crate::aim::{Aim, Aimed, Start, Target};
@@ -14,6 +15,7 @@ use crate::camera::{Camera, Pixels};
 use crate::gate::Gate;
 use crate::hold::Hold;
 use crate::jpeg;
+use crate::pace::Pace;
 use crate::pixels::{Area, Cover, Painted};
 use crate::secrets::{Found, Looker, Scope, Secrets};
 use crate::seen::{Seen, Shot};
@@ -25,6 +27,9 @@ const OPENS_WITHIN: Duration = Duration::from_secs(5);
 /// When to look for it again. Also what the stream gets to bring a picture by
 /// itself once it shows something else.
 const SOON: Duration = Duration::from_millis(250);
+/// What the stream gets to bring a newer picture than one that came too soon:
+/// it does while something moves.
+const MOVES: Duration = Duration::from_millis(100);
 /// When to ask for another picture after one that did not leave.
 const RETRY: Duration = Duration::from_millis(500);
 /// After this a picture that was asked for does not come any more.
@@ -54,8 +59,19 @@ pub(crate) enum Event<P> {
     Closed,
 }
 
+/// Without the pictures that a newer one follows: nobody had time for them.
+fn newest<P>(events: Vec<Event<P>>) -> impl Iterator<Item = Event<P>> {
+    let newest = events
+        .iter()
+        .rposition(|event| matches!(event, Event::Picture { is_new: true, .. }));
+    let is_old = move |at: usize, event: &Event<P>| matches!(event, Event::Picture { .. }) && Some(at) < newest;
+    let events = events.into_iter().enumerate();
+    events.filter_map(move |(at, event)| (!is_old(at, &event)).then_some(event))
+}
+
 pub(crate) struct Watcher<C, L> {
     aim: Aim<C>,
+    pace: Pace,
     looker: L,
     desk: Arc<dyn Desk>,
     audience: Audience,
@@ -83,6 +99,7 @@ struct Holding {
 impl<C: Camera, L: Looker> Watcher<C, L> {
     pub fn new(
         aim: Aim<C>,
+        pace: Pace,
         looker: L,
         desk: Arc<dyn Desk>,
         audience: Audience,
@@ -91,6 +108,7 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
     ) -> Watcher<C, L> {
         Watcher {
             aim,
+            pace,
             looker,
             desk,
             audience,
@@ -110,10 +128,11 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
     pub fn run(mut self, events: &Receiver<Event<C::Pixels>>) {
         let end = loop {
             let done = autoreleasepool(|_| {
-                let wait = self.next.saturating_duration_since(Instant::now());
+                let wait = self.wakes().saturating_duration_since(Instant::now());
                 match events.recv_timeout(wait) {
-                    Ok(event) => self.take(event, Instant::now()),
-                    Err(RecvTimeoutError::Timeout) => self.look(Instant::now()),
+                    Ok(event) => newest(iter::once(event).chain(events.try_iter()).collect())
+                        .try_for_each(|event| self.take(event, Instant::now())),
+                    Err(RecvTimeoutError::Timeout) => self.wake(Instant::now()),
                     Err(RecvTimeoutError::Disconnected) => Err(End::Unwatched),
                 }
             });
@@ -124,7 +143,19 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
         self.audience.end(end);
     }
 
-    /// Nothing came until `next`.
+    fn wakes(&self) -> Instant {
+        self.aim.due().map_or(self.next, |due| due.min(self.next))
+    }
+
+    /// Nothing came until then.
+    fn wake(&mut self, now: Instant) -> Result<(), End> {
+        match now < self.next {
+            // For the windows alone, which takes no picture.
+            true => self.follow(now).map(drop),
+            false => self.look(now),
+        }
+    }
+
     fn look(&mut self, now: Instant) -> Result<(), End> {
         self.next = now + HEARTBEAT;
         if !self.aim.is_set() {
@@ -158,8 +189,13 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
         match event {
             Event::Picture { pixels, at, is_new } => {
                 self.called(now);
-                if is_new || self.hold.is_some() || self.is_due(now) {
+                let is_wanted = is_new || self.hold.is_some() || self.is_due(now);
+                let opens = self.pace.opens(now);
+                if is_wanted && opens <= now {
                     self.consider(&pixels, at, now)?;
+                } else if is_wanted {
+                    // The last one of a change comes too soon as well.
+                    self.next = opens + MOVES;
                 }
             }
             Event::Blank => self.called(now),
@@ -168,8 +204,9 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
                 self.next = now + RETRY;
                 if let Some(pixels) = pixels
                     && self.consider(&pixels, asked, now)?
+                    && let Some(due) = self.due()
                 {
-                    self.next = now + HEARTBEAT;
+                    self.next = due;
                 }
             }
             Event::Snapshot { .. } => {}
@@ -195,8 +232,13 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
         self.next = now + HEARTBEAT;
     }
 
+    /// When one leaves whatever it shows. `None`: none has left yet.
+    fn due(&self) -> Option<Instant> {
+        self.sent.map(|sent| sent + HEARTBEAT)
+    }
+
     fn is_due(&self, now: Instant) -> bool {
-        self.sent.is_none_or(|sent| now.duration_since(sent) >= HEARTBEAT)
+        self.due().is_none_or(|due| now >= due)
     }
 
     /// What a picture taken now shows. `None`: nothing that may leave.
@@ -226,7 +268,7 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
         }
     }
 
-    /// Whether it left.
+    /// Whether it left, or shows nothing that is new.
     fn consider(&mut self, pixels: &C::Pixels, at: Instant, now: Instant) -> Result<bool, End> {
         let Some(target) = self.follow(now)?.filter(|target| !target.is_empty()) else {
             return Ok(false);
@@ -236,6 +278,7 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
             self.next = now + SOON;
             return Ok(false);
         }
+        self.pace.looks(now);
         let Some(secrets) = self.secrets_in(&target, now)? else {
             return Ok(false);
         };
@@ -251,14 +294,17 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
             let picture = Painted::new(planes, &cover)?;
             let changed = self.gate.changed(&picture);
             let jpeg = match &self.last {
-                _ if changed.is_none() && !is_due => return None,
-                Some((before, jpeg)) if changed.is_none() && *before == cover => jpeg.clone(),
-                _ => jpeg::encode(&picture, self.quality)?,
+                _ if changed.is_none() && !is_due => None,
+                Some((before, jpeg)) if changed.is_none() && *before == cover => Some(jpeg.clone()),
+                _ => Some(jpeg::encode(&picture, self.quality)?),
             };
             Some((jpeg, changed))
         });
         let Some((jpeg, changed)) = encoded.flatten() else {
             return Ok(false);
+        };
+        let Some(jpeg) = jpeg else {
+            return Ok(true);
         };
         // The app can have ended meanwhile.
         self.aim.app_runs()?;

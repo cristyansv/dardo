@@ -1,5 +1,5 @@
 [package]
-name = "freefall-voice"
+name = "dardo-voice"
 description = "The microphone and the agent's voice on a Mac, Apple's speech recognition, permissions and the keychain"
 version.workspace = true
 edition.workspace = true

@@ -7,8 +7,8 @@ pub mod input;
 pub mod monitor;
 pub mod probe;
 
-use freefall_console::backend::Backends;
-use freefall_console::privacy::TargetBinding;
+use dardo_console::backend::Backends;
+use dardo_console::privacy::TargetBinding;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 

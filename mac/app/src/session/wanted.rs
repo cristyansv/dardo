@@ -4,10 +4,10 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
-use freefall_hands::{Action, Order, Refusal, Use};
-use freefall_lines::{Command, Verb, received};
-use freefall_protocol::{Mode, WireCommand};
-use freefall_system::Point;
+use dardo_hands::{Action, Order, Refusal, Use};
+use dardo_lines::{Command, Verb, received};
+use dardo_protocol::{Mode, WireCommand};
+use dardo_system::Point;
 
 use super::frames::Frames;
 use super::tables::Tables;
@@ -103,13 +103,13 @@ fn copied(line: &WireCommand) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use freefall_eyes::{Row, Shot, Table};
-    use freefall_kernel::SessionClock;
-    use freefall_lines::Deed;
-    use freefall_protocol::brain::AxElement;
-    use freefall_protocol::{ElementRef, WireImage};
-    use freefall_system::testing::FakeElement;
-    use freefall_system::{Handle, Mapping, Rect};
+    use dardo_eyes::{Row, Shot, Table};
+    use dardo_kernel::SessionClock;
+    use dardo_lines::Deed;
+    use dardo_protocol::brain::AxElement;
+    use dardo_protocol::{ElementRef, WireImage};
+    use dardo_system::testing::FakeElement;
+    use dardo_system::{Handle, Mapping, Rect};
 
     use super::*;
 
@@ -175,6 +175,7 @@ mod tests {
             element: None,
             ax_only: None,
             image: None,
+            reach: None,
         }
     }
 

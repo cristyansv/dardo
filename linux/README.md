@@ -1,30 +1,30 @@
-# Freefall for Linux
+# Dardo for Linux
 
 One program, for the terminal, on X11 and on Wayland. The brain is part of
 it: nothing else has to run, and it opens no port.
 
 ```
-freefall                                      # asks you what to do, time after time
-freefall --text "find the invoice of March"   # does that and ends
-freefall --mode background --private gedit --text "write down the date"
-freefall --help
+dardo                                      # asks you what to do, time after time
+dardo --text "find the invoice of March"   # does that and ends
+dardo --mode background --private gedit --text "write down the date"
+dardo --help
 ```
 
-As it starts, Freefall only tells what it would do. `--mode background` lets
+As it starts, Dardo only tells what it would do. `--mode background` lets
 it act, in the one app `--private` names, without your mouse; `--mode guide`
 explains. `--fake` tries it on a screen that is none, on any system.
 
 Whoever names no model gets the first that works: a key in the environment,
 the Claude or ChatGPT plan of a Claude Code or Codex CLI that is signed in, or
-Ollama. Before the first picture Freefall says who gets to see what, and asks
-for your yes, once per service (kept in `~/.freefall`). Esc twice stops
+Ollama. Before the first picture Dardo says who gets to see what, and asks
+for your yes, once per service (kept in `~/.dardo`). Esc twice stops
 everything on X11. On Wayland no program sees your keys, so your desktop asks
 you to confirm a shortcut for that (Super+Esc, if you leave it).
 
 `--private` takes the name of the program, of its X11 class or of its AT-SPI
 application; with two of them running it wants `pid:NUMBER`. On Wayland the
 desktop asks you for the window, and does not say whose it is: what you pick
-there is what Freefall sees.
+there is what Dardo sees.
 
 A model on a small GPU can take a minute to read a large picture.
 `--max-width 1280` makes the longest side that long, and it answers sooner.
@@ -55,10 +55,10 @@ something else it says so instead of looking elsewhere, such as at a camera.
 
 ## Tests
 
-`cargo test -p freefall-linux` runs what decides, on any system.
+`cargo test -p dardo-linux` runs what decides, on any system.
 
 `scripts/e2e.sh` runs the rest on a Linux machine: a virtual X server,
-AT-SPI and two small GTK windows, one of the app Freefall may see and one of
+AT-SPI and two small GTK windows, one of the app Dardo may see and one of
 another that lies on it. It checks that nothing of the other one is ever seen,
 that elements are used without the pointer, that no password is in the list,
 and that the whole program fills in a form with a scripted model. **It has not
@@ -72,7 +72,7 @@ type-checked from a Mac, the Wayland part against the headers of PipeWire
 linux/packaging/build-appimage.sh [--no-pipewire]
 ```
 
-builds `Freefall-x86_64.AppImage`: the program and a short script that says
+builds `Dardo-x86_64.AppImage`: the program and a short script that says
 what to install when PipeWire's library is missing, which has to be the one of
 your system. The tools it downloads are pinned and checked, and it fails if
 the program holds a path of the machine that built it. It publishes nothing,

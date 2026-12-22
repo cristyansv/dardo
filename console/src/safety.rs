@@ -1,7 +1,7 @@
 //! What stops the agent: the user's own mouse and keyboard, and the mode the
 //! session is in.
 
-use freefall_protocol::Mode;
+use dardo_protocol::Mode;
 
 /// On every event the agent posts, so that it is not taken for the user's.
 /// The Mac's hands use the same one.

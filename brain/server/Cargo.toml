@@ -1,5 +1,5 @@
 [package]
-name = "freefall-server"
+name = "dardo-server"
 description = "The brain's sessions: one app each, over a local WebSocket, with one thing acting at a time"
 version.workspace = true
 edition.workspace = true
@@ -8,16 +8,16 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-freefall-gate.workspace = true
-freefall-instant.workspace = true
-freefall-kernel.workspace = true
-freefall-lines.workspace = true
-freefall-live.workspace = true
-freefall-picture.workspace = true
-freefall-planner.workspace = true
-freefall-protocol.workspace = true
-freefall-text.workspace = true
-freefall-speech.workspace = true
+dardo-gate.workspace = true
+dardo-instant.workspace = true
+dardo-kernel.workspace = true
+dardo-lines.workspace = true
+dardo-live.workspace = true
+dardo-picture.workspace = true
+dardo-planner.workspace = true
+dardo-protocol.workspace = true
+dardo-text.workspace = true
+dardo-speech.workspace = true
 base64.workspace = true
 futures-util.workspace = true
 getrandom.workspace = true
@@ -30,7 +30,7 @@ tokio-tungstenite.workspace = true
 rustix.workspace = true
 
 [dev-dependencies]
-freefall-kernel = { workspace = true, features = ["testing"] }
-freefall-lines = { workspace = true, features = ["testing"] }
+dardo-kernel = { workspace = true, features = ["testing"] }
+dardo-lines = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "test-util"] }

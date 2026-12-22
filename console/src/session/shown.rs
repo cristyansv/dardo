@@ -3,8 +3,8 @@
 
 use std::collections::VecDeque;
 
-use freefall_protocol::ElementRef;
-use freefall_protocol::brain::{AxElement, AxElements};
+use dardo_protocol::ElementRef;
+use dardo_protocol::brain::{AxElement, AxElements};
 
 use crate::plan::Mapping;
 

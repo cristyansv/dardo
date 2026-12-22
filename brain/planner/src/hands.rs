@@ -3,9 +3,9 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use freefall_kernel::Frame;
-use freefall_lines::{Command, Element, Point};
-use freefall_picture::Picture;
+use dardo_kernel::Frame;
+use dardo_lines::{Command, Element, Point};
+use dardo_picture::Picture;
 use futures_util::future::LocalBoxFuture;
 
 use crate::clocks::Marks;
@@ -16,13 +16,11 @@ use crate::reaction::Posted;
 pub struct Report {
     /// The name of the app in front.
     pub front_app: Option<String>,
-    /// The bundle id of the app keys go to, if the client read it after the
-    /// last line ran.
-    pub front_bundle: Option<String>,
+    /// The client read it after the last line that moved keyboard focus: the
+    /// focus is there, or nobody can say where.
+    pub is_new: bool,
     /// The element with keyboard focus, if no line moved focus since.
     pub focus: Option<Arc<Element>>,
-    /// Keys go to one app whatever a click hits.
-    pub clicks_keep_app: bool,
     /// The keys and buttons that are down.
     pub held: Vec<String>,
 }
@@ -59,6 +57,9 @@ pub trait Hands {
 
     /// What a click there would press, when the client can tell.
     fn under(&self, at: Point, frame: &Frame) -> LocalBoxFuture<'static, Option<Arc<Element>>>;
+
+    /// What has the keys now, when the client can tell.
+    fn keys(&self) -> LocalBoxFuture<'static, Option<Arc<Element>>>;
 
     /// Post a line and wait until the client ran it. It is posted before the
     /// first `await`, so nothing can come between the last check and it.

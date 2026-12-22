@@ -6,11 +6,11 @@
 use std::collections::VecDeque;
 use std::mem::take;
 
-use freefall_kernel::model::{Message, Role};
+use dardo_kernel::model::{Message, Role};
 
 const KEPT: usize = 24;
 const CORRECTION: &str =
-    "[Freefall note] The user was still talking: what you were told last was only the start. This is all of it.";
+    "[Dardo note] The user was still talking: what you were told last was only the start. This is all of it.";
 
 #[derive(Debug, Default)]
 pub struct History {

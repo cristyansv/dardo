@@ -8,7 +8,7 @@
 
 use std::time::{Duration, Instant};
 
-use freefall_console::privacy::TargetBinding;
+use dardo_console::privacy::TargetBinding;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Candidate {

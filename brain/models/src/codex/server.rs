@@ -9,7 +9,7 @@ use std::process::Stdio;
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_kernel::{Job, ModelError};
+use dardo_kernel::{Job, ModelError};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -113,8 +113,8 @@ impl Server {
 
     /// Before any thread: signed in, and without a tool of somebody else.
     async fn prepare(&self) -> Result<(), ModelError> {
-        let client = json!({"name": "freefall", "title": "Freefall", "version": env!("CARGO_PKG_VERSION")});
-        // The tool Freefall offers is still an experiment of this protocol.
+        let client = json!({"name": "dardo", "title": "Dardo", "version": env!("CARGO_PKG_VERSION")});
+        // The tool Dardo offers is still an experiment of this protocol.
         let hello = json!({"clientInfo": client, "capabilities": {"experimentalApi": true}});
         self.request_within("initialize", &hello, START_LIMIT).await?;
         self.send(&json!({"method": "initialized"}));
@@ -135,7 +135,7 @@ impl Server {
     async fn check_servers_are_off(&self) -> Result<(), ModelError> {
         let unsure = |why: &str| {
             ModelError::other(format!(
-                "could not confirm that Codex MCP servers are off ({why}), so Freefall will not use this Codex"
+                "could not confirm that Codex MCP servers are off ({why}), so Dardo will not use this Codex"
             ))
         };
         let mut ask = json!({"detail": "toolsAndAuthOnly"});
@@ -149,7 +149,7 @@ impl Server {
                     .map_or(!server["tools"].is_null(), |t| !t.is_empty());
                 if tools || !self.launch.servers_off.iter().any(|off| off == name) {
                     return Err(ModelError::other(format!(
-                        "the Codex MCP server {name:?} is still on, so Freefall will not use this Codex. Disable it in \
+                        "the Codex MCP server {name:?} is still on, so Dardo will not use this Codex. Disable it in \
                          ~/.codex/config.toml"
                     )));
                 }
@@ -288,7 +288,7 @@ impl Inbox {
 }
 
 pub fn refusal(id: &Value) -> Value {
-    json!({"id": id, "error": {"code": -32601, "message": "not supported by Freefall"}})
+    json!({"id": id, "error": {"code": -32601, "message": "not supported by Dardo"}})
 }
 
 /// The last lines a program wrote, when it ends.

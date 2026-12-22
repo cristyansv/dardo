@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Freefall
-Comment=Say what to do, and see it done on your computer
-Exec=freefall
-Icon=freefall
-Terminal=true
-Categories=Utility;

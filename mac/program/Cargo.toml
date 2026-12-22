@@ -1,6 +1,6 @@
 [package]
-name = "freefall-mac"
-description = "Freefall for the Mac: the app, the brain and the command line in one program"
+name = "dardo-mac"
+description = "Dardo for the Mac: the app, the brain and the command line in one program"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,19 +8,19 @@ license.workspace = true
 publish.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-freefall = { workspace = true, features = ["speech-models"] }
-freefall-app.workspace = true
-freefall-eyes.workspace = true
-freefall-hands.workspace = true
-freefall-http.workspace = true
-freefall-kernel.workspace = true
-freefall-models.workspace = true
-freefall-server.workspace = true
-freefall-speech.workspace = true
-freefall-stage.workspace = true
-freefall-system.workspace = true
-freefall-ui.workspace = true
-freefall-voice.workspace = true
+dardo = { workspace = true, features = ["speech-models"] }
+dardo-app.workspace = true
+dardo-eyes.workspace = true
+dardo-hands.workspace = true
+dardo-http.workspace = true
+dardo-kernel.workspace = true
+dardo-models.workspace = true
+dardo-server.workspace = true
+dardo-speech.workspace = true
+dardo-stage.workspace = true
+dardo-system.workspace = true
+dardo-ui.workspace = true
+dardo-voice.workspace = true
 futures-util.workspace = true
 objc2.workspace = true
 objc2-app-kit.workspace = true
@@ -28,13 +28,13 @@ objc2-foundation.workspace = true
 tokio.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-freefall-app = { workspace = true, features = ["testing"] }
-freefall-http = { workspace = true, features = ["testing"] }
-freefall-kernel = { workspace = true, features = ["testing"] }
-freefall-picture.workspace = true
-freefall-protocol.workspace = true
-freefall-stage = { workspace = true, features = ["testing"] }
-freefall-system = { workspace = true, features = ["testing"] }
+dardo-app = { workspace = true, features = ["testing"] }
+dardo-http = { workspace = true, features = ["testing"] }
+dardo-kernel = { workspace = true, features = ["testing"] }
+dardo-picture.workspace = true
+dardo-protocol.workspace = true
+dardo-stage = { workspace = true, features = ["testing"] }
+dardo-system = { workspace = true, features = ["testing"] }
 serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "test-util"] }

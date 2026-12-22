@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use freefall_protocol::brain::AxElements;
+use dardo_protocol::brain::AxElements;
 
 use crate::element::{Element, Elements};
 use crate::place::{Area, Scale};
@@ -92,7 +92,7 @@ impl ElementTable {
 
 #[cfg(test)]
 mod tests {
-    use freefall_protocol::brain::AxElement;
+    use dardo_protocol::brain::AxElement;
 
     use super::*;
 

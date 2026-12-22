@@ -6,9 +6,9 @@ use std::future::pending;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use freefall_kernel::Config;
-use freefall_kernel::config::Env;
-use freefall_kernel::job::off_thread;
+use dardo_kernel::Config;
+use dardo_kernel::config::Env;
+use dardo_kernel::job::off_thread;
 use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
 
@@ -147,7 +147,7 @@ impl Mind {
                 // Somebody else deleted it.
                 Ok(None) => {}
                 Err(why) => {
-                    let remark = format!("macOS does not give Freefall the saved {name}: {why}");
+                    let remark = format!("macOS does not give Dardo the saved {name}: {why}");
                     self.refused.insert(name, remark);
                 }
             }
@@ -155,7 +155,7 @@ impl Mind {
     }
 }
 
-/// macOS may ask the user whether Freefall can have them.
+/// macOS may ask the user whether Dardo can have them.
 async fn read(secrets: Arc<dyn Secrets>, names: Vec<String>) -> Read {
     off_thread(move || {
         let with_key = |name: String| {

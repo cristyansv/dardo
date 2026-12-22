@@ -1,4 +1,4 @@
-//! `freefall mcp`: the session of the app as tools for other agents (Model
+//! `dardo mcp`: the session of the app as tools for other agents (Model
 //! Context Protocol: JSON-RPC over stdio, one message per line).
 
 use std::io::stdin;
@@ -7,8 +7,8 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 use std::thread;
 
-use freefall_kernel::config::Env;
-use freefall_server::{ask, ports};
+use dardo_kernel::config::Env;
+use dardo_server::{ask, ports};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::unbounded_channel;
 use tokio::task::spawn_local;
@@ -17,14 +17,14 @@ use crate::{Failure, runtime, tell};
 
 /// The newest first. The tools are the same in all of them.
 const PROTOCOLS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-const NO_APP: &str = "Freefall is not running. Open the app, then try again.";
+const NO_APP: &str = "Dardo is not running. Open the app, then try again.";
 
 static TOOLS: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("tools.json")).expect("the file is JSON"));
 
 pub fn run(env: Env) -> Result<(), Failure> {
-    let port = env.get("FREEFALL_PORT").map(str::parse).transpose();
-    let port: Option<u16> = port.map_err(|_| Failure::Usage("FREEFALL_PORT is not a port".into()))?;
+    let port = env.get("DARDO_PORT").map(str::parse).transpose();
+    let port: Option<u16> = port.map_err(|_| Failure::Usage("DARDO_PORT is not a port".into()))?;
     let home: Rc<Path> = env.home().into();
     let (hand_over, mut lines) = unbounded_channel();
     // Reading standard input cannot be given up, so it is not the runtime's
@@ -79,7 +79,7 @@ async fn reply(line: &str, brain: impl AsyncFn(Value) -> Result<Value, String>) 
             json!({
                 "protocolVersion": version,
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "freefall", "version": env!("CARGO_PKG_VERSION")},
+                "serverInfo": {"name": "dardo", "version": env!("CARGO_PKG_VERSION")},
             })
         }
         Some("ping") => json!({}),
@@ -93,7 +93,7 @@ async fn reply(line: &str, brain: impl AsyncFn(Value) -> Result<Value, String>) 
                 Value::Object(arguments) => arguments.clone(),
                 _ => serde_json::Map::new(),
             };
-            request.insert("op".into(), name.trim_start_matches("freefall_").into());
+            request.insert("op".into(), name.trim_start_matches("dardo_").into());
             told(brain(request.into()).await)
         }
         _ => return failed(id, -32601, "there is no such method"),
@@ -122,7 +122,7 @@ mod tests {
     async fn answered(message: Value) -> Option<Value> {
         let brain = async |request: Value| match request["op"].as_str() {
             Some("observe") => Ok(json!({"seq": 3, "jpeg": "/9j/"})),
-            Some("act") => Err("busy, stop the active task first".into()),
+            Some("act") => Err("busy".into()),
             _ => Ok(request),
         };
         reply(&message.to_string(), brain).await
@@ -149,15 +149,15 @@ mod tests {
 
     #[tokio::test]
     async fn a_tool_is_an_operation_of_the_session() {
-        let task = called("freefall_run_task", json!({"text": "tidy up"})).await;
+        let task = called("dardo_run_task", json!({"text": "tidy up"})).await;
         let request: Value = serde_json::from_str(task["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(request, json!({"op": "run_task", "text": "tidy up"}));
-        let screen = called("freefall_observe", Value::Null).await;
+        let screen = called("dardo_observe", Value::Null).await;
         assert_eq!(screen["content"][0]["text"], r#"{"seq":3}"#);
         assert_eq!(screen["content"][1]["data"], "/9j/");
-        let refused = called("freefall_act", json!({"lines": ["press tab"]})).await;
+        let refused = called("dardo_act", json!({"lines": ["press tab"]})).await;
         assert_eq!(refused["isError"], true);
-        assert_eq!(refused["content"][0]["text"], "busy, stop the active task first");
+        assert_eq!(refused["content"][0]["text"], "busy");
     }
 
     #[tokio::test]
@@ -168,7 +168,7 @@ mod tests {
             code(answered(json!({"id": 1, "method": "resources/list"})).await),
             -32601
         );
-        let params = json!({"name": "freefall_erase"});
+        let params = json!({"name": "dardo_erase"});
         assert_eq!(
             code(answered(json!({"id": 1, "method": "tools/call", "params": params})).await),
             -32602

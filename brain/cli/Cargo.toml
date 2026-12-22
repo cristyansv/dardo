@@ -1,6 +1,6 @@
 [package]
-name = "freefall"
-description = "The brain of Freefall as a program: serve the app, download a speech model, check this computer"
+name = "dardo"
+description = "The brain of Dardo as a program: serve the app, download a speech model, check this computer"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,20 +10,20 @@ publish.workspace = true
 [features]
 default = ["speech-models"]
 # Runs the speech models this computer has downloaded.
-speech-models = ["freefall-speech/engine"]
+speech-models = ["dardo-speech/engine"]
 
 [dependencies]
-freefall-data.workspace = true
-freefall-decide.workspace = true
-freefall-http.workspace = true
-freefall-kernel.workspace = true
-freefall-live.workspace = true
-freefall-models.workspace = true
-freefall-planner.workspace = true
-freefall-protocol.workspace = true
-freefall-realtime.workspace = true
-freefall-server.workspace = true
-freefall-speech.workspace = true
+dardo-data.workspace = true
+dardo-decide.workspace = true
+dardo-http.workspace = true
+dardo-kernel.workspace = true
+dardo-live.workspace = true
+dardo-models.workspace = true
+dardo-planner.workspace = true
+dardo-protocol.workspace = true
+dardo-realtime.workspace = true
+dardo-server.workspace = true
+dardo-speech.workspace = true
 futures-util.workspace = true
 libc.workspace = true
 serde_json.workspace = true
@@ -31,8 +31,8 @@ tokio = { workspace = true, features = ["net", "signal"] }
 toml.workspace = true
 
 [dev-dependencies]
-freefall-http = { workspace = true, features = ["testing"] }
-freefall-kernel = { workspace = true, features = ["testing"] }
+dardo-http = { workspace = true, features = ["testing"] }
+dardo-kernel = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio-tungstenite.workspace = true
 tokio = { workspace = true, features = ["macros", "test-util"] }

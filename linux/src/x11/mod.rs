@@ -10,8 +10,8 @@ mod monitor;
 
 use std::collections::HashSet;
 
-use freefall_console::privacy::{ProcessProbe, TargetBinding};
-use freefall_picture::Picture;
+use dardo_console::privacy::{ProcessProbe, TargetBinding};
+use dardo_picture::Picture;
 use x11rb::connection::Connection;
 use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, ImageFormat, ImageOrder, MapState, Window};

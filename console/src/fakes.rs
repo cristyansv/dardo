@@ -6,9 +6,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use freefall_picture::Picture;
-use freefall_protocol::Mode;
-use freefall_protocol::brain::AxElement;
+use dardo_picture::Picture;
+use dardo_protocol::Mode;
+use dardo_protocol::brain::AxElement;
 
 use crate::backend::{Accessibility, Backends, Capture, Deed, Frame, Input};
 use crate::plan::{Held, Mapping, PlannedEvent};

@@ -11,7 +11,7 @@
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
-use freefall_console::privacy::{TargetBinding, WindowInfo};
+use dardo_console::privacy::{TargetBinding, WindowInfo};
 
 pub const DESTINATION: &str = "org.freedesktop.portal.Desktop";
 pub const OBJECT: &str = "/org/freedesktop/portal/desktop";
@@ -144,12 +144,12 @@ pub fn publish_frame<T>(latest: &Mutex<Option<T>>, frame: T, ready: &mpsc::Sende
 /// The error for a capture stream PipeWire put in its error state, sent at
 /// once so the client stops instead of waiting out `FIRST_FRAME_TIMEOUT`.
 /// "no more input formats" means the compositor and the client found no
-/// video format in common: niri requires a DMA-BUF modifier, and Freefall can
+/// video format in common: niri requires a DMA-BUF modifier, and Dardo can
 /// only read linear ones.
 pub fn stream_failed(error: &str) -> String {
     if error.contains("no more input formats") {
         format!(
-            "pipewire: the compositor offers no video format Freefall can read ({error}): it shares \
+            "pipewire: the compositor offers no video format Dardo can read ({error}): it shares \
              only shared-memory or linear DMA-BUF frames in 32-bit RGB, and this compositor or GPU \
              offered neither; capture stopped"
         )
@@ -310,7 +310,7 @@ mod tests {
         worker.join().unwrap();
         assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
         assert!(!err.contains("timed out"), "{err}");
-        assert!(err.contains("no video format Freefall can read"), "{err}");
+        assert!(err.contains("no video format Dardo can read"), "{err}");
         assert!(err.contains("no more input formats"), "{err}");
         assert!(err.contains("capture stopped"), "{err}");
     }

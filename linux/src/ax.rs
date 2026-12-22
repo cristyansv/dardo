@@ -2,10 +2,10 @@
 //! act on its elements without the pointer (Action, Component.GrabFocus,
 //! EditableText). Generic over the D-Bus seam so it is tested on any OS.
 
-use freefall_console::backend::{Accessibility, Deed};
-use freefall_console::plan::Mapping;
-use freefall_console::privacy::{AxNode, ProcessProbe, TargetBinding};
-use freefall_protocol::brain::AxElement;
+use dardo_console::backend::{Accessibility, Deed};
+use dardo_console::plan::Mapping;
+use dardo_console::privacy::{AxNode, ProcessProbe, TargetBinding};
+use dardo_protocol::brain::AxElement;
 
 use crate::atspi::{self, Listed, PRESS_ACTIONS, Source};
 
@@ -63,7 +63,7 @@ impl<S: Source> Accessibility for AtspiAx<S> {
 mod tests {
     use super::*;
     use crate::atspi::testing::{Alive, FakeBus, obj};
-    use freefall_console::privacy::element_table;
+    use dardo_console::privacy::element_table;
     use std::collections::HashMap;
 
     #[test]

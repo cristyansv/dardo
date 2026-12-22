@@ -1,32 +1,61 @@
 //! What is on the screen, as layers. Here nothing is decided: the layers copy
 //! what the scene, the motion and the layout say.
 
+mod asking;
+mod beam;
+mod bitmap;
 mod canvas;
+mod cap;
+mod capped;
+mod capsule;
 mod companion;
 mod drawings;
 mod drawn;
 mod figure;
+mod glass;
+#[cfg(any(test, feature = "testing"))]
+mod icon;
+mod lines;
+#[cfg(any(test, feature = "testing"))]
+mod logo;
 mod looping;
 mod outline;
 mod page;
 mod parts;
 #[cfg(any(test, feature = "testing"))]
 mod picture;
-mod pill;
+mod pixels;
 mod place;
+mod ribbon;
 mod rings;
 mod speech;
+mod stop;
 mod swap;
+mod text;
+mod typeset;
 mod words;
 
-pub(crate) use canvas::{Canvas, at_once, colour};
+pub(crate) use asking::Button;
+pub(crate) use canvas::{Canvas, at_once, colour, cut, locate, warm};
+pub(crate) use capped::Capped;
 pub(crate) use companion::Companion;
 pub(crate) use drawings::Drawings;
+pub(crate) use glass::{Glass, Pane};
+#[cfg(any(test, feature = "testing"))]
+pub(crate) use icon::{ICON, icon};
+#[cfg(any(test, feature = "testing"))]
+pub(crate) use logo::logo;
 pub(crate) use outline::Outline;
-pub(crate) use page::page;
+#[cfg(test)]
+pub(crate) use outline::holds;
+pub(crate) use page::{Inks, page};
+pub(crate) use parts::sign;
+#[cfg(test)]
+pub(crate) use picture::covered;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use picture::picture;
-pub(crate) use pill::Button;
-pub(crate) use place::rect;
+pub(crate) use place::{laid, rect};
 pub(crate) use rings::Rings;
+pub use text::{Setting, Text, letters_as_they_are, spoken};
+pub(crate) use typeset::Typeset;
 pub(crate) use words::{Style, Words};

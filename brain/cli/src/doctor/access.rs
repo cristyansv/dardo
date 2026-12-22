@@ -3,19 +3,19 @@
 use std::fmt::Display;
 use std::future::ready;
 
-use freefall_http::Http;
-use freefall_kernel::config::{key_vendor, split_spec};
-use freefall_kernel::{Config, egress};
-use freefall_models::accounts::{Plan, Report};
-use freefall_models::first_model;
-use freefall_models::servers::{self, Server};
-use freefall_speech::{HOW_TO_GET_ONE, ServerState, Store, WhisperServer, find};
+use dardo_http::Http;
+use dardo_kernel::config::{key_vendor, split_spec};
+use dardo_kernel::{Config, egress};
+use dardo_models::accounts::{Plan, Report};
+use dardo_models::first_model;
+use dardo_models::servers::{self, Server};
+use dardo_speech::{HOW_TO_GET_ONE, ServerState, Store, WhisperServer, find};
 
-/// For whoever just installed Freefall.
+/// For whoever just installed Dardo.
 const NO_OTHER: &str = "No other model is ready either. Pick one: set OPENROUTER_API_KEY (one key, many models), start \
                         Ollama (ollama serve) with a model that takes images, or use a plan you have: install the \
                         Codex CLI, run codex login, then --provider chatgpt:, or install Claude Code, run claude once, \
-                        then --provider claude-code:. Using the app instead? Paste the key in Freefall.app > Settings \
+                        then --provider claude-code:. Using the app instead? Paste the key in Dardo.app > Settings \
                         > Models; the app hands it only to the brain it starts, not to this terminal.";
 
 #[derive(Debug, PartialEq)]
@@ -71,7 +71,7 @@ pub struct Computer<'a> {
 impl Computer<'_> {
     pub async fn planner(&self) -> Access {
         let spec = &self.config.provider;
-        let access = match freefall_models::make(spec, self.config, self.http) {
+        let access = match dardo_models::make(spec, self.config, self.http) {
             Ok(_) => self.model(spec).await,
             Err(why) => Access::wrong(why),
         };
@@ -86,8 +86,8 @@ impl Computer<'_> {
 
     pub async fn decider(&self) -> Access {
         let spec = &self.config.decider;
-        let model = |spec: &str| freefall_models::make(spec, self.config, self.http);
-        if let Err(why) = freefall_decide::make(spec, self.config, self.http, model) {
+        let model = |spec: &str| dardo_models::make(spec, self.config, self.http);
+        if let Err(why) = dardo_decide::make(spec, self.config, self.http, model) {
             return Access::wrong(why);
         }
         match split_spec(spec) {
@@ -113,7 +113,7 @@ impl Computer<'_> {
 
     async fn named_speech(&self) -> Access {
         let (config, spec) = (self.config, &self.config.stt);
-        if let Err(why) = freefall_speech::make(spec, config, self.http) {
+        if let Err(why) = dardo_speech::make(spec, config, self.http) {
             return Access::wrong(why);
         }
         let (vendor, model) = split_spec(spec);
@@ -122,7 +122,7 @@ impl Computer<'_> {
             ("whisper-local", _) => self.whisper_server(model).await,
             (_, Ok(model)) if Store::new(&config.env).has(model) => Access::ready("downloaded"),
             (_, Ok(model)) => {
-                let how = "Download it in Settings > Voice, or run: freefall speech-model install";
+                let how = "Download it in Settings > Voice, or run: dardo speech-model install";
                 Access::stopped("not downloaded", format!("is not downloaded. {how} {}", model.spec))
             }
             _ => self.key(spec).or(&format!(
@@ -256,7 +256,7 @@ pub mod testing {
 
 #[cfg(test)]
 mod tests {
-    use freefall_http::testing::{Answer, StubServer};
+    use dardo_http::testing::{Answer, StubServer};
 
     use super::testing::{accounts, config};
     use super::*;
@@ -337,7 +337,7 @@ mod tests {
         ] {
             let server = StubServer::start(answer);
             let url = server.url("/v1");
-            let vars = [("OPENAI_API_KEY", "x"), ("FREEFALL_VLLM_BASE_URL", &url)];
+            let vars = [("OPENAI_API_KEY", "x"), ("DARDO_VLLM_BASE_URL", &url)];
             let access = planner("vllm:m", &vars, (false, false)).await;
             let problem = format!(
                 "runs on vLLM, which is not serving any model at {url}. Start it (vllm serve <model>) and load a \
@@ -359,7 +359,7 @@ mod tests {
             ("NO_KEY", &ollama, (false, false), "ollama:qwen3-vl:4b"),
             ("NO_KEY", &nobody, (false, false), ""),
         ] {
-            let vars = [(key, "x"), ("FREEFALL_OLLAMA_BASE_URL", at)];
+            let vars = [(key, "x"), ("DARDO_OLLAMA_BASE_URL", at)];
             let problem = planner("deepseek:x", &vars, signed_in).await.problem.unwrap();
             let end = match another {
                 "" => NO_OTHER.to_owned(),
@@ -388,25 +388,25 @@ mod tests {
 
     #[tokio::test]
     async fn push_to_talk_says_what_it_needs() {
-        let away = ("FREEFALL_WHISPER_LOCAL_BASE_URL", "http://192.168.1.20:8178/v1");
+        let away = ("DARDO_WHISPER_LOCAL_BASE_URL", "http://192.168.1.20:8178/v1");
         for (stt, state, problem) in [
             ("openai:x", "key found in $OPENAI_API_KEY", ""),
             (
                 "gemini:",
                 "key missing (GEMINI_API_KEY | GOOGLE_API_KEY)",
                 "needs GEMINI_API_KEY, which is not set. Set GEMINI_API_KEY in your environment. Or keep the voice on \
-                 this computer with a speech model. Download one in Settings > Voice, or run: freefall speech-model \
+                 this computer with a speech model. Download one in Settings > Voice, or run: dardo speech-model \
                  install",
             ),
             (
                 "Parakeet:v3",
                 "not downloaded",
-                "is not downloaded. Download it in Settings > Voice, or run: freefall speech-model install parakeet:v3",
+                "is not downloaded. Download it in Settings > Voice, or run: dardo speech-model install parakeet:v3",
             ),
             (
                 "whisper:turbo",
-                "Freefall does not run whisper:turbo",
-                "cannot run: Freefall does not run whisper:turbo",
+                "Dardo does not run whisper:turbo",
+                "cannot run: Dardo does not run whisper:turbo",
             ),
             ("off", "typing works and no recording goes anywhere", ""),
             ("fake:open safari", "needs no key", ""),
@@ -443,7 +443,7 @@ mod tests {
         ] {
             let server = StubServer::start(answers);
             let url = server.url("/v1");
-            let access = speech("whisper-local", &[("FREEFALL_WHISPER_LOCAL_BASE_URL", &url)]).await;
+            let access = speech("whisper-local", &[("DARDO_WHISPER_LOCAL_BASE_URL", &url)]).await;
             check(&access, &state.replace("URL", &url), &problem.replace("URL", &url));
         }
     }

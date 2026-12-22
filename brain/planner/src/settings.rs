@@ -2,10 +2,10 @@
 
 use std::time::Duration;
 
-use freefall_kernel::model::Space;
-use freefall_kernel::{Frame, Platform};
-use freefall_lines::Scale;
-use freefall_protocol::Mode;
+use dardo_kernel::model::Space;
+use dardo_kernel::{Frame, Platform};
+use dardo_lines::Scale;
+use dardo_protocol::Mode;
 
 #[derive(Debug, Clone)]
 pub struct Settings {

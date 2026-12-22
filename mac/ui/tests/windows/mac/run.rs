@@ -8,8 +8,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use block2::RcBlock;
-use freefall_app::View;
-use freefall_ui::testing::run_on;
+use dardo_app::View;
+use dardo_ui::testing::run_on;
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSApplication;
 use objc2_foundation::NSTimer;

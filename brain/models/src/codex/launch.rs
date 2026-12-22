@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use freefall_kernel::ModelError;
+use dardo_kernel::ModelError;
 use regex::Regex;
 use serde_json::Value;
 
@@ -54,7 +54,7 @@ impl Launch {
         let known = features(codex).await;
         if !known.contains(SHELL) {
             return Err(ModelError::other(format!(
-                "this Codex CLI cannot turn off {SHELL}, so Freefall will not run it. Update Codex (`codex --version`) \
+                "this Codex CLI cannot turn off {SHELL}, so Dardo will not run it. Update Codex (`codex --version`) \
                  and try again."
             )));
         }
@@ -62,7 +62,7 @@ impl Launch {
         let disable: Vec<&str> = off.flat_map(|f| ["--disable", *f]).collect();
         let servers_off = mcp_servers(codex, &disable)
             .await
-            .ok_or_else(|| ModelError::other("could not list Codex MCP servers, so Freefall cannot turn them off"))?;
+            .ok_or_else(|| ModelError::other("could not list Codex MCP servers, so Dardo cannot turn them off"))?;
         let mut args = vec!["app-server".to_owned()];
         args.extend(disable.iter().map(|&a| a.to_owned()));
         args.extend(["-c".into(), "web_search=\"disabled\"".into()]);
@@ -111,7 +111,7 @@ fn turned_off(server: &str) -> Result<String, ModelError> {
         return Ok(format!("mcp_servers.{server}.enabled=false"));
     }
     Err(ModelError::other(format!(
-        "cannot turn off the Codex MCP server {server:?} for Freefall; rename or disable it in ~/.codex/config.toml"
+        "cannot turn off the Codex MCP server {server:?} for Dardo; rename or disable it in ~/.codex/config.toml"
     )))
 }
 
@@ -143,7 +143,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_codex_that_cannot_be_locked_down_is_refused() {
-        let unreadable = "could not list Codex MCP servers, so Freefall cannot turn them off";
+        let unreadable = "could not list Codex MCP servers, so Dardo cannot turn them off";
         for (settings, expected) in [
             (
                 "features='plugins stable true'",
@@ -154,7 +154,7 @@ mod tests {
             ("servers_fail=1", unreadable),
             (
                 r#"servers='[{"name": "my.server"}]'"#,
-                r#"cannot turn off the Codex MCP server "my.server" for Freefall"#,
+                r#"cannot turn off the Codex MCP server "my.server" for Dardo"#,
             ),
         ] {
             let error = launch(settings).await.0.unwrap_err();

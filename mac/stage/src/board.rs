@@ -3,8 +3,8 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use freefall_protocol::brain::{DrawBy, DrawEvent, DrawKind};
-use freefall_system::{Display, Rect};
+use dardo_protocol::brain::{DrawBy, DrawEvent, DrawKind};
+use dardo_system::{Display, Rect};
 
 use crate::drawing::Drawing;
 use crate::following::Host;
@@ -48,20 +48,31 @@ impl Board {
         self.items.iter().map(|item| item.mark.clone()).collect()
     }
 
-    /// Drawn from `since` on, which can be ahead.
+    /// Drawn from `since` on, which can be ahead. It takes the place of the
+    /// one with its name, and an answer that of the one before.
     pub fn add(&mut self, drawing: Drawing, home: Display, host: Host, since: Instant) -> Result<(), &'static str> {
-        let same = |item: &Item| drawing.name.is_some() && item.mark.drawing.name == drawing.name;
+        let same = |item: &Item| {
+            let there = &item.mark.drawing;
+            let is_named = drawing.name.is_some() && there.name == drawing.name;
+            is_named || drawing.is_answer() && there.is_answer()
+        };
         let place = self.items.iter().position(same);
         let is_kept = |item: &Item| item.mark.life.is_kept();
         let others = self.items.iter().filter(|item| is_kept(item) && !same(item)).count();
         if drawing.keep && others >= KEPT {
             return Err(ERASE_FIRST);
         }
+        self.items.retain(|item| !same(item));
         self.last += 1;
+        let life = if drawing.is_answer() {
+            Life::to_read(&drawing.words, since)
+        } else {
+            Life::new(since, drawing.draws, drawing.keep)
+        };
         let item = Item {
             mark: Arc::new(Mark {
                 number: self.last,
-                life: Life::new(since, drawing.draws, drawing.keep),
+                life,
                 drawing,
                 home,
                 is_on_window: host.window_id().is_some(),
@@ -70,7 +81,7 @@ impl Board {
             moved: None,
         };
         match place {
-            Some(place) => self.items[place] = item,
+            Some(place) => self.items.insert(place, item),
             None => {
                 if self.items.len() >= ON_SCREEN
                     && let Some(oldest) = self.items.iter().position(|item| !is_kept(item))
@@ -115,6 +126,22 @@ impl Board {
         Some(event(DrawKind::Cleared, self.take(|_| true)?, DrawBy::User))
     }
 
+    /// Nobody reads them any more.
+    pub fn drop_answers(&mut self) {
+        self.items.retain(|item| !item.mark.drawing.is_answer());
+    }
+
+    /// The pointer is on the answer with that number, or on none.
+    pub fn point(&mut self, on: Option<u64>, now: Instant) {
+        for item in self.items.iter_mut().filter(|item| item.mark.drawing.is_answer()) {
+            let mut life = item.mark.life;
+            life.point(on == Some(item.mark.number), now);
+            if life != item.mark.life {
+                Arc::make_mut(&mut item.mark).life = life;
+            }
+        }
+    }
+
     pub fn forget_gone(&mut self, now: Instant) {
         self.items.retain(|item| !item.mark.life.is_gone(now));
     }
@@ -141,7 +168,7 @@ pub(crate) fn event(kind: DrawKind, mut ids: Vec<String>, by: DrawBy) -> DrawEve
 mod tests {
     use std::time::Duration;
 
-    use freefall_system::Point;
+    use dardo_system::Point;
 
     use super::*;
     use crate::shape::Shape;
@@ -163,6 +190,13 @@ mod tests {
         Drawing {
             keep: true,
             ..a_box(name)
+        }
+    }
+
+    fn answer(name: &str) -> Drawing {
+        Drawing {
+            name: Some(name.to_owned()),
+            ..Drawing::plain(Shape::Answer(None), "Yes.")
         }
     }
 
@@ -198,8 +232,7 @@ mod tests {
             add(&mut board, kept(&n.to_string())).unwrap();
         }
         assert_eq!(add(&mut board, kept("more")), Err(ERASE_FIRST));
-        let answer = Drawing::plain(Shape::Answer(None), "Yes.");
-        assert_eq!(add(&mut board, answer), Err(ERASE_FIRST), "an answer stays too");
+        add(&mut board, answer("yes")).unwrap();
         add(&mut board, a_box("short")).unwrap();
         assert_eq!(
             add(&mut board, kept("short")),
@@ -227,6 +260,41 @@ mod tests {
         assert_eq!(after[0].drawing, moved);
         assert_ne!(after[0].number, before[0].number, "it is drawn anew");
         assert_eq!(after[1], before[1]);
+    }
+
+    #[test]
+    fn there_is_one_answer_at_a_time() {
+        let mut board = Board::default();
+        for drawing in [answer("a"), a_box("b"), answer("c")] {
+            add(&mut board, drawing).unwrap();
+        }
+        assert_eq!(seen(&board), ["c", "b"], "in the place of the one before");
+        add(&mut board, answer("b")).unwrap();
+        assert_eq!(seen(&board), ["b"], "and of the box with its name");
+        add(&mut board, a_box("d")).unwrap();
+        board.drop_answers();
+        assert_eq!(seen(&board), ["d"]);
+    }
+
+    #[test]
+    fn an_answer_goes_when_it_was_read_and_waits_for_the_pointer() {
+        let mut board = Board::default();
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        board.add(answer("a"), HOME, Host::default(), start).unwrap();
+        let number = board.marks()[0].number;
+        // 3 seconds for "Yes.", its 4 letters, and it fades.
+        board.forget_gone(at(4039));
+        board.point(Some(number + 1), at(4039));
+        assert_eq!(seen(&board), ["a"]);
+        board.point(Some(number), at(4039));
+        board.forget_gone(at(60_000));
+        assert_eq!(seen(&board), ["a"], "somebody reads it");
+        board.point(None, at(60_000));
+        board.forget_gone(at(63_799));
+        assert_eq!(seen(&board), ["a"]);
+        board.forget_gone(at(63_800));
+        assert!(board.items.is_empty());
     }
 
     #[test]

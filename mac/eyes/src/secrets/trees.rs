@@ -1,6 +1,6 @@
 //! Chromium browsers and Electron apps show accessibility nothing of their
 //! pages until they are asked to. It costs them memory and work, so they are
-//! asked only while Freefall looks, and what was switched on here is switched
+//! asked only while Dardo looks, and what was switched on here is switched
 //! off again.
 
 use std::fs;
@@ -8,7 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use freefall_system::{App, Attribute, Desk, Handle, Process};
+use dardo_system::{App, Attribute, Desk, Handle, Process};
 
 /// Never `AXEnhancedUserInterface`: that one also changes how windows move.
 const SWITCH: &str = "AXManualAccessibility";
@@ -180,7 +180,7 @@ fn load(note: &Path) -> Vec<Process> {
 mod tests {
     use std::sync::Arc;
 
-    use freefall_system::testing::{FakeDesk, FakeElement};
+    use dardo_system::testing::{FakeDesk, FakeElement};
 
     use super::*;
 

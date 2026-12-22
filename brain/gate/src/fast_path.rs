@@ -4,9 +4,9 @@
 //! Anything the name checks do not understand takes the normal path: a false
 //! alarm here costs one question to the decider.
 
-use freefall_lines::{Command, Deed, Element, Verb};
-use freefall_text::text::digit_value;
-use freefall_text::unicode::is_letter;
+use dardo_lines::{Command, Deed, Element, Verb};
+use dardo_text::text::digit_value;
+use dardo_text::unicode::is_letter;
 
 use crate::fields::is_plain_line;
 use crate::keys::Held;

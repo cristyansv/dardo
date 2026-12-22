@@ -1,5 +1,5 @@
 [package]
-name = "freefall-system"
+name = "dardo-system"
 description = "What every part of the Mac app knows of the Mac: places on the screens, apps, windows and accessibility"
 version.workspace = true
 edition.workspace = true

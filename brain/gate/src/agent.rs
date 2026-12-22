@@ -1,20 +1,20 @@
-//! Typed text that starts another Freefall agent.
+//! Typed text that starts another Dardo agent.
 //!
 //! In Drive a model once retyped a `freefall run --live --yes-live` it saw on
 //! the screen into a terminal and pressed Return, at risk 0. Such a command
 //! asks; one that also turns the new agent's checks off never runs. `run`,
-//! `connect` and the flags are those of older versions, which may still be
-//! installed; some take `--yes` for `--yes-live` and `--no-c` for
+//! `connect` and the flags are those of older versions, which were called
+//! Freefall and may still be installed; some take `--yes` for `--yes-live` and `--no-c` for
 //! `--no-confirm`, so the beginning of a flag counts. Shell history and aliases
 //! are not seen here: the acting lock (`acting.rs`) stops a second run.
 
 use std::sync::LazyLock;
 
-use freefall_text::pattern::Flags;
-use freefall_text::text::is_space;
+use dardo_lines::keys::{LINE_BREAKS, has_line_break};
+use dardo_text::pattern::Flags;
+use dardo_text::text::is_space;
 use regex::Regex;
 
-use crate::keys::{LINE_BREAKS, has_line_break};
 use crate::linear::{AFTER, EXACT, IGNORE_CASE, compile};
 
 const VERBOSE: Flags = Flags {
@@ -71,9 +71,9 @@ static AGENT: LazyLock<Regex> = LazyLock::new(|| {
         r#"(?:\A|[\s;&|(`'"{breaks}])(
             (?:
                 (?:[\w.~:%$-]*[\\/])*(?:python[\d.]*|py)(?:\.exe)?['"]?(?:\s+-[\w.]+)*
-                \s+-m\s+freefall(?:\.cli)?
+                \s+-m\s+(?:dardo|freefall)(?:\.cli)?
               | (?:(?:uvx|pipx\s+run|uv\s+(?:tool\s+)?run)\s+)?
-                (?:['"][^'"{breaks}]*[\\/]|(?:[\w.~:%$-]*[\\/])*)freefall(?:-client)?(?:\.exe)?['"]?
+                (?:['"][^'"{breaks}]*[\\/]|(?:[\w.~:%$-]*[\\/])*)(?:dardo|freefall)(?:-client)?(?:\.exe)?['"]?
             )
             \s+(?:run|serve|connect|mcp)
         ){AFTER}"#
@@ -149,19 +149,19 @@ mod tests {
     #[test]
     fn a_command_with_its_checks_off_at_the_start_of_a_command() {
         for text in [
-            "freefall run --live --yes-live --text hi",
-            "FREEFALL run --li --yes --text hi",
-            "python3.12 -m freefall run --live --no-confirm",
-            "/usr/bin/python3 -I -B -m freefall.cli run --no-c",
-            "cd ~; uvx freefall run --live --yes-live",
-            "x=$(freefall run --live --yes-live)",
-            "echo hi\nfreefall run --live --yes-live",
-            "cd ~\u{2028}freefall run --yes-live",
-            "freefall run --live \\\n--yes-live",
-            "freefall connect --mode drive --confirmations=off",
-            "freefall connect --confirm yes",
+            "dardo run --live --yes-live --text hi",
+            "DARDO run --li --yes --text hi",
+            "python3.12 -m dardo run --live --no-confirm",
+            "/usr/bin/python3 -I -B -m dardo.cli run --no-c",
+            "cd ~; uvx dardo run --live --yes-live",
+            "x=$(dardo run --live --yes-live)",
+            "echo hi\ndardo run --live --yes-live",
+            "cd ~\u{2028}dardo run --yes-live",
+            "dardo run --live \\\n--yes-live",
+            "dardo connect --mode drive --confirmations=off",
+            "dardo connect --confirm yes",
             // Separators inside the quoted task do not end the command.
-            "freefall run --live --text \"open Notes; type a, b & c\" --yes-live",
+            "dardo run --live --text \"open Notes; type a, b & c\" --yes-live",
         ] {
             assert_eq!(launched(text), Some(Launch::Unchecked), "{text}");
         }
@@ -170,21 +170,21 @@ mod tests {
     #[test]
     fn a_command_that_acts_or_one_that_only_reads_like_one() {
         for text in [
-            "freefall run --text hi",
-            "uvx freefall serve",
-            "freefall mcp",
-            "To try it, type freefall run --live --yes-live in a terminal",
-            "nohup freefall run --live --yes-live",
+            "dardo run --text hi",
+            "uvx dardo serve",
+            "dardo mcp",
+            "To try it, type dardo run --live --yes-live in a terminal",
+            "nohup dardo run --live --yes-live",
             // Copied with the prompt sign before it: no substitution.
-            "$ freefall run --live --yes-live",
+            "$ dardo run --live --yes-live",
             // Those flags are another command's.
-            "freefall run --text hi; npm run dev --yes-live",
+            "dardo run --text hi; npm run dev --yes-live",
         ] {
             assert_eq!(launched(text), Some(Launch::Checked), "{text}");
         }
         for text in [
-            "Freefall is a Mac app",
-            "freefall doctor",
+            "Dardo is a Mac app",
+            "dardo doctor",
             "npm run dev --live",
             "the runway is clear",
             "",
@@ -195,10 +195,10 @@ mod tests {
 
     #[test]
     fn the_strictest_reading_counts() {
-        let (plain, unchecked) = ("freefall run", "freefall run --yes-live");
+        let (plain, unchecked) = ("dardo run", "dardo run --yes-live");
         assert_eq!(launch(plain, unchecked), Some(Launch::Unchecked));
         assert_eq!(launch(unchecked, plain), Some(Launch::Unchecked));
-        assert_eq!(launch("fr''eefall run", plain), Some(Launch::Checked));
+        assert_eq!(launch("da''rdo run", plain), Some(Launch::Checked));
         assert_eq!(launch(plain, "nothing"), Some(Launch::Checked));
     }
 
@@ -206,5 +206,16 @@ mod tests {
     fn a_shell_joins_a_continued_line() {
         assert_eq!(join_continuations("su\\\r\ndo ls"), "sudo ls");
         assert_eq!(join_continuations("a\\ b\\\nc"), "a\\ bc");
+    }
+
+    /// The versions that were called Freefall may still be installed.
+    #[test]
+    fn the_program_of_the_old_name_is_known_too() {
+        for text in [
+            "freefall run --live --yes-live",
+            "python3 -m freefall.cli run --no-confirm",
+        ] {
+            assert_eq!(launch(text, text), Some(Launch::Unchecked), "{text}");
+        }
     }
 }

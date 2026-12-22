@@ -3,9 +3,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use freefall_lines::Button;
-use freefall_lines::keys::{Key, is_media};
-use freefall_system::{Desk, EVENT_TAG, Point, Window, address};
+use dardo_lines::Button;
+use dardo_lines::keys::{Key, is_media};
+use dardo_system::{Desk, EVENT_TAG, Point, Window, address};
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
 use objc2_core_foundation::{CFRetained, CGPoint};
@@ -109,8 +109,9 @@ impl Quartz {
     }
 
     fn scroll(&self, at: Point, across: i32, down: i32, to: To) -> Option<Made> {
-        let lines = CGScrollEventUnit::Line;
-        let event = CGEvent::new_scroll_wheel_event2(self.source.as_deref(), lines, 2, down, across, 0)?;
+        // A line is as long as each app likes, and mostly short.
+        let points = CGScrollEventUnit::Pixel;
+        let event = CGEvent::new_scroll_wheel_event2(self.source.as_deref(), points, 2, down, across, 0)?;
         CGEvent::set_location(Some(&event), quartz(at));
         self.address(&event, at, to);
         Some(event)
@@ -208,8 +209,8 @@ fn set(event: &CGEvent, field: CGEventField, value: i64) {
 
 #[cfg(test)]
 mod tests {
-    use freefall_system::Rect;
-    use freefall_system::testing::FakeDesk;
+    use dardo_system::Rect;
+    use dardo_system::testing::FakeDesk;
 
     use super::*;
     use crate::keys::flags_of;
@@ -295,17 +296,18 @@ mod tests {
         }
     }
 
+    /// As an app reads it: in points, and not in lines of whatever length.
     #[test]
-    fn a_scroll_is_where_it_was_told() {
-        let scroll = Input::Scroll {
-            at: AT,
-            across: 2,
-            down: -3,
-        };
-        let events = made(&mut quartz(), scroll, To::System);
-        assert_eq!(CGEvent::location(Some(&events[0])), super::quartz(AT));
-        assert_eq!(field(&events[0], CGEventField::ScrollWheelEventDeltaAxis1), -3);
-        assert_eq!(field(&events[0], CGEventField::ScrollWheelEventDeltaAxis2), 2);
+    fn a_scroll_is_where_it_was_told_and_as_far() {
+        for (across, down) in [(2, -3), (0, -190), (0, 14_000), (0, -30_000)] {
+            let scroll = Input::Scroll { at: AT, across, down };
+            let events = made(&mut quartz(), scroll, To::System);
+            assert_eq!(CGEvent::location(Some(&events[0])), super::quartz(AT));
+            let event = NSEvent::eventWithCGEvent(&events[0]).unwrap();
+            assert!(event.hasPreciseScrollingDeltas());
+            let far = (event.scrollingDeltaX(), event.scrollingDeltaY());
+            assert_eq!(far, (across.into(), down.into()));
+        }
     }
 
     #[test]

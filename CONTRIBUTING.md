@@ -20,11 +20,19 @@ things are and which rules the code keeps.
   and the permissions given to your terminal. It acts in windows of its own:
 
   ```sh
-  FREEFALL_MAC=1 cargo test -p freefall-hands -p freefall-eyes -p freefall-stage --test mac
+  DARDO_MAC=1 cargo test -p dardo-hands -p dardo-eyes -p dardo-stage --test mac
+  ```
+
+  Two open something of the system for a moment and change nothing in it: the
+  Control Center, and some pages of System Settings.
+
+  ```sh
+  DARDO_MAC=1 cargo test -p dardo-eyes --test on_top
+  DARDO_MAC=1 cargo test -p dardo-hands --test settings
   ```
 
 - To see the windows of the app without the app:
-  `cargo run -p freefall-ui --example shots -- some/folder`.
+  `cargo run -p dardo-ui --example shots -- some/folder`.
 
 ## What a change must not do
 

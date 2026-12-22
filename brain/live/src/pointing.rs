@@ -3,10 +3,10 @@
 
 use std::rc::Rc;
 
-use freefall_kernel::model::Space;
-use freefall_kernel::{Frame, Message, Model, ModelError, Role, StreamTiming, Turn};
-use freefall_lines::{Command, GRID, Grammar, Point, Rejected, Stream, Verb};
-use freefall_planner::scale;
+use dardo_kernel::model::Space;
+use dardo_kernel::{Frame, Message, Model, ModelError, Role, StreamTiming, Turn};
+use dardo_lines::{Command, GRID, Grammar, Point, Rejected, Stream, Verb};
+use dardo_planner::scale;
 use futures_util::StreamExt;
 
 const MAX_TOKENS: u32 = 200;
@@ -67,7 +67,7 @@ fn point_in(lines: impl IntoIterator<Item = Result<Command, Rejected>>) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
-    use freefall_kernel::testing::ScriptedModel;
+    use dardo_kernel::testing::ScriptedModel;
 
     fn full_hd() -> Rc<Frame> {
         Rc::new(Frame::new(vec![], 1920, 1080, 0.0))

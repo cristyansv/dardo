@@ -1,7 +1,7 @@
 //! Questions as an object by their names, the way Gemini and TypeSafe take
 //! them: the other side of [`Shape::ByName`](crate::answers::Shape).
 
-use freefall_kernel::decider::{Kind, Question};
+use dardo_kernel::decider::{Kind, Question};
 use serde::{Serialize, Serializer};
 
 use crate::answers::option_ids;

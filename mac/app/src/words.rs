@@ -1,8 +1,8 @@
 //! What the agent did, in words for the user: `click 712 116` is "Clicked".
 
-use freefall_lines::drawing::{Drawing, Shape};
-use freefall_lines::keys::joined;
-use freefall_lines::{Command, Deed, Hold, Verb};
+use dardo_lines::drawing::{Drawing, Shape};
+use dardo_lines::keys::joined;
+use dardo_lines::{Command, Deed, Hold, Verb};
 
 /// The user knows the beginning of a longer one.
 const MAX_NAME: usize = 40;
@@ -73,7 +73,7 @@ fn short(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use freefall_lines::testing::{element, line_in, listed};
+    use dardo_lines::testing::{element, line_in, listed};
 
     use super::*;
 

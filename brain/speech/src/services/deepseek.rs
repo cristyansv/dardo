@@ -1,8 +1,8 @@
 //! DeepSeek's speech-to-text. It has one model, which hears the language itself.
 
-use freefall_http::Http;
-use freefall_kernel::speech::Samples;
-use freefall_kernel::{Recognizer, SpeechError};
+use dardo_http::Http;
+use dardo_kernel::speech::Samples;
+use dardo_kernel::{Recognizer, SpeechError};
 use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
 
@@ -55,7 +55,7 @@ impl Recognizer for DeepSeek {
 
 #[cfg(test)]
 mod tests {
-    use freefall_http::testing::{Answer, StubServer};
+    use dardo_http::testing::{Answer, StubServer};
 
     use super::*;
     use crate::testing::form;

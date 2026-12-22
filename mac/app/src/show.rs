@@ -4,12 +4,12 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use freefall_eyes::secure_fields;
-use freefall_hands::Refusal;
-use freefall_kernel::job::off_thread;
-use freefall_protocol::brain::{DrawEvent, InkShape};
-use freefall_stage::{Landing, Seen, Stage, Touch, Watch};
-use freefall_system::{Desk, Rect};
+use dardo_eyes::secure_fields;
+use dardo_hands::Refusal;
+use dardo_kernel::job::off_thread;
+use dardo_protocol::brain::{DrawEvent, InkShape};
+use dardo_stage::{Landing, Seen, Stage, Touch, Watch};
+use dardo_system::{Desk, Rect};
 use futures_util::future::LocalBoxFuture;
 use futures_util::stream::FuturesUnordered;
 use futures_util::{FutureExt, StreamExt};
@@ -159,10 +159,10 @@ async fn follow(watch: Watch, desk: Arc<dyn Desk>) -> Seen {
 
 #[cfg(test)]
 mod tests {
-    use freefall_kernel::job::unless;
-    use freefall_lines::testing::line;
-    use freefall_protocol::brain::{DrawBy, DrawKind};
-    use freefall_system::Mapping;
+    use dardo_kernel::job::unless;
+    use dardo_lines::testing::line;
+    use dardo_protocol::brain::{DrawBy, DrawKind};
+    use dardo_system::Mapping;
     use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
     use super::*;

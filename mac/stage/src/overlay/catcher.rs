@@ -3,14 +3,15 @@
 
 use std::rc::Rc;
 
-use freefall_system::Rect;
+use dardo_system::Rect;
 use objc2::rc::Retained;
-use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSMenu, NSMenuItem, NSTrackingArea, NSTrackingAreaOptions, NSView};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSMenu, NSMenuItem, NSView};
 use objc2_foundation::{NSRect, NSString, ns_string};
 
 use super::call::Call;
 use super::panel::{Level, Setting, Window};
+use super::watching::hear_moves;
 use crate::touch::Touch;
 
 /// What the user does with the mouse there.
@@ -91,23 +92,7 @@ impl Net {
         let net = Net::alloc(marker).set_ivars(clicked);
         // SAFETY: a view is made with its frame.
         let net: Retained<Net> = unsafe { msg_send![super(net), initWithFrame: NSRect::ZERO] };
-        // An app gets no movements over its windows that nobody asked for.
-        let options = NSTrackingAreaOptions::MouseMoved
-            | NSTrackingAreaOptions::MouseEnteredAndExited
-            | NSTrackingAreaOptions::ActiveAlways
-            | NSTrackingAreaOptions::InVisibleRect;
-        // SAFETY: a view takes these events, and it lives as long as its
-        // area. Nothing goes with them.
-        let area = unsafe {
-            NSTrackingArea::initWithRect_options_owner_userInfo(
-                NSTrackingArea::alloc(),
-                NSRect::ZERO,
-                options,
-                Some(&net),
-                None,
-            )
-        };
-        net.addTrackingArea(&area);
+        hear_moves(&net);
         net
     }
 }

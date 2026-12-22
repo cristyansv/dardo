@@ -3,8 +3,8 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_kernel::Frame;
-use freefall_kernel::speech::Samples;
+use dardo_kernel::Frame;
+use dardo_kernel::speech::Samples;
 use futures_util::future::LocalBoxFuture;
 use serde_json::Value;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
@@ -13,7 +13,7 @@ use tokio::sync::oneshot;
 /// What goes to a service.
 #[derive(Debug)]
 pub enum Input {
-    /// What the microphone hears, at [`freefall_live::RATE`].
+    /// What the microphone hears, at [`dardo_live::RATE`].
     Sound(Samples),
     Screen(Shot),
     /// Something the model did not ask about and should know.

@@ -3,7 +3,7 @@
 //! its real brain, whose model plays a script.
 //!
 //! It injects input and looks at the screen, so it only runs with
-//! FREEFALL_WINDOWS_E2E=1, on a desktop you can give to it.
+//! DARDO_WINDOWS_E2E=1, on a desktop you can give to it.
 #![cfg(windows)]
 
 use std::io::{BufRead, BufReader};
@@ -12,23 +12,23 @@ use std::sync::mpsc::{Receiver, channel};
 use std::thread::{self, sleep};
 use std::time::{Duration, Instant};
 
-use freefall_console::backend::Frame;
-use freefall_console::plan::{Button, Mapping, PlannedEvent};
-use freefall_console::privacy::{CaptureScope, TargetBinding, element_table, plan_capture};
-use freefall_console::safety::{Decision, InputArbiter};
-use freefall_console::testing::{Computer, Script};
-use freefall_protocol::Mode;
-use freefall_windows::keys::EXTRA_INFO;
-use freefall_windows::{WINDOWS, win};
+use dardo_console::backend::Frame;
+use dardo_console::plan::{Button, Mapping, PlannedEvent};
+use dardo_console::privacy::{CaptureScope, TargetBinding, element_table, plan_capture};
+use dardo_console::safety::{Decision, InputArbiter};
+use dardo_console::testing::{Computer, Script};
+use dardo_protocol::Mode;
+use dardo_windows::keys::EXTRA_INFO;
+use dardo_windows::{WINDOWS, win};
 
 /// What is in the password field of the window.
 const SECRET: &str = "fixture-secret-7f3a";
-const NAME: &str = "freefall-fixture";
+const NAME: &str = "dardo-fixture";
 
 fn enabled() -> bool {
-    let enabled = std::env::var("FREEFALL_WINDOWS_E2E").as_deref() == Ok("1");
+    let enabled = std::env::var("DARDO_WINDOWS_E2E").as_deref() == Ok("1");
     if !enabled {
-        eprintln!("skipped: set FREEFALL_WINDOWS_E2E=1 on a Windows desktop you can give to the test");
+        eprintln!("skipped: set DARDO_WINDOWS_E2E=1 on a Windows desktop you can give to the test");
     }
     enabled
 }
@@ -42,7 +42,7 @@ struct Fixture {
 
 impl Fixture {
     fn open() -> Fixture {
-        let mut process = Command::new(env!("CARGO_BIN_EXE_freefall-fixture"))
+        let mut process = Command::new(env!("CARGO_BIN_EXE_dardo-fixture"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -120,7 +120,7 @@ fn the_whole_program_fills_in_a_form_without_the_pointer() {
     drop(screen);
 
     let fill = format!(
-        "type #{} \"hello from freefall\"\npress #{}",
+        "type #{} \"hello from dardo\"\npress #{}",
         name.n.unwrap(),
         button.n.unwrap()
     );
@@ -139,7 +139,7 @@ fn the_whole_program_fills_in_a_form_without_the_pointer() {
     let pressed = fixture.said.recv_timeout(Duration::from_secs(5));
     assert_eq!(
         pressed.as_deref(),
-        Ok("pressed name=hello from freefall"),
+        Ok("pressed name=hello from dardo"),
         "{end:?} {:?}",
         user.told
     );

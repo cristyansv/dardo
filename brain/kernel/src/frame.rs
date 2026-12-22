@@ -3,7 +3,7 @@
 use std::cell::{Ref, RefCell};
 use std::sync::Arc;
 
-use freefall_protocol::brain::FrameMeta;
+use dardo_protocol::brain::FrameMeta;
 
 /// One captured, downscaled, JPEG-encoded screen frame.
 #[derive(Debug, Clone)]

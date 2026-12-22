@@ -3,8 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use freefall_kernel::config::{Env, Sources, key_vendor};
-use freefall_kernel::{Config, keyless};
+use dardo_kernel::config::{Env, Sources, key_vendor};
+use dardo_kernel::{Config, keyless};
 use toml::Table;
 
 /// What a brain is started with. Another choice needs another brain.
@@ -95,7 +95,7 @@ mod tests {
     /// A user, with what they wrote in their file.
     fn user(file: &str) -> (TempDir, Env) {
         let home = tempfile::tempdir().unwrap();
-        let folder = home.path().join(".config/freefall");
+        let folder = home.path().join(".config/dardo");
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("config.toml"), file).unwrap();
         let place = home.path().to_str().unwrap().to_owned();

@@ -8,7 +8,7 @@
 
 mod target;
 
-use freefall_console::privacy::{TargetBinding, WindowInfo};
+use dardo_console::privacy::{TargetBinding, WindowInfo};
 
 pub use target::{exe_matches, find_target, find_target_in};
 

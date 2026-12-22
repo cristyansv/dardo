@@ -6,9 +6,9 @@ use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
-use freefall_kernel::private;
-use freefall_protocol::brain::ClockReport;
-use freefall_protocol::{Mode, Origin, TaskUpdated};
+use dardo_kernel::private;
+use dardo_protocol::brain::ClockReport;
+use dardo_protocol::{Mode, Origin, TaskUpdated};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

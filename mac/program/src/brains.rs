@@ -3,14 +3,14 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use freefall_app::{Provider, Secrets, SpeechModel};
-use freefall_http::Http;
-use freefall_kernel::config::{Env, Sources};
-use freefall_kernel::connection::Connection;
-use freefall_kernel::{Config, Job};
-use freefall_models::servers::Found;
-use freefall_models::{accounts, first_model, key_check, servers};
-use freefall_speech::{MODELS, Store, find};
+use dardo_app::{Provider, Secrets, SpeechModel};
+use dardo_http::Http;
+use dardo_kernel::config::{Env, Sources};
+use dardo_kernel::connection::Connection;
+use dardo_kernel::{Config, Job};
+use dardo_models::servers::Found;
+use dardo_models::{accounts, first_model, key_check, servers};
+use dardo_speech::{MODELS, Store, find};
 use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, join};
 
@@ -42,9 +42,9 @@ impl Brains {
     }
 }
 
-impl freefall_app::Brains for Brains {
-    fn start(&self, config: Rc<Config>) -> Result<Rc<dyn freefall_app::Brain>, String> {
-        let brain = freefall::start(config).map_err(|why| why.to_string())?;
+impl dardo_app::Brains for Brains {
+    fn start(&self, config: Rc<Config>) -> Result<Rc<dyn dardo_app::Brain>, String> {
+        let brain = dardo::start(config).map_err(|why| why.to_string())?;
         let brain = Rc::new(brain);
         let _others = Job::spawn(let_others_in(brain.clone()));
         Ok(Rc::new(Brain { brain, _others }))
@@ -91,7 +91,7 @@ impl freefall_app::Brains for Brains {
 
     fn speech_models(&self) -> Vec<SpeechModel> {
         let store = Store::new(&self.env);
-        let describe = |model: &freefall_speech::SpeechModel| SpeechModel {
+        let describe = |model: &dardo_speech::SpeechModel| SpeechModel {
             spec: model.spec.into(),
             name: model.title.into(),
             about: model.about.into(),
@@ -122,11 +122,11 @@ async fn ollama(config: &Config, http: &Http) -> Found {
 }
 
 struct Brain {
-    brain: Rc<freefall_server::Brain>,
+    brain: Rc<dardo_server::Brain>,
     _others: Job<()>,
 }
 
-impl freefall_app::Brain for Brain {
+impl dardo_app::Brain for Brain {
     fn attend(&self, app: Connection) -> LocalBoxFuture<'static, Result<(), String>> {
         let brain = self.brain.clone();
         let attend = async move { brain.attend(app).await.map_err(str::to_owned) };
@@ -134,9 +134,9 @@ impl freefall_app::Brain for Brain {
     }
 }
 
-/// `freefall mcp` asks the session of the app. Without it the app does all the
+/// `dardo mcp` asks the session of the app. Without it the app does all the
 /// rest.
-async fn let_others_in(brain: Rc<freefall_server::Brain>) {
+async fn let_others_in(brain: Rc<dardo_server::Brain>) {
     match brain.open_control(NO_PORT).await {
         Ok(serve) => match serve.await {},
         Err(why) => eprintln!("other programs cannot use this app: {why}"),
@@ -148,10 +148,10 @@ mod tests {
     use std::fs;
     use std::time::Duration;
 
-    use freefall_app::Brains as _;
-    use freefall_app::testing::{FakeSecrets, home};
-    use freefall_http::testing::{Answer, StubServer};
-    use freefall_server::answering;
+    use dardo_app::Brains as _;
+    use dardo_app::testing::{FakeSecrets, home};
+    use dardo_http::testing::{Answer, StubServer};
+    use dardo_server::answering;
     use tempfile::TempDir;
     use tokio::time::{sleep, timeout};
 
@@ -160,7 +160,7 @@ mod tests {
     /// The user, with these variables and nothing on their computer.
     fn brains(vars: &[(&str, &str)]) -> (TempDir, Brains) {
         // A real one could be anywhere.
-        let nowhere = [("FREEFALL_CLAUDE_BIN", "/nowhere"), ("FREEFALL_CODEX_BIN", "/nowhere")];
+        let nowhere = [("DARDO_CLAUDE_BIN", "/nowhere"), ("DARDO_CODEX_BIN", "/nowhere")];
         let (home, env) = home(&[&nowhere, vars].concat());
         (home, Brains::new(env, Arc::new(FakeSecrets::default())))
     }
@@ -198,7 +198,7 @@ mod tests {
         let server = StubServer::start([Answer::status(401, "{}")]);
         let (home, brains) = brains(&[]);
         assert_eq!(brains.try_key("NOBODYS_KEY", "k").await, Ok(()));
-        let folder = home.path().join(".config/freefall");
+        let folder = home.path().join(".config/dardo");
         fs::create_dir_all(&folder).unwrap();
         let file = folder.join("config.toml");
         fs::write(&file, format!("[base_urls]\nopenai = '{}'", server.url("/v1"))).unwrap();
@@ -229,7 +229,7 @@ mod tests {
     #[tokio::test]
     async fn without_anything_there_is_the_demo_to_look_at() {
         let nobody = StubServer::start([]).url("/v1");
-        let (_home, brains) = brains(&[("FREEFALL_OLLAMA_BASE_URL", &nobody)]);
+        let (_home, brains) = brains(&[("DARDO_OLLAMA_BASE_URL", &nobody)]);
         let config = Rc::new(brains.settings().unwrap());
         assert_eq!(brains.first_model(config.clone()).await, "fake:demo");
         let providers = brains.providers(config).await;

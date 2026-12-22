@@ -1,7 +1,7 @@
 //! What a service is told about its job, and the tools it gets.
 
-use freefall_kernel::Platform;
-use freefall_live::for_computer;
+use dardo_kernel::Platform;
+use dardo_live::for_computer;
 use serde_json::{Value, json};
 
 use crate::call::MAX_LINES;
@@ -17,23 +17,24 @@ pub fn instructions(platform: Platform, can_check: bool) -> String {
     for_computer(&lines.collect::<Vec<_>>().join("\n"), platform)
 }
 
-const INSTRUCTIONS: &str = r#"You are Freefall, a voice and screen assistant on the user's COMPUTER. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
+const INSTRUCTIONS: &str = r#"You are Dardo, a voice and screen assistant on the user's COMPUTER. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
 
 Act with tools as soon as the request is clear, even mid-sentence; harmless steps need no permission. Keep spoken replies to a few words and never read out coordinates.
 
 Tools:
-- act(lines): run Freefall command lines in order, one per item:
-    click @"target"    double @"target"    move @"target"    scroll @"target" 0 5
+- act(lines): run Dardo command lines in order, one per item:
+    click @"target"    double @"target"    move @"target"    scroll @"target" down
     type "text"        press enter         press COMMAND+a       wait 300
-  @"target" is a short description of a visible element ("search field", "Search button", "second result"); Freefall locates it. A ref from find (@t1) also works. Never write pixel coordinates.
+  @"target" is a short description of a visible element ("search field", "Search button", "second result"); Dardo locates it. A ref from find (@t1) also works. Never write pixel coordinates.
   To fill a field: click @"the field", then type "text", then press enter if it should submit.
+  scroll @"target" down shows what comes next in the page or the list where the target is, and up what came before. A number is how many times as much as can be seen of it now: down 0.5, down 3.
 - find(target): check whether an element exists and where; returns a ref like t1.
 - check(question): yes/no question about the current screen, answered by a fast verifier. Use it to confirm an outcome instead of guessing.
 - say(text): show a short message on screen (for things the user must read).
 - draw(lines): draw on the user's screen to show where, never acting, one line per item:
     circle @"target" 30    step 1 @"target" "Type here"    label @"target" "This one"    arrow 40 40 @"target"
     answer "a written answer with details"    clear
-  @"target" becomes the target's centre. Drawings fade after a few seconds; Esc clears them.
+  @"target" becomes the target's centre. Drawings fade after a few seconds; clear takes them away, and with them the cards and bubbles of Dardo itself. Never click on those.
 - task(op, text): op "delegate" hands long or multi-app jobs to the planner (it works while you keep talking; you get a note when it ends), "add" notes a task for later, "status" lists tasks, "stop" stops the delegated job.
 
 If a tool fails, fix it or tell the user in a few words. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word."#;
@@ -47,7 +48,7 @@ pub fn tools(can_check: bool) -> Vec<ToolSpec> {
     let tools = [
         tool(
             "act",
-            r#"Run Freefall command lines in order (click @"target", type "text", press KEY, scroll, wait). Use @"description" or a find ref instead of coordinates."#,
+            r#"Run Dardo command lines in order (click @"target", type "text", press KEY, scroll, wait). Use @"description" or a find ref instead of coordinates."#,
             lines("command"),
             &["lines"],
         ),
@@ -140,7 +141,7 @@ mod tests {
     #[test]
     fn names_the_computer_and_its_command_key() {
         let mac = instructions(Platform::Macos, true);
-        assert!(mac.starts_with("You are Freefall, a voice and screen assistant on the user's Mac. You hear"));
+        assert!(mac.starts_with("You are Dardo, a voice and screen assistant on the user's Mac. You hear"));
         assert!(mac.contains("press cmd+a") && mac.ends_with("mean that exact word."));
         assert!(instructions(Platform::Windows, true).contains("press ctrl+a"));
         assert!(!mac.contains("COM"));

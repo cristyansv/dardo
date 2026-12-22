@@ -2,14 +2,14 @@
 
 use std::ops::RangeInclusive;
 
-use freefall::{Given, Settings};
-use freefall_protocol::Mode;
+use dardo::{Given, Settings};
+use dardo_protocol::Mode;
 
-pub const HELP: &str = r#"Freefall does what you ask for on this computer.
+pub const HELP: &str = r#"Dardo does what you ask for on this computer.
 
-usage: freefall [--text "what to do"] [options]
+usage: dardo [--text "what to do"] [options]
 
-  --text TEXT       do this and end; without it Freefall asks you, time after time
+  --text TEXT       do this and end; without it Dardo asks you, time after time
   --mode MODE       dry-run     say what it would do, and do nothing (as it starts)
                     background  do it in one app, without your mouse: needs --private
                     guide       explain it to you, and do nothing
@@ -21,10 +21,10 @@ usage: freefall [--text "what to do"] [options]
   --max-width N     the longest side of a picture, in pixels (1920)
   --yes             agree to who gets to see the screen
   --fake            try it on a screen that is none
-  --config FILE     other settings than those in ~/.config/freefall/config.toml
+  --config FILE     other settings than those in ~/.config/dardo/config.toml
   --runs-dir FOLDER keep a record of each session there
 
-freefall help tells about its other commands: doctor, models, notes, serve, mcp.
+dardo help tells about its other commands: doctor, models, notes, serve, mcp.
 "#;
 
 const WIDTHS: RangeInclusive<usize> = 320..=7680;

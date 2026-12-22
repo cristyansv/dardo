@@ -1,6 +1,6 @@
 //! Which language to tell a model that must be told.
 
-use freefall_kernel::config::Env;
+use dardo_kernel::config::Env;
 
 use super::catalog::SpeechModel;
 
@@ -9,7 +9,7 @@ use super::catalog::SpeechModel;
 pub(super) fn choose(model: &SpeechModel, set: &str, env: &Env) -> &'static str {
     first_known(
         model,
-        [set.to_owned(), env.get("FREEFALL_SPEECH_LANGUAGE").unwrap_or("").into()],
+        [set.to_owned(), env.get("DARDO_SPEECH_LANGUAGE").unwrap_or("").into()],
     )
     .or_else(|| first_known(model, sys_locale::get_locales()))
     .or(model.languages.first())
@@ -32,9 +32,7 @@ mod tests {
     #[test]
     fn the_language_is_the_users() {
         let cohere = find("cohere:transcribe-2-nano").unwrap();
-        let env: Env = [("FREEFALL_SPEECH_LANGUAGE".into(), "fr-FR".into())]
-            .into_iter()
-            .collect();
+        let env: Env = [("DARDO_SPEECH_LANGUAGE".into(), "fr-FR".into())].into_iter().collect();
         assert_eq!(choose(cohere, "", &env), "fr");
         assert_eq!(choose(cohere, "de", &env), "de");
         // One the model does not know changes nothing.

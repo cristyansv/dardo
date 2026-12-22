@@ -1,6 +1,6 @@
 //! What a line says about the look of a drawing: `@id keep color=red icon=star.fill width=4 speed=slow straight`.
 
-use freefall_text::text::{lower, quoted};
+use dardo_text::text::{lower, quoted};
 
 use super::{Drawing, Shape};
 use crate::number::number;

@@ -1,7 +1,7 @@
 //! The hands on this Mac, with a window of their own to act in: nothing else
 //! gets a click or a key, and the pointer stays where it is.
 //!
-//! `FREEFALL_MAC=1 cargo test -p freefall-hands --test mac`
+//! `DARDO_MAC=1 cargo test -p dardo-hands --test mac`
 //!
 //! It needs the permissions of the app, for the terminal that runs it.
 
@@ -16,7 +16,7 @@ fn main() {
     if std::env::args().any(|arg| arg == window::ARGUMENT) {
         window::show();
     } else {
-        freefall_system::testing::on_this_mac("it clicks and types in a window of its own", hands::try_all);
+        dardo_system::testing::on_this_mac("it clicks and types in a window of its own", hands::try_all);
     }
 }
 
@@ -25,12 +25,12 @@ mod hands {
     use std::sync::Arc;
     use std::time::Instant;
 
-    use freefall_hands::{
+    use dardo_hands::{
         Action, Brake, Done, Layout, MacWorkspace, Order, Quartz, Refusal, Runner, Scope, Takeover, Tap, Target,
     };
-    use freefall_lines::Button;
-    use freefall_protocol::Mode;
-    use freefall_system::{Desk, Handle, Mac, Point, Rect};
+    use dardo_lines::Button;
+    use dardo_protocol::Mode;
+    use dardo_system::{Desk, Handle, Mac, Point, Rect};
     use objc2::MainThreadMarker;
     use objc2_core_foundation::CGPoint;
     use objc2_core_graphics::{CGEvent, CGEventTapLocation, CGEventType, CGMouseButton};
@@ -69,6 +69,7 @@ mod hands {
         let in_front = world.desk.front();
         world.a_button_is_pressed();
         world.a_field_is_written_in();
+        world.a_pick_is_there_for_the_next_line();
         world.events_reach_the_window_as_they_were_meant();
         assert_eq!(world.desk.pointer(), pointer, "the pointer never moved");
         assert_eq!(world.desk.front(), in_front, "its app never came to the front");
@@ -96,14 +97,19 @@ mod hands {
             done
         }
 
-        /// The middle of the element with that name.
+        /// The middle of the element with that name, once there is one.
         fn middle_of(&self, name: &str) -> Point {
-            let windows = self.app.windows();
-            let elements = windows.first().map(|window| window.children()).unwrap_or_default();
-            let facts: Vec<_> = elements.iter().filter_map(|element| element.facts()).collect();
-            let named = facts.iter().find(|facts| facts.title == name || facts.label == name);
-            let named = named.unwrap_or_else(|| panic!("no {name} in {facts:#?}"));
-            named.area.unwrap().center()
+            for _ in 0..50 {
+                let windows = self.app.windows();
+                let elements = windows.first().map(all_in).unwrap_or_default();
+                let mut facts = elements.iter().filter_map(|element| element.facts());
+                let named = facts.find(|facts| facts.title == name || facts.label == name);
+                if let Some(area) = named.and_then(|facts| facts.area).filter(|area| area.h > 1.0) {
+                    return area.center();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            panic!("no {name} in the window")
         }
 
         fn text_of(&self, name: &str) -> String {
@@ -131,6 +137,18 @@ mod hands {
             self.act(Action::Press(vec!["cmd", "a"])).unwrap();
             self.act(Action::Type("Ann".into())).unwrap();
             assert_eq!(self.text_of("Name"), "Ann");
+        }
+
+        /// A form keeps what was picked only once the menu has closed.
+        fn a_pick_is_there_for_the_next_line(&mut self) {
+            let (colour, save) = (self.middle_of("Colour"), self.middle_of("Save"));
+            for name in ["Blue", "Red"] {
+                self.click(colour, Button::Left, 1);
+                let item = self.middle_of(name);
+                self.click(item, Button::Left, 1);
+                self.click(save, Button::Left, 1);
+                assert_eq!(self.window.next(), format!("saved {name}"));
+            }
         }
 
         fn events_reach_the_window_as_they_were_meant(&mut self) {
@@ -168,12 +186,22 @@ mod hands {
             drag.extend(["drag"; 8]);
             drag.push("up 1");
             expect(Action::Drag { from, to }, &drag);
-            let (across, down) = (0, -3);
-            expect(Action::Scroll { at: from, across, down }, &["move", "scroll 0 -3"]);
+            let turns = [15, 13, 11, 9, 7, 5, 3, 1].map(|down| format!("scroll 0 -{down}"));
+            let mut scroll = vec!["move"];
+            scroll.extend(turns.iter().map(String::as_str));
+            let (at, by, reach) = (from, (0.0, 64.0), None);
+            expect(Action::Scroll { at, by, reach }, &scroll);
             expect(Action::Press(vec!["shift", "a"]), &["key \"A\" shift"]);
             expect(Action::Press(vec!["cmd", "+"]), &["key \"+\" cmd"]);
             expect(Action::Press(vec!["escape"]), &["key \"\\u{1b}\" "]);
         }
+    }
+
+    /// Whatever it is in.
+    fn all_in(element: &Handle) -> Vec<Handle> {
+        let children = element.children();
+        let deeper = children.iter().flat_map(all_in);
+        children.iter().cloned().chain(deeper).collect()
     }
 
     /// Where the window of that process is, once it has opened: it grows while

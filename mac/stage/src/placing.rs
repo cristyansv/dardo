@@ -1,8 +1,8 @@
 //! Where what a line draws goes, in points of the screens.
 
-use freefall_lines::drawing::{Drawing, Shape as Kind};
-use freefall_lines::{Area, Place};
-use freefall_system::{Mapping, Point, Rect};
+use dardo_lines::drawing::{Drawing, Shape as Kind};
+use dardo_lines::{Area, Place};
+use dardo_system::{Mapping, Point, Rect};
 
 use crate::shape::{Shape, Tool};
 
@@ -132,7 +132,7 @@ fn pixel(picture: Mapping) -> Rect {
 
 #[cfg(test)]
 mod tests {
-    use freefall_system::Display;
+    use dardo_system::Display;
 
     use super::*;
     use crate::testing::drawing;

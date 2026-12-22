@@ -1,6 +1,6 @@
-//! Freefall for Linux.
+//! Dardo for Linux.
 //!
-//! What a session is comes from `freefall-console`, and the brain is part
+//! What a session is comes from `dardo-console`, and the brain is part
 //! of the program. This crate adds what only Linux has, on X11 (`x11`) and on
 //! Wayland (the xdg-desktop-portal: [`portal`], `portal_dbus`, `pw`):
 //!
@@ -47,13 +47,13 @@ pub mod pw;
 #[cfg(target_os = "linux")]
 pub mod x11;
 
+use dardo_console::runner::System;
+use dardo_protocol::brain::Platform;
 #[cfg(target_os = "linux")]
 use desktop::open;
-use freefall_console::runner::System;
-use freefall_protocol::brain::Platform;
 
 pub const LINUX: System = System {
-    name: "freefall-linux",
+    name: "dardo-linux",
     platform: Platform::Linux,
     how_to_stop: "Press Esc twice to stop it. On Wayland no program sees your keys: use the shortcut your desktop \
                   asks you to confirm when it starts.",
@@ -61,6 +61,6 @@ pub const LINUX: System = System {
 };
 
 #[cfg(not(target_os = "linux"))]
-fn open(_: &freefall_console::args::Args) -> Result<freefall_console::runner::Opened, String> {
+fn open(_: &dardo_console::args::Args) -> Result<dardo_console::runner::Opened, String> {
     Err("this program sees and uses the screen of Linux only; with --fake it runs here too".into())
 }

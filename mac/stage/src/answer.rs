@@ -1,6 +1,6 @@
 //! A written answer: the small part of Markdown that its card shows.
 
-use freefall_lines::MAX_TYPED;
+use dardo_lines::MAX_TYPED;
 use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2_foundation::{

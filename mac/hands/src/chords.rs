@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use freefall_lines::keys::{Key, is_media, unside};
+use dardo_lines::keys::{Key, is_media, unside};
 
 use crate::keys::flags_of;
 use crate::order::Refusal;
@@ -80,8 +80,8 @@ fn refuse(down: impl Iterator<Item = Key>, one_app: bool) -> Result<(), Refusal>
 
 #[cfg(test)]
 mod tests {
-    use freefall_lines::keys::combo;
-    use freefall_system::Point;
+    use dardo_lines::keys::combo;
+    use dardo_system::Point;
 
     use super::*;
     use crate::order::Action;

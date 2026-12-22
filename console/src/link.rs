@@ -6,9 +6,9 @@ use std::rc::Rc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use freefall_kernel::Config;
-use freefall_kernel::connection::{Connection, Message};
-use freefall_kernel::wire::Wire;
+use dardo_kernel::Config;
+use dardo_kernel::connection::{Connection, Message};
+use dardo_kernel::wire::Wire;
 use tokio::runtime::{Builder, Runtime};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::timeout;
@@ -94,14 +94,14 @@ impl Drop for Thread {
 
 fn think(config: Config, app: Connection) -> Result<(), String> {
     let work = async {
-        let brain = freefall::start(Rc::new(config)).map_err(|why| why.to_string())?;
+        let brain = dardo::start(Rc::new(config)).map_err(|why| why.to_string())?;
         brain.attend(app).await.map_err(String::from)
     };
-    match freefall::runtime::run(work) {
+    match dardo::runtime::run(work) {
         Ok(Some(ended)) => ended,
         Ok(None) => {
             thread::sleep(LET_GO);
-            freefall::leave(ENDED)
+            dardo::leave(ENDED)
         }
         Err(why) => Err(why.to_string()),
     }
@@ -111,8 +111,8 @@ fn think(config: Config, app: Connection) -> Result<(), String> {
 mod tests {
     use std::time::Instant;
 
-    use freefall_protocol::brain::Empty;
-    use freefall_protocol::ev;
+    use dardo_protocol::brain::Empty;
+    use dardo_protocol::ev;
 
     use super::*;
     use crate::testing::quiet;

@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_kernel::connection::Message;
-use freefall_kernel::job::unless;
-use freefall_protocol::SESSION_PATH;
-use freefall_protocol::brain::{ClientEvent, Incoming, SessionCreate};
+use dardo_kernel::connection::Message;
+use dardo_kernel::job::unless;
+use dardo_protocol::SESSION_PATH;
+use dardo_protocol::brain::{ClientEvent, Incoming, SessionCreate};
 use futures_util::future::join;
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::{TcpListener, TcpStream};

@@ -4,7 +4,7 @@
 //! with its real brain, whose model plays a script.
 //!
 //! `linux/scripts/e2e.sh` starts all of that on a Linux machine, sets
-//! FREEFALL_LINUX_E2E=1 and runs these one after the other. Nothing of a real
+//! DARDO_LINUX_E2E=1 and runs these one after the other. Nothing of a real
 //! screen is looked at, and nothing is typed anywhere else.
 
 #![cfg(target_os = "linux")]
@@ -12,31 +12,31 @@
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
-use freefall_console::backend::{Accessibility, Capture, Deed, Frame, Input};
-use freefall_console::plan::{Mapping, PlannedEvent};
-use freefall_console::privacy::{CaptureScope, ProcessProbe, TargetBinding, element_table, plan_capture};
-use freefall_console::safety::{EVENT_TAG, UserEventKind};
-use freefall_console::testing::{Computer, Script};
-use freefall_linux::LINUX;
-use freefall_linux::atspi_dbus::DbusSource;
-use freefall_linux::ax::AtspiAx;
-use freefall_linux::monitor::Monitor;
-use freefall_linux::proc::ProcProbe;
-use freefall_linux::x11::{X11, X11Capture, XTestInput, start_monitor};
-use freefall_protocol::Mode;
-use freefall_protocol::brain::AxElement;
+use dardo_console::backend::{Accessibility, Capture, Deed, Frame, Input};
+use dardo_console::plan::{Mapping, PlannedEvent};
+use dardo_console::privacy::{CaptureScope, ProcessProbe, TargetBinding, element_table, plan_capture};
+use dardo_console::safety::{EVENT_TAG, UserEventKind};
+use dardo_console::testing::{Computer, Script};
+use dardo_linux::LINUX;
+use dardo_linux::atspi_dbus::DbusSource;
+use dardo_linux::ax::AtspiAx;
+use dardo_linux::monitor::Monitor;
+use dardo_linux::proc::ProcProbe;
+use dardo_linux::x11::{X11, X11Capture, XTestInput, start_monitor};
+use dardo_protocol::Mode;
+use dardo_protocol::brain::AxElement;
 use serde_json::Value;
 
 /// The app it may see: a blue window.
-const APP: &str = "FREEFALL_FIXTURE_STATUS";
-const NAME: &str = "freefall-fixture";
+const APP: &str = "DARDO_FIXTURE_STATUS";
+const NAME: &str = "dardo-fixture";
 /// The other one is red.
-const OTHER: &str = "FREEFALL_OTHER_STATUS";
+const OTHER: &str = "DARDO_OTHER_STATUS";
 /// What is in the password field of both.
 const SECRET: &str = "hunter2";
 
 fn enabled() -> bool {
-    let enabled = env::var("FREEFALL_LINUX_E2E").as_deref() == Ok("1");
+    let enabled = env::var("DARDO_LINUX_E2E").as_deref() == Ok("1");
     if !enabled {
         eprintln!("skipped: run linux/scripts/e2e.sh");
     }

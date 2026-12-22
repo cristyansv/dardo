@@ -12,14 +12,14 @@ mod parentheses;
 use std::collections::{HashMap, VecDeque};
 
 use context::{Context, Kind};
+use dardo_text::text::is_space;
 use documents::{Document, Lines};
-use freefall_text::text::is_space;
 pub(super) use grammar::Grammar;
 use grammar::{Next, ends_word};
 use parentheses::pairs;
 
 use super::escapes::{decoded, unescaped};
-use crate::keys::LINE_BREAKS;
+use dardo_lines::keys::LINE_BREAKS;
 
 /// The text with every `$'...'` that bash decodes replaced by what it stands
 /// for, and every `$"..."` by `"..."`. `nul_ends`: a NUL ends its string.

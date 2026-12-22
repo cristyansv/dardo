@@ -5,17 +5,17 @@ use std::ptr::{NonNull, null_mut};
 use std::rc::Rc;
 
 use block2::RcBlock;
-use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
+use objc2::{AnyThread, MainThreadMarker};
 use objc2_app_kit::{
     NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSApplicationDidChangeScreenParametersNotification,
-    NSEvent, NSEventMask, NSWorkspace, NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification,
-    NSWorkspaceScreensDidWakeNotification,
+    NSEvent, NSEventMask, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWorkspace,
+    NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification, NSWorkspaceScreensDidWakeNotification,
 };
 use objc2_foundation::{
-    NSArray, NSKeyValueObservingOptions, NSNotificationCenter, NSObjectNSKeyValueObserverRegistration, NSString,
-    ns_string,
+    NSArray, NSKeyValueObservingOptions, NSNotificationCenter, NSObjectNSKeyValueObserverRegistration, NSRect,
+    NSString, ns_string,
 };
 
 use super::call::Call;
@@ -33,6 +33,7 @@ pub(super) fn look(marker: MainThreadMarker) -> Look {
         is_dark: best.is_some_and(|best| &*best == dark),
         is_strong: workspace.accessibilityDisplayShouldIncreaseContrast(),
         is_still: workspace.accessibilityDisplayShouldReduceMotion(),
+        is_opaque: workspace.accessibilityDisplayShouldReduceTransparency(),
     }
 }
 
@@ -91,11 +92,32 @@ fn appearance() -> &'static NSString {
     ns_string!("effectiveAppearance")
 }
 
+/// A [`PointerWatch`] hears the movements over this one too: an app gets none
+/// over its windows that nobody asked for.
+pub(super) fn hear_moves(view: &NSView) {
+    let options = NSTrackingAreaOptions::MouseMoved
+        | NSTrackingAreaOptions::MouseEnteredAndExited
+        | NSTrackingAreaOptions::ActiveAlways
+        | NSTrackingAreaOptions::InVisibleRect;
+    // SAFETY: a view takes these events, and it lives as long as its area.
+    // Nothing goes with them.
+    let area = unsafe {
+        NSTrackingArea::initWithRect_options_owner_userInfo(
+            NSTrackingArea::alloc(),
+            NSRect::ZERO,
+            options,
+            Some(view),
+            None,
+        )
+    };
+    view.addTrackingArea(&area);
+}
+
 /// Hears each movement of the pointer, over any app.
 pub(super) struct PointerWatch(Vec<Retained<AnyObject>>);
 
 impl PointerWatch {
-    /// `tell` hears whether Freefall itself moved it.
+    /// `tell` hears whether Dardo itself moved it.
     pub fn new(tell: impl Fn(bool) + 'static) -> PointerWatch {
         let tell = Rc::new(move |event: &NSEvent| tell(is_posted(event.CGEvent().as_deref())));
         let moves = NSEventMask::MouseMoved

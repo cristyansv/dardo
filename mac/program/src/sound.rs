@@ -2,8 +2,8 @@
 
 use std::cell::{OnceCell, RefCell};
 
-use freefall_app::Running;
-use freefall_voice::{Heard, Microphone, Player, Reader};
+use dardo_app::Running;
+use dardo_voice::{Heard, Microphone, Player, Reader};
 use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -21,7 +21,7 @@ struct Aloud {
     reader: Reader,
 }
 
-impl freefall_app::Sound for Sound {
+impl dardo_app::Sound for Sound {
     fn listen(&self, input: Option<&str>) -> (Running, UnboundedReceiver<Heard>) {
         let (microphone, heard) = Microphone::open(input);
         (Box::new(microphone), heard)
@@ -55,6 +55,6 @@ impl freefall_app::Sound for Sound {
 
     fn transcribe(&self, samples: Vec<i16>, language: &str) -> LocalBoxFuture<'static, Result<String, String>> {
         let language = language.to_owned();
-        async move { freefall_voice::transcribe(&samples, &language).await }.boxed_local()
+        async move { dardo_voice::transcribe(&samples, &language).await }.boxed_local()
     }
 }

@@ -18,8 +18,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use async_stream::try_stream;
-use freefall_kernel::{Frame, ModelError, Role, StreamTiming};
-use freefall_text::text::strip;
+use dardo_kernel::{Frame, ModelError, Role, StreamTiming};
+use dardo_text::text::strip;
 use futures_util::Stream;
 use serde::Serialize;
 use serde_json::{Value, json};

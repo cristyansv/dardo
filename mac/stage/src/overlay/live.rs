@@ -5,7 +5,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use freefall_system::{Desk, OwnWindows, spawn_on_main};
+use dardo_system::{Desk, OwnWindows, spawn_on_main};
 use objc2::MainThreadMarker;
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::{NSEvent, NSView};
@@ -47,7 +47,7 @@ pub(super) struct Live {
     last_turn: Cell<Instant>,
     /// Only while it matters where the pointer goes.
     pointer: RefCell<Option<PointerWatch>>,
-    /// Freefall itself moved the pointer the last time.
+    /// Dardo itself moved the pointer the last time.
     pub is_posted: Cell<bool>,
     /// The windows may be for a Mac that looked different.
     pub is_stale: Cell<bool>,
@@ -189,7 +189,7 @@ impl Live {
         *watch = matters.then(|| PointerWatch::new(moved));
     }
 
-    /// The pointer did, or Freefall itself moved it.
+    /// The pointer did, or Dardo itself moved it.
     fn moved(&self, is_posted: bool) {
         self.is_posted.set(is_posted);
         if self.is_stale.get() {

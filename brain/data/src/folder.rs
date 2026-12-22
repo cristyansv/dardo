@@ -4,7 +4,7 @@
 use std::fs::{self, Metadata};
 use std::path::Path;
 
-use freefall_kernel::private::reason;
+use dardo_kernel::private::reason;
 use serde_json::Value;
 
 use crate::Notes;
@@ -40,7 +40,7 @@ fn notes(folder: &Path) -> Option<Store> {
     let bytes = fs::metadata(notes.path()).ok()?.len();
     let holds = match notes.all() {
         Ok(_) => "per-app notes".into(),
-        Err(why) => format!("{why} (fix or delete it, or run: freefall notes clear)"),
+        Err(why) => format!("{why} (fix or delete it, or run: dardo notes clear)"),
     };
     Some(Store {
         name: "app-notes.json",
@@ -138,7 +138,7 @@ fn privacy(_: &Metadata) -> (&'static str, String) {
 mod tests {
     use std::fs;
 
-    use freefall_planner::Journal;
+    use dardo_planner::Journal;
     use serde_json::json;
     use tempfile::TempDir;
 
@@ -201,7 +201,7 @@ mod tests {
             on(&folder)[1..],
             [
                 format!(
-                    "  app-notes.json       2 B  cannot read {}: no apps table (fix or delete it, or run: freefall notes \
+                    "  app-notes.json       2 B  cannot read {}: no apps table (fix or delete it, or run: dardo notes \
                      clear)",
                     notes.display()
                 ),

@@ -6,11 +6,11 @@ use std::sync::{Arc, mpsc};
 use std::time::Instant;
 use std::{io, panic, process, thread};
 
-use freefall_app::{Places, first_view};
-use freefall_hands::Layout;
-use freefall_kernel::config::Env;
-use freefall_stage::{Choices, Overlay, Stage};
-use freefall_system::OwnWindows;
+use dardo_app::{Places, first_view};
+use dardo_hands::Layout;
+use dardo_kernel::config::Env;
+use dardo_stage::{Choices, Overlay, Stage};
+use dardo_system::OwnWindows;
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSApplication;
 use objc2_foundation::NSBundle;
@@ -25,8 +25,8 @@ pub fn run() -> ! {
     match start() {
         Ok(()) => unreachable!("AppKit ends the program"),
         Err(why) => {
-            eprintln!("Freefall cannot start: {why}");
-            freefall::leave(1)
+            eprintln!("Dardo cannot start: {why}");
+            dardo::leave(1)
         }
     }
 }
@@ -63,21 +63,21 @@ fn start() -> io::Result<()> {
         drop(tell);
     };
     thread::Builder::new().name("engine".into()).spawn(run)?;
-    freefall_ui::run(main, view, wishes, move || end(&ended));
+    dardo_ui::run(main, view, wishes, move || end(&ended));
     Ok(())
 }
 
 /// The way of the command line, and not the one AppKit takes: see
-/// [`freefall::leave`].
+/// [`dardo::leave`].
 fn end(engine: &mpsc::Receiver<thread::Result<io::Result<()>>>) {
     match engine.try_recv() {
-        Ok(Ok(Ok(()))) => freefall::leave(0),
-        // macOS tells the user, and offers to open Freefall again.
+        Ok(Ok(Ok(()))) => dardo::leave(0),
+        // macOS tells the user, and offers to open Dardo again.
         Ok(Err(_)) => process::abort(),
-        Ok(Ok(Err(why))) => eprintln!("Freefall has stopped: {why}"),
-        Err(_) => eprintln!("Freefall did not end in time"),
+        Ok(Ok(Err(why))) => eprintln!("Dardo has stopped: {why}"),
+        Err(_) => eprintln!("Dardo did not end in time"),
     }
-    freefall::leave(1)
+    dardo::leave(1)
 }
 
 fn places() -> Places {
@@ -85,6 +85,6 @@ fn places() -> Places {
     let home = Env::from_process().home();
     Places {
         app: PathBuf::from(app),
-        folder: home.join("Library/Application Support/Freefall"),
+        folder: home.join("Library/Application Support/Dardo"),
     }
 }

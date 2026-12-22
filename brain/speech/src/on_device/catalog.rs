@@ -1,4 +1,4 @@
-//! The speech models Freefall runs itself, each pinned to one revision of its
+//! The speech models Dardo runs itself, each pinned to one revision of its
 //! public repository. They are in order of how well they understood real
 //! phrases, so the first is the default.
 //!
@@ -53,14 +53,14 @@ const fn file(name: &'static str, bytes: u64, sha256: &'static str) -> ModelFile
     ModelFile { name, bytes, sha256 }
 }
 
-/// None in a Freefall without the engine that runs them.
+/// None in a Dardo without the engine that runs them.
 pub static MODELS: &[SpeechModel] = if cfg!(feature = "engine") { ALL } else { &[] };
 
 /// For somebody who has none.
 pub const HOW_TO_GET_ONE: &str = if cfg!(feature = "engine") {
-    "Download one in Settings > Voice, or run: freefall speech-model install"
+    "Download one in Settings > Voice, or run: dardo speech-model install"
 } else {
-    "This Freefall runs none itself: start whisper.cpp's whisper-server and set stt to whisper-local"
+    "This Dardo runs none itself: start whisper.cpp's whisper-server and set stt to whisper-local"
 };
 
 #[rustfmt::skip] // One file per line.
@@ -121,7 +121,7 @@ const ALL: &[SpeechModel] = &[
     },
 ];
 
-/// Freefall has no such speech model.
+/// Dardo has no such speech model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoSuchModel(String);
 
@@ -133,7 +133,7 @@ impl fmt::Display for NoSuchModel {
         }
         write!(
             f,
-            "Freefall does not run {}: pick one of {}, or for other languages start whisper.cpp's whisper-server and \
+            "Dardo does not run {}: pick one of {}, or for other languages start whisper.cpp's whisper-server and \
              set stt to whisper-local",
             self.0,
             specs.join(", ")
@@ -154,8 +154,8 @@ pub fn find(spec: &str) -> Result<&'static SpeechModel, NoSuchModel> {
 mod tests {
     use std::collections::HashSet;
 
-    use freefall_kernel::Config;
-    use freefall_kernel::egress::speech_is_local;
+    use dardo_kernel::Config;
+    use dardo_kernel::egress::speech_is_local;
 
     use super::*;
 

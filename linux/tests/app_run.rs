@@ -14,9 +14,9 @@ fn open(program: &str, given: &[&str]) -> Output {
     fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/AppRun"), &start).unwrap();
     let programs = image.path().join("usr/bin");
     fs::create_dir_all(&programs).unwrap();
-    let freefall = programs.join("freefall");
-    fs::write(&freefall, format!("#!/bin/sh\n{program}\n")).unwrap();
-    fs::set_permissions(&freefall, fs::Permissions::from_mode(0o755)).unwrap();
+    let dardo = programs.join("dardo");
+    fs::write(&dardo, format!("#!/bin/sh\n{program}\n")).unwrap();
+    fs::set_permissions(&dardo, fs::Permissions::from_mode(0o755)).unwrap();
     Command::new(start).args(given).output().unwrap()
 }
 

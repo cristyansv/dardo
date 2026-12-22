@@ -66,7 +66,7 @@ impl PipeWireFrames {
         let (ready_tx, ready_rx) = mpsc::channel();
         let shared = latest.clone();
         std::thread::Builder::new()
-            .name("freefall-pipewire".into())
+            .name("dardo-pipewire".into())
             .spawn(move || {
                 let fail = |tx: &mpsc::Sender<Result<(), String>>, e: pw::Error| {
                     let _ = tx.send(Err(format!("pipewire: {e}")));
@@ -113,7 +113,7 @@ impl PipeWireFrames {
                     }
                     Link::Node(node) => Some(node),
                 };
-                let stream = match pw::stream::StreamBox::new(&core, "freefall-capture", props) {
+                let stream = match pw::stream::StreamBox::new(&core, "dardo-capture", props) {
                     Ok(s) => s,
                     Err(e) => return fail(&ready_tx, e),
                 };

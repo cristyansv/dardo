@@ -1,9 +1,9 @@
 //! Every recorded phrase still becomes the same line, and every line is one
 //! the app can read.
 
-use freefall_instant::{Last, Situation, recognize};
-use freefall_kernel::{Frame, Platform};
-use freefall_lines::{Command, Grammar, Scale, Verb};
+use dardo_instant::{Last, Situation, recognize};
+use dardo_kernel::{Frame, Platform};
+use dardo_lines::{Command, Grammar, Reach, Scale, Verb};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -40,14 +40,14 @@ impl Fixture {
             app: app.as_deref(),
             now: self.now,
             last: last.and_then(|(at, dx, dy)| {
-                let (at_point, by) = ((0, 0), (dx, dy));
-                Last::of(&Command::new(Verb::Scroll { at: at_point, by }), at)
+                let by = Reach::Pixels(dx, dy);
+                Last::of(&Command::new(Verb::Scroll { at: (0, 0), by }), at)
             }),
             overheard: false,
         };
         let frame = Frame::new([], *width, *height, self.now);
-        let line = match recognize(text, &situation)?.line(&frame, *pointer) {
-            Ok(line) => line,
+        let line = match recognize(text, &situation)?.lines(&frame, *pointer) {
+            Ok(lines) => lines.concat(),
             Err(error) => {
                 let error = error.to_string();
                 return Some(Answer::Refused { error });

@@ -3,10 +3,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use freefall_data::{Lack, Notes, NotesError};
-use freefall_kernel::Job;
-use freefall_kernel::job::off_thread;
-use freefall_voice::{Access, Permission};
+use dardo_data::{Lack, Notes, NotesError};
+use dardo_kernel::Job;
+use dardo_kernel::job::off_thread;
+use dardo_voice::{Access, Permission};
 use futures_util::StreamExt;
 use futures_util::stream::{once, poll_fn, unfold};
 use tokio::sync::mpsc::unbounded_channel;
@@ -159,10 +159,7 @@ impl App {
 
     pub(super) fn delete(&mut self, spec: &str) {
         if let Err(why) = self.ports.brains.delete(spec) {
-            let notice = Notice::new(
-                "Could not delete it",
-                format!("Freefall could not delete {spec}: {why}."),
-            );
+            let notice = Notice::new("Could not delete it", format!("Dardo could not delete {spec}: {why}."));
             self.notify(&notice);
         }
         self.speech_changed(spec);

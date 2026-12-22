@@ -6,17 +6,17 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use freefall_app::testing::{FakeMac, FakeSecrets, FakeSound, LEFT, home};
-use freefall_app::{Places, Ports, Settings, State, View, Wish, first_view};
-use freefall_eyes::{Seen, Shot, Sight};
-use freefall_hands::{Input, To};
-use freefall_http::testing::{Answer, StubServer};
-use freefall_kernel::Job;
-use freefall_picture::Picture;
-use freefall_protocol::Mode;
-use freefall_stage::{Choices, Scene, Stage, Touch};
-use freefall_system::testing::FakeElement;
-use freefall_system::{Attribute, Desk as _, Mapping, Point, Rect};
+use dardo_app::testing::{FakeMac, FakeSecrets, FakeSound, LEFT, home};
+use dardo_app::{Places, Ports, Settings, State, View, Wish, first_view};
+use dardo_eyes::{Seen, Shot, Sight};
+use dardo_hands::{Input, To};
+use dardo_http::testing::{Answer, StubServer};
+use dardo_kernel::Job;
+use dardo_picture::Picture;
+use dardo_protocol::Mode;
+use dardo_stage::{Choices, Scene, Stage, Touch};
+use dardo_system::testing::FakeElement;
+use dardo_system::{Attribute, Desk as _, Mapping, Point, Rect};
 use serde_json::json;
 use tempfile::TempDir;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -26,6 +26,7 @@ use tokio::time::{sleep, timeout};
 use crate::brains::Brains;
 
 const EDITOR: i32 = 10;
+const CHAT: i32 = 11;
 const SCREEN: Rect = Rect::new(0.0, 0.0, 400.0, 200.0);
 const MODEL: &str = "vllm:editor";
 
@@ -41,11 +42,11 @@ struct World {
 }
 
 impl World {
-    /// Freefall is ready, and an editor with this button is in front. The
+    /// Dardo is ready, and an editor with this button is in front. The
     /// model answers with `replies`, on a server of the user's.
     async fn new<const N: usize>(settings: Settings, button: &str, replies: [&str; N]) -> World {
         let server = StubServer::start(replies.map(reply));
-        let (home, env) = home(&[("FREEFALL_VLLM_BASE_URL", &server.url("/v1"))]);
+        let (home, env) = home(&[("DARDO_VLLM_BASE_URL", &server.url("/v1"))]);
         let mac = Rc::new(FakeMac::with_two_displays());
         mac.desk.open_app(EDITOR, "Editor", "org.example.editor");
         mac.desk.open_window(1, EDITOR, SCREEN);
@@ -57,7 +58,7 @@ impl World {
             sound: Rc::new(FakeSound::default()),
             secrets,
             places: Places {
-                app: PathBuf::from("/Applications/Freefall.app"),
+                app: PathBuf::from("/Applications/Dardo.app"),
                 folder: home.path().join("app"),
             },
             env,
@@ -70,7 +71,7 @@ impl World {
         let (touches, touched) = unbounded_channel();
         let (seen, view) = watch::channel(first);
         let (stage, scene) = Stage::new(Choices::default(), Instant::now());
-        let app = Job::spawn(freefall_app::run(ports, wished, seen, stage, touched));
+        let app = Job::spawn(dardo_app::run(ports, wished, seen, stage, touched));
         let screen = Job::spawn(film(mac.clone()));
         let world = World {
             mac,
@@ -125,13 +126,14 @@ impl World {
     }
 }
 
-/// It works in the editor only.
+/// It works in the editor only, and nobody talks to it.
 fn in_editor(mode: Mode, model: &str) -> Settings {
     Settings {
         model: Some(model.into()),
         mode,
         drive: true,
         only_app: Some("Editor".into()),
+        live: false,
         ..Settings::default()
     }
 }
@@ -234,4 +236,28 @@ async fn nothing_that_matters_happens_without_their_yes() {
         world.ends().await;
         assert_eq!(world.clicks().len(), usize::from(yes));
     }
+}
+
+/// The first one worked in the editor. Then the user goes on in a chat.
+#[tokio::test(flavor = "local")]
+async fn the_next_task_begins_in_the_app_in_front() {
+    let settings = Settings {
+        only_app: None,
+        ..in_editor(Mode::Background, MODEL)
+    };
+    let replies = ["click 40 20\ndone \"It is there.\"\n"];
+    let world = World::new(settings, "New note", replies).await;
+    world.ask("I want to write something");
+    world.ends().await;
+    world.mac.desk.open_app(CHAT, "Chat", "org.example.chat");
+    world.mac.sent.sent();
+    world.ask("undo");
+    world
+        .until(|view| view.tasks.len() == 2 && view.tasks[0].state == State::Done)
+        .await;
+    let sent = world.mac.sent.sent();
+    assert!(
+        !sent.is_empty() && sent.iter().all(|(_, to)| *to == To::Process(CHAT)),
+        "{sent:?}"
+    );
 }

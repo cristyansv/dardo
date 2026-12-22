@@ -5,13 +5,13 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use async_stream::try_stream;
-use freefall_http::Http;
-use freefall_http::image::DataUrl;
-use freefall_kernel::config::is_loopback_url;
-use freefall_kernel::model::Space;
-use freefall_kernel::redact::redact_provider_text;
-use freefall_kernel::{Delta, Frame, Model, ModelError, Role, Turn};
-use freefall_text::text::prefix;
+use dardo_http::Http;
+use dardo_http::image::DataUrl;
+use dardo_kernel::config::is_loopback_url;
+use dardo_kernel::model::Space;
+use dardo_kernel::redact::redact_provider_text;
+use dardo_kernel::{Delta, Frame, Model, ModelError, Role, Turn};
+use dardo_text::text::prefix;
 use futures_util::Stream;
 use futures_util::stream::LocalBoxStream;
 use regex::Regex;
@@ -253,8 +253,8 @@ fn space_of(model: &str) -> Space {
 mod tests {
     use super::*;
     use crate::testing::{events, frame, reply_to, sent, text_of};
-    use freefall_http::testing::{Answer, StubServer};
-    use freefall_kernel::StreamTiming;
+    use dardo_http::testing::{Answer, StubServer};
+    use dardo_kernel::StreamTiming;
 
     fn at(server: &StubServer) -> OpenAiCompatible {
         OpenAiCompatible::new(&Http::new(), "lmstudio", "qwen", None, &server.url("/v1"))
@@ -339,7 +339,7 @@ mod tests {
             .unwrap_err();
         let e = e.to_string();
         assert!(
-            e.starts_with("HTTP 404 from 127.0.0.1: model gone Freefall asked this server for the model"),
+            e.starts_with("HTTP 404 from 127.0.0.1: model gone Dardo asked this server for the model"),
             "{e}"
         );
         assert!(

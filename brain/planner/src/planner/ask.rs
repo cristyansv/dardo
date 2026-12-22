@@ -5,10 +5,10 @@ use std::convert::Infallible;
 use std::future::pending;
 use std::rc::Rc;
 
-use freefall_kernel::job::unless;
-use freefall_kernel::{Frame, Message, ModelError, Platform, Role, StreamTiming, Turn};
-use freefall_picture::Area;
-use freefall_protocol::Mode;
+use dardo_kernel::job::unless;
+use dardo_kernel::{Frame, Message, ModelError, Platform, Role, StreamTiming, Turn};
+use dardo_picture::Area;
+use dardo_protocol::Mode;
 use futures_util::StreamExt;
 use futures_util::future::{LocalBoxFuture, ready, try_join};
 use serde_json::json;

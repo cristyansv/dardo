@@ -7,15 +7,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use freefall_gate::{Ask, Confirm, Gate, Verdict};
-use freefall_kernel::config::RiskCheck;
-use freefall_kernel::model::Space;
-use freefall_kernel::testing::ScriptedDecider;
-use freefall_kernel::{Decider, Frame, FrameRing, Platform, SessionClock};
-pub use freefall_lines::testing::{element, line, line_in, line_on, listed};
-use freefall_lines::{Command, Element, Point};
-use freefall_picture::{Area, Picture};
-use freefall_protocol::Mode;
+use dardo_gate::{Ask, Confirm, Gate, Verdict};
+use dardo_kernel::config::RiskCheck;
+use dardo_kernel::model::Space;
+use dardo_kernel::testing::ScriptedDecider;
+use dardo_kernel::{Decider, Frame, FrameRing, Platform, SessionClock};
+pub use dardo_lines::testing::{element, line, line_in, line_on, listed};
+use dardo_lines::{Command, Element, Point};
+use dardo_picture::{Area, Picture};
+use dardo_protocol::Mode;
 use futures_util::future::{LocalBoxFuture, ready};
 use tokio::time::sleep;
 
@@ -83,6 +83,8 @@ pub struct FakeHands {
     pub reacts: Cell<bool>,
     /// What a click anywhere would press.
     pub there: RefCell<Option<Arc<Element>>>,
+    /// What has the keys.
+    pub keys: RefCell<Option<Arc<Element>>>,
     /// What it was asked, in order: `run click 1 1`, `withdraw click 1 1`.
     pub calls: RefCell<Vec<String>>,
     begun: RefCell<Vec<String>>,
@@ -118,6 +120,10 @@ impl Hands for FakeHands {
 
     fn under(&self, _: Point, _: &Frame) -> LocalBoxFuture<'static, Option<Arc<Element>>> {
         Box::pin(ready(self.there.borrow().clone()))
+    }
+
+    fn keys(&self) -> LocalBoxFuture<'static, Option<Arc<Element>>> {
+        Box::pin(ready(self.keys.borrow().clone()))
     }
 
     fn run<'a>(&'a self, line: Line<'a>) -> LocalBoxFuture<'a, Result<Ran, String>> {
@@ -195,6 +201,7 @@ impl World {
                 fails: RefCell::default(),
                 reacts: Cell::new(true),
                 there: RefCell::default(),
+                keys: RefCell::default(),
                 calls: RefCell::default(),
                 begun: RefCell::default(),
                 ring: ring.clone(),
@@ -211,7 +218,7 @@ impl World {
     }
 
     pub fn runner(&self) -> Rc<Runner> {
-        let gate = freefall_gate::Settings {
+        let gate = dardo_gate::Settings {
             platform: self.settings.platform,
             live: !self.settings.dry_run(),
             confirmations: true,

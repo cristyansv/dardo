@@ -1,11 +1,11 @@
-//! The brain side of the protocol against `freefall-protocol.v1.json`:
+//! The brain side of the protocol against `dardo-protocol.v1.json`:
 //! every client-to-brain example decodes through `ClientEvent::decode` (for
 //! each of its events) and round-trips, each received type keeps every property
 //! of its schema, and the brain-to-client types do the same.
 
-use freefall_protocol::brain::*;
-use freefall_protocol::media::HEADER_BYTES;
-use freefall_protocol::{
+use dardo_protocol::brain::*;
+use dardo_protocol::media::HEADER_BYTES;
+use dardo_protocol::{
     AxQuery, BRAIN_TO_CLIENT, BrainEvent, CAPABILITIES, CLIENT_TO_BRAIN, Commands, ConfirmRequest, ErrorEvent,
     LabelUpdated, Mode, Say, SessionCreated, TaskUpdated, WireCommand,
 };
@@ -14,7 +14,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 fn spec() -> Value {
-    serde_json::from_str(include_str!("../freefall-protocol.v1.json")).unwrap()
+    serde_json::from_str(include_str!("../dardo-protocol.v1.json")).unwrap()
 }
 
 fn strip_nulls(v: &Value) -> Value {

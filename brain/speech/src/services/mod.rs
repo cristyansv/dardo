@@ -9,7 +9,7 @@ mod whisper_server;
 
 use std::time::Duration;
 
-use freefall_kernel::SpeechError;
+use dardo_kernel::SpeechError;
 
 pub use deepseek::DeepSeek;
 pub use gemini::Gemini;

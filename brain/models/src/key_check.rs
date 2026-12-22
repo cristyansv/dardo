@@ -3,8 +3,8 @@
 
 use std::time::Duration;
 
-use freefall_http::{Http, Problem};
-use freefall_kernel::Config;
+use dardo_http::{Http, Problem};
+use dardo_kernel::Config;
 
 use crate::anthropic;
 
@@ -39,8 +39,8 @@ pub async fn check(vendor: &str, key: &str, config: &Config, http: &Http) -> Res
 
 #[cfg(test)]
 mod tests {
-    use freefall_http::testing::{Answer, StubServer};
-    use freefall_kernel::Config;
+    use dardo_http::testing::{Answer, StubServer};
+    use dardo_kernel::Config;
 
     use super::*;
 
@@ -52,7 +52,7 @@ mod tests {
     }
 
     fn at(vendor: &str, url: &str) -> Config {
-        let name = format!("FREEFALL_{}_BASE_URL", vendor.to_uppercase());
+        let name = format!("DARDO_{}_BASE_URL", vendor.to_uppercase());
         Config {
             env: [(name, url.to_owned())].into_iter().collect(),
             ..Config::default()

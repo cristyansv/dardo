@@ -1,8 +1,8 @@
-//! `freefall speech-model`: the speech models that run on this computer.
+//! `dardo speech-model`: the speech models that run on this computer.
 
-use freefall_http::Http;
-use freefall_kernel::config::Env;
-use freefall_speech::{HOW_TO_GET_ONE, MODELS, SpeechModel, Store, find};
+use dardo_http::Http;
+use dardo_kernel::config::Env;
+use dardo_speech::{HOW_TO_GET_ONE, MODELS, SpeechModel, Store, find};
 
 use crate::args::SpeechModel as Action;
 use crate::{Failure, runtime, tell};

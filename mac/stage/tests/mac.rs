@@ -2,7 +2,7 @@
 //! server knows. The pointer stays where it is, and what is pressed goes
 //! straight to this process.
 //!
-//! `FREEFALL_MAC=1 cargo test -p freefall-stage --test mac`
+//! `DARDO_MAC=1 cargo test -p dardo-stage --test mac`
 
 #[cfg(target_os = "macos")]
 mod appkit;
@@ -12,7 +12,7 @@ fn main() {}
 
 #[cfg(target_os = "macos")]
 fn main() {
-    freefall_system::testing::on_this_mac("it shows windows over the screen", stage::try_all);
+    dardo_system::testing::on_this_mac("it shows windows over the screen", stage::try_all);
 }
 
 #[cfg(target_os = "macos")]
@@ -20,11 +20,11 @@ mod stage {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use freefall_lines::testing::line;
-    use freefall_protocol::Label;
-    use freefall_stage::{Choices, Landing, Overlay, Stage, Touch};
-    use freefall_system::testing::app_behind;
-    use freefall_system::{Desk, EVENT_TAG, Mac, OwnWindows, Point, address};
+    use dardo_lines::testing::line;
+    use dardo_protocol::Label;
+    use dardo_stage::{Choices, Landing, Overlay, Stage, Touch};
+    use dardo_system::testing::app_behind;
+    use dardo_system::{Desk, EVENT_TAG, Mac, OwnWindows, Point, address};
     use objc2::MainThreadMarker;
     use objc2::rc::{Retained, autoreleasepool};
     use objc2_app_kit::{NSAccessibility, NSApplication, NSEventMask, NSWindow, NSWorkspace};
@@ -57,7 +57,7 @@ mod stage {
         world.nothing_runs_at_rest();
         world.an_answer_gives_the_keyboard_back();
         assert_eq!(Mac.pointer(), world.pointer, "the pointer never moved");
-        assert_eq!(app_in_front(), in_front, "Freefall never comes to the front");
+        assert_eq!(app_in_front(), in_front, "Dardo never comes to the front");
         println!("all of it works");
     }
 
@@ -159,7 +159,7 @@ mod stage {
         fn only_the_user_presses_it(&mut self) {
             let catcher = self.window_at(CATCHER);
             self.click(&catcher, self.pointer, EVENT_TAG);
-            assert_eq!(self.touches.try_recv().ok(), None, "Freefall pressed it");
+            assert_eq!(self.touches.try_recv().ok(), None, "Dardo pressed it");
             self.click(&catcher, self.pointer, 0);
             assert_eq!(self.touches.try_recv().ok(), Some(Touch::Stop));
         }

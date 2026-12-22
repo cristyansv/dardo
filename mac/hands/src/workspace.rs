@@ -1,15 +1,16 @@
 //! What only the services of the Mac can do: open things, and the clipboard.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, mpsc};
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver};
 
 use block2::RcBlock;
-use freefall_system::Desk;
+use dardo_system::Desk;
 use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSImage, NSPasteboard, NSPasteboardTypePNG, NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration,
+    NSApplicationActivationPolicy, NSImage, NSPasteboard, NSPasteboardTypePNG, NSRunningApplication, NSWorkspace,
+    NSWorkspaceOpenConfiguration,
 };
 use objc2_foundation::{NSArray, NSData, NSError, NSString, NSURL, ns_string};
 
@@ -26,25 +27,28 @@ pub enum Opening {
     },
 }
 
+/// The app that something opened in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Opened {
     pub pid: i32,
     pub name: String,
+    /// It has a place in the Dock.
+    pub in_dock: bool,
 }
+
+pub(crate) const FAILED: &str = "open_failed";
 
 pub trait Workspace {
     fn find(&self, name: &str) -> Option<Place>;
     fn bundle_id(&self, app: &Path) -> Option<String>;
     /// The app opens web pages in general, not only some links.
     fn is_browser(&self, app: &Path) -> bool;
-    /// `front`: and brings it forward. The app that opened it.
-    fn open(&self, what: &Opening, front: bool) -> Result<Opened, Refusal>;
+    /// `front`: and brings it forward. What comes out of it is there when the
+    /// Mac says so; `None` when it does not open.
+    fn open(&self, what: &Opening, front: bool) -> Result<Receiver<Option<Opened>>, Refusal>;
     /// Whether the clipboard has the picture now.
     fn copy(&self, png: &[u8]) -> bool;
 }
-
-/// How long an app may take to say that it opens.
-const PATIENCE: Duration = Duration::from_secs(5);
 
 pub struct MacWorkspace {
     places: Places,
@@ -78,8 +82,8 @@ impl Workspace for MacWorkspace {
         })
     }
 
-    fn open(&self, what: &Opening, front: bool) -> Result<Opened, Refusal> {
-        let failed = || Refusal::new("open_failed");
+    fn open(&self, what: &Opening, front: bool) -> Result<Receiver<Option<Opened>>, Refusal> {
+        let failed = || Refusal::new(FAILED);
         let mac = NSWorkspace::sharedWorkspace();
         let how = NSWorkspaceOpenConfiguration::configuration();
         how.setActivates(front);
@@ -89,6 +93,7 @@ impl Workspace for MacWorkspace {
             let opened = unsafe { app.as_ref() }.map(|app| Opened {
                 pid: app.processIdentifier(),
                 name: app.localizedName().map(|name| name.to_string()).unwrap_or_default(),
+                in_dock: app.activationPolicy() == NSApplicationActivationPolicy::Regular,
             });
             // Nobody listens any more when it took too long.
             let _ = told.send(opened);
@@ -107,6 +112,10 @@ impl Workspace for MacWorkspace {
                 let finder = mac.URLForApplicationWithBundleIdentifier(ns_string!("com.apple.finder"));
                 with(file(folder).ok_or_else(failed)?, &*finder.ok_or_else(failed)?);
             }
+            Opening::Place(Place::Page(page)) => {
+                let settings = file(Path::new(places::SETTINGS)).ok_or_else(failed)?;
+                with(link(&page.link()).ok_or_else(failed)?, &settings);
+            }
             Opening::Link { url, with: app } => {
                 let url = link(url).ok_or_else(|| Refusal::new("open_invalid_url"))?;
                 match app {
@@ -115,10 +124,7 @@ impl Workspace for MacWorkspace {
                 }
             }
         }
-        match opened.recv_timeout(PATIENCE) {
-            Ok(opened) => opened.ok_or_else(failed),
-            Err(_) => Err(Refusal::new("open_timeout")),
-        }
+        Ok(opened)
     }
 
     fn copy(&self, png: &[u8]) -> bool {

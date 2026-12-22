@@ -25,7 +25,7 @@ pub(crate) struct Press {
 }
 
 impl Press {
-    /// `None`: nothing happens there. `posting`: whether Freefall itself
+    /// `None`: nothing happens there. `posting`: whether Dardo itself
     /// presses something now.
     pub fn new(on: Target, scene: &Scene, posting: bool, now: Instant) -> Option<Press> {
         let button = match on {
@@ -122,7 +122,7 @@ mod tests {
     }
 
     #[test]
-    fn no_yes_counts_while_freefall_itself_presses_something() {
+    fn no_yes_counts_while_dardo_itself_presses_something() {
         let mut world = World::new();
         world.ask(0);
         assert_eq!(world.press(YES, 1000, 1100, true), None);

@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use freefall_http::image::{Base64, MIME};
+use dardo_http::image::{Base64, MIME};
 use serde_json::{Value, json};
 
 use super::{Brief, Signal, Wire, call, functions, google, problem, sound, voice, words};

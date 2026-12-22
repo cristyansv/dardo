@@ -3,7 +3,7 @@
 //! secret in a service of its own, and loses it again. Apple recognizes a
 //! sentence that a voice of the Mac says into a file.
 //!
-//! `cargo test --release -p freefall-voice --test mac -- --ignored --nocapture --test-threads 1`
+//! `cargo test --release -p dardo-voice --test mac -- --ignored --nocapture --test-threads 1`
 //!
 //! The terminal that runs it needs the permissions for the microphone and for
 //! speech recognition: they are never asked for here.
@@ -13,7 +13,7 @@ use std::hash::{BuildHasher, RandomState};
 use std::ptr::{self, NonNull};
 use std::time::{Duration, Instant};
 
-use freefall_voice::{Access, Heard, Keychain, Microphone, Permission, RATE, inputs, transcribe};
+use dardo_voice::{Access, Heard, Keychain, Microphone, Permission, RATE, inputs, transcribe};
 use objc2_core_audio::{
     AudioHardwareCreateAggregateDevice, AudioHardwareDestroyAggregateDevice, AudioObjectGetPropertyData, AudioObjectID,
     AudioObjectPropertyAddress, kAudioAggregateDeviceIsPrivateKey, kAudioAggregateDeviceNameKey,
@@ -29,7 +29,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 fn the_microphone_hears_also_after_it_was_unplugged() {
     let access = Permission::Microphone.access();
     assert_eq!(access, Access::Allowed, "this terminal may not use the microphone");
-    let id = format!("ai.freefall.test.{}", std::process::id());
+    let id = format!("ai.dardo.test.{}", std::process::id());
     let own = OwnInput::new(&id);
     assert!(inputs().iter().any(|input| input.id == id));
 
@@ -178,7 +178,7 @@ struct OwnKeychain(Keychain);
 impl OwnKeychain {
     fn new() -> OwnKeychain {
         let random = RandomState::new().hash_one(std::process::id());
-        OwnKeychain(Keychain::new(&format!("ai.freefall.test.{random:016x}")))
+        OwnKeychain(Keychain::new(&format!("ai.dardo.test.{random:016x}")))
     }
 }
 

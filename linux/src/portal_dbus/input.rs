@@ -5,10 +5,10 @@ use std::rc::Rc;
 use std::thread;
 use std::time::Duration;
 
-use freefall_console::backend::Input;
-use freefall_console::plan::PlannedEvent;
-use freefall_console::privacy::TargetBinding;
-use freefall_protocol::Mode;
+use dardo_console::backend::Input;
+use dardo_console::plan::PlannedEvent;
+use dardo_console::privacy::TargetBinding;
+use dardo_protocol::Mode;
 use zbus::zvariant::ObjectPath;
 
 use super::{Options, PortalSession};

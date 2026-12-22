@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use freefall_kernel::decider::{Answer, DecideError, Judgment, Kind, Question};
+use dardo_kernel::decider::{Answer, DecideError, Judgment, Kind, Question};
 use serde_json::Value;
 use tokio::time::Instant;
 
