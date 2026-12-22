@@ -165,11 +165,9 @@ impl App {
     }
 
     fn no_speech_model(&self) -> Notice {
-        let how = match self.why_it_did_not_come() {
-            Some(why) => format!("{why} The speech model is fetched again in a moment."),
-            None => "The speech model is on its way. With it this Mac writes down what you say.".into(),
-        };
-        Notice::new("Live waits for its speech model", &how)
+        let comes = "The speech model is on its way. With it this Mac writes down what you say.";
+        let how = self.why_it_did_not_come().map_or(comes, String::as_str);
+        Notice::new("Live waits for its speech model", how)
     }
 
     pub(super) fn look_while(&mut self, is_missing: bool, kind: Errand, every: Duration, look: fn(&mut App)) {
