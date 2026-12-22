@@ -44,9 +44,9 @@ pub(crate) async fn judge(case: &Case<'_>, decider: Option<&dyn Decider>, limit:
     let (action, text) = case.words();
     // The word check cannot see the screen. An element says what is pressed or
     // typed into, so the action alone decides, and the task "send Bob the
-    // report" does not make every step of it ask. A pixel click or plain
-    // typing says nothing about its target, and Return in a known field may
-    // still send: then the task's words count too.
+    // report" does not make every step of it ask. A pixel click says nothing
+    // about its target, and Return in a known field may still send: then the
+    // task's words count too.
     let judged = if case.only_writes {
         ""
     } else if case.elements.is_empty() || is_focus_key(case.cmd) {

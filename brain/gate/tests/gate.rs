@@ -184,6 +184,17 @@ async fn a_reply_is_written_without_asking_and_sent_only_after_it() {
             .await;
         assert_eq!(verdict.action, action, "{text} on {target:?}: {}", verdict.reason);
     }
+    // The same while nobody knows the field.
+    for (text, action) in [
+        ("type \"I will send it\"", Action::Allow),
+        ("press return", Action::Confirm),
+    ] {
+        let nowhere = Landing::default();
+        let verdict = gate
+            .assess(&line(text), None, "Task: reply to Bob", &nowhere, true)
+            .await;
+        assert_eq!(verdict.action, action, "{text}: {}", verdict.reason);
+    }
 }
 
 #[tokio::test]
