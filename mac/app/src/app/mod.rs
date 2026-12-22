@@ -140,6 +140,7 @@ enum Errand {
     /// What Live lacks.
     Lacks,
     SignIn,
+    SpeechModel,
     /// A pause, and then what failed.
     Again,
     Updates,
