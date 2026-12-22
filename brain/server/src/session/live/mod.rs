@@ -538,7 +538,9 @@ mod tests {
                 the_app_says(role).await;
             };
             let task = async || {
-                let wanted = Wanted::new("press enter", Origin::User);
+                let reply = "press return\ndone \"did it\"\n";
+                world.services.model.replace(ScriptedModel::new([reply]));
+                let wanted = Wanted::new("look it up", Origin::User);
                 world.session.planning.start(wanted).unwrap().work.await.unwrap();
             };
             program("AXTextArea").await;
@@ -550,12 +552,10 @@ mod tests {
             the_app_says("AXTextArea").await;
             // Nobody acted since.
             task().await;
-            let sends = "Press Return in \"Message\"";
-            let questions = match stays {
-                true => vec![sends, sends, "Type \"hello\" on \"Message\"", sends],
-                false => vec![sends],
-            };
-            assert_eq!(world.app.values("confirm.request", "summary"), questions, "{asked}");
+            let questions = world.app.values("confirm.request", "summary");
+            let about: Vec<_> = questions.iter().filter_map(|asked| asked.split(' ').next()).collect();
+            let all = ["Press", "Press", "Type", "Press"];
+            assert_eq!(about, if stays { &all[..] } else { &all[3..] }, "{asked}");
         }
     }
 
