@@ -188,8 +188,8 @@ impl Session {
             };
             let elements = match query.at {
                 Some(at) => self.under(at).await.into_iter().collect(),
-                None => match self.place().app(&*self.devices.desk) {
-                    Some(app) => self.screen.search(app).await,
+                None => match self.place().sees(&*self.devices.desk) {
+                    Some(scope) => self.screen.search(scope).await,
                     None => vec![],
                 },
             };
@@ -204,8 +204,8 @@ impl Session {
     async fn under(&self, at: AxPlace) -> Option<AxElement> {
         let picture = self.screen.frames.borrow().mapping(Some(at.frame_seq))?;
         let place = picture.on_screen(at.x as f64, at.y as f64);
-        let app = self.place().app_at(&*self.devices.desk, place)?;
-        self.screen.under(app, place, picture).await
+        let scope = self.place().sees(&*self.devices.desk)?;
+        self.screen.under(scope, place, picture).await
     }
 
     async fn report(&self) -> Infallible {

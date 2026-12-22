@@ -27,26 +27,41 @@ struct Step {
     is_open: bool,
 }
 
-/// At most so many of the elements in the picture, and whether there may be
-/// more.
-pub(super) fn walk(app: &Handle, picture: Mapping, most: usize, mut budget: Budget) -> (Vec<Row>, bool) {
+/// At most so many of the elements of an app in the picture, and whether there
+/// may be more.
+pub(super) fn walk(app: &Handle, picture: Mapping, most: usize, budget: Budget) -> (Vec<Row>, bool) {
     let windows = app.windows();
-    let open = open_containers(app, &windows);
+    let open = open_containers(app, &windows).into_iter().map(|open| {
+        let around = Around {
+            dialog: dialog_around(&open, false),
+            ..Around::default()
+        };
+        (open, around)
+    });
+    walk_through(open.collect(), windows, picture, most, budget)
+}
+
+/// The same of what is open, each with what is around it, and then of windows,
+/// the front one first.
+pub(super) fn walk_through(
+    open: Vec<(Handle, Around)>,
+    windows: Vec<Handle>,
+    picture: Mapping,
+    most: usize,
+    mut budget: Budget,
+) -> (Vec<Row>, bool) {
     let nothing = Rc::new(Around::default());
     let windows = windows.into_iter().map(|window| Step {
         element: window,
         around: nothing.clone(),
         is_open: false,
     });
-    let opened = open.iter().map(|open| Step {
+    let opened = open.iter().map(|(open, around)| Step {
         element: open.clone(),
-        around: Rc::new(Around {
-            dialog: dialog_around(open),
-            ..Around::default()
-        }),
+        around: Rc::new(around.clone()),
         is_open: true,
     });
-    // The last one is next: what opened, and then the front window.
+    // The last one is next.
     let mut left: Vec<Step> = opened.chain(windows).collect();
     left.reverse();
     let mut rows = Vec::new();
@@ -59,13 +74,15 @@ pub(super) fn walk(app: &Handle, picture: Mapping, most: usize, mut budget: Budg
         if rows.len() == most || !budget.take() {
             return (rows, true);
         }
-        if !is_open && open.iter().any(|open| open.is(&*element)) {
+        if !is_open && open.iter().any(|(open, _)| open.is(&*element)) {
             continue;
         }
         let Some((facts, children)) = element.facts_and("AXChildren") else {
             continue;
         };
-        if facts.is_secret() {
+        // In an open menu there is each one it could open, and it is nowhere.
+        let is_closed = facts.role == "AXMenu" && around.layer == Some("menu") && !facts.area.is_some_and(shows);
+        if facts.is_secret() || is_closed {
             continue;
         }
         let around = match layer_of(&facts) {
@@ -160,9 +177,9 @@ pub(super) fn describe(element: &Handle, facts: &Facts, around: &Around, picture
 }
 
 /// In pixels of the picture, cut off where it ends. Not of what starts
-/// outside of it, or is nothing to see.
-fn place(area: Rect, picture: Mapping) -> Option<[i64; 4]> {
-    if !(area.w > 1.0 && area.h > 1.0) {
+/// outside of it, or does not show.
+pub(super) fn place(area: Rect, picture: Mapping) -> Option<[i64; 4]> {
+    if !shows(area) {
         return None;
     }
     let (x, y) = picture.in_picture(Point::new(area.x, area.y))?;
@@ -172,6 +189,11 @@ fn place(area: Rect, picture: Mapping) -> Option<[i64; 4]> {
     );
     let (right, bottom) = picture.in_picture(end)?;
     Some([x, y, (right - x).max(1), (bottom - y).max(1)])
+}
+
+/// Less is nothing to see.
+pub(super) fn shows(area: Rect) -> bool {
+    area.w > 1.0 && area.h > 1.0
 }
 
 /// A search field says so in its subrole. The brain lets Return in one go

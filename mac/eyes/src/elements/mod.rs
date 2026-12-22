@@ -1,22 +1,27 @@
-//! What accessibility lists of an app in a picture: a numbered table for the
-//! agent to act on, a search, and what has the keys. The app is asked and may
+//! What accessibility lists in a picture: a numbered table of an app for the
+//! agent to act on, a search, and what has the keys. The apps are asked and may
 //! hang: call these from a thread that can wait.
 
 mod context;
+mod icons;
+mod on_top;
 mod open;
 mod under;
 mod walk;
 
+use std::thread;
 use std::time::Duration;
 
 use freefall_protocol::brain::{AxElement, AxFocus};
-use freefall_system::{Facts, Handle, Mapping, Rect};
+use freefall_system::{Desk, Facts, Handle, Mapping, Rect};
 
 use self::context::{NAME, cut, dialog_text, is_dialog, name, own_name};
+use self::icons::icons;
+use self::on_top::on_top;
 pub use self::under::under;
-use self::walk::{reported_role, walk};
+use self::walk::{reported_role, walk, walk_through};
 use crate::budget::{Budget, after};
-use crate::secrets::fields_of;
+use crate::secrets::{Scope, fields_of};
 
 const ROWS: usize = 150;
 /// A search has no numbers, so it can be longer.
@@ -25,6 +30,9 @@ const FOUND: usize = 300;
 /// another picture.
 const ELEMENTS: usize = 4000;
 const TIME: Duration = Duration::from_secs(2);
+/// The brain waits for a search as long as for a table, and looks at nothing
+/// when it comes too late.
+const SEARCH: Duration = Duration::from_secs(1);
 /// How far up from the element with the keys its name and its dialog are.
 const PARENTS: usize = 12;
 
@@ -55,11 +63,32 @@ pub fn table(app: &Handle, picture: Mapping) -> Table {
     }
 }
 
-/// At most 300 elements, not numbered.
-pub fn search(app: &Handle, picture: Mapping) -> Vec<AxElement> {
-    let is_late = after(TIME);
-    let (rows, _) = walk(app, picture, FOUND, Budget::new(ELEMENTS, &is_late));
-    rows.into_iter().map(|row| row.info).collect()
+/// Not numbered: at most 300 elements of an app. With the whole screen in view
+/// what is open over that app comes first, whoever it belongs to, and the icons
+/// of the menu bar last.
+pub fn search(desk: &dyn Desk, scope: Scope, picture: Mapping) -> Vec<AxElement> {
+    let is_late = after(SEARCH);
+    let budget = || Budget::new(ELEMENTS, &is_late);
+    let infos = |(rows, _): (Vec<Row>, bool)| rows.into_iter().map(|row| row.info).collect::<Vec<_>>();
+    let of_app = |app| infos(walk(&desk.elements(app), picture, FOUND, budget()));
+    let front = match scope {
+        Scope::App(app) => return of_app(app),
+        Scope::Screen { front } => front,
+    };
+    let own = std::process::id() as i32;
+    let windows = desk.windows();
+    // The others answer while the app in front does.
+    thread::scope(|threads| {
+        let over = threads.spawn(|| {
+            let but: Vec<_> = front.into_iter().chain([own]).collect();
+            let open = on_top(desk, &windows, &but, picture);
+            infos(walk_through(open, vec![], picture, FOUND, budget()))
+        });
+        let icons = threads.spawn(|| icons(desk, &windows, own, picture));
+        let app = front.filter(|front| *front != own).map(of_app);
+        let [over, icons] = [over, icons].map(|asked| asked.join().unwrap_or_default());
+        [over, app.unwrap_or_default(), icons].concat()
+    })
 }
 
 /// What Return or Space would press, and the dialog around it. Never what is
@@ -121,10 +150,14 @@ mod tests {
     use std::slice;
     use std::sync::Arc;
 
-    use freefall_system::testing::FakeElement;
-    use freefall_system::{Attribute, Display};
+    use freefall_system::testing::{FakeDesk, FakeElement};
+    use freefall_system::{Attribute, Display, Window};
 
     use super::*;
+
+    const EDITOR: i32 = 10;
+    const CENTER: i32 = 20;
+    const CHAT: i32 = 21;
 
     /// 1440 x 900 points in 720 x 450 pixels, starting at (100, 50).
     const DISPLAY: Display = Display {
@@ -176,6 +209,13 @@ mod tests {
 
     fn read(app: &Arc<FakeElement>) -> Table {
         table(&(app.clone() as Handle), picture())
+    }
+
+    /// A search in this app alone.
+    fn find_in(app: Arc<FakeElement>) -> Vec<AxElement> {
+        let desk = FakeDesk::new();
+        desk.describe(EDITOR, app);
+        search(&desk, Scope::App(EDITOR), picture())
     }
 
     #[test]
@@ -401,8 +441,7 @@ mod tests {
         assert_eq!((table.rows.len(), table.cut), (ROWS, true));
         assert_eq!(names(&table)[..3], ["Rename", "Paste", "row 0"]);
 
-        let app: Handle = app;
-        let found = search(&app, picture());
+        let found = find_in(app);
         assert_eq!(found.len(), 202);
         assert!(found.iter().all(|info| info.n.is_none() && info.enabled.is_none()));
         assert_eq!(found[0].title.as_deref(), Some("Rename"));
@@ -415,8 +454,8 @@ mod tests {
         let group = |inner| FakeElement::new("AXGroup").around(&[inner]);
         let menu = group(opened("AXMenu", &[group(group(field.clone()))]));
         let window = window(&[FakeElement::new("AXGroup").around(&rows), group(menu)]);
-        let app: Handle = app(&[window]).with("AXFocusedUIElement", Attribute::Element(field));
-        assert_eq!(search(&app, picture())[0].title.as_deref(), Some("Rename"));
+        let app = app(&[window]).with("AXFocusedUIElement", Attribute::Element(field));
+        assert_eq!(find_in(app)[0].title.as_deref(), Some("Rename"));
     }
 
     #[test]
@@ -435,15 +474,15 @@ mod tests {
             let rows: Vec<_> = (0..400).map(|n| button(&format!("{name} {n}"), 0.0, 0.0)).collect();
             window(&[FakeElement::new("AXGroup").around(&rows)])
         };
-        let app: Handle = app(&[window("front"), window("behind")]);
-        let found = search(&app, picture());
+        let app = app(&[window("front"), window("behind")]);
+        let found = find_in(app.clone());
         assert_eq!(found.len(), FOUND);
         assert!(
             found
                 .iter()
                 .all(|info| info.title.as_deref().unwrap().starts_with("front"))
         );
-        assert!(table(&app, picture()).cut);
+        assert!(read(&app).cut);
     }
 
     #[test]
@@ -468,6 +507,153 @@ mod tests {
             ["note 0", "note 1"],
             "a list that does not say what shows"
         );
+    }
+
+    /// The editor is in front, with a button in a window that fills the screen.
+    fn desk() -> FakeDesk {
+        let desk = FakeDesk::new();
+        desk.have_displays(&[DISPLAY]);
+        desk.open_app(CENTER, "Control Center", "com.apple.controlcenter");
+        desk.open_app(CHAT, "Chat", "org.example.chat");
+        desk.open_app(EDITOR, "Editor", "org.example.editor");
+        desk.open_window(1, CHAT, DISPLAY.area);
+        desk.open_window(2, EDITOR, DISPLAY.area);
+        desk.describe(CHAT, app(&[window(&[button("Send", 5.0, 100.0)])]).of(CHAT));
+        desk.describe(EDITOR, app(&[window(&[button("Save", 5.0, 100.0)])]).of(EDITOR));
+        desk
+    }
+
+    /// Its middle is at (400, 250), and a part of it goes beyond the screen.
+    const PANEL: Rect = Rect::new(200.0, 100.0, 400.0, 300.0);
+
+    fn on_screen(desk: &FakeDesk) -> Vec<AxElement> {
+        search(desk, Scope::Screen { front: Some(EDITOR) }, picture())
+    }
+
+    /// Their names and layers.
+    fn told(found: &[AxElement]) -> Vec<(&str, &str)> {
+        let told = found.iter().map(|info| {
+            let name = info.title.as_deref().or(info.value.as_deref());
+            (name.unwrap_or_default(), info.layer.as_deref().unwrap_or_default())
+        });
+        told.collect()
+    }
+
+    #[test]
+    fn what_is_open_over_the_app_comes_first_and_the_icons_last() {
+        let desk = desk();
+        let icon = at(FakeElement::new("AXMenuBarItem").titled("Clock"), 680.0, 0.0);
+        let bar = FakeElement::new("AXMenuBar").of(CENTER).around(&[icon]);
+        desk.show_menu_bar(3, Rect::new(100.0, 50.0, 1440.0, 24.0));
+        desk.show(Window {
+            id: 5,
+            pid: CENTER,
+            owner: "Control Center".into(),
+            layer: 25,
+            area: Rect::new(1460.0, 50.0, 60.0, 24.0),
+            alpha: 1.0,
+        });
+        let center = FakeElement::new("AXApplication")
+            .of(CENTER)
+            .with("AXExtrasMenuBar", Attribute::Element(bar));
+        desk.describe(CENTER, center.clone());
+        assert_eq!(told(&on_screen(&desk)), [("Save", ""), ("Clock", "")]);
+
+        let wifi = at(FakeElement::new("AXCheckBox").titled("Wi-Fi"), 60.0, 40.0);
+        let panel = FakeElement::new("AXWindow")
+            .placed(PANEL)
+            .around(&[text("On", 45.0), wifi]);
+        let panel = with(panel, "AXSubrole", "AXSystemDialog");
+        desk.describe(CENTER, center.with("AXWindows", Attribute::Elements(vec![panel])));
+        desk.float_window(4, CENTER, PANEL);
+        let found = on_screen(&desk);
+        let expected = [("On", "popover"), ("Wi-Fi", "popover"), ("Save", ""), ("Clock", "")];
+        assert_eq!(told(&found), expected);
+        assert!(found.iter().all(|info| info.dialog.is_none()), "it asks nothing");
+        let of_app = search(&desk, Scope::App(EDITOR), picture());
+        assert_eq!(told(&of_app), [("Save", "")], "the only app that matters");
+    }
+
+    #[test]
+    fn the_menu_of_an_icon_is_found_where_it_shows() {
+        let item = |title: &str, y: f64| {
+            FakeElement::new("AXMenuItem")
+                .titled(title)
+                .placed(Rect::new(200.0, y, 400.0, 100.0))
+        };
+        let submenu = |area| {
+            FakeElement::new("AXMenu")
+                .placed(area)
+                .around(&[button("New", 0.0, 0.0)])
+        };
+        let closed = submenu(Rect::new(0.0, 900.0, 0.0, 0.0));
+        let menu = FakeElement::new("AXMenu").placed(PANEL);
+        let menu = menu.around(&[
+            item("Chats", 100.0).around(slice::from_ref(&closed)),
+            item("Mute", 200.0),
+            item("Quit Chat", 300.0),
+        ]);
+        // No list of the app has it.
+        let icon = FakeElement::new("AXMenuBarItem").around(&[menu]);
+        let desk = desk();
+        let chat = FakeElement::new("AXApplication").of(CHAT).around(&[icon]);
+        desk.describe(CHAT, chat);
+        desk.float_window(3, CHAT, PANEL);
+        let expected = [("Chats", "menu"), ("Mute", "menu"), ("Quit Chat", "menu"), ("Save", "")];
+        assert_eq!(told(&on_screen(&desk)), expected);
+        assert_eq!(closed.reads(), 1, "what it could open is not looked at");
+    }
+
+    #[test]
+    fn only_the_windows_on_top_are_asked_about() {
+        let desk = desk();
+        // Of one app: a widget far behind, and an empty window over everything.
+        let widget = with(at(FakeElement::new("AXWindow"), 0.0, 0.0), "AXTitle", "Weather");
+        let widget = widget.around(&[text("24 degrees", 5.0)]);
+        desk.describe(CENTER, app(&[widget]).of(CENTER));
+        desk.show(Window {
+            id: 3,
+            pid: CENTER,
+            owner: "Notification Center".into(),
+            layer: 21,
+            area: DISPLAY.area,
+            alpha: 1.0,
+        });
+        let own = std::process::id() as i32;
+        let ours = app(&[window(&[button("Stop", 0.0, 0.0)])]).of(own);
+        desk.describe(own, ours.clone());
+        desk.float_window(4, own, DISPLAY.area);
+        // The app in front lists what it has open itself.
+        desk.float_window(5, EDITOR, DISPLAY.area);
+        assert_eq!(told(&on_screen(&desk)), [("Save", "")]);
+        let we = Scope::Screen { front: Some(own) };
+        assert_eq!(told(&search(&desk, we, picture())), []);
+        assert_eq!(ours.reads(), 0, "it would wait for itself");
+    }
+
+    #[test]
+    fn a_question_of_another_app_says_what_it_asks_and_no_password() {
+        let desk = desk();
+        let password = at(FakeElement::new("AXTextField").holding("hunter2"), 60.0, 60.0);
+        let password = with(password, "AXSubrole", "AXSecureTextField");
+        let ok = button("OK", 60.0, 80.0);
+        let asks = FakeElement::new("AXWindow").placed(PANEL);
+        let asks = with(asks, "AXSubrole", "AXSystemDialog").around(&[
+            text("Chat wants to make changes.", 45.0),
+            password.clone(),
+            ok,
+        ]);
+        desk.describe(CHAT, app(&[asks]).of(CHAT));
+        desk.float_window(3, CHAT, PANEL);
+        let found = on_screen(&desk);
+        let expected = [
+            ("Chat wants to make changes.", "dialog"),
+            ("OK", "dialog"),
+            ("Save", ""),
+        ];
+        assert_eq!(told(&found), expected);
+        assert_eq!(found[1].dialog.as_deref(), Some("Chat wants to make changes."));
+        assert!(!format!("{found:?}").contains("hunter2"));
     }
 
     #[test]

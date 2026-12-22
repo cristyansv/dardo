@@ -21,6 +21,8 @@ use crate::process::Process;
 
 /// How long an app may take to answer about one of its elements.
 const PATIENCE: f32 = 1.0;
+/// And one that is only one of many.
+const GLANCE: f32 = 0.2;
 
 pub struct Mac;
 
@@ -63,6 +65,10 @@ impl Desk for Mac {
         u32::try_from(number).ok().filter(|number| *number > 0)
     }
 
+    fn in_menu_bar(&self, at: Point) -> Option<i32> {
+        Some(Node::whole_system().at(at)?.pid())
+    }
+
     fn apps(&self) -> Vec<App> {
         let running = NSWorkspace::sharedWorkspace().runningApplications();
         running.iter().map(|app| describe(&app)).collect()
@@ -87,6 +93,10 @@ impl Desk for Mac {
 
     fn elements(&self, pid: i32) -> Handle {
         Arc::new(Node::app(pid).patient_for(PATIENCE))
+    }
+
+    fn glance(&self, pid: i32) -> Handle {
+        Arc::new(Node::app(pid).patient_throughout(GLANCE))
     }
 }
 

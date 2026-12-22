@@ -32,7 +32,11 @@ objc2-app-kit.workspace = true
 objc2-core-media = { workspace = true, features = ["CMFormatDescription"] }
 tempfile.workspace = true
 
-# Its window needs the main thread, which the usual harness keeps for itself.
+# These need the main thread, which the usual harness keeps for itself.
 [[test]]
 name = "mac"
+harness = false
+
+[[test]]
+name = "on_top"
 harness = false

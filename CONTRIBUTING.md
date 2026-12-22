@@ -23,6 +23,9 @@ things are and which rules the code keeps.
   FREEFALL_MAC=1 cargo test -p freefall-hands -p freefall-eyes -p freefall-stage --test mac
   ```
 
+  One opens the Control Center for a moment and changes nothing in it:
+  `FREEFALL_MAC=1 cargo test -p freefall-eyes --test on_top`.
+
 - To see the windows of the app without the app:
   `cargo run -p freefall-ui --example shots -- some/folder`.
 

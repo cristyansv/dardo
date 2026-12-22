@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
-use crate::desk::{App, Desk, Window};
+use crate::desk::{App, Desk, MENU_BAR, WINDOW_SERVER, Window};
 use crate::element::{Answer, Attribute, Element, Handle, Unanswered};
 use crate::place::{Display, Point, Rect};
 use crate::process::Process;
@@ -373,6 +373,18 @@ impl FakeDesk {
         self.open(id, pid, area, 101);
     }
 
+    /// The menu bar of a screen.
+    pub fn show_menu_bar(&self, id: u32, area: Rect) {
+        self.show(Window {
+            id,
+            pid: 1,
+            owner: WINDOW_SERVER.into(),
+            layer: MENU_BAR,
+            area,
+            alpha: 1.0,
+        });
+    }
+
     fn open(&self, id: u32, pid: i32, area: Rect, layer: i64) {
         self.show(Window {
             id,
@@ -426,6 +438,18 @@ impl Desk for FakeDesk {
         let on = self.on();
         let takes_it = |window: &&Window| window.area.contains(at) && !on.see_through.contains(&window.id);
         on.windows.iter().find(takes_it).map(|window| window.id)
+    }
+
+    /// Its menus and icons are where accessibility says.
+    fn in_menu_bar(&self, at: Point) -> Option<i32> {
+        let apps = self.on().elements.clone();
+        let is_there = |app: &Handle| {
+            let mut bars = ["AXMenuBar", "AXExtrasMenuBar"]
+                .iter()
+                .filter_map(|bar| app.element(bar));
+            bars.any(|bar| bar.at(at).is_some())
+        };
+        apps.into_iter().find(|(_, app)| is_there(app)).map(|(pid, _)| pid)
     }
 
     fn apps(&self) -> Vec<App> {
