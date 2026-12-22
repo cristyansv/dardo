@@ -273,6 +273,7 @@ impl Terms {
             confirmations: None,
             platform: Some(self.platform),
             app_notes: None,
+            ultra_fast: None,
         }
     }
 }

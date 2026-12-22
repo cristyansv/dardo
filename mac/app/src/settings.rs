@@ -31,6 +31,8 @@ pub struct Settings {
     pub ask_first: bool,
     /// How many seconds it waits, for a yes or for a no.
     pub countdown: u8,
+    /// It waits for no no, and does what they say though they may go on.
+    pub ultra_fast: bool,
     pub tolerance: Tolerance,
 
     // What it sees, and who else does.
@@ -91,6 +93,7 @@ impl Default for Settings {
             drive: true,
             ask_first: false,
             countdown: 3,
+            ultra_fast: false,
             tolerance: Tolerance::default(),
             only_app: None,
             sees_itself: false,

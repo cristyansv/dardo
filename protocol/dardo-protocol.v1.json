@@ -133,7 +133,7 @@
 
     "SessionCreate": {
       "x-events": ["session.create"], "x-direction": "client-to-brain",
-      "description": "First event of every session. capture \"screen\" (the default) sends the full display; \"app\" (Private mode) only target_app's windows. Without capture, a client that names target_app is treated as \"app\". confirmations false: nothing waits for a yes, unless money goes out that the user never spoke of, or they want to be asked (deny rules still apply). A client that announces countdown hears of a line that may do what nobody asked for in a confirm.request with by_itself; for any other client the line runs, and only quit and close shortcuts ask. app_notes false: the user's per-app notes are never sent to the model in this session. Guide explains and points, never acts.",
+      "description": "First event of every session. capture \"screen\" (the default) sends the full display; \"app\" (Private mode) only target_app's windows. Without capture, a client that names target_app is treated as \"app\". confirmations false: nothing waits for a yes, unless money goes out that the user never spoke of, or they want to be asked (deny rules still apply). A client that announces countdown hears of a line that may do what nobody asked for in a confirm.request with by_itself; for any other client the line runs, and only quit and close shortcuts ask. app_notes false: the user's per-app notes are never sent to the model in this session. ultra_fast true: in Live, a direct order that does no harm runs as soon as its words are understood, with no wait to see whether the user goes on. Guide explains and points, never acts.",
       "type": "object",
       "required": ["mode", "modes"],
       "additionalProperties": false,
@@ -147,7 +147,8 @@
         "capture": {"enum": ["screen", "app"]},
         "confirmations": {"type": "boolean"},
         "platform": {"enum": ["macos", "windows", "linux"], "description": "The keyboard the planner writes for: ctrl shortcuts on windows and linux, cmd on macos. Absent: the brain assumes its own OS."},
-        "app_notes": {"type": "boolean"}
+        "app_notes": {"type": "boolean"},
+        "ultra_fast": {"type": "boolean"}
       },
       "examples": [{"client": "Dardo.app/0.3", "modes": ["dry-run"], "mode": "dry-run", "capabilities": ["ax.query", "ax.elements"]}]
     },

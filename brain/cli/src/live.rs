@@ -69,6 +69,7 @@ async fn with_words(model: Box<dyn Conversation>, parts: LiveParts, config: &Con
         model,
         speech,
         silence: Duration::from_millis(config.live_silence_ms.max(SHORTEST_SILENCE_MS).into()),
+        ultra_fast: parts.ultra_fast,
         finder: parts.finder,
     };
     Live::start(parts).await.map_err(|e| e.to_string())
@@ -80,6 +81,7 @@ async fn with_service(spec: &str, parts: LiveParts, config: &Config, http: &Http
         platform,
         speak,
         ours,
+        ..
     } = parts;
     let parts = realtime::Parts {
         finder,

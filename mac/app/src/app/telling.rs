@@ -43,6 +43,9 @@ impl App {
             }
             Told::Error(error) => self.failed(error),
             Told::Blocked(note) => self.notify(&Notice::line(&note)),
+            Told::Asks { by_itself: true, .. } if self.view.settings.ultra_fast && !self.ports.mac.is_locked() => {
+                self.answers(true);
+            }
             Told::Asks {
                 about, by_itself: true, ..
             } if !self.ports.mac.is_locked() => {

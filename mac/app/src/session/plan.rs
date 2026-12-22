@@ -14,6 +14,8 @@ pub struct Plan {
     pub only_app: Option<String>,
     /// Nothing is sent, deleted or closed before the user says yes.
     pub ask_first: bool,
+    /// What they say is done at once, though they may go on.
+    pub ultra_fast: bool,
     pub drawing: bool,
     /// The model finds its drawings in the pictures.
     pub drawings_seen: bool,
@@ -28,6 +30,7 @@ impl Plan {
             drive: settings.drive,
             only_app: settings.only_app.clone(),
             ask_first: settings.ask_first,
+            ultra_fast: settings.ultra_fast,
             drawing: settings.drawing,
             // Nothing of Dardo is in the pictures of one app.
             drawings_seen: settings.drawing && settings.drawings_seen && settings.only_app.is_none(),
@@ -76,6 +79,7 @@ impl Plan {
             confirmations: Some(self.ask_first),
             platform: Some(Platform::Macos),
             app_notes: None,
+            ultra_fast: Some(self.ultra_fast),
         }
     }
 }
@@ -91,6 +95,7 @@ mod tests {
             drive: true,
             only_app: Some("Notes".into()),
             ask_first: true,
+            ultra_fast: true,
             ..Settings::default()
         };
         let greeting = Plan::of(&settings).greeting();
@@ -99,8 +104,8 @@ mod tests {
             (vec![Mode::DryRun, Mode::Drive], Mode::Drive)
         );
         assert_eq!(
-            (greeting.drive_consent, greeting.confirmations),
-            (Some(true), Some(true))
+            (greeting.drive_consent, greeting.confirmations, greeting.ultra_fast),
+            (Some(true), Some(true), Some(true))
         );
         assert_eq!(
             (greeting.target_app, greeting.capture),
@@ -138,6 +143,7 @@ mod tests {
         assert!(!still.serves(&usual));
         assert!(!usual.serves(&plan(&|settings| settings.drawings_seen = false)));
         assert!(!usual.serves(&plan(&|settings| settings.ask_first = true)));
+        assert!(!usual.serves(&plan(&|settings| settings.ultra_fast = true)));
         let elsewhere = plan(&|settings| {
             settings.drawing = false;
             settings.only_app = Some("Notes".into());

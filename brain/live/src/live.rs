@@ -39,6 +39,8 @@ pub struct Parts {
     pub speech: Rc<dyn Recognizer>,
     /// The user has finished after this much of it.
     pub silence: Duration,
+    /// An order that does no harm runs as soon as its words are understood.
+    pub ultra_fast: bool,
     pub finder: Finder,
 }
 
@@ -71,6 +73,7 @@ impl Live {
             user: User::new(desk.clone()),
             // As many replies as it takes: the user hears and sees what goes on.
             mind: Mind::new(parts.model, tools, eyes, usize::MAX),
+            soon: if parts.ultra_fast { Duration::ZERO } else { SOON },
             desk,
         };
         Ok(Live {
@@ -249,6 +252,8 @@ struct Talk {
     notes: UnboundedReceiver<String>,
     user: User,
     mind: Mind,
+    /// How long they are silent after a harmless order before it runs.
+    soon: Duration,
     desk: Rc<dyn Desk>,
 }
 
@@ -387,7 +392,7 @@ impl Talk {
         let mut holds = false;
         let event = {
             let is_harmless = task.order.as_ref().is_some_and(|order| order.is_harmless);
-            let mut soon = pin!(sleep(SOON));
+            let mut soon = pin!(sleep(self.soon));
             let mut work = pin!(self.mind.carry_out(task.order, task.look, &task.sure));
             loop {
                 let says_it_all = async {
@@ -502,12 +507,21 @@ mod tests {
         }
 
         async fn with<R: Into<Reply>>(speech: Rc<ScriptedRecognizer>, replies: impl IntoIterator<Item = R>) -> Call {
+            Call::of(speech, replies, false).await
+        }
+
+        async fn of<R: Into<Reply>>(
+            speech: Rc<ScriptedRecognizer>,
+            replies: impl IntoIterator<Item = R>,
+            ultra_fast: bool,
+        ) -> Call {
             let world = World::new();
             let model = ScriptedModel::new(replies);
             let parts = Parts {
                 model: Box::new(model.clone()),
                 speech,
                 silence: Duration::from_millis(500),
+                ultra_fast,
                 finder: world.finder(),
             };
             let live = Live::start(parts).await.unwrap();
@@ -612,6 +626,33 @@ mod tests {
                 }
             })
             .await;
+    }
+
+    /// After how many milliseconds of silence an order is carried out.
+    async fn waits_for(ultra_fast: bool, is_harmless: bool) -> u32 {
+        let call = Call::of(ScriptedRecognizer::new(ok(&["louder"])), ["SILENT"; 0], ultra_fast).await;
+        call.world.desk.is_harmless.set(is_harmless);
+        let done = Ordered::Done("press volumeup (ok)".into());
+        call.world.desk.orders.borrow_mut().push_back(done);
+        call.hear(speech(600)).await;
+        let mut waited = 0;
+        while call.world.desk.ordered.borrow().is_empty() {
+            call.hear(quiet(20)).await;
+            waited += 20;
+        }
+        waited
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ultra_fast_a_harmless_order_waits_for_none_of_it() {
+        let waited = async {
+            [
+                waits_for(false, true).await,
+                waits_for(true, true).await,
+                waits_for(true, false).await,
+            ]
+        };
+        assert_eq!(LocalSet::new().run_until(waited).await, [200, 120, 500]);
     }
 
     #[tokio::test(start_paused = true)]

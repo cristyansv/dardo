@@ -42,7 +42,9 @@ An app that can count down says `countdown` in its `capabilities`. When neither 
 nor the settings of the brain want `confirmations`, most requests then come with
 `by_itself`: show what is about to happen and how to stop it, wait a few seconds,
 longer while somebody talks, and answer yes unless they stopped it. While the
-screen is locked nobody sees that: then ask as for the others.
+screen is locked nobody sees that: then ask as for the others. An app whose user
+wants no countdown answers yes at once, and says `ultra_fast` in `session.create`:
+then an order that does no harm runs as soon as its words are there.
 
 An app that can tell what is under a point or what has the keyboard says so in
 `capabilities` (`ax.at`, `ax.focus`). The brain asks it with `ax.query` before a

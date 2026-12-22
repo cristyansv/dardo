@@ -26,6 +26,8 @@ pub struct Terms {
     pub asks: Asks,
     /// The user's notes about an app may go to the model.
     pub app_notes: bool,
+    /// What the user says is done at once, though they may go on.
+    pub ultra_fast: bool,
     capabilities: HashSet<String>,
     modes: Vec<Mode>,
     drive_allowed: bool,
@@ -63,6 +65,7 @@ impl Terms {
                 (false, false) => Asks::Never,
             },
             app_notes: config.app_notes && asked.app_notes != Some(false),
+            ultra_fast: asked.ultra_fast == Some(true),
             capabilities,
             modes: asked.modes,
             drive_allowed: ours || config.drive_allowed,
@@ -175,6 +178,7 @@ mod tests {
         let strict = agree(json!({"confirmations": true, "app_notes": true}), false, &unasked).unwrap();
         assert!(strict.asks == Asks::First && !strict.app_notes);
         assert!(!terms(json!({"app_notes": false})).app_notes);
+        assert!(terms(json!({"ultra_fast": true})).ultra_fast && !terms(json!({})).ultra_fast);
     }
 
     #[test]

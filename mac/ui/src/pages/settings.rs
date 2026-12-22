@@ -18,6 +18,9 @@ pub fn page(view: &View, own: &Own) -> Page {
     let asks = switch(settings.ask_first, |on, own| {
         own.change(move |settings| settings.ask_first = on);
     });
+    let is_ultra_fast = switch(settings.ultra_fast, |on, own| {
+        own.change(move |settings| settings.ultra_fast = on);
+    });
     let words = button("Open", |own| own.open(Window::MyWords)).named("Open my words");
     let sent = button("Read", |own| own.open(Window::FirstSteps)).named("Read what is sent");
     let history = button("Open", |own| own.open(Window::History)).named("Open the history");
@@ -26,6 +29,7 @@ pub fn page(view: &View, own: &Own) -> Page {
         line("My words").with(words),
         text_size(settings),
         line("Ask me before it sends, deletes or closes").with(asks),
+        line("Ultra fast, with no countdown").with(is_ultra_fast),
         line("What is sent").with(sent),
         line("History").with(history),
         version(view),
@@ -168,6 +172,7 @@ mod tests {
                 "My words",
                 "Text size of answers",
                 "Ask me before it sends, deletes or closes",
+                "Ultra fast, with no countdown",
                 "What is sent",
                 "History",
                 &format!("{NAME} 1.2.3"),
@@ -187,10 +192,12 @@ mod tests {
         let usual = Settings::default();
         let page = shown(&own);
         page.turn("Ask me before it sends, deletes or closes", !usual.ask_first, &mut own);
+        page.turn("Ultra fast, with no countdown", !usual.ultra_fast, &mut own);
         page.choose("Microphone", "AirPods", &mut own);
         page.choose("Text size of answers", "Large", &mut own);
         let expected = Settings {
             ask_first: !usual.ask_first,
+            ultra_fast: !usual.ultra_fast,
             microphone: Some("2".into()),
             text_size: TextSize::Large,
             ..usual.clone()
