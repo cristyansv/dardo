@@ -108,6 +108,9 @@ pub trait Mac {
 
     /// They clicked on "Allow".
     fn allow(&self, permission: Permission);
+
+    /// Into the clipboard.
+    fn copy(&self, text: &str);
 }
 
 pub trait Guard {

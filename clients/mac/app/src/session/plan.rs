@@ -43,6 +43,18 @@ impl Plan {
         }
     }
 
+    /// Whether a session with this plan is good for that one too. To stop
+    /// drawing takes no other session.
+    pub fn serves(&self, wanted: &Plan) -> bool {
+        let drawing = if wanted.drawing { wanted } else { self };
+        let as_drawn = Plan {
+            drawing: drawing.drawing,
+            drawings_seen: drawing.drawings_seen,
+            ..wanted.clone()
+        };
+        *self == as_drawn
+    }
+
     pub fn greeting(&self, displays: &[Display]) -> SessionCreate {
         let mut modes = vec![Mode::DryRun];
         modes.extend(Some(self.mode).filter(|mode| *mode != Mode::DryRun));
@@ -132,6 +144,26 @@ mod tests {
         assert_eq!(can(&|settings| settings.drawings_seen = false), ["draw"]);
         assert_eq!(can(&|settings| settings.only_app = Some("Notes".into())), ["draw"]);
         assert!(can(&|settings| settings.drawing = false).is_empty());
+    }
+
+    #[test]
+    fn only_to_draw_less_takes_no_other_session() {
+        let plan = |change: &dyn Fn(&mut Settings)| {
+            let mut settings = Settings::default();
+            change(&mut settings);
+            Plan::of(&settings)
+        };
+        let usual = plan(&|_| {});
+        let still = plan(&|settings| settings.drawing = false);
+        assert!(usual.serves(&usual) && usual.serves(&still));
+        assert!(!still.serves(&usual));
+        assert!(!usual.serves(&plan(&|settings| settings.drawings_seen = false)));
+        assert!(!usual.serves(&plan(&|settings| settings.confirmations = false)));
+        let elsewhere = plan(&|settings| {
+            settings.drawing = false;
+            settings.only_app = Some("Notes".into());
+        });
+        assert!(!usual.serves(&elsewhere));
     }
 
     #[test]

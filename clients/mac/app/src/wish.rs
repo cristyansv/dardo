@@ -14,6 +14,8 @@ pub enum Wish {
     Live(bool),
     /// Everything, at once.
     Stop,
+    /// What did not work, once more.
+    Again,
     /// To who gets what, as the view says it.
     Agree(bool),
     /// Write the answer where they were writing.

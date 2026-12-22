@@ -29,6 +29,7 @@ members = [
   "mac/app",
   "mac/eyes",
   "mac/hands",
+  "mac/stage",
   "mac/system",
   "mac/voice",
 ]
@@ -61,6 +62,7 @@ freefall-realtime = { path = "brain/realtime" }
 freefall-app = { path = "mac/app" }
 freefall-eyes = { path = "mac/eyes" }
 freefall-hands = { path = "mac/hands" }
+freefall-stage = { path = "mac/stage" }
 freefall-system = { path = "mac/system" }
 freefall-voice = { path = "mac/voice" }
 serde = { version = "=1.0.230", features = ["derive"] }
@@ -123,7 +125,7 @@ objc2-core-graphics = "=0.3.2"
 objc2-core-media = { version = "=0.3.2", default-features = false, features = ["std", "objc2", "objc2-core-video", "CMSampleBuffer", "CMSync", "CMTime"] }
 objc2-core-video = "=0.3.2"
 objc2-foundation = "=0.3.2"
-objc2-quartz-core = { version = "=0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "CAAnimation", "CADisplayLink", "CAFrameRateRange", "CAGradientLayer", "CALayer", "CAMediaTiming", "CAMediaTimingFunction", "CAShapeLayer", "CATextLayer", "CATransaction", "CATransform3D"] }
+objc2-quartz-core = { version = "=0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "CAAnimation", "CABase", "CADisplayLink", "CAFrameRateRange", "CAGradientLayer", "CALayer", "CAMediaTiming", "CAMediaTimingFunction", "CAShapeLayer", "CATextLayer", "CATransaction", "CATransform3D"] }
 objc2-service-management = { version = "=0.3.2", default-features = false, features = ["std", "objc2", "objc2-foundation", "SMAppService"] }
 objc2-speech = { version = "=0.3.2", default-features = false, features = ["std", "block2", "objc2-avf-audio", "SFSpeechRecognitionRequest", "SFSpeechRecognitionResult", "SFSpeechRecognitionTask", "SFSpeechRecognizer", "SFTranscription", "SFTranscriptionSegment"] }
 objc2-screen-capture-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "dispatch2", "libc", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-media", "SCError", "SCScreenshotManager", "SCShareableContent", "SCStream"] }

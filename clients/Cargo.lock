@@ -693,6 +693,7 @@ dependencies = [
  "freefall-kernel",
  "freefall-lines",
  "freefall-protocol",
+ "freefall-stage",
  "freefall-system",
  "freefall-voice",
  "futures-util",
@@ -1010,6 +1011,27 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+]
+
+[[package]]
+name = "freefall-stage"
+version = "0.3.0"
+dependencies = [
+ "block2",
+ "freefall-lines",
+ "freefall-protocol",
+ "freefall-stage",
+ "freefall-system",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "objc2-quartz-core",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -2041,6 +2063,8 @@ checksum = "96c1358452b371bf9f104e21ec536d37a650eb10f7ee379fff67d2e08d537f1f"
 dependencies = [
  "bitflags",
  "objc2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation",
 ]
 

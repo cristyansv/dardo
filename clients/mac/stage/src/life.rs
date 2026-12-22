@@ -1,0 +1,183 @@
+//! The time of a drawing: it is drawn, stays, and fades.
+
+use std::time::{Duration, Instant};
+
+use crate::theme::Look;
+
+/// How long one that is not kept stays, once it is drawn.
+const STAYS: Duration = Duration::from_secs(6);
+const FADES_IN: Duration = Duration::from_millis(150);
+const FADES_OUT: Duration = Duration::from_millis(800);
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Life {
+    /// When drawing it begins, and how long that takes. Ink waits for the
+    /// companion, so it can lie ahead. `None`: it is there already.
+    drawing: Option<(Instant, Duration)>,
+    /// When it begins to fade. `None`: it is kept.
+    until: Option<Instant>,
+}
+
+impl Life {
+    pub fn new(since: Instant, draws: Duration, keep: bool) -> Life {
+        Life {
+            drawing: Some((since, draws)),
+            until: (!keep).then(|| since + draws + STAYS),
+        }
+    }
+
+    /// There at once, and gone after `lasts`.
+    pub fn brief(since: Instant, lasts: Duration) -> Life {
+        Life {
+            drawing: Some((since, Duration::ZERO)),
+            until: Some(since + lasts.saturating_sub(FADES_OUT)),
+        }
+    }
+
+    /// Who wants no motion sees it from the first moment.
+    pub fn seen_with(self, look: Look) -> Life {
+        let drawing = self.drawing.filter(|_| !look.is_still);
+        Life { drawing, ..self }
+    }
+
+    pub fn is_kept(self) -> bool {
+        self.until.is_none()
+    }
+
+    pub fn is_gone(self, now: Instant) -> bool {
+        self.until.is_some_and(|until| now >= until + FADES_OUT)
+    }
+
+    /// How much of it is drawn, from 0 to 1, at an even pace.
+    pub fn drawn(self, now: Instant) -> f64 {
+        self.drawing.map_or(1.0, |(since, lasts)| share(since, lasts, now))
+    }
+
+    pub fn opacity(self, now: Instant) -> f64 {
+        let comes = self.drawing.map_or(1.0, |(since, _)| share(since, FADES_IN, now));
+        let goes = self.until.map_or(0.0, |until| share(until, FADES_OUT, now));
+        comes * (1.0 - goes)
+    }
+
+    /// When it looks different the next time: `now` while it changes, and
+    /// `None` when it never will.
+    pub fn changes(self, now: Instant) -> Option<Instant> {
+        if self.is_gone(now) {
+            return None;
+        }
+        let drawing = self
+            .drawing
+            .filter(|(since, lasts)| now < *since + (*lasts).max(FADES_IN));
+        let next = drawing.map(|(since, _)| since).or(self.until)?;
+        Some(next.max(now))
+    }
+}
+
+/// When the first of them changes. `None` is one that never does.
+pub(crate) fn earliest<const N: usize>(changes: [Option<Instant>; N]) -> Option<Instant> {
+    changes.into_iter().flatten().min()
+}
+
+/// How far `now` is into something, from 0 to 1.
+pub(crate) fn share(since: Instant, lasts: Duration, now: Instant) -> f64 {
+    let Some(passed) = now.checked_duration_since(since) else {
+        return 0.0;
+    };
+    if passed >= lasts {
+        return 1.0;
+    }
+    passed.as_secs_f64() / lasts.as_secs_f64()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    #[test]
+    fn it_is_drawn_stays_and_fades() {
+        let start = Instant::now();
+        let life = Life::new(start, ms(450), false);
+        for (at, drawn, opacity) in [
+            (0, 0.0, 0.0),
+            (75, 1.0 / 6.0, 0.5),
+            (450, 1.0, 1.0),
+            (6450, 1.0, 1.0),
+            (6850, 1.0, 0.5),
+            (7250, 1.0, 0.0),
+        ] {
+            let now = start + ms(at);
+            assert!(
+                (life.drawn(now) - drawn).abs() < 1e-6,
+                "at {at} ms: {}",
+                life.drawn(now)
+            );
+            assert!(
+                (life.opacity(now) - opacity).abs() < 1e-6,
+                "at {at} ms: {}",
+                life.opacity(now)
+            );
+            assert_eq!(life.is_gone(now), at == 7250);
+        }
+    }
+
+    #[test]
+    fn a_kept_one_never_goes() {
+        let start = Instant::now();
+        let kept = Life::new(start, ms(450), true);
+        let late = start + Duration::from_secs(1_000_000);
+        assert!(kept.is_kept() && !kept.is_gone(late) && kept.opacity(late) == 1.0);
+        assert_eq!(kept.changes(late), None);
+    }
+
+    #[test]
+    fn it_tells_when_it_changes_next() {
+        let start = Instant::now();
+        let life = Life::new(start + ms(1000), ms(450), false);
+        for (at, next) in [
+            (0, Some(1000)),
+            (1000, Some(1000)),
+            (1449, Some(1449)),
+            (1450, Some(7450)),
+            (7450, Some(7450)),
+            (8249, Some(8249)),
+            (8250, None),
+        ] {
+            assert_eq!(
+                life.changes(start + ms(at)),
+                next.map(|next| start + ms(next)),
+                "at {at} ms"
+            );
+        }
+        let at_once = Life::new(start, Duration::ZERO, true);
+        assert_eq!(at_once.changes(start), Some(start), "it fades in");
+        assert_eq!(at_once.drawn(start), 1.0);
+    }
+
+    #[test]
+    fn without_motion_it_is_there_at_once() {
+        let start = Instant::now();
+        let still = Look {
+            is_still: true,
+            ..Look::default()
+        };
+        let life = Life::new(start + ms(900), ms(450), false).seen_with(still);
+        assert_eq!((life.drawn(start), life.opacity(start)), (1.0, 1.0));
+        assert_eq!(life.changes(start), Some(start + ms(7350)), "it goes when it would");
+    }
+
+    #[test]
+    fn a_brief_one_fades_in_its_own_time() {
+        let start = Instant::now();
+        let brief = Life::brief(start, ms(1200));
+        assert_eq!(brief.opacity(start + ms(400)), 1.0);
+        assert!(brief.opacity(start + ms(800)) < 0.6 && brief.is_gone(start + ms(1200)));
+        assert!(
+            !Life::brief(start, ms(100)).is_gone(start + ms(100)),
+            "no shorter than its fading"
+        );
+    }
+}

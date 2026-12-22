@@ -61,6 +61,12 @@ impl Memory {
 
     /// For the model. Empty when there is nothing.
     pub fn context(&self) -> String {
+        let all = self.lines().join("\n");
+        all.chars().take(MAX_CONTEXT).collect()
+    }
+
+    /// Each kind on its own.
+    pub fn lines(&self) -> Vec<String> {
         let kinds = [
             ("Stated preferences: ", &self.preferences),
             ("Recent tasks (newest first): ", &self.tasks),
@@ -70,8 +76,7 @@ impl Memory {
             let texts: Vec<&str> = entries.iter().map(|entry| entry.text.as_str()).collect();
             format!("{title}{}", texts.join(" | "))
         });
-        let all = lines.collect::<Vec<_>>().join("\n");
-        all.chars().take(MAX_CONTEXT).collect()
+        lines.collect()
     }
 }
 

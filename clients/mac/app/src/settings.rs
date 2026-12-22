@@ -8,20 +8,11 @@ use std::path::Path;
 use freefall_hands::Tolerance;
 use freefall_kernel::private;
 use freefall_protocol::Mode;
+use freefall_stage::Speed;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::shortcut::Shortcut;
-
-/// How fast the companion glides to what the agent points at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Speed {
-    Slow,
-    #[default]
-    Normal,
-    Fast,
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

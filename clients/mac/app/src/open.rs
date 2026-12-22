@@ -1,6 +1,5 @@
 //! A session that is open, and what goes on for as long as it is.
 
-use std::future::pending;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -16,6 +15,7 @@ use tokio::time::sleep;
 
 use crate::ports::{Brain, Guard, Mac};
 use crate::session::{Devices, Plan, Session, Told};
+use crate::wait::next_of;
 
 /// Before it looks once more at what it could not see.
 const AGAIN: Duration = Duration::from_secs(1);
@@ -99,25 +99,19 @@ impl Open {
     }
 
     pub async fn next(&mut self) -> News {
-        let takeover = async {
-            match self.takeovers.recv().await {
-                Some(takeover) => takeover,
-                None => pending().await,
-            }
-        };
-        match unless(takeover, self.told.recv()).await {
+        match unless(next_of(self.takeovers.recv()), self.told.recv()).await {
             Err(takeover) => News::Takeover(takeover),
             Ok(told) => News::Told(told.unwrap_or(Told::Ended)),
         }
     }
 
-    /// It has ended by itself. Why, when the brain says so.
-    pub async fn why(self) -> Option<String> {
-        self.brain.await.err()
-    }
-
-    pub async fn close(self) {
+    /// Nothing of it goes on. Why, if it was the brain that ended it.
+    pub async fn close(self) -> Option<String> {
         self.session.close().await;
+        if self.brain.is_finished() {
+            return self.brain.await.err();
+        }
+        None
     }
 }
 
@@ -181,7 +175,7 @@ mod tests {
 
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn it_looks_at_the_display_of_the_pointer_when_the_user_wants_something() {
-        let mac = Rc::new(FakeMac::new());
+        let mac = Rc::new(FakeMac::with_two_displays());
         let (mut open, _brain) = open(plan(Mode::Background), &mac);
         settle().await;
         assert_eq!(mac.looks_at(), Some(Sight::Screen(Some(LEFT))));
@@ -201,7 +195,7 @@ mod tests {
 
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn it_looks_again_when_that_can_help() {
-        let mac = Rc::new(FakeMac::new());
+        let mac = Rc::new(FakeMac::with_two_displays());
         let (mut open, _brain) = open(plan(Mode::Background), &mac);
         settle().await;
         mac.see(lost(true));
@@ -219,7 +213,7 @@ mod tests {
 
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn nobody_uses_the_mouse_when_nobody_would_hear_the_user() {
-        let mac = Rc::new(FakeMac::new());
+        let mac = Rc::new(FakeMac::with_two_displays());
         mac.deaf.set(true);
         let brain = FakeBrain::default();
         let drive = Open::new(plan(Mode::Drive), &brain, mac.clone(), Tolerance::default());
@@ -229,7 +223,7 @@ mod tests {
 
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn the_brain_hears_the_session_and_the_app_hears_the_user() {
-        let mac = Rc::new(FakeMac::new());
+        let mac = Rc::new(FakeMac::with_two_displays());
         let (mut open, brain) = open(plan(Mode::Drive), &mac);
         open.session.stop(NackScope::UserInput);
         settle().await;
@@ -242,6 +236,6 @@ mod tests {
         assert!(matches!(soon(open.next()).await, News::Takeover(Takeover::Escape)));
         brain.refuse("not today");
         assert!(matches!(soon(open.next()).await, News::Told(Told::Ended)));
-        assert_eq!(open.why().await.as_deref(), Some("not today"));
+        assert_eq!(open.close().await.as_deref(), Some("not today"));
     }
 }

@@ -1,0 +1,537 @@
+//! The windows over the screen, as AppKit has them. None of them is ever
+//! shown, so this runs anywhere.
+
+#[cfg(not(target_os = "macos"))]
+fn main() {}
+
+#[cfg(target_os = "macos")]
+mod appkit;
+
+#[cfg(target_os = "macos")]
+fn main() {
+    windows::try_all();
+}
+
+#[cfg(target_os = "macos")]
+mod windows {
+    use std::collections::BTreeSet;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    use freefall_lines::{Parsed, parse_line};
+    use freefall_protocol::Label;
+    use freefall_protocol::brain::InkShape;
+    use freefall_stage::{Choices, Landing, Overlay, Stage, Touch};
+    use freefall_system::testing::FakeDesk;
+    use freefall_system::{Display, EVENT_TAG, OwnWindows, Point, Rect};
+    use objc2::MainThreadMarker;
+    use objc2::rc::{Retained, autoreleasepool};
+    use objc2_app_kit::{
+        NSAccessibility, NSAccessibilityElement, NSApplication, NSButton, NSEvent, NSEventModifierFlags, NSEventType,
+        NSView, NSWindow, NSWindowSharingType,
+    };
+    use objc2_core_graphics::{CGEvent, CGEventField};
+    use objc2_foundation::{NSPoint, NSString};
+    use objc2_quartz_core::CALayer;
+    use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+
+    use crate::appkit::{parts_of, text_in, windows, words};
+
+    const MAIN: Display = Display {
+        id: 1,
+        area: Rect::new(0.0, 0.0, 1512.0, 982.0),
+        scale: 2.0,
+    };
+    const LEFT: Display = Display {
+        id: 2,
+        area: Rect::new(-1920.0, 100.0, 1920.0, 1080.0),
+        scale: 1.0,
+    };
+    const ABOVE: Display = Display {
+        id: 3,
+        area: Rect::new(200.0, -1440.0, 2560.0, 1440.0),
+        scale: 2.0,
+    };
+    /// A place on the main display with nothing to press.
+    const AWAY: Point = Point::new(700.0, 500.0);
+
+    // Over the menu bar, and one over the other.
+    const DRAWINGS: isize = 998;
+    const ANSWER: isize = 999;
+    const COMPANION: isize = 1000;
+    const CATCHER: isize = 1001;
+
+    pub fn try_all() {
+        let marker = MainThreadMarker::new().unwrap();
+        NSApplication::sharedApplication(marker);
+        for (name, test) in TESTS {
+            autoreleasepool(|_| test(marker));
+            assert_eq!(windows(marker).len(), 0, "{name}: all of it goes with the overlay");
+            println!("{name} ... ok");
+        }
+    }
+
+    type Test = fn(MainThreadMarker);
+
+    const TESTS: [(&str, Test); 11] = [
+        ("each display has its own window", each_display_has_its_own_window),
+        (
+            "a full-screen window has no picture",
+            a_full_screen_window_has_no_picture,
+        ),
+        ("nothing to show, no window", nothing_to_show_no_window),
+        ("the displays wake up", the_displays_wake_up),
+        (
+            "an answer stays when its display goes",
+            an_answer_stays_when_its_display_goes,
+        ),
+        ("pictures of the screen", pictures_of_the_screen),
+        ("a yes comes only from the user", a_yes_comes_only_from_the_user),
+        ("the agent clicks through", the_agent_clicks_through),
+        ("a click takes a drawing away", a_click_takes_a_drawing_away),
+        ("what the user does with an answer", what_the_user_does_with_an_answer),
+        ("what VoiceOver finds", what_voice_over_finds),
+    ];
+
+    struct World {
+        marker: MainThreadMarker,
+        desk: Arc<FakeDesk>,
+        stage: Stage,
+        overlay: Overlay,
+        own: OwnWindows,
+        touches: UnboundedReceiver<Touch>,
+        posting: Arc<AtomicBool>,
+        start: Instant,
+    }
+
+    impl World {
+        fn new(marker: MainThreadMarker) -> World {
+            // A click counts by the clock of the Mac: by then the user had
+            // time to read what came up at the start.
+            let start = Instant::now() - Duration::from_secs(1);
+            let desk = Arc::new(FakeDesk::new());
+            desk.have_displays(&[MAIN, LEFT, ABOVE]);
+            let (stage, scenes) = Stage::new(Choices::default(), start);
+            let own = OwnWindows::default();
+            let (touch, touches) = unbounded_channel();
+            let posting = Arc::new(AtomicBool::new(false));
+            let is_posting = {
+                let posting = posting.clone();
+                Arc::new(move || posting.load(Ordering::Relaxed))
+            };
+            let overlay = Overlay::unseen(marker, desk.clone(), scenes, own.clone(), touch, is_posting);
+            World {
+                marker,
+                desk,
+                stage,
+                overlay,
+                own,
+                touches,
+                posting,
+                start,
+            }
+        }
+
+        /// So long after the start, with the pointer there.
+        fn frame(&self, pointer: Point, ms: u64) {
+            self.moved(pointer, false, ms);
+        }
+
+        /// By Freefall itself, or by the user.
+        fn moved(&self, pointer: Point, is_posted: bool, ms: u64) {
+            self.desk.point(pointer);
+            self.overlay.moved(is_posted);
+            autoreleasepool(|_| self.overlay.frame(self.start + Duration::from_millis(ms)));
+        }
+
+        fn draw(&mut self, text: &str, on: Display) {
+            let line = match parse_line(text, Some(100_000), Some(100_000), 0, None, false) {
+                Some(Parsed::Command(line)) => line,
+                other => panic!("{text}: {other:?}"),
+            };
+            let picture = on.picture_of(on.area, on.area.w as u32);
+            let landing = Landing::find(&*self.desk, &line, Some(picture), None, None, |_| Vec::new());
+            self.stage.draw(landing, self.start).unwrap();
+        }
+
+        fn windows_at(&self, level: isize) -> Vec<Retained<NSWindow>> {
+            let mut windows = windows(self.marker);
+            windows.retain(|window| window.level() == level);
+            windows
+        }
+
+        fn window_at(&self, level: isize) -> Retained<NSWindow> {
+            let mut windows = self.windows_at(level);
+            assert_eq!(windows.len(), 1, "at {level}");
+            windows.remove(0)
+        }
+
+        /// What VoiceOver finds in the window at that level.
+        fn parts(&self, level: isize) -> Vec<Retained<NSAccessibilityElement>> {
+            parts_of(&*self.window_at(level).contentView().unwrap())
+        }
+
+        /// The middle of a button of the pill.
+        fn button(&self, says: &str) -> Point {
+            let buttons = self
+                .parts(COMPANION)
+                .iter()
+                .flat_map(|part| parts_of(&**part))
+                .collect::<Vec<_>>();
+            let button = buttons.iter().find(|button| words(button) == says);
+            let area = button.unwrap_or_else(|| panic!("no {says}")).accessibilityFrame();
+            let middle = area.origin.y + area.size.height / 2.0;
+            Point::new(area.origin.x + area.size.width / 2.0, MAIN.area.h - middle)
+        }
+
+        fn touch(&mut self) -> Option<Touch> {
+            self.touches.try_recv().ok()
+        }
+
+        /// In the window that takes the user's clicks. AppKit gives none to
+        /// one that is not shown, so what is in it gets them.
+        fn click(&self, at: Point) {
+            autoreleasepool(|_| {
+                let catcher = self.window_at(CATCHER);
+                let view = catcher.contentView().unwrap();
+                view.mouseDown(&click(&catcher, NSEventType::LeftMouseDown, at));
+                view.mouseUp(&click(&catcher, NSEventType::LeftMouseUp, at));
+            });
+        }
+    }
+
+    fn click(window: &NSWindow, kind: NSEventType, at: Point) -> Retained<NSEvent> {
+        let place = window.convertPointFromScreen(NSPoint::new(at.x, MAIN.area.h - at.y));
+        let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            kind,
+            place,
+            NSEventModifierFlags::empty(),
+            0.0,
+            window.windowNumber(),
+            None,
+            0,
+            1,
+            1.0,
+        );
+        event.unwrap()
+    }
+
+    /// With cmd held, but for Esc.
+    fn key(code: u16, letter: &str, is_posted: bool) -> Retained<NSEvent> {
+        let flags = if code == 53 {
+            NSEventModifierFlags::empty()
+        } else {
+            NSEventModifierFlags::Command
+        };
+        let letter = NSString::from_str(letter);
+        let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            NSEventType::KeyDown,
+            NSPoint::ZERO,
+            flags,
+            0.0,
+            0,
+            None,
+            &letter,
+            &letter,
+            false,
+            code,
+        );
+        let event = event.unwrap();
+        if !is_posted {
+            return event;
+        }
+        let event = event.CGEvent();
+        CGEvent::set_integer_value_field(event.as_deref(), CGEventField::EventSourceUserData, EVENT_TAG);
+        NSEvent::eventWithCGEvent(&event.unwrap()).unwrap()
+    }
+
+    fn frame_of(window: &NSWindow) -> [f64; 4] {
+        let area = window.frame();
+        [area.origin.x, area.origin.y, area.size.width, area.size.height]
+    }
+
+    fn numbers(windows: &[Retained<NSWindow>]) -> BTreeSet<u32> {
+        windows.iter().map(|window| window.windowNumber() as u32).collect()
+    }
+
+    fn each_display_has_its_own_window(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        for display in [MAIN, LEFT, ABOVE] {
+            world.draw("box 100 100 200 80", display);
+        }
+        world.frame(AWAY, 700);
+        let drawings = world.windows_at(DRAWINGS);
+        let frames: Vec<_> = drawings.iter().map(|window| frame_of(window)).collect();
+        assert_eq!(
+            frames,
+            [
+                [0.0, 0.0, 1512.0, 982.0],
+                [-1920.0, -198.0, 1920.0, 1080.0],
+                [200.0, 982.0, 2560.0, 1440.0],
+            ]
+        );
+        let companion = world.window_at(COMPANION);
+        assert_eq!(frame_of(&companion), frames[0], "where the pointer is");
+        let windows: Vec<_> = drawings.iter().cloned().chain([companion]).collect();
+        for window in &windows {
+            assert!(window.ignoresMouseEvents() && !window.canBecomeKeyWindow() && !window.canBecomeMainWindow());
+        }
+        assert_eq!(world.own.now().click_through, numbers(&windows));
+
+        drop((windows, drawings));
+        for ms in 0..200 {
+            world.frame(Point::new(-500.0, 500.0), 800 + 16 * ms);
+        }
+        assert_eq!(
+            frame_of(&world.window_at(COMPANION)),
+            frames[1],
+            "it goes with the pointer"
+        );
+    }
+
+    /// One of the size of a display would take tens of megabytes.
+    fn a_full_screen_window_has_no_picture(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.draw("box 100 100 200 80 \"Search\"", MAIN);
+        world.draw("card 400 400 \"Save it first.\"", MAIN);
+        let look = Landing::of_look(&*world.desk, InkShape::Circle, MAIN.area, Duration::from_secs(5), None);
+        world.stage.draw(look, world.start).unwrap();
+        world.stage.label(Label::Working, world.start);
+        world.stage.say("Opening the budget.", world.start);
+        world.frame(AWAY, 700);
+        let windows = [world.windows_at(DRAWINGS), world.windows_at(COMPANION)].concat();
+        assert_eq!(windows.len(), 3);
+        for window in windows {
+            window.display();
+            let view = window.contentView().unwrap();
+            // SAFETY: the window holds the view that is around this one.
+            let all = unsafe { view.superview() }.unwrap().layer().unwrap();
+            let mut pictures = Vec::new();
+            pictures_in(&all, &mut pictures);
+            let is_of_words = |[wide, high]: &[f64; 2]| *wide < 200.0 && *high < 20.0;
+            assert!(pictures.iter().all(is_of_words), "{pictures:?}");
+        }
+    }
+
+    /// How large each picture is that a layer or one inside of it has.
+    fn pictures_in(layer: &CALayer, found: &mut Vec<[f64; 2]>) {
+        layer.displayIfNeeded();
+        // SAFETY: it is only asked whether there is one.
+        if unsafe { layer.contents() }.is_some() {
+            let size = layer.bounds().size;
+            found.push([size.width, size.height]);
+        }
+        // SAFETY: nobody changes them meanwhile.
+        for inside in unsafe { layer.sublayers() }.iter().flatten() {
+            pictures_in(&inside, found);
+        }
+    }
+
+    fn nothing_to_show_no_window(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.stage.choose(Choices {
+            companion: false,
+            ..Choices::default()
+        });
+        let count = || windows(marker).len();
+        world.frame(AWAY, 0);
+        assert_eq!(count(), 0);
+        world.draw("box 100 100 200 80", MAIN);
+        world.frame(AWAY, 700);
+        assert_eq!(count(), 1);
+        world.frame(AWAY, 10_000);
+        assert_eq!(count(), 0, "it has faded");
+        assert_eq!(world.own.now().click_through, BTreeSet::new());
+    }
+
+    fn the_displays_wake_up(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.frame(AWAY, 0);
+        world.desk.have_displays(&[]);
+        world.overlay.looks_different();
+        world.frame(AWAY, 10);
+        assert_eq!(windows(marker).len(), 0, "a Mac that sleeps has none");
+        world.stage.label(Label::Working, world.start);
+        world.frame(AWAY, 20);
+        world.desk.have_displays(&[MAIN]);
+        world.frame(AWAY, 30);
+        assert_eq!(world.windows_at(COMPANION).len(), 1, "also when nobody says so");
+    }
+
+    fn an_answer_stays_when_its_display_goes(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.draw("answer 400 400 \"It is done.\"", LEFT);
+        world.frame(AWAY, 700);
+        assert!(frame_of(&world.window_at(ANSWER))[0] < 0.0);
+        world.desk.have_displays(&[MAIN]);
+        world.overlay.looks_different();
+        world.frame(AWAY, 710);
+        let [x, y, w, h] = frame_of(&world.window_at(ANSWER));
+        assert!(x >= 0.0 && y >= 0.0 && x + w <= MAIN.area.w && y + h <= MAIN.area.h);
+    }
+
+    fn pictures_of_the_screen(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.draw("box 100 100 200 80", MAIN);
+        world.draw("answer 400 400 \"It is done.\"", MAIN);
+        world.frame(AWAY, 700);
+        let seen = |world: &World| {
+            let levels = [DRAWINGS, ANSWER, COMPANION].map(|level| world.window_at(level));
+            levels.map(|window| window.sharingType() == NSWindowSharingType::ReadOnly)
+        };
+        assert_eq!(seen(&world), [true, true, false]);
+        let drawn = [world.window_at(DRAWINGS), world.window_at(ANSWER)];
+        assert_eq!(world.own.now().drawings, numbers(&drawn));
+        world.stage.choose(Choices {
+            drawings_seen: false,
+            companion_seen: true,
+            ..Choices::default()
+        });
+        world.frame(AWAY, 750);
+        assert_eq!(seen(&world), [false, false, true]);
+        assert_eq!(world.own.now().drawings, BTreeSet::new());
+    }
+
+    fn a_yes_comes_only_from_the_user(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.stage.ask("Press Send", Duration::from_secs(60), world.start);
+        world.frame(AWAY, 0);
+        let (yes, no) = (world.button("Do it now"), world.button("Cancel"));
+        world.frame(yes, 10);
+        assert_eq!(world.touch(), Some(Touch::Over(true)));
+        world.click(yes);
+        assert_eq!(world.touch(), Some(Touch::Yes));
+        world.click(no);
+        assert_eq!(world.touch(), Some(Touch::No));
+
+        world.posting.store(true, Ordering::Relaxed);
+        world.click(yes);
+        assert_eq!(world.touch(), None, "Freefall itself presses something");
+        world.click(no);
+        assert_eq!(world.touch(), Some(Touch::No), "a no always counts");
+        world.posting.store(false, Ordering::Relaxed);
+
+        world.stage.ask("Press Send", Duration::from_secs(60), Instant::now());
+        world.frame(yes, 20);
+        assert_eq!(world.touch(), Some(Touch::Over(true)), "it is another question");
+        world.click(yes);
+        assert_eq!(world.touch(), None, "nobody has read that yet");
+
+        world.frame(AWAY, 30);
+        assert_eq!(world.touch(), Some(Touch::Over(false)));
+        assert_eq!(world.windows_at(CATCHER).len(), 0);
+    }
+
+    fn the_agent_clicks_through(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.stage.label(Label::Working, world.start);
+        world.frame(AWAY, 0);
+        let stop = world.button("Stop task");
+        world.moved(stop, true, 10);
+        assert_eq!(world.windows_at(CATCHER).len(), 0, "Freefall took the pointer there");
+        assert_eq!(world.own.now().taking_clicks().count(), 0);
+        world.moved(stop, false, 10);
+        let areas: Vec<_> = world.own.now().taking_clicks().collect();
+        assert_eq!(areas.len(), 1);
+        assert!(areas[0].contains(stop) && areas[0].h < 40.0);
+        world.click(stop);
+        assert_eq!(world.touch(), Some(Touch::Stop));
+    }
+
+    fn a_click_takes_a_drawing_away(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.draw("box 100 100 200 80", MAIN);
+        let (line, inside) = (Point::new(100.0, 140.0), Point::new(200.0, 140.0));
+        world.frame(inside, 700);
+        assert_eq!(world.windows_at(CATCHER).len(), 0, "that is for the app under it");
+        world.frame(line, 710);
+        world.click(line);
+        let touch = world.touch().unwrap();
+        assert_eq!(touch, Touch::Dismiss(1));
+        world.stage.touched(&touch, world.start + Duration::from_millis(720));
+        world.frame(line, 720);
+        assert_eq!(world.windows_at(DRAWINGS).len() + world.windows_at(CATCHER).len(), 0);
+    }
+
+    fn what_the_user_does_with_an_answer(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.draw("answer 400 400 \"It is done.\"", MAIN);
+        world.frame(AWAY, 700);
+        let card = world.window_at(ANSWER);
+        assert!(!card.ignoresMouseEvents() && card.canBecomeKeyWindow() && !card.canBecomeMainWindow());
+        let [x, y, w, h] = frame_of(&card);
+        let area = Rect::new(x, MAIN.area.h - y - h, w, h);
+        assert_eq!(world.own.now().taking_clicks().collect::<Vec<_>>(), [area]);
+        assert!(!world.own.now().click_through.contains(&(card.windowNumber() as u32)));
+
+        for (says, does) in [
+            ("Copy the answer", Touch::Copy("It is done.".into())),
+            ("Type the answer where you are", Touch::Insert("It is done.".into())),
+            ("Dismiss the answer (Esc)", Touch::Dismiss(1)),
+        ] {
+            let button = buttons(&card.contentView().unwrap())
+                .into_iter()
+                .find(|button| button.accessibilityLabel().unwrap().to_string() == says);
+            // SAFETY: a click on it comes from nobody in particular.
+            unsafe { button.unwrap().performClick(None) };
+            assert_eq!(world.touch(), Some(does));
+        }
+        card.sendEvent(&key(53, "\u{1b}", true));
+        assert_eq!(world.touch(), None, "the agent pressed it");
+        card.sendEvent(&key(53, "\u{1b}", false));
+        assert_eq!(world.touch(), Some(Touch::Dismiss(1)));
+
+        let text = text_in(&card.contentView().unwrap()).unwrap();
+        assert!(!text.isEditable() && text.needsPanelToBecomeKey());
+        assert!(card.performKeyEquivalent(&key(0, "a", true)), "the agent's ends here");
+        assert_eq!(text.selectedRange().length, 0);
+        assert!(text.performKeyEquivalent(&key(0, "a", false)));
+        assert_eq!(text.selectedRange().length, "It is done.".len());
+    }
+
+    fn buttons(view: &NSView) -> Vec<Retained<NSButton>> {
+        let parts = view.subviews().to_vec();
+        parts.into_iter().filter_map(|part| part.downcast().ok()).collect()
+    }
+
+    fn what_voice_over_finds(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.draw("card 400 400 \"Save it first.\"", MAIN);
+        world.stage.label(Label::Working, world.start);
+        world.frame(AWAY, 700);
+        assert_eq!(words(&world.parts(DRAWINGS)[0]), "Freefall note: Save it first.");
+        let pill = world.parts(COMPANION).remove(0);
+        assert_eq!(words(&pill), "Freefall, Working");
+        let stop = parts_of(&*pill).remove(0);
+        assert_eq!(words(&stop), "Stop task");
+        assert!(stop.accessibilityPerformPress());
+        assert_eq!(world.touch(), Some(Touch::Stop));
+
+        world.stage.ask("Press Send", Duration::from_secs(5), world.start);
+        world.frame(AWAY, 710);
+        let question = world.parts(COMPANION).remove(0);
+        assert_eq!(words(&question), "Freefall wants to press Send in 5 seconds");
+        world.frame(AWAY, 3_500);
+        assert_eq!(
+            words(&question),
+            "Freefall wants to press Send in 2 seconds",
+            "the same one"
+        );
+        assert_eq!(world.parts(COMPANION)[0], question);
+        let answers = parts_of(&*question);
+        assert_eq!(
+            answers.iter().map(|part| words(part)).collect::<Vec<_>>(),
+            ["Cancel", "Do it now"]
+        );
+        world.posting.store(true, Ordering::Relaxed);
+        assert!(
+            !answers[1].accessibilityPerformPress(),
+            "Freefall itself presses something"
+        );
+        world.posting.store(false, Ordering::Relaxed);
+        assert!(answers[1].accessibilityPerformPress());
+        assert_eq!(world.touch(), Some(Touch::Yes));
+        assert_eq!(world.touch(), None);
+    }
+}

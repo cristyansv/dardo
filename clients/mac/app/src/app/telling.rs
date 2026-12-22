@@ -1,0 +1,221 @@
+//! What the session tells, and what the user does on the screen.
+
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use freefall_eyes::Hold;
+use freefall_hands::Takeover;
+use freefall_protocol::brain::{LiveTranscript, Speaker};
+use freefall_protocol::{ErrorEvent, NackScope, TaskUpdated};
+use freefall_stage::Touch;
+use futures_util::stream::once;
+
+use super::{App, Errand, then};
+use crate::notice::Notice;
+use crate::open;
+use crate::session::{Sees, Told};
+use crate::show::{self, now};
+use crate::view::{Fix, Problem, Rehearsal};
+
+impl App {
+    pub(super) async fn told(&mut self, news: open::News) {
+        let news = match news {
+            open::News::Told(news) => news,
+            open::News::Takeover(takeover) => return self.takes_over(takeover),
+        };
+        let only = self.open.as_ref().and_then(|open| open.plan.only_app.clone());
+        let stage = &mut self.show.stage;
+        match news {
+            Told::Label(label) => {
+                self.view.doing = Some(label);
+                stage.label(label, now());
+            }
+            Told::Task(task) => self.follow_task(task),
+            Told::Step(step) => {
+                self.may_have_inserted(&step);
+                self.tasks.did(step);
+            }
+            Told::Clock(report) => self.tasks.took(&report),
+            Told::Says(text) => {
+                stage.say(&text, now());
+                if self.view.settings.speaks && !self.wants.live {
+                    self.read_aloud(&text);
+                }
+                self.answer(text);
+            }
+            Told::Error(error) => self.failed(error),
+            Told::Blocked(note) => self.mention(&Notice::line(&note)),
+            Told::Asks(about) => {
+                let lasts = Duration::from_secs(self.view.settings.countdown.into());
+                stage.ask(&about, lasts, now());
+            }
+            Told::NeverMind => stage.answered(false, now()),
+            Told::Plans(at) => stage.preview(at, now()),
+            Told::GivesUp(why) => {
+                stage.cancel_preview(now());
+                if let Some(why) = why {
+                    self.mention(&Notice::line(&why));
+                }
+            }
+            Told::Acts(at) => stage.fly(at, now()),
+            Told::Shows(what) => self.show.draw(*what, only),
+            Told::Looked(shape, area, lasts) => self.show.look(shape, area, lasts, only),
+            Told::Sees(sees) => self.sees(sees),
+            Told::Live(state) => self.follow_live(state),
+            Told::Heard(LiveTranscript { role, text, .. }) => match role {
+                Speaker::User => stage.transcript(&text, now()),
+                Speaker::Agent => stage.say(&text, now()),
+            },
+            Told::Talks(activity) => {
+                if activity.interrupted == Some(true) {
+                    self.ports.sound.hush();
+                }
+            }
+            Told::Voice(samples) => {
+                if self.view.settings.speaks {
+                    self.ports.sound.play(&samples);
+                }
+            }
+            Told::Ended => self.lost_brain().await,
+        }
+    }
+
+    fn takes_over(&mut self, takeover: Takeover) {
+        match takeover {
+            Takeover::Escape => {
+                self.ports.sound.hush();
+                self.show.clear();
+            }
+            Takeover::Interrupt => {
+                self.show.stage.cancel_preview(now());
+                if let Some(open) = &self.open {
+                    open.session.stop(NackScope::UserInput);
+                }
+            }
+            Takeover::StopAll => {
+                self.stop();
+                self.mention(&Notice::line("Stopped"));
+            }
+        }
+    }
+
+    /// What it changes on the screen has changed already.
+    pub(super) fn touched(&mut self, news: show::News) {
+        let touch = match news {
+            show::News::Touch(touch) => touch,
+            show::News::Drawings(event) => {
+                if let Some(open) = &self.open {
+                    open.session.drawings_changed(&event);
+                }
+                return;
+            }
+        };
+        match touch {
+            Touch::Stop => self.stop(),
+            Touch::Yes | Touch::No => {
+                if let Some(open) = &self.open {
+                    open.session.answer(touch == Touch::Yes);
+                }
+            }
+            Touch::Copy(text) => self.ports.mac.copy(&text),
+            Touch::Insert(text) => {
+                if let Some(open) = &self.open {
+                    open.session.insert(text);
+                }
+            }
+            Touch::Pause => self.change(|settings| settings.drawing = false),
+            Touch::Over(_) | Touch::Dismiss(_) | Touch::DismissWindow(_) | Touch::Clear => {}
+        }
+    }
+
+    fn follow_task(&mut self, task: TaskUpdated) {
+        let Some(open) = &self.open else { return };
+        let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        let (title, state) = (task.title.clone(), task.state.clone());
+        let note = task.notes.as_ref().and_then(|notes| notes.last()).cloned();
+        let begins = self.tasks.update(task, open.plan.mode, since_1970.as_secs_f64());
+        if state == "done" {
+            self.show.stage.done(now());
+        }
+        if self.rehearses() {
+            match &*state {
+                "done" => self.view.rehearsal = Some(Rehearsal::Done),
+                "stopped" => {
+                    let why = note.unwrap_or_else(|| "It stopped before the end.".into());
+                    self.view.rehearsal = Some(Rehearsal::Failed(why));
+                }
+                _ => {}
+            }
+        } else if begins {
+            self.remember(&title);
+        }
+        self.save_tasks();
+    }
+
+    fn failed(&mut self, error: ErrorEvent) {
+        if matches!(&*error.code, "insert" | "bad_event") {
+            self.inserted("Insert did not run");
+        }
+        let said = std::mem::take(&mut self.said);
+        if error.speech_fallback == Some(true) && !said.is_empty() {
+            return self.understand_here(said, error);
+        }
+        let notice = Notice::of(&error);
+        if self.rehearses() {
+            self.view.rehearsal = Some(Rehearsal::Failed(notice.full.clone()));
+        }
+        self.notify(&notice);
+    }
+
+    /// Nobody the brain can ask understood it, and macOS may.
+    fn understand_here(&mut self, said: Vec<i16>, error: ErrorEvent) {
+        let Some(thinker) = &self.thinker else { return };
+        let words = self.ports.sound.transcribe(said, &thinker.config.stt_language);
+        let words = async move {
+            let words = words.await.unwrap_or_default().trim().to_owned();
+            then(move |app| match &app.open {
+                Some(open) if !words.is_empty() => {
+                    app.show.stage.transcript(&words, now());
+                    open.session.ask_as_spoken(words);
+                }
+                _ => app.notify(&Notice::of(&error)),
+            })
+        };
+        self.errands.start(Errand::Words, once(words));
+    }
+
+    fn sees(&mut self, sees: Sees) {
+        match sees {
+            Sees::Screen => {}
+            Sees::Hidden(Hold::NoAccess) => self.look_at_permissions(),
+            Sees::Hidden(why) => self.mention(&Notice::line(why.advice())),
+            // It tries again by itself.
+            Sees::Lost { again: true, .. } => {}
+            Sees::Lost { why, .. } => {
+                self.look_at_permissions();
+                if self.blocked().is_none() {
+                    self.notify(&Notice::new("Freefall cannot see the screen", why));
+                }
+            }
+        }
+    }
+
+    /// The next thing they want opens another session.
+    async fn lost_brain(&mut self) {
+        let why = self.leave().await;
+        let why = why.map_or_else(String::new, |why| format!(" {why}"));
+        let notice = Notice::new(
+            "Freefall stopped",
+            format!("Freefall stopped.{why} Ask again to go on."),
+        );
+        self.give_up(&notice);
+        self.broken = Some(Problem {
+            notice,
+            fix: Fix::Again,
+        });
+    }
+
+    pub(super) fn read_aloud(&self, text: &str) {
+        let settings = &self.view.settings;
+        self.ports.sound.read(text, settings.voice.as_deref(), settings.rate);
+    }
+}

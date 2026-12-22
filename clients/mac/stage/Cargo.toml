@@ -1,0 +1,43 @@
+[package]
+name = "freefall-stage"
+description = "What Freefall shows over the screen of a Mac: the companion, its pill, and what the agent draws"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# For tests: scenes in picture files, and windows that nobody sees.
+testing = []
+
+[target.'cfg(target_os = "macos")'.dependencies]
+freefall-lines.workspace = true
+freefall-protocol.workspace = true
+freefall-system.workspace = true
+tokio.workspace = true
+block2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-core-foundation.workspace = true
+objc2-core-graphics.workspace = true
+objc2-foundation.workspace = true
+objc2-quartz-core.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+freefall-stage = { workspace = true, features = ["testing"] }
+freefall-system = { workspace = true, features = ["testing"] }
+libc.workspace = true
+tokio = { workspace = true, features = ["macros"] }
+
+# AppKit makes windows only on the main thread, which the usual harness keeps
+# for itself.
+[[test]]
+name = "mac"
+harness = false
+
+[[test]]
+name = "windows"
+harness = false

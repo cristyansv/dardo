@@ -69,6 +69,10 @@ pub struct Task {
 pub struct Tasks(Arc<Vec<Task>>);
 
 impl Tasks {
+    pub fn new(all: Arc<Vec<Task>>) -> Tasks {
+        Tasks(all)
+    }
+
     pub fn load(file: &Path) -> Tasks {
         let text = fs::read(file).unwrap_or_default();
         let mut tasks = Tasks(Arc::new(serde_json::from_slice(&text).unwrap_or_default()));
@@ -86,6 +90,11 @@ impl Tasks {
 
     pub fn active(&self) -> Option<&Task> {
         self.0.iter().find(|task| task.state == State::Active)
+    }
+
+    /// Only what still goes on stays.
+    pub fn forget(&mut self) {
+        Arc::make_mut(&mut self.0).retain(|task| !task.state.is_over());
     }
 
     /// The brain knows nothing of the ones there are: they are over, and its

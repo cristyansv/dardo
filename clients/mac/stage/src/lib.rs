@@ -1,0 +1,43 @@
+//! What Freefall shows over the screen: the companion with its pill and its
+//! bubble, and what the agent draws. [`Stage`] knows what there is to show,
+//! on the engine's thread; [`Overlay`] paints it, on the main one.
+#![cfg(target_os = "macos")]
+
+mod announcer;
+mod answer;
+mod board;
+mod bubble;
+mod choices;
+mod colour;
+mod curve;
+mod drawing;
+mod fitting;
+mod flight;
+mod following;
+mod geometry;
+mod landing;
+mod layout;
+mod life;
+mod mood;
+mod motion;
+mod overlay;
+mod paint;
+mod placing;
+mod press;
+mod progress;
+mod question;
+mod scene;
+mod shape;
+mod stage;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
+mod theme;
+mod touch;
+
+pub use choices::{Choices, Speed};
+pub use following::{Seen, Watch};
+pub use landing::Landing;
+pub use overlay::Overlay;
+pub use scene::Scene;
+pub use stage::Stage;
+pub use touch::Touch;

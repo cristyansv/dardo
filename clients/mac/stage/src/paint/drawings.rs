@@ -1,0 +1,289 @@
+//! All that the agent draws on a display.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Instant;
+
+use freefall_system::{Display, Point, Rect};
+use objc2::rc::Retained;
+use objc2_quartz_core::CALayer;
+
+use super::canvas::{Canvas, cover};
+use super::drawn::Drawn;
+use super::parts::close;
+use crate::board::Mark;
+use crate::geometry::Size;
+use crate::life::earliest;
+use crate::scene::Scene;
+use crate::shape::Shape;
+
+/// One that is about to go does not take clicks any more.
+const VISIBLE: f64 = 0.3;
+/// How much around the pointer is its own when it is on a line.
+const ON_LINE: Size = Size::new(8.0, 8.0);
+
+pub(crate) struct Drawings {
+    pub layer: Retained<CALayer>,
+    canvas: Canvas,
+    display: Display,
+    marks: Vec<Shown>,
+    close: Option<Close>,
+}
+
+struct Shown {
+    mark: Arc<Mark>,
+    /// Where its card is, if it is an answer.
+    card: Option<Rect>,
+    drawn: Drawn,
+}
+
+/// The button of the drawing with the pointer on it.
+struct Close {
+    number: u64,
+    area: Rect,
+    layer: Retained<CALayer>,
+}
+
+impl Drawings {
+    pub fn new(canvas: Canvas, display: Display) -> Drawings {
+        let layer = canvas.group();
+        cover(&layer, display.area);
+        layer.setGeometryFlipped(true);
+        Drawings {
+            layer,
+            canvas,
+            display,
+            marks: Vec::new(),
+            close: None,
+        }
+    }
+
+    /// Whether anything of it is there now.
+    pub fn are_on(scene: &Scene, display: Display, now: Instant) -> bool {
+        // An answer about nothing is only its card, which has its own window.
+        on(scene, display, now).any(|mark| mark.drawing.shape != Shape::Answer(None))
+    }
+
+    /// `cards`: where the answers are, by their numbers. Returns when it looks
+    /// different the next time by itself.
+    pub fn show(&mut self, scene: &Scene, cards: &HashMap<u64, Rect>, now: Instant) -> Option<Instant> {
+        self.keep(scene, cards, now);
+        let mut next = None;
+        for Shown { mark, drawn, .. } in &self.marks {
+            let life = mark.life.seen_with(self.canvas.look);
+            drawn.show(&mark.drawing.shape, life.drawn(now), life.opacity(now));
+            next = earliest([next, life.changes(now)]);
+        }
+        next
+    }
+
+    /// What was painted before is painted again only when it is another.
+    fn keep(&mut self, scene: &Scene, cards: &HashMap<u64, Rect>, now: Instant) {
+        let mut before = std::mem::take(&mut self.marks);
+        for (n, mark) in on(scene, self.display, now).enumerate() {
+            let card = cards.get(&mark.number).copied();
+            let same = |shown: &Shown| Arc::ptr_eq(&shown.mark, mark) && shown.card == card;
+            let shown = match before.iter().position(same) {
+                Some(place) => before.swap_remove(place),
+                None => {
+                    let drawn = Drawn::new(self.canvas, &mark.drawing, self.display.area, card);
+                    self.layer.addSublayer(&drawn.layer);
+                    Shown {
+                        mark: mark.clone(),
+                        card,
+                        drawn,
+                    }
+                }
+            };
+            // The last one is on top, also when an older one was made again.
+            shown.drawn.layer.setZPosition(n as f64);
+            self.marks.push(shown);
+        }
+        for gone in before {
+            gone.drawn.layer.removeFromSuperlayer();
+        }
+    }
+
+    /// The number of each note, its words and where it is.
+    pub fn notes(&self) -> impl Iterator<Item = (u64, &str, Rect)> + Clone {
+        let is_note = |shown: &&Shown| matches!(shown.mark.drawing.shape, Shape::Note(_));
+        self.marks.iter().filter(is_note).flat_map(|Shown { mark, drawn, .. }| {
+            let areas = drawn.reach.solids();
+            areas.map(|area| (mark.number, mark.drawing.words.as_str(), area))
+        })
+    }
+
+    /// The drawing with the pointer on it has a button that closes it.
+    pub fn hover(&mut self, number: Option<u64>) {
+        let place = |shown: &Shown| Some((shown.mark.number, shown.drawn.reach.close?));
+        let hovered = self
+            .marks
+            .iter()
+            .filter(|shown| Some(shown.mark.number) == number)
+            .find_map(place);
+        if self.close.as_ref().map(|close| (close.number, close.area)) == hovered {
+            return;
+        }
+        if let Some(old) = self.close.take() {
+            old.layer.removeFromSuperlayer();
+        }
+        self.close = hovered.map(|(number, area)| {
+            let layer = close(self.canvas, area);
+            layer.setZPosition(self.marks.len() as f64);
+            self.layer.addSublayer(&layer);
+            Close { number, area, layer }
+        });
+    }
+
+    /// The drawing at a place, by its number, and how much around that place
+    /// is on it too: the top one, but first the one whose button shows.
+    pub fn at(&self, place: Point, now: Instant) -> Option<(u64, Rect)> {
+        let button = self.close.as_ref().map(|close| (close.number, close.area.grown(3.0)));
+        let on = |shown: &Shown| {
+            let reach = &shown.drawn.reach;
+            let area = reach.solid_at(place);
+            let area = area.or_else(|| reach.is_on_line(place).then(|| ON_LINE.around(place)))?;
+            (shown.mark.life.opacity(now) > VISIBLE).then_some((shown.mark.number, area))
+        };
+        button
+            .filter(|(_, area)| area.contains(place))
+            .or_else(|| self.marks.iter().rev().find_map(on))
+    }
+}
+
+fn on(scene: &Scene, display: Display, now: Instant) -> impl Iterator<Item = &Arc<Mark>> {
+    let is_on = move |mark: &&Arc<Mark>| mark.home.id == display.id && !mark.life.is_gone(now);
+    scene.marks.iter().filter(is_on)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::testing::drawn;
+    use crate::theme::Look;
+
+    const CANVAS: Canvas = Canvas {
+        look: Look {
+            is_dark: false,
+            is_strong: false,
+            is_still: false,
+        },
+        scale: 2.0,
+        still_at: None,
+    };
+
+    /// Painted a second after that, and that moment.
+    fn painted(lines: &[&str]) -> (Drawings, Scene, Instant) {
+        let start = Instant::now();
+        let (scene, display) = drawn(lines, start);
+        let now = start + Duration::from_secs(1);
+        let mut drawings = Drawings::new(CANVAS, display);
+        drawings.show(&scene, &HashMap::new(), now);
+        (drawings, scene, now)
+    }
+
+    fn at(x: f64, y: f64) -> Point {
+        Point::new(x, y)
+    }
+
+    fn hit(drawings: &Drawings, x: f64, y: f64, now: Instant) -> Option<u64> {
+        drawings.at(at(x, y), now).map(|(number, _)| number)
+    }
+
+    #[test]
+    fn the_inside_of_a_box_belongs_to_the_app_under_it() {
+        let (mut drawings, scene, now) = painted(&["box 100 100 200 80 \"Save\""]);
+        let number = Some(scene.marks[0].number);
+        assert_eq!(hit(&drawings, 100.0, 140.0, now), number, "its line");
+        assert_eq!(hit(&drawings, 200.0, 140.0, now), None);
+        assert_eq!(hit(&drawings, 320.0, 140.0, now), number, "its words");
+        assert_eq!(hit(&drawings, 309.0, 91.0, now), None, "no button shows there yet");
+        drawings.hover(number);
+        assert_eq!(hit(&drawings, 309.0, 91.0, now), number);
+        drawings.hover(None);
+        assert_eq!(hit(&drawings, 309.0, 91.0, now), None, "it goes with the pointer");
+    }
+
+    #[test]
+    fn what_is_on_top_is_hit_first() {
+        let (mut drawings, scene, now) = painted(&["box 100 100 200 80", "card 60 90 \"In front of it\""]);
+        let [below, card] = [0, 1].map(|n| Some(scene.marks[n].number));
+        assert_eq!(hit(&drawings, 100.0, 120.0, now), card, "a card is solid");
+        assert_eq!(hit(&drawings, 300.0, 160.0, now), below);
+        drawings.hover(below);
+        assert_eq!(hit(&drawings, 300.0, 100.0, now), below, "its button");
+        let late = now + Duration::from_millis(6200);
+        assert_eq!(hit(&drawings, 100.0, 120.0, late), None, "they have nearly gone");
+    }
+
+    #[test]
+    fn what_takes_the_click_is_no_larger_than_what_was_hit() {
+        let (drawings, _, now) = painted(&["box 100 100 200 80 \"Save\""]);
+        let area = |x: f64, y: f64| drawings.at(at(x, y), now).unwrap().1;
+        let words = area(320.0, 140.0);
+        assert_eq!(words, area(322.0, 141.0), "all of its words");
+        assert!(words.contains(at(320.0, 140.0)) && !words.contains(at(200.0, 140.0)));
+        let line = area(100.0, 140.0);
+        assert_eq!(
+            (line.center(), line.w, line.h),
+            (at(100.0, 140.0), 8.0, 8.0),
+            "around the pointer"
+        );
+    }
+
+    #[test]
+    fn its_button_moves_with_the_drawing() {
+        let (mut drawings, mut scene, now) = painted(&["box 100 100 200 80"]);
+        let number = Some(scene.marks[0].number);
+        drawings.hover(number);
+        let mut moved = (*scene.marks[0]).clone();
+        moved.drawing.shape = moved.drawing.shape.moved(50.0, 0.0);
+        scene.marks = [Arc::new(moved)].into();
+        drawings.show(&scene, &HashMap::new(), now);
+        drawings.hover(number);
+        assert_eq!(drawings.close.as_ref().unwrap().area.center(), at(350.0, 100.0));
+    }
+
+    #[test]
+    fn it_paints_only_what_is_on_its_display() {
+        let start = Instant::now();
+        let (scene, display) = drawn(&["box 100 100 200 80"], start);
+        let other = Display { id: 99, ..display };
+        assert!(Drawings::are_on(&scene, display, start));
+        assert!(!Drawings::are_on(&scene, other, start));
+        assert!(
+            !Drawings::are_on(&scene, display, start + Duration::from_secs(10)),
+            "gone by then"
+        );
+        let mut drawings = Drawings::new(CANVAS, other);
+        assert_eq!(drawings.show(&scene, &HashMap::new(), start), None);
+    }
+
+    #[test]
+    fn it_tells_when_it_changes_next() {
+        let start = Instant::now();
+        let (scene, display) = drawn(&["box 100 100 200 80"], start);
+        let mut drawings = Drawings::new(CANVAS, display);
+        let mut next = |ms: u64| {
+            let next = drawings.show(&scene, &HashMap::new(), start + Duration::from_millis(ms));
+            next.map(|next| (next - start).as_millis())
+        };
+        assert_eq!(next(100), Some(100), "it is being drawn");
+        assert_eq!(next(1000), Some(6450), "then it stands still until it fades");
+        assert_eq!(next(6500), Some(6500));
+        assert_eq!(next(8000), None);
+    }
+
+    #[test]
+    fn an_answer_about_nothing_is_only_its_card() {
+        let start = Instant::now();
+        let is_on = |line: &str| {
+            let (scene, display) = drawn(&[line], start);
+            Drawings::are_on(&scene, display, start)
+        };
+        assert!(!is_on("answer \"It is done.\""));
+        assert!(is_on("answer 100 100 \"It is this one.\""), "a line goes there");
+    }
+}

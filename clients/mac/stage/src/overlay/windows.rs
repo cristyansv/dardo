@@ -1,0 +1,255 @@
+//! All that is over the screen now, window by window.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::Instant;
+
+use freefall_system::{Display, OwnWindows, Point, Rect};
+use objc2::MainThreadMarker;
+
+use super::answers::Answers;
+use super::catcher::{Catcher, Clicked};
+use super::companion::OnCompanion;
+use super::cover::Cover;
+use super::panel::{Level, Setting, Window};
+use super::voice_over::{self, announce};
+use crate::announcer::Announcer;
+use crate::geometry::display_of;
+use crate::life::earliest;
+use crate::motion::{Body, Motion};
+use crate::paint::{Drawings, Rings};
+use crate::press::Target;
+use crate::scene::Scene;
+use crate::theme::Look;
+use crate::touch::Touch;
+
+pub(super) struct Windows {
+    setting: Setting,
+    motion: Motion,
+    companion: Option<OnCompanion>,
+    rings: Vec<Sheet<Rings>>,
+    drawings: Vec<Sheet<Drawings>>,
+    answers: Answers,
+    catcher: Catcher,
+    announcer: Announcer,
+    /// The question that the pointer is over, by when it came up.
+    over: Option<Instant>,
+    hears: Hears,
+    /// What the rest of the app knows of these windows.
+    known: Known,
+}
+
+/// Who hears what the user does.
+#[derive(Clone)]
+pub(super) struct Hears {
+    pub touch: Rc<dyn Fn(Touch)>,
+    /// With VoiceOver.
+    pub press: voice_over::Press,
+    pub click: Clicked,
+}
+
+#[derive(Default, PartialEq)]
+struct Known {
+    drawings: Vec<u32>,
+    takes_clicks: Vec<Rect>,
+}
+
+struct Sheet<Painter> {
+    cover: Cover,
+    painter: Painter,
+}
+
+impl Windows {
+    /// None is there before the first [`renew`](Windows::renew).
+    pub fn new(marker: MainThreadMarker, own: OwnWindows, is_unseen: bool, hears: Hears) -> Windows {
+        Windows {
+            setting: Setting {
+                marker,
+                own,
+                look: Look::default(),
+                displays: Rc::default(),
+                is_unseen,
+            },
+            motion: Motion::default(),
+            companion: None,
+            rings: Vec::new(),
+            drawings: Vec::new(),
+            answers: Answers::default(),
+            catcher: Catcher::new(hears.click.clone()),
+            announcer: Announcer::default(),
+            over: None,
+            hears,
+            known: Known::default(),
+        }
+    }
+
+    /// All of them are made again when the Mac looks different. `displays`:
+    /// the main one first.
+    pub fn renew(&mut self, look: Look, displays: Vec<Display>) {
+        if self.setting.look == look && *self.setting.displays == *displays {
+            return;
+        }
+        self.setting.look = look;
+        self.setting.displays = displays.into();
+        self.companion = None;
+        self.rings.clear();
+        self.drawings.clear();
+        self.answers.clear();
+        self.catcher.lie(&self.setting, None);
+    }
+
+    /// Returns when it looks different the next time by itself.
+    pub fn show(&mut self, scene: &Scene, pointer: Point, now: Instant) -> Option<Instant> {
+        let body = self.motion.step(scene, pointer, self.setting.look.is_still, now);
+        let companion = self.show_companion(scene, &body, now);
+        let answers = self.answers.show(scene, &self.setting, &self.hears.touch, now);
+        let rings = self.show_rings(scene, now);
+        let drawings = self.show_drawings(scene, now);
+        if let Some(new) = self.announcer.read(scene, now) {
+            announce(self.setting.marker, &new);
+        }
+        earliest([body.changes, companion, answers, rings, drawings])
+    }
+
+    fn show_companion(&mut self, scene: &Scene, body: &Body, now: Instant) -> Option<Instant> {
+        // A click is seen where it lands, also when the companion is not.
+        let is_there = scene.shows_companion() || body.ripple.is_some();
+        let display = display_of(body.pose.tip, &self.setting.displays).filter(|_| is_there);
+        if self.companion.as_ref().map(|shown| shown.cover.display) != display {
+            self.companion = display.map(|display| OnCompanion::new(&self.setting, display));
+        }
+        let shown = self.companion.as_mut()?;
+        shown.show(scene, body, &self.setting, &self.hears.press, now)
+    }
+
+    fn show_rings(&mut self, scene: &Scene, now: Instant) -> Option<Instant> {
+        let make = |display| {
+            let painter = Rings::new(self.setting.canvas(display), display);
+            let cover = Cover::new(&self.setting, Level::Drawings, display, &painter.layer);
+            Sheet { cover, painter }
+        };
+        let is_on = |display| Rings::are_on(scene, display, now);
+        keep(&mut self.rings, &self.setting.displays, is_on, make);
+        let mut next = None;
+        for Sheet { cover, painter } in &mut self.rings {
+            next = earliest([next, painter.show(scene, now)]);
+            // They are for the user: the model knows where it looks.
+            cover.window.let_see(scene.choices.companion_seen);
+            cover.window.show();
+        }
+        next
+    }
+
+    fn show_drawings(&mut self, scene: &Scene, now: Instant) -> Option<Instant> {
+        let make = |display| {
+            let painter = Drawings::new(self.setting.canvas(display), display);
+            let cover = Cover::new(&self.setting, Level::Drawings, display, &painter.layer);
+            Sheet { cover, painter }
+        };
+        let is_on = |display| Drawings::are_on(scene, display, now);
+        keep(&mut self.drawings, &self.setting.displays, is_on, make);
+        let cards: HashMap<u64, Rect> = self.answers.areas().collect();
+        let mut next = None;
+        for Sheet { cover, painter } in &mut self.drawings {
+            next = earliest([next, painter.show(scene, &cards, now)]);
+            cover.tell_notes(painter.notes(), &self.setting);
+            cover.window.let_see(scene.choices.drawings_seen);
+            cover.window.show();
+        }
+        next
+    }
+
+    /// `pointer`: where the user has it. `None`: Freefall took it there, and
+    /// its clicks are for the apps.
+    pub fn hover(&mut self, scene: &Scene, pointer: Option<Point>, now: Instant) {
+        let on = pointer.and_then(|place| self.at(place, now));
+        let drawing = match on {
+            Some((Target::Drawing(number), _)) => Some(number),
+            _ => None,
+        };
+        for sheet in &mut self.drawings {
+            sheet.painter.hover(drawing);
+        }
+        self.catcher.lie(&self.setting, on.map(|(_, area)| area));
+        let question = scene.question.as_ref();
+        let over = question.filter(|_| matches!(on, Some((Target::Pill(_), _))));
+        let over = over.map(|question| question.since);
+        if self.over != over {
+            self.over = over;
+            (self.hears.touch)(Touch::Over(over.is_some()));
+        }
+        self.tell_own(scene);
+    }
+
+    /// What there is to press at a place, and how much around it is on that
+    /// too.
+    pub fn at(&self, place: Point, now: Instant) -> Option<(Target, Rect)> {
+        let pill = self.companion.as_ref().and_then(|shown| shown.at(place));
+        // An answer lies over the drawings, and takes its clicks itself.
+        if pill.is_some() || self.answers.areas().any(|(_, area)| area.contains(place)) {
+            return pill;
+        }
+        let drawing = self.drawings.iter().find_map(|sheet| sheet.painter.at(place, now));
+        drawing.map(|(number, area)| (Target::Drawing(number), area))
+    }
+
+    fn tell_own(&mut self, scene: &Scene) {
+        let answers = self.answers.windows();
+        let covers = self.drawings.iter().map(|sheet| &sheet.cover.window);
+        let known = Known {
+            drawings: if scene.choices.drawings_seen {
+                covers.chain(answers.clone()).map(Window::number).collect()
+            } else {
+                Vec::new()
+            },
+            takes_clicks: answers.map(Window::area).chain(self.catcher.area()).collect(),
+        };
+        if known != self.known {
+            self.setting.own.draw_on(known.drawings.iter().copied());
+            self.setting.own.take_clicks("stage", known.takes_clicks.clone());
+            self.known = known;
+        }
+    }
+
+    /// Whether it matters where the pointer goes.
+    pub fn follows_pointer(&self, scene: &Scene, now: Instant) -> bool {
+        let companion = self.companion.as_ref();
+        scene.shows_companion() && scene.follows_pointer(scene.moods.at(now).mood)
+            || companion.is_some_and(OnCompanion::has_pill)
+            || !self.drawings.is_empty()
+    }
+
+    /// Where most of it moves. `None`: there is no display at all.
+    pub fn display(&self) -> Option<Display> {
+        let companion = self.companion.as_ref().map(|shown| shown.cover.display);
+        companion
+            .or_else(|| self.drawings.first().map(|sheet| sheet.cover.display))
+            .or_else(|| self.setting.displays.first().copied())
+    }
+
+    /// The main display.
+    pub fn main(&self) -> Rect {
+        self.setting.main()
+    }
+}
+
+impl Drop for Windows {
+    fn drop(&mut self) {
+        self.setting.own.take_clicks("stage", Vec::new());
+    }
+}
+
+/// One for each display where there is something to paint.
+fn keep<Painter>(
+    sheets: &mut Vec<Sheet<Painter>>,
+    displays: &[Display],
+    is_on: impl Fn(Display) -> bool,
+    make: impl Fn(Display) -> Sheet<Painter>,
+) {
+    sheets.retain(|sheet| is_on(sheet.cover.display));
+    for display in displays {
+        if is_on(*display) && !sheets.iter().any(|sheet| sheet.cover.display == *display) {
+            sheets.push(make(*display));
+        }
+    }
+}

@@ -1,0 +1,414 @@
+//! What happens becomes what there is to show.
+
+mod drawings;
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use freefall_protocol::Label;
+use freefall_protocol::brain::DrawEvent;
+use freefall_system::Point;
+use tokio::sync::watch;
+
+use crate::board::Board;
+use crate::bubble::Bubble;
+use crate::choices::Choices;
+use crate::mood::Moods;
+use crate::question::Question;
+use crate::scene::{Does, Scene, Trip};
+use crate::touch::Touch;
+
+/// Everything Freefall shows over the screen. Whoever runs the app tells it
+/// what happens; an [`Overlay`](crate::Overlay) paints what follows.
+pub struct Stage {
+    scene: watch::Sender<Scene>,
+    board: Board,
+    label: Label,
+    microphone: bool,
+    /// The user turned drawing off.
+    paused: bool,
+    rings: u64,
+}
+
+impl Stage {
+    pub fn new(choices: Choices, now: Instant) -> (Stage, watch::Receiver<Scene>) {
+        let (scene, seen) = watch::channel(Scene {
+            choices,
+            moods: Moods::new(now),
+            question: None,
+            bubble: None,
+            trip: None,
+            voice: 0.0,
+            rings: Arc::default(),
+            marks: Arc::default(),
+        });
+        let stage = Stage {
+            scene,
+            board: Board::default(),
+            label: Label::Listening,
+            microphone: false,
+            paused: false,
+            rings: 0,
+        };
+        (stage, seen)
+    }
+
+    pub fn choose(&mut self, choices: Choices) {
+        self.change(|scene| scene.choices = choices);
+    }
+
+    /// What the agent does, as the brain says.
+    pub fn label(&mut self, label: Label, now: Instant) {
+        self.label = label;
+        let microphone = self.microphone;
+        self.change(|scene| scene.moods.label(label, microphone, now));
+    }
+
+    /// It opens when the user begins to speak, or goes live.
+    pub fn microphone(&mut self, open: bool, now: Instant) {
+        if self.microphone != open {
+            self.microphone = open;
+            let label = if open { Label::Listening } else { self.label };
+            self.change(|scene| scene.moods.label(label, open, now));
+        }
+    }
+
+    /// How loud the user speaks, from 0 to 1.
+    pub fn level(&mut self, level: f64) {
+        let level = level.clamp(0.0, 1.0);
+        self.scene.send_if_modified(|scene| {
+            let is_heard = (level - scene.voice).abs() > 0.01;
+            if is_heard {
+                scene.voice = level;
+            }
+            is_heard
+        });
+    }
+
+    /// In a few words: they are on the pill for a while.
+    pub fn error(&mut self, words: &str, now: Instant) {
+        self.change(|scene| scene.moods.error(words, now));
+    }
+
+    /// A task has ended well.
+    pub fn done(&mut self, now: Instant) {
+        self.change(|scene| scene.moods.done(now));
+    }
+
+    pub fn say(&mut self, text: &str, now: Instant) {
+        self.speak(text, false, now);
+    }
+
+    /// The user's words, as they are heard.
+    pub fn transcript(&mut self, text: &str, now: Instant) {
+        self.speak(text, true, now);
+    }
+
+    fn speak(&mut self, text: &str, is_heard: bool, now: Instant) {
+        let text = text.trim().to_owned();
+        let bubble = (!text.is_empty()).then_some(Bubble {
+            text,
+            is_heard,
+            since: now,
+        });
+        self.change(|scene| scene.bubble = bubble);
+    }
+
+    /// May the agent do that? It waits so long for an answer:
+    /// [`Stage::question_left`] says how long still.
+    pub fn ask(&mut self, about: &str, lasts: Duration, now: Instant) {
+        let question = Question::new(about, lasts, now);
+        self.change(|scene| scene.question = Some(question));
+    }
+
+    /// `None`: there is no question, or its countdown stands still because
+    /// the pointer is over it. It changes with [`Touch::Over`].
+    pub fn question_left(&self, now: Instant) -> Option<Duration> {
+        let scene = self.scene.borrow();
+        let question = scene.question.as_ref().filter(|question| !question.is_held())?;
+        Some(question.left(now))
+    }
+
+    /// By the user, or by nobody in time, which is a no. So it is when nobody
+    /// needs the answer any more.
+    pub fn answered(&mut self, yes: bool, now: Instant) {
+        if self.scene.borrow().question.is_none() {
+            return;
+        }
+        if !yes {
+            self.cancel_preview(now);
+        }
+        // The brain says it too, a moment later.
+        self.label = if yes { Label::Working } else { Label::Listening };
+        let (label, microphone) = (self.label, self.microphone);
+        self.change(|scene| {
+            scene.question = None;
+            scene.moods.label(label, microphone, now);
+        });
+    }
+
+    /// The agent acts there.
+    pub fn fly(&mut self, to: Point, now: Instant) {
+        self.go(Some(to), Does::Act, Duration::ZERO, now);
+    }
+
+    /// It would act there, and it is being checked whether it may.
+    pub fn preview(&mut self, to: Point, now: Instant) {
+        self.go(Some(to), Does::Wait, Duration::ZERO, now);
+    }
+
+    /// It does not.
+    pub fn cancel_preview(&mut self, now: Instant) {
+        let is_preview = |trip: &Trip| trip.does == Does::Wait && trip.to.is_some();
+        if self.scene.borrow().trip.as_ref().is_some_and(is_preview) {
+            self.go(None, Does::Wait, Duration::ZERO, now);
+        }
+    }
+
+    fn go(&mut self, to: Option<Point>, does: Does, stays: Duration, now: Instant) {
+        let trip = Trip {
+            since: now,
+            to,
+            does,
+            stays,
+        };
+        self.change(|scene| scene.trip = Some(trip));
+    }
+
+    /// What the user did there. The rest of it, such as stopping the agent, is
+    /// up to who runs the app.
+    pub fn touched(&mut self, touch: &Touch, now: Instant) -> Option<DrawEvent> {
+        self.board.forget_gone(now);
+        let event = match touch {
+            Touch::Dismiss(number) => self.board.dismiss(*number),
+            Touch::DismissWindow(number) => self.board.dismiss_window_of(*number),
+            Touch::Clear => return self.clear(now),
+            Touch::Pause => return self.pause(true, now),
+            Touch::Yes | Touch::No => {
+                self.answered(*touch == Touch::Yes, now);
+                None
+            }
+            Touch::Over(over) => {
+                self.change(|scene| {
+                    if let Some(question) = &mut scene.question {
+                        question.point(*over, now);
+                    }
+                });
+                None
+            }
+            Touch::Stop | Touch::Copy(_) | Touch::Insert(_) => None,
+        };
+        self.show_board();
+        event
+    }
+
+    /// Wakes the painter only for what looks different.
+    fn change(&self, change: impl FnOnce(&mut Scene)) {
+        self.scene.send_if_modified(|scene| {
+            let before = scene.clone();
+            change(scene);
+            *scene != before
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use freefall_system::testing::FakeDesk;
+    use freefall_system::{Handle, Mapping, Rect};
+
+    use super::*;
+    use crate::landing::Landing;
+    use crate::mood::Mood;
+    use crate::testing::line;
+
+    const WINDOW: Rect = Rect::new(100.0, 50.0, 500.0, 250.0);
+    pub const PICTURE: Mapping = Mapping {
+        width: 1000,
+        height: 500,
+        display: 1,
+        area: WINDOW,
+    };
+    const HERE: Point = Point::new(400.0, 300.0);
+
+    pub struct World {
+        pub stage: Stage,
+        scene: watch::Receiver<Scene>,
+        pub desk: FakeDesk,
+        pub start: Instant,
+    }
+
+    impl World {
+        pub fn new() -> World {
+            let start = Instant::now();
+            let (stage, scene) = Stage::new(Choices::default(), start);
+            let desk = FakeDesk::new();
+            desk.open_window(9, 50, WINDOW);
+            World {
+                stage,
+                scene,
+                desk,
+                start,
+            }
+        }
+
+        pub fn at(&self, ms: u64) -> Instant {
+            self.start + Duration::from_millis(ms)
+        }
+
+        pub fn draw_at(&mut self, text: &str, ms: u64) -> Result<(), &'static str> {
+            let landing = Landing::find(&self.desk, &line(text), Some(PICTURE), None, None, |_: &Handle| {
+                Vec::new()
+            });
+            self.stage.draw(landing, self.at(ms))
+        }
+
+        pub fn draw(&mut self, text: &str) -> Result<(), &'static str> {
+            self.draw_at(text, 0)
+        }
+
+        pub fn scene(&self) -> Scene {
+            self.scene.borrow().clone()
+        }
+
+        /// What the drawings say, or their names.
+        pub fn drawn(&self) -> Vec<String> {
+            let marks = self.scene().marks;
+            let say = |mark: &Arc<crate::board::Mark>| match &mark.drawing.name {
+                Some(name) => format!("@{name}"),
+                None => mark.drawing.words.clone(),
+            };
+            marks.iter().map(say).collect()
+        }
+
+        pub fn mood(&self, ms: u64) -> Mood {
+            self.scene().moods.at(self.at(ms)).mood
+        }
+    }
+
+    #[test]
+    fn it_flies_to_where_the_agent_acts() {
+        let mut world = World::new();
+        world.stage.preview(HERE, world.start);
+        let trip = world.scene().trip.unwrap();
+        assert_eq!((trip.to, trip.does), (Some(HERE), Does::Wait), "no click yet");
+        world.stage.fly(HERE, world.at(100));
+        let trip = world.scene().trip.unwrap();
+        assert_eq!((trip.to, trip.does, trip.since), (Some(HERE), Does::Act, world.at(100)));
+        assert_eq!(trip.stays, Duration::ZERO);
+        world.stage.cancel_preview(world.at(200));
+        assert_eq!(
+            world.scene().trip.unwrap().to,
+            Some(HERE),
+            "it acted: there is nothing to take back"
+        );
+    }
+
+    #[test]
+    fn a_line_that_does_not_run_takes_it_back() {
+        let ways: [fn(&mut World); 2] = [
+            |world| world.stage.cancel_preview(world.at(10)),
+            |world| world.stage.answered(false, world.at(10)),
+        ];
+        for end in ways {
+            let mut world = World::new();
+            world.stage.preview(HERE, world.start);
+            world.stage.ask("Press Send", Duration::from_secs(3), world.start);
+            end(&mut world);
+            assert_eq!(world.scene().trip.and_then(|trip| trip.to), None);
+        }
+        let mut world = World::new();
+        world.stage.cancel_preview(world.start);
+        assert_eq!(world.scene().trip, None, "nothing to take back");
+    }
+
+    #[test]
+    fn a_question_waits_for_an_answer() {
+        let mut world = World::new();
+        assert_eq!(world.stage.question_left(world.start), None);
+        world.stage.label(Label::Asking, world.start);
+        world.stage.ask("Press Send", Duration::from_secs(3), world.start);
+        assert_eq!(world.stage.question_left(world.at(1000)), Some(Duration::from_secs(2)));
+        world.stage.touched(&Touch::Over(true), world.at(1000));
+        assert_eq!(
+            world.stage.question_left(world.at(1000)),
+            None,
+            "it waits for the user now"
+        );
+        world.stage.touched(&Touch::Over(false), world.at(5000));
+        assert_eq!(world.stage.question_left(world.at(5000)), Some(Duration::from_secs(2)));
+        world.stage.error("No connection", world.at(5000));
+        assert!(world.scene().question.is_some(), "what else happens does not answer it");
+        world.stage.touched(&Touch::Yes, world.at(5500));
+        assert!(world.scene().question.is_none());
+        assert_eq!(world.mood(5500), Mood::Working, "at once, before the brain says so");
+        world.stage.answered(false, world.at(6000));
+        assert_eq!(world.mood(6000), Mood::Working, "an answer to nothing changes nothing");
+    }
+
+    #[test]
+    fn a_no_ends_the_waiting() {
+        for no in [Some(Touch::No), None] {
+            let mut world = World::new();
+            world.stage.label(Label::Asking, world.start);
+            world.stage.ask("Press Send", Duration::from_secs(3), world.start);
+            match no {
+                Some(no) => assert_eq!(world.stage.touched(&no, world.at(100)), None),
+                None => world.stage.answered(false, world.at(3000)),
+            }
+            assert_eq!((world.scene().question, world.mood(3000)), (None, Mood::Idle));
+        }
+    }
+
+    #[test]
+    fn listening_shows_only_with_the_microphone_open() {
+        let mut world = World::new();
+        world.stage.label(Label::Listening, world.start);
+        assert_eq!(world.mood(0), Mood::Idle, "the brain rests, and nobody hears");
+        world.stage.label(Label::Working, world.start);
+        world.stage.microphone(true, world.start);
+        assert_eq!(world.mood(0), Mood::Listening, "the user speaks now");
+        world.stage.label(Label::Listening, world.start);
+        assert_eq!(world.mood(0), Mood::Listening);
+        world.stage.microphone(false, world.start);
+        assert_eq!(world.mood(0), Mood::Idle);
+        world.stage.label(Label::Thinking, world.start);
+        world.stage.microphone(true, world.start);
+        world.stage.microphone(false, world.start);
+        assert_eq!(world.mood(0), Mood::Thinking, "back to what the agent does");
+    }
+
+    #[test]
+    fn a_bubble_holds_the_last_words() {
+        let mut world = World::new();
+        world.stage.transcript("open the", world.start);
+        assert!(world.scene().bubble.unwrap().is_heard);
+        world.stage.say("Opening it", world.at(10));
+        let bubble = world.scene().bubble.unwrap();
+        assert_eq!(
+            (&*bubble.text, bubble.is_heard, bubble.since),
+            ("Opening it", false, world.at(10))
+        );
+        world.stage.say("  ", world.at(20));
+        assert_eq!(world.scene().bubble, None, "nothing said");
+    }
+
+    #[test]
+    fn nobody_is_woken_for_nothing() {
+        let mut world = World::new();
+        world.scene.mark_unchanged();
+        world.stage.choose(Choices::default());
+        world.stage.level(0.0);
+        world.stage.level(0.004);
+        world.stage.label(Label::Listening, world.start);
+        world.stage.microphone(false, world.start);
+        world.stage.cancel_preview(world.start);
+        world.stage.answered(false, world.start);
+        assert!(!world.scene.has_changed().unwrap());
+        world.stage.level(0.4);
+        assert!(world.scene.has_changed().unwrap());
+        assert_eq!(world.scene().voice, 0.4);
+        world.stage.level(7.0);
+        assert_eq!(world.scene().voice, 1.0);
+    }
+}

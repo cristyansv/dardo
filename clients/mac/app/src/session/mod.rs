@@ -39,7 +39,9 @@ use tokio::time::sleep;
 pub use self::plan::Plan;
 use self::report::{Known, Work};
 use self::screen::Screen;
-pub use self::told::{Sees, Told};
+#[cfg(test)]
+pub use self::told::On;
+pub use self::told::{Sees, Showing, Told};
 use self::wire::Wire;
 use self::worker::Worker;
 
