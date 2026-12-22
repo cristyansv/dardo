@@ -15,6 +15,11 @@ use crate::story::How;
 const INSTEAD: &str = "The user was asked about your last command and said something else: read it there. If it asks \
                        something, answer it with say. If it changes the task, do that now. Only then write that command \
                        again, if it still fits: it waits for their yes.";
+/// What it is told when a text that it sent stays in its field. A page that
+/// takes its time looks the same as one that did nothing.
+const NOT_SENT: &str = "still_there: the text is still in its field, so do not say that it was sent. Look first: a page \
+                        may be busy with it, then wait and look again. Or Return begins a new line there, and a button \
+                        sends it";
 /// Refusals in a row that the model may work around before the run stops.
 const MAX_RECOVERIES: u32 = 2;
 
@@ -30,6 +35,8 @@ pub(super) enum Miss {
     Answered(String),
     /// The screen it was written for is gone.
     Outdated(String),
+    /// It went out, and what it was to send is still in its field.
+    NotSent,
     /// It went out and failed, or could not go out.
     Failed(String),
 }
@@ -97,6 +104,10 @@ impl Runner {
             }
             Miss::Outdated(why) => {
                 self.failed(cmd, &why);
+                self.end_turn();
+            }
+            Miss::NotSent => {
+                self.failed(cmd, NOT_SENT);
                 self.end_turn();
             }
             Miss::Failed(why) => {

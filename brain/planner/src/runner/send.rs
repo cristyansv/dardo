@@ -14,7 +14,7 @@ use tokio::time::sleep;
 
 use super::{Miss, Parts, Runner, Step};
 use crate::forecast::{Planned, takes_no_text, types_a_text};
-use crate::hands::{GONE, Hands, Line, LineId, Ran};
+use crate::hands::{GONE, Hands, Line, LineId, Ran, STILL_THERE};
 use crate::reaction::Before;
 use crate::refusal::{self, Refusal, lets_go};
 use crate::sight;
@@ -116,6 +116,7 @@ impl Runner {
                 frame,
                 picture,
                 ax_only: verdict.fast,
+                sends: verdict.sends,
             };
             match hands.run(line).await {
                 Ok(ran) => {
@@ -137,6 +138,10 @@ impl Runner {
                     verdict = gate.finalize(cmd, again).await;
                 }
                 Err(why) if why.starts_with(GONE) => return Err(undone(Miss::Outdated(why))),
+                Err(why) if why.starts_with(STILL_THERE) => {
+                    gate.is_still_there();
+                    return Err(Miss::NotSent);
+                }
                 Err(why) => return Err(Miss::Failed(why)),
             }
         }

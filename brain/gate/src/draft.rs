@@ -20,7 +20,7 @@ use crate::words::sends;
 
 #[derive(Debug, Default)]
 pub(crate) struct Draft {
-    waits: bool,
+    pub(crate) waits: bool,
     /// Where they dictated a text that stays.
     dictated: Option<Field>,
 }
@@ -62,6 +62,12 @@ impl Draft {
             _ if cmd.presses_return() => *dictated == Field::of(on),
             _ => on.is_some_and(|button| button.app == dictated.app),
         }
+    }
+
+    /// Whether a line that sends is there for what is written. A button that is
+    /// called so can send something else.
+    pub(crate) fn goes(&self, cmd: &Command, held: &Held) -> bool {
+        (self.waits || cmd.presses_return()) && !breaks_a_line(cmd, held)
     }
 
     /// Follow a line that runs. `said_yes`: the user let it, or asked for it.

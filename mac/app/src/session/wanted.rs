@@ -176,6 +176,7 @@ mod tests {
             ax_only: None,
             image: None,
             reach: None,
+            sends: None,
         }
     }
 

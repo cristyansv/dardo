@@ -250,6 +250,10 @@ pub struct WireCommand {
     /// line says about as much in pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reach: Option<String>,
+    /// It is there to send what is written. While that is in its field, it has
+    /// failed (`still_there`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sends: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

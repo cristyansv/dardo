@@ -90,6 +90,8 @@ pub struct FakeHands {
     pub asked_keys: Cell<usize>,
     /// What it was asked, in order: `run click 1 1`, `withdraw click 1 1`.
     pub calls: RefCell<Vec<String>>,
+    /// The lines that had to empty their field.
+    pub sent: RefCell<Vec<String>>,
     begun: RefCell<Vec<String>>,
     ring: Rc<FrameRing>,
     clock: SessionClock,
@@ -132,6 +134,7 @@ impl Hands for FakeHands {
 
     fn run<'a>(&'a self, line: Line<'a>) -> LocalBoxFuture<'a, Result<Ran, String>> {
         self.called(if line.ax_only { "try" } else { "run" }, &line.cmd.to_string());
+        self.sent.borrow_mut().extend(line.sends.then(|| line.cmd.to_string()));
         let fails = self.fails.borrow_mut().pop_front().flatten();
         Box::pin(async move {
             sleep(LINE_TAKES).await;
@@ -221,6 +224,7 @@ impl World {
                 keys: RefCell::default(),
                 asked_keys: Cell::default(),
                 calls: RefCell::default(),
+                sent: RefCell::default(),
                 begun: RefCell::default(),
                 ring: ring.clone(),
                 clock,

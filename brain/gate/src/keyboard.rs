@@ -63,6 +63,16 @@ impl Keyboard {
         self.draft.borrow().stays(cmd, on, held, text)
     }
 
+    /// Whether `cmd`, which sends, is there to send what is written.
+    pub(crate) fn sends_draft(&self, cmd: &Command, held: &Held) -> bool {
+        self.draft.borrow().goes(cmd, held)
+    }
+
+    /// The line that was to send what is written did not.
+    pub(crate) fn keep_draft(&self) {
+        self.draft.borrow_mut().waits = true;
+    }
+
     /// The line runs: what it types, into what, whether the user said yes to it
     /// and what becomes of a text. After `press`.
     pub(crate) fn follow_typed(&self, cmd: &Command, on: Option<&Element>, held: &Held, said_yes: bool, text: &Text) {

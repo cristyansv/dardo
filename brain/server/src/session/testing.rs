@@ -13,7 +13,7 @@ use freefall_kernel::testing::{ScriptedDecider, ScriptedModel, ScriptedRecognize
 use freefall_kernel::{Config, Conversation, Job, Model, Recognizer, Tokens};
 use freefall_live::Finder;
 use freefall_picture::Picture;
-use freefall_planner::{AppNotes, Ids, Journal};
+use freefall_planner::{AppNotes, Ids, Journal, STILL_THERE};
 use freefall_protocol::media::decode;
 use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
@@ -188,6 +188,8 @@ pub struct App {
     heard: RefCell<Vec<(String, Value)>>,
     /// How the next lines end; they work once these are used up.
     pub fails: RefCell<VecDeque<&'static str>>,
+    /// What a line was to send stays in its field.
+    pub stays_unsent: Cell<bool>,
     /// How long a line takes, and then the screen to show what it did.
     pub takes: Cell<Duration>,
     pub draws_in: Cell<Duration>,
@@ -214,7 +216,8 @@ impl App {
             let (kind, data) = event(message);
             self.heard.borrow_mut().push((kind.clone(), data.clone()));
             if kind == "computer.commands" {
-                let error = self.fails.borrow_mut().pop_front();
+                let stays = self.stays_unsent.get() && data["cmds"][0]["sends"] == true;
+                let error = self.fails.borrow_mut().pop_front().or(stays.then_some(STILL_THERE));
                 sleep(self.takes.get()).await;
                 let result =
                     json!({"cmd_id": data["cmds"][0]["cmd_id"], "ok": error.is_none(), "at": 1.0, "error": error});
@@ -361,6 +364,7 @@ impl World {
             place: place.clone(),
             heard: RefCell::default(),
             fails: RefCell::default(),
+            stays_unsent: Cell::default(),
             takes: Cell::new(Duration::from_millis(5)),
             draws_in: Cell::default(),
             there: RefCell::default(),

@@ -1054,6 +1054,92 @@ async fn only_the_text_that_they_dictated_stays() {
     assert_eq!(became, ["runs", "told"]);
 }
 
+/// Which of the lines is there to send what is written.
+async fn sending(desk: &Desk, asked_for: AskedFor, lines: &[(&str, Option<&Arc<Element>>)]) -> Vec<bool> {
+    desk.user.asked_for.replace(asked_for);
+    let (gate, mut all) = (desk.gate(), vec![]);
+    for (text, target) in lines {
+        let landing = Landing {
+            targets: target.iter().map(|&target| target.clone()).collect(),
+            ..Landing::default()
+        };
+        let cmd = line(text);
+        let assessed = gate.assess(&cmd, None, "", &landing, true).await;
+        all.push(gate.finalize(&cmd, assessed).await.sends);
+    }
+    all
+}
+
+#[tokio::test]
+async fn it_is_known_which_line_has_to_empty_its_field() {
+    let field = |app: &str, role, name| {
+        Arc::new(Element {
+            app: app.into(),
+            ..element(role, name)
+        })
+    };
+    let message = field("com.apple.MobileSMS", "AXTextArea", "Message");
+    let search = field("com.apple.Safari", "AXSearchField", "Search");
+    let note = field("com.apple.Notes", "AXTextArea", "Note");
+    let terminal = field("com.mitchellh.ghostty", "AXTextArea", "");
+    let (send, delete) = (button("Send"), button("Delete"));
+    let says = AskedFor::in_words;
+    let tell_ana = || says("dile a Ana que llego tarde");
+    for (asked, on, then, there, sends) in [
+        (tell_ana(), &message, "press return", &message, true),
+        (tell_ana(), &message, "press cmd+return", &message, true),
+        (tell_ana(), &message, "type \"!\\n\"", &message, true),
+        (tell_ana(), &message, "click 5 5", &send, true),
+        (AskedFor::this_message(), &message, "press return", &message, true),
+        (
+            says("dile que llego tarde y pulsa enter"),
+            &message,
+            "press return",
+            &message,
+            true,
+        ),
+        // They are told, and let it go.
+        (says("abre el chat y saluda"), &message, "press return", &message, true),
+        // It breaks the line.
+        (tell_ana(), &message, "press shift+return", &message, false),
+        (tell_ana(), &message, "type \"\\nLo siento\"", &message, false),
+        // They name the key or the click, and see what it does.
+        (
+            says("pon hola, pulsa enter y pon adiós"),
+            &message,
+            "press return",
+            &message,
+            false,
+        ),
+        (AskedFor::this_line(), &message, "press return", &message, false),
+        (AskedFor::this_line(), &message, "click 5 5", &send, false),
+        // It stays there whatever happens.
+        (tell_ana(), &message, "click 5 5", &delete, false),
+        (tell_ana(), &search, "press return", &search, false),
+        (tell_ana(), &search, "click 5 5", &send, false),
+        (tell_ana(), &note, "press return", &note, false),
+        (tell_ana(), &terminal, "press return", &terminal, false),
+    ] {
+        let lines = [("type \"Llego tarde\"", Some(on)), (then, Some(there))];
+        let is_sent = sending(&quiet_desk(), asked.clone(), &lines).await;
+        assert_eq!(is_sent, [false, sends], "{then} on {there:?} for {asked:?}");
+    }
+}
+
+/// Return began a new line there, and a button beside it sends.
+#[tokio::test]
+async fn what_was_not_sent_is_still_to_be_sent() {
+    let (desk, message) = (quiet_desk(), Arc::new(element("AXTextArea", "Message")));
+    let message = Some(&message);
+    let click = ("click 5 5", Some(&button("Send")));
+    let lines = [("type \"Llego tarde\"", message), ("press return", message), click];
+    let tell_ana = || AskedFor::in_words("dile a Ana que llego tarde");
+    // What was sent is gone, and that button is for something else.
+    assert_eq!(sending(&desk, tell_ana(), &lines).await, [false, true, false]);
+    desk.gate().is_still_there();
+    assert_eq!(sending(&desk, tell_ana(), &[click]).await, [true]);
+}
+
 #[tokio::test]
 async fn who_wants_to_be_asked_is_asked_about_a_text_too() {
     let message = Arc::new(element("AXTextArea", "Message"));

@@ -67,7 +67,8 @@ impl Instant {
     pub fn cause(&self, by_user: bool) -> Cause {
         let cause = match &self.intent {
             _ if !by_user => Cause::default(),
-            Intent::Type(dictation) if !dictation.is_sent => Cause::this_text(),
+            Intent::Type(dictation) if dictation.is_sent => Cause::this_message(),
+            Intent::Type(_) => Cause::this_text(),
             _ => Cause::this_line(),
         };
         Cause {
@@ -437,6 +438,37 @@ mod tests {
             world.app.fails.borrow_mut().extend(fails);
             say(&world, "Escribe llego tarde y envíalo.").await;
             assert_eq!(world.app.lines(), lines);
+            assert_eq!(last_note(&world), note);
+        }
+    }
+
+    /// Nobody hears that it was sent. A Return on its own may begin a new line.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn who_has_a_text_sent_hears_when_it_was_not() {
+        for (says, sends, note) in [
+            (
+                "Escribe llego tarde y envíalo.",
+                json!([null, true]),
+                "“Escribe llego tarde y envíalo.” did not run: the text is still in its field",
+            ),
+            (
+                "Pulsa enter.",
+                json!([null]),
+                "instant: press return on \"Message\" (ok)",
+            ),
+        ] {
+            let asked = json!({"mode": "drive", "capabilities": ["ax.focus"]});
+            let world = World::with(asked, ScriptedModel::new([""; 0]), judged_by_words());
+            world.app.focused.replace(Some(named("AXTextArea", "Message")));
+            world.app.stays_unsent.set(true);
+            say(&world, says).await;
+            let told: Vec<Value> = world
+                .app
+                .heard("computer.commands")
+                .iter()
+                .map(|data| data["cmds"][0]["sends"].clone())
+                .collect();
+            assert_eq!(json!(told), sends, "{says}");
             assert_eq!(last_note(&world), note);
         }
     }

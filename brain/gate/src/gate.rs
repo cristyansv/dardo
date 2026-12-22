@@ -249,12 +249,18 @@ impl Gate {
         }
         if verdict.action != Action::Deny {
             self.keyboard.press(cmd);
-            let (held, on) = (self.down(&BTreeSet::new()), verdict.target.as_deref());
-            let asked = self.user.asked_for();
+            let (held, asked) = (self.down(&BTreeSet::new()), self.user.asked_for());
+            verdict.sends = self.sends(cmd, &verdict, &held, &asked);
+            let on = verdict.target.as_deref();
             self.keyboard
                 .follow_typed(cmd, on, &held, asks || asked_for, asked.text());
         }
         verdict
+    }
+
+    /// What the last line was to send is still in its field.
+    pub fn is_still_there(&self) {
+        self.keyboard.keep_draft();
     }
 
     /// The user wants to hear of what could go wrong.
@@ -330,6 +336,16 @@ impl Gate {
         let is_command = self.is_command(on) == Some(true);
         let asks = self.settings.asks == Asks::First;
         sends && !is_command && !asks && self.keyboard.keeps_draft(cmd, on, held, asked.text())
+    }
+
+    /// Whether the line is there to send what is written.
+    fn sends(&self, cmd: &Command, verdict: &Verdict, held: &Held, asked: &AskedFor) -> bool {
+        let does = verdict.does.as_ref();
+        let is_command = self.is_command(verdict.target.as_deref()) == Some(true);
+        does.is_some_and(|does| does.contains(&Effect::Sends))
+            && !is_command
+            && !asked.names_it(cmd.presses_return())
+            && self.keyboard.sends_draft(cmd, held)
     }
 
     /// Whether a Return there runs what is written. `None`: nobody knows.

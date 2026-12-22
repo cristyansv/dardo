@@ -39,6 +39,8 @@ pub struct Line<'a> {
     /// Set accessibility focus or fail: no click or keys at the element's
     /// centre instead. The gate let the line through on that condition.
     pub ax_only: bool,
+    /// It is there to send what is written, and that has to leave its field.
+    pub sends: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +53,10 @@ pub struct Ran {
 /// What a client says of an element that went away or is another one by now.
 /// It did nothing.
 pub const GONE: &str = "stale_target";
+
+/// What it says of a line that `sends` when the text is in its field still. The
+/// key or the click went out.
+pub const STILL_THERE: &str = "still_there";
 
 pub trait Hands {
     fn report(&self) -> Report;

@@ -55,6 +55,11 @@ An app that shows how much the models read and write says `tokens` in its
 `capabilities`. It hears the sum of the day in `tokens.today`, at the start and
 each time it grows.
 
+A line that `sends` is a Return or a click that sends what is written. An app that
+can read the field looks whether the text has left it, for 0.7 s at most, and
+answers `still_there` when it has not. Then nobody is told that it was sent, and
+the model looks at the screen.
+
 ## What an app has to keep
 
 - It does nothing in `dry-run` and `guide`, whatever the brain sends.

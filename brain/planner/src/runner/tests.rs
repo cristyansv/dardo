@@ -360,6 +360,42 @@ async fn an_element_that_is_gone_ends_the_turn_and_not_the_task() {
     }
 }
 
+/// Return began a new line there. The model must not say that it is sent, and
+/// may press what sends it.
+#[tokio::test(start_paused = true)]
+async fn a_text_that_stays_in_its_field_was_not_sent() {
+    let world = World::new(settings());
+    world.user.asked_for.replace(AskedFor::in_words("tell Ana I'm late"));
+    world.hands.there.replace(Some(element("AXTextArea", "Message").into()));
+    let ends = [None, None, Some("still_there")];
+    world.hands.fails.borrow_mut().extend(ends);
+    let runner = world.runner();
+    let act = |lines: &[&str]| {
+        let lines: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
+        let runner = runner.clone();
+        async move { runner.act(&lines).await.unwrap() }
+    };
+    LocalSet::new()
+        .run_until(async {
+            let log = act(&["click 10 55", "type \"I'm late\"", "press return", "say \"Sent.\""]).await;
+            assert_eq!(world.hands.ran().last().unwrap(), "press return", "and it says nothing");
+            assert!(
+                log[2]
+                    .to_string()
+                    .contains("(error: still_there: the text is still in its field")
+            );
+            assert!(runner.story.take_news()[0].contains("do not say that it was sent"));
+            assert_eq!(runner.halt.stopped(), None);
+            world.hands.there.replace(Some(element("AXButton", "Send").into()));
+            assert!(runner.halt.new_turn(), "it was written as if it had gone");
+            act(&["click 90 55", "say \"Sent.\""]).await;
+        })
+        .await;
+    assert_eq!(*world.hands.sent.borrow(), ["press return", "click 90 55"]);
+    assert_eq!(world.hands.ran().last().unwrap(), "say \"Sent.\"");
+    assert!(world.user.asked.borrow().is_empty());
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_drawing_that_fails_does_not_end_anything() {
     let world = World::new(Settings {

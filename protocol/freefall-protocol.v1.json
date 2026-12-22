@@ -361,10 +361,13 @@
                   "type": "object", "required": ["png"], "additionalProperties": false,
                   "properties": {"png": {"type": "string", "description": "base64 PNG"}, "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}},
         "reach": {"description": "Only with a `scroll X Y DX DY` line that is not about pixels: how far it goes, for a client that can look at what scrolls at X Y. `down` and `up 0.5` are pages: as much as can be seen of it, less a little. `top` and `bottom` are its ends. `next section`, `previous section` and `\"words\"` in quotes bring the heading after or before, or what has these words, to the top. A client that does not know the words, or finds nothing that scrolls, goes by DX DY, which come close.",
-                  "type": "string"}
+                  "type": "string"},
+        "sends": {"description": "The line is there to send what is written in a field: a Return in a chat, a click on Send. A client that can read the field looks whether the text has left it, from right after the line until it has, for 0.7 s at most. While the text is there the line has failed with `still_there`, although the key or the click went out: a Return can begin a new line, and a page can be busy. A field that is gone, or does not say what it holds, is no reason to fail.",
+                  "type": "boolean"}
       },
       "examples": [{"cmd_id": "0003", "line": "press #2", "frame_seq": 18, "mode": "background", "element": {"table": "t1", "n": 2}},
-                   {"cmd_id": "0004", "line": "scroll 640 360 0 504", "frame_seq": 19, "mode": "drive", "reach": "down"}]
+                   {"cmd_id": "0004", "line": "scroll 640 360 0 504", "frame_seq": 19, "mode": "drive", "reach": "down"},
+                   {"cmd_id": "0005", "line": "press return", "frame_seq": 20, "mode": "drive", "sends": true}]
     },
     "SafetyEvent": {
       "x-events": ["computer.safety.started", "computer.safety.finished"], "x-direction": "brain-to-client",

@@ -127,6 +127,7 @@ pub fn did_not_run(title: &str, why: &str) -> String {
         "open_not_found" => "no app or folder by that name",
         "off_target_app" => "this session only acts in its target app",
         "stale_target" => "the screen changed; try again",
+        "still_there" => "the text is still in its field",
         "mode_unavailable" => "that mode is not available",
         "guide_mode" => "Guide mode never acts; switch to Background or Drive to run it",
         _ => why,

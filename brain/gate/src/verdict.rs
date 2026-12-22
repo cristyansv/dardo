@@ -51,6 +51,8 @@ pub struct Verdict {
     pub needs_yes: bool,
     /// They were asked or told what it does, and it may run.
     pub let_go: bool,
+    /// It is there to send what is written, and that has to leave its field.
+    pub sends: bool,
     /// What they said to the question, when it was neither a yes nor a no.
     pub instead: Option<String>,
     /// Of one that is denied: they asked for less than that. Only the model hears
@@ -71,6 +73,7 @@ impl Verdict {
             does: None,
             needs_yes: false,
             let_go: false,
+            sends: false,
             instead: None,
             unasked: false,
         }
