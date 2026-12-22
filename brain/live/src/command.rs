@@ -1,11 +1,12 @@
 //! What the model writes to have something done: one command on each line.
 
+use std::cell::Cell;
 use std::fmt::Display;
 use std::time::Duration;
 
 use freefall_lines::{Grammar, Point, Verb, is_verb, said, verb_of};
 use freefall_text::text::prefix;
-use tokio::time::Instant;
+use tokio::time::{Instant, sleep};
 
 use crate::eyes::{Act, Eyes};
 use crate::targets::{ends, has_to_look};
@@ -20,8 +21,8 @@ pub enum Command {
     /// On the screen, in the words of [`freefall_lines`]. `@"Send"` in it is
     /// the place of what is called so.
     Act(String),
-    /// Until the screen has done what the last command makes it do, and for so
-    /// long at most.
+    /// Exactly so long, for the user to look. What a command brings is waited
+    /// for without it.
     Wait(Duration),
     /// A job for the planner.
     Delegate(String),
@@ -99,6 +100,7 @@ impl Outcome {
 pub struct Doer<'a> {
     tools: &'a Tools,
     eyes: &'a Eyes,
+    gives_time: &'a Cell<bool>,
     /// The last command on the screen.
     pub acted: Option<Act>,
     /// From the first command on the screen: nothing else acts between two of
@@ -107,10 +109,12 @@ pub struct Doer<'a> {
 }
 
 impl<'a> Doer<'a> {
-    pub fn new(tools: &'a Tools, eyes: &'a Eyes) -> Doer<'a> {
+    /// `gives_time`: set while it does nothing, for the user to look.
+    pub fn new(tools: &'a Tools, eyes: &'a Eyes, gives_time: &'a Cell<bool>) -> Doer<'a> {
         Doer {
             tools,
             eyes,
+            gives_time,
             acted: None,
             turn: None,
         }
@@ -120,10 +124,10 @@ impl<'a> Doer<'a> {
     pub async fn run(&mut self, line: &str, command: &Command) -> Outcome {
         let how = match command {
             Command::Act(line) => return self.act(line).await,
-            Command::Wait(limit) => {
-                let now = self.eyes.at(Instant::now());
-                let since = self.acted.map_or(now, |act| act.posted);
-                self.eyes.settle(since, *limit).await;
+            Command::Wait(time) => {
+                self.gives_time.set(true);
+                sleep(*time).await;
+                self.gives_time.set(false);
                 Ok("ok".into())
             }
             Command::Delegate(job) => {
@@ -182,7 +186,6 @@ mod tests {
     use futures_util::future::join;
     use tokio::sync::mpsc::unbounded_channel;
     use tokio::task::LocalSet;
-    use tokio::time::sleep;
 
     use super::*;
     use crate::desk::Desk;
@@ -246,8 +249,8 @@ mod tests {
 
     /// Do them, and say what came of each.
     async fn outcomes(world: &World, lines: &[&str]) -> Vec<Outcome> {
-        let (tools, eyes) = (world.tools(unbounded_channel().0), world.eyes());
-        let mut doer = Doer::new(&tools, &eyes);
+        let (tools, eyes, gives_time) = (world.tools(unbounded_channel().0), world.eyes(), Cell::default());
+        let mut doer = Doer::new(&tools, &eyes, &gives_time);
         let mut outcomes = vec![];
         for line in lines {
             outcomes.push(doer.run(line, &read(line)).await);
@@ -304,22 +307,16 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn waits_for_the_screen_and_not_for_the_time() {
+    async fn a_wait_is_as_long_as_it_says() {
         let world = World::new();
         let start = Instant::now();
         let changes = async {
             sleep(Duration::from_millis(300)).await;
             world.push_screen(0.3, Some((40, 40)));
         };
-        let (came, ()) = join(outcomes(&world, &["press tab", "wait 5000", "wait 700"]), changes).await;
-        assert_eq!(told(&came)[1], (true, "wait 5000 (ok)"));
-        assert_eq!(
-            start.elapsed().as_millis(),
-            450,
-            "it had settled, and did not change again"
-        );
-        outcomes(&world, &["press tab", "wait 700"]).await;
-        assert_eq!(start.elapsed().as_millis(), 1150);
+        let (came, ()) = join(outcomes(&world, &["press tab", "wait 3000", "wait 700"]), changes).await;
+        assert_eq!(told(&came)[1], (true, "wait 3000 (ok)"));
+        assert_eq!(start.elapsed().as_millis(), 3700, "also when the screen is still");
     }
 
     #[tokio::test(start_paused = true)]

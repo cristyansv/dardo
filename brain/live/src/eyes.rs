@@ -89,12 +89,8 @@ impl Eyes {
 
     /// Wait until the screen shows what `act` did.
     pub async fn settled(&self, act: Act) {
+        let posted = act.posted;
         let reacts_within = if act.opened { SHOWS_WITHIN } else { REACTS_WITHIN };
-        self.settle(act.posted, reacts_within).await;
-    }
-
-    /// The same, for so long at most when nothing changes.
-    pub async fn settle(&self, posted: Posted, reacts_within: Duration) {
         let left = |limit: Duration| limit.saturating_sub(seconds(self.clock.now() - posted.at));
         // It can show before the app has said that it did it.
         let reaction = self
@@ -103,7 +99,7 @@ impl Eyes {
         if reaction.await.is_none() {
             return;
         }
-        sleep(left(SHOWS_WITHIN.min(reacts_within))).await;
+        sleep(left(SHOWS_WITHIN)).await;
         let holds_still = async {
             loop {
                 let rest = self.moves_for();
