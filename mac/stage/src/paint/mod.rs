@@ -57,6 +57,8 @@ pub(crate) use parts::sign;
 pub(crate) use picture::picture;
 #[cfg(test)]
 pub(crate) use picture::{coloured, covered};
+#[cfg(any(test, feature = "testing"))]
+pub(crate) use place::grown;
 pub(crate) use place::{laid, rect};
 pub(crate) use rings::Rings;
 pub use text::{Setting, Text, letters_as_they_are, spoken};

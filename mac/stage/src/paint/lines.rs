@@ -39,7 +39,7 @@ impl Lines {
     /// `area`: the room for it, which can be wider than it is.
     pub fn paint(&self, canvas: Canvas, area: Rect) -> Retained<CALayer> {
         let layer = canvas.group();
-        layer.setFrame(rect(area));
+        layer.setFrame(rect(canvas.sharp(area)));
         for (n, line) in self.lines.iter().enumerate() {
             let size = line.line(self.size.w);
             // What is read from the right begins there.

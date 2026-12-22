@@ -12,7 +12,7 @@ use crate::paint::{CAP, Canvas, Capped, Inks, letters_as_they_are, page};
 use crate::theme::Look;
 pub use scroll::Scroll;
 
-pub struct Reading {
+pub(crate) struct Reading {
     pub view: Retained<Scroll>,
     text: Retained<Text>,
     lines: Retained<Capped>,
@@ -40,28 +40,8 @@ impl Reading {
         Reading { view, text, lines }
     }
 
-    /// `scale`: of the pixels of its display. Gives back how high all of it is.
-    pub fn say(&self, words: &str, is_dark: bool, is_strong: bool, scale: f64) -> f64 {
-        let look = Look {
-            is_dark,
-            is_strong,
-            ..Look::default()
-        };
-        let canvas = Canvas {
-            look,
-            scale,
-            still_at: None,
-        };
-        let inks = Inks {
-            words: look.ink(),
-            stressed: look.ink(),
-            names: look.ink(),
-            signs: look.accent(),
-        };
-        self.show(words, canvas, inks)
-    }
-
-    pub(crate) fn show(&self, words: &str, canvas: Canvas, inks: Inks) -> f64 {
+    /// Gives back how high all of it is.
+    pub fn show(&self, words: &str, canvas: Canvas, inks: Inks) -> f64 {
         self.lines.wear(canvas.look);
         // SAFETY: the view keeps its parts as long as it lives.
         let (storage, room) = unsafe { (self.text.textStorage(), self.text.textContainer()) };
@@ -72,15 +52,10 @@ impl Reading {
             self.lines.ensureLayoutForTextContainer(&room);
             self.lines.usedRectForTextContainer(&room).size.height
         });
-        let height = height.ceil() + 2.0 * self.text.textContainerInset().height;
+        let height = canvas.whole(height) + 2.0 * self.text.textContainerInset().height;
         let width = self.text.frame().size.width;
         self.text.setFrameSize(NSSize::new(width, height));
         height
-    }
-
-    /// Its first line shows.
-    pub fn begin(&self) {
-        self.text.scrollPoint(NSPoint::ZERO);
     }
 }
 

@@ -1,6 +1,7 @@
 //! The colours of what Freefall shows over the screen.
 
 use crate::brand::{self, Pair};
+use crate::choices::TextSize;
 use crate::colour::Colour;
 use crate::mood::Mood;
 
@@ -14,6 +15,8 @@ pub(crate) struct Look {
     pub is_still: bool,
     /// Reduce Transparency.
     pub is_opaque: bool,
+    /// Of an answer, and of all that the companion says and asks.
+    pub text_size: TextSize,
 }
 
 /// A light around something, or a shadow under it.

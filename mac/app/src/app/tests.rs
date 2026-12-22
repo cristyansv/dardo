@@ -17,7 +17,7 @@ use freefall_kernel::{Config, Job};
 use freefall_protocol::Mode;
 use freefall_protocol::brain::{ClientEvent, DrawBy, DrawEvent, DrawKind};
 use freefall_stage::testing::Read;
-use freefall_stage::{Scene, Speed};
+use freefall_stage::{Scene, Speed, TextSize};
 use freefall_system::{Mapping, Point, Rect};
 use freefall_update::testing::FakeUpdates;
 use freefall_voice::{Access, Heard, Permission};
@@ -2103,10 +2103,12 @@ async fn what_they_choose_is_saved_and_holds_at_once() {
         .change(|settings| {
             settings.tolerance = Tolerance::Sensitive;
             settings.speed = Speed::Fast;
+            settings.text_size = TextSize::Large;
             settings.countdown = 99;
         })
         .await;
     assert_eq!(world.mac.guard().tolerance.get(), Tolerance::Sensitive);
+    assert_eq!(world.scene().choices.text_size, TextSize::Large);
     let saved = Settings::load(&settings_file(&world.places()));
     assert_eq!((saved.speed, saved.countdown), (Speed::Fast, 10));
     assert_eq!((&saved, world.brain().sessions()), (&*world.view().settings, 1));

@@ -34,6 +34,8 @@ pub(super) fn look(marker: MainThreadMarker) -> Look {
         is_strong: workspace.accessibilityDisplayShouldIncreaseContrast(),
         is_still: workspace.accessibilityDisplayShouldReduceMotion(),
         is_opaque: workspace.accessibilityDisplayShouldReduceTransparency(),
+        // The size of the text is a setting of the app.
+        ..Look::default()
     }
 }
 

@@ -8,7 +8,7 @@ use std::path::Path;
 use freefall_hands::Tolerance;
 use freefall_kernel::private;
 use freefall_protocol::Mode;
-use freefall_stage::Speed;
+use freefall_stage::{Speed, TextSize};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -47,6 +47,8 @@ pub struct Settings {
     pub companion: bool,
     pub follows_pointer: bool,
     pub speed: Speed,
+    /// How large an answer is, and all that the companion says and asks.
+    pub text_size: TextSize,
     pub drawing: bool,
     /// The model finds its drawings in the pictures.
     pub drawings_seen: bool,
@@ -94,6 +96,7 @@ impl Default for Settings {
             companion: true,
             follows_pointer: true,
             speed: Speed::default(),
+            text_size: TextSize::default(),
             drawing: true,
             drawings_seen: true,
             model: None,
@@ -219,6 +222,14 @@ mod tests {
     }
 
     #[test]
+    fn answers_are_as_large_as_before_until_they_choose() {
+        let size = |text: &[u8]| Settings::read(text).text_size;
+        assert_eq!(size(br#"{"welcomed": true}"#), TextSize::Standard);
+        assert_eq!(size(br#"{"text_size": "large"}"#), TextSize::Large);
+        assert_eq!(size(br#"{"text_size": "huge"}"#), TextSize::Standard);
+    }
+
+    #[test]
     fn come_back_as_they_were() {
         let mut settings = Settings {
             mode: Mode::Drive,
@@ -227,6 +238,7 @@ mod tests {
             only_app: Some("Notes".into()),
             agreed: Some(["Anthropic".into()].into()),
             speed: Speed::Fast,
+            text_size: TextSize::ExtraLarge,
             model: Some("claude-code:claude-opus-5-6".into()),
             live: false,
             talk: Some("option+cmd+k".parse().unwrap()),
