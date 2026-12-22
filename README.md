@@ -7,13 +7,6 @@
 
 <p align="center">Tell your Mac what to do. It looks at the screen, clicks, types, and checks that it worked.</p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/box-dark.png">
-    <img src="assets/box-light.png" alt="The box of Freefall with a task it is doing, its steps, and the last tasks" width="360">
-  </picture>
-</p>
-
 Freefall is an open-source agent for your computer that you talk to. It hears you
 with a speech model on your own Mac, and it thinks with the Claude or ChatGPT
 plan you already have, with an API key, or with a model of your own.
@@ -64,7 +57,7 @@ It can see the whole screen, or only one app that you pick.
 
 | You have | Model | Needs |
 |---|---|---|
-| A Claude plan | `claude-code:claude-opus-5-6` | [Claude Code](https://code.claude.com), signed in |
+| A Claude plan | `claude-code:claude-sonnet-5-6` | [Claude Code](https://code.claude.com), signed in |
 | A ChatGPT plan | `chatgpt:default` | [Codex CLI](https://github.com/openai/codex), signed in |
 | An API key | `openai:`, `anthropic:`, `gemini:`, `openrouter:`, `deepseek:` or `vercel:` | The key |
 | A model of your own | `ollama:`, `lmstudio:`, `vllm:` or `openai-compatible:` | A model that sees pictures |
@@ -152,7 +145,7 @@ what they decide is tested, but **nobody has run them on a real desktop yet**.
 ## Development
 
 ```sh
-./check.sh        # format, lints and 1,900 tests, without network or screen
+./check.sh        # format, lints and 2,200 tests, without network or screen
 ```
 
 [ARCHITECTURE.md](ARCHITECTURE.md) says what is where,
@@ -169,5 +162,7 @@ what they decide is tested, but **nobody has run them on a real desktop yet**.
   (MIT), for the keys of Windows.
 - Cohere (Apache 2.0), NVIDIA and Moondream (CC BY 4.0) for the speech models,
   and melser, istupakov and Olicorne for making ONNX files of them.
+- [Geist](https://github.com/vercel/geist-font) by Vercel and basement.studio
+  (SIL Open Font License 1.1), for the letters.
 
 [MIT](LICENSE), as the original.
