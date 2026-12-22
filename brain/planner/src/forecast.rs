@@ -121,7 +121,8 @@ impl Forecast {
             Some(at) => vec![listed(at).map_or_else(|| ask(at).shared(), known)],
             None => self.with_keys(cmd, report),
         };
-        let focus = self.focus.clone().and_then(|found| found.now_or_never().flatten());
+        let focus = self.focused(report).into_iter().next();
+        let focus = focus.and_then(|found| found.now_or_never().flatten());
         let clicks_keep_app = report.clicks_keep_app;
         if !keeps_app(cmd, hit.as_deref(), focus.as_deref(), &held, clicks_keep_app) {
             self.app = None;
@@ -616,6 +617,24 @@ mod tests {
             (&["open \"Mail\""], true, false),
         ] {
             assert_eq!(app_after(lines, clicks_keep_app).is_some(), same, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn keys_in_a_field_that_the_app_named_stay_in_that_app() {
+        for (role, lines, same) in [
+            ("AXTextArea", ["press return", "press down"], true),
+            ("AXTextArea", ["press return", "press cmd+n"], false),
+            ("AXButton", ["press space", "press down"], false),
+        ] {
+            let mut forecast = forecast();
+            forecast.new_turn(BTreeSet::new(), Some("com.apple.Notes".into()));
+            let reported = focus_on(role, "Note");
+            for text in lines {
+                forecast.plan(&line(text), None, &reported, nothing);
+            }
+            let returns = landing(&forecast.plan(&line("press return"), None, &reported, nothing));
+            assert_eq!(returns.app.is_some(), same, "{lines:?} in {role}");
         }
     }
 }
