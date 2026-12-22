@@ -5,10 +5,9 @@ use std::fmt;
 use freefall_gate::acting::ActingError;
 use freefall_kernel::config::split_spec;
 use freefall_kernel::{Config, Platform};
+pub use freefall_live::BUSY;
 
 use super::terms::Terms;
-
-pub const BUSY: &str = "busy, stop the active task first";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {

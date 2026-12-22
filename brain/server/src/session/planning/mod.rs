@@ -514,7 +514,7 @@ mod tests {
         assert_eq!(refused("a", model("openai:x", Mode::DryRun)).code(), "missing_key");
         assert_eq!(refused("a", model("fake:demo", Mode::Background)), Refusal::Scripted);
         let turn = world.place.floor.take();
-        assert_eq!(refused("a", How::default()), "busy, stop the active task first".into());
+        assert_eq!(refused("a", How::default()), BUSY.into());
         drop(turn);
         assert_eq!(world.place.terms.mode(), Mode::DryRun);
         assert!(world.place.board.reports(9).is_empty() && !world.place.floor.is_busy());
