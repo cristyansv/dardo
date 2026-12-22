@@ -77,14 +77,21 @@ impl Windows {
         }
     }
 
-    /// All of them are made again when the Mac looks different. `displays`:
-    /// the main one first.
+    /// The Mac may look different now. `displays`: the main one first.
     pub fn renew(&mut self, look: Look, displays: Vec<Display>) {
-        if self.setting.look == look && *self.setting.displays == *displays {
-            return;
+        let look = Look {
+            text_size: self.setting.look.text_size,
+            ..look
+        };
+        if self.setting.look != look || *self.setting.displays != *displays {
+            self.setting.displays = displays.into();
+            self.wear(look);
         }
+    }
+
+    /// All of them are made again, to look like that.
+    fn wear(&mut self, look: Look) {
         self.setting.look = look;
-        self.setting.displays = displays.into();
         self.companion = None;
         self.rings.clear();
         self.drawings.clear();
@@ -94,6 +101,13 @@ impl Windows {
 
     /// Returns when it looks different the next time by itself.
     pub fn show(&mut self, scene: &Scene, pointer: Point, now: Instant) -> Option<Instant> {
+        let look = Look {
+            text_size: scene.choices.text_size,
+            ..self.setting.look
+        };
+        if self.setting.look != look {
+            self.wear(look);
+        }
         let body = self.motion.step(scene, pointer, self.setting.look.is_still, now);
         let companion = self.show_companion(scene, &body, now);
         let rings = self.show_rings(scene, now);

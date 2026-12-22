@@ -114,8 +114,8 @@ impl Shot {
             look: Look {
                 is_dark: self.is_dark,
                 is_strong: self.is_strong,
-                is_still: false,
-                is_opaque: false,
+                text_size: scene.choices.text_size,
+                ..Look::default()
             },
             scale: self.scale,
             still_at: Some(Duration::from_millis(400)),
@@ -152,7 +152,7 @@ impl Shot {
     fn card(&self, canvas: Canvas, scene: &Scene, taken: &Taken) -> Option<(u64, Rect, Retained<CALayer>)> {
         let Mark { number, drawing, .. } = &**scene.marks.iter().find(|mark| mark.drawing.is_answer())?;
         let main = MainThreadMarker::new().expect("AppKit makes a card only on the main thread");
-        let card = Card::new(main, canvas, *number, drawing, Rc::new(|_| {}));
+        let card = Card::new(main, canvas, *number, drawing, self.area, Rc::new(|_| {}));
         let area = card.place(drawing.shape.bounds(), self.area, taken);
         let layer = card.picture(main, canvas, self.scrolled);
         // The desk counts from its bottom.

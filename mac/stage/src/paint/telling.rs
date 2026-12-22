@@ -54,7 +54,7 @@ impl Telling {
         let wide = texts.iter().map(|text| text.size.w).fold(0.0, f64::max);
         let inside = canvas.group();
         inside.setMasksToBounds(true);
-        let above = (LINE - texts[0].pitch) / 2.0;
+        let above = canvas.pixel((LINE - texts[0].pitch) / 2.0);
         let mut y = above;
         for text in &texts {
             inside.addSublayer(&text.paint(canvas, Rect::new(SIDE, y, wide, text.size.h)));

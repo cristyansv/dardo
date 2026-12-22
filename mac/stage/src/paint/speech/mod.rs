@@ -49,6 +49,9 @@ const SHORT: usize = 2;
 #[derive(Debug, Clone, Copy)]
 struct Rows {
     letters: Letters,
+    /// What is free over the first one. It is in the middle of the glass when
+    /// it is alone.
+    above: f64,
     /// More of them do not show at once.
     most: usize,
 }
@@ -96,8 +99,14 @@ impl Speech {
                 .collect(),
         };
         let (style, text) = set(bubble.voice, &shown, before, &looks);
+        let letters = style.letters();
         let rows = Rows {
-            letters: style.letters(),
+            // Each of them begins where it is sharp.
+            letters: Letters {
+                pitch: canvas.pixel(letters.pitch),
+                ..letters
+            },
+            above: canvas.pixel(((LINE - letters.pitch) / 2.0).round()),
             most: if bubble.is_to_read() { STAYS } else { PASSES },
         };
         let is_open = bubble.voice == Voice::Typed;
@@ -204,12 +213,12 @@ impl Speech {
     /// Where a line has its left end on the glass. One that is read from the
     /// right begins at the right side.
     fn left(&self, line: &Line) -> f64 {
-        if line.is_from_right {
-            let right = self.layer.bounds().size.width - SIDE;
-            self.canvas.pixel(right - line.width)
+        let left = if line.is_from_right {
+            self.layer.bounds().size.width - SIDE - line.width
         } else {
             SIDE
-        }
+        };
+        self.canvas.pixel(left)
     }
 }
 
@@ -219,10 +228,9 @@ impl Rows {
         self.at(rows) + self.at(0.0)
     }
 
-    /// Where one begins. The first is in the middle of the glass when it is
-    /// alone.
+    /// Where one begins.
     fn at(self, row: f64) -> f64 {
-        ((LINE - self.letters.pitch) / 2.0).round() + row * self.letters.pitch
+        self.above + row * self.letters.pitch
     }
 }
 
