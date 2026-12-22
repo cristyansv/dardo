@@ -129,8 +129,7 @@ fn breathe(canvas: Canvas, figure: &CALayer, mood: Mood) {
     let half = Duration::from_millis(1800);
     let breath = Loop {
         waits: Duration::from_secs(2),
-        // At rest it falls asleep: it is on the screen all day.
-        times: (mood == Mood::Idle).then_some(10),
+        times: breaths(mood),
         ..Loop::returning("transform.scale", 1.0, 1.04, half)
     };
     breath.run(figure, canvas);
@@ -141,4 +140,27 @@ fn breathe(canvas: Canvas, figure: &CALayer, mood: Mood) {
         ..breath
     };
     lift.run(figure, canvas);
+}
+
+/// Without end while it has something to do. Else it falls asleep, also when
+/// it listens: that can go on all day, and every movement on the screen is work
+/// for the window server and for whoever watches it.
+fn breaths(mood: Mood) -> Option<u32> {
+    let is_busy = matches!(mood, Mood::Thinking | Mood::Working | Mood::Asking);
+    (!is_busy).then_some(10)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_falls_asleep_when_it_has_nothing_to_do() {
+        for mood in [Mood::Idle, Mood::Listening, Mood::Paused, Mood::Error, Mood::Done] {
+            assert_eq!(breaths(mood), Some(10), "{mood:?}");
+        }
+        for mood in [Mood::Thinking, Mood::Working, Mood::Asking] {
+            assert_eq!(breaths(mood), None, "{mood:?}");
+        }
+    }
 }
