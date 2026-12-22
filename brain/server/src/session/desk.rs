@@ -175,14 +175,14 @@ impl Desk for LiveDesk {
         Box::pin(self.place.halt("the user said stop"))
     }
 
-    fn is_asking(&self) -> bool {
-        self.place.client.is_asking()
+    fn question(&self) -> Option<String> {
+        self.place.client.question()
     }
 
-    fn agree(&self, words: &str) {
+    fn agree(&self, question: &str, words: &str) {
         let client = &self.place.client;
         client.wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::User, words, true));
-        client.agree();
+        client.agree(question);
     }
 }
 

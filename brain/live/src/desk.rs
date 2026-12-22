@@ -68,11 +68,13 @@ pub trait Desk {
     /// Stop everything that works for the user.
     fn stop(&self) -> LocalBoxFuture<'_, ()>;
 
-    /// The user is asked whether a line may run, and did not answer yet.
-    fn is_asking(&self) -> bool;
+    /// The question whether a line may run, by its name, until the user has
+    /// answered it.
+    fn question(&self) -> Option<String>;
 
-    /// They said yes to that, in these words.
-    fn agree(&self, words: &str);
+    /// They said yes to that one, in these words. It counts for nothing when
+    /// nobody waits for it any more.
+    fn agree(&self, question: &str, words: &str);
 }
 
 /// Something to do that needs no model.
