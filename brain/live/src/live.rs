@@ -156,10 +156,10 @@ impl User {
         }
     }
 
-    /// What they said so far is for nobody. `talks`: they are still talking.
-    fn takes_back(&mut self, talks: bool) {
-        (self.said, self.interrupted) = (Ok(String::new()), false);
-        if self.talking && !talks {
+    /// What they said so far is for nobody.
+    fn takes_back(&mut self) {
+        self.said = Ok(String::new());
+        if self.talking {
             self.finishes();
         }
     }
@@ -241,8 +241,8 @@ impl Talk {
                 }
             }
             Event::Stop => {
-                let talks = self.sounds.ears.forget();
-                self.user.takes_back(talks);
+                self.sounds.ears.forget();
+                self.user.takes_back();
                 self.stop("");
             }
             Event::Note(note) => {
@@ -667,9 +667,10 @@ mod tests {
                 let call = Call::start(ok(&["type hello", "go on"]), ["press tab\npress enter\nDONE", PRESS]).await;
                 call.world.desk.takes.set(Duration::from_secs(9));
                 call.say().await;
+                call.news();
                 call.live.stop();
                 sleep(Duration::from_secs(30)).await;
-                assert_eq!((call.lines().len(), call.model.turns()), (1, 1));
+                assert_eq!((call.lines().len(), call.model.turns(), call.news()), (1, 1, vec![]));
                 assert_eq!(call.world.desk.stops.get(), 0, "whoever stopped it knows");
                 call.say().await;
                 let told = call.model.prompt(1);
@@ -708,9 +709,10 @@ mod tests {
     async fn a_stop_from_outside_ends_what_was_just_said() {
         LocalSet::new()
             .run_until(async {
-                // The words are not understood yet, and the user may go on or has
-                // finished. Or the model thinks about them already.
-                for (delay, silence, turns) in [(1500, 200, 0), (1500, 900, 0), (0, 200, 1)] {
+                // Nobody can tell yet that it was the last word. Or the words are
+                // not understood yet, and the user may go on or has finished. Or
+                // the model thinks about them already.
+                for (delay, silence, turns) in [(0, 40, 0), (1500, 200, 0), (1500, 900, 0), (0, 200, 1)] {
                     let recognizer = ScriptedRecognizer::saying(["type hello"]);
                     recognizer.delay.set(Duration::from_millis(delay));
                     let call = Call::with(recognizer, [PRESS]).await;
@@ -725,21 +727,25 @@ mod tests {
             .await;
     }
 
+    /// The rest of it could mean something else: "do not", and then "delete it".
     #[tokio::test(start_paused = true)]
-    async fn a_stop_cuts_no_sentence() {
+    async fn a_sentence_that_was_stopped_is_for_nobody_to_its_end() {
         LocalSet::new()
             .run_until(async {
-                let recognizer = ScriptedRecognizer::saying(["fill in the form", "do not delete it"]);
+                let recognizer = ScriptedRecognizer::saying(["fill in the form", "thanks"]);
                 let call = Call::with(recognizer.clone(), [PRESS, "SILENT"]).await;
-                call.world.desk.takes.set(Duration::from_secs(9));
                 call.say().await;
                 call.hear(speech(300)).await;
                 call.live.stop();
+                for goes_on in [200, 700] {
+                    call.hear(speech(300)).await;
+                    call.hear(quiet(goes_on)).await;
+                }
+                assert_eq!((call.model.turns(), recognizer.heard.borrow().len()), (1, 1));
                 call.say().await;
-                assert!(recognizer.heard.borrow()[1] > 24 * 900, "all of it");
                 let told = call.model.prompt(1);
                 assert!(
-                    told.contains("Everything was stopped.\n\n[the user said] do not delete it\n\n[No"),
+                    told.contains("Everything was stopped.\n\n[the user said] thanks\n\n[No"),
                     "{told}"
                 );
             })
@@ -753,7 +759,8 @@ mod tests {
                 // The job ends while the user still talks, or because of the stop.
                 for (takes, before) in [(1, true), (60, false)] {
                     for by_voice in [true, false] {
-                        let words = ok(&["tidy the desktop", "stop", "thanks"]);
+                        let said: &[&str] = if by_voice { &["stop"] } else { &[] };
+                        let words = ok(&[&["tidy the desktop"], said, &["thanks"]].concat());
                         let call = Call::start(words, ["delegate \"tidy up\"\nDONE On it.", "SILENT"]).await;
                         call.world.desk.jobs_take.set(Duration::from_secs(takes));
                         call.say().await;
