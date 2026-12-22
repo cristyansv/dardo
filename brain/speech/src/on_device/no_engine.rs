@@ -12,11 +12,11 @@ pub(super) async fn transcribe(
     _: &Store,
     _: Samples,
     _: u32,
-    _: &'static str,
+    _: &[&'static str],
 ) -> Result<String, SpeechError> {
     Err(SpeechError::Off)
 }
 
-pub(super) async fn warm(_: &SpeechModel, _: &Store, _: &'static str) -> Result<(), SpeechError> {
+pub(super) async fn warm(_: &SpeechModel, _: &Store, _: &[&'static str]) -> Result<(), SpeechError> {
     Err(SpeechError::Off)
 }

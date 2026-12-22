@@ -1,7 +1,7 @@
 //! The model's side of the conversation. It is told what was said and shown
 //! the screen, and what it asks for is done while it is still writing.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::convert::Infallible;
 use std::future::pending;
 use std::mem::take;
@@ -40,6 +40,8 @@ pub struct Mind {
     pub history: History,
     /// Its last words were a question, so what the user says next is for it.
     pub asks: bool,
+    /// It does nothing now, for the user to look.
+    pub gives_time: Rc<Cell<bool>>,
     tools: Tools,
     eyes: Eyes,
     /// Replies to one request.
@@ -112,6 +114,7 @@ impl Mind {
             model,
             history: History::default(),
             asks: false,
+            gives_time: Rc::default(),
             tools,
             eyes,
             most_steps,
@@ -221,7 +224,8 @@ impl Mind {
         );
         let (commands, queue) = unbounded_channel();
         let reading = read(stream, &limits, &self.reply, commands);
-        let running = run(queue, &limits, &self.reply, &self.tools, &self.eyes);
+        let doer = Doer::new(&self.tools, &self.eyes, &self.gives_time);
+        let running = run(queue, &limits, &self.reply, &self.eyes, doer);
         try_join(reading, running).await.map(|((), acted)| acted)
     }
 
@@ -375,11 +379,10 @@ async fn run(
     mut commands: UnboundedReceiver<Result<Command, String>>,
     limits: &Limits<'_>,
     reply: &RefCell<Reply>,
-    tools: &Tools,
     eyes: &Eyes,
+    mut doer: Doer<'_>,
 ) -> Result<Option<Act>, Halt> {
     let mut to_recheck = limits.shown.filter(|_| limits.recheck);
-    let mut doer = Doer::new(tools, eyes);
     let mut stuck = false;
     let mut n = 0;
     while let Some(command) = commands.recv().await {

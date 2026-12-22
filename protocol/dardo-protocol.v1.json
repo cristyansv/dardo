@@ -237,7 +237,9 @@
         "drive_consent": {"type": "boolean"},
         "ax_focus": {"type": "object", "required": ["role", "title"], "additionalProperties": false,
                      "description": "What Space or Return would press: the focused element of the target app; without a target, that of the app that has the keyboard, also when it is a panel over the frontmost one, or in Background mode of the app last acted on. Absent: nobody can tell. title is its name (title, description, placeholder, help, else its nearest named ancestor); context is the title and text of the dialog around it. Never a value.",
-                     "properties": {"role": {"type": "string"}, "title": {"type": "string"}, "context": {"type": "string"}, "after_cmd": {"type": "string", "description": "cmd_id of the last command the client had run when it read this focus; the brain ignores a focus read that a later focus-moving command may have made stale."}}},
+                     "properties": {"role": {"type": "string"}, "title": {"type": "string"}, "context": {"type": "string"},
+                                    "takes_text": {"type": "boolean", "description": "Whether text typed now goes into a text there. false only when that is certain, as of a page to read or a button: the brain then types nothing. Absent: the client cannot tell, as of a game."},
+                                    "after_cmd": {"type": "string", "description": "cmd_id of the last command the client had run when it read this focus; the brain ignores a focus read that a later focus-moving command may have made stale."}}},
         "frames_held": {"type": "string", "maxLength": 200, "description": "Present while the client has held every frame for about 2 s because it cannot hide a password field or has no Accessibility access: the reason. The brain starts no turn and Live acts on nothing until it is gone and a newer frame arrives."}
       },
       "examples": [{"held": [], "frontmost_app": null, "pointer": {"x": 600, "y": 400}}]
@@ -282,6 +284,7 @@
         "dialog": {"type": "string", "description": "The title and text of the sheet, dialog or alert the element sits in."},
         "layer": {"type": "string", "enum": ["menu", "popover", "sheet", "dialog"], "description": "The open menu, popover, sheet or dialog the element sits in, on top of the app. Listed first."},
         "app": {"type": "string", "description": "The bundle id of the app the element belongs to, when the client knows it: whether Return sends there."},
+        "takes_text": {"type": "boolean", "description": "Only of what has the keyboard (a query with focus): as in ax_focus."},
         "x": {"type": "integer"}, "y": {"type": "integer"}, "w": {"type": "integer"}, "h": {"type": "integer"}
       },
       "examples": [{"n": 2, "role": "field", "placeholder": "Search", "enabled": false, "x": 10, "y": 20, "w": 200, "h": 24}]
@@ -457,9 +460,10 @@
     },
     "LiveTranscript": {
       "x-events": ["live.transcript"], "x-direction": "brain-to-client",
+      "description": "What was said so far, from its start. An empty text of the agent, final: it is through with what the user said, or with a noise, also when nothing came of it. Not every service tells.",
       "type": "object", "required": ["role", "text"], "additionalProperties": false,
       "properties": {"role": {"enum": ["user", "agent"]}, "text": {"type": "string"}, "final": {"type": "boolean"}},
-      "examples": [{"role": "agent", "text": "Opening the search field", "final": false}]
+      "examples": [{"role": "agent", "text": "Opening the search field", "final": false}, {"role": "agent", "text": "", "final": true}]
     },
     "LiveActivity": {
       "x-events": ["live.activity"], "x-direction": "brain-to-client",

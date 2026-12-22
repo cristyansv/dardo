@@ -32,10 +32,16 @@ const TO_THE_END: f64 = 1_000_000.0;
 const TELLS_WITHIN: Duration = Duration::from_millis(550);
 
 /// A page jumps to what is brought into view, and tells so by then.
-const JUMPS_WITHIN: Duration = Duration::from_millis(250);
+const JUMPS_WITHIN: Duration = Duration::from_millis(120);
 
-/// Or it glides there, for up to 720 ms, and then tells so.
-const GLIDES_WITHIN: Duration = Duration::from_millis(1300);
+/// Or it glides there. Chrome takes a second and a half for a long way, and
+/// turns no wheel meanwhile.
+const GLIDES_WITHIN: Duration = Duration::from_secs(2);
+
+/// What glides comes to the middle, but for a few points of rounding and of the
+/// way that is left. For those it takes no longer than this.
+const ARRIVED: f64 = 2.0;
+const COMES_TO_REST: Duration = Duration::from_millis(100);
 
 const NO_SUCH_TEXT: &str = "no_such_text: nothing on the page there has these words; scroll X Y down and look";
 
@@ -139,13 +145,25 @@ fn in_view(part: &Handle, seen: Rect, ticket: &Ticket) -> Option<Rect> {
     if !part.perform("AXScrollToVisible") {
         return None;
     }
-    // It comes to about the middle. Halfway there it is no place to count from.
-    let is_there = |area: &Rect| (area.center().y - seen.center().y).abs() < seen.h / 4.0;
     let asked = Instant::now();
+    let mut last = (None, asked);
     while asked.elapsed() < GLIDES_WITHIN && ticket.rest(LOOK) {
-        let there = area().filter(|area| asked.elapsed() < JUMPS_WITHIN && is_there(area));
-        if there.is_some() {
-            return there;
+        let now = area();
+        if last.0 != now {
+            last = (now, Instant::now());
+        }
+        let Some(there) = now else { continue };
+        let left = (there.center().y - seen.center().y).abs();
+        if left < seen.h / 4.0 && asked.elapsed() < JUMPS_WITHIN {
+            return now;
+        }
+        if left <= ARRIVED {
+            ticket.rest(COMES_TO_REST);
+            break;
+        }
+        // At the end of a page nothing comes to the middle.
+        if last.1.elapsed() > TELLS_WITHIN {
+            break;
         }
     }
     area()

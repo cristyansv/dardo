@@ -238,6 +238,8 @@ mod tests {
                     "live.transcript",
                     json!({"role": "agent", "text": "On it.", "final": true})
                 ),
+                // It is through with what they said.
+                ("live.transcript", json!({"role": "agent", "text": "", "final": true})),
                 (
                     "live.activity",
                     json!({"who": "agent", "active": false, "interrupted": true})

@@ -72,6 +72,7 @@ impl App {
                     stage.transcript(&text, now());
                     self.tongue.hears(&text);
                 }
+                Speaker::Agent if text.is_empty() => self.live.answers(),
                 Speaker::Agent => {
                     stage.saying(&text, now());
                     self.serves();

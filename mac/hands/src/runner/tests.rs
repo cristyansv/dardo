@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -362,31 +363,63 @@ fn a_section_comes_to_the_top() {
 /// Its browser says of what is below only that it is.
 #[test]
 fn what_is_far_below_comes_into_view_first() {
-    let middle = Rect::new(200.0, 230.0, 250.0, 20.0);
-    let far = || heading("Usage", 339.0, 1.0);
-    let usage = || Reach::Words("usage".into());
-    let drive = everywhere(Mode::Drive);
-
     let mut world = world();
-    let part = far().coming_to(middle);
+    // The page keeps some room at its top free: it is not quite the middle.
+    let part = heading("Usage", 339.0, 1.0).coming_to(Rect::new(200.0, 240.0, 250.0, 20.0));
+    let usage = || Reach::Words("usage".into());
     world.show_page(std::slice::from_ref(&part));
     let dry = everywhere(Mode::DryRun);
     assert!(world.act(scroll(INSIDE, usage()), &dry).is_ok());
     assert!(part.done().is_empty(), "it only says what it would do");
     let is_nowhere = |(_, to): (Input, To)| to == To::Nowhere;
     assert!(world.sent.sent().into_iter().all(is_nowhere));
-    assert_eq!(world.scroll(INSIDE, usage(), &drive).1, 70);
+    assert_eq!(world.scroll(INSIDE, usage(), &everywhere(Mode::Drive)).1, 80);
     assert_eq!(part.done(), ["AXScrollToVisible"]);
+    // Fifty times a second while something is waited for.
+    assert!(part.reads() < 12, "a page that jumped is there");
+}
 
-    let mut glides = self::world();
-    let part = far().coming_to(Rect::new(200.0, 325.0, 250.0, 15.0));
-    glides.show_page(std::slice::from_ref(&part));
-    let arrives = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(400));
-        let _ = part.placed(Rect { y: 250.0, ..middle });
-    });
-    assert_eq!(glides.scroll(INSIDE, usage(), &drive).1, 90);
-    arrives.join().unwrap();
+/// A wheel that turns while the page still glides turns for nothing. Chrome
+/// tells only now and then where things are on the way.
+#[test]
+fn a_page_that_glides_is_waited_for() {
+    let at = |y: f64| Rect::new(200.0, y, 250.0, 20.0);
+    let edge = Rect::new(200.0, 339.0, 250.0, 1.0);
+    for (way, far, arrives_ms) in [
+        // 700 points, and it tells of the last one before it is there.
+        (
+            &[
+                (0, edge),
+                (340, at(270.0)),
+                (500, at(236.0)),
+                (670, at(231.0)),
+                (730, at(230.0)),
+            ][..],
+            70,
+            730,
+        ),
+        // 7600 points.
+        (
+            &[
+                (0, edge),
+                (1000, at(320.0)),
+                (1200, at(280.0)),
+                (1350, at(238.0)),
+                (1500, at(230.0)),
+            ],
+            70,
+            1500,
+        ),
+        // At the end of a page nothing comes to the middle.
+        (&[(0, edge), (340, at(310.0)), (500, at(300.0))], 140, 500),
+    ] {
+        let mut world = world();
+        world.show_page(&[heading("Usage", 339.0, 1.0).gliding(way)]);
+        let start = Instant::now();
+        let went = world.scroll(INSIDE, Reach::Words("usage".into()), &everywhere(Mode::Drive));
+        assert_eq!(went.1, far, "{way:?}");
+        assert!(start.elapsed() > Duration::from_millis(arrives_ms), "{way:?}");
+    }
 }
 
 #[test]
@@ -469,6 +502,125 @@ fn with_one_app_the_keys_go_to_it_alone() {
         Err("bad_command")
     );
     assert!(world.sent.sent().is_empty());
+}
+
+/// A shortcut in a menu: a character, and the modifiers as accessibility
+/// numbers them (shift 1, option 2, control 4, and 8 without cmd).
+fn at_keys((character, modifiers): (&str, u8)) -> Arc<FakeElement> {
+    FakeElement::new("AXMenuItem")
+        .with("AXMenuItemCmdChar", Attribute::Text(character.into()))
+        .with("AXMenuItemCmdModifiers", Attribute::Number(modifiers.into()))
+}
+
+/// An app with a menu that has only these, the last one in a menu of its own at
+/// the top.
+fn with_menu(items: &[(&str, u8)]) -> Arc<FakeElement> {
+    let around = |role: &str, inside: &[Arc<FakeElement>]| FakeElement::new(role).around(inside);
+    let mut items: VecDeque<_> = items.iter().copied().map(at_keys).collect();
+    if let Some(last) = items.pop_back() {
+        items.push_front(around("AXMenuItem", &[around("AXMenu", &[last])]));
+    }
+    let menu = around("AXMenu", items.make_contiguous());
+    let bar = around("AXMenuBar", &[around("AXMenuBarItem", &[menu])]);
+    FakeElement::new("AXApplication").with("AXMenuBar", Attribute::Element(bar))
+}
+
+/// On a keyboard without keys for the signs, as a Spanish one.
+#[test]
+fn a_shortcut_goes_to_the_keys_that_a_menu_has_for_it() {
+    let mut world = world();
+    for (keys, there) in [
+        ("cmd [", "cmd ñ"),
+        ("cmd option [", "cmd option ñ"),
+        ("cmd control [", "cmd control ñ"),
+        ("cmd shift [", "cmd shift ñ"),
+        ("cmd shift ]", "cmd shift ´"),
+        ("cmd =", "cmd *"),
+        ("cmd shift =", "cmd +"),
+        ("cmd /", "cmd '"),
+        ("cmd `", "cmd <"),
+    ] {
+        world.sent.moves(&names(keys), &names(there));
+    }
+    for (keys, items, pressed) in [
+        ("cmd [", &[("N", 0), ("Ñ", 0), ("´", 0)][..], "cmd ñ"),
+        ("cmd [", &[("Ñ", 1), ("Ñ", 2), ("Ñ", 8)], "cmd ["),
+        ("cmd option [", &[("Ñ", 2)], "cmd option ñ"),
+        ("cmd option [", &[("Ñ", 0)], "cmd option ["),
+        ("cmd control [", &[("Ñ", 4)], "cmd control ñ"),
+        ("cmd shift ]", &[("´", 0), ("´", 1)], "cmd shift ´"),
+        // No menu has it there. The next tab has other keys, too, in most apps.
+        ("cmd shift ]", &[("Ñ", 1), ("\t", 13), ("\t", 12)], "control tab"),
+        ("cmd shift [", &[("\t", 12), ("\t", 13)], "control shift tab"),
+        ("cmd shift ]", &[("\t", 4)], "cmd shift ]"),
+        ("cmd =", &[("+", 0)], "cmd +"),
+        ("cmd shift =", &[], "cmd +"),
+        // The Mac itself takes this one, and a web page looks at the sign.
+        ("cmd `", &[], "cmd <"),
+        ("cmd /", &[], "cmd /"),
+        // Nothing moved here.
+        ("cmd c", &[("C", 0)], "cmd c"),
+    ] {
+        world.desk.describe(NOTES, with_menu(items));
+        let press = Action::Press(names(keys));
+        world.act(press, &everywhere(Mode::Drive)).unwrap();
+        let sent: Vec<_> = world.keys().into_iter().map(|(key, _)| key).collect();
+        assert_eq!(sent, names(pressed), "{keys} with {items:?}");
+    }
+}
+
+#[test]
+fn the_menus_are_those_of_the_app_that_gets_the_keys() {
+    let mut world = world();
+    world.sent.moves(&["cmd", "["], &["cmd", "ñ"]);
+    let chat = with_menu(&[]);
+    world.desk.describe(NOTES, with_menu(&[("Ñ", 0)]));
+    world.desk.describe(CHAT, chat.clone());
+    fn last(world: &mut World, keys: &[Key], scope: &Scope) -> (Key, To) {
+        world.act(Action::Press(keys.to_vec()), scope).unwrap();
+        world.keys().pop().unwrap()
+    }
+    let back = ["cmd", "["];
+    let sent = last(&mut world, &back, &only_notes(Mode::Drive));
+    assert_eq!(sent, ("ñ", To::Process(NOTES)));
+    world.desk.bring_forward(CHAT);
+    let sent = last(&mut world, &back, &only_notes(Mode::Background));
+    assert_eq!(sent, ("ñ", To::Process(NOTES)));
+    assert_eq!(chat.reads(), 0);
+    let sent = last(&mut world, &back, &everywhere(Mode::Drive));
+    assert_eq!(sent, ("[", To::System));
+    // Nobody looks for what is where it always was.
+    let looked = chat.reads();
+    let sent = last(&mut world, &["cmd", "c"], &everywhere(Mode::Drive));
+    assert_eq!((sent, chat.reads()), (("c", To::System), looked));
+}
+
+/// Somebody keeps thousands of bookmarks in a menu.
+#[test]
+fn a_menu_without_end_is_not_read_to_its_end() {
+    let mut world = world();
+    world.sent.moves(&["cmd", "/"], &["cmd", "'"]);
+    let read = Arc::new(AtomicUsize::new(0));
+    let slow = || {
+        let read = read.clone();
+        at_keys(("B", 0)).meanwhile(move || {
+            read.fetch_add(1, Ordering::Relaxed);
+            std::thread::sleep(Duration::from_millis(50));
+        })
+    };
+    let menu = FakeElement::new("AXMenu").around(&std::iter::repeat_with(slow).take(100).collect::<Vec<_>>());
+    let app = FakeElement::new("AXApplication").with("AXMenuBar", Attribute::Element(menu));
+    world.desk.describe(NOTES, app);
+    let press = Action::Press(vec!["cmd", "/"]);
+    world.act(press, &everywhere(Mode::Drive)).unwrap();
+    assert_eq!(world.keys().pop().unwrap().0, "/");
+    let read = read.load(Ordering::Relaxed);
+    assert!((1..=30).contains(&read), "{read} of 100");
+}
+
+/// Keys by their names, with spaces between them.
+fn names(keys: &'static str) -> Vec<Key> {
+    keys.split(' ').collect()
 }
 
 #[test]

@@ -110,8 +110,10 @@ struct App {
     home: Home,
     /// What `dardo doctor` knows of the app.
     check: Option<AppCheck>,
-    /// When somebody last did or said something.
+    /// When somebody last did something, or it did something for them.
     stirred: Instant,
+    /// A newer version waits until nobody would notice.
+    is_due: bool,
     /// A newer version has its place, and begins once this one is gone.
     is_replaced: bool,
 }
@@ -152,6 +154,8 @@ enum Errand {
     /// A pause, and then what failed.
     Again,
     Updates,
+    /// To look for a moment for the newer version.
+    Gap,
     Install,
 }
 
@@ -213,6 +217,7 @@ impl App {
             home: Home::default(),
             check: None,
             stirred: Instant::now(),
+            is_due: false,
             is_replaced: false,
         };
         app.look_at_permissions();
@@ -287,6 +292,7 @@ impl App {
             Wish::OpenSystemSettings => self.open_system_settings(),
             Wish::SeePermissions => self.look_at_permissions(),
             Wish::SeeModels => self.look_at_models(),
+            Wish::SeeVersion => self.ports.updates.look_now(),
             Wish::Download(spec) => self.download(spec),
             Wish::CancelDownload => self.cancel_download(),
             Wish::Delete(spec) => self.delete(&spec),
@@ -317,6 +323,7 @@ impl App {
         self.fetch_speech_model();
         self.look_for_needs();
         self.look_for_updates();
+        self.look_for_a_gap();
         self.hint();
         self.deliver();
     }

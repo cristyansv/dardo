@@ -67,6 +67,8 @@ static MUTE_WORDS: Words = LazyLock::new(|| {
         "silencio", "silencia el micro", "silencia el micrófono", "apaga el micro", "apaga el micrófono",
         "deja de escuchar", "deja de escucharme", "para de escuchar", "para de escucharme", "no escuches",
         "no me escuches",
+        // "Mute" as a Spanish voice says it, and the model writes it
+        "mude",
     ]
     .map(bare)
     .into()
@@ -251,6 +253,7 @@ mod tests {
             "Dardo, mute!",
             "Mute yourself, please.",
             "Mute the mic.",
+            "Mude.",
             "Turn off the microphone.",
             "Stop listening.",
             "Stop listening to me!",

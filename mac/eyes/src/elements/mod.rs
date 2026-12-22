@@ -6,6 +6,7 @@ mod context;
 mod icons;
 mod on_top;
 mod open;
+mod takes_text;
 mod under;
 mod walk;
 
@@ -18,6 +19,7 @@ use dardo_system::{App, Desk, Facts, Handle, Mapping, Rect};
 use self::context::{NAME, cut, dialog_text, is_dialog, name, own_name};
 use self::icons::icons;
 use self::on_top::on_top;
+use self::takes_text::takes_text;
 pub use self::under::under;
 use self::walk::{reported_role, walk, walk_through};
 use crate::budget::{Budget, after};
@@ -108,31 +110,28 @@ pub fn search(desk: &dyn Desk, scope: Scope, picture: Mapping) -> Vec<AxElement>
     })
 }
 
-/// What Return or Space would press, and the dialog around it. Never what is
-/// written in it.
+/// What Return or Space would press, the dialog around it, and whether a text
+/// goes into it. Never what is written in it.
 pub fn focus(app: &Handle) -> Option<AxFocus> {
     let mut outwards = app.focused()?.outwards();
-    let (_, facts) = outwards.next()?;
+    let (focused, facts) = outwards.next()?;
+    let around = outwards.take(PARENTS);
+    let around: Vec<_> = around.take_while(|(_, facts)| facts.role != "AXApplication").collect();
     let mut title = name(&facts).to_string();
     let mut context = String::new();
-    for (around, facts) in outwards.take(PARENTS) {
-        match facts.role.as_str() {
-            "AXApplication" => break,
-            "AXWindow" => {}
-            _ if title.is_empty() => title = cut(own_name(&facts), NAME).to_string(),
-            _ => {}
+    for (element, facts) in &around {
+        if title.is_empty() && facts.role != "AXWindow" {
+            title = cut(own_name(facts), NAME).to_string();
         }
-        if context.is_empty() && is_dialog(&facts) {
-            context = dialog_text(&around, &facts);
-        }
-        if !title.is_empty() && !context.is_empty() {
-            break;
+        if context.is_empty() && is_dialog(facts) {
+            context = dialog_text(element, facts);
         }
     }
     Some(AxFocus {
         role: reported_role(&facts).to_string(),
         title,
         context: (!context.is_empty()).then_some(context),
+        takes_text: takes_text(&focused, &facts, &around),
         after_cmd: None,
     })
 }
@@ -729,6 +728,22 @@ mod tests {
         assert_eq!(told(&password).0, "AXSecureTextField");
         let nothing: Handle = FakeElement::new("AXApplication");
         assert_eq!(focus(&nothing), None);
+    }
+
+    #[test]
+    fn the_focus_says_whether_a_text_typed_now_goes_anywhere() {
+        let told = |focused: &Arc<FakeElement>| {
+            let app = FakeElement::new("AXApplication");
+            let app: Handle = app.with("AXFocusedUIElement", Attribute::Element(focused.clone()));
+            focus(&app).unwrap().takes_text
+        };
+        let page = || with(FakeElement::new("AXWebArea"), "ChromeAXNodeId", "1");
+        let page = || page().around(&[text("News", 0.0)]);
+        assert_eq!(told(&FakeElement::new("AXTextField")), Some(true));
+        assert_eq!(told(&page()), Some(false));
+        let ad = page();
+        let _around = page().around(&[FakeElement::new("AXGroup").around(slice::from_ref(&ad))]);
+        assert_eq!(told(&ad), None, "it lies in another page");
     }
 
     #[test]

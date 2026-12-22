@@ -166,10 +166,10 @@ how you are signed in. Check that the terms of your plan allow it.
   your Mac does.
 - Your voice stays on your Mac, unless you pick a service to hear you.
 - There are no statistics and no reports.
-- The app keeps itself up to date. Every ten minutes it asks GitHub for its latest
-  release, with nothing about you or your Mac in the question, and takes it only
-  with the signature of the one you have. `updates = false` in
-  `~/.config/dardo/config.toml` turns that off.
+- The app keeps itself up to date. Every ten minutes, and when you open its menu or
+  its settings, it asks GitHub for its latest release, with nothing about you or
+  your Mac in the question, and takes it only with the signature of the one you
+  have. `updates = false` in `~/.config/dardo/config.toml` turns that off.
 - Password fields are black in the pictures and never read. A field that its app
   does not call a password field cannot be known.
 - Keys are in the login keychain. Settings, tasks and memory are files that only

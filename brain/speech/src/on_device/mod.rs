@@ -22,7 +22,7 @@ pub use store::{Store, StoreError};
 pub struct OnDevice {
     model: &'static SpeechModel,
     store: Store,
-    language: &'static str,
+    languages: Vec<&'static str>,
 }
 
 impl OnDevice {
@@ -31,7 +31,7 @@ impl OnDevice {
         OnDevice {
             model,
             store: Store::new(env),
-            language: language::choose(model, language, env),
+            languages: language::choose(model, language, env),
         }
     }
 }
@@ -42,11 +42,11 @@ impl Recognizer for OnDevice {
     }
 
     fn warm(&self) -> LocalBoxFuture<'_, Result<(), SpeechError>> {
-        engine::warm(self.model, &self.store, self.language).boxed_local()
+        engine::warm(self.model, &self.store, &self.languages).boxed_local()
     }
 
     fn transcribe(&self, samples: Samples, rate: u32) -> LocalBoxFuture<'_, Result<String, SpeechError>> {
-        engine::transcribe(self.model, &self.store, samples, rate, self.language).boxed_local()
+        engine::transcribe(self.model, &self.store, samples, rate, &self.languages).boxed_local()
     }
 }
 
@@ -66,12 +66,18 @@ mod tests {
         for model in models {
             for (clip, language, said) in [
                 ("en_open_type", "en", "Open the notes fixture and type hello."),
-                ("fr_stop", "fr", "Arrête."),
+                ("fr_open_type", "fr", "Ouvre les notes et tape bonjour."),
                 ("cough", "en", ""),
             ] {
-                let speech = OnDevice::new(model, language, &env);
-                let text = speech.transcribe(recorded(clip).into(), 16_000).await.unwrap();
-                assert_eq!(text, said, "{}, {clip}", model.spec);
+                let one = OnDevice::new(model, language, &env);
+                let both = OnDevice {
+                    languages: vec!["fr", "en"],
+                    ..OnDevice::new(model, "", &env)
+                };
+                for speech in [one, both] {
+                    let text = speech.transcribe(recorded(clip).into(), 16_000).await.unwrap();
+                    assert_eq!(text, said, "{}, {clip}, in {:?}", model.spec, speech.languages);
+                }
             }
         }
     }

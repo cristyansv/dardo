@@ -39,6 +39,8 @@ pub struct Element {
     pub is_disabled: bool,
     /// The bundle id of the app it belongs to.
     pub app: String,
+    /// Of what has the keys: whether what is typed goes into a text there. `None`: its app does not say.
+    pub takes_text: Option<bool>,
     /// In pixels of the picture.
     pub area: Area,
 }
@@ -64,6 +66,7 @@ impl Element {
                 .unwrap_or_default(),
             is_disabled: told.enabled == Some(false),
             app: words(told.app),
+            takes_text: told.takes_text,
             area: Area {
                 x: told.x,
                 y: told.y,
@@ -241,6 +244,7 @@ mod tests {
             layer: Some("window".into()),
             enabled: Some(false),
             app: Some("com.apple.Notes".into()),
+            takes_text: Some(false),
             x: 5,
             ..AxElement::default()
         };
@@ -254,7 +258,7 @@ mod tests {
             ("AXButton", "Send now", "")
         );
         assert_eq!((element.value.len(), &*element.layer, element.area.x), (200, "", 5));
-        assert!(element.is_disabled);
+        assert!(element.is_disabled && element.takes_text == Some(false));
         assert_eq!(Element::read(AxElement::default()), None, "it has no role");
     }
 }

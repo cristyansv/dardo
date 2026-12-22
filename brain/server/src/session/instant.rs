@@ -305,16 +305,20 @@ mod tests {
         let cannot = json!({"mode": "drive"});
         let typed = &["type \"llego tarde\""][..];
         let placed = &["click 10 20", "type \"llego tarde\"", "done \"typed\""][..];
+        let mut page = named("AXWebArea", "message body");
+        page["takes_text"] = json!(true);
         for (asked, focused, lines) in [
-            (&can_tell, Some("AXTextArea"), typed),
-            (&can_tell, Some("AXButton"), placed),
+            (&can_tell, Some(named("AXTextArea", "Note")), typed),
+            (&can_tell, Some(named("AXButton", "Note")), placed),
+            // A mail is written in a page.
+            (&can_tell, Some(page), typed),
             // Nobody knows. The user turned to Dardo to say it.
             (&can_tell, None, typed),
-            (&cannot, Some("AXButton"), typed),
+            (&cannot, Some(named("AXButton", "Note")), typed),
         ] {
             let by_a_model = ScriptedModel::new(["click 10 20\ntype \"llego tarde\"\ndone \"typed\"\n"]);
             let world = World::with(asked.clone(), by_a_model, judged_by_words());
-            world.app.focused.replace(focused.map(|role| named(role, "Note")));
+            world.app.focused.replace(focused.clone());
             say(&world, "Escribe llego tarde.").await;
             assert_eq!(world.app.lines(), lines, "{focused:?}");
             assert_eq!(world.app.values("task.updated", "state"), ["active", "done"]);

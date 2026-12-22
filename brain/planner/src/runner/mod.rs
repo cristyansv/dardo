@@ -12,6 +12,7 @@ mod turned;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::future::ready;
 use std::rc::Rc;
 
 use dardo_gate::{Gate, Verdict};
@@ -27,7 +28,7 @@ use crate::card;
 use crate::clocks::{Marks, Unseen};
 use crate::drawings::{Drawings, drawing_news};
 use crate::elements::{ElementStore, TABLE_WAIT};
-use crate::forecast::{Forecast, Planned, Where};
+use crate::forecast::{Forecast, Planned, Where, types_a_text};
 use crate::halt::Halt;
 use crate::hands::Hands;
 use crate::hold::FrameHold;
@@ -204,7 +205,8 @@ impl Runner {
         let elements = table.as_ref().map(|table| &table.elements);
         let ask = |place| match place {
             Where::Under(at) => hands.under(at, frame),
-            Where::Keys => hands.keys(),
+            Where::Keys if self.needs_the_keys(&cmd) => hands.keys(),
+            Where::Keys => Box::pin(ready(None)),
         };
         let planned = forecast.borrow_mut().plan(&cmd, elements, &report, ask);
         let check = {
@@ -221,6 +223,12 @@ impl Runner {
             check,
             marks,
         }
+    }
+
+    /// What has them says what to ask the user about, and whether a text has a
+    /// place to go.
+    fn needs_the_keys(&self, cmd: &Command) -> bool {
+        self.parts.gate.asks() || types_a_text(cmd)
     }
 
     /// What the gate knows about the run.

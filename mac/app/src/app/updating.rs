@@ -3,7 +3,7 @@
 use std::process;
 use std::time::Duration;
 
-use dardo_protocol::Label;
+use dardo_protocol::brain::Speaker;
 use dardo_stage::COMPANION;
 use dardo_system::Window;
 use dardo_update::Update;
@@ -15,18 +15,25 @@ use crate::open;
 use crate::session::Told;
 use crate::show::{self, now};
 
-/// So long nobody did or said anything.
-const QUIET: Duration = Duration::from_secs(60);
+/// So long nobody did anything, and it did nothing for them. It is short: who
+/// talks to it all day never leaves a long one.
+const QUIET: Duration = Duration::from_secs(10);
+const LOOKS: Duration = Duration::from_secs(1);
 /// No menu bar is higher, in points. The box that opens from the icon has the
 /// same level as that, and is much higher.
 const MENU_BAR: f64 = 50.0;
 
 impl Event {
-    /// Somebody did or said something. The rest comes by itself.
+    /// Somebody did something, or it did something for them. That there is talk
+    /// in the room is none: only what comes of it tells for whom it was.
     pub(super) fn is_life(&self) -> bool {
         match self {
             Event::Wish(_) | Event::Session(open::News::Takeover(_)) | Event::Show(show::News::Touch(_)) => true,
-            Event::Session(open::News::Told(news)) => !matches!(news, Told::Sees(_) | Told::Live(_) | Told::Ended),
+            Event::Session(open::News::Told(news)) => match news {
+                Told::Sees(_) | Told::Live(_) | Told::Talks(_) | Told::Ended => false,
+                Told::Heard(words) => words.role == Speaker::Agent && !words.text.is_empty(),
+                _ => true,
+            },
             Event::Microphone(_) | Event::Show(_) | Event::Mind(_) | Event::Errand(_) => false,
         }
     }
@@ -47,6 +54,7 @@ impl App {
         if !thinker.config.updates || self.view.settings.agreed.is_none() {
             self.errands.cancel(&Errand::Updates);
             self.view.update = None;
+            self.is_due = false;
         } else if !self.errands.is_under_way(&Errand::Updates) {
             let news = self.ports.updates.news();
             let news = news.map(|update| then(move |app| app.follow_update(update)));
@@ -54,21 +62,40 @@ impl App {
         }
     }
 
+    /// It is told every few seconds, and what fails is tried once each time.
     fn follow_update(&mut self, update: Update) {
-        if matches!(update, Update::Coming(_)) && self.is_quiet() {
+        self.is_due = matches!(update, Update::Coming(_));
+        self.view.update = Some(update);
+    }
+
+    pub(super) fn look_for_a_gap(&mut self) {
+        if self.is_due && self.is_quiet() {
+            self.is_due = false;
             let install = self.ports.updates.install();
             let install = install.map(|is_done| then(move |app| app.is_replaced = is_done));
             self.errands.start(Errand::Install, once(install));
         }
-        self.view.update = Some(update);
+        // Often only time has to go by.
+        self.look_while(self.is_due, Errand::Gap, LOOKS, |_| {});
     }
 
-    /// Nobody would notice that the app is gone for a moment.
+    /// Nobody would notice that the app is gone for a moment. That Live is on
+    /// is no reason to wait: it goes on by itself.
     fn is_quiet(&self) -> bool {
-        let is_busy = matches!(self.view.doing, Some(Label::Thinking | Label::Working | Label::Asking))
-            || self.tasks.active().is_some()
+        // They wait for these, and would have to begin once more.
+        let mut errands = [
+            Errand::Download,
+            Errand::Words,
+            Errand::Claude,
+            Errand::Key,
+            Errand::Permissions,
+        ]
+        .iter();
+        let is_busy = self.is_at_work()
             || self.wants_anything()
-            || self.errands.is_under_way(&Errand::Download);
+            || self.live.is_in_talk()
+            || self.show.stage.is_read(now())
+            || errands.any(|errand| self.errands.is_under_way(errand));
         !is_busy && self.stirred.elapsed() >= QUIET && !self.has_open_windows()
     }
 

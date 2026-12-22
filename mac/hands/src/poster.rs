@@ -21,6 +21,9 @@ use crate::plan::{Event, Input, To};
 
 pub trait Poster {
     fn post(&mut self, event: &Event, to: To) -> Result<(), Refusal>;
+    /// The keys that menus have for these on the user's keyboard. `None`: the
+    /// same ones.
+    fn in_menus(&self, keys: &[Key]) -> Option<Vec<Key>>;
 }
 
 pub struct Quartz {
@@ -46,6 +49,10 @@ impl Poster for Quartz {
             }
         }
         Ok(())
+    }
+
+    fn in_menus(&self, keys: &[Key]) -> Option<Vec<Key>> {
+        self.layout.in_menus(keys)
     }
 }
 
@@ -235,6 +242,7 @@ mod tests {
 
     use super::*;
     use crate::keys::flags_of;
+    use crate::shortcuts::Shortcuts;
 
     const AT: Point = Point::new(120.0, 130.0);
 
@@ -247,7 +255,7 @@ mod tests {
             code: 26,
             flags: flags_of(["shift"]),
         };
-        Quartz::new(Arc::new(desk), Layout::of([('/', slash)]))
+        Quartz::new(Arc::new(desk), Layout::of([('/', slash)], Shortcuts::default()))
     }
 
     fn made(quartz: &mut Quartz, input: Input, to: To) -> Vec<Made> {

@@ -235,6 +235,11 @@ impl Gate {
         verdict
     }
 
+    /// The user wants to hear of what could go wrong.
+    pub fn asks(&self) -> bool {
+        self.settings.asks != Asks::Never
+    }
+
     /// The keys and buttons held by the lines that ran.
     pub fn held(&self) -> BTreeSet<Hold> {
         self.keyboard.held()

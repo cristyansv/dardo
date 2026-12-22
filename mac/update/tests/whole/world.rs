@@ -60,7 +60,8 @@ impl TestMac {
 
     /// From now on. What anybody does meanwhile takes none of it.
     pub fn give(&self, time: Duration) {
-        self.time.lock().unwrap().left = time;
+        let mut clock = self.time.lock().unwrap();
+        (clock.left, clock.is_over) = (time, false);
     }
 
     /// What it tells within that time, in words, and each time that changes.
@@ -85,13 +86,16 @@ impl TestMac {
 impl Mac for TestMac {
     fn wait(&self, time: Duration) -> LocalBoxFuture<'static, Duration> {
         let clock = self.time.clone();
+        let mut waits = time;
         let wait = future::poll_fn(move |_| {
             let mut clock = clock.lock().unwrap();
-            clock.is_over = clock.left < time;
+            let passed = waits.min(clock.left);
+            clock.left -= passed;
+            waits -= passed;
+            clock.is_over = !waits.is_zero();
             if clock.is_over {
                 return Poll::Pending;
             }
-            clock.left -= time;
             Poll::Ready(time + std::mem::take(&mut clock.slept))
         });
         wait.boxed_local()

@@ -57,6 +57,8 @@ pub enum Where {
 #[derive(Debug, Clone, Default)]
 pub struct Planned {
     targets: Vec<Found>,
+    /// What has the keys when it types.
+    typed_into: Vec<Found>,
     held: BTreeSet<Hold>,
     /// Where a `hold mouse` line presses the button.
     pub presses_at: Option<Point>,
@@ -65,9 +67,12 @@ pub struct Planned {
 }
 
 impl Planned {
-    /// Nobody could say before what the line uses. In its turn the app can.
+    /// In its turn the app has to say what has the keys: nobody could before, or
+    /// it takes no text and one is typed.
     pub async fn waits_for_the_keys(&self) -> bool {
-        self.is_early && self.landing().await.targets.is_empty()
+        let keys = join_all(self.typed_into.iter().cloned()).await;
+        let misses_a_text = keys.iter().flatten().any(|element| takes_no_text(element));
+        misses_a_text || (self.is_early && self.landing().await.targets.is_empty())
     }
 
     /// Where it lands, once the app has said what is there.
@@ -176,6 +181,7 @@ impl Forecast {
         let presses_at = cmd.holds_mouse().then_some(self.pointer).flatten();
         Planned {
             targets,
+            typed_into: if types_a_text(cmd) { keys } else { vec![] },
             held,
             presses_at,
             is_early,
@@ -239,6 +245,16 @@ impl Forecast {
             _ => None,
         }
     }
+}
+
+/// More than a Tab or a Return, and for whatever has the keys.
+pub fn types_a_text(cmd: &Command) -> bool {
+    matches!(&cmd.verb, Verb::Type(text) if text.chars().any(|c| !c.is_whitespace()))
+}
+
+/// Its app says so, as of a page to read or a button.
+pub fn takes_no_text(element: &Element) -> bool {
+    element.takes_text == Some(false)
 }
 
 /// It types, or presses whatever has the keys.
@@ -526,6 +542,61 @@ mod tests {
                 .1
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn the_app_says_again_what_has_the_keys_before_a_text_that_nothing_takes() {
+        for (lines, takes_text, again) in [
+            (&["type \"ab\""][..], Some(false), true),
+            (&["type \"a b\""], Some(false), true),
+            (&["type \"ab\""], Some(true), false),
+            // A game takes keys without a field, and its app cannot tell.
+            (&["type \"ab\""], None, false),
+            // The field that was clicked has them.
+            (&["click 10 10", "type \"ab\""], Some(false), false),
+            // These are keys.
+            (&["type \" \\t\\n\""], Some(false), false),
+            (&["press a"], Some(false), false),
+            (&["press return"], Some(false), false),
+        ] {
+            let page = Element {
+                takes_text,
+                ..element("AXWebArea", "News")
+            };
+            let reported = Report {
+                focus: Some(page.clone().into()),
+                ..focus_on("", "")
+            };
+            for report in [reported, Report::default()] {
+                let (form, mut forecast) = (form(), forecast());
+                let mut planned = Planned::default();
+                for text in lines {
+                    let page = Arc::new(page.clone());
+                    let ask = |_| ready(Some(page)).boxed_local();
+                    planned = forecast.plan(&line(text), Some(&form), &report, ask);
+                }
+                let waits = planned.waits_for_the_keys().now_or_never().unwrap();
+                assert_eq!(waits, again, "{lines:?} into {page:?}");
+            }
+        }
+    }
+
+    /// The page took them back since that turn.
+    #[test]
+    fn what_the_app_reports_is_newer_than_the_field_of_a_turn_before() {
+        let page = Element {
+            takes_text: Some(false),
+            ..element("AXWebArea", "News")
+        };
+        let report = Report {
+            focus: Some(page.into()),
+            ..focus_on("", "")
+        };
+        let (form, mut forecast) = (form(), forecast());
+        forecast.plan(&line("click 10 10"), Some(&form), &report, nothing);
+        forecast.new_turn(BTreeSet::new());
+        let planned = forecast.plan(&line("type \"ab\""), Some(&form), &report, nothing);
+        assert!(planned.waits_for_the_keys().now_or_never().unwrap());
     }
 
     #[test]

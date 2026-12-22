@@ -9,6 +9,7 @@ mod menu;
 mod open;
 mod scroll;
 mod send;
+mod shortcut;
 #[cfg(test)]
 mod tests;
 

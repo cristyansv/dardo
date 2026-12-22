@@ -42,11 +42,11 @@ impl Runner {
             return self.act_behind(action, app, selection, ticket);
         }
         let there = app.and_then(|app| self.process_of(app)).map(|app| app.pid);
-        let measured = match scope.mode {
+        let fitted = match scope.mode {
             Mode::DryRun => None,
-            _ => self.measured(action, there, ticket)?,
+            _ => self.fitted(action, there, ticket)?,
         };
-        let events = self.plan(measured.as_ref().unwrap_or(action));
+        let events = self.plan(fitted.as_ref().unwrap_or(action));
         chords::check(&events, &self.held, app.is_some())?;
         match app {
             _ if scope.mode == Mode::DryRun => self.send(&events, Route::all(To::Nowhere), None, ticket),
@@ -56,6 +56,16 @@ impl Runner {
                 aim::check(&*self.desk, &app.name, process.pid, &aim::presses(&events))?;
                 self.send(&events, only_keys(process), Some(process), ticket)
             }
+        }
+    }
+
+    /// The same for the app that is there: a scroll by its distance, and a
+    /// shortcut by the keys that the user's keyboard has for it. `None`: as it
+    /// is.
+    fn fitted(&self, action: &Action, app: Option<i32>, ticket: &Ticket) -> Result<Option<Action>, Refusal> {
+        match action {
+            Action::Press(keys) => Ok(self.shortcut(keys, app).map(Action::Press)),
+            _ => self.measured(action, app, ticket),
         }
     }
 
@@ -121,8 +131,8 @@ impl Runner {
     }
 
     fn send_behind(&mut self, action: &Action, process: Process, ticket: &Ticket) -> Result<Done, Refusal> {
-        let measured = self.measured(action, Some(process.pid), ticket)?;
-        let events = self.plan(measured.as_ref().unwrap_or(action));
+        let fitted = self.fitted(action, Some(process.pid), ticket)?;
+        let events = self.plan(fitted.as_ref().unwrap_or(action));
         chords::check(&events, &self.held, true)?;
         self.send(&events, Route::all(To::Process(process.pid)), None, ticket)
     }

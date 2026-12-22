@@ -126,7 +126,10 @@ impl Default for World {
 pub struct FakeDesk {
     me: Weak<FakeDesk>,
     elements: RefCell<Option<Vec<Element>>>,
+    /// What the user saw and heard.
     pub news: RefCell<Vec<News>>,
+    /// How many times the model was through with what they said.
+    pub through: Cell<usize>,
     /// How many times something new began.
     pub begins: Cell<usize>,
     /// The lines that got a turn, in order.
@@ -171,7 +174,10 @@ impl FakeDesk {
 
 impl Desk for FakeDesk {
     fn tell(&self, news: News) {
-        self.news.borrow_mut().push(news);
+        match news {
+            News::Through => self.through.set(self.through.get() + 1),
+            news => self.news.borrow_mut().push(news),
+        }
     }
 
     fn begins(&self) {

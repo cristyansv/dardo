@@ -137,7 +137,8 @@ pub struct Config {
     // Voice.
     /// Who hears push to talk. When only `local_stt` is set, that one does.
     pub stt: String,
-    /// ISO 639-1; empty: the recognizer detects it.
+    /// ISO 639-1. Empty: the recognizer finds it out, and a model on this
+    /// computer goes by the languages of the computer.
     pub stt_language: String,
     /// The speech model on this computer for Live with Claude Code, and for
     /// push to talk when `stt` cannot run. Empty: the first one downloaded.

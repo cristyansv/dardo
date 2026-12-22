@@ -96,6 +96,7 @@ fn element(focus: AxFocus, app: Option<String>) -> Option<Arc<Element>> {
         role: focus.role,
         title: Some(focus.title),
         dialog: focus.context,
+        takes_text: focus.takes_text,
         app,
         ..AxElement::default()
     };
@@ -118,7 +119,9 @@ mod tests {
     fn focus_after(line: Option<&str>) -> Value {
         json!({
             "frontmost_app": "Notes", "frontmost_bundle": "com.apple.Notes",
-            "ax_focus": {"role": "AXButton", "title": "OK", "context": "Delete?", "after_cmd": line},
+            "ax_focus": {
+                "role": "AXButton", "title": "OK", "context": "Delete?", "takes_text": false, "after_cmd": line,
+            },
         })
     }
 
@@ -164,6 +167,7 @@ mod tests {
         let button = Element {
             dialog: "Delete?".into(),
             app: "com.apple.Notes".into(),
+            takes_text: Some(false),
             ..element("AXButton", "OK")
         };
         assert_eq!(report.focus.as_deref(), Some(&button));

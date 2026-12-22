@@ -1,7 +1,7 @@
 //! The conversation: who talks, what is under way, and what breaks it off.
 
 use std::future::pending;
-use std::mem::replace;
+use std::mem::{replace, take};
 use std::pin::pin;
 use std::rc::Rc;
 use std::time::Duration;
@@ -129,6 +129,9 @@ impl Sounds {
 struct User {
     desk: Rc<dyn Desk>,
     talking: bool,
+    /// They said something, or only made a noise, and nobody is through with
+    /// that.
+    waits: bool,
     /// Until now; they may go on.
     said: Result<String, SpeechError>,
     /// They began to talk while the model was at work: what it is told then.
@@ -146,6 +149,7 @@ impl User {
         User {
             desk,
             talking: false,
+            waits: false,
             said: Ok(String::new()),
             interrupted: None,
             goes_on: false,
@@ -157,6 +161,7 @@ impl User {
     /// `goes_on`: about what is under way, or was asked.
     fn talks(&mut self, goes_on: bool) {
         if !replace(&mut self.talking, true) {
+            self.waits = true;
             (self.said, self.asked) = (Ok(String::new()), self.desk.question());
             if !goes_on {
                 self.desk.begins();
@@ -191,6 +196,13 @@ impl User {
         (self.said, self.answer) = (Ok(String::new()), None);
         if self.talking {
             self.finishes();
+        }
+    }
+
+    /// Nothing is under way any more.
+    fn rests(&mut self) {
+        if !self.talking && take(&mut self.waits) {
+            self.desk.tell(News::Through);
         }
     }
 
@@ -252,6 +264,7 @@ impl Talk {
     }
 
     async fn rest(&mut self) -> Event {
+        self.user.rests();
         let note = async {
             if self.user.talking {
                 pending::<()>().await;
@@ -349,6 +362,12 @@ impl Talk {
     /// Until it is done, or something breaks it off: then that comes next.
     async fn answer(&mut self, task: Task) -> Option<Event> {
         let mut was_waiting = false;
+        let gives_time = self.mind.gives_time.clone();
+        // It may be set when the last answer was broken off.
+        gives_time.set(false);
+        // They began to talk while they had time to look. Nothing goes on until
+        // it is known whether that was only a noise.
+        let mut holds = false;
         let event = {
             let is_harmless = task.order.as_ref().is_some_and(|order| order.is_harmless);
             let mut soon = pin!(sleep(SOON));
@@ -360,7 +379,13 @@ impl Talk {
                         false => pending().await,
                     }
                 };
-                let next = unless(self.sounds.next(), unless(says_it_all, work.as_mut())).await;
+                let result = async {
+                    if holds {
+                        pending::<()>().await;
+                    }
+                    work.as_mut().await
+                };
+                let next = unless(self.sounds.next(), unless(says_it_all, result)).await;
                 let next = match next {
                     Ok(Ok(problem)) => {
                         problem.into_iter().for_each(|why| self.desk.tell(News::Says(why)));
@@ -381,10 +406,14 @@ impl Talk {
                     }
                     Event::Heard(Heard::Talking) => {
                         self.user.talks(true);
-                        self.user.asked.is_some()
+                        holds = gives_time.get();
+                        holds || self.user.asked.is_some()
                     }
-                    // A no is for the model, too: it may be about the rest of it.
-                    Event::Heard(Heard::Paused(said)) => self.user.answers(said, is_yes),
+                    Event::Heard(Heard::Paused(said)) => {
+                        let was_noise = take(&mut holds) && said.as_ref().is_ok_and(String::is_empty);
+                        // A no is for the model, too: it may be about the rest of it.
+                        self.user.answers(said, is_yes) || was_noise
+                    }
                     Event::Stop | Event::Note(_) => false,
                 };
                 if !goes_on {
@@ -589,6 +618,50 @@ mod tests {
                     told.contains("[the user said] but only a bit\n\n[No screenshot"),
                     "{told}"
                 );
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn it_tells_when_it_is_through_with_what_they_said() {
+        LocalSet::new()
+            .run_until(async {
+                for (words, replies) in [
+                    ("they talk to somebody else", ["SILENT"]),
+                    ("go to the next one", [PRESS]),
+                    ("next song", ["DONE"]),
+                    ("stop", ["DONE"]),
+                    // Only a noise.
+                    ("", ["DONE"]),
+                ] {
+                    let call = Call::start(ok(&[words]), replies).await;
+                    let through = &call.world.desk.through;
+                    call.hear(speech(600)).await;
+                    call.hear(quiet(400)).await;
+                    assert_eq!(through.get(), 0, "{words}: they may go on");
+                    call.hear(quiet(600)).await;
+                    assert_eq!(through.get(), 1, "{words}");
+                    call.hear(quiet(5000)).await;
+                    assert_eq!(through.get(), 1, "{words}: once");
+                }
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn it_is_not_through_while_it_works_or_they_talk_on() {
+        LocalSet::new()
+            .run_until(async {
+                let words = ok(&["fill in the form", "wait, not that one"]);
+                let call = Call::start(words, [PRESS, "All right."]).await;
+                let desk = &call.world.desk;
+                desk.takes.set(Duration::from_secs(9));
+                call.say().await;
+                assert!(desk.is_acting() && desk.through.get() == 0);
+                call.hear(speech(600)).await;
+                assert!(!desk.is_acting() && desk.through.get() == 0);
+                call.hear(quiet(700)).await;
+                assert_eq!(desk.through.get(), 1, "with both");
             })
             .await;
     }
@@ -962,6 +1035,85 @@ mod tests {
                 call.say().await;
                 assert_eq!(call.model.turns(), 2);
                 assert!(call.model.prompt(1).contains("[Dardo note] A noise interrupted you"));
+            })
+            .await;
+    }
+
+    const TOUR: &str = "wait 3000\npress control+tab\nwait 3000\npress control+tab\nDONE";
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cough_takes_no_time_from_them_to_look() {
+        LocalSet::new()
+            .run_until(async {
+                let call = Call::start(ok(&["go through my tabs", "(cough)"]), [TOUR]).await;
+                call.say().await;
+                call.news();
+                call.hear(quiet(1000)).await;
+                call.say().await;
+                assert_eq!(call.news(), [News::Talking(true), News::Talking(false)]);
+                assert_eq!(call.lines(), [""; 0]);
+                call.hear(quiet(600)).await;
+                assert_eq!(call.lines(), ["press control+tab"], "after three seconds");
+                call.hear(quiet(2800)).await;
+                assert_eq!(call.lines().len(), 1);
+                call.hear(quiet(200)).await;
+                assert_eq!((call.lines().len(), call.model.turns()), (2, 1));
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cough_ends_what_comes_after_their_time_to_look() {
+        LocalSet::new()
+            .run_until(async {
+                let call = Call::start(ok(&["go through my tabs", "(cough)"]), [TOUR, "SILENT"]).await;
+                call.world.desk.takes.set(Duration::from_secs(9));
+                call.say().await;
+                call.hear(quiet(3000)).await;
+                assert_eq!(call.lines(), ["press control+tab"], "it is under way");
+                call.say().await;
+                let told = call.model.prompt(1);
+                assert!(told.contains("press control+tab (broken off: "), "{told}");
+                assert!(told.contains("[Dardo note] A noise interrupted you"), "{told}");
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nothing_goes_on_from_the_moment_they_talk() {
+        LocalSet::new()
+            .run_until(async {
+                let said = ok(&["go through my tabs", "no, only the first one", "(cough)"]);
+                let call = Call::start(said, [TOUR, PRESS, "SILENT"]).await;
+                call.say().await;
+                call.hear(quiet(2400)).await;
+                call.world.desk.takes.set(Duration::from_secs(9));
+                call.hear(speech(900)).await;
+                assert_eq!(call.lines(), [""; 0], "their time was over by then");
+                call.hear(quiet(700)).await;
+                let told = call.model.prompt(1);
+                assert!(told.contains("wait 3000 (broken off: "), "{told}");
+                assert!(told.contains("press control+tab (not run: the user started talking over you)"));
+                assert!(told.contains("[the user said] no, only the first one\n\n[Dardo note] Those words"));
+                assert_eq!(call.lines(), ["press tab"]);
+                // What it does now is no time to look, and a noise ends it.
+                call.say().await;
+                assert!(call.model.prompt(2).contains("[Dardo note] A noise interrupted you"));
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_while_they_look_is_the_end_of_it() {
+        LocalSet::new()
+            .run_until(async {
+                let call = Call::start(ok(&["go through my tabs", "stop"]), [TOUR]).await;
+                call.say().await;
+                call.hear(quiet(2400)).await;
+                call.say().await;
+                sleep(Duration::from_secs(9)).await;
+                assert_eq!((call.lines(), call.model.turns()), (vec![], 1));
+                assert_eq!(call.world.desk.stops.get(), 1);
             })
             .await;
     }

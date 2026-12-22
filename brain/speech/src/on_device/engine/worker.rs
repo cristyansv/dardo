@@ -32,8 +32,8 @@ pub(super) struct Worker(Sender<Request>);
 pub(super) struct Recording {
     pub samples: Samples,
     pub rate: u32,
-    /// A code, or empty for a model that hears which it is.
-    pub language: &'static str,
+    /// Codes of those the user may be speaking.
+    pub languages: Vec<&'static str>,
 }
 
 struct Request {
@@ -159,7 +159,7 @@ impl Request {
             return Ok(String::new());
         }
         engine
-            .transcribe(&wave, self.recording.language, &self.run)
+            .transcribe(&wave, &self.recording.languages, &self.run)
             .map_err(|e| SpeechError::Local(format!("The speech model {spec} failed: {e}")))
     }
 
@@ -222,7 +222,7 @@ mod tests {
         b"\x08\x08B\x02\x10\r:7\n\x10\n\x01x\x12\x01y\"\x08Identity\x12\x01gZ\x0f\n\x01x\x12\n\
         \n\x08\x08\x01\x12\x04\n\x02\x08\x01b\x0f\n\x01y\x12\n\n\x08\x08\x01\x12\x04\n\x02\x08\x01";
 
-    /// An engine that says what happens to it. The language is its script.
+    /// An engine that says what happens to it. The languages are its script.
     struct Fake {
         spec: &'static str,
         events: Sender<String>,
@@ -242,11 +242,11 @@ mod tests {
     }
 
     impl Engine for Fake {
-        fn transcribe(&mut self, wave: &[f32], script: &str, run: &RunOptions) -> ort::Result<String> {
+        fn transcribe(&mut self, wave: &[f32], script: &[&str], run: &RunOptions) -> ort::Result<String> {
             self.say("hears");
             match script {
-                "panic" => resume_unwind(Box::new("on purpose")),
-                "wait" => self.go.lock().unwrap().recv().unwrap(),
+                ["panic"] => resume_unwind(Box::new("on purpose")),
+                ["wait"] => self.go.lock().unwrap().recv().unwrap(),
                 _ => {}
             }
             let folder = tempfile::tempdir().unwrap();
@@ -297,7 +297,7 @@ mod tests {
         Recording {
             samples: [1; 2400].into(),
             rate: 24_000,
-            language: script,
+            languages: vec![script],
         }
     }
 
