@@ -46,7 +46,7 @@ pub fn link() -> Retained<NSColor> {
 pub fn tone(tone: Tone) -> Retained<NSColor> {
     match tone {
         Tone::Good => dynamic(brand::GREEN),
-        Tone::Busy => dynamic(brand::ORANGE),
+        Tone::Busy => dynamic(brand::ACCENT),
         Tone::Waits => dynamic(brand::AMBER),
         Tone::Off => NSColor::tertiaryLabelColor(),
     }
@@ -56,9 +56,9 @@ pub fn paint(paint: Paint) -> Retained<NSColor> {
     match paint {
         Paint::Stage(0) => dynamic([0x8C919C, 0x6D7380]),
         Paint::Stage(1) => dynamic([0xC5C8CD, 0x4A4E57]),
-        Paint::Stage(2) => dynamic(brand::ORANGE),
+        Paint::Stage(2) => dynamic(brand::ACCENT),
         Paint::Stage(3) => dynamic([0xFFBCA0, 0xA8674F]),
-        Paint::Stage(4) => dynamic(brand::SKY),
+        Paint::Stage(4) => dynamic(brand::RED),
         Paint::Stage(_) => dynamic([0xB5D0FF, 0x46587A]),
         Paint::Waited => tone(Tone::Waits),
         Paint::Ink => ink(Style::Label),
@@ -66,14 +66,9 @@ pub fn paint(paint: Paint) -> Retained<NSColor> {
     }
 }
 
-/// From its tip to its far side.
-pub fn drop() -> [Retained<NSColor>; 3] {
-    brand::DROP.map(dynamic)
-}
-
 /// Dark enough for white letters on it.
 pub fn primary() -> Retained<NSColor> {
-    dynamic([0xC93C12, 0xC93C12])
+    plain(brand::FILL[0])
 }
 
 fn dynamic([light, dark]: Pair) -> Retained<NSColor> {
@@ -94,7 +89,7 @@ fn is_dark(appearance: &NSAppearance) -> bool {
     nearest.is_some_and(|name| &*name == dark)
 }
 
-fn plain(rgb: u32) -> Retained<NSColor> {
+pub fn plain(rgb: u32) -> Retained<NSColor> {
     let part = |shift: u32| f64::from(rgb >> shift & 0xFF) / 255.0;
     NSColor::colorWithSRGBRed_green_blue_alpha(part(16), part(8), part(0), 1.0)
 }

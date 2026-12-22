@@ -8,6 +8,7 @@ mod catcher;
 mod clock;
 mod companion;
 mod cover;
+mod glass;
 mod live;
 mod panel;
 mod voice_over;
@@ -27,6 +28,7 @@ pub(crate) use card::Card;
 use live::{Ground, Live, on};
 use watching::{LookWatch, look};
 
+use crate::paint::warm;
 use crate::scene::Scene;
 use crate::touch::Touch;
 
@@ -54,6 +56,7 @@ impl Overlay {
             look,
             is_unseen: false,
         };
+        warm();
         let live = Live::new(main, ground, scenes.clone(), own, touches, is_posting);
         let overlay = Overlay::of(main, live);
         overlay.live.turn();

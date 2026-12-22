@@ -14,29 +14,23 @@ pub(crate) struct Row {
     end: f64,
 }
 
-/// Where the companion speaks.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Balloon {
-    /// Without its tail.
-    pub area: Rect,
-    /// Where the tail ends: at the companion.
-    pub tail: Point,
-}
-
 /// Of a step's disc.
 pub(crate) const BADGE: f64 = 26.0;
 /// Of the button that takes a drawing away.
 const CLOSE: f64 = 18.0;
-/// Between the companion's middle and the middle of its pill.
-const TO_PILL: f64 = 37.0;
-/// Between the companion's middle and its bubble, whose tail fills half.
-const TO_BUBBLE: f64 = 24.0;
-const TAIL: f64 = 8.0;
-/// How wide the tail is at the bubble, and how round the bubble is.
-pub(crate) const TAIL_BASE: f64 = 10.0;
-pub(crate) const ROUND: f64 = 12.0;
-/// The widest that a bubble gets with its tail, and the room it keeps.
-const BUBBLE: f64 = 264.0;
+/// Of the button that stops the agent.
+pub(crate) const STOP: f64 = 26.0;
+/// What the companion says hangs from its tail, so far from its middle: what
+/// it points at stays free.
+const TO_CAPSULE: Size = Size::new(11.0, 10.0);
+/// How high it is with a single line, and how round.
+pub(crate) const LINE: f64 = 45.0;
+pub(crate) const ROUND: f64 = LINE / 2.0;
+/// From the companion's middle to that of the button, on the other side.
+const TO_STOP: Size = Size::new(8.0, TO_CAPSULE.h + ROUND);
+/// The room for the largest one. Where there is less it hangs the other way,
+/// also when it is small: it does not jump when it grows.
+const CAPSULE: Size = Size::new(450.0, 170.0);
 /// Between a card and what it is about.
 const CARD_GAP: f64 = 14.0;
 /// Between anything and the edge of the display.
@@ -133,27 +127,34 @@ pub(crate) fn close(shape: &Shape) -> Rect {
     Size::new(CLOSE, CLOSE).around(corner)
 }
 
-/// The companion's pill: under its middle, and over it where there is no room.
-pub(crate) fn pill(size: Size, middle: Point, display: Rect) -> Rect {
+/// To which side things hang from the companion: 1 is right, or down.
+fn hangs(middle: Point, display: Rect) -> Size {
+    let away = |is_free: bool| if is_free { 1.0 } else { -1.0 };
     let room = display.grown(-EDGE);
-    let below = size.around(middle.moved(0.0, TO_PILL));
-    let above = size.around(middle.moved(0.0, -TO_PILL));
-    inside(if below.bottom() <= room.bottom() { below } else { above }, room)
+    Size::new(
+        away(middle.x + TO_CAPSULE.w + CAPSULE.w <= room.right()),
+        away(middle.y + TO_CAPSULE.h + CAPSULE.h <= room.bottom()),
+    )
 }
 
-pub(crate) fn balloon(size: Size, middle: Point, display: Rect) -> Balloon {
-    let side = if middle.x + BUBBLE > display.right() { -1.0 } else { 1.0 };
-    let area = size.around(middle.moved(side * (TO_BUBBLE + size.w / 2.0), 0.0));
-    let area = inside(area, display.grown(-EDGE));
-    // The tail leaves from where the side is straight.
-    let corner = (size.h / 2.0).min(ROUND + TAIL_BASE / 2.0);
-    // On one line both limits are its middle, and rounding can turn them
-    // around, where `clamp` panics.
-    let y = middle.y.min(area.bottom() - corner).max(area.y + corner);
-    Balloon {
-        area,
-        tail: Point::new(middle.x + side * (TO_BUBBLE - TAIL), y),
-    }
+/// What the companion says or asks. It grows away from it.
+pub(crate) fn capsule(size: Size, middle: Point, display: Rect) -> Rect {
+    let to = hangs(middle, display);
+    let from = |to: f64, gap: f64, long: f64| to * gap + (to - 1.0) / 2.0 * long;
+    let (x, y) = (from(to.w, TO_CAPSULE.w, size.w), from(to.h, TO_CAPSULE.h, size.h));
+    inside(size.at(middle.x + x, middle.y + y), display.grown(-EDGE))
+}
+
+/// The button that stops the agent: always at the same place by it.
+pub(crate) fn stop(middle: Point, display: Rect) -> Rect {
+    let to = hangs(middle, display);
+    let at = middle.moved(-to.w * TO_STOP.w, to.h * TO_STOP.h);
+    inside(Size::new(STOP, STOP).around(at), display.grown(-EDGE))
+}
+
+/// Whether the companion is at the left of what it says.
+pub(crate) fn is_left(middle: Point, display: Rect) -> bool {
+    hangs(middle, display).w > 0.0
 }
 
 /// Its top left corner shows even when it is larger than the room.
@@ -276,38 +277,37 @@ mod tests {
     }
 
     #[test]
-    fn the_pill_is_under_the_companion_and_on_the_display() {
-        let size = Size::new(100.0, 26.0);
-        let place = |x: f64, y: f64| pill(size, Point::new(x, y), DISPLAY);
-        assert_eq!(place(500.0, 500.0), size.at(450.0, 524.0));
-        assert_eq!(place(1500.0, 500.0), size.at(1404.0, 524.0));
-        assert_eq!(place(500.0, 960.0), size.at(450.0, 910.0), "over it");
+    fn what_the_companion_says_leaves_free_what_it_points_at() {
+        let place = |x: f64, y: f64| {
+            let middle = Point::new(x, y);
+            (capsule(size(120.0), middle, DISPLAY), stop(middle, DISPLAY))
+        };
+        let (says, button) = place(500.0, 500.0);
+        assert_eq!(says, size(120.0).at(511.0, 510.0));
+        assert_eq!(button, Rect::new(479.0, 519.5, STOP, STOP));
+        assert!(button.right() < says.x, "and they are side by side");
+        assert_eq!(button.center().y, says.center().y);
+        assert!(is_left(Point::new(500.0, 500.0), DISPLAY));
+
+        let (says, button) = place(1400.0, 500.0);
+        assert_eq!(says, size(120.0).at(1269.0, 510.0), "to the left");
+        assert!(button.x > says.right() && !is_left(Point::new(1400.0, 500.0), DISPLAY));
+        assert_eq!(place(500.0, 900.0).0, size(120.0).at(511.0, 845.0), "over it");
     }
 
     #[test]
-    fn the_bubble_is_beside_the_companion() {
-        let size = Size::new(120.0, 34.0);
-        let place = |x: f64, y: f64| balloon(size, Point::new(x, y), DISPLAY);
-        let right = Balloon {
-            area: size.at(524.0, 483.0),
-            tail: Point::new(516.0, 500.0),
-        };
-        assert_eq!(place(500.0, 500.0), right);
-        let left = Balloon {
-            area: size.at(1256.0, 483.0),
-            tail: Point::new(1384.0, 500.0),
-        };
-        assert_eq!(place(1400.0, 500.0), left);
-        assert_eq!(place(500.0, 10.0).area, size.at(524.0, 8.0));
-        assert_eq!(place(500.0, 2.0).tail.y, 25.0, "it does not leave the bubble");
-    }
-
-    #[test]
-    fn a_bubble_of_one_line_goes_anywhere() {
-        for n in 0..1000 {
-            let y = 20.0 + f64::from(n) * 0.9;
-            let Balloon { area, tail } = balloon(Size::new(120.0, 34.0), Point::new(500.0, y), DISPLAY);
-            assert!((tail.y - area.center().y).abs() < 1e-6, "{y}");
+    fn it_grows_away_from_the_companion_and_does_not_jump() {
+        let middle = Point::new(1200.0, 900.0);
+        for wide in [LINE, 200.0, 450.0] {
+            let area = capsule(size(wide), middle, DISPLAY);
+            assert_eq!((area.right(), area.bottom()), (1189.0, 890.0));
         }
+        let narrow = Rect::new(0.0, 0.0, 420.0, 160.0);
+        let area = capsule(size(300.0), Point::new(200.0, 60.0), narrow);
+        assert!(area.x >= 8.0 && area.right() <= 412.0, "{area:?}");
+    }
+
+    fn size(wide: f64) -> Size {
+        Size::new(wide, LINE)
     }
 }

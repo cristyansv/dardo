@@ -91,6 +91,9 @@ impl Answer {
             &mark.drawing,
             touch.clone(),
         );
+        if setting.look.is_glass() {
+            card.blur(setting.marker);
+        }
         let touch = touch.clone();
         let escape = Box::new(move || touch(Touch::Dismiss(number)));
         let area = card.place(None, home.area);

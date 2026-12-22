@@ -1,4 +1,4 @@
-//! The drop in the menu bar.
+//! The dart in the menu bar.
 
 use std::cell::Cell;
 

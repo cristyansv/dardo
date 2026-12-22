@@ -22,24 +22,30 @@ impl Leaving {
     /// The new one comes over the old one, which goes. In a picture that is
     /// over already.
     pub fn swap(&mut self, canvas: Canvas, on: &CALayer, old: Option<&CALayer>, new: Option<&CALayer>, now: Instant) {
-        let fades = canvas.still_at.is_none();
-        // It comes fast and goes late, so that nothing shines through both.
-        // SAFETY: both are constants of Core Animation.
-        let (fast, late) = unsafe { (kCAMediaTimingFunctionEaseOut, kCAMediaTimingFunctionEaseIn) };
         if let Some(new) = new {
             on.addSublayer(new);
-            if fades {
+            if canvas.still_at.is_none() {
+                // It comes fast and the other goes late, so that nothing
+                // shines through both.
+                // SAFETY: a constant of Core Animation.
+                let fast = unsafe { kCAMediaTimingFunctionEaseOut };
                 fade(new, (0.0, 1.0), &CAMediaTimingFunction::functionWithName(fast));
             }
         }
-        match old {
-            Some(old) if fades => {
-                fade(old, (1.0, 0.0), &CAMediaTimingFunction::functionWithName(late));
-                self.0.push((now + LASTS, old.retain()));
-            }
-            Some(old) => old.removeFromSuperlayer(),
-            None => {}
+        if let Some(old) = old {
+            self.leave(canvas, old, now);
         }
+    }
+
+    /// It goes, and nothing takes its place.
+    pub fn leave(&mut self, canvas: Canvas, old: &CALayer, now: Instant) {
+        if canvas.still_at.is_some() {
+            return old.removeFromSuperlayer();
+        }
+        // SAFETY: a constant of Core Animation.
+        let late = unsafe { kCAMediaTimingFunctionEaseIn };
+        fade(old, (1.0, 0.0), &CAMediaTimingFunction::functionWithName(late));
+        self.0.push((now + LASTS, old.retain()));
     }
 
     /// Takes away what has gone. Returns when the next one has.

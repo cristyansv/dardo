@@ -1,15 +1,16 @@
 //! What there is to show, as a value.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use freefall_system::{Display, Point, Rect};
 
 use crate::board::Mark;
-use crate::bubble::Bubble;
+use crate::bubble::{Bubble, Voice};
 use crate::choices::Choices;
 use crate::life::Life;
-use crate::mood::{Mood, Moods, State};
+use crate::mood::{Mood, Moods};
 use crate::question::Question;
 
 /// Between where the companion lands and the first of its ink.
@@ -31,27 +32,40 @@ pub struct Scene {
     pub(crate) marks: Arc<[Arc<Mark>]>,
 }
 
-/// What the pill of the companion says.
+/// What is by the companion: one thing at a time.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Says<'a> {
-    Mood(State),
+    /// May the agent do that?
     Question(&'a Question),
+    /// Words, also a few about what went wrong.
+    Bubble(Cow<'a, Bubble>),
 }
 
 impl Scene {
-    /// A question comes first. `None`: there is no pill.
+    /// A question comes first, and an error is often told in full too.
     pub(crate) fn says(&self, now: Instant) -> Option<Says<'_>> {
         if let Some(question) = &self.question {
             return Some(Says::Question(question));
         }
-        let state = self.moods.at(now);
-        (self.shows_companion() && !state.words.is_empty()).then_some(Says::Mood(state))
+        if let Some(bubble) = self.speech(now) {
+            return Some(Says::Bubble(Cow::Borrowed(bubble)));
+        }
+        let error = Some(self.moods.at(now)).filter(|state| state.mood == Mood::Error && self.shows_companion())?;
+        let words = Bubble::new(&error.words, Voice::Said, None, error.since);
+        Some(Says::Bubble(Cow::Owned(words)))
     }
 
-    /// `None`: the companion says nothing now.
+    /// `None`: nobody says anything now.
     pub(crate) fn speech(&self, now: Instant) -> Option<&Bubble> {
-        let bubble = self.bubble.as_ref().filter(|bubble| !bubble.is_gone(now));
+        let bubble = self.bubble.as_ref().filter(|bubble| !bubble.is_over(now));
         bubble.filter(|_| self.shows_companion())
+    }
+
+    /// From when on there is a button that stops the agent. A question has
+    /// its own way to do that.
+    pub(crate) fn stops(&self) -> Option<Instant> {
+        let is_there = self.question.is_none() && self.shows_companion();
+        self.moods.stops().filter(|_| is_there)
     }
 
     /// A hidden one comes out to ask: nobody else would tell the user.

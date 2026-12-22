@@ -1,4 +1,4 @@
-//! A question with a countdown. Nobody answering means no.
+//! A question that waits for a while. Nobody answering means no.
 
 use std::time::{Duration, Instant};
 
@@ -14,7 +14,7 @@ pub(crate) struct Question {
     pub lasts: Duration,
     /// How long the pointer was over it before.
     held: Duration,
-    /// Since when the pointer is over it. The countdown waits for the user.
+    /// Since when the pointer is over it. Its time waits for the user.
     over: Option<Instant>,
 }
 
@@ -45,18 +45,6 @@ impl Question {
         self.lasts.saturating_sub(ran.saturating_sub(self.held))
     }
 
-    /// As people count down: the last second is 1.
-    pub fn seconds(&self, now: Instant) -> u64 {
-        let left = self.left(now);
-        left.as_secs() + u64::from(left.subsec_nanos() > 0)
-    }
-
-    /// When the seconds are others. `None`: they stand still.
-    pub fn changes(&self, now: Instant) -> Option<Instant> {
-        let after = self.seconds(now).checked_sub(1).filter(|_| !self.is_held())?;
-        Some(now + self.left(now) - Duration::from_secs(after) + Duration::from_millis(1))
-    }
-
     pub fn is_held(&self) -> bool {
         self.over.is_some()
     }
@@ -71,7 +59,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn it_counts_down_and_waits_while_the_pointer_is_over_it() {
+    fn its_time_runs_out_but_not_while_the_pointer_is_over_it() {
         let start = Instant::now();
         let at = |ms: u64| start + Duration::from_millis(ms);
         let mut question = Question::new("Press Search", Duration::from_secs(3), start);
@@ -88,20 +76,6 @@ mod tests {
         assert_eq!(left(&question, 90_000), 1000, "again");
         question.point(false, at(90_000));
         assert_eq!(left(&question, 95_000), 0);
-    }
-
-    #[test]
-    fn it_counts_whole_seconds() {
-        let start = Instant::now();
-        let at = |ms: u64| start + Duration::from_millis(ms);
-        let mut question = Question::new("Press Search", Duration::from_secs(3), start);
-        let seconds = [0, 1, 1000, 2001, 3000, 9000].map(|ms| question.seconds(at(ms)));
-        assert_eq!(seconds, [3, 3, 2, 1, 0, 0]);
-        let next = question.changes(at(300)).unwrap();
-        assert!(next > at(1000) && next < at(1010) && question.seconds(next) == 2);
-        assert_eq!(question.changes(at(3000)), None);
-        question.point(true, at(500));
-        assert_eq!((question.seconds(at(9000)), question.changes(at(9000))), (3, None));
     }
 
     #[test]

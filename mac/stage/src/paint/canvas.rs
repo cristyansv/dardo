@@ -8,18 +8,17 @@ use objc2::runtime::AnyObject;
 use objc2_app_kit::{NSFontWeightSemibold, NSImage, NSImageSymbolConfiguration};
 use objc2_core_foundation::{CFRetained, CGPoint, CGSize};
 use objc2_core_graphics::{CGColor, CGPath};
-use objc2_foundation::{NSArray, NSString};
+use objc2_foundation::{NSArray, NSNumber, NSString};
 use objc2_quartz_core::{
-    CAGradientLayer, CALayer, CAShapeLayer, CATextLayer, CATransaction, kCALineCapRound, kCALineJoinRound,
-    kCATruncationEnd,
+    CAGradientLayer, CALayer, CAShapeLayer, CATextLayer, CATransaction, kCAGradientLayerRadial, kCALineCapRound,
+    kCALineJoinRound, kCATruncationEnd,
 };
 
-use super::outline::Outline;
 use super::place::{point, rect};
 use super::words::{self, Words};
 use crate::colour::Colour;
 use crate::geometry::Size;
-use crate::theme::{Glow, Look, SHADOWS};
+use crate::theme::{Glow, Look};
 
 /// What a layer has to know to look right on its display.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -80,19 +79,23 @@ impl Canvas {
         layer
     }
 
-    /// On one line. What does not fit there ends in dots.
-    pub fn line(self, words: &Words, area: Rect) -> Retained<CATextLayer> {
-        let layer = self.words(words, area);
-        layer.setWrapped(false);
+    /// From the middle of a square to its sides.
+    pub fn radial(self, area: Rect, colours: &[Colour]) -> Retained<CAGradientLayer> {
+        let layer = self.gradient(area, colours, (0.5, 0.5), (1.0, 1.0));
+        // SAFETY: a constant of Core Animation.
+        layer.setType(unsafe { kCAGradientLayerRadial });
         layer
     }
 
-    /// On as many lines as there is room for.
-    pub fn words(self, words: &Words, area: Rect) -> Retained<CATextLayer> {
+    /// On one line. What does not fit there ends in dots.
+    pub fn line(self, words: &Words, area: Rect) -> Retained<CATextLayer> {
         let layer = CATextLayer::layer();
         layer.setContentsScale(self.scale);
-        layer.setFrame(rect(area));
-        layer.setWrapped(true);
+        // Words that fit to a hair would lose their last one.
+        layer.setFrame(rect(Rect {
+            w: area.w + 2.0,
+            ..area
+        }));
         // SAFETY: a constant of Core Animation, and an attributed text is one
         // of the kinds that a text layer takes.
         unsafe {
@@ -120,26 +123,18 @@ impl Canvas {
         unsafe { layer.setContents(Some(&image.layerContentsForContentsScale(self.scale))) };
         Some(layer)
     }
+}
 
-    /// On a card: without an icon of its own it is the one that speaks.
-    pub fn icon(self, name: Option<&str>, ink: Colour, size: f64, area: Rect) -> Option<Retained<CALayer>> {
-        let symbol = |name: &str| self.symbol(name, ink, size, area);
-        name.and_then(symbol).or_else(|| symbol("text.bubble.fill"))
-    }
+/// Where along a gradient each of its colours is.
+pub(crate) fn locate(gradient: &CAGradientLayer, places: &[f64]) {
+    let places: Vec<_> = places.iter().map(|place| NSNumber::new_f64(*place)).collect();
+    gradient.setLocations(Some(&NSArray::from_retained_slice(&places)));
+}
 
-    /// What words lie on, over anything.
-    pub fn surface(self, outline: &Outline) -> Retained<CALayer> {
-        let layer = self.group();
-        for shadow in SHADOWS {
-            let cast = self.fill(outline.path(), self.look.surface());
-            shade(&cast, shadow);
-            cast.setShadowPath(Some(outline.path()));
-            layer.addSublayer(&cast);
-        }
-        let (ink, width) = self.look.edge();
-        layer.addSublayer(&self.stroke(outline.path(), ink, width));
-        layer
-    }
+/// Only what is inside of that shape is seen of it.
+pub(crate) fn cut(layer: &CALayer, shape: &CALayer) {
+    // SAFETY: the shape is made for this layer and belongs to no other.
+    unsafe { layer.setMask(Some(shape)) };
 }
 
 pub(crate) fn colour(colour: Colour) -> CFRetained<CGColor> {

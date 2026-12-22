@@ -169,6 +169,7 @@ mod tests {
             is_dark: false,
             is_strong: false,
             is_still: false,
+            is_opaque: false,
         },
         scale: 2.0,
         still_at: None,

@@ -332,7 +332,7 @@ mod tests {
         let Scene { marks, trip, .. } = world.scene();
         let begins = marks[0].life.changes(world.start).unwrap();
         let ms = begins.duration_since(world.start).as_millis();
-        assert_eq!(ms, 1049, "a second for 900 points, and a moment more");
+        assert_eq!(ms, 338, "so long for 900 points, and a moment more");
         let trip = trip.unwrap();
         assert_eq!((trip.to, trip.stays), (Some(Point::new(110.3, 60.3)), AFTER_INK));
         let Does::Ink { points, since, lasts } = trip.does else {
@@ -351,7 +351,8 @@ mod tests {
         let Does::Ink { since, .. } = trip.does else {
             panic!("it draws nothing")
         };
-        assert_eq!(since, world.at(2600), "the shortest flight, though the pointer is far");
+        let waits = since.duration_since(world.at(2000)).as_millis();
+        assert_eq!(waits, 210, "the shortest flight, though the pointer is far");
     }
 
     #[test]

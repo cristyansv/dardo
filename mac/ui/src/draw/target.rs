@@ -56,7 +56,7 @@ define_class!(
                 | Kind::Parts(_)
                 | Kind::Painted(_)
                 | Kind::Reading(_)
-                | Kind::Drop => {}
+                | Kind::Dart => {}
             }
         }
     }
