@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use super::asked::{Asked, end};
 use super::floor::Turn;
-use super::instant::Instant;
+use super::instant::{Instant, first_step};
 use super::live::LiveMode;
 use super::planning::{Planning, Wanted};
 use super::refusal::BUSY;
@@ -139,6 +139,11 @@ impl Desk for LiveDesk {
             order.came(&place, ended.map_err(|refusal| refusal.to_string())).await
         });
         Some(Order { is_harmless, run })
+    }
+
+    fn first_step<'a>(&'a self, words: &'a str) -> LocalBoxFuture<'a, Option<String>> {
+        // A task was typed, or said with the talk keys.
+        Box::pin(first_step(words, self.turn.is_none(), &self.place))
     }
 
     fn is_dictation(&self, words: &str) -> bool {

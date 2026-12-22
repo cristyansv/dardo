@@ -63,6 +63,7 @@ fn an_app_opens_while_a_model_reads_the_rest() {
                 &[
                     "Abre Safari y busca vuelos a Roma.",
                     "Abre Safari y busca hoteles en Lisboa para el puente de mayo.",
+                    "Abre Safari y busca el mejor hotel de Lisboa.",
                     "Abre Safari, busca el tiempo en Madrid y dime si va a llover.",
                     "Abre Safari, y busca hoteles en Lisboa.",
                     "Abre Safari y luego busca hoteles en Lisboa.",

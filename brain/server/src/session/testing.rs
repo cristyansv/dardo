@@ -200,6 +200,8 @@ pub struct App {
     /// not answer.
     pub there: RefCell<Option<Value>>,
     pub focused: RefCell<Option<Value>>,
+    /// The apps that `open` finds by their name.
+    pub apps: RefCell<Vec<&'static str>>,
     /// How long it takes to say so.
     pub tells_in: Cell<Duration>,
     /// The user says yes to every question, as soon as they see it.
@@ -237,13 +239,17 @@ impl App {
                 self.place.client.listed(serde_json::from_value(told).unwrap());
             } else if kind == "ax.query" {
                 sleep(self.tells_in.get()).await;
-                let asked = if data["focus"] == true {
-                    &self.focused
-                } else {
-                    &self.there
+                let one = |element: &RefCell<Option<Value>>| element.borrow().clone().map(|element| vec![element]);
+                let elements = match data["opens"].as_str() {
+                    Some(name) => {
+                        let is_there = self.apps.borrow().contains(&name);
+                        Some(Vec::from_iter(is_there.then(|| named("AXApplication", name))))
+                    }
+                    None if data["focus"] == true => one(&self.focused),
+                    None => one(&self.there),
                 };
-                if let Some(element) = &*asked.borrow() {
-                    let told = json!({"query_id": data["query_id"], "elements": [element]});
+                if let Some(elements) = elements {
+                    let told = json!({"query_id": data["query_id"], "elements": elements});
                     self.place.client.listed(serde_json::from_value(told).unwrap());
                 }
             }
@@ -379,6 +385,7 @@ impl World {
             draws_in: Cell::default(),
             there: RefCell::default(),
             focused: RefCell::default(),
+            apps: RefCell::default(),
             tells_in: Cell::default(),
             says_yes: Cell::default(),
             frames: Cell::default(),

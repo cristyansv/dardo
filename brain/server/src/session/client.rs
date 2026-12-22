@@ -190,6 +190,17 @@ impl Client {
         self.list(query, TELLS_WITHIN).await?.pop()
     }
 
+    /// Whether `open` would bring an app by that name, of an app that can
+    /// `ax.app`.
+    pub async fn has_app(&self, name: &str) -> bool {
+        let query = AxQuery {
+            opens: Some(name.into()),
+            ..AxQuery::default()
+        };
+        let found = self.list(query, TELLS_WITHIN).await;
+        found.is_some_and(|found| !found.is_empty())
+    }
+
     /// What has the keys once they are where the last line put them, of an app
     /// that can `ax.focus`.
     pub async fn focused(&self, clock: SessionClock, within: Duration) -> Option<Element> {

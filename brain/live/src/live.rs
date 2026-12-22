@@ -239,6 +239,8 @@ impl User {
 /// Something for the model to answer, unless it is an `order` that needs none.
 struct Task {
     order: Option<Order>,
+    /// A request that goes on from nothing and is no order, in their words.
+    request: Option<String>,
     /// With the screen from the start.
     look: bool,
     /// Set when the user has finished talking. The model may begin before, to
@@ -330,6 +332,7 @@ impl Talk {
                 self.mind.history.tell(format!("[Freefall note] {note}"));
                 return Some(Task {
                     order: None,
+                    request: None,
                     look: false,
                     sure: SetOnce::new_with(Some(())),
                 });
@@ -376,6 +379,7 @@ impl Talk {
         }
         Some(Task {
             look: goes_on || order.is_some() || needs_screen(said),
+            request: (!goes_on && order.is_none()).then(|| said.to_owned()),
             order,
             sure: SetOnce::new(),
         })
@@ -393,7 +397,8 @@ impl Talk {
         let event = {
             let is_harmless = task.order.as_ref().is_some_and(|order| order.is_harmless);
             let mut soon = pin!(sleep(self.soon));
-            let mut work = pin!(self.mind.carry_out(task.order, task.look, &task.sure));
+            let request = task.request.as_deref();
+            let mut work = pin!(self.mind.carry_out(task.order, request, task.look, &task.sure));
             loop {
                 let says_it_all = async {
                     match is_harmless && !task.sure.initialized() {
@@ -686,6 +691,34 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn what_a_request_begins_with_runs_once_they_have_finished() {
+        LocalSet::new()
+            .run_until(async {
+                let said = ok(&["open Safari and find a flight", "open Safari and find a hotel"]);
+                let slow = Reply {
+                    before_first: Duration::from_secs(3),
+                    ..Reply::from("press cmd+l\nDONE")
+                };
+                let call = Call::start(said, [slow, Reply::from("DONE")]).await;
+                call.world.desk.first.replace(Some("open \"Safari\"".into()));
+                call.hear(speech(600)).await;
+                call.hear(quiet(400)).await;
+                assert_eq!((call.model.turns(), call.lines().len()), (1, 0), "they may go on");
+                call.hear(quiet(200)).await;
+                assert_eq!(call.lines(), ["open \"Safari\""]);
+                // Now it goes on from that, and what is to be done is for the model.
+                call.say().await;
+                assert_eq!(call.lines(), ["open \"Safari\""]);
+                let told = call.model.prompt(1);
+                assert!(
+                    told.starts_with("[what came of your commands]\nopen \"Safari\" (ok)\n\n[the user said] open"),
+                    "{told}"
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn it_tells_when_it_is_through_with_what_they_said() {
         LocalSet::new()
             .run_until(async {
@@ -765,6 +798,7 @@ mod tests {
                 assert_eq!(call.model.turns(), 2);
                 let told = call.model.prompt(1);
                 assert!(told.starts_with("[Freefall note] The user was still talking"), "{told}");
+                assert!(told.contains("nothing has run for it"), "{told}");
                 assert!(
                     told.contains("[the user said] delete no, copy the text\n\n[A"),
                     "{told}"

@@ -137,6 +137,39 @@ mod tests {
         assert!(!world.place.floor.is_busy());
     }
 
+    /// What the model is told, and the lines that ran by the time it answers.
+    async fn first_step(terms: serde_json::Value, words: &str) -> (String, Vec<String>) {
+        let slow = Reply {
+            before_first: Duration::from_secs(1),
+            ..Reply::from("DONE")
+        };
+        let (world, _) = World::planning(terms, [""; 0]);
+        let model = ScriptedModel::new([slow]);
+        world.services.kept.replace(Some(model.clone()));
+        world.app.apps.replace(vec!["Safari"]);
+        ask(&world, typed(words)).await;
+        (model.prompt(0), world.app.lines())
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn an_app_opens_while_the_model_reads_the_request() {
+        let terms = || json!({"mode": "drive", "capabilities": ["ax.app"]});
+        let (told, lines) = first_step(terms(), "Abre Safari y busca vuelos a Roma").await;
+        assert_eq!(lines, ["open \"Safari\""]);
+        assert!(told.contains("runs already: open \"Safari\"."), "{told}");
+        for (terms, words) in [
+            // Nothing here is called so.
+            (terms(), "Abre Roma y busca un hotel"),
+            // It covers what they mean.
+            (terms(), "Abre Safari y resume esta página"),
+            // The app cannot say what there is.
+            (json!({"mode": "drive"}), "Abre Safari y busca vuelos a Roma"),
+        ] {
+            let (told, lines) = first_step(terms, words).await;
+            assert!(lines.is_empty() && !told.contains("runs already"), "{words}: {told}");
+        }
+    }
+
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn the_users_own_words_go_along() {
         let (world, model) = world("drive", ["DONE", "DONE"]);

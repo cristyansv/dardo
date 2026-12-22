@@ -28,7 +28,8 @@ may run, and checks what came of it.
    whole way at once, a line for each step: `open "Notes"`, `press cmd+n`,
    `type "Laura"`. What is not on the screen yet goes by its words, as in
    `click @"New note"`, and is looked for once the screen stands still. Claude
-   sees the screen again only where the next step depends on it.
+   sees the screen again only where the next step depends on it. An app that the
+   request begins with ("open Notes and ...") opens while Claude reads the rest.
 4. A long job that Live hands over goes the same way, beside the conversation.
    Other models and other modes are for `planner`. Before each step it shows the
    model the newest picture and a list of what can be pressed in it. When the
