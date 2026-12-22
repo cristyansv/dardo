@@ -113,7 +113,8 @@ impl Server {
 
     /// Before any thread: signed in, and without a tool of somebody else.
     async fn prepare(&self) -> Result<(), ModelError> {
-        let client = json!({"name": "dardo", "title": "Dardo", "version": env!("CARGO_PKG_VERSION")});
+        // It wants a version too, and only passes it on.
+        let client = json!({"name": "dardo", "title": "Dardo", "version": "1"});
         // The tool Dardo offers is still an experiment of this protocol.
         let hello = json!({"clientInfo": client, "capabilities": {"experimentalApi": true}});
         self.request_within("initialize", &hello, START_LIMIT).await?;

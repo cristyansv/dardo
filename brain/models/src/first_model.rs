@@ -8,12 +8,12 @@ use std::sync::LazyLock;
 
 use dardo_http::Http;
 use dardo_kernel::Config;
+use dardo_kernel::config::CLAUDE;
 use serde::Deserialize;
 
 use crate::servers;
 
 const CHATGPT: &str = "chatgpt:default";
-const CLAUDE: &str = "claude-code:claude-opus-5-6";
 /// No key and no network. It only runs dry.
 pub const DEMO: &str = "fake:demo";
 /// The one for Ollama.
@@ -186,19 +186,22 @@ mod tests {
             first(&PICKS, &["openrouter"]).await,
             "openrouter:anthropic/claude-haiku-5.5"
         );
-        // The settings start on the same model.
-        assert_eq!(Config::default().provider, "openrouter:anthropic/claude-haiku-5.5");
     }
 
     #[tokio::test]
     async fn then_the_plans_other_keys_and_ollama() {
         let sees = &["llama3:8b", "qwen3-vl:4b-instruct"][..];
         for (key, (chatgpt, claude), ollama, expected) in [
-            ("anthropic", (true, true), &[][..], Some("claude-code:claude-opus-5-6")),
+            (
+                "anthropic",
+                (true, true),
+                &[][..],
+                Some("claude-code:claude-sonnet-5-6"),
+            ),
             ("anthropic", (true, false), &[], Some("chatgpt:default")),
             ("anthropic", (false, false), &[], Some("anthropic:claude-haiku-5-5")),
             ("deepseek", (false, false), &[], Some("deepseek:deepseek-flash")),
-            ("", (false, true), sees, Some("claude-code:claude-opus-5-6")),
+            ("", (false, true), sees, Some("claude-code:claude-sonnet-5-6")),
             ("", (false, false), sees, Some("ollama:qwen3-vl:4b-instruct")),
             ("", (false, false), &["llama3:8b"], None),
             // Its Flash Lite failed safety checks, also as OpenRouter's.
@@ -213,7 +216,7 @@ mod tests {
     #[test]
     fn a_provider_starts_on_its_best_model() {
         for (vendor, model) in [
-            ("claude-code", Some("claude-opus-5-6")),
+            ("claude-code", Some("claude-sonnet-5-6")),
             ("chatgpt", Some("default")),
             ("openai", Some("gpt-6-luna")),
             ("gemini", Some("gemini-3.1-flash-lite")),

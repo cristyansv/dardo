@@ -21,7 +21,7 @@ const READ_TIMEOUT: Duration = Duration::from_secs(60);
 /// before its first word. Nothing is billed and nothing leaves the machine;
 /// the task's own time limit still ends a run that takes too long.
 const LOCAL_READ_TIMEOUT: Duration = Duration::from_secs(300);
-const USER_AGENT: &str = concat!("dardo/", env!("CARGO_PKG_VERSION"));
+const USER_AGENT: &str = "dardo";
 
 #[derive(Debug)]
 pub struct Request<'a, P: ?Sized = Value> {
@@ -241,7 +241,7 @@ mod tests {
         assert_eq!(read_events(&server).await.unwrap(), [json!({"n": 1})]);
         let sent = &server.requests()[0];
         assert_eq!((sent.path.as_str(), sent.json()), ("/v1/chat", json!({})));
-        assert!(sent.header("user-agent").unwrap().starts_with("dardo/"));
+        assert_eq!(sent.header("user-agent"), Some("dardo"));
     }
 
     #[tokio::test]

@@ -57,6 +57,54 @@ fn assert_for_the_model(texts: &[&str]) {
 #[test]
 fn what_people_write_to_each_other_is_typed_as_it_was_said() {
     assert_typed(&[
+        (
+            "Escribe ahora mismo lo compruebo en el almacén.",
+            "ahora mismo lo compruebo en el almacén",
+        ),
+        ("Escribe las recojo esta tarde.", "las recojo esta tarde"),
+        ("Escribe los pago el lunes.", "los pago el lunes"),
+        ("Escribe lo consulto y te digo.", "lo consulto y te digo"),
+        (
+            "Escribe quedamos a su disposición para cualquier duda.",
+            "quedamos a su disposición para cualquier duda",
+        ),
+        ("Escribe quedo a tu disposición.", "quedo a tu disposición"),
+        (
+            "Escribe apúntame para el curso de prevención.",
+            "apúntame para el curso de prevención",
+        ),
+        ("Escribe resérvame dos sitios.", "resérvame dos sitios"),
+        ("Escribe guárdame uno.", "guárdame uno"),
+        (
+            "Escribe recibida la transferencia, mañana preparamos todo.",
+            "recibida la transferencia, mañana preparamos todo",
+        ),
+        ("Escribe enviado el presupuesto.", "enviado el presupuesto"),
+        (
+            "Escribe mañana viene el inspector, que esté todo recogido.",
+            "mañana viene el inspector, que esté todo recogido",
+        ),
+        ("Escribe hoy cerramos antes.", "hoy cerramos antes"),
+        ("Escribe hoy sale tu pedido.", "hoy sale tu pedido"),
+        ("Escribe a ti te toca el viernes.", "a ti te toca el viernes"),
+        ("Escribe a mí me parece bien.", "a mí me parece bien"),
+        ("Type thank you for your order.", "thank you for your order"),
+        ("Type thanks for your help.", "thanks for your help"),
+        (
+            "Type thank you for your patience, we are on it.",
+            "thank you for your patience, we are on it",
+        ),
+        ("Type happy to help with the move.", "happy to help with the move"),
+        ("Type glad to hear that.", "glad to hear that"),
+        (
+            "Type please find the invoice attached.",
+            "please find the invoice attached",
+        ),
+        (
+            "Type best regards and have a great weekend.",
+            "best regards and have a great weekend",
+        ),
+        ("Type have a nice trip.", "have a nice trip"),
         ("Escribe hola.", "hola"),
         ("Escribe hola, ¿qué tal?", "hola, ¿qué tal?"),
         ("Escribe hola Ana, ¿cómo estás?", "hola Ana, ¿cómo estás?"),
@@ -190,6 +238,11 @@ fn what_people_write_to_each_other_is_typed_as_it_was_said() {
 #[test]
 fn a_sentence_that_begins_with_a_thing_is_typed_too() {
     assert_typed(&[
+        (
+            "Type the discount applies to orders over fifty euros.",
+            "the discount applies to orders over fifty euros",
+        ),
+        ("Type our offer includes the setup.", "our offer includes the setup"),
         ("Escribe la reunión es a las diez.", "la reunión es a las diez"),
         (
             "Escribe el martes no puedo, ¿te va bien el jueves?",
@@ -590,6 +643,12 @@ fn what_to_write_about_is_for_the_model() {
 #[test]
 fn what_is_for_somebody_is_for_the_model() {
     assert_for_the_model(&[
+        "Escribe a ti misma.",
+        "Escribe a mi jefa que llego tarde.",
+        "Escribe a su disposición.",
+        "Type thank you to your boss.",
+        "Type thank you for my boss.",
+        "Type happy birthday to my sister.",
         "Escribe a Ana.",
         "Escribe a Ana que llego tarde.",
         "Escribe a mi hermana que llego tarde.",
@@ -630,6 +689,11 @@ fn what_is_for_somebody_is_for_the_model() {
 #[test]
 fn where_and_how_are_for_the_model() {
     assert_for_the_model(&[
+        "Escribe a partir de la segunda línea.",
+        "Escribe las cuatro primeras.",
+        "Escribe los de ayer.",
+        "Escribe la foto de portada.",
+        "Escribe traducido al inglés.",
         "Escribe en el buscador zapatos rojos.",
         "Escribe en Slack que llego tarde.",
         "Escribe en inglés que llego tarde.",

@@ -1,7 +1,6 @@
 [package]
 name = "dardo-decide"
 description = "Adapters for the brain's small judgments: the offline word check, structured output from a model, decision services"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

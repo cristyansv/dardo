@@ -67,7 +67,7 @@ impl World {
         };
         let first = View {
             settings: Arc::new(settings),
-            ..first_view(&ports.places)
+            ..first_view("1.2.3", &ports.places)
         };
         let (wishes, wished) = unbounded_channel();
         let (touches, touched) = unbounded_channel();

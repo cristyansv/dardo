@@ -1,7 +1,6 @@
 [package]
 name = "dardo-gate"
 description = "Dardo's safety gate: which command lines run, ask the user or never run, and one acting agent at a time"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

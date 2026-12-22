@@ -22,23 +22,16 @@ pub struct Mind {
     env: Env,
     /// Its keys are the ones that were read.
     choice: Choice,
-    /// The best model that works here, for whoever has not chosen any.
-    found: Option<String>,
     /// The names of the keys that are saved and nobody has read.
     unread: BTreeSet<String>,
     /// Why the others could not be read.
     refused: BTreeMap<String, String>,
-    step: Option<LocalBoxFuture<'static, Step>>,
+    reading: Option<LocalBoxFuture<'static, Read>>,
     /// Nothing is left to do for this choice.
     is_done: bool,
 }
 
 type Read = Vec<(String, Result<Option<String>, String>)>;
-
-enum Step {
-    Read(Read),
-    Found(String),
-}
 
 /// What thinks now.
 pub struct Thinker {
@@ -55,10 +48,9 @@ impl Mind {
             secrets,
             env,
             choice: Choice::default(),
-            found: None,
             unread: saved,
             refused: BTreeMap::new(),
-            step: None,
+            reading: None,
             is_done: false,
         }
     }
@@ -83,13 +75,12 @@ impl Mind {
             Some(key) => self.choice.keys.insert(name.to_owned(), key),
             None => self.choice.keys.remove(name),
         };
-        self.found = None;
         self.again();
     }
 
     /// From the start, whatever came of it before.
     pub fn again(&mut self) {
-        self.step = None;
+        self.reading = None;
         self.is_done = false;
     }
 
@@ -97,29 +88,17 @@ impl Mind {
     /// the user's own settings file.
     pub async fn next(&mut self) -> Result<Thinker, String> {
         while !self.is_done {
-            if let Some(step) = &mut self.step {
-                let step = step.await;
-                self.step = None;
-                match step {
-                    Step::Read(keys) => self.take(keys),
-                    Step::Found(model) => self.found = Some(model),
-                }
+            if let Some(reading) = &mut self.reading {
+                let keys = reading.await;
+                self.reading = None;
+                self.take(keys);
             }
-            let choice = Choice {
-                model: self.choice.model.clone().or_else(|| self.found.clone()),
-                ..self.choice.clone()
-            };
-            let done = match choice.next(&self.env, &self.unread) {
+            let done = match self.choice.next(&self.env, &self.unread) {
                 Ok(Next::Keys(names)) => {
-                    self.step = Some(read(self.secrets.clone(), names).map(Step::Read).boxed_local());
+                    self.reading = Some(read(self.secrets.clone(), names).boxed_local());
                     continue;
                 }
-                Ok(Next::Model(config)) => {
-                    let search = self.brains.first_model(Rc::new(config));
-                    self.step = Some(search.map(Step::Found).boxed_local());
-                    continue;
-                }
-                Ok(Next::Nothing(config)) => Ok(self.start(config)),
+                Ok(Next::Nothing(config)) => Ok(self.start(*config)),
                 Err(why) => Err(why),
             };
             self.is_done = true;
@@ -224,25 +203,8 @@ mod tests {
         assert!(is_waiting(world.mind.next()).await, "it is there");
         world.choose(Some(GEMINI));
         assert_eq!(world.thinks().await.provider, GEMINI);
-        assert_eq!(world.brains.searches(), 0);
-    }
-
-    #[tokio::test(flavor = "local", start_paused = true)]
-    async fn it_finds_a_model_for_whoever_chose_none() {
-        let mut world = World::new(&[("GEMINI_API_KEY", "k")]);
-        world.brains.finds(GEMINI);
-        let config = world.thinks().await;
-        assert_eq!((&*config.provider, config.api_key("gemini")), (GEMINI, Some("k")));
         world.choose(None);
-        assert!(is_waiting(world.mind.next()).await);
-        world.choose(Some(CLAUDE));
-        world.thinks().await;
-        world.choose(None);
-        assert_eq!(world.thinks().await.provider, GEMINI);
-        assert_eq!(world.brains.searches(), 1, "it knows that already");
-        world.mind.key("OPENAI_API_KEY", Some("new".into()));
-        world.thinks().await;
-        assert_eq!(world.brains.searches(), 2, "there may be a better one now");
+        assert_eq!(world.thinks().await.provider, Config::default().provider);
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
@@ -284,9 +246,12 @@ mod tests {
         assert_eq!(world.thinks().await.provider, CLAUDE);
     }
 
-    #[tokio::test(flavor = "local", start_paused = true)]
+    #[tokio::test(flavor = "local")]
     async fn another_choice_does_not_wait_for_the_one_before() {
-        let mut world = World::new(&[]);
+        let mut world = World::new(&[("GEMINI_API_KEY", "k")]);
+        let secrets = world.secrets.clone();
+        let _question = secrets.ask();
+        world.choose(Some(GEMINI));
         assert!(is_waiting(world.mind.next()).await);
         world.choose(Some(CLAUDE));
         assert_eq!(world.thinks().await.provider, CLAUDE);

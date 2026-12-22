@@ -25,6 +25,10 @@ use keys::KEY_ENVS;
 pub use keys::{key_vendor, split_spec};
 pub use load::Sources;
 
+/// Who thinks and talks when the user names nobody: Claude Code, with the plan
+/// they have. As right and as quick as the larger model (BENCHMARKS.md).
+pub const CLAUDE: &str = "claude-code:claude-sonnet-5-6";
+
 const DEFAULT_MAX_TURNS: u32 = 6;
 /// Drive tasks often need more turns than the other modes. The repeat guard
 /// and Esc twice still stop a run that goes nowhere.
@@ -130,6 +134,7 @@ pub struct Config {
     pub drive_allowed: bool,
 
     // Voice.
+    /// Who hears push to talk. When only `local_stt` is set, that one does.
     pub stt: String,
     /// ISO 639-1; empty: the recognizer detects it.
     pub stt_language: String,
@@ -139,6 +144,8 @@ pub struct Config {
     pub stt_early: EarlySpeech,
 
     // Live mode.
+    /// When Claude Code plans and this is not set, it is the same model.
+    /// `off`: there is no Live.
     pub live_provider: String,
     /// Finds what the accessibility table does not name; empty: nothing does.
     pub grounder: String,
@@ -181,7 +188,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Config {
         Config {
-            provider: "openrouter:anthropic/claude-haiku-5.5".into(),
+            provider: CLAUDE.into(),
             decider: "openai:gpt-6-luna".into(),
             allowed_providers: vec![],
             allowed_deciders: vec![],
@@ -198,11 +205,11 @@ impl Default for Config {
             risk_fast_path: true,
             confirmations: true,
             drive_allowed: false,
-            stt: "openai:gpt-4o-mini-transcribe".into(),
+            stt: "cohere:transcribe-2-nano".into(),
             stt_language: String::new(),
             local_stt: String::new(),
             stt_early: EarlySpeech::Auto,
-            live_provider: "gemini-live:gemini-live-1".into(),
+            live_provider: CLAUDE.into(),
             grounder: "gemini-computer-use:gemini-3.5-flash-lite".into(),
             live_silence_ms: 300,
             codex_bin: String::new(),

@@ -1,7 +1,6 @@
 [package]
 name = "dardo-console"
 description = "What Dardo for Windows and Linux share: the session with the brain, its rules, and the terminal"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

@@ -1,7 +1,6 @@
 [package]
 name = "dardo-models"
 description = "Adapters for the models that write command lines: Claude Code, Codex, HTTP services, the demo script"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

@@ -17,7 +17,7 @@ use tokio::sync::mpsc::error::TryRecvError;
 use super::stage::{Mac, Stage};
 
 /// With the version at its right end.
-pub const SETTINGS: &str = concat!("Settings, ", env!("CARGO_PKG_VERSION"));
+pub const SETTINGS: &str = "Settings, 1.2.3";
 const ESC: u16 = 53;
 const RETURN: u16 = 36;
 const DOWN: u16 = 125;

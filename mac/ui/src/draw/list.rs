@@ -23,8 +23,8 @@ use crate::page::{Page, Row};
 const HEIGHT: f64 = 32.0;
 /// From the edge to what lies under the chosen one, and from there to its
 /// words.
-const EDGE: f64 = 8.0;
-const PAD: f64 = 12.0;
+const EDGE: f64 = 10.0;
+const PAD: f64 = 10.0;
 
 define_class!(
     /// What is chosen lies in a lens, as one of a few side by side does.

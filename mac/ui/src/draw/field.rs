@@ -9,7 +9,7 @@ use objc2_app_kit::{
     NSAccessibility, NSAttributedStringAttachmentConveniences, NSColor, NSFocusRingType, NSImage, NSTextAttachment,
     NSTextField, NSTextFieldDelegate, NSTextView, NSView,
 };
-use objc2_foundation::{NSAttributedString, NSNotification, NSPoint, NSRect, NSString};
+use objc2_foundation::{NSAttributedString, NSNotification, NSPoint, NSRect, NSSize, NSString};
 
 use super::look::{INK, PALE, Theme, lit};
 use super::well::Well;
@@ -97,12 +97,18 @@ pub fn make(tells: &ProtocolObject<dyn NSTextFieldDelegate>, mtm: MainThreadMark
     field.setBezeled(false);
     field.setDrawsBackground(false);
     field.setFocusRingType(NSFocusRingType::None);
-    field.setUsesSingleLineMode(true);
+    // AppKit's own mode for a single line lifts it out of the middle.
     if let Some(cell) = field.cell() {
+        cell.setWraps(false);
         cell.setScrollable(true);
     }
+    let font = setting().font();
+    let line = field
+        .heightAnchor()
+        .constraintEqualToConstant(font.ascender() - font.descender());
+    line.setActive(true);
     field.setTextColor(Some(&INK.color()));
-    field.setFont(Some(&setting().font()));
+    field.setFont(Some(&font));
     // SAFETY: whoever has the field has whom it tells, too.
     unsafe { field.setDelegate(Some(tells)) };
     field.into_super()
@@ -113,17 +119,21 @@ pub fn show(field: &NSTextField, text: &str, hint: &str) {
     if field.stringValue().to_string() != text {
         field.setStringValue(&NSString::from_str(text));
     }
-    field.setPlaceholderAttributedString(Some(&pictured(hint, Theme::of(field))));
+    field.setPlaceholderAttributedString(Some(&pictured(hint)));
     field.setAccessibilityPlaceholderValue(Some(&NSString::from_str(&spoken(hint))));
 }
 
 /// AppKit puts it where the first letter will be, and knows no caps for keys:
-/// it is a picture that stands on the line.
-fn pictured(hint: &str, theme: Theme) -> Retained<NSAttributedString> {
-    let text = setting().inked(PALE).text(hint, f64::from(u16::MAX), theme);
-    let (size, down) = (text.size(), text.size().height - text.base());
+/// it is a picture that stands on the line, as high as a line of the letters
+/// that come.
+fn pictured(hint: &str) -> Retained<NSAttributedString> {
+    let font = setting().font();
+    let [up, down] = [font.ascender(), -font.descender()];
+    let size = NSSize::new(setting().width(hint), up + down);
+    let hint = hint.to_owned();
     let draw = RcBlock::new(move |area: NSRect| {
-        text.paint(area.origin);
+        let text = setting().inked(PALE).text(&hint, f64::from(u16::MAX), Theme::now());
+        text.paint(NSPoint::new(area.origin.x, area.origin.y + up - text.base()));
         true.into()
     });
     let picture = NSTextAttachment::new();

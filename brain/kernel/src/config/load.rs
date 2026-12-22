@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use toml::Table;
 
 use super::layers::{Layers, Trust};
-use super::{Config, ConfigError, Env};
+use super::{Config, ConfigError, Env, split_spec};
 use crate::{egress, language};
 
 /// Where settings come from.
@@ -48,6 +48,7 @@ impl Config {
         if let Some(app) = app_provider.filter(|_| !flag_provider) {
             config.meet_app_provider(app);
         }
+        config.go_by_the_named();
         config.check()?;
         config.stt_language = language::normalize(&config.stt_language).map_err(ConfigError::new)?;
         // No shell reads what is written in a file.
@@ -83,6 +84,18 @@ impl Config {
         }
         self.provider = app;
         self.named.insert("provider".into());
+    }
+
+    /// Whoever named a model for one job means it for the one beside it, too:
+    /// the Claude that plans talks, and what hears Live hears the talk keys.
+    fn go_by_the_named(&mut self) {
+        let is_claude = split_spec(&self.provider).0 == "claude-code";
+        if is_claude && !self.named.contains("live_provider") {
+            self.live_provider.clone_from(&self.provider);
+        }
+        if !self.local_stt.is_empty() && !self.named.contains("stt") {
+            self.stt.clone_from(&self.local_stt);
+        }
     }
 
     fn check(&self) -> Result<(), ConfigError> {
@@ -153,9 +166,31 @@ mod tests {
     fn defaults_need_no_file() {
         let home = Home::new("defaults");
         let c = home.load(&[], "", None).unwrap();
-        assert_eq!(c.provider, "openrouter:anthropic/claude-haiku-5.5");
+        assert_eq!(c.provider, "claude-code:claude-sonnet-5-6");
+        assert_eq!((&c.live_provider, &*c.stt), (&c.provider, "cohere:transcribe-2-nano"));
         assert_eq!(c.data_dir, home.0.join(".dardo"));
         assert!(c.named.is_empty());
+    }
+
+    #[test]
+    fn a_model_that_was_named_does_the_job_beside_it_too() {
+        let home = Home::new("beside");
+        let load = |file: &str, app| {
+            let c = home.user_file(file).load(&[], "", app).unwrap();
+            [c.provider, c.live_provider, c.stt]
+        };
+        let (opus, realtime) = ("claude-code:claude-opus-5-6", "openai:gpt-realtime");
+        let [_, talks, hears] = load(&format!("provider = '{opus}'\nlocal_stt = 'parakeet:v3'"), None);
+        assert_eq!((&*talks, &*hears), (opus, "parakeet:v3"));
+        assert_eq!(load("", Some(opus))[1], opus);
+        let named =
+            format!("provider = '{opus}'\nlive_provider = '{realtime}'\nlocal_stt = 'parakeet:v3'\nstt = 'off'");
+        assert_eq!(load(&named, None), [opus, realtime, "off"]);
+        // Another company plans, and nobody said who talks.
+        assert_eq!(
+            load("provider = 'openai:gpt-6-luna'", None)[1],
+            "claude-code:claude-sonnet-5-6"
+        );
     }
 
     #[test]

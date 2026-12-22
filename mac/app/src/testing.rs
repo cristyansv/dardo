@@ -2,7 +2,6 @@
 
 use std::cell::{Cell, RefCell, RefMut};
 use std::collections::{BTreeMap, HashMap};
-use std::future::pending;
 use std::pin::pin;
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
@@ -304,9 +303,6 @@ pub struct FakeBrains {
     pub brain: Rc<FakeBrain>,
     started: RefCell<Vec<Rc<Config>>>,
     broken: RefCell<Option<String>>,
-    /// `None`: it is still looking for it.
-    first_model: RefCell<Option<String>>,
-    searches: Cell<usize>,
     pub providers: RefCell<Vec<Provider>>,
     /// Why keys are not good.
     pub bad_keys: RefCell<Option<String>>,
@@ -334,15 +330,6 @@ impl FakeDownload {
 }
 
 impl FakeBrains {
-    /// The model for whoever chose none.
-    pub fn finds(&self, model: &str) {
-        self.first_model.replace(Some(model.into()));
-    }
-
-    pub fn searches(&self) -> usize {
-        self.searches.get()
-    }
-
     pub fn break_with(&self, why: Option<&str>) {
         self.broken.replace(why.map(String::from));
     }
@@ -359,14 +346,6 @@ impl Brains for FakeBrains {
         match &*self.broken.borrow() {
             Some(why) => Err(why.clone()),
             None => Ok(self.brain.clone()),
-        }
-    }
-
-    fn first_model(&self, _config: Rc<Config>) -> LocalBoxFuture<'static, String> {
-        self.searches.set(self.searches.get() + 1);
-        match self.first_model.borrow().clone() {
-            Some(model) => Box::pin(ready(model)),
-            None => Box::pin(pending()),
         }
     }
 
@@ -471,6 +450,7 @@ impl Sound for FakeSound {
 #[derive(Default)]
 pub struct FakeSecrets {
     saved: Mutex<BTreeMap<String, String>>,
+    question: Mutex<()>,
     refused: Mutex<Option<String>>,
     read: Mutex<Vec<String>>,
 }
@@ -482,6 +462,12 @@ impl FakeSecrets {
             secrets.set(name, key).unwrap();
         }
         secrets
+    }
+
+    /// macOS asks the user whether Dardo can have one. They answer when
+    /// this is dropped.
+    pub fn ask(&self) -> impl Sized {
+        self.question.lock().unwrap()
     }
 
     pub fn refuse(&self, why: &str) {
@@ -505,6 +491,7 @@ impl Secrets for FakeSecrets {
 
     fn get(&self, name: &str) -> Result<Option<String>, String> {
         self.read.lock().unwrap().push(name.into());
+        let _answered = self.question.lock().unwrap();
         self.unless_refused(self.saved.lock().unwrap().get(name).cloned())
     }
 

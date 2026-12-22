@@ -1,7 +1,6 @@
 [package]
 name = "dardo-app"
 description = "The Mac app without its windows: what the user chose, a session with the brain, and what there is to see"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

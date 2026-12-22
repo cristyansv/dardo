@@ -1,7 +1,6 @@
 [package]
 name = "dardo-picture"
 description = "Reading, cutting and writing screenshots"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

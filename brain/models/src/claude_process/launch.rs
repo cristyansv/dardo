@@ -5,13 +5,11 @@ use std::io;
 use std::process::Stdio;
 
 use dardo_kernel::ModelError;
-use dardo_kernel::config::Env;
+use dardo_kernel::config::{CLAUDE, Env};
 use tokio::io::BufReader;
 
 use super::{ClaudeProcess, State};
 use crate::program::{Program, Programs};
-
-const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
 
 const INSTALL_HINT: &str = "Dardo could not find a trusted Claude Code CLI. Install it yourself (see \
                                        claude.com/claude-code), run `claude` once to sign in, or set \
@@ -36,7 +34,8 @@ const LOCKED_DOWN: [&str; 14] = [
 
 /// The model of `claude-code:model`, which may leave it out.
 pub(crate) fn or_default(model: &str) -> &str {
-    if model.is_empty() { DEFAULT_MODEL } else { model }
+    let (_, usual) = CLAUDE.split_once(':').expect("it names a model");
+    if model.is_empty() { usual } else { model }
 }
 
 /// The CLI as the user installed it.

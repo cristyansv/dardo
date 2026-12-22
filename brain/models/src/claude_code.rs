@@ -130,7 +130,7 @@ mod tests {
         assert_eq!(stub.messages()[0]["message"]["content"][1]["text"], "go");
         assert_eq!(
             ClaudeCodeModel::new("", &stub.env()).name(),
-            "claude-code:claude-sonnet-5-5"
+            "claude-code:claude-sonnet-5-6"
         );
     }
 

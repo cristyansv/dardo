@@ -50,7 +50,7 @@ pub struct Settings {
     /// The model finds its drawings in the pictures.
     pub drawings_seen: bool,
 
-    /// `vendor:model`. `None`: the first one that works on this Mac.
+    /// `vendor:model`. `None`: as the brain's settings say.
     pub model: Option<String>,
 
     // Voice.

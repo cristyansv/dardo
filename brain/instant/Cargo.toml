@@ -1,7 +1,6 @@
 [package]
 name = "dardo-instant"
 description = "Phrases that need no model: abre Slack, siguiente canción, turn it down a bit, scroll down two pages"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

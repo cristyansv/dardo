@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "dardo"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "dardo-data",
  "dardo-decide",
@@ -509,7 +509,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-app"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "base64",
  "dardo-data",
@@ -532,7 +532,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-console"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "dardo",
  "dardo-kernel",
@@ -547,7 +547,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-data"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "dardo-kernel",
  "dardo-planner",
@@ -561,7 +561,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-decide"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "dardo-gate",
  "dardo-http",
@@ -577,7 +577,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-eyes"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "block2",
  "dardo-picture",
@@ -602,7 +602,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-gate"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "dardo-kernel",
  "dardo-lines",
@@ -619,7 +619,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-hands"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "block2",
  "dardo-lines",
@@ -639,7 +639,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-http"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "async-stream",
  "base64",
@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-instant"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "dardo-kernel",
  "dardo-lines",
@@ -667,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-kernel"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "dardo-protocol",
  "dardo-text",
@@ -682,7 +682,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-lines"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "dardo-lines",
  "dardo-protocol",
@@ -691,7 +691,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-linux"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "dardo-console",
  "dardo-lines",
@@ -707,7 +707,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-live"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "dardo-gate",
  "dardo-kernel",
@@ -725,7 +725,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-mac"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "dardo",
  "dardo-app",
@@ -754,7 +754,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-models"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "async-stream",
  "dardo-http",
@@ -773,7 +773,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-picture"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "jpeg-encoder",
  "png",
@@ -782,7 +782,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-planner"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "dardo-gate",
  "dardo-kernel",
@@ -797,7 +797,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-protocol"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -805,7 +805,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-realtime"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "base64",
  "dardo-http",
@@ -826,7 +826,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-server"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "base64",
  "dardo-gate",
@@ -851,7 +851,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-speech"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "base64",
  "dardo-http",
@@ -872,7 +872,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-stage"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "block2",
  "dardo-lines",
@@ -894,7 +894,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-system"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "dispatch2",
  "libc",
@@ -910,7 +910,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-text"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "fancy-regex",
  "icu_normalizer",
@@ -919,7 +919,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-ui"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "block2",
  "dardo-app",
@@ -940,7 +940,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-update"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "async-stream",
  "dardo-http",
@@ -960,7 +960,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-voice"
-version = "0.4.3"
+version = "0.0.0"
 dependencies = [
  "block2",
  "dispatch2",
@@ -985,7 +985,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-windows"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "dardo-console",
  "dardo-lines",

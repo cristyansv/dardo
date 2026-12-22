@@ -20,7 +20,7 @@ usage: dardo <command> [options]
 
 Settings come from ~/.config/dardo/config.toml, ./dardo.toml, DARDO_* and these options:
   --config FILE  --provider SPEC  --decider SPEC  --stt SPEC  --stt-language CODE  --runs-dir FOLDER
-A SPEC is vendor:model, such as claude-code:claude-opus-5-6. Whoever names no
+A SPEC is vendor:model, such as claude-code:claude-sonnet-5-6. Whoever names no
 provider gets the first that works: a key, the plan of a CLI signed in here, Ollama.";
 
 #[derive(Debug, PartialEq)]

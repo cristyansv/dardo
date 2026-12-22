@@ -1,7 +1,6 @@
 [package]
 name = "dardo-planner"
 description = "One task from request to result: look at the screen, ask the model, run its lines, check what happened"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

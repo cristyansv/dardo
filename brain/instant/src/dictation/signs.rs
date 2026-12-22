@@ -16,7 +16,7 @@ fn is_any(word: &Word, lists: &[&str]) -> bool {
 
 /// How many of the first words are one of these ways to say it.
 fn begins(words: &[Word], ways: &[&str]) -> Option<usize> {
-    const LONGEST: usize = 3;
+    const LONGEST: usize = 4;
     let keys: Vec<&str> = words.iter().take(LONGEST).map(|word| word.key.as_str()).collect();
     let is_one = |count: &usize| ways.iter().any(|way| fits(way, &keys[..*count]));
     (1..=keys.len()).rev().find(is_one)
@@ -56,8 +56,29 @@ fn tells(word: &Word) -> bool {
 
 /// "Lo miro", "la llamamos", and neither "lo mismo" nor "la prueba".
 fn tells_of_it(words: &[Word]) -> bool {
-    let of_whom = TELLS[1];
-    matches!(words, [it, verb, ..] if is(it, IT) && (is(verb, of_whom) || ends_as_a_verb(verb)))
+    let [it, verb, ..] = words else { return false };
+    // Several things end with an "s".
+    let of_several = is(it, "los|las") && verb.key.ends_with('o') && !is(verb, NUMBERS_IN_O);
+    is(it, IT) && (of_several || is_any(verb, &[TELLS[1], DONE_WITH_IT]) || ends_as_a_verb(verb))
+}
+
+/// "A ti te toca", "a mí me va bien".
+fn tells_of_whom(words: &[Word]) -> bool {
+    matches!(words, [to, whom, again, ..] if is(to, "a") && is(whom, TO_WHOM) && is(again, WHOM))
+}
+
+/// "Recibida la transferencia", and not "traducido al inglés".
+fn tells_what_is_done(words: &[Word]) -> bool {
+    const ENDINGS: [&str; 8] = ["ado", "ada", "ados", "adas", "ido", "ida", "idos", "idas"];
+    let is_done = |word: &Word| ENDINGS.iter().any(|end| word.key.ends_with(end));
+    matches!(words, [done, thing, ..] if is_done(done) && is(thing, THE_THING_DONE))
+}
+
+/// "Revisa el informe", "apúntame para el jueves", "check the logs".
+fn asks_others(words: &[Word]) -> bool {
+    let first = &words[0];
+    let is_stressed = lower(first.bare).contains(['á', 'é', 'í', 'ó', 'ú']);
+    is(first, ASKS_OTHERS) || first.key.ends_with("me") && is_stressed || asks_in_english(words)
 }
 
 /// "Comprar", "llamar". Most of those with "-er" are English nouns.
@@ -90,16 +111,17 @@ pub fn is_a_text(words: &[Word], is_unsure: bool, asks: bool, mark: Option<char>
     if is_whole(words, &APPROVES) {
         return true;
     }
-    let asks_others = is(&words[0], ASKS_OTHERS) || asks_in_english(words);
     let is_aimed = is_aimed(first, true)
         || parts.len() > 1 && is_aimed(last, false)
-        || [first, last].iter().any(|part| ends_the_order(part, asks_others));
+        || [first, last]
+            .iter()
+            .any(|part| ends_the_order(part, asks_others(words)));
     is_likely && !is_aimed && !is_unclear(words, &parts, asks) && !does_more(words, mark)
 }
 
 /// Whether somebody tells something, and asks nobody for anything.
 pub fn is_told(words: &[Word]) -> bool {
-    is_a_message(words) == Some(true) && !is(&words[0], ASKS_OTHERS) && !asks_in_english(words)
+    is_a_message(words) == Some(true) && !asks_others(words)
 }
 
 /// Whether it begins as people do when they write to each other, or as what is
@@ -120,15 +142,17 @@ fn is_a_message(words: &[Word]) -> Option<bool> {
         return Some(end.is_some_and(|word| word.asks) || is(first, ASKS_AT_ONCE) && is_next(ASKING));
     }
     if let Some(count) = begins(words, &WHEN) {
-        return Some(words.get(count).is_some_and(tells) || tells_of_it(&words[count..]));
+        let (_, verbs) = THINGS[0];
+        let rest = &words[count..];
+        return Some(rest.first().is_some_and(|word| is(word, verbs)) || is_a_message(rest) == Some(true));
     }
-    if tells_of_it(words) {
+    if tells_of_it(words) || tells_of_whom(words) || tells_what_is_done(words) {
         return Some(true);
     }
     if let Some(says) = says_how_it_is(parts(words)[0]) {
         return Some(says);
     }
-    let tells = tells(first) || asks_in_english(words) || is(first, ASKING) && is_next(ASKED);
+    let tells = tells(first) || asks_others(words) || is(first, ASKING) && is_next(ASKED);
     if !tells
         && [Some(first), next]
             .into_iter()
@@ -178,24 +202,25 @@ fn is_aimed(part: &[Word], is_first: bool) -> bool {
     }
     let greets = is(&part[0], GREETS);
     let told = begins(part, &SAYS).unwrap_or(0);
-    let mut has_verb = says_how_it_is(part) == Some(true) || asks_in_english(part) || tells_of_it(part);
+    let mut has_verb = says_how_it_is(part) == Some(true) || asks_others(part);
     let is_to_do = is_to_do(&part[0]);
     for (at, word) in part.iter().enumerate() {
         let next = part.get(at + 1);
         let is_next = |one_of| next.is_some_and(|next| is(next, one_of));
         let is_to_one = greets && is(word, "a|al|to") && !is_next(READERS);
         let belongs = is(word, BELONGS) || is_first && (is(word, JOINS) || is_to_one);
-        if is_to_do && is(word, OF_WHAT_TO_DO) {
+        if is_to_do && is(word, OF_WHAT_TO_DO) || tells_of_whom(&part[at..]) {
             continue;
         }
         let is_loose = !has_verb && belongs && (at == 0) != is_first && at >= told;
         let is_there = is(word, TO_OR_IN) && names_a_place(&part[at + 1..], greets);
-        let is_theirs = is(word, "a|para|to|for") && is_next(OF_SOMEBODY);
+        let is_nobody = part.get(at + 2).is_some_and(|whom| is(whom, NOBODY));
+        let is_theirs = is(word, "a|para|to|for") && is_next(OF_SOMEBODY) && !is_nobody && at >= told;
         let is_at_the_end = part.len() - at <= LONGEST;
         if is_loose || is_at_the_end && (is(word, STYLE) || is_there || is_theirs) {
             return true;
         }
-        has_verb |= tells(word) || THINGS.iter().any(|(_, verbs)| is(word, verbs));
+        has_verb |= tells(word) || tells_of_it(&part[at..]) || THINGS.iter().any(|(_, verbs)| is(word, verbs));
     }
     false
 }
@@ -264,7 +289,7 @@ fn may_be_an_order(words: &[Word]) -> bool {
 
 /// More follows than the text: "… y abre Slack", "… pero no lo envíes".
 fn does_more(words: &[Word], mark: Option<char>) -> bool {
-    let asks_others = is(&words[0], ASKS_OTHERS) || asks_in_english(words);
+    let (asks_others, told) = (asks_others(words), begins(words, &SAYS).unwrap_or(0));
     let is_set_apart = mark.is_some_and(|mark| mark != ':');
     let is_next = |at: usize| match at {
         0 => is_set_apart,
@@ -272,5 +297,5 @@ fn does_more(words: &[Word], mark: Option<char>) -> bool {
     };
     let may_do = |at: usize| is(&words[at], MAY_DO_NEXT) || at > 0 && may_be_an_order(&words[at..]);
     let does = |at: usize| begins(&words[at..], &DOES_NEXT).is_some() || !asks_others && may_do(at);
-    is(&words[0], DOES_IT) || has(words, &NOT_SENT) || (0..words.len()).any(|at| is_next(at) && does(at))
+    is(&words[0], DOES_IT) || has(words, &NOT_SENT) || (told..words.len()).any(|at| is_next(at) && does(at))
 }

@@ -151,8 +151,7 @@ mod tests {
             ("GET", "/manurueda/dardo/releases/latest")
         );
         assert!(asked.body.is_empty());
-        let agent = asked.header("user-agent").unwrap();
-        assert_eq!(agent, concat!("dardo/", env!("CARGO_PKG_VERSION")));
+        assert_eq!(asked.header("user-agent"), Some("dardo"));
         for name in ["authorization", "cookie", "referer", "from"] {
             assert_eq!(asked.header(name), None, "{name}");
         }

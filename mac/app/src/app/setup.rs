@@ -1,8 +1,8 @@
-//! What the user changes: settings, keys, models, notes.
+//! What the user changes: settings, keys, models, and what is kept of them.
 
 use std::sync::Arc;
 
-use dardo_data::{Notes, NotesError};
+use dardo_data::Notes;
 use dardo_kernel::Job;
 use dardo_kernel::job::off_thread;
 use futures_util::StreamExt;
@@ -148,19 +148,29 @@ impl App {
         self.is_stale |= config.is_some_and(|config| config.stt == spec || config.local_stt == spec);
     }
 
-    pub(super) fn note(&mut self, change: impl FnOnce(&Notes) -> Result<(), NotesError>) {
-        let Some(thinker) = &self.thinker else { return };
-        let done = change(&Notes::in_folder(&thinker.config.data_dir));
-        self.view.note_problem = done.err().map(|why| why.to_string());
-        self.read_notes();
+    /// Without them where they cannot be read, as a task goes on.
+    pub(super) fn read_notes(&mut self) {
+        let notes = self.notes().and_then(|notes| notes.all().ok());
+        self.view.notes = notes.unwrap_or_default();
     }
 
-    pub(super) fn read_notes(&mut self) {
-        let Some(thinker) = &self.thinker else { return };
-        match Notes::in_folder(&thinker.config.data_dir).all() {
-            Ok(notes) => self.view.notes = notes,
-            Err(why) => self.view.note_problem = Some(why.to_string()),
+    /// `None`: nobody knows yet where they are.
+    fn notes(&self) -> Option<Notes> {
+        let thinker = self.thinker.as_ref()?;
+        Some(Notes::in_folder(&thinker.config.data_dir))
+    }
+
+    /// Only what still goes on stays.
+    pub(super) fn forget(&mut self) {
+        self.tasks.forget();
+        self.save_tasks();
+        self.memory = Memory::default();
+        self.save_memory();
+        if let Some(Err(why)) = self.notes().map(|notes| notes.clear()) {
+            let why = format!("Dardo {why}.");
+            self.notify(&Notice::new("Could not delete all", why));
         }
+        self.read_notes();
     }
 
     pub(super) fn remember(&mut self, task: &str) {
@@ -168,11 +178,6 @@ impl App {
             self.memory.remember(task);
             self.save_memory();
         }
-    }
-
-    pub(super) fn forget_memory(&mut self) {
-        self.memory = Memory::default();
-        self.save_memory();
     }
 
     fn save_memory(&mut self) {
@@ -189,11 +194,6 @@ impl App {
         if let Some(open) = &self.open {
             open.session.remember(known);
         }
-    }
-
-    pub(super) fn forget_tasks(&mut self) {
-        self.tasks.forget();
-        self.save_tasks();
     }
 
     pub(super) fn save_tasks(&mut self) {

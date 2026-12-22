@@ -319,7 +319,7 @@
         "provider": {"type": ["string", "null"]},
         "decider": {"type": ["string", "null"]},
         "stt": {"type": ["string", "null"], "description": "the speech-to-text spec: whose service hears the user, unless voice_local"},
-        "voice_local": {"type": "boolean", "description": "speech-to-text runs on this computer, so the user's voice does not leave it; a Live model that hears the voice itself is refused"}
+        "voice_local": {"type": "boolean", "description": "speech-to-text runs on this computer, so what the user says with the talk keys does not leave it; when the user chose that, a Live model that hears the voice itself is refused"}
       },
       "examples": [{"session": "s_1", "brain": "dardo/0.3.0", "provider": "fake:demo", "decider": "local", "stt": "off", "voice_local": false}]
     },

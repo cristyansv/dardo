@@ -60,19 +60,25 @@ down", "next tab", "type I'll be late and send it", "take a screenshot".
 
 ## Models
 
-| You have | Model | Needs |
+There is nothing to choose. Claude Code with Sonnet 5.6 thinks and talks with
+you, and Cohere Transcribe Nano (14 languages) writes down what you say, on your
+Mac. For another one there is `~/.config/dardo/config.toml`:
+
+```toml
+provider = "chatgpt:default"        # thinks
+live_provider = "off"               # talks with you in Live
+stt = "parakeet:ultra"              # writes down what you say, in 25 languages
+```
+
+| You have | `provider` | Needs |
 |---|---|---|
 | A Claude plan | `claude-code:claude-sonnet-5-6` | [Claude Code](https://code.claude.com), signed in |
 | A ChatGPT plan | `chatgpt:default` | [Codex CLI](https://github.com/openai/codex), signed in |
-| An API key | `openai:`, `anthropic:`, `gemini:`, `openrouter:`, `deepseek:` or `vercel:` | The key |
 | A model of your own | `ollama:`, `lmstudio:`, `vllm:` or `openai-compatible:` | A model that sees pictures |
+| An API key | `openai:`, `anthropic:`, `gemini:`, `openrouter:`, `deepseek:` or `vercel:` | `dardo serve`, with the key in its environment |
 
 With a plan, Dardo starts `claude` or `codex` as you would, and never reads
 how you are signed in. Check that the terms of your plan allow it.
-
-Speech runs on your Mac with Cohere Transcribe Nano (14 languages) or Parakeet
-(25 languages), which you download in the first steps. You pick once, there;
-later it is a line in `~/.config/dardo/config.toml`.
 
 ## Privacy
 
@@ -90,7 +96,9 @@ later it is a line in `~/.config/dardo/config.toml`.
 - Password fields are black in the pictures and never read. A field that its app
   does not call a password field cannot be known.
 - Keys are in the login keychain. Settings, tasks and memory are files that only
-  you can read, in `~/Library/Application Support/Dardo`.
+  you can read, in `~/Library/Application Support/Dardo`. **Delete all**, at
+  the bottom of the history, deletes the tasks, the memory and your notes about
+  apps.
 
 ## Safety
 

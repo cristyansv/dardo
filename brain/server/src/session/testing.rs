@@ -310,6 +310,7 @@ impl World {
             false => config.provider.clone(),
         };
         let shared = Shared {
+            version: "1.2.3",
             config: Rc::new(Config {
                 provider,
                 env: [variable].into_iter().collect(),

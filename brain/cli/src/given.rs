@@ -165,21 +165,32 @@ mod tests {
 
     #[test]
     fn a_key_alone_picks_no_company() {
-        let key = [("OPENAI_API_KEY", "k")];
+        let key = ("OPENAI_API_KEY", "k");
         let Config {
-            decider, stt, notes, ..
-        } = settle("--provider anthropic:m", &key);
-        assert_eq!((&decider[..], &stt[..]), ("local", "off"));
+            decider,
+            stt,
+            live_provider,
+            notes,
+            ..
+        } = settle("--provider anthropic:m", &[key]);
+        assert_eq!([&*decider, &*live_provider], ["local", "off"]);
+        assert_eq!(stt, Config::default().stt, "it hears here");
         let why = "this brain sends data only to hosted services you named";
         assert_eq!(notes.len(), 2, "{notes:?}");
         assert!(notes.iter().all(|note| note.starts_with(why)), "{notes:?}");
-        let named = settle("--provider anthropic:m --decider openai:x --stt off", &key);
-        assert_eq!((&named.decider[..], named.notes.len()), ("openai:x", 0));
+        let live = ("DARDO_LIVE_PROVIDER", "openai:y");
+        let named = settle("--provider anthropic:m --decider openai:x", &[key, live]);
+        assert_eq!([&*named.decider, &*named.live_provider], ["openai:x", "openai:y"]);
+        assert!(named.notes.is_empty(), "{:?}", named.notes);
     }
 
     #[test]
     fn who_names_no_model_gets_the_first_that_works() {
-        let key = [("ANTHROPIC_API_KEY", "k"), ("OPENAI_API_KEY", "k")];
+        let key = [
+            ("ANTHROPIC_API_KEY", "k"),
+            ("OPENAI_API_KEY", "k"),
+            ("DARDO_LIVE_PROVIDER", "off"),
+        ];
         let config = settle("--decider local --stt off", &key);
         assert_eq!(config.provider, "openai:gpt-6-luna");
         let note = "you named no model, so this uses openai:gpt-6-luna, which works here (another one: --provider)";

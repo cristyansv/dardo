@@ -34,6 +34,7 @@ pub enum Content {
         search: Page,
         /// And which of them they look at.
         tasks: (Page, Option<usize>),
+        forget: Page,
         task: Page,
     },
     FirstSteps(Page),
@@ -47,6 +48,7 @@ impl Shown {
             Shown::History => Content::History {
                 search: history::search(own),
                 tasks: history::tasks(view, own),
+                forget: history::forget(view, own),
                 task: history::task(view, own),
             },
             Shown::FirstSteps => Content::FirstSteps(first_steps::page(view)),

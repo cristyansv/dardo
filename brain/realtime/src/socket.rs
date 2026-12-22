@@ -105,8 +105,7 @@ mod tests {
             assert_eq!(socket.next().await.unwrap().unwrap(), sent);
         };
         let ((path, key, agent), ()) = join(server, client).await;
-        assert_eq!((&*path, &*key), ("/v1/realtime?model=m", "k1"));
-        assert!(agent.starts_with("dardo/"), "{agent}");
+        assert_eq!((&*path, &*key, &*agent), ("/v1/realtime?model=m", "k1", "dardo"));
     }
 
     #[tokio::test]

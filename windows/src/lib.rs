@@ -34,7 +34,7 @@ use dardo_console::runner::{Opened, System};
 use dardo_protocol::brain::Platform;
 
 pub const WINDOWS: System = System {
-    name: "dardo-windows",
+    name: concat!("dardo-windows/", env!("CARGO_PKG_VERSION")),
     platform: Platform::Windows,
     how_to_stop: "Windows draws a yellow border around what Dardo looks at. Press Esc twice to stop it. While a \
                   window that runs as administrator has the focus Dardo cannot see that: click another window \

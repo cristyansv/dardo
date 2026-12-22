@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use dardo_kernel::config::{Env, Sources, key_vendor};
+use dardo_kernel::egress::gets_words;
 use dardo_kernel::{Config, keyless};
 use toml::Table;
 
@@ -23,9 +24,7 @@ pub struct Choice {
 pub enum Next {
     /// To read these keys, which the user saved.
     Keys(Vec<String>),
-    /// To find a model that works, because nobody chose any.
-    Model(Config),
-    Nothing(Config),
+    Nothing(Box<Config>),
 }
 
 impl Choice {
@@ -40,20 +39,12 @@ impl Choice {
             ..Sources::default()
         };
         let mut config = Config::load(sources).map_err(|why| why.to_string())?;
-        let is_chosen = config.named.contains("provider");
-        let keys: Vec<String> = match is_chosen {
-            true => used(&config).into_iter().filter(|name| unread.contains(name)).collect(),
-            // Any of them may be the one to a model that works.
-            false => unread.iter().cloned().collect(),
-        };
+        let keys: Vec<String> = used(&config).into_iter().filter(|name| unread.contains(name)).collect();
         if !keys.is_empty() {
             return Ok(Next::Keys(keys));
         }
-        if !is_chosen {
-            return Ok(Next::Model(config));
-        }
         keyless::leave_out(&mut config);
-        Ok(Next::Nothing(config))
+        Ok(Next::Nothing(Box::new(config)))
     }
 
     fn voice(&self) -> Table {
@@ -70,16 +61,14 @@ impl Choice {
     }
 }
 
-/// The names that the keys of these settings can have.
+/// The names that the keys of these settings can have. macOS may ask the user
+/// about each.
 fn used(config: &Config) -> BTreeSet<String> {
-    let models = [
-        &config.provider,
-        &config.decider,
-        &config.stt,
-        &config.live_provider,
-        &config.grounder,
-    ];
-    let vendors = models.into_iter().filter_map(|model| key_vendor(model));
+    let live = &config.live_provider;
+    // One that gets words finds places by itself.
+    let grounder = Some(&config.grounder).filter(|_| !gets_words(live));
+    let models = [&config.provider, &config.decider, &config.stt, live];
+    let vendors = models.into_iter().chain(grounder).filter_map(|model| key_vendor(model));
     let names = vendors.filter_map(|vendor| config.key_envs.get(&vendor));
     names.flatten().cloned().collect()
 }
@@ -115,51 +104,55 @@ mod tests {
 
     fn settled(choice: &Choice, env: &Env) -> Config {
         match choice.next(env, &BTreeSet::new()) {
-            Ok(Next::Nothing(config)) => config,
+            Ok(Next::Nothing(config)) => *config,
             Ok(Next::Keys(names)) => panic!("asks for {names:?}"),
-            Ok(Next::Model(_)) => panic!("asks for a model"),
             Err(why) => panic!("{why}"),
         }
     }
 
     #[test]
-    fn claude_code_needs_no_key_and_does_what_it_can_alone() {
+    fn who_chooses_nothing_has_one_for_each_job_and_needs_no_key() {
         let (_home, env) = user("");
-        let config = settled(&model("claude-code:claude-opus-5-6"), &env);
-        assert_eq!(config.provider, "claude-code:claude-opus-5-6");
+        let config = settled(&Choice::default(), &env);
+        assert_eq!(config.provider, "claude-code:claude-sonnet-5-6");
         assert_eq!(config.live_provider, config.provider);
-        assert_eq!((&*config.decider, &*config.stt), ("local", "off"));
-        assert_eq!(config.notes.len(), 3, "{:?}", config.notes);
+        assert_eq!((&*config.decider, &*config.stt), ("local", "cohere:transcribe-2-nano"));
+        assert_eq!(config.notes.len(), 1, "of the safety checker: {:?}", config.notes);
+    }
+
+    #[test]
+    fn whoever_named_another_gets_that_one() {
+        let claude = "claude-code:claude-opus-5-6";
+        let (_home, env) = user("");
+        let config = settled(&model(claude), &env);
+        assert_eq!((&*config.provider, &*config.live_provider), (claude, claude));
+        let (_home, env) = user("provider = 'ollama:qwen3-vl:4b'\nlive_provider = 'claude-code:claude-haiku-5-5'");
+        let config = settled(&Choice::default(), &env);
+        assert_eq!(config.provider, "ollama:qwen3-vl:4b");
+        assert_eq!(config.live_provider, "claude-code:claude-haiku-5-5");
     }
 
     #[test]
     fn only_the_keys_that_are_used_are_read() {
         let (_home, env) = user("");
-        let saved = names(&["DEEPSEEK_API_KEY", "OPENAI_API_KEY"]);
-        let mut choice = model("claude-code:claude-opus-5-6");
-        // It checks what is risky, and writes down what the user says.
-        let Ok(Next::Keys(wanted)) = choice.next(&env, &saved) else {
-            panic!("it uses one of them");
+        let saved = names(&["DEEPSEEK_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"]);
+        let wanted = |choice: &Choice, env| match choice.next(env, &saved) {
+            Ok(Next::Keys(names)) => names,
+            _ => panic!("it uses one of them"),
         };
-        assert_eq!(wanted, ["OPENAI_API_KEY"]);
+        // It checks what is risky.
+        let mut choice = Choice::default();
+        assert_eq!(wanted(&choice, &env), ["OPENAI_API_KEY"]);
         choice.keys.insert("OPENAI_API_KEY".into(), "k".into());
         let config = settled(&choice, &env);
         assert_eq!(config.decider, Config::default().decider);
         assert_eq!(config.api_key("openai"), Some("k"));
-        assert_eq!(config.notes.len(), 1, "only Live is another: {:?}", config.notes);
-        let rest = names(&["DEEPSEEK_API_KEY"]);
+        assert!(config.notes.is_empty(), "{:?}", config.notes);
+        let rest = names(&["DEEPSEEK_API_KEY", "GEMINI_API_KEY"]);
         assert!(matches!(choice.next(&env, &rest), Ok(Next::Nothing(_))));
-    }
-
-    #[test]
-    fn when_nobody_chose_a_model_every_key_may_be_to_one() {
-        let (_home, env) = user("");
-        let choice = Choice::default();
-        let saved = names(&["DEEPSEEK_API_KEY", "GEMINI_API_KEY"]);
-        assert!(matches!(choice.next(&env, &saved), Ok(Next::Keys(names)) if names.len() == 2));
-        assert!(matches!(choice.next(&env, &BTreeSet::new()), Ok(Next::Model(_))));
-        let (_home, env) = user("provider = 'ollama:qwen3-vl:4b'");
-        assert_eq!(settled(&choice, &env).provider, "ollama:qwen3-vl:4b");
+        // This one has somebody else find places on the screen.
+        let (_home, env) = user("live_provider = 'openai:gpt-realtime'");
+        assert_eq!(wanted(&Choice::default(), &env), ["GEMINI_API_KEY", "OPENAI_API_KEY"]);
     }
 
     #[test]

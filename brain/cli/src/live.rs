@@ -182,7 +182,7 @@ mod tests {
                 .collect(),
             ..Config::default()
         });
-        let brain = Brain::new(config.clone(), Rc::new(Adapters::new(config))).unwrap();
+        let brain = Brain::new("1.2.3", config.clone(), Rc::new(Adapters::new(config))).unwrap();
         let (ours, mut app) = Connection::pair();
         let _serving = Job::spawn(async move { brain.attend(ours).await });
         let told = app.told.clone();

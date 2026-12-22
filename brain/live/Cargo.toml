@@ -1,7 +1,6 @@
 [package]
 name = "dardo-live"
 description = "Live: an open microphone, a model that hears the user and sees the screen, and the tools it works with"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

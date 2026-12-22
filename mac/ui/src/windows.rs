@@ -51,7 +51,12 @@ impl Windows {
         match content {
             Content::Box(page) => self.menu_box.show(page, is_news),
             Content::Settings(page) => self.settings().show(page, is_news),
-            Content::History { search, tasks, task } => self.history().show(search, tasks, task, is_news),
+            Content::History {
+                search,
+                tasks,
+                forget,
+                task,
+            } => self.history().show([search, forget, task], tasks, is_news),
             Content::FirstSteps(page) => self.first_steps().show(page, is_news),
         }
     }

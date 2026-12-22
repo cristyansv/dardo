@@ -1,7 +1,6 @@
 [package]
 name = "dardo-text"
 description = "One reading of letters, digits, spaces and case for everything that decides, from fixed Unicode tables"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
