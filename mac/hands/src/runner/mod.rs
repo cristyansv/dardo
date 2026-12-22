@@ -18,7 +18,7 @@ use freefall_system::{Desk, Handle, Process};
 
 use crate::brake::Ticket;
 use crate::field::Selection;
-use crate::order::{Done, Order, Refusal, Scope};
+use crate::order::{Action, Done, Order, Refusal, Scope};
 use crate::plan::{Held, Route, To};
 use crate::poster::Poster;
 use crate::workspace::Workspace;
@@ -43,7 +43,8 @@ pub struct Runner {
     /// The app behind the others that the last line went to. The next one
     /// goes there too when it does not say where.
     app: Option<Process>,
-    /// The field that the last click put the caret in.
+    /// The field that the last click put the caret in, until a line may have
+    /// moved it.
     field: Option<Handle>,
     /// For the next line only.
     selection: Option<Selection>,
@@ -64,6 +65,9 @@ impl Runner {
 
     pub fn run(&mut self, order: &Order, scope: &Scope, ticket: &Ticket) -> Result<Done, Refusal> {
         let selection = self.selection.take();
+        if !leaves_the_caret(order) {
+            self.field = None;
+        }
         let menu = self.menu_of(order, scope);
         let done = match order {
             _ if scope.mode == Mode::Guide => Err(Refusal::new(GUIDE)),
@@ -121,4 +125,14 @@ impl Runner {
 
 fn no_app() -> Refusal {
     Refusal::new(NO_APP)
+}
+
+/// Whether the caret is surely where it was.
+fn leaves_the_caret(order: &Order) -> bool {
+    match order {
+        Order::Act(Action::Type(text)) => !text.contains(char::is_control),
+        Order::Act(action) => matches!(action, Action::Move(_) | Action::Scroll { .. }),
+        Order::Copy(_) => true,
+        Order::Use(_) | Order::Open(_) => false,
+    }
 }

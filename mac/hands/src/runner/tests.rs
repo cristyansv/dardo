@@ -638,6 +638,44 @@ fn a_field_of_one_app_takes_no_text_for_another() {
     assert_eq!(field.value().as_deref(), Some(""));
 }
 
+/// The app does not say that the field has the caret, as with a page that draws
+/// itself.
+#[test]
+fn text_goes_into_the_field_clicked_last_until_the_caret_may_be_elsewhere() {
+    let at = Point::new(400.0, 300.0);
+    let press = |keys: &[Key]| Order::Act(Action::Press(keys.to_vec()));
+    let (across, down) = (0, -3);
+    let button = button().placed(Rect::new(300.0, 100.0, 50.0, 50.0));
+    let lines = [
+        (Order::Act(Action::Move(at)), true),
+        (Order::Act(Action::Scroll { at, across, down }), true),
+        (Order::Act(text("Dear Ana")), true),
+        (Order::Copy(PNG.into()), true),
+        (Order::Act(click(at)), false),
+        (Order::Act(Action::Drag { from: at, to: INSIDE }), false),
+        (Order::Act(text("Ana\t")), false),
+        (press(&["tab"]), false),
+        (using(use_of(&button, Deed::Press)), false),
+        (Order::Open("Notes".into()), false),
+    ];
+    for (case, (line, stays)) in lines.into_iter().enumerate() {
+        let mut world = world();
+        world.mac.knows("notes", Place::App("/Applications/Notes.app".into()));
+        world.mac.opens_in(NOTES, "Notes");
+        let (field, page) = (field(), FakeElement::new("AXGroup").of(NOTES));
+        world.show(&[field.clone(), page.placed(Rect::new(300.0, 200.0, 150.0, 150.0))]);
+        let notes = only_notes(Mode::Background);
+        assert!(world.act(click(INSIDE), &notes).is_ok());
+        assert!(world.run(line, &notes).is_ok(), "case {case}");
+        world.sent.sent();
+        assert!(world.act(text("hi"), &notes).is_ok());
+        let field: Handle = field;
+        assert_eq!(field.value().unwrap().ends_with("hi"), stays, "case {case}");
+        let keys = [(Input::Text("hi".into()), To::Process(NOTES))];
+        assert_eq!(world.sent.sent() == keys, !stays, "case {case}");
+    }
+}
+
 #[test]
 fn return_and_escape_are_what_the_app_calls_them() {
     let mut world = world();
