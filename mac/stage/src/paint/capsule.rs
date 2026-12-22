@@ -13,7 +13,7 @@ use super::canvas::Canvas;
 use super::glass::{Glass, Pane};
 use super::place::{grown, rect};
 use super::speech::Speech;
-use super::swap::Leaving;
+use super::swap::{Layered, Leaving};
 use super::telling::Telling;
 use crate::bubble::Bubble;
 use crate::geometry::{Size, between, larger, moved};
@@ -31,7 +31,7 @@ pub(crate) struct Capsule {
     /// Makes what is on the glass larger. Its sizes are those from before that.
     zoomed: Retained<CALayer>,
     shown: Option<Shown>,
-    leaving: Leaving,
+    leaving: Leaving<On>,
     presence: Presence,
     size: Size,
     /// How large it was when what is on it came, and when that was.
@@ -52,7 +52,7 @@ enum On {
     Notice(Telling),
 }
 
-impl On {
+impl Layered for On {
     fn layer(&self) -> &CALayer {
         match self {
             On::Speech(speech) => &speech.layer,
@@ -60,7 +60,9 @@ impl On {
             On::Notice(telling) => &telling.layer,
         }
     }
+}
 
+impl On {
     fn fit(&self, size: Size, round: f64) {
         match self {
             On::Speech(speech) => speech.fit(size, round),
@@ -148,7 +150,7 @@ impl Capsule {
             if goes_on {
                 old.on.layer().removeFromSuperlayer();
             } else {
-                self.leaving.leave(self.canvas, old.on.layer(), now);
+                self.leaving.leave(self.canvas, old.on, now);
             }
         }
     }
@@ -184,6 +186,8 @@ impl Capsule {
             let round = ROUND.min(size.h / 2.0);
             self.glass.fit(size.times(canvas.zoom()), round * canvas.zoom());
             shown.on.fit(size, round);
+            // No word of the one before hangs in the air beside it.
+            self.leaving.all().for_each(|old| old.fit(size, round));
         }
         let mut counts = None;
         match (&mut shown.on, says) {
@@ -348,6 +352,28 @@ mod tests {
         assert_eq!(layers(&world), 2, "one goes while the other comes");
         world.show(6300);
         assert_eq!(layers(&world), 1, "it is gone");
+    }
+
+    #[test]
+    fn what_goes_is_cut_off_where_the_glass_ends() {
+        let mut world = World::new(Look::default());
+        let heard = "what time does the next train to Valencia leave";
+        world.stage.transcript(heard, world.at(0));
+        let (long, _) = world.show(1000);
+        world.stage.say("At 18:42", world.at(1000));
+        world.show(1000);
+        let (glass, _) = world.show(1060);
+        assert!(glass.w < long.w);
+        let seen: Vec<_> = world
+            .capsule
+            .leaving
+            .all()
+            .map(|old| old.layer().frame().size)
+            .collect();
+        let seen: Vec<_> = seen.iter().map(|size| Size::new(size.width, size.height)).collect();
+        assert_eq!(seen, [glass]);
+        world.show(1100);
+        assert_eq!(world.capsule.leaving.all().count(), 0, "the new words need the room");
     }
 
     #[test]
