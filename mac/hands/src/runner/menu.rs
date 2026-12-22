@@ -80,7 +80,7 @@ mod tests {
 
     use freefall_lines::Button;
     use freefall_system::testing::{FakeDesk, FakeElement};
-    use freefall_system::{Point, Rect};
+    use freefall_system::{OwnWindows, Point, Rect};
 
     use super::*;
     use crate::testing::{FakePoster, FakeWorkspace};
@@ -97,6 +97,7 @@ mod tests {
         desk.describe(CENTER, app.around(std::slice::from_ref(open)));
         let runner = Runner::new(
             desk,
+            OwnWindows::default(),
             Box::new(FakePoster::default()),
             Box::new(FakeWorkspace::default()),
         );

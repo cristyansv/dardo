@@ -59,6 +59,12 @@ impl Runner {
         selection: Option<Selection>,
         ticket: &Ticket,
     ) -> Result<Done, Refusal> {
+        // With one app only, the picture shows nothing else.
+        if app.is_none()
+            && let Some(answer) = self.answer_for(action)
+        {
+            return self.act_on(answer, action, ticket);
+        }
         let process = self.app_behind(app, action.place()).ok_or_else(no_app)?;
         self.app = Some(process);
         let root = self.desk.elements(process.pid);

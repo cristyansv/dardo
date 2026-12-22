@@ -39,7 +39,7 @@ pub fn check(desk: &dyn Desk, app: &str, pid: i32, places: &[Point]) -> Result<(
 }
 
 /// The brain does not hear whose window it is.
-fn covered_by(owner: &str) -> Refusal {
+pub fn covered_by(owner: &str) -> Refusal {
     let owner = if owner.is_empty() { "another window" } else { owner };
     Refusal::new(COVERED).noted(format!("Blocked by {owner}"))
 }

@@ -5,7 +5,7 @@ use std::time::Duration;
 use freefall_lines::keys::Key;
 use freefall_lines::{Button, Deed};
 use freefall_system::testing::{FakeDesk, FakeElement};
-use freefall_system::{Attribute, Point, Rect, Window};
+use freefall_system::{Attribute, OwnWindows, Point, Rect, Window};
 
 use super::open::SHOWS_WITHIN;
 use super::send::{LEFT_FRONT, LOOK};
@@ -24,12 +24,14 @@ const CHAT: i32 = 600;
 const MENU: u32 = 7;
 /// The window of Chat, once it has one.
 const CHATS: u32 = 2;
+const ANSWER: u32 = 9;
 const WINDOW: Rect = Rect::new(0.0, 0.0, 300.0, 200.0);
 const INSIDE: Point = Point::new(150.0, 150.0);
 const OUTSIDE: Point = Point::new(50.0, 50.0);
 
 struct World {
     desk: Arc<FakeDesk>,
+    own: OwnWindows,
     sent: FakePoster,
     mac: FakeWorkspace,
     runner: Runner,
@@ -42,10 +44,12 @@ fn world() -> World {
     desk.open_app(CHAT, "Chat", "org.example.chat");
     desk.open_app(NOTES, "Notes", "org.example.notes");
     desk.open_window(1, NOTES, Rect::new(100.0, 100.0, 400.0, 300.0));
+    let own = OwnWindows::default();
     let (sent, mac) = (FakePoster::default(), FakeWorkspace::default());
-    let runner = Runner::new(desk.clone(), Box::new(sent.clone()), Box::new(mac.clone()));
+    let runner = Runner::new(desk.clone(), own.clone(), Box::new(sent.clone()), Box::new(mac.clone()));
     World {
         desk,
+        own,
         sent,
         mac,
         runner,
@@ -74,6 +78,20 @@ impl World {
         self.desk.describe(NOTES, app.around(elements).of(NOTES));
     }
 
+    /// Freefall shows an answer over Notes, on every layer that is not that
+    /// of a menu.
+    fn show_answer(&self) {
+        self.desk.show(Window {
+            id: ANSWER,
+            pid: own(),
+            owner: "Freefall".into(),
+            layer: 999,
+            area: Rect::new(100.0, 100.0, 150.0, 100.0),
+            alpha: 1.0,
+        });
+        self.own.draw_on([ANSWER]);
+    }
+
     /// Chat has a window, in front of all others.
     fn show_chat(&self) {
         self.desk.open_window(CHATS, CHAT, WINDOW);
@@ -95,6 +113,10 @@ impl World {
         };
         sent.filter_map(key).collect()
     }
+}
+
+fn own() -> i32 {
+    std::process::id() as i32
 }
 
 /// Without what comes after the colon.
@@ -578,6 +600,107 @@ fn behind_the_others_an_app_is_asked_first() {
     let notes = only_notes(Mode::Background);
     assert!(world.run(using(use_of(&button, Deed::Press)), &notes).is_ok());
     assert_eq!(button.done().len(), 1, "also when the line names the button");
+}
+
+/// It is in the picture, over the apps. Its X takes it away.
+#[test]
+fn a_press_on_an_answer_is_for_none_of_the_apps() {
+    let behind = everywhere(Mode::Background);
+    let press = |button, count| {
+        let at = INSIDE;
+        Action::Click { at, button, count }
+    };
+    let drag = Action::Drag {
+        from: INSIDE,
+        to: Point::new(400.0, 300.0),
+    };
+    for press in [
+        press(Button::Left, 1),
+        press(Button::Left, 2),
+        press(Button::Right, 1),
+        drag,
+    ] {
+        let mut world = world();
+        let button = button();
+        world.show(std::slice::from_ref(&button));
+        world.act(text("hi"), &behind).unwrap();
+        world.sent.sent();
+        world.show_answer();
+        let start = Instant::now();
+        let closing = later(&world, |desk| desk.close_window(ANSWER));
+        let done = world
+            .act(press.clone(), &behind)
+            .unwrap_or_else(|why| panic!("{press:?}: {why}"));
+        assert!(done.at >= start + 3 * LOOK, "no picture from before shows it");
+        closing.join().unwrap();
+        let sent = world.sent.sent();
+        assert!(sent.iter().any(|(event, _)| matches!(event, Input::Up { .. })));
+        assert!(sent.iter().all(|(_, to)| *to == To::Process(own())), "{sent:?}");
+        assert!(button.done().is_empty());
+        world.act(text("hi"), &behind).unwrap();
+        assert_eq!(world.sent.sent(), [(Input::Text("hi".into()), To::Process(NOTES))]);
+    }
+}
+
+#[test]
+fn a_press_that_an_answer_does_not_take_is_not_done() {
+    let behind = everywhere(Mode::Background);
+    let mut world = world();
+    world.show_answer();
+    let refused = world.run(Order::Act(click(INSIDE)), &behind).unwrap_err();
+    assert!(refused.error.starts_with("off_target_window: "), "{refused:?}");
+    assert_eq!(
+        (refused.note.as_deref(), refused.at),
+        (Some("Blocked by Freefall"), None)
+    );
+    world.act(Action::Move(INSIDE), &behind).unwrap();
+    assert_eq!(
+        world.act(Action::HoldMouse(Button::Left), &behind),
+        Err("off_target_window")
+    );
+    let sent = world.sent.sent();
+    assert!(sent.iter().all(|(_, to)| *to == To::Process(own())), "{sent:?}");
+}
+
+#[test]
+fn an_answer_scrolls_and_stays() {
+    let mut world = world();
+    world.show_answer();
+    let scroll = Action::Scroll {
+        at: INSIDE,
+        across: 0,
+        down: -3,
+    };
+    assert!(world.act(scroll, &everywhere(Mode::Background)).is_ok());
+    let sent = world.sent.sent();
+    assert!(!sent.is_empty() && sent.iter().all(|(_, to)| *to == To::Process(own())));
+}
+
+#[test]
+fn a_stop_ends_the_wait_for_an_answer_to_go() {
+    let mut world = world();
+    world.show_answer();
+    let brake = world.brake.clone();
+    let stopping = later(&world, move |_| brake.pull());
+    let done = world.act(click(INSIDE), &everywhere(Mode::Background));
+    assert_eq!(done, Err("interrupted"));
+    stopping.join().unwrap();
+}
+
+/// Its settings, and an answer while there is one app only: the agent aims at
+/// what it sees there.
+#[test]
+fn what_no_picture_shows_of_freefall_is_in_nobodys_way() {
+    let mut world = world();
+    let button = button();
+    world.show(std::slice::from_ref(&button));
+    world.desk.open_window(8, own(), WINDOW);
+    world.act(click(INSIDE), &everywhere(Mode::Background)).unwrap();
+    assert_eq!(button.done().len(), 1);
+    world.show_answer();
+    world.act(click(INSIDE), &only_notes(Mode::Background)).unwrap();
+    assert_eq!(button.done().len(), 2);
+    assert!(world.sent.sent().is_empty());
 }
 
 #[test]

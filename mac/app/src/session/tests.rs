@@ -14,7 +14,7 @@ use freefall_protocol::brain::{
 };
 use freefall_protocol::{NackScope, Say};
 use freefall_system::testing::{FakeDesk, FakeElement};
-use freefall_system::{Attribute, Display, Handle, Point, Process};
+use freefall_system::{Attribute, Display, Handle, OwnWindows, Point, Process};
 use serde_json::{Value, json};
 use tokio::task::yield_now;
 use tokio::time::timeout;
@@ -70,7 +70,7 @@ impl World {
         let (sent, workspace) = (FakePoster::default(), FakeWorkspace::default());
         let hands = {
             let (desk, sent, workspace) = (desk.clone(), sent.clone(), workspace.clone());
-            let make = move || Runner::new(desk, Box::new(sent), Box::new(workspace));
+            let make = move || Runner::new(desk, OwnWindows::default(), Box::new(sent), Box::new(workspace));
             Rc::new(Hands::start(make).unwrap())
         };
         let (app, brain) = Connection::pair();

@@ -2,6 +2,7 @@
 //! cannot.
 
 mod act;
+mod answer;
 mod apps;
 mod element;
 mod menu;
@@ -14,7 +15,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use freefall_protocol::Mode;
-use freefall_system::{Desk, Handle, Process};
+use freefall_system::{Desk, Handle, OwnWindows, Process};
 
 use crate::brake::Ticket;
 use crate::field::Selection;
@@ -37,6 +38,7 @@ const LARGEST_PICTURE: usize = 12 * 1024 * 1024;
 
 pub struct Runner {
     desk: Arc<dyn Desk>,
+    own: OwnWindows,
     poster: Box<dyn Poster>,
     workspace: Box<dyn Workspace>,
     held: Held,
@@ -51,9 +53,10 @@ pub struct Runner {
 }
 
 impl Runner {
-    pub fn new(desk: Arc<dyn Desk>, poster: Box<dyn Poster>, workspace: Box<dyn Workspace>) -> Runner {
+    pub fn new(desk: Arc<dyn Desk>, own: OwnWindows, poster: Box<dyn Poster>, workspace: Box<dyn Workspace>) -> Runner {
         Runner {
             desk,
+            own,
             poster,
             workspace,
             held: Held::default(),
