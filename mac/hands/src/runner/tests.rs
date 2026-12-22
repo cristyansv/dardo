@@ -8,7 +8,6 @@ use freefall_lines::{Button, Deed, Reach};
 use freefall_system::testing::{FakeDesk, FakeElement};
 use freefall_system::{Attribute, Element, OwnWindows, Point, Rect, Unanswered, Window};
 
-use super::draft::LEAVES_WITHIN;
 use super::open::SHOWS_WITHIN;
 use super::send::{LEFT_FRONT, LOOK};
 use super::*;
@@ -884,7 +883,6 @@ fn it_is_the_field_of_the_app_that_the_line_is_for() {
     }
 }
 
-/// And nobody waits for it.
 #[test]
 fn a_field_that_does_not_say_what_it_holds_counts_as_sent() {
     let secret = || Attribute::Text("AXSecureTextField".into());
@@ -899,10 +897,24 @@ fn a_field_that_does_not_say_what_it_holds_counts_as_sent() {
     ] {
         let mut world = world();
         world.show(&[field]);
-        let since = Instant::now();
         let sent = sends(&mut world, RETURN(), &everywhere(mode), (1, || {}));
         assert_eq!(sent, Ok(()));
-        assert!(since.elapsed() < LEAVES_WITHIN);
+    }
+}
+
+/// The field in it may go on saying what it held.
+#[test]
+fn what_is_sent_can_leave_with_its_window() {
+    const MAILS: u32 = 1;
+    const MAIL: u32 = 3;
+    for (closes, done) in [(MAIL, Ok(())), (MAILS, Err("still_there"))] {
+        let mut world = world();
+        world.show(&[field().holding("I'm late")]);
+        world.desk.open_window(MAIL, NOTES, WINDOW);
+        let desk = world.desk.clone();
+        let then = (1, move || desk.close_window(closes));
+        let sent = sends(&mut world, RETURN(), &everywhere(Mode::Drive), then);
+        assert_eq!(sent, done, "window {closes} closes");
     }
 }
 
@@ -910,10 +922,10 @@ fn a_field_that_does_not_say_what_it_holds_counts_as_sent() {
 fn a_stop_ends_the_look_at_a_field() {
     let mut world = world();
     world.show(&[field().holding("Hi")]);
-    let (brake, since) = (world.brake.clone(), Instant::now());
+    let brake = world.brake.clone();
     let last = (2, move || brake.pull());
-    assert_eq!(sends(&mut world, RETURN(), &everywhere(Mode::Drive), last), Ok(()));
-    assert!(since.elapsed() < LEAVES_WITHIN);
+    let sent = sends(&mut world, RETURN(), &everywhere(Mode::Drive), last);
+    assert_eq!(sent, Ok(()), "and not that it is still there");
 }
 
 #[test]

@@ -103,6 +103,12 @@ impl dyn Desk + '_ {
         self.windows().into_iter().find(|window| window.id == hit)
     }
 
+    /// The front one of that app at a place, whatever covers it.
+    pub fn window_of(&self, app: i32, at: Point) -> Option<Window> {
+        let mut windows = self.windows().into_iter();
+        windows.find(|window| window.pid == app && window.area.contains(at))
+    }
+
     /// The app that takes a click at a place, but not that one: then it is
     /// the app of the ordinary window there.
     pub fn app_at(&self, point: Point, but: i32) -> Option<i32> {
@@ -150,6 +156,7 @@ mod tests {
         let here = Point::new(150.0, 150.0);
         assert_eq!(desk.app_at(here, 0), Some(11));
         assert_eq!(desk.app_at(here, 11), Some(10));
+        assert_eq!(desk.window_of(10, here).map(|window| window.id), Some(1));
         assert_eq!(desk.app_at(Point::new(900.0, 900.0), 0), None);
         assert_eq!(desk.display_at(here).unwrap().id, 1);
         assert_eq!(desk.display_at(Point::new(-1.0, 0.0)), None);

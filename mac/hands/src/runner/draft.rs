@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use freefall_lines::Deed;
 use freefall_protocol::Mode;
-use freefall_system::Handle;
+use freefall_system::{Desk, Handle};
 
 use super::Runner;
 use crate::brake::Ticket;
@@ -21,13 +21,15 @@ const STILL_THERE: &str = "still_there";
 const LOOK: Duration = Duration::from_millis(10);
 /// An app may take that long to say what was just typed.
 const SHOWS_WITHIN: Duration = Duration::from_millis(100);
-pub(super) const LEAVES_WITHIN: Duration = Duration::from_millis(700);
+const LEAVES_WITHIN: Duration = Duration::from_millis(700);
 /// So many letters tell a text by its start. The field may still change its end.
 const START: usize = 24;
 
 struct Draft {
     field: Handle,
     start: String,
+    /// The number of the one it is in.
+    window: Option<u32>,
 }
 
 impl Runner {
@@ -44,7 +46,7 @@ impl Runner {
             true => self.draft(order, scope, ticket),
             false => before,
         };
-        if draft.is_some_and(|draft| !draft.leaves(ticket)) {
+        if draft.is_some_and(|draft| !draft.leaves(&*self.desk, ticket)) {
             self.let_go();
             return Err(Refusal::new(STILL_THERE).since(done.at));
         }
@@ -64,12 +66,16 @@ impl Runner {
             },
         };
         let app = self.desk.elements(app_of(&*self.desk, keys)?);
-        let (field, _) = self.field_of(&app).filter(|(_, facts)| !facts.is_secret())?;
+        let (field, facts) = self.field_of(&app).filter(|(_, facts)| !facts.is_secret())?;
+        let window = facts
+            .area
+            .and_then(|area| self.desk.window_of(app.pid(), area.center()));
+        let window = window.map(|window| window.id);
         let until = Instant::now() + SHOWS_WITHIN;
         loop {
             let start: String = letters(&field.value()?).take(START).collect();
             if !start.is_empty() {
-                return Some(Draft { field, start });
+                return Some(Draft { field, start, window });
             }
             if Instant::now() >= until || !ticket.rest(LOOK) {
                 return None;
@@ -80,9 +86,9 @@ impl Runner {
 
 impl Draft {
     /// Whether it does in time. Nobody asks any more after a stop.
-    fn leaves(&self, ticket: &Ticket) -> bool {
+    fn leaves(&self, desk: &dyn Desk, ticket: &Ticket) -> bool {
         let until = Instant::now() + LEAVES_WITHIN;
-        while self.is_there() {
+        while self.is_there(desk) {
             if Instant::now() >= until {
                 return false;
             }
@@ -93,10 +99,13 @@ impl Draft {
         true
     }
 
-    /// A field that is gone or says nothing has nothing in it.
-    fn is_there(&self) -> bool {
+    /// A field that is gone or says nothing has nothing in it. When its window
+    /// closes, as that of a mail does, it may go on saying what it held.
+    fn is_there(&self, desk: &dyn Desk) -> bool {
+        let is_open = |id| desk.windows().iter().any(|window| window.id == id);
         let value = self.field.value().unwrap_or_default();
         let mut shown = letters(&value);
-        self.start.chars().all(|letter| shown.next() == Some(letter))
+        let says_it = self.start.chars().all(|letter| shown.next() == Some(letter));
+        says_it && self.window.is_none_or(is_open)
     }
 }
