@@ -11,7 +11,7 @@ use freefall_lines::{Command, Element, quote};
 use freefall_text::text::prefix;
 
 use crate::effect::{Effect, Effects};
-use crate::fields::{is_item, is_password, return_may_send};
+use crate::fields::{is_item, is_password, return_may_send, signs_in};
 use crate::keys::is_delete_key;
 use crate::words::{agrees, backs_out, effects};
 
@@ -40,7 +40,13 @@ pub(crate) fn asks<'a>(cmd: &'a Command, targets: &'a [Arc<Element>], plain: boo
     let sends = |field: &&Arc<Element>| cmd.presses_return() && return_may_send(field, plain);
     let sends = elements.iter().filter(sends).map(|field| Asks {
         why: format!("the focused element is {}, where Return may send", field.describe()),
-        does: [Effect::Sends].into(),
+        // A code can also be the last word on a payment.
+        does: [if signs_in(field) && !pays {
+            Effect::SignsIn
+        } else {
+            Effect::Sends
+        }]
+        .into(),
         on: field,
     });
     let deletes = |item: &&Arc<Element>| is_delete_key(cmd) && is_item(item);
@@ -49,14 +55,14 @@ pub(crate) fn asks<'a>(cmd: &'a Command, targets: &'a [Arc<Element>], plain: boo
         does: [Effect::Deletes].into(),
         on: item,
     });
-    let signs_in = |field: &&Arc<Element>| cmd.typed().is_some() && is_password(field);
-    let signs_in = elements.iter().filter(signs_in).map(|field| Asks {
+    let has_password = |field: &&Arc<Element>| cmd.typed().is_some() && is_password(field);
+    let has_password = elements.iter().filter(has_password).map(|field| Asks {
         why: format!("types into {}", field.describe()),
         does: [Effect::SignsIn].into(),
         on: field,
     });
     // The first says why. What it does is all that any of them does.
-    let all = risky.chain(sends).chain(deletes).chain(signs_in);
+    let all = risky.chain(sends).chain(deletes).chain(has_password);
     all.reduce(|first, next| Asks {
         does: &first.does | &next.does,
         ..first
@@ -182,12 +188,35 @@ mod tests {
             (
                 typed("hunter2\n"),
                 vec![element("AXSecureTextField", "Code")],
-                vec![Sends, SignsIn],
+                vec![SignsIn],
             ),
         ] {
             let targets: Vec<Arc<Element>> = targets.into_iter().map(Arc::new).collect();
             let asks = asks(&cmd, &targets, true, false).unwrap();
             assert_eq!(asks.does.into_iter().collect::<Vec<_>>(), does, "{cmd} on {targets:?}");
+        }
+    }
+
+    #[test]
+    fn return_behind_the_code_of_a_page_signs_in() {
+        use Effect::{Sends, SignsIn};
+        for (field, does) in [
+            ("Verification code", SignsIn),
+            ("Enter your one-time code", SignsIn),
+            ("Código de verificación", SignsIn),
+            ("Digit 6 of 6", SignsIn),
+            // Of a card, of a place, of a discount, of a program.
+            ("Security code", Sends),
+            ("Código postal", Sends),
+            ("Promo code", Sends),
+            ("Source code", Sends),
+        ] {
+            let does_there = |pays| {
+                let field = [Arc::new(element("AXTextField", field))];
+                asks(&line("press return"), &field, true, pays).unwrap().does
+            };
+            assert_eq!(does_there(false), [does].into(), "{field}");
+            assert_eq!(does_there(true), [Sends].into(), "{field}: it may be the money");
         }
     }
 

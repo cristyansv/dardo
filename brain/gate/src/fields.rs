@@ -145,6 +145,15 @@ static CHAT_OR_TERMINAL: LazyLock<Regex> = LazyLock::new(|| {
     compile(&format!("{BEFORE}(?:{chat}|(?:{terminal}){AFTER})"), IGNORE_CASE)
 });
 
+/// Where a page asks for the code that it has sent: "Verification code", "Digit
+/// 1 of 6". Not a "Security code", which is a card's, nor a zip or promo code.
+static SENT_CODE: LazyLock<Regex> = LazyLock::new(|| {
+    let english = "(?:verification|confirmation|one[- ]time|log-?in|sign-?in|access|authentication|sms|2fa) code";
+    let spanish = "c[oó]digo de (?:verificaci[oó]n|confirmaci[oó]n|acceso|un solo uso)";
+    let others = r"otp|passcode|(?:digit|d[ií]gito) \d+";
+    compile(&format!("{BEFORE}(?:{english}|{spanish}|{others}){AFTER}"), IGNORE_CASE)
+});
+
 pub fn is_text_input(element: &Element) -> bool {
     TEXT_INPUT_ROLES.contains(&element.role.as_str()) || is_page_to_write_in(element)
 }
@@ -156,6 +165,11 @@ fn is_page_to_write_in(element: &Element) -> bool {
 
 pub(crate) fn is_password(element: &Element) -> bool {
     element.role == PASSWORD_ROLE
+}
+
+/// Return there signs in, and sends nothing to anybody.
+pub(crate) fn signs_in(element: &Element) -> bool {
+    is_password(element) || element.names().into_iter().any(|name| SENT_CODE.is_match(name))
 }
 
 /// What is typed while this has the keys goes into it.

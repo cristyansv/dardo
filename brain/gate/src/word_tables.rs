@@ -414,6 +414,15 @@ pub(crate) const REQUESTS: &[(Effect, &[&str])] = &[
         &[
             "(?:log|sign)(?:ging|ing)?[ -]?(?:me |us )?in(?:to)?|password|passcode|passphrase|credentials",
             "inici(?:a|ar|es?) (?:la )?sesion|entr(?:a|ar|es?) (?:en|a)|acced(?:e|er|as?) a|contrasena|clave",
+            // The code that a page has sent them, and "put it in".
+            "(?:verification|confirmation|one[- ]time|log-?in|sign-?in|access|sms|2fa) codes?",
+            "(?:enter|type in|put in|paste|use) (?:the|that|this) code|the code (?:they|from my|i (?:got|get|received))",
+            "put (?:it|them|that|this) (?:in|there)|(?:enter|paste) (?:it|them)(?: in| there)?|type (?:it|them) in",
+            "codigo de (?:verificacion|confirmacion|acceso|un solo uso)|codigo del? (?:correo|mail|sms|mensaje|movil)",
+            r"codigo que (?:(?:me|te|nos) )?(?:ha|han|acaba|llega|llego|envi|mand)\w*",
+            r"(?:met|pon|introdu[cz]|tecle|peg)\w* (?:el|ese|este) codigo",
+            "(?:met(?:e|er|as)|pon(?:er|gas)?|introduc(?:e|ir)|tecle(?:a|ar)|peg(?:a|ar)|rellen(?:a|ar))\
+             (?:me|te|se|nos)?l[oa]s?(?: (?:tu|ahi|aqui))?",
         ],
     ),
     (

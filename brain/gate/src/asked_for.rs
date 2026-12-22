@@ -99,6 +99,8 @@ struct Wants {
     by_return: bool,
     /// They said not to do that, or not yet.
     refused: Effects,
+    /// Whatever waited when they said "no" or "wait" and named nothing.
+    stopped: Effects,
     asks_first: bool,
 }
 
@@ -115,6 +117,7 @@ impl AskedFor {
         if said.lines().last().is_some_and(|line| APPROVES.is(line)) {
             wants.extend(Wants::all());
             wants.refused.clear();
+            wants.stopped.clear();
         }
         wants.asks_first = asks_first(words);
         AskedFor { known: Some(wants) }
@@ -176,8 +179,15 @@ impl Wants {
     /// Not now, whatever it is. What they asked for is still what they want
     /// once they say yes.
     fn refuse_all(&mut self) {
-        self.refused = Wants::all().effects;
-        self.refused.insert(Effect::Pays);
+        self.stopped = Wants::all().effects;
+        self.stopped.insert(Effect::Pays);
+    }
+
+    /// They want it after all.
+    fn let_go(&mut self, wanted: &Effects) {
+        for refused in [&mut self.refused, &mut self.stopped] {
+            refused.retain(|effect| !wanted.contains(effect));
+        }
     }
 
     fn is_nothing(&self) -> bool {
@@ -185,12 +195,22 @@ impl Wants {
     }
 
     fn refuses(&self, does: Option<&Effects>) -> bool {
+        let refused = &self.refused | &self.stopped;
         let Some(does) = does else {
-            return !self.refused.is_empty();
+            return !refused.is_empty();
         };
         // What goes out may be the money.
         let may_pay = does.contains(&Effect::Sends) && self.refused.contains(&Effect::Pays);
-        may_pay || !does.is_disjoint(&self.refused)
+        may_pay || !does.is_disjoint(&refused)
+    }
+
+    /// What they said not to do stays that way.
+    fn take_wanted(&mut self) -> Wants {
+        Wants {
+            effects: take(&mut self.effects),
+            by_return: take(&mut self.by_return),
+            ..Wants::default()
+        }
     }
 
     fn extend(&mut self, more: Wants) {
@@ -216,7 +236,7 @@ impl Wants {
             let clause = NOTHING_OF_IT.replace_all(clause, " ");
             let clause = clause.trim();
             if TAKES_BACK.is_match(clause) {
-                wanted.extend(take(self));
+                wanted.extend(self.take_wanted());
                 // "No, shorter" changes it, and "wait" holds it back.
                 if !clause.starts_with("no") && !is_no {
                     unwanted.extend(wanted);
@@ -253,9 +273,15 @@ impl Wants {
             unwanted.effects.insert(Effect::Sends);
         }
         if wanted.by_return {
-            self.refused.remove(&Effect::Sends);
+            self.let_go(&[Effect::Sends].into());
         }
-        self.refused.retain(|effect| !wanted.effects.contains(effect));
+        self.let_go(&wanted.effects);
+        // Behind a code comes a Return, or a button that sends it. What they
+        // had wanted to send before the "wait" is no more than told to them.
+        if wanted.effects.contains(&Effect::SignsIn) && self.stopped.remove(&Effect::Sends) {
+            self.effects.remove(&Effect::Sends);
+            self.by_return = false;
+        }
         self.extend(wanted);
         self.effects.retain(|effect| !unwanted.effects.contains(effect));
         self.by_return &= !unwanted.by_return;
@@ -480,6 +506,13 @@ mod tests {
             ("entra en mi cuenta del banco", SignsIn),
             ("log me in to GitHub", SignsIn),
             ("la contraseña es hunter2", SignsIn),
+            ("mete el código que me ha llegado al correo", SignsIn),
+            ("El código de verificación está en el correo", SignsIn),
+            ("Vale, mételo.", SignsIn),
+            ("ponlo tú", SignsIn),
+            ("enter the code they mailed me", SignsIn),
+            ("the one-time code is in my inbox", SignsIn),
+            ("put it in", SignsIn),
             ("paga la factura", Pays),
             ("cómpralo", Pays),
             ("order two of them", Pays),
@@ -689,6 +722,10 @@ mod tests {
             "que lo envíes",
             "mándalo ya",
             "bórralo",
+            "mételo",
+            "sí, métemelo",
+            "vale, ponlo ahí",
+            "put it in",
             "págalo",
             "sí, paga",
             "pulsa enter",
@@ -712,6 +749,8 @@ mod tests {
             "sí, pero cambia la fecha",
             "sí, y luego abre el calendario",
             "envíalo a Juan",
+            "mételo en la carpeta",
+            "ponlo más grande",
             "escribe a Juan",
             "tell Juan",
             "no lo envíes",
@@ -1032,6 +1071,14 @@ mod tests {
             ("envía el correo\ntodavía no", Sends, true),
             ("envía el correo\nespera", Deletes, true),
             ("envía el correo\ntodavía no\nahora sí", Sends, false),
+            // A code that they are asked for: what they stopped was another line.
+            ("crea una clave\nno, espera\nmételo", SignsIn, false),
+            ("crea una clave\nno, espera\nmételo", Sends, false),
+            ("crea una clave\nno, espera\nmételo", Deletes, true),
+            ("paga la factura\nno, espera\nmételo", Pays, true),
+            ("no lo envíes\nmételo", Sends, true),
+            ("no lo envíes\nespera\nmételo", Sends, true),
+            ("no lo envíes\nno, más corto", Sends, true),
             // Nobody knows to what.
             ("escribe un correo a Ana\nno", Sends, true),
             ("escribe un correo a Ana\ntodavía no", Closes, true),
