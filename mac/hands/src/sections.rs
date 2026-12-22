@@ -143,16 +143,10 @@ mod tests {
         heading.placed(Rect::new(300.0, y, 400.0, h))
     }
 
-    /// A page as Chrome tells of it: what is out of view lies as one pixel at
-    /// the edge. The menu at its side has headings too, and so has its foot.
-    fn page(can_search: bool) -> View {
-        let part = |landmark: &str, inside: &[Arc<FakeElement>]| {
-            let part = FakeElement::new("AXGroup").with("AXSubrole", Attribute::Text(landmark.into()));
-            part.around(inside)
-        };
-        let menu = [heading("Usage of the menu", 300.0, 20.0)];
+    /// As Chrome tells of it: what is out of view lies as one pixel at the edge.
+    fn content() -> Vec<Arc<FakeElement>> {
         let text = FakeElement::new(TEXT).holding("Prices are in euros");
-        let content = [
+        vec![
             heading("Overview", 100.0, 1.0),
             heading("Setup", 100.0, 1.0),
             heading("Instalación", TOP + 1.0, 30.0),
@@ -162,12 +156,21 @@ mod tests {
             text.placed(Rect::new(300.0, 600.0, 90.0, 20.0)),
             heading("Usage", 699.0, 1.0),
             heading("Usage, in depth", 699.0, 1.0),
-        ];
+        ]
+    }
+
+    /// The menu beside it has headings too, and so has its foot.
+    fn page(content: &[Arc<FakeElement>], can_search: bool) -> View {
+        let part = |landmark: &str, inside: &[Arc<FakeElement>]| {
+            let part = FakeElement::new("AXGroup").with("AXSubrole", Attribute::Text(landmark.into()));
+            part.around(inside)
+        };
+        let menu = [heading("Usage of the menu", 300.0, 20.0)];
         let foot = [heading("Contact", 699.0, 1.0)];
-        let all = [&menu[..], &content, &foot].concat();
+        let all = [&menu[..], content, &foot].concat();
         let parts = [
             part("AXLandmarkNavigation", &menu),
-            part("AXLandmarkMain", &content),
+            part("AXLandmarkMain", content),
             part(FOOT, &foot),
         ];
         let page = FakeElement::new(PAGE).placed(SEEN).around(&parts);
@@ -187,7 +190,9 @@ mod tests {
     #[test]
     fn a_section_is_the_next_heading_that_is_really_further() {
         for can_search in [true, false] {
-            let view = page(can_search);
+            let last = page(&[heading("Usage", TOP, 30.0)], can_search);
+            assert_eq!(found(&last, Reach::NextSection, TOP), None, "the foot is none");
+            let view = page(&content(), can_search);
             for (top, next, previous) in [
                 (TOP, Some("First usage"), Some("Setup")),
                 (TOP - 60.0, Some("On a Mac"), None),
@@ -203,7 +208,7 @@ mod tests {
     #[test]
     fn words_are_looked_for_in_the_headings_first() {
         for can_search in [true, false] {
-            let view = page(can_search);
+            let view = page(&content(), can_search);
             let found = |words: &str| found(&view, Reach::Words(words.into()), TOP);
             for (words, title) in [
                 ("usage", "Usage"),
