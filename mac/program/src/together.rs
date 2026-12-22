@@ -218,13 +218,17 @@ async fn it_clicks_where_the_model_says() {
 
 #[tokio::test(flavor = "local")]
 async fn nothing_that_matters_happens_without_their_yes() {
-    let on_the_screen = || Settings {
-        only_app: None,
+    let in_editor = || Settings {
+        ask_first: true,
         ..in_editor(Mode::Drive, MODEL)
     };
+    let on_the_screen = || Settings {
+        only_app: None,
+        ..in_editor()
+    };
     for (settings, yes) in [
-        (in_editor(Mode::Drive, MODEL), false),
-        (in_editor(Mode::Drive, MODEL), true),
+        (in_editor(), false),
+        (in_editor(), true),
         (on_the_screen(), false),
         (on_the_screen(), true),
     ] {
