@@ -18,7 +18,7 @@ const UP: &[&str] = &["up", "sube [mas]", "sigue subiendo"];
 const DOWN: &[&str] = &["down", "baja [mas]", "sigue bajando"];
 
 /// Only of a page.
-const FURTHER: &[&str] = &["keep scrolling", "scroll more"];
+const FURTHER: &[&str] = &["keep scrolling|going", "scroll more", "sigue"];
 const FURTHER_UP: &[&str] = &["[mas] arriba"];
 const FURTHER_DOWN: &[&str] = &["[mas] abajo"];
 /// Only of the sound and the brightness: after a page, "súbelo" is about a

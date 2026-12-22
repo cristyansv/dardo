@@ -14,7 +14,7 @@ use crate::last::Last;
 use crate::link::link;
 use crate::name::name_to_open;
 use crate::orders;
-use crate::scroll::scroll;
+use crate::scroll::{is_to_read, scroll};
 use crate::words::{
     as_order, is_task, quoted, split_first, without_a_bit, without_courtesies, without_first, without_last,
 };
@@ -75,7 +75,8 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
             return order.press(situation.platform, situation.app, little);
         }
         let click = || click(&words).filter(|_| !situation.overheard);
-        if let Some(intent) = scroll(&words, little).map(Intent::Scroll).or_else(click) {
+        let alone = !situation.overheard || situation.app.is_some_and(is_to_read);
+        if let Some(intent) = scroll(&words, little, alone).map(Intent::Scroll).or_else(click) {
             return Some(intent);
         }
     }

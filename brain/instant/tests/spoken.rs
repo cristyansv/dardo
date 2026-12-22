@@ -348,29 +348,40 @@ fn a_page_scrolls_in_spanish() {
         LIVE,
         &[
             (
-                "scroll 640 400 0 120",
+                "scroll 640 400 down",
                 &[
-                    "Baja un poco.",
-                    "Baja un poquito.",
-                    "Baja un poco más.",
-                    "¿Puedes bajar un poco?",
-                ],
-            ),
-            (
-                "scroll 640 400 0 -120",
-                &["Sube un poco.", "Haz scroll hacia arriba un poco."],
-            ),
-            (
-                "scroll 640 400 0 360",
-                &[
+                    "Baja.",
+                    "¿Puedes bajar?",
+                    "Go down.",
                     "Haz scroll hacia abajo.",
                     "Haz scroll.",
                     "Scroll down.",
                     "Baja más.",
                     "Sigue bajando.",
+                    "Keep scrolling.",
+                    "Baja una página.",
+                    "Página abajo.",
                 ],
             ),
-            ("scroll 640 400 down", &["Baja una página.", "Página abajo."]),
+            (
+                "scroll 640 400 up",
+                &["Sube.", "Sube más.", "Scroll up.", "Sigue subiendo."],
+            ),
+            (
+                "scroll 640 400 down 0.33",
+                &[
+                    "Baja un poco.",
+                    "Baja un poquito.",
+                    "Baja un poco más.",
+                    "¿Puedes bajar un poco?",
+                    "Scroll down a bit.",
+                ],
+            ),
+            (
+                "scroll 640 400 up 0.33",
+                &["Sube un poco.", "Haz scroll hacia arriba un poco."],
+            ),
+            ("scroll 640 400 down 3", &["Baja tres veces.", "Scroll down a lot."]),
             ("scroll 640 400 up 2", &["Sube dos páginas.", "Sube 2 páginas."]),
             ("scroll 640 400 down 0.5", &["Baja media página."]),
         ],
@@ -421,7 +432,7 @@ fn right_after_an_order_a_word_is_enough() {
     assert_orders(
         after("scroll 640 400 0 680"),
         &[
-            ("scroll 640 400 0 680", &["Más.", "Otra vez."]),
+            ("scroll 640 400 0 680", &["Más.", "Otra vez.", "Sigue.", "Keep going."]),
             ("scroll 640 400 down", &["Baja.", "Baja más.", "Más abajo."]),
             ("scroll 640 400 down 0.33", &["Un poco más.", "Baja un poco."]),
             ("scroll 640 400 up", &["Sube.", "Más arriba."]),
@@ -438,15 +449,49 @@ fn right_after_an_order_a_word_is_enough() {
     }
     // One further, or this one from the start?
     assert_for_the_model(after("press nexttrack"), &["Otra vez.", "Again.", "Un poco más."]);
-    assert_for_the_model(after("click 10 10"), &["Más.", "Baja.", "Otra vez.", "Más alto."]);
+    assert_for_the_model(after("click 10 10"), &["Más.", "Otra vez.", "Más alto."]);
     let long_ago = Situation {
         last: Last::of(&command("press volumeup"), LIVE.now - 16.0),
         ..LIVE
     };
     let words = ["Más.", "Otra vez.", "Baja.", "Un poco más.", "Más alto."];
-    assert_for_the_model(long_ago.clone(), &words);
+    let in_a_chat = Situation {
+        app: Some("Slack"),
+        ..long_ago.clone()
+    };
+    assert_for_the_model(in_a_chat, &words);
     // Then it is about the page.
-    assert_orders(long_ago, &[("scroll 640 400 0 120", &["Baja un poco."])]);
+    assert_orders(
+        long_ago,
+        &[
+            ("scroll 640 400 down", &["Baja."]),
+            ("scroll 640 400 down 0.33", &["Baja un poco."]),
+        ],
+    );
+}
+
+/// The microphone hears the room as well.
+#[test]
+fn down_alone_is_for_the_page_when_there_is_something_to_read() {
+    let with = |app| Situation { app, ..LIVE };
+    let words = ["Baja.", "Sube.", "Go down."];
+    for app in [
+        "Google Chrome",
+        "Safari",
+        "Preview",
+        "Vista Previa",
+        "Notas",
+        "Adobe Acrobat Reader",
+    ] {
+        assert!(
+            words.iter().all(|text| recognize(text, &with(Some(app))).is_some()),
+            "{app}"
+        );
+    }
+    for app in [Some("Slack"), Some("Spotify"), None] {
+        assert_for_the_model(with(app), &words);
+        assert_orders(with(app), &[("scroll 640 400 down", &["Scroll down.", "Baja más."])]);
+    }
 }
 
 /// Whoever wants one of these waits a second for the model. That is better
@@ -586,8 +631,7 @@ fn whatever_could_mean_something_else_is_for_the_model() {
         "Baja un poco la voz.",
         "Baja a comer.",
         "Baja ya.",
-        "Baja.",
-        "Sube.",
+        "Move down a bit.",
         "Sube a casa.",
         "Sube al coche.",
         "Baja del sofá.",

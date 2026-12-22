@@ -49,11 +49,12 @@ fn scrolls_at_the_centre_of_the_frame() {
     assert_lines(
         MAC,
         &[
-            ("scroll down", "scroll 640 400 0 360"),
+            ("scroll down", "scroll 640 400 down"),
+            ("scroll down 3 times", "scroll 640 400 down 3"),
             ("Scroll up 5", "scroll 640 400 0 -600"),
             ("scroll down by 2 notches", "scroll 640 400 0 240"),
-            ("scroll down a bit", "scroll 640 400 0 120"),
-            ("scroll up a lot", "scroll 640 400 0 -960"),
+            ("scroll down a bit", "scroll 640 400 down 0.33"),
+            ("scroll up a lot", "scroll 640 400 up 3"),
             // The app sees how much a page is there.
             ("Scroll down a full page", "scroll 640 400 down"),
             ("scroll up one whole screen", "scroll 640 400 up"),
@@ -166,7 +167,7 @@ fn clicks_only_where_the_user_points() {
         ("double click", "double 10 20"),
         ("right-click here", "click 10 20 right"),
         ("right \t\u{a0} click", "click 10 20 right"),
-        ("scroll up", "scroll 10 20 0 -360"),
+        ("scroll up", "scroll 10 20 up"),
     ] {
         assert_eq!(pointed(text), line, "{text:?}");
     }
@@ -397,12 +398,12 @@ fn takes_requests_as_people_make_them() {
     assert_lines(
         MAC,
         &[
-            ("  please scroll down. ", "scroll 640 400 0 360"),
-            ("Hey Freefall, could you scroll down please!", "scroll 640 400 0 360"),
-            ("freefall,scroll down", "scroll 640 400 0 360"),
-            ("SCROLL DOWN, PLEASE", "scroll 640 400 0 360"),
-            ("Please, scroll down", "scroll 640 400 0 360"),
-            ("Hey,\u{a0} freefall, scroll down", "scroll 640 400 0 360"),
+            ("  please scroll down. ", "scroll 640 400 down"),
+            ("Hey Freefall, could you scroll down please!", "scroll 640 400 down"),
+            ("freefall,scroll down", "scroll 640 400 down"),
+            ("SCROLL DOWN, PLEASE", "scroll 640 400 down"),
+            ("Please, scroll down", "scroll 640 400 down"),
+            ("Hey,\u{a0} freefall, scroll down", "scroll 640 400 down"),
         ],
     );
     assert_for_the_model(
