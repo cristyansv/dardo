@@ -49,7 +49,7 @@ impl App {
         let hears = self.microphone.as_ref().filter(|microphone| microphone.is_open());
         match (hears, &self.live) {
             (Some(microphone), _) if !microphone.is_live() => Talk::Held,
-            (_, Live::On(with, fps)) => Talk::Live {
+            (_, Live::On { with, fps, .. }) => Talk::Live {
                 with: with.clone(),
                 fps: *fps,
             },

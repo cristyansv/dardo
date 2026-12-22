@@ -68,6 +68,9 @@ impl App {
                 Speaker::Agent => stage.say(&text, now()),
             },
             Told::Talks(activity) => {
+                if activity.who == Speaker::User {
+                    self.live.hears(activity.active);
+                }
                 if activity.interrupted == Some(true) {
                     self.ports.sound.hush();
                 }
@@ -96,10 +99,13 @@ impl App {
                 }
             }
             Takeover::StopAll => {
+                let is_talked_to = self.live.is_talked_to();
+                // Also what the app knows nothing of.
                 self.stop();
-                match self.escaped == [false; 2] && self.view.settings.live {
-                    true => self.go_live(false),
-                    false => self.mention(&Notice::line("Stopped")),
+                if self.escaped != [false; 2] {
+                    self.mention(&Notice::line("Stopped"));
+                } else if is_talked_to {
+                    self.go_live(false);
                 }
             }
         }

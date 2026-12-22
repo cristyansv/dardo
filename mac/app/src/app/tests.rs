@@ -1518,7 +1518,7 @@ async fn a_tap_turns_live_off_while_it_waits_too() {
 }
 
 #[tokio::test(flavor = "local")]
-async fn esc_twice_stops_what_runs_or_mutes() {
+async fn esc_twice_stops_what_runs() {
     use Takeover::{Interrupt, StopAll};
     let world = World::hearing().await;
     let hears = || (world.view().settings.live, world.sound.is_open());
@@ -1534,21 +1534,62 @@ async fn esc_twice_stops_what_runs_or_mutes() {
     world.task(1, "active", "tidy up").await;
     world.escape(Some(StopAll)).await;
     assert_eq!((hears(), &*world.scene().pill), ((true, true), "Stopped"));
-    world.task(1, "stopped", "tidy up").await;
+}
 
-    world.brain().heard();
-    world.escape(None).await;
-    world.escape(Some(StopAll)).await;
-    assert_eq!(hears(), (false, false));
-    assert_eq!(world.scene().bubble.as_deref(), Some("Muted. Tap ⌃Space to unmute."));
-    let heard = world.brain().heard();
-    assert!(
-        matches!(heard[..], [ClientEvent::InputNack(_), ClientEvent::LiveStop]),
-        "it stops all the same: {heard:?}"
-    );
-    world.escape(None).await;
-    world.escape(Some(StopAll)).await;
-    assert_eq!((hears(), &*world.scene().pill), ((false, false), "Stopped"));
+/// In a terminal it is an everyday gesture. On a call somebody talks.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn esc_twice_mutes_only_while_somebody_talks() {
+    let talks = async |world: &World, who: &str, active: bool| {
+        let activity = json!({"who": who, "active": active});
+        world.say("live.activity", activity).await;
+    };
+    // The microphone hears the room meanwhile.
+    let passes = async |world: &World, tenths: u32| {
+        for _ in 0..tenths {
+            sleep(Duration::from_millis(100)).await;
+            world.speak(&[0]).await;
+        }
+    };
+    let twice = async |world: &World| {
+        world.brain().heard();
+        world.escape(None).await;
+        world.escape(Some(Takeover::StopAll)).await;
+        let heard = world.brain().heard();
+        assert!(
+            matches!(heard[0], ClientEvent::InputNack(_)),
+            "it stops all the same: {heard:?}"
+        );
+        let seen = world.scene();
+        let hears = world.view().settings.live && world.sound.is_open();
+        (hears, seen.pill, seen.bubble.unwrap_or_default())
+    };
+    let nothing = (true, "Listening".to_owned(), String::new());
+    let muted = (false, String::new(), "Muted. Tap ⌃Space to unmute.".to_owned());
+
+    let world = World::hearing().await;
+    assert_eq!(twice(&world).await, nothing, "nobody has said anything");
+    talks(&world, "agent", true).await;
+    assert_eq!(twice(&world).await, nothing, "that was the agent");
+    talks(&world, "user", true).await;
+    talks(&world, "user", false).await;
+    passes(&world, 101).await;
+    assert_eq!(twice(&world).await, nothing, "it has been quiet since then");
+    talks(&world, "user", true).await;
+    passes(&world, 600).await;
+    assert_eq!(twice(&world).await, muted);
+
+    let world = World::hearing().await;
+    talks(&world, "user", true).await;
+    talks(&world, "user", false).await;
+    passes(&world, 99).await;
+    assert_eq!(twice(&world).await, muted, "now they listen to the other one");
+    world.wish(Wish::Live(true)).await;
+    world.speak(&[1]).await;
+    lives(&world).await;
+    assert!(twice(&world).await.0, "that was before");
+
+    let world = World::ready().await;
+    assert_eq!(twice(&world).await, <_>::default(), "there is nothing to mute");
 }
 
 #[tokio::test(flavor = "local")]
@@ -1749,12 +1790,11 @@ async fn they_can_take_over_at_any_time() {
         (world.sound.hushed.get(), stops()),
         (hushed + 1, vec![NackScope::UserInput])
     );
-    world.mac.touch(Takeover::StopAll);
-    settle().await;
+    world.escape(Some(Takeover::StopAll)).await;
     assert_eq!(stops(), [NackScope::Escape]);
     assert_eq!(
         (world.sound.hushed.get(), &*world.scene().pill),
-        (hushed + 2, "Stopped")
+        (hushed + 3, "Stopped")
     );
 }
 

@@ -25,14 +25,53 @@ const MICROPHONE: Duration = Duration::from_secs(10);
 /// Before a brain is, or Live in it.
 const BRAIN: Duration = Duration::from_secs(60);
 
+/// On a phone call they are silent for so long while the other one talks.
+const RECENT: Duration = Duration::from_secs(10);
+
 /// How far the brain is with it.
 #[derive(Debug, PartialEq, Default)]
 pub(super) enum Live {
     #[default]
     Off,
     Starts,
-    /// With whom, and how many pictures a second they get.
-    On(String, Option<f64>),
+    On {
+        with: String,
+        /// How many pictures a second they get.
+        fps: Option<f64>,
+        voice: Voice,
+    },
+}
+
+/// What it hears of anybody.
+#[derive(Debug, PartialEq)]
+pub(super) enum Voice {
+    Nobody,
+    Talks,
+    /// Until then.
+    Talked(Instant),
+}
+
+impl Live {
+    /// Somebody talks, or did a moment ago.
+    pub fn is_talked_to(&self) -> bool {
+        match self {
+            Live::On { voice, .. } => match voice {
+                Voice::Nobody => false,
+                Voice::Talks => true,
+                Voice::Talked(until) => until.elapsed() <= RECENT,
+            },
+            Live::Off | Live::Starts => false,
+        }
+    }
+
+    pub fn hears(&mut self, talks: bool) {
+        if let Live::On { voice, .. } = self {
+            *voice = match talks {
+                true => Voice::Talks,
+                false => Voice::Talked(Instant::now()),
+            };
+        }
+    }
 }
 
 /// What it cannot begin without.
@@ -216,12 +255,16 @@ impl App {
         } else if state.on {
             let with = state.provider.unwrap_or_default();
             let model = with.split_once(':').map_or(&*with, |(_, model)| model);
-            self.live = Live::On(model.into(), state.fps);
+            self.live = Live::On {
+                with: model.into(),
+                fps: state.fps,
+                voice: Voice::Nobody,
+            };
         }
     }
 
     fn live_failed(&mut self, why: String) {
-        let had_begun = matches!(self.live, Live::On(..));
+        let had_begun = matches!(self.live, Live::On { .. });
         self.end_live();
         let notice = Notice::new("Live stopped", why);
         if self.try_later(BRAIN) == 1 || had_begun {
