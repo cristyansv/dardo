@@ -193,6 +193,7 @@ impl Talk {
         self.desk.tell(News::Heard {
             words: self.heard.clone(),
             complete,
+            goes_on: false,
         });
         if complete {
             self.heard.clear();
@@ -274,6 +275,7 @@ mod tests {
         News::Heard {
             words: words.into(),
             complete,
+            goes_on: false,
         }
     }
 

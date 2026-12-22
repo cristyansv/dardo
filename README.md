@@ -91,8 +91,10 @@ Speech runs on your Mac with Cohere Transcribe Nano (14 languages) or Parakeet
 
 ## Safety
 
-- It asks before it sends, deletes, pays or types a password. No answer is a no.
-  You can turn these questions off.
+- What you ask for is done: say "send it", and it is sent, without a question.
+- It asks before it sends, deletes, closes or signs in to something you did not
+  ask for, and before every payment. Say yes, press the key or click; no answer
+  is a no. You can turn these questions off.
 - In Drive it stops when you touch the mouse or the keyboard.
 - It never locks the Mac, logs you out or forces an app to quit.
 - At the end it looks at the screen again. If it cannot see that it worked, it

@@ -21,6 +21,7 @@ use tokio::task::{JoinHandle, spawn_local};
 use tokio::time::sleep;
 
 pub use self::wanted::{How, Wanted, What};
+use super::asked::Cause;
 use super::board::Ending;
 use super::floor::Turn;
 use super::instant::{self, Instant};
@@ -97,8 +98,19 @@ impl Planning {
                 task
             }
         };
+        let cause = match (wanted.asked, place.board.is_by_user(task)) {
+            (Some(asked), _) => Cause {
+                task: self.title(task),
+                asked,
+            },
+            (None, true) => Cause::request(self.title(task)),
+            (None, false) => Cause {
+                task: self.title(task),
+                ..Cause::default()
+            },
+        };
         let planning = self.clone();
-        let work = spawn_local(async move { planning.work_on(task, turn, way).await });
+        let work = spawn_local(async move { planning.work_on(task, cause, turn, way).await });
         Ok(Started { task, work })
     }
 
@@ -149,14 +161,16 @@ impl Planning {
         place.services.decider(&format!("structured:{model}"))
     }
 
-    async fn work_on(self: &Rc<Self>, task: u64, turn: Turn, way: Way) {
+    async fn work_on(self: &Rc<Self>, task: u64, cause: Cause, turn: Turn, way: Way) {
         let turn = Rc::new(turn);
         self.place.board.publish();
         let work = async {
             match way {
-                Way::Instant(instant, decider, how) => self.run_line(task, turn.clone(), instant, decider, how).await,
-                Way::Errand(model) => self.run_errand(task, turn.clone(), model).await,
-                Way::Planned(model, minds) => self.carry_out(task, turn.clone(), &model, minds).await,
+                Way::Instant(instant, decider, how) => {
+                    self.run_line(task, cause, turn.clone(), instant, decider, how).await
+                }
+                Way::Errand(model) => self.run_errand(task, cause, turn.clone(), model).await,
+                Way::Planned(model, minds) => self.carry_out(task, cause, turn.clone(), &model, minds).await,
             }
         };
         let ending = AssertUnwindSafe(work).catch_unwind().await;
@@ -170,10 +184,11 @@ impl Planning {
         self.place.board.tasks.get(task).map(|t| t.title).unwrap_or_default()
     }
 
-    /// The user asked for one line.
+    /// The words of the task are one line.
     async fn run_line(
         self: &Rc<Self>,
         task: u64,
+        cause: Cause,
         turn: Rc<Turn>,
         instant: Instant,
         decider: Option<Rc<dyn Decider>>,
@@ -185,7 +200,11 @@ impl Planning {
             Ok(Err(why)) => return self.gave_up(task, instant::CODE, why),
             Err(_) => return Ending::Stopped,
         };
-        let run = match place.run(turn.clone(), "", Space::Pixels, decider) {
+        let this_line = match place.board.is_by_user(task) {
+            true => Cause::this_line(),
+            false => Cause::default(),
+        };
+        let run = match place.run(turn.clone(), this_line, Space::Pixels, decider) {
             Ok(run) => run,
             Err(refusal) => return self.gave_up(task, refusal.code(), refusal.to_string()),
         };
@@ -196,8 +215,10 @@ impl Planning {
                 if instant.missed(&ended) {
                     drop(run);
                     match self.by_a_model(place.terms.mode(), how) {
-                        Ok(Way::Errand(model)) => return self.run_errand(task, turn, model).await,
-                        Ok(Way::Planned(model, minds)) => return self.carry_out(task, turn, &model, minds).await,
+                        Ok(Way::Errand(model)) => return self.run_errand(task, cause, turn, model).await,
+                        Ok(Way::Planned(model, minds)) => {
+                            return self.carry_out(task, cause, turn, &model, minds).await;
+                        }
                         _ => {}
                     }
                 }
@@ -212,12 +233,12 @@ impl Planning {
         }
     }
 
-    async fn carry_out(&self, task: u64, turn: Rc<Turn>, model: &str, minds: Minds) -> Ending {
+    async fn carry_out(&self, task: u64, cause: Cause, turn: Rc<Turn>, model: &str, minds: Minds) -> Ending {
         let place = &self.place;
         place.show(Label::Thinking);
-        let title = self.title(task);
+        let title = cause.task.clone();
         let space = place.config.coordinate_space.or(minds.model.space());
-        let run = match place.run(turn, &title, space, minds.decider.clone()) {
+        let run = match place.run(turn, cause, space, minds.decider.clone()) {
             Ok(run) => run,
             Err(refusal) => return self.gave_up(task, refusal.code(), refusal.to_string()),
         };
@@ -282,7 +303,7 @@ mod tests {
     use freefall_kernel::decider::NOTHING_TO_SEE;
     use freefall_kernel::model::Cause;
     use freefall_kernel::testing::{Reply, ScriptedModel};
-    use freefall_kernel::{Config, Delta, Model, ModelError, Turn as Asked};
+    use freefall_kernel::{Delta, Model, ModelError, Turn as Asked};
     use freefall_protocol::Origin;
     use freefall_text::text::len;
     use futures_util::future::join;
@@ -291,7 +312,7 @@ mod tests {
 
     use super::report::MAX_MESSAGE;
     use super::*;
-    use crate::session::testing::World;
+    use crate::session::testing::{World, judged_by_words};
 
     /// The user types it, and it runs to its end.
     async fn ask(planning: &Rc<Planning>, title: &str) -> u64 {
@@ -359,27 +380,29 @@ mod tests {
     /// Played as a model did it: each turn begins with the app. It asked four
     /// times, because the task says "send".
     #[tokio::test(flavor = "local", start_paused = true)]
-    async fn a_message_asks_once_right_before_it_is_sent() {
+    async fn a_message_asks_once_right_before_it_is_sent_or_not_at_all() {
         let turns = [
             "open \"Messages\"\nclick 20 20\n",
             "open \"Messages\"\nclick 60 80\ntype \"I am late\"\n",
             "open \"Messages\"\nclick 60 80\npress return\n",
             "done \"told Bob\"\n",
         ];
-        let config = Config {
-            decider: "local".into(),
-            ..Config::default()
-        };
-        let asked = json!({"mode": "drive", "capabilities": ["ax.at"]});
-        let world = World::with(asked, ScriptedModel::new(turns), config);
-        let field = json!({"role": "AXTextArea", "title": "Message", "x": 0, "y": 0, "w": 128, "h": 96});
-        world.app.there.replace(Some(field));
-        world.app.says_yes.set(true);
-        world.app.draws_in.set(Duration::from_millis(1));
-        ask(&world.session.planning, "Send Bob a message: I am late").await;
-        assert_eq!(world.app.lines().last().unwrap(), "done \"told Bob\"");
-        let asked = world.app.values("confirm.request", "summary");
-        assert_eq!(asked, ["Press Return in \"Message\""]);
+        for (origin, asks) in [
+            // Another program wants it.
+            (Origin::Model, &["Press Return in \"Message\""][..]),
+            (Origin::User, &[]),
+        ] {
+            let asked = json!({"mode": "drive", "capabilities": ["ax.at"]});
+            let world = World::with(asked, ScriptedModel::new(turns), judged_by_words());
+            let field = json!({"role": "AXTextArea", "title": "Message", "x": 0, "y": 0, "w": 128, "h": 96});
+            world.app.there.replace(Some(field));
+            world.app.says_yes.set(true);
+            world.app.draws_in.set(Duration::from_millis(1));
+            let wanted = Wanted::new("Send Bob a message: I am late", origin);
+            world.session.planning.start(wanted).unwrap().work.await.unwrap();
+            assert_eq!(world.app.lines().last().unwrap(), "done \"told Bob\"");
+            assert_eq!(world.app.values("confirm.request", "summary"), asks, "{origin:?}");
+        }
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

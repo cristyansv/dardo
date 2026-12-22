@@ -6,6 +6,7 @@ use std::pin::pin;
 use std::rc::Rc;
 use std::time::Duration;
 
+use freefall_gate::is_yes;
 use freefall_kernel::job::unless;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::{Conversation, Job, ModelError, Recognizer, SpeechError};
@@ -124,6 +125,10 @@ struct User {
     said: Result<String, SpeechError>,
     /// They began to talk while the model was at work.
     interrupted: bool,
+    /// What they said is about what was under way, or was asked.
+    goes_on: bool,
+    /// What they said to a question about a line: a yes, or only a noise.
+    answer: Option<String>,
 }
 
 impl User {
@@ -133,6 +138,8 @@ impl User {
             talking: false,
             said: Ok(String::new()),
             interrupted: false,
+            goes_on: false,
+            answer: None,
         }
     }
 
@@ -154,6 +161,12 @@ impl User {
     fn finishes(&mut self) {
         (self.talking, self.interrupted) = (false, false);
         self.desk.tell(News::Talking(false));
+        if let Some(answer) = self.answer.take() {
+            if !answer.is_empty() {
+                self.desk.agree(&answer);
+            }
+            return;
+        }
         self.show_words(true);
         if let Err(problem) = &self.said {
             self.desk.tell(News::Says(problem.to_string()));
@@ -173,10 +186,25 @@ impl User {
     }
 
     fn show_words(&self, complete: bool) {
-        let words = self.words().to_owned();
+        let (words, goes_on) = (self.words().to_owned(), self.goes_on);
         if !words.is_empty() {
-            self.desk.tell(News::Heard { words, complete });
+            self.desk.tell(News::Heard {
+                words,
+                complete,
+                goes_on,
+            });
         }
+    }
+
+    /// While a question is open: whether this may be the answer to it. A cough
+    /// is none, and takes nothing back.
+    fn answers(&mut self, heard: &Heard) -> bool {
+        self.answer = match heard {
+            Heard::Talking => None,
+            Heard::Paused(Ok(words)) if words.is_empty() || is_yes(words) => Some(words.clone()),
+            _ => return false,
+        };
+        true
     }
 }
 
@@ -233,6 +261,7 @@ impl Talk {
         match event {
             Event::Heard(Heard::Talking) => self.user.talks(self.goes_on()),
             Event::Heard(Heard::Paused(said)) => {
+                self.user.goes_on = self.goes_on();
                 self.user.pauses(said);
                 return self.words();
             }
@@ -279,11 +308,10 @@ impl Talk {
 
     /// What the words so far ask for.
     fn words(&mut self) -> Option<Task> {
-        let (said, interrupted) = (self.user.words(), self.user.interrupted);
+        let (said, interrupted, goes_on) = (self.user.words(), self.user.interrupted, self.user.goes_on);
         if is_stop(said) || said.is_empty() && !interrupted {
             return None;
         }
-        let goes_on = self.goes_on();
         let order = if goes_on { None } else { self.desk.order(said) };
         let history = &mut self.mind.history;
         history.suppose();
@@ -308,6 +336,7 @@ impl Talk {
 
     /// Until it is done, or something breaks it off: then that comes next.
     async fn answer(&mut self, task: Task) -> Option<Event> {
+        let mut was_waiting = false;
         let event = {
             let is_harmless = task.order.as_ref().is_some_and(|order| order.is_harmless);
             let mut soon = pin!(sleep(SOON));
@@ -334,20 +363,27 @@ impl Talk {
                 match next {
                     Event::Heard(Heard::Done) => {
                         self.user.finishes();
-                        // It is set only here: the user finishes once.
+                        // It is already when they only answered a question.
                         let _ = task.sure.set(());
                     }
-                    event => break Some(event),
+                    Event::Heard(heard) if self.desk.is_asking() && self.user.answers(&heard) => {
+                        self.user.talks(true);
+                    }
+                    event => {
+                        was_waiting = self.desk.is_asking();
+                        break Some(event);
+                    }
                 }
             }
         };
         let sure = task.sure.initialized();
         match event {
             None => {}
-            Some(Event::Stop) => self.mind.break_off("not run: the user stopped it"),
+            Some(Event::Stop) => self.mind.break_off("not run: the user stopped it", was_waiting),
             Some(_) => {
                 self.user.interrupted |= sure;
-                self.mind.break_off("not run: the user started talking over you");
+                let why = "not run: the user started talking over you";
+                self.mind.break_off(why, was_waiting);
             }
         }
         if sure {
@@ -430,6 +466,7 @@ mod tests {
         News::Heard {
             words: words.into(),
             complete,
+            goes_on: false,
         }
     }
 
@@ -600,6 +637,101 @@ mod tests {
                         .prompt(2)
                         .starts_with("[the user said] fine\n\n[No screenshot")
                 );
+            })
+            .await;
+    }
+
+    /// A line waits for the user's yes: what comes of what they say then.
+    async fn asked_and_said(said: &[&str], sounds: &[Vec<i16>]) -> Call {
+        let call = Call::start(
+            ok(&["write to Ana"]).into_iter().chain(ok(said)),
+            [PRESS, "DONE All right."],
+        );
+        let call = call.await;
+        call.world.desk.asks.set(true);
+        call.say().await;
+        assert!(call.world.desk.is_acting() && call.model.turns() == 1);
+        for sound in sounds {
+            call.hear(sound.clone()).await;
+        }
+        call
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_spoken_yes_lets_the_line_run_and_the_work_goes_on() {
+        LocalSet::new()
+            .run_until(async {
+                let answer = [speech(400), quiet(400)];
+                let call = asked_and_said(&["Sí, envíalo."], &answer).await;
+                assert_eq!(call.world.desk.agreed.take(), [""; 0], "they may go on");
+                call.hear(quiet(200)).await;
+                assert_eq!(call.world.desk.agreed.take(), ["Sí, envíalo."]);
+                assert!(!call.world.desk.is_acting());
+                assert_eq!(call.model.turns(), 1, "the model has nothing to answer");
+                assert_eq!(call.news().last(), Some(&says("All set.")));
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn anything_but_a_yes_takes_the_question_back() {
+        LocalSet::new()
+            .run_until(async {
+                let once = [speech(400), quiet(700)];
+                let twice = [speech(400), quiet(400), speech(600), quiet(700)];
+                for (said, sounds) in [
+                    (&["no, wait"][..], &once[..]),
+                    (&["yes", "yes, but change the date"], &twice),
+                ] {
+                    let call = asked_and_said(said, sounds).await;
+                    assert_eq!(call.world.desk.agreed.take(), [""; 0], "{said:?}");
+                    let told = call.model.prompt(1);
+                    let words = format!("[the user said] {}\n", said.last().unwrap());
+                    let line = "press tab (not run: the user started talking over you)";
+                    assert!(told.contains(line) && told.contains(&words), "{told}");
+                }
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cough_is_no_answer() {
+        LocalSet::new()
+            .run_until(async {
+                let sounds = [speech(400), quiet(700)];
+                let call = asked_and_said(&["(cough)", "yes"], &sounds).await;
+                assert!(call.world.desk.is_acting() && call.world.desk.is_asking());
+                call.say().await;
+                assert_eq!(call.world.desk.agreed.take(), ["yes"]);
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn says_what_is_about_the_words_before() {
+        LocalSet::new()
+            .run_until(async {
+                let said = ok(&["send it to Marta", "the one from work", "open the mail", "wait", "fine"]);
+                let replies = ["Which Marta?", "DONE Sent.", PRESS, "DONE", "SILENT"];
+                let call = Call::start(said, replies).await;
+                for (words, goes_on) in [
+                    ("send it to Marta", false),
+                    ("the one from work", true),
+                    ("open the mail", false),
+                    // That was under way.
+                    ("wait", true),
+                    ("fine", false),
+                ] {
+                    let takes = if words == "open the mail" { 9 } else { 0 };
+                    call.world.desk.takes.set(Duration::from_secs(takes));
+                    call.say().await;
+                    let told = News::Heard {
+                        words: words.into(),
+                        complete: true,
+                        goes_on,
+                    };
+                    assert!(call.news().contains(&told), "{words}");
+                }
             })
             .await;
     }

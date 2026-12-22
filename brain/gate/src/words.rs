@@ -10,11 +10,15 @@ use freefall_text::pattern::Flags;
 use freefall_text::unicode::without_marks;
 use regex::{Captures, Regex};
 
+use crate::effect::{Effect, Effects};
 use crate::linear::{AFTER, BEFORE, EXACT, IGNORE_CASE, compile};
 use crate::reading::{in_any_reading, normalize};
 use crate::word_tables as tables;
 
-static RISKY: LazyLock<Regex> = LazyLock::new(|| any_of(tables::RISKY, tables::RISKY_ANYWHERE, IGNORE_CASE));
+static RISKY: LazyLock<Vec<(Effect, Regex)>> = LazyLock::new(|| {
+    let read = |words: &tables::Risky| (words.effect, any_of(words.whole, words.anywhere, IGNORE_CASE));
+    tables::RISKY.iter().map(read).collect()
+});
 static MILD: LazyLock<Regex> = LazyLock::new(|| {
     let words = tables::MILD.join("|");
     compile(&format!("{BEFORE}(?:{words}){AFTER}"), IGNORE_CASE)
@@ -39,13 +43,19 @@ fn any_of(whole: &[&str], anywhere: &[&str], flags: Flags) -> Regex {
     compile(&format!("{BEFORE}(?:{whole}){AFTER}|{anywhere}"), flags)
 }
 
-/// A word for an action that sends, deletes, pays or signs in. Read without
+/// What an action by this name does that cannot be taken back. Read without
 /// accents and lookalike letters too (SUBMİT, Cyrillic Ѕ). An underscore is a
 /// space: `send_button` may be the only name an icon button has.
-pub(crate) fn risky(text: &str) -> bool {
+pub(crate) fn effects(text: &str) -> Effects {
     let text = normalize(text).replace('_', " ");
     let bare = without_marks(&without_paid(&text));
-    in_any_reading(&text, &bare, |t| RISKY.is_match(t))
+    let does = |words: &Regex| in_any_reading(&text, &bare, |t| words.is_match(t));
+    let found = RISKY.iter().filter(|(_, words)| does(words));
+    found.map(|(effect, _)| *effect).collect()
+}
+
+pub(crate) fn risky(text: &str) -> bool {
+    !effects(text).is_empty()
 }
 
 /// The name of a button that opens the place to write an answer in, or sends
@@ -88,13 +98,17 @@ fn without_paid(text: &str) -> String {
 
 /// How risky the words are, 0 to `levels - 1`.
 pub fn risk_level(text: &str, levels: u32) -> u32 {
-    let top = levels.saturating_sub(1);
-    if risky(text) {
-        top
-    } else if MILD.is_match(text) {
-        (top / 2).max(1)
-    } else {
-        0
+    match risky(text) {
+        true => levels.saturating_sub(1),
+        false => mild_level(text, levels),
+    }
+}
+
+/// The same for words that do nothing risky.
+pub(crate) fn mild_level(text: &str, levels: u32) -> u32 {
+    match MILD.is_match(text) {
+        true => (levels.saturating_sub(1) / 2).max(1),
+        false => 0,
     }
 }
 
@@ -132,9 +146,21 @@ mod tests {
     #[test]
     fn no_table_loses_a_word() {
         let fixture = fixture();
+        let sorted = |words: &str| {
+            let mut words: Vec<String> = words.split('|').map(str::to_owned).collect();
+            words.sort();
+            words
+        };
+        let whole = |words: &tables::Risky| words.whole.join("|");
+        let anywhere = |words: &tables::Risky| words.anywhere.join("|");
         for (name, words) in [
-            ("RISKY", tables::RISKY),
-            ("RISKY_ANYWHERE", tables::RISKY_ANYWHERE),
+            ("RISKY", tables::RISKY.iter().map(whole).collect::<Vec<_>>()),
+            ("RISKY_ANYWHERE", tables::RISKY.iter().map(anywhere).collect()),
+        ] {
+            let recorded = fixture["tables"][name].as_str().unwrap();
+            assert_eq!(sorted(recorded), sorted(&words.join("|")), "{name}");
+        }
+        for (name, words) in [
             ("MILD", tables::MILD),
             ("BACKS_OUT", tables::BACKS_OUT),
             ("BACKS_OUT_AT_START", tables::BACKS_OUT_AT_START),
@@ -173,6 +199,25 @@ mod tests {
                 | u64::from(backs_out(strip(text))) << 3
                 | u64::from(sensitive(text)) << 5;
             assert_eq!(got, want & 0b10_1111, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_name_says_what_the_button_does() {
+        use Effect::{Deletes, Leaves, Pays, Sends, SignsIn};
+        for (name, does) in [
+            ("Send", vec![Sends]),
+            ("send_button", vec![Sends]),
+            ("Eliminar", vec![Deletes]),
+            ("Buy now", vec![Pays]),
+            ("Submit payment", vec![Sends, Pays]),
+            ("Send & delete", vec![Sends, Deletes]),
+            ("Iniciar sesión", vec![SignsIn]),
+            ("Cancel subscription", vec![Leaves]),
+            ("登录", vec![SignsIn]),
+            ("Open", vec![]),
+        ] {
+            assert_eq!(effects(name).into_iter().collect::<Vec<_>>(), does, "{name}");
         }
     }
 

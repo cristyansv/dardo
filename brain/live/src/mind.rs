@@ -244,11 +244,19 @@ impl Mind {
     }
 
     /// The work was dropped where it was. `why`: for the model, of what had
-    /// not begun.
-    pub fn break_off(&mut self, why: &str) {
+    /// not begun. The last line had not either if it was waiting for a yes.
+    pub fn break_off(&mut self, why: &str, was_waiting: bool) {
+        let commands = &mut self.reply.get_mut().commands;
+        if let Some((_, last)) = commands
+            .iter_mut()
+            .rfind(|(_, outcome)| was_waiting && outcome.is_some())
+        {
+            *last = None;
+        }
         self.close(why);
         if take(&mut self.ordered) {
-            self.history.tell(format!("[Freefall note] That was {BROKEN_OFF}."));
+            let what = if was_waiting { why } else { BROKEN_OFF };
+            self.history.tell(format!("[Freefall note] That was {what}."));
         }
     }
 
@@ -396,6 +404,7 @@ mod tests {
     use crate::testing::{World, button};
     use freefall_kernel::testing::{Reply as Script, ScriptedModel};
     use freefall_planner::How;
+    use std::future::pending;
     use std::time::Duration;
     use tokio::time::{Instant, sleep, timeout};
 
@@ -647,7 +656,7 @@ mod tests {
                 .is_err()
         );
         assert!(!world.desk.is_acting(), "the turn was given back");
-        mind.break_off("not run: the user stopped it");
+        mind.break_off("not run: the user stopped it", false);
         mind.answer(false, &sure).await;
         assert_eq!(
             model.prompt(1),
@@ -657,6 +666,31 @@ mod tests {
             )
         );
         assert_eq!(*world.desk.lines.borrow(), ["press tab"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_waited_for_a_yes_was_not_run() {
+        let world = World::new();
+        world.desk.takes.set(Duration::from_secs(5));
+        let model = ScriptedModel::new(["press tab\npress enter\nDONE", "SILENT"]);
+        let mut mind = mind(&world, &model);
+        let sure = SetOnce::new_with(Some(()));
+        let _ = timeout(Duration::from_secs(7), mind.answer(false, &sure)).await;
+        mind.break_off("not run: no", true);
+        let order = Order {
+            is_harmless: false,
+            run: Box::pin(pending()),
+        };
+        let _ = timeout(Duration::from_secs(1), mind.carry_out(Some(order), false, &sure)).await;
+        mind.break_off("not run: no", true);
+        mind.answer(false, &sure).await;
+        assert_eq!(
+            model.prompt(1),
+            format!(
+                "[what came of your commands]\npress tab (ok)\npress enter (not run: no)\n\n[Freefall note] That \
+                 was not run: no.\n\n{NO_LOOK}"
+            )
+        );
     }
 
     /// The model would do it again.
@@ -675,9 +709,9 @@ mod tests {
                 }),
             };
             let _ = timeout(Duration::from_secs(1), mind.carry_out(Some(next_song), false, &sure)).await;
-            mind.break_off("not run");
+            mind.break_off("not run", false);
         }
-        mind.break_off("not run");
+        mind.break_off("not run", false);
         mind.answer(false, &sure).await;
         assert_eq!(
             model.prompt(0),

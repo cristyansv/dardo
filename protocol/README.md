@@ -30,8 +30,14 @@ Every line reaches the app, also those that do nothing, such as `say` and `done`
 Coordinates are pixels of the picture that `frame_seq` names. A dry run gets the
 same lines, and only shows them.
 
-When it asks something (`confirm.request`), answer `confirm.reply`. When the user
-takes over, send `computer.input.nack`: the task stops.
+When it asks something (`confirm.request`), answer `confirm.reply`. The user can
+also say yes out loud: then the label is no longer `Waiting for you`, and the
+question is over. When the user takes over, send `computer.input.nack`: the task
+stops.
+
+An app that can tell what is under a point or what has the keyboard says so in
+`capabilities` (`ax.at`, `ax.focus`). The brain asks it with `ax.query` before a
+click, a Return or a text, and judges the line by what it hears.
 
 ## What an app has to keep
 

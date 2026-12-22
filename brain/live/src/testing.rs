@@ -148,6 +148,9 @@ pub struct FakeDesk {
     /// Turns taken so far.
     pub turns: Cell<usize>,
     pub stops: Cell<usize>,
+    /// A line waits until the user agrees.
+    pub asks: Cell<bool>,
+    pub agreed: RefCell<Vec<String>>,
     acting: Cell<bool>,
     pub tasks: RefCell<Vec<String>>,
 }
@@ -231,6 +234,15 @@ impl Desk for FakeDesk {
             }
         })
     }
+
+    fn is_asking(&self) -> bool {
+        self.asks.get()
+    }
+
+    fn agree(&self, words: &str) {
+        self.asks.set(false);
+        self.agreed.borrow_mut().push(words.into());
+    }
 }
 
 struct FakeTurn(Rc<FakeDesk>);
@@ -240,6 +252,9 @@ impl ActingTurn for FakeTurn {
         Box::pin(async move {
             self.0.lines.borrow_mut().push(line.into());
             sleep(self.0.takes.get()).await;
+            while self.0.is_asking() {
+                sleep(Duration::from_millis(1)).await;
+            }
             let how = self.0.ends.borrow_mut().pop_front().unwrap_or(Ok(How::Ran));
             how.map(|how| Ended {
                 line: line.into(),

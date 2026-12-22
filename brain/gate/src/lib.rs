@@ -5,19 +5,23 @@
 //! (`rules`, `deny`), the fast path for an ordinary text field, a risk score
 //! from the decider (`risk`), and the targets that ask at any score (`floor`).
 //! In its turn it is checked again with the keys held then and the whole line
-//! typed so far, and the user is asked, in words that name what is pressed
-//! (`question`). When something cannot be known, it asks. Writing into a text
-//! field never does, whatever the field is called: sending it does. So a button
-//! like "Reply" asks only when something is written (`draft`).
+//! typed so far. What the user asked for in their own words then runs
+//! (`asked_for`): "send it" is a yes to what sends. For anything else they are
+//! asked, in words that name what is pressed (`question`), and for what pays
+//! always. When something cannot be known, it asks. Writing into a text field
+//! never does, whatever the field is called: sending it does. So a button like
+//! "Reply" asks only when something is written (`draft`).
 //!
 //! `tests/fixtures` holds what the gate says about thousands of texts, lines
 //! and whole calls. Whoever changes a rule sees there everything it reaches.
 
 pub mod acting;
 mod agent;
+mod asked_for;
 mod combos;
 pub mod deny;
 mod draft;
+mod effect;
 mod fast_path;
 mod fields;
 mod floor;
@@ -38,6 +42,8 @@ mod verdict;
 mod word_tables;
 pub mod words;
 
+pub use asked_for::{AskedFor, is_yes, refers_back};
+pub use effect::Effect;
 pub use fast_path::AX_FOCUS_FAILED;
 pub use fields::{keeps_return, takes_text};
 pub use gate::{Ask, Confirm, Gate, Landing, Settings};

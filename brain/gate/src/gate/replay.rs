@@ -302,7 +302,7 @@ impl Case {
             backend: given.backend.clone(),
             decision_ms: None,
             fast: given.quick,
-            target: None,
+            ..Verdict::allow("")
         };
         for (yes, want) in [(true, &self.want.yes), (false, &self.want.no)] {
             let Some(want) = want else { continue };
