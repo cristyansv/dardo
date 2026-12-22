@@ -69,6 +69,19 @@ pub fn icon(pixels: u32) -> Vec<u8> {
     at_once(|| picture(&paint::icon(canvas, pixels <= 32), scale))
 }
 
+/// The logo, so many pixels to each of its points: the bytes of a PNG.
+pub fn logo(is_dark: bool, scale: f64) -> Vec<u8> {
+    let canvas = Canvas {
+        look: Look {
+            is_dark,
+            ..Look::default()
+        },
+        scale,
+        still_at: Some(Duration::ZERO),
+    };
+    at_once(|| picture(&paint::logo(canvas), scale))
+}
+
 /// A picture of what is over a wallpaper, made without a window.
 #[derive(Debug, Clone, Copy)]
 pub struct Shot {

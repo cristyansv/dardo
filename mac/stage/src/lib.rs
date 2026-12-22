@@ -23,6 +23,7 @@ mod landing;
 mod layout;
 pub mod lettering;
 mod life;
+pub mod logo;
 mod mood;
 mod motion;
 mod overlay;
