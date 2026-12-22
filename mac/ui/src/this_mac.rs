@@ -18,9 +18,9 @@ use objc2_foundation::{NSBundle, NSDate, NSDateFormatter, NSLocale, NSPoint, NSS
 use tokio::sync::oneshot;
 
 use crate::clock::Clock;
+use crate::dictation;
 use crate::host::{Host, Soon, Told};
 use crate::hotkeys::HotKeys;
-use crate::keyboard;
 use crate::own::Login;
 use crate::place::Display;
 use crate::shortcuts::Key;
@@ -90,8 +90,8 @@ impl Host for ThisMac {
         }
     }
 
-    fn keyboard(&self) -> Vec<Shortcut> {
-        keyboard::read()
+    fn dictates(&self) -> bool {
+        dictation::has_control_twice()
     }
 
     fn grab(&self, keys: &[(Key, Shortcut)], told: Told) -> Vec<Shortcut> {

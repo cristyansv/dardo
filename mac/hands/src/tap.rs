@@ -19,6 +19,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::brake::Brake;
 use crate::takeover::{Arbiter, Tolerance, Touch, Verdict};
+use crate::twice::{ControlTwice, Twice};
 
 const ESCAPE: i64 = 53;
 
@@ -50,6 +51,8 @@ pub enum Takeover {
     Escape,
     Interrupt,
     StopAll,
+    /// Control, for the second time in a row. This alone stops nothing.
+    Control(Twice),
 }
 
 /// Listens from its own thread until it is dropped.
@@ -86,6 +89,7 @@ impl Tap {
                 told,
                 since: Instant::now(),
                 arbiter: RefCell::default(),
+                control: RefCell::default(),
                 port: OnceCell::new(),
             };
             let run_loop = ears.open();
@@ -133,6 +137,7 @@ struct Ears {
     told: UnboundedSender<Takeover>,
     since: Instant,
     arbiter: RefCell<Arbiter>,
+    control: RefCell<ControlTwice>,
     port: OnceCell<CFRetained<CFMachPort>>,
 }
 
@@ -192,7 +197,8 @@ impl Ears {
             Verdict::Interrupt => Some(Takeover::Interrupt),
             Verdict::StopAll => Some(Takeover::StopAll),
         };
-        for told in escape.into_iter().chain(takeover) {
+        let control = self.control.borrow_mut().observe(touch, at).map(Takeover::Control);
+        for told in escape.into_iter().chain(takeover).chain(control) {
             let _ = self.told.send(told);
         }
     }
@@ -293,6 +299,7 @@ mod tests {
             told,
             since: Instant::now(),
             arbiter: RefCell::default(),
+            control: RefCell::default(),
             port: OnceCell::new(),
         };
         let ticket = brake.ticket();
@@ -312,5 +319,15 @@ mod tests {
             [Ok(Takeover::Escape), Ok(Takeover::StopAll)]
         );
         assert!(!ticket.holds());
+
+        ears.heeded.busy.store(false, Ordering::Relaxed);
+        let ticket = brake.ticket();
+        let control = key(59);
+        for flags in [CGEventFlags::MaskControl, CGEventFlags(0), CGEventFlags::MaskControl] {
+            CGEvent::set_flags(Some(&control), flags);
+            ears.hear(CGEventType::FlagsChanged, &control);
+        }
+        assert_eq!(takeovers.try_recv(), Ok(Takeover::Control(Twice::Down)));
+        assert!(ticket.holds());
     }
 }

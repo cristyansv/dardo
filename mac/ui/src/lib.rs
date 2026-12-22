@@ -8,10 +8,10 @@
 
 mod app;
 mod clock;
+mod dictation;
 mod draw;
 mod host;
 mod hotkeys;
-mod keyboard;
 mod own;
 mod page;
 mod pages;

@@ -12,7 +12,7 @@ use freefall_stage::{Speed, TextSize};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::shortcut::Shortcut;
+use crate::shortcut::{Shortcut, TalkKey};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -76,7 +76,7 @@ pub struct Settings {
     pub rate: f64,
 
     // Shortcuts.
-    /// `None`: the one that works on this Mac.
+    /// `None`: Control twice.
     pub talk: Option<Shortcut>,
     pub open: Option<Shortcut>,
     /// Besides Esc twice.
@@ -176,15 +176,8 @@ impl Settings {
         }
     }
 
-    /// Hold it to talk. `changes_keyboard`: what macOS changes the keyboard
-    /// with on this Mac.
-    pub fn talk_shortcut(&self, changes_keyboard: &[Shortcut]) -> Shortcut {
-        self.talk
-            .clone()
-            .unwrap_or_else(|| match changes_keyboard.contains(&Shortcut::talk()) {
-                true => Shortcut::talk_elsewhere(),
-                false => Shortcut::talk(),
-            })
+    pub fn talk_key(&self) -> TalkKey {
+        self.talk.clone().map_or(TalkKey::ControlTwice, TalkKey::Keys)
     }
 }
 
@@ -300,12 +293,10 @@ mod tests {
     }
 
     #[test]
-    fn talking_works_where_macos_changes_the_keyboard_with_its_shortcut() {
+    fn who_did_not_choose_other_keys_talks_with_control_twice() {
         let mut settings = Settings::default();
-        assert_eq!(settings.talk_shortcut(&[]), Shortcut::talk());
-        assert_eq!(settings.talk_shortcut(&[Shortcut::talk()]), Shortcut::talk_elsewhere());
-        // Who chose it on purpose keeps it.
-        settings.talk = Some(Shortcut::talk());
-        assert_eq!(settings.talk_shortcut(&[Shortcut::talk()]), Shortcut::talk());
+        assert_eq!(settings.talk_key(), TalkKey::ControlTwice);
+        settings.talk = Some(Shortcut::open());
+        assert_eq!(settings.talk_key(), TalkKey::Keys(Shortcut::open()));
     }
 }

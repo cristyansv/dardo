@@ -11,8 +11,10 @@ use freefall_voice::Input;
 use freefall_voice::login_item::State;
 use objc2::rc::Retained;
 use objc2::{DowncastTarget, MainThreadMarker};
-use objc2_app_kit::{NSControl, NSStatusItem, NSWindow, NSWindowDelegate, NSWindowWillCloseNotification};
-use objc2_foundation::{NSDate, NSNotification, NSPoint, NSRect, NSRunLoop, NSSize};
+use objc2_app_kit::{
+    NSControl, NSPopUpButton, NSStatusItem, NSWindow, NSWindowDelegate, NSWindowWillCloseNotification,
+};
+use objc2_foundation::{NSDate, NSNotification, NSPoint, NSRect, NSRunLoop, NSSize, NSString};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::sync::oneshot;
 
@@ -28,8 +30,8 @@ pub struct Mac {
     pub told: RefCell<Option<Told>>,
     /// The ones that another app has.
     pub taken: Vec<Shortcut>,
-    /// The ones that change the language of its keyboard.
-    pub changes: Vec<Shortcut>,
+    /// It begins to dictate with Control twice.
+    pub dictates: bool,
     /// Those of the web that opened.
     pub pages: RefCell<Vec<String>>,
     /// The programs of its System Settings.
@@ -51,7 +53,7 @@ impl Default for Mac {
             ours: RefCell::default(),
             told: RefCell::default(),
             taken: vec![],
-            changes: vec![],
+            dictates: false,
             pages: RefCell::default(),
             settings: vec![],
             has_quit: Cell::new(false),
@@ -99,8 +101,8 @@ impl Host for Mac {
         self.pages.borrow_mut().push(page.into());
     }
 
-    fn keyboard(&self) -> Vec<Shortcut> {
-        self.changes.clone()
+    fn dictates(&self) -> bool {
+        self.dictates
     }
 
     fn grab(&self, keys: &[(Key, Shortcut)], told: Told) -> Vec<Shortcut> {
@@ -187,6 +189,13 @@ impl Stage {
     pub fn press(&self, name: &str) {
         // SAFETY: nobody else is told.
         unsafe { self.named::<NSControl>(name).performClick(None) };
+    }
+
+    pub fn choose(&self, name: &str, option: &str) {
+        let menu = self.named::<NSPopUpButton>(name);
+        menu.selectItemWithTitle(&NSString::from_str(option));
+        // SAFETY: as a click does it.
+        unsafe { menu.sendAction_to(menu.action(), menu.target().as_deref()) };
     }
 
     /// The user closes the window at the front. AppKit says so only of one

@@ -1,7 +1,7 @@
 //! One pure function for each page: what the app says and what only the
 //! windows know, as rows.
 
-use freefall_app::{Shortcut, Step, View};
+use freefall_app::{Step, TalkKey, View};
 use freefall_protocol::Mode;
 
 use crate::own::{Own, Window};
@@ -25,8 +25,8 @@ fn mode_name(mode: Mode) -> &'static str {
 }
 
 /// `Err`: why it does not work, and what puts that right.
-fn talk_keys(view: &View, own: &Own) -> Result<Shortcut, Vec<Row>> {
-    let talk = view.settings.talk_shortcut(&own.keyboard.changes);
+fn talk_keys(view: &View, own: &Own) -> Result<TalkKey, Vec<Row>> {
+    let talk = view.settings.talk_key();
     let Some(why) = own.keyboard.trouble(&talk) else {
         return Ok(talk);
     };

@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use freefall_data::Notes;
 use freefall_eyes::{Hold, Seen, Shot, Sight};
-use freefall_hands::{Takeover, Tolerance};
+use freefall_hands::{Takeover, Tolerance, Twice};
 use freefall_kernel::config::{Env, Sources};
 use freefall_kernel::{Config, Job};
 use freefall_protocol::Mode;
@@ -1508,11 +1508,11 @@ async fn live_goes_on_when_they_stop_everything() {
 async fn a_tap_of_the_talk_keys_turns_live_off_and_on() {
     let world = World::hearing().await;
     world
-        .wish(Wish::TalkKeys(Ok("control+shift+space".parse().unwrap())))
+        .wish(Wish::TalkKeys(Ok(TalkKey::Keys("option+cmd+k".parse().unwrap()))))
         .await;
     world.tap().await;
     assert_eq!((world.view().talk, world.sound.is_open()), (Talk::Off, false));
-    assert_eq!(world.scene().bubble.as_deref(), Some("Muted. Tap ⌃⇧Space to unmute."));
+    assert_eq!(world.scene().bubble.as_deref(), Some("Muted. Press ⌥⌘K to unmute."));
     assert!(matches!(world.brain().heard()[..], [ClientEvent::LiveStop]));
     sleep(Duration::from_secs(600)).await;
     let saved = || Settings::load(&settings_file(&world.places())).live;
@@ -1547,6 +1547,34 @@ async fn a_tap_of_the_talk_keys_turns_live_off_and_on() {
     assert_eq!(begins(&world), 1);
     let says = world.scene().bubble;
     assert_eq!(says.as_deref(), Some("The plan has no use left."), "they know the rest");
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn control_twice_mutes_and_unmutes() {
+    let twice = async |world: &World, seconds: f64, ends: Twice| {
+        world.mac.touch(Takeover::Control(Twice::Down));
+        settle().await;
+        let talk = world.view().talk;
+        sleep(Duration::from_secs_f64(seconds)).await;
+        world.mac.touch(Takeover::Control(ends));
+        settle().await;
+        (talk, world.view().settings.live)
+    };
+    let world = World::hearing().await;
+    assert!(!twice(&world, 0.1, Twice::Up).await.1);
+    let says = world.scene().bubble;
+    assert_eq!(says.as_deref(), Some("Muted. Press Control twice to unmute."));
+    assert_eq!(
+        twice(&world, 2.0, Twice::Up).await,
+        (Talk::Held, false),
+        "they say one thing and it is muted again"
+    );
+    assert!(!twice(&world, 0.1, Twice::Lost).await.1, "it was a shortcut");
+    assert!(twice(&world, 0.1, Twice::Up).await.1);
+
+    let theirs = "option+cmd+k".parse().unwrap();
+    world.change(|settings| settings.talk = Some(theirs)).await;
+    assert!(twice(&world, 0.1, Twice::Up).await.1, "they talk with other keys");
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
@@ -1590,7 +1618,10 @@ async fn they_can_say_that_nobody_is_to_listen() {
     let view = world.view();
     assert_eq!((view.settings.live, view.talk), (false, Talk::Off));
     assert!(!world.sound.is_open());
-    assert_eq!(world.scene().bubble.as_deref(), Some("Muted. Tap ⌃Space to unmute."));
+    assert_eq!(
+        world.scene().bubble.as_deref(),
+        Some("Muted. Press Control twice to unmute.")
+    );
     world.wish(Wish::Live(true)).await;
     world.say("live.state", muted).await;
     assert!(world.view().settings.live, "that was before");
@@ -1643,7 +1674,7 @@ async fn esc_twice_mutes_only_while_somebody_talks() {
         (hears, seen.pill, seen.bubble.unwrap_or_default())
     };
     let nothing = (true, "Listening".to_owned(), String::new());
-    let muted = (false, String::new(), "Muted. Tap ⌃Space to unmute.".to_owned());
+    let muted = (false, String::new(), "Muted. Press Esc twice to unmute.".to_owned());
 
     let world = World::hearing().await;
     assert_eq!(twice(&world).await, nothing, "nobody has said anything");
@@ -1669,6 +1700,33 @@ async fn esc_twice_mutes_only_while_somebody_talks() {
 
     let world = World::ready().await;
     assert_eq!(twice(&world).await, <_>::default(), "there is nothing to mute");
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn esc_twice_unmutes_what_it_muted() {
+    let twice = async |world: &World| {
+        world.escape(None).await;
+        world.escape(Some(Takeover::StopAll)).await;
+        world.view().settings.live
+    };
+    let world = World::hearing().await;
+    let activity = json!({"who": "user", "active": true});
+    world.say("live.activity", activity.clone()).await;
+    assert!(!twice(&world).await);
+    sleep(Duration::from_secs(3600)).await;
+    assert!(twice(&world).await, "the call is over");
+    world.speak(&[1]).await;
+    lives(&world).await;
+    assert!(!twice(&world).await, "somebody calls again, and nobody has talked yet");
+    assert!(twice(&world).await);
+    sleep(Duration::from_secs(11)).await;
+    assert!(twice(&world).await, "that is for the terminal");
+
+    world.task(1, "active", "tidy up").await;
+    world.wish(Wish::Live(false)).await;
+    assert!(!twice(&world).await, "it stops the task");
+    world.task(1, "done", "tidy up").await;
+    assert!(!twice(&world).await, "what they muted in the menu stays muted");
 }
 
 #[tokio::test(flavor = "local")]

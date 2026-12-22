@@ -23,6 +23,7 @@ mod takeover;
 mod tap;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+mod twice;
 mod view;
 mod worker;
 mod workspace;
@@ -37,5 +38,6 @@ pub use poster::{Poster, Quartz};
 pub use runner::Runner;
 pub use takeover::Tolerance;
 pub use tap::{Takeover, Tap};
+pub use twice::Twice;
 pub use worker::{Hands, Work};
 pub use workspace::{MacWorkspace, Opened, Opening, Workspace};

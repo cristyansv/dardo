@@ -63,7 +63,7 @@ impl App {
                 }
             });
             let mut own = Own::default();
-            own.keyboard.changes = host.keyboard();
+            own.keyboard.dictates = host.dictates();
             App {
                 me: me.clone(),
                 mtm,

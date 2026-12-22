@@ -11,10 +11,10 @@ use super::version::in_short;
 use crate::own::{Own, Todo, Window};
 use crate::page::{Light, Mark, Page, Row, bare, line, primary, sentence, turns};
 
-/// What each of the two switches is for, by something to say. It is the same
-/// when they are on, and so one knows it before.
-const LIVE: &str = "Say “open Notes” at any time.\nNo key to hold.";
-const BACKGROUND: &str = "Say “play some jazz” and go on typing.\nIt leaves your mouse alone.";
+/// What each of the two switches is for: whether it hears, and how it works.
+/// One can have both.
+const LIVE: &str = "It listens all the time, so just talk.\nOff, it hears nothing.";
+const BACKGROUND: &str = "It works behind your windows, and you\nkeep your mouse and your keyboard.";
 
 pub fn page(view: &View, own: &Own) -> Page {
     let how = line(how(view)).marked(Mark::Dart(light(view.status())));
@@ -71,7 +71,7 @@ fn what_is_wrong(view: &View) -> Vec<Row> {
 mod tests {
     use std::sync::Arc;
 
-    use freefall_app::{Fix, Missing, Notice, Problem, Settings, Shortcut, Talk, Update};
+    use freefall_app::{Fix, Missing, Notice, Problem, Settings, Talk, Update};
     use freefall_protocol::Label;
 
     use super::*;
@@ -119,7 +119,7 @@ mod tests {
     #[test]
     fn there_is_only_this() {
         let words = |version| {
-            let switches = ["Live", "⌃Space", LIVE, "Background", BACKGROUND];
+            let switches = ["Live", "Control twice", LIVE, "Background", BACKGROUND];
             [&["Listening"][..], &switches, &["Settings", version, "Quit"]].concat()
         };
         assert_eq!(shown(&ready()).words(), words("1.2.3"));
@@ -230,10 +230,10 @@ mod tests {
     #[test]
     fn it_says_when_the_talk_keys_do_not_work() {
         let mut own = Own::default();
-        own.keyboard.taken = vec![Shortcut::talk()];
+        own.keyboard.dictates = true;
         let page = page(&ready(), &own);
-        assert!(page.words()[1].contains("⌃Space"), "{:?}", page.words());
-        assert!(!page.words().contains(&"⌃Space"), "they mute nothing");
+        assert!(page.words()[1].contains("Control twice"), "{:?}", page.words());
+        assert!(!page.words().contains(&"Control twice"), "it does something else too");
         page.press("Change it", &mut own);
         assert!(matches!(own.todo[..], [Todo::Open(Window::Settings)]));
     }

@@ -159,7 +159,7 @@ mod pictures {
         }),
         ("where-it-lives", 1000, &|world| {
             world.stage.point(Point::new(480.0, 24.0), world.start);
-            world.stage.say("I live up here. ⌃Space mutes me.", world.start);
+            world.stage.say("I live up here. Control twice mutes me.", world.start);
         }),
         ("at-the-edge", 700, &|world| {
             world.stage.fly(Point::new(480.0, 60.0), world.start);

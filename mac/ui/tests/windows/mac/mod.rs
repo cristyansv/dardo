@@ -55,7 +55,7 @@ const TESTS: &[Test] = tests! {
         the_app_hears_that_there_is_no_icon
         the_next_keys_are_the_new_shortcut
         it_does_not_go_on_listening_when_the_keys_they_hold_change
-        the_talk_keys_are_others_where_those_change_the_keyboard
+        the_app_hears_that_macos_dictates_with_the_same_keys
         the_app_hears_that_somebody_else_has_our_keys
         what_is_sent_is_there_to_read_again
         the_history_opens_from_the_settings

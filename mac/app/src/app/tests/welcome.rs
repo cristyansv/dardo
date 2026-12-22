@@ -66,7 +66,7 @@ async fn it_shows_them_once_where_it_lives() {
     world.wish(Wish::Icon(Some(ICON))).await;
     let scene = world.scene();
     assert_eq!(scene.goes_to, Some(ICON));
-    assert_eq!(scene.bubble.as_deref(), Some("I live up here. ⌃Space mutes me."));
+    assert_eq!(scene.bubble.as_deref(), Some("I live up here. Control twice mutes me."));
     assert!(Settings::load(&settings_file(&world.places())).welcomed);
 
     world.task(2, "active", "Open Mail").await;
@@ -90,22 +90,23 @@ async fn it_goes_there_once_nobody_waits_for_it() {
 
 #[tokio::test(flavor = "local", start_paused = true)]
 async fn what_it_says_there_is_so() {
-    let elsewhere = Shortcut::talk_elsewhere();
+    let control = Ok(TalkKey::ControlTwice);
+    let theirs = Ok(TalkKey::Keys("option+cmd+k".parse().unwrap()));
     for (icon, keys, live, says) in [
         (
             None,
-            Ok(Shortcut::talk()),
+            control.clone(),
             true,
-            "I live in the menu bar. ⌃Space mutes me.",
+            "I live in the menu bar. Control twice mutes me.",
         ),
-        (Some(ICON), Ok(elsewhere), true, "I live up here. ⌃⇧Space mutes me."),
+        (Some(ICON), theirs, true, "I live up here. ⌥⌘K mutes me."),
         (
             Some(ICON),
             Err("Another app uses them.".to_owned()),
             true,
             "I live up here.",
         ),
-        (Some(ICON), Ok(Shortcut::talk()), false, "I live up here."),
+        (Some(ICON), control, false, "I live up here."),
     ] {
         let world = new_here().await;
         world.wish(Wish::TalkKeys(keys)).await;

@@ -3,7 +3,7 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use freefall_eyes::Hold;
-use freefall_hands::Takeover;
+use freefall_hands::{Takeover, Twice};
 use freefall_protocol::brain::{LiveTranscript, Speaker};
 use freefall_protocol::{ErrorEvent, Label, NackScope, TaskUpdated};
 use freefall_stage::{Touch, plain};
@@ -113,15 +113,20 @@ impl App {
                 }
             }
             Takeover::StopAll => {
-                let is_talked_to = self.live.is_talked_to();
+                let switches = self.does_esc_switch();
                 // Also what the app knows nothing of.
                 self.stop();
                 if self.escaped != [false; 2] {
                     self.notify(&Notice::line("Stopped"));
-                } else if is_talked_to {
-                    self.go_live(false);
+                } else if switches {
+                    self.switch_with_esc();
                 }
             }
+            // Who chose other keys means nothing by it.
+            Takeover::Control(_) if self.view.settings.talk.is_some() => {}
+            Takeover::Control(Twice::Down) => self.talk(true),
+            Takeover::Control(Twice::Up) => self.talk(false),
+            Takeover::Control(Twice::Lost) => self.meant_another_key(),
         }
     }
 

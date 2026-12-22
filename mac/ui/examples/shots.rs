@@ -12,7 +12,7 @@ fn main() {
     use std::path::PathBuf;
     use std::rc::Rc;
 
-    use freefall_app::{Missing, Shortcut, Update, View};
+    use freefall_app::{Missing, Update, View};
     use freefall_protocol::Label;
     use freefall_ui::testing::host::Display;
     use freefall_ui::testing::{Act, OffScreen, Own, Shown, Window, Windows, samples};
@@ -48,10 +48,7 @@ fn main() {
     };
     let own = samples::own();
     let mut taken = samples::own();
-    taken.keyboard.taken = vec![Shortcut::talk()];
-    // Where ⌃Space changes the language of the keyboard.
-    let mut others = samples::own();
-    others.keyboard.changes = vec![Shortcut::talk()];
+    taken.keyboard.dictates = true;
     let asks = View {
         doing: Some(Label::Asking),
         ..samples::working()
@@ -72,7 +69,6 @@ fn main() {
         ("broken", samples::broken(), &own, 0),
         ("loading", samples::loading(), &own, 0),
         ("behind", samples::behind(), &own, 2),
-        ("other-keys", samples::ready(), &others, 3),
         ("working", samples::working(), &own, 2),
         ("asks", asks, &own, 0),
         ("blind", samples::blind(), &own, 1),

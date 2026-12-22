@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use freefall_app::{Shortcut, View};
+use freefall_app::View;
 use freefall_ui::testing::{Own, Shown, Window, Windows, samples};
 use objc2::{ClassType, MainThreadMarker};
 use objc2_app_kit::{NSAccessibility, NSButton, NSControl, NSPopUpButton, NSScreen, NSScroller, NSView, NSWindow};
@@ -84,19 +84,19 @@ pub fn a_window_is_as_high_as_its_page(mtm: MainThreadMarker) {
     };
     let mut own = samples::own();
     let usual = show(&own);
-    own.keyboard.taken = vec![Shortcut::talk()];
+    own.login.trouble = Some("not allowed".into());
     let taller = show(&own);
     assert!(taller.size.height > usual.size.height);
     assert_eq!(taller.max().y, usual.max().y, "its upper edge stays there");
 
-    own.keyboard.taken.clear();
+    own.login.trouble = None;
     show(&own);
     let screen = NSScreen::screens(mtm)
         .firstObject()
         .expect("a Mac with a screen")
         .visibleFrame();
     window.setFrameOrigin(NSPoint::new(100.0, screen.min().y + 5.0));
-    own.keyboard.taken = vec![Shortcut::talk()];
+    own.login.trouble = Some("not allowed".into());
     assert_eq!(
         show(&own).min().y,
         screen.min().y,
