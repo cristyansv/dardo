@@ -1,6 +1,6 @@
 //! What the user says to a line that waits for them.
 
-use crate::asked_for::{is_no, is_yes};
+use crate::asked_for::{is_no, is_thanks, lets_go};
 
 /// A line that waits for the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,15 +26,20 @@ impl From<bool> for Reply {
     }
 }
 
+/// All that they said leaves what waits for them as it is, or lets it go.
+pub fn stops_nothing(words: &str) -> bool {
+    lets_go(words) || is_thanks(words)
+}
+
 impl Question {
     /// What their words are to it. `None`: nothing, and it still waits. There
     /// are none when they only made a noise. `seen`: the line that waited when
     /// they began to talk. A yes to another one is none to this, and all the
     /// rest is still no yes.
     pub fn reply(&self, words: &str, seen: Option<&Question>) -> Option<Reply> {
-        if words.is_empty() {
+        if words.is_empty() || is_thanks(words) {
             None
-        } else if is_yes(words) {
+        } else if lets_go(words) {
             (seen == Some(self)).then_some(Reply::Yes)
         } else if is_no(words) {
             Some(Reply::No)
@@ -62,6 +67,15 @@ mod tests {
         for (words, waits, goes) in [
             ("sí", Some(Reply::Yes), Some(Reply::Yes)),
             ("vale, envíalo", Some(Reply::Yes), Some(Reply::Yes)),
+            ("Sigue.", Some(Reply::Yes), Some(Reply::Yes)),
+            ("genial, continúa", Some(Reply::Yes), Some(Reply::Yes)),
+            ("go on", Some(Reply::Yes), Some(Reply::Yes)),
+            ("OK, thanks!", Some(Reply::Yes), Some(Reply::Yes)),
+            ("muchas gracias", None, None),
+            ("Genial.", None, None),
+            ("no, gracias", Some(Reply::No), Some(Reply::No)),
+            ("sigue bajando", None, other("sigue bajando")),
+            ("genial, pero a Marta", None, other("genial, pero a Marta")),
             ("no", Some(Reply::No), Some(Reply::No)),
             ("espera", Some(Reply::No), Some(Reply::No)),
             ("espera, guarda antes", None, other("espera, guarda antes")),

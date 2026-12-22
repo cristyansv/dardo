@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_gate::{Keyboard, Question, Reply, is_yes};
+use freefall_gate::{Keyboard, Question, Reply, stops_nothing};
 use freefall_instant::Last;
 use freefall_kernel::SessionClock;
 use freefall_lines::Element;
@@ -101,8 +101,8 @@ impl Client {
                 self.confirms.answer(&question.name, reply);
                 true
             }
-            // They clicked on it, too.
-            None => seen.is_some() && is_yes(words),
+            // They clicked on it, too, or only say thanks.
+            None => seen.is_some() && stops_nothing(words),
         }
     }
 
@@ -331,7 +331,10 @@ mod tests {
                 );
                 // They began before it was there.
                 assert!(!client.hears("yes", None));
-                assert!(client.hears("yes", first.as_ref()), "it was to the first one");
+                assert!(!client.hears("thanks", None));
+                for words in ["yes", "go on", "thanks"] {
+                    assert!(client.hears(words, first.as_ref()), "{words}: it was to the first one");
+                }
                 assert_eq!(client.hears("save it first", first.as_ref()), other.is_some());
                 assert_eq!(client.question().is_some(), goes_on);
             })

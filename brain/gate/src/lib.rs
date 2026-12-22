@@ -49,13 +49,13 @@ mod warm;
 mod word_tables;
 pub mod words;
 
-pub use asked_for::{AskedFor, asks_first, is_no, is_yes, refers_back};
+pub use asked_for::{AskedFor, asks_first, refers_back};
 pub use effect::Effect;
 pub use fast_path::AX_FOCUS_FAILED;
 pub use fields::{is_password, keeps_return, takes_text};
 pub use gate::{Ask, Asks, Confirm, Gate, Landing, Settings};
 pub use keyboard::Keyboard;
-pub use reply::{Question, Reply};
+pub use reply::{Question, Reply, stops_nothing};
 pub use typed_line::leaves_field_at;
 pub use verdict::{Action, Verdict};
 pub use warm::warm;
