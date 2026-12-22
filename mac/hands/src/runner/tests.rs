@@ -261,6 +261,27 @@ fn with_one_app_the_keys_go_to_it_alone() {
 }
 
 #[test]
+fn keys_for_the_mac_itself_go_to_no_app_and_not_out_of_one() {
+    let mut world = world();
+    let louder = || Action::Press(vec!["volumeup", "volumeup"]);
+    for mode in [Mode::Background, Mode::Drive] {
+        assert!(world.act(louder(), &everywhere(mode)).is_ok());
+        assert_eq!(world.keys(), [("volumeup", To::System); 2], "{mode:?}");
+        assert_eq!(world.act(louder(), &only_notes(mode)), Err("bad_command"), "{mode:?}");
+        assert!(world.keys().is_empty(), "{mode:?}");
+    }
+    assert!(
+        world
+            .act(Action::Hold("brightnessup"), &everywhere(Mode::Background))
+            .is_ok()
+    );
+    assert_eq!(world.runner.held(), ["brightnessup"]);
+    world.runner.let_go();
+    let up = (Input::KeyUp("brightnessup"), To::System);
+    assert_eq!(world.sent.sent().last(), Some(&up));
+}
+
+#[test]
 fn nothing_is_typed_while_the_app_is_not_in_front() {
     let mut world = world();
     let drive = only_notes(Mode::Drive);

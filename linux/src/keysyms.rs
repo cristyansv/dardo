@@ -35,9 +35,15 @@ const NAMED: &[(&str, u32)] = &[
     // The Super key.
     ("cmd", 0xffeb),
     ("rightcmd", 0xffec),
-    ("mute", 0x1008ff12),
+    // Those of XF86keysym.h.
+    ("brightnessup", 0x1008ff02),
+    ("brightnessdown", 0x1008ff03),
     ("volumedown", 0x1008ff11),
+    ("mute", 0x1008ff12),
     ("volumeup", 0x1008ff13),
+    ("playpause", 0x1008ff14),
+    ("previoustrack", 0x1008ff16),
+    ("nexttrack", 0x1008ff17),
 ];
 
 pub const ESCAPE: u32 = 0xff1b;
@@ -124,6 +130,7 @@ mod tests {
             .collect();
         assert_eq!(missing, [&"fn"]);
         assert_eq!(keysym("delete"), Ok(0xff08), "backwards");
+        assert_eq!(keysym("playpause"), Ok(0x1008_ff14));
         assert_eq!(keysym("f12"), Ok(0xffc9));
         assert!(keysym("f13").is_err());
         assert!(

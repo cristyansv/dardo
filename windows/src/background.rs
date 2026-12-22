@@ -7,7 +7,8 @@
 //! Element lines (press #N, type #N, focus #N) do not come here: they go
 //! through UI Automation patterns ([`crate::uia`]), which is the preferred
 //! path. Posted messages do not change the keyboard state, so shortcuts with
-//! modifiers (ctrl+s) are refused here: they need drive mode.
+//! modifiers (ctrl+s) are refused here: they need drive mode. So are the keys
+//! for sound and music, which are for Windows and not for a window.
 
 use freefall_console::plan::{Button, PlannedEvent};
 
@@ -94,6 +95,9 @@ pub fn messages(events: &[PlannedEvent]) -> Result<Vec<Msg>, String> {
                 let vk = match keys::virtual_key(key)? {
                     Vk::Code(vk) if keys::MODIFIER_VKS.contains(&vk) => {
                         return Err("bad_command: shortcuts with modifiers need drive mode on Windows".into());
+                    }
+                    Vk::Code(vk) if keys::is_media(vk) => {
+                        return Err("bad_command: the keys for sound and music need drive mode on Windows".into());
                     }
                     Vk::Code(vk) => vk,
                     Vk::NeedsLayout(c) => {
@@ -206,12 +210,11 @@ mod tests {
     }
 
     #[test]
-    fn modifier_shortcuts_are_refused_in_background() {
-        let ev = [
-            PlannedEvent::KeyDown { key: "control" },
-            PlannedEvent::KeyDown { key: "s" },
-        ];
-        assert!(messages(&ev).unwrap_err().contains("drive mode"));
+    fn what_a_message_to_a_window_cannot_do_is_refused_in_background() {
+        for key in ["control", "volumeup", "nexttrack"] {
+            let refused = messages(&[PlannedEvent::KeyDown { key }]).unwrap_err();
+            assert!(refused.contains("drive mode"), "{key}");
+        }
     }
 
     #[test]

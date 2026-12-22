@@ -11,7 +11,7 @@ use freefall_lines::{Command, Deed, Hold, Verb};
 use crate::agent::{Launch, join_continuations, launch};
 use crate::combos::Combos;
 use crate::deny::{deny_text, normalize_for_deny, spells_command, windows_asks, windows_deny_text};
-use crate::keys::{Held, SAFE_KEYS, has_line_break, is_focus_key};
+use crate::keys::{Held, has_line_break, is_focus_key, is_safe};
 use crate::verdict::{Action, Verdict};
 
 #[derive(Debug, Clone, Copy)]
@@ -109,11 +109,11 @@ impl Rules {
             Verb::Hold(Hold::Mouse(_)) | Verb::Release(Some(Hold::Mouse(_))) => true,
             Verb::Release(None) => held.mouse(),
             // A held key goes down like a press.
-            Verb::Hold(Hold::Key(key)) => !is_modifier(key) && !SAFE_KEYS.contains(key),
+            Verb::Hold(Hold::Key(key)) => !is_modifier(key) && !is_safe(key),
             Verb::Press(_) if is_focus_key(cmd) => true,
             Verb::Press(keys) => {
-                let keys: BTreeSet<&str> = keys.iter().copied().collect();
-                !keys.iter().all(|k| SAFE_KEYS.contains(k)) && !self.combos().is_safe(&keys)
+                let together: BTreeSet<&str> = keys.iter().copied().collect();
+                !keys.iter().all(|key| is_safe(key)) && !self.combos().is_safe(&together)
             }
             Verb::Release(Some(Hold::Key(_))) | Verb::Move(_) | Verb::Scroll { .. } => false,
             Verb::Use(_, Deed::Focus) | Verb::Copy(_) => false,
@@ -251,6 +251,10 @@ mod tests {
             (&[], "hold cmd", false),
             (&[], "hold left", false),
             (&[], "hold a", true),
+            (&[], "press volumeup+volumeup", false),
+            (&[], "press playpause", false),
+            (&[], "hold brightnessdown", false),
+            (&[], "press cmd+volumeup", true),
             (&[], "hold mouse", true),
             (&["mouse"], "release mouse", true),
             (&["mouse"], "release all", true),

@@ -3,7 +3,7 @@
 use std::iter;
 
 pub use freefall_lines::Button;
-use freefall_lines::keys::Key;
+use freefall_lines::keys::{Key, is_modifier};
 use freefall_lines::{Command, Hold, Point, Verb};
 
 /// Where the pixels of one picture are on the screens.
@@ -120,8 +120,12 @@ pub fn plan(line: &Command, picture: Option<&Mapping>) -> Result<Vec<PlannedEven
         ],
         Verb::Type(text) => vec![Unicode { text: text.clone() }],
         Verb::Press(keys) => {
-            let down = keys.iter().map(|key| KeyDown { key });
-            down.chain(keys.iter().rev().map(|key| KeyUp { key })).collect()
+            // The modifiers are down all along. A key that is named twice is pressed twice.
+            let (modifiers, others): (Vec<Key>, Vec<Key>) = keys.iter().partition(|key| is_modifier(key));
+            let down = modifiers.iter().map(|key| KeyDown { key });
+            let strokes = others.iter().flat_map(|key| [KeyDown { key }, KeyUp { key }]);
+            let up = modifiers.iter().rev().map(|key| KeyUp { key });
+            down.chain(strokes).chain(up).collect()
         }
         Verb::Hold(Hold::Key(key)) => vec![KeyDown { key }],
         Verb::Hold(Hold::Mouse(button)) => vec![MouseDown { button: *button }],
@@ -290,6 +294,8 @@ mod tests {
             planned("press cmd+shift+t"),
             [down("cmd"), down("shift"), down("t"), up("t"), up("shift"), up("cmd")]
         );
+        let once = || [down("volumeup"), up("volumeup")];
+        assert_eq!(planned("press volumeup+volumeup"), [once(), once()].concat());
         assert_eq!(planned(r#"type "a b""#), [Unicode { text: "a b".into() }]);
         assert!(planned("wait 10").is_empty());
     }
