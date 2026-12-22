@@ -2060,7 +2060,7 @@ async fn what_they_choose_is_saved_and_holds_at_once() {
         })
         .await;
     assert_eq!(world.mac.guard().tolerance.get(), Tolerance::Sensitive);
-    assert_eq!(world.scene().choices.text_size, TextSize::Large);
+    assert_eq!(world.scene().text_size, TextSize::Large);
     let saved = Settings::load(&settings_file(&world.places()));
     assert_eq!((saved.speed, saved.countdown), (Speed::Fast, 10));
     assert_eq!((&saved, world.brain().sessions()), (&*world.view().settings, 1));

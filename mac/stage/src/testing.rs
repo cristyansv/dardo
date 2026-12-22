@@ -9,6 +9,7 @@ use objc2::rc::Retained;
 use objc2_quartz_core::CALayer;
 
 use crate::board::Mark;
+use crate::choices::TextSize;
 use crate::colour::{self, Colour};
 use crate::motion::Motion;
 use crate::overlay::Card;
@@ -44,6 +45,8 @@ pub struct Read {
     pub goes_to: Option<Point>,
     /// How loud the user speaks.
     pub voice: f64,
+    /// How large the letters are.
+    pub text_size: TextSize,
 }
 
 impl Scene {
@@ -62,6 +65,7 @@ impl Scene {
             drawings: self.marks.iter().filter(|mark| !mark.life.is_gone(now)).count(),
             goes_to: self.place(now).or_else(|| self.trip.as_ref().and_then(|trip| trip.to)),
             voice: self.voice,
+            text_size: self.choices.text_size,
         }
     }
 }
