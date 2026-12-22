@@ -12,7 +12,7 @@ fn main() {
     use std::path::PathBuf;
     use std::rc::Rc;
 
-    use freefall_app::{Shortcut, Update, View};
+    use freefall_app::{Missing, Shortcut, Update, View};
     use freefall_protocol::Label;
     use freefall_ui::testing::host::Display;
     use freefall_ui::testing::{Act, OffScreen, Own, Shown, Window, Windows, samples};
@@ -105,7 +105,15 @@ fn main() {
         &samples::busy(200),
         &own,
     );
+    let without_claude = samples::without_claude;
+    let (program, sign_in) = (Some(Missing::Program), Some(Missing::SignIn));
     for (name, view) in [
+        ("no-claude", without_claude(program, false)),
+        ("claude-comes", without_claude(program, true)),
+        ("claude-offline", samples::offline()),
+        ("signed-out", without_claude(sign_in, false)),
+        ("signs-in", without_claude(sign_in, true)),
+        ("claude-is-here", without_claude(None, false)),
         ("asks", samples::installed()),
         ("allowing", samples::allowing()),
         ("refused", samples::refused()),

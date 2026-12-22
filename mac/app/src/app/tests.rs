@@ -1,5 +1,6 @@
 //! The whole app, with a Mac, a brain and a user that the tests play.
 
+mod bringing;
 mod updating;
 mod welcome;
 
@@ -310,6 +311,7 @@ fn provider(vendor: &str, problem: Option<&str>) -> Provider {
         models: vec!["best".into()],
         key: None,
         problem: problem.map(String::from),
+        missing: None,
     }
 }
 

@@ -13,9 +13,10 @@ use serde::Deserialize;
 use crate::servers;
 
 const CHATGPT: &str = "chatgpt:default";
-const CLAUDE: &str = "claude-code:claude-opus-5-6";
+/// Also for whoever has none of them yet: it is the one to get.
+pub const CLAUDE: &str = "claude-code:claude-opus-5-6";
 /// No key and no network. It only runs dry.
-pub const DEMO: &str = "fake:demo";
+const DEMO: &str = "fake:demo";
 /// The one for Ollama.
 pub const ON_THIS_COMPUTER: &str = "qwen3-vl:4b-instruct";
 

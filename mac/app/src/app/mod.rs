@@ -3,6 +3,7 @@
 
 mod allowing;
 mod asking;
+mod bringing;
 mod live;
 mod patience;
 mod seen;
@@ -83,6 +84,8 @@ struct App {
     wants: Wants,
     /// Why nothing goes on until the user wants something again.
     broken: Option<Problem>,
+    /// Why Claude Code did not come when they wanted it.
+    trouble: Option<String>,
     /// They wanted to speak and macOS does not let the app hear them.
     deaf: bool,
     asked: Option<Asked>,
@@ -128,6 +131,7 @@ enum Request {
 #[derive(PartialEq)]
 enum Errand {
     Providers,
+    Claude,
     Key,
     Download,
     /// What the user said, as this Mac understands it.
@@ -189,6 +193,7 @@ impl App {
             errands: Errands::default(),
             wants: Wants::default(),
             broken: None,
+            trouble: None,
             deaf: false,
             asked: None,
             live: Live::default(),
@@ -271,6 +276,7 @@ impl App {
             Wish::Change(change) => self.change(change),
             Wish::TryVoice => self.read_aloud("Hi, I'm Freefall. Hold the talk keys and tell me what to do."),
             Wish::Key(name, key) => self.keep_key(name, key),
+            Wish::Claude => self.bring_claude(),
             Wish::Allow => self.allow(),
             Wish::OpenSystemSettings => self.open_system_settings(),
             Wish::SeePermissions => self.look_at_permissions(),

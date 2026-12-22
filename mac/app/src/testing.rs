@@ -28,6 +28,7 @@ use tokio::sync::oneshot;
 use tokio::task::yield_now;
 use tokio::time::{sleep, timeout};
 
+use crate::claude::Missing;
 use crate::ports::{Brain, Brains, Guard, Mac, Provider, Running, Secrets, Sound, SpeechModel};
 
 /// The display where the pointer is, and the one next to it.
@@ -312,6 +313,29 @@ pub struct FakeBrains {
     pub bad_keys: RefCell<Option<String>>,
     pub speech_models: RefCell<Vec<SpeechModel>>,
     pub download: RefCell<Option<FakeDownload>>,
+    pub claude: FakeClaude,
+}
+
+/// Claude Code comes, and they sign in to it, when the test says so.
+#[derive(Default)]
+pub struct FakeClaude {
+    pub wanted: RefCell<Vec<Missing>>,
+    end: RefCell<Option<oneshot::Sender<Result<(), String>>>>,
+}
+
+impl FakeClaude {
+    fn want(&self, missing: Missing) -> LocalBoxFuture<'static, Result<(), String>> {
+        let (end, ended) = oneshot::channel();
+        self.wanted.borrow_mut().push(missing);
+        self.end.replace(Some(end));
+        Box::pin(async move { ended.await.unwrap() })
+    }
+
+    /// The last of what was wanted.
+    pub fn end(&self, how: Result<(), &str>) {
+        let end = self.end.take().expect("somebody wants it");
+        end.send(how.map_err(String::from)).unwrap();
+    }
 }
 
 pub struct FakeDownload {
@@ -391,6 +415,14 @@ impl Brains for FakeBrains {
     fn delete(&self, spec: &str) -> Result<(), String> {
         self.speech_models.borrow_mut().retain(|model| model.spec != spec);
         Ok(())
+    }
+
+    fn install_claude(&self) -> LocalBoxFuture<'static, Result<(), String>> {
+        self.claude.want(Missing::Program)
+    }
+
+    fn sign_in_to_claude(&self) -> LocalBoxFuture<'static, Result<(), String>> {
+        self.claude.want(Missing::SignIn)
     }
 }
 

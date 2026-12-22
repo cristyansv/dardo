@@ -17,6 +17,8 @@ use freefall_voice::{Access, Heard, Permission};
 use futures_util::future::LocalBoxFuture;
 use tokio::sync::mpsc::UnboundedReceiver;
 
+use crate::claude::Missing;
+
 pub struct Ports {
     pub brains: Rc<dyn Brains>,
     pub mac: Rc<dyn Mac>,
@@ -45,7 +47,7 @@ pub trait Brains {
     fn start(&self, config: Rc<Config>) -> Result<Rc<dyn Brain>, String>;
 
     /// `vendor:model`: the best one that works here, for whoever has not
-    /// chosen any.
+    /// chosen any. When none does, the one to get.
     fn first_model(&self, config: Rc<Config>) -> LocalBoxFuture<'static, String>;
 
     /// Everybody whose models can be used, and what each needs to work now.
@@ -63,6 +65,13 @@ pub trait Brains {
     fn download(&self, spec: &str, told: Box<dyn Fn(f64)>) -> LocalBoxFuture<'static, Result<(), String>>;
 
     fn delete(&self, spec: &str) -> Result<(), String>;
+
+    /// Has Claude Code come to this Mac. An error is why it did not, in a
+    /// sentence.
+    fn install_claude(&self) -> LocalBoxFuture<'static, Result<(), String>>;
+
+    /// Opens their browser, and waits until they have signed in to it there.
+    fn sign_in_to_claude(&self) -> LocalBoxFuture<'static, Result<(), String>>;
 }
 
 pub trait Brain {
@@ -82,6 +91,8 @@ pub struct Provider {
     pub key: Option<String>,
     /// What stops it, and what to do about it. `None`: it works.
     pub problem: Option<String>,
+    /// What stops it, when the app can have that brought.
+    pub missing: Option<Missing>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

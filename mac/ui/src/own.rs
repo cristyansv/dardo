@@ -29,6 +29,8 @@ pub struct Own {
 
     /// The app could do nothing without the first steps when it spoke last.
     pub was_needed: bool,
+    /// And they waited for Claude Code, or were in their browser for it.
+    pub was_waiting: bool,
     /// And it wanted to know where the icon is.
     pub was_sought: bool,
     /// What the app knows of the talk keys.
@@ -88,6 +90,7 @@ impl Default for Own {
             is_recording: false,
             refusal: None,
             was_needed: false,
+            was_waiting: false,
             was_sought: false,
             talk_keys: None,
             todo: vec![],
@@ -155,6 +158,11 @@ impl Own {
             (true, false) => self.todo.push(Todo::Close(Window::FirstSteps)),
             _ => {}
         }
+        // From wherever they were, they come back to what is next.
+        let waits = view.claude.as_ref().is_some_and(|claude| claude.comes);
+        if std::mem::replace(&mut self.was_waiting, waits) && !waits && is_needed {
+            self.open(Window::FirstSteps);
+        }
         if !std::mem::replace(&mut self.was_sought, view.seeks_icon) && view.seeks_icon {
             self.todo.push(Todo::Icon);
         }
@@ -163,8 +171,10 @@ impl Own {
 
 #[cfg(test)]
 mod tests {
+    use freefall_app::Missing;
+
     use super::*;
-    use crate::testing::samples::{installed, ready};
+    use crate::testing::samples::{installed, ready, without_claude};
 
     #[test]
     fn the_first_steps_open_by_themselves_once_and_go_once_they_are_done() {
@@ -186,6 +196,37 @@ mod tests {
         assert!(matches!(
             comes_of(&somebody_new_gets_it)[..],
             [Todo::Open(Window::FirstSteps)]
+        ));
+    }
+
+    #[test]
+    fn once_claude_code_has_come_they_come_back_to_what_is_next() {
+        let mut own = Own::default();
+        let mut comes_of = |view: &View| {
+            own.hear(view);
+            std::mem::take(&mut own.todo)
+        };
+        let is_back = |todo: &[Todo]| matches!(todo, [Todo::Open(Window::FirstSteps)]);
+        let (program, sign_in) = (Some(Missing::Program), Some(Missing::SignIn));
+        assert!(
+            is_back(&comes_of(&without_claude(program, false))),
+            "it is the first of all"
+        );
+        assert!(comes_of(&without_claude(program, true)).is_empty());
+        assert!(comes_of(&without_claude(sign_in, true)).is_empty(), "it goes on");
+        assert!(is_back(&comes_of(&without_claude(None, false))));
+        for missing in [program, sign_in] {
+            assert!(comes_of(&without_claude(missing, true)).is_empty());
+            assert!(is_back(&comes_of(&without_claude(missing, false))), "it did not work");
+        }
+        assert!(comes_of(&without_claude(sign_in, true)).is_empty());
+        let nothing_is_next = View {
+            claude: without_claude(None, false).claude,
+            ..ready()
+        };
+        assert!(matches!(
+            comes_of(&nothing_is_next)[..],
+            [Todo::Close(Window::FirstSteps)]
         ));
     }
 
