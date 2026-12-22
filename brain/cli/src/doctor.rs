@@ -413,9 +413,9 @@ All good. The brain is running.";
         let ms = Duration::from_millis;
         let ok = Reply {
             deltas: vec!["o".into(), "k\n".into()],
-            error: None,
             before_first: ms(300),
             between: ms(10),
+            ..Reply::default()
         };
         let nothing = "no text returned within the 20-token ping limit";
         for (reply, expected) in [

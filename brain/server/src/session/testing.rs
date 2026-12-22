@@ -10,7 +10,7 @@ use std::time::Duration;
 use freefall_kernel::connection::Message;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::testing::{ScriptedDecider, ScriptedModel, ScriptedRecognizer};
-use freefall_kernel::{Config, Conversation, Job, Model, Recognizer};
+use freefall_kernel::{Config, Conversation, Job, Model, Recognizer, Tokens};
 use freefall_live::Finder;
 use freefall_picture::Picture;
 use freefall_planner::{AppNotes, Ids, Journal};
@@ -19,6 +19,7 @@ use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::sync::watch;
 use tokio::time::sleep;
 
 use super::workplace::Workplace;
@@ -50,6 +51,7 @@ pub struct FakeServices {
     pub finder: RefCell<Option<Finder>>,
     /// The specs it was asked for.
     pub asked: RefCell<Vec<String>>,
+    pub tokens: watch::Sender<Tokens>,
 }
 
 impl FakeServices {
@@ -62,6 +64,7 @@ impl FakeServices {
             call: Rc::default(),
             finder: RefCell::default(),
             asked: RefCell::default(),
+            tokens: watch::Sender::default(),
         }
     }
 }
@@ -111,6 +114,10 @@ impl Services for FakeServices {
 
     fn journal(&self, _: &str) -> Rc<dyn Journal> {
         Rc::new(())
+    }
+
+    fn tokens(&self) -> watch::Receiver<Tokens> {
+        self.tokens.subscribe()
     }
 }
 

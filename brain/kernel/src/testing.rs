@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::Duration;
 
+use freefall_protocol::brain::Tokens;
 use futures_util::TryStreamExt;
 use futures_util::future::{LocalBoxFuture, ready};
 use futures_util::stream::{self, LocalBoxStream, StreamExt};
@@ -21,6 +22,8 @@ pub struct Reply {
     pub error: Option<ModelError>,
     pub before_first: Duration,
     pub between: Duration,
+    /// Told with the first piece.
+    pub tokens: Tokens,
 }
 
 impl From<&str> for Reply {
@@ -88,7 +91,7 @@ impl ScriptedModel {
     ) -> LocalBoxStream<'a, Result<Delta, ModelError>> {
         self.sent.borrow_mut().push(Sent { messages, images });
         let reply = self.replies.borrow_mut().pop_front().unwrap_or_default();
-        let (first, between) = (reply.before_first, reply.between);
+        let (first, between, tokens) = (reply.before_first, reply.between, reply.tokens);
         let items = reply.deltas.into_iter().map(Ok).chain(reply.error.map(Err)).enumerate();
         stream::iter(items)
             .then(move |(i, item)| async move {
@@ -98,6 +101,9 @@ impl ScriptedModel {
                 }
                 if i == 0 {
                     timing.mark_headers();
+                    timing.input_tokens.set(Some(tokens.input));
+                    timing.cached_tokens.set(Some(tokens.cached));
+                    timing.output_tokens.set(Some(tokens.output));
                 }
                 timing.mark_token();
                 item

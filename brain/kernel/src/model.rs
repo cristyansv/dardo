@@ -8,6 +8,7 @@ use std::cell::Cell;
 use std::fmt;
 use std::rc::Rc;
 
+use freefall_protocol::brain::Tokens;
 use futures_util::future::{LocalBoxFuture, ready};
 use futures_util::stream::LocalBoxStream;
 use tokio::time::Instant;
@@ -154,6 +155,16 @@ impl StreamTiming {
 
     pub fn done(&self) -> Option<Instant> {
         self.done.get()
+    }
+
+    /// What is known by now of what it used.
+    pub fn tokens(&self) -> Tokens {
+        let known = |tokens: &Cell<Option<u64>>| tokens.get().unwrap_or_default();
+        Tokens {
+            input: known(&self.input_tokens),
+            cached: known(&self.cached_tokens),
+            output: known(&self.output_tokens),
+        }
     }
 }
 

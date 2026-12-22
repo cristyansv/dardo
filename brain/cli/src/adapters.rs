@@ -4,14 +4,16 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use freefall_data::{Notes, RunLog};
+use freefall_data::{Notes, RunLog, TokensToday};
 use freefall_http::Http;
 use freefall_kernel::config::ConfigError;
-use freefall_kernel::{Config, Conversation, Model, Recognizer, split_spec};
+use freefall_kernel::{Config, Conversation, Model, Recognizer, Tokens, split_spec};
+use freefall_models::counted::{Count, Counted};
 use freefall_planner::{AppNotes, Journal};
 use freefall_server::{Call, Judge, LiveParts, Services};
 use freefall_speech::push_to_talk;
 use futures_util::future::LocalBoxFuture;
+use tokio::sync::watch;
 
 use crate::live;
 
@@ -22,21 +24,30 @@ pub struct Adapters {
     /// The next task finds the process that Claude Code started ahead: one
     /// for each job, because it starts with the instructions of that job.
     claude_code: RefCell<HashMap<String, Rc<dyn Model>>>,
+    tokens: Rc<TokensToday>,
+    count: Count,
 }
 
 impl Adapters {
     pub fn new(config: Rc<Config>) -> Adapters {
         let http = Http::new();
+        let tokens = Rc::new(TokensToday::in_folder(&config.data_dir));
+        let sum = tokens.clone();
         Adapters {
             speech: push_to_talk(&config, &http),
             config,
             http,
             claude_code: RefCell::default(),
+            tokens,
+            count: Rc::new(move |used| sum.add(used)),
         }
     }
 
     fn model_for(&self, job: &str, spec: &str) -> Result<Rc<dyn Model>, ConfigError> {
-        let make = || freefall_models::make(spec, &self.config, &self.http);
+        let make = || -> Result<Rc<dyn Model>, ConfigError> {
+            let model = freefall_models::make(spec, &self.config, &self.http)?;
+            Ok(Rc::new(Counted::new(model, self.count.clone())))
+        };
         if split_spec(spec).0 != "claude-code" {
             return make();
         }
@@ -56,7 +67,7 @@ impl Services for Adapters {
     }
 
     fn conversation(&self, spec: &str, system: &str) -> Option<Box<dyn Conversation>> {
-        live::conversation(spec, system, &self.config)
+        live::conversation(spec, system, &self.config, &self.count)
     }
 
     fn decider(&self, spec: &str) -> Judge {
@@ -73,7 +84,7 @@ impl Services for Adapters {
     }
 
     fn live<'a>(&'a self, spec: &'a str, parts: LiveParts) -> LocalBoxFuture<'a, Result<Box<dyn Call>, String>> {
-        Box::pin(live::call(spec, parts, &self.config, &self.http))
+        Box::pin(live::call(spec, parts, &self.config, &self.http, &self.count))
     }
 
     fn app_notes(&self, app: &str) -> Option<AppNotes> {
@@ -86,10 +97,17 @@ impl Services for Adapters {
             false => Rc::new(()),
         }
     }
+
+    fn tokens(&self) -> watch::Receiver<Tokens> {
+        self.tokens.follow()
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use freefall_kernel::decider::Kind;
+    use freefall_kernel::{Message, Observation, Question, Role, StreamTiming, Turn};
+    use futures_util::StreamExt;
     use serde_json::json;
 
     use super::*;
@@ -138,6 +156,77 @@ mod tests {
             assert!(adapters.decider("structured:claude-code:m").unwrap().is_some());
         }
         assert_eq!(adapters.claude_code.borrow().len(), 2);
+    }
+
+    /// A Claude Code that reads 3004 tokens with each question.
+    #[cfg(unix)]
+    fn claude(home: &std::path::Path) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let usage = json!({"input_tokens": 4, "cache_read_input_tokens": 3000, "output_tokens": 9});
+        let said = |event| json!({"type": "stream_event", "event": event});
+        let reply = [
+            json!({"type": "system", "subtype": "init", "tools": [], "mcp_servers": []}),
+            said(json!({"type": "message_start", "message": {"usage": usage}})),
+            said(json!({"type": "content_block_delta", "delta": {"type": "text_delta", "text": "done"}})),
+            said(json!({"type": "message_stop"})),
+            json!({"type": "result", "is_error": false, "result": "done"}),
+        ];
+        let reply = reply.map(|line| format!("echo '{line}'")).join("\n");
+        let path = home.join("claude");
+        std::fs::write(&path, format!("#!/bin/sh\nwhile read -r _; do\n{reply}\ndone\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path.to_str().unwrap().into()
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "local")]
+    async fn whoever_asks_a_model_adds_to_the_tokens_of_today() {
+        let home = tempfile::tempdir().unwrap();
+        let config = Rc::new(Config {
+            data_dir: home.path().join("data"),
+            env: [("FREEFALL_CLAUDE_BIN".into(), claude(home.path()))]
+                .into_iter()
+                .collect(),
+            ..Config::default()
+        });
+        let adapters = Adapters::new(config.clone());
+        let (today, timing) = (adapters.tokens(), StreamTiming::start());
+        let read = || today.borrow().input;
+        assert_eq!(read(), 0);
+
+        let task = adapters.model("claude-code:m").unwrap();
+        let messages = [Message::new(Role::User, "go")];
+        let turn = Turn {
+            messages: &messages,
+            images: &[],
+            max_tokens: 9,
+            timing: &timing,
+        };
+        assert_eq!(task.stream(turn).count().await, 1);
+        assert_eq!(read(), 3004);
+
+        let mut live = adapters.conversation("claude-code:m", "SYS").unwrap();
+        live.ready().await.unwrap();
+        assert_eq!(live.ask("go", &[], &timing).count().await, 1);
+        assert_eq!(read(), 2 * 3004);
+
+        let judge = adapters.decider("structured:claude-code:m").unwrap().unwrap();
+        let question = Question {
+            name: "safe".into(),
+            kind: Kind::Predicate,
+            instructions: "Is it?".into(),
+        };
+        let about = Observation {
+            text: "It opens a window.",
+            images: &[],
+            state: None,
+        };
+        assert!(judge.decide(&[question], about).await.is_err(), "that is no judgment");
+        assert_eq!(read(), 3 * 3004);
+
+        drop((task, live, judge, adapters));
+        let next = Adapters::new(config);
+        assert_eq!(next.tokens().borrow().input, 3 * 3004);
     }
 
     #[test]
