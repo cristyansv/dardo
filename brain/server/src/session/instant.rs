@@ -332,7 +332,7 @@ mod tests {
             (
                 None,
                 &["type \"llego tarde\"", "press return"][..],
-                "instant: type \"llego tarde\" on \"Message\" (ok), press return on \"Message\" (ok)",
+                "instant: type [redacted]",
             ),
             (
                 Some("app_not_ready"),
