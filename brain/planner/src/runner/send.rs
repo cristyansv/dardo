@@ -15,6 +15,10 @@ use crate::reaction::Before;
 use crate::refusal::{self, Refusal, lets_go};
 use crate::sight;
 
+/// What a client says of an element that went away or is another one by now.
+/// It did nothing.
+const GONE: &str = "stale_target";
+
 pub(super) struct Sent {
     pub(super) id: LineId,
     pub(super) ran: Ran,
@@ -74,6 +78,12 @@ impl Runner {
             sent: Cell::new(false),
         };
         let held = gate.held();
+        // Nothing ran, and it may be written again for what is there now.
+        let undone = |miss| {
+            gate.restore_held(held);
+            self.repeats.borrow_mut().forget(cmd);
+            miss
+        };
         let mut verdict = gate.finalize(cmd, (&mut step.check).await).await;
         loop {
             if verdict.action == Action::Deny {
@@ -81,11 +91,7 @@ impl Runner {
             }
             let picture = match self.last_look(cmd, frame).await {
                 Ok(picture) => picture,
-                Err(miss) => {
-                    gate.restore_held(held);
-                    self.repeats.borrow_mut().forget(cmd);
-                    return Err(miss);
-                }
+                Err(miss) => return Err(undone(miss)),
             };
             let before = Before::now(ring);
             preview.sent.set(true);
@@ -115,6 +121,7 @@ impl Runner {
                     let again = gate.assess(cmd, Some(frame), &self.context(), &landing, false).await;
                     verdict = gate.finalize(cmd, again).await;
                 }
+                Err(why) if why.starts_with(GONE) => return Err(undone(Miss::Outdated(why))),
                 Err(why) => return Err(Miss::Failed(why)),
             }
         }
@@ -133,7 +140,7 @@ impl Runner {
         if self.halt.is_set() {
             Err(Miss::Stopped)
         } else if changed {
-            Err(Miss::Outdated("stale_target".into()))
+            Err(Miss::Outdated(GONE.into()))
         } else if !matches!(cmd.verb, Verb::Release(_)) && hold.covers(frame) {
             Err(Miss::Outdated(hold.message()))
         } else if let Some(None) = copied {

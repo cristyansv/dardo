@@ -8,7 +8,8 @@ use tokio::task::LocalSet;
 use tokio::time::sleep;
 
 use super::*;
-use crate::testing::{World, element, screen, settings};
+use crate::repeats::Repeat;
+use crate::testing::{World, element, line, screen, settings};
 
 async fn on(world: &World, lines: &[&str]) -> Vec<String> {
     LocalSet::new().run_until(world.act(lines)).await
@@ -151,12 +152,40 @@ async fn a_failed_line_ends_the_turn_and_tells_what_to_do_instead() {
             .contains("Write open \"App name\"")
     );
 
-    // With the real pointer and keyboard in play, any failure stops the run.
-    let world = World::new(settings());
-    world.hands.fails.borrow_mut().push_back(Some("no_target_app"));
-    let runner = world.runner();
-    LocalSet::new().run_until(runner.act(&lines)).await.unwrap();
-    assert!(runner.halt.stopped().is_some());
+    // One that may have done something, or that nothing helps against, stops
+    // the run.
+    for why in ["target_changed: it left the front while typing", "no_target_app"] {
+        let world = World::new(settings());
+        world.hands.fails.borrow_mut().push_back(Some(why));
+        let runner = world.runner();
+        LocalSet::new().run_until(runner.act(&lines)).await.unwrap();
+        assert!(runner.halt.stopped().is_some(), "{why}");
+    }
+}
+
+/// A menu that closed, a list that moved: nothing was pressed, and the model
+/// sees what there is now.
+#[tokio::test(start_paused = true)]
+async fn an_element_that_is_gone_ends_the_turn_and_not_the_task() {
+    for mode in [Mode::Drive, Mode::Background] {
+        let world = in_mode(mode);
+        form(&world);
+        world.hands.fails.borrow_mut().push_back(Some("stale_target"));
+        let runner = world.runner();
+        // The turn before did the same.
+        let same = Command {
+            written: "press #2".into(),
+            ..line("press return")
+        };
+        runner.repeats.borrow_mut().refuse(&same);
+        runner.repeats.borrow_mut().end_turn(true);
+        let lines = ["press #2".to_owned(), "press return".into()];
+        let log = LocalSet::new().run_until(runner.act(&lines)).await.unwrap();
+        assert_eq!(log.len(), 1, "the rest was written for another screen");
+        assert_eq!(runner.halt.stopped(), None);
+        let turn = runner.repeats.borrow_mut().end_turn(false);
+        assert_eq!(turn, Repeat::No, "what did not run is no repeat");
+    }
 }
 
 #[tokio::test(start_paused = true)]

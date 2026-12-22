@@ -123,14 +123,11 @@ pub fn unplaced_press(cmd: &Command) -> Refusal {
 }
 
 /// How the model can go on after the client refused a line and posted
-/// nothing. `None`: it cannot, and the run stops. In Drive the real pointer
-/// and keyboard are in play, so every failure stops there.
+/// nothing. `None`: it cannot, and the run stops.
 pub fn way_around(error: &str, mode: Mode) -> Option<&'static str> {
-    if !matches!(mode, Mode::Background | Mode::DryRun) {
-        return None;
-    }
+    let is_behind = matches!(mode, Mode::Background | Mode::DryRun);
     Some(match error.split(':').next().unwrap_or("").trim() {
-        "no_target_app" => {
+        "no_target_app" if is_behind => {
             "no app is receiving input yet. Write open \"App name\" for the app you need, or click inside one of its \
              windows first; system-wide shortcuts such as Spotlight do not work here."
         }
@@ -144,6 +141,10 @@ pub fn way_around(error: &str, mode: Mode) -> Option<&'static str> {
         }
         "element_disabled" => "that element is disabled right now. Look at the screenshot for what must happen first.",
         "off_target_element" => "that element is not in the app you are working in. Use the elements listed this turn.",
+        "off_target_window" => {
+            "nothing was pressed: that place is outside the windows of the shared app, or another window covers it. Use \
+             an element listed this turn, or a place that you can see."
+        }
         "background_focus" => {
             "focusing that element would bring its app to the front, which Background mode never does. Click it by its \
              position, or type into it with type #N; if it really needs focus, say so with say and ask the user to \
@@ -225,7 +226,14 @@ mod tests {
                 .unwrap()
                 .contains("exact app name")
         );
-        assert_eq!(way_around("open_not_found: Foo", Mode::Drive), None);
-        assert_eq!(way_around("no acknowledgement", Mode::Background), None);
+        assert!(way_around("off_target_window: a gap", Mode::Drive).is_some());
+        for (error, mode) in [
+            ("no acknowledgement", Mode::Background),
+            ("target_changed: it left the front while typing", Mode::Drive),
+            // There it is the app the user chose, and it is gone.
+            ("no_target_app", Mode::Drive),
+        ] {
+            assert_eq!(way_around(error, mode), None, "{error}");
+        }
     }
 }
