@@ -81,7 +81,7 @@ impl Tools {
         self.desk.tell(News::Says(text.chars().take(MAX_SAID).collect()));
     }
 
-    /// Hand a job to the planner. The answer is the number of its task; how it
+    /// Hand a job over. The answer is the number of its task; how it
     /// ends comes as a note.
     pub fn delegate(&self, job: &str) -> Result<u64, String> {
         let job = self.desk.delegate(job)?;

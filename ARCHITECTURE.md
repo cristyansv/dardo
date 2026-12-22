@@ -29,10 +29,11 @@ may run, and checks what came of it.
    `type "Laura"`. What is not on the screen yet goes by its words, as in
    `click @"New note"`, and is looked for once the screen stands still. Claude
    sees the screen again only where the next step depends on it.
-4. Other models, other modes and the long jobs of Live are for `planner`. Before
-   each step it shows the model the newest picture and a list of what can be
-   pressed in it. When the model says `done`, another question with a new picture
-   finds out whether it worked.
+4. A long job that Live hands over goes the same way, beside the conversation.
+   Other models and other modes are for `planner`. Before each step it shows the
+   model the newest picture and a list of what can be pressed in it. When the
+   model says `done`, another question with a new picture finds out whether it
+   worked.
 5. `gate` lets a line pass, announces it, asks the user or refuses it. Nothing
    runs around it. What the user asked for in their own words passes. What else
    sends, deletes or closes is announced, and runs unless they stop it.

@@ -23,9 +23,6 @@ use crate::request::needs_screen;
 use crate::targets::Targets;
 use crate::tools::Tools;
 
-/// Replies to one thing that the user said.
-const STEPS: usize = 8;
-
 /// An order that does no harm runs when the user is still silent so long after
 /// its words were understood. That is less than it takes to be sure that they
 /// have finished.
@@ -72,7 +69,8 @@ impl Live {
             },
             notes,
             user: User::new(desk.clone()),
-            mind: Mind::new(parts.model, tools, eyes, STEPS),
+            // As many replies as it takes: the user hears and sees what goes on.
+            mind: Mind::new(parts.model, tools, eyes, usize::MAX),
             desk,
         };
         Ok(Live {

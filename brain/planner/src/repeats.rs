@@ -57,6 +57,11 @@ impl RepeatGuard {
         self.turn.pop_if(|line| *line == cmd.written);
     }
 
+    /// What this turn did, line by line.
+    pub fn did(&self) -> Option<String> {
+        (!self.turn.is_empty()).then(|| self.turn.join("\n"))
+    }
+
     pub fn end_turn(&mut self, screen_changed: bool) -> Repeat {
         if self.turn.is_empty() {
             return Repeat::No; // say or wait neither repeats nor resets

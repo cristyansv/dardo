@@ -115,7 +115,6 @@ impl Session {
                     mode,
                     model: allowed(egress::Job::Planner, provider)?,
                     decider: allowed(egress::Job::Decider, decider)?,
-                    ..How::default()
                 };
                 let wanted = Wanted {
                     how,

@@ -8,6 +8,7 @@ use tokio::task::LocalSet;
 use tokio::time::sleep;
 
 use super::*;
+use crate::circles::AGAIN;
 use crate::settings::Settings;
 use crate::testing::{World, frame_at, screen, settings};
 
@@ -280,6 +281,22 @@ async fn going_round_in_circles_ends_the_run() {
     assert_eq!(run.outcome, Outcome::Stuck(vec!["click 10 10".into()]));
     assert_eq!((run.ran().len(), run.model.turns()), (2, 3));
     assert!(run.prompt(3).contains("exactly the same actions"));
+}
+
+/// It opens a menu, closes it, and opens it again. The limits of the turns and
+/// of the time are for whoever wants them.
+#[tokio::test(start_paused = true)]
+async fn a_longer_circle_ends_the_run_too() {
+    let world = World::new(Settings {
+        max_turns: u32::MAX,
+        max_time: Duration::MAX,
+        ..settings()
+    });
+    world.hands.reacts.set(false);
+    world.decider.probability.set(0.3);
+    let run = run(world, ["click 10 10\n", "press escape\n"].into_iter().cycle().take(20)).await;
+    assert_eq!((run.outcome.as_str(), run.model.turns()), ("stuck", 5));
+    assert!(run.prompt(4).contains(AGAIN) && run.prompt(4).ends_with("Turn 4. Reply with command lines only."));
 }
 
 #[tokio::test(start_paused = true)]

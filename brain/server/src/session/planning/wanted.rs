@@ -29,8 +29,6 @@ pub struct How {
     pub mode: Option<Mode>,
     pub model: Option<String>,
     pub decider: Option<String>,
-    /// The planner takes it, turn by turn, whoever could do it at once.
-    pub is_long: bool,
 }
 
 impl Wanted {

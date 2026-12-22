@@ -10,7 +10,6 @@ use std::panic::AssertUnwindSafe;
 use std::rc::{Rc, Weak};
 
 use dardo_gate::{AskedFor, is_an_answer};
-use dardo_kernel::clock::seconds;
 use dardo_kernel::job::unless;
 use dardo_kernel::model::Space;
 use dardo_kernel::{Conversation, Decider, egress};
@@ -331,7 +330,7 @@ impl Planning {
 
     /// Ends when a task that began now takes too long.
     fn too_late(&self) -> impl Future<Output = ()> + use<> {
-        sleep(seconds(self.place.config.max_seconds))
+        sleep(self.place.config.most_time())
     }
 
     fn briefing(&self, task: u64) -> Briefing {
@@ -382,7 +381,7 @@ mod tests {
     use dardo_kernel::decider::NOTHING_TO_SEE;
     use dardo_kernel::model::Cause;
     use dardo_kernel::testing::{Reply, ScriptedModel};
-    use dardo_kernel::{Delta, Model, ModelError, Turn as Asked};
+    use dardo_kernel::{Config, Delta, Model, ModelError, Turn as Asked};
     use dardo_protocol::Origin;
     use dardo_text::text::len;
     use futures_util::future::join;
@@ -527,7 +526,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
-    async fn a_model_that_never_answers_runs_out_of_time() {
+    async fn a_task_can_have_a_time_limit() {
         for (provider, platform, hint) in [
             ("claude-code:m", "macos", ""),
             (
@@ -541,7 +540,11 @@ mod tests {
                 before_first: Duration::from_secs(9999),
                 ..Reply::from("done\n")
             };
-            let world = World::new(json!({"platform": platform}), ScriptedModel::new([reply]));
+            let config = Config {
+                max_seconds: 120.0,
+                ..Config::default()
+            };
+            let world = World::with(json!({"platform": platform}), ScriptedModel::new([reply]), config);
             let planning = &world.session.planning;
             let how = How {
                 model: Some(provider.into()),

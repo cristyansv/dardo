@@ -24,6 +24,7 @@ pub struct Settings {
     pub draw_visible: bool,
     pub frames_per_turn: usize,
     pub max_tokens: u32,
+    /// The largest number, and the longest time: as many and as long as it takes.
     pub max_turns: u32,
     pub max_time: Duration,
     /// How long the screen may take to react to an action.

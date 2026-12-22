@@ -31,7 +31,7 @@ impl Planning {
     /// `None`: the planner has to do it. Only Drive has all of the screen to
     /// act on.
     pub(super) fn for_an_errand(&self, mode: Mode, how: &How) -> Option<Box<dyn Conversation>> {
-        if mode != Mode::Drive || how.is_long || how.decider.is_some() {
+        if mode != Mode::Drive || how.decider.is_some() {
             return None;
         }
         let place = &self.place;
@@ -67,7 +67,7 @@ impl Planning {
         let errand = Errand {
             model,
             finder: desk.finder(None),
-            steps: place.config.turns_for(true) as usize,
+            steps: place.config.most_turns() as usize,
         };
         let work = errand.run(about.into_iter().chain(hints).collect(), &title);
         let outcome = match unless(cut(&turn, self.too_late()), work).await {
@@ -78,6 +78,7 @@ impl Planning {
             },
             Ok(Answer::Asked(question)) => Outcome::Asked { question },
             Ok(Answer::Unfinished(steps)) => Outcome::OutOfTurns(steps as u32),
+            Ok(Answer::Stuck) => Outcome::Stuck(vec![]),
             Ok(Answer::Failed(error)) => Outcome::call_failed(&spec, &error, ""),
         };
         self.remember(task, &title, &outcome, "");
@@ -279,24 +280,9 @@ mod tests {
 
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn the_planner_keeps_what_is_not_for_an_errand() {
-        let long = How {
-            is_long: true,
-            ..How::default()
-        };
-        for (mode, how) in [
-            ("drive", long),
-            ("background", How::default()),
-            ("guide", How::default()),
-        ] {
+        for mode in ["background", "guide"] {
             let (world, model) = world(mode, ["DONE"]);
-            ask(
-                &world,
-                Wanted {
-                    how,
-                    ..typed("tidy up")
-                },
-            )
-            .await;
+            ask(&world, typed("tidy up")).await;
             assert_eq!(model.turns(), 0, "{mode}");
             assert_eq!(world.services.asked.borrow()[0], "claude-code:m");
         }

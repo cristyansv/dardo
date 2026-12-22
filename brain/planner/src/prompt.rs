@@ -176,10 +176,11 @@ impl Context<'_> {
                     .into(),
             );
         }
-        out.push(format!(
-            "Turn {} of {}. Reply with command lines only.",
-            self.turn, self.settings.max_turns
-        ));
+        let of = match self.settings.max_turns {
+            u32::MAX => String::new(),
+            most => format!(" of {most}"),
+        };
+        out.push(format!("Turn {}{of}. Reply with command lines only.", self.turn));
         out.join("\n")
     }
 }

@@ -10,6 +10,7 @@ use std::rc::Rc;
 use dardo_kernel::{Conversation, Frame, ModelError, StreamTiming};
 use dardo_lines::drawing::MAX_ANSWER;
 use dardo_lines::quote;
+use dardo_planner::{AGAIN, Circles, Round};
 use dardo_text::text::{is_printable_char, prefix, squash};
 use futures_util::StreamExt;
 use futures_util::future::try_join;
@@ -38,6 +39,8 @@ pub const HELD_BACK: &str = "[Dardo note] Your last command was waiting for thei
                              go on. If they change the request, follow them. If it was not for you, carry on.";
 /// What it is told when it wrote to the user as if a command had gone well.
 const NOT_SHOWN: &str = "[Dardo note] What you wrote to the user after that was not shown to them.";
+/// What the user is told.
+const STUCK: &str = "I did the same three times and got nowhere, so I stopped.";
 /// A longer answer, or one of several lines, goes on a card. The bubble shows
 /// four short lines for a few seconds.
 const LONG: usize = 90;
@@ -68,6 +71,8 @@ pub enum Answer {
     Asked(String),
     /// After so many replies, which are all that it may write.
     Unfinished(usize),
+    /// It did the same for the third time, and got nowhere.
+    Stuck,
     Failed(ModelError),
 }
 
@@ -77,6 +82,7 @@ impl Answer {
         match self {
             Answer::Given(_) | Answer::Asked(_) => None,
             Answer::Unfinished(steps) => Some(format!("Stopped after {steps} steps.")),
+            Answer::Stuck => Some(STUCK.into()),
             Answer::Failed(problem) => Some(prefix(&squash(&problem.to_string()), MAX_PROBLEM).to_owned()),
         }
     }
@@ -87,6 +93,8 @@ struct Reply {
     written: String,
     /// Each command, and what came of it, if anything did yet.
     commands: Vec<(String, Option<Outcome>)>,
+    /// One of them acts.
+    acts: bool,
     /// For the user, each with how many commands stand before it.
     words: Vec<(usize, String)>,
     /// Nothing is for the user: what was said was not for the model.
@@ -173,6 +181,7 @@ impl Mind {
 
     async fn steps(&mut self, mut look: bool, sure: &SetOnce<()>) -> Result<Answer, ModelError> {
         let (mut acted, mut recheck) = (None, true);
+        let mut circles = Circles::default();
         for _ in 0..self.most_steps {
             let frame = match acted.take() {
                 Some(act) => self.eyes.look_after(act).await,
@@ -213,6 +222,13 @@ impl Mind {
             if !words.is_empty() {
                 self.tools.say(&words);
             }
+            if let Some(did) = reply.did() {
+                match circles.turn(did, frame).await {
+                    Round::New => {}
+                    Round::Again => self.history.tell(format!("[Dardo note] {AGAIN}")),
+                    Round::Stuck => return Ok(Answer::Stuck),
+                }
+            }
             (look, recheck) = (true, true);
         }
         Ok(Answer::Unfinished(self.most_steps))
@@ -247,7 +263,7 @@ impl Mind {
         }
     }
 
-    /// Everything was stopped: how a job of the planner ends is no news, and
+    /// Everything was stopped: how a job ends is no news, and
     /// no question waits for an answer.
     pub fn let_go(&mut self) {
         self.tools.let_go();
@@ -336,6 +352,12 @@ impl Reply {
         self.commands.iter().take_while(went_well).count()
     }
 
+    /// All of its commands, when it does something with them.
+    fn did(&self) -> Option<String> {
+        let lines = self.commands.iter().map(|(line, _)| line.as_str());
+        self.acts.then(|| lines.collect::<Vec<_>>().join("\n"))
+    }
+
     /// Nothing is left to do for the request.
     fn finishes(&self) -> bool {
         self.commands.is_empty() || self.done.is_some() && self.went_well() == self.commands.len()
@@ -382,6 +404,7 @@ async fn read(
             match line {
                 Line::Do(line, command) => {
                     reply.commands.push((line, None));
+                    reply.acts |= command.as_ref().is_ok_and(Command::acts);
                     let points = command.as_ref().is_ok_and(|command| !command.points().is_empty());
                     let blind = points && limits.shown.is_none();
                     let command = match command {
@@ -716,11 +739,26 @@ mod tests {
         assert_eq!(*world.desk.news.borrow(), [says(long.trim())]);
     }
 
+    /// It opens a menu, closes it, and opens it again.
+    #[tokio::test(start_paused = true)]
+    async fn stops_when_it_goes_round_in_circles() {
+        let world = World::new();
+        let model = ScriptedModel::new(["click 1 1", "press escape"].into_iter().cycle().take(20));
+        let mut mind = mind(&world, &model);
+        mind.most_steps = usize::MAX;
+        mind.history.tell("find it");
+        let ended = mind.answer(true, &SetOnce::new_with(Some(()))).await;
+        assert_eq!(ended.problem().as_deref(), Some(STUCK));
+        assert_eq!(world.desk.lines.borrow().len(), 5);
+        let warned = |n: usize| model.prompt(n).contains(AGAIN);
+        assert_eq!([1, 2, 3, 4].map(warned), [false, false, true, true]);
+    }
+
     #[tokio::test(start_paused = true)]
     async fn stops_after_many_replies_and_many_commands() {
         let world = World::new();
-        let again = "press tab\n".repeat(MAX_COMMANDS + 1);
-        let model = ScriptedModel::new([again.as_str(); 20]);
+        let replies: Vec<String> = (1..20).map(|more| "press tab\n".repeat(MAX_COMMANDS + more)).collect();
+        let model = ScriptedModel::new(replies.iter().map(String::as_str));
         let ended = answer(&world, &model, "go on", false).await;
         assert_eq!(ended.problem().unwrap(), "Stopped after 3 steps.");
         assert_eq!(model.turns(), STEPS);
