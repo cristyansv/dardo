@@ -23,7 +23,7 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "ax.at", "ax.focus", "countdown", "draw", "draw.visible"],
+  "x-capabilities": ["ax.query", "ax.elements", "ax.at", "ax.focus", "countdown", "draw", "draw.visible", "tokens"],
   "x-draw": {
     "description": "Drawing on the user's screen: shapes, ink and the written answer card, sent as ordinary computer.commands lines that never post input, in every mode, Guide included. The brain sends the lines below only to clients whose session.create capabilities include draw; without it only point and the four simple lines (circle X Y R, arrow X1 Y1 X2 Y2, highlight X Y W H, clear) go out. draw.visible: the client lets its drawing layer into the frames it sends, so the model sees its own marks. Coordinates are frame pixels; #N is an element of the named table (WireCommand.element) and the drawing follows that element. The Mac app implements all of it. The programs for Windows and Linux do not draw: they do not announce draw, and only acknowledge point and the four simple lines.",
     "lines": [
@@ -70,7 +70,7 @@
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "clock.report", "error",
-          "live.state", "live.transcript", "live.activity", "ax.query"
+          "live.state", "live.transcript", "live.activity", "ax.query", "tokens.today"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
         "session": {"type": ["string", "null"], "maxLength": 128},
@@ -107,7 +107,8 @@
         {"if": {"properties": {"type": {"const": "live.state"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveState"}}}},
         {"if": {"properties": {"type": {"const": "live.transcript"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveTranscript"}}}},
         {"if": {"properties": {"type": {"const": "live.activity"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveActivity"}}}},
-        {"if": {"properties": {"type": {"const": "ax.query"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/AXQuery"}}}}
+        {"if": {"properties": {"type": {"const": "ax.query"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/AXQuery"}}}},
+        {"if": {"properties": {"type": {"const": "tokens.today"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Tokens"}}}}
       ]
     },
     "BrainEnvelope": {
@@ -484,6 +485,17 @@
         "focus": {"type": "boolean", "description": "Only for clients that announce ax.focus, and true: answer just the element that has the keys now, with its app, or none. Never what is written in it."}
       },
       "examples": [{"query_id": "ax_1"}, {"query_id": "ax_2", "at": {"x": 640, "y": 360, "frame_seq": 17}}, {"query_id": "ax_3", "focus": true}]
+    },
+    "Tokens": {
+      "x-events": ["tokens.today"], "x-direction": "brain-to-client",
+      "description": "Only sent to clients whose session.create capabilities include tokens: at the start of the session, and then each time it changes. What the models have read and written since midnight, on the clock of the brain's computer, in all sessions. cached is the part of input that a model had kept of earlier requests, as far as it says so.",
+      "type": "object", "required": ["input", "cached", "output"], "additionalProperties": false,
+      "properties": {
+        "input": {"type": "integer", "minimum": 0},
+        "cached": {"type": "integer", "minimum": 0},
+        "output": {"type": "integer", "minimum": 0}
+      },
+      "examples": [{"input": 1234000, "cached": 1100000, "output": 34000}]
     }
   }
 }

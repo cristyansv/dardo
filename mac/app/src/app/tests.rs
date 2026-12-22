@@ -9,7 +9,7 @@ mod welcome;
 use std::collections::HashMap;
 use std::fs;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use freefall_data::Notes;
 use freefall_eyes::{Hold, Seen, Shot, Sight};
@@ -1205,6 +1205,18 @@ async fn what_is_said_in_live_is_shown_and_not_read_aloud() {
     assert_eq!(world.scene().bubble.as_deref(), Some("Done."));
     world.say("say", json!({"text": "It is Tuesday."})).await;
     assert!(world.sound.read.borrow().is_empty(), "the model has a voice of its own");
+}
+
+#[tokio::test(flavor = "local")]
+async fn they_can_see_what_today_has_used() {
+    let world = World::ready().await;
+    assert_eq!(world.view().tokens, None, "an older brain never says it");
+    let used = json!({"input": 5000, "cached": 4000, "output": 60});
+    world.say("tokens.today", used).await;
+    let (used, at) = world.view().tokens.unwrap();
+    assert_eq!((used.input, used.cached, used.output), (5000, 4000, 60));
+    let age = SystemTime::now().duration_since(UNIX_EPOCH + Duration::from_secs_f64(at));
+    assert!(age.unwrap() < Duration::from_secs(60));
 }
 
 /// What Live waits for, and how it comes.

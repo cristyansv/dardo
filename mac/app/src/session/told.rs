@@ -5,7 +5,7 @@ use std::time::Duration;
 use freefall_eyes::Hold;
 use freefall_hands::Refusal;
 use freefall_lines::Command;
-use freefall_protocol::brain::{ClockReport, InkShape, LiveActivity, LiveState, LiveTranscript};
+use freefall_protocol::brain::{ClockReport, InkShape, LiveActivity, LiveState, LiveTranscript, Tokens};
 use freefall_protocol::{ErrorEvent, Label, TaskUpdated};
 use freefall_system::{Facts, Handle, Mapping, Point, Rect};
 use tokio::sync::oneshot;
@@ -48,6 +48,8 @@ pub enum Told {
     Talks(LiveActivity),
     /// Of the model, at 24 kHz.
     Voice(Vec<i16>),
+    /// What the models have read and written today.
+    Tokens(Tokens),
     /// The brain is gone.
     Ended,
 }

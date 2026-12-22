@@ -230,6 +230,7 @@ fn brain_payloads_round_trip_with_every_field() {
     check::<LiveTranscript>(&s, "LiveTranscript");
     check::<LiveActivity>(&s, "LiveActivity");
     check::<AxQuery>(&s, "AXQuery");
+    check::<Tokens>(&s, "Tokens");
 }
 
 #[test]

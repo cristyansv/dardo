@@ -49,6 +49,8 @@ pub mod ev {
     pub const LIVE_TRANSCRIPT: &str = "live.transcript";
     pub const LIVE_ACTIVITY: &str = "live.activity";
     pub const AX_QUERY: &str = "ax.query";
+    /// Only to an app with the `tokens` capability.
+    pub const TOKENS_TODAY: &str = "tokens.today";
 }
 
 pub const CLIENT_TO_BRAIN: [&str; 18] = [
@@ -71,7 +73,7 @@ pub const CLIENT_TO_BRAIN: [&str; 18] = [
     ev::ANSWER_INSERT,
     ev::DRAW_EVENT,
 ];
-pub const BRAIN_TO_CLIENT: [&str; 15] = [
+pub const BRAIN_TO_CLIENT: [&str; 16] = [
     ev::SESSION_CREATED,
     ev::LABEL_UPDATED,
     ev::COMMANDS,
@@ -87,6 +89,7 @@ pub const BRAIN_TO_CLIENT: [&str; 15] = [
     ev::LIVE_TRANSCRIPT,
     ev::LIVE_ACTIVITY,
     ev::AX_QUERY,
+    ev::TOKENS_TODAY,
 ];
 
 /// What the apps of this repository can do: answer what accessibility lists,
@@ -350,6 +353,7 @@ pub enum BrainEvent {
     LiveState(brain::LiveState),
     LiveTranscript(brain::LiveTranscript),
     LiveActivity(brain::LiveActivity),
+    TokensToday(brain::Tokens),
 }
 
 impl BrainEvent {
@@ -374,6 +378,7 @@ impl BrainEvent {
             ev::LIVE_STATE => BrainEvent::LiveState(data(&env)?),
             ev::LIVE_TRANSCRIPT => BrainEvent::LiveTranscript(data(&env)?),
             ev::LIVE_ACTIVITY => BrainEvent::LiveActivity(data(&env)?),
+            ev::TOKENS_TODAY => BrainEvent::TokensToday(data(&env)?),
             other => return Err(format!("unknown event {other}")),
         })
     }

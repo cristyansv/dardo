@@ -59,7 +59,7 @@ impl Plan {
         let mut modes = vec![Mode::DryRun];
         modes.extend(Some(self.mode).filter(|mode| *mode != Mode::DryRun));
         let mut can = CAPABILITIES.to_vec();
-        can.extend(["ax.at", "ax.focus", "countdown"]);
+        can.extend(["ax.at", "ax.focus", "countdown", "tokens"]);
         can.extend(self.drawing.then_some("draw"));
         can.extend(self.drawings_seen.then_some("draw.visible"));
         SessionCreate {
@@ -106,6 +106,7 @@ mod tests {
             (greeting.target_app, greeting.capture),
             (Some("Notes".into()), Some(Capture::App))
         );
+        assert!(greeting.capabilities.unwrap().contains(&"tokens".to_owned()));
     }
 
     #[test]

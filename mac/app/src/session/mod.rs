@@ -351,6 +351,7 @@ impl Session {
                 self.follow_talk(&activity);
                 Told::Talks(activity)
             }
+            BrainEvent::TokensToday(tokens) => Told::Tokens(tokens),
         });
     }
 
