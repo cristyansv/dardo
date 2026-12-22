@@ -1,11 +1,13 @@
 //! Newer versions without GitHub: a test says what there is.
 
 use std::cell::{Cell, RefCell};
+use std::time::Duration;
 
-use futures_util::future::{LocalBoxFuture, ready};
+use futures_util::future::LocalBoxFuture;
 use futures_util::stream::{LocalBoxStream, unfold};
 use futures_util::{FutureExt, StreamExt};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::time::sleep;
 
 use crate::release::{REPOSITORY, Release};
 use crate::version::Version;
@@ -61,6 +63,8 @@ impl Updates for FakeUpdates {
 
     fn install(&self) -> LocalBoxFuture<'static, bool> {
         self.installs.set(self.installs.get() + 1);
-        ready(self.is_here.get()).boxed_local()
+        let is_here = self.is_here.get();
+        // Whoever tries again and again moves the clock.
+        sleep(Duration::from_millis(1)).map(move |()| is_here).boxed_local()
     }
 }
