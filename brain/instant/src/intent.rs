@@ -128,6 +128,7 @@ pub fn did_not_run(title: &str, why: &str) -> String {
         "off_target_app" => "this session only acts in its target app",
         "stale_target" => "the screen changed; try again",
         "still_there" => "the text is still in its field",
+        "no_echo" => "the terminal does not show the text",
         "mode_unavailable" => "that mode is not available",
         "guide_mode" => "Guide mode never acts; switch to Background or Drive to run it",
         _ => why,

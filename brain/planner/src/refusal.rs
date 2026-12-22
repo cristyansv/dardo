@@ -144,8 +144,8 @@ pub fn unasked(line: &str, why: &str) -> Refusal {
     }
 }
 
-/// How the model can go on after the client refused a line and posted
-/// nothing. `None`: it cannot, and the run stops.
+/// How the model can go on after the client refused a line and did not do it.
+/// `None`: it cannot, and the run stops.
 pub fn way_around(error: &str, mode: Mode) -> Option<&'static str> {
     let is_behind = matches!(mode, Mode::Background | Mode::DryRun);
     Some(match error.split(':').next().unwrap_or("").trim() {
@@ -172,6 +172,7 @@ pub fn way_around(error: &str, mode: Mode) -> Option<&'static str> {
              position, or type into it with type #N; if it really needs focus, say so with say and ask the user to \
              switch to Drive mode."
         }
+        "no_echo" => "the text did go out, maybe to something else: look before you type it once more.",
         _ => return None,
     })
 }
@@ -242,13 +243,15 @@ mod tests {
     }
 
     #[test]
-    fn only_a_refusal_that_posted_nothing_has_a_way_around() {
+    fn only_a_refusal_that_did_nothing_has_a_way_around() {
         assert!(
             way_around("open_not_found: Foo", Mode::Background)
                 .unwrap()
                 .contains("exact app name")
         );
-        assert!(way_around("off_target_window: a gap", Mode::Drive).is_some());
+        for error in ["off_target_window: a gap", "no_echo: Return was not pressed"] {
+            assert!(way_around(error, Mode::Drive).is_some(), "{error}");
+        }
         for (error, mode) in [
             ("no acknowledgement", Mode::Background),
             ("target_changed: it left the front while typing", Mode::Drive),

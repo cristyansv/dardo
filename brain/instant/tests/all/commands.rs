@@ -457,6 +457,7 @@ fn says_why_nothing_happened() {
         ("open_not_found", "no app or folder by that name"),
         ("off_target_app: Notes", "this session only acts in its target app"),
         ("stale_target", "the screen changed; try again"),
+        ("no_echo: Return was not pressed", "the terminal does not show the text"),
         (
             "guide_mode: Guide never acts",
             "Guide mode never acts; switch to Background or Drive to run it",
