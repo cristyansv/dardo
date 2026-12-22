@@ -224,7 +224,7 @@ fn button(name: &str) -> Arc<Element> {
 /// It asked twice for each mail: before a word was written, and to send it.
 #[tokio::test]
 async fn a_button_that_answers_asks_once_something_is_written() {
-    let body = Arc::new(element("AXTextArea", "Message body"));
+    let body = Arc::new(element("AXTextArea", "Your answer"));
     let send = button("Send");
     for name in [
         "Reply",
@@ -262,6 +262,7 @@ async fn a_button_that_answers_asks_once_something_is_written() {
 #[tokio::test]
 async fn an_answer_waits_until_the_user_lets_it_go() {
     let (reply, delete) = (button("Reply"), button("Delete"));
+    // Return sends nothing there, the button may.
     let body = Arc::new(element("AXTextArea", "Message body"));
     let press = ("click 5 5", Some(&reply));
     let desk = desk();
@@ -889,12 +890,30 @@ async fn what_the_user_asked_for_runs_without_a_question() {
 
 #[tokio::test]
 async fn what_pays_asks_whatever_they_said() {
-    let pay = button("Pay now");
+    let (pay, send_money) = (button("Pay now"), button("Enviar dinero"));
+    let (send, confirm) = (button("Enviar"), button("Confirmar"));
+    let amount = Arc::new(element("AXTextField", "Importe"));
+    let gives = "envíale veinte euros a Marta";
     for (words, text, target) in [
         ("paga la factura", "click 5 5", Some(&pay)),
         ("paga la factura y pulsa enter", "press return", Some(&pay)),
         ("cómpralo", "click 5 5", None),
         ("sí", "click 5 5", Some(&pay)),
+        ("envíaselo", "click 5 5", Some(&send_money)),
+        // What goes out may be the money, whatever the button says.
+        (gives, "click 5 5", Some(&send_money)),
+        (gives, "click 5 5", Some(&send)),
+        (gives, "click 5 5", Some(&confirm)),
+        (gives, "press return", Some(&confirm)),
+        (gives, "press return", Some(&amount)),
+        (gives, "press return", None),
+        (gives, "click 5 5", None),
+        ("envíale veinte euros a Marta\nsí", "click 5 5", Some(&send)),
+        (
+            "envíale veinte euros a Marta y pulsa enter",
+            "press return",
+            Some(&amount),
+        ),
     ] {
         assert_eq!(
             questions_after(words, &desk(), &[(text, target)]).await,
@@ -913,6 +932,22 @@ async fn what_pays_asks_whatever_they_said() {
         let assessed = gate.assess(&line(text), None, words, &landing, true).await;
         assert_eq!(gate.finalize(&line(text), assessed).await.action, Action::Allow);
         assert_eq!(desk.asked().len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn money_that_is_only_spoken_of_asks_nothing() {
+    let (send, confirm) = (button("Enviar"), button("Confirmar"));
+    let marta = Arc::new(element("AXRow", "Marta Gómez"));
+    for (words, target) in [
+        ("mándale a Ana la factura de veinte euros", &send),
+        ("envíaselo a Marta", &send),
+        ("abre el informe", &confirm),
+        // On the way to it.
+        ("envíale veinte euros a Marta", &marta),
+    ] {
+        let lines = [("click 5 5", Some(target))];
+        assert_eq!(questions_after(words, &desk(), &lines).await, [false], "{words}");
     }
 }
 

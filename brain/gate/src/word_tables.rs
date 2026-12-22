@@ -155,6 +155,48 @@ pub(crate) const RISKY: &[Risky] = &[
     },
 ];
 
+/// Money moves by these, too, and not only with an amount. Whole words.
+pub(crate) const MOVES_MONEY: &[&str] = &[
+    // English, Spanish
+    "donat(?:e|es|ing)|withdraw(?:s|ing)?|deposit(?:s|ing)?|invest(?:s|ing)?|top[ -]?up|sell(?:s|ing)?|bid(?:s|ding)?",
+    "donar|dona|depositar|invertir|vender|pujar|recargar saldo",
+    // French, German, Portuguese, Russian
+    "faire un don|vendre|spenden|einzahlen|auszahlen|verkaufen|doar|пожертвовать|продать",
+];
+
+/// What goes out when a button with an amount or one of these on it sends or
+/// agrees. Whole words.
+pub(crate) const MONEY: &[&str] = &[
+    // English, Spanish
+    "money|cash|funds|bitcoins?|crypto|usdt|usdc|paypal|venmo|zelle",
+    "dinero|efectivo|fondos|bizums?|transferencias?",
+    // French, German, Portuguese, Russian
+    "argent|virements?|geld|überweisung|überweisungen|dinheiro|transferências?|pix|деньги|средства|перевод",
+];
+
+/// The same, anywhere in the text: Arabic, Hindi, Chinese, Japanese, Korean.
+pub(crate) const MONEY_ANYWHERE: &[&str] = &["نقود|أموال|اموال|पैसे|पैसा|रुपये|钱|錢|红包|お金|돈을"];
+
+/// They follow an amount. Whole words.
+pub(crate) const CURRENCIES: &str = "euros?|eur|dollars?|usd|bucks|pounds?|gbp|quid|cents?|francs?|chf|btc|eth|\
+     d[oó]lar(?:es)?|libras|pesos?|c[eé]ntimos?|centavos?|reais|pavos|рублей|рубля|руб";
+
+/// They stand before or after one. The inside of a class.
+pub(crate) const CURRENCY_SIGNS: &str = "€$£¥₹₽₩₺₿元円원";
+
+/// The name of a button that agrees to what is on the page starts like this.
+/// Where that is about money, it pays: "Confirm". Whole words.
+pub(crate) const AGREES: &[&str] = &[
+    // English, Spanish
+    "confirm(?:s|ing)?|accept|agree|approve|authori[sz]e|sign|finish|done|ok|okay|yes",
+    "confirmar?|confirmo|aceptar?|acepto|aprobar|autorizar|firmar|finalizar|realizar|terminar|hecho|hacer|sí",
+    // French, German, Portuguese, Russian
+    "confirmer|valider|accepter|signer|autoriser|oui|bestätigen|akzeptieren|freigeben|ja|aprovar|assinar|concluir|sim",
+    "подтвердить|принять|подписать|да",
+    // Arabic, Hindi, Chinese, Japanese, Korean
+    "تأكيد|تاكيد|موافق|पुष्टि करें|确认|確認|確定|同意|確定する|확인|동의",
+];
+
 /// A button with one of these words opens the place to write an answer in, and
 /// in some apps it sends what is written there. Never one that also pays, such
 /// as "transférer". Whole words.
@@ -362,8 +404,9 @@ pub(crate) const REQUESTS: &[(Effect, &[&str])] = &[
     (
         Effect::Pays,
         &[
-            "pay(?:ing)?|buy(?:ing)?|purchase|order|transfer|check ?out",
-            "pag(?:a|ar|ues?){it}|compr(?:a|ar|es?){it}|transf(?:iere|erir|ieras?){it}",
+            "pay(?:ing)?|buy(?:ing)?|purchase|{first}order|transfer|check ?out|donate|invest|withdraw|top up|{first}sell",
+            "pag(?:a|ar|ues?){it}|compr(?:a|ar|es?){it}|transf(?:iere|erir|ieras?){it}|{first}vend(?:e|er|as?){it}",
+            "don(?:a|ar|es){it}|inv(?:ierte|ertir|iertas?){it}|recarg(?:a|ar|ues?){it} (?:el )?saldo",
         ],
     ),
     (
@@ -386,6 +429,18 @@ pub(crate) const REQUESTS: &[(Effect, &[&str])] = &[
         &["clos(?:e|ing)|quit(?:ting)?|exit|cierr(?:a|as|e|es){it}|cerr(?:ar|ad){it}|sal(?:ir|gas?)? del?"],
     ),
 ];
+
+/// It is money that goes out when money comes next: "send Marta 20 euros".
+pub(crate) const GIVES: &[&str] = &[
+    "send(?:ing)?|giv(?:e|ing)|wire|lend|tip",
+    "(?:re)?envi(?:a|as|e|es|ar|ad|amos){it}|mand(?:a|as|e|es|ar|ad|amos){it}|haz{it}|hacer{it}|prest(?:a|ar|es?){it}",
+    "pas(?:a|ar|es?){to_them}|d(?:a|ar|es?){to_them}|devuelv(?:e|es|as?){it}|devolver{it}|ingres(?:a|ar|es?){it}",
+];
+
+/// Unless one of these stands between the two: "send her the bill of 20 euros".
+pub(crate) const NOT_MONEY: &str = "that|saying|about|que|diciendo|sobre|clic|click|e-?mail|mail|text|message|link|file|invoice|bill|\
+     receipt|quote|offer|report|price|photo|correo|mensaje|texto|enlace|archivo|factura|recibo|ticket|presupuesto|\
+     oferta|informe|precio|captura|foto";
 
 /// They want the Return key, or what is written in a terminal to run.
 pub(crate) const RETURN: &[&str] = &[

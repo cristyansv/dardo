@@ -31,6 +31,21 @@ static BACKS_OUT: LazyLock<Regex> = LazyLock::new(|| {
     compile(&format!(r"\A(?:{exact}|(?:{start})(?:[^\w].*)?)\Z"), IGNORE_CASE)
 });
 
+static MOVES_MONEY: LazyLock<Regex> = LazyLock::new(|| {
+    let words = tables::MOVES_MONEY.join("|");
+    compile(&format!("{BEFORE}(?:{words}){AFTER}"), IGNORE_CASE)
+});
+static MONEY: LazyLock<Regex> = LazyLock::new(|| {
+    let (signs, currencies) = (tables::CURRENCY_SIGNS, tables::CURRENCIES);
+    let amount = format!(r"[{signs}]\s?\d|\d\s?(?:[{signs}]|(?:{currencies}){AFTER})");
+    let anywhere: Vec<&str> = tables::MONEY_ANYWHERE.iter().copied().chain([&*amount]).collect();
+    any_of(tables::MONEY, &anywhere, IGNORE_CASE)
+});
+static AGREES: LazyLock<Regex> = LazyLock::new(|| {
+    let words = tables::AGREES.join("|");
+    compile(&format!(r"\A(?:{words}){AFTER}"), IGNORE_CASE)
+});
+
 static ANSWERS: LazyLock<Regex> = LazyLock::new(|| any_of(tables::ANSWERS, tables::ANSWERS_ANYWHERE, IGNORE_CASE));
 static PASSWORDS: LazyLock<Regex> = LazyLock::new(|| compile(tables::PASSWORDS, IGNORE_CASE));
 static SENDS: LazyLock<Regex> = LazyLock::new(|| any_of(tables::SENDS, tables::SENDS_ANYWHERE, IGNORE_CASE));
@@ -51,7 +66,18 @@ pub(crate) fn effects(text: &str) -> Effects {
     let bare = without_marks(&without_paid(&text));
     let does = |words: &Regex| in_any_reading(&text, &bare, |t| words.is_match(t));
     let found = RISKY.iter().filter(|(_, words)| does(words));
-    found.map(|(effect, _)| *effect).collect()
+    let mut found: Effects = found.map(|(effect, _)| *effect).collect();
+    let goes_out = || found.contains(&Effect::Sends) || does(&AGREES);
+    if does(&MOVES_MONEY) || (does(&MONEY) && goes_out()) {
+        found.insert(Effect::Pays);
+    }
+    found
+}
+
+/// The name of a button that agrees to what is on the page: Confirm, OK.
+pub(crate) fn agrees(name: &str) -> bool {
+    let text = normalize(name).replace('_', " ");
+    in_any_reading(&text, &without_marks(&text), |t| AGREES.is_match(t.trim_start()))
 }
 
 pub(crate) fn risky(text: &str) -> bool {
@@ -218,6 +244,73 @@ mod tests {
             ("Open", vec![]),
         ] {
             assert_eq!(effects(name).into_iter().collect::<Vec<_>>(), does, "{name}");
+        }
+    }
+
+    #[test]
+    fn what_goes_out_may_be_money() {
+        use Effect::{Pays, Sends};
+        for name in [
+            "Enviar dinero",
+            "Send money",
+            "Send $20",
+            "Enviar 20 €",
+            "Enviar 1.250,50 €",
+            "Mandar 20 euros",
+            "ENVIAR BIZUM",
+            "Send 0.5 BTC",
+            "Geld senden",
+            "Envoyer de l'argent",
+            "Enviar dinheiro",
+            "发送红包",
+        ] {
+            assert_eq!(effects(name), [Sends, Pays].into(), "{name}");
+        }
+        for name in [
+            "Confirmar 20 €",
+            "Confirm: £15.00",
+            "Aceptar y continuar por 9,99 €",
+            "Realizar transferencia",
+            "Hacer un Bizum",
+            "Yes, 5 dollars",
+            "Donate",
+            "Donar",
+            "Withdraw",
+            "Top up",
+        ] {
+            assert_eq!(effects(name), [Pays].into(), "{name}");
+        }
+        // To look at it or to speak of it moves nothing.
+        for name in [
+            "AirPods Pro, 229 €",
+            "Continuar",
+            "Confirmar",
+            "20 €",
+            "Transferencias",
+            "Money",
+            "Signature 100 €",
+        ] {
+            assert_eq!(effects(name), Effects::new(), "{name}");
+        }
+        assert_eq!(effects("Send"), [Sends].into());
+        assert_eq!(effects("Send 20 files"), [Sends].into());
+    }
+
+    #[test]
+    fn a_button_that_agrees_starts_with_it() {
+        for name in [
+            "Confirmar",
+            "Confirm",
+            "OK",
+            "Sí, continuar",
+            "FIRMAR Y ENVIAR",
+            "確認",
+            "Yes",
+        ] {
+            assert!(agrees(name), "{name}");
+        }
+        for name in ["Continuar", "Next", "Marta", "Unconfirmed", "Oklahoma", "Not ok", ""] {
+            assert!(!agrees(name), "{name}");
         }
     }
 

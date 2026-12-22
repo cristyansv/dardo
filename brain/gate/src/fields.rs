@@ -107,6 +107,14 @@ const QUIET_APPS: &[&str] = &[
 /// also takes a request ("send Ana a message"), and Return is all it needs.
 const SIRI_APP: &str = "com.apple.campo";
 
+/// The text of a mail, as the mail sites and apps call it: Gmail's "Message
+/// Body", Outlook's "Message body, press Alt+F10 to exit". Return starts a new
+/// line there and never sends. A page that calls its chat so gets what is typed
+/// there all the same.
+static MAIL_BODY: LazyLock<Regex> = LazyLock::new(|| {
+    let names = "message body|mail body|cuerpo del mensaje|corps du message|nachrichtentext|corpo da mensagem";
+    compile(&format!(r"\A(?:{names}){AFTER}"), IGNORE_CASE)
+});
 /// How a code editor's text area names itself: Xcode's "Source Editor", VS
 /// Code's and Cursor's "Editor content; ...", JetBrains' "Editor for <file>".
 static EDITOR_AREA: LazyLock<Regex> = LazyLock::new(|| {
@@ -192,7 +200,17 @@ pub(crate) fn return_may_send(element: &Element, plain: bool) -> bool {
         return role != "AXSearchField" && !is_address_bar(element) && !is_quiet();
     }
     let starts_a_line = |app: &str| is_document(element, app) || is_quiet(element, app);
-    MULTILINE_ROLES.contains(&role) && !app.is_some_and(starts_a_line)
+    let is_mail = || plain && is_mail_body(element);
+    MULTILINE_ROLES.contains(&role) && !is_mail() && !app.is_some_and(starts_a_line)
+}
+
+/// What is written there is for somebody, and waits to be sent.
+pub(crate) fn takes_answers(element: &Element) -> bool {
+    is_mail_body(element) || return_may_send(element, true)
+}
+
+fn is_mail_body(element: &Element) -> bool {
+    MULTILINE_ROLES.contains(&element.role.as_str()) && MAIL_BODY.is_match(element.name())
 }
 
 /// What a Return does there depends on what was typed.
@@ -354,6 +372,24 @@ mod tests {
             assert_eq!(return_may_send(&el, true), sends, "{el:?}");
             assert!(return_may_send(&el, false), "{el:?}");
         }
+    }
+
+    #[test]
+    fn return_starts_a_new_line_in_a_mail() {
+        for (name, sends) in [
+            ("Message Body", false),
+            ("Message body, press Alt+F10 to exit", false),
+            ("Cuerpo del mensaje", false),
+            ("Message", true),
+            ("Message bodyguard", true),
+            ("Reply to the message body", true),
+        ] {
+            let el = of("com.google.Chrome", element("AXTextArea", name));
+            assert_eq!(return_may_send(&el, true), sends, "{name}");
+            // Cmd+Return sends it.
+            assert!(return_may_send(&el, false), "{name}");
+        }
+        assert!(return_may_send(&element("AXTextField", "Message Body"), true));
     }
 
     #[test]

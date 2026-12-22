@@ -167,7 +167,7 @@ impl Gate {
         let threshold = self.settings.threshold;
         let asks = match case.harmless {
             true => None,
-            false => floor::asks(cmd, &landing.targets, case.plain),
+            false => floor::asks(cmd, &landing.targets, case.plain, self.asked.pays()),
         };
         let target = asks.as_ref().map(|asks| asks.on.clone());
         let asks = asks.map(|asks| Verdict::confirm(asks.why).doing(asks.does));
