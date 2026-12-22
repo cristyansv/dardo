@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use freefall_lines::keys::Key;
-use freefall_lines::{Button, Deed};
+use freefall_lines::{Button, Deed, Reach};
 use freefall_system::testing::{FakeDesk, FakeElement};
 use freefall_system::{Attribute, OwnWindows, Point, Rect, Window};
 
@@ -104,6 +104,23 @@ impl World {
         self.mac.opens_in(CHAT, "Chat");
     }
 
+    /// Where a scroll went, and how far down. By the picture alone it would be
+    /// 500 points.
+    fn scroll(&mut self, at: Point, reach: Reach, scope: &Scope) -> (Point, i32) {
+        self.act(scroll(at, reach), scope).unwrap();
+        self.turned().unwrap()
+    }
+
+    /// Where the wheel turned, and how far down.
+    fn turned(&self) -> Option<(Point, i32)> {
+        let turn = |(input, _)| match input {
+            Input::Scroll { at, down, .. } => Some((at, -down)),
+            _ => None,
+        };
+        let turns = self.sent.sent().into_iter().filter_map(turn);
+        turns.reduce(|(at, far), (_, down)| (at, far + down))
+    }
+
     /// The keys that went out, and where.
     fn keys(&self) -> Vec<(Key, To)> {
         let sent = self.sent.sent().into_iter();
@@ -147,6 +164,11 @@ fn click(at: Point) -> Action {
 
 fn text(text: &str) -> Action {
     Action::Type(text.into())
+}
+
+fn scroll(at: Point, reach: Reach) -> Action {
+    let (by, reach) = ((0.0, 500.0), Some(reach));
+    Action::Scroll { at, by, reach }
 }
 
 fn field() -> Arc<FakeElement> {
@@ -236,6 +258,155 @@ fn on_the_whole_screen_everything_goes_to_the_mac() {
     assert!(sent.iter().all(|(_, to)| *to == To::System));
 }
 
+fn drive_and_background() -> [Scope; 4] {
+    let scopes = |mode| [everywhere(mode), only_notes(mode)];
+    let ([one, two], [three, four]) = (scopes(Mode::Drive), scopes(Mode::Background));
+    [one, two, three, four]
+}
+
+#[test]
+fn a_page_is_what_can_be_seen_of_what_scrolls_there() {
+    let mut world = world();
+    for scope in &drive_and_background() {
+        let window = world.scroll(INSIDE, Reach::Pages(1.0), scope);
+        assert_eq!(window, (INSIDE, 210), "it does not say what scrolls: {scope:?}");
+    }
+    let text = FakeElement::new("AXTextArea").placed(Rect::new(110.0, 140.0, 380.0, 900.0));
+    let area = FakeElement::new("AXScrollArea").placed(Rect::new(110.0, 140.0, 380.0, 200.0));
+    let bar = FakeElement::new("AXToolbar").placed(Rect::new(100.0, 100.0, 400.0, 40.0));
+    let window = FakeElement::new("AXWindow").placed(Rect::new(100.0, 100.0, 400.0, 300.0));
+    world.show(&[window.around(&[bar, area.around(&[text])])]);
+    for scope in &drive_and_background() {
+        let mut far = |reach| world.scroll(INSIDE, reach, scope);
+        assert_eq!(far(Reach::Pages(1.0)), (INSIDE, 180), "{scope:?}");
+        assert_eq!(far(Reach::Pages(-0.5)), (INSIDE, -90));
+        assert!(far(Reach::Bottom).1 > 100_000 && far(Reach::Top).1 < -100_000);
+    }
+    let drive = everywhere(Mode::Drive);
+    for (section, far) in [(Reach::NextSection, 180), (Reach::PreviousSection, -180)] {
+        assert_eq!(
+            world.scroll(INSIDE, section, &drive),
+            (INSIDE, far),
+            "it has no headings"
+        );
+    }
+    let on_the_bar = Point::new(150.0, 110.0);
+    let middle = Point::new(300.0, 240.0);
+    assert_eq!(world.scroll(on_the_bar, Reach::Pages(1.0), &drive), (middle, 180));
+    let nowhere = world.scroll(OUTSIDE, Reach::Pages(1.0), &drive);
+    assert_eq!(nowhere, (OUTSIDE, 500), "no window is there");
+}
+
+#[test]
+fn a_scroll_in_the_middle_of_the_screen_is_for_the_app_in_front() {
+    const MIDDLE: Point = Point::new(720.0, 450.0);
+    let drive = everywhere(Mode::Drive);
+    let mut world = world();
+    // Notes is in front, beside the middle.
+    world
+        .desk
+        .open_window(CHATS, CHAT, Rect::new(600.0, 100.0, 700.0, 700.0));
+    let notes = Point::new(300.0, 250.0);
+    let near = Point::new(MIDDLE.x + 2.0, MIDDLE.y - 1.0);
+    assert_eq!(world.scroll(near, Reach::Pages(1.0), &drive), (notes, 210));
+    let by_pixels = |at| Action::Scroll {
+        at,
+        by: (0.0, 70.0),
+        reach: None,
+    };
+    world.act(by_pixels(MIDDLE), &drive).unwrap();
+    assert_eq!(world.turned(), Some((notes, 70)));
+    let in_chat = Point::new(700.0, 500.0);
+    assert_eq!(
+        world.scroll(in_chat, Reach::Pages(1.0), &drive),
+        (in_chat, 490),
+        "it says where"
+    );
+    world.desk.bring_forward(CHAT);
+    assert_eq!(world.scroll(MIDDLE, Reach::Pages(1.0), &drive), (MIDDLE, 490));
+}
+
+fn heading(title: &str, y: f64, h: f64) -> Arc<FakeElement> {
+    let heading = FakeElement::new("AXHeading").titled(title);
+    heading.placed(Rect::new(200.0, y, 250.0, h))
+}
+
+impl World {
+    /// A page of which 200 points can be seen, from 140 on: a section comes to
+    /// 160.
+    fn show_page(&self, parts: &[Arc<FakeElement>]) {
+        let page = FakeElement::new("AXWebArea").placed(Rect::new(110.0, 140.0, 380.0, 200.0));
+        self.show(&[page.around(parts)]);
+    }
+}
+
+#[test]
+fn a_section_comes_to_the_top() {
+    let beside = Point::new(120.0, 200.0);
+    let over = Point::new(325.0, 200.0);
+    let words = |words: &str| scroll(beside, Reach::Words(words.into()));
+    for scope in &drive_and_background() {
+        let mut world = world();
+        world.show_page(&[heading("Setup", 140.0, 1.0), heading("Install", 290.0, 20.0)]);
+        assert_eq!(world.act(words("Prices"), scope), Err("no_such_text"));
+        assert_eq!(world.turned(), None);
+        let went = world.scroll(beside, Reach::NextSection, scope);
+        assert_eq!(went, (over, 130), "{scope:?}");
+    }
+    let mut world = world();
+    world.show_page(&[heading("Install", 160.0, 20.0)]);
+    assert!(world.act(words("install"), &everywhere(Mode::Drive)).is_ok());
+    assert_eq!(world.turned(), None, "it is there");
+}
+
+/// Its browser says of what is below only that it is.
+#[test]
+fn what_is_far_below_comes_into_view_first() {
+    let middle = Rect::new(200.0, 230.0, 250.0, 20.0);
+    let far = || heading("Usage", 339.0, 1.0);
+    let usage = || Reach::Words("usage".into());
+    let drive = everywhere(Mode::Drive);
+
+    let mut world = world();
+    let part = far().coming_to(middle);
+    world.show_page(std::slice::from_ref(&part));
+    let dry = everywhere(Mode::DryRun);
+    assert!(world.act(scroll(INSIDE, usage()), &dry).is_ok());
+    assert!(part.done().is_empty(), "it only says what it would do");
+    let is_nowhere = |(_, to): (Input, To)| to == To::Nowhere;
+    assert!(world.sent.sent().into_iter().all(is_nowhere));
+    assert_eq!(world.scroll(INSIDE, usage(), &drive).1, 70);
+    assert_eq!(part.done(), ["AXScrollToVisible"]);
+
+    let mut glides = self::world();
+    let part = far().coming_to(Rect::new(200.0, 325.0, 250.0, 15.0));
+    glides.show_page(std::slice::from_ref(&part));
+    let arrives = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400));
+        let _ = part.placed(Rect { y: 250.0, ..middle });
+    });
+    assert_eq!(glides.scroll(INSIDE, usage(), &drive).1, 90);
+    arrives.join().unwrap();
+}
+
+#[test]
+fn the_second_of_two_sections_is_counted_from_the_first() {
+    let mut world = world();
+    let parts = [heading("One", 260.0, 20.0), heading("Two", 330.0, 10.0)];
+    world.show_page(&parts);
+    let drive = everywhere(Mode::Drive);
+    assert_eq!(world.scroll(INSIDE, Reach::NextSection, &drive).1, 100);
+    // The browser is late to tell.
+    let tells = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        for (part, y) in parts.into_iter().zip([160.0, 230.0]) {
+            let _ = part.placed(Rect::new(200.0, y, 250.0, 20.0));
+        }
+    });
+    assert_eq!(world.scroll(INSIDE, Reach::NextSection, &drive).1, 70);
+    tells.join().unwrap();
+}
+
 #[test]
 fn with_one_app_no_press_lands_outside_of_it() {
     let mut world = world();
@@ -247,8 +418,8 @@ fn with_one_app_no_press_lands_outside_of_it() {
         Action::Drag { from: to, to: from },
         Action::Scroll {
             at: OUTSIDE,
-            across: 0,
-            down: -3,
+            by: (0.0, 40.0),
+            reach: None,
         },
     ] {
         assert_eq!(world.act(action, &drive), Err("off_target_window"));
@@ -303,12 +474,15 @@ fn with_one_app_the_keys_go_to_it_alone() {
 #[test]
 fn keys_for_the_mac_itself_go_to_no_app_and_not_out_of_one() {
     let mut world = world();
-    let louder = || Action::Press(vec!["volumeup", "volumeup"]);
     for mode in [Mode::Background, Mode::Drive] {
-        assert!(world.act(louder(), &everywhere(mode)).is_ok());
-        assert_eq!(world.keys(), [("volumeup", To::System); 2], "{mode:?}");
-        assert_eq!(world.act(louder(), &only_notes(mode)), Err("bad_command"), "{mode:?}");
-        assert!(world.keys().is_empty(), "{mode:?}");
+        for keys in [["volumeup"].as_slice(), &["cmd", "shift", "3"]] {
+            let press = || Action::Press(keys.to_vec());
+            assert!(world.act(press(), &everywhere(mode)).is_ok());
+            let sent: Vec<_> = keys.iter().map(|key| (*key, To::System)).collect();
+            assert_eq!(world.keys(), sent, "{mode:?}");
+            assert_eq!(world.act(press(), &only_notes(mode)), Err("bad_command"), "{mode:?}");
+            assert!(world.keys().is_empty(), "{mode:?}");
+        }
     }
     assert!(
         world
@@ -704,8 +878,8 @@ fn an_answer_scrolls_and_stays() {
     world.show_answer();
     let scroll = Action::Scroll {
         at: INSIDE,
-        across: 0,
-        down: -3,
+        by: (0.0, 120.0),
+        reach: None,
     };
     assert!(world.act(scroll, &everywhere(Mode::Background)).is_ok());
     let sent = world.sent.sent();
@@ -742,7 +916,12 @@ fn what_no_picture_shows_of_freefall_is_in_nobodys_way() {
 #[test]
 fn behind_the_others_no_shortcut_of_the_mac_is_sent() {
     let mut world = world();
-    for keys in [vec!["cmd", "space"], vec!["cmd", "shift", "q"]] {
+    // The last one waits for the user's hand.
+    for keys in [
+        vec!["cmd", "space"],
+        vec!["cmd", "shift", "q"],
+        vec!["cmd", "shift", "4"],
+    ] {
         assert_eq!(
             world.act(Action::Press(keys), &everywhere(Mode::Background)),
             Err("bad_command")
@@ -842,11 +1021,17 @@ fn canvas() -> Arc<FakeElement> {
 fn text_goes_into_the_field_clicked_last_until_the_caret_may_be_elsewhere() {
     let at = Point::new(400.0, 300.0);
     let press = |keys: &[Key]| Order::Act(Action::Press(keys.to_vec()));
-    let (across, down) = (0, -3);
     let button = button().placed(Rect::new(300.0, 100.0, 50.0, 50.0));
     let lines = [
         (Order::Act(Action::Move(at)), true),
-        (Order::Act(Action::Scroll { at, across, down }), true),
+        (
+            Order::Act(Action::Scroll {
+                at,
+                by: (0.0, 120.0),
+                reach: None,
+            }),
+            true,
+        ),
         (Order::Act(text("Dear Ana")), true),
         (Order::Copy(PNG.into()), true),
         (Order::Act(click(at)), false),

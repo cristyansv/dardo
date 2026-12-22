@@ -31,9 +31,10 @@ pub trait Element: Send + Sync + 'static {
     fn at_caret(&self) -> Answer<Handle> {
         Ok(None)
     }
-    /// Of a web page: its text fields, at most so many, as its browser finds
-    /// them. `Ok(None)`: this browser has no such search.
-    fn text_fields(&self, _most: usize) -> Answer<Vec<Handle>> {
+    /// Of a web page: what its browser finds in it, at most so many, in the
+    /// order of the page. `key` is Apple's (`AXHeadingSearchKey`), and `words`
+    /// are in what is found. `Ok(None)`: this browser has no such search.
+    fn search(&self, _key: &str, _words: Option<&str>, _most: usize) -> Answer<Vec<Handle>> {
         Ok(None)
     }
     fn is(&self, other: &dyn Element) -> bool;
@@ -261,6 +262,16 @@ impl dyn Element {
             }
         }
         windows
+    }
+
+    /// Of a web page.
+    pub fn text_fields(&self, most: usize) -> Answer<Vec<Handle>> {
+        self.search("AXTextFieldSearchKey", None, most)
+    }
+
+    /// Of a web page: all of them, those that cannot be seen now as well.
+    pub fn headings(&self, most: usize) -> Answer<Vec<Handle>> {
+        self.search("AXHeadingSearchKey", None, most)
     }
 
     /// `None`: the element is gone.

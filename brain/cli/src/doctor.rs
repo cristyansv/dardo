@@ -246,10 +246,10 @@ mod tests {
     /// All is well.
     fn facts() -> Facts {
         Facts {
-            planner: Access::ready("key found in $OPENROUTER_API_KEY"),
+            planner: Access::ready("Claude Code at /bin/x, signed in"),
             decider: Access::ready("key found in $OPENAI_API_KEY"),
-            speech: Access::ready("key found in $OPENAI_API_KEY"),
-            live: Access::ready("key missing (GEMINI_API_KEY)"),
+            speech: Access::ready("downloaded"),
+            live: Access::ready("Claude Code at /bin/x, signed in"),
             brains: vec![8765],
             programs: accounts(false, false).programs,
             folder: vec!["Data folder: /nowhere (not created yet)".into()],
@@ -264,10 +264,10 @@ mod tests {
             "freefall {} doctor
 
 What the settings pick:
-  Model            openrouter:anthropic/claude-haiku-5.5, key found in $OPENROUTER_API_KEY
+  Model            claude-code:claude-sonnet-5-6, Claude Code at /bin/x, signed in
   Safety checker   openai:gpt-6-luna, key found in $OPENAI_API_KEY
-  Push to talk     openai:gpt-4o-mini-transcribe, key found in $OPENAI_API_KEY
-  Live             gemini-live:gemini-live-1, key missing (GEMINI_API_KEY)
+  Push to talk     cohere:transcribe-2-nano, downloaded
+  Live             claude-code:claude-sonnet-5-6, Claude Code at /bin/x, signed in
 
 Brain: running on 127.0.0.1:8765
 Agent CLIs signed in on this computer (their own status command only):
@@ -316,13 +316,13 @@ All good. The brain is running.",
         assert_eq!(
             end,
             "(a tiny text request, provider charges may apply):
-  openrouter:anthropic/claude-haiku-5.5: FAIL, model unavailable
+  claude-code:claude-sonnet-5-6: FAIL, model unavailable
 
 To fix (4):
-  1. The configured model openrouter:anthropic/claude-haiku-5.5 needs A_KEY.
-  2. The speech-to-text openai:gpt-4o-mini-transcribe is not downloaded.
-  3. The Live model gemini-live:gemini-live-1 cannot run.
-  4. Check the ping result above for openrouter:anthropic/claude-haiku-5.5. Verify the model name and access."
+  1. The configured model claude-code:claude-sonnet-5-6 needs A_KEY.
+  2. The speech-to-text cohere:transcribe-2-nano is not downloaded.
+  3. The Live model claude-code:claude-sonnet-5-6 cannot run.
+  4. Check the ping result above for claude-code:claude-sonnet-5-6. Verify the model name and access."
         );
     }
 
@@ -392,6 +392,7 @@ All good. The brain is running.";
                 ("FREEFALL_LMSTUDIO_BASE_URL", &server.url("/v1")),
             ]);
             (config.provider, config.decider) = ("lmstudio:fixture".into(), "local".into());
+            config.stt = "openai:whisper-1".into();
             let facts = look(&config, &Http::new(), accounts(false, false), vec![1], false).await;
             let report = report(&config, None, &facts).join("\n");
             assert!(report.contains(end), "{report}");

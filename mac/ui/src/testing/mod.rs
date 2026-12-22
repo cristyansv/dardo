@@ -6,13 +6,11 @@ pub mod samples;
 
 use freefall_app::{Settings, Wish};
 
-use crate::page::{Control, Kind, Page};
+use crate::page::{Control, Kind, Page, Row};
 
 pub use crate::app::App;
-pub use crate::draw::{Act, List, Sheet};
+pub use crate::draw::{Act, Floor, Lie, List, Sheet};
 pub use crate::own::{Own, Todo, Window};
-pub use crate::pages::first_steps::Step;
-pub use crate::pages::settings::Pane;
 pub use crate::run::run_on;
 pub use crate::shown::{Content, Shown};
 pub use crate::windows::Windows;
@@ -29,7 +27,6 @@ pub mod host {
     pub use crate::host::*;
     pub use crate::own::Login;
     pub use crate::place::Display;
-    pub use crate::report::Machine;
     pub use crate::shortcuts::Key;
     pub use crate::this_mac::ThisMac;
 }
@@ -37,7 +34,7 @@ pub mod host {
 impl Page {
     /// All there is to read, in its order.
     pub fn words(&self) -> Vec<&str> {
-        let texts = self.0.iter().flat_map(|row| [&*row.words, &*row.note]);
+        let texts = self.0.iter().flat_map(|row| [said(row), &*row.note, &*row.about]);
         texts.filter(|text| !text.is_empty()).collect()
     }
 
@@ -66,13 +63,6 @@ impl Page {
         match self.control(name) {
             Kind::Button { press, .. } => press.run((), own),
             _ => panic!("{name:?} is no button"),
-        }
-    }
-
-    pub fn hold(&self, name: &str, down: bool, own: &mut Own) {
-        match self.control(name) {
-            Kind::Hold { hold, .. } => hold.run(down, own),
-            _ => panic!("{name:?} cannot be held"),
         }
     }
 
@@ -111,22 +101,6 @@ impl Page {
         }
     }
 
-    /// Whether nobody can read what is in this field.
-    pub fn is_secret(&self, name: &str) -> bool {
-        match self.control(name) {
-            Kind::Field { is_secret, .. } => *is_secret,
-            _ => panic!("{name:?} is no field"),
-        }
-    }
-
-    /// What there is in a text to read.
-    pub fn text(&self, name: &str) -> &str {
-        match self.control(name) {
-            Kind::Reading(text) => text,
-            _ => panic!("{name:?} is nothing to read"),
-        }
-    }
-
     /// The options, and the one that is chosen.
     pub fn options(&self, name: &str) -> (Vec<&str>, Option<&str>) {
         match self.control(name) {
@@ -148,12 +122,13 @@ impl Page {
             _ => panic!("{name:?} is no choice"),
         }
     }
+}
 
-    pub fn slide(&self, name: &str, to: f64, own: &mut Own) {
-        match self.control(name) {
-            Kind::Slider { slide, .. } => slide.run(to, own),
-            _ => panic!("{name:?} is no slider"),
-        }
+/// A switch without words before it says its own name.
+fn said(row: &Row) -> &str {
+    match row.controls.first() {
+        Some(turns) if row.words.is_empty() && matches!(turns.kind, Kind::Switch { .. }) => &turns.name,
+        _ => &row.words,
     }
 }
 

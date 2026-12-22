@@ -1,5 +1,6 @@
 //! What somebody wants done, and how.
 
+use freefall_gate::AskedFor;
 use freefall_protocol::brain::Point;
 use freefall_protocol::{Mode, Origin};
 
@@ -9,6 +10,8 @@ pub struct Wanted {
     pub how: How,
     /// Where the user pointed when they said it.
     pub pointer: Option<Point>,
+    /// What the user asked for, when the words of the task are not theirs.
+    pub asked: Option<AskedFor>,
 }
 
 pub enum What {
@@ -39,6 +42,7 @@ impl Wanted {
             },
             how: How::default(),
             pointer: None,
+            asked: None,
         }
     }
 
@@ -47,6 +51,7 @@ impl Wanted {
             what: What::Again(task),
             how: How::default(),
             pointer: None,
+            asked: None,
         }
     }
 }

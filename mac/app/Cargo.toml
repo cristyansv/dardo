@@ -1,7 +1,6 @@
 [package]
 name = "freefall-app"
 description = "The Mac app without its windows: what the user chose, a session with the brain, and what there is to see"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -9,7 +8,7 @@ publish.workspace = true
 
 [features]
 ## A Mac, a brain and a user that a test plays, for the tests of other crates.
-testing = ["dep:tempfile", "freefall-hands/testing", "freefall-system/testing"]
+testing = ["dep:tempfile", "freefall-hands/testing", "freefall-system/testing", "freefall-update/testing"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 freefall-data.workspace = true
@@ -20,6 +19,7 @@ freefall-lines.workspace = true
 freefall-protocol.workspace = true
 freefall-stage.workspace = true
 freefall-system.workspace = true
+freefall-update.workspace = true
 freefall-voice.workspace = true
 base64.workspace = true
 futures-util.workspace = true
@@ -34,5 +34,6 @@ freefall-hands = { workspace = true, features = ["testing"] }
 freefall-lines = { workspace = true, features = ["testing"] }
 freefall-stage = { workspace = true, features = ["testing"] }
 freefall-system = { workspace = true, features = ["testing"] }
+freefall-update = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "test-util"] }

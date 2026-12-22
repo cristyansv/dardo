@@ -1,7 +1,6 @@
 [package]
 name = "freefall-hands"
 description = "Runs the agent's lines on a Mac: mouse, keys, accessibility, opening things. Stops when the user takes over"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -14,6 +13,10 @@ harness = false
 
 [[test]]
 name = "settings"
+harness = false
+
+[[test]]
+name = "scroll"
 harness = false
 
 [features]

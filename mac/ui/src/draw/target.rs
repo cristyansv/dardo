@@ -7,8 +7,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSControl, NSControlStateValueOn, NSControlTextEditingDelegate, NSPopUpButton, NSSegmentedControl, NSSwitch,
-    NSTextFieldDelegate, NSTextView,
+    NSButton, NSControl, NSControlStateValueOn, NSControlTextEditingDelegate, NSPopUpButton, NSTextFieldDelegate,
+    NSTextView,
 };
 use objc2_foundation::{NSNotification, NSObjectProtocol};
 
@@ -40,23 +40,17 @@ define_class!(
             if let Kind::Button { press, .. } = kind {
                 return self.run(press, ());
             }
-            let Some(control) = sender.downcast_ref::<NSControl>() else { return };
+            let Some(button) = sender.downcast_ref::<NSButton>() else { return };
+            let menu = button.downcast_ref::<NSPopUpButton>();
             match kind {
-                Kind::Hold { is_held, hold, .. } => self.run(hold, !is_held),
-                Kind::Switch { turn, .. } => {
-                    let switch = control.downcast_ref::<NSSwitch>();
-                    self.run(turn, switch.is_some_and(|switch| switch.state() == NSControlStateValueOn));
+                Kind::Switch { turn, .. } => self.run(turn, button.state() == NSControlStateValueOn),
+                Kind::Choice { choose, .. } => {
+                    // None is no place in any list.
+                    let place = menu.and_then(|menu| menu.indexOfSelectedItem().try_into().ok());
+                    self.run(choose, place.unwrap_or(usize::MAX));
                 }
-                Kind::Choice { choose, .. } => self.run(choose, place(control)),
-                Kind::Slider { slide, .. } => self.run(slide, control.doubleValue()),
                 // Its delegate hears of a field, and nobody touches the rest.
-                Kind::Button { .. }
-                | Kind::Field { .. }
-                | Kind::Progress(_)
-                | Kind::Parts(_)
-                | Kind::Painted(_)
-                | Kind::Reading(_)
-                | Kind::Dart => {}
+                Kind::Button { .. } | Kind::Field { .. } | Kind::Time(_) | Kind::Dart => {}
             }
         }
     }
@@ -83,16 +77,6 @@ define_class!(
     unsafe impl NSTextFieldDelegate for Target {}
 );
 
-/// Of the option that is chosen now.
-fn place(control: &NSControl) -> usize {
-    let menu = control.downcast_ref::<NSPopUpButton>();
-    let segments = control.downcast_ref::<NSSegmentedControl>();
-    let place = menu.map(|menu| menu.indexOfSelectedItem());
-    let place = place.or_else(|| segments.map(|segments| segments.selectedSegment()));
-    // None is no place in any list.
-    place.and_then(|place| place.try_into().ok()).unwrap_or(usize::MAX)
-}
-
 impl Target {
     pub fn new(kind: Kind, act: Act, mtm: MainThreadMarker) -> Retained<Target> {
         let kind = RefCell::new(kind);
@@ -103,12 +87,6 @@ impl Target {
 
     pub fn does(&self, kind: Kind) {
         *self.ivars().kind.borrow_mut() = kind;
-    }
-
-    pub fn held(&self, is_down: bool) {
-        if let Kind::Hold { hold, .. } = self.kind() {
-            self.run(hold, is_down);
-        }
     }
 
     /// A copy: what it does may change this very control.

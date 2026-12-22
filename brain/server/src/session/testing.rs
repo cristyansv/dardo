@@ -184,8 +184,10 @@ pub struct App {
     /// How long a line takes, and then the screen to show what it did.
     pub takes: Cell<Duration>,
     pub draws_in: Cell<Duration>,
-    /// What it says is at every place. `None`: it does not answer.
+    /// What it says is at every place, and what has the keys. `None`: it does
+    /// not answer.
     pub there: RefCell<Option<Value>>,
+    pub focused: RefCell<Option<Value>>,
     /// The user says yes to every question, as soon as they see it.
     pub says_yes: Cell<bool>,
     frames: Cell<u32>,
@@ -212,9 +214,16 @@ impl App {
                 sleep(self.draws_in.get()).await;
                 self.show_screen();
             }
-            if let ("ax.query", Some(there)) = (kind.as_str(), &*self.there.borrow()) {
-                let told = json!({"query_id": data["query_id"], "elements": [there]});
-                self.place.client.listed(serde_json::from_value(told).unwrap());
+            if kind == "ax.query" {
+                let asked = if data["focus"] == true {
+                    &self.focused
+                } else {
+                    &self.there
+                };
+                if let Some(element) = &*asked.borrow() {
+                    let told = json!({"query_id": data["query_id"], "elements": [element]});
+                    self.place.client.listed(serde_json::from_value(told).unwrap());
+                }
             }
             if kind == "confirm.request" && self.says_yes.get() {
                 let yes = json!({"confirm_id": data["confirm_id"], "approved": true});
@@ -255,6 +264,20 @@ impl App {
     }
 }
 
+/// Without a decider: only the words of a line and of what was asked say how
+/// risky it is.
+pub fn judged_by_words() -> Config {
+    Config {
+        decider: "local".into(),
+        ..Config::default()
+    }
+}
+
+/// An element as the app names it, at the top of the screen.
+pub fn named(role: &str, title: &str) -> Value {
+    json!({"role": role, "title": title, "x": 0, "y": 0, "w": 128, "h": 40})
+}
+
 /// A session, with an app that shows a first screen.
 pub struct World {
     pub session: Rc<Session>,
@@ -292,6 +315,7 @@ impl World {
             false => config.provider.clone(),
         };
         let shared = Shared {
+            version: "1.2.3",
             config: Rc::new(Config {
                 provider,
                 env: [variable].into_iter().collect(),
@@ -319,6 +343,7 @@ impl World {
             takes: Cell::new(Duration::from_millis(5)),
             draws_in: Cell::default(),
             there: RefCell::default(),
+            focused: RefCell::default(),
             says_yes: Cell::default(),
             frames: Cell::default(),
         });

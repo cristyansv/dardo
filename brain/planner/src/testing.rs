@@ -83,6 +83,8 @@ pub struct FakeHands {
     pub reacts: Cell<bool>,
     /// What a click anywhere would press.
     pub there: RefCell<Option<Arc<Element>>>,
+    /// What has the keys.
+    pub keys: RefCell<Option<Arc<Element>>>,
     /// What it was asked, in order: `run click 1 1`, `withdraw click 1 1`.
     pub calls: RefCell<Vec<String>>,
     begun: RefCell<Vec<String>>,
@@ -118,6 +120,10 @@ impl Hands for FakeHands {
 
     fn under(&self, _: Point, _: &Frame) -> LocalBoxFuture<'static, Option<Arc<Element>>> {
         Box::pin(ready(self.there.borrow().clone()))
+    }
+
+    fn keys(&self) -> LocalBoxFuture<'static, Option<Arc<Element>>> {
+        Box::pin(ready(self.keys.borrow().clone()))
     }
 
     fn run<'a>(&'a self, line: Line<'a>) -> LocalBoxFuture<'a, Result<Ran, String>> {
@@ -195,6 +201,7 @@ impl World {
                 fails: RefCell::default(),
                 reacts: Cell::new(true),
                 there: RefCell::default(),
+                keys: RefCell::default(),
                 calls: RefCell::default(),
                 begun: RefCell::default(),
                 ring: ring.clone(),

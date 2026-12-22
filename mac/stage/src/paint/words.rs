@@ -1,66 +1,73 @@
 //! Words with their looks, measured.
 
+use std::cell::OnceCell;
+
 use objc2::AnyThread;
 use objc2::rc::Retained;
-use objc2_app_kit::{
-    NSAttributedStringNSExtendedStringDrawing, NSColor, NSFont, NSFontAttributeName, NSFontWeightMedium,
-    NSForegroundColorAttributeName, NSLayoutManager, NSStringDrawingOptions, NSTextContainer, NSTextStorage,
-    NSTrackingAttributeName,
-};
-use objc2_foundation::{NSAttributedString, NSMutableAttributedString, NSNumber, NSRange, NSSize, NSString};
+use objc2_app_kit::{NSColor, NSFont, NSForegroundColorAttributeName};
+use objc2_core_text::CTTypesetter;
+use objc2_foundation::{NSAttributedString, NSMutableAttributedString, NSRange, NSString};
 
+use super::typeset::Typeset;
 use crate::answer::Run;
-use crate::brand::{BODY, LARGE, Letters, NAME, SMALL};
 use crate::colour::Colour;
 use crate::geometry::Size;
-use crate::lettering::{self, Weight};
-use crate::theme::WHITE;
+use crate::lettering::{self, BODY, CODE, HEADING, LARGE, Letters, SMALL, Weight};
 
 /// All there are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Style {
     /// What the companion says, to read at a glance.
     Large,
+    /// Over a part of an answer.
+    Heading,
     /// To read.
     Body,
-    /// To press, or over what is to read.
+    /// To press, and what stands out in a text.
     Strong,
     /// Beside a drawing.
     Label,
     Code,
 }
 
-/// The system takes a while over the first words that it sets, and nobody
-/// should wait for those.
-pub(crate) fn warm() {
-    for style in [Style::Large, Style::Body, Style::Strong, Style::Label] {
-        let words = Words::new(NAME, style, WHITE);
-        words.lines(1.0);
-        words.line(1.0);
-    }
-}
-
 impl Style {
+    pub const ALL: [Style; 6] = [
+        Style::Large,
+        Style::Heading,
+        Style::Body,
+        Style::Strong,
+        Style::Label,
+        Style::Code,
+    ];
+
     pub fn letters(self) -> Letters {
         match self {
             Style::Large => LARGE,
+            Style::Heading => HEADING,
             Style::Body | Style::Strong => BODY,
-            Style::Label | Style::Code => SMALL,
+            Style::Label => SMALL,
+            Style::Code => CODE,
         }
     }
 
-    pub fn font(self, is_italic: bool, ink: Colour) -> Retained<NSFont> {
+    pub fn font(self, is_italic: bool) -> Retained<NSFont> {
         let weight = match self {
-            Style::Large => Weight::Medium,
-            Style::Body => Weight::Regular,
-            Style::Strong | Style::Label => Weight::Strong,
-            Style::Code => {
-                // SAFETY: a constant of AppKit.
-                let medium = unsafe { NSFontWeightMedium };
-                return NSFont::monospacedSystemFontOfSize_weight(SMALL.points, medium);
-            }
+            Style::Large | Style::Body => Weight::Regular,
+            Style::Strong | Style::Label => Weight::Medium,
+            Style::Heading => Weight::Strong,
+            Style::Code => return lettering::code(),
         };
-        lettering::font(self.letters(), weight, is_italic, ink.brightness() > 0.5)
+        lettering::font(self.letters(), weight, is_italic)
+    }
+
+    /// Of a part of a text in this one. A title has no parts.
+    fn of(self, part: &Run) -> Style {
+        match part {
+            _ if self != Style::Body => self,
+            Run { code: true, .. } => Style::Code,
+            Run { bold: true, .. } => Style::Strong,
+            _ => self,
+        }
     }
 }
 
@@ -70,6 +77,9 @@ pub(crate) fn colour(colour: Colour) -> Retained<NSColor> {
 
 pub(crate) struct Words {
     text: Retained<NSMutableAttributedString>,
+    /// The first of them.
+    pub letters: Letters,
+    line: OnceCell<Typeset>,
 }
 
 impl Words {
@@ -85,67 +95,91 @@ impl Words {
     pub fn marked(runs: &[Run], style: Style, ink: Colour) -> Words {
         let text = NSMutableAttributedString::new();
         for run in runs {
-            let style = match run {
-                Run { code: true, .. } => Style::Code,
-                Run { bold: true, .. } => Style::Strong,
-                _ => style,
-            };
-            let added = NSAttributedString::initWithString(NSAttributedString::alloc(), &NSString::from_str(&run.text));
-            let place = NSRange::new(text.length(), added.length());
-            text.appendAttributedString(&added);
-            let tracking = NSNumber::new_f64(style.letters().tracking);
-            // SAFETY: the values are of the kinds that these attributes take,
-            // and the range is inside of the text.
-            unsafe {
-                text.addAttribute_value_range(NSFontAttributeName, &style.font(run.italic, ink), place);
-                text.addAttribute_value_range(NSTrackingAttributeName, &tracking, place);
-                text.addAttribute_value_range(NSForegroundColorAttributeName, &colour(ink), place);
-            }
+            let style = style.of(run);
+            let part = lettering::written(&run.text, style.letters(), &style.font(run.italic));
+            text.appendAttributedString(&part);
         }
-        Words { text }
+        let all = NSRange::new(0, text.length());
+        // SAFETY: a colour is what this attribute takes, and the range is all
+        // of the text.
+        unsafe { text.addAttribute_value_range(NSForegroundColorAttributeName, &colour(ink), all) };
+        Words {
+            text,
+            letters: style.letters(),
+            line: OnceCell::new(),
+        }
     }
 
     pub fn join(&mut self, more: &Words) {
         self.text.appendAttributedString(&more.text);
+        self.line.take();
+    }
+
+    /// Another ink for what is in quotes, and for these. Before they are
+    /// measured.
+    pub fn quote(&self, ink: Colour) {
+        let text = self.text.string().to_string();
+        let (Some(from), Some(to)) = (text.find('“'), text.rfind('”')) else {
+            return;
+        };
+        let count = |text: &str| text.encode_utf16().count();
+        let quote = NSRange::new(count(&text[..from]), count(&text[from..]) - count(&text[to..]) + 1);
+        // SAFETY: a colour is what this attribute takes, and the range is
+        // inside of the text.
+        unsafe {
+            self.text
+                .addAttribute_value_range(NSForegroundColorAttributeName, &colour(ink), quote)
+        };
     }
 
     pub fn text(&self) -> &NSMutableAttributedString {
         &self.text
     }
 
+    /// All of them on one line.
+    pub fn typeset(&self) -> &Typeset {
+        self.line.get_or_init(|| Typeset::new(&self.text))
+    }
+
+    /// The same when there is so much room, or as many as fit there and dots.
+    pub fn fitted(&self, width: f64) -> Typeset {
+        let line = self.typeset();
+        let last = self.text.length().saturating_sub(1);
+        if last == 0 || line.width() <= width + 0.01 {
+            return line.clone();
+        }
+        // SAFETY: the place is inside of the text, and the null pointer is for
+        // what is not wanted. What comes of it is a look.
+        let dots = unsafe {
+            let look = self.text.attributesAtIndex_effectiveRange(last, std::ptr::null_mut());
+            NSAttributedString::initWithString_attributes(
+                NSAttributedString::alloc(),
+                &NSString::from_str("…"),
+                Some(&look),
+            )
+        };
+        line.shortened(width, &Typeset::new(&dots))
+    }
+
     /// What they fill on one line, which is never longer than that.
     pub fn line(&self, longest: f64) -> Size {
-        let options = NSStringDrawingOptions::UsesLineFragmentOrigin | NSStringDrawingOptions::UsesFontLeading;
-        let room = NSSize::new(f64::from(f32::MAX), f64::from(f32::MAX));
-        let area = self.text.boundingRectWithSize_options_context(room, options, None);
-        Size::new(area.size.width.ceil().min(longest), area.size.height.ceil())
+        Size::new(self.typeset().width().ceil().min(longest), self.letters.pitch)
     }
 
     /// As they break into lines of that width. Each keeps the space it ends
     /// with.
     pub fn lines(&self, width: f64) -> Vec<String> {
-        let room = NSSize::new(width, f64::from(f32::MAX));
-        let room = NSTextContainer::initWithSize(NSTextContainer::alloc(), room);
-        room.setLineFragmentPadding(0.0);
-        let breaks = NSLayoutManager::new();
-        breaks.addTextContainer(&room);
-        // It holds the others, and has to live as long as they are asked.
-        let letters = NSTextStorage::new();
-        letters.setAttributedString(&self.text);
-        letters.addLayoutManager(&breaks);
-        let text = letters.string();
+        // SAFETY: a typesetter is made of an attributed text.
+        let breaks = unsafe { CTTypesetter::with_attributed_string((**self.text).as_ref()) };
+        let text = self.text.string();
         let mut lines = Vec::new();
         let mut next = 0;
-        while next < breaks.numberOfGlyphs() {
-            let mut line = NSRange::new(0, 0);
-            // SAFETY: the range is written while the call lasts, and the null
-            // pointer is one that is not wanted.
-            let place = unsafe {
-                breaks.lineFragmentRectForGlyphAtIndex_effectiveRange(next, &mut line);
-                breaks.characterRangeForGlyphRange_actualGlyphRange(line, std::ptr::null_mut())
-            };
-            lines.push(text.substringWithRange(place).to_string());
-            next = line.location + line.length.max(1);
+        while next < text.length() {
+            // SAFETY: the place is inside of the text.
+            let long = unsafe { breaks.suggest_line_break(next as isize, width) };
+            let line = NSRange::new(next, long.max(1) as usize);
+            lines.push(text.substringWithRange(line).to_string());
+            next += line.length;
         }
         lines
     }

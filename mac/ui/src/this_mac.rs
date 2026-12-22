@@ -1,27 +1,21 @@
 //! The Mac this runs on.
 
 use std::cell::RefCell;
-use std::ffi::CStr;
-use std::ptr;
-use std::rc::Rc;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::SystemTime;
 
-use block2::RcBlock;
 use freefall_app::Shortcut;
-use freefall_system::{Desk, Mac, spawn_on_main};
-use freefall_voice::{Input, Voice, login_item};
+use freefall_system::Reopen;
+use freefall_voice::{Input, login_item};
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2_app_kit::{
     NSApplication, NSEvent, NSPasteboard, NSPasteboardTypeString, NSScreen, NSSquareStatusItemLength, NSStatusBar,
-    NSStatusItem, NSWindow, NSWorkspace, NSWorkspaceDidActivateApplicationNotification,
+    NSStatusItem, NSWindow, NSWorkspace,
 };
-use objc2_foundation::{
-    NSDate, NSDateFormatter, NSHomeDirectory, NSLocale, NSPoint, NSProcessInfo, NSString, NSTimeZone, NSTimer,
-    ns_string,
-};
-use tokio::sync::{Notify, oneshot};
+use objc2_foundation::{NSBundle, NSDate, NSDateFormatter, NSLocale, NSPoint, NSString, NSTimeZone, NSURL, ns_string};
+use tokio::sync::oneshot;
 
 use crate::clock::Clock;
 use crate::host::{Host, Soon, Told};
@@ -29,11 +23,14 @@ use crate::hotkeys::HotKeys;
 use crate::keyboard;
 use crate::own::Login;
 use crate::place::Display;
-use crate::report::Machine;
 use crate::shortcuts::Key;
 
-/// How long another app may take to come to the front.
-const STEP: f64 = 0.5;
+/// Each page of System Settings is a program of its own, and the one with the
+/// permissions quits the apps.
+pub const SETTINGS: [&str; 2] = [
+    "/System/Applications/System Settings.app",
+    "/System/Library/ExtensionKit/Extensions",
+];
 
 pub struct ThisMac {
     mtm: MainThreadMarker,
@@ -68,25 +65,8 @@ impl Host for ThisMac {
         }
     }
 
-    fn machine(&self) -> Machine {
-        Machine {
-            system: NSProcessInfo::processInfo().operatingSystemVersionString().to_string(),
-            model: model(),
-            home: NSHomeDirectory().to_string(),
-        }
-    }
-
-    fn apps(&self) -> Vec<String> {
-        let in_dock = Mac.apps().into_iter().filter(|app| app.in_dock);
-        in_dock.map(|app| app.name).collect()
-    }
-
     fn microphones(&self) -> Vec<Input> {
         freefall_voice::inputs()
-    }
-
-    fn voices(&self) -> Soon<Vec<Voice>> {
-        apart(freefall_voice::voices)
     }
 
     fn login(&self) -> Soon<Login> {
@@ -102,6 +82,12 @@ impl Host for ThisMac {
         clipboard.clearContents();
         // SAFETY: a name of AppKit's, there for as long as the program runs.
         clipboard.setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString });
+    }
+
+    fn browse(&self, page: &str) {
+        if let Some(page) = NSURL::URLWithString(&NSString::from_str(page)) {
+            NSWorkspace::sharedWorkspace().openURL(&page);
+        }
     }
 
     fn keyboard(&self) -> Vec<Shortcut> {
@@ -129,44 +115,29 @@ impl Host for ThisMac {
         Some(NSStatusBar::systemStatusBar().statusItemWithLength(NSSquareStatusItemLength))
     }
 
-    fn activate(&self) {
+    fn front(&self, window: &NSWindow) {
         // What replaces it asks the app at the front to let us, and that one
         // knows nothing of us.
         #[allow(deprecated)]
         self.app().activateIgnoringOtherApps(true);
-    }
-
-    fn front(&self, window: &NSWindow) {
-        self.activate();
         window.makeKeyAndOrderFront(None);
-    }
-
-    fn step_back(&self, then: Box<dyn FnOnce()>) {
-        let is_time = Rc::new(Notify::new());
-        let (elsewhere, late) = (is_time.clone(), is_time.clone());
-        let news = NSWorkspace::sharedWorkspace().notificationCenter();
-        let elsewhere = RcBlock::new(move |_| elsewhere.notify_one());
-        let late = RcBlock::new(move |_| late.notify_one());
-        // SAFETY: both blocks run on this thread, the main one, where a
-        // workspace posts and a timer fires.
-        let (observer, timer) = unsafe {
-            let name = NSWorkspaceDidActivateApplicationNotification;
-            let observer = news.addObserverForName_object_queue_usingBlock(Some(name), None, None, &elsewhere);
-            let timer = NSTimer::scheduledTimerWithTimeInterval_repeats_block(STEP, false, &late);
-            (observer, timer)
-        };
-        self.app().deactivate();
-        spawn_on_main(self.mtm, async move {
-            is_time.notified().await;
-            // SAFETY: the one that was added there.
-            unsafe { news.removeObserver(observer.as_ref()) };
-            timer.invalidate();
-            then();
-        });
     }
 
     fn quit(&self) {
         self.app().terminate(None);
+    }
+
+    fn settings(&self) -> Vec<PathBuf> {
+        SETTINGS.map(PathBuf::from).into()
+    }
+
+    fn come_back(&self) {
+        let app = NSBundle::mainBundle().bundlePath().to_string();
+        // Without an app around it, somebody runs the program by hand.
+        if app.ends_with(".app") {
+            // They can still open it themselves.
+            let _ = Reopen::default().open(Path::new(&app), "", &[]);
+        }
     }
 }
 
@@ -185,32 +156,9 @@ fn apart<T: Send + 'static>(find_out: impl FnOnce() -> T + Send + 'static) -> So
     told
 }
 
-/// Such as "Mac15,3".
-fn model() -> String {
-    let mut model = [0_u8; 64];
-    let mut size = model.len();
-    // SAFETY: there is room for as much as it is told.
-    unsafe {
-        libc::sysctlbyname(
-            c"hw.model".as_ptr(),
-            model.as_mut_ptr().cast(),
-            &raw mut size,
-            ptr::null_mut(),
-            0,
-        )
-    };
-    CStr::from_bytes_until_nul(&model).map_or(String::new(), |model| model.to_string_lossy().into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_report_says_which_mac_it_was() {
-        let model = model();
-        assert!(!model.is_empty() && !model.contains('\0'), "{model:?}");
-    }
 
     #[test]
     fn what_takes_a_moment_comes_from_another_thread() {

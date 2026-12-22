@@ -9,7 +9,7 @@ use std::time::Duration;
 use freefall_kernel::job::unless;
 use freefall_kernel::speech::Samples;
 use freefall_live::{Desk, News, RATE, Targets, Tools};
-use freefall_speech::is_stop;
+use freefall_speech::{is_mute, is_stop};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::{Instant, timeout};
 
@@ -45,7 +45,7 @@ pub async fn talk(service: Box<dyn Service>, parts: Parts, orders: UnboundedRece
     let (say, events) = unbounded_channel();
     let (note, notes) = unbounded_channel();
     let pace = Rc::new(Pace::new(&facts));
-    let check = Check::new(&parts.finder, parts.clock, pace.clone());
+    let check = Check::new(&parts.finder, pace.clone());
     let screen = Screen {
         eyes: parts.finder.eyes.clone(),
         facts,
@@ -193,12 +193,16 @@ impl Talk {
         self.desk.tell(News::Heard {
             words: self.heard.clone(),
             complete,
+            goes_on: false,
         });
         if complete {
             self.heard.clear();
             // Another service has stopped by itself, and replies to it.
             if self.facts.duplex && is_stop(words) {
                 self.stop().await;
+            }
+            if is_mute(words) {
+                self.desk.tell(News::Muted);
             }
         }
     }
@@ -274,6 +278,7 @@ mod tests {
         News::Heard {
             words: words.into(),
             complete,
+            goes_on: false,
         }
     }
 
@@ -530,6 +535,19 @@ mod tests {
             assert!(!scene.world.desk.is_acting());
         })
         .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn who_wants_nobody_to_listen_says_so_to_us_and_not_to_the_service() {
+        for service in [facts(), duplex()] {
+            Scene::play(service, true, async |scene| {
+                scene.says([heard("stop liste", false)]).await;
+                assert_eq!(scene.news(), [hears("stop liste", false)]);
+                scene.says([heard("Stop listening.", true)]).await;
+                assert_eq!(scene.news(), [hears("Stop listening.", true), News::Muted]);
+            })
+            .await;
+        }
     }
 
     #[tokio::test(start_paused = true)]

@@ -1,7 +1,6 @@
 [package]
 name = "freefall-system"
 description = "What every part of the Mac app knows of the Mac: places on the screens, apps, windows and accessibility"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -24,6 +23,7 @@ objc2-core-graphics.workspace = true
 objc2-foundation.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
+tempfile.workspace = true
 tokio.workspace = true
 
 [[test]]

@@ -3,12 +3,16 @@
 
 mod asking;
 mod beam;
+mod bitmap;
 mod canvas;
+mod cap;
+mod capped;
 mod capsule;
 mod companion;
 mod drawings;
 mod drawn;
 mod figure;
+mod fuse;
 mod glass;
 #[cfg(any(test, feature = "testing"))]
 mod icon;
@@ -21,16 +25,21 @@ mod page;
 mod parts;
 #[cfg(any(test, feature = "testing"))]
 mod picture;
+mod pixels;
 mod place;
 mod ribbon;
 mod rings;
 mod speech;
 mod stop;
 mod swap;
+mod telling;
+mod text;
+mod typeset;
 mod words;
 
 pub(crate) use asking::Button;
-pub(crate) use canvas::{Canvas, at_once, colour, cut, locate};
+pub(crate) use canvas::{Canvas, at_once, colour, cut, locate, warm};
+pub(crate) use capped::Capped;
 pub(crate) use companion::Companion;
 pub(crate) use drawings::Drawings;
 pub(crate) use glass::{Glass, Pane};
@@ -41,10 +50,14 @@ pub(crate) use logo::logo;
 pub(crate) use outline::Outline;
 #[cfg(test)]
 pub(crate) use outline::holds;
-pub(crate) use page::page;
+pub(crate) use page::{Inks, page};
 pub(crate) use parts::sign;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use picture::picture;
+#[cfg(test)]
+pub(crate) use picture::{coloured, covered};
 pub(crate) use place::{laid, rect};
 pub(crate) use rings::Rings;
-pub(crate) use words::{Style, Words, warm};
+pub use text::{Setting, Text, letters_as_they_are, spoken};
+pub(crate) use typeset::Typeset;
+pub(crate) use words::{Style, Words};

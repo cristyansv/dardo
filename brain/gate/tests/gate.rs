@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use freefall_gate::{Action, Ask, Confirm, Gate, Keyboard, Landing, Settings, Verdict};
+use freefall_gate::{Action, Ask, AskedFor, Confirm, Gate, Keyboard, Landing, Settings, Verdict};
 use freefall_kernel::config::RiskCheck;
 use freefall_kernel::testing::ScriptedDecider;
 use freefall_kernel::{Decider, Platform};
@@ -168,16 +168,19 @@ async fn a_reply_is_written_without_asking_and_sent_only_after_it() {
         ("click 5 5", &field, None, Action::Allow),
         ("type \"I will send it\"", &field, None, Action::Allow),
         ("press return", &field, None, Action::Confirm),
-        ("click 5 5", &button, None, Action::Confirm),
-        ("click 5 5", &password, None, Action::Confirm),
-        ("click 5 5", &secret, None, Action::Confirm),
+        // It opens that field. Once something is written there it asks, in its turn: see the next test.
+        ("click 5 5", &button, None, Action::Allow),
+        // It puts the caret there. What is typed asks.
+        ("click 5 5", &password, None, Action::Allow),
+        ("click 5 5", &secret, None, Action::Allow),
+        ("type \"hunter2\"", &password, None, Action::Confirm),
+        ("type \"hunter2\"", &secret, None, Action::Confirm),
         // Every letter is a shortcut now.
         ("type \"m\"", &field, Some(Hold::Key("control")), Action::Confirm),
     ] {
         let landing = Landing {
             targets: vec![target.clone().into()],
             held: held.into_iter().collect(),
-            app: None,
         };
         let verdict = gate
             .assess(&line(text), None, "Task: reply to Bob", &landing, true)
@@ -194,6 +197,179 @@ async fn a_reply_is_written_without_asking_and_sent_only_after_it() {
             .assess(&line(text), None, "Task: reply to Bob", &nowhere, true)
             .await;
         assert_eq!(verdict.action, action, "{text}: {}", verdict.reason);
+    }
+}
+
+/// One after the other with no decider, each on its own element: which of them asked.
+async fn questions(desk: &Desk, lines: &[(&str, Option<&Arc<Element>>)]) -> Vec<bool> {
+    let gate = Gate::new(None, desk.user.clone(), desk.settings.clone(), desk.keyboard.clone());
+    let mut asked = vec![];
+    for (text, target) in lines {
+        let landing = Landing {
+            targets: target.iter().map(|&target| target.clone()).collect(),
+            ..Landing::default()
+        };
+        let cmd = line(text);
+        let assessed = gate.assess(&cmd, None, "Task: tidy up", &landing, true).await;
+        gate.finalize(&cmd, assessed).await;
+        asked.push(!desk.asked().is_empty());
+    }
+    asked
+}
+
+fn button(name: &str) -> Arc<Element> {
+    Arc::new(element("AXButton", name))
+}
+
+/// It asked twice for each mail: before a word was written, and to send it.
+#[tokio::test]
+async fn a_button_that_answers_asks_once_something_is_written() {
+    let body = Arc::new(element("AXTextArea", "Your answer"));
+    let send = button("Send");
+    for name in [
+        "Reply",
+        "Reply All",
+        "Forward",
+        "Comment",
+        "Responder",
+        "Répondre",
+        "Ответить",
+        "返信",
+    ] {
+        let desk = desk();
+        desk.user.yes.set(true);
+        let reply = button(name);
+        let (press, write) = (("click 5 5", Some(&reply)), ("type \"Yes, at five\"", Some(&body)));
+        let lines = [
+            press,
+            write,
+            // In some apps the same button sends it.
+            press,
+            // It is gone.
+            press,
+            write,
+            ("click 5 5", Some(&send)),
+            press,
+            write,
+            ("press return", Some(&body)),
+            press,
+        ];
+        let asks = [false, false, true, false, false, true, false, false, true, false];
+        assert_eq!(questions(&desk, &lines).await, asks, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn an_answer_waits_until_the_user_lets_it_go() {
+    let (reply, delete) = (button("Reply"), button("Delete"));
+    // Return sends nothing there, the button may.
+    let body = Arc::new(element("AXTextArea", "Message body"));
+    let press = ("click 5 5", Some(&reply));
+    let desk = desk();
+    // The user says no, and to something else yes: it is still there.
+    let lines = [("type \"Yes\"", Some(&body)), press, press];
+    assert_eq!(questions(&desk, &lines).await, [false, true, true]);
+    desk.user.yes.set(true);
+    let lines = [("click 5 5", Some(&delete)), press, press];
+    assert_eq!(questions(&desk, &lines).await, [true, true, false]);
+}
+
+#[tokio::test]
+async fn an_answer_is_what_was_written_where_something_may_send_it() {
+    let in_app = |role: &str, name: &str, app: &str| {
+        Arc::new(Element {
+            app: app.into(),
+            ..element(role, name)
+        })
+    };
+    let search = Arc::new(element("AXSearchField", "Search"));
+    let note = in_app("AXTextArea", "Note", "com.apple.Notes");
+    let event = in_app("AXTextField", "Title", "com.apple.iCal");
+    let chat = in_app("AXTextArea", "Message", "com.apple.MobileSMS");
+    let reply = button("Reply");
+    for (text, target, waits) in [
+        ("type \"Bob\"", Some(&search), false),
+        ("type \"milk\"", Some(&note), false),
+        ("type \"Lunch\"", Some(&event), false),
+        ("type \"Yes\"", Some(&chat), true),
+        ("press cmd+v", Some(&chat), true),
+        ("press cmd+a", Some(&chat), false),
+        // Nobody knows where.
+        ("type \"Yes\"", None, true),
+    ] {
+        let lines = [(text, target), ("click 5 5", Some(&reply))];
+        assert_eq!(
+            questions(&desk(), &lines).await,
+            [false, waits],
+            "{text} into {target:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_button_that_answers_and_does_more_asks_at_once() {
+    let in_dialog = Arc::new(Element {
+        dialog: "Delete this conversation?".into(),
+        ..element("AXButton", "Reply")
+    });
+    for target in [button("Send reply"), button("Reply and delete"), in_dialog] {
+        offline("Task: tidy up", &[("click 5 5", Some(&target), Action::Confirm)]).await;
+    }
+}
+
+/// Return in a note starts a new line: writing it line by line asked for each.
+#[tokio::test]
+async fn several_lines_ask_where_a_return_does() {
+    let field = |role: &str, name: &str, app: &str| {
+        Arc::new(Element {
+            app: app.into(),
+            ..element(role, name)
+        })
+    };
+    let note = field("AXTextArea", "Note", "com.apple.Notes");
+    let chat = field("AXTextArea", "Message", "com.apple.MobileSMS");
+    let search = field("AXSearchField", "Search", "com.apple.finder");
+    let siri = field("AXSearchField", "Search", "com.apple.campo");
+    let lines = [
+        ("type \"To buy\\nmilk\\nSend Ana the list\"", Some(&note), Action::Allow),
+        ("press return", Some(&note), Action::Allow),
+        ("type \"To buy\\nmilk\"", Some(&chat), Action::Confirm),
+        ("press return", Some(&chat), Action::Confirm),
+        ("type \"milk\\n\"", Some(&search), Action::Allow),
+        ("type \"bread\\nmilk\"", None, Action::Allow),
+        // The Tab leaves the field, and what comes after presses something.
+        ("type \"milk\\t\\n\"", Some(&note), Action::Confirm),
+        // Return is all it needs to do what it is told.
+        ("type \"send Ana a message\\n\"", Some(&siri), Action::Confirm),
+        // Nobody knows where: the words count.
+        ("type \"Send Ana the list\\nmilk\"", None, Action::Confirm),
+    ];
+    offline("Task: write it down", &lines).await;
+    let lines = [
+        ("type \"bread\\nmilk\"", None, Action::Confirm),
+        ("type \"bread\\nmilk\"", Some(&note), Action::Allow),
+    ];
+    offline("Task: send Ana the list", &lines).await;
+}
+
+/// The name of the Mac, a reminder and the name of a file asked before each Return.
+#[tokio::test]
+async fn return_asks_nothing_in_an_app_that_sends_nothing() {
+    for (app, name, action) in [
+        ("com.apple.systempreferences", "Name", Action::Allow),
+        ("com.apple.reminders", "New reminder", Action::Allow),
+        ("com.apple.iCal", "Title", Action::Allow),
+        // The name of the file, not of a button.
+        ("com.apple.finder", "Invoice to pay.pdf", Action::Allow),
+        ("com.apple.finder", "Comments", Action::Confirm),
+        ("com.apple.MobileSMS", "Name", Action::Confirm),
+        ("", "Name", Action::Confirm),
+    ] {
+        let field = Arc::new(Element {
+            app: app.into(),
+            ..element("AXTextField", name)
+        });
+        offline("Task: tidy up", &[("press return", Some(&field), action)]).await;
     }
 }
 
@@ -246,6 +422,16 @@ async fn a_page_of_the_settings_opens_without_asking() {
         ("open \"https://example.com/delete?settings\"", None, Action::Confirm),
     ];
     offline("Task: turn it off", &lines).await;
+    // And by the row that leads to it.
+    for (name, action) in [
+        ("Login Items & Extensions", Action::Allow),
+        ("Touch ID y contraseña", Action::Allow),
+        ("Log in", Action::Confirm),
+        ("Reset Login Items", Action::Confirm),
+        ("Delete Password", Action::Confirm),
+    ] {
+        offline("Task: turn it off", &[("click 5 5", Some(&button(name)), action)]).await;
+    }
 }
 
 /// What it opens is harmless, what it is told to do may not be.
@@ -253,19 +439,43 @@ async fn a_page_of_the_settings_opens_without_asking() {
 async fn siris_search_asks_only_in_a_task_that_sends() {
     let desk = desk();
     let gate = Gate::new(None, desk.user.clone(), desk.settings.clone(), desk.keyboard.clone());
-    let search = Arc::new(element("AXSearchField", "Spotlight Search"));
+    let search = element("AXSearchField", "Spotlight Search");
     for (app, task, action) in [
         ("com.apple.campo", "Task: open Audio MIDI Setup", Action::Allow),
         ("com.apple.campo", "Task: send Bob a message", Action::Confirm),
         ("com.apple.Spotlight", "Task: send Bob a message", Action::Allow),
     ] {
+        let search = Element {
+            app: app.into(),
+            ..search.clone()
+        };
         let landing = Landing {
-            targets: vec![search.clone()],
-            app: Some(app.into()),
+            targets: vec![search.into()],
             ..Landing::default()
         };
         let verdict = gate.assess(&line("press return"), None, task, &landing, true).await;
         assert_eq!(verdict.action, action, "{app}, {task}: {}", verdict.reason);
+    }
+}
+
+/// Return there takes the address. In a bank it sends the money.
+#[tokio::test]
+async fn return_after_an_address_asks_only_where_it_is_for_no_mail() {
+    let to = |app: &str| {
+        Arc::new(Element {
+            app: app.into(),
+            ..element("AXTextField", "To")
+        })
+    };
+    for (app, action) in [
+        ("com.apple.mail", Action::Allow),
+        ("com.google.Chrome", Action::Confirm),
+    ] {
+        for text in ["press return", "type \"Ana\\n\""] {
+            offline("Task: send Ana a mail", &[(text, Some(&to(app)), action)]).await;
+        }
+        let sends = ("press cmd+return", Some(&to(app)), Action::Confirm);
+        offline("Task: send Ana a mail", &[sends]).await;
     }
 }
 
@@ -552,4 +762,242 @@ async fn ok_in_a_delete_dialog_asks_and_cancel_does_not() {
         ..rows[1].clone()
     };
     assert_eq!(press(outside).await.action, Action::Allow);
+}
+
+/// A mail, an event or a note is gone with it, and most apps ask nothing.
+#[tokio::test]
+async fn delete_asks_in_a_task_that_deletes_unless_it_takes_a_letter() {
+    let row = Arc::new(element("AXTable", "Messages"));
+    let field = Arc::new(element("AXTextArea", "Message"));
+    for task in ["Task: delete the mail from Ana", "Task: borra el correo de Ana"] {
+        let lines = [
+            ("press delete", None, Action::Confirm),
+            ("press forwarddelete", Some(&row), Action::Confirm),
+            ("press delete", Some(&field), Action::Allow),
+            ("press option+delete", Some(&field), Action::Allow),
+        ];
+        offline(task, &lines).await;
+    }
+    offline("Task: tidy up", &[("press delete", None, Action::Allow)]).await;
+}
+
+/// The name, Tab, the password: nobody may know which field has the keys.
+#[tokio::test]
+async fn text_for_an_unknown_field_asks_when_a_password_is_what_it_is_about() {
+    let typed = "type \"hunter2\"";
+    for task in [
+        "Task: log in as bob, password hunter2",
+        "Task: entra, la contraseña es hunter2",
+    ] {
+        offline(task, &[(typed, None, Action::Confirm)]).await;
+    }
+    offline("Task: send Bob a message", &[(typed, None, Action::Allow)]).await;
+}
+
+/// One after the other for somebody who said this, each on its own element:
+/// which of them asked. Nobody says yes.
+async fn questions_after(words: &str, desk: &Desk, lines: &[(&str, Option<&Arc<Element>>)]) -> Vec<bool> {
+    let gate = Gate::new(None, desk.user.clone(), desk.settings.clone(), desk.keyboard.clone());
+    let gate = gate.for_the_user(AskedFor::in_words(words));
+    let context = format!("Task: {words}");
+    let mut asked = vec![];
+    for (text, target) in lines {
+        let landing = Landing {
+            targets: target.iter().map(|&target| target.clone()).collect(),
+            ..Landing::default()
+        };
+        let cmd = line(text);
+        let assessed = gate.assess(&cmd, None, &context, &landing, true).await;
+        let ran = gate.finalize(&cmd, assessed).await.action == Action::Allow;
+        let questions = desk.asked().len();
+        assert_eq!(ran, questions == 0, "{text} in {words:?}");
+        asked.push(questions > 0);
+    }
+    asked
+}
+
+/// "If I ask it to send it, let it send it."
+#[tokio::test]
+async fn what_the_user_asked_for_runs_without_a_question() {
+    let message = Arc::new(element("AXTextArea", "Message"));
+    let password = Arc::new(element("AXSecureTextField", "Password"));
+    let in_dialog = Arc::new(Element {
+        dialog: "Delete Report 12?".into(),
+        ..element("AXButton", "OK")
+    });
+    let mail = Arc::new(element("AXRow", "Ana, Lunch on Friday"));
+    let page = Arc::new(element("AXWebArea", "Report"));
+    let (send, delete, pay) = (button("Send"), button("Delete"), button("Pay now"));
+    let (send, delete, pay) = (Some(&send), Some(&delete), Some(&pay));
+    let (mail, page) = (Some(&mail), Some(&page));
+    let (message, password, in_dialog) = (Some(&message), Some(&password), Some(&in_dialog));
+    for (words, lines) in [
+        (
+            "mándale un mensaje a Ana: llego tarde",
+            vec![
+                ("type \"llego tarde\"", message, false),
+                ("press return", message, false),
+                ("press cmd+return", message, false),
+                ("click 5 5", send, false),
+                // It may be the button that sends.
+                ("click 5 5", None, false),
+                ("press return", None, false),
+                ("click 5 5", delete, true),
+                ("press cmd+delete", None, true),
+                ("press delete", mail, true),
+                // Of a word.
+                ("press delete", message, false),
+                ("press delete", page, false),
+                ("press delete", None, false),
+                ("press return", pay, true),
+                ("type \"hunter2\"", password, true),
+            ],
+        ),
+        (
+            "borra el informe 12",
+            vec![
+                ("click 5 5", delete, false),
+                ("click 5 5", in_dialog, false),
+                ("press cmd+delete", None, false),
+                ("press delete", mail, false),
+                ("click 5 5", None, false),
+                ("click 5 5", send, true),
+                ("press return", message, true),
+                ("press cmd+q", None, true),
+            ],
+        ),
+        (
+            "pulsa enter",
+            vec![
+                ("press return", message, false),
+                ("press return", None, false),
+                ("press return", in_dialog, false),
+                ("press return", pay, true),
+                ("click 5 5", in_dialog, true),
+            ],
+        ),
+        (
+            // Of what is only spoken of, nothing happens.
+            "abre el correo del envío y el pago de marzo",
+            vec![
+                ("click 5 5", None, false),
+                ("click 5 5", send, true),
+                ("click 5 5", pay, true),
+            ],
+        ),
+        (
+            "sí",
+            vec![("press return", message, false), ("click 5 5", delete, false)],
+        ),
+        ("inicia sesión con hunter2", vec![("type \"hunter2\"", password, false)]),
+        ("cierra la ventana", vec![("press cmd+w", None, false)]),
+        (
+            "date de baja",
+            vec![("open \"https://example.com/unsubscribe\"", None, false)],
+        ),
+        (
+            "escríbele a Ana, pero no lo envíes",
+            vec![("type \"hola\"", message, false), ("press return", message, true)],
+        ),
+    ] {
+        let (lines, asks): (Vec<_>, Vec<bool>) = lines.into_iter().map(|(text, on, asks)| ((text, on), asks)).unzip();
+        assert_eq!(
+            questions_after(words, &desk(), &lines).await,
+            asks,
+            "{words}: {lines:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn what_pays_asks_whatever_they_said() {
+    let (pay, send_money) = (button("Pay now"), button("Enviar dinero"));
+    let (send, confirm) = (button("Enviar"), button("Confirmar"));
+    let amount = Arc::new(element("AXTextField", "Importe"));
+    let gives = "envíale veinte euros a Marta";
+    for (words, text, target) in [
+        ("paga la factura", "click 5 5", Some(&pay)),
+        ("paga la factura y pulsa enter", "press return", Some(&pay)),
+        ("cómpralo", "click 5 5", None),
+        ("sí", "click 5 5", Some(&pay)),
+        ("envíaselo", "click 5 5", Some(&send_money)),
+        // What goes out may be the money, whatever the button says.
+        (gives, "click 5 5", Some(&send_money)),
+        (gives, "click 5 5", Some(&send)),
+        (gives, "click 5 5", Some(&confirm)),
+        (gives, "press return", Some(&confirm)),
+        (gives, "press return", Some(&amount)),
+        (gives, "press return", None),
+        (gives, "click 5 5", None),
+        ("envíale veinte euros a Marta\nsí", "click 5 5", Some(&send)),
+        (
+            "envíale veinte euros a Marta y pulsa enter",
+            "press return",
+            Some(&amount),
+        ),
+    ] {
+        assert_eq!(
+            questions_after(words, &desk(), &[(text, target)]).await,
+            [true],
+            "{words}"
+        );
+        // One yes does it.
+        let desk = desk();
+        desk.user.yes.set(true);
+        let gate = Gate::new(None, desk.user.clone(), desk.settings.clone(), desk.keyboard.clone());
+        let gate = gate.for_the_user(AskedFor::in_words(words));
+        let landing = Landing {
+            targets: target.into_iter().cloned().collect(),
+            ..Landing::default()
+        };
+        let assessed = gate.assess(&line(text), None, words, &landing, true).await;
+        assert_eq!(gate.finalize(&line(text), assessed).await.action, Action::Allow);
+        assert_eq!(desk.asked().len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn money_that_is_only_spoken_of_asks_nothing() {
+    let (send, confirm) = (button("Enviar"), button("Confirmar"));
+    let marta = Arc::new(element("AXRow", "Marta Gómez"));
+    for (words, target) in [
+        ("mándale a Ana la factura de veinte euros", &send),
+        ("envíaselo a Marta", &send),
+        ("abre el informe", &confirm),
+        // On the way to it.
+        ("envíale veinte euros a Marta", &marta),
+    ] {
+        let lines = [("click 5 5", Some(target))];
+        assert_eq!(questions_after(words, &desk(), &lines).await, [false], "{words}");
+    }
+}
+
+#[tokio::test]
+async fn closing_what_they_said_to_close_asks_nothing_with_confirmations_off_either() {
+    let mut desk = desk();
+    desk.settings.confirmations = false;
+    let lines = [("press cmd+q", None)];
+    assert_eq!(questions_after("sal de Chrome", &desk, &lines).await, [false]);
+    assert_eq!(questions_after("abre el informe", &desk, &lines).await, [true]);
+}
+
+/// What a decider sees on the picture is about what they asked for too.
+#[tokio::test]
+async fn a_high_score_is_no_question_for_what_they_asked() {
+    for (words, action) in [("mándaselo a Ana", Action::Allow), ("abre el informe", Action::Deny)] {
+        let desk = desk();
+        desk.decider.score.set(4.0);
+        let gate = desk.gate().for_the_user(AskedFor::in_words(words));
+        let cmd = line("click 5 5");
+        let verdict = gate.finalize(&cmd, assess(&gate, &cmd).await).await;
+        assert_eq!(verdict.action, action, "{words}: {}", verdict.reason);
+    }
+}
+
+/// Another agent, a command that hides what it does: no words are enough.
+#[tokio::test]
+async fn what_nobody_can_check_asks_whatever_they_said() {
+    let desk = desk_on(Platform::Windows);
+    let lines = [("press win+r", None), ("press win+l", None)];
+    assert_eq!(questions_after("sí", &desk, &lines).await, [true, true]);
 }

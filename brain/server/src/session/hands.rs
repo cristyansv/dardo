@@ -9,7 +9,7 @@ use base64::prelude::BASE64_STANDARD;
 use freefall_gate::{Action, Ask, Confirm, Verdict};
 use freefall_instant::Last;
 use freefall_kernel::{Frame, SessionClock};
-use freefall_lines::{Area, Command, Element, Point, Verb};
+use freefall_lines::{Area, Command, Element, Point, Verb, sent};
 use freefall_picture::Picture;
 use freefall_planner::{Hands, Line, LineId, Marks, Posted, Ran, Report, moves_focus};
 use freefall_protocol::brain::{self, CommandResult, InkDraw, InkShape, SafetyEvent, SafetyOutcome};
@@ -21,6 +21,9 @@ use super::client::Client;
 use super::reported::name;
 use super::terms::Terms;
 
+/// How long an app may take to move the keys after a click, a Tab or a
+/// shortcut, in seconds. Until then it says where they were.
+const SETTLES: f64 = 0.04;
 const INSPECT_SHOWS_MS: u64 = 1200;
 const MAX_APP_NAME: usize = 256;
 const CLIPBOARD_NOTICE: &str = "I copied a picture to your clipboard. It replaced what you had copied before.";
@@ -54,9 +57,10 @@ impl RunHands {
 
     fn command(&self, line: Line) -> WireCommand {
         let Line { id, cmd, frame, .. } = line;
+        let (written, reach) = sent(cmd, frame.height);
         WireCommand {
             cmd_id: name(id),
-            line: cmd.to_string(),
+            line: written,
             frame_seq: Some(frame.seq as u32),
             mode: Some(self.mode),
             element: cmd.target().map(|target| ElementRef {
@@ -65,6 +69,7 @@ impl RunHands {
             }),
             ax_only: line.ax_only.then_some(true),
             image: line.picture.map(|picture| image(&picture)),
+            reach,
         }
     }
 
@@ -89,20 +94,25 @@ impl RunHands {
 
     fn say(&self, text: &str) {
         self.client.wire.tell(ev::SAY, &Say { text: text.into() });
+        self.client.did(Last::said(self.clock.now()));
     }
 
     fn note_focus(&self, cmd: &Command, id: LineId) {
-        if moves_focus(cmd, self.terms.platform) {
-            self.client.reported.focus_moved(self.clock.now(), id);
+        if !moves_focus(cmd, self.terms.platform) {
+            return;
+        }
+        let now = self.clock.now();
+        self.client.reported.focus_moved(now, id);
+        // Plain text stays in the field that it goes into.
+        if cmd.typed().is_none_or(|text| text.contains(char::is_control)) {
+            self.client.settles.set(now + SETTLES);
         }
     }
 }
 
 impl Hands for RunHands {
     fn report(&self) -> Report {
-        self.client
-            .reported
-            .report(self.client.last_line(), self.terms.clicks_keep_app())
+        self.client.reported.report(self.client.last_line())
     }
 
     fn under(&self, (x, y): Point, frame: &Frame) -> LocalBoxFuture<'static, Option<Arc<Element>>> {
@@ -112,6 +122,15 @@ impl Hands for RunHands {
         let client = self.client.clone();
         let frame_seq = frame.seq as u32;
         Box::pin(async move { client.under(AxPlace { x, y, frame_seq }).await.map(Arc::new) })
+    }
+
+    fn keys(&self) -> LocalBoxFuture<'static, Option<Arc<Element>>> {
+        // It only says what to ask the user about.
+        if !self.terms.can("ax.focus") || !self.terms.confirmations {
+            return Box::pin(ready(None));
+        }
+        let (client, clock) = (self.client.clone(), self.clock);
+        Box::pin(async move { client.focused(clock).await.map(Arc::new) })
     }
 
     fn begin(&self, cmd: &Command, frame: &Frame) -> LineId {
@@ -142,8 +161,8 @@ impl Hands for RunHands {
             let result = done.await;
             self.note_focus(cmd, id);
             let result = result?;
-            if cmd.acts() {
-                self.client.last.set(Last::of(cmd, self.clock.now()));
+            if let Some(last) = Last::of(cmd, self.clock.now()) {
+                self.client.did(last);
             }
             if matches!(cmd.verb, Verb::Copy(_)) && self.mode != Mode::DryRun && !self.told_clipboard.replace(true) {
                 self.say(CLIPBOARD_NOTICE);
@@ -226,6 +245,7 @@ fn opened(result: &CommandResult) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use std::iter;
+    use std::time::Duration;
 
     use freefall_kernel::Config;
     use freefall_lines::Elements;
@@ -234,6 +254,7 @@ mod tests {
     use futures_util::future::join;
     use serde_json::{Value, json};
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+    use tokio::time::{Instant, sleep};
 
     use super::*;
     use crate::session::testing::event;
@@ -338,6 +359,47 @@ mod tests {
         assert!(silent.heard().is_empty());
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn asks_what_has_the_keys_once_a_line_has_moved_them() {
+        for (text, waits_ms) in [
+            ("press cmd+n", 40),
+            ("click 40 60", 40),
+            ("type \"a\\tb\"", 40),
+            ("type \"ab\"", 0),
+            ("scroll 40 60 0 5", 0),
+        ] {
+            let mut world = World::that_can(&["ax.focus"], "drive");
+            world.run(&line(text), json!(null)).unwrap();
+            world.heard();
+            let (keys, start) = (world.hands.keys(), Instant::now());
+            let answer = async {
+                let query = loop {
+                    match world.heard_of("ax.query").pop() {
+                        Some(query) => break query,
+                        None => sleep(Duration::from_millis(1)).await,
+                    }
+                };
+                assert_eq!(query["focus"], json!(true));
+                let field = json!({
+                    "role": "AXTextArea", "title": "Note", "app": "com.apple.Notes", "x": 0, "y": 0, "w": 0, "h": 0,
+                });
+                let result = json!({"query_id": query["query_id"], "elements": [field]});
+                world.client.listed(serde_json::from_value(result).unwrap());
+                start.elapsed().as_millis()
+            };
+            let (found, waited) = join(keys, answer).await;
+            assert_eq!(found.unwrap().app(), Some("com.apple.Notes"));
+            assert!((waits_ms..waits_ms + 5).contains(&waited), "{text}: {waited}");
+        }
+    }
+
+    #[tokio::test]
+    async fn asks_nothing_that_nobody_can_tell_or_needs() {
+        let mut silent = World::new("drive");
+        assert_eq!(silent.hands.keys().await, None);
+        assert!(silent.heard().is_empty());
+    }
+
     #[tokio::test]
     async fn the_app_hears_where_a_line_acts_and_then_the_line() {
         let mut world = World::new("drive");
@@ -351,6 +413,17 @@ mod tests {
             events[2].1["cmds"][0],
             json!({"cmd_id": "c_000000000001", "line": "click 40 60", "frame_seq": 5, "mode": "drive"})
         );
+    }
+
+    #[tokio::test]
+    async fn a_scroll_says_how_far_in_pixels_and_in_pages() {
+        let mut world = World::new("drive");
+        world.run(&line("scroll 40 60 down 3"), json!(null)).unwrap();
+        world.run(&line("scroll 40 60 0 300"), json!(null)).unwrap();
+        let sent = world.heard_of("computer.commands");
+        let told = |i: usize| (sent[i]["cmds"][0]["line"].clone(), sent[i]["cmds"][0]["reach"].clone());
+        assert_eq!(told(0), (json!("scroll 40 60 0 168"), json!("down 3")));
+        assert_eq!(told(1), (json!("scroll 40 60 0 300"), json!(null)));
     }
 
     #[tokio::test]

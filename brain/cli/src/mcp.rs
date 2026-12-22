@@ -122,7 +122,7 @@ mod tests {
     async fn answered(message: Value) -> Option<Value> {
         let brain = async |request: Value| match request["op"].as_str() {
             Some("observe") => Ok(json!({"seq": 3, "jpeg": "/9j/"})),
-            Some("act") => Err("busy, stop the active task first".into()),
+            Some("act") => Err("busy".into()),
             _ => Ok(request),
         };
         reply(&message.to_string(), brain).await
@@ -157,7 +157,7 @@ mod tests {
         assert_eq!(screen["content"][1]["data"], "/9j/");
         let refused = called("freefall_act", json!({"lines": ["press tab"]})).await;
         assert_eq!(refused["isError"], true);
-        assert_eq!(refused["content"][0]["text"], "busy, stop the active task first");
+        assert_eq!(refused["content"][0]["text"], "busy");
     }
 
     #[tokio::test]

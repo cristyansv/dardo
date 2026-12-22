@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use freefall_lines::Button;
-use freefall_lines::keys::{is_media, is_modifier};
+use freefall_lines::keys::{is_media, is_modifier, is_screenshot};
 use freefall_protocol::Mode;
 use freefall_system::{Facts, Handle, Process};
 
@@ -15,12 +15,14 @@ use crate::order::{Action, Done, Refusal, Scope, Target};
 use crate::plan::{Route, To};
 use crate::{aim, chords, find};
 
-/// No app would do anything with that: it is for the sound, the brightness or
-/// the music.
+/// No app would do anything with those keys: they are for the sound, the brightness or the music, or take a picture of
+/// the screen.
 fn is_for_the_mac(action: &Action) -> bool {
     match action {
         Action::Press(keys) => {
-            keys.iter().any(|key| is_media(key)) && keys.iter().all(|key| is_media(key) || is_modifier(key))
+            let is_media =
+                keys.iter().any(|key| is_media(key)) && keys.iter().all(|key| is_media(key) || is_modifier(key));
+            is_media || is_screenshot(keys)
         }
         Action::Hold(key) | Action::Release(key) => is_media(key),
         _ => false,
@@ -39,7 +41,12 @@ impl Runner {
         if scope.mode == Mode::Background && !is_for_the_mac(action) {
             return self.act_behind(action, app, selection, ticket);
         }
-        let events = self.plan(action);
+        let there = app.and_then(|app| self.process_of(app)).map(|app| app.pid);
+        let measured = match scope.mode {
+            Mode::DryRun => None,
+            _ => self.measured(action, there, ticket)?,
+        };
+        let events = self.plan(measured.as_ref().unwrap_or(action));
         chords::check(&events, &self.held, app.is_some())?;
         match app {
             _ if scope.mode == Mode::DryRun => self.send(&events, Route::all(To::Nowhere), None, ticket),
@@ -114,7 +121,8 @@ impl Runner {
     }
 
     fn send_behind(&mut self, action: &Action, process: Process, ticket: &Ticket) -> Result<Done, Refusal> {
-        let events = self.plan(action);
+        let measured = self.measured(action, Some(process.pid), ticket)?;
+        let events = self.plan(measured.as_ref().unwrap_or(action));
         chords::check(&events, &self.held, true)?;
         self.send(&events, Route::all(To::Process(process.pid)), None, ticket)
     }

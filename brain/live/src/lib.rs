@@ -13,6 +13,8 @@ mod matching;
 mod mind;
 mod pointing;
 mod prompt;
+#[cfg(test)]
+mod random_talk;
 mod reply;
 mod request;
 mod targets;
@@ -29,4 +31,4 @@ pub use live::{Live, Parts};
 pub use mind::Answer;
 pub use prompt::{Reaches, for_computer, instructions};
 pub use targets::Targets;
-pub use tools::{AFTER_A_FAILURE, Tools};
+pub use tools::{AFTER_A_FAILURE, BUSY, Tools};

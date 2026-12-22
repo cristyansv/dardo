@@ -1,0 +1,290 @@
+//! The settings: all there is to set, on one page.
+
+use freefall_app::{Settings, Update, View};
+use freefall_stage::brand::NAME;
+use freefall_voice::login_item::State;
+
+use super::capital;
+use super::version::news;
+use crate::own::{Login, Own, Todo, Window};
+use crate::page::{Page, Row, button, choice, label, line, switch, title};
+
+/// Where its code is, and where one says that something does not work.
+const HOME: &str = "https://github.com/manurueda/dardo";
+
+pub fn page(view: &View, own: &Own) -> Page {
+    let settings = &view.settings;
+    let asks = switch(settings.confirmations, |on, own| {
+        own.change(move |settings| settings.confirmations = on);
+    });
+    let sent = button("Read", |own| own.open(Window::FirstSteps)).named("Read what is sent");
+    let history = button("Open", |own| own.open(Window::History)).named("Open the history");
+    let last = [
+        microphone(settings, own),
+        line("Ask before anything I didn’t ask for").with(asks),
+        line("What is sent").with(sent),
+        line("History").with(history),
+        version(view),
+    ];
+    let first = vec![title("Settings")];
+    let all = [first, at_login(&own.login), talk_key(settings, own), last.into()];
+    Page(all.into_iter().flatten().collect())
+}
+
+/// And where it comes from: a newer one that does not come by itself is there
+/// to be fetched.
+fn version(view: &View) -> Row {
+    let (title, page) = match &view.update {
+        Some(Update::Out(release)) => ("Download", release.page.to_string()),
+        _ => ("GitHub", HOME.to_owned()),
+    };
+    let home = button(title, move |own| own.todo.push(Todo::Browse(page.clone())));
+    let version = line(format!("{NAME} {}", view.version));
+    version.noted(news(view)).loose().with(home)
+}
+
+fn at_login(Login { state, trouble }: &Login) -> Vec<Row> {
+    // Only an app in its bundle can.
+    if *state == State::Unavailable {
+        return vec![];
+    }
+    let opens = switch(*state != State::Off, |on, own| own.todo.push(Todo::OpenAtLogin(on)));
+    let is_waiting = *state == State::NeedsApproval;
+    let approve = is_waiting.then(|| "Approve it in System Settings > General > Login Items".to_owned());
+    let wrong = trouble.as_deref().map(capital).or(approve);
+    with_what_is_wrong(line("Open at login").with(opens), wrong)
+}
+
+fn talk_key(settings: &Settings, own: &Own) -> Vec<Row> {
+    let row = line("Talk key");
+    if own.is_recording {
+        let cancel = button("Cancel", |own| own.record(false));
+        return with_what_is_wrong(row.noted("Press the keys").with(cancel), own.refusal.clone());
+    }
+    let now = settings.talk_shortcut(&own.keyboard.changes);
+    let change = button("Change", |own| own.record(true)).named(format!("Change the talk key, now {}", now.words()));
+    with_what_is_wrong(row.noted(now.to_string()).with(change), own.keyboard.trouble(&now))
+}
+
+fn with_what_is_wrong(row: Row, why: Option<String>) -> Vec<Row> {
+    let why = why.map(|why| label(why).wrapped().close());
+    [Some(row), why].into_iter().flatten().collect()
+}
+
+fn microphone(settings: &Settings, own: &Own) -> Row {
+    let here = own
+        .microphones
+        .iter()
+        .map(|one| (Some(one.id.clone()), one.name.clone()));
+    let mut options: Vec<_> = [(None, "System default".to_owned())].into_iter().chain(here).collect();
+    if !options.iter().any(|(id, _)| *id == settings.microphone) {
+        options.push((settings.microphone.clone(), "One that is not connected".into()));
+    }
+    line("Microphone").with(choice(options, &settings.microphone, |id, own| {
+        let id = id.clone();
+        own.change(move |settings| settings.microphone = id);
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use freefall_app::Shortcut;
+    use freefall_voice::Input;
+
+    use super::*;
+    use crate::testing::samples::{ready, release, with_news};
+
+    const CHANGE: &str = "Change the talk key, now Control and Space";
+
+    fn with(settings: Settings) -> View {
+        View {
+            settings: Arc::new(settings),
+            ..View::default()
+        }
+    }
+
+    fn shown(own: &Own) -> Page {
+        page(&ready(), own)
+    }
+
+    fn keys(text: &str) -> Shortcut {
+        text.parse().unwrap()
+    }
+
+    #[test]
+    fn there_is_only_this() {
+        assert_eq!(
+            shown(&Own::default()).words(),
+            [
+                "Settings",
+                "Open at login",
+                "Talk key",
+                "⌃Space",
+                "Microphone",
+                "Ask before anything I didn’t ask for",
+                "What is sent",
+                "History",
+                &format!("{NAME} 1.2.3"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_control_changes_its_own_setting_and_no_other() {
+        let mut own = Own {
+            microphones: vec![Input {
+                id: "2".into(),
+                name: "AirPods".into(),
+            }],
+            ..Own::default()
+        };
+        let usual = Settings::default();
+        let page = shown(&own);
+        page.turn("Ask before anything I didn’t ask for", !usual.confirmations, &mut own);
+        page.choose("Microphone", "AirPods", &mut own);
+        let expected = Settings {
+            confirmations: !usual.confirmations,
+            microphone: Some("2".into()),
+            ..usual.clone()
+        };
+        assert_eq!(own.changed(&usual), expected);
+    }
+
+    #[test]
+    fn a_microphone_that_is_gone_stays_the_one() {
+        let settings = Settings {
+            microphone: Some("2".into()),
+            ..Settings::default()
+        };
+        let page = page(&with(settings), &Own::default());
+        assert_eq!(
+            page.options("Microphone"),
+            (
+                vec!["System default", "One that is not connected"],
+                Some("One that is not connected")
+            )
+        );
+    }
+
+    #[test]
+    fn it_leads_to_what_is_sent_to_the_history_and_to_its_home() {
+        let mut own = Own::default();
+        let page = shown(&own);
+        page.press("Read what is sent", &mut own);
+        page.press("Open the history", &mut own);
+        page.press("GitHub", &mut own);
+        let [
+            Todo::Open(Window::FirstSteps),
+            Todo::Open(Window::History),
+            Todo::Browse(home),
+        ] = &own.todo[..]
+        else {
+            panic!("three things to do");
+        };
+        assert_eq!(home, HOME);
+    }
+
+    #[test]
+    fn a_newer_version_comes_by_itself_or_is_there_to_be_fetched() {
+        let mut own = Own::default();
+        let comes = page(&with_news(Update::Coming(release())), &own);
+        assert_eq!(comes.words().last(), Some(&"Updating to 9.0.1"));
+        assert!(comes.has("GitHub"));
+        page(&with_news(Update::Out(release())), &own).press("Download", &mut own);
+        assert!(matches!(&own.todo[..], [Todo::Browse(page)] if *page == release().page.to_string()));
+    }
+
+    #[test]
+    fn it_opens_at_login_when_macos_lets_it() {
+        let with = |state| {
+            let login = Login { state, trouble: None };
+            shown(&Own {
+                login,
+                ..Own::default()
+            })
+        };
+        let mut own = Own::default();
+        assert!(!with(State::Off).is_on("Open at login"));
+        with(State::Off).turn("Open at login", true, &mut own);
+        assert!(matches!(own.todo[..], [Todo::OpenAtLogin(true)]));
+        assert!(with(State::On).is_on("Open at login"));
+        // The user has to approve it in the System Settings, and can take it back here.
+        let waits = with(State::NeedsApproval);
+        assert!(waits.is_on("Open at login"));
+        assert_eq!(
+            waits.words()[2],
+            "Approve it in System Settings > General > Login Items"
+        );
+        assert!(!with(State::Unavailable).has("Open at login"));
+    }
+
+    #[test]
+    fn it_says_why_macos_did_not_let_it() {
+        let login = Login {
+            state: State::Off,
+            trouble: Some("could not turn on opening at login: not allowed".into()),
+        };
+        let page = shown(&Own {
+            login,
+            ..Own::default()
+        });
+        assert!(!page.is_on("Open at login"));
+        assert_eq!(page.words()[2], "Could not turn on opening at login: not allowed");
+    }
+
+    #[test]
+    fn the_next_keys_they_press_are_the_ones_to_talk() {
+        let mut own = Own::default();
+        shown(&own).press(CHANGE, &mut own);
+        assert!(shown(&own).words().contains(&"Press the keys"));
+        own.pressed(keys("option+cmd+k"), &Settings::default());
+        let settings = own.changed(&Settings::default());
+        assert_eq!(settings.talk, Some(keys("option+cmd+k")));
+        assert!(page(&with(settings), &own).words().contains(&"⌥⌘K"));
+        // Nobody asked for these.
+        own.pressed(keys("option+cmd+j"), &Settings::default());
+        assert!(own.todo.is_empty());
+    }
+
+    #[test]
+    fn esc_or_cancel_leaves_them_as_they_were() {
+        let mut own = Own::default();
+        shown(&own).press(CHANGE, &mut own);
+        own.pressed(keys("escape"), &Settings::default());
+        assert!(shown(&own).has(CHANGE));
+        shown(&own).press(CHANGE, &mut own);
+        shown(&own).press("Cancel", &mut own);
+        assert!(shown(&own).has(CHANGE));
+        assert!(own.todo.is_empty());
+    }
+
+    #[test]
+    fn keys_they_cannot_have_are_refused_and_it_waits_for_others() {
+        let mut own = Own::default();
+        shown(&own).press(CHANGE, &mut own);
+        for (refused, why) in [
+            ("cmd+space", "Spotlight"),
+            ("shift+cmd+space", "already a Freefall shortcut"),
+        ] {
+            own.pressed(keys(refused), &Settings::default());
+            let words = shown(&own).words().join("\n");
+            assert!(words.contains(why) && words.contains("Press the keys"), "{words}");
+        }
+        own.pressed(keys("option+cmd+k"), &Settings::default());
+        assert_eq!(own.changed(&Settings::default()).talk, Some(keys("option+cmd+k")));
+        assert!(!shown(&own).words().join("\n").contains("already"));
+    }
+
+    #[test]
+    fn it_says_when_another_app_has_them() {
+        let mut own = Own::default();
+        own.keyboard.taken = vec![Shortcut::talk()];
+        assert!(
+            shown(&own)
+                .words()
+                .contains(&"Another app uses ⌃Space. Pick another shortcut.")
+        );
+    }
+}

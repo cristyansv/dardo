@@ -27,7 +27,7 @@ use crate::card;
 use crate::clocks::{Marks, Unseen};
 use crate::drawings::{Drawings, drawing_news};
 use crate::elements::{ElementStore, TABLE_WAIT};
-use crate::forecast::{Forecast, Planned};
+use crate::forecast::{Forecast, Planned, Where};
 use crate::halt::Halt;
 use crate::hands::Hands;
 use crate::hold::FrameHold;
@@ -182,10 +182,7 @@ impl Runner {
     fn start_turn(&self) -> Turned {
         self.drawings.new_turn();
         self.repeats.borrow_mut().new_turn();
-        let Parts {
-            gate, hands, forecast, ..
-        } = &self.parts;
-        forecast.borrow_mut().new_turn(gate.held(), hands.report().front_bundle);
+        self.parts.forecast.borrow_mut().new_turn(self.parts.gate.held());
         self.turned.take()
     }
 
@@ -205,7 +202,10 @@ impl Runner {
         } = &self.parts;
         let (table, report) = (self.table(), hands.report());
         let elements = table.as_ref().map(|table| &table.elements);
-        let ask = |at| hands.under(at, frame);
+        let ask = |place| match place {
+            Where::Under(at) => hands.under(at, frame),
+            Where::Keys => hands.keys(),
+        };
         let planned = forecast.borrow_mut().plan(&cmd, elements, &report, ask);
         let check = {
             let (gate, cmd, frame) = (gate.clone(), cmd.clone(), frame.clone());

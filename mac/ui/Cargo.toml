@@ -1,7 +1,6 @@
 [package]
 name = "freefall-ui"
-description = "The windows of the Mac app: the box in the menu bar, settings, history, the first steps and the shortcuts"
-version.workspace = true
+description = "The windows of the Mac app: the menu, the settings, the history, the first steps and the shortcuts"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -9,19 +8,17 @@ publish.workspace = true
 
 [features]
 # The windows without the user's screen, for the tests and the pictures.
-testing = ["dep:serde_json"]
+testing = ["dep:serde_json", "freefall-stage/testing"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 freefall-app.workspace = true
 freefall-data.workspace = true
-freefall-hands.workspace = true
 freefall-kernel.workspace = true
 freefall-protocol.workspace = true
 freefall-stage.workspace = true
 freefall-system.workspace = true
 freefall-voice.workspace = true
 block2.workspace = true
-libc.workspace = true
 objc2.workspace = true
 objc2-app-kit.workspace = true
 objc2-foundation.workspace = true
@@ -30,6 +27,7 @@ tokio.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 freefall-ui = { path = ".", features = ["testing"] }
+libc.workspace = true
 
 [[test]]
 name = "windows"

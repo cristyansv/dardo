@@ -10,11 +10,21 @@ use super::place::rect;
 use crate::brand::{DEEP, LIGHT};
 use crate::colour::Colour;
 use crate::geometry::Size;
-use crate::logo::{HIGH, WIDE, logo as outlines};
+use crate::logo::{Logo, logo as outlines};
 use crate::theme::WHITE;
 
+/// How large its letters are, in the points of the picture.
+const LETTERS: f64 = 200.0;
+
 pub(crate) fn logo(canvas: Canvas) -> Retained<CALayer> {
-    let size = Size::new(WIDE, HIGH);
+    let Logo {
+        dart,
+        needle,
+        name,
+        wide,
+        high,
+    } = outlines(LETTERS);
+    let size = Size::new(wide.ceil(), high.ceil());
     let sheet = || {
         let sheet = canvas.group();
         sheet.setFrame(rect(size.at(0.0, 0.0)));
@@ -25,13 +35,11 @@ pub(crate) fn logo(canvas: Canvas) -> Retained<CALayer> {
     logo.setGeometryFlipped(true);
     whole.addSublayer(&logo);
 
-    let [dart, needle, name] = outlines();
     let area = CGPath::path_bounding_box(Some(&dart));
     let area = Rect::new(area.origin.x, area.origin.y, area.size.width, area.size.height).grown(1.0);
     let light = if canvas.look.is_dark { LIGHT } else { DEEP };
     let light = canvas.gradient(area, &light.map(Colour::hex), (0.0, 0.0), (0.85, 0.85));
-    let within = canvas.group();
-    within.setFrame(rect(size.at(0.0, 0.0)));
+    let within = sheet();
     within.addSublayer(&light);
     cut(&within, &canvas.fill(&dart, WHITE));
     logo.addSublayer(&within);

@@ -58,11 +58,11 @@ impl Plan {
         let mut modes = vec![Mode::DryRun];
         modes.extend(Some(self.mode).filter(|mode| *mode != Mode::DryRun));
         let mut can = CAPABILITIES.to_vec();
-        can.push("ax.at");
+        can.extend(["ax.at", "ax.focus"]);
         can.extend(self.drawing.then_some("draw"));
         can.extend(self.drawings_seen.then_some("draw.visible"));
         SessionCreate {
-            client: Some(concat!("Freefall.app/", env!("CARGO_PKG_VERSION")).into()),
+            client: Some("Freefall.app".into()),
             modes,
             mode: self.mode,
             target_app: self.only_app.clone(),

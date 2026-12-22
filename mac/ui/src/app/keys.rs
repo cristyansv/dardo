@@ -10,16 +10,21 @@ use crate::host::Told;
 use crate::own::ESC;
 use crate::shortcuts::{self, Key};
 
+/// The places of the keys that move through a menu, as macOS numbers them.
+const RETURN: u16 = 36;
+const DOWN: u16 = 125;
+const UP: u16 = 126;
+
 impl App {
     /// Has the shortcuts that the settings say, and no others.
     pub(super) fn grab(&self) {
         let settings = self.view.borrow().settings.clone();
         let mut own = self.own.borrow_mut();
-        let wanted = shortcuts::wanted(&settings, &own.keyboard, own.recording);
+        let wanted = shortcuts::wanted(&settings, &own.keyboard, own.is_recording);
         if *self.ours.borrow() != wanted {
             let taken = self.host.grab(&wanted, self.told());
-            // While they choose another one, nothing is known to be better.
-            if own.recording.is_none() {
+            // While they choose others, nothing is known to be better.
+            if !own.is_recording {
                 own.keyboard.taken = taken;
             }
             self.ours.replace(wanted);
@@ -50,16 +55,21 @@ impl App {
     /// In one of our windows. `true`: nobody else gets it.
     pub fn key_down(&self, event: &NSEvent) -> bool {
         let keys = shortcuts::from_flags(event.keyCode(), event.modifierFlags().0 as u64);
-        if self.own.borrow().recording.is_some() {
+        if self.own.borrow().is_recording {
             let settings = self.view.borrow().settings.clone();
             self.act(Box::new(move |own| own.pressed(keys, &settings)));
             return true;
         }
-        let command_box = &self.windows.command_box;
-        let closes = keys.code == ESC && command_box.is_open() && !command_box.is_composing();
-        if closes {
-            command_box.close();
+        let menu_box = &self.windows.menu_box;
+        let is_alone = keys.modifiers.is_empty();
+        match keys.code {
+            _ if !menu_box.is_open() || !is_alone => return false,
+            ESC => menu_box.close(),
+            DOWN => menu_box.step(1),
+            UP => menu_box.step(-1),
+            RETURN => return menu_box.press(),
+            _ => return false,
         }
-        closes
+        true
     }
 }

@@ -37,6 +37,8 @@ pub struct Element {
     /// The open menu, popover, sheet or dialog it is in.
     pub layer: String,
     pub is_disabled: bool,
+    /// The bundle id of the app it belongs to.
+    pub app: String,
     /// In pixels of the picture.
     pub area: Area,
 }
@@ -61,6 +63,7 @@ impl Element {
                 .filter(|layer| LAYERS.contains(&layer.as_str()))
                 .unwrap_or_default(),
             is_disabled: told.enabled == Some(false),
+            app: words(told.app),
             area: Area {
                 x: told.x,
                 y: told.y,
@@ -96,6 +99,11 @@ impl Element {
     fn own_names(&self) -> impl Iterator<Item = &str> {
         let names = [&self.title, &self.label, &self.placeholder, &self.help, &self.id];
         names.into_iter().map(String::as_str).filter(|name| !name.is_empty())
+    }
+
+    /// `None`: nobody said which.
+    pub fn app(&self) -> Option<&str> {
+        Some(self.app.as_str()).filter(|app| !app.is_empty())
     }
 
     /// Its name, no longer than a sentence can take.
@@ -232,10 +240,15 @@ mod tests {
             value: Some("x".repeat(500)),
             layer: Some("window".into()),
             enabled: Some(false),
+            app: Some("com.apple.Notes".into()),
             x: 5,
             ..AxElement::default()
         };
         let element = Element::read(told).unwrap();
+        assert_eq!(
+            (element.app(), Element::default().app()),
+            (Some("com.apple.Notes"), None)
+        );
         assert_eq!(
             (&*element.role, &*element.title, &*element.help),
             ("AXButton", "Send now", "")

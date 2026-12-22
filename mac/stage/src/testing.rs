@@ -1,7 +1,6 @@
 //! For tests: what is shown, as somebody who looks at the screen can tell it.
 
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use freefall_system::{Display, Point, Rect};
@@ -15,7 +14,7 @@ use crate::motion::Motion;
 use crate::overlay::Card;
 use crate::paint::{self, Canvas, Companion, Drawings, ICON, Rings, at_once, picture, rect};
 use crate::scene::Scene;
-use crate::shape::Shape;
+use crate::taken::Taken;
 use crate::theme::Look;
 
 /// How well two colours can be told apart, from 1 to 21, as WCAG counts it.
@@ -31,8 +30,14 @@ pub struct Read {
     pub pill: String,
     /// All of it, also while its letters still come.
     pub bubble: Option<String>,
+    /// What the user can do next, also while something else is said.
+    pub hint: Option<String>,
     /// What the question is about.
     pub asks: Option<String>,
+    /// What it does by itself after a while, and how to stop that.
+    pub notice: Option<(String, String)>,
+    /// How long the question or the notice waits still.
+    pub left: Option<Duration>,
     /// How many drawings there are.
     pub drawings: usize,
     /// Where the companion was sent.
@@ -50,7 +55,10 @@ impl Scene {
                 None => String::new(),
             },
             bubble: self.speech(now).map(|bubble| bubble.text.clone()),
+            hint: self.hint.as_ref().map(|hint| hint.text.clone()),
             asks: self.question.as_ref().map(|question| question.about.clone()),
+            notice: (self.notice.as_ref()).map(|notice| (notice.about.clone(), notice.stops.clone())),
+            left: self.wait().map(|wait| wait.left(now)),
             drawings: self.marks.iter().filter(|mark| !mark.life.is_gone(now)).count(),
             goes_to: self.trip.as_ref().and_then(|trip| trip.to),
             voice: self.voice,
@@ -91,10 +99,16 @@ pub struct Shot {
     pub is_dark: bool,
     /// Increase Contrast.
     pub is_strong: bool,
+    /// Pixels to a point.
+    pub scale: f64,
+    /// So many points of a long answer are above what shows of it.
+    pub scrolled: f64,
+    /// Else it is clear, to lay it on another one.
+    pub has_desk: bool,
 }
 
 impl Shot {
-    /// The bytes of a PNG, two pixels to a point.
+    /// The bytes of a PNG.
     pub fn paint(&self, scene: &Scene, now: Instant) -> Vec<u8> {
         let canvas = Canvas {
             look: Look {
@@ -103,28 +117,28 @@ impl Shot {
                 is_still: false,
                 is_opaque: false,
             },
-            scale: 2.0,
+            scale: self.scale,
             still_at: Some(Duration::from_millis(400)),
         };
         at_once(|| {
-            let desk = canvas.desk(self.area);
+            let desk = canvas.desk(self.area, self.has_desk);
             let body = Motion::default().step(scene, self.pointer, false, now);
             let display = Display {
                 id: 1,
                 area: self.area,
                 scale: canvas.scale,
             };
-            let cards = self.cards(canvas, scene);
-            let places = cards.iter().map(|(number, area, _)| (*number, *area)).collect();
             let mut rings = Rings::new(canvas, display);
             rings.show(scene, now);
             desk.addSublayer(&rings.layer);
             let mut drawings = Drawings::new(canvas, display);
-            drawings.show(scene, &places, now);
+            drawings.arrange(scene, None, now);
+            let card = self.card(canvas, scene, &drawings.taken());
+            drawings.show(scene, card.as_ref().map(|(number, area, _)| (*number, *area)), now);
             let hovered = drawings.at(self.pointer, now);
             drawings.hover(hovered.map(|(number, _)| number));
             desk.addSublayer(&drawings.layer);
-            for (_, _, card) in cards {
+            if let Some((_, _, card)) = card {
                 desk.addSublayer(&card);
             }
             let mut companion = Companion::new(canvas, self.area);
@@ -134,22 +148,17 @@ impl Shot {
         })
     }
 
-    /// The answers, whose windows are never shown.
-    fn cards(&self, canvas: Canvas, scene: &Scene) -> Vec<(u64, Rect, Retained<CALayer>)> {
-        let answer = |mark: &Arc<Mark>| match mark.drawing.shape {
-            Shape::Answer(about) => {
-                let main = MainThreadMarker::new().expect("AppKit makes a card only on the main thread");
-                let card = Card::new(main, canvas, mark.number, &mark.drawing, Rc::new(|_| {}));
-                let area = card.place(about, self.area);
-                let layer = card.picture(main);
-                // The desk counts from its bottom.
-                let (x, y) = (area.x - self.area.x, self.area.bottom() - area.bottom());
-                layer.setFrame(rect(Rect::new(x, y, area.w, area.h)));
-                Some((mark.number, area, layer))
-            }
-            _ => None,
-        };
-        scene.marks.iter().filter_map(answer).collect()
+    /// The answer, whose window is never shown: its number, and where it is.
+    fn card(&self, canvas: Canvas, scene: &Scene, taken: &Taken) -> Option<(u64, Rect, Retained<CALayer>)> {
+        let Mark { number, drawing, .. } = &**scene.marks.iter().find(|mark| mark.drawing.is_answer())?;
+        let main = MainThreadMarker::new().expect("AppKit makes a card only on the main thread");
+        let card = Card::new(main, canvas, *number, drawing, Rc::new(|_| {}));
+        let area = card.place(drawing.shape.bounds(), self.area, taken);
+        let layer = card.picture(main, canvas, self.scrolled);
+        // The desk counts from its bottom.
+        let (x, y) = (area.x - self.area.x, self.area.bottom() - area.bottom());
+        layer.setFrame(rect(Rect::new(x, y, area.w, area.h)));
+        Some((*number, area, layer))
     }
 }
 
@@ -241,9 +250,18 @@ mod tests {
             (asked.pill.as_str(), asked.asks.as_deref()),
             ("Press Send", Some("Press Send"))
         );
+        stage.notice(
+            "Send “Hi” to Ana",
+            "Say “cancel” to stop",
+            Duration::from_secs(3),
+            at(2),
+        );
+        let told = Some(("Send “Hi” to Ana".to_owned(), "Say “cancel” to stop".to_owned()));
+        assert_eq!((read(2).asks, read(2).notice), (None, told));
+        assert_eq!(read(4).left, Some(Duration::from_secs(1)));
         stage.answered(true, at(2));
         let answered = read(2);
-        assert_eq!((answered.pill.as_str(), answered.asks), ("Working", None));
+        assert_eq!((answered.pill.as_str(), answered.notice), ("Working", None));
     }
 
     #[test]

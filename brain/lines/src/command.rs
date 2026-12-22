@@ -4,9 +4,10 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::drawing::{Drawing, Erase};
 use crate::element::{Element, Target};
-use crate::keys::{self, Key};
+use crate::keys::{self, Key, has_line_break};
 use crate::place::{Area, Place, Point};
 use crate::quotes::quote;
+use crate::reach::Reach;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub enum Button {
@@ -37,10 +38,9 @@ pub enum Verb {
         from: Point,
         to: Point,
     },
-    /// Down and to the right in pixels.
     Scroll {
         at: Point,
-        by: Point,
+        by: Reach,
     },
     /// Into whatever has the keyboard focus.
     Type(String),
@@ -137,6 +137,12 @@ impl Command {
         }
     }
 
+    /// Return goes down, whatever goes down with it: a line break in what is
+    /// typed is one.
+    pub fn presses_return(&self) -> bool {
+        self.keys().contains(&"return") || self.typed().is_some_and(has_line_break)
+    }
+
     /// The element of the list that the line names.
     pub fn target(&self) -> Option<&Target> {
         match &self.verb {
@@ -228,10 +234,7 @@ impl Display for Verb {
                 from: (x1, y1),
                 to: (x2, y2),
             } => write!(f, "drag {x1} {y1} {x2} {y2}"),
-            Verb::Scroll {
-                at: (x, y),
-                by: (dx, dy),
-            } => write!(f, "scroll {x} {y} {dx} {dy}"),
+            Verb::Scroll { at: (x, y), by } => write!(f, "scroll {x} {y} {by}"),
             Verb::Type(text) => write!(f, "type {}", quote(text)),
             Verb::Press(keys) => write!(f, "press {}", keys::joined(keys)),
             Verb::Hold(what) => write!(f, "hold {what}"),

@@ -21,6 +21,13 @@ pub const KEYS: &[Key] = &[
     "rightcmd", "rightshift", "rightoption", "rightcontrol",
 ];
 
+/// Characters that type as Return: line feed, carriage return, Enter
+/// (U+0003), vertical tab, form feed, the file/group/record separators, next
+/// line, and the Unicode line and paragraph separators.
+pub const LINE_BREAKS: &[char] = &[
+    '\n', '\r', '\x03', '\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\u{85}', '\u{2028}', '\u{2029}',
+];
+
 #[rustfmt::skip]
 const MEDIA: &[Key] = &[
     "volumeup", "volumedown", "mute", "brightnessup", "brightnessdown", "playpause", "nexttrack", "previoustrack",
@@ -96,6 +103,18 @@ pub fn is_media(key: &str) -> bool {
     MEDIA.contains(&key)
 }
 
+/// A Mac takes a picture of its whole screen with them, whatever app is in front, and needs no more of the user. The
+/// other keys for a screenshot wait for their hand.
+pub fn is_screenshot(keys: &[Key]) -> bool {
+    let mut keys: Vec<&str> = keys
+        .iter()
+        .map(|key| unside(key))
+        .filter(|key| *key != "control")
+        .collect();
+    keys.sort_unstable();
+    keys == ["3", "cmd", "shift"]
+}
+
 /// `cmd` for `rightcmd`: the one on the left does the same.
 pub fn unside(key: &str) -> &str {
     key.strip_prefix("right").filter(|left| !left.is_empty()).unwrap_or(key)
@@ -119,6 +138,10 @@ pub(crate) fn written(key: Key) -> &'static str {
     }
 }
 
+pub fn has_line_break(text: &str) -> bool {
+    text.contains(LINE_BREAKS)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,6 +163,24 @@ mod tests {
         }
         assert!(ALIASES.iter().all(|(key, _)| KEYS.contains(key)));
         assert!(MODIFIERS.iter().chain(MEDIA).all(|key| KEYS.contains(key)));
+    }
+
+    #[test]
+    fn a_screenshot_is_of_the_whole_screen() {
+        let takes_one = |keys| is_screenshot(&combo(keys, false).unwrap());
+        for keys in ["cmd+shift+3", "shift+rightcmd+3", "ctrl+cmd+shift+3"] {
+            assert!(takes_one(keys), "{keys}");
+        }
+        for keys in [
+            "cmd+shift+4",
+            "cmd+shift+5",
+            "cmd+3",
+            "shift+3",
+            "3",
+            "cmd+shift+option+3",
+        ] {
+            assert!(!takes_one(keys), "{keys}");
+        }
     }
 
     #[test]

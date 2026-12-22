@@ -1,15 +1,16 @@
 //! What the user wants, from the windows of the app.
 
-use freefall_voice::Permission;
+use freefall_system::Point;
 
 use crate::settings::Settings;
+use crate::shortcut::Shortcut;
 
 pub enum Wish {
     /// Something they typed.
     Ask(String),
     /// Only show what it would do for this.
     Rehearse(String),
-    /// The talk keys went down, or up.
+    /// The talk keys went down, or up. A tap is for [`Wish::Live`].
     Talk(bool),
     Live(bool),
     /// Everything, at once.
@@ -22,12 +23,15 @@ pub enum Wish {
     Insert,
     CloseCard,
     Change(Box<dyn FnOnce(&mut Settings) + Send>),
-    /// Hear the voice that reads the answers.
-    TryVoice,
     /// A key by its name, or no key of that name any more.
     Key(String, Option<String>),
-    /// They clicked on "Allow".
-    Allow(Permission),
+    /// What is missing of Claude Code: it comes, and then their browser opens
+    /// so that they can sign in.
+    Claude,
+    /// macOS asks for what is missing, one after another.
+    Allow,
+    /// They change there what it asked for last.
+    OpenSystemSettings,
     /// They look at what macOS allows: what does it allow now?
     SeePermissions,
     /// They look at the models: which of them work now?
@@ -36,14 +40,12 @@ pub enum Wish {
     Download(String),
     CancelDownload,
     Delete(String),
-    /// The model has to know this in one app only.
-    Note {
-        app: String,
-        text: String,
-    },
-    ForgetNotes(String),
-    ForgetMemory,
-    ForgetTasks,
-    /// Why the shortcut to talk does not work, when it does not.
-    TalkKeys(Option<String>),
+    /// All that is kept of them: the tasks, what it remembers, and what it was
+    /// told to know in one app only.
+    Forget,
+    /// The keys to talk on this Mac, or why they do not work.
+    TalkKeys(Result<Shortcut, String>),
+    /// Where its icon is, to [`View::seeks_icon`](crate::View::seeks_icon).
+    /// `None`: the menu bar has no room for it.
+    Icon(Option<Point>),
 }

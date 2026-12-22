@@ -19,12 +19,7 @@ pub enum Kind {
         look: Look,
         press: Do<()>,
     },
-    /// Something goes on for as long as it is pressed.
-    Hold {
-        symbol: &'static str,
-        is_held: bool,
-        hold: Do<bool>,
-    },
+    /// Without words before it, it says its own name.
     Switch {
         is_on: bool,
         turn: Do<bool>,
@@ -33,7 +28,6 @@ pub enum Kind {
         text: String,
         /// There while it is empty.
         hint: String,
-        is_secret: bool,
         typed: Do<String>,
         /// Return.
         entered: Do<()>,
@@ -42,38 +36,23 @@ pub enum Kind {
         options: Vec<String>,
         /// `None`: none of them yet.
         chosen: Option<usize>,
-        /// All of them are there to see, side by side.
-        is_open: bool,
         choose: Do<usize>,
     },
-    Slider {
-        at: f64,
-        from: f64,
-        to: f64,
-        /// So many places to stop at. 0: anywhere.
-        stops: usize,
-        slide: Do<f64>,
-    },
-    /// How much of it is done, from 0 to 1.
-    Progress(f64),
-    /// A bar of parts, each with its share of the whole width.
-    Parts(Vec<(Paint, f64)>),
-    /// Small words in more than one colour.
-    Painted(Vec<(Paint, String)>),
-    /// A long text to read, to scroll and to select from.
-    Reading(String),
-    /// The one picture there is.
+    /// How long something took, as shares of the longest: the agent itself,
+    /// and then the user it waited for.
+    Time([f64; 2]),
+    /// The dart where the user meets it.
     Dart,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Paint {
-    /// Time that went to one of `freefall_app::STAGES`, by its place.
-    Stage(usize),
-    /// Time that a question to the user waited.
-    Waited,
-    Ink,
-    Faint,
+pub enum Light {
+    Usual,
+    /// Something goes on.
+    Bright,
+    /// The user has to do something.
+    Waits,
+    Off,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,10 +60,6 @@ pub enum Look {
     Plain,
     /// The one thing to do on this page.
     Primary,
-    /// Only words.
-    Link,
-    /// One of Apple's symbols, by its name, and no words.
-    Symbol(&'static str),
 }
 
 impl Control {
@@ -120,19 +95,6 @@ pub fn primary(title: impl Into<String>, press: impl Fn(&mut Own) + 'static) -> 
     button(title, press).looks(Look::Primary)
 }
 
-pub fn link(title: impl Into<String>, press: impl Fn(&mut Own) + 'static) -> Control {
-    button(title, press).looks(Look::Link)
-}
-
-pub fn symbol(name: &str, symbol: &'static str, press: impl Fn(&mut Own) + 'static) -> Control {
-    button(name, press).looks(Look::Symbol(symbol))
-}
-
-pub fn hold(name: &str, symbol: &'static str, is_held: bool, hold: impl Fn(bool, &mut Own) + 'static) -> Control {
-    let hold = Do::new(hold);
-    unnamed(Kind::Hold { symbol, is_held, hold }).named(name)
-}
-
 pub fn switch(is_on: bool, turn: impl Fn(bool, &mut Own) + 'static) -> Control {
     let turn = Do::new(turn);
     unnamed(Kind::Switch { is_on, turn })
@@ -147,33 +109,9 @@ pub fn field(
     unnamed(Kind::Field {
         text: text.into(),
         hint: hint.into(),
-        is_secret: false,
         typed: Do::new(typed),
         entered: Do::new(move |(), own| entered(own)),
     })
-}
-
-/// Nobody can read what is in it.
-pub fn secret(
-    text: &str,
-    hint: impl Into<String>,
-    typed: impl Fn(String, &mut Own) + 'static,
-    entered: impl Fn(&mut Own) + 'static,
-) -> Control {
-    let mut field = field(text, hint, typed, entered);
-    if let Kind::Field { is_secret, .. } = &mut field.kind {
-        *is_secret = true;
-    }
-    field
-}
-
-/// One of a few, side by side.
-pub fn segments<T: PartialEq + 'static>(
-    options: Vec<(T, String)>,
-    now: &T,
-    choose: impl Fn(&T, &mut Own) + 'static,
-) -> Control {
-    pick(options, now, true, choose)
 }
 
 /// One of many, in a menu.
@@ -182,20 +120,10 @@ pub fn choice<T: PartialEq + 'static>(
     now: &T,
     choose: impl Fn(&T, &mut Own) + 'static,
 ) -> Control {
-    pick(options, now, false, choose)
-}
-
-fn pick<T: PartialEq + 'static>(
-    options: Vec<(T, String)>,
-    now: &T,
-    is_open: bool,
-    choose: impl Fn(&T, &mut Own) + 'static,
-) -> Control {
     let (values, options): (Vec<T>, Vec<String>) = options.into_iter().unzip();
     unnamed(Kind::Choice {
         options,
         chosen: values.iter().position(|value| value == now),
-        is_open,
         choose: Do::new(move |place: usize, own| {
             if let Some(value) = values.get(place) {
                 choose(value, own);
@@ -204,31 +132,8 @@ fn pick<T: PartialEq + 'static>(
     })
 }
 
-pub fn slider(at: f64, from: f64, to: f64, stops: usize, slide: impl Fn(f64, &mut Own) + 'static) -> Control {
-    let slide = Do::new(slide);
-    unnamed(Kind::Slider {
-        at,
-        from,
-        to,
-        stops,
-        slide,
-    })
-}
-
-pub fn progress(share: f64) -> Control {
-    unnamed(Kind::Progress(share))
-}
-
-pub fn parts(parts: Vec<(Paint, f64)>) -> Control {
-    unnamed(Kind::Parts(parts))
-}
-
-pub fn painted(words: Vec<(Paint, String)>) -> Control {
-    unnamed(Kind::Painted(words))
-}
-
-pub fn reading(text: impl Into<String>) -> Control {
-    unnamed(Kind::Reading(text.into()))
+pub fn time(shares: [f64; 2]) -> Control {
+    unnamed(Kind::Time(shares))
 }
 
 pub fn dart() -> Control {

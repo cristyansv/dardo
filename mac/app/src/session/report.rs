@@ -2,13 +2,10 @@
 
 use std::sync::Arc;
 
-use freefall_eyes::{Scope, focus, typing};
+use freefall_eyes::{Scope, bundle_of, focus, typing};
 use freefall_protocol::Mode;
-use freefall_protocol::brain::{self, AxFocus, ClientState};
-use freefall_system::{App, Desk, Process};
-
-/// The brain takes no longer one.
-const LONGEST_BUNDLE: usize = 255;
+use freefall_protocol::brain::{self, AxElement, AxFocus, ClientState};
+use freefall_system::{Desk, Process};
 
 /// What the session knows by itself.
 #[derive(Default)]
@@ -31,17 +28,25 @@ pub struct Typing {
 impl Typing {
     /// It asks accessibility, which may take a moment.
     pub fn find(desk: &Arc<dyn Desk>, scope: Scope) -> Option<Typing> {
-        let pid = typing(desk, scope)?;
-        let focus = focus(&desk.elements(pid))?;
-        let is_it = |app: &App| app.pid == pid;
-        let app = desk
-            .front()
-            .filter(is_it)
-            .or_else(|| desk.apps().into_iter().find(is_it));
+        let app = typing(desk, scope)?;
         Some(Typing {
-            bundle: app.and_then(bundle),
-            focus,
+            focus: focus(&desk.elements(app))?,
+            bundle: bundle_of(&**desk, app),
         })
+    }
+
+    /// As one of the elements. Nobody asked where it is.
+    pub fn element(self) -> AxElement {
+        let AxFocus {
+            role, title, context, ..
+        } = self.focus;
+        AxElement {
+            role,
+            title: Some(title).filter(|title| !title.is_empty()),
+            dialog: context,
+            app: self.bundle,
+            ..AxElement::default()
+        }
     }
 }
 
@@ -110,10 +115,6 @@ impl Work<'_> {
             frames_held: known.hides,
         }
     }
-}
-
-fn bundle(app: App) -> Option<String> {
-    app.bundle.filter(|bundle| bundle.chars().count() <= LONGEST_BUNDLE)
 }
 
 #[cfg(test)]
@@ -275,12 +276,20 @@ mod tests {
     }
 
     #[test]
-    fn the_brain_takes_no_longer_bundle() {
-        let app = |length| {
-            let desk = FakeDesk::new();
-            desk.open_app(EDITOR, "Editor", &"x".repeat(length));
-            desk.front().and_then(bundle)
+    fn what_has_the_keys_is_an_element_of_its_app() {
+        let typing = |title: &str| Typing {
+            bundle: Some("com.apple.Notes".into()),
+            focus: AxFocus {
+                role: "AXTextArea".into(),
+                title: title.into(),
+                context: Some("New note".into()),
+                after_cmd: None,
+            },
         };
-        assert!(app(255).is_some() && app(256).is_none());
+        let field = typing("Note").element();
+        assert_eq!((&*field.role, field.title.as_deref()), ("AXTextArea", Some("Note")));
+        assert_eq!(field.dialog.as_deref(), Some("New note"));
+        assert_eq!(field.app.as_deref(), Some("com.apple.Notes"));
+        assert_eq!(typing("").element().title, None);
     }
 }

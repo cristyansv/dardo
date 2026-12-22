@@ -156,7 +156,7 @@ mod tests {
             ("fake", "fake:scripted"),
             ("chatgpt:", "chatgpt:default"),
             ("codex", "chatgpt:default"),
-            ("claude-code:", "claude-code:claude-sonnet-5-5"),
+            ("claude-code:", "claude-code:claude-sonnet-5-6"),
             (" OpenRouter : x/y:free ", "openrouter:x/y:free"),
         ] {
             assert_eq!(make(spec, &Config::default(), &Http::new()).unwrap().name(), name);

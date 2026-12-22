@@ -17,7 +17,9 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::draw::Act;
 use crate::host::Host;
 use crate::own::{Own, Todo, Window};
-use crate::place::Display;
+use crate::pages::first_steps;
+use crate::pages::how::how;
+use crate::place::{Display, below};
 use crate::shell::{Icon, menu};
 use crate::shortcuts::Key;
 use crate::shown::Shown;
@@ -60,10 +62,7 @@ impl App {
                     app.moved();
                 }
             });
-            let mut own = Own {
-                machine: host.machine(),
-                ..Own::default()
-            };
+            let mut own = Own::default();
             own.keyboard.changes = host.keyboard();
             App {
                 me: me.clone(),
@@ -81,11 +80,11 @@ impl App {
                 host,
             }
         });
-        // The first layout, drawing and field take AppKit its time: now, and
-        // not when the user waits for the box.
+        // The first layout takes AppKit its time: now, and not when the user
+        // waits for the box.
         if let Some(display) = app.host.displays().first() {
             app.draw(Shown::Box, true);
-            app.windows.command_box.place(*display);
+            app.windows.menu_box.place(None, *display);
         }
         app
     }
@@ -103,11 +102,8 @@ impl App {
         self.follow(false);
     }
 
-    /// Another pane shows, or a window has closed.
+    /// A window has closed.
     fn moved(&self) {
-        if !self.windows.command_box.is_open() {
-            self.own.borrow_mut().let_go();
-        }
         self.follow(true);
     }
 
@@ -130,21 +126,19 @@ impl App {
             Todo::Wish(wish) => self.wish(wish),
             Todo::Toggle => self.clicked(),
             Todo::Open(window) => self.open(window),
-            Todo::Copy(text) => {
-                self.host.copy(&text);
-                self.own.borrow_mut().copied = text;
-            }
-            Todo::Insert => {
-                self.windows.command_box.close();
-                let me = self.me.clone();
-                self.host.step_back(Box::new(move || {
-                    if let Some(app) = me.upgrade() {
-                        app.wish(Wish::Insert);
-                    }
-                }));
-            }
+            Todo::Copy(text) => self.host.copy(&text),
+            Todo::Browse(page) => self.host.browse(&page),
             Todo::OpenAtLogin(on) => self.later(self.host.open_at_login(on), |own, login| own.login = login),
-            Todo::CloseSteps => self.windows.frame(Window::FirstSteps).close(),
+            Todo::Close(window) => self.windows.frame(window).close(),
+            Todo::Icon => {
+                let displays = self.host.displays();
+                let place = self.icon.as_ref().and_then(|icon| icon.place(&displays));
+                self.wish(Wish::Icon(place.and_then(|(icon, _)| below(icon, &displays))));
+            }
+            Todo::Restart => {
+                self.host.come_back();
+                self.host.quit();
+            }
             Todo::Quit => self.host.quit(),
         }
     }
@@ -167,19 +161,19 @@ impl App {
         menu::main(&self.act, self.mtm)
     }
 
-    /// Freefall was opened while it runs.
+    /// The app was opened while it runs.
     pub fn open_again(&self) {
-        if !self.view.borrow().settings.welcomed {
+        if first_steps::is_needed(&self.view.borrow()) {
             self.open(Window::FirstSteps);
             self.follow(true);
-        } else if !self.windows.command_box.is_open() {
+        } else if !self.windows.menu_box.is_open() {
             self.open_box();
         }
     }
 
     fn toggle(&self) {
-        if self.windows.command_box.is_open() {
-            self.windows.command_box.close();
+        if self.windows.menu_box.is_open() {
+            self.windows.menu_box.close();
         } else {
             self.open_box();
         }
@@ -187,10 +181,8 @@ impl App {
 
     /// On the icon.
     pub fn clicked(&self) {
-        match &self.icon {
-            Some(icon) if icon.is_menu_wanted() => icon.show_menu(),
-            _ if self.windows.command_box.has_just_closed() => {}
-            _ => self.toggle(),
+        if !self.windows.menu_box.has_just_closed() {
+            self.toggle();
         }
     }
 
@@ -199,36 +191,27 @@ impl App {
         let Some(under_the_pointer) = Display::at(self.host.pointer(), &displays) else {
             return;
         };
-        let icon = self
-            .icon
-            .as_ref()
-            .and_then(|icon| Some((icon, icon.display(&displays)?)));
-        let command_box = &self.windows.command_box;
+        let icon = self.icon.as_ref().and_then(|icon| icon.place(&displays));
+        let (under, display) = match icon {
+            Some((icon, display)) => (Some(icon), display),
+            None => (None, *under_the_pointer),
+        };
         // It has all it shows, and its size, before anybody sees it.
         self.draw(Shown::Box, true);
-        let hangs = icon.is_some_and(|(icon, display)| {
-            self.host.activate();
-            command_box.hang(icon.view(), display)
-        });
-        if !hangs {
-            self.host.front(command_box.float(*under_the_pointer));
-        }
+        self.host.front(self.windows.menu_box.open(under, display));
         self.follow(true);
     }
 
     fn open(&self, window: Window) {
-        self.windows.command_box.close();
+        self.windows.menu_box.close();
         let frame = self.windows.frame(window);
-        self.own
-            .borrow_mut()
-            .begin(window, &self.view.borrow(), frame.is_open());
         frame.opens();
         self.show(true);
         self.host.front(&frame.window);
     }
 
     pub fn shown(&self) -> Vec<Shown> {
-        self.windows.shown(self.own.borrow().step)
+        self.windows.shown()
     }
 
     /// Only what is open: nobody sees the rest.
@@ -237,7 +220,8 @@ impl App {
             self.draw(shown, is_news);
         }
         if let Some(icon) = &self.icon {
-            icon.show(self.view.borrow().status());
+            let view = self.view.borrow();
+            icon.show(view.status(), &how(&view));
         }
     }
 

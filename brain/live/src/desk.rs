@@ -10,8 +10,14 @@ use serde_json::Value;
 pub enum News {
     /// The user began or stopped talking.
     Talking(bool),
-    /// What they said. They may go on while it is not complete.
-    Heard { words: String, complete: bool },
+    /// What they said. They may go on while it is not complete. `goes_on`:
+    /// with what they asked for before, which was still under way or which the
+    /// model asked about.
+    Heard {
+        words: String,
+        complete: bool,
+        goes_on: bool,
+    },
     /// A few words from the model.
     Says(String),
     /// The model found something here.
@@ -27,6 +33,8 @@ pub enum News {
     /// The model could not do something, and the conversation goes on. Why, in
     /// words that are safe to show.
     Problem(String),
+    /// The user wants nobody to listen any more: the conversation is over.
+    Muted,
 }
 
 /// The user's computer and tasks, as far as Live may touch them.
@@ -61,6 +69,14 @@ pub trait Desk {
 
     /// Stop everything that works for the user.
     fn stop(&self) -> LocalBoxFuture<'_, ()>;
+
+    /// The question whether a line may run, by its name, until the user has
+    /// answered it.
+    fn question(&self) -> Option<String>;
+
+    /// They answered that one, in these words. It counts for nothing when
+    /// nobody waits for it any more.
+    fn answer(&self, question: &str, yes: bool, words: &str);
 }
 
 /// Something to do that needs no model.
@@ -78,8 +94,8 @@ pub enum Ordered {
     Done(String),
     /// For the user: why it did not.
     Failed(String),
-    /// Nothing here is called so. The words mean something else.
-    Unknown,
+    /// The same, but nothing here is called so: the words mean something else.
+    Unknown(String),
 }
 
 pub trait ActingTurn {

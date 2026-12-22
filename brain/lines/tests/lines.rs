@@ -105,6 +105,70 @@ fn a_line_acts() {
     ]);
 }
 
+const NO_REACH: &str = "no: scroll needs X Y and how far: down, up, down 2 (pages), top, bottom, next section, \
+                        \"words to go to\" or DX DY (pixels)";
+
+#[test]
+fn a_scroll_goes_by_pages_or_by_pixels() {
+    check(&[
+        ("scroll 5 6 down", "scroll 5 6 down"),
+        ("scroll 5, 6, Down 1", "scroll 5 6 down"),
+        ("scroll 5 6 up 2 pages", "scroll 5 6 up 2"),
+        ("scroll(5, 6, down, 0.333)", "scroll 5 6 down 0.33"),
+        ("scroll 5 6 0 -300", "scroll 5 6 0 -300"),
+        ("scroll 5 6 0, 31 slowly", "scroll 5 6 0 31"),
+    ]);
+}
+
+#[test]
+fn a_model_that_scrolls_by_a_few_means_steps_and_not_pixels() {
+    check(&[
+        ("scroll 5 6 0 5", "scroll 5 6 0 600"),
+        ("scroll 5 6 0 -1", "scroll 5 6 0 -120"),
+        ("scroll 5 6 -2 30", "scroll 5 6 -240 3600"),
+    ]);
+}
+
+#[test]
+fn a_scroll_goes_to_a_place_of_the_page() {
+    check(&[
+        ("scroll 5 6 top", "scroll 5 6 top"),
+        ("scroll down to the bottom", "scroll 640 400 bottom"),
+        ("scroll 5 6 end", "scroll 5 6 bottom"),
+        ("scroll 5 6 next section", "scroll 5 6 next section"),
+        ("scroll next", "scroll 640 400 next section"),
+        ("scroll to the previous heading", "scroll 640 400 previous section"),
+        ("scroll 5 6 \"Get  started\"", "scroll 5 6 \"Get started\""),
+        ("scroll to 'Usage'", "scroll 640 400 \"Usage\""),
+        ("scroll 5 6 down to @\"Usage\"", "scroll 5 6 \"Usage\""),
+        ("scroll @\"Usage|Uso\"", "scroll 640 400 \"Usage|Uso\""),
+        ("scroll @t1", NO_REACH),
+        ("scroll \"\"", NO_REACH),
+        ("scroll to the bottom of the page", NO_REACH),
+    ]);
+}
+
+#[test]
+fn a_scroll_without_a_place_is_in_the_middle() {
+    check(&[
+        ("scroll down", "scroll 640 400 down"),
+        ("scroll up 0.5", "scroll 640 400 up 0.5"),
+        ("Scroll down", "prose"),
+        ("Scroll down to see more", "prose"),
+        ("scroll down to see more", NO_REACH),
+    ]);
+    let grid = Grammar {
+        scale: Scale::Grid(1280, 800),
+        ..Grammar::default()
+    };
+    assert_eq!(told(grid, "scroll down"), "scroll 640 400 down");
+    assert_eq!(
+        told(Grammar::default(), "scroll down"),
+        NO_REACH,
+        "of a picture nobody has"
+    );
+}
+
 #[test]
 fn a_line_names_an_element_by_its_number() {
     check(&[
@@ -182,7 +246,13 @@ fn a_wrong_line_says_what_is_wrong() {
         ("click 10", "no: click needs X Y"),
         ("click 10 20 sideways", "no: unknown click option 'sideways'"),
         ("drag 1 2 3", "no: drag needs X1 Y1 X2 Y2"),
-        ("scroll 1 2 3", "no: scroll needs X Y DX DY"),
+        ("scroll 1 2 3", NO_REACH),
+        ("scroll 1 2", NO_REACH),
+        ("scroll 1 2 there", NO_REACH),
+        ("scroll 1 2 down 0", NO_REACH),
+        ("scroll 1 2 down 51", NO_REACH),
+        ("scroll 1 2 down a lot", NO_REACH),
+        ("scroll 5000 2 down", "no: point 5000,2 outside screenshot"),
         ("copy 1 2 3 200", "no: copy needs W and H of at least 8"),
         ("copy 5000 2 30 200", "no: point 5000,2 outside screenshot"),
         ("inspect 1 2 0 4", "no: inspect needs positive W H"),

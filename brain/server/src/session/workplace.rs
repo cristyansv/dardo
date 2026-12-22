@@ -11,7 +11,7 @@ use freefall_kernel::clock::seconds;
 use freefall_kernel::job::unless;
 use freefall_kernel::model::Space;
 use freefall_kernel::{Config, Decider, SessionClock};
-use freefall_lines::keys::is_media;
+use freefall_lines::keys::{is_media, is_screenshot};
 use freefall_lines::{Effect, Grammar, Verb};
 use freefall_planner::{ElementStore, Ended, Forecast, Ids, Journal, Parts, Runner, Settings};
 use freefall_protocol::brain::{LiveActivity, Speaker};
@@ -19,6 +19,7 @@ use freefall_protocol::{Label, Mode, ev};
 use tokio::sync::oneshot;
 use tokio::task::spawn_local;
 
+use super::asked::Cause;
 use super::board::Board;
 use super::client::Client;
 use super::floor::{Floor, Turn};
@@ -142,12 +143,12 @@ impl Workplace {
         self.services.decider(&self.config.decider)
     }
 
-    /// Get ready to run lines for `what`, in the mode the session is in now.
-    /// `space`: how they write X Y.
+    /// Get ready to run lines, in the mode the session is in now. `space`: how
+    /// they write X Y.
     pub fn run(
         &self,
         turn: Rc<Turn>,
-        what: &str,
+        cause: Cause,
         space: Space,
         decider: Option<Rc<dyn Decider>>,
     ) -> Result<Run, Refusal> {
@@ -160,7 +161,7 @@ impl Workplace {
         let gate = Gate::new(decider, hands.clone(), self.safety(mode), self.client.keyboard.clone());
         let parts = Parts {
             settings: self.settings(mode, space),
-            gate: Rc::new(gate),
+            gate: Rc::new(gate.for_the_user(cause.asked)),
             hands,
             ring: self.screen.ring.clone(),
             hold: self.screen.hold.clone(),
@@ -171,7 +172,7 @@ impl Workplace {
             clock: self.clock,
         };
         Ok(Run {
-            runner: Rc::new(Runner::new(what, parts)),
+            runner: Rc::new(Runner::new(&cause.task, parts)),
             turn,
             _acting: acting,
         })
@@ -184,12 +185,13 @@ impl Workplace {
     pub fn act(
         self: &Rc<Self>,
         turn: Rc<Turn>,
+        cause: Cause,
         lines: Vec<String>,
     ) -> impl Future<Output = Result<Vec<Ended>, Refusal>> + use<> {
         let place = self.clone();
         let (mut answer, ended) = oneshot::channel();
         spawn_local(async move {
-            let ended = place.run_lines(turn, &lines, answer.closed()).await;
+            let ended = place.run_lines(turn, cause, &lines, answer.closed()).await;
             let _ = answer.send(ended);
         });
         async { ended.await.unwrap_or_else(|_| Err("the lines broke off".into())) }
@@ -198,6 +200,7 @@ impl Workplace {
     async fn run_lines(
         &self,
         turn: Rc<Turn>,
+        cause: Cause,
         lines: &[String],
         unwanted: impl Future<Output = ()>,
     ) -> Result<Vec<Ended>, Refusal> {
@@ -205,7 +208,7 @@ impl Workplace {
         unless(turn.stopped(), self.screen.fresh())
             .await
             .map_err(|_| INTERRUPTED)??;
-        let run = self.run(turn, "", Space::Pixels, self.decider()?)?;
+        let run = self.run(turn, cause, Space::Pixels, self.decider()?)?;
         match run.finish(unwanted, run.runner.act(lines)).await {
             (_, Some(_)) => Err(INTERRUPTED.into()),
             (ended, None) => Ok(ended?),
@@ -215,8 +218,9 @@ impl Workplace {
     /// Stop whatever acts, and wait until it has let go of everything.
     pub async fn halt(&self, why: &str) {
         self.screen.hold.stopped(self.clock.now());
+        let stops = self.floor.is_busy();
         self.floor.clear(why).await;
-        self.client.rest(Label::Paused);
+        self.client.rest(if stops { Label::Paused } else { Label::Listening });
     }
 
     fn safety(&self, mode: Mode) -> freefall_gate::Settings {
@@ -251,12 +255,14 @@ impl Workplace {
     }
 }
 
-/// It does more than to show something, to copy it or to turn the sound up.
+/// It does more than to show something, to copy it, to turn the sound up or to
+/// take a picture of the screen.
 pub fn needs_an_app(line: &str) -> bool {
     let cmd = Grammar::default().read(line).and_then(Result::ok);
     cmd.is_some_and(|cmd| {
         let acts = matches!(cmd.effect(), Effect::Acts | Effect::Prepares);
-        acts && !matches!(cmd.verb, Verb::Copy(_)) && !cmd.keys().iter().any(|key| is_media(key))
+        let is_for_the_mac = cmd.keys().iter().any(|key| is_media(key)) || is_screenshot(cmd.keys());
+        acts && !is_for_the_mac && !matches!(cmd.verb, Verb::Copy(_))
     })
 }
 

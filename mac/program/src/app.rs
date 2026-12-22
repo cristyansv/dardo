@@ -18,7 +18,7 @@ use tokio::sync::mpsc::unbounded_channel;
 use tokio::sync::watch;
 
 use crate::engine::Engine;
-use crate::{crash, mac};
+use crate::{VERSION, crash, mac};
 
 /// Until the user quits.
 pub fn run() -> ! {
@@ -43,7 +43,7 @@ fn start() -> io::Result<()> {
     let (stage, scene) = Stage::new(Choices::default(), Instant::now());
     let (touches, touched) = unbounded_channel();
     let (wishes, wished) = unbounded_channel();
-    let (tell, view) = watch::channel(first_view(&places));
+    let (tell, view) = watch::channel(first_view(VERSION, &places));
     let work = hands.work();
     let _overlay = Overlay::new(main, scene, own.clone(), touches, Arc::new(move || work.is_acting()));
     let engine = Engine {

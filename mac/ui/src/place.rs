@@ -1,14 +1,14 @@
 //! Where the windows go. In AppKit's coordinates: the origin at the bottom left
 //! of the first display, and y up.
 
+use freefall_system::Point;
 use objc2_app_kit::NSScreen;
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
-/// What stays free above and below the tallest box: its arrow, or the room
-/// under the menu bar, and its shadow.
+/// What stays free above and below the tallest box.
 const FREE: f64 = 48.0;
-/// Between the menu bar and a box that floats.
-const GAP: f64 = 12.0;
+/// Between the box and the menu bar, and the sides of the display.
+const GAP: f64 = 8.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Display {
@@ -33,6 +33,13 @@ fn notch(left: NSRect, right: NSRect) -> Option<NSRect> {
 fn has(area: NSRect, point: NSPoint) -> bool {
     let (min, max) = (area.min(), area.max());
     (min.x..=max.x).contains(&point.x) && (min.y..=max.y).contains(&point.y)
+}
+
+/// The middle of its lower edge, as the rest of the Mac counts: from the top
+/// of the first display.
+pub fn below(icon: NSRect, all: &[Display]) -> Option<Point> {
+    let first = all.first()?.frame;
+    Some(Point::new(icon.mid().x, first.max().y - icon.min().y))
 }
 
 impl Display {
@@ -62,15 +69,20 @@ impl Display {
         (self.visible.size.height - FREE).floor().max(0.0)
     }
 
-    /// Where a box of this size floats.
-    pub fn under_the_menu_bar(&self, size: NSSize) -> NSRect {
-        let x = (self.visible.mid().x - size.width / 2.0).round();
+    /// Where a box of this size opens. `under`: the icon that it belongs to,
+    /// whose middle is so far from its left edge. Or else it is in the middle.
+    pub fn under_the_menu_bar(&self, under: Option<NSRect>, size: NSSize, from_left: f64) -> NSRect {
+        let left = match under {
+            Some(icon) => icon.mid().x - from_left,
+            None => self.visible.mid().x - size.width / 2.0,
+        };
+        let right = self.visible.max().x - GAP - size.width;
+        let x = left.round().min(right).max(self.visible.min().x + GAP);
         let y = (self.visible.max().y - GAP - size.height).round();
         self.inside(NSRect::new(NSPoint::new(x, y), size))
     }
 
-    /// Moved no more than it takes. One that is too tall loses its lower end:
-    /// where one writes is at the top.
+    /// Moved no more than it takes. One that is too tall loses its lower end.
     pub fn inside(&self, box_: NSRect) -> NSRect {
         let (min, max) = (self.visible.min(), self.visible.max());
         let width = box_.size.width.min(self.visible.size.width);
@@ -81,16 +93,6 @@ impl Display {
         let top = box_.max().y.min(max.y).max(min.y + height);
         NSRect::new(NSPoint::new(x, top - height), NSSize::new(width, height))
     }
-
-    /// Up to a point of what a display with a scale of its own rounds.
-    pub fn holds(&self, box_: NSRect) -> bool {
-        let inside = self.inside(box_);
-        let is_near = |a: f64, b: f64| (a - b).abs() <= 1.0;
-        is_near(inside.min().x, box_.min().x)
-            && is_near(inside.max().y, box_.max().y)
-            && is_near(inside.size.width, box_.size.width)
-            && is_near(inside.size.height, box_.size.height)
-    }
 }
 
 #[cfg(test)]
@@ -100,6 +102,9 @@ mod tests {
     fn rect(x: f64, y: f64, width: f64, height: f64) -> NSRect {
         NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
     }
+
+    const SIZE: NSSize = NSSize::new(240.0, 180.0);
+    const DART: f64 = 25.0;
 
     fn display(frame: NSRect, visible: NSRect) -> Display {
         let notch = None;
@@ -144,18 +149,38 @@ mod tests {
     }
 
     #[test]
-    fn it_floats_under_the_menu_bar_and_fits() {
+    fn the_rest_of_the_mac_counts_from_the_top() {
+        let all = [full_hd(), above()];
+        let on = |y: f64| below(rect(1200.0, y, 24.0, 24.0), &all);
+        assert_eq!(on(1056.0), Some(Point::new(1212.0, 24.0)));
+        assert_eq!(on(2496.0), Some(Point::new(1212.0, -1416.0)), "above the first one");
+        assert_eq!(below(rect(1200.0, 1056.0, 24.0, 24.0), &[]), None);
+    }
+
+    #[test]
+    fn it_opens_under_the_menu_bar_and_fits() {
         for (display, tallest, expected) in [
-            (full_hd(), 937.0, rect(780.0, 435.0, 360.0, 608.0)),
-            (macbook(), 842.0, rect(576.0, 330.0, 360.0, 608.0)),
-            (above(), 1367.0, rect(780.0, 1875.0, 360.0, 608.0)),
+            (full_hd(), 937.0, rect(840.0, 867.0, 240.0, 180.0)),
+            (macbook(), 842.0, rect(636.0, 762.0, 240.0, 180.0)),
+            (above(), 1367.0, rect(840.0, 2307.0, 240.0, 180.0)),
         ] {
             assert_eq!(display.tallest(), tallest);
-            assert_eq!(display.under_the_menu_bar(NSSize::new(360.0, 608.0)), expected);
-            let tall = display.under_the_menu_bar(NSSize::new(360.0, tallest));
-            assert!(display.holds(tall));
-            assert_eq!(tall.max().y, display.visible.max().y - 12.0);
+            assert_eq!(display.under_the_menu_bar(None, SIZE, DART), expected);
+            let tall = display.under_the_menu_bar(None, NSSize::new(240.0, tallest), DART);
+            assert_eq!(display.inside(tall), tall);
+            assert_eq!(tall.max().y, display.visible.max().y - 8.0);
         }
+    }
+
+    #[test]
+    fn it_opens_under_its_icon_as_far_as_the_display_lets_it() {
+        let x = |icon: f64| {
+            let icon = Some(rect(icon, 952.0, 24.0, 24.0));
+            macbook().under_the_menu_bar(icon, SIZE, DART).min().x
+        };
+        assert_eq!(x(900.0) + DART, 912.0, "one dart is under the other");
+        assert_eq!(x(1450.0), 1264.0, "not over the right edge");
+        assert_eq!(x(20.0), 8.0, "and not over the left one");
     }
 
     #[test]
@@ -178,15 +203,9 @@ mod tests {
                 rect(780.0, 70.0, 360.0, 985.0),
             ),
         ] {
-            assert!(!display.holds(box_), "{name}");
             assert_eq!(display.inside(box_), expected, "{name}");
-            assert!(display.holds(expected), "{name}");
+            assert_eq!(display.inside(expected), expected, "{name}");
         }
-        assert!(
-            display.holds(rect(780.0, 447.5, 360.0, 608.0)),
-            "rounded by the display"
-        );
-        assert!(!display.holds(rect(780.0, 449.0, 360.0, 608.0)));
     }
 
     #[test]

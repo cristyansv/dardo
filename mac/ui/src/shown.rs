@@ -4,30 +4,24 @@ use freefall_app::View;
 
 use crate::own::Own;
 use crate::page::Page;
-use crate::pages::first_steps::{self, Step};
-use crate::pages::settings::Pane;
-use crate::pages::{command_box, history};
+use crate::pages::{first_steps, history, menu_box, settings};
 
 /// A page that the user looks at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shown {
     Box,
-    Pane(Pane),
+    Settings,
     History,
-    Step(Step),
+    FirstSteps,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Need {
-    /// Which models work now.
-    Models,
     /// What macOS allows. It changes while they look, and nobody tells.
     Permissions,
     /// What macOS changes the language of the keyboard with.
     Keyboard,
-    Apps,
     Microphones,
-    Voices,
     /// Whether the app opens when they log in.
     Login,
 }
@@ -35,47 +29,38 @@ pub enum Need {
 /// What is in it, as values.
 pub enum Content {
     Box(Page),
-    Pane(Page),
+    Settings(Page),
     History {
         search: Page,
         /// And which of them they look at.
         tasks: (Page, Option<usize>),
+        forget: Page,
         task: Page,
     },
-    Step {
-        page: Page,
-        /// The way on.
-        foot: Page,
-    },
+    FirstSteps(Page),
 }
 
 impl Shown {
     pub fn content(self, view: &View, own: &Own) -> Content {
         match self {
-            Shown::Box => Content::Box(command_box::page(view, own)),
-            Shown::Pane(pane) => Content::Pane(pane.page(view, own)),
+            Shown::Box => Content::Box(menu_box::page(view, own)),
+            Shown::Settings => Content::Settings(settings::page(view, own)),
             Shown::History => Content::History {
                 search: history::search(own),
                 tasks: history::tasks(view, own),
+                forget: history::forget(view, own),
                 task: history::task(view, own),
             },
-            Shown::Step(_) => Content::Step {
-                page: first_steps::page(view, own),
-                foot: first_steps::foot(view, own),
-            },
+            Shown::FirstSteps => Content::FirstSteps(first_steps::page(view)),
         }
     }
 
     pub fn needs(self) -> &'static [Need] {
         match self {
-            Shown::Box | Shown::Pane(Pane::Shortcuts) | Shown::Step(Step::Try) => &[Need::Keyboard],
-            Shown::Pane(Pane::General) => &[Need::Login],
-            Shown::Pane(Pane::Models) | Shown::Step(Step::Agent) => &[Need::Models],
-            Shown::Pane(Pane::Privacy) => &[Need::Permissions, Need::Apps],
-            Shown::Pane(Pane::Voice) => &[Need::Microphones, Need::Voices],
-            Shown::Step(Step::Sharing) => &[Need::Apps],
-            Shown::Step(Step::Permissions) => &[Need::Permissions],
-            Shown::Pane(Pane::Safety | Pane::About) | Shown::History | Shown::Step(Step::Voice) => &[],
+            Shown::Box => &[Need::Keyboard],
+            Shown::Settings => &[Need::Login, Need::Keyboard, Need::Microphones],
+            Shown::FirstSteps => &[Need::Permissions],
+            Shown::History => &[],
         }
     }
 }
@@ -87,27 +72,14 @@ mod tests {
     #[test]
     fn a_page_that_shows_it_finds_it_out() {
         let who = |need: Need| {
-            let panes = Pane::ALL.map(Shown::Pane);
-            let steps = Step::ALL.map(Shown::Step);
-            let all = [Shown::Box].into_iter().chain(panes).chain(steps);
-            all.filter(move |shown| shown.needs().contains(&need))
+            let all = [Shown::Box, Shown::Settings, Shown::History, Shown::FirstSteps];
+            all.into_iter()
+                .filter(move |shown| shown.needs().contains(&need))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(who(Need::Models), [Shown::Pane(Pane::Models), Shown::Step(Step::Agent)]);
-        assert_eq!(
-            who(Need::Permissions),
-            [Shown::Pane(Pane::Privacy), Shown::Step(Step::Permissions)]
-        );
-        assert_eq!(
-            who(Need::Keyboard),
-            [Shown::Box, Shown::Pane(Pane::Shortcuts), Shown::Step(Step::Try)]
-        );
-        assert_eq!(
-            who(Need::Apps),
-            [Shown::Pane(Pane::Privacy), Shown::Step(Step::Sharing)]
-        );
-        assert_eq!(who(Need::Microphones), [Shown::Pane(Pane::Voice)]);
-        assert_eq!(who(Need::Voices), [Shown::Pane(Pane::Voice)]);
-        assert_eq!(who(Need::Login), [Shown::Pane(Pane::General)]);
+        assert_eq!(who(Need::Permissions), [Shown::FirstSteps]);
+        assert_eq!(who(Need::Keyboard), [Shown::Box, Shown::Settings]);
+        assert_eq!(who(Need::Microphones), [Shown::Settings]);
+        assert_eq!(who(Need::Login), [Shown::Settings]);
     }
 }

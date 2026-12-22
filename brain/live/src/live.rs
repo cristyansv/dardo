@@ -6,10 +6,11 @@ use std::pin::pin;
 use std::rc::Rc;
 use std::time::Duration;
 
+use freefall_gate::{is_no, is_yes};
 use freefall_kernel::job::unless;
 use freefall_kernel::speech::Samples;
-use freefall_kernel::{Conversation, Job, ModelError, Recognizer, SessionClock, SpeechError};
-use freefall_speech::is_stop;
+use freefall_kernel::{Conversation, Job, ModelError, Recognizer, SpeechError};
+use freefall_speech::{is_mute, is_stop};
 use tokio::sync::SetOnce;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::sleep;
@@ -38,7 +39,6 @@ pub struct Parts {
     /// The user has finished after this much of it.
     pub silence: Duration,
     pub finder: Finder,
-    pub clock: SessionClock,
 }
 
 /// A live conversation. It ends when this is dropped.
@@ -67,7 +67,7 @@ impl Live {
             },
             notes,
             user: User::new(desk.clone()),
-            mind: Mind::new(parts.model, tools, eyes, parts.clock, STEPS),
+            mind: Mind::new(parts.model, tools, eyes, STEPS),
             desk,
         };
         Ok(Live {
@@ -125,6 +125,12 @@ struct User {
     said: Result<String, SpeechError>,
     /// They began to talk while the model was at work.
     interrupted: bool,
+    /// What they said is about what was under way, or was asked.
+    goes_on: bool,
+    /// The question about a line that was there when they began to talk.
+    asked: Option<String>,
+    /// What they said to it: a yes or a no, or only a noise.
+    answer: Option<String>,
 }
 
 impl User {
@@ -134,12 +140,16 @@ impl User {
             talking: false,
             said: Ok(String::new()),
             interrupted: false,
+            goes_on: false,
+            asked: None,
+            answer: None,
         }
     }
 
     /// `goes_on`: about what is under way, or was asked.
     fn talks(&mut self, goes_on: bool) {
         if !replace(&mut self.talking, true) {
+            (self.said, self.asked) = (Ok(String::new()), self.desk.question());
             if !goes_on {
                 self.desk.begins();
             }
@@ -147,17 +157,32 @@ impl User {
         }
     }
 
+    /// It is for the model, and answers no question about a line.
     fn pauses(&mut self, said: Result<String, SpeechError>) {
-        self.said = said;
+        (self.said, self.answer) = (said, None);
         self.show_words(false);
     }
 
     fn finishes(&mut self) {
         (self.talking, self.interrupted) = (false, false);
         self.desk.tell(News::Talking(false));
+        if let Some((question, words)) = self.asked.take().zip(self.answer.take()) {
+            if !words.is_empty() {
+                self.desk.answer(&question, is_yes(&words), &words);
+            }
+            return;
+        }
         self.show_words(true);
         if let Err(problem) = &self.said {
             self.desk.tell(News::Says(problem.to_string()));
+        }
+    }
+
+    /// What they said so far is for nobody.
+    fn takes_back(&mut self) {
+        (self.said, self.answer) = (Ok(String::new()), None);
+        if self.talking {
+            self.finishes();
         }
     }
 
@@ -166,10 +191,22 @@ impl User {
     }
 
     fn show_words(&self, complete: bool) {
-        let words = self.words().to_owned();
+        let (words, goes_on) = (self.words().to_owned(), self.goes_on);
         if !words.is_empty() {
-            self.desk.tell(News::Heard { words, complete });
+            self.desk.tell(News::Heard {
+                words,
+                complete,
+                goes_on,
+            });
         }
+    }
+
+    /// Whether that may be all they say to what they were asked. A cough is no
+    /// answer, and takes nothing back.
+    fn answers(&mut self, said: &Result<String, SpeechError>, is_answer: fn(&str) -> bool) -> bool {
+        let says = said.as_ref().ok().filter(|words| words.is_empty() || is_answer(words));
+        self.answer = says.filter(|_| self.asked.is_some()).cloned();
+        self.answer.is_some()
     }
 }
 
@@ -226,21 +263,30 @@ impl Talk {
         match event {
             Event::Heard(Heard::Talking) => self.user.talks(self.goes_on()),
             Event::Heard(Heard::Paused(said)) => {
+                let is_answer = |words: &str| is_yes(words) || is_no(words) && !is_stop(words);
+                // A job asks. What the model asked itself comes first.
+                if !self.goes_on() && self.user.answers(&said, is_answer) {
+                    return None;
+                }
+                self.user.goes_on = self.goes_on();
                 self.user.pauses(said);
                 return self.words();
             }
             Event::Heard(Heard::Done) => {
                 self.user.finishes();
-                let said = self.user.words();
-                if is_stop(said) {
-                    self.mind.asks = false;
-                    self.mind.history.tell(format!(
-                        "[the user said] {said}\n[Freefall note] Everything was stopped."
-                    ));
+                if is_stop(self.user.words()) {
+                    let said = format!("[the user said] {}\n", self.user.words());
+                    self.stop(&said);
                     self.desk.stop().await;
+                } else if is_mute(self.user.words()) {
+                    self.desk.tell(News::Muted);
                 }
             }
-            Event::Stop => {}
+            Event::Stop => {
+                self.sounds.ears.forget();
+                self.user.takes_back();
+                self.stop("");
+            }
             Event::Note(note) => {
                 self.mind.history.tell(format!("[Freefall note] {note}"));
                 return Some(Task {
@@ -253,6 +299,17 @@ impl Talk {
         None
     }
 
+    /// The user stopped everything, and what was under way is broken off.
+    fn stop(&mut self, said: &str) {
+        self.mind.let_go();
+        // What ended before is still worth knowing, and no reason to go on.
+        while let Ok(note) = self.notes.try_recv() {
+            self.mind.history.tell(format!("[Freefall note] {note}"));
+        }
+        let note = format!("{said}[Freefall note] Everything was stopped.");
+        self.mind.history.tell(note);
+    }
+
     /// "The next one" can be about what is under way, or was asked.
     fn goes_on(&self) -> bool {
         self.user.interrupted || self.mind.asks
@@ -260,11 +317,10 @@ impl Talk {
 
     /// What the words so far ask for.
     fn words(&mut self) -> Option<Task> {
-        let (said, interrupted) = (self.user.words(), self.user.interrupted);
-        if is_stop(said) || said.is_empty() && !interrupted {
+        let (said, interrupted, goes_on) = (self.user.words(), self.user.interrupted, self.user.goes_on);
+        if is_stop(said) || is_mute(said) || said.is_empty() && !interrupted {
             return None;
         }
-        let goes_on = self.goes_on();
         let order = if goes_on { None } else { self.desk.order(said) };
         let history = &mut self.mind.history;
         history.suppose();
@@ -289,6 +345,7 @@ impl Talk {
 
     /// Until it is done, or something breaks it off: then that comes next.
     async fn answer(&mut self, task: Task) -> Option<Event> {
+        let mut was_waiting = false;
         let event = {
             let is_harmless = task.order.as_ref().is_some_and(|order| order.is_harmless);
             let mut soon = pin!(sleep(SOON));
@@ -312,23 +369,35 @@ impl Talk {
                     }
                     Err(event) => event,
                 };
-                match next {
+                let goes_on = match &next {
                     Event::Heard(Heard::Done) => {
                         self.user.finishes();
-                        // It is set only here: the user finishes once.
+                        // It is already when they only answered a question.
                         let _ = task.sure.set(());
+                        true
                     }
-                    event => break Some(event),
+                    Event::Heard(Heard::Talking) => {
+                        self.user.talks(true);
+                        self.user.asked.is_some()
+                    }
+                    // A no is for the model, too: it may be about the rest of it.
+                    Event::Heard(Heard::Paused(said)) => self.user.answers(said, is_yes),
+                    Event::Stop | Event::Note(_) => false,
+                };
+                if !goes_on {
+                    was_waiting = self.desk.question().is_some();
+                    break Some(next);
                 }
             }
         };
         let sure = task.sure.initialized();
         match event {
             None => {}
-            Some(Event::Stop) => self.mind.break_off("stopped by the user"),
+            Some(Event::Stop) => self.mind.break_off("not run: the user stopped it", was_waiting),
             Some(_) => {
                 self.user.interrupted |= sure;
-                self.mind.break_off("stopped: the user started talking over you");
+                let why = "not run: the user started talking over you";
+                self.mind.break_off(why, was_waiting);
             }
         }
         if sure {
@@ -364,14 +433,17 @@ mod tests {
             words: impl IntoIterator<Item = Result<String, SpeechError>>,
             replies: impl IntoIterator<Item = R>,
         ) -> Call {
+            Call::with(ScriptedRecognizer::new(words), replies).await
+        }
+
+        async fn with<R: Into<Reply>>(speech: Rc<ScriptedRecognizer>, replies: impl IntoIterator<Item = R>) -> Call {
             let world = World::new();
             let model = ScriptedModel::new(replies);
             let parts = Parts {
                 model: Box::new(model.clone()),
-                speech: ScriptedRecognizer::new(words),
+                speech,
                 silence: Duration::from_millis(500),
                 finder: world.finder(),
-                clock: world.clock,
             };
             let live = Live::start(parts).await.unwrap();
             Call { world, model, live }
@@ -408,6 +480,7 @@ mod tests {
         News::Heard {
             words: words.into(),
             complete,
+            goes_on: false,
         }
     }
 
@@ -510,9 +583,10 @@ mod tests {
     async fn what_only_sounds_like_an_order_is_for_the_model() {
         LocalSet::new()
             .run_until(async {
+                let unknown = || Ordered::Unknown("no app by that name".into());
                 let said = ok(&["open the internet", "next song no, the one before"]);
                 let call = Call::start(said, ["DONE Which page?", "DONE It plays."]).await;
-                call.world.desk.orders.borrow_mut().push_back(Ordered::Unknown);
+                call.world.desk.orders.borrow_mut().push_back(unknown());
                 call.say().await;
                 let told = call.model.prompt(0);
                 assert!(
@@ -520,7 +594,7 @@ mod tests {
                     "{told}"
                 );
                 // It asked, so what they say now is an answer.
-                call.world.desk.orders.borrow_mut().push_back(Ordered::Unknown);
+                call.world.desk.orders.borrow_mut().push_back(unknown());
                 call.say().await;
                 assert_eq!(call.world.desk.orders.borrow().len(), 1);
                 assert_eq!(call.model.turns(), 2);
@@ -556,7 +630,7 @@ mod tests {
             .run_until(async {
                 let call = Call::start(
                     ok(&["fill in the form", "wait, not that one", "fine"]),
-                    [PRESS, "All right.", "SILENT"],
+                    ["press tab\npress enter\nDONE", "All right.", "SILENT"],
                 )
                 .await;
                 call.world.desk.takes.set(Duration::from_secs(9));
@@ -567,7 +641,8 @@ mod tests {
                 call.hear(speech(400)).await;
                 call.hear(quiet(700)).await;
                 let told = call.model.prompt(1);
-                assert!(told.contains("stopped: the user started talking over you"), "{told}");
+                assert!(told.contains("press tab (broken off: it may be done"), "{told}");
+                assert!(told.contains("press enter (not run: the user started talking over you)"));
                 assert!(told.contains("[the user said] wait, not that one\n\n[Freefall note] Those words interrupted"));
                 assert!(told.contains("[A screenshot"), "{told}");
                 // Nothing was under way the next time.
@@ -581,16 +656,247 @@ mod tests {
             .await;
     }
 
+    /// A line waits for the user's yes: what comes of what they say then.
+    async fn asked_and_said(said: &[&str], sounds: &[Vec<i16>]) -> Call {
+        let call = Call::start(
+            ok(&["write to Ana"]).into_iter().chain(ok(said)),
+            [PRESS, "DONE All right."],
+        );
+        let call = call.await;
+        call.world.desk.ask("may I?");
+        call.say().await;
+        assert!(call.world.desk.is_acting() && call.model.turns() == 1);
+        for sound in sounds {
+            call.hear(sound.clone()).await;
+        }
+        call
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_spoken_yes_lets_the_line_run_and_the_work_goes_on() {
+        LocalSet::new()
+            .run_until(async {
+                let answer = [speech(400), quiet(400)];
+                let call = asked_and_said(&["Sí, envíalo."], &answer).await;
+                assert_eq!(call.world.desk.answers.take(), [], "they may go on");
+                call.hear(quiet(200)).await;
+                assert_eq!(call.world.desk.answers.take(), [(true, "Sí, envíalo.".into())]);
+                assert!(!call.world.desk.is_acting());
+                assert_eq!(call.model.turns(), 1, "the model has nothing to answer");
+                assert_eq!(call.news().last(), Some(&says("All set.")));
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn anything_but_a_yes_takes_the_question_back() {
+        LocalSet::new()
+            .run_until(async {
+                let once = [speech(400), quiet(700)];
+                let twice = [speech(400), quiet(400), speech(600), quiet(700)];
+                for (said, sounds) in [
+                    (&["no, wait"][..], &once[..]),
+                    (&["yes", "yes, but change the date"], &twice),
+                ] {
+                    let call = asked_and_said(said, sounds).await;
+                    assert_eq!(call.world.desk.answers.take(), [], "{said:?}");
+                    let told = call.model.prompt(1);
+                    let words = format!("[the user said] {}\n", said.last().unwrap());
+                    let line = "press tab (not run: the user started talking over you)";
+                    assert!(told.contains(line) && told.contains(&words), "{told}");
+                }
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_yes_that_was_stopped_is_none() {
+        LocalSet::new()
+            .run_until(async {
+                let call = asked_and_said(&["yes", "fine"], &[speech(400), quiet(300)]).await;
+                call.live.stop();
+                call.hear(quiet(700)).await;
+                assert_eq!(call.world.desk.answers.take(), []);
+                call.say().await;
+                assert!(call.model.prompt(1).contains("[the user said] fine"));
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_yes_is_for_what_they_were_asked_when_they_began_to_talk() {
+        LocalSet::new()
+            .run_until(async {
+                let said = ok(&["write to Ana", "yes", "yes"]);
+                let call = Call::start(said, ["press tab\npress enter\nDONE"]).await;
+                let desk = &call.world.desk;
+                desk.takes.set(Duration::from_millis(100));
+                desk.ask("may I press tab?");
+                call.say().await;
+                assert_eq!(call.lines(), ["press tab"]);
+                call.hear(speech(400)).await;
+                // They click on it, too, and the next line asks something else.
+                desk.asks.take();
+                call.hear(quiet(40)).await;
+                assert_eq!(call.lines(), ["press tab", "press enter"]);
+                desk.ask("may I press enter?");
+                call.hear(quiet(700)).await;
+                assert_eq!(desk.answers.take(), []);
+                assert!(desk.is_acting(), "it goes on waiting");
+                call.say().await;
+                assert_eq!(desk.answers.take(), [(true, "yes".into())]);
+                assert_eq!(call.model.turns(), 1);
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_they_add_to_a_yes_is_not_lost_once_the_line_has_run() {
+        LocalSet::new()
+            .run_until(async {
+                let words = "yes, but change the date";
+                let call = asked_and_said(&["yes", words], &[speech(400), quiet(200)]).await;
+                // They clicked on it, too.
+                call.world.desk.asks.take();
+                call.hear(quiet(100)).await;
+                assert!(!call.world.desk.is_acting());
+                call.news();
+                call.say().await;
+                assert!(call.model.prompt(1).contains(&format!("[the user said] {words}")));
+                assert!(call.news().contains(&News::Heard {
+                    words: words.into(),
+                    complete: true,
+                    goes_on: false,
+                }));
+            })
+            .await;
+    }
+
+    /// Live has nothing to do itself then.
+    #[tokio::test(start_paused = true)]
+    async fn a_job_that_was_handed_over_hears_a_yes_and_a_no() {
+        for (says, answers) in [
+            ("yes", Some(true)),
+            ("no", Some(false)),
+            ("no, wait", Some(false)),
+            ("", None),
+            // It stops the job, and everything else.
+            ("cancel", None),
+            ("is it the right one", None),
+        ] {
+            LocalSet::new()
+                .run_until(async {
+                    let call = Call::start(ok(&["write to Ana", says]), ["delegate \"write\"\nDONE", "DONE"]).await;
+                    let desk = &call.world.desk;
+                    desk.jobs_take.set(Duration::from_secs(60));
+                    call.say().await;
+                    desk.ask("may I press enter?");
+                    call.say().await;
+                    let answered: Vec<_> = answers.map(|yes| (yes, says.to_owned())).into_iter().collect();
+                    assert_eq!(desk.answers.take(), answered, "{says}");
+                    assert_eq!(desk.stops.get(), usize::from(says == "cancel"), "{says}");
+                    assert_eq!(call.model.turns(), 1 + usize::from(says.starts_with("is it")), "{says}");
+                })
+                .await;
+        }
+    }
+
+    /// Such as one that they typed.
+    #[tokio::test(start_paused = true)]
+    async fn a_yes_after_a_stop_stops_nothing() {
+        LocalSet::new()
+            .run_until(async {
+                let call = Call::start(ok(&["stop", "yes"]), [""; 0]).await;
+                let desk = &call.world.desk;
+                call.say().await;
+                desk.ask("may I press enter?");
+                call.say().await;
+                assert_eq!((desk.answers.take(), desk.stops.get()), (vec![(true, "yes".into())], 1));
+            })
+            .await;
+    }
+
+    /// Whether "yes" is for the model or for the job, only they know.
+    #[tokio::test(start_paused = true)]
+    async fn a_yes_to_the_model_lets_no_line_run() {
+        LocalSet::new()
+            .run_until(async {
+                let replies = ["delegate \"write\"\nDONE I am on it. Shall I open the notes?", "DONE"];
+                let call = Call::start(ok(&["write to Ana", "yes"]), replies).await;
+                let desk = &call.world.desk;
+                desk.jobs_take.set(Duration::from_secs(60));
+                call.say().await;
+                desk.ask("may I press enter?");
+                call.say().await;
+                assert_eq!(desk.answers.take(), []);
+                assert!(call.model.prompt(1).contains("[the user said] yes"));
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cough_is_no_answer() {
+        LocalSet::new()
+            .run_until(async {
+                let sounds = [speech(400), quiet(700)];
+                let call = asked_and_said(&["(cough)", "yes"], &sounds).await;
+                assert!(call.world.desk.is_acting() && call.world.desk.question().is_some());
+                call.say().await;
+                assert_eq!(call.world.desk.answers.take(), [(true, "yes".into())]);
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn says_what_is_about_the_words_before() {
+        LocalSet::new()
+            .run_until(async {
+                let said = ok(&["send it to Marta", "the one from work", "open the mail", "wait", "fine"]);
+                let replies = ["Which Marta?", "DONE Sent.", PRESS, "DONE", "SILENT"];
+                let call = Call::start(said, replies).await;
+                for (words, goes_on) in [
+                    ("send it to Marta", false),
+                    ("the one from work", true),
+                    ("open the mail", false),
+                    // That was under way.
+                    ("wait", true),
+                    ("fine", false),
+                ] {
+                    let takes = if words == "open the mail" { 9 } else { 0 };
+                    call.world.desk.takes.set(Duration::from_secs(takes));
+                    call.say().await;
+                    let told = News::Heard {
+                        words: words.into(),
+                        complete: true,
+                        goes_on,
+                    };
+                    assert!(call.news().contains(&told), "{words}");
+                }
+            })
+            .await;
+    }
+
     #[tokio::test(start_paused = true)]
     async fn an_answer_to_its_question_comes_with_the_screen() {
         LocalSet::new()
             .run_until(async {
-                let said = ok(&["yesterday was fine", "the one from work", "fine"]);
-                let call = Call::start(said, ["Which Marta?", "DONE Sent.", "SILENT"]).await;
-                for sees in ["[No screenshot", "[A screenshot", "[No screenshot"] {
-                    call.say().await;
-                    let told = call.model.prompt(call.model.turns() - 1);
-                    assert!(told.contains(sees), "{told}");
+                let (no, yes) = ("[No screenshot", "[A screenshot");
+                for (then, stops, sees) in [
+                    ("DONE Sent.", false, [no, yes, no]),
+                    // It was for somebody else.
+                    ("SILENT", false, [no, yes, no]),
+                    ("SILENT", true, [no, no, no]),
+                ] {
+                    let said = ok(&["yesterday was fine", "the one from work", "fine"]);
+                    let call = Call::start(said, ["Which Marta?", then, "SILENT"]).await;
+                    for sees in sees {
+                        call.say().await;
+                        let told = call.model.prompt(call.model.turns() - 1);
+                        assert!(told.contains(sees), "{then} {stops}: {told}");
+                        if stops {
+                            call.live.stop();
+                        }
+                    }
                 }
             })
             .await;
@@ -661,19 +967,150 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn who_wants_nobody_to_listen_needs_no_model() {
+        LocalSet::new()
+            .run_until(async {
+                let call = Call::start(ok(&["type hello", "Deja de escuchar."]), [PRESS, PRESS]).await;
+                call.world.desk.takes.set(Duration::from_secs(9));
+                call.say().await;
+                call.news();
+                call.say().await;
+                let words = "Deja de escuchar.";
+                let news = [
+                    News::Talking(true),
+                    heard(words, false),
+                    News::Talking(false),
+                    heard(words, true),
+                    News::Muted,
+                ];
+                let told = call.news();
+                let bare = |news: &News| match news {
+                    News::Heard { words, complete, .. } => heard(words, *complete),
+                    other => other.clone(),
+                };
+                assert_eq!(told.iter().map(bare).collect::<Vec<_>>(), news);
+                assert_eq!((call.model.turns(), call.world.desk.stops.get()), (1, 0));
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_stop_from_outside_ends_the_work_and_not_the_conversation() {
         LocalSet::new()
             .run_until(async {
-                let call = Call::start(ok(&["type hello", "go on"]), [PRESS, PRESS]).await;
+                let call = Call::start(ok(&["type hello", "go on"]), ["press tab\npress enter\nDONE", PRESS]).await;
                 call.world.desk.takes.set(Duration::from_secs(9));
                 call.say().await;
+                call.news();
                 call.live.stop();
                 sleep(Duration::from_secs(30)).await;
-                assert_eq!((call.lines().len(), call.model.turns()), (1, 1));
+                assert_eq!((call.lines().len(), call.model.turns(), call.news()), (1, 1, vec![]));
                 assert_eq!(call.world.desk.stops.get(), 0, "whoever stopped it knows");
                 call.say().await;
-                assert!(call.model.prompt(1).contains("stopped by the user"));
+                let told = call.model.prompt(1);
+                assert!(told.contains("press tab (broken off: it may be done"), "{told}");
+                assert!(told.contains("press enter (not run: the user stopped it)"), "{told}");
                 assert_eq!(call.lines().len(), 2);
+            })
+            .await;
+    }
+
+    /// It remembers what they asked for, and would do it with the next words.
+    #[tokio::test(start_paused = true)]
+    async fn a_model_that_only_thought_hears_of_a_stop_too() {
+        LocalSet::new()
+            .run_until(async {
+                let slow = Reply {
+                    before_first: Duration::from_secs(3),
+                    ..Reply::from(PRESS)
+                };
+                let words = ok(&["delete the last mail", "what time is it"]);
+                let call = Call::start(words, [slow, "SILENT".into()]).await;
+                call.say().await;
+                assert_eq!((call.model.turns(), call.lines().len()), (1, 0));
+                call.live.stop();
+                call.say().await;
+                let told = call.model.prompt(1);
+                assert!(
+                    told.contains("[Freefall note] Everything was stopped.\n\n[the user said] what time is it"),
+                    "{told}"
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_from_outside_ends_what_was_just_said() {
+        LocalSet::new()
+            .run_until(async {
+                // Nobody can tell yet that it was the last word. Or the words are
+                // not understood yet, and the user may go on or has finished. Or
+                // the model thinks about them already.
+                for (delay, silence, turns) in [(0, 40, 0), (1500, 200, 0), (1500, 900, 0), (0, 200, 1)] {
+                    let recognizer = ScriptedRecognizer::saying(["type hello"]);
+                    recognizer.delay.set(Duration::from_millis(delay));
+                    let call = Call::with(recognizer, [PRESS]).await;
+                    call.hear(speech(600)).await;
+                    call.hear(quiet(silence)).await;
+                    call.live.stop();
+                    call.hear(quiet(3000)).await;
+                    assert_eq!((call.lines(), call.model.turns()), (vec![], turns), "{silence}");
+                    assert_eq!(call.news().last(), Some(&News::Talking(false)), "{silence}");
+                }
+            })
+            .await;
+    }
+
+    /// The rest of it could mean something else: "do not", and then "delete it".
+    #[tokio::test(start_paused = true)]
+    async fn a_sentence_that_was_stopped_is_for_nobody_to_its_end() {
+        LocalSet::new()
+            .run_until(async {
+                let recognizer = ScriptedRecognizer::saying(["fill in the form", "thanks"]);
+                let call = Call::with(recognizer.clone(), [PRESS, "SILENT"]).await;
+                call.say().await;
+                call.hear(speech(300)).await;
+                call.live.stop();
+                for goes_on in [200, 700] {
+                    call.hear(speech(300)).await;
+                    call.hear(quiet(goes_on)).await;
+                }
+                assert_eq!((call.model.turns(), recognizer.heard.borrow().len()), (1, 1));
+                call.say().await;
+                let told = call.model.prompt(1);
+                assert!(
+                    told.contains("Everything was stopped.\n\n[the user said] thanks\n\n[No"),
+                    "{told}"
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn how_a_job_ended_is_no_reason_to_go_on_after_a_stop() {
+        LocalSet::new()
+            .run_until(async {
+                // The job ends while the user still talks, or because of the stop.
+                for (takes, before) in [(1, true), (60, false)] {
+                    for by_voice in [true, false] {
+                        let said: &[&str] = if by_voice { &["stop"] } else { &[] };
+                        let words = ok(&[&["tidy the desktop"], said, &["thanks"]].concat());
+                        let call = Call::start(words, ["delegate \"tidy up\"\nDONE On it.", "SILENT"]).await;
+                        call.world.desk.jobs_take.set(Duration::from_secs(takes));
+                        call.say().await;
+                        call.hear(speech(1500)).await;
+                        if !by_voice {
+                            call.live.stop();
+                            call.world.desk.stop().await;
+                        }
+                        call.hear(quiet(3000)).await;
+                        assert_eq!(call.model.turns(), 1, "{takes} {by_voice}");
+                        call.say().await;
+                        let told = call.model.prompt(1);
+                        assert!(told.contains("[Freefall note] Everything was stopped."), "{told}");
+                        assert_eq!(told.contains("Delegated task #1 ended: done"), before, "{told}");
+                    }
+                }
             })
             .await;
     }

@@ -1,13 +1,12 @@
 //! All that is over the screen now, window by window.
 
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Instant;
 
 use freefall_system::{Display, OwnWindows, Point, Rect};
 use objc2::MainThreadMarker;
 
-use super::answers::Answers;
+use super::answer::OnAnswer;
 use super::catcher::{Catcher, Clicked};
 use super::companion::OnCompanion;
 use super::cover::Cover;
@@ -19,9 +18,10 @@ use crate::life::earliest;
 use crate::motion::{Body, Motion};
 use crate::paint::{Drawings, Rings};
 use crate::press::Target;
-use crate::scene::Scene;
+use crate::scene::{Says, Scene};
+use crate::taken::Taken;
 use crate::theme::Look;
-use crate::touch::Touch;
+use crate::touch::{Touch, Waits};
 
 pub(super) struct Windows {
     setting: Setting,
@@ -29,11 +29,11 @@ pub(super) struct Windows {
     companion: Option<OnCompanion>,
     rings: Vec<Sheet<Rings>>,
     drawings: Vec<Sheet<Drawings>>,
-    answers: Answers,
+    answer: OnAnswer,
     catcher: Catcher,
     announcer: Announcer,
-    /// The question that the pointer is over, by when it came up.
-    over: Option<Instant>,
+    /// What the pointer is on.
+    over: Option<Waits>,
     hears: Hears,
     /// The windows with drawings that a screenshot may show.
     seen: Vec<u32>,
@@ -68,7 +68,7 @@ impl Windows {
             companion: None,
             rings: Vec::new(),
             drawings: Vec::new(),
-            answers: Answers::default(),
+            answer: OnAnswer::default(),
             catcher: Catcher::new(hears.click.clone()),
             announcer: Announcer::default(),
             over: None,
@@ -88,7 +88,7 @@ impl Windows {
         self.companion = None;
         self.rings.clear();
         self.drawings.clear();
-        self.answers.clear();
+        self.answer.clear();
         self.catcher.lie(&self.setting, None);
     }
 
@@ -96,13 +96,17 @@ impl Windows {
     pub fn show(&mut self, scene: &Scene, pointer: Point, now: Instant) -> Option<Instant> {
         let body = self.motion.step(scene, pointer, self.setting.look.is_still, now);
         let companion = self.show_companion(scene, &body, now);
-        let answers = self.answers.show(scene, &self.setting, &self.hears.touch, now);
         let rings = self.show_rings(scene, now);
+        // Words make room for the answer that is there, and a new answer for
+        // the words. Then those know what is around it.
+        self.arrange_drawings(scene, now);
+        let taken = |display| taken(&self.drawings, display);
+        let answer = self.answer.show(scene, &self.setting, &self.hears.touch, taken, now);
         let drawings = self.show_drawings(scene, now);
         if let Some(new) = self.announcer.read(scene, now) {
             announce(self.setting.marker, &new);
         }
-        earliest([body.changes, companion, answers, rings, drawings])
+        earliest([body.changes, companion, answer, rings, drawings])
     }
 
     fn show_companion(&mut self, scene: &Scene, body: &Body, now: Instant) -> Option<Instant> {
@@ -134,7 +138,7 @@ impl Windows {
         next
     }
 
-    fn show_drawings(&mut self, scene: &Scene, now: Instant) -> Option<Instant> {
+    fn arrange_drawings(&mut self, scene: &Scene, now: Instant) {
         let make = |display| {
             let painter = Drawings::new(self.setting.canvas(display), display);
             let cover = Cover::new(&self.setting, Level::Drawings, display, &painter.layer);
@@ -142,10 +146,15 @@ impl Windows {
         };
         let is_on = |display| Drawings::are_on(scene, display, now);
         keep(&mut self.drawings, &self.setting.displays, is_on, make);
-        let cards: HashMap<u64, Rect> = self.answers.areas().collect();
+        for Sheet { painter, .. } in &mut self.drawings {
+            painter.arrange(scene, self.answer.area(), now);
+        }
+    }
+
+    fn show_drawings(&mut self, scene: &Scene, now: Instant) -> Option<Instant> {
         let mut next = None;
         for Sheet { cover, painter } in &mut self.drawings {
-            next = earliest([next, painter.show(scene, &cards, now)]);
+            next = earliest([next, painter.show(scene, self.answer.area(), now)]);
             cover.tell_notes(painter.notes(), &self.setting);
             cover.window.let_see(scene.choices.drawings_seen);
             cover.window.show();
@@ -165,14 +174,26 @@ impl Windows {
             sheet.painter.hover(drawing);
         }
         self.catcher.lie(&self.setting, on.map(|(_, area)| area));
-        let question = scene.question.as_ref();
-        let over = question.filter(|_| matches!(on, Some((Target::Pill(_), _))));
-        let over = over.map(|question| question.since);
+        let is_on_pill = matches!(on, Some((Target::Pill(_), _)));
+        let over = pointer.and_then(|place| self.waits(scene, place, is_on_pill, now));
         if self.over != over {
             self.over = over;
-            (self.hears.touch)(Touch::Over(over.is_some()));
+            (self.hears.touch)(Touch::Over(over));
         }
         self.tell_seen(scene);
+    }
+
+    /// What the pointer is on there, and does not go meanwhile.
+    fn waits(&self, scene: &Scene, place: Point, is_on_pill: bool, now: Instant) -> Option<Waits> {
+        if let Some(question) = scene.question.as_ref().filter(|_| is_on_pill) {
+            return Some(Waits::Question(question.wait.since));
+        }
+        let answer = self.answer.area().filter(|(_, area)| area.contains(place));
+        if let Some((number, _)) = answer {
+            return Some(Waits::Answer(number));
+        }
+        self.companion.as_ref().filter(|shown| shown.says_at(place))?;
+        to_read(scene, now).map(Waits::Words)
     }
 
     /// What there is to press at a place, and how much around it is on that
@@ -180,7 +201,7 @@ impl Windows {
     pub fn at(&self, place: Point, now: Instant) -> Option<(Target, Rect)> {
         let pill = self.companion.as_ref().and_then(|shown| shown.at(place));
         // An answer lies over the drawings, and takes its clicks itself.
-        if pill.is_some() || self.answers.areas().any(|(_, area)| area.contains(place)) {
+        if pill.is_some() || self.answer.area().is_some_and(|(_, area)| area.contains(place)) {
             return pill;
         }
         let drawing = self.drawings.iter().find_map(|sheet| sheet.painter.at(place, now));
@@ -189,7 +210,7 @@ impl Windows {
 
     fn tell_seen(&mut self, scene: &Scene) {
         let covers = self.drawings.iter().map(|sheet| &sheet.cover.window);
-        let drawn_on = covers.chain(self.answers.windows()).map(Window::number);
+        let drawn_on = covers.chain(self.answer.window()).map(Window::number);
         let seen: Vec<_> = drawn_on.filter(|_| scene.choices.drawings_seen).collect();
         if seen != self.seen {
             self.setting.own.draw_on(seen.iter().copied());
@@ -202,6 +223,8 @@ impl Windows {
         let companion = self.companion.as_ref();
         scene.shows_companion() && scene.follows_pointer(scene.moods.at(now).mood)
             || companion.is_some_and(OnCompanion::has_pill)
+            || companion.is_some() && to_read(scene, now).is_some()
+            || self.answer.area().is_some()
             || !self.drawings.is_empty()
     }
 
@@ -217,6 +240,20 @@ impl Windows {
     pub fn main(&self) -> Rect {
         self.setting.main()
     }
+}
+
+/// When the words by the companion came up, if they are there to be read.
+fn to_read(scene: &Scene, now: Instant) -> Option<Instant> {
+    match scene.says(now)? {
+        Says::Bubble(bubble) if bubble.is_to_read() => Some(bubble.up),
+        _ => None,
+    }
+}
+
+/// What the agent has drawn on a display.
+fn taken(drawings: &[Sheet<Drawings>], display: Display) -> Taken {
+    let there = drawings.iter().find(|sheet| sheet.cover.display == display);
+    there.map(|sheet| sheet.painter.taken()).unwrap_or_default()
 }
 
 /// One for each display where there is something to paint.

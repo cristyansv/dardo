@@ -1,3 +1,3 @@
 open "https://example.com" or open "mailto:user@example.com" (draft only, never sends; encode spaces as %20)
-open "Name"               (open an app or folder, or switch to an app: open "Safari")
+open "Name"               (open an app, a folder or a page of System Settings, or switch to an app: open "Safari")
 copy X Y W H              (copy that part of the screenshot to the clipboard as a picture; paste it with press cmd+v)

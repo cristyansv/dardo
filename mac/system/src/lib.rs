@@ -12,6 +12,7 @@ mod main_thread;
 mod own;
 mod place;
 mod process;
+mod reopen;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod under;
@@ -20,8 +21,9 @@ pub use ax::Node;
 pub use desk::{App, Desk, Window};
 pub use element::{Answer, Attribute, Element, Facts, Handle, Unanswered};
 pub use event::{EVENT_TAG, address};
-pub use mac::Mac;
+pub use mac::{Mac, clicks};
 pub use main_thread::spawn_on_main;
 pub use own::OwnWindows;
 pub use place::{Display, Mapping, Point, Rect};
 pub use process::Process;
+pub use reopen::Reopen;

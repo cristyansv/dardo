@@ -1,25 +1,19 @@
-//! What the user changes: settings, permissions, keys, models, notes.
+//! What the user changes: settings, keys, models, and what is kept of them.
 
 use std::sync::Arc;
-use std::time::Duration;
 
-use freefall_data::{Lack, Notes, NotesError};
+use freefall_data::Notes;
 use freefall_kernel::Job;
 use freefall_kernel::job::off_thread;
-use freefall_voice::{Access, Permission};
 use futures_util::StreamExt;
-use futures_util::stream::{once, poll_fn, unfold};
+use futures_util::stream::{once, poll_fn};
 use tokio::sync::mpsc::unbounded_channel;
-use tokio::time::sleep;
 
-use super::{App, Errand, choices, memory_file, permission, settings_file, tasks_file, then};
+use super::{App, Errand, choices, memory_file, settings_file, tasks_file, then};
 use crate::memory::Memory;
 use crate::notice::Notice;
 use crate::settings::Settings;
 use crate::view::{Download, NewKey};
-
-/// How long the user may take in the settings of macOS, in seconds.
-const PATIENCE: u32 = 120;
 
 impl App {
     pub(super) fn change(&mut self, change: impl FnOnce(&mut Settings)) {
@@ -54,23 +48,6 @@ impl App {
         let settings = self.view.settings.clone();
         self.show.stage.choose(choices(&settings));
         self.show.pause(!settings.drawing);
-    }
-
-    pub(super) fn look_at_permissions(&mut self) {
-        let mac = &self.ports.mac;
-        let lacks = |lack: &Lack| mac.access(permission(*lack)) != Access::Allowed;
-        self.view.lacks = Lack::ALL.into_iter().filter(lacks).collect();
-        self.deaf &= self.view.lacks.contains(&Lack::Microphone);
-    }
-
-    /// macOS does not say when the user has done it.
-    pub(super) fn allow(&mut self, permission: Permission) {
-        self.ports.mac.allow(permission);
-        let looks = unfold(PATIENCE, |left| async move {
-            sleep(Duration::from_secs(1)).await;
-            (left > 0).then(|| (then(App::look_at_permissions), left - 1))
-        });
-        self.errands.start(Errand::Permissions, looks);
     }
 
     /// Which of them work now.
@@ -174,19 +151,29 @@ impl App {
         self.is_stale |= config.is_some_and(|config| config.stt == spec || config.local_stt == spec);
     }
 
-    pub(super) fn note(&mut self, change: impl FnOnce(&Notes) -> Result<(), NotesError>) {
-        let Some(thinker) = &self.thinker else { return };
-        let done = change(&Notes::in_folder(&thinker.config.data_dir));
-        self.view.note_problem = done.err().map(|why| why.to_string());
-        self.read_notes();
+    /// Without them where they cannot be read, as a task goes on.
+    pub(super) fn read_notes(&mut self) {
+        let notes = self.notes().and_then(|notes| notes.all().ok());
+        self.view.notes = notes.unwrap_or_default();
     }
 
-    pub(super) fn read_notes(&mut self) {
-        let Some(thinker) = &self.thinker else { return };
-        match Notes::in_folder(&thinker.config.data_dir).all() {
-            Ok(notes) => self.view.notes = notes,
-            Err(why) => self.view.note_problem = Some(why.to_string()),
+    /// `None`: nobody knows yet where they are.
+    fn notes(&self) -> Option<Notes> {
+        let thinker = self.thinker.as_ref()?;
+        Some(Notes::in_folder(&thinker.config.data_dir))
+    }
+
+    /// Only what still goes on stays.
+    pub(super) fn forget(&mut self) {
+        self.tasks.forget();
+        self.save_tasks();
+        self.memory = Memory::default();
+        self.save_memory();
+        if let Some(Err(why)) = self.notes().map(|notes| notes.clear()) {
+            let why = format!("Freefall {why}.");
+            self.notify(&Notice::new("Could not delete all", why));
         }
+        self.read_notes();
     }
 
     pub(super) fn remember(&mut self, task: &str) {
@@ -194,11 +181,6 @@ impl App {
             self.memory.remember(task);
             self.save_memory();
         }
-    }
-
-    pub(super) fn forget_memory(&mut self) {
-        self.memory = Memory::default();
-        self.save_memory();
     }
 
     fn save_memory(&mut self) {
@@ -215,11 +197,6 @@ impl App {
         if let Some(open) = &self.open {
             open.session.remember(known);
         }
-    }
-
-    pub(super) fn forget_tasks(&mut self) {
-        self.tasks.forget();
-        self.save_tasks();
     }
 
     pub(super) fn save_tasks(&mut self) {

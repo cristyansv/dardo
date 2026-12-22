@@ -54,6 +54,7 @@ pub enum Input {
         at: Point,
         count: u8,
     },
+    /// In points. `down` below 0 moves on, as a wheel says it.
     Scroll {
         at: Point,
         across: i32,
@@ -90,7 +91,8 @@ pub struct Event {
 }
 
 /// How long a drag rests at its start and at each step: apps take a faster
-/// one for a click.
+/// one for a click. A scroll has the same steps, so that it is seen to move
+/// and a page that loads on the way keeps up.
 const GRAB: Duration = Duration::from_millis(50);
 
 const STEP: Duration = Duration::from_millis(12);
@@ -138,9 +140,10 @@ pub fn plan(action: &Action, held: &Held, pointer: Point) -> Vec<Event> {
             };
             grab.into_iter().chain(steps).chain([up]).map(event).collect()
         }
-        Action::Scroll { at, across, down } => {
-            let (at, across, down) = (*at, *across, *down);
-            vec![event(Input::Move(at)), event(Input::Scroll { at, across, down })]
+        Action::Scroll { at, by, .. } => {
+            let at = *at;
+            let turns = turns(*by).flat_map(|(across, down)| [Input::Scroll { at, across, down }, Input::Rest(STEP)]);
+            [Input::Move(at)].into_iter().chain(turns).map(event).collect()
         }
         Action::Type(text) => chunks(text).into_iter().map(Input::Text).map(event).collect(),
         Action::Press(keys) => press(keys, flags),
@@ -170,6 +173,18 @@ pub fn plan(action: &Action, held: &Held, pointer: Point) -> Vec<Event> {
         }],
         Action::ReleaseAll => held.release(Some(pointer)),
     }
+}
+
+/// A wheel that turns fast first and then ever slower, in whole points and as
+/// far as it was told.
+fn turns((right, down): (f64, f64)) -> impl Iterator<Item = (i32, i32)> {
+    let gone = |whole: f64, step: u32| {
+        let left = 1.0 - f64::from(step) / f64::from(STEPS);
+        (whole * (1.0 - left * left)).round() as i32
+    };
+    let turn = move |whole, step| gone(whole, step - 1) - gone(whole, step);
+    let turns = (1..=STEPS).map(move |step| (turn(right, step), turn(down, step)));
+    turns.filter(|turn| *turn != (0, 0))
 }
 
 /// The modifiers go down one by one, then the other keys down and up, then
@@ -307,6 +322,28 @@ mod tests {
             [Input::Drag(Button::Left, THERE), Input::Rest(STEP), up(THERE)]
         );
         assert_eq!(inputs.len(), 3 + 2 * 8 + 1);
+    }
+
+    #[test]
+    fn a_scroll_goes_in_steps_and_as_far_as_it_was_told() {
+        let turns = |by| {
+            let (at, reach) = (HERE, None);
+            let inputs = inputs(&plan(&Action::Scroll { at, by, reach }, &Held::default(), THERE));
+            assert_eq!(inputs[0], Input::Move(HERE));
+            let turn = |input: &Input| match input {
+                Input::Scroll { at: HERE, across, down } => Some((*across, *down)),
+                Input::Rest(STEP) => None,
+                input => panic!("{input:?}"),
+            };
+            inputs[1..].iter().filter_map(turn).collect::<Vec<_>>()
+        };
+        let on = [-15, -13, -11, -9, -7, -5, -3, -1].map(|down| (0, down));
+        assert_eq!(turns((0.0, 64.0)), on);
+        assert_eq!(turns((-64.0, 0.0)), on.map(|(_, down)| (-down, 0)));
+        for far in [-60_000.0, -812.5, -3.0, 1.0, 37.8, 405.0, 60_000.0] {
+            let gone: i32 = turns((0.0, far)).iter().map(|(_, down)| down).sum();
+            assert_eq!(gone, -far.round() as i32);
+        }
     }
 
     #[test]

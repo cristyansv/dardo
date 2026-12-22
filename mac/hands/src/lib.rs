@@ -17,10 +17,12 @@ mod places;
 mod plan;
 mod poster;
 mod runner;
+mod sections;
 mod takeover;
 mod tap;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+mod view;
 mod worker;
 mod workspace;
 

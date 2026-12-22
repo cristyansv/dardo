@@ -102,7 +102,8 @@ pub(super) fn walk_through(
                 is_open: false,
             }));
         }
-        if let Some(info) = describe(&element, &facts, &around, picture) {
+        let written = || Some(element.value().unwrap_or_default());
+        if let Some(info) = describe(&facts, written, &around, picture) {
             rows.push(Row { info, element, facts });
         }
     }
@@ -139,13 +140,23 @@ fn inside(container: &Handle, facts: &Facts, around: &Rc<Around>) -> Rc<Around> 
     })
 }
 
-/// `None`: nothing to use or to read, or not in the picture.
-pub(super) fn describe(element: &Handle, facts: &Facts, around: &Around, picture: Mapping) -> Option<AxElement> {
-    let is_listed = facts.takes_text()
+/// `written`: what is written in it, unless that is nobody's business. `None`:
+/// nothing to use or to read, or not in the picture.
+pub(super) fn describe(
+    facts: &Facts,
+    written: impl FnOnce() -> Option<String>,
+    around: &Around,
+    picture: Mapping,
+) -> Option<AxElement> {
+    let is_field = facts.takes_text() || facts.is_secret();
+    let is_listed = is_field
         || facts.is_control()
         || matches!(facts.role.as_str(), "AXStaticText" | "AXCell" | "AXRow" | "AXImage");
     let [x, y, w, h] = place(facts.area.filter(|_| is_listed)?, picture)?;
-    let value = element.value().unwrap_or_default();
+    let written = written();
+    let value = written.as_deref().unwrap_or_default();
+    // Of a field that nobody read, its kind says enough.
+    let is_known = !value.is_empty() || is_field && written.is_none();
     let is_named = [&facts.title, &facts.label, &facts.placeholder, &facts.id]
         .iter()
         .any(|name| !name.is_empty());
@@ -157,13 +168,13 @@ pub(super) fn describe(element: &Handle, facts: &Facts, around: &Around, picture
     // what it is.
     let has_a_hint = facts.is_control() && !(facts.help.is_empty() && ancestor.is_empty());
     let some = |text: &str| (!text.is_empty()).then(|| text.to_string());
-    (is_named || !value.is_empty() || has_a_hint).then(|| AxElement {
+    (is_named || is_known || has_a_hint).then(|| AxElement {
         role: reported_role(facts).to_string(),
         title: some(&facts.title),
         label: some(&facts.label),
         placeholder: some(&facts.placeholder),
         id: some(&facts.id),
-        value: some(cut(&value, NAME)),
+        value: some(cut(value, NAME)),
         help: some(cut(&facts.help, NAME)),
         ancestor: some(ancestor),
         dialog: some(&around.dialog),

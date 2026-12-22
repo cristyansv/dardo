@@ -3,8 +3,9 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-use freefall_lines::{Command, Hold, Verb};
+use freefall_lines::{Command, Element, Hold, Verb};
 
+use crate::draft::Draft;
 use crate::keys::Held;
 use crate::rules::Rules;
 use crate::typed_line::TypedLine;
@@ -16,6 +17,7 @@ use crate::verdict::Verdict;
 pub struct Keyboard {
     held: RefCell<BTreeSet<Hold>>,
     typed: RefCell<TypedLine>,
+    draft: RefCell<Draft>,
 }
 
 impl Keyboard {
@@ -44,9 +46,16 @@ impl Keyboard {
         self.typed.borrow().check(cmd, held, rules)
     }
 
-    /// The line runs: what it types. After `press`.
-    pub(crate) fn follow_typed(&self, cmd: &Command, held: &Held) {
+    /// Whether `cmd` may send what is written. `on`: what it acts on.
+    pub(crate) fn check_draft(&self, cmd: &Command, on: Option<&Element>) -> Option<Verdict> {
+        self.draft.borrow().check(cmd, on)
+    }
+
+    /// The line runs: what it types, into what, and whether the user said yes
+    /// to it. After `press`.
+    pub(crate) fn follow_typed(&self, cmd: &Command, on: Option<&Element>, held: &Held, said_yes: bool) {
         self.typed.borrow_mut().follow(cmd, held);
+        self.draft.borrow_mut().follow(cmd, on, held, said_yes);
     }
 }
 
@@ -60,6 +69,7 @@ impl Keyboard {
         Keyboard {
             held: held.into(),
             typed: typed.into(),
+            ..Keyboard::default()
         }
     }
 

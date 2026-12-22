@@ -5,13 +5,14 @@ use std::collections::BTreeSet;
 
 use freefall_kernel::Platform;
 use freefall_kernel::config::RiskCheck;
-use freefall_lines::keys::is_modifier;
+use freefall_lines::keys::{has_line_break, is_modifier};
 use freefall_lines::{Command, Deed, Hold, Verb};
 
 use crate::agent::{Launch, join_continuations, launch};
 use crate::combos::Combos;
 use crate::deny::{deny_text, normalize_for_deny, spells_command, windows_asks, windows_deny_text};
-use crate::keys::{Held, has_line_break, is_focus_key, is_safe};
+use crate::effect::Effect;
+use crate::keys::{Held, is_focus_key, is_safe};
 use crate::verdict::{Action, Verdict};
 
 #[derive(Debug, Clone, Copy)]
@@ -59,18 +60,14 @@ impl Rules {
 
     /// Never, or only after asking. `None`: the rules have nothing to say.
     pub fn rule_check(&self, cmd: &Command, held: &Held) -> Option<Verdict> {
-        if let Some(text) = cmd.typed() {
-            if let Some(verdict) = self.text_rules(text) {
-                return Some(verdict);
-            }
-            if has_line_break(text) {
-                // Typing this presses Return mid-text in whatever app has focus.
-                return Some(Verdict::confirm("multiline text presses Return"));
-            }
-        }
-        held.chords(cmd)
-            .find_map(|keys| self.combos().asks(&keys))
-            .map(Verdict::confirm)
+        let text = cmd.typed().unwrap_or_default();
+        // Each line break is a Return: with those keys, and Cmd+Return sends,
+        // or wherever the Tab went. Else it asks where a Return does (`floor`).
+        let returns = has_line_break(text) && (!held.is_empty() || text.contains('\t'));
+        let returns = returns.then(|| Verdict::confirm("multiline text presses Return").doing([Effect::Sends]));
+        let chords = held.chords(cmd).filter_map(|keys| self.combos().asks(&keys));
+        let all = self.text_rules(text).into_iter().chain(returns).chain(chords);
+        all.reduce(|first, next| first.or_stricter(Some(next)))
     }
 
     /// Why the line, with the keys held now, quits an app or closes a window
@@ -89,11 +86,7 @@ impl Rules {
         }
         match self.closes(cmd, held) {
             Some(reason) => Verdict { reason, ..verdict },
-            None => Verdict {
-                action: Action::Allow,
-                reason: verdict.reason + " (confirmations off)",
-                ..verdict
-            },
+            None => verdict.let_through(" (confirmations off)"),
         }
     }
 
@@ -207,6 +200,11 @@ mod tests {
         let held: Held = ["cmd"].into_iter().collect();
         let closes = rules(MAC).closes(&text, &held);
         assert_eq!(closes.as_deref(), Some("quits or closes: cmd+w"));
+        assert_eq!(says(MAC, &[], &text), "", "where it lands says whether it asks");
+        assert_eq!(
+            says(MAC, &[], &typed("two\t\nlines")),
+            "confirm: multiline text presses Return"
+        );
         assert_eq!(says(MAC, &["cmd", "shift"], &typed("d")), "confirm: sends: cmd+d+shift");
         assert_eq!(says(MAC, &["shift"], &typed("q")), "");
     }
@@ -245,6 +243,8 @@ mod tests {
             (&[], "press tab+escape", false),
             (&[], "press cmd+l", false),
             (&[], "press cmd+shift+l", true),
+            (&[], "press cmd+shift+3", false),
+            (&[], "press cmd+shift+4", true),
             (&[], "press space", true),
             (&[], "press cmd+space", true),
             (&[], "hold return", true),

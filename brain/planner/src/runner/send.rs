@@ -4,12 +4,13 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use freefall_gate::{AX_FOCUS_FAILED, Action};
+use freefall_gate::{AX_FOCUS_FAILED, Action, Landing, Verdict};
 use freefall_kernel::Frame;
 use freefall_lines::{Command, Place, Verb};
 use freefall_picture::Picture;
 
 use super::{Miss, Parts, Runner, Step};
+use crate::forecast::Planned;
 use crate::hands::{Hands, Line, LineId, Ran};
 use crate::reaction::Before;
 use crate::refusal::{self, Refusal, lets_go};
@@ -84,7 +85,9 @@ impl Runner {
             self.repeats.borrow_mut().forget(cmd);
             miss
         };
-        let mut verdict = gate.finalize(cmd, (&mut step.check).await).await;
+        let checked = (&mut step.check).await;
+        let checked = self.checked_now(cmd, checked, &step.planned, frame).await;
+        let mut verdict = gate.finalize(cmd, checked).await;
         loop {
             if verdict.action == Action::Deny {
                 return Err(Miss::Denied(verdict.reason));
@@ -125,6 +128,23 @@ impl Runner {
                 Err(why) => return Err(Miss::Failed(why)),
             }
         }
+    }
+
+    /// When a line was checked, one before it was still to move the keys. In its
+    /// turn the app can say where they are, and it is checked again.
+    async fn checked_now(&self, cmd: &Command, checked: Verdict, planned: &Planned, frame: &Rc<Frame>) -> Verdict {
+        let Parts { gate, hands, .. } = &self.parts;
+        if !planned.waits_for_the_keys().await {
+            return checked;
+        }
+        let Some(focused) = hands.keys().await else {
+            return checked;
+        };
+        let landing = Landing {
+            targets: vec![focused],
+            ..Landing::default()
+        };
+        gate.assess(cmd, Some(frame), &self.context(), &landing, true).await
     }
 
     /// Whether the line still fits the screen, right before it goes out, and

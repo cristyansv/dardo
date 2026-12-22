@@ -139,6 +139,23 @@ async fn a_field_is_written_into_after_a_click_and_only_return_asks() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_key_is_judged_by_what_has_the_keys_in_its_turn() {
+    let asks = ["Press Return in \"Message\""];
+    for (lines, asked) in [
+        (&["press return"][..], &asks[..]),
+        // It was written before the Tab moved them.
+        (&["press tab", "press return"], &asks),
+        (&["press tab", "type \"I am late\""], &[]),
+    ] {
+        let world = World::new(settings());
+        let message = element("AXTextArea", "Message");
+        world.hands.keys.replace(Some(message.into()));
+        on(&world, lines).await;
+        assert_eq!(*world.user.asked.borrow(), asked, "{lines:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_mode_refuses_lines_before_the_client_hears_of_them() {
     let world = in_mode(Mode::Background);
     let log = on(

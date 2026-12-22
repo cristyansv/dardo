@@ -1,18 +1,17 @@
 //! A Mac that is not there, and the windows on it.
 
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use freefall_app::{Shortcut, View, Wish};
 use freefall_ui::testing::host::*;
-use freefall_ui::testing::{App, Pane, samples};
+use freefall_ui::testing::{App, samples};
+use freefall_voice::Input;
 use freefall_voice::login_item::State;
-use freefall_voice::{Input, Voice};
 use objc2::rc::Retained;
 use objc2::{DowncastTarget, MainThreadMarker};
-use objc2_app_kit::{
-    NSControl, NSStatusItem, NSTabViewController, NSWindow, NSWindowDelegate, NSWindowWillCloseNotification,
-};
+use objc2_app_kit::{NSControl, NSStatusItem, NSWindow, NSWindowDelegate, NSWindowWillCloseNotification};
 use objc2_foundation::{NSDate, NSNotification, NSPoint, NSRect, NSRunLoop, NSSize};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::sync::oneshot;
@@ -31,9 +30,12 @@ pub struct Mac {
     pub taken: Vec<Shortcut>,
     /// The ones that change the language of its keyboard.
     pub changes: Vec<Shortcut>,
-    /// Another app has come to the front.
-    pub stepped_back: RefCell<Option<Box<dyn FnOnce()>>>,
+    /// Those of the web that opened.
+    pub pages: RefCell<Vec<String>>,
+    /// The programs of its System Settings.
+    pub settings: Vec<PathBuf>,
     pub has_quit: Cell<bool>,
+    pub comes_back: Cell<bool>,
 }
 
 impl Default for Mac {
@@ -50,8 +52,10 @@ impl Default for Mac {
             told: RefCell::default(),
             taken: vec![],
             changes: vec![],
-            stepped_back: RefCell::default(),
+            pages: RefCell::default(),
+            settings: vec![],
             has_quit: Cell::new(false),
+            comes_back: Cell::new(false),
         }
     }
 }
@@ -71,20 +75,8 @@ impl Host for Mac {
         samples::own().clock
     }
 
-    fn machine(&self) -> Machine {
-        Machine::default()
-    }
-
-    fn apps(&self) -> Vec<String> {
-        samples::own().apps
-    }
-
     fn microphones(&self) -> Vec<Input> {
         samples::own().microphones
-    }
-
-    fn voices(&self) -> Soon<Vec<Voice>> {
-        soon(samples::own().voices)
     }
 
     fn login(&self) -> Soon<Login> {
@@ -102,6 +94,10 @@ impl Host for Mac {
     }
 
     fn copy(&self, _: &str) {}
+
+    fn browse(&self, page: &str) {
+        self.pages.borrow_mut().push(page.into());
+    }
 
     fn keyboard(&self) -> Vec<Shortcut> {
         self.changes.clone()
@@ -125,18 +121,20 @@ impl Host for Mac {
         None
     }
 
-    fn activate(&self) {}
-
     fn front(&self, window: &NSWindow) {
         self.front.borrow_mut().push(window.into());
     }
 
-    fn step_back(&self, then: Box<dyn FnOnce()>) {
-        *self.stepped_back.borrow_mut() = Some(then);
-    }
-
     fn quit(&self) {
         self.has_quit.set(true);
+    }
+
+    fn settings(&self) -> Vec<PathBuf> {
+        self.settings.clone()
+    }
+
+    fn come_back(&self) {
+        self.comes_back.set(true);
     }
 }
 
@@ -147,9 +145,12 @@ pub struct Stage {
 }
 
 impl Stage {
-    /// The app has said this.
+    /// The app has said this, and knows which keys talk.
     pub fn new(view: View, mtm: MainThreadMarker) -> Stage {
-        Stage::on(Mac::default(), view, mtm)
+        let mut stage = Stage::on(Mac::default(), view, mtm);
+        let first = stage.wishes.try_recv();
+        assert!(matches!(first, Ok(Wish::TalkKeys(Ok(_)))));
+        stage
     }
 
     pub fn on(mac: Mac, view: View, mtm: MainThreadMarker) -> Stage {
@@ -186,14 +187,6 @@ impl Stage {
     pub fn press(&self, name: &str) {
         // SAFETY: nobody else is told.
         unsafe { self.named::<NSControl>(name).performClick(None) };
-    }
-
-    /// Of the settings, which are at the front.
-    pub fn turn_to(&self, pane: Pane) {
-        let tabs = self.window().contentViewController().expect("the tabs");
-        let tabs: Retained<NSTabViewController> = tabs.downcast().expect("the tabs");
-        let place = Pane::ALL.iter().position(|one| *one == pane).expect("all are there");
-        tabs.setSelectedTabViewItemIndex(place as isize);
     }
 
     /// The user closes the window at the front. AppKit says so only of one

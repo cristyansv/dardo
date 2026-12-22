@@ -1,7 +1,11 @@
 //! The app itself: what the user wants, what the brain says and what macOS
 //! allows come together here.
 
+mod allowing;
 mod asking;
+mod bringing;
+mod live;
+mod patience;
 mod seen;
 mod session;
 mod setup;
@@ -9,6 +13,8 @@ mod talking;
 mod telling;
 #[cfg(test)]
 mod tests;
+mod updating;
+mod welcome;
 
 use std::io;
 use std::path::PathBuf;
@@ -17,10 +23,10 @@ use std::sync::Arc;
 use freefall_data::{AppCheck, Lack};
 use freefall_protocol::NackScope;
 use freefall_stage::{Choices, Stage, Touch};
-use freefall_voice::Permission;
 use futures_util::FutureExt;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::watch;
+use tokio::time::Instant;
 
 use crate::errands::Errands;
 use crate::memory::Memory;
@@ -30,15 +36,20 @@ use crate::notice::Notice;
 use crate::open::{self, Open};
 use crate::ports::{Places, Ports};
 use crate::settings::Settings;
+use crate::shortcut::Shortcut;
 use crate::show::{self, Show, now};
 use crate::tasks::Tasks;
 use crate::view::{Fix, Problem, Rehearsal, View};
 use crate::wait::{first_of, there};
 use crate::wish::Wish;
+use allowing::Asked;
+use live::Live;
+use patience::Patience;
 
 /// What there is to see before the app runs.
-pub fn first_view(places: &Places) -> View {
+pub fn first_view(version: &'static str, places: &Places) -> View {
     View {
+        version,
         settings: Arc::new(Settings::load(&settings_file(places))),
         tasks: Tasks::load(&tasks_file(places)).all(),
         ..View::default()
@@ -74,19 +85,32 @@ struct App {
     wants: Wants,
     /// Why nothing goes on until the user wants something again.
     broken: Option<Problem>,
+    /// Why Claude Code did not come when they wanted it.
+    trouble: Option<String>,
     /// They wanted to speak and macOS does not let the app hear them.
     deaf: bool,
-    /// With whom Live is on, and how many pictures a second they get.
-    live: Option<(String, Option<f64>)>,
+    asked: Option<Asked>,
+    live: Live,
+    /// They turned it on, and do not know yet whether it hears them.
+    greets: bool,
+    /// Why Live does not go on. It is tried again.
+    setback: Option<Notice>,
+    patience: Patience,
     /// What they said last with the talk keys.
     said: Vec<i16>,
-    /// Why the shortcut to talk does not work.
-    talk_problem: Option<String>,
+    /// Which they are, or why they do not work.
+    talk_keys: Result<Shortcut, String>,
+    /// Whether anything went on at the last two Esc.
+    escaped: [bool; 2],
     /// The brain does not know of a speech model that is here, or is not any
     /// more. It looks for them when it starts.
     is_stale: bool,
     /// What `freefall doctor` knows of the app.
     check: Option<AppCheck>,
+    /// When somebody last did or said something.
+    stirred: Instant,
+    /// A newer version has its place, and begins once this one is gone.
+    is_replaced: bool,
 }
 
 /// What the user wants now. It happens as soon as it can.
@@ -95,7 +119,8 @@ struct Wants {
     request: Option<Request>,
     /// They hold the talk keys.
     talks: bool,
-    live: bool,
+    /// Since when. In Live too, which hears them without.
+    pressed: Option<Instant>,
 }
 
 enum Request {
@@ -107,11 +132,23 @@ enum Request {
 #[derive(PartialEq)]
 enum Errand {
     Providers,
+    Claude,
     Key,
     Download,
     /// What the user said, as this Mac understands it.
     Words,
+    /// They are about to allow something.
     Permissions,
+    /// To show them where it lives.
+    Home,
+    /// What Live lacks.
+    Lacks,
+    SignIn,
+    SpeechModel,
+    /// A pause, and then what failed.
+    Again,
+    Updates,
+    Install,
 }
 
 /// What comes of an errand.
@@ -158,23 +195,36 @@ impl App {
             errands: Errands::default(),
             wants: Wants::default(),
             broken: None,
+            trouble: None,
             deaf: false,
-            live: None,
+            asked: None,
+            live: Live::default(),
+            greets: false,
+            setback: None,
+            patience: Patience::default(),
             said: vec![],
-            talk_problem: None,
+            talk_keys: Ok(Shortcut::talk()),
+            escaped: [false; 2],
             is_stale: false,
             check: None,
+            stirred: Instant::now(),
+            is_replaced: false,
         };
         app.look_at_permissions();
         app.show_as_chosen();
+        app.say_if_updated();
         app
     }
 
     async fn run(mut self) {
-        loop {
+        while !self.is_replaced {
             self.settle().await;
             self.publish();
-            match self.next().await {
+            let event = self.next().await;
+            if event.is_life() {
+                self.stirred = Instant::now();
+            }
+            match event {
                 Event::Wish(Some(wish)) => self.wish(wish),
                 Event::Wish(None) => break,
                 Event::Session(news) => self.told(news).await,
@@ -208,7 +258,7 @@ impl App {
                     samples,
                     level,
                     is_back: false,
-                }) => self.pass_on(&samples, level),
+                }) if !self.begins_live() => self.pass_on(&samples, level),
                 event => return event,
             }
         }
@@ -226,19 +276,18 @@ impl App {
             Wish::Insert => self.insert_card(),
             Wish::CloseCard => self.view.card = None,
             Wish::Change(change) => self.change(change),
-            Wish::TryVoice => self.read_aloud("Hi, I'm Freefall. Hold the talk keys and tell me what to do."),
             Wish::Key(name, key) => self.keep_key(name, key),
-            Wish::Allow(permission) => self.allow(permission),
+            Wish::Claude => self.bring_claude(),
+            Wish::Allow => self.allow(),
+            Wish::OpenSystemSettings => self.open_system_settings(),
             Wish::SeePermissions => self.look_at_permissions(),
             Wish::SeeModels => self.look_at_models(),
             Wish::Download(spec) => self.download(spec),
             Wish::CancelDownload => self.cancel_download(),
             Wish::Delete(spec) => self.delete(&spec),
-            Wish::Note { app, text } => self.note(|notes| notes.add(&app, &text).map(drop)),
-            Wish::ForgetNotes(app) => self.note(|notes| notes.remove(&app).map(drop)),
-            Wish::ForgetMemory => self.forget_memory(),
-            Wish::ForgetTasks => self.forget_tasks(),
-            Wish::TalkKeys(problem) => self.talk_problem = problem,
+            Wish::Forget => self.forget(),
+            Wish::TalkKeys(keys) => self.talk_keys = keys,
+            Wish::Icon(icon) => self.show_home(icon),
         }
     }
 
@@ -263,11 +312,14 @@ impl App {
             self.give_up(&problem.notice);
         }
         self.follow_voice();
+        self.look_for_needs();
+        self.look_for_updates();
+        self.hint();
         self.deliver();
     }
 
     fn wants_anything(&self) -> bool {
-        self.wants.request.is_some() || self.wants.talks || self.wants.live
+        self.wants.request.is_some() || self.wants.talks
     }
 
     fn give_up(&mut self, why: &Notice) {
@@ -282,10 +334,10 @@ impl App {
         if let Some(open) = &self.open {
             open.session.stop(NackScope::Escape);
         }
-        // Nothing that they said until now is for what comes next.
+        // Nothing that they said until now is for what comes next, which Live
+        // goes on to hear.
         self.wants = Wants::default();
-        self.end_live();
-        self.microphone = None;
+        self.microphone.take_if(|microphone| !microphone.is_live());
         self.said.clear();
         self.errands.cancel(&Errand::Words);
         self.ports.sound.hush();
@@ -298,6 +350,10 @@ impl App {
 
     /// What went wrong may not go wrong any more.
     fn try_again(&mut self) {
+        self.setback = None;
+        self.patience = Patience::default();
+        self.errands.cancel(&Errand::Again);
+        self.look_at_permissions();
         if self
             .view
             .problem
@@ -309,7 +365,6 @@ impl App {
         if self.open.is_some() {
             return;
         }
-        self.look_at_permissions();
         let failed = self.thinker.take_if(|thinker| thinker.brain.is_err()).is_some();
         let broke = self.broken.take().is_some();
         if failed || (broke && self.thinker.is_none()) {
@@ -349,14 +404,6 @@ fn missing(lack: Lack) -> Problem {
     Problem {
         notice: Notice::new(&format!("Turn on {} for Freefall", lack.name()), lack.fix()),
         fix: Fix::Allow(lack),
-    }
-}
-
-fn permission(lack: Lack) -> Permission {
-    match lack {
-        Lack::Screen => Permission::Screen,
-        Lack::Accessibility => Permission::Accessibility,
-        Lack::Microphone => Permission::Microphone,
     }
 }
 

@@ -18,7 +18,9 @@ const MAX_NOTE: usize = 500;
 /// What becomes of something that was to follow an action that did not go
 /// well.
 pub const AFTER_A_FAILURE: &str = "not run: the one before it did not finish";
-const BUSY: &str = "busy: another action is running, and stop ends it";
+/// No order to stop it: a model would, and the other action may be what the
+/// user waits for.
+pub const BUSY: &str = "busy: another action is running, and stop ends it";
 
 pub struct Tools {
     desk: Rc<dyn Desk>,
@@ -78,7 +80,7 @@ impl Tools {
         }));
     }
 
-    /// The user stopped everything: how the delegated tasks end is no news.
+    /// Everything was stopped: how the delegated tasks end is no news.
     pub fn let_go(&self) {
         self.delegated.borrow_mut().clear();
     }
@@ -95,6 +97,7 @@ impl Tools {
 
     /// Stop everything that works for the user.
     pub async fn stop(&self) {
+        self.let_go();
         self.desk.stop().await;
     }
 }
@@ -116,8 +119,11 @@ impl Turn<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use tokio::sync::mpsc::unbounded_channel;
     use tokio::task::LocalSet;
+    use tokio::time::sleep;
 
     use super::*;
     use crate::testing::{World, button};
@@ -149,8 +155,10 @@ mod tests {
                 );
                 tools.delegate("tidy it again").unwrap();
                 tools.let_go();
-                drop(tools);
-                assert_eq!(told.recv().await, None);
+                tools.delegate("and again").unwrap();
+                tools.stop().await;
+                sleep(Duration::from_secs(1)).await;
+                assert!(told.is_empty());
             })
             .await;
     }

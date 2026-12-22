@@ -2,8 +2,8 @@
 
 use std::future::Future;
 
+use freefall_kernel::Platform;
 use freefall_kernel::speech::Samples;
-use freefall_kernel::{Platform, SessionClock};
 use freefall_live::Finder;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
@@ -15,7 +15,6 @@ use crate::talk::{Order, talk};
 /// What a conversation needs besides the service.
 pub struct Parts {
     pub finder: Finder,
-    pub clock: SessionClock,
     pub platform: Platform,
     /// The client plays the model's voice.
     pub speak: bool,

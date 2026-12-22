@@ -30,10 +30,12 @@ mod eyes {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use freefall_eyes::{Eyes, Hold, Options, Scope, Seen, Shot, Sight, focus, search, secure_fields, table, watch};
+    use freefall_eyes::{
+        Eyes, Hold, Options, Scope, Seen, Shot, Sight, Table, focus, search, secure_fields, table, watch,
+    };
     use freefall_picture::Picture;
     use freefall_protocol::brain::AxElement;
-    use freefall_system::{Desk, Handle, Mac, OwnWindows, Point, Rect};
+    use freefall_system::{Desk, Handle, Mac, Mapping, OwnWindows, Point, Rect};
 
     use crate::window::{SECRET, Window, uptime};
 
@@ -158,6 +160,10 @@ mod eyes {
             Point::new(self.window.area.x + 280.0, self.window.field.center().y)
         }
 
+        fn table(&self, picture: Mapping) -> Table {
+            table(&*self.desk, self.window.pid(), picture)
+        }
+
         fn it_says_whose_windows_it_shows(&self) {
             let (_, Seen::Bound(app, process)) = self.next() else {
                 panic!("that comes first")
@@ -197,7 +203,7 @@ mod eyes {
 
         fn the_table_lists_what_can_be_used(&self) {
             let (_, shot) = self.shot(|_| true);
-            let listed = table(&self.app, shot.mapping);
+            let listed = self.table(shot.mapping);
             let is_named = |info: &AxElement, name: &str| {
                 [&info.title, &info.label]
                     .iter()
@@ -233,7 +239,7 @@ mod eyes {
             let told = format!("{rows:?} {found:?} {:?}", focus(&self.app));
             assert!(told.contains("Ada Lovelace") && !told.contains(SECRET));
 
-            let time = median(|| drop(table(&self.app, shot.mapping)));
+            let time = median(|| drop(self.table(shot.mapping)));
             println!("the table of {} rows: {time:.2?}", rows.len());
             let at_once = median(|| listed.rows.iter().for_each(|row| drop(row.element.facts())));
             let one_by_one = median(|| {
@@ -340,7 +346,7 @@ mod eyes {
             println!("an app that does not answer: told after {:.1?}", when - start);
             assert!(why == Hold::FocusUnknown && on_their_way <= 1);
             let start = Instant::now();
-            assert!(table(&self.app, shot.mapping).rows.is_empty());
+            assert!(self.table(shot.mapping).rows.is_empty());
             println!("its table is given up after {:.1?}", start.elapsed());
             assert!(self.during(Duration::from_secs(2)).is_empty());
             self.window.wake();

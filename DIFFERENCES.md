@@ -20,7 +20,7 @@ the tag `python-and-swift`.
 
 ## Gone
 
-- The installer, the updates, the feed of versions.
+- The installer and the feed of versions. The app looks for its own releases.
 - `freefall run`, `replay` and `bench`: the brain has no eyes and hands of its own
   any more. The apps have them.
 - MCP over HTTP. `freefall mcp` talks over standard input and output.
@@ -33,6 +33,9 @@ the tag `python-and-swift`.
 
 ## Changed
 
+- **What you ask for is no question.** "Send it" sends it, "delete the draft"
+  deletes it. The original asked each time. It still asks for what you did not
+  ask for, and for every payment. You can answer with the voice.
 - **Fewer questions.** Writing into a field of its own window does not ask because
   of what the field is called. Sending what is in it does. A line does not ask
   either because nobody knows which field has the keyboard, as is so right after

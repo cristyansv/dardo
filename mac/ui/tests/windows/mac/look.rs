@@ -2,7 +2,7 @@
 
 use objc2::DowncastTarget;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSAccessibility, NSTextField, NSView};
+use objc2_app_kit::{NSAccessibility, NSView};
 
 /// Itself too.
 pub fn each(view: &NSView, tell: &mut dyn FnMut(&NSView)) {
@@ -31,10 +31,8 @@ pub fn named<T: DowncastTarget>(view: &NSView, name: &str) -> Retained<T> {
     found.next().unwrap_or_else(|| panic!("no {name:?}"))
 }
 
-/// All the labels.
-pub fn words(view: &NSView) -> Vec<String> {
-    let labels = all(view)
-        .into_iter()
-        .filter_map(|view| view.downcast::<NSTextField>().ok());
-    labels.map(|label| label.stringValue().to_string()).collect()
+/// The first one of that kind.
+pub fn first<T: DowncastTarget>(view: &NSView) -> Retained<T> {
+    let mut found = all(view).into_iter().filter_map(|view| view.downcast::<T>().ok());
+    found.next().expect("one of that kind")
 }
