@@ -5,6 +5,7 @@ mod access;
 mod app;
 
 use std::future::ready;
+use std::path::Path;
 
 use freefall_http::Http;
 use freefall_kernel::config::Env;
@@ -46,7 +47,8 @@ struct Facts {
 pub fn run(args: Doctor, env: Env) -> Result<(), Failure> {
     let mut config = args.settings.load(env)?;
     redact::remember(redact::secrets_in(&config));
-    let app = cfg!(target_os = "macos").then(|| App::look(&config.env.home()));
+    let home = config.env.home();
+    let app = cfg!(target_os = "macos").then(|| App::look(&home));
     let facts = runtime::run(async {
         let http = Http::new();
         let accounts = accounts::check(&config).await;
@@ -58,14 +60,23 @@ pub fn run(args: Doctor, env: Env) -> Result<(), Failure> {
         if let Some(spec) = who_talks(&config) {
             config.live_provider = spec;
         }
-        let brains = freefall_server::answering(&config.env.home()).await;
+        let brains = freefall_server::answering(&home).await;
         look(&config, &http, accounts, brains, args.ping).await
     })?;
     let report = facts.map(|facts| report(&config, app.as_ref(), &facts));
     for line in report.into_iter().flatten() {
-        tell(redact(&line));
+        tell(nameless(&redact(&line), &home));
     }
     Ok(())
+}
+
+/// People paste this where others read it, and the name of their folder is
+/// often their own.
+fn nameless(line: &str, home: &Path) -> String {
+    match home.to_str() {
+        Some(home) if home.len() > 1 => line.replace(home, "~"),
+        _ => line.into(),
+    }
 }
 
 async fn look(config: &Config, http: &Http, accounts: Report, brains: Vec<u16>, ping: bool) -> Facts {
@@ -268,6 +279,27 @@ All good. The brain is running.",
             env!("CARGO_PKG_VERSION")
         );
         assert_eq!(words, expected);
+    }
+
+    #[test]
+    fn nobody_is_named() {
+        for (home, line, expected) in [
+            (
+                "/Users/dana",
+                "claude at /Users/dana/.local/bin/claude",
+                "claude at ~/.local/bin/claude",
+            ),
+            (
+                r"C:\Users\dana",
+                r"Data folder: C:\Users\dana\.freefall",
+                r"Data folder: ~\.freefall",
+            ),
+            // Where there is none, a `/` or a `.` is not a name.
+            ("/", "/usr/bin/codex", "/usr/bin/codex"),
+            (".", "v0.3.0", "v0.3.0"),
+        ] {
+            assert_eq!(nameless(line, Path::new(home)), expected);
+        }
     }
 
     #[test]

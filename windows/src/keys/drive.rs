@@ -165,7 +165,7 @@ mod tests {
         move |c| (c == ';').then_some(if id == 1 { 0x00BA } else { 0x005A })
     }
 
-    /// One drive batch the way win/input.rs sends it, with `front` in front.
+    /// One drive batch the way `win::input` sends it, with `front` in front.
     fn batch(events: &[PlannedEvent], front: u8, held: &mut Held, pin: &mut HeldLayout<u8>) -> Vec<Record> {
         let layout = pin.for_batch(front);
         let mut sent = Vec::new();

@@ -1,9 +1,10 @@
 # Benchmarks
 
 All of it was measured on one MacBook with an M3 Max and macOS 27, in December
-2026, with release builds and nothing else going on, unless it says so. Models
-answer over the internet, so their times change from hour to hour: programs and
-models that are compared took turns within the same hour.
+2026, with release builds. Models answer over the internet, so their times change
+from hour to hour: programs and models that are compared took turns within the
+same hour. Two tables were made while the Mac had other work to do, and say so:
+what they compare holds, and their times are a little high.
 
 - [Whole tasks: this program and the one in Python](#whole-tasks)
 - [The last look](#the-last-look)
@@ -74,7 +75,8 @@ believes that sends it again.
 
 ## Which Claude for Live
 
-Twelve orders in Spanish, twice each, to a Claude Code that is already running:
+Twelve orders in Spanish, twice each, to a Claude Code that is already running,
+on a Mac with other work to do:
 
 | | Right | First words | It knows what to do | 90th percentile of the whole answer |
 |---|---:|---:|---:|---:|
@@ -83,7 +85,8 @@ Twelve orders in Spanish, twice each, to a Claude Code that is already running:
 | `claude-sonnet-5-6` | 24 of 24 | 0.58 s | 0.75 s | 1.11 s |
 | `claude-haiku-5-5` | 21 of 24 | 0.53 s | 0.63 s | 1.51 s |
 
-A lower effort made the two Opus no quicker, and Haiku wrong more often.
+With a lower effort Opus 5.5 answered a tenth of a second sooner and Opus 5.6 no
+sooner, as many of them right. Haiku got one more wrong.
 
 ## Speech to text
 
@@ -127,8 +130,8 @@ Freefall runs the ones in bold. Why these:
   19 s to load, against one or two. It would be a second engine to ship.
 
 The times in this table are those of the engines in Python. Freefall's own engine
-gives the same text and is quicker. The same 344 recordings through both, one
-after the other:
+gives the same text but for a word here and there, and is quicker. The same 344
+recordings through both, one after the other, on a Mac with other work to do:
 
 | | Rust, median (p95) | Python, median (p95) | Memory, Rust | Memory, Python |
 |---|---:|---:|---:|---:|
@@ -148,10 +151,12 @@ What it takes without the model, the network and the app it works in.
 
 | | |
 |---|---:|
-| To check a click before it goes out | 2 µs (4.8 ms the first time) |
+| To check a click before it goes out | 1 µs (4.8 ms the first time) |
 | To check 35 typed characters | 61 µs |
 | To see that a picture of 1280 × 831 changed, and encode it | 5 ms |
 | To make a 4K picture smaller and encode it | 21 ms |
+| From a change in a window to a picture of it, on macOS 27 | 150 ms (265 at most) |
+| To click, or to press a key | 2 ms |
 | To open the box of the Mac app | 3 ms (16 ms the first time) |
 | A frame while the companion flies | 35 µs |
 | The processor while nothing happens | 0.0 % |

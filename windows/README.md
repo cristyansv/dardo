@@ -35,12 +35,12 @@ Windows.
 
 | Part | Windows | Decided in |
 |---|---|---|
-| Which app, which windows | `OpenProcess` and `GetProcessTimes` (a number and the moment the process was made), `EnumWindows`, `DWMWA_CLOAKED`, `DWMWA_EXTENDED_FRAME_BOUNDS` | `winlist.rs` |
+| Which app, which windows | `OpenProcess` and `GetProcessTimes` (a number and the moment the process was made), `EnumWindows`, `DWMWA_CLOAKED`, `DWMWA_EXTENDED_FRAME_BOUNDS` | `winlist` |
 | Pictures of a display | Windows.Graphics.Capture of the monitor, read back through D3D11 | `frame.rs`, console `canvas.rs` |
-| Pictures of one app | one capture per window of the app, put on black; a window handed to another app in between is left out | `winlist.rs`, console `canvas.rs` and `privacy.rs` |
+| Pictures of one app | one capture per window of the app, put on black; a window handed to another app in between is left out | `winlist`, console `canvas.rs` and `privacy.rs` |
 | Elements | UI Automation, `ElementFromHandleBuildCache` on the app's windows. What a password field holds, or anything below one, is never read | `uia.rs` |
 | Hands, background | `InvokePattern`, `TogglePattern`, `SelectionItemPattern`, `ExpandCollapsePattern`, `ValuePattern.SetValue` and `SetFocus`; for points and keys, messages to the app's own windows. The pointer never moves | `uia.rs`, `background.rs` |
-| Hands, drive | `SendInput`, every record marked as the agent's | `keys.rs` |
+| Hands, drive | `SendInput`, every record marked as the agent's | `keys` |
 | The user | `WH_KEYBOARD_LL` and `WH_MOUSE_LL` on a thread of their own, which swallow nothing. If Windows takes the hooks away, the session stops | `hooks.rs` |
 
 Drive mode, with your mouse and keyboard, is written and tested but not

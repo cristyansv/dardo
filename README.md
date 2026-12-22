@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center">Tell your computer what to do. It looks at the screen, clicks, types, and checks that it worked.</p>
+<p align="center">Tell your Mac what to do. It looks at the screen, clicks, types, and checks that it worked.</p>
 
 <p align="center">
   <picture>
@@ -14,220 +14,154 @@
   </picture>
 </p>
 
-Freefall is an agent for your computer that you talk to. It can think with the
-Claude or ChatGPT plan you already have, with an API key, or with a model on
-your own computer.
+Freefall is an open-source agent for your computer that you talk to. It hears you
+with a speech model on your own Mac, and it thinks with the Claude or ChatGPT
+plan you already have, with an API key, or with a model of your own.
 
-This is [Freefall by Walid Boulanouar](https://github.com/walidboulanouar/freefall),
-written again in Rust. The original is a Swift app with a Python program beside
-it. Here everything is one program of 32 MB, it hears you with a speech model on
-your own computer, and it can talk with you all the time through Claude Code,
-without an API key. [What is different](DIFFERENCES.md).
+This is an independent rewrite in Rust of
+[Freefall by Walid Boulanouar](https://github.com/walidboulanouar/freefall): one
+program of 32 MB in place of a Swift app with a Python program beside it.
+[What is different](DIFFERENCES.md).
 
-- [Start](#start)
-- [What it may do](#what-it-may-do)
-- [Who thinks](#who-thinks)
-- [How it hears you](#how-it-hears-you)
-- [What leaves your computer](#what-leaves-your-computer)
-- [What it asks first](#what-it-asks-first)
-- [Numbers](#numbers)
-- [In a terminal, and for other agents](#in-a-terminal-and-for-other-agents)
-- [Windows and Linux](#windows-and-linux)
-- [The code](#the-code)
-
-## Start
+## Install
 
 You need a Mac with Apple silicon and macOS 14 or later,
 [Rust](https://rustup.rs) 1.92 or later, and Apple's command line tools
-(`xcode-select --install`). There is nothing to download ready-made.
+(`xcode-select --install`).
 
 ```sh
 git clone https://github.com/manurueda/freefall-rs
-cd freefall-claude-code
-mac/program/package/build.sh
+cd freefall-rs
+SIGN=local mac/program/package/build.sh
 open target/package/Freefall.app
 ```
 
-The first steps in the app ask for the rest: who thinks, who may see your
-screen, the three permissions of macOS (Screen Recording, Accessibility,
-Microphone) and how it hears you.
+`SIGN=local` signs the app with a certificate made for your Mac, in a keychain of
+its own. With it macOS keeps the permissions you gave when you build again. The
+first steps in the app ask for everything else.
 
-- Hold **⌃Space**, say what you want, and let go. Where ⌃Space switches the
-  keyboard it is ⌃⇧Space.
-- **⇧⌘Space** opens the box, to write it.
+So far it has run on one Mac (M3 Max, macOS 27). If it does not work on yours,
+open an issue with what `freefall doctor` says.
+
+## Use
+
+- Hold **⌃Space**, say what you want, and let go. Where macOS switches the
+  keyboard with ⌃Space, it is **⌃⇧Space**.
+- **⇧⌘Space** opens the box to write it.
+- **Live** listens all the time, so you do not hold a key.
 - **Esc twice** stops everything.
-- Turn **Live** on to talk without holding a key.
-
-macOS ties the permissions to the signature of an app, so it asks again after
-each build. With a signature that stays the same it does not:
-
-```sh
-mac/program/package/local-identity.sh      # once: an identity for this Mac
-SIGN=local mac/program/package/build.sh
-```
-
-## What it may do
 
 | Mode | |
 |---|---|
-| Dry run | It plans every step and shows where it would act. It does nothing |
-| Background | It works in your apps without your mouse, so you can go on with yours |
-| Guide | It explains, points and draws on your screen. It never acts |
-| Drive | It uses your mouse and keyboard. You have to allow it in Settings first |
+| Dry run | It shows what it would do, and does nothing |
+| Guide | It explains, points and draws on your screen, and never acts |
+| Background | It works in your apps without your mouse. Some apps ignore clicks while they are behind |
+| Drive | It uses your mouse and keyboard. You have to allow it first |
 
-It can see the whole screen, or only one app that you pick. Then it sees
-nothing else, and it acts nowhere else.
+It can see the whole screen, or only one app that you pick.
 
-## Who thinks
+## Models
 
-| You have | The model | It needs |
+| You have | Model | Needs |
 |---|---|---|
 | A Claude plan | `claude-code:claude-opus-5-6` | [Claude Code](https://code.claude.com), signed in |
 | A ChatGPT plan | `chatgpt:default` | [Codex CLI](https://github.com/openai/codex), signed in |
-| A key | `openai:`, `anthropic:`, `gemini:`, `openrouter:`, `deepseek:` or `vercel:`, and a model | The key, in Settings or in the environment |
-| A model of your own | `ollama:`, `lmstudio:`, `vllm:` or `openai-compatible:`, and a model that sees pictures | Its server, running |
+| An API key | `openai:`, `anthropic:`, `gemini:`, `openrouter:`, `deepseek:` or `vercel:` | The key |
+| A model of your own | `ollama:`, `lmstudio:`, `vllm:` or `openai-compatible:` | A model that sees pictures |
 
-If you pick none, Freefall uses the first that works. With a plan it starts
-`claude` or `codex` as you would, and never reads how you are signed in. What a
-plan may be used for is in its terms: read them.
+With a plan, Freefall starts `claude` or `codex` as you would, and never reads
+how you are signed in. Check that the terms of your plan allow it.
 
-## How it hears you
+Speech runs on your Mac with Cohere Transcribe Nano (14 languages) or Parakeet
+(25 languages), which you download in the app. You can pick a service instead.
 
-Speech becomes text on your computer, with one of these. You download it in the
-app.
+## Privacy
 
-| | Size | Languages | Wrong words | Short orders, wrong words | Time to text |
-|---|---:|---:|---:|---:|---:|
-| Cohere Transcribe Nano, the default | 481 MB | 14 | 5.2 % | 13.4 % | 0.06 s |
-| Parakeet Ultra | 667 MB | 25 | 6.9 % | 19.4 % | 0.04 s |
-| Parakeet v3 | 670 MB | 25 | 9.2 % | 25.4 % | 0.04 s |
-
-These are orders to a computer in Spanish from Spain, and the short ones have
-one or two words. [BENCHMARKS.md](BENCHMARKS.md) has the other engines that were
-tried. Cohere has to be told which language you speak, and Parakeet hears it by
-itself. You can also use a service (`openai:`, `groq:`, `gemini:`, `deepseek:`),
-or a whisper.cpp server of yours (`whisper-local`) for more languages.
-
-**Live** keeps listening. With a Claude plan the brain hears you on your
-computer and Claude Code answers. With a key it can be a service that hears,
-sees and speaks by itself: `gemini-live:`, `openai-realtime:` or `qwen:`.
-
-## What leaves your computer
-
-| | Who gets it |
-|---|---|
-| What you ask for, pictures of the screen and the text in it | Who thinks. Nobody, with a model on your computer |
-| Your voice | Nobody, with a speech model on your computer. Else that service |
-| A step that may be risky, with a picture | Who judges it: your computer, or OpenAI if you gave its key |
-| Anything else | Nobody. There are no statistics, no reports and no search for updates |
-
-- The app names everybody who gets something, and asks before the first picture
-  leaves. It asks again when you pick a model of somebody else.
-- A password field is black in the pictures, and never read. When the app cannot
-  tell whether you are in one, no picture leaves at all. A field that an app
+- Your screen and what you ask go to the model you picked, and to nobody with a
+  model on your computer. The app names everybody who gets something, and asks
+  before the first picture leaves.
+- With an OpenAI key, OpenAI also judges which steps are risky. Without one,
+  your Mac does.
+- Your voice stays on your Mac, unless you pick a service to hear you.
+- There are no statistics, no reports and no search for updates.
+- Password fields are black in the pictures and never read. A field that its app
   does not call a password field cannot be known.
-- Keys that you save go to the login keychain. Your settings, your last tasks
-  and what it remembers of you are files that only you can read, in
-  `~/Library/Application Support/Freefall` and `~/.freefall`, and you can delete
-  them in Settings.
+- Keys are in the login keychain. Settings, tasks and memory are files that only
+  you can read, and you can delete them in Settings.
 
-## What it asks first
+## Safety
 
-It asks before it sends, deletes or pays for something, and before it types a
-password. If you do not answer in time, that is a no. You can turn these
-questions off, and then it still asks before it quits an app or closes a
-window. It never locks the Mac, logs you out or forces an app to quit.
+- It asks before it sends, deletes, pays or types a password. No answer is a no.
+  You can turn these questions off.
+- In Drive it stops when you touch the mouse or the keyboard.
+- It never locks the Mac, logs you out or forces an app to quit.
+- At the end it looks at the screen again. If it cannot see that it worked, it
+  says so.
 
-While it uses your mouse and keyboard it stops when you touch them, and lets go
-of whatever it held.
+Text on a screen can fool an agent that reads it. Do not leave it alone with
+something you would not want done.
 
-At the end it looks at the screen once more. If it cannot see that it worked, it
-says "Done, but I could not confirm it".
+## Benchmarks
 
-An agent that reads a screen can be fooled by what is written there. Do not
-leave it alone with something you would not want done.
-
-## Numbers
-
-The same tasks with this brain and with the one in Python, on one Mac (M3 Max),
-with the same model (`claude-opus-5-5` through Claude Code) and the same speech
-model. Times are medians.
+This program, and the last version whose brain was in Python: the same tasks,
+model and speech model, on one Mac. Times are medians.
 
 | | Rust | Python |
 |---|---:|---:|
-| Typed tasks done right | 24 of 24 | 24 of 24 |
-| First action after you ask | 0.97 s | 1.32 s |
-| The screen is as you asked | 2.3 s | 3.1 s |
-| Questions to you in those 24 tasks | 8 | 28 |
-| It says it is done | 5.7 s, after a last look | 5.0 s, without one |
-| Spoken orders in Live done right | 27 of 30 | 25 of 30 |
-| The brain is ready after its start | 0.02 s | 0.12 s |
-| The app on your disk | 32 MB | 324 MB |
+| Written tasks done right | 24 of 24 | 24 of 24 |
+| Spoken orders done right | 27 of 30 | 25 of 30 |
+| First action of a written task | 0.97 s | 1.32 s |
+| First action of a spoken order | 1.9 s | 1.8 s |
+| Says it is done | 5.7 s, after a last look | 5.0 s, without one |
+| Questions to you in the 24 tasks | 8 | 28 |
+| App on your disk | 32 MB | 324 MB |
 
-How all of this was measured, and what was not, is in
-[BENCHMARKS.md](BENCHMARKS.md).
+[BENCHMARKS.md](BENCHMARKS.md) has the rest: 14 speech engines, which Claude is
+best for Live, how it was measured, and what was not.
 
-## In a terminal, and for other agents
+## Command line and MCP
 
-The app is also a command. Give it a short name:
+The app is also a command:
 
 ```sh
 alias freefall=/Applications/Freefall.app/Contents/MacOS/Freefall   # where you put it
-freefall doctor                       # what works here, and what to fix
-freefall speech-model                 # the speech models, and which are here
-freefall notes add Mail "Sign with my first name"
+freefall doctor     # what works here, and what to fix
 freefall help
 ```
 
-Other agents can use Freefall as an MCP server, over standard input and output.
-They reach the app that is open, with the mode and the permissions you gave it:
+Other agents can use the app that is open, with the mode and the permissions you
+gave it:
 
 ```sh
 claude mcp add freefall -- /Applications/Freefall.app/Contents/MacOS/Freefall mcp
 ```
 
-To build a front end of your own, `freefall serve` opens the brain at
-`ws://127.0.0.1:8765/v1/session`, for this computer only. What they say to each
-other is in [protocol](protocol/README.md).
-
-What the app does not show can be set in `~/.config/freefall/config.toml`, for the
-app and for the command:
-
-```toml
-live_provider = "claude-code:claude-opus-5-6"
-local_stt = "cohere:transcribe-2-nano"
-stt_language = "es"
-max_seconds = 120                      # how long a task may take
-allowed_providers = ["openai"]         # whose models another agent may pick
-```
-
-Every setting, with what it does, is in
-[brain/kernel/src/config.rs](brain/kernel/src/config.rs).
+`freefall serve` opens the brain for a front end of your own, which talks to it
+as [protocol](protocol/README.md) says. What the app does not show can be set in
+`~/.config/freefall/config.toml`: every setting is in
+[config](brain/kernel/src/config/mod.rs).
 
 ## Windows and Linux
 
-There is a program for the terminal of [Windows](windows/README.md) and one for
-[Linux](linux/README.md), with the same brain and without voice. They compile,
-and what they decide is tested, but **nobody has run them on a real Windows or
-Linux desktop yet**. Drive mode is not offered there until somebody has.
+There is a terminal program for [Windows](windows/README.md) and one for
+[Linux](linux/README.md), with the same brain and without voice. They compile, and
+what they decide is tested, but **nobody has run them on a real desktop yet**.
 
-## The code
-
-One Rust workspace. [ARCHITECTURE.md](ARCHITECTURE.md) says what is where and
-which rules it keeps.
+## Development
 
 ```sh
-./check.sh        # format, lints and 1,900 tests: no network, no real screen
+./check.sh        # format, lints and 1,900 tests, without network or screen
 ```
 
-If you want to change something, read [CONTRIBUTING.md](CONTRIBUTING.md). If you
-find a way around the safety checks, read [SECURITY.md](SECURITY.md).
+[ARCHITECTURE.md](ARCHITECTURE.md) says what is where,
+[CONTRIBUTING.md](CONTRIBUTING.md) how to change it, and
+[SECURITY.md](SECURITY.md) how to report a way around the safety checks.
 
-## Thanks
+## Credits
 
 - [Walid Boulanouar](https://github.com/walidboulanouar/freefall) and everybody
-  who sent changes to Freefall. What it does, how it draws, its protocol and
-  most of its safety rules come from there.
+  who sent changes to Freefall. What it does, how it draws, its protocol and most
+  of its safety rules come from there.
 - aievolutionpl's
   [Voice-control-agent](https://github.com/aievolutionpl/Voice-control-agent)
   (MIT), for the keys of Windows.

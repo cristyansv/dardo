@@ -1,5 +1,5 @@
 #!/bin/sh
-# Everything that has to hold before a change goes in. CI runs it too.
+# Everything that has to hold before a change goes in.
 set -eu
 cd "$(dirname "$0")"
 lint() { cargo clippy --locked --all-targets "$@" -- -D warnings; }
