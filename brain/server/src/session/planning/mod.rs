@@ -5,10 +5,11 @@ mod errand;
 mod report;
 mod wanted;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::panic::AssertUnwindSafe;
 use std::rc::{Rc, Weak};
 
+use freefall_gate::{AskedFor, is_an_answer};
 use freefall_kernel::clock::seconds;
 use freefall_kernel::job::unless;
 use freefall_kernel::model::Space;
@@ -33,6 +34,9 @@ use crate::services::Judge;
 
 /// What the user did to the drawings since the last task, in lines.
 const MAX_DRAWING_NEWS: usize = 4;
+/// What the model of a task hears when it was at work before.
+const AGAIN: &str = "This was stopped in the middle, for something else that the user asked for.";
+const NOT_TWICE: &str = "Part of it may be done: look, and do nothing twice.";
 
 /// A task at work. It goes on when this is dropped.
 pub struct Started {
@@ -58,6 +62,9 @@ pub struct Planning {
     /// And what it is for.
     asked: RefCell<Weak<Asked>>,
     drawing_news: RefCell<Vec<String>>,
+    /// The request of theirs that was stopped for the one at work, until somebody
+    /// takes it up again.
+    left: Cell<Option<u64>>,
     /// Started ahead for the next errand, by its spec.
     next: RefCell<Option<(String, Box<dyn Conversation>)>>,
 }
@@ -70,8 +77,36 @@ impl Planning {
             runner: RefCell::default(),
             asked: RefCell::default(),
             drawing_news: RefCell::default(),
+            left: Cell::default(),
             next: RefCell::default(),
         }
+    }
+
+    /// What the user asks for now does not wait for what is at work.
+    pub async fn begin(self: &Rc<Self>, wanted: Wanted) -> Result<(), Refusal> {
+        let before = match &wanted.what {
+            // Whoever is at work has heard it, and goes on.
+            What::New { title, .. } if title.trim().is_empty() || is_an_answer(title) => None,
+            _ => self.make_room().await,
+        };
+        self.start(wanted)?;
+        self.left.set(before.filter(|&task| self.made_room(task)));
+        Ok(())
+    }
+
+    /// Whoever acts stops for something that the user asks for. Returns what they
+    /// had typed themselves: nobody else would take it up again.
+    pub async fn make_room(&self) -> Option<u64> {
+        let board = &self.place.board;
+        let theirs = board.current().filter(|&task| board.is_by_user(task));
+        self.place.make_room().await;
+        theirs
+    }
+
+    /// That is how it ended.
+    pub fn made_room(&self, task: u64) -> bool {
+        let notes = self.place.board.describe(task).and_then(|task| task.notes);
+        notes.iter().flatten().last().is_some_and(|note| note == MADE_ROOM)
     }
 
     pub fn start(self: &Rc<Self>, wanted: Wanted) -> Result<Started, Refusal> {
@@ -183,12 +218,24 @@ impl Planning {
         };
         let ending = AssertUnwindSafe(work).catch_unwind().await;
         let ending = ending.unwrap_or_else(|_| self.gave_up(task, "task", "Task failed".into()));
-        if turn.stop().as_deref() == Some(MADE_ROOM) {
+        let stop = turn.stop();
+        if stop.as_deref() == Some(MADE_ROOM) {
             self.place.board.note(task, MADE_ROOM);
         }
         self.place.board.end(task, ending);
         self.place.forgot();
         drop(turn);
+        // This one needed no model that could go on with it.
+        if let Some(left) = self.left.take().filter(|_| stop.is_none()) {
+            // What they had asked for may be done, so they hear of it now.
+            let asked = AskedFor::default().in_the_tongue_of(&self.title(left));
+            let again = Wanted {
+                asked: Some(asked),
+                ..Wanted::again(left)
+            };
+            // It has ended, and says why.
+            let _ = self.start(again);
+        }
         self.get_ready().await;
     }
 
@@ -258,7 +305,7 @@ impl Planning {
             Err(refusal) => return self.gave_up(task, refusal.code(), refusal.to_string()),
         };
         self.runner.replace(Rc::downgrade(&run.runner));
-        let planner = Planner::new(run.runner.clone(), minds, self.briefing());
+        let planner = Planner::new(run.runner.clone(), minds, self.briefing(task));
         let outcome = match run.finish(self.too_late(), planner.run()).await {
             (_, Some(Cut::Stopped)) => return Ending::Stopped,
             (_, Some(Cut::Late)) => Outcome::OutOfTime,
@@ -287,9 +334,18 @@ impl Planning {
         sleep(seconds(self.place.config.max_seconds))
     }
 
-    fn briefing(&self) -> Briefing {
+    fn briefing(&self, task: u64) -> Briefing {
         let place = &self.place;
         let mut hints = self.drawing_news.take();
+        hints.extend(self.made_room(task).then(|| format!("{AGAIN} {NOT_TWICE}")));
+        hints.extend(self.left.take().map(|left| {
+            format!(
+                "This request stopped another one of theirs that was at work: {:?}. When it is about that, do them as \
+                 one. Else do it first, and then what is left of the other, unless they no longer want that. \
+                 {NOT_TWICE}",
+                self.title(left)
+            )
+        }));
         hints.extend(place.client.reported.hint());
         hints.extend(place.config.words.told());
         hints.extend(self.memory.hints(place.clock.now(), place.terms.mode()));

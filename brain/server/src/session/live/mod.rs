@@ -1115,6 +1115,23 @@ mod tests {
         );
     }
 
+    /// Nobody can hand it over again before that.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_job_that_a_typed_request_stopped_tells_it_when_that_is_done() {
+        let (world, live) = world(json!({"mode": "drive"}), config());
+        let desk = desk(&world, &live).await;
+        world.app.takes.set(Duration::from_secs(9));
+        let mut job = desk.delegate("look in the mail").unwrap();
+        sleep(Duration::from_secs(1)).await;
+        world.say("input.text.append", json!({"text": "next tab"})).await;
+        // The app has let go of the line of the job by then.
+        sleep(Duration::from_secs(9)).await;
+        assert_eq!(world.app.lines(), ["press tab", "press control+tab"]);
+        assert_eq!((&mut job.ended).now_or_never(), None);
+        assert!(job.ended.await.starts_with("stopped: the user asked"));
+        assert!(!world.place.floor.is_busy());
+    }
+
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn a_job_that_waits_for_a_yes_makes_room_too() {
         let lines = ScriptedModel::new(["press cmd+delete\ndone \"did it\"\n"]);

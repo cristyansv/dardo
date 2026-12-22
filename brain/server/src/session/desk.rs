@@ -167,11 +167,16 @@ impl Desk for LiveDesk {
             place: self.place.clone(),
             task: Some(started.task),
         };
+        let planning = self.planning.clone();
         Ok(Delegated {
             task: started.task,
             ended: Box::pin(async move {
                 let _ = started.work.await;
                 working.task = None;
+                if planning.made_room(started.task) {
+                    // Nobody can take it up again before that.
+                    working.place.floor.is_free().await;
+                }
                 let task = working.place.board.describe(started.task);
                 how_it_ended(&task.expect("it is on the list"))
             }),
@@ -196,11 +201,8 @@ impl Desk for LiveDesk {
 
     fn make_room(&self) -> LocalBoxFuture<'_, Option<String>> {
         Box::pin(async {
-            let board = &self.place.board;
-            // Nobody else would take it up again.
-            let theirs = board.current().filter(|task| board.is_by_user(*task));
-            self.place.make_room().await;
-            let task = board.describe(theirs?)?;
+            let task = self.planning.make_room().await?;
+            let task = self.place.board.describe(task)?;
             Some(format!("Their request {:?} ended: {}", task.title, how_it_ended(&task)))
         })
     }

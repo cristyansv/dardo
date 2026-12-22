@@ -280,12 +280,12 @@ impl Session {
         }
         // An old task the user repeats may be in a model's words.
         if input.replay == Some(true) {
-            return self.planning.start(Wanted::new(input.text, Origin::Model)).map(drop);
+            return self.planning.begin(Wanted::new(input.text, Origin::Model)).await;
         }
         if self.goes_to_the_work(&input.text, self.place.client.question()).await {
             return Ok(());
         }
-        self.planning.start(Wanted::new(input.text, Origin::User)).map(drop)
+        self.planning.begin(Wanted::new(input.text, Origin::User)).await
     }
 
     /// Whether the user said that to what is under way: a stop, or an answer to
@@ -319,7 +319,7 @@ impl Session {
             self.place.error(talk::CODE, NOTHING);
         } else if !is_answer {
             let wanted = Wanted::new(words.clone(), Origin::User);
-            match self.planning.start(Wanted { pointer, ..wanted }) {
+            match self.planning.begin(Wanted { pointer, ..wanted }).await {
                 Err(Refusal::Bad(why)) => {
                     crate::log(&format!("push to talk: {NOT_STARTED} {why}"));
                     let text = Instant::read(&words, None, false, &self.place);
@@ -328,7 +328,7 @@ impl Session {
                     });
                     self.place.error(talk::CODE, &told);
                 }
-                started => return started.map(drop),
+                begun => return begun,
             }
         }
         Ok(())

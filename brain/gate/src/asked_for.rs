@@ -65,6 +65,7 @@ static MONEY: LazyLock<Regex> = LazyLock::new(|| {
 });
 static NOT_MONEY: LazyLock<Regex> = LazyLock::new(|| word(&[tables::NOT_MONEY]));
 static TAKES_BACK: LazyLock<Regex> = LazyLock::new(|| whole(&format!("(?:{})", tables::TAKES_BACK)));
+static CLAUSE: LazyLock<Regex> = LazyLock::new(|| pattern(r"[.,;:!?¡¿()…]+|\b(?:pero|but|sino|mejor)\b"));
 static ONLY_WRITTEN: LazyLock<Regex> = LazyLock::new(|| word(&[tables::ONLY_WRITTEN]));
 static WRITTEN_GOES_OUT: LazyLock<Regex> = LazyLock::new(|| word(&[tables::WRITTEN_GOES_OUT]));
 
@@ -295,7 +296,6 @@ impl Wants {
     /// What they said next. A "no" in it is for all of it: "answer her, but
     /// don't send it".
     fn follow(&mut self, line: &str) {
-        static CLAUSE: LazyLock<Regex> = LazyLock::new(|| pattern(r"[.,;:!?¡¿()…]+|\b(?:pero|but|sino|mejor)\b"));
         // A comma in an amount ends no clause.
         static DECIMAL: LazyLock<Regex> = LazyLock::new(|| pattern(r"(\d)[.,](\d)"));
         let line = &*DECIMAL.replace_all(line, "$1$2");
@@ -408,6 +408,19 @@ pub(crate) fn is_thanks(words: &str) -> bool {
 pub(crate) fn is_no(words: &str) -> bool {
     // "No, send it" is none.
     AskedFor::in_words(words).wants.is_nothing() && NO.is(&plain(words))
+}
+
+/// All that they said is what they do not want: "but don't close anything".
+pub(crate) fn only_refuses(words: &str) -> bool {
+    static AND: LazyLock<Regex> = LazyLock::new(|| word(&["y|and"]));
+    let words = plain(words);
+    let clauses = CLAUSE.split(&words).flat_map(|clause| AND.split(clause)).map(str::trim);
+    let mut clauses = clauses.filter(|clause| !clause.is_empty()).peekable();
+    clauses.peek().is_some()
+        && clauses.all(|clause| {
+            let wants = AskedFor::in_words(clause).wants;
+            wants.is_nothing() && wants.refuses(None)
+        })
 }
 
 /// They want to be asked before it is done: "ask me first", "don't send it
