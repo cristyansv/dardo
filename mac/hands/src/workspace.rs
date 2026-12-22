@@ -112,6 +112,10 @@ impl Workspace for MacWorkspace {
                 let finder = mac.URLForApplicationWithBundleIdentifier(ns_string!("com.apple.finder"));
                 with(file(folder).ok_or_else(failed)?, &*finder.ok_or_else(failed)?);
             }
+            Opening::Place(Place::Page(page)) => {
+                let settings = file(Path::new(places::SETTINGS)).ok_or_else(failed)?;
+                with(link(&page.link()).ok_or_else(failed)?, &settings);
+            }
             Opening::Link { url, with: app } => {
                 let url = link(url).ok_or_else(|| Refusal::new("open_invalid_url"))?;
                 match app {

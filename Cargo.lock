@@ -822,6 +822,7 @@ dependencies = [
  "freefall-lines",
  "freefall-protocol",
  "freefall-system",
+ "freefall-text",
  "libc",
  "objc2",
  "objc2-app-kit",

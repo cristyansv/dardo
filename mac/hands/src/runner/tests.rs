@@ -11,6 +11,7 @@ use super::send::{LEFT_FRONT, LOOK};
 use super::*;
 use crate::brake::Brake;
 use crate::order::{Action, Target, Use};
+use crate::pages::testing::page;
 use crate::places::Place;
 use crate::plan::Input;
 use crate::testing::{FakePoster, FakeWorkspace};
@@ -854,6 +855,78 @@ fn an_app_that_ends_as_it_starts_is_not_waited_for() {
     assert!(world.open("Chat", &everywhere(Mode::Drive)).is_ok());
     assert!(start.elapsed() < SHOWS_WITHIN);
     ends.join().unwrap();
+}
+
+const SETTINGS: i32 = 800;
+
+impl World {
+    /// System Settings is in front, and what it is asked for is this page.
+    fn settings_open(&self) {
+        self.mac.knows("sound settings", Place::Page(page("sound", "Sound")));
+        self.mac.opens_in(SETTINGS, "System Settings");
+        self.desk
+            .open_app(SETTINGS, "System Settings", "com.apple.systempreferences");
+        self.desk.open_window(11, SETTINGS, WINDOW);
+        self.desk.bring_forward(SETTINGS);
+    }
+}
+
+/// The settings at that page.
+fn settings_at(desk: &FakeDesk, page: &str) {
+    let window = FakeElement::new("AXWindow").titled(page);
+    let app = FakeElement::new("AXApplication").of(SETTINGS);
+    desk.describe(SETTINGS, app.with("AXWindows", Attribute::Elements(vec![window])));
+}
+
+#[test]
+fn a_page_of_the_settings_has_opened_when_the_window_shows_it() {
+    for mode in [Mode::Drive, Mode::Background] {
+        let mut world = world();
+        world.settings_open();
+        settings_at(&world.desk, "Bluetooth");
+        let start = Instant::now();
+        let turns = later(&world, |desk| settings_at(desk, "Sound"));
+        let done = world.open("Sound settings", &everywhere(mode)).unwrap();
+        assert!(done.at > start && done.at < turns.join().unwrap());
+        let is_drive = mode == Mode::Drive;
+        assert_eq!(done.opened.as_deref(), is_drive.then_some("System Settings"));
+        let opened = Opening::Place(Place::Page(page("sound", "Sound")));
+        assert_eq!(world.mac.opened(), [(opened, is_drive)]);
+        // It is there already.
+        let start = Instant::now();
+        assert!(world.open("Sound settings", &everywhere(mode)).is_ok());
+        assert!(start.elapsed() < SHOWS_WITHIN);
+    }
+}
+
+#[test]
+fn a_page_that_this_mac_does_not_show_is_not_found() {
+    let mut world = world();
+    world.settings_open();
+    settings_at(&world.desk, "Bluetooth");
+    let refused = world.run(Order::Open("Sound settings".into()), &everywhere(Mode::Drive));
+    let refused = refused.unwrap_err();
+    assert_eq!(refused.error, "open_not_found");
+    assert!(refused.at.is_some(), "the settings came to the front");
+    // After a stop nobody knows whether it would have come.
+    let brake = world.brake.clone();
+    let stopping = later(&world, move |_| brake.pull());
+    assert!(world.open("Sound settings", &everywhere(Mode::Drive)).is_ok());
+    stopping.join().unwrap();
+}
+
+#[test]
+fn a_page_opens_in_the_settings_and_in_no_other_app() {
+    let mut world = world();
+    world.settings_open();
+    settings_at(&world.desk, "Sound");
+    assert_eq!(
+        world.open("Sound settings", &only_notes(Mode::Drive)),
+        Err("off_target_app")
+    );
+    let mut only_settings = only_notes(Mode::Drive);
+    only_settings.app.as_mut().unwrap().name = "System Settings".into();
+    assert!(world.open("Sound settings", &only_settings).is_ok());
 }
 
 /// While the Mac starts it, and while it has no window yet.

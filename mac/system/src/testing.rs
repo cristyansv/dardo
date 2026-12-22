@@ -344,6 +344,13 @@ impl FakeDesk {
         on.front = Some(pid);
     }
 
+    /// It works in the background only.
+    pub fn leave_the_dock(&self, pid: i32) {
+        let mut on = self.on();
+        let app = on.apps.iter_mut().find(|app| app.pid == pid);
+        app.expect("it runs").in_dock = false;
+    }
+
     /// With its windows.
     pub fn quit(&self, pid: i32) {
         let mut on = self.on();
