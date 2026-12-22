@@ -1,7 +1,5 @@
 //! What the user wants, from the windows of the app.
 
-use freefall_voice::Permission;
-
 use crate::settings::Settings;
 
 pub enum Wish {
@@ -26,8 +24,10 @@ pub enum Wish {
     TryVoice,
     /// A key by its name, or no key of that name any more.
     Key(String, Option<String>),
-    /// They clicked on "Allow".
-    Allow(Permission),
+    /// macOS asks for what is missing, one after another.
+    Allow,
+    /// They change there what it asked for last.
+    OpenSystemSettings,
     /// They look at what macOS allows: what does it allow now?
     SeePermissions,
     /// They look at the models: which of them work now?

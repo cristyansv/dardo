@@ -1,25 +1,19 @@
-//! What the user changes: settings, permissions, keys, models, notes.
+//! What the user changes: settings, keys, models, notes.
 
 use std::sync::Arc;
-use std::time::Duration;
 
-use freefall_data::{Lack, Notes, NotesError};
+use freefall_data::{Notes, NotesError};
 use freefall_kernel::Job;
 use freefall_kernel::job::off_thread;
-use freefall_voice::{Access, Permission};
 use futures_util::StreamExt;
-use futures_util::stream::{once, poll_fn, unfold};
+use futures_util::stream::{once, poll_fn};
 use tokio::sync::mpsc::unbounded_channel;
-use tokio::time::sleep;
 
-use super::{App, Errand, choices, memory_file, permission, settings_file, tasks_file, then};
+use super::{App, Errand, choices, memory_file, settings_file, tasks_file, then};
 use crate::memory::Memory;
 use crate::notice::Notice;
 use crate::settings::Settings;
 use crate::view::{Download, NewKey};
-
-/// How long the user may take in the settings of macOS, in seconds.
-const PATIENCE: u32 = 120;
 
 impl App {
     pub(super) fn change(&mut self, change: impl FnOnce(&mut Settings)) {
@@ -54,23 +48,6 @@ impl App {
         let settings = self.view.settings.clone();
         self.show.stage.choose(choices(&settings));
         self.show.pause(!settings.drawing);
-    }
-
-    pub(super) fn look_at_permissions(&mut self) {
-        let mac = &self.ports.mac;
-        let lacks = |lack: &Lack| mac.access(permission(*lack)) != Access::Allowed;
-        self.view.lacks = Lack::ALL.into_iter().filter(lacks).collect();
-        self.deaf &= self.view.lacks.contains(&Lack::Microphone);
-    }
-
-    /// macOS does not say when the user has done it.
-    pub(super) fn allow(&mut self, permission: Permission) {
-        self.ports.mac.allow(permission);
-        let looks = unfold(PATIENCE, |left| async move {
-            sleep(Duration::from_secs(1)).await;
-            (left > 0).then(|| (then(App::look_at_permissions), left - 1))
-        });
-        self.errands.start(Errand::Permissions, looks);
     }
 
     /// Which of them work now.

@@ -106,8 +106,11 @@ pub trait Mac {
     /// Without asking the user.
     fn access(&self, permission: Permission) -> Access;
 
-    /// They clicked on "Allow".
+    /// Has macOS ask them, or opens its settings when it does not ask again.
     fn allow(&self, permission: Permission);
+
+    /// Those of macOS, where they change it.
+    fn open_settings(&self, permission: Permission);
 
     /// Into the clipboard.
     fn copy(&self, text: &str);

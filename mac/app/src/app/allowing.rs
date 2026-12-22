@@ -1,0 +1,92 @@
+//! What macOS has to allow, one after another. Each of its questions is a
+//! window of its own, and two at once lie over each other.
+
+use std::time::Duration;
+
+use freefall_data::Lack;
+use freefall_voice::{Access, Permission};
+use futures_util::stream::unfold;
+use tokio::time::{Instant, sleep};
+
+use super::{App, Errand, then};
+use crate::view::Way;
+
+/// How they work together: they say it, it clicks, and it looks. The screen
+/// is the last, since the app has to open again after it.
+const ORDER: [Lack; 3] = [Lack::Microphone, Lack::Accessibility, Lack::Screen];
+
+/// Nothing comes of a question once they are elsewhere for so long.
+const SOON: Duration = Duration::from_secs(5);
+
+/// How long the user may take, in seconds.
+const PATIENCE: u32 = 120;
+
+const SETTINGS: &str = "com.apple.systempreferences";
+
+/// What macOS was asked for last.
+pub(super) struct Asked {
+    lack: Lack,
+    /// When they last had macOS in front of them.
+    since: Instant,
+}
+
+impl App {
+    /// They clicked on "Allow", which is for all that is missing.
+    pub(super) fn allow(&mut self) {
+        let next = ORDER.into_iter().find(|lack| self.view.lacks.contains(lack));
+        self.wait_for(next);
+        if let Some(lack) = next {
+            self.ports.mac.allow(permission(lack));
+        }
+    }
+
+    pub(super) fn open_system_settings(&mut self) {
+        if let Some(lack) = self.asked.as_ref().map(|asked| asked.lack) {
+            self.wait_for(Some(lack));
+            self.ports.mac.open_settings(permission(lack));
+        }
+    }
+
+    /// macOS does not say when the user has done it.
+    fn wait_for(&mut self, lack: Option<Lack>) {
+        let since = Instant::now();
+        self.asked = lack.map(|lack| Asked { lack, since });
+        self.view.asked = lack.map(|lack| (lack, Way::Asks));
+        let looks = unfold(PATIENCE, |left| async move {
+            sleep(Duration::from_secs(1)).await;
+            (left > 0).then(|| (then(App::look_at_permissions), left - 1))
+        });
+        match lack {
+            Some(_) => self.errands.start(Errand::Permissions, looks),
+            None => self.errands.cancel(&Errand::Permissions),
+        }
+    }
+
+    pub(super) fn look_at_permissions(&mut self) {
+        let mac = &self.ports.mac;
+        let lacks = |lack: &Lack| mac.access(permission(*lack)) != Access::Allowed;
+        self.view.lacks = Lack::ALL.into_iter().filter(lacks).collect();
+        self.deaf &= self.view.lacks.contains(&Lack::Microphone);
+        let Some(asked) = &mut self.asked else { return };
+        if !self.view.lacks.contains(&asked.lack) {
+            return self.allow();
+        }
+        let front = mac.desk().front().and_then(|app| app.bundle);
+        let is_there = front.as_deref() == Some(SETTINGS);
+        if is_there {
+            asked.since = Instant::now();
+        }
+        // Of the others macOS never says that it has asked.
+        let is_refused = asked.lack == Lack::Microphone && mac.access(Permission::Microphone) != Access::NotAsked;
+        let is_over = !is_there && (is_refused || asked.since.elapsed() >= SOON);
+        self.view.asked = Some((asked.lack, if is_over { Way::Settings } else { Way::Asks }));
+    }
+}
+
+fn permission(lack: Lack) -> Permission {
+    match lack {
+        Lack::Screen => Permission::Screen,
+        Lack::Accessibility => Permission::Accessibility,
+        Lack::Microphone => Permission::Microphone,
+    }
+}

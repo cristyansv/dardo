@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use freefall_app::{
-    Download, Fix, NewKey, Notice, Problem, Provider, Settings, Sharing, SpeechModel, Step, Talk, Task, View,
+    Download, Fix, NewKey, Notice, Problem, Provider, Settings, Sharing, SpeechModel, Step, Talk, Task, View, Way,
 };
 use freefall_data::Lack;
 use freefall_kernel::Config;
@@ -86,7 +86,6 @@ pub fn own() -> Own {
         name: name.into(),
     };
     let mut own = Own {
-        apps: ["Calendar", "Mail", "Notes", "Safari"].map(String::from).into(),
         microphones: vec![
             input("1", "MacBook Pro Microphone"),
             input("2", "Studio Display Microphone"),
@@ -102,9 +101,10 @@ fn sharing() -> Sharing {
         provider: "claude-code:claude-opus-5-6".into(),
         decider: "local".into(),
         stt: "cohere:transcribe-2-nano".into(),
+        live_provider: "claude-code:claude-opus-5-6".into(),
         ..Config::default()
     };
-    Sharing::of(&config, false)
+    Sharing::of(&config, true)
 }
 
 fn over() -> Vec<Task> {
@@ -198,11 +198,29 @@ pub fn installed() -> View {
     }
 }
 
+/// They said yes, and macOS asks them for the second of three.
+pub fn allowing() -> View {
+    View {
+        asks: false,
+        lacks: [Lack::Accessibility, Lack::Screen].into(),
+        asked: Some((Lack::Accessibility, Way::Asks)),
+        ..installed()
+    }
+}
+
+/// They did not let it hear them.
+pub fn refused() -> View {
+    View {
+        lacks: Lack::ALL.into(),
+        asked: Some((Lack::Microphone, Way::Settings)),
+        ..allowing()
+    }
+}
+
 /// Nothing goes on, and nothing did.
 pub fn new() -> View {
     View {
         settings: Arc::new(Settings {
-            welcomed: true,
             agreed: Some(["Anthropic".into()].into()),
             ..Settings::default()
         }),
@@ -285,6 +303,7 @@ pub fn blind() -> View {
             notice: Notice::new("Allow Screen Recording", Lack::Screen.fix()),
             fix: Fix::Allow(Lack::Screen),
         }),
+        lacks: [Lack::Screen].into(),
         ..new()
     }
 }
@@ -310,7 +329,6 @@ pub fn used() -> View {
         settings: Arc::new(settings),
         providers: vec![claude(), openai()],
         speech: speech_models(),
-        lacks: [Lack::Microphone].into(),
         memory: memory.map(String::from).into(),
         notes: notes.into(),
         ..ready()

@@ -11,7 +11,6 @@ use crate::page::{Control, Kind, Page};
 pub use crate::app::App;
 pub use crate::draw::{Act, List, Sheet};
 pub use crate::own::{Own, Todo, Window};
-pub use crate::pages::first_steps::Step;
 pub use crate::run::run_on;
 pub use crate::shown::{Content, Shown};
 pub use crate::windows::Windows;

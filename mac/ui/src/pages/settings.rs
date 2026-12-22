@@ -16,7 +16,7 @@ pub fn page(view: &View, own: &Own) -> Page {
     let asks = switch(settings.confirmations, |on, own| {
         own.change(move |settings| settings.confirmations = on);
     });
-    let sent = button("Read", |own| own.open(Window::Sharing)).named("Read what is sent");
+    let sent = button("Read", |own| own.open(Window::FirstSteps)).named("Read what is sent");
     let history = button("Open", |own| own.open(Window::History)).named("Open the history");
     let home = button("GitHub", |own| own.todo.push(Todo::Browse(HOME)));
     let last = [
@@ -165,7 +165,7 @@ mod tests {
         assert!(matches!(
             own.todo[..],
             [
-                Todo::Open(Window::Sharing),
+                Todo::Open(Window::FirstSteps),
                 Todo::Open(Window::History),
                 Todo::Browse(HOME)
             ]

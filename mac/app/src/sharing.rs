@@ -17,6 +17,8 @@ pub struct Sharing {
     voice_stays: bool,
     /// All the time, and not only when the user asks for something.
     live: bool,
+    /// Only Claude gets it, and their plan with it pays.
+    is_on_their_plan: bool,
 }
 
 impl Sharing {
@@ -32,8 +34,16 @@ impl Sharing {
                 asked.extend(Some(&config.grounder).filter(|finder| config.missing_key(finder).is_none()));
             }
         }
-        let to = recipients(asked.into_iter().map(String::as_str), config);
-        Sharing { to, voice_stays, live }
+        let asked = asked.into_iter().map(String::as_str);
+        let others = asked.clone().filter(|spec| !spec.starts_with("claude-code:"));
+        let is_on_their_plan = recipients(others, config).is_empty();
+        let to = recipients(asked, config);
+        Sharing {
+            to,
+            voice_stays,
+            live,
+            is_on_their_plan,
+        }
     }
 
     pub fn to(&self) -> &[String] {
@@ -55,6 +65,12 @@ impl Sharing {
     pub fn sentence(&self, settings: &Settings) -> String {
         if self.to.is_empty() {
             return "Your screen and your voice stay on this Mac.".into();
+        }
+        // What nearly everybody reads, before anything else of the app.
+        if self.live && self.voice_stays && self.is_on_their_plan && settings.only_app.is_none() {
+            return "Freefall listens until you mute it. It sends the words it hears and pictures of your screen to \
+                    Claude, on your plan. Your voice stays on this Mac."
+                .into();
         }
         let when = if self.live {
             "While Live is on"
@@ -202,11 +218,35 @@ mod tests {
             to: vec!["Anthropic".into(), "OpenAI".into()],
             voice_stays: false,
             live: true,
+            is_on_their_plan: false,
         };
         assert_eq!(
             live.sentence(&private),
             "While Live is on, Freefall sends the windows of Notes, the text in them and your voice to Anthropic and \
              OpenAI."
         );
+    }
+
+    #[test]
+    fn whoever_has_only_claude_reads_it_in_few_words() {
+        let sentence = |config: &Config| Sharing::of(config, true).sentence(&Settings::default());
+        assert_eq!(
+            sentence(&claude()),
+            "Freefall listens until you mute it. It sends the words it hears and pictures of your screen to Claude, \
+             on your plan. Your voice stays on this Mac."
+        );
+        let pays = Config {
+            decider: "anthropic:claude-haiku-5".into(),
+            ..claude()
+        };
+        assert!(
+            sentence(&pays).ends_with("to Anthropic. Your voice stays on this Mac."),
+            "not on their plan"
+        );
+        let hears = Config {
+            stt: "openai:gpt-4o-mini-transcribe".into(),
+            ..claude()
+        };
+        assert!(sentence(&hears).ends_with("your voice and what you asked before to Anthropic and OpenAI."));
     }
 }

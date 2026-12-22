@@ -39,6 +39,8 @@ pub struct View {
     pub tasks: Arc<Vec<Task>>,
     /// What macOS does not let the app do.
     pub lacks: BTreeSet<Lack>,
+    /// What they are asked for now, one after another, and how it can come.
+    pub asked: Option<(Lack, Way)>,
     /// Empty until somebody asked them what they need.
     pub providers: Vec<Provider>,
     /// One that works, for when the chosen one does not.
@@ -119,6 +121,15 @@ pub enum Fix {
     Models,
     /// Tries once more.
     Again,
+}
+
+/// How something can still come that macOS was asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// They have its question or its settings in front of them.
+    Asks,
+    /// They did not allow it, and its settings are left.
+    Settings,
 }
 
 /// Who hears the microphone.

@@ -69,10 +69,6 @@ impl Host for Mac {
         samples::own().clock
     }
 
-    fn apps(&self) -> Vec<String> {
-        samples::own().apps
-    }
-
     fn microphones(&self) -> Vec<Input> {
         samples::own().microphones
     }

@@ -23,8 +23,6 @@ pub type Told = Rc<dyn Fn(Key, bool)>;
 
 pub trait Host {
     fn clock(&self) -> Clock;
-    /// The names of those that are in the Dock.
-    fn apps(&self) -> Vec<String>;
     fn microphones(&self) -> Vec<Input>;
     fn login(&self) -> Soon<Login>;
     /// And how it is then.

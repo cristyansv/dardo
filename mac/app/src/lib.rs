@@ -32,5 +32,5 @@ pub use settings::Settings;
 pub use sharing::{Sharing, list};
 pub use shortcut::{Modifier, Shortcut};
 pub use tasks::{STAGES, State, Step, Task};
-pub use view::{Card, Download, Fix, NewKey, Problem, Rehearsal, Status, Talk, View};
+pub use view::{Card, Download, Fix, NewKey, Problem, Rehearsal, Status, Talk, View, Way};
 pub use wish::Wish;

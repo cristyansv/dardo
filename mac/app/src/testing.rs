@@ -78,6 +78,8 @@ pub struct FakeMac {
     /// What macOS says of what was not simply allowed.
     pub access: RefCell<HashMap<Permission, Access>>,
     pub allowed: RefCell<Vec<Permission>>,
+    /// Whose settings were opened.
+    pub opened: RefCell<Vec<Permission>>,
     pub copied: RefCell<String>,
 }
 
@@ -122,6 +124,7 @@ impl FakeMac {
             takeovers: RefCell::default(),
             access: RefCell::default(),
             allowed: RefCell::default(),
+            opened: RefCell::default(),
             copied: RefCell::default(),
         }
     }
@@ -196,6 +199,10 @@ impl Mac for FakeMac {
 
     fn allow(&self, permission: Permission) {
         self.allowed.borrow_mut().push(permission);
+    }
+
+    fn open_settings(&self, permission: Permission) {
+        self.opened.borrow_mut().push(permission);
     }
 
     fn copy(&self, text: &str) {

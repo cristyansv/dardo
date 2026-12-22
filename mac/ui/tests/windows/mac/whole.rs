@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use freefall_app::{Shortcut, View};
-use freefall_ui::testing::{Own, Shown, Step, Window, Windows, samples};
+use freefall_ui::testing::{Own, Shown, Window, Windows, samples};
 use objc2::{ClassType, MainThreadMarker};
 use objc2_app_kit::{NSAccessibility, NSControl, NSImageView, NSScreen, NSScroller, NSTextField, NSWindow};
 use objc2_foundation::{NSObjectProtocol, NSPoint, NSRect, NSSize};
@@ -14,10 +14,13 @@ type Case = (Window, Shown, View);
 
 /// Those that have only our words. The user's are cut when they are long.
 fn ours() -> Vec<Case> {
-    let steps = [samples::installed(), samples::without_a_key(), samples::blind()];
-    let steps = steps
-        .iter()
-        .flat_map(|view| Step::ALL.map(|step| (Window::FirstSteps, Shown::Step(step), view.clone())));
+    let steps = [
+        samples::installed(),
+        samples::allowing(),
+        samples::refused(),
+        samples::ready(),
+    ];
+    let steps = steps.map(|view| (Window::FirstSteps, Shown::FirstSteps, view));
     let settings = (Window::Settings, Shown::Settings, samples::used());
     [settings].into_iter().chain(steps).collect()
 }
@@ -25,12 +28,9 @@ fn ours() -> Vec<Case> {
 /// Lays out one after the other, and collects what is wrong with each.
 fn wrong(cases: Vec<Case>, is_wrong: fn(&NSWindow, &NSControl) -> bool, mtm: MainThreadMarker) -> Vec<String> {
     let windows = Windows::new(Rc::new(|_| {}), Rc::new(|| {}), mtm);
-    let mut own = samples::own();
+    let own = samples::own();
     let mut all = vec![];
     for (window, shown, view) in cases {
-        if let Shown::Step(step) = shown {
-            own.step = step;
-        }
         let window = &windows.frame(window).window;
         windows.show(shown.content(&view, &own), true);
         let page = window.contentView().expect("a window has one");
@@ -84,7 +84,7 @@ pub fn everything_one_can_use_has_a_name_to_be_spoken(mtm: MainThreadMarker) {
     assert!(nameless.is_empty(), "{nameless:#?}");
 }
 
-pub fn the_settings_are_as_high_as_their_page(mtm: MainThreadMarker) {
+pub fn a_window_is_as_high_as_its_page(mtm: MainThreadMarker) {
     let windows = Windows::new(Rc::new(|_| {}), Rc::new(|| {}), mtm);
     let window = &windows.frame(Window::Settings).window;
     let show = |own: &Own| {
