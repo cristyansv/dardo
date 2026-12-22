@@ -7,6 +7,13 @@
 
 <p align="center">Tell your Mac what to do. It looks at the screen, clicks, types, and checks that it worked.</p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/stage-dark.png">
+    <img src="assets/stage-light.png" alt="A mail that it has written, and its question beside it: Send it to Ana? No, or Yes" width="760">
+  </picture>
+</p>
+
 Freefall is an open-source agent for your computer that you talk to. It hears you
 with a speech model on your own Mac, and it thinks with the Claude or ChatGPT
 plan you already have, with an API key, or with a model of your own.
@@ -56,6 +63,13 @@ down", "next tab", "type I'll be late and send it", "take a screenshot".
   keyboard, and stops when you touch them.
 - "**Stop**", or **Esc twice**, stops everything. When nothing runs and you are
   talking, as on a phone call, Esc twice mutes the microphone.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/box-dark.png">
+    <img src="assets/box-light.png" alt="Its menu: Live and Background, each with an example, the settings with the version, and Quit" width="380">
+  </picture>
+</p>
 
 ## Models
 
