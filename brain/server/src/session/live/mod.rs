@@ -438,14 +438,43 @@ mod tests {
         assert!(why.contains("a password"), "{why}");
     }
 
-    #[tokio::test(flavor = "local", start_paused = true)]
-    async fn a_message_is_written_without_asking_and_sent_after_one_question() {
-        let settings = Config {
+    /// Only the words of a line and of its task say how risky it is.
+    fn judged_by_words() -> Config {
+        Config {
             decider: "local".into(),
             risk_threshold: Config::default().risk_threshold,
             ..config()
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn the_systems_search_opens_an_app_without_a_question() {
+        let (world, live) = world(json!({"mode": "drive"}), judged_by_words());
+        let desk = desk(&world, &live).await;
+        let turn = desk.take_turn().unwrap();
+        let run = async |lines: &[&str]| {
+            for line in lines {
+                assert!(turn.act(line).await.unwrap().ran(), "{line}");
+            }
         };
-        let (world, live) = world(json!({"mode": "drive", "capabilities": ["ax.at"]}), settings);
+        // Before anybody says what has the keys.
+        run(&["press cmd+space", "type \"audio midi\"", "press return"]).await;
+        run(&["press cmd+space"]).await;
+        sleep(Duration::from_secs(2)).await;
+        let search = json!({"role": "AXSearchField", "title": "Spotlight Search", "after_cmd": "c_000000000004"});
+        let state = json!({
+            "held": [], "pointer": {"x": 0, "y": 0}, "drive_consent": true,
+            "frontmost_app": "Chat", "frontmost_bundle": "com.apple.campo", "ax_focus": search,
+        });
+        world.say("client.state", state).await;
+        run(&["type \"mail\"", "press return"]).await;
+        assert_eq!(world.app.lines().len(), 6);
+        assert_eq!(world.app.values("confirm.request", "summary"), [""; 0]);
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_message_is_written_without_asking_and_sent_after_one_question() {
+        let (world, live) = world(json!({"mode": "drive", "capabilities": ["ax.at"]}), judged_by_words());
         let field = json!({"role": "AXTextArea", "title": "Message", "x": 0, "y": 0, "w": 128, "h": 96});
         world.app.there.replace(Some(field));
         world.app.says_yes.set(true);
