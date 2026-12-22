@@ -5,7 +5,7 @@
 //! under the pointer, the element with keyboard focus, the keys held down and
 //! the app that keys go to. The forecast follows the lines in order. The app
 //! is asked about a place that is in no table; what nobody knows stays
-//! unknown, and the gate then asks the user.
+//! unknown.
 
 use std::collections::BTreeSet;
 use std::future::ready;

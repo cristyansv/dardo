@@ -191,7 +191,7 @@ mod tests {
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn the_safety_gate_still_asks_the_user() {
         let world = world(json!({"mode": "background", "target_app": "Notes"}));
-        world.services.decider.probability.set(1.0);
+        world.services.decider.score.set(4.0);
         let started = world.session.planning.start(Wanted::new("press enter", Origin::User));
         sleep(Duration::from_secs(1)).await;
         let question = &world.app.heard("confirm.request")[0];

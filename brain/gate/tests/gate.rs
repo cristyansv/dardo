@@ -391,8 +391,11 @@ async fn a_command_typed_over_two_tasks_is_one_line() {
 #[tokio::test]
 async fn a_refused_line_leaves_no_trace() {
     let desk = desk();
-    let said = desk.run(&["hold delete", "hold cmd", "type \"freefall run \""]).await;
-    assert_eq!(actions(&said), [Action::Allow, Action::Deny, Action::Deny]);
+    let said = desk.run(&["hold delete", "hold cmd"]).await;
+    assert_eq!(actions(&said), [Action::Allow, Action::Deny]);
+    desk.decider.score.set(4.0);
+    let said = desk.run(&["type \"freefall run \""]).await;
+    assert_eq!(actions(&said), [Action::Deny]);
     let gate = desk.gate();
     assert_eq!(gate.held(), BTreeSet::from([Hold::Key("delete")]));
     // The client never ran it either.

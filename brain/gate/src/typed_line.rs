@@ -93,8 +93,8 @@ fn after_last_return(text: &str) -> Option<&str> {
 }
 
 /// The byte where typed text can first move focus out of the field: Tab,
-/// backtab, Escape and every other control character but a line break (a line
-/// break presses the focused element; it is checked apart).
+/// backtab, Escape and every other control character but a line break, which
+/// presses what has the keys and is checked apart.
 pub fn leaves_field_at(text: &str) -> Option<usize> {
     let leaves = |&(_, c): &(usize, char)| c.is_control() && !LINE_BREAKS.contains(&c);
     text.char_indices().find(leaves).map(|(i, _)| i)

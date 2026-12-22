@@ -156,7 +156,7 @@ impl Gate {
             true => None,
             false => floor::asks(cmd, &landing.targets, self.editor(cmd, landing)),
         };
-        let target = asks.as_ref().and_then(|asks| asks.on).cloned();
+        let target = asks.as_ref().map(|asks| asks.on.clone());
         let verdict = match (risk.score, asks) {
             (None, _) => Verdict::confirm(format!("no usable risk score: {}", risk.backend)),
             (Some(score), _) if !below(score, threshold) => {
