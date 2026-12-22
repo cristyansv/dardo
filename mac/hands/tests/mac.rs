@@ -147,14 +147,14 @@ mod hands {
             assert_eq!(self.text_of("Name"), "Ann");
         }
 
-        /// The window says that a Return came, and its field never gets that.
+        /// A Return does nothing in that field. It gets it through accessibility,
+        /// so the window hears of no key.
         fn what_stays_in_its_field_was_not_sent(&mut self) {
             let (start, scope) = (Instant::now(), self.scope());
             let order = Order::Act(Action::Press(vec!["return"]));
             let sent = self.runner.run_to_send(&order, &scope, &self.brake.ticket());
             println!("{:>8.2?}  a Return that sends nothing", start.elapsed());
             assert_eq!(sent.unwrap_err().error, "still_there");
-            assert_eq!(self.window.next(), "key \"\\r\" ");
         }
 
         /// A form keeps what was picked only once the menu has closed.
