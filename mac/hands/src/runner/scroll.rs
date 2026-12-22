@@ -5,7 +5,7 @@
 use std::time::{Duration, Instant};
 
 use freefall_lines::Reach;
-use freefall_system::{Handle, Point, Rect};
+use freefall_system::{Display, Handle, Point, Rect};
 
 use super::Runner;
 use super::send::LOOK;
@@ -20,6 +20,10 @@ const PAGE: f64 = 0.9;
 
 /// Of a window that does not say what in it scrolls. Its bars are in it too.
 const PAGE_OF_WINDOW: f64 = 0.7;
+
+/// How far from the middle of a screen that of its picture can be: a dot of it
+/// is some points wide on a large one.
+const A_DOT: f64 = 4.0;
 
 /// Further than any page is long.
 const TO_THE_END: f64 = 1_000_000.0;
@@ -36,41 +40,38 @@ const GLIDES_WITHIN: Duration = Duration::from_millis(1300);
 const NO_SUCH_TEXT: &str = "no_such_text: nothing on the page there has these words; scroll X Y down and look";
 
 impl Runner {
-    /// The same scroll by its distance in points. `None`: there is nothing to
-    /// measure, or the app does not say. `app`: the only one it is for.
+    /// The same scroll by its distance in points, over what it is about.
+    /// `None`: the app does not say how far that is. `app`: the only one it is
+    /// for.
     pub(super) fn measured(
         &self,
         action: &Action,
         app: Option<i32>,
         ticket: &Ticket,
     ) -> Result<Option<Action>, Refusal> {
-        let Action::Scroll {
-            at, reach: Some(reach), ..
-        } = action
-        else {
+        let Action::Scroll { at, by, reach } = action else {
             return Ok(None);
         };
-        let at = *at;
+        let (at, app) = match app {
+            Some(app) => (*at, Some(app)),
+            None => self.meant(*at),
+        };
+        let scroll = |at, by| Some(Action::Scroll { at, by, reach: None });
+        let Some(reach) = reach else {
+            return Ok(scroll(at, *by));
+        };
         if let (Some(scrolled), Reach::NextSection | Reach::PreviousSection | Reach::Words(_)) = (self.scrolled, reach)
         {
             ticket.rest(TELLS_WITHIN.saturating_sub(scrolled.elapsed()));
         }
-        let app = app.or_else(|| self.desk.app_at(at, std::process::id() as i32));
         let view = app.and_then(|app| View::at(&self.desk.glance(app), at));
         // Where nothing scrolls the wheel would turn for nothing.
         let inside = view.as_ref().map_or(at, |view| match view.seen.contains(at) {
             true => at,
             false => view.seen.center(),
         });
-        let scroll = |at, far| {
-            Some(Action::Scroll {
-                at,
-                by: (0.0, far),
-                reach: None,
-            })
-        };
         if let Some((area, far)) = view.as_ref().and_then(|view| part_of(view, reach, ticket)) {
-            return Ok(scroll(over(area, inside), far));
+            return Ok(scroll(over(area, inside), (0.0, far)));
         }
         let page = || match &view {
             Some(view) => Some(view.seen.h * PAGE),
@@ -86,7 +87,33 @@ impl Runner {
             Reach::PreviousSection => page().map(|page| -page),
             Reach::Pixels(..) => None,
         };
-        Ok(far.and_then(|far| scroll(inside, far)))
+        // The brain's own distance is better than none.
+        let by = far.map_or(*by, |far| (0.0, far));
+        Ok(scroll(inside, by))
+    }
+
+    /// Whose page scrolls there. A line that nobody told where goes to the
+    /// middle of the screen, and means the app in front: its window may be
+    /// beside that.
+    fn meant(&self, at: Point) -> (Point, Option<i32>) {
+        let me = std::process::id() as i32;
+        let there = self.desk.app_at(at, me);
+        let is_middle = |display: Display| {
+            let middle = display.area.center();
+            (at.x - middle.x).abs() <= A_DOT && (at.y - middle.y).abs() <= A_DOT
+        };
+        let in_front = || {
+            let front = self
+                .desk
+                .front()
+                .filter(|app| app.pid != me && Some(app.pid) != there)?;
+            let mut windows = self.desk.windows().into_iter();
+            windows.find(|window| window.pid == front.pid && window.layer == 0)
+        };
+        match self.desk.display_at(at).is_some_and(is_middle).then(in_front).flatten() {
+            Some(window) => (window.area.center(), Some(window.pid)),
+            None => (at, there),
+        }
     }
 
     fn window_height(&self, app: i32, at: Point) -> Option<f64> {
