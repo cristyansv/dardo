@@ -74,10 +74,8 @@ impl Instant {
         match &line.how {
             How::Ran | How::WouldAsk => Ordered::Done(line.to_string()),
             How::Denied(_) => failed("blocked by the safety gate"),
-            // "Abre internet": nothing happened.
-            How::Failed(why) if self.intent.may_miss() && why.starts_with("open_not_found") => {
-                Ordered::Unknown(did_not_run(&self.title, why))
-            }
+            // "Abre internet": nobody has an app or a folder of that name.
+            How::Failed(why) if why.starts_with("open_not_found") => Ordered::Unknown(did_not_run(&self.title, why)),
             How::Skipped(why) | How::Failed(why) => failed(why),
         }
     }

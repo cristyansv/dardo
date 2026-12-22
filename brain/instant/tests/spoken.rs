@@ -1,7 +1,7 @@
 //! What somebody says while the microphone is open, as a speech model writes
 //! it: some of it is an order, and much of it is not.
 
-use freefall_instant::{Intent, Last, Situation, recognize};
+use freefall_instant::{Last, Situation, recognize};
 use freefall_kernel::{Frame, Platform};
 use freefall_lines::testing::line as command;
 
@@ -82,6 +82,8 @@ fn an_app_opens_by_its_name() {
                 &["Open the Preview app.", "Abre la app de Preview."],
             ),
             ("open \"https://google.com\"", &["Abre google.com."]),
+            // Nobody may have one of that name. Then the words are for the model.
+            ("open \"PDF\"", &["Abre el PDF."]),
         ],
     );
 }
@@ -760,22 +762,4 @@ fn whatever_could_mean_something_else_is_for_the_model() {
         ..LIVE
     };
     assert_for_the_model(slack, &words);
-}
-
-/// Then the words are for the model after all: "abre Internet".
-#[test]
-fn only_a_name_that_nobody_has_costs_nothing() {
-    let may_miss = |text| recognize(text, &LIVE).unwrap().may_miss();
-    for text in [
-        "Abre Internet.",
-        "Abre el PDF.",
-        "Open Gmail.",
-        "Abre la carpeta de facturas.",
-    ] {
-        assert!(may_miss(text), "{text}");
-    }
-    for text in ["Abre google.com.", "Mute.", "Cierra la pestaña.", "Baja un poco."] {
-        assert!(!may_miss(text), "{text}");
-    }
-    assert!(!Intent::Click.may_miss());
 }

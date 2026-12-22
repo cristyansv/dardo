@@ -5,7 +5,7 @@ use std::fmt;
 
 use freefall_kernel::Frame;
 use freefall_lines::keys::is_media;
-use freefall_lines::links::{is_link, link_error};
+use freefall_lines::links::link_error;
 use freefall_lines::{MAX_OPENED, Point, quote};
 use freefall_text::text::{len, prefix};
 
@@ -35,12 +35,6 @@ pub enum Intent {
 }
 
 impl Intent {
-    /// Whether it may turn out that nobody has an app or a folder of that
-    /// name. Then nothing happened, and the words are for the model after all.
-    pub fn may_miss(&self) -> bool {
-        matches!(self, Intent::Open(name) if !is_link(name))
-    }
-
     /// Whether it does no harm when the user had not finished: "next song" was
     /// the start of "next song by Rosalía".
     pub fn is_harmless(&self) -> bool {
