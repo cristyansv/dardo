@@ -34,7 +34,9 @@ use dardo_kernel::connection::Message;
 use dardo_kernel::egress::hears_here;
 use dardo_kernel::{Config, SessionClock};
 use dardo_planner::Ids;
-use dardo_protocol::brain::{ClientEvent, ClientState, Incoming, InputTextAppend, LiveStart, SessionCreate, TaskId};
+use dardo_protocol::brain::{
+    ClientEvent, ClientState, Incoming, InputTextAppend, LiveStart, SessionCreate, Speaker, TaskId,
+};
 use dardo_protocol::media::{self, MediaKind};
 use dardo_protocol::{Mode, Origin, SessionCreated, ev};
 use dardo_speech::{clean_transcript, early_enabled, is_stop};
@@ -310,9 +312,12 @@ impl Session {
             ..About::default()
         });
         let words = clean_transcript(words);
+        let is_answer = !words.is_empty() && self.goes_to_the_work(&words, question).await;
+        // What waited has heard it, so the app may count down again.
+        self.place.client.wire.talks(Speaker::User, false);
         if words.is_empty() {
             self.place.error(talk::CODE, NOTHING);
-        } else if !self.goes_to_the_work(&words, question).await {
+        } else if !is_answer {
             let wanted = Wanted::new(words.clone(), Origin::User);
             match self.planning.start(Wanted { pointer, ..wanted }) {
                 Err(Refusal::Bad(why)) => {

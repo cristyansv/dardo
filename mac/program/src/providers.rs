@@ -2,31 +2,22 @@
 
 use dardo_app::{Missing, Provider};
 use dardo_kernel::Config;
+use dardo_kernel::config::split_spec;
+use dardo_kernel::recipient::recipients;
 use dardo_models::accounts::{Report, SignIn};
 use dardo_models::first_model::{ON_THIS_COMPUTER, models_that_see};
 use dardo_models::servers::Found;
 
 const DEMO: &str = "This is a demo: it shows a plan and where it would act, and never clicks or types. Name a real \
                     model as provider in ~/.config/dardo/config.toml.";
-/// They ask for a key.
-const WITH_A_KEY: [(&str, &str); 5] = [
-    ("openrouter", "OpenRouter"),
-    ("openai", "OpenAI"),
-    ("anthropic", "Anthropic"),
-    ("gemini", "Gemini"),
-    ("deepseek", "DeepSeek"),
-];
 
 /// What was found out about this Mac and its user.
 pub struct Facts<'a> {
     pub config: &'a Config,
-    /// The names of the keys they saved.
-    pub keys: &'a [String],
     pub accounts: &'a Report,
     pub ollama: &'a Found,
 }
 
-/// Plans first: they cost nothing more.
 pub fn all(facts: &Facts) -> Vec<Provider> {
     let plan = |vendor, name, fix: &Option<String>| Provider {
         problem: fix.clone(),
@@ -43,9 +34,10 @@ pub fn all(facts: &Facts) -> Vec<Provider> {
         problem: Some(DEMO.into()),
         ..provider("fake", "Demo")
     };
-    let mut all = vec![claude, plan("chatgpt", "ChatGPT", &facts.accounts.chatgpt.fix)];
-    all.extend(WITH_A_KEY.map(|(vendor, name)| with_a_key(vendor, name, facts)));
-    all.extend([ollama(facts.ollama), demo]);
+    let chatgpt = plan("chatgpt", "ChatGPT", &facts.accounts.chatgpt.fix);
+    let mut all = vec![claude, chatgpt, ollama(facts.ollama), demo];
+    let named = [&facts.config.provider, &facts.config.live_provider];
+    all.extend(named.into_iter().filter_map(|model| without_a_key(model, facts.config)));
     all
 }
 
@@ -58,14 +50,16 @@ fn provider(vendor: &str, name: &str) -> Provider {
     }
 }
 
-fn with_a_key(vendor: &str, name: &str, facts: &Facts) -> Provider {
-    // The first of its names is the usual one.
-    let key = facts.config.key_envs.get(vendor).and_then(|names| names.first());
-    let is_saved = key.is_some_and(|key| facts.keys.contains(key));
-    Provider {
-        problem: (!is_saved).then(|| format!("{name} needs a key.")),
-        ..provider(vendor, name)
-    }
+/// Whose model this is, if they ask for a key.
+fn without_a_key(model: &str, config: &Config) -> Option<Provider> {
+    config.missing_key(model)?;
+    let (vendor, name) = (split_spec(model).0, recipients([model], config).concat());
+    let problem =
+        format!("{name} needs an API key, and this app uses none: name another model in ~/.config/dardo/config.toml.");
+    Some(Provider {
+        problem: Some(problem),
+        ..provider(&vendor, &name)
+    })
 }
 
 /// On this Mac, where the user has the models.
@@ -106,15 +100,14 @@ mod tests {
         }
     }
 
-    /// With this key, signed in to Claude Code only.
-    fn providers(key: &str, ollama: Result<&[&str], &str>) -> Vec<Provider> {
-        with_claude(plan(SignIn::Yes, None), key, ollama)
+    /// Signed in to Claude Code only.
+    fn providers(config: &Config, ollama: Result<&[&str], &str>) -> Vec<Provider> {
+        with_claude(plan(SignIn::Yes, None), config, ollama)
     }
 
-    fn with_claude(claude: Plan, key: &str, ollama: Result<&[&str], &str>) -> Vec<Provider> {
+    fn with_claude(claude: Plan, config: &Config, ollama: Result<&[&str], &str>) -> Vec<Provider> {
         all(&Facts {
-            config: &Config::default(),
-            keys: &[key.to_owned()],
+            config,
             accounts: &Report {
                 programs: Default::default(),
                 chatgpt: plan(SignIn::No, Some("Codex CLI: not signed in. Run codex login.")),
@@ -130,33 +123,46 @@ mod tests {
 
     #[test]
     fn each_says_what_stops_it() {
-        let all = providers("OPENAI_API_KEY", Err("not running"));
+        let all = providers(&Config::default(), Err("not running"));
         let names: Vec<_> = all.iter().map(|one| &*one.name).collect();
-        assert_eq!(
-            names,
-            [
-                "Claude Code",
-                "ChatGPT",
-                "OpenRouter",
-                "OpenAI",
-                "Anthropic",
-                "Gemini",
-                "DeepSeek",
-                "Ollama",
-                "Demo"
-            ]
-        );
+        assert_eq!(names, ["Claude Code", "ChatGPT", "Ollama", "Demo"]);
         let works: Vec<_> = all
             .iter()
             .filter(|one| one.problem.is_none())
             .map(|one| &*one.vendor)
             .collect();
-        assert_eq!(works, ["claude-code", "openai"]);
+        assert_eq!(works, ["claude-code"]);
         assert_eq!(
             problem_of("chatgpt", &all).as_deref(),
             Some("Codex CLI: not signed in. Run codex login.")
         );
-        assert_eq!(problem_of("gemini", &all).as_deref(), Some("Gemini needs a key."));
+    }
+
+    #[test]
+    fn whoever_they_name_and_who_needs_a_key_is_said_with_what_to_do() {
+        let named = |provider: &str, live: &str| Config {
+            provider: provider.into(),
+            live_provider: live.into(),
+            ..Config::default()
+        };
+        let what = "needs an API key, and this app uses none: name another model in ~/.config/dardo/config.toml.";
+        for (provider, live, vendor, name) in [
+            ("openai:gpt-6-luna", "off", "openai", "OpenAI"),
+            ("vercel:some/model", "off", "vercel", "Vercel"),
+            (
+                "ollama:qwen3-vl:4b",
+                "gemini-live:gemini-live-1",
+                "gemini-live",
+                "Google",
+            ),
+        ] {
+            let all = providers(&named(provider, live), Err("not running"));
+            assert_eq!(problem_of(vendor, &all), Some(format!("{name} {what}")));
+            assert_eq!(all.len(), 5, "{all:?}");
+        }
+        let mut with_a_key = named("openai:gpt-6-luna", "off");
+        with_a_key.env = [("OPENAI_API_KEY".to_owned(), "k".to_owned())].into_iter().collect();
+        assert_eq!(providers(&with_a_key, Err("not running")).len(), 4, "it is there");
     }
 
     #[test]
@@ -167,7 +173,7 @@ mod tests {
             (SignIn::NoAnswer, None),
             (SignIn::Unknown, None),
         ] {
-            let all = with_claude(plan(sign_in, Some("Get it.")), "", Err("not running"));
+            let all = with_claude(plan(sign_in, Some("Get it.")), &Config::default(), Err("not running"));
             let found: Vec<_> = all
                 .iter()
                 .filter_map(|one| Some((&*one.vendor, one.missing?)))
@@ -183,7 +189,7 @@ mod tests {
             (Ok(&["llama3:8b"][..]), "Ollama has no model that sees pictures."),
             (Ok(&["llama3:8b", "gemma3:4b"]), ""),
         ] {
-            let all = providers("", pulled);
+            let all = providers(&Config::default(), pulled);
             let ollama = all.iter().find(|one| one.vendor == "ollama").unwrap();
             let said = ollama.problem.as_deref().unwrap_or_default();
             assert!(

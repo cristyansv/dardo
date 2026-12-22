@@ -2,7 +2,6 @@
 
 use std::io;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use dardo::runtime;
 use dardo_app::{Places, Ports, View, Wish};
@@ -11,18 +10,13 @@ use dardo_kernel::config::Env;
 use dardo_stage::{Stage, Touch};
 use dardo_system::OwnWindows;
 use dardo_update::{Updater, Version};
-use dardo_voice::Keychain;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::watch;
 
 use crate::VERSION;
 use crate::brains::Brains;
-use crate::keys::Keys;
 use crate::mac::Mac;
 use crate::sound::Sound;
-
-/// The keychain has the user's keys under this name.
-const KEYCHAIN: &str = "ai.dardo.app";
 
 /// What the main thread hands over.
 pub struct Engine {
@@ -40,15 +34,13 @@ impl Engine {
     pub fn run(self) -> io::Result<()> {
         runtime::run(async {
             let env = without_keys(Env::from_process());
-            let secrets = Arc::new(Keys(Keychain::new(KEYCHAIN)));
             let note = self.places.folder.join("switched-on.json");
             let ours = Version::read(VERSION).expect("a version");
             let updates = Updater::new(ours, self.places.app.clone(), self.places.folder.join("updates"));
             let ports = Ports {
-                brains: Rc::new(Brains::new(env.clone(), secrets.clone())),
+                brains: Rc::new(Brains::new(env.clone())),
                 mac: Rc::new(Mac::new(self.hands, self.own, note)),
                 sound: Rc::new(Sound::default()),
-                secrets,
                 updates: Rc::new(updates),
                 places: self.places,
                 env,
@@ -59,7 +51,8 @@ impl Engine {
     }
 }
 
-/// The keys of the app are those that the user sees in it.
+/// A key that is there for other programs would be used without the user
+/// knowing it.
 fn without_keys(env: Env) -> Env {
     let is_key = |name: &str| name.to_ascii_uppercase().ends_with("_API_KEY");
     let others = env.iter().filter(|(name, _)| !is_key(name));

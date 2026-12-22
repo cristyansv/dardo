@@ -54,6 +54,7 @@ impl App {
         self.ports.sound.hush();
         self.microphone = None;
         self.live = Live::Off;
+        self.is_unheard = false;
         self.view.doing = None;
         self.tasks.new_session();
         let stage = &mut self.show.stage;

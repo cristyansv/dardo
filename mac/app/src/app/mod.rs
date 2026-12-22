@@ -105,6 +105,9 @@ struct App {
     patience: Patience,
     /// What they said last with the talk keys.
     said: Vec<i16>,
+    /// They talk to Live, or said something with the talk keys, and it is not
+    /// known yet what.
+    is_unheard: bool,
     /// Which they are, or why they do not work.
     talk_keys: Result<TalkKey, String>,
     /// Whether anything went on at the last two Esc.
@@ -187,9 +190,8 @@ impl App {
     ) -> App {
         let mut view = seen.borrow().clone();
         view.speech = ports.brains.speech_models();
-        let keys = ports.secrets.names().into_iter().collect();
         let mut app = App {
-            mind: Mind::new(ports.brains.clone(), ports.secrets.clone(), ports.env.clone(), keys),
+            mind: Mind::new(ports.brains.clone(), ports.env.clone()),
             show: Show::new(stage, touches, ports.mac.desk()),
             tasks: Tasks::new(view.tasks.clone()),
             memory: Memory::load(&memory_file(&ports.places)),
@@ -213,6 +215,7 @@ impl App {
             setback: None,
             patience: Patience::default(),
             said: vec![],
+            is_unheard: false,
             talk_keys: Ok(TalkKey::ControlTwice),
             escaped: [false; 2],
             home: Home::default(),
@@ -317,6 +320,9 @@ impl App {
             self.give_up(&problem.notice);
         }
         self.follow_voice();
+        // What they say may be a no to what is about to happen.
+        let talks = self.is_unheard || self.wants.pressed.is_some();
+        self.show.stage.hold(talks, now());
         self.fetch_speech_model();
         self.look_for_needs();
         self.look_for_updates();
@@ -346,6 +352,7 @@ impl App {
         self.wants = Wants::default();
         self.microphone.take_if(|microphone| !microphone.is_live());
         self.said.clear();
+        self.is_unheard = false;
         self.errands.cancel(&Errand::Words);
         self.ports.sound.hush();
         if self.rehearses() {

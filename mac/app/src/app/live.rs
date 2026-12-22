@@ -290,6 +290,9 @@ impl App {
             if let Some(open) = &self.open {
                 open.session.stop_live();
             }
+            if self.is_unheard {
+                self.misheard();
+            }
         }
     }
 

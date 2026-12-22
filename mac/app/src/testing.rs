@@ -1,10 +1,10 @@
 //! A Mac and brains that a test plays.
 
 use std::cell::{Cell, RefCell, RefMut};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::pin::pin;
 use std::rc::{Rc, Weak};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use dardo_eyes::{Seen, Sight};
@@ -28,7 +28,7 @@ use tokio::task::yield_now;
 use tokio::time::{sleep, timeout};
 
 use crate::claude::Missing;
-use crate::ports::{Brain, Brains, Guard, Mac, Provider, Running, Secrets, Sound, SpeechModel};
+use crate::ports::{Brain, Brains, Guard, Mac, Provider, Running, Sound, SpeechModel};
 
 /// The display where the pointer is, and the one next to it.
 pub const LEFT: u32 = 1;
@@ -472,56 +472,5 @@ impl Sound for FakeSound {
             }
             words.ok_or_else(|| "no words".into())
         })
-    }
-}
-
-#[derive(Default)]
-pub struct FakeSecrets {
-    saved: Mutex<BTreeMap<String, String>>,
-    question: Mutex<()>,
-    refused: Mutex<Option<String>>,
-    read: Mutex<Vec<String>>,
-}
-
-impl FakeSecrets {
-    pub fn holding(keys: &[(&str, &str)]) -> FakeSecrets {
-        let secrets = FakeSecrets::default();
-        for (name, key) in keys {
-            secrets.set(name, key);
-        }
-        secrets
-    }
-
-    /// They saved one with an earlier version.
-    pub fn set(&self, name: &str, key: &str) {
-        self.saved.lock().unwrap().insert(name.into(), key.into());
-    }
-
-    /// macOS asks the user whether Dardo can have one. They answer when
-    /// this is dropped.
-    pub fn ask(&self) -> impl Sized {
-        self.question.lock().unwrap()
-    }
-
-    pub fn refuse(&self, why: &str) {
-        self.refused.lock().unwrap().replace(why.into());
-    }
-
-    /// The names of the ones that somebody asked for.
-    pub fn read(&self) -> Vec<String> {
-        self.read.lock().unwrap().clone()
-    }
-}
-
-impl Secrets for FakeSecrets {
-    fn names(&self) -> Vec<String> {
-        self.saved.lock().unwrap().keys().cloned().collect()
-    }
-
-    fn get(&self, name: &str) -> Result<Option<String>, String> {
-        self.read.lock().unwrap().push(name.into());
-        let _answered = self.question.lock().unwrap();
-        let refused = self.refused.lock().unwrap().clone();
-        refused.map_or_else(|| Ok(self.saved.lock().unwrap().get(name).cloned()), Err)
     }
 }

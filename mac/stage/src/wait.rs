@@ -14,6 +14,8 @@ pub(crate) struct Wait {
 
 /// Whoever has just talked has so long to see that it goes on.
 const AFTER_TALK: Duration = Duration::from_secs(1);
+/// Whoever begins to talk is heard so much later, at the most.
+const HEARD_WITHIN: Duration = Duration::from_millis(300);
 
 impl Wait {
     pub fn new(lasts: Duration, now: Instant) -> Wait {
@@ -32,15 +34,24 @@ impl Wait {
             Some(since) if !is_held => {
                 self.held += now.saturating_duration_since(since);
                 self.holds = None;
-                self.lasts += AFTER_TALK.saturating_sub(self.left(now));
+                self.lasts = self.lasts.max(self.ran(now) + AFTER_TALK);
             }
             _ => {}
         }
     }
 
-    pub fn left(&self, now: Instant) -> Duration {
+    fn ran(&self, now: Instant) -> Duration {
         let ran = self.holds.unwrap_or(now).saturating_duration_since(self.since);
-        self.lasts.saturating_sub(ran.saturating_sub(self.held))
+        ran.saturating_sub(self.held)
+    }
+
+    pub fn left(&self, now: Instant) -> Duration {
+        self.lasts.saturating_sub(self.ran(now))
+    }
+
+    /// Until everybody is heard who began to talk before it ran out.
+    pub fn left_to_talk(&self, now: Instant) -> Duration {
+        (self.lasts + HEARD_WITHIN).saturating_sub(self.ran(now))
     }
 
     /// Where somebody who counts down is, 3, 2, 1, and when the next one comes.
@@ -110,6 +121,10 @@ mod tests {
         wait.hold(false, at(10_000));
         assert_eq!(wait.left(at(10_000)).as_millis(), 1000);
         assert_eq!(wait.left(at(10_600)).as_millis(), 400);
+        // Also when they began after its end.
+        wait.hold(true, at(11_200));
+        wait.hold(false, at(12_000));
+        assert_eq!(wait.left(at(12_000)).as_millis(), 1000);
     }
 
     #[test]

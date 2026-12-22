@@ -23,10 +23,9 @@ pub struct Ports {
     pub brains: Rc<dyn Brains>,
     pub mac: Rc<dyn Mac>,
     pub sound: Rc<dyn Sound>,
-    pub secrets: Arc<dyn Secrets>,
     pub updates: Rc<dyn Updates>,
     pub places: Places,
-    /// Without the keys that the user saved in the app.
+    /// Of this program, without the keys in it.
     pub env: Env,
 }
 
@@ -46,7 +45,8 @@ pub trait Brains {
     /// Its models get ready at once.
     fn start(&self, config: Rc<Config>) -> Result<Rc<dyn Brain>, String>;
 
-    /// Everybody whose models can be used, and what each needs to work now.
+    /// Whoever can think without a key, and whoever the settings name, with
+    /// what stops each.
     fn providers(&self, config: Rc<Config>) -> LocalBoxFuture<'static, Vec<Provider>>;
 
     /// The speech models that can run on this Mac.
@@ -140,11 +140,4 @@ pub trait Sound {
 
     /// What was said, as this Mac understands it by itself.
     fn transcribe(&self, samples: Vec<i16>, language: &str) -> LocalBoxFuture<'static, Result<String, String>>;
-}
-
-/// The keys the user once saved in the app, by name. Whoever asks may have to
-/// wait until the user has answered to macOS.
-pub trait Secrets: Send + Sync {
-    fn names(&self) -> Vec<String>;
-    fn get(&self, name: &str) -> Result<Option<String>, String>;
 }

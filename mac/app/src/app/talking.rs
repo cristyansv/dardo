@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use dardo_data::Lack;
 use dardo_protocol::Label;
+use dardo_stage::Touch;
 use dardo_voice::{Access, Permission};
 use tokio::time::Instant;
 
@@ -18,8 +19,6 @@ const TAP: Duration = Duration::from_millis(300);
 
 impl App {
     pub(super) fn talk(&mut self, on: bool) {
-        // What they say may be a no to what is about to happen.
-        self.show.stage.hold(on, now());
         if !on {
             let pressed = self.wants.pressed.take();
             return match pressed.is_some_and(|pressed| pressed.elapsed() < TAP) {
@@ -159,8 +158,9 @@ impl App {
                 self.microphone = None;
                 // The reason is the last thing on the pill.
                 self.follow_voice();
-                if !said.is_empty() {
-                    self.spoken(said);
+                match said.is_empty() {
+                    true => self.misheard(),
+                    false => self.spoken(said),
                 }
                 self.notify(&Notice::new(
                     "Microphone stopped",
@@ -174,6 +174,18 @@ impl App {
         self.said = said;
         if let Some(open) = &self.open {
             open.session.end_of_speech();
+            self.is_unheard = true;
+        }
+    }
+
+    /// Nobody will ever know what they said, and that is no yes to what is
+    /// about to happen.
+    pub(super) fn misheard(&mut self) {
+        self.is_unheard = false;
+        let stage = &mut self.show.stage;
+        if stage.in_silence() == Touch::Yes {
+            stage.answered(false, now());
+            self.answers(false);
         }
     }
 }

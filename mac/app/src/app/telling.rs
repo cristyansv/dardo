@@ -78,8 +78,7 @@ impl App {
             Told::Talks(activity) => {
                 if activity.who == Speaker::User {
                     self.live.hears(activity.active);
-                    // It may be a no.
-                    stage.hold(activity.active, now());
+                    self.is_unheard = activity.active;
                 }
                 if activity.interrupted == Some(true) {
                     self.ports.sound.hush();
@@ -162,7 +161,7 @@ impl App {
     }
 
     /// To what waits for them.
-    fn answers(&self, yes: bool) {
+    pub(super) fn answers(&self, yes: bool) {
         if let Some(open) = &self.open {
             open.session.answer(yes);
         }
@@ -195,8 +194,11 @@ impl App {
 
     fn failed(&mut self, error: ErrorEvent) {
         let said = std::mem::take(&mut self.said);
-        if error.speech_fallback == Some(true) && !said.is_empty() {
-            return self.understand_here(said, error);
+        if error.speech_fallback == Some(true) {
+            if !said.is_empty() {
+                return self.understand_here(said, error);
+            }
+            self.misheard();
         }
         let notice = Notice::of(&error);
         if self.rehearses() {
@@ -217,7 +219,10 @@ impl App {
                     app.tongue.hears(&words);
                     open.session.ask_as_spoken(words);
                 }
-                _ => app.notify(&Notice::of(&error)),
+                _ => {
+                    app.misheard();
+                    app.notify(&Notice::of(&error));
+                }
             })
         };
         self.errands.start(Errand::Words, once(words));

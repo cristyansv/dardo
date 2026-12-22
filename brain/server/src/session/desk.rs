@@ -56,14 +56,7 @@ impl Desk for LiveDesk {
     fn tell(&self, news: News) {
         let wire = &self.place.client.wire;
         match news {
-            News::Talking(active) => {
-                let activity = LiveActivity {
-                    who: Speaker::User,
-                    active,
-                    interrupted: None,
-                };
-                wire.tell(ev::LIVE_ACTIVITY, &activity);
-            }
+            News::Talking(active) => wire.talks(Speaker::User, active),
             News::Heard {
                 words,
                 complete,

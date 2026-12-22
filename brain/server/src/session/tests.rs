@@ -529,6 +529,43 @@ async fn what_they_began_to_say_before_it_counts_down_is_no_yes_to_it() {
     }
 }
 
+/// It counts down again then, and only the brain knows when that is.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn the_app_hears_when_it_is_known_what_they_said_with_the_keys() {
+    let world = busy(json!({}));
+    let told = || {
+        let heard = world.app.heard("live.activity");
+        let ends = |it: &&Value| it["who"] == "user" && it["active"] == false;
+        heard.iter().filter(ends).count()
+    };
+    let speech = &world.services.speech;
+    let says = async |words: Result<String, SpeechError>| {
+        speech.texts.borrow_mut().push_back(words);
+        world.session.take(&voice());
+        world.say("input.audio.end", json!({})).await;
+        sleep(Duration::from_secs(1)).await;
+    };
+    says(Ok("open Notes".into())).await;
+    assert_eq!(told(), 1);
+    says(Ok(String::new())).await;
+    assert_eq!(told(), 2, "only a noise");
+    // Too short for the microphone.
+    world.say("input.audio.end", json!({})).await;
+    assert_eq!(told(), 3);
+    // The app can try by itself.
+    says(Err(SpeechError::Network)).await;
+    assert_eq!(told(), 3);
+    world.types("open Notes", true).await;
+    assert_eq!(told(), 4);
+    // It is written down still, and nobody waits for it any more.
+    speech.delay.set(Duration::from_secs(2));
+    says(Ok("open Notes".into())).await;
+    assert_eq!(told(), 4);
+    let nack = json!({"scope": "escape", "cmd_ids": [], "released": []});
+    world.say("computer.input.nack", nack).await;
+    assert_eq!(told(), 5);
+}
+
 /// The one who is at work hears what they do not want any more, also when they
 /// say it to nobody.
 #[tokio::test(flavor = "local", start_paused = true)]
