@@ -92,7 +92,7 @@ pub fn is_modifier(key: Key) -> bool {
 }
 
 /// Sound, brightness and music: the key is for the computer, whatever app is in front, and no app sees it.
-pub fn is_media(key: Key) -> bool {
+pub fn is_media(key: &str) -> bool {
     MEDIA.contains(&key)
 }
 

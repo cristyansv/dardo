@@ -5,7 +5,7 @@ use std::rc::Rc;
 use freefall_kernel::Model;
 use freefall_kernel::redact::redact;
 use freefall_lines::{Element, Point};
-use freefall_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, Ordered};
+use freefall_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, Order, Ordered};
 use freefall_planner::Ended;
 use freefall_protocol::brain::{InkDraw, InkShape, LiveActivity, LiveTranscript, Speaker};
 use freefall_protocol::{Origin, Say, ev};
@@ -88,10 +88,10 @@ impl Desk for LiveDesk {
         })
     }
 
-    fn order(&self, words: &str) -> Option<LocalBoxFuture<'static, Ordered>> {
+    fn order(&self, words: &str) -> Option<Order> {
         let order = Instant::read(words, None, true, &self.place)?;
-        let place = self.place.clone();
-        Some(Box::pin(async move {
+        let (is_harmless, place) = (order.is_harmless(), self.place.clone());
+        let run = Box::pin(async move {
             let Some(turn) = place.floor.take() else {
                 return Ordered::Failed(BUSY.into());
             };
@@ -105,7 +105,8 @@ impl Desk for LiveDesk {
                 return Ordered::Unknown;
             }
             order.result(ended).map_or_else(Ordered::Failed, Ordered::Done)
-        }))
+        });
+        Some(Order { is_harmless, run })
     }
 
     fn take_turn(&self) -> Option<Box<dyn ActingTurn>> {

@@ -122,11 +122,18 @@ impl Vad {
                 if fan.is_none() && *quiet < self.silence && !too_long {
                     return None;
                 }
-                self.state = State::Waiting { voiced: 0 };
-                self.peak_db = NOTHING_DB;
-                Some(Voice::Ended(take(&mut self.samples).into()))
+                let all = take(&mut self.samples);
+                self.end();
+                Some(Voice::Ended(all.into()))
             }
         }
+    }
+
+    /// What was said so far is all of it, whether it is silent now or not.
+    pub fn end(&mut self) {
+        self.state = State::Waiting { voiced: 0 };
+        self.peak_db = NOTHING_DB;
+        self.samples.clear();
     }
 
     /// What was said so far in the utterance that is open; empty between two.

@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::sleep;
 
-use crate::desk::{ActingTurn, Delegated, Desk, News, Ordered};
+use crate::desk::{ActingTurn, Delegated, Desk, News, Order, Ordered};
 use crate::eyes::Eyes;
 use crate::finder::Finder;
 use crate::targets::Targets;
@@ -134,6 +134,7 @@ pub struct FakeDesk {
     pub posted: Cell<Option<Posted>>,
     /// What comes of the next words, which are orders then.
     pub orders: RefCell<VecDeque<Ordered>>,
+    pub is_harmless: Cell<bool>,
     /// The orders that began.
     pub ordered: Rc<RefCell<Vec<String>>>,
     /// How long a line takes.
@@ -164,16 +165,19 @@ impl Desk for FakeDesk {
         Box::pin(ready(self.elements.borrow().clone()))
     }
 
-    fn order(&self, words: &str) -> Option<LocalBoxFuture<'static, Ordered>> {
+    fn order(&self, words: &str) -> Option<Order> {
         let (came, ordered, words) = (
             self.orders.borrow_mut().pop_front()?,
             self.ordered.clone(),
             words.to_owned(),
         );
-        Some(Box::pin(async move {
-            ordered.borrow_mut().push(words);
-            came
-        }))
+        Some(Order {
+            is_harmless: self.is_harmless.get(),
+            run: Box::pin(async move {
+                ordered.borrow_mut().push(words);
+                came
+            }),
+        })
     }
 
     fn take_turn(&self) -> Option<Box<dyn ActingTurn>> {

@@ -433,13 +433,14 @@ mod tests {
         let desk = desk(&world, &live).await;
         let next = desk.order("siguiente canción").unwrap();
         assert!(world.app.lines().is_empty(), "the user may go on");
-        assert_eq!(next.await, Ordered::Done("press nexttrack (ok)".into()));
+        assert!(next.is_harmless && !desk.order("cierra la pestaña").is_some_and(|order| order.is_harmless));
+        assert_eq!(next.run.await, Ordered::Done("press nexttrack (ok)".into()));
         assert_eq!(world.app.lines(), ["press nexttrack"]);
         world.app.fails.borrow_mut().push_back("open_not_found");
-        assert_eq!(desk.order("abre Cosmonauta").unwrap().await, Ordered::Unknown);
+        assert_eq!(desk.order("abre Cosmonauta").unwrap().run.await, Ordered::Unknown);
         assert!(desk.order("abre la carta de Ana y contéstale").is_none());
         let _turn = desk.take_turn().unwrap();
-        let busy = desk.order("siguiente canción").unwrap().await;
+        let busy = desk.order("siguiente canción").unwrap().run.await;
         assert_eq!(busy, Ordered::Failed(BUSY.into()));
     }
 

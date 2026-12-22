@@ -4,6 +4,7 @@ use std::error::Error;
 use std::fmt;
 
 use freefall_kernel::Frame;
+use freefall_lines::keys::is_media;
 use freefall_lines::links::{is_link, link_error};
 use freefall_lines::{MAX_OPENED, Point, quote};
 use freefall_text::text::{len, prefix};
@@ -38,6 +39,16 @@ impl Intent {
     /// name. Then nothing happened, and the words are for the model after all.
     pub fn may_miss(&self) -> bool {
         matches!(self, Intent::Open(name) if !is_link(name))
+    }
+
+    /// Whether it does no harm when the user had not finished: "next song" was
+    /// the start of "next song by Rosalía".
+    pub fn is_harmless(&self) -> bool {
+        match self {
+            Intent::Open(_) | Intent::Scroll { .. } | Intent::ScrollPages(_) => true,
+            Intent::Press(keys) => keys.split('+').all(is_media),
+            Intent::Type(_) | Intent::Click | Intent::DoubleClick | Intent::RightClick => false,
+        }
     }
 
     /// The line that does it on this frame. `pointer`: the pixel of the frame

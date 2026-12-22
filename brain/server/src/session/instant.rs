@@ -38,6 +38,10 @@ impl Instant {
         })
     }
 
+    pub fn is_harmless(&self) -> bool {
+        self.intent.is_harmless()
+    }
+
     /// Its line, for the screen as it is now. The error is for the user.
     pub async fn line(&self, place: &Workplace) -> Result<String, String> {
         if place.terms.mode() == Mode::Guide {

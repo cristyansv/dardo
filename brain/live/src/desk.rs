@@ -37,9 +37,9 @@ pub trait Desk {
     /// say.
     fn elements(&self) -> LocalBoxFuture<'_, Option<Vec<Element>>>;
 
-    /// What to do for words that say it all, such as "next song". It runs
-    /// while it is awaited. `None`: a model has to read them.
-    fn order(&self, words: &str) -> Option<LocalBoxFuture<'static, Ordered>>;
+    /// What to do for words that say it all, such as "next song". `None`: a
+    /// model has to read them.
+    fn order(&self, words: &str) -> Option<Order>;
 
     /// The one turn to act. Nothing else acts until it is dropped, not even
     /// between two of its lines. `None`: something else is acting.
@@ -58,7 +58,15 @@ pub trait Desk {
     fn stop(&self) -> LocalBoxFuture<'_, ()>;
 }
 
-/// What came of an order that needed no model.
+/// Something to do that needs no model.
+pub struct Order {
+    /// Whether it does no harm when the user had not finished.
+    pub is_harmless: bool,
+    /// It runs while it is awaited.
+    pub run: LocalBoxFuture<'static, Ordered>,
+}
+
+/// What came of an order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ordered {
     /// For the model: the line that ran.

@@ -11,13 +11,13 @@ use freefall_lines::drawing::MAX_ANSWER;
 use freefall_lines::quote;
 use freefall_text::text::{is_printable_char, prefix, squash};
 use futures_util::StreamExt;
-use futures_util::future::{LocalBoxFuture, try_join};
+use futures_util::future::try_join;
 use futures_util::stream::{LocalBoxStream, iter};
 use tokio::sync::SetOnce;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::command::{Command, Doer, Outcome};
-use crate::desk::Ordered;
+use crate::desk::{Order, Ordered};
 use crate::eyes::{Act, Eyes};
 use crate::history::History;
 use crate::reply::{Line, Lines};
@@ -125,15 +125,10 @@ impl Mind {
 
     /// Do what the user wants: an `order` as it is, and anything else with the
     /// model. The answer is for the user, when it did not go well.
-    pub async fn carry_out(
-        &mut self,
-        order: Option<LocalBoxFuture<'static, Ordered>>,
-        look: bool,
-        sure: &SetOnce<()>,
-    ) -> Option<String> {
+    pub async fn carry_out(&mut self, order: Option<Order>, look: bool, sure: &SetOnce<()>) -> Option<String> {
         if let Some(order) = order {
             sure.wait().await;
-            let (note, problem) = match order.await {
+            let (note, problem) = match order.run.await {
                 Ordered::Done(line) => (format!("That is done: {line}."), None),
                 Ordered::Failed(why) => (format!("That did not work: {why}"), Some(why)),
                 Ordered::Unknown => return self.answer(look, sure).await.problem(),
