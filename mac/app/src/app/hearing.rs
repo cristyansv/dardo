@@ -14,17 +14,19 @@ use crate::ports::SpeechModel;
 use crate::view::Download;
 
 /// Before one that did not come is fetched again. It goes on where it was.
-const PAUSE: Duration = Duration::from_secs(30);
+const PAUSE: Duration = Duration::from_secs(10);
+
+const OFFLINE: &str = "No internet. I go on when it is back.";
 
 impl App {
     /// Once they have agreed, whatever else is missing: nothing takes so long.
     pub(super) fn fetch_speech_model(&mut self) {
-        let is_missing = self.missing_speech_model().is_some();
-        if is_missing && self.view.download.is_none() {
+        let is_missing = self.missing_speech_model().is_some() && !self.errands.is_under_way(&Errand::Download);
+        let failed = self.why_it_did_not_come().is_some();
+        if is_missing && !failed {
             self.fetch();
         }
-        let failed = is_missing && self.why_it_did_not_come().is_some();
-        self.look_while(failed, Errand::SpeechModel, PAUSE, App::fetch);
+        self.look_while(is_missing && failed, Errand::SpeechModel, PAUSE, App::fetch);
     }
 
     fn fetch(&mut self) {
@@ -60,17 +62,15 @@ impl App {
         };
         // What it told is heard before its end, which closes the channel.
         let download = Job::spawn(self.ports.brains.download(&spec, Box::new(tell)));
-        self.view.download = Some(Download {
-            spec: spec.clone(),
-            share: Ok(0.0),
-        });
+        let at = |spec: String, share| then(move |app| app.view.download = Some(Download { spec, share: Ok(share) }));
+        // Why it did not come stays until something comes.
+        if self.why_it_did_not_come().is_none() {
+            at(spec.clone(), 0.0)(self);
+        }
         let shares = poll_fn(move |cx| shares.poll_recv(cx));
-        let shares = shares.map(|share| {
-            then(move |app| {
-                if let Some(download) = &mut app.view.download {
-                    download.share = Ok(share);
-                }
-            })
+        let shares = shares.map({
+            let spec = spec.clone();
+            move |share| at(spec.clone(), share)
         });
         let end = async move {
             let done = download.await;
@@ -81,7 +81,12 @@ impl App {
 
     /// The brain looks for it each time that it needs one.
     fn downloaded(&mut self, spec: String, done: Result<(), String>) {
+        self.errands.cancel(&Errand::Download);
         self.view.speech = self.ports.brains.speech_models();
-        self.view.download = done.err().map(|why| Download { spec, share: Err(why) });
+        let why = done.err().map(|why| match self.ports.mac.is_online() {
+            true => format!("The speech model did not come: {why}. I try again by myself."),
+            false => OFFLINE.into(),
+        });
+        self.view.download = why.map(|why| Download { spec, share: Err(why) });
     }
 }

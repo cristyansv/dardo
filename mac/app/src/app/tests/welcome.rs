@@ -159,13 +159,17 @@ async fn what_it_waits_for_is_where_it_lives() {
     settle().await;
     assert_eq!(waits(&world), at_the_icon("Loading, 62%"));
 
-    download.end(Err("No internet. I go on when it is back.".into()));
+    world.mac.offline.set(true);
+    download.end(Err("no server answered".into()));
     settle().await;
     assert_eq!(waits(&world), at_the_icon("No internet. I go on when it is back."));
-    sleep(Duration::from_secs(31)).await;
-    assert_eq!(waits(&world), at_the_icon("Loading, 0%"), "it is back");
+    sleep(Duration::from_secs(11)).await;
+    let download = world.brains.download.take().unwrap();
+    download.tell(0.63);
+    settle().await;
+    assert_eq!(waits(&world), at_the_icon("Loading, 63%"), "it is back");
     world.brains.speech_models.replace(vec![speech_model(EAR, true)]);
-    world.brains.download.take().unwrap().end(Ok(()));
+    download.end(Ok(()));
     settle().await;
     assert_eq!(waits(&world), (None, None));
     world.speak(&[1]).await;
