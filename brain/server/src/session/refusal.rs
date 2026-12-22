@@ -37,8 +37,8 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Refusal::Scripted => f.write_str(
-                "The Demo model is scripted and runs in dry-run only. Switch to Dry-run, or pick a real model for \
-                 Background or Drive.",
+                "This model only replays a script, and does so in a dry run. Name a real one as provider in \
+                 ~/.config/freefall/config.toml.",
             ),
             Refusal::Acting(error) => error.fmt(f),
             Refusal::MissingKey(text) | Refusal::Bad(text) => f.write_str(text),
@@ -80,9 +80,9 @@ pub fn check_key(spec: &str, config: &Config, terms: &Terms) -> Result<(), Refus
         None => format!("{}_API_KEY", vendor.to_uppercase()),
     };
     let where_to = match terms.platform {
-        // The Mac app gives its brain the keys of its own settings and
-        // nothing of the user's shell.
-        Platform::Macos if terms.ours => "Paste it in Settings > Models.".into(),
+        // The Mac app gives its brain nothing of the user's shell, and has no
+        // place for a key.
+        Platform::Macos if terms.ours => "Name another model in ~/.config/freefall/config.toml.".into(),
         Platform::Windows => format!("Run setx {variable} <your key> in a terminal, then start Freefall again."),
         _ => format!("Run export {variable}=<your key>, then start Freefall from that terminal."),
     };
@@ -131,7 +131,7 @@ mod tests {
         let model = "openrouter:a/b";
         assert_eq!(
             missing(model, "macos", true),
-            "No key for OpenRouter. Paste it in Settings > Models."
+            "No key for OpenRouter. Name another model in ~/.config/freefall/config.toml."
         );
         for (platform, ours, how) in [
             ("macos", false, "Run export OPENROUTER_API_KEY=<your key>"),
