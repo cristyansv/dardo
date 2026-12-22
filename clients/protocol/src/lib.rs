@@ -484,6 +484,17 @@ pub struct AxQuery {
     pub query_id: String,
     #[serde(default)]
     pub app: Option<String>,
+    /// Only what takes a click there, for a client that can `ax.at`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<AxPlace>,
+}
+
+/// In pixels of a frame.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AxPlace {
+    pub x: i64,
+    pub y: i64,
+    pub frame_seq: u32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

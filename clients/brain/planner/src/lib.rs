@@ -34,7 +34,7 @@ mod verify;
 pub use clocks::Marks;
 pub use drawings::drawing_news;
 pub use elements::ElementStore;
-pub use forecast::moves_focus;
+pub use forecast::{Point, moves_focus};
 pub use hands::{Hands, Line, LineId, Ran, Report};
 pub use hold::FrameHold;
 pub use journal::Journal;

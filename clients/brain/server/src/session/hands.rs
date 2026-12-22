@@ -10,12 +10,13 @@ use freefall_instant::Scrolled;
 use freefall_kernel::{Frame, SessionClock};
 use freefall_lines::Command;
 use freefall_lines::commands::is_coord_verb;
+use freefall_lines::elements::clean_element;
 use freefall_picture::Picture;
-use freefall_planner::{Hands, Line, LineId, Marks, Posted, Ran, Report, moves_focus};
+use freefall_planner::{Hands, Line, LineId, Marks, Point, Posted, Ran, Report, moves_focus};
 use freefall_protocol::brain::{CommandResult, InkDraw, InkShape, SafetyEvent, SafetyOutcome};
-use freefall_protocol::{ElementRef, Label, Mode, Say, Target, WireCommand, WireImage, ev};
+use freefall_protocol::{AxPlace, ElementRef, Label, Mode, Say, Target, WireCommand, WireImage, ev};
 use freefall_pycompat::text::is_printable;
-use futures_util::future::LocalBoxFuture;
+use futures_util::future::{LocalBoxFuture, ready};
 use serde_json::Value;
 
 use super::client::Client;
@@ -120,6 +121,19 @@ impl Hands for RunHands {
         self.client
             .reported
             .report(self.client.last_line(), self.terms.clicks_keep_app())
+    }
+
+    fn under(&self, (x, y): Point, frame: &Frame) -> LocalBoxFuture<'static, Option<Value>> {
+        if !self.terms.can("ax.at") {
+            return Box::pin(ready(None));
+        }
+        let client = self.client.clone();
+        let frame_seq = frame.seq as u32;
+        Box::pin(async move {
+            let found = client.under(AxPlace { x, y, frame_seq }).await?;
+            let found = serde_json::to_value(found).ok()?;
+            clean_element(found.as_object()?).map(Value::Object)
+        })
     }
 
     fn begin(&self, cmd: &Command, frame: &Frame) -> LineId {
@@ -242,6 +256,7 @@ mod tests {
     use freefall_lines::elements::parse_table;
     use freefall_lines::{Elements, Parsed, parse_line};
     use futures_util::FutureExt;
+    use futures_util::future::join;
     use serde_json::json;
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
@@ -259,11 +274,16 @@ mod tests {
 
     impl World {
         fn new(mode: &str) -> World {
+            World::that_can(&[], mode)
+        }
+
+        fn that_can(capabilities: &[&str], mode: &str) -> World {
             let (out, app) = unbounded_channel();
             let clock = SessionClock::start();
             let client = Rc::new(Client::new(Rc::new(Wire::new("s".into(), clock, out))));
             let asked = json!({
                 "mode": mode, "modes": ["dry-run", "background", "drive", "guide"], "drive_consent": true,
+                "capabilities": capabilities,
                 "displays": [{"id": 7, "width_pt": 100, "height_pt": 80, "scale": 1, "origin": [0, 0]}],
             });
             let asked = serde_json::from_value(asked).unwrap();
@@ -285,7 +305,6 @@ mod tests {
                 id,
                 cmd,
                 frame: &self.frame,
-                hit: None,
                 picture: None,
                 ax_only: false,
             };
@@ -320,6 +339,28 @@ mod tests {
             Some(Parsed::Command(cmd)) => cmd,
             other => panic!("{text:?} is not a line: {other:?}"),
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn asks_what_is_at_a_place_only_an_app_that_can_tell() {
+        let mut world = World::that_can(&["ax.at"], "drive");
+        let there = world.hands.under((40, 60), &world.frame);
+        let answer = async {
+            tokio::task::yield_now().await;
+            let query = world.heard_of("ax.query").remove(0);
+            assert_eq!(query["at"], json!({"x": 40, "y": 60, "frame_seq": 5}));
+            let button = json!({"role": "AXButton", "title": "OK\n\u{202e}", "x": 10, "y": 20, "w": 30, "h": 11});
+            let result = json!({"query_id": query["query_id"], "elements": [button]});
+            world.client.listed(serde_json::from_value(result).unwrap());
+        };
+        let (found, ()) = join(there, answer).await;
+        assert_eq!(found.unwrap()["title"], "OK", "only its words");
+        let there = world.hands.under((40, 60), &world.frame);
+        assert_eq!(there.await, None, "it does not answer");
+        world.heard();
+        let mut silent = World::new("drive");
+        assert_eq!(silent.hands.under((40, 60), &silent.frame).await, None);
+        assert!(silent.heard().is_empty());
     }
 
     #[tokio::test]
@@ -445,7 +486,6 @@ mod tests {
             id,
             cmd: &cmd,
             frame: &world.frame,
-            hit: None,
             picture: None,
             ax_only: false,
         };

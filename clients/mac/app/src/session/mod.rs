@@ -15,6 +15,7 @@ mod wire;
 mod worker;
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::future::{pending, poll_fn};
 use std::pin::pin;
@@ -26,14 +27,14 @@ use freefall_eyes::{Seen, focus};
 use freefall_hands::Hands;
 use freefall_kernel::connection::Message;
 use freefall_kernel::job::{off_thread, unless};
-use freefall_protocol::brain::{AxFocus, AxResult, InkDraw, SafetyEvent, SafetyOutcome};
+use freefall_protocol::brain::{AxElement, AxFocus, AxResult, InkDraw, SafetyEvent, SafetyOutcome};
 use freefall_protocol::media::{self, MediaKind};
-use freefall_protocol::{AxQuery, BrainEvent, Label, Mode, ev};
+use freefall_protocol::{AxPlace, AxQuery, BrainEvent, Label, Mode, ev};
 use freefall_system::{Desk, Mapping, Rect};
 use futures_util::future::join5;
 use serde_json::Value;
+use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-use tokio::sync::watch;
 use tokio::time::sleep;
 
 pub use self::plan::Plan;
@@ -69,8 +70,9 @@ pub struct Session {
     question: RefCell<Option<Question>>,
     focus: RefCell<Option<AxFocus>>,
     sees: Cell<bool>,
-    /// The last thing it asked of accessibility.
-    query: watch::Sender<Option<AxQuery>>,
+    /// What it asks of accessibility, the first question first.
+    queries: RefCell<VecDeque<AxQuery>>,
+    asks: Notify,
 }
 
 /// Something the user has to say yes or no to.
@@ -99,7 +101,8 @@ impl Session {
             question: RefCell::default(),
             focus: RefCell::default(),
             sees: Cell::default(),
-            query: watch::Sender::new(None),
+            queries: RefCell::default(),
+            asks: Notify::new(),
         };
         (session, news)
     }
@@ -178,17 +181,19 @@ impl Session {
         pending().await
     }
 
-    async fn follow_queries(&self) {
-        let mut queries = self.query.subscribe();
-        // The first one may be there already.
-        queries.mark_changed();
-        while queries.changed().await.is_ok() {
-            let Some(query) = queries.borrow_and_update().clone() else {
+    async fn follow_queries(&self) -> Infallible {
+        loop {
+            let query = self.queries.borrow_mut().pop_front();
+            let Some(query) = query else {
+                self.asks.notified().await;
                 continue;
             };
-            let elements = match self.place().app(&*self.devices.desk) {
-                Some(app) => self.screen.search(app).await,
-                None => vec![],
+            let elements = match query.at {
+                Some(at) => self.under(at).await.into_iter().collect(),
+                None => match self.place().app(&*self.devices.desk) {
+                    Some(app) => self.screen.search(app).await,
+                    None => vec![],
+                },
             };
             let found = AxResult {
                 query_id: query.query_id,
@@ -199,6 +204,13 @@ impl Session {
             };
             self.wire.tell(ev::AX_RESULT, &found);
         }
+    }
+
+    async fn under(&self, at: AxPlace) -> Option<AxElement> {
+        let picture = self.screen.frames.borrow().mapping(Some(at.frame_seq))?;
+        let place = picture.on_screen(at.x as f64, at.y as f64);
+        let app = self.place().app_at(&*self.devices.desk, place)?;
+        self.screen.under(app, place, picture).await
     }
 
     async fn report(&self) -> Infallible {
@@ -306,7 +318,8 @@ impl Session {
                 Told::Looked(ink.shape, area, Duration::from_millis(ink.ttl_ms.unwrap_or_default()))
             }
             BrainEvent::AxQuery(query) => {
-                self.query.send_replace(Some(query));
+                self.queries.borrow_mut().push_back(query);
+                self.asks.notify_one();
                 return;
             }
             BrainEvent::Say(said) => Told::Says(said.text),

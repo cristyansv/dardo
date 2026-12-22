@@ -188,6 +188,31 @@ impl ElementTable {
     }
 }
 
+/// An element as the client describes it, with nothing in its words that is
+/// not a word. `None`: it has no role or no place.
+pub fn clean_element(el: &Map<String, Value>) -> Option<Map<String, Value>> {
+    let role = clean_text(el.get("role"))?;
+    let mut clean = Map::new();
+    clean.insert("role".into(), prefix(&role, 64).into());
+    for k in ["x", "y", "w", "h"] {
+        clean.insert(k.into(), int(el.get(k))?.into());
+    }
+    for k in TEXT_KEYS {
+        if let Some(text) = clean_text(el.get(*k)) {
+            clean.insert((*k).into(), text.into());
+        }
+    }
+    if el.get("enabled") == Some(&Value::Bool(false)) {
+        clean.insert("enabled".into(), false.into());
+    }
+    if let Some(Value::String(layer)) = el.get("layer")
+        && LAYERS.contains(&layer.as_str())
+    {
+        clean.insert("layer".into(), layer.as_str().into());
+    }
+    Some(clean)
+}
+
 /// `parse_table`: validate an `ax.elements` payload, keeping the elements
 /// whose centre lies inside the frame, at most MAX_ELEMENTS in the client's
 /// order. The error is Python's ValueError text.
@@ -215,37 +240,16 @@ pub fn parse_table(data: &Map<String, Value>) -> Result<ElementTable, &'static s
     let mut seen: HashSet<i64> = HashSet::new();
     for e in els {
         let e = e.as_object().ok_or("invalid element")?;
-        let n = int(e.get("n"));
-        let role = clean_text(e.get("role"));
-        let b: Vec<Option<i64>> = ["x", "y", "w", "h"].iter().map(|k| int(e.get(*k))).collect();
-        let (Some(n), Some(role), [Some(x), Some(y), Some(ew), Some(eh)]) = (n, role, b.as_slice()) else {
+        let (Some(n), Some(el)) = (int(e.get("n")), clean_element(e)) else {
             return Err("invalid element");
         };
-        let (x, y, ew, eh) = (*x, *y, *ew, *eh);
         if n < 1 || !seen.insert(n) {
             return Err("invalid element");
         }
+        let [x, y, ew, eh] = ["x", "y", "w", "h"].map(|k| get_int(&el, k));
         let (cx, cy) = (x + ew.div_euclid(2), y + eh.div_euclid(2));
         if ew <= 0 || eh <= 0 || !((0..w).contains(&cx) && (0..h).contains(&cy)) {
             continue; // not on the frame: the model cannot see it
-        }
-        let mut el = Map::new();
-        el.insert("role".into(), Value::String(prefix(&role, 64).to_string()));
-        for (k, v) in [("x", x), ("y", y), ("w", ew), ("h", eh)] {
-            el.insert(k.into(), Value::from(v));
-        }
-        for k in TEXT_KEYS {
-            if let Some(v) = clean_text(e.get(*k)) {
-                el.insert((*k).into(), Value::String(v));
-            }
-        }
-        if e.get("enabled") == Some(&Value::Bool(false)) {
-            el.insert("enabled".into(), Value::Bool(false));
-        }
-        if let Some(Value::String(layer)) = e.get("layer")
-            && LAYERS.contains(&layer.as_str())
-        {
-            el.insert("layer".into(), Value::String(layer.clone()));
         }
         out.push((n, el));
         if out.len() >= MAX_ELEMENTS {

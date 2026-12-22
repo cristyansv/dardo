@@ -89,19 +89,13 @@ fn one_line(texts: &[String]) -> String {
 /// Of the nearest dialog around it, for what is looked at before the window
 /// it sits in: a popover in "Delete account?".
 pub(super) fn dialog_around(element: &Handle) -> String {
-    let mut next = element.parent();
-    for _ in 0..PARENTS {
-        let Some(around) = next else { break };
-        let Some((facts, parent)) = around.facts_and("AXParent") else {
-            break;
-        };
+    for (around, facts) in element.clone().outwards().skip(1).take(PARENTS) {
         if is_dialog(&facts) {
             return dialog_text(&around, &facts);
         }
         if matches!(facts.role.as_str(), "AXWindow" | "AXApplication") {
             break;
         }
-        next = parent.and_then(Attribute::element);
     }
     String::new()
 }

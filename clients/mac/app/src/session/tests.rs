@@ -600,6 +600,22 @@ async fn the_brain_hears_what_has_the_keys_and_what_accessibility_lists() {
 }
 
 #[tokio::test(flavor = "local")]
+async fn the_brain_learns_what_a_click_would_press() {
+    let mut world = World::new(|_| {});
+    world.describe_editor();
+    world.seen().await;
+    // Lines are checked side by side, so it asks about several at once.
+    for (question, x) in [("ax_1", 20), ("ax_2", 150)] {
+        let at = json!({"x": x, "y": 15, "frame_seq": 1});
+        world.says(ev::AX_QUERY, json!({"query_id": question, "at": at}));
+    }
+    let (save, nothing) = (world.found().await, world.found().await);
+    assert_eq!((&*save.query_id, save.elements.len()), ("ax_1", 1));
+    assert_eq!(save.elements[0].title.as_deref(), Some("Save"));
+    assert_eq!((&*nothing.query_id, nothing.elements.len()), ("ax_2", 0));
+}
+
+#[tokio::test(flavor = "local")]
 async fn the_name_of_another_app_stays_out_of_the_pictures() {
     for (sees_itself, expected) in [(false, "Blocked by Chat"), (true, "Blocked by another app")] {
         let mut world = World::new(|settings| {

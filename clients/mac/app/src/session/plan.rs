@@ -59,6 +59,7 @@ impl Plan {
         let mut modes = vec![Mode::DryRun];
         modes.extend(Some(self.mode).filter(|mode| *mode != Mode::DryRun));
         let mut can = CAPABILITIES.to_vec();
+        can.push("ax.at");
         can.extend(self.drawing.then_some("draw"));
         can.extend(self.drawings_seen.then_some("draw.visible"));
         SessionCreate {

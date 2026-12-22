@@ -5,11 +5,11 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use freefall_eyes::{Hold, Shot, search, table};
+use freefall_eyes::{Hold, Shot, search, table, under};
 use freefall_kernel::job::off_thread;
 use freefall_protocol::brain::AxElement;
 use freefall_protocol::ev;
-use freefall_system::{Desk, Mapping, Process};
+use freefall_system::{Desk, Mapping, Point, Process};
 use tokio::sync::watch;
 
 use super::frames::Frames;
@@ -77,5 +77,12 @@ impl Screen {
         };
         let app = self.desk.elements(app);
         off_thread(move || search(&app, picture)).await
+    }
+
+    /// What a click there would press, if the brain may see it.
+    pub async fn under(&self, app: i32, place: Point, picture: Mapping) -> Option<AxElement> {
+        let app = self.desk.elements(app);
+        let found = off_thread(move || under(&app, place, picture)).await;
+        found.filter(|_| self.hides.get().is_none())
     }
 }

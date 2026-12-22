@@ -9,7 +9,7 @@ use freefall_gate::Keyboard;
 use freefall_instant::Scrolled;
 use freefall_planner::LineId;
 use freefall_protocol::brain::{AxElement, AxResult, CommandResult, CommandResults, ConfirmReply};
-use freefall_protocol::{AxQuery, Commands, ConfirmRequest, Label, WireCommand, ev};
+use freefall_protocol::{AxPlace, AxQuery, Commands, ConfirmRequest, Label, WireCommand, ev};
 
 use super::reported::{Reported, name};
 use super::waiting::Waiting;
@@ -19,6 +19,8 @@ const RUNS_WITHIN: Duration = Duration::from_secs(30);
 /// How long the user may think about a line. No answer is a no.
 const CONFIRMS_WITHIN: Duration = Duration::from_secs(60);
 const LISTS_WITHIN: Duration = Duration::from_secs(2);
+/// Of one place only. A line waits for it.
+const TELLS_WITHIN: Duration = Duration::from_millis(300);
 
 pub struct Client {
     pub wire: Rc<Wire>,
@@ -116,14 +118,24 @@ impl Client {
 
     /// What accessibility lists now, in frame pixels. `None`: no answer.
     pub async fn elements(&self) -> Option<Vec<AxElement>> {
+        self.list(None, LISTS_WITHIN).await
+    }
+
+    /// What a click there would press, of an app that can `ax.at`.
+    pub async fn under(&self, at: AxPlace) -> Option<AxElement> {
+        self.list(Some(at), TELLS_WITHIN).await?.pop()
+    }
+
+    async fn list(&self, at: Option<AxPlace>, limit: Duration) -> Option<Vec<AxElement>> {
         let id = self.question("ax");
         let answer = self.lists.listen(&id);
         let query = AxQuery {
             query_id: id,
             app: None,
+            at,
         };
         self.wire.tell(ev::AX_QUERY, &query);
-        answer.within(LISTS_WITHIN).await
+        answer.within(limit).await
     }
 
     fn question(&self, kind: &str) -> String {

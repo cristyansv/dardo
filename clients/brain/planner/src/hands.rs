@@ -9,6 +9,7 @@ use futures_util::future::LocalBoxFuture;
 use serde_json::Value;
 
 use crate::clocks::Marks;
+use crate::forecast::Point;
 use crate::reaction::Posted;
 
 /// What the client last said about itself.
@@ -36,8 +37,6 @@ pub struct Line<'a> {
     pub cmd: &'a Command,
     /// The frame the model saw when it wrote the line.
     pub frame: &'a Rc<Frame>,
-    /// The element under a click, from the table of that turn.
-    pub hit: Option<&'a Value>,
     /// What a `copy` puts on the clipboard.
     pub picture: Option<Picture>,
     /// Set accessibility focus or fail: no click or keys at the element's
@@ -58,6 +57,9 @@ pub trait Hands {
     /// A line is about to be checked. The client may fly to where it will
     /// act; nothing is posted yet.
     fn begin(&self, cmd: &Command, frame: &Frame) -> LineId;
+
+    /// What a click there would press, when the client can tell.
+    fn under(&self, at: Point, frame: &Frame) -> LocalBoxFuture<'static, Option<Value>>;
 
     /// Post a line and wait until the client ran it. It is posted before the
     /// first `await`, so nothing can come between the last check and it.

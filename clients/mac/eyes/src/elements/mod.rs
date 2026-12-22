@@ -4,14 +4,16 @@
 
 mod context;
 mod open;
+mod under;
 mod walk;
 
 use std::time::Duration;
 
 use freefall_protocol::brain::{AxElement, AxFocus};
-use freefall_system::{Attribute, Facts, Handle, Mapping, Rect};
+use freefall_system::{Facts, Handle, Mapping, Rect};
 
 use self::context::{NAME, cut, dialog_text, is_dialog, name, own_name};
+pub use self::under::under;
 use self::walk::{reported_role, walk};
 use crate::budget::{Budget, after};
 use crate::secrets::fields_of;
@@ -63,17 +65,11 @@ pub fn search(app: &Handle, picture: Mapping) -> Vec<AxElement> {
 /// What Return or Space would press, and the dialog around it. Never what is
 /// written in it.
 pub fn focus(app: &Handle) -> Option<AxFocus> {
-    let (facts, parent) = app.focused()?.facts_and("AXParent")?;
+    let mut outwards = app.focused()?.outwards();
+    let (_, facts) = outwards.next()?;
     let mut title = name(&facts).to_string();
     let mut context = String::new();
-    let mut next = parent.and_then(Attribute::element);
-    for _ in 0..PARENTS {
-        let Some(around) = next.filter(|_| title.is_empty() || context.is_empty()) else {
-            break;
-        };
-        let Some((facts, parent)) = around.facts_and("AXParent") else {
-            break;
-        };
+    for (around, facts) in outwards.take(PARENTS) {
         match facts.role.as_str() {
             "AXApplication" => break,
             "AXWindow" => {}
@@ -83,7 +79,9 @@ pub fn focus(app: &Handle) -> Option<AxFocus> {
         if context.is_empty() && is_dialog(&facts) {
             context = dialog_text(&around, &facts);
         }
-        next = parent.and_then(Attribute::element);
+        if !title.is_empty() && !context.is_empty() {
+            break;
+        }
     }
     Some(AxFocus {
         role: reported_role(&facts).to_string(),
@@ -123,8 +121,8 @@ mod tests {
     use std::slice;
     use std::sync::Arc;
 
-    use freefall_system::Display;
     use freefall_system::testing::FakeElement;
+    use freefall_system::{Attribute, Display};
 
     use super::*;
 

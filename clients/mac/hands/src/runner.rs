@@ -172,7 +172,7 @@ impl Runner {
                 at,
                 button: Button::Left,
                 count: 1,
-            } => match find::element_at(app, *at).and_then(find::target_of) {
+            } => match app.under(*at).and_then(find::target_of) {
                 Some(find::Target::Field(field)) => self.focus(&field),
                 Some(find::Target::Control(control)) => control.perform("AXPress"),
                 None => false,

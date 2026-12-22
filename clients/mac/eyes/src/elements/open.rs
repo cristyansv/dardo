@@ -40,12 +40,8 @@ pub(super) fn open_containers(app: &Handle, windows: &[Handle]) -> Vec<Handle> {
         }
     }
     // The keys go to what just opened, wherever it is.
-    let mut next = app.focused();
-    for _ in 0..PARENTS {
-        let Some(element) = next else { break };
-        let Some((facts, parent)) = element.facts_and("AXParent") else {
-            break;
-        };
+    let around_keys = app.focused().into_iter().flat_map(|focused| focused.outwards());
+    for (element, facts) in around_keys.take(PARENTS) {
         if layer_of(&facts).is_some() {
             add(element, &facts);
             break;
@@ -53,7 +49,6 @@ pub(super) fn open_containers(app: &Handle, windows: &[Handle]) -> Vec<Handle> {
         if matches!(facts.role.as_str(), "AXWindow" | "AXApplication") {
             break;
         }
-        next = parent.and_then(Attribute::element);
     }
     open
 }

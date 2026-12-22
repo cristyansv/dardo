@@ -13,11 +13,11 @@ use crate::budget::Budget;
 
 /// What an element has from what it is in.
 #[derive(Clone, Default)]
-struct Around {
+pub(super) struct Around {
     /// The nearest container with a name, for an element without one.
-    ancestor: String,
-    dialog: String,
-    layer: Option<&'static str>,
+    pub ancestor: String,
+    pub dialog: String,
+    pub layer: Option<&'static str>,
 }
 
 struct Step {
@@ -110,7 +110,7 @@ fn inside(container: &Handle, facts: &Facts, around: &Rc<Around>) -> Rc<Around> 
 }
 
 /// `None`: nothing to use or to read, or not in the picture.
-fn describe(element: &Handle, facts: &Facts, around: &Around, picture: Mapping) -> Option<AxElement> {
+pub(super) fn describe(element: &Handle, facts: &Facts, around: &Around, picture: Mapping) -> Option<AxElement> {
     let is_listed = facts.takes_text()
         || facts.is_control()
         || matches!(facts.role.as_str(), "AXStaticText" | "AXCell" | "AXRow" | "AXImage");

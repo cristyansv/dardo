@@ -21,6 +21,7 @@ use tokio::time::sleep;
 
 use crate::clocks::Marks;
 use crate::elements::ElementStore;
+use crate::forecast::Point;
 use crate::hands::{Hands, Line, LineId, Ran, Report};
 use crate::hold::FrameHold;
 use crate::reaction::Posted;
@@ -106,6 +107,8 @@ pub struct FakeHands {
     pub fails: RefCell<VecDeque<Option<&'static str>>>,
     /// Whether the screen changes after a line that acts.
     pub reacts: Cell<bool>,
+    /// What a click anywhere would press.
+    pub there: RefCell<Option<Value>>,
     /// What it was asked, in order: `run click 1 1`, `withdraw click 1 1`.
     pub calls: RefCell<Vec<String>>,
     begun: RefCell<Vec<String>>,
@@ -137,6 +140,10 @@ impl Hands for FakeHands {
     fn begin(&self, cmd: &Command, _: &Frame) -> LineId {
         self.begun.borrow_mut().push(cmd.raw.clone());
         self.begun.borrow().len() as LineId
+    }
+
+    fn under(&self, _: Point, _: &Frame) -> LocalBoxFuture<'static, Option<Value>> {
+        Box::pin(ready(self.there.borrow().clone()))
     }
 
     fn run<'a>(&'a self, line: Line<'a>) -> LocalBoxFuture<'a, Result<Ran, String>> {
@@ -213,6 +220,7 @@ impl World {
                 report: RefCell::default(),
                 fails: RefCell::default(),
                 reacts: Cell::new(true),
+                there: RefCell::default(),
                 calls: RefCell::default(),
                 begun: RefCell::default(),
                 ring: ring.clone(),

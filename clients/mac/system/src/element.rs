@@ -2,8 +2,8 @@
 //! attributes and actions. The names are Apple's (`AXRole`, `AXPress`).
 
 use std::any::Any;
-use std::fmt;
 use std::sync::Arc;
+use std::{fmt, iter};
 
 use crate::place::{Point, Rect};
 
@@ -274,6 +274,17 @@ impl dyn Element {
         Some((Facts::from(&mut read)?, read.next().flatten()))
     }
 
+    /// The element itself and then what it is in, up to its app.
+    pub fn outwards(self: Arc<Self>) -> impl Iterator<Item = (Handle, Facts)> {
+        let mut next = Some(self);
+        iter::from_fn(move || {
+            let element = next.take()?;
+            let (facts, parent) = element.facts_and("AXParent")?;
+            next = parent.and_then(Attribute::element);
+            Some((element, facts))
+        })
+    }
+
     /// What is written in it. The caller has seen that it is no password.
     pub fn value(&self) -> Option<String> {
         self.text("AXValue")
@@ -313,6 +324,22 @@ mod tests {
         let (same, parent) = handle.facts_and("AXParent").unwrap();
         assert_eq!((same, field.reads()), (facts, 2));
         assert!(parent.unwrap().element().unwrap().is(&*form));
+    }
+
+    #[test]
+    fn the_way_outwards_ends_where_somebody_is_gone() {
+        let button = FakeElement::new("AXButton");
+        let group = FakeElement::new("AXGroup").around(std::slice::from_ref(&button));
+        let window = FakeElement::new("AXWindow").around(std::slice::from_ref(&group));
+        let way = |from: Arc<FakeElement>| {
+            let from: Handle = from;
+            from.outwards().map(|(_, facts)| facts.role).collect::<Vec<_>>()
+        };
+        assert_eq!(way(button.clone()), ["AXButton", "AXGroup", "AXWindow"]);
+        window.forget();
+        assert_eq!(way(button.clone()), ["AXButton", "AXGroup"]);
+        button.forget();
+        assert!(way(button).is_empty());
     }
 
     #[test]

@@ -70,6 +70,24 @@ async fn a_no_from_the_user_stops_everything_after_it() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_click_is_judged_by_what_the_client_finds_there() {
+    let there = |title: &str| json!({"role": "AXButton", "title": title});
+    for (there, asked) in [
+        (None, &[][..]),
+        (Some(there("Save")), &[]),
+        (
+            Some(there("Delete account")),
+            &["click 10 55 (button \"Delete account\")"],
+        ),
+    ] {
+        let world = World::new(settings());
+        world.hands.there.replace(there);
+        assert_eq!(on(&world, &["click 10 55"]).await, ["click 10 55 (ok)"]);
+        assert_eq!(*world.user.asked.borrow(), asked);
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_mode_refuses_lines_before_the_client_hears_of_them() {
     let world = in_mode(Mode::Background);
     let log = on(

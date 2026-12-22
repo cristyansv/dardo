@@ -353,11 +353,20 @@ impl FakeDesk {
 
     /// Over the others.
     pub fn open_window(&self, id: u32, pid: i32, area: Rect) {
+        self.open(id, pid, area, 0);
+    }
+
+    /// Over all ordinary ones: a menu, the Dock.
+    pub fn float_window(&self, id: u32, pid: i32, area: Rect) {
+        self.open(id, pid, area, 101);
+    }
+
+    fn open(&self, id: u32, pid: i32, area: Rect, layer: i64) {
         self.show(Window {
             id,
             pid,
             owner: String::new(),
-            layer: 0,
+            layer,
             area,
             alpha: 1.0,
         });

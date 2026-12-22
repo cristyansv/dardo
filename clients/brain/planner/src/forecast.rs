@@ -21,6 +21,8 @@ pub type Point = (i64, i64);
 #[derive(Debug, Clone, Default)]
 pub struct Planned {
     pub landing: Landing,
+    /// Where it acts on something that the table does not know.
+    pub unknown_at: Option<Point>,
     /// Where a `hold mouse` line presses the button.
     pub presses_at: Option<Point>,
 }
@@ -88,7 +90,12 @@ impl Forecast {
             "click" | "double" | "move" | "scroll" => cmd.point().and_then(|p| element_at(table, p)),
             _ => None,
         };
-        let targets = self.targets(cmd, table, hit.as_ref(), report);
+        let presses = self.presses(cmd);
+        let targets = match presses {
+            Some(at) => element_at(table, at).into_iter().collect(),
+            None => self.with_keys(cmd, report),
+        };
+        let unknown_at = presses.filter(|_| targets.is_empty());
         if !keeps_app(cmd, hit.as_ref(), self.focus.as_ref(), &held, report.clicks_keep_app) {
             self.app = None;
         }
@@ -96,22 +103,28 @@ impl Forecast {
         let presses_at = cmd.holds_mouse().then_some(self.pointer).flatten();
         Planned {
             landing: Landing { targets, held, app },
+            unknown_at,
             presses_at,
         }
     }
 
-    /// The elements a line acts on: under the point of a click or a drop,
-    /// under the pointer when the button goes down or up (it fires where it is
-    /// released), and the focused one for Space, Return and typed text that
-    /// could press it.
-    fn targets(&self, cmd: &Command, table: Option<&ElementTable>, hit: Option<&Value>, report: &Report) -> Vec<Value> {
+    /// Where a line presses or lets go of something: a click, a drop, or the
+    /// pointer when the button goes down or up (it fires where it is
+    /// released).
+    fn presses(&self, cmd: &Command) -> Option<Point> {
         let buttons = cmd.key() == "mouse" || (cmd.key() == "all" && self.held.contains("mouse"));
         match cmd.verb.as_str() {
-            "click" | "double" if cmd.point().is_some() => hit.cloned().into_iter().collect(),
-            "drag" => cmd.end_point().and_then(|p| element_at(table, p)).into_iter().collect(),
-            "hold" | "release" if buttons && self.pointer.is_some() => {
-                self.pointer.and_then(|p| element_at(table, p)).into_iter().collect()
-            }
+            "click" | "double" => cmd.point(),
+            "drag" => cmd.end_point(),
+            "hold" | "release" if buttons => self.pointer,
+            _ => None,
+        }
+    }
+
+    /// The focused element, for Space, Return and typed text that could press
+    /// it.
+    fn with_keys(&self, cmd: &Command, report: &Report) -> Vec<Value> {
+        match cmd.verb.as_str() {
             "type" if cmd.text().contains([' ', '\n', '\r']) => self.focused(report),
             _ if presses_focused(cmd) => self.focused(report),
             _ => vec![],
@@ -264,6 +277,29 @@ mod tests {
         ] {
             assert_eq!(last_targets(lines, &nothing), [target], "{lines:?}");
         }
+    }
+
+    #[test]
+    fn says_where_a_line_presses_something_that_is_in_no_table() {
+        let form = form();
+        let unknown_at = |lines: &[&str], table| {
+            let mut forecast = Forecast::default();
+            let planned = lines
+                .iter()
+                .map(|text| forecast.plan(&line(text), table, &Report::default()));
+            planned.last().unwrap().unknown_at
+        };
+        for (lines, at) in [
+            (&["click 900 700"][..], Some((900, 700))),
+            (&["drag 10 55 900 700"], Some((900, 700))),
+            (&["move 900 700", "hold mouse"], Some((900, 700))),
+            (&["click 10 55"], None),
+            (&["move 900 700"], None),
+            (&["press return"], None),
+        ] {
+            assert_eq!(unknown_at(lines, Some(&form)), at, "{lines:?}");
+        }
+        assert_eq!(unknown_at(&["click 10 55"], None), Some((10, 55)));
     }
 
     #[test]

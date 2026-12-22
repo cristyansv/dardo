@@ -22,7 +22,7 @@ use crate::card;
 use crate::clocks::{Marks, Unseen};
 use crate::drawings::{Drawings, drawing_news};
 use crate::elements::{ElementStore, TABLE_WAIT};
-use crate::forecast::{Forecast, Point, element_at, number_at};
+use crate::forecast::{Forecast, Planned, Point, number_at};
 use crate::halt::Halt;
 use crate::hands::{Hands, Line, LineId, Ran};
 use crate::hold::FrameHold;
@@ -248,20 +248,30 @@ impl Runner {
 
     /// Start checking a line while the lines before it still run.
     pub(crate) fn plan(&self, cmd: Command, frame: &Rc<Frame>, marks: Marks) -> Step {
-        let planned = self
+        let Parts { gate, hands, .. } = &self.parts;
+        let Planned {
+            landing,
+            unknown_at,
+            presses_at,
+        } = self
             .forecast
             .borrow_mut()
-            .plan(&cmd, self.table().as_deref(), &self.parts.hands.report());
-        let landing = planned.landing;
+            .plan(&cmd, self.table().as_deref(), &hands.report());
         let check = {
-            let (gate, cmd, frame) = (self.parts.gate.clone(), cmd.clone(), frame.clone());
-            let (context, landing) = (self.context(), landing.clone());
-            Job::spawn(async move { gate.assess(&cmd, Some(&frame), &context, &landing, true).await })
+            let (gate, cmd, frame) = (gate.clone(), cmd.clone(), frame.clone());
+            let (context, mut landing) = (self.context(), landing.clone());
+            let under = unknown_at.map(|at| hands.under(at, &frame));
+            Job::spawn(async move {
+                if let Some(under) = under {
+                    landing.targets.extend(under.await);
+                }
+                gate.assess(&cmd, Some(&frame), &context, &landing, true).await
+            })
         };
         Step {
             cmd,
             landing,
-            presses_at: planned.presses_at,
+            presses_at,
             check,
             marks,
         }
@@ -331,7 +341,6 @@ impl Runner {
         let Parts { gate, hands, ring, .. } = &self.parts;
         let snapped = self.on_element(&step.cmd, frame);
         let cmd = snapped.as_ref().unwrap_or(&step.cmd);
-        let hit = cmd.point().and_then(|at| element_at(self.table().as_deref(), at));
         let preview = Preview {
             hands: &**hands,
             id: hands.begin(cmd, frame),
@@ -357,7 +366,6 @@ impl Runner {
                 id: preview.id,
                 cmd,
                 frame,
-                hit: hit.as_ref(),
                 picture,
                 ax_only: verdict.fast,
             };
@@ -621,7 +629,6 @@ impl Runner {
             id,
             cmd,
             frame,
-            hit: None,
             picture: None,
             ax_only: false,
         };
