@@ -69,8 +69,9 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
     let rest = after_the_verb(request);
     match verb {
         // "Para la música" is also "for the music".
-        "press" | "para" if situation.overheard => return None,
-        "press" => return chord(rest, situation.platform).map(Intent::Press),
+        "para" if situation.overheard => return None,
+        // Of all keys, people say only Return to an open microphone.
+        "press" if !situation.overheard => return chord(rest, situation.platform).map(Intent::Press),
         _ => {}
     }
     // Words in quotation marks are something to act on.

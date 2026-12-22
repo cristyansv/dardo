@@ -271,6 +271,10 @@ pub struct ConfirmRequest {
     pub cmd_id: Option<String>,
     pub summary: String,
     pub countdown_s: f64,
+    /// Nobody has to say yes: the client does, once the user had the time to
+    /// stop it. Only for one that can `countdown`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_itself: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

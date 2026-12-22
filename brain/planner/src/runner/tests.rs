@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use freefall_gate::AX_FOCUS_FAILED;
+use freefall_gate::{AX_FOCUS_FAILED, Asks};
 use freefall_kernel::job::unless;
 use freefall_lines::Element;
 use freefall_protocol::Mode;
@@ -251,19 +251,20 @@ async fn a_field_may_take_the_keys_a_little_later() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn with_confirmations_off_only_a_text_needs_to_know_what_has_the_keys() {
-    for (line, confirmations, asks) in [
-        ("press return", true, true),
-        ("press return", false, false),
-        ("type \"Ana\"", false, true),
+async fn who_is_never_asked_waits_only_for_the_field_of_a_text() {
+    for (line, asks, needs) in [
+        ("press return", Asks::First, true),
+        ("press return", Asks::Announces, true),
+        ("press return", Asks::Never, false),
+        ("type \"Ana\"", Asks::Never, true),
     ] {
         let world = World {
-            confirmations,
+            asks,
             ..World::new(settings())
         };
         world.hands.keys.replace(keys("AXTextField", Some(true)));
         on(&world, &["press tab", line]).await;
-        assert_eq!(world.hands.asked_keys.get() > 0, asks, "{line} {confirmations}");
+        assert_eq!(world.hands.asked_keys.get() > 0, needs, "{line} {asks:?}");
     }
 }
 

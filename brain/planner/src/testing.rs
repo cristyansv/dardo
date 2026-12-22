@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use freefall_gate::{Ask, Confirm, Gate, Verdict};
+use freefall_gate::{Ask, Asks, Confirm, Gate, Verdict};
 use freefall_kernel::config::RiskCheck;
 use freefall_kernel::model::Space;
 use freefall_kernel::testing::ScriptedDecider;
@@ -182,7 +182,7 @@ impl Confirm for FakeUser {
 /// Everything around a run, with a first frame on the screen.
 pub struct World {
     pub settings: Settings,
-    pub confirmations: bool,
+    pub asks: Asks,
     pub hands: Rc<FakeHands>,
     pub user: Rc<FakeUser>,
     pub decider: Rc<ScriptedDecider>,
@@ -199,7 +199,7 @@ impl World {
         ring.push(frame_at(1, 0.0));
         World {
             settings,
-            confirmations: true,
+            asks: Asks::First,
             hands: Rc::new(FakeHands {
                 report: RefCell::default(),
                 fails: RefCell::default(),
@@ -226,7 +226,7 @@ impl World {
         let gate = freefall_gate::Settings {
             platform: self.settings.platform,
             live: !self.settings.dry_run(),
-            confirmations: self.confirmations,
+            asks: self.asks,
             risk_check: RiskCheck::Mutating,
             fast_path: true,
             threshold: 0.6,

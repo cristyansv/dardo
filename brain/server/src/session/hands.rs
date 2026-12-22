@@ -213,7 +213,7 @@ impl Confirm for RunHands {
     }
 
     fn ask(&self, ask: Ask) -> LocalBoxFuture<'_, bool> {
-        Box::pin(self.client.confirm(self.line.get(), ask.summary))
+        Box::pin(self.client.confirm(self.line.get(), ask.summary, ask.by_itself))
     }
 }
 

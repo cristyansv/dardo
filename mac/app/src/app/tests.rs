@@ -1881,14 +1881,7 @@ async fn they_say_whether_it_may() {
         let question = json!({"confirm_id": id, "summary": "Press Send", "countdown_s": 3.0});
         world.say("confirm.request", question).await;
     };
-    let answers = || {
-        let heard = world.brain().heard().into_iter();
-        let replies = heard.filter_map(|event| match event {
-            ClientEvent::ConfirmReply(reply) => Some((reply.confirm_id, reply.approved)),
-            _ => None,
-        });
-        replies.collect::<Vec<_>>()
-    };
+    let answers = || answers(&world);
     ask("q1").await;
     assert_eq!(world.scene().asks.as_deref(), Some("Press Send"));
     world.touch(Touch::Yes).await;
@@ -1903,6 +1896,58 @@ async fn they_say_whether_it_may() {
     pause();
     sleep(Duration::from_secs_f64(3.1)).await;
     assert_eq!((answers(), world.scene().asks), (vec![("q4".into(), false)], None));
+}
+
+/// What the user, or their silence, said to each question.
+fn answers(world: &World) -> Vec<(String, bool)> {
+    let heard = world.brain().heard().into_iter();
+    let replies = heard.filter_map(|event| match event {
+        ClientEvent::ConfirmReply(reply) => Some((reply.confirm_id, reply.approved)),
+        _ => None,
+    });
+    replies.collect()
+}
+
+#[tokio::test(flavor = "local")]
+async fn what_is_about_to_happen_happens_unless_they_stop_it() {
+    let world = World::ready().await;
+    let announce = async |id: &str| {
+        let about = json!({"confirm_id": id, "summary": "Press Send", "countdown_s": 60.0, "by_itself": true});
+        world.say("confirm.request", about).await;
+    };
+    let shown = || world.scene().notice;
+    let wait = async |seconds: f64| {
+        pause();
+        sleep(Duration::from_secs_f64(seconds)).await;
+        tokio::time::resume();
+    };
+    announce("q1").await;
+    assert_eq!(world.scene().asks, None, "nobody has to say yes");
+    assert_eq!(shown(), Some(("Press Send".into(), "Press Esc to stop".into())));
+    wait(3.1).await;
+    assert_eq!((answers(&world), shown()), (vec![("q1".into(), true)], None));
+
+    announce("q2").await;
+    world.mac.touch(Takeover::Escape);
+    settle().await;
+    assert_eq!((answers(&world), shown()), (vec![("q2".into(), false)], None));
+
+    // The brain says so when their words were a no.
+    announce("q3").await;
+    world.label("Working").await;
+    assert_eq!((answers(&world), shown()), (vec![], None));
+
+    // In their language, and not while they talk.
+    world.wish(Wish::Ask("envíaselo a Ana".into())).await;
+    announce("q4").await;
+    assert_eq!(shown().unwrap().1, "Pulsa Esc para cancelar");
+    let talks = |active: bool| json!({"who": "user", "active": active});
+    world.say("live.activity", talks(true)).await;
+    wait(20.0).await;
+    assert_eq!(answers(&world), []);
+    world.say("live.activity", talks(false)).await;
+    wait(3.1).await;
+    assert_eq!(answers(&world), [("q4".into(), true)]);
 }
 
 #[tokio::test(flavor = "local")]
@@ -2064,9 +2109,9 @@ async fn what_they_choose_is_saved_and_holds_at_once() {
     let saved = Settings::load(&settings_file(&world.places()));
     assert_eq!((saved.speed, saved.countdown), (Speed::Fast, 10));
     assert_eq!((&saved, world.brain().sessions()), (&*world.view().settings, 1));
-    world.change(|settings| settings.confirmations = false).await;
+    world.change(|settings| settings.ask_first = true).await;
     world.after_sessions(1).await;
-    assert!(matches!(&world.brain().heard()[0], ClientEvent::SessionCreate(new) if new.confirmations == Some(false)));
+    assert!(matches!(&world.brain().heard()[0], ClientEvent::SessionCreate(new) if new.confirmations == Some(true)));
 }
 
 #[tokio::test(flavor = "local")]
