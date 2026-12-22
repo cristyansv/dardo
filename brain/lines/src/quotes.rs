@@ -1,5 +1,7 @@
 //! Text in quotes, as lines carry it.
 
+use std::iter::successors;
+
 use freefall_text::text::strip;
 
 pub(crate) const CUT_OFF: &str = "unterminated quoted string";
@@ -53,18 +55,32 @@ pub fn said(text: &str) -> Result<String, &'static str> {
     }
 }
 
-/// Every text in quotes of a line, in order: `"one" "two"`.
+/// Every text in quotes of a line, in order: `"one" "two"`. Models also write
+/// `"the file "one" is gone" "two"`.
 pub fn all_said(line: &str) -> Vec<String> {
     let mut all = vec![];
     let mut rest = line;
     while let Some(start) = rest.find('"')
-        && let Some(end) = quoted_end(&rest[start..])
+        && let Some(end) = one_of_many(&rest[start..])
     {
         let end = start + end;
         all.push(unquote(&rest[start..end]));
         rest = &rest[end..];
     }
     all
+}
+
+/// Where the first text of several ends: at the quote after which there is a
+/// gap and another one, or nothing. Else at the first.
+fn one_of_many(text: &str) -> Option<usize> {
+    let is_last = |end: &usize| {
+        let after = &text[*end..];
+        let next = after.trim_start_matches([' ', ',', ';', '`']);
+        next.is_empty() || next.len() < after.len() && next.starts_with('"')
+    };
+    let first = quoted_end(text)?;
+    let next = |end: &usize| quoted_end(&text[end - 1..]).map(|more| end - 1 + more);
+    successors(Some(first), next).find(is_last).or(Some(first))
 }
 
 /// Where the quoted text that `text` begins with ends. `None`: the line was cut off.
@@ -119,6 +135,11 @@ mod tests {
         for (line, texts) in [
             (r#""one" "two""#, vec!["one", "two"]),
             (r#""it's \"it\"", "b", and "c"#, vec!["it's \"it\"", "b"]),
+            (
+                r#""the file "one" is gone." "two" ""#,
+                vec![r#"the file "one" is gone."#, "two"],
+            ),
+            (r#""no "one"" """#, vec![r#"no "one""#, ""]),
             ("none", vec![]),
         ] {
             assert_eq!(all_said(line), texts, "{line}");

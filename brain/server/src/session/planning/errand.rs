@@ -77,6 +77,7 @@ impl Planning {
                 summary: Some(words).filter(|words| !words.is_empty()),
             },
             Ok(Answer::Asked(question)) => Outcome::Asked { question },
+            Ok(Answer::GaveUp(failure)) => return self.did_not_work(task, &title, &failure),
             Ok(Answer::Unfinished(steps)) => Outcome::OutOfTurns(steps as u32),
             Ok(Answer::Stuck) => Outcome::Stuck(vec![]),
             Ok(Answer::Failed(error)) => Outcome::call_failed(&spec, &error, ""),
@@ -307,8 +308,30 @@ mod tests {
         let (world, _) = self::world("drive", [ModelError::other("no network")]);
         let failed = ask(&world, typed("text Marta")).await;
         assert_eq!(failed["state"], "stopped");
-        let errors = world.app.values("error", "message");
-        assert!(errors[0].contains("no network"), "{errors:?}");
+        let error = &world.app.heard("error")[0];
+        assert!(error["message"].as_str().unwrap().contains("no network"), "{error}");
+        assert_eq!((&error["code"], &error["tried"]), (&json!("error"), &json!([])));
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_did_not_work_is_told_with_what_was_tried() {
+        let failed = "failed \"I cannot find it.\" \"Look in Downloads: it is not there\"";
+        let (world, model) = world("drive", ["press tab", failed, "DONE"]);
+        world.session.planning.memory.set("likes tea").unwrap();
+        let ended = ask(&world, typed("send the contract to Ana")).await;
+        assert_eq!(
+            (&ended["state"], &ended["notes"]),
+            (&json!("stopped"), &json!(["I cannot find it."]))
+        );
+        let tried = ["Look in Downloads: it is not there"];
+        let error = json!({"code": "failed", "message": "I cannot find it.", "tried": tried});
+        assert_eq!(world.app.heard("error"), [error]);
+        assert!(world.app.heard("say").is_empty(), "once is enough");
+        // The next one need not try the same.
+        ask(&world, typed("look for it again")).await;
+        let told = model.prompt(2);
+        let result = "result: not finished (stopped); I cannot find it. Tried: Look in Downloads: it is not there";
+        assert!(told.contains(result), "{told}");
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

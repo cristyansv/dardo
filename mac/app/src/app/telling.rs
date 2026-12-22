@@ -36,9 +36,7 @@ impl App {
             Told::Clock(report) => self.tasks.took(&report),
             Told::Says(text) => {
                 stage.say(&text, now());
-                if self.view.settings.speaks && self.live == Live::Off {
-                    self.read_aloud(&plain(&text));
-                }
+                self.reads(&text);
                 self.serves();
             }
             Told::Error(error) => self.failed(error),
@@ -208,6 +206,9 @@ impl App {
             }
             self.misheard();
         }
+        if error.tried.is_some() {
+            self.reads(&error.message);
+        }
         let notice = Notice::of(&error);
         if self.rehearses() {
             self.view.rehearsal = Some(Rehearsal::Failed(notice.full.clone()));
@@ -273,6 +274,13 @@ impl App {
             notice,
             fix: Fix::Again,
         });
+    }
+
+    /// To who wants to hear it. In Live the model has a voice of its own.
+    fn reads(&self, text: &str) {
+        if self.view.settings.speaks && self.live == Live::Off {
+            self.read_aloud(&plain(text));
+        }
     }
 
     pub(super) fn read_aloud(&self, text: &str) {

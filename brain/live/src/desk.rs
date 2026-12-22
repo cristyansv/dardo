@@ -7,6 +7,7 @@ use freefall_protocol::brain::Unread;
 use futures_util::future::LocalBoxFuture;
 use serde_json::Value;
 
+use crate::failure::Failure;
 use crate::plan::Plan;
 
 /// In place of words that nobody understood. They are no yes.
@@ -32,6 +33,8 @@ pub enum News {
     HeldBack,
     /// A few words from the model.
     Says(String),
+    /// What they asked for did not work, and nobody goes on with it.
+    Failed(Failure),
     /// The model found something here.
     Found(Point),
     /// What it is going to do for a longer request, and what of that is done.

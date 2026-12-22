@@ -566,7 +566,11 @@ mod tests {
             sleep(Duration::from_millis(1)).await;
             let error = &world.app.heard("error")[0];
             let message = error["message"].as_str().unwrap();
-            assert_eq!(error["code"], "timeout", "{message}");
+            assert_eq!(
+                (&error["code"], &error["tried"]),
+                (&json!("timeout"), &json!([])),
+                "{message}"
+            );
             assert!(
                 message.starts_with("Task exceeded its time limit") && message.contains(hint),
                 "{message}"
@@ -600,7 +604,9 @@ mod tests {
         let world = World::planning(json!({"mode": "drive"}), ["press tab\ndone \"sent it\"\n"]).0;
         *world.services.decider.choice.borrow_mut() = Some(NOTHING_TO_SEE.into());
         ask(&world.session.planning, "send it").await;
-        assert_eq!(world.app.values("error", "code"), ["unverified"]);
+        let errors = world.app.heard("error");
+        assert_eq!((errors.len(), &errors[0]["code"]), (1, &json!("unverified")));
+        assert_eq!(errors[0].get("tried"), None, "it may be done");
         assert_eq!(update(&world, "stopped")["notes"], json!(["Not verified: sent it"]));
     }
 

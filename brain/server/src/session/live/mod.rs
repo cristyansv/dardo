@@ -208,7 +208,7 @@ mod tests {
 
     use freefall_instant::did_not_run;
     use freefall_kernel::testing::{Reply, ScriptedModel};
-    use freefall_live::{Desk, News, Ordered, Plan};
+    use freefall_live::{Desk, Failure, News, Ordered, Plan};
     use freefall_protocol::Origin;
     use freefall_text::text::len;
     use futures_util::FutureExt;
@@ -456,6 +456,10 @@ mod tests {
             goes_on: false,
         });
         desk.tell(News::Says("Done.".into()));
+        desk.tell(News::Failed(Failure {
+            what: "It is gone.".into(),
+            tried: vec!["Look for it".into()],
+        }));
         desk.tell(News::Through);
         desk.tell(News::Found((100, 50)));
         desk.tell(News::Plan(Plan {
@@ -471,6 +475,8 @@ mod tests {
         let words = said["text"].as_str().unwrap();
         assert!(len(words) == MAX_WORDS && words.ends_with("the end"));
         assert_eq!(app.heard("say"), [json!({"text": "Done."})]);
+        let failed = json!({"code": "failed", "message": "It is gone.", "tried": ["Look for it"]});
+        assert_eq!(app.heard("error"), [failed]);
         let through = json!({"role": "agent", "text": "", "final": true});
         assert_eq!(app.heard("live.transcript").last(), Some(&through));
         let circle = json!({"shape": "circle", "x": 86, "y": 36, "w": 28, "h": 28, "ttl_ms": 900});
@@ -567,14 +573,19 @@ mod tests {
 
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn what_it_said_goes_when_they_say_so() {
-        let (world, live) = world(json!({"mode": "drive"}), config());
-        let desk = desk(&world, &live).await;
-        assert!(desk.order("Cierra eso.").is_none(), "nothing was said");
-        desk.tell(News::Says("It is Tuesday.".into()));
-        let order = desk.order("Cierra eso.").unwrap();
-        assert_eq!(order.run.await, Ordered::Done("clear (ok)".into()));
-        assert_eq!(world.app.lines(), ["clear"]);
-        assert!(desk.order("Cierra eso.").is_none(), "it has gone");
+        for news in [
+            News::Says("It is Tuesday.".into()),
+            News::Failed(Failure::because("No network.")),
+        ] {
+            let (world, live) = world(json!({"mode": "drive"}), config());
+            let desk = desk(&world, &live).await;
+            assert!(desk.order("Cierra eso.").is_none(), "nothing was said");
+            desk.tell(news);
+            let order = desk.order("Cierra eso.").unwrap();
+            assert_eq!(order.run.await, Ordered::Done("clear (ok)".into()));
+            assert_eq!(world.app.lines(), ["clear"]);
+            assert!(desk.order("Cierra eso.").is_none(), "it has gone");
+        }
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
@@ -1067,13 +1078,22 @@ mod tests {
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn a_job_in_drive_is_done_as_it_does_things_itself() {
         let (world, live) = world(json!({"mode": "drive"}), config());
-        let kept = ScriptedModel::new(["press tab\npress space\nDONE Tidy."]);
+        let kept = ScriptedModel::new([
+            "press tab\npress space\nDONE Tidy.",
+            "failed \"It is gone.\" \"Look for it\"",
+        ]);
         world.services.kept.replace(Some(kept.clone()));
         let desk = desk(&world, &live).await;
         let job = desk.delegate("tidy up").unwrap();
         assert!(job.ended.await.starts_with("done: Tidy."));
         assert_eq!(world.app.lines(), ["press tab", "press space"]);
         assert!(kept.turns() == 1 && kept.prompt(0).contains("[the user asks] tidy up"));
+        // The user has read it, so nobody has to say it again.
+        let job = desk.delegate("find the letter from Ana").unwrap();
+        assert_eq!(
+            job.ended.await,
+            "stopped: It is gone. (they have read that: reply SILENT, unless there is more to do for them)"
+        );
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

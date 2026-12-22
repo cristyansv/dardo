@@ -10,6 +10,7 @@ use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::desk::{ActingTurn, Delegated, Desk, News};
+use crate::failure::Failure;
 use crate::plan::Plan;
 use crate::targets::Targets;
 
@@ -91,6 +92,11 @@ impl Tools {
     /// A message in the bubble.
     pub fn say(&self, text: &str) {
         self.desk.tell(News::Says(text.chars().take(MAX_SAID).collect()));
+    }
+
+    /// What the user asked for did not work.
+    pub fn give_up(&self, failure: &Failure) {
+        self.desk.tell(News::Failed(failure.clone()));
     }
 
     /// What the model has to know before it says that something was sent.

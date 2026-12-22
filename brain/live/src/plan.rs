@@ -1,7 +1,7 @@
 //! The parts of a longer request, as the model wrote them down. The user sees
 //! them as a list, and which of them are done.
 
-use freefall_text::text::{is_printable_char, prefix, squash};
+use freefall_text::text::on_one_line;
 
 /// More is no list that one takes in with a look.
 const MOST: usize = 9;
@@ -19,8 +19,8 @@ impl Plan {
     /// These are left to do. What was done stays on the list, as far as there
     /// is room for it.
     pub fn go_on_with(&mut self, steps: &[String]) {
-        let steps = steps.iter().map(|step| part(step)).filter(|step| !step.is_empty());
-        let steps: Vec<String> = steps.take(MOST).collect();
+        let steps = steps.iter().map(|step| on_one_line(step, LONGEST));
+        let steps: Vec<String> = steps.filter(|step| !step.is_empty()).take(MOST).collect();
         let goes = (self.done + steps.len()).saturating_sub(MOST);
         self.steps.truncate(self.done);
         self.steps.drain(..goes);
@@ -41,12 +41,6 @@ impl Plan {
         self.done = self.steps.len();
         is_left
     }
-}
-
-/// On one line.
-fn part(text: &str) -> String {
-    let text: String = squash(text).chars().filter(|&c| is_printable_char(c)).collect();
-    prefix(&text, LONGEST).to_owned()
 }
 
 #[cfg(test)]

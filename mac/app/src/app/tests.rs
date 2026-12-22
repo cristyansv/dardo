@@ -1028,6 +1028,18 @@ async fn an_answer_is_shown_and_read_aloud_if_they_want_that() {
     assert_eq!(world.scene().bubble, None, "that was about something else");
 }
 
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_did_not_work_is_read_aloud_as_an_answer_is() {
+    let world = World::ready().await;
+    world.change(|settings| settings.speaks = true).await;
+    let error = json!({"code": "save", "message": "The disk is full."});
+    world.say("error", error).await;
+    assert!(world.sound.read.borrow().is_empty(), "nobody asked for that");
+    let error = json!({"code": "failed", "message": "It is gone.", "tried": ["Look in Downloads"]});
+    world.say("error", error).await;
+    assert_eq!(*world.sound.read.borrow(), ["It is gone."]);
+}
+
 #[test]
 fn an_answer_is_not_said_twice() {
     for speaks in [false, true] {

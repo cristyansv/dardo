@@ -42,6 +42,10 @@ For a request with several parts the brain sends a list of them (`plan.updated`)
 and sends it again each time one more is done. Show it while the agent works. An
 app that has no place for it leaves it out.
 
+When something that the user asked for did not work, the `error` that ends it has
+a list, `tried`: what the agent did for it, each with what came of it. Show its
+`message` and that list until the user has read them.
+
 An app that can count down says `countdown` in its `capabilities`. When neither it
 nor the settings of the brain want `confirmations`, most requests then come with
 `by_itself`: show what is about to happen and how to stop it, wait a few seconds,

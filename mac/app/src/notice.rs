@@ -80,6 +80,7 @@ mod tests {
             code: code.into(),
             message: message.into(),
             speech_fallback: None,
+            tried: None,
         })
     }
 

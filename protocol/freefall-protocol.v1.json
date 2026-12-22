@@ -459,8 +459,12 @@
     "Error": {
       "x-events": ["error"], "x-direction": "brain-to-client",
       "type": "object", "required": ["code", "message"], "additionalProperties": false,
-      "properties": {"code": {"type": "string"}, "message": {"type": "string"}, "speech_fallback": {"type": "boolean"}},
-      "examples": [{"code": "dry_run_only", "message": "a scripted model plans in dry-run only"}, {"code": "audio", "message": "No key for OpenAI speech.", "speech_fallback": true}]
+      "properties": {
+        "code": {"type": "string"}, "message": {"type": "string"}, "speech_fallback": {"type": "boolean"},
+        "tried": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 120}, "maxItems": 5,
+                  "description": "Something that the user asked for did not work, and the agent goes on with it no longer. message says what, and this what was tried for it, each with what came of it. Empty when nobody knows. A client shows it until the user has read it. Absent: nothing that they asked for ends with this error."}
+      },
+      "examples": [{"code": "dry_run_only", "message": "a scripted model plans in dry-run only"}, {"code": "audio", "message": "No key for OpenAI speech.", "speech_fallback": true}, {"code": "failed", "message": "I could not copy the links of Audio.", "tried": ["Open the collection: it is not available", "Load it again: the same"]}, {"code": "timeout", "message": "Task exceeded its time limit", "tried": []}]
     },
     "LiveState": {
       "x-events": ["live.state"], "x-direction": "brain-to-client",

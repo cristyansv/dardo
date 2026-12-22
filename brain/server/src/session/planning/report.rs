@@ -2,6 +2,7 @@
 
 use freefall_kernel::redact::redact;
 use freefall_kernel::{Platform, egress};
+use freefall_live::Failure;
 use freefall_planner::Outcome;
 use freefall_text::text::{len, prefix, squash};
 
@@ -33,7 +34,11 @@ impl Planning {
             true => with_hint(&problem, self.slow_model_hint(model)),
             false => problem,
         };
-        self.place.error(outcome.as_str(), &message);
+        match outcome {
+            // It may be done.
+            Outcome::Unverified { .. } => self.place.error(outcome.as_str(), &message),
+            _ => self.place.failed(outcome.as_str(), Failure::because(&message)),
+        }
         // Never to be read as a success.
         let note = match outcome {
             Outcome::Unverified { claim, .. } if !claim.is_empty() => {
@@ -42,6 +47,13 @@ impl Planning {
             _ => message,
         };
         self.place.board.note(task, &note);
+        Ending::Stopped
+    }
+
+    /// The model could not do it, and has told the user so.
+    pub(super) fn did_not_work(&self, task: u64, title: &str, failure: &Failure) -> Ending {
+        self.remember(task, title, &Outcome::Stopped(failure.to_string()), "");
+        self.place.board.note(task, &failure.what);
         Ending::Stopped
     }
 

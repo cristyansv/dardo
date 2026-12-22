@@ -6,6 +6,7 @@ mod desk;
 mod ears;
 mod errand;
 mod eyes;
+mod failure;
 mod finder;
 mod history;
 mod live;
@@ -27,6 +28,7 @@ pub use desk::{ActingTurn, Delegated, Desk, NOT_UNDERSTOOD, News, Order, Ordered
 pub use ears::RATE;
 pub use errand::Errand;
 pub use eyes::{Act, Eyes, VISIBLY};
+pub use failure::Failure;
 pub use finder::Finder;
 pub use live::{Live, Parts};
 pub use mind::{Answer, QUESTION_MARKS};

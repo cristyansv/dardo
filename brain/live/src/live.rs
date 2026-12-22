@@ -415,7 +415,7 @@ impl Talk {
                 let next = unless(self.sounds.next(), unless(says_it_all, result)).await;
                 let next = match next {
                     Ok(Ok(problem)) => {
-                        problem.into_iter().for_each(|why| self.desk.tell(News::Says(why)));
+                        problem.into_iter().for_each(|news| self.desk.tell(news));
                         break None;
                     }
                     Ok(Err(())) => {
@@ -491,6 +491,7 @@ mod tests {
 
     use super::*;
     use crate::desk::Ordered;
+    use crate::failure::Failure;
     use crate::testing::{World, quiet, speech};
 
     const PRESS: &str = "press tab\nDONE All set.";
@@ -1754,6 +1755,21 @@ mod tests {
                         .contains("[Freefall note] Delegated task #1 ended: done: tidy up")
                 );
                 assert_eq!(call.news()[4..], [says("On it."), says("It is tidy now.")]);
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_model_that_does_not_answer_is_a_failure_and_the_next_one_works() {
+        LocalSet::new()
+            .run_until(async {
+                let replies = [Reply::from(ModelError::other("no network")), "Hi!".into()];
+                let call = Call::start(ok(&["hello", "hello"]), replies).await;
+                call.say().await;
+                let failure = Failure::because("no network");
+                assert_eq!(call.news().last(), Some(&News::Failed(failure)));
+                call.say().await;
+                assert_eq!(call.news().last(), Some(&says("Hi!")));
             })
             .await;
     }

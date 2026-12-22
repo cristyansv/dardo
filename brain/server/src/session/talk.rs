@@ -173,6 +173,7 @@ fn tell(wire: &Wire, short: &str, details: &str, again: bool) {
         code: CODE.into(),
         message: short.into(),
         speech_fallback: again.then_some(true),
+        tried: None,
     };
     wire.tell(ev::ERROR, &error);
 }

@@ -14,9 +14,10 @@ use freefall_kernel::model::Space;
 use freefall_kernel::{Config, Decider, SessionClock};
 use freefall_lines::keys::{is_media, is_screenshot};
 use freefall_lines::{Effect, Grammar, Verb, quote};
+use freefall_live::Failure;
 use freefall_planner::{ElementStore, Ended, Forecast, Ids, Journal, Parts, Runner, Settings};
 use freefall_protocol::brain::Speaker;
-use freefall_protocol::{Label, Mode, WireCommand};
+use freefall_protocol::{ErrorEvent, Label, Mode, WireCommand, ev};
 use tokio::sync::oneshot;
 use tokio::task::spawn_local;
 
@@ -102,6 +103,19 @@ impl Workplace {
 
     pub fn error(&self, code: &str, message: impl Into<String>) {
         self.client.wire.error(code, message);
+    }
+
+    /// What the user asked for did not work, and nobody goes on with it. They
+    /// can say to close that.
+    pub fn failed(&self, code: &str, Failure { what, tried }: Failure) {
+        let error = ErrorEvent {
+            code: code.into(),
+            message: what,
+            speech_fallback: None,
+            tried: Some(tried),
+        };
+        self.client.wire.tell(ev::ERROR, &error);
+        self.client.did(Last::said(self.clock.now()));
     }
 
     /// A line that needs an app is next.

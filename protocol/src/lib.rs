@@ -299,6 +299,10 @@ pub struct ErrorEvent {
     /// client may transcribe its own copy on device (the Mac app does).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speech_fallback: Option<bool>,
+    /// What the user asked for ends with this. What was tried for it: nothing,
+    /// when nobody knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tried: Option<Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
