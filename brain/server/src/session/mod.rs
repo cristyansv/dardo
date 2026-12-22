@@ -295,19 +295,15 @@ impl Session {
         self.planning.begin(Wanted::new(input.text, Origin::User)).await
     }
 
-    /// Whether the user said that to what is under way: a stop, or an answer to
-    /// a line that waits for them. `seen`: the one that was there when they
-    /// began.
+    /// Whether the user said that to what is under way: a stop, an answer to a
+    /// line that waits for them, or a yes or a no to whoever is at work. `seen`:
+    /// the line that was there when they began.
     async fn goes_to_the_work(&self, words: &str, seen: Option<Question>) -> bool {
         if is_stop(words) {
             self.stop().await;
             return true;
         }
-        let answers = self.place.client.hears(words, seen.as_ref());
-        if !answers {
-            self.planning.overhears(words);
-        }
-        answers
+        self.place.client.hears(words, seen.as_ref()) || self.planning.overhears(words)
     }
 
     async fn answer_speech(&self, words: &str) -> Result<(), Refusal> {
