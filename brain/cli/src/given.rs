@@ -26,8 +26,7 @@ pub struct Given {
 }
 
 impl Given {
-    /// Names count only when they are written in full: a short form could
-    /// turn on what a rule about the long one forbids. The error is a sentence
+    /// Names count only when they are written in full. The error is a sentence
     /// for whoever typed them.
     pub fn read(args: &[String], options: &[&str], flags: &[&str]) -> Result<Given, String> {
         let mut given = Given::default();
@@ -84,7 +83,6 @@ impl Given {
         Settings {
             file: self.option("config"),
             options,
-            app_provider: None,
         }
     }
 }
@@ -94,7 +92,6 @@ impl Given {
 pub struct Settings {
     pub(crate) file: Option<String>,
     pub(crate) options: Table,
-    pub(crate) app_provider: Option<String>,
 }
 
 impl Settings {
@@ -110,21 +107,16 @@ impl Settings {
             file: self.file.map(Into::into),
             working_directory: current_dir().ok(),
             overrides: self.options,
-            app_provider: self.app_provider,
+            app_provider: None,
         })
     }
 
     /// What a brain can start with, and what it does otherwise than the user
-    /// may expect. `only_named`: no company checks a line or hears the user
-    /// because of a key alone.
-    pub fn settle(self, env: Env, only_named: bool) -> Result<(Config, Vec<String>), ConfigError> {
+    /// may expect.
+    pub fn settle(self, env: Env) -> Result<(Config, Vec<String>), ConfigError> {
         let mut config = self.load(env)?;
         look_for_a_model(&mut config).map_err(|why| ConfigError::new(why.to_string()))?;
-        if only_named {
-            let why = "this brain sends data only to hosted services you named";
-            let kept = keep_unnamed_local(&mut config, why, "Settings > Voice, or --stt");
-            config.kept_local.extend(kept);
-        }
+        keep_to_the_named(&mut config);
         let missing = leave_out(&mut config);
         let kept = config.kept_local.iter().chain(&config.provider_note);
         let notes = kept.chain(&missing).cloned().collect();
@@ -141,6 +133,12 @@ fn look_for_a_model(config: &mut Config) -> io::Result<()> {
     let plans = async { accounts::check(&asked).await.plans() };
     runtime.block_on(name_a_model(config, &Http::new(), plans));
     Ok(())
+}
+
+/// No company checks a line or hears the user because of a key alone.
+pub(crate) fn keep_to_the_named(config: &mut Config) {
+    let kept = keep_unnamed_local(config, "this brain sends data only to hosted services you named");
+    config.kept_local.extend(kept);
 }
 
 /// For a user who named none: the first that works on this computer.
@@ -160,38 +158,35 @@ pub(crate) async fn name_a_model(config: &mut Config, http: &Http, plans: impl F
 mod tests {
     use super::*;
 
-    fn settle(line: &str, vars: &[(&str, &str)], only_named: bool) -> (Config, Vec<String>) {
+    fn settle(line: &str, vars: &[(&str, &str)]) -> (Config, Vec<String>) {
         let home = tempfile::tempdir().unwrap();
         let home = ("HOME", home.path().to_str().unwrap());
         let vars = vars.iter().chain([&home]).map(|(k, v)| (k.to_string(), v.to_string()));
         let args: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
         let settings = Given::read(&args, &[], &[]).unwrap().settings();
-        settings.settle(vars.collect(), only_named).unwrap()
+        settings.settle(vars.collect()).unwrap()
     }
 
     #[test]
-    fn a_key_alone_picks_no_company_where_only_the_named_ones_count() {
+    fn a_key_alone_picks_no_company() {
         let key = [("OPENAI_API_KEY", "k")];
-        let (config, notes) = settle("--provider anthropic:m", &key, true);
+        let (config, notes) = settle("--provider anthropic:m", &key);
         assert_eq!((&config.decider[..], &config.stt[..]), ("local", "off"));
         let why = "this brain sends data only to hosted services you named";
         assert_eq!(notes.len(), 2, "{notes:?}");
         assert!(notes.iter().all(|note| note.starts_with(why)), "{notes:?}");
-        let (config, notes) = settle("--provider anthropic:m", &key, false);
-        assert!(config.decider.starts_with("openai:"), "{}", config.decider);
-        assert_eq!(notes, [""; 0]);
-        let (config, notes) = settle("--provider anthropic:m --decider openai:x --stt off", &key, true);
+        let (config, notes) = settle("--provider anthropic:m --decider openai:x --stt off", &key);
         assert_eq!((&config.decider[..], &notes[..]), ("openai:x", &[][..]));
     }
 
     #[test]
     fn who_names_no_model_gets_the_first_that_works() {
         let key = [("ANTHROPIC_API_KEY", "k"), ("OPENAI_API_KEY", "k")];
-        let (config, notes) = settle("--decider local --stt off", &key, true);
+        let (config, notes) = settle("--decider local --stt off", &key);
         assert_eq!(config.provider, "openai:gpt-6-luna");
         let note = "you named no model, so this uses openai:gpt-6-luna, which works here (another one: --provider)";
         assert_eq!(notes[..1], [note]);
-        let (config, notes) = settle("--provider anthropic:m --decider local --stt off", &key, true);
+        let (config, notes) = settle("--provider anthropic:m --decider local --stt off", &key);
         assert_eq!((&config.provider[..], notes), ("anthropic:m", vec![]));
     }
 

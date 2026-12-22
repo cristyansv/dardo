@@ -995,10 +995,8 @@ dependencies = [
 name = "freefall-protocol"
 version = "0.3.0"
 dependencies = [
- "getrandom 0.4.4",
  "serde",
  "serde_json",
- "sha2",
 ]
 
 [[package]]

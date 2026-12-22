@@ -19,7 +19,7 @@ use tokio::time::Instant;
 use self::access::{Access, Computer};
 use self::app::App;
 use crate::args::Doctor;
-use crate::given::name_a_model;
+use crate::given::{keep_to_the_named, name_a_model};
 use crate::{Failure, runtime, tell};
 
 const START: &str = if cfg!(target_os = "macos") {
@@ -51,6 +51,7 @@ pub fn run(args: Doctor, env: Env) -> Result<(), Failure> {
         let http = Http::new();
         let accounts = accounts::check(&config).await;
         name_a_model(&mut config, &http, ready(accounts.plans())).await;
+        keep_to_the_named(&mut config);
         if let Some(spec) = who_listens(&config) {
             config.stt = spec.into();
         }

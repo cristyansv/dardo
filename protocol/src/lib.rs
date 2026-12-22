@@ -6,7 +6,6 @@
 
 pub mod brain;
 pub mod media;
-pub mod owner;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -170,11 +169,6 @@ pub struct SessionCreated {
     /// Speech-to-text runs on this computer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_local: Option<bool>,
-    /// The brain's answer to the owner proof: HMAC-SHA256(token,
-    /// "freefall owner brain\n" + nonce). Absent when no proof was asked or
-    /// the brain holds no token.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub owner_proof: Option<String>,
 }
 
 /// What the agent is doing, as `computer.label.updated` says it.

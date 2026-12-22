@@ -100,7 +100,7 @@ pub async fn make(spec: &str, config: &Config, http: &Http, parts: Parts) -> Res
     let name = asked.name();
     let others = FALLBACKS.iter().find(|(first, _)| *first == name);
     for spec in others.map_or(&[][..], |(_, others)| others) {
-        if !parts.owner && egress::check(egress::Job::Live, spec, config).is_err() {
+        if !parts.ours && egress::check(egress::Job::Live, spec, config).is_err() {
             continue;
         }
         let other = Choice::find(spec)?;

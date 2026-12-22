@@ -412,8 +412,6 @@ impl Terms {
             confirmations: None,
             platform: Some(self.platform),
             app_notes: None,
-            owner_nonce: None,
-            owner_proof: None,
         }
     }
 }

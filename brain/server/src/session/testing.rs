@@ -23,7 +23,6 @@ use tokio::time::sleep;
 
 use super::workplace::Workplace;
 use super::{Session, Shared};
-use crate::owner::Standing;
 use crate::services::{Call, Judge, LiveParts, Services};
 
 pub const WIDTH: usize = 128;
@@ -251,20 +250,19 @@ impl World {
         World::build(asked, model, config, true)
     }
 
-    /// Of an app that did not start this brain.
-    pub fn for_guest(asked: Value, config: Config) -> World {
+    /// Of an app that is not of this program.
+    pub fn from_outside(asked: Value, config: Config) -> World {
         World::build(asked, ScriptedModel::new([""; 0]), config, false)
     }
 
-    fn build(asked: Value, model: Rc<dyn Model>, config: Config, owner: bool) -> World {
+    fn build(asked: Value, model: Rc<dyn Model>, config: Config, ours: bool) -> World {
         let home = tempfile::tempdir().unwrap();
-        let variables = [("HOME", home.path().to_str().unwrap()), ("FREEFALL_APP_KEYS", "1")];
-        let variables = variables.map(|(k, v)| (k.to_owned(), v.to_owned()));
+        let variable = ("HOME".to_owned(), home.path().to_str().unwrap().to_owned());
         let services = Rc::new(FakeServices::with(model));
         let shared = Shared {
             config: Rc::new(Config {
                 provider: "claude-code:m".into(),
-                env: variables.into_iter().collect(),
+                env: [variable].into_iter().collect(),
                 ..config
             }),
             services: services.clone(),
@@ -277,11 +275,7 @@ impl World {
         create.as_object_mut().unwrap().extend(asked);
         let create = serde_json::from_value(create).unwrap();
         let (out, mut events) = unbounded_channel();
-        let standing = match owner {
-            true => Standing::Owner(None),
-            false => Standing::Guest,
-        };
-        let (session, wishes) = Session::open(create, standing, &shared, out).unwrap();
+        let (session, wishes) = Session::open(create, ours, &shared, out).unwrap();
         // The greeting.
         while events.try_recv().is_ok() {}
         let session = Rc::new(session);

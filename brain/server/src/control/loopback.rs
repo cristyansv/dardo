@@ -7,11 +7,11 @@ use std::io;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 
-use freefall_protocol::owner::random_hex;
 use serde::{Deserialize, Serialize};
 use tokio::net::{TcpListener, TcpStream};
 
 use super::FOLDER;
+use crate::secret::random_hex;
 
 #[derive(Serialize, Deserialize)]
 struct Endpoint {

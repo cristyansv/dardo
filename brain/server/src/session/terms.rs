@@ -11,9 +11,9 @@ use freefall_text::text::is_printable;
 const MAX_APP_NAME: usize = 256;
 
 pub struct Terms {
-    /// This app started the brain, so it sets the user's settings. Another
-    /// one can only make them stricter.
-    pub owner: bool,
+    /// The app of this same program: what it asks for is what the user set
+    /// in it. One from outside can only make the settings stricter.
+    pub ours: bool,
     pub platform: Platform,
     /// The only app that input goes to.
     pub target_app: Option<String>,
@@ -30,7 +30,7 @@ pub struct Terms {
 }
 
 impl Terms {
-    pub fn agree(asked: SessionCreate, owner: bool, config: &Config) -> Result<Terms, String> {
+    pub fn agree(asked: SessionCreate, ours: bool, config: &Config) -> Result<Terms, String> {
         let target_app = asked.target_app.filter(|app| !app.trim().is_empty());
         if let Some(app) = &target_app
             && (app.chars().count() > MAX_APP_NAME || !is_printable(app))
@@ -43,19 +43,19 @@ impl Terms {
             None => true,
         };
         let terms = Terms {
-            owner,
+            ours,
             platform: asked.platform.unwrap_or_else(Platform::host),
             private: shows_app && target_app.is_some(),
             target_app,
             confirmations: match asked.confirmations {
-                Some(false) if owner => false,
+                Some(false) if ours => false,
                 Some(true) => true,
                 _ => config.confirmations,
             },
             app_notes: config.app_notes && asked.app_notes != Some(false),
             capabilities: asked.capabilities.into_iter().flatten().collect(),
             modes: asked.modes,
-            drive_allowed: owner || config.drive_allowed,
+            drive_allowed: ours || config.drive_allowed,
             mode: Cell::new(Mode::DryRun),
             consent: Cell::new(false),
         };
@@ -119,10 +119,10 @@ mod tests {
 
     use super::*;
 
-    fn agree(asked: Value, owner: bool, config: &Config) -> Result<Terms, String> {
+    fn agree(asked: Value, ours: bool, config: &Config) -> Result<Terms, String> {
         let mut all = json!({"mode": "dry-run", "modes": ["dry-run", "background", "drive"]});
         all.as_object_mut().unwrap().extend(asked.as_object().unwrap().clone());
-        Terms::agree(serde_json::from_value(all).unwrap(), owner, config)
+        Terms::agree(serde_json::from_value(all).unwrap(), ours, config)
     }
 
     fn terms(asked: Value) -> Terms {
@@ -152,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_owner_loosens_the_settings() {
+    fn an_app_from_outside_only_makes_the_settings_stricter() {
         let config = Config::default();
         let off = json!({"confirmations": false});
         assert!(!agree(off.clone(), true, &config).unwrap().confirmations);

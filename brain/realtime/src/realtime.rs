@@ -19,9 +19,9 @@ pub struct Parts {
     pub platform: Platform,
     /// The client plays the model's voice.
     pub speak: bool,
-    /// The app that started this brain asks. Anybody else gets only the
-    /// services that the settings allow.
-    pub owner: bool,
+    /// The app of this program asks. Any other one gets only the services that
+    /// the settings allow.
+    pub ours: bool,
 }
 
 /// A conversation with a service that hears, sees and speaks. It ends when

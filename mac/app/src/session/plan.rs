@@ -75,8 +75,6 @@ impl Plan {
             confirmations: Some(self.confirmations),
             platform: Some(Platform::Macos),
             app_notes: None,
-            owner_nonce: None,
-            owner_proof: None,
         }
     }
 }

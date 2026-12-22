@@ -1,4 +1,4 @@
-//! What the apps rely on when they start the program.
+//! The program as whoever starts it meets it.
 #![cfg(unix)]
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -70,7 +70,7 @@ fn a_mistake_in_the_command_is_not_a_failure_of_the_program() {
 }
 
 #[test]
-fn the_app_reads_which_speech_models_are_here() {
+fn it_says_which_speech_models_are_here() {
     let (code, models, _) = ran(&["speech-model", "status"]);
     assert_eq!(code, 0);
     let states: Vec<_> = models.lines().map(|line| line.split_once(' ').unwrap().1).collect();
@@ -81,7 +81,7 @@ fn the_app_reads_which_speech_models_are_here() {
 }
 
 #[test]
-fn a_taken_port_is_said_as_the_app_knows_it() {
+fn a_taken_port_is_said() {
     let taken = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = taken.local_addr().unwrap().port().to_string();
     let (code, _, why) = ran(&["serve", "--port", &port, "--provider", "openai:m"]);
@@ -90,22 +90,13 @@ fn a_taken_port_is_said_as_the_app_knows_it() {
 }
 
 #[test]
-fn a_brain_ends_with_its_app_or_when_it_is_told_to() {
+fn a_brain_goes_on_until_it_is_told_to_end() {
     let home = tempfile::tempdir().unwrap();
-    let serve = ["-m", "freefall.cli", "serve", "--port", "0", "--provider", "openai:m"];
-    let (mut brain, said) = started(
-        freefall(&home, &serve)
-            .env("FREEFALL_EXIT_WITH_APP", "1")
-            .stdin(Stdio::piped()),
-    );
-    // Nobody saved a key.
-    assert!(said.starts_with("note: safety checker "), "{said}");
-    assert!(brain.try_wait().unwrap().is_none());
-    drop(brain.stdin.take());
-    assert_eq!(ended(&mut brain), Some(0));
-
-    // Another one goes on without anybody at its input.
-    let (mut brain, _) = started(&mut freefall(&home, &serve));
+    let (mut brain, said) = started(&mut freefall(
+        &home,
+        &["serve", "--port", "0", "--provider", "openai:m"],
+    ));
+    assert!(said.contains("(provider=openai:m decider=local)"), "{said}");
     std::thread::sleep(Duration::from_millis(50));
     assert!(brain.try_wait().unwrap().is_none());
     let pid = brain.id().to_string();

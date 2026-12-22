@@ -42,9 +42,9 @@ pub struct LiveParts {
     pub platform: Platform,
     /// The app plays the voice of the model.
     pub speak: bool,
-    /// The app started this brain. Any other one talks only with the models
+    /// The app of this program asks. Any other one talks only with the models
     /// that the settings allow.
-    pub owner: bool,
+    pub ours: bool,
 }
 
 /// A live conversation with some model. It ends when this is dropped.

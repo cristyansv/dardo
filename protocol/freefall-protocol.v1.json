@@ -146,9 +146,7 @@
         "capture": {"enum": ["screen", "app"]},
         "confirmations": {"type": "boolean"},
         "platform": {"enum": ["macos", "windows", "linux"], "description": "The keyboard the planner writes for: ctrl shortcuts on windows and linux, cmd on macos. Absent: the brain assumes its own OS."},
-        "app_notes": {"type": "boolean"},
-        "owner_nonce": {"type": "string", "pattern": "^[A-Za-z0-9]{32,128}$", "description": "Fresh per session, from the app that started the brain only."},
-        "owner_proof": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "hex HMAC-SHA256(owner token, \"freefall owner app\\n\" + owner_nonce). The token itself is never sent."}
+        "app_notes": {"type": "boolean"}
       },
       "examples": [{"client": "Freefall.app/0.3", "modes": ["dry-run"], "mode": "dry-run", "capabilities": ["ax.query", "ax.elements"]}]
     },
@@ -320,8 +318,7 @@
         "provider": {"type": ["string", "null"]},
         "decider": {"type": ["string", "null"]},
         "stt": {"type": ["string", "null"], "description": "the speech-to-text spec: whose service hears the user, unless voice_local"},
-        "voice_local": {"type": "boolean", "description": "speech-to-text runs on this computer, so the user's voice does not leave it; a Live model that hears the voice itself is refused"},
-        "owner_proof": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Only to the session that proved the owner token: hex HMAC-SHA256(owner token, \"freefall owner brain\\n\" + owner_nonce). The app sends nothing else until it checks."}
+        "voice_local": {"type": "boolean", "description": "speech-to-text runs on this computer, so the user's voice does not leave it; a Live model that hears the voice itself is refused"}
       },
       "examples": [{"session": "s_1", "brain": "freefall/0.3.0", "provider": "fake:demo", "decider": "local", "stt": "off", "voice_local": false}]
     },

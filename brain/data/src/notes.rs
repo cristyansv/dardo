@@ -1,6 +1,6 @@
 //! What the user wants the model to know in one app only ("sign with 'Best,
-//! Sam'" in Mail): one file, which the app, a terminal and the Python brain
-//! may change at the same moment.
+//! Sam'" in Mail): one file, which the app and a terminal may change at the
+//! same moment.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -390,7 +390,7 @@ mod tests {
     }
 
     #[test]
-    fn the_file_is_the_one_the_python_brain_writes() {
+    fn the_file_is_one_that_a_person_can_read() {
         let (home, notes) = notes();
         notes.add("Mail", "Signé «Sam»").unwrap();
         let text = "{\n  \"version\": 1,\n  \"apps\": {\n    \"Mail\": [\n      \"Signé «Sam»\"\n    ]\n  }\n}";

@@ -5,7 +5,7 @@
 mod apps;
 mod control;
 mod doors;
-mod owner;
+mod secret;
 mod services;
 mod session;
 #[cfg(test)]
@@ -25,7 +25,6 @@ use tokio::net::TcpListener;
 use self::apps::Apps;
 use self::control::Door;
 pub use self::control::{answering, ask, ports};
-use self::owner::{Owner, Standing};
 pub use self::services::{Call, Judge, LiveParts, Services};
 use self::session::Shared;
 
@@ -35,17 +34,16 @@ pub struct Brain {
 }
 
 impl Brain {
-    /// `owner_token`: from the app that started this brain, which is then the
-    /// only one it serves.
-    pub fn new(config: Rc<Config>, services: Rc<dyn Services>, owner_token: Option<String>) -> io::Result<Brain> {
+    pub fn new(config: Rc<Config>, services: Rc<dyn Services>) -> io::Result<Brain> {
         let ids = first_task_id()?;
         let shared = Shared { config, services, ids };
         Ok(Brain {
-            apps: Rc::new(Apps::new(shared, owner_token.and_then(Owner::new))),
+            apps: Rc::new(Apps::new(shared)),
         })
     }
 
-    /// Serve the apps that connect to `door`, and the user's other programs.
+    /// Serve the apps that connect to `door`, which can make the user's
+    /// settings only stricter, and the user's other programs.
     pub async fn serve(&self, door: TcpListener) -> io::Result<Infallible> {
         let others = self.open_control(door.local_addr()?.port()).await?;
         match unless(others, self.apps.clone().welcome(door)).await {
@@ -60,8 +58,7 @@ impl Brain {
             // It stops listening when it lets go.
             let _ = app.told.send(message);
         };
-        let own = |_: &_| Ok(Standing::Owner(None));
-        self.apps.attend(async || app.heard.recv().await, tell, own).await
+        self.apps.attend(async || app.heard.recv().await, tell, true).await
     }
 
     /// Let the user's other programs ask the session of the app, by the name

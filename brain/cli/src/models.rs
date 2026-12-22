@@ -3,7 +3,6 @@
 use freefall_http::Http;
 use freefall_kernel::config::Env;
 use freefall_models::catalog::{Catalog, Listed, Vendor, load};
-use serde_json::json;
 
 use crate::args::Models;
 use crate::{Failure, runtime, tell};
@@ -16,10 +15,6 @@ pub fn run(args: Models, env: Env) -> Result<(), Failure> {
     let mut catalog = loaded.map_err(|e| Failure::Other(e.to_string()))?;
     let all = catalog.models.len();
     catalog.keep(args.vision, args.tools);
-    if args.json {
-        tell(json!(catalog));
-        return Ok(());
-    }
     for line in lines(&catalog, all, args.vision, args.tools) {
         tell(line);
     }

@@ -94,7 +94,7 @@ impl Drop for Thread {
 
 fn think(config: Config, app: Connection) -> Result<(), String> {
     let work = async {
-        let brain = freefall::start(Rc::new(config), None).map_err(|why| why.to_string())?;
+        let brain = freefall::start(Rc::new(config)).map_err(|why| why.to_string())?;
         brain.attend(app).await.map_err(String::from)
     };
     match freefall::runtime::run(work) {

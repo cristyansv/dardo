@@ -182,6 +182,6 @@ pub fn parts(finder: Finder, speak: bool) -> Parts {
         clock: SessionClock::start(),
         platform: Platform::Macos,
         speak,
-        owner: true,
+        ours: true,
     }
 }

@@ -6,6 +6,8 @@ use freefall_gate::acting::ActingError;
 use freefall_kernel::config::split_spec;
 use freefall_kernel::{Config, Platform};
 
+use super::terms::Terms;
+
 pub const BUSY: &str = "busy, stop the active task first";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,7 +72,7 @@ pub fn is_scripted(spec: &str) -> bool {
 
 /// `Err`: the model needs a key and there is none. The text starts with whose
 /// key it is, because the Mac overlay shows 40 characters.
-pub fn check_key(spec: &str, config: &Config, platform: Platform) -> Result<(), Refusal> {
+pub fn check_key(spec: &str, config: &Config, terms: &Terms) -> Result<(), Refusal> {
     let Some(vendor) = config.missing_key(spec) else {
         return Ok(());
     };
@@ -78,18 +80,12 @@ pub fn check_key(spec: &str, config: &Config, platform: Platform) -> Result<(), 
         Some(name) => name.clone(),
         None => format!("{}_API_KEY", vendor.to_uppercase()),
     };
-    // The Mac app gives its brain the keys from its own settings and nothing
-    // from the user's shell.
-    let where_to = if config.env.get("FREEFALL_APP_KEYS").is_some() {
-        "Paste it in Settings > Models.".into()
-    } else {
-        match platform {
-            Platform::Windows => {
-                format!("Run setx {variable} <your key> in a terminal, then start Freefall again.")
-            }
-            Platform::Linux => format!("Run export {variable}=<your key>, then start Freefall from that terminal."),
-            Platform::Macos => format!("Add it in Settings > Models, or export {variable}=<your key>."),
-        }
+    let where_to = match terms.platform {
+        // The Mac app gives its brain the keys of its own settings and
+        // nothing of the user's shell.
+        Platform::Macos if terms.ours => "Paste it in Settings > Models.".into(),
+        Platform::Windows => format!("Run setx {variable} <your key> in a terminal, then start Freefall again."),
+        _ => format!("Run export {variable}=<your key>, then start Freefall from that terminal."),
     };
     Err(Refusal::MissingKey(format!("No key for {}. {where_to}", name(&vendor))))
 }
@@ -110,6 +106,8 @@ fn name(vendor: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     fn config(env: &[(&str, &str)]) -> Config {
@@ -119,25 +117,36 @@ mod tests {
         }
     }
 
+    fn terms(platform: &str, ours: bool) -> Terms {
+        let asked = json!({"mode": "dry-run", "modes": [], "platform": platform});
+        Terms::agree(serde_json::from_value(asked).unwrap(), ours, &Config::default()).unwrap()
+    }
+
     #[test]
     fn says_whose_key_is_missing_and_where_it_goes() {
-        let missing = |env: &[(&str, &str)], platform| {
-            let refusal = check_key("openrouter:a/b", &config(env), platform).unwrap_err();
+        let missing = |spec, platform, ours| {
+            let refusal = check_key(spec, &config(&[]), &terms(platform, ours)).unwrap_err();
             assert_eq!(refusal.code(), "missing_key");
             refusal.to_string()
         };
+        let model = "openrouter:a/b";
         assert_eq!(
-            missing(&[], Platform::Macos),
-            "No key for OpenRouter. Add it in Settings > Models, or export OPENROUTER_API_KEY=<your key>."
-        );
-        assert_eq!(
-            missing(&[("FREEFALL_APP_KEYS", "1")], Platform::Macos),
+            missing(model, "macos", true),
             "No key for OpenRouter. Paste it in Settings > Models."
         );
-        assert!(missing(&[], Platform::Windows).contains("Run setx OPENROUTER_API_KEY <your key>"));
-        assert!(missing(&[], Platform::Linux).contains("Run export OPENROUTER_API_KEY=<your key>"));
-        let unknown = check_key("acme:x", &config(&[]), Platform::Macos).unwrap_err();
-        assert!(unknown.to_string().starts_with("No key for acme. ") && unknown.to_string().contains("ACME_API_KEY"));
+        for (platform, ours, how) in [
+            ("macos", false, "Run export OPENROUTER_API_KEY=<your key>"),
+            ("linux", true, "Run export OPENROUTER_API_KEY=<your key>"),
+            ("windows", true, "Run setx OPENROUTER_API_KEY <your key>"),
+        ] {
+            let why = missing(model, platform, ours);
+            assert!(why.starts_with(&format!("No key for OpenRouter. {how}")), "{why}");
+        }
+        let unknown = missing("acme:x", "linux", true);
+        assert!(
+            unknown.starts_with("No key for acme. Run export ACME_API_KEY="),
+            "{unknown}"
+        );
     }
 
     #[test]
@@ -149,7 +158,7 @@ mod tests {
             "fake:demo",
             "ollama:qwen",
         ] {
-            assert_eq!(check_key(spec, &config, Platform::Macos), Ok(()), "{spec}");
+            assert_eq!(check_key(spec, &config, &terms("macos", true)), Ok(()), "{spec}");
         }
     }
 

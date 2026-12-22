@@ -63,14 +63,14 @@ async fn with_service(spec: &str, parts: LiveParts, config: &Config, http: &Http
         clock,
         platform,
         speak,
-        owner,
+        ours,
     } = parts;
     let parts = realtime::Parts {
         finder,
         clock,
         platform,
         speak,
-        owner,
+        ours,
     };
     let live = realtime::make(spec, config, http, parts).await?;
     if let Some(why) = live.fell_back() {
@@ -174,7 +174,7 @@ mod tests {
                 .collect(),
             ..Config::default()
         });
-        let brain = Brain::new(config.clone(), Rc::new(Adapters::new(config)), None).unwrap();
+        let brain = Brain::new(config.clone(), Rc::new(Adapters::new(config))).unwrap();
         let (ours, mut app) = Connection::pair();
         let _serving = Job::spawn(async move { brain.attend(ours).await });
         let told = app.told.clone();

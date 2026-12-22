@@ -23,6 +23,7 @@ use self::loopback as system;
 use self::unix as system;
 use crate::apps::Apps;
 use crate::doors::keep_open;
+use crate::secret::matches;
 
 /// Of the user, for what programs of theirs share.
 const FOLDER: &str = ".freefall";
@@ -115,7 +116,7 @@ async fn answer(apps: &Apps, line: &str, token: Option<&str>) -> Result<Option<V
     let request: Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
     if let Some(token) = token {
         let shown = request["token"].as_str().unwrap_or_default();
-        if !freefall_protocol::owner::matches(shown, token) {
+        if !matches(shown, token) {
             return Err(UNAUTHORIZED.into());
         }
     }

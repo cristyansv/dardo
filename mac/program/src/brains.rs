@@ -44,7 +44,7 @@ impl Brains {
 
 impl freefall_app::Brains for Brains {
     fn start(&self, config: Rc<Config>) -> Result<Rc<dyn freefall_app::Brain>, String> {
-        let brain = freefall::start(config, None).map_err(|why| why.to_string())?;
+        let brain = freefall::start(config).map_err(|why| why.to_string())?;
         let brain = Rc::new(brain);
         let _others = Job::spawn(let_others_in(brain.clone()));
         Ok(Rc::new(Brain { brain, _others }))

@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use freefall_http::{Http, json_body};
 use freefall_kernel::config::ConfigError;
 use freefall_kernel::{Config, ModelError};
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const LIMIT: Duration = Duration::from_secs(15);
@@ -51,12 +51,10 @@ impl FromStr for Vendor {
     }
 }
 
-/// As `freefall models --json` prints it for the app.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Catalog {
     pub vendor: Vendor,
     /// Seconds since 1970.
-    #[serde(serialize_with = "as_date")]
     pub fetched_at: f64,
     /// Where it came from, in words.
     pub source: String,
@@ -240,10 +238,6 @@ fn write(path: &Path, fetched_at: f64, models: &[Listed]) -> io::Result<()> {
     Ok(())
 }
 
-fn as_date<S: Serializer>(seconds: &f64, serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.serialize_str(&date(*seconds))
-}
-
 fn date(seconds: f64) -> String {
     let minutes = (seconds / 60.0).floor() as i64;
     let (year, month, day) = civil(minutes.div_euclid(24 * 60));
@@ -400,28 +394,6 @@ mod tests {
             catalog.keep(true, true);
             assert_eq!(ids(&catalog), both);
         }
-    }
-
-    #[tokio::test]
-    async fn the_app_reads_it_as_json() {
-        let setup = setup([openrouter()]);
-        let mut catalog = setup.load(Vendor::OpenRouter, false, T0).await.unwrap();
-        catalog.keep(true, true);
-        mark_tested(&mut catalog.models, &["google/gemini-3.1-flash-lite".into()]);
-        let expected = json!({
-            "vendor": "openrouter",
-            "fetched_at": "2026-12-11 14:40 UTC",
-            "source": "network",
-            "models": [{
-                "id": "google/gemini-3.1-flash-lite",
-                "name": "Gemini 3.1 Flash Lite",
-                "vision": true,
-                "tools": true,
-                "context": 1_000_000,
-                "tested": true,
-            }],
-        });
-        assert_eq!(serde_json::to_value(&catalog).unwrap(), expected);
     }
 
     #[tokio::test]

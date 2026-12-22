@@ -7,16 +7,13 @@ The brain of Freefall, the voice and screen agent for your computer.
 
 usage: freefall <command> [options]
 
-  serve           listen for the app
-    --host HOST --port PORT     where (127.0.0.1:8765)
-    --app-provider SPEC         the app's model, unless the settings name one of the same service
-    --only-named-hosted         use a hosted safety checker or speech-to-text only when you named it
+  serve           a brain for a front end of your own, at ws://127.0.0.1:PORT/v1/session
+    --port PORT                 8765 unless you say another
   speech-model    speech-to-text on this computer: status, install MODEL or remove MODEL
   notes           what the model should know in one app only: list, add APP TEXT, remove APP or clear
-    --json                      one JSON object
   models          the public models of --vendor openrouter or vercel
     --vision --tools            only those that take images, only those that call tools
-    --json --refresh            one JSON object; ask again instead of using the copy of the last day
+    --refresh                   ask again instead of using the copy of the last day
   doctor          what works on this computer and what to fix
     --ping                      ask the model for a word
   mcp             tools for other agents, over stdio
@@ -41,9 +38,7 @@ pub enum Command {
 #[derive(Debug, PartialEq)]
 pub struct Serve {
     pub settings: Settings,
-    pub host: String,
     pub port: u16,
-    pub only_named_hosted: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -57,7 +52,6 @@ pub enum SpeechModel {
 #[derive(Debug, PartialEq)]
 pub struct Notes {
     pub settings: Settings,
-    pub json: bool,
     pub change: Change,
 }
 
@@ -76,7 +70,6 @@ pub struct Models {
     pub vendor: String,
     pub vision: bool,
     pub tools: bool,
-    pub json: bool,
     pub refresh: bool,
 }
 
@@ -94,22 +87,14 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     Ok(match command.as_str() {
         "help" | "-h" | "--help" => Command::Help,
         "--version" => Command::Version,
-        // Apps from before this program start the brain as a Python module.
-        "-I" | "-B" => return parse(rest),
-        "-m" => return parse(rest.get(1..).unwrap_or_default()),
         "serve" => {
-            let mut given = Given::read(rest, &["host", "port", "app-provider"], &["only-named-hosted"])?;
+            let mut given = Given::read(rest, &["port"], &[])?;
             Command::Serve(Serve {
-                host: given.option("host").unwrap_or_else(|| "127.0.0.1".into()),
                 port: match given.option("port") {
                     Some(port) => port.parse().map_err(|_| format!("port must be 0-65535, got {port}"))?,
                     None => 8765,
                 },
-                only_named_hosted: given.flag("only-named-hosted"),
-                settings: Settings {
-                    app_provider: given.option("app-provider"),
-                    ..given.settings()
-                },
+                settings: given.settings(),
             })
         }
         "speech-model" => Command::SpeechModel(match &Given::read(rest, &[], &[])?.words()[..] {
@@ -121,7 +106,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             _ => return Err("speech-model takes status, install MODEL or remove MODEL".into()),
         }),
         "notes" => {
-            let mut given = Given::read(rest, &[], &["json"])?;
+            let given = Given::read(rest, &[], &[])?;
             let change = match given.words()[..] {
                 [] | ["list"] => Change::None,
                 ["add", app, text] => Change::Add {
@@ -133,13 +118,12 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
                 _ => return Err("notes takes list, add APP TEXT, remove APP or clear".into()),
             };
             Command::Notes(Notes {
-                json: given.flag("json"),
                 change,
                 settings: given.settings(),
             })
         }
         "models" => {
-            let mut given = Given::read(rest, &["vendor"], &["vision", "tools", "json", "refresh"])?;
+            let mut given = Given::read(rest, &["vendor"], &["vision", "tools", "refresh"])?;
             let vendor = given
                 .option("vendor")
                 .ok_or("models needs --vendor openrouter or --vendor vercel")?;
@@ -147,7 +131,6 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
                 vendor,
                 vision: given.flag("vision"),
                 tools: given.flag("tools"),
-                json: given.flag("json"),
                 refresh: given.flag("refresh"),
                 settings: given.settings(),
             })
@@ -166,8 +149,6 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
 
 #[cfg(test)]
 mod tests {
-    use toml::Value;
-
     use super::*;
 
     fn parsed(line: &str) -> Result<Command, String> {
@@ -176,34 +157,24 @@ mod tests {
     }
 
     #[test]
-    fn the_app_starts_a_brain() {
-        let line = "-I -B -m freefall.cli serve --host 127.0.0.1 --port 8767 --app-provider claude-code:m --stt \
-                    cohere:transcribe-2-nano --stt-language=es --only-named-hosted";
-        let Ok(Command::Serve(serve)) = parsed(line) else {
-            panic!("not a brain")
+    fn a_brain_may_get_settings_of_its_own() {
+        let line = "serve --port 8767 --provider claude-code:m --stt-language=es --runs-dir runs --config my.toml";
+        let options = "provider = 'claude-code:m'\nstt_language = 'es'\nruns_dir = 'runs'\nlog_sessions = true";
+        let settings = Settings {
+            file: Some("my.toml".into()),
+            options: options.parse().unwrap(),
         };
-        assert_eq!(
-            (&serve.host[..], serve.port, serve.only_named_hosted),
-            ("127.0.0.1", 8767, true)
-        );
-        assert_eq!(serve.settings.app_provider.as_deref(), Some("claude-code:m"));
-        let options = "stt = 'cohere:transcribe-2-nano'\nstt_language = 'es'".parse().unwrap();
-        assert_eq!(serve.settings.options, options);
-        let Ok(Command::Serve(serve)) = parsed("serve --runs-dir runs --config my.toml") else {
-            panic!("not a brain")
-        };
-        assert_eq!((&serve.host[..], serve.port), ("127.0.0.1", 8765));
-        assert_eq!(serve.settings.file.as_deref(), Some("my.toml"));
-        assert_eq!(serve.settings.options["log_sessions"], Value::Boolean(true));
+        assert_eq!(parsed(line), Ok(Command::Serve(Serve { settings, port: 8767 })));
+        let settings = Settings::default();
+        assert_eq!(parsed("serve"), Ok(Command::Serve(Serve { settings, port: 8765 })));
     }
 
     #[test]
     fn a_note_may_look_like_an_option() {
-        let args = ["notes", "--json", "add", "--", "Mail", "--sign with Sam"].map(str::to_owned);
+        let args = ["notes", "add", "--", "Mail", "--sign with Sam"].map(str::to_owned);
         let Ok(Command::Notes(notes)) = parse(&args) else {
             panic!("not notes")
         };
-        assert!(notes.json);
         let (app, text) = ("Mail".into(), "--sign with Sam".into());
         assert_eq!(notes.change, Change::Add { app, text });
     }
@@ -214,10 +185,13 @@ mod tests {
             ("run", "there is no command \"run\": see freefall --help"),
             ("serve --pointer x", "there is no option --pointer: see freefall --help"),
             // Nor a short form of one.
-            ("serve --only", "there is no option --only: see freefall --help"),
             (
-                "serve --only-named-hosted=no",
-                "there is no option --only-named-hosted=no: see freefall --help",
+                "models --vendor vercel --vis",
+                "there is no option --vis: see freefall --help",
+            ),
+            (
+                "models --vendor vercel --vision=no",
+                "there is no option --vision=no: see freefall --help",
             ),
             ("serve --port", "--port needs a value"),
             ("serve --port 70000", "port must be 0-65535, got 70000"),

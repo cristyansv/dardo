@@ -24,7 +24,6 @@ use tokio_tungstenite::tungstenite::{Error, Message as Frame};
 use tokio_tungstenite::{WebSocketStream, accept_hdr_async_with_config};
 
 use crate::doors::keep_open;
-use crate::owner::{Owner, Standing};
 use crate::session::{Session, Shared};
 
 /// Of a message: a screenshot is the largest.
@@ -36,16 +35,13 @@ type Socket = WebSocketStream<TcpStream>;
 
 pub struct Apps {
     shared: Shared,
-    /// `None`: somebody started this brain by hand, and any app may use it.
-    owner: Option<Owner>,
     sessions: RefCell<Vec<Rc<Session>>>,
 }
 
 impl Apps {
-    pub fn new(shared: Shared, owner: Option<Owner>) -> Apps {
+    pub fn new(shared: Shared) -> Apps {
         Apps {
             shared,
-            owner,
             sessions: RefCell::default(),
         }
     }
@@ -93,7 +89,7 @@ impl Apps {
             let _ = to_app.send(frame).await;
         };
         let served = match path == SESSION_PATH {
-            true => self.attend(hear, tell, |asked| self.who_is(asked)).await,
+            true => self.attend(hear, tell, false).await,
             false => Err("expected /v1/session"),
         };
         let goodbye = served.err().map(|why| CloseFrame {
@@ -103,31 +99,20 @@ impl Apps {
         let _ = to_app.send(Frame::Close(goodbye)).await;
     }
 
-    /// An app that came from outside.
-    fn who_is(&self, asked: &SessionCreate) -> Result<Standing, &'static str> {
-        let Some(owner) = &self.owner else {
-            return Ok(Standing::Guest);
-        };
-        match owner.recognize(asked) {
-            Some(proof) => Ok(Standing::Owner(Some(proof))),
-            None => Err("this brain serves only the app that started it"),
-        }
-    }
-
-    /// Until the app leaves, which is when there is nothing more to hear. The
-    /// error says why it gets no session.
+    /// Until the app leaves, which is when there is nothing more to hear.
+    /// `ours`: it is of this same program. The error says why it gets no
+    /// session.
     pub async fn attend(
         &self,
         mut hear: impl AsyncFnMut() -> Option<Message>,
         mut tell: impl AsyncFnMut(Message),
-        who: impl FnOnce(&SessionCreate) -> Result<Standing, &'static str>,
+        ours: bool,
     ) -> Result<(), &'static str> {
         const INVALID: &str = "invalid session.create or missing consent";
         let first = timeout(INTRODUCES_WITHIN, hear()).await.ok().flatten();
         let asked = first.and_then(introduction).ok_or(INVALID)?;
-        let standing = who(&asked)?;
         let (out, mut told) = unbounded_channel();
-        let opened = Session::open(asked, standing, &self.shared, out);
+        let opened = Session::open(asked, ours, &self.shared, out);
         let (session, wishes) = opened.map_err(|_| INVALID)?;
         let session = Rc::new(session);
         self.sessions.borrow_mut().push(session.clone());

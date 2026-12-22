@@ -148,7 +148,7 @@ impl Planning {
     fn planned(&self, mode: Mode, how: How) -> Result<Way, Refusal> {
         let place = &self.place;
         let spec = how.model.unwrap_or_else(|| place.config.provider.clone());
-        check_key(&spec, &place.config, place.terms.platform)?;
+        check_key(&spec, &place.config, &place.terms)?;
         if is_scripted(&spec) && !place.terms.takes_scripts(mode) {
             return Err(Refusal::Scripted);
         }

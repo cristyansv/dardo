@@ -10,13 +10,11 @@ use tokio::task::spawn_local;
 use crate::adapters::Adapters;
 use crate::tell;
 
-/// `owner_token`: from the app that started this program, which is then the
-/// only one it serves.
-pub fn start(config: Rc<Config>, owner_token: Option<String>) -> io::Result<Brain> {
+pub fn start(config: Rc<Config>) -> io::Result<Brain> {
     redact::remember(redact::secrets_in(&config));
     let adapters = Rc::new(Adapters::new(config.clone()));
     spawn_local(warm(adapters.speech()));
-    Brain::new(config, adapters, owner_token)
+    Brain::new(config, adapters)
 }
 
 /// The first words the user says do not wait for the model.

@@ -9,7 +9,6 @@ use freefall_kernel::connection::{Connection, Message};
 use freefall_kernel::testing::{Reply, ScriptedModel};
 use freefall_kernel::{Config, Job};
 use freefall_protocol::media::{self, MediaKind};
-use freefall_protocol::owner::{Role, proof, random_hex};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -32,7 +31,7 @@ struct Served {
     _serving: Job<io::Result<Infallible>>,
 }
 
-fn brain(home: &TempDir, model: Rc<ScriptedModel>, token: Option<&str>) -> Brain {
+fn brain(home: &TempDir, model: Rc<ScriptedModel>) -> Brain {
     let config = Rc::new(Config {
         provider: "claude-code:m".into(),
         env: [("HOME".to_owned(), home.path().to_str().unwrap().to_owned())]
@@ -41,19 +40,19 @@ fn brain(home: &TempDir, model: Rc<ScriptedModel>, token: Option<&str>) -> Brain
         ..Config::default()
     });
     let services = Rc::new(FakeServices::with(model));
-    Brain::new(config, services, token.map(str::to_owned)).unwrap()
+    Brain::new(config, services).unwrap()
 }
 
 impl Served {
-    async fn start<const N: usize>(replies: [&str; N], token: Option<&str>) -> Served {
-        Served::with(ScriptedModel::new(replies), token).await
+    async fn start<const N: usize>(replies: [&str; N]) -> Served {
+        Served::with(ScriptedModel::new(replies)).await
     }
 
-    async fn with(model: Rc<ScriptedModel>, token: Option<&str>) -> Served {
+    async fn with(model: Rc<ScriptedModel>) -> Served {
         let door = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = door.local_addr().unwrap().port();
         let home = tempfile::tempdir().unwrap();
-        let brain = brain(&home, model.clone(), token);
+        let brain = brain(&home, model.clone());
         Served {
             port,
             home,
@@ -142,16 +141,13 @@ impl App {
 
 #[tokio::test(flavor = "local")]
 async fn an_app_gets_its_task_done() {
-    let brain = Served::start(["press tab\ndone \"moved on\"\n"], None).await;
+    let brain = Served::start(["press tab\ndone \"moved on\"\n"]).await;
     let mut app = brain.connect("/v1/session").await;
     app.say("session.create", json!({"modes": ["dry-run"], "mode": "dry-run"}))
         .await;
     let created = app.wait("session.created").await;
     assert!(created["session"].as_str().unwrap().starts_with("s_"));
-    assert_eq!(
-        (&created["provider"], created.get("owner_proof")),
-        (&json!("claude-code:m"), None)
-    );
+    assert_eq!(created["provider"], "claude-code:m");
     assert_eq!(app.wait("computer.label.updated").await["label"], "Listening");
     app.show_screen().await;
     app.say("input.text.append", json!({"text": "go to the next field"}))
@@ -164,7 +160,7 @@ async fn an_app_gets_its_task_done() {
 #[tokio::test(flavor = "local")]
 async fn an_app_in_the_same_program_needs_no_socket() {
     let home = tempfile::tempdir().unwrap();
-    let brain = brain(&home, ScriptedModel::new([""; 0]), None);
+    let brain = brain(&home, ScriptedModel::new([""; 0]));
     let (mut app, end) = Connection::pair();
     let served = Job::spawn(async move { brain.attend(end).await });
     let say = |kind: &str, data: Value| Message::Text(json!({"type": kind, "ts": 1.0, "data": data}).to_string());
@@ -186,7 +182,7 @@ async fn an_app_in_the_same_program_needs_no_socket() {
 
 #[tokio::test(flavor = "local")]
 async fn a_message_nobody_understands_ends_nothing() {
-    let brain = Served::start([], None).await;
+    let brain = Served::start([]).await;
     let mut app = brain.app().await;
     for (kind, data) in [
         ("task.finish", json!({"task_id": 5})),
@@ -208,7 +204,7 @@ async fn a_message_nobody_understands_ends_nothing() {
 
 #[tokio::test(flavor = "local")]
 async fn only_an_app_that_introduces_itself_gets_in() {
-    let brain = Served::start([], None).await;
+    let brain = Served::start([]).await;
     let policy = 1008;
     let mut lost = brain.connect("/v1/other").await;
     assert_eq!(lost.goodbye().await, (policy, "expected /v1/session".into()));
@@ -227,33 +223,12 @@ async fn only_an_app_that_introduces_itself_gets_in() {
 }
 
 #[tokio::test(flavor = "local")]
-async fn a_brain_with_an_owner_serves_nobody_else() {
-    let token = random_hex().unwrap();
-    let brain = Served::start([], Some(&token)).await;
-    let nonce = random_hex().unwrap();
-    let introduce = |token: &str| {
-        json!({
-            "modes": ["dry-run"], "mode": "dry-run",
-            "owner_nonce": nonce, "owner_proof": proof(token, Role::App, &nonce),
-        })
-    };
-    let mut stranger = brain.connect("/v1/session").await;
-    stranger.say("session.create", introduce("something else")).await;
-    let goodbye = stranger.goodbye().await;
-    assert_eq!(goodbye, (1008, "this brain serves only the app that started it".into()));
-    let mut app = brain.connect("/v1/session").await;
-    app.say("session.create", introduce(&token)).await;
-    let created = app.wait("session.created").await;
-    assert_eq!(created["owner_proof"], json!(proof(&token, Role::Brain, &nonce)));
-}
-
-#[tokio::test(flavor = "local")]
 async fn what_an_app_was_doing_ends_when_it_leaves() {
     let endless = Reply {
         before_first: Duration::from_secs(600),
         ..Reply::from("done\n")
     };
-    let brain = Served::with(ScriptedModel::new([endless, "done\n".into()]), None).await;
+    let brain = Served::with(ScriptedModel::new([endless, "done\n".into()])).await;
     let mut app = brain.app().await;
     app.show_screen().await;
     app.say("input.text.append", json!({"text": "wait"})).await;
@@ -270,7 +245,7 @@ async fn what_an_app_was_doing_ends_when_it_leaves() {
 
 #[tokio::test(flavor = "local")]
 async fn other_programs_reach_the_session_of_the_app() {
-    let brain = Served::start(["done \"it is open\"\n"], None).await;
+    let brain = Served::start(["done \"it is open\"\n"]).await;
     assert_eq!(brain.ask(json!({"op": "observe"})).await, Ok(None));
     let mut app = brain.app().await;
     let another = brain.home.path().join(".freefall/control-9.sock");
@@ -312,7 +287,7 @@ async fn a_request_needs_the_token_where_anybody_can_connect() {
         services: Rc::new(FakeServices::with(ScriptedModel::new([""; 0]))),
         ids: Rc::default(),
     };
-    let apps = Apps::new(shared, None);
+    let apps = Apps::new(shared);
     for (request, answer) in [
         (json!({"op": "tasks"}), json!({"error": "unauthorized"})),
         (

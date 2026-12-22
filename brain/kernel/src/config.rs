@@ -352,7 +352,7 @@ pub struct Sources {
     pub working_directory: Option<PathBuf>,
     /// Command line flags.
     pub overrides: Table,
-    /// The planner the app chose (`serve --app-provider`).
+    /// The planner the user chose in the app.
     pub app_provider: Option<String>,
 }
 

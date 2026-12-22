@@ -4,25 +4,12 @@ use std::process::Command;
 
 use freefall_data::{Notes as Store, NotesError, same_app};
 use freefall_kernel::config::Env;
-use serde_json::{Value, json};
 
 use crate::args::{Change, Notes};
 use crate::{Failure, tell};
 
 pub fn run(args: Notes, env: Env) -> Result<(), Failure> {
-    let config = args.settings.load(env);
-    if args.json {
-        let answer = match config {
-            Ok(config) => answer(&Store::in_folder(&config.data_dir), args.change, config.app_notes),
-            Err(why) => unknown(&why.to_string()),
-        };
-        tell(&answer);
-        return match answer["ok"] == true {
-            true => Ok(()),
-            false => Err(Failure::Told),
-        };
-    }
-    let config = config?;
+    let config = args.settings.load(env)?;
     let notes = Store::in_folder(&config.data_dir);
     for line in lines(&notes, args.change, config.app_notes, running_apps)? {
         tell(line);
@@ -48,7 +35,7 @@ fn lines(notes: &Store, change: Change, sent: bool, running: fn() -> String) -> 
         }
         Change::Remove { app } => match notes.remove(&app).map_err(refused)? {
             Some(app) => vec![format!("removed the notes for {app}")],
-            None => return Err(Failure::Other(none_for(&app))),
+            None => return Err(Failure::Other(format!("no notes for {}", app.trim()))),
         },
         Change::Clear => {
             notes.clear().map_err(refused)?;
@@ -77,41 +64,6 @@ fn list(notes: &Store, sent: bool) -> Result<Vec<String>, NotesError> {
         lines.push("note: app_notes is off in the config, so these are not sent to the model".into());
     }
     Ok(lines)
-}
-
-/// For the app (`AppNotes.swift`): what became of the change, the name the
-/// notes are kept under, and all that is kept now, also after a refusal.
-fn answer(notes: &Store, change: Change, sent: bool) -> Value {
-    let words = |why: NotesError| why.to_string();
-    let done = match change {
-        Change::None => Ok(None),
-        Change::Add { app, text } => notes.add(&app, &text).map(|kept| Some(kept.app)).map_err(words),
-        Change::Remove { app } => match notes.remove(&app) {
-            Ok(None) => Err(none_for(&app)),
-            done => done.map_err(words),
-        },
-        Change::Clear => notes.clear().map(|()| None).map_err(words),
-    };
-    let kept = notes.all().map_err(words);
-    let error = done.as_ref().err().or(kept.as_ref().err()).cloned();
-    json!({
-        "ok": error.is_none(),
-        "error": error,
-        "app": done.ok().flatten(),
-        "apps": kept.unwrap_or_default(),
-        "enabled": sent,
-    })
-}
-
-/// Where the notes are is in the settings, and those cannot be read.
-fn unknown(why: &str) -> Value {
-    let error =
-        format!("The brain's config file has an error, so notes cannot be read or changed until it is fixed: {why}");
-    json!({"ok": false, "error": error, "app": null, "apps": {}, "enabled": true})
-}
-
-fn none_for(app: &str) -> String {
-    format!("no notes for {}", app.trim())
 }
 
 /// The name this Mac shows for a running app that `app` names by its bundle:
@@ -202,53 +154,17 @@ mod tests {
     }
 
     #[test]
-    fn the_app_reads_one_object() {
-        let (_home, store) = store();
-        let told = |words: &[&str]| answer(&store, change(words), true);
-        let kept = json!({"courrier": [SIGN]});
-        let added = json!({"ok": true, "error": null, "app": "courrier", "apps": kept, "enabled": true});
-        assert_eq!(told(&["add", "courrier", SIGN]), added);
-        let long = "x".repeat(201);
-        assert_eq!(
-            told(&["add", "Courrier.app", &long]),
-            json!({
-                "ok": false, "error": "a note is at most 200 characters", "app": null, "apps": kept, "enabled": true,
-            })
-        );
-        assert_eq!(told(&["list"])["apps"], kept);
-        let removed = told(&["remove", "Courrier"]);
-        assert_eq!((&removed["app"], &removed["apps"]), (&json!("courrier"), &json!({})));
-        let missing = told(&["remove", " Courrier "]);
-        assert_eq!(
-            (&missing["ok"], &missing["error"]),
-            (&json!(false), &json!("no notes for Courrier"))
-        );
-        // A name and a note may look like options.
-        let odd = told(&["add", "--", "-Mail", "--config=/tmp/elsewhere"]);
-        assert_eq!(odd["apps"], json!({"-Mail": ["--config=/tmp/elsewhere"]}));
-        assert_eq!(told(&["clear"])["apps"], json!({}));
-        assert_eq!(answer(&store, Change::None, false)["enabled"], false);
-    }
-
-    #[test]
-    fn the_app_is_told_why_there_are_none() {
+    fn a_broken_file_is_not_written_over() {
         let (home, store) = store();
         std::fs::write(home.path().join("app-notes.json"), "{").unwrap();
         for words in [&["list"][..], &["add", "Mail", SIGN]] {
-            let told = answer(&store, change(words), true);
-            assert_eq!((&told["ok"], &told["apps"]), (&json!(false), &json!({})));
-            assert!(told["error"].as_str().unwrap().starts_with("cannot read "), "{told}");
+            let told = lines(&store, change(words), true, String::new);
+            assert!(
+                matches!(&told, Err(Failure::Usage(why)) if why.starts_with("cannot read ")),
+                "{told:?}"
+            );
         }
-        let told = unknown("cannot read config x: no");
-        assert_eq!(
-            told,
-            json!({
-                "ok": false,
-                "error": "The brain's config file has an error, so notes cannot be read or changed until it is fixed: \
-                          cannot read config x: no",
-                "app": null, "apps": {}, "enabled": true,
-            })
-        );
+        assert_eq!(std::fs::read(store.path()).unwrap(), b"{");
     }
 
     /// Part of what `lsappinfo list` writes on a French Mac.

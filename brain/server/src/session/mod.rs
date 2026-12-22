@@ -33,7 +33,6 @@ use freefall_kernel::{Config, SessionClock};
 use freefall_planner::Ids;
 use freefall_protocol::brain::{ClientEvent, ClientState, Incoming, InputTextAppend, LiveStart, SessionCreate, TaskId};
 use freefall_protocol::media::{self, MediaKind};
-use freefall_protocol::owner::random_hex;
 use freefall_protocol::{Mode, NackScope, Origin, SessionCreated, ev};
 use freefall_speech::{clean_transcript, early_enabled, is_stop};
 use futures_util::future::join;
@@ -47,7 +46,7 @@ use self::talk::Talk;
 use self::terms::Terms;
 use self::wire::Wire;
 use self::workplace::Workplace;
-use crate::owner::Standing;
+use crate::secret::random_hex;
 use crate::services::Services;
 
 /// What the sessions of a brain share.
@@ -88,16 +87,12 @@ impl Session {
     /// wishes for.
     pub fn open(
         asked: SessionCreate,
-        standing: Standing,
+        ours: bool,
         shared: &Shared,
         out: UnboundedSender<Message>,
     ) -> Result<(Session, UnboundedReceiver<Wish>), String> {
         let config = shared.config.clone();
-        let (owner, owner_proof) = match standing {
-            Standing::Guest => (false, None),
-            Standing::Owner(proof) => (true, proof),
-        };
-        let terms = Terms::agree(asked, owner, &config)?;
+        let terms = Terms::agree(asked, ours, &config)?;
         let clock = SessionClock::start();
         let wire = Rc::new(Wire::new(format!("s_{}", random_hex()?), clock, out));
         let created = SessionCreated {
@@ -107,7 +102,6 @@ impl Session {
             decider: Some(config.decider.clone()),
             stt: Some(config.stt.clone()),
             voice_local: Some(voice_stays_local(&config)),
-            owner_proof,
         };
         wire.tell(ev::SESSION_CREATED, &created);
         wire.tell_label();

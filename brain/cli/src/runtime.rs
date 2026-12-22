@@ -1,13 +1,11 @@
 //! What the commands that wait for something run on: one thread, until their
 //! work is over or somebody ends the program.
 
-use std::io::{self, Read};
-use std::thread;
+use std::io;
 
 use freefall_kernel::job::unless;
 use tokio::runtime::{Builder, LocalOptions};
 use tokio::signal;
-use tokio::sync::oneshot;
 
 /// `None`: somebody ended it. What the work left in files or other programs
 /// is gone by then.
@@ -28,17 +26,4 @@ async fn told_to_stop() {
         return;
     }
     let _ = signal::ctrl_c().await;
-}
-
-/// Until whoever holds the other end of standard input lets go of it or ends,
-/// however it ends.
-pub async fn input_closed() {
-    let (tell, told) = oneshot::channel::<()>();
-    // It cannot be told to stop reading, so it is not the runtime's thread.
-    thread::spawn(move || {
-        let mut input = io::stdin().lock();
-        while input.read(&mut [0; 4096]).is_ok_and(|n| n > 0) {}
-        drop(tell);
-    });
-    let _ = told.await;
 }

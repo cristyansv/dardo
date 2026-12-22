@@ -100,13 +100,13 @@ impl Stub {
         }
     }
 
-    async fn call(&self, spec: &str, owner: bool) -> Result<Realtime, String> {
+    async fn call(&self, spec: &str, ours: bool) -> Result<Realtime, String> {
         let parts = Parts {
             finder: self.world.finder(),
             clock: SessionClock::start(),
             platform: Platform::Macos,
             speak: true,
-            owner,
+            ours,
         };
         make(spec, &self.config, &Http::new(), parts).await
     }
@@ -116,7 +116,7 @@ impl Stub {
     async fn call_while(
         self,
         spec: &str,
-        owner: bool,
+        ours: bool,
         refuses: fn(&str) -> Option<&'static str>,
     ) -> (Result<Realtime, String>, Vec<String>) {
         let this = Rc::new(self);
@@ -138,7 +138,7 @@ impl Stub {
                 }
             }
         });
-        let live = this.call(spec, owner).await;
+        let live = this.call(spec, ours).await;
         (live, models.take())
     }
 }

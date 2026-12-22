@@ -80,7 +80,7 @@ impl LiveMode {
                 clock: place.clock,
                 platform: place.terms.platform,
                 speak,
-                owner: place.terms.owner,
+                ours: place.terms.ours,
             };
             match place.services.live(&spec, parts).await {
                 Ok(call) => this.started(&spec, call),
@@ -97,9 +97,9 @@ impl LiveMode {
     fn check(&self, picked: Option<&str>) -> Result<(), String> {
         let config = &self.place.config;
         let spec = picked.unwrap_or(&config.live_provider);
-        // The app that started this brain knows what the user picked. Any
-        // other one gets what the settings allow.
-        if !self.place.terms.owner {
+        // The app of this program knows what the user picked. Any other one
+        // gets what the settings allow.
+        if !self.place.terms.ours {
             egress::check(egress::Job::Live, spec, config)?;
         }
         if egress::voice_stays_local(config) && !egress::gets_words(spec) {
@@ -480,7 +480,7 @@ mod tests {
         let mut settings = config();
         settings.live_provider = "gemini-live:gemini-live-1".into();
         settings.stt = "openai:whisper-1".into();
-        let world = World::for_guest(json!({}), settings);
+        let world = World::from_outside(json!({}), settings);
         let live = world.session.live.clone();
         for picked in [Some("openai-realtime:x".into()), None] {
             live.start(picked, false);

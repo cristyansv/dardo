@@ -104,11 +104,11 @@ pub fn keep_local(config: &mut Config) -> Vec<String> {
         return vec![];
     }
     let why = format!("your model {} runs on this computer", config.provider);
-    keep_unnamed_local(config, &why, "Settings > Voice, or --stt parakeet:v3")
+    keep_unnamed_local(config, &why)
 }
 
 /// The same for a reason of the caller's; `why` starts each note.
-pub fn keep_unnamed_local(config: &mut Config, why: &str, how_to_pick_speech: &str) -> Vec<String> {
+pub fn keep_unnamed_local(config: &mut Config, why: &str) -> Vec<String> {
     let mut notes = vec![];
     if !config.named.contains("decider") && !is_local(Job::Decider, &config.decider, config) {
         notes.push(format!(
@@ -120,8 +120,8 @@ pub fn keep_unnamed_local(config: &mut Config, why: &str, how_to_pick_speech: &s
     }
     if !config.named.contains("stt") && !speech_is_local(&config.stt, config) {
         notes.push(format!(
-            "{why}, so push to talk does not send your voice to {}: pick a speech model on this computer \
-             ({how_to_pick_speech}), or set stt to choose a hosted one",
+            "{why}, so push to talk does not send your voice to {} (pick a speech model on this computer, or set \
+             stt to choose a hosted one)",
             config.stt
         ));
         config.stt = "off".into();
