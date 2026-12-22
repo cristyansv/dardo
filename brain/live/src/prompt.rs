@@ -98,14 +98,17 @@ wait 3000
 circle X Y 30
 arrow X1 Y1 X2 Y2
 label X Y "text"
-clear{more}
+clear
+learn "word"
+unlearn "word"{more}
 
 - X Y are pixels of the attached screenshot: point at the middle of what you see there. For something that is not in it, such as what an earlier command brings, write @"its words" in place of X Y: the words that are on it ("Search field", "second result"). Freefall waits until it is there and locates it. The screen may be in another language than the user speaks: write the words in the language of the screen, and also in the user's when you have not seen it yet, as in @"Search|Buscar".{open}
 - To fill a field: click it, then type, then press enter if it should submit.
 - In most apps press control+tab goes to the next tab, and press control+shift+tab to the one before.
 - wait 3000 gives the user three seconds to look at what is there. To show them three tabs for three seconds each: wait 3000, press control+tab, wait 3000, press control+tab, wait 3000. Never write it for what a command brings: Freefall waits for that by itself.
 - scroll X Y down shows what comes next in the page or the list at X Y, and scroll X Y up what came before. A number is how many times as much as can be seen of it now (scroll X Y down 0.5, scroll X Y down 3), and two are pixels to the right and down (scroll X Y 0 300). scroll X Y bottom and scroll X Y top go to its end and its beginning.{parts}
-- circle, arrow and label show where on the screen something is and never act; clear takes them away, and with them the cards and bubbles of Freefall itself. Never click on those: when the user wants them gone, write clear.{more_about}
+- circle, arrow and label show where on the screen something is and never act; clear takes them away, and with them the cards and bubbles of Freefall itself. Never click on those: when the user wants them gone, write clear.
+- learn is for a word or a name that the user wants you to know from now on ("apréndete Supabase", "add Siobhan to my words"), and unlearn for one that they want out of their words. Write it as it is written: the screen may show it, and what they said may be spelled wrong. Then tell them how you wrote it.{more_about}
 
 Write the whole way at once. Each new look at the screen costs the user more than a second, so when you know how the computer gets there, write every command up to the end in one reply, naming what is not on the screen yet by its words.{example}
 Stop after a command only when what to do next depends on what the screen will show, as with search results or a list you have not seen. To delete one of several, select it and stop there: delete only what a screenshot shows selected, once it is the right one.
@@ -148,7 +151,7 @@ mod tests {
         ] {
             assert!(live.contains(of_live) && !request.contains(of_live), "{of_live}");
         }
-        assert!(request.contains("[the user asks]") && request.contains("\nclear\n\n- X Y are"));
+        assert!(request.contains("[the user asks]") && request.contains("\nunlearn \"word\"\n\n- X Y are"));
         assert!(!live.contains('{') && !request.contains('{'));
     }
 

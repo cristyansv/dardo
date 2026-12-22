@@ -305,6 +305,9 @@ impl App {
 
     /// Makes what there is what the user wants.
     async fn settle(&mut self) {
+        if let Some(words) = self.mind.learned() {
+            self.change(|settings| settings.words = words);
+        }
         self.mind.choose(&self.view.settings);
         let plan = self.plan();
         let fits = |open: &Open| plan.as_ref().is_some_and(|plan| open.plan.serves(plan));

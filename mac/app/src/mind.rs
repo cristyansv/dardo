@@ -24,6 +24,8 @@ pub struct Mind {
     choice: Choice,
     /// Every brain has them, and they change while it runs.
     words: Words,
+    /// What they were in the settings.
+    chosen: Vec<String>,
     /// The names of the keys that are saved and nobody has read.
     unread: BTreeSet<String>,
     /// Why the others could not be read.
@@ -51,6 +53,7 @@ impl Mind {
             env,
             choice: Choice::default(),
             words: Words::default(),
+            chosen: vec![],
             unread: saved,
             refused: BTreeMap::new(),
             reading: None,
@@ -58,7 +61,14 @@ impl Mind {
         }
     }
 
+    /// The user's words, when they told the brain of one since the last choice.
+    pub fn learned(&self) -> Option<Vec<String>> {
+        let words = self.words.list();
+        (words != self.chosen).then_some(words)
+    }
+
     pub fn choose(&mut self, settings: &Settings) {
+        self.chosen.clone_from(&settings.words);
         self.words.set(settings.words.clone());
         let choice = &mut self.choice;
         let is_same =
@@ -223,6 +233,9 @@ mod tests {
         world.choose(Some(CLAUDE));
         assert!(is_waiting(world.mind.next()).await, "the same one goes on");
         assert_eq!(config.words.list(), ["STAGE", "Supabase"]);
+        assert_eq!(world.mind.learned(), None);
+        config.words.learn("STAGE", false).unwrap();
+        assert_eq!(world.mind.learned().unwrap(), ["Supabase"]);
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
