@@ -9,6 +9,7 @@ use super::{Runner, STOPPED};
 use crate::brake::Ticket;
 use crate::echo;
 use crate::order::{Action, Done, Refusal};
+use crate::pace::Pace;
 use crate::plan::{Event, Input, Route, To, plan};
 
 const NOT_IN_FRONT: &str = "target_not_front: the shared app is not in front; keys would reach another app";
@@ -73,6 +74,7 @@ impl Runner {
     ) -> Result<(), Refusal> {
         let goes_on = match event.input {
             Input::Rest(time) => ticket.rest(time),
+            Input::Taken => self.is_taken(ticket),
             _ => ticket.holds(),
         };
         if !goes_on {
@@ -84,7 +86,19 @@ impl Runner {
         let to = self.held.way(&event.input, route);
         self.poster.post(event, to)?;
         self.held.note(&event.input, to);
+        self.pace.take_if(|_| self.held.pressed().is_none());
         Ok(())
+    }
+
+    /// The app that the button went down in has seen where the pointer is. Whether to go on.
+    fn is_taken(&mut self, ticket: &Ticket) -> bool {
+        let Some((at, to)) = self.held.pressed() else {
+            return ticket.holds();
+        };
+        let desk = &*self.desk;
+        let clicked = || desk.clicked(at).map(|window| window.pid);
+        let pace = self.pace.get_or_insert_with(|| Pace::of(to, clicked));
+        pace.wait(desk, ticket)
     }
 
     pub(super) fn is_front(&self, app: Process) -> bool {

@@ -66,6 +66,8 @@ pub enum Input {
     Text(String),
     /// Nothing, for that long.
     Rest(Duration),
+    /// Nothing, until the app that is dragged in has taken what came so far.
+    Taken,
 }
 
 impl Input {
@@ -102,15 +104,23 @@ const STEPS: u32 = 8;
 /// The most a text event carries, in UTF-16 units.
 const CHUNK: usize = 20;
 
+/// With the button down. One single step would be no drag for many apps.
+fn way(button: Button, from: Point, to: Point) -> impl Iterator<Item = Input> {
+    (1..=STEPS).flat_map(move |step| {
+        let at = from.toward(to, f64::from(step) / f64::from(STEPS));
+        [Input::Drag(button, at), Input::Rest(STEP), Input::Taken]
+    })
+}
+
 /// `pointer`: where it is now.
 pub fn plan(action: &Action, held: &Held, pointer: Point) -> Vec<Event> {
     let flags = held.flags();
     let event = |input| Event { input, flags };
     match action {
-        Action::Move(to) => vec![event(match held.button {
-            Some((button, ..)) => Input::Drag(button, *to),
-            None => Input::Move(*to),
-        })],
+        Action::Move(to) => match held.button {
+            Some((button, ..)) => way(button, pointer, *to).map(event).collect(),
+            None => vec![event(Input::Move(*to))],
+        },
         Action::Click { at, button, count } => {
             let (at, button) = (*at, *button);
             let presses =
@@ -120,10 +130,6 @@ pub fn plan(action: &Action, held: &Held, pointer: Point) -> Vec<Event> {
         Action::Drag { from, to } => {
             let button = Button::Left;
             let (from, to) = (*from, *to);
-            let steps = (1..=STEPS).flat_map(|step| {
-                let at = from.toward(to, f64::from(step) / f64::from(STEPS));
-                [Input::Drag(button, at), Input::Rest(STEP)]
-            });
             let grab = [
                 Input::Move(from),
                 Input::Down {
@@ -132,13 +138,18 @@ pub fn plan(action: &Action, held: &Held, pointer: Point) -> Vec<Event> {
                     count: 1,
                 },
                 Input::Rest(GRAB),
+                Input::Taken,
             ];
             let up = Input::Up {
                 button,
                 at: to,
                 count: 1,
             };
-            grab.into_iter().chain(steps).chain([up]).map(event).collect()
+            grab.into_iter()
+                .chain(way(button, from, to))
+                .chain([up])
+                .map(event)
+                .collect()
         }
         Action::Scroll { at, by, .. } => {
             let at = *at;
@@ -315,13 +326,17 @@ mod tests {
     fn a_drag_goes_in_steps_and_ends_where_it_was_told() {
         let drag = Action::Drag { from: HERE, to: THERE };
         let inputs = inputs(&plan(&drag, &Held::default(), HERE));
-        assert_eq!(inputs[..3], [Input::Move(HERE), down(HERE), Input::Rest(GRAB)]);
-        assert_eq!(inputs[3], Input::Drag(Button::Left, Point::new(2.0, 3.0)));
-        assert_eq!(
-            inputs[inputs.len() - 3..],
-            [Input::Drag(Button::Left, THERE), Input::Rest(STEP), up(THERE)]
-        );
-        assert_eq!(inputs.len(), 3 + 2 * 8 + 1);
+        let grab = [Input::Move(HERE), down(HERE), Input::Rest(GRAB), Input::Taken];
+        assert_eq!(inputs[..4], grab);
+        assert_eq!(inputs[4], Input::Drag(Button::Left, Point::new(2.0, 3.0)));
+        let end = [
+            Input::Drag(Button::Left, THERE),
+            Input::Rest(STEP),
+            Input::Taken,
+            up(THERE),
+        ];
+        assert_eq!(inputs[inputs.len() - 4..], end, "it has seen the end before it goes up");
+        assert_eq!(inputs.len(), 4 + 3 * 8 + 1);
     }
 
     #[test]
@@ -382,8 +397,13 @@ mod tests {
         let held = after(&[Action::Move(HERE), Action::HoldMouse(Button::Left)]);
         assert_eq!(held.names(), ["mouse_left"]);
         assert!(plan(&Action::HoldMouse(Button::Left), &held, HERE).is_empty());
-        let drag = plan(&Action::Move(THERE), &held, HERE);
-        assert_eq!(inputs(&drag), [Input::Drag(Button::Left, THERE)]);
+        let drag = inputs(&plan(&Action::Move(THERE), &held, HERE));
+        let steps: Vec<_> = way(Button::Left, HERE, THERE).collect();
+        assert_eq!(drag, steps, "and not in one jump");
+        assert_eq!(
+            drag[..2],
+            [Input::Drag(Button::Left, Point::new(2.0, 3.0)), Input::Rest(STEP)]
+        );
         assert_eq!(inputs(&plan(&Action::ReleaseMouse, &held, THERE)), [up(THERE)]);
         assert!(plan(&Action::ReleaseMouse, &Held::default(), HERE).is_empty());
     }

@@ -23,6 +23,10 @@ harness = false
 name = "shortcuts"
 harness = false
 
+[[test]]
+name = "tabs"
+harness = false
+
 [features]
 ## Hands that touch nothing, for the tests of other crates.
 testing = []
@@ -43,6 +47,7 @@ objc2-core-graphics.workspace = true
 objc2-foundation.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
+dispatch2.workspace = true
 freefall-lines = { workspace = true, features = ["testing"] }
 freefall-system = { workspace = true, features = ["testing"] }
 tempfile.workspace = true

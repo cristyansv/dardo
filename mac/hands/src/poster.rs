@@ -101,7 +101,7 @@ impl Quartz {
                 vec![self.key(stroke.code, false)?]
             }
             Input::Text(text) => vec![self.text(text, true)?, self.text(text, false)?],
-            Input::Rest(_) => vec![],
+            Input::Rest(_) | Input::Taken => vec![],
         };
         for event in &made {
             set(event, CGEventField::EventSourceUserData, EVENT_TAG);

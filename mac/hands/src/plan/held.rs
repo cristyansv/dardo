@@ -30,6 +30,11 @@ impl Held {
         self.pointer
     }
 
+    /// Where the button went down, and for whom.
+    pub fn pressed(&self) -> Option<(Point, To)> {
+        self.button.map(|(_, at, to)| (at, to))
+    }
+
     /// As the brain is told of it.
     pub fn names(&self) -> Vec<String> {
         let button = self.button.map(|(button, ..)| match button {
