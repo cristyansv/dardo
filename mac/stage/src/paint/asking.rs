@@ -2,12 +2,13 @@
 
 use std::time::Instant;
 
-use freefall_system::Rect;
+use freefall_system::{Point, Rect};
 use objc2::rc::Retained;
 use objc2_foundation::{NSNumber, NSString};
 use objc2_quartz_core::{CABasicAnimation, CAGradientLayer, CALayer, CAMediaTiming, CAShapeLayer};
 
 use super::canvas::{Canvas, cut, shade};
+use super::lines::Lines;
 use super::outline::Outline;
 use super::place::rect;
 use super::words::{Style, Words};
@@ -15,6 +16,7 @@ use crate::geometry::{Size, moved};
 use crate::layout::{LINE, Row};
 use crate::mood::Mood;
 use crate::question::Question;
+use crate::signs::signs;
 use crate::theme::{Glow, WHITE};
 
 /// What the user can press by the companion.
@@ -33,8 +35,6 @@ const LIGHT: f64 = 1.75;
 const INSET: f64 = 0.75;
 /// More lines than that end in dots.
 const MOST_LINES: usize = 3;
-/// From one line to the next.
-const PITCH: f64 = 22.0;
 
 /// Its places are from its own top left corner.
 pub(crate) struct Asking {
@@ -56,19 +56,13 @@ pub(crate) struct Asking {
 impl Asking {
     pub fn new(canvas: Canvas, question: &Question, is_right: bool) -> Asking {
         let look = canvas.look;
-        let words = |text: &str| Words::new(text, Style::Large, look.ink());
-        let label = |text: &str, ink| Words::new(text, Style::Label, ink);
-        let (no, yes) = (label("No", look.ink()), label("Yes", look.surface()));
-        let mut lines = words(&asked(&question.about)).lines(WIDEST);
-        // The last one has the rest, and shows as much of it as it can.
-        let rest = lines.split_off(lines.len().min(MOST_LINES) - 1).concat();
-        lines.push(rest);
-        let lines: Vec<Words> = lines.iter().map(|line| words(line.trim_end())).collect();
-        let wide = lines.iter().map(|line| line.line(WIDEST).w).fold(0.0, f64::max);
-        let text = Size::new(wide, lines.len() as f64 * PITCH);
+        let no = Words::new("No", Style::Strong, look.ink());
+        let yes = Words::new("Yes", Style::Strong, look.surface());
+        let about = asked(&question.about);
+        let about = Lines::new(&about, Style::Large, look.ink(), WIDEST, MOST_LINES);
         let button = |words: &Words| Size::new((words.line(WIDEST).w + 30.0).max(52.0), HIGH);
-        let mut row = Row::new(18.0, text.h + LINE - PITCH);
-        let text = row.put(text);
+        let mut row = Row::new(18.0, about.size.h + LINE - about.pitch);
+        let text = row.put(about.size);
         row.skip(18.0);
         let on_no = row.put(button(&no));
         row.skip(6.0);
@@ -85,11 +79,7 @@ impl Asking {
         let shines = canvas.group();
         shade(&shines, Glow::new(colours[2], 6.0, 0.0));
         shines.addSublayer(&ring);
-        for (n, line) in lines.iter().enumerate() {
-            let size = line.line(WIDEST);
-            let y = text.y + n as f64 * PITCH + (PITCH - size.h) / 2.0;
-            inside.addSublayer(&canvas.line(line, size.at(text.x, y)));
-        }
+        inside.addSublayer(&about.paint(canvas, Point::new(text.x, text.y)));
         let face = |area: Rect| Outline::new().rounded(area, HIGH / 2.0);
         inside.addSublayer(&canvas.fill(face(on_no).path(), look.ink().faded(0.12)));
         inside.addSublayer(&canvas.fill(face(on_yes).path(), look.ink()));
@@ -153,6 +143,5 @@ impl Asking {
 
 /// "Press Send" is what it would do.
 fn asked(about: &str) -> String {
-    let about = about.trim_end_matches(['.', '?']);
-    format!("{about}?")
+    format!("{}?", signs(about.trim_end_matches(['.', '?'])))
 }

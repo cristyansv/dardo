@@ -1,5 +1,5 @@
-//! The name, the colours and the sizes of text, wherever Freefall shows: over
-//! the screen, in its windows and in the menu bar.
+//! The name, the colours and the letters, wherever Freefall shows: over the
+//! screen, in its windows and in the menu bar.
 
 /// How it calls itself to the user.
 pub const NAME: &str = "Dardo";
@@ -27,10 +27,43 @@ pub const PALE_INK: Pair = [0x555A68, 0xA9AEBD];
 /// What words are on.
 pub const SURFACE: Pair = [0xFFFFFF, 0x14151D];
 
-/// All the sizes of text there are.
-pub const LARGE: f64 = 17.0;
-pub const BODY: f64 = 13.0;
-pub const SMALL: f64 = 11.0;
+/// How letters of one size are set.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Letters {
+    pub points: f64,
+    /// From one line to the next.
+    pub pitch: f64,
+    /// 100 is as wide as the system sets them.
+    pub width: f64,
+    /// Added between two of them, in points.
+    pub tracking: f64,
+    /// The size that their details are drawn for.
+    pub cut: f64,
+}
+
+/// All the sizes there are. The larger letters are, the wider they are and the
+/// closer together.
+pub const LARGE: Letters = Letters {
+    points: 17.0,
+    pitch: 22.0,
+    width: 115.0,
+    tracking: -0.34,
+    cut: 22.0,
+};
+pub const BODY: Letters = Letters {
+    points: 14.0,
+    pitch: 20.0,
+    width: 110.0,
+    tracking: -0.14,
+    cut: 19.0,
+};
+pub const SMALL: Letters = Letters {
+    points: 12.0,
+    pitch: 16.0,
+    width: 108.0,
+    tracking: -0.06,
+    cut: 17.0,
+};
 
 #[cfg(test)]
 mod tests {

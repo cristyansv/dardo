@@ -12,6 +12,7 @@ mod figure;
 mod glass;
 #[cfg(any(test, feature = "testing"))]
 mod icon;
+mod lines;
 mod looping;
 mod outline;
 mod page;
@@ -27,7 +28,7 @@ mod swap;
 mod words;
 
 pub(crate) use asking::Button;
-pub(crate) use canvas::{Canvas, at_once, colour};
+pub(crate) use canvas::{Canvas, at_once, colour, cut, locate};
 pub(crate) use companion::Companion;
 pub(crate) use drawings::Drawings;
 pub(crate) use glass::{Glass, Pane};
@@ -42,4 +43,4 @@ pub(crate) use parts::sign;
 pub(crate) use picture::picture;
 pub(crate) use place::{laid, rect};
 pub(crate) use rings::Rings;
-pub(crate) use words::{Style, Words};
+pub(crate) use words::{Style, Words, warm};

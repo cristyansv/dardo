@@ -31,10 +31,14 @@ impl Colour {
         }
     }
 
+    /// From 0 to 1.
+    pub fn brightness(self) -> f64 {
+        0.2126 * self.r + 0.7152 * self.g + 0.0722 * self.b
+    }
+
     /// What can be read on it: white, but for the brightest colours.
     pub fn ink(self) -> Colour {
-        let brightness = 0.2126 * self.r + 0.7152 * self.g + 0.0722 * self.b;
-        Colour::hex(if brightness > 0.7 { INK[0] } else { 0xFFFFFF })
+        Colour::hex(if self.brightness() > 0.7 { INK[0] } else { 0xFFFFFF })
     }
 
     /// A name of the draw lines, or `#RRGGBB[AA]`.

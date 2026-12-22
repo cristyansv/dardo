@@ -5,18 +5,20 @@ use std::time::{Duration, Instant};
 use freefall_system::{Point, Rect};
 use objc2::rc::Retained;
 use objc2_core_foundation::CGPoint;
-use objc2_foundation::NSNumber;
 use objc2_quartz_core::{CAGradientLayer, CALayer};
 
-use super::canvas::{Canvas, cut, shade};
+use super::canvas::{Canvas, cut, locate, shade};
 use super::looping::Loop;
 use super::place::rect;
 use super::words::{Style, Words};
+use crate::breaking::{balanced, going_on};
 use crate::bubble::{Bubble, Voice};
+use crate::colour::Colour;
 use crate::fitting::fitted;
 use crate::flow::{Flow, reached};
 use crate::geometry::Size;
 use crate::layout::LINE;
+use crate::signs::signs;
 use crate::theme::{Glow, WHITE};
 
 /// No line is longer than that.
@@ -33,32 +35,28 @@ const CARET: Size = Size::new(2.5, 19.0);
 /// Under the newest letter.
 const SHINE: Size = Size::new(150.0, 84.0);
 
+/// So many lines show of what runs by, and of what is said, to read it.
+const PASSES: usize = 3;
+const STAYS: usize = 7;
+/// What is said at once in more lines than that is set smaller.
+const SHORT: usize = 2;
+
 /// How lines lie on the glass.
 #[derive(Debug, Clone, Copy)]
-struct Face {
-    style: Style,
-    /// From one line to the next.
+struct Rows {
+    /// From one to the next.
     pitch: f64,
     /// More of them do not show at once.
     most: usize,
 }
 
-const LARGE: Face = Face {
-    style: Style::Large,
-    pitch: 22.0,
-    most: 3,
-};
-/// For what is said at length.
-const SMALL: Face = Face {
-    style: Style::Body,
-    pitch: 17.0,
-    most: 8,
-};
-
 pub(crate) struct Speech {
     /// It ends where the glass does.
     pub layer: Retained<CALayer>,
-    face: Face,
+    style: Style,
+    /// All of it, as it breaks.
+    text: Vec<String>,
+    rows: Rows,
     /// Holds the lines, and goes up when there are more than show.
     page: Retained<CALayer>,
     /// The ones that go fade at the top.
@@ -82,17 +80,21 @@ struct Line {
 }
 
 impl Speech {
-    pub fn new(canvas: Canvas, bubble: &Bubble) -> Speech {
-        let (face, text) = set(bubble);
+    /// `before`: what this one goes on from.
+    pub fn new(canvas: Canvas, bubble: &Bubble, before: Option<&Speech>) -> Speech {
         let ink = canvas.look.ink();
-        let words = |text: &str| Words::new(text, face.style, ink);
-        let all = words(&text).lines(WIDEST);
+        let shown = printed(bubble.voice, &bubble.text);
+        let (style, text) = set(bubble.voice, &shown, before, ink);
+        let rows = Rows {
+            pitch: style.letters().pitch,
+            most: if bubble.voice == Voice::Said { STAYS } else { PASSES },
+        };
+        let words = |text: &str| Words::new(text, style, ink);
         // What is heard or written flows: its last lines are the news.
-        let first = all.len().saturating_sub(RUN);
-        let (gone, all) = all.split_at(first);
-        let known = bubble
-            .known
-            .saturating_sub(gone.iter().map(|line| line.chars().count()).sum());
+        let (gone, all) = text.split_at(text.len().saturating_sub(RUN));
+        let known: String = bubble.text.chars().take(bubble.known).collect();
+        let known = printed(bubble.voice, &known).chars().count();
+        let known = known.saturating_sub(gone.iter().map(|line| line.chars().count()).sum());
         let (on, letters) = reached(all.iter().map(String::as_str), known);
         let widths: Vec<f64> = all.iter().map(|line| words(line.trim_end()).line(WIDEST).w).collect();
         let before: String = all.get(on).map_or("", String::as_str).chars().take(letters).collect();
@@ -105,13 +107,10 @@ impl Speech {
         page.addSublayer(&shine);
         let mut lines = Vec::new();
         for (n, (text, width)) in all.iter().zip(&widths).enumerate() {
-            let line = Line::new(canvas, text.trim_end(), face, *width);
-            line.layer.setFrame(rect(Rect::new(
-                SIDE,
-                face.top() + n as f64 * face.pitch,
-                width + SOFT,
-                face.pitch,
-            )));
+            let line = Line::new(canvas, &words(text.trim_end()), *width, rows.pitch);
+            let top = rows.top() + n as f64 * rows.pitch;
+            line.layer
+                .setFrame(rect(Rect::new(SIDE, top, width + SOFT, rows.pitch)));
             page.addSublayer(&line.layer);
             lines.push(line);
         }
@@ -125,11 +124,11 @@ impl Speech {
             };
             waits.run(&caret, canvas);
         }
-        let shows = Size::new(WIDEST + 2.0 * SIDE, face.height(face.most as f64)).at(0.0, 0.0);
+        let shows = Size::new(WIDEST + 2.0 * SIDE, rows.height(rows.most as f64)).at(0.0, 0.0);
         let window = canvas.group();
         window.setFrame(rect(shows));
         window.addSublayer(&page);
-        let fading = (lines.len() > face.most).then(|| fading(canvas, shows));
+        let fading = (lines.len() > rows.most).then(|| fading(canvas, shows));
         if let Some(fading) = &fading {
             cut(&window, fading);
         }
@@ -137,7 +136,9 @@ impl Speech {
         layer.addSublayer(&window);
         Speech {
             layer,
-            face,
+            style,
+            text,
+            rows,
             page,
             fading,
             lines,
@@ -156,8 +157,8 @@ impl Speech {
     /// How much room it takes when so much of what is new has come.
     pub fn size(&self, come: f64) -> Size {
         let along = self.flow.along(come);
-        let rows = self.flow.rows(along).min(self.face.most as f64);
-        Size::new((self.flow.width(along) + 2.0 * SIDE).max(LINE), self.face.height(rows))
+        let rows = self.flow.rows(along).min(self.rows.most as f64);
+        Size::new((self.flow.width(along) + 2.0 * SIDE).max(LINE), self.rows.height(rows))
     }
 
     pub fn show(&self, bubble: &Bubble, come: f64, now: Instant) {
@@ -167,49 +168,48 @@ impl Speech {
             line.show(x, light);
         }
         let (row, x) = self.flow.caret(along);
-        let middle = Point::new(SIDE + x + 2.0, self.face.top() + (row as f64 + 0.5) * self.face.pitch);
+        let middle = Point::new(SIDE + x + 2.0, self.rows.top() + (row as f64 + 0.5) * self.rows.pitch);
         self.caret.setFrame(rect(CARET.around(middle)));
         self.caret.setHidden(!self.is_open && light == 0.0);
         self.shine.setFrame(rect(SHINE.around(middle)));
         self.shine.setOpacity(light as f32);
-        let up = (self.flow.rows(along) - self.face.most as f64).max(0.0);
-        self.page.setPosition(CGPoint::new(0.0, -up * self.face.pitch));
+        let up = (self.flow.rows(along) - self.rows.most as f64).max(0.0);
+        self.page.setPosition(CGPoint::new(0.0, -up * self.rows.pitch));
         if let Some(fading) = &self.fading {
             fade_at_top(fading, up.min(1.0));
         }
     }
 }
 
-impl Face {
-    /// With so many lines.
+impl Rows {
+    /// Of the glass, with so many of them.
     fn height(self, rows: f64) -> f64 {
         2.0 * self.top() + rows * self.pitch
     }
 
-    /// Over the first line. A single one is as high in every face.
+    /// Over the first one. Alone it is as high in every size.
     fn top(self) -> f64 {
         (LINE - self.pitch) / 2.0
     }
 }
 
 impl Line {
-    fn new(canvas: Canvas, text: &str, face: Face, width: f64) -> Line {
-        let words = |ink| Words::new(text, face.style, ink);
-        let high = words(WHITE).line(WIDEST).h;
-        let place = Rect::new(0.0, (face.pitch - high) / 2.0, width + 1.0, high);
+    fn new(canvas: Canvas, words: &Words, width: f64, pitch: f64) -> Line {
+        let high = words.line(WIDEST).h;
+        let place = Rect::new(0.0, (pitch - high) / 2.0, width, high);
         let layer = canvas.group();
-        layer.addSublayer(&canvas.line(&words(canvas.look.ink()), place));
+        layer.addSublayer(&canvas.line(words, place));
         let lit = canvas.group();
-        lit.setFrame(rect(Rect::new(0.0, 0.0, width + 1.0, face.pitch)));
+        lit.setFrame(rect(Rect::new(0.0, 0.0, width + SOFT, pitch)));
         let fresh = canvas.look.fresh();
         let colours = [fresh[0].faded(0.0), fresh[0], fresh[1], fresh[2], fresh[3]];
-        let light = canvas.gradient(Rect::new(0.0, 0.0, LIT, face.pitch), &colours, (0.0, 0.5), (1.0, 0.5));
+        let light = canvas.gradient(Rect::new(0.0, 0.0, LIT, pitch), &colours, (0.0, 0.5), (1.0, 0.5));
         lit.addSublayer(&light);
-        cut(&lit, &canvas.line(&words(WHITE), place));
+        cut(&lit, &canvas.line(words, place));
         layer.addSublayer(&lit);
         let long = width + SOFT;
         let wipe = canvas.gradient(
-            Rect::new(0.0, 0.0, long, face.pitch),
+            Rect::new(0.0, 0.0, long, pitch),
             &[WHITE, WHITE, WHITE.faded(0.0)],
             (0.0, 0.5),
             (1.0, 0.5),
@@ -246,14 +246,35 @@ impl Line {
     }
 }
 
-/// In which face, and as much of it as there is room for.
-fn set(bubble: &Bubble) -> (Face, String) {
-    let lines = |text: &str, face: Face| Words::new(text, face.style, WHITE).lines(WIDEST).len();
-    if bubble.voice != Voice::Said || lines(&bubble.text, LARGE) < LARGE.most {
-        return (LARGE, bubble.text.clone());
+/// What is written looks as it does in the app.
+fn printed(voice: Voice, text: &str) -> String {
+    match voice {
+        Voice::Typed => text.to_owned(),
+        Voice::Heard | Voice::Said => signs(text),
     }
-    let text = fitted(&bubble.text, |text| lines(text, SMALL) <= SMALL.most);
-    (SMALL, text)
+}
+
+/// In which style, and its lines. Words that go on from others stay as they
+/// were set: nobody wants to look for the place where they are.
+fn set(voice: Voice, text: &str, before: Option<&Speech>, ink: Colour) -> (Style, Vec<String>) {
+    let lines = |style: Style| move |text: &str, room: f64| Words::new(text, style, ink).lines(room);
+    let large = lines(Style::Large);
+    if let Some(Speech {
+        style, text: before, ..
+    }) = before
+    {
+        let set = lines(*style);
+        return (*style, going_on(before, text, |text| set(text, WIDEST)));
+    }
+    match voice {
+        Voice::Heard => (Style::Large, going_on(&[], text, |text| large(text, WIDEST))),
+        Voice::Said if large(text, WIDEST).len() > SHORT => {
+            let small = lines(Style::Body);
+            let text = fitted(text, |text| small(text, WIDEST).len() <= STAYS);
+            (Style::Body, balanced(&text, WIDEST, small))
+        }
+        Voice::Said | Voice::Typed => (Style::Large, balanced(text, WIDEST, large)),
+    }
 }
 
 fn caret(canvas: Canvas) -> Retained<CALayer> {
@@ -282,11 +303,72 @@ fn fading(canvas: Canvas, area: Rect) -> Retained<CAGradientLayer> {
 /// before has gone, from 0 to 1.
 fn fade_at_top(fading: &CAGradientLayer, up: f64) {
     let high = fading.bounds().size.height;
-    locate(fading, &[0.0, up * 9.0 / high, (up * 16.0 / high).max(0.001), 1.0]);
+    locate(fading, &[0.0, up * 10.5 / high, (up * 15.0 / high).max(0.001), 1.0]);
 }
 
-/// Where along a gradient each of its colours is.
-fn locate(gradient: &CAGradientLayer, places: &[f64]) {
-    let places: Vec<_> = places.iter().map(|place| NSNumber::new_f64(*place)).collect();
-    gradient.setLocations(Some(&objc2_foundation::NSArray::from_retained_slice(&places)));
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::Look;
+
+    const FOUND: &str = "I found three budgets. The newest one is from Monday.";
+
+    /// Each goes on from the one before, if it can.
+    fn set(voice: Voice, texts: &[&str]) -> Vec<(Style, Vec<String>)> {
+        let canvas = Canvas {
+            look: Look::default(),
+            scale: 2.0,
+            still_at: None,
+        };
+        let now = Instant::now();
+        let mut last: Option<(Bubble, Speech)> = None;
+        let sets = texts.iter().map(|text| {
+            let bubble = Bubble::new(text, voice, last.as_ref().map(|(bubble, _)| bubble), now);
+            let speech = Speech::new(canvas, &bubble, last.as_ref().map(|(_, speech)| speech));
+            let set = (speech.style, speech.text.clone());
+            last = Some((bubble, speech));
+            set
+        });
+        sets.collect()
+    }
+
+    #[test]
+    fn what_is_said_at_length_is_smaller_and_all_of_it_shows() {
+        let long = format!("{FOUND} {FOUND} {FOUND}");
+        let sets = [FOUND, &long, &long.repeat(9)].map(|text| set(Voice::Said, &[text]).remove(0));
+        let looks = sets.each_ref().map(|(style, lines)| (*style, lines.len()));
+        assert_eq!(looks, [(Style::Large, 2), (Style::Body, 3), (Style::Body, STAYS)]);
+        assert_eq!(sets[1].1.concat(), long);
+        assert!(sets[2].1.concat().ends_with('…'));
+    }
+
+    #[test]
+    fn only_what_is_typed_keeps_the_signs_of_a_keyboard() {
+        let text = "It's \"here\"...";
+        for (voice, seen) in [
+            (Voice::Said, "It’s “here”…"),
+            (Voice::Heard, "It’s “here”…"),
+            (Voice::Typed, text),
+        ] {
+            assert_eq!(set(voice, &[text])[0].1.concat(), seen);
+        }
+    }
+
+    #[test]
+    fn words_stay_where_they_are_while_more_of_them_come() {
+        let more = [
+            FOUND.to_owned(),
+            format!("{FOUND} Shall I open it?"),
+            format!("{FOUND} {FOUND}"),
+        ];
+        for voice in [Voice::Said, Voice::Heard] {
+            let sets = set(voice, &more.each_ref().map(String::as_str));
+            for ((style, lines), text) in sets.iter().zip(&more) {
+                assert_eq!(
+                    (*style, &lines[0], &lines.concat()),
+                    (Style::Large, &sets[0].1[0], text)
+                );
+            }
+        }
+    }
 }

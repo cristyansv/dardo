@@ -113,8 +113,12 @@ impl Capsule {
             return;
         }
         let goes_on = same.is_some();
+        let before = same.and_then(|shown| match &shown.on {
+            On::Speech(speech) => Some(speech),
+            On::Question(_) => None,
+        });
         let on = match says {
-            Says::Bubble(bubble) => On::Speech(Speech::new(self.canvas, bubble)),
+            Says::Bubble(bubble) => On::Speech(Speech::new(self.canvas, bubble, before)),
             Says::Question(question) => On::Question(Asking::new(self.canvas, question, is_left)),
         };
         self.layer.addSublayer(on.layer());
@@ -283,7 +287,7 @@ mod tests {
         assert_eq!(world.show(2000).0.h, LINE + 2.0 * 22.0, "three lines");
         world.stage.say(&text, world.at(2000));
         world.show(2000);
-        assert_eq!(world.show(3000).0.h, 28.0 + 8.0 * 17.0, "eight small ones");
+        assert_eq!(world.show(3000).0.h, 25.0 + 7.0 * 20.0, "seven smaller ones");
     }
 
     #[test]

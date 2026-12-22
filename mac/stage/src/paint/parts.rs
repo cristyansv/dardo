@@ -8,6 +8,7 @@ use objc2_quartz_core::CALayer;
 use super::beam::beam;
 use super::canvas::{Canvas, shade};
 use super::glass::Glass;
+use super::lines::Lines;
 use super::outline::Outline;
 use super::place::{laid, rect};
 use super::words::{Style, Words};
@@ -15,6 +16,7 @@ use crate::colour::Colour;
 use crate::dart::{SIDE, mark};
 use crate::geometry::{Size, moved};
 use crate::layout::{BADGE, Row};
+use crate::signs::signs;
 use crate::theme::{BLACK, Glow, WHITE};
 
 /// None of its lines of words is longer.
@@ -64,29 +66,24 @@ pub(crate) fn sign(canvas: Canvas, area: Rect, colour: Option<Colour>) -> Retain
 
 /// Words in a capsule of glass.
 pub(crate) fn tag(canvas: Canvas, text: &str, icon: Option<&str>, colour: Option<Colour>) -> Part {
-    let words = Words::new(text, Style::Label, canvas.look.ink());
-    let size = words.size(WIDEST);
-    signed(canvas, (words, size), icon, colour, Size::new(9.0, 5.0), 13.0)
+    let words = lines(canvas, text, Style::Label);
+    signed(canvas, &words, icon, colour, Size::new(9.0, 5.0), 13.0)
 }
 
 /// A few words on a card.
 pub(crate) fn note(canvas: Canvas, text: &str, icon: Option<&str>, colour: Option<Colour>) -> Part {
-    let words = Words::new(text, Style::Body, canvas.look.ink());
-    let size = words.size(WIDEST);
-    signed(canvas, (words, size), icon, colour, Size::new(12.0, 11.0), 16.0)
+    let words = lines(canvas, text, Style::Body);
+    signed(canvas, &words, icon, colour, Size::new(12.0, 10.0), 16.0)
+}
+
+fn lines(canvas: Canvas, text: &str, style: Style) -> Lines {
+    Lines::new(&signs(text), style, canvas.look.ink(), WIDEST, usize::MAX)
 }
 
 /// `around`: from the edge of the glass to what is on it.
-fn signed(
-    canvas: Canvas,
-    (words, size): (Words, Size),
-    icon: Option<&str>,
-    colour: Option<Colour>,
-    around: Size,
-    round: f64,
-) -> Part {
+fn signed(canvas: Canvas, words: &Lines, icon: Option<&str>, colour: Option<Colour>, around: Size, round: f64) -> Part {
     // The sign and the icon are beside the first of its lines.
-    let mut row = Row::new(around.w, words.line(WIDEST).h);
+    let mut row = Row::new(around.w, words.pitch);
     let at_sign = moved(row.put(SIGN), 0.0, around.h);
     row.skip(6.0);
     let picture = icon.and_then(|icon| {
@@ -94,14 +91,14 @@ fn signed(
         row.skip(5.0);
         canvas.symbol(icon, canvas.look.pen(colour)[1], 12.0, area)
     });
-    let text = size.at(row.size().w, around.h);
-    let all = Size::new(text.right() + around.w + 3.0, size.h + 2.0 * around.h);
+    let text = Point::new(row.size().w, around.h);
+    let all = Size::new(text.x + words.size.w + around.w + 3.0, words.size.h + 2.0 * around.h);
     let part = Part::on_glass(canvas, all, round);
     part.add(&sign(canvas, at_sign, colour));
     if let Some(picture) = picture {
         part.add(&picture);
     }
-    part.add(&canvas.words(&words, text));
+    part.add(&words.paint(canvas, text));
     part
 }
 
@@ -163,14 +160,14 @@ mod tests {
 
     #[test]
     fn all_that_is_written_carries_the_sign() {
-        let words = |style| Words::new("Save", style, WHITE).size(WIDEST);
+        let words = |style| Words::new("Save", style, WHITE).line(WIDEST).w;
         let (label, body) = (words(Style::Label), words(Style::Body));
         let round = |icon| tag(CANVAS, "Save", icon, None).size;
-        assert_eq!(round(None), Size::new(label.w + 43.0, label.h + 10.0));
-        assert_eq!(round(Some("star.fill")).w, label.w + 62.0);
-        assert_eq!(round(Some("no such icon")).w, label.w + 62.0, "its place stays free");
+        assert_eq!(round(None), Size::new(label + 43.0, 26.0));
+        assert_eq!(round(Some("star.fill")).w, label + 62.0);
+        assert_eq!(round(Some("no such icon")).w, label + 62.0, "its place stays free");
         let card = note(CANVAS, "Save", None, None).size;
-        assert_eq!(card, Size::new(body.w + 49.0, body.h + 22.0));
+        assert_eq!(card, Size::new(body + 49.0, 40.0));
     }
 
     #[test]

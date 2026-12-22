@@ -20,7 +20,8 @@ use crate::brand::NAME;
 use crate::drawing::Drawing;
 use crate::geometry::{Size, moved};
 use crate::layout::{self, Row};
-use crate::paint::{Canvas, Glass, page, rect, sign};
+use crate::paint::{Canvas, Glass, cut, locate, page, rect, sign};
+use crate::theme::WHITE;
 use crate::touch::Touch;
 
 const WIDTH: f64 = 380.0;
@@ -58,6 +59,9 @@ impl Card {
         scroll.setHasVerticalScroller(height > longest);
         scroll.setScrollerStyle(NSScrollerStyle::Overlay);
         scroll.setDocumentView(Some(&text));
+        if height > longest {
+            fade(canvas, &scroll);
+        }
         view.addSubview(&scroll);
 
         let mut right = WIDTH - TOP;
@@ -128,6 +132,21 @@ impl Card {
         // SAFETY: an image can be the contents of a layer.
         unsafe { layer.setContents(Some(image)) };
         layer
+    }
+}
+
+/// Its first and its last line run out softly, as far as there is nothing over
+/// and under all of them.
+fn fade(canvas: Canvas, scroll: &NSScrollView) {
+    scroll.setWantsLayer(true);
+    let size = scroll.frame().size;
+    let area = Rect::new(0.0, 0.0, size.width, size.height);
+    let clear = WHITE.faded(0.0);
+    let soft = canvas.gradient(area, &[clear, WHITE, WHITE, clear], (0.5, 0.0), (0.5, 1.0));
+    let share = AROUND / area.h;
+    locate(&soft, &[0.0, share, 1.0 - share, 1.0]);
+    if let Some(layer) = scroll.layer() {
+        cut(&layer, &soft);
     }
 }
 

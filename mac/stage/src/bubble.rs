@@ -42,10 +42,14 @@ pub(crate) struct Bubble {
 }
 
 impl Bubble {
-    /// `before`: the one that is there now. The words of one voice go on where
-    /// they are the same.
+    /// `before`: the one that is there now. Words go on from it when it has
+    /// their beginning. Of what is heard, some of that can be other words now.
     pub fn new(text: &str, voice: Voice, before: Option<&Bubble>, now: Instant) -> Bubble {
-        let before = before.filter(|before| before.voice == voice && !before.is_over(now));
+        let goes_on = |before: &&Bubble| {
+            let is_same = voice == Voice::Heard || text.starts_with(&before.text);
+            before.voice == voice && is_same && !before.is_over(now)
+        };
+        let before = before.filter(goes_on);
         let same = |before: &Bubble| {
             let pairs = before.text.chars().zip(text.chars());
             pairs
@@ -178,6 +182,14 @@ mod tests {
         let first = said("Opening it", start);
         let more = Bubble::new("Opening it now", Voice::Said, Some(&first), start + ms(70));
         assert_eq!(more.known, 5);
+    }
+
+    #[test]
+    fn another_sentence_begins_anew() {
+        let start = Instant::now();
+        let first = said("Opening it", start);
+        let other = Bubble::new("Opening the other", Voice::Said, Some(&first), start + ms(500));
+        assert_eq!((other.known, other.up), (0, start + ms(500)));
     }
 
     #[test]

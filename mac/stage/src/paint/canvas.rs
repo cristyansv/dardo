@@ -8,7 +8,7 @@ use objc2::runtime::AnyObject;
 use objc2_app_kit::{NSFontWeightSemibold, NSImage, NSImageSymbolConfiguration};
 use objc2_core_foundation::{CFRetained, CGPoint, CGSize};
 use objc2_core_graphics::{CGColor, CGPath};
-use objc2_foundation::{NSArray, NSString};
+use objc2_foundation::{NSArray, NSNumber, NSString};
 use objc2_quartz_core::{
     CAGradientLayer, CALayer, CAShapeLayer, CATextLayer, CATransaction, kCAGradientLayerRadial, kCALineCapRound,
     kCALineJoinRound, kCATruncationEnd,
@@ -89,17 +89,13 @@ impl Canvas {
 
     /// On one line. What does not fit there ends in dots.
     pub fn line(self, words: &Words, area: Rect) -> Retained<CATextLayer> {
-        let layer = self.words(words, area);
-        layer.setWrapped(false);
-        layer
-    }
-
-    /// On as many lines as there is room for.
-    pub fn words(self, words: &Words, area: Rect) -> Retained<CATextLayer> {
         let layer = CATextLayer::layer();
         layer.setContentsScale(self.scale);
-        layer.setFrame(rect(area));
-        layer.setWrapped(true);
+        // Words that fit to a hair would lose their last one.
+        layer.setFrame(rect(Rect {
+            w: area.w + 2.0,
+            ..area
+        }));
         // SAFETY: a constant of Core Animation, and an attributed text is one
         // of the kinds that a text layer takes.
         unsafe {
@@ -127,6 +123,12 @@ impl Canvas {
         unsafe { layer.setContents(Some(&image.layerContentsForContentsScale(self.scale))) };
         Some(layer)
     }
+}
+
+/// Where along a gradient each of its colours is.
+pub(crate) fn locate(gradient: &CAGradientLayer, places: &[f64]) {
+    let places: Vec<_> = places.iter().map(|place| NSNumber::new_f64(*place)).collect();
+    gradient.setLocations(Some(&NSArray::from_retained_slice(&places)));
 }
 
 /// Only what is inside of that shape is seen of it.
