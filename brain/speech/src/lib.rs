@@ -11,6 +11,7 @@ mod services;
 mod testing;
 mod utterance;
 mod vad;
+mod wake;
 
 pub use audio::{level, resampled};
 pub use early::EarlyTranscriber;
@@ -20,3 +21,4 @@ pub use pause::{Pause, PauseWatch};
 pub use services::{ServerState, WhisperServer};
 pub use utterance::{clean_transcript, heard_speech, is_mute, is_stop};
 pub use vad::{Vad, Voice};
+pub use wake::wake;

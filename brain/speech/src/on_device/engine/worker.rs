@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, LazyLock};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use freefall_kernel::SpeechError;
 use freefall_kernel::speech::Samples;
@@ -18,10 +19,13 @@ use crate::audio::resampled;
 
 /// Less than a tenth of a second holds no word.
 const SHORTEST: usize = RATE as usize / 10;
+/// So long after its last run all of a model is still in the memory. A Mac that
+/// was short of it took back 500 of its 640 MB within 15 seconds (measured).
+const STAYS: Duration = Duration::from_secs(5);
 
 /// One for the whole process: two models at once would only take each other's
 /// memory and cores.
-pub(super) static WORKER: LazyLock<Worker> = LazyLock::new(|| Worker::start(super::load));
+pub(super) static WORKER: LazyLock<Worker> = LazyLock::new(|| Worker::start(super::load, STAYS));
 
 pub(super) struct Worker(Sender<Request>);
 
@@ -36,6 +40,8 @@ struct Request {
     model: &'static SpeechModel,
     store: Store,
     recording: Recording,
+    /// Nobody wants its words, only that the model is there.
+    warms: bool,
     run: Arc<RunOptions>,
     answer: oneshot::Sender<Result<String, SpeechError>>,
 }
@@ -50,9 +56,9 @@ impl Drop for EndOnDrop {
 }
 
 impl Worker {
-    fn start(load: impl Fn(&SpeechModel, &Path) -> Loaded + Send + 'static) -> Worker {
+    fn start(load: impl Fn(&SpeechModel, &Path) -> Loaded + Send + 'static, stays: Duration) -> Worker {
         let (worker, requests) = mpsc::channel();
-        let serve = move || serve(&requests, load);
+        let serve = move || serve(&requests, load, stays);
         thread::Builder::new()
             .name("speech-model".into())
             .spawn(serve)
@@ -68,6 +74,26 @@ impl Worker {
         store: &Store,
         recording: Recording,
     ) -> Result<String, SpeechError> {
+        self.ask(model, store, recording, false).await
+    }
+
+    /// Runs the model over `recording`, unless all of it is in the memory.
+    pub async fn warm(
+        &self,
+        model: &'static SpeechModel,
+        store: &Store,
+        recording: Recording,
+    ) -> Result<(), SpeechError> {
+        self.ask(model, store, recording, true).await.map(drop)
+    }
+
+    async fn ask(
+        &self,
+        model: &'static SpeechModel,
+        store: &Store,
+        recording: Recording,
+        warms: bool,
+    ) -> Result<String, SpeechError> {
         let failed = || SpeechError::Local(format!("The speech model {} stopped working. Try again.", model.spec));
         let run = Arc::new(RunOptions::new().map_err(|_| failed())?);
         let _end = EndOnDrop(run.clone());
@@ -77,6 +103,7 @@ impl Worker {
                 model,
                 store: store.clone(),
                 recording,
+                warms,
                 run,
                 answer,
             })
@@ -85,13 +112,22 @@ impl Worker {
     }
 }
 
-type Ready = Option<(&'static str, Box<dyn Engine>)>;
+struct Ready {
+    spec: &'static str,
+    engine: Box<dyn Engine>,
+    used: Instant,
+}
 
-fn serve(requests: &Receiver<Request>, load: impl Fn(&SpeechModel, &Path) -> Loaded) {
+fn serve(requests: &Receiver<Request>, load: impl Fn(&SpeechModel, &Path) -> Loaded, stays: Duration) {
     runtime::hurry();
     let mut ready = None;
     while let Ok(request) = requests.recv() {
         if request.answer.is_closed() {
+            continue;
+        }
+        let is_there = |ready: &Ready| ready.spec == request.model.spec && ready.used.elapsed() < stays;
+        if request.warms && ready.as_ref().is_some_and(is_there) {
+            let _ = request.answer.send(Ok(String::new()));
             continue;
         }
         // A panic costs one answer and the loaded model, not the thread.
@@ -103,14 +139,19 @@ fn serve(requests: &Receiver<Request>, load: impl Fn(&SpeechModel, &Path) -> Loa
 }
 
 impl Request {
-    fn run(&self, ready: &mut Ready, load: impl Fn(&SpeechModel, &Path) -> Loaded) -> Result<String, SpeechError> {
+    fn run(
+        &self,
+        ready: &mut Option<Ready>,
+        load: impl Fn(&SpeechModel, &Path) -> Loaded,
+    ) -> Result<String, SpeechError> {
         let spec = self.model.spec;
         // Another model leaves the memory before this one comes in.
-        let engine = match ready.take().filter(|(of, _)| *of == spec) {
-            Some((_, engine)) => engine,
+        let engine = match ready.take().filter(|ready| ready.spec == spec) {
+            Some(ready) => ready.engine,
             None => self.open(load)?,
         };
-        let (_, engine) = ready.insert((spec, engine));
+        let used = Instant::now();
+        let Ready { engine, .. } = ready.insert(Ready { spec, engine, used });
         let wave: Vec<f32> = resampled(&self.recording.samples, self.recording.rate, RATE)
             .map(|x| (x / 32_768.0) as f32)
             .collect();
@@ -226,6 +267,10 @@ mod tests {
     }
 
     fn setup() -> Setup {
+        setup_where_it_stays(STAYS)
+    }
+
+    fn setup_where_it_stays(stays: Duration) -> Setup {
         let (say, events) = mpsc::channel();
         let (go, wait) = mpsc::channel();
         let wait = Arc::new(Mutex::new(wait));
@@ -242,9 +287,17 @@ mod tests {
             Ok(Box::new(engine))
         };
         Setup {
-            worker: Worker::start(load),
+            worker: Worker::start(load, stays),
             events,
             go,
+        }
+    }
+
+    fn recording(script: &'static str) -> Recording {
+        Recording {
+            samples: [1; 2400].into(),
+            rate: 24_000,
+            language: script,
         }
     }
 
@@ -259,13 +312,13 @@ mod tests {
             model: &'static SpeechModel,
             script: &'static str,
         ) -> Result<String, String> {
-            let recording = Recording {
-                samples: [1; 2400].into(),
-                rate: 24_000,
-                language: script,
-            };
-            let text = self.worker.transcribe(model, store, recording).await;
+            let text = self.worker.transcribe(model, store, recording(script)).await;
             text.map_err(|e| e.to_string())
+        }
+
+        async fn warm(&self, model: &'static SpeechModel) {
+            let store = Store::new(&Env::default());
+            self.worker.warm(model, &store, recording("")).await.unwrap();
         }
 
         fn events(&self) -> Vec<String> {
@@ -286,21 +339,33 @@ mod tests {
         assert_eq!(t.events(), ["a:1 leaves", "b:1 loads", "b:1 hears", "b:1 finishes"]);
     }
 
+    #[tokio::test]
+    async fn only_a_model_that_nobody_used_for_a_while_has_to_be_woken() {
+        let t = setup_where_it_stays(Duration::MAX);
+        t.warm(&A).await;
+        t.warm(&A).await;
+        assert_eq!(t.events(), ["a:1 loads", "a:1 hears", "a:1 finishes"]);
+        t.warm(&B).await;
+        assert_eq!(t.events(), ["a:1 leaves", "b:1 loads", "b:1 hears", "b:1 finishes"]);
+
+        let t = setup_where_it_stays(Duration::ZERO);
+        t.ask(&A, "").await.unwrap();
+        t.warm(&A).await;
+        let twice = ["a:1 loads", "a:1 hears", "a:1 finishes", "a:1 hears", "a:1 finishes"];
+        assert_eq!(t.events(), twice);
+    }
+
     #[cfg(target_os = "macos")]
     #[tokio::test]
     async fn its_thread_does_not_wait_behind_other_programs() {
         let (told, hurries) = mpsc::channel();
-        let worker = Worker::start(move |_, _| {
+        let load = move |_: &SpeechModel, _: &Path| -> Loaded {
             told.send(runtime::is_in_a_hurry()).unwrap();
             Err("nothing to load".into())
-        });
-        let recording = Recording {
-            samples: [1; 2400].into(),
-            rate: 24_000,
-            language: "",
         };
+        let worker = Worker::start(load, STAYS);
         let store = Store::new(&Env::default());
-        assert!(worker.transcribe(&A, &store, recording).await.is_err());
+        assert!(worker.transcribe(&A, &store, recording("")).await.is_err());
         assert!(hurries.recv().unwrap());
     }
 

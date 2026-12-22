@@ -87,7 +87,8 @@ pub trait Recognizer {
     /// The spec the settings name, such as `cohere:transcribe-2-nano`.
     fn name(&self) -> &str;
 
-    /// Load the model now, so the first request does not wait for it.
+    /// Words are about to come and should not wait for the model: load it, or
+    /// bring back what the system took of its memory.
     fn warm(&self) -> LocalBoxFuture<'_, Result<(), SpeechError>> {
         Box::pin(ready(Ok(())))
     }
