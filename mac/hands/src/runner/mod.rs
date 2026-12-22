@@ -70,7 +70,7 @@ impl Runner {
             _ if !ticket.holds() => Err(Refusal::new(STOPPED)),
             Order::Act(action) => self.act(action, scope, selection, ticket),
             Order::Use(it) => self.use_element(it, scope, selection, ticket),
-            Order::Open(name) => self.open(name, scope),
+            Order::Open(name) => self.open(name, scope, ticket),
             Order::Copy(png) => self.copy(png, scope.mode),
         };
         if done.is_err() {

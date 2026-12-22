@@ -1,36 +1,83 @@
-//! Opening an app, a folder or a link.
+//! Opening an app, a folder or a link. It is done once the app can be used:
+//! until then a picture shows what was there before, and keys go astray.
 
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
 use freefall_lines::links::{is_link, link_error};
 use freefall_protocol::Mode;
+use freefall_system::{Process, Window};
 
-use super::Runner;
+use super::send::LOOK;
+use super::{Runner, STOPPED};
+use crate::brake::Ticket;
 use crate::order::{Done, Refusal, Scope, Target};
 use crate::places::{self, Place};
-use crate::workspace::Opening;
+use crate::workspace::{FAILED, Opened, Opening};
 
 const NOT_ALLOWED: &str = "off_target_app";
 
+/// How long the Mac may take to say that something opens.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// How long an app may take to show a window. Some have none.
+pub(super) const SHOWS_WITHIN: Duration = Duration::from_secs(1);
+
+/// The same for one that has just started.
+const STARTS_WITHIN: Duration = Duration::from_secs(5);
+
 impl Runner {
-    pub(super) fn open(&mut self, name: &str, scope: &Scope) -> Result<Done, Refusal> {
+    pub(super) fn open(&mut self, name: &str, scope: &Scope, ticket: &Ticket) -> Result<Done, Refusal> {
         let opening = self.resolve(name, scope.app.as_ref())?;
-        let mut done = Done::since(Instant::now());
+        let asked = Instant::now();
+        let mut done = Done::since(asked);
         if scope.mode == Mode::DryRun {
             return Ok(done);
         }
         let is_drive = scope.mode == Mode::Drive;
-        let opened = self.workspace.open(&opening, is_drive)?;
+        let running = self.desk.apps();
+        let opened = answer(&self.workspace.open(&opening, is_drive)?, ticket)?;
+        let app = self.desk.process(opened.pid);
+        let starts = opened.in_dock && !running.iter().any(|app| app.pid == opened.pid);
+        let patience = if starts { STARTS_WITHIN } else { SHOWS_WITHIN };
+        if let Some(not_yet) = app.and_then(|app| self.shows_up(app, is_drive, patience, ticket)) {
+            done.at = not_yet;
+        }
         match opening {
             Opening::Place(Place::App(_)) if is_drive => done.opened = Some(opened.name),
             // A folder is shown, and nobody types into it.
             Opening::Place(Place::Folder(_)) => {}
             // It stays behind, so nothing else says where the next keys go.
-            _ if !is_drive => self.app = self.desk.process(opened.pid),
+            _ if !is_drive => self.app = app,
             _ => {}
         }
         Ok(done)
+    }
+
+    /// Waits until the app can be used: it has a window and, where it comes to
+    /// the front, the keys. The last moment it could not, so no older picture
+    /// shows it. `None`: it always could, or it does not get that far.
+    fn shows_up(&self, app: Process, in_front: bool, patience: Duration, ticket: &Ticket) -> Option<Instant> {
+        let until = Instant::now() + patience;
+        let mut not_yet = None;
+        loop {
+            let now = Instant::now();
+            if (!in_front || self.is_front(app)) && self.has_window(app) {
+                return not_yet;
+            }
+            if now >= until || !self.is_running(app) || !ticket.rest(LOOK) {
+                return None;
+            }
+            not_yet = Some(now);
+        }
+    }
+
+    /// One that somebody sees. Many apps keep others of a single point.
+    fn has_window(&self, app: Process) -> bool {
+        let is_seen = |window: &Window| window.alpha > 0.0 && window.area.w > 1.0 && window.area.h > 1.0;
+        let mut windows = self.desk.windows().into_iter();
+        windows.any(|window| window.pid == app.pid && window.layer == 0 && is_seen(&window))
     }
 
     /// With an app to act in, only that app opens, and links in it.
@@ -77,5 +124,20 @@ impl Runner {
         self.running(app).is_some_and(|running| places::is_same(&running, path))
             || is_its_name(places::plain_name(path))
             || self.workspace.bundle_id(path).is_some_and(is_its_name)
+    }
+}
+
+/// What the Mac says about it.
+fn answer(opened: &Receiver<Option<Opened>>, ticket: &Ticket) -> Result<Opened, Refusal> {
+    let asked = Instant::now();
+    let may_still_open = |why| Err(Refusal::new(why).since(asked));
+    loop {
+        match opened.recv_timeout(LOOK) {
+            Ok(Some(opened)) => return Ok(opened),
+            Ok(None) | Err(RecvTimeoutError::Disconnected) => return Err(Refusal::new(FAILED)),
+            Err(RecvTimeoutError::Timeout) if !ticket.holds() => return may_still_open(STOPPED),
+            Err(RecvTimeoutError::Timeout) if asked.elapsed() >= PATIENCE => return may_still_open("open_timeout"),
+            Err(RecvTimeoutError::Timeout) => {}
+        }
     }
 }
