@@ -3,17 +3,14 @@
 use std::sync::Arc;
 
 use dardo_data::Notes;
-use dardo_kernel::Job;
 use dardo_kernel::job::off_thread;
-use futures_util::StreamExt;
-use futures_util::stream::{once, poll_fn};
-use tokio::sync::mpsc::unbounded_channel;
+use futures_util::stream::once;
 
 use super::{App, Errand, choices, memory_file, settings_file, tasks_file, then};
 use crate::memory::Memory;
 use crate::notice::Notice;
 use crate::settings::Settings;
-use crate::view::{Download, NewKey};
+use crate::view::NewKey;
 
 impl App {
     pub(super) fn change(&mut self, change: impl FnOnce(&mut Settings)) {
@@ -98,37 +95,6 @@ impl App {
         self.view.new_key = Some(NewKey { name, came: Some(done) });
     }
 
-    pub(super) fn download(&mut self, spec: String) {
-        let (told, mut shares) = unbounded_channel();
-        let tell = move |share| {
-            let _ = told.send(share);
-        };
-        // What it told is heard before its end, which closes the channel.
-        let download = Job::spawn(self.ports.brains.download(&spec, Box::new(tell)));
-        self.view.download = Some(Download {
-            spec: spec.clone(),
-            share: Ok(0.0),
-        });
-        let shares = poll_fn(move |cx| shares.poll_recv(cx));
-        let shares = shares.map(|share| {
-            then(move |app| {
-                if let Some(download) = &mut app.view.download {
-                    download.share = Ok(share);
-                }
-            })
-        });
-        let end = async move {
-            let done = download.await;
-            then(move |app| app.downloaded(spec, done))
-        };
-        self.errands.start(Errand::Download, shares.chain(once(end)));
-    }
-
-    fn downloaded(&mut self, spec: String, done: Result<(), String>) {
-        self.speech_changed(&spec);
-        self.view.download = done.err().map(|why| Download { spec, share: Err(why) });
-    }
-
     pub(super) fn cancel_download(&mut self) {
         self.errands.cancel(&Errand::Download);
         self.view.download = None;
@@ -139,13 +105,7 @@ impl App {
             let notice = Notice::new("Could not delete it", format!("Dardo could not delete {spec}: {why}."));
             self.notify(&notice);
         }
-        self.speech_changed(spec);
-    }
-
-    fn speech_changed(&mut self, spec: &str) {
         self.view.speech = self.ports.brains.speech_models();
-        let config = self.thinker.as_ref().map(|thinker| &thinker.config);
-        self.is_stale |= config.is_some_and(|config| config.stt == spec || config.local_stt == spec);
     }
 
     /// Without them where they cannot be read, as a task goes on.

@@ -96,7 +96,7 @@ impl dardo_app::Brains for Brains {
         let (http, store, model) = (self.http.clone(), Store::new(&self.env), find(spec));
         let fetch = async move {
             let model = model.map_err(|why| why.to_string())?;
-            store.install(model, &http, told).await.map_err(|why| why.to_string())
+            store.install(model, &http, told).await.map_err(|why| why.reason())
         };
         fetch.boxed_local()
     }

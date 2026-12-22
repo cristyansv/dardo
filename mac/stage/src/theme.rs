@@ -58,6 +58,11 @@ impl Look {
         self.pick(brand::ANSWER)
     }
 
+    /// Of what that is about.
+    pub fn stressed(self) -> Colour {
+        self.pick(brand::STRESSED)
+    }
+
     /// What words are on where nothing blurs the screen behind them.
     pub fn surface(self) -> Colour {
         self.pick(brand::SURFACE)

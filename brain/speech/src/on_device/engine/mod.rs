@@ -36,8 +36,9 @@ pub(super) async fn transcribe(
     WORKER.transcribe(model, store, recording).await
 }
 
-/// Loads the model and runs it once: the first run is several times slower than
-/// the next ones, and no request should pay for it.
+/// Loads the model and runs it once, unless it has just been used: the first
+/// run is several times slower than the next ones, and so is one after the
+/// system took back its memory. No request should pay for either.
 pub(super) async fn warm(
     model: &'static SpeechModel,
     store: &Store,
@@ -46,7 +47,12 @@ pub(super) async fn warm(
     let noise = Noise::new();
     let hiss = noise.series(0).map(|x| (30.0 * x) as i16);
     let hiss = hiss.take(RATE as usize).collect();
-    transcribe(model, store, hiss, RATE, language).await.map(drop)
+    let recording = Recording {
+        samples: hiss,
+        rate: RATE,
+        language,
+    };
+    WORKER.warm(model, store, recording).await
 }
 
 /// A loaded model.

@@ -70,9 +70,9 @@ fn too_slow(check: Check, prefix: &str, unit: &str, repeats: &Repeats) -> Option
 }
 
 #[test]
-#[cfg_attr(debug_assertions, ignore = "it measures time: run it with --release")]
+#[ignore = "it measures time, so it runs alone: cargo test --release -p dardo-gate --test all -- --ignored"]
 fn no_repeat_makes_a_check_slow() {
-    let repeats: Repeats = serde_json::from_str(include_str!("fixtures/backtracking.json")).unwrap();
+    let repeats: Repeats = serde_json::from_str(include_str!("../fixtures/backtracking.json")).unwrap();
     let checks: [(&str, Check); 3] = [
         ("shell", |text| deny_text(&normalize_for_deny(text))),
         ("windows", windows_deny_text),

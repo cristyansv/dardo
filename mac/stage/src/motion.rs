@@ -41,6 +41,8 @@ pub(crate) struct Motion {
     /// The last trip it heard of, and that one while it is not over.
     heard: Option<Trip>,
     going: Option<Going>,
+    /// Where it has to be for what it says. `None`: by the pointer.
+    place: Option<Point>,
     ripple: Option<(Point, Instant)>,
 }
 
@@ -67,7 +69,8 @@ impl Motion {
     pub fn step(&mut self, scene: &Scene, pointer: Point, still: bool, now: Instant) -> Body {
         let passed = |then: Instant| now.saturating_duration_since(then).as_secs_f64();
         let step = self.last_step.map_or(FIRST_STEP, |then| passed(then).min(LONGEST_STEP));
-        let rest = flight::beside(pointer);
+        let place = scene.place(now);
+        let rest = place.unwrap_or_else(|| flight::beside(pointer));
         let is_shown = scene.shows_companion();
         if is_shown && !self.is_shown {
             self.going = None;
@@ -76,11 +79,20 @@ impl Motion {
         self.is_shown = is_shown;
         // Nobody sees a hidden one move.
         let jumps = still || !is_shown;
+        let going = |trip: &Trip| Going::new(trip, self.tip, rest, scene.choices.speed, still, jumps);
         if self.heard != scene.trip {
+            self.going = scene.trip.as_ref().map(going);
             self.heard = scene.trip.clone();
             self.speed = (0.0, 0.0);
-            let going = |trip: &Trip| Going::new(trip, self.tip, rest, scene.choices.speed, still, jumps);
-            self.going = scene.trip.as_ref().map(going);
+        } else if std::mem::replace(&mut self.place, place) != place && self.going.is_none() {
+            // To where it says that, or back.
+            self.going = Some(going(&Trip {
+                since: now,
+                to: Some(rest),
+                does: Does::Wait,
+                stays: Duration::ZERO,
+            }));
+            self.speed = (0.0, 0.0);
         }
 
         let mut pose = Pose::still(self.tip);
@@ -418,6 +430,40 @@ mod tests {
             (TARGET, Some(lands + Duration::from_secs(6)))
         );
         assert_eq!(world.run(6700..=9000).pose.tip, REST);
+    }
+
+    #[test]
+    fn it_is_where_it_says_what_it_waits_for() {
+        let mut world = World::new();
+        world.stage.hint(Some("Loading, 1%"), Some(TARGET), world.at(0));
+        assert!(world.step(0).changes.is_some());
+        assert!(world.step(100).pose.scale > 1.0, "it flies there");
+        world.pointer = Point::new(300.0, 100.0);
+        let body = world.run(110..=600_000);
+        assert_eq!((body.pose.tip, body.changes), (TARGET, None), "for as long as it takes");
+        assert_eq!(body.ripple, None, "it did nothing there");
+        world.stage.hint(Some("Loading, 2%"), Some(TARGET), world.at(600_000));
+        assert_eq!(world.step(600_010).pose, Pose::still(TARGET));
+
+        world.stage.say("It is Tuesday.", world.at(601_000));
+        world.step(601_000);
+        assert!(world.step(601_100).pose.scale > 1.0, "that is said by the pointer");
+        assert_eq!(world.run(601_110..=604_000).pose.tip, Point::new(324.0, 120.0));
+        world.run(604_000..=609_000);
+        assert_eq!(world.step(609_000).pose.tip, TARGET, "and then it goes there again");
+        world.stage.hint(None, None, world.at(610_000));
+        assert_eq!(world.run(610_000..=613_000).pose.tip, Point::new(324.0, 120.0));
+    }
+
+    #[test]
+    fn it_goes_there_once_it_has_done_what_it_did() {
+        let mut world = World::new();
+        world.stage.fly(REST.moved(200.0, 0.0), world.at(0));
+        world.step(50);
+        world.stage.hint(Some("Loading, 1%"), Some(TARGET), world.at(50));
+        let lands = flight::lasts(200.0, Speed::Normal).as_millis() as u64;
+        assert_eq!(world.step(lands + 1).pose.tip, REST.moved(200.0, 0.0));
+        assert_eq!(world.run(lands + 10..=4000).pose.tip, TARGET);
     }
 
     #[test]

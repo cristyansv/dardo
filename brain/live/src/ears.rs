@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use dardo_kernel::speech::Samples;
 use dardo_kernel::{Job, Recognizer, SpeechError};
-use dardo_speech::{Pause, PauseWatch, Vad, Voice, clean_transcript, heard_speech};
+use dardo_speech::{Pause, PauseWatch, Vad, Voice, clean_transcript, heard_speech, wake};
 
 /// Of the microphone, in samples per second.
 pub const RATE: u32 = 24_000;
@@ -29,6 +29,7 @@ pub enum Heard {
 
 pub struct Ears {
     speech: Rc<dyn Recognizer>,
+    waking: Option<Job<()>>,
     vad: Vad,
     /// While somebody talks, unless nobody has to hear it.
     watch: Option<PauseWatch>,
@@ -47,6 +48,7 @@ impl Ears {
     pub fn new(speech: Rc<dyn Recognizer>, silence: Duration) -> Ears {
         Ears {
             speech,
+            waking: None,
             vad: Vad::new(RATE, silence),
             watch: None,
             paused: false,
@@ -57,6 +59,7 @@ impl Ears {
     pub fn feed(&mut self, samples: &[i16]) {
         match self.vad.feed(samples) {
             Some(Voice::Started) => {
+                self.waking = Some(wake(self.speech.clone()));
                 self.coming.push_back(Coming::Ready(Heard::Talking));
                 let mut watch = self.vad.pause_watch();
                 watch.feed(self.vad.utterance());
@@ -112,6 +115,7 @@ impl Ears {
     }
 
     fn transcribe(&mut self, samples: Samples) {
+        self.waking = None;
         let speech = self.speech.clone();
         self.coming.push_back(Coming::Words(Job::spawn(async move {
             if !heard_speech(&samples, RATE) {
@@ -187,6 +191,19 @@ mod tests {
             ]
         );
         assert_eq!(model.heard.borrow().len(), 1, "it is transcribed once");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_model_wakes_when_they_begin_to_talk_and_the_words_go_first() {
+        for (wakes_in, warmed) in [(300, 1), (900, 0)] {
+            let model = ScriptedRecognizer::saying(["open the mail"]);
+            model.delay.set(Duration::from_millis(wakes_in));
+            let mut ears = ears(&model);
+            assert_eq!(in_order(&mut ears, &[quiet(1000)]).await, []);
+            assert_eq!(model.warmed.get(), 0, "nobody talks");
+            in_order(&mut ears, &[speech(600), quiet(1500)]).await;
+            assert_eq!((model.warmed.get(), model.heard.borrow().len()), (warmed, 1));
+        }
     }
 
     #[tokio::test(start_paused = true)]

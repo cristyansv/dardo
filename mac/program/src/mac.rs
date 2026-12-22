@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::io;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, UdpSocket};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -96,6 +97,15 @@ impl dardo_app::Mac for Mac {
         dardo_system::clicks()
     }
 
+    fn is_online(&self) -> bool {
+        // Any two that are far away.
+        let far = [
+            Ipv4Addr::new(1, 1, 1, 1).into(),
+            Ipv6Addr::new(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111).into(),
+        ];
+        far.into_iter().any(is_reachable)
+    }
+
     fn copy(&self, text: &str) {
         let clipboard = NSPasteboard::generalPasteboard();
         clipboard.clearContents();
@@ -103,6 +113,16 @@ impl dardo_app::Mac for Mac {
         let kind = unsafe { NSPasteboardTypeString };
         clipboard.setString_forType(&NSString::from_str(text), kind);
     }
+}
+
+/// Nothing is sent: macOS only looks for the way there.
+fn is_reachable(there: IpAddr) -> bool {
+    let here: IpAddr = match there {
+        IpAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
+        IpAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
+    };
+    let socket = UdpSocket::bind((here, 0));
+    socket.and_then(|socket| socket.connect((there, 443))).is_ok()
 }
 
 struct Watching {
@@ -161,6 +181,11 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn there_is_always_a_way_to_this_mac() {
+        assert!(is_reachable(Ipv4Addr::LOCALHOST.into()) && is_reachable(Ipv6Addr::LOCALHOST.into()));
+    }
 
     #[test]
     fn the_app_does_not_end_before_the_eyes_have_closed() {

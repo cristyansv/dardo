@@ -542,7 +542,7 @@ mod windows {
 
     fn what_the_user_does_with_an_answer(marker: MainThreadMarker) {
         let mut world = World::new(marker);
-        world.draw("answer 400 400 \"It is done.\"", MAIN);
+        world.draw("answer 400 400 \"It is **done**.\"", MAIN);
         world.frame(AWAY, 700);
         let card = world.window_at(ANSWER);
         assert!(!card.ignoresMouseEvents() && card.canBecomeKeyWindow() && !card.canBecomeMainWindow());

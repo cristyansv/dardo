@@ -48,7 +48,7 @@ fn thinks(claude: &Claude) -> Row {
 }
 
 /// On the button that brings it.
-pub fn bring(missing: Missing) -> &'static str {
+fn bring(missing: Missing) -> &'static str {
     match missing {
         Missing::Program => "Install Claude Code",
         Missing::SignIn => "Sign in",

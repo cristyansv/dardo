@@ -10,6 +10,7 @@ use std::rc::Rc;
 use dardo_kernel::{Job, Recognizer, SpeechError};
 
 use crate::pause::{Pause, PauseWatch};
+use crate::wake::wake;
 
 /// Dropping it drops the run under way.
 pub struct EarlyTranscriber {
@@ -17,6 +18,7 @@ pub struct EarlyTranscriber {
     rate: u32,
     watch: PauseWatch,
     recording: Vec<i16>,
+    waking: Option<Job<()>>,
     /// Over everything that was said, as long as only quiet came after it.
     run: Option<Job<Result<String, SpeechError>>>,
 }
@@ -24,6 +26,7 @@ pub struct EarlyTranscriber {
 impl EarlyTranscriber {
     pub fn new(speech: Rc<dyn Recognizer>, rate: u32) -> EarlyTranscriber {
         EarlyTranscriber {
+            waking: Some(wake(speech.clone())),
             speech,
             rate,
             watch: PauseWatch::new(rate),
@@ -35,7 +38,10 @@ impl EarlyTranscriber {
     pub fn feed(&mut self, chunk: &[i16]) {
         self.recording.extend_from_slice(chunk);
         match self.watch.feed(chunk) {
-            Some(Pause::Began) => self.run = Some(self.transcribe()),
+            Some(Pause::Began) => {
+                self.waking = None;
+                self.run = Some(self.transcribe());
+            }
             Some(Pause::Broken) => self.run = None,
             None => {}
         }
@@ -96,6 +102,21 @@ mod tests {
         assert_eq!(LocalSet::new().run_until(run).await.as_deref(), Some("search for jev"));
         // Once: the speech and the quiet that showed the pause.
         assert_eq!(*model.heard.borrow(), [720 * 24]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_model_wakes_while_they_talk_and_the_words_go_first() {
+        for (wakes_in, warmed) in [(300, 1), (900, 0)] {
+            let model = ScriptedRecognizer::saying(["search for jev"]);
+            model.delay.set(Duration::from_millis(wakes_in));
+            let run = async {
+                let mut early = EarlyTranscriber::new(model.clone(), RATE);
+                hear(&mut early, &[speech(600), quiet(RATE, 1500)]).await;
+                early.take().await
+            };
+            let said = LocalSet::new().run_until(run).await;
+            assert_eq!((said.as_deref(), model.warmed.get()), (Some("search for jev"), warmed));
+        }
     }
 
     #[tokio::test(start_paused = true)]

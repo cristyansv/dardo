@@ -69,8 +69,8 @@ impl fmt::Display for SpeechError {
                 )
             }
             SpeechError::Off => f.write_str(
-                "push to talk is off: your model runs on this computer, so your voice is not sent anywhere. Pick a \
-                 speech model on this computer in Settings > Voice",
+                "push to talk has no speech model. Name one as stt in ~/.config/dardo/config.toml: \
+                 cohere:transcribe-2-nano hears you on this computer",
             ),
             SpeechError::Local(message) | SpeechError::Other(message) => f.write_str(message),
             other => write!(f, "speech-to-text failed: {}", other.reason()),
@@ -87,7 +87,8 @@ pub trait Recognizer {
     /// The spec the settings name, such as `cohere:transcribe-2-nano`.
     fn name(&self) -> &str;
 
-    /// Load the model now, so the first request does not wait for it.
+    /// Words are about to come and should not wait for the model: load it, or
+    /// bring back what the system took of its memory.
     fn warm(&self) -> LocalBoxFuture<'_, Result<(), SpeechError>> {
         Box::pin(ready(Ok(())))
     }

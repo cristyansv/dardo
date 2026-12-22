@@ -6,7 +6,7 @@ use dardo_eyes::Hold;
 use dardo_hands::Takeover;
 use dardo_protocol::brain::{LiveTranscript, Speaker};
 use dardo_protocol::{ErrorEvent, Label, NackScope, TaskUpdated};
-use dardo_stage::Touch;
+use dardo_stage::{Touch, plain};
 use futures_util::stream::once;
 
 use super::live::Live;
@@ -39,7 +39,7 @@ impl App {
             Told::Says(text) => {
                 stage.say(&text, now());
                 if self.view.settings.speaks && self.live == Live::Off {
-                    self.read_aloud(&text);
+                    self.read_aloud(&plain(&text));
                 }
                 self.answer(text);
                 self.serves();
@@ -73,7 +73,7 @@ impl App {
                     self.tongue.hears(&text);
                 }
                 Speaker::Agent => {
-                    stage.say(&text, now());
+                    stage.saying(&text, now());
                     self.serves();
                 }
             },

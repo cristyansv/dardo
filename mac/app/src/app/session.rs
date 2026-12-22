@@ -86,7 +86,7 @@ impl App {
     pub(super) fn blocked(&self) -> Option<Problem> {
         let brain = self.thinker.as_ref().and_then(|thinker| thinker.brain.as_ref().err());
         let brain = brain.map(|why| Problem {
-            notice: Notice::new("Pick another model", why),
+            notice: Notice::new("The model does not start", why),
             fix: Fix::Models,
         });
         let lacks = [Lack::Screen, Lack::Accessibility];

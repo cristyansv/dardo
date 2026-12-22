@@ -19,8 +19,8 @@ pub fn how(view: &View) -> String {
 /// They want to be heard, and nobody hears them yet.
 fn starting(view: &View) -> String {
     let download = view.download.as_ref();
-    match download.and_then(|download| download.share.as_ref().ok()) {
-        Some(share) => format!("Loading, {:.0}%", 100.0 * share),
+    match download.and_then(|download| download.words().ok()) {
+        Some(words) => words,
         None if view.live_waits.is_some() => "Waiting".into(),
         None => "Starting".into(),
     }

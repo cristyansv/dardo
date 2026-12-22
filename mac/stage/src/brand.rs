@@ -29,6 +29,9 @@ pub const GREEN: Pair = [0x0C8F62, 0x4ADE9F];
 pub const RED: Pair = [0xD92D5B, 0xFF6B8E];
 /// What the agent answers, to be told from what the user says.
 pub const ANSWER: Pair = [0x0A2D9E, 0xA9E1FF];
+/// What that is about, which is bold too: nearer to white, and on a light
+/// ground a step as large away from it.
+pub const STRESSED: Pair = [0x09278A, 0xC6EBFF];
 /// Of words, and of those that matter less.
 pub const INK: Pair = [0x14151C, 0xF5F6FA];
 pub const PALE_INK: Pair = [0x555A68, 0xA9AEBD];
@@ -59,13 +62,24 @@ mod tests {
     #[test]
     fn an_answer_can_be_read_and_told_from_what_the_user_says() {
         for (look, glasses) in GLASS.iter().enumerate() {
-            let answer = ANSWER[look];
-            for glass in glasses {
-                let contrast = contrast(Colour::hex(answer), Colour::hex(*glass));
-                assert!(contrast >= 7.0, "{answer:06X} on {glass:06X}: {contrast}");
-            }
             let blue = |ink: u32| f64::from(ink & 0xFF) - f64::from(ink >> 16);
-            assert!(blue(answer) - blue(INK[look]) > 70.0, "{answer:06X}");
+            for (ink, bluer) in [(ANSWER[look], 70.0), (STRESSED[look], 50.0)] {
+                for glass in glasses {
+                    let contrast = contrast(Colour::hex(ink), Colour::hex(*glass));
+                    assert!(contrast >= 7.0, "{ink:06X} on {glass:06X}: {contrast}");
+                }
+                assert!(blue(ink) - blue(INK[look]) > bluer, "{ink:06X}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_an_answer_is_about_stands_out_as_much_in_light_as_in_dark() {
+        let [light, dark] = [0, 1].map(|look| contrast(Colour::hex(STRESSED[look]), Colour::hex(ANSWER[look])));
+        assert!(dark > 1.1 && (light - dark).abs() < 0.01, "{light} {dark}");
+        let on = |ink: Pair, look: usize| contrast(Colour::hex(ink[look]), Colour::hex(SURFACE[look]));
+        for look in [0, 1] {
+            assert!(on(STRESSED, look) > on(ANSWER, look) && on(STRESSED, look) < on(INK, look));
         }
     }
 

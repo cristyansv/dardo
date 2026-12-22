@@ -114,16 +114,16 @@ pub struct Problem {
     pub fix: Fix,
 }
 
-/// What the button next to a problem does.
+/// What puts a problem right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fix {
-    /// Has it brought.
+    /// To have it brought.
     Claude(Missing),
-    /// Asks macOS for it.
+    /// To ask macOS for it.
     Allow(Lack),
-    /// Shows the models.
+    /// To look at the models again.
     Models,
-    /// Tries once more.
+    /// To try once more.
     Again,
 }
 
@@ -186,6 +186,16 @@ pub struct Download {
     pub spec: String,
     /// How much of it is here, from 0 to 1, or why it did not come.
     pub share: Result<f64, String>,
+}
+
+impl Download {
+    /// How far it is, or why it did not come.
+    pub fn words(&self) -> Result<String, &str> {
+        let share = self.share.as_ref();
+        share
+            .map(|share| format!("Loading, {:.0}%", 100.0 * share))
+            .map_err(String::as_str)
+    }
 }
 
 #[cfg(test)]

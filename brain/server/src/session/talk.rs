@@ -172,18 +172,17 @@ fn tell(wire: &Wire, short: &str, details: &str, again: bool) {
 fn short(error: &SpeechError) -> String {
     match error {
         SpeechError::MissingKey { service, .. } => fit([
-            &format!("No key for {service} speech. See Settings."),
-            &format!("No {service} speech key. See Settings."),
-            "No speech key. See Settings.",
+            &format!("No key for {service} speech."),
+            "No key for the speech service.",
         ]),
-        SpeechError::Off => "Pick a speech model in Settings > Voice.".into(),
+        SpeechError::Off => "The talk keys have no speech model.".into(),
         SpeechError::TooLong { seconds, .. } => format!("Too long ({} s). Say it in parts.", seconds.ceil()),
-        SpeechError::Local(why) => fit([why, "On-device speech failed. Try typing."]),
+        SpeechError::Local(why) => fit([why, "On-device speech failed. Say it again."]),
         SpeechError::Status(code) => format!("Transcription failed (HTTP {code})."),
         SpeechError::TimedOut => "Speech service timed out. Try again.".into(),
         SpeechError::Unreachable => "Cannot reach the speech service.".into(),
         SpeechError::Network => "Speech service connection failed.".into(),
-        SpeechError::Other(_) => "Transcription failed. Try typing.".into(),
+        SpeechError::Other(_) => "Transcription failed. Say it again.".into(),
     }
 }
 
@@ -344,14 +343,17 @@ mod tests {
             limit: 120.0,
         };
         for (error, message, again) in [
-            (missing("Groq"), "No key for Groq speech. See Settings.", true),
-            (missing("OpenRouter"), "No OpenRouter speech key. See Settings.", true),
-            (missing("Vercel AI Gateway"), "No speech key. See Settings.", true),
-            (SpeechError::Off, "Pick a speech model in Settings > Voice.", true),
+            (missing("Groq"), "No key for Groq speech.", true),
+            (
+                missing("The Company of Somebody"),
+                "No key for the speech service.",
+                true,
+            ),
+            (SpeechError::Off, "The talk keys have no speech model.", true),
             (long, "Too long (131 s). Say it in parts.", false),
             (
                 SpeechError::Local("x".repeat(41)),
-                "On-device speech failed. Try typing.",
+                "On-device speech failed. Say it again.",
                 true,
             ),
             (
@@ -365,7 +367,7 @@ mod tests {
             (SpeechError::Network, "Speech service connection failed.", true),
             (
                 SpeechError::Other("?".into()),
-                "Transcription failed. Try typing.",
+                "Transcription failed. Say it again.",
                 true,
             ),
         ] {

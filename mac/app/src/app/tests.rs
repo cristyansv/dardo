@@ -1,6 +1,7 @@
 //! The whole app, with a Mac, a brain and a user that the tests play.
 
 mod bringing;
+mod hearing;
 mod updating;
 mod welcome;
 
@@ -29,7 +30,7 @@ use tokio::time::{pause, sleep, timeout};
 use super::*;
 use crate::ports::{Provider, Secrets, SpeechModel};
 use crate::testing::{FakeBrain, FakeBrains, FakeMac, FakeSecrets, FakeSound, LEFT, RIGHT, home, settle};
-use crate::view::{Download, Status, Talk, Way};
+use crate::view::{Status, Talk, Way};
 
 const CLAUDE: &str = "claude-code:claude-opus-5-6";
 const GEMINI: &str = "gemini:gemini-3.1-flash-lite";
@@ -933,8 +934,9 @@ async fn an_answer_stays_until_they_close_it() {
     world.wish(Wish::CloseCard).await;
     assert_eq!(world.view().card, None);
     world.change(|settings| settings.speaks = true).await;
-    world.say("say", json!({"text": "It is Tuesday."})).await;
+    world.say("say", json!({"text": "It is **Tuesday**."})).await;
     assert_eq!(*world.sound.read.borrow(), ["It is Tuesday."]);
+    assert_eq!(world.scene().bubble.as_deref(), Some("It is Tuesday."));
     world.wish(Wish::Ask("open Notes".into())).await;
     let left = (world.view().card, world.scene().bubble);
     assert_eq!(left, (None, None), "that was about something else");
@@ -1320,55 +1322,6 @@ async fn live_begins_by_itself_once_nothing_is_missing() {
         world.speak(&[1]).await;
         assert_eq!(begins(&world), 1);
     }
-}
-
-#[tokio::test(flavor = "local", start_paused = true)]
-async fn live_fetches_its_speech_model_and_waits_for_it() {
-    let mut world = World::live();
-    world.brains.speech_models.replace(vec![speech_model(EAR, false)]);
-    world.start();
-    sleep(Duration::from_secs(60)).await;
-    let view = world.view();
-    assert_eq!((view.problem, world.sound.is_open()), (None, false));
-    assert_eq!(view.live_waits.unwrap().short, "Live waits for its speech model");
-    let (spec, share) = (EAR.into(), Ok(0.0));
-    assert_eq!(view.download, Some(Download { spec, share }), "nobody asked for it");
-    // They can hold the keys meanwhile.
-    world.wish(Wish::Talk(true)).await;
-    assert_eq!(world.view().talk, Talk::Held);
-    world.speak(&[1]).await;
-    world.let_go().await;
-    let heard = world.brain().heard();
-    assert!(
-        heard.iter().any(|event| matches!(event, ClientEvent::InputAudioEnd(_))),
-        "{heard:?}"
-    );
-
-    let ended = |how| world.brains.download.take().unwrap().end(how);
-    ended(Err("There is no network.".into()));
-    settle().await;
-    let why = world.view().live_waits.unwrap().full;
-    assert!(why.starts_with("There is no network. "), "{why}");
-    assert!(world.brains.download.borrow().is_none(), "not again at once");
-    sleep(Duration::from_secs(60)).await;
-    world.brains.speech_models.replace(vec![speech_model(EAR, true)]);
-    ended(Ok(()));
-    // The next brain finds it.
-    world.after_sessions(1).await;
-    assert_eq!((world.view().live_waits, world.sound.is_open()), (None, true));
-}
-
-#[tokio::test(flavor = "local", start_paused = true)]
-async fn nothing_is_fetched_before_they_agree() {
-    let mut world = World::live();
-    world.settings.agreed = None;
-    world.brains.speech_models.replace(vec![speech_model(EAR, false)]);
-    world.start();
-    sleep(Duration::from_secs(60)).await;
-    assert_eq!(world.view().download, None);
-    world.wish(Wish::Agree(true)).await;
-    settle().await;
-    assert!(world.view().download.is_some());
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
@@ -2172,53 +2125,6 @@ async fn a_key_is_tried_before_it_is_kept() {
     let locked = Err("the keychain is locked".to_owned());
     let view = world.until(|view| view.new_key == came(locked.clone())).await;
     assert!(view.keys.is_empty());
-}
-
-#[tokio::test(flavor = "local")]
-async fn a_speech_model_comes_while_they_work() {
-    const MODEL: &str = "cohere:transcribe-2-nano";
-    let world = World::ready().await;
-    world.task(1, "active", "open Notes").await;
-    world.wish(Wish::Download(MODEL.into())).await;
-    let share = |world: &World| world.view().download.map(|download| download.share);
-    assert_eq!(share(&world), Some(Ok(0.0)));
-    let download = world.brains.download.take().unwrap();
-    download.tell(0.5);
-    settle().await;
-    assert_eq!(share(&world), Some(Ok(0.5)));
-    world.brains.speech_models.replace(vec![speech_model(MODEL, true)]);
-    download.end(Ok(()));
-    settle().await;
-    let view = world.view();
-    assert_eq!((view.download, view.speech[0].is_here), (None, true));
-    assert_eq!(world.brains.started().len(), 1, "it does not take their task away");
-    world.task(1, "done", "open Notes").await;
-    world.after_sessions(1).await;
-    assert_eq!(world.brains.started().len(), 2, "whoever starts now finds it");
-
-    world.wish(Wish::Delete("parakeet:v3".into())).await;
-    assert_eq!(world.brains.started().len(), 2, "nobody used that one");
-    world.wish(Wish::Delete(MODEL.into())).await;
-    world.after_sessions(2).await;
-    assert!(world.view().speech.is_empty());
-}
-
-#[tokio::test(flavor = "local")]
-async fn a_download_can_fail_or_be_given_up() {
-    let world = World::ready().await;
-    world.wish(Wish::Download("cohere:x".into())).await;
-    let download = world.brains.download.take().unwrap();
-    download.end(Err("The disk is full.".into()));
-    settle().await;
-    let failed = world.view().download.unwrap();
-    assert_eq!(
-        (&*failed.spec, failed.share),
-        ("cohere:x", Err("The disk is full.".into()))
-    );
-    world.wish(Wish::Download("cohere:x".into())).await;
-    world.wish(Wish::CancelDownload).await;
-    assert_eq!(world.view().download, None);
-    assert!(world.brains.download.take().unwrap().is_given_up());
 }
 
 #[tokio::test(flavor = "local")]

@@ -56,8 +56,9 @@ pub trait Brains {
     /// The speech models that can run on this Mac.
     fn speech_models(&self) -> Vec<SpeechModel>;
 
-    /// `told`: how much of it is here, from 0 to 1. One that was dropped
-    /// before its end goes on where it was the next time.
+    /// `told`: how much of it is here, from 0 to 1. One that did not come to
+    /// its end goes on where it was the next time. An error is why, for the
+    /// end of a sentence: "the disk is full".
     fn download(&self, spec: &str, told: Box<dyn Fn(f64)>) -> LocalBoxFuture<'static, Result<(), String>>;
 
     fn delete(&self, spec: &str) -> Result<(), String>;
@@ -123,6 +124,9 @@ pub trait Mac {
 
     /// How many times somebody clicked, in any app, since the Mac started.
     fn clicks(&self) -> u32;
+
+    /// Whether it has a way to the internet. Nobody there is asked.
+    fn is_online(&self) -> bool;
 
     /// Into the clipboard.
     fn copy(&self, text: &str);

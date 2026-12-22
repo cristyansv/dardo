@@ -51,6 +51,7 @@ const TESTS: &[Test] = tests! {
         what_takes_a_moment_comes_later
         permissions_are_looked_at_for_as_long_as_they_show
         the_first_steps_open_by_themselves_and_go
+        the_first_row_of_the_menu_opens_them_again
         the_app_hears_that_there_is_no_icon
         the_next_keys_are_the_new_shortcut
         it_does_not_go_on_listening_when_the_keys_they_hold_change

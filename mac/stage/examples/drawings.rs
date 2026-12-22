@@ -70,7 +70,7 @@ mod pictures {
     type Story<'a> = (&'a str, u64, Tell<'a>);
     type Tell<'a> = &'a dyn Fn(&mut World);
 
-    const COMPANION: [Story; 23] = [
+    const COMPANION: [Story; 25] = [
         ("idle", 0, &|_| {}),
         ("listening", 100, &|world| {
             world.stage.microphone(true, world.start);
@@ -89,7 +89,7 @@ mod pictures {
             world.stage.transcript("When is my next meeting?", world.start);
         }),
         ("reply", 2000, &|world| {
-            let text = "At four, with the design team. It takes an hour.";
+            let text = "At **four**, with the design team. It takes an hour.";
             world.stage.say(text, world.start);
         }),
         ("thinking", 100, &|world| {
@@ -103,11 +103,11 @@ mod pictures {
             world.stage.say("Opening the budget in Numbers.", world.start)
         }),
         ("two-lines", 560, &|world| {
-            let text = "I found three budgets. The newest one is from Monday.";
+            let text = "I found **three budgets**. The newest one is from **Monday**.";
             world.stage.say(text, world.start);
         }),
         ("long", 3000, &|world| {
-            let text = "I found three budgets. The newest one is from Monday, and its first sheet has the totals that \
+            let text = "I found three budgets. The newest one is from **Monday**, and its first sheet has the totals that \
                     you asked for, with the numbers of each team and a chart that nobody has looked at since.";
             world.stage.say(text, world.start);
         }),
@@ -142,10 +142,20 @@ mod pictures {
             world.stage.fly(Point::new(320.0, 60.0), world.start)
         }),
         ("hint", 1000, &|world| {
-            world.stage.hint(Some("Say “open Notes”"), world.start)
+            world.stage.hint(Some("Say “open Notes”"), None, world.start)
         }),
         ("hint-of-the-switch", 1000, &|world| {
-            world.stage.hint(Some("Turn on Dardo"), world.start)
+            world.stage.hint(Some("Turn on Dardo"), None, world.start)
+        }),
+        ("loading", 1000, &|world| {
+            let icon = Some(Point::new(480.0, 24.0));
+            world.stage.hint(Some("Loading, 61%"), icon, world.start);
+            let next = world.start + Duration::from_millis(800);
+            world.stage.hint(Some("Loading, 62%"), icon, next);
+        }),
+        ("no-internet", 1000, &|world| {
+            let text = "No internet. I go on when it is back.";
+            world.stage.hint(Some(text), Some(Point::new(480.0, 24.0)), world.start);
         }),
         ("where-it-lives", 1000, &|world| {
             world.stage.point(Point::new(480.0, 24.0), world.start);

@@ -3,6 +3,7 @@
 
 mod line;
 
+use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use dardo_system::Point;
@@ -15,6 +16,7 @@ use super::canvas::{Canvas, shade};
 use super::looping::Loop;
 use super::place::rect;
 use super::words::{Style, Words};
+use crate::answer::Run;
 use crate::breaking::{balanced, going_on};
 use crate::bubble::{Bubble, Voice};
 use crate::colour::Colour;
@@ -24,6 +26,7 @@ use crate::geometry::Size;
 use crate::layout::{LINE, SIDE, WIDEST};
 use crate::lettering::Letters;
 use crate::signs::signs;
+use crate::stress::weigh;
 use crate::theme::{Glow, Look};
 
 /// Of a long text only the last lines run by.
@@ -77,9 +80,22 @@ struct Newest {
 impl Speech {
     /// `before`: what this one goes on from.
     pub fn new(canvas: Canvas, bubble: &Bubble, before: Option<&Speech>) -> Speech {
-        let ink = ink(bubble.voice, canvas.look);
         let shown = printed(bubble.voice, &bubble.text);
-        let (style, text) = set(bubble.voice, &shown, before, ink);
+        // Some signs of a printed text are one where a keyboard has three.
+        let at = |letters: usize| {
+            let before: String = bubble.text.chars().take(letters).collect();
+            printed(bubble.voice, &before).chars().count()
+        };
+        let looks = Looks {
+            ink: ink(bubble.voice, canvas.look),
+            stressed: canvas.look.stressed(),
+            parts: bubble
+                .stressed
+                .iter()
+                .map(|part| at(part.start)..at(part.end))
+                .collect(),
+        };
+        let (style, text) = set(bubble.voice, &shown, before, &looks);
         let rows = Rows {
             letters: style.letters(),
             most: if bubble.is_to_read() { STAYS } else { PASSES },
@@ -88,11 +104,11 @@ impl Speech {
         let is_lit = bubble.voice != Voice::Heard;
         // What is heard or written flows: its last lines are the news.
         let (gone, all) = text.split_at(text.len().saturating_sub(RUN));
-        let known: String = bubble.text.chars().take(bubble.known).collect();
-        let known = printed(bubble.voice, &known).chars().count();
-        let known = known.saturating_sub(gone.iter().map(|line| line.chars().count()).sum());
-        let (on, letters) = reached(all.iter().map(String::as_str), known);
+        let mut from: usize = gone.iter().map(|line| line.chars().count()).sum();
+        let (on, letters) = reached(all.iter().map(String::as_str), at(bubble.known).saturating_sub(from));
         let words = |(n, line): (usize, &String)| {
+            let start = from;
+            from += line.chars().count();
             // The next letter comes after the last space there is.
             let goes_on = is_open && n + 1 == all.len();
             let line = if goes_on {
@@ -100,7 +116,7 @@ impl Speech {
             } else {
                 line.trim_end()
             };
-            let words = Words::new(line, style, ink);
+            let words = looks.words(line, start, style);
             if bubble.voice == Voice::Hints {
                 words.quote(canvas.look.ink());
             }
@@ -242,6 +258,25 @@ impl Newest {
     }
 }
 
+/// How the letters of a text look.
+struct Looks {
+    ink: Colour,
+    /// What stands out has this one, and where it is.
+    stressed: Colour,
+    parts: Vec<Range<usize>>,
+}
+
+impl Looks {
+    /// Of a piece of the text. So many of its letters are before that.
+    fn words(&self, text: &str, before: usize, style: Style) -> Words {
+        let all = Run {
+            text: text.to_owned(),
+            ..Run::default()
+        };
+        Words::marked(&weigh(&[all], before, &self.parts), style, self.ink, self.stressed)
+    }
+}
+
 /// Of an answer in a colour of its own: one sees at a glance who says it.
 fn ink(voice: Voice, look: Look) -> Colour {
     match voice {
@@ -250,32 +285,40 @@ fn ink(voice: Voice, look: Look) -> Colour {
     }
 }
 
-/// What is written looks as it does in the app.
+/// What is written looks as it does in the app. Nobody sees where a model says
+/// that there is code.
 fn printed(voice: Voice, text: &str) -> String {
     match voice {
         Voice::Typed => text.to_owned(),
-        Voice::Heard | Voice::Said | Voice::Warns | Voice::Hints => signs(text),
+        Voice::Heard | Voice::Said | Voice::Warns | Voice::Hints => signs(text).replace('`', ""),
     }
 }
 
 /// In which style, and its lines. Words that go on from others stay as they
 /// were set: nobody wants to look for the place where they are.
-fn set(voice: Voice, text: &str, before: Option<&Speech>, ink: Colour) -> (Style, Vec<String>) {
-    let lines = |style: Style| move |text: &str, room: f64| Words::new(text, style, ink).lines(room);
-    let large = lines(Style::Large);
+fn set(voice: Voice, text: &str, before: Option<&Speech>, looks: &Looks) -> (Style, Vec<String>) {
+    // It is always the rest of a text that breaks into lines.
+    let lines = |all: &str, style: Style| {
+        let all = all.chars().count();
+        move |rest: &str, room: f64| {
+            let before = all - rest.chars().count();
+            looks.words(rest, before, style).lines(room)
+        }
+    };
+    let large = lines(text, Style::Large);
     if let Some(Speech {
         style, text: before, ..
     }) = before
     {
-        let set = lines(*style);
+        let set = lines(text, *style);
         return (*style, going_on(before, text, |text| set(text, WIDEST)));
     }
     match voice {
         Voice::Heard => (Style::Large, going_on(&[], text, |text| large(text, WIDEST))),
         Voice::Said | Voice::Warns if large(text, WIDEST).len() > SHORT => {
-            let small = lines(Style::Body);
-            let text = fitted(text, |text| small(text, WIDEST).len() <= STAYS);
-            (Style::Body, balanced(&text, WIDEST, small))
+            let fits = |start: &str| looks.words(start, 0, Style::Body).lines(WIDEST).len() <= STAYS;
+            let text = fitted(text, fits);
+            (Style::Body, balanced(&text, WIDEST, lines(&text, Style::Body)))
         }
         Voice::Said | Voice::Warns | Voice::Typed | Voice::Hints => (Style::Large, balanced(text, WIDEST, large)),
     }
@@ -344,10 +387,10 @@ mod tests {
 
     #[test]
     fn only_what_is_typed_keeps_the_signs_of_a_keyboard() {
-        let text = "It's \"here\"...";
+        let text = "It's \"here\"... `a\"b`";
         for (voice, seen) in [
-            (Voice::Said, "It’s “here”…"),
-            (Voice::Heard, "It’s “here”…"),
+            (Voice::Said, "It’s “here”… a\"b"),
+            (Voice::Heard, "It’s “here”… a\"b"),
             (Voice::Typed, text),
         ] {
             assert_eq!(set(voice, &[text])[0].1.concat(), seen);
@@ -427,6 +470,71 @@ mod tests {
         let [[say, words], said, heard] = [Voice::Hints, Voice::Said, Voice::Heard].map(parts);
         assert!(say == said[0] && say != heard[0], "the agent tells them to");
         assert!(words == heard[1] && words != said[1], "and this is for them");
+    }
+
+    /// Where its letters have that ink: from the left to the right, and from
+    /// the top down.
+    fn inked(speech: &Speech, ink: Colour) -> [f64; 4] {
+        let (pixels, wide) = coloured(&speech.layer, speech.size(1.0), 2.0);
+        speech.layer.removeFromSuperlayer();
+        let ink = [ink.b, ink.g, ink.r, 1.0].map(|part| (part * 255.0).round() as u8);
+        let places = pixels.iter().enumerate().filter(|(_, pixel)| **pixel == ink);
+        places.fold([f64::MAX, 0.0, f64::MAX, 0.0], |[left, right, top, bottom], (n, _)| {
+            let [x, y] = [n % wide, n / wide].map(|place| place as f64 / 2.0);
+            [left.min(x), right.max(x), top.min(y), bottom.max(y)]
+        })
+    }
+
+    #[test]
+    fn what_an_answer_is_about_is_heavier_and_has_an_ink_of_its_own() {
+        let look = Look::default();
+        let wide = |text: &str, style: Style| Words::new(text, style, WHITE).typeset().width();
+        for (text, before, word, after) in [
+            ("It is at **four**, with Ana.", "It is at ", "four", ", with Ana."),
+            ("Wait... `it` is **here**", "Wait… it is ", "here", ""),
+            ("**Ana** and **Bo**", "", "Ana", " and Bo"),
+        ] {
+            let speech = come(text, Voice::Said);
+            assert_eq!(speech.text, [format!("{before}{word}{after}")]);
+            let from = SIDE + wide(before, Style::Large);
+            let to = from + wide(word, Style::Heading);
+            let [left, right, ..] = inked(&speech, look.stressed());
+            assert!(left > from - 1.0 && left < from + 3.0, "{text}: {left} and not {from}");
+            assert!(right < to + 1.0 && right > to - 3.0, "{text}: {right} and not {to}");
+            let all = to - SIDE + wide(after, Style::Large);
+            assert!(
+                (speech.flow.width(speech.flow.along(1.0)) - all).abs() < 1.0,
+                "{text}: {all}"
+            );
+        }
+        let plain = come("It is at four, with Ana.", Voice::Said);
+        assert_eq!(inked(&plain, look.stressed())[1], 0.0);
+        let warns = come("It is at **four**, with Ana.", Voice::Warns);
+        assert_eq!((inked(&warns, look.stressed())[1], &warns.text), (0.0, &plain.text));
+    }
+
+    #[test]
+    fn it_stands_out_on_all_of_its_lines_and_from_the_right_too() {
+        let look = Look::default();
+        let rows = |speech: &Speech| {
+            let [_, _, top, bottom] = inked(speech, look.stressed());
+            [top, bottom].map(|place| ((place - speech.rows.at(0.0)) / speech.rows.letters.pitch) as usize)
+        };
+        let name = "the third budget of the design team for the new year";
+        let two = come(
+            &format!("The newest one that I can find here is **{name}**, from Monday."),
+            Voice::Said,
+        );
+        assert_eq!((two.lines.len(), rows(&two)), (2, [0, 1]));
+        let long = come(&format!("{FOUND} It is **{name}, and {name}**. {FOUND}"), Voice::Said);
+        assert_eq!((long.style, long.lines.len(), rows(&long)), (Style::Body, 4, [1, 2]));
+        let hebrew = come("הפגישה הבאה ב־**16:00**, בחדר", Voice::Said);
+        let [left, right, ..] = inked(&hebrew, look.stressed());
+        let wide = hebrew.size(1.0).w;
+        assert!(
+            left > SIDE + 20.0 && right < wide - SIDE - 60.0 && right > left + 20.0,
+            "{left} {right} of {wide}"
+        );
     }
 
     /// How much ink there is of the letters that were there before, and of the

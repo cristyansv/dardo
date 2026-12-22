@@ -122,8 +122,8 @@ impl Computer<'_> {
             ("whisper-local", _) => self.whisper_server(model).await,
             (_, Ok(model)) if Store::new(&config.env).has(model) => Access::ready("downloaded"),
             (_, Ok(model)) => {
-                let how = "Download it in Settings > Voice, or run: dardo speech-model install";
-                Access::stopped("not downloaded", format!("is not downloaded. {how} {}", model.spec))
+                let how = format!("{HOW_TO_GET_ONE} {}", model.spec);
+                Access::stopped("not downloaded", format!("is not downloaded. {how}"))
             }
             _ => self.key(spec).or(&format!(
                 "Or keep the voice on this computer with a speech model. {HOW_TO_GET_ONE}"
@@ -402,13 +402,12 @@ mod tests {
                 "gemini:",
                 "key missing (GEMINI_API_KEY | GOOGLE_API_KEY)",
                 "needs GEMINI_API_KEY, which is not set. Set GEMINI_API_KEY in your environment. Or keep the voice on \
-                 this computer with a speech model. Download one in Settings > Voice, or run: dardo speech-model \
-                 install",
+                 this computer with a speech model. Run: dardo speech-model install",
             ),
             (
                 "Parakeet:v3",
                 "not downloaded",
-                "is not downloaded. Download it in Settings > Voice, or run: dardo speech-model install parakeet:v3",
+                "is not downloaded. Run: dardo speech-model install parakeet:v3",
             ),
             (
                 "whisper:turbo",
@@ -488,7 +487,7 @@ mod tests {
                 here,
                 true,
                 "no speech model is on this computer",
-                "needs a speech model on this computer. Download one ",
+                "needs a speech model on this computer. Run: dardo speech-model install",
             ),
             (
                 "claude-code:",

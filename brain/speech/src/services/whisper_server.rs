@@ -101,7 +101,7 @@ impl Recognizer for WhisperServer {
                 // Without its words, which can repeat what was said.
                 Problem::Status { code, .. } => failed(format!("Local Whisper error (HTTP {code}).")),
                 Problem::TimedOut => failed("Local Whisper took too long.".into()),
-                _ => failed("No local Whisper server. See Settings.".into()),
+                _ => failed("No local Whisper server answers.".into()),
             })?;
             if answer.status().is_redirection() {
                 let code = answer.status().as_u16();
@@ -217,7 +217,7 @@ mod tests {
     #[tokio::test]
     async fn says_in_a_few_words_what_went_wrong() {
         let nobody = message(&StubServer::start([])).await;
-        assert_eq!(nobody, "No local Whisper server. See Settings.");
+        assert_eq!(nobody, "No local Whisper server answers.");
         // The line the app shows has room for 40 characters.
         assert!(nobody.len() <= 40);
 

@@ -78,7 +78,7 @@ impl Config {
         if named && self.provider != app {
             self.notes.push(format!(
                 "your config file or environment names planner {}, but the app chose {app} on another service, so the \
-                 app's choice is used (change it in Settings > Models)",
+                 app's choice is used (model in its settings.json)",
                 self.provider
             ));
         }

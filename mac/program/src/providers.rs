@@ -6,8 +6,8 @@ use dardo_models::accounts::{Report, SignIn};
 use dardo_models::first_model::{self, ON_THIS_COMPUTER, models_that_see};
 use dardo_models::servers::Found;
 
-const DEMO: &str = "This is a demo: it shows a plan and where it would act, and never clicks or types. Pick a real \
-                    model to get work done.";
+const DEMO: &str = "This is a demo: it shows a plan and where it would act, and never clicks or types. Name a real \
+                    model as provider in ~/.config/dardo/config.toml.";
 /// They ask for a key.
 const WITH_A_KEY: [(&str, &str); 5] = [
     ("openrouter", "OpenRouter"),

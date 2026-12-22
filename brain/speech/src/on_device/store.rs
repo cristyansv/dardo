@@ -21,6 +21,8 @@ const MAX_REDIRECTS: usize = 5;
 const BLOCK: usize = 1 << 20;
 /// HTTP: what follows is only the part that was asked for.
 const PARTIAL: u16 = 206;
+/// Of the disk, for everybody else: a full one stops other programs, too.
+const SPARE: u64 = 500_000_000;
 /// In a folder that somebody downloads to. The system lets go of it when their
 /// program ends, however it does.
 const LOCK: &str = "lock";
@@ -29,6 +31,8 @@ const LOCK: &str = "lock";
 #[derive(Debug)]
 pub enum StoreError {
     Folder(io::Error),
+    /// It needs so many bytes, and there are not as many to spare.
+    Full(u64),
     Download(SpeechError),
     /// The size or the hash is wrong.
     Unexpected(&'static str),
@@ -40,6 +44,7 @@ impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             StoreError::Folder(e) => write!(f, "Cannot create the speech model folder: {}", reason(e)),
+            StoreError::Full(bytes) => write!(f, "The disk is full: the speech model needs {} MB.", bytes / 1_000_000),
             StoreError::Download(e) => {
                 write!(
                     f,
@@ -57,6 +62,18 @@ impl fmt::Display for StoreError {
 }
 
 impl std::error::Error for StoreError {}
+
+impl StoreError {
+    /// For the end of a sentence: what went wrong, and nothing to do about it.
+    pub fn reason(&self) -> String {
+        match self {
+            StoreError::Folder(e) | StoreError::Save(e) | StoreError::Remove(e) => reason(e),
+            StoreError::Full(bytes) => format!("the disk is full, and it needs {} MB", bytes / 1_000_000),
+            StoreError::Download(e) => e.reason(),
+            StoreError::Unexpected(_) => "what came was not the model".into(),
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct Store {
@@ -106,27 +123,54 @@ impl Store {
 
     /// Fetch the model. Its folder appears only when every file in it has the
     /// expected hash, so a stopped download never looks installed. What it had
-    /// is the beginning of the next one. `progress` goes from 0 to 1.
+    /// is the beginning of the next one. `progress`: how much of it is here,
+    /// from 0 to 1, each time that more has come.
     pub async fn install(
         &self,
         model: &'static SpeechModel,
         http: &Http,
-        mut progress: impl FnMut(f64),
+        progress: impl FnMut(f64),
     ) -> Result<(), StoreError> {
         let (parts, _lock) = self.parts(model).map_err(StoreError::Folder)?;
+        if let Err(why) = self.fill(&parts, model, http, progress).await {
+            if matches!(why, StoreError::Full(_) | StoreError::Save(_)) {
+                // Somebody else needs that room.
+                let _ = delete(&parts);
+            }
+            return Err(why);
+        }
+        self.put(model, &parts)
+    }
+
+    async fn fill(
+        &self,
+        parts: &Path,
+        model: &'static SpeechModel,
+        http: &Http,
+        mut progress: impl FnMut(f64),
+    ) -> Result<(), StoreError> {
+        let had = model
+            .files
+            .iter()
+            .map(|file| size(&parts.join(file.name)).min(file.bytes));
+        let missing = model.bytes() - had.sum::<u64>();
+        if room(parts).is_some_and(|room| room < missing + SPARE) {
+            return Err(StoreError::Full(model.bytes()));
+        }
         let mut done = 0;
         for file in model.files {
             let part = parts.join(file.name);
-            fs::create_dir_all(part.parent().unwrap_or(&parts)).map_err(StoreError::Save)?;
+            fs::create_dir_all(part.parent().unwrap_or(parts)).map_err(StoreError::Save)?;
             let is_here = has_size(&part, file.bytes) && verify(&part, file).await?;
-            if !is_here && !self.copy(model, file, &part).await? {
+            if !is_here && self.copy(model, file, &part).await? {
+                progress(share(done + file.bytes, model));
+            } else if !is_here {
                 self.download(model, file, &part, http, |got| progress(share(done + got, model)))
                     .await?;
             }
             done += file.bytes;
-            progress(share(done, model));
         }
-        self.put(model, &parts)
+        Ok(())
     }
 
     /// A folder to download to, and nobody else does while the lock lives: what
@@ -178,7 +222,7 @@ impl Store {
         mut progress: impl FnMut(u64),
     ) -> Result<(), StoreError> {
         let failed = |e: SpeechError| StoreError::Download(e);
-        let had = fs::metadata(part).map_or(0, |part| part.len());
+        let had = size(part);
         // As large as that and not the right one: it is no beginning of it.
         let had = if had < file.bytes { had } else { 0 };
         let ask = async |url: &str| {
@@ -260,6 +304,21 @@ fn parts_prefix(model: &SpeechModel) -> String {
 
 fn share(done: u64, model: &SpeechModel) -> f64 {
     done as f64 / model.bytes() as f64
+}
+
+/// Of what is there of it.
+fn size(path: &Path) -> u64 {
+    fs::metadata(path).map_or(0, |file| file.len())
+}
+
+/// On its disk, in bytes. `None`: nobody knows.
+fn room(folder: &Path) -> Option<u64> {
+    #[cfg(unix)]
+    return rustix::fs::statvfs(folder)
+        .ok()
+        .map(|disk| disk.f_bavail.saturating_mul(disk.f_frsize));
+    #[cfg(not(unix))]
+    None
 }
 
 fn has_size(path: &Path, bytes: u64) -> bool {
@@ -471,7 +530,10 @@ mod tests {
             done = t.install() => panic!("{done:?}"),
             () = half_way => assert!(!t.store.has(&TINY)),
         }
-        t.install().await.unwrap();
+        let (shares, http) = (RefCell::new(vec![]), Http::new());
+        let install = t.store.install(&TINY, &http, |share| shares.borrow_mut().push(share));
+        install.await.unwrap();
+        assert_eq!(*shares.borrow(), [1.0], "of what has come since");
         assert!(t.store.has(&TINY) && t.asked()[2].ends_with("vocab.txt"));
         assert_eq!(t.left(), ["tiny"]);
         let entries = fs::read_dir(t.store.root.join("tiny")).unwrap();
@@ -560,6 +622,53 @@ mod tests {
                 .await
                 .unwrap_err()
                 .starts_with("Cannot save the speech model: ")
+        );
+    }
+
+    #[test]
+    fn a_reason_ends_a_sentence() {
+        let refused = io::Error::from(io::ErrorKind::PermissionDenied);
+        for (error, reason) in [
+            (StoreError::Full(481_000_000), "the disk is full, and it needs 481 MB"),
+            (StoreError::Download(SpeechError::Status(503)), "HTTP 503"),
+            (StoreError::Unexpected("a.onnx"), "what came was not the model"),
+            (StoreError::Save(refused), "permission denied"),
+        ] {
+            assert_eq!(error.reason(), reason);
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_full_disk_gets_its_room_back() {
+        static HUGE: SpeechModel = SpeechModel {
+            files: &[ModelFile {
+                bytes: 1 << 60,
+                ..TINY.files[0]
+            }],
+            ..TINY
+        };
+        let begun = |t: &Setup| {
+            let begun = t.store.root.join(".tiny.part-x1");
+            fs::create_dir_all(&begun).unwrap();
+            begun
+        };
+        let t = setup([]);
+        fs::write(begun(&t).join("vocab.txt"), WORDS).unwrap();
+        let e = t.store.install(&HUGE, &Http::new(), |_| ()).await.unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "The disk is full: the speech model needs 1152921504606 MB."
+        );
+        assert!(t.asked().is_empty() && t.left().is_empty(), "nothing begins");
+
+        // It was full before the end.
+        let t = setup(both());
+        fs::write(begun(&t).join("onnx"), "a file where a folder goes").unwrap();
+        let e = t.install().await.unwrap_err();
+        assert!(
+            e.starts_with("Cannot save the speech model: ") && t.left().is_empty(),
+            "{e}"
         );
     }
 

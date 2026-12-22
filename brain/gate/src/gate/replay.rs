@@ -1,5 +1,5 @@
 //! Every call in `tests/fixtures/runs.json`, made again: the same verdict,
-//! reason, question and keys. `tests/gate.rs` says in words what matters in
+//! reason, question and keys. `tests/all/gate.rs` says in words what matters in
 //! them.
 
 use std::cell::{Cell, RefCell};

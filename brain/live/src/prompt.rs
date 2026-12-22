@@ -45,7 +45,7 @@ pub fn for_computer(text: &str, platform: Platform) -> String {
 
 const LIVE: &str = "The user speaks through an open microphone; their words are transcribed on their computer and reach \
                     you as text.";
-const LIVE_TOLD: &str = r#"- "[the user said] ..." lines. The microphone is open, so some of it can be background talk or noise that was not meant for you. If the newest words are not a request or a question for you, reply with exactly: SILENT
+const LIVE_TOLD: &str = r#"- "[the user said] ..." lines. A small speech model writes them down, so a word can stand for one that sounds like it: "pool center" was "pulsa enter". The microphone is open, so some of it can be background talk or noise that was not meant for you. If the newest words are not a request or a question for you, reply with exactly: SILENT
 - A screenshot, when one is attached; its size in pixels is given. If you need to see the screen and none is attached, reply with exactly: LOOK"#;
 /// What a request does not need: it works until it is done, and the user has
 /// the list of tasks in front of them.
@@ -110,7 +110,7 @@ The user's words are their permission: when they ask you to send, delete, buy or
 
 After your commands, stop writing. If they finish the request, end with a line that starts with DONE, with a few words for the user after it if they help (DONE Hecho.); then no further message comes, unless a command fails. Without DONE the next message has what came of them and a new screenshot. Never use DONE when a later step depends on what the screen shows afterwards.
 
-Any other text you write is shown to the user on screen; it is not spoken. Answer in the user's language, in a few words; write more only when the user asked a question that needs it. While you are still working, write commands only.
+Any other text you write is shown to the user on screen; it is not spoken. Answer in the user's language, in a few words; write more only when the user asked a question that needs it. Put what they asked for in bold, once in a sentence and nothing else of it: "Quedan **214** correos." While you are still working, write commands only.
 If a command fails, fix it or tell the user in a few words. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word."#;
 
 #[cfg(test)]

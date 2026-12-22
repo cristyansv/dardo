@@ -75,8 +75,8 @@ impl App {
         let key = check.missing_key.iter().map(|key| {
             let model = &check.model;
             format!(
-                "Dardo.app uses {model}, which needs {key}, and none is saved in the app. Paste it in Dardo > \
-                 Settings > Models, or pick another model there."
+                "Dardo.app uses {model}, which needs {key}, and has none. Name another model in \
+                 ~/.config/dardo/config.toml."
             )
         });
         lacks.chain(shortcut).chain(key).collect()
@@ -167,8 +167,8 @@ mod tests {
                 Lack::Microphone.fix(),
                 "Dardo.app's talk shortcut does not work: ⌥Space is already used by another app. Pick another in \
                  Dardo > Settings.",
-                "Dardo.app uses openai:gpt-6-luna, which needs OPENAI_API_KEY, and none is saved in the app. Paste \
-                 it in Dardo > Settings > Models, or pick another model there.",
+                "Dardo.app uses openai:gpt-6-luna, which needs OPENAI_API_KEY, and has none. Name another model in \
+                 ~/.config/dardo/config.toml.",
             ]
         );
     }

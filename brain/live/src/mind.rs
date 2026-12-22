@@ -310,10 +310,13 @@ impl Reply {
     }
 }
 
+/// Also of Chinese and Japanese, and of Arabic.
+pub const QUESTION_MARKS: [char; 3] = ['?', '？', '؟'];
+
 /// The words end with a question. A "?" before that can be part of a link.
 fn asks(words: &str) -> bool {
-    let is_after_it = |c: char| !c.is_alphanumeric() && c != '?';
-    words.trim_end_matches(is_after_it).ends_with('?')
+    let is_after_it = |c: char| !c.is_alphanumeric() && !QUESTION_MARKS.contains(&c);
+    words.trim_end_matches(is_after_it).ends_with(QUESTION_MARKS)
 }
 
 /// Read a reply to its end. Its commands go out as soon as each is written.
@@ -601,6 +604,8 @@ mod tests {
     fn a_question_ends_with_its_mark() {
         for (words, is_one) in [
             ("Which Marta?", true),
+            ("どれですか？", true),
+            ("أي واحد؟", true),
             ("On it.\n¿Se lo mando a Marta (la de \"ventas\")?", true),
             ("Shall I write \"Are you coming?\"", true),
             ("It is at example.com/?q=flights", false),

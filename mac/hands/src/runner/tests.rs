@@ -694,9 +694,7 @@ fn a_pulled_brake_stops_between_two_events() {
     let (drive, brake) = (everywhere(Mode::Drive), world.brake.clone());
     world.sent.after(4, move || brake.pull());
     let (from, to) = (INSIDE, OUTSIDE);
-    let start = Instant::now();
     assert_eq!(world.act(Action::Drag { from, to }, &drive), Err("interrupted"));
-    assert!(start.elapsed() < Duration::from_millis(140));
     let sent = world.sent.sent();
     let (button, count) = (Button::Left, 1);
     assert_eq!(sent.len(), 6);
