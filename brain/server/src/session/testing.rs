@@ -188,6 +188,8 @@ pub struct App {
     /// not answer.
     pub there: RefCell<Option<Value>>,
     pub focused: RefCell<Option<Value>>,
+    /// How long it takes to say so.
+    pub tells_in: Cell<Duration>,
     /// The user says yes to every question, as soon as they see it.
     pub says_yes: Cell<bool>,
     frames: Cell<u32>,
@@ -215,6 +217,7 @@ impl App {
                 self.show_screen();
             }
             if kind == "ax.query" {
+                sleep(self.tells_in.get()).await;
                 let asked = if data["focus"] == true {
                     &self.focused
                 } else {
@@ -278,7 +281,7 @@ pub fn named(role: &str, title: &str) -> Value {
     json!({"role": role, "title": title, "x": 0, "y": 0, "w": 128, "h": 40})
 }
 
-/// A session, with an app that shows a first screen.
+/// A session and its app.
 pub struct World {
     pub session: Rc<Session>,
     pub place: Rc<Workplace>,
@@ -297,12 +300,23 @@ impl World {
     }
 
     pub fn with(asked: Value, model: Rc<dyn Model>, config: Config) -> World {
-        World::build(asked, model, config, true)
+        World::build(asked, model, config, true).shown()
     }
 
     /// Of an app that is not of this program.
     pub fn from_outside(asked: Value, config: Config) -> World {
-        World::build(asked, ScriptedModel::new([""; 0]), config, false)
+        World::build(asked, ScriptedModel::new([""; 0]), config, false).shown()
+    }
+
+    /// The app has just begun, and there was no picture yet. Nothing has to be
+    /// asked of a model.
+    pub fn unseen(asked: Value) -> World {
+        World::build(asked, ScriptedModel::new([""; 0]), judged_by_words(), true)
+    }
+
+    fn shown(self) -> World {
+        self.app.show_screen();
+        self
     }
 
     fn build(asked: Value, model: Rc<dyn Model>, config: Config, ours: bool) -> World {
@@ -344,10 +358,10 @@ impl World {
             draws_in: Cell::default(),
             there: RefCell::default(),
             focused: RefCell::default(),
+            tells_in: Cell::default(),
             says_yes: Cell::default(),
             frames: Cell::default(),
         });
-        app.show_screen();
         let working = session.clone();
         World {
             _app: Job::spawn(app.clone().run(events)),

@@ -7,15 +7,16 @@ use std::rc::Rc;
 
 use freefall_gate::Gate;
 use freefall_gate::acting::{self, Acting};
+use freefall_instant::Last;
 use freefall_kernel::clock::seconds;
 use freefall_kernel::job::unless;
 use freefall_kernel::model::Space;
 use freefall_kernel::{Config, Decider, SessionClock};
 use freefall_lines::keys::{is_media, is_screenshot};
-use freefall_lines::{Effect, Grammar, Verb};
+use freefall_lines::{Effect, Grammar, Verb, quote};
 use freefall_planner::{ElementStore, Ended, Forecast, Ids, Journal, Parts, Runner, Settings};
 use freefall_protocol::brain::{LiveActivity, Speaker};
-use freefall_protocol::{Label, Mode, ev};
+use freefall_protocol::{Label, Mode, WireCommand, ev};
 use tokio::sync::oneshot;
 use tokio::task::spawn_local;
 
@@ -25,10 +26,14 @@ use super::client::Client;
 use super::floor::{Floor, Turn};
 use super::hands::RunHands;
 use super::refusal::Refusal;
+use super::reported::name;
 use super::screen::Screen;
 use super::terms::Terms;
 use super::wire::Wire;
 use crate::services::{Judge, Services};
+
+/// Why a run ended that somebody stopped.
+pub const INTERRUPTED: &str = "interrupted";
 
 /// Whose lines go on from each other: in Background one that says no place goes
 /// where the last one worked. A task and an Insert go on from nobody's.
@@ -159,7 +164,10 @@ impl Workplace {
         let hands = Rc::new(RunHands::new(self.client.clone(), self.terms.clone(), self.clock));
         let gate = Gate::new(decider, hands.clone(), self.safety(mode), self.client.keyboard.clone());
         let parts = Parts {
-            settings: self.settings(mode, space),
+            settings: Settings {
+                blind: cause.blind,
+                ..self.settings(mode, space)
+            },
             gate: Rc::new(gate.for_the_user(cause.asked)),
             hands,
             ring: self.screen.ring.clone(),
@@ -203,15 +211,30 @@ impl Workplace {
         lines: &[String],
         unwanted: impl Future<Output = ()>,
     ) -> Result<Vec<Ended>, Refusal> {
-        const INTERRUPTED: &str = "interrupted";
-        unless(turn.stopped(), self.screen.fresh())
-            .await
-            .map_err(|_| INTERRUPTED)??;
+        // Every line is read for a picture, also when nothing on it matters.
+        if !cause.blind || self.screen.ring.newest().is_none() {
+            unless(turn.stopped(), self.screen.fresh())
+                .await
+                .map_err(|_| INTERRUPTED)??;
+        }
         let run = self.run(turn, cause, Space::Pixels, self.decider()?)?;
         match run.finish(unwanted, run.runner.act(lines)).await {
             (_, Some(_)) => Err(INTERRUPTED.into()),
             (ended, None) => Ok(ended?),
         }
+    }
+
+    /// Words on a card of an app that can `draw`: to read, to copy and to insert.
+    /// The user gets it whether the screen can be seen or not.
+    pub fn show_card(&self, words: &str) {
+        let card = WireCommand {
+            cmd_id: name(self.client.begin_line()),
+            line: format!("answer {}", quote(words)),
+            ..WireCommand::default()
+        };
+        // It is on its way, and nobody waits until it is there.
+        drop(self.client.run(card));
+        self.client.did(Last::said(self.clock.now()));
     }
 
     /// Stop whatever acts, and wait until it has let go of everything.
@@ -250,6 +273,7 @@ impl Workplace {
             max_turns: config.turns_for(mode == Mode::Drive),
             max_time: seconds(config.max_seconds),
             reaction: seconds(config.app_response_timeout_s),
+            blind: false,
         }
     }
 }

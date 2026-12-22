@@ -14,7 +14,7 @@ use freefall_text::text::squash;
 use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
 
-use super::asked::{Asked, Cause, end};
+use super::asked::{Asked, end};
 use super::floor::Turn;
 use super::instant::Instant;
 use super::live::LiveMode;
@@ -117,7 +117,7 @@ impl Desk for LiveDesk {
         let (is_harmless, place) = (order.is_harmless(), self.place.clone());
         let run = Box::pin(async move {
             let Some(turn) = place.floor.take() else {
-                return Ordered::Failed(BUSY.into());
+                return Ordered::Failed(order.give_back(&place, BUSY.into()));
             };
             // Before its lines: a text asks the app what has the keys.
             if order.needs_an_app() {
@@ -128,8 +128,8 @@ impl Desk for LiveDesk {
                 Ok(None) => return Ordered::Unknown(order.has_no_place()),
                 Err(why) => return Ordered::Failed(why),
             };
-            let ended = place.act(Rc::new(turn), Cause::this_line(), lines).await;
-            order.came(ended.map_err(|refusal| refusal.to_string()))
+            let ended = place.act(Rc::new(turn), order.cause(true), lines).await;
+            order.came(&place, ended.map_err(|refusal| refusal.to_string()))
         });
         Some(Order { is_harmless, run })
     }

@@ -532,6 +532,28 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_somebody_dictates_is_never_lost() {
+        let asked = json!({"mode": "drive", "capabilities": ["ax.focus", "draw"]});
+        let (world, live) = world(asked, judged_by_words());
+        let desk = desk(&world, &live).await;
+        world.app.focused.replace(Some(named("AXTextArea", "Message")));
+        // The app is late with the screen.
+        world
+            .place
+            .screen
+            .held(Some("nobody knows what has the keys".into()))
+            .unwrap();
+        let typed = desk.order("Escribe llego tarde.").unwrap().run.await;
+        assert!(matches!(typed, Ordered::Done(_)), "{typed:?}");
+        // Something else acts.
+        let _turn = desk.take_turn().unwrap();
+        let busy = desk.order("Escribe ya voy.").unwrap().run.await;
+        assert_eq!(busy, Ordered::Failed(BUSY.into()));
+        sleep(Duration::from_millis(1)).await;
+        assert_eq!(world.app.lines(), ["type \"llego tarde\"", "answer \"ya voy\""]);
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
     async fn what_it_said_goes_when_they_say_so() {
         let (world, live) = world(json!({"mode": "drive"}), config());
         let desk = desk(&world, &live).await;
