@@ -13,7 +13,7 @@ use crate::board::Mark;
 use crate::colour::{self, Colour};
 use crate::motion::Motion;
 use crate::overlay::Card;
-use crate::paint::{Canvas, Companion, Drawings, Rings, at_once, picture, rect};
+use crate::paint::{self, Canvas, Companion, Drawings, ICON, Rings, at_once, picture, rect};
 use crate::scene::Scene;
 use crate::shape::Shape;
 use crate::theme::Look;
@@ -56,6 +56,17 @@ impl Scene {
             voice: self.voice,
         }
     }
+}
+
+/// The app's icon, so many pixels wide: the bytes of a PNG.
+pub fn icon(pixels: u32) -> Vec<u8> {
+    let scale = f64::from(pixels) / ICON.w;
+    let canvas = Canvas {
+        look: Look::default(),
+        scale,
+        still_at: Some(Duration::ZERO),
+    };
+    at_once(|| picture(&paint::icon(canvas, pixels <= 32), scale))
 }
 
 /// A picture of what is over a wallpaper, made without a window.

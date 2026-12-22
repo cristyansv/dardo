@@ -10,6 +10,8 @@ mod drawings;
 mod drawn;
 mod figure;
 mod glass;
+#[cfg(any(test, feature = "testing"))]
+mod icon;
 mod looping;
 mod outline;
 mod page;
@@ -29,6 +31,8 @@ pub(crate) use canvas::{Canvas, at_once, colour};
 pub(crate) use companion::Companion;
 pub(crate) use drawings::Drawings;
 pub(crate) use glass::{Glass, Pane};
+#[cfg(any(test, feature = "testing"))]
+pub(crate) use icon::{ICON, icon};
 pub(crate) use outline::Outline;
 #[cfg(test)]
 pub(crate) use outline::holds;
