@@ -21,10 +21,10 @@ pub struct Sharing {
     voice_stays: bool,
     /// All the time, and not only when the user asks for something.
     live: bool,
-    /// It looks for newer versions of itself.
-    updates: bool,
     /// Only Claude gets it, and their plan with it pays.
     is_on_their_plan: bool,
+    /// It looks for newer versions of itself.
+    updates: bool,
 }
 
 impl Sharing {
@@ -48,8 +48,8 @@ impl Sharing {
             to,
             voice_stays,
             live,
-            updates: config.updates,
             is_on_their_plan,
+            updates: config.updates,
         }
     }
 
@@ -70,6 +70,14 @@ impl Sharing {
 
     /// For whoever reads it before they agree, and at any time after that.
     pub fn sentence(&self, settings: &Settings) -> String {
+        // What nearly everybody reads, before anything else of the app. So it
+        // has only what goes there, and in few words.
+        let is_plain = self.live && self.voice_stays && self.is_on_their_plan && settings.only_app.is_none();
+        if is_plain && !self.to.is_empty() {
+            return "Freefall listens until you mute it. It sends the words it hears and pictures of your screen to \
+                    Claude, on your plan. Your voice stays on this Mac."
+                .into();
+        }
         let updates = if self.updates { UPDATES } else { "" };
         format!("{}{updates}", self.of_the_user(settings))
     }
@@ -77,12 +85,6 @@ impl Sharing {
     fn of_the_user(&self, settings: &Settings) -> String {
         if self.to.is_empty() {
             return "Your screen and your voice stay on this Mac.".into();
-        }
-        // What nearly everybody reads, before anything else of the app.
-        if self.live && self.voice_stays && self.is_on_their_plan && settings.only_app.is_none() {
-            return "Freefall listens until you mute it. It sends the words it hears and pictures of your screen to \
-                    Claude, on your plan. Your voice stays on this Mac."
-                .into();
         }
         let when = if self.live {
             "While Live is on"
@@ -240,8 +242,8 @@ mod tests {
             to: vec!["Anthropic".into(), "OpenAI".into()],
             voice_stays: false,
             live: true,
-            updates: false,
             is_on_their_plan: false,
+            updates: false,
         };
         assert_eq!(
             live.sentence(&private),
@@ -253,8 +255,12 @@ mod tests {
     #[test]
     fn whoever_has_only_claude_reads_it_in_few_words() {
         let sentence = |config: &Config| Sharing::of(config, true).sentence(&Settings::default());
+        let as_it_comes = Config {
+            updates: true,
+            ..claude()
+        };
         assert_eq!(
-            sentence(&claude()),
+            sentence(&as_it_comes),
             "Freefall listens until you mute it. It sends the words it hears and pictures of your screen to Claude, \
              on your plan. Your voice stays on this Mac."
         );
