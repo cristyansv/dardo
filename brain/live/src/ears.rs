@@ -31,6 +31,9 @@ const AGAIN: usize = 4 * RATE as usize;
 /// As the microphone sends them.
 const CHUNK: usize = RATE as usize / 50;
 
+/// So long people look for the next word, in the middle of a sentence.
+const THINKS: Duration = Duration::from_secs(2);
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Heard {
     /// The user began to talk, or went on after a pause.
@@ -145,6 +148,11 @@ impl Ears {
         for chunk in since.chunks(CHUNK) {
             self.feed(chunk);
         }
+    }
+
+    /// What was heard is not all of it: they have more time to go on.
+    pub fn wait(&mut self) {
+        self.vad.wait(THINKS);
     }
 
     /// What was heard says it all, and nothing else is coming. What the user
@@ -333,6 +341,24 @@ mod tests {
         );
         let new = model.heard.borrow()[1];
         assert!(new < 24 * 800, "{new} samples");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn who_looks_for_a_word_has_time_for_it() {
+        let (start, all) = ("I cannot come to the", "I cannot come to the party");
+        let model = ScriptedRecognizer::saying([start, all, start]);
+        let mut ears = ears(&model);
+        let first = [speech(600), quiet(300)];
+        assert_eq!(in_order(&mut ears, &first).await, [Heard::Talking, paused(start)]);
+        ears.wait();
+        assert_eq!(
+            in_order(&mut ears, &[quiet(1500), speech(400), quiet(600)]).await,
+            [Heard::Talking, paused(all), Heard::Done]
+        );
+        assert_eq!(in_order(&mut ears, &first).await, [Heard::Talking, paused(start)]);
+        ears.wait();
+        assert_eq!(in_order(&mut ears, &[quiet(1600)]).await, []);
+        assert_eq!(in_order(&mut ears, &[quiet(200)]).await, [Heard::Done]);
     }
 
     #[tokio::test(start_paused = true)]

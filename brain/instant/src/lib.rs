@@ -25,7 +25,7 @@ mod pointer;
 mod scroll;
 mod words;
 
-pub use dictation::Dictation;
+pub use dictation::{Dictation, is_unfinished};
 pub use intent::{InstantError, Intent, did_not_run};
 pub use last::Last;
 pub use phrase::{Situation, is_dictation, recognize};

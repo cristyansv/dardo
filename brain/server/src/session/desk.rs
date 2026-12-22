@@ -2,7 +2,7 @@
 
 use std::rc::{Rc, Weak};
 
-use freefall_instant::{Last, is_dictation};
+use freefall_instant::{Last, is_dictation, is_unfinished};
 use freefall_kernel::Model;
 use freefall_kernel::redact::redact;
 use freefall_lines::{Element, Point};
@@ -136,6 +136,10 @@ impl Desk for LiveDesk {
 
     fn is_dictation(&self, words: &str) -> bool {
         is_dictation(words)
+    }
+
+    fn is_unfinished(&self, words: &str) -> bool {
+        is_unfinished(words)
     }
 
     fn take_turn(&self) -> Option<Box<dyn ActingTurn>> {

@@ -527,6 +527,7 @@ mod tests {
         assert!(matches!(unknown, Ordered::Unknown(_)), "{unknown:?}");
         assert!(desk.order("open the letter from Ana and answer it").is_none());
         assert!(desk.is_dictation("Escribe que no puedo ir") && !desk.is_dictation("open the letter from Ana"));
+        assert!(desk.is_unfinished("Escribe que no puedo ir a la.") && !desk.is_unfinished("Escribe que no puedo."));
         let _turn = desk.take_turn().unwrap();
         let busy = desk.order("next song").unwrap().run.await;
         assert_eq!(busy, Ordered::Failed(BUSY.into()));

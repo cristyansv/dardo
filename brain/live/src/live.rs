@@ -343,6 +343,9 @@ impl Talk {
         if is_stop(said) || is_mute(said) || said.is_empty() && interrupted.is_none() {
             return None;
         }
+        if self.desk.is_unfinished(said) {
+            self.sounds.ears.wait();
+        }
         let order = if goes_on { None } else { self.desk.order(said) };
         let history = &mut self.mind.history;
         history.suppose();
@@ -761,6 +764,28 @@ mod tests {
                 assert!(told.contains("[the user said] open the mail\n"), "{told}");
                 assert!(told.contains("[the user said] and close it\n"), "{told}");
                 assert_eq!(call.lines(), ["press tab"]);
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn who_looks_for_a_word_in_the_middle_is_not_cut_off() {
+        LocalSet::new()
+            .run_until(async {
+                let (start, all) = ("go to the", "go to the next one");
+                let call = Call::start(ok(&[start, all, start]), [PRESS, PRESS, PRESS]).await;
+                call.hear(speech(600)).await;
+                call.hear(quiet(1500)).await;
+                assert_eq!(call.news(), [News::Talking(true), heard(start, false)]);
+                call.say().await;
+                assert_eq!(call.lines(), ["press tab"]);
+                assert!(call.model.prompt(1).contains(&format!("[the user said] {all}\n\n[A")));
+                // They do not find it.
+                call.hear(speech(600)).await;
+                call.hear(quiet(1900)).await;
+                assert_eq!(call.lines().len(), 1);
+                call.hear(quiet(200)).await;
+                assert_eq!(call.lines().len(), 2);
             })
             .await;
     }

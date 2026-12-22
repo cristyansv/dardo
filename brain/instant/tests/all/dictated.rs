@@ -1,7 +1,7 @@
 //! What is dictated word for word, and what only sounds like it. A text that
 //! is wrong is worse than one that comes a second later.
 
-use freefall_instant::{Situation, is_dictation, recognize};
+use freefall_instant::{Situation, is_dictation, is_unfinished, recognize};
 use freefall_kernel::{Frame, Platform};
 use freefall_lines::quote;
 
@@ -1008,4 +1008,71 @@ fn a_text_to_write_is_known_by_its_first_words() {
     ] {
         assert!(!is_dictation(begins), "{begins}");
     }
+}
+
+#[test]
+fn nobody_ends_with_a_word_that_needs_another() {
+    for said in [
+        "Escribe mañana no puedo ir a la.",
+        "Escribe un correo a Ana y",
+        "Abre la carpeta de…",
+        "Busca vuelos para mi",
+        "Busca un regalo para",
+        "Type we can move our call to.",
+        "Open the",
+        "Dile que",
+        // A speech model writes an article with nothing after it as "él".
+        "Escribe lo vemos él.",
+        "Escribe mañana tengo un, eh.",
+        "Escribe necesitamos más, ¿eh?",
+        "Escribe te mando el mmm.",
+        "Escribe la semana que viene hacemos el, este.",
+        "Type we need to talk about the, um.",
+        "Type I will send you the, ah.",
+    ] {
+        assert!(is_unfinished(said), "{said}");
+        assert_eq!(recognize(said, &LIVE), None, "{said}");
+    }
+    for said in [
+        "Escribe mañana no puedo ir.",
+        "Escribe nos vemos a la una.",
+        "¿Para quién es el té?",
+        "Creo que sí.",
+        "Es para ti.",
+        "Se lo doy a él.",
+        "Quiero este.",
+        "Para.",
+        "Vale, para.",
+        "What is it for?",
+        "Zoom in.",
+        "",
+        "…",
+    ] {
+        assert!(!is_unfinished(said), "{said}");
+    }
+}
+
+/// They stopped in the middle, and the speech model wrote a mark there.
+#[test]
+fn a_text_with_a_break_in_it_is_for_the_model() {
+    assert_for_the_model(&[
+        "Escribe tenemos que subir el. Pricing en enero.",
+        "Escribe tenemos que subir el, pricing en enero.",
+        "Escribe estoy con un... Proveedor, dame un rato.",
+        "Escribe lo vemos él. Lunes con calma.",
+        "Escribe la semana que viene hacemos el, este, launch de la app.",
+        "Type we should ship it on Monday or. Tuesday.",
+        "Type I will send you the, invoice tomorrow.",
+        "Type the new version is, ah, almost ready.",
+    ]);
+    assert_typed(&[
+        (
+            "Escribe no voy porque, la verdad, estoy cansado.",
+            "no voy porque, la verdad, estoy cansado",
+        ),
+        (
+            "Escribe este viernes no puedo, es para él. Mañana hablamos.",
+            "este viernes no puedo, es para él. Mañana hablamos.",
+        ),
+    ]);
 }
