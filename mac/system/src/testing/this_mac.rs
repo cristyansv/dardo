@@ -6,8 +6,8 @@ use dispatch2::{DispatchQueue, DispatchTime};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
-use objc2_core_foundation::{CFBoolean, CFDictionary, CFRetained, CFString, CFType};
-use objc2_core_graphics::CGSessionCopyCurrentDictionary;
+
+use crate::is_locked;
 
 /// Runs them when the user asked for it. `what`: they do to the Mac.
 pub fn on_this_mac(what: &str, tests: impl FnOnce()) {
@@ -32,13 +32,4 @@ pub fn app_behind(main: MainThreadMarker) -> Retained<NSApplication> {
         NSApplication::sharedApplication(main).setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     });
     app
-}
-
-fn is_locked() -> bool {
-    let session = CGSessionCopyCurrentDictionary();
-    // SAFETY: its keys are strings, and its values are some object.
-    let session =
-        session.map(|session| unsafe { CFRetained::cast_unchecked::<CFDictionary<CFString, CFType>>(session) });
-    let locked = session.and_then(|session| session.get(&CFString::from_static_str("CGSSessionScreenIsLocked")));
-    locked.is_some_and(|locked| locked.downcast_ref::<CFBoolean>().is_some_and(CFBoolean::as_bool))
 }

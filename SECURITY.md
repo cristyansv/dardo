@@ -35,7 +35,8 @@ What counts, above all:
   Live on, whoever the microphone hears can ask for something.
 - **Your silence.** What you did not ask for is on the screen for three seconds,
   and then it happens, unless you say anything but a yes or thanks. Who does not
-  look does not see it. Money you never spoke of waits for a yes, and so do what
+  look does not see it, and while the screen is locked nobody can: then it waits
+  for a yes. Money you never spoke of waits for a yes, and so do what
   another program asks for and a text that hides a command: letters spelled in
   escape codes, or a line that starts another agent. For everything else there is a
   switch in the settings, "Ask me before it sends, deletes or closes": use it when

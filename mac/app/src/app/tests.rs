@@ -2134,6 +2134,21 @@ async fn announce(world: &World, id: &str) {
     world.say("confirm.request", about).await;
 }
 
+/// Nobody can see it there and stop it.
+#[tokio::test(flavor = "local")]
+async fn nothing_goes_by_itself_behind_a_locked_screen() {
+    let world = World::ready().await;
+    world.mac.locked.set(true);
+    announce(&world, "q1").await;
+    after(5.0).await;
+    assert_eq!(
+        (answers(&world), world.scene().asks.as_deref()),
+        (vec![], Some("Press Send"))
+    );
+    after(56.0).await;
+    assert_eq!(answers(&world), [("q1".into(), false)]);
+}
+
 /// The count of the app is only for what goes by itself.
 #[tokio::test(flavor = "local")]
 async fn there_is_time_to_think_about_a_question() {

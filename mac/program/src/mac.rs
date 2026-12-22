@@ -97,6 +97,10 @@ impl freefall_app::Mac for Mac {
         freefall_system::clicks()
     }
 
+    fn is_locked(&self) -> bool {
+        freefall_system::is_locked()
+    }
+
     fn is_online(&self) -> bool {
         // Any two that are far away.
         let far = [
