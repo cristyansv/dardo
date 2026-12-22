@@ -82,6 +82,16 @@ pub fn a_field_keeps_its_text_its_selection_and_the_keyboard(mtm: MainThreadMark
     assert_eq!(editor.selectedRange(), NSRange::new(5, 3));
 }
 
+pub fn a_hint_is_as_high_as_what_is_written_in_its_place(mtm: MainThreadMarker) {
+    let shown = Shown::new(Page::from([ask("")]), mtm);
+    let field = shown.named::<NSTextField>("Ask");
+    let height = || field.intrinsicContentSize().height;
+    let hint = height();
+    shown.sheet.show(Page::from([ask("Jump")]), true);
+    // A line of its own letters: the middle of both is that of the field.
+    assert!((hint - height()).abs() <= 1.0, "{hint} {}", height());
+}
+
 pub fn a_cleared_field_is_empty(mtm: MainThreadMarker) {
     let shown = Shown::new(Page::from([ask("open the mail")]), mtm);
     let field = shown.named::<NSTextField>("Ask");

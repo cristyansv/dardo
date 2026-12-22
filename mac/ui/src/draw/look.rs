@@ -120,10 +120,18 @@ pub struct Theme {
 
 impl Theme {
     pub fn of(view: &NSView) -> Theme {
-        let appearance = view.effectiveAppearance();
+        Theme::in_which(&view.effectiveAppearance())
+    }
+
+    /// Of what is being drawn, for who knows no view.
+    pub fn now() -> Theme {
+        Theme::in_which(&NSAppearance::currentDrawingAppearance())
+    }
+
+    fn in_which(appearance: &NSAppearance) -> Theme {
         Theme {
-            is_dark: is_dark(&appearance),
-            is_strong: is_strong(&appearance),
+            is_dark: is_dark(appearance),
+            is_strong: is_strong(appearance),
         }
     }
 }
