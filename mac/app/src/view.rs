@@ -114,16 +114,16 @@ pub struct Problem {
     pub fix: Fix,
 }
 
-/// What the button next to a problem does.
+/// What puts a problem right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fix {
-    /// Has it brought.
+    /// To have it brought.
     Claude(Missing),
-    /// Asks macOS for it.
+    /// To ask macOS for it.
     Allow(Lack),
-    /// Shows the models.
+    /// To look at the models again.
     Models,
-    /// Tries once more.
+    /// To try once more.
     Again,
 }
 

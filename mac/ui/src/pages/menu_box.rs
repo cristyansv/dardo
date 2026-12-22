@@ -1,11 +1,10 @@
 //! The box that opens from the menu bar: how things are, what is wrong if
 //! anything is, and a few rows as in a menu.
 
-use freefall_app::{Fix, Status, View, Wish};
+use freefall_app::{Status, View, Wish};
 use freefall_protocol::Mode;
-use freefall_stage::brand::NAME;
 
-use super::first_steps::bring;
+use super::first_steps;
 use super::how::how;
 use super::talk_keys;
 use super::version::in_short;
@@ -19,6 +18,12 @@ const BACKGROUND: &str = "Say “play some jazz” and go on typing.\nIt leaves 
 
 pub fn page(view: &View, own: &Own) -> Page {
     let how = line(how(view)).marked(Mark::Dart(light(view.status())));
+    let (how, wrong) = if first_steps::is_needed(view) {
+        // That page says what they have to do, and has the button for it.
+        (how.opens(|own| own.open(Window::FirstSteps)), vec![])
+    } else {
+        (how, what_is_wrong(view))
+    };
     // A tap of these keys does the same as the switch.
     let (keys, trouble) = match talk_keys(view, own) {
         Ok(keys) => (keys.to_string(), vec![]),
@@ -32,7 +37,7 @@ pub fn page(view: &View, own: &Own) -> Page {
     let settings = settings.opens(|own| own.open(Window::Settings));
     let quit = line("Quit").opens(|own| own.todo.push(Todo::Quit));
     let menu = [live.apart(), background.close(), settings.apart(), quit.close()];
-    let above = [how].into_iter().chain(what_is_wrong(view)).chain(trouble);
+    let above = [how].into_iter().chain(wrong).chain(trouble);
     Page(above.chain(menu).collect())
 }
 
@@ -52,37 +57,25 @@ fn stay_behind(on: bool, own: &mut Own) {
     });
 }
 
-/// In a sentence, and under it what puts it right if they have to.
+/// In a sentence, and under it a button if it does not go on by itself.
 fn what_is_wrong(view: &View) -> Vec<Row> {
-    if let Some(problem) = &view.problem {
-        let fix = match problem.fix {
-            Fix::Allow(lack) => primary(format!("Allow {}", lack.name()), |own| own.open(Window::FirstSteps)),
-            Fix::Claude(missing) => primary(bring(missing), |own| {
-                own.wish(Wish::Claude);
-                own.open(Window::FirstSteps);
-            }),
-            Fix::Models | Fix::Again => primary("Try again", |own| own.wish(Wish::Again)),
-        };
-        vec![sentence(&problem.notice.full), bare(fix)]
-    } else if view.asks {
-        let read = primary("Read what is sent", |own| own.open(Window::FirstSteps));
-        vec![sentence(format!("{NAME} sends nothing before you agree.")), bare(read)]
-    } else {
+    let Some(problem) = &view.problem else {
         let waits = view.live_waits.iter();
-        waits.map(|why| sentence(&why.full)).collect()
-    }
+        return waits.map(|why| sentence(&why.full)).collect();
+    };
+    let again = primary("Try again", |own| own.wish(Wish::Again));
+    vec![sentence(&problem.notice.full), bare(again)]
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
-    use freefall_app::{Missing, Notice, Problem, Settings, Shortcut, Talk, Update};
-    use freefall_data::Lack;
+    use freefall_app::{Fix, Missing, Notice, Problem, Settings, Shortcut, Talk, Update};
     use freefall_protocol::Label;
 
     use super::*;
-    use crate::testing::samples::{ready, release};
+    use crate::testing::samples::{blind, installed, ready, release, without_claude};
 
     fn doing(label: Label) -> View {
         View {
@@ -192,20 +185,24 @@ mod tests {
     }
 
     #[test]
+    fn what_the_first_page_is_for_stands_there_and_its_first_row_opens_it() {
+        for view in [installed(), without_claude(Some(Missing::SignIn), false), blind()] {
+            let mut own = Own::default();
+            let page = shown(&view);
+            assert_eq!(page.0.len(), shown(&ready()).0.len(), "{:?}", page.words());
+            page.open("Needs you", &mut own);
+            assert!(matches!(own.todo[..], [Todo::Open(Window::FirstSteps)]));
+        }
+        assert!(shown(&ready()).0[0].press.is_none(), "they are done with it");
+    }
+
+    #[test]
     fn a_problem_comes_with_what_puts_it_right() {
         let mut own = Own::default();
-        let page = shown(&broken(Fix::Allow(Lack::Screen)));
-        assert_eq!(page.words()[1], "It does not work, and this is why.");
-        page.press("Allow Screen Recording", &mut own);
-        assert!(matches!(own.todo.pop(), Some(Todo::Open(Window::FirstSteps))));
-        let signed_out = broken(Fix::Claude(Missing::SignIn));
-        shown(&signed_out).press("Sign in", &mut own);
-        assert!(matches!(
-            std::mem::take(&mut own.todo)[..],
-            [Todo::Wish(Wish::Claude), Todo::Open(Window::FirstSteps)]
-        ));
         for fix in [Fix::Again, Fix::Models] {
-            shown(&broken(fix)).press("Try again", &mut own);
+            let page = shown(&broken(fix));
+            assert_eq!(page.words()[1], "It does not work, and this is why.");
+            page.press("Try again", &mut own);
             assert!(matches!(own.wishes()[..], [Wish::Again]));
         }
     }
@@ -228,14 +225,6 @@ mod tests {
             !words.words().contains(&"The microphone is gone."),
             "one thing at a time"
         );
-    }
-
-    #[test]
-    fn who_gets_what_is_there_to_read_before_anything_is_sent() {
-        let mut own = Own::default();
-        let asks = View { asks: true, ..ready() };
-        shown(&asks).press("Read what is sent", &mut own);
-        assert!(matches!(own.todo[..], [Todo::Open(Window::FirstSteps)]));
     }
 
     #[test]
