@@ -1,6 +1,7 @@
 //! The tasks, from the request to what the next task hears about it. A model
-//! plans them, but for the few whose words say what to do.
+//! does them, but for the few whose words say what to do.
 
+mod errand;
 mod report;
 mod wanted;
 
@@ -11,7 +12,7 @@ use std::rc::{Rc, Weak};
 use freefall_kernel::clock::seconds;
 use freefall_kernel::job::unless;
 use freefall_kernel::model::Space;
-use freefall_kernel::{Decider, egress};
+use freefall_kernel::{Conversation, Decider, egress};
 use freefall_planner::{Briefing, Minds, Outcome, Planner, Runner, drawing_news};
 use freefall_protocol::brain::DrawEvent;
 use freefall_protocol::{Label, Mode};
@@ -41,7 +42,9 @@ pub struct Started {
 enum Way {
     /// Its words say it.
     Instant(Instant, Option<Rc<dyn Decider>>),
-    /// By the model of this name.
+    /// By a model that writes the whole way at once.
+    Errand(Box<dyn Conversation>),
+    /// Turn by turn, by the model of this name.
     Planned(String, Minds),
 }
 
@@ -51,6 +54,8 @@ pub struct Planning {
     /// The task at work.
     runner: RefCell<Weak<Runner>>,
     drawing_news: RefCell<Vec<String>>,
+    /// Started ahead for the next errand, by its spec.
+    next: RefCell<Option<(String, Box<dyn Conversation>)>>,
 }
 
 impl Planning {
@@ -60,6 +65,7 @@ impl Planning {
             memory: Memory::default(),
             runner: RefCell::default(),
             drawing_news: RefCell::default(),
+            next: RefCell::default(),
         }
     }
 
@@ -78,7 +84,10 @@ impl Planning {
         };
         let way = match instant {
             Some(instant) => Way::Instant(instant, self.decider(wanted.how.decider)?),
-            None => self.planned(mode, wanted.how)?,
+            None => match self.for_an_errand(mode, &wanted.how) {
+                Some(model) => Way::Errand(model),
+                None => self.planned(mode, wanted.how)?,
+            },
         };
         place.terms.switch(mode)?;
         let task = match wanted.what {
@@ -133,12 +142,13 @@ impl Planning {
         place.services.decider(&format!("structured:{model}"))
     }
 
-    async fn work_on(&self, task: u64, turn: Turn, way: Way) {
+    async fn work_on(self: &Rc<Self>, task: u64, turn: Turn, way: Way) {
         let turn = Rc::new(turn);
         self.place.board.publish();
         let work = async {
             match way {
                 Way::Instant(instant, decider) => self.run_line(task, turn.clone(), instant, decider).await,
+                Way::Errand(model) => self.run_errand(task, turn.clone(), model).await,
                 Way::Planned(model, minds) => self.carry_out(task, turn.clone(), &model, minds).await,
             }
         };
@@ -146,6 +156,11 @@ impl Planning {
         let ending = ending.unwrap_or_else(|_| self.gave_up(task, "task", "Task failed".into()));
         self.place.board.end(task, ending);
         drop(turn);
+        self.get_ready().await;
+    }
+
+    fn title(&self, task: u64) -> String {
+        self.place.board.tasks.get(task).map(|t| t.title).unwrap_or_default()
     }
 
     /// The user asked for one line.
@@ -176,7 +191,7 @@ impl Planning {
     async fn carry_out(&self, task: u64, turn: Rc<Turn>, model: &str, minds: Minds) -> Ending {
         let place = &self.place;
         place.show(Label::Thinking);
-        let title = place.board.tasks.get(task).map(|t| t.title).unwrap_or_default();
+        let title = self.title(task);
         let space = place.config.coordinate_space.or(minds.model.space());
         let run = match place.run(turn, &title, space, minds.decider.clone()) {
             Ok(run) => run,
@@ -189,7 +204,14 @@ impl Planning {
             (_, Some(Cut::Late)) => Outcome::OutOfTime,
             (outcome, None) => outcome,
         };
-        self.remember(task, &title, &outcome, &run.runner);
+        if place.terms.mode() == Mode::Guide {
+            let shown: Vec<_> = run.runner.lines().iter().map(ToString::to_string).collect();
+            self.memory.answered(&title, &shown.join("; "));
+        } else {
+            let said = run.runner.said();
+            let last = said[said.len().saturating_sub(2)..].join(" ");
+            self.remember(task, &title, &outcome, &last);
+        }
         self.report(task, &outcome, model)
     }
 

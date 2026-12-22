@@ -2,8 +2,7 @@
 
 use freefall_kernel::redact::redact;
 use freefall_kernel::{Platform, egress};
-use freefall_planner::{Outcome, Runner};
-use freefall_protocol::Mode;
+use freefall_planner::Outcome;
 use freefall_text::text::{len, prefix, squash};
 
 use super::Planning;
@@ -12,19 +11,12 @@ use crate::session::board::Ending;
 pub(super) const MAX_MESSAGE: usize = 300;
 
 impl Planning {
-    /// For the tasks after this one.
-    pub(super) fn remember(&self, task: u64, title: &str, outcome: &Outcome, runner: &Runner) {
+    /// For the tasks after this one. `said`: the last words for the user.
+    pub(super) fn remember(&self, task: u64, title: &str, outcome: &Outcome, said: &str) {
         let place = &self.place;
-        let mode = place.terms.mode();
-        if mode == Mode::Guide {
-            let shown: Vec<_> = runner.lines().iter().map(ToString::to_string).collect();
-            self.memory.answered(title, &shown.join("; "));
-            return;
-        }
-        let said = runner.said();
-        let result = result(outcome, &said[said.len().saturating_sub(2)..].join(" "));
         let by_user = place.board.is_by_user(task);
-        self.memory.remember(place.clock.now(), mode, title, &result, by_user);
+        let (now, mode) = (place.clock.now(), place.terms.mode());
+        self.memory.remember(now, mode, title, &result(outcome, said), by_user);
     }
 
     /// How it ended, for the user and the task list.

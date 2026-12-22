@@ -10,7 +10,7 @@ use std::time::Duration;
 use freefall_kernel::connection::Message;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::testing::{ScriptedDecider, ScriptedModel, ScriptedRecognizer};
-use freefall_kernel::{Config, Job, Model, Recognizer};
+use freefall_kernel::{Config, Conversation, Job, Model, Recognizer};
 use freefall_live::Finder;
 use freefall_picture::Picture;
 use freefall_planner::{AppNotes, Ids, Journal};
@@ -41,6 +41,8 @@ pub fn jpeg(level: u8) -> Vec<u8> {
 
 pub struct FakeServices {
     pub model: RefCell<Rc<dyn Model>>,
+    /// The one that is kept running, if there is one.
+    pub kept: RefCell<Option<Rc<ScriptedModel>>>,
     pub decider: Rc<ScriptedDecider>,
     pub speech: Rc<ScriptedRecognizer>,
     pub call: Rc<FakeCall>,
@@ -54,6 +56,7 @@ impl FakeServices {
     pub fn with(model: Rc<dyn Model>) -> FakeServices {
         FakeServices {
             model: RefCell::new(model),
+            kept: RefCell::default(),
             decider: Rc::default(),
             speech: ScriptedRecognizer::saying([]),
             call: Rc::default(),
@@ -67,6 +70,11 @@ impl Services for FakeServices {
     fn model(&self, spec: &str) -> Result<Rc<dyn Model>, String> {
         self.asked.borrow_mut().push(spec.to_owned());
         Ok(self.model.borrow().clone())
+    }
+
+    fn conversation(&self, _: &str, _: &str) -> Option<Box<dyn Conversation>> {
+        let kept = self.kept.borrow().clone()?;
+        Some(Box::new(kept))
     }
 
     /// As in the program, the offline words are nobody to ask.

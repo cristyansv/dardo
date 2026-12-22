@@ -3,6 +3,7 @@
 mod board;
 mod calls;
 mod client;
+mod desk;
 mod floor;
 mod hands;
 mod insert;
@@ -35,7 +36,7 @@ use freefall_protocol::brain::{ClientEvent, ClientState, Incoming, InputTextAppe
 use freefall_protocol::media::{self, MediaKind};
 use freefall_protocol::{Mode, NackScope, Origin, SessionCreated, ev};
 use freefall_speech::{clean_transcript, early_enabled, is_stop};
-use futures_util::future::join;
+use futures_util::future::join3;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use self::board::Ending;
@@ -133,7 +134,7 @@ impl Session {
                 }
             }
         };
-        join(fulfil, self.place.board.follow()).await;
+        join3(fulfil, self.place.board.follow(), self.planning.get_ready()).await;
         pending().await
     }
 

@@ -1,7 +1,5 @@
 //! Live in this session: turning it on and off.
 
-mod desk;
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -10,12 +8,12 @@ use freefall_kernel::egress::{self, ON_DEVICE_SPEECH};
 use freefall_kernel::redact::redact;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::{Config, Job};
-use freefall_live::{Eyes, Finder};
+use freefall_live::Finder;
 use freefall_protocol::brain::LiveState;
 use freefall_protocol::{Label, ev};
 use freefall_text::text::{prefix, squash};
 
-use self::desk::LiveDesk;
+use super::desk::LiveDesk;
 use super::planning::Planning;
 use super::workplace::Workplace;
 use crate::services::{Call, LiveParts};
@@ -107,16 +105,12 @@ impl LiveMode {
         // Claude Code points by itself, in the screenshot that it gets when
         // something was not found.
         let pointer = (!egress::gets_words(spec)).then_some(&place.config.grounder);
-        Finder {
-            desk: Rc::new(LiveDesk {
-                place: place.clone(),
-                planning: self.planning.clone(),
-            }),
-            eyes: Eyes::new(place.screen.ring.clone(), place.screen.hold.clone(), place.clock),
-            // One that cannot be made is told with the first line.
-            judge: place.decider().unwrap_or_default(),
-            pointer: pointer.and_then(|spec| place.services.model(spec).ok()),
-        }
+        let desk = LiveDesk {
+            place: place.clone(),
+            planning: self.planning.clone(),
+            turn: None,
+        };
+        desk.finder(pointer.and_then(|spec| place.services.model(spec).ok()))
     }
 
     fn started(self: &Rc<Self>, spec: &str, call: Box<dyn Call>) {
@@ -198,8 +192,8 @@ mod tests {
     use serde_json::{Value, json};
     use tokio::time::{sleep, timeout};
 
-    use super::desk::MAX_WORDS;
     use super::*;
+    use crate::session::desk::MAX_WORDS;
     use crate::session::testing::{FakeCall, World};
 
     const CLAUDE: &str = "claude-code:opus";

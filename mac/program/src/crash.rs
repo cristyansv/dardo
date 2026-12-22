@@ -33,6 +33,9 @@ mod tests {
         write_down(file.clone());
         assert!(panic::catch_unwind(|| panic!("what somebody wrote")).is_err());
         let written = std::fs::read_to_string(file).unwrap();
-        assert!(written.contains("src/crash.rs:") && !written.contains("wrote"), "{written}");
+        assert!(
+            written.contains("src/crash.rs:") && !written.contains("wrote"),
+            "{written}"
+        );
     }
 }

@@ -4,6 +4,7 @@
 mod command;
 mod desk;
 mod ears;
+mod errand;
 mod eyes;
 mod finder;
 mod history;
@@ -21,9 +22,11 @@ mod tools;
 
 pub use desk::{ActingTurn, Delegated, Desk, News};
 pub use ears::RATE;
+pub use errand::Errand;
 pub use eyes::{Eyes, VISIBLY};
 pub use finder::Finder;
 pub use live::{Live, Parts};
-pub use prompt::{for_computer, instructions};
+pub use mind::Answer;
+pub use prompt::{Reaches, for_computer, instructions};
 pub use targets::Targets;
 pub use tools::{AFTER_A_FAILURE, Tools};

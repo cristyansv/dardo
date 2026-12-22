@@ -21,6 +21,9 @@ use crate::request::needs_screen;
 use crate::targets::Targets;
 use crate::tools::Tools;
 
+/// Replies to one thing that the user said.
+const STEPS: usize = 8;
+
 /// What a conversation is made of.
 pub struct Parts {
     /// It was told the [`crate::instructions`].
@@ -58,7 +61,7 @@ impl Live {
             },
             notes,
             user: User::new(desk.clone()),
-            mind: Mind::new(parts.model, tools, eyes, parts.clock),
+            mind: Mind::new(parts.model, tools, eyes, parts.clock, STEPS),
             desk,
         };
         Ok(Live {
@@ -269,7 +272,11 @@ impl Talk {
             let mut work = pin!(self.mind.answer(task.look, &task.sure));
             loop {
                 match unless(self.sounds.next(), work.as_mut()).await {
-                    Ok(()) => break None,
+                    Ok(answer) => {
+                        let problem = answer.problem().map(News::Says);
+                        problem.into_iter().for_each(|problem| self.desk.tell(problem));
+                        break None;
+                    }
                     Err(Event::Heard(Heard::Done)) => {
                         self.user.finishes();
                         // It is set only here: the user finishes once.

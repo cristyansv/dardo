@@ -212,6 +212,15 @@ pub enum Cut {
     Late,
 }
 
+/// Ends when somebody wants the turn back, or it is `too_late`. The answer
+/// says why.
+pub async fn cut(turn: &Turn, too_late: impl Future<Output = ()>) -> (Cut, String) {
+    match unless(turn.stopped(), too_late).await {
+        Err(why) => (Cut::Stopped, why),
+        Ok(()) => (Cut::Late, "its time was up".into()),
+    }
+}
+
 impl Run {
     /// Do `work`, and end it when it has to stop or it is `too_late`. It ends
     /// by itself even then, because it lets go of the mouse first.
@@ -220,14 +229,8 @@ impl Run {
         too_late: impl Future<Output = ()>,
         work: impl Future<Output = T>,
     ) -> (T, Option<Cut>) {
-        let cut = async {
-            match unless(self.turn.stopped(), too_late).await {
-                Err(why) => (Cut::Stopped, why),
-                Ok(()) => (Cut::Late, "its time was up".into()),
-            }
-        };
         let mut work = pin!(work);
-        match unless(cut, work.as_mut()).await {
+        match unless(cut(&self.turn, too_late), work.as_mut()).await {
             Ok(done) => (done, None),
             Err((cut, why)) => {
                 self.runner.stop(&why);

@@ -4,7 +4,7 @@ use std::future::pending;
 use std::rc::Rc;
 
 use freefall_kernel::speech::Samples;
-use freefall_kernel::{Decider, Model, Platform, Recognizer, SessionClock};
+use freefall_kernel::{Conversation, Decider, Model, Platform, Recognizer, SessionClock};
 use freefall_live::{Finder, Live};
 use freefall_planner::{AppNotes, Journal};
 use futures_util::future::LocalBoxFuture;
@@ -16,6 +16,10 @@ pub type Judge = Result<Option<Rc<dyn Decider>>, String>;
 pub trait Services {
     /// The error says what is wrong with the spec.
     fn model(&self, spec: &str) -> Result<Rc<dyn Model>, String>;
+
+    /// One that is kept running and remembers what it was told, after the
+    /// instructions in `system`. `None`: this one is asked anew each time.
+    fn conversation(&self, spec: &str, system: &str) -> Option<Box<dyn Conversation>>;
 
     /// Judges a line when no rule does. `None`: only the safety gate's own
     /// check on this computer. The error says what is wrong with the spec.

@@ -9,7 +9,7 @@ use std::rc::Rc;
 use freefall_kernel::{Conversation, Frame, ModelError, SessionClock, StreamTiming};
 use freefall_lines::drawing::MAX_ANSWER;
 use freefall_lines::quote;
-use freefall_text::text::{is_printable_char, prefix};
+use freefall_text::text::{is_printable_char, prefix, squash};
 use futures_util::StreamExt;
 use futures_util::future::try_join;
 use futures_util::stream::{LocalBoxStream, iter};
@@ -22,8 +22,6 @@ use crate::history::History;
 use crate::reply::{Line, Lines};
 use crate::tools::{AFTER_A_FAILURE, Tools};
 
-/// Replies to one request.
-const MAX_STEPS: usize = 8;
 /// Commands of one reply. A long form needs fewer.
 const MAX_COMMANDS: usize = 40;
 /// What the model is told of one, in characters.
@@ -41,8 +39,33 @@ pub struct Mind {
     tools: Tools,
     eyes: Eyes,
     clock: SessionClock,
+    /// Replies to one request.
+    most_steps: usize,
     /// The reply under way.
     reply: RefCell<Reply>,
+}
+
+/// How the answer to a request ended.
+#[derive(Debug)]
+pub enum Answer {
+    /// With these last words, which the user has seen. There may be none.
+    Given(String),
+    /// With a question for the user, which they have seen.
+    Asked(String),
+    /// After so many replies, which are all that it may write.
+    Unfinished(usize),
+    Failed(ModelError),
+}
+
+impl Answer {
+    /// For the user, when it did not end well.
+    pub fn problem(&self) -> Option<String> {
+        match self {
+            Answer::Given(_) | Answer::Asked(_) => None,
+            Answer::Unfinished(steps) => Some(format!("Stopped after {steps} steps.")),
+            Answer::Failed(problem) => Some(prefix(&squash(&problem.to_string()), MAX_PROBLEM).to_owned()),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -79,7 +102,7 @@ struct Limits<'a> {
 }
 
 impl Mind {
-    pub fn new(model: Box<dyn Conversation>, tools: Tools, eyes: Eyes, clock: SessionClock) -> Mind {
+    pub fn new(model: Box<dyn Conversation>, tools: Tools, eyes: Eyes, clock: SessionClock, most_steps: usize) -> Mind {
         Mind {
             model,
             history: History::default(),
@@ -87,6 +110,7 @@ impl Mind {
             tools,
             eyes,
             clock,
+            most_steps,
             reply: RefCell::default(),
         }
     }
@@ -100,18 +124,19 @@ impl Mind {
 
     /// Answer what the history has for the model, until there is nothing left
     /// to do. `look`: with the screen from the start.
-    pub async fn answer(&mut self, look: bool, sure: &SetOnce<()>) {
-        if let Err(problem) = self.steps(look, sure).await {
-            sure.wait().await;
-            let problem = problem.to_string();
-            let problem = problem.split_whitespace().collect::<Vec<_>>().join(" ");
-            self.tools.say(prefix(&problem, MAX_PROBLEM));
+    pub async fn answer(&mut self, look: bool, sure: &SetOnce<()>) -> Answer {
+        match self.steps(look, sure).await {
+            Ok(answer) => answer,
+            Err(problem) => {
+                sure.wait().await;
+                Answer::Failed(problem)
+            }
         }
     }
 
-    async fn steps(&mut self, mut look: bool, sure: &SetOnce<()>) -> Result<(), ModelError> {
+    async fn steps(&mut self, mut look: bool, sure: &SetOnce<()>) -> Result<Answer, ModelError> {
         let (mut acted, mut recheck) = (None, true);
-        for _ in 0..MAX_STEPS {
+        for _ in 0..self.most_steps {
             let frame = match acted.take() {
                 Some(t) => self.eyes.look_after(t).await,
                 None if look => self.eyes.look(),
@@ -138,21 +163,24 @@ impl Mind {
             sure.wait().await;
             let mut reply = self.close("");
             if reply.finishes() {
-                reply.words.extend(reply.done.filter(|words| !words.is_empty()));
-                if !reply.silent {
-                    let words = reply.words.join("\n");
-                    self.asks = words.contains('?');
-                    self.show(&words).await;
+                if reply.silent {
+                    return Ok(Answer::Given(String::new()));
                 }
-                return Ok(());
+                reply.words.extend(reply.done.filter(|words| !words.is_empty()));
+                let words = reply.words.join("\n");
+                self.asks = words.contains('?');
+                self.show(&words).await;
+                return Ok(match self.asks {
+                    true => Answer::Asked(words),
+                    false => Answer::Given(words),
+                });
             }
             if !reply.words.is_empty() {
                 self.tools.say(&reply.words.join("\n"));
             }
             (look, recheck) = (true, true);
         }
-        self.tools.say(&format!("Stopped after {MAX_STEPS} steps."));
-        Ok(())
+        Ok(Answer::Unfinished(self.most_steps))
     }
 
     /// One reply, and its commands. The answer is when the last one on the
@@ -330,19 +358,20 @@ mod tests {
     use std::time::Duration;
     use tokio::time::{Instant, sleep, timeout};
 
+    const STEPS: usize = 3;
     const LOOK: &str = "[A screenshot of the screen as it is now is attached; it is 320x240 pixels.]";
     const NO_LOOK: &str = "[No screenshot is attached. Reply LOOK if you need to see the screen.]";
 
     fn mind(world: &World, model: &Rc<ScriptedModel>) -> Mind {
         let tools = world.tools(unbounded_channel().0);
-        Mind::new(Box::new(model.clone()), tools, world.eyes(), world.clock)
+        Mind::new(Box::new(model.clone()), tools, world.eyes(), world.clock, STEPS)
     }
 
     /// The user said `words`, and has finished.
-    async fn answer(world: &World, model: &Rc<ScriptedModel>, words: &str, look: bool) {
+    async fn answer(world: &World, model: &Rc<ScriptedModel>, words: &str, look: bool) -> Answer {
         let mut mind = mind(world, model);
         mind.history.tell(words);
-        mind.answer(look, &SetOnce::new_with(Some(()))).await;
+        mind.answer(look, &SetOnce::new_with(Some(()))).await
     }
 
     fn says(words: &str) -> News {
@@ -353,7 +382,8 @@ mod tests {
     async fn acts_and_closes_without_a_second_reply() {
         let world = World::new();
         let model = ScriptedModel::new(["click 100 50\npress enter\nDONE Done."]);
-        answer(&world, &model, "press accept", true).await;
+        let ended = answer(&world, &model, "press accept", true).await;
+        assert!(matches!(ended, Answer::Given(words) if words == "Done."));
         assert_eq!(*world.desk.lines.borrow(), ["click 100 50", "press enter"]);
         assert_eq!(*world.desk.news.borrow(), [says("Done.")]);
         assert_eq!((model.turns(), model.sent.borrow()[0].images), (1, 1));
@@ -472,30 +502,24 @@ mod tests {
             let mut mind = mind(&world, &model);
             mind.history.tell("hello");
             let sure = SetOnce::new();
-            {
-                let mut work = std::pin::pin!(mind.answer(false, &sure));
-                assert!(timeout(Duration::from_secs(9), work.as_mut()).await.is_err());
-                assert!(world.desk.lines.borrow().is_empty() && world.desk.news.borrow().is_empty());
-                sure.set(()).unwrap();
-                work.await;
-            }
+            let mut work = std::pin::pin!(mind.answer(false, &sure));
+            assert!(timeout(Duration::from_secs(9), work.as_mut()).await.is_err());
+            assert!(world.desk.lines.borrow().is_empty() && world.desk.news.borrow().is_empty());
+            sure.set(()).unwrap();
+            let problems = usize::from(work.await.problem().is_some());
             let (lines, news) = (world.desk.lines.take(), world.desk.news.take());
-            assert_eq!(lines.len() + news.len(), 1, "{lines:?} {news:?}");
+            assert_eq!(lines.len() + news.len() + problems, 1, "{lines:?} {news:?}");
         }
     }
 
     #[tokio::test(start_paused = true)]
-    async fn silence_is_not_shown_and_a_problem_is() {
+    async fn silence_is_not_shown_and_a_problem_fits_in_the_bubble() {
         let world = World::new();
         let model = ScriptedModel::new(["SILENT\n(They talk to somebody else.)"]);
-        answer(&world, &model, "and then I told her", false).await;
-        assert!(world.desk.news.borrow().is_empty());
+        let ended = answer(&world, &model, "and then I told her", false).await;
+        assert!(world.desk.news.borrow().is_empty() && ended.problem().is_none());
         let model = ScriptedModel::new([ModelError::other(format!("no\n  credit{}", ".".repeat(300)))]);
-        answer(&world, &model, "hello", false).await;
-        let news = world.desk.news.take();
-        let [News::Says(problem)] = &news[..] else {
-            panic!("{news:?}")
-        };
+        let problem = answer(&world, &model, "hello", false).await.problem().unwrap();
         assert!(problem.starts_with("no credit..") && problem.len() == MAX_PROBLEM);
     }
 
@@ -525,15 +549,15 @@ mod tests {
         let world = World::new();
         let again = "press tab\n".repeat(MAX_COMMANDS + 1);
         let model = ScriptedModel::new([again.as_str(); 20]);
-        answer(&world, &model, "go on", false).await;
-        assert_eq!(model.turns(), MAX_STEPS);
+        let ended = answer(&world, &model, "go on", false).await;
+        assert_eq!(ended.problem().unwrap(), "Stopped after 3 steps.");
+        assert_eq!(model.turns(), STEPS);
         assert!(
             model
                 .prompt(1)
                 .contains("press tab (not run: at most 40 commands in one reply)")
         );
-        assert_eq!(world.desk.lines.borrow().len(), MAX_STEPS * MAX_COMMANDS);
-        assert_eq!(*world.desk.news.borrow(), [says("Stopped after 8 steps.")]);
+        assert_eq!(world.desk.lines.borrow().len(), STEPS * MAX_COMMANDS);
     }
 
     #[tokio::test(start_paused = true)]
