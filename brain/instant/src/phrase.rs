@@ -15,7 +15,7 @@ use crate::last::Last;
 use crate::link::link;
 use crate::name::name_to_open;
 use crate::orders;
-use crate::scroll::scroll;
+use crate::scroll::{is_to_read, scroll};
 use crate::words::{
     as_order, split_first, without_a_bit, without_courtesies, without_courtesies_before, without_first, without_last,
 };
@@ -28,7 +28,7 @@ const QUOTATION_MARKS: [char; 7] = ['"', '\'', '“', '”', '‘', '«', '»'];
 const MAIL: [&str; 5] = ["Mail", "Microsoft Outlook", "Outlook", "Spark", "Thunderbird"];
 
 /// What the words alone do not say.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Situation<'a> {
     pub platform: Platform,
     /// The app that input goes to, when it is known.
@@ -76,7 +76,7 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
     if !request.contains(QUOTATION_MARKS) {
         let words: Vec<&str> = iter::once(verb).chain(words.iter().skip(taken).copied()).collect();
         let (words, little) = without_a_bit(&words);
-        if let Some(last) = situation.last.filter(|last| last.is_fresh(situation.now)) {
+        if let Some(last) = situation.last.as_ref().filter(|last| last.is_fresh(situation.now)) {
             let more = last.more(&words, little);
             if more.is_some() || last.is_unclear(&words) {
                 return more;
@@ -86,7 +86,8 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
             return order.press(situation.platform, situation.app, little);
         }
         let click = || click(&words).filter(|_| !situation.overheard);
-        if let Some(intent) = scroll(&words, little).or_else(click) {
+        let alone = !situation.overheard || situation.app.is_some_and(is_to_read);
+        if let Some(intent) = scroll(&words, little, alone).map(Intent::Scroll).or_else(click) {
             return Some(intent);
         }
     }

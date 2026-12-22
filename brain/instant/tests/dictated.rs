@@ -28,7 +28,7 @@ fn assert_lines<'a>(table: impl IntoIterator<Item = (&'a str, Option<Vec<String>
     let mut wrong = vec![];
     for (said, expected) in table {
         for situation in [LIVE, ASKED] {
-            let done = lines(said, situation);
+            let done = lines(said, situation.clone());
             if done != expected {
                 wrong.push(format!("{said:?}: {done:?} (overheard: {})", situation.overheard));
             }
@@ -697,18 +697,18 @@ fn what_the_speech_model_cannot_write_down_is_for_the_model() {
 /// Return starts a new line there.
 #[test]
 fn a_mail_is_not_sent_with_return() {
-    let mail = Situation {
+    let mail = || Situation {
         app: Some("Mail"),
         ..LIVE
     };
-    assert_eq!(lines("Escribe un saludo cordial y envíalo.", mail), None);
-    assert_eq!(lines("Escribe gracias por todo y envíalo.", mail), None);
+    assert_eq!(lines("Escribe un saludo cordial y envíalo.", mail()), None);
+    assert_eq!(lines("Escribe gracias por todo y envíalo.", mail()), None);
     assert_eq!(
-        lines("Escribe gracias por todo y dale a enter.", mail),
+        lines("Escribe gracias por todo y dale a enter.", mail()),
         Some(vec![typed("gracias por todo"), "press return".into()])
     );
     assert_eq!(
-        lines("Escribe gracias por todo.", mail),
+        lines("Escribe gracias por todo.", mail()),
         Some(vec![typed("gracias por todo")])
     );
 }

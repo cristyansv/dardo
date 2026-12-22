@@ -31,7 +31,7 @@ impl Instant {
             platform: place.terms.platform,
             app: app.as_deref(),
             now: place.clock.now(),
-            last: place.client.last.get(),
+            last: place.client.last.borrow().clone(),
             overheard,
         };
         recognize(title, &situation).map(|intent| Instant {
@@ -162,10 +162,10 @@ mod tests {
     async fn no_model_hears_of_it() {
         let world = world(json!({}));
         say(&world, "Scroll down.").await;
-        assert_eq!(world.app.lines(), ["scroll 64 48 0 360"]);
+        assert_eq!(world.app.lines(), ["scroll 64 48 0 120"], "for apps that know no pages");
         assert_eq!(world.app.labels(), ["Working", "Listening"]);
         assert_eq!(world.app.values("task.updated", "state"), ["active", "done"]);
-        assert_eq!(last_note(&world), "instant: scroll 64 48 0 360 (ok)");
+        assert_eq!(last_note(&world), "instant: scroll 64 48 down (ok)");
         assert!(world.app.heard("error").is_empty() && !world.place.floor.is_busy());
     }
 

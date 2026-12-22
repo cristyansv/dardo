@@ -177,7 +177,7 @@ mod tests {
         for (line, placed) in [
             ("click @t1", "click 1200 568"),
             ("click @\"search field\"", "click 1036 568"),
-            ("scroll @'search field' 0 5", "scroll 1036 568 0 5"),
+            ("scroll @'search field' down", "scroll 1036 568 down"),
             ("drag @\"search field\" @\"Go\"", "drag 1036 568 1200 568"),
             ("- circle @t1 30", "- circle 1200 568 30"),
             ("press enter", "press enter"),
@@ -269,7 +269,7 @@ mod tests {
         };
         assert_eq!(targets.put_in("click 1036 568").await, guess("click 1036 568"));
         targets.find("search field").await.unwrap();
-        for line in ["click 1036 568", "click 1052 552", "scroll 1036 568 0 5"] {
+        for line in ["click 1036 568", "click 1052 552", "scroll 1036 568 down"] {
             assert_eq!(targets.put_in(line).await.as_deref(), Ok(line));
         }
         for line in [

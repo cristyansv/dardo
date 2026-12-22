@@ -1,6 +1,6 @@
 //! The app at the other end: the lines it runs and the questions it answers.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Duration;
@@ -31,7 +31,7 @@ pub struct Client {
     /// What the lines hold down there.
     pub keyboard: Rc<Keyboard>,
     /// For "again" and "a bit more", whoever did it.
-    pub last: Cell<Option<Last>>,
+    pub last: RefCell<Option<Last>>,
     /// When the keys are where the last line put them, at the earliest.
     pub settles: Cell<f64>,
     /// How many lines began so far. The next one has the next number.
@@ -48,7 +48,7 @@ impl Client {
             wire,
             reported: Reported::default(),
             keyboard: Rc::default(),
-            last: Cell::default(),
+            last: RefCell::default(),
             settles: Cell::default(),
             lines: Cell::default(),
             questions: Cell::default(),

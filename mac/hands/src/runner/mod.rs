@@ -6,6 +6,7 @@ mod apps;
 mod element;
 mod menu;
 mod open;
+mod scroll;
 mod send;
 #[cfg(test)]
 mod tests;
