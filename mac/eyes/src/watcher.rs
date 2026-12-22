@@ -80,8 +80,6 @@ pub(crate) struct Watcher<C, L> {
     secrets: Secrets,
     gate: Gate,
     hold: Option<Holding>,
-    /// A picture came too soon to be looked at.
-    is_behind: bool,
     /// When the last picture left.
     sent: Option<Instant>,
     /// What it was, to send it once more while nothing changes.
@@ -119,7 +117,6 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
             secrets: Secrets::default(),
             gate: Gate::default(),
             hold: None,
-            is_behind: false,
             sent: None,
             last: None,
             asked: None,
@@ -192,13 +189,12 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
         match event {
             Event::Picture { pixels, at, is_new } => {
                 self.called(now);
-                let is_wanted = is_new || self.is_behind || self.hold.is_some() || self.is_due(now);
+                let is_wanted = is_new || self.hold.is_some() || self.is_due(now);
                 let opens = self.pace.opens(now);
                 if is_wanted && opens <= now {
                     self.consider(&pixels, at, now)?;
                 } else if is_wanted {
                     // The last one of a change comes too soon as well.
-                    self.is_behind = true;
                     self.next = opens + MOVES;
                 }
             }
@@ -283,7 +279,6 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
             return Ok(false);
         }
         self.pace.looks(now);
-        self.is_behind = false;
         let Some(secrets) = self.secrets_in(&target, now)? else {
             return Ok(false);
         };
@@ -311,9 +306,6 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
         let Some(jpeg) = jpeg else {
             return Ok(true);
         };
-        if changed.is_some() {
-            self.pace.changes(at);
-        }
         // The app can have ended meanwhile.
         self.aim.app_runs()?;
         self.audience.tell(Seen::Shot(Shot {

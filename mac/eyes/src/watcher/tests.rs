@@ -44,7 +44,7 @@ struct Stage {
     seen: UnboundedReceiver<Seen>,
     is_gone: Arc<AtomicBool>,
     /// The hands are at work until then, and every picture counts.
-    acted: Arc<Mutex<Option<Instant>>>,
+    acted: Arc<Mutex<Instant>>,
     start: Instant,
 }
 
@@ -61,9 +61,9 @@ impl Stage {
             is_gone: is_gone.clone(),
         };
         let aim = Aim::new(sight, 1280, desk.clone(), own.clone(), FakeCamera::new(start));
-        let acted = Arc::new(Mutex::new(Some(start + Duration::from_secs(60))));
+        let acted = Arc::new(Mutex::new(start + Duration::from_secs(60)));
         let hands = acted.clone();
-        let pace = Pace::new(4, Box::new(move || *hands.lock().unwrap()));
+        let pace = Pace::new(4, Box::new(move || Some(*hands.lock().unwrap())));
         let watcher = Watcher::new(aim, pace, FakeLooker::default(), desk.clone(), audience, 91, start);
         Stage {
             watcher,
@@ -97,12 +97,12 @@ impl Stage {
 
     /// The hands have done nothing since then.
     fn hands_rest_since(&self, seconds: f64) {
-        *self.acted.lock().unwrap() = Some(self.at(seconds));
+        *self.acted.lock().unwrap() = self.at(seconds);
     }
 
-    /// They have done nothing at all, so nobody waits for a picture.
+    /// Nobody waits for a picture: the last thing they did was long ago.
     fn nobody_waits(&self) {
-        self.acted.lock().unwrap().take();
+        *self.acted.lock().unwrap() = self.start - Duration::from_secs(60);
     }
 
     fn camera(&mut self) -> &mut FakeCamera {
@@ -300,26 +300,6 @@ fn the_last_state_leaves_also_when_it_came_too_soon() {
     assert_eq!(stage.next(), 1.5);
 }
 
-/// It says that nothing changed since the picture that came too soon.
-#[test]
-fn a_still_screen_brings_what_came_too_soon() {
-    let mut stage = Stage::screen();
-    stage.nobody_waits();
-    stage.change(0.1, WHITE);
-    stage.change(0.15, 0);
-    let black = || Drawing::new(160, 120, |_, _| 0);
-    stage.picture(0.2, black(), false);
-    assert_eq!((stage.shots().len(), stage.next()), (1, 0.45));
-    stage.picture(0.4, black(), false);
-    assert_eq!(stage.shots().len(), 1);
-    stage.picture(0.8, black(), false);
-    assert_eq!(
-        stage.watcher.looker.scopes.len(),
-        2,
-        "and no other one before it is time"
-    );
-}
-
 #[test]
 fn a_change_that_was_taken_back_is_not_asked_for_twice() {
     let mut stage = Stage::screen();
@@ -338,27 +318,12 @@ fn every_picture_leaves_while_the_hands_act_and_a_while_after() {
     stage.nobody_waits();
     stage.change(0.1, WHITE);
     stage.hands_rest_since(0.15);
-    let times = [0.2, 0.23, 0.26, 1.6, 1.63, 1.66, 1.71, 1.74];
+    let times = [0.2, 0.23, 0.26, 1.6, 1.63, 1.66, 1.7];
     for (now, light) in times.into_iter().zip([0, WHITE].into_iter().cycle()) {
         stage.change(now, light);
     }
     let left: Vec<_> = stage.shots().iter().map(|shot| shot.captured).collect();
-    let first_change_and_a_while = [0.1, 0.2, 0.23, 0.26, 1.6, 1.63, 1.66];
-    assert_eq!(left, first_change_and_a_while.map(|seconds| stage.at(seconds)));
-}
-
-#[test]
-fn what_comes_of_it_much_later_is_followed_as_closely() {
-    let mut stage = Stage::screen();
-    stage.change(0.1, WHITE);
-    stage.hands_rest_since(0.2);
-    stage.stillness(1.2);
-    stage.stillness(2.3);
-    for (now, light) in [3.0, 3.03, 3.06].into_iter().zip([0, WHITE, 0]) {
-        stage.change(now, light);
-    }
-    let left: Vec<_> = stage.shots().iter().map(|shot| shot.captured).collect();
-    assert_eq!(left, [0.1, 1.2, 2.3, 3.0, 3.03, 3.06].map(|seconds| stage.at(seconds)));
+    assert_eq!(left, [0.1, 0.2, 0.23, 0.26, 1.6, 1.63].map(|seconds| stage.at(seconds)));
 }
 
 #[test]
