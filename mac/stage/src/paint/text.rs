@@ -83,8 +83,10 @@ impl Text {
         }
         if !how.wraps {
             style.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-            // All of a list begin at the same edge.
+            // All of a list begin at the same edge, and have their letters
+            // as far apart.
             style.setAlignment(NSTextAlignment::Left);
+            style.setTighteningFactorForTruncation(0.0);
         }
         // SAFETY: the values are what these names ask for, and the range is
         // all of the text.
@@ -283,6 +285,24 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn what_is_cut_is_set_like_the_rest_of_a_list() {
+        let words = "Find the cheapest train to Valencia on Friday";
+        let all = line(words, BODY, 380.0);
+        // Two that have hardly less room than they need, and one with half.
+        for width in [all.size().width - 2.0, all.size().width - 8.0, 150.0] {
+            let cut = line(words, BODY, width);
+            assert!(cut.is_cut(), "{width}");
+            let [all, cut] = [&all, &cut].map(|text| painted(text, room(0.0, 0.0, 380.0, 21.0), 2.0));
+            let before_the_dots = 2 * (width as usize - 30);
+            let is_same = all
+                .iter()
+                .zip(&cut)
+                .all(|(all, cut)| all[..before_the_dots] == cut[..before_the_dots]);
+            assert!(is_same, "{width}");
         }
     }
 

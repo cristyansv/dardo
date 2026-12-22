@@ -17,6 +17,7 @@ use crate::mood::{Mood, Moods};
 use crate::notice::Notice;
 use crate::question::Question;
 use crate::scene::{Does, Hint, Scene, Trip};
+use crate::stress::whole;
 use crate::touch::{Touch, Waits};
 use crate::wait::Wait;
 
@@ -99,8 +100,13 @@ impl Stage {
         self.change(|scene| scene.moods.done(now));
     }
 
-    /// Right after an error it says all of what went wrong.
+    /// All of an answer. Right after an error it is all of what went wrong.
     pub fn say(&mut self, text: &str, now: Instant) {
+        self.saying(&whole(text.trim()), now);
+    }
+
+    /// What the agent says while it speaks: all of it so far.
+    pub fn saying(&mut self, text: &str, now: Instant) {
         let failed = self.scene.borrow().moods.at(now).mood == Mood::Error;
         self.speak(text, if failed { Voice::Warns } else { Voice::Said }, now);
     }
@@ -159,10 +165,9 @@ impl Stage {
     }
 
     fn speak(&mut self, text: &str, voice: Voice, now: Instant) {
-        let text = text.trim();
         self.change(|scene| {
-            let new = Bubble::new(text, voice, scene.bubble.as_ref(), now);
-            scene.bubble = (!text.is_empty()).then_some(new);
+            let new = Bubble::new(text.trim(), voice, scene.bubble.as_ref(), now);
+            scene.bubble = (!new.text.is_empty()).then_some(new);
         });
     }
 
@@ -314,6 +319,8 @@ impl Stage {
 
 #[cfg(test)]
 mod tests {
+    use std::ops::Range;
+
     use freefall_system::testing::FakeDesk;
     use freefall_system::{Handle, Mapping, Rect};
 
@@ -500,8 +507,26 @@ mod tests {
         holds(&world, "Opening it", Voice::Said, 20);
         world.stage.typing("Hi Ana,\n", world.at(30));
         holds(&world, "Hi Ana,", Voice::Typed, 30);
-        world.stage.say("  ", world.at(50));
-        assert_eq!(world.scene().bubble, None, "nothing said");
+        for nothing in ["  ", "**"] {
+            world.stage.say(nothing, world.at(50));
+            assert_eq!(world.scene().bubble, None, "nothing said");
+        }
+    }
+
+    #[test]
+    fn a_short_answer_stands_out_once_it_is_all_there() {
+        let mut world = World::new();
+        let stressed = |world: &World| -> Vec<String> {
+            let bubble = world.scene().bubble.unwrap();
+            let part = |part: &Range<usize>| bubble.text[part.clone()].to_owned();
+            bubble.stressed.iter().map(part).collect()
+        };
+        world.stage.say(" Done. ", world.start);
+        assert_eq!(stressed(&world), ["Done"]);
+        world.stage.saying("Your", world.at(10));
+        assert!(stressed(&world).is_empty(), "the agent goes on");
+        world.stage.saying("Your next meeting is at **four**", world.at(20));
+        assert_eq!(stressed(&world), ["four"]);
     }
 
     #[test]

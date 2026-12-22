@@ -40,6 +40,7 @@ mod shape;
 mod signs;
 mod stage;
 mod stay;
+mod stress;
 mod taken;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -47,6 +48,7 @@ mod theme;
 mod touch;
 mod wait;
 
+pub use answer::plain;
 pub use blur::Blur;
 pub use choices::{Choices, Speed};
 pub use following::{Seen, Watch};

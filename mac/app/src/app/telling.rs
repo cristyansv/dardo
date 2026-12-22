@@ -6,7 +6,7 @@ use freefall_eyes::Hold;
 use freefall_hands::Takeover;
 use freefall_protocol::brain::{LiveTranscript, Speaker};
 use freefall_protocol::{ErrorEvent, Label, NackScope, TaskUpdated};
-use freefall_stage::Touch;
+use freefall_stage::{Touch, plain};
 use futures_util::stream::once;
 
 use super::live::Live;
@@ -39,7 +39,7 @@ impl App {
             Told::Says(text) => {
                 stage.say(&text, now());
                 if self.view.settings.speaks && self.live == Live::Off {
-                    self.read_aloud(&text);
+                    self.read_aloud(&plain(&text));
                 }
                 self.answer(text);
                 self.serves();
@@ -73,7 +73,7 @@ impl App {
                     self.tongue.hears(&text);
                 }
                 Speaker::Agent => {
-                    stage.say(&text, now());
+                    stage.saying(&text, now());
                     self.serves();
                 }
             },

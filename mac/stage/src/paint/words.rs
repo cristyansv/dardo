@@ -23,7 +23,7 @@ pub(crate) enum Style {
     Heading,
     /// To read.
     Body,
-    /// To press, and what stands out in a text.
+    /// To press.
     Strong,
     /// Beside a drawing.
     Label,
@@ -60,13 +60,12 @@ impl Style {
         lettering::font(self.letters(), weight, is_italic)
     }
 
-    /// Of a part of a text in this one. A title has no parts.
-    fn of(self, part: &Run) -> Style {
+    /// Of a part of a text in this one. Only a text to read has code.
+    fn part(self, part: &Run) -> Retained<NSFont> {
         match part {
-            _ if self != Style::Body => self,
-            Run { code: true, .. } => Style::Code,
-            Run { bold: true, .. } => Style::Strong,
-            _ => self,
+            Run { code: true, .. } if self == Style::Body => lettering::code(),
+            Run { bold: true, .. } => lettering::font(self.letters(), Weight::Strong, part.italic),
+            _ => self.font(part.italic),
         }
     }
 }
@@ -88,21 +87,23 @@ impl Words {
             text: text.to_owned(),
             ..Run::default()
         };
-        Words::marked(&[run], style, ink)
+        Words::marked(&[run], style, ink, ink)
     }
 
-    /// With their bold and italic parts, and with code.
-    pub fn marked(runs: &[Run], style: Style, ink: Colour) -> Words {
+    /// With their bold and italic parts, and with code. What is bold is
+    /// `stressed` with an ink of its own.
+    pub fn marked(runs: &[Run], style: Style, ink: Colour, stressed: Colour) -> Words {
         let text = NSMutableAttributedString::new();
         for run in runs {
-            let style = style.of(run);
-            let part = lettering::written(&run.text, style.letters(), &style.font(run.italic));
+            let part = lettering::written(&run.text, style.letters(), &style.part(run));
+            let ink = colour(if run.bold { stressed } else { ink });
+            // SAFETY: a colour is what this attribute takes, and the range is
+            // all of the part.
+            unsafe {
+                part.addAttribute_value_range(NSForegroundColorAttributeName, &ink, NSRange::new(0, part.length()))
+            };
             text.appendAttributedString(&part);
         }
-        let all = NSRange::new(0, text.length());
-        // SAFETY: a colour is what this attribute takes, and the range is all
-        // of the text.
-        unsafe { text.addAttribute_value_range(NSForegroundColorAttributeName, &colour(ink), all) };
         Words {
             text,
             letters: style.letters(),

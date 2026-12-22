@@ -934,8 +934,9 @@ async fn an_answer_stays_until_they_close_it() {
     world.wish(Wish::CloseCard).await;
     assert_eq!(world.view().card, None);
     world.change(|settings| settings.speaks = true).await;
-    world.say("say", json!({"text": "It is Tuesday."})).await;
+    world.say("say", json!({"text": "It is **Tuesday**."})).await;
     assert_eq!(*world.sound.read.borrow(), ["It is Tuesday."]);
+    assert_eq!(world.scene().bubble.as_deref(), Some("It is Tuesday."));
     world.wish(Wish::Ask("open Notes".into())).await;
     let left = (world.view().card, world.scene().bubble);
     assert_eq!(left, (None, None), "that was about something else");
