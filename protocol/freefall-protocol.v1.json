@@ -201,7 +201,7 @@
         "ok": {"type": "boolean"},
         "at": {"type": "number", "description": "Client clock (the session ts clock) when the OS event was posted."},
         "error": {"type": "string", "description": "Why it did not run, for the model: a short code, and what there is to say after a colon."},
-        "observed": {"type": "object", "description": "opened_app: the name of the app that open brought to the front."}
+        "observed": {"type": "object", "description": "opened_app: the name of the app that open brought to the front. unread, and true: the line sent what is in the box of a program in a terminal, or hurried what waits there, and nobody knows yet whether it was read. ax.query can ask."}
       },
       "examples": [{"cmd_id": "0002", "ok": false, "at": 2.5, "error": "stale_target"}]
     },
@@ -296,9 +296,10 @@
       "type": "object", "required": ["query_id", "elements"], "additionalProperties": false,
       "properties": {
         "query_id": {"type": "string"},
-        "elements": {"type": "array", "items": {"$ref": "#/$defs/AXElement"}}
+        "elements": {"type": "array", "items": {"$ref": "#/$defs/AXElement"}},
+        "unread": {"enum": ["sending", "queued", "compacting"], "description": "What was sent has not been read. sending: the key is on its way, so ask again in a moment. queued: it waits until the program is through with what it is at. compacting: the same, while the program compacts its conversation, which no key hurries. Absent: it was read, or nobody can say."}
       },
-      "examples": [{"query_id": "ax_1", "elements": [{"role": "button", "title": "Search", "x": 700, "y": 130, "w": 68, "h": 28}]}]
+      "examples": [{"query_id": "ax_1", "elements": [{"role": "button", "title": "Search", "x": 700, "y": 130, "w": 68, "h": 28}]}, {"query_id": "ax_4", "elements": [], "unread": "queued"}]
     },
     "AXElements": {
       "x-events": ["ax.elements"], "x-direction": "client-to-brain",
@@ -486,9 +487,10 @@
         "at": {"type": "object", "required": ["x", "y", "frame_seq"], "additionalProperties": false,
                "description": "Only for clients that announce ax.at: answer just the element that would take a click at this pixel of that frame, or none.",
                "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}, "frame_seq": {"type": "integer", "minimum": 0}}},
-        "focus": {"type": "boolean", "description": "Only for clients that announce ax.focus, and true: answer just the element that has the keys now, with its app, or none. Never what is written in it."}
+        "focus": {"type": "boolean", "description": "Only for clients that announce ax.focus, and true: answer just the element that has the keys now, with its app, or none. Never what is written in it."},
+        "unread": {"type": "boolean", "description": "Only after a line whose observed said unread, and true: answer just whether that was read by now. Never what is written there."}
       },
-      "examples": [{"query_id": "ax_1"}, {"query_id": "ax_2", "at": {"x": 640, "y": 360, "frame_seq": 17}}, {"query_id": "ax_3", "focus": true}]
+      "examples": [{"query_id": "ax_1"}, {"query_id": "ax_2", "at": {"x": 640, "y": 360, "frame_seq": 17}}, {"query_id": "ax_3", "focus": true}, {"query_id": "ax_4", "unread": true}]
     },
     "Tokens": {
       "x-events": ["tokens.today"], "x-direction": "brain-to-client",

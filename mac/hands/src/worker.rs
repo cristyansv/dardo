@@ -13,6 +13,7 @@ use tokio::sync::oneshot;
 use crate::brake::{Brake, Ticket};
 use crate::order::{Done, Order, Refusal, Scope};
 use crate::runner::Runner;
+use crate::unread::Sent;
 
 /// How long an event of the hands may take to come back as input of the Mac.
 const GRACE: Duration = Duration::from_millis(300);
@@ -106,6 +107,7 @@ impl Hands {
                 now.ended = Some(Instant::now());
                 now.held = runner.held();
                 now.app = runner.app();
+                now.sent = runner.sent();
             });
             let _ = told.send(done);
         };
@@ -144,6 +146,7 @@ struct Now {
     ended: Option<Instant>,
     held: Vec<String>,
     app: Option<Process>,
+    sent: Option<Sent>,
 }
 
 impl Work {
@@ -166,6 +169,11 @@ impl Work {
     /// The app behind the others that the last line went to.
     pub fn app(&self) -> Option<Process> {
         self.now(|now| now.app)
+    }
+
+    /// What a line sent last to a program in a terminal.
+    pub fn sent(&self) -> Option<Sent> {
+        self.now(|now| now.sent.clone())
     }
 
     fn now<T>(&self, look: impl FnOnce(&mut Now) -> T) -> T {

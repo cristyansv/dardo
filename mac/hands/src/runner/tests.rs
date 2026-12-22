@@ -716,7 +716,8 @@ fn a_return_in_a_terminal_goes_when_the_text_is_there() {
         Input::KeyDown("return"),
         Input::KeyUp("return"),
     ];
-    assert_eq!((sent, field.reads()), (make.to_vec(), 4));
+    // The last time to see what the Return sends.
+    assert_eq!((sent, field.reads()), (make.to_vec(), 5));
 
     // Something else has the keys.
     world
@@ -725,6 +726,67 @@ fn a_return_in_a_terminal_goes_when_the_text_is_there() {
     let refused = world.act(Action::Press(vec!["return"]), &everywhere(Mode::Drive));
     assert_eq!(refused.unwrap_err(), "no_echo");
     assert_eq!(world.keys(), []);
+}
+
+/// It goes by itself when that is done. Whoever says "send it" meanwhile is told so.
+#[test]
+fn nothing_is_pressed_for_a_text_that_waits_while_the_program_there_compacts() {
+    const TERMINAL: i32 = 700;
+    let line = "─".repeat(40);
+    let claude = |waits: &str, boxed: &str| {
+        format!(
+            "❯ and the tests\n{waits}✽ Compacting conversation… (4s)\n{line}\n❯ {boxed}\n{line}\n  ⏸ manual mode on"
+        )
+    };
+    let (waits, hint) = (
+        "  ⎿  Queued · ctrl+x ctrl+s to send now\n",
+        "Press up to edit queued messages",
+    );
+    for (shows, keys, done) in [
+        (claude(waits, hint), vec!["control", "x"], Err("compacting")),
+        (claude(waits, hint), vec!["control", "s"], Err("compacting")),
+        (claude(waits, hint), vec!["return"], Err("compacting")),
+        (claude(waits, ""), vec!["return"], Err("compacting")),
+        // One more goes into the queue.
+        (claude(waits, "and the lint"), vec!["return"], Ok(true)),
+        (claude("", "and the lint"), vec!["return"], Ok(true)),
+        (claude(waits, hint), vec!["escape"], Ok(false)),
+    ] {
+        let mut world = world();
+        world.desk.open_app(TERMINAL, "Terminal", "com.apple.Terminal");
+        let field = FakeElement::new("AXTextArea").with("AXValue", Attribute::Text(shows.clone()));
+        let root = FakeElement::new("AXApplication").of(TERMINAL);
+        let root = root.with("AXFocusedUIElement", Attribute::Element(field));
+        world.desk.describe(TERMINAL, root);
+        let goes_out = done.is_ok();
+        let came = world.act(Action::Press(keys.clone()), &everywhere(Mode::Drive));
+        assert_eq!(came.map(|done| done.unread), done, "{keys:?} {shows}");
+        assert_eq!(world.sent.sent().is_empty(), !goes_out, "{keys:?} {shows}");
+    }
+}
+
+/// It may keep it for later, and the next line does not wait for that.
+#[test]
+fn a_return_says_when_a_program_in_a_terminal_has_yet_to_read_it() {
+    const TERMINAL: i32 = 700;
+    let line = "─".repeat(40);
+    let claude = format!("⏺ Hello!\n{line}\n❯ hi\n{line}\n  ⏸ manual mode on");
+    for (shows, order, unread) in [
+        (claude.as_str(), "press return", true),
+        (claude.as_str(), "press tab", false),
+        ("$ hi", "press return", false),
+    ] {
+        let mut world = world();
+        world.desk.open_app(TERMINAL, "Terminal", "com.apple.Terminal");
+        let field = FakeElement::new("AXTextArea").holding(shows);
+        let root = FakeElement::new("AXApplication").of(TERMINAL);
+        let root = root.with("AXFocusedUIElement", Attribute::Element(field));
+        world.desk.describe(TERMINAL, root);
+        let key = order.strip_prefix("press ").unwrap();
+        let done = world.act(Action::Press(vec![key]), &everywhere(Mode::Drive));
+        assert_eq!(done.unwrap().unread, unread, "{shows} {order}");
+        assert_eq!(world.runner.sent().is_some(), unread);
+    }
 }
 
 const RETURN: fn() -> Order = || Order::Act(Action::Press(vec!["return"]));

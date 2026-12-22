@@ -275,10 +275,24 @@ pub struct AxElements {
     pub unchanged: Option<bool>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 pub struct AxResult {
     pub query_id: String,
     pub elements: Vec<AxElement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<Unread>,
+}
+
+/// Why a program in a terminal has not read what was sent to it.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Unread {
+    /// The key is on its way there: it is read any moment, or waits then.
+    Sending,
+    /// It waits until the program is through with what it is at.
+    Queued,
+    /// The same, and no key hurries it: the program compacts its conversation.
+    Compacting,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

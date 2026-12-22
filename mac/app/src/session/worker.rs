@@ -12,7 +12,7 @@ use freefall_kernel::wire::Wire;
 use freefall_lines::verb_of;
 use freefall_protocol::brain::{CommandResult, CommandResults};
 use freefall_protocol::{WireCommand, ev};
-use serde_json::json;
+use serde_json::{Map, json};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::{Notify, oneshot};
 use tokio::time::sleep;
@@ -210,11 +210,16 @@ impl Worker {
     }
 
     fn answer(&self, line: &WireCommand, done: &Result<Done, Refusal>) {
-        let (began, opened, error) = match done {
-            Ok(done) => (Some(done.at), done.opened.as_ref(), None),
-            Err(refusal) => (refusal.at, None, Some(refusal.error.to_string())),
+        let (began, error) = match done {
+            Ok(done) => (Some(done.at), None),
+            Err(refusal) => (refusal.at, Some(refusal.error.to_string())),
         };
-        let observed = opened.map(|app| [("opened_app".into(), json!(app))].into_iter().collect());
+        let seen = |done: &Done| {
+            let opened = done.opened.as_ref().map(|app| ("opened_app".into(), json!(app)));
+            let unread = done.unread.then(|| ("unread".into(), json!(true)));
+            opened.into_iter().chain(unread).collect::<Map<_, _>>()
+        };
+        let observed = done.as_ref().ok().map(seen).filter(|seen| !seen.is_empty());
         let result = CommandResult {
             cmd_id: line.cmd_id.clone(),
             ok: done.is_ok(),

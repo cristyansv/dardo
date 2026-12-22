@@ -60,6 +60,13 @@ can read the field looks whether the text has left it, for 0.7 s at most, and
 answers `still_there` when it has not. Then nobody is told that it was sent, and
 the model looks at the screen.
 
+A program in a terminal may keep what it is sent until it has time, as Claude Code
+does while it answers or compacts its conversation. An app that sees a line send
+what is in the box of such a program says `unread` in `observed`. The line has
+gone well, and the next one runs. But before anybody is told that it was sent, the
+brain asks with `ax.query` (`unread`) what became of it. While it compacts, no key
+hurries what waits: the app presses none for that, and answers `compacting`.
+
 ## What an app has to keep
 
 - It does nothing in `dry-run` and `guide`, whatever the brain sends.

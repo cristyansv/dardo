@@ -27,6 +27,7 @@ use crate::order::{Action, Done, Order, Refusal, Scope};
 use crate::pace::Pace;
 use crate::plan::{Held, Route, To};
 use crate::poster::Poster;
+use crate::unread::Sent;
 use crate::workspace::Workspace;
 
 const GUIDE: &str = "guide_mode: Guide never acts; point, circle or say instead";
@@ -60,6 +61,8 @@ pub struct Runner {
     /// When a line last moved a page.
     scrolled: Option<Instant>,
     echo: Echo,
+    /// What a line sent last to a program in a terminal.
+    sent: Option<Sent>,
 }
 
 impl Runner {
@@ -76,6 +79,7 @@ impl Runner {
             selection: None,
             scrolled: None,
             echo: Echo::default(),
+            sent: None,
         }
     }
 
@@ -119,6 +123,10 @@ impl Runner {
     /// Where the next keys go when nothing comes to the front.
     pub fn app(&self) -> Option<Process> {
         self.app
+    }
+
+    pub fn sent(&self) -> Option<Sent> {
+        self.sent.clone()
     }
 
     /// What comes now does not go on from the lines until now.

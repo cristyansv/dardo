@@ -147,6 +147,7 @@ impl Client {
         let list = AxResult {
             query_id: query.query_id.clone(),
             elements: elements.map(|(rows, _)| rows).unwrap_or_default(),
+            ..AxResult::default()
         };
         self.link.wire.tell(ev::AX_RESULT, &list);
         Ok(())

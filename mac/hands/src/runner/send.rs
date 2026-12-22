@@ -11,6 +11,7 @@ use crate::echo;
 use crate::order::{Action, Done, Refusal};
 use crate::pace::Pace;
 use crate::plan::{Event, Input, Route, To, plan};
+use crate::unread::Sent;
 
 const NOT_IN_FRONT: &str = "target_not_front: the shared app is not in front; keys would reach another app";
 
@@ -53,16 +54,28 @@ impl Runner {
             None => events.into(),
         };
         let at = Instant::now();
-        for event in &*events {
-            let heard = match terminal {
-                Some(app) => self.echo.wait(&event.input, &*self.desk, app, ticket),
-                None => Ok(()),
-            };
-            let sent = heard.and_then(|()| self.send_one(event, route, front, ticket));
-            sent.map_err(|refused| refused.since(at))?;
+        let since = |refused: Refusal| refused.since(at);
+        let mut unread = false;
+        // A shortcut goes out as a whole, or not at all.
+        let first_key = events.iter().position(|event| matches!(event.input, Input::KeyDown(_)));
+        for (n, event) in events.iter().enumerate() {
+            if let Some(app) = terminal {
+                let heard = self.echo.wait(&event.input, &*self.desk, app, ticket);
+                heard.map_err(since)?;
+                if first_key == Some(n)
+                    && let Some(sent) = Sent::by(&events[n..], &*self.desk, app)?
+                {
+                    self.sent = Some(sent);
+                    unread = true;
+                }
+            }
+            self.send_one(event, route, front, ticket).map_err(since)?;
             self.echo.note(&event.input, terminal.is_some());
         }
-        Ok(Done::since(at))
+        Ok(Done {
+            unread,
+            ..Done::since(at)
+        })
     }
 
     fn send_one(
