@@ -56,7 +56,6 @@ const SAFE: &[Combo] = &[
     &["cmd", "c"],
     &["cmd", "a"],
     &["cmd", "z"],
-    &["cmd", "space"],
     &["cmd", "tab"],
     &["cmd", "shift", "t"],
     &["cmd", "r"],

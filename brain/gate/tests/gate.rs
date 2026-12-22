@@ -197,6 +197,36 @@ async fn a_reply_is_written_without_asking_and_sent_only_after_it() {
     }
 }
 
+/// A message to one person asked four times: the task says "send", and with it
+/// every line that names no element did.
+#[tokio::test]
+async fn a_task_that_sends_asks_only_where_it_may_send() {
+    let desk = desk();
+    let gate = Gate::new(None, desk.user.clone(), desk.settings.clone(), desk.keyboard.clone());
+    let chat = Arc::new(element("AXRow", "Bob"));
+    let field = Arc::new(element("AXTextArea", "Message"));
+    let task = "Task: send Bob a message: I am late";
+    for (text, target, action) in [
+        ("open \"Messages\"", None, Action::Allow),
+        ("press cmd+n", None, Action::Allow),
+        ("click 5 5", Some(&chat), Action::Allow),
+        ("click 5 5", Some(&field), Action::Allow),
+        ("type \"I am late\"", Some(&field), Action::Allow),
+        ("press return", Some(&field), Action::Confirm),
+        // It may be the button that sends.
+        ("click 5 5", None, Action::Confirm),
+        ("press return", None, Action::Confirm),
+        ("open \"https://example.com/unsubscribe\"", None, Action::Confirm),
+    ] {
+        let landing = Landing {
+            targets: target.into_iter().cloned().collect(),
+            ..Landing::default()
+        };
+        let verdict = gate.assess(&line(text), None, task, &landing, true).await;
+        assert_eq!(verdict.action, action, "{text} on {target:?}: {}", verdict.reason);
+    }
+}
+
 #[tokio::test]
 async fn the_score_asks_from_the_threshold_on() {
     let desk = desk();

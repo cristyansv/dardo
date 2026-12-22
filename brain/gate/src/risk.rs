@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use freefall_kernel::decider::{self, DecideError};
 use freefall_kernel::{Answer, Decider, Frame, Observation};
-use freefall_lines::{Command, Element, quote};
+use freefall_lines::{Command, Element, Hold, Verb, quote};
 use freefall_text::text::{prefix, strip};
 use tokio::time::{Instant, timeout};
 
@@ -42,17 +42,13 @@ pub(crate) async fn judge(case: &Case<'_>, decider: Option<&dyn Decider>, limit:
     let started = Instant::now();
     let question = decider::risk(LEVELS);
     let (action, text) = case.words();
-    // The word check cannot see the screen. An element says what is pressed or
-    // typed into, so the action alone decides, and the task "send Bob the
-    // report" does not make every step of it ask. A pixel click says nothing
-    // about its target, and Return in a known field may still send: then the
-    // task's words count too.
+    // The word check cannot see the screen.
     let judged = if case.only_writes {
         ""
-    } else if case.elements.is_empty() || is_focus_key(case.cmd) {
-        &text
-    } else {
+    } else if case.is_told() {
         &action
+    } else {
+        &text
     };
     let offline = || f64::from(risk_level(judged, LEVELS)) / TOP;
     let (score, backend) = match decider {
@@ -90,6 +86,18 @@ pub(crate) async fn judge(case: &Case<'_>, decider: Option<&dyn Decider>, limit:
 }
 
 impl Case<'_> {
+    /// The line says what it does: to this element, with this app or link, by
+    /// this shortcut. The task "send Bob the report" does not make every step
+    /// of it ask then. A pixel click says nothing about its target, and Return
+    /// may send whatever has the keys: there the task's words count too.
+    fn is_told(&self) -> bool {
+        match self.cmd.verb {
+            _ if is_focus_key(self.cmd) => false,
+            Verb::Open(_) | Verb::Press(_) | Verb::Hold(Hold::Key(_)) => true,
+            _ => !self.elements.is_empty(),
+        }
+    }
+
     /// The action alone, and with the task it belongs to. The element's role
     /// and name come from the target app: their own line, marked untrusted.
     fn words(&self) -> (String, String) {

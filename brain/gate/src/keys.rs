@@ -6,8 +6,6 @@ use freefall_lines::keys::{is_modifier, key, unside};
 use freefall_lines::{Command, Hold, Verb};
 use freefall_text::text::{lower, strip};
 
-/// Space and Return press whatever has keyboard focus.
-const FOCUS_KEYS: &[&str] = &["return", "space"];
 /// Alone they only move around.
 pub(crate) const SAFE_KEYS: &[&str] = &[
     "up", "down", "left", "right", "tab", "escape", "pageup", "pagedown", "home", "end",
@@ -53,9 +51,12 @@ pub(crate) fn typed_key(ch: char) -> String {
     }
 }
 
-/// `press` or `hold` of Space or Return.
+/// `press` or `hold` of Space or Return. Cmd+Space is a shortcut like any
+/// other: it presses nothing.
 pub fn is_focus_key(cmd: &Command) -> bool {
-    cmd.keys().iter().any(|key| FOCUS_KEYS.contains(key))
+    let keys = cmd.keys();
+    let is_shortcut = keys.iter().any(|key| makes_chords(key));
+    keys.contains(&"return") || (keys.contains(&"space") && !is_shortcut)
 }
 
 /// The keys and buttons down while a line runs, whoever holds them: a line
