@@ -5,7 +5,7 @@ use std::time::Instant;
 use freefall_lines::Button;
 use freefall_lines::keys::is_media;
 use freefall_protocol::Mode;
-use freefall_system::Handle;
+use freefall_system::{Facts, Handle, Process};
 
 use super::send::only_keys;
 use super::{Runner, no_app};
@@ -67,15 +67,51 @@ impl Runner {
         }
         let process = self.app_behind(app, action.place()).ok_or_else(no_app)?;
         self.app = Some(process);
+        if let Action::Type(text) = action {
+            return self.type_behind(text, process, selection, ticket);
+        }
         let root = self.desk.elements(process.pid);
         let at = Instant::now();
-        if let (Some(selection), Action::Type(text)) = (selection, action) {
-            let replaced = selection.replace(&root, None, text, ticket);
-            return replaced.map(|()| Done::since(at)).map_err(|refused| refused.since(at));
-        }
         if self.held.is_empty() && self.ask(&root, action, ticket)? {
             return Ok(Done::since(at));
         }
+        self.send_behind(action, process, ticket)
+    }
+
+    fn type_behind(
+        &mut self,
+        text: &str,
+        process: Process,
+        selection: Option<Selection>,
+        ticket: &Ticket,
+    ) -> Result<Done, Refusal> {
+        let root = self.desk.elements(process.pid);
+        let at = Instant::now();
+        if let Some(selection) = selection {
+            let replaced = selection.replace(&root, None, text, ticket);
+            return replaced.map(|()| Done::since(at)).map_err(|refused| refused.since(at));
+        }
+        // With a key held, it is no text for a field.
+        let field = self.held.is_empty().then(|| self.field_of(&root)).flatten();
+        let secret = self.is_secret(field.as_ref().map(|(_, facts)| facts), process);
+        let done = match field {
+            Some((field, facts)) if field::insert(&field, &facts, text, ticket) => Done::since(at),
+            _ => self.send_behind(&Action::Type(text.into()), process, ticket)?,
+        };
+        Ok(Done { secret, ..done })
+    }
+
+    /// Whether what is typed there may be a password.
+    pub(super) fn is_secret(&self, field: Option<&Facts>, app: Process) -> bool {
+        match field {
+            Some(facts) if facts.is_secret() => true,
+            Some(facts) if facts.takes_text() => false,
+            // Nobody knows, unless macOS does.
+            _ => !self.is_front(app),
+        }
+    }
+
+    fn send_behind(&mut self, action: &Action, process: Process, ticket: &Ticket) -> Result<Done, Refusal> {
         let events = self.plan(action);
         chords::check(&events, &self.held, true)?;
         self.send(&events, Route::all(To::Process(process.pid)), None, ticket)
@@ -95,10 +131,6 @@ impl Runner {
                 Some(find::Target::Control(control)) => ticket.holds() && control.perform("AXPress"),
                 None => false,
             },
-            Action::Type(text) => {
-                let field = self.field_of(app);
-                field.is_some_and(|field| field::insert(&field, text, ticket))
-            }
             Action::Press(keys) if field::is_select_all(keys) => match field::open_field(app) {
                 Some(field) => {
                     self.selection = Some(Selection::all(field, ticket)?);
@@ -128,9 +160,10 @@ impl Runner {
     }
 
     /// The one with the caret, else the one that the last click was on.
-    fn field_of(&self, app: &Handle) -> Option<Handle> {
+    fn field_of(&self, app: &Handle) -> Option<(Handle, Facts)> {
         let fields = [app.focused(), self.field.clone()].into_iter().flatten();
-        let takes_text = |field: &Handle| field.facts().is_some_and(|facts| facts.takes_text());
-        fields.filter(|field| field.pid() == app.pid()).find(takes_text)
+        let its_own = fields.filter(|field| field.pid() == app.pid());
+        let mut known = its_own.filter_map(|field| field.facts().map(|facts| (field, facts)));
+        known.find(|(_, facts)| facts.takes_text())
     }
 }

@@ -746,6 +746,39 @@ fn behind_the_others_text_goes_into_the_field_with_the_caret() {
     assert!(world.act(text("!"), &behind).is_ok(), "a stop drops it too");
 }
 
+/// Whoever shows what was typed looks at it, and asks macOS about the app in
+/// front.
+#[test]
+fn a_text_says_when_it_may_have_gone_into_a_password_field() {
+    let password = |field: Arc<FakeElement>| field.with("AXSubrole", Attribute::Text("AXSecureTextField".into()));
+    let deaf = |field: Arc<FakeElement>| field.taking(&[]);
+    for (case, field, in_front, behind) in [
+        ("a field", field(), false, false),
+        ("a password", password(field()), true, true),
+        ("one that takes only keys", password(deaf(field())), true, true),
+        ("nobody knows", canvas(), false, true),
+    ] {
+        let mut world = world();
+        world.show(std::slice::from_ref(&field));
+        let mut types = |mode, order| world.run(order, &only_notes(mode)).unwrap().secret;
+        let element = || using(use_of(&field, Deed::Type("hunter2".into())));
+        let caret = || Order::Act(text("hunter2"));
+        for mode in [Mode::DryRun, Mode::Drive, Mode::Background] {
+            assert_eq!(types(mode, element()), in_front, "{case} {mode:?}");
+        }
+        assert_eq!(types(Mode::Background, caret()), in_front, "{case}");
+        world.desk.bring_forward(CHAT);
+        let mut types = |order| world.run(order, &only_notes(Mode::Background)).unwrap().secret;
+        assert_eq!([types(element()), types(caret())], [behind; 2], "{case} behind");
+    }
+    let mut world = world();
+    world.show(&[field()]);
+    world.desk.bring_forward(CHAT);
+    let notes = only_notes(Mode::Background);
+    world.act(Action::Hold("shift"), &notes).unwrap();
+    assert!(world.act(text("a"), &notes).unwrap().secret, "nobody looks then");
+}
+
 #[test]
 fn a_field_of_one_app_takes_no_text_for_another() {
     let mut world = world();

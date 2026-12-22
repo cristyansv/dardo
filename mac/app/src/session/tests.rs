@@ -21,6 +21,7 @@ use tokio::time::timeout;
 
 use super::*;
 use crate::settings::Settings;
+use crate::tasks::Step;
 
 const EDITOR: i32 = 10;
 const CHAT: i32 = 11;
@@ -232,6 +233,24 @@ impl World {
         assert!(self.eyes.send(Seen::Shot(shot)).is_ok());
     }
 
+    /// All that the user sees of the next step: what it types, the line and
+    /// what it did.
+    async fn step(&mut self) -> Vec<String> {
+        let mut seen = vec![];
+        loop {
+            let news = self.told(|told| match told {
+                Told::Types(text) => Some((vec![text], false)),
+                Told::Step(Step { line, text, .. }) => Some((vec![line, text], true)),
+                _ => None,
+            });
+            let (words, is_over) = news.await;
+            seen.extend(words);
+            if is_over {
+                return seen;
+            }
+        }
+    }
+
     /// The brain has a picture to write lines for.
     async fn seen(&mut self) {
         self.shows(b"a picture");
@@ -350,11 +369,35 @@ async fn the_user_sees_what_is_typed_but_no_password() {
     world.seen().await;
     world.desk.type_in_secret(true);
     world.line("c_1", "type \"hunter2\"");
-    assert!(world.result().await.ok);
+    assert_eq!(world.step().await, ["type [redacted]", "Typed"]);
     world.desk.type_in_secret(false);
     world.line("c_2", "type \"Dear Ana\"");
-    assert!(world.result().await.ok);
-    assert_eq!(told!(world, Told::Types(text) => text), "Dear Ana");
+    assert_eq!(
+        world.step().await,
+        ["Dear Ana", "type \"Dear Ana\"", "Typed \"Dear Ana\""]
+    );
+    // It is for an element that is not listed any more.
+    world.line("c_3", "type #3 \"hunter2\"");
+    assert_eq!(
+        world.step().await,
+        ["type [redacted]", "Typed"],
+        "nobody knows what it is"
+    );
+}
+
+/// macOS says it only of the app in front.
+#[tokio::test(flavor = "local")]
+async fn a_password_for_an_app_behind_is_not_shown_either() {
+    let mut world = World::new(|settings| settings.mode = Mode::Background);
+    let field = FakeElement::new("AXTextField");
+    let password = world.describe_field(field.with("AXSubrole", Attribute::Text("AXSecureTextField".into())));
+    world.seen().await;
+    world.line("c_1", "click 10 10");
+    assert_eq!(world.step().await, ["click 10 10", "Clicked"]);
+    world.desk.bring_forward(CHAT);
+    world.line("c_2", "type \"hunter2\"");
+    assert_eq!(world.step().await, ["type [redacted]", "Typed"]);
+    assert_eq!(password.value().as_deref(), Some("hunter2"), "it is in the field");
 }
 
 #[tokio::test(flavor = "local")]

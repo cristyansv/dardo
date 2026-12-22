@@ -34,11 +34,14 @@ impl Runner {
             return Err(Refusal::new("element_disabled"));
         }
         let at = Instant::now();
-        if scope.mode == Mode::DryRun {
-            return Ok(Done::since(at));
+        if scope.mode != Mode::DryRun {
+            let used = self.use_in(process, it, &now, scope, selection, ticket);
+            used.map_err(|refused| refused.since(at))?;
         }
-        let used = self.use_in(process, it, &now, scope, selection, ticket);
-        used.map(|()| Done::since(at)).map_err(|refused| refused.since(at))
+        Ok(Done {
+            secret: matches!(it.deed, Deed::Type(_)) && self.is_secret(Some(&now), process),
+            ..Done::since(at)
+        })
     }
 
     fn use_in(
@@ -70,7 +73,7 @@ impl Runner {
         // After a click the caret can still be in another field. The keys come
         // after the click.
         let has_caret = || is_done || root.focused().is_some_and(|field| field.is(&*it.element));
-        if may_ask && has_caret() && field::insert(&it.element, text, ticket) {
+        if may_ask && has_caret() && field::insert(&it.element, now, text, ticket) {
             return Ok(());
         }
         if scope.mode == Mode::Drive && !self.is_front(process) {

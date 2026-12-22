@@ -84,11 +84,18 @@ pub struct Done {
     pub at: Instant,
     /// The name of the app that was opened and brought to the front.
     pub opened: Option<String>,
+    /// What was typed may be in a password field. When only macOS knows, which
+    /// tells it of the app in front, that is not said here.
+    pub secret: bool,
 }
 
 impl Done {
-    pub(crate) fn since(at: Instant) -> Done {
-        Done { at, opened: None }
+    pub fn since(at: Instant) -> Done {
+        Done {
+            at,
+            opened: None,
+            secret: false,
+        }
     }
 }
 
