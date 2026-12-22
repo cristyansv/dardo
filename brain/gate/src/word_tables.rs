@@ -500,3 +500,134 @@ pub(crate) const WITH_A_NO: &str = "yet|better|thanks|thank you|for now|way|i|do
 /// Words that change nothing of an answer.
 pub(crate) const FILLERS: &str = "please|por favor|now|right now|ya|ahora|ahora mismo|que|pues|and|y|it|them|that|this|lo|eso|just|then|entonces|\
      freefall|the|el|la|mensaje|correo|respuesta|message|e-?mail|mail|reply";
+
+/// They want to be asked, told or shown it before it is done.
+pub(crate) const ASKS_FIRST: &[&str] = &[
+    // These need no "first".
+    r"(?:ask|asking|get|wait for|need) (?:me )?(?:for )?my {leave}\b",
+    r"ask(?:ing)? me (?:for )?(?:permission|approval|confirmation)\b",
+    r"ask(?:ing)? (?:for )?(?:permission|approval|confirmation)(?:$|,| {before})",
+    r"(?:check|checking|check in|confirm|confirming|clear (?:it|that|this)) with me\b",
+    r"run (?:it|that|this|them|everything) (?:by|past) me\b",
+    "always ask(?: me)?(?:$|,)|ask me if you (?:can|may|should)",
+    "(?:want|like|prefer) (?:you to ask me|to be asked)(?:$|,| {before})|ask me(?:$|,)",
+    "wait (?:until|till|for) (?:i|me) (?:to )?(?:say|tell|confirm|approve|check|see|read|review|ok)",
+    "only (?:when|if|after) i (?:say|tell|confirm|approve|ok)",
+    r"ask(?:ing)? (?:me )?(?:first\b|{before}|before (?:any|each|every)\b)|confirm {before}",
+    "(?:tell|show|warn|notify) me {before}|let me know {before}|heads?.up {before}",
+    r"(?:show|read) (?:it|that|this|them|the \w+|me \w+ \w+) (?:back )?(?:to me )?{before}|send (?:it|them) to me {before}",
+    r"(?:show|read) me(?: [^\s,]+){1,5} before {it_goes}\b",
+    r"(?:let me|i want to|i'd (?:like to|rather)|i need to|i have to) {check}(?: [^\s,]+){0,5} {before}",
+    r"before (?:you|\w+ing)\b[^,]*,? (?:(?:ask|tell|show|let) me|(?:check|confirm) with me)\b",
+    // "el permiso" is what somebody else gives.
+    r"(?:me pid[ea]s|pid[ea]me|pedirme|pedidme|me (?:\w+ ){1,3}pedir)(?: \w+){0,2} {permiso}\b",
+    // Not "the page me pide permiso".
+    r"(?:(?:^|, |(?:y|que|siempre|antes|primero|mejor) )pid[ea]s?|pedir) (?:siempre |antes |primero )*{permiso}{del_todo}",
+    r"(?:espera\w*|solo con|necesitas|pid[ea]s?|pedir|hasta tener)(?: a| tener| por)* mi {leave}\b",
+    r"confirm\w* (?:conmigo\b|antes de {hacer})|{quiero} dar(?:te)? (?:mi )?{leave}\b",
+    r"espera\w*(?: hasta| a)? que (?:yo )?(?:te )?(?:l[oa]s? )?{yo}\b",
+    r"(?:solo|unicamente) (?:si|cuando) (?:yo )?te (?:l[oa]s? )?(?:di[gj]|confirm|avis)",
+    r"(?:pregunt|consult)\w*me(?:l[oa]s?)?(?: a mi)?(?:$|,| (?:siempre )?(?:primero|antes)(?:$|,| [^d\s]| d[^e]| de (?:cada|nada)\b))",
+    r"pregunta(?:r|s)? (?:siempre )?{antes}|antes de {hacer}[^,]*,? pregunta(?:$|,)",
+    r"pregunt\w*me si (?:quiero|puedes|debes|(?:se )?l[oa]s? \w+s\b)",
+    r"{dime}(?:l[oa]s?)?(?: \w+){0,5} antes de {hacer}|{dime}(?:l[oa]s?)?(?: (?:el|la|los|las) \w{3,})? {antes}",
+    r"me (?:l[oa]s? )?(?:(?:puedes|podrias|debes|tienes que) )?{dices}\b(?: \w+){0,5} {antes}",
+    r"(?:antes|primero),? (?:me (?:l[oa]s? )?{dices}|(?:pregunt|consult|avis)\w*me|{dime}l[oa]s?)\b",
+    r"antes de {hacer}[^,]*,? (?:me (?:l[oa]s? )?{dices}|{dime}(?:l[oa]s?)?|{quiero} (?:{mirar}|que l[oa]s? {yo}))\b",
+    r"{quiero} {mirar}(?:l[oa]s?(?: yo)?| (?:el|la|los|las) \w{3,}(?: \w+){0,3})? {antes}",
+    r"que (?:yo )?l[oa]s? {yo}(?: yo)? {antes}",
+];
+
+/// Only with a no they want to be asked: "don't send it without asking me".
+pub(crate) const WITHOUT_ASKING: &[&str] = &[
+    r"without (?:first )?(?:asking|checking|confirming)(?:$|,| (?:me|first|for|with me)\b)",
+    r"without (?:telling|showing|warning|letting) me\b|without me \w+ing",
+    r"without (?:my|permission|approval|confirmation)\b",
+    "(?:until|till|unless|before) (?:i|i've|i have|i had) (?:say|said|tell|told|give|gave|given|ok|confirm|approve)",
+    "(?:until|till|unless|before) (?:i|i've|i have|i had) (?:see|seen|read|check|review)",
+    r"sin (?:antes )?(?:preguntar|consultar|avisar|pedir permiso)(?:$|,| (?:antes|primero|nada)\b)",
+    r"sin (?:antes )?(?:pedirme|{dime}(?:l[oa]s?)?)(?: nada)?\b|sin (?:tener )?(?:mi )?{leave}\b",
+    r"(?:sin|hasta) que (?:yo )?(?:no )?(?:te )?(?:l[oa]s? )?{yo}\b",
+];
+
+/// What the names in braces of these two stand for.
+pub(crate) const ASKING: &[(&str, &str)] = &[
+    (
+        "{before}",
+        r"(?:(?:first|beforehand)(?:$|,| (?:and|then|before|if)\b)|before(?:$|,| {it_goes}\b))",
+    ),
+    (
+        "{it_goes}",
+        r"(?:you|anything|everything|\w+ing|(?:it|that|this|they)(?: goes| go| gets| leaves|{is_sent}))",
+    ),
+    ("{is_sent}", "(?:'s| is| are) (?:sent|posted|published|deleted|gone)"),
+    (
+        "{check}",
+        "(?:see|read|check|review|approve|confirm|sign off|look (?:at|over|(?:it|them) over)|(?:have|take) a look)",
+    ),
+    ("{del_todo}", r"(?:$|,| (?:siempre|para todo)\b| {antes})"),
+    (
+        "{antes}",
+        r"(?:(?:antes|primero)(?:$|,| (?:y|que nada|a mi)\b)|antes de {hacer})",
+    ),
+    (
+        "{hacer}",
+        r"(?:que (?:(?:\w+ ){0,3}\w+[ae]s\b|salga|se (?:{envia}))|dar|(?:{envia}|{cambia}|{sigue})\w*r)",
+    ),
+    (
+        "{envia}",
+        "envi|reenvi|mand|contest|respond|escrib|public|sub|compart|llam|invit|entreg|firm|transfer|pag|compr",
+    ),
+    (
+        "{cambia}",
+        "borr|elimin|quit|vaci|archiv|cerr|cancel|cambi|mov|toc|guard|pon|us|abr|descarg|instal|reserv|gast",
+    ),
+    ("{sigue}", "hac|segu|continu|actu|ejecut|lanz|puls|acept|rechaz|confirm"),
+    (
+        "{yo}",
+        "(?:diga|confirme|avise|vea|lea|revise|repase|mire|compruebe|apruebe|de (?:el |mi )?{leave})",
+    ),
+    (
+        "{leave}",
+        "(?:permission|ok|okay|approval|confirmation|consent|go-ahead|visto bueno|si|{permiso})",
+    ),
+    (
+        "{permiso}",
+        "(?:permiso|confirmacion|aprobacion|autorizacion|(?:el|un) (?:ok|okay|visto bueno|si))",
+    ),
+    (
+        "{dime}",
+        r"(?:pregunt|consult|avis|inform|ensen|muestr|mostr|lee|confirm|di|decir)\w*me",
+    ),
+    (
+        "{dices}",
+        r"(?:pregunt|consult|avis|ensen|muestr|mostr|confirm|dic|dig|dec|lee|lea)\w*[rs]",
+    ),
+    (
+        "{quiero}",
+        "(?:dejame|deja|quiero|quisiera|me gustaria|prefiero|necesito|tengo que)",
+    ),
+    (
+        "{mirar}",
+        "(?:ver|leer|revisar|repasar|mirar|comprobar|aprobar|confirmar|echar(?:l[ea]s?)? un (?:vistazo|ojo))",
+    ),
+];
+
+/// They do not want to be asked any more.
+pub(crate) const ASKS_NO_MORE: &str =
+    "no (?:me )?(?:preguntes|consultes|avises|pidas permiso)|(?:don't|dont|do not|never|stop|need to) ask(?:ing)?";
+
+/// Before what somebody else is told.
+pub(crate) const SAYS: &str = "tell|text|remind|message|email|write|reply|answer|ask|warn|dile|diles|escribe|escribele|escribir|\
+     responde|respondele|contesta|contestale|mandale|recuerdale|pidele|avisa";
+
+/// Before being asked: they do not want it.
+pub(crate) const NO_NEED: &str = "no|not|never|don't|dont|needn't|stop|quit|without|instead of|nunca|jamas|nada|ni|tampoco|sin|deja de|dejes de|\
+     para de|en vez de|en lugar de";
+/// But here they do.
+pub(crate) const NO_REFUSAL: &str =
+    "don't forget|why not|why don't you|why didn't you|can't you|no (?:te |se te )?olvid(?:es|e|ar)|por que no";
+
+/// With one of these nothing is done unasked.
+pub(crate) const NOT_OR_WAIT: &str =
+    "no|not|never|nothing|don't|dont|can't|wait|hold|nunca|jamas|nada|ni|tampoco|espera|esperate|esperar";

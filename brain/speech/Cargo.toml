@@ -10,7 +10,7 @@ publish.workspace = true
 default = ["engine"]
 # Runs speech models itself. ONNX Runtime comes with it, which is large and
 # needs a recent glibc on Linux.
-engine = ["dep:ort", "dep:realfft"]
+engine = ["dep:libc", "dep:ort", "dep:realfft"]
 
 [dependencies]
 base64.workspace = true
@@ -28,6 +28,9 @@ sys-locale.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
 url.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = { workspace = true, optional = true }
 
 [dev-dependencies]
 freefall-http = { workspace = true, features = ["testing"] }

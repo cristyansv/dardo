@@ -25,8 +25,76 @@ program of 32 MB in place of a Swift app with a Python program beside it.
 
 ## Install
 
-You need a Mac with Apple silicon and macOS 14 or later,
-[Rust](https://rustup.rs) 1.92 or later, and Apple's command line tools
+You need a Mac with Apple silicon, macOS 14 or later, and a paid Claude plan: Pro
+or more.
+
+1. **Get it.** Download
+   [Freefall.zip](https://github.com/manurueda/freefall-rs/releases/latest/download/Freefall.zip).
+   In your Downloads, double-click it if it is still a zip, and drag Freefall to
+   Applications.
+2. **Open it.** Apple has not checked this app, so the first time macOS answers
+   “Freefall” Not Opened. Click **Done**. Then choose Apple menu > System
+   Settings, click **Privacy & Security**, scroll down to Security, and click
+   **Open Anyway**: that button is there for about an hour. macOS asks once more,
+   and for your password.
+3. **Click Allow** on its first page. One after another, macOS asks whether
+   Freefall may hear you, click and type for you, and see your screen. When it
+   offers **Quit & Reopen**, take it: Freefall comes back by itself. If you have no
+   Claude Code yet, the page gets it first, and you sign in to your Claude plan in
+   the browser.
+
+Now say "open Notes". From here on Freefall keeps itself up to date.
+
+So far it has run on one Mac (M3 Max, macOS 27). If it does not work on yours,
+open an [issue](https://github.com/manurueda/freefall-rs/issues).
+
+### Let Claude install it
+
+Paste this into Claude Code, or into any agent with a terminal on your Mac:
+
+```text
+Install Freefall on this Mac. Follow the "Steps for an agent" in
+https://raw.githubusercontent.com/manurueda/freefall-rs/main/README.md
+and tell me what only I can do.
+```
+
+#### Steps for an agent
+
+Go through them in order, and stop where one fails.
+
+1. **See that the Mac fits.** `uname -m` says `arm64`, and
+   `sw_vers -productVersion` says 14 or later. If `/Applications/Freefall.app` is
+   there already, go on with step 4: it keeps itself up to date.
+2. **Get it, and check who signed it.** Go on only if the last line is
+   `signed by its author`.
+
+   ```sh
+   dir=$(mktemp -d)
+   curl -fsSL -o "$dir/Freefall.zip" https://github.com/manurueda/freefall-rs/releases/latest/download/Freefall.zip
+   ditto -x -k "$dir/Freefall.zip" "$dir"
+   codesign --verify --strict -R='identifier "io.github.manurueda.freefall" and certificate leaf = H"e99719f31689340573d76bdafc0e3aad9348c901"' "$dir/Freefall.app" && echo "signed by its author"
+   ```
+
+   Tell the user that Apple has not checked this app. macOS says so only of what
+   a browser downloaded, so here nobody else tells them.
+3. **Put it in its place.** `mv "$dir/Freefall.app" /Applications/`
+4. **See that Claude Code is there.** `claude auth status` says whether somebody
+   is signed in. Without Claude Code, install it with
+   `curl -fsSL https://claude.ai/install.sh | bash`. If nobody is signed in, ask the
+   user to run `claude auth login`: only they can sign in, in their browser.
+5. **Open it.** `open /Applications/Freefall.app`
+6. **Tell the user what is theirs to do.** On the first page they click **Allow**,
+   and say yes each time macOS asks: Microphone, Accessibility, and Screen &
+   System Audio Recording. When macOS offers **Quit & Reopen**, they take it.
+   Never try to give these permissions for them.
+7. **Check it.** `/Applications/Freefall.app/Contents/MacOS/Freefall doctor` says
+   what is ready and what is missing.
+
+When it is ready, the user says "open Notes", and Notes opens.
+
+### From source
+
+You need [Rust](https://rustup.rs) 1.92 or later and Apple's command line tools
 (`xcode-select --install`).
 
 ```sh
@@ -37,16 +105,9 @@ open target/package/Freefall.app
 ```
 
 `SIGN=local` signs the app with a certificate made for your Mac, in a keychain of
-its own. With it macOS keeps the permissions you gave when you build again. The
-first steps in the app ask for everything else.
-
-Or take `Freefall.zip` from the
-[latest release](https://github.com/manurueda/freefall-rs/releases/latest). Its
-certificate is not one of Apple's, so the first time you have to allow it in
-System Settings > Privacy & Security.
-
-So far it has run on one Mac (M3 Max, macOS 27). If it does not work on yours,
-open an issue with what `freefall doctor` says.
+its own. With it macOS keeps the permissions you gave when you build again. A
+release has another signature, so your own build tells you when there is one and
+does not take it.
 
 ## Use
 
@@ -85,7 +146,7 @@ stt = "parakeet:ultra"              # writes down what you say, in 25 languages
 
 | You have | `provider` | Needs |
 |---|---|---|
-| A Claude plan | `claude-code:claude-sonnet-5-6` | [Claude Code](https://code.claude.com), signed in |
+| A Claude plan | `claude-code:claude-sonnet-5-6` | [Claude Code](https://code.claude.com), which the app gets for you |
 | A ChatGPT plan | `chatgpt:default` | [Codex CLI](https://github.com/openai/codex), signed in |
 | A model of your own | `ollama:`, `lmstudio:`, `vllm:` or `openai-compatible:` | A model that sees pictures |
 | An API key | `openai:`, `anthropic:`, `gemini:`, `openrouter:`, `deepseek:` or `vercel:` | `freefall serve`, with the key in its environment |
@@ -116,9 +177,14 @@ how you are signed in. Check that the terms of your plan allow it.
 ## Safety
 
 - What you ask for is done: say "send it", and it is sent, without a question.
-- It asks before it sends, deletes, closes or signs in to something you did not
-  ask for, and before money leaves, whatever you said. Say yes, press the key or
-  click; no answer is a no. You can turn these questions off.
+- It does not ask for permission. When it is about to send, delete, close or sign
+  in to something you did not name, it shows what and counts down: 3, 2, 1. Say
+  "cancel" or press Esc, and it does not happen. The count stands still while you
+  talk.
+- Only two things wait for your yes: money you never spoke of, and what you said
+  not to do.
+- If you want to be asked, say "ask me first", or turn on **Ask me before it
+  sends, deletes or closes** in the settings.
 - It stops when you touch the mouse or the keyboard, unless it works in the
   background.
 - It never locks the Mac, logs you out or forces an app to quit.

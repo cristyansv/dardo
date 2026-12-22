@@ -309,7 +309,10 @@ impl Session {
                     line: request.cmd_id,
                     since: Instant::now(),
                 }));
-                Told::Asks(request.summary)
+                Told::Asks {
+                    about: request.summary,
+                    by_itself: request.by_itself == Some(true),
+                }
             }
             BrainEvent::SafetyStarted(check) => {
                 let Some(place) = check.target.zip(self.picture(&check)) else {

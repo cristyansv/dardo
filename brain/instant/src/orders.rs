@@ -157,6 +157,22 @@ const ORDERS: &[Order] = &[
     ),
     anywhere("cmd+=", "control+=", &["zoom in"]),
     anywhere("cmd+-", "control+-", &["zoom out"]),
+    // Not "intro" or "return" alone: people say those to each other. The last
+    // words of each are what the speech model makes of "enter" within Spanish,
+    // and "pool center" of "pulsa enter".
+    anywhere(
+        "return",
+        "return",
+        &[
+            "enter",
+            "press|hit [the] enter|return [key]",
+            "pulsa|presiona|aprieta [el|la] [tecla] enter|intro|entero|entrer|entrero",
+            "haz [un] enter|intro",
+            "pulsa|dale a|al [la] [tecla] enter|intro|entero|entrer",
+            "dale enter|intro",
+            "pool center",
+        ],
+    ),
     // Of the whole screen. The keys for a part of it wait for the user's hand,
     // so "de esta ventana" is for the model.
     on_a_mac(
