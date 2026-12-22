@@ -31,15 +31,6 @@ impl Key {
             Key::Stop => settings.stop.clone(),
         }
     }
-
-    pub fn set(self, shortcut: Option<Shortcut>, settings: &mut Settings) {
-        let place = match self {
-            Key::Talk => &mut settings.talk,
-            Key::Open => &mut settings.open,
-            Key::Stop => &mut settings.stop,
-        };
-        *place = shortcut;
-    }
 }
 
 impl Keyboard {
@@ -58,10 +49,10 @@ impl Keyboard {
     }
 }
 
-/// The ones to have now. None while the user presses the keys for another.
-pub fn wanted(settings: &Settings, keyboard: &Keyboard, recording: Option<Key>) -> Vec<(Key, Shortcut)> {
+/// The ones to have now. None while the user presses others to talk with.
+pub fn wanted(settings: &Settings, keyboard: &Keyboard, is_recording: bool) -> Vec<(Key, Shortcut)> {
     let ours = |key: Key| Some((key, key.shortcut(settings, keyboard)?));
-    let all = Key::ALL.into_iter().filter(|_| recording.is_none());
+    let all = Key::ALL.into_iter().filter(|_| !is_recording);
     all.filter_map(ours).collect()
 }
 
@@ -131,12 +122,12 @@ mod tests {
         let mut settings = Settings::default();
         let keyboard = Keyboard::default();
         assert_eq!(
-            wanted(&settings, &keyboard, None),
+            wanted(&settings, &keyboard, false),
             [(Key::Talk, Shortcut::talk()), (Key::Open, Shortcut::open())]
         );
-        assert_eq!(wanted(&settings, &keyboard, Some(Key::Stop)), []);
+        assert_eq!(wanted(&settings, &keyboard, true), []);
         settings.open = None;
-        assert_eq!(wanted(&settings, &keyboard, None), [(Key::Talk, Shortcut::talk())]);
+        assert_eq!(wanted(&settings, &keyboard, false), [(Key::Talk, Shortcut::talk())]);
     }
 
     #[test]

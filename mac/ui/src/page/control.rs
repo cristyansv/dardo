@@ -36,17 +36,7 @@ pub enum Kind {
         options: Vec<String>,
         /// `None`: none of them yet.
         chosen: Option<usize>,
-        /// All of them are there to see, side by side.
-        is_open: bool,
         choose: Do<usize>,
-    },
-    Slider {
-        at: f64,
-        from: f64,
-        to: f64,
-        /// So many places to stop at. 0: anywhere.
-        stops: usize,
-        slide: Do<f64>,
     },
     /// How much of it is done, from 0 to 1.
     Progress(f64),
@@ -54,8 +44,6 @@ pub enum Kind {
     Parts(Vec<(Paint, f64)>),
     /// Small words in more than one colour.
     Painted(Vec<(Paint, String)>),
-    /// A long text to read, to scroll and to select from.
-    Reading(String),
     /// The one picture there is.
     Dart,
 }
@@ -144,51 +132,21 @@ pub fn secret(
     field
 }
 
-/// One of a few, side by side.
-pub fn segments<T: PartialEq + 'static>(
-    options: Vec<(T, String)>,
-    now: &T,
-    choose: impl Fn(&T, &mut Own) + 'static,
-) -> Control {
-    pick(options, now, true, choose)
-}
-
 /// One of many, in a menu.
 pub fn choice<T: PartialEq + 'static>(
     options: Vec<(T, String)>,
     now: &T,
     choose: impl Fn(&T, &mut Own) + 'static,
 ) -> Control {
-    pick(options, now, false, choose)
-}
-
-fn pick<T: PartialEq + 'static>(
-    options: Vec<(T, String)>,
-    now: &T,
-    is_open: bool,
-    choose: impl Fn(&T, &mut Own) + 'static,
-) -> Control {
     let (values, options): (Vec<T>, Vec<String>) = options.into_iter().unzip();
     unnamed(Kind::Choice {
         options,
         chosen: values.iter().position(|value| value == now),
-        is_open,
         choose: Do::new(move |place: usize, own| {
             if let Some(value) = values.get(place) {
                 choose(value, own);
             }
         }),
-    })
-}
-
-pub fn slider(at: f64, from: f64, to: f64, stops: usize, slide: impl Fn(f64, &mut Own) + 'static) -> Control {
-    let slide = Do::new(slide);
-    unnamed(Kind::Slider {
-        at,
-        from,
-        to,
-        stops,
-        slide,
     })
 }
 
@@ -202,10 +160,6 @@ pub fn parts(parts: Vec<(Paint, f64)>) -> Control {
 
 pub fn painted(words: Vec<(Paint, String)>) -> Control {
     unnamed(Kind::Painted(words))
-}
-
-pub fn reading(text: impl Into<String>) -> Control {
-    unnamed(Kind::Reading(text.into()))
 }
 
 pub fn dart() -> Control {

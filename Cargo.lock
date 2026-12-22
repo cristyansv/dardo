@@ -1117,7 +1117,6 @@ dependencies = [
  "block2",
  "freefall-app",
  "freefall-data",
- "freefall-hands",
  "freefall-kernel",
  "freefall-protocol",
  "freefall-stage",

@@ -12,7 +12,7 @@ fn main() {
     use std::rc::Rc;
 
     use freefall_app::{Shortcut, View};
-    use freefall_ui::testing::{Act, Content, OffScreen, Own, Pane, Sheet, Shown, Step, Window, Windows, samples};
+    use freefall_ui::testing::{Act, Content, OffScreen, Own, Sheet, Shown, Step, Window, Windows, samples};
     use objc2::MainThreadMarker;
     use objc2_foundation::NSSize;
 
@@ -54,15 +54,12 @@ fn main() {
         windows.show(shown.content(view, own), true);
         save(name, OffScreen::instead_of(&frame.window, mtm));
     };
-    let shoot_pane = |name: &str, pane: Pane, view: &View| {
-        let name = format!("settings-{}", name.to_lowercase());
-        shoot(name, Window::Settings(pane), Shown::Pane(pane), view, &samples::own());
-    };
-    for pane in Pane::ALL {
-        shoot_pane(pane.name(), pane, &samples::used());
+    let mut records = samples::own();
+    records.is_recording = true;
+    for (name, own) in [("usual", &own), ("taken", &taken), ("records", &records)] {
+        let name = format!("settings-{name}");
+        shoot(name, Window::Settings, Shown::Settings, &samples::used(), own);
     }
-    shoot_pane("key", Pane::Models, &samples::without_a_key());
-    shoot_pane("download", Pane::Voice, &samples::downloading());
     shoot(
         "history".into(),
         Window::History,

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use freefall_app::{Settings, Shortcut, View, Wish};
 use freefall_ui::testing::host::*;
-use freefall_ui::testing::{Pane, Shown, Step, samples};
+use freefall_ui::testing::{Shown, Step, samples};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
@@ -108,45 +108,40 @@ pub fn a_window_shows_what_is_new_only_while_it_is_open(mtm: MainThreadMarker) {
     assert!(!stage.has("Try again"));
 }
 
-pub fn a_pane_finds_out_what_it_shows(mtm: MainThreadMarker) {
+pub fn the_settings_find_out_what_they_show(mtm: MainThreadMarker) {
     let mut stage = Stage::new(samples::used(), mtm);
     stage.hot_key(Key::Open);
     stage.press("Settings");
-    assert_eq!(stage.app.shown(), [Shown::Pane(Pane::General)]);
+    assert_eq!(stage.app.shown(), [Shown::Settings]);
     assert!(stage.wishes().is_empty());
-    stage.turn_to(Pane::Models);
-    assert_eq!(stage.app.shown(), [Shown::Pane(Pane::Models)]);
-    assert!(matches!(stage.wishes()[..], [Wish::SeeModels]));
-    stage.turn_to(Pane::Privacy);
-    assert!(matches!(stage.wishes()[..], [Wish::SeePermissions]));
-    let sees = stage.named::<NSPopUpButton>("What it sees");
-    assert!(sees.itemTitles().iter().any(|title| title.to_string() == "Only Mail"));
+    let microphone = stage.named::<NSPopUpButton>("Microphone");
+    let names = microphone.itemTitles();
+    assert!(names.iter().any(|name| name.to_string() == "Studio Display Microphone"));
+    stage.press("GitHub");
+    assert_eq!(*stage.mac.pages.borrow(), ["https://github.com/manurueda/dardo"]);
 }
 
 pub fn what_takes_a_moment_comes_later(mtm: MainThreadMarker) {
     let stage = Stage::new(samples::used(), mtm);
     stage.hot_key(Key::Open);
     stage.press("Settings");
-    stage.wait(0.05);
     let opens = stage.named::<NSSwitch>("Open at login");
+    assert_eq!(opens.state(), NSControlStateValueOff);
+    stage.wait(0.05);
     assert_eq!(opens.state(), NSControlStateValueOn);
     stage.press("Open at login");
     stage.wait(0.05);
     assert_eq!(opens.state(), NSControlStateValueOff);
-    stage.turn_to(Pane::Voice);
-    let voices = || stage.named::<NSPopUpButton>("Voice").numberOfItems();
-    assert_eq!(voices(), 1);
-    stage.wait(0.05);
-    assert_eq!(voices(), 3);
 }
 
 pub fn permissions_are_looked_at_for_as_long_as_they_show(mtm: MainThreadMarker) {
-    let mut stage = Stage::new(samples::used(), mtm);
+    let mut stage = Stage::new(samples::installed(), mtm);
+    stage.wishes();
     stage.app.came_to_the_front();
     assert!(stage.wishes().is_empty(), "nobody looks");
-    stage.hot_key(Key::Open);
-    stage.press("Settings");
-    stage.turn_to(Pane::Privacy);
+    stage.press("Continue");
+    stage.press("I understand");
+    assert_eq!(stage.app.shown(), [Shown::Step(Step::Permissions)]);
     stage.wishes();
     stage.app.came_to_the_front();
     assert!(matches!(stage.wishes()[..], [Wish::SeePermissions]));
@@ -208,8 +203,7 @@ pub fn the_next_keys_are_the_new_shortcut(mtm: MainThreadMarker) {
     assert_eq!(ours, [(Key::Talk, Shortcut::talk()), (Key::Open, Shortcut::open())]);
     stage.hot_key(Key::Open);
     stage.press("Settings");
-    stage.turn_to(Pane::Shortcuts);
-    stage.press("Change Hold to talk, now Control and Space");
+    stage.press("Change the talk key, now Control and Space");
     assert_eq!(*stage.mac.ours.borrow(), [], "they can press the old ones too");
 
     let modifiers = NSEventModifierFlags::Option | NSEventModifierFlags::Command;
@@ -259,6 +253,18 @@ pub fn the_app_hears_that_somebody_else_has_our_keys(mtm: MainThreadMarker) {
     assert!(matches!(&stage.wishes()[..], [Wish::TalkKeys(Some(_))]));
     stage.app.hear(samples::working());
     assert!(stage.wishes().is_empty(), "it knows");
+}
+
+pub fn what_is_sent_is_there_to_read_again(mtm: MainThreadMarker) {
+    let mut stage = Stage::new(samples::ready(), mtm);
+    stage.hot_key(Key::Open);
+    stage.press("Settings");
+    stage.press("Read what is sent");
+    assert_eq!(stage.app.shown(), [Shown::Settings, Shown::Step(Step::Sharing)]);
+    assert!(!stage.has("I understand"), "they did that");
+    stage.press("Done");
+    assert_eq!(stage.app.shown(), [Shown::Settings]);
+    assert!(stage.wishes().is_empty());
 }
 
 pub fn the_history_opens_from_the_settings(mtm: MainThreadMarker) {

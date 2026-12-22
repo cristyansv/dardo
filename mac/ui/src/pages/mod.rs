@@ -7,7 +7,6 @@ use freefall_protocol::Mode;
 use crate::clock::took;
 use crate::own::{Own, Window};
 use crate::page::{Control, Mark, Row, bare, button, entry, sentence};
-use settings::Pane;
 
 pub mod first_steps;
 pub mod history;
@@ -20,9 +19,6 @@ mod speech;
 
 /// Of all of the program: its one number.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// In the order of how much it does by itself.
-const MODES: [Mode; 4] = [Mode::DryRun, Mode::Background, Mode::Guide, Mode::Drive];
 
 fn mode_name(mode: Mode) -> &'static str {
     match mode {
@@ -39,7 +35,7 @@ fn talk_keys(view: &View, own: &Own) -> Result<Shortcut, Vec<Row>> {
     let Some(why) = own.keyboard.trouble(&talk) else {
         return Ok(talk);
     };
-    let change = button("Change it", |own| own.open(Window::Settings(Pane::Shortcuts)));
+    let change = button("Change it", |own| own.open(Window::Settings));
     Err(vec![sentence(why), bare(change)])
 }
 
