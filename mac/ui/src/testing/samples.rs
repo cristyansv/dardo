@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use dardo_app::{
-    Download, Fix, Notice, Problem, Release, Settings, Sharing, Step, Talk, Task, Update, Version, View, Way,
+    Claude, Download, Fix, Missing, Notice, Problem, Release, Settings, Sharing, Step, Talk, Task, Update, Version,
+    View, Way,
 };
 use dardo_data::Lack;
 use dardo_kernel::Config;
@@ -155,6 +156,29 @@ pub fn installed() -> View {
         lacks: Lack::ALL.into(),
         ..new()
     }
+}
+
+/// The same, without Claude Code. `None`: it has come.
+pub fn without_claude(missing: Option<Missing>, comes: bool) -> View {
+    let claude = Claude {
+        missing,
+        comes,
+        trouble: None,
+    };
+    View {
+        claude: Some(claude),
+        ..installed()
+    }
+}
+
+/// It did not come.
+pub fn offline() -> View {
+    let mut view = without_claude(Some(Missing::Program), false);
+    let trouble = view.claude.as_mut().map(|claude| &mut claude.trouble);
+    trouble
+        .expect("it is missing")
+        .replace("This Mac does not reach claude.ai.".into());
+    view
 }
 
 /// They said yes, and macOS asks them for the second of three.

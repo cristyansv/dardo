@@ -5,6 +5,7 @@ use dardo_app::{Fix, Status, View, Wish};
 use dardo_protocol::Mode;
 use dardo_stage::brand::NAME;
 
+use super::first_steps::bring;
 use super::how::how;
 use super::talk_keys;
 use super::version::in_short;
@@ -56,6 +57,10 @@ fn what_is_wrong(view: &View) -> Vec<Row> {
     if let Some(problem) = &view.problem {
         let fix = match problem.fix {
             Fix::Allow(lack) => primary(format!("Allow {}", lack.name()), |own| own.open(Window::FirstSteps)),
+            Fix::Claude(missing) => primary(bring(missing), |own| {
+                own.wish(Wish::Claude);
+                own.open(Window::FirstSteps);
+            }),
             Fix::Models | Fix::Again => primary("Try again", |own| own.wish(Wish::Again)),
         };
         vec![sentence(&problem.notice.full), bare(fix)]
@@ -72,7 +77,7 @@ fn what_is_wrong(view: &View) -> Vec<Row> {
 mod tests {
     use std::sync::Arc;
 
-    use dardo_app::{Notice, Problem, Settings, Shortcut, Talk, Update};
+    use dardo_app::{Missing, Notice, Problem, Settings, Shortcut, Talk, Update};
     use dardo_data::Lack;
     use dardo_protocol::Label;
 
@@ -193,6 +198,12 @@ mod tests {
         assert_eq!(page.words()[1], "It does not work, and this is why.");
         page.press("Allow Screen Recording", &mut own);
         assert!(matches!(own.todo.pop(), Some(Todo::Open(Window::FirstSteps))));
+        let signed_out = broken(Fix::Claude(Missing::SignIn));
+        shown(&signed_out).press("Sign in", &mut own);
+        assert!(matches!(
+            std::mem::take(&mut own.todo)[..],
+            [Todo::Wish(Wish::Claude), Todo::Open(Window::FirstSteps)]
+        ));
         for fix in [Fix::Again, Fix::Models] {
             shown(&broken(fix)).press("Try again", &mut own);
             assert!(matches!(own.wishes()[..], [Wish::Again]));

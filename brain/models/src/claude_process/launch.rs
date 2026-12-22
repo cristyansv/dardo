@@ -61,6 +61,11 @@ impl ClaudeCode {
             .ok_or_else(|| ModelError::other(INSTALL_HINT))
     }
 
+    /// What a user would type the commands of its installer into.
+    pub(super) fn shell(&self) -> Option<Program> {
+        self.programs.find("bash", Some("/bin/bash"))
+    }
+
     /// It waits for its first message and nothing leaves this computer until
     /// then, so it can be started ahead of the turn that needs it: starting
     /// takes about as long as a short answer. Without an `effort` (`low` to

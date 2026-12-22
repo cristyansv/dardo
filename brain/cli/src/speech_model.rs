@@ -39,7 +39,7 @@ fn install(model: &'static SpeechModel, store: &Store) -> Result<(), Failure> {
             tell(format!("{tenths}0 % of {}", size(model)));
         }
     });
-    // Somebody who ends it wants no part of a model to stay.
+    // Somebody who ends it goes on the next time.
     if let Some(installed) = runtime::run(install)? {
         installed.map_err(|why| Failure::Other(why.to_string()))?;
         tell(format!("{} is here", model.spec));

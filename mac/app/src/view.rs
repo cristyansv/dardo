@@ -7,6 +7,7 @@ use dardo_data::Lack;
 use dardo_protocol::Label;
 use dardo_update::Update;
 
+use crate::claude::{Claude, Missing};
 use crate::notice::Notice;
 use crate::ports::{Provider, SpeechModel};
 use crate::settings::Settings;
@@ -30,6 +31,8 @@ pub struct View {
     pub sharing: Option<Sharing>,
     /// The user has to say yes to that first.
     pub asks: bool,
+    /// `None`: it was ready from the start, or somebody else thinks.
+    pub claude: Option<Claude>,
     /// What the agent is doing. `None`: nobody is there yet.
     pub doing: Option<Label>,
     pub talk: Talk,
@@ -114,6 +117,8 @@ pub struct Problem {
 /// What the button next to a problem does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fix {
+    /// Has it brought.
+    Claude(Missing),
     /// Asks macOS for it.
     Allow(Lack),
     /// Shows the models.

@@ -17,6 +17,8 @@ use dardo_voice::{Access, Heard, Permission};
 use futures_util::future::LocalBoxFuture;
 use tokio::sync::mpsc::UnboundedReceiver;
 
+use crate::claude::Missing;
+
 pub struct Ports {
     pub brains: Rc<dyn Brains>,
     pub mac: Rc<dyn Mac>,
@@ -54,11 +56,18 @@ pub trait Brains {
     /// The speech models that can run on this Mac.
     fn speech_models(&self) -> Vec<SpeechModel>;
 
-    /// `told`: how much of it is here, from 0 to 1. Nothing stays of one that
-    /// was dropped before its end.
+    /// `told`: how much of it is here, from 0 to 1. One that was dropped
+    /// before its end goes on where it was the next time.
     fn download(&self, spec: &str, told: Box<dyn Fn(f64)>) -> LocalBoxFuture<'static, Result<(), String>>;
 
     fn delete(&self, spec: &str) -> Result<(), String>;
+
+    /// Has Claude Code come to this Mac. An error is why it did not, in a
+    /// sentence.
+    fn install_claude(&self) -> LocalBoxFuture<'static, Result<(), String>>;
+
+    /// Opens their browser, and waits until they have signed in to it there.
+    fn sign_in_to_claude(&self) -> LocalBoxFuture<'static, Result<(), String>>;
 }
 
 pub trait Brain {
@@ -78,6 +87,8 @@ pub struct Provider {
     pub key: Option<String>,
     /// What stops it, and what to do about it. `None`: it works.
     pub problem: Option<String>,
+    /// What stops it, when the app can have that brought.
+    pub missing: Option<Missing>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

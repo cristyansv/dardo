@@ -15,7 +15,7 @@ use crate::servers;
 
 const CHATGPT: &str = "chatgpt:default";
 /// No key and no network. It only runs dry.
-pub const DEMO: &str = "fake:demo";
+const DEMO: &str = "fake:demo";
 /// The one for Ollama.
 pub const ON_THIS_COMPUTER: &str = "qwen3-vl:4b-instruct";
 

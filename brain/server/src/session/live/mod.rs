@@ -202,18 +202,24 @@ fn kept_here_by(config: &Config) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::mem::take;
     use std::time::Duration;
 
     use dardo_instant::did_not_run;
     use dardo_kernel::testing::{Reply, ScriptedModel};
     use dardo_live::{Desk, News, Ordered};
+    use dardo_protocol::Origin;
     use dardo_text::text::len;
     use serde_json::{Value, json};
     use tokio::time::{sleep, timeout};
 
     use super::*;
     use crate::session::asked::MAX_WORDS;
+    use crate::session::calls::Call as Asked;
+    use crate::session::insert::insert;
+    use crate::session::planning::Wanted;
     use crate::session::refusal::BUSY;
+    use crate::session::reported::name;
     use crate::session::testing::{FakeCall, World, named};
 
     const CLAUDE: &str = "claude-code:opus";
@@ -561,6 +567,135 @@ mod tests {
         let (world, live) = world(json!({"mode": "drive"}), judged_by_words());
         let order = desk(&world, &live).await.order("Escribe hola.").unwrap();
         assert_eq!(order.run.await, nowhere(), "nobody can tell");
+    }
+
+    /// Both work line by line, and people talk beside them.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn live_and_a_program_go_on_from_their_own_lines_only() {
+        let (world, live) = world(json!({"capabilities": ["draw"]}), config());
+        let desk = desk(&world, &live).await;
+        let live = async |line: &str| {
+            assert!(desk.take_turn().unwrap().act(line).await.unwrap().ran(), "{line}");
+        };
+        let order = async |words: &str| {
+            let ended = desk.order(words).unwrap().run.await;
+            assert!(matches!(ended, Ordered::Done(_)), "{words}");
+        };
+        let program = async |line: &str| {
+            let lines = vec![line.into()];
+            world.session.call(Asked::Act { lines }).await.unwrap();
+        };
+        // The lines for which the app was told to start afresh.
+        let afresh = || {
+            let (mut told, mut lines) = (false, vec![]);
+            for (kind, data) in world.app.events() {
+                match &*kind {
+                    "live.activity" => told = true,
+                    "computer.commands" if take(&mut told) => lines.push(data["cmds"][0]["line"].clone()),
+                    _ => {}
+                }
+            }
+            lines
+        };
+        program("press cmd+t").await;
+        desk.begins();
+        let for_no_app = [
+            "answer \"It is 42.\"",
+            "press volumeup",
+            "press cmd+shift+3",
+            "copy 0 0 64 64",
+        ];
+        for line in for_no_app {
+            live(line).await;
+        }
+        for words in ["next song", "take a screenshot", "close your cards"] {
+            order(words).await;
+        }
+        program("press cmd+l").await;
+        assert!(afresh().is_empty(), "they say something, and the program goes on");
+        live("move 10 10").await;
+        program("answer \"Done.\"").await;
+        live("press cmd+v").await;
+        program("press cmd+w").await;
+        order("undo").await;
+        program("press cmd+r").await;
+        order("open Notes").await;
+        live("type \"hello\"").await;
+        let first = [
+            "move 10 10",
+            "press cmd+w",
+            "press cmd+z",
+            "press cmd+r",
+            "open \"Notes\"",
+        ];
+        assert_eq!(afresh(), first);
+        desk.begins();
+        program("press cmd+t").await;
+        assert_eq!(afresh()[5..], ["press cmd+t"]);
+        assert_eq!(world.app.heard("live.activity").len(), 6, "it hears each once");
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_has_the_keys_is_asked_after_the_program_lost_them() {
+        let (world, live) = world(json!({"capabilities": ["ax.focus"]}), config());
+        let desk = desk(&world, &live).await;
+        world.app.focused.replace(Some(named("AXTextArea", "Message")));
+        let lines = vec!["press tab".into()];
+        world.session.call(Asked::Act { lines }).await.unwrap();
+        let typed = desk.order("Escribe hola.").unwrap().run.await;
+        assert!(matches!(typed, Ordered::Done(_)), "{typed:?}");
+        let events = world.app.events();
+        let first = |kind: &str| events.iter().position(|(heard, _)| heard == kind);
+        assert!(first("live.activity").is_some_and(|told| Some(told) < first("ax.query")));
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn nothing_else_is_judged_by_the_app_a_program_works_in() {
+        for (asked, stays) in [
+            (json!({"mode": "background"}), false),
+            // The keys go to the same place, whoever clicked.
+            (json!({"mode": "background", "target_app": "Mail"}), true),
+            (json!({"mode": "drive"}), true),
+        ] {
+            let mut can = json!({"capabilities": ["ax.at"]});
+            can.as_object_mut().unwrap().extend(asked.as_object().unwrap().clone());
+            let (world, live) = world(can, judged_by_words());
+            let desk = desk(&world, &live).await;
+            world.app.says_yes.set(true);
+            let field = |role: &str| json!({"role": role, "title": "Message", "x": 0, "y": 0, "w": 128, "h": 96});
+            let the_app_says = async |role: &str| {
+                sleep(Duration::from_secs(2)).await;
+                let mut keys = field(role);
+                keys["after_cmd"] = json!(name(world.place.client.last_line()));
+                let state = json!({"held": [], "pointer": {"x": 0, "y": 0}, "drive_consent": true, "ax_focus": keys});
+                world.say("client.state", state).await;
+            };
+            let program = async |role: &str| {
+                world.app.there.replace(Some(field(role)));
+                let lines = vec!["click 10 10".into()];
+                world.session.call(Asked::Act { lines }).await.unwrap();
+                the_app_says(role).await;
+            };
+            let task = async || {
+                let reply = "press return\ndone \"did it\"\n";
+                world.services.model.replace(ScriptedModel::new([reply]));
+                let wanted = Wanted::new("look it up", Origin::User);
+                world.session.planning.start(wanted).unwrap().work.await.unwrap();
+            };
+            program("AXTextArea").await;
+            assert!(desk.take_turn().unwrap().act("press return").await.unwrap().ran());
+            program("AXTextArea").await;
+            task().await;
+            program("AXSecureTextField").await;
+            insert(&world.place, "hello").unwrap();
+            the_app_says("AXTextArea").await;
+            // Nobody acted since.
+            task().await;
+            let questions = world.app.values("confirm.request", "summary");
+            let about: Vec<_> = questions.iter().filter_map(|asked| asked.split(' ').next()).collect();
+            let all = ["Press", "Press", "Type", "Press"];
+            assert_eq!(about, if stays { &all[..] } else { &all[3..] }, "{asked}");
+        }
     }
 
     /// Only the words of a line and of its task say how risky it is.

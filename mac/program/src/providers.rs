@@ -1,8 +1,8 @@
 //! Everybody whose models the user can pick, and what each needs to work.
 
-use dardo_app::Provider;
+use dardo_app::{Missing, Provider};
 use dardo_kernel::Config;
-use dardo_models::accounts::Report;
+use dardo_models::accounts::{Report, SignIn};
 use dardo_models::first_model::{self, ON_THIS_COMPUTER, models_that_see};
 use dardo_models::servers::Found;
 
@@ -36,6 +36,12 @@ pub fn all(facts: &Facts) -> Vec<Provider> {
     };
     let mut claude = plan("claude-code", "Claude Code", &facts.accounts.claude.fix);
     claude.models.extend(MORE_OF_CLAUDE.map(str::to_owned));
+    claude.missing = match facts.accounts.claude.sign_in {
+        SignIn::NotInstalled => Some(Missing::Program),
+        SignIn::No => Some(Missing::SignIn),
+        // Whoever gave no clear answer may be signed in.
+        SignIn::Yes | SignIn::WithApiKey | SignIn::Unknown | SignIn::NoAnswer => None,
+    };
     let demo = Provider {
         problem: Some(DEMO.into()),
         ..provider("fake", "Demo")
@@ -53,6 +59,7 @@ fn provider(vendor: &str, name: &str) -> Provider {
         models: first_model::of(vendor).map(str::to_owned).into_iter().collect(),
         key: None,
         problem: None,
+        missing: None,
     }
 }
 
@@ -94,10 +101,11 @@ mod tests {
 
     use super::*;
 
-    fn plan(fix: Option<&str>) -> Plan {
+    fn plan(sign_in: SignIn, fix: Option<&str>) -> Plan {
         Plan {
             state: String::new(),
             fix: fix.map(str::to_owned),
+            sign_in,
         }
     }
 
@@ -112,13 +120,17 @@ mod tests {
 
     /// With this key, signed in to Claude Code only.
     fn providers(key: &str, ollama: Result<&[&str], &str>) -> Vec<Provider> {
+        with_claude(plan(SignIn::Yes, None), key, ollama)
+    }
+
+    fn with_claude(claude: Plan, key: &str, ollama: Result<&[&str], &str>) -> Vec<Provider> {
         all(&Facts {
             config: &Config::default(),
             keys: &[key.to_owned()],
             accounts: &Report {
                 programs: Default::default(),
-                chatgpt: plan(Some("Codex CLI: not signed in. Run codex login.")),
-                claude: plan(None),
+                chatgpt: plan(SignIn::No, Some("Codex CLI: not signed in. Run codex login.")),
+                claude,
             },
             ollama: &found(ollama),
         })
@@ -162,6 +174,23 @@ mod tests {
             Some("Codex CLI: not signed in. Run codex login.")
         );
         assert_eq!(problem_of("gemini", &all).as_deref(), Some("Gemini needs a key."));
+    }
+
+    #[test]
+    fn of_claude_code_the_app_can_bring_what_is_surely_missing() {
+        for (sign_in, missing) in [
+            (SignIn::NotInstalled, Some(Missing::Program)),
+            (SignIn::No, Some(Missing::SignIn)),
+            (SignIn::NoAnswer, None),
+            (SignIn::Unknown, None),
+        ] {
+            let all = with_claude(plan(sign_in, Some("Get it.")), "", Err("not running"));
+            let found: Vec<_> = all
+                .iter()
+                .filter_map(|one| Some((&*one.vendor, one.missing?)))
+                .collect();
+            assert_eq!(found, Vec::from_iter(missing.map(|missing| ("claude-code", missing))));
+        }
     }
 
     #[test]
