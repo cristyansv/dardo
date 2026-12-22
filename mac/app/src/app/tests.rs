@@ -2073,7 +2073,7 @@ async fn what_they_choose_is_saved_and_holds_at_once() {
 }
 
 #[tokio::test(flavor = "local")]
-async fn a_word_that_the_agent_learned_is_saved_with_the_others() {
+async fn what_the_agent_learned_and_what_it_forgot_is_saved() {
     let world = World::ready().await;
     world.change(|settings| settings.words = vec!["Supabase".into()]).await;
     let started = world.brains.started();
@@ -2081,14 +2081,15 @@ async fn a_word_that_the_agent_learned_is_saved_with_the_others() {
     assert_eq!(words.list(), ["Supabase"], "the brain that runs has it");
     words.learn("STAGE", true).unwrap();
     world.say("say", json!({"text": "I know STAGE now."})).await;
-    let saved = Settings::load(&settings_file(&world.places()));
-    assert_eq!(saved.words, ["Supabase", "STAGE"]);
-    assert_eq!(world.view().settings.words, saved.words);
-    world.change(|settings| drop(settings.words.pop())).await;
-    assert_eq!(
-        (words.list(), world.brains.started().len()),
-        (vec!["Supabase".into()], 1)
-    );
+    let saved = || Settings::load(&settings_file(&world.places())).words;
+    assert_eq!(saved(), ["Supabase", "STAGE"]);
+    assert_eq!(world.view().settings.words, saved());
+    // One was wrong, and they said so.
+    words.learn("Supabase", false).unwrap();
+    world.say("say", json!({"text": "It is gone."})).await;
+    assert_eq!(saved(), ["STAGE"]);
+    world.change(|settings| settings.words.clear()).await;
+    assert_eq!((words.list(), world.brains.started().len()), (vec![], 1));
 }
 
 #[tokio::test(flavor = "local")]
