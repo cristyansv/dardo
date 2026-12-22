@@ -37,7 +37,7 @@ pub use elements::ElementStore;
 pub use forecast::{Forecast, moves_focus};
 pub use hands::{Hands, Line, LineId, Ran, Report};
 pub use hold::FrameHold;
-pub use journal::Journal;
+pub use journal::{Journal, untyped};
 pub use outcome::Outcome;
 pub use planner::{Briefing, Minds, Planner};
 pub use prompt::AppNotes;

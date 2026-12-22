@@ -15,13 +15,11 @@ const SHORTCUTS: &str = "bad_command: text is not typed while cmd or control is 
                          release them first";
 
 /// These lock the Mac, log out or open Force Quit, also when they are sent to
-/// one process only.
-const SESSION_CHORDS: [&[Key]; 5] = [
+/// one process only, and whatever else is down.
+const SESSION_CHORDS: [&[Key]; 3] = [
     &["control", "cmd", "q"],
     &["cmd", "shift", "q"],
-    &["cmd", "option", "shift", "q"],
     &["cmd", "option", "escape"],
-    &["cmd", "option", "shift", "escape"],
 ];
 
 /// App search, the app switcher, screenshots, the Dock, VoiceOver, and the
@@ -68,11 +66,12 @@ fn has_shortcut(flags: u64) -> bool {
 
 fn refuse(down: impl Iterator<Item = Key>, one_app: bool) -> Result<(), Refusal> {
     let down: BTreeSet<&str> = down.map(unside).filter(|key| *key != "fn").collect();
-    let is_one_of = |chords: &[&[Key]]| chords.iter().any(|chord| down == chord.iter().copied().collect());
-    if is_one_of(&SESSION_CHORDS) {
+    let holds = |chord: &&[Key]| chord.iter().all(|key| down.contains(key));
+    if SESSION_CHORDS.iter().any(holds) {
         return Err(Refusal::new(SESSION));
     }
-    if one_app && (is_one_of(&SYSTEM_CHORDS) || down.iter().any(|key| is_media(key))) {
+    let is_down = |chord: &&[Key]| chord.len() == down.len() && holds(chord);
+    if one_app && (SYSTEM_CHORDS.iter().any(is_down) || down.iter().any(|key| is_media(key))) {
         return Err(Refusal::new(SYSTEM));
     }
     Ok(())
@@ -172,6 +171,7 @@ mod tests {
             "cmd+right",
             "cmd+v",
             "cmd+shift+6",
+            "cmd+shift+space",
             "ctrl+space",
             "f5",
         ] {
@@ -190,6 +190,17 @@ mod tests {
             Err(SESSION),
             "in any order"
         );
+    }
+
+    /// The Mac knows a shortcut by its modifiers and the key that goes down,
+    /// whatever else is down.
+    #[test]
+    fn another_key_that_is_held_lets_none_of_them_through() {
+        for keys in ["ctrl+cmd+q", "cmd+shift+q", "cmd+option+escape"] {
+            for whose in [APP, MAC] {
+                assert_eq!(sent(press(keys), &["a"], whose), Err(SESSION), "{keys}");
+            }
+        }
     }
 
     #[test]

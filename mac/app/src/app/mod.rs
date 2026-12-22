@@ -23,6 +23,7 @@ use freefall_stage::{Choices, Stage, Touch};
 use futures_util::FutureExt;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::watch;
+use tokio::time::Instant;
 
 use crate::errands::Errands;
 use crate::memory::Memory;
@@ -32,6 +33,7 @@ use crate::notice::Notice;
 use crate::open::{self, Open};
 use crate::ports::{Places, Ports};
 use crate::settings::Settings;
+use crate::shortcut::Shortcut;
 use crate::show::{self, Show, now};
 use crate::tasks::Tasks;
 use crate::view::{Fix, Problem, Rehearsal, View};
@@ -83,13 +85,17 @@ struct App {
     deaf: bool,
     asked: Option<Asked>,
     live: Live,
+    /// They turned it on, and do not know yet whether it hears them.
+    greets: bool,
     /// Why Live does not go on. It is tried again.
     setback: Option<Notice>,
     patience: Patience,
     /// What they said last with the talk keys.
     said: Vec<i16>,
-    /// Why the shortcut to talk does not work.
-    talk_problem: Option<String>,
+    /// Which they are, or why they do not work.
+    talk_keys: Result<Shortcut, String>,
+    /// Whether anything went on at the last two Esc.
+    escaped: [bool; 2],
     /// The brain does not know of a speech model that is here, or is not any
     /// more. It looks for them when it starts.
     is_stale: bool,
@@ -103,6 +109,8 @@ struct Wants {
     request: Option<Request>,
     /// They hold the talk keys.
     talks: bool,
+    /// Since when. In Live too, which hears them without.
+    pressed: Option<Instant>,
 }
 
 enum Request {
@@ -174,10 +182,12 @@ impl App {
             deaf: false,
             asked: None,
             live: Live::default(),
+            greets: false,
             setback: None,
             patience: Patience::default(),
             said: vec![],
-            talk_problem: None,
+            talk_keys: Ok(Shortcut::talk()),
+            escaped: [false; 2],
             is_stale: false,
             check: None,
         };
@@ -255,7 +265,7 @@ impl App {
             Wish::ForgetNotes(app) => self.note(|notes| notes.remove(&app).map(drop)),
             Wish::ForgetMemory => self.forget_memory(),
             Wish::ForgetTasks => self.forget_tasks(),
-            Wish::TalkKeys(problem) => self.talk_problem = problem,
+            Wish::TalkKeys(keys) => self.talk_keys = keys,
         }
     }
 
@@ -300,10 +310,10 @@ impl App {
         if let Some(open) = &self.open {
             open.session.stop(NackScope::Escape);
         }
-        // Nothing that they said until now is for what comes next.
+        // Nothing that they said until now is for what comes next, which Live
+        // goes on to hear.
         self.wants = Wants::default();
-        self.end_live();
-        self.microphone = None;
+        self.microphone.take_if(|microphone| !microphone.is_live());
         self.said.clear();
         self.errands.cancel(&Errand::Words);
         self.ports.sound.hush();

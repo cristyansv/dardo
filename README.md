@@ -47,13 +47,14 @@ Just talk. It listens from the start, your words become text on your Mac, and it
 begins a moment after you stop. What needs no thinking happens at once: "scroll
 down", "next tab", "type I'll be late and send it", "take a screenshot".
 
-- **Live**, in the menu bar, is that listening. Without it, hold **⌃Space**, say
-  what you want, and let go. Where macOS switches the keyboard with ⌃Space, it is
-  **⌃⇧Space**.
+- **Live**, in the menu bar, is that listening. A tap of **⌃Space** mutes it, and
+  another one goes on. While it is muted, hold the keys, say what you want, and
+  let go. Where macOS switches the keyboard with ⌃Space, it is **⌃⇧Space**.
 - **Background**, below it, is for working in your apps without your mouse. Some
   apps ignore clicks while they are behind. Without it, it uses your mouse and
   keyboard, and stops when you touch them.
-- "**Stop**", or **Esc twice**, stops everything.
+- "**Stop**", or **Esc twice**, stops everything. When nothing runs and you are
+  talking, as on a phone call, Esc twice mutes the microphone.
 
 ## Models
 

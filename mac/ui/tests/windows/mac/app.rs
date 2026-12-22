@@ -230,7 +230,7 @@ pub fn the_app_hears_that_somebody_else_has_our_keys(mtm: MainThreadMarker) {
         ..Mac::default()
     };
     let mut stage = Stage::on(mac, samples::ready(), mtm);
-    assert!(matches!(&stage.wishes()[..], [Wish::TalkKeys(Some(_))]));
+    assert!(matches!(&stage.wishes()[..], [Wish::TalkKeys(Err(_))]));
     stage.app.hear(samples::working());
     assert!(stage.wishes().is_empty(), "it knows");
 }

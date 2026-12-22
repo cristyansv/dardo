@@ -1,6 +1,7 @@
 //! A Mac that is not there, and the windows on it.
 
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use freefall_app::{Shortcut, View, Wish};
@@ -31,7 +32,10 @@ pub struct Mac {
     pub changes: Vec<Shortcut>,
     /// Those of the web that opened.
     pub pages: RefCell<Vec<String>>,
+    /// The programs of its System Settings.
+    pub settings: Vec<PathBuf>,
     pub has_quit: Cell<bool>,
+    pub comes_back: Cell<bool>,
 }
 
 impl Default for Mac {
@@ -49,7 +53,9 @@ impl Default for Mac {
             taken: vec![],
             changes: vec![],
             pages: RefCell::default(),
+            settings: vec![],
             has_quit: Cell::new(false),
+            comes_back: Cell::new(false),
         }
     }
 }
@@ -124,6 +130,14 @@ impl Host for Mac {
     fn quit(&self) {
         self.has_quit.set(true);
     }
+
+    fn settings(&self) -> Vec<PathBuf> {
+        self.settings.clone()
+    }
+
+    fn come_back(&self) {
+        self.comes_back.set(true);
+    }
 }
 
 pub struct Stage {
@@ -133,9 +147,12 @@ pub struct Stage {
 }
 
 impl Stage {
-    /// The app has said this.
+    /// The app has said this, and knows which keys talk.
     pub fn new(view: View, mtm: MainThreadMarker) -> Stage {
-        Stage::on(Mac::default(), view, mtm)
+        let mut stage = Stage::on(Mac::default(), view, mtm);
+        let first = stage.wishes.try_recv();
+        assert!(matches!(first, Ok(Wish::TalkKeys(Ok(_)))));
+        stage
     }
 
     pub fn on(mac: Mac, view: View, mtm: MainThreadMarker) -> Stage {

@@ -130,10 +130,10 @@ fn run(errand: Errand, desk: &dyn Desk) -> Found {
 
 struct MacKeys(Arc<dyn Desk>);
 
-/// The app that gets what is typed, as far as anybody can tell. It asks
-/// accessibility, which may take a moment.
+/// The app that gets what is typed, as far as anybody can tell, but never
+/// Freefall. It asks accessibility, which may take a moment.
 pub fn typing(desk: &Arc<dyn Desk>, scope: Scope) -> Option<i32> {
-    focus::typing(scope, &MacKeys(desk.clone()))
+    focus::typing(scope, &MacKeys(desk.clone())).filter(|app| *app != own_pid())
 }
 
 impl Keys for MacKeys {
@@ -164,4 +164,23 @@ fn trees() -> MutexGuard<'static, Trees> {
 
 fn own_pid() -> i32 {
     process::id() as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use freefall_system::testing::FakeDesk;
+
+    use super::*;
+
+    /// Who asks it off the main thread waits for that one.
+    #[test]
+    fn nobody_asks_freefall_itself_where_the_user_types() {
+        let on_screen = Arc::new(FakeDesk::new());
+        let desk: Arc<dyn Desk> = on_screen.clone();
+        let types = |app| {
+            on_screen.say_who_types(Ok(Some(app)));
+            typing(&desk, Scope::Screen { front: None })
+        };
+        assert_eq!((types(42), types(own_pid())), (Some(42), None));
+    }
 }

@@ -1,6 +1,7 @@
 //! The Mac that the windows are on: what they read of it, and what they do
 //! with it. A test plays one.
 
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use freefall_app::Shortcut;
@@ -46,4 +47,9 @@ pub trait Host {
     /// The user sees it now, and writes in it.
     fn front(&self, window: &NSWindow);
     fn quit(&self);
+
+    /// The programs that change what macOS allows us.
+    fn settings(&self) -> Vec<PathBuf>;
+    /// Opens us again as soon as this program is gone.
+    fn come_back(&self);
 }

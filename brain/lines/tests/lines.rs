@@ -105,7 +105,8 @@ fn a_line_acts() {
     ]);
 }
 
-const NO_REACH: &str = "no: scroll needs X Y and how far: down, up, down 2 (pages) or DX DY (pixels)";
+const NO_REACH: &str = "no: scroll needs X Y and how far: down, up, down 2 (pages), top, bottom, next section, \
+                        \"words to go to\" or DX DY (pixels)";
 
 #[test]
 fn a_scroll_goes_by_pages_or_by_pixels() {
@@ -125,6 +126,25 @@ fn a_model_that_scrolls_by_a_few_means_steps_and_not_pixels() {
         ("scroll 5 6 0 5", "scroll 5 6 0 600"),
         ("scroll 5 6 0 -1", "scroll 5 6 0 -120"),
         ("scroll 5 6 -2 30", "scroll 5 6 -240 3600"),
+    ]);
+}
+
+#[test]
+fn a_scroll_goes_to_a_place_of_the_page() {
+    check(&[
+        ("scroll 5 6 top", "scroll 5 6 top"),
+        ("scroll down to the bottom", "scroll 640 400 bottom"),
+        ("scroll 5 6 end", "scroll 5 6 bottom"),
+        ("scroll 5 6 next section", "scroll 5 6 next section"),
+        ("scroll next", "scroll 640 400 next section"),
+        ("scroll to the previous heading", "scroll 640 400 previous section"),
+        ("scroll 5 6 \"Get  started\"", "scroll 5 6 \"Get started\""),
+        ("scroll to 'Usage'", "scroll 640 400 \"Usage\""),
+        ("scroll 5 6 down to @\"Usage\"", "scroll 5 6 \"Usage\""),
+        ("scroll @\"Usage|Uso\"", "scroll 640 400 \"Usage|Uso\""),
+        ("scroll @t1", NO_REACH),
+        ("scroll \"\"", NO_REACH),
+        ("scroll to the bottom of the page", NO_REACH),
     ]);
 }
 

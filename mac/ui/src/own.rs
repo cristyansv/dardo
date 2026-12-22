@@ -27,10 +27,10 @@ pub struct Own {
     /// Why the last ones cannot be.
     pub refusal: Option<String>,
 
-    /// The app could do nothing without them when it spoke last.
+    /// The app could do nothing without the first steps when it spoke last.
     pub was_needed: bool,
-    /// What the app knows to be wrong with the talk keys.
-    pub talk_trouble: Option<String>,
+    /// What the app knows of the talk keys.
+    pub talk_keys: Option<Result<Shortcut, String>>,
 
     /// For whoever holds the windows, in this order.
     pub todo: Vec<Todo>,
@@ -82,7 +82,7 @@ impl Default for Own {
             is_recording: false,
             refusal: None,
             was_needed: false,
-            talk_trouble: None,
+            talk_keys: None,
             todo: vec![],
         }
     }
@@ -105,12 +105,13 @@ impl Own {
         self.todo.push(Todo::Copy(text));
     }
 
-    /// The app says elsewhere too why they do not work.
+    /// The app says elsewhere too which they are, or why they do not work.
     pub fn look_at_the_talk_keys(&mut self, settings: &Settings) {
-        let trouble = self.keyboard.trouble(&settings.talk_shortcut(&self.keyboard.changes));
-        if trouble != self.talk_trouble {
-            self.talk_trouble.clone_from(&trouble);
-            self.wish(Wish::TalkKeys(trouble));
+        let keys = settings.talk_shortcut(&self.keyboard.changes);
+        let keys = self.keyboard.trouble(&keys).map_or(Ok(keys), Err);
+        if self.talk_keys.as_ref() != Some(&keys) {
+            self.talk_keys = Some(keys.clone());
+            self.wish(Wish::TalkKeys(keys));
         }
     }
 
@@ -179,17 +180,14 @@ mod tests {
     }
 
     #[test]
-    fn the_app_hears_once_why_the_talk_keys_do_not_work() {
+    fn the_app_hears_once_which_the_talk_keys_are_or_why_they_do_not_work() {
         let mut own = Own::default();
         let settings = Settings::default();
         own.look_at_the_talk_keys(&settings);
-        assert!(own.todo.is_empty(), "nobody thinks that they do not");
+        own.look_at_the_talk_keys(&settings);
+        assert!(matches!(&own.wishes()[..], [Wish::TalkKeys(Ok(keys))] if *keys == Shortcut::talk()));
         own.keyboard.taken = vec![Shortcut::talk()];
         own.look_at_the_talk_keys(&settings);
-        own.look_at_the_talk_keys(&settings);
-        assert!(matches!(&own.wishes()[..], [Wish::TalkKeys(Some(why))] if why.starts_with("Another app uses ⌃Space")));
-        own.keyboard.taken.clear();
-        own.look_at_the_talk_keys(&settings);
-        assert!(matches!(own.wishes()[..], [Wish::TalkKeys(None)]));
+        assert!(matches!(&own.wishes()[..], [Wish::TalkKeys(Err(why))] if why.starts_with("Another app uses ⌃Space")));
     }
 }
