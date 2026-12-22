@@ -421,6 +421,59 @@ fn the_verb_comes_in_many_ways() {
 }
 
 /// People ask that of each other, too, and the microphone is always open.
+/// Said in one breath, the pronoun sounds like the end of the verb.
+#[test]
+fn a_pronoun_at_the_verb_goes_back_to_the_text() {
+    assert_typed(&[
+        (
+            "Escríbete dejo las llaves en el buzón.",
+            "te dejo las llaves en el buzón",
+        ),
+        (
+            "Escríbete he mandado el contrato esta mañana.",
+            "te he mandado el contrato esta mañana",
+        ),
+        ("Escríbete lo explico luego con calma.", "te lo explico luego con calma"),
+        ("Escríbete espero abajo, no tardes.", "te espero abajo, no tardes"),
+        ("Escríbete debo 20 euros.", "te debo 20 euros"),
+        ("Escribete paso a buscar a las 8", "te paso a buscar a las 8"),
+        ("Escríbete ha llegado un paquete.", "te ha llegado un paquete"),
+        ("Escríbete va a encantar.", "te va a encantar"),
+        ("Escríbete llamaré el lunes.", "te llamaré el lunes"),
+        ("Vale, escríbete llamo luego.", "te llamo luego"),
+        (
+            "Escríbenos vemos mañana en la estación.",
+            "nos vemos mañana en la estación",
+        ),
+        ("Escríbenos lo pensamos y te digo.", "nos lo pensamos y te digo"),
+        ("Escríbese me ha olvidado el paraguas.", "se me ha olvidado el paraguas"),
+        ("Escríbese lo digo cuando llegue.", "se lo digo cuando llegue"),
+        ("Escríbelo tengo casi terminado.", "lo tengo casi terminado"),
+        ("Escríbelo he probado y va perfecto.", "lo he probado y va perfecto"),
+        ("Escríbela llamo esta tarde.", "la llamo esta tarde"),
+        ("Escribe: te dejo las llaves.", "te dejo las llaves"),
+    ]);
+    assert_sent(&[("Escríbete llamo luego y envíalo.", "te llamo luego")]);
+    assert_for_the_model(&[
+        // It is what is to be written, for whom and how.
+        "Escríbete esto en la agenda.",
+        "Escríbete una nota.",
+        "Escríbete a ti mismo que llegue pronto.",
+        "Escríbenos un eslogan.",
+        "Escríbelo como un poema.",
+        "Escríbelo luego.",
+        "Escríbela otra vez.",
+        "Escríbelos en una lista.",
+        // Both could be meant.
+        "Escríbeme voy a casa.",
+        "Escríbeme falta una hora.",
+        "Escríbele llamo mañana.",
+        "Escríbele he dicho que sí.",
+        "Escríbelo llego tarde.",
+        "Escríbete, dejo las llaves.",
+    ]);
+}
+
 #[test]
 fn a_question_is_an_order_when_it_is_surely_for_the_agent() {
     for (said, text) in [

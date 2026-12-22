@@ -62,6 +62,23 @@ fn tells_of_it(words: &[Word]) -> bool {
     is(it, IT) && (of_several || is_any(verb, &[TELLS[1], DONE_WITH_IT]) || ends_as_a_verb(verb))
 }
 
+/// "Te dejo las llaves", "se me ha olvidado", "lo tengo": and neither "te esto",
+/// of "escríbete esto", nor "lo como un poema".
+pub fn tells_with_a_pronoun(words: &[Word]) -> bool {
+    let [pronoun, next, ..] = words else { return false };
+    let is_next = |ways: &[&str]| is_any(next, ways);
+    // "Te lo explico", "se la mando".
+    let goes_on = || is_next(&[IT]) && tells_with_a_pronoun(&words[1..]);
+    match pronoun.key.as_str() {
+        _ if pronoun.ends != Ends::Nothing => false,
+        "te" => is_next(&[I_DO_TO_YOU, IT_DOES_TO_US]) || ends_as_a_verb(next) || goes_on(),
+        "nos" => is_next(&[WE_DO_TO_US, IT_DOES_TO_US]) || goes_on(),
+        "se" => is_next(&[WHOM, IT_DOES_TO_US]) || goes_on(),
+        "lo" | "la" | "los" | "las" => is_next(&[I_DO_IT, DONE_WITH_IT]),
+        _ => false,
+    }
+}
+
 /// "A ti te toca", "a mí me va bien".
 fn tells_of_whom(words: &[Word]) -> bool {
     matches!(words, [to, whom, again, ..] if is(to, "a") && is(whom, TO_WHOM) && is(again, WHOM))

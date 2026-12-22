@@ -12,6 +12,7 @@ mod vocabulary;
 
 use freefall_lines::MAX_TYPED;
 use freefall_text::text::{is_printable, is_space, len, lower, strip};
+use freefall_text::unicode::without_marks;
 
 use self::said::{Ends, Word, words};
 use crate::pattern::fits;
@@ -73,7 +74,7 @@ impl<'a> Order<'a> {
     /// `None`: it begins with another verb. `asks`: it was put as a question,
     /// as in "¿puedes escribir…?". `overheard`: "type" may be the noun.
     pub fn read(request: &'a str, asks: bool, overheard: bool) -> Option<Order<'a>> {
-        let (verb, said) = split_first(request);
+        let (verb, said) = without_its_pronoun(request).unwrap_or_else(|| split_first(request));
         // "¿Escribe Marta?", "'type hello'"
         let read = words(verb.strip_prefix(char::is_alphabetic).and(Some(verb))?);
         let is_one_of = |verbs: &str| read.first().is_some_and(|word| fits(verbs, &[&word.key]));
@@ -139,6 +140,17 @@ impl<'a> Order<'a> {
             is_sent: ending != Ending::None,
         })
     }
+}
+
+/// In one breath "escribe te dejo las llaves" is heard as "escríbete dejo las
+/// llaves". The pronoun is of the text when it tells something there.
+fn without_its_pronoun(request: &str) -> Option<(&str, &str)> {
+    let (verb, _) = split_first(request);
+    let key = without_marks(&lower(verb));
+    let bare = WRITES.split('|').find(|bare| key.starts_with(bare))?;
+    let (at, _) = verb.char_indices().nth(bare.len()).filter(|(_, c)| c.is_alphabetic())?;
+    let (verb, said) = request.split_at(at);
+    signs::tells_with_a_pronoun(&words(said)).then_some((verb, said))
 }
 
 /// What follows "esto:".
