@@ -1,11 +1,12 @@
 //! The Mac this runs on.
 
 use std::cell::RefCell;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::SystemTime;
 
 use freefall_app::Shortcut;
-use freefall_system::{Desk, Mac};
+use freefall_system::{Desk, Mac, Reopen};
 use freefall_voice::{Input, login_item};
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
@@ -13,7 +14,7 @@ use objc2_app_kit::{
     NSApplication, NSEvent, NSPasteboard, NSPasteboardTypeString, NSScreen, NSSquareStatusItemLength, NSStatusBar,
     NSStatusItem, NSWindow, NSWorkspace,
 };
-use objc2_foundation::{NSDate, NSDateFormatter, NSLocale, NSPoint, NSString, NSTimeZone, NSURL, ns_string};
+use objc2_foundation::{NSBundle, NSDate, NSDateFormatter, NSLocale, NSPoint, NSString, NSTimeZone, NSURL, ns_string};
 use tokio::sync::oneshot;
 
 use crate::clock::Clock;
@@ -23,6 +24,13 @@ use crate::keyboard;
 use crate::own::Login;
 use crate::place::Display;
 use crate::shortcuts::Key;
+
+/// Each page of System Settings is a program of its own, and the one with the
+/// permissions quits the apps.
+pub const SETTINGS: [&str; 2] = [
+    "/System/Applications/System Settings.app",
+    "/System/Library/ExtensionKit/Extensions",
+];
 
 pub struct ThisMac {
     mtm: MainThreadMarker,
@@ -126,6 +134,19 @@ impl Host for ThisMac {
 
     fn quit(&self) {
         self.app().terminate(None);
+    }
+
+    fn settings(&self) -> Vec<PathBuf> {
+        SETTINGS.map(PathBuf::from).into()
+    }
+
+    fn come_back(&self) {
+        let app = NSBundle::mainBundle().bundlePath().to_string();
+        // Without an app around it, somebody runs the program by hand.
+        if app.ends_with(".app") {
+            // They can still open it themselves.
+            let _ = Reopen::default().open(Path::new(&app), "", &[]);
+        }
     }
 }
 
