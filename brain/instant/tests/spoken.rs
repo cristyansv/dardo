@@ -72,6 +72,11 @@ fn an_app_opens_by_its_name() {
             ("open \"Visual Studio Code\"", &["Abre Visual Studio Code."]),
             ("open \"reloj\"", &["Abre reloj."]),
             ("open \"Ajustes del Sistema\"", &["Abre Ajustes del Sistema."]),
+            (
+                "open \"ajustes de Bluetooth\"",
+                &["Abre los ajustes de Bluetooth.", "Abre ajustes de Bluetooth."],
+            ),
+            ("open \"display settings\"", &["Open the display settings."]),
             // With the word for it, any name is one.
             (
                 "open \"notas\"",
@@ -515,6 +520,8 @@ fn whatever_could_mean_something_else_is_for_the_model() {
         "Abre el Calendar.",
         "Abre las fotos.",
         "Abre los ajustes.",
+        "Abre los ajustes de sonido y sube el volumen.",
+        "Abre los ajustes de la reunión de ayer.",
         "Abre Ajustes.",
         "Abre Settings.",
         "Abre la home.",
