@@ -2,36 +2,11 @@
 
 use freefall_text::text::lower;
 
-use super::said::{Ends, Word, parts};
 use super::vocabulary::*;
-use crate::pattern::fits;
-
-fn is(word: &Word, one_of: &str) -> bool {
-    one_of.split('|').any(|one| one == word.key)
-}
-
-fn is_any(word: &Word, lists: &[&str]) -> bool {
-    lists.iter().any(|one_of| is(word, one_of))
-}
-
-/// How many of the first words are one of these ways to say it.
-fn begins(words: &[Word], ways: &[&str]) -> Option<usize> {
-    const LONGEST: usize = 4;
-    let keys: Vec<&str> = words.iter().take(LONGEST).map(|word| word.key.as_str()).collect();
-    let is_one = |count: &usize| ways.iter().any(|way| fits(way, &keys[..*count]));
-    (1..=keys.len()).rev().find(is_one)
-}
-
-fn is_whole(words: &[Word], ways: &[&str]) -> bool {
-    begins(words, ways) == Some(words.len())
-}
+use crate::said::{Ends, Word, begins, has, is, is_any, is_whole, parts};
 
 fn ends_with(words: &[Word], ways: &[&str]) -> bool {
     (1..=2.min(words.len())).any(|count| is_whole(&words[words.len() - count..], ways))
-}
-
-fn has(words: &[Word], ways: &[&str]) -> bool {
-    (0..words.len()).any(|from| begins(&words[from..], ways).is_some())
 }
 
 /// "Llegaré", "terminó", "acabaron", "cerramos": hardly any noun ends so.
