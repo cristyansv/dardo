@@ -12,9 +12,7 @@ pub mod history;
 pub mod how;
 pub mod menu_box;
 pub mod settings;
-
-/// Of all of the program: its one number.
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+mod version;
 
 fn mode_name(mode: Mode) -> &'static str {
     match mode {

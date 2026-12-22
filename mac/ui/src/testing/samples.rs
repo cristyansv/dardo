@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use freefall_app::{Download, Fix, Notice, Problem, Settings, Sharing, Step, Talk, Task, View, Way};
+use freefall_app::{
+    Download, Fix, Notice, Problem, Release, Settings, Sharing, Step, Talk, Task, Update, Version, View, Way,
+};
 use freefall_data::Lack;
 use freefall_kernel::Config;
 use freefall_protocol::{Label, Mode};
@@ -207,6 +209,23 @@ pub fn ready() -> View {
             fps: Some(1.0),
         },
         ..new()
+    }
+}
+
+/// One that is newer than this program will be for long.
+pub fn release() -> Release {
+    let page = "https://github.com/manurueda/dardo/releases/tag/v9.0.1";
+    Release {
+        version: Version::read("9.0.1").expect("a version"),
+        page: page.parse().expect("an address"),
+    }
+}
+
+/// Somebody has looked for a newer one, and this came of it.
+pub fn with_news(update: Update) -> View {
+    View {
+        update: Some(update),
+        ..ready()
     }
 }
 

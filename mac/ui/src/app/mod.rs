@@ -127,7 +127,7 @@ impl App {
             Todo::Toggle => self.clicked(),
             Todo::Open(window) => self.open(window),
             Todo::Copy(text) => self.host.copy(&text),
-            Todo::Browse(page) => self.host.browse(page),
+            Todo::Browse(page) => self.host.browse(&page),
             Todo::OpenAtLogin(on) => self.later(self.host.open_at_login(on), |own, login| own.login = login),
             Todo::Close(window) => self.windows.frame(window).close(),
             Todo::Restart => {

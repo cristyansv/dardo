@@ -6,7 +6,8 @@ use freefall_protocol::Mode;
 use freefall_stage::brand::NAME;
 
 use super::how::how;
-use super::{VERSION, talk_keys};
+use super::talk_keys;
+use super::version::in_short;
 use crate::own::{Own, Todo, Window};
 use crate::page::{Light, Mark, Page, Row, bare, line, primary, sentence, turns};
 
@@ -19,7 +20,7 @@ pub fn page(view: &View, own: &Own) -> Page {
     };
     let live = turns("Live", view.settings.live, |on, own| own.wish(Wish::Live(on))).noted(keys);
     let background = turns("Background", view.settings.mode == Mode::Background, stay_behind);
-    let settings = line("Settings").noted(VERSION);
+    let settings = line("Settings").noted(in_short(view.update.as_ref()));
     let settings = settings.opens(|own| own.open(Window::Settings));
     let quit = line("Quit").opens(|own| own.todo.push(Todo::Quit));
     let menu = [live.apart(), background.close(), settings.apart(), quit.close()];
@@ -64,11 +65,13 @@ fn what_is_wrong(view: &View) -> Vec<Row> {
 mod tests {
     use std::sync::Arc;
 
-    use freefall_app::{Notice, Problem, Settings, Shortcut, Talk};
+    use freefall_app::{Notice, Problem, Settings, Shortcut, Talk, Update};
     use freefall_data::Lack;
     use freefall_protocol::Label;
 
     use super::*;
+    use crate::pages::version::VERSION;
+    use crate::testing::samples::release;
 
     /// Live hears them.
     fn ready() -> View {
@@ -123,9 +126,10 @@ mod tests {
 
     #[test]
     fn there_is_only_this() {
-        let words = ["Listening", "Live", "⌃Space", "Background", "Settings", VERSION, "Quit"];
-        assert_eq!(shown(&ready()).words(), words);
-        assert_eq!(VERSION, env!("CARGO_PKG_VERSION"), "and nobody writes it by hand");
+        let words = |version| ["Listening", "Live", "⌃Space", "Background", "Settings", version, "Quit"];
+        assert_eq!(shown(&ready()).words(), words(VERSION));
+        let update = Some(Update::Coming(release()));
+        assert_eq!(shown(&View { update, ..ready() }).words(), words("Updating to 9.0.1"));
     }
 
     #[test]

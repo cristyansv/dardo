@@ -12,7 +12,7 @@ fn main() {
     use std::path::PathBuf;
     use std::rc::Rc;
 
-    use freefall_app::{Shortcut, View};
+    use freefall_app::{Shortcut, Update, View};
     use freefall_protocol::Label;
     use freefall_ui::testing::host::Display;
     use freefall_ui::testing::{Act, OffScreen, Own, Shown, Window, Windows, samples};
@@ -53,6 +53,16 @@ fn main() {
         doing: Some(Label::Asking),
         ..samples::working()
     };
+    let release = samples::release;
+    let news = [
+        ("up-to-date", samples::with_news(Update::UpToDate)),
+        ("updating", samples::with_news(Update::Coming(release()))),
+        ("out", samples::with_news(Update::Out(release()))),
+        ("no-answer", samples::with_news(Update::NoAnswer)),
+    ];
+    for (name, view) in &news {
+        shoot_box(name, view, &own, 0);
+    }
     for (name, view, own, lit) in [
         ("listening", samples::ready(), &own, 0),
         ("muted", samples::muted(), &own, 1),
@@ -79,6 +89,10 @@ fn main() {
     for (name, own) in [("usual", &own), ("taken", &taken), ("records", &records)] {
         let name = format!("settings-{name}");
         shoot(name, Window::Settings, Shown::Settings, &samples::used(), own);
+    }
+    for (name, view) in &news {
+        let name = format!("settings-{name}");
+        shoot(name, Window::Settings, Shown::Settings, view, &own);
     }
     shoot(
         "history".into(),
