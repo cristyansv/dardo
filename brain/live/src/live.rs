@@ -12,14 +12,23 @@ use freefall_kernel::{Conversation, Job, ModelError, Recognizer, SessionClock, S
 use freefall_speech::is_stop;
 use tokio::sync::SetOnce;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::time::sleep;
 
-use crate::desk::{Desk, News};
+use crate::desk::{Desk, News, Order};
 use crate::ears::{Ears, Heard};
 use crate::finder::Finder;
 use crate::mind::Mind;
 use crate::request::needs_screen;
 use crate::targets::Targets;
 use crate::tools::Tools;
+
+/// Replies to one thing that the user said.
+const STEPS: usize = 8;
+
+/// An order that does no harm runs when the user is still silent so long after
+/// its words were understood. That is less than it takes to be sure that they
+/// have finished.
+const SOON: Duration = Duration::from_millis(80);
 
 /// What a conversation is made of.
 pub struct Parts {
@@ -58,7 +67,7 @@ impl Live {
             },
             notes,
             user: User::new(desk.clone()),
-            mind: Mind::new(parts.model, tools, eyes, parts.clock),
+            mind: Mind::new(parts.model, tools, eyes, parts.clock, STEPS),
             desk,
         };
         Ok(Live {
@@ -160,8 +169,9 @@ impl User {
     }
 }
 
-/// Something for the model to answer.
+/// Something for the model to answer, unless it is an `order` that needs none.
 struct Task {
+    order: Option<Order>,
     /// With the screen from the start.
     look: bool,
     /// Set when the user has finished talking. The model may begin before, to
@@ -229,6 +239,7 @@ impl Talk {
             Event::Note(note) => {
                 self.mind.history.tell(format!("[Freefall note] {note}"));
                 return Some(Task {
+                    order: None,
                     look: false,
                     sure: SetOnce::new_with(Some(())),
                 });
@@ -243,6 +254,9 @@ impl Talk {
         if is_stop(said) || said.is_empty() && !interrupted {
             return None;
         }
+        // "The next one" can be about what is under way, or was asked.
+        let goes_on = interrupted || self.mind.asks;
+        let order = if goes_on { None } else { self.desk.order(said) };
         let history = &mut self.mind.history;
         history.suppose();
         if said.is_empty() {
@@ -258,7 +272,8 @@ impl Talk {
             }
         }
         Some(Task {
-            look: interrupted || needs_screen(said),
+            look: goes_on || order.is_some() || needs_screen(said),
+            order,
             sure: SetOnce::new(),
         })
     }
@@ -266,16 +281,35 @@ impl Talk {
     /// Until it is done, or something breaks it off: then that comes next.
     async fn answer(&mut self, task: Task) -> Option<Event> {
         let event = {
-            let mut work = pin!(self.mind.answer(task.look, &task.sure));
+            let is_harmless = task.order.as_ref().is_some_and(|order| order.is_harmless);
+            let mut soon = pin!(sleep(SOON));
+            let mut work = pin!(self.mind.carry_out(task.order, task.look, &task.sure));
             loop {
-                match unless(self.sounds.next(), work.as_mut()).await {
-                    Ok(()) => break None,
-                    Err(Event::Heard(Heard::Done)) => {
+                let says_it_all = async {
+                    match is_harmless && !task.sure.initialized() {
+                        true => soon.as_mut().await,
+                        false => pending().await,
+                    }
+                };
+                let next = unless(self.sounds.next(), unless(says_it_all, work.as_mut())).await;
+                let next = match next {
+                    Ok(Ok(problem)) => {
+                        problem.into_iter().for_each(|why| self.desk.tell(News::Says(why)));
+                        break None;
+                    }
+                    Ok(Err(())) => {
+                        self.sounds.ears.finish();
+                        Event::Heard(Heard::Done)
+                    }
+                    Err(event) => event,
+                };
+                match next {
+                    Event::Heard(Heard::Done) => {
                         self.user.finishes();
                         // It is set only here: the user finishes once.
                         let _ = task.sure.set(());
                     }
-                    Err(event) => break Some(event),
+                    event => break Some(event),
                 }
             }
         };
@@ -301,12 +335,12 @@ impl Talk {
 mod tests {
     use freefall_kernel::testing::{Reply, ScriptedModel, ScriptedRecognizer};
     use tokio::task::LocalSet;
-    use tokio::time::sleep;
 
     use super::*;
+    use crate::desk::Ordered;
     use crate::testing::{World, quiet, speech};
 
-    const PRESS: &str = "TOOL act {\"lines\": [\"press tab\"]}\nDONE All set.";
+    const PRESS: &str = "press tab\nDONE All set.";
 
     struct Call {
         world: World,
@@ -328,7 +362,7 @@ mod tests {
                 speech: ScriptedRecognizer::new(words),
                 silence: Duration::from_millis(500),
                 finder: world.finder(),
-                clock: SessionClock::start(),
+                clock: world.clock,
             };
             let live = Live::start(parts).await.unwrap();
             Call { world, model, live }
@@ -403,6 +437,89 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn an_order_that_says_it_all_needs_no_model() {
+        LocalSet::new()
+            .run_until(async {
+                let said = ok(&["next song", "louder", "louder", "and what plays now"]);
+                let call = Call::start(said, ["A song."]).await;
+                let done = |line: &str| Ordered::Done(format!("{line} (ok)"));
+                let no = Ordered::Failed("Another app has the keys.".into());
+                let orders = [done("press nexttrack"), done("press volumeup"), no.clone()];
+                call.world.desk.orders.borrow_mut().extend(orders);
+                call.hear(speech(600)).await;
+                call.hear(quiet(400)).await;
+                assert_eq!(call.world.desk.ordered.take(), [""; 0], "they may go on");
+                call.hear(quiet(300)).await;
+                assert_eq!(call.world.desk.ordered.take(), ["next song"]);
+                call.say().await;
+                call.say().await;
+                assert_eq!(call.news().last(), Some(&says("Another app has the keys.")));
+                assert_eq!(call.model.turns(), 0);
+                call.say().await;
+                let told = call.model.prompt(0);
+                for note in [
+                    "[the user said] next song\n\n[user]\n[Freefall note] That is done: press nexttrack (ok).",
+                    "[Freefall note] That did not work: Another app has the keys.",
+                ] {
+                    assert!(told.contains(note), "{told}");
+                }
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_harmless_order_waits_for_less_silence() {
+        LocalSet::new()
+            .run_until(async {
+                let call = Call::start(ok(&["louder", "but only a bit"]), ["SILENT"]).await;
+                call.world.desk.is_harmless.set(true);
+                let done = Ordered::Done("press volumeup (ok)".into());
+                call.world.desk.orders.borrow_mut().push_back(done);
+                call.hear(speech(600)).await;
+                call.hear(quiet(180)).await;
+                assert_eq!(call.world.desk.ordered.take(), [""; 0]);
+                call.hear(quiet(60)).await;
+                assert_eq!(call.world.desk.ordered.take(), ["louder"]);
+                let news = [
+                    News::Talking(true),
+                    heard("louder", false),
+                    News::Talking(false),
+                    heard("louder", true),
+                ];
+                assert_eq!(call.news(), news);
+                call.say().await;
+                let told = call.model.prompt(0);
+                assert!(
+                    told.contains("[the user said] but only a bit\n\n[No screenshot"),
+                    "{told}"
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_only_sounds_like_an_order_is_for_the_model() {
+        LocalSet::new()
+            .run_until(async {
+                let said = ok(&["open the internet", "next song no, the one before"]);
+                let call = Call::start(said, ["DONE Which page?", "DONE It plays."]).await;
+                call.world.desk.orders.borrow_mut().push_back(Ordered::Unknown);
+                call.say().await;
+                let told = call.model.prompt(0);
+                assert!(
+                    told.starts_with("[the user said] open the internet\n\n[A screenshot"),
+                    "{told}"
+                );
+                // It asked, so what they say now is an answer.
+                call.world.desk.orders.borrow_mut().push_back(Ordered::Unknown);
+                call.say().await;
+                assert_eq!(call.world.desk.orders.borrow().len(), 1);
+                assert_eq!(call.model.turns(), 2);
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn words_after_a_pause_change_the_order() {
         LocalSet::new()
             .run_until(async {
@@ -451,6 +568,21 @@ mod tests {
                         .prompt(2)
                         .starts_with("[the user said] fine\n\n[No screenshot")
                 );
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_to_its_question_comes_with_the_screen() {
+        LocalSet::new()
+            .run_until(async {
+                let said = ok(&["yesterday was fine", "the one from work", "fine"]);
+                let call = Call::start(said, ["Which Marta?", "DONE Sent.", "SILENT"]).await;
+                for sees in ["[No screenshot", "[A screenshot", "[No screenshot"] {
+                    call.say().await;
+                    let told = call.model.prompt(call.model.turns() - 1);
+                    assert!(told.contains(sees), "{told}");
+                }
             })
             .await;
     }
@@ -514,7 +646,7 @@ mod tests {
     async fn tells_how_a_delegated_job_ended_when_nobody_talks() {
         LocalSet::new()
             .run_until(async {
-                let delegate = "TOOL task {\"op\": \"delegate\", \"text\": \"tidy up\"}\nDONE On it.";
+                let delegate = "delegate \"tidy up\"\nDONE On it.";
                 let call = Call::start(ok(&["tidy the desktop"]), [delegate, "It is tidy now."]).await;
                 call.say().await;
                 assert_eq!(call.model.turns(), 2);

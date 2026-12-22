@@ -40,7 +40,7 @@ pub enum Action {
 pub enum Order {
     Act(Action),
     Use(Box<Use>),
-    /// An app, a folder or a link, as the user calls it.
+    /// An app, a folder, a page of System Settings or a link, as the user calls it.
     Open(String),
     /// A picture in PNG for the clipboard.
     Copy(Vec<u8>),

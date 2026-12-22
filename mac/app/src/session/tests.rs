@@ -300,6 +300,19 @@ async fn a_line_is_done_and_both_the_brain_and_the_user_hear_of_it() {
 }
 
 #[tokio::test(flavor = "local")]
+async fn the_user_sees_what_is_typed_but_no_password() {
+    let mut world = World::new(|_| {});
+    world.seen().await;
+    world.desk.type_in_secret(true);
+    world.line("c_1", "type \"hunter2\"");
+    assert!(world.result().await.ok);
+    world.desk.type_in_secret(false);
+    world.line("c_2", "type \"Dear Ana\"");
+    assert!(world.result().await.ok);
+    assert_eq!(told!(world, Told::Types(text) => text), "Dear Ana");
+}
+
+#[tokio::test(flavor = "local")]
 async fn a_line_that_cannot_be_done_says_why() {
     let mut world = World::new(|_| {});
     world.seen().await;
@@ -604,6 +617,46 @@ async fn the_brain_learns_what_a_click_would_press() {
     assert_eq!((&*save.query_id, save.elements.len()), ("ax_1", 1));
     assert_eq!(save.elements[0].title.as_deref(), Some("Save"));
     assert_eq!((&*nothing.query_id, nothing.elements.len()), ("ax_2", 0));
+}
+
+#[tokio::test(flavor = "local")]
+async fn the_brain_finds_what_is_open_over_the_app_unless_it_works_in_that_app_alone() {
+    let everywhere = (None, vec!["Mute", "Save"], "Mute");
+    let in_editor = (Some("Editor".to_string()), vec!["Save"], "Save");
+    for (only_app, listed, pressed) in [everywhere, in_editor] {
+        let mut world = World::new(|settings| settings.only_app = only_app);
+        world.describe_editor();
+        let mute = FakeElement::new("AXButton").titled("Mute");
+        let mute = mute.placed(Rect::new(20.0, 20.0, 40.0, 20.0));
+        let area = Rect::new(10.0, 10.0, 100.0, 100.0);
+        let panel = FakeElement::new("AXWindow").of(CHAT).placed(area).around(&[mute]);
+        let chat = FakeElement::new("AXApplication").of(CHAT).placed(area);
+        let chat = chat.around(std::slice::from_ref(&panel));
+        let windows = Attribute::Elements(vec![panel]);
+        world.desk.describe(CHAT, chat.with("AXWindows", windows));
+        world.desk.float_window(2, CHAT, area);
+        world.seen().await;
+        let titles = |found: AxResult| -> Vec<_> { found.elements.into_iter().filter_map(|it| it.title).collect() };
+        world.says(ev::AX_QUERY, json!({"query_id": "ax_1"}));
+        assert_eq!(titles(world.found().await), listed);
+        let at = json!({"x": 20, "y": 15, "frame_seq": 1});
+        world.says(ev::AX_QUERY, json!({"query_id": "ax_2", "at": at}));
+        assert_eq!(titles(world.found().await), [pressed]);
+    }
+}
+
+#[tokio::test(flavor = "local")]
+async fn what_was_found_stays_here_when_something_was_hidden_meanwhile() {
+    let mut world = World::new(|_| {});
+    // It takes a moment to look through these.
+    let parts: Vec<_> = (0..3000).map(|_| FakeElement::new("AXGroup")).collect();
+    let _ = world.describe_editor().around(&parts);
+    world.seen().await;
+    world.says(ev::AX_QUERY, json!({"query_id": "ax_1"}));
+    // It has begun to look.
+    yield_now().await;
+    assert!(world.eyes.send(Seen::Held(Hold::NoBounds)).is_ok());
+    assert_eq!(world.found().await.elements, []);
 }
 
 #[tokio::test(flavor = "local")]

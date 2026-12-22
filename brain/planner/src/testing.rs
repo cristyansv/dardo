@@ -21,6 +21,7 @@ use tokio::time::sleep;
 
 use crate::clocks::Marks;
 use crate::elements::ElementStore;
+use crate::forecast::Forecast;
 use crate::hands::{Hands, Line, LineId, Ran, Report};
 use crate::hold::FrameHold;
 use crate::reaction::Posted;
@@ -30,6 +31,9 @@ use crate::tasks::Tasks;
 
 pub const WIDTH: u32 = 1000;
 pub const HEIGHT: u32 = 800;
+
+/// From the brain to the client and back.
+pub const LINE_TAKES: Duration = Duration::from_millis(5);
 
 /// A frame nobody looks into.
 pub fn frame_at(seq: u64, t: f64) -> Frame {
@@ -120,7 +124,7 @@ impl Hands for FakeHands {
         self.called(if line.ax_only { "try" } else { "run" }, &line.cmd.to_string());
         let fails = self.fails.borrow_mut().pop_front().flatten();
         Box::pin(async move {
-            sleep(Duration::from_millis(5)).await;
+            sleep(LINE_TAKES).await;
             if let Some(why) = fails {
                 return Err(why.to_owned());
             }
@@ -228,6 +232,7 @@ impl World {
                 elements: self.elements.clone(),
                 tasks: self.tasks.clone(),
                 journal: Rc::new(()),
+                forecast: Rc::new(RefCell::new(Forecast::new(self.settings.platform))),
                 clock: self.clock,
             },
         ))

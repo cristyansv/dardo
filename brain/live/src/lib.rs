@@ -1,8 +1,10 @@
 //! Live: an open microphone, a model that hears the user and sees the screen,
 //! and the tools it works with.
 
+mod command;
 mod desk;
 mod ears;
+mod errand;
 mod eyes;
 mod finder;
 mod history;
@@ -18,11 +20,13 @@ mod targets;
 pub mod testing;
 mod tools;
 
-pub use desk::{ActingTurn, Delegated, Desk, News};
+pub use desk::{ActingTurn, Delegated, Desk, News, Order, Ordered};
 pub use ears::RATE;
-pub use eyes::{Eyes, VISIBLY};
+pub use errand::Errand;
+pub use eyes::{Act, Eyes, VISIBLY};
 pub use finder::Finder;
 pub use live::{Live, Parts};
-pub use prompt::{for_computer, instructions};
+pub use mind::Answer;
+pub use prompt::{Reaches, for_computer, instructions};
 pub use targets::Targets;
-pub use tools::{AFTER_A_FAILURE, Call, MAX_LINES, Op, Tools};
+pub use tools::{AFTER_A_FAILURE, Tools};

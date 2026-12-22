@@ -27,6 +27,17 @@ fn the_desk_is_this_one() {
     assert!(windows.iter().all(|window| window.id != 0 && window.pid > 0));
 }
 
+/// It answers no process that has nothing to do with windows, as a test has
+/// not before it asks for them. Any app has.
+#[test]
+#[ignore = "needs a Mac somebody is using"]
+fn the_system_says_who_gets_the_keys() {
+    let desk: &dyn Desk = &Mac;
+    assert!(!desk.windows().is_empty());
+    let typing = desk.typing().expect(NEEDS_A_MAC).expect("an app with the keys");
+    assert!(desk.apps().iter().any(|app| app.pid == typing));
+}
+
 #[test]
 #[ignore = "needs a Mac somebody is using"]
 fn accessibility_reads_an_app_in_one_message_to_it() {

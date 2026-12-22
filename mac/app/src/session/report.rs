@@ -1,8 +1,11 @@
 //! What the brain should know about the Mac besides the picture.
 
+use std::sync::Arc;
+
+use freefall_eyes::{Scope, focus, typing};
 use freefall_protocol::Mode;
 use freefall_protocol::brain::{self, AxFocus, ClientState};
-use freefall_system::{App, Desk, Point, Process, Window};
+use freefall_system::{App, Desk, Process};
 
 /// The brain takes no longer one.
 const LONGEST_BUNDLE: usize = 255;
@@ -17,6 +20,31 @@ pub struct Known {
     pub drive: bool,
 }
 
+/// What gets the keys.
+#[derive(Clone)]
+pub struct Typing {
+    /// The bundle id of its app.
+    pub bundle: Option<String>,
+    pub focus: AxFocus,
+}
+
+impl Typing {
+    /// It asks accessibility, which may take a moment.
+    pub fn find(desk: &Arc<dyn Desk>, scope: Scope) -> Option<Typing> {
+        let pid = typing(desk, scope)?;
+        let focus = focus(&desk.elements(pid))?;
+        let is_it = |app: &App| app.pid == pid;
+        let app = desk
+            .front()
+            .filter(is_it)
+            .or_else(|| desk.apps().into_iter().find(is_it));
+        Some(Typing {
+            bundle: app.and_then(bundle),
+            focus,
+        })
+    }
+}
+
 /// Where the agent works.
 pub struct Work<'a> {
     pub mode: Mode,
@@ -29,7 +57,7 @@ pub struct Work<'a> {
 }
 
 impl Work<'_> {
-    /// The only app that accessibility is asked about.
+    /// Its only app, else the one in front.
     pub fn app(&self, desk: &dyn Desk) -> Option<i32> {
         match self.only_app {
             Some(name) => self
@@ -40,32 +68,39 @@ impl Work<'_> {
         }
     }
 
-    /// The app that takes a click there: that of the window on top, which over
-    /// the ordinary ones is one of the app in front, such as a menu.
-    pub fn app_at(&self, desk: &dyn Desk, place: Point) -> Option<i32> {
-        let app = self.app(desk)?;
-        if self.only_app.is_some() {
-            return Some(app);
+    /// Whose keys its lines press. `None`: its app is not there. In Background
+    /// they go to the app last worked in, else to whatever has the keys.
+    pub fn scope(&self, desk: &dyn Desk) -> Option<Scope> {
+        let behind = self.behind.filter(|_| self.mode == Mode::Background);
+        match (self.only_app, behind) {
+            (Some(_), _) => self.app(desk).map(Scope::App),
+            (None, Some(behind)) => Some(Scope::App(behind.pid)),
+            (None, None) => Some(Scope::Screen {
+                front: desk.front().map(|app| app.pid),
+            }),
         }
-        let own = std::process::id() as i32;
-        let takes_clicks = |window: &Window| window.alpha > 0.0 && window.pid != own && window.area.contains(place);
-        let mut windows = desk.windows().into_iter().filter(takes_clicks);
-        let on_top = windows.find(|window| window.layer == 0 || window.pid == app);
-        let app = on_top.map_or(app, |window| window.pid);
-        (app != own).then_some(app)
     }
 
-    pub fn report(&self, desk: &dyn Desk, focus: Option<AxFocus>, known: Known) -> ClientState {
+    /// What it may see and click: all that is on the screen, or its only app.
+    pub fn sees(&self, desk: &dyn Desk) -> Option<Scope> {
+        let app = self.app(desk);
+        match self.only_app {
+            Some(_) => app.map(Scope::App),
+            None => Some(Scope::Screen { front: app }),
+        }
+    }
+
+    pub fn report(&self, desk: &dyn Desk, typing: Option<Typing>, known: Known) -> ClientState {
         // The name of another app is nothing the brain may know.
         let front = desk
             .front()
             .filter(|front| self.only_app.is_none() || self.app(desk) == Some(front.pid));
-        let bundle = front.as_ref().filter(|front| self.keys_go_to(front)).and_then(bundle);
+        let (bundle, focus) = typing.map(|typing| (typing.bundle, typing.focus)).unzip();
         let pointer = desk.pointer();
         ClientState {
             held: known.down,
             frontmost_app: front.map(|front| front.name),
-            frontmost_bundle: bundle,
+            frontmost_bundle: bundle.flatten(),
             pointer: brain::Point {
                 x: pointer.x.round(),
                 y: pointer.y.round(),
@@ -75,26 +110,16 @@ impl Work<'_> {
             frames_held: known.hides,
         }
     }
-
-    /// In Background they go to the app last worked in. The brain lets Return
-    /// through in a few editors: a chat window behind one is not one.
-    fn keys_go_to(&self, front: &App) -> bool {
-        let elsewhere = self
-            .behind
-            .filter(|_| self.mode == Mode::Background && self.only_app.is_none());
-        elsewhere.is_none_or(|app| app.pid == front.pid)
-    }
 }
 
-fn bundle(app: &App) -> Option<String> {
-    let bundle = app.bundle.as_ref()?;
-    (bundle.chars().count() <= LONGEST_BUNDLE).then(|| bundle.clone())
+fn bundle(app: App) -> Option<String> {
+    app.bundle.filter(|bundle| bundle.chars().count() <= LONGEST_BUNDLE)
 }
 
 #[cfg(test)]
 mod tests {
-    use freefall_system::Rect;
-    use freefall_system::testing::FakeDesk;
+    use freefall_system::testing::{FakeDesk, FakeElement};
+    use freefall_system::{Attribute, Point, Rect};
 
     use super::*;
 
@@ -123,13 +148,26 @@ mod tests {
         }
     }
 
-    fn front(work: &Work) -> (Option<String>, Option<String>) {
-        let report = work.report(&desk(), None, Known::default());
-        (report.frontmost_app, report.frontmost_bundle)
+    fn front(work: &Work) -> Option<String> {
+        work.report(&desk(), None, Known::default()).frontmost_app
     }
 
-    fn editor() -> (Option<String>, Option<String>) {
-        (Some("Editor".into()), Some("org.example.editor".into()))
+    /// The app with the keys, and its field.
+    fn typing(desk: FakeDesk, work: &Work) -> Option<(String, String)> {
+        let desk: Arc<dyn Desk> = Arc::new(desk);
+        let typing = Typing::find(&desk, work.scope(&*desk)?)?;
+        Some((typing.bundle?, typing.focus.title))
+    }
+
+    /// Each app has its caret in a field of its own.
+    fn with_fields(desk: FakeDesk) -> FakeDesk {
+        for app in desk.apps() {
+            let field = FakeElement::new("AXTextField").titled(&format!("In {}", app.name));
+            let root = FakeElement::new("AXApplication").of(app.pid);
+            let root = root.with("AXFocusedUIElement", Attribute::Element(field));
+            desk.describe(app.pid, root);
+        }
+        desk
     }
 
     #[test]
@@ -145,8 +183,13 @@ mod tests {
             hides: Some("a password field".into()),
             drive: true,
         };
-        let report = anywhere(Mode::Drive).report(&desk(), Some(focus.clone()), known);
-        assert_eq!((report.frontmost_app, report.frontmost_bundle), editor());
+        let typing = Typing {
+            bundle: Some("org.example.search".into()),
+            focus: focus.clone(),
+        };
+        let report = anywhere(Mode::Drive).report(&desk(), Some(typing), known);
+        assert_eq!(report.frontmost_app.as_deref(), Some("Editor"));
+        assert_eq!(report.frontmost_bundle.as_deref(), Some("org.example.search"));
         assert_eq!((report.pointer.x, report.pointer.y), (10.0, 21.0));
         assert_eq!((report.held, report.ax_focus), (vec!["shift".to_string()], Some(focus)));
         assert_eq!(report.frames_held.as_deref(), Some("a password field"));
@@ -160,61 +203,84 @@ mod tests {
             shared,
             ..anywhere(Mode::Drive)
         };
-        assert_eq!(front(&only("Chat", None)), (None, None));
-        assert_eq!(front(&only("editor", None)), editor());
+        assert_eq!(front(&only("Chat", None)), None);
+        assert_eq!(front(&only("editor", None)).as_deref(), Some("Editor"));
         // Another program of that name is not the one in the pictures.
-        assert_eq!(front(&only("Editor", Some(process(12)))), (None, None));
+        assert_eq!(front(&only("Editor", Some(process(12)))), None);
         assert_eq!(only("Chat", None).app(&desk()), Some(CHAT));
         assert_eq!(only("Chat", Some(process(12))).app(&desk()), Some(12));
         assert_eq!(anywhere(Mode::Drive).app(&desk()), Some(EDITOR));
     }
 
     #[test]
-    fn a_click_goes_to_the_app_of_the_window_on_top() {
-        const DOCK: i32 = 12;
-        let desk = desk();
-        let area = |x| Rect::new(x, 0.0, 100.0, 100.0);
-        desk.open_window(1, EDITOR, area(0.0));
-        desk.open_window(2, CHAT, area(50.0));
-        let app_at = |work: Work, x| work.app_at(&desk, Point::new(x, 50.0));
-        let anywhere = || anywhere(Mode::Drive);
-        assert_eq!(app_at(anywhere(), 75.0), Some(CHAT));
-        assert_eq!(app_at(anywhere(), 25.0), Some(EDITOR));
-        assert_eq!(app_at(anywhere(), 500.0), Some(EDITOR), "its menu bar has no window");
-        desk.float_window(3, DOCK, area(0.0));
-        assert_eq!(
-            app_at(anywhere(), 75.0),
-            Some(CHAT),
-            "what floats is of no app to work in"
-        );
-        let own = std::process::id() as i32;
-        desk.open_window(4, own, area(0.0));
-        assert_eq!(
-            app_at(anywhere(), 25.0),
-            Some(EDITOR),
-            "clicks fall through its drawings"
-        );
-        desk.float_window(5, EDITOR, area(50.0));
-        assert_eq!(app_at(anywhere(), 75.0), Some(EDITOR), "its menu");
-        let only = Work {
-            only_app: Some("Chat"),
-            ..anywhere()
+    fn it_sees_the_whole_screen_or_its_only_app() {
+        let sees = |work: Work| work.sees(&desk());
+        assert_eq!(sees(anywhere(Mode::Drive)), Some(Scope::Screen { front: Some(EDITOR) }));
+        let only = |name| Work {
+            only_app: Some(name),
+            ..anywhere(Mode::Drive)
         };
-        assert_eq!(app_at(only, 25.0), Some(CHAT));
+        assert_eq!(sees(only("Chat")), Some(Scope::App(CHAT)));
+        assert_eq!(sees(only("Nobody")), None, "and not what is there instead");
+        let nobody = anywhere(Mode::Drive).sees(&FakeDesk::new());
+        assert_eq!(nobody, Some(Scope::Screen { front: None }));
     }
 
     #[test]
-    fn the_app_in_front_lends_its_name_only_to_its_own_keys() {
-        let behind = |mode, pid| Work {
-            behind: Some(process(pid)),
+    fn the_keys_are_with_the_app_that_types_and_not_with_the_one_in_front() {
+        const SEARCH: i32 = 12;
+        let chat = || Some(("org.example.chat".into(), "In Chat".into()));
+        let editor = || Some(("org.example.editor".into(), "In Editor".into()));
+        let with_search = |typing| {
+            let desk = desk();
+            desk.open_app(SEARCH, "Search", "org.example.search");
+            desk.bring_forward(EDITOR);
+            desk.say_who_types(Ok(Some(typing)));
+            with_fields(desk)
+        };
+        let drive = anywhere(Mode::Drive);
+        assert_eq!(typing(with_search(EDITOR), &drive), editor());
+        let search = Some(("org.example.search".into(), "In Search".into()));
+        assert_eq!(typing(with_search(SEARCH), &drive), search, "it opened over the editor");
+
+        let behind = |mode| Work {
+            behind: Some(process(CHAT)),
             ..anywhere(mode)
         };
-        assert_eq!(front(&behind(Mode::Background, CHAT)), (editor().0, None));
-        assert_eq!(front(&behind(Mode::Background, EDITOR)), editor());
-        assert_eq!(front(&behind(Mode::Drive, CHAT)), editor());
-        let desk = FakeDesk::new();
-        desk.open_app(EDITOR, "Editor", &"x".repeat(256));
-        let report = anywhere(Mode::Drive).report(&desk, None, Known::default());
-        assert_eq!(report.frontmost_bundle, None);
+        assert_eq!(typing(with_search(EDITOR), &behind(Mode::Background)), chat());
+        assert_eq!(typing(with_search(EDITOR), &behind(Mode::Drive)), editor());
+        let only = |name| Work {
+            only_app: Some(name),
+            ..anywhere(Mode::Drive)
+        };
+        assert_eq!(typing(with_search(SEARCH), &only("Chat")), chat());
+        assert_eq!(typing(with_search(SEARCH), &only("Nobody")), None);
+    }
+
+    #[test]
+    fn nobody_is_told_of_a_field_that_may_not_have_the_keys() {
+        let work = anywhere(Mode::Drive);
+        let area = Rect::new(0.0, 0.0, 100.0, 100.0);
+        let desk = || with_fields(desk());
+        let shown = desk();
+        shown.open_window(1, EDITOR, area);
+        assert!(
+            typing(shown, &work).is_some(),
+            "the system does not say, but nothing is over it"
+        );
+        let covered = desk();
+        covered.open_window(1, EDITOR, area);
+        covered.float_window(2, CHAT, area);
+        assert_eq!(typing(covered, &work), None);
+    }
+
+    #[test]
+    fn the_brain_takes_no_longer_bundle() {
+        let app = |length| {
+            let desk = FakeDesk::new();
+            desk.open_app(EDITOR, "Editor", &"x".repeat(length));
+            desk.front().and_then(bundle)
+        };
+        assert!(app(255).is_some() && app(256).is_none());
     }
 }

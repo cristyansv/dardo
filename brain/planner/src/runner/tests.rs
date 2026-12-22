@@ -5,11 +5,11 @@ use freefall_kernel::job::unless;
 use freefall_protocol::Mode;
 use freefall_protocol::brain::{AxElement, AxElements};
 use tokio::task::LocalSet;
-use tokio::time::sleep;
+use tokio::time::{Instant, sleep};
 
 use super::*;
 use crate::repeats::Repeat;
-use crate::testing::{World, element, line, screen, settings};
+use crate::testing::{LINE_TAKES, World, element, frame_at, line, screen, settings};
 
 async fn on(world: &World, lines: &[&str]) -> Vec<String> {
     LocalSet::new().run_until(world.act(lines)).await
@@ -50,6 +50,28 @@ async fn runs_lines_in_order_and_says_how_they_ended() {
     let log = on(&world, &["click 10 10", "type \"hello\"", "say \"done\""]).await;
     assert_eq!(log, ["click 10 10 (ok)", "type \"hello\" (ok)", "say \"done\" (ok)"]);
     assert_eq!(world.hands.ran(), ["click 10 10", "type \"hello\"", "say \"done\""]);
+}
+
+/// The app that lists its elements does it after it sent the picture.
+#[tokio::test(start_paused = true)]
+async fn only_a_line_with_a_place_waits_for_the_elements() {
+    for (lines, ms) in [
+        (
+            &["press return", "type \"hello\"", "open \"Notes\"", "say \"done\""][..],
+            0,
+        ),
+        (&["press #1"], 300),
+        (&["click 10 10"], 300),
+        (&["move 10 10", "hold mouse"], 600),
+    ] {
+        let world = World::new(settings());
+        form(&world);
+        world.ring.push(frame_at(2, 0.0));
+        let start = Instant::now();
+        let ended = on(&world, lines).await;
+        let waited = start.elapsed() - LINE_TAKES * ended.len() as u32;
+        assert_eq!(waited.as_millis(), ms, "{ended:?}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

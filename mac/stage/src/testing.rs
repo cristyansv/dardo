@@ -10,18 +10,24 @@ use objc2::rc::Retained;
 use objc2_quartz_core::CALayer;
 
 use crate::board::Mark;
+use crate::colour::{self, Colour};
 use crate::motion::Motion;
 use crate::overlay::Card;
-use crate::paint::{Canvas, Companion, Drawings, Rings, at_once, picture, rect};
-use crate::scene::{Says, Scene};
+use crate::paint::{self, Canvas, Companion, Drawings, ICON, Rings, at_once, picture, rect};
+use crate::scene::Scene;
 use crate::shape::Shape;
 use crate::theme::Look;
+
+/// How well two colours can be told apart, from 1 to 21, as WCAG counts it.
+pub fn contrast(this: u32, that: u32) -> f64 {
+    colour::contrast(Colour::hex(this), Colour::hex(that))
+}
 
 /// What somebody who looks at the screen can tell, for tests.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Read {
-    /// The words on the pill: those of the question while there is one.
-    /// Empty: none.
+    /// What it is doing, in a word, or what the question is about. Empty:
+    /// nothing.
     pub pill: String,
     /// All of it, also while its letters still come.
     pub bubble: Option<String>,
@@ -38,9 +44,9 @@ pub struct Read {
 impl Scene {
     pub fn read(&self, now: Instant) -> Read {
         Read {
-            pill: match self.says(now) {
-                Some(Says::Mood(state)) => state.words,
-                Some(Says::Question(question)) => question.about.clone(),
+            pill: match &self.question {
+                Some(question) => question.about.clone(),
+                None if self.shows_companion() => self.moods.at(now).words,
                 None => String::new(),
             },
             bubble: self.speech(now).map(|bubble| bubble.text.clone()),
@@ -52,7 +58,31 @@ impl Scene {
     }
 }
 
-/// A picture of what is over a gray desktop, made without a window.
+/// The app's icon, so many pixels wide: the bytes of a PNG.
+pub fn icon(pixels: u32) -> Vec<u8> {
+    let scale = f64::from(pixels) / ICON.w;
+    let canvas = Canvas {
+        look: Look::default(),
+        scale,
+        still_at: Some(Duration::ZERO),
+    };
+    at_once(|| picture(&paint::icon(canvas, pixels <= 32), scale))
+}
+
+/// The logo, so many pixels to each of its points: the bytes of a PNG.
+pub fn logo(is_dark: bool, scale: f64) -> Vec<u8> {
+    let canvas = Canvas {
+        look: Look {
+            is_dark,
+            ..Look::default()
+        },
+        scale,
+        still_at: Some(Duration::ZERO),
+    };
+    at_once(|| picture(&paint::logo(canvas), scale))
+}
+
+/// A picture of what is over a wallpaper, made without a window.
 #[derive(Debug, Clone, Copy)]
 pub struct Shot {
     /// The part of the screens in it, as if that was a display.
@@ -71,6 +101,7 @@ impl Shot {
                 is_dark: self.is_dark,
                 is_strong: self.is_strong,
                 is_still: false,
+                is_opaque: false,
             },
             scale: 2.0,
             still_at: Some(Duration::from_millis(400)),

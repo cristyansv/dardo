@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
-use crate::desk::{App, Desk, Window};
+use crate::desk::{App, Desk, MENU_BAR, WINDOW_SERVER, Window};
 use crate::element::{Answer, Attribute, Element, Handle, Unanswered};
 use crate::place::{Display, Point, Rect};
 use crate::process::Process;
@@ -278,6 +278,8 @@ struct On {
     opened: u64,
     starts: HashMap<i32, u64>,
     front: Option<i32>,
+    typing: Answer<i32>,
+    types_in_secret: bool,
     elements: HashMap<i32, Handle>,
 }
 
@@ -297,6 +299,8 @@ impl Default for FakeDesk {
                 opened: 0,
                 starts: HashMap::new(),
                 front: None,
+                typing: Err(Unanswered::NoReply),
+                types_in_secret: false,
                 elements: HashMap::new(),
             }),
         }
@@ -342,6 +346,13 @@ impl FakeDesk {
         on.front = Some(pid);
     }
 
+    /// It works in the background only.
+    pub fn leave_the_dock(&self, pid: i32) {
+        let mut on = self.on();
+        let app = on.apps.iter_mut().find(|app| app.pid == pid);
+        app.expect("it runs").in_dock = false;
+    }
+
     /// With its windows.
     pub fn quit(&self, pid: i32) {
         let mut on = self.on();
@@ -356,6 +367,16 @@ impl FakeDesk {
         self.on().front = Some(pid);
     }
 
+    /// What the system says of who gets the keys. By default it does not.
+    pub fn say_who_types(&self, app: Answer<i32>) {
+        self.on().typing = app;
+    }
+
+    /// A password field has the keys, or no longer.
+    pub fn type_in_secret(&self, secret: bool) {
+        self.on().types_in_secret = secret;
+    }
+
     /// Over the others.
     pub fn open_window(&self, id: u32, pid: i32, area: Rect) {
         self.open(id, pid, area, 0);
@@ -364,6 +385,18 @@ impl FakeDesk {
     /// Over all ordinary ones: a menu, the Dock.
     pub fn float_window(&self, id: u32, pid: i32, area: Rect) {
         self.open(id, pid, area, 101);
+    }
+
+    /// The menu bar of a screen.
+    pub fn show_menu_bar(&self, id: u32, area: Rect) {
+        self.show(Window {
+            id,
+            pid: 1,
+            owner: WINDOW_SERVER.into(),
+            layer: MENU_BAR,
+            area,
+            alpha: 1.0,
+        });
     }
 
     fn open(&self, id: u32, pid: i32, area: Rect, layer: i64) {
@@ -421,6 +454,18 @@ impl Desk for FakeDesk {
         on.windows.iter().find(takes_it).map(|window| window.id)
     }
 
+    /// Its menus and icons are where accessibility says.
+    fn in_menu_bar(&self, at: Point) -> Option<i32> {
+        let apps = self.on().elements.clone();
+        let is_there = |app: &Handle| {
+            let mut bars = ["AXMenuBar", "AXExtrasMenuBar"]
+                .iter()
+                .filter_map(|bar| app.element(bar));
+            bars.any(|bar| bar.at(at).is_some())
+        };
+        apps.into_iter().find(|(_, app)| is_there(app)).map(|(pid, _)| pid)
+    }
+
     fn apps(&self) -> Vec<App> {
         self.on().apps.clone()
     }
@@ -428,6 +473,14 @@ impl Desk for FakeDesk {
     fn front(&self) -> Option<App> {
         let on = self.on();
         on.apps.iter().find(|app| Some(app.pid) == on.front).cloned()
+    }
+
+    fn typing(&self) -> Answer<i32> {
+        self.on().typing
+    }
+
+    fn types_in_secret(&self) -> bool {
+        self.on().types_in_secret
     }
 
     fn process(&self, pid: i32) -> Option<Process> {

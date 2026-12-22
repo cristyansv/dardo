@@ -2,9 +2,10 @@
 
 use std::rc::Rc;
 
+use freefall_kernel::Model;
 use freefall_kernel::redact::redact;
 use freefall_lines::{Element, Point};
-use freefall_live::{ActingTurn, Delegated, Desk, News};
+use freefall_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, Order, Ordered};
 use freefall_planner::Ended;
 use freefall_protocol::brain::{InkDraw, InkShape, LiveActivity, LiveTranscript, Speaker};
 use freefall_protocol::{Origin, Say, ev};
@@ -12,19 +13,39 @@ use freefall_text::text::{len, squash, suffix};
 use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
 
-use crate::session::floor::Turn;
-use crate::session::planning::{Planning, Wanted};
-use crate::session::workplace::Workplace;
+use super::floor::Turn;
+use super::instant::Instant;
+use super::planning::{How, Planning, Wanted};
+use super::refusal::BUSY;
+use super::workplace::Workplace;
 
 /// Of what the user said, in characters. They see the end of it.
-pub(super) const MAX_WORDS: usize = 400;
+pub const MAX_WORDS: usize = 400;
 
 /// The model reads about this many tasks.
 const TASKS: usize = 8;
 
-pub(super) struct LiveDesk {
-    pub(super) place: Rc<Workplace>,
-    pub(super) planning: Rc<Planning>,
+pub struct LiveDesk {
+    pub place: Rc<Workplace>,
+    pub planning: Rc<Planning>,
+    /// Of the task that it is for. Without one, each reply that acts takes the
+    /// turn.
+    pub turn: Option<Rc<Turn>>,
+}
+
+impl LiveDesk {
+    /// Finds on this desk what a model names. `pointer`: another model, for
+    /// what accessibility does not list.
+    pub fn finder(self, pointer: Option<Rc<dyn Model>>) -> Finder {
+        let place = self.place.clone();
+        Finder {
+            desk: Rc::new(self),
+            eyes: Eyes::new(place.screen.ring.clone(), place.screen.hold.clone(), place.clock),
+            // One that cannot be made is told with the first line.
+            judge: place.decider().unwrap_or_default(),
+            pointer,
+        }
+    }
 }
 
 impl Desk for LiveDesk {
@@ -67,14 +88,43 @@ impl Desk for LiveDesk {
         })
     }
 
+    fn order(&self, words: &str) -> Option<Order> {
+        let order = Instant::read(words, None, true, &self.place)?;
+        let (is_harmless, place) = (order.is_harmless(), self.place.clone());
+        let run = Box::pin(async move {
+            let Some(turn) = place.floor.take() else {
+                return Ordered::Failed(BUSY.into());
+            };
+            let line = match order.line(&place).await {
+                Ok(line) => line,
+                Err(why) => return Ordered::Failed(why),
+            };
+            let ended = place.act(Rc::new(turn), vec![line]).await;
+            let ended = ended.map_err(|refusal| refusal.to_string());
+            if order.missed(&ended) {
+                return Ordered::Unknown;
+            }
+            order.result(ended).map_or_else(Ordered::Failed, Ordered::Done)
+        });
+        Some(Order { is_harmless, run })
+    }
+
     fn take_turn(&self) -> Option<Box<dyn ActingTurn>> {
-        let turn = Rc::new(self.place.floor.take()?);
+        let turn = match &self.turn {
+            Some(turn) => turn.clone(),
+            None => Rc::new(self.place.floor.take()?),
+        };
         let place = self.place.clone();
         Some(Box::new(LiveTurn { place, turn }))
     }
 
     fn delegate(&self, job: &str) -> Result<Delegated, String> {
-        let started = self.planning.start(Wanted::new(job, Origin::Model));
+        let how = How {
+            is_long: true,
+            ..How::default()
+        };
+        let wanted = Wanted::new(job, Origin::Model);
+        let started = self.planning.start(Wanted { how, ..wanted });
         let started = started.map_err(|refusal| refusal.to_string())?;
         let mut working = Working {
             place: self.place.clone(),

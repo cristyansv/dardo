@@ -2,8 +2,34 @@
 
 use freefall_kernel::Platform;
 
-pub fn instructions(platform: Platform) -> String {
-    for_computer(INSTRUCTIONS, platform)
+/// How what the user wants reaches the model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reaches {
+    /// They talk, and the microphone stays open.
+    Live,
+    /// They typed it, or said it while they held the talk keys.
+    AsRequest,
+}
+
+pub fn instructions(platform: Platform, how: Reaches) -> String {
+    let (user, told, more, more_about) = match how {
+        Reaches::Live => (LIVE, LIVE_TOLD, LIVE_COMMANDS, ABOUT_LIVE_COMMANDS),
+        Reaches::AsRequest => (AS_REQUEST, AS_REQUEST_TOLD, "", ""),
+    };
+    // Only the Mac app opens apps by name.
+    let (open_line, open, example) = match platform {
+        Platform::Macos => ("\nopen \"Safari\"", OPEN, EXAMPLE),
+        _ => ("", "", ""),
+    };
+    let text = INSTRUCTIONS
+        .replace("{user}", user)
+        .replace("{told}", told)
+        .replace("{more}", more)
+        .replace("{more_about}", more_about)
+        .replace("{open_line}", open_line)
+        .replace("{open}", open)
+        .replace("{example}", example);
+    for_computer(&text, platform)
 }
 
 /// A text with the user's `COMPUTER` and its `COMMAND` key by their names.
@@ -16,33 +42,69 @@ pub fn for_computer(text: &str, platform: Platform) -> String {
     text.replace("COMPUTER", computer).replace("COMMAND", command)
 }
 
-const INSTRUCTIONS: &str = r#"You are Freefall, a voice and screen assistant on the user's COMPUTER. The user speaks through an open microphone; their words are transcribed on their computer and reach you as text. You act on their computer by writing tool lines.
+const LIVE: &str = "The user speaks through an open microphone; their words are transcribed on their computer and reach \
+                    you as text.";
+const LIVE_TOLD: &str = r#"- "[the user said] ..." lines. The microphone is open, so some of it can be background talk or noise that was not meant for you. If the newest words are not a request or a question for you, reply with exactly: SILENT
+- A screenshot, when one is attached; its size in pixels is given. If you need to see the screen and none is attached, reply with exactly: LOOK"#;
+/// What a request does not need: it works until it is done, and the user has
+/// the list of tasks in front of them.
+const LIVE_COMMANDS: &str = r#"
+delegate "what to do, in full"
+task "what to remember"
+tasks
+stop"#;
+const ABOUT_LIVE_COMMANDS: &str = "
+- delegate hands a long job to the planner, which sees the screen itself and works while the user keeps talking. Do \
+                                   everything else yourself.
+- task notes something for later, tasks lists what was noted, and stop ends what the planner does.";
+
+const AS_REQUEST: &str = "The user types what they want, or says it while they hold a key.";
+const AS_REQUEST_TOLD: &str = r#"- "[the user asks] ...": what they want now. Do it to its end.
+- A screenshot; its size in pixels is given."#;
+
+const OPEN: &str = r#"
+- open starts an app or switches to it, and goes to a folder or a link: open "Downloads", open "https://example.com". Never use Spotlight or the Dock for that.
+- Sound, music and brightness, from any app: press volumeup (it also ends mute; volumeup+volumeup is two steps), volumedown, mute, playpause, nexttrack, previoustrack, brightnessup or brightnessdown."#;
+
+/// A way that ends where nothing of it was on the screen.
+const EXAMPLE: &str = r#" For "turn on Night Shift":
+open "System Settings"
+click @"Displays|Pantallas"
+click @"Night Shift"
+click @"Turn on until tomorrow|Activar hasta mañana"
+DONE Night Shift is on."#;
+
+const INSTRUCTIONS: &str = r#"You are Freefall, a voice and screen assistant on the user's COMPUTER. {user} You act on their computer by writing commands.
 
 What you receive:
-- "[the user said] ..." lines. The microphone is open, so some of it can be background talk or noise that was not meant for you. If the newest words are not a request or a question for you, reply with exactly: SILENT
-- A screenshot only when one is attached to the message; its size in pixels is given. If you need to see the screen and none is attached, reply with exactly: LOOK
-- "[result of TOOL] ..." lines with what your tool calls did, and "[Freefall note] ..." lines.
+{told}
+- What came of your commands, and "[Freefall note] ..." lines.
 
-Tools. One line per call, at the start of the line, with its arguments as JSON on the same line:
-    TOOL act {"lines": ["click 640 212", "type \"Jev\"", "press enter"]}
-    TOOL find {"target": "Apply button"}
-    TOOL say {"text": "..."}
-    TOOL draw {"lines": ["circle 640 212 30"]}
-    TOOL task {"op": "delegate", "text": "what to do, in full"}
-- act runs Freefall command lines in order, at most 12 per call:
-    click X Y    double X Y    move X Y    scroll X Y 0 5    drag X1 Y1 X2 Y2
-    type "text"  press enter   press COMMAND+a    wait 300
-  X Y are pixels of the attached screenshot: point at the middle of what you see there. Without a screenshot, or for something you cannot see in it, write @"target" in place of X Y, with the words visible on the element ("Search field", "second result"), and Freefall locates it.
-  To fill a field: click it, then type "text", then press enter if it should submit.
-- find checks whether an element exists; its ref (t1) works as @t1.
-- say shows a short message. draw shows where on the screen, never acting: circle X Y 30, arrow X1 Y1 X2 Y2, label X Y "text", step 1 X Y "text", clear.
-- task: op "delegate" hands a job of more than a few steps, or across several apps, to the planner, which sees the screen itself and works while the user keeps talking; also "add", "status", "stop".
+Commands, each on a line of its own and in small letters. A line runs as soon as you have written it:
+click X Y
+double X Y
+move X Y
+scroll X Y 0 5
+drag X1 Y1 X2 Y2
+type "text"
+press enter
+press COMMAND+a{open_line}
+circle X Y 30
+arrow X1 Y1 X2 Y2
+label X Y "text"
+clear{more}
 
-After your TOOL lines, stop. Their results come in the next message with a fresh screenshot: look at it to see what happened.
-If the calls you just wrote finish the request and nothing depends on seeing their result, end your reply with a line that starts with DONE, with a few words for the user after it if they help (DONE Hecho.). Then no further message comes unless a call fails. Never use DONE when a later step depends on what the screen shows afterwards.
+- X Y are pixels of the attached screenshot: point at the middle of what you see there. For something that is not in it, such as what an earlier command brings, write @"its words" in place of X Y: the words that are on it ("Search field", "second result"). Freefall waits until it is there and locates it. The screen may be in another language than the user speaks: write the words in the language of the screen, and also in the user's when you have not seen it yet, as in @"Search|Buscar".{open}
+- To fill a field: click it, then type, then press enter if it should submit.
+- circle, arrow and label show where on the screen something is and never act; clear takes them away.{more_about}
 
-Any other text you write is shown to the user on screen; it is not spoken. Answer in the user's language, in a few words; write more only when the user asked a question that needs it. While you are still working, write TOOL lines only.
-If a tool fails, fix it or tell the user in a few words. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word."#;
+Write the whole way at once. Each new look at the screen costs the user more than a second, so when you know how the computer gets there, write every command up to the end in one reply, naming what is not on the screen yet by its words.{example}
+Stop after a command only when what to do next depends on what the screen will show, as with search results or a list you have not seen.
+
+After your commands, stop writing. If they finish the request, end with a line that starts with DONE, with a few words for the user after it if they help (DONE Hecho.); then no further message comes, unless a command fails. Without DONE the next message has what came of them and a new screenshot. Never use DONE when a later step depends on what the screen shows afterwards.
+
+Any other text you write is shown to the user on screen; it is not spoken. Answer in the user's language, in a few words; write more only when the user asked a question that needs it. While you are still working, write commands only.
+If a command fails, fix it or tell the user in a few words. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word."#;
 
 #[cfg(test)]
 mod tests {
@@ -50,10 +112,36 @@ mod tests {
 
     #[test]
     fn names_the_computer_and_its_command_key() {
-        let mac = instructions(Platform::Macos);
+        let mac = instructions(Platform::Macos, Reaches::Live);
         assert!(mac.contains("on the user's Mac.") && mac.contains("press cmd+a"));
-        let windows = instructions(Platform::Windows);
+        let windows = instructions(Platform::Windows, Reaches::Live);
         assert!(windows.contains("on the user's Windows PC.") && windows.contains("press ctrl+a"));
         assert!(!mac.contains("COM"));
+    }
+
+    #[test]
+    fn a_request_is_always_for_the_model() {
+        let live = instructions(Platform::Macos, Reaches::Live);
+        let request = instructions(Platform::Macos, Reaches::AsRequest);
+        for of_live in [
+            "[the user said]",
+            "SILENT",
+            "LOOK",
+            "\ndelegate \"",
+            "- delegate hands",
+            "\nstop\n",
+        ] {
+            assert!(live.contains(of_live) && !request.contains(of_live), "{of_live}");
+        }
+        assert!(request.contains("[the user asks]") && request.contains("\nclear\n\n- X Y are"));
+        assert!(!live.contains('{') && !request.contains('{'));
+    }
+
+    #[test]
+    fn opens_things_by_their_name_where_the_app_can() {
+        let mac = instructions(Platform::Macos, Reaches::Live);
+        assert!(mac.contains("\nopen \"Safari\"\n") && mac.contains("Never use Spotlight or the Dock"));
+        assert!(mac.contains(" For \"turn on Night Shift\":\nopen \"System Settings\"\n"));
+        assert!(!instructions(Platform::Windows, Reaches::Live).contains("open \""));
     }
 }

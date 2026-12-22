@@ -56,22 +56,32 @@ mod pictures {
     }
 
     /// What happens before the picture, and how many milliseconds later it is.
-    type Story = (&'static str, u64, fn(&mut World));
+    type Story<'a> = (&'a str, u64, fn(&mut World));
 
-    const COMPANION: [Story; 12] = [
+    const COMPANION: [Story; 16] = [
         ("idle", 0, |_| {}),
         ("listening", 100, |world| {
             world.stage.microphone(true, world.start);
             world.stage.level(0.7);
-            world.stage.transcript("Open the budget and", world.start);
+        }),
+        ("heard", 460, |world| {
+            world.stage.microphone(true, world.start);
+            world.stage.level(0.5);
+            world.stage.transcript("Open the budget", world.start);
+            let later = world.start + Duration::from_millis(400);
+            world.stage.transcript("Open the budget and send it", later);
         }),
         ("thinking", 100, |world| world.stage.label(Label::Thinking, world.start)),
-        ("working", 2000, |world| {
+        ("working", 1600, |world| {
             world.stage.label(Label::Working, world.start);
             world.stage.say("Opening the budget in Numbers.", world.start);
         }),
-        ("typing", 300, |world| {
+        ("said", 300, |world| {
             world.stage.say("Opening the budget in Numbers.", world.start)
+        }),
+        ("two-lines", 560, |world| {
+            let text = "I found three budgets. The newest one is from Monday.";
+            world.stage.say(text, world.start);
         }),
         ("long", 3000, |world| {
             let text = "I found three budgets. The newest one is from Monday, and its first sheet has the totals that \
@@ -82,18 +92,33 @@ mod pictures {
             world.stage.label(Label::Asking, world.start);
             world.stage.ask("Press Send", Duration::from_secs(5), world.start);
         }),
-        ("paused", 100, |world| world.stage.label(Label::Paused, world.start)),
+        ("asking-long", 200, |world| {
+            world.stage.label(Label::Asking, world.start);
+            let about = "Move 214 messages from last year to the bin";
+            world.stage.ask(about, Duration::from_secs(5), world.start);
+        }),
+        ("paused", 1000, |world| world.stage.label(Label::Paused, world.start)),
         ("error", 1000, |world| {
             world.stage.error("No connection to the brain", world.start)
         }),
-        ("done", 200, |world| world.stage.done(world.start)),
-        ("flying", 350, |world| {
-            world.stage.fly(Point::new(300.0, 30.0), world.start)
+        ("done", 160, |world| world.stage.done(world.start)),
+        ("flying", 90, |world| {
+            world.stage.fly(Point::new(320.0, 30.0), world.start)
         }),
-        ("landed", 750, |world| {
-            world.stage.fly(Point::new(300.0, 60.0), world.start)
+        ("landed", 300, |world| {
+            world.stage.fly(Point::new(320.0, 60.0), world.start)
+        }),
+        ("at-the-edge", 700, |world| {
+            world.stage.fly(Point::new(480.0, 60.0), world.start);
+            world.stage.label(Label::Working, world.start);
+            world.stage.say("It is in the other window.", world.start);
         }),
     ];
+
+    /// A text as it is written, picture by picture.
+    const TYPED: &str = "Hi Ana, the budget is attached. The totals are on the first sheet, and the numbers of each \
+                         team follow. Tell me if anything is missing before Friday, and I will add it.";
+    const FRAMES: [u64; 8] = [20, 60, 110, 170, 240, 330, 450, 700];
 
     const LONG: &str = r###"answer "## Export the search results as a PDF\nYou can do it from this window in four steps:\n1. Type what you want in the **Search** field (it already says `invoice`).\n2. Click **Search**. The results list shows 3 invoices.\n3. Open the one you need, for example *invoice result 1*.\n4. Press `cmd+p`, then choose **Save as PDF** in the print dialog.\n## Good to know\n- The PDF keeps the result's links.\n- Nothing is sent until you click **Send**.\n```\nFile > Print... > PDF > Save as PDF\n```\n---\nIf you do not see **Save as PDF**, update macOS and try again. That is all there is to it, and it works in every other app too.""###;
 
@@ -174,43 +199,78 @@ mod pictures {
         }),
     ];
 
+    /// Stories in an area of that size, with the pointer there.
+    struct Scenes<'a> {
+        stories: &'a [Story<'a>],
+        area: Rect,
+        pointer: Point,
+        /// Without the companion one sees the drawings better.
+        companion: bool,
+    }
+
     pub fn paint() -> std::io::Result<()> {
         let folder = std::env::args().nth(1).expect("the folder for the pictures");
-        let companion = COMPANION.map(|story| (story, 160.0, Point::new(110.0, 40.0)));
-        let drawings = DRAWINGS.map(|story| (story, AREA.h, Point::new(24.0, 50.0)));
-        let answers = ANSWERS.map(|story| (story, TALL, Point::new(24.0, 50.0)));
-        for ((name, later, tell), height, pointer) in companion.into_iter().chain(drawings).chain(answers) {
-            let start = Instant::now();
-            let hidden = Choices {
-                companion: height < AREA.h,
-                ..Choices::default()
-            };
-            let (stage, scene) = Stage::new(hidden, start);
-            let desk = FakeDesk::new();
-            let mut world = World {
-                stage,
-                scene,
-                desk,
-                start,
-            };
-            tell(&mut world);
-            let strong = ["working", "asking", "shapes", "notes", "answer"]
-                .contains(&name)
-                .then_some((false, true, "strong"));
-            for (is_dark, is_strong, look) in [(false, false, "light"), (true, false, "dark")]
-                .into_iter()
-                .chain(strong)
-            {
-                let shot = Shot {
-                    area: Rect::new(0.0, 0.0, AREA.w, height),
-                    pointer,
-                    is_dark,
-                    is_strong,
-                };
-                let picture = shot.paint(&world.scene.borrow(), start + Duration::from_millis(later));
-                std::fs::write(Path::new(&folder).join(format!("{name}-{look}.png")), picture)?;
+        let typing: fn(&mut World) = |world| world.stage.typing(TYPED, world.start);
+        let names = FRAMES.map(|later| format!("typing-{later:03}"));
+        let frames: Vec<Story> = FRAMES
+            .iter()
+            .zip(&names)
+            .map(|(later, name)| (&**name, *later, typing))
+            .collect();
+        let drawn = |stories, area| Scenes {
+            stories,
+            area,
+            pointer: Point::new(24.0, 50.0),
+            companion: false,
+        };
+        let told = |stories| Scenes {
+            stories,
+            area: Rect::new(0.0, 0.0, 540.0, 232.0),
+            pointer: Point::new(10.0, 10.0),
+            companion: true,
+        };
+        let tall = Rect::new(0.0, 0.0, AREA.w, TALL);
+        for scenes in [
+            told(&frames),
+            told(&COMPANION),
+            drawn(&DRAWINGS, AREA),
+            drawn(&ANSWERS, tall),
+        ] {
+            for story in scenes.stories {
+                scenes.paint(Path::new(&folder), story)?;
             }
         }
         Ok(())
+    }
+
+    impl Scenes<'_> {
+        fn paint(&self, folder: &Path, (name, later, tell): &Story) -> std::io::Result<()> {
+            let start = Instant::now();
+            let choices = Choices {
+                companion: self.companion,
+                ..Choices::default()
+            };
+            let (stage, scene) = Stage::new(choices, start);
+            let mut world = World {
+                stage,
+                scene,
+                desk: FakeDesk::new(),
+                start,
+            };
+            tell(&mut world);
+            let is_strong = ["working", "asking", "shapes", "notes", "answer"].contains(name);
+            let looks = [("light", false, false), ("dark", true, false), ("strong", false, true)];
+            for (look, is_dark, is_strong) in &looks[..if is_strong { 3 } else { 2 }] {
+                let shot = Shot {
+                    area: self.area,
+                    pointer: self.pointer,
+                    is_dark: *is_dark,
+                    is_strong: *is_strong,
+                };
+                let picture = shot.paint(&world.scene.borrow(), start + Duration::from_millis(*later));
+                std::fs::write(folder.join(format!("{name}-{look}.png")), picture)?;
+            }
+            Ok(())
+        }
     }
 }

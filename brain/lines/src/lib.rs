@@ -13,6 +13,7 @@ mod number;
 mod order;
 mod place;
 mod quotes;
+pub mod settings;
 mod stream;
 mod table;
 #[cfg(any(test, feature = "testing"))]
@@ -20,9 +21,9 @@ pub mod testing;
 
 pub use command::{Button, Command, Deed, Effect, Hold, Task, Verb};
 pub use element::{Element, Elements, Target, clean};
-pub use grammar::{Grammar, MAX_OPENED, MAX_TYPED, MAX_WAIT_MS, Rejected, verb_of};
+pub use grammar::{Grammar, MAX_OPENED, MAX_TYPED, MAX_WAIT_MS, Rejected, is_verb, verb_of};
 pub use order::received;
 pub use place::{Area, GRID, Place, Point, Scale};
-pub use quotes::quote;
+pub use quotes::{quote, said};
 pub use stream::Stream;
 pub use table::{ElementTable, MAX_ELEMENTS};

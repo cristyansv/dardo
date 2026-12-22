@@ -3,6 +3,7 @@
 
 mod app;
 mod brains;
+mod crash;
 mod engine;
 mod keys;
 mod mac;

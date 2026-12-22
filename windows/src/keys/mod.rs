@@ -72,16 +72,24 @@ const NAMED: &[(&str, u16)] = &[
     ("mute", 0xAD),
     ("volumedown", 0xAE),
     ("volumeup", 0xAF),
+    ("nexttrack", 0xB0),
+    ("previoustrack", 0xB1),
+    ("playpause", 0xB3),
 ];
 
 /// The keys of the extended part of the keyboard: the arrows and the block
-/// above them, Delete, both Windows keys, right Ctrl and Alt, the volume.
-const EXTENDED: [u16; 16] = [
-    0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2E, 0x5B, 0x5C, 0xA3, 0xA5, 0xAD, 0xAE, 0xAF,
+/// above them, Delete, both Windows keys, right Ctrl and Alt, sound and music.
+const EXTENDED: [u16; 19] = [
+    0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2E, 0x5B, 0x5C, 0xA3, 0xA5, 0xAD, 0xAE, 0xAF, 0xB0, 0xB1, 0xB3,
 ];
 
 pub fn is_extended(vk: u16) -> bool {
     EXTENDED.contains(&vk)
+}
+
+/// Sound and music: the key is for Windows, whatever window is in front.
+pub fn is_media(vk: u16) -> bool {
+    (0xAD..=0xB3).contains(&vk)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,13 +179,14 @@ mod tests {
         assert!(virtual_key("f13").is_err());
         assert!(virtual_key("hyper").is_err());
         let extended = |key| matches!(virtual_key(key), Ok(Vk::Code(vk)) if is_extended(vk));
-        assert!(extended("left") && extended("rightcontrol") && extended("forwarddelete"));
+        assert!(extended("left") && extended("rightcontrol") && extended("forwarddelete") && extended("nexttrack"));
         assert!(!extended("a") && !extended("control") && !extended("delete"));
     }
 
     #[test]
-    fn every_key_a_line_can_name_is_on_the_keyboard_but_the_one_of_a_mac() {
+    fn every_key_a_line_can_name_is_on_the_keyboard_but_a_few() {
         let unknown: Vec<_> = KEYS.iter().filter(|key| virtual_key(key).is_err()).collect();
-        assert_eq!(unknown, [&"fn"]);
+        // A keyboard changes the brightness by itself: Windows has no code for it.
+        assert_eq!(unknown, [&"brightnessup", &"brightnessdown", &"fn"]);
     }
 }

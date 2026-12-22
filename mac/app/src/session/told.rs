@@ -31,6 +31,8 @@ pub enum Told {
     /// It does not. Why, when the user should know.
     GivesUp(Option<String>),
     Acts(Point),
+    /// It has written this into an app.
+    Types(String),
     Shows(Box<Showing>),
     /// Where the brain looked, and for how long to show it.
     Looked(InkShape, Rect, Duration),

@@ -5,6 +5,8 @@ use std::fmt;
 
 use freefall_lines::Command;
 
+use crate::reaction::Posted;
+
 /// How a line ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum How {
@@ -33,12 +35,14 @@ impl fmt::Display for How {
 }
 
 /// A line that had its turn. It reads `click 10 20 on "Send" (ok)`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Ended {
     pub line: String,
     /// What it acted on, by the name the app gives it.
     pub on: Option<String>,
     pub how: How,
+    /// When the app did it, if it did.
+    pub posted: Option<Posted>,
 }
 
 impl Ended {
@@ -66,11 +70,12 @@ pub struct Story {
 }
 
 impl Story {
-    pub fn ended(&self, cmd: &Command, on: Option<String>, how: How) {
+    pub fn ended(&self, cmd: &Command, on: Option<String>, how: How, posted: Option<Posted>) {
         self.lines.borrow_mut().push(Ended {
             line: cmd.written.clone(),
             on,
             how,
+            posted,
         });
     }
 
@@ -146,7 +151,7 @@ mod tests {
             ("press return", None, How::Failed("no".into())),
             ("wait 5", None, How::Ran),
         ] {
-            story.ended(&line(text), on.map(String::from), how);
+            story.ended(&line(text), on.map(String::from), how, None);
         }
         assert_eq!(story.recent(2), "press return (error: no); wait 5 (ok)");
         assert!(story.recent(9).starts_with("click 1 2 on \"Send\" (ok); "));

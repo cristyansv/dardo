@@ -1,6 +1,7 @@
 //! The tasks, from the request to what the next task hears about it. A model
-//! plans them, but for the few whose words say what to do.
+//! does them, but for the few whose words say what to do.
 
+mod errand;
 mod report;
 mod wanted;
 
@@ -11,7 +12,7 @@ use std::rc::{Rc, Weak};
 use freefall_kernel::clock::seconds;
 use freefall_kernel::job::unless;
 use freefall_kernel::model::Space;
-use freefall_kernel::{Decider, egress};
+use freefall_kernel::{Conversation, Decider, egress};
 use freefall_planner::{Briefing, Minds, Outcome, Planner, Runner, drawing_news};
 use freefall_protocol::brain::DrawEvent;
 use freefall_protocol::{Label, Mode};
@@ -39,9 +40,11 @@ pub struct Started {
 
 /// How a task gets done.
 enum Way {
-    /// Its words say it.
-    Instant(Instant, Option<Rc<dyn Decider>>),
-    /// By the model of this name.
+    /// Its words say it. How a model does it is for when they do not.
+    Instant(Instant, Option<Rc<dyn Decider>>, How),
+    /// By a model that writes the whole way at once.
+    Errand(Box<dyn Conversation>),
+    /// Turn by turn, by the model of this name.
     Planned(String, Minds),
 }
 
@@ -51,6 +54,8 @@ pub struct Planning {
     /// The task at work.
     runner: RefCell<Weak<Runner>>,
     drawing_news: RefCell<Vec<String>>,
+    /// Started ahead for the next errand, by its spec.
+    next: RefCell<Option<(String, Box<dyn Conversation>)>>,
 }
 
 impl Planning {
@@ -60,6 +65,7 @@ impl Planning {
             memory: Memory::default(),
             runner: RefCell::default(),
             drawing_news: RefCell::default(),
+            next: RefCell::default(),
         }
     }
 
@@ -73,12 +79,15 @@ impl Planning {
         place.terms.check(mode)?;
         let instant = match &wanted.what {
             // Whoever names a model wants that model to do it.
-            What::New { title, .. } if wanted.how.model.is_none() => Instant::read(title, wanted.pointer, place),
+            What::New { title, .. } if wanted.how.model.is_none() => Instant::read(title, wanted.pointer, false, place),
             _ => None,
         };
         let way = match instant {
-            Some(instant) => Way::Instant(instant, self.decider(wanted.how.decider)?),
-            None => self.planned(mode, wanted.how)?,
+            Some(instant) => {
+                let decider = self.decider(wanted.how.decider.clone())?;
+                Way::Instant(instant, decider, wanted.how)
+            }
+            None => self.by_a_model(mode, wanted.how)?,
         };
         place.terms.switch(mode)?;
         let task = match wanted.what {
@@ -97,6 +106,13 @@ impl Planning {
         match named {
             Some(spec) => self.place.services.decider(&spec),
             None => self.place.decider(),
+        }
+    }
+
+    fn by_a_model(&self, mode: Mode, how: How) -> Result<Way, Refusal> {
+        match self.for_an_errand(mode, &how) {
+            Some(model) => Ok(Way::Errand(model)),
+            None => self.planned(mode, how),
         }
     }
 
@@ -133,12 +149,13 @@ impl Planning {
         place.services.decider(&format!("structured:{model}"))
     }
 
-    async fn work_on(&self, task: u64, turn: Turn, way: Way) {
+    async fn work_on(self: &Rc<Self>, task: u64, turn: Turn, way: Way) {
         let turn = Rc::new(turn);
         self.place.board.publish();
         let work = async {
             match way {
-                Way::Instant(instant, decider) => self.run_line(task, turn.clone(), instant, decider).await,
+                Way::Instant(instant, decider, how) => self.run_line(task, turn.clone(), instant, decider, how).await,
+                Way::Errand(model) => self.run_errand(task, turn.clone(), model).await,
                 Way::Planned(model, minds) => self.carry_out(task, turn.clone(), &model, minds).await,
             }
         };
@@ -146,37 +163,59 @@ impl Planning {
         let ending = ending.unwrap_or_else(|_| self.gave_up(task, "task", "Task failed".into()));
         self.place.board.end(task, ending);
         drop(turn);
+        self.get_ready().await;
+    }
+
+    fn title(&self, task: u64) -> String {
+        self.place.board.tasks.get(task).map(|t| t.title).unwrap_or_default()
     }
 
     /// The user asked for one line.
-    async fn run_line(&self, task: u64, turn: Rc<Turn>, instant: Instant, decider: Option<Rc<dyn Decider>>) -> Ending {
+    async fn run_line(
+        self: &Rc<Self>,
+        task: u64,
+        turn: Rc<Turn>,
+        instant: Instant,
+        decider: Option<Rc<dyn Decider>>,
+        how: How,
+    ) -> Ending {
         let place = &self.place;
         let line = match unless(turn.stopped(), instant.line(place)).await {
             Ok(Ok(line)) => line,
             Ok(Err(why)) => return self.gave_up(task, instant::CODE, why),
             Err(_) => return Ending::Stopped,
         };
-        let run = match place.run(turn, "", Space::Pixels, decider) {
+        let run = match place.run(turn.clone(), "", Space::Pixels, decider) {
             Ok(run) => run,
             Err(refusal) => return self.gave_up(task, refusal.code(), refusal.to_string()),
         };
         match run.finish(self.too_late(), run.runner.act(&[line])).await {
             (_, Some(Cut::Stopped)) => Ending::Stopped,
             (_, Some(Cut::Late)) => self.report(task, &Outcome::OutOfTime, ""),
-            (ended, None) => match instant.result(ended) {
-                Ok(note) => {
-                    place.board.note(task, &note);
-                    Ending::Done
+            (ended, None) => {
+                if instant.missed(&ended) {
+                    drop(run);
+                    match self.by_a_model(place.terms.mode(), how) {
+                        Ok(Way::Errand(model)) => return self.run_errand(task, turn, model).await,
+                        Ok(Way::Planned(model, minds)) => return self.carry_out(task, turn, &model, minds).await,
+                        _ => {}
+                    }
                 }
-                Err(why) => self.gave_up(task, instant::CODE, why),
-            },
+                match instant.result(ended) {
+                    Ok(line) => {
+                        place.board.note(task, &format!("instant: {line}"));
+                        Ending::Done
+                    }
+                    Err(why) => self.gave_up(task, instant::CODE, why),
+                }
+            }
         }
     }
 
     async fn carry_out(&self, task: u64, turn: Rc<Turn>, model: &str, minds: Minds) -> Ending {
         let place = &self.place;
         place.show(Label::Thinking);
-        let title = place.board.tasks.get(task).map(|t| t.title).unwrap_or_default();
+        let title = self.title(task);
         let space = place.config.coordinate_space.or(minds.model.space());
         let run = match place.run(turn, &title, space, minds.decider.clone()) {
             Ok(run) => run,
@@ -189,7 +228,14 @@ impl Planning {
             (_, Some(Cut::Late)) => Outcome::OutOfTime,
             (outcome, None) => outcome,
         };
-        self.remember(task, &title, &outcome, &run.runner);
+        if place.terms.mode() == Mode::Guide {
+            let shown: Vec<_> = run.runner.lines().iter().map(ToString::to_string).collect();
+            self.memory.answered(&title, &shown.join("; "));
+        } else {
+            let said = run.runner.said();
+            let last = said[said.len().saturating_sub(2)..].join(" ");
+            self.remember(task, &title, &outcome, &last);
+        }
         self.report(task, &outcome, model)
     }
 
@@ -236,7 +282,7 @@ mod tests {
     use freefall_kernel::decider::NOTHING_TO_SEE;
     use freefall_kernel::model::Cause;
     use freefall_kernel::testing::{Reply, ScriptedModel};
-    use freefall_kernel::{Delta, Model, ModelError, Turn as Asked};
+    use freefall_kernel::{Config, Delta, Model, ModelError, Turn as Asked};
     use freefall_protocol::Origin;
     use freefall_text::text::len;
     use futures_util::future::join;
@@ -308,6 +354,32 @@ mod tests {
             let judged = world.services.decider.asked.borrow().concat();
             assert_eq!(judged, vec!["shown"; usize::from(checked)], "{mode} {model}");
         }
+    }
+
+    /// Played as a model did it: each turn begins with the app. It asked four
+    /// times, because the task says "send".
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_message_asks_once_right_before_it_is_sent() {
+        let turns = [
+            "open \"Messages\"\nclick 20 20\n",
+            "open \"Messages\"\nclick 60 80\ntype \"I am late\"\n",
+            "open \"Messages\"\nclick 60 80\npress return\n",
+            "done \"told Bob\"\n",
+        ];
+        let config = Config {
+            decider: "local".into(),
+            ..Config::default()
+        };
+        let asked = json!({"mode": "drive", "capabilities": ["ax.at"]});
+        let world = World::with(asked, ScriptedModel::new(turns), config);
+        let field = json!({"role": "AXTextArea", "title": "Message", "x": 0, "y": 0, "w": 128, "h": 96});
+        world.app.there.replace(Some(field));
+        world.app.says_yes.set(true);
+        world.app.draws_in.set(Duration::from_millis(1));
+        ask(&world.session.planning, "Send Bob a message: I am late").await;
+        assert_eq!(world.app.lines().last().unwrap(), "done \"told Bob\"");
+        let asked = world.app.values("confirm.request", "summary");
+        assert_eq!(asked, ["Press Return in \"Message\""]);
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

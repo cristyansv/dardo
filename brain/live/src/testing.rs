@@ -6,16 +6,16 @@ use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use freefall_kernel::{Frame, FrameRing};
+use freefall_kernel::{Frame, FrameRing, SessionClock};
 use freefall_lines::{Area, Element};
 use freefall_picture::Picture;
-use freefall_planner::{Ended, FrameHold, How};
+use freefall_planner::{Ended, FrameHold, How, Posted};
 use futures_util::future::{LocalBoxFuture, ready};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::sleep;
 
-use crate::desk::{ActingTurn, Delegated, Desk, News};
+use crate::desk::{ActingTurn, Delegated, Desk, News, Order, Ordered};
 use crate::eyes::Eyes;
 use crate::finder::Finder;
 use crate::targets::Targets;
@@ -73,6 +73,7 @@ pub struct World {
     pub desk: Rc<FakeDesk>,
     pub ring: Rc<FrameRing>,
     pub hold: Rc<FrameHold>,
+    pub clock: SessionClock,
 }
 
 impl World {
@@ -85,6 +86,7 @@ impl World {
             }),
             ring: Rc::new(FrameRing::new(8)),
             hold: Rc::default(),
+            clock: SessionClock::start(),
         };
         world.push_screen(0.0, None);
         world
@@ -95,7 +97,7 @@ impl World {
     }
 
     pub fn eyes(&self) -> Eyes {
-        Eyes::new(self.ring.clone(), self.hold.clone())
+        Eyes::new(self.ring.clone(), self.hold.clone(), self.clock)
     }
 
     pub fn finder(&self) -> Finder {
@@ -128,6 +130,13 @@ pub struct FakeDesk {
     pub lines: RefCell<Vec<String>>,
     /// How the next lines end.
     pub ends: RefCell<VecDeque<Result<How, String>>>,
+    /// When the app did the next lines, if it says so.
+    pub posted: Cell<Option<Posted>>,
+    /// What comes of the next words, which are orders then.
+    pub orders: RefCell<VecDeque<Ordered>>,
+    pub is_harmless: Cell<bool>,
+    /// The orders that began.
+    pub ordered: Rc<RefCell<Vec<String>>>,
     /// How long a line takes.
     pub takes: Cell<Duration>,
     /// Turns taken so far.
@@ -156,6 +165,21 @@ impl Desk for FakeDesk {
         Box::pin(ready(self.elements.borrow().clone()))
     }
 
+    fn order(&self, words: &str) -> Option<Order> {
+        let (came, ordered, words) = (
+            self.orders.borrow_mut().pop_front()?,
+            self.ordered.clone(),
+            words.to_owned(),
+        );
+        Some(Order {
+            is_harmless: self.is_harmless.get(),
+            run: Box::pin(async move {
+                ordered.borrow_mut().push(words);
+                came
+            }),
+        })
+    }
+
     fn take_turn(&self) -> Option<Box<dyn ActingTurn>> {
         if self.acting.replace(true) {
             return None;
@@ -165,6 +189,9 @@ impl Desk for FakeDesk {
     }
 
     fn delegate(&self, job: &str) -> Result<Delegated, String> {
+        if self.is_acting() {
+            return Err("busy".into());
+        }
         let ended = format!("done: {job}");
         Ok(Delegated {
             task: self.add_task(job),
@@ -204,6 +231,7 @@ impl ActingTurn for FakeTurn {
                 line: line.into(),
                 on: None,
                 how,
+                posted: self.0.posted.get(),
             })
         })
     }

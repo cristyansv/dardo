@@ -15,12 +15,14 @@ use objc2_foundation::NSPoint;
 
 use crate::ax::Node;
 use crate::desk::{App, Desk, Window};
-use crate::element::Handle;
+use crate::element::{Answer, Attribute, Element, Handle, Unanswered};
 use crate::place::{Display, Point, Rect};
 use crate::process::Process;
 
 /// How long an app may take to answer about one of its elements.
 const PATIENCE: f32 = 1.0;
+/// And one that is only one of many.
+const GLANCE: f32 = 0.2;
 
 pub struct Mac;
 
@@ -63,6 +65,10 @@ impl Desk for Mac {
         u32::try_from(number).ok().filter(|number| *number > 0)
     }
 
+    fn in_menu_bar(&self, at: Point) -> Option<i32> {
+        Some(Node::whole_system().at(at)?.pid())
+    }
+
     fn apps(&self) -> Vec<App> {
         let running = NSWorkspace::sharedWorkspace().runningApplications();
         running.iter().map(|app| describe(&app)).collect()
@@ -73,12 +79,29 @@ impl Desk for Mac {
         Some(describe(&front))
     }
 
+    fn typing(&self) -> Answer<i32> {
+        match Node::whole_system().ask(&["AXFocusedApplication"]).remove(0)? {
+            Some(Attribute::Element(app)) => Ok(Some(app.pid())),
+            Some(_) => Err(Unanswered::Failed),
+            None => Ok(None),
+        }
+    }
+
+    fn types_in_secret(&self) -> bool {
+        // SAFETY: it takes nothing, and answers from any thread.
+        unsafe { IsSecureEventInputEnabled() != 0 }
+    }
+
     fn process(&self, pid: i32) -> Option<Process> {
         Process::of(pid)
     }
 
     fn elements(&self, pid: i32) -> Handle {
         Arc::new(Node::app(pid).patient_for(PATIENCE))
+    }
+
+    fn glance(&self, pid: i32) -> Handle {
+        Arc::new(Node::app(pid).patient_throughout(GLANCE))
     }
 }
 
@@ -142,4 +165,9 @@ fn read_window(window: &CFDictionary<CFString, CFType>) -> Option<Window> {
             alpha: alpha.and_then(|alpha| alpha.as_f64()).unwrap_or(1.0),
         })
     })?
+}
+
+#[link(name = "Carbon", kind = "framework")]
+unsafe extern "C" {
+    fn IsSecureEventInputEnabled() -> u8;
 }

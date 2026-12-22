@@ -57,6 +57,7 @@ impl App {
                 }
             }
             Told::Acts(at) => stage.fly(at, now()),
+            Told::Types(text) => stage.typing(&text, now()),
             Told::Shows(what) => self.show.draw(*what, only),
             Told::Looked(shape, area, lasts) => self.show.look(shape, area, lasts, only),
             Told::Sees(sees) => self.sees(sees),

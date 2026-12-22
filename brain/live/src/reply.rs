@@ -2,15 +2,13 @@
 
 use std::mem::replace;
 
-use serde_json::{Value, json};
-
-use crate::tools::Call;
+use crate::command::Command;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Line {
-    /// The tool, and what to do with it, or why the line cannot be read.
-    Tool(String, Result<Call, String>),
-    /// The calls finish the request. Then some words for the user, or none.
+    /// Something to do, as it was written, or why that cannot be read.
+    Do(String, Result<Command, String>),
+    /// The commands finish the request. Then some words for the user, or none.
     Done(String),
     /// Nothing that was said was for the model.
     Silent,
@@ -47,15 +45,13 @@ fn read(line: &str) -> Option<Line> {
     if bare.is_empty() {
         return None;
     }
-    if let Some(call) = after(bare, "TOOL") {
-        let end = call.find(|c: char| c == '{' || c.is_whitespace());
-        let (tool, args) = call.split_at(end.unwrap_or(call.len()));
-        return Some(Line::Tool(tool.to_owned(), read_call(tool, args.trim())));
-    }
     if let Some(words) = after(bare, "DONE") {
         return Some(Line::Done(
             words.trim_start_matches([' ', ':', '.', ',', '-']).to_owned(),
         ));
+    }
+    if let Some(command) = Command::read(line) {
+        return Some(Line::Do(line.to_owned(), command));
     }
     Some(match bare.trim_matches('.').to_ascii_uppercase().as_str() {
         "SILENT" => Line::Silent,
@@ -70,22 +66,12 @@ fn after<'a>(line: &'a str, word: &str) -> Option<&'a str> {
     (!rest.starts_with(|c: char| c.is_alphanumeric() || c == '_')).then(|| rest.trim())
 }
 
-fn read_call(tool: &str, args: &str) -> Result<Call, String> {
-    let args: Value = match args {
-        "" => json!({}),
-        args => serde_json::from_str(args).map_err(|e| format!("the arguments are not one line of JSON: {e}"))?,
-    };
-    Call::read(tool, args)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tools::Op;
 
-    fn act(lines: &[&str]) -> Line {
-        let lines = lines.iter().map(|line| line.to_string()).collect();
-        Line::Tool("act".into(), Ok(Call::Act { lines }))
+    fn act(line: &str) -> Line {
+        Line::Do(line.into(), Ok(Command::Act(line.into())))
     }
 
     fn said(words: &str) -> Line {
@@ -99,10 +85,10 @@ mod tests {
     #[test]
     fn a_line_is_known_as_soon_as_it_ends() {
         let mut lines = Lines::default();
-        assert_eq!(lines.feed("TOOL act {\"lines\": [\"click 1"), []);
+        assert_eq!(lines.feed("click 1"), []);
         assert_eq!(
-            lines.feed(" 2\"]}\nDONE Al"),
-            [act(&["click 1 2"])],
+            lines.feed(" 2\nDONE Al"),
+            [act("click 1 2")],
             "it runs while the rest is still being written"
         );
         assert_eq!(lines.feed("l set.\n\nNow"), [Line::Done("All set.".into())]);
@@ -123,38 +109,18 @@ mod tests {
             ),
             ("Look at the button", vec![said("Look at the button")]),
             ("DONEGAL is a county", vec![said("DONEGAL is a county")]),
+            ("```\npress enter\n```", vec![act("press enter")]),
             (
-                "```\nTOOL act{\"lines\": \"press enter\"}\n```",
-                vec![act(&["press enter"])],
-            ),
-            (
-                "TOOL task {\"op\": \"status\"}",
-                vec![Line::Tool(
-                    "task".into(),
-                    Ok(Call::Task {
-                        op: Op::Status,
-                        text: "".into(),
-                    }),
-                )],
+                "open \"Mail\"\ntasks\nOpen it.",
+                vec![
+                    act("open \"Mail\""),
+                    Line::Do("tasks".into(), Ok(Command::Tasks)),
+                    said("Open it."),
+                ],
             ),
             ("", vec![]),
         ] {
             assert_eq!(all(reply), read, "{reply}");
-        }
-    }
-
-    #[test]
-    fn a_call_that_cannot_be_read_says_why() {
-        for (line, tool, why) in [
-            ("TOOL act {\"lines\": [\"click 1 2\"", "act", "not one line of JSON"),
-            ("TOOL act", "act", "missing field `lines`"),
-            ("TOOL shell {\"command\": \"ls\"}", "shell", "unknown variant `shell`"),
-        ] {
-            let [Line::Tool(name, Err(problem))] = &all(line)[..] else {
-                panic!("{line}");
-            };
-            assert_eq!(name, tool);
-            assert!(problem.contains(why), "{problem}");
         }
     }
 }

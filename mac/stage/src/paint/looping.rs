@@ -13,16 +13,15 @@ use objc2_quartz_core::{
 
 use super::canvas::Canvas;
 
-/// Slow movements need no more frames than that.
+/// These movements are soft and need no more frames than that.
 const FRAMES: CAFrameRateRange = CAFrameRateRange {
-    minimum: 15.0,
-    maximum: 30.0,
-    preferred: 30.0,
+    minimum: 30.0,
+    maximum: 60.0,
+    preferred: 60.0,
 };
 
-/// How long the light takes over the companion, and over its word, while it
-/// thinks.
-pub(crate) const SWEEP: Duration = Duration::from_millis(1100);
+/// How long the light takes to run through the companion while it is busy.
+pub(crate) const RUNS: Duration = Duration::from_millis(900);
 
 /// One number of a layer goes from one value to another, again and again.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -77,7 +76,10 @@ impl Loop {
         match canvas.still_at {
             _ if canvas.look.is_still => {}
             // SAFETY: every movement here is of a number.
-            Some(passed) => unsafe { layer.setValue_forKeyPath(Some(&NSNumber::new_f64(self.at(passed))), &what) },
+            Some(passed) => unsafe {
+                let value = self.at(passed.saturating_sub(self.waits));
+                layer.setValue_forKeyPath(Some(&NSNumber::new_f64(value)), &what);
+            },
             None => layer.addAnimation_forKey(&self.animation(&what), Some(&what)),
         }
     }

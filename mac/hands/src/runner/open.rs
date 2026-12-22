@@ -13,10 +13,13 @@ use super::send::LOOK;
 use super::{Runner, STOPPED};
 use crate::brake::Ticket;
 use crate::order::{Done, Refusal, Scope, Target};
+use crate::pages::Page;
 use crate::places::{self, Place};
 use crate::workspace::{FAILED, Opened, Opening};
 
 const NOT_ALLOWED: &str = "off_target_app";
+
+const NOT_FOUND: &str = "open_not_found";
 
 /// How long the Mac may take to say that something opens.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -41,11 +44,19 @@ impl Runner {
         let app = self.desk.process(opened.pid);
         let starts = opened.in_dock && !running.iter().any(|app| app.pid == opened.pid);
         let patience = if starts { STARTS_WITHIN } else { SHOWS_WITHIN };
-        if let Some(not_yet) = app.and_then(|app| self.shows_up(app, is_drive, patience, ticket)) {
+        let page = match &opening {
+            Opening::Place(Place::Page(page)) => Some(page),
+            _ => None,
+        };
+        if let Some(not_yet) = app.and_then(|app| self.shows_up(app, page, is_drive, patience, ticket)) {
             done.at = not_yet;
         }
+        // Not every Mac has every page: another one is there instead.
+        if ticket.holds() && page.is_some_and(|page| !self.shows(opened.pid, page)) {
+            return Err(Refusal::new(NOT_FOUND).since(asked));
+        }
         match opening {
-            Opening::Place(Place::App(_)) if is_drive => done.opened = Some(opened.name),
+            Opening::Place(Place::App(_) | Place::Page(_)) if is_drive => done.opened = Some(opened.name),
             // A folder is shown, and nobody types into it.
             Opening::Place(Place::Folder(_)) => {}
             // It stays behind, so nothing else says where the next keys go.
@@ -55,15 +66,24 @@ impl Runner {
         Ok(done)
     }
 
-    /// Waits until the app can be used: it has a window and, where it comes to
-    /// the front, the keys. The last moment it could not, so no older picture
-    /// shows it. `None`: it always could, or it does not get that far.
-    fn shows_up(&self, app: Process, in_front: bool, patience: Duration, ticket: &Ticket) -> Option<Instant> {
+    /// Waits until the app can be used: it has a window, shows the page and,
+    /// where it comes to the front, has the keys. The last moment it could not,
+    /// so no older picture shows it. `None`: it always could, or it does not get
+    /// that far.
+    fn shows_up(
+        &self,
+        app: Process,
+        page: Option<&Page>,
+        in_front: bool,
+        patience: Duration,
+        ticket: &Ticket,
+    ) -> Option<Instant> {
         let until = Instant::now() + patience;
         let mut not_yet = None;
         loop {
             let now = Instant::now();
-            if (!in_front || self.is_front(app)) && self.has_window(app) {
+            let is_there = (!in_front || self.is_front(app)) && self.has_window(app);
+            if is_there && page.is_none_or(|page| self.shows(app.pid, page)) {
                 return not_yet;
             }
             if now >= until || !self.is_running(app) || !ticket.rest(LOOK) {
@@ -78,6 +98,13 @@ impl Runner {
         let is_seen = |window: &Window| window.alpha > 0.0 && window.area.w > 1.0 && window.area.h > 1.0;
         let mut windows = self.desk.windows().into_iter();
         windows.any(|window| window.pid == app.pid && window.layer == 0 && is_seen(&window))
+    }
+
+    /// The settings call their window as the page in it.
+    fn shows(&self, settings: i32, page: &Page) -> bool {
+        let windows = self.desk.glance(settings).windows().into_iter();
+        let mut titles = windows.filter_map(|window| window.text("AXTitle"));
+        titles.any(|title| page.is_called(&title))
     }
 
     /// With an app to act in, only that app opens, and links in it.
@@ -100,13 +127,11 @@ impl Runner {
             let url = name.into();
             return Ok(Opening::Link { url, with });
         }
-        let place = self
-            .workspace
-            .find(name)
-            .ok_or_else(|| Refusal::new("open_not_found"))?;
+        let place = self.workspace.find(name).ok_or_else(|| Refusal::new(NOT_FOUND))?;
         let is_allowed = match (&place, app) {
             (_, None) => true,
             (Place::App(path), Some(app)) => self.is_that(path, app),
+            (Place::Page(_), Some(app)) => self.is_that(Path::new(places::SETTINGS), app),
             (Place::Folder(_), Some(_)) => false,
         };
         is_allowed.then_some(Opening::Place(place)).ok_or_else(not_allowed)

@@ -2,14 +2,12 @@
 
 use std::collections::BTreeSet;
 
-use freefall_lines::keys::{is_modifier, key, unside};
+use freefall_lines::keys::{Key, is_media, is_modifier, key, unside};
 use freefall_lines::{Command, Hold, Verb};
 use freefall_text::text::{lower, strip};
 
-/// Space and Return press whatever has keyboard focus.
-const FOCUS_KEYS: &[&str] = &["return", "space"];
 /// Alone they only move around.
-pub(crate) const SAFE_KEYS: &[&str] = &[
+const MOVING_KEYS: &[Key] = &[
     "up", "down", "left", "right", "tab", "escape", "pageup", "pagedown", "home", "end",
 ];
 pub(crate) const MODIFIER_KEYS: &[&str] = &["cmd", "control", "option", "shift", "fn"];
@@ -19,6 +17,11 @@ pub(crate) const MODIFIER_KEYS: &[&str] = &["cmd", "control", "option", "shift",
 pub(crate) const LINE_BREAKS: &[char] = &[
     '\n', '\r', '\x03', '\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\u{85}', '\u{2028}', '\u{2029}',
 ];
+
+/// Alone it does nothing to an app or a file: it moves around, or changes the sound, the brightness or the music.
+pub(crate) fn is_safe(key: Key) -> bool {
+    MOVING_KEYS.contains(&key) || is_media(key)
+}
 
 pub(crate) fn has_line_break(text: &str) -> bool {
     text.contains(LINE_BREAKS)
@@ -53,9 +56,12 @@ pub(crate) fn typed_key(ch: char) -> String {
     }
 }
 
-/// `press` or `hold` of Space or Return.
+/// `press` or `hold` of Space or Return. Cmd+Space is a shortcut like any
+/// other: it presses nothing.
 pub fn is_focus_key(cmd: &Command) -> bool {
-    cmd.keys().iter().any(|key| FOCUS_KEYS.contains(key))
+    let keys = cmd.keys();
+    let is_shortcut = keys.iter().any(|key| makes_chords(key));
+    keys.contains(&"return") || (keys.contains(&"space") && !is_shortcut)
 }
 
 /// The keys and buttons down while a line runs, whoever holds them: a line

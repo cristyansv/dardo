@@ -5,14 +5,14 @@
 //! under the pointer, the element with keyboard focus, the keys held down and
 //! the app that keys go to. The forecast follows the lines in order. The app
 //! is asked about a place that is in no table; what nobody knows stays
-//! unknown, and the gate then asks the user.
+//! unknown.
 
 use std::collections::BTreeSet;
 use std::future::ready;
 use std::sync::Arc;
 
 use freefall_gate::keys::{is_focus_key, makes_chords};
-use freefall_gate::{Landing, is_text_input, leaves_field_at};
+use freefall_gate::{Landing, is_text_input, leaves_field_at, takes_text};
 use freefall_kernel::Platform;
 use freefall_lines::keys::{Key, is_modifier};
 use freefall_lines::{Command, Deed, Effect, Element, Elements, Hold, Point, Target, Verb};
@@ -72,6 +72,15 @@ impl Forecast {
         }
     }
 
+    /// Other lines ran before, and the user may have done anything since. The
+    /// field that they left has the keys until the app says more.
+    pub fn new_run(&mut self, report: &Report) {
+        self.pointer = None;
+        if report.focus.is_some() {
+            self.focus = None;
+        }
+    }
+
     /// The planned lines ran: start from what is held and in front now.
     pub fn new_turn(&mut self, held: BTreeSet<Hold>, app: Option<String>) {
         self.report_is_old = false;
@@ -112,7 +121,8 @@ impl Forecast {
             Some(at) => vec![listed(at).map_or_else(|| ask(at).shared(), known)],
             None => self.with_keys(cmd, report),
         };
-        let focus = self.focus.clone().and_then(|found| found.now_or_never().flatten());
+        let focus = self.focused(report).into_iter().next();
+        let focus = focus.and_then(|found| found.now_or_never().flatten());
         let clicks_keep_app = report.clicks_keep_app;
         if !keeps_app(cmd, hit.as_deref(), focus.as_deref(), &held, clicks_keep_app) {
             self.app = None;
@@ -145,7 +155,7 @@ impl Forecast {
     fn with_keys(&self, cmd: &Command, report: &Report) -> Vec<Found> {
         match &cmd.verb {
             Verb::Type(text) if text.contains([' ', '\n', '\r']) => self.focused(report),
-            Verb::Type(_) => self.focused(report).iter().map(if_text_input).collect(),
+            Verb::Type(_) => self.focused(report).iter().map(if_field).collect(),
             _ if is_focus_key(cmd) => self.focused(report),
             _ => vec![],
         }
@@ -182,20 +192,21 @@ impl Forecast {
             // A typed Tab or Escape can move focus to a control nobody can name.
             Verb::Type(text) | Verb::Use(_, Deed::Type(text)) if leaves_field_at(text).is_some() => None,
             Verb::Use(target, Deed::Focus | Deed::Type(_)) => Some(own(target)),
-            Verb::Type(_) => self.focus.clone(),
+            Verb::Type(_) => self.focused(report).first().cloned(),
             // A text field keeps focus once clicked; a button may open a
             // dialog whose default button takes it.
-            Verb::Use(target, Deed::Press) => Some(if_text_input(&own(target))),
-            Verb::Click { .. } | Verb::Double(_) => targets.first().map(if_text_input),
-            _ if is_focus_key(cmd) => targets.first().map(if_text_input),
-            Verb::Press(keys) if edits(keys, self.platform) => self.focused(report).first().map(if_text_input),
+            Verb::Use(target, Deed::Press) => Some(if_field(&own(target))),
+            Verb::Click { .. } | Verb::Double(_) => targets.first().map(if_field),
+            _ if is_focus_key(cmd) => targets.first().map(if_field),
+            Verb::Press(keys) if edits(keys, self.platform) => self.focused(report).first().map(if_field),
             _ => None,
         }
     }
 }
 
-fn if_text_input(found: &Found) -> Found {
-    let found = found.clone().map(|element| element.filter(|e| is_text_input(e)));
+/// It keeps the keys, and text goes into it.
+fn if_field(found: &Found) -> Found {
+    let found = found.clone().map(|element| element.filter(|e| takes_text(e)));
     found.boxed_local().shared()
 }
 
@@ -451,6 +462,7 @@ mod tests {
         for (line, role, targets) in [
             ("type \"ab\"", "AXButton", &[][..]),
             ("type \"ab\"", "AXTextField", &["Delete"]),
+            ("type \"ab\"", "AXSecureTextField", &["Delete"]),
             ("type \"a b\"", "AXButton", &["Delete"]),
         ] {
             assert_eq!(
@@ -469,6 +481,7 @@ mod tests {
             "click 10 55",
             "press tab",
             "press cmd+n",
+            "press cmd+space",
             "type \"a\\tb\"",
             "open \"Notes\"",
             "hold a",
@@ -497,6 +510,45 @@ mod tests {
             names(&forecast.plan(&line("press return"), Some(&form), &reported, nothing)),
             ["To", "Delete"]
         );
+    }
+
+    #[test]
+    fn a_click_leaves_the_keys_in_a_password_field() {
+        let form = listed([element("AXSecureTextField", "Code")]);
+        let silent = Report::default();
+        let mut forecast = forecast();
+        let mut next = |text: &str| names(&forecast.plan(&line_in(text, &form), Some(&form), &silent, nothing));
+        assert_eq!(next("press #1"), Vec::<String>::new());
+        assert_eq!(next("type \"ab\""), ["Code"]);
+        assert_eq!(next("press return"), ["Code"]);
+    }
+
+    #[test]
+    fn typing_leaves_the_keys_where_the_app_says_they_are() {
+        for role in ["AXTextArea", "AXButton"] {
+            for typed in ["type \"ab\"", "type \"a b\""] {
+                let targets = last_targets(&[typed, "press return"], &focus_on(role, "Message"));
+                assert_eq!(targets, ["Message"], "{typed} on {role}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_field_that_the_last_run_left_counts_until_the_app_says_more() {
+        let (form, mut forecast) = (form(), forecast());
+        let mut next = |text: &str, report: &Report| {
+            forecast.new_run(report);
+            forecast.new_turn(BTreeSet::new(), None);
+            forecast.plan(&line(text), Some(&form), report, nothing)
+        };
+        let silent = Report::default();
+        next("click 10 10", &silent);
+        assert_eq!(names(&next("press return", &silent)), ["To"]);
+        // The user may have moved the pointer since.
+        assert_eq!(next("hold mouse", &silent).presses_at, None);
+        next("click 10 10", &silent);
+        let reported = focus_on("AXSearchField", "Search");
+        assert_eq!(names(&next("press return", &reported)), ["Search"]);
     }
 
     #[test]
@@ -565,6 +617,24 @@ mod tests {
             (&["open \"Mail\""], true, false),
         ] {
             assert_eq!(app_after(lines, clicks_keep_app).is_some(), same, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn keys_in_a_field_that_the_app_named_stay_in_that_app() {
+        for (role, lines, same) in [
+            ("AXTextArea", ["press return", "press down"], true),
+            ("AXTextArea", ["press return", "press cmd+n"], false),
+            ("AXButton", ["press space", "press down"], false),
+        ] {
+            let mut forecast = forecast();
+            forecast.new_turn(BTreeSet::new(), Some("com.apple.Notes".into()));
+            let reported = focus_on(role, "Note");
+            for text in lines {
+                forecast.plan(&line(text), None, &reported, nothing);
+            }
+            let returns = landing(&forecast.plan(&line("press return"), None, &reported, nothing));
+            assert_eq!(returns.app.is_some(), same, "{lines:?} in {role}");
         }
     }
 }

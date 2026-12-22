@@ -17,7 +17,7 @@ use std::rc::Rc;
 use freefall_gate::{Gate, Verdict};
 use freefall_kernel::job::unless;
 use freefall_kernel::{Frame, FrameRing, Job, Platform, SessionClock};
-use freefall_lines::{Button, Command, ElementTable, Elements, Grammar, Point, Scale};
+use freefall_lines::{Button, Command, ElementTable, Elements, Grammar, Hold, Point, Scale, Verb};
 use freefall_picture::Area;
 use freefall_protocol::brain::DrawEvent;
 
@@ -48,6 +48,9 @@ pub struct Parts {
     pub elements: Rc<ElementStore>,
     pub tasks: Rc<Tasks>,
     pub journal: Rc<dyn Journal>,
+    /// Kept from run to run: the field that one clicked is where the next
+    /// one types.
+    pub forecast: Rc<RefCell<Forecast>>,
     pub clock: SessionClock,
 }
 
@@ -75,7 +78,6 @@ pub struct Runner {
     table: RefCell<Option<Rc<ElementTable>>>,
     /// The app the last `open` brought.
     opened: RefCell<Option<String>>,
-    forecast: RefCell<Forecast>,
     drawings: Drawings,
     unseen: Unseen,
     /// The buttons that lines of this run hold, and where each went down.
@@ -85,6 +87,7 @@ pub struct Runner {
 
 impl Runner {
     pub fn new(task: impl Into<String>, parts: Parts) -> Runner {
+        parts.forecast.borrow_mut().new_run(&parts.hands.report());
         Runner {
             task: task.into(),
             halt: Halt::default(),
@@ -95,7 +98,6 @@ impl Runner {
             turned: RefCell::default(),
             table: RefCell::default(),
             opened: RefCell::default(),
-            forecast: RefCell::new(Forecast::new(parts.settings.platform)),
             drawings: Drawings::new(parts.settings.draw),
             unseen: Unseen::default(),
             mouse_down: RefCell::default(),
@@ -145,20 +147,19 @@ impl Runner {
     /// what ran and how it ended, one entry per line.
     pub async fn act(&self, lines: &[String]) -> Result<Vec<Ended>, String> {
         let frame = self.parts.ring.newest().ok_or("need a frame")?;
-        self.new_turn(&frame).await;
-        let table = self.table();
-        let elements = table.as_ref().map(|table| &table.elements);
-        let read = |line: &String| self.read(line, &frame, elements);
-        let commands = lines.iter().map(read).collect::<Result<Vec<Command>, _>>()?;
+        self.start_turn();
+        let commands = self.read_all(lines, &frame).await?;
         if commands.is_empty() {
             return Err("need at least one command".into());
         }
         let work = async {
             for cmd in commands {
-                // A line before it may have opened a dialog: the gate names
-                // what a click lands on from the newest table.
-                self.look(&self.parts.ring.newest().unwrap_or_else(|| frame.clone()))
-                    .await;
+                if has_a_place(&cmd) {
+                    // A line before it may have opened a dialog: the gate names
+                    // what a click lands on from the newest table.
+                    self.look(&self.parts.ring.newest().unwrap_or_else(|| frame.clone()))
+                        .await;
+                }
                 let marks = Marks::at(self.parts.clock.now(), frame.t);
                 self.run(self.plan(cmd, &frame, marks), &frame).await;
                 if self.halt.is_set() || self.turned.borrow().refused {
@@ -175,11 +176,16 @@ impl Runner {
     /// what the last turn did.
     pub(crate) async fn new_turn(&self, frame: &Frame) -> Turned {
         self.look(frame).await;
+        self.start_turn()
+    }
+
+    fn start_turn(&self) -> Turned {
         self.drawings.new_turn();
         self.repeats.borrow_mut().new_turn();
-        self.forecast
-            .borrow_mut()
-            .new_turn(self.parts.gate.held(), self.parts.hands.report().front_bundle);
+        let Parts {
+            gate, hands, forecast, ..
+        } = &self.parts;
+        forecast.borrow_mut().new_turn(gate.held(), hands.report().front_bundle);
         self.turned.take()
     }
 
@@ -194,11 +200,13 @@ impl Runner {
 
     /// Start checking a line while the lines before it still run.
     pub(crate) fn plan(&self, cmd: Command, frame: &Rc<Frame>, marks: Marks) -> Step {
-        let Parts { gate, hands, .. } = &self.parts;
+        let Parts {
+            gate, hands, forecast, ..
+        } = &self.parts;
         let (table, report) = (self.table(), hands.report());
         let elements = table.as_ref().map(|table| &table.elements);
         let ask = |at| hands.under(at, frame);
-        let planned = self.forecast.borrow_mut().plan(&cmd, elements, &report, ask);
+        let planned = forecast.borrow_mut().plan(&cmd, elements, &report, ask);
         let check = {
             let (gate, cmd, frame) = (gate.clone(), cmd.clone(), frame.clone());
             let (context, planned) = (self.context(), planned.clone());
@@ -252,6 +260,21 @@ impl Runner {
         }
     }
 
+    /// Only a line that names an element by its number has to wait for the
+    /// elements.
+    async fn read_all(&self, lines: &[String], frame: &Frame) -> Result<Vec<Command>, String> {
+        let read = |table: Option<Rc<ElementTable>>| {
+            let elements = table.as_ref().map(|table| &table.elements);
+            let read = |line: &String| self.read(line, frame, elements);
+            lines.iter().map(read).collect::<Result<Vec<_>, _>>()
+        };
+        if let Ok(commands) = read(None) {
+            return Ok(commands);
+        }
+        self.look(frame).await;
+        read(self.table())
+    }
+
     /// A line of somebody who counts in pixels.
     fn read(&self, line: &str, frame: &Frame, elements: Option<&Elements>) -> Result<Command, String> {
         if line.contains(['\n', '\r']) {
@@ -268,4 +291,10 @@ impl Runner {
             None => Err(format!("not a command: {line:?}")),
         }
     }
+}
+
+/// It lands on what is at a place, or under the pointer.
+fn has_a_place(cmd: &Command) -> bool {
+    let is_button = matches!(cmd.verb, Verb::Hold(Hold::Mouse(_)) | Verb::Release(_));
+    is_button || cmd.point().is_some()
 }

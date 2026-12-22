@@ -33,6 +33,7 @@ pub(super) fn look(marker: MainThreadMarker) -> Look {
         is_dark: best.is_some_and(|best| &*best == dark),
         is_strong: workspace.accessibilityDisplayShouldIncreaseContrast(),
         is_still: workspace.accessibilityDisplayShouldReduceMotion(),
+        is_opaque: workspace.accessibilityDisplayShouldReduceTransparency(),
     }
 }
 

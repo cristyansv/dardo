@@ -24,7 +24,7 @@ impl Runner {
             return;
         };
         for (button, at) in self.mouse_down.take() {
-            self.forecast.borrow_mut().pointer_moved(at);
+            self.parts.forecast.borrow_mut().pointer_moved(at);
             for verb in [Verb::Move(at), Verb::Release(Some(Hold::Mouse(button)))] {
                 // The client runs lines in order: when the move takes too
                 // long, the button still goes up after it.

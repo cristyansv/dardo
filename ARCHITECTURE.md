@@ -22,17 +22,19 @@ may run, and checks what came of it.
 
 1. The app sends what the user wrote, or their voice while they hold the key.
    `speech` makes text of it.
-2. "Scroll down" and a few more phrases need no model: `instant` makes a line of
-   them. Everything else is a task of `planner`. In Live, `live` or `realtime`
-   holds the conversation and uses the same parts.
-3. The planner shows the model the newest picture and a list of what can be
-   pressed in it. The model answers with one line for each step: `click #4`,
-   `type "Laura"`, `press cmd+s`. `lines` reads them as they arrive.
-4. `gate` lets a line pass, asks the user or refuses it. Nothing runs around it.
-5. The app does it and says what came of it. The planner waits until the screen
-   has changed, and no longer.
-6. When the model says `done`, another question with a new picture finds out
-   whether it worked.
+2. "Next song", "turn it down a bit" and other words that say it all need no
+   model, in English or Spanish: `instant` makes a line of them.
+3. In Live, and for what is asked in Drive, `live` lets Claude Code write the
+   whole way at once, a line for each step: `open "Notes"`, `press cmd+n`,
+   `type "Laura"`. What is not on the screen yet goes by its words, as in
+   `click @"New note"`, and is looked for once the screen stands still. Claude
+   sees the screen again only where the next step depends on it.
+4. Other models, other modes and the long jobs of Live are for `planner`. Before
+   each step it shows the model the newest picture and a list of what can be
+   pressed in it. When the model says `done`, another question with a new picture
+   finds out whether it worked.
+5. `gate` lets a line pass, asks the user or refuses it. Nothing runs around it.
+6. The app does it and says what came of it.
 
 ## Crates
 
@@ -43,7 +45,7 @@ A crate uses only those below it.
 | `cli` | The command `freefall`, and the only place that picks who thinks, judges and hears |
 | `server` | A session with an app: one task at a time, whoever asked for it |
 | `realtime` | A conversation with a service that hears, sees and speaks: Gemini, OpenAI, Qwen |
-| `live` | A conversation with an open microphone, through Claude Code |
+| `live` | Claude Code, kept running, writes the whole way to what the user wants: in Live, and for one request |
 | `data` | The files of the user: notes about apps, logs |
 | `planner` | A task, from what the user asked to what happened |
 | `instant` | The phrases that need no model |

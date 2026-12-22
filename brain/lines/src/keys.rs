@@ -15,9 +15,15 @@ pub const KEYS: &[Key] = &[
     "return", "tab", "space", "delete", "forwarddelete", "escape",
     "left", "right", "up", "down", "home", "end", "pageup", "pagedown",
     "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
-    "help", "capslock", "volumeup", "volumedown", "mute",
+    "help", "capslock",
+    "volumeup", "volumedown", "mute", "brightnessup", "brightnessdown", "playpause", "nexttrack", "previoustrack",
     "cmd", "shift", "option", "control", "fn",
     "rightcmd", "rightshift", "rightoption", "rightcontrol",
+];
+
+#[rustfmt::skip]
+const MEDIA: &[Key] = &[
+    "volumeup", "volumedown", "mute", "brightnessup", "brightnessdown", "playpause", "nexttrack", "previoustrack",
 ];
 
 #[rustfmt::skip]
@@ -85,6 +91,11 @@ pub fn is_modifier(key: Key) -> bool {
     MODIFIERS.contains(&key)
 }
 
+/// Sound, brightness and music: the key is for the computer, whatever app is in front, and no app sees it.
+pub fn is_media(key: &str) -> bool {
+    MEDIA.contains(&key)
+}
+
 /// `cmd` for `rightcmd`: the one on the left does the same.
 pub fn unside(key: &str) -> &str {
     key.strip_prefix("right").filter(|left| !left.is_empty()).unwrap_or(key)
@@ -128,7 +139,7 @@ mod tests {
             assert_eq!(key(name, windows), expected, "{name}");
         }
         assert!(ALIASES.iter().all(|(key, _)| KEYS.contains(key)));
-        assert!(MODIFIERS.iter().all(|key| KEYS.contains(key)));
+        assert!(MODIFIERS.iter().chain(MEDIA).all(|key| KEYS.contains(key)));
     }
 
     #[test]
@@ -138,6 +149,7 @@ mod tests {
             ("cmd + page up", Some(vec!["cmd", "pageup"])),
             ("cmd++", Some(vec!["cmd", "+"])),
             ("plus", Some(vec!["+"])),
+            ("volumeup+volumeup", Some(vec!["volumeup", "volumeup"])),
             ("+", None),
             ("++", None),
             ("cmd+", None),

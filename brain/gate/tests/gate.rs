@@ -184,6 +184,99 @@ async fn a_reply_is_written_without_asking_and_sent_only_after_it() {
             .await;
         assert_eq!(verdict.action, action, "{text} on {target:?}: {}", verdict.reason);
     }
+    // The same while nobody knows the field.
+    for (text, action) in [
+        ("type \"I will send it\"", Action::Allow),
+        ("press return", Action::Confirm),
+    ] {
+        let nowhere = Landing::default();
+        let verdict = gate
+            .assess(&line(text), None, "Task: reply to Bob", &nowhere, true)
+            .await;
+        assert_eq!(verdict.action, action, "{text}: {}", verdict.reason);
+    }
+}
+
+/// What the gate says with no decider, of lines each on its own.
+async fn offline(task: &str, lines: &[(&str, Option<&Arc<Element>>, Action)]) {
+    let desk = desk();
+    let gate = Gate::new(None, desk.user.clone(), desk.settings.clone(), desk.keyboard.clone());
+    for (text, target, action) in lines {
+        let landing = Landing {
+            targets: target.iter().map(|&target| target.clone()).collect(),
+            ..Landing::default()
+        };
+        let verdict = gate.assess(&line(text), None, task, &landing, true).await;
+        assert_eq!(verdict.action, *action, "{text} on {target:?}: {}", verdict.reason);
+    }
+}
+
+/// A message to one person asked four times: the task says "send", and with it
+/// every line that names no element did.
+#[tokio::test]
+async fn a_task_that_sends_asks_only_where_it_may_send() {
+    let chat = Arc::new(element("AXRow", "Bob"));
+    let field = Arc::new(element("AXTextArea", "Message"));
+    let search = Arc::new(element("AXSearchField", "Search"));
+    let lines = [
+        ("open \"Messages\"", None, Action::Allow),
+        ("press cmd+n", None, Action::Allow),
+        ("click 5 5", Some(&chat), Action::Allow),
+        ("click 5 5", Some(&field), Action::Allow),
+        ("type \"I am late\"", Some(&field), Action::Allow),
+        ("press space", Some(&field), Action::Allow),
+        ("press return", Some(&search), Action::Allow),
+        ("press return", Some(&field), Action::Confirm),
+        // It may be the button that sends.
+        ("click 5 5", None, Action::Confirm),
+        ("press return", None, Action::Confirm),
+        ("open \"https://example.com/unsubscribe\"", None, Action::Confirm),
+    ];
+    offline("Task: send Bob a message: I am late", &lines).await;
+}
+
+/// It shows what is set and changes nothing, whatever it is about.
+#[tokio::test]
+async fn a_page_of_the_settings_opens_without_asking() {
+    let lines = [
+        ("open \"Login Items settings\"", None, Action::Allow),
+        ("open \"Ajustes de Touch ID y contraseña\"", None, Action::Allow),
+        ("open \"Transfer or Reset settings\"", None, Action::Allow),
+        ("open \"Delete files\"", None, Action::Confirm),
+        ("open \"https://example.com/delete?settings\"", None, Action::Confirm),
+    ];
+    offline("Task: turn it off", &lines).await;
+}
+
+/// What it opens is harmless, what it is told to do may not be.
+#[tokio::test]
+async fn siris_search_asks_only_in_a_task_that_sends() {
+    let desk = desk();
+    let gate = Gate::new(None, desk.user.clone(), desk.settings.clone(), desk.keyboard.clone());
+    let search = Arc::new(element("AXSearchField", "Spotlight Search"));
+    for (app, task, action) in [
+        ("com.apple.campo", "Task: open Audio MIDI Setup", Action::Allow),
+        ("com.apple.campo", "Task: send Bob a message", Action::Confirm),
+        ("com.apple.Spotlight", "Task: send Bob a message", Action::Allow),
+    ] {
+        let landing = Landing {
+            targets: vec![search.clone()],
+            app: Some(app.into()),
+            ..Landing::default()
+        };
+        let verdict = gate.assess(&line("press return"), None, task, &landing, true).await;
+        assert_eq!(verdict.action, action, "{app}, {task}: {}", verdict.reason);
+    }
+}
+
+#[tokio::test]
+async fn text_for_a_password_field_asks_whatever_it_is_called() {
+    for name in ["Password", "Code", ""] {
+        let field = Arc::new(element("AXSecureTextField", name));
+        for text in ["type \"hunter2\"", "type \"hunter 2\"", "press return"] {
+            offline("Task: open the site", &[(text, Some(&field), Action::Confirm)]).await;
+        }
+    }
 }
 
 #[tokio::test]
@@ -391,8 +484,11 @@ async fn a_command_typed_over_two_tasks_is_one_line() {
 #[tokio::test]
 async fn a_refused_line_leaves_no_trace() {
     let desk = desk();
-    let said = desk.run(&["hold delete", "hold cmd", "type \"freefall run \""]).await;
-    assert_eq!(actions(&said), [Action::Allow, Action::Deny, Action::Deny]);
+    let said = desk.run(&["hold delete", "hold cmd"]).await;
+    assert_eq!(actions(&said), [Action::Allow, Action::Deny]);
+    desk.decider.score.set(4.0);
+    let said = desk.run(&["type \"freefall run \""]).await;
+    assert_eq!(actions(&said), [Action::Deny]);
     let gate = desk.gate();
     assert_eq!(gate.held(), BTreeSet::from([Hold::Key("delete")]));
     // The client never ran it either.

@@ -1,0 +1,306 @@
+//! The sheet of glass by the companion. What is on it changes, and the glass
+//! goes from the size of the one to that of the other.
+
+use std::time::{Duration, Instant};
+
+use freefall_system::{Point, Rect};
+use objc2::rc::Retained;
+use objc2_quartz_core::CALayer;
+
+use super::asking::{Asking, Button};
+use super::canvas::Canvas;
+use super::glass::{Glass, Pane};
+use super::place::rect;
+use super::speech::Speech;
+use super::swap::Leaving;
+use crate::geometry::{Size, between, moved};
+use crate::layout::{self, ROUND};
+use crate::life::{Presence, earliest, ease_out, share};
+use crate::scene::Says;
+
+/// From one size to another.
+const GLIDES: Duration = Duration::from_millis(220);
+
+pub(crate) struct Capsule {
+    pub layer: Retained<CALayer>,
+    canvas: Canvas,
+    glass: Glass,
+    shown: Option<Shown>,
+    leaving: Leaving,
+    presence: Presence,
+    size: Size,
+    /// How large it was when what is on it came, and when that was.
+    before: Option<(Size, Instant)>,
+    area: Rect,
+}
+
+struct Shown {
+    /// When it came up, and since when it is as it is.
+    up: Instant,
+    since: Instant,
+    on: On,
+}
+
+enum On {
+    Speech(Speech),
+    Question(Asking),
+}
+
+impl On {
+    fn layer(&self) -> &CALayer {
+        match self {
+            On::Speech(speech) => &speech.layer,
+            On::Question(asking) => &asking.layer,
+        }
+    }
+
+    fn fit(&self, size: Size, round: f64) {
+        match self {
+            On::Speech(speech) => speech.fit(size, round),
+            On::Question(asking) => asking.fit(size, round),
+        }
+    }
+}
+
+impl Capsule {
+    pub fn new(canvas: Canvas) -> Capsule {
+        let layer = canvas.group();
+        let glass = Glass::new(canvas, canvas.look.glass());
+        layer.addSublayer(&glass.layer);
+        Capsule {
+            layer,
+            canvas,
+            glass,
+            shown: None,
+            leaving: Leaving::default(),
+            presence: Presence::default(),
+            size: Size::new(0.0, 0.0),
+            before: None,
+            area: Rect::default(),
+        }
+    }
+
+    /// By the companion, whose middle is there. Returns when it looks
+    /// different the next time by itself.
+    pub fn show(&mut self, says: Option<&Says>, middle: Point, display: Rect, now: Instant) -> Option<Instant> {
+        if self.canvas.still_at.is_some() {
+            self.presence = Presence::at_once(says.is_some());
+        }
+        self.presence.be(says.is_some(), now);
+        let opacity = self.presence.opacity(now);
+        self.layer.setHidden(opacity == 0.0);
+        self.layer.setOpacity(opacity as f32);
+        if let Some(says) = says {
+            self.put(says, layout::is_left(middle, display), now);
+        } else if opacity == 0.0 {
+            self.shown = None;
+            self.before = None;
+        }
+        let next = says.and_then(|says| self.fill(says, now));
+        self.area = layout::capsule(self.size, middle, display);
+        self.layer.setFrame(rect(self.area));
+        earliest([next, self.presence.changes(now), self.leaving.sweep(now)])
+    }
+
+    /// Something else on the glass, if that is not there already.
+    fn put(&mut self, says: &Says, is_left: bool, now: Instant) {
+        let (up, since) = match says {
+            Says::Bubble(bubble) => (bubble.up, bubble.since),
+            Says::Question(question) => (question.since, question.since),
+        };
+        let same = self.shown.as_ref().filter(|shown| shown.up == up);
+        if same.is_some_and(|shown| shown.since == since) {
+            return;
+        }
+        let goes_on = same.is_some();
+        let before = same.and_then(|shown| match &shown.on {
+            On::Speech(speech) => Some(speech),
+            On::Question(_) => None,
+        });
+        let on = match says {
+            Says::Bubble(bubble) => On::Speech(Speech::new(self.canvas, bubble, before)),
+            Says::Question(question) => On::Question(Asking::new(self.canvas, question, is_left)),
+        };
+        self.layer.addSublayer(on.layer());
+        // It has not been there before.
+        on.fit(self.size, ROUND.min(self.size.h / 2.0));
+        if let Some(old) = self.shown.replace(Shown { up, since, on }) {
+            self.before = Some((self.size, now));
+            if goes_on {
+                old.on.layer().removeFromSuperlayer();
+            } else {
+                self.leaving.leave(self.canvas, old.on.layer(), now);
+            }
+        }
+    }
+
+    fn fill(&mut self, says: &Says, now: Instant) -> Option<Instant> {
+        let is_still = self.canvas.look.is_still;
+        let glides = |before: &Option<(Size, Instant)>| match before {
+            Some((_, since)) if !is_still => share(*since, GLIDES, now),
+            _ => 1.0,
+        };
+        let way = glides(&self.before);
+        let shown = self.shown.as_mut()?;
+        let (goal, next) = match (&mut shown.on, says) {
+            (On::Speech(speech), Says::Bubble(bubble)) => {
+                let come = if is_still { 1.0 } else { bubble.come(now) };
+                speech.show(bubble, come, now);
+                // Where something else was, the glass does not close first.
+                let goes_on = self.before.is_none() || bubble.known > 0;
+                (speech.size(if goes_on { come } else { 1.0 }), bubble.changes(now))
+            }
+            (On::Question(asking), Says::Question(question)) => {
+                asking.show(question, now);
+                (asking.size, None)
+            }
+            _ => return None,
+        };
+        let size = match self.before {
+            Some((from, _)) => between(from, goal, ease_out(way)),
+            None => goal,
+        };
+        if self.size != size {
+            self.size = size;
+            let round = ROUND.min(size.h / 2.0);
+            self.glass.fit(size, round);
+            shown.on.fit(size, round);
+        }
+        earliest([next, (way < 1.0).then_some(now)])
+    }
+
+    /// Where the screen is seen through it.
+    pub fn pane(&self) -> Option<Pane> {
+        self.shown.as_ref().map(|_| Pane {
+            area: self.area,
+            round: ROUND.min(self.area.h / 2.0),
+            opacity: f64::from(self.layer.opacity()),
+        })
+    }
+
+    /// The answers to a question, and where they are.
+    pub fn buttons(&self) -> impl Iterator<Item = (Button, Rect)> {
+        let buttons = match &self.shown {
+            Some(Shown {
+                on: On::Question(asking),
+                ..
+            }) => asking.buttons.as_slice(),
+            _ => &[],
+        };
+        let there = |(button, place): &(Button, Rect)| (*button, moved(*place, self.area.x, self.area.y));
+        buttons.iter().map(there)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::choices::Choices;
+    use crate::layout::LINE;
+    use crate::scene::Scene;
+    use crate::stage::Stage;
+    use crate::theme::Look;
+
+    struct World {
+        stage: Stage,
+        scene: tokio::sync::watch::Receiver<Scene>,
+        capsule: Capsule,
+        start: Instant,
+    }
+
+    impl World {
+        fn new(look: Look) -> World {
+            let start = Instant::now();
+            let (stage, scene) = Stage::new(Choices::default(), start);
+            let canvas = Canvas {
+                look,
+                scale: 2.0,
+                still_at: None,
+            };
+            World {
+                stage,
+                scene,
+                capsule: Capsule::new(canvas),
+                start,
+            }
+        }
+
+        fn at(&self, ms: u64) -> Instant {
+            self.start + Duration::from_millis(ms)
+        }
+
+        /// How large it is then, and when it is different the next time.
+        fn show(&mut self, ms: u64) -> (Size, Option<u128>) {
+            let now = self.at(ms);
+            let scene = self.scene.borrow();
+            let display = Rect::new(0.0, 0.0, 1200.0, 800.0);
+            let says = scene.says(now);
+            let next = self.capsule.show(says.as_ref(), Point::new(300.0, 300.0), display, now);
+            (self.capsule.size, next.map(|next| (next - self.start).as_millis()))
+        }
+    }
+
+    #[test]
+    fn it_grows_with_its_letters() {
+        let mut world = World::new(Look::default());
+        world.stage.say("Opening the budget", world.at(0));
+        assert_eq!(world.show(0), (Size::new(LINE, LINE), Some(0)), "a drop of glass");
+        let (half, _) = world.show(126);
+        let (all, _) = world.show(252);
+        assert!(half.w > LINE && half.w < all.w && half.h == LINE, "{half:?} {all:?}");
+        assert_eq!(world.show(752), (all, Some(3232)), "it waits to be read");
+        assert_eq!(world.show(3232), (all, Some(3232)), "and fades");
+        assert_eq!(world.show(3500), (all, None));
+        assert_eq!(world.capsule.pane(), None);
+    }
+
+    #[test]
+    fn words_that_go_on_make_no_jump() {
+        let mut world = World::new(Look::default());
+        world.stage.transcript("open the", world.at(0));
+        let (before, _) = world.show(400);
+        world.stage.transcript("open the budget and send it", world.at(400));
+        assert_eq!(world.show(400).0, before);
+        assert!(world.show(460).0.w > before.w);
+    }
+
+    #[test]
+    fn it_goes_from_the_size_of_one_to_that_of_the_other() {
+        let mut world = World::new(Look::default());
+        world.stage.transcript("open the budget and send it", world.at(0));
+        let (heard, _) = world.show(1000);
+        world.stage.ask("Press Send", Duration::from_secs(5), world.at(1000));
+        assert_eq!(world.show(1000).0, heard);
+        let (way, next) = world.show(1100);
+        let (question, _) = world.show(1220);
+        assert!(way.w < heard.w && way.w > question.w, "{heard:?} {way:?} {question:?}");
+        assert_eq!(next, Some(1100));
+        assert_eq!(world.show(2000), (question, None));
+    }
+
+    #[test]
+    fn a_long_text_is_no_higher_than_what_is_read_of_it() {
+        let mut world = World::new(Look::default());
+        let text = "and then one more thing about the budget ".repeat(20);
+        world.stage.typing(&text, world.at(0));
+        assert!(world.show(100).0.h > LINE);
+        assert_eq!(world.show(2000).0.h, LINE + 2.0 * 22.0, "three lines");
+        world.stage.say(&text, world.at(2000));
+        world.show(2000);
+        assert_eq!(world.show(3000).0.h, 25.0 + 7.0 * 20.0, "seven smaller ones");
+    }
+
+    #[test]
+    fn without_motion_all_of_it_is_there_at_once() {
+        let mut world = World::new(Look {
+            is_still: true,
+            ..Look::default()
+        });
+        world.stage.say("Opening the budget", world.at(0));
+        let (first, _) = world.show(0);
+        assert_eq!(first, world.show(1000).0);
+        world.stage.ask("Press Send", Duration::from_secs(5), world.at(1000));
+        let (question, _) = world.show(1000);
+        assert_eq!(question, world.show(2000).0);
+    }
+}

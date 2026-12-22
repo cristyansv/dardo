@@ -43,7 +43,7 @@ impl Node {
 
     /// All apps at once: it knows which one gets the keys. Never give it a
     /// patience of its own: every call of this program would have it.
-    pub fn whole_system() -> Node {
+    pub(crate) fn whole_system() -> Node {
         // SAFETY: it takes nothing.
         Node::new(unsafe { AXUIElement::new_system_wide() })
     }

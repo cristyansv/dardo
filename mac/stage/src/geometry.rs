@@ -26,6 +26,12 @@ impl Size {
     }
 }
 
+/// So far on the way from one to the other.
+pub(crate) fn between(from: Size, to: Size, share: f64) -> Size {
+    let mix = |from: f64, to: f64| from + (to - from) * share;
+    Size::new(mix(from.w, to.w), mix(from.h, to.h))
+}
+
 pub(crate) fn moved(area: Rect, dx: f64, dy: f64) -> Rect {
     Rect::new(area.x + dx, area.y + dy, area.w, area.h)
 }

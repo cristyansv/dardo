@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use freefall_kernel::decider::{Answer, Kind};
 use freefall_kernel::{Decider, Observation, Question, SessionClock};
-use freefall_live::{Eyes, Finder};
+use freefall_live::{Act, Eyes, Finder};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
@@ -48,7 +48,7 @@ impl Check {
 
     async fn probability(&self, question: &str) -> Result<f64, String> {
         let frame = match self.pace.acted().filter(|ended| ended.elapsed() < SETTLED) {
-            Some(ended) => self.eyes.look_after(self.clock.at(ended)).await,
+            Some(ended) => self.eyes.look_after(Act::ended(self.clock.at(ended))).await,
             None => self.eyes.look(),
         };
         let frame = frame.ok_or_else(|| format!("the screen cannot be shown now: {}", self.eyes.why_not()))?;

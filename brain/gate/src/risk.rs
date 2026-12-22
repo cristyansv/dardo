@@ -7,10 +7,12 @@ use std::time::Duration;
 
 use freefall_kernel::decider::{self, DecideError};
 use freefall_kernel::{Answer, Decider, Frame, Observation};
-use freefall_lines::{Command, Element, quote};
+use freefall_lines::settings::page_of;
+use freefall_lines::{Command, Element, Hold, Verb, quote};
 use freefall_text::text::{prefix, strip};
 use tokio::time::{Instant, timeout};
 
+use crate::fields::{is_text_input, takes_requests};
 use crate::keys::is_focus_key;
 use crate::words::risk_level;
 
@@ -32,6 +34,8 @@ pub(crate) struct Case<'a> {
     pub elements: &'a [Arc<Element>],
     /// Neither its text nor the name of a field can do harm (`only_writes`).
     pub only_writes: bool,
+    /// The app that a plain Return goes to, if known.
+    pub app: Option<&'a str>,
     pub frame: Option<&'a Rc<Frame>>,
     pub context: &'a str,
 }
@@ -42,17 +46,13 @@ pub(crate) async fn judge(case: &Case<'_>, decider: Option<&dyn Decider>, limit:
     let started = Instant::now();
     let question = decider::risk(LEVELS);
     let (action, text) = case.words();
-    // The word check cannot see the screen. An element says what is pressed or
-    // typed into, so the action alone decides, and the task "send Bob the
-    // report" does not make every step of it ask. A pixel click or plain
-    // typing says nothing about its target, and Return in a known field may
-    // still send: then the task's words count too.
-    let judged = if case.only_writes {
+    // The word check cannot see the screen.
+    let judged = if case.only_writes || case.only_shows() {
         ""
-    } else if case.elements.is_empty() || is_focus_key(case.cmd) {
-        &text
-    } else {
+    } else if case.is_told() {
         &action
+    } else {
+        &text
     };
     let offline = || f64::from(risk_level(judged, LEVELS)) / TOP;
     let (score, backend) = match decider {
@@ -90,6 +90,29 @@ pub(crate) async fn judge(case: &Case<'_>, decider: Option<&dyn Decider>, limit:
 }
 
 impl Case<'_> {
+    /// A page of the settings shows what is set and changes nothing: "Login
+    /// Items settings" is no login.
+    fn only_shows(&self) -> bool {
+        matches!(&self.cmd.verb, Verb::Open(name) if page_of(name).is_some())
+    }
+
+    /// The line says what it does: to this element, with this app or link, by
+    /// this shortcut. The task "send Bob the report" does not make every step
+    /// of it ask then. A pixel click says nothing about its target, and Return
+    /// may send whatever has the keys: there the task's words count too. Not in
+    /// a text field, where a Return that may send asks at any score (`floor`),
+    /// unless it takes requests.
+    fn is_told(&self) -> bool {
+        let is_known = !self.elements.is_empty();
+        match self.cmd.verb {
+            _ if is_focus_key(self.cmd) => {
+                is_known && !takes_requests(self.app) && self.elements.iter().all(|el| is_text_input(el))
+            }
+            Verb::Open(_) | Verb::Press(_) | Verb::Hold(Hold::Key(_)) => true,
+            _ => is_known,
+        }
+    }
+
     /// The action alone, and with the task it belongs to. The element's role
     /// and name come from the target app: their own line, marked untrusted.
     fn words(&self) -> (String, String) {
@@ -189,6 +212,7 @@ mod tests {
             cmd,
             elements: crate::floor::elements(cmd, targets),
             only_writes: false,
+            app: None,
             frame: None,
             context,
         };
@@ -268,7 +292,9 @@ mod tests {
         for (cmd, targets, score) in [
             (line("click 5 5"), vec![], 1.0),
             (line("type \"hello\""), vec![], 1.0),
-            (line("press return"), known(), 1.0),
+            (line("press return"), vec![], 1.0),
+            (line("press return"), vec![Arc::new(element("AXRow", "Notes"))], 1.0),
+            (line("press return"), known(), 0.0),
             (line("click 5 5"), known(), 0.0),
             (line_on("type #1 \"hello\"", &field), vec![], 0.0),
             (line_on("type #1 \"delete it\"", &field), vec![], 1.0),

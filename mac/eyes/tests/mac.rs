@@ -30,7 +30,7 @@ mod eyes {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use freefall_eyes::{Eyes, Hold, Options, Seen, Shot, Sight, focus, search, secure_fields, table, watch};
+    use freefall_eyes::{Eyes, Hold, Options, Scope, Seen, Shot, Sight, focus, search, secure_fields, table, watch};
     use freefall_picture::Picture;
     use freefall_protocol::brain::AxElement;
     use freefall_system::{Desk, Handle, Mac, OwnWindows, Point, Rect};
@@ -229,7 +229,8 @@ mod eyes {
             assert_eq!(hidden.len(), 1);
             assert!(hidden[0].center().distance(self.window.password.center()) < 3.0);
             let rows: Vec<_> = listed.rows.iter().map(|row| &row.info).collect();
-            let told = format!("{rows:?} {:?} {:?}", search(&self.app, shot.mapping), focus(&self.app));
+            let found = search(&*self.desk, Scope::App(self.window.pid()), shot.mapping);
+            let told = format!("{rows:?} {found:?} {:?}", focus(&self.app));
             assert!(told.contains("Ada Lovelace") && !told.contains(SECRET));
 
             let time = median(|| drop(table(&self.app, shot.mapping)));

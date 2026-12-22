@@ -1,4 +1,4 @@
-//! Where the keys are on a keyboard of Apple, as macOS numbers them, and what an event says of those that change others.
+//! The keys as macOS numbers them, and what an event says of those that change others.
 
 use freefall_lines::keys::unside;
 use objc2_core_graphics::CGEventFlags;
@@ -23,6 +23,18 @@ const PLACES: [(&str, u16); 96] = [
     ("rightcmd", 54), ("rightshift", 60), ("rightoption", 61), ("rightcontrol", 62),
 ];
 
+/// The keys for the Mac itself, by the numbers of `NX_KEYTYPE_…` in `IOKit/hidsystem/ev_keymap.h`.
+const MEDIA: [(&str, u8); 8] = [
+    ("volumeup", 0),
+    ("volumedown", 1),
+    ("brightnessup", 2),
+    ("brightnessdown", 3),
+    ("mute", 7),
+    ("playpause", 16),
+    ("nexttrack", 17),
+    ("previoustrack", 18),
+];
+
 /// A character may be somewhere else on the user's keyboard, as [`crate::Layout`] knows.
 pub fn code(name: &str) -> Option<u16> {
     PLACES.iter().find(|(key, _)| *key == name).map(|(_, code)| *code)
@@ -30,6 +42,10 @@ pub fn code(name: &str) -> Option<u16> {
 
 pub fn name(code: u16) -> Option<&'static str> {
     PLACES.iter().find(|(_, place)| *place == code).map(|(key, _)| *key)
+}
+
+pub fn media_code(name: &str) -> Option<u8> {
+    MEDIA.iter().find(|(key, _)| *key == name).map(|(_, code)| *code)
 }
 
 /// What an event says while these are down (`CGEventFlags`). It does not tell left from right.
@@ -47,14 +63,15 @@ pub fn flags_of<'a>(keys: impl IntoIterator<Item = &'a str>) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use freefall_lines::keys::KEYS;
+    use freefall_lines::keys::{KEYS, is_media};
 
     use super::*;
 
     #[test]
-    fn every_key_of_a_line_has_a_place() {
+    fn every_key_of_a_line_has_a_place_or_is_for_the_mac_itself() {
         for key in KEYS {
-            assert!(code(key).is_some(), "{key}");
+            assert!(code(key).is_some() || is_media(key), "{key}");
+            assert_eq!(media_code(key).is_some(), is_media(key), "{key}");
         }
         assert_eq!((name(36), name(24), name(200)), (Some("return"), Some("="), None));
     }

@@ -1,22 +1,28 @@
-//! What the user calls by a name: an app or a folder. Only what is there and
-//! has exactly that name, never the nearest one.
+//! What the user calls by a name: an app, a folder or a page of System
+//! Settings. Only what is there and has that name, never the nearest one.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use freefall_lines::settings::page_of;
 use freefall_system::Desk;
-use objc2::rc::{Retained, autoreleasepool};
-use objc2::runtime::AnyObject;
+use objc2::rc::autoreleasepool;
 use objc2_app_kit::NSWorkspace;
-use objc2_foundation::{
-    NSData, NSDictionary, NSPropertyListReadOptions, NSPropertyListSerialization, NSString, ns_string,
-};
+use objc2_foundation::{NSString, ns_string};
+
+use crate::bundle;
+use crate::pages::{Page, Pages};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Place {
     Folder(PathBuf),
     App(PathBuf),
+    /// In [`SETTINGS`].
+    Page(Page),
 }
+
+/// The app that shows the pages.
+pub const SETTINGS: &str = "/System/Applications/System Settings.app";
 
 /// Under the home folder, or whole.
 const FOLDERS: [(&str, &str); 10] = [
@@ -36,6 +42,7 @@ pub struct Places {
     home: PathBuf,
     /// Where apps are, the first ones first.
     apps: Vec<PathBuf>,
+    pages: Pages,
 }
 
 impl Places {
@@ -49,7 +56,8 @@ impl Places {
         ];
         let mut apps: Vec<PathBuf> = system.iter().map(PathBuf::from).collect();
         apps.push(home.join("Applications"));
-        Places { home, apps }
+        let pages = Pages::of_this_mac();
+        Places { home, apps, pages }
     }
 
     pub fn find(&self, name: &str, desk: &dyn Desk) -> Option<Place> {
@@ -70,9 +78,16 @@ impl Places {
         if name.contains('/') {
             return None;
         }
-        let app = self.app_file(name);
-        let app = app.or_else(|| desk.app(name)?.path);
-        app.or_else(|| self.app_called(name)).map(Place::App)
+        let running = |in_dock| desk.app(name).filter(|app| app.in_dock == in_dock)?.path;
+        let page = |page: Option<&Page>| page.cloned().map(Place::Page);
+        let app = |path: Option<PathBuf>| path.map(Place::App);
+        app(self.app_file(name))
+            .or_else(|| app(running(true)))
+            .or_else(|| page(self.pages.about(&page_of(name)?)))
+            .or_else(|| app(self.app_called(name)))
+            .or_else(|| page(self.pages.called(name)))
+            // What only works in the background can have the name of a page.
+            .or_else(|| app(running(false)))
     }
 
     /// A path is a folder or nothing: a file or a program never opens.
@@ -122,10 +137,7 @@ pub fn is_same(one: &Path, other: &Path) -> bool {
 
 /// Such as "com.apple.Safari".
 pub fn bundle_id(app: &Path) -> Option<String> {
-    text(
-        &dictionary(&app.join("Contents/Info.plist"))?,
-        ns_string!("CFBundleIdentifier"),
-    )
+    bundle::text(&bundle::info(app)?, ns_string!("CFBundleIdentifier"))
 }
 
 /// Without the ".app".
@@ -152,54 +164,15 @@ enum Named {
 
 /// `wanted`: in small letters.
 fn named(app: &Path, wanted: &str) -> Option<Named> {
-    let names = |table: &Table| {
-        let keys = [ns_string!("CFBundleDisplayName"), ns_string!("CFBundleName")];
-        keys.map(|key| text(table, key))
-    };
-    let is_wanted = |name: &Option<String>| name.as_ref().is_some_and(|name| name.to_lowercase() == wanted);
-    let own = dictionary(&app.join("Contents/Info.plist"))?;
-    let id = text(&own, ns_string!("CFBundleIdentifier"));
-    if is_wanted(&id) || names(&own).iter().any(is_wanted) {
+    let is_wanted = |name: String| name.to_lowercase() == wanted;
+    let own = bundle::info(app)?;
+    let id = bundle::text(&own, ns_string!("CFBundleIdentifier"));
+    if id.into_iter().chain(bundle::names(&own)).any(is_wanted) {
         return Some(Named::Own);
     }
-    let resources = app.join("Contents/Resources");
-    // Apps of the system have one file for all languages, others have one in
-    // a folder for each.
-    let tables = dictionary(&resources.join("InfoPlist.loctable")).map(|whole| {
-        let languages = whole.to_vecs().1;
-        languages.into_iter().filter_map(as_table).collect()
-    });
-    let tables: Vec<Table> = tables.unwrap_or_else(|| {
-        let folders = fs::read_dir(resources).into_iter().flatten().flatten();
-        let languages = folders.map(|entry| entry.path().join("InfoPlist.strings"));
-        languages.filter_map(|file| dictionary(&file)).collect()
-    });
-    let is_translated = tables.iter().any(|table| names(table).iter().any(is_wanted));
+    let translations = bundle::translations(app, "InfoPlist");
+    let is_translated = translations.iter().flat_map(bundle::names).any(is_wanted);
     is_translated.then_some(Named::Translated)
-}
-
-type Table = Retained<NSDictionary<NSString, AnyObject>>;
-
-fn dictionary(file: &Path) -> Option<Table> {
-    let data = NSData::with_bytes(&fs::read(file).ok()?);
-    let options = NSPropertyListReadOptions::empty();
-    // SAFETY: nobody wants to know the format, so there is no pointer.
-    let read = unsafe {
-        NSPropertyListSerialization::propertyListWithData_options_format_error(&data, options, std::ptr::null_mut())
-    };
-    as_table(read.ok()?)
-}
-
-fn as_table(value: Retained<AnyObject>) -> Option<Table> {
-    let table = value.downcast::<NSDictionary>().ok()?;
-    // SAFETY: the keys of a dictionary in a file are strings, and every
-    // value is some object.
-    Some(unsafe { Retained::cast_unchecked(table) })
-}
-
-fn text(table: &Table, key: &NSString) -> Option<String> {
-    let value = table.objectForKey(key)?;
-    Some(value.downcast_ref::<NSString>()?.to_string())
 }
 
 #[cfg(test)]
@@ -208,6 +181,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::pages::{self, testing::page};
 
     /// A home with Desktop, Downloads and Projects, and two places for apps.
     struct Mac {
@@ -223,12 +197,14 @@ mod tests {
             fs::create_dir_all(home.join(name)).unwrap();
         }
         let apps = vec![apps.join("own"), apps.join("system")];
+        let pages = ["Sound", "Siri", "Desktop & Dock"].map(|name| page(name, name));
+        let pages = pages::testing::pages(pages.into());
         for folder in &apps {
             fs::create_dir_all(folder).unwrap();
         }
         Mac {
             folder,
-            places: Places { home, apps },
+            places: Places { home, apps, pages },
             desk: FakeDesk::new(),
         }
     }
@@ -334,6 +310,40 @@ mod tests {
         assert_eq!(mac.find("CFBundleDisplayName"), None);
         assert_eq!(bundle_id(&app).as_deref(), Some("org.example.sum"));
         assert_eq!(plain_name(&app), "Reckoner");
+    }
+
+    #[test]
+    fn what_only_runs_in_the_background_comes_last() {
+        let mac = mac();
+        for (pid, name) in [(10, "Sound"), (11, "Helper")] {
+            mac.desk.open_app(pid, name, "org.example.agent");
+            mac.desk.leave_the_dock(pid);
+        }
+        assert_eq!(mac.find("Sound"), Some(Place::Page(page("Sound", "Sound"))));
+        assert_eq!(mac.find("Helper"), Some(Place::App("/Applications/Helper.app".into())));
+    }
+
+    #[test]
+    fn a_page_of_the_settings_has_a_name_that_nothing_else_has() {
+        let mac = mac();
+        let siri = mac.install(1, "Siri.app", Names("org.example.siri", "Siri", None));
+        mac.install(1, "Ears.app", Names("org.example.ears", "Ears", Some("Sound settings")));
+        let is_page = |name: &str| Some(Place::Page(page(name, name)));
+        assert_eq!(mac.find("sound"), is_page("Sound"));
+        assert_eq!(mac.find("Siri"), Some(Place::App(siri)));
+        assert_eq!(mac.find("Siri settings"), is_page("Siri"));
+        assert_eq!(mac.find("Desktop"), mac.home("Desktop"));
+        assert_eq!(mac.find("Ajustes de Desktop"), is_page("Desktop & Dock"));
+        assert_eq!(mac.find("Dock"), None, "a part of a name is not a name");
+        assert_eq!(mac.find("Volume settings"), None);
+        assert_eq!(mac.find("Ears settings"), None, "an app keeps its own");
+        assert_eq!(
+            mac.find("sound settings"),
+            is_page("Sound"),
+            "Ears is so in French only"
+        );
+        let app = mac.install(0, "Sound Settings.app", Names("org.example.sound", "Sound", None));
+        assert_eq!(mac.find("sound settings"), Some(Place::App(app)));
     }
 
     #[test]

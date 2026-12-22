@@ -1,7 +1,5 @@
 //! Live in this session: turning it on and off.
 
-mod desk;
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -10,12 +8,12 @@ use freefall_kernel::egress::{self, ON_DEVICE_SPEECH};
 use freefall_kernel::redact::redact;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::{Config, Job};
-use freefall_live::{Eyes, Finder};
+use freefall_live::Finder;
 use freefall_protocol::brain::LiveState;
 use freefall_protocol::{Label, ev};
 use freefall_text::text::{prefix, squash};
 
-use self::desk::LiveDesk;
+use super::desk::LiveDesk;
 use super::planning::Planning;
 use super::workplace::Workplace;
 use crate::services::{Call, LiveParts};
@@ -104,22 +102,15 @@ impl LiveMode {
 
     fn finder(&self, spec: &str) -> Finder {
         let place = &self.place;
-        // No other company gets to see the screen because of Claude Code.
-        let pointer = if egress::gets_words(spec) {
-            spec
-        } else {
-            &place.config.grounder
+        // Claude Code points by itself, in the screenshot that it gets when
+        // something was not found.
+        let pointer = (!egress::gets_words(spec)).then_some(&place.config.grounder);
+        let desk = LiveDesk {
+            place: place.clone(),
+            planning: self.planning.clone(),
+            turn: None,
         };
-        Finder {
-            desk: Rc::new(LiveDesk {
-                place: place.clone(),
-                planning: self.planning.clone(),
-            }),
-            eyes: Eyes::new(place.screen.ring.clone(), place.screen.hold.clone()),
-            // One that cannot be made is told with the first line.
-            judge: place.decider().unwrap_or_default(),
-            pointer: place.services.model(pointer).ok(),
-        }
+        desk.finder(pointer.and_then(|spec| place.services.model(spec).ok()))
     }
 
     fn started(self: &Rc<Self>, spec: &str, call: Box<dyn Call>) {
@@ -196,13 +187,14 @@ mod tests {
     use std::time::Duration;
 
     use freefall_kernel::testing::{Reply, ScriptedModel};
-    use freefall_live::{Desk, News};
+    use freefall_live::{Desk, News, Ordered};
     use freefall_text::text::len;
     use serde_json::{Value, json};
     use tokio::time::{sleep, timeout};
 
-    use super::desk::MAX_WORDS;
     use super::*;
+    use crate::session::desk::MAX_WORDS;
+    use crate::session::refusal::BUSY;
     use crate::session::testing::{FakeCall, World};
 
     const CLAUDE: &str = "claude-code:opus";
@@ -359,16 +351,13 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
-    async fn only_claude_sees_the_screen_with_claude_code() {
-        let (world, live) = world(json!({}), config());
-        desk(&world, &live).await;
-        assert_eq!(world.services.asked.borrow().last().unwrap(), CLAUDE);
-        let (world, live) = self::world(json!({}), Config::default());
-        desk(&world, &live).await;
-        assert_eq!(
-            *world.services.asked.borrow().last().unwrap(),
-            Config::default().grounder
-        );
+    async fn no_other_model_sees_the_screen_with_claude_code() {
+        let grounder = Config::default().grounder;
+        for (config, asks) in [(config(), false), (Config::default(), true)] {
+            let (world, live) = world(json!({}), config);
+            desk(&world, &live).await;
+            assert_eq!(world.services.asked.borrow().contains(&grounder), asks);
+        }
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
@@ -436,6 +425,76 @@ mod tests {
         world.place.screen.held(Some("a password".into())).unwrap();
         let why = desk.take_turn().unwrap().act("press tab").await.unwrap_err();
         assert!(why.contains("a password"), "{why}");
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn an_order_that_says_it_all_runs_by_itself() {
+        let (world, live) = world(json!({"mode": "drive"}), config());
+        let desk = desk(&world, &live).await;
+        let next = desk.order("siguiente canción").unwrap();
+        assert!(world.app.lines().is_empty(), "the user may go on");
+        assert!(next.is_harmless && !desk.order("cierra la pestaña").is_some_and(|order| order.is_harmless));
+        assert_eq!(next.run.await, Ordered::Done("press nexttrack (ok)".into()));
+        assert_eq!(world.app.lines(), ["press nexttrack"]);
+        world.app.fails.borrow_mut().push_back("open_not_found");
+        assert_eq!(desk.order("abre Cosmonauta").unwrap().run.await, Ordered::Unknown);
+        assert!(desk.order("abre la carta de Ana y contéstale").is_none());
+        let _turn = desk.take_turn().unwrap();
+        let busy = desk.order("siguiente canción").unwrap().run.await;
+        assert_eq!(busy, Ordered::Failed(BUSY.into()));
+    }
+
+    /// Only the words of a line and of its task say how risky it is.
+    fn judged_by_words() -> Config {
+        Config {
+            decider: "local".into(),
+            risk_threshold: Config::default().risk_threshold,
+            ..config()
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn the_systems_search_opens_an_app_without_a_question() {
+        let (world, live) = world(json!({"mode": "drive"}), judged_by_words());
+        let desk = desk(&world, &live).await;
+        let turn = desk.take_turn().unwrap();
+        let run = async |lines: &[&str]| {
+            for line in lines {
+                assert!(turn.act(line).await.unwrap().ran(), "{line}");
+            }
+        };
+        // Before anybody says what has the keys.
+        run(&["press cmd+space", "type \"audio midi\"", "press return"]).await;
+        run(&["press cmd+space"]).await;
+        sleep(Duration::from_secs(2)).await;
+        let search = json!({"role": "AXSearchField", "title": "Spotlight Search", "after_cmd": "c_000000000004"});
+        let state = json!({
+            "held": [], "pointer": {"x": 0, "y": 0}, "drive_consent": true,
+            "frontmost_app": "Chat", "frontmost_bundle": "com.apple.campo", "ax_focus": search,
+        });
+        world.say("client.state", state).await;
+        run(&["type \"mail\"", "press return"]).await;
+        assert_eq!(world.app.lines().len(), 6);
+        assert_eq!(world.app.values("confirm.request", "summary"), [""; 0]);
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_message_is_written_without_asking_and_sent_after_one_question() {
+        let (world, live) = world(json!({"mode": "drive", "capabilities": ["ax.at"]}), judged_by_words());
+        let field = json!({"role": "AXTextArea", "title": "Message", "x": 0, "y": 0, "w": 128, "h": 96});
+        world.app.there.replace(Some(field));
+        world.app.says_yes.set(true);
+        let desk = desk(&world, &live).await;
+        // The model looks at the screen before it sends.
+        for lines in [&["click 10 10", "type \"I send it later\""][..], &["press return"]] {
+            let turn = desk.take_turn().unwrap();
+            for line in lines {
+                assert!(turn.act(line).await.unwrap().ran(), "{line}");
+            }
+        }
+        assert_eq!(world.app.lines().len(), 3);
+        let asked = world.app.values("confirm.request", "summary");
+        assert_eq!(asked, ["Press Return in \"Message\""]);
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

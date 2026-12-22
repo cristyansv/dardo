@@ -10,7 +10,7 @@ use std::time::Duration;
 use freefall_kernel::connection::Message;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::testing::{ScriptedDecider, ScriptedModel, ScriptedRecognizer};
-use freefall_kernel::{Config, Job, Model, Recognizer};
+use freefall_kernel::{Config, Conversation, Job, Model, Recognizer};
 use freefall_live::Finder;
 use freefall_picture::Picture;
 use freefall_planner::{AppNotes, Ids, Journal};
@@ -41,6 +41,8 @@ pub fn jpeg(level: u8) -> Vec<u8> {
 
 pub struct FakeServices {
     pub model: RefCell<Rc<dyn Model>>,
+    /// The one that is kept running, if there is one.
+    pub kept: RefCell<Option<Rc<ScriptedModel>>>,
     pub decider: Rc<ScriptedDecider>,
     pub speech: Rc<ScriptedRecognizer>,
     pub call: Rc<FakeCall>,
@@ -54,6 +56,7 @@ impl FakeServices {
     pub fn with(model: Rc<dyn Model>) -> FakeServices {
         FakeServices {
             model: RefCell::new(model),
+            kept: RefCell::default(),
             decider: Rc::default(),
             speech: ScriptedRecognizer::saying([]),
             call: Rc::default(),
@@ -67,6 +70,11 @@ impl Services for FakeServices {
     fn model(&self, spec: &str) -> Result<Rc<dyn Model>, String> {
         self.asked.borrow_mut().push(spec.to_owned());
         Ok(self.model.borrow().clone())
+    }
+
+    fn conversation(&self, _: &str, _: &str) -> Option<Box<dyn Conversation>> {
+        let kept = self.kept.borrow().clone()?;
+        Some(Box::new(kept))
     }
 
     /// As in the program, the offline words are nobody to ask.
@@ -173,8 +181,13 @@ pub struct App {
     heard: RefCell<Vec<(String, Value)>>,
     /// How the next lines end; they work once these are used up.
     pub fails: RefCell<VecDeque<&'static str>>,
-    /// How long a line takes.
+    /// How long a line takes, and then the screen to show what it did.
     pub takes: Cell<Duration>,
+    pub draws_in: Cell<Duration>,
+    /// What it says is at every place. `None`: it does not answer.
+    pub there: RefCell<Option<Value>>,
+    /// The user says yes to every question, as soon as they see it.
+    pub says_yes: Cell<bool>,
     frames: Cell<u32>,
 }
 
@@ -196,7 +209,16 @@ impl App {
                     json!({"cmd_id": data["cmds"][0]["cmd_id"], "ok": error.is_none(), "at": 1.0, "error": error});
                 let results = serde_json::from_value(json!({"results": [result]})).unwrap();
                 self.place.client.ran(results);
+                sleep(self.draws_in.get()).await;
                 self.show_screen();
+            }
+            if let ("ax.query", Some(there)) = (kind.as_str(), &*self.there.borrow()) {
+                let told = json!({"query_id": data["query_id"], "elements": [there]});
+                self.place.client.listed(serde_json::from_value(told).unwrap());
+            }
+            if kind == "confirm.request" && self.says_yes.get() {
+                let yes = json!({"confirm_id": data["confirm_id"], "approved": true});
+                self.place.client.confirmed(serde_json::from_value(yes).unwrap());
             }
         }
     }
@@ -259,9 +281,14 @@ impl World {
         let home = tempfile::tempdir().unwrap();
         let variable = ("HOME".to_owned(), home.path().to_str().unwrap().to_owned());
         let services = Rc::new(FakeServices::with(model));
+        // One that needs no key, unless the test names another.
+        let provider = match config.provider == Config::default().provider {
+            true => "claude-code:m".into(),
+            false => config.provider.clone(),
+        };
         let shared = Shared {
             config: Rc::new(Config {
-                provider: "claude-code:m".into(),
+                provider,
                 env: [variable].into_iter().collect(),
                 ..config
             }),
@@ -285,6 +312,9 @@ impl World {
             heard: RefCell::default(),
             fails: RefCell::default(),
             takes: Cell::new(Duration::from_millis(5)),
+            draws_in: Cell::default(),
+            there: RefCell::default(),
+            says_yes: Cell::default(),
             frames: Cell::default(),
         });
         app.show_screen();

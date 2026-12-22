@@ -1,4 +1,4 @@
-//! How the companion looks, and the word beside it.
+//! What the companion is doing, which its light tells, and VoiceOver in a word.
 
 use std::time::{Duration, Instant};
 
@@ -6,6 +6,8 @@ use freefall_protocol::Label;
 
 /// How long an error, or that something is done, shows.
 const BRIEF: Duration = Duration::from_secs(4);
+/// What is over sooner needs no button that stops it.
+const SOON: Duration = Duration::from_millis(800);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mood {
@@ -33,6 +35,8 @@ pub(crate) struct State {
 pub(crate) struct Moods {
     steady: State,
     brief: Option<State>,
+    /// Since when it has something to do. `None`: it has nothing.
+    busy: Option<Instant>,
 }
 
 impl State {
@@ -50,6 +54,7 @@ impl Moods {
         Moods {
             steady: State::new(Mood::Idle, "", now),
             brief: None,
+            busy: None,
         }
     }
 
@@ -90,6 +95,13 @@ impl Moods {
         if interrupts || mood != self.steady.mood {
             self.steady = State::new(mood, words, now);
         }
+        let is_busy = !matches!(mood, Mood::Idle | Mood::Listening);
+        self.busy = self.busy.or(Some(now)).filter(|_| is_busy);
+    }
+
+    /// From when on the user can stop it. `None`: there is nothing to stop.
+    pub fn stops(&self) -> Option<Instant> {
+        self.busy.map(|since| since + SOON)
     }
 
     pub fn error(&mut self, words: &str, now: Instant) {
@@ -167,6 +179,21 @@ mod tests {
         moods.error("No", now);
         moods.label(Label::Listening, true, now);
         assert_eq!(moods.at(now).mood, Mood::Listening, "the user speaks again");
+    }
+
+    #[test]
+    fn only_what_takes_a_while_can_be_stopped() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut moods = Moods::new(start);
+        moods.label(Label::Listening, true, start);
+        assert_eq!(moods.stops(), None, "it only hears");
+        for (label, ms) in [(Label::Thinking, 100), (Label::Working, 300), (Label::Paused, 700)] {
+            moods.label(label, false, at(ms));
+            assert_eq!(moods.stops(), Some(at(900)), "since it began");
+        }
+        moods.label(Label::Listening, false, at(1000));
+        assert_eq!(moods.stops(), None);
     }
 
     #[test]

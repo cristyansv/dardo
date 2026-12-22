@@ -24,10 +24,12 @@ const TEXT_INPUT_ROLES: &[&str] = &[
     "combobox",
 ];
 
+const PASSWORD_ROLE: &str = "AXSecureTextField";
+
 /// Return in one of these can be harmless: a search or an address bar.
 const SINGLE_LINE_ROLES: &[&str] = &[
     "AXTextField",
-    "AXSecureTextField",
+    PASSWORD_ROLE,
     "AXSearchField",
     "AXComboBox",
     "field",
@@ -78,6 +80,10 @@ const CODE_EDITOR_APPS: &[&str] = &[
     "com.sublimetext.4",
 ];
 
+/// Siri has the system's search since macOS 27: the field that finds an app
+/// also takes a request ("send Ana a message"), and Return is all it needs.
+const SIRI_APP: &str = "com.apple.campo";
+
 /// How a code editor's text area names itself: Xcode's "Source Editor", VS
 /// Code's and Cursor's "Editor content; ...", JetBrains' "Editor for <file>".
 static EDITOR_AREA: LazyLock<Regex> = LazyLock::new(|| {
@@ -96,17 +102,27 @@ pub fn is_text_input(element: &Element) -> bool {
     TEXT_INPUT_ROLES.contains(&element.role.as_str())
 }
 
-/// The line puts the caret into these fields, or writes one plain line there.
-/// That sends, pays and deletes nothing, whatever a field is called ("Write a
-/// reply"), and only one that asks for something personal has to be judged.
+pub(crate) fn is_password(element: &Element) -> bool {
+    element.role == PASSWORD_ROLE
+}
+
+/// What is typed while this has the keys goes into it.
+pub fn takes_text(element: &Element) -> bool {
+    is_text_input(element) || is_password(element)
+}
+
+/// The line puts the caret into these fields, or writes one plain line, there
+/// or where nobody knows. That sends, pays and deletes nothing, whatever a
+/// field is called ("Write a reply"), and only one that asks for something
+/// personal has to be judged.
 pub(crate) fn only_writes(cmd: &Command, elements: &[Arc<Element>]) -> bool {
     let writes = match &cmd.verb {
-        Verb::Click { .. } | Verb::Double(_) | Verb::Use(_, Deed::Press | Deed::Focus) => true,
+        Verb::Click { .. } | Verb::Double(_) | Verb::Use(_, Deed::Press | Deed::Focus) => !elements.is_empty(),
         Verb::Type(text) | Verb::Use(_, Deed::Type(text)) => is_plain_line(text),
         _ => false,
     };
     let personal = |element: &Element| element.names().into_iter().any(sensitive);
-    writes && !elements.is_empty() && elements.iter().all(|el| is_text_input(el) && !personal(el))
+    writes && elements.iter().all(|el| is_text_input(el) && !personal(el))
 }
 
 /// No line break, no control character (Tab, Escape ...) and no format
@@ -125,6 +141,12 @@ pub(crate) fn return_may_send(element: &Element, app: Option<&str>) -> bool {
         return role != "AXSearchField" && !is_address_bar(element);
     }
     MULTILINE_ROLES.contains(&role) && !app.is_some_and(|app| is_document(element, &lower(app)))
+}
+
+/// What a Return does there depends on what was typed. `app`: see
+/// `return_may_send`.
+pub(crate) fn takes_requests(app: Option<&str>) -> bool {
+    app.is_some_and(|app| lower(app) == SIRI_APP)
 }
 
 /// Return there searches or loads, it does not send.
@@ -166,6 +188,11 @@ mod tests {
             ("type \"two\\nlines\"", vec![&field], false),
             ("press return", vec![&field], false),
             ("drag 1 1 5 5", vec![&field], false),
+            // Nobody knows where: what is typed is only words, and a click may
+            // press anything.
+            ("type \"Delete it\"", vec![], true),
+            ("type \"two\\nlines\"", vec![], false),
+            ("type \"away\\tfrom it\"", vec![], false),
             ("click 5 5", vec![], false),
             ("click 5 5", vec![&button], false),
             ("click 5 5", vec![&password], false),

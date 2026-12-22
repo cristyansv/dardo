@@ -4,63 +4,41 @@ use std::time::Instant;
 
 use freefall_system::{Point, Rect};
 use objc2::rc::Retained;
-use objc2_quartz_core::{CALayer, CAShapeLayer};
+use objc2_quartz_core::{CAGradientLayer, CALayer};
 
+use super::asking::Button;
 use super::canvas::{Canvas, cover};
-use super::figure::{Figure, ring};
-use super::outline::Outline;
-use super::pill::{Button, Pill};
-use super::place::{grown, point, posed, rect};
-use super::speech::Speech;
+use super::capsule::Capsule;
+use super::figure::Figure;
+use super::glass::Pane;
+use super::place::{grown, point, posed};
+use super::ribbon::Ribbon;
+use super::stop::Stop;
 use super::swap::Leaving;
-use crate::brand::{MIDDLE, TIP};
-use crate::bubble::Bubble;
-use crate::flight::Dot;
-use crate::geometry::{Size, moved};
-use crate::layout;
+use crate::dart::{MIDDLE, TIP};
+use crate::geometry::Size;
 use crate::life::earliest;
-use crate::mood::{Mood, State};
+use crate::mood::Mood;
 use crate::motion::Body;
-use crate::scene::{Says, Scene};
+use crate::scene::Scene;
+
+/// How wide the light gets where it clicked, and when it is done.
+const RIPPLE: f64 = 56.0;
+const BURST: f64 = 96.0;
 
 pub(crate) struct Companion {
     pub layer: Retained<CALayer>,
     canvas: Canvas,
     display: Rect,
-    trail: Vec<Retained<CAShapeLayer>>,
-    ripple: Retained<CAShapeLayer>,
-    burst: Retained<CAShapeLayer>,
+    ribbon: Ribbon,
+    ripple: Retained<CAGradientLayer>,
+    burst: Retained<CAGradientLayer>,
+    capsule: Capsule,
+    stop: Stop,
     /// Holds the figure, and for a moment the one before.
     body: Retained<CALayer>,
     figure: Option<(Mood, Figure)>,
-    speech: Option<(Said, Speech)>,
-    pill: Option<(Shown, Pill, Rect)>,
     leaving: Leaving,
-}
-
-/// What of a bubble shows: since when it is there, and how many letters.
-type Said = (Instant, usize);
-
-/// What the pill shows. It is made again when that is something else.
-#[derive(Debug, Clone, PartialEq)]
-enum Shown {
-    Mood(State),
-    /// Since when it asks, the seconds left, and whether they stand still.
-    Question(Instant, u64, bool),
-}
-
-impl Shown {
-    /// Only its seconds are others.
-    fn is_same_question(&self, other: &Shown) -> bool {
-        matches!((self, other), (Shown::Question(this, ..), Shown::Question(that, ..)) if this == that)
-    }
-
-    fn of(says: &Says, now: Instant) -> Shown {
-        match says {
-            Says::Mood(state) => Shown::Mood(state.clone()),
-            Says::Question(question) => Shown::Question(question.since, question.seconds(now), question.is_held()),
-        }
-    }
 }
 
 impl Companion {
@@ -68,23 +46,25 @@ impl Companion {
         let layer = canvas.group();
         cover(&layer, display);
         layer.setGeometryFlipped(true);
-        let ripple = ring(canvas, canvas.look.orange(), 13.0, 2.0);
-        let burst = ring(canvas, canvas.look.green(), 11.0, 2.0);
+        let ribbon = Ribbon::new(canvas);
+        let [ripple, burst] = [RIPPLE, BURST].map(|wide| pulse(canvas, wide));
+        let capsule = Capsule::new(canvas);
+        let stop = Stop::new(canvas);
         let body = canvas.group();
-        layer.addSublayer(&ripple);
-        layer.addSublayer(&burst);
-        layer.addSublayer(&body);
+        for part in [&ribbon.layer, &ripple, &burst, &capsule.layer, &stop.layer, &body] as [&CALayer; 6] {
+            layer.addSublayer(part);
+        }
         Companion {
             layer,
             canvas,
             display,
-            trail: Vec::new(),
+            ribbon,
             ripple,
             burst,
+            capsule,
+            stop,
             body,
             figure: None,
-            speech: None,
-            pill: None,
             leaving: Leaving::default(),
         }
     }
@@ -93,35 +73,13 @@ impl Companion {
     pub fn show(&mut self, scene: &Scene, body: &Body, now: Instant) -> Option<Instant> {
         let is_shown = scene.shows_companion();
         let middle = body.pose.tip.moved(MIDDLE.x - TIP.x, MIDDLE.y - TIP.y);
-        self.show_trail(&body.trail);
-        let ripple = body
-            .ripple
-            .map(|(at, share)| (at, 0.4 + 1.2 * share, 0.7 * (1.0 - share)));
-        show_ring(&self.ripple, ripple);
-        let burst = body.burst.map(|share| (middle, 0.6 + 1.6 * share, 0.5 * (1.0 - share)));
-        show_ring(&self.burst, burst);
+        self.ribbon.show(&body.trail);
+        show_pulse(&self.ripple, body.ripple);
+        show_pulse(&self.burst, body.burst.map(|share| (middle, share)));
         self.show_figure(is_shown.then(|| scene.moods.at(now).mood), body, middle, now);
-        let bubble = self.show_bubble(scene.speech(now), middle, now);
-        let pill = self.show_pill(scene.says(now), middle, now);
-        earliest([bubble, pill, scene.moods.changes(now), self.leaving.sweep(now)])
-    }
-
-    fn show_trail(&mut self, dots: &[Dot]) {
-        while self.trail.len() < dots.len() {
-            let dot = Outline::new().oval(Size::new(1.0, 1.0).around(Point::new(0.0, 0.0)));
-            let dot = self.canvas.fill(dot.path(), self.canvas.look.orange());
-            self.layer.insertSublayer_atIndex(&dot, 0);
-            self.trail.push(dot);
-        }
-        for (n, layer) in self.trail.iter().enumerate() {
-            let dot = dots.get(n);
-            layer.setHidden(dot.is_none());
-            if let Some(dot) = dot {
-                layer.setPosition(point(dot.at));
-                layer.setAffineTransform(grown(dot.size));
-                layer.setOpacity(dot.opacity as f32);
-            }
-        }
+        let says = self.capsule.show(scene.says(now).as_ref(), middle, self.display, now);
+        let stops = self.stop.show(scene.stops(), middle, self.display, now);
+        earliest([says, stops, scene.moods.changes(now), self.leaving.sweep(now)])
     }
 
     fn show_figure(&mut self, mood: Option<Mood>, body: &Body, middle: Point, now: Instant) {
@@ -138,78 +96,45 @@ impl Companion {
         }
     }
 
-    fn show_bubble(&mut self, bubble: Option<&Bubble>, middle: Point, now: Instant) -> Option<Instant> {
-        let said = bubble
-            .map(|bubble| (bubble.since, bubble.typed(now)))
-            .filter(|(_, letters)| *letters > 0);
-        if self.speech.as_ref().map(|(said, _)| *said) != said {
-            let new = said
-                .zip(bubble)
-                .map(|(said, bubble)| (said, Speech::new(self.canvas, bubble, said.1)));
-            if let Some((_, new)) = &new {
-                self.layer.addSublayer(&new.layer);
-            }
-            if let Some((_, old)) = std::mem::replace(&mut self.speech, new) {
-                old.layer.removeFromSuperlayer();
-            }
-        }
-        let bubble = bubble?;
-        if let Some((_, speech)) = &mut self.speech {
-            speech.place(self.canvas, middle, self.display, bubble.opacity(now));
-        }
-        bubble.changes(now)
+    /// Where the screen is seen through glass.
+    pub fn panes(&self) -> impl Iterator<Item = Pane> {
+        self.capsule.pane().into_iter().chain(self.stop.pane())
     }
 
-    fn show_pill(&mut self, says: Option<Says>, middle: Point, now: Instant) -> Option<Instant> {
-        let shown = says.as_ref().map(|says| Shown::of(says, now));
-        if self.pill.as_ref().map(|(shown, ..)| shown) != shown.as_ref() {
-            let pill = says.as_ref().map(|says| match says {
-                Says::Mood(state) => Pill::of_mood(self.canvas, state),
-                Says::Question(question) => Pill::of_question(self.canvas, question, now),
-            });
-            let new = shown.zip(pill).map(|(shown, pill)| (shown, pill, Rect::default()));
-            let old = std::mem::replace(&mut self.pill, new);
-            match (&old, &self.pill) {
-                (Some((this, old, _)), Some((that, new, _))) if this.is_same_question(that) => {
-                    // SAFETY: a layer takes the place of another of its own.
-                    unsafe { self.layer.replaceSublayer_with(&old.layer, &new.layer) };
-                }
-                (old, new) => {
-                    let [old, new] = [old, new].map(|one| one.as_ref().map(|(_, pill, _)| &*pill.layer));
-                    self.leaving.swap(self.canvas, &self.layer, old, new, now);
-                }
-            }
-        }
-        if let Some((_, pill, area)) = &mut self.pill {
-            *area = layout::pill(pill.size, middle, self.display);
-            pill.layer.setFrame(rect(*area));
-        }
-        match says {
-            Some(Says::Question(question)) => question.changes(now),
-            _ => None,
-        }
+    /// What of it can be pressed, all of it.
+    pub fn pressed(&self) -> Option<Rect> {
+        let question = self.capsule.buttons().next().and_then(|_| self.capsule.pane());
+        question.map(|pane| pane.area).or(self.stop.area)
     }
 
-    /// Where the pill is.
-    pub fn pill(&self) -> Option<Rect> {
-        self.pill.as_ref().map(|(.., area)| *area)
-    }
-
-    /// What can be pressed on it, and where.
+    /// Its buttons, and where they are.
     pub fn buttons(&self) -> impl Iterator<Item = (Button, Rect)> {
-        self.pill.iter().flat_map(|(_, pill, area)| {
-            let there = move |(button, place): &(Button, Rect)| (*button, moved(*place, area.x, area.y));
-            pill.buttons.iter().map(there)
-        })
+        let stop = self.stop.area.map(|area| (Button::Stop, area));
+        self.capsule.buttons().chain(stop)
     }
 }
 
-fn show_ring(ring: &CAShapeLayer, state: Option<(Point, f64, f64)>) {
+/// A ring of light, as wide as it gets, around where it is placed.
+fn pulse(canvas: Canvas, wide: f64) -> Retained<CAGradientLayer> {
+    let [_, near, middle, far, _] = canvas.look.light(Mood::Done);
+    let ring = [
+        far.faded(0.0),
+        far.faded(0.05),
+        far.faded(0.20),
+        middle.faded(0.55),
+        near,
+        near.faded(0.0),
+    ];
+    canvas.radial(Size::new(wide, wide).around(Point::default()), &ring)
+}
+
+/// How far it is, from 0 to 1: fast at first, and fainter all the time.
+fn show_pulse(ring: &CAGradientLayer, state: Option<(Point, f64)>) {
     ring.setHidden(state.is_none());
-    if let Some((at, scale, opacity)) = state {
+    if let Some((at, share)) = state {
         ring.setPosition(point(at));
-        ring.setAffineTransform(grown(scale));
-        ring.setOpacity(opacity as f32);
+        ring.setAffineTransform(grown(1.0 - 0.85 * (1.0 - share).powi(3)));
+        ring.setOpacity((1.0 - share * share) as f32);
     }
 }
 
@@ -218,6 +143,7 @@ mod tests {
     use std::time::Duration;
 
     use freefall_protocol::Label;
+    use tokio::sync::watch;
 
     use super::*;
     use crate::choices::Choices;
@@ -225,41 +151,119 @@ mod tests {
     use crate::stage::Stage;
     use crate::theme::Look;
 
-    #[test]
-    fn a_new_word_fades_in_while_the_old_one_goes() {
-        let start = Instant::now();
-        let at = |ms: u64| start + Duration::from_millis(ms);
-        let canvas = Canvas {
-            look: Look::default(),
-            scale: 2.0,
-            still_at: None,
-        };
-        let mut companion = Companion::new(canvas, Rect::new(0.0, 0.0, 800.0, 600.0));
-        let mut motion = Motion::default();
-        let (mut stage, scene) = Stage::new(Choices::default(), start);
-        // How many layers there are, and when they change next.
-        let mut show = |ms: u64| {
-            let scene = scene.borrow();
-            let body = motion.step(&scene, Point::new(300.0, 300.0), false, at(ms));
-            let next = companion.show(&scene, &body, at(ms));
+    struct World {
+        stage: Stage,
+        scene: watch::Receiver<Scene>,
+        companion: Companion,
+        motion: Motion,
+        start: Instant,
+    }
+
+    impl World {
+        fn new() -> World {
+            let start = Instant::now();
+            let canvas = Canvas {
+                look: Look::default(),
+                scale: 2.0,
+                still_at: None,
+            };
+            let (stage, scene) = Stage::new(Choices::default(), start);
+            World {
+                stage,
+                scene,
+                companion: Companion::new(canvas, Rect::new(0.0, 0.0, 1200.0, 800.0)),
+                motion: Motion::default(),
+                start,
+            }
+        }
+
+        fn at(&self, ms: u64) -> Instant {
+            self.start + Duration::from_millis(ms)
+        }
+
+        /// Returns when it looks different the next time.
+        fn show(&mut self, ms: u64) -> Option<u128> {
+            let now = self.at(ms);
+            let scene = self.scene.borrow();
+            let body = self.motion.step(&scene, Point::new(300.0, 300.0), false, now);
+            let next = self.companion.show(&scene, &body, now);
+            next.map(|next| (next - self.start).as_millis())
+        }
+
+        fn figures(&self) -> usize {
             // SAFETY: nobody else changes them.
-            let count = |layer: &CALayer| unsafe { layer.sublayers() }.unwrap().count();
-            let layers = count(&companion.layer) + count(&companion.body);
-            (layers, next.map(|next| (next - start).as_millis()))
-        };
-        stage.label(Label::Thinking, at(0));
-        show(0);
-        let (alone, next) = show(1000);
-        assert_eq!(next, None, "its movements go on by themselves");
+            unsafe { self.companion.body.sublayers() }.unwrap().count()
+        }
 
-        stage.label(Label::Working, at(1000));
-        assert_eq!(show(1000), (alone + 2, Some(1180)), "the old figure and the old pill");
-        assert_eq!(show(1100), (alone + 2, Some(1180)));
-        assert_eq!(show(1180), (alone, None));
+        fn buttons(&self) -> Vec<Button> {
+            self.companion.buttons().map(|(button, _)| button).collect()
+        }
+    }
 
-        stage.ask("Press Send", Duration::from_secs(5), at(2000));
-        show(2000);
-        assert_eq!(show(2500), (alone, Some(3001)));
-        assert_eq!(show(3001), (alone, Some(4001)), "its seconds do not fade");
+    #[test]
+    fn another_mood_fades_in_and_then_it_rests() {
+        let mut world = World::new();
+        world.stage.label(Label::Paused, world.at(0));
+        world.show(0);
+        assert_eq!(world.show(1000), Some(1000), "the button that stops it comes");
+        assert_eq!(world.show(1200), None, "its movements go on by themselves");
+        world.stage.label(Label::Working, world.at(1200));
+        assert_eq!((world.show(1200), world.figures()), (Some(1380), 2));
+        assert_eq!((world.show(1380), world.figures()), (None, 1));
+    }
+
+    #[test]
+    fn only_what_takes_a_while_has_a_button_that_stops_it() {
+        let mut world = World::new();
+        world.stage.label(Label::Working, world.at(0));
+        world.show(0);
+        assert_eq!((world.show(500), world.companion.pressed()), (Some(800), None));
+        world.show(800);
+        assert_eq!(world.buttons(), [Button::Stop]);
+        world.stage.label(Label::Listening, world.at(900));
+        world.show(900);
+        assert_eq!(world.companion.pressed(), None, "at once, although it still fades");
+    }
+
+    #[test]
+    fn a_question_has_two_answers_on_its_glass() {
+        let mut world = World::new();
+        world.stage.label(Label::Working, world.at(0));
+        world.show(2000);
+        world.stage.ask("Press Send", Duration::from_secs(5), world.at(2000));
+        world.show(2000);
+        assert_eq!(world.show(2500), None, "its light runs out by itself");
+        assert_eq!(world.buttons(), [Button::No, Button::Yes]);
+        let glass = world.companion.pressed().unwrap();
+        for (button, area) in world.companion.buttons() {
+            assert_eq!(glass.with(area), glass, "{button:?}");
+        }
+        let around = |area: Rect| (area.y - glass.y, glass.bottom() - area.bottom());
+        let (_, yes) = world.companion.buttons().last().unwrap();
+        assert_eq!(around(yes), (glass.right() - yes.right(), glass.right() - yes.right()));
+    }
+
+    #[test]
+    fn the_screen_is_blurred_where_there_is_glass() {
+        let mut world = World::new();
+        world.show(0);
+        assert_eq!(world.companion.panes().count(), 0);
+        world.stage.label(Label::Working, world.at(0));
+        world.stage.say("Opening it", world.at(0));
+        world.show(0);
+        world.show(1000);
+        world.show(1200);
+        let panes: Vec<_> = world.companion.panes().collect();
+        assert_eq!((panes.len(), panes[1].area), (2, world.companion.pressed().unwrap()));
+        assert!(
+            panes
+                .iter()
+                .all(|pane| pane.opacity == 1.0 && pane.round == pane.area.h / 2.0)
+        );
+        world.stage.label(Label::Listening, world.at(1300));
+        world.stage.say("", world.at(1300));
+        world.show(1300);
+        world.show(1600);
+        assert_eq!(world.companion.panes().count(), 0);
     }
 }

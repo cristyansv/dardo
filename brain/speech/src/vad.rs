@@ -122,11 +122,18 @@ impl Vad {
                 if fan.is_none() && *quiet < self.silence && !too_long {
                     return None;
                 }
-                self.state = State::Waiting { voiced: 0 };
-                self.peak_db = NOTHING_DB;
-                Some(Voice::Ended(take(&mut self.samples).into()))
+                let all = take(&mut self.samples);
+                self.end();
+                Some(Voice::Ended(all.into()))
             }
         }
+    }
+
+    /// What was said so far is all of it, whether it is silent now or not.
+    pub fn end(&mut self) {
+        self.state = State::Waiting { voiced: 0 };
+        self.peak_db = NOTHING_DB;
+        self.samples.clear();
     }
 
     /// What was said so far in the utterance that is open; empty between two.
@@ -139,8 +146,8 @@ impl Vad {
 
     /// Watches the utterance that just started for a pause. It knows the noise
     /// of the room already, so a fan is not taken for speech.
-    pub fn pause_watch(&self, pause: Duration) -> PauseWatch {
-        PauseWatch::in_a_room(self.rate, pause, self.noise_db)
+    pub fn pause_watch(&self) -> PauseWatch {
+        PauseWatch::in_a_room(self.rate, self.noise_db)
     }
 }
 
@@ -261,7 +268,7 @@ mod tests {
         let mut vad = vad();
         let room = fan(RATE, 10_000, -48.0);
         assert_eq!(edges(&mut vad, &[room.clone(), speech(400)]), [(162_560, None)]);
-        let mut watch = vad.pause_watch(Duration::from_millis(250));
+        let mut watch = vad.pause_watch();
         assert_eq!(
             watch.feed(&[&speech(400), &room[..4800]].concat()),
             Some(crate::Pause::Began)

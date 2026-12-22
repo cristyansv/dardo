@@ -6,6 +6,7 @@ use freefall_text::pattern::{Flags, Pattern, group};
 use freefall_text::text::{int, is_printable, len, lower, quoted, squash, strip};
 
 use crate::command::{Button, Command, Deed, Hold, Task, Verb};
+use crate::drawing;
 use crate::element::{Elements, Target};
 use crate::keys::{combo, key};
 use crate::links::link_error;
@@ -43,6 +44,12 @@ const ALIASES: [(&str, &str); 21] = [
     ("badge", "step"),
     ("eraser", "erase"),
     ("callout", "card"),
+];
+
+/// All verbs but the ones that draw.
+const VERBS: [&str; 19] = [
+    "click", "copy", "done", "double", "drag", "focus", "hold", "inspect", "move", "note", "open", "point", "press",
+    "release", "say", "scroll", "task", "type", "wait",
 ];
 
 /// Bullets, a number or backticks before a line.
@@ -107,6 +114,11 @@ pub fn verb_of(line: &str) -> Option<String> {
     let line = clean(line);
     let (verb, _) = first_word(&line)?;
     Some(full_name(&verb.to_ascii_lowercase()).to_owned())
+}
+
+/// Whether the grammar has this verb. It is a full name, as [`verb_of`] says it.
+pub fn is_verb(verb: &str) -> bool {
+    VERBS.contains(&verb) || drawing::draws(verb)
 }
 
 /// The line without what a model puts around it.

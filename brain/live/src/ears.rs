@@ -15,7 +15,6 @@ use freefall_speech::{Pause, PauseWatch, Vad, Voice, clean_transcript, heard_spe
 
 /// Of the microphone, in samples per second.
 pub const RATE: u32 = 24_000;
-const PAUSE: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Heard {
@@ -59,7 +58,7 @@ impl Ears {
         match self.vad.feed(samples) {
             Some(Voice::Started) => {
                 self.coming.push_back(Coming::Ready(Heard::Talking));
-                let mut watch = self.vad.pause_watch(PAUSE);
+                let mut watch = self.vad.pause_watch();
                 watch.feed(self.vad.utterance());
                 self.watch = Some(watch);
             }
@@ -80,6 +79,14 @@ impl Ears {
                 None => {}
             },
         }
+    }
+
+    /// What was heard says it all, and nothing else is coming. What the user
+    /// says from now on is something new.
+    pub fn finish(&mut self) {
+        self.vad.end();
+        self.watch = None;
+        self.paused = false;
     }
 
     /// What was transcribed is not all of it. Nobody has to know when it was
@@ -166,11 +173,28 @@ mod tests {
             heard(&mut ears(&model), &[speech(600), quiet(800)]).await,
             [
                 (Heard::Talking, 160),
-                (paused("open the mail"), 960),
+                (paused("open the mail"), 800),
                 (Heard::Done, 1100)
             ]
         );
         assert_eq!(model.heard.borrow().len(), 1, "it is transcribed once");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_comes_after_words_that_say_it_all_is_something_new() {
+        let model = ScriptedRecognizer::saying(["louder", "a bit"]);
+        let mut ears = ears(&model);
+        assert_eq!(
+            in_order(&mut ears, &[speech(600), quiet(200)]).await,
+            [Heard::Talking, paused("louder")]
+        );
+        ears.finish();
+        assert_eq!(
+            in_order(&mut ears, &[quiet(100), speech(400), quiet(700)]).await,
+            [Heard::Talking, paused("a bit"), Heard::Done]
+        );
+        let new = model.heard.borrow()[1];
+        assert!(new < 24 * 800, "{new} samples");
     }
 
     #[tokio::test(start_paused = true)]

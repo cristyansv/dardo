@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use freefall_eyes::{Hold, Shot, search, table, under};
+use freefall_eyes::{Hold, Scope, Shot, search, table, under};
 use freefall_kernel::job::off_thread;
 use freefall_kernel::wire::Wire;
 use freefall_protocol::brain::AxElement;
@@ -56,6 +56,11 @@ impl Screen {
         }
     }
 
+    /// What is typed now is for nobody to see.
+    pub fn hides_typing(&self) -> bool {
+        self.hides.get().is_some() || self.desk.types_in_secret()
+    }
+
     pub fn show(&self, shot: &Shot) {
         let (number, details) = self.frames.borrow_mut().add(shot, self.wire.clock);
         // The brain finds the picture by its number, so that comes first.
@@ -90,20 +95,24 @@ impl Screen {
         }
     }
 
-    /// Everything accessibility lists of an app now, if the brain may see it.
-    pub async fn search(&self, app: i32) -> Vec<AxElement> {
+    /// Everything accessibility lists there now, if the brain may see it.
+    pub async fn search(&self, scope: Scope) -> Vec<AxElement> {
         let picture = self.frames.borrow().mapping(None);
         let Some(picture) = picture.filter(|_| self.hides.get().is_none()) else {
             return vec![];
         };
-        let app = self.desk.elements(app);
-        off_thread(move || search(&app, picture)).await
+        let desk = self.desk.clone();
+        let found = off_thread(move || search(&*desk, scope, picture)).await;
+        match self.hides.get() {
+            None => found,
+            Some(_) => vec![],
+        }
     }
 
     /// What a click there would press, if the brain may see it.
-    pub async fn under(&self, app: i32, place: Point, picture: Mapping) -> Option<AxElement> {
-        let app = self.desk.elements(app);
-        let found = off_thread(move || under(&app, place, picture)).await;
+    pub async fn under(&self, scope: Scope, place: Point, picture: Mapping) -> Option<AxElement> {
+        let desk = self.desk.clone();
+        let found = off_thread(move || under(&*desk, scope, place, picture)).await;
         found.filter(|_| self.hides.get().is_none())
     }
 }

@@ -8,8 +8,8 @@ use std::time::Duration;
 use freefall_http::Http;
 use freefall_kernel::redact::redact;
 use freefall_kernel::speech::Samples;
-use freefall_kernel::{Config, Recognizer, split_spec};
-use freefall_live::{Live, Parts, instructions};
+use freefall_kernel::{Config, Conversation, Recognizer, split_spec};
+use freefall_live::{Live, Parts, Reaches, instructions};
 use freefall_models::claude_process::{ClaudeCode, KeptClaude};
 use freefall_realtime::{self as realtime, Realtime};
 use freefall_server::{Call, LiveParts};
@@ -25,11 +25,19 @@ const TURNS: u32 = 24;
 
 /// Begin one with the model of `spec`.
 pub async fn call(spec: &str, parts: LiveParts, config: &Config, http: &Http) -> Result<Box<dyn Call>, String> {
+    Ok(
+        match conversation(spec, &instructions(parts.platform, Reaches::Live), config) {
+            Some(model) => Box::new(with_words(model, parts, config).await?),
+            None => Box::new(with_service(spec, parts, config, http).await?),
+        },
+    )
+}
+
+/// With Claude Code. `None` with any other model.
+pub fn conversation(spec: &str, system: &str, config: &Config) -> Option<Box<dyn Conversation>> {
     let (vendor, model) = split_spec(spec);
-    Ok(match &vendor[..] {
-        "claude-code" => Box::new(with_claude_code(model, parts, config).await?),
-        _ => Box::new(with_service(spec, parts, config, http).await?),
-    })
+    let claude = || KeptClaude::new(ClaudeCode::new(&config.env), model, None, system, TURNS);
+    (vendor == "claude-code").then(|| Box::new(claude()) as Box<dyn Conversation>)
 }
 
 /// The voice stays on this computer whatever push to talk uses.
@@ -41,14 +49,14 @@ fn listener(config: &Config) -> Result<OnDevice, String> {
     Ok(OnDevice::new(model, &config.stt_language, &config.env))
 }
 
-async fn with_claude_code(model: &str, parts: LiveParts, config: &Config) -> Result<Live, String> {
+/// The model reads what the user says.
+async fn with_words(model: Box<dyn Conversation>, parts: LiveParts, config: &Config) -> Result<Live, String> {
     let speech = Rc::new(listener(config)?);
     let warming = speech.clone();
     // It loads while the user begins to talk.
     spawn_local(async move { warming.warm().await });
-    let (claude, prompt) = (ClaudeCode::new(&config.env), instructions(parts.platform));
     let parts = Parts {
-        model: Box::new(KeptClaude::new(claude, model, None, &prompt, TURNS)),
+        model,
         speech,
         silence: Duration::from_millis(config.live_silence_ms.max(SHORTEST_SILENCE_MS).into()),
         finder: parts.finder,

@@ -34,7 +34,9 @@ the tag `python-and-swift`.
 ## Changed
 
 - **Fewer questions.** Writing into a field of its own window does not ask because
-  of what the field is called. Sending what is in it does.
+  of what the field is called. Sending what is in it does. A line does not ask
+  either because nobody knows which field has the keyboard, as is so right after
+  every click and shortcut.
 - **A step waits for the screen**, not for a fixed time.
 - **Settings.** The app keeps its own in one JSON file, and does not read those of
   the original. `~/.config/freefall/config.toml` is as it was. A setting that

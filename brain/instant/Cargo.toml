@@ -1,6 +1,6 @@
 [package]
 name = "freefall-instant"
-description = "Phrases that need no model: scroll down two pages, nueva pestaña, press cmd+t, open example.com"
+description = "Phrases that need no model: abre Slack, siguiente canción, turn it down a bit, scroll down two pages"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,5 +14,6 @@ freefall-protocol.workspace = true
 freefall-text.workspace = true
 
 [dev-dependencies]
+freefall-lines = { workspace = true, features = ["testing"] }
 serde.workspace = true
 serde_json.workspace = true
