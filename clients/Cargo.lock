@@ -694,6 +694,7 @@ dependencies = [
  "freefall-lines",
  "freefall-protocol",
  "freefall-system",
+ "freefall-voice",
  "futures-util",
  "serde",
  "serde_json",
@@ -1014,6 +1015,7 @@ dependencies = [
 name = "freefall-system"
 version = "0.3.0"
 dependencies = [
+ "dispatch2",
  "libc",
  "objc2",
  "objc2-app-kit",
@@ -1021,6 +1023,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-foundation",
+ "tokio",
 ]
 
 [[package]]

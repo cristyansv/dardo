@@ -1,0 +1,47 @@
+//! What the user wants, from the windows of the app.
+
+use freefall_voice::Permission;
+
+use crate::settings::Settings;
+
+pub enum Wish {
+    /// Something they typed.
+    Ask(String),
+    /// Only show what it would do for this.
+    Rehearse(String),
+    /// The talk keys went down, or up.
+    Talk(bool),
+    Live(bool),
+    /// Everything, at once.
+    Stop,
+    /// To who gets what, as the view says it.
+    Agree(bool),
+    /// Write the answer where they were writing.
+    Insert,
+    CloseCard,
+    Change(Box<dyn FnOnce(&mut Settings) + Send>),
+    /// Hear the voice that reads the answers.
+    TryVoice,
+    /// A key by its name, or no key of that name any more.
+    Key(String, Option<String>),
+    /// They clicked on "Allow".
+    Allow(Permission),
+    /// They look at what macOS allows: what does it allow now?
+    SeePermissions,
+    /// They look at the models: which of them work now?
+    SeeModels,
+    /// A speech model.
+    Download(String),
+    CancelDownload,
+    Delete(String),
+    /// The model has to know this in one app only.
+    Note {
+        app: String,
+        text: String,
+    },
+    ForgetNotes(String),
+    ForgetMemory,
+    ForgetTasks,
+    /// Why the shortcut to talk does not work, when it does not.
+    TalkKeys(Option<String>),
+}
