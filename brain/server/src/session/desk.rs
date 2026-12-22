@@ -71,6 +71,7 @@ impl Desk for LiveDesk {
                 self.asked.hear(&words, complete, goes_on);
                 wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::User, &words, complete));
             }
+            News::HeldBack => self.asked.hear("not yet", true, true),
             News::Answers { words, complete } => {
                 wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::Agent, &words, complete));
             }
