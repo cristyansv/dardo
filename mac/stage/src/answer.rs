@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use freefall_lines::MAX_TYPED;
 use objc2::AnyThread;
-use objc2::rc::Retained;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2_foundation::{
     NSAttributedString, NSAttributedStringMarkdownInterpretedSyntax, NSAttributedStringMarkdownParsingOptions,
     NSInlinePresentationIntent, NSInlinePresentationIntentAttributeName, NSNumber, NSRange, NSString,
@@ -79,6 +79,27 @@ fn block(line: &str) -> Option<Block> {
         "-" | "*" | "•" => Some(Block::Bullet(words)),
         _ => Some(Block::Numbered(number?.parse().ok()?, words)),
     }
+}
+
+/// Its words as one writes them without Markdown: to copy, to type and to read
+/// aloud. Its lists keep their signs.
+pub fn plain(text: &str) -> String {
+    let mut is_code = false;
+    let written = |line: &str| {
+        let is_edge = line.trim().starts_with("```");
+        is_code ^= is_edge;
+        if is_edge || is_code {
+            return (!is_edge).then(|| line.to_owned());
+        }
+        let words = match block(line.trim()) {
+            Some(Block::Heading(words)) => words,
+            _ => line.to_owned(),
+        };
+        Some(runs(&words).into_iter().map(|run| run.text).collect())
+    };
+    let lines = || text.trim().lines().filter_map(written).collect::<Vec<String>>();
+    // Where the app thinks nobody else throws away what the system leaves.
+    autoreleasepool(|_| lines().join("\n"))
 }
 
 /// The model wrote it, so a link is only its words: nothing on the card opens
@@ -232,6 +253,18 @@ mod tests {
             expected.map(|(bold, text)| (bold, text.to_owned()))
         );
         assert_eq!(runs("2 * 3 * 4 \u{1f600} <b>"), [run("2 * 3 * 4 \u{1f600} <b>")]);
+    }
+
+    #[test]
+    fn its_plain_words_are_what_one_would_write() {
+        let text = "\n## Your **day**\n- **10:00** The [budget](https://evil.example/x)\n- *Maybe* `cmd+o`\n\n\
+                    ```sh\nls **/*.rs\n```\n1. **Ana**, then **Bo**: 2 * 3\n";
+        assert_eq!(
+            plain(text),
+            "Your day\n- 10:00 The budget\n- Maybe cmd+o\n\nls **/*.rs\n1. Ana, then Bo: 2 * 3"
+        );
+        assert_eq!(plain("Done."), "Done.");
+        assert_eq!(plain(" "), "");
     }
 
     #[test]

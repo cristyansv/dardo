@@ -11,7 +11,7 @@ use objc2_foundation::{NSSize, NSString};
 use objc2_quartz_core::CALayer;
 
 use super::button::{Button, Face, HEIGHT};
-use crate::answer::is_one_line;
+use crate::answer::{is_one_line, plain};
 use crate::blur::Blur;
 use crate::brand::NAME;
 use crate::drawing::Drawing;
@@ -202,7 +202,7 @@ fn closes(main: MainThreadMarker, canvas: Canvas, number: u64, tell: Rc<dyn Fn(T
 
 /// Those that do something with its text.
 fn uses(main: MainThreadMarker, canvas: Canvas, text: &str, tell: Rc<dyn Fn(Touch)>) -> Vec<Retained<Button>> {
-    let text = text.trim().to_owned();
+    let text = plain(text);
     let telling = |touch: Touch| {
         let tell = tell.clone();
         move || tell(touch.clone())

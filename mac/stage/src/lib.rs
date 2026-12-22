@@ -48,6 +48,7 @@ mod theme;
 mod touch;
 mod wait;
 
+pub use answer::plain;
 pub use blur::Blur;
 pub use choices::{Choices, Speed};
 pub use following::{Seen, Watch};
