@@ -1135,6 +1135,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "freefall-update"
+version = "0.3.0"
+dependencies = [
+ "async-stream",
+ "freefall-http",
+ "freefall-kernel",
+ "freefall-update",
+ "futures-util",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "freefall-voice"
 version = "0.3.0"
 dependencies = [
