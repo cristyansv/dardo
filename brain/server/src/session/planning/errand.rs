@@ -31,7 +31,7 @@ impl Planning {
     /// `None`: the planner has to do it. Only Drive has all of the screen to
     /// act on.
     pub(super) fn for_an_errand(&self, mode: Mode, how: &How) -> Option<Box<dyn Conversation>> {
-        if mode != Mode::Drive || how.is_long || how.decider.is_some() {
+        if mode != Mode::Drive || how.decider.is_some() {
             return None;
         }
         let place = &self.place;
@@ -280,24 +280,9 @@ mod tests {
 
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn the_planner_keeps_what_is_not_for_an_errand() {
-        let long = How {
-            is_long: true,
-            ..How::default()
-        };
-        for (mode, how) in [
-            ("drive", long),
-            ("background", How::default()),
-            ("guide", How::default()),
-        ] {
+        for mode in ["background", "guide"] {
             let (world, model) = world(mode, ["DONE"]);
-            ask(
-                &world,
-                Wanted {
-                    how,
-                    ..typed("tidy up")
-                },
-            )
-            .await;
+            ask(&world, typed("tidy up")).await;
             assert_eq!(model.turns(), 0, "{mode}");
             assert_eq!(world.services.asked.borrow()[0], "claude-code:m");
         }

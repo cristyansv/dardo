@@ -77,7 +77,7 @@ pub trait Desk {
     /// between two of its lines. `None`: something else is acting.
     fn take_turn(&self) -> Option<Box<dyn ActingTurn>>;
 
-    /// Hand a job to the planner, which works on it beside the conversation.
+    /// Hand a job over, to go on beside the conversation.
     fn delegate(&self, job: &str) -> Result<Delegated, String>;
 
     /// Note a task for later. The answer is its number.
@@ -130,7 +130,7 @@ pub trait ActingTurn {
     fn act<'a>(&'a self, line: &'a str) -> LocalBoxFuture<'a, Result<Ended, String>>;
 }
 
-/// A job the planner took.
+/// A job that was handed over.
 pub struct Delegated {
     pub task: u64,
     /// How it ended, in a few words, once it has.

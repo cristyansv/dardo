@@ -27,7 +27,7 @@ pub enum Command {
     Wait(Duration),
     /// Exactly so long, for the user to look at what is there.
     Show(Duration),
-    /// A job for the planner.
+    /// A job that goes on beside the conversation.
     Delegate(String),
     /// A task for later.
     Task(String),
@@ -161,10 +161,10 @@ impl<'a> Doer<'a> {
                 Ok("ok".into())
             }
             Command::Delegate(job) => {
-                // The planner takes it.
+                // That takes it.
                 self.turn = None;
                 let task = self.tools.delegate(job);
-                task.map(|task| format!("the planner works on it as task #{task}; you get a note when it ends"))
+                task.map(|task| format!("it is under way as task #{task}; you get a note when it ends"))
             }
             Command::Task(title) => Ok(format!("noted as task #{}", self.tools.add_task(title))),
             Command::Tasks => Ok(self.tools.tasks().to_string()),
@@ -425,7 +425,7 @@ mod tests {
                     [
                         (
                             true,
-                            "delegate \"tidy up\" (the planner works on it as task #1; you get a note when it ends)"
+                            "delegate \"tidy up\" (it is under way as task #1; you get a note when it ends)"
                         ),
                         (false, "press tab (busy: another action is running, and stop ends it)"),
                         (true, "stop (ok)"),

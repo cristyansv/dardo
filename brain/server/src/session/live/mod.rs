@@ -853,7 +853,7 @@ mod tests {
         let desk = desk(&world, &live).await;
         desk.tell(heard("escribe llego tarde", false));
         let job = desk.delegate("put into the chat that he is late").unwrap();
-        assert_eq!(job.ended.await, "done: written, not sent");
+        assert!(job.ended.await.starts_with("done: written, not sent"));
         assert_eq!(
             world.app.lines(),
             ["type \"Llego tarde.\"", "done \"written, not sent\""]
@@ -1037,7 +1037,7 @@ mod tests {
             let desk = desk(&world, &live).await;
             desk.tell(heard(says, false));
             let job = desk.delegate("delete all drafts").unwrap();
-            assert_eq!(job.ended.await, "done: did it");
+            assert!(job.ended.await.starts_with("done: did it"));
             assert_eq!(world.app.values("confirm.request", "summary").len(), asks, "{says}");
         }
     }
@@ -1058,11 +1058,26 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_job_in_drive_is_done_as_it_does_things_itself() {
+        let (world, live) = world(json!({"mode": "drive"}), config());
+        let kept = ScriptedModel::new(["press tab\npress space\nDONE Tidy."]);
+        world.services.kept.replace(Some(kept.clone()));
+        let desk = desk(&world, &live).await;
+        let job = desk.delegate("tidy up").unwrap();
+        assert!(job.ended.await.starts_with("done: Tidy."));
+        assert_eq!(world.app.lines(), ["press tab", "press space"]);
+        assert!(kept.turns() == 1 && kept.prompt(0).contains("[the user asks] tidy up"));
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
     async fn hands_a_job_to_the_planner() {
         let (world, live) = world(json!({}), config());
         let desk = desk(&world, &live).await;
         let job = desk.delegate("tidy up").unwrap();
-        assert_eq!(job.ended.await, "done: did it");
+        assert_eq!(
+            job.ended.await,
+            "done: did it (they have read that: reply SILENT, unless there is more to do for them)"
+        );
         assert_eq!(world.app.heard("task.updated").last().unwrap()["origin"], "model");
         let later = desk.add_task("call Ana");
         let tasks = desk.tasks();

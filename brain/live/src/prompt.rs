@@ -55,10 +55,10 @@ task "what to remember"
 tasks
 stop"#;
 const ABOUT_LIVE_COMMANDS: &str = "
-- delegate hands a long job to the planner, which sees the screen itself and works while the user keeps talking. Do \
+- delegate hands a long job to somebody else, who sees the screen too and works while the user keeps talking. Do \
                                    everything else yourself: what you can write as commands is no long job, however many \
                                    seconds it takes.
-- task notes something for later, tasks lists what was noted, and stop ends what the planner does.";
+- task notes something for later, tasks lists what was noted, and stop ends that job.";
 
 const AS_REQUEST: &str = "The user types what they want, or says it while they hold a key.";
 const AS_REQUEST_TOLD: &str = r#"- "[the user asks] ...": what they want now. Do it to its end.

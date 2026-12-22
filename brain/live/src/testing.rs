@@ -147,7 +147,7 @@ pub struct FakeDesk {
     pub ordered: Rc<RefCell<Vec<String>>>,
     /// How long a line takes.
     pub takes: Cell<Duration>,
-    /// How long a job of the planner takes, unless it is stopped.
+    /// How long a job takes, unless it is stopped.
     pub jobs_take: Cell<Duration>,
     stopped: Rc<Notify>,
     /// Turns taken so far.

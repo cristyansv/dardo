@@ -263,7 +263,7 @@ impl Mind {
         }
     }
 
-    /// Everything was stopped: how a job of the planner ends is no news, and
+    /// Everything was stopped: how a job ends is no news, and
     /// no question waits for an answer.
     pub fn let_go(&mut self) {
         self.tools.let_go();

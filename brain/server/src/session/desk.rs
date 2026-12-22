@@ -19,7 +19,7 @@ use super::asked::{Asked, end};
 use super::floor::Turn;
 use super::instant::Instant;
 use super::live::LiveMode;
-use super::planning::{How, Planning, Wanted};
+use super::planning::{Planning, Wanted};
 use super::refusal::BUSY;
 use super::workplace::{By, MADE_ROOM, Workplace, needs_an_app};
 
@@ -27,6 +27,8 @@ use super::workplace::{By, MADE_ROOM, Workplace, needs_an_app};
 const TASKS: usize = 8;
 /// What it is told of a job that made room for something else.
 const LEFT_OVER: &str = ". Hand over what is left of it, unless they no longer want it.";
+/// The same, of one that is done: its last words were for the user.
+const HAS_READ: &str = " (they have read that: reply SILENT, unless there is more to do for them)";
 
 pub struct LiveDesk {
     pub place: Rc<Workplace>,
@@ -154,12 +156,7 @@ impl Desk for LiveDesk {
     }
 
     fn delegate(&self, job: &str) -> Result<Delegated, String> {
-        let how = How {
-            is_long: true,
-            ..How::default()
-        };
         let wanted = Wanted {
-            how,
             asked: Some(self.asked.cause().asked),
             ..Wanted::new(job, Origin::Model)
         };
@@ -221,7 +218,11 @@ impl Desk for LiveDesk {
 /// What the model is told of a task that is over.
 fn how_it_ended(task: &TaskUpdated) -> String {
     let note = task.notes.iter().flatten().last().map_or("", |note| note);
-    let next = if note == MADE_ROOM { LEFT_OVER } else { "" };
+    let next = match task.state.as_str() {
+        _ if note == MADE_ROOM => LEFT_OVER,
+        "done" if !note.is_empty() => HAS_READ,
+        _ => "",
+    };
     format!("{}: {note}{next}", task.state)
 }
 
