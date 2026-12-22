@@ -28,7 +28,7 @@ use super::floor::Turn;
 use super::instant::{self, Instant};
 use super::memory::Memory;
 use super::refusal::{BUSY, Refusal, check_key, is_scripted};
-use super::workplace::{Cut, Workplace};
+use super::workplace::{Cut, MADE_ROOM, Workplace};
 use crate::services::Judge;
 
 /// What the user did to the drawings since the last task, in lines.
@@ -183,6 +183,9 @@ impl Planning {
         };
         let ending = AssertUnwindSafe(work).catch_unwind().await;
         let ending = ending.unwrap_or_else(|_| self.gave_up(task, "task", "Task failed".into()));
+        if turn.stop().as_deref() == Some(MADE_ROOM) {
+            self.place.board.note(task, MADE_ROOM);
+        }
         self.place.board.end(task, ending);
         self.place.forgot();
         drop(turn);

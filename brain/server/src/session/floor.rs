@@ -7,7 +7,7 @@ use std::rc::Rc;
 use tokio::sync::Notify;
 
 pub struct Floor {
-    /// What to do when a turn ends and nobody stopped it.
+    /// What to do when a turn ends and nobody waits for that.
     at_rest: Box<dyn Fn()>,
     taken: Cell<bool>,
     /// Why whoever holds it has to stop.
@@ -83,15 +83,21 @@ pub struct Turn(Rc<Floor>);
 impl Turn {
     /// Returns why, once the holder has to stop.
     pub async fn stopped(&self) -> String {
-        self.0.wait_until(|| self.0.stop.borrow().clone()).await
+        self.0.wait_until(|| self.stop()).await
+    }
+
+    /// Why the holder has to stop, if it has to.
+    pub fn stop(&self) -> Option<String> {
+        self.0.stop.borrow().clone()
     }
 }
 
 impl Drop for Turn {
     fn drop(&mut self) {
         self.0.taken.set(false);
-        // Whoever stopped it goes on from there.
-        if self.0.stop.take().is_none() {
+        self.0.stop.take();
+        // Whoever waits for it goes on from there.
+        if self.0.clearing.get() == 0 {
             (self.0.at_rest)();
         }
         self.0.news.notify_waiters();
@@ -121,19 +127,20 @@ mod tests {
         assert!(!floor.is_busy() && floor.take().is_some());
     }
 
-    #[test]
-    fn rests_after_a_turn_that_ended_by_itself() {
+    #[tokio::test]
+    async fn rests_after_a_turn_unless_somebody_waits_for_its_end() {
         let rests = Rc::new(Cell::new(0));
         let count = rests.clone();
         let floor = Rc::new(Floor::new(move || count.set(count.get() + 1)));
         drop(floor.take());
         assert_eq!(rests.get(), 1);
         let turn = floor.take().unwrap();
-        floor.interrupt("stop");
+        floor.interrupt("Live ended");
         drop(turn);
-        assert_eq!(rests.get(), 1);
-        drop(floor.take());
         assert_eq!(rests.get(), 2);
+        let turn = floor.take().unwrap();
+        join(floor.clear("the user said stop"), async { drop(turn) }).await;
+        assert_eq!(rests.get(), 2, "they go on from there");
     }
 
     #[tokio::test(start_paused = true)]

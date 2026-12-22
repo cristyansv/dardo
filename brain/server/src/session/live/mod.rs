@@ -210,6 +210,8 @@ mod tests {
     use freefall_live::{Desk, News, Ordered};
     use freefall_protocol::Origin;
     use freefall_text::text::len;
+    use futures_util::FutureExt;
+    use futures_util::future::join;
     use serde_json::{Value, json};
     use tokio::time::{sleep, timeout};
 
@@ -221,6 +223,7 @@ mod tests {
     use crate::session::refusal::BUSY;
     use crate::session::reported::name;
     use crate::session::testing::{FakeCall, World, named};
+    use crate::session::workplace::INTERRUPTED;
 
     const CLAUDE: &str = "claude-code:opus";
 
@@ -1057,15 +1060,132 @@ mod tests {
                 true => {
                     desk.stop().await;
                     assert!(job.ended.await.starts_with("stopped"));
-                    sleep(Duration::from_millis(1)).await;
-                    assert_eq!(world.app.labels().last().unwrap(), "Paused");
                 }
                 false => drop(job),
             }
             sleep(Duration::from_millis(1)).await;
             assert!(!world.place.floor.is_busy());
+            let rests = if says_stop { "Paused" } else { "Listening" };
+            assert_eq!(world.app.labels().last().unwrap(), rests);
             assert_eq!(world.app.heard("task.updated").last().unwrap()["state"], "stopped");
         }
+    }
+
+    /// The app drops the line of the job when it hears that nothing acts, and
+    /// not before.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_job_makes_room_for_what_they_ask_for_now() {
+        let (world, live) = world(json!({"mode": "drive"}), config());
+        let desk = desk(&world, &live).await;
+        world.app.takes.set(Duration::from_secs(9));
+        let job = desk.delegate("look in the mail").unwrap();
+        sleep(Duration::from_secs(1)).await;
+        assert!(desk.take_turn().is_none(), "it is in the middle of a line");
+        assert_eq!(desk.make_room().await, None, "the end of the job tells it");
+        let turn = desk.take_turn().unwrap();
+        assert!(turn.act("press cmd+t").await.unwrap().ran());
+        drop(turn);
+        assert_eq!(
+            job.ended.await,
+            "stopped: the user asked for something else. Hand over what is left of it, unless they no longer want it."
+        );
+        sleep(Duration::from_millis(1)).await;
+        let told = |(kind, data): (String, Value)| match &*kind {
+            "computer.commands" => Some(data["cmds"][0]["line"].clone()),
+            "computer.label.updated" => Some(data["label"].clone()),
+            _ => None,
+        };
+        let told: Vec<_> = world.app.events().into_iter().filter_map(told).collect();
+        assert_eq!(
+            told,
+            [
+                "Thinking",
+                "Working",
+                "press tab",
+                "Listening",
+                "Working",
+                "press cmd+t",
+                "Listening"
+            ]
+        );
+        let task = world.app.heard("task.updated").pop().unwrap();
+        assert_eq!(
+            (&task["state"], &task["notes"]),
+            (&json!("stopped"), &json!(["the user asked for something else"]))
+        );
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_job_that_waits_for_a_yes_makes_room_too() {
+        let lines = ScriptedModel::new(["press cmd+delete\ndone \"did it\"\n"]);
+        let world = World::with(json!({"mode": "drive"}), lines, judged_by_words());
+        let live = world.session.live.clone();
+        let desk = desk(&world, &live).await;
+        let job = desk.delegate("look at the drafts").unwrap();
+        sleep(Duration::from_secs(1)).await;
+        let asked = desk.question();
+        assert!(asked.is_some());
+        desk.make_room().await;
+        assert_eq!(desk.question(), None);
+        desk.answer("yes", asked.as_ref());
+        assert!(job.ended.await.starts_with("stopped: the user asked"));
+        assert!(desk.take_turn().is_some() && world.app.lines().is_empty());
+        sleep(Duration::from_millis(1)).await;
+        // The app takes its question away when it hears that nothing waits.
+        assert_eq!(world.app.labels(), ["Thinking", "Waiting for you", "Listening"]);
+    }
+
+    /// Whoever carried it out has nobody to hand it over again to.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn the_conversation_hears_of_a_typed_request_that_made_room() {
+        let typed = "Their request \"look in the mail\" ended: stopped: the user asked for something else. \
+                     Hand over what is left of it, unless they no longer want it.";
+        for (origin, told) in [
+            (Origin::User, Some(typed)),
+            // Another program asks how its task ended.
+            (Origin::Model, None),
+        ] {
+            let (world, live) = world(json!({"mode": "drive"}), config());
+            let desk = desk(&world, &live).await;
+            world.app.takes.set(Duration::from_secs(9));
+            let wanted = Wanted::new("look in the mail", origin);
+            world.session.planning.start(wanted).unwrap();
+            sleep(Duration::from_secs(1)).await;
+            assert_eq!(desk.make_room().await.as_deref(), told);
+            assert!(world.place.board.current().is_none());
+            assert_eq!(desk.make_room().await, None, "nothing acts any more");
+        }
+    }
+
+    /// The user goes on talking, so what was to come next does not.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn nothing_works_any_more_when_a_job_stopped_for_nothing() {
+        let (world, live) = world(json!({"mode": "drive"}), config());
+        let desk = desk(&world, &live).await;
+        world.app.takes.set(Duration::from_secs(9));
+        let _job = desk.delegate("look in the mail").unwrap();
+        sleep(Duration::from_secs(1)).await;
+        assert!(desk.make_room().now_or_never().is_none());
+        sleep(Duration::from_secs(9)).await;
+        assert!(!world.place.floor.is_busy());
+        assert_eq!(world.app.labels(), ["Thinking", "Working", "Listening"]);
+    }
+
+    /// It hears that, and can try again.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn another_program_makes_room_for_the_user_too() {
+        let (world, live) = world(json!({"mode": "drive"}), config());
+        let desk = desk(&world, &live).await;
+        world.app.takes.set(Duration::from_secs(9));
+        let lines = ["press tab", "press enter"].map(String::from).into();
+        let program = world.session.call(Asked::Act { lines });
+        let user = async {
+            sleep(Duration::from_secs(1)).await;
+            desk.make_room().await;
+            assert!(desk.take_turn().is_some());
+        };
+        assert_eq!(join(program, user).await.0, Err(INTERRUPTED.into()));
+        assert_eq!(world.app.lines(), ["press tab"]);
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

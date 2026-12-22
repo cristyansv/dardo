@@ -34,6 +34,8 @@ use crate::services::{Judge, Services};
 
 /// Why a run ended that somebody stopped.
 pub const INTERRUPTED: &str = "interrupted";
+/// And one that made room for what the user asked for.
+pub const MADE_ROOM: &str = "the user asked for something else";
 
 /// Whose lines go on from each other: in Background one that says no place goes
 /// where the last one worked. A task and an Insert go on from nobody's.
@@ -240,6 +242,16 @@ impl Workplace {
         let stops = self.floor.is_busy();
         self.floor.clear(why).await;
         self.client.rest(if stops { Label::Paused } else { Label::Listening });
+    }
+
+    /// The user asks for something now: whoever acts stops for that, and lets go
+    /// of everything first.
+    pub async fn make_room(&self) {
+        if self.floor.is_busy() {
+            self.floor.clear(MADE_ROOM).await;
+            // The app drops the line that still runs there.
+            self.client.rest(Label::Listening);
+        }
     }
 
     fn safety(&self, mode: Mode) -> freefall_gate::Settings {

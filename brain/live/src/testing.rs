@@ -153,10 +153,14 @@ pub struct FakeDesk {
     /// Turns taken so far.
     pub turns: Cell<usize>,
     pub stops: Cell<usize>,
+    /// How many times somebody had to stop for the user.
+    pub rooms: Cell<usize>,
+    /// What they had asked for elsewhere, and stops the next time.
+    pub elsewhere: RefCell<Option<String>>,
     /// A line waits until the user answers this.
     pub asks: RefCell<Option<Question>>,
     pub answers: RefCell<Vec<Reply>>,
-    acting: Cell<bool>,
+    acting: Rc<Cell<bool>>,
     pub tasks: RefCell<Vec<String>>,
     /// The user's own.
     pub words: Words,
@@ -169,6 +173,16 @@ impl FakeDesk {
 
     pub fn is_acting(&self) -> bool {
         self.acting.get()
+    }
+
+    /// A job stops. A line of the test has to end by itself.
+    fn let_go(&self) -> LocalBoxFuture<'_, ()> {
+        self.stopped.notify_waiters();
+        Box::pin(async {
+            while self.is_acting() {
+                sleep(Duration::from_millis(1)).await;
+            }
+        })
     }
 
     pub fn ask(&self, question: &str) {
@@ -227,22 +241,22 @@ impl Desk for FakeDesk {
     }
 
     fn take_turn(&self) -> Option<Box<dyn ActingTurn>> {
-        if self.acting.replace(true) {
-            return None;
-        }
+        let acts = Acts::begin(&self.acting)?;
         self.turns.set(self.turns.get() + 1);
-        Some(Box::new(FakeTurn(self.me.upgrade()?)))
+        Some(Box::new(FakeTurn {
+            desk: self.me.upgrade()?,
+            _acts: acts,
+        }))
     }
 
     fn delegate(&self, job: &str) -> Result<Delegated, String> {
-        if self.is_acting() {
-            return Err("busy".into());
-        }
+        let acts = Acts::begin(&self.acting).ok_or("busy")?;
         let (takes, stopped, job) = (self.jobs_take.get(), self.stopped.clone(), job.to_owned());
         Ok(Delegated {
             task: self.add_task(&job),
             ended: Box::pin(async move {
                 let ended = timeout(takes, stopped.notified()).await;
+                drop(acts);
                 format!("{}: {job}", if ended.is_ok() { "stopped" } else { "done" })
             }),
         })
@@ -264,11 +278,14 @@ impl Desk for FakeDesk {
     /// Like a session, it waits until whoever acts has let go.
     fn stop(&self) -> LocalBoxFuture<'_, ()> {
         self.stops.set(self.stops.get() + 1);
-        self.stopped.notify_waiters();
+        self.let_go()
+    }
+
+    fn make_room(&self) -> LocalBoxFuture<'_, Option<String>> {
+        self.rooms.set(self.rooms.get() + 1);
         Box::pin(async {
-            while self.is_acting() {
-                sleep(Duration::from_millis(1)).await;
-            }
+            self.let_go().await;
+            self.elsewhere.take()
         })
     }
 
@@ -285,24 +302,42 @@ impl Desk for FakeDesk {
     }
 }
 
-struct FakeTurn(Rc<FakeDesk>);
+/// Somebody has the one turn, until this is dropped.
+struct Acts(Rc<Cell<bool>>);
+
+impl Acts {
+    fn begin(acting: &Rc<Cell<bool>>) -> Option<Acts> {
+        (!acting.replace(true)).then(|| Acts(acting.clone()))
+    }
+}
+
+impl Drop for Acts {
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
+}
+
+struct FakeTurn {
+    desk: Rc<FakeDesk>,
+    _acts: Acts,
+}
 
 impl ActingTurn for FakeTurn {
     fn act<'a>(&'a self, line: &'a str) -> LocalBoxFuture<'a, Result<Ended, String>> {
         Box::pin(async move {
-            self.0.lines.borrow_mut().push(line.into());
-            sleep(self.0.takes.get()).await;
-            let asks = Asks(&self.0);
-            while self.0.question().is_some() {
+            self.desk.lines.borrow_mut().push(line.into());
+            sleep(self.desk.takes.get()).await;
+            let asks = Asks(&self.desk);
+            while self.desk.question().is_some() {
                 sleep(Duration::from_millis(1)).await;
             }
             drop(asks);
-            let how = self.0.ends.borrow_mut().pop_front().unwrap_or(Ok(How::Ran));
+            let how = self.desk.ends.borrow_mut().pop_front().unwrap_or(Ok(How::Ran));
             how.map(|how| Ended {
                 line: line.into(),
                 on: None,
                 how,
-                posted: self.0.posted.get(),
+                posted: self.desk.posted.get(),
             })
         })
     }
@@ -314,12 +349,6 @@ struct Asks<'a>(&'a FakeDesk);
 impl Drop for Asks<'_> {
     fn drop(&mut self) {
         self.0.asks.take();
-    }
-}
-
-impl Drop for FakeTurn {
-    fn drop(&mut self) {
-        self.0.acting.set(false);
     }
 }
 

@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::fmt::Display;
 use std::time::Duration;
 
-use freefall_lines::{Grammar, Point, Verb, is_verb, said, verb_of};
+use freefall_lines::{Grammar, Point, Verb, drawing, is_verb, said, verb_of};
 use freefall_planner::How;
 use freefall_text::text::prefix;
 use tokio::time::{Instant, sleep};
@@ -78,6 +78,12 @@ impl Command {
         })
     }
 
+    /// It does something on the screen, and does not only draw over it.
+    pub fn acts(&self) -> bool {
+        let draws = |line| verb_of(line).is_some_and(|verb| drawing::draws(&verb));
+        matches!(self, Command::Act(line) if !draws(line))
+    }
+
     /// Where it clicks, drags or scrolls, when it says so in pixels.
     pub fn points(&self) -> Vec<Point> {
         match self {
@@ -128,6 +134,13 @@ impl<'a> Doer<'a> {
             gives_time,
             acted: None,
             turn: None,
+        }
+    }
+
+    /// Before a command that acts, if it is the first one.
+    pub async fn make_room(&self) {
+        if self.turn.is_none() {
+            self.tools.make_room().await;
         }
     }
 
@@ -414,7 +427,7 @@ mod tests {
                             true,
                             "delegate \"tidy up\" (the planner works on it as task #1; you get a note when it ends)"
                         ),
-                        (true, "press tab (ok)"),
+                        (false, "press tab (busy: another action is running, and stop ends it)"),
                         (true, "stop (ok)"),
                         (true, "task \"buy milk\" (noted as task #2)"),
                         (true, "tasks ([\"tidy up\",\"buy milk\"])"),
@@ -423,7 +436,7 @@ mod tests {
                     ]
                 );
                 assert_eq!(world.desk.words.list(), ["STAGE"]);
-                assert_eq!((world.desk.turns.get(), world.desk.stops.get()), (2, 1));
+                assert_eq!((world.desk.turns.get(), world.desk.stops.get()), (1, 1));
             })
             .await;
     }

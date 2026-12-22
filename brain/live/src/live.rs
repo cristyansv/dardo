@@ -323,6 +323,7 @@ impl Talk {
                 self.stop("");
             }
             Event::Note(note) => {
+                self.mind.tools.serves_the_user(false);
                 self.mind.history.tell(format!("[Freefall note] {note}"));
                 return Some(Task {
                     order: None,
@@ -366,6 +367,7 @@ impl Talk {
             // The model decides whether to pick up what it was doing.
             history.tell("[Freefall note] A noise interrupted you; no words were heard.");
         } else {
+            self.mind.tools.serves_the_user(true);
             history.tell(format!("[the user said] {said}"));
             interrupted.into_iter().for_each(|note| history.tell(note));
         }
@@ -1533,6 +1535,136 @@ mod tests {
                 }
             })
             .await;
+    }
+
+    /// The job is from before. Its note comes when that is done, and the model
+    /// hands over what is left of it.
+    #[tokio::test(start_paused = true)]
+    async fn what_they_ask_for_now_does_not_wait_for_a_job() {
+        for (order, replies) in [
+            (None, &["press tab\nDONE It is off."][..]),
+            (Some(Ordered::Done("press tab (ok)".into())), &[]),
+        ] {
+            LocalSet::new()
+                .run_until(async {
+                    let (first, rest) = (["delegate \"look in the mail\"\nDONE"], ["delegate \"the rest\"\nDONE"]);
+                    let said = ok(&["look in the mail", "turn off the wifi"]);
+                    let call = Call::start(said, [&first, replies, &rest].concat()).await;
+                    let desk = &call.world.desk;
+                    desk.jobs_take.set(Duration::from_secs(60));
+                    call.say().await;
+                    assert!(desk.is_acting() && desk.rooms.get() == 0);
+                    desk.orders.borrow_mut().extend(order.clone());
+                    call.say().await;
+                    assert_eq!(desk.rooms.get(), 1, "{replies:?}");
+                    let (lines, ordered) = (call.lines().len(), desk.ordered.borrow().len());
+                    assert_eq!((lines, ordered), if order.is_some() { (0, 1) } else { (1, 0) });
+                    let note = call.model.prompt(replies.len() + 1);
+                    assert!(note.contains("Delegated task #1 ended: stopped"), "{note}");
+                    assert_eq!(*desk.tasks.borrow(), ["look in the mail", "the rest"]);
+                    assert!(desk.is_acting(), "the rest of it is at work");
+                })
+                .await;
+        }
+    }
+
+    /// It would go on changing what the model looks at.
+    #[tokio::test(start_paused = true)]
+    async fn a_job_has_stopped_when_the_model_looks_again() {
+        LocalSet::new()
+            .run_until(async {
+                let slow = |text: &str| Reply {
+                    before_first: Duration::from_secs(2),
+                    ..text.into()
+                };
+                let click = "click 100 50\nDONE It is off.";
+                let replies = ["delegate \"look in the mail\"\nDONE".into(), slow(click), slow(click)];
+                let call = Call::start(ok(&["look in the mail", "turn off the wifi"]), replies).await;
+                let desk = &call.world.desk;
+                desk.jobs_take.set(Duration::from_secs(60));
+                call.say().await;
+                call.say().await;
+                call.world.push_screen(3.0, Some((80, 30)));
+                sleep(Duration::from_secs(2)).await;
+                let told = call.model.prompt(2);
+                assert!(told.contains("the screen changed after that screenshot"), "{told}");
+                assert_eq!((desk.rooms.get(), call.lines().len()), (1, 0));
+                sleep(Duration::from_secs(2)).await;
+                assert_eq!(call.lines(), ["click 100 50"]);
+            })
+            .await;
+    }
+
+    /// They asked for both at once.
+    #[tokio::test(start_paused = true)]
+    async fn a_line_does_not_stop_the_job_that_was_handed_over_with_it() {
+        for replies in [
+            &["delegate \"look in the mail\"\npress tab", "DONE"][..],
+            &["delegate \"look in the mail\"\nclick 100 50", "press tab", "DONE"],
+        ] {
+            LocalSet::new()
+                .run_until(async {
+                    let call = Call::start(ok(&["look in the mail, and press tab"]), replies.to_vec()).await;
+                    let desk = &call.world.desk;
+                    desk.jobs_take.set(Duration::from_secs(60));
+                    call.say().await;
+                    assert_eq!(call.model.turns(), replies.len());
+                    assert!(call.model.prompt(replies.len() - 1).contains("press tab (busy"));
+                    assert!(desk.is_acting() && desk.rooms.get() == 0 && call.lines().is_empty());
+                })
+                .await;
+        }
+    }
+
+    /// The user asked for something else, or for nothing.
+    #[tokio::test(start_paused = true)]
+    async fn what_the_model_does_after_a_note_stops_nobody() {
+        LocalSet::new()
+            .run_until(async {
+                let replies = ["delegate \"tidy up\"\nDONE", "press tab", "DONE", "press tab\nDONE"];
+                let call = Call::start(ok(&["tidy up", "", "press tab"]), replies).await;
+                let desk = &call.world.desk;
+                desk.jobs_take.set(Duration::from_secs(1));
+                call.say().await;
+                // It ends while they make a noise, and then another program acts.
+                call.hear(speech(1500)).await;
+                let program = desk.take_turn().unwrap();
+                call.hear(quiet(700)).await;
+                assert!(call.model.prompt(1).contains("Delegated task #1 ended: done"));
+                assert_eq!((desk.rooms.get(), call.lines().len()), (0, 0));
+                call.hear(speech(600)).await;
+                call.hear(quiet(600)).await;
+                assert_eq!((desk.rooms.get(), call.lines().len()), (1, 0));
+                drop(program);
+                call.hear(quiet(100)).await;
+                assert_eq!(call.lines(), ["press tab"]);
+            })
+            .await;
+    }
+
+    /// Words have a place beside the job, and the last one never comes to its line.
+    #[tokio::test(start_paused = true)]
+    async fn what_does_nothing_on_the_screen_stops_no_job() {
+        let long = "It is ten past nine, and the letter from Ana that you were waiting for has come this morning.";
+        for (reply, shown) in [
+            (format!("DONE {long}"), Some(long)),
+            (format!("answer \"{long}\"\ncircle 100 50 30\nclear"), None),
+            ("unlearn \"Figma\"\npress tab".into(), None),
+        ] {
+            LocalSet::new()
+                .run_until(async {
+                    let replies = ["delegate \"look in the mail\"\nDONE", &reply, "DONE"];
+                    let call = Call::start(ok(&["look in the mail", "what is new"]), replies).await;
+                    let desk = &call.world.desk;
+                    desk.jobs_take.set(Duration::from_secs(60));
+                    call.say().await;
+                    call.news();
+                    call.say().await;
+                    assert!(desk.is_acting() && desk.rooms.get() == 0, "{reply}");
+                    assert_eq!(call.news().contains(&says(long)), shown.is_some(), "{reply}");
+                })
+                .await;
+        }
     }
 
     #[tokio::test(start_paused = true)]

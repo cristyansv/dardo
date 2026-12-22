@@ -167,6 +167,16 @@ impl Scene {
         results.collect()
     }
 
+    /// What the model was told of the jobs that it had handed over.
+    pub fn notes(&self) -> Vec<String> {
+        let told = self.told.borrow();
+        let notes = told.iter().filter_map(|(_, told)| match told {
+            Told::Note(text) => Some(text.trim_start_matches("[Freefall note] ").to_owned()),
+            _ => None,
+        });
+        notes.collect()
+    }
+
     /// The seconds from `start` to each screenshot after it.
     pub fn screenshots(&self, start: Instant) -> Vec<f64> {
         let told = self.told.borrow();
