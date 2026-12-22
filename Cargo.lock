@@ -683,7 +683,7 @@ dependencies = [
 
 [[package]]
 name = "freefall"
-version = "0.4.26"
+version = "0.4.27"
 dependencies = [
  "freefall-data",
  "freefall-decide",
@@ -892,7 +892,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-linux"
-version = "0.4.26"
+version = "0.4.27"
 dependencies = [
  "freefall-console",
  "freefall-lines",
@@ -926,7 +926,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-mac"
-version = "0.4.26"
+version = "0.4.27"
 dependencies = [
  "freefall",
  "freefall-app",
@@ -1189,7 +1189,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-windows"
-version = "0.4.26"
+version = "0.4.27"
 dependencies = [
  "freefall-console",
  "freefall-lines",
