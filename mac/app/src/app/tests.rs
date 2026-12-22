@@ -2152,11 +2152,15 @@ async fn nothing_goes_by_itself_behind_a_locked_screen() {
 /// The count of the app is only for what goes by itself.
 #[tokio::test(flavor = "local")]
 async fn there_is_time_to_think_about_a_question() {
-    let world = World::ready().await;
+    let world = World::hearing().await;
     let question = json!({"confirm_id": "q1", "summary": "Pay $41.20?", "countdown_s": 60.0});
     world.say("confirm.request", question).await;
     after(59.0).await;
+    // They are about to answer.
+    world.say("live.activity", talks(true)).await;
+    after(20.0).await;
     assert_eq!(answers(&world), []);
+    world.say("live.activity", talks(false)).await;
     after(2.0).await;
     assert_eq!(answers(&world), [("q1".into(), false)]);
 }

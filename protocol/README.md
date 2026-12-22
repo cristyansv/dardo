@@ -31,7 +31,9 @@ Coordinates are pixels of the picture that `frame_seq` names. A dry run gets the
 same lines, and only shows them.
 
 When it asks something (`confirm.request`), show its `summary` as it is: it says
-what will happen, in the language the user talks in. Then answer `confirm.reply`.
+what will happen, in the language the user talks in. Then answer `confirm.reply`:
+a no when they said nothing for `countdown_s` seconds, which stand still while
+they talk.
 The user can also answer out loud: then the label is no longer `Waiting for
 you`, and the question is over. When the user takes over, send
 `computer.input.nack`: the task stops.

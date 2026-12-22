@@ -168,10 +168,7 @@ impl Stage {
     /// May the agent do that? It waits so long for an answer:
     /// [`Stage::question_left`] says how long still.
     pub fn ask(&mut self, about: &str, lasts: Duration, now: Instant) {
-        let question = Question {
-            about: about.to_owned(),
-            wait: Wait::new(lasts, now),
-        };
+        let question = Question::new(about, lasts, now);
         self.change(|scene| {
             scene.question = Some(question);
             scene.notice = None;
@@ -193,19 +190,24 @@ impl Stage {
         });
     }
 
-    /// The time of a notice stands still for as long as somebody talks: they
-    /// may be saying no.
-    pub fn hold(&mut self, is_held: bool, now: Instant) {
+    /// The time of a notice or a question stands still for as long as somebody
+    /// talks: they may be saying no.
+    pub fn hold(&mut self, talks: bool, now: Instant) {
         self.scene.send_if_modified(|scene| {
-            let wait = scene.notice.as_mut().map(|notice| &mut notice.wait);
-            let wait = wait.filter(|wait| wait.is_held() != is_held);
-            wait.map(|wait| wait.hold(is_held, now)).is_some()
+            let was_held = scene.wait().is_some_and(Wait::is_held);
+            if let Some(notice) = &mut scene.notice {
+                notice.wait.hold(talks, now);
+            }
+            if let Some(question) = &mut scene.question {
+                question.talk(talks, now);
+            }
+            scene.wait().is_some_and(Wait::is_held) != was_held
         });
     }
 
     /// Of a question, or of a notice. `None`: there is neither, or its time
-    /// stands still. That changes with [`Touch::Over`] for a question, and
-    /// with [`Stage::hold`] for a notice.
+    /// stands still. That changes with [`Stage::hold`], and for a question with
+    /// [`Touch::Over`], too.
     pub fn question_left(&self, now: Instant) -> Option<Duration> {
         let scene = self.scene.borrow();
         let wait = scene.wait().filter(|wait| !wait.is_held())?;
