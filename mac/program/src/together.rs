@@ -165,7 +165,8 @@ fn reply(lines: &str) -> Answer {
     Answer::ok(body).header("content-type", "text/event-stream")
 }
 
-/// The windows of the editor, half as large, and never twice the same.
+/// The windows of the editor, half as large, and never twice the same: as with
+/// a clock in a corner. Where the model clicks nothing changes.
 async fn film(mac: Rc<FakeMac>) {
     let mapping = Mapping {
         width: 200,
@@ -184,12 +185,15 @@ async fn film(mac: Rc<FakeMac>) {
             }
         }
         if looks_at.is_some() {
-            let light = if number % 2 == 0 { 90 } else { 200 };
-            let picture = Picture {
+            let mut picture = Picture {
                 width: 200,
                 height: 100,
-                rgb: vec![light; 200 * 100 * 3],
+                rgb: vec![90; 200 * 100 * 3],
             };
+            if number % 2 == 0 {
+                let clock = 90 * 200 * 3;
+                picture.rgb[clock..].fill(200);
+            }
             mac.see(Seen::Shot(Shot {
                 jpeg: picture.to_jpeg(80),
                 mapping,
