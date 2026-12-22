@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use dardo_data::{AppCheck, Lack};
+use dardo_data::{AppCheck, Lack, SOME_APPS_ONLY};
 
 #[derive(Debug)]
 pub struct App {
@@ -50,7 +50,11 @@ impl App {
             check.app.display()
         );
         let granted = Lack::ALL.map(|lack| {
-            let state = if check.lacks.contains(&lack) { "MISSING" } else { "ok" };
+            let state = match lack {
+                _ if check.lacks.contains(&lack) => "MISSING",
+                Lack::Accessibility if check.some_apps_only => "ONLY SOME APPS",
+                _ => "ok",
+            };
             row(lack.name(), state)
         });
         let problem = check.shortcut_problem.as_ref();
@@ -69,6 +73,7 @@ impl App {
             return self.place.iter().map(|_| open.into()).collect();
         };
         let lacks = check.lacks.iter().map(|lack| lack.fix().to_owned());
+        let some_apps = check.some_apps_only.then(|| SOME_APPS_ONLY.to_owned());
         let shortcut = check.shortcut_problem.iter().map(|problem| {
             format!("Dardo.app's talk shortcut does not work: {problem} Pick another in Dardo > Settings.")
         });
@@ -79,7 +84,7 @@ impl App {
                  ~/.config/dardo/config.toml."
             )
         });
-        lacks.chain(shortcut).chain(key).collect()
+        lacks.chain(some_apps).chain(shortcut).chain(key).collect()
     }
 }
 
@@ -107,6 +112,7 @@ pub mod testing {
         let mut check = AppCheck {
             app: "/Applications/Dardo.app".into(),
             lacks: [].into(),
+            some_apps_only: false,
             shortcut_problem: None,
             model: "openai:gpt-6-luna".into(),
             missing_key: None,
@@ -171,6 +177,13 @@ mod tests {
                  ~/.config/dardo/config.toml.",
             ]
         );
+    }
+
+    #[test]
+    fn an_app_that_may_use_only_some_apps_is_not_ok() {
+        let app = app(|check| check.some_apps_only = true);
+        assert_eq!(app.lines()[2], "  Accessibility     ONLY SOME APPS");
+        assert_eq!(app.fixes(), [SOME_APPS_ONLY]);
     }
 
     #[test]

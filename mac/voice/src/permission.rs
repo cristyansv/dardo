@@ -1,11 +1,13 @@
 //! What macOS lets this app do. Reading it never opens a window of the system.
 
+use std::ffi::CStr;
+
 use block2::RcBlock;
 use objc2::runtime::Bool;
 use objc2_app_kit::NSWorkspace;
 use objc2_application_services::{AXIsProcessTrusted, AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt};
 use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
-use objc2_core_foundation::{CFBoolean, CFDictionary};
+use objc2_core_foundation::{CFBoolean, CFDictionary, CFString};
 use objc2_core_graphics::{CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess};
 use objc2_foundation::{NSBundle, NSString, NSURL, ns_string};
 use objc2_speech::{SFSpeechRecognizer, SFSpeechRecognizerAuthorizationStatus};
@@ -24,6 +26,8 @@ pub enum Permission {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
     Allowed,
+    /// Accessibility, for the apps that the user chose and no other.
+    SomeApps,
     NotAsked,
     /// Of the screen and accessibility macOS only says that it does not allow
     /// them: it may not have asked yet.
@@ -37,8 +41,7 @@ impl Permission {
         let or_denied = |allowed| if allowed { Access::Allowed } else { Access::Denied };
         match self {
             Permission::Screen => or_denied(CGPreflightScreenCaptureAccess()),
-            // SAFETY: it only reads.
-            Permission::Accessibility => or_denied(unsafe { AXIsProcessTrusted() }),
+            Permission::Accessibility => accessibility(),
             Permission::Microphone => microphone(),
             // SAFETY: it only reads.
             Permission::Speech => match unsafe { SFSpeechRecognizer::authorizationStatus() } {
@@ -111,6 +114,41 @@ impl Permission {
     }
 }
 
+fn accessibility() -> Access {
+    // SAFETY: it only reads.
+    accessibility_of(unsafe { AXIsProcessTrusted() }, is_trusted_for_all)
+}
+
+/// `any`: macOS lets it use one app or more. `all`: whether that is every app,
+/// or `None` where macOS knows no difference.
+fn accessibility_of(any: bool, all: impl FnOnce() -> Option<bool>) -> Access {
+    match any {
+        false => Access::Denied,
+        true if all() == Some(false) => Access::SomeApps,
+        true => Access::Allowed,
+    }
+}
+
+/// `None`: before macOS 27.3 it was for all apps or for none.
+fn is_trusted_for_all() -> Option<bool> {
+    let target = text_of_macos(c"kAXTrustedCheckOptionTargetBundleIdentifier")?;
+    let all = text_of_macos(c"kAXTrustedCheckTargetAllApplications")?;
+    let options = CFDictionary::from_slices(&[target], &[all]);
+    // SAFETY: the option is documented as text. Without the one for a prompt
+    // it only reads.
+    Some(unsafe { AXIsProcessTrustedWithOptions(Some(options.as_opaque())) })
+}
+
+/// A constant that an older macOS does not have: linked, the app would not
+/// start there. Only for the name of a `CFStringRef`.
+fn text_of_macos(name: &CStr) -> Option<&'static CFString> {
+    // SAFETY: a name goes in, and an address or nothing comes out.
+    let found = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
+    // SAFETY: at that address is a text of the system, or null, for as long as
+    // the program runs.
+    unsafe { found.cast::<Option<&'static CFString>>().as_ref() }.copied()?
+}
+
 fn microphone() -> Access {
     // SAFETY: sound is one of the two kinds it takes.
     let status = unsafe { AVMediaTypeAudio.map(|sound| AVCaptureDevice::authorizationStatusForMediaType(sound)) };
@@ -154,6 +192,27 @@ mod tests {
             assert!(permission.can_ask(Access::Denied));
             assert!(!permission.can_ask(Access::Allowed));
         }
+        let chosen = Permission::Accessibility.can_ask(Access::SomeApps);
+        assert!(!chosen, "they change it in the settings");
+    }
+
+    #[test]
+    fn some_apps_are_not_the_whole_mac() {
+        for (any, all, access) in [
+            (false, Some(false), Access::Denied),
+            (true, Some(false), Access::SomeApps),
+            (true, Some(true), Access::Allowed),
+            (false, None, Access::Denied),
+            (true, None, Access::Allowed),
+        ] {
+            assert_eq!(accessibility_of(any, || all), access, "{any} {all:?}");
+        }
+    }
+
+    #[test]
+    fn a_constant_that_this_macos_does_not_have_is_none() {
+        assert!(text_of_macos(c"kAXTrustedCheckOptionPrompt").is_some());
+        assert!(text_of_macos(c"kAXTrustedCheckOptionOfNoMacos").is_none());
     }
 
     #[test]

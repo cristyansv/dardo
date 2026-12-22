@@ -2,10 +2,10 @@
 
 use dardo_data::Lack;
 use dardo_kernel::config::split_spec;
-use dardo_protocol::Label;
+use dardo_protocol::{Label, Mode};
 
 use super::live::Live;
-use super::{App, missing};
+use super::{App, missing, some_apps_only};
 use crate::mind::Thinker;
 use crate::notice::Notice;
 use crate::open::Open;
@@ -106,7 +106,14 @@ impl App {
         });
         let is_deaf = self.deaf || self.view.settings.live && self.view.lacks.contains(&Lack::Microphone);
         let deaf = is_deaf.then(|| missing(Lack::Microphone));
-        self.blocked().or(provider).or(deaf)
+        self.blocked().or(provider).or(deaf).or(self.falls_short())
+    }
+
+    /// What it types and clicks may not arrive. In Background it sends that to
+    /// one app alone, and they may have chosen that one.
+    pub(super) fn falls_short(&self) -> Option<Problem> {
+        let is_behind = self.view.settings.mode == Mode::Background;
+        (self.some_apps_only && !is_behind).then(some_apps_only)
     }
 
     /// Whoever has to think now, or to answer in Live, and cannot.

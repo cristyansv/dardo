@@ -10,6 +10,7 @@ publish.workspace = true
 tokio.workspace = true
 block2.workspace = true
 dispatch2.workspace = true
+libc.workspace = true
 objc2.workspace = true
 objc2-app-kit.workspace = true
 objc2-application-services.workspace = true
@@ -25,6 +26,5 @@ objc2-service-management.workspace = true
 objc2-speech.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-libc.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros"] }
