@@ -187,13 +187,14 @@ mod tests {
     use std::time::Duration;
 
     use freefall_kernel::testing::{Reply, ScriptedModel};
-    use freefall_live::{Desk, News};
+    use freefall_live::{Desk, News, Ordered};
     use freefall_text::text::len;
     use serde_json::{Value, json};
     use tokio::time::{sleep, timeout};
 
     use super::*;
     use crate::session::desk::MAX_WORDS;
+    use crate::session::refusal::BUSY;
     use crate::session::testing::{FakeCall, World};
 
     const CLAUDE: &str = "claude-code:opus";
@@ -424,6 +425,22 @@ mod tests {
         world.place.screen.held(Some("a password".into())).unwrap();
         let why = desk.take_turn().unwrap().act("press tab").await.unwrap_err();
         assert!(why.contains("a password"), "{why}");
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn an_order_that_says_it_all_runs_by_itself() {
+        let (world, live) = world(json!({"mode": "drive"}), config());
+        let desk = desk(&world, &live).await;
+        let next = desk.order("siguiente canción").unwrap();
+        assert!(world.app.lines().is_empty(), "the user may go on");
+        assert_eq!(next.await, Ordered::Done("press nexttrack (ok)".into()));
+        assert_eq!(world.app.lines(), ["press nexttrack"]);
+        world.app.fails.borrow_mut().push_back("open_not_found");
+        assert_eq!(desk.order("abre Cosmonauta").unwrap().await, Ordered::Unknown);
+        assert!(desk.order("abre la carta de Ana y contéstale").is_none());
+        let _turn = desk.take_turn().unwrap();
+        let busy = desk.order("siguiente canción").unwrap().await;
+        assert_eq!(busy, Ordered::Failed(BUSY.into()));
     }
 
     /// Only the words of a line and of its task say how risky it is.

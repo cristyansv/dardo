@@ -79,7 +79,7 @@ impl Planning {
         place.terms.check(mode)?;
         let instant = match &wanted.what {
             // Whoever names a model wants that model to do it.
-            What::New { title, .. } if wanted.how.model.is_none() => Instant::read(title, wanted.pointer, place),
+            What::New { title, .. } if wanted.how.model.is_none() => Instant::read(title, wanted.pointer, false, place),
             _ => None,
         };
         let way = match instant {
@@ -202,8 +202,8 @@ impl Planning {
                     }
                 }
                 match instant.result(ended) {
-                    Ok(note) => {
-                        place.board.note(task, &note);
+                    Ok(line) => {
+                        place.board.note(task, &format!("instant: {line}"));
                         Ending::Done
                     }
                     Err(why) => self.gave_up(task, instant::CODE, why),
