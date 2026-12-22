@@ -1,10 +1,12 @@
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use freefall_lines::keys::Key;
 use freefall_lines::{Button, Deed};
 use freefall_system::testing::{FakeDesk, FakeElement};
-use freefall_system::{Attribute, Point, Rect};
+use freefall_system::{Attribute, Point, Rect, Window};
 
+use super::open::SHOWS_WITHIN;
 use super::send::{LEFT_FRONT, LOOK};
 use super::*;
 use crate::brake::Brake;
@@ -12,12 +14,15 @@ use crate::order::{Action, Target, Use};
 use crate::places::Place;
 use crate::plan::Input;
 use crate::testing::{FakePoster, FakeWorkspace};
-use crate::workspace::Opening;
+use crate::workspace::{Opened, Opening};
 
 /// Its window is at 100, 100 and of 400 x 300.
 const NOTES: i32 = 500;
 const CHAT: i32 = 600;
 const MENU: u32 = 7;
+/// The window of Chat, once it has one.
+const CHATS: u32 = 2;
+const WINDOW: Rect = Rect::new(0.0, 0.0, 300.0, 200.0);
 const INSIDE: Point = Point::new(150.0, 150.0);
 const OUTSIDE: Point = Point::new(50.0, 50.0);
 
@@ -65,6 +70,18 @@ impl World {
         let caret: Handle = elements.last().unwrap().clone();
         let app = app.with("AXFocusedUIElement", Attribute::Element(caret));
         self.desk.describe(NOTES, app.around(elements).of(NOTES));
+    }
+
+    /// Chat has a window, in front of all others.
+    fn show_chat(&self) {
+        self.desk.open_window(CHATS, CHAT, WINDOW);
+        self.desk.bring_forward(CHAT);
+    }
+
+    /// Chat is known by its name, and opens when it is asked to.
+    fn chat_opens(&self) {
+        self.mac.knows("chat", Place::App("/Applications/Chat.app".into()));
+        self.mac.opens_in(CHAT, "Chat");
     }
 
     /// The keys that went out, and where.
@@ -711,6 +728,7 @@ fn an_app_opens_as_the_mode_says() {
     assert!(world.open("Chat", &everywhere(Mode::DryRun)).is_ok());
     assert!(world.mac.opened().is_empty());
     assert_eq!(world.open("Chat", &everywhere(Mode::Drive)), Err("open_failed"));
+    world.show_chat();
     world.mac.opens_in(CHAT, "Chat");
     assert_eq!(
         world.open("Chat", &everywhere(Mode::Drive)).unwrap().opened.as_deref(),
@@ -724,6 +742,141 @@ fn an_app_opens_as_the_mode_says() {
     assert!(world.sent.sent().is_empty());
 }
 
+/// What happens on the desk a moment later. When it had.
+fn later(world: &World, then: impl FnOnce(&FakeDesk) + Send + 'static) -> std::thread::JoinHandle<Instant> {
+    let desk = world.desk.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(3 * LOOK);
+        then(&desk);
+        Instant::now()
+    })
+}
+
+#[test]
+fn an_app_has_opened_when_it_has_a_window_and_the_keys() {
+    let shows = |desk: &FakeDesk| desk.open_window(CHATS, CHAT, WINDOW);
+    let comes_forward = |desk: &FakeDesk| desk.bring_forward(CHAT);
+    type Step = fn(&FakeDesk);
+    let cases: [(Mode, Step, Step); 3] = [
+        (Mode::Drive, comes_forward, shows),
+        (Mode::Drive, shows, comes_forward),
+        (Mode::Background, |_| {}, shows),
+    ];
+    for (mode, before, then) in cases {
+        let mut world = world();
+        world.chat_opens();
+        before(&world.desk);
+        let answered = Arc::new(OnceLock::new());
+        let answers = answered.clone();
+        world.mac.then(move || answers.set(Instant::now()).unwrap());
+        let came = later(&world, then);
+        let done = world.open("Chat", &everywhere(mode)).unwrap();
+        assert!(world.desk.windows().iter().any(|window| window.id == CHATS));
+        let is_in_front = world.desk.front().unwrap().pid == CHAT;
+        assert_eq!(is_in_front, mode == Mode::Drive, "one behind the others stays there");
+        assert!(
+            done.at > *answered.get().unwrap(),
+            "a picture from before does not show it"
+        );
+        assert!(done.at < came.join().unwrap(), "one from after does");
+    }
+}
+
+#[test]
+fn an_app_that_can_be_used_has_opened_at_once() {
+    let mut world = world();
+    world.chat_opens();
+    world.show_chat();
+    let start = Instant::now();
+    for mode in [Mode::Drive, Mode::Background] {
+        assert!(world.open("Chat", &everywhere(mode)).is_ok());
+    }
+    assert!(start.elapsed() < SHOWS_WITHIN);
+}
+
+#[test]
+fn an_app_that_shows_no_window_is_not_waited_for_for_long() {
+    let mut world = world();
+    world.chat_opens();
+    world.desk.bring_forward(CHAT);
+    // Nobody sees or uses one of these.
+    world.desk.open_window(8, CHAT, Rect::new(0.0, 0.0, 1.0, 1.0));
+    world.desk.float_window(9, CHAT, WINDOW);
+    let alpha = 0.0;
+    let unseen = world.desk.windows().into_iter().find(|window| window.pid == NOTES);
+    let unseen = unseen.map(|window| Window {
+        id: 10,
+        pid: CHAT,
+        alpha,
+        ..window
+    });
+    world.desk.show(unseen.unwrap());
+    let start = Instant::now();
+    let done = world.open("Chat", &everywhere(Mode::Drive)).unwrap();
+    assert!(start.elapsed() >= SHOWS_WITHIN);
+    assert_eq!(done.opened.as_deref(), Some("Chat"));
+    assert!(done.at < start + SHOWS_WITHIN, "whatever came of it is newer");
+}
+
+/// The first window takes longer than another one. What starts without a place
+/// in the Dock has none.
+#[test]
+fn an_app_that_starts_has_longer_to_show_one() {
+    const NEW: i32 = 700;
+    for in_dock in [true, false] {
+        let mut world = world();
+        let name = String::from("Player");
+        let pid = NEW;
+        world.mac.knows("player", Place::App("/Applications/Player.app".into()));
+        world.mac.opens(Opened { pid, name, in_dock });
+        let desk = world.desk.clone();
+        world
+            .mac
+            .then(move || desk.open_app(NEW, "Player", "org.example.player"));
+        let desk = world.desk.clone();
+        let shows = std::thread::spawn(move || {
+            std::thread::sleep(SHOWS_WITHIN + 10 * LOOK);
+            desk.open_window(3, NEW, WINDOW);
+        });
+        assert!(world.open("Player", &everywhere(Mode::Drive)).is_ok());
+        let has_a_window = world.desk.windows().iter().any(|window| window.pid == NEW);
+        assert_eq!(has_a_window, in_dock);
+        shows.join().unwrap();
+    }
+}
+
+#[test]
+fn an_app_that_ends_as_it_starts_is_not_waited_for() {
+    let mut world = world();
+    world.chat_opens();
+    let ends = later(&world, |desk| desk.quit(CHAT));
+    let start = Instant::now();
+    assert!(world.open("Chat", &everywhere(Mode::Drive)).is_ok());
+    assert!(start.elapsed() < SHOWS_WITHIN);
+    ends.join().unwrap();
+}
+
+/// While the Mac starts it, and while it has no window yet.
+#[test]
+fn a_stop_ends_the_wait_for_an_app() {
+    for (is_silent, expected) in [(true, Err("interrupted")), (false, Ok(()))] {
+        let mut world = world();
+        world.chat_opens();
+        if is_silent {
+            world.mac.say_nothing();
+        }
+        let brake = world.brake.clone();
+        let stopping = later(&world, move |_| brake.pull());
+        let start = Instant::now();
+        let done = world.run(Order::Open("Chat".into()), &everywhere(Mode::Drive));
+        assert!(start.elapsed() < SHOWS_WITHIN);
+        let since = done.as_ref().map_or_else(|refused| refused.at, |done| Some(done.at));
+        assert!(since.is_some(), "it may well open");
+        assert_eq!(code(done).map(drop), expected);
+        stopping.join().unwrap();
+    }
+}
+
 #[test]
 fn the_next_keys_go_to_what_opened_behind_the_others() {
     let mut world = world();
@@ -731,6 +884,7 @@ fn the_next_keys_go_to_what_opened_behind_the_others() {
     world
         .mac
         .knows("downloads", Place::Folder("/Users/me/Downloads".into()));
+    world.show_chat();
     world.mac.opens_in(CHAT, "Chat");
     assert!(world.open("https://example.com", &behind).is_ok());
     world.mac.opens_in(700, "Finder");

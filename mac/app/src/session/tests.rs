@@ -628,6 +628,8 @@ async fn the_brain_hears_which_app_it_opened() {
     let path = "/Applications/Chat.app";
     world.workspace.knows("chat", Place::App(path.into()));
     world.workspace.opens_in(CHAT, "Chat");
+    world.desk.open_window(2, CHAT, SCREEN);
+    world.desk.bring_forward(CHAT);
     world.line("c_1", "open \"Chat\"");
     let result = world.result().await;
     assert_eq!((result.ok, result.error.clone()), (true, None));
