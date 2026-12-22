@@ -54,6 +54,7 @@ use crate::services::Services;
 
 /// What the sessions of a brain share.
 pub struct Shared {
+    pub version: &'static str,
     pub config: Rc<Config>,
     pub services: Rc<dyn Services>,
     /// No task has the number of another one, not even of a session that is
@@ -98,7 +99,7 @@ impl Session {
         let wire = Rc::new(Wire::new(format!("s_{}", random_hex()?), clock, out));
         let created = SessionCreated {
             session: wire.session().into(),
-            brain: concat!("freefall/", env!("CARGO_PKG_VERSION")).into(),
+            brain: format!("freefall/{}", shared.version),
             provider: Some(config.provider.clone()),
             decider: Some(config.decider.clone()),
             stt: Some(config.stt.clone()),

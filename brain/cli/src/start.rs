@@ -14,7 +14,7 @@ pub fn start(config: Rc<Config>) -> io::Result<Brain> {
     redact::remember(redact::secrets_in(&config));
     let adapters = Rc::new(Adapters::new(config.clone()));
     spawn_local(warm(adapters.speech()));
-    Brain::new(config, adapters)
+    Brain::new(env!("CARGO_PKG_VERSION"), config, adapters)
 }
 
 /// The first words the user says do not wait for the model.

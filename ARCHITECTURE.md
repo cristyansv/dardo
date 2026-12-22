@@ -94,6 +94,9 @@ touches the system decides nothing and is thin, because no test sees it.
 
 **Only what is used.** A setting, a branch or an event nobody needs goes.
 
+**Only a program has a version**, and hands it to whoever shows or tells it. So a
+new one builds the programs again and nothing below them.
+
 **Comments say why.** A rule that is there because something went wrong keeps
 that reason in a line. Names, comments and messages are in English; words that
 users say or buttons show may be in any language.

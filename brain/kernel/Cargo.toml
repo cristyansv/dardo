@@ -1,7 +1,6 @@
 [package]
 name = "freefall-kernel"
 description = "What every part of the Rust brain shares: frames, the session clock, settings, secret scrubbing and the ports"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

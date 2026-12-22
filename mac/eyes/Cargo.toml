@@ -1,7 +1,6 @@
 [package]
 name = "freefall-eyes"
 description = "Pictures of the screen that may leave a Mac, and what accessibility lists in them"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

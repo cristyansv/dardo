@@ -26,7 +26,7 @@ const MAIN_DISPLAY: u32 = 1;
 
 /// What the program of one system adds.
 pub struct System {
-    /// As the brain is told of it.
+    /// As the brain is told of it, with its version.
     pub name: &'static str,
     pub platform: Platform,
     /// For the user, in a sentence.
@@ -97,7 +97,7 @@ pub fn run(system: &System, mut args: Args, env: &Env, terminal: &mut dyn Termin
         false => (system.open)(&args)?,
     };
     let terms = Terms {
-        client: format!("{}/{}", system.name, env!("CARGO_PKG_VERSION")),
+        client: system.name.into(),
         platform: system.platform,
         mode: args.mode,
         scope: scope(&args, &opened)?,

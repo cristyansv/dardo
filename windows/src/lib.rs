@@ -34,7 +34,7 @@ use freefall_console::runner::{Opened, System};
 use freefall_protocol::brain::Platform;
 
 pub const WINDOWS: System = System {
-    name: "freefall-windows",
+    name: concat!("freefall-windows/", env!("CARGO_PKG_VERSION")),
     platform: Platform::Windows,
     how_to_stop: "Windows draws a yellow border around what Freefall looks at. Press Esc twice to stop it. While a \
                   window that runs as administrator has the focus Freefall cannot see that: click another window \

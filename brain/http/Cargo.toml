@@ -1,7 +1,6 @@
 [package]
 name = "freefall-http"
 description = "One HTTP client for every service the brain calls: pooled connections, errors that are safe to show, event streams"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

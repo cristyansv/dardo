@@ -62,7 +62,7 @@ impl Plan {
         can.extend(self.drawing.then_some("draw"));
         can.extend(self.drawings_seen.then_some("draw.visible"));
         SessionCreate {
-            client: Some(concat!("Freefall.app/", env!("CARGO_PKG_VERSION")).into()),
+            client: Some("Freefall.app".into()),
             modes,
             mode: self.mode,
             target_app: self.only_app.clone(),

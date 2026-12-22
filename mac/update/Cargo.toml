@@ -1,7 +1,6 @@
 [package]
 name = "freefall-update"
 description = "The Mac app keeps itself up to date: newer versions from its own page on GitHub, and only those its author signed"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
