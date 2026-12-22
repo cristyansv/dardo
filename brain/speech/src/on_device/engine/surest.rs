@@ -404,6 +404,20 @@ mod tests {
         assert_eq!(without, with, "not in the place of \"Abre\" or \"base\" either");
     }
 
+    /// Of a long word, half of the letters can be a short one before it.
+    #[test]
+    fn a_word_before_theirs_stays() {
+        let next = in_spanish(|after| match after {
+            [] => vec![(SU, 20.0), (SUPA, 17.0)],
+            [SU] => vec![(SUPER, 20.0), (SUPA, 17.0)],
+            [.., SUPER] => vec![(A_BASE, 20.0)],
+            [.., SUPA] => vec![(BASE, 20.0)],
+            _ => vec![(END, 20.0)],
+        });
+        assert_eq!(written(&[], 9, &next).0, [SU, SUPER, A_BASE]);
+        assert_eq!(written(&["Supabase"], 9, next).0, [SU, SUPA, BASE]);
+    }
+
     #[test]
     fn a_word_that_breaks_off_is_given_up() {
         let (text, read) = written(&["Supabase"], 9, open_super_base(6.0, 8.0));
