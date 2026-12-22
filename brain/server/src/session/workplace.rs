@@ -15,8 +15,8 @@ use freefall_kernel::{Config, Decider, SessionClock};
 use freefall_lines::keys::{is_media, is_screenshot};
 use freefall_lines::{Effect, Grammar, Verb, quote};
 use freefall_planner::{ElementStore, Ended, Forecast, Ids, Journal, Parts, Runner, Settings};
-use freefall_protocol::brain::{LiveActivity, Speaker};
-use freefall_protocol::{Label, Mode, WireCommand, ev};
+use freefall_protocol::brain::Speaker;
+use freefall_protocol::{Label, Mode, WireCommand};
 use tokio::sync::oneshot;
 use tokio::task::spawn_local;
 
@@ -123,12 +123,7 @@ impl Workplace {
     /// The app forgets where the last line worked when it hears of an agent that
     /// nobody cut off and that has nothing left to do.
     fn start_afresh(&self) {
-        let activity = LiveActivity {
-            who: Speaker::Agent,
-            active: false,
-            interrupted: None,
-        };
-        self.client.wire.tell(ev::LIVE_ACTIVITY, &activity);
+        self.client.wire.talks(Speaker::Agent, false);
     }
 
     /// The app forgot it, so the next keys go elsewhere: what is known to have

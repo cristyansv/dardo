@@ -9,8 +9,9 @@ use freefall_gate::{Keyboard, Question, Reply, is_yes};
 use freefall_instant::Last;
 use freefall_kernel::SessionClock;
 use freefall_lines::Element;
+use freefall_live::NOT_UNDERSTOOD;
 use freefall_planner::LineId;
-use freefall_protocol::brain::{AxResult, CommandResult, CommandResults, ConfirmReply};
+use freefall_protocol::brain::{AxResult, CommandResult, CommandResults, ConfirmReply, Speaker};
 use freefall_protocol::{AxPlace, AxQuery, Commands, ConfirmRequest, Label, WireCommand, ev};
 use tokio::time::sleep;
 
@@ -103,6 +104,13 @@ impl Client {
             // They clicked on it, too.
             None => seen.is_some() && is_yes(words),
         }
+    }
+
+    /// Nobody will ever know what they said with the talk keys, and that is no
+    /// yes.
+    pub fn misheard(&self) {
+        self.hears(NOT_UNDERSTOOD, None);
+        self.wire.talks(Speaker::User, false);
     }
 
     pub fn listed(&self, result: AxResult) {

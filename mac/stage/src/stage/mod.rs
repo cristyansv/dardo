@@ -196,10 +196,10 @@ impl Stage {
     /// The time of a notice stands still for as long as somebody talks: they
     /// may be saying no.
     pub fn hold(&mut self, is_held: bool, now: Instant) {
-        self.change(|scene| {
-            if let Some(notice) = &mut scene.notice {
-                notice.wait.hold(is_held, now);
-            }
+        self.scene.send_if_modified(|scene| {
+            let wait = scene.notice.as_mut().map(|notice| &mut notice.wait);
+            let wait = wait.filter(|wait| wait.is_held() != is_held);
+            wait.map(|wait| wait.hold(is_held, now)).is_some()
         });
     }
 
@@ -209,7 +209,10 @@ impl Stage {
     pub fn question_left(&self, now: Instant) -> Option<Duration> {
         let scene = self.scene.borrow();
         let wait = scene.wait().filter(|wait| !wait.is_held())?;
-        Some(wait.left(now))
+        Some(match scene.notice {
+            Some(_) => wait.left_to_talk(now),
+            None => wait.left(now),
+        })
     }
 
     /// What it means when nobody says anything until then: a notice goes, and a
@@ -551,16 +554,21 @@ mod tests {
         let mut world = World::new();
         world.stage.hold(true, world.start);
         world.notice(0);
-        let left = |world: &World, ms: u64| world.stage.question_left(world.at(ms));
-        assert_eq!(left(&world, 1000), Some(Duration::from_secs(2)));
+        // Whoever begins to talk at the end is heard a moment later.
+        let left = |world: &World, ms: u64| world.stage.question_left(world.at(ms)).map(|left| left.as_millis());
+        assert_eq!(left(&world, 1000), Some(2300));
         let over = Touch::Over(Some(Waits::Question(world.start)));
         world.stage.touched(&over, world.at(1000));
-        assert_eq!(left(&world, 1000), Some(Duration::from_secs(2)), "not for the pointer");
+        assert_eq!(left(&world, 1000), Some(2300), "not for the pointer");
         world.stage.hold(true, world.at(1000));
         assert_eq!(left(&world, 4000), None);
         world.stage.hold(false, world.at(4000));
-        assert_eq!(left(&world, 4000), Some(Duration::from_secs(2)));
-        assert_eq!(left(&world, 9000), Some(Duration::ZERO), "the app does it now");
+        assert_eq!(left(&world, 4000), Some(2300));
+        assert_eq!(
+            (left(&world, 6200), left(&world, 9000)),
+            (Some(100), Some(0)),
+            "the app does it now"
+        );
         world.stage.answered(true, world.at(6000));
         assert_eq!(left(&world, 6000), None);
     }

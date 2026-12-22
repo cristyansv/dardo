@@ -7,8 +7,7 @@ use std::time::Duration;
 use freefall_gate::Question;
 use freefall_kernel::redact::redact;
 use freefall_kernel::{Job, Recognizer, SpeechError};
-use freefall_live::NOT_UNDERSTOOD;
-use freefall_protocol::brain::Point;
+use freefall_protocol::brain::{Point, Speaker};
 use freefall_protocol::{ErrorEvent, ev};
 use freefall_speech::{EarlyTranscriber, heard_speech};
 use freefall_text::text::{len, prefix};
@@ -96,7 +95,7 @@ impl Talk {
         let mut recording = self.recording.take();
         let wire = &self.client.wire;
         if recording.too_long {
-            self.client.hears(NOT_UNDERSTOOD, None);
+            self.client.misheard();
             let limit = LONGEST.as_secs();
             return tell(
                 wire,
@@ -109,10 +108,11 @@ impl Talk {
         // short press ends before the microphone has started.
         let mut transcribing = self.transcribing.borrow_mut();
         if transcribing.as_ref().is_some_and(|job| !job.is_finished()) {
-            self.client.hears(NOT_UNDERSTOOD, None);
+            self.client.misheard();
             return wire.error("audio_busy", "Still transcribing, try again");
         }
         if recording.samples.is_empty() {
+            self.client.misheard();
             return wire.error("audio_empty", "No audio: hold the talk keys");
         }
         let question = recording.asked.take();
@@ -125,7 +125,7 @@ impl Talk {
                     // The app may try again with the speech model of the system.
                     let again = !matches!(error, SpeechError::TooLong { .. });
                     if !again {
-                        client.hears(NOT_UNDERSTOOD, None);
+                        client.misheard();
                     }
                     tell(&client.wire, &short(&error), &error.to_string(), again);
                 }
@@ -146,8 +146,10 @@ impl Talk {
     /// The user stopped everything: also what they said and is not done.
     pub fn cancel(&self) {
         self.forget();
-        self.transcribing.take();
         self.about.take();
+        if self.transcribing.take().is_some() {
+            self.client.wire.talks(Speaker::User, false);
+        }
     }
 }
 
@@ -205,6 +207,7 @@ mod tests {
     use freefall_gate::Reply;
     use freefall_kernel::SessionClock;
     use freefall_kernel::testing::ScriptedRecognizer;
+    use freefall_live::NOT_UNDERSTOOD;
     use futures_util::future::join;
     use serde_json::{Value, json};
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
@@ -241,10 +244,11 @@ mod tests {
     }
 
     impl World {
+        /// The next one.
         fn error(&mut self) -> Value {
-            let (kind, error) = event(self.app.try_recv().unwrap());
-            assert_eq!(kind, "error");
-            error
+            let told = std::iter::from_fn(|| self.app.try_recv().ok()).map(event);
+            let errors = told.filter(|(kind, _)| kind == "error");
+            errors.map(|(_, error)| error).next().unwrap()
         }
     }
 

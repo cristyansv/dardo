@@ -4,7 +4,7 @@ use std::cell::Cell;
 
 use freefall_kernel::SessionClock;
 use freefall_kernel::connection::Message;
-use freefall_protocol::brain::encode_brain;
+use freefall_protocol::brain::{LiveActivity, Speaker, encode_brain};
 use freefall_protocol::media::{MediaKind, encode};
 use freefall_protocol::{ErrorEvent, Label, LabelUpdated, ev};
 use serde::Serialize;
@@ -59,6 +59,16 @@ impl Wire {
             speech_fallback: None,
         };
         self.tell(ev::ERROR, &error);
+    }
+
+    /// The user talks until it is known what they said.
+    pub fn talks(&self, who: Speaker, active: bool) {
+        let activity = LiveActivity {
+            who,
+            active,
+            interrupted: None,
+        };
+        self.tell(ev::LIVE_ACTIVITY, &activity);
     }
 
     pub fn label(&self) -> Label {
