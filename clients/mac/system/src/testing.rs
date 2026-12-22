@@ -25,8 +25,38 @@ struct State {
     settable: Vec<String>,
     /// Set without effect: the app says yes and shows nothing.
     deaf: Vec<String>,
+    /// How many reads it takes to show what was set, and what waits for it.
+    late: usize,
+    coming: Option<(usize, String, Attribute)>,
+    is_field: bool,
     actions: Vec<String>,
     done: Vec<String>,
+}
+
+impl State {
+    fn show(&mut self, name: String, value: Attribute) {
+        match (&*name, value) {
+            ("AXSelectedText", Attribute::Text(text)) if self.is_field => self.write(&text),
+            (_, value) => {
+                self.attributes.insert(name, value);
+            }
+        }
+    }
+
+    /// Over what is selected; at the end when nobody said where.
+    fn write(&mut self, text: &str) {
+        let old = self.attributes.get("AXValue").cloned().and_then(Attribute::text);
+        let mut units: Vec<u16> = old.unwrap_or_default().encode_utf16().collect();
+        let range = self.attributes.get("AXSelectedTextRange").cloned();
+        let (start, length) = range.and_then(Attribute::range).unwrap_or((units.len(), 0));
+        let new: Vec<u16> = text.encode_utf16().collect();
+        let caret = start + new.len();
+        units.splice(start..start + length, new);
+        let value = Attribute::Text(String::from_utf16_lossy(&units));
+        self.attributes.insert("AXValue".into(), value);
+        self.attributes
+            .insert("AXSelectedTextRange".into(), Attribute::Range(caret, 0));
+    }
 }
 
 impl FakeElement {
@@ -100,6 +130,21 @@ impl FakeElement {
         })
     }
 
+    /// Text set as its selection goes into its value, as in a real field.
+    pub fn writing(self: Arc<Self>) -> Arc<Self> {
+        self.change(|state| state.is_field = true).taking(&[
+            "AXSelectedText",
+            "AXSelectedTextRange",
+            "AXValue",
+            "AXFocused",
+        ])
+    }
+
+    /// Shows what was set only when it was read that many times.
+    pub fn late(self: Arc<Self>, reads: usize) -> Arc<Self> {
+        self.change(|state| state.late = reads)
+    }
+
     pub fn doing(self: Arc<Self>, actions: &[&str]) -> Arc<Self> {
         self.change(|state| state.actions.extend(actions.iter().map(|name| name.to_string())))
     }
@@ -130,7 +175,12 @@ impl Element for FakeElement {
 
     fn read(&self, names: &[&str]) -> Vec<Option<Attribute>> {
         self.reads.fetch_add(1, Ordering::Relaxed);
-        let state = self.state();
+        let mut state = self.state();
+        match state.coming.take() {
+            Some((0, name, value)) => state.show(name, value),
+            Some((reads, name, value)) => state.coming = Some((reads - 1, name, value)),
+            None => {}
+        }
         names.iter().map(|name| state.attributes.get(*name).cloned()).collect()
     }
 
@@ -144,8 +194,12 @@ impl Element for FakeElement {
         }
         let mut state = self.state();
         state.done.push(format!("{name} = {value:?}"));
-        if !state.deaf.iter().any(|deaf| deaf == name) {
-            state.attributes.insert(name.into(), value);
+        if state.deaf.iter().any(|deaf| deaf == name) {
+            return true;
+        }
+        match state.late {
+            0 => state.show(name.into(), value),
+            reads => state.coming = Some((reads, name.into(), value)),
         }
         true
     }

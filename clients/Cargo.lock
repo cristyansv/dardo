@@ -720,6 +720,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "freefall-hands"
+version = "0.3.0"
+dependencies = [
+ "block2",
+ "freefall-lines",
+ "freefall-system",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "freefall-http"
 version = "0.3.0"
 dependencies = [

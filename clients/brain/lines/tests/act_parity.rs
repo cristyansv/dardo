@@ -1,6 +1,6 @@
-//! Differential test for phase 2b: element tables, the element store,
-//! input event plans, the screenshot mapping and the draw budget, against
-//! the Python brain's answers in `tests/fixtures/lines_cases.json` (`act`).
+//! Differential test: element tables, the element store, the screenshot
+//! mapping and the draw budget, against the Python brain's answers in
+//! `tests/fixtures/lines_cases.json` (`act`).
 //!
 //! The dev repo's line parity generator writes them from every input the
 //! Python suite gave these functions (`scripts/parity/lines_recorder.py`)
@@ -13,7 +13,6 @@ use std::path::PathBuf;
 
 use freefall_lines::draw::DrawBudget;
 use freefall_lines::elements::{ElementStore, ElementTable, clean_text, element_role, parse_table};
-use freefall_lines::events::{HeldState, OsEvent, PlanError, plan_events, release_all};
 use freefall_lines::keys::{KEY_NAMES, MODIFIER_FLAGS, key_code};
 use freefall_lines::mapping::Mapping;
 use serde_json::{Map, Value, json};
@@ -169,70 +168,6 @@ fn mapping(m: &Value) -> Option<Mapping> {
         height_pt: f(5),
         display_id: m[6].as_i64().unwrap(),
     })
-}
-
-fn event(e: &OsEvent) -> Value {
-    json!([
-        e.kind,
-        e.x,
-        e.y,
-        e.button,
-        e.click_state,
-        e.keycode,
-        e.key,
-        e.flags,
-        e.text,
-        e.dx,
-        e.dy,
-        e.ms
-    ])
-}
-
-#[test]
-fn event_plans_match_python() {
-    let a = act();
-    let cases = a["plans"].as_array().unwrap();
-    let mut diffs = vec![];
-    for c in cases {
-        let i = &c["in"];
-        let mut held = HeldState {
-            keys: i["held"][0]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|k| k.as_str().unwrap().to_string())
-                .collect(),
-            button: i["held"][1].as_str().map(str::to_string),
-        };
-        let m = mapping(&i["m"]);
-        let verb = i["verb"].as_str().unwrap();
-        let r = if verb == "<release_all>" {
-            release_all(&mut held)
-        } else {
-            plan_events(verb, &obj(&i["args"]), m.as_ref(), &mut held)
-        };
-        let mut got = match r {
-            Ok(evs) => json!({
-                "events": evs.iter().map(event).collect::<Vec<_>>(),
-                "desc": evs.iter().map(OsEvent::describe).collect::<Vec<_>>(),
-            }),
-            Err(PlanError::NoMapping) => {
-                json!({"error": "ValueError", "message": "pointer command without a frame mapping"})
-            }
-            Err(PlanError::Invalid) => json!({"error": "invalid"}),
-        };
-        got["held"] = json!([held.keys, held.button, held.flags(), held.describe()]);
-        if got != c["out"] {
-            diffs.push(format!(
-                "{}\n  rust   {}\n  python {}",
-                show(i),
-                show(&got),
-                show(&c["out"])
-            ));
-        }
-    }
-    assert!(cases.len() >= 40, "too few plans: {}", cases.len());
-    report("event plan", cases.len(), &diffs);
 }
 
 #[test]

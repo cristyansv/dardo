@@ -1,0 +1,34 @@
+//! Runs the agent's lines on this Mac: mouse, keys, accessibility, opening
+//! things, the clipboard. The user's own hands come first: they stop it
+//! between two events.
+#![cfg(target_os = "macos")]
+
+mod aim;
+mod brake;
+mod chords;
+mod field;
+mod find;
+mod layout;
+mod order;
+mod places;
+mod plan;
+mod poster;
+mod runner;
+mod takeover;
+mod tap;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
+mod worker;
+mod workspace;
+
+pub use brake::Brake;
+pub use find::unchanged;
+pub use layout::{Following, Layout};
+pub use order::{Action, Button, Done, How, Key, Mode, Order, Refusal, Scope, Target, Use};
+pub use places::Place;
+pub use poster::{Poster, Quartz};
+pub use runner::Runner;
+pub use takeover::Tolerance;
+pub use tap::{Takeover, Tap};
+pub use worker::{Hands, Work};
+pub use workspace::{MacWorkspace, Opened, Opening, Workspace};

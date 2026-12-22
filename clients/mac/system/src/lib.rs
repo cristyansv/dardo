@@ -7,6 +7,7 @@ mod ax;
 mod desk;
 mod element;
 mod mac;
+mod own;
 mod place;
 mod process;
 #[cfg(any(test, feature = "testing"))]
@@ -16,5 +17,10 @@ pub use ax::Node;
 pub use desk::{App, Desk, Window};
 pub use element::{Attribute, Element, Facts, Handle};
 pub use mac::Mac;
+pub use own::{Known, OwnWindows};
 pub use place::{Display, Mapping, Point, Rect};
 pub use process::Process;
+
+/// On every event Freefall posts (`kCGEventSourceUserData`), so that it does
+/// not take them for the user's.
+pub const EVENT_TAG: i64 = 0x05C7_D1FE;

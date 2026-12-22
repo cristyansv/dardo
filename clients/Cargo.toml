@@ -23,6 +23,7 @@ members = [
   "brain/planner",
   "brain/live",
   "brain/server",
+  "mac/hands",
   "mac/system",
 ]
 
@@ -48,6 +49,7 @@ freefall-decide = { path = "brain/decide" }
 freefall-models = { path = "brain/models" }
 freefall-speech = { path = "brain/speech" }
 freefall-server = { path = "brain/server" }
+freefall-hands = { path = "mac/hands" }
 freefall-system = { path = "mac/system" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
@@ -91,6 +93,7 @@ tempfile = "=3.27.0"
 rustix = { version = "=1.1.6", default-features = false, features = ["std", "fs", "process"] }
 # The Mac app: Apple's frameworks, as they are.
 libc = "=0.2.191"
+block2 = "=0.6.2"
 objc2 = "=0.6.5"
 objc2-app-kit = "=0.3.2"
 objc2-application-services = "=0.3.2"

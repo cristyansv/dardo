@@ -171,6 +171,34 @@ impl dyn Element {
         self.element("AXFocusedUIElement")
     }
 
+    /// Of an app: every window it tells of. The list alone can be empty, as
+    /// when its windows are on another Space.
+    pub fn windows(&self) -> Vec<Handle> {
+        let mut read = self
+            .read(&[
+                "AXWindows",
+                "AXMainWindow",
+                "AXFocusedWindow",
+                "AXFocusedUIElement",
+                "AXChildren",
+            ])
+            .into_iter();
+        let mut next = || read.next().flatten();
+        let mut windows = next().and_then(Attribute::elements).unwrap_or_default();
+        let (main, front, focused) = (next(), next(), next().and_then(Attribute::element));
+        let children = next().and_then(Attribute::elements).unwrap_or_default();
+        let around = focused.as_ref().and_then(|focused| focused.element("AXWindow"));
+        let is_window = |element: &Handle| element.text("AXRole").as_deref() == Some("AXWindow");
+        let named = [main, front].into_iter().flatten().filter_map(Attribute::element);
+        let others = focused.into_iter().chain(children).filter(is_window);
+        for window in named.chain(around).chain(others) {
+            if windows.iter().all(|known| !known.is(&*window)) {
+                windows.push(window);
+            }
+        }
+        windows
+    }
+
     /// `None`: the element is gone.
     pub fn facts(&self) -> Option<Facts> {
         const NAMES: [&str; 10] = [
@@ -252,6 +280,28 @@ mod tests {
         assert_eq!(handle.facts(), None);
         assert!(!handle.focus());
         assert!(handle.children().is_empty());
+    }
+
+    #[test]
+    fn an_app_has_each_window_once_wherever_it_tells_of_it() {
+        let window = |title: &str| FakeElement::new("AXWindow").titled(title);
+        let (listed, main, focused, child) = (window("listed"), window("main"), window("focused"), window("child"));
+        let button = FakeElement::new("AXButton").with("AXWindow", Attribute::Element(listed.clone()));
+        let app = FakeElement::new("AXApplication")
+            .with("AXWindows", Attribute::Elements(vec![listed.clone()]))
+            .with("AXMainWindow", Attribute::Element(main))
+            .with("AXFocusedWindow", Attribute::Element(focused))
+            .with("AXFocusedUIElement", Attribute::Element(button))
+            .around(&[child, listed, FakeElement::new("AXMenuBar")]);
+        let app: Handle = app;
+        let titles: Vec<_> = app
+            .windows()
+            .iter()
+            .filter_map(|window| window.text("AXTitle"))
+            .collect();
+        assert_eq!(titles, ["listed", "main", "focused", "child"]);
+        let bare: Handle = FakeElement::new("AXApplication");
+        assert!(bare.windows().is_empty());
     }
 
     #[test]

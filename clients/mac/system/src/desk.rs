@@ -48,7 +48,7 @@ pub struct App {
     pub in_dock: bool,
 }
 
-impl dyn Desk {
+impl dyn Desk + '_ {
     pub fn display_at(&self, point: Point) -> Option<Display> {
         self.displays().into_iter().find(|display| display.area.contains(point))
     }

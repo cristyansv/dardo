@@ -10,7 +10,6 @@
 pub mod commands;
 pub mod draw;
 pub mod elements;
-pub mod events;
 pub mod keys;
 pub mod links;
 pub mod mapping;

@@ -1,0 +1,132 @@
+//! Hands that touch nothing and remember what they were told.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use crate::order::Refusal;
+use crate::places::Place;
+use crate::plan::{Event, Input, To};
+use crate::poster::Poster;
+use crate::workspace::{Opened, Opening, Workspace};
+
+/// What went out. All its clones are the same one.
+#[derive(Clone, Default)]
+pub struct FakePoster(Arc<Mutex<Out>>);
+
+#[derive(Default)]
+struct Out {
+    events: Vec<(Input, To)>,
+    /// What happens on the desk once so many went out.
+    then: Option<(usize, Box<dyn FnMut() + Send>)>,
+    room: Option<usize>,
+}
+
+impl FakePoster {
+    fn out(&self) -> MutexGuard<'_, Out> {
+        self.0.lock().unwrap()
+    }
+
+    /// Since the last time somebody asked, without the rests.
+    pub fn sent(&self) -> Vec<(Input, To)> {
+        std::mem::take(&mut self.out().events)
+    }
+
+    pub fn after(&self, events: usize, then: impl FnMut() + Send + 'static) {
+        self.out().then = Some((events, Box::new(then)));
+    }
+
+    /// The Mac takes only so many more.
+    pub fn take_only(&self, events: usize) {
+        self.out().room = Some(events);
+    }
+}
+
+impl Poster for FakePoster {
+    fn post(&mut self, event: &Event, to: To) -> Result<(), Refusal> {
+        let mut out = self.out();
+        if matches!(event.input, Input::Rest(_)) {
+            return Ok(());
+        }
+        match &mut out.room {
+            Some(0) => return Err(Refusal::new("no room")),
+            Some(room) => *room -= 1,
+            None => {}
+        }
+        out.events.push((event.input.clone(), to));
+        if let Some((left, then)) = &mut out.then {
+            *left -= 1;
+            if *left == 0 {
+                then();
+                out.then = None;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Knows the places it was told. All its clones are the same one.
+#[derive(Clone, Default)]
+pub struct FakeWorkspace(Arc<Mutex<Inside>>);
+
+#[derive(Default)]
+struct Inside {
+    places: HashMap<String, Place>,
+    browsers: Vec<PathBuf>,
+    opener: Option<Opened>,
+    opened: Vec<(Opening, bool)>,
+    copied: Vec<Vec<u8>>,
+}
+
+impl FakeWorkspace {
+    fn inside(&self) -> MutexGuard<'_, Inside> {
+        self.0.lock().unwrap()
+    }
+
+    pub fn knows(&self, name: &str, place: Place) {
+        self.inside().places.insert(name.into(), place);
+    }
+
+    pub fn browses_with(&self, app: impl Into<PathBuf>) {
+        self.inside().browsers.push(app.into());
+    }
+
+    /// The process that whatever opens next opens in. Without one it fails.
+    pub fn opens_in(&self, pid: i32, name: &str) {
+        self.inside().opener = Some(Opened { pid, name: name.into() });
+    }
+
+    /// Since the last time somebody asked, and whether it came to the front.
+    pub fn opened(&self) -> Vec<(Opening, bool)> {
+        std::mem::take(&mut self.inside().opened)
+    }
+
+    pub fn copied(&self) -> Vec<Vec<u8>> {
+        std::mem::take(&mut self.inside().copied)
+    }
+}
+
+impl Workspace for FakeWorkspace {
+    fn find(&self, name: &str) -> Option<Place> {
+        self.inside().places.get(&name.to_lowercase()).cloned()
+    }
+
+    fn bundle_id(&self, _: &Path) -> Option<String> {
+        None
+    }
+
+    fn is_browser(&self, app: &Path) -> bool {
+        self.inside().browsers.iter().any(|browser| browser == app)
+    }
+
+    fn open(&self, what: &Opening, front: bool) -> Result<Opened, Refusal> {
+        let mut inside = self.inside();
+        inside.opened.push((what.clone(), front));
+        inside.opener.clone().ok_or_else(|| Refusal::new("open_failed"))
+    }
+
+    fn copy(&self, png: &[u8]) -> bool {
+        self.inside().copied.push(png.to_vec());
+        true
+    }
+}
