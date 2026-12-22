@@ -1,0 +1,35 @@
+[package]
+name = "freefall-server"
+description = "The brain's sessions: one app each, over a local WebSocket, with one thing acting at a time"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+freefall-gate.workspace = true
+freefall-instant.workspace = true
+freefall-kernel.workspace = true
+freefall-lines.workspace = true
+freefall-live.workspace = true
+freefall-picture.workspace = true
+freefall-planner.workspace = true
+freefall-protocol.workspace = true
+freefall-text.workspace = true
+freefall-speech.workspace = true
+base64.workspace = true
+futures-util.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-util", "net"] }
+tokio-tungstenite.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
+[dev-dependencies]
+freefall-kernel = { workspace = true, features = ["testing"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "test-util"] }
