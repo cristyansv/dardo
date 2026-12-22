@@ -133,7 +133,7 @@ mod tests {
             ),
             (
                 "type \"Dear Ann,\nIt is done.",
-                vec![act("type \"Dear Ann,\\nIt is done.")],
+                vec![act("type \"Dear Ann,\\nIt is done.\\n")],
             ),
         ] {
             assert_eq!(all(reply), read, "{reply}");

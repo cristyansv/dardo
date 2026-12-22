@@ -49,7 +49,7 @@ impl Cutter {
             self.open = Some(format!("{line}{}", if has_begun { BREAK } else { "" }));
             return None;
         };
-        if quotes(line) % 2 == 0 || !ends_in_quote(line) {
+        if quotes(line).is_multiple_of(2) || !ends_in_quote(line) {
             self.open = Some(text + line + BREAK);
             return None;
         }
