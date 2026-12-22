@@ -1,7 +1,9 @@
 //! A desk, a camera and accessibility that a test plays, at moments it
 //! chooses.
 
+use std::cell::Cell;
 use std::process;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -45,6 +47,8 @@ struct Stage {
     is_gone: Arc<AtomicBool>,
     /// The hands are at work until then, and every picture counts.
     acted: Arc<Mutex<Instant>>,
+    /// How often the pixels of a picture were read.
+    reads: Rc<Cell<usize>>,
     start: Instant,
 }
 
@@ -72,6 +76,7 @@ impl Stage {
             seen,
             is_gone,
             acted,
+            reads: Rc::default(),
             start,
         }
     }
@@ -129,7 +134,8 @@ impl Stage {
     }
 
     /// The stream brings what is on the screen now.
-    fn picture(&mut self, seconds: f64, pixels: Drawing, is_new: bool) {
+    fn picture(&mut self, seconds: f64, mut pixels: Drawing, is_new: bool) {
+        pixels.reads = self.reads.clone();
         let at = self.at(seconds);
         self.take(seconds, Event::Picture { pixels, at, is_new }).unwrap();
     }
@@ -276,9 +282,10 @@ fn what_never_rests_leaves_four_times_a_second() {
     let times: Vec<_> = stage.shots().iter().map(|shot| shot.captured).collect();
     let pauses = times.windows(2).map(|two| (two[1] - two[0]).as_secs_f64());
     assert!((7..=8).contains(&times.len()) && pauses.into_iter().all(|pause| pause >= 0.25));
+    let looks = stage.watcher.looker.scopes.len();
     assert_eq!(
-        stage.watcher.looker.scopes.len(),
-        times.len(),
+        (looks, stage.reads.get()),
+        (times.len(), times.len()),
         "the others cost nothing"
     );
 }
