@@ -5,8 +5,8 @@ use freefall_protocol::brain::AxElement;
 use freefall_system::{Desk, Facts, Handle, Mapping, Point};
 
 use super::context::{NAME, cut, dialog_around, is_panel, own_name};
-use super::icons;
 use super::walk::{Around, describe};
+use super::{bundle_of, icons};
 use crate::secrets::Scope;
 
 /// How far up from what is there the one that takes the click is: an icon in a
@@ -15,16 +15,13 @@ const TAKES: usize = 4;
 /// And the group that names it.
 const NAMES: usize = 12;
 
-/// The control or the field that takes the click, without what is written in
-/// it. `None`: there is none, or nothing says what it is.
+/// The control or the field that takes the click, and its app, without what is
+/// written in it. `None`: there is none, or nothing says what it is.
 pub fn under(desk: &dyn Desk, scope: Scope, place: Point, picture: Mapping) -> Option<AxElement> {
     let app = app_there(desk, scope, place)?;
     let takes = |facts: &Facts| facts.takes_text() || facts.is_control() || facts.is_secret();
     let mut outwards = desk.elements(app).under(place)?.outwards().take(TAKES);
     let (element, facts) = outwards.find(|(_, facts)| takes(facts))?;
-    if facts.is_secret() {
-        return None;
-    }
     if facts.role == icons::ROLE {
         return icons::describe(&facts, || icons::name_of(&desk.apps(), app), picture);
     }
@@ -33,8 +30,11 @@ pub fn under(desk: &dyn Desk, scope: Scope, place: Point, picture: Mapping) -> O
         dialog: dialog_around(&element, is_panel(desk, app)),
         layer: None,
     };
-    let found = describe(&element, &facts, &around, picture)?;
-    Some(AxElement { value: None, ..found })
+    let found = describe(&facts, || None, &around, picture)?;
+    Some(AxElement {
+        app: bundle_of(desk, app),
+        ..found
+    })
 }
 
 /// The app that takes a click there. Where no window is, the one in front is
@@ -162,6 +162,7 @@ mod tests {
         desk.describe(CHAT, app.with("AXExtrasMenuBar", Attribute::Element(bar)));
         let found = click_on(&desk, Scope::Screen { front: Some(EDITOR) }).unwrap();
         assert_eq!((found.title.as_deref(), found.value), (Some("Chat"), None));
+        assert_eq!(found.app, None, "Return does nothing in an icon");
     }
 
     #[test]
@@ -200,9 +201,13 @@ mod tests {
                 .titled("Note")
                 .with("AXValue", Attribute::Text("Dear Ana".into()))
         };
-        let found = click(field("AXTextArea")).unwrap();
-        assert_eq!((found.title.as_deref(), found.value), (Some("Note"), None));
-        assert_eq!(click(field("AXSecureTextField")), None);
+        for role in ["AXTextArea", "AXSecureTextField"] {
+            let found = click(field(role)).unwrap();
+            assert_eq!((&*found.role, found.title.as_deref()), (role, Some("Note")));
+            assert_eq!(found.value, None);
+            let found = click(field(role).titled("")).unwrap();
+            assert_eq!((&*found.role, found.title), (role, None), "it takes text all the same");
+        }
         assert_eq!(
             click(field("AXStaticText")),
             None,

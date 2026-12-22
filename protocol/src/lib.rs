@@ -284,12 +284,15 @@ pub struct ErrorEvent {
     pub speech_fallback: Option<bool>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 pub struct AxQuery {
     pub query_id: String,
     /// Only what takes a click there, for a client that can `ax.at`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<AxPlace>,
+    /// Only what has the keys, for a client that can `ax.focus`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<bool>,
 }
 
 /// In pixels of a frame.

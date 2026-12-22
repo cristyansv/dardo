@@ -11,11 +11,12 @@ use freefall_kernel::{Decider, Frame, Platform};
 use freefall_lines::{Command, Element, Hold};
 use futures_util::future::LocalBoxFuture;
 
-use crate::fields::only_writes;
+use crate::harmless::is_harmless;
 use crate::keyboard::Keyboard;
 use crate::keys::{Held, MODIFIER_KEYS, reported_name};
 use crate::rules::Rules;
 use crate::verdict::{Action, Verdict};
+use crate::words::names_a_password;
 use crate::{fast_path, floor, question, risk};
 
 /// Where a line lands, as far as the planner can tell before it runs.
@@ -27,8 +28,6 @@ pub struct Landing {
     pub targets: Vec<Arc<Element>>,
     /// What the lines planned before it hold down.
     pub held: BTreeSet<Hold>,
-    /// The bundle id of the app keys go to, when it is surely still in front.
-    pub app: Option<String>,
 }
 
 /// The question a line needs answered before it runs.
@@ -116,12 +115,15 @@ impl Gate {
     ) -> Verdict {
         let held = self.down(&landing.held);
         let elements = floor::elements(cmd, &landing.targets);
+        let plain = self.is_plain(cmd, &held);
+        // Nobody knows the field, and the words say that it may be one.
+        let hides = elements.is_empty() && cmd.typed().is_some() && names_a_password(context);
         let case = risk::Case {
             cmd,
             elements,
             // A held key turns typing and presses into shortcuts.
-            only_writes: held.is_empty() && only_writes(cmd, elements),
-            app: self.returns_to(cmd, landing),
+            harmless: held.is_empty() && !hides && is_harmless(cmd, elements, plain),
+            plain,
             frame,
             context,
         };
@@ -153,9 +155,9 @@ impl Gate {
         }
         let risk = risk::judge(&case, self.decider.as_deref(), self.settings.timeout).await;
         let threshold = self.settings.threshold;
-        let asks = match case.only_writes {
+        let asks = match case.harmless {
             true => None,
-            false => floor::asks(cmd, &landing.targets, case.app),
+            false => floor::asks(cmd, &landing.targets, case.plain),
         };
         let target = asks.as_ref().map(|asks| asks.on.clone());
         let verdict = match (risk.score, asks) {
@@ -180,7 +182,8 @@ impl Gate {
     pub async fn finalize(&self, cmd: &Command, verdict: Verdict) -> Verdict {
         let mut verdict = self.in_order(cmd, verdict);
         self.user.decided(cmd, &verdict);
-        if verdict.action == Action::Confirm && self.settings.live {
+        let asks = verdict.action == Action::Confirm && self.settings.live;
+        if asks {
             let (action, answer) = match self.user.ask(self.question(cmd, &verdict)).await {
                 true => (Action::Allow, " (confirmed by user)"),
                 false => (Action::Deny, " (not confirmed)"),
@@ -190,7 +193,8 @@ impl Gate {
         }
         if verdict.action != Action::Deny {
             self.keyboard.press(cmd);
-            self.keyboard.follow_typed(cmd, &self.down(&BTreeSet::new()));
+            let (held, on) = (self.down(&BTreeSet::new()), verdict.target.as_deref());
+            self.keyboard.follow_typed(cmd, on, &held, asks);
         }
         verdict
     }
@@ -218,9 +222,11 @@ impl Gate {
         let held = self.down(&BTreeSet::new());
         let withdrawn = (assessed.fast && !held.is_empty())
             .then(|| Verdict::confirm("a key or mouse button is held (fast path withdrawn)"));
+        let answers = self.keyboard.check_draft(cmd, assessed.target.as_deref());
         let verdict = assessed
             .or_stricter(self.rules.rule_check(cmd, &held))
             .or_stricter(self.keyboard.check_typed(cmd, &held, &self.rules))
+            .or_stricter(answers)
             .or_stricter(withdrawn);
         if self.settings.confirmations {
             verdict
@@ -244,13 +250,10 @@ impl Gate {
         of_lines.chain(reported.iter().map(String::as_str)).collect()
     }
 
-    /// The app whose text area or search says whether a Return asks: on the
-    /// Mac, for Return alone or with Shift.
-    fn returns_to<'a>(&self, cmd: &Command, landing: &'a Landing) -> Option<&'a str> {
-        let keys = self.down(&landing.held).with_line(cmd);
-        let plain = keys.iter().all(|key| key == "return" || key == "shift");
-        let app = landing.app.as_deref()?;
-        (plain && self.settings.platform == Platform::Macos).then_some(app)
+    /// Return alone or with Shift, on a Mac: see `return_may_send`.
+    fn is_plain(&self, cmd: &Command, held: &Held) -> bool {
+        let keys = held.with_line(cmd);
+        self.settings.platform == Platform::Macos && keys.iter().all(|key| key == "return" || key == "shift")
     }
 
     fn question(&self, cmd: &Command, verdict: &Verdict) -> Ask {

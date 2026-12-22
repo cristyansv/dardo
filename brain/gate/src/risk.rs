@@ -13,7 +13,7 @@ use freefall_text::text::{prefix, strip};
 use tokio::time::{Instant, timeout};
 
 use crate::fields::{is_text_input, takes_requests};
-use crate::keys::is_focus_key;
+use crate::keys::{is_delete_key, is_focus_key};
 use crate::words::risk_level;
 
 const LEVELS: u32 = 5;
@@ -32,10 +32,10 @@ pub(crate) struct Risk {
 pub(crate) struct Case<'a> {
     pub cmd: &'a Command,
     pub elements: &'a [Arc<Element>],
-    /// Neither its text nor the name of a field can do harm (`only_writes`).
-    pub only_writes: bool,
-    /// The app that a plain Return goes to, if known.
-    pub app: Option<&'a str>,
+    /// Neither its text nor the name of its target can do harm.
+    pub harmless: bool,
+    /// See `return_may_send`.
+    pub plain: bool,
     pub frame: Option<&'a Rc<Frame>>,
     pub context: &'a str,
 }
@@ -47,7 +47,7 @@ pub(crate) async fn judge(case: &Case<'_>, decider: Option<&dyn Decider>, limit:
     let question = decider::risk(LEVELS);
     let (action, text) = case.words();
     // The word check cannot see the screen.
-    let judged = if case.only_writes || case.only_shows() {
+    let judged = if case.harmless || case.only_shows() {
         ""
     } else if case.is_told() {
         &action
@@ -98,15 +98,15 @@ impl Case<'_> {
 
     /// The line says what it does: to this element, with this app or link, by
     /// this shortcut. The task "send Bob the report" does not make every step
-    /// of it ask then. A pixel click says nothing about its target, and Return
-    /// may send whatever has the keys: there the task's words count too. Not in
-    /// a text field, where a Return that may send asks at any score (`floor`),
-    /// unless it takes requests.
+    /// of it ask then. A pixel click says nothing about its target, Return may
+    /// send whatever has the keys, and Delete deletes it: there the task's words
+    /// count too. Not in a text field, where a Return that may send asks at any
+    /// score (`floor`) and Delete takes a letter, unless it takes requests.
     fn is_told(&self) -> bool {
         let is_known = !self.elements.is_empty();
         match self.cmd.verb {
-            _ if is_focus_key(self.cmd) => {
-                is_known && !takes_requests(self.app) && self.elements.iter().all(|el| is_text_input(el))
+            _ if is_focus_key(self.cmd) || self.cmd.presses_return() || is_delete_key(self.cmd) => {
+                is_known && self.elements.iter().all(|el| is_text_input(el) && !takes_requests(el))
             }
             Verb::Open(_) | Verb::Press(_) | Verb::Hold(Hold::Key(_)) => true,
             _ => is_known,
@@ -211,8 +211,8 @@ mod tests {
         let case = Case {
             cmd,
             elements: crate::floor::elements(cmd, targets),
-            only_writes: false,
-            app: None,
+            harmless: false,
+            plain: true,
             frame: None,
             context,
         };

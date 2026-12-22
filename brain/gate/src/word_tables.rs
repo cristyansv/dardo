@@ -72,6 +72,57 @@ pub(crate) const RISKY_ANYWHERE: &[&str] = &[
     "주문하|주문 확정|지우기|제거|탈퇴|보냈|보낼|삭제하|구입|송신",
 ];
 
+/// A button with one of these words opens the place to write an answer in, and
+/// in some apps it sends what is written there. Never one that also pays, such
+/// as "transférer". Whole words.
+pub(crate) const ANSWERS: &[&str] = &[
+    // English
+    "repl(?:y|ies)|forward|comment",
+    // Spanish, French, German, Portuguese
+    "responder|reenviar|comentar|répondre|réexpédier|commenter|antworten|weiterleiten|kommentieren|encaminhar",
+    // Russian
+    "ответить|переслать|комментировать",
+];
+
+/// The same, anywhere in the text.
+pub(crate) const ANSWERS_ANYWHERE: &[&str] = &[
+    // Arabic, Hindi
+    "الرد على|إعادة توجيه|إعادة التوجيه|जवाब दें|उत्तर दें|फ़ॉरवर्ड",
+    // Chinese (simplified, traditional), Japanese, Korean
+    "回复|回覆|转发|轉寄|评论|評論|返信|転送|コメント|답장|전달|댓글",
+];
+
+/// What a button that sends says. Not every word of `RISKY`: what is typed
+/// waits for a yes to one of these, and a yes to "Delete" is none. A word that
+/// is missing here costs one question.
+pub(crate) const SENDS: &[&str] = &[
+    // English
+    "send|submit|post|publish|share|tweet",
+    // Spanish, French, German, Portuguese
+    "enviar|envía|mandar|publicar|envoyer|publier|soumettre|senden|absenden|abschicken|veröffentlichen|envie",
+    // Russian
+    "отправить|опубликовать",
+];
+
+/// The same, anywhere in the text.
+pub(crate) const SENDS_ANYWHERE: &[&str] = &[
+    // Arabic, Hindi
+    "إرسال|ارسال|نشر|भेज",
+    // Chinese (simplified, traditional), Japanese, Korean
+    "发送|發送|发布|提交|送信|投稿|보내|전송|게시",
+];
+
+/// Pages of the settings whose names have a word that asks. The whole name.
+pub(crate) const PAGES: &[&str] = &[
+    // English
+    "login items|login items (?:&|and) extensions|passwords|touch id (?:&|and) password|transfer or reset",
+    // Spanish, French
+    "contraseñas|touch id y contraseña|transferir o restablecer",
+    "mots de passe|touch id et mot de passe|transférer ou réinitialiser",
+    // German, Portuguese
+    "passwörter|touch id (?:&|und) passwort|senhas|touch id e senha|transferir ou redefinir",
+];
+
 /// Worth a middle score, never a question on its own. Whole words.
 pub(crate) const MILD: &[&str] = &[
     // English
@@ -127,13 +178,16 @@ pub(crate) const IMPERATIVE_ANYWHERE: &[&str] = &[
     "열어|검색|찾아|클릭|입력|보여|닫아|주세요",
 ];
 
+/// Parts of the words for a password, anywhere.
+pub(crate) const PASSWORDS: &str = "pass|pwd|kennw|wachtw|hasł|hasl|contrase|senha|mot de passe|mdp|parola";
+
 /// Parts of the names of fields that take credentials, payment, identity or
 /// recovery details. They match anywhere, so a compound like Kartennummer or
 /// Bestätigungscode matches its stem. Broad on purpose: a false match only costs
 /// one question to the decider.
 pub(crate) const SENSITIVE_ANYWHERE: &[&str] = &[
-    // password, user name, sign-in, email, account
-    "pass|pwd|kennw|wachtw|hasł|hasl|contrase|senha|mot de passe|mdp|parola",
+    PASSWORDS,
+    // user name, sign-in, email, account
     "user|benutzer|utilisateur|usuari|utilizador|utente|gebruiker|użytkown|uzytkown|nutzer",
     "login|log in|logon|sign in|signin|anmeld|einlogg|identifiant|connexion|inloggen|accedi",
     "mail|courriel|correo|account|konto|compte|cuenta|conta|conto|rekening",

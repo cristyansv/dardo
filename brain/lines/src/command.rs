@@ -4,7 +4,7 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::drawing::{Drawing, Erase};
 use crate::element::{Element, Target};
-use crate::keys::{self, Key};
+use crate::keys::{self, Key, has_line_break};
 use crate::place::{Area, Place, Point};
 use crate::quotes::quote;
 
@@ -135,6 +135,12 @@ impl Command {
             Verb::Hold(Hold::Key(key)) => std::slice::from_ref(key),
             _ => &[],
         }
+    }
+
+    /// Return goes down, whatever goes down with it: a line break in what is
+    /// typed is one.
+    pub fn presses_return(&self) -> bool {
+        self.keys().contains(&"return") || self.typed().is_some_and(has_line_break)
     }
 
     /// The element of the list that the line names.

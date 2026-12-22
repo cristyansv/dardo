@@ -7,11 +7,11 @@
 //! click did to it, and any Return ends it. Not seen: keys that erase or move
 //! the cursor, except a Delete alone, text pasted or taken from the history.
 
-use freefall_lines::keys::unside;
+use freefall_lines::keys::{LINE_BREAKS, has_line_break, unside};
 use freefall_lines::{Command, Verb};
 use freefall_text::text::{len, suffix};
 
-use crate::keys::{Held, LINE_BREAKS, has_line_break, typed_key};
+use crate::keys::{Held, typed_key};
 use crate::rules::Rules;
 use crate::verdict::Verdict;
 

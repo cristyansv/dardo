@@ -19,7 +19,7 @@ use grammar::{Next, ends_word};
 use parentheses::pairs;
 
 use super::escapes::{decoded, unescaped};
-use crate::keys::LINE_BREAKS;
+use freefall_lines::keys::LINE_BREAKS;
 
 /// The text with every `$'...'` that bash decodes replaced by what it stands
 /// for, and every `$"..."` by `"..."`. `nul_ends`: a NUL ends its string.

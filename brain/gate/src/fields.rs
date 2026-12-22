@@ -2,11 +2,11 @@
 
 use std::sync::{Arc, LazyLock};
 
+use freefall_lines::keys::{LINE_BREAKS, has_line_break};
 use freefall_lines::{Command, Deed, Element, Verb};
 use freefall_text::text::{is_format_char, lower};
 use regex::Regex;
 
-use crate::keys::has_line_break;
 use crate::linear::{AFTER, BEFORE, IGNORE_CASE, compile};
 use crate::words::sensitive;
 
@@ -80,6 +80,15 @@ const CODE_EDITOR_APPS: &[&str] = &[
     "com.sublimetext.4",
 ];
 
+/// Apps of macOS that send nothing: Return in a field of theirs names a file or
+/// the Mac, adds a reminder or an event.
+const QUIET_APPS: &[&str] = &[
+    "com.apple.finder",
+    "com.apple.ical",
+    "com.apple.reminders",
+    "com.apple.systempreferences",
+];
+
 /// Siri has the system's search since macOS 27: the field that finds an app
 /// also takes a request ("send Ana a message"), and Return is all it needs.
 const SIRI_APP: &str = "com.apple.campo";
@@ -111,14 +120,33 @@ pub fn takes_text(element: &Element) -> bool {
     is_text_input(element) || is_password(element)
 }
 
-/// The line puts the caret into these fields, or writes one plain line, there
-/// or where nobody knows. That sends, pays and deletes nothing, whatever a
+/// It keeps the keys when Return goes down there: it starts a line, or sends
+/// what is written. Any other field may have done its job and let go of them.
+pub fn keeps_return(element: &Element) -> bool {
+    MULTILINE_ROLES.contains(&element.role.as_str())
+}
+
+/// The line puts the caret into these fields. Or it writes one plain line,
+/// there or where nobody knows, or presses Return where that sends nothing, as
+/// in a note or a search: that pays and deletes nothing either, whatever a
 /// field is called ("Write a reply"), and only one that asks for something
-/// personal has to be judged.
-pub(crate) fn only_writes(cmd: &Command, elements: &[Arc<Element>]) -> bool {
+/// personal has to be judged. `plain`: see `return_may_send`.
+pub(crate) fn only_writes(cmd: &Command, elements: &[Arc<Element>], plain: bool) -> bool {
+    let is_known = !elements.is_empty();
+    let sends = || {
+        !is_known
+            || elements
+                .iter()
+                .any(|el| takes_requests(el) || return_may_send(el, plain))
+    };
     let writes = match &cmd.verb {
-        Verb::Click { .. } | Verb::Double(_) | Verb::Use(_, Deed::Press | Deed::Focus) => !elements.is_empty(),
-        Verb::Type(text) | Verb::Use(_, Deed::Type(text)) => is_plain_line(text),
+        Verb::Click { .. } | Verb::Double(_) | Verb::Use(_, Deed::Press | Deed::Focus) => {
+            return is_known && elements.iter().all(|el| takes_text(el));
+        }
+        Verb::Press(keys) => keys[..] == ["return"] && !sends(),
+        Verb::Type(text) | Verb::Use(_, Deed::Type(text)) => {
+            is_plain_line(text) || (text.split(LINE_BREAKS).all(is_plain_line) && !sends())
+        }
         _ => false,
     };
     let personal = |element: &Element| element.names().into_iter().any(sensitive);
@@ -132,21 +160,24 @@ pub(crate) fn is_plain_line(text: &str) -> bool {
 }
 
 /// A text input whose Return can send or submit: every one but a single-line
-/// search or address field and, in an editor app, the document itself. `app`
-/// is the bundle id of the app the line goes to, when that is known and Return
-/// goes down alone or with Shift.
-pub(crate) fn return_may_send(element: &Element, app: Option<&str>) -> bool {
+/// search or address field, in an editor app the document itself, and all of an
+/// app that sends nothing. `plain`: Return goes down alone or with Shift, on a
+/// Mac. Only there its app counts.
+pub(crate) fn return_may_send(element: &Element, plain: bool) -> bool {
     let role = element.role.as_str();
+    let app = element.app().filter(|_| plain).map(lower);
+    let app = app.as_deref();
     if SINGLE_LINE_ROLES.contains(&role) {
-        return role != "AXSearchField" && !is_address_bar(element);
+        let is_quiet = || !is_password(element) && app.is_some_and(|app| is_quiet(element, app));
+        return role != "AXSearchField" && !is_address_bar(element) && !is_quiet();
     }
-    MULTILINE_ROLES.contains(&role) && !app.is_some_and(|app| is_document(element, &lower(app)))
+    let starts_a_line = |app: &str| is_document(element, app) || is_quiet(element, app);
+    MULTILINE_ROLES.contains(&role) && !app.is_some_and(starts_a_line)
 }
 
-/// What a Return does there depends on what was typed. `app`: see
-/// `return_may_send`.
-pub(crate) fn takes_requests(app: Option<&str>) -> bool {
-    app.is_some_and(|app| lower(app) == SIRI_APP)
+/// What a Return does there depends on what was typed.
+pub(crate) fn takes_requests(element: &Element) -> bool {
+    element.app().is_some_and(|app| lower(app) == SIRI_APP)
 }
 
 /// Return there searches or loads, it does not send.
@@ -157,24 +188,37 @@ fn is_address_bar(element: &Element) -> bool {
 }
 
 /// A text area where Return starts a new line, in an app known for them. Never
-/// one that reads, itself or around it, like a chat, a prompt or a terminal.
+/// one that reads like a chat.
 fn is_document(element: &Element, app: &str) -> bool {
-    let code_editor = CODE_EDITOR_APPS.contains(&app);
-    if !code_editor && !DOCUMENT_APPS.contains(&app) {
-        return false;
-    }
-    let names = element.names();
+    let is_editor = || element.names().into_iter().any(|name| EDITOR_AREA.is_match(name));
+    let is_known = DOCUMENT_APPS.contains(&app) || (CODE_EDITOR_APPS.contains(&app) && is_editor());
+    is_known && !reads_like_a_chat(element)
+}
+
+fn is_quiet(element: &Element, app: &str) -> bool {
+    QUIET_APPS.contains(&app) && !reads_like_a_chat(element)
+}
+
+/// Itself or what is around it: a chat, a prompt or a terminal.
+fn reads_like_a_chat(element: &Element) -> bool {
     let around = [&element.ancestor, &element.dialog, &element.layer].map(String::as_str);
     // "terminal_output" is a terminal.
     let sends = |text: &str| CHAT_OR_TERMINAL.is_match(&text.replace('_', " "));
-    let is_editor = || !code_editor || names.iter().any(|name| EDITOR_AREA.is_match(name));
-    !names.iter().copied().chain(around).any(sends) && is_editor()
+    element.names().into_iter().chain(around).any(sends)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing::{element, line};
+
+    /// It belongs to that app.
+    fn of(app: &str, element: Element) -> Element {
+        Element {
+            app: app.into(),
+            ..element
+        }
+    }
 
     #[test]
     fn only_plain_words_into_plain_fields_do_nothing_else() {
@@ -195,11 +239,54 @@ mod tests {
             ("type \"away\\tfrom it\"", vec![], false),
             ("click 5 5", vec![], false),
             ("click 5 5", vec![&button], false),
-            ("click 5 5", vec![&password], false),
+            // It asks once something is typed.
+            ("click 5 5", vec![&password], true),
+            ("type \"hunter2\"", vec![&password], false),
             ("click 5 5", vec![&field, &button], false),
         ] {
             let elements: Vec<Arc<Element>> = elements.into_iter().cloned().collect();
-            assert_eq!(only_writes(&line(text), &elements), only, "{text} on {elements:?}");
+            assert_eq!(
+                only_writes(&line(text), &elements, true),
+                only,
+                "{text} on {elements:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn return_only_writes_where_it_sends_nothing() {
+        let note = |app| of(app, element("AXTextArea", "Note"));
+        let title = |app| of(app, element("AXTextField", "Title"));
+        let search = |app| of(app, element("AXSearchField", "Search what to buy"));
+        let (notes, siri) = ("com.apple.Notes", "com.apple.campo");
+        for (text, el, only) in [
+            ("type \"two\\nlines\"", note(notes), true),
+            ("type \"two\\nlines\"", note(""), false),
+            ("type \"two\\n\\tlines\"", note(notes), false),
+            ("type \"two\\nlines\"", title(notes), false),
+            ("type \"two\\nlines\"", title("com.apple.reminders"), true),
+            ("type \"weather\\n\"", search(""), true),
+            ("type \"weather\\n\"", search(siri), false),
+            ("press return", note(notes), true),
+            ("press return", note(""), false),
+            ("press return", search(""), true),
+            ("press return", search(siri), false),
+            ("press shift+return", note(notes), false),
+        ] {
+            let elements = [Arc::new(el)];
+            assert_eq!(
+                only_writes(&line(text), &elements, true),
+                only,
+                "{text} on {elements:?}"
+            );
+            // With Command, or on another system, the app says nothing.
+            let is_search = elements[0].role == "AXSearchField";
+            let only = only && (is_search && elements[0].app.is_empty());
+            assert_eq!(
+                only_writes(&line(text), &elements, false),
+                only,
+                "{text} on {elements:?}"
+            );
         }
     }
 
@@ -227,7 +314,25 @@ mod tests {
             (element("document", ""), true),
             (element("AXButton", "Send"), false),
         ] {
-            assert_eq!(return_may_send(&el, None), sends, "{el:?}");
+            assert_eq!(return_may_send(&el, true), sends, "{el:?}");
+        }
+    }
+
+    #[test]
+    fn return_sends_nothing_in_an_app_that_only_keeps_things() {
+        let field = |name: &str| element("AXTextField", name);
+        for (app, el, sends) in [
+            ("com.apple.finder", field("Invoice.pdf"), false),
+            ("com.apple.systempreferences", field("Name"), false),
+            ("com.apple.iCal", field("Title"), false),
+            ("com.apple.reminders", element("AXTextArea", "Notes"), false),
+            ("com.apple.reminders", field("Message to the list"), true),
+            ("com.apple.systempreferences", element("AXSecureTextField", ""), true),
+            ("com.apple.mail", field("Subject"), true),
+        ] {
+            let el = of(app, el);
+            assert_eq!(return_may_send(&el, true), sends, "{el:?}");
+            assert!(return_may_send(&el, false), "{el:?}");
         }
     }
 
@@ -264,7 +369,8 @@ mod tests {
             ("com.apple.Notes.beta", area("Note"), true),
             ("com.tinyspeck.slackmacgap", area("Note"), true),
         ] {
-            assert_eq!(return_may_send(&el, Some(app)), sends, "{app} {el:?}");
+            let el = of(app, el);
+            assert_eq!(return_may_send(&el, true), sends, "{el:?}");
         }
     }
 }

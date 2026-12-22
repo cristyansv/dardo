@@ -10,11 +10,11 @@
 
 use std::sync::LazyLock;
 
+use freefall_lines::keys::{LINE_BREAKS, has_line_break};
 use freefall_text::pattern::Flags;
 use freefall_text::text::is_space;
 use regex::Regex;
 
-use crate::keys::{LINE_BREAKS, has_line_break};
 use crate::linear::{AFTER, EXACT, IGNORE_CASE, compile};
 
 const VERBOSE: Flags = Flags {

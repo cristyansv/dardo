@@ -9,18 +9,16 @@ use freefall_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, Order, Orde
 use freefall_planner::Ended;
 use freefall_protocol::brain::{InkDraw, InkShape, LiveActivity, LiveTranscript, Speaker};
 use freefall_protocol::{Origin, Say, ev};
-use freefall_text::text::{len, squash, suffix};
+use freefall_text::text::squash;
 use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
 
+use super::asked::{Asked, end};
 use super::floor::Turn;
 use super::instant::Instant;
 use super::planning::{How, Planning, Wanted};
 use super::refusal::BUSY;
 use super::workplace::Workplace;
-
-/// Of what the user said, in characters. They see the end of it.
-pub const MAX_WORDS: usize = 400;
 
 /// The model reads about this many tasks.
 const TASKS: usize = 8;
@@ -31,6 +29,7 @@ pub struct LiveDesk {
     /// Of the task that it is for. Without one, each reply that acts takes the
     /// turn.
     pub turn: Option<Rc<Turn>>,
+    pub asked: Rc<Asked>,
 }
 
 impl LiveDesk {
@@ -60,7 +59,10 @@ impl Desk for LiveDesk {
                 };
                 wire.tell(ev::LIVE_ACTIVITY, &activity);
             }
-            News::Heard { words, complete } => wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::User, &words, complete)),
+            News::Heard { words, complete } => {
+                self.asked.hear(&words, complete);
+                wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::User, &words, complete));
+            }
             News::Answers { words, complete } => {
                 wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::Agent, &words, complete));
             }
@@ -99,7 +101,8 @@ impl Desk for LiveDesk {
                 Ok(line) => line,
                 Err(why) => return Ordered::Failed(why),
             };
-            let ended = place.act(Rc::new(turn), vec![line]).await;
+            // It is all that they asked for.
+            let ended = place.act(Rc::new(turn), String::new(), vec![line]).await;
             let ended = ended.map_err(|refusal| refusal.to_string());
             if order.missed(&ended) {
                 return Ordered::Unknown;
@@ -114,8 +117,8 @@ impl Desk for LiveDesk {
             Some(turn) => turn.clone(),
             None => Rc::new(self.place.floor.take()?),
         };
-        let place = self.place.clone();
-        Some(Box::new(LiveTurn { place, turn }))
+        let (place, asked) = (self.place.clone(), self.asked.clone());
+        Some(Box::new(LiveTurn { place, turn, asked }))
     }
 
     fn delegate(&self, job: &str) -> Result<Delegated, String> {
@@ -158,7 +161,7 @@ impl Desk for LiveDesk {
 fn said(role: Speaker, words: &str, complete: bool) -> LiveTranscript {
     LiveTranscript {
         role,
-        text: suffix(words, len(words).saturating_sub(MAX_WORDS)).into(),
+        text: end(words).into(),
         is_final: Some(complete),
     }
 }
@@ -195,11 +198,12 @@ impl Drop for Working {
 struct LiveTurn {
     place: Rc<Workplace>,
     turn: Rc<Turn>,
+    asked: Rc<Asked>,
 }
 
 impl ActingTurn for LiveTurn {
     fn act<'a>(&'a self, line: &'a str) -> LocalBoxFuture<'a, Result<Ended, String>> {
-        let ended = self.place.act(self.turn.clone(), vec![line.into()]);
+        let ended = self.place.act(self.turn.clone(), self.asked.words(), vec![line.into()]);
         Box::pin(async {
             let mut lines = ended.await.map_err(|refusal| refusal.to_string())?;
             lines.pop().ok_or("the line did not run".into())

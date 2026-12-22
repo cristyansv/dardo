@@ -11,6 +11,7 @@ use freefall_planner::{Briefing, Outcome};
 use freefall_protocol::{Label, Mode};
 
 use super::{How, Planning};
+use crate::session::asked::Asked;
 use crate::session::board::Ending;
 use crate::session::desk::LiveDesk;
 use crate::session::floor::Turn;
@@ -54,6 +55,7 @@ impl Planning {
             place: place.clone(),
             planning: self.clone(),
             turn: Some(turn.clone()),
+            asked: Rc::new(Asked::once(&title)),
         };
         let errand = Errand {
             model,
@@ -89,7 +91,7 @@ mod tests {
 
     use super::*;
     use crate::session::planning::Wanted;
-    use crate::session::testing::World;
+    use crate::session::testing::{World, judged_by_words, named};
 
     /// The model that is kept running plays `replies`; the planner has none.
     fn world<R: Into<Reply>>(mode: &str, replies: impl IntoIterator<Item = R>) -> (World, Rc<ScriptedModel>) {
@@ -125,6 +127,89 @@ mod tests {
             "{told}"
         );
         assert!(!world.place.floor.is_busy());
+    }
+
+    /// What the user is asked while a request runs that is these lines, written
+    /// by the planner and by the model that is kept running. They say yes.
+    async fn questions(asked: &str, lines: &str, can: &[&str], setup: impl Fn(&World)) -> [Vec<String>; 2] {
+        let mut questions = [vec![], vec![]];
+        for (at_once, questions) in [false, true].into_iter().zip(&mut questions) {
+            let planned = ScriptedModel::new([&*format!("{lines}done \"did it\"\n")]);
+            let terms = json!({"mode": "drive", "capabilities": can});
+            let world = World::with(terms, planned, judged_by_words());
+            if at_once {
+                let kept = ScriptedModel::new([&*format!("{lines}DONE Did it.")]);
+                world.services.kept.replace(Some(kept));
+            }
+            world.app.says_yes.set(true);
+            setup(&world);
+            ask(&world, typed(asked)).await;
+            *questions = world.app.values("confirm.request", "summary");
+        }
+        questions
+    }
+
+    /// Where nobody knows what a click or a Return does, what was asked says
+    /// how risky it is.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn the_gate_hears_what_was_asked_whoever_writes_the_lines() {
+        const MESSAGE: &str = "press cmd+n\ntype \"Bob\"\npress return\ntype \"I am late\"\npress return\n";
+        const CLICK: &str = "click 10 10\n";
+        for (asked, lines, is_risky) in [
+            ("Send Bob a message: I am late", MESSAGE, true),
+            ("Note down that Bob is late", MESSAGE, false),
+            ("Delete the last report", CLICK, true),
+            ("Pay the invoice of March", CLICK, true),
+            ("Open the last report", CLICK, false),
+        ] {
+            for questions in questions(asked, lines, &[], |_| {}).await {
+                assert_eq!(!questions.is_empty(), is_risky, "{asked}: {questions:?}");
+            }
+        }
+    }
+
+    /// Mail throws a letter away with it and asks nothing.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_deletes_asks_before_the_delete_key() {
+        let app = |world: &World| {
+            let letter = named("AXRow", "Ana, Lunch on Friday");
+            world.app.there.replace(Some(letter.clone()));
+            world.app.focused.replace(Some(letter));
+        };
+        let lines = "click 10 10\npress delete\n";
+        let asks = ["Press Delete on \"Ana, Lunch on Friday\""];
+        for (asked, expected) in [
+            ("Delete the email from Ana", &asks[..]),
+            ("Borra el correo de Ana", &asks),
+            ("Go back to the list", &[]),
+        ] {
+            for questions in questions(asked, lines, &["ax.at", "ax.focus"], app).await {
+                assert_eq!(questions, expected, "{asked}");
+            }
+        }
+    }
+
+    /// The way everybody fills in a form: the name, Tab, the password.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_password_asks_after_a_tab_as_after_a_click() {
+        for lines in [
+            "click 10 10\ntype \"hunter2\"\n",
+            "click 10 10\npress tab\ntype \"hunter2\"\n",
+        ] {
+            let app = |world: &World| {
+                let password = named("AXSecureTextField", "Password");
+                let clicked = if lines.contains("tab") {
+                    named("AXTextField", "Name")
+                } else {
+                    password.clone()
+                };
+                world.app.there.replace(Some(clicked));
+                world.app.focused.replace(Some(password));
+            };
+            for questions in questions("fill in what Bob uses", lines, &["ax.at", "ax.focus"], app).await {
+                assert_eq!(questions, ["Type a password in \"Password\""], "{lines}");
+            }
+        }
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

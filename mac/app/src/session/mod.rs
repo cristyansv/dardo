@@ -186,9 +186,10 @@ impl Session {
                 self.asks.notified().await;
                 continue;
             };
-            let elements = match query.at {
-                Some(at) => self.under(at).await.into_iter().collect(),
-                None => match self.place().sees(&*self.devices.desk) {
+            let elements = match (query.focus, query.at) {
+                (Some(true), _) => self.focused().await.map(Typing::element).into_iter().collect(),
+                (_, Some(at)) => self.under(at).await.into_iter().collect(),
+                _ => match self.place().sees(&*self.devices.desk) {
                     Some(scope) => self.screen.search(scope).await,
                     None => vec![],
                 },
@@ -208,15 +209,19 @@ impl Session {
         self.screen.under(scope, place, picture).await
     }
 
+    /// What has the keys now. Of a password field, too, while it keeps back the
+    /// pictures.
+    async fn focused(&self) -> Option<Typing> {
+        let desk = self.devices.desk.clone();
+        let scope = self.place().scope(&*desk)?;
+        off_thread(move || Typing::find(&desk, scope)).await
+    }
+
     async fn report(&self) -> Infallible {
         loop {
             // What a line that runs meanwhile does to it, the next one tells.
             let after_cmd = self.worker.last();
-            let desk = self.devices.desk.clone();
-            let found = match self.place().scope(&*desk) {
-                Some(scope) => off_thread(move || Typing::find(&desk, scope)).await,
-                None => None,
-            };
+            let found = self.focused().await;
             self.typing.replace(found.map(|found| Typing {
                 focus: AxFocus {
                     after_cmd,

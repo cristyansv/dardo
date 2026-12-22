@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use freefall_kernel::decider::{DecideError, Judgment};
 use freefall_kernel::{Answer, Observation, Question};
 use freefall_lines::Button;
-use freefall_lines::keys::key;
+use freefall_lines::keys::{has_line_break, key};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -230,9 +230,16 @@ fn same(got: &Told, want: &Told) -> bool {
 }
 
 impl Case {
+    fn element(&self, row: &Row) -> Element {
+        Element {
+            app: self.app.clone().unwrap_or_default(),
+            ..row.into()
+        }
+    }
+
     fn command(&self) -> Command {
         match &self.own {
-            Some(own) => line_on(&self.line, &own.into()),
+            Some(own) => line_on(&self.line, &self.element(own)),
             None => line(&self.line),
         }
     }
@@ -262,18 +269,23 @@ impl Case {
         (Gate::new(used, user.clone(), settings, keyboard), user, decider)
     }
 
+    /// What it says of `cmd`, and what it asks the decider.
+    async fn assess(&self, cmd: &Command) -> (Verdict, Option<String>) {
+        let landing = Landing {
+            targets: self.targets.iter().map(|row| Arc::new(self.element(row))).collect(),
+            held: holds(&self.planned),
+        };
+        let (gate, _, decider) = self.gate(false);
+        let verdict = gate.assess(cmd, None, &self.context, &landing, self.fast).await;
+        (verdict, decider.asked.take())
+    }
+
     async fn check(&self) -> Result<(), String> {
         let cmd = self.command();
         let Some(given) = &self.given else {
-            let landing = Landing {
-                targets: self.targets.iter().map(|row| Arc::new(row.into())).collect(),
-                held: holds(&self.planned),
-                app: self.app.clone(),
-            };
-            let (gate, _, decider) = self.gate(false);
-            let got = told(&gate.assess(&cmd, None, &self.context, &landing, self.fast).await);
+            let (verdict, asked) = self.assess(&cmd).await;
+            let got = told(&verdict);
             let want = self.want.says.as_ref().unwrap();
-            let asked = decider.asked.take();
             if same(&got, want) && asked == self.want.asked {
                 return Ok(());
             }
@@ -331,14 +343,39 @@ fn unsqueeze(value: &mut Value) {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn every_call_is_answered_as_recorded() {
+/// Each as it stands in the file, and as it is read.
+fn cases() -> Vec<(Value, Case)> {
     let mut cases: Vec<Value> = serde_json::from_str(include_str!("../../tests/fixtures/runs.json")).unwrap();
     assert!(!cases.is_empty());
+    cases.iter_mut().for_each(unsqueeze);
+    let read = |json: Value| (json.clone(), serde_json::from_value(json).unwrap());
+    cases.into_iter().map(read).collect()
+}
+
+/// A line break in what is typed is a Return, in the same place.
+#[tokio::test(start_paused = true)]
+async fn several_lines_ask_wherever_a_return_does() {
     let mut wrong = vec![];
-    for json in &mut cases {
-        unsqueeze(json);
-        let case: Case = serde_json::from_value(json.clone()).unwrap();
+    for (json, mut case) in cases() {
+        let cmd = case.command();
+        if case.given.is_some() || !cmd.typed().is_some_and(has_line_break) {
+            continue;
+        }
+        let (typed, _) = case.assess(&cmd).await;
+        case.targets = case.own.take().map_or(case.targets, |own| vec![own]);
+        let (pressed, _) = case.assess(&line("press return")).await;
+        if typed.action < pressed.action {
+            wrong.push(format!("{json}\ntyped: {typed:?}\npressed: {pressed:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} are looser:\n{}", wrong.len(), wrong.join("\n\n"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn every_call_is_answered_as_recorded() {
+    let cases = cases();
+    let mut wrong = vec![];
+    for (json, case) in &cases {
         if let Err(difference) = case.check().await {
             let case = format!("{json}\nnow: {difference}");
             wrong.push(case.chars().take(2000).collect::<String>());

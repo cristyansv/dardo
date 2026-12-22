@@ -604,6 +604,21 @@ async fn the_brain_hears_what_has_the_keys_and_what_accessibility_lists() {
 }
 
 #[tokio::test(flavor = "local")]
+async fn the_brain_learns_what_has_the_keys_when_no_picture_leaves_either() {
+    let mut world = World::new(|_| {});
+    world.describe_editor();
+    world.seen().await;
+    assert!(world.eyes.send(Seen::Held(Hold::NoBounds)).is_ok());
+    world.says(ev::AX_QUERY, json!({"query_id": "ax_1", "focus": true}));
+    let found = world.found().await;
+    let [field] = &found.elements[..] else {
+        panic!("one thing has them: {:?}", found.elements)
+    };
+    assert_eq!((&*field.role, field.title.as_deref()), ("AXTextField", Some("Title")));
+    assert_eq!(field.app.as_deref(), Some("org.example.editor"));
+}
+
+#[tokio::test(flavor = "local")]
 async fn the_brain_learns_what_a_click_would_press() {
     let mut world = World::new(|_| {});
     world.describe_editor();

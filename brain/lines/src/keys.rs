@@ -21,6 +21,13 @@ pub const KEYS: &[Key] = &[
     "rightcmd", "rightshift", "rightoption", "rightcontrol",
 ];
 
+/// Characters that type as Return: line feed, carriage return, Enter
+/// (U+0003), vertical tab, form feed, the file/group/record separators, next
+/// line, and the Unicode line and paragraph separators.
+pub const LINE_BREAKS: &[char] = &[
+    '\n', '\r', '\x03', '\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\u{85}', '\u{2028}', '\u{2029}',
+];
+
 #[rustfmt::skip]
 const MEDIA: &[Key] = &[
     "volumeup", "volumedown", "mute", "brightnessup", "brightnessdown", "playpause", "nexttrack", "previoustrack",
@@ -117,6 +124,10 @@ pub(crate) fn written(key: Key) -> &'static str {
         "`" => "backtick",
         _ => key,
     }
+}
+
+pub fn has_line_break(text: &str) -> bool {
+    text.contains(LINE_BREAKS)
 }
 
 #[cfg(test)]

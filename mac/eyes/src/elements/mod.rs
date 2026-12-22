@@ -13,7 +13,7 @@ use std::thread;
 use std::time::Duration;
 
 use freefall_protocol::brain::{AxElement, AxFocus};
-use freefall_system::{Desk, Facts, Handle, Mapping, Rect};
+use freefall_system::{App, Desk, Facts, Handle, Mapping, Rect};
 
 use self::context::{NAME, cut, dialog_text, is_dialog, name, own_name};
 use self::icons::icons;
@@ -23,6 +23,8 @@ use self::walk::{reported_role, walk, walk_through};
 use crate::budget::{Budget, after};
 use crate::secrets::{Scope, fields_of};
 
+/// The brain takes no longer one.
+const LONGEST_BUNDLE: usize = 255;
 const ROWS: usize = 150;
 /// A search has no numbers, so it can be longer.
 const FOUND: usize = 300;
@@ -51,15 +53,30 @@ pub struct Row {
     pub facts: Facts,
 }
 
-/// At most 150 elements, numbered from 1.
-pub fn table(app: &Handle, picture: Mapping) -> Table {
+/// The bundle id of an app. `None`: it has none, or one that no app would have.
+pub fn bundle_of(desk: &dyn Desk, app: i32) -> Option<String> {
+    let is_it = |other: &App| other.pid == app;
+    let found = desk
+        .front()
+        .filter(is_it)
+        .or_else(|| desk.apps().into_iter().find(is_it));
+    found?.bundle.filter(|bundle| bundle.chars().count() <= LONGEST_BUNDLE)
+}
+
+/// At most 150 elements of an app, numbered from 1.
+pub fn table(desk: &dyn Desk, app: i32, picture: Mapping) -> Table {
     let is_late = after(TIME);
+    let budget = Budget::new(ELEMENTS, &is_late);
     // Three times as many, so that the best of them can go first.
-    let (rows, cut) = walk(app, picture, 3 * ROWS, Budget::new(ELEMENTS, &is_late));
-    let cut = cut || rows.len() > ROWS;
+    let (mut rows, cut) = walk(&desk.elements(app), picture, 3 * ROWS, budget);
+    // What Return does in a field depends on the app.
+    let bundle = bundle_of(desk, app);
+    for row in rows.iter_mut().filter(|row| row.facts.takes_text()) {
+        row.info.app = bundle.clone();
+    }
     Table {
+        cut: cut || rows.len() > ROWS,
         rows: numbered(rows, ROWS),
-        cut,
     }
 }
 
@@ -207,8 +224,28 @@ mod tests {
         table.rows.iter().map(name).collect()
     }
 
+    /// All of an editor's.
     fn read(app: &Arc<FakeElement>) -> Table {
-        table(&(app.clone() as Handle), picture())
+        let desk = FakeDesk::new();
+        desk.open_app(EDITOR, "Editor", "org.example.editor");
+        desk.describe(EDITOR, app.clone());
+        table(&desk, EDITOR, picture())
+    }
+
+    #[test]
+    fn an_app_goes_by_a_bundle_that_the_brain_takes() {
+        let desk = FakeDesk::new();
+        desk.open_app(CHAT, "Chat", &"x".repeat(LONGEST_BUNDLE + 1));
+        desk.open_app(CENTER, "Center", &"x".repeat(LONGEST_BUNDLE));
+        desk.open_app(EDITOR, "Editor", "org.example.editor");
+        assert_eq!(
+            bundle_of(&desk, EDITOR).as_deref(),
+            Some("org.example.editor"),
+            "in front"
+        );
+        assert!(bundle_of(&desk, CENTER).is_some(), "behind it");
+        assert_eq!(bundle_of(&desk, CHAT), None);
+        assert_eq!(bundle_of(&desk, 99), None, "nobody");
     }
 
     /// A search in this app alone.
@@ -255,6 +292,7 @@ mod tests {
             id: some("new"),
             value: some("milk"),
             help: some("Press Return to add it"),
+            app: some("org.example.editor"),
             x: 40,
             y: 30,
             w: 30,

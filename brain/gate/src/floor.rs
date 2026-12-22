@@ -27,8 +27,8 @@ pub(crate) fn elements<'a>(cmd: &'a Command, targets: &'a [Arc<Element>]) -> &'a
 
 /// `None`: the line follows its score. So does one that lands where nobody
 /// knows: that is every line right after a click or a shortcut, and who is
-/// asked about each of them learns to say yes. `app`: see `return_may_send`.
-pub(crate) fn asks<'a>(cmd: &'a Command, targets: &'a [Arc<Element>], app: Option<&str>) -> Option<Asks<'a>> {
+/// asked about each of them learns to say yes. `plain`: see `return_may_send`.
+pub(crate) fn asks<'a>(cmd: &'a Command, targets: &'a [Arc<Element>], plain: bool) -> Option<Asks<'a>> {
     let elements = elements(cmd, targets);
     let on = |on: &'a Arc<Element>, why: String| Asks { why, on };
     elements
@@ -39,7 +39,7 @@ pub(crate) fn asks<'a>(cmd: &'a Command, targets: &'a [Arc<Element>], app: Optio
             // chat box sends, and a low score let it run.
             let field = elements
                 .iter()
-                .find(|el| presses_return(cmd) && return_may_send(el, app))?;
+                .find(|el| cmd.presses_return() && return_may_send(el, plain))?;
             let name = field.describe();
             Some(on(
                 field,
@@ -67,11 +67,6 @@ fn risky_target(element: &Element) -> Option<String> {
     Some(format!("target is {} in dialog {dialog}", element.describe()))
 }
 
-/// Return goes down, whatever goes down with it.
-fn presses_return(cmd: &Command) -> bool {
-    cmd.keys().contains(&"return")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,10 +74,9 @@ mod tests {
 
     const DIALOG: &str = "Delete “Report 12”? This cannot be undone.";
 
-    /// Why, when nobody knows whether the app is a document.
     fn why(cmd: &Command, targets: &[Element]) -> Option<String> {
         let targets: Vec<Arc<Element>> = targets.iter().cloned().map(Arc::new).collect();
-        Some(asks(cmd, &targets, None)?.why)
+        Some(asks(cmd, &targets, true)?.why)
     }
 
     fn button(title: &str) -> Element {
@@ -120,7 +114,7 @@ mod tests {
                 why: reason,
                 on: &targets[1],
             };
-            assert_eq!(asks(&line("click 5 5"), &targets, None), Some(expected));
+            assert_eq!(asks(&line("click 5 5"), &targets, true), Some(expected));
         }
     }
 
@@ -163,8 +157,15 @@ mod tests {
         for text in ["press return", "press shift+return", "hold return"] {
             assert_eq!(why(&line(text), &message).as_deref(), Some(reason), "{text}");
         }
+        assert_eq!(why(&typed("one\ntwo"), &message).as_deref(), Some(reason));
+        assert_eq!(why(&typed("one two"), &message), None);
         assert_eq!(why(&line("press space"), &message), None);
-        let note = [Arc::new(element("AXTextArea", "Note"))];
-        assert_eq!(asks(&line("press return"), &note, Some("com.apple.Notes")), None);
+        let note = [Element {
+            app: "com.apple.Notes".into(),
+            ..element("AXTextArea", "Note")
+        }];
+        for cmd in [line("press return"), typed("one\ntwo")] {
+            assert_eq!(why(&cmd, &note), None, "{cmd}");
+        }
     }
 }

@@ -86,8 +86,8 @@ impl Screen {
             let Some((Shown { number, picture, .. }, app)) = shown.zip(self.shared.get()) else {
                 continue;
             };
-            let app = self.desk.elements(app.pid);
-            let table = off_thread(move || table(&app, picture)).await;
+            let desk = self.desk.clone();
+            let table = off_thread(move || table(&*desk, app.pid, picture)).await;
             if self.hides.get().is_none() {
                 let news = self.tables.borrow_mut().add(table, picture, number);
                 self.wire.tell(ev::AX_ELEMENTS, &news);

@@ -27,6 +27,12 @@ static BACKS_OUT: LazyLock<Regex> = LazyLock::new(|| {
     compile(&format!(r"\A(?:{exact}|(?:{start})(?:[^\w].*)?)\Z"), IGNORE_CASE)
 });
 
+static ANSWERS: LazyLock<Regex> = LazyLock::new(|| any_of(tables::ANSWERS, tables::ANSWERS_ANYWHERE, IGNORE_CASE));
+static PASSWORDS: LazyLock<Regex> = LazyLock::new(|| compile(tables::PASSWORDS, IGNORE_CASE));
+static SENDS: LazyLock<Regex> = LazyLock::new(|| any_of(tables::SENDS, tables::SENDS_ANYWHERE, IGNORE_CASE));
+static PAGES: LazyLock<Regex> =
+    LazyLock::new(|| compile(&format!(r"\A(?:{})\Z", tables::PAGES.join("|")), IGNORE_CASE));
+
 /// Any of the words in `whole` on their own, or any in `anywhere`.
 fn any_of(whole: &[&str], anywhere: &[&str], flags: Flags) -> Regex {
     let (whole, anywhere) = (whole.join("|"), anywhere.join("|"));
@@ -40,6 +46,27 @@ pub(crate) fn risky(text: &str) -> bool {
     let text = normalize(text).replace('_', " ");
     let bare = without_marks(&without_paid(&text));
     in_any_reading(&text, &bare, |t| RISKY.is_match(t))
+}
+
+/// The name of a button that opens the place to write an answer in, or sends
+/// what is written there: Reply, Forward, Comment. Nothing else in it is risky:
+/// "Reply and delete" is another button.
+pub(crate) fn answers(name: &str) -> bool {
+    let name = normalize(name).replace('_', " ");
+    let rest = ANSWERS.replace_all(&name, " ");
+    rest != name && !risky(&rest)
+}
+
+/// The name of a button that sends what is written: Send, Post, and all that
+/// `answers`.
+pub(crate) fn sends(name: &str) -> bool {
+    let text = normalize(name).replace('_', " ");
+    in_any_reading(&text, &without_marks(&text), |t| SENDS.is_match(t)) || answers(&text)
+}
+
+/// The name of a page of the settings that has a word that asks: "Login Items".
+pub(crate) fn is_page(name: &str) -> bool {
+    PAGES.is_match(&normalize(name))
 }
 
 /// Spanish "pagó" (paid) without its accent would read as "pago" (payment).
@@ -80,6 +107,12 @@ pub fn imperative(text: &str) -> bool {
 pub(crate) fn sensitive(text: &str) -> bool {
     let text = normalize(text);
     in_any_reading(&text, &without_marks(&text), |t| SENSITIVE.is_match(t))
+}
+
+/// It speaks of a password.
+pub(crate) fn names_a_password(text: &str) -> bool {
+    let text = normalize(text);
+    in_any_reading(&text, &without_marks(&text), |t| PASSWORDS.is_match(t))
 }
 
 /// The name of a button that leaves a dialog without doing what it asks:
@@ -140,6 +173,42 @@ mod tests {
                 | u64::from(backs_out(strip(text))) << 3
                 | u64::from(sensitive(text)) << 5;
             assert_eq!(got, want & 0b10_1111, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_button_that_answers_says_so_and_nothing_risky() {
+        for (name, answer, send) in [
+            ("Reply", true, true),
+            ("reply_all", true, true),
+            ("Reply to Ana Ruiz", true, true),
+            ("Responder a todos", true, true),
+            ("RÉPONDRE", true, true),
+            ("全部回复", true, true),
+            ("답장", true, true),
+            ("Send reply", false, true),
+            ("Reply and delete", false, false),
+            ("답장 보내기", false, true),
+            ("Post", false, true),
+            ("Envoyer", false, true),
+            // One that looks like it is no reason to trust it.
+            ("Rерlу", false, false),
+            ("Transférer", false, false),
+            ("Commented", false, false),
+            ("Delete", false, false),
+            ("Notes", false, false),
+        ] {
+            assert_eq!((answers(name), sends(name)), (answer, send), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_page_of_the_settings_goes_by_its_whole_name() {
+        for name in ["Login Items & Extensions", "Touch ID y contraseña", "Passwörter"] {
+            assert!(is_page(name) && risky(name), "{name}");
+        }
+        for name in ["Login", "Reset Login Items", "Password", "Passwords\nDelete"] {
+            assert!(!is_page(name), "{name}");
         }
     }
 

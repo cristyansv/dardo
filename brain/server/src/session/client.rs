@@ -20,7 +20,7 @@ const RUNS_WITHIN: Duration = Duration::from_secs(30);
 /// How long the user may think about a line. No answer is a no.
 const CONFIRMS_WITHIN: Duration = Duration::from_secs(60);
 const LISTS_WITHIN: Duration = Duration::from_secs(2);
-/// Of one place only. A line waits for it.
+/// Of one element only. A line waits for it.
 const TELLS_WITHIN: Duration = Duration::from_millis(300);
 
 pub struct Client {
@@ -30,6 +30,8 @@ pub struct Client {
     pub keyboard: Rc<Keyboard>,
     /// For "again" and "a bit more", whoever did it.
     pub last: Cell<Option<Last>>,
+    /// When the keys are where the last line put them, at the earliest.
+    pub settles: Cell<f64>,
     /// How many lines began so far. The next one has the next number.
     lines: Cell<LineId>,
     questions: Cell<u64>,
@@ -45,6 +47,7 @@ impl Client {
             reported: Reported::default(),
             keyboard: Rc::default(),
             last: Cell::default(),
+            settles: Cell::default(),
             lines: Cell::default(),
             questions: Cell::default(),
             results: Waiting::default(),
@@ -116,18 +119,31 @@ impl Client {
 
     /// What accessibility lists now, in frame pixels. `None`: no answer.
     pub async fn elements(&self) -> Option<Vec<Element>> {
-        self.list(None, LISTS_WITHIN).await
+        self.list(AxQuery::default(), LISTS_WITHIN).await
     }
 
     /// What a click there would press, of an app that can `ax.at`.
     pub async fn under(&self, at: AxPlace) -> Option<Element> {
-        self.list(Some(at), TELLS_WITHIN).await?.pop()
+        let query = AxQuery {
+            at: Some(at),
+            ..AxQuery::default()
+        };
+        self.list(query, TELLS_WITHIN).await?.pop()
     }
 
-    async fn list(&self, at: Option<AxPlace>, limit: Duration) -> Option<Vec<Element>> {
-        let id = self.question("ax");
-        let answer = self.lists.listen(&id);
-        self.wire.tell(ev::AX_QUERY, &AxQuery { query_id: id, at });
+    /// What has the keys, of an app that can `ax.focus`.
+    pub async fn focused(&self) -> Option<Element> {
+        let query = AxQuery {
+            focus: Some(true),
+            ..AxQuery::default()
+        };
+        self.list(query, TELLS_WITHIN).await?.pop()
+    }
+
+    async fn list(&self, query: AxQuery, limit: Duration) -> Option<Vec<Element>> {
+        let query_id = self.question("ax");
+        let answer = self.lists.listen(&query_id);
+        self.wire.tell(ev::AX_QUERY, &AxQuery { query_id, ..query });
         answer.within(limit).await
     }
 

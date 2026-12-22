@@ -34,7 +34,9 @@ pub fn insert(place: &Rc<Workplace>, answer: &str) -> Result<(), Refusal> {
     }
     let place = place.clone();
     spawn_local(async move {
-        let ended = place.act(Rc::new(turn), vec![format!("type {}", quote(&text))]).await;
+        let ended = place
+            .act(Rc::new(turn), String::new(), vec![format!("type {}", quote(&text))])
+            .await;
         if let Err(refusal @ Refusal::Acting(_)) = &ended {
             place.error(refusal.code(), refusal.to_string());
         }

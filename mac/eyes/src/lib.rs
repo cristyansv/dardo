@@ -20,7 +20,7 @@ mod stream;
 mod watch;
 mod watcher;
 
-pub use elements::{Row, Table, focus, search, secure_fields, table, under};
+pub use elements::{Row, Table, bundle_of, focus, search, secure_fields, table, under};
 pub use hold::Hold;
 pub use pace::Acted;
 pub use secrets::{Scope, typing};

@@ -123,18 +123,19 @@ impl Workplace {
     }
 
     /// Run lines nobody planned: the user's own, another program's or a voice
-    /// model's. The answer is which ones ran and how they ended. They run by
-    /// themselves: dropping the answer stops them, and then they still let go
-    /// of the mouse.
+    /// model's. `what`: what they are for, when somebody asked for something.
+    /// The answer is which ones ran and how they ended. They run by themselves:
+    /// dropping the answer stops them, and then they still let go of the mouse.
     pub fn act(
         self: &Rc<Self>,
         turn: Rc<Turn>,
+        what: String,
         lines: Vec<String>,
     ) -> impl Future<Output = Result<Vec<Ended>, Refusal>> + use<> {
         let place = self.clone();
         let (mut answer, ended) = oneshot::channel();
         spawn_local(async move {
-            let ended = place.run_lines(turn, &lines, answer.closed()).await;
+            let ended = place.run_lines(turn, &what, &lines, answer.closed()).await;
             let _ = answer.send(ended);
         });
         async { ended.await.unwrap_or_else(|_| Err("the lines broke off".into())) }
@@ -143,6 +144,7 @@ impl Workplace {
     async fn run_lines(
         &self,
         turn: Rc<Turn>,
+        what: &str,
         lines: &[String],
         unwanted: impl Future<Output = ()>,
     ) -> Result<Vec<Ended>, Refusal> {
@@ -150,7 +152,7 @@ impl Workplace {
         unless(turn.stopped(), self.screen.fresh())
             .await
             .map_err(|_| INTERRUPTED)??;
-        let run = self.run(turn, "", Space::Pixels, self.decider()?)?;
+        let run = self.run(turn, what, Space::Pixels, self.decider()?)?;
         match run.finish(unwanted, run.runner.act(lines)).await {
             (_, Some(_)) => Err(INTERRUPTED.into()),
             (ended, None) => Ok(ended?),

@@ -1,5 +1,6 @@
 //! One app's session: what the app says, and what comes of it.
 
+mod asked;
 mod board;
 mod calls;
 mod client;

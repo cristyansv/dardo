@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -16,11 +17,15 @@ use freefall_protocol::brain::{self, CommandResult, InkDraw, InkShape, SafetyEve
 use freefall_protocol::{AxPlace, ElementRef, Label, Mode, Say, WireCommand, WireImage, ev};
 use freefall_text::text::is_printable;
 use futures_util::future::{LocalBoxFuture, ready};
+use tokio::time::sleep;
 
 use super::client::Client;
 use super::reported::name;
 use super::terms::Terms;
 
+/// How long an app may take to move the keys after a click, a Tab or a
+/// shortcut, in seconds. Until then it says where they were.
+const SETTLES: f64 = 0.04;
 const INSPECT_SHOWS_MS: u64 = 1200;
 const MAX_APP_NAME: usize = 256;
 const CLIPBOARD_NOTICE: &str = "I copied a picture to your clipboard. It replaced what you had copied before.";
@@ -92,17 +97,21 @@ impl RunHands {
     }
 
     fn note_focus(&self, cmd: &Command, id: LineId) {
-        if moves_focus(cmd, self.terms.platform) {
-            self.client.reported.focus_moved(self.clock.now(), id);
+        if !moves_focus(cmd, self.terms.platform) {
+            return;
+        }
+        let now = self.clock.now();
+        self.client.reported.focus_moved(now, id);
+        // Plain text stays in the field that it goes into.
+        if cmd.typed().is_none_or(|text| text.contains(char::is_control)) {
+            self.client.settles.set(now + SETTLES);
         }
     }
 }
 
 impl Hands for RunHands {
     fn report(&self) -> Report {
-        self.client
-            .reported
-            .report(self.client.last_line(), self.terms.clicks_keep_app())
+        self.client.reported.report(self.client.last_line())
     }
 
     fn under(&self, (x, y): Point, frame: &Frame) -> LocalBoxFuture<'static, Option<Arc<Element>>> {
@@ -112,6 +121,19 @@ impl Hands for RunHands {
         let client = self.client.clone();
         let frame_seq = frame.seq as u32;
         Box::pin(async move { client.under(AxPlace { x, y, frame_seq }).await.map(Arc::new) })
+    }
+
+    fn keys(&self) -> LocalBoxFuture<'static, Option<Arc<Element>>> {
+        // It only says what to ask the user about.
+        if !self.terms.can("ax.focus") || !self.terms.confirmations {
+            return Box::pin(ready(None));
+        }
+        let (client, clock) = (self.client.clone(), self.clock);
+        Box::pin(async move {
+            let settles_in = client.settles.get() - clock.now();
+            sleep(Duration::from_secs_f64(settles_in.max(0.0))).await;
+            client.focused().await.map(Arc::new)
+        })
     }
 
     fn begin(&self, cmd: &Command, frame: &Frame) -> LineId {
@@ -234,6 +256,7 @@ mod tests {
     use futures_util::future::join;
     use serde_json::{Value, json};
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+    use tokio::time::Instant;
 
     use super::*;
     use crate::session::testing::event;
@@ -335,6 +358,47 @@ mod tests {
         world.heard();
         let mut silent = World::new("drive");
         assert_eq!(silent.hands.under((40, 60), &silent.frame).await, None);
+        assert!(silent.heard().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn asks_what_has_the_keys_once_a_line_has_moved_them() {
+        for (text, waits_ms) in [
+            ("press cmd+n", 40),
+            ("click 40 60", 40),
+            ("type \"a\\tb\"", 40),
+            ("type \"ab\"", 0),
+            ("scroll 40 60 0 5", 0),
+        ] {
+            let mut world = World::that_can(&["ax.focus"], "drive");
+            world.run(&line(text), json!(null)).unwrap();
+            world.heard();
+            let (keys, start) = (world.hands.keys(), Instant::now());
+            let answer = async {
+                let query = loop {
+                    match world.heard_of("ax.query").pop() {
+                        Some(query) => break query,
+                        None => sleep(Duration::from_millis(1)).await,
+                    }
+                };
+                assert_eq!(query["focus"], json!(true));
+                let field = json!({
+                    "role": "AXTextArea", "title": "Note", "app": "com.apple.Notes", "x": 0, "y": 0, "w": 0, "h": 0,
+                });
+                let result = json!({"query_id": query["query_id"], "elements": [field]});
+                world.client.listed(serde_json::from_value(result).unwrap());
+                start.elapsed().as_millis()
+            };
+            let (found, waited) = join(keys, answer).await;
+            assert_eq!(found.unwrap().app(), Some("com.apple.Notes"));
+            assert!((waits_ms..waits_ms + 5).contains(&waited), "{text}: {waited}");
+        }
+    }
+
+    #[tokio::test]
+    async fn asks_nothing_that_nobody_can_tell_or_needs() {
+        let mut silent = World::new("drive");
+        assert_eq!(silent.hands.keys().await, None);
         assert!(silent.heard().is_empty());
     }
 

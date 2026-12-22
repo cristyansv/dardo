@@ -109,6 +109,7 @@ impl LiveMode {
             place: place.clone(),
             planning: self.planning.clone(),
             turn: None,
+            asked: Rc::default(),
         };
         desk.finder(pointer.and_then(|spec| place.services.model(spec).ok()))
     }
@@ -193,7 +194,7 @@ mod tests {
     use tokio::time::{sleep, timeout};
 
     use super::*;
-    use crate::session::desk::MAX_WORDS;
+    use crate::session::asked::MAX_WORDS;
     use crate::session::refusal::BUSY;
     use crate::session::testing::{FakeCall, World};
 
@@ -495,6 +496,22 @@ mod tests {
         assert_eq!(world.app.lines().len(), 3);
         let asked = world.app.values("confirm.request", "summary");
         assert_eq!(asked, ["Press Return in \"Message\""]);
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_click_nobody_can_name_is_judged_by_what_they_said() {
+        for (says, asked) in [("send Bob the message", 1), ("show me the calendar", 0)] {
+            let (world, live) = world(json!({"mode": "drive", "capabilities": ["ax.at"]}), judged_by_words());
+            world.app.says_yes.set(true);
+            let desk = desk(&world, &live).await;
+            desk.tell(News::Heard {
+                words: says.into(),
+                complete: true,
+            });
+            let turn = desk.take_turn().unwrap();
+            assert!(turn.act("click 10 10").await.unwrap().ran(), "{says}");
+            assert_eq!(world.app.values("confirm.request", "summary").len(), asked, "{says}");
+        }
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

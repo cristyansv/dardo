@@ -5,13 +5,13 @@ use std::collections::BTreeSet;
 
 use freefall_kernel::Platform;
 use freefall_kernel::config::RiskCheck;
-use freefall_lines::keys::is_modifier;
+use freefall_lines::keys::{has_line_break, is_modifier};
 use freefall_lines::{Command, Deed, Hold, Verb};
 
 use crate::agent::{Launch, join_continuations, launch};
 use crate::combos::Combos;
 use crate::deny::{deny_text, normalize_for_deny, spells_command, windows_asks, windows_deny_text};
-use crate::keys::{Held, has_line_break, is_focus_key, is_safe};
+use crate::keys::{Held, is_focus_key, is_safe};
 use crate::verdict::{Action, Verdict};
 
 #[derive(Debug, Clone, Copy)]
@@ -63,8 +63,10 @@ impl Rules {
             if let Some(verdict) = self.text_rules(text) {
                 return Some(verdict);
             }
-            if has_line_break(text) {
-                // Typing this presses Return mid-text in whatever app has focus.
+            if has_line_break(text) && (!held.is_empty() || text.contains('\t')) {
+                // Each line break is a Return: with those keys, and Cmd+Return
+                // sends, or wherever the Tab went. Else it asks where a Return
+                // does (`floor`).
                 return Some(Verdict::confirm("multiline text presses Return"));
             }
         }
@@ -207,6 +209,11 @@ mod tests {
         let held: Held = ["cmd"].into_iter().collect();
         let closes = rules(MAC).closes(&text, &held);
         assert_eq!(closes.as_deref(), Some("quits or closes: cmd+w"));
+        assert_eq!(says(MAC, &[], &text), "", "where it lands says whether it asks");
+        assert_eq!(
+            says(MAC, &[], &typed("two\t\nlines")),
+            "confirm: multiline text presses Return"
+        );
         assert_eq!(says(MAC, &["cmd", "shift"], &typed("d")), "confirm: sends: cmd+d+shift");
         assert_eq!(says(MAC, &["shift"], &typed("q")), "");
     }
