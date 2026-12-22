@@ -29,7 +29,7 @@ export CXXFLAGS="-ffile-prefix-map=$CARGO_HOME=cargo ${CXXFLAGS:-}"
 export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=cargo --remap-path-prefix=$PWD=freefall ${RUSTFLAGS:-}"
 cargo build --profile "${PROFILE:=release}" --locked -p freefall-mac
 
-rm -rf "$app"
+rm -rf "${app:?}"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "target/$PROFILE/freefall-mac" "$app/Contents/MacOS/Freefall"
 cp "$here/AppIcon.icns" "$app/Contents/Resources/"
@@ -73,12 +73,12 @@ echo "$app"
 
 [ "${1:-}" = --dmg ] || exit 0
 dmg="$out/Freefall.dmg"
-rm -rf "$out/dmg"
+rm -rf "${out:?}/dmg"
 mkdir "$out/dmg"
 ditto "$app" "$out/dmg/Freefall.app"
 ln -s /Applications "$out/dmg/Applications"
 hdiutil create -quiet -volname Freefall -srcfolder "$out/dmg" -fs APFS -format ULMO -ov "$dmg"
-rm -r "$out/dmg"
+rm -r "${out:?}/dmg"
 [ "$identity" = - ] || codesign --force "$time" --sign "$identity" "$dmg"
 notarize "$dmg" "$dmg"
 echo "$dmg"
