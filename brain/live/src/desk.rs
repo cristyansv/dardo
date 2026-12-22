@@ -72,9 +72,9 @@ pub trait Desk {
     /// answered it.
     fn question(&self) -> Option<String>;
 
-    /// They said yes to that one, in these words. It counts for nothing when
+    /// They answered that one, in these words. It counts for nothing when
     /// nobody waits for it any more.
-    fn agree(&self, question: &str, words: &str);
+    fn answer(&self, question: &str, yes: bool, words: &str);
 }
 
 /// Something to do that needs no model.
