@@ -460,6 +460,11 @@ impl Config {
             .find(|name| self.env.get(name).is_some())
     }
 
+    /// The vendor whose key `spec` needs and nobody set.
+    pub fn missing_key(&self, spec: &str) -> Option<String> {
+        key_vendor(spec).filter(|vendor| self.api_key(vendor).is_none())
+    }
+
     /// Every variable that may hold a key: its value is scrubbed from messages.
     pub fn key_names(&self) -> impl Iterator<Item = &str> {
         self.key_envs.values().flatten().map(String::as_str)

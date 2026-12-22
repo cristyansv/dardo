@@ -1,4 +1,4 @@
-//! The app that started this brain. It sets what other apps cannot.
+//! Who an app is to this brain. The one that runs it sets what others cannot.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -7,6 +7,16 @@ use freefall_protocol::brain::SessionCreate;
 use freefall_protocol::owner::{MIN_TOKEN, Role, matches, proof};
 
 const NONCE: std::ops::RangeInclusive<usize> = 32..=128;
+
+/// Whose app it is.
+#[derive(Debug, PartialEq)]
+pub enum Standing {
+    /// Anybody's: it can only make the user's settings stricter.
+    Guest,
+    /// The one that runs this brain, so it sets them. With what shows it that
+    /// it reached its own brain, when there was a way to miss it.
+    Owner(Option<String>),
+}
 
 pub struct Owner {
     /// The app and this brain know it, and nobody else.

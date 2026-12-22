@@ -3,7 +3,6 @@
 //! at a time, whoever asked for it.
 
 mod apps;
-mod connection;
 mod control;
 mod doors;
 mod owner;
@@ -18,15 +17,15 @@ use std::io::{self, Write, stderr};
 use std::rc::Rc;
 
 use freefall_kernel::Config;
+use freefall_kernel::connection::Connection;
 use freefall_kernel::job::unless;
 use freefall_planner::Ids;
 use tokio::net::TcpListener;
 
 use self::apps::Apps;
-pub use self::connection::{Connection, Message};
 use self::control::Door;
 pub use self::control::{answering, ask, ports};
-use self::owner::Owner;
+use self::owner::{Owner, Standing};
 pub use self::services::{Call, LiveParts, Services};
 use self::session::Shared;
 
@@ -54,14 +53,15 @@ impl Brain {
         }
     }
 
-    /// Serve an app in this program until it lets go. The error says why it
-    /// gets no session.
+    /// Serve the app of this same program, which sets the user's settings,
+    /// until it lets go. The error says why it gets no session.
     pub async fn attend(&self, mut app: Connection) -> Result<(), &'static str> {
         let tell = async |message| {
             // It stops listening when it lets go.
             let _ = app.told.send(message);
         };
-        self.apps.attend(async || app.heard.recv().await, tell).await
+        let own = |_: &_| Ok(Standing::Owner(None));
+        self.apps.attend(async || app.heard.recv().await, tell, own).await
     }
 
     /// Let the user's other programs ask the session of the app, by the name

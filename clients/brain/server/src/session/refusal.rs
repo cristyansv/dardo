@@ -3,7 +3,7 @@
 use std::fmt;
 
 use freefall_gate::acting::ActingError;
-use freefall_kernel::config::{key_vendor, split_spec};
+use freefall_kernel::config::split_spec;
 use freefall_kernel::{Config, Platform};
 
 pub const BUSY: &str = "busy, stop the active task first";
@@ -71,7 +71,7 @@ pub fn is_scripted(spec: &str) -> bool {
 /// `Err`: the model needs a key and there is none. The text starts with whose
 /// key it is, because the Mac overlay shows 40 characters.
 pub fn check_key(spec: &str, config: &Config, platform: Platform) -> Result<(), Refusal> {
-    let Some(vendor) = key_vendor(spec).filter(|vendor| config.api_key(vendor).is_none()) else {
+    let Some(vendor) = config.missing_key(spec) else {
         return Ok(());
     };
     let variable = match config.key_envs.get(&vendor).and_then(|names| names.first()) {

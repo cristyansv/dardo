@@ -680,6 +680,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "freefall-app"
+version = "0.3.0"
+dependencies = [
+ "freefall-client-core",
+ "freefall-data",
+ "freefall-hands",
+ "freefall-kernel",
+ "freefall-lines",
+ "freefall-protocol",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "freefall-client-core"
 version = "0.3.0"
 dependencies = [
@@ -746,6 +761,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-foundation",
+ "serde",
  "tempfile",
  "tokio",
 ]
@@ -787,6 +803,7 @@ dependencies = [
  "futures-util",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "toml",
  "url",

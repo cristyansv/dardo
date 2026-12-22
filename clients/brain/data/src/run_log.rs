@@ -7,11 +7,10 @@ use std::io::{self, Write, stderr};
 use std::path::{Path, PathBuf};
 
 use freefall_kernel::SessionClock;
+use freefall_kernel::private::{self, reason};
 use freefall_planner::Journal;
 use serde::Serialize;
 use serde_json::Value;
-
-use crate::private::{self, reason};
 
 pub struct RunLog {
     clock: SessionClock,

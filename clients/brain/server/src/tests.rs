@@ -5,6 +5,7 @@ use std::io;
 use std::rc::Rc;
 use std::time::Duration;
 
+use freefall_kernel::connection::{Connection, Message};
 use freefall_kernel::testing::{Reply, ScriptedModel};
 use freefall_kernel::{Config, Job};
 use freefall_protocol::media::{self, MediaKind};
@@ -22,7 +23,7 @@ use tokio_tungstenite::{WebSocketStream, client_async};
 use crate::apps::Apps;
 use crate::session::Shared;
 use crate::session::testing::{FakeServices, jpeg};
-use crate::{Brain, Connection, Message, answering, ask, control};
+use crate::{Brain, answering, ask, control};
 
 struct Served {
     port: u16,
@@ -171,9 +172,9 @@ async fn an_app_in_the_same_program_needs_no_socket() {
         Message::Text(text) => serde_json::from_str::<Value>(&text).ok(),
         Message::Media(_) => None,
     };
-    app.told
-        .send(say("session.create", json!({"modes": ["dry-run"], "mode": "dry-run"})))
-        .unwrap();
+    // It is the user's own, so they can give it the mouse and the keyboard.
+    let drive = json!({"modes": ["drive"], "mode": "drive", "drive_consent": true});
+    app.told.send(say("session.create", drive)).unwrap();
     assert_eq!(event().await.unwrap()["type"], "session.created");
     assert_eq!(event().await.unwrap()["type"], "computer.label.updated");
     app.told.send(Message::Media(vec![1, 2, 3])).unwrap();

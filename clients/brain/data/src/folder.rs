@@ -4,10 +4,10 @@
 use std::fs::{self, Metadata};
 use std::path::Path;
 
+use freefall_kernel::private::reason;
 use serde_json::Value;
 
 use crate::Notes;
-use crate::private::reason;
 
 struct Store {
     name: &'static str,

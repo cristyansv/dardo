@@ -25,6 +25,7 @@ const OFFLINE: &[&str] = &[
     "whisper-local",
     "parakeet",
     "canary",
+    "cohere",
     "whisper",
 ];
 
@@ -33,8 +34,8 @@ fn company(vendor: &str) -> Option<&'static str> {
         "openrouter" => "OpenRouter",
         "openai" | "openai-responses" | "openai-realtime" | "realtime" | "openai-decisions" | "decisions"
         | "chatgpt" | "codex" => "OpenAI",
-        "anthropic" | "claude" => "Anthropic",
-        "gemini" | "google" | "gemini-live" | "gemini-duplex" | "gemini-computer-use" => "Google",
+        "anthropic" | "claude" | "claude-code" => "Anthropic",
+        "gemini" | "google" | "gemini-live" | "gemini-duplex" | "gemini-computer-use" | "gemini-decision" => "Google",
         "deepseek" => "DeepSeek",
         "dashscope" | "qwen" | "qwen-omni" => "Alibaba Cloud",
         "vercel" => "Vercel",
@@ -294,9 +295,17 @@ mod tests {
         assert_eq!(recipient("jev", &none).as_deref(), Some("TypeSafe"));
         assert_eq!(recipient("groq:whisper-large-v3", &none).as_deref(), Some("Groq"));
         assert_eq!(recipient("whisper-local", &none), None);
-        for local in ["parakeet:v3", "canary:180m-flash", "whisper:small", "off"] {
+        for local in [
+            "parakeet:v3",
+            "canary:180m-flash",
+            "cohere:transcribe-2-nano",
+            "whisper:small",
+            "off",
+        ] {
             assert_eq!(recipient(local, &none), None, "{local}");
         }
+        assert_eq!(recipient("claude-code:opus", &none).as_deref(), Some("Anthropic"));
+        assert_eq!(recipient("gemini-decision:x", &none).as_deref(), Some("Google"));
         assert_eq!(recipient("someco:model", &none).as_deref(), Some("someco"));
     }
 

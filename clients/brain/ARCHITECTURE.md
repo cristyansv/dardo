@@ -22,7 +22,7 @@ cli  ->  server  ->  live, planner, instant  ->  gate, lines  ->  pycompat
 |---|---|
 | `protocol` (`clients/protocol`) | The wire contract with the clients |
 | `pycompat` | How Python reads text, where a safety rule depends on it |
-| `kernel` | What everyone shares: frames, clock, settings, secret scrubbing, and the ports |
+| `kernel` | What everyone shares: frames, clock, settings, private files, secret scrubbing, and the ports |
 | `picture` | Screenshots as pixels: decode, encode, crop, compare |
 | `lines` | The command lines a model writes: parsing, drawing, elements, links |
 | `instant` | The few phrases that need no model: "scroll down", "next tab", "open example.com" |
@@ -79,8 +79,9 @@ that ends with its owner, so cleanup that must happen (releasing a held key)
 is awaited by its owner, not left to a cancelled task.
 
 An app in another process talks over a WebSocket (`Brain::serve`). An app in
-this one hands over two channels (`Brain::attend`). Both carry the same
-messages, so a session does not know the difference.
+this one hands over two channels (`Brain::attend`) and counts as the brain's
+owner without a token. Both carry the same messages, so a session does not know
+the difference.
 
 Errors are values. `unwrap` and `expect` only where the code above proves it.
 A panic in one session must not end the others.

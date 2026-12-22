@@ -1,0 +1,249 @@
+//! What the user chose.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use freefall_hands::Tolerance;
+use freefall_kernel::private;
+use freefall_protocol::Mode;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::shortcut::Shortcut;
+
+/// How fast the companion glides to what the agent points at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Speed {
+    Slow,
+    #[default]
+    Normal,
+    Fast,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// They saw the first steps to their end.
+    pub welcomed: bool,
+
+    // What it may do.
+    pub mode: Mode,
+    /// It may use their mouse and keyboard.
+    pub drive: bool,
+    /// Ask before sending, deleting, paying or entering a password.
+    pub confirmations: bool,
+    /// How many seconds a question waits.
+    pub countdown: u8,
+    pub tolerance: Tolerance,
+
+    // What it sees, and who else does.
+    /// The only app it sees and works in. `None`: the whole screen.
+    pub only_app: Option<String>,
+    /// Its own windows are in the pictures too.
+    pub sees_itself: bool,
+    /// The companies they agreed to share with. `None`: nobody asked them yet.
+    pub agreed: Option<BTreeSet<String>>,
+    /// Remember their last tasks and what they prefer.
+    pub memory: bool,
+
+    // What it shows.
+    pub companion: bool,
+    pub follows_pointer: bool,
+    pub speed: Speed,
+    pub drawing: bool,
+    /// The model finds its drawings in the pictures.
+    pub drawings_seen: bool,
+
+    /// `vendor:model`. `None`: the first one that works on this Mac.
+    pub model: Option<String>,
+
+    // Voice.
+    /// The microphone, by the id macOS gives it. `None`: the one of the system.
+    pub microphone: Option<String>,
+    /// Who writes down what they say. `None`: as the brain's settings say.
+    pub speech: Option<String>,
+    /// The language they speak, such as `es`. Empty: detect it.
+    pub language: String,
+    /// Read the answers aloud.
+    pub speaks: bool,
+    /// Which voice of the system. `None`: the usual one.
+    pub voice: Option<String>,
+    /// From 0 to 1.
+    pub rate: f64,
+
+    // Shortcuts.
+    /// `None`: the one that works on this Mac.
+    pub talk: Option<Shortcut>,
+    pub open: Option<Shortcut>,
+    /// Besides Esc twice.
+    pub stop: Option<Shortcut>,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            welcomed: false,
+            mode: Mode::Background,
+            drive: false,
+            confirmations: true,
+            countdown: 3,
+            tolerance: Tolerance::default(),
+            only_app: None,
+            sees_itself: false,
+            agreed: None,
+            memory: true,
+            companion: true,
+            follows_pointer: true,
+            speed: Speed::default(),
+            drawing: true,
+            drawings_seen: true,
+            model: None,
+            microphone: None,
+            speech: None,
+            language: String::new(),
+            speaks: false,
+            voice: None,
+            rate: 0.5,
+            talk: None,
+            open: Some(Shortcut::open()),
+            stop: None,
+        }
+    }
+}
+
+impl Settings {
+    pub fn load(file: &Path) -> Settings {
+        Settings::read(&fs::read(file).unwrap_or_default())
+    }
+
+    pub fn save(&self, file: &Path) -> io::Result<()> {
+        private::replace(file, &serde_json::to_vec_pretty(self)?)
+    }
+
+    /// Another version may have written them, or the user by hand: what
+    /// nobody understands is as if it was not there, and the rest holds.
+    fn read(text: &[u8]) -> Settings {
+        let given: Map<String, Value> = serde_json::from_slice(text).unwrap_or_default();
+        let alone = |(name, value): &(String, Value)| serde_json::from_value::<Settings>(json!({name: value})).is_ok();
+        let understood: Map<_, _> = given.into_iter().filter(alone).collect();
+        let mut settings: Settings = serde_json::from_value(understood.into()).unwrap_or_default();
+        settings.tidy();
+        settings
+    }
+
+    /// Whatever the file or a control says, these hold afterwards.
+    pub fn tidy(&mut self) {
+        self.countdown = self.countdown.clamp(1, 10);
+        self.rate = if self.rate.is_finite() {
+            self.rate.clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
+        if self.mode == Mode::Drive && !self.drive {
+            self.mode = Mode::Background;
+        }
+        let blank = |text: &mut Option<String>| {
+            if text.as_ref().is_some_and(|text| text.trim().is_empty()) {
+                *text = None;
+            }
+        };
+        for text in [&mut self.only_app, &mut self.model, &mut self.speech] {
+            blank(text);
+        }
+        // Earlier ones keep their keys.
+        let mut used: Vec<Shortcut> = vec![];
+        for shortcut in [&mut self.talk, &mut self.open, &mut self.stop] {
+            if shortcut.as_ref().is_some_and(|s| s.refusal(&used).is_some()) {
+                *shortcut = None;
+            }
+            used.extend(shortcut.clone());
+        }
+    }
+
+    /// Hold it to talk. `changes_keyboard`: what macOS changes the keyboard
+    /// with on this Mac.
+    pub fn talk_shortcut(&self, changes_keyboard: &[Shortcut]) -> Shortcut {
+        self.talk
+            .clone()
+            .unwrap_or_else(|| match changes_keyboard.contains(&Shortcut::talk()) {
+                true => Shortcut::talk_elsewhere(),
+                false => Shortcut::talk(),
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nothing_leaves_and_nothing_is_touched_until_the_user_says_so() {
+        let settings = Settings::load(Path::new("/nowhere/settings.json"));
+        assert_eq!(settings, Settings::default());
+        assert_eq!((settings.agreed, settings.drive, settings.speaks), (None, false, false));
+        assert!(settings.confirmations);
+    }
+
+    #[test]
+    fn come_back_as_they_were() {
+        let mut settings = Settings {
+            mode: Mode::Drive,
+            drive: true,
+            tolerance: Tolerance::Assistive,
+            only_app: Some("Notes".into()),
+            agreed: Some(["Anthropic".into()].into()),
+            speed: Speed::Fast,
+            model: Some("claude-code:claude-opus-5-6".into()),
+            talk: Some("option+cmd+k".parse().unwrap()),
+            open: None,
+            ..Settings::default()
+        };
+        settings.tidy();
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join("Freefall/settings.json");
+        settings.save(&file).unwrap();
+        assert_eq!(Settings::load(&file), settings);
+    }
+
+    #[test]
+    fn what_nobody_understands_leaves_the_rest_alone() {
+        let settings = Settings::read(br#"{"tolerance": "none", "mode": 7, "from_tomorrow": [], "countdown": 5}"#);
+        assert_eq!(
+            settings,
+            Settings {
+                countdown: 5,
+                ..Settings::default()
+            }
+        );
+        assert_eq!(Settings::read(b"{half a file"), Settings::default());
+    }
+
+    #[test]
+    fn what_cannot_be_is_put_right() {
+        let settings = Settings::read(
+            br#"{"mode": "drive", "countdown": 200, "rate": -3, "only_app": " ", "model": "",
+                "talk": "cmd+space", "stop": "shift+cmd+space"}"#,
+        );
+        assert_eq!(
+            settings,
+            Settings {
+                countdown: 10,
+                rate: 0.0,
+                ..Settings::default()
+            }
+        );
+    }
+
+    #[test]
+    fn talking_works_where_macos_changes_the_keyboard_with_its_shortcut() {
+        let mut settings = Settings::default();
+        assert_eq!(settings.talk_shortcut(&[]), Shortcut::talk());
+        assert_eq!(settings.talk_shortcut(&[Shortcut::talk()]), Shortcut::talk_elsewhere());
+        // Who chose it on purpose keeps it.
+        settings.talk = Some(Shortcut::talk());
+        assert_eq!(settings.talk_shortcut(&[Shortcut::talk()]), Shortcut::talk());
+    }
+}

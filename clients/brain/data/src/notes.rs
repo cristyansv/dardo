@@ -3,18 +3,16 @@
 //! may change at the same moment.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
-use std::{fmt, thread};
 
+use freefall_kernel::private::{self, reason};
 use freefall_planner::AppNotes;
 use freefall_pycompat::text::is_printable;
 use serde::Serialize;
 use serde_json::{Map, Value};
-
-use crate::private::{self, reason};
 
 /// Of the file.
 const VERSION: u32 = 1;
@@ -138,32 +136,20 @@ impl Notes {
         locked.map_err(|e| self.cannot("lock", &e))
     }
 
-    /// A reader finds the old file or the new one, never a part of one.
     fn write(&self, all: &ByApp) -> Result<(), NotesError> {
         if all.is_empty() {
             return self.delete();
         }
-        let write = || {
-            let text = serde_json::to_vec_pretty(&Stored {
-                version: VERSION,
-                apps: all,
-            })?;
-            let mut new = tempfile::Builder::new()
-                .prefix("app-notes.json.")
-                .suffix(".tmp")
-                .tempfile_in(self.file.parent().unwrap_or(Path::new(".")))?;
-            new.write_all(&text)?;
-            let new = new.into_temp_path();
-            when_closed(|| fs::rename(&new, &self.file))
+        let stored = Stored {
+            version: VERSION,
+            apps: all,
         };
-        write().map_err(|e| self.cannot("write", &e))
+        let text = serde_json::to_vec_pretty(&stored).expect("texts are JSON");
+        private::replace(&self.file, &text).map_err(|e| self.cannot("write", &e))
     }
 
     fn delete(&self) -> Result<(), NotesError> {
-        match when_closed(|| fs::remove_file(&self.file)) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(self.cannot("delete", &e)),
-            _ => Ok(()),
-        }
+        private::delete(&self.file).map_err(|e| self.cannot("delete", &e))
     }
 
     fn cannot(&self, what: &str, error: &io::Error) -> NotesError {
@@ -232,21 +218,8 @@ fn refusal(why: impl Into<String>) -> NotesError {
     NotesError(why.into())
 }
 
-/// Windows does not replace or delete a file that another program has open
-/// ("access denied" and "in use"). A virus scanner closes it in a moment.
-fn when_closed(change: impl Fn() -> io::Result<()>) -> io::Result<()> {
-    for wait in [1, 4, 16, 32, 64] {
-        match change() {
-            Err(e) if matches!(e.raw_os_error(), Some(5 | 32)) => thread::sleep(Duration::from_millis(wait)),
-            done => return done,
-        }
-    }
-    change()
-}
-
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
     use std::{fs, thread};
 
     use serde_json::json;
@@ -470,24 +443,5 @@ mod tests {
             refused.starts_with("cannot lock ") && !refused.contains("os error"),
             "{refused}"
         );
-    }
-
-    #[test]
-    fn a_file_another_program_has_open_is_tried_again() {
-        let fails = |times: usize, code| {
-            let tried = Cell::new(0);
-            let done = when_closed(|| {
-                tried.set(tried.get() + 1);
-                if tried.get() > times {
-                    return Ok(());
-                }
-                Err(io::Error::from_raw_os_error(code))
-            });
-            (done.is_ok(), tried.get())
-        };
-        assert_eq!(fails(2, 5), (true, 3));
-        assert_eq!(fails(2, 32), (true, 3));
-        assert_eq!(fails(usize::MAX, 32), (false, 6), "it does not wait forever");
-        assert_eq!(fails(2, 13), (false, 1), "nothing else gets better by waiting");
     }
 }

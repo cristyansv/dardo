@@ -68,7 +68,7 @@ impl LiveMode {
         let config = &self.place.config;
         // The app cannot offer the user's own Claude Code, so whoever wants it
         // says so in the settings, and that counts.
-        let picked = picked.filter(|_| !is_claude_code(&config.live_provider));
+        let picked = picked.filter(|_| !egress::gets_words(&config.live_provider));
         let allowed = self.check(picked.as_deref());
         let spec = picked.unwrap_or_else(|| config.live_provider.clone());
         if let Err(why) = allowed {
@@ -104,8 +104,7 @@ impl LiveMode {
         if !self.place.terms.owner {
             egress::check(egress::Job::Live, spec, config)?;
         }
-        // Claude Code only gets words.
-        if voice_stays_local(config) && !is_claude_code(spec) {
+        if voice_stays_local(config) && !egress::gets_words(spec) {
             let why = kept_here_by(config);
             return Err(format!("{why}: Live mode would stream your voice to its model"));
         }
@@ -115,7 +114,7 @@ impl LiveMode {
     fn finder(&self, spec: &str) -> Finder {
         let place = &self.place;
         // No other company gets to see the screen because of Claude Code.
-        let pointer = if is_claude_code(spec) {
+        let pointer = if egress::gets_words(spec) {
             spec
         } else {
             &place.config.grounder
@@ -191,10 +190,6 @@ impl LiveMode {
     fn tell(&self, state: LiveState) {
         self.place.client.wire.tell(ev::LIVE_STATE, &state);
     }
-}
-
-fn is_claude_code(spec: &str) -> bool {
-    split_spec(spec).0 == "claude-code"
 }
 
 /// The setting that keeps the voice on this computer.

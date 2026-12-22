@@ -12,12 +12,14 @@
 
 pub mod clock;
 pub mod config;
+pub mod connection;
 pub mod decider;
 pub mod egress;
 pub mod frame;
 pub mod job;
 pub mod language;
 pub mod model;
+pub mod private;
 pub mod redact;
 pub mod ring;
 pub mod speech;

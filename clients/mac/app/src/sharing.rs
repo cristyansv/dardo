@@ -1,0 +1,218 @@
+//! Who gets what the app sees and hears. Nothing leaves the Mac before the
+//! user agreed to everybody in it.
+
+use std::collections::BTreeSet;
+
+use freefall_client_core::disclosure::recipient;
+use freefall_kernel::Config;
+use freefall_kernel::egress::{gets_words, speech_is_local};
+
+use crate::settings::Settings;
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Sharing {
+    /// Companies, and servers that are not on this Mac.
+    to: Vec<String>,
+    /// What the user says becomes text here.
+    voice_stays: bool,
+    /// All the time, and not only when the user asks for something.
+    live: bool,
+}
+
+impl Sharing {
+    /// With a brain that has these settings.
+    pub fn of(config: &Config, live: bool) -> Sharing {
+        let mut asked = vec![&config.provider, &config.decider, &config.stt];
+        let mut voice_stays = speech_is_local(&config.stt, config);
+        if live {
+            asked.push(&config.live_provider);
+            if !gets_words(&config.live_provider) {
+                voice_stays = false;
+                // It finds the places that the live model talks about.
+                asked.extend(Some(&config.grounder).filter(|finder| config.missing_key(finder).is_none()));
+            }
+        }
+        let address = |vendor: &str| Some(config.base_url_unchecked(vendor));
+        let mut to: Vec<String> = vec![];
+        for name in asked.into_iter().filter_map(|model| recipient(model, &address)) {
+            if !to.contains(&name) {
+                to.push(name);
+            }
+        }
+        Sharing { to, voice_stays, live }
+    }
+
+    pub fn to(&self) -> &[String] {
+        &self.to
+    }
+
+    /// The ones the user has not agreed to.
+    pub fn new_to(&self, agreed: Option<&BTreeSet<String>>) -> Vec<&str> {
+        let known = |name: &&str| agreed.is_some_and(|agreed| agreed.contains(*name));
+        self.to.iter().map(String::as_str).filter(|name| !known(name)).collect()
+    }
+
+    /// Also when nobody gets anything, the user is told so once.
+    pub fn is_agreed(&self, agreed: Option<&BTreeSet<String>>) -> bool {
+        agreed.is_some() && self.new_to(agreed).is_empty()
+    }
+
+    /// For whoever reads it before they agree, and at any time after that.
+    pub fn sentence(&self, settings: &Settings) -> String {
+        if self.to.is_empty() {
+            return "Your screen and your voice stay on this Mac.".into();
+        }
+        let when = if self.live {
+            "While Live is on"
+        } else {
+            "When you ask for something"
+        };
+        let mut what: Vec<String> = match &settings.only_app {
+            Some(app) => vec![format!("the windows of {app}"), "the text in them".into()],
+            None => vec!["your screen".into(), "the text in it".into()],
+        };
+        if !self.voice_stays {
+            what.push("your voice".into());
+        }
+        if settings.memory {
+            what.push("what you asked before".into());
+        }
+        let voice = if self.voice_stays {
+            " Your voice stays on this Mac."
+        } else {
+            ""
+        };
+        format!("{when}, Freefall sends {} to {}.{voice}", list(&what), list(&self.to))
+    }
+}
+
+/// "one", "one and two", "one, two and three".
+pub fn list(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The brain of whoever has no key: Claude Code plans, and a model on
+    /// this Mac writes down what they say.
+    fn claude() -> Config {
+        Config {
+            provider: "claude-code:claude-opus-5-6".into(),
+            decider: "local".into(),
+            stt: "cohere:transcribe-2-nano".into(),
+            live_provider: "claude-code:claude-opus-5-6".into(),
+            ..Config::default()
+        }
+    }
+
+    fn keys(names: &[&str]) -> Config {
+        Config {
+            env: names.iter().map(|name| (name.to_string(), "x".to_string())).collect(),
+            ..Config::default()
+        }
+    }
+
+    fn agreed(names: &[&str]) -> Option<BTreeSet<String>> {
+        Some(names.iter().map(|name| name.to_string()).collect())
+    }
+
+    #[test]
+    fn everybody_the_brain_asks_is_named_once() {
+        let config = Config {
+            provider: "openrouter:google/gemini-3.1-flash-lite".into(),
+            decider: "openai:gpt-6-luna".into(),
+            stt: "openai:gpt-4o-mini-transcribe".into(),
+            ..Config::default()
+        };
+        assert_eq!(
+            Sharing::of(&config, false).to(),
+            ["OpenRouter (Google model)", "OpenAI"]
+        );
+        assert_eq!(Sharing::of(&claude(), false).to(), ["Anthropic"]);
+    }
+
+    #[test]
+    fn a_server_on_another_computer_is_named() {
+        let at = |url: &str| Config {
+            provider: "ollama:qwen3-vl:4b".into(),
+            base_urls: [("ollama".into(), url.into())].into(),
+            ..claude()
+        };
+        assert!(Sharing::of(&at("http://127.0.0.1:11434"), false).to().is_empty());
+        assert_eq!(
+            Sharing::of(&at("http://gpu-box.lan:11434"), false).to(),
+            ["the Ollama server at gpu-box.lan"]
+        );
+    }
+
+    #[test]
+    fn a_conversation_may_be_with_somebody_else() {
+        let with = |live: &str, config: Config| Config {
+            live_provider: live.into(),
+            provider: claude().provider,
+            decider: claude().decider,
+            stt: claude().stt,
+            ..config
+        };
+        let live = |config: &Config| Sharing::of(config, true);
+        let words = live(&claude());
+        assert_eq!((words.to(), words.voice_stays), (&["Anthropic".to_string()][..], true));
+        let voice = live(&with("openai-realtime:x", keys(&[])));
+        assert_eq!(
+            (voice.to().last().unwrap().as_str(), voice.voice_stays),
+            ("OpenAI", false)
+        );
+        // Without a key nobody asks the one that finds places.
+        let finds = live(&with("openai-realtime:x", keys(&["GEMINI_API_KEY"])));
+        assert_eq!(finds.to(), ["Anthropic", "OpenAI", "Google"]);
+    }
+
+    #[test]
+    fn whoever_is_new_needs_a_yes() {
+        let sharing = Sharing::of(&claude(), false);
+        assert_eq!(sharing.new_to(None), ["Anthropic"]);
+        assert_eq!(sharing.new_to(agreed(&["OpenAI"]).as_ref()), ["Anthropic"]);
+        assert!(!sharing.is_agreed(agreed(&["OpenAI"]).as_ref()));
+        assert!(sharing.is_agreed(agreed(&["Anthropic", "OpenAI"]).as_ref()));
+        // Nobody gets anything, which the user has to read all the same.
+        let nobody = Sharing::default();
+        assert!(!nobody.is_agreed(None) && nobody.is_agreed(agreed(&[]).as_ref()));
+    }
+
+    #[test]
+    fn one_sentence_says_what_goes_where() {
+        let settings = Settings::default();
+        let sentence = |sharing: &Sharing| sharing.sentence(&settings);
+        assert_eq!(
+            sentence(&Sharing::default()),
+            "Your screen and your voice stay on this Mac."
+        );
+        let sharing = Sharing::of(&claude(), false);
+        assert_eq!(
+            sentence(&sharing),
+            "When you ask for something, Freefall sends your screen, the text in it and what you asked before to \
+             Anthropic. Your voice stays on this Mac."
+        );
+        let private = Settings {
+            only_app: Some("Notes".into()),
+            memory: false,
+            ..Settings::default()
+        };
+        let live = Sharing {
+            to: vec!["Anthropic".into(), "OpenAI".into()],
+            voice_stays: false,
+            live: true,
+        };
+        assert_eq!(
+            live.sentence(&private),
+            "While Live is on, Freefall sends the windows of Notes, the text in them and your voice to Anthropic and \
+             OpenAI."
+        );
+    }
+}

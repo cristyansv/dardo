@@ -7,6 +7,7 @@ use std::convert::Infallible;
 use std::rc::Rc;
 use std::time::Duration;
 
+use freefall_kernel::connection::Message;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::testing::{ScriptedDecider, ScriptedModel, ScriptedRecognizer};
 use freefall_kernel::{Config, Decider, Job, Model, Recognizer};
@@ -22,7 +23,7 @@ use tokio::time::sleep;
 
 use super::workplace::Workplace;
 use super::{Session, Shared};
-use crate::connection::Message;
+use crate::owner::Standing;
 use crate::services::{Call, LiveParts, Services};
 
 pub const WIDTH: usize = 128;
@@ -271,8 +272,11 @@ impl World {
         create.as_object_mut().unwrap().extend(asked);
         let create = serde_json::from_value(create).unwrap();
         let (out, mut events) = unbounded_channel();
-        let proof = owner.then(|| "proof".into());
-        let (session, wishes) = Session::open(create, proof, &shared, out).unwrap();
+        let standing = match owner {
+            true => Standing::Owner(None),
+            false => Standing::Guest,
+        };
+        let (session, wishes) = Session::open(create, standing, &shared, out).unwrap();
         // The greeting.
         while events.try_recv().is_ok() {}
         let session = Rc::new(session);

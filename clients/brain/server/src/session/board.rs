@@ -177,8 +177,8 @@ mod tests {
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
     use super::*;
-    use crate::connection::Message;
     use crate::session::testing::event;
+    use freefall_kernel::connection::Message;
 
     fn board() -> (Board, UnboundedReceiver<Message>) {
         let (out, app) = unbounded_channel();

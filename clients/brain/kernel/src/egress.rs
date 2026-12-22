@@ -79,6 +79,12 @@ pub fn speech_is_local(spec: &str, config: &Config) -> bool {
         || (vendor == "openai-compatible" && on_this_computer(config, &vendor))
 }
 
+/// The live model gets what the user says in words, which are written down on
+/// this computer, and never their voice.
+pub fn gets_words(live: &str) -> bool {
+    split_spec(live).0 == "claude-code"
+}
+
 /// A planner on this computer keeps every job the user did not name on it:
 /// a key in the environment alone never sends the screen or the voice to its
 /// company. Returns what changed, in plain words.

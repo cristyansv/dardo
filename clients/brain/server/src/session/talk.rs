@@ -186,8 +186,8 @@ mod tests {
     use tokio::time::sleep;
 
     use super::*;
-    use crate::connection::Message;
     use crate::session::testing::event;
+    use freefall_kernel::connection::Message;
 
     struct World {
         talk: Talk,

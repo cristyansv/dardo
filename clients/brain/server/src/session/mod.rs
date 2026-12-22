@@ -27,6 +27,7 @@ use std::convert::Infallible;
 use std::future::pending;
 use std::rc::Rc;
 
+use freefall_kernel::connection::Message;
 use freefall_kernel::{Config, SessionClock};
 use freefall_planner::Ids;
 use freefall_protocol::brain::{ClientEvent, ClientState, Incoming, InputTextAppend, LiveStart, SessionCreate, TaskId};
@@ -45,7 +46,7 @@ use self::talk::Talk;
 use self::terms::Terms;
 use self::wire::Wire;
 use self::workplace::Workplace;
-use crate::connection::Message;
+use crate::owner::Standing;
 use crate::services::Services;
 
 /// What the sessions of a brain share.
@@ -82,16 +83,20 @@ pub enum Wish {
 }
 
 impl Session {
-    /// `proof`: the answer for the app that started this brain. The app gets
-    /// what is said to `out`, and [`Session::work`] what it wishes for.
+    /// The app gets what is said to `out`, and [`Session::work`] what it
+    /// wishes for.
     pub fn open(
         asked: SessionCreate,
-        proof: Option<String>,
+        standing: Standing,
         shared: &Shared,
         out: UnboundedSender<Message>,
     ) -> Result<(Session, UnboundedReceiver<Wish>), String> {
         let config = shared.config.clone();
-        let terms = Terms::agree(asked, proof.is_some(), &config)?;
+        let (owner, owner_proof) = match standing {
+            Standing::Guest => (false, None),
+            Standing::Owner(proof) => (true, proof),
+        };
+        let terms = Terms::agree(asked, owner, &config)?;
         let clock = SessionClock::start();
         let wire = Rc::new(Wire::new(format!("s_{}", random_hex()?), clock, out));
         let created = SessionCreated {
@@ -101,7 +106,7 @@ impl Session {
             decider: Some(config.decider.clone()),
             stt: Some(config.stt.clone()),
             voice_local: Some(voice_stays_local(&config)),
-            owner_proof: proof,
+            owner_proof,
             routines: None,
         };
         wire.tell(ev::SESSION_CREATED, &created);

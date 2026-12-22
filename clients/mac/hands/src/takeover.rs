@@ -1,6 +1,7 @@
 //! When what the user does with the mouse or the keyboard means: stop.
 
 use freefall_system::Point;
+use serde::{Deserialize, Serialize};
 
 /// What the user did.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -27,7 +28,8 @@ pub enum Verdict {
 
 /// How much the pointer has to move to mean it. Head pointers, joysticks and
 /// eye trackers move a little by themselves.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Tolerance {
     Sensitive,
     #[default]

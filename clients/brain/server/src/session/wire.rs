@@ -3,13 +3,12 @@
 use std::cell::Cell;
 
 use freefall_kernel::SessionClock;
+use freefall_kernel::connection::Message;
 use freefall_protocol::brain::encode_brain;
 use freefall_protocol::media::{MediaKind, encode};
 use freefall_protocol::{ErrorEvent, LabelUpdated, ev};
 use serde::Serialize;
 use tokio::sync::mpsc::UnboundedSender;
-
-use crate::connection::Message;
 
 /// What the agent is doing, in the app's words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

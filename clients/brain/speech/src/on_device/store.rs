@@ -10,6 +10,7 @@ use freefall_http::Http;
 use freefall_kernel::SpeechError;
 use freefall_kernel::config::Env;
 use freefall_kernel::job::off_thread;
+use freefall_kernel::private::reason;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
@@ -34,7 +35,7 @@ pub enum StoreError {
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            StoreError::Folder(e) => write!(f, "Cannot create the speech model folder: {}", Reason(e)),
+            StoreError::Folder(e) => write!(f, "Cannot create the speech model folder: {}", reason(e)),
             StoreError::Download(e) => {
                 write!(
                     f,
@@ -45,23 +46,13 @@ impl fmt::Display for StoreError {
             StoreError::Unexpected(name) => {
                 write!(f, "The downloaded file {name} is not the expected one. Try again.")
             }
-            StoreError::Save(e) => write!(f, "Cannot save the speech model: {}", Reason(e)),
-            StoreError::Remove(e) => write!(f, "Cannot remove the speech model: {}", Reason(e)),
+            StoreError::Save(e) => write!(f, "Cannot save the speech model: {}", reason(e)),
+            StoreError::Remove(e) => write!(f, "Cannot remove the speech model: {}", reason(e)),
         }
     }
 }
 
 impl std::error::Error for StoreError {}
-
-/// An error of the system without its number.
-struct Reason<'a>(&'a io::Error);
-
-impl fmt::Display for Reason<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let text = self.0.to_string();
-        f.write_str(text.split(" (os error").next().unwrap_or(&text))
-    }
-}
 
 #[derive(Debug, Clone)]
 pub struct Store {

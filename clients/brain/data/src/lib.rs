@@ -3,7 +3,6 @@
 
 mod folder;
 mod notes;
-mod private;
 mod run_log;
 
 pub use folder::report;

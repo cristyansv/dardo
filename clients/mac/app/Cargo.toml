@@ -1,0 +1,21 @@
+[package]
+name = "freefall-app"
+description = "The Mac app without its windows: what the user chose, a session with the brain, and what there is to see"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+freefall-client-core.workspace = true
+freefall-data.workspace = true
+freefall-hands.workspace = true
+freefall-kernel.workspace = true
+freefall-lines.workspace = true
+freefall-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+tempfile.workspace = true

@@ -247,9 +247,9 @@ mod tests {
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
     use super::*;
-    use crate::connection::Message;
     use crate::session::testing::event;
     use crate::session::wire::Wire;
+    use freefall_kernel::connection::Message;
 
     struct World {
         hands: RunHands,

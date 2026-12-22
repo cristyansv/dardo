@@ -142,8 +142,8 @@ mod tests {
     use tokio::time::Instant;
 
     use super::*;
-    use crate::connection::Message;
     use crate::session::testing::event;
+    use freefall_kernel::connection::Message;
 
     fn client() -> (Client, UnboundedReceiver<Message>) {
         let (out, app) = unbounded_channel();
