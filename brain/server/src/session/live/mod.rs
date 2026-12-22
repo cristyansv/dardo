@@ -104,12 +104,9 @@ impl LiveMode {
 
     fn finder(&self, spec: &str) -> Finder {
         let place = &self.place;
-        // No other company gets to see the screen because of Claude Code.
-        let pointer = if egress::gets_words(spec) {
-            spec
-        } else {
-            &place.config.grounder
-        };
+        // Claude Code points by itself, in the screenshot that it gets when
+        // something was not found.
+        let pointer = (!egress::gets_words(spec)).then_some(&place.config.grounder);
         Finder {
             desk: Rc::new(LiveDesk {
                 place: place.clone(),
@@ -118,7 +115,7 @@ impl LiveMode {
             eyes: Eyes::new(place.screen.ring.clone(), place.screen.hold.clone(), place.clock),
             // One that cannot be made is told with the first line.
             judge: place.decider().unwrap_or_default(),
-            pointer: place.services.model(pointer).ok(),
+            pointer: pointer.and_then(|spec| place.services.model(spec).ok()),
         }
     }
 
@@ -359,16 +356,13 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
-    async fn only_claude_sees_the_screen_with_claude_code() {
-        let (world, live) = world(json!({}), config());
-        desk(&world, &live).await;
-        assert_eq!(world.services.asked.borrow().last().unwrap(), CLAUDE);
-        let (world, live) = self::world(json!({}), Config::default());
-        desk(&world, &live).await;
-        assert_eq!(
-            *world.services.asked.borrow().last().unwrap(),
-            Config::default().grounder
-        );
+    async fn no_other_model_sees_the_screen_with_claude_code() {
+        let grounder = Config::default().grounder;
+        for (config, asks) in [(config(), false), (Config::default(), true)] {
+            let (world, live) = world(json!({}), config);
+            desk(&world, &live).await;
+            assert_eq!(world.services.asked.borrow().contains(&grounder), asks);
+        }
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

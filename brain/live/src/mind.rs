@@ -371,7 +371,7 @@ mod tests {
             model.prompt(1),
             format!("[what came of your commands]\nclick 100 50 (ok)\n\n{LOOK}")
         );
-        assert_eq!(start.elapsed().as_millis(), 450, "the screen had its time to react");
+        assert_eq!(start.elapsed().as_millis(), 1000, "the screen had its time to react");
     }
 
     #[tokio::test(start_paused = true)]

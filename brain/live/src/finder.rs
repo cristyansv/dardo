@@ -18,6 +18,8 @@ use crate::pointing::point_at;
 
 /// Between two looks at the accessibility tree when the screen stays still.
 const POLL: Duration = Duration::from_millis(250);
+/// Nothing comes any more on a screen that has been still for so long.
+const NOTHING_COMES: Duration = Duration::from_millis(300);
 const JUDGE_LIMIT: Duration = Duration::from_secs(6);
 const POINTING_LIMIT: Duration = Duration::from_secs(15);
 /// The judge reads this many elements at most.
@@ -70,7 +72,7 @@ impl Finder {
             }
             listed = elements;
             let left = end.saturating_duration_since(Instant::now());
-            if left.is_zero() {
+            if left.is_zero() || self.eyes.still_for() >= NOTHING_COMES {
                 break;
             }
             // It usually appears together with a new frame.
@@ -169,7 +171,7 @@ mod tests {
         let appears = async {
             sleep(Duration::from_millis(100)).await;
             world.desk.shows([button("Save", 100, 40)]);
-            world.push_screen(1.0, Some((0, 0)));
+            world.push_screen(0.1, Some((0, 0)));
         };
         let start = Instant::now();
         let finder = world.finder();
@@ -186,10 +188,23 @@ mod tests {
         let (found, ()) = futures_util::future::join(finder.find("Save", PATIENCE), appears).await;
         assert!(found.is_some());
         assert_eq!(start.elapsed(), POLL);
-        // And it does not wait for ever.
+        // On a screen where nothing changes any more, nothing comes.
         let start = Instant::now();
         assert_eq!(finder.find("Discard", PATIENCE).await, None);
-        assert_eq!(start.elapsed(), PATIENCE);
+        assert_eq!(start.elapsed(), POLL);
+        // And it does not wait for ever for one that always moves.
+        let start = Instant::now();
+        let video = async {
+            for i in 0..30 {
+                world.push_screen(world.clock.now(), Some((i, 0)));
+                sleep(Duration::from_millis(100)).await;
+            }
+        };
+        let gives_up = async {
+            assert_eq!(finder.find("Discard", PATIENCE).await, None);
+            assert_eq!(start.elapsed(), PATIENCE);
+        };
+        futures_util::future::join(video, gives_up).await;
     }
 
     #[tokio::test(start_paused = true)]

@@ -9,19 +9,19 @@ use freefall_kernel::{Frame, FrameRing, SessionClock};
 use freefall_lines::Point;
 use freefall_picture::{Area, Gray};
 use freefall_planner::FrameHold;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
-/// The screen seldom reacts to an action sooner than this, in seconds: a
-/// change that comes earlier is from before it.
-const REACTS_AFTER: f64 = 0.1;
 /// The screen may stay as it is.
 const A_LONG_TIME: Duration = Duration::from_secs(60 * 60);
-/// An action that changed nothing by now changes nothing.
-const REACTS_WITHIN: Duration = Duration::from_millis(450);
+/// An action that changed nothing by now changes nothing. A picture of before
+/// it costs more than the wait: the model does it again.
+const REACTS_WITHIN: Duration = Duration::from_secs(1);
+/// A button first shows that it was pressed, and then what it does.
+const SHOWS_WITHIN: Duration = Duration::from_millis(250);
 /// Nothing opens or slides any more when nothing changed for so long.
 const STILL: Duration = Duration::from_millis(150);
 /// A video never holds still.
-const MOVES_FOR: Duration = Duration::from_millis(500);
+const MOVES_FOR: Duration = Duration::from_millis(400);
 
 /// A pixel changed by more levels than a JPEG changes on its own.
 pub const VISIBLY: u8 = 24;
@@ -67,17 +67,23 @@ impl Eyes {
 
     /// The screen after an action that ended at `t`, once it has settled.
     pub async fn look_after(&self, t: f64) -> Option<Rc<Frame>> {
-        self.settle(t, REACTS_WITHIN).await;
+        self.settled(t).await;
         self.look()
     }
 
-    /// Wait until the screen has reacted to an action that ended at `t`, for
-    /// so long at most, and then until it holds still.
+    /// Wait until the screen shows what an action that ended at `t` did.
+    pub async fn settled(&self, t: f64) {
+        self.settle(t, REACTS_WITHIN).await;
+    }
+
+    /// The same, for so long at most when nothing changes.
     pub async fn settle(&self, t: f64, reacts_within: Duration) {
-        let reacted = |frame: &Frame| frame.changed && frame.t > t + REACTS_AFTER;
-        if self.ring.wait_for(reacted, reacts_within).await.is_none() {
+        let reacted = |frame: &Frame| frame.changed && frame.t > t;
+        let left = |limit: Duration| limit.saturating_sub(seconds(self.clock.now() - t));
+        if self.ring.wait_for(reacted, left(reacts_within)).await.is_none() {
             return;
         }
+        sleep(left(SHOWS_WITHIN.min(reacts_within))).await;
         let holds_still = async {
             loop {
                 let rest = self.moves_for();
@@ -93,8 +99,13 @@ impl Eyes {
 
     /// The screen is still when nothing changes for so much longer.
     fn moves_for(&self) -> Duration {
+        STILL.saturating_sub(self.still_for())
+    }
+
+    /// Since when nothing on the screen changed.
+    pub fn still_for(&self) -> Duration {
         let changed = self.ring.last_changed_t();
-        changed.map_or(Duration::ZERO, |t| STILL.saturating_sub(seconds(self.clock.now() - t)))
+        changed.map_or(Duration::MAX, |t| seconds(self.clock.now() - t))
     }
 
     /// How many times the screen changed so far.
@@ -191,18 +202,23 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn looks_once_the_screen_has_reacted_and_settled() {
         assert_eq!(seen_after([200], 0).await, (200, 350));
+        assert_eq!(seen_after([20], 0).await, (20, 250), "something was typed");
+        assert_eq!(
+            seen_after([20, 180], 0).await,
+            (180, 330),
+            "a button, and what it opens"
+        );
+        assert_eq!(seen_after([700], 0).await, (700, 850), "a slow app");
         assert_eq!(seen_after([200, 260, 320, 380], 0).await, (380, 530), "a window opened");
         assert_eq!(
             seen_after([200, 260], 1000).await,
             (260, 1000),
             "it has been still for long"
         );
-        // One from right after the action does not show its effect.
-        assert_eq!(seen_after([50], 0).await, (50, 450));
-        assert_eq!(seen_after([], 0).await, (0, 450));
+        assert_eq!(seen_after([], 0).await, (0, 1000), "it changed nothing");
         assert_eq!(
             seen_after((1..50).map(|i| 90 * i), 0).await,
-            (630, 680),
+            (630, 650),
             "a video plays"
         );
     }

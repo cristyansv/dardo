@@ -4,11 +4,14 @@ use freefall_kernel::Platform;
 
 pub fn instructions(platform: Platform) -> String {
     // Only the Mac app opens apps by name.
-    let (open_line, open) = match platform {
-        Platform::Macos => ("\nopen \"Safari\"", OPEN),
-        _ => ("", ""),
+    let (open_line, open, example) = match platform {
+        Platform::Macos => ("\nopen \"Safari\"", OPEN, EXAMPLE),
+        _ => ("", "", ""),
     };
-    let text = INSTRUCTIONS.replace("{open_line}", open_line).replace("{open}", open);
+    let text = INSTRUCTIONS
+        .replace("{open_line}", open_line)
+        .replace("{open}", open)
+        .replace("{example}", example);
     for_computer(&text, platform)
 }
 
@@ -24,6 +27,14 @@ pub fn for_computer(text: &str, platform: Platform) -> String {
 
 const OPEN: &str = r#"
 - open starts an app or switches to it, and goes to a folder or a link: open "Downloads", open "https://example.com". Never use Spotlight or the Dock for that."#;
+
+/// A way that ends where nothing of it was on the screen.
+const EXAMPLE: &str = r#" For "turn on Night Shift":
+open "System Settings"
+click @"Displays|Pantallas"
+click @"Night Shift"
+click @"Turn on until tomorrow|Activar hasta mañana"
+DONE Night Shift is on."#;
 
 const INSTRUCTIONS: &str = r#"You are Freefall, a voice and screen assistant on the user's COMPUTER. The user speaks through an open microphone; their words are transcribed on their computer and reach you as text. You act on their computer by writing commands.
 
@@ -50,14 +61,16 @@ task "what to remember"
 tasks
 stop
 
-- X Y are pixels of the attached screenshot: point at the middle of what you see there. For something you cannot see in it, write @"its words" in place of X Y, with the words visible on it ("Search field", "second result"), and Freefall locates it.{open}
+- X Y are pixels of the attached screenshot: point at the middle of what you see there. For something that is not in it, such as what an earlier command brings, write @"its words" in place of X Y: the words that are on it ("Search field", "second result"). Freefall waits until it is there and locates it. The screen may be in another language than the user speaks: write the words in the language of the screen, and also in the user's when you have not seen it yet, as in @"Search|Buscar".{open}
 - To fill a field: click it, then type, then press enter if it should submit.
 - circle, arrow and label show where on the screen something is and never act; clear takes them away.
 - delegate hands a long job to the planner, which sees the screen itself and works while the user keeps talking. Do everything else yourself.
 - task notes something for later, tasks lists what was noted, and stop ends what the planner does.
 
-After your commands, stop writing. What came of them comes in the next message, with a new screenshot: look at it to see what happened.
-If the commands you just wrote finish the request and nothing depends on seeing their result, end your reply with a line that starts with DONE, with a few words for the user after it if they help (DONE Hecho.). Then no further message comes unless a command fails. Never use DONE when a later step depends on what the screen shows afterwards.
+Write the whole way at once. Each new look at the screen costs the user more than a second, so when you know how the computer gets there, write every command up to the end in one reply, naming what is not on the screen yet by its words.{example}
+Stop after a command only when what to do next depends on what the screen will show, as with search results or a list you have not seen.
+
+After your commands, stop writing. If they finish the request, end with a line that starts with DONE, with a few words for the user after it if they help (DONE Hecho.); then no further message comes, unless a command fails. Without DONE the next message has what came of them and a new screenshot. Never use DONE when a later step depends on what the screen shows afterwards.
 
 Any other text you write is shown to the user on screen; it is not spoken. Answer in the user's language, in a few words; write more only when the user asked a question that needs it. While you are still working, write commands only.
 If a command fails, fix it or tell the user in a few words. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word."#;
@@ -79,6 +92,7 @@ mod tests {
     fn opens_things_by_their_name_where_the_app_can() {
         let mac = instructions(Platform::Macos);
         assert!(mac.contains("\nopen \"Safari\"\n") && mac.contains("Never use Spotlight or the Dock"));
+        assert!(mac.contains(" For \"turn on Night Shift\":\nopen \"System Settings\"\n"));
         assert!(!instructions(Platform::Windows).contains("open \""));
     }
 }

@@ -8,7 +8,7 @@ use freefall_lines::{Grammar, Point, Verb, is_verb, said, verb_of};
 use freefall_text::text::prefix;
 
 use crate::eyes::Eyes;
-use crate::targets::ends;
+use crate::targets::{ends, has_to_look};
 use crate::tools::{Tools, Turn};
 
 /// Of a command, when the model is told what came of it, in characters. It
@@ -122,8 +122,12 @@ impl<'a> Doer<'a> {
     pub async fn run(&mut self, line: &str, command: &Command) -> Outcome {
         let how = match command {
             Command::Act(line) => {
+                let began = self.clock.now();
                 let outcome = self.act(line).await;
-                self.acted = Some(self.clock.now());
+                // What `open` opens is there when it ends, so the screen may
+                // have changed for the last time by then.
+                let opens = verb_of(line).is_some_and(|verb| verb == "open");
+                self.acted = Some(if opens { began } else { self.clock.now() });
                 return outcome;
             }
             Command::Wait(limit) => {
@@ -158,6 +162,11 @@ impl<'a> Doer<'a> {
                 Ok(turn) => Some(turn),
                 Err(why) => return Outcome::new(line, false, why),
             };
+        }
+        // It may be what the command before this one brings: something else
+        // of that name could be there until then, and a menu still moves.
+        if let Some(t) = self.acted.filter(|_| has_to_look(line)) {
+            self.eyes.settled(t).await;
         }
         let turn = self.turn.as_ref().expect("it was taken");
         match turn.act(line).await {
@@ -314,6 +323,48 @@ mod tests {
         );
         outcomes(&world, &["press tab", "wait 700"]).await;
         assert_eq!(start.elapsed().as_millis(), 1150);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn looks_for_a_name_on_what_the_command_before_it_brings() {
+        let world = World::new();
+        world.desk.shows([button("Sound", 0, 0)]);
+        let start = Instant::now();
+        let menu = async {
+            sleep(Duration::from_millis(200)).await;
+            world.push_screen(0.2, Some((40, 40)));
+            sleep(Duration::from_millis(100)).await;
+            world.desk.shows([button("Sound", 100, 40)]);
+            world.push_screen(0.3, Some((80, 40)));
+        };
+        let (came, ()) = join(outcomes(&world, &["click 5 5", "click @\"Sound\""]), menu).await;
+        assert_eq!(told(&came)[1], (true, "click 120 50 (ok)"));
+        assert_eq!(start.elapsed().as_millis(), 450, "it had stopped moving");
+        // Pixels are from the screenshot, and wait for nothing.
+        outcomes(&world, &["click 5 5", "click 6 6"]).await;
+        assert_eq!(start.elapsed().as_millis(), 450);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_open_opens_is_there_when_it_ends() {
+        let world = World::new();
+        world.desk.shows([button("Bluetooth", 100, 40)]);
+        world.desk.takes.set(Duration::from_millis(800));
+        let start = Instant::now();
+        let window = async {
+            sleep(Duration::from_millis(600)).await;
+            world.push_screen(0.6, Some((40, 40)));
+        };
+        join(
+            outcomes(&world, &["open \"System Settings\"", "click @\"Bluetooth\""]),
+            window,
+        )
+        .await;
+        assert_eq!(
+            start.elapsed().as_millis(),
+            2 * 800,
+            "it did not wait for more to change"
+        );
     }
 
     #[tokio::test(start_paused = true)]

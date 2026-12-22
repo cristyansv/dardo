@@ -134,6 +134,28 @@ impl Wanted {
         score.min(1.0)
     }
 
+    /// The one that fits best, and how well.
+    fn best_of<'a>(&self, elements: &'a [Element]) -> Option<(f64, &'a Element)> {
+        let scored = || elements.iter().map(|e| (self.score(e), e));
+        let top = scored().map(|(score, _)| score).fold(0.0, f64::max);
+        if top < ENOUGH {
+            return None;
+        }
+        let element = match self.place {
+            // Of equal names the one in an open menu or dialog, which is on
+            // top, and then the higher one.
+            None => scored()
+                .filter(|(score, _)| *score == top)
+                .map(|(_, e)| e)
+                .min_by_key(|e| (e.layer.is_empty(), e.area.y)),
+            Some(place) => nth(
+                place,
+                scored().filter(|(score, _)| *score >= top - SAME_LIST).map(|(_, e)| e),
+            ),
+        };
+        Some((top, element?))
+    }
+
     /// The share of the words that the element's names have.
     fn share_named_by(&self, element: &Element) -> f64 {
         if self.words.is_empty() {
@@ -150,26 +172,15 @@ impl Wanted {
     }
 }
 
-/// The element `target` means. `None`: no name comes close enough.
+/// The element `target` means. It can have several names, as in
+/// `Appearance|Apariencia`: whoever wrote it did not know the language of the
+/// screen. `None`: no name comes close enough.
 pub fn best<'a>(target: &str, elements: &'a [Element]) -> Option<&'a Element> {
-    let wanted = Wanted::read(target);
-    let scored = || elements.iter().map(|e| (wanted.score(e), e));
-    let top = scored().map(|(score, _)| score).fold(0.0, f64::max);
-    if top < ENOUGH {
-        return None;
-    }
-    match wanted.place {
-        // Of equal names the one in an open menu or dialog, which is on top,
-        // and then the higher one.
-        None => scored()
-            .filter(|(score, _)| *score == top)
-            .map(|(_, e)| e)
-            .min_by_key(|e| (e.layer.is_empty(), e.area.y)),
-        Some(place) => nth(
-            place,
-            scored().filter(|(score, _)| *score >= top - SAME_LIST).map(|(_, e)| e),
-        ),
-    }
+    let found = target
+        .split('|')
+        .filter_map(|name| Wanted::read(name).best_of(elements));
+    let (_, element) = found.reduce(|first, next| if next.0 > first.0 { next } else { first })?;
+    Some(element)
 }
 
 /// One of the rows of a list, in reading order. The heading above it may have
@@ -298,6 +309,20 @@ mod tests {
         ] {
             assert_eq!(found(target, &screen), Some(id), "{target}");
         }
+    }
+
+    #[test]
+    fn takes_the_name_in_the_language_of_the_screen() {
+        let screen = screen(json!([
+            {"role": "AXRow", "title": "Appearance", "id": "look", "x": 0, "y": 0, "w": 10, "h": 10},
+            {"role": "AXRow", "title": "Accessibility", "id": "access", "x": 0, "y": 20, "w": 10, "h": 10},
+        ]));
+        for target in ["Appearance|Apariencia", "Apariencia|Appearance", "Aspecto | Appearance"] {
+            assert_eq!(found(target, &screen), Some("look"), "{target}");
+        }
+        assert_eq!(found("Apariencia|Aspecto", &screen), None);
+        // The better fit wins, whichever comes first.
+        assert_eq!(found("Accessibility settings|Appearance", &screen), Some("look"));
     }
 
     #[test]

@@ -9,7 +9,7 @@ use regex::{Captures, Regex};
 
 use crate::finder::{Finder, Found};
 
-/// An action may come right after the one that brings its target.
+/// What an app or a page brings may come late.
 const PATIENCE: Duration = Duration::from_millis(1500);
 /// A question about what is there now.
 const GLANCE: Duration = Duration::from_millis(600);
@@ -63,18 +63,13 @@ impl Targets {
 
     /// The line with a place for every target.
     pub async fn put_in(&self, line: &str) -> Result<String, String> {
-        if verb_of(line).is_none_or(|verb| TEXT_VERBS.contains(&&*verb)) {
-            return Ok(line.to_owned());
-        }
         let (mut placed, mut rest) = (String::new(), 0);
-        for target in QUOTES_AND_TARGETS.captures_iter(line) {
+        for target in targets_of(line) {
             let whole = target.get(0).expect("a match has its text");
-            if whole.as_str().starts_with('@') {
-                let (x, y) = self.place(&target).await?;
-                placed += &line[rest..whole.start()];
-                placed += &format!("{x} {y}");
-                rest = whole.end();
-            }
+            let (x, y) = self.place(&target).await?;
+            placed += &line[rest..whole.start()];
+            placed += &format!("{x} {y}");
+            rest = whole.end();
         }
         let line = placed + &line[rest..];
         if self.by_name && self.guesses(&line) {
@@ -118,6 +113,21 @@ impl Targets {
         self.remember(found);
         Ok(at)
     }
+}
+
+/// The targets that a line has in place of pixels.
+fn targets_of(line: &str) -> Vec<Captures<'_>> {
+    if verb_of(line).is_none_or(|verb| TEXT_VERBS.contains(&&*verb)) {
+        return vec![];
+    }
+    let parts = QUOTES_AND_TARGETS.captures_iter(line);
+    parts.filter(|part| part[0].starts_with('@')).collect()
+}
+
+/// The line names something by its words, which has to be looked for on the
+/// screen.
+pub fn has_to_look(line: &str) -> bool {
+    targets_of(line).iter().any(|target| target.get(3).is_none())
 }
 
 /// Where a line sends the pointer, when it says so in pixels: once, or the two ends of a drag.
@@ -186,6 +196,19 @@ mod tests {
             targets.put_in("point @t1 \"Press here, not @t2\"").await.as_deref(),
             Ok("point 1200 568 \"Press here, not @t2\"")
         );
+    }
+
+    #[test]
+    fn knows_what_has_to_be_looked_for() {
+        for (line, has_to) in [
+            ("click @\"Go\"", true),
+            ("drag 1 2 @'Trash'", true),
+            ("click @t1", false),
+            ("click 1 2", false),
+            ("type 'ask @\"Go\"'", false),
+        ] {
+            assert_eq!(has_to_look(line), has_to, "{line}");
+        }
     }
 
     #[tokio::test(start_paused = true)]
