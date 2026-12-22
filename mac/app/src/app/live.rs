@@ -19,8 +19,6 @@ use crate::show::now;
 const PERMISSIONS: Duration = Duration::from_secs(2);
 /// Whether whoever answers is ready now. A program is started for that.
 const PROVIDERS: Duration = Duration::from_secs(10);
-/// Before a speech model that did not come is fetched again.
-const SPEECH_MODEL: Duration = Duration::from_secs(30);
 
 /// The longest pause before a microphone is tried again, which costs little.
 const MICROPHONE: Duration = Duration::from_secs(10);
@@ -142,7 +140,6 @@ impl App {
             return Some(Need::News);
         };
         let (config, view) = (&thinker.config, &self.view);
-        let is_heard = !gets_words(&config.live_provider) || view.speech.iter().any(|model| model.is_here);
         if !view.lacks.is_empty() {
             Some(Need::Permission)
         } else if thinker.brain.is_err() || self.is_not_ready(&config.live_provider).is_some() {
@@ -151,7 +148,7 @@ impl App {
             Some(Need::News)
         } else {
             let own = nobody_talks(config).or(keeps_voice(config)).map(Need::Own);
-            own.or((!is_heard).then_some(Need::SpeechModel))
+            own.or_else(|| self.is_deaf_in_live(config).then_some(Need::SpeechModel))
         }
     }
 
@@ -165,23 +162,6 @@ impl App {
         // They may bring Claude Code by themselves, before anything else.
         let provider = matches!(need, Some(Need::Provider)) || self.missing_of_claude().is_some();
         self.look_while(provider, Errand::SignIn, PROVIDERS, App::look_for_provider);
-        let speech_model = matches!(need, Some(Need::SpeechModel));
-        if speech_model && self.view.download.is_none() {
-            self.fetch_speech_model();
-        }
-        let failed = speech_model && self.why_it_did_not_come().is_some();
-        self.look_while(failed, Errand::SpeechModel, SPEECH_MODEL, App::fetch_speech_model);
-    }
-
-    /// The first one is the one for everybody.
-    fn fetch_speech_model(&mut self) {
-        if let Some(model) = self.view.speech.first() {
-            self.download(model.spec.clone());
-        }
-    }
-
-    fn why_it_did_not_come(&self) -> Option<&String> {
-        self.view.download.as_ref()?.share.as_ref().err()
     }
 
     fn no_speech_model(&self) -> Notice {
