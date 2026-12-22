@@ -6,7 +6,7 @@ use std::thread;
 use std::time::SystemTime;
 
 use freefall_app::Shortcut;
-use freefall_system::{Desk, Mac, Reopen};
+use freefall_system::Reopen;
 use freefall_voice::{Input, login_item};
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
@@ -63,11 +63,6 @@ impl Host for ThisMac {
             },
             is_twelve_hours: hours.is_some_and(|hours| hours.to_string().contains('a')),
         }
-    }
-
-    fn apps(&self) -> Vec<String> {
-        let in_dock = Mac.apps().into_iter().filter(|app| app.in_dock);
-        in_dock.map(|app| app.name).collect()
     }
 
     fn microphones(&self) -> Vec<Input> {

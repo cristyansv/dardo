@@ -1,6 +1,7 @@
 //! The app itself: what the user wants, what the brain says and what macOS
 //! allows come together here.
 
+mod allowing;
 mod asking;
 mod live;
 mod patience;
@@ -20,7 +21,6 @@ use std::sync::Arc;
 use freefall_data::{AppCheck, Lack};
 use freefall_protocol::NackScope;
 use freefall_stage::{Choices, Stage, Touch};
-use freefall_voice::Permission;
 use futures_util::FutureExt;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::watch;
@@ -40,6 +40,7 @@ use crate::tasks::Tasks;
 use crate::view::{Fix, Problem, Rehearsal, View};
 use crate::wait::{first_of, there};
 use crate::wish::Wish;
+use allowing::Asked;
 use live::Live;
 use patience::Patience;
 
@@ -83,6 +84,7 @@ struct App {
     broken: Option<Problem>,
     /// They wanted to speak and macOS does not let the app hear them.
     deaf: bool,
+    asked: Option<Asked>,
     live: Live,
     /// They turned it on, and do not know yet whether it hears them.
     greets: bool,
@@ -185,6 +187,7 @@ impl App {
             wants: Wants::default(),
             broken: None,
             deaf: false,
+            asked: None,
             live: Live::default(),
             greets: false,
             setback: None,
@@ -265,7 +268,8 @@ impl App {
             Wish::Change(change) => self.change(change),
             Wish::TryVoice => self.read_aloud("Hi, I'm Freefall. Hold the talk keys and tell me what to do."),
             Wish::Key(name, key) => self.keep_key(name, key),
-            Wish::Allow(permission) => self.allow(permission),
+            Wish::Allow => self.allow(),
+            Wish::OpenSystemSettings => self.open_system_settings(),
             Wish::SeePermissions => self.look_at_permissions(),
             Wish::SeeModels => self.look_at_models(),
             Wish::Download(spec) => self.download(spec),
@@ -391,14 +395,6 @@ fn missing(lack: Lack) -> Problem {
     Problem {
         notice: Notice::new(&format!("Turn on {} for Freefall", lack.name()), lack.fix()),
         fix: Fix::Allow(lack),
-    }
-}
-
-fn permission(lack: Lack) -> Permission {
-    match lack {
-        Lack::Screen => Permission::Screen,
-        Lack::Accessibility => Permission::Accessibility,
-        Lack::Microphone => Permission::Microphone,
     }
 }
 

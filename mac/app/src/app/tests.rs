@@ -2,7 +2,7 @@
 
 mod updating;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::rc::Rc;
 use std::time::Duration;
@@ -18,7 +18,7 @@ use freefall_stage::testing::Read;
 use freefall_stage::{Scene, Speed};
 use freefall_system::{Mapping, Point, Rect};
 use freefall_update::testing::FakeUpdates;
-use freefall_voice::{Access, Heard};
+use freefall_voice::{Access, Heard, Permission};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -27,13 +27,14 @@ use tokio::time::{pause, sleep, timeout};
 use super::*;
 use crate::ports::{Provider, Secrets, SpeechModel};
 use crate::testing::{FakeBrain, FakeBrains, FakeMac, FakeSecrets, FakeSound, LEFT, RIGHT, home, settle};
-use crate::view::{Status, Talk};
+use crate::view::{Status, Talk, Way};
 
 const CLAUDE: &str = "claude-code:claude-opus-5-6";
 const GEMINI: &str = "gemini:gemini-3.1-flash-lite";
 /// It hears them on this Mac.
 const EAR: &str = "cohere:transcribe-2-nano";
 const EDITOR: i32 = 10;
+const SYSTEM_SETTINGS: i32 = 30;
 
 struct World {
     mac: Rc<FakeMac>,
@@ -481,19 +482,112 @@ async fn what_they_allowed_long_after_it_was_said_counts() {
     assert!(world.brain().heard().iter().any(asked("open Notes")));
 }
 
-#[tokio::test(flavor = "local", start_paused = true)]
-async fn it_notices_what_the_user_allows() {
+/// The user, and not the app.
+fn open_the_settings_of_macos(world: &World) {
+    let desk = &world.mac.desk;
+    desk.open_app(SYSTEM_SETTINGS, "System Settings", "com.apple.systempreferences");
+}
+
+/// Nothing is allowed yet, and they clicked on "Allow".
+async fn macos_asks() -> World {
     let mut world = World::new();
-    world.mac.access.borrow_mut().insert(Permission::Screen, Access::Denied);
+    world.mac.access.replace(HashMap::from([
+        (Permission::Microphone, Access::NotAsked),
+        (Permission::Accessibility, Access::Denied),
+        (Permission::Screen, Access::Denied),
+    ]));
     world.start();
     world.until(|view| view.problem.is_some()).await;
-    world.wish(Wish::Allow(Permission::Screen)).await;
-    assert_eq!(*world.mac.allowed.borrow(), [Permission::Screen]);
-    sleep(Duration::from_secs(60)).await;
-    assert!(world.view().problem.is_some());
-    world.mac.access.borrow_mut().clear();
+    assert_eq!((world.view().asked, world.mac.allowed.borrow().len()), (None, 0));
+    world.wish(Wish::Allow).await;
+    world
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn macos_asks_for_one_after_another() {
+    let world = macos_asks().await;
+    let mut asked = vec![];
+    for (lack, permission) in [
+        (Lack::Microphone, Permission::Microphone),
+        (Lack::Accessibility, Permission::Accessibility),
+        (Lack::Screen, Permission::Screen),
+    ] {
+        asked.push(permission);
+        sleep(Duration::from_secs(3)).await;
+        assert_eq!(world.view().asked, Some((lack, Way::Asks)));
+        assert_eq!(*world.mac.allowed.borrow(), asked, "never two at once");
+        world.mac.access.borrow_mut().remove(&permission);
+        sleep(Duration::from_millis(1100)).await;
+    }
+    let view = world.view();
+    assert_eq!((view.asked, view.problem, world.brain().sessions()), (None, None, 1));
+    assert_eq!(
+        (world.mac.allowed.borrow().len(), world.mac.opened.borrow().len()),
+        (3, 0)
+    );
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn the_settings_of_macos_are_left_when_its_question_brought_nothing() {
+    let world = macos_asks().await;
+    world.mac.access.borrow_mut().remove(&Permission::Microphone);
+    sleep(Duration::from_secs(5)).await;
+    let now = |way| Some((Lack::Accessibility, way));
+    assert_eq!(world.view().asked, now(Way::Asks), "its question is new");
     sleep(Duration::from_secs(2)).await;
-    assert_eq!((world.view().problem, world.brain().sessions()), (None, 1));
+    assert_eq!(world.view().asked, now(Way::Settings));
+    world.wish(Wish::OpenSystemSettings).await;
+    assert_eq!(world.view().asked, now(Way::Asks));
+    assert_eq!(*world.mac.opened.borrow(), [Permission::Accessibility]);
+
+    open_the_settings_of_macos(&world);
+    sleep(Duration::from_secs(60)).await;
+    assert_eq!(world.view().asked, now(Way::Asks), "they look for it there");
+    world.mac.desk.quit(SYSTEM_SETTINGS);
+    sleep(Duration::from_secs(4)).await;
+    assert_eq!(world.view().asked, now(Way::Asks));
+    sleep(Duration::from_secs(3)).await;
+    assert_eq!(world.view().asked, now(Way::Settings));
+
+    world.mac.access.borrow_mut().remove(&Permission::Accessibility);
+    sleep(Duration::from_secs(2)).await;
+    assert_eq!(
+        world.view().asked,
+        Some((Lack::Screen, Way::Asks)),
+        "it goes on by itself"
+    );
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn an_app_that_runs_does_not_see_that_it_may_look_at_the_screen() {
+    let world = macos_asks().await;
+    world.mac.access.borrow_mut().remove(&Permission::Microphone);
+    world.mac.access.borrow_mut().remove(&Permission::Accessibility);
+    sleep(Duration::from_secs(10)).await;
+    let now = |way| Some((Lack::Screen, way));
+    assert_eq!(world.view().asked, now(Way::Settings), "they were not there");
+    open_the_settings_of_macos(&world);
+    sleep(Duration::from_secs(20)).await;
+    assert_eq!(world.view().asked, now(Way::Asks));
+    world.mac.desk.quit(SYSTEM_SETTINGS);
+    sleep(Duration::from_secs(7)).await;
+    assert_eq!(world.view().asked, now(Way::Restart));
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn nothing_more_is_asked_after_a_no() {
+    let world = macos_asks().await;
+    world.lack(Permission::Microphone, Access::Denied);
+    sleep(Duration::from_millis(1100)).await;
+    assert_eq!(world.view().asked, Some((Lack::Microphone, Way::Settings)), "at once");
+    open_the_settings_of_macos(&world);
+    sleep(Duration::from_secs(60)).await;
+    assert_eq!(
+        world.view().asked,
+        Some((Lack::Microphone, Way::Asks)),
+        "they may change it"
+    );
+    assert_eq!(*world.mac.allowed.borrow(), [Permission::Microphone]);
 }
 
 #[tokio::test(flavor = "local")]

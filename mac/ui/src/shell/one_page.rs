@@ -1,4 +1,4 @@
-//! The window of the settings, as high as its page.
+//! A window with one page, and as high as that.
 
 use objc2::MainThreadMarker;
 use objc2_foundation::NSSize;
@@ -8,20 +8,18 @@ use crate::draw::{Act, Sheet};
 use crate::page::Page;
 use crate::place::Display;
 
-/// So high until there is a page in it.
-const SIZE: NSSize = NSSize::new(460.0, 340.0);
-
-pub struct Settings {
+pub struct OnePage {
     pub frame: Frame,
     sheet: Sheet,
 }
 
-impl Settings {
-    pub fn new(act: &Act, moved: Moved, mtm: MainThreadMarker) -> Settings {
-        let sheet = Sheet::new(SIZE.width, act.clone(), mtm);
-        let frame = Frame::new("Settings", SIZE, moved, mtm);
+impl OnePage {
+    pub fn new(title: &str, width: f64, act: &Act, moved: Moved, mtm: MainThreadMarker) -> OnePage {
+        let sheet = Sheet::new(width, act.clone(), mtm);
+        // As high as anything until there is a page in it.
+        let frame = Frame::new(title, NSSize::new(width, width), moved, mtm);
         frame.window.setContentView(Some(sheet.view()));
-        Settings { frame, sheet }
+        OnePage { frame, sheet }
     }
 
     pub fn show(&self, page: Page, is_news: bool) {

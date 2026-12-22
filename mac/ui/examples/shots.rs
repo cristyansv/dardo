@@ -12,7 +12,7 @@ fn main() {
     use std::rc::Rc;
 
     use freefall_app::{Shortcut, View};
-    use freefall_ui::testing::{Act, Content, OffScreen, Own, Sheet, Shown, Step, Window, Windows, samples};
+    use freefall_ui::testing::{Act, Content, OffScreen, Own, Sheet, Shown, Window, Windows, samples};
     use objc2::MainThreadMarker;
     use objc2_foundation::NSSize;
 
@@ -35,7 +35,7 @@ fn main() {
         let size = NSSize::new(240.0, sheet.height());
         save(format!("box-{name}"), OffScreen::new(sheet.view(), size, mtm));
     };
-    let mut own = samples::own();
+    let own = samples::own();
     let mut taken = samples::own();
     taken.keyboard.taken = vec![Shortcut::talk()];
     for (name, view, own) in [
@@ -67,9 +67,19 @@ fn main() {
         &samples::busy(200),
         &own,
     );
-    for step in Step::ALL {
-        own.step = step;
-        let name = format!("steps-{step:?}").to_lowercase();
-        shoot(name, Window::FirstSteps, Shown::Step(step), &samples::installed(), &own);
+    for (name, view) in [
+        ("asks", samples::installed()),
+        ("allowing", samples::allowing()),
+        ("refused", samples::refused()),
+        ("stale", samples::stale()),
+        ("done", samples::ready()),
+    ] {
+        shoot(
+            format!("first-{name}"),
+            Window::FirstSteps,
+            Shown::FirstSteps,
+            &view,
+            &own,
+        );
     }
 }
