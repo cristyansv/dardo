@@ -1,4 +1,4 @@
-//! Low-level keyboard and mouse hook data to the core's user events, pure.
+//! Low-level keyboard and mouse hook data to the console's user events, pure.
 //! The real monitor (`win::monitor`) installs WH_KEYBOARD_LL and WH_MOUSE_LL
 //! on a thread of its own, never swallows an event (always CallNextHookEx),
 //! and feeds these to the session: Esc twice stops everything, other user

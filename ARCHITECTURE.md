@@ -1,57 +1,143 @@
-# The code of Freefall
+# How Freefall is built
 
-One Rust workspace, and one program for each system. The brain is part of
-every program: there is nothing else to start, and no port to open.
+One Rust workspace, and one program for each system. The brain is a library in
+every one of them: there is nothing else to start, and no port to open.
 
-| Folder | What it is |
+```
+ mac/program        windows, linux        brain/cli: `freefall serve`
+      |                   |                          |
+   mac/app             console            a front end of somebody else
+      |                   |                          |
+      +---- two channels -+------- or a WebSocket ---+
+                          |
+             the messages of `protocol`
+                          |
+                        brain
+```
+
+An app sees, acts and talks with the user. The brain hears, thinks, decides what
+may run, and checks what came of it.
+
+## What happens with a request
+
+1. The app sends what the user wrote, or their voice while they hold the key.
+   `speech` makes text of it.
+2. "Scroll down" and a few more phrases need no model: `instant` makes a line of
+   them. Everything else is a task of `planner`. In Live, `live` or `realtime`
+   holds the conversation and uses the same parts.
+3. The planner shows the model the newest picture and a list of what can be
+   pressed in it. The model answers with one line for each step: `click #4`,
+   `type "Laura"`, `press cmd+s`. `lines` reads them as they arrive.
+4. `gate` lets a line pass, asks the user or refuses it. Nothing runs around it.
+5. The app does it and says what came of it. The planner waits until the screen
+   has changed, and no longer.
+6. When the model says `done`, another question with a new picture finds out
+   whether it worked.
+
+## Crates
+
+A crate uses only those below it.
+
+| `brain/` | One job |
 |---|---|
-| `mac/program` | Freefall for the Mac: an app in the menu bar that you talk to. How it is built: [mac/ARCHITECTURE.md](mac/ARCHITECTURE.md) |
-| `windows` | Freefall for Windows, in a terminal: [windows/README.md](windows/README.md) |
-| `linux` | Freefall for Linux, in a terminal: [linux/README.md](linux/README.md) |
-| `core` | What those two share: what a user can type, consent, a session with the brain, what is private, what is safe |
-| `brain` | Hears, thinks, decides what may run and checks the result: [brain/ARCHITECTURE.md](brain/ARCHITECTURE.md) |
-| `protocol` | What the brain and an app say to each other. The same contract as JSON Schema: `../protocol` |
+| `cli` | The command `freefall`, and the only place that picks who thinks, judges and hears |
+| `server` | A session with an app: one task at a time, whoever asked for it |
+| `realtime` | A conversation with a service that hears, sees and speaks: Gemini, OpenAI, Qwen |
+| `live` | A conversation with an open microphone, through Claude Code |
+| `data` | The files of the user: notes about apps, logs |
+| `planner` | A task, from what the user asked to what happened |
+| `instant` | The phrases that need no model |
+| `models` | Who thinks: Claude Code, Codex, services with a key, servers of the user |
+| `decide` | Who judges: words on this computer, a model or a service |
+| `speech` | From sound to words, on this computer or with a service |
+| `gate` | Allow, ask or deny a line. One agent acts at a time, and a picture shows only what it may |
+| `http` | The one HTTP client: limits, streams, errors without secrets |
+| `kernel` | What everybody shares: settings, the clock, private files, what must not be shown, and the traits a part asks for |
+| `lines` | The lines a model writes, the names of keys, the list of elements |
+| `picture` | Pictures of a screen: made, cut, compared, encoded |
+| `text` | What is a letter, a space or the same letter, for whatever must be safe |
 
-## A session on Windows and Linux
+| `mac/` | One job |
+|---|---|
+| `program` | The app for the menu bar, and the only place that knows all the others |
+| `ui` | The box, the settings, the history, the first steps, the shortcuts |
+| `app` | The session with the brain and the state of the app, without windows |
+| `stage` | The companion, its question, and what the agent draws over the screen |
+| `eyes` | Pictures that may leave the Mac, and the elements in them |
+| `hands` | Does a line: mouse, keys, accessibility, links, the clipboard |
+| `voice` | The microphone, the voice, permissions, the keychain |
+| `system` | Apps, windows, screens and what accessibility says of them |
 
-`core` holds everything but the calls to the system. Those are four traits in
-`backend.rs` (look, read the elements, act, know a process) and a list of what
-the user did; `windows` and `linux` fill them in, and `fakes.rs` does it for
-tests and for `--fake`.
+| | One job |
+|---|---|
+| `console` | What the programs for a terminal share: what the user types, their consent, the session, what is private, what is safe |
+| `windows`, `linux` | What only that system has: pictures, elements, mouse and keys |
+| `protocol` | What an app and the brain say to each other, checked against its [schema](protocol/README.md) |
 
-```
-args -> consent -> open the system -> start the brain on its own thread
-     -> show a picture, do a line, tell what came of it -> until the task ends
-```
+## Rules
 
-Everything runs on one thread, in turns, so nothing is clicked while a picture
-is taken, and every turn first looks at what the user did.
+**A part asks for a trait** (`Model`, `Decider`, `Recognizer`, `Hands`, `Desk`)
+and gets it through its constructor. Only `brain/cli` and `mac/program` name the
+real ones. Tests give them stand-ins, which every crate offers in `testing`.
 
-## Rules every program keeps
+**One reason to change.** A module does one thing and says so in its first line.
+If that sentence needs an "and", it is two modules.
 
-- It starts in a dry run: every step is planned and none is taken. Guide mode
-  explains, points and draws. In both the hands refuse to act, whatever the
-  brain sends.
-- Nothing is shown before the user agreed to who gets to see it.
-- With an app chosen, the session is bound to one process, by its number and
-  the moment it was made. Only that app's windows are in a picture, only its
-  elements are read, and only it is acted on. When it is gone, the session
-  ends. When it has no window, there is no picture.
-- A password field is never read, nor anything below it.
+**What decides is pure**: values in, values out, no clock, no system. What
+touches the system decides nothing and is thin, because no test sees it.
+
+**Said once.** A rule, a sentence to the user and a name have one place.
+
+**Only what is used.** A setting, a branch or an event nobody needs goes.
+
+**Comments say why.** A rule that is there because something went wrong keeps
+that reason in a line. Names, comments and messages are in English; words that
+users say or buttons show may be in any language.
+
+**Errors are values.** `unwrap` and `expect` only where the code above proves it.
+
+## Threads
+
+The brain and the session of an app run on one thread, with tokio: their state is
+`Rc`, `Cell` and `RefCell`, and no borrow is held over an `.await`. Dropping a
+future stops its work. What takes more than a few milliseconds, such as a speech
+model or an image, goes to `kernel::job::off_thread`.
+
+On the Mac there are more:
+
+- **Main**: AppKit, and nothing that waits.
+- **Hands**: one line at a time. The thread that listens to the user's mouse and
+  keyboard can stop it between two events.
+- **Eyes**: the queue of ScreenCaptureKit, and a thread for accessibility, which
+  an app that hangs answers late.
+- **Sound**: Core Audio's own threads only pass sound through a ring.
+
+The engine publishes what there is to see as a value and the main thread paints
+it. What the user does goes back as a value. Neither calls the other.
+
+## What every program keeps
+
+Private:
+
+- No picture leaves before the user agreed to everybody who gets it.
+- With one app chosen, the session is bound to that process, by its number and
+  the moment it started. Everything else in a picture is black before it is
+  encoded, and nothing else is read or pressed. When the app is gone, so is the
+  session.
+- A password field is black and never read, nor anything in it. When it is not
+  known whether the user is in one, there is no picture.
+
+Safe:
+
+- A dry run and Guide post nothing, whatever the brain sends: the hands refuse.
+- A question that nobody answers is a no. A program that cannot ask says no, and
+  tells the user.
 - Esc twice stops everything, and whatever the agent held is let go.
-- A program that cannot ask the user answers every question of the agent with
-  no, and says so.
+- Locking the computer, logging out and forcing an app to quit are never typed.
+- What the agent posts is marked, and nothing marked can answer its questions.
 
-## Build and test
+## Dependencies
 
-```
-cargo test --workspace            # everything that decides, on any system
-cargo clippy --workspace --all-targets
-cargo run -p freefall-linux -- --fake --text "show me a dry run"
-```
-
-A test of a real screen runs only when it is asked for, and acts only in
-windows of its own; the pages above say how. Dependencies are pinned exactly
-in `Cargo.toml` and with their checksums in `Cargo.lock`: build with
-`--locked`. A new one needs a reason, a permissive license (`deny.toml`) and
-an exact version.
+Pinned exactly in `Cargo.toml`, with their checksums in `Cargo.lock`, and with a
+license that `deny.toml` allows. A new one needs a reason. There are no SDKs of
+vendors: a request is a URL, headers and JSON.

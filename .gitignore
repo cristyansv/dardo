@@ -3,6 +3,5 @@ runs/
 windows/packaging/out/
 .env
 .env.*
-!.env.example
 *.log
 .DS_Store

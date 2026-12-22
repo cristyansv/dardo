@@ -1,113 +1,47 @@
 # Contributing
 
-Thanks for helping. A few rules keep this project safe to run on people's machines.
-
-## Setup
-
-```bash
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python -e ".[dev]"
-.venv/bin/python -m pytest
+```sh
+./check.sh
 ```
 
-### Windows development
+is what has to pass: format, lints with every warning an error, and all tests.
+It needs Rust 1.92 or later and nothing else, no key and no network. On a Mac it
+takes some minutes the first time. [ARCHITECTURE.md](ARCHITECTURE.md) says where
+things are and which rules the code keeps.
 
-From the checkout in PowerShell:
+## Tests
 
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
-.\.venv\Scripts\python.exe -m pytest
-```
+- A test comes with the change, and fails without it.
+- It checks what a part does for whoever uses it, not how. The stand-ins for the
+  rest are in the `testing` module of each crate.
+- No test uses the network, waits for real time, looks at the real screen or
+  posts a real event. Time is tokio's paused clock.
+- What needs a real Mac runs only when you ask for it, with the screen unlocked
+  and the permissions given to your terminal. It acts in windows of its own:
 
-Keep Win32 calls behind platform checks. Test event encoding with a fake dispatcher, use synthetic frames, and bind local test servers to loopback only. The Swift app builds on macOS only.
+  ```sh
+  FREEFALL_MAC=1 cargo test -p freefall-hands -p freefall-eyes -p freefall-stage --test mac
+  ```
 
-## The merge gate: `make ci`
+- To see the windows of the app without the app:
+  `cargo run -p freefall-ui --example shots -- some/folder`.
 
-Nothing merges unless `make ci` passes. CI runs the same targets, one job per
-part, on every pull request (macOS and Linux; Windows runs the same pytest and
-cargo commands). It stops at the first problem:
+## What a change must not do
 
-| Part | Target | What it checks |
-| --- | --- | --- |
-| Lint | `make ci-lint` | `ruff check`, `ruff format --check`, `cargo fmt --check`; mypy prints its error count (report only for now) |
-| Schema | `make ci-schema` | the protocol schema is valid, its examples validate, the brain's frames match it |
-| Python | `make ci-python` | every test, with line coverage at or above the floor in the Makefile (macOS) |
-| Rust | `make ci-rust` | `cargo clippy -D warnings` (also for the Windows backends), every client test |
-| Swift | `make ci-swift` | `swift build` and `swift test` (macOS only) |
-| Security | `make ci-security` | gitleaks on the full history; pip-audit on every pin and lock; cargo-deny (advisories, licenses, crates.io only); actionlint, zizmor and the workflow policy; the leak scan |
+1. Act in a dry run or in Guide, or around the gate.
+2. Send anything to anybody whom the user did not agree to. No statistics, ever.
+3. Put a key, a password or what is on somebody's screen in a log, an error or a
+   test.
+4. Bring an SDK of a vendor. A request is a URL, headers and JSON.
+5. Bring a dependency without an exact version and a reason.
 
-`make fmt` formats Python and Rust and applies the safe lint fixes. The tools
-are pinned and checksum-verified into `.tools/` by `scripts/ci/tools.sh`
-(`make tools`); Rust is the pinned toolchain from rustup (`rustup toolchain
-install 1.98.1 --component clippy,rustfmt` and `rustup target add
-x86_64-pc-windows-msvc --toolchain 1.98.1`).
+## Another model, judge or speech model
 
-Run `make tools` to install the full set. Individual CI targets install only
-their required binaries and share the same pinned Python tools environment
-when needed. The standalone `make ci-leaks` and `make ci-conflicts` scans
-use an existing project interpreter or Python 3.11+ on the path.
-`make ci-workflows` checks the tool selection. To run just that check
-offline, use `sh scripts/ci/test_tools.sh`.
-
-Workflow policy (checked by `make ci-workflows`): no `pull_request_target`,
-every action pinned by full commit SHA, a read-only token by default, a
-timeout on every job, no `continue-on-error`. A test that cannot pass on
-Windows yet is skipped by name in `tests/conftest.py` with its reason and
-issue, never the whole job.
-
-
-## How we review contributions
-
-Freefall can see your screen and act in your apps, and many people send
-changes, so every change goes through the same steps:
-
-- **Read by the maintainer.** Every change is reviewed by the maintainer
-  before it lands (`.github/CODEOWNERS`).
-- **Outside pull requests are ported, not merged as they are** (since 15
-  December 2026; the first 16 were merged directly). When we take a change
-  from an outside pull request, we write it into our own tree with its
-  tests, name the pull request in the commit and add its author as a
-  co-author (`Co-authored-by`), so you keep the credit.
-- **The merge gate.** `make ci` must pass: lint, every test (offline, no
-  real screen or input), and the security checks above (secret scan on the
-  full history, known-vulnerability audit of every pinned dependency,
-  license and source checks, workflow policy).
-- **The safety gate holds.** It asks before sending a
-  message or email, deleting, purchases and payments, and entering
-  credentials. No answer within 60 s means no, a client with no screen
-  answers no unless told otherwise, and Space or Return asks when Freefall
-  cannot tell what it would press. Quitting an app or closing a window or
-  tab asks even with confirmations off. Details: [SECURITY.md](SECURITY.md).
-
-## Rules
-
-1. **Tests stay offline.** No network, no real screen injection. Use `providers/fake.py`, `decide/fake.py`, `httpx.MockTransport` and synthetic frames.
-2. **Dry-run stays the default.** Anything that injects input must go through `act/executor.py`, the safety gate and the kill switch.
-3. **No vendor SDKs.** Provider adapters use httpx directly and follow `providers/base.py` (`create(model, config)`, set `self.timing`, never put keys in errors).
-4. **No remote telemetry or analytics,** ever. Local JSONL only.
-5. **Pin exact versions** for any new dependency and explain why it is needed.
-6. **No secrets in code, tests, fixtures or git history.**
-
-## Adding a provider
-
-1. Add `src/freefall/providers/<vendor>.py` with `create(model, config) -> Provider`.
-2. Register the vendor alias in `providers/__init__.py` (`VENDORS`).
-3. Add a key env var default in `config.py` (`DEFAULT_KEY_ENVS`) and a base URL if needed.
-4. Add a mocked streaming test in `tests/test_providers.py`.
-
-## Adding a decider
-
-Implement `decide/base.py`'s `Decider` protocol in `decide/<name>.py` with `create(spec_rest, config)`, register it in `decide/__init__.py`, and test it with a mocked transport.
-
-## Windows and Linux clients
-
-The Windows and Linux clients are Rust, in `clients/` (shared core plus one
-crate per OS); every test runs on any OS with fake backends:
-`make test-clients`. The wire protocol is `protocol/freefall-protocol.v1.json`;
-change it first, then the brain and the clients (`make test-protocol`). Layout,
-technology choice and the first tasks per OS: `clients/MONOREPO.md`.
-
-## Style
-
-Python 3.11+, type hints, small modules, plain docstrings that say why. Run `make ci` before sending a change.
+- **Who thinks**: a file in `brain/models/src` that offers `Model`, and its name
+  in `make.rs`. If it speaks OpenAI's dialect, a line in `make.rs` is enough.
+- **Who judges**: the same in `brain/decide/src`, with `Decider`.
+- **A speech model**: its files with their hashes in
+  `brain/speech/src/on_device/catalog.rs`, and how to run it beside the others in
+  `engine`. Measure it first against those that are there:
+  [BENCHMARKS.md](BENCHMARKS.md).
+- **Who gets it**: its name for the user in `brain/kernel/src/recipient.rs`.

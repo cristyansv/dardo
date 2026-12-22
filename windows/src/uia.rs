@@ -1,4 +1,4 @@
-//! UI Automation elements to the core's normalized accessibility nodes. Pure:
+//! UI Automation elements to the console's accessibility nodes. Pure:
 //! the real backend reads these fields with IUIAutomation (cached properties,
 //! a cache request scoped to the target's top-level windows) and hands them
 //! here, so the mapping and the privacy rules are tested on any OS.
@@ -157,7 +157,7 @@ fn non_empty(s: &str) -> Option<String> {
 }
 
 /// `start_time` answers the start time of a pid (GetProcessTimes), so each
-/// node carries the app instance it belongs to and the core can drop nodes
+/// node carries the app instance it belongs to and the console can drop nodes
 /// of any other process.
 pub fn to_ax(e: &UiaElement, start_time: &dyn Fn(u32) -> Option<u64>) -> AxNode {
     AxNode {
