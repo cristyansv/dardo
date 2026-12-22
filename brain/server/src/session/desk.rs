@@ -111,11 +111,12 @@ impl Desk for LiveDesk {
             let Some(turn) = place.floor.take() else {
                 return Ordered::Failed(BUSY.into());
             };
-            let line = match order.line(&place).await {
-                Ok(line) => line,
+            let lines = match order.lines(&place).await {
+                Ok(Some(lines)) => lines,
+                Ok(None) => return Ordered::Unknown(order.has_no_place()),
                 Err(why) => return Ordered::Failed(why),
             };
-            let ended = place.act(Rc::new(turn), Cause::this_line(), vec![line]).await;
+            let ended = place.act(Rc::new(turn), Cause::this_line(), lines).await;
             order.came(ended.map_err(|refusal| refusal.to_string()))
         });
         Some(Order { is_harmless, run })

@@ -80,12 +80,28 @@ pub struct Bare<'a> {
     pub words: &'a str,
     /// It was put as a question.
     pub asks: bool,
+    is_named: bool,
+    /// Something came before it: "okay", "please".
+    had_more: bool,
+}
+
+impl Bare<'_> {
     /// People say it to each other, too: "can you mute?", "okay, pause". With
     /// the name of the agent they do not.
-    pub is_for_anybody: bool,
+    pub fn is_for_anybody(&self) -> bool {
+        !self.is_named && (self.asks || self.had_more && !self.words.contains(is_space))
+    }
 }
 
 pub fn without_courtesies(request: &str) -> Bare<'_> {
+    let bare = without_courtesies_before(request);
+    let words = without_courtesies_after(bare.words);
+    // "¿Me abres Slack?"
+    let asks = bare.asks || plain(split_first(words).0) == "me";
+    Bare { words, asks, ..bare }
+}
+
+pub fn without_courtesies_before(request: &str) -> Bare<'_> {
     let (mut rest, mut asks, mut is_named) = (request, false, false);
     let after_one = |request, all: &[&[&str]]| all.iter().find_map(|said| after(request, said));
     loop {
@@ -99,15 +115,16 @@ pub fn without_courtesies(request: &str) -> Bare<'_> {
             break;
         }
     }
-    let words = AFTER.iter().find_map(|said| before(rest, said)).unwrap_or(rest);
-    // "¿Me abres Slack?"
-    let asks = asks || plain(split_first(words).0) == "me";
-    let is_one_after_a_filler = rest.len() < request.len() && !words.contains(is_space);
     Bare {
-        words,
+        words: rest,
         asks,
-        is_for_anybody: !is_named && (asks || is_one_after_a_filler),
+        is_named,
+        had_more: rest.len() < request.len(),
     }
+}
+
+pub fn without_courtesies_after(request: &str) -> &str {
+    AFTER.iter().find_map(|said| before(request, said)).unwrap_or(request)
 }
 
 fn after<'a>(request: &'a str, said: &[&str]) -> Option<&'a str> {

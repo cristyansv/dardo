@@ -168,7 +168,7 @@ impl Planning {
         let work = async {
             match way {
                 Way::Instant(instant, decider, how) => {
-                    self.run_line(task, cause, turn.clone(), instant, decider, how).await
+                    self.run_lines(task, cause, turn.clone(), instant, decider, how).await
                 }
                 Way::Errand(model) => self.run_errand(task, cause, turn.clone(), model).await,
                 Way::Planned(model, minds) => self.carry_out(task, cause, turn.clone(), &model, minds).await,
@@ -185,8 +185,8 @@ impl Planning {
         self.place.board.tasks.get(task).map(|t| t.title).unwrap_or_default()
     }
 
-    /// The words of the task are one line.
-    async fn run_line(
+    /// The user asked for lines that no model has to write.
+    async fn run_lines(
         self: &Rc<Self>,
         task: u64,
         cause: Cause,
@@ -196,8 +196,12 @@ impl Planning {
         how: How,
     ) -> Ending {
         let place = &self.place;
-        let line = match unless(turn.stopped(), instant.line(place)).await {
-            Ok(Ok(line)) => line,
+        let lines = match unless(turn.stopped(), instant.lines(place)).await {
+            Ok(Ok(Some(lines))) => lines,
+            Ok(Ok(None)) => {
+                let ending = self.hand_on(task, cause, turn, how).await;
+                return ending.unwrap_or_else(|| self.gave_up(task, instant::CODE, instant.has_no_place()));
+            }
             Ok(Err(why)) => return self.gave_up(task, instant::CODE, why),
             Err(_) => return Ending::Stopped,
         };
@@ -209,7 +213,7 @@ impl Planning {
             Ok(run) => run,
             Err(refusal) => return self.gave_up(task, refusal.code(), refusal.to_string()),
         };
-        match run.finish(self.too_late(), run.runner.act(&[line])).await {
+        match run.finish(self.too_late(), run.runner.act(&lines)).await {
             (_, Some(Cut::Stopped)) => Ending::Stopped,
             (_, Some(Cut::Late)) => self.report(task, &Outcome::OutOfTime, ""),
             (ended, None) => match instant.came(ended) {
@@ -220,13 +224,19 @@ impl Planning {
                 Ordered::Failed(why) => self.gave_up(task, instant::CODE, why),
                 Ordered::Unknown(why) => {
                     drop(run);
-                    match self.by_a_model(place.terms.mode(), how) {
-                        Ok(Way::Errand(model)) => self.run_errand(task, cause, turn, model).await,
-                        Ok(Way::Planned(model, minds)) => self.carry_out(task, cause, turn, &model, minds).await,
-                        _ => self.gave_up(task, instant::CODE, why),
-                    }
+                    let ending = self.hand_on(task, cause, turn, how).await;
+                    ending.unwrap_or_else(|| self.gave_up(task, instant::CODE, why))
                 }
             },
+        }
+    }
+
+    /// Its words did not say it: a model does it. `None`: there is none.
+    async fn hand_on(self: &Rc<Self>, task: u64, cause: Cause, turn: Rc<Turn>, how: How) -> Option<Ending> {
+        match self.by_a_model(self.place.terms.mode(), how).ok()? {
+            Way::Errand(model) => Some(self.run_errand(task, cause, turn, model).await),
+            Way::Planned(model, minds) => Some(self.carry_out(task, cause, turn, &model, minds).await),
+            Way::Instant(..) => None,
         }
     }
 

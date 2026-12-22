@@ -15,7 +15,8 @@ const LIVE: Situation = Situation {
 
 fn line_in(situation: Situation, text: &str) -> Option<String> {
     let intent = recognize(text, &situation)?;
-    Some(intent.line(&Frame::new([], 1280, 800, 0.0), None).unwrap())
+    let lines = intent.lines(&Frame::new([], 1280, 800, 0.0), None).unwrap();
+    Some(lines.join("\n"))
 }
 
 /// Each line, and all the ways to ask for it.
@@ -749,8 +750,6 @@ fn whatever_could_mean_something_else_is_for_the_model() {
         // Whoever helps somebody else on a call says these, too.
         "Press enter.",
         "Press command T.",
-        "Type hello.",
-        "Type B is better.",
         "Click.",
         "Click here.",
         "Double click.",

@@ -3,7 +3,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -17,7 +16,6 @@ use freefall_protocol::brain::{self, CommandResult, InkDraw, InkShape, SafetyEve
 use freefall_protocol::{AxPlace, ElementRef, Label, Mode, Say, WireCommand, WireImage, ev};
 use freefall_text::text::is_printable;
 use futures_util::future::{LocalBoxFuture, ready};
-use tokio::time::sleep;
 
 use super::client::Client;
 use super::reported::name;
@@ -129,11 +127,7 @@ impl Hands for RunHands {
             return Box::pin(ready(None));
         }
         let (client, clock) = (self.client.clone(), self.clock);
-        Box::pin(async move {
-            let settles_in = client.settles.get() - clock.now();
-            sleep(Duration::from_secs_f64(settles_in.max(0.0))).await;
-            client.focused().await.map(Arc::new)
-        })
+        Box::pin(async move { client.focused(clock).await.map(Arc::new) })
     }
 
     fn begin(&self, cmd: &Command, frame: &Frame) -> LineId {
@@ -248,6 +242,7 @@ fn opened(result: &CommandResult) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use std::iter;
+    use std::time::Duration;
 
     use freefall_kernel::Config;
     use freefall_lines::Elements;
@@ -256,7 +251,7 @@ mod tests {
     use futures_util::future::join;
     use serde_json::{Value, json};
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
-    use tokio::time::Instant;
+    use tokio::time::{Instant, sleep};
 
     use super::*;
     use crate::session::testing::event;
