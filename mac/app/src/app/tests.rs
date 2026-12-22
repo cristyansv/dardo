@@ -1,5 +1,7 @@
 //! The whole app, with a Mac, a brain and a user that the tests play.
 
+mod updating;
+
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::rc::Rc;
@@ -15,6 +17,7 @@ use freefall_protocol::brain::{ClientEvent, DrawBy, DrawEvent, DrawKind};
 use freefall_stage::testing::Read;
 use freefall_stage::{Scene, Speed};
 use freefall_system::{Mapping, Point, Rect};
+use freefall_update::testing::FakeUpdates;
 use freefall_voice::{Access, Heard, Permission};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -38,6 +41,7 @@ struct World {
     brains: Rc<FakeBrains>,
     sound: Rc<FakeSound>,
     secrets: Arc<FakeSecrets>,
+    updates: Rc<FakeUpdates>,
     /// Before the app starts: what the user chose the last time.
     settings: Settings,
     env: Env,
@@ -67,6 +71,7 @@ impl World {
             brains: Rc::new(brains),
             sound: Rc::default(),
             secrets: Arc::default(),
+            updates: Rc::default(),
             settings: Settings {
                 model: Some(CLAUDE.into()),
                 speech: Some(EAR.into()),
@@ -126,6 +131,7 @@ impl World {
             mac: self.mac.clone(),
             sound: self.sound.clone(),
             secrets: self.secrets.clone(),
+            updates: self.updates.clone(),
             places,
             env: self.env.clone(),
         };

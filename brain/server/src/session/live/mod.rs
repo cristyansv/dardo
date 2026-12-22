@@ -602,12 +602,11 @@ mod tests {
         desk.tell(heard("pay the invoice", false));
         let turn = desk.take_turn().unwrap();
         let mut pays = turn.act("click 10 10");
-        assert!(!desk.is_asking());
+        assert_eq!(desk.question(), None);
         assert!(timeout(Duration::from_secs(9), &mut pays).await.is_err(), "it waits");
-        assert!(desk.is_asking());
-        desk.agree("yes, pay it");
+        desk.agree(&desk.question().unwrap(), "yes, pay it");
         assert!(pays.await.unwrap().ran());
-        assert!(!desk.is_asking());
+        assert_eq!(desk.question(), None);
         let said = &world.app.heard("live.transcript")[1];
         assert_eq!((&said["text"], &said["final"]), (&json!("yes, pay it"), &json!(true)));
         // It was a yes to that, and to nothing else.

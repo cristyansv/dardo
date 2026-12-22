@@ -26,6 +26,7 @@ mod words;
 
 pub use app::{first_view, run};
 pub use freefall_stage::Speed;
+pub use freefall_update::{Release, Update, Version};
 pub use notice::Notice;
 pub use ports::{Brain, Brains, Guard, Mac, Places, Ports, Provider, Running, Secrets, Sound, SpeechModel};
 pub use settings::Settings;

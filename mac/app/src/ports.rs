@@ -12,6 +12,7 @@ use freefall_kernel::Config;
 use freefall_kernel::config::Env;
 use freefall_kernel::connection::Connection;
 use freefall_system::Desk;
+use freefall_update::Updates;
 use freefall_voice::{Access, Heard, Permission};
 use futures_util::future::LocalBoxFuture;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -21,6 +22,7 @@ pub struct Ports {
     pub mac: Rc<dyn Mac>,
     pub sound: Rc<dyn Sound>,
     pub secrets: Arc<dyn Secrets>,
+    pub updates: Rc<dyn Updates>,
     pub places: Places,
     /// Without the keys that the user saved in the app.
     pub env: Env,

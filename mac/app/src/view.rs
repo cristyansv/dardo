@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use freefall_data::Lack;
 use freefall_protocol::Label;
+use freefall_update::Update;
 
 use crate::notice::Notice;
 use crate::ports::{Provider, SpeechModel};
@@ -56,6 +57,9 @@ pub struct View {
     pub notes: BTreeMap<String, Vec<String>>,
     /// Why the last one was not taken.
     pub note_problem: Option<String>,
+    /// What is known of newer versions. `None`: nobody has looked yet, or
+    /// nobody does.
+    pub update: Option<Update>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

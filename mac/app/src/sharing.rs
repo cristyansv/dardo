@@ -9,6 +9,10 @@ use freefall_kernel::recipient::recipients;
 
 use crate::settings::Settings;
 
+/// Also when nobody gets anything else.
+const UPDATES: &str =
+    " Every ten minutes Freefall asks GitHub for a newer version, and takes only one that its author signed.";
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Sharing {
     /// Companies, and servers that are not on this Mac.
@@ -19,6 +23,8 @@ pub struct Sharing {
     live: bool,
     /// Only Claude gets it, and their plan with it pays.
     is_on_their_plan: bool,
+    /// It looks for newer versions of itself.
+    updates: bool,
 }
 
 impl Sharing {
@@ -43,6 +49,7 @@ impl Sharing {
             voice_stays,
             live,
             is_on_their_plan,
+            updates: config.updates,
         }
     }
 
@@ -63,14 +70,21 @@ impl Sharing {
 
     /// For whoever reads it before they agree, and at any time after that.
     pub fn sentence(&self, settings: &Settings) -> String {
-        if self.to.is_empty() {
-            return "Your screen and your voice stay on this Mac.".into();
-        }
-        // What nearly everybody reads, before anything else of the app.
-        if self.live && self.voice_stays && self.is_on_their_plan && settings.only_app.is_none() {
+        // What nearly everybody reads, before anything else of the app. So it
+        // has only what goes there, and in few words.
+        let is_plain = self.live && self.voice_stays && self.is_on_their_plan && settings.only_app.is_none();
+        if is_plain && !self.to.is_empty() {
             return "Freefall listens until you mute it. It sends the words it hears and pictures of your screen to \
                     Claude, on your plan. Your voice stays on this Mac."
                 .into();
+        }
+        let updates = if self.updates { UPDATES } else { "" };
+        format!("{}{updates}", self.of_the_user(settings))
+    }
+
+    fn of_the_user(&self, settings: &Settings) -> String {
+        if self.to.is_empty() {
+            return "Your screen and your voice stay on this Mac.".into();
         }
         let when = if self.live {
             "While Live is on"
@@ -117,6 +131,7 @@ mod tests {
             decider: "local".into(),
             stt: "cohere:transcribe-2-nano".into(),
             live_provider: "claude-code:claude-opus-5-6".into(),
+            updates: false,
             ..Config::default()
         }
     }
@@ -196,12 +211,21 @@ mod tests {
     }
 
     #[test]
-    fn one_sentence_says_what_goes_where() {
+    fn a_few_words_say_what_goes_where() {
         let settings = Settings::default();
         let sentence = |sharing: &Sharing| sharing.sentence(&settings);
         assert_eq!(
             sentence(&Sharing::default()),
             "Your screen and your voice stay on this Mac."
+        );
+        let updates = Sharing {
+            updates: true,
+            ..Sharing::default()
+        };
+        assert_eq!(
+            sentence(&updates),
+            "Your screen and your voice stay on this Mac. Every ten minutes Freefall asks GitHub for a newer version, \
+             and takes only one that its author signed."
         );
         let sharing = Sharing::of(&claude(), false);
         assert_eq!(
@@ -219,6 +243,7 @@ mod tests {
             voice_stays: false,
             live: true,
             is_on_their_plan: false,
+            updates: false,
         };
         assert_eq!(
             live.sentence(&private),
@@ -230,8 +255,12 @@ mod tests {
     #[test]
     fn whoever_has_only_claude_reads_it_in_few_words() {
         let sentence = |config: &Config| Sharing::of(config, true).sentence(&Settings::default());
+        let as_it_comes = Config {
+            updates: true,
+            ..claude()
+        };
         assert_eq!(
-            sentence(&claude()),
+            sentence(&as_it_comes),
             "Freefall listens until you mute it. It sends the words it hears and pictures of your screen to Claude, \
              on your plan. Your voice stays on this Mac."
         );

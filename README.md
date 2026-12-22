@@ -80,7 +80,12 @@ later it is a line in `~/.config/freefall/config.toml`.
 - With an OpenAI key, OpenAI also judges which steps are risky. Without one,
   your Mac does.
 - Your voice stays on your Mac, unless you pick a service to hear you.
-- There are no statistics, no reports and no search for updates.
+- There are no statistics and no reports.
+- Every ten minutes the app asks GitHub for its latest release. The question has
+  nothing about you or your Mac in it. A newer version is only taken with the
+  signature of the one you have. It takes its place while you do nothing with the
+  app, and goes again if it does not start. `updates = false` in
+  `~/.config/freefall/config.toml` turns that off.
 - Password fields are black in the pictures and never read. A field that its app
   does not call a password field cannot be known.
 - Keys are in the login keychain. Settings, tasks and memory are files that only
