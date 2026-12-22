@@ -35,8 +35,8 @@ impl TypedLine {
             let reason = verdict.reason + " (the whole typed line)";
             return Some(Verdict { reason, ..verdict });
         }
-        let too_long = || Verdict::confirm(format!("the typed line is over {CAP} characters, too long to check"));
-        self.overflow.then(too_long)
+        let too_long = format!("the typed line is over {CAP} characters, too long to check");
+        self.overflow.then(|| Verdict::confirm(too_long).needing_yes())
     }
 
     /// The whole line, with what `cmd` types itself. `None`: it does not run it.

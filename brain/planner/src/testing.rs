@@ -16,6 +16,7 @@ pub use dardo_lines::testing::{element, line, line_in, line_on, listed};
 use dardo_lines::{Command, Element, Point};
 use dardo_picture::{Area, Picture};
 use dardo_protocol::Mode;
+use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, ready};
 use tokio::time::sleep;
 
@@ -168,6 +169,8 @@ pub struct FakeUser {
     pub says: RefCell<VecDeque<String>>,
     /// The lines it was asked about.
     pub asked: RefCell<Vec<String>>,
+    /// How long they take to answer.
+    pub thinks: Cell<Duration>,
 }
 
 impl Confirm for FakeUser {
@@ -184,7 +187,8 @@ impl Confirm for FakeUser {
     fn ask(&self, ask: Ask) -> LocalBoxFuture<'_, Reply> {
         self.asked.borrow_mut().push(ask.summary);
         let says = self.says.borrow_mut().pop_front().map(Reply::Else);
-        Box::pin(ready(says.unwrap_or((!self.says_no.get()).into())))
+        let reply = says.unwrap_or((!self.says_no.get()).into());
+        Box::pin(sleep(self.thinks.get()).map(|()| reply))
     }
 }
 

@@ -65,6 +65,7 @@ static MONEY: LazyLock<Regex> = LazyLock::new(|| {
 });
 static NOT_MONEY: LazyLock<Regex> = LazyLock::new(|| word(&[tables::NOT_MONEY]));
 static TAKES_BACK: LazyLock<Regex> = LazyLock::new(|| whole(&format!("(?:{})", tables::TAKES_BACK)));
+static CLAUSE: LazyLock<Regex> = LazyLock::new(|| pattern(r"[.,;:!?¡¿()…]+|\b(?:pero|but|sino|mejor)\b"));
 static ONLY_WRITTEN: LazyLock<Regex> = LazyLock::new(|| word(&[tables::ONLY_WRITTEN]));
 static WRITTEN_GOES_OUT: LazyLock<Regex> = LazyLock::new(|| word(&[tables::WRITTEN_GOES_OUT]));
 
@@ -93,6 +94,8 @@ pub struct AskedFor {
     wants: Wants,
     /// The task is in the words of the user. If not, they can only say no to it.
     is_theirs: bool,
+    /// Another program wants it, and they may not even know.
+    by_a_program: bool,
     /// They said it in this language, and are asked in it.
     tongue: Tongue,
 }
@@ -104,6 +107,8 @@ struct Wants {
     by_return: bool,
     /// They said not to do that, or not yet.
     refused: Effects,
+    /// The same, until they said yes to whatever it was.
+    lifted: Effects,
     /// Whatever waited when they said "no" or "wait" and named nothing.
     stopped: Effects,
     asks_first: bool,
@@ -122,7 +127,7 @@ impl AskedFor {
         // "Yes" says it all, and what it is about is on the screen.
         if said.lines().last().is_some_and(|line| APPROVES.is(line)) {
             wants.extend(Wants::all());
-            wants.refused.clear();
+            wants.lifted = take(&mut wants.refused);
             wants.stopped.clear();
             wants.text = Text::GoesOut;
         }
@@ -133,6 +138,19 @@ impl AskedFor {
             ..AskedFor::default()
         }
         .in_the_tongue_of(words)
+    }
+
+    /// `told`: what the model said right before the last thing they said. A yes to
+    /// "Shall I add a title?" leaves "don't send it yet" as it was.
+    pub fn to(mut self, told: &str) -> AskedFor {
+        if !told.is_empty() {
+            let (wants, offers) = (&mut self.wants, offers(told));
+            wants.lifted.retain(|effect| !offers.contains(effect));
+            wants.effects.retain(|effect| !wants.lifted.contains(effect));
+            wants.by_return &= !wants.lifted.contains(&Effect::Sends);
+            wants.refused.append(&mut wants.lifted);
+        }
+        self
     }
 
     /// The line itself is what they said: "close the tab".
@@ -149,6 +167,13 @@ impl AskedFor {
         let mut asked = AskedFor::this_line();
         asked.wants.text = Text::Stays(String::new());
         asked
+    }
+
+    pub fn by_a_program() -> AskedFor {
+        AskedFor {
+            by_a_program: true,
+            ..AskedFor::default()
+        }
     }
 
     /// They went on, in these words.
@@ -213,7 +238,8 @@ impl AskedFor {
     pub(crate) fn waits_for(&self, does: Option<&Effects>) -> bool {
         let pays = does.is_some_and(|does| does.contains(&Effect::Pays));
         // Money that they never spoke of.
-        pays && !self.pays() || self.objects(does).is_some()
+        let is_theirs_to_say = pays && !self.pays() || self.by_a_program;
+        is_theirs_to_say || self.objects(does).is_some()
     }
 
     /// What they said against doing it just like that.
@@ -285,7 +311,6 @@ impl Wants {
     /// What they said next. A "no" in it is for all of it: "answer her, but
     /// don't send it".
     fn follow(&mut self, line: &str) {
-        static CLAUSE: LazyLock<Regex> = LazyLock::new(|| pattern(r"[.,;:!?¡¿()…]+|\b(?:pero|but|sino|mejor)\b"));
         // A comma in an amount ends no clause.
         static DECIMAL: LazyLock<Regex> = LazyLock::new(|| pattern(r"(\d)[.,](\d)"));
         let line = &*DECIMAL.replace_all(line, "$1$2");
@@ -372,6 +397,25 @@ fn gives_money(clause: &str) -> Option<usize> {
     GIVES.find_iter(clause).find(is_money).map(|gives| gives.start())
 }
 
+/// What a model asks whether it should: "¿Lo envío?", "Do you want me to delete it?".
+fn offers(told: &str) -> Effects {
+    static QUESTION: LazyLock<Regex> = LazyLock::new(|| pattern(r"[^.!?¿\n]*\?"));
+    static OFFERS: LazyLock<Vec<(Effect, Regex)>> = LazyLock::new(|| {
+        let read = |(effect, words): &(Effect, &str)| (*effect, word(&[words]));
+        tables::OFFERS.iter().map(read).collect()
+    });
+    let told = plain(told);
+    let asks = |words: &Regex| {
+        QUESTION
+            .find_iter(&told)
+            .any(|question| words.is_match(question.as_str()))
+    };
+    let all = REQUESTS.iter().chain(&*OFFERS);
+    all.filter(|(_, words)| asks(words))
+        .map(|(effect, _)| *effect)
+        .collect()
+}
+
 /// All that they said is a yes: "sí", "vale, envíalo", "go ahead".
 pub(crate) fn is_yes(words: &str) -> bool {
     static YES: LazyLock<Answer> = LazyLock::new(|| Answer::of(tables::YES.iter().chain(requests()), []));
@@ -398,6 +442,19 @@ pub(crate) fn is_thanks(words: &str) -> bool {
 pub(crate) fn is_no(words: &str) -> bool {
     // "No, send it" is none.
     AskedFor::in_words(words).wants.is_nothing() && NO.is(&plain(words))
+}
+
+/// All that they said is what they do not want: "but don't close anything".
+pub(crate) fn only_refuses(words: &str) -> bool {
+    static AND: LazyLock<Regex> = LazyLock::new(|| word(&["y|and"]));
+    let words = plain(words);
+    let clauses = CLAUSE.split(&words).flat_map(|clause| AND.split(clause)).map(str::trim);
+    let mut clauses = clauses.filter(|clause| !clause.is_empty()).peekable();
+    clauses.peek().is_some()
+        && clauses.all(|clause| {
+            let wants = AskedFor::in_words(clause).wants;
+            wants.is_nothing() && wants.refuses(None)
+        })
 }
 
 /// They want to be asked before it is done: "ask me first", "don't send it
@@ -559,6 +616,8 @@ mod tests {
             ("publica esto en LinkedIn", Sends),
             ("no, envíalo", Sends),
             ("no te olvides de enviarlo", Sends),
+            ("tengo que decirle a Ana que llego tarde", Sends),
+            ("tienes que preguntarle a Marc", Sends),
             ("no lo guardes, envíalo", Sends),
             ("envía el borrador", Sends),
             ("tell Ana I'm late", Sends),
@@ -569,6 +628,7 @@ mod tests {
             ("please email Ana the report", Sends),
             ("can you post this on X", Sends),
             ("don't forget to send it", Sends),
+            ("I have to ask Marc if he comes", Sends),
             ("send the draft", Sends),
             ("borra el último correo de Zalando", Deletes),
             ("bórralo", Deletes),
@@ -627,6 +687,14 @@ mod tests {
             "abre la papelera",
             "busca el pago de Endesa",
             "abre la lista de la compra",
+            "tengo que preguntarle a Marc",
+            "primero tengo que preguntar a Marc",
+            "¿debería avisar a Ana?",
+            "voy a preguntárselo a Marc antes",
+            "I have to ask Marc",
+            "I think I need to tell Ana first",
+            "should I ask Marc?",
+            "I'll ask him about it",
             "tell me what this says",
             "let me know when it is done",
             "read me his reply",
@@ -1156,6 +1224,42 @@ mod tests {
     }
 
     #[test]
+    fn a_yes_lifts_only_what_the_question_was_about() {
+        for (refuses, does, told, waits) in [
+            ("no lo envíes todavía", Sends, "Está escrito. ¿Lo envío?", false),
+            ("no lo envíes todavía", Sends, "¿Quieres que se lo mande ya?", false),
+            ("don't send it yet", Sends, "Do you want me to send it now?", false),
+            ("no lo envíes todavía", Sends, "¿Le pongo un asunto?", true),
+            (
+                "no lo envíes todavía",
+                Sends,
+                "Escrito, sin enviar. ¿Le pongo un asunto?",
+                true,
+            ),
+            ("no lo envíes todavía", Sends, "Hecho, no lo he enviado.", true),
+            ("don't send it yet", Sends, "Should I add a title?", true),
+            ("no borres nada", Deletes, "¿Borro la nota?", false),
+            ("no borres nada", Deletes, "¿Lo envío?", true),
+            ("no cierres nada", Closes, "¿Cierro la pestaña?", false),
+            ("no cierres nada", Closes, "¿Abro el calendario?", true),
+            // It asked nothing, as far as anybody knows.
+            ("no lo envíes todavía", Sends, "", false),
+        ] {
+            let asked = AskedFor::in_words(&format!("{refuses}\nsí")).to(told);
+            let (does, is_return) = ([does].into(), does == Sends);
+            assert_eq!(asked.waits_for(Some(&does)), waits, "{refuses}: {told}");
+            assert_eq!(asked.covers(&does, is_return), !waits, "{refuses}: {told}");
+            assert!(
+                asked.covers(&[Effect::SignsIn].into(), false),
+                "the yes is for all the rest"
+            );
+        }
+        // They name it themselves.
+        let asked = AskedFor::in_words("no lo envíes todavía\nsí, envíalo").to("¿Le pongo un asunto?");
+        assert!(asked.covers(&[Sends].into(), true) && !asked.waits_for(Some(&[Sends].into())));
+    }
+
+    #[test]
     fn what_they_refused_waits_until_they_ask_for_it() {
         use Effect::{Closes, Deletes, Pays, Sends};
         for (words, does, waits) in [
@@ -1239,6 +1343,7 @@ mod tests {
         }
         let nobody = AskedFor::default();
         assert!(nobody.waits_for(Some(&[Pays].into())) && !nobody.waits_for(Some(&[Sends].into())));
+        assert!(AskedFor::by_a_program().waits_for(Some(&[Sends].into())));
         // What nobody can tell may be what they refused.
         for (words, waits) in [
             ("no lo envíes", true),

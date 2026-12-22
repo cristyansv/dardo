@@ -113,6 +113,9 @@ pub trait Mac {
     /// How many times somebody clicked, in any app, since the Mac started.
     fn clicks(&self) -> u32;
 
+    /// Whether the screen is locked, so that nobody sees what is on it.
+    fn is_locked(&self) -> bool;
+
     /// Whether it has a way to the internet. Nobody there is asked.
     fn is_online(&self) -> bool;
 

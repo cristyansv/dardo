@@ -82,6 +82,7 @@ pub struct FakeMac {
     /// Whose settings were opened.
     pub opened: RefCell<Vec<Permission>>,
     pub clicks: Cell<u32>,
+    pub locked: Cell<bool>,
     /// It has no way to the internet.
     pub offline: Cell<bool>,
     pub copied: RefCell<String>,
@@ -130,6 +131,7 @@ impl FakeMac {
             allowed: RefCell::default(),
             opened: RefCell::default(),
             clicks: Cell::default(),
+            locked: Cell::default(),
             offline: Cell::default(),
             copied: RefCell::default(),
         }
@@ -213,6 +215,10 @@ impl Mac for FakeMac {
 
     fn clicks(&self) -> u32 {
         self.clicks.get()
+    }
+
+    fn is_locked(&self) -> bool {
+        self.locked.get()
     }
 
     fn is_online(&self) -> bool {

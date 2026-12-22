@@ -1,7 +1,7 @@
 //! From the open microphone to words, in the order they are said.
 //!
-//! The words are transcribed in the first short pause, before it is long
-//! enough to say that the user has finished: when it does, they are ready.
+//! The words are transcribed in the first moment of quiet, before it is long
+//! enough to be a pause: when it is, they are ready or nearly so.
 //!
 //! After 20 s in one go, what was said until then decides. A text to write goes
 //! on: that part of it is transcribed for good, and only the rest in every
@@ -30,6 +30,10 @@ const PART: usize = 20 * RATE as usize;
 const AGAIN: usize = 4 * RATE as usize;
 /// As the microphone sends them.
 const CHUNK: usize = RATE as usize / 50;
+
+/// Quiet for so long, they have paused. Between two words that belong together
+/// there is hardly ever more (measured).
+const PAUSES: Duration = Duration::from_millis(120);
 
 /// So long people look for the next word, in the middle of a sentence.
 const THINKS: Duration = Duration::from_secs(2);
@@ -209,7 +213,9 @@ impl Ears {
     /// Nothing is lost when this is dropped before it is ready.
     pub async fn next(&mut self) -> Heard {
         loop {
-            let may_go_on = self.is_patient && self.coming.len() == 1;
+            let is_last = self.coming.len() == 1;
+            let may_go_on = self.is_patient && is_last;
+            let is_early = is_last && self.watch.as_ref().is_some_and(|watch| watch.quiet() < PAUSES);
             let (coming, part) = (self.coming.front_mut(), &mut self.part);
             let heard = async {
                 let Some(coming) = coming else { return pending().await };
@@ -218,6 +224,7 @@ impl Ears {
                     *coming = Coming::Ready(said);
                 }
                 match coming {
+                    Coming::Ready(Heard::Paused(_)) if is_early => pending().await,
                     Coming::Ready(heard) if !(may_go_on && is_a_word(heard)) => heard.clone(),
                     _ => pending().await,
                 }
@@ -306,11 +313,27 @@ mod tests {
             heard(&mut ears(&model), &[speech(600), quiet(800)]).await,
             [
                 (Heard::Talking, 160),
-                (paused("open the mail"), 800),
+                (paused("open the mail"), 740),
                 (Heard::Done, 1100)
             ]
         );
         assert_eq!(model.heard.borrow().len(), 1, "it is transcribed once");
+    }
+
+    /// As in the middle of "that", before its last sound.
+    #[tokio::test(start_paused = true)]
+    async fn a_moment_of_quiet_between_two_sounds_is_no_pause() {
+        let model = ScriptedRecognizer::saying(["open", "open the mail"]);
+        let sounds = [speech(600), quiet(100), speech(400), quiet(800)];
+        assert_eq!(
+            heard(&mut ears(&model), &sounds).await,
+            [
+                (Heard::Talking, 160),
+                (paused("open the mail"), 1240),
+                (Heard::Done, 1600)
+            ]
+        );
+        assert_eq!(model.heard.borrow().len(), 2);
     }
 
     #[tokio::test(start_paused = true)]
@@ -491,7 +514,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn words_that_come_too_late_for_a_pause_are_never_told() {
         let model = ScriptedRecognizer::saying(["open the mail"]);
-        model.delay.set(Duration::from_millis(300));
+        model.delay.set(Duration::from_millis(360));
         let sounds = [speech(600), quiet(400), speech(400), quiet(800)];
         assert_eq!(
             in_order(&mut ears(&model), &sounds).await,

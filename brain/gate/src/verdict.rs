@@ -47,6 +47,10 @@ pub struct Verdict {
     /// Of one that asks: what the user has to have asked for, so that it runs
     /// without a question. `None`: nothing they said is enough.
     pub does: Option<Effects>,
+    /// Of one that asks: it does not go by itself, because it hides what it does.
+    pub needs_yes: bool,
+    /// They were asked or told what it does, and it may run.
+    pub let_go: bool,
     /// What they said to the question, when it was neither a yes nor a no.
     pub instead: Option<String>,
     /// Of one that is denied: they asked for less than that. Only the model hears
@@ -65,6 +69,8 @@ impl Verdict {
             fast: false,
             target: None,
             does: None,
+            needs_yes: false,
+            let_go: false,
             instead: None,
             unasked: false,
         }
@@ -86,6 +92,13 @@ impl Verdict {
     pub(crate) fn doing(self, does: impl IntoIterator<Item = Effect>) -> Verdict {
         Verdict {
             does: Some(does.into_iter().collect()),
+            ..self
+        }
+    }
+
+    pub(crate) fn needing_yes(self) -> Verdict {
+        Verdict {
+            needs_yes: true,
             ..self
         }
     }
@@ -122,11 +135,13 @@ impl Verdict {
                 action: other.action,
                 reason: other.reason,
                 does: other.does,
+                needs_yes: other.needs_yes,
                 fast: false,
                 ..self
             },
             Some(other) if other.action == self.action => Verdict {
                 does: self.does.zip(other.does).map(|(one, more)| &one | &more),
+                needs_yes: self.needs_yes || other.needs_yes,
                 ..self
             },
             _ => self,

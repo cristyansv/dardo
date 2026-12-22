@@ -43,13 +43,13 @@ impl App {
             }
             Told::Error(error) => self.failed(error),
             Told::Blocked(note) => self.notify(&Notice::line(&note)),
-            Told::Asks { about, by_itself } => {
+            Told::Asks {
+                about, by_itself: true, ..
+            } if !self.ports.mac.is_locked() => {
                 let lasts = Duration::from_secs(self.view.settings.countdown.into());
-                match by_itself {
-                    true => stage.notice(&about, stops(self.tongue, self.live.is_on()), lasts, now()),
-                    false => stage.ask(&about, lasts, now()),
-                }
+                stage.notice(&about, stops(self.tongue, self.live.is_on()), lasts, now());
             }
+            Told::Asks { about, within, .. } => stage.ask(&about, within, now()),
             Told::NeverMind => stage.answered(false, now()),
             Told::Plans(at) => stage.preview(at, now()),
             Told::GivesUp(why) => {

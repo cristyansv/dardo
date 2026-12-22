@@ -14,7 +14,7 @@ use tokio::time::sleep;
 
 use super::{Miss, Parts, Runner, Step};
 use crate::forecast::{Planned, takes_no_text, types_a_text};
-use crate::hands::{Hands, Line, LineId, Ran};
+use crate::hands::{GONE, Hands, Line, LineId, Ran};
 use crate::reaction::Before;
 use crate::refusal::{self, Refusal, lets_go};
 use crate::sight;
@@ -24,10 +24,6 @@ use crate::sight;
 /// longer.
 const FIELD_COMES_WITHIN: f64 = 1.0;
 const LOOKS_EVERY: Duration = Duration::from_millis(50);
-
-/// What a client says of an element that went away or is another one by now.
-/// It did nothing.
-const GONE: &str = "stale_target";
 
 pub(super) struct Sent {
     pub(super) id: LineId,
@@ -108,7 +104,7 @@ impl Runner {
                     None => Miss::Denied(verdict.reason),
                 });
             }
-            let picture = match self.last_look(cmd, frame).await {
+            let picture = match self.last_look(cmd, frame, &verdict).await {
                 Ok(picture) => picture,
                 Err(miss) => return Err(undone(miss)),
             };
@@ -193,7 +189,7 @@ impl Runner {
     /// Whether the line still fits the screen, right before it goes out, and
     /// the picture a `copy` takes. Nothing is awaited between the last checks
     /// here and the post.
-    async fn last_look(&self, cmd: &Command, frame: &Rc<Frame>) -> Result<Option<Picture>, Miss> {
+    async fn last_look(&self, cmd: &Command, frame: &Rc<Frame>, verdict: &Verdict) -> Result<Option<Picture>, Miss> {
         let Parts {
             settings,
             ring,
@@ -202,7 +198,8 @@ impl Runner {
             ..
         } = &self.parts;
         let needs_it = !settings.blind && !matches!(cmd.verb, Verb::Release(_));
-        let changed = sight::changed_under(cmd, frame, ring, clock.now()).await;
+        let looks_different = sight::changed_under(cmd, frame, ring, clock.now()).await;
+        let changed = looks_different && !self.is_there_still(cmd, frame, verdict).await;
         let copied = match cmd.verb {
             Verb::Copy(area) => Some(sight::cut(area, frame).await),
             _ => None,
@@ -218,6 +215,17 @@ impl Runner {
         } else {
             Ok(copied.flatten().map(|(_, picture)| picture))
         }
+    }
+
+    /// They let the line go for this thing, and its app says that it is there
+    /// still, as it was. A count takes longer than a place next to a video looks
+    /// the same.
+    async fn is_there_still(&self, cmd: &Command, frame: &Rc<Frame>, verdict: &Verdict) -> bool {
+        let Some(at) = cmd.point().filter(|at| verdict.let_go && cmd.end_point() == Some(*at)) else {
+            return false;
+        };
+        let there = self.parts.hands.under(at, frame).await;
+        there.is_some() && there == verdict.target
     }
 
     /// `point X Y` on a known element points at the element: the client then

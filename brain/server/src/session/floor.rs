@@ -57,6 +57,11 @@ impl Floor {
         self.wait_until(|| (!self.taken.get()).then_some(())).await;
     }
 
+    /// Once nobody has it, and nobody waits for it.
+    pub async fn is_free(&self) {
+        self.wait_until(|| (!self.is_busy()).then_some(())).await;
+    }
+
     async fn wait_until<T>(&self, ready: impl Fn() -> Option<T>) -> T {
         loop {
             // Listen before looking, so nothing can happen in the gap.
@@ -74,6 +79,7 @@ struct Clearing<'a>(&'a Floor);
 impl Drop for Clearing<'_> {
     fn drop(&mut self) {
         self.0.clearing.set(self.0.clearing.get() - 1);
+        self.0.news.notify_waiters();
     }
 }
 

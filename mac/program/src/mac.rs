@@ -97,6 +97,10 @@ impl dardo_app::Mac for Mac {
         dardo_system::clicks()
     }
 
+    fn is_locked(&self) -> bool {
+        dardo_system::is_locked()
+    }
+
     fn is_online(&self) -> bool {
         // Any two that are far away.
         let far = [

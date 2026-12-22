@@ -105,7 +105,7 @@ impl Scene {
     pub(crate) fn point(&mut self, on: Option<Waits>, now: Instant) {
         if let Some(question) = &mut self.question {
             let is_on = on == Some(Waits::Question(question.wait.since));
-            question.wait.hold(is_on, now);
+            question.point(is_on, now);
         }
         let words = match on {
             Some(Waits::Words(up)) => Some(up),

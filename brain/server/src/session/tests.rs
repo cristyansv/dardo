@@ -4,21 +4,25 @@ use dardo_kernel::testing::{Reply, ScriptedModel};
 use dardo_kernel::{Config, SpeechError};
 use dardo_protocol::media;
 use serde_json::{Value, json};
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
-use super::testing::{World, judged_by_words};
+use super::testing::{World, judged_by_words, named};
 use super::*;
 
 const ACTIVE: &str = "active";
 const STOPPED: &str = "stopped";
 
-/// A session whose first task never ends by itself.
-fn busy(asked: Value) -> World {
-    let endless = Reply {
+/// Of a model that never gets there.
+fn endless() -> Reply {
+    Reply {
         before_first: Duration::from_secs(9999),
         ..Reply::from("done\n")
-    };
-    World::new(asked, ScriptedModel::new([endless, "done\n".into(), "done\n".into()]))
+    }
+}
+
+/// A session whose first task never ends by itself.
+fn busy(asked: Value) -> World {
+    World::new(asked, ScriptedModel::new([endless(), "done\n".into(), "done\n".into()]))
 }
 
 fn state(consent: Option<bool>) -> Value {
@@ -139,15 +143,12 @@ async fn what_the_user_says_is_a_task_a_stop_or_nothing() {
     assert_eq!(world.app.values("error", "message"), ["No speech heard"]);
     world.say("input.text.append", spoken("tidy up my notes")).await;
     assert_eq!(world.app.heard("task.updated")[0]["origin"], "user");
-    world.say("input.text.append", spoken("and then the mail")).await;
-    let told = world.app.values("error", "message");
-    assert_eq!(told[1], "Speech recognized. Task did not start.");
     world.say("input.text.append", spoken("Stop.")).await;
     assert_eq!(world.states(), [ACTIVE, STOPPED]);
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
-async fn a_text_that_is_dictated_while_something_else_acts_is_not_lost() {
+async fn a_text_that_is_dictated_and_cannot_be_typed_is_not_lost() {
     for (asked, shown, told) in [
         (
             json!({"capabilities": ["draw"]}),
@@ -156,16 +157,17 @@ async fn a_text_that_is_dictated_while_something_else_acts_is_not_lost() {
         ),
         (json!({}), &[], "Speech recognized. Task did not start. “llego tarde”"),
     ] {
-        let world = busy(asked);
-        world
-            .say("input.text.append", json!({"text": "tidy up my notes"}))
-            .await;
+        let config = Config {
+            decider: "acme".into(),
+            ..Config::default()
+        };
+        let world = World::with(asked, ScriptedModel::new([""; 0]), config);
         let spoken = json!({"text": "Escribe llego tarde.", "spoken": true});
         world.say("input.text.append", spoken).await;
         sleep(Duration::from_millis(50)).await;
         assert_eq!(world.app.lines(), shown);
         assert_eq!(world.app.values("error", "message"), [told]);
-        assert_eq!(world.states(), [ACTIVE], "the other one goes on");
+        assert_eq!(world.states(), [""; 0]);
     }
 }
 
@@ -177,10 +179,6 @@ async fn a_question_hears_a_yes_that_is_said_with_the_keys_held() {
     sleep(Duration::from_secs(1)).await;
     assert_eq!(world.app.heard("confirm.request").len(), 1);
     let spoken = |text: &str| json!({"text": text, "spoken": true});
-    // It is no answer, and there is a task at work.
-    world.say("input.text.append", spoken("open the calendar")).await;
-    assert_eq!(world.app.heard("error").len(), 1);
-    assert!(world.app.lines().is_empty());
     world.say("input.text.append", spoken("Sí, págala.")).await;
     sleep(Duration::from_secs(1)).await;
     assert_eq!(world.app.lines(), ["click 10 10", "done \"paid\""]);
@@ -462,6 +460,63 @@ impl World {
     }
 }
 
+/// Typed or said with the keys held, it does not wait. Its model goes on with the
+/// other one afterwards.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_they_ask_for_now_stops_what_is_at_work() {
+    for spoken in [false, true] {
+        let model = ScriptedModel::new([endless(), "done\n".into()]);
+        let world = World::new(json!({}), model.clone());
+        world.types("read all my mail", spoken).await;
+        world.types("turn the wifi off", spoken).await;
+        assert_eq!(world.states(), [ACTIVE, STOPPED, ACTIVE, "done"]);
+        assert!(world.app.heard("error").is_empty());
+        let stopped = &world.app.heard("task.updated")[1];
+        assert_eq!(stopped["notes"], json!(["the user asked for something else"]));
+        let told = model.prompt(1);
+        assert!(told.contains("that was at work: \"read all my mail\"."), "{told}");
+    }
+}
+
+/// No model takes it up there, so it begins again. Part of it may be done, so what
+/// they had asked for is no longer done without a word.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_an_order_stopped_goes_on_after_it() {
+    let lines = "press cmd+return\nDONE";
+    let (world, model) = announcing("drive", [endless(), lines.into()]);
+    world.types("send Ana the report", false).await;
+    world.types("next tab", false).await;
+    assert_eq!(world.app.lines(), ["press control+tab"]);
+    assert_eq!(world.states(), [ACTIVE, STOPPED, ACTIVE, "done", ACTIVE]);
+    assert!(world.waits().is_some_and(|(_, by_itself)| by_itself));
+    let told = model.prompt(1);
+    assert!(told.contains("This was stopped in the middle"), "{told}");
+    // Both end with a stop.
+    let (world, _) = announcing("drive", [endless(), lines.into()]);
+    world.types("send Ana the report", false).await;
+    world.app.takes.set(Duration::from_secs(9));
+    world.types("next tab", false).await;
+    world.types("stop", false).await;
+    // The app lets go of the line.
+    sleep(Duration::from_secs(9)).await;
+    assert_eq!(world.states(), [ACTIVE, STOPPED, ACTIVE, STOPPED]);
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_another_program_wants_waits_for_a_yes() {
+    for (op, asks) in [
+        (json!({"op": "act", "lines": ["press cmd+w"]}), "Close the window?"),
+        (json!({"op": "run_task", "text": "tidy up"}), "Quit this app?"),
+    ] {
+        let (world, _) = announcing("background", ["press cmd+q\n"]);
+        // One waits for its lines, and the other does not.
+        let _ = timeout(Duration::from_secs(1), world.call(op)).await;
+        sleep(Duration::from_secs(1)).await;
+        let asked = world.app.heard("confirm.request").pop().unwrap();
+        assert_eq!((&asked["summary"], asked.get("by_itself")), (&json!(asks), None));
+    }
+}
+
 /// A yes lets it go, a no ends it, and the model hears everything else. If it
 /// writes the line again then, that one waits for a yes.
 #[tokio::test(flavor = "local", start_paused = true)]
@@ -570,17 +625,65 @@ async fn the_app_hears_when_it_is_known_what_they_said_with_the_keys() {
 /// say it to nobody.
 #[tokio::test(flavor = "local", start_paused = true)]
 async fn what_they_refuse_while_a_task_is_at_work_waits_for_a_yes() {
-    for (says, goes) in [("pero no cierres nada", false), ("abre el correo", true)] {
+    for (says, spoken, goes) in [
+        ("pero no cierres nada", true, false),
+        ("no cierres nada", false, false),
+        ("muchas gracias", true, true),
+        (" ", false, true),
+    ] {
         let slow = Reply {
             before_first: Duration::from_secs(2),
             ..Reply::from("press cmd+w\ndone \"tidy\"\n")
         };
         let (world, _) = announcing("background", [slow]);
         world.types("ordena esto", false).await;
-        world.types(says, true).await;
+        world.types(says, spoken).await;
         assert_eq!(world.app.heard("error").len(), 1, "it is busy");
         sleep(Duration::from_secs(1)).await;
         assert_eq!(world.waits().unwrap().1, goes, "{says}");
+    }
+}
+
+/// It had moved by the end of the count, so the model writes it once more. Only
+/// just that, and only at once.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_they_let_go_is_not_announced_again_when_its_place_had_changed() {
+    let send = "click 10 10\n";
+    for (fails, says, again, announced) in [
+        (None, None, send, 1),
+        // The app found another one there.
+        (Some("stale_target"), None, send, 1),
+        (None, Some("mira esto"), send, 2),
+        (None, None, "click 12 10\n", 2),
+        (None, None, "press cmd+w\n", 2),
+        (None, None, "press tab\nclick 10 10\n", 2),
+    ] {
+        let terms = json!({"mode": "background", "confirmations": false, "capabilities": ["countdown", "ax.at"]});
+        let again = Reply {
+            before_first: Duration::from_secs(2),
+            ..Reply::from(again)
+        };
+        let world = World::with(terms, ScriptedModel::new([send.into(), again]), judged_by_words());
+        world.app.there.replace(Some(named("AXButton", "Send")));
+        world.types("ordena esto", false).await;
+        world.app.fails.borrow_mut().extend(fails);
+        sleep(Duration::from_secs(2)).await;
+        if fails.is_none() {
+            let mut moved = named("AXButton", "Send");
+            moved["x"] = json!(4);
+            world.app.there.replace(Some(moved));
+            world.app.show_screen();
+        }
+        let id = &world.app.values("confirm.request", "confirm_id")[0];
+        let lets_go = json!({"confirm_id": id, "approved": true});
+        world.say("confirm.reply", lets_go).await;
+        sleep(Duration::from_secs(1)).await;
+        if let Some(says) = says {
+            world.session.planning.overhears(says);
+        }
+        sleep(Duration::from_secs(2)).await;
+        let told = world.app.values("confirm.request", "summary");
+        assert_eq!(told.len(), announced, "{told:?}: {:?}", world.app.lines());
     }
 }
 

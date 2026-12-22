@@ -92,6 +92,33 @@ pub const DONE_WITH_IT: &str = "compruebo|consulto|arreglo|pago|aviso|cuento|est
                                 soluciono|verifico|anoto|averiguo|valoro|comento|reenvio|adelanto|explico|facilito|\
                                 facturo|reservo|cancelo|anulo|devuelvo|organizo|resuelvo|uso|cuelgo|encargo|imprimo|\
                                 firmo|corrijo|mejoro";
+/// What may follow "te", "lo", "nos" and "se": nobody says "te llego".
+pub const I_DO_TO_YOU: &str = "dejo|espero|mando|envio|reenvio|paso|llamo|digo|confirmo|adjunto|escribo|veo|quiero|debo|\
+                               aviso|cuento|explico|recuerdo|pongo|traigo|llevo|doy|pido|presto|regalo|invito|compro|\
+                               busco|recojo|cojo|hago|contesto|respondo|agradezco|prometo|propongo|preparo|reservo|\
+                               guardo|devuelvo|enseno|acompano|ayudo|sigo|echo|comento|resumo|copio|comparto|subo|\
+                               bajo|saco|cambio|apunto|presento|felicito|entiendo|creo|oigo|escucho|leo|pago|\
+                               transfiero|puedo|he|has|hemos|vas|queria|acuerdas|sabes|importaria|apetece";
+pub const I_DO_IT: &str = "digo|doy|tengo|tenemos|dejo|dejamos|veo|vemos|subo|subimos|bajo|mando|mandamos|envio|enviamos|hago|\
+                           hacemos|miro|miramos|reviso|revisamos|pongo|ponemos|saco|traigo|compro|pruebo|termino|he|\
+                           hemos|ha|han|siento|sé|necesito|necesitamos|quiero|queremos|entiendo|espero|pido|busco|\
+                           paso|llevo|recojo|cojo|apunto|cierro|confirmo|adjunto|llamo|hablamos|pensamos|sabemos";
+/// What follows "lo tengo" when nothing else is meant: a time, a place, how.
+pub const WITH_IT: [&str; 2] = [
+    "yo|casi|todo|toda|todos|todas|muy|mucho|muchisimo|bien|mal|mejor|claro|listo|lista|en|con|para|por|desde|hasta|\
+     sin|y|e|o|pero|cuando|si|aunque|porque|pronto|antes|aqui|ahi|enseguida|otra|no",
+    "a las|la|primera|ultima|mediodia",
+];
+pub const HAVE: &str = "he|ha|hemos|han";
+pub const DONE_TO_IT: &str = "hecho|dicho|visto|puesto|escrito|abierto|resuelto|devuelto|impreso";
+/// "He quedado": there is nothing that they did it to.
+pub const NOT_DONE_TO_IT: &str = "quedado|llegado|salido|ido|venido|estado|sido|tenido|podido|querido";
+pub const WE_DO_TO_US: &str = "vemos|vamos|hablamos|llamamos|encontramos|quedamos|apuntamos|ponemos|hemos|conocemos|\
+                               juntamos|reunimos|pasamos|volvemos|escribimos|acercamos|animamos";
+pub const IT_DOES_TO_US: &str = "ha|han|va|van|viene|vienen|vendria|parece|parecen|gusta|gustan|gustaria|encanta|\
+                                 encantan|encantaria|queda|quedan|falta|faltan|toca|conviene|interesa|hace|hacen|\
+                                 llega|llegan|sirve|importa|cuesta|llama|llaman|avisa|avisan|espera|esperan|puede|\
+                                 pueden|dice|dicen|da|dan|debe|deben|pide|piden";
 /// "Las cinco": they end as "las cojo" does.
 pub const NUMBERS_IN_O: &str = "cuatro|cinco|ocho|veinticuatro|veinticinco|veintiocho";
 /// "A ti te toca" tells, and "a ti" says who gets it.
@@ -231,7 +258,7 @@ pub const STYLE: &str = "formal|informal|tono|tone|mayuscula|mayusculas|minuscul
 /// At its end they are of the order, as in "hola aquí", unless somebody is
 /// there: "ya estoy aquí".
 pub const THERE: &str = "aqui|ahi|arriba|abajo|debajo|encima|here|below|above";
-pub const IS_THERE: &str = "estoy|estamos|estas|está|estan|sigo|seguimos|vivo|vemos|quedamos|i'm|we're|you're|he's|\
+pub const IS_THERE: &str = "estoy|estamos|estas|está|estan|estare|estaremos|sigo|seguimos|espero|esperamos|vivo|vemos|quedamos|i'm|we're|you're|he's|\
                             she's|they're|is|are";
 /// The same, unless something happened again: "ha fallado otra vez".
 pub const AGAIN: [&str; 3] = ["again", "otra vez", "de nuevo"];

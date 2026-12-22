@@ -22,6 +22,9 @@ use super::wire::Wire;
 const RUNS_WITHIN: Duration = Duration::from_secs(30);
 /// How long the user may think about a line. No answer is a no.
 const CONFIRMS_WITHIN: Duration = Duration::from_secs(60);
+/// The app counts that, and stands still while they talk. When it says nothing by
+/// then it is gone.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(120);
 const LISTS_WITHIN: Duration = Duration::from_secs(2);
 /// Of one element only. A line waits for it.
 pub const TELLS_WITHIN: Duration = Duration::from_millis(300);
@@ -156,7 +159,7 @@ impl Client {
             by_itself: by_itself.then_some(true),
         };
         self.wire.tell(ev::CONFIRM_REQUEST, &request);
-        let reply = answer.within(CONFIRMS_WITHIN).await;
+        let reply = answer.within(ANSWERS_WITHIN).await;
         self.wire.show(Label::Working);
         reply.unwrap_or(Reply::Nothing)
     }
@@ -300,7 +303,7 @@ mod tests {
         for by_itself in [false, true] {
             let start = Instant::now();
             assert_eq!(client.confirm(8, "press cmd+q".into(), by_itself).await, Reply::Nothing);
-            assert_eq!(start.elapsed(), CONFIRMS_WITHIN);
+            assert_eq!(start.elapsed(), ANSWERS_WITHIN);
             let asked = event_of(&mut app, "confirm.request");
             assert_eq!(asked.get("by_itself"), by_itself.then_some(&json!(true)));
         }

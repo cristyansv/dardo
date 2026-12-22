@@ -2134,6 +2134,37 @@ async fn announce(world: &World, id: &str) {
     world.say("confirm.request", about).await;
 }
 
+/// Nobody can see it there and stop it.
+#[tokio::test(flavor = "local")]
+async fn nothing_goes_by_itself_behind_a_locked_screen() {
+    let world = World::ready().await;
+    world.mac.locked.set(true);
+    announce(&world, "q1").await;
+    after(5.0).await;
+    assert_eq!(
+        (answers(&world), world.scene().asks.as_deref()),
+        (vec![], Some("Press Send"))
+    );
+    after(56.0).await;
+    assert_eq!(answers(&world), [("q1".into(), false)]);
+}
+
+/// The count of the app is only for what goes by itself.
+#[tokio::test(flavor = "local")]
+async fn there_is_time_to_think_about_a_question() {
+    let world = World::hearing().await;
+    let question = json!({"confirm_id": "q1", "summary": "Pay $41.20?", "countdown_s": 60.0});
+    world.say("confirm.request", question).await;
+    after(59.0).await;
+    // They are about to answer.
+    world.say("live.activity", talks(true)).await;
+    after(20.0).await;
+    assert_eq!(answers(&world), []);
+    world.say("live.activity", talks(false)).await;
+    after(2.0).await;
+    assert_eq!(answers(&world), [("q1".into(), false)]);
+}
+
 async fn after(seconds: f64) {
     pause();
     sleep(Duration::from_secs_f64(seconds)).await;

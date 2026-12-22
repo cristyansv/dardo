@@ -48,6 +48,10 @@ pub struct Ran {
     pub opened: Option<String>,
 }
 
+/// What a client says of an element that went away or is another one by now.
+/// It did nothing.
+pub const GONE: &str = "stale_target";
+
 pub trait Hands {
     fn report(&self) -> Report;
 

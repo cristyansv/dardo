@@ -36,6 +36,8 @@ const BROKEN_OFF: &str = "broken off: it may be done, or a part of it";
 pub const HELD_BACK: &str = "[Dardo note] Your last command was waiting for their yes, and they said that instead. \
                              If they ask something, only answer it, in words and without a command: they say when to \
                              go on. If they change the request, follow them. If it was not for you, carry on.";
+/// What it is told when it wrote to the user as if a command had gone well.
+const NOT_SHOWN: &str = "[Dardo note] What you wrote to the user after that was not shown to them.";
 /// A longer answer, or one of several lines, goes on a card. The bubble shows
 /// four short lines for a few seconds.
 const LONG: usize = 90;
@@ -85,8 +87,8 @@ struct Reply {
     written: String,
     /// Each command, and what came of it, if anything did yet.
     commands: Vec<(String, Option<Outcome>)>,
-    /// For the user.
-    words: Vec<String>,
+    /// For the user, each with how many commands stand before it.
+    words: Vec<(usize, String)>,
     /// Nothing is for the user: what was said was not for the model.
     silent: bool,
     /// The commands finish the request, and then it says this.
@@ -196,21 +198,20 @@ impl Mind {
                 }
             }
             sure.wait().await;
-            let mut reply = self.close("");
+            let reply = self.close("");
+            let words = reply.says();
             if reply.finishes() {
                 if reply.silent {
                     return Ok(Answer::Given(String::new()));
                 }
-                reply.words.extend(reply.done.filter(|words| !words.is_empty()));
-                let words = reply.words.join("\n");
                 self.show(&words).await;
                 return Ok(match asks(&words) {
                     true => Answer::Asked(words),
                     false => Answer::Given(words),
                 });
             }
-            if !reply.words.is_empty() {
-                self.tools.say(&reply.words.join("\n"));
+            if !words.is_empty() {
+                self.tools.say(&words);
             }
             (look, recheck) = (true, true);
         }
@@ -295,6 +296,11 @@ impl Mind {
         if !came.is_empty() {
             self.history.tell(format!("[what came of your commands]{came}"));
         }
+        let (well, written) = (reply.went_well(), reply.words.len());
+        reply.words.retain(|(after, _)| *after <= well);
+        if reply.words.len() < written {
+            self.history.tell(NOT_SHOWN);
+        }
         if held_back {
             self.history.tell(HELD_BACK);
         }
@@ -324,10 +330,22 @@ impl Mind {
 }
 
 impl Reply {
+    /// So many commands did, before one that did not.
+    fn went_well(&self) -> usize {
+        let went_well = |(_, outcome): &&(String, Option<Outcome>)| outcome.as_ref().is_some_and(|it| it.went_well);
+        self.commands.iter().take_while(went_well).count()
+    }
+
     /// Nothing is left to do for the request.
     fn finishes(&self) -> bool {
-        let went_well = |(_, outcome): &(String, Option<Outcome>)| outcome.as_ref().is_some_and(|it| it.went_well);
-        self.commands.is_empty() || self.done.is_some() && self.commands.iter().all(went_well)
+        self.commands.is_empty() || self.done.is_some() && self.went_well() == self.commands.len()
+    }
+
+    /// To the user.
+    fn says(&self) -> String {
+        let done = self.done.iter().filter(|words| self.finishes() && !words.is_empty());
+        let words = self.words.iter().map(|(_, words)| words).chain(done);
+        words.map(String::as_str).collect::<Vec<_>>().join("\n")
     }
 }
 
@@ -384,7 +402,10 @@ async fn read(
                 Line::Look => {}
                 Line::Silent => reply.silent = true,
                 Line::Done(words) => reply.done = Some(words),
-                Line::Said(words) => reply.words.push(words),
+                Line::Said(words) => {
+                    let after = reply.commands.len();
+                    reply.words.push((after, words));
+                }
             }
         }
     }
@@ -498,12 +519,31 @@ mod tests {
             ["click 1 1"],
             "what was to follow does not run"
         );
-        assert_eq!(*world.desk.news.borrow(), [says("Mm."), says("I could not.")]);
+        assert_eq!(*world.desk.news.borrow(), [says("I could not.")]);
         let told = model.prompt(1);
         assert!(
             told.contains("\nclick 1 1 (denied: no)\npress enter (not run: the one before it did not finish)\n"),
             "{told}"
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn never_says_that_it_is_done_when_it_is_not() {
+        let world = World::new();
+        let ends = [Ok(How::Ran), Ok(How::Failed("it is still there".into()))];
+        world.desk.ends.borrow_mut().extend(ends);
+        let model = ScriptedModel::new([
+            "type \"Hola\"\nEscrito.",
+            "Un momento.\npress enter\nEnviado a Ana.",
+            "click 1 1\nDONE Enviado a Ana.",
+        ]);
+        answer(&world, &model, "tell Ana hello", true).await;
+        let shown = ["Escrito.", "Un momento.", "Enviado a Ana."].map(says);
+        assert_eq!(*world.desk.news.borrow(), shown);
+        assert!(!model.prompt(1).contains(NOT_SHOWN));
+        let told = model.prompt(2);
+        let came = "\npress enter (error: it is still there)";
+        assert!(told.contains(&format!("{came}\n\n{NOT_SHOWN}\n\n")), "{told}");
     }
 
     /// Such as words that they typed: nothing broke off the reply.

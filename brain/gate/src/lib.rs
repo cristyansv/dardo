@@ -58,7 +58,7 @@ pub use fast_path::AX_FOCUS_FAILED;
 pub use fields::{is_password, keeps_return, takes_text};
 pub use gate::{Ask, Asks, Confirm, Gate, Landing, Settings};
 pub use keyboard::Keyboard;
-pub use reply::{Question, Reply, stops_nothing};
+pub use reply::{Question, Reply, is_an_answer, stops_nothing};
 pub use typed_line::leaves_field_at;
 pub use verdict::{Action, Verdict};
 pub use warm::warm;

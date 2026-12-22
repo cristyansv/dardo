@@ -1,6 +1,6 @@
 //! What the user says to a line that waits for them.
 
-use crate::asked_for::{is_no, is_thanks, lets_go};
+use crate::asked_for::{is_no, is_thanks, lets_go, only_refuses};
 
 /// A line that waits for the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +31,12 @@ pub fn stops_nothing(words: &str) -> bool {
     lets_go(words) || is_thanks(words)
 }
 
+/// All that they said is a yes, a no or thanks: it is for whoever is at work, and
+/// no request of its own.
+pub fn is_an_answer(words: &str) -> bool {
+    stops_nothing(words) || is_no(words) || only_refuses(words)
+}
+
 impl Question {
     /// What their words are to it. `None`: nothing, and it still waits. There
     /// are none when they only made a noise. `seen`: the line that waited when
@@ -52,6 +58,38 @@ impl Question {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_asks_for_nothing_else() {
+        for words in [
+            "sí",
+            "vale, gracias",
+            "sigue",
+            "no",
+            "espera un momento",
+            "no lo envíes todavía",
+            "pero no cierres nada",
+            "no borres nada y no cierres nada",
+            "no hagas nada",
+            "don't send it yet",
+        ] {
+            assert!(is_an_answer(words), "{words}");
+        }
+        for words in [
+            "",
+            "abre el correo",
+            "no cierres nada y abre el correo",
+            "no, a Ana",
+            "espera, guarda antes",
+            "no encuentro el correo",
+            "borra el último correo",
+            "quita el wifi",
+            "turn the wifi off",
+            "stop the music",
+        ] {
+            assert!(!is_an_answer(words), "{words}");
+        }
+    }
 
     #[test]
     fn what_goes_by_itself_stops_at_anything_but_a_yes() {

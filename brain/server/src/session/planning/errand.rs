@@ -55,7 +55,7 @@ impl Planning {
         let place = &self.place;
         place.show(Label::Thinking);
         let (title, spec) = (asked.cause().task, model.name().to_owned());
-        let Briefing { hints, app_notes } = self.briefing();
+        let Briefing { hints, app_notes } = self.briefing(task);
         let about = app_notes().map(|notes| notes.told().join("\n"));
         let desk = LiveDesk {
             place: place.clone(),

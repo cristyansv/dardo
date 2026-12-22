@@ -31,7 +31,9 @@ Coordinates are pixels of the picture that `frame_seq` names. A dry run gets the
 same lines, and only shows them.
 
 When it asks something (`confirm.request`), show its `summary` as it is: it says
-what will happen, in the language the user talks in. Then answer `confirm.reply`.
+what will happen, in the language the user talks in. Then answer `confirm.reply`:
+a no when they said nothing for `countdown_s` seconds, which stand still while
+they talk.
 The user can also answer out loud: then the label is no longer `Waiting for
 you`, and the question is over. When the user takes over, send
 `computer.input.nack`: the task stops.
@@ -39,7 +41,8 @@ you`, and the question is over. When the user takes over, send
 An app that can count down says `countdown` in its `capabilities`. When neither it
 nor the settings of the brain want `confirmations`, most requests then come with
 `by_itself`: show what is about to happen and how to stop it, wait a few seconds,
-longer while somebody talks, and answer yes unless they stopped it.
+longer while somebody talks, and answer yes unless they stopped it. While the
+screen is locked nobody sees that: then ask as for the others.
 
 An app that can tell what is under a point or what has the keyboard says so in
 `capabilities` (`ax.at`, `ax.focus`). The brain asks it with `ax.query` before a

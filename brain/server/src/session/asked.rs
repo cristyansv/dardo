@@ -55,6 +55,8 @@ struct Said {
     complete: bool,
     /// It is about what was said before it.
     goes_on: bool,
+    /// What the model had told them by then.
+    to: String,
 }
 
 #[derive(Default)]
@@ -63,6 +65,11 @@ pub struct Asked {
     once: Option<RefCell<Cause>>,
     /// In a conversation: each time the user spoke, the last time last.
     said: RefCell<Vec<Said>>,
+    /// What the model said last.
+    told: RefCell<String>,
+    /// The line that was announced last, and they let it go. Until something runs,
+    /// or they say something.
+    let_go: RefCell<Option<String>>,
 }
 
 impl Asked {
@@ -87,20 +94,44 @@ impl Asked {
         }
     }
 
+    /// The model says this. What they say next may be the answer.
+    pub fn told(&self, words: &str) {
+        self.told.replace(words.into());
+    }
+
+    /// They were told that this line runs now, and did not stop it.
+    pub fn lets_go(&self, line: String) {
+        self.let_go.replace(Some(line));
+    }
+
+    /// They have just let that go, and it did not run: its place had changed. Only
+    /// the next one that has to be announced can be that.
+    pub fn has_let_go(&self, line: &str) -> bool {
+        self.let_go.take().is_some_and(|let_go| let_go == line)
+    }
+
+    /// A line did what it says.
+    pub fn ran(&self) {
+        self.let_go.take();
+    }
+
     /// They said this while one request is carried out, and to somebody else.
     pub fn overhear(&self, words: &str) {
+        self.let_go.take();
         if let Some(cause) = &self.once {
             cause.borrow_mut().asked.overhears(words);
         }
     }
 
     pub fn hear(&self, words: &str, complete: bool, goes_on: bool) {
+        self.let_go.take();
         let mut said = self.said.borrow_mut();
         said.pop_if(|last| !last.complete);
         said.push(Said {
             words: words.into(),
             complete,
             goes_on: goes_on || refers_back(words),
+            to: self.told.borrow().clone(),
         });
         let too_old = said.iter().rev().scan(0, |length, said| {
             *length += len(&said.words);
@@ -124,9 +155,12 @@ impl Asked {
                 .join("\n")
         };
         let begins = said.iter().rposition(|said| !said.goes_on).unwrap_or(0);
+        let told = said.last().map_or("", |said| &said.to);
         Cause {
             task: end(&lines(&said)).trim().into(),
-            asked: AskedFor::in_words(&lines(&said[begins..])).in_the_tongue_of(&lines(&said)),
+            asked: AskedFor::in_words(&lines(&said[begins..]))
+                .to(told)
+                .in_the_tongue_of(&lines(&said)),
             ..Cause::default()
         }
     }

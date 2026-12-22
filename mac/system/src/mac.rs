@@ -5,12 +5,12 @@ use std::sync::Arc;
 
 use objc2::{ClassType, msg_send};
 use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWindow, NSWorkspace};
-use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect, ConcreteType};
+use objc2_core_foundation::{CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect, ConcreteType};
 use objc2_core_graphics::{
     CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode, CGEvent, CGEventSource, CGEventSourceStateID,
     CGEventType, CGGetActiveDisplayList, CGMainDisplayID, CGRectMakeWithDictionaryRepresentation,
-    CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer, kCGWindowNumber,
-    kCGWindowOwnerName, kCGWindowOwnerPID,
+    CGSessionCopyCurrentDictionary, CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowAlpha, kCGWindowBounds,
+    kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerName, kCGWindowOwnerPID,
 };
 use objc2_foundation::NSPoint;
 
@@ -31,6 +31,16 @@ pub struct Mac;
 /// no permission.
 pub fn clicks() -> u32 {
     CGEventSource::counter_for_event_type(CGEventSourceStateID::HIDSystemState, CGEventType::LeftMouseDown)
+}
+
+/// Whether the screen is locked: nobody sees what is on it.
+pub fn is_locked() -> bool {
+    let session = CGSessionCopyCurrentDictionary();
+    // SAFETY: its keys are strings, and its values are some object.
+    let session =
+        session.map(|session| unsafe { CFRetained::cast_unchecked::<CFDictionary<CFString, CFType>>(session) });
+    let locked = session.and_then(|session| session.get(&CFString::from_static_str("CGSSessionScreenIsLocked")));
+    locked.is_some_and(|locked| locked.downcast_ref::<CFBoolean>().is_some_and(CFBoolean::as_bool))
 }
 
 impl Desk for Mac {

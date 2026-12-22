@@ -11,10 +11,10 @@ use std::time::Duration;
 use crate::audio::{SILENCE_DB, WINDOW, level, samples_in};
 use crate::vad::{ABOVE_NOISE_DB, FAINTEST_DB, ROOM_DB};
 
-/// So much quiet after some words, and the work on them begins. Between two
-/// words that belong together there is hardly ever more (measured), and when
-/// there is, a transcription was in vain, which costs nothing but its time.
-const PAUSE: Duration = Duration::from_millis(120);
+/// So much quiet after some words, and the work on them begins. Every other
+/// second there is as much between two words that belong together (measured):
+/// then a transcription was in vain, which costs nothing but its time.
+const PAUSE: Duration = Duration::from_millis(60);
 /// Quiet is at most this far above the noise of the room, or at most this loud.
 const QUIET_ABOVE_NOISE_DB: f64 = 6.0;
 const QUIET_DB: f64 = SILENCE_DB + 3.0;
@@ -29,6 +29,7 @@ pub enum Pause {
 
 #[derive(Debug)]
 pub struct PauseWatch {
+    rate: u32,
     /// In samples.
     window: usize,
     pause: usize,
@@ -55,6 +56,7 @@ impl PauseWatch {
 
     pub(crate) fn in_a_room(rate: u32, noise_db: f64) -> PauseWatch {
         PauseWatch {
+            rate,
             window: samples_in(WINDOW, rate).max(1),
             pause: samples_in(PAUSE, rate),
             noise_db,
@@ -63,6 +65,11 @@ impl PauseWatch {
             paused: false,
             rest: vec![],
         }
+    }
+
+    /// Since the last sound.
+    pub fn quiet(&self) -> Duration {
+        Duration::from_secs_f64(self.quiet as f64 / f64::from(self.rate))
     }
 
     /// What changed with this chunk. When a pause was broken and a new one
@@ -140,15 +147,15 @@ mod tests {
 
     #[test]
     fn quiet_after_speech_is_a_pause() {
-        assert_eq!(pauses(&[speech(600), quiet(RATE, 1000)]), [(Began, 720)]);
-        assert_eq!(pauses(&[speech(600), quiet(RATE, 100), speech(600)]), []);
+        assert_eq!(pauses(&[speech(600), quiet(RATE, 1000)]), [(Began, 660)]);
+        assert_eq!(pauses(&[speech(600), quiet(RATE, 40), speech(600)]), []);
         assert_eq!(pauses(&[quiet(RATE, 2000)]), []);
     }
 
     #[test]
     fn speech_breaks_a_pause_and_the_next_one_begins() {
         let sounds = [speech(600), quiet(RATE, 300), speech(400), quiet(RATE, 300)];
-        assert_eq!(pauses(&sounds), [(Began, 720), (Broken, 940), (Began, 1440)]);
+        assert_eq!(pauses(&sounds), [(Began, 660), (Broken, 940), (Began, 1380)]);
     }
 
     #[test]
@@ -158,17 +165,17 @@ mod tests {
         let request = tone(RATE, 800, -30.0, 200.0);
         let softly = tone(RATE, 600, -40.0, 200.0);
         let sounds = [hum(1000), request.clone(), hum(500), softly, hum(400)];
-        assert_eq!(pauses(&sounds), [(Began, 1920), (Broken, 2340), (Began, 3040)]);
+        assert_eq!(pauses(&sounds), [(Began, 1860), (Broken, 2340), (Began, 2980)]);
         // Without it the hum is the room, and so quiet enough.
-        assert_eq!(pauses(&[hum(1000), request.clone(), hum(900)]), [(Began, 1920)]);
+        assert_eq!(pauses(&[hum(1000), request.clone(), hum(900)]), [(Began, 1860)]);
         assert_eq!(
             pauses(&[fan(RATE, 1000, -50.0), request.clone(), fan(RATE, 900, -50.0)]),
-            [(Began, 1920)]
+            [(Began, 1860)]
         );
         // In a quiet room, softer still.
         let whisper = tone(RATE, 500, -50.0, 200.0);
         let sounds = [quiet(RATE, 300), request, quiet(RATE, 400), whisper, quiet(RATE, 300)];
-        assert_eq!(pauses(&sounds), [(Began, 1240), (Broken, 1540), (Began, 2140)]);
+        assert_eq!(pauses(&sounds), [(Began, 1180), (Broken, 1540), (Began, 2080)]);
     }
 
     #[test]

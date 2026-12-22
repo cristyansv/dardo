@@ -310,6 +310,7 @@ impl Session {
                 Told::Asks {
                     about: request.summary,
                     by_itself: request.by_itself == Some(true),
+                    within: Duration::try_from_secs_f64(request.countdown_s).unwrap_or_default(),
                 }
             }
             BrainEvent::SafetyStarted(check) => {

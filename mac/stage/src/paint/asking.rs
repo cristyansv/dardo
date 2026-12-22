@@ -106,7 +106,6 @@ mod tests {
 
     use super::*;
     use crate::theme::{Look, WHITE};
-    use crate::wait::Wait;
 
     #[test]
     fn it_ends_with_one_sign() {
@@ -129,10 +128,7 @@ mod tests {
             still_at: None,
         };
         for about in ["Press Send", "Move 214 messages from last year to the bin", "Go"] {
-            let question = Question {
-                about: about.into(),
-                wait: Wait::new(Duration::from_secs(5), Instant::now()),
-            };
+            let question = Question::new(about, Duration::from_secs(5), Instant::now());
             let asking = Asking::new(canvas, &question, true);
             let [(_, no), (_, yes)] = asking.buttons;
             for (says, area) in [("No", no), ("Yes", yes)] {
