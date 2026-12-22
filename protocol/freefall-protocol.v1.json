@@ -266,7 +266,7 @@
     },
     "AXElement": {
       "x-direction": "client-to-brain",
-      "description": "One element of the target app. Secure (password) fields and everything under them are never listed.",
+      "description": "One element of the target app, or of the screen in a session without one. Secure (password) fields and everything under them are never listed.",
       "type": "object", "required": ["role", "x", "y", "w", "h"], "additionalProperties": false,
       "properties": {
         "n": {"type": "integer", "minimum": 1},
@@ -459,7 +459,7 @@
     },
     "AXQuery": {
       "x-events": ["ax.query"], "x-direction": "brain-to-client",
-      "description": "Only sent to clients whose session.create capabilities include ax.query. The answer holds only the bound target app's elements, or the frontmost app's in a session without a target.",
+      "description": "Only sent to clients whose session.create capabilities include ax.query. The answer holds only the bound target app's elements. In a session without a target it holds first what is open over the frontmost app, whoever it belongs to (the Control Center, the menu of an icon, a notification), then that app's elements, and last the icons of the menu bar. The client's own windows are never in it.",
       "type": "object", "required": ["query_id"], "additionalProperties": false,
       "properties": {
         "query_id": {"type": "string"},
