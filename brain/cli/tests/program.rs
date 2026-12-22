@@ -71,11 +71,12 @@ fn a_mistake_in_the_command_is_not_a_failure_of_the_program() {
 
 #[test]
 fn it_says_which_speech_models_are_here() {
-    let (code, models, _) = ran(&["speech-model", "status"]);
+    let (code, models, _) = ran(&["speech-model"]);
     assert_eq!(code, 0);
-    let states: Vec<_> = models.lines().map(|line| line.split_once(' ').unwrap().1).collect();
+    let first = "cohere:transcribe-2-nano   481 MB  not here  understands best, in 14 languages\n";
+    assert!(models.starts_with(first), "{models}");
     assert!(
-        states.len() >= 2 && states.iter().all(|state| *state == "missing"),
+        models.lines().count() > 1 && models.lines().all(|line| line.contains("  not here  ")),
         "{models}"
     );
 }

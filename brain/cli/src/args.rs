@@ -9,7 +9,7 @@ usage: freefall <command> [options]
 
   serve           a brain for a front end of your own, at ws://127.0.0.1:PORT/v1/session
     --port PORT                 8765 unless you say another
-  speech-model    speech-to-text on this computer: status, install MODEL or remove MODEL
+  speech-model    speech-to-text on this computer: list, install MODEL or remove MODEL
   notes           what the model should know in one app only: list, add APP TEXT, remove APP or clear
   models          the public models of --vendor openrouter or vercel
     --vision --tools            only those that take images, only those that call tools
@@ -43,10 +43,10 @@ pub struct Serve {
 
 #[derive(Debug, PartialEq)]
 pub enum SpeechModel {
-    Status,
+    List,
     /// `None`: the one Freefall suggests.
     Install(Option<String>),
-    Remove(Option<String>),
+    Remove(String),
 }
 
 #[derive(Debug, PartialEq)]
@@ -98,12 +98,11 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             })
         }
         "speech-model" => Command::SpeechModel(match &Given::read(rest, &[], &[])?.words()[..] {
-            ["status"] => SpeechModel::Status,
+            [] | ["list"] => SpeechModel::List,
             ["install"] => SpeechModel::Install(None),
             ["install", model] => SpeechModel::Install(Some(model.to_string())),
-            ["remove"] => SpeechModel::Remove(None),
-            ["remove", model] => SpeechModel::Remove(Some(model.to_string())),
-            _ => return Err("speech-model takes status, install MODEL or remove MODEL".into()),
+            ["remove", model] => SpeechModel::Remove(model.to_string()),
+            _ => return Err("speech-model takes list, install MODEL or remove MODEL".into()),
         }),
         "notes" => {
             let given = Given::read(rest, &[], &[])?;
@@ -196,8 +195,8 @@ mod tests {
             ("serve --port", "--port needs a value"),
             ("serve --port 70000", "port must be 0-65535, got 70000"),
             (
-                "speech-model erase",
-                "speech-model takes status, install MODEL or remove MODEL",
+                "speech-model remove",
+                "speech-model takes list, install MODEL or remove MODEL",
             ),
             ("notes add Mail", "notes takes list, add APP TEXT, remove APP or clear"),
             ("models", "models needs --vendor openrouter or --vendor vercel"),

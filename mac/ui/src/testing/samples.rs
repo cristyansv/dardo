@@ -71,11 +71,11 @@ pub fn speech_models() -> Vec<SpeechModel> {
         megabytes,
         is_here,
     };
-    let nano = "fast and good in 14 languages";
-    let large = "slower, for 99 languages";
+    let nano = "understands best, in 14 languages";
+    let ultra = "the quickest, in 25 European languages";
     vec![
-        model("cohere:transcribe-2-nano", "Cohere Nano", nano, 210, true),
-        model("whisper-local:large-v3-turbo", "Whisper Large", large, 1610, false),
+        model("cohere:transcribe-2-nano", "Cohere Transcribe Nano", nano, 481, true),
+        model("parakeet:ultra", "Parakeet Ultra", ultra, 667, false),
     ]
 }
 
@@ -228,17 +228,21 @@ pub fn ready() -> View {
 }
 
 pub fn working() -> View {
-    let steps = vec![
-        step("Opened Calendar", true),
-        step("Clicked \"New Event\"", true),
-        step("Typed \"Dentist, Dr. Alonso\"", true),
-        step("Clicked \"9:30\"", false),
-        step("Scrolled", true),
+    let steps = [
+        ("Opened Calendar", true, 910.0),
+        ("Clicked \"New Event\"", true, 640.0),
+        ("Typed \"Dentist, Dr. Alonso\"", true, 480.0),
+        ("Clicked \"9:30\"", false, 1170.0),
+        ("Scrolled", true, 560.0),
     ];
+    let steps = steps.map(|(text, ok, thought)| Step {
+        took: [40.0, 20.0, thought, 60.0, 90.0, 30.0],
+        ..step(text, ok)
+    });
     let mut tasks = over();
     tasks.insert(
         0,
-        task("Book the dentist for Monday at 9:30", "active", NOW - 8.0, steps),
+        task("Book the dentist for Monday at 9:30", "active", NOW - 8.0, steps.into()),
     );
     View {
         doing: Some(Label::Thinking),

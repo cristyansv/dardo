@@ -102,7 +102,7 @@ mod tests {
     use crate::testing::samples::speech_models;
 
     const NANO: &str = "cohere:transcribe-2-nano";
-    const LARGE: &str = "whisper-local:large-v3-turbo";
+    const ULTRA: &str = "parakeet:ultra";
 
     /// The small one is here, and the brain uses it by itself.
     fn view() -> View {
@@ -142,12 +142,18 @@ mod tests {
         let mut own = Own::default();
         let page = page(&view(), &own);
         assert_eq!(chosen(&page), "The usual one");
-        assert!(page.words().contains(&"Cohere Nano"), "and that is with this one");
-        page.open("Cohere Nano, fast and good in 14 languages", &mut own);
+        assert!(
+            page.words().contains(&"Cohere Transcribe Nano"),
+            "and that is with this one"
+        );
+        page.open("Cohere Transcribe Nano, understands best, in 14 languages", &mut own);
         assert_eq!(own.changed(&Settings::default()).speech.as_deref(), Some(NANO));
 
         let page = super::tests::page(&uses(NANO), &own);
-        assert_eq!(chosen(&page), "Cohere Nano, fast and good in 14 languages");
+        assert_eq!(
+            chosen(&page),
+            "Cohere Transcribe Nano, understands best, in 14 languages"
+        );
         page.open("The usual one", &mut own);
         assert_eq!(own.changed(&uses(NANO).settings).speech, None);
     }
@@ -156,13 +162,13 @@ mod tests {
     fn one_that_is_not_here_comes_first_and_is_used_then() {
         let mut own = Own::default();
         let page = |view: &View, own: &Own| super::tests::page(view, own);
-        assert!(page(&view(), &own).words().contains(&"1.6 GB"));
-        page(&view(), &own).press("Download Whisper Large", &mut own);
-        assert!(matches!(&own.wishes()[..], [Wish::Download(spec)] if spec == LARGE));
+        assert!(page(&view(), &own).words().contains(&"667 MB"));
+        page(&view(), &own).press("Download Parakeet Ultra", &mut own);
+        assert!(matches!(&own.wishes()[..], [Wish::Download(spec)] if spec == ULTRA));
 
         let comes = |share| View {
             download: Some(Download {
-                spec: LARGE.into(),
+                spec: ULTRA.into(),
                 share,
             }),
             ..view()
@@ -173,12 +179,12 @@ mod tests {
         let bars = half.0.iter().flat_map(|row| &row.controls);
         let bars: Vec<_> = bars.filter(|control| control.kind == Kind::Progress(0.4)).collect();
         assert_eq!(bars.len(), 1);
-        assert!(!half.has("Download Whisper Large"));
+        assert!(!half.has("Download Parakeet Ultra"));
 
         let mut here = view();
         here.speech[1].is_here = true;
         own.hear(&here);
-        assert_eq!(own.changed(&here.settings).speech.as_deref(), Some(LARGE));
+        assert_eq!(own.changed(&here.settings).speech.as_deref(), Some(ULTRA));
         own.hear(&here);
         assert!(own.todo.is_empty(), "only once");
     }
@@ -186,9 +192,9 @@ mod tests {
     #[test]
     fn a_download_can_be_stopped_and_can_fail() {
         let mut own = Own::default();
-        page(&view(), &own).press("Download Whisper Large", &mut own);
+        page(&view(), &own).press("Download Parakeet Ultra", &mut own);
         own.todo.clear();
-        let spec = LARGE.to_owned();
+        let spec = ULTRA.to_owned();
         let with = |share| View {
             download: Some(Download {
                 spec: spec.clone(),
@@ -201,13 +207,13 @@ mod tests {
         assert_eq!(own.speech, None, "nobody wants it any more");
         let failed = page(&with(Err("There is no internet.".into())), &own);
         assert!(failed.words().contains(&"There is no internet."));
-        assert!(failed.has("Download Whisper Large"), "they can try again");
+        assert!(failed.has("Download Parakeet Ultra"), "they can try again");
     }
 
     #[test]
     fn one_that_is_used_is_let_go_before_it_is_deleted() {
         let mut own = Own::default();
-        page(&uses(NANO), &own).press("Delete Cohere Nano", &mut own);
+        page(&uses(NANO), &own).press("Delete Cohere Transcribe Nano", &mut own);
         assert!(own.todo.is_empty(), "it asks first");
         page(&uses(NANO), &own).press("Yes, delete", &mut own);
         let mut wishes = own.wishes();

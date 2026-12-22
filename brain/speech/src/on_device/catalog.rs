@@ -68,7 +68,7 @@ const ALL: &[SpeechModel] = &[
     SpeechModel {
         spec: "cohere:transcribe-2-nano",
         title: "Cohere Transcribe Nano",
-        about: "Understands best. 14 languages, and it has to know which.",
+        about: "understands best, in 14 languages",
         languages: &["es", "en", "fr", "de", "it", "pt", "nl", "pl", "el", "ar", "ja", "ko", "zh", "vi"],
         family: Family::Cohere,
         folder: "cohere-transcribe-2.0-nano-onnx",
@@ -90,7 +90,7 @@ const ALL: &[SpeechModel] = &[
     SpeechModel {
         spec: "parakeet:ultra",
         title: "Parakeet Ultra",
-        about: "The quickest. Hears which of 25 European languages it is.",
+        about: "the quickest, in 25 European languages",
         languages: &[],
         family: Family::Parakeet { graphs: "int8" },
         folder: "parakeet-tdt-0.6b-v3-ultra-int8",
@@ -106,7 +106,7 @@ const ALL: &[SpeechModel] = &[
     SpeechModel {
         spec: "parakeet:v3",
         title: "Parakeet v3",
-        about: "What Ultra was made from. As quick, and wrong a little more often.",
+        about: "as quick as Ultra, wrong a little more often",
         languages: &[],
         family: Family::Parakeet { graphs: "" },
         folder: "parakeet-tdt-0.6b-v3-int8",

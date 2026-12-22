@@ -30,8 +30,6 @@ enum Failure {
     /// What they typed or set is wrong.
     Usage(String),
     Other(String),
-    /// Whoever reads the output of the command has it already.
-    Told,
 }
 
 impl From<io::Error> for Failure {
@@ -56,7 +54,6 @@ fn tell(line: impl fmt::Display) {
 pub fn main() -> ! {
     let code = match run() {
         Ok(()) => 0,
-        Err(Failure::Told) => 1,
         Err(Failure::Other(why)) => {
             complain(&why);
             1

@@ -404,7 +404,7 @@ mod tests {
     #[test]
     fn they_can_choose_how_it_hears_them() {
         let page = page(&new(), &at(Step::Voice));
-        assert!(page.has("Download Whisper Large") && page.has("The language you speak"));
+        assert!(page.has("Download Parakeet Ultra") && page.has("The language you speak"));
     }
 
     #[test]
