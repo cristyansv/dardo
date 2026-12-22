@@ -63,6 +63,9 @@ pub struct Asked {
     once: Option<RefCell<Cause>>,
     /// In a conversation: each time the user spoke, the last time last.
     said: RefCell<Vec<Said>>,
+    /// The line that was announced last, and they let it go. Until something runs,
+    /// or they say something.
+    let_go: RefCell<Option<String>>,
 }
 
 impl Asked {
@@ -87,14 +90,32 @@ impl Asked {
         }
     }
 
+    /// They were told that this line runs now, and did not stop it.
+    pub fn lets_go(&self, line: String) {
+        self.let_go.replace(Some(line));
+    }
+
+    /// They have just let that go, and it did not run: its place had changed. Only
+    /// the next one that has to be announced can be that.
+    pub fn has_let_go(&self, line: &str) -> bool {
+        self.let_go.take().is_some_and(|let_go| let_go == line)
+    }
+
+    /// A line did what it says.
+    pub fn ran(&self) {
+        self.let_go.take();
+    }
+
     /// They said this while one request is carried out, and to somebody else.
     pub fn overhear(&self, words: &str) {
+        self.let_go.take();
         if let Some(cause) = &self.once {
             cause.borrow_mut().asked.overhears(words);
         }
     }
 
     pub fn hear(&self, words: &str, complete: bool, goes_on: bool) {
+        self.let_go.take();
         let mut said = self.said.borrow_mut();
         said.pop_if(|last| !last.complete);
         said.push(Said {

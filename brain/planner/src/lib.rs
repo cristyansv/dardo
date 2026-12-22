@@ -35,7 +35,7 @@ pub use clocks::Marks;
 pub use drawings::drawing_news;
 pub use elements::ElementStore;
 pub use forecast::{Forecast, moves_focus};
-pub use hands::{Hands, Line, LineId, Ran, Report};
+pub use hands::{GONE, Hands, Line, LineId, Ran, Report};
 pub use hold::FrameHold;
 pub use journal::{Journal, untyped};
 pub use outcome::Outcome;

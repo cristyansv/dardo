@@ -6,7 +6,7 @@ use freefall_protocol::media;
 use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
 
-use super::testing::{World, judged_by_words};
+use super::testing::{World, judged_by_words, named};
 use super::*;
 
 const ACTIVE: &str = "active";
@@ -641,6 +641,46 @@ async fn what_they_refuse_while_a_task_is_at_work_waits_for_a_yes() {
         assert_eq!(world.app.heard("error").len(), 1, "it is busy");
         sleep(Duration::from_secs(1)).await;
         assert_eq!(world.waits().unwrap().1, goes, "{says}");
+    }
+}
+
+/// Its place looked different by the end of the count, so the model writes it once
+/// more. Only just that, and only at once.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_they_let_go_is_not_announced_again_when_its_place_had_changed() {
+    let send = "click 10 10\n";
+    for (fails, says, again, announced) in [
+        (None, None, send, 1),
+        // The app found another one there.
+        (Some("stale_target"), None, send, 1),
+        (None, Some("mira esto"), send, 2),
+        (None, None, "click 12 10\n", 2),
+        (None, None, "press cmd+w\n", 2),
+        (None, None, "press tab\nclick 10 10\n", 2),
+    ] {
+        let terms = json!({"mode": "background", "confirmations": false, "capabilities": ["countdown", "ax.at"]});
+        let again = Reply {
+            before_first: Duration::from_secs(2),
+            ..Reply::from(again)
+        };
+        let world = World::with(terms, ScriptedModel::new([send.into(), again]), judged_by_words());
+        world.app.there.replace(Some(named("AXButton", "Send")));
+        world.types("ordena esto", false).await;
+        world.app.fails.borrow_mut().extend(fails);
+        sleep(Duration::from_secs(2)).await;
+        if fails.is_none() {
+            world.app.show_screen();
+        }
+        let id = &world.app.values("confirm.request", "confirm_id")[0];
+        let lets_go = json!({"confirm_id": id, "approved": true});
+        world.say("confirm.reply", lets_go).await;
+        sleep(Duration::from_secs(1)).await;
+        if let Some(says) = says {
+            world.session.planning.overhears(says);
+        }
+        sleep(Duration::from_secs(2)).await;
+        let told = world.app.values("confirm.request", "summary");
+        assert_eq!(told.len(), announced, "{told:?}: {:?}", world.app.lines());
     }
 }
 

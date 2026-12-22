@@ -14,7 +14,7 @@ use tokio::time::sleep;
 
 use super::{Miss, Parts, Runner, Step};
 use crate::forecast::{Planned, takes_no_text, types_a_text};
-use crate::hands::{Hands, Line, LineId, Ran};
+use crate::hands::{GONE, Hands, Line, LineId, Ran};
 use crate::reaction::Before;
 use crate::refusal::{self, Refusal, lets_go};
 use crate::sight;
@@ -24,10 +24,6 @@ use crate::sight;
 /// longer.
 const FIELD_COMES_WITHIN: f64 = 1.0;
 const LOOKS_EVERY: Duration = Duration::from_millis(50);
-
-/// What a client says of an element that went away or is another one by now.
-/// It did nothing.
-const GONE: &str = "stale_target";
 
 pub(super) struct Sent {
     pub(super) id: LineId,

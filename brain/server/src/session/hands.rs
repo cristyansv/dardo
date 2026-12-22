@@ -1,6 +1,6 @@
 //! What the planner and the safety gate ask of the app during one run.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ use freefall_instant::Last;
 use freefall_kernel::{Frame, SessionClock};
 use freefall_lines::{Area, Command, Element, Point, Verb, sent};
 use freefall_picture::Picture;
-use freefall_planner::{Hands, Line, LineId, Marks, Posted, Ran, Report, moves_focus};
+use freefall_planner::{GONE, Hands, Line, LineId, Marks, Posted, Ran, Report, moves_focus};
 use freefall_protocol::brain::{self, CommandResult, InkDraw, InkShape, SafetyEvent, SafetyOutcome};
 use freefall_protocol::{AxPlace, ElementRef, Label, Mode, Say, WireCommand, WireImage, ev};
 use freefall_text::text::is_printable;
@@ -37,6 +37,7 @@ pub struct RunHands {
     mode: Mode,
     /// The line whose turn it is.
     line: Cell<LineId>,
+    written: RefCell<String>,
     /// The app showed where that line will act.
     previewed: Cell<bool>,
     /// The user knows that the clipboard is no longer theirs.
@@ -53,6 +54,7 @@ impl RunHands {
             clock,
             asked,
             line: Cell::default(),
+            written: RefCell::default(),
             previewed: Cell::default(),
             told_clipboard: Cell::default(),
         }
@@ -140,6 +142,7 @@ impl Hands for RunHands {
         let acts = cmd.acts() && !matches!(cmd.verb, Verb::Copy(_)) && self.mode != Mode::Guide;
         let target = acts.then(|| place(cmd)).flatten();
         self.line.set(id);
+        self.written.replace(cmd.to_string());
         self.previewed.set(target.is_some());
         let started = SafetyEvent {
             cmd_id: name(id),
@@ -162,6 +165,9 @@ impl Hands for RunHands {
         Box::pin(async move {
             let result = done.await;
             self.note_focus(cmd, id);
+            if !matches!(&result, Err(why) if why.starts_with(GONE)) {
+                self.asked.ran();
+            }
             let result = result?;
             if let Some(last) = Last::of(cmd, self.clock.now()) {
                 self.client.did(last);
@@ -221,8 +227,15 @@ impl Confirm for RunHands {
 
     fn ask(&self, ask: Ask) -> LocalBoxFuture<'_, Reply> {
         Box::pin(async move {
-            let reply = self.client.confirm(self.line.get(), ask.summary, ask.by_itself).await;
+            let (line, by_itself) = (format!("{}: {}", self.written.borrow(), ask.summary), ask.by_itself);
+            let reply = match self.asked.has_let_go(&line) && by_itself {
+                true => Reply::Yes,
+                false => self.client.confirm(self.line.get(), ask.summary, by_itself).await,
+            };
             self.asked.answered(&reply);
+            if by_itself && reply == Reply::Yes {
+                self.asked.lets_go(line);
+            }
             reply
         })
     }
