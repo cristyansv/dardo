@@ -24,7 +24,7 @@ use crate::words::names_a_password;
 use crate::{fast_path, floor, question, risk};
 
 /// Why what they dictated is not sent, for the model.
-const LEAVE_IT: &str = "they asked you to write it, not to send it: leave it in its field";
+const LEAVE_IT: &str = "they asked you to write it, not to send it: leave it in its field, and ask nothing";
 const TYPE_IT: &str = "they asked you to write it, not to send it: type it without the line break at the end";
 
 /// Where a line lands, as far as the planner can tell before it runs.

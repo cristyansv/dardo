@@ -998,6 +998,13 @@ async fn return_goes_down_where_it_sends_no_text() {
             "press return",
             "told",
         ),
+        (
+            "escribe hola\nen el canal general",
+            "general",
+            &switcher,
+            "press return",
+            "told",
+        ),
     ] {
         let lines = [(&*format!("type \"{typed}\""), Some(on)), (then, Some(on))];
         let became = becomes(&quiet_desk(), AskedFor::in_words(words), &lines).await;
@@ -1023,6 +1030,28 @@ async fn a_text_in_a_field_that_nobody_knows_stays_there() {
         let became = becomes(&desk, AskedFor::in_words(words), &lines).await;
         assert_eq!(became, ["runs", goes], "{words} in {app:?}");
     }
+    let message = Arc::new(element("AXTextArea", "Message"));
+    for (typed_in, then_in) in [(None, Some(&message)), (Some(&message), None)] {
+        let lines = [("type \"hola\"", typed_in), ("press return", then_in)];
+        let became = becomes(&quiet_desk(), AskedFor::in_words("escribe hola"), &lines).await;
+        assert_eq!(became, ["runs", "stays"], "from {typed_in:?} to {then_in:?}");
+    }
+}
+
+/// Another field has nothing of it, and what is written there is none of it.
+#[tokio::test]
+async fn only_the_text_that_they_dictated_stays() {
+    let [message, comment] = ["Message", "Comment"].map(|name| Arc::new(element("AXTextArea", name)));
+    let (message, comment, send) = (Some(&message), Some(&comment), button("Send"));
+    let dictated = || AskedFor::in_words("escribe llego tarde");
+    let typed = ("type \"Llego tarde.\"", message);
+    let became = becomes(&quiet_desk(), dictated(), &[typed, ("press return", comment)]).await;
+    assert_eq!(became, ["runs", "told"]);
+    let desk = quiet_desk();
+    becomes(&desk, dictated(), &[typed]).await;
+    let more = [("type \"Está bien.\"", comment), ("click 5 5", Some(&send))];
+    let became = becomes(&desk, AskedFor::in_words("y añade que está bien"), &more).await;
+    assert_eq!(became, ["runs", "told"]);
 }
 
 #[tokio::test]
