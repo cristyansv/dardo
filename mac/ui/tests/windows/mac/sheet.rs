@@ -11,7 +11,7 @@ use objc2_app_kit::{
     NSAccessibility, NSButton, NSControl, NSControlStateValueOff, NSControlStateValueOn, NSPopUpButton, NSTextField,
     NSTextInputClient, NSTextView, NSView,
 };
-use objc2_foundation::{NSRange, NSSize, NSString, ns_string};
+use objc2_foundation::{NSRange, NSSize, ns_string};
 
 use super::look;
 
@@ -180,25 +180,30 @@ pub fn there_is_more_under_the_pointer_and_for_who_hears_it(mtm: MainThreadMarke
     let used = || label("Tokens today").noted("4k in");
     let more = "3k of them again.".to_owned();
     let shown = Shown::new(Page::from([line("Listening"), used().hinted(&more)]), mtm);
-    let is_note = |view: &NSView| {
-        let words = view
-            .accessibilityValue()
-            .and_then(|words| words.downcast::<NSString>().ok());
-        words.is_some_and(|words| words.to_string() == "4k in")
-    };
     let told = || {
-        let (mut tips, mut help) = (vec![], None);
+        let mut tips = vec![];
         look::each(shown.sheet.view(), &mut |view| {
             tips.extend(view.toolTip().map(|tip| tip.to_string()));
-            if is_note(view) {
-                help = view.accessibilityHelp().map(|help| help.to_string());
-            }
         });
-        (tips, help)
+        let help = look::saying(shown.sheet.view(), "4k in").accessibilityHelp();
+        (tips, help.map(|help| help.to_string()))
     };
     assert_eq!(told(), (vec![more.clone()], Some(more.clone())));
     shown.sheet.show(Page::from([line("Listening"), used()]), true);
     assert_eq!(told(), (vec![], None));
+}
+
+pub fn every_note_ends_at_the_edge(mtm: MainThreadMarker) {
+    // The first is only there to be read, and all of the second is a button.
+    let page = Page::from([
+        label("Tokens today").noted("4k in"),
+        line("Settings").noted("4k in").opens(|_| {}),
+    ]);
+    let shown = Shown::new(page, mtm);
+    let read = look::saying(shown.sheet.view(), "4k in");
+    let button = shown.named::<NSButton>("Settings, 4k in");
+    let (read, button) = (look::ends(&read), look::ends(&button));
+    assert!((read - button).abs() <= 0.5, "{read} {button}");
 }
 
 pub fn every_control_has_a_name_to_be_spoken(mtm: MainThreadMarker) {
