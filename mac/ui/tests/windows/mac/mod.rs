@@ -63,7 +63,8 @@ const TESTS: &[Test] = tests! {
     run:
         the_program_ends_once_the_app_has_put_everything_back
         the_program_does_not_wait_forever_for_the_app
-        the_program_ends_with_the_app;
+        the_program_ends_with_the_app
+        the_app_opens_again_when_system_settings_quits_it;
 };
 
 const MEASURES: &[Test] = tests! {
