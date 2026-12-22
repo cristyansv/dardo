@@ -58,8 +58,10 @@ impl Runner {
         let may_ask = self.held.is_empty();
         let is_done = may_ask
             && match it.deed {
-                Deed::Press if !now.takes_text() => it.element.can("AXPress") && it.element.perform("AXPress"),
-                _ => self.focus(&it.element),
+                Deed::Press if !now.takes_text() => {
+                    it.element.can("AXPress") && ticket.holds() && it.element.perform("AXPress")
+                }
+                _ => self.focus(&it.element, ticket),
             };
         if !is_done {
             self.click_on(it, now, scope, ticket)?;

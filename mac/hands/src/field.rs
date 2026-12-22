@@ -30,6 +30,7 @@ pub fn insert(field: &Handle, text: &str, ticket: &Ticket) -> bool {
     let has_changed = |after: Option<&str>| after != before.as_deref();
     let written = |name, value: &str| {
         field.can_set(name)
+            && ticket.holds()
             && field.set(name, Attribute::Text(value.into()))
             && (is_secret || shows(field, ticket, has_changed))
     };
@@ -85,13 +86,14 @@ pub fn open_field(app: &Handle) -> Option<Handle> {
 }
 
 impl Selection {
-    pub fn all(field: Handle) -> Result<Selection, Refusal> {
+    pub fn all(field: Handle, ticket: &Ticket) -> Result<Selection, Refusal> {
         let Some(value) = field.value() else {
             return Err(Refusal::new("stale_target"));
         };
         let length = value.encode_utf16().count();
-        let is_set =
-            field.can_set("AXSelectedTextRange") && field.set("AXSelectedTextRange", Attribute::Range(0, length));
+        let is_set = field.can_set("AXSelectedTextRange")
+            && ticket.holds()
+            && field.set("AXSelectedTextRange", Attribute::Range(0, length));
         if !is_set || selected(&field) != Some((0, length)) {
             return Err(Refusal::new("selection_unverified"));
         }
@@ -116,7 +118,7 @@ impl Selection {
         let name = ["AXSelectedText", "AXValue"]
             .into_iter()
             .find(|name| self.field.can_set(name));
-        let is_written = name.is_some_and(|name| self.field.set(name, Attribute::Text(text.into())));
+        let is_written = name.is_some_and(|name| ticket.holds() && self.field.set(name, Attribute::Text(text.into())));
         let is_right = |value: Option<&str>| value.is_none_or(|value| normal(value) == normal(text));
         if is_written && shows(&self.field, ticket, is_right) {
             return Ok(());
@@ -206,13 +208,18 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_ends_the_wait() {
-        let field = field("").deaf_to(&["AXSelectedText"]);
+    fn a_stop_ends_the_wait_and_there_is_no_second_way() {
+        let field = field("mine").deaf_to(&["AXSelectedText"]).writing();
         let brake = Brake::default();
-        let ticket = brake.ticket();
-        brake.pull();
-        assert!(!insert(&(field.clone() as Handle), "hello", &ticket));
+        let (ticket, me) = (brake.ticket(), Arc::downgrade(&field));
+        let _ = field.clone().meanwhile(move || {
+            if me.upgrade().is_some_and(|field| !field.done().is_empty()) {
+                brake.pull();
+            }
+        });
+        assert!(!insert(&(field.clone() as Handle), " and more", &ticket));
         assert!(field.reads() < LOOKS);
+        assert_eq!(value(&field), "mine");
     }
 
     #[test]
@@ -273,7 +280,8 @@ mod tests {
     }
 
     fn select(field: &Arc<FakeElement>) -> Result<Selection, Refusal> {
-        Selection::all(open_field(&app(field)).expect("a field to write in"))
+        let field = open_field(&app(field)).expect("a field to write in");
+        Selection::all(field, &Brake::default().ticket())
     }
 
     fn replace(selection: Selection, field: &Arc<FakeElement>, text: &str) -> Result<(), &'static str> {

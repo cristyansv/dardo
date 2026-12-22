@@ -36,6 +36,7 @@ struct State {
     is_field: bool,
     form: Option<fn(&str) -> String>,
     is_busy_after: bool,
+    meanwhile: Option<Arc<dyn Fn() + Send + Sync>>,
     actions: Vec<String>,
     done: Vec<String>,
 }
@@ -160,6 +161,11 @@ impl FakeElement {
         self.change(|state| state.is_busy_after = true)
     }
 
+    /// What happens each time its app thinks about an answer.
+    pub fn meanwhile(self: Arc<Self>, happens: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
+        self.change(|state| state.meanwhile = Some(Arc::new(happens)))
+    }
+
     /// Shows what was set only when it was read that many times.
     pub fn late(self: Arc<Self>, reads: usize) -> Arc<Self> {
         self.change(|state| state.late = reads)
@@ -184,6 +190,13 @@ impl FakeElement {
         state.actions.clear();
     }
 
+    fn think(&self) {
+        let meanwhile = self.state().meanwhile.clone();
+        if let Some(happens) = meanwhile {
+            happens();
+        }
+    }
+
     /// Actions performed on it and attributes set, in order.
     pub fn done(&self) -> Vec<String> {
         self.state().done.clone()
@@ -202,6 +215,7 @@ impl Element for FakeElement {
 
     fn ask(&self, names: &[&str]) -> Vec<Answer<Attribute>> {
         self.reads.fetch_add(1, Ordering::Relaxed);
+        self.think();
         let mut state = self.state();
         match state.coming.take() {
             Some((0, name, value)) => state.show(name, value),
@@ -228,14 +242,15 @@ impl Element for FakeElement {
     }
 
     fn can_set(&self, name: &str) -> bool {
+        self.think();
         self.state().settable.iter().any(|settable| settable == name)
     }
 
     fn set(&self, name: &str, value: Attribute) -> bool {
-        if !self.can_set(name) {
+        let mut state = self.state();
+        if !state.settable.iter().any(|settable| settable == name) {
             return false;
         }
-        let mut state = self.state();
         state.done.push(format!("{name} = {value:?}"));
         if state.is_busy_after && matches!(value, Attribute::Text(_)) {
             state.silent.insert("AXValue".into(), Unanswered::NoReply);
@@ -251,6 +266,7 @@ impl Element for FakeElement {
     }
 
     fn actions(&self) -> Vec<String> {
+        self.think();
         self.state().actions.clone()
     }
 

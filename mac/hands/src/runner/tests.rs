@@ -1,4 +1,5 @@
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use freefall_lines::keys::Key;
@@ -496,6 +497,58 @@ fn an_order_from_before_a_stop_does_nothing() {
     }
     assert!(world.sent.sent().is_empty() && button.done().is_empty());
     assert!(world.mac.opened().is_empty() && world.mac.copied().is_empty());
+}
+
+/// Esc twice while the app thinks about that answer. What had been done by
+/// then, once it came so far.
+fn stops_at(answer: usize, element: &Arc<FakeElement>, brake: Brake) -> Arc<OnceLock<Vec<String>>> {
+    let (asked, done) = (AtomicUsize::new(1), Arc::new(OnceLock::new()));
+    let (me, by_then) = (Arc::downgrade(element), done.clone());
+    let _ = element.clone().meanwhile(move || {
+        if asked.fetch_add(1, Ordering::Relaxed) == answer {
+            by_then.set(me.upgrade().unwrap().done()).unwrap();
+            brake.pull();
+        }
+    });
+    done
+}
+
+#[test]
+fn after_a_stop_an_app_is_told_to_do_nothing() {
+    type Lines<'a> = &'a dyn Fn(&Arc<FakeElement>) -> Vec<Order>;
+    let (behind, notes) = (everywhere(Mode::Background), only_notes(Mode::Background));
+    let named = |element: &Arc<FakeElement>, deed| vec![using(use_of(element, deed))];
+    let press = |keys: &[Key]| Order::Act(Action::Press(keys.to_vec()));
+    let form = || field().doing(&["AXConfirm"]);
+    let cases: [(fn() -> Arc<FakeElement>, Lines, &Scope); 8] = [
+        (button, &|button| named(button, Deed::Press), &notes),
+        (button, &|_| vec![Order::Act(click(INSIDE))], &behind),
+        (field, &|field| named(field, Deed::Focus), &notes),
+        (field, &|field| named(field, Deed::Type("hi".into())), &notes),
+        (field, &|_| vec![Order::Act(text("hi"))], &behind),
+        (field, &|_| vec![press(&["cmd", "a"])], &behind),
+        (field, &|_| vec![press(&["cmd", "a"]), Order::Act(text("hi"))], &behind),
+        (form, &|_| vec![press(&["return"])], &behind),
+    ];
+    for (case, (element, lines, scope)) in cases.into_iter().enumerate() {
+        for answer in 1.. {
+            let (mut world, element) = (world(), element());
+            world.show(std::slice::from_ref(&element));
+            let mut lines = lines(&element);
+            let last = lines.pop().unwrap();
+            for line in lines {
+                assert!(world.run(line, scope).is_ok());
+            }
+            let by_then = stops_at(answer, &element, world.brake.clone());
+            let ran = world.run(last, scope);
+            let Some(by_then) = by_then.get() else {
+                assert!(ran.is_ok() && answer > 1, "case {case}: {ran:?}");
+                break;
+            };
+            assert_eq!(&element.done(), by_then, "case {case}, answer {answer}");
+            assert!(world.sent.sent().is_empty(), "case {case}, answer {answer}");
+        }
+    }
 }
 
 #[test]
