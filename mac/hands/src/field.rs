@@ -117,7 +117,7 @@ impl Selection {
             .into_iter()
             .find(|name| self.field.can_set(name));
         let is_written = name.is_some_and(|name| self.field.set(name, Attribute::Text(text.into())));
-        let is_right = |value: Option<&str>| value.is_some_and(|value| normal(value) == normal(text));
+        let is_right = |value: Option<&str>| value.is_none_or(|value| normal(value) == normal(text));
         if is_written && shows(&self.field, ticket, is_right) {
             return Ok(());
         }
@@ -247,6 +247,17 @@ mod tests {
             assert!(typed(&field, "567890"), "else the keys type it once more");
             assert_eq!((value(&field).as_str(), field.done().len()), (after, 1));
         }
+    }
+
+    #[test]
+    fn a_text_that_its_app_is_busy_with_is_not_written_again() {
+        let field = field("old").writing().busy_after_a_text();
+        assert!(typed(&field, "new"));
+        assert_eq!(field.done().len(), 1);
+        let field = super::tests::field("old").writing().busy_after_a_text();
+        let selection = select(&field).unwrap();
+        assert_eq!(replace(selection, &field, "new"), Ok(()));
+        assert!(field.reads() < LOOKS, "each look can take a second then");
     }
 
     #[test]

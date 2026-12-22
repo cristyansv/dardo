@@ -35,6 +35,7 @@ struct State {
     coming: Option<(usize, String, Attribute)>,
     is_field: bool,
     form: Option<fn(&str) -> String>,
+    is_busy_after: bool,
     actions: Vec<String>,
     done: Vec<String>,
 }
@@ -154,6 +155,11 @@ impl FakeElement {
         self.change(|state| state.form = Some(form))
     }
 
+    /// Has no answer any more once it got a text: its app is busy with it.
+    pub fn busy_after_a_text(self: Arc<Self>) -> Arc<Self> {
+        self.change(|state| state.is_busy_after = true)
+    }
+
     /// Shows what was set only when it was read that many times.
     pub fn late(self: Arc<Self>, reads: usize) -> Arc<Self> {
         self.change(|state| state.late = reads)
@@ -231,6 +237,9 @@ impl Element for FakeElement {
         }
         let mut state = self.state();
         state.done.push(format!("{name} = {value:?}"));
+        if state.is_busy_after && matches!(value, Attribute::Text(_)) {
+            state.silent.insert("AXValue".into(), Unanswered::NoReply);
+        }
         if state.deaf.iter().any(|deaf| deaf == name) {
             return true;
         }
