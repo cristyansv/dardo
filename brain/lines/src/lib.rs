@@ -6,8 +6,10 @@
 mod command;
 pub mod drawing;
 mod element;
+pub mod folders;
 mod grammar;
 pub mod keys;
+mod kind;
 pub mod links;
 mod number;
 mod order;

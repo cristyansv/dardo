@@ -1,13 +1,17 @@
 //! What the user calls by a name: an app, a folder or a page of System
-//! Settings. Only what is there and has that name, never the nearest one.
+//! Settings. Only what is there and has that name, never the nearest one. An
+//! app wins: "Music" is both, and "Music folder" says which.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use freefall_lines::folders::folder_of;
 use freefall_lines::settings::page_of;
 use freefall_system::Desk;
+use freefall_text::text::lower;
+use freefall_text::unicode::without_marks;
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSString, ns_string};
@@ -26,18 +30,18 @@ pub enum Place {
 /// The app that shows the pages.
 pub const SETTINGS: &str = "/System/Applications/System Settings.app";
 
-/// Under the home folder, or whole.
-const FOLDERS: [(&str, &str); 10] = [
-    ("home", ""),
-    ("home folder", ""),
-    ("desktop", "Desktop"),
-    ("documents", "Documents"),
-    ("downloads", "Downloads"),
-    ("pictures", "Pictures"),
-    ("music", "Music"),
-    ("movies", "Movies"),
-    ("public", "Public"),
-    ("applications", "/Applications"),
+/// What people call them in English and in Spanish, in small letters without
+/// accents, and where each is: under the home folder, or whole.
+const FOLDERS: [(&[&str], &str); 9] = [
+    (&["home"], ""),
+    (&["desktop", "escritorio"], "Desktop"),
+    (&["documents", "documentos"], "Documents"),
+    (&["downloads", "descargas"], "Downloads"),
+    (&["pictures", "photos", "imagenes", "fotos"], "Pictures"),
+    (&["music", "musica"], "Music"),
+    (&["movies", "videos", "peliculas"], "Movies"),
+    (&["public", "publica"], "Public"),
+    (&["applications", "aplicaciones"], "/Applications"),
 ];
 
 pub struct Places {
@@ -93,13 +97,6 @@ impl Places {
         if name.starts_with('/') || name.starts_with('~') {
             return self.folder_at(name);
         }
-        let known = FOLDERS.iter().find(|(known, _)| *known == name.to_lowercase());
-        let folder = known
-            .map(|(_, path)| self.home.join(path))
-            .filter(|path| is_folder(path));
-        if let Some(folder) = folder {
-            return Some(Place::Folder(folder));
-        }
         if name.contains('/') {
             return None;
         }
@@ -107,9 +104,11 @@ impl Places {
         let page = |page: Option<&Page>| page.cloned().map(Place::Page);
         let app = |path: Option<PathBuf>| path.map(Place::App);
         app(self.app_file(name))
+            .or_else(|| self.folder_called(&folder_of(name)?))
             .or_else(|| app(running(true)))
             .or_else(|| page(self.pages.about(&page_of(name)?)))
             .or_else(|| app(self.app_called(name)))
+            .or_else(|| self.folder_called(name))
             .or_else(|| page(self.pages.called(name)))
             // What only works in the background can have the name of a page.
             .or_else(|| app(running(false)))
@@ -123,6 +122,13 @@ impl Places {
             None => path.into(),
         };
         is_folder(&path).then_some(Place::Folder(path))
+    }
+
+    fn folder_called(&self, name: &str) -> Option<Place> {
+        let name = without_marks(&lower(name));
+        let (_, path) = FOLDERS.iter().find(|(names, _)| names.contains(&&*name))?;
+        let folder = self.home.join(path);
+        is_folder(&folder).then_some(Place::Folder(folder))
     }
 
     fn app_file(&self, name: &str) -> Option<PathBuf> {
@@ -223,7 +229,8 @@ mod tests {
     use super::*;
     use crate::pages::{self, testing::page};
 
-    /// A home with Desktop, Downloads and Projects, and two places for apps.
+    /// A home with Desktop, Downloads, Music and Projects, and two places for
+    /// apps.
     struct Mac {
         folder: TempDir,
         places: Places,
@@ -233,7 +240,7 @@ mod tests {
     fn mac() -> Mac {
         let folder = tempfile::tempdir().unwrap();
         let (home, apps) = (folder.path().join("home"), folder.path().join("apps"));
-        for name in ["Desktop", "Downloads", "Projects"] {
+        for name in ["Desktop", "Downloads", "Music", "Projects"] {
             fs::create_dir_all(home.join(name)).unwrap();
         }
         let apps = vec![apps.join("own"), apps.join("system")];
@@ -249,13 +256,13 @@ mod tests {
         }
     }
 
-    /// The names of an app: its bundle id, its own and one in French.
+    /// The names of an app: its bundle id, its own and one in some language.
     struct Called<'a>(&'a str, &'a str, Option<&'a str>);
 
     impl Mac {
         fn install(&self, place: usize, file: &str, names: Called) -> PathBuf {
             let app = self.places.apps[place].join(file);
-            let Called(id, own, french) = names;
+            let Called(id, own, translated) = names;
             let resources = app.join("Contents/Resources/fr.lproj");
             fs::create_dir_all(&resources).unwrap();
             let info = format!(
@@ -263,8 +270,8 @@ mod tests {
                  <key>CFBundleName</key><string>{own}</string></dict></plist>"
             );
             fs::write(app.join("Contents/Info.plist"), info).unwrap();
-            if let Some(french) = french {
-                let strings = format!("/* As in Xcode */\n\"CFBundleDisplayName\" = \"{french}\";\n");
+            if let Some(name) = translated {
+                let strings = format!("/* As in Xcode */\n\"CFBundleDisplayName\" = \"{name}\";\n");
                 fs::write(resources.join("InfoPlist.strings"), strings).unwrap();
             }
             app
@@ -285,14 +292,36 @@ mod tests {
         for (name, folder) in [
             ("downloads", "Downloads"),
             (" Desktop ", "Desktop"),
+            ("Descargas", "Downloads"),
+            ("my Downloads folder", "Downloads"),
+            ("la carpeta de descargas", "Downloads"),
             ("home", ""),
+            ("home folder", ""),
             ("~/Projects", "Projects"),
         ] {
             assert_eq!(mac.find(name), mac.home(folder), "{name}");
         }
         assert_eq!(mac.find("~"), Some(Place::Folder(mac.folder.path().join("home"))));
-        assert_eq!(mac.find("music"), None, "it is not there");
+        assert_eq!(mac.find("movies"), None, "it is not there");
         assert_eq!(mac.find("Applications"), Some(Place::Folder("/Applications".into())));
+    }
+
+    #[test]
+    fn an_app_wins_over_a_folder_of_its_name() {
+        let mac = mac();
+        let music = mac.install(1, "Music.app", Called("org.example.music", "Music", Some("Música")));
+        for name in ["Music", "music", "Música"] {
+            assert_eq!(mac.find(name), Some(Place::App(music.clone())), "{name}");
+        }
+        for name in ["the Music folder", "music folder", "la carpeta Música", "~/Music"] {
+            assert_eq!(mac.find(name), mac.home("Music"), "{name}");
+        }
+        mac.desk.open_app(10, "Downloads", "org.example.downloads");
+        assert_eq!(
+            mac.find("downloads"),
+            Some(Place::App("/Applications/Downloads.app".into())),
+            "it runs somewhere else"
+        );
     }
 
     #[test]
