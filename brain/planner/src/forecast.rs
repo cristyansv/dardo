@@ -12,7 +12,7 @@ use std::future::ready;
 use std::sync::Arc;
 
 use freefall_gate::keys::{is_focus_key, makes_chords};
-use freefall_gate::{Landing, is_text_input, leaves_field_at};
+use freefall_gate::{Landing, is_text_input, leaves_field_at, takes_text};
 use freefall_kernel::Platform;
 use freefall_lines::keys::{Key, is_modifier};
 use freefall_lines::{Command, Deed, Effect, Element, Elements, Hold, Point, Target, Verb};
@@ -154,7 +154,7 @@ impl Forecast {
     fn with_keys(&self, cmd: &Command, report: &Report) -> Vec<Found> {
         match &cmd.verb {
             Verb::Type(text) if text.contains([' ', '\n', '\r']) => self.focused(report),
-            Verb::Type(_) => self.focused(report).iter().map(if_text_input).collect(),
+            Verb::Type(_) => self.focused(report).iter().map(if_field).collect(),
             _ if is_focus_key(cmd) => self.focused(report),
             _ => vec![],
         }
@@ -194,17 +194,18 @@ impl Forecast {
             Verb::Type(_) => self.focused(report).first().cloned(),
             // A text field keeps focus once clicked; a button may open a
             // dialog whose default button takes it.
-            Verb::Use(target, Deed::Press) => Some(if_text_input(&own(target))),
-            Verb::Click { .. } | Verb::Double(_) => targets.first().map(if_text_input),
-            _ if is_focus_key(cmd) => targets.first().map(if_text_input),
-            Verb::Press(keys) if edits(keys, self.platform) => self.focused(report).first().map(if_text_input),
+            Verb::Use(target, Deed::Press) => Some(if_field(&own(target))),
+            Verb::Click { .. } | Verb::Double(_) => targets.first().map(if_field),
+            _ if is_focus_key(cmd) => targets.first().map(if_field),
+            Verb::Press(keys) if edits(keys, self.platform) => self.focused(report).first().map(if_field),
             _ => None,
         }
     }
 }
 
-fn if_text_input(found: &Found) -> Found {
-    let found = found.clone().map(|element| element.filter(|e| is_text_input(e)));
+/// It keeps the keys, and text goes into it.
+fn if_field(found: &Found) -> Found {
+    let found = found.clone().map(|element| element.filter(|e| takes_text(e)));
     found.boxed_local().shared()
 }
 
@@ -460,6 +461,7 @@ mod tests {
         for (line, role, targets) in [
             ("type \"ab\"", "AXButton", &[][..]),
             ("type \"ab\"", "AXTextField", &["Delete"]),
+            ("type \"ab\"", "AXSecureTextField", &["Delete"]),
             ("type \"a b\"", "AXButton", &["Delete"]),
         ] {
             assert_eq!(
@@ -507,6 +509,17 @@ mod tests {
             names(&forecast.plan(&line("press return"), Some(&form), &reported, nothing)),
             ["To", "Delete"]
         );
+    }
+
+    #[test]
+    fn a_click_leaves_the_keys_in_a_password_field() {
+        let form = listed([element("AXSecureTextField", "Code")]);
+        let silent = Report::default();
+        let mut forecast = forecast();
+        let mut next = |text: &str| names(&forecast.plan(&line_in(text, &form), Some(&form), &silent, nothing));
+        assert_eq!(next("press #1"), Vec::<String>::new());
+        assert_eq!(next("type \"ab\""), ["Code"]);
+        assert_eq!(next("press return"), ["Code"]);
     }
 
     #[test]

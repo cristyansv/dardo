@@ -10,7 +10,7 @@ use std::sync::Arc;
 use freefall_lines::{Command, Element, quote};
 use freefall_text::text::prefix;
 
-use crate::fields::return_may_send;
+use crate::fields::{is_password, return_may_send};
 use crate::words::{backs_out, risky};
 
 /// Why a line asks, and what it would act on.
@@ -45,6 +45,11 @@ pub(crate) fn asks<'a>(cmd: &'a Command, targets: &'a [Arc<Element>], app: Optio
                 field,
                 format!("the focused element is {name}, where Return may send"),
             ))
+        })
+        .or_else(|| {
+            cmd.typed()?;
+            let field = elements.iter().find(|el| is_password(el))?;
+            Some(on(field, format!("types into {}", field.describe())))
         })
 }
 

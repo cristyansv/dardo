@@ -36,7 +36,7 @@ mod word_tables;
 pub mod words;
 
 pub use fast_path::AX_FOCUS_FAILED;
-pub use fields::is_text_input;
+pub use fields::{is_text_input, takes_text};
 pub use gate::{Ask, Confirm, Gate, Landing, Settings};
 pub use keyboard::Keyboard;
 pub use typed_line::leaves_field_at;

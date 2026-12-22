@@ -236,6 +236,16 @@ async fn a_task_that_sends_asks_only_where_it_may_send() {
 }
 
 #[tokio::test]
+async fn text_for_a_password_field_asks_whatever_it_is_called() {
+    for name in ["Password", "Code", ""] {
+        let field = Arc::new(element("AXSecureTextField", name));
+        for text in ["type \"hunter2\"", "type \"hunter 2\"", "press return"] {
+            offline("Task: open the site", &[(text, Some(&field), Action::Confirm)]).await;
+        }
+    }
+}
+
+#[tokio::test]
 async fn the_score_asks_from_the_threshold_on() {
     let desk = desk();
     for (score, action, reason) in [

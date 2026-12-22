@@ -24,10 +24,12 @@ const TEXT_INPUT_ROLES: &[&str] = &[
     "combobox",
 ];
 
+const PASSWORD_ROLE: &str = "AXSecureTextField";
+
 /// Return in one of these can be harmless: a search or an address bar.
 const SINGLE_LINE_ROLES: &[&str] = &[
     "AXTextField",
-    "AXSecureTextField",
+    PASSWORD_ROLE,
     "AXSearchField",
     "AXComboBox",
     "field",
@@ -94,6 +96,15 @@ static CHAT_OR_TERMINAL: LazyLock<Regex> = LazyLock::new(|| {
 
 pub fn is_text_input(element: &Element) -> bool {
     TEXT_INPUT_ROLES.contains(&element.role.as_str())
+}
+
+pub(crate) fn is_password(element: &Element) -> bool {
+    element.role == PASSWORD_ROLE
+}
+
+/// What is typed while this has the keys goes into it.
+pub fn takes_text(element: &Element) -> bool {
+    is_text_input(element) || is_password(element)
 }
 
 /// The line puts the caret into these fields, or writes one plain line, there
