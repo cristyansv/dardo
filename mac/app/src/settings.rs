@@ -52,6 +52,8 @@ pub struct Settings {
     pub model: Option<String>,
 
     // Voice.
+    /// It hears them all the time, and not only while they hold the talk keys.
+    pub live: bool,
     /// The microphone, by the id macOS gives it. `None`: the one of the system.
     pub microphone: Option<String>,
     /// Who writes down what they say. `None`: as the brain's settings say.
@@ -92,6 +94,7 @@ impl Default for Settings {
             drawing: true,
             drawings_seen: true,
             model: None,
+            live: true,
             microphone: None,
             speech: None,
             language: String::new(),
@@ -179,6 +182,12 @@ mod tests {
     }
 
     #[test]
+    fn it_hears_them_until_they_turn_that_off() {
+        assert!(Settings::default().live && Settings::read(br#"{"welcomed": true}"#).live);
+        assert!(!Settings::read(br#"{"live": false}"#).live);
+    }
+
+    #[test]
     fn come_back_as_they_were() {
         let mut settings = Settings {
             mode: Mode::Drive,
@@ -188,6 +197,7 @@ mod tests {
             agreed: Some(["Anthropic".into()].into()),
             speed: Speed::Fast,
             model: Some("claude-code:claude-opus-5-6".into()),
+            live: false,
             talk: Some("option+cmd+k".parse().unwrap()),
             open: None,
             ..Settings::default()

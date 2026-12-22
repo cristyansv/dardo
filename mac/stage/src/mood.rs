@@ -105,7 +105,9 @@ impl Moods {
             Label::Paused => (Mood::Paused, label.as_str()),
         };
         let is_brief = self.brief.as_ref().is_some_and(|(_, stay)| stay.over(now).is_none());
-        let interrupts = mood != Mood::Idle && is_brief;
+        // It rests like that too while the user can speak at any time.
+        let rests = matches!(mood, Mood::Idle | Mood::Listening);
+        let interrupts = !rests && is_brief;
         if interrupts {
             self.forget();
         }
@@ -221,7 +223,9 @@ mod tests {
         let mut moods = Moods::new(now);
         moods.error("No", now);
         moods.label(Label::Listening, true, now);
-        assert_eq!(moods.at(now).mood, Mood::Listening, "the user speaks again");
+        assert_eq!(moods.at(now).mood, Mood::Error, "it only rests");
+        moods.forget();
+        assert_eq!(moods.at(now).mood, Mood::Listening);
     }
 
     #[test]

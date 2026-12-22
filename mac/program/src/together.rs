@@ -126,13 +126,14 @@ impl World {
     }
 }
 
-/// It works in the editor only.
+/// It works in the editor only, and nobody talks to it.
 fn in_editor(mode: Mode, model: &str) -> Settings {
     Settings {
         model: Some(model.into()),
         mode,
         drive: true,
         only_app: Some("Editor".into()),
+        live: false,
         ..Settings::default()
     }
 }
