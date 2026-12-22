@@ -10,7 +10,7 @@ use freefall_protocol::brain::DrawEvent;
 use freefall_system::Point;
 use tokio::sync::watch;
 
-use crate::board::{Board, Mark};
+use crate::board::Board;
 use crate::bubble::{Bubble, Voice};
 use crate::choices::Choices;
 use crate::mood::{Mood, Moods};
@@ -155,8 +155,7 @@ impl Stage {
     /// wrong.
     pub fn is_read(&self, now: Instant) -> bool {
         let scene = self.scene.borrow();
-        let is_there = |mark: &Arc<Mark>| mark.drawing.is_answer() && !mark.life.is_gone(now);
-        scene.marks.iter().any(is_there) || scene.speech(now).is_some_and(Bubble::is_to_read)
+        scene.card(now).is_some() || scene.speech(now).is_some_and(Bubble::is_to_read)
     }
 
     fn speak(&mut self, text: &str, voice: Voice, now: Instant) {

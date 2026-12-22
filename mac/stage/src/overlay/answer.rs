@@ -2,7 +2,6 @@
 //! the keyboard only for that.
 
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::Instant;
 
 use freefall_system::{Display, Rect};
@@ -44,9 +43,10 @@ impl OnAnswer {
         taken: impl Fn(Display) -> Taken,
         now: Instant,
     ) -> Option<Instant> {
-        let is_there = |mark: &&Arc<Mark>| mark.drawing.is_answer() && !mark.life.is_gone(now);
-        let mark = scene.marks.iter().find(is_there);
-        let Some((mark, home)) = mark.and_then(|mark| Some((mark, home(mark, &setting.displays)?))) else {
+        let Some((mark, home)) = scene
+            .card(now)
+            .and_then(|mark| Some((mark, home(mark, &setting.displays)?)))
+        else {
             self.clear();
             return None;
         };
