@@ -41,7 +41,7 @@ run() {
 }
 run env PROFILE=release SIGN="${SIGN:-local}" "$here/build.sh" --dmg
 run ditto -c -k --keepParent "$out/Freefall.app" "$out/Freefall.zip"
-run rm -rf "$out/last"
+run rm -rf "${out:?}/last"
 run gh release download "$last" --repo "$repository" --pattern Freefall.zip --dir "$out/last"
 run ditto -x -k "$out/last/Freefall.zip" "$out/last"
 run takes "$out/last/Freefall.app" "$out/Freefall.app"

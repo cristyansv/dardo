@@ -14,7 +14,7 @@
 //!
 //! The user says what becomes of a question (`Asks`): it waits for a yes, or they
 //! are only told, and the line runs unless they say no. Money that they never
-//! spoke of waits for a yes either way.
+//! spoke of waits for a yes either way, and so does what they said not to do.
 //!
 //! `tests/fixtures` holds what the gate says about thousands of texts, lines
 //! and whole calls. Whoever changes a rule sees there everything it reaches.

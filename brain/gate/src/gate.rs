@@ -12,7 +12,6 @@ use freefall_lines::{Command, Element, Hold};
 use futures_util::future::LocalBoxFuture;
 
 use crate::asked_for::AskedFor;
-use crate::effect::Effect;
 use crate::harmless::is_harmless;
 use crate::keyboard::Keyboard;
 use crate::keys::{Held, MODIFIER_KEYS, reported_name};
@@ -45,7 +44,7 @@ pub struct Ask {
 }
 
 /// How the user hears of a line that may do what they did not ask for. The deny
-/// rules always apply.
+/// rules always apply, and what they said not to do always waits for a yes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Asks {
     /// It waits for a yes.
@@ -270,9 +269,15 @@ impl Gate {
             .or_stricter(self.keyboard.check_typed(cmd, &held, &self.rules))
             .or_stricter(answers)
             .or_stricter(withdrawn);
-        let wanted = |does| self.asked.covers(does, cmd.presses_return());
-        if verdict.action == Action::Confirm && verdict.does.as_ref().is_some_and(wanted) {
-            return (verdict.let_through(" (asked for)"), true);
+        let does = verdict.does.as_ref();
+        if verdict.action == Action::Confirm {
+            if let Some(why) = self.asked.objects(does) {
+                let reason = format!("{} ({why})", verdict.reason);
+                return (Verdict { reason, ..verdict }, false);
+            }
+            if does.is_some_and(|does| self.asked.covers(does, cmd.presses_return())) {
+                return (verdict.let_through(" (asked for)"), true);
+            }
         }
         match self.settings.asks {
             Asks::First | Asks::Announces => (verdict, false),
@@ -303,12 +308,12 @@ impl Gate {
 
     fn question(&self, cmd: &Command, verdict: &Verdict) -> Ask {
         let held = self.keyboard.held();
-        let pays = verdict.does.as_ref().is_some_and(|does| does.contains(&Effect::Pays));
+        let waits = self.asked.waits_for(verdict.does.as_ref());
         Ask {
             summary: question::in_words(cmd, verdict.target.as_deref(), &held),
             reason: verdict.reason.clone(),
             held,
-            by_itself: self.settings.asks == Asks::Announces && (!pays || self.asked.pays()),
+            by_itself: self.settings.asks == Asks::Announces && !waits,
         }
     }
 }
