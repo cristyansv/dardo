@@ -137,7 +137,7 @@ impl World {
         };
         let (wishes, wished) = unbounded_channel();
         let (touches, touched) = unbounded_channel();
-        let (seen, view) = watch::channel(first_view(&ports.places));
+        let (seen, view) = watch::channel(first_view("1.2.3", &ports.places));
         let (stage, scene) = Stage::new(Choices::default(), now());
         self.running = Some(Running {
             wishes,
@@ -727,7 +727,7 @@ async fn what_they_ask_for_goes_on_and_is_kept() {
     world.wish(Wish::ForgetMemory).await;
     let view = world.view();
     assert_eq!((view.tasks.len(), view.memory.len()), (0, 0));
-    assert!(first_view(&world.places()).tasks.is_empty());
+    assert!(first_view("1.2.3", &world.places()).tasks.is_empty());
 }
 
 #[tokio::test(flavor = "local")]

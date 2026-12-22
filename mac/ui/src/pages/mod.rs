@@ -13,9 +13,6 @@ pub mod history;
 pub mod menu_box;
 pub mod settings;
 
-/// Of all of the program: its one number.
-const VERSION: &str = env!("CARGO_PKG_VERSION");
-
 fn mode_name(mode: Mode) -> &'static str {
     match mode {
         Mode::DryRun => "Dry run",

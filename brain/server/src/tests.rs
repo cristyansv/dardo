@@ -40,7 +40,7 @@ fn brain(home: &TempDir, model: Rc<ScriptedModel>) -> Brain {
         ..Config::default()
     });
     let services = Rc::new(FakeServices::with(model));
-    Brain::new(config, services).unwrap()
+    Brain::new("1.2.3", config, services).unwrap()
 }
 
 impl Served {
@@ -148,6 +148,7 @@ async fn an_app_gets_its_task_done() {
     let created = app.wait("session.created").await;
     assert!(created["session"].as_str().unwrap().starts_with("s_"));
     assert_eq!(created["provider"], "claude-code:m");
+    assert_eq!(created["brain"], "freefall/1.2.3");
     assert_eq!(app.wait("computer.label.updated").await["label"], "Listening");
     app.show_screen().await;
     app.say("input.text.append", json!({"text": "go to the next field"}))
@@ -283,6 +284,7 @@ async fn other_programs_reach_the_session_of_the_app() {
 #[tokio::test(flavor = "local")]
 async fn a_request_needs_the_token_where_anybody_can_connect() {
     let shared = Shared {
+        version: "1.2.3",
         config: Rc::default(),
         services: Rc::new(FakeServices::with(ScriptedModel::new([""; 0]))),
         ids: Rc::default(),

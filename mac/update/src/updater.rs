@@ -52,10 +52,10 @@ struct Parts {
 
 impl Updater {
     /// Of the app that this is a part of.
-    pub fn new(app: PathBuf, folder: PathBuf) -> Updater {
+    pub fn new(ours: Version, app: PathBuf, folder: PathBuf) -> Updater {
         Updater::with(Setting {
             app,
-            ours: Version::read(env!("CARGO_PKG_VERSION")).expect("a version"),
+            ours,
             folder,
             releases: Releases::of_this_app(),
             mac: Arc::new(ThisMac),

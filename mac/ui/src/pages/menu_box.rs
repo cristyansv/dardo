@@ -5,7 +5,7 @@ use freefall_app::{Fix, Status, Talk, View, Wish};
 use freefall_protocol::Mode;
 use freefall_stage::brand::NAME;
 
-use super::{VERSION, talk_keys};
+use super::talk_keys;
 use crate::own::{Own, Todo, Window};
 use crate::page::{Mark, Page, Row, Tone, bare, line, primary, sentence, switch};
 
@@ -16,7 +16,7 @@ pub fn page(view: &View, own: &Own) -> Page {
     let live = line("Live").with(switch(is_live, |on, own| own.wish(Wish::Live(on))));
     let is_behind = view.settings.mode == Mode::Background;
     let background = line("Background").with(switch(is_behind, stay_behind));
-    let settings = line("Settings").noted(VERSION);
+    let settings = line("Settings").noted(view.version);
     let settings = settings.opens(|own| own.open(Window::Settings));
     let quit = line("Quit").opens(|own| own.todo.push(Todo::Quit));
     let menu = [live.apart(), background, settings.apart(), quit];
@@ -74,6 +74,7 @@ mod tests {
 
     fn doing(label: Label) -> View {
         View {
+            version: "1.2.3",
             doing: Some(label),
             ..View::default()
         }
@@ -102,9 +103,8 @@ mod tests {
 
     #[test]
     fn there_is_only_this() {
-        let words = ["Ready", "Live", "Background", "Settings", VERSION, "Quit"];
+        let words = ["Ready", "Live", "Background", "Settings", "1.2.3", "Quit"];
         assert_eq!(shown(&ready()).words(), words);
-        assert_eq!(VERSION, env!("CARGO_PKG_VERSION"), "and nobody writes it by hand");
     }
 
     #[test]

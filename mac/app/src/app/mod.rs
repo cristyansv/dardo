@@ -45,8 +45,9 @@ use live::Live;
 use patience::Patience;
 
 /// What there is to see before the app runs.
-pub fn first_view(places: &Places) -> View {
+pub fn first_view(version: &'static str, places: &Places) -> View {
     View {
+        version,
         settings: Arc::new(Settings::load(&settings_file(places))),
         tasks: Tasks::load(&tasks_file(places)).all(),
         ..View::default()

@@ -1,7 +1,6 @@
 [package]
 name = "freefall-ui"
 description = "The windows of the Mac app: the menu, the settings, the history, the first steps and the shortcuts"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

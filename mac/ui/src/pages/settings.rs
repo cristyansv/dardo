@@ -4,7 +4,7 @@ use freefall_app::{Settings, View};
 use freefall_stage::brand::NAME;
 use freefall_voice::login_item::State;
 
-use super::{VERSION, capital};
+use super::capital;
 use crate::own::{Login, Own, Todo, Window};
 use crate::page::{Page, Row, button, choice, label, line, switch};
 
@@ -24,7 +24,7 @@ pub fn page(view: &View, own: &Own) -> Page {
         line("Ask before what I did not ask for").with(asks),
         line("What is sent").with(sent),
         line("History").with(history),
-        label(format!("{NAME} {VERSION}")).apart().with(home),
+        label(format!("{NAME} {}", view.version)).apart().with(home),
     ];
     let all = [at_login(&own.login), talk_key(settings, own), last.into()];
     Page(all.into_iter().flatten().collect())
@@ -81,7 +81,7 @@ mod tests {
     use freefall_voice::Input;
 
     use super::*;
-    use crate::pages::menu_box;
+    use crate::testing::samples::ready;
 
     const CHANGE: &str = "Change the talk key, now Control and Space";
 
@@ -93,7 +93,7 @@ mod tests {
     }
 
     fn shown(own: &Own) -> Page {
-        page(&View::default(), own)
+        page(&ready(), own)
     }
 
     fn keys(text: &str) -> Shortcut {
@@ -102,7 +102,6 @@ mod tests {
 
     #[test]
     fn there_is_only_this() {
-        let version = format!("{NAME} {VERSION}");
         assert_eq!(
             shown(&Own::default()).words(),
             [
@@ -113,7 +112,7 @@ mod tests {
                 "Ask before what I did not ask for",
                 "What is sent",
                 "History",
-                &version,
+                &format!("{NAME} 1.2.3"),
             ]
         );
     }
@@ -170,14 +169,6 @@ mod tests {
                 Todo::Browse(HOME)
             ]
         ));
-    }
-
-    #[test]
-    fn the_menu_says_the_same_version() {
-        let (view, own) = (View::default(), Own::default());
-        let says = |page: Page| page.words().iter().any(|words| words.ends_with(VERSION));
-        assert!(says(page(&view, &own)) && says(menu_box::page(&view, &own)));
-        assert_eq!(VERSION.split('.').count(), 3);
     }
 
     #[test]

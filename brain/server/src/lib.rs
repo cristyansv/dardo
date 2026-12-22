@@ -34,9 +34,15 @@ pub struct Brain {
 }
 
 impl Brain {
-    pub fn new(config: Rc<Config>, services: Rc<dyn Services>) -> io::Result<Brain> {
+    /// `version`: of the program, for the apps that connect.
+    pub fn new(version: &'static str, config: Rc<Config>, services: Rc<dyn Services>) -> io::Result<Brain> {
         let ids = first_task_id()?;
-        let shared = Shared { config, services, ids };
+        let shared = Shared {
+            version,
+            config,
+            services,
+            ids,
+        };
         Ok(Brain {
             apps: Rc::new(Apps::new(shared)),
         })

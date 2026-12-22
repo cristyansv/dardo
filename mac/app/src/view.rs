@@ -15,6 +15,8 @@ use crate::tasks::Task;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct View {
+    /// Of the program.
+    pub version: &'static str,
     pub settings: Arc<Settings>,
     /// What the user has to put right before anything can be done.
     pub problem: Option<Problem>,
