@@ -108,7 +108,12 @@ async fn act(tools: &Tools, lines: &[String]) -> Value {
             Err(why) => return json!({"ok": false, "done": done, "error": why}),
         }
     }
-    json!({"ok": true, "done": done})
+    drop(turn);
+    let mut answer = json!({"ok": true, "done": done});
+    if let Some(why) = tools.unread().await {
+        answer["note"] = why.into();
+    }
+    answer
 }
 
 async fn task(tools: &Tools, op: Op, text: &str) -> Value {
@@ -144,6 +149,7 @@ mod tests {
     use freefall_live::testing::{World, button};
     use freefall_live::{Desk, News};
     use freefall_planner::How;
+    use freefall_protocol::brain::Unread;
     use tokio::sync::mpsc::unbounded_channel;
     use tokio::task::LocalSet;
 
@@ -200,6 +206,17 @@ mod tests {
             json!({"ok": true, "done": ["click 1036 568 (ok)", "type \"Jev\" (ok)", "press enter (ok)"]})
         );
         assert_eq!((world.desk.turns.get(), world.desk.is_acting()), (1, false));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn hears_that_what_it_sent_was_not_read() {
+        let world = World::new();
+        world.desk.unread.set(Some(Unread::Compacting));
+        let answer = run(&world, act(&["type \"Hi\"", "press enter"])).await;
+        assert_eq!(answer["ok"], true);
+        let note = answer["note"].as_str().unwrap();
+        assert!(note.contains("No key makes it faster"), "{note}");
+        assert_eq!(run(&world, act(&["press tab"])).await.get("note"), None);
     }
 
     #[tokio::test(start_paused = true)]

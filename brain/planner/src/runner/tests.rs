@@ -396,6 +396,24 @@ async fn a_text_that_stays_in_its_field_was_not_sent() {
     assert!(world.user.asked.borrow().is_empty());
 }
 
+/// The user says "send it" of a text that waits in Claude Code. The model must
+/// not say that it did.
+#[tokio::test(start_paused = true)]
+async fn what_no_key_can_hurry_was_not_sent() {
+    let world = World::new(settings());
+    world.hands.fails.borrow_mut().push_back(Some("compacting"));
+    let runner = world.runner();
+    let lines = ["press ctrl+x", "press ctrl+s", "done \"Sent.\""].map(str::to_owned);
+    let log = LocalSet::new().run_until(runner.act(&lines)).await.unwrap();
+    let [first] = &log[..] else { panic!("{log:?}") };
+    assert!(
+        first.to_string().contains("(error: compacting: Claude Code is"),
+        "{first}"
+    );
+    assert!(runner.story.take_news()[0].contains("never that it was sent"));
+    assert_eq!((runner.halt.stopped(), runner.story.said().len()), (None, 0));
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_drawing_that_fails_does_not_end_anything() {
     let world = World::new(Settings {

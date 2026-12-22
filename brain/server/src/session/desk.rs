@@ -9,7 +9,7 @@ use freefall_kernel::redact::redact;
 use freefall_lines::{Element, Point};
 use freefall_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, Order, Ordered};
 use freefall_planner::Ended;
-use freefall_protocol::brain::{InkDraw, InkShape, LiveActivity, LiveTranscript, Speaker};
+use freefall_protocol::brain::{InkDraw, InkShape, LiveActivity, LiveTranscript, Speaker, Unread};
 use freefall_protocol::{Origin, Say, TaskUpdated, ev};
 use freefall_text::text::squash;
 use futures_util::future::LocalBoxFuture;
@@ -207,6 +207,10 @@ impl Desk for LiveDesk {
             let task = self.place.board.describe(task)?;
             Some(format!("Their request {:?} ended: {}", task.title, how_it_ended(&task)))
         })
+    }
+
+    fn unread(&self) -> LocalBoxFuture<'_, Option<Unread>> {
+        Box::pin(self.place.client.unread())
     }
 
     fn question(&self) -> Option<Question> {

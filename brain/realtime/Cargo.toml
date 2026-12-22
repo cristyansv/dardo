@@ -28,4 +28,5 @@ freefall-http = { workspace = true, features = ["testing"] }
 freefall-kernel = { workspace = true, features = ["testing"] }
 freefall-live = { workspace = true, features = ["testing"] }
 freefall-planner.workspace = true
+freefall-protocol.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "test-util"] }

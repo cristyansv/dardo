@@ -58,6 +58,10 @@ pub const GONE: &str = "stale_target";
 /// key or the click went out.
 pub const STILL_THERE: &str = "still_there";
 
+/// What it says of a key that was to send what waits in Claude Code, while that
+/// compacts its conversation. It was not pressed.
+pub const COMPACTING: &str = "compacting";
+
 pub trait Hands {
     fn report(&self) -> Report;
 

@@ -1016,6 +1016,7 @@ dependencies = [
  "freefall-live",
  "freefall-picture",
  "freefall-planner",
+ "freefall-protocol",
  "freefall-speech",
  "freefall-text",
  "futures-util",

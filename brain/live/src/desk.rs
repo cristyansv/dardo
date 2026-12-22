@@ -3,6 +3,7 @@
 use freefall_gate::Question;
 use freefall_lines::{Element, Point};
 use freefall_planner::Ended;
+use freefall_protocol::brain::Unread;
 use futures_util::future::LocalBoxFuture;
 use serde_json::Value;
 
@@ -96,6 +97,10 @@ pub trait Desk {
     /// The user wants something now: whoever acts stops for that, and has let go
     /// when this ends. A note for the model: of what they had asked for elsewhere.
     fn make_room(&self) -> LocalBoxFuture<'_, Option<String>>;
+
+    /// Why a text that went to a program in a terminal was not read. Before
+    /// anybody says that it was sent. It is told once.
+    fn unread(&self) -> LocalBoxFuture<'_, Option<Unread>>;
 
     /// A line that waits for the user, until they have answered.
     fn question(&self) -> Option<Question>;

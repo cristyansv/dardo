@@ -30,6 +30,7 @@ mod surprise;
 mod tasks;
 #[cfg(test)]
 mod testing;
+mod unread;
 mod verify;
 
 pub use circles::{AGAIN, Circles, Round};
@@ -37,7 +38,7 @@ pub use clocks::Marks;
 pub use drawings::drawing_news;
 pub use elements::ElementStore;
 pub use forecast::{Forecast, moves_focus};
-pub use hands::{GONE, Hands, Line, LineId, Ran, Report, STILL_THERE};
+pub use hands::{COMPACTING, GONE, Hands, Line, LineId, Ran, Report, STILL_THERE};
 pub use hold::FrameHold;
 pub use journal::{Journal, untyped};
 pub use outcome::Outcome;
@@ -48,3 +49,4 @@ pub use runner::{Parts, Runner};
 pub use settings::{Settings, scale};
 pub use story::{Ended, How};
 pub use tasks::{Ids, Status, Task, Tasks};
+pub use unread::why_unread;

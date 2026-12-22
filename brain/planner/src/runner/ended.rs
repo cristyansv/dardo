@@ -17,7 +17,7 @@ const INSTEAD: &str = "The user was asked about your last command and said somet
                        again, if it still fits: it waits for their yes.";
 /// What it is told when a text that it sent stays in its field. A page that
 /// takes its time looks the same as one that did nothing.
-const NOT_SENT: &str = "still_there: the text is still in its field, so do not say that it was sent. Look first: a page \
+pub(super) const NOT_SENT: &str = "still_there: the text is still in its field, so do not say that it was sent. Look first: a page \
                         may be busy with it, then wait and look again. Or Return begins a new line there, and a button \
                         sends it";
 /// Refusals in a row that the model may work around before the run stops.
@@ -35,8 +35,8 @@ pub(super) enum Miss {
     Answered(String),
     /// The screen it was written for is gone.
     Outdated(String),
-    /// It went out, and what it was to send is still in its field.
-    NotSent,
+    /// What it was to send was not sent, for this reason.
+    NotSent(String),
     /// It went out and failed, or could not go out.
     Failed(String),
 }
@@ -106,8 +106,8 @@ impl Runner {
                 self.failed(cmd, &why);
                 self.end_turn();
             }
-            Miss::NotSent => {
-                self.failed(cmd, NOT_SENT);
+            Miss::NotSent(why) => {
+                self.failed(cmd, &why);
                 self.end_turn();
             }
             Miss::Failed(why) => {
