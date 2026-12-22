@@ -245,7 +245,7 @@ what they decide is tested, but **nobody has run them on a real desktop yet**.
 ## Development
 
 ```sh
-./check.sh        # format, lints and 2,200 tests, without network or screen
+./check.sh        # format, lints and 2,600 tests, without network or screen
 ```
 
 [ARCHITECTURE.md](ARCHITECTURE.md) says what is where,
