@@ -5,7 +5,7 @@ use std::rc::Rc;
 use freefall_kernel::Model;
 use freefall_kernel::redact::redact;
 use freefall_lines::{Element, Point};
-use freefall_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News};
+use freefall_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, Order, Ordered};
 use freefall_planner::Ended;
 use freefall_protocol::brain::{InkDraw, InkShape, LiveActivity, LiveTranscript, Speaker};
 use freefall_protocol::{Origin, Say, ev};
@@ -14,7 +14,9 @@ use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
 
 use super::floor::Turn;
+use super::instant::Instant;
 use super::planning::{How, Planning, Wanted};
+use super::refusal::BUSY;
 use super::workplace::Workplace;
 
 /// Of what the user said, in characters. They see the end of it.
@@ -84,6 +86,27 @@ impl Desk for LiveDesk {
                 false => None,
             }
         })
+    }
+
+    fn order(&self, words: &str) -> Option<Order> {
+        let order = Instant::read(words, None, true, &self.place)?;
+        let (is_harmless, place) = (order.is_harmless(), self.place.clone());
+        let run = Box::pin(async move {
+            let Some(turn) = place.floor.take() else {
+                return Ordered::Failed(BUSY.into());
+            };
+            let line = match order.line(&place).await {
+                Ok(line) => line,
+                Err(why) => return Ordered::Failed(why),
+            };
+            let ended = place.act(Rc::new(turn), vec![line]).await;
+            let ended = ended.map_err(|refusal| refusal.to_string());
+            if order.missed(&ended) {
+                return Ordered::Unknown;
+            }
+            order.result(ended).map_or_else(Ordered::Failed, Ordered::Done)
+        });
+        Some(Order { is_harmless, run })
     }
 
     fn take_turn(&self) -> Option<Box<dyn ActingTurn>> {

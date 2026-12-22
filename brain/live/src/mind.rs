@@ -17,6 +17,7 @@ use tokio::sync::SetOnce;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::command::{Command, Doer, Outcome};
+use crate::desk::{Order, Ordered};
 use crate::eyes::{Act, Eyes};
 use crate::history::History;
 use crate::reply::{Line, Lines};
@@ -120,6 +121,22 @@ impl Mind {
         // Whoever asks it next gets the problem.
         let _ = self.model.ready().await;
         pending().await
+    }
+
+    /// Do what the user wants: an `order` as it is, and anything else with the
+    /// model. The answer is for the user, when it did not go well.
+    pub async fn carry_out(&mut self, order: Option<Order>, look: bool, sure: &SetOnce<()>) -> Option<String> {
+        if let Some(order) = order {
+            sure.wait().await;
+            let (note, problem) = match order.run.await {
+                Ordered::Done(line) => (format!("That is done: {line}."), None),
+                Ordered::Failed(why) => (format!("That did not work: {why}"), Some(why)),
+                Ordered::Unknown => return self.answer(look, sure).await.problem(),
+            };
+            self.history.tell(format!("[Freefall note] {note}"));
+            return problem;
+        }
+        self.answer(look, sure).await.problem()
     }
 
     /// Answer what the history has for the model, until there is nothing left

@@ -20,21 +20,26 @@ pub struct Instant {
 }
 
 impl Instant {
-    /// `None`: a model has to read it.
-    pub fn read(title: &str, pointer: Option<Point>, place: &Workplace) -> Option<Instant> {
+    /// `None`: a model has to read it. `overheard`: by a microphone that is
+    /// always open.
+    pub fn read(title: &str, pointer: Option<Point>, overheard: bool, place: &Workplace) -> Option<Instant> {
         let app = place.app();
         let situation = Situation {
             platform: place.terms.platform,
             app: app.as_deref(),
             now: place.clock.now(),
             last: place.client.last.get(),
-            overheard: false,
+            overheard,
         };
         recognize(title, &situation).map(|intent| Instant {
             title: title.into(),
             intent,
             pointer,
         })
+    }
+
+    pub fn is_harmless(&self) -> bool {
+        self.intent.is_harmless()
     }
 
     /// Its line, for the screen as it is now. The error is for the user.
@@ -64,12 +69,12 @@ impl Instant {
         self.intent.may_miss() && ended.as_ref().is_ok_and(|lines| lines.last().is_some_and(is_unknown))
     }
 
-    /// What to note about the line that ran. The error is for the user.
+    /// The line that ran, and how. The error is for the user.
     pub fn result(&self, ended: Result<Vec<Ended>, String>) -> Result<String, String> {
         let line = ended.and_then(|mut lines| lines.pop().ok_or("stopped".into()));
         let line = line.map_err(|why| did_not_run(&self.title, &why))?;
         match &line.how {
-            How::Ran | How::WouldAsk => Ok(format!("instant: {line}")),
+            How::Ran | How::WouldAsk => Ok(line.to_string()),
             How::Denied(_) => Err(did_not_run(&self.title, "blocked by the safety gate")),
             How::Skipped(why) | How::Failed(why) => Err(did_not_run(&self.title, why)),
         }

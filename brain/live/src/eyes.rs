@@ -39,6 +39,16 @@ pub struct Act {
     pub opened: bool,
 }
 
+impl Act {
+    /// Only its end is known, on the session clock.
+    pub fn ended(at: f64) -> Act {
+        Act {
+            posted: Posted { at, client_at: None },
+            opened: false,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Eyes {
     ring: Rc<FrameRing>,

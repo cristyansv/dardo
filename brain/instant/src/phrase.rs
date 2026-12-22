@@ -55,7 +55,8 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
     let after_the_verb = |text| (0..taken).fold(text, |text, _| split_first(text).1);
     let rest = after_the_verb(request);
     match verb {
-        "type" | "press" if situation.overheard => return None,
+        // "Para la música" is also "for the music".
+        "type" | "press" | "para" if situation.overheard => return None,
         "type" => return text_to_type(rest).map(Intent::Type),
         "press" => return chord(rest, situation.platform).map(Intent::Press),
         _ => {}

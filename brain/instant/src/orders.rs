@@ -157,7 +157,6 @@ const ORDERS: &[Order] = &[
     ),
     anywhere("cmd+=", "control+=", &["zoom in"]),
     anywhere("cmd+-", "control+-", &["zoom out"]),
-    // Not "para la música": "para" is also "for".
     on_a_mac(
         "playpause",
         &[
@@ -165,6 +164,8 @@ const ORDERS: &[Order] = &[
             "pause|stop|resume [the|this] music|song|video|podcast",
             "pausa|reanuda la musica|cancion",
             "pausa|reanuda el video|podcast",
+            "para la musica|cancion",
+            "para el video|podcast",
             "pon la musica en pausa",
             "vuelve a poner la musica",
             "quita la pausa",

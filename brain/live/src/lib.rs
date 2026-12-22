@@ -20,10 +20,10 @@ mod targets;
 pub mod testing;
 mod tools;
 
-pub use desk::{ActingTurn, Delegated, Desk, News};
+pub use desk::{ActingTurn, Delegated, Desk, News, Order, Ordered};
 pub use ears::RATE;
 pub use errand::Errand;
-pub use eyes::{Eyes, VISIBLY};
+pub use eyes::{Act, Eyes, VISIBLY};
 pub use finder::Finder;
 pub use live::{Live, Parts};
 pub use mind::Answer;

@@ -81,6 +81,14 @@ impl Ears {
         }
     }
 
+    /// What was heard says it all, and nothing else is coming. What the user
+    /// says from now on is something new.
+    pub fn finish(&mut self) {
+        self.vad.end();
+        self.watch = None;
+        self.paused = false;
+    }
+
     /// What was transcribed is not all of it. Nobody has to know when it was
     /// not told yet.
     fn went_on(&mut self) {
@@ -170,6 +178,23 @@ mod tests {
             ]
         );
         assert_eq!(model.heard.borrow().len(), 1, "it is transcribed once");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_comes_after_words_that_say_it_all_is_something_new() {
+        let model = ScriptedRecognizer::saying(["louder", "a bit"]);
+        let mut ears = ears(&model);
+        assert_eq!(
+            in_order(&mut ears, &[speech(600), quiet(200)]).await,
+            [Heard::Talking, paused("louder")]
+        );
+        ears.finish();
+        assert_eq!(
+            in_order(&mut ears, &[quiet(100), speech(400), quiet(700)]).await,
+            [Heard::Talking, paused("a bit"), Heard::Done]
+        );
+        let new = model.heard.borrow()[1];
+        assert!(new < 24 * 800, "{new} samples");
     }
 
     #[tokio::test(start_paused = true)]
