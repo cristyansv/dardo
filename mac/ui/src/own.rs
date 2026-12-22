@@ -26,12 +26,6 @@ pub struct Own {
     /// What we wrote on the clipboard last.
     pub copied: String,
 
-    /// What they are writing in the box.
-    pub ask: String,
-    /// They hold the button to talk.
-    pub talks: bool,
-    /// They chose Drive, and have to allow it first.
-    pub wants_drive: bool,
     /// Which of the first steps they are at.
     pub step: Step,
     /// Only that one: somebody new would get what it sees.
@@ -82,8 +76,6 @@ pub enum Todo {
     Toggle,
     Open(Window),
     Copy(String),
-    /// Write the answer into the app the user comes from.
-    Insert,
     OpenAtLogin(bool),
     /// The window with the first steps.
     CloseSteps,
@@ -117,9 +109,6 @@ impl Default for Own {
             microphones: vec![],
             voices: vec![],
             copied: String::new(),
-            ask: String::new(),
-            talks: false,
-            wants_drive: false,
             step: Step::Agent,
             is_alone: false,
             whose: None,
@@ -155,18 +144,6 @@ impl Own {
 
     pub fn copy(&mut self, text: String) {
         self.todo.push(Todo::Copy(text));
-    }
-
-    pub fn talk(&mut self, is_down: bool) {
-        self.talks = is_down;
-        self.wish(Wish::Talk(is_down));
-    }
-
-    /// The box closes, and nobody would hear that the button goes up.
-    pub fn let_go(&mut self) {
-        if self.talks {
-            self.talk(false);
-        }
     }
 
     /// Where the steps begin. `are_open`: the user sees them already, and is
@@ -246,7 +223,6 @@ impl Own {
             true if view.asks && !was_asked => self.open(Window::Sharing),
             _ => {}
         }
-        self.wants_drive &= !view.settings.drive;
         let is_here = |spec: &mut String| view.speech.iter().any(|model| model.spec == *spec && model.is_here);
         if let Some(spec) = self.speech.take_if(is_here) {
             self.change(|settings| settings.speech = Some(spec));
@@ -359,17 +335,6 @@ mod tests {
         own.is_alone = true;
         own.begin(Window::FirstSteps, &view(true, true), true);
         assert_eq!((own.step, own.is_alone), (Step::Agent, false));
-    }
-
-    #[test]
-    fn a_box_that_closes_lets_go_of_the_button_to_talk() {
-        let mut own = Own::default();
-        own.let_go();
-        assert!(own.todo.is_empty());
-        own.talk(true);
-        own.let_go();
-        own.let_go();
-        assert!(matches!(own.wishes()[..], [Wish::Talk(true), Wish::Talk(false)]));
     }
 
     #[test]
