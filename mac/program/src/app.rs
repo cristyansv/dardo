@@ -18,7 +18,7 @@ use tokio::sync::mpsc::unbounded_channel;
 use tokio::sync::watch;
 
 use crate::engine::Engine;
-use crate::mac;
+use crate::{crash, mac};
 
 /// Until the user quits.
 pub fn run() -> ! {
@@ -36,6 +36,7 @@ fn start() -> io::Result<()> {
     // Before anything that may belong to it.
     let _ = NSApplication::sharedApplication(main);
     let places = places();
+    crash::write_down(places.folder.join("crashes.log"));
     let own = OwnWindows::default();
     let (layout, _following) = Layout::follow(main);
     let hands = mac::hands(layout)?;
