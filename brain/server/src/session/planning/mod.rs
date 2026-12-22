@@ -14,7 +14,7 @@ use freefall_kernel::job::unless;
 use freefall_kernel::model::Space;
 use freefall_kernel::{Conversation, Decider, egress};
 use freefall_live::Ordered;
-use freefall_planner::{Briefing, Minds, Outcome, Planner, Runner, drawing_news};
+use freefall_planner::{Briefing, Minds, Outcome, Planner, Runner, drawing_news, untyped};
 use freefall_protocol::brain::DrawEvent;
 use freefall_protocol::{Label, Mode};
 use futures_util::FutureExt;
@@ -218,7 +218,7 @@ impl Planning {
             (_, Some(Cut::Late)) => self.report(task, &Outcome::OutOfTime, ""),
             (ended, None) => match instant.came(ended) {
                 Ordered::Done(line) => {
-                    place.board.note(task, &format!("instant: {line}"));
+                    place.board.note(task, &format!("instant: {}", untyped(&line)));
                     Ending::Done
                 }
                 Ordered::Failed(why) => self.gave_up(task, instant::CODE, why),

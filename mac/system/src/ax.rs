@@ -49,19 +49,14 @@ impl Node {
     }
 
     /// Wait at most that long for each answer of this app: one that hangs
-    /// would hold us up for seconds.
-    pub fn patient_for(self, seconds: f32) -> Node {
+    /// would hold us up for seconds. The same for every element found from this
+    /// one: by themselves they do not know of it.
+    pub fn patient_throughout(self, seconds: f32) -> Node {
         // SAFETY: a plain call on an element we hold.
         let _ = unsafe { self.element.set_messaging_timeout(seconds) };
-        self
-    }
-
-    /// The same, and for every element found from this one: by themselves
-    /// they do not know of it.
-    pub fn patient_throughout(self, seconds: f32) -> Node {
         Node {
             patience: Some(seconds),
-            ..self.patient_for(seconds)
+            ..self
         }
     }
 

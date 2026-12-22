@@ -169,6 +169,15 @@ mod tests {
         assert!(world.app.heard("error").is_empty() && !world.place.floor.is_busy());
     }
 
+    /// The app shows the notes of a task, and keeps them.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn no_note_says_what_was_typed() {
+        let world = world(json!({}));
+        say(&world, "Type hunter2").await;
+        assert_eq!(world.app.lines(), ["type \"hunter2\""]);
+        assert_eq!(last_note(&world), "instant: type [redacted]");
+    }
+
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn more_is_of_what_was_done_last_whoever_did_it() {
         for (did, more, line) in [
