@@ -300,6 +300,26 @@ fn the_last_state_leaves_also_when_it_came_too_soon() {
     assert_eq!(stage.next(), 1.5);
 }
 
+/// It says that nothing changed since the picture that came too soon.
+#[test]
+fn a_still_screen_brings_what_came_too_soon() {
+    let mut stage = Stage::screen();
+    stage.nobody_waits();
+    stage.change(0.1, WHITE);
+    stage.change(0.15, 0);
+    let black = || Drawing::new(160, 120, |_, _| 0);
+    stage.picture(0.2, black(), false);
+    assert_eq!((stage.shots().len(), stage.next()), (1, 0.45));
+    stage.picture(0.4, black(), false);
+    assert_eq!(stage.shots().len(), 1);
+    stage.picture(0.8, black(), false);
+    assert_eq!(
+        stage.watcher.looker.scopes.len(),
+        2,
+        "and no other one before it is time"
+    );
+}
+
 #[test]
 fn a_change_that_was_taken_back_is_not_asked_for_twice() {
     let mut stage = Stage::screen();
