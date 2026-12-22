@@ -51,6 +51,9 @@ An app that can tell what is under a point or what has the keyboard says so in
 click, a Return or a text, and judges the line by what it hears. It types
 nothing where the app says that no text would take it (`takes_text`).
 
+One that can tell which app a name opens says `ax.app`. The brain asks it when a
+request begins with opening one, and opens it while a model still reads the rest.
+
 An app that shows how much the models read and write says `tokens` in its
 `capabilities`. It hears the sum of the day in `tokens.today`, at the start and
 each time it grows.

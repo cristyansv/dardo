@@ -842,6 +842,37 @@ async fn the_name_of_another_app_stays_out_of_the_pictures() {
     }
 }
 
+/// Before it begins with that, while a model reads the rest of a request.
+#[tokio::test(flavor = "local")]
+async fn the_brain_learns_which_app_a_name_would_open() {
+    let everywhere = (None, ["Chat", "Editor"].map(Some));
+    let in_editor = (Some("Editor".to_string()), [None, Some("Editor")]);
+    for (only_app, [chat, editor]) in [everywhere, in_editor] {
+        let mut world = World::new(|settings| settings.only_app = only_app);
+        for app in ["Chat", "Editor"] {
+            let path = format!("/Applications/{app}.app").into();
+            world.workspace.knows(&app.to_lowercase(), Place::App(path));
+        }
+        let downloads = Place::Folder("/Users/me/Downloads".into());
+        world.workspace.knows("downloads", downloads);
+        for (name, title) in [("chat", chat), ("editor", editor), ("Downloads", None), ("Roma", None)] {
+            world.says(ev::AX_QUERY, json!({"query_id": name, "opens": name}));
+            let found = world.found().await;
+            assert_eq!(found.query_id, name);
+            let titles: Vec<_> = found
+                .elements
+                .iter()
+                .map(|app| (&*app.role, app.title.as_deref()))
+                .collect();
+            assert_eq!(
+                titles,
+                Vec::from_iter(title.map(|title| ("AXApplication", Some(title))))
+            );
+        }
+        assert!(world.workspace.opened().is_empty() && !world.hands.work().is_acting());
+    }
+}
+
 #[tokio::test(flavor = "local")]
 async fn the_brain_hears_which_app_it_opened() {
     let mut world = World::new(|_| {});

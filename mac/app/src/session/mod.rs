@@ -196,10 +196,11 @@ impl Session {
                 query_id: query.query_id,
                 ..AxResult::default()
             };
-            match (query.unread, query.focus, query.at) {
+            match (query.unread, query.focus, query.at, query.opens) {
                 (Some(true), ..) => found.unread = self.unread().await,
-                (_, Some(true), _) => found.elements.extend(self.focused().await.map(Typing::element)),
-                (.., Some(at)) => found.elements.extend(self.under(at).await),
+                (_, Some(true), ..) => found.elements.extend(self.focused().await.map(Typing::element)),
+                (_, _, Some(at), _) => found.elements.extend(self.under(at).await),
+                (.., Some(name)) => found.elements.extend(self.worker.finds(name).await.map(app)),
                 _ => {
                     if let Some(scope) = self.place().sees(&*self.devices.desk) {
                         found.elements = self.screen.search(scope).await;
@@ -390,6 +391,15 @@ impl Session {
     fn tell(&self, news: Told) {
         // The app that let go of its session wants to hear nothing more.
         let _ = self.told.send(news);
+    }
+}
+
+/// As accessibility would list it.
+fn app(name: String) -> AxElement {
+    AxElement {
+        role: "AXApplication".into(),
+        title: Some(name),
+        ..AxElement::default()
     }
 }
 
