@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use crate::desk::{App, Desk, Window};
-use crate::element::{Attribute, Element, Handle};
+use crate::element::{Answer, Attribute, Element, Handle, Unanswered};
 use crate::place::{Display, Point, Rect};
 use crate::process::Process;
 
@@ -21,6 +21,8 @@ pub struct FakeElement {
 struct State {
     pid: i32,
     attributes: HashMap<String, Attribute>,
+    /// What it does not say, and why.
+    silent: HashMap<String, Unanswered>,
     /// Attributes a caller may set. A set one holds the new value.
     settable: Vec<String>,
     /// Set without effect: the app says yes and shows nothing.
@@ -149,6 +151,13 @@ impl FakeElement {
         self.change(|state| state.actions.extend(actions.iter().map(|name| name.to_string())))
     }
 
+    /// Has no answer for that attribute.
+    pub fn silent_on(self: Arc<Self>, name: &str, why: Unanswered) -> Arc<Self> {
+        self.change(|state| {
+            state.silent.insert(name.into(), why);
+        })
+    }
+
     /// Its window closed.
     pub fn forget(&self) {
         let mut state = self.state();
@@ -173,7 +182,7 @@ impl Element for FakeElement {
         self.state().pid
     }
 
-    fn read(&self, names: &[&str]) -> Vec<Option<Attribute>> {
+    fn ask(&self, names: &[&str]) -> Vec<Answer<Attribute>> {
         self.reads.fetch_add(1, Ordering::Relaxed);
         let mut state = self.state();
         match state.coming.take() {
@@ -181,7 +190,23 @@ impl Element for FakeElement {
             Some((reads, name, value)) => state.coming = Some((reads - 1, name, value)),
             None => {}
         }
-        names.iter().map(|name| state.attributes.get(*name).cloned()).collect()
+        let answer = |name: &&str| match state.silent.get(*name) {
+            Some(why) => Err(*why),
+            None => Ok(state.attributes.get(*name).cloned()),
+        };
+        names.iter().map(answer).collect()
+    }
+
+    /// Under the names of Apple's questions.
+    fn at_caret(&self) -> Answer<Handle> {
+        let caret = self.ask(&["AXUIElementForTextMarker"]).remove(0)?;
+        Ok(caret.and_then(Attribute::element))
+    }
+
+    fn text_fields(&self, most: usize) -> Answer<Vec<Handle>> {
+        let found = self.ask(&["AXUIElementsForSearchPredicate"]).remove(0)?;
+        let found = found.and_then(Attribute::elements);
+        Ok(found.map(|fields| fields.into_iter().take(most).collect()))
     }
 
     fn can_set(&self, name: &str) -> bool {
@@ -245,6 +270,9 @@ struct On {
     pointer: Point,
     windows: Vec<Window>,
     apps: Vec<App>,
+    /// How many apps were ever opened, and when each of these was.
+    opened: u64,
+    starts: HashMap<i32, u64>,
     front: Option<i32>,
     elements: HashMap<i32, Handle>,
 }
@@ -261,6 +289,8 @@ impl Default for FakeDesk {
                 pointer: Point::default(),
                 windows: Vec::new(),
                 apps: Vec::new(),
+                opened: 0,
+                starts: HashMap::new(),
                 front: None,
                 elements: HashMap::new(),
             }),
@@ -281,6 +311,11 @@ impl FakeDesk {
         self.on().displays.push(display);
     }
 
+    /// Somebody unplugs one, or changes how much it shows.
+    pub fn have_displays(&self, displays: &[Display]) {
+        self.on().displays = displays.to_vec();
+    }
+
     pub fn point(&self, at: Point) {
         self.on().pointer = at;
     }
@@ -296,6 +331,9 @@ impl FakeDesk {
             program: Some(name.into()),
             in_dock: true,
         });
+        on.opened += 1;
+        let start = on.opened;
+        on.starts.insert(pid, start);
         on.front = Some(pid);
     }
 
@@ -305,6 +343,7 @@ impl FakeDesk {
         on.apps.retain(|app| app.pid != pid);
         on.windows.retain(|window| window.pid != pid);
         on.elements.remove(&pid);
+        on.starts.remove(&pid);
         on.front = on.front.filter(|front| *front != pid);
     }
 
@@ -367,8 +406,8 @@ impl Desk for FakeDesk {
     }
 
     fn process(&self, pid: i32) -> Option<Process> {
-        let running = self.on().apps.iter().any(|app| app.pid == pid);
-        running.then_some(Process { pid, started: 1 })
+        let started = *self.on().starts.get(&pid)?;
+        Some(Process { pid, started })
     }
 
     fn elements(&self, pid: i32) -> Handle {

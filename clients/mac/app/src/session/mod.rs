@@ -1,0 +1,336 @@
+//! A session with the brain: it sees the screen, and what it wants done is
+//! done here.
+
+mod frames;
+mod plan;
+mod report;
+mod screen;
+mod tables;
+#[cfg(test)]
+mod tests;
+mod told;
+mod user;
+mod wanted;
+mod wire;
+mod worker;
+
+use std::cell::{Cell, RefCell};
+use std::convert::Infallible;
+use std::future::{pending, poll_fn};
+use std::pin::pin;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use freefall_eyes::{Seen, focus};
+use freefall_hands::Hands;
+use freefall_kernel::connection::Message;
+use freefall_kernel::job::{off_thread, unless};
+use freefall_protocol::brain::{AxFocus, AxResult, InkDraw, SafetyEvent, SafetyOutcome};
+use freefall_protocol::media::{self, MediaKind};
+use freefall_protocol::{AxQuery, BrainEvent, Label, Mode, ev};
+use freefall_system::{Desk, Mapping, Rect};
+use futures_util::future::join5;
+use serde_json::Value;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::watch;
+use tokio::time::sleep;
+
+pub use self::plan::Plan;
+use self::report::{Known, Work};
+use self::screen::Screen;
+pub use self::told::{Sees, Told};
+use self::wire::Wire;
+use self::worker::Worker;
+
+/// How often the brain hears about the Mac.
+const REPORTS: Duration = Duration::from_millis(500);
+
+/// What a session works with.
+pub struct Devices {
+    pub desk: Arc<dyn Desk>,
+    pub hands: Rc<Hands>,
+    /// Told whether the user has something to interrupt now.
+    pub heed: Box<dyn Fn(bool)>,
+}
+
+pub struct Session {
+    devices: Devices,
+    wire: Rc<Wire>,
+    told: UnboundedSender<Told>,
+    screen: Rc<Screen>,
+    worker: Worker,
+    /// What the brain says it is doing.
+    label: Cell<Label>,
+    /// It was told to stop, and has not said yet that it did.
+    stopping: Cell<bool>,
+    question: RefCell<Option<Question>>,
+    focus: RefCell<Option<AxFocus>>,
+    sees: Cell<bool>,
+    /// The last thing it asked of accessibility.
+    query: watch::Sender<Option<AxQuery>>,
+}
+
+/// Something the user has to say yes or no to.
+struct Question {
+    id: String,
+    line: Option<String>,
+    since: Instant,
+}
+
+impl Session {
+    /// `brain`: where it hears the app. It hears of the session first.
+    pub fn open(plan: Plan, brain: UnboundedSender<Message>, devices: Devices) -> (Session, UnboundedReceiver<Told>) {
+        let (told, news) = unbounded_channel();
+        let wire = Rc::new(Wire::new(brain));
+        wire.tell(ev::SESSION_CREATE, &plan.greeting(&devices.desk.displays()));
+        let screen = Rc::new(Screen::new(wire.clone(), devices.desk.clone()));
+        let hands = devices.hands.clone();
+        let session = Session {
+            worker: Worker::new(plan, hands, screen.clone(), wire.clone(), told.clone()),
+            devices,
+            wire,
+            told,
+            screen,
+            label: Cell::new(Label::Listening),
+            stopping: Cell::default(),
+            question: RefCell::default(),
+            focus: RefCell::default(),
+            sees: Cell::default(),
+            query: watch::Sender::new(None),
+        };
+        (session, news)
+    }
+
+    /// Goes on until the brain is gone. `seen`: what the eyes see.
+    pub async fn work(&self, heard: UnboundedReceiver<Message>, seen: UnboundedReceiver<Seen>) {
+        let beside = join5(
+            self.follow_eyes(seen),
+            self.screen.list(),
+            self.follow_queries(),
+            self.report(),
+            self.worker.work(),
+        );
+        let mut all = pin!(unless(self.follow_brain(heard), beside));
+        // Whatever happened, the user can interrupt it from now on.
+        poll_fn(|cx| {
+            let done = all.as_mut().poll(cx);
+            (self.devices.heed)(self.is_busy());
+            done.map(drop)
+        })
+        .await;
+        self.tell(Told::Ended);
+    }
+
+    fn rest(&self) {
+        self.worker.stop();
+        self.void_question();
+    }
+
+    fn void_question(&self) {
+        if self.question.take().is_some() {
+            self.tell(Told::NeverMind);
+        }
+    }
+
+    fn held(&self) -> Vec<String> {
+        self.devices.hands.work().held()
+    }
+
+    fn is_busy(&self) -> bool {
+        // The agent has its own pointer there, so the user goes on with
+        // theirs.
+        let beside_user = matches!(self.worker.plan.mode, Mode::Background | Mode::Guide);
+        let acts = matches!(self.label.get(), Label::Thinking | Label::Working) || !self.worker.is_idle();
+        !beside_user && !self.stopping.get() && (acts || !self.held().is_empty())
+    }
+
+    async fn follow_eyes(&self, mut seen: UnboundedReceiver<Seen>) -> Infallible {
+        while let Some(seen) = seen.recv().await {
+            let sees = match seen {
+                Seen::Bound(_, process) => {
+                    self.screen.shared.set(Some(process));
+                    continue;
+                }
+                Seen::Shot(shot) => {
+                    if self.screen.hides.take().is_some() {
+                        // The brain believes no picture that comes before.
+                        self.tell_state();
+                    }
+                    self.screen.show(&shot);
+                    if self.sees.replace(true) {
+                        continue;
+                    }
+                    Sees::Screen
+                }
+                Seen::Held { why, since } => {
+                    self.screen.hides.set(Some((why, self.wire.clock.at(since.into()))));
+                    self.tell_state();
+                    Sees::Hidden(why)
+                }
+                Seen::Lost { why, again } => Sees::Lost { why, again },
+            };
+            self.sees.set(sees == Sees::Screen);
+            self.tell(Told::Sees(sees));
+        }
+        pending().await
+    }
+
+    async fn follow_queries(&self) {
+        let mut queries = self.query.subscribe();
+        // The first one may be there already.
+        queries.mark_changed();
+        while queries.changed().await.is_ok() {
+            let Some(query) = queries.borrow_and_update().clone() else {
+                continue;
+            };
+            let elements = match self.place().app(&*self.devices.desk) {
+                Some(app) => self.screen.search(app).await,
+                None => vec![],
+            };
+            let found = AxResult {
+                query_id: query.query_id,
+                app: None,
+                elements,
+                windows: None,
+                frame: None,
+            };
+            self.wire.tell(ev::AX_RESULT, &found);
+        }
+    }
+
+    async fn report(&self) -> Infallible {
+        loop {
+            // What a line that runs meanwhile does to it, the next one tells.
+            let after_cmd = self.worker.last();
+            let app = self.place().app(&*self.devices.desk);
+            let focus = match app.map(|app| self.devices.desk.elements(app)) {
+                Some(app) => off_thread(move || focus(&app)).await,
+                None => None,
+            };
+            self.focus.replace(focus.map(|focus| AxFocus { after_cmd, ..focus }));
+            self.tell_state();
+            sleep(REPORTS).await;
+        }
+    }
+
+    fn tell_state(&self) {
+        let known = Known {
+            down: self.held(),
+            hides: self.screen.hides.get().map(|(why, since)| (why.reason().into(), since)),
+            drive: self.worker.plan.drive,
+        };
+        let focus = self.focus.borrow().clone();
+        let state = self.place().report(&*self.devices.desk, focus, known);
+        self.wire.tell(ev::CLIENT_STATE, &state);
+    }
+
+    fn place(&self) -> Work<'_> {
+        Work {
+            mode: self.worker.plan.mode,
+            only_app: self.worker.plan.only_app.as_deref(),
+            shared: self.screen.shared.get(),
+            behind: self.devices.hands.work().app(),
+        }
+    }
+
+    async fn follow_brain(&self, mut heard: UnboundedReceiver<Message>) {
+        while let Some(message) = heard.recv().await {
+            let done = match message {
+                Message::Text(text) => BrainEvent::parse(&text).map(|event| self.receive(event)),
+                Message::Media(media) => media::decode(&media).map(|(kind, _, _, sound)| {
+                    if kind == MediaKind::VoiceOut {
+                        let samples = sound.as_chunks::<2>().0.iter();
+                        self.tell(Told::Voice(samples.map(|sample| i16::from_le_bytes(*sample)).collect()));
+                    }
+                }),
+            };
+            if let Err(why) = done {
+                eprintln!("the brain said something else: {why}");
+            }
+        }
+    }
+
+    fn receive(&self, event: BrainEvent) {
+        self.tell(match event {
+            BrainEvent::SessionCreated(_) => return,
+            BrainEvent::Label(news) => {
+                let Some(label) = Label::parse(&news.label) else { return };
+                self.label.set(label);
+                if label.is_rest() {
+                    self.stopping.set(false);
+                    self.rest();
+                } else if label != Label::Asking {
+                    self.void_question();
+                }
+                Told::Label(label)
+            }
+            BrainEvent::Commands(batch) => {
+                for line in batch.cmds {
+                    match self.stopping.get() {
+                        true => self.worker.refuse(&line),
+                        false => self.worker.add(line),
+                    }
+                }
+                return;
+            }
+            BrainEvent::ConfirmRequest(request) => {
+                if self.stopping.get() {
+                    return;
+                }
+                self.question.replace(Some(Question {
+                    id: request.confirm_id,
+                    line: request.cmd_id,
+                    since: Instant::now(),
+                }));
+                Told::Asks(request.summary)
+            }
+            BrainEvent::SafetyStarted(check) => {
+                let Some(place) = check.target.zip(self.picture(&check)) else {
+                    return;
+                };
+                let (at, picture) = place;
+                Told::Plans(picture.on_screen(at.x, at.y))
+            }
+            BrainEvent::SafetyFinished(check) => match check.outcome {
+                Some(SafetyOutcome::Block) => Told::GivesUp(check.reason),
+                _ if check.withdrawn == Some(true) => Told::GivesUp(None),
+                _ => return,
+            },
+            BrainEvent::InkDraw(ink) => {
+                let Some(area) = self.screen.frames.borrow().mapping(None).and_then(|on| area(&ink, on)) else {
+                    return;
+                };
+                Told::Looked(ink.shape, area, Duration::from_millis(ink.ttl_ms.unwrap_or_default()))
+            }
+            BrainEvent::AxQuery(query) => {
+                self.query.send_replace(Some(query));
+                return;
+            }
+            BrainEvent::Say(said) => Told::Says(said.text),
+            BrainEvent::Error(error) => Told::Error(error),
+            BrainEvent::TaskUpdated(task) => Told::Task(task),
+            BrainEvent::ClockReport(report) => Told::Clock(report),
+            BrainEvent::LiveState(state) => Told::Live(state),
+            BrainEvent::LiveTranscript(words) => Told::Heard(words),
+            BrainEvent::LiveActivity(activity) => Told::Talks(activity),
+        });
+    }
+
+    fn picture(&self, check: &SafetyEvent) -> Option<Mapping> {
+        self.screen.frames.borrow().mapping(check.frame_seq)
+    }
+
+    fn tell(&self, news: Told) {
+        // The app that let go of its session wants to hear nothing more.
+        let _ = self.told.send(news);
+    }
+}
+
+/// Where on the screens.
+fn area(ink: &InkDraw, picture: Mapping) -> Option<Rect> {
+    let number = |name: &str| ink.params.get(name).and_then(Value::as_f64);
+    let (x, y, w, h) = (number("x")?, number("y")?, number("w")?, number("h")?);
+    let (from, to) = (picture.on_screen(x, y), picture.on_screen(x + w, y + h));
+    Some(Rect::new(from.x, from.y, to.x - from.x, to.y - from.y))
+}

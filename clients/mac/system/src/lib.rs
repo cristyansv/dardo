@@ -15,7 +15,7 @@ pub mod testing;
 
 pub use ax::Node;
 pub use desk::{App, Desk, Window};
-pub use element::{Attribute, Element, Facts, Handle};
+pub use element::{Answer, Attribute, Element, Facts, Handle, Unanswered};
 pub use mac::Mac;
 pub use own::{Known, OwnWindows};
 pub use place::{Display, Mapping, Point, Rect};

@@ -12,9 +12,13 @@ use crate::place::{Point, Rect};
 /// way or does without.
 pub trait Element: Send + Sync + 'static {
     fn pid(&self) -> i32;
-    /// Attributes in one go, in the order of `names`. `None`: it has no such
-    /// attribute, or the element is gone.
-    fn read(&self, names: &[&str]) -> Vec<Option<Attribute>>;
+    /// Attributes in one go, in the order of `names`, for whoever must know a
+    /// no from a silence.
+    fn ask(&self, names: &[&str]) -> Vec<Answer<Attribute>>;
+    /// The same. `None`: it has no such attribute, or the element is gone.
+    fn read(&self, names: &[&str]) -> Vec<Option<Attribute>> {
+        self.ask(names).into_iter().map(|answer| answer.ok()?).collect()
+    }
     fn can_set(&self, name: &str) -> bool;
     /// Whether the app took it, which does not say that it shows.
     fn set(&self, name: &str, value: Attribute) -> bool;
@@ -22,11 +26,34 @@ pub trait Element: Send + Sync + 'static {
     fn perform(&self, action: &str) -> bool;
     /// The element the app says is at that place.
     fn at(&self, point: Point) -> Option<Handle>;
+    /// Of a web page: the element where its selection starts.
+    fn at_caret(&self) -> Answer<Handle> {
+        Ok(None)
+    }
+    /// Of a web page: its text fields, at most so many, as its browser finds
+    /// them. `Ok(None)`: this browser has no such search.
+    fn text_fields(&self, _most: usize) -> Answer<Vec<Handle>> {
+        Ok(None)
+    }
     fn is(&self, other: &dyn Element) -> bool;
     fn as_any(&self) -> &dyn Any;
 }
 
 pub type Handle = Arc<dyn Element>;
+
+/// `Ok(None)`: there is no such thing, or nothing in it.
+pub type Answer<T> = Result<Option<T>, Unanswered>;
+
+/// Why an app did not say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unanswered {
+    /// Nobody let this program use accessibility.
+    NotAllowed,
+    /// Its app is busy or hangs.
+    NoReply,
+    /// The element is gone, or what came makes no sense.
+    Failed,
+}
 
 #[derive(Clone)]
 pub enum Attribute {
@@ -111,7 +138,43 @@ pub struct Facts {
     pub enabled: bool,
 }
 
+const FACTS: [&str; 10] = [
+    "AXRole",
+    "AXSubrole",
+    "AXTitle",
+    "AXDescription",
+    "AXPlaceholderValue",
+    "AXHelp",
+    "AXIdentifier",
+    "AXPosition",
+    "AXSize",
+    "AXEnabled",
+];
+
 impl Facts {
+    /// From the answers to `FACTS`, in that order.
+    fn from(read: &mut impl Iterator<Item = Option<Attribute>>) -> Option<Facts> {
+        let mut next = || read.next().flatten();
+        let role = next()?.text()?;
+        let mut text = || next().and_then(Attribute::text).unwrap_or_default();
+        let (subrole, title, label, placeholder, help, id) = (text(), text(), text(), text(), text(), text());
+        let area = match (next(), next()) {
+            (Some(Attribute::Point(place)), Some(Attribute::Size(w, h))) => Some(Rect::new(place.x, place.y, w, h)),
+            _ => None,
+        };
+        Some(Facts {
+            role,
+            subrole,
+            title,
+            label,
+            placeholder,
+            help,
+            id,
+            area,
+            enabled: next().and_then(Attribute::flag).unwrap_or(true),
+        })
+    }
+
     /// Of a password: what is in it is never read, nor what is under it.
     pub fn is_secret(&self) -> bool {
         self.role == "AXSecureTextField" || self.subrole == "AXSecureTextField"
@@ -201,38 +264,14 @@ impl dyn Element {
 
     /// `None`: the element is gone.
     pub fn facts(&self) -> Option<Facts> {
-        const NAMES: [&str; 10] = [
-            "AXRole",
-            "AXSubrole",
-            "AXTitle",
-            "AXDescription",
-            "AXPlaceholderValue",
-            "AXHelp",
-            "AXIdentifier",
-            "AXPosition",
-            "AXSize",
-            "AXEnabled",
-        ];
-        let mut read = self.read(&NAMES).into_iter();
-        let mut next = || read.next().flatten();
-        let role = next()?.text()?;
-        let mut text = || next().and_then(Attribute::text).unwrap_or_default();
-        let (subrole, title, label, placeholder, help, id) = (text(), text(), text(), text(), text(), text());
-        let area = match (next(), next()) {
-            (Some(Attribute::Point(place)), Some(Attribute::Size(w, h))) => Some(Rect::new(place.x, place.y, w, h)),
-            _ => None,
-        };
-        Some(Facts {
-            role,
-            subrole,
-            title,
-            label,
-            placeholder,
-            help,
-            id,
-            area,
-            enabled: next().and_then(Attribute::flag).unwrap_or(true),
-        })
+        Facts::from(&mut self.read(&FACTS).into_iter())
+    }
+
+    /// The same with one attribute more, in one go.
+    pub fn facts_and(&self, name: &str) -> Option<(Facts, Option<Attribute>)> {
+        let names: Vec<_> = FACTS.into_iter().chain([name]).collect();
+        let mut read = self.read(&names).into_iter();
+        Some((Facts::from(&mut read)?, read.next().flatten()))
     }
 
     /// What is written in it. The caller has seen that it is no password.
@@ -269,6 +308,11 @@ mod tests {
         assert!(facts.enabled, "unless it says otherwise");
         assert_eq!(field.reads(), 1);
         assert!(!format!("{facts:?}").contains("secret"));
+
+        let form: Handle = FakeElement::new("AXGroup").around(std::slice::from_ref(&field));
+        let (same, parent) = handle.facts_and("AXParent").unwrap();
+        assert_eq!((same, field.reads()), (facts, 2));
+        assert!(parent.unwrap().element().unwrap().is(&*form));
     }
 
     #[test]
@@ -302,6 +346,17 @@ mod tests {
         assert_eq!(titles, ["listed", "main", "focused", "child"]);
         let bare: Handle = FakeElement::new("AXApplication");
         assert!(bare.windows().is_empty());
+    }
+
+    #[test]
+    fn a_no_is_told_from_a_silence() {
+        let field: Handle = FakeElement::new("AXTextField").silent_on("AXSubrole", Unanswered::NoReply);
+        let answers = field.ask(&["AXRole", "AXSubrole", "AXTitle"]);
+        assert!(matches!(&answers[0], Ok(Some(Attribute::Text(role))) if role == "AXTextField"));
+        assert!(matches!(answers[1], Err(Unanswered::NoReply)));
+        assert!(matches!(answers[2], Ok(None)));
+        assert_eq!(field.read(&["AXRole", "AXSubrole"]).iter().flatten().count(), 1);
+        assert!(matches!(field.at_caret(), Ok(None)) && matches!(field.text_fields(9), Ok(None)));
     }
 
     #[test]

@@ -1,6 +1,9 @@
 //! One run of a program.
 
+use std::ffi::OsStr;
 use std::mem;
+use std::os::unix::ffi::OsStrExt;
+use std::path::PathBuf;
 
 /// A process id alone can come back as another program once the first one
 /// has ended; together with the moment it started it cannot.
@@ -23,6 +26,18 @@ impl Process {
             pid,
             started: info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec,
         })
+    }
+
+    /// The program file of what runs under that id, whoever runs it: a name is
+    /// whatever a program calls itself.
+    pub fn program(pid: i32) -> Option<PathBuf> {
+        let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        // SAFETY: `path` is as long as it says.
+        let length = unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32) };
+        let path = path
+            .get(..usize::try_from(length).ok()?)
+            .filter(|path| !path.is_empty())?;
+        Some(OsStr::from_bytes(path).into())
     }
 
     pub fn is_running(self) -> bool {
@@ -49,9 +64,11 @@ mod tests {
         let mut child = Command::new("/bin/sleep").arg("9").spawn().unwrap();
         let process = Process::of(child.id() as i32).unwrap();
         assert!(process.started >= me.started);
+        assert_eq!(Process::program(process.pid), Some("/bin/sleep".into()));
         child.kill().unwrap();
         child.wait().unwrap();
         assert!(!process.is_running());
         assert_eq!(Process::of(-1), None);
+        assert_eq!(Process::program(-1), None);
     }
 }

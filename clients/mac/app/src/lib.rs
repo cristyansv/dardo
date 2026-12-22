@@ -1,10 +1,11 @@
 //! The Mac app without its windows: what the user chose, a session with the
 //! brain, and what there is to see.
 #![cfg(target_os = "macos")]
-#![cfg_attr(not(test), expect(dead_code, reason = "the session that uses them comes next"))]
+#![allow(dead_code, reason = "the app that uses the session comes next")]
 
 mod memory;
 mod notice;
+mod session;
 mod settings;
 mod sharing;
 mod shortcut;

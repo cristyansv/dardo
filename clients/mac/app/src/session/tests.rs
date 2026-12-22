@@ -1,0 +1,713 @@
+//! A session between a brain and a Mac that only pretend.
+
+use std::cell::Cell;
+
+use freefall_eyes::{Hold, Shot};
+use freefall_hands::testing::{FakePoster, FakeWorkspace};
+use freefall_hands::{Button, Input, Place, Refusal, Runner, To};
+use freefall_kernel::connection::Connection;
+use freefall_kernel::job::Job;
+use freefall_protocol::brain::{
+    self, ClientEvent, ClientState, CommandResult, ConfirmReply, Incoming, InkShape, InputAudioEnd, InputNack,
+    InputTextAppend, LiveStart, encode_brain,
+};
+use freefall_protocol::{NackScope, Say};
+use freefall_system::testing::{FakeDesk, FakeElement};
+use freefall_system::{Attribute, Display, OwnWindows, Point, Process};
+use serde_json::json;
+use tokio::task::yield_now;
+use tokio::time::timeout;
+
+use super::*;
+use crate::settings::Settings;
+
+const EDITOR: i32 = 10;
+const CHAT: i32 = 11;
+/// The pictures have half the pixels of the screen: pixel 10 is at 21.
+const SCREEN: Rect = Rect::new(0.0, 0.0, 400.0, 200.0);
+
+struct World {
+    session: Rc<Session>,
+    brain: Connection,
+    eyes: UnboundedSender<Seen>,
+    told: UnboundedReceiver<Told>,
+    desk: Arc<FakeDesk>,
+    hands: Rc<Hands>,
+    sent: FakePoster,
+    workspace: FakeWorkspace,
+    busy: Rc<Cell<bool>>,
+    work: Job<()>,
+}
+
+/// An event the brain hears, but for the reports, which come all the time.
+fn is_news(event: &ClientEvent) -> bool {
+    !matches!(event, ClientEvent::ClientState(_))
+}
+
+/// The longest line rests for longer.
+async fn soon<T>(what: impl Future<Output = T>) -> T {
+    timeout(Duration::from_secs(8), what).await.expect("in time")
+}
+
+impl World {
+    fn new(change: impl FnOnce(&mut Settings)) -> World {
+        let mut settings = Settings {
+            mode: Mode::Drive,
+            drive: true,
+            ..Settings::default()
+        };
+        change(&mut settings);
+        let desk = Arc::new(FakeDesk::new());
+        desk.add_display(Display {
+            id: 1,
+            area: SCREEN,
+            scale: 2.0,
+        });
+        desk.open_app(CHAT, "Chat", "org.example.chat");
+        desk.open_app(EDITOR, "Editor", "org.example.editor");
+        desk.open_window(1, EDITOR, SCREEN);
+        let (sent, workspace) = (FakePoster::default(), FakeWorkspace::default());
+        let hands = {
+            let (desk, sent, workspace) = (desk.clone(), sent.clone(), workspace.clone());
+            let make = move || Runner::new(desk, OwnWindows::default(), Box::new(sent), Box::new(workspace));
+            Rc::new(Hands::start(make).unwrap())
+        };
+        let (app, brain) = Connection::pair();
+        let busy = Rc::new(Cell::new(false));
+        let devices = Devices {
+            desk: desk.clone(),
+            hands: hands.clone(),
+            heed: Box::new({
+                let busy = busy.clone();
+                move |is_busy| busy.set(is_busy)
+            }),
+        };
+        let (session, told) = Session::open(Plan::of(&settings), app.told, devices);
+        let session = Rc::new(session);
+        let (eyes, seen) = unbounded_channel();
+        let work = Job::spawn({
+            let session = session.clone();
+            async move { session.work(app.heard, seen).await }
+        });
+        World {
+            session,
+            brain,
+            eyes,
+            told,
+            desk,
+            hands,
+            sent,
+            workspace,
+            busy,
+            work,
+        }
+    }
+
+    /// The next thing the brain hears that is one.
+    async fn until<T>(&mut self, mut find: impl FnMut(Message) -> Option<T>) -> T {
+        soon(async {
+            loop {
+                let message = self.brain.heard.recv().await.expect("the app is there");
+                if let Some(found) = find(message) {
+                    return found;
+                }
+            }
+        })
+        .await
+    }
+
+    async fn event(&mut self) -> ClientEvent {
+        self.until(|message| event(message).filter(is_news)).await
+    }
+
+    async fn state(&mut self, fits: impl Fn(&ClientState) -> bool) -> ClientState {
+        self.until(|message| match event(message) {
+            Some(ClientEvent::ClientState(state)) if fits(&state) => Some(state),
+            _ => None,
+        })
+        .await
+    }
+
+    async fn result(&mut self) -> CommandResult {
+        self.until(|message| match event(message) {
+            Some(ClientEvent::CommandResults(mut results)) => results.results.pop(),
+            _ => None,
+        })
+        .await
+    }
+
+    /// What accessibility lists.
+    async fn found(&mut self) -> AxResult {
+        self.until(|message| match event(message) {
+            Some(ClientEvent::AxResult(found)) => Some(found),
+            _ => None,
+        })
+        .await
+    }
+
+    /// What the brain has heard so far, without waiting for the next report.
+    async fn so_far(&mut self) -> Vec<Message> {
+        for _ in 0..100 {
+            yield_now().await;
+        }
+        std::iter::from_fn(|| self.brain.heard.try_recv().ok()).collect()
+    }
+
+    /// The next thing the app hears that is one.
+    async fn told<T>(&mut self, mut find: impl FnMut(Told) -> Option<T>) -> T {
+        soon(async {
+            loop {
+                if let Some(found) = find(self.told.recv().await.expect("the session is there")) {
+                    return found;
+                }
+            }
+        })
+        .await
+    }
+
+    fn says(&self, kind: &str, data: Value) {
+        let text = encode_brain(kind, "evt_1", "s_1", 0.0, &data).unwrap();
+        self.brain.told.send(Message::Text(text)).unwrap();
+    }
+
+    fn label(&self, label: Label) {
+        self.says(ev::LABEL_UPDATED, json!({"label": label.as_str()}));
+    }
+
+    fn line(&self, id: &str, line: &str) {
+        self.lines(json!([{"cmd_id": id, "line": line, "frame_seq": 1}]));
+    }
+
+    fn lines(&self, lines: Value) {
+        self.says(ev::COMMANDS, json!({"cmds": lines}));
+    }
+
+    fn shows(&self, jpeg: &[u8]) {
+        let picture = Mapping {
+            width: 200,
+            height: 100,
+            display: 1,
+            area: SCREEN,
+        };
+        let shot = Shot {
+            jpeg: jpeg.into(),
+            mapping: picture,
+            scale: 2.0,
+            cropped: false,
+            windows: None,
+            changed: Some([0, 0, 200, 100]),
+            captured: Instant::now(),
+        };
+        assert!(self.eyes.send(Seen::Shot(shot)).is_ok());
+    }
+
+    /// The brain has a picture to write lines for.
+    async fn seen(&mut self) {
+        self.shows(b"a picture");
+        self.until(|message| matches!(event(message), Some(ClientEvent::FrameMeta(_))).then_some(()))
+            .await;
+    }
+
+    /// An editor with a button and a field that has the keys.
+    fn describe_editor(&self) -> Arc<FakeElement> {
+        let element = |role| FakeElement::new(role).of(EDITOR);
+        let area = Rect::new(20.0, 20.0, 40.0, 20.0);
+        let save = element("AXButton").titled("Save").placed(area).doing(&["AXPress"]);
+        let window = element("AXWindow").placed(SCREEN).around(std::slice::from_ref(&save));
+        let app = element("AXApplication")
+            .with("AXWindows", Attribute::Elements(vec![window]))
+            .with(
+                "AXFocusedUIElement",
+                Attribute::Element(element("AXTextField").titled("Title")),
+            );
+        self.desk.describe(EDITOR, app);
+        save
+    }
+}
+
+fn event(message: Message) -> Option<ClientEvent> {
+    match message {
+        Message::Text(text) => Some(Incoming::parse(&text).unwrap().event),
+        Message::Media(_) => None,
+    }
+}
+
+/// The next thing the app hears that fits.
+macro_rules! told {
+    ($world:expr, $pattern:pat $(if $fits:expr)? => $value:expr) => {
+        $world
+            .told(|told| match told {
+                $pattern $(if $fits)? => Some($value),
+                _ => None,
+            })
+            .await
+    };
+}
+
+fn click(at: Point) -> Vec<(Input, To)> {
+    let (button, count) = (Button::Left, 1);
+    let events = [
+        Input::Move(at),
+        Input::Down { button, at, count },
+        Input::Up { button, at, count },
+    ];
+    events.map(|event| (event, To::System)).into()
+}
+
+#[tokio::test(flavor = "local")]
+async fn the_brain_hears_of_the_session_and_gets_each_picture_before_its_details() {
+    let mut world = World::new(|_| {});
+    world.says(ev::AX_QUERY, json!({"query_id": "ax_1"}));
+    let ClientEvent::SessionCreate(asked) = world.event().await else {
+        panic!("the session first")
+    };
+    assert_eq!(world.found().await.elements, [], "no picture says yet where they are");
+    assert_eq!((asked.mode, asked.displays.unwrap()[0].id), (Mode::Drive, 1));
+    world.shows(b"a picture");
+    let picture = world.until(|message| match message {
+        Message::Media(media) => Some(media),
+        Message::Text(text) => {
+            assert!(!text.contains(ev::FRAME_META));
+            None
+        }
+    });
+    let picture = picture.await;
+    let (kind, _, number, jpeg) = media::decode(&picture).unwrap();
+    assert_eq!((kind, number, jpeg), (MediaKind::ScreenFrame, 1, &b"a picture"[..]));
+    let ClientEvent::FrameMeta(details) = world.event().await else {
+        panic!("its details")
+    };
+    assert_eq!((details.seq, details.width), (1, Some(200)));
+    assert_eq!(told!(world, Told::Sees(sees) => sees), Sees::Screen);
+}
+
+#[tokio::test(flavor = "local")]
+async fn a_line_is_done_and_both_the_brain_and_the_user_hear_of_it() {
+    let mut world = World::new(|_| {});
+    world.seen().await;
+    world.label(Label::Working);
+    world.line("c_1", "click 10 10");
+    let result = world.result().await;
+    assert_eq!((&*result.cmd_id, result.ok, result.error), ("c_1", true, None));
+    assert!(result.at >= 0.0 && result.at < 60.0, "on the clock of the app");
+    let place = Point::new(21.0, 21.0);
+    assert_eq!(world.sent.sent(), click(place));
+    assert_eq!(told!(world, Told::Acts(at) => at), place);
+    let step = told!(world, Told::Step(step) => step);
+    assert_eq!(
+        (&*step.command, &*step.text, step.ok, step.asked),
+        ("c_1", "Clicked", true, 0.0)
+    );
+}
+
+#[tokio::test(flavor = "local")]
+async fn a_line_that_cannot_be_done_says_why() {
+    let mut world = World::new(|_| {});
+    world.seen().await;
+    world.line("c_1", "press #3");
+    world.line("c_2", "say \"nothing to do for the app\"");
+    world.line("c_3", "open \"Nowhere\"");
+    let why = world.result().await.error.unwrap();
+    assert!(why.starts_with("bad_command: "), "{why}");
+    let step = told!(world, Told::Step(step) => step);
+    assert_eq!((&*step.text, step.ok), ("press #3", false));
+    assert!(world.result().await.ok);
+    let refused = world.result().await;
+    assert_eq!((&*refused.cmd_id, refused.ok), ("c_3", false));
+    assert_eq!(
+        told!(world, Told::Step(step) => step).command,
+        "c_3",
+        "words are no step"
+    );
+}
+
+#[tokio::test(flavor = "local")]
+async fn when_the_user_takes_over_everything_lets_go_until_the_brain_has_stopped() {
+    let mut world = World::new(|_| {});
+    world.seen().await;
+    world.label(Label::Working);
+    world.line("c_1", "hold shift");
+    assert!(world.result().await.ok);
+    assert!(world.busy.get());
+    world.line("c_2", "wait 10000");
+    world.line("c_3", "press tab");
+    while world.session.worker.is_idle() {
+        yield_now().await;
+    }
+    world.session.stop(NackScope::UserInput);
+    // They come from the plan that has not stopped yet.
+    world.line("c_4", "press tab");
+    world.says(
+        ev::CONFIRM_REQUEST,
+        json!({"confirm_id": "ask_1", "summary": "Send it", "countdown_s": 60.0}),
+    );
+    let stopped = world.event().await;
+    let expected = InputNack {
+        scope: NackScope::UserInput,
+        cmd_ids: vec![],
+        released: vec!["shift".into()],
+    };
+    assert_eq!(stopped, ClientEvent::InputNack(expected));
+    let refused = world.result().await;
+    assert_eq!(
+        (&*refused.cmd_id, refused.error.as_deref()),
+        ("c_4", Some("interrupted"))
+    );
+    assert!(!world.busy.get());
+    world.state(|state| state.held.is_empty()).await;
+    world.label(Label::Paused);
+    let asks = told!(world, news @ (Told::Asks(_) | Told::Label(Label::Paused)) => matches!(news, Told::Asks(_)));
+    assert!(!asks, "nobody waits for that answer");
+    // At rest there is nothing to wait for.
+    world.session.stop(NackScope::Escape);
+    world.label(Label::Working);
+    world.line("c_5", "press tab");
+    let result = world.result().await;
+    assert_eq!(
+        (&*result.cmd_id, result.ok),
+        ("c_5", true),
+        "nothing is left of the others"
+    );
+    let shift = |input: &Input| matches!(input, Input::KeyUp(_));
+    assert_eq!(world.sent.sent().iter().filter(|(input, _)| shift(input)).count(), 2);
+}
+
+#[tokio::test(flavor = "local")]
+async fn a_brain_at_rest_wants_nothing_held_and_no_line() {
+    let mut world = World::new(|_| {});
+    world.seen().await;
+    world.label(Label::Working);
+    world.line("c_1", "hold shift");
+    assert!(world.result().await.ok);
+    world.line("c_2", "wait 10000");
+    world.label(Label::Listening);
+    world.state(|state| state.held.is_empty()).await;
+    world.line("c_3", "press tab");
+    assert_eq!(world.result().await.cmd_id, "c_3");
+    assert!(!world.busy.get());
+}
+
+#[tokio::test(flavor = "local")]
+async fn the_user_can_interrupt_only_what_would_get_in_their_way() {
+    for (mode, expected) in [
+        (Mode::Drive, true),
+        (Mode::DryRun, true),
+        (Mode::Background, false),
+        (Mode::Guide, false),
+    ] {
+        let mut world = World::new(|settings| settings.mode = mode);
+        world.label(Label::Thinking);
+        told!(world, Told::Label(Label::Thinking) => ());
+        assert_eq!(world.busy.get(), expected, "{mode:?}");
+        world.label(Label::Asking);
+        told!(world, Told::Label(Label::Asking) => ());
+        assert!(!world.busy.get(), "they answer with the same mouse");
+        if mode == Mode::Drive {
+            world.line("c_1", "hold shift");
+            told!(world, Told::Step(_) => ());
+            assert!(world.busy.get(), "their click would be another one");
+        }
+    }
+}
+
+#[tokio::test(flavor = "local")]
+async fn a_question_waits_for_the_user_and_its_step_tells_for_how_long() {
+    let mut world = World::new(|_| {});
+    world.seen().await;
+    let ask = |id: &str| json!({"confirm_id": id, "cmd_id": "c_1", "summary": "Send it", "countdown_s": 60.0});
+    world.label(Label::Asking);
+    world.says(ev::CONFIRM_REQUEST, ask("ask_1"));
+    assert_eq!(told!(world, Told::Asks(summary) => summary), "Send it");
+    std::thread::sleep(Duration::from_millis(20));
+    world.session.answer(true);
+    world.session.answer(false);
+    let expected = ConfirmReply {
+        confirm_id: "ask_1".into(),
+        approved: true,
+    };
+    assert_eq!(world.event().await, ClientEvent::ConfirmReply(expected));
+    world.label(Label::Working);
+    world.line("c_1", "press return");
+    world.line("c_2", "press tab");
+    let asked = told!(world, Told::Step(step) => step.asked);
+    assert!((20.0..10_000.0).contains(&asked), "{asked}");
+    assert_eq!(told!(world, Told::Step(step) => step.asked), 0.0);
+    // After a no, another line comes.
+    world.says(ev::CONFIRM_REQUEST, ask("ask_2"));
+    told!(world, Told::Asks(_) => ());
+    std::thread::sleep(Duration::from_millis(20));
+    world.session.answer(false);
+    world.line("c_3", "press tab");
+    assert_eq!(told!(world, Told::Step(step) => step.asked), 0.0);
+    // The brain does not wait for ever.
+    world.label(Label::Asking);
+    world.says(ev::CONFIRM_REQUEST, ask("ask_3"));
+    world.label(Label::Working);
+    told!(world, Told::NeverMind => ());
+    world.so_far().await;
+    world.session.answer(true);
+    world.session.remember("the next thing".into());
+    let next = world.until(|message| {
+        event(message).filter(|event| !matches!(event, ClientEvent::ClientState(_) | ClientEvent::CommandResults(_)))
+    });
+    assert!(matches!(next.await, ClientEvent::MemorySet(_)));
+}
+
+#[tokio::test(flavor = "local")]
+async fn what_the_agent_shows_is_there_when_the_app_says_so() {
+    let mut world = World::new(|_| {});
+    world.seen().await;
+    world.line("c_1", "circle 10 20 30");
+    let showing = told!(world, Told::Shows(showing) => showing);
+    assert_eq!(
+        (showing.line.verb.as_str(), showing.on.picture.unwrap().width),
+        ("circle", 200)
+    );
+    assert!(showing.done.send(Err(Refusal::new("draw_limit"))).is_ok());
+    assert_eq!(world.result().await.error.as_deref(), Some("draw_limit"));
+    world.line("c_2", "circle 10 20 30");
+    drop(told!(world, Told::Shows(showing) => showing));
+    assert_eq!(world.result().await.error.as_deref(), Some("interrupted"));
+}
+
+#[tokio::test(flavor = "local")]
+async fn while_something_is_hidden_the_brain_knows_why() {
+    let mut world = World::new(|_| {});
+    world.describe_editor();
+    world.seen().await;
+    let since = Instant::now();
+    let why = Hold::NoBounds;
+    world.so_far().await;
+    assert!(world.eyes.send(Seen::Held { why, since }).is_ok());
+    let mut states = world.so_far().await.into_iter().filter_map(event);
+    let Some(ClientEvent::ClientState(state)) = states.next_back() else {
+        panic!("it hears so at once")
+    };
+    assert_eq!(state.frames_held.as_deref(), Some(why.reason()));
+    world.says(ev::AX_QUERY, json!({"query_id": "ax_1"}));
+    assert_eq!(world.found().await.elements, [], "it would see some of it there");
+    assert!(state.frames_held_since.unwrap() < 60.0);
+    assert_eq!(
+        told!(world, Told::Sees(sees) if sees != Sees::Screen => sees),
+        Sees::Hidden(why)
+    );
+    world.shows(b"the next one");
+    // A picture that comes before it knows would count for nothing.
+    let first = world.until(|message| match message {
+        Message::Media(_) => Some("a picture"),
+        message => match event(message) {
+            Some(ClientEvent::ClientState(state)) if state.frames_held.is_none() => Some("a state"),
+            _ => None,
+        },
+    });
+    assert_eq!(first.await, "a state");
+    assert_eq!(told!(world, Told::Sees(sees) => sees), Sees::Screen);
+}
+
+#[tokio::test(flavor = "local")]
+async fn in_the_only_app_the_brain_gets_its_elements_and_can_use_them() {
+    let mut world = World::new(|settings| {
+        settings.mode = Mode::Background;
+        settings.only_app = Some("Editor".into());
+    });
+    let save = world.describe_editor();
+    let process = Process {
+        pid: EDITOR,
+        started: 2,
+    };
+    let editor = world.desk.apps().pop().unwrap();
+    assert!(world.eyes.send(Seen::Bound(editor, process)).is_ok());
+    world.shows(b"a picture");
+    let table = world.until(|message| match event(message) {
+        Some(ClientEvent::AxElements(table)) => Some(table),
+        _ => None,
+    });
+    let table = table.await;
+    assert_eq!((&*table.table, table.frame_seq), ("e1", 1));
+    let elements = table.elements.unwrap();
+    let button = elements
+        .iter()
+        .find(|element| element.title.as_deref() == Some("Save"))
+        .unwrap();
+    let element = json!({"table": "e1", "n": button.n});
+    world.lines(json!([{"cmd_id": "c_1", "line": format!("press #{}", button.n.unwrap()), "element": element}]));
+    let result = world.result().await;
+    assert_eq!((result.ok, result.error), (true, None));
+    assert_eq!(save.done(), ["AXPress"]);
+    assert_eq!(told!(world, Told::Acts(at) => at), Point::new(40.0, 30.0));
+    save.forget();
+    world.lines(json!([{"cmd_id": "c_2", "line": format!("box #{}", button.n.unwrap()), "element": element}]));
+    assert_eq!(world.result().await.error.as_deref(), Some("stale_target"));
+    // Another program than the one in the pictures has its name now.
+    let editor = world.desk.apps().pop().unwrap();
+    let ended = Process { started: 1, ..process };
+    assert!(world.eyes.send(Seen::Bound(editor, ended)).is_ok());
+    world.so_far().await;
+    world.line("c_3", "press tab");
+    assert_eq!(world.result().await.error.as_deref(), Some("no_target_app"));
+}
+
+#[tokio::test(flavor = "local")]
+async fn no_elements_leave_once_something_is_hidden() {
+    let mut world = World::new(|settings| settings.only_app = Some("Editor".into()));
+    world.describe_editor();
+    let process = Process {
+        pid: EDITOR,
+        started: 2,
+    };
+    let editor = world.desk.apps().pop().unwrap();
+    assert!(world.eyes.send(Seen::Bound(editor, process)).is_ok());
+    world.shows(b"a picture");
+    let held = Seen::Held {
+        why: Hold::NoBounds,
+        since: Instant::now(),
+    };
+    assert!(world.eyes.send(held).is_ok());
+    // The second report comes long after the elements were read.
+    for _ in 0..3 {
+        let next = world.until(|message| match event(message)? {
+            ClientEvent::ClientState(_) => Some("a report"),
+            ClientEvent::AxElements(_) => Some("elements"),
+            _ => None,
+        });
+        assert_eq!(next.await, "a report");
+    }
+}
+
+#[tokio::test(flavor = "local")]
+async fn the_brain_hears_what_has_the_keys_and_what_accessibility_lists() {
+    let mut world = World::new(|_| {});
+    world.describe_editor();
+    world.seen().await;
+    world.line("c_1", "press tab");
+    let after = |state: &ClientState| state.ax_focus.as_ref().is_some_and(|focus| focus.after_cmd.is_some());
+    let state = world.state(after).await;
+    let focus = state.ax_focus.unwrap();
+    assert_eq!(
+        (&*focus.role, &*focus.title, focus.after_cmd.as_deref()),
+        ("AXTextField", "Title", Some("c_1"))
+    );
+    assert_eq!(state.frontmost_app.as_deref(), Some("Editor"));
+    world.says(ev::AX_QUERY, json!({"query_id": "ax_1"}));
+    let found = world.found().await;
+    assert_eq!(found.query_id, "ax_1");
+    assert!(
+        found
+            .elements
+            .iter()
+            .any(|element| element.title.as_deref() == Some("Save"))
+    );
+}
+
+#[tokio::test(flavor = "local")]
+async fn the_name_of_another_app_stays_out_of_the_pictures() {
+    for (sees_itself, expected) in [(false, "Blocked by Chat"), (true, "Blocked by another app")] {
+        let mut world = World::new(|settings| {
+            settings.sees_itself = sees_itself;
+            settings.only_app = Some("Editor".into());
+        });
+        world.desk.open_window(2, CHAT, SCREEN);
+        world.seen().await;
+        world.line("c_1", "click 10 10");
+        let why = world.result().await.error.unwrap();
+        assert!(!why.contains("Chat"), "{why}");
+        assert_eq!(told!(world, Told::Blocked(note) => note), expected);
+    }
+}
+
+#[tokio::test(flavor = "local")]
+async fn the_brain_hears_which_app_it_opened() {
+    let mut world = World::new(|_| {});
+    let path = "/Applications/Chat.app";
+    world.workspace.knows("chat", Place::App(path.into()));
+    world.workspace.opens_in(CHAT, "Chat");
+    world.line("c_1", "open \"Chat\"");
+    let result = world.result().await;
+    assert_eq!((result.ok, result.error.clone()), (true, None));
+    assert_eq!(result.observed.unwrap()["opened_app"], "Chat");
+}
+
+#[tokio::test(flavor = "local")]
+async fn the_app_hears_where_the_agent_looks_and_where_it_would_act() {
+    let mut world = World::new(|_| {});
+    world.seen().await;
+    world.says(
+        ev::SAFETY_STARTED,
+        json!({"cmd_id": "c_1", "target": {"x": 10, "y": 10}, "frame_seq": 1}),
+    );
+    assert_eq!(told!(world, Told::Plans(at) => at), Point::new(21.0, 21.0));
+    let finished = |data| world.says(ev::SAFETY_FINISHED, data);
+    finished(json!({"cmd_id": "c_1", "outcome": "allow", "reason": "fine"}));
+    finished(json!({"cmd_id": "c_1", "outcome": "block", "reason": "it pays"}));
+    finished(json!({"cmd_id": "c_1", "withdrawn": true}));
+    let params = json!({"x": 10, "y": 20, "w": 30, "h": 40});
+    world.says(ev::INK_DRAW, json!({"shape": "rect", "params": params, "ttl_ms": 1200}));
+    assert_eq!(told!(world, Told::GivesUp(why) => why).as_deref(), Some("it pays"));
+    assert_eq!(told!(world, Told::GivesUp(why) => why), None);
+    let (area, time) = told!(world, Told::Looked(InkShape::Rect, area, time) => (area, time));
+    assert_eq!((area, time.as_millis()), (Rect::new(21.0, 41.0, 60.0, 80.0), 1200));
+}
+
+#[tokio::test(flavor = "local")]
+async fn what_the_user_says_and_wants_gets_to_the_brain() {
+    let mut world = World::new(|_| {});
+    world.desk.point(Point::new(5.0, 6.0));
+    let session = world.session.clone();
+    session.ask("open Notes".into(), false);
+    session.ask("open Notes".into(), true);
+    session.ask_as_spoken("open Notes".into());
+    session.end_of_speech();
+    session.start_live(true);
+    session.stop_live();
+    session.insert("the answer".into());
+    session.stop(NackScope::Escape);
+    let mut heard = vec![];
+    while heard.len() < 9 {
+        heard.push(world.event().await);
+    }
+    let text = |replay, spoken| {
+        ClientEvent::InputTextAppend(InputTextAppend {
+            text: "open Notes".into(),
+            replay,
+            routine_only: None,
+            spoken,
+        })
+    };
+    assert_eq!(
+        heard[1..4],
+        [text(None, None), text(Some(true), None), text(None, Some(true))]
+    );
+    let pointer = Some(brain::Point { x: 5.0, y: 6.0 });
+    assert_eq!(heard[4], ClientEvent::InputAudioEnd(InputAudioEnd { pointer }));
+    let live = LiveStart {
+        provider: None,
+        speak: Some(true),
+    };
+    assert_eq!(heard[5..7], [ClientEvent::LiveStart(live), ClientEvent::LiveStop]);
+    assert!(matches!(&heard[7], ClientEvent::AnswerInsert(answer) if answer.text == "the answer"));
+    assert!(matches!(&heard[8], ClientEvent::InputNack(stopped) if stopped.scope == NackScope::Escape));
+}
+
+#[tokio::test(flavor = "local")]
+async fn the_app_hears_the_voice_and_when_the_brain_is_gone() {
+    let mut world = World::new(|_| {});
+    let sound = media::encode(MediaKind::VoiceOut, 0.0, 1, &[1, 0, 254, 255]);
+    world.brain.told.send(Message::Media(sound)).unwrap();
+    world.brain.told.send(Message::Text("nonsense".into())).unwrap();
+    world.says(ev::SAY, json!(Say { text: "hello".into() }));
+    assert_eq!(told!(world, Told::Voice(samples) => samples), [1, -2]);
+    assert_eq!(told!(world, Told::Says(text) => text), "hello");
+    world.brain.told = unbounded_channel().0;
+    told!(world, Told::Ended => ());
+    soon(&mut world.work).await;
+}
+
+#[tokio::test(flavor = "local")]
+async fn a_session_that_closes_leaves_nothing_held() {
+    let mut world = World::new(|_| {});
+    world.seen().await;
+    world.line("c_1", "hold shift");
+    assert!(world.result().await.ok);
+    soon(world.session.close()).await;
+    assert!(world.hands.work().held().is_empty());
+}

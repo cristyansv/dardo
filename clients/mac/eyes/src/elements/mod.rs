@@ -1,0 +1,494 @@
+//! What accessibility lists of an app in a picture: a numbered table for the
+//! agent to act on, a search, and what has the keys. The app is asked and may
+//! hang: call these from a thread that can wait.
+
+mod context;
+mod open;
+mod walk;
+
+use std::time::Duration;
+
+use freefall_protocol::brain::{AxElement, AxFocus};
+use freefall_system::{Attribute, Facts, Handle, Mapping, Rect};
+
+use self::context::{NAME, cut, dialog_text, is_dialog, name, own_name};
+use self::walk::{reported_role, walk};
+use crate::budget::{Budget, after};
+use crate::secrets::fields_of;
+
+const ROWS: usize = 150;
+/// A search has no numbers, so it can be longer.
+const FOUND: usize = 300;
+/// Elements looked at, and for how long: a table that comes later is one of
+/// another picture.
+const ELEMENTS: usize = 4000;
+const TIME: Duration = Duration::from_secs(2);
+/// How far up from the element with the keys its name and its dialog are.
+const PARENTS: usize = 12;
+
+pub struct Table {
+    /// What opened over the app first, and what can be used before what can
+    /// only be read.
+    pub rows: Vec<Row>,
+    /// There is more than fits.
+    pub cut: bool,
+}
+
+pub struct Row {
+    pub info: AxElement,
+    pub element: Handle,
+    /// To see, before acting on it, that it is still the same.
+    pub facts: Facts,
+}
+
+/// At most 150 elements, numbered from 1.
+pub fn table(app: &Handle, picture: Mapping) -> Table {
+    let is_late = after(TIME);
+    // Three times as many, so that the best of them can go first.
+    let (rows, cut) = walk(app, picture, 3 * ROWS, Budget::new(ELEMENTS, &is_late));
+    let cut = cut || rows.len() > ROWS;
+    Table {
+        rows: numbered(rows, ROWS),
+        cut,
+    }
+}
+
+/// At most 300 elements, not numbered.
+pub fn search(app: &Handle, picture: Mapping) -> Vec<AxElement> {
+    let is_late = after(TIME);
+    let (rows, _) = walk(app, picture, FOUND, Budget::new(ELEMENTS, &is_late));
+    rows.into_iter().map(|row| row.info).collect()
+}
+
+/// What Return or Space would press, and the dialog around it. Never what is
+/// written in it.
+pub fn focus(app: &Handle) -> Option<AxFocus> {
+    let (facts, parent) = app.focused()?.facts_and("AXParent")?;
+    let mut title = name(&facts).to_string();
+    let mut context = String::new();
+    let mut next = parent.and_then(Attribute::element);
+    for _ in 0..PARENTS {
+        let Some(around) = next.filter(|_| title.is_empty() || context.is_empty()) else {
+            break;
+        };
+        let Some((facts, parent)) = around.facts_and("AXParent") else {
+            break;
+        };
+        match facts.role.as_str() {
+            "AXApplication" => break,
+            "AXWindow" => {}
+            _ if title.is_empty() => title = cut(own_name(&facts), NAME).to_string(),
+            _ => {}
+        }
+        if context.is_empty() && is_dialog(&facts) {
+            context = dialog_text(&around, &facts);
+        }
+        next = parent.and_then(Attribute::element);
+    }
+    Some(AxFocus {
+        role: reported_role(&facts).to_string(),
+        title,
+        context: (!context.is_empty()).then_some(context),
+        after_cmd: None,
+    })
+}
+
+/// Where the password fields of an app are: nothing is drawn over them.
+pub fn secure_fields(app: &Handle) -> Vec<Rect> {
+    fields_of(app, &after(TIME))
+}
+
+fn numbered(mut rows: Vec<Row>, most: usize) -> Vec<Row> {
+    let use_of = |row: &Row| {
+        let facts = &row.facts;
+        let is_usable = facts.takes_text() || facts.is_control() || matches!(facts.role.as_str(), "AXCell" | "AXRow");
+        match (is_usable, facts.enabled) {
+            (true, true) => 0,
+            (true, false) => 1,
+            (false, _) => 2,
+        }
+    };
+    // Things on one line are rarely at the very same height.
+    rows.sort_by_key(|row| (row.info.layer.is_none(), use_of(row), row.info.y / 8, row.info.x));
+    rows.truncate(most);
+    for (n, row) in (1..).zip(&mut rows) {
+        row.info.n = Some(n);
+        row.info.enabled = (!row.facts.enabled).then_some(false);
+    }
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use std::slice;
+    use std::sync::Arc;
+
+    use freefall_system::Display;
+    use freefall_system::testing::FakeElement;
+
+    use super::*;
+
+    /// 1440 x 900 points in 720 x 450 pixels, starting at (100, 50).
+    const DISPLAY: Display = Display {
+        id: 1,
+        area: Rect::new(100.0, 50.0, 1440.0, 900.0),
+        scale: 1.0,
+    };
+
+    fn picture() -> Mapping {
+        DISPLAY.picture_of(DISPLAY.area, 720)
+    }
+
+    /// 60 x 20 points, at a place in the picture's pixels.
+    fn at(element: Arc<FakeElement>, x: f64, y: f64) -> Arc<FakeElement> {
+        element.placed(Rect::new(100.0 + 2.0 * x, 50.0 + 2.0 * y, 60.0, 20.0))
+    }
+
+    fn button(title: &str, x: f64, y: f64) -> Arc<FakeElement> {
+        at(FakeElement::new("AXButton").titled(title), x, y)
+    }
+
+    fn text(says: &str, y: f64) -> Arc<FakeElement> {
+        at(FakeElement::new("AXStaticText").holding(says), 10.0, y)
+    }
+
+    fn with(element: Arc<FakeElement>, name: &str, value: &str) -> Arc<FakeElement> {
+        element.with(name, Attribute::Text(value.into()))
+    }
+
+    /// Something that opened over the app.
+    fn opened(role: &str, children: &[Arc<FakeElement>]) -> Arc<FakeElement> {
+        at(FakeElement::new(role), 0.0, 0.0).around(children)
+    }
+
+    fn window(children: &[Arc<FakeElement>]) -> Arc<FakeElement> {
+        at(FakeElement::new("AXWindow").titled("Inbox"), 0.0, 0.0).around(children)
+    }
+
+    fn app(windows: &[Arc<FakeElement>]) -> Arc<FakeElement> {
+        let listed = windows.iter().map(|window| window.clone() as Handle).collect();
+        let app = FakeElement::new("AXApplication").around(windows);
+        app.with("AXWindows", Attribute::Elements(listed))
+    }
+
+    fn names(table: &Table) -> Vec<String> {
+        let name = |row: &Row| row.info.title.clone().or(row.info.value.clone()).unwrap_or_default();
+        table.rows.iter().map(name).collect()
+    }
+
+    fn read(app: &Arc<FakeElement>) -> Table {
+        table(&(app.clone() as Handle), picture())
+    }
+
+    #[test]
+    fn what_can_be_used_comes_first_in_reading_order() {
+        let off = button("disabled", 0.0, 0.0).with("AXEnabled", Attribute::Flag(false));
+        let field = at(FakeElement::new("AXTextField").titled("field"), 0.0, 40.0);
+        let (right, left) = (button("right", 50.0, 97.0), button("left", 10.0, 100.0));
+        let cell = |role, y| at(FakeElement::new(role).titled(role), 0.0, y);
+        let cells = [cell("AXRow", 200.0), cell("AXCell", 210.0), cell("AXImage", 0.0)];
+        let list = FakeElement::new("AXTable").around(&cells);
+        let table = read(&app(&[window(&[text("text", 0.0), right, left, off, field, list])]));
+        let expected = [
+            "field", "left", "right", "AXRow", "AXCell", "disabled", "AXImage", "text",
+        ];
+        assert_eq!(names(&table), expected);
+        let numbers: Vec<_> = table.rows.iter().map(|row| row.info.n.unwrap()).collect();
+        assert_eq!(numbers, [1, 2, 3, 4, 5, 6, 7, 8]);
+        let disabled: Vec<_> = table.rows.iter().map(|row| row.info.enabled == Some(false)).collect();
+        assert_eq!(disabled, [false, false, false, false, false, true, false, false]);
+        assert!(!table.cut);
+    }
+
+    #[test]
+    fn a_row_says_where_it_is_in_the_picture_and_what_it_is() {
+        let field = at(FakeElement::new("AXTextField"), 40.0, 30.0).holding("milk");
+        let field = with(field, "AXPlaceholderValue", "What to buy");
+        let field = with(with(field, "AXIdentifier", "new"), "AXHelp", "Press Return to add it");
+        let field = with(field, "AXDescription", "New item");
+        let table = read(&app(&[window(slice::from_ref(&field))]));
+        let [row] = &table.rows[..] else { panic!("one row") };
+        let some = |text: &str| Some(text.to_string());
+        let expected = AxElement {
+            n: Some(1),
+            role: "AXTextField".into(),
+            label: some("New item"),
+            placeholder: some("What to buy"),
+            id: some("new"),
+            value: some("milk"),
+            help: some("Press Return to add it"),
+            x: 40,
+            y: 30,
+            w: 30,
+            h: 10,
+            ..AxElement::default()
+        };
+        assert_eq!(row.info, expected);
+        assert!(row.element.is(&*field));
+        assert_eq!(row.element.facts().unwrap(), row.facts);
+    }
+
+    #[test]
+    fn long_texts_are_cut() {
+        let long = "é".repeat(500);
+        let field = with(button("Send", 0.0, 0.0).holding(&long), "AXHelp", &long);
+        let info = read(&app(&[window(&[field])])).rows.remove(0).info;
+        assert_eq!(info.value.unwrap().chars().count(), 120);
+        assert_eq!(info.help.unwrap().chars().count(), 120);
+    }
+
+    #[test]
+    fn only_what_starts_in_the_picture_is_listed_and_cut_off_where_it_ends() {
+        let placed = |title: &str, area| FakeElement::new("AXButton").titled(title).placed(area);
+        let table = read(&app(&[window(&[
+            placed("wide", Rect::new(1500.0, 900.0, 500.0, 500.0)),
+            placed("left of it", Rect::new(90.0, 100.0, 60.0, 20.0)),
+            placed("below", Rect::new(200.0, 951.0, 60.0, 20.0)),
+            placed("thin", Rect::new(200.0, 100.0, 60.0, 1.0)),
+            placed("tiny", Rect::new(200.0, 100.0, 1.2, 1.2)),
+            placed("nowhere", Rect::new(f64::NAN, 100.0, 60.0, 20.0)),
+            FakeElement::new("AXButton").titled("without a place"),
+        ])]));
+        let places: Vec<_> = table.rows.iter().map(|row| &row.info).collect();
+        assert_eq!(names(&table), ["tiny", "wide"]);
+        let [tiny, wide] = places[..] else { panic!("two rows") };
+        assert_eq!([wide.x, wide.y, wide.w, wide.h], [700, 425, 19, 24]);
+        assert_eq!([tiny.x, tiny.y, tiny.w, tiny.h], [50, 25, 1, 1]);
+    }
+
+    #[test]
+    fn a_password_field_is_not_listed_nor_what_is_in_it() {
+        let letters = text("hunter2", 10.0);
+        let password = at(FakeElement::new("AXTextField").holding("hunter2"), 0.0, 0.0);
+        let password = with(password, "AXSubrole", "AXSecureTextField").around(slice::from_ref(&letters));
+        let table = read(&app(&[window(&[password.clone(), button("Sign in", 0.0, 40.0)])]));
+        assert_eq!(names(&table), ["Sign in"]);
+        assert_eq!(
+            (password.reads(), letters.reads()),
+            (2, 0),
+            "what it is, and never its value"
+        );
+    }
+
+    #[test]
+    fn a_search_field_is_told_by_its_subrole_and_never_by_its_label() {
+        for (role, subrole, told) in [
+            ("AXTextField", "AXSearchField", "AXSearchField"),
+            ("AXTextField", "", "AXTextField"),
+            ("AXTextArea", "AXSearchField", "AXTextArea"),
+            ("AXButton", "AXSearchField", "AXButton"),
+        ] {
+            let field = with(at(FakeElement::new(role), 0.0, 0.0), "AXSubrole", subrole);
+            let app = app(&[window(&[with(field, "AXDescription", "Search")])]);
+            assert_eq!(read(&app).rows[0].info.role, told);
+        }
+    }
+
+    #[test]
+    fn a_control_without_a_name_goes_by_what_is_around_it() {
+        let nameless = |x| at(FakeElement::new("AXButton"), x, 0.0);
+        let group =
+            |title: &str, children: &[Arc<FakeElement>]| FakeElement::new("AXGroup").titled(title).around(children);
+        let inner = group("Message actions", &[group("", &[nameless(20.0)])]);
+        let helped = with(nameless(30.0), "AXHelp", "Delete");
+        let bar = group("Toolbar", &[nameless(10.0), inner, helped, button("Send", 40.0, 0.0)]);
+        let photos = group("Photos", &[at(FakeElement::new("AXImage"), 50.0, 0.0)]);
+        let table = read(&app(&[window(&[nameless(0.0), bar, photos])]));
+        let told: Vec<_> = table
+            .rows
+            .iter()
+            .map(|row| (row.info.x, row.info.ancestor.as_deref(), row.info.help.as_deref()))
+            .collect();
+        let expected = [
+            (10, Some("Toolbar"), None),
+            (20, Some("Message actions"), None),
+            (30, None, Some("Delete")),
+            (40, None, None),
+        ];
+        assert_eq!(told, expected, "never by the title of the window");
+    }
+
+    #[test]
+    fn what_is_in_a_text_field_is_part_of_it() {
+        let field = at(FakeElement::new("AXTextArea").titled("note"), 0.0, 0.0);
+        let table = read(&app(&[window(&[field.around(&[text("milk", 0.0)])])]));
+        assert_eq!(names(&table), ["note"]);
+    }
+
+    #[test]
+    fn an_open_popover_is_listed_before_the_window_behind_it() {
+        let passcode = with(
+            at(FakeElement::new("AXTextField"), 0.0, 170.0),
+            "AXSubrole",
+            "AXSecureTextField",
+        );
+        let popover = opened(
+            "AXPopover",
+            &[
+                text("More actions", 140.0),
+                button("Archive", 10.0, 150.0),
+                button("Keep", 10.0, 165.0),
+                passcode,
+            ],
+        );
+        let toolbar = FakeElement::new("AXGroup").around(&[button("Archive", 10.0, 50.0), button("Send", 20.0, 50.0)]);
+        let table = read(&app(&[window(&[toolbar, popover])]));
+        assert_eq!(names(&table), ["Archive", "Keep", "More actions", "Archive", "Send"]);
+        let layers: Vec<_> = table.rows.iter().map(|row| row.info.layer.as_deref()).collect();
+        assert_eq!(layers, [Some("popover"), Some("popover"), Some("popover"), None, None]);
+    }
+
+    #[test]
+    fn what_opened_is_found_wherever_it_hangs() {
+        let item = |title: &str| at(FakeElement::new("AXMenuItem").titled(title), 0.0, 90.0);
+        let menu = |title: &str| opened("AXMenu", &[item(title)]);
+        let on_the_app = menu("Paste");
+        let selected = |on, title: &str| {
+            let bar_item = FakeElement::new("AXMenuBarItem").with("AXSelected", Attribute::Flag(on));
+            bar_item.around(&[menu(title)])
+        };
+        let bar = FakeElement::new("AXMenuBar").around(&[selected(false, "Not open"), selected(true, "Save as")]);
+        let sheet = opened("AXSheet", &[button("Erase", 0.0, 90.0)]);
+        // Deep in a page, as those of web apps are.
+        let entry = item("Rename");
+        let deep = opened("AXMenu", &[FakeElement::new("AXGroup").around(slice::from_ref(&entry))]);
+        let deep = FakeElement::new("AXGroup").around(&[FakeElement::new("AXGroup").around(&[deep])]);
+        let nowhere = Rect::new(100.0, 50.0, 0.0, 0.0);
+        let closed = FakeElement::new("AXMenu").placed(nowhere).around(&[item("Closed")]);
+        let window = window(&[button("Send", 0.0, 0.0), sheet, deep]);
+        let app = app(slice::from_ref(&window)).around(&[window, on_the_app, closed]);
+        let app = app
+            .with("AXMenuBar", Attribute::Element(bar))
+            .with("AXFocusedUIElement", Attribute::Element(entry));
+        let table = read(&app);
+        let mut open = names(&table);
+        assert_eq!(open.pop().as_deref(), Some("Send"));
+        open.sort();
+        assert_eq!(open, ["Erase", "Paste", "Rename", "Save as"], "each once");
+    }
+
+    #[test]
+    fn everything_in_a_dialog_says_what_the_dialog_asks() {
+        let dialog = |children: &[Arc<FakeElement>]| {
+            with(window(children), "AXSubrole", "AXDialog").titled("Delete “Report 12”?")
+        };
+        let popover = opened("AXPopover", &[button("Sure", 0.0, 60.0)]);
+        let window = window(&[button("Send", 0.0, 0.0)]);
+        let warning = text("This cannot\nbe undone.", 10.0);
+        let buttons = FakeElement::new("AXGroup").titled("Buttons");
+        let buttons = buttons.around(&[button("OK", 0.0, 50.0)]);
+        let table = read(&app(&[dialog(&[warning, buttons, popover]), window]));
+        assert_eq!(names(&table).len(), 4, "each once");
+        let question = |title: &str| {
+            let row = table.rows.iter().find(|row| row.info.title.as_deref() == Some(title));
+            row.unwrap().info.dialog.clone()
+        };
+        let asked = "Delete “Report 12”? This cannot be undone.".to_string();
+        assert_eq!(question("OK"), Some(asked.clone()));
+        assert_eq!(question("Sure"), Some(asked), "also what opened over it");
+        assert_eq!(question("Send"), None);
+    }
+
+    #[test]
+    fn a_full_table_keeps_what_opened_and_says_that_there_is_more() {
+        let rows: Vec<_> = (0..200)
+            .map(|n| button(&format!("row {n}"), 0.0, f64::from(n)))
+            .collect();
+        let disabled = button("Paste", 0.0, 400.0).with("AXEnabled", Attribute::Flag(false));
+        let menu = opened("AXMenu", &[button("Rename", 0.0, 430.0), disabled]);
+        let mut children = vec![FakeElement::new("AXGroup").around(&rows)];
+        children.push(menu);
+        let app = app(&[window(&children)]);
+        let table = read(&app);
+        assert_eq!((table.rows.len(), table.cut), (ROWS, true));
+        assert_eq!(names(&table)[..3], ["Rename", "Paste", "row 0"]);
+
+        let app: Handle = app;
+        let found = search(&app, picture());
+        assert_eq!(found.len(), 202);
+        assert!(found.iter().all(|info| info.n.is_none() && info.enabled.is_none()));
+        assert_eq!(found[0].title.as_deref(), Some("Rename"));
+    }
+
+    #[test]
+    fn what_has_the_keys_is_found_first_however_deep_it_is() {
+        let rows: Vec<_> = (0..400).map(|n| button(&format!("row {n}"), 0.0, 0.0)).collect();
+        let field = button("Rename", 0.0, 0.0);
+        let group = |inner| FakeElement::new("AXGroup").around(&[inner]);
+        let menu = group(opened("AXMenu", &[group(group(field.clone()))]));
+        let window = window(&[FakeElement::new("AXGroup").around(&rows), group(menu)]);
+        let app: Handle = app(&[window]).with("AXFocusedUIElement", Attribute::Element(field));
+        assert_eq!(search(&app, picture())[0].title.as_deref(), Some("Rename"));
+    }
+
+    #[test]
+    fn a_walk_ends_when_its_budget_does() {
+        let app: Handle = app(&[window(&[button("one", 0.0, 0.0), button("two", 0.0, 0.0)])]);
+        let of = |elements| {
+            let (rows, cut) = walk(&app, picture(), 9, Budget::new(elements, &|| false));
+            (rows.len(), cut)
+        };
+        assert_eq!([of(2), of(3)], [(1, true), (2, false)]);
+    }
+
+    #[test]
+    fn a_huge_app_is_looked_at_from_the_front_and_not_to_its_end() {
+        let window = |name: &str| {
+            let rows: Vec<_> = (0..400).map(|n| button(&format!("{name} {n}"), 0.0, 0.0)).collect();
+            window(&[FakeElement::new("AXGroup").around(&rows)])
+        };
+        let app: Handle = app(&[window("front"), window("behind")]);
+        let found = search(&app, picture());
+        assert_eq!(found.len(), FOUND);
+        assert!(
+            found
+                .iter()
+                .all(|info| info.title.as_deref().unwrap().starts_with("front"))
+        );
+        assert!(table(&app, picture()).cut);
+    }
+
+    #[test]
+    fn the_focus_goes_by_a_name_and_the_dialog_around_it() {
+        let told = |focused: &Arc<FakeElement>| {
+            let app = FakeElement::new("AXApplication").titled("Mail");
+            let app: Handle = app.with("AXFocusedUIElement", Attribute::Element(focused.clone()));
+            let AxFocus {
+                role, title, context, ..
+            } = focus(&app).unwrap();
+            (role, title, context)
+        };
+        let nameless = FakeElement::new("AXButton").holding("never told");
+        let group = FakeElement::new("AXGroup").titled("Message actions");
+        let window = window(&[group.around(slice::from_ref(&nameless))]);
+        let _app = FakeElement::new("AXApplication").titled("Mail").around(&[window]);
+        assert_eq!(told(&nameless), ("AXButton".into(), "Message actions".into(), None));
+
+        let ok = FakeElement::new("AXButton").titled("OK");
+        let sheet = FakeElement::new("AXSheet").around(&[text("Erase it?", 0.0), ok.clone()]);
+        let _window = with(super::tests::window(&[sheet]), "AXSubrole", "AXDialog");
+        assert_eq!(told(&ok), ("AXButton".into(), "OK".into(), Some("Erase it?".into())));
+
+        let alone = FakeElement::new("AXTextArea");
+        let window = super::tests::window(slice::from_ref(&alone));
+        let _app = FakeElement::new("AXApplication").titled("Mail").around(&[window]);
+        let nameless = ("AXTextArea".into(), String::new(), None);
+        assert_eq!(told(&alone), nameless, "not by its window nor its app");
+
+        let password = with(
+            FakeElement::new("AXTextField").holding("hunter2"),
+            "AXSubrole",
+            "AXSecureTextField",
+        );
+        assert_eq!(told(&password).0, "AXSecureTextField");
+        let nothing: Handle = FakeElement::new("AXApplication");
+        assert_eq!(focus(&nothing), None);
+    }
+
+    #[test]
+    fn password_fields_are_known_to_whoever_draws() {
+        let password = with(FakeElement::new("AXTextField"), "AXSubrole", "AXSecureTextField");
+        let app: Handle = app(&[window(&[button("Sign in", 0.0, 0.0), at(password, 10.0, 10.0)])]);
+        assert_eq!(secure_fields(&app), [Rect::new(120.0, 70.0, 60.0, 20.0)]);
+    }
+}

@@ -6,10 +6,12 @@ use freefall_lines::{Command, draw};
 /// The user knows the beginning of a longer one.
 const MAX_NAME: usize = 40;
 
-pub fn did(line: &Command) -> String {
+/// `None`: the brain does it by itself, and the user hears of it otherwise.
+pub fn did(line: &Command) -> Option<String> {
     let text = |name: &str| line.args.get(name).and_then(|text| text.as_str()).unwrap_or("");
     let element = line.element().map(element_name).unwrap_or_default();
-    match line.verb.as_str() {
+    Some(match line.verb.as_str() {
+        "say" | "done" | "note" | "task" => return None,
         "click" => "Clicked".into(),
         "double" => "Double-clicked".into(),
         "drag" => "Dragged".into(),
@@ -33,14 +35,14 @@ pub fn did(line: &Command) -> String {
                 "circle" | "ellipse" => "Circled",
                 "arrow" => "Drew an arrow",
                 "label" | "text" | "card" => "Wrote",
-                "answer" => return "Answered".into(),
-                "erase" => return "Erased a drawing".into(),
+                "answer" => return Some("Answered".into()),
+                "erase" => return Some("Erased a drawing".into()),
                 _ => "Drew",
             };
             named(did, first([text("label"), text("text"), &element]))
         }
         _ => line.as_written().into(),
-    }
+    })
 }
 
 fn first(names: [&str; 3]) -> &str {
@@ -69,7 +71,7 @@ mod tests {
 
     use super::*;
 
-    fn words(line: &str) -> String {
+    fn words(line: &str) -> Option<String> {
         let elements = Elements {
             table: "t1".into(),
             items: [
@@ -108,24 +110,26 @@ mod tests {
             ("erase @one", "Erased a drawing"),
             ("clear", "Cleared the drawings"),
         ] {
-            assert_eq!(words(line), expected, "{line}");
+            assert_eq!(words(line).as_deref(), Some(expected), "{line}");
         }
     }
 
     #[test]
     fn a_long_text_is_cut() {
-        let told = words(&format!("type \"{}\"", "word ".repeat(30)));
+        let told = words(&format!("type \"{}\"", "word ".repeat(30))).unwrap();
         assert_eq!(told, format!("Typed \"{}…\"", "word ".repeat(8).trim_end()));
     }
 
     #[test]
     fn whatever_a_model_can_write_has_words() {
         use freefall_lines::commands::{ELEMENT_VERBS, VERBS};
-        let kept_in_the_brain = ["say", "done", "task", "note", "point", "focus", "ink"];
+        // These become other verbs when they are read.
+        let short_for_another = ["point", "focus", "ink"];
         let verbs = VERBS.iter().chain(ELEMENT_VERBS).chain(draw::SHAPES);
-        for verb in verbs.filter(|verb| !kept_in_the_brain.contains(verb)) {
+        for verb in verbs.filter(|verb| !short_for_another.contains(verb)) {
             let told = did(&Command::new(verb, Default::default(), "the line", 0));
-            assert_ne!(told, "the line", "{verb}");
+            assert_ne!(told.as_deref(), Some("the line"), "{verb}");
         }
+        assert_eq!(words("say \"Hello\""), None);
     }
 }

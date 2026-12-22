@@ -1,6 +1,6 @@
 [package]
 name = "freefall-data"
-description = "What Freefall's brain keeps in files of the user: the notes about apps, the logs of its sessions, and a report on the data folder"
+description = "What Freefall keeps in files of the user: the notes about apps, the logs of its sessions, a report on the data folder, and the Mac app's check of itself"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
