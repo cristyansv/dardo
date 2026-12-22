@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use dardo_data::Notes;
+use dardo_kernel::private::reason;
 use futures_util::stream::once;
 
 use super::{App, Errand, choices, memory_file, settings_file, tasks_file, then};
@@ -75,7 +76,10 @@ impl App {
         self.save_tasks();
         self.memory = Memory::default();
         self.save_memory();
-        if let Some(Err(why)) = self.notes().map(|notes| notes.clear()) {
+        let notes = self.notes().map_or(Ok(()), |notes| notes.clear());
+        let diary = self.ports.diary.delete();
+        let diary = diary.map_err(|why| format!("cannot delete the diary: {}", reason(&why)));
+        if let Err(why) = notes.map_err(|why| why.to_string()).and(diary) {
             let why = format!("Dardo {why}.");
             self.notify(&Notice::new("Could not delete all", why));
         }

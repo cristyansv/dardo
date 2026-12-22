@@ -1,6 +1,7 @@
 //! The whole app, with a Mac, a brain and a user that the tests play.
 
 mod bringing;
+mod diary;
 mod hearing;
 mod updating;
 mod welcome;
@@ -29,7 +30,7 @@ use tokio::time::{pause, sleep, timeout};
 
 use super::*;
 use crate::ports::{Provider, SpeechModel};
-use crate::testing::{FakeBrain, FakeBrains, FakeMac, FakeSound, LEFT, RIGHT, home, settle};
+use crate::testing::{FakeBrain, FakeBrains, FakeDiary, FakeMac, FakeSound, LEFT, RIGHT, home, settle};
 use crate::view::{Status, Talk, Way};
 
 const CLAUDE: &str = "claude-code:claude-opus-5-6";
@@ -44,6 +45,7 @@ struct World {
     brains: Rc<FakeBrains>,
     sound: Rc<FakeSound>,
     updates: Rc<FakeUpdates>,
+    diary: Rc<FakeDiary>,
     /// Before the app starts: what the user chose the last time.
     settings: Settings,
     env: Env,
@@ -73,6 +75,7 @@ impl World {
             brains: Rc::new(brains),
             sound: Rc::default(),
             updates: Rc::default(),
+            diary: Rc::default(),
             settings: Settings {
                 welcomed: true,
                 model: Some(CLAUDE.into()),
@@ -140,6 +143,7 @@ impl World {
             mac: self.mac.clone(),
             sound: self.sound.clone(),
             updates: self.updates.clone(),
+            diary: self.diary.clone(),
             places,
             env: self.env.clone(),
         };

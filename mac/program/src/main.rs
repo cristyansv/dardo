@@ -4,6 +4,7 @@
 mod app;
 mod brains;
 mod crash;
+mod diary;
 mod engine;
 mod mac;
 mod providers;

@@ -4,6 +4,7 @@
 mod allowing;
 mod asking;
 mod bringing;
+mod diary;
 mod hearing;
 mod live;
 mod patience;
@@ -45,6 +46,7 @@ use crate::view::{Fix, Problem, Rehearsal, View};
 use crate::wait::{first_of, there};
 use crate::wish::Wish;
 use allowing::Asked;
+use diary::Noted;
 use live::Live;
 use patience::Patience;
 use welcome::Home;
@@ -115,6 +117,7 @@ struct App {
     home: Home,
     /// What `dardo doctor` knows of the app.
     check: Option<AppCheck>,
+    noted: Noted,
     /// When somebody last did something, or it did something for them.
     stirred: Instant,
     /// A newer version waits until nobody would notice.
@@ -220,6 +223,7 @@ impl App {
             escaped: [false; 2],
             home: Home::default(),
             check: None,
+            noted: Noted::default(),
             stirred: Instant::now(),
             is_due: false,
             is_replaced: false,
@@ -231,13 +235,16 @@ impl App {
     }
 
     async fn run(mut self) {
+        self.begin_diary();
         while !self.is_replaced {
             self.settle().await;
             self.publish();
+            self.note_changes();
             let event = self.next().await;
             if event.is_life() {
                 self.stirred = Instant::now();
             }
+            self.note(&event);
             match event {
                 Event::Wish(Some(wish)) => self.wish(wish),
                 Event::Wish(None) => break,
@@ -249,6 +256,7 @@ impl App {
             }
         }
         self.leave().await;
+        self.end_diary();
     }
 
     async fn next(&mut self) -> Event {

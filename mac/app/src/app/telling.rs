@@ -162,6 +162,8 @@ impl App {
 
     /// To what waits for them.
     pub(super) fn answers(&self, yes: bool) {
+        let line = if yes { "It may go on" } else { "It may not go on" };
+        self.ports.diary.write(line);
         if let Some(open) = &self.open {
             open.session.answer(yes);
         }

@@ -1,6 +1,7 @@
 //! The app and a brain of this program, with a Mac, a model and a user that
 //! the tests play.
 
+use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -26,6 +27,7 @@ use tokio::sync::watch;
 use tokio::time::{sleep, timeout};
 
 use crate::brains::Brains;
+use crate::diary::Diary;
 
 const EDITOR: i32 = 10;
 const CHAT: i32 = 11;
@@ -40,7 +42,7 @@ struct World {
     scene: watch::Receiver<Scene>,
     _model: StubServer,
     _running: (Job<()>, Job<()>),
-    _home: TempDir,
+    home: TempDir,
 }
 
 impl World {
@@ -60,6 +62,7 @@ impl World {
             mac: mac.clone(),
             sound: Rc::new(FakeSound::default()),
             updates: Rc::new(FakeUpdates::default()),
+            diary: Rc::new(Diary::new(diary(&home))),
             places: Places {
                 app: PathBuf::from("/Applications/Dardo.app"),
                 folder: home.path().join("app"),
@@ -84,7 +87,7 @@ impl World {
             scene,
             _model: server,
             _running: (app, screen),
-            _home: home,
+            home,
         };
         world.until(|view| view.asks).await;
         world.wishes.send(Wish::Agree(true)).unwrap();
@@ -136,6 +139,10 @@ impl World {
         });
         presses.collect()
     }
+}
+
+fn diary(home: &TempDir) -> PathBuf {
+    home.path().join("app/diary.txt")
 }
 
 /// It works in the editor only, and nobody talks to it.
@@ -265,6 +272,37 @@ async fn nothing_that_matters_happens_without_their_yes() {
         world.touches.send(if yes { Touch::Yes } else { Touch::No }).unwrap();
         world.ends().await;
         assert_eq!(world.clicks().len(), usize::from(yes));
+    }
+}
+
+/// Theirs, or of the model, or of the screen.
+#[tokio::test(flavor = "local")]
+async fn no_word_of_it_all_is_in_the_diary() {
+    let settings = Settings {
+        ask_first: true,
+        ..in_editor(Mode::Drive, MODEL)
+    };
+    let replies = ["click 40 20\ntype \"aubergine\"\ndone \"Your bassoon arrives tomorrow.\"\n"];
+    let world = World::new(settings, "Delete cinnamon", replies).await;
+    world.ask("Buy dulcimer strings online");
+    world.is_asked().await;
+    world.touches.send(Touch::Yes).unwrap();
+    world.ends().await;
+    let diary = fs::read_to_string(diary(&world.home)).unwrap().to_lowercase();
+    let happened = [
+        "version 1.2.3 starts",
+        "thinks",
+        "asks before it goes on",
+        "it may go on",
+        "works",
+        "error: unverified",
+    ];
+    for told in happened {
+        assert!(diary.contains(told), "{told}: {diary}");
+    }
+    let said = "aubergine your bassoon arrives tomorrow delete cinnamon buy dulcimer strings online editor";
+    for word in said.split(' ') {
+        assert!(!diary.contains(word), "{word}: {diary}");
     }
 }
 

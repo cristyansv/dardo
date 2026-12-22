@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, RefCell, RefMut};
 use std::collections::HashMap;
+use std::io;
 use std::pin::pin;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -28,7 +29,7 @@ use tokio::task::yield_now;
 use tokio::time::{sleep, timeout};
 
 use crate::claude::Missing;
-use crate::ports::{Brain, Brains, Guard, Mac, Provider, Running, Sound, SpeechModel};
+use crate::ports::{Brain, Brains, Diary, Guard, Mac, Provider, Running, Sound, SpeechModel};
 
 /// The display where the pointer is, and the one next to it.
 pub const LEFT: u32 = 1;
@@ -472,5 +473,34 @@ impl Sound for FakeSound {
             }
             words.ok_or_else(|| "no words".into())
         })
+    }
+}
+
+#[derive(Default)]
+pub struct FakeDiary {
+    /// What stands in it, without the times.
+    lines: RefCell<Vec<String>>,
+    /// macOS does not let it go.
+    pub is_stuck: Cell<bool>,
+}
+
+impl FakeDiary {
+    /// Since the last time.
+    pub fn read(&self) -> Vec<String> {
+        self.lines.take()
+    }
+}
+
+impl Diary for FakeDiary {
+    fn write(&self, line: &str) {
+        self.lines.borrow_mut().push(line.into());
+    }
+
+    fn delete(&self) -> io::Result<()> {
+        if self.is_stuck.get() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.lines.take();
+        Ok(())
     }
 }

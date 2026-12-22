@@ -89,6 +89,7 @@ impl Inputs for CoreAudio {
         // Room for a second: this thread is never that late.
         let ring = Arc::new(Ring::new(rate as usize));
         let io = Io::start(device, hear(ring.clone(), bell.clone(), (rate / PIECES) as usize))?;
+        let name = device.text(&NAME).unwrap_or_default();
         let device = Device {
             is: device,
             stream,
@@ -96,7 +97,12 @@ impl Inputs for CoreAudio {
             _io: io,
             _listeners: listeners,
         };
-        Ok(Line { device, ring, rate })
+        Ok(Line {
+            device,
+            name,
+            ring,
+            rate,
+        })
     }
 
     fn is_current(&self, device: &Device, input: Option<&str>) -> bool {

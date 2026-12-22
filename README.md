@@ -172,7 +172,9 @@ how you are signed in. Check that the terms of your plan allow it.
   does not call a password field cannot be known.
 - Settings, tasks and memory are files that only you can read, in
   `~/Library/Application Support/Dardo`. **Delete all**, at the bottom of the
-  history, deletes the tasks, the memory and your notes about apps.
+  history, deletes the tasks, the memory, your notes about apps and the diary.
+- The diary is `diary.txt` in the same folder. When something does not work, it
+  says what happened and when: that it heard 15 letters, and never which.
 
 ## Safety
 

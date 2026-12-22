@@ -127,6 +127,7 @@ impl App {
     pub(super) fn heard(&mut self, news: News) {
         let is_live = self.microphone.as_ref().is_some_and(Microphone::is_live);
         match news {
+            News::Opened(_) => {}
             News::Sound {
                 samples,
                 level,
