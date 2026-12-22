@@ -13,8 +13,10 @@ const LINE: char = '─';
 /// Before what is in the box, and before what was sent.
 const PROMPT: char = '❯';
 const ANSWER: char = '⏺';
-/// What it shows in an empty box while something waits.
+/// What it shows in an empty box while something waits. More may stand after it.
 const EMPTY: &str = "Pressuptoeditqueuedmessages";
+/// There a Return sends what waits.
+const RETURN_HURRIES: &str = "Entertosendthemnow";
 /// Under the last text that waits. One that is long has lost its end there.
 const QUEUED: &str = "⎿Queued";
 /// Under that, while it does so.
@@ -62,7 +64,7 @@ impl Sent {
             (None, _) if returns => return Ok(None),
             (_, None) => return Ok(None),
             (_, Some(Unread::Compacting)) => return Err(Refusal::new(COMPACTING)),
-            _ if returns => Was::Waiting,
+            _ if returns && !shown.contains(RETURN_HURRIES) => Was::Waiting,
             _ => Was::Hurried,
         };
         Ok(Some(Sent { field, was }))
@@ -89,7 +91,7 @@ fn boxed(shown: &str) -> Option<&str> {
     let (above, _) = shown.rsplit_once(LINE)?;
     let (_, written) = above.trim_end_matches(LINE).rsplit_once(LINE)?;
     let text = written.strip_prefix(PROMPT)?;
-    Some(if text == EMPTY { "" } else { text })
+    Some(if text.starts_with(EMPTY) { "" } else { text })
 }
 
 /// Whether something waits over its box, and for what.
@@ -227,6 +229,11 @@ mod tests {
         modifier.into_iter().chain([key]).map(event).collect()
     }
 
+    /// Its program has these words, too.
+    fn says_that_a_return_hurries(shown: &str) -> String {
+        shown.replace("queued messages", "queued messages, Enter to send them now")
+    }
+
     fn control(key: &'static str) -> Vec<Event> {
         press(Some("control"), key)
     }
@@ -272,23 +279,35 @@ mod tests {
     #[test]
     fn what_waits_already_goes_on_waiting_unless_it_is_hurried() {
         const SENDING: Option<Unread> = Some(Unread::Sending);
-        for (keys, at_once, after, then) in [
-            (control("x"), SENDING, WAITS, SENDING),
-            (control("s"), SENDING, WAITS, SENDING),
-            (control("s"), SENDING, READ, None),
+        let hurries = &says_that_a_return_hurries(WAITS);
+        for (keys, before, at_once, after, then) in [
+            (control("x"), WAITS, SENDING, WAITS, SENDING),
+            (control("s"), WAITS, SENDING, WAITS, SENDING),
+            (control("s"), WAITS, SENDING, READ, None),
             // There is nothing in the box.
-            (press(None, "return"), Some(Unread::Queued), WAITS, Some(Unread::Queued)),
+            (
+                press(None, "return"),
+                WAITS,
+                Some(Unread::Queued),
+                WAITS,
+                Some(Unread::Queued),
+            ),
+            (press(None, "return"), hurries, SENDING, hurries, SENDING),
+            (press(None, "return"), hurries, SENDING, READ, None),
         ] {
-            assert_eq!(sent(&keys, WAITS, after), Ok(Some([at_once, then])), "{keys:?} {after}");
+            let came = sent(&keys, before, after);
+            assert_eq!(came, Ok(Some([at_once, then])), "{keys:?} {before} {after}");
         }
     }
 
     #[test]
     fn nothing_hurries_what_waits_until_it_has_compacted() {
+        let says_so = &says_that_a_return_hurries(COMPACTS);
         for (keys, shown) in [
             (control("x"), COMPACTS),
             (control("s"), COMPACTS),
             (press(None, "return"), COMPACTS),
+            (press(None, "return"), says_so),
             (press(None, "enter"), COMPACTS),
             // That sends another one.
             (control("s"), COMPACTS_AND_MORE),
