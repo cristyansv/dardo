@@ -127,6 +127,8 @@ pub struct FakeDesk {
     me: Weak<FakeDesk>,
     elements: RefCell<Option<Vec<Element>>>,
     pub news: RefCell<Vec<News>>,
+    /// How many times something new began.
+    pub begins: Cell<usize>,
     /// The lines that got a turn, in order.
     pub lines: RefCell<Vec<String>>,
     /// How the next lines end.
@@ -163,6 +165,10 @@ impl FakeDesk {
 impl Desk for FakeDesk {
     fn tell(&self, news: News) {
         self.news.borrow_mut().push(news);
+    }
+
+    fn begins(&self) {
+        self.begins.set(self.begins.get() + 1);
     }
 
     fn elements(&self) -> LocalBoxFuture<'_, Option<Vec<Element>>> {

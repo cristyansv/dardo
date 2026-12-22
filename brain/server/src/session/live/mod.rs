@@ -364,6 +364,7 @@ mod tests {
     async fn the_app_shows_the_conversation() {
         let (world, live) = world(json!({}), config());
         let desk = desk(&world, &live).await;
+        desk.begins();
         desk.tell(News::Talking(true));
         desk.tell(News::Heard {
             words: format!("{}the end", "x".repeat(MAX_WORDS)),
@@ -373,7 +374,8 @@ mod tests {
         desk.tell(News::Found((100, 50)));
         sleep(Duration::from_millis(1)).await;
         let app = &world.app;
-        assert_eq!(app.heard("live.activity"), [json!({"who": "user", "active": true})]);
+        let activity = [("agent", false), ("user", true)].map(|(who, active)| json!({"who": who, "active": active}));
+        assert_eq!(app.heard("live.activity"), activity);
         let said = &app.heard("live.transcript")[0];
         assert_eq!((&said["role"], &said["final"]), (&json!("user"), &json!(false)));
         let words = said["text"].as_str().unwrap();

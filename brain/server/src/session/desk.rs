@@ -81,6 +81,16 @@ impl Desk for LiveDesk {
         }
     }
 
+    fn begins(&self) {
+        // Nothing cut it off: it has nothing left to do.
+        let activity = LiveActivity {
+            who: Speaker::Agent,
+            active: false,
+            interrupted: None,
+        };
+        self.place.client.wire.tell(ev::LIVE_ACTIVITY, &activity);
+    }
+
     fn elements(&self) -> LocalBoxFuture<'_, Option<Vec<Element>>> {
         Box::pin(async {
             match self.place.terms.can("ax.query") {
