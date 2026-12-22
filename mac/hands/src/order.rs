@@ -63,7 +63,7 @@ pub struct Use {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scope {
     pub mode: Mode,
-    /// The app to act in. `None`: any.
+    /// The only app to act in: the agent sees nothing else. `None`: any.
     pub app: Option<Target>,
 }
 
@@ -73,8 +73,6 @@ pub struct Target {
     pub name: String,
     /// The process whose windows are shared, once they are.
     pub shared: Option<Process>,
-    /// The agent sees nothing else, and must not touch anything else.
-    pub alone: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

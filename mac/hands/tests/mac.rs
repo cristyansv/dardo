@@ -84,7 +84,6 @@ mod hands {
             let app = Target {
                 name: "the window of the test".into(),
                 shared: Some(self.desk.process(pid).expect("it runs")),
-                alone: true,
             };
             let scope = Scope {
                 mode: Mode::Background,

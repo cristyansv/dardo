@@ -85,13 +85,11 @@ impl Runner {
             }
         }
         let events = self.plan(&Action::Type(text.clone()));
-        let is_alone = scope.app.as_ref().is_some_and(|app| app.alone);
         let (route, front) = match scope.mode {
-            Mode::Drive if is_alone => (only_keys(process), Some(process)),
-            Mode::Drive => (Route::all(To::System), None),
+            Mode::Drive => (only_keys(process), Some(process)),
             _ => (Route::all(To::Process(process.pid)), None),
         };
-        chords::check(&events, &self.held, route.keys != To::System)?;
+        chords::check(&events, &self.held, true)?;
         self.send(&events, route, front, ticket).map(drop)
     }
 

@@ -136,7 +136,6 @@ fn only_notes(mode: Mode) -> Scope {
     let app = Some(Target {
         name: "Notes".into(),
         shared: None,
-        alone: true,
     });
     Scope { mode, app }
 }

@@ -40,9 +40,8 @@ impl Runner {
             return self.act_behind(action, app, selection, ticket);
         }
         let events = self.plan(action);
-        let only = app.filter(|app| app.alone);
-        chords::check(&events, &self.held, only.is_some())?;
-        match only {
+        chords::check(&events, &self.held, app.is_some())?;
+        match app {
             _ if scope.mode == Mode::DryRun => self.send(&events, Route::all(To::Nowhere), None, ticket),
             None => self.send(&events, Route::all(To::System), None, ticket),
             Some(app) => {

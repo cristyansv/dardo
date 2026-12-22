@@ -182,7 +182,6 @@ impl Worker {
                 let only = |name: &String| Target {
                     name: name.clone(),
                     shared: self.screen.shared.get(),
-                    alone: true,
                 };
                 let scope = Scope {
                     mode: wanted.mode,
