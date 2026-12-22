@@ -30,6 +30,7 @@ members = [
   "mac/app",
   "mac/eyes",
   "mac/hands",
+  "mac/program",
   "mac/stage",
   "mac/system",
   "mac/ui",
@@ -46,6 +47,7 @@ publish = false
 [workspace.dependencies]
 freefall-client-core = { path = "core" }
 freefall-protocol = { path = "protocol" }
+freefall = { path = "brain/cli" }
 freefall-gate = { path = "brain/gate" }
 freefall-pycompat = { path = "brain/pycompat" }
 freefall-lines = { path = "brain/lines" }

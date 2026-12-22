@@ -913,6 +913,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "freefall-mac"
+version = "0.3.0"
+dependencies = [
+ "freefall",
+ "freefall-app",
+ "freefall-eyes",
+ "freefall-hands",
+ "freefall-http",
+ "freefall-kernel",
+ "freefall-models",
+ "freefall-picture",
+ "freefall-protocol",
+ "freefall-server",
+ "freefall-speech",
+ "freefall-stage",
+ "freefall-system",
+ "freefall-ui",
+ "freefall-voice",
+ "futures-util",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "freefall-models"
 version = "0.3.0"
 dependencies = [

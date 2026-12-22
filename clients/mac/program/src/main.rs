@@ -1,0 +1,19 @@
+//! Freefall for the Mac: the app, and with arguments the command line.
+#![cfg(target_os = "macos")]
+
+mod app;
+mod brains;
+mod engine;
+mod keys;
+mod mac;
+mod providers;
+mod sound;
+#[cfg(test)]
+mod together;
+
+fn main() {
+    match std::env::args_os().len() {
+        0 | 1 => app::run(),
+        _ => freefall::main(),
+    }
+}
