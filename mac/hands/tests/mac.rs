@@ -186,8 +186,11 @@ mod hands {
             drag.extend(["drag"; 8]);
             drag.push("up 1");
             expect(Action::Drag { from, to }, &drag);
-            let (across, down) = (0, -3);
-            expect(Action::Scroll { at: from, across, down }, &["move", "scroll 0 -3"]);
+            let turns = [15, 13, 11, 9, 7, 5, 3, 1].map(|down| format!("scroll 0 -{down}"));
+            let mut scroll = vec!["move"];
+            scroll.extend(turns.iter().map(String::as_str));
+            let (at, by, reach) = (from, (0.0, 64.0), None);
+            expect(Action::Scroll { at, by, reach }, &scroll);
             expect(Action::Press(vec!["shift", "a"]), &["key \"A\" shift"]);
             expect(Action::Press(vec!["cmd", "+"]), &["key \"+\" cmd"]);
             expect(Action::Press(vec!["escape"]), &["key \"\\u{1b}\" "]);

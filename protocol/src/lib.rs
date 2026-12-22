@@ -243,6 +243,10 @@ pub struct WireCommand {
     /// What a `copy` puts on the clipboard.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<WireImage>,
+    /// How far a `scroll` goes, for who can look at what scrolls there. The
+    /// line says about as much in pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

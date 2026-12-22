@@ -22,7 +22,7 @@ fn line_in(situation: Situation, text: &str) -> Option<String> {
 fn assert_orders(situation: Situation, table: &[(&str, &[&str])]) {
     for (line, texts) in table {
         for text in *texts {
-            assert_eq!(line_in(situation, text).as_deref(), Some(*line), "{text:?}");
+            assert_eq!(line_in(situation.clone(), text).as_deref(), Some(*line), "{text:?}");
         }
     }
 }
@@ -213,8 +213,8 @@ fn what_only_a_mac_does_is_for_the_model_elsewhere() {
             "Mute.",
             "Sube el volumen.",
         ];
-        assert_for_the_model(there, &words);
-        assert_for_the_model(there, &["Abre Slack.", "Open Slack.", "Open example.com."]);
+        assert_for_the_model(there.clone(), &words);
+        assert_for_the_model(there.clone(), &["Abre Slack.", "Open Slack.", "Open example.com."]);
         // The model must not try that some other way.
         assert!(recognize("open javascript:alert(1)", &there).is_some());
         assert!(line_in(there, "Nueva pestaña.").is_some());
@@ -370,9 +370,9 @@ fn a_page_scrolls_in_spanish() {
                     "Sigue bajando.",
                 ],
             ),
-            ("scroll 640 400 0 680", &["Baja una página.", "Página abajo."]),
-            ("scroll 640 400 0 -1360", &["Sube dos páginas.", "Sube 2 páginas."]),
-            ("scroll 640 400 0 340", &["Baja media página."]),
+            ("scroll 640 400 down", &["Baja una página.", "Página abajo."]),
+            ("scroll 640 400 up 2", &["Sube dos páginas.", "Sube 2 páginas."]),
+            ("scroll 640 400 down 0.5", &["Baja media página."]),
         ],
     );
 }
@@ -421,12 +421,10 @@ fn right_after_an_order_a_word_is_enough() {
     assert_orders(
         after("scroll 640 400 0 680"),
         &[
-            (
-                "scroll 640 400 0 680",
-                &["Más.", "Baja.", "Baja más.", "Más abajo.", "Otra vez."],
-            ),
-            ("scroll 640 400 0 340", &["Un poco más.", "Baja un poco."]),
-            ("scroll 640 400 0 -680", &["Sube.", "Más arriba."]),
+            ("scroll 640 400 0 680", &["Más.", "Otra vez."]),
+            ("scroll 640 400 down", &["Baja.", "Baja más.", "Más abajo."]),
+            ("scroll 640 400 down 0.33", &["Un poco más.", "Baja un poco."]),
+            ("scroll 640 400 up", &["Sube.", "Más arriba."]),
         ],
     );
     // Now it is a file.
@@ -445,7 +443,8 @@ fn right_after_an_order_a_word_is_enough() {
         last: Last::of(&command("press volumeup"), LIVE.now - 16.0),
         ..LIVE
     };
-    assert_for_the_model(long_ago, &["Más.", "Otra vez.", "Baja.", "Un poco más.", "Más alto."]);
+    let words = ["Más.", "Otra vez.", "Baja.", "Un poco más.", "Más alto."];
+    assert_for_the_model(long_ago.clone(), &words);
     // Then it is about the page.
     assert_orders(long_ago, &[("scroll 640 400 0 120", &["Baja un poco."])]);
 }

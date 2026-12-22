@@ -28,7 +28,7 @@ impl Instant {
             platform: place.terms.platform,
             app: app.as_deref(),
             now: place.clock.now(),
-            last: place.client.last.get(),
+            last: place.client.last.borrow().clone(),
             overheard,
         };
         recognize(title, &situation).map(|intent| Instant {

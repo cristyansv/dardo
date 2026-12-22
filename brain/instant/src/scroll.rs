@@ -1,11 +1,13 @@
 //! Scrolling, by as much as was said.
 
+use freefall_lines::Reach;
 use freefall_text::text::int;
 
-use crate::Intent;
 use crate::pattern::fits;
 
-/// As far as the last time, or a page. Not "next page": that is also a button.
+/// "A bit", in pages.
+pub const A_BIT: f64 = 0.33;
+/// A page more. Not "next page": that is also a button.
 pub const ANOTHER_PAGE: &[&str] = &["another [full] page|screen", "one more [full] page|screen"];
 /// Three lines of a page, in pixels of a frame.
 const NOTCH: i64 = 120;
@@ -13,9 +15,9 @@ const MAX_NOTCHES: i64 = 30;
 const MAX_PAGES: i64 = 10;
 
 /// "scroll down two pages", "haz scroll hacia arriba", "baja" and a bit.
-pub fn scroll(words: &[&str], little: bool) -> Option<Intent> {
+pub fn scroll(words: &[&str], little: bool) -> Option<Reach> {
     if !little && ANOTHER_PAGE.iter().any(|pattern| fits(pattern, words)) {
-        return Some(Intent::ScrollPages(1.0));
+        return Some(Reach::Pages(1.0));
     }
     let (verb, way, amount): (_, _, &[&str]) = match words {
         ["haz", "scroll"] | ["sigue", "bajando"] => ("scroll", "down", &[]),
@@ -33,18 +35,15 @@ pub fn scroll(words: &[&str], little: bool) -> Option<Intent> {
         "up" | "arriba" => -1,
         _ => return None,
     };
-    let by_pages = || Some(Intent::ScrollPages(pages(amount)? * down as f64));
-    let by_notches = || {
-        let dy = notches(amount, little)? * NOTCH * down;
-        Some(Intent::Scroll { dx: 0, dy })
-    };
+    let by_pages = || Some(Reach::Pages(pages(amount)? * down as f64));
+    let by_notches = || Some(Reach::Pixels(0, notches(amount, little)? * NOTCH * down));
     match verb {
         "scroll" if little => by_notches(),
         "scroll" => by_pages().or_else(by_notches),
         // Alone, somebody else may be told to go up or down.
         "baja" | "sube" if little || amount == ["mas"] => by_notches(),
         "go" | "move" | "baja" | "sube" if !little => by_pages(),
-        "page" | "pagina" if amount.is_empty() && !little => Some(Intent::ScrollPages(down as f64)),
+        "page" | "pagina" if amount.is_empty() && !little => Some(Reach::Pages(down as f64)),
         _ => None,
     }
 }

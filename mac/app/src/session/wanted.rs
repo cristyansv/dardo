@@ -175,6 +175,7 @@ mod tests {
             element: None,
             ax_only: None,
             image: None,
+            reach: None,
         }
     }
 

@@ -2,7 +2,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use freefall_lines::keys::Key;
-use freefall_lines::{Button, Deed};
+use freefall_lines::{Button, Deed, Reach};
 use freefall_system::testing::{FakeDesk, FakeElement};
 use freefall_system::{Attribute, Point, Rect, Window};
 
@@ -83,6 +83,20 @@ impl World {
     fn chat_opens(&self) {
         self.mac.knows("chat", Place::App("/Applications/Chat.app".into()));
         self.mac.opens_in(CHAT, "Chat");
+    }
+
+    /// Where a scroll by a page that would be 500 points long in the picture
+    /// went, and how far down.
+    fn page(&mut self, at: Point, pages: f64, scope: &Scope) -> (Point, i32) {
+        let (by, reach) = ((0.0, 500.0 * pages), Some(Reach::Pages(pages)));
+        self.act(Action::Scroll { at, by, reach }, scope).unwrap();
+        let sent = self.sent.sent();
+        let turn = |(input, _): &(Input, To)| match input {
+            Input::Scroll { at, down, .. } => Some((*at, -down)),
+            _ => None,
+        };
+        let turns: Vec<_> = sent.iter().filter_map(turn).collect();
+        (turns[0].0, turns.iter().map(|(_, down)| down).sum())
     }
 
     /// The keys that went out, and where.
@@ -215,6 +229,32 @@ fn on_the_whole_screen_everything_goes_to_the_mac() {
 }
 
 #[test]
+fn a_page_is_what_can_be_seen_of_what_scrolls_there() {
+    let mut world = world();
+    let scopes = [Mode::Drive, Mode::Background].map(|mode| [everywhere(mode), only_notes(mode)]);
+    for scope in scopes.iter().flatten() {
+        assert_eq!(
+            world.page(INSIDE, 1.0, scope),
+            (INSIDE, 210),
+            "as the window: {scope:?}"
+        );
+    }
+    let text = FakeElement::new("AXTextArea").placed(Rect::new(110.0, 140.0, 380.0, 900.0));
+    let area = FakeElement::new("AXScrollArea").placed(Rect::new(110.0, 140.0, 380.0, 200.0));
+    let bar = FakeElement::new("AXToolbar").placed(Rect::new(100.0, 100.0, 400.0, 40.0));
+    let window = FakeElement::new("AXWindow").placed(Rect::new(100.0, 100.0, 400.0, 300.0));
+    world.show(&[window.around(&[bar, area.around(&[text])])]);
+    for scope in scopes.iter().flatten() {
+        assert_eq!(world.page(INSIDE, 1.0, scope), (INSIDE, 180), "{scope:?}");
+        assert_eq!(world.page(INSIDE, -0.5, scope), (INSIDE, -90), "{scope:?}");
+    }
+    let drive = everywhere(Mode::Drive);
+    let on_the_bar = Point::new(150.0, 110.0);
+    assert_eq!(world.page(on_the_bar, 1.0, &drive), (Point::new(300.0, 240.0), 180));
+    assert_eq!(world.page(OUTSIDE, 1.0, &drive), (OUTSIDE, 500), "no window is there");
+}
+
+#[test]
 fn with_one_app_no_press_lands_outside_of_it() {
     let mut world = world();
     let drive = only_notes(Mode::Drive);
@@ -225,8 +265,8 @@ fn with_one_app_no_press_lands_outside_of_it() {
         Action::Drag { from: to, to: from },
         Action::Scroll {
             at: OUTSIDE,
-            across: 0,
-            down: -3,
+            by: (0.0, 40.0),
+            reach: None,
         },
     ] {
         assert_eq!(world.act(action, &drive), Err("off_target_window"));

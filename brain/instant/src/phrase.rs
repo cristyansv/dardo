@@ -25,7 +25,7 @@ const ROOM_FOR_THE_VERB: usize = 16;
 const QUOTATION_MARKS: [char; 7] = ['"', '\'', '“', '”', '‘', '«', '»'];
 
 /// What the words alone do not say.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Situation<'a> {
     pub platform: Platform,
     /// The app that input goes to, when it is known.
@@ -65,7 +65,7 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
     if !request.contains(QUOTATION_MARKS) {
         let words: Vec<&str> = iter::once(verb).chain(words.iter().skip(taken).copied()).collect();
         let (words, little) = without_a_bit(&words);
-        if let Some(last) = situation.last.filter(|last| last.is_fresh(situation.now)) {
+        if let Some(last) = situation.last.as_ref().filter(|last| last.is_fresh(situation.now)) {
             let more = last.more(&words, little);
             if more.is_some() || last.is_unclear(&words) {
                 return more;
@@ -75,7 +75,7 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
             return order.press(situation.platform, situation.app, little);
         }
         let click = || click(&words).filter(|_| !situation.overheard);
-        if let Some(intent) = scroll(&words, little).or_else(click) {
+        if let Some(intent) = scroll(&words, little).map(Intent::Scroll).or_else(click) {
             return Some(intent);
         }
     }

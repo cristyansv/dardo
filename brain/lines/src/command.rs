@@ -7,6 +7,7 @@ use crate::element::{Element, Target};
 use crate::keys::{self, Key, has_line_break};
 use crate::place::{Area, Place, Point};
 use crate::quotes::quote;
+use crate::reach::Reach;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub enum Button {
@@ -37,10 +38,9 @@ pub enum Verb {
         from: Point,
         to: Point,
     },
-    /// Down and to the right in pixels.
     Scroll {
         at: Point,
-        by: Point,
+        by: Reach,
     },
     /// Into whatever has the keyboard focus.
     Type(String),
@@ -234,10 +234,7 @@ impl Display for Verb {
                 from: (x1, y1),
                 to: (x2, y2),
             } => write!(f, "drag {x1} {y1} {x2} {y2}"),
-            Verb::Scroll {
-                at: (x, y),
-                by: (dx, dy),
-            } => write!(f, "scroll {x} {y} {dx} {dy}"),
+            Verb::Scroll { at: (x, y), by } => write!(f, "scroll {x} {y} {by}"),
             Verb::Type(text) => write!(f, "type {}", quote(text)),
             Verb::Press(keys) => write!(f, "press {}", keys::joined(keys)),
             Verb::Hold(what) => write!(f, "hold {what}"),

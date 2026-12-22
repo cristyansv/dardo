@@ -109,8 +109,9 @@ impl Quartz {
     }
 
     fn scroll(&self, at: Point, across: i32, down: i32, to: To) -> Option<Made> {
-        let lines = CGScrollEventUnit::Line;
-        let event = CGEvent::new_scroll_wheel_event2(self.source.as_deref(), lines, 2, down, across, 0)?;
+        // A line is as long as each app likes, and mostly short.
+        let points = CGScrollEventUnit::Pixel;
+        let event = CGEvent::new_scroll_wheel_event2(self.source.as_deref(), points, 2, down, across, 0)?;
         CGEvent::set_location(Some(&event), quartz(at));
         self.address(&event, at, to);
         Some(event)
@@ -295,17 +296,18 @@ mod tests {
         }
     }
 
+    /// As an app reads it: in points, and not in lines of whatever length.
     #[test]
-    fn a_scroll_is_where_it_was_told() {
-        let scroll = Input::Scroll {
-            at: AT,
-            across: 2,
-            down: -3,
-        };
-        let events = made(&mut quartz(), scroll, To::System);
-        assert_eq!(CGEvent::location(Some(&events[0])), super::quartz(AT));
-        assert_eq!(field(&events[0], CGEventField::ScrollWheelEventDeltaAxis1), -3);
-        assert_eq!(field(&events[0], CGEventField::ScrollWheelEventDeltaAxis2), 2);
+    fn a_scroll_is_where_it_was_told_and_as_far() {
+        for (across, down) in [(2, -3), (0, -190), (0, 14_000), (0, -30_000)] {
+            let scroll = Input::Scroll { at: AT, across, down };
+            let events = made(&mut quartz(), scroll, To::System);
+            assert_eq!(CGEvent::location(Some(&events[0])), super::quartz(AT));
+            let event = NSEvent::eventWithCGEvent(&events[0]).unwrap();
+            assert!(event.hasPreciseScrollingDeltas());
+            let far = (event.scrollingDeltaX(), event.scrollingDeltaY());
+            assert_eq!(far, (across.into(), down.into()));
+        }
     }
 
     #[test]
