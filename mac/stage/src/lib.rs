@@ -27,6 +27,7 @@ mod life;
 pub mod logo;
 mod mood;
 mod motion;
+mod notice;
 mod overlay;
 mod paint;
 mod placing;

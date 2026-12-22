@@ -65,7 +65,7 @@ mod pictures {
     type Story<'a> = (&'a str, u64, Tell<'a>);
     type Tell<'a> = &'a dyn Fn(&mut World);
 
-    const COMPANION: [Story; 18] = [
+    const COMPANION: [Story; 20] = [
         ("idle", 0, &|_| {}),
         ("listening", 100, &|world| {
             world.stage.microphone(true, world.start);
@@ -114,6 +114,16 @@ mod pictures {
             world.stage.label(Label::Asking, world.start);
             let about = "Move 214 messages from last year to the bin";
             world.stage.ask(about, Duration::from_secs(5), world.start);
+        }),
+        ("notice", 1000, &|world| {
+            world.stage.label(Label::Working, world.start);
+            let about = "Send \"I'll be late\" to Ana";
+            world.stage.notice(about, "Say \"cancel\" to stop", world.start);
+        }),
+        ("notice-long", 1000, &|world| {
+            world.stage.label(Label::Working, world.start);
+            let about = "Send \"I'll be late, the train stands still and nobody knows for how long\" to Ana";
+            world.stage.notice(about, "Say \"cancel\" to stop", world.start);
         }),
         ("paused", 1000, &|world| world.stage.label(Label::Paused, world.start)),
         ("error", 1000, &|world| {

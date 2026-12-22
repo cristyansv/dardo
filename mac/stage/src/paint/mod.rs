@@ -31,6 +31,7 @@ mod rings;
 mod speech;
 mod stop;
 mod swap;
+mod telling;
 mod text;
 mod typeset;
 mod words;

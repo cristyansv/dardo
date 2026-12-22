@@ -11,6 +11,7 @@ use crate::bubble::{Bubble, Voice};
 use crate::choices::Choices;
 use crate::life::Life;
 use crate::mood::{Mood, Moods};
+use crate::notice::Notice;
 use crate::question::Question;
 use crate::touch::Waits;
 
@@ -25,6 +26,8 @@ pub struct Scene {
     pub(crate) choices: Choices,
     pub(crate) moods: Moods,
     pub(crate) question: Option<Question>,
+    /// Never together with a question.
+    pub(crate) notice: Option<Notice>,
     pub(crate) bubble: Option<Bubble>,
     pub(crate) trip: Option<Trip>,
     /// How loud the user speaks, from 0 to 1.
@@ -38,6 +41,8 @@ pub struct Scene {
 pub(crate) enum Says<'a> {
     /// May the agent do that?
     Question(&'a Question),
+    /// It does that in a moment.
+    Notice(&'a Notice),
     /// Words, also a few about what went wrong.
     Bubble(Cow<'a, Bubble>),
 }
@@ -47,6 +52,9 @@ impl Scene {
     pub(crate) fn says(&self, now: Instant) -> Option<Says<'_>> {
         if let Some(question) = &self.question {
             return Some(Says::Question(question));
+        }
+        if let Some(notice) = &self.notice {
+            return Some(Says::Notice(notice));
         }
         if let Some(bubble) = self.speech(now) {
             return Some(Says::Bubble(Cow::Borrowed(bubble)));
@@ -83,22 +91,27 @@ impl Scene {
         self.moods.forget();
     }
 
-    /// From when on there is a button that stops the agent. A question has
-    /// its own way to do that.
+    /// It wants to do something, and it tells before it does.
+    pub(crate) fn wants(&self) -> bool {
+        self.question.is_some() || self.notice.is_some()
+    }
+
+    /// From when on there is a button that stops the agent. What it wants to
+    /// do has its own way to stop it.
     pub(crate) fn stops(&self) -> Option<Instant> {
-        let is_there = self.question.is_none() && self.shows_companion();
+        let is_there = !self.wants() && self.shows_companion();
         self.moods.stops().filter(|_| is_there)
     }
 
-    /// A hidden one comes out to ask: nobody else would tell the user.
+    /// A hidden one comes out for that: nobody else would tell the user.
     pub(crate) fn shows_companion(&self) -> bool {
-        self.choices.companion || self.question.is_some()
+        self.choices.companion || self.wants()
     }
 
-    /// At work it stays where it acts, and a question does not run away from
-    /// the pointer that is about to answer it.
+    /// At work it stays where it acts, a question does not run away from the
+    /// pointer that is about to answer it, and a notice stands still to be read.
     pub(crate) fn follows_pointer(&self, mood: Mood) -> bool {
-        let is_busy = self.question.is_some() || matches!(mood, Mood::Working | Mood::Asking);
+        let is_busy = self.wants() || matches!(mood, Mood::Working | Mood::Asking);
         self.choices.follows_pointer && !is_busy
     }
 }

@@ -14,6 +14,7 @@ use crate::board::Board;
 use crate::bubble::{Bubble, Voice};
 use crate::choices::Choices;
 use crate::mood::{Mood, Moods};
+use crate::notice::Notice;
 use crate::question::Question;
 use crate::scene::{Does, Scene, Trip};
 use crate::touch::{Touch, Waits};
@@ -36,6 +37,7 @@ impl Stage {
             choices,
             moods: Moods::new(now),
             question: None,
+            notice: None,
             bubble: None,
             trip: None,
             voice: 0.0,
@@ -142,7 +144,25 @@ impl Stage {
     /// [`Stage::question_left`] says how long still.
     pub fn ask(&mut self, about: &str, lasts: Duration, now: Instant) {
         let question = Question::new(about, lasts, now);
-        self.change(|scene| scene.question = Some(question));
+        self.change(|scene| {
+            scene.question = Some(question);
+            scene.notice = None;
+        });
+    }
+
+    /// The agent does that by itself in a moment, and nobody has to answer.
+    /// `stops`: how the user says no, in their language. It is there until
+    /// [`Stage::answered`], which is for the app to say.
+    pub fn notice(&mut self, about: &str, stops: &str, now: Instant) {
+        let notice = Notice {
+            about: about.to_owned(),
+            stops: stops.to_owned(),
+            since: now,
+        };
+        self.change(|scene| {
+            scene.notice = Some(notice);
+            scene.question = None;
+        });
     }
 
     /// `None`: there is no question, or its time stands still because the
@@ -153,10 +173,10 @@ impl Stage {
         Some(question.left(now))
     }
 
-    /// By the user, or by nobody in time, which is a no. So it is when nobody
-    /// needs the answer any more.
+    /// By the user, or by nobody in time: a no to a question, and a yes to a
+    /// notice. It is a no when nobody needs the answer any more.
     pub fn answered(&mut self, yes: bool, now: Instant) {
-        if self.scene.borrow().question.is_none() {
+        if !self.scene.borrow().wants() {
             return;
         }
         if !yes {
@@ -167,6 +187,7 @@ impl Stage {
         let (label, microphone) = (self.label, self.microphone);
         self.change(|scene| {
             scene.question = None;
+            scene.notice = None;
             scene.moods.label(label, microphone, now);
         });
     }
@@ -430,6 +451,7 @@ mod tests {
         let words = |world: &World| match world.scene().says(world.at(3700)) {
             Some(Says::Bubble(bubble)) => Some(bubble.text.clone()),
             Some(Says::Question(question)) => Some(question.about.clone()),
+            Some(Says::Notice(notice)) => Some(notice.about.clone()),
             None => None,
         };
         assert_eq!(words(&world).as_deref(), Some("No connection"));
@@ -437,6 +459,39 @@ mod tests {
         assert_eq!(words(&world).as_deref(), Some("I cannot reach the brain. Is it on?"));
         world.stage.ask("Press Send", Duration::from_secs(3), world.start);
         assert_eq!(words(&world).as_deref(), Some("Press Send"));
+        world
+            .stage
+            .notice("Send “Hi” to Ana", "Say “cancel” to stop", world.start);
+        assert_eq!(words(&world).as_deref(), Some("Send “Hi” to Ana"));
+        world.stage.ask("Press Send", Duration::from_secs(3), world.start);
+        assert_eq!(
+            words(&world).as_deref(),
+            Some("Press Send"),
+            "one takes the place of the other"
+        );
+    }
+
+    #[test]
+    fn what_goes_by_itself_is_told_until_it_went() {
+        for (yes, mood) in [(true, Mood::Working), (false, Mood::Idle)] {
+            let mut world = World::new();
+            world.stage.choose(Choices {
+                companion: false,
+                ..Choices::default()
+            });
+            world.stage.label(Label::Working, world.start);
+            world
+                .stage
+                .notice("Send “Hi” to Ana", "Say “cancel” to stop", world.start);
+            let scene = world.scene();
+            assert!(scene.shows_companion(), "a hidden one comes out to tell it");
+            assert!(!scene.follows_pointer(Mood::Idle), "it stands still to be read");
+            assert_eq!(scene.stops(), None, "it says how to stop it");
+            assert_eq!(world.stage.question_left(world.at(100)), None, "nobody has to answer");
+            world.stage.answered(yes, world.at(3000));
+            assert_eq!((world.scene().notice, world.mood(3000)), (None, mood));
+            assert!(!world.scene().shows_companion());
+        }
     }
 
     /// What there is to read, by what it is.

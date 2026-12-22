@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use freefall_system::{Point, Rect};
+use freefall_system::Rect;
 use objc2::rc::Retained;
 use objc2_foundation::{NSNumber, NSString};
 use objc2_quartz_core::{CABasicAnimation, CAGradientLayer, CALayer, CAMediaTiming, CAShapeLayer};
@@ -13,7 +13,7 @@ use super::outline::Outline;
 use super::place::rect;
 use super::words::{Style, Words};
 use crate::geometry::{Size, moved};
-use crate::layout::{LINE, Row};
+use crate::layout::{LINE, Row, SIDE};
 use crate::mood::Mood;
 use crate::question::Question;
 use crate::signs::signs;
@@ -27,6 +27,7 @@ pub(crate) enum Button {
     No,
 }
 
+/// The answers take some of the room.
 const WIDEST: f64 = 340.0;
 /// Of a button, which is as far from the end of the glass as from its sides.
 const HIGH: f64 = 30.0;
@@ -61,9 +62,9 @@ impl Asking {
         let about = asked(&question.about);
         let about = Lines::new(&about, Style::Large, look.ink(), WIDEST, MOST_LINES);
         let button = |words: &Words| Size::new((words.line(WIDEST).w + 30.0).max(52.0), HIGH);
-        let mut row = Row::new(18.0, about.size.h + LINE - about.pitch);
+        let mut row = Row::new(SIDE, about.size.h + LINE - about.pitch);
         let text = row.put(about.size);
-        row.skip(18.0);
+        row.skip(SIDE);
         let on_no = row.put(button(&no));
         row.skip(6.0);
         let on_yes = row.put(button(&yes));
@@ -79,7 +80,7 @@ impl Asking {
         let shines = canvas.group();
         shade(&shines, Glow::new(colours[2], 6.0, 0.0));
         shines.addSublayer(&ring);
-        inside.addSublayer(&about.paint(canvas, Point::new(text.x, text.y)));
+        inside.addSublayer(&about.paint(canvas, text));
         let face = |area: Rect| Outline::new().rounded(area, HIGH / 2.0);
         inside.addSublayer(&canvas.fill(face(on_no).path(), look.ink().faded(0.12)));
         inside.addSublayer(&canvas.fill(face(on_yes).path(), look.ink()));
@@ -192,7 +193,7 @@ mod tests {
                 no.right() + 6.0 == yes.x && yes.right() + 7.0 == asking.size.w,
                 "{about}"
             );
-            assert!(no.x >= 18.0 + 18.0);
+            assert!(no.x >= SIDE + SIDE);
         }
     }
 }

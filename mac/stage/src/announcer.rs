@@ -13,8 +13,8 @@ const APART: Duration = Duration::from_millis(1500);
 #[derive(Default)]
 pub(crate) struct Announcer {
     mood: Option<Mood>,
-    /// Which question it said, by when that came up.
-    asked: Option<Instant>,
+    /// Of what it wants to do, by when that came up, it said this one.
+    told: Option<Instant>,
     said: Option<Instant>,
 }
 
@@ -30,12 +30,12 @@ impl Announcer {
     pub fn read(&mut self, scene: &Scene, now: Instant) -> Option<Announcement> {
         let state = scene.moods.at(now);
         let before = self.mood.replace(state.mood);
-        let asks = scene.question.as_ref();
-        let asked = std::mem::replace(&mut self.asked, asks.map(|question| question.since));
-        let is_urgent = self.asked.is_some() && self.asked != asked;
-        let words = match asks {
-            Some(question) if is_urgent => about(question),
-            // It waits for an answer, and that was said.
+        let wants = wants(scene);
+        let told = std::mem::replace(&mut self.told, wants.as_ref().map(|(since, _)| *since));
+        let is_urgent = self.told.is_some() && self.told != told;
+        let words = match wants {
+            Some((_, words)) if is_urgent => words,
+            // It waits, and that was said.
             Some(_) => return None,
             None => mood(&state),
         };
@@ -47,6 +47,16 @@ impl Announcer {
         self.said = Some(now);
         Some(Announcement { words, is_urgent })
     }
+}
+
+/// What it wants to do, and when that came up.
+fn wants(scene: &Scene) -> Option<(Instant, String)> {
+    let asks = scene.question.as_ref();
+    let asks = asks.map(|question| (question.since, about(question)));
+    asks.or_else(|| {
+        let notice = scene.notice.as_ref()?;
+        Some((notice.since, format!("{NAME}: {}. {}", notice.about, notice.stops)))
+    })
 }
 
 fn mood(state: &State) -> String {
@@ -90,7 +100,7 @@ mod tests {
     use crate::stage::Stage;
 
     #[test]
-    fn it_says_what_changes_and_a_question_at_once() {
+    fn it_says_what_changes_and_what_it_wants_at_once() {
         let start = Instant::now();
         let at = |ms: u64| start + Duration::from_millis(ms);
         let (mut stage, scene) = Stage::new(Choices::default(), start);
@@ -125,5 +135,10 @@ mod tests {
         assert_eq!(said(5000), calmly("Dardo: No connection to the brain"));
         stage.label(Label::Listening, at(5100));
         assert_eq!(said(9600), calmly("Dardo is idle"));
+
+        stage.notice("Send “Hi” to Ana", "Say “cancel” to stop", at(9700));
+        let told = Some(("Dardo: Send “Hi” to Ana. Say “cancel” to stop".to_owned(), true));
+        assert_eq!(said(9700), told, "with how to stop it");
+        assert_eq!(said(20_000), None, "once");
     }
 }

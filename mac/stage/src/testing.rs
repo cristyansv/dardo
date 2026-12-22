@@ -32,6 +32,8 @@ pub struct Read {
     pub bubble: Option<String>,
     /// What the question is about.
     pub asks: Option<String>,
+    /// What it does by itself in a moment, and how to stop that.
+    pub notice: Option<(String, String)>,
     /// How many drawings there are.
     pub drawings: usize,
     /// Where the companion was sent.
@@ -50,6 +52,7 @@ impl Scene {
             },
             bubble: self.speech(now).map(|bubble| bubble.text.clone()),
             asks: self.question.as_ref().map(|question| question.about.clone()),
+            notice: (self.notice.as_ref()).map(|notice| (notice.about.clone(), notice.stops.clone())),
             drawings: self.marks.iter().filter(|mark| !mark.life.is_gone(now)).count(),
             goes_to: self.trip.as_ref().and_then(|trip| trip.to),
             voice: self.voice,
@@ -241,9 +244,12 @@ mod tests {
             (asked.pill.as_str(), asked.asks.as_deref()),
             ("Press Send", Some("Press Send"))
         );
+        stage.notice("Send “Hi” to Ana", "Say “cancel” to stop", at(2));
+        let told = Some(("Send “Hi” to Ana".to_owned(), "Say “cancel” to stop".to_owned()));
+        assert_eq!((read(2).asks, read(2).notice), (None, told));
         stage.answered(true, at(2));
         let answered = read(2);
-        assert_eq!((answered.pill.as_str(), answered.asks), ("Working", None));
+        assert_eq!((answered.pill.as_str(), answered.notice), ("Working", None));
     }
 
     #[test]
