@@ -162,6 +162,9 @@ pub fn the_first_steps_open_by_themselves_and_go(mtm: MainThreadMarker) {
     stage.app.hear(samples::refused());
     stage.press("Open System Settings");
     assert!(matches!(stage.wishes()[..], [Wish::OpenSystemSettings]));
+    stage.app.hear(samples::stale());
+    stage.press("Restart Dardo");
+    assert!(stage.mac.comes_back.get() && stage.mac.has_quit.get());
 
     // Freefall is opened again, before all of it is there and after that.
     stage.close();

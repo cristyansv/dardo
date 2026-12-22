@@ -129,6 +129,10 @@ impl App {
             Todo::Browse(page) => self.host.browse(page),
             Todo::OpenAtLogin(on) => self.later(self.host.open_at_login(on), |own, login| own.login = login),
             Todo::Close(window) => self.windows.frame(window).close(),
+            Todo::Restart => {
+                self.host.come_back();
+                self.host.quit();
+            }
             Todo::Quit => self.host.quit(),
         }
     }

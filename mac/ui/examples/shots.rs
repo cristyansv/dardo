@@ -71,6 +71,7 @@ fn main() {
         ("asks", samples::installed()),
         ("allowing", samples::allowing()),
         ("refused", samples::refused()),
+        ("stale", samples::stale()),
         ("done", samples::ready()),
     ] {
         shoot(

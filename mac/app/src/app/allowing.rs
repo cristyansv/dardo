@@ -28,6 +28,8 @@ pub(super) struct Asked {
     lack: Lack,
     /// When they last had macOS in front of them.
     since: Instant,
+    /// They were in its settings.
+    went: bool,
 }
 
 impl App {
@@ -50,7 +52,11 @@ impl App {
     /// macOS does not say when the user has done it.
     fn wait_for(&mut self, lack: Option<Lack>) {
         let since = Instant::now();
-        self.asked = lack.map(|lack| Asked { lack, since });
+        self.asked = lack.map(|lack| Asked {
+            lack,
+            since,
+            went: false,
+        });
         self.view.asked = lack.map(|lack| (lack, Way::Asks));
         let looks = unfold(PATIENCE, |left| async move {
             sleep(Duration::from_secs(1)).await;
@@ -74,12 +80,17 @@ impl App {
         let front = mac.desk().front().and_then(|app| app.bundle);
         let is_there = front.as_deref() == Some(SETTINGS);
         if is_there {
-            asked.since = Instant::now();
+            (asked.since, asked.went) = (Instant::now(), true);
         }
         // Of the others macOS never says that it has asked.
         let is_refused = asked.lack == Lack::Microphone && mac.access(Permission::Microphone) != Access::NotAsked;
         let is_over = !is_there && (is_refused || asked.since.elapsed() >= SOON);
-        self.view.asked = Some((asked.lack, if is_over { Way::Settings } else { Way::Asks }));
+        let way = match (is_over, asked.lack) {
+            (false, _) => Way::Asks,
+            (true, Lack::Screen) if asked.went => Way::Restart,
+            (true, _) => Way::Settings,
+        };
+        self.view.asked = Some((asked.lack, way));
     }
 }
 

@@ -53,6 +53,8 @@ pub enum Todo {
     Browse(&'static str),
     OpenAtLogin(bool),
     Close(Window),
+    /// Quit, and come back.
+    Restart,
     Quit,
 }
 

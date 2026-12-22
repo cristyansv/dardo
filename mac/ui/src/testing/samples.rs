@@ -217,6 +217,15 @@ pub fn refused() -> View {
     }
 }
 
+/// Only a new start sees whether it may look at the screen now.
+pub fn stale() -> View {
+    View {
+        lacks: [Lack::Screen].into(),
+        asked: Some((Lack::Screen, Way::Restart)),
+        ..allowing()
+    }
+}
+
 /// Nothing goes on, and nothing did.
 pub fn new() -> View {
     View {

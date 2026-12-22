@@ -130,6 +130,8 @@ pub enum Way {
     Asks,
     /// They did not allow it, and its settings are left.
     Settings,
+    /// They were there, and only an app that begins sees what they changed.
+    Restart,
 }
 
 /// Who hears the microphone.

@@ -18,6 +18,7 @@ fn ours() -> Vec<Case> {
         samples::installed(),
         samples::allowing(),
         samples::refused(),
+        samples::stale(),
         samples::ready(),
     ];
     let steps = steps.map(|view| (Window::FirstSteps, Shown::FirstSteps, view));

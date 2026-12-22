@@ -553,6 +553,22 @@ async fn the_settings_of_macos_are_left_when_its_question_brought_nothing() {
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
+async fn an_app_that_runs_does_not_see_that_it_may_look_at_the_screen() {
+    let world = macos_asks().await;
+    world.mac.access.borrow_mut().remove(&Permission::Microphone);
+    world.mac.access.borrow_mut().remove(&Permission::Accessibility);
+    sleep(Duration::from_secs(10)).await;
+    let now = |way| Some((Lack::Screen, way));
+    assert_eq!(world.view().asked, now(Way::Settings), "they were not there");
+    open_the_settings_of_macos(&world);
+    sleep(Duration::from_secs(20)).await;
+    assert_eq!(world.view().asked, now(Way::Asks));
+    world.mac.desk.quit(SYSTEM_SETTINGS);
+    sleep(Duration::from_secs(7)).await;
+    assert_eq!(world.view().asked, now(Way::Restart));
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
 async fn nothing_more_is_asked_after_a_no() {
     let world = macos_asks().await;
     world.lack(Permission::Microphone, Access::Denied);

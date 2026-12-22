@@ -3,7 +3,9 @@
 
 use freefall_app::{View, Way, Wish};
 use freefall_data::Lack;
+use freefall_stage::brand::NAME;
 
+use crate::own::Todo;
 use crate::page::{Control, Mark, Page, Row, Tone, bare, dart, line, primary, sentence, title};
 
 /// In the order macOS asks for it.
@@ -35,7 +37,7 @@ fn need(view: &View, lack: Lack, what_for: &str) -> Row {
     }
     match view.asked.filter(|(asked, _)| *asked == lack) {
         Some((_, Way::Asks)) => row.marked(Mark::Dot(Tone::Busy)),
-        Some((_, Way::Settings)) => row.marked(Mark::Failed),
+        Some((_, Way::Settings | Way::Restart)) => row.marked(Mark::Failed),
         None => row,
     }
 }
@@ -48,6 +50,7 @@ fn way_on(view: &View) -> Option<Control> {
         Some((_, Way::Settings)) => Some(primary("Open System Settings", |own| {
             own.wish(Wish::OpenSystemSettings);
         })),
+        Some((_, Way::Restart)) => Some(primary(format!("Restart {NAME}"), |own| own.todo.push(Todo::Restart))),
         None => is_needed(view).then(|| {
             primary("Allow", |own| {
                 own.wish(Wish::Agree(true));
@@ -116,6 +119,16 @@ mod tests {
         assert_eq!((marks(&view), controls(&view)), ([Some(Mark::Failed), None, None], 2));
         page(&view).press("Open System Settings", &mut own);
         assert!(matches!(own.wishes()[..], [Wish::OpenSystemSettings]));
+    }
+
+    #[test]
+    fn a_yes_that_only_a_new_start_sees_needs_one() {
+        let mut own = Own::default();
+        let mut view = asked(Lack::Screen, Way::Restart);
+        view.lacks = [Lack::Screen].into();
+        assert_eq!(marks(&view), [Some(Mark::Done), Some(Mark::Done), Some(Mark::Failed)]);
+        page(&view).press("Restart Dardo", &mut own);
+        assert!(matches!(own.todo[..], [Todo::Restart]));
     }
 
     #[test]
