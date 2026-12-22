@@ -225,8 +225,8 @@ async fn a_dry_run_types_whatever_has_the_keys() {
 #[tokio::test(start_paused = true)]
 async fn a_field_may_take_the_keys_a_little_later() {
     for (comes_ms, is_new, runs, within_ms) in [
-        (200, false, true, 200..260),
-        (900, false, false, 500..560),
+        (700, false, true, 700..760),
+        (1400, false, false, 1000..1060),
         // Nothing has moved them for a while, and nothing will.
         (200, true, false, 0..10),
     ] {

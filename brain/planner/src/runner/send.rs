@@ -19,9 +19,10 @@ use crate::reaction::Before;
 use crate::refusal::{self, Refusal, lets_go};
 use crate::sight;
 
-/// How long the field of a search or a dialog that just opened may take to get
-/// the keys, in seconds. A refusal costs a whole turn of the model.
-const FIELD_COMES_WITHIN: f64 = 0.5;
+/// How long the field of a search or a new mail that just opened may take to
+/// get the keys, in seconds. A refusal costs a turn of the model, and that is
+/// longer.
+const FIELD_COMES_WITHIN: f64 = 1.0;
 const LOOKS_EVERY: Duration = Duration::from_millis(50);
 
 /// What a client says of an element that went away or is another one by now.
