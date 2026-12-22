@@ -21,7 +21,7 @@ pub fn page(view: &View, own: &Own) -> Page {
     let history = button("Open", |own| own.open(Window::History)).named("Open the history");
     let last = [
         microphone(settings, own),
-        line("Ask before what I did not ask for").with(asks),
+        line("Ask before anything I didn’t ask for").with(asks),
         line("What is sent").with(sent),
         line("History").with(history),
         version(view),
@@ -76,7 +76,7 @@ fn microphone(settings: &Settings, own: &Own) -> Row {
         .microphones
         .iter()
         .map(|one| (Some(one.id.clone()), one.name.clone()));
-    let mut options: Vec<_> = [(None, "The usual one".to_owned())].into_iter().chain(here).collect();
+    let mut options: Vec<_> = [(None, "System default".to_owned())].into_iter().chain(here).collect();
     if !options.iter().any(|(id, _)| *id == settings.microphone) {
         options.push((settings.microphone.clone(), "One that is not connected".into()));
     }
@@ -123,7 +123,7 @@ mod tests {
                 "Talk key",
                 "⌃Space",
                 "Microphone",
-                "Ask before what I did not ask for",
+                "Ask before anything I didn’t ask for",
                 "What is sent",
                 "History",
                 &format!("{NAME} 1.2.3"),
@@ -142,7 +142,7 @@ mod tests {
         };
         let usual = Settings::default();
         let page = shown(&own);
-        page.turn("Ask before what I did not ask for", !usual.confirmations, &mut own);
+        page.turn("Ask before anything I didn’t ask for", !usual.confirmations, &mut own);
         page.choose("Microphone", "AirPods", &mut own);
         let expected = Settings {
             confirmations: !usual.confirmations,
@@ -162,7 +162,7 @@ mod tests {
         assert_eq!(
             page.options("Microphone"),
             (
-                vec!["The usual one", "One that is not connected"],
+                vec!["System default", "One that is not connected"],
                 Some("One that is not connected")
             )
         );
