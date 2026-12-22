@@ -10,7 +10,7 @@ use std::time::Duration;
 use freefall_kernel::connection::Message;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::testing::{ScriptedDecider, ScriptedModel, ScriptedRecognizer};
-use freefall_kernel::{Config, Decider, Job, Model, Recognizer};
+use freefall_kernel::{Config, Job, Model, Recognizer};
 use freefall_live::Finder;
 use freefall_picture::Picture;
 use freefall_planner::{AppNotes, Ids, Journal};
@@ -24,7 +24,7 @@ use tokio::time::sleep;
 use super::workplace::Workplace;
 use super::{Session, Shared};
 use crate::owner::Standing;
-use crate::services::{Call, LiveParts, Services};
+use crate::services::{Call, Judge, LiveParts, Services};
 
 pub const WIDTH: usize = 128;
 pub const HEIGHT: usize = 96;
@@ -70,9 +70,14 @@ impl Services for FakeServices {
         Ok(self.model.borrow().clone())
     }
 
-    fn decider(&self, spec: &str) -> Option<Rc<dyn Decider>> {
+    /// As in the program, the offline words are nobody to ask.
+    fn decider(&self, spec: &str) -> Judge {
         self.asked.borrow_mut().push(spec.to_owned());
-        Some(self.decider.clone())
+        match spec {
+            "local" => Ok(None),
+            "acme" => Err("unknown decider 'acme'".into()),
+            _ => Ok(Some(self.decider.clone())),
+        }
     }
 
     fn speech(&self) -> Rc<dyn Recognizer> {

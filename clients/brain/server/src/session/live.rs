@@ -123,7 +123,8 @@ impl LiveMode {
                 planning: self.planning.clone(),
             }),
             eyes: Eyes::new(place.screen.ring.clone(), place.screen.hold.clone()),
-            judge: place.decider(),
+            // One that cannot be made is told with the first line.
+            judge: place.decider().unwrap_or_default(),
             pointer: place.services.model(pointer).ok(),
         }
     }

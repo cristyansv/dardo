@@ -139,7 +139,7 @@ fn tasks(place: &Workplace) -> Value {
 }
 
 async fn judge(place: &Workplace, questions: &[Question]) -> Result<Vec<Answer>, String> {
-    let judge = place.decider().ok_or(NO_JUDGE)?;
+    let judge = place.decider()?.ok_or(NO_JUDGE)?;
     place.screen.fresh().await?;
     let images = place.screen.ring.latest(JUDGED_FRAMES);
     let about = Observation {

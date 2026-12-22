@@ -110,7 +110,7 @@ impl RunHands {
     }
 
     fn note_focus(&self, cmd: &Command, id: LineId) {
-        if moves_focus(cmd) {
+        if moves_focus(cmd, self.terms.platform) {
             self.client.reported.focus_moved(self.clock.now(), id);
         }
     }

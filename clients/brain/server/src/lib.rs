@@ -26,7 +26,7 @@ use self::apps::Apps;
 use self::control::Door;
 pub use self::control::{answering, ask, ports};
 use self::owner::{Owner, Standing};
-pub use self::services::{Call, LiveParts, Services};
+pub use self::services::{Call, Judge, LiveParts, Services};
 use self::session::Shared;
 
 /// The sessions of a user's apps. They end when it is dropped.

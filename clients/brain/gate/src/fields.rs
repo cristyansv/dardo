@@ -2,18 +2,21 @@
 
 use std::sync::LazyLock;
 
+use freefall_lines::Command;
 use freefall_lines::commands::element_names;
-use freefall_pycompat::text::{lower, strip};
+use freefall_pycompat::text::{is_format_char, lower, strip};
 use regex::Regex;
 use serde_json::Value;
 
+use crate::keys::has_line_break;
 use crate::linear::{AFTER, BEFORE, IGNORE_CASE, compile};
+use crate::words::sensitive;
 
 /// Text inputs as the clients report them: macOS roles, and "field" and
 /// "combobox" from Windows and Linux. A click or a press leaves keyboard focus
 /// in one of these. A "document" is none of them, though Return may send
 /// there too (`return_may_send`).
-pub const TEXT_INPUT_ROLES: &[&str] = &[
+const TEXT_INPUT_ROLES: &[&str] = &[
     "AXTextField",
     "AXTextArea",
     "AXSearchField",
@@ -83,12 +86,45 @@ static CHAT_OR_TERMINAL: LazyLock<Regex> = LazyLock::new(|| {
     compile(&format!("{BEFORE}(?:{chat}|(?:{terminal}){AFTER})"), IGNORE_CASE)
 });
 
+pub fn is_text_input(el: &Value) -> bool {
+    TEXT_INPUT_ROLES.contains(&role(el))
+}
+
+fn role(el: &Value) -> &str {
+    el.get("role").and_then(Value::as_str).unwrap_or("")
+}
+
+/// The line puts the caret into these fields, or writes one plain line there.
+/// That sends, pays and deletes nothing, whatever a field is called ("Write a
+/// reply"), and only one that asks for something personal has to be judged.
+pub(crate) fn only_writes(cmd: &Command, elements: &[Value]) -> bool {
+    let writes = match cmd.verb.as_str() {
+        "click" | "double" | "el_press" | "el_focus" => true,
+        "type" | "el_type" => is_plain_line(cmd.text()),
+        _ => false,
+    };
+    let personal = |el: &Value| is_secure(el) || element_names(el).into_iter().any(sensitive);
+    writes && !elements.is_empty() && elements.iter().all(|el| is_text_input(el) && !personal(el))
+}
+
+/// It hides what is written.
+pub(crate) fn is_secure(el: &Value) -> bool {
+    let subrole = el.get("subrole");
+    subrole.is_some_and(|s| s.to_string().to_ascii_lowercase().contains("secure"))
+}
+
+/// No line break, no control character (Tab, Escape ...) and no format
+/// character (zero-width, bidirectional).
+pub(crate) fn is_plain_line(text: &str) -> bool {
+    !has_line_break(text) && !text.chars().any(|c| c.is_control() || is_format_char(c))
+}
+
 /// A text input whose Return can send or submit: every one but a single-line
 /// search or address field and, in an editor app, the document itself. `app`
 /// is the bundle id of the app the line goes to, when that is known and Return
 /// goes down alone or with Shift.
 pub(crate) fn return_may_send(el: &Value, app: Option<&str>) -> bool {
-    let role = el.get("role").and_then(Value::as_str).unwrap_or("");
+    let role = role(el);
     if SINGLE_LINE_ROLES.contains(&role) {
         return role != "AXSearchField" && !is_address_bar(el);
     }
@@ -125,6 +161,27 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::testing::line;
+
+    #[test]
+    fn only_plain_words_into_plain_fields_do_nothing_else() {
+        let field = json!({"role": "AXTextArea", "title": "Write a reply"});
+        let button = json!({"role": "AXButton", "title": "Notes"});
+        for (text, elements, only) in [
+            ("click 5 5", vec![&field], true),
+            ("double 5 5", vec![&field], true),
+            ("type \"Delete it\"", vec![&field], true),
+            ("type \"two\\nlines\"", vec![&field], false),
+            ("press return", vec![&field], false),
+            ("drag 1 1 5 5", vec![&field], false),
+            ("click 5 5", vec![], false),
+            ("click 5 5", vec![&button], false),
+            ("click 5 5", vec![&field, &button], false),
+        ] {
+            let elements: Vec<Value> = elements.into_iter().cloned().collect();
+            assert_eq!(only_writes(&line(text), &elements), only, "{text} on {elements:?}");
+        }
+    }
 
     #[test]
     fn return_sends_a_field_that_neither_searches_nor_loads() {

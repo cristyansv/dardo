@@ -3,11 +3,12 @@
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::future::pending;
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_kernel::Frame;
 use freefall_kernel::decider::needs_replan;
+use freefall_kernel::{Decider, Frame};
 use freefall_lines::elements::ElementTable;
 
 use crate::planner::Planner;
@@ -53,8 +54,11 @@ impl Planner {
     /// End the turn when its plan is stale. Returns only then.
     pub(crate) async fn watch(&self, base: &Rc<Frame>, asked: f64) {
         let Parts { settings, ring, .. } = self.parts();
-        if settings.dry_run() || settings.guide() || self.decider.is_none() {
-            return std::future::pending().await;
+        let Some(judge) = self.minds.decider.as_deref() else {
+            return pending().await;
+        };
+        if settings.dry_run() || settings.guide() {
+            return pending().await;
         }
         let mut seen = base.seq;
         loop {
@@ -67,7 +71,7 @@ impl Planner {
             };
             let frame = ring.newest().filter(|f| news(f)).unwrap_or(first);
             seen = frame.seq;
-            if self.is_stale(&frame, base).await {
+            if self.is_stale(judge, &frame, base).await {
                 self.runner
                     .story
                     .tell("The screen changed unexpectedly; re-plan from the new screenshot.");
@@ -76,7 +80,7 @@ impl Planner {
         }
     }
 
-    async fn is_stale(&self, frame: &Rc<Frame>, base: &Frame) -> bool {
+    async fn is_stale(&self, judge: &dyn Decider, frame: &Rc<Frame>, base: &Frame) -> bool {
         let described = |f: &Frame| f.seq == frame.seq && f.details().is_some();
         self.parts().ring.wait_for(described, DESCRIPTION).await;
         if let Some(area) = changed_area(frame).filter(|_| same_windows(frame, base)) {
@@ -94,7 +98,7 @@ impl Planner {
         let story = self.runner.story.recent(6);
         let plan = if story.is_empty() { self.runner.task() } else { &story };
         let text = format!("Task: {}\nPlan so far: {plan}", self.runner.task());
-        self.probability(needs_replan(), &text, frame)
+        self.probability(judge, needs_replan(), &text, frame)
             .await
             .is_some_and(|p| p >= STALE)
     }

@@ -1,5 +1,9 @@
 //! What the gate says about one line.
 
+use serde_json::Value;
+
+use crate::question;
+
 /// From the loosest to the strictest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Action {
@@ -32,6 +36,9 @@ pub struct Verdict {
     /// Allowed without asking the decider: the client must refuse the line
     /// when the field does not take keyboard focus (`AX_FOCUS_FAILED`).
     pub fast: bool,
+    /// The element the line acts on, if anybody knows, and of two the one
+    /// that made it ask.
+    pub target: Option<Value>,
 }
 
 impl Verdict {
@@ -43,6 +50,7 @@ impl Verdict {
             backend: String::new(),
             decision_ms: None,
             fast: false,
+            target: None,
         }
     }
 
@@ -56,6 +64,11 @@ impl Verdict {
 
     pub fn deny(reason: impl Into<String>) -> Verdict {
         Verdict::new(Action::Deny, reason)
+    }
+
+    /// The app's name for what the line acts on, in quotes: `"Send"`.
+    pub fn on(&self) -> Option<String> {
+        self.target.as_ref().map(question::name)
     }
 
     /// `other` when it is stricter, with what judged this one.

@@ -31,6 +31,8 @@ pub(crate) struct Risk {
 pub(crate) struct Case<'a> {
     pub cmd: &'a Command,
     pub elements: &'a [Value],
+    /// Neither its text nor the name of a field can do harm (`only_writes`).
+    pub only_writes: bool,
     pub frame: Option<&'a Rc<Frame>>,
     pub context: &'a str,
 }
@@ -46,7 +48,9 @@ pub(crate) async fn judge(case: &Case<'_>, decider: Option<&dyn Decider>, limit:
     // report" does not make every step of it ask. A pixel click or plain
     // typing says nothing about its target, and Return in a known field may
     // still send: then the task's words count too.
-    let judged = if case.elements.is_empty() || is_focus_key(case.cmd) {
+    let judged = if case.only_writes {
+        ""
+    } else if case.elements.is_empty() || is_focus_key(case.cmd) {
         &text
     } else {
         &action
@@ -182,6 +186,7 @@ mod tests {
         let case = Case {
             cmd,
             elements: crate::floor::elements(cmd, targets),
+            only_writes: false,
             frame: None,
             context,
         };

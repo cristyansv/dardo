@@ -23,7 +23,7 @@ use super::refusal::Refusal;
 use super::screen::Screen;
 use super::terms::Terms;
 use super::wire::Wire;
-use crate::services::Services;
+use crate::services::{Judge, Services};
 
 pub struct Workplace {
     pub config: Rc<Config>,
@@ -80,7 +80,7 @@ impl Workplace {
     }
 
     /// The decider of the user's settings.
-    pub fn decider(&self) -> Option<Rc<dyn Decider>> {
+    pub fn decider(&self) -> Judge {
         self.services.decider(&self.config.decider)
     }
 
@@ -146,7 +146,7 @@ impl Workplace {
         unless(turn.stopped(), self.screen.fresh())
             .await
             .map_err(|_| INTERRUPTED)??;
-        let run = self.run(turn, "", Space::Pixels, self.decider())?;
+        let run = self.run(turn, "", Space::Pixels, self.decider()?)?;
         match run.finish(unwanted, run.runner.act(lines)).await {
             (_, Some(_)) => Err(INTERRUPTED.into()),
             (ended, None) => Ok(ended?),

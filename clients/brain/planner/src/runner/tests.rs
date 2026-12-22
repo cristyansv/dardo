@@ -65,26 +65,38 @@ async fn a_no_from_the_user_stops_everything_after_it() {
     world.user.says_no.set(true);
     let log = on(&world, &["click 10 55", "press return"]).await;
     assert!(log[0].starts_with("click 10 55 (denied: "), "{log:?}");
-    assert_eq!(*world.user.asked.borrow(), ["click 10 55"]);
+    assert_eq!(*world.user.asked.borrow(), ["Press \"Send\""]);
     assert_eq!(*world.hands.calls.borrow(), ["withdraw click 10 55"]);
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_click_is_judged_by_what_the_client_finds_there() {
     let there = |title: &str| json!({"role": "AXButton", "title": title});
-    for (there, asked) in [
-        (None, &[][..]),
-        (Some(there("Save")), &[]),
+    for (there, log, asked) in [
+        (None, "click 10 55 (ok)", &[][..]),
+        (Some(there("Save")), "click 10 55 on \"Save\" (ok)", &[]),
         (
             Some(there("Delete account")),
-            &["click 10 55 (button \"Delete account\")"],
+            "click 10 55 on \"Delete account\" (ok)",
+            &["Press \"Delete account\""],
         ),
     ] {
         let world = World::new(settings());
         world.hands.there.replace(there);
-        assert_eq!(on(&world, &["click 10 55"]).await, ["click 10 55 (ok)"]);
+        assert_eq!(on(&world, &["click 10 55"]).await, [log]);
         assert_eq!(*world.user.asked.borrow(), asked);
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_field_is_written_into_after_a_click_and_only_return_asks() {
+    let world = World::new(settings());
+    let field = json!({"role": "AXTextArea", "title": "Write a reply"});
+    world.hands.there.replace(Some(field));
+    on(&world, &["click 10 55", "type \"Yes, on Friday\""]).await;
+    assert!(world.user.asked.borrow().is_empty());
+    on(&world, &["click 10 55", "press return"]).await;
+    assert_eq!(*world.user.asked.borrow(), ["Press Return in \"Write a reply\""]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -149,7 +161,7 @@ async fn a_field_that_refuses_focus_is_judged_again() {
         *world.hands.calls.borrow(),
         ["try type #1 \"hello\"", "run type #1 \"hello\""]
     );
-    assert_eq!(log, ["type #1 \"hello\" (ok)"]);
+    assert_eq!(log, ["type #1 \"hello\" on \"Subject\" (ok)"]);
 }
 
 #[tokio::test(start_paused = true)]

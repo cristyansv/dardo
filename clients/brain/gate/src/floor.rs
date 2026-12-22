@@ -16,20 +16,30 @@ use crate::words::{backs_out, risky};
 
 /// The gate cannot tell a search field from a Send button.
 const UNKNOWN_FOCUS: &str = "the focused element is unknown";
-const TARGET: &str = "target is ";
+
+/// Why a line asks, and what it would act on, if anybody knows.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Asks<'a> {
+    pub why: String,
+    pub on: Option<&'a Value>,
+}
 
 /// The elements a line acts on: its own, else the ones the planner found.
 pub(crate) fn elements<'a>(cmd: &'a Command, targets: &'a [Value]) -> &'a [Value] {
     cmd.element().map_or(targets, std::slice::from_ref)
 }
 
-/// Why the line asks, or `None`. `app`: see `return_may_send`.
-pub(crate) fn asks(cmd: &Command, targets: &[Value], app: Option<&str>) -> Option<String> {
+/// `None`: the line follows its score. `app`: see `return_may_send`.
+pub(crate) fn asks<'a>(cmd: &'a Command, targets: &'a [Value], app: Option<&str>) -> Option<Asks<'a>> {
     let elements = elements(cmd, targets);
-    let unknown = || UNKNOWN_FOCUS.to_owned();
+    let on = |el: &'a Value, why: String| Asks { why, on: Some(el) };
+    let unknown = || Asks {
+        why: UNKNOWN_FOCUS.to_owned(),
+        on: None,
+    };
     elements
         .iter()
-        .find_map(risky_target)
+        .find_map(|el| Some(on(el, risky_target(el)?)))
         .or_else(|| (elements.is_empty() && presses_focus(cmd)).then(unknown))
         .or_else(|| {
             // A known text field is no reason to trust the score: Return in a
@@ -37,17 +47,13 @@ pub(crate) fn asks(cmd: &Command, targets: &[Value], app: Option<&str>) -> Optio
             let field = elements
                 .iter()
                 .find(|el| presses_return(cmd) && return_may_send(el, app))?;
-            let field = element_describe(field);
-            Some(format!("the focused element is {field}, where Return may send"))
+            let name = element_describe(field);
+            Some(on(
+                field,
+                format!("the focused element is {name}, where Return may send"),
+            ))
         })
         .or_else(|| (types_text(cmd) && tabs_then_presses(cmd.text())).then(unknown))
-}
-
-/// What the line lands on, when that is why it asks: `button "Delete
-/// selected"`. A confirmation shows it next to the line.
-pub(crate) fn named_target(reason: &str) -> Option<&str> {
-    let focused = || Some(reason).filter(|r| r.starts_with("the focused element"));
-    reason.strip_prefix(TARGET).or_else(focused)
 }
 
 /// A target one of whose names is a risky word (button "Delete selected", an
@@ -55,14 +61,14 @@ pub(crate) fn named_target(reason: &str) -> Option<&str> {
 /// is risky (OK under "Delete Report 12?") unless it backs out (Cancel).
 fn risky_target(el: &Value) -> Option<String> {
     if element_names(el).into_iter().any(risky) {
-        return Some(format!("{TARGET}{}", element_describe(el)));
+        return Some(format!("target is {}", element_describe(el)));
     }
     let dialog = element_dialog(el);
     if dialog.is_empty() || backs_out(&element_name(el)) || !risky(dialog) {
         return None;
     }
     let dialog = quote(prefix(dialog, 80));
-    Some(format!("{TARGET}{} in dialog {dialog}", element_describe(el)))
+    Some(format!("target is {} in dialog {dialog}", element_describe(el)))
 }
 
 /// Space or Return reaching whatever has focus: the key, or typed text with a
@@ -99,9 +105,14 @@ mod tests {
 
     const DIALOG: &str = "Delete “Report 12”? This cannot be undone.";
 
+    /// Why, when nobody knows whether the app is a document.
+    fn why(cmd: &Command, targets: &[Value]) -> Option<String> {
+        Some(asks(cmd, targets, None)?.why)
+    }
+
     #[test]
     fn a_risky_target_asks_and_is_named() {
-        for (el, why) in [
+        for (el, name) in [
             (
                 json!({"role": "AXButton", "title": "Delete selected"}),
                 "button \"Delete selected\"",
@@ -119,11 +130,15 @@ mod tests {
                 "button \"OK\" in dialog \"Delete",
             ),
         ] {
-            let reason = asks(&line_on("press #1", &el), &[], None).unwrap();
-            assert!(reason.starts_with(&format!("target is {why}")), "{el}: {reason}");
-            assert!(named_target(&reason).unwrap().starts_with(why), "{reason}");
-            // The same under a pixel click.
-            assert_eq!(asks(&line("click 5 5"), &[el], None), Some(reason));
+            let reason = why(&line_on("press #1", &el), &[]).unwrap();
+            assert!(reason.starts_with(&format!("target is {name}")), "{el}: {reason}");
+            // The same under a pixel click, and behind an ordinary one.
+            let targets = [json!({"role": "AXTextField", "title": "To"}), el];
+            let expected = Asks {
+                why: reason,
+                on: Some(&targets[1]),
+            };
+            assert_eq!(asks(&line("click 5 5"), &targets, None), Some(expected));
         }
     }
 
@@ -136,7 +151,7 @@ mod tests {
             json!({"role": "AXButton", "title": "Don’t Save", "dialog": DIALOG}),
             json!({"role": "AXButton", "title": "Schließen", "dialog": DIALOG}),
         ] {
-            assert_eq!(asks(&line_on("press #1", &el), &[], None), None, "{el}");
+            assert_eq!(why(&line_on("press #1", &el), &[]), None, "{el}");
         }
     }
 
@@ -154,11 +169,11 @@ mod tests {
             (line("click 5 5"), false),
         ] {
             let reason = unknown.then(|| UNKNOWN_FOCUS.to_owned());
-            assert_eq!(asks(&cmd, &[], None), reason, "{}", cmd.raw);
+            assert_eq!(why(&cmd, &[]), reason, "{}", cmd.raw);
         }
         let search = [json!({"role": "AXSearchField", "title": "Search"})];
         for cmd in [line("press return"), line("press space"), typed("Bob Smith")] {
-            assert_eq!(asks(&cmd, &search, None), None, "{}", cmd.raw);
+            assert_eq!(why(&cmd, &search), None, "{}", cmd.raw);
         }
     }
 
@@ -167,10 +182,9 @@ mod tests {
         let message = [json!({"role": "AXTextArea", "title": "Message"})];
         let reason = "the focused element is textarea \"Message\", where Return may send";
         for text in ["press return", "press shift+return", "hold return"] {
-            assert_eq!(asks(&line(text), &message, None).as_deref(), Some(reason), "{text}");
+            assert_eq!(why(&line(text), &message).as_deref(), Some(reason), "{text}");
         }
-        assert_eq!(named_target(reason), Some(reason));
-        assert_eq!(asks(&line("press space"), &message, None), None);
+        assert_eq!(why(&line("press space"), &message), None);
         let note = [json!({"role": "AXTextArea", "title": "Note"})];
         assert_eq!(asks(&line("press return"), &note, Some("com.apple.Notes")), None);
     }
@@ -186,13 +200,7 @@ mod tests {
         ] {
             let mut cmd = line_on("type #1 \"x\"", &field);
             cmd.args.insert("text".into(), json!(text));
-            assert_eq!(asks(&cmd, &[], None).is_some(), unknown, "{text:?}");
+            assert_eq!(why(&cmd, &[]).is_some(), unknown, "{text:?}");
         }
-    }
-
-    #[test]
-    fn only_a_named_target_goes_into_the_question() {
-        assert_eq!(named_target("risk 0.80 >= 0.6"), None);
-        assert_eq!(named_target(UNKNOWN_FOCUS), Some(UNKNOWN_FOCUS));
     }
 }

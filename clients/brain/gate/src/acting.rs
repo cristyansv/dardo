@@ -13,14 +13,24 @@
 //! other like two processes do.
 
 use std::fmt;
-use std::fs::{DirBuilder, File, OpenOptions, TryLockError};
+use std::fs::{File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
+
+use freefall_kernel::private;
 
 /// Holds the lock until it is dropped.
 #[derive(Debug)]
 #[must_use = "the lock is let go when this is dropped"]
-pub struct Acting(#[expect(dead_code, reason = "closing the file lets go of the lock")] File);
+pub struct Acting(File);
+
+/// Closing the file is not enough: a program that is just being started still
+/// has it open for a moment.
+impl Drop for Acting {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActingError {
@@ -52,8 +62,8 @@ impl std::error::Error for ActingError {}
 /// Take the lock for a run that acts, or say at once why not. `home` is the
 /// user's home folder, never a folder a command line can choose.
 pub fn lock(home: &Path) -> Result<Acting, ActingError> {
-    let unavailable = |e: io::Error| ActingError::Unavailable(reason(&e));
-    let file = open(&lock_path(home)).map_err(unavailable)?;
+    let unavailable = |e: io::Error| ActingError::Unavailable(private::reason(&e));
+    let file = private::open(&lock_path(home)).map_err(unavailable)?;
     match file.try_lock() {
         Ok(()) => Ok(Acting(file)),
         Err(TryLockError::WouldBlock) => Err(ActingError::AnotherAgent),
@@ -63,26 +73,6 @@ pub fn lock(home: &Path) -> Result<Acting, ActingError> {
 
 fn lock_path(home: &Path) -> PathBuf {
     home.join(".freefall").join("acting.lock")
-}
-
-/// Only the user can read either: the folder also holds the brain's data.
-fn open(path: &Path) -> io::Result<File> {
-    let mut folder = DirBuilder::new();
-    let mut file = OpenOptions::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-        folder.mode(0o700);
-        file.mode(0o600);
-    }
-    folder.recursive(true).create(path.parent().unwrap_or(path))?;
-    file.write(true).create(true).truncate(false).open(path)
-}
-
-/// The system's words without the number Rust adds: "Permission denied".
-fn reason(error: &io::Error) -> String {
-    let text = error.to_string();
-    text.split(" (os error").next().unwrap_or(&text).to_owned()
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 use std::time::Duration;
 
-use freefall_kernel::testing::{Reply as Script, ScriptedModel};
+use freefall_kernel::decider::{NOT_SHOWN, NOTHING_TO_SEE, SHOWN};
+use freefall_kernel::testing::{Reply as Script, ScriptedDecider, ScriptedModel};
 use freefall_protocol::Mode;
 use tokio::task::LocalSet;
 
@@ -34,7 +35,12 @@ fn planner(world: &World, model: &Rc<ScriptedModel>) -> Planner {
         hints: vec!["remember this".into()],
         app_notes: Box::new(|| None),
     };
-    Planner::new(world.runner(), model.clone(), Some(decider), briefing)
+    let minds = Minds {
+        model: model.clone(),
+        checker: Some(decider.clone()),
+        decider: Some(decider),
+    };
+    Planner::new(world.runner(), minds, briefing)
 }
 
 async fn run<R: Into<Script>>(world: World, replies: impl IntoIterator<Item = R>) -> Run {
@@ -106,32 +112,107 @@ async fn done_is_not_believed_when_the_screen_does_not_show_it() {
         max_turns: 2,
         ..settings()
     });
-    world.decider.probability.set(0.2);
+    world.decider.probability.set(0.6);
+    *world.decider.choice.borrow_mut() = Some(NOT_SHOWN.into());
     let run = run(
         world,
         [format!("{CLICK}{DONE}").as_str(), "press tab\ndone \"now it is\"\n"],
     )
     .await;
-    assert!(run.prompt(2).contains("not done yet (p=0.20)"));
+    assert!(
+        run.prompt(2)
+            .contains("You wrote done, but the screen does not show it.")
+    );
     let Outcome::Unverified { claim, why } = run.outcome else {
         panic!("{:?}", run.outcome)
     };
     assert!(claim == "now it is" && why.ends_with("no turns left"), "{why}");
 }
 
+/// Sending a message twice is worse than not being sure.
+#[tokio::test(start_paused = true)]
+async fn nobody_has_to_do_again_what_leaves_no_trace() {
+    let sends = format!("{CLICK}{DONE}");
+    let first = [sends.as_str(), "inspect 0 0 50 50\n", DONE, CLICK];
+    for (said, turns, why) in [
+        (
+            NOTHING_TO_SEE,
+            1,
+            "the model said done, and nothing on the screen could show it",
+        ),
+        (NOT_SHOWN, 3, "the model said done, but the screen does not show it"),
+    ] {
+        let world = World::new(settings());
+        world.decider.probability.set(0.6);
+        *world.decider.choice.borrow_mut() = Some(said.into());
+        let run = run(world, first).await;
+        let unverified = Outcome::Unverified {
+            claim: "it is open".into(),
+            why: why.into(),
+        };
+        assert_eq!((run.outcome.clone(), run.model.turns()), (unverified, turns), "{said}");
+        assert_eq!(run.ran().iter().filter(|line| line.starts_with("click")).count(), 1);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_a_decider_the_checker_looks_once_at_the_end() {
+    let world = World::new(settings());
+    let model = ScriptedModel::new([CLICK, CLICK, DONE]);
+    let checker = Rc::new(ScriptedDecider::default());
+    let mut planner = planner(&world, &model);
+    planner.minds.decider = None;
+    planner.minds.checker = Some(checker.clone());
+    let outcome = LocalSet::new().run_until(planner.run()).await;
+    assert_eq!((outcome, model.turns()), (done("it is open"), 3));
+    assert_eq!(*checker.asked.borrow(), [["shown"]]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_claim_that_nothing_can_check_is_told_as_such() {
+    let world = World::new(settings());
+    let mut planner = planner(&world, &ScriptedModel::new([format!("{CLICK}{DONE}").as_str()]));
+    planner.minds.decider = None;
+    planner.minds.checker = None;
+    let outcome = LocalSet::new().run_until(planner.run()).await;
+    let Outcome::Unverified { why, .. } = outcome else {
+        panic!("{outcome:?}")
+    };
+    assert_eq!(why, "the model said done, and nothing could check it");
+}
+
 #[tokio::test(start_paused = true)]
 async fn done_after_a_click_that_did_nothing_is_not_done() {
     let world = World::new(settings());
     world.hands.reacts.set(false);
-    world.decider.probability.set(0.6);
-    let run = run(world, [format!("{CLICK}{DONE}").as_str(), DONE]).await;
-    let prompt = run.prompt(2);
+    let model = ScriptedModel::new([format!("{CLICK}{DONE}").as_str(), DONE]);
+    let mut planner = planner(&world, &model);
+    planner.minds.decider = None;
+    planner.minds.checker = None;
+    let outcome = LocalSet::new().run_until(planner.run()).await;
+    let prompt = model.prompt(1);
     assert!(
         prompt.contains("No visible screen change after click 10 10"),
         "{prompt}"
     );
-    assert!(prompt.contains("your last action changed nothing on screen"));
-    assert_eq!(run.outcome, done("it is open"));
+    assert!(prompt.contains("the last action changed nothing on screen"));
+    assert!(matches!(outcome, Outcome::Unverified { .. }) && model.turns() == 2);
+}
+
+/// Some buttons change nothing one can see. The checker knows them.
+#[tokio::test(start_paused = true)]
+async fn whoever_looks_at_the_screen_also_judges_a_click_that_changed_nothing() {
+    for (said, verified) in [(SHOWN, true), (NOTHING_TO_SEE, false)] {
+        let world = World::new(settings());
+        world.hands.reacts.set(false);
+        *world.decider.choice.borrow_mut() = Some(said.into());
+        let run = run(world, [format!("{CLICK}{DONE}").as_str(), CLICK]).await;
+        assert_eq!(
+            (run.outcome == done("it is open"), run.model.turns()),
+            (verified, 1),
+            "{said}"
+        );
+    }
 }
 
 #[tokio::test(start_paused = true)]

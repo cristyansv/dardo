@@ -195,7 +195,11 @@ impl ActingTurn for FakeTurn {
             self.0.lines.borrow_mut().push(line.into());
             sleep(self.0.takes.get()).await;
             let how = self.0.ends.borrow_mut().pop_front().unwrap_or(Ok(How::Ran));
-            how.map(|how| Ended { line: line.into(), how })
+            how.map(|how| Ended {
+                line: line.into(),
+                on: None,
+                how,
+            })
         })
     }
 }

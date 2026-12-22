@@ -174,9 +174,41 @@ async fn a_button_that_deletes_asks_at_any_score() {
         [
             "allow press #4",
             "confirm press #15",
-            "asked: press #15 (button \"Delete selected\")"
+            "asked: Press \"Delete selected\""
         ]
     );
+}
+
+/// Live without a decider, "Write a reply" asked before the click into it and
+/// again before each line typed there.
+#[tokio::test]
+async fn a_reply_is_written_without_asking_and_sent_only_after_it() {
+    let desk = desk();
+    let gate = Gate::new(None, desk.user.clone(), desk.settings.clone(), desk.keyboard.clone());
+    let field = json!({"role": "AXTextArea", "title": "Write a reply"});
+    let button = json!({"role": "AXButton", "title": "Reply"});
+    let password = json!({"role": "AXTextField", "title": "Password"});
+    let secret = json!({"role": "AXTextField", "title": "Reply", "subrole": "AXSecureTextField"});
+    for (text, target, held, action) in [
+        ("click 5 5", &field, None, Action::Allow),
+        ("type \"I will send it\"", &field, None, Action::Allow),
+        ("press return", &field, None, Action::Confirm),
+        ("click 5 5", &button, None, Action::Confirm),
+        ("click 5 5", &password, None, Action::Confirm),
+        ("click 5 5", &secret, None, Action::Confirm),
+        // Every letter is a shortcut now.
+        ("type \"m\"", &field, Some("control"), Action::Confirm),
+    ] {
+        let landing = Landing {
+            targets: vec![target.clone()],
+            held: held.map(str::to_owned).into_iter().collect(),
+            app: None,
+        };
+        let verdict = gate
+            .assess(&line(text), None, "Task: reply to Bob", &landing, true)
+            .await;
+        assert_eq!(verdict.action, action, "{text} on {target}: {}", verdict.reason);
+    }
 }
 
 #[tokio::test]
@@ -201,7 +233,7 @@ async fn a_yes_counts_once() {
     let said = desk.run(&["press cmd+delete", "press cmd+delete"]).await;
     assert_eq!(actions(&said), [Action::Allow; 2]);
     assert_eq!(said[0].reason, "deletes: cmd+delete (confirmed by user)");
-    assert_eq!(desk.asked(), ["press cmd+delete"; 2]);
+    assert_eq!(desk.asked(), ["Press Cmd+Delete"; 2]);
 }
 
 #[tokio::test]
@@ -393,26 +425,36 @@ async fn a_refused_line_leaves_no_trace() {
     desk.user.yes.set(true);
     let said = desk.run(&["type \"--yes-live\"", "press return"]).await;
     assert_eq!(actions(&said), [Action::Allow; 2]);
-    assert_eq!(
-        desk.asked().last().unwrap(),
-        "press return (the focused element is unknown)"
-    );
+    assert_eq!(desk.asked().last().unwrap(), "Press Return wherever the cursor is");
 }
 
 #[tokio::test]
-async fn the_question_names_the_keys_already_down() {
-    let desk = desk();
+async fn the_question_names_what_the_line_acts_on_whatever_made_it_ask() {
     let field = json!({"role": "AXTextField", "title": "To"});
-    let landing = Landing {
-        targets: vec![field],
-        ..Landing::default()
-    };
-    desk.run(&["hold shift", "hold fn"]).await;
-    let (gate, cmd) = (desk.gate(), line("press return"));
-    let assessed = gate.assess(&cmd, None, "", &landing, true).await;
-    gate.finalize(&cmd, assessed).await;
-    let target = "the focused element is textfield \"To\", where Return may send";
-    assert_eq!(desk.asked(), [format!("press return ({target}) (held: fn, shift)")]);
+    let (archive, delete) = (
+        json!({"role": "AXButton", "title": "Archive"}),
+        json!({"role": "AXButton", "title": "Delete"}),
+    );
+    for (text, targets, score, words) in [
+        ("press return", vec![&field], 0.0, "Press Return in \"To\""),
+        ("click 40 18", vec![&archive], 4.0, "Press \"Archive\""),
+        ("click 40 18", vec![], 4.0, "Press something the app does not name"),
+        // The one that asks, and not the one it would rather be.
+        ("press space", vec![&field, &delete], 0.0, "Press Space on \"Delete\""),
+        ("press space", vec![&field, &delete], 4.0, "Press Space on \"Delete\""),
+    ] {
+        let desk = desk();
+        desk.decider.score.set(score);
+        let landing = Landing {
+            targets: targets.into_iter().cloned().collect(),
+            ..Landing::default()
+        };
+        desk.run(&["hold shift"]).await;
+        let (gate, cmd) = (desk.gate(), line(text));
+        let assessed = gate.assess(&cmd, None, "", &landing, true).await;
+        gate.finalize(&cmd, assessed).await;
+        assert_eq!(desk.asked(), [format!("{words} while holding Shift")]);
+    }
 }
 
 /// The Windows and Linux clients read the same file in their own tests

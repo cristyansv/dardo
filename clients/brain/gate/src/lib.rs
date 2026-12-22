@@ -6,15 +6,14 @@
 //! (`rules`, `deny`), the fast path for an ordinary text field, a risk score
 //! from the decider (`risk`), and the targets that ask at any score (`floor`).
 //! In its turn it is checked again with the keys held then and the whole line
-//! typed so far, and the user is asked. When something cannot be known, it
-//! asks.
+//! typed so far, and the user is asked, in words that name what is pressed
+//! (`question`). When something cannot be known, it asks. Writing into a text
+//! field never does, whatever the field is called: sending it does.
 //!
-//! The Python gate (`freefall/safety/gate.py`) stays the reference. The rules
-//! get every input its tests fed them, and sweeps of key combinations and code
-//! points (`tests/parity.rs`); the words, every text in `words.json`; the gate,
-//! every call in `runs.json`. All must answer the same, in the same words.
-//! Regenerate the fixtures after any change to it: `make parity-fixtures`,
-//! `tests/fixtures/words.py` and `tests/fixtures/runs.py`.
+//! `tests/fixtures` holds what the Python gate it was ported from said about
+//! thousands of rules, texts and whole calls. It must go on saying the same.
+//! On purpose it differs in 34 of the 10,443 calls (`runs.json`), which write
+//! into a field with a name like "Reply", and in the words of its questions.
 
 pub mod acting;
 mod agent;
@@ -30,6 +29,7 @@ mod linear;
 pub mod privacy;
 #[rustfmt::skip]
 pub mod pypatterns;
+mod question;
 mod reading;
 mod risk;
 pub mod rules;
@@ -46,7 +46,7 @@ pub use freefall_pycompat::{pattern, pyclass};
 
 pub use deny::{deny_text, normalize_for_deny, windows_deny_text};
 pub use fast_path::{AX_FOCUS_FAILED, is_ordinary_field, is_ordinary_name};
-pub use fields::TEXT_INPUT_ROLES;
+pub use fields::is_text_input;
 pub use gate::{Ask, Confirm, Gate, Landing, Settings};
 pub use keyboard::Keyboard;
 pub use typed_line::leaves_field_at;

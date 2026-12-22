@@ -27,6 +27,7 @@ use crate::repeats::Repeat;
 use crate::reply::{Reply, Written};
 use crate::runner::{Parts, Runner, Step, Turned};
 use crate::surprise::Restless;
+use crate::verify::Look;
 
 /// How long the first frame of a session may take.
 const FIRST_FRAME: Duration = Duration::from_secs(5);
@@ -51,13 +52,25 @@ pub struct Briefing {
     pub app_notes: Box<dyn Fn() -> Option<AppNotes>>,
 }
 
+/// Who thinks during a run.
+pub struct Minds {
+    pub model: Rc<dyn Model>,
+    /// Judges the screen while the model works. Without one nobody notices
+    /// that a plan is stale or that the task is already complete.
+    pub decider: Option<Rc<dyn Decider>>,
+    /// Looks at the screen once the model says done. Without one nothing is
+    /// verified.
+    pub checker: Option<Rc<dyn Decider>>,
+}
+
 pub struct Planner {
     pub(crate) runner: Rc<Runner>,
-    model: Rc<dyn Model>,
-    /// Without one nothing is verified, and a stale plan is not noticed.
-    pub(crate) decider: Option<Rc<dyn Decider>>,
+    pub(crate) minds: Minds,
     briefing: Briefing,
     pub(crate) restless: Restless,
+    /// The model heard that the screen does not show its task done, and has
+    /// not acted since.
+    doubted: Cell<bool>,
 }
 
 /// Why a turn ended before its reply did.
@@ -82,18 +95,13 @@ struct Extras {
 }
 
 impl Planner {
-    pub fn new(
-        runner: Rc<Runner>,
-        model: Rc<dyn Model>,
-        decider: Option<Rc<dyn Decider>>,
-        briefing: Briefing,
-    ) -> Planner {
+    pub fn new(runner: Rc<Runner>, minds: Minds, briefing: Briefing) -> Planner {
         Planner {
             runner,
-            model,
-            decider,
+            minds,
             briefing,
             restless: Restless::default(),
+            doubted: Cell::default(),
         }
     }
 
@@ -327,7 +335,7 @@ impl Planner {
             }
         };
         let mut reply = Reply::new(frame, runner.table().as_deref(), settings, &runner.story);
-        let mut stream = self.model.stream(turn);
+        let mut stream = self.minds.model.stream(turn);
         loop {
             let Ok(piece) = unless(runner.halt.asked(), stream.next()).await else {
                 break;
@@ -390,7 +398,7 @@ impl Planner {
         };
         Outcome::Failed {
             why,
-            model: Some(self.model.name().chars().take(80).collect()),
+            model: Some(self.minds.model.name().chars().take(80).collect()),
             late: error.cause == Cause::TimedOut,
         }
     }
@@ -398,6 +406,9 @@ impl Planner {
     /// What a finished turn means for the run.
     async fn judge(&self, n: u32, turned: &Turned, changes: u64) -> ControlFlow<Outcome> {
         let (runner, settings) = (&self.runner, &self.parts().settings);
+        if turned.acted {
+            self.doubted.set(false);
+        }
         if settings.guide() && turned.ran && (turned.done.is_some() || !turned.inspected) {
             // Answered: the user acts next. When every line was refused, the
             // model gets another turn with the reasons.
@@ -424,59 +435,53 @@ impl Planner {
     /// The model said done. Believe it when the screen shows it.
     async fn check_done(&self, n: u32, claim: &str, changes: u64) -> ControlFlow<Outcome> {
         let settings = &self.parts().settings;
+        let done = || {
+            Break(Outcome::Done {
+                summary: Some(claim.into()),
+            })
+        };
         let unverified = |why: String| {
             Break(Outcome::Unverified {
                 claim: claim.into(),
-                why,
+                why: format!("the model said done, {why}"),
             })
         };
-        let doubt = if self.settle().await {
-            Doubt {
-                news:
-                    "You wrote done, but your last action changed nothing on screen, so it did not take effect. If the \
-                       task was already complete before it, reply with done alone; otherwise try another way."
-                        .into(),
-                why: "the model said done, but its last action changed nothing on screen".into(),
-            }
-        } else {
-            match self.verify(claim).await {
-                Ok(None) => {
-                    return Break(Outcome::Done {
-                        summary: Some(claim.into()),
-                    });
-                }
-                Ok(Some(doubt)) => doubt,
-                // It may well have worked: no answer is no reason to do it again.
-                Err(why) if !settings.dry_run() => return unverified(why),
-                Err(_) => {
-                    return Break(Outcome::Done {
-                        summary: Some(claim.into()),
-                    });
-                }
-            }
+        let reacted = self.settle().await;
+        let doubt = match self.verify(claim, reacted).await {
+            Look::Shown => return done(),
+            Look::Unknown(_) if settings.dry_run() => return done(),
+            // It may well have worked: no answer is no reason to do it again.
+            Look::Unknown(why) => return unverified(why),
+            Look::Doubt(why) => why,
         };
         if settings.dry_run() {
-            return unverified(format!("{}; in a dry run the screen never changes", doubt.why));
+            return unverified(format!("but {doubt}; in a dry run the screen never changes"));
+        }
+        if self.doubted.replace(true) {
+            return unverified(format!("but {doubt}"));
         }
         self.progress(changes)?;
         if n >= settings.max_turns {
-            return unverified(format!("{}; no turns left", doubt.why));
+            return unverified(format!("but {doubt}; no turns left"));
         }
-        self.runner.story.tell(doubt.news);
+        self.runner.story.tell(format!(
+            "You wrote done, but {doubt}. Look again and do what is missing. If nothing is, reply with done alone. Do \
+             not send, post or pay again unless the screen shows that it failed the first time."
+        ));
         Continue(())
     }
 
-    /// Give the screen time to react to the last action. True when a click or
+    /// Give the screen time to react to the last action. False when a click or
     /// a Return changed nothing: the model hears it.
     async fn settle(&self) -> bool {
         let Parts { settings, ring, .. } = self.parts();
         if settings.dry_run() {
-            return false;
+            return true;
         }
         let advice = self.runner.reaction.settle(ring, settings.reaction.as_secs_f64()).await;
-        let nothing_changed = advice.is_some();
+        let reacted = advice.is_none();
         advice.into_iter().for_each(|a| self.runner.story.tell(a));
-        nothing_changed
+        reacted
     }
 
     /// Notice a run that goes round in circles.
@@ -493,14 +498,6 @@ impl Planner {
         }
         Continue(())
     }
-}
-
-/// Why a task the model called done is not taken as done.
-pub(crate) struct Doubt {
-    /// For the model.
-    pub news: String,
-    /// For the user, when no turns are left.
-    pub why: String,
 }
 
 impl Tried {

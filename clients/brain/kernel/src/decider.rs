@@ -146,6 +146,25 @@ pub fn step_done() -> Question {
     }
 }
 
+/// The options of [`shown`].
+pub const SHOWN: &str = "yes";
+pub const NOT_SHOWN: &str = "no";
+pub const NOTHING_TO_SEE: &str = "not visible";
+
+/// Does the screen prove what a task claims? An effect that leaves no trace is
+/// no reason to do it again.
+pub fn shown() -> Question {
+    Question {
+        name: "shown".into(),
+        kind: Kind::Choice([SHOWN, NOT_SHOWN, NOTHING_TO_SEE].map(String::from).into()),
+        instructions: "Looking at the latest screenshot, did the expected effect described in the text happen? 'yes': \
+                       the screenshot shows it. 'no': the screenshot shows that it did not happen, or only in part. \
+                       'not visible': such an effect leaves nothing to see here, whether it happened or not, for \
+                       example copied text, a pressed button or a message that was sent."
+            .into(),
+    }
+}
+
 pub fn risk(levels: u32) -> Question {
     Question {
         name: "risk".into(),
@@ -191,6 +210,7 @@ mod tests {
             addressed_to_agent(),
             target(vec![]),
             step_done(),
+            shown(),
             risk(5),
             needs_replan(),
         ] {

@@ -87,7 +87,7 @@ struct Want {
     says: Option<Told>,
     /// `finalize`: before the user is asked, and after each answer.
     turn: Option<Told>,
-    /// What the decider or the user was asked.
+    /// What the decider was asked, in these words, or the user, in others.
     asked: Option<String>,
     yes: Option<End>,
     no: Option<End>,
@@ -242,17 +242,18 @@ impl Case {
             backend: given.backend.clone(),
             decision_ms: None,
             fast: given.quick,
+            target: None,
         };
         for (yes, want) in [(true, &self.want.yes), (false, &self.want.no)] {
             let Some(want) = want else { continue };
             let (gate, user, _) = self.gate(yes);
             let end = gate.finalize(&cmd, verdict.clone()).await;
             let turn = told(&user.decided.take()[0]);
-            let asked = user.asked.take().pop().map(|ask| ask.summary);
+            let asked = user.asked.take().pop().is_some();
             let (typed, overflow) = gate.keyboard.typed();
             let end: End = (end.action.as_str().into(), end.reason, gate.held(), typed, overflow);
             let want_turn = self.want.turn.as_ref().unwrap();
-            if !same(&turn, want_turn) || asked != self.want.asked || end != *want {
+            if !same(&turn, want_turn) || asked != self.want.asked.is_some() || end != *want {
                 let python = (want_turn, &self.want.asked, want);
                 return Err(format!("yes={yes}: {:?}\npython {python:?}", (turn, asked, end)));
             }

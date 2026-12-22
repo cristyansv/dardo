@@ -9,8 +9,8 @@ use freefall_kernel::clock::seconds;
 use freefall_kernel::job::unless;
 use freefall_kernel::model::Space;
 use freefall_kernel::redact::redact;
-use freefall_kernel::{Decider, Model, Platform, egress};
-use freefall_planner::{Briefing, Outcome, Planner, Runner, drawing_news};
+use freefall_kernel::{Decider, Platform, egress};
+use freefall_planner::{Briefing, Minds, Outcome, Planner, Runner, drawing_news};
 use freefall_protocol::brain::{DrawEvent, Point};
 use freefall_protocol::{Label, Mode, Origin};
 use freefall_pycompat::text::{len, prefix, squash};
@@ -24,6 +24,7 @@ use super::instant::{self, Instant};
 use super::memory::Memory;
 use super::refusal::{BUSY, Refusal, check_key, is_scripted};
 use super::workplace::{Cut, Workplace};
+use crate::services::Judge;
 
 /// What the user did to the drawings since the last task, in lines.
 const MAX_DRAWING_NEWS: usize = 4;
@@ -85,14 +86,8 @@ pub struct Started {
 enum Way {
     /// Its words say it.
     Instant(Instant, Option<Rc<dyn Decider>>),
-    Planned(Minds),
-}
-
-/// What a task is planned with.
-struct Minds {
-    spec: String,
-    model: Rc<dyn Model>,
-    decider: Option<Rc<dyn Decider>>,
+    /// By the model of this name.
+    Planned(String, Minds),
 }
 
 pub struct Planning {
@@ -127,8 +122,8 @@ impl Planning {
             _ => None,
         };
         let way = match instant {
-            Some(instant) => Way::Instant(instant, self.decider(wanted.how.decider)),
-            None => Way::Planned(self.minds(mode, wanted.how)?),
+            Some(instant) => Way::Instant(instant, self.decider(wanted.how.decider)?),
+            None => self.planned(mode, wanted.how)?,
         };
         place.terms.switch(mode)?;
         let task = match wanted.what {
@@ -143,25 +138,44 @@ impl Planning {
         Ok(Started { task, work })
     }
 
-    fn decider(&self, named: Option<String>) -> Option<Rc<dyn Decider>> {
+    fn decider(&self, named: Option<String>) -> Judge {
         match named {
             Some(spec) => self.place.services.decider(&spec),
             None => self.place.decider(),
         }
     }
 
-    fn minds(&self, mode: Mode, how: How) -> Result<Minds, Refusal> {
+    fn planned(&self, mode: Mode, how: How) -> Result<Way, Refusal> {
         let place = &self.place;
         let spec = how.model.unwrap_or_else(|| place.config.provider.clone());
         check_key(&spec, &place.config, place.terms.platform)?;
         if is_scripted(&spec) && !place.terms.takes_scripts(mode) {
             return Err(Refusal::Scripted);
         }
-        Ok(Minds {
-            model: place.services.model(&spec)?,
-            decider: self.decider(how.decider),
-            spec,
-        })
+        let model = place.services.model(&spec)?;
+        let decider = self.decider(how.decider)?;
+        let checker = match &decider {
+            Some(decider) => Some(decider.clone()),
+            None => self.second_look(&spec, mode)?,
+        };
+        let minds = Minds {
+            model,
+            decider,
+            checker,
+        };
+        Ok(Way::Planned(spec, minds))
+    }
+
+    /// Where no decider can tell whether a task is done, its own model looks
+    /// at the screen once more, which it sees anyway. One on this computer
+    /// would take too long.
+    fn second_look(&self, model: &str, mode: Mode) -> Judge {
+        let place = &self.place;
+        let is_slow = egress::is_local(egress::Job::Planner, model, &place.config);
+        if mode.posts_nothing() || is_slow {
+            return Ok(None);
+        }
+        place.services.decider(&format!("structured:{model}"))
     }
 
     async fn work_on(&self, task: u64, turn: Turn, way: Way) {
@@ -170,7 +184,7 @@ impl Planning {
         let work = async {
             match way {
                 Way::Instant(instant, decider) => self.run_line(task, turn.clone(), instant, decider).await,
-                Way::Planned(minds) => self.carry_out(task, turn.clone(), minds).await,
+                Way::Planned(model, minds) => self.carry_out(task, turn.clone(), &model, minds).await,
             }
         };
         let ending = AssertUnwindSafe(work).catch_unwind().await;
@@ -204,7 +218,7 @@ impl Planning {
         }
     }
 
-    async fn carry_out(&self, task: u64, turn: Rc<Turn>, minds: Minds) -> Ending {
+    async fn carry_out(&self, task: u64, turn: Rc<Turn>, model: &str, minds: Minds) -> Ending {
         let place = &self.place;
         place.show(Label::Thinking);
         let title = place.board.tasks.get(task).map(|t| t.title).unwrap_or_default();
@@ -214,14 +228,14 @@ impl Planning {
             Err(refusal) => return self.gave_up(task, refusal.code(), refusal.to_string()),
         };
         self.runner.replace(Rc::downgrade(&run.runner));
-        let planner = Planner::new(run.runner.clone(), minds.model, minds.decider, self.briefing());
+        let planner = Planner::new(run.runner.clone(), minds, self.briefing());
         let outcome = match run.finish(self.too_late(), planner.run()).await {
             (_, Some(Cut::Stopped)) => return Ending::Stopped,
             (_, Some(Cut::Late)) => Outcome::OutOfTime,
             (outcome, None) => outcome,
         };
         self.remember(task, &title, &outcome, &run.runner);
-        self.report(task, &outcome, &minds.spec)
+        self.report(task, &outcome, model)
     }
 
     /// Ends when a task that began now takes too long.
@@ -347,9 +361,10 @@ mod tests {
     use std::time::Duration;
 
     use freefall_gate::acting;
+    use freefall_kernel::decider::NOTHING_TO_SEE;
     use freefall_kernel::model::Cause;
     use freefall_kernel::testing::{Reply, ScriptedModel};
-    use freefall_kernel::{Delta, ModelError, Turn as Asked};
+    use freefall_kernel::{Delta, Model, ModelError, Turn as Asked};
     use futures_util::future::join;
     use futures_util::stream::LocalBoxStream;
     use serde_json::{Value, json};
@@ -387,6 +402,51 @@ mod tests {
             })
         );
         assert_eq!(world.services.asked.borrow()[0], "claude-code:m");
+        assert!(!world.place.floor.is_busy());
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn without_a_decider_the_model_looks_once_more() {
+        for (mode, model, checked) in [
+            ("drive", "claude-code:m", true),
+            // Too slow, and nothing happened that could be seen.
+            ("drive", "ollama:m", false),
+            ("dry-run", "claude-code:m", false),
+        ] {
+            let (world, _) = World::planning(json!({"mode": mode}), ["press tab\ndone \"moved on\"\n"]);
+            let how = How {
+                model: Some(model.into()),
+                decider: Some("local".into()),
+                ..How::default()
+            };
+            let wanted = Wanted {
+                how,
+                ..Wanted::new("go to the next field", Origin::User)
+            };
+            world.session.planning.start(wanted).unwrap().work.await.unwrap();
+            let looks = format!("structured:{model}");
+            assert_eq!(
+                world.services.asked.borrow().contains(&looks),
+                checked,
+                "{mode} {model}"
+            );
+            let judged = world.services.decider.asked.borrow().concat();
+            assert_eq!(judged, vec!["shown"; usize::from(checked)], "{mode} {model}");
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_decider_nobody_knows_is_no_reason_to_go_on_without_one() {
+        let (world, _) = World::planning(json!({}), ["press tab\n"]);
+        let wanted = Wanted {
+            how: How {
+                decider: Some("acme".into()),
+                ..How::default()
+            },
+            ..Wanted::new("go to the next field", Origin::User)
+        };
+        let refusal = world.session.planning.start(wanted).err().unwrap();
+        assert_eq!(refusal.to_string(), "unknown decider 'acme'");
         assert!(!world.place.floor.is_busy());
     }
 
@@ -477,8 +537,8 @@ mod tests {
 
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn a_claim_nobody_saw_is_marked() {
-        let world = World::planning(json!({"mode": "drive"}), ["press tab\ndone \"sent it\"\n"; 10]).0;
-        world.services.decider.probability.set(0.0);
+        let world = World::planning(json!({"mode": "drive"}), ["press tab\ndone \"sent it\"\n"]).0;
+        *world.services.decider.choice.borrow_mut() = Some(NOTHING_TO_SEE.into());
         ask(&world.session.planning, "send it").await;
         assert_eq!(world.app.values("error", "code"), ["unverified"]);
         assert_eq!(update(&world, "stopped")["notes"], json!(["Not verified: sent it"]));

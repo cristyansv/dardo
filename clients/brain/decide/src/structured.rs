@@ -52,7 +52,7 @@ impl Structured {
         };
         let pieces = self.model.stream(turn).map_ok(|delta| delta.text);
         let reply: String = pieces.try_collect().await.map_err(|e| self.failed(&e))?;
-        let judgments = serde_json::from_str(unfenced(&reply))
+        let judgments = serde_json::from_str(object(&reply))
             .map_err(|_| "it is not JSON")
             .and_then(|reply| read(questions, &reply, Shape::Listed));
         judgments.map_err(|why| unusable(&self.name, why))
@@ -84,11 +84,14 @@ impl Decider for Structured {
     }
 }
 
-/// Models like to put JSON in a code block.
-fn unfenced(reply: &str) -> &str {
-    let reply = reply.trim();
-    let inside = reply.strip_prefix("```").and_then(|rest| rest.strip_suffix("```"));
-    inside.map_or(reply, |inside| inside.strip_prefix("json").unwrap_or(inside))
+/// The object in a reply. Models like to say why first, and to put JSON in a
+/// code block. Of two objects neither is an answer: together they are no JSON.
+fn object(reply: &str) -> &str {
+    let (start, end) = (reply.find('{'), reply.rfind('}'));
+    start
+        .zip(end)
+        .and_then(|(start, end)| reply.get(start..=end))
+        .unwrap_or(reply)
 }
 
 #[derive(Serialize)]
@@ -171,13 +174,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reads_json_in_pieces_and_in_a_code_block() {
+    async fn reads_json_in_pieces_in_a_code_block_and_among_words() {
         let whole = r#"{"answers":[{"name":"done","type":"predicate","probability":0.2}]}"#;
         let fenced = Reply {
             deltas: vec!["```json\n{\"answers\":[".into(), whole[12..].into(), "\n```\n".into()],
             ..Reply::default()
         };
-        for reply in [whole.into(), fenced, format!("  ```\n{whole}```").as_str().into()] {
+        let explained = format!("It shows French, not Spanish.\n\n```json\n{whole}\n```\nSo no.");
+        for reply in [whole.into(), fenced, explained.as_str().into()] {
             assert_eq!(says(reply).await.unwrap()[0].probability(), Some(0.2));
         }
     }
@@ -188,7 +192,8 @@ mod tests {
             "",
             "```",
             "The task is done.",
-            r#"Sure: {"answers": [{"name": "done", "probability": 0.5}]}"#,
+            // Which one?
+            r#"{"answers": [{"name": "done", "probability": 0.1}]} or {"answers": [{"name": "done", "probability": 0.9}]}"#,
             // Cut off at the token limit.
             r#"{"answers": [{"name": "done", "probability": 0.5"#,
             r#"{"answers": [{"name": "done"}]}"#,

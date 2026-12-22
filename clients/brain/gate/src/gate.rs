@@ -8,15 +8,15 @@ use std::time::Duration;
 use freefall_kernel::config::RiskCheck;
 use freefall_kernel::{Decider, Frame, Platform};
 use freefall_lines::Command;
-use freefall_lines::commands::element_describe;
 use futures_util::future::LocalBoxFuture;
 use serde_json::Value;
 
+use crate::fields::only_writes;
 use crate::keyboard::Keyboard;
 use crate::keys::{Held, reported_name};
 use crate::rules::{MODIFIER_KEYS, Rules};
 use crate::verdict::{Action, Verdict};
-use crate::{fast_path, floor, risk};
+use crate::{fast_path, floor, question, risk};
 
 /// Where a line lands, as far as the planner can tell before it runs.
 #[derive(Debug, Clone, Default)]
@@ -34,8 +34,7 @@ pub struct Landing {
 /// The question a line needs answered before it runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
-    /// The line, what it lands on and the keys already down:
-    /// `press #2 (button "OK") (held: cmd)`.
+    /// In words: `Press "Send"`.
     pub summary: String,
     pub reason: String,
     pub held: BTreeSet<String>,
@@ -116,15 +115,33 @@ impl Gate {
         fast: bool,
     ) -> Verdict {
         let held = self.down(&landing.held);
-        if let Some(verdict) = self.rules.rule_check(cmd, &held) {
+        let elements = floor::elements(cmd, &landing.targets);
+        let case = risk::Case {
+            cmd,
+            elements,
+            // A held key turns typing and presses into shortcuts.
+            only_writes: held.is_empty() && only_writes(cmd, elements),
+            frame,
+            context,
+        };
+        let verdict = self.judge(case, &held, landing, fast).await;
+        Verdict {
+            target: verdict.target.or_else(|| elements.first().cloned()),
+            ..verdict
+        }
+    }
+
+    async fn judge(&self, case: risk::Case<'_>, held: &Held, landing: &Landing, fast: bool) -> Verdict {
+        let cmd = case.cmd;
+        if let Some(verdict) = self.rules.rule_check(cmd, held) {
             return verdict;
         }
-        if !self.rules.needs_risk_check(cmd, &held) {
+        if !self.rules.needs_risk_check(cmd, held) {
             return Verdict::allow("");
         }
         if fast
             && self.settings.fast_path
-            && let Some(why) = fast_path::allows(cmd, &held)
+            && let Some(why) = fast_path::allows(cmd, held)
         {
             return Verdict {
                 backend: "fast path".into(),
@@ -133,26 +150,26 @@ impl Gate {
                 ..Verdict::allow(format!("fast path: {why}"))
             };
         }
-        let case = risk::Case {
-            cmd,
-            elements: floor::elements(cmd, &landing.targets),
-            frame,
-            context,
-        };
         let risk = risk::judge(&case, self.decider.as_deref(), self.settings.timeout).await;
         let threshold = self.settings.threshold;
-        let verdict = match risk.score {
-            None => Verdict::confirm(format!("no usable risk score: {}", risk.backend)),
-            Some(score) if !below(score, threshold) => Verdict::confirm(format!("risk {score:.2} >= {threshold:?}")),
-            Some(_) => match floor::asks(cmd, &landing.targets, self.editor(cmd, landing)) {
-                Some(why) => Verdict::confirm(why),
-                None => Verdict::allow(""),
-            },
+        let asks = match case.only_writes {
+            true => None,
+            false => floor::asks(cmd, &landing.targets, self.editor(cmd, landing)),
+        };
+        let target = asks.as_ref().and_then(|asks| asks.on).cloned();
+        let verdict = match (risk.score, asks) {
+            (None, _) => Verdict::confirm(format!("no usable risk score: {}", risk.backend)),
+            (Some(score), _) if !below(score, threshold) => {
+                Verdict::confirm(format!("risk {score:.2} >= {threshold:?}"))
+            }
+            (_, Some(asks)) => Verdict::confirm(asks.why),
+            (_, None) => Verdict::allow(""),
         };
         Verdict {
             risk: risk.score,
             backend: risk.backend,
             decision_ms: Some(risk.ms),
+            target,
             ..verdict
         }
     }
@@ -234,19 +251,9 @@ impl Gate {
     }
 
     fn question(&self, cmd: &Command, verdict: &Verdict) -> Ask {
-        let own = || cmd.element().map(element_describe);
-        let target = floor::named_target(&verdict.reason).map(str::to_owned).or_else(own);
         let held = self.keyboard.held();
-        let mut summary = cmd.raw.clone();
-        if let Some(target) = target {
-            summary += &format!(" ({target})");
-        }
-        if !held.is_empty() {
-            let keys: Vec<&str> = held.iter().map(String::as_str).collect();
-            summary += &format!(" (held: {})", keys.join(", "));
-        }
         Ask {
-            summary,
+            summary: question::in_words(cmd, verdict.target.as_ref(), &held),
             reason: verdict.reason.clone(),
             held,
         }

@@ -32,10 +32,12 @@ impl fmt::Display for How {
     }
 }
 
-/// A line that had its turn. It reads `click 10 20 (ok)`.
+/// A line that had its turn. It reads `click 10 20 on "Send" (ok)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ended {
     pub line: String,
+    /// What it acted on, by the name the app gives it.
+    pub on: Option<String>,
     pub how: How,
 }
 
@@ -51,7 +53,8 @@ impl Ended {
 
 impl fmt::Display for Ended {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} ({})", self.line, self.how)
+        let on = self.on.iter().map(|name| format!(" on {name}")).collect::<String>();
+        write!(f, "{}{on} ({})", self.line, self.how)
     }
 }
 
@@ -63,9 +66,10 @@ pub struct Story {
 }
 
 impl Story {
-    pub fn ended(&self, cmd: &Command, how: How) {
+    pub fn ended(&self, cmd: &Command, on: Option<String>, how: How) {
         self.lines.borrow_mut().push(Ended {
             line: cmd.as_written().to_owned(),
+            on,
             how,
         });
     }
@@ -137,15 +141,15 @@ mod tests {
     #[test]
     fn recent_lines_say_how_they_ended() {
         let story = Story::default();
-        for (text, how) in [
-            ("click 1 2", How::Ran),
-            ("press return", How::Failed("no".into())),
-            ("wait 5", How::Ran),
+        for (text, on, how) in [
+            ("click 1 2", Some("\"Send\""), How::Ran),
+            ("press return", None, How::Failed("no".into())),
+            ("wait 5", None, How::Ran),
         ] {
-            story.ended(&line(text), how);
+            story.ended(&line(text), on.map(String::from), how);
         }
         assert_eq!(story.recent(2), "press return (error: no); wait 5 (ok)");
-        assert!(story.recent(9).starts_with("click 1 2 (ok); "));
+        assert!(story.recent(9).starts_with("click 1 2 on \"Send\" (ok); "));
         assert_eq!(
             story.lines().iter().map(Ended::ran).collect::<Vec<_>>(),
             [true, false, true]

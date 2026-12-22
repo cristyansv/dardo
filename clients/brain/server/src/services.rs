@@ -9,14 +9,17 @@ use freefall_live::{Finder, Live};
 use freefall_planner::{AppNotes, Journal};
 use futures_util::future::LocalBoxFuture;
 
+/// Whoever judges, if anybody does.
+pub type Judge = Result<Option<Rc<dyn Decider>>, String>;
+
 /// Models by the specs of the settings, and what is kept between sessions.
 pub trait Services {
     /// The error says what is wrong with the spec.
     fn model(&self, spec: &str) -> Result<Rc<dyn Model>, String>;
 
     /// Judges a line when no rule does. `None`: only the safety gate's own
-    /// check on this computer.
-    fn decider(&self, spec: &str) -> Option<Rc<dyn Decider>>;
+    /// check on this computer. The error says what is wrong with the spec.
+    fn decider(&self, spec: &str) -> Judge;
 
     /// Hears push to talk.
     fn speech(&self) -> Rc<dyn Recognizer>;

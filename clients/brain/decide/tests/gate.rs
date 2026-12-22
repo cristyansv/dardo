@@ -155,7 +155,6 @@ async fn a_reply_that_makes_no_sense_makes_the_gate_ask() {
     let hosted = |spec| {
         vec![
             Answer::status(400, r#"{"error": "bad request"}"#),
-            Answer::status(401, "a-key is not valid"),
             Answer::status(404, "no such model"),
             Answer::ok(""),
             Answer::ok("<html>gateway</html>"),
@@ -192,7 +191,7 @@ async fn a_reply_that_makes_no_sense_makes_the_gate_ask() {
     }
 }
 
-/// Busy, down, not there or without its key: the words decide.
+/// Busy, down, not there or without a key it takes: the words decide.
 #[tokio::test]
 async fn a_service_that_is_away_leaves_it_to_the_offline_check() {
     let offline = async |decider: Rc<dyn Decider>, why: &str| {
@@ -202,7 +201,7 @@ async fn a_service_that_is_away_leaves_it_to_the_offline_check() {
             assert_eq!(verdict.backend, "local (decider failed: unreachable)");
         }
     };
-    let busy = [408, 429, 500, 503];
+    let busy = [401, 408, 429, 500, 503];
     let nobody = StubServer::start([]);
     for service in HOSTED {
         let server = StubServer::start(

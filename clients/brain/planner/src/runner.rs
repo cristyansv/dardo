@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Duration;
 
-use freefall_gate::{AX_FOCUS_FAILED, Action, Gate, Landing, Verdict};
+use freefall_gate::{AX_FOCUS_FAILED, Action, Gate, Verdict};
 use freefall_kernel::job::unless;
 use freefall_kernel::{Frame, FrameRing, Job, Platform, SessionClock};
 use freefall_lines::commands::quote;
@@ -57,9 +57,7 @@ pub struct Parts {
 /// A line on its way to the client.
 pub struct Step {
     cmd: Command,
-    landing: Landing,
-    /// Where a `hold mouse` puts the button down.
-    presses_at: Option<Point>,
+    planned: Planned,
     /// The gate's check. It started when the line was written.
     check: Job<Verdict>,
     marks: Marks,
@@ -74,7 +72,7 @@ pub struct Turned {
     /// A line could not run, and the lines after it were written as if it had.
     refused: bool,
     /// A line that changes something ran.
-    acted: bool,
+    pub acted: bool,
     /// Some line was not refused.
     pub ran: bool,
     pub inspected: bool,
@@ -114,6 +112,8 @@ struct Sent {
     before: Before,
     /// Outside a dry run the user would have been asked.
     would_ask: bool,
+    /// The app's name for what it acted on.
+    on: Option<String>,
 }
 
 pub struct Runner {
@@ -150,7 +150,7 @@ impl Runner {
             turned: RefCell::default(),
             table: RefCell::default(),
             opened: RefCell::default(),
-            forecast: RefCell::default(),
+            forecast: RefCell::new(Forecast::new(parts.settings.platform)),
             drawings: Drawings::new(parts.settings.draw),
             unseen: Unseen::default(),
             mouse_down_at: Cell::default(),
@@ -249,29 +249,20 @@ impl Runner {
     /// Start checking a line while the lines before it still run.
     pub(crate) fn plan(&self, cmd: Command, frame: &Rc<Frame>, marks: Marks) -> Step {
         let Parts { gate, hands, .. } = &self.parts;
-        let Planned {
-            landing,
-            unknown_at,
-            presses_at,
-        } = self
-            .forecast
-            .borrow_mut()
-            .plan(&cmd, self.table().as_deref(), &hands.report());
+        let (table, report) = (self.table(), hands.report());
+        let ask = |at| hands.under(at, frame);
+        let planned = self.forecast.borrow_mut().plan(&cmd, table.as_deref(), &report, ask);
         let check = {
             let (gate, cmd, frame) = (gate.clone(), cmd.clone(), frame.clone());
-            let (context, mut landing) = (self.context(), landing.clone());
-            let under = unknown_at.map(|at| hands.under(at, &frame));
+            let (context, planned) = (self.context(), planned.clone());
             Job::spawn(async move {
-                if let Some(under) = under {
-                    landing.targets.extend(under.await);
-                }
-                gate.assess(&cmd, Some(&frame), &context, &landing, true).await
+                gate.assess(&cmd, Some(&frame), &context, &planned.landing().await, true)
+                    .await
             })
         };
         Step {
             cmd,
-            landing,
-            presses_at,
+            planned,
             check,
             marks,
         }
@@ -332,7 +323,7 @@ impl Runner {
         refusal::by_mode(cmd, &self.parts.settings)
             .or_else(|| self.drawings.refuse(cmd, self.parts.clock.now()))
             .or_else(|| turned.strokes.refuse(cmd, mouse_down))
-            .or_else(|| (cmd.holds_mouse() && step.presses_at.is_none()).then(|| refusal::unplaced_press(cmd)))
+            .or_else(|| (cmd.holds_mouse() && step.planned.presses_at.is_none()).then(|| refusal::unplaced_press(cmd)))
             .or_else(|| self.repeats.borrow_mut().refuse(cmd))
     }
 
@@ -377,15 +368,15 @@ impl Runner {
                         ran,
                         before,
                         would_ask,
+                        on: verdict.on(),
                     });
                 }
                 // The gate let the line through without a judgment because it
                 // would go into one known field. The field refused keyboard
                 // focus, and nothing was typed: judge it the normal way.
                 Err(why) if verdict.fast && why.starts_with(AX_FOCUS_FAILED) => {
-                    let again = gate
-                        .assess(cmd, Some(frame), &self.context(), &step.landing, false)
-                        .await;
+                    let landing = step.planned.landing().await;
+                    let again = gate.assess(cmd, Some(frame), &self.context(), &landing, false).await;
                     verdict = gate.finalize(cmd, again).await;
                 }
                 Err(why) => return Err(Miss::Failed(why)),
@@ -424,11 +415,12 @@ impl Runner {
             ran,
             before,
             would_ask,
+            on,
         }: Sent,
     ) -> Ran {
         let Step {
             cmd,
-            presses_at,
+            planned,
             mut marks,
             ..
         } = step;
@@ -440,11 +432,11 @@ impl Runner {
             self.unseen.add(id, marks);
         }
         if cmd.holds_mouse() {
-            self.mouse_down_at.set(presses_at);
+            self.mouse_down_at.set(planned.presses_at);
         } else if cmd.verb == "release" && matches!(cmd.key(), "mouse" | "all") {
             self.mouse_down_at.set(None);
         }
-        self.ended(&cmd, if would_ask { How::WouldAsk } else { How::Ran });
+        self.ended_on(&cmd, on, if would_ask { How::WouldAsk } else { How::Ran });
         self.parts.hands.clocks(id, &marks);
         self.update_clocks();
         ran
@@ -487,10 +479,14 @@ impl Runner {
     }
 
     fn ended(&self, cmd: &Command, how: How) {
+        self.ended_on(cmd, None, how);
+    }
+
+    fn ended_on(&self, cmd: &Command, on: Option<String>, how: How) {
         self.parts
             .journal
-            .note("line", json!({"line": cmd.raw, "how": how.to_string()}));
-        self.story.ended(cmd, how);
+            .note("line", json!({"line": cmd.raw, "on": on, "how": how.to_string()}));
+        self.story.ended(cmd, on, how);
     }
 
     /// After a line failed: go on, let the model try another way, or stop.

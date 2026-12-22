@@ -39,7 +39,7 @@ pub use hands::{Hands, Line, LineId, Ran, Report};
 pub use hold::FrameHold;
 pub use journal::Journal;
 pub use outcome::Outcome;
-pub use planner::{Briefing, Planner};
+pub use planner::{Briefing, Minds, Planner};
 pub use prompt::AppNotes;
 pub use reaction::Posted;
 pub use runner::{Parts, Runner};

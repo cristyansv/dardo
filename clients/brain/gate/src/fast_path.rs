@@ -6,11 +6,12 @@
 
 use freefall_lines::Command;
 use freefall_lines::commands::{element_describe, element_dialog, element_name, element_names};
-use freefall_pycompat::text::{digit_value, is_format_char};
+use freefall_pycompat::text::digit_value;
 use freefall_pycompat::unicode::is_letter;
 use serde_json::Value;
 
-use crate::keys::{Held, has_line_break};
+use crate::fields::{is_plain_line, is_secure};
+use crate::keys::Held;
 use crate::reading::normalize;
 use crate::scripts::{Script, script};
 use crate::words::{risky, sensitive};
@@ -38,15 +39,12 @@ pub(crate) fn allows(cmd: &Command, held: &Held) -> Option<String> {
 /// A named text field, not in a dialog, that asks for nothing sensitive.
 pub fn is_ordinary_field(el: &Value) -> bool {
     let role = el.get("role").and_then(Value::as_str).unwrap_or("");
-    let secure = el
-        .get("subrole")
-        .is_some_and(|s| s.to_string().to_ascii_lowercase().contains("secure"));
     let named = || {
         let names = element_names(el);
         // One without a name of its own goes by its ancestor's.
         !element_name(el).is_empty() && names.into_iter().all(is_ordinary_name)
     };
-    FIELD_ROLES.contains(&role) && !secure && element_dialog(el).is_empty() && named()
+    FIELD_ROLES.contains(&role) && !is_secure(el) && element_dialog(el).is_empty() && named()
 }
 
 /// A field name the word lists understand and that names nothing sensitive.
@@ -64,12 +62,6 @@ pub fn is_ordinary_name(name: &str) -> bool {
         scripts.len() >= 2 && !mixed
     });
     known && !risky(name) && !sensitive(name)
-}
-
-/// No line break, no control character (Tab, Escape ...) and no format
-/// character (zero-width, bidirectional).
-fn is_plain_line(text: &str) -> bool {
-    !has_line_break(text) && !text.chars().any(|c| c.is_control() || is_format_char(c))
 }
 
 #[cfg(test)]

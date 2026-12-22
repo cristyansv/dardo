@@ -2,7 +2,6 @@
 
 use std::fmt;
 
-use freefall_kernel::decider::DecideError;
 use freefall_kernel::model::{Cause, ModelError};
 use freefall_kernel::redact::redact_provider_text;
 use freefall_kernel::speech::SpeechError;
@@ -87,15 +86,6 @@ impl From<HttpError> for ModelError {
             Problem::Unusable => Cause::Other,
         };
         ModelError::new(cause, e.message)
-    }
-}
-
-impl From<HttpError> for DecideError {
-    fn from(e: HttpError) -> DecideError {
-        match e.problem {
-            Problem::Status { .. } | Problem::Unusable => DecideError::Malformed(e.message),
-            Problem::TimedOut | Problem::Unreachable | Problem::Network => DecideError::Unreachable(e.message),
-        }
     }
 }
 
@@ -196,10 +186,8 @@ mod tests {
     fn each_port_gets_its_own_words() {
         let e = HttpError::status("api.example", 429, Some(2.0), b"{}");
         assert_eq!(ModelError::from(e.clone()).blip_delay(), Some(2.0));
-        assert_eq!(SpeechError::from(e.clone()), SpeechError::Status(429));
-        assert!(matches!(DecideError::from(e), DecideError::Malformed(_)));
+        assert_eq!(SpeechError::from(e), SpeechError::Status(429));
         let e = HttpError::new(Problem::Unreachable, "api.example could not be reached");
-        assert!(matches!(DecideError::from(e.clone()), DecideError::Unreachable(_)));
         assert_eq!(SpeechError::from(e), SpeechError::Unreachable);
     }
 }

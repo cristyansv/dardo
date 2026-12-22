@@ -63,13 +63,8 @@ impl FrameGuard {
     /// Why nothing passes any more. Ask now and then too: held frames may stop
     /// arriving, and time trips the guard all the same.
     pub fn tripped(&self) -> Option<String> {
-        if let (Some(since), Some([w, h])) = (self.held_since.get(), self.unknown.get())
-            && since.elapsed() > MAX_HELD
-        {
-            self.trip(format!(
-                "frames held (unknown size {w}x{h}) for over {} s",
-                MAX_HELD.as_secs()
-            ));
+        if self.held_since.get().is_some_and(|since| since.elapsed() > MAX_HELD) {
+            self.trip(format!("frames held (unknown size) for over {} s", MAX_HELD.as_secs()));
         }
         self.tripped.borrow().clone()
     }
@@ -274,10 +269,7 @@ mod tests {
         assert!(!guard.passes(&app_only()).await && guard.tripped().is_none());
         // No new frame is needed to notice.
         advance(Duration::from_millis(1000)).await;
-        assert_eq!(
-            guard.tripped().unwrap(),
-            "frames held (unknown size 400x300) for over 2 s"
-        );
+        assert_eq!(guard.tripped().unwrap(), "frames held (unknown size) for over 2 s");
         guard.learn(SIZE, &[WINDOW]);
         assert!(!guard.passes(&app_only()).await, "too late");
     }
@@ -293,6 +285,16 @@ mod tests {
         assert_eq!(guard.tripped(), None);
         let another = Frame::new(*b"any image", 640, 480, 0.0);
         assert!(!guard.passes(&another).await && guard.tripped().is_none(), "a new wait");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn windows_that_no_frame_followed_do_not_end_the_wait() {
+        let guard = guard([800, 600]);
+        guard.passes(&app_only()).await;
+        guard.learn(SIZE, &[WINDOW]);
+        advance(Duration::from_millis(2500)).await;
+        assert!(guard.tripped().is_some());
+        assert!(!guard.passes(&app_only()).await);
     }
 
     #[tokio::test]

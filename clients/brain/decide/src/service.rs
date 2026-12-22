@@ -93,10 +93,11 @@ impl Service {
 }
 
 /// An error status from a service for everybody. Busy, rate limited or down is
-/// as good as away; any other is an answer that nobody can use.
+/// as good as away, and a key it refuses as good as none; any other is an
+/// answer that nobody can use.
 pub fn refused(name: &str, code: u16) -> DecideError {
     let message = status(name, code);
-    if matches!(code, 408 | 429) || code >= 500 {
+    if matches!(code, 401 | 408 | 429) || code >= 500 {
         DecideError::Unreachable(message)
     } else {
         DecideError::Malformed(message)
@@ -161,7 +162,7 @@ mod tests {
     #[tokio::test]
     async fn away_is_not_the_same_as_broken() {
         let body = r#"{"error": {"message": "bad key sk-secret"}}"#;
-        let codes = [408, 429, 500, 503, 400, 401, 404, 422];
+        let codes = [401, 408, 429, 500, 503, 400, 404, 422];
         let answers = || codes.map(|code| Answer::status(code, body));
         let http = Http::new();
         let (shared, mine) = (StubServer::start(answers()), StubServer::start(answers()));
@@ -169,8 +170,7 @@ mod tests {
         let own = Service::own(&http, "Oracle", mine.url("/"));
         for code in codes {
             let message = format!("Oracle answered HTTP {code}");
-            let busy = matches!(code, 408 | 429 | 500 | 503);
-            let expected = if busy {
+            let expected = if matches!(code, 401 | 408 | 429 | 500 | 503) {
                 Unreachable(message.clone())
             } else {
                 Malformed(message.clone())
