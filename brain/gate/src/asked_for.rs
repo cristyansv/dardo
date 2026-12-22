@@ -11,6 +11,7 @@
 use std::mem::take;
 use std::sync::LazyLock;
 
+use freefall_text::tongue::Tongue;
 use freefall_text::unicode::without_marks;
 use regex::Regex;
 
@@ -90,6 +91,8 @@ fn whole(text: &str) -> Regex {
 pub struct AskedFor {
     /// `None`: nobody knows what the user said, or it was not the user.
     known: Option<Wants>,
+    /// They said it in this language, and are asked in it.
+    tongue: Tongue,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -120,14 +123,30 @@ impl AskedFor {
             wants.stopped.clear();
         }
         wants.asks_first = asks_first(words);
-        AskedFor { known: Some(wants) }
+        AskedFor {
+            known: Some(wants),
+            ..AskedFor::default()
+        }
+        .in_the_tongue_of(words)
     }
 
     /// The line itself is what they said: "close the tab".
     pub fn this_line() -> AskedFor {
         AskedFor {
             known: Some(Wants::all()),
+            ..AskedFor::default()
         }
+    }
+
+    /// `words`: what they said last, each time on a line of its own. It may be
+    /// more than what they ask for now: "Slack" is of any language.
+    pub fn in_the_tongue_of(mut self, words: &str) -> AskedFor {
+        words.lines().for_each(|line| self.tongue.hears(line));
+        self
+    }
+
+    pub(crate) fn tongue(&self) -> Tongue {
+        self.tongue
     }
 
     pub(crate) fn effects(&self) -> Option<&Effects> {

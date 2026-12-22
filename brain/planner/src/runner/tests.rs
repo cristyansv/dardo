@@ -106,7 +106,7 @@ async fn a_no_from_the_user_stops_everything_after_it() {
     world.user.says_no.set(true);
     let log = on(&world, &["click 10 55", "press return"]).await;
     assert!(log[0].starts_with("click 10 55 (denied: "), "{log:?}");
-    assert_eq!(*world.user.asked.borrow(), ["Press \"Send\""]);
+    assert_eq!(*world.user.asked.borrow(), ["Send it?"]);
     assert_eq!(*world.hands.calls.borrow(), ["withdraw click 10 55"]);
 }
 
@@ -119,7 +119,7 @@ async fn a_click_is_judged_by_what_the_client_finds_there() {
         (
             Some(there("Delete account")),
             "click 10 55 on \"Delete account\" (ok)",
-            &["Press \"Delete account\""],
+            &["Press “Delete account”?"],
         ),
     ] {
         let world = World::new(settings());
@@ -137,12 +137,12 @@ async fn a_field_is_written_into_after_a_click_and_only_return_asks() {
     on(&world, &["click 10 55", "type \"Yes, on Friday\""]).await;
     assert!(world.user.asked.borrow().is_empty());
     on(&world, &["click 10 55", "press return"]).await;
-    assert_eq!(*world.user.asked.borrow(), ["Press Return in \"Write a reply\""]);
+    assert_eq!(*world.user.asked.borrow(), ["Send the message?"]);
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_key_is_judged_by_what_has_the_keys_in_its_turn() {
-    let asks = ["Press Return in \"Message\""];
+    let asks = ["Send the message?"];
     for (lines, asked) in [
         (&["press return"][..], &asks[..]),
         // It was written before the Tab moved them.

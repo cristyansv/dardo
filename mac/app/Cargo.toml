@@ -19,6 +19,7 @@ freefall-lines.workspace = true
 freefall-protocol.workspace = true
 freefall-stage.workspace = true
 freefall-system.workspace = true
+freefall-text.workspace = true
 freefall-update.workspace = true
 freefall-voice.workspace = true
 base64.workspace = true

@@ -2,10 +2,12 @@
 
 use std::sync::Arc;
 
-use freefall_lines::Element;
+use freefall_lines::{Element, quote};
 
 use crate::effect::{Effect, Effects};
-use crate::question;
+use crate::question::short;
+
+const NAME_CHARS: usize = 60;
 
 /// From the loosest to the strictest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -92,7 +94,7 @@ impl Verdict {
 
     /// The app's name for what the line acts on, in quotes: `"Send"`.
     pub fn on(&self) -> Option<String> {
-        self.target.as_deref().map(question::name)
+        self.target.as_deref().map(name)
     }
 
     /// `other` when it is stricter, with what judged this one. When both ask,
@@ -112,6 +114,19 @@ impl Verdict {
             },
             _ => self,
         }
+    }
+}
+
+/// `"OK" in "Delete Report 12?"`. One without a name by its kind.
+fn name(element: &Element) -> String {
+    let short = |text: &str| quote(&short(text, NAME_CHARS));
+    let name = match element.name() {
+        "" => format!("the {}", element.describe()),
+        name => short(name),
+    };
+    match element.dialog.as_str() {
+        "" => name,
+        dialog => format!("{name} in {}", short(dialog)),
     }
 }
 

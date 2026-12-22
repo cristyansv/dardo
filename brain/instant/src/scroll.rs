@@ -1,9 +1,9 @@
 //! Scrolling, by as much as was said.
 
 use freefall_lines::Reach;
+use freefall_lines::apps::is_browser;
 use freefall_text::text::{int, lower, split, strip};
 
-use crate::orders::is_browser;
 use crate::pattern::fits;
 
 /// "A bit", in pages.

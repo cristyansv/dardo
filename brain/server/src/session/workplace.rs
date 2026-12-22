@@ -86,8 +86,7 @@ impl Workplace {
 
     /// The one that input goes to, when it is known.
     pub fn app(&self) -> Option<String> {
-        let target = self.terms.target_app.clone();
-        target.or_else(|| self.client.reported.front_app())
+        self.terms.app(&self.client.reported)
     }
 
     pub fn show(&self, label: Label) {

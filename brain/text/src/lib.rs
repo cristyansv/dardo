@@ -11,4 +11,5 @@ mod tables;
 #[cfg(test)]
 mod testing;
 pub mod text;
+pub mod tongue;
 pub mod unicode;

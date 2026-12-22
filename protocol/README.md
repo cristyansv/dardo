@@ -30,10 +30,11 @@ Every line reaches the app, also those that do nothing, such as `say` and `done`
 Coordinates are pixels of the picture that `frame_seq` names. A dry run gets the
 same lines, and only shows them.
 
-When it asks something (`confirm.request`), answer `confirm.reply`. The user can
-also say yes out loud: then the label is no longer `Waiting for you`, and the
-question is over. When the user takes over, send `computer.input.nack`: the task
-stops.
+When it asks something (`confirm.request`), show its `summary` as it is: it says
+what will happen, in the language the user talks in. Then answer `confirm.reply`.
+The user can also say yes out loud: then the label is no longer `Waiting for
+you`, and the question is over. When the user takes over, send
+`computer.input.nack`: the task stops.
 
 An app that can count down says `countdown` in its `capabilities`. When neither it
 nor the settings of the brain want `confirmations`, most requests then come with

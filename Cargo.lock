@@ -718,6 +718,7 @@ dependencies = [
  "freefall-protocol",
  "freefall-stage",
  "freefall-system",
+ "freefall-text",
  "freefall-update",
  "freefall-voice",
  "futures-util",
