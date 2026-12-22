@@ -32,7 +32,7 @@ mod windows {
         NSView, NSWindow, NSWindowSharingType,
     };
     use objc2_core_graphics::{CGEvent, CGEventField};
-    use objc2_foundation::{NSPoint, NSRange, NSString};
+    use objc2_foundation::{NSPoint, NSRange, NSRect, NSString};
     use objc2_quartz_core::{CAGradientLayer, CALayer};
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
@@ -74,7 +74,7 @@ mod windows {
 
     type Test = fn(MainThreadMarker);
 
-    const TESTS: [(&str, Test); 20] = [
+    const TESTS: [(&str, Test); 21] = [
         ("each display has its own window", each_display_has_its_own_window),
         (
             "a full-screen window has no picture",
@@ -92,6 +92,7 @@ mod windows {
         ("a cap at an edge is whole", a_cap_at_an_edge_is_whole),
         ("a line under what matters", a_line_under_what_matters),
         ("the size of what is read", the_size_of_what_is_read),
+        ("what fits has no bar", what_fits_has_no_bar),
         (
             "a large answer fits on a small display",
             a_large_answer_fits_on_a_small_display,
@@ -552,6 +553,49 @@ mod windows {
             assert!((now[3] - usual[3]).abs() <= 2.0, "it has the same lines: {now:?}");
         }
         assert_eq!(seen(&world), usual);
+    }
+
+    fn what_fits_has_no_bar(marker: MainThreadMarker) {
+        // Whether there is one, how high the text and its room are, and how far
+        // it scrolls.
+        let seen = |on: Display, text_size: TextSize, count: usize| {
+            let mut world = World::new(marker);
+            world.stage.choose(Choices {
+                text_size,
+                ..Choices::default()
+            });
+            let answer = "It has taken an hour. ".repeat(count);
+            world.draw(&format!("answer \"{answer}\""), on);
+            world.frame(AWAY, 900);
+            let text = text_in(&world.window_at(ANSWER).contentView().unwrap()).unwrap();
+            let scroll = text.enclosingScrollView().unwrap();
+            let areas = [scroll.documentView().unwrap().frame(), scroll.contentView().bounds()];
+            let [all, room] = areas.map(|area| area.size.height);
+            let has_bar = !scroll.verticalScroller().unwrap().isHidden();
+            let clip = scroll.contentView();
+            let far = NSRect::new(NSPoint::new(0.0, 9000.0), clip.bounds().size);
+            (has_bar, all, room, clip.constrainBoundsRect(far).origin.y)
+        };
+        let sizes = [
+            (TextSize::Standard, 1.0),
+            (TextSize::Large, 1.25),
+            (TextSize::ExtraLarge, 1.5),
+        ];
+        for (on, (size, by)) in [MAIN, LEFT].into_iter().flat_map(|on| sizes.map(|size| (on, size))) {
+            for count in [1, 4, 7, 10, 13, 60] {
+                // The windows of one are gone before those of the next come.
+                let (has_bar, all, room, end) = autoreleasepool(|_| seen(on, size, count));
+                let what = format!("{size:?}, {count}: {all} in {room}, and up to {end}");
+                assert_eq!(has_bar, count == 60, "{what}");
+                if has_bar {
+                    // It comes to rest where its letters are sharp.
+                    let pixels = end * on.scale * by;
+                    assert!(end > 0.0 && (pixels - pixels.round()).abs() < 1e-6, "{what}");
+                } else {
+                    assert!(all <= room && end == 0.0, "{what}");
+                }
+            }
+        }
     }
 
     fn a_large_answer_fits_on_a_small_display(marker: MainThreadMarker) {

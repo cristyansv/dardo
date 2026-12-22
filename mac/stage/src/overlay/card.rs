@@ -32,6 +32,7 @@ use crate::touch::Touch;
 const WIDTH: f64 = 380.0;
 /// A longer answer scrolls, and one that would not fit on its display.
 const HIGHEST: f64 = 420.0;
+const WHOLE: f64 = 4.0;
 /// To its buttons, whose corners go along with its own. The text begins under
 /// them.
 const TOP: f64 = layout::CARD - HEIGHT / 2.0;
@@ -71,12 +72,14 @@ impl Card {
         let top = canvas.pixel(TOP);
         let under = top + HEIGHT;
         let highest = HIGHEST.min(room(display).h / zoom).floor();
-        let height = text.show(&answer.words, canvas, inks);
-        let height = height.min(canvas.pixel(highest - under));
+        // What scrolls comes to rest where its letters are sharp: in each size
+        // so many points are a whole number of pixels.
+        let most = ((highest - under) / WHOLE).floor() * WHOLE;
+        let height = text.show(&answer.words, canvas, inks).min(most);
 
         let on = Sheet::new(main, Size::new(WIDTH, under + height));
         sign_it(&on, canvas, answer, top);
-        text.view.setFrame(rect(Rect::new(0.0, under, WIDTH, height)));
+        text.fit(Rect::new(0.0, under, WIDTH, height));
         on.addSubview(&text.view);
 
         // From the right to the left.

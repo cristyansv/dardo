@@ -2,6 +2,7 @@
 
 mod scroll;
 
+use freefall_system::Rect;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send};
@@ -9,7 +10,7 @@ use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSTextView};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use crate::geometry::{Size, moved};
-use crate::paint::{Bar, CAP, Canvas, Capped, Inks, letters_as_they_are, page, underlines};
+use crate::paint::{Bar, CAP, Canvas, Capped, Inks, letters_as_they_are, page, rect, underlines};
 use crate::sheet::Sheet;
 use crate::theme::Look;
 use crate::underline::Underline;
@@ -78,6 +79,17 @@ impl Reading {
         self.text.setFrameSize(size);
         self.page.setFrameSize(size);
         height
+    }
+
+    /// Into that room. What fits there ends a point before it, which nobody
+    /// sees. The system moves the edge of a room to where that is sharp, and
+    /// what is a little higher than that would scroll.
+    pub fn fit(&self, room: Rect) {
+        self.view.setFrame(rect(room));
+        let all = self.page.frame().size;
+        if all.height <= room.h {
+            self.page.setFrameSize(NSSize::new(all.width, room.h - 1.0));
+        }
     }
 
     /// So much of each line under what the text is about.
