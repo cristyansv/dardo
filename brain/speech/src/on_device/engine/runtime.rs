@@ -3,9 +3,9 @@
 use std::path::Path;
 use std::process::Command;
 use std::sync::LazyLock;
-use std::thread::available_parallelism;
+use std::thread::{self, JoinHandle, available_parallelism};
 
-use ort::environment::Environment;
+use ort::environment::{Environment, ThreadManager};
 use ort::logging::LogLevel;
 use ort::session::Session;
 use ort::session::builder::AutoDevicePolicy;
@@ -39,6 +39,7 @@ fn open_with(threads: usize, graph: &Path) -> ort::Result<Session> {
         // On a Mac the default hands parts of a graph to Core ML.
         .with_auto_device(AutoDevicePolicy::PreferCPU)?
         .with_intra_threads(threads.min(cores()))?
+        .with_thread_manager(Hurried)?
         // During a run the threads wait awake: waking them up for every step
         // of the graph costs more. When it ends they sleep at once, or they
         // would use the battery for nothing.
@@ -46,6 +47,44 @@ fn open_with(threads: usize, graph: &Path) -> ort::Result<Session> {
         .with_config_entry("session.force_spinning_stop", "1")?
         .with_log_level(LogLevel::Error)?
         .commit_from_file(graph)
+}
+
+/// Somebody waits for the words. Without this the threads of a graph take turns
+/// with every compiler that runs, and the graph waits for the slowest: what is
+/// understood in 150 ms took up to two seconds on a busy Mac. It stays below
+/// what draws the screen.
+pub(super) fn hurry() {
+    #[cfg(target_os = "macos")]
+    // SAFETY: it changes this thread only.
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INITIATED, 0);
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+pub(super) fn is_in_a_hurry() -> bool {
+    let mut class = libc::qos_class_t::QOS_CLASS_UNSPECIFIED;
+    // SAFETY: it asks about this thread, and writes only there.
+    unsafe { libc::pthread_get_qos_class_np(libc::pthread_self(), &mut class, &mut 0) };
+    class as u32 > libc::qos_class_t::QOS_CLASS_DEFAULT as u32
+}
+
+struct Hurried;
+
+impl ThreadManager for Hurried {
+    type Thread = JoinHandle<()>;
+
+    fn create(&self, work: impl FnOnce() + Send + 'static) -> ort::Result<JoinHandle<()>> {
+        Ok(thread::spawn(|| {
+            hurry();
+            work();
+        }))
+    }
+
+    fn join(thread: JoinHandle<()>) -> ort::Result<()> {
+        let _ = thread.join();
+        Ok(())
+    }
 }
 
 fn encoder_threads(fast_cores: Option<usize>) -> usize {
@@ -88,6 +127,15 @@ mod tests {
         for (fast_cores, threads) in [(None, 4), (Some(4), 4), (Some(6), 4), (Some(8), 8), (Some(12), 8)] {
             assert_eq!(encoder_threads(fast_cores), threads, "{fast_cores:?}");
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_threads_of_a_graph_do_not_wait_behind_other_programs() {
+        let (told, hurries) = std::sync::mpsc::channel();
+        let work = move || told.send(is_in_a_hurry()).unwrap();
+        Hurried::join(Hurried.create(work).unwrap()).unwrap();
+        assert!(hurries.recv().unwrap());
     }
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
