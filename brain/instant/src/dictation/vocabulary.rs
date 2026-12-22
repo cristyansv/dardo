@@ -54,7 +54,7 @@ pub const ASKING: &str = "can|could|would|will|do|did|does|are|is|was|have|has|s
                           doesn't|didn't";
 pub const ASKED: &str = "you|we|i|it|he|she|they|the|this|that|there|your|my|anyone|somebody";
 /// What takes more than one word to tell.
-pub const SAYS: [&str; 18] = [
+pub const SAYS: [&str; 24] = [
     "de acuerdo|nada",
     "ni idea",
     "por supuesto",
@@ -73,6 +73,12 @@ pub const SAYS: [&str; 18] = [
     "of course",
     "all good|set|right",
     "it looks|works|is|was|seems|needs|does|doesn't|isn't|should|will|can|has",
+    "thank you for your",
+    "thanks for your",
+    "happy|glad|excited to",
+    "please find",
+    "best|kind|warm regards|wishes",
+    "have a great|good|nice|lovely",
 ];
 /// The whole of an answer, often to another agent: "sí, hazlo".
 pub const APPROVES: [&str; 2] = [
@@ -81,6 +87,16 @@ pub const APPROVES: [&str; 2] = [
 ];
 /// "Lo miro", "la tengo".
 pub const IT: &str = "lo|la|los|las";
+/// After it these are verbs. Without it some of them are things: "un aviso".
+pub const DONE_WITH_IT: &str = "compruebo|consulto|arreglo|pago|aviso|cuento|estudio|cobro|cambio|gestiono|preparo|\
+                                soluciono|verifico|anoto|averiguo|valoro|comento|reenvio|adelanto|explico|facilito|\
+                                facturo|reservo|cancelo|anulo|devuelvo|organizo|resuelvo|uso|cuelgo|encargo|imprimo|\
+                                firmo|corrijo|mejoro";
+/// "Las cinco": they end as "las cojo" does.
+pub const NUMBERS_IN_O: &str = "cuatro|cinco|ocho|veinticuatro|veinticinco|veintiocho";
+/// "A ti te toca" tells, and "a ti" says who gets it.
+pub const TO_WHOM: &str = "mí|mi|ti|él|ella|nosotros|nosotras|vosotros|vosotras|ellos|ellas|usted|ustedes";
+pub const WHOM: &str = "me|te|le|nos|os|les|se";
 /// Before a sentence: "mañana no puedo", "pues no lo sé".
 pub const WHEN: [&str; 4] = [
     "manana|hoy|ahora|luego|despues|ayer|anoche|ya|tambien|tampoco|aun|todavia|entonces|pues|pero|ademas|igual|quiza|\
@@ -109,9 +125,11 @@ pub const THINGS: [(&str, &str); 2] = [
          should|must|might|may|needs|works|looks|feels|seems|sounds|makes|takes|keeps|gets|goes|comes|says|starts|\
          ends|costs|passes|fails|runs|loads|shows|opens|closes|breaks|crashes|returns|helps|depends|expires|failed|\
          broke|crashed|arrived|worked|finished|passed|shipped|expired|started|ended|stopped|changed|happened|still|\
-         just|never|also",
+         just|never|also|applies|includes|covers|brings|leaves|offers|requires|remains|came|went",
     ),
 ];
+/// "Enviado el presupuesto", "recibida la transferencia".
+pub const THE_THING_DONE: &str = "el|la|los|las|mi|mis|tu|tus|su|sus|vuestro|vuestra|vuestros|vuestras|nuestro|nuestra";
 /// It may follow "la" and "the" at once. Another verb there is a noun.
 pub const IS: &str = "es|son|está|estan|is|are|was|were|has|have|will|can|can't|isn't|aren't|won't";
 /// After these, any verb may: "todo va bien", "this looks great".
@@ -189,6 +207,8 @@ pub const OF_A_PLACE: &str = "a|an|el|la|los|las|un|una|este|esta|ese|esa|the|th
 /// English writes these with a capital, too, and they are no place.
 pub const NO_PLACE: &str = "i|i'm|i'll|i've|i'd|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|\
                             february|april|june|july|august|september|october|november|december|christmas|easter";
+/// "A su disposición" is no person.
+pub const NOBODY: &str = "disposicion|gusto|aire|vez|ritmo|cargo|alcance|disposal|convenience|pace";
 /// "A mi hermana", "for my boss".
 pub const OF_SOMEBODY: &str = "mi|mis|tu|tus|su|sus|my|your|his|her|our|their";
 /// Without a verb before it, it says where the text goes or what it is about:
