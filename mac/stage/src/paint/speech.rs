@@ -37,8 +37,6 @@ const CARET: f64 = 2.0;
 const TALLER: f64 = 2.0;
 /// Before the ink of a letter.
 const AIR: f64 = 1.0;
-/// From where nothing shows of the lines that go, to where all does.
-const FADES: f64 = 1.5;
 /// Under the newest letter.
 const SHINE: Size = Size::new(150.0, 84.0);
 
@@ -66,8 +64,6 @@ pub(crate) struct Speech {
     rows: Rows,
     /// Holds the lines, and goes up when there are more than show.
     page: Retained<CALayer>,
-    /// The ones that go fade at the top.
-    fading: Option<Retained<CAGradientLayer>>,
     lines: Vec<Line>,
     flow: Flow,
     caret: Retained<CALayer>,
@@ -143,16 +139,8 @@ impl Speech {
             };
             waits.run(&caret, canvas);
         }
-        let shows = Size::new(WIDEST + 2.0 * SIDE, rows.height(rows.most as f64)).at(0.0, 0.0);
-        let window = canvas.group();
-        window.setFrame(rect(shows));
-        window.addSublayer(&page);
-        let fading = (lines.len() > rows.most).then(|| fading(canvas, shows));
-        if let Some(fading) = &fading {
-            cut(&window, fading);
-        }
         layer.setMasksToBounds(true);
-        layer.addSublayer(&window);
+        layer.addSublayer(&page);
         Speech {
             layer,
             style,
@@ -160,7 +148,6 @@ impl Speech {
             canvas,
             rows,
             page,
-            fading,
             lines,
             flow: Flow::new(widths, from),
             caret,
@@ -185,8 +172,10 @@ impl Speech {
     pub fn show(&self, bubble: &Bubble, come: f64, now: Instant) {
         let light = bubble.light(now);
         let along = self.flow.along(come);
-        for (line, x) in self.lines.iter().zip(self.flow.on_lines(along)) {
+        let up = (self.flow.rows(along) - self.rows.most as f64).max(0.0);
+        for (n, (line, x)) in self.lines.iter().zip(self.flow.on_lines(along)).enumerate() {
             line.show(x, light);
+            line.go(up - n as f64);
         }
         let (row, x) = self.flow.caret(along);
         let next = Point::new(
@@ -200,12 +189,8 @@ impl Speech {
         self.shine
             .setFrame(rect(SHINE.around(next.moved(0.0, self.rows.letters.pitch / 2.0))));
         self.shine.setOpacity(light as f32);
-        let up = (self.flow.rows(along) - self.rows.most as f64).max(0.0);
         let gone = self.canvas.pixel(up * self.rows.letters.pitch);
         self.page.setPosition(CGPoint::new(0.0, -gone));
-        if let Some(fading) = &self.fading {
-            fade_at_top(fading, up.min(1.0), self.rows.at(0.0));
-        }
     }
 }
 
@@ -257,6 +242,13 @@ impl Line {
     /// Where the next letter begins, so far from the first one.
     fn next(&self, along: f64) -> f64 {
         if self.is_from_right { self.width - along } else { along }
+    }
+
+    /// So much of its way up, out of the glass. It has faded before it gets
+    /// there.
+    fn go(&self, share: f64) {
+        let left = 1.0 - share.clamp(0.0, 1.0);
+        self.layer.setOpacity((left * left) as f32);
     }
 
     /// `x`: where the caret is, from its start.
@@ -333,24 +325,9 @@ fn shine(canvas: Canvas) -> Retained<CAGradientLayer> {
     )
 }
 
-fn fading(canvas: Canvas, area: Rect) -> Retained<CAGradientLayer> {
-    let clear = WHITE.faded(0.0);
-    canvas.gradient(area, &[clear, clear, WHITE, WHITE], (0.5, 0.0), (0.5, 1.0))
-}
-
-/// Nothing shows over the first of the lines that stay, which begins at `top`.
-/// `up`: how far the one before has gone, from 0 to 1.
-fn fade_at_top(fading: &CAGradientLayer, up: f64, top: f64) {
-    let high = fading.bounds().size.height;
-    // The tails of the one end where the accents of the other begin.
-    let [clear, whole] = [top - FADES, top + FADES].map(|place| up * place / high);
-    locate(fading, &[0.0, clear, whole.max(0.001), 1.0]);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::paint::covered;
     use crate::theme::Look;
 
     const FOUND: &str = "I found three budgets. The newest one is from Monday.";
@@ -447,25 +424,28 @@ mod tests {
     }
 
     #[test]
-    fn nothing_of_the_lines_that_stay_is_cut() {
-        let text = "gjpqy ".repeat(8) + &"ÁÉÑ jgq ".repeat(18);
-        for voice in [Voice::Typed, Voice::Heard] {
-            let speech = come(&text, voice);
-            assert!(speech.lines.len() > speech.rows.most, "{voice:?}");
-            let seen = || covered(&speech.layer, speech.size(1.0), 2.0);
-            let (with, wide) = seen();
-            // SAFETY: a layer needs no mask.
-            unsafe { speech.page.superlayer().expect("it is on it").setMask(None) };
-            let (without, _) = seen();
-            let rows = with.chunks(wide).zip(without.chunks(wide));
-            let differs = |(with, without): (&[u8], &[u8])| with.iter().zip(without).any(|(a, b)| a.abs_diff(*b) > 60);
-            let cut: Vec<f64> = rows
-                .enumerate()
-                .filter(|(_, row)| differs(*row))
-                .map(|(n, _)| n as f64 / 2.0)
-                .collect();
-            assert!(!cut.is_empty(), "{voice:?}: the line before does not show");
-            assert!(cut.iter().all(|row| *row < speech.rows.at(0.0)), "{voice:?}: {cut:?}");
+    fn a_line_fades_on_its_way_out_and_those_that_stay_are_whole() {
+        let start = Instant::now();
+        let bubble = Bubble::new(&"and one more thing ".repeat(12), Voice::Typed, None, start);
+        let speech = come(&bubble.text, Voice::Typed);
+        let (all, most) = (speech.lines.len(), speech.rows.most);
+        assert!(all > most + 1, "{all}");
+        let seen = |come: f64| -> Vec<f32> {
+            speech.show(&bubble, come, start);
+            speech.lines.iter().map(|line| line.layer.opacity()).collect()
+        };
+        let mut ways = 0;
+        for step in 0..=200 {
+            let seen = seen(f64::from(step) / 200.0);
+            let gone = seen.iter().take_while(|line| **line < 1.0).count();
+            assert!(
+                seen[..gone.saturating_sub(1)].iter().all(|line| *line == 0.0),
+                "{seen:?}"
+            );
+            assert!(seen[gone..].iter().all(|line| *line == 1.0), "{seen:?}");
+            ways += usize::from(gone > 0 && seen[gone - 1] > 0.0);
         }
+        assert!(ways > 10, "they do not jump: {ways}");
+        assert_eq!(seen(1.0).iter().filter(|line| **line > 0.0).count(), most);
     }
 }

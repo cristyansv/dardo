@@ -113,7 +113,7 @@ pub(crate) fn card(size: Size, about: Option<Rect>, room: Rect) -> Rect {
 pub(crate) fn link(card: Rect, about: Rect) -> Option<(Point, Point)> {
     let from = edge(card, about.center());
     let to = edge(about.grown(4.0), from);
-    (from.distance(to) > 12.0).then_some((from, to))
+    (from.distance(to) > CARD_GAP).then_some((from, to))
 }
 
 /// The button that takes a drawing away. The pointer finds it at its corner.
@@ -259,11 +259,10 @@ mod tests {
         let about = Rect::new(100.0, 100.0, 100.0, 40.0);
         let (from, to) = link(Rect::new(300.0, 100.0, 100.0, 40.0), about).unwrap();
         assert_eq!((from, to), (Point::new(300.0, 120.0), Point::new(204.0, 120.0)));
-        assert_eq!(
-            link(Rect::new(214.0, 100.0, 100.0, 40.0), about),
-            None,
-            "it is right beside it"
-        );
+        for x in [213.0, 214.0, 215.0] {
+            let beside = Rect::new(x, 100.0, 100.0, 40.0);
+            assert_eq!(link(beside, about), None, "it is right beside it");
+        }
     }
 
     #[test]
