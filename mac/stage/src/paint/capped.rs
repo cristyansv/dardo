@@ -1,5 +1,6 @@
 //! How a text is laid out: evenly, and its code on small caps of glass.
 
+use std::cell::Cell;
 use std::ptr::NonNull;
 
 use freefall_system::{Point, Rect};
@@ -15,19 +16,18 @@ use objc2_foundation::{
     NSAttributedString, NSMutableAttributedString, NSNumber, NSObjectProtocol, NSRange, NSRect, ns_string,
 };
 
-use super::canvas::Canvas;
 use super::cap::{self, HIGH, SIDE};
+use super::pixels::Pixels;
 use super::place::rect;
 use super::typeset::Typeset;
-use super::words::colour;
 use crate::theme::Look;
 
 /// Between a cap and what is beside it.
 const APART: f64 = 2.0;
 
 /// What they are asked for with. It is only a sign: a cap has its own colours.
-fn sign(look: Look) -> Retained<NSColor> {
-    colour(look.sunken())
+fn sign() -> Retained<NSColor> {
+    NSColor::clearColor()
 }
 
 /// The letters there stand so far down from the top of their lines, whatever
@@ -39,7 +39,7 @@ pub(crate) fn stand(text: &NSMutableAttributedString, letters: NSRange, down: f6
 }
 
 /// The letters there get a cap, and room for it at their sides.
-pub(crate) fn put_on_a_cap(text: &NSMutableAttributedString, letters: NSRange, look: Look) {
+pub(crate) fn put_on_a_cap(text: &NSMutableAttributedString, letters: NSRange) {
     let air = air(text, letters);
     let before = letters.location.checked_sub(1);
     let ends = before
@@ -49,7 +49,7 @@ pub(crate) fn put_on_a_cap(text: &NSMutableAttributedString, letters: NSRange, l
     // SAFETY: the values are of the kinds that these attributes take, and all
     // places are inside of the text.
     unsafe {
-        text.addAttribute_value_range(NSBackgroundColorAttributeName, &sign(look), letters);
+        text.addAttribute_value_range(NSBackgroundColorAttributeName, &sign(), letters);
         for (last, air) in ends {
             let room = NSNumber::new_f64(APART + SIDE - air);
             text.addAttribute_value_range(NSTrackingAttributeName, &room, NSRange::new(last, 1));
@@ -69,7 +69,7 @@ define_class!(
     // SAFETY: a layout manager may have subclasses, and this one is not
     // dropped in a way of its own.
     #[unsafe(super(NSLayoutManager))]
-    #[ivars = Canvas]
+    #[ivars = Cell<Look>]
     /// It knows the caps of a text, and paints them.
     pub(crate) struct Capped;
 
@@ -101,8 +101,7 @@ define_class!(
     impl Capped {
         #[unsafe(method(fillBackgroundRectArray:count:forCharacterRange:color:))]
         fn fill(&self, areas: NonNull<NSRect>, count: usize, letters: NSRange, with: &NSColor) {
-            let canvas = *self.ivars();
-            if *with != *sign(canvas.look) {
+            if *with != *sign() {
                 // What is selected is painted like this too.
                 // SAFETY: with what it was called with.
                 return unsafe {
@@ -111,21 +110,27 @@ define_class!(
             }
             // SAFETY: there are so many of them.
             let areas = unsafe { std::slice::from_raw_parts(areas.as_ptr(), count) };
+            let look = self.ivars().get();
             for (n, area) in areas.iter().enumerate() {
                 let around = self.around(*area, letters, n + 1 == areas.len());
-                cap::draw(rect(around), canvas.look.is_dark, canvas.look.is_strong);
+                cap::draw(rect(around), look);
             }
         }
     }
 );
 
 impl Capped {
-    pub fn new(canvas: Canvas) -> Retained<Capped> {
-        let capped = Capped::alloc().set_ivars(canvas);
+    pub fn new(look: Look) -> Retained<Capped> {
+        let capped = Capped::alloc().set_ivars(Cell::new(look));
         // SAFETY: a layout manager is made without anything.
         let capped: Retained<Capped> = unsafe { msg_send![super(capped), init] };
         capped.setDelegate(Some(ProtocolObject::from_ref(&*capped)));
         capped
+    }
+
+    /// Of the caps from now on.
+    pub fn wear(&self, look: Look) {
+        self.ivars().set(look);
     }
 
     /// How high the line of a letter is, and how far down it stands there.
@@ -150,10 +155,10 @@ impl Capped {
         let text = unsafe { self.textStorage() };
         let before = text.map_or(0.0, |text| air(&text, letters)[0]);
         let after = if is_end { -APART } else { SIDE - before };
-        let canvas = self.ivars();
-        let left = canvas.pixel(area.min().x + before - SIDE);
-        let right = canvas.pixel(area.max().x + after);
-        let top = canvas.pixel(area.mid().y - HIGH / 2.0);
+        let pixels = Pixels::here();
+        let left = pixels.across(area.min().x + before - SIDE);
+        let right = pixels.across(area.max().x + after);
+        let top = pixels.down(area.mid().y - HIGH / 2.0);
         Rect::new(left, top, right - left, HIGH)
     }
 }

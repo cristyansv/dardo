@@ -11,7 +11,6 @@ mod cover;
 mod glass;
 mod live;
 mod panel;
-mod scroll;
 mod voice_over;
 mod watching;
 mod windows;

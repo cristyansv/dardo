@@ -5,12 +5,13 @@ use objc2::rc::Retained;
 use objc2::{AnyThread, define_class, msg_send};
 use objc2_app_kit::{
     NSBezierPath, NSLayoutManager, NSLineBreakStrategy, NSMutableParagraphStyle, NSParagraphStyleAttributeName,
-    NSTextAlignment, NSTextBlock, NSTextBlockLayer, NSTextBlockValueType, NSTextTab, NSView, NSWritingDirection,
+    NSTextAlignment, NSTextBlock, NSTextBlockLayer, NSTextBlockValueType, NSTextTab, NSView,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSMutableAttributedString, NSRange, NSRect, NSRectEdge};
 
 use super::canvas::Canvas;
 use super::capped::{put_on_a_cap, stand};
+use super::text::reads_from_the_right;
 use super::words::{Style, Words, colour};
 use crate::answer::{Block, blocks, runs};
 use crate::colour::Colour;
@@ -81,7 +82,7 @@ fn written(text: &str, style: Style, look: Look) -> Words {
     for part in &parts {
         let letters = NSRange::new(start, part.text.encode_utf16().count());
         if part.code && !letters.is_empty() {
-            put_on_a_cap(words.text(), letters, look);
+            put_on_a_cap(words.text(), letters);
         }
         start = letters.end();
     }
@@ -92,8 +93,7 @@ fn written(text: &str, style: Style, look: Look) -> Words {
 fn said(text: &str, look: Look, style: &NSMutableParagraphStyle) -> Words {
     let words = written(text, Style::Body, look);
     if words.typeset().is_from_right() {
-        style.setBaseWritingDirection(NSWritingDirection::RightToLeft);
-        style.setAlignment(NSTextAlignment::Right);
+        reads_from_the_right(style);
     }
     words
 }
@@ -191,12 +191,7 @@ mod tests {
     /// Of each line in that room: its height, where its letters stand from its
     /// top, and where they begin and end.
     fn lines(text: &str, room: f64) -> Vec<[f64; 4]> {
-        let canvas = Canvas {
-            look: Look::default(),
-            scale: 2.0,
-            still_at: None,
-        };
-        let layout = Capped::new(canvas);
+        let layout = Capped::new(Look::default());
         let storage = NSTextStorage::new();
         storage.setAttributedString(&set(text));
         let container = NSTextContainer::initWithSize(NSTextContainer::alloc(), NSSize::new(room, 1e6));

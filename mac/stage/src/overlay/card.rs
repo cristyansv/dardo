@@ -4,18 +4,13 @@ use std::rc::Rc;
 
 use freefall_system::Rect;
 use objc2::rc::Retained;
-use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{
-    NSAccessibility, NSAccessibilityGroupRole, NSEvent, NSEventModifierFlags, NSGraphicsContext, NSTextView, NSView,
-    NSWindowOrderingMode,
-};
-use objc2_core_graphics::CGContext;
-use objc2_foundation::{NSRect, NSSize, NSString};
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2_app_kit::{NSAccessibility, NSAccessibilityGroupRole, NSView, NSWindowOrderingMode};
+use objc2_foundation::{NSSize, NSString};
 #[cfg(any(test, feature = "testing"))]
 use objc2_quartz_core::CALayer;
 
 use super::button::{Button, Face, HEIGHT};
-use super::scroll::Scroll;
 use crate::answer::is_one_line;
 use crate::blur::Blur;
 use crate::brand::NAME;
@@ -24,7 +19,10 @@ use crate::geometry::{Size, moved};
 use crate::layout::{self, Row};
 #[cfg(any(test, feature = "testing"))]
 use crate::paint::cut;
-use crate::paint::{Canvas, Capped, Glass, page, rect, sign};
+use crate::paint::{Canvas, Glass, rect, sign};
+use crate::reading::Reading;
+#[cfg(any(test, feature = "testing"))]
+use crate::reading::Scroll;
 use crate::taken::Taken;
 use crate::touch::Touch;
 
@@ -46,15 +44,15 @@ pub(crate) struct Card {
 impl Card {
     /// `tell` hears what the user does with it.
     pub fn new(main: MainThreadMarker, canvas: Canvas, number: u64, answer: &Drawing, tell: Rc<dyn Fn(Touch)>) -> Card {
-        let text = text_view(main, canvas, answer);
-        let longest = HIGHEST - HEADER;
-        let height = text.frame().size.height;
-        let size = Size::new(WIDTH, HEADER + height.min(longest));
+        let text = Reading::new(WIDTH, NSSize::new(SIDE, AROUND), main);
+        let accent = answer.colour.unwrap_or(canvas.look.accent());
+        let height = text.show(&answer.words, canvas, accent).min(HIGHEST - HEADER);
+        let size = Size::new(WIDTH, HEADER + height);
 
         let view = Sheet::new(main, size);
         view.addSubview(&painted(main, canvas, answer, size));
-        let area = Rect::new(0.0, HEADER, WIDTH, size.h - HEADER);
-        view.addSubview(&Scroll::new(main, canvas, area, &text));
+        text.view.setFrame(rect(Rect::new(0.0, HEADER, WIDTH, height)));
+        view.addSubview(&text.view);
 
         let mut right = WIDTH - TOP;
         for button in buttons(main, canvas, number, &answer.words, tell) {
@@ -207,30 +205,6 @@ fn buttons(
     buttons
 }
 
-/// As high as it is with all its lines.
-fn text_view(_: MainThreadMarker, canvas: Canvas, answer: &Drawing) -> Retained<NSTextView> {
-    // SAFETY: it makes one of the class that it is sent to, here on the main
-    // thread.
-    let view: Retained<Text> = unsafe { msg_send![Text::class(), textViewUsingTextLayoutManager: false] };
-    view.setEditable(false);
-    view.setDrawsBackground(false);
-    view.setFrame(rect(Rect::new(0.0, 0.0, WIDTH, 0.0)));
-    view.setTextContainerInset(NSSize::new(SIDE, AROUND));
-    // SAFETY: the view keeps its parts as long as it lives.
-    let parts = unsafe { (view.textStorage(), view.textContainer()) };
-    if let (Some(storage), Some(container)) = parts {
-        let lines = Capped::new(canvas);
-        container.replaceLayoutManager(&lines);
-        container.setLineFragmentPadding(0.0);
-        let accent = answer.colour.unwrap_or(canvas.look.accent());
-        storage.setAttributedString(&page(&answer.words, canvas, accent));
-        lines.ensureLayoutForTextContainer(&container);
-        let height = lines.usedRectForTextContainer(&container).size.height.ceil();
-        view.setFrame(rect(Rect::new(0.0, 0.0, WIDTH, height + 2.0 * AROUND)));
-    }
-    view.into_super()
-}
-
 define_class!(
     // SAFETY: a view may have subclasses, and this one keeps nothing.
     #[unsafe(super(NSView))]
@@ -251,55 +225,5 @@ impl Sheet {
         let sheet = Sheet::alloc(main).set_ivars(());
         // SAFETY: a view is made with its frame.
         unsafe { msg_send![super(sheet), initWithFrame: rect(size.at(0.0, 0.0))] }
-    }
-}
-
-define_class!(
-    // SAFETY: a text view may have subclasses, and this one keeps nothing.
-    #[unsafe(super(NSTextView))]
-    #[thread_kind = MainThreadOnly]
-    /// Words can be selected at once, although its window has not the
-    /// keyboard yet.
-    struct Text;
-
-    impl Text {
-        #[unsafe(method(acceptsFirstMouse:))]
-        fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
-            true
-        }
-
-        /// Its letters are as strong as the font has them, as all of ours.
-        #[unsafe(method(drawRect:))]
-        fn draw(&self, dirty: NSRect) {
-            if let Some(context) = NSGraphicsContext::currentContext() {
-                CGContext::set_should_smooth_fonts(Some(&context.CGContext()), false);
-            }
-            // SAFETY: with what it was called with.
-            unsafe { msg_send![super(self), drawRect: dirty] }
-        }
-
-        #[unsafe(method(performKeyEquivalent:))]
-        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
-            self.does(event)
-        }
-    }
-);
-
-impl Text {
-    /// The menu bar may be that of another app, or have no such item.
-    fn does(&self, shortcut: &NSEvent) -> bool {
-        type Held = NSEventModifierFlags;
-        let any = Held::Command | Held::Shift | Held::Option | Held::Control;
-        if shortcut.modifierFlags() & any != Held::Command {
-            return false;
-        }
-        let key = shortcut.charactersIgnoringModifiers().map(|key| key.to_string());
-        // SAFETY: nobody in particular asks for it.
-        match key.as_deref() {
-            Some("c") => unsafe { self.copy(None) },
-            Some("a") => unsafe { self.selectAll(None) },
-            _ => return false,
-        }
-        true
     }
 }

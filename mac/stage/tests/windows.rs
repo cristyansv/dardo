@@ -525,6 +525,9 @@ mod windows {
         assert!(!text.isEditable() && text.needsPanelToBecomeKey());
         assert!(card.performKeyEquivalent(&key(0, "a", true)), "the agent's ends here");
         assert_eq!(text.selectedRange().length, 0);
+        assert!(!text.performKeyEquivalent(&key(0, "a", false)), "they are elsewhere");
+        // As a click on it does.
+        card.makeFirstResponder(Some(&text));
         assert!(text.performKeyEquivalent(&key(0, "a", false)));
         assert_eq!(text.selectedRange().length, "It is done.".len());
     }
