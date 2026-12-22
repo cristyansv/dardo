@@ -70,7 +70,9 @@ impl Sharing {
 
     /// For whoever reads it before they agree, and at any time after that.
     pub fn sentence(&self, settings: &Settings) -> String {
-        let updates = if self.updates { UPDATES } else { "" };
+        // Nobody asks GitHub before they have agreed.
+        let asks = self.updates && settings.agreed.is_some();
+        let updates = if asks { UPDATES } else { "" };
         format!("{}{updates}", self.of_the_user(settings))
     }
 
@@ -220,8 +222,13 @@ mod tests {
             updates: true,
             ..Sharing::default()
         };
+        assert_eq!(sentence(&updates), sentence(&Sharing::default()));
+        let agreed = Settings {
+            agreed: Some(BTreeSet::new()),
+            ..Settings::default()
+        };
         assert_eq!(
-            sentence(&updates),
+            updates.sentence(&agreed),
             "Your screen and your voice stay on this Mac. Every ten minutes Freefall asks GitHub for a newer version, \
              and takes only one that its author signed."
         );
