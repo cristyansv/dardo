@@ -141,9 +141,16 @@ pub fn read(event: &Value, timing: &StreamTiming) -> Result<Said, ModelError> {
                 Said::Text(text.into())
             });
         }
-        Some("message_start") => count(&timing.input_tokens, &event["message"]["usage"]["input_tokens"]),
+        Some("message_start") => {
+            let usage = &event["message"]["usage"];
+            let read = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"];
+            count(&timing.input_tokens, usage, &read);
+            count(&timing.cached_tokens, usage, &["cache_read_input_tokens"]);
+            // More than these only when nobody stops the reply.
+            count(&timing.output_tokens, usage, &["output_tokens"]);
+        }
         Some("message_delta") => {
-            count(&timing.output_tokens, &event["usage"]["output_tokens"]);
+            count(&timing.output_tokens, &event["usage"], &["output_tokens"]);
             if event["delta"]["stop_reason"] == "max_tokens" {
                 timing.truncated.set(true);
             }
@@ -161,7 +168,7 @@ pub fn read(event: &Value, timing: &StreamTiming) -> Result<Said, ModelError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{events, frame, reply_to, sent};
+    use crate::testing::{counted, events, frame, reply_to, sent};
     use freefall_http::testing::{Answer, StubServer};
     use serde_json::json;
 
@@ -212,8 +219,9 @@ mod tests {
 
     #[tokio::test]
     async fn streams_the_text_and_counts_the_tokens() {
+        let read = json!({"input_tokens": 12, "cache_creation_input_tokens": 400, "cache_read_input_tokens": 3000});
         let (reply, timing) = reply(&[
-            json!({"type": "message_start", "message": {"usage": {"input_tokens": 12}}}),
+            json!({"type": "message_start", "message": {"usage": read}}),
             json!({"type": "content_block_delta", "delta": {"type": "thinking_delta", "thinking": "hm"}}),
             text(json!("click 1 ")),
             text(json!("2\n")),
@@ -222,11 +230,18 @@ mod tests {
         ])
         .await;
         assert_eq!(reply.unwrap(), "click 1 2\n");
-        assert_eq!(
-            (timing.input_tokens.get(), timing.output_tokens.get()),
-            (Some(12), Some(4))
-        );
+        assert_eq!(counted(&timing), (Some(3412), Some(3000), Some(4)));
         assert!(timing.truncated.get() && timing.first_token().is_some() && timing.done().is_some());
+    }
+
+    /// It has read all the same.
+    #[tokio::test]
+    async fn a_reply_that_is_cut_off_has_its_tokens_counted() {
+        let usage = json!({"input_tokens": 4, "cache_read_input_tokens": 3000, "output_tokens": 2});
+        let begins = json!({"type": "message_start", "message": {"usage": usage}});
+        let (reply, timing) = reply(&[begins, text(json!("half a line"))]).await;
+        assert!(reply.is_err());
+        assert_eq!(counted(&timing), (Some(3004), Some(3000), Some(2)));
     }
 
     #[tokio::test]

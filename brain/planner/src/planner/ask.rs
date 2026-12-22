@@ -214,7 +214,8 @@ impl Planner {
             "reply",
             json!({
                 "text": reply.text(), "first_token_ms": since(timing.first_token()),
-                "input_tokens": timing.input_tokens.get(), "output_tokens": timing.output_tokens.get(),
+                "input_tokens": timing.input_tokens.get(), "cached_tokens": timing.cached_tokens.get(),
+                "output_tokens": timing.output_tokens.get(),
             }),
         );
         Ok(())

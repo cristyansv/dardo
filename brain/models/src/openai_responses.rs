@@ -55,10 +55,11 @@ impl Model for OpenAiResponses {
                         yield event["delta"].as_str().unwrap_or_default().into();
                     }
                     "response.completed" => {
-                        let usage = &event["response"]["usage"];
-                        count(&turn.timing.input_tokens, &usage["input_tokens"]);
-                        count(&turn.timing.output_tokens, &usage["output_tokens"]);
-                        turn.timing.mark_done();
+                        let (usage, timing) = (&event["response"]["usage"], turn.timing);
+                        count(&timing.input_tokens, usage, &["input_tokens"]);
+                        count(&timing.cached_tokens, &usage["input_tokens_details"], &["cached_tokens"]);
+                        count(&timing.output_tokens, usage, &["output_tokens"]);
+                        timing.mark_done();
                         return;
                     }
                     kind @ ("error" | "response.failed" | "response.incomplete" | "response.refusal.done") => {
@@ -130,7 +131,7 @@ impl<'a> Item<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{events, frame, reply_to, sent};
+    use crate::testing::{counted, events, frame, reply_to, sent};
     use freefall_http::testing::{Answer, StubServer};
     use freefall_kernel::StreamTiming;
     use serde_json::json;
@@ -149,20 +150,18 @@ mod tests {
 
     #[tokio::test]
     async fn streams_a_reply_to_a_screenshot() {
+        let usage = json!({"input_tokens": 7, "input_tokens_details": {"cached_tokens": 5}, "output_tokens": 2});
         let server = StubServer::start([events(&[
             json!({"type": "response.created"}),
             json!({"type": "response.output_text.delta", "delta": "click 1 "}),
             json!({"type": "response.output_text.delta", "delta": "2\n"}),
-            json!({"type": "response.completed", "response": {"usage": {"input_tokens": 7, "output_tokens": 2}}}),
+            json!({"type": "response.completed", "response": {"usage": usage}}),
         ])]);
         let (model, timing) = (at(&server), StreamTiming::start());
         assert_eq!(model.name(), "openai:gpt-6-luna");
         let pieces = reply_to(&model, "go", &[frame(4, 2)], &timing).await.unwrap();
         assert_eq!(pieces, ["click 1 ".into(), "2\n".into()]);
-        assert_eq!(
-            (timing.input_tokens.get(), timing.output_tokens.get()),
-            (Some(7), Some(2))
-        );
+        assert_eq!(counted(&timing), (Some(7), Some(5), Some(2)));
         assert!(timing.first_token().is_some() && timing.done().is_some());
         let request = &server.requests()[0];
         assert_eq!(
