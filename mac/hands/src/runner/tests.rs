@@ -8,6 +8,7 @@ use dardo_lines::{Button, Deed, Reach};
 use dardo_system::testing::{FakeDesk, FakeElement};
 use dardo_system::{Attribute, Element, OwnWindows, Point, Rect, Unanswered, Window};
 
+use super::draft::LEAVES_WITHIN;
 use super::open::SHOWS_WITHIN;
 use super::send::{LEFT_FRONT, LOOK};
 use super::*;
@@ -715,7 +716,8 @@ fn a_return_in_a_terminal_goes_when_the_text_is_there() {
         Input::KeyDown("return"),
         Input::KeyUp("return"),
     ];
-    assert_eq!((sent, field.reads()), (make.to_vec(), 4));
+    // The last time to see what the Return sends.
+    assert_eq!((sent, field.reads()), (make.to_vec(), 5));
 
     // Something else has the keys.
     world
@@ -724,6 +726,194 @@ fn a_return_in_a_terminal_goes_when_the_text_is_there() {
     let refused = world.act(Action::Press(vec!["return"]), &everywhere(Mode::Drive));
     assert_eq!(refused.unwrap_err(), "no_echo");
     assert_eq!(world.keys(), []);
+}
+
+/// It goes by itself when that is done. Whoever says "send it" meanwhile is told so.
+#[test]
+fn nothing_is_pressed_for_a_text_that_waits_while_the_program_there_compacts() {
+    const TERMINAL: i32 = 700;
+    let line = "─".repeat(40);
+    let claude = |waits: &str, boxed: &str| {
+        format!(
+            "❯ and the tests\n{waits}✽ Compacting conversation… (4s)\n{line}\n❯ {boxed}\n{line}\n  ⏸ manual mode on"
+        )
+    };
+    let (waits, hint) = (
+        "  ⎿  Queued · ctrl+x ctrl+s to send now\n",
+        "Press up to edit queued messages",
+    );
+    for (shows, keys, done) in [
+        (claude(waits, hint), vec!["control", "x"], Err("compacting")),
+        (claude(waits, hint), vec!["control", "s"], Err("compacting")),
+        (claude(waits, hint), vec!["return"], Err("compacting")),
+        (claude(waits, ""), vec!["return"], Err("compacting")),
+        // One more goes into the queue.
+        (claude(waits, "and the lint"), vec!["return"], Ok(true)),
+        (claude("", "and the lint"), vec!["return"], Ok(true)),
+        (claude(waits, hint), vec!["escape"], Ok(false)),
+    ] {
+        let mut world = world();
+        world.desk.open_app(TERMINAL, "Terminal", "com.apple.Terminal");
+        let field = FakeElement::new("AXTextArea").with("AXValue", Attribute::Text(shows.clone()));
+        let root = FakeElement::new("AXApplication").of(TERMINAL);
+        let root = root.with("AXFocusedUIElement", Attribute::Element(field));
+        world.desk.describe(TERMINAL, root);
+        let goes_out = done.is_ok();
+        let came = world.act(Action::Press(keys.clone()), &everywhere(Mode::Drive));
+        assert_eq!(came.map(|done| done.unread), done, "{keys:?} {shows}");
+        assert_eq!(world.sent.sent().is_empty(), !goes_out, "{keys:?} {shows}");
+    }
+}
+
+/// It may keep it for later, and the next line does not wait for that.
+#[test]
+fn a_return_says_when_a_program_in_a_terminal_has_yet_to_read_it() {
+    const TERMINAL: i32 = 700;
+    let line = "─".repeat(40);
+    let claude = format!("⏺ Hello!\n{line}\n❯ hi\n{line}\n  ⏸ manual mode on");
+    for (shows, order, unread) in [
+        (claude.as_str(), "press return", true),
+        (claude.as_str(), "press tab", false),
+        ("$ hi", "press return", false),
+    ] {
+        let mut world = world();
+        world.desk.open_app(TERMINAL, "Terminal", "com.apple.Terminal");
+        let field = FakeElement::new("AXTextArea").holding(shows);
+        let root = FakeElement::new("AXApplication").of(TERMINAL);
+        let root = root.with("AXFocusedUIElement", Attribute::Element(field));
+        world.desk.describe(TERMINAL, root);
+        let key = order.strip_prefix("press ").unwrap();
+        let done = world.act(Action::Press(vec![key]), &everywhere(Mode::Drive));
+        assert_eq!(done.unwrap().unread, unread, "{shows} {order}");
+        assert_eq!(world.runner.sent().is_some(), unread);
+    }
+}
+
+const RETURN: fn() -> Order = || Order::Act(Action::Press(vec!["return"]));
+
+/// `then`: what comes of it, once so many `events` are out.
+fn sends(
+    world: &mut World,
+    order: Order,
+    scope: &Scope,
+    (events, then): (usize, impl FnMut() + Send + 'static),
+) -> Result<(), &'static str> {
+    world.sent.after(events, then);
+    let sent = world.runner.run_to_send(&order, scope, &world.brake.ticket());
+    code(sent).map(drop)
+}
+
+/// Its window closes when there is no `value`.
+fn says(field: &Arc<FakeElement>, value: impl Into<Option<&'static str>>) -> (usize, impl FnMut() + Send + 'static) {
+    let (field, value) = (field.clone(), value.into());
+    (1, move || match value {
+        Some(value) => {
+            field.set("AXValue", Attribute::Text(value.into()));
+        }
+        None => field.forget(),
+    })
+}
+
+#[test]
+fn what_is_sent_leaves_its_field() {
+    let type_it = || Order::Act(text("Hi\n"));
+    let press_send = || Order::Act(click(INSIDE));
+    for (order, before, then, done) in [
+        (RETURN(), "I'm late", Some("\n"), Ok(())),
+        (press_send(), "I'm late", Some("Message"), Ok(())),
+        (press_send(), "I'm late", None, Ok(())),
+        (type_it(), "", Some(""), Ok(())),
+        // There it begins a new line.
+        (RETURN(), "I'm late", Some("I'm late\n"), Err("still_there")),
+        // And it mends the last word.
+        (
+            RETURN(),
+            "The train is late again, so I'm laet",
+            Some("The train is late again, so I'm late\n"),
+            Err("still_there"),
+        ),
+        (type_it(), "", Some("Hi\n"), Err("still_there")),
+        // The button is off.
+        (press_send(), "I'm late", Some("I'm late"), Err("still_there")),
+    ] {
+        let (mut world, field) = (world(), field().holding(before));
+        world.show(std::slice::from_ref(&field));
+        let everywhere = everywhere(Mode::Drive);
+        world.act(Action::Hold("shift"), &everywhere).unwrap();
+        let sent = sends(&mut world, order, &everywhere, says(&field, then));
+        assert_eq!(sent, done, "{before:?}, then {then:?}");
+        assert_eq!(
+            world.runner.held().is_empty(),
+            done.is_err(),
+            "an error leaves nothing down"
+        );
+    }
+}
+
+/// Not even what was typed in it, or that this is gone.
+#[test]
+fn a_field_may_take_a_moment_to_say_it() {
+    let (mut world, field, everywhere) = (world(), field().late(3), everywhere(Mode::Drive));
+    world.show(std::slice::from_ref(&field));
+    says(&field, "Hi").1();
+    let stays = sends(&mut world, RETURN(), &everywhere, (1, || {}));
+    assert_eq!(stays, Err("still_there"));
+    let goes = sends(&mut world, RETURN(), &everywhere, says(&field, ""));
+    assert_eq!(goes, Ok(()));
+}
+
+#[test]
+fn it_is_the_field_of_the_app_that_the_line_is_for() {
+    for (order, scope) in [
+        (RETURN(), only_notes(Mode::Drive)),
+        (RETURN(), only_notes(Mode::Background)),
+        // It goes on from the click before it.
+        (RETURN(), everywhere(Mode::Background)),
+        (using(use_of(&button(), Deed::Press)), only_notes(Mode::Background)),
+    ] {
+        let mut world = world();
+        let (button, field) = (button(), field().holding("Hi"));
+        world.show(&[button.clone(), field]);
+        world.act(click(INSIDE), &scope).unwrap();
+        world.desk.say_who_types(Ok(Some(CHAT)));
+        if scope.mode == Mode::Background {
+            world.desk.bring_forward(CHAT);
+        }
+        let sent = sends(&mut world, order, &scope, (1, || {}));
+        assert_eq!(sent, Err("still_there"), "{scope:?}");
+    }
+}
+
+/// And nobody waits for it.
+#[test]
+fn a_field_that_does_not_say_what_it_holds_counts_as_sent() {
+    let secret = || Attribute::Text("AXSecureTextField".into());
+    let empty = "\u{feff}\n";
+    for (field, mode) in [
+        (field().silent_on("AXValue", Unanswered::NoReply), Mode::Drive),
+        (field().holding("Hi").with("AXSubrole", secret()), Mode::Drive),
+        (field().holding(empty), Mode::Drive),
+        (button().holding("Hi"), Mode::Drive),
+        // Nothing goes out.
+        (self::field().holding("Hi"), Mode::DryRun),
+    ] {
+        let mut world = world();
+        world.show(&[field]);
+        let since = Instant::now();
+        let sent = sends(&mut world, RETURN(), &everywhere(mode), (1, || {}));
+        assert_eq!(sent, Ok(()));
+        assert!(since.elapsed() < LEAVES_WITHIN);
+    }
+}
+
+#[test]
+fn a_stop_ends_the_look_at_a_field() {
+    let mut world = world();
+    world.show(&[field().holding("Hi")]);
+    let (brake, since) = (world.brake.clone(), Instant::now());
+    let last = (2, move || brake.pull());
+    assert_eq!(sends(&mut world, RETURN(), &everywhere(Mode::Drive), last), Ok(()));
+    assert!(since.elapsed() < LEAVES_WITHIN);
 }
 
 #[test]

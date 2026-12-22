@@ -27,7 +27,9 @@ use dardo_hands::Hands;
 use dardo_kernel::connection::Message;
 use dardo_kernel::job::{off_thread, unless};
 use dardo_kernel::wire::Wire;
-use dardo_protocol::brain::{AxElement, AxFocus, AxResult, InkDraw, LiveActivity, SafetyEvent, SafetyOutcome, Speaker};
+use dardo_protocol::brain::{
+    AxElement, AxFocus, AxResult, InkDraw, LiveActivity, SafetyEvent, SafetyOutcome, Speaker, Unread,
+};
 use dardo_protocol::media::{self, MediaKind};
 use dardo_protocol::{AxPlace, AxQuery, BrainEvent, Label, Mode, TaskUpdated, ev};
 use dardo_system::{Desk, Mapping, Rect};
@@ -190,18 +192,20 @@ impl Session {
                 self.asks.notified().await;
                 continue;
             };
-            let elements = match (query.focus, query.at) {
-                (Some(true), _) => self.focused().await.map(Typing::element).into_iter().collect(),
-                (_, Some(at)) => self.under(at).await.into_iter().collect(),
-                _ => match self.place().sees(&*self.devices.desk) {
-                    Some(scope) => self.screen.search(scope).await,
-                    None => vec![],
-                },
-            };
-            let found = AxResult {
+            let mut found = AxResult {
                 query_id: query.query_id,
-                elements,
+                ..AxResult::default()
             };
+            match (query.unread, query.focus, query.at) {
+                (Some(true), ..) => found.unread = self.unread().await,
+                (_, Some(true), _) => found.elements.extend(self.focused().await.map(Typing::element)),
+                (.., Some(at)) => found.elements.extend(self.under(at).await),
+                _ => {
+                    if let Some(scope) = self.place().sees(&*self.devices.desk) {
+                        found.elements = self.screen.search(scope).await;
+                    }
+                }
+            }
             self.wire.tell(ev::AX_RESULT, &found);
         }
     }
@@ -219,6 +223,12 @@ impl Session {
         let desk = self.devices.desk.clone();
         let scope = self.place().scope(&*desk)?;
         off_thread(move || Typing::find(&desk, scope)).await
+    }
+
+    /// What became of the text that a line sent last to a program in a terminal.
+    async fn unread(&self) -> Option<Unread> {
+        let sent = self.devices.hands.work().sent()?;
+        off_thread(move || sent.now()).await
     }
 
     async fn report(&self) -> Infallible {

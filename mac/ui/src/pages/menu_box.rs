@@ -1,7 +1,7 @@
 //! The box that opens from the menu bar: how things are, what is wrong if
 //! anything is, and a few rows as in a menu.
 
-use dardo_app::{Status, View, Wish};
+use dardo_app::{Fix, Status, View, Wish};
 use dardo_protocol::Mode;
 
 use super::first_steps;
@@ -68,15 +68,18 @@ fn what_is_wrong(view: &View) -> Vec<Row> {
         let waits = view.live_waits.iter();
         return waits.map(|why| sentence(&why.full)).collect();
     };
-    let again = primary("Try again", |own| own.wish(Wish::Again));
-    vec![sentence(&problem.notice.full), bare(again)]
+    let button = match problem.fix {
+        Fix::OpenSettings => primary("Open System Settings", |own| own.wish(Wish::OpenSystemSettings)),
+        _ => primary("Try again", |own| own.wish(Wish::Again)),
+    };
+    vec![sentence(&problem.notice.full), bare(button)]
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
-    use dardo_app::{Fix, Missing, Notice, Problem, Settings, Talk, Update};
+    use dardo_app::{Missing, Notice, Problem, Settings, Talk, Update};
     use dardo_protocol::Label;
     use dardo_protocol::brain::Tokens;
 
@@ -220,6 +223,8 @@ mod tests {
             page.press("Try again", &mut own);
             assert!(matches!(own.wishes()[..], [Wish::Again]));
         }
+        shown(&broken(Fix::OpenSettings)).press("Open System Settings", &mut own);
+        assert!(matches!(own.wishes()[..], [Wish::OpenSystemSettings]));
     }
 
     #[test]

@@ -41,6 +41,14 @@ impl Cause {
         }
     }
 
+    /// Their words are a text, and that it is to be sent.
+    pub fn this_message() -> Cause {
+        Cause {
+            asked: AskedFor::this_message(),
+            ..Cause::default()
+        }
+    }
+
     /// Their words are a text, and they did not say to send it.
     pub fn this_text() -> Cause {
         Cause {

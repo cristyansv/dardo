@@ -32,14 +32,19 @@ const NOT_THERE: &str = "no_echo: the terminal does not show this text, so Retur
                          have the keys: look, and click into the terminal first. If it never shows what is typed \
                          there, press return again";
 
-/// The terminal that gets these keys.
-pub fn terminal(desk: &dyn Desk, keys: To) -> Option<i32> {
-    let app = match keys {
+/// The app that gets these keys.
+pub fn app_of(desk: &dyn Desk, keys: To) -> Option<i32> {
+    match keys {
         // A panel over the one in front can have them, such as Spotlight.
         To::System => desk.typing().ok().flatten().or_else(|| Some(desk.front()?.pid)),
         To::Process(app) => Some(app),
         To::Nowhere => None,
-    }?;
+    }
+}
+
+/// The same, when that is a terminal.
+pub fn terminal(desk: &dyn Desk, keys: To) -> Option<i32> {
+    let app = app_of(desk, keys)?;
     let app = desk.apps().into_iter().find(|one| one.pid == app)?;
     app.bundle.as_deref().is_some_and(is_terminal).then_some(app.pid)
 }
@@ -120,11 +125,13 @@ impl Echo {
     }
 }
 
-/// Without what a program puts between them so that they fit into its window.
-fn letters(text: &str) -> impl Iterator<Item = char> {
+/// Without what a program puts between them so that they fit into its window,
+/// and what a page puts into a line that is empty.
+pub fn letters(text: &str) -> impl Iterator<Item = char> {
     let is_frame = |letter: &char| ('\u{2500}'..='\u{257f}').contains(letter);
+    let is_nothing = |letter: &char| matches!(letter, '\u{200b}' | '\u{2060}' | '\u{feff}');
     text.chars()
-        .filter(move |letter| !letter.is_whitespace() && !is_frame(letter))
+        .filter(move |letter| !letter.is_whitespace() && !is_frame(letter) && !is_nothing(letter))
 }
 
 #[cfg(test)]

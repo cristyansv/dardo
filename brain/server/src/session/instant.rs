@@ -4,13 +4,14 @@
 
 use std::time::Duration;
 
-use dardo_gate::{is_password, takes_text};
+use dardo_gate::{is_password, sends_with_return, takes_text};
 use dardo_instant::{Intent, Situation, did_not_run, pixel_at, recognize};
 use dardo_lines::Element;
 use dardo_live::Ordered;
-use dardo_planner::{Ended, How};
-use dardo_protocol::brain::Point;
+use dardo_planner::{COMPACTING, Ended, How, told_unread, why_unread};
+use dardo_protocol::brain::{Point, Unread};
 use dardo_protocol::{Mode, Say, ev};
+use dardo_text::tongue::Tongue;
 
 use super::asked::Cause;
 use super::workplace::{INTERRUPTED, Workplace};
@@ -59,6 +60,11 @@ impl Instant {
         self.intent.is_harmless()
     }
 
+    /// They said to send what was written before, and that is all of it.
+    pub fn sends(&self) -> bool {
+        self.intent == Intent::Send { may_go_on: false }
+    }
+
     pub fn needs_an_app(&self) -> bool {
         self.intent.needs_an_app()
     }
@@ -67,7 +73,9 @@ impl Instant {
     pub fn cause(&self, by_user: bool) -> Cause {
         let cause = match &self.intent {
             _ if !by_user => Cause::default(),
-            Intent::Type(dictation) if !dictation.is_sent => Cause::this_text(),
+            Intent::Type(dictation) if dictation.is_sent => Cause::this_message(),
+            Intent::Send { .. } => Cause::this_message(),
+            Intent::Type(_) => Cause::this_text(),
             _ => Cause::this_line(),
         };
         Cause {
@@ -76,13 +84,18 @@ impl Instant {
         }
     }
 
-    /// Its lines, for the screen as it is now. `None`: a text is dictated, and
-    /// a model has to find where it goes. The error is for the user.
+    /// Its lines, for the screen as it is now. `None`: a model has to find
+    /// where a text goes, or how it is sent. The error is for the user.
     pub async fn lines(&self, place: &Workplace) -> Result<Option<Vec<String>>, String> {
         if place.terms.mode() == Mode::Guide && self.intent != Intent::Clear {
             return Err(did_not_run(&self.title, "guide_mode"));
         }
         if matches!(self.intent, Intent::Type(_)) && !self.has_a_place(place).await? {
+            return Ok(None);
+        }
+        // Elsewhere a button does it, or other keys.
+        let sends = matches!(self.intent, Intent::Send { .. });
+        if sends && !keys(place).await.is_some_and(|field| sends_with_return(&field)) {
             return Ok(None);
         }
         let screen = &place.screen;
@@ -143,7 +156,7 @@ impl Instant {
     }
 
     /// What came of it, by how its lines `ended`.
-    pub fn came(&self, place: &Workplace, ended: Result<Vec<Ended>, String>) -> Ordered {
+    pub async fn came(&self, place: &Workplace, ended: Result<Vec<Ended>, String>) -> Ordered {
         let failed = |why: &str| Ordered::Failed(did_not_run(&self.title, why));
         let lost = |why: &str| Ordered::Failed(self.give_back(place, did_not_run(&self.title, why)));
         let lines = match ended {
@@ -160,14 +173,29 @@ impl Instant {
             How::Failed(why) if why.starts_with("open_not_found") => {
                 Some(Ordered::Unknown(did_not_run(&self.title, why)))
             }
+            How::Failed(why) if why.starts_with(COMPACTING) => Some(self.waits(Unread::Compacting)),
             // A text is in the first line, and Return may come after it.
             How::Failed(why) if n == 0 => Some(lost(why)),
             How::Skipped(why) | How::Failed(why) => Some(failed(why)),
         });
-        refused.unwrap_or_else(|| {
-            let ran: Vec<String> = lines.iter().map(ToString::to_string).collect();
-            Ordered::Done(ran.join(", "))
-        })
+        if let Some(refused) = refused {
+            return refused;
+        }
+        if let Some(unread) = place.client.unread().await {
+            return self.waits(unread);
+        }
+        let ran: Vec<String> = lines.iter().map(ToString::to_string).collect();
+        Ordered::Done(ran.join(", "))
+    }
+
+    /// Nobody must believe that it was sent.
+    fn waits(&self, unread: Unread) -> Ordered {
+        let mut tongue = Tongue::default();
+        tongue.hears(&self.title);
+        Ordered::Waits {
+            why: why_unread(unread),
+            told: told_unread(unread, tongue),
+        }
     }
 }
 
@@ -192,8 +220,10 @@ fn unseen(place: &Workplace) -> String {
 mod tests {
     use std::rc::Rc;
 
+    use dardo_instant::Last;
     use dardo_kernel::Config;
     use dardo_kernel::testing::ScriptedModel;
+    use dardo_lines::testing::line;
     use dardo_protocol::Origin;
     use serde_json::{Value, json};
     use tokio::task::JoinHandle;
@@ -441,6 +471,91 @@ mod tests {
         }
     }
 
+    /// Nobody hears that it was sent. A Return on its own may begin a new line.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn who_has_a_text_sent_hears_when_it_was_not() {
+        for (says, sends, note) in [
+            (
+                "Escribe llego tarde y envíalo.",
+                json!([null, true]),
+                "“Escribe llego tarde y envíalo.” did not run: the text is still in its field",
+            ),
+            (
+                "Pulsa enter.",
+                json!([null]),
+                "instant: press return on \"Message\" (ok)",
+            ),
+            (
+                "Envíalo.",
+                json!([true]),
+                "“Envíalo.” did not run: the text is still in its field",
+            ),
+        ] {
+            let asked = json!({"mode": "drive", "capabilities": ["ax.focus"]});
+            let world = World::with(asked, ScriptedModel::new([""; 0]), judged_by_words());
+            world.app.focused.replace(Some(named("AXTextArea", "Message")));
+            world.app.stays_unsent.set(true);
+            let wrote = Last::of(&line("type \"llego tarde\""), world.place.clock.now());
+            world.place.client.last.replace(wrote);
+            say(&world, says).await;
+            let told: Vec<Value> = world
+                .app
+                .heard("computer.commands")
+                .iter()
+                .map(|data| data["cmds"][0]["sends"].clone())
+                .collect();
+            assert_eq!(json!(told), sends, "{says}");
+            assert_eq!(last_note(&world), note);
+        }
+    }
+
+    /// Claude Code keeps it while it answers, and no key hurries that while it
+    /// compacts.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn who_has_a_text_sent_hears_that_it_waits_in_a_queue() {
+        let waits = |unread| [Tongue::Spanish, Tongue::English].map(|tongue| told_unread(unread, tongue));
+        let [queued, busy] = waits(Unread::Queued);
+        let [compacting, _] = waits(Unread::Compacting);
+        for (says, unread, refused, told) in [
+            ("Envíalo.", Some(Unread::Queued), None, Some(queued)),
+            ("Send it.", Some(Unread::Queued), None, Some(busy)),
+            ("Y envía.", Some(Unread::Compacting), None, Some(compacting)),
+            ("Y envía.", None, Some("compacting"), Some(compacting)),
+            (
+                "Escribe llego tarde y envíalo.",
+                Some(Unread::Queued),
+                None,
+                Some(queued),
+            ),
+            ("Envíalo.", None, None, None),
+        ] {
+            let asked = json!({"mode": "drive", "capabilities": ["ax.focus"]});
+            let world = World::with(asked, ScriptedModel::new([""; 0]), judged_by_words());
+            world.app.focused.replace(Some(named("AXTextArea", "Message")));
+            world.app.unread.set(unread);
+            world.app.fails.borrow_mut().extend(refused);
+            let wrote = Last::of(&line("type \"llego tarde\""), world.place.clock.now());
+            world.place.client.last.replace(wrote);
+            say(&world, says).await;
+            let said: Vec<&str> = told.into_iter().collect();
+            assert_eq!(world.app.values("say", "text"), said, "{says}");
+            assert!(world.app.heard("error").is_empty(), "{says}");
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn send_it_needs_no_model_where_return_sends() {
+        for (field, sent) in [("Message", "press return"), ("Description", "press cmd+return")] {
+            let asked = json!({"mode": "drive", "capabilities": ["ax.focus"]});
+            let by_a_model = ScriptedModel::new(["press cmd+return\ndone \"sent\"\n"]);
+            let world = World::with(asked, by_a_model, judged_by_words());
+            world.app.focused.replace(Some(named("AXTextArea", field)));
+            say(&world, "Escribe llego tarde.").await;
+            say(&world, "Envíalo.").await;
+            assert_eq!(world.app.lines()[..2], ["type \"llego tarde\"", sent], "{field}");
+        }
+    }
+
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn the_safety_gate_asks_the_user_when_the_words_are_not_theirs() {
         let world = world(json!({"mode": "background", "target_app": "Notes"}));
@@ -627,7 +742,7 @@ mod tests {
             ran(vec![]),
             Err(INTERRUPTED.into()),
         ] {
-            let came = order.came(&world.place, ended);
+            let came = order.came(&world.place, ended).await;
             assert!(matches!(came, Ordered::Failed(_)), "{came:?}");
         }
         sleep(Duration::from_millis(1)).await;

@@ -1,0 +1,102 @@
+//! A line that is there to send what is written has done so when that has left
+//! its field.
+//!
+//! In some fields a Return begins a new line, a button can be off, and a page
+//! can be too busy. Who only posts the key hears nothing of that.
+
+use std::time::{Duration, Instant};
+
+use dardo_lines::Deed;
+use dardo_protocol::Mode;
+use dardo_system::Handle;
+
+use super::Runner;
+use crate::brake::Ticket;
+use crate::echo::{app_of, letters};
+use crate::order::{Action, Done, Order, Refusal, Scope};
+use crate::plan::To;
+
+const STILL_THERE: &str = "still_there";
+
+const LOOK: Duration = Duration::from_millis(10);
+/// An app may take that long to say what was just typed.
+const SHOWS_WITHIN: Duration = Duration::from_millis(100);
+pub(super) const LEAVES_WITHIN: Duration = Duration::from_millis(700);
+/// So many letters tell a text by its start. The field may still change its end.
+const START: usize = 24;
+
+struct Draft {
+    field: Handle,
+    start: String,
+}
+
+impl Runner {
+    /// The same as `run`, for an order that is there to send what is written.
+    pub fn run_to_send(&mut self, order: &Order, scope: &Scope, ticket: &Ticket) -> Result<Done, Refusal> {
+        let brings_it = match order {
+            Order::Act(Action::Type(_)) => true,
+            Order::Use(it) => matches!(it.deed, Deed::Type(_)),
+            _ => false,
+        };
+        let before = (!brings_it).then(|| self.draft(order, scope, ticket)).flatten();
+        let done = self.run(order, scope, ticket)?;
+        let draft = match brings_it {
+            true => self.draft(order, scope, ticket),
+            false => before,
+        };
+        if draft.is_some_and(|draft| !draft.leaves(ticket)) {
+            self.let_go();
+            return Err(Refusal::new(STILL_THERE).since(done.at));
+        }
+        Ok(done)
+    }
+
+    /// What the field has that gets the keys. `None`: nothing, or nobody may know.
+    fn draft(&self, order: &Order, scope: &Scope, ticket: &Ticket) -> Option<Draft> {
+        let only = scope.app.as_ref();
+        let keys = match (scope.mode, order) {
+            (Mode::DryRun | Mode::Guide, _) => To::Nowhere,
+            (_, Order::Use(it)) => To::Process(it.element.pid()),
+            (Mode::Background, Order::Act(action)) => To::Process(self.app_behind(only, action.place())?.pid),
+            _ => match only {
+                Some(app) => To::Process(self.process_of(app)?.pid),
+                None => To::System,
+            },
+        };
+        let app = self.desk.elements(app_of(&*self.desk, keys)?);
+        let (field, _) = self.field_of(&app).filter(|(_, facts)| !facts.is_secret())?;
+        let until = Instant::now() + SHOWS_WITHIN;
+        loop {
+            let start: String = letters(&field.value()?).take(START).collect();
+            if !start.is_empty() {
+                return Some(Draft { field, start });
+            }
+            if Instant::now() >= until || !ticket.rest(LOOK) {
+                return None;
+            }
+        }
+    }
+}
+
+impl Draft {
+    /// Whether it does in time. Nobody asks any more after a stop.
+    fn leaves(&self, ticket: &Ticket) -> bool {
+        let until = Instant::now() + LEAVES_WITHIN;
+        while self.is_there() {
+            if Instant::now() >= until {
+                return false;
+            }
+            if !ticket.rest(LOOK) {
+                break;
+            }
+        }
+        true
+    }
+
+    /// A field that is gone or says nothing has nothing in it.
+    fn is_there(&self) -> bool {
+        let value = self.field.value().unwrap_or_default();
+        let mut shown = letters(&value);
+        self.start.chars().all(|letter| shown.next() == Some(letter))
+    }
+}

@@ -1,14 +1,16 @@
 //! What macOS has to allow, one after another. Each of its questions is a
 //! window of its own, and two at once lie over each other.
 
+use std::mem;
 use std::time::Duration;
 
 use dardo_data::Lack;
 use dardo_voice::{Access, Permission};
+use futures_util::Stream;
 use futures_util::stream::unfold;
 use tokio::time::{Instant, sleep};
 
-use super::{App, Errand, then};
+use super::{App, Errand, Then, then};
 use crate::view::Way;
 
 /// How they work together: they say it, it clicks, and it looks. The screen
@@ -51,6 +53,10 @@ impl App {
         if let Some(lack) = self.asked.as_ref().map(|asked| asked.lack) {
             self.wait_for(Some(lack), 0);
             self.ports.mac.open_settings(permission(lack));
+        } else if self.some_apps_only {
+            // Nothing is missing, and there they can choose all apps.
+            self.errands.start(Errand::Permissions, looks());
+            self.ports.mac.open_settings(Permission::Accessibility);
         }
     }
 
@@ -73,19 +79,20 @@ impl App {
             is_at_the_switch: false,
         });
         self.view.asked = lack.map(|lack| (lack, Way::Asks));
-        let looks = unfold(PATIENCE, |left| async move {
-            sleep(Duration::from_secs(1)).await;
-            (left > 0).then(|| (then(App::look_at_permissions), left - 1))
-        });
         match lack {
-            Some(_) => self.errands.start(Errand::Permissions, looks),
+            Some(_) => self.errands.start(Errand::Permissions, looks()),
             None => self.errands.cancel(&Errand::Permissions),
         }
     }
 
     pub(super) fn look_at_permissions(&mut self) {
+        let only_some = self.ports.mac.access(Permission::Accessibility) == Access::SomeApps;
+        let did_know = mem::replace(&mut self.some_apps_only, only_some);
+        if let Some(problem) = self.falls_short().filter(|_| !did_know) {
+            self.notify(&problem.notice);
+        }
         let mac = &self.ports.mac;
-        let lacks = |lack: &Lack| mac.access(permission(*lack)) != Access::Allowed;
+        let lacks = |lack: &Lack| !matches!(mac.access(permission(*lack)), Access::Allowed | Access::SomeApps);
         self.view.lacks = Lack::ALL.into_iter().filter(lacks).collect();
         self.deaf &= self.view.lacks.contains(&Lack::Microphone);
         let Some(asked) = &mut self.asked else { return };
@@ -108,6 +115,15 @@ impl App {
         };
         self.view.asked = Some((asked.lack, way));
     }
+}
+
+/// macOS does not say when they have changed something: each second, for as
+/// long as they may take.
+fn looks() -> impl Stream<Item = Then> {
+    unfold(PATIENCE, |left| async move {
+        sleep(Duration::from_secs(1)).await;
+        (left > 0).then(|| (then(App::look_at_permissions), left - 1))
+    })
 }
 
 fn permission(lack: Lack) -> Permission {

@@ -16,7 +16,7 @@ use dardo_kernel::{Conversation, Decider, egress};
 use dardo_live::Ordered;
 use dardo_planner::{Briefing, Minds, Outcome, Planner, Runner, drawing_news, untyped};
 use dardo_protocol::brain::DrawEvent;
-use dardo_protocol::{Label, Mode};
+use dardo_protocol::{Label, Mode, Say, ev};
 use futures_util::FutureExt;
 use tokio::task::{JoinHandle, spawn_local};
 use tokio::time::sleep;
@@ -270,9 +270,14 @@ impl Planning {
         match run.finish(self.too_late(), run.runner.act(&lines)).await {
             (_, Some(Cut::Stopped)) => Ending::Stopped,
             (_, Some(Cut::Late)) => self.report(task, &Outcome::OutOfTime, ""),
-            (ended, None) => match instant.came(place, ended) {
+            (ended, None) => match instant.came(place, ended).await {
                 Ordered::Done(line) => {
                     place.board.note(task, &format!("instant: {}", untyped(&line)));
+                    Ending::Done
+                }
+                Ordered::Waits { told, .. } => {
+                    place.board.note(task, told);
+                    place.client.wire.tell(ev::SAY, &Say { text: told.into() });
                     Ending::Done
                 }
                 Ordered::Failed(why) => self.gave_up(task, instant::CODE, why),

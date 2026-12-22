@@ -46,7 +46,7 @@ const NOT_WITH_AN_ARTICLE: [&str; 2] = ["mail", "calendar"];
 pub fn name_to_open(said: &str, overheard: bool) -> Option<String> {
     let whole = without_first(said, &["the", "my", "el", "la", "los", "las", "mi", "mis"]);
     let has_article = whole != said;
-    let name = without_kind(whole);
+    let name = without_kind(whole, has_article);
     let says_what = name != whole || page_of(name).is_some();
 
     let is_name = name.chars().all(|c| is_word(c) || " .'&+~/-".contains(c));
@@ -72,13 +72,13 @@ pub fn name_to_open(said: &str, overheard: bool) -> Option<String> {
 }
 
 /// "Downloads" for "Downloads folder" and "carpeta de Downloads".
-fn without_kind(name: &str) -> &str {
+fn without_kind(name: &str, has_article: bool) -> &str {
     let (kind, rest) = split_first(name);
     let of_it = without_first(rest, &["de"]);
     match without_marks(&lower(kind)).as_str() {
         "aplicacion" | "carpeta" if !rest.is_empty() => of_it,
-        // Not "App Store".
-        "app" if of_it != rest => of_it,
+        // "La app Notas", and not "App Cleaner" or "the App Store".
+        "app" if of_it != rest || has_article && !rest.is_empty() && lower(rest) != "store" => of_it,
         _ => without_last(without_last(name, &["app", "application"]), &["folder"]),
     }
 }

@@ -247,6 +247,23 @@ mod tests {
         assert!(world.app.heard("live.activity").is_empty(), "nobody has to say it");
     }
 
+    /// It waits in Claude Code, which compacts its conversation: the app presses
+    /// no key for it.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_no_key_can_hurry_is_never_said_to_be_sent() {
+        for words in ["y envía", "envíalo", "send it"] {
+            let replies = ["press ctrl+x\npress ctrl+s\nDONE Enviado.", "DONE Está en la cola."];
+            let (world, model) = world("drive", replies);
+            world.app.fails.borrow_mut().push_back("compacting");
+            let done = ask(&world, typed(words)).await;
+            assert_eq!(world.app.lines(), ["press control+x"], "{words}");
+            assert_eq!(world.app.heard("say"), [json!({"text": "Está en la cola."})], "{words}");
+            assert_eq!(done["notes"], json!(["Está en la cola."]), "{words}");
+            let told = model.prompt(1);
+            assert!(told.contains("goes by itself when that is done"), "{told}");
+        }
+    }
+
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn a_question_and_a_failure_end_the_task_as_such() {
         let (world, _) = world("drive", ["Which Marta?"]);

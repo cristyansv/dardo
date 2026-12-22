@@ -96,6 +96,8 @@ pub struct AskedFor {
     is_theirs: bool,
     /// Another program wants it, and they may not even know.
     by_a_program: bool,
+    /// Their words name the key or the click, and nothing else runs.
+    is_the_line: bool,
     /// They said it in this language, and are asked in it.
     tongue: Tongue,
 }
@@ -158,7 +160,16 @@ impl AskedFor {
         AskedFor {
             wants: Wants::all(),
             is_theirs: true,
+            is_the_line: true,
             ..AskedFor::default()
+        }
+    }
+
+    /// The same, and the lines write what they dictated and send it.
+    pub fn this_message() -> AskedFor {
+        AskedFor {
+            is_the_line: false,
+            ..AskedFor::this_line()
         }
     }
 
@@ -222,6 +233,13 @@ impl AskedFor {
         let may_pay = does.contains(&Effect::Pays) || (self.pays() && does.contains(&Effect::Sends));
         let wants = &self.wants;
         self.is_theirs && !may_pay && (is_return && wants.by_return || does.is_subset(&wants.effects))
+    }
+
+    /// They named this key or click themselves and see what it does. A Return can
+    /// also begin a new line.
+    pub(crate) fn names_it(&self, is_return: bool) -> bool {
+        let is_for_the_key = self.wants.by_return && !self.wants.effects.contains(&Effect::Sends);
+        self.is_the_line || is_return && is_for_the_key
     }
 
     /// What becomes of a text that they dictated.

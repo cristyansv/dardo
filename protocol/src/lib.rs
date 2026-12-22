@@ -250,6 +250,10 @@ pub struct WireCommand {
     /// line says about as much in pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reach: Option<String>,
+    /// It is there to send what is written. While that is in its field, it has
+    /// failed (`still_there`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sends: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -304,6 +308,10 @@ pub struct AxQuery {
     /// Only what has the keys, for a client that can `ax.focus`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus: Option<bool>,
+    /// Only what became of the text that the last line sent to a program in a
+    /// terminal, when that line said `unread`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<bool>,
 }
 
 /// In pixels of a frame.

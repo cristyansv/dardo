@@ -12,6 +12,7 @@ use dardo_kernel::{Frame, FrameRing, SessionClock};
 use dardo_lines::{Area, Element};
 use dardo_picture::Picture;
 use dardo_planner::{Ended, FrameHold, How, Posted};
+use dardo_protocol::brain::Unread;
 use futures_util::future::{LocalBoxFuture, ready};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -161,6 +162,8 @@ pub struct FakeDesk {
     pub asks: RefCell<Option<Question>>,
     pub answers: RefCell<Vec<Reply>>,
     acting: Rc<Cell<bool>>,
+    /// What was sent waits, for this reason.
+    pub unread: Cell<Option<Unread>>,
     pub tasks: RefCell<Vec<String>>,
     /// The user's own.
     pub words: Words,
@@ -287,6 +290,10 @@ impl Desk for FakeDesk {
             self.let_go().await;
             self.elsewhere.take()
         })
+    }
+
+    fn unread(&self) -> LocalBoxFuture<'_, Option<Unread>> {
+        Box::pin(ready(self.unread.take()))
     }
 
     fn question(&self) -> Option<Question> {

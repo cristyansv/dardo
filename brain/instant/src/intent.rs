@@ -20,6 +20,11 @@ pub enum Intent {
     Open(String),
     /// Word for word.
     Type(Dictation),
+    /// What was written before goes, with Return: only where that sends it.
+    Send {
+        /// "Send" can be the start of "send the report".
+        may_go_on: bool,
+    },
     /// Keys pressed together, such as `cmd+shift+t`.
     Press(String),
     Scroll(Reach),
@@ -46,7 +51,7 @@ impl Intent {
     /// It is about what the screen shows, so nobody does it while it cannot be
     /// seen. A text goes where the caret is.
     pub fn needs_the_screen(&self) -> bool {
-        self.needs_an_app() && !matches!(self, Intent::Type(_) | Intent::Open(_))
+        self.needs_an_app() && !matches!(self, Intent::Type(_) | Intent::Send { .. } | Intent::Open(_))
     }
 
     /// Whether it does no harm when the user had not finished: "next song" was
@@ -55,7 +60,7 @@ impl Intent {
         match self {
             Intent::Open(_) | Intent::Scroll(_) => true,
             Intent::Press(_) | Intent::Clear => !self.needs_an_app(),
-            Intent::Type(_) | Intent::Click | Intent::DoubleClick | Intent::RightClick => false,
+            Intent::Type(_) | Intent::Send { .. } | Intent::Click | Intent::DoubleClick | Intent::RightClick => false,
         }
     }
 
@@ -80,6 +85,7 @@ impl Intent {
                 let sends = dictation.is_sent.then(|| "press return".into());
                 return Ok([Some(line), sends].into_iter().flatten().collect());
             }
+            Intent::Send { .. } => "press return".into(),
             Intent::Press(keys) => format!("press {keys}"),
             Intent::Scroll(by) => {
                 let (at, by) = (pointer.unwrap_or((width / 2, height / 2)), by.clone());
@@ -127,6 +133,8 @@ pub fn did_not_run(title: &str, why: &str) -> String {
         "open_not_found" => "no app or folder by that name",
         "off_target_app" => "this session only acts in its target app",
         "stale_target" => "the screen changed; try again",
+        "still_there" => "the text is still in its field",
+        "no_echo" => "the terminal does not show the text",
         "mode_unavailable" => "that mode is not available",
         "guide_mode" => "Guide mode never acts; switch to Background or Drive to run it",
         _ => why,

@@ -39,6 +39,8 @@ pub const HELD_BACK: &str = "[Dardo note] Your last command was waiting for thei
                              go on. If they change the request, follow them. If it was not for you, carry on.";
 /// What it is told when it wrote to the user as if a command had gone well.
 const NOT_SHOWN: &str = "[Dardo note] What you wrote to the user after that was not shown to them.";
+/// The same, when what it had sent was not read.
+const NOT_TOLD: &str = "What you wrote to them was not shown.";
 /// What the user is told.
 const STUCK: &str = "I did the same three times and got nowhere, so I stopped.";
 /// A longer answer, or one of several lines, goes on a card. The bubble shows
@@ -156,6 +158,7 @@ impl Mind {
             self.ordered = false;
             let (note, problem) = match came {
                 Ordered::Done(line) => (format!("That is done: {line}."), None),
+                Ordered::Waits { why, told } => (format!("{why} They have read that."), Some(told.into())),
                 Ordered::Failed(why) => (format!("That did not work: {why}"), Some(why)),
                 Ordered::Unknown(_) => return self.answer(look, sure).await.problem(),
             };
@@ -207,7 +210,12 @@ impl Mind {
                 }
             }
             sure.wait().await;
+            let unread = self.unread().await;
             let reply = self.close("");
+            if let Some(why) = unread {
+                self.history.tell(format!("[Dardo note] {why} {NOT_TOLD}"));
+                continue;
+            }
             let words = reply.says();
             if reply.finishes() {
                 if reply.silent {
@@ -232,6 +240,16 @@ impl Mind {
             (look, recheck) = (true, true);
         }
         Ok(Answer::Unfinished(self.most_steps))
+    }
+
+    /// Why the user must not hear yet that something was sent. Only words wait
+    /// for that: the commands of the reply have run.
+    async fn unread(&self) -> Option<&'static str> {
+        let speaks = self.reply.borrow().speaks();
+        match speaks {
+            true => self.tools.unread().await,
+            false => None,
+        }
     }
 
     /// One reply, and its commands. The answer is the last one on the screen.
@@ -358,6 +376,11 @@ impl Reply {
         self.acts.then(|| lines.collect::<Vec<_>>().join("\n"))
     }
 
+    /// The user hears something, or that it is done.
+    fn speaks(&self) -> bool {
+        !self.silent && (self.done.is_some() || !self.words.is_empty())
+    }
+
     /// Nothing is left to do for the request.
     fn finishes(&self) -> bool {
         self.commands.is_empty() || self.done.is_some() && self.went_well() == self.commands.len()
@@ -481,6 +504,7 @@ mod tests {
     use crate::testing::{World, button};
     use dardo_kernel::testing::{Reply as Script, ScriptedModel};
     use dardo_planner::How;
+    use dardo_protocol::brain::Unread;
     use std::future::pending;
     use std::time::Duration;
     use tokio::time::{Instant, sleep, timeout};
@@ -567,6 +591,36 @@ mod tests {
         let told = model.prompt(2);
         let came = "\npress enter (error: it is still there)";
         assert!(told.contains(&format!("{came}\n\n{NOT_SHOWN}\n\n")), "{told}");
+    }
+
+    /// The program in the terminal is busy. Whatever comes next runs, and only
+    /// the words wait.
+    #[tokio::test(start_paused = true)]
+    async fn never_says_that_it_was_sent_while_it_waits_to_be_read() {
+        for (first, second, lines) in [
+            ("press enter\nEnviado.", "", 1),
+            ("press enter\nclick 1 1\nDONE Enviado.", "", 2),
+            ("press enter\nDONE", "", 1),
+            // It looks first, and says it then.
+            ("press enter", "Enviado.", 1),
+        ] {
+            let world = World::new();
+            world.desk.unread.set(Some(Unread::Queued));
+            let replies = [first, second, "Está en la cola."].into_iter();
+            let model = ScriptedModel::new(replies.filter(|reply| !reply.is_empty()));
+            answer(&world, &model, "tell it to stop", true).await;
+            assert_eq!(*world.desk.news.borrow(), [says("Está en la cola.")], "{first}");
+            assert_eq!(world.desk.lines.borrow().len(), lines, "{first}");
+            let told = model.prompt(model.turns() - 1);
+            assert!(told.contains("[Dardo note] Claude Code is busy: "), "{told}");
+            assert!(told.contains(NOT_TOLD), "{told}");
+        }
+        // Whoever only acts, or says nothing, asks nobody.
+        let world = World::new();
+        world.desk.unread.set(Some(Unread::Queued));
+        let model = ScriptedModel::new(["press enter", "SILENT"]);
+        answer(&world, &model, "tell it to stop", true).await;
+        assert!(world.desk.unread.get().is_some());
     }
 
     /// Such as words that they typed: nothing broke off the reply.

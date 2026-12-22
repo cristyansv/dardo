@@ -10,7 +10,7 @@ use dardo_stage::{Touch, plain};
 use futures_util::stream::once;
 
 use super::live::Live;
-use super::{App, Errand, then};
+use super::{App, Errand, some_apps_only, then};
 use crate::notice::Notice;
 use crate::open;
 use crate::session::{Sees, Told};
@@ -236,7 +236,13 @@ impl App {
     fn sees(&mut self, sees: Sees) {
         match sees {
             Sees::Screen => {}
-            Sees::Hidden(Hold::NoAccess) => self.look_at_permissions(),
+            Sees::Hidden(Hold::NoAccess) => {
+                self.look_at_permissions();
+                // Nothing is missing then, and yet it cannot read what is there.
+                if self.some_apps_only {
+                    self.notify(&some_apps_only().notice);
+                }
+            }
             Sees::Hidden(why) => self.notify(&Notice::line(why.advice())),
             // It tries again by itself.
             Sees::Lost { again: true, .. } => {}

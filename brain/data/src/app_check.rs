@@ -55,11 +55,20 @@ impl Lack {
     }
 }
 
+/// Since macOS 27.3 the user can allow the app a few apps in place of the whole
+/// Mac: what does not work then, and the two ways out.
+pub const SOME_APPS_ONLY: &str = "macOS lets Dardo use only the apps you chose, and what it types may get lost. \
+                                  Allow it the whole Mac in System Settings > Privacy & Security > System & App \
+                                  Protection Override, or turn on Background in the menu to work in one of those apps.";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppCheck {
     /// Where the app is.
     pub app: PathBuf,
     pub lacks: BTreeSet<Lack>,
+    /// See [`SOME_APPS_ONLY`]. An app from before that says nothing of it.
+    #[serde(default)]
+    pub some_apps_only: bool,
     /// Why the shortcut to talk does not work, if it does not.
     pub shortcut_problem: Option<String>,
     /// `vendor:model`.
@@ -93,6 +102,7 @@ mod tests {
         let check = AppCheck {
             app: "/Applications/Dardo.app".into(),
             lacks: [Lack::Microphone, Lack::Screen].into(),
+            some_apps_only: true,
             shortcut_problem: None,
             model: "openai:gpt-6-luna".into(),
             missing_key: Some("OPENAI_API_KEY".into()),
@@ -103,6 +113,18 @@ mod tests {
         assert!(age < Duration::from_secs(60));
         fs::write(home.path().join(FILE), "half a fi").unwrap();
         assert!(AppCheck::load(home.path()).is_none());
+    }
+
+    #[test]
+    fn an_older_app_says_nothing_of_some_apps() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join(FILE);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let old = r#"{"app": "/Applications/Dardo.app", "lacks": [], "shortcut_problem": null, "model": "a:b",
+                      "missing_key": null}"#;
+        fs::write(file, old).unwrap();
+        let (found, _) = AppCheck::load(home.path()).unwrap();
+        assert!(!found.some_apps_only);
     }
 
     #[test]

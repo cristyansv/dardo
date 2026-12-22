@@ -10,14 +10,17 @@ use dardo_gate::{AX_FOCUS_FAILED, Action, Landing, Verdict};
 use dardo_kernel::Frame;
 use dardo_lines::{Command, Element, Place, Verb};
 use dardo_picture::Picture;
+use dardo_protocol::brain::Unread;
 use tokio::time::sleep;
 
+use super::ended::NOT_SENT;
 use super::{Miss, Parts, Runner, Step};
 use crate::forecast::{Planned, takes_no_text, types_a_text};
-use crate::hands::{GONE, Hands, Line, LineId, Ran};
+use crate::hands::{COMPACTING, GONE, Hands, Line, LineId, Ran, STILL_THERE};
 use crate::reaction::Before;
 use crate::refusal::{self, Refusal, lets_go};
 use crate::sight;
+use crate::unread::why_unread;
 
 /// How long the field of a search or a new mail that just opened may take to
 /// get the keys, in seconds. A refusal costs a turn of the model, and that is
@@ -116,6 +119,7 @@ impl Runner {
                 frame,
                 picture,
                 ax_only: verdict.fast,
+                sends: verdict.sends,
             };
             match hands.run(line).await {
                 Ok(ran) => {
@@ -137,6 +141,14 @@ impl Runner {
                     verdict = gate.finalize(cmd, again).await;
                 }
                 Err(why) if why.starts_with(GONE) => return Err(undone(Miss::Outdated(why))),
+                Err(why) if why.starts_with(STILL_THERE) => {
+                    gate.is_still_there();
+                    return Err(Miss::NotSent(NOT_SENT.into()));
+                }
+                Err(why) if why.starts_with(COMPACTING) => {
+                    let why = format!("{COMPACTING}: {}", why_unread(Unread::Compacting));
+                    return Err(undone(Miss::NotSent(why)));
+                }
                 Err(why) => return Err(Miss::Failed(why)),
             }
         }

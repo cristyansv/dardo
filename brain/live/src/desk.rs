@@ -3,6 +3,7 @@
 use dardo_gate::Question;
 use dardo_lines::{Element, Point};
 use dardo_planner::Ended;
+use dardo_protocol::brain::Unread;
 use futures_util::future::LocalBoxFuture;
 use serde_json::Value;
 
@@ -97,6 +98,10 @@ pub trait Desk {
     /// when this ends. A note for the model: of what they had asked for elsewhere.
     fn make_room(&self) -> LocalBoxFuture<'_, Option<String>>;
 
+    /// Why a text that went to a program in a terminal was not read. Before
+    /// anybody says that it was sent. It is told once.
+    fn unread(&self) -> LocalBoxFuture<'_, Option<Unread>>;
+
     /// A line that waits for the user, until they have answered.
     fn question(&self) -> Option<Question>;
 
@@ -118,6 +123,8 @@ pub struct Order {
 pub enum Ordered {
     /// For the model: the line that ran.
     Done(String),
+    /// It ran, and what it sent waits there. `told`: for the user.
+    Waits { why: &'static str, told: &'static str },
     /// For the user: why it did not.
     Failed(String),
     /// The same, but nothing here is called so: the words mean something else.

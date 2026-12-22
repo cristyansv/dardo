@@ -10,11 +10,11 @@ use dardo_kernel::job::Job;
 use dardo_lines::Button;
 use dardo_protocol::brain::{
     self, ClientEvent, ClientState, CommandResult, ConfirmReply, Incoming, InkShape, InputAudioEnd, InputNack,
-    InputTextAppend, LiveStart, encode_brain,
+    InputTextAppend, LiveStart, Unread, encode_brain,
 };
 use dardo_protocol::{NackScope, Say};
 use dardo_system::testing::{FakeDesk, FakeElement};
-use dardo_system::{Attribute, Display, Handle, OwnWindows, Point, Process};
+use dardo_system::{Attribute, Display, Element as _, Handle, OwnWindows, Point, Process};
 use serde_json::{Value, json};
 use tokio::task::yield_now;
 use tokio::time::timeout;
@@ -25,6 +25,7 @@ use crate::tasks::Step;
 
 const EDITOR: i32 = 10;
 const CHAT: i32 = 11;
+const TERMINAL: i32 = 12;
 /// The pictures have half the pixels of the screen: pixel 10 is at 21.
 const SCREEN: Rect = Rect::new(0.0, 0.0, 400.0, 200.0);
 
@@ -419,6 +420,55 @@ async fn a_line_that_cannot_be_done_says_why() {
         "c_3",
         "words are no step"
     );
+}
+
+/// The brain says which line is there to send it: a Return can also begin a new
+/// line.
+#[tokio::test(flavor = "local")]
+async fn what_was_sent_and_is_still_in_its_field_was_not_sent() {
+    let mut world = World::new(|_| {});
+    let field = FakeElement::new("AXTextArea").of(EDITOR).holding("I'm late");
+    let app = FakeElement::new("AXApplication").of(EDITOR);
+    let app = app.with("AXFocusedUIElement", Attribute::Element(field));
+    world.desk.describe(EDITOR, app);
+    world.seen().await;
+    world.lines(json!([
+        {"cmd_id": "c_1", "line": "press return"},
+        {"cmd_id": "c_2", "line": "press return", "sends": true},
+    ]));
+    let ended = [world.result().await, world.result().await].map(|result| (result.ok, result.error));
+    assert_eq!(ended, [(true, None), (false, Some("still_there".into()))]);
+}
+
+/// The program there keeps it for later. Whoever says that it was sent asks
+/// first.
+#[tokio::test(flavor = "local")]
+async fn the_brain_can_ask_whether_a_program_has_read_what_was_sent() {
+    let mut world = World::new(|_| {});
+    let line = "─".repeat(40);
+    let shows = |above: &str, boxed: &str| Attribute::Text(format!("{above}\n{line}\n❯ {boxed}\n{line}\n  ⏸ manual"));
+    let field = FakeElement::new("AXTextArea").of(TERMINAL).writing();
+    let field = field.with("AXValue", shows("⏺ 1", "hi"));
+    let app = FakeElement::new("AXApplication").of(TERMINAL);
+    let app = app.with("AXFocusedUIElement", Attribute::Element(field.clone()));
+    world.desk.open_app(TERMINAL, "Terminal", "com.apple.Terminal");
+    world.desk.describe(TERMINAL, app);
+    world.seen().await;
+    world.line("c_1", "press tab");
+    assert_eq!(world.result().await.observed, None);
+    world.line("c_2", "press return");
+    let observed = world.result().await.observed.unwrap();
+    assert_eq!(Value::Object(observed), json!({"unread": true}));
+    for (above, boxed, unread) in [
+        ("⏺ 1", "hi", Some(Unread::Sending)),
+        ("⏺ 1\n❯ hi\n  ⎿  Queued · ctrl+x", "", Some(Unread::Queued)),
+        ("⏺ 1\n❯ hi\n⏺ Hello!", "", None),
+    ] {
+        field.set("AXValue", shows(above, boxed));
+        world.says(ev::AX_QUERY, json!({"query_id": "ax_1", "unread": true}));
+        let found = world.found().await;
+        assert_eq!((found.unread, found.elements), (unread, vec![]), "{above}");
+    }
 }
 
 #[tokio::test(flavor = "local")]

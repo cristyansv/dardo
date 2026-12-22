@@ -9,7 +9,7 @@ use dardo_kernel::redact::redact;
 use dardo_lines::{Element, Point};
 use dardo_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, Order, Ordered};
 use dardo_planner::Ended;
-use dardo_protocol::brain::{InkDraw, InkShape, LiveActivity, LiveTranscript, Speaker};
+use dardo_protocol::brain::{InkDraw, InkShape, LiveActivity, LiveTranscript, Speaker, Unread};
 use dardo_protocol::{Origin, Say, TaskUpdated, ev};
 use dardo_text::text::squash;
 use futures_util::future::LocalBoxFuture;
@@ -118,7 +118,10 @@ impl Desk for LiveDesk {
 
     fn order(&self, words: &str) -> Option<Order> {
         let order = Instant::read(words, None, true, &self.place)?;
-        let (is_harmless, place) = (order.is_harmless(), self.place.clone());
+        let place = self.place.clone();
+        // "Send it" may go on with "to Ana". Ultra fast it does not wait for
+        // that.
+        let is_harmless = order.is_harmless() || place.terms.ultra_fast && order.sends();
         let run = Box::pin(async move {
             let Some(turn) = place.floor.take() else {
                 return Ordered::Failed(order.give_back(&place, BUSY.into()));
@@ -133,7 +136,7 @@ impl Desk for LiveDesk {
                 Err(why) => return Ordered::Failed(why),
             };
             let ended = place.act(Rc::new(turn), Asked::once(order.cause(true)), lines).await;
-            order.came(&place, ended.map_err(|refusal| refusal.to_string()))
+            order.came(&place, ended.map_err(|refusal| refusal.to_string())).await
         });
         Some(Order { is_harmless, run })
     }
@@ -204,6 +207,10 @@ impl Desk for LiveDesk {
             let task = self.place.board.describe(task)?;
             Some(format!("Their request {:?} ended: {}", task.title, how_it_ended(&task)))
         })
+    }
+
+    fn unread(&self) -> LocalBoxFuture<'_, Option<Unread>> {
+        Box::pin(self.place.client.unread())
     }
 
     fn question(&self) -> Option<Question> {

@@ -73,6 +73,7 @@ impl RunHands {
                 n: target.number,
             }),
             ax_only: line.ax_only.then_some(true),
+            sends: line.sends.then_some(true),
             image: line.picture.map(|picture| image(&picture)),
             reach,
         }
@@ -329,6 +330,7 @@ mod tests {
                 frame: &self.frame,
                 picture: None,
                 ax_only: false,
+                sends: false,
             };
             let done = self.hands.run(line);
             let result = json!({"cmd_id": name(id), "ok": true, "at": 4.0, "observed": observed});
@@ -560,6 +562,7 @@ mod tests {
             frame: &world.frame,
             picture: None,
             ax_only: false,
+            sends: false,
         };
         drop(world.hands.run(line));
         assert!(!focused());

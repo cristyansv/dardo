@@ -28,4 +28,5 @@ dardo-http = { workspace = true, features = ["testing"] }
 dardo-kernel = { workspace = true, features = ["testing"] }
 dardo-live = { workspace = true, features = ["testing"] }
 dardo-planner.workspace = true
+dardo-protocol.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "test-util"] }

@@ -31,6 +31,7 @@ use crate::diary::Diary;
 
 const EDITOR: i32 = 10;
 const CHAT: i32 = 11;
+const TERMINAL: i32 = 12;
 const SCREEN: Rect = Rect::new(0.0, 0.0, 400.0, 200.0);
 const MODEL: &str = "vllm:editor";
 
@@ -324,6 +325,39 @@ async fn what_they_did_not_ask_for_happens_unless_they_stop_it() {
         }
         world.ends().await;
         assert_eq!(world.clicks().len(), usize::from(!stops));
+    }
+}
+
+/// What they sent waits in Claude Code, which compacts its conversation: no
+/// key hurries that.
+#[tokio::test(flavor = "local")]
+async fn a_text_that_waits_in_a_terminal_is_never_said_to_be_sent() {
+    let line = "─".repeat(40);
+    let shown = format!(
+        "❯ Does it build?\n  ⎿  Queued · ctrl+x ctrl+s to send now\n✽ Compacting conversation… (4s)\n{line}\n❯ \n{line}"
+    );
+    for words in ["y envía", "envíalo", "send it"] {
+        let settings = Settings {
+            only_app: None,
+            countdown: 1,
+            ..in_editor(Mode::Drive, MODEL)
+        };
+        let replies = [
+            "press ctrl+x\npress ctrl+s\ndone \"Enviado.\"\n",
+            "done \"Está en la cola.\"\n",
+        ];
+        let world = World::new(settings, "New note", replies).await;
+        let field = FakeElement::new("AXTextArea").of(TERMINAL);
+        let field = field.with("AXValue", Attribute::Text(shown.clone()));
+        let terminal = FakeElement::new("AXApplication").of(TERMINAL);
+        let terminal = terminal.with("AXFocusedUIElement", Attribute::Element(field));
+        world.mac.desk.open_app(TERMINAL, "Terminal", "com.apple.Terminal");
+        world.mac.desk.describe(TERMINAL, terminal);
+        world.ask(words);
+        let view = world.ends().await;
+        assert_eq!(world.mac.sent.sent(), [], "{words}");
+        let told = format!("{:?}", view.tasks).to_lowercase();
+        assert!(!told.contains("enviado") && !told.contains("sent"), "{words}: {told}");
     }
 }
 

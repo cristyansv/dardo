@@ -12,7 +12,7 @@ use dardo_kernel::wire::Wire;
 use dardo_lines::verb_of;
 use dardo_protocol::brain::{CommandResult, CommandResults};
 use dardo_protocol::{WireCommand, ev};
-use serde_json::json;
+use serde_json::{Map, json};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::{Notify, oneshot};
 use tokio::time::sleep;
@@ -194,7 +194,10 @@ impl Worker {
                 let types = wanted.line.typed().is_some();
                 let hides = || types && self.screen.hides_typing();
                 let hid = hides();
-                let done = self.hands.run(order, scope).await?;
+                let done = match wanted.sends {
+                    true => self.hands.run_to_send(order, scope).await?,
+                    false => self.hands.run(order, scope).await?,
+                };
                 // The text can bring its own Return, and a password field.
                 let secret = done.secret || hid || hides();
                 if let Some(text) = text.filter(|_| !secret) {
@@ -207,11 +210,16 @@ impl Worker {
     }
 
     fn answer(&self, line: &WireCommand, done: &Result<Done, Refusal>) {
-        let (began, opened, error) = match done {
-            Ok(done) => (Some(done.at), done.opened.as_ref(), None),
-            Err(refusal) => (refusal.at, None, Some(refusal.error.to_string())),
+        let (began, error) = match done {
+            Ok(done) => (Some(done.at), None),
+            Err(refusal) => (refusal.at, Some(refusal.error.to_string())),
         };
-        let observed = opened.map(|app| [("opened_app".into(), json!(app))].into_iter().collect());
+        let seen = |done: &Done| {
+            let opened = done.opened.as_ref().map(|app| ("opened_app".into(), json!(app)));
+            let unread = done.unread.then(|| ("unread".into(), json!(true)));
+            opened.into_iter().chain(unread).collect::<Map<_, _>>()
+        };
+        let observed = done.as_ref().ok().map(seen).filter(|seen| !seen.is_empty());
         let result = CommandResult {
             cmd_id: line.cmd_id.clone(),
             ok: done.is_ok(),

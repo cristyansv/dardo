@@ -13,7 +13,8 @@ use dardo_kernel::testing::{ScriptedDecider, ScriptedModel, ScriptedRecognizer};
 use dardo_kernel::{Config, Conversation, Job, Model, Recognizer, Tokens};
 use dardo_live::Finder;
 use dardo_picture::Picture;
-use dardo_planner::{AppNotes, Ids, Journal};
+use dardo_planner::{AppNotes, Ids, Journal, STILL_THERE};
+use dardo_protocol::brain::Unread;
 use dardo_protocol::media::decode;
 use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
@@ -188,6 +189,10 @@ pub struct App {
     heard: RefCell<Vec<(String, Value)>>,
     /// How the next lines end; they work once these are used up.
     pub fails: RefCell<VecDeque<&'static str>>,
+    /// What a line was to send stays in its field.
+    pub stays_unsent: Cell<bool>,
+    /// What became of a text that a line sent to a program in a terminal.
+    pub unread: Cell<Option<Unread>>,
     /// How long a line takes, and then the screen to show what it did.
     pub takes: Cell<Duration>,
     pub draws_in: Cell<Duration>,
@@ -214,16 +219,23 @@ impl App {
             let (kind, data) = event(message);
             self.heard.borrow_mut().push((kind.clone(), data.clone()));
             if kind == "computer.commands" {
-                let error = self.fails.borrow_mut().pop_front();
+                let stays = self.stays_unsent.get() && data["cmds"][0]["sends"] == true;
+                let error = self.fails.borrow_mut().pop_front().or(stays.then_some(STILL_THERE));
                 sleep(self.takes.get()).await;
-                let result =
-                    json!({"cmd_id": data["cmds"][0]["cmd_id"], "ok": error.is_none(), "at": 1.0, "error": error});
+                let observed = self.unread.get().map(|_| json!({"unread": true}));
+                let result = json!({
+                    "cmd_id": data["cmds"][0]["cmd_id"], "ok": error.is_none(), "at": 1.0, "error": error,
+                    "observed": observed,
+                });
                 let results = serde_json::from_value(json!({"results": [result]})).unwrap();
                 self.place.client.ran(results);
                 sleep(self.draws_in.get()).await;
                 self.show_screen();
             }
-            if kind == "ax.query" {
+            if kind == "ax.query" && data["unread"] == true {
+                let told = json!({"query_id": data["query_id"], "elements": [], "unread": self.unread.get()});
+                self.place.client.listed(serde_json::from_value(told).unwrap());
+            } else if kind == "ax.query" {
                 sleep(self.tells_in.get()).await;
                 let asked = if data["focus"] == true {
                     &self.focused
@@ -361,6 +373,8 @@ impl World {
             place: place.clone(),
             heard: RefCell::default(),
             fails: RefCell::default(),
+            stays_unsent: Cell::default(),
+            unread: Cell::default(),
             takes: Cell::new(Duration::from_millis(5)),
             draws_in: Cell::default(),
             there: RefCell::default(),

@@ -113,6 +113,8 @@ pub enum Fix {
     Claude(Missing),
     /// To ask macOS for it.
     Allow(Lack),
+    /// To change it in the settings of macOS, which asks nothing more.
+    OpenSettings,
     /// To look at the models again.
     Models,
     /// To try once more.

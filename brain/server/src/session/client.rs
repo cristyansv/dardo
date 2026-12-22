@@ -11,9 +11,10 @@ use dardo_kernel::SessionClock;
 use dardo_lines::Element;
 use dardo_live::NOT_UNDERSTOOD;
 use dardo_planner::LineId;
-use dardo_protocol::brain::{AxResult, CommandResult, CommandResults, ConfirmReply, Speaker};
+use dardo_protocol::brain::{AxResult, CommandResult, CommandResults, ConfirmReply, Speaker, Unread};
 use dardo_protocol::{AxPlace, AxQuery, Commands, ConfirmRequest, Label, WireCommand, ev};
-use tokio::time::sleep;
+use serde_json::Value;
+use tokio::time::{Instant, sleep};
 
 use super::reported::{Reported, name};
 use super::waiting::Waiting;
@@ -28,6 +29,10 @@ const ANSWERS_WITHIN: Duration = Duration::from_secs(120);
 const LISTS_WITHIN: Duration = Duration::from_secs(2);
 /// Of one element only. A line waits for it.
 pub const TELLS_WITHIN: Duration = Duration::from_millis(300);
+/// How long a program in a terminal may take to read a key, and how often
+/// somebody looks. It mostly takes 15 to 75 ms.
+const READS_WITHIN: Duration = Duration::from_millis(700);
+const LOOK: Duration = Duration::from_millis(10);
 
 pub struct Client {
     pub wire: Rc<Wire>,
@@ -45,7 +50,10 @@ pub struct Client {
     confirms: Waiting<Reply>,
     /// The line that waits for the user goes by itself.
     announced: Cell<bool>,
-    lists: Waiting<Vec<Element>>,
+    /// A line sent a text to a program in a terminal, and nobody knows yet
+    /// whether it was read.
+    unread: Cell<bool>,
+    found: Waiting<AxResult>,
 }
 
 impl Client {
@@ -61,7 +69,8 @@ impl Client {
             results: Waiting::default(),
             confirms: Waiting::default(),
             announced: Cell::default(),
-            lists: Waiting::default(),
+            unread: Cell::default(),
+            found: Waiting::default(),
         }
     }
 
@@ -79,6 +88,10 @@ impl Client {
 
     pub fn ran(&self, CommandResults { results }: CommandResults) {
         for result in results {
+            let observed = result.observed.as_ref().and_then(|seen| seen.get("unread"));
+            if observed.and_then(Value::as_bool) == Some(true) {
+                self.unread.set(true);
+            }
             self.results.answer(&result.cmd_id.clone(), result);
         }
     }
@@ -117,8 +130,7 @@ impl Client {
     }
 
     pub fn listed(&self, result: AxResult) {
-        let elements = result.elements.into_iter().filter_map(Element::read).collect();
-        self.lists.answer(&result.query_id, elements);
+        self.found.answer(&result.query_id.clone(), result);
     }
 
     pub fn begin_line(&self) -> LineId {
@@ -190,9 +202,37 @@ impl Client {
         self.list(query, within).await?.pop()
     }
 
+    /// Why the text that a line sent last to a program in a terminal was not
+    /// read. `None`: it was, or nobody can say. It is told once.
+    pub async fn unread(&self) -> Option<Unread> {
+        if !self.unread.get() {
+            return None;
+        }
+        let until = Instant::now() + READS_WITHIN;
+        let unread = loop {
+            let query = AxQuery {
+                unread: Some(true),
+                ..AxQuery::default()
+            };
+            let found = self.ask(query, TELLS_WITHIN).await;
+            let unread = found.and_then(|found| found.unread);
+            if unread != Some(Unread::Sending) || Instant::now() >= until {
+                break unread;
+            }
+            sleep(LOOK).await;
+        };
+        self.unread.set(false);
+        unread
+    }
+
     async fn list(&self, query: AxQuery, limit: Duration) -> Option<Vec<Element>> {
+        let found = self.ask(query, limit).await?;
+        Some(found.elements.into_iter().filter_map(Element::read).collect())
+    }
+
+    async fn ask(&self, query: AxQuery, limit: Duration) -> Option<AxResult> {
         let query_id = self.next_question("ax");
-        let answer = self.lists.listen(&query_id);
+        let answer = self.found.listen(&query_id);
         self.wire.tell(ev::AX_QUERY, &AxQuery { query_id, ..query });
         answer.within(limit).await
     }
@@ -359,6 +399,42 @@ mod tests {
         .await;
         assert_eq!(found.unwrap()[0].role, "AXButton");
         assert_eq!(client.elements().await, None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_was_sent_is_followed_until_it_was_read() {
+        const SENDING: Option<Unread> = Some(Unread::Sending);
+        let (queued, compacting) = (Some(Unread::Queued), Some(Unread::Compacting));
+        for (answers, unread) in [
+            (&[SENDING, SENDING, None][..], None),
+            (&[SENDING, queued], queued),
+            (&[compacting], compacting),
+            // It takes its time, so somebody has to look.
+            (&[SENDING; 71], SENDING),
+        ] {
+            let (client, mut app) = client();
+            assert_eq!(client.unread().now_or_never(), Some(None), "no line said so");
+            client.ran(results(
+                json!([{"cmd_id": name(1), "ok": true, "at": 1.0, "observed": {"unread": true}}]),
+            ));
+            // Whoever asked was interrupted.
+            assert_eq!(client.unread().now_or_never(), None);
+            app.try_recv().unwrap();
+            let (told, ()) = join(client.unread(), async {
+                for unread in answers {
+                    let query = event(app.recv().await.unwrap()).1;
+                    assert_eq!(query["unread"], true);
+                    client.listed(AxResult {
+                        query_id: query["query_id"].as_str().unwrap().into(),
+                        unread: *unread,
+                        ..AxResult::default()
+                    });
+                }
+            })
+            .await;
+            assert_eq!(told, unread);
+            assert_eq!(client.unread().now_or_never(), Some(None), "it is told once");
+        }
     }
 
     #[tokio::test]

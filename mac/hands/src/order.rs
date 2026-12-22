@@ -87,6 +87,8 @@ pub struct Done {
     /// What was typed may be in a password field. When only macOS knows, which
     /// tells it of the app in front, that is not said here.
     pub secret: bool,
+    /// It sent a text to a program in a terminal, which may not have read it.
+    pub unread: bool,
 }
 
 impl Done {
@@ -95,6 +97,7 @@ impl Done {
             at,
             opened: None,
             secret: false,
+            unread: false,
         }
     }
 }

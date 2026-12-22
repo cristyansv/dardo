@@ -62,6 +62,7 @@ fn an_app_opens_by_its_name() {
             ("open \"Notion\"", &["Open Notion", "Abre Notion."]),
             ("open \"Spotify\"", &["Abre el Spotify.", "Ábreme el Spotify"]),
             ("open \"App Store\"", &["Open the App Store.", "Abre la App Store."]),
+            ("open \"App Cleaner\"", &["Open App Cleaner."]),
             ("open \"iTerm\"", &["Abre el iTerm."]),
             ("open \"Mail\"", &["Abre Mail.", "Open the Mail app."]),
             ("open \"Visual Studio Code\"", &["Abre Visual Studio Code."]),
@@ -75,7 +76,11 @@ fn an_app_opens_by_its_name() {
             // With the word for it, any name is one.
             (
                 "open \"notas\"",
-                &["Abre la app de notas.", "Abre la aplicación notas."],
+                &[
+                    "Abre la app de notas.",
+                    "Abre la app notas.",
+                    "Abre la aplicación notas.",
+                ],
             ),
             // An app may have the same name.
             ("open \"carpeta de descargas\"", &["Abre la carpeta de descargas."]),
@@ -598,6 +603,44 @@ fn right_after_an_order_a_word_is_enough() {
             ("scroll 640 400 down 0.33", &["Baja un poco."]),
         ],
     );
+}
+
+#[test]
+fn what_was_written_goes_when_they_say_so() {
+    let send = [
+        "Envíalo.",
+        "Vale, envíalo.",
+        "Envíalo, por favor.",
+        "Envíalo ya.",
+        "Mándalo.",
+        "Y mándalo ya.",
+        "Dale a enviar.",
+        "Send it.",
+        "Okay, send it now.",
+        // More may come after these.
+        "Y envía.",
+        "Enviar.",
+        "Send.",
+    ];
+    assert_orders(after("type \"Hola\""), &[("press return", &send)]);
+    let more = [
+        "No lo envíes.",
+        "No, envíalo mañana.",
+        "Envíalo a Ana.",
+        "Envíaselo a Ana.",
+        "Envía el informe.",
+        "Send it to Ana.",
+        "Send the report.",
+        "Okay, pause.",
+        "Can you send it?",
+        "¿Lo envías?",
+    ];
+    assert_for_the_model(after("type \"Hola\""), &more);
+    // It has gone, or something else came after it.
+    for line in ["type \"Hola\\n\"", "press return", "click 10 10", "open \"Slack\""] {
+        assert_for_the_model(after(line), &send);
+    }
+    assert_for_the_model(LIVE, &send);
 }
 
 #[test]

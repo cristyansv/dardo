@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use dardo_kernel::Job;
-use dardo_planner::Ended;
+use dardo_planner::{Ended, why_unread};
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -79,6 +79,11 @@ impl Tools {
     /// A message in the bubble.
     pub fn say(&self, text: &str) {
         self.desk.tell(News::Says(text.chars().take(MAX_SAID).collect()));
+    }
+
+    /// What the model has to know before it says that something was sent.
+    pub async fn unread(&self) -> Option<&'static str> {
+        self.desk.unread().await.map(why_unread)
     }
 
     /// Hand a job over. The answer is the number of its task; how it
