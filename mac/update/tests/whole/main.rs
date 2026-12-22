@@ -11,7 +11,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 
 use freefall_http::testing::{Answer, StubServer};
-use freefall_update::{Mac, ThisMac, Update, Updater, Updates};
+use freefall_update::{Mac, Signer, ThisMac, Update, Updater, Updates};
 use futures_util::StreamExt;
 use futures_util::future::join;
 use futures_util::stream::LocalBoxStream;
@@ -102,6 +102,20 @@ async fn nothing_but_the_right_app_is_taken_and_it_is_asked_for_once() {
 }
 
 #[tokio::test(flavor = "local")]
+async fn where_apple_has_checked_the_app_no_other_takes_its_place() {
+    let world = World::new();
+    let from_apple = r#"designated => identifier "org.example.tiny" and anchor apple generic"#;
+    *world.mac.signer.lock().unwrap() = Signer::read(from_apple);
+    let [kept, app] = file(zip(&tiny("1.0.1"), |_| {}));
+    let server = StubServer::start([latest("1.0.1"), kept, app]);
+    let mut news = world.updater(&server).news();
+    let told = world.mac.told(&mut news, minutes(1)).await;
+    assert_eq!(told, ["1.0.1 comes", "up to date"]);
+    let checked = "download/v1.0.1/Freefall-for-Mac.zip";
+    assert_eq!(asked(&server), ["latest", checked, KEPT]);
+}
+
+#[tokio::test(flavor = "local")]
 async fn only_a_newer_version_is_fetched() {
     for version in ["1.0.0", "0.9.9"] {
         let world = World::new();
@@ -151,7 +165,7 @@ async fn it_looks_at_once_for_whoever_wants_to_know() {
 async fn an_app_that_nobody_signed_asks_nobody() {
     let world = World::new();
     assert_eq!(ThisMac.signer(&world.app()), None, "as macOS says");
-    world.mac.knows_nobody();
+    world.mac.signer.lock().unwrap().take();
     let server = StubServer::start([latest("1.0.1")]);
     let mut news = world.updater(&server).news();
     assert_eq!(world.mac.told(&mut news, minutes(30)).await, [""; 0]);

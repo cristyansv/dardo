@@ -2,12 +2,16 @@
 
 use url::{Origin, Url};
 
+use crate::signer::Signer;
 use crate::version::Version;
 
 /// The page of this app, which has its releases.
 pub(crate) const REPOSITORY: &str = "https://github.com/manurueda/dardo";
-/// The app, as `mac/program/package/release.sh` puts it there.
-const FILE: &str = "Freefall.zip";
+/// The app, as `mac/program/package/release.sh` puts it there: as Apple has
+/// checked it, and for whoever has one from before that, signed as theirs.
+/// macOS ties what they allowed to the signature.
+const CHECKED: &str = "Freefall-for-Mac.zip";
+const LIKE_BEFORE: &str = "Freefall.zip";
 /// GitHub keeps the files of releases at names under this one.
 const FILES: &str = ".githubusercontent.com";
 
@@ -76,10 +80,16 @@ impl Releases {
 }
 
 impl Release {
-    pub fn file(&self) -> Url {
+    /// The app for whoever has one of that signer.
+    pub fn file(&self, signer: &Signer) -> Url {
         let mut file = self.page.clone();
         let folder = self.page.path().replacen("/releases/tag/", "/releases/download/", 1);
-        file.set_path(&format!("{folder}/{FILE}"));
+        let name = if signer.is_known_to_apple() {
+            CHECKED
+        } else {
+            LIKE_BEFORE
+        };
+        file.set_path(&format!("{folder}/{name}"));
         file
     }
 }
@@ -104,10 +114,21 @@ mod tests {
             panic!("{:?}", says(page));
         };
         assert_eq!((&*release.version.to_string(), release.page.as_str()), ("1.2.3", page));
-        assert_eq!(
-            release.file().as_str(),
-            "https://github.com/manurueda/dardo/releases/download/v1.2.3/Freefall.zip"
-        );
+    }
+
+    #[test]
+    fn the_app_that_comes_is_signed_as_the_one_that_is_there() {
+        let page = Url::parse("https://github.com/manurueda/dardo/releases/tag/v1.2.3").unwrap();
+        let version = Version::read("1.2.3").unwrap();
+        let release = Release { version, page };
+        for (requirement, file) in [
+            ("anchor apple generic", "Freefall-for-Mac.zip"),
+            (r#"certificate leaf = H"d40bfc3f""#, "Freefall.zip"),
+        ] {
+            let signer = Signer::read(&format!("designated => {requirement}")).unwrap();
+            let folder = "https://github.com/manurueda/dardo/releases/download/v1.2.3";
+            assert_eq!(release.file(&signer).as_str(), format!("{folder}/{file}"));
+        }
     }
 
     #[test]

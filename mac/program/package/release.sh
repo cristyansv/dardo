@@ -4,16 +4,20 @@
 #
 #   NOTES.md    what is new
 #   --publish   does it. Without that it only says what it would do
-#   SIGN, NOTARY_PROFILE   as for build.sh, but here SIGN=local is the default
+#   SIGN, NOTARY_PROFILE   a Developer ID and its profile, as for build.sh
 #
-# Every app that is out takes the release within minutes, if it is signed as the
-# last one was.
+# The app goes out twice, and every one that is out takes the one that is signed
+# as itself, within minutes:
+#   Freefall-for-Mac.zip   by SIGN, and checked by Apple: for everybody
+#   Freefall.zip           by local-identity.sh: for whoever has one from before
+#                          Apple checked them. macOS ties what they allowed to it
 set -eu
 fail() { echo "error: $1" >&2; exit 1; }
 [ -s "${1:-}" ] || fail "which file says what is new? release.sh NOTES.md [--publish]"
 notes="$(realpath "$1")"
 publish="${2:-}"
 case "$publish" in "" | --publish) ;; *) fail "there is no $publish, only --publish" ;; esac
+[ -n "${SIGN:-}" ] && [ -n "${NOTARY_PROFILE:-}" ] || fail "Apple needs both SIGN and NOTARY_PROFILE"
 
 here="$(cd "$(dirname "$0")" && pwd -P)"
 cd "$here/../../.."
@@ -39,13 +43,18 @@ run() {
   echo "$*"
   [ -z "$publish" ] || "$@"
 }
-run env PROFILE=release SIGN="${SIGN:-local}" "$here/build.sh" --dmg
-run ditto -c -k --keepParent "$out/Freefall.app" "$out/Freefall.zip"
-run rm -rf "${out:?}/last"
-run gh release download "$last" --repo "$repository" --pattern Freefall.zip --dir "$out/last"
-run ditto -x -k "$out/last/Freefall.zip" "$out/last"
-run takes "$out/last/Freefall.app" "$out/Freefall.app"
+# pack FILE SIGN NOTARY_PROFILE: that app, once the last one like it takes it.
+pack() {
+  run env PROFILE=release SIGN="$2" NOTARY_PROFILE="$3" "$here/build.sh"
+  run ditto -c -k --keepParent "$out/Freefall.app" "$out/$1"
+  run rm -rf "${out:?}/last"
+  run gh release download "$last" --repo "$repository" --pattern "$1" --dir "$out/last"
+  run ditto -x -k "$out/last/$1" "$out/last"
+  run takes "$out/last/Freefall.app" "$out/Freefall.app"
+}
+pack Freefall-for-Mac.zip "$SIGN" "$NOTARY_PROFILE"
+pack Freefall.zip local ""
 # The release is there with its files and its tag, or not at all.
-run gh release create "v$version" "$out/Freefall.zip" "$out/Freefall.dmg" --repo "$repository" --target "$commit" \
+run gh release create "v$version" "$out/Freefall-for-Mac.zip" "$out/Freefall.zip" --repo "$repository" --target "$commit" \
   --title "Freefall $version" --notes-file "$notes" --latest
 [ -n "$publish" ] || echo "Nothing was done. --publish does it."

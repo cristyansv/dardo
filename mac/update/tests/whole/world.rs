@@ -26,12 +26,13 @@ pub struct World {
     pub mac: Arc<TestMac>,
 }
 
-/// The real one, but that it takes an app that calls itself [`OURS`] for one
-/// of ours, and that only the test lets time go by.
+/// The real one, but that the test says who signed the app that runs, and that
+/// only the test lets time go by.
 #[derive(Default)]
 pub struct TestMac {
     time: Arc<Mutex<Time>>,
-    knows_nobody: AtomicBool,
+    /// Of the app that runs.
+    pub signer: Mutex<Option<Signer>>,
     /// How many times it read a whole app.
     pub verified: AtomicUsize,
     /// What opens when this program is gone.
@@ -48,11 +49,6 @@ struct Time {
 }
 
 impl TestMac {
-    /// As when nobody signed the app that runs.
-    pub fn knows_nobody(&self) {
-        self.knows_nobody.store(true, Relaxed);
-    }
-
     /// In the middle of what somebody waits for.
     pub fn sleep(&self, time: Duration) {
         self.time.lock().unwrap().slept += time;
@@ -102,8 +98,7 @@ impl Mac for TestMac {
     }
 
     fn signer(&self, _app: &Path) -> Option<Signer> {
-        let is_known = !self.knows_nobody.load(Relaxed);
-        is_known.then(|| Signer::named(OURS))
+        self.signer.lock().unwrap().clone()
     }
 
     fn verify(&self, app: &Path, signer: &Signer) -> Result<(), String> {
@@ -208,9 +203,14 @@ pub fn asked(server: &StubServer) -> Vec<String> {
 impl World {
     /// Version 1.0.0 runs.
     pub fn new() -> World {
+        // Whatever calls itself so is one of ours.
+        let mac = TestMac {
+            signer: Mutex::new(Some(Signer::named(OURS))),
+            ..TestMac::default()
+        };
         let world = World {
             home: tempfile::tempdir().unwrap(),
-            mac: Arc::default(),
+            mac: Arc::new(mac),
         };
         tiny("1.0.0").build(world.app().parent().unwrap());
         world

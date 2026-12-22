@@ -40,8 +40,7 @@ What counts, above all:
   or with pages you do not trust.
 - **The key of the author.** The app updates itself from the releases of this
   repository, and nothing of a newer version runs before macOS found it whole and
-  signed with the same certificate as the app that is there. That key is not on
-  GitHub: whoever gets into the account can publish a release, and no app takes
-  it.
+  signed by whoever signed the app that is there. That key is not on GitHub:
+  whoever gets into the account can publish a release, and no app takes it.
 
 [README.md](README.md) says what leaves the computer and what it asks first.

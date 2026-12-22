@@ -13,8 +13,16 @@ impl Signer {
         // It is behind a "#" when macOS made it up by itself.
         let lines = said.lines().map(|line| line.trim_start_matches("# "));
         let requirement = lines.filter_map(|line| line.strip_prefix("designated => ")).next()?;
-        let is_signed = names_a_certificate(requirement);
+        let is_signed = rules(requirement)
+            .split_whitespace()
+            .any(|word| matches!(word, "certificate" | "anchor"));
         is_signed.then(|| Signer(requirement.to_owned()))
+    }
+
+    /// Whether Apple gave out the certificate. It has checked their app, or
+    /// other Macs would not open it.
+    pub fn is_known_to_apple(&self) -> bool {
+        rules(&self.0).contains("anchor apple")
     }
 
     pub fn requirement(&self) -> &str {
@@ -29,28 +37,40 @@ impl Signer {
     }
 }
 
-/// Outside of its names, which are in quotes and can be anything.
-fn names_a_certificate(requirement: &str) -> bool {
-    let mut words = requirement
-        .split('"')
-        .step_by(2)
-        .flat_map(|part| part.split_whitespace());
-    words.any(|word| matches!(word, "certificate" | "anchor"))
+/// A requirement without its names, which are in quotes and can be anything.
+fn rules(requirement: &str) -> String {
+    requirement.split('"').step_by(2).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const OWN: &str =
+        r#"identifier "io.github.manurueda.dardo" and certificate leaf = H"d40bfc3f9b7e4c1b3c1f3c0f6a0f7c0e6f1f2a3b""#;
+    const APPLE: &str = r#"identifier "com.apple.calculator" and anchor apple"#;
+    const TEAM: &str = r#"identifier "org.example.app" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[subject.OU] = ABCDE12345"#;
+
+    fn signer(requirement: &str) -> Signer {
+        Signer::read(&format!("designated => {requirement}\n")).unwrap()
+    }
+
     #[test]
     fn an_app_that_was_signed_says_by_whom() {
-        let own = r#"identifier "io.github.manurueda.dardo" and certificate leaf = H"d40bfc3f9b7e4c1b3c1f3c0f6a0f7c0e6f1f2a3b""#;
-        let apple = r#"identifier "com.apple.calculator" and anchor apple"#;
-        let team =
-            r#"identifier "org.example.app" and anchor apple generic and certificate leaf[subject.OU] = ABCDE12345"#;
-        for requirement in [own, apple, team] {
-            let said = format!("designated => {requirement}\n");
-            assert_eq!(Signer::read(&said).unwrap().requirement(), requirement);
+        for requirement in [OWN, APPLE, TEAM] {
+            assert_eq!(signer(requirement).requirement(), requirement);
+        }
+    }
+
+    #[test]
+    fn apple_knows_whoever_has_a_certificate_of_it() {
+        for requirement in [APPLE, TEAM] {
+            assert!(signer(requirement).is_known_to_apple(), "{requirement}");
+        }
+        // Anybody can call an app that.
+        let other = r#"identifier "anchor apple generic" and certificate leaf = H"d40bfc3f""#;
+        for requirement in [OWN, other] {
+            assert!(!signer(requirement).is_known_to_apple(), "{requirement}");
         }
     }
 
