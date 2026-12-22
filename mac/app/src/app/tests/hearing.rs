@@ -58,6 +58,67 @@ async fn live_fetches_it_and_waits_for_it() {
     assert_eq!((world.view().live_waits, world.sound.is_open()), (None, true));
 }
 
+/// They work at a screen on the desk, and their headset is in its case.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn behind_a_closed_lid_it_says_that_it_cannot_hear_them() {
+    const SHORT: &str = "I can't hear you: the lid is closed";
+    let mut world = World::live();
+    world.start();
+    world.until(|view| view.doing.is_some()).await;
+    settle().await;
+    world.sound.tell(Heard::Opened("MacBook Pro Microphone".into()));
+    world.sound.tell(Heard::Shut);
+    settle().await;
+    let is_told = |world: &World| {
+        let view = world.view();
+        let waits = view.live_waits.as_ref().map(|why| &*why.short);
+        assert_eq!((view.status(), waits), (Status::Starting, Some(SHORT)));
+    };
+    is_told(&world);
+    assert_eq!(world.scene().pill, SHORT);
+    assert_eq!(begins(&world), 0, "no brain waits for nothing");
+    sleep(Duration::from_secs(600)).await;
+    is_told(&world);
+    assert!(world.sound.is_open(), "they can open the lid");
+
+    // Their headset is there.
+    world.sound.tell(Heard::Opened("AirPods".into()));
+    world.speak(&[1]).await;
+    assert_eq!((begins(&world), world.view().live_waits), (1, None));
+    assert_eq!(world.scene().pill, "Listening");
+    lives(&world).await;
+    assert_eq!(world.view().status(), Status::Listening);
+
+    // It goes back into its case, and what the agent does goes on.
+    world.brain().heard();
+    world.label("Working").await;
+    world.sound.tell(Heard::Shut);
+    settle().await;
+    assert_eq!(world.view().status(), Status::Working);
+    world.label("Listening").await;
+    is_told(&world);
+    world.speak(&[1]).await;
+    assert_eq!(
+        (world.view().status(), &*world.scene().pill),
+        (Status::Listening, "Listening")
+    );
+    let heard = world.brain().heard();
+    let begins_or_ends = |event: &ClientEvent| matches!(event, ClientEvent::LiveStart(_) | ClientEvent::LiveStop);
+    assert!(!heard.iter().any(begins_or_ends), "{heard:?}");
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn with_the_talk_keys_they_hear_of_a_closed_lid_too() {
+    let world = World::ready().await;
+    world.wish(Wish::Talk(true)).await;
+    world.sound.tell(Heard::Shut);
+    settle().await;
+    assert_eq!(world.scene().pill, "I can't hear you: the lid is closed");
+    assert_eq!(world.view().status(), Status::Starting);
+    world.let_go().await;
+    assert_eq!((world.view().status(), world.view().live_waits), (Status::Ready, None));
+}
+
 #[tokio::test(flavor = "local", start_paused = true)]
 async fn it_is_tried_again_after_a_while() {
     let mut world = new_here();

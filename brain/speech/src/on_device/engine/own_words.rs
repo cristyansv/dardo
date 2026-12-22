@@ -120,19 +120,44 @@ impl<'a> OwnWords<'a> {
     }
 
     /// The text begins with something that is like the word: what is heard
-    /// wrong still has half of its letters. Where a word of theirs stands,
-    /// nothing is wrong, and no other one may take a part of it.
+    /// wrong still has half of its letters.
+    ///
+    /// Not when it is more like the word from a later one on: "Quita Revenue
+    /// Cate" is RevenueCat with five letters too many, but they said "Quita",
+    /// too. And where a word of theirs stands, nothing is wrong, and no other
+    /// one may take a part of it.
     pub fn is_like(&self, place: Place, text: &[usize]) -> bool {
         let word = &self.words[place.word];
-        let mut letters = String::new();
+        let wrong = self.wrong(word, text);
+        if wrong == 0 || 2 * wrong > word.pieces.len() {
+            return false;
+        }
+        let mut before = 0;
         for (at, piece) in text.iter().enumerate() {
-            if letters.chars().count() < word.pieces.len() && self.there(&text[at..]).is_some() {
+            if before >= word.pieces.len() {
+                break;
+            }
+            let later = &text[at..];
+            let is_better = self.pieces.begins[*piece] == Begins::AWord && self.wrong(word, later) < wrong;
+            if is_better || self.there(later).is_some() {
                 return false;
+            }
+            before += self.pieces.letters[*piece].chars().count();
+        }
+        true
+    }
+
+    /// How many letters of the word are wrong where this text begins.
+    fn wrong(&self, word: &Word, text: &[usize]) -> usize {
+        let mut letters = String::new();
+        for piece in text {
+            // Whatever comes later is no better: as many letters are too many.
+            if letters.len() > 2 * word.letters.len() {
+                break;
             }
             letters += &self.pieces.letters[*piece];
         }
-        let wrong = apart(&word.letters, &letters);
-        wrong > 0 && 2 * wrong <= word.pieces.len()
+        apart(&word.letters, &letters)
     }
 
     /// The text begins with one of the words, written in any way, and with so
@@ -198,8 +223,7 @@ fn apart(word: &str, text: &str) -> usize {
 mod tests {
     use super::*;
 
-    const PIECES: &str =
-        "<end> 0\n▁Supa 1\n▁base 2\nBASE 3\n▁s 4\n▁ST 5\nage 6\ns 7\n. 8\n▁ 9\n▁Mó 10\nnica 11\nu 12\n▁stay 13\n";
+    const PIECES: &str = "<end> 0\n▁Supa 1\n▁base 2\nBASE 3\n▁s 4\n▁ST 5\nage 6\ns 7\n. 8\n▁ 9\n▁Mó 10\nnica 11\nu 12\n▁stay 13\n▁bass 14\n";
 
     fn pieces() -> Pieces {
         Pieces::new(&Vocabulary::from_lines(PIECES))
@@ -288,6 +312,12 @@ mod tests {
             ("STAGE", &[5, 6, 7], false),
             // It comes right after, or later.
             ("Supabase", &[4, 1, 2], false),
+            ("Supabase", &[1, 14], true),
+            ("Supabase", &[4, 1, 14], false),
+            ("Supabase", &[1, 3, 7], false),
+            ("Supabase", &[4, 1, 3, 7], false),
+            // One word is wrong as a whole.
+            ("Baseball", &[4, 3, 3], true),
             ("STAGE", &[13, 13, 5, 6], true),
         ] {
             let (words, place) = word(letters, &pieces);

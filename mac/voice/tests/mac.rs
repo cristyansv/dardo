@@ -20,7 +20,28 @@ use objc2_core_audio::{
     kAudioSubDeviceUIDKey,
 };
 use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType};
+use objc2_core_graphics::{CGDisplayIsBuiltin, CGGetOnlineDisplayList};
 use tokio::sync::mpsc::UnboundedReceiver;
+
+/// On a Mac without a lid there is nothing to see.
+#[test]
+#[ignore = "opens the microphone of this Mac for a moment"]
+fn behind_a_closed_lid_the_microphone_of_the_mac_says_so() {
+    let Some(own) = inputs().into_iter().find(|input| input.id == "BuiltInMicrophoneDevice") else {
+        return;
+    };
+    let mut displays = [0; 16];
+    let mut count = 0;
+    // SAFETY: there is room for as many as it is told.
+    unsafe { CGGetOnlineDisplayList(displays.len() as u32, displays.as_mut_ptr(), &mut count) };
+    let is_closed = !displays[..count as usize]
+        .iter()
+        .any(|display| CGDisplayIsBuiltin(*display));
+    let (_microphone, mut heard) = Microphone::open(Some(&own.id));
+    assert_eq!(heard.blocking_recv(), Some(Heard::Opened(own.name)));
+    println!("the lid is closed: {is_closed}");
+    assert_eq!(heard.blocking_recv() == Some(Heard::Shut), is_closed);
+}
 
 #[test]
 #[ignore = "opens the microphone of this Mac for a few seconds"]

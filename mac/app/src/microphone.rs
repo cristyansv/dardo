@@ -22,6 +22,7 @@ pub struct Microphone {
     said: Option<Vec<i16>>,
     since: Instant,
     watch: Watch,
+    is_shut: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -37,6 +38,8 @@ pub enum News {
     },
     /// No sound comes from it.
     Silent,
+    /// Nor will any, for as long as the lid is closed.
+    Shut,
     /// They let go of the keys. This is what they said.
     Said(Vec<i16>),
     /// It does not hear any more. What they said until then still counts.
@@ -51,6 +54,7 @@ impl Microphone {
             said: (!is_live).then(Vec::new),
             since: Instant::now(),
             watch: Watch::new(0.0),
+            is_shut: false,
         }
     }
 
@@ -68,6 +72,11 @@ impl Microphone {
         self.open.is_some()
     }
 
+    /// It is behind a closed lid, and waits until it hears again.
+    pub fn is_shut(&self) -> bool {
+        self.is_shut
+    }
+
     /// The last sound still comes, and then [`News::Said`].
     pub fn release(&mut self) {
         self.open = None;
@@ -75,7 +84,7 @@ impl Microphone {
 
     pub async fn next(&mut self) -> News {
         loop {
-            let look = self.watch.next().filter(|_| self.is_open());
+            let look = self.watch.next().filter(|_| self.is_open() && !self.is_shut);
             let look = look.map(|at| self.since + Duration::from_secs_f64(at));
             let alarm = async {
                 match look {
@@ -86,8 +95,19 @@ impl Microphone {
             let heard = unless(alarm, self.heard.recv()).await;
             let now = self.since.elapsed().as_secs_f64();
             return match heard {
-                Ok(Some(Heard::Opened(name))) => News::Opened(name),
+                Ok(Some(Heard::Opened(name))) => {
+                    if std::mem::take(&mut self.is_shut) {
+                        self.watch.knows(now);
+                    }
+                    News::Opened(name)
+                }
+                Ok(Some(Heard::Shut)) => {
+                    self.is_shut = true;
+                    self.watch.knows(now);
+                    News::Shut
+                }
                 Ok(Some(Heard::Sound { samples, level })) => {
+                    self.is_shut = false;
                     if let Some(said) = &mut self.said {
                         let room = KEPT - said.len();
                         said.extend_from_slice(&samples[..samples.len().min(room)]);
@@ -182,6 +202,28 @@ mod tests {
         assert_eq!(microphone.next().await, News::Silent);
         assert_eq!(microphone.next().await, lost("no sound comes from it", &[]));
         assert_eq!(start.elapsed(), Duration::from_secs(2 + 12));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn one_behind_a_closed_lid_is_kept_until_it_hears_again() {
+        let (mut microphone, told, _device) = open(true);
+        told.send(Heard::Shut).unwrap();
+        assert_eq!(microphone.next().await, News::Shut);
+        assert!(microphone.is_shut());
+        let hour = sleep_until(Instant::now() + Duration::from_secs(3_600));
+        assert_eq!(unless(hour, microphone.next()).await, Err(()), "all of it is said");
+        told.send(sound(&[1])).unwrap();
+        assert_eq!(microphone.next().await, news(&[1], true));
+        assert!(!microphone.is_shut());
+        // Another one in its place gives no sound either.
+        told.send(Heard::Shut).unwrap();
+        assert_eq!(microphone.next().await, News::Shut);
+        told.send(Heard::Opened("headset".into())).unwrap();
+        assert_eq!(microphone.next().await, News::Opened("headset".into()));
+        assert!(!microphone.is_shut());
+        let start = Instant::now();
+        assert_eq!(microphone.next().await, lost("no sound comes from it", &[]));
+        assert_eq!(start.elapsed(), Duration::from_secs(12));
     }
 
     #[tokio::test(start_paused = true)]

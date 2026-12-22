@@ -115,7 +115,8 @@ down", "next tab", "type I'll be late and send it", "take a screenshot".
 
 - **Live**, in the menu bar, is that listening. Press **Control twice** to mute it,
   and twice again to unmute it. "Mute" and "deja de escuchar" mute it too. To say
-  one thing while it is muted, keep Control down the second time.
+  one thing while it is muted, keep Control down the second time. A MacBook with
+  its lid closed turns its own microphone off: then it needs a headset, and says so.
 - **Background**, below it, is for working behind your windows while you go on with
   your mouse and keyboard. Some apps ignore clicks while they are behind. Without
   it, it uses your mouse and keyboard, and stops when you touch them. The two

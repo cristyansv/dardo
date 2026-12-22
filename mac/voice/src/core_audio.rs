@@ -11,9 +11,9 @@ use objc2_core_audio::{
     AudioObjectAddPropertyListenerBlock, AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize, AudioObjectID,
     AudioObjectPropertyAddress, AudioObjectPropertyScope, AudioObjectPropertySelector,
     AudioObjectRemovePropertyListenerBlock, kAudioDevicePropertyDeviceUID, kAudioDevicePropertyStreams,
-    kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDevices, kAudioObjectPropertyElementMain,
-    kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput,
-    kAudioObjectSystemObject, kAudioStreamPropertyVirtualFormat,
+    kAudioDevicePropertyTransportType, kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDevices,
+    kAudioObjectPropertyElementMain, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal,
+    kAudioObjectPropertyScopeInput, kAudioObjectSystemObject, kAudioStreamPropertyVirtualFormat,
 };
 use objc2_core_audio_types::AudioStreamBasicDescription;
 use objc2_core_foundation::{CFRetained, CFString};
@@ -41,6 +41,8 @@ pub const DEFAULT_INPUT: Property<Object> = property(
 pub const INPUT_STREAMS: Property<[Object]> = property(kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput);
 pub const FORMAT: Property<AudioStreamBasicDescription> =
     property(kAudioStreamPropertyVirtualFormat, kAudioObjectPropertyScopeGlobal);
+/// How it is connected.
+pub const TRANSPORT: Property<u32> = property(kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal);
 pub const ID: Property<Text> = property(kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal);
 pub const NAME: Property<Text> = property(kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal);
 

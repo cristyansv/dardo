@@ -213,7 +213,10 @@ mod tests {
             live_waits: Some(Notice::new("Live waits", "The microphone is gone.")),
             ..doing(Label::Listening)
         };
-        assert_eq!(shown(&waits).words()[..2], ["Waiting", "The microphone is gone."]);
+        assert_eq!(
+            shown(&waits).words()[..2],
+            ["Can't hear you", "The microphone is gone."]
+        );
         assert_eq!(
             shown(&waits).0.len(),
             shown(&ready()).0.len() + 1,

@@ -26,6 +26,9 @@ pub enum Heard {
     /// 40 ms at [`RATE`](crate::RATE), one channel, and how loud: 0 to 1. The
     /// last one is shorter.
     Sound { samples: Samples, level: f64 },
+    /// It is the one of the Mac itself, and the lid is closed. The next sound
+    /// comes when it is open again, or from another device.
+    Shut,
     /// It does not hear any more, and why.
     Lost(String),
 }
@@ -67,6 +70,10 @@ pub trait Inputs: Send + 'static {
 
     /// Whether `open` would give the same again.
     fn is_current(&self, device: &Self::Device, input: Option<&str>) -> bool;
+
+    /// Whether it is behind a closed lid. The Mac cuts it off then, so that
+    /// nobody listens, and it goes on giving zeros.
+    fn is_shut(&self, device: &Self::Device) -> bool;
 }
 
 pub struct Line<D> {
@@ -122,6 +129,7 @@ fn listen<I: Inputs>(inputs: I, input: Option<&str>, patience: Duration) -> (Mic
             bell,
             told: tell,
             chunks: Chunks::default(),
+            is_shut: false,
         };
         listener.run(patience);
     };
@@ -144,6 +152,7 @@ struct Listener<I> {
     bell: Bell,
     told: UnboundedSender<Heard>,
     chunks: Chunks,
+    is_shut: bool,
 }
 
 impl<I: Inputs> Listener<I> {
@@ -167,14 +176,15 @@ impl<I: Inputs> Listener<I> {
             if is_over || self.is_another(&line) {
                 let Line { device, ring, rate, .. } = line;
                 drop(device);
-                self.hear(&ring, rate);
+                self.hear(&ring, rate, None);
                 if is_over {
                     return Ok(());
                 }
                 line = self.open_again(patience)?;
+                self.is_shut = false;
                 self.tell_name(&line);
             } else {
-                self.hear(&line.ring, line.rate);
+                self.hear(&line.ring, line.rate, Some(&line.device));
                 thread::park();
             }
         }
@@ -196,17 +206,33 @@ impl<I: Inputs> Listener<I> {
         }
     }
 
-    fn hear(&mut self, ring: &Ring, rate: u32) {
+    /// `device`: while it is open.
+    fn hear(&mut self, ring: &Ring, rate: u32, device: Option<&I::Device>) {
         let mut sound = [0.0; 1_024];
         loop {
-            match ring.read(&mut sound) {
+            let sound = match ring.read(&mut sound) {
                 0 => break,
-                count => self.chunks.feed(&sound[..count], rate),
+                count => &sound[..count],
+            };
+            if !self.is_cut_off(sound, device) {
+                self.chunks.feed(sound, rate);
             }
         }
         while let Some(samples) = self.chunks.next() {
             self.tell(samples);
         }
+    }
+
+    /// Zeros alone say nothing: some headsets give them between two words. And
+    /// nobody has to look at the lid while there is sound.
+    fn is_cut_off(&mut self, sound: &[f32], device: Option<&I::Device>) -> bool {
+        let is_nothing = sound.iter().all(|sample| *sample == 0.0);
+        let was_shut = self.is_shut;
+        self.is_shut = is_nothing && (was_shut || device.is_some_and(|device| self.inputs.is_shut(device)));
+        if self.is_shut && !was_shut {
+            let _ = self.told.send(Heard::Shut);
+        }
+        self.is_shut
     }
 
     fn tell_name(&self, line: &Line<I::Device>) {
@@ -235,6 +261,7 @@ mod tests {
         now: Arc<Mutex<There>>,
         /// Whoever holds it keeps a device from opening.
         opening: Arc<Mutex<()>>,
+        is_shut: Arc<AtomicBool>,
         events: Sender<Event>,
     }
 
@@ -265,8 +292,13 @@ mod tests {
     impl Fake {
         fn new(now: There) -> (Fake, Receiver<Event>) {
             let (events, seen) = channel();
-            let (now, opening) = (Arc::new(Mutex::new(now)), Arc::default());
-            (Fake { now, opening, events }, seen)
+            let fake = Fake {
+                now: Arc::new(Mutex::new(now)),
+                opening: Arc::default(),
+                is_shut: Arc::default(),
+                events,
+            };
+            (fake, seen)
         }
 
         fn now(&self) -> There {
@@ -308,6 +340,10 @@ mod tests {
         fn is_current(&self, device: &Device, _: Option<&str>) -> bool {
             self.now() == Ok(device.is)
         }
+
+        fn is_shut(&self, device: &Device) -> bool {
+            device.is.0 == "Mac" && self.is_shut.load(Ordering::Relaxed)
+        }
     }
 
     fn opened(events: &Receiver<Event>) -> Test {
@@ -327,7 +363,7 @@ mod tests {
         let mut lengths = Vec::new();
         while let Some(heard) = heard.blocking_recv() {
             match heard {
-                Heard::Opened(_) => {}
+                Heard::Opened(_) | Heard::Shut => {}
                 Heard::Sound { samples, .. } => lengths.push(samples.len()),
                 Heard::Lost(why) => return (lengths, Some(why)),
             }
@@ -378,6 +414,37 @@ mod tests {
         }
         assert!(says_it_is("headset", &mut heard));
         assert_eq!(rest(&mut heard), (vec![960; 3], None));
+    }
+
+    /// Then it goes on giving zeros.
+    #[test]
+    fn behind_a_closed_lid_it_hears_nothing_and_says_so_once() {
+        let (fake, events) = Fake::new(Ok(("Mac", 24_000)));
+        fake.is_shut.store(true, Ordering::Relaxed);
+        let (microphone, mut heard) = listen(fake.clone(), None, PATIENCE);
+        let mac = opened(&events);
+        assert!(says_it_is("Mac", &mut heard));
+        for _ in 0..3 {
+            mac.ring.write([0.0; 960]);
+            mac.bell.ring();
+        }
+        assert_eq!(heard.blocking_recv(), Some(Heard::Shut));
+        // The lid opens, and it is a quiet room.
+        mac.ring.write([1e-7; 1_920]);
+        mac.bell.ring();
+        assert!(matches!(heard.blocking_recv(), Some(Heard::Sound { .. })));
+        mac.ring.write([0.0; 960]);
+        mac.bell.ring();
+        assert_eq!(heard.blocking_recv(), Some(Heard::Shut), "again");
+        // They put a headset on. Its zeros are a pause between two words.
+        fake.becomes(Ok(("headset", 24_000)));
+        mac.bell.changed();
+        assert!(is_closed(&events, "Mac"));
+        opened(&events).ring.write([0.0; 1_920]);
+        drop(microphone);
+        assert!(says_it_is("headset", &mut heard));
+        let (lengths, _) = rest(&mut heard);
+        assert!(lengths.iter().sum::<usize>() >= 1_920, "{lengths:?}");
     }
 
     #[test]
