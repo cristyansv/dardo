@@ -9,6 +9,12 @@ use crate::on_device::spelling::letters;
 /// The longer a word is, the less likely it is that something else only sounds
 /// like it.
 const WORTH: f32 = 1.0;
+/// The same for an order, which takes the place of a whole text and may be like
+/// nothing in it.
+const WORTH_OF_AN_ORDER: f32 = 0.75;
+/// But no more than this for each of its letters that is wrong in the text: when
+/// that is one, they said another word, "espero" and not "espera".
+const WORTH_OF_WHAT_IS_WRONG: f32 = 1.5;
 
 /// The pieces of a model by their letters. Capitals, accents and spaces do not
 /// count: a model writes "stage" for STAGE and "Supa base" for Supabase.
@@ -76,8 +82,8 @@ impl Pieces {
 }
 
 impl<'a> OwnWords<'a> {
-    pub fn new(words: &[String], pieces: &'a Pieces) -> OwnWords<'a> {
-        let words = words.iter().map(|word| letters(word));
+    pub fn new(words: &[impl AsRef<str>], pieces: &'a Pieces) -> OwnWords<'a> {
+        let words = words.iter().map(|word| letters(word.as_ref()));
         let words = words.filter(|letters| !letters.is_empty());
         OwnWords {
             pieces,
@@ -112,6 +118,12 @@ impl<'a> OwnWords<'a> {
 
     pub fn worth(&self, place: Place) -> f32 {
         WORTH * self.letters(place) as f32
+    }
+
+    /// What an order is worth in the place of this text.
+    pub fn worth_instead_of(&self, place: Place, text: &[usize]) -> f32 {
+        let wrong = self.wrong(&self.words[place.word], text) as f32;
+        (WORTH_OF_AN_ORDER * self.letters(place) as f32).min(WORTH_OF_WHAT_IS_WRONG * wrong)
     }
 
     /// How long the word is. It has no more pieces than that.
@@ -158,6 +170,12 @@ impl<'a> OwnWords<'a> {
             letters += &self.pieces.letters[*piece];
         }
         apart(&word.letters, &letters)
+    }
+
+    /// The text has one of the words in it, also as a part of a longer one.
+    pub fn is_one_in(&self, text: &[usize]) -> bool {
+        let letters: String = text.iter().map(|piece| &*self.pieces.letters[*piece]).collect();
+        self.words.iter().any(|word| letters.contains(&word.letters))
     }
 
     /// The text begins with one of the words, written in any way, and with so
@@ -231,7 +249,7 @@ mod tests {
 
     /// The one word there is, before its first letter.
     fn word<'a>(letters: &str, pieces: &'a Pieces) -> (OwnWords<'a>, Place) {
-        let words = OwnWords::new(&[letters.to_owned()], pieces);
+        let words = OwnWords::new(&[letters], pieces);
         let place = words.begin(3).next().unwrap();
         (words, place)
     }
@@ -270,7 +288,7 @@ mod tests {
                 assert_eq!(written(&words, place, way), None, "{letters} {way:?}");
             }
         }
-        assert_eq!(OwnWords::new(&[" ".into(), "...".into()], &pieces).begin(0).count(), 0);
+        assert_eq!(OwnWords::new(&[" ", "..."], &pieces).begin(0).count(), 0);
     }
 
     #[test]
@@ -292,6 +310,36 @@ mod tests {
         for (letters, long) in [("STAGE", 5), ("Supabase", 8), ("Mónica", 6)] {
             let (words, place) = word(letters, &pieces);
             assert_eq!((words.letters(place), words.worth(place)), (long, WORTH * long as f32));
+        }
+    }
+
+    #[test]
+    fn an_order_is_worth_less_in_the_place_of_something_like_it() {
+        let pieces = pieces();
+        let (words, place) = word("STAGE", &pieces);
+        for (text, worth) in [
+            (&[2][..], 5.0 * WORTH_OF_AN_ORDER),
+            // "Stay" has two letters wrong.
+            (&[13], 2.0 * WORTH_OF_WHAT_IS_WRONG),
+            (&[5, 6], 0.0),
+        ] {
+            assert_eq!(words.worth_instead_of(place, text), worth, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_word_is_found_wherever_its_letters_are() {
+        let pieces = pieces();
+        let words = OwnWords::new(&["base", "stage"], &pieces);
+        for (text, is_there) in [
+            (&[1, 3][..], true),
+            (&[8, 2, 7], true),
+            (&[4, 5, 6, 8], true),
+            (&[13, 14], false),
+            (&[5], false),
+            (&[], false),
+        ] {
+            assert_eq!(words.is_one_in(text), is_there, "{text:?}");
         }
     }
 
@@ -328,7 +376,7 @@ mod tests {
     #[test]
     fn a_word_is_found_where_it_stands() {
         let pieces = pieces();
-        let words = OwnWords::new(&["supa".to_owned(), "Supabase".to_owned()], &pieces);
+        let words = OwnWords::new(&["supa", "Supabase"], &pieces);
         for (text, tokens) in [
             (&[1, 2][..], Some(2)),
             (&[1, 3, 8], Some(2)),
@@ -346,8 +394,7 @@ mod tests {
     #[test]
     fn a_word_of_theirs_is_never_taken_for_another_one() {
         let pieces = pieces();
-        let list = ["Stage", "stay"].map(str::to_owned);
-        let words = OwnWords::new(&list, &pieces);
+        let words = OwnWords::new(&["Stage", "stay"], &pieces);
         let stage = words.begin(0).next().unwrap();
         assert!(!words.is_like(stage, &[13, 8]), "\"stay\" is a word of theirs");
         assert!(words.is_like(stage, &[13, 7]), "\"stays\" is none");

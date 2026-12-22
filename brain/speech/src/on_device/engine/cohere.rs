@@ -12,9 +12,10 @@ use serde::Deserialize;
 
 use super::mel::{BANDS, HOP, Mel};
 use super::noise::Noise;
+use super::orders::orders;
 use super::own_words::{OwnWords, Pieces};
 use super::runtime::{open, open_encoder};
-use super::surest::{Decode, Known, Step};
+use super::surest::{Decode, Known, Language, Step};
 use super::vocabulary::Vocabulary;
 use super::{Engine, Hints, LoadError};
 
@@ -164,8 +165,12 @@ impl Engine for Cohere {
             for token in &prompt.beginning {
                 begun = writer.read(*token, &begun.past)?;
             }
+            let language = |(code, token): &(&str, usize)| Language {
+                token: *token,
+                orders: OwnWords::new(orders(code), &self.pieces),
+            };
             let known = Known {
-                languages: &prompt.languages,
+                languages: &prompt.languages.iter().map(language).collect::<Vec<_>>(),
                 words: &OwnWords::new(&hints.words, &self.pieces),
                 end: self.format.eos_token_id,
                 longest: self.format.max_length - prompt.beginning.len() - 1,
@@ -244,25 +249,25 @@ struct Prompts {
 
 /// What the decoder reads before it writes.
 #[derive(Debug, PartialEq)]
-struct Prompt {
+struct Prompt<'a> {
     /// The same for every language.
     beginning: Vec<usize>,
-    /// The last token is the language, one of these.
-    languages: Vec<usize>,
+    /// The last token is the language, one of these, each with its code.
+    languages: Vec<(&'a str, usize)>,
 }
 
 impl Format {
-    fn prompt(&self, languages: &[&str]) -> Option<Prompt> {
-        let known = languages.iter().filter_map(|language| self.prompts.get(*language));
-        let mut known: Vec<&[usize]> = known.map(|prompts| &prompts.verbatim[..]).collect();
+    fn prompt<'a>(&self, languages: &[&'a str]) -> Option<Prompt<'a>> {
+        let of = |code: &'a str| Some((code, self.prompts.get(code)?.verbatim.split_last()?));
+        let mut known: Vec<_> = languages.iter().filter_map(|code| of(code)).collect();
         if known.is_empty() {
             // It finds out by itself.
-            known.push(&self.prompts.get("auto")?.verbatim);
+            known.push(of("auto")?);
         }
-        let (_, beginning) = known[0].split_last()?;
+        let (_, (_, beginning)) = known[0];
         Some(Prompt {
             beginning: beginning.to_vec(),
-            languages: known.iter().filter_map(|prompt| prompt.last().copied()).collect(),
+            languages: known.iter().map(|(code, (last, _))| (*code, **last)).collect(),
         })
     }
 
@@ -314,11 +319,11 @@ mod tests {
     #[test]
     fn a_prompt_asks_for_every_language_the_user_may_speak() {
         for (languages, tokens) in [
-            (&["en", "es"][..], &[62, 169][..]),
-            (&["es"], &[169]),
-            (&["sv", "en"], &[62]),
-            (&["sv"], &[21]),
-            (&[], &[21]),
+            (&["en", "es"][..], &[("en", 62), ("es", 169)][..]),
+            (&["es"], &[("es", 169)]),
+            (&["sv", "en"], &[("en", 62)]),
+            (&["sv"], &[("auto", 21)]),
+            (&[], &[("auto", 21)]),
         ] {
             let prompt = format().prompt(languages).unwrap();
             assert_eq!((&prompt.beginning[..], &prompt.languages[..]), (&[7, 4][..], tokens));
