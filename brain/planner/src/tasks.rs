@@ -146,11 +146,6 @@ impl Tasks {
         last
     }
 
-    /// Every note after the first `n`, with its task.
-    pub fn notes_after(&self, n: usize) -> Vec<(Option<u64>, String)> {
-        self.notes.borrow().get(n..).unwrap_or_default().to_vec()
-    }
-
     /// What is open, one per line, for the prompt.
     pub fn summary(&self) -> String {
         let tasks = self.tasks.borrow();
@@ -216,6 +211,5 @@ mod tests {
         tasks.note(None, "nobody's");
         assert_eq!(tasks.notes(1), (2..12).map(|i| i.to_string()).collect::<Vec<_>>());
         assert!(tasks.notes(2).is_empty());
-        assert_eq!(tasks.notes_after(12), [(None, "nobody's".into())]);
     }
 }
