@@ -1,21 +1,29 @@
-//! A few phrases that need no model: "scroll down two pages", "nueva
-//! pestaña", "press cmd+t", "open example.com".
+//! Phrases that need no model, in English and in Spanish: "Abre Slack.",
+//! "Siguiente canción", "turn it down a bit", "nueva pestaña", "scroll down two
+//! pages", "open example.com".
 //!
 //! [`recognize`] reads what the user typed or said, and [`Intent::line`] makes
 //! a command line of it. That line goes through the safety gate and the mode
-//! of the session like any other. What only looks like one of these phrases
-//! ("open the settings and turn on dark mode", "type a reply to Anna") is a
-//! task for the model.
+//! of the session like any other.
+//!
+//! The whole phrase has to be the order. Whatever could mean something else
+//! ("baja el volumen a la mitad", "sube el archivo", "type a reply to Anna")
+//! is for the model: a wrong order is much worse than a slow one.
 //!
 //! No clock and no I/O: the caller says what time it is.
 
 mod intent;
+mod last;
 mod link;
+mod name;
+mod orders;
+mod pattern;
 mod phrase;
 mod pointer;
-mod shortcut;
+mod scroll;
 mod words;
 
 pub use intent::{InstantError, Intent, did_not_run};
-pub use phrase::{Scrolled, Situation, recognize};
+pub use last::Last;
+pub use phrase::{Situation, recognize};
 pub use pointer::pixel_at;

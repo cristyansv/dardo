@@ -2,15 +2,15 @@
 
 use std::collections::BTreeSet;
 
-use freefall_lines::keys::{Key, unside};
+use freefall_lines::keys::{Key, is_media, unside};
 
 use crate::keys::flags_of;
 use crate::order::Refusal;
 use crate::plan::{Event, Held, Input, To};
 
 const SESSION: &str = "bad_command: system chord (lock, log out or Force Quit) is never sent";
-const SYSTEM: &str = "bad_command: system shortcut (app search, app switcher, screenshot, Dock, VoiceOver or a \
-                      focus key) is not sent while keys go only to the shared app";
+const SYSTEM: &str = "bad_command: system shortcut (app search, app switcher, screenshot, Dock, VoiceOver, a focus \
+                      key, sound, brightness or music) is not sent while keys go only to the shared app";
 const SHORTCUTS: &str = "bad_command: text is not typed while cmd or control is held (it would run shortcuts); \
                          release them first";
 
@@ -72,7 +72,7 @@ fn refuse(down: impl Iterator<Item = Key>, one_app: bool) -> Result<(), Refusal>
     if is_one_of(&SESSION_CHORDS) {
         return Err(Refusal::new(SESSION));
     }
-    if one_app && is_one_of(&SYSTEM_CHORDS) {
+    if one_app && (is_one_of(&SYSTEM_CHORDS) || down.iter().any(|key| is_media(key))) {
         return Err(Refusal::new(SYSTEM));
     }
     Ok(())
@@ -152,6 +152,8 @@ mod tests {
             "ctrl+f8",
             "fn+ctrl+f2",
             "rightcmd+space",
+            "volumeup",
+            "option+brightnessdown",
         ] {
             assert_eq!(sent(press(keys), &[], APP), Err(SYSTEM), "{keys}");
             assert_eq!(sent(press(keys), &[], MAC), Ok(()), "{keys}");

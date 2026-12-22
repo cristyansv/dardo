@@ -7,7 +7,7 @@ use std::sync::Arc;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use freefall_gate::{Action, Ask, Confirm, Verdict};
-use freefall_instant::Scrolled;
+use freefall_instant::Last;
 use freefall_kernel::{Frame, SessionClock};
 use freefall_lines::{Area, Command, Element, Point, Verb};
 use freefall_picture::Picture;
@@ -142,9 +142,8 @@ impl Hands for RunHands {
             let result = done.await;
             self.note_focus(cmd, id);
             let result = result?;
-            if let Verb::Scroll { by: (dx, dy), .. } = cmd.verb {
-                let at = self.clock.now();
-                self.client.last_scroll.set(Some(Scrolled { at, dx, dy }));
+            if cmd.acts() {
+                self.client.last.set(Last::of(cmd, self.clock.now()));
             }
             if matches!(cmd.verb, Verb::Copy(_)) && self.mode != Mode::DryRun && !self.told_clipboard.replace(true) {
                 self.say(CLIPBOARD_NOTICE);

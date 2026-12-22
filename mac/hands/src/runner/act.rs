@@ -3,6 +3,7 @@
 use std::time::Instant;
 
 use freefall_lines::Button;
+use freefall_lines::keys::is_media;
 use freefall_protocol::Mode;
 use freefall_system::Handle;
 
@@ -14,6 +15,15 @@ use crate::order::{Action, Done, Refusal, Scope, Target};
 use crate::plan::{Route, To};
 use crate::{aim, chords, find};
 
+/// No app would do anything with that key: it is for the sound, the brightness or the music.
+fn is_for_the_mac(action: &Action) -> bool {
+    match action {
+        Action::Press(keys) => keys.iter().any(|key| is_media(key)),
+        Action::Hold(key) | Action::Release(key) => is_media(key),
+        _ => false,
+    }
+}
+
 impl Runner {
     pub(super) fn act(
         &mut self,
@@ -23,7 +33,7 @@ impl Runner {
         ticket: &Ticket,
     ) -> Result<Done, Refusal> {
         let app = scope.app.as_ref();
-        if scope.mode == Mode::Background {
+        if scope.mode == Mode::Background && !is_for_the_mac(action) {
             return self.act_behind(action, app, selection, ticket);
         }
         let events = self.plan(action);

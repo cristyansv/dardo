@@ -27,7 +27,8 @@ impl Instant {
             platform: place.terms.platform,
             app: app.as_deref(),
             now: place.clock.now(),
-            last_scroll: place.client.last_scroll.get(),
+            last: place.client.last.get(),
+            overheard: false,
         };
         recognize(title, &situation).map(|intent| Instant {
             title: title.into(),
@@ -54,6 +55,13 @@ impl Instant {
         };
         let pointer = self.pointer.as_ref().and_then(|point| pixel_at(point, &frame));
         self.intent.line(&frame, pointer).map_err(|e| e.to_string())
+    }
+
+    /// Nobody has an app or a folder of that name, so nothing happened and
+    /// the words mean something else: "abre internet".
+    pub fn missed(&self, ended: &Result<Vec<Ended>, String>) -> bool {
+        let is_unknown = |line: &Ended| matches!(&line.how, How::Failed(why) if why.starts_with("open_not_found"));
+        self.intent.may_miss() && ended.as_ref().is_ok_and(|lines| lines.last().is_some_and(is_unknown))
     }
 
     /// What to note about the line that ran. The error is for the user.
@@ -129,12 +137,28 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
-    async fn again_is_the_last_scroll_whoever_made_it() {
-        let (world, model) = World::planning(json!({}), ["scroll 10 20 0 -300\ndone \"up\"\n"]);
-        say(&world, "show me the top of the list").await;
+    async fn more_is_of_what_was_done_last_whoever_did_it() {
+        for (did, more, line) in [
+            ("scroll 10 20 0 -300\ndone \"up\"\n", "again", "scroll 64 48 0 -300"),
+            ("press volumeup\ndone \"louder\"\n", "un poco más", "press volumeup"),
+            (
+                "press volumeup\nsay \"louder\"\ndone \"\"\n",
+                "baja",
+                "press volumedown+volumedown",
+            ),
+        ] {
+            let (world, model) = World::planning(json!({}), [did]);
+            say(&world, "do what I showed you").await;
+            say(&world, more).await;
+            assert_eq!(world.app.lines().last().unwrap(), line, "{more}");
+            assert_eq!(model.sent.borrow().len(), 1, "{more}");
+        }
+        // Now it is about the click, and what that means is for the model.
+        let lines = ["press volumeup\nclick 10 20\ndone \"done\"\n", "done \"done\"\n"];
+        let (world, model) = World::planning(json!({}), lines);
+        say(&world, "do what I showed you").await;
         say(&world, "again").await;
-        assert_eq!(world.app.lines().last().unwrap(), "scroll 64 48 0 -300");
-        assert_eq!(model.sent.borrow().len(), 1);
+        assert_eq!(model.sent.borrow().len(), 2);
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
@@ -185,6 +209,28 @@ mod tests {
             assert_eq!(world.app.heard("error"), [json!({"code": CODE, "message": message})]);
             assert_eq!(world.app.values("task.updated", "state"), ["active", "stopped"]);
             assert_eq!(last_note(&world), message);
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_name_that_nobody_has_is_for_the_model() {
+        for is_kept_running in [true, false] {
+            let turn_by_turn = ["open Safari\ndone \"there it is\"\n"];
+            let (world, planner) = World::planning(json!({"mode": "drive"}), turn_by_turn);
+            let at_once = ScriptedModel::new(["open \"Safari\"\nDONE there it is"]);
+            world.services.kept.replace(is_kept_running.then(|| at_once.clone()));
+            world.app.fails.borrow_mut().extend(["open_not_found"]);
+            say(&world, "Abre internet.").await;
+            assert_eq!(world.app.lines()[..2], ["open \"internet\"", "open \"Safari\""]);
+            assert_eq!(world.app.values("task.updated", "state"), ["active", "done"]);
+            assert_eq!(last_note(&world), "there it is");
+            assert!(world.app.heard("error").is_empty());
+            // Another failure says nothing about the words.
+            world.app.fails.borrow_mut().extend(["app_not_ready"]);
+            say(&world, "Abre Safari.").await;
+            assert_eq!(world.app.values("error", "code"), [CODE]);
+            let asked = [at_once.turns(), planner.turns()];
+            assert_eq!(asked, if is_kept_running { [1, 0] } else { [0, 1] });
         }
     }
 

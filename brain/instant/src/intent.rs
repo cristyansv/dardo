@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fmt;
 
 use freefall_kernel::Frame;
-use freefall_lines::links::link_error;
+use freefall_lines::links::{is_link, link_error};
 use freefall_lines::{MAX_OPENED, Point, quote};
 use freefall_text::text::{len, prefix};
 
@@ -34,6 +34,12 @@ pub enum Intent {
 }
 
 impl Intent {
+    /// Whether it may turn out that nobody has an app or a folder of that
+    /// name. Then nothing happened, and the words are for the model after all.
+    pub fn may_miss(&self) -> bool {
+        matches!(self, Intent::Open(name) if !is_link(name))
+    }
+
     /// The line that does it on this frame. `pointer`: the pixel of the frame
     /// that the user points at, when it is known. A click needs it. Without
     /// it, a scroll lands in the middle.
