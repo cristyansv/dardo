@@ -150,14 +150,8 @@ impl Keys for MacKeys {
     }
 
     fn are_secret(&self) -> bool {
-        // SAFETY: it takes nothing, and answers from any thread.
-        unsafe { IsSecureEventInputEnabled() != 0 }
+        self.0.types_in_secret()
     }
-}
-
-#[link(name = "Carbon", kind = "framework")]
-unsafe extern "C" {
-    fn IsSecureEventInputEnabled() -> u8;
 }
 
 fn quick(pid: i32) -> Handle {

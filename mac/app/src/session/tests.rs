@@ -300,6 +300,19 @@ async fn a_line_is_done_and_both_the_brain_and_the_user_hear_of_it() {
 }
 
 #[tokio::test(flavor = "local")]
+async fn the_user_sees_what_is_typed_but_no_password() {
+    let mut world = World::new(|_| {});
+    world.seen().await;
+    world.desk.type_in_secret(true);
+    world.line("c_1", "type \"hunter2\"");
+    assert!(world.result().await.ok);
+    world.desk.type_in_secret(false);
+    world.line("c_2", "type \"Dear Ana\"");
+    assert!(world.result().await.ok);
+    assert_eq!(told!(world, Told::Types(text) => text), "Dear Ana");
+}
+
+#[tokio::test(flavor = "local")]
 async fn a_line_that_cannot_be_done_says_why() {
     let mut world = World::new(|_| {});
     world.seen().await;

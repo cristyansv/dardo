@@ -41,6 +41,11 @@ impl Screen {
         }
     }
 
+    /// What is typed now is for nobody to see.
+    pub fn hides_typing(&self) -> bool {
+        self.hides.get().is_some() || self.desk.types_in_secret()
+    }
+
     pub fn show(&self, shot: &Shot) {
         let (number, details) = self.frames.borrow_mut().add(shot, self.wire.clock);
         // The brain finds the picture by its number, so that comes first.

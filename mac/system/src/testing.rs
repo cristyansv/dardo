@@ -279,6 +279,7 @@ struct On {
     starts: HashMap<i32, u64>,
     front: Option<i32>,
     typing: Answer<i32>,
+    types_in_secret: bool,
     elements: HashMap<i32, Handle>,
 }
 
@@ -299,6 +300,7 @@ impl Default for FakeDesk {
                 starts: HashMap::new(),
                 front: None,
                 typing: Err(Unanswered::NoReply),
+                types_in_secret: false,
                 elements: HashMap::new(),
             }),
         }
@@ -361,6 +363,11 @@ impl FakeDesk {
     /// What the system says of who gets the keys. By default it does not.
     pub fn say_who_types(&self, app: Answer<i32>) {
         self.on().typing = app;
+    }
+
+    /// A password field has the keys, or no longer.
+    pub fn type_in_secret(&self, secret: bool) {
+        self.on().types_in_secret = secret;
     }
 
     /// Over the others.
@@ -439,6 +446,10 @@ impl Desk for FakeDesk {
 
     fn typing(&self) -> Answer<i32> {
         self.on().typing
+    }
+
+    fn types_in_secret(&self) -> bool {
+        self.on().types_in_secret
     }
 
     fn process(&self, pid: i32) -> Option<Process> {

@@ -24,6 +24,8 @@ pub trait Desk: Send + Sync {
     /// The app that gets what is typed: often another than the one in front,
     /// since a panel can open over that. On some Macs the system never says.
     fn typing(&self) -> Answer<i32>;
+    /// What is typed is for nobody else to read, as in a password field.
+    fn types_in_secret(&self) -> bool;
     fn process(&self, pid: i32) -> Option<Process>;
     /// The root of an app's elements.
     fn elements(&self, pid: i32) -> Handle;

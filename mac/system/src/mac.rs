@@ -81,6 +81,11 @@ impl Desk for Mac {
         }
     }
 
+    fn types_in_secret(&self) -> bool {
+        // SAFETY: it takes nothing, and answers from any thread.
+        unsafe { IsSecureEventInputEnabled() != 0 }
+    }
+
     fn process(&self, pid: i32) -> Option<Process> {
         Process::of(pid)
     }
@@ -150,4 +155,9 @@ fn read_window(window: &CFDictionary<CFString, CFType>) -> Option<Window> {
             alpha: alpha.and_then(|alpha| alpha.as_f64()).unwrap_or(1.0),
         })
     })?
+}
+
+#[link(name = "Carbon", kind = "framework")]
+unsafe extern "C" {
+    fn IsSecureEventInputEnabled() -> u8;
 }
