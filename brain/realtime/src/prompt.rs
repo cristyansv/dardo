@@ -34,7 +34,7 @@ Tools:
 - draw(lines): draw on the user's screen to show where, never acting, one line per item:
     circle @"target" 30    step 1 @"target" "Type here"    label @"target" "This one"    arrow 40 40 @"target"
     answer "a written answer with details"    clear
-  @"target" becomes the target's centre. Drawings fade after a few seconds; Esc clears them.
+  @"target" becomes the target's centre. Drawings fade after a few seconds; clear takes them away, and with them the cards and bubbles of Freefall itself. Never click on those.
 - task(op, text): op "delegate" hands long or multi-app jobs to the planner (it works while you keep talking; you get a note when it ends), "add" notes a task for later, "status" lists tasks, "stop" stops the delegated job.
 
 If a tool fails, fix it or tell the user in a few words. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word."#;

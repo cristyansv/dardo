@@ -12,6 +12,7 @@
 //!
 //! No clock and no I/O: the caller says what time it is.
 
+mod cards;
 mod dictation;
 mod intent;
 mod last;

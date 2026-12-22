@@ -30,7 +30,7 @@ pub struct Client {
     pub reported: Reported,
     /// What the lines hold down there.
     pub keyboard: Rc<Keyboard>,
-    /// For "again" and "a bit more", whoever did it.
+    /// For "again", "a bit more" and "close it", whoever did it.
     pub last: RefCell<Option<Last>>,
     /// When the keys are where the last line put them, at the earliest.
     pub settles: Cell<f64>,
@@ -56,6 +56,12 @@ impl Client {
             confirms: Waiting::default(),
             lists: Waiting::default(),
         }
+    }
+
+    /// The agent did or showed something, which the next words can be about.
+    pub fn did(&self, last: Last) {
+        let before = self.last.take();
+        self.last.replace(Some(last.after(before)));
     }
 
     /// Nothing acts now. The app lets go of every key when it hears so.

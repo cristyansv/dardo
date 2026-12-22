@@ -161,6 +161,10 @@ fn ending(words: &[Word]) -> (usize, Ending) {
 /// command has none, and two sentences do.
 fn without_last_stop(text: &str) -> &str {
     let bare = text.trim_end_matches(['.', '…']);
+    // "cd ..", and one more for the end.
+    if bare.ends_with(is_space) {
+        return text.strip_suffix("...").map_or(text, |_| &text[..text.len() - 1]);
+    }
     let mut words = words(bare);
     words.pop();
     match words.iter().any(|word| word.ends == Ends::Sentence) {

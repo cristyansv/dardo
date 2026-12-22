@@ -26,6 +26,8 @@ pub enum Intent {
     Click,
     DoubleClick,
     RightClick,
+    /// What the agent itself shows goes away.
+    Clear,
 }
 
 impl Intent {
@@ -33,7 +35,7 @@ impl Intent {
     /// the start of "next song by Rosalía".
     pub fn is_harmless(&self) -> bool {
         match self {
-            Intent::Open(_) | Intent::Scroll(_) => true,
+            Intent::Open(_) | Intent::Scroll(_) | Intent::Clear => true,
             Intent::Press(keys) => {
                 combo(keys, false).is_some_and(|keys| keys.iter().all(|key| is_media(key)) || is_screenshot(&keys))
             }
@@ -70,6 +72,7 @@ impl Intent {
             Intent::Click => format!("click {}", at_pointer()?),
             Intent::DoubleClick => format!("double {}", at_pointer()?),
             Intent::RightClick => format!("click {} right", at_pointer()?),
+            Intent::Clear => "clear".into(),
         };
         Ok(vec![line])
     }
