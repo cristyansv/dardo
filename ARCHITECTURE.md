@@ -38,7 +38,9 @@ may run, and checks what came of it.
 5. `gate` lets a line pass, announces it, asks the user or refuses it. Nothing
    runs around it. What the user asked for in their own words passes. What else
    sends, deletes or closes is announced, and runs unless they stop it.
-6. The app does it and says what came of it.
+6. The app does it and says what came of it. What a line sent and is still in its
+   field, or waits in the queue of Claude Code, was not sent: nobody is told that
+   it was.
 
 ## Crates
 
