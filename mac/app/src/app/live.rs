@@ -159,7 +159,7 @@ impl App {
         self.look_while(provider, Errand::SignIn, PROVIDERS, App::look_for_provider);
     }
 
-    fn look_while(&mut self, is_missing: bool, kind: Errand, every: Duration, look: fn(&mut App)) {
+    pub(super) fn look_while(&mut self, is_missing: bool, kind: Errand, every: Duration, look: fn(&mut App)) {
         if !is_missing {
             self.errands.cancel(&kind);
         } else if !self.errands.is_under_way(&kind) {

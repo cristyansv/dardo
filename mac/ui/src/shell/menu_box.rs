@@ -1,33 +1,61 @@
-//! The box: it hangs from the icon in the menu bar, or floats under the menu
-//! bar when nobody can see the icon.
+//! The box: a panel of glass that opens under the dart in the menu bar, or
+//! under the middle of the menu bar when nobody can see the dart.
 
 use std::cell::Cell;
 use std::time::Duration;
 
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2::{MainThreadMarker, MainThreadOnly};
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSBackingStoreType, NSFloatingWindowLevel, NSPanel, NSPopover, NSPopoverBehavior, NSView, NSViewController,
-    NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask, NSWindowTitleVisibility,
+    NSBackingStoreType, NSColor, NSFloatingWindowLevel, NSPanel, NSWindow, NSWindowAnimationBehavior,
+    NSWindowCollectionBehavior, NSWindowStyleMask,
 };
-use objc2_foundation::{NSPoint, NSRect, NSRectEdge, NSSize, ns_string};
+use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+
+use dardo_stage::brand::NAME;
 
 use super::Moved;
 use super::frame::Watcher;
-use crate::draw::{Act, Sheet};
+use crate::draw::{Act, Button, Floor, Glass, Lie, Sheet, pane};
 use crate::page::Page;
 use crate::place::Display;
 
-const WIDTH: f64 = 240.0;
+/// What a switch is for has two lines at most next to it.
+const FLOOR: Floor = Floor {
+    width: 300.0,
+    top: 6.0,
+    bottom: 6.0,
+    edge: 16.0,
+    pad: 0.0,
+    lie: Lie::Menu,
+};
+/// Its corners go around those of what lights up in it.
+const ROUND: f64 = 20.0;
+/// To the middle of the dart that its first row begins with: it opens under
+/// the one in the menu bar.
+const DART: f64 = 25.0;
 /// As long as a click takes.
 const CLICK: Duration = Duration::from_millis(500);
 
+define_class!(
+    // SAFETY: nothing else of what NSPanel does is changed.
+    #[unsafe(super(NSPanel))]
+    #[thread_kind = MainThreadOnly]
+    struct Panel;
+
+    impl Panel {
+        /// One without a title bar would not, and nobody could write in it.
+        #[unsafe(method(canBecomeKeyWindow))]
+        fn can_have_the_keyboard(&self) -> bool {
+            true
+        }
+    }
+);
+
 pub struct MenuBox {
     sheet: Sheet,
-    holder: Retained<NSViewController>,
-    popover: Retained<NSPopover>,
-    panel: Retained<NSPanel>,
+    panel: Retained<Panel>,
     watcher: Retained<Watcher>,
     /// Where it opened last.
     display: Cell<Option<Display>>,
@@ -35,22 +63,14 @@ pub struct MenuBox {
 
 impl MenuBox {
     pub fn new(act: &Act, moved: Moved, mtm: MainThreadMarker) -> MenuBox {
-        let sheet = Sheet::new(WIDTH, act.clone(), mtm);
-        let holder = NSViewController::new(mtm);
-        holder.setView(sheet.view());
-        // A click elsewhere closes a popover, and a panel that loses the
-        // keyboard closes too.
-        let watcher = Watcher::new(true, moved, mtm);
-        let popover = NSPopover::new(mtm);
-        popover.setBehavior(NSPopoverBehavior::Transient);
-        popover.setAnimates(false);
-        popover.setDelegate(Some(ProtocolObject::from_ref(&*watcher)));
+        let sheet = Sheet::new(FLOOR, act, mtm);
         let panel = panel(mtm);
+        panel.setContentView(Some(&pane(Glass::Panel(ROUND), sheet.view(), mtm)));
+        // It is gone as soon as the user is elsewhere.
+        let watcher = Watcher::new(true, moved, mtm);
         panel.setDelegate(Some(ProtocolObject::from_ref(&*watcher)));
         MenuBox {
             sheet,
-            holder,
-            popover,
             panel,
             watcher,
             display: Cell::new(None),
@@ -66,40 +86,19 @@ impl MenuBox {
         self.watcher.closed().is_some_and(|then| then.elapsed() < CLICK)
     }
 
-    /// It has its page already. `false`: there is no room for all of it.
-    pub fn hang(&self, icon: &NSView, display: Display) -> bool {
-        self.display.set(Some(display));
-        self.panel.setContentViewController(None);
-        self.popover.setContentViewController(Some(&self.holder));
+    /// It has its page already, and somebody puts it to the front now.
+    /// `under`: the icon, if one can see it.
+    pub fn open(&self, under: Option<NSRect>, display: Display) -> &NSWindow {
         self.watcher.opens();
-        self.fit();
-        self.popover
-            .showRelativeToRect_ofView_preferredEdge(icon.bounds(), icon, NSRectEdge::MinY);
-        let view = self.sheet.view();
-        let Some(window) = view.window() else { return false };
-        let place = window.convertRectToScreen(view.convertRect_toView(view.bounds(), None));
-        if !display.holds(place) {
-            self.close();
-            return false;
-        }
-        window.makeKeyWindow();
-        true
-    }
-
-    /// Somebody puts the window to the front now.
-    pub fn float(&self, display: Display) -> &NSWindow {
-        self.watcher.opens();
-        self.place(display);
+        self.place(under, display);
         &self.panel
     }
 
-    /// Where it floats. Nobody sees it yet.
-    pub fn place(&self, display: Display) {
+    /// Where it opens. Nobody sees it yet, and none of its rows is lit.
+    pub fn place(&self, under: Option<NSRect>, display: Display) {
         self.display.set(Some(display));
-        self.popover.setContentViewController(None);
-        self.panel.setContentViewController(Some(&self.holder));
-        let size = self.size(display);
-        self.panel.setFrame_display(display.under_the_menu_bar(size), true);
+        self.be_at(display.under_the_menu_bar(under, self.size(display), DART));
+        self.panel.makeFirstResponder(None);
     }
 
     pub fn show(&self, page: Page, is_news: bool) {
@@ -113,54 +112,65 @@ impl MenuBox {
             return;
         };
         let size = self.size(display);
-        if self.popover.contentViewController().is_some() {
-            return self.popover.setContentSize(size);
-        }
         let now = self.panel.frame();
         let corner = NSPoint::new(now.min().x, now.max().y - size.height);
-        let frame = display.inside(NSRect::new(corner, size));
-        if frame != now {
+        self.be_at(display.inside(NSRect::new(corner, size)));
+    }
+
+    fn be_at(&self, frame: NSRect) {
+        if frame != self.panel.frame() {
             self.panel.setFrame_display(frame, true);
+            // Its shadow has the shape of what is drawn.
+            self.panel.invalidateShadow();
         }
     }
 
-    /// With the frame of the panel.
     fn size(&self, display: Display) -> NSSize {
-        let page = NSSize::new(WIDTH, self.sheet.height());
-        let is_panel = self.popover.contentViewController().is_none();
-        let size = match is_panel {
-            true => {
-                self.panel
-                    .frameRectForContentRect(NSRect::new(NSPoint::ZERO, page))
-                    .size
-            }
-            false => page,
-        };
-        NSSize::new(size.width, size.height.min(display.tallest()))
+        NSSize::new(FLOOR.width, self.sheet.height().min(display.tallest()))
     }
 
     pub fn close(&self) {
-        self.popover.close();
         self.panel.close();
         self.watcher.closes();
     }
+
+    /// With an arrow: the next row is lit, or the one before.
+    pub fn step(&self, by: isize) {
+        self.sheet.step(by);
+    }
+
+    /// Return is for the row that is lit. `false`: none is.
+    pub fn press(&self) -> bool {
+        let lit = self.panel.firstResponder();
+        let lit = lit.and_then(|lit| lit.downcast::<Button>().ok());
+        if let Some(lit) = &lit {
+            // SAFETY: nobody else is told.
+            unsafe { lit.performClick(None) };
+        }
+        lit.is_some()
+    }
 }
 
-/// Over the other windows of every space, with nothing in its title bar but
-/// the button that closes it.
-fn panel(mtm: MainThreadMarker) -> Retained<NSPanel> {
-    let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
-        NSPanel::alloc(mtm),
-        NSRect::new(NSPoint::ZERO, NSSize::new(WIDTH, WIDTH)),
-        NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
-        NSBackingStoreType::Buffered,
-        true,
-    );
-    // SAFETY: `Retained` releases it, and not the one who closes it.
-    unsafe { panel.setReleasedWhenClosed(false) };
-    panel.setTitle(ns_string!("Dardo"));
-    panel.setTitleVisibility(NSWindowTitleVisibility::Hidden);
-    panel.setTitlebarAppearsTransparent(true);
+/// Over the other windows of every space.
+fn panel(mtm: MainThreadMarker) -> Retained<Panel> {
+    // SAFETY: the initializer of an NSPanel. `Retained` releases it, and not
+    // the one who closes it.
+    let panel: Retained<Panel> = unsafe {
+        let panel: Retained<Panel> = msg_send![
+            Panel::alloc(mtm),
+            initWithContentRect: NSRect::new(NSPoint::ZERO, NSSize::new(FLOOR.width, FLOOR.width)),
+            styleMask: NSWindowStyleMask::Borderless,
+            backing: NSBackingStoreType::Buffered,
+            defer: true,
+        ];
+        panel.setReleasedWhenClosed(false);
+        panel
+    };
+    panel.setTitle(&NSString::from_str(NAME));
+    panel.setOpaque(false);
+    panel.setBackgroundColor(Some(&NSColor::clearColor()));
+    panel.setHasShadow(true);
+    panel.setAnimationBehavior(NSWindowAnimationBehavior::UtilityWindow);
     panel.setLevel(NSFloatingWindowLevel);
     panel.setHidesOnDeactivate(false);
     panel.setCollectionBehavior(

@@ -29,7 +29,7 @@ use std::convert::Infallible;
 use std::future::pending;
 use std::rc::Rc;
 
-use dardo_gate::is_yes;
+use dardo_gate::{is_no, is_yes};
 use dardo_kernel::connection::Message;
 use dardo_kernel::egress::voice_stays_local;
 use dardo_kernel::{Config, SessionClock};
@@ -296,8 +296,8 @@ impl Session {
             self.place.error(talk::CODE, NOTHING);
         } else if is_stop(&words) {
             self.stop().await;
-        } else if let Some(question) = question.filter(|_| is_yes(&words)) {
-            client.agree(&question);
+        } else if let Some(question) = question.filter(|_| is_yes(&words) || is_no(&words)) {
+            client.answer(&question, is_yes(&words));
         } else {
             let wanted = Wanted::new(words, Origin::User);
             match self.planning.start(Wanted { pointer, ..wanted }) {

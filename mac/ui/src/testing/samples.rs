@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use dardo_app::{
-    Download, Fix, NewKey, Notice, Problem, Provider, Settings, Sharing, SpeechModel, Step, Talk, Task, View, Way,
+    Download, Fix, Notice, Problem, Release, Settings, Sharing, Step, Talk, Task, Update, Version, View, Way,
 };
 use dardo_data::Lack;
 use dardo_kernel::Config;
@@ -38,45 +38,6 @@ pub fn step(text: &str, ok: bool) -> Step {
         took: [40.0, 20.0, 700.0, 60.0, 90.0, 30.0],
         ..Step::default()
     }
-}
-
-/// It works.
-pub fn claude() -> Provider {
-    Provider {
-        vendor: "claude-code".into(),
-        name: "Claude".into(),
-        models: vec!["claude-opus-5-6".into(), "claude-haiku-5".into()],
-        key: None,
-        problem: None,
-    }
-}
-
-/// It needs a key.
-pub fn openai() -> Provider {
-    Provider {
-        vendor: "openai".into(),
-        name: "OpenAI".into(),
-        models: vec!["gpt-6-luna".into()],
-        key: Some("OPENAI_API_KEY".into()),
-        problem: Some("No key for OpenAI. Paste it in Settings > Models.".into()),
-    }
-}
-
-/// The first one is here.
-pub fn speech_models() -> Vec<SpeechModel> {
-    let model = |spec: &str, name: &str, about: &str, megabytes, is_here| SpeechModel {
-        spec: spec.into(),
-        name: name.into(),
-        about: about.into(),
-        megabytes,
-        is_here,
-    };
-    let nano = "understands best, in 14 languages";
-    let ultra = "the quickest, in 25 European languages";
-    vec![
-        model("cohere:transcribe-2-nano", "Cohere Transcribe Nano", nano, 481, true),
-        model("parakeet:ultra", "Parakeet Ultra", ultra, 667, false),
-    ]
 }
 
 /// Somebody who looks at it now.
@@ -190,8 +151,6 @@ pub fn busy(tasks: usize) -> View {
 pub fn installed() -> View {
     View {
         settings: Arc::default(),
-        providers: vec![openai(), claude()],
-        speech: speech_models(),
         asks: true,
         lacks: Lack::ALL.into(),
         ..new()
@@ -241,9 +200,56 @@ pub fn new() -> View {
     }
 }
 
+/// It hears them, and waits for what they say.
 pub fn ready() -> View {
     View {
         tasks: Arc::new(over()),
+        talk: Talk::Live {
+            with: "Claude".into(),
+            fps: Some(1.0),
+        },
+        ..new()
+    }
+}
+
+/// One that is newer than this program will be for long.
+pub fn release() -> Release {
+    let page = "https://github.com/manurueda/dardo/releases/tag/v9.0.1";
+    Release {
+        version: Version::read("9.0.1").expect("a version"),
+        page: page.parse().expect("an address"),
+    }
+}
+
+/// Somebody has looked for a newer one, and this came of it.
+pub fn with_news(update: Update) -> View {
+    View {
+        update: Some(update),
+        ..ready()
+    }
+}
+
+/// They turned that off.
+pub fn muted() -> View {
+    let settings = Settings {
+        live: false,
+        ..Settings::clone(&new().settings)
+    };
+    View {
+        settings: Arc::new(settings),
+        talk: Talk::Off,
+        ..ready()
+    }
+}
+
+/// It cannot hear them before it has what it hears with.
+pub fn loading() -> View {
+    View {
+        talk: Talk::LiveStarts,
+        download: Some(Download {
+            spec: new().listener,
+            share: Ok(0.62),
+        }),
         ..new()
     }
 }
@@ -266,25 +272,20 @@ pub fn working() -> View {
         task("Book the dentist for Monday at 9:30", "active", NOW - 8.0, steps.into()),
     );
     View {
-        doing: Some(Label::Thinking),
+        doing: Some(Label::Working),
         tasks: Arc::new(tasks),
-        ..new()
+        ..ready()
     }
 }
 
-/// It hears all they say, and has their mouse.
-pub fn live() -> View {
+/// It works behind their windows.
+pub fn behind() -> View {
     let settings = Settings {
-        mode: Mode::Drive,
-        drive: true,
+        mode: Mode::Background,
         ..Settings::clone(&new().settings)
     };
     View {
         settings: Arc::new(settings),
-        talk: Talk::Live {
-            with: "Claude".into(),
-            fps: Some(1.0),
-        },
         ..ready()
     }
 }
@@ -298,10 +299,7 @@ pub fn broken() -> View {
             ),
             fix: Fix::Models,
         }),
-        offer: Some(Provider {
-            problem: None,
-            ..openai()
-        }),
+        talk: Talk::LiveStarts,
         ..ready()
     }
 }
@@ -336,36 +334,8 @@ pub fn used() -> View {
     ];
     View {
         settings: Arc::new(settings),
-        providers: vec![claude(), openai()],
-        speech: speech_models(),
         memory: memory.map(String::from).into(),
         notes: notes.into(),
         ..ready()
-    }
-}
-
-/// They picked somebody who needs a key.
-pub fn without_a_key() -> View {
-    let settings = Settings {
-        model: Some("openai:gpt-6-luna".into()),
-        ..Settings::clone(&new().settings)
-    };
-    View {
-        settings: Arc::new(settings),
-        new_key: Some(NewKey {
-            name: "OPENAI_API_KEY".into(),
-            came: Some(Err("OpenAI does not know this key. Copy it again, all of it.".into())),
-        }),
-        ..used()
-    }
-}
-
-pub fn downloading() -> View {
-    View {
-        download: Some(Download {
-            spec: speech_models()[1].spec.clone(),
-            share: Ok(0.42),
-        }),
-        ..used()
     }
 }

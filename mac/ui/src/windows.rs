@@ -65,7 +65,7 @@ impl Windows {
     }
 
     fn settings(&self) -> &OnePage {
-        self.settings.get_or_init(|| self.one_page("Settings", 460.0))
+        self.settings.get_or_init(|| self.one_page("Settings", 500.0))
     }
 
     fn history(&self) -> &History {

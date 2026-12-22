@@ -148,9 +148,9 @@ pub struct FakeDesk {
     /// Turns taken so far.
     pub turns: Cell<usize>,
     pub stops: Cell<usize>,
-    /// A line waits until the user agrees to this.
+    /// A line waits until the user answers this.
     pub asks: RefCell<Option<String>>,
-    pub agreed: RefCell<Vec<String>>,
+    pub answers: RefCell<Vec<(bool, String)>>,
     acting: Cell<bool>,
     pub tasks: RefCell<Vec<String>>,
 }
@@ -243,9 +243,9 @@ impl Desk for FakeDesk {
         self.asks.borrow().clone()
     }
 
-    fn agree(&self, question: &str, words: &str) {
+    fn answer(&self, question: &str, yes: bool, words: &str) {
         let asked = self.asks.borrow_mut().take_if(|asked| asked == question);
-        self.agreed.borrow_mut().extend(asked.map(|_| words.into()));
+        self.answers.borrow_mut().extend(asked.map(|_| (yes, words.into())));
     }
 }
 

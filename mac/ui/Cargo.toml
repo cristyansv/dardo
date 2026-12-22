@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 # The windows without the user's screen, for the tests and the pictures.
-testing = ["dep:serde_json"]
+testing = ["dep:serde_json", "dardo-stage/testing"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 dardo-app.workspace = true

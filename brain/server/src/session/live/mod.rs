@@ -632,17 +632,16 @@ mod tests {
         let mut pays = turn.act("click 10 10");
         assert_eq!(desk.question(), None);
         assert!(timeout(Duration::from_secs(9), &mut pays).await.is_err(), "it waits");
-        desk.agree(&desk.question().unwrap(), "yes, pay it");
+        desk.answer(&desk.question().unwrap(), true, "yes, pay it");
         assert!(pays.await.unwrap().ran());
         assert_eq!(desk.question(), None);
         let said = &world.app.heard("live.transcript")[1];
         assert_eq!((&said["text"], &said["final"]), (&json!("yes, pay it"), &json!(true)));
         // It was a yes to that, and to nothing else.
-        assert!(
-            timeout(Duration::from_secs(9), turn.act("press cmd+delete"))
-                .await
-                .is_err()
-        );
+        let mut deletes = turn.act("press cmd+delete");
+        assert!(timeout(Duration::from_secs(9), &mut deletes).await.is_err());
+        desk.answer(&desk.question().unwrap(), false, "no");
+        assert!(!deletes.await.unwrap().ran());
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

@@ -187,7 +187,10 @@ fn opens_apps_and_folders_by_name() {
         &[
             ("open Safari", "open \"Safari\""),
             ("open\u{a0}Safari", "open \"Safari\""),
-            ("open the Downloads folder", "open \"Downloads\""),
+            // An app may have the same name.
+            ("open the Downloads folder", "open \"Downloads folder\""),
+            ("open my music folder", "open \"music folder\""),
+            ("open music", "open \"music\""),
             ("open System Settings", "open \"System Settings\""),
             ("open ~/Projects", "open \"~/Projects\""),
             ("Open Notes.", "open \"Notes\""),

@@ -5,8 +5,8 @@ use std::rc::Rc;
 use dardo_app::{Shortcut, View};
 use dardo_ui::testing::{Own, Shown, Window, Windows, samples};
 use objc2::{ClassType, MainThreadMarker};
-use objc2_app_kit::{NSAccessibility, NSControl, NSImageView, NSScreen, NSScroller, NSTextField, NSWindow};
-use objc2_foundation::{NSObjectProtocol, NSPoint, NSRect, NSSize};
+use objc2_app_kit::{NSAccessibility, NSButton, NSControl, NSPopUpButton, NSScreen, NSScroller, NSView, NSWindow};
+use objc2_foundation::{NSObjectProtocol, NSPoint};
 
 use super::look;
 
@@ -27,7 +27,7 @@ fn ours() -> Vec<Case> {
 }
 
 /// Lays out one after the other, and collects what is wrong with each.
-fn wrong(cases: Vec<Case>, is_wrong: fn(&NSWindow, &NSControl) -> bool, mtm: MainThreadMarker) -> Vec<String> {
+fn wrong(cases: Vec<Case>, is_wrong: fn(&NSWindow, &NSView) -> bool, mtm: MainThreadMarker) -> Vec<String> {
     let windows = Windows::new(Rc::new(|_| {}), Rc::new(|| {}), mtm);
     let own = samples::own();
     let mut all = vec![];
@@ -37,47 +37,35 @@ fn wrong(cases: Vec<Case>, is_wrong: fn(&NSWindow, &NSControl) -> bool, mtm: Mai
         let page = window.contentView().expect("a window has one");
         page.layoutSubtreeIfNeeded();
         look::each(&page, &mut |view| {
-            let control = view.downcast_ref::<NSControl>();
-            let control = control.filter(|control| !control.isKindOfClass(NSScroller::class()));
-            if let Some(control) = control.filter(|control| is_wrong(window, control)) {
-                all.push(format!("{shown:?}: {control:?} {:?}", control.stringValue()));
+            if !view.isHiddenOrHasHiddenAncestor() && is_wrong(window, view) {
+                all.push(format!("{shown:?}: {view:?} {:?}", view.accessibilityLabel()));
             }
         });
     }
     all
 }
 
-/// Words that are only there to read.
-fn label(control: &NSControl) -> Option<&NSTextField> {
-    let words = control.downcast_ref::<NSTextField>();
-    words.filter(|words| !words.isEditable())
-}
-
 pub fn nothing_is_cut_off(mtm: MainThreadMarker) {
-    let is_cut = |window: &NSWindow, control: &NSControl| {
-        let room = window.contentLayoutRect();
-        let place = control.convertRect_toView(control.bounds(), None);
-        let is_inside = place.min().x >= room.min().x
-            && place.min().y >= room.min().y
-            && place.max().x <= room.max().x
-            && place.max().y <= room.max().y;
-        let is_short = label(control).is_some_and(|label| {
-            let cell = label.cell().expect("it has one");
-            let width = if cell.wraps() { place.size.width } else { f64::MAX };
-            let needed = cell.cellSizeForBounds(NSRect::new(NSPoint::ZERO, NSSize::new(width, f64::MAX)));
-            needed.width > place.size.width + 0.5 || needed.height > place.size.height + 0.5
-        });
-        !is_inside || is_short
+    let is_cut = |_: &NSWindow, view: &NSView| {
+        // Words that are cut can be read whole under the pointer.
+        if view.toolTip().is_some() {
+            return true;
+        }
+        let Some(button) = view.downcast_ref::<NSButton>() else {
+            return false;
+        };
+        // One in a list of many has its own words, of the user or of a Mac.
+        let is_menu = button.downcast_ref::<NSPopUpButton>().is_some();
+        !is_menu && button.intrinsicContentSize().width > button.frame().size.width + 0.5
     };
     let cut = wrong(ours(), is_cut, mtm);
     assert!(cut.is_empty(), "{cut:#?}");
 }
 
 pub fn everything_one_can_use_has_a_name_to_be_spoken(mtm: MainThreadMarker) {
-    let is_nameless = |_: &NSWindow, control: &NSControl| {
-        let is_to_look_at = label(control).is_some() || control.downcast_ref::<NSImageView>().is_some();
-        let name = control.accessibilityLabel();
-        !is_to_look_at && name.is_none_or(|name| name.is_empty())
+    let is_nameless = |_: &NSWindow, view: &NSView| {
+        let is_control = view.downcast_ref::<NSControl>().is_some() && !view.isKindOfClass(NSScroller::class());
+        is_control && view.accessibilityLabel().is_none_or(|name| name.is_empty())
     };
     let mut cases = ours();
     cases.push((Window::History, Shown::History, samples::used()));

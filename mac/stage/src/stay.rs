@@ -11,14 +11,22 @@ const AFTER: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Stay {
-    until: Instant,
+    /// `None`: whoever put it there takes it away.
+    until: Option<Instant>,
     is_held: bool,
 }
 
 impl Stay {
     pub fn of(lasts: Duration, since: Instant) -> Stay {
         Stay {
-            until: since + lasts,
+            until: Some(since + lasts),
+            is_held: false,
+        }
+    }
+
+    pub fn for_good() -> Stay {
+        Stay {
+            until: None,
             is_held: false,
         }
     }
@@ -31,7 +39,7 @@ impl Stay {
     /// Whether the pointer is on it now.
     pub fn point(&mut self, is_on: bool, now: Instant) {
         if self.is_held && !is_on {
-            self.until = self.until.max(now + AFTER);
+            self.until = self.until.map(|until| until.max(now + AFTER));
         }
         self.is_held = is_on;
     }
@@ -40,9 +48,9 @@ impl Stay {
         self.is_held
     }
 
-    /// `None`: nobody knows while the pointer is on it.
+    /// `None`: nobody knows, as while the pointer is on it.
     pub fn until(self) -> Option<Instant> {
-        (!self.is_held).then_some(self.until)
+        self.until.filter(|_| !self.is_held)
     }
 
     /// Since when it is over. `None`: it is not.
@@ -80,5 +88,16 @@ mod tests {
         long.point(true, at(1));
         long.point(false, at(2));
         assert_eq!(long.until(), Some(at(60)), "it takes nothing away");
+    }
+
+    #[test]
+    fn some_of_it_is_there_for_good() {
+        let start = Instant::now();
+        let late = start + Duration::from_secs(24 * 60 * 60);
+        let mut stay = Stay::for_good();
+        for is_on in [true, false] {
+            stay.point(is_on, start);
+            assert_eq!((stay.until(), stay.over(late)), (None, None));
+        }
     }
 }

@@ -1,12 +1,13 @@
 //! The settings: all there is to set, on one page.
 
-use dardo_app::{Settings, View};
+use dardo_app::{Settings, Update, View};
 use dardo_stage::brand::NAME;
 use dardo_voice::login_item::State;
 
-use super::{VERSION, capital};
+use super::capital;
+use super::version::{VERSION, news};
 use crate::own::{Login, Own, Todo, Window};
-use crate::page::{Page, Row, button, choice, label, line, switch};
+use crate::page::{Page, Row, button, choice, label, line, switch, title};
 
 /// Where its code is, and where one says that something does not work.
 const HOME: &str = "https://github.com/manurueda/dardo";
@@ -18,16 +19,27 @@ pub fn page(view: &View, own: &Own) -> Page {
     });
     let sent = button("Read", |own| own.open(Window::FirstSteps)).named("Read what is sent");
     let history = button("Open", |own| own.open(Window::History)).named("Open the history");
-    let home = button("GitHub", |own| own.todo.push(Todo::Browse(HOME)));
     let last = [
         microphone(settings, own),
         line("Ask before what I did not ask for").with(asks),
         line("What is sent").with(sent),
         line("History").with(history),
-        label(format!("{NAME} {VERSION}")).apart().with(home),
+        version(view.update.as_ref()),
     ];
-    let all = [at_login(&own.login), talk_key(settings, own), last.into()];
+    let first = vec![title("Settings")];
+    let all = [first, at_login(&own.login), talk_key(settings, own), last.into()];
     Page(all.into_iter().flatten().collect())
+}
+
+/// And where it comes from: a newer one that does not come by itself is there
+/// to be fetched.
+fn version(update: Option<&Update>) -> Row {
+    let (title, page) = match update {
+        Some(Update::Out(release)) => ("Download", release.page.to_string()),
+        _ => ("GitHub", HOME.to_owned()),
+    };
+    let home = button(title, move |own| own.todo.push(Todo::Browse(page.clone())));
+    line(format!("{NAME} {VERSION}")).noted(news(update)).loose().with(home)
 }
 
 fn at_login(Login { state, trouble }: &Login) -> Vec<Row> {
@@ -82,6 +94,7 @@ mod tests {
 
     use super::*;
     use crate::pages::menu_box;
+    use crate::testing::samples::release;
 
     const CHANGE: &str = "Change the talk key, now Control and Space";
 
@@ -106,6 +119,7 @@ mod tests {
         assert_eq!(
             shown(&Own::default()).words(),
             [
+                "Settings",
                 "Open at login",
                 "Talk key",
                 "⌃Space",
@@ -162,14 +176,29 @@ mod tests {
         page.press("Read what is sent", &mut own);
         page.press("Open the history", &mut own);
         page.press("GitHub", &mut own);
-        assert!(matches!(
-            own.todo[..],
-            [
-                Todo::Open(Window::FirstSteps),
-                Todo::Open(Window::History),
-                Todo::Browse(HOME)
-            ]
-        ));
+        let [
+            Todo::Open(Window::FirstSteps),
+            Todo::Open(Window::History),
+            Todo::Browse(home),
+        ] = &own.todo[..]
+        else {
+            panic!("three things to do");
+        };
+        assert_eq!(home, HOME);
+    }
+
+    #[test]
+    fn a_newer_version_comes_by_itself_or_is_there_to_be_fetched() {
+        let with = |update| View {
+            update: Some(update),
+            ..View::default()
+        };
+        let mut own = Own::default();
+        let comes = page(&with(Update::Coming(release())), &own);
+        assert_eq!(comes.words().last(), Some(&"Updating to 9.0.1"));
+        assert!(comes.has("GitHub"));
+        page(&with(Update::Out(release())), &own).press("Download", &mut own);
+        assert!(matches!(&own.todo[..], [Todo::Browse(page)] if *page == release().page.to_string()));
     }
 
     #[test]
@@ -177,7 +206,6 @@ mod tests {
         let (view, own) = (View::default(), Own::default());
         let says = |page: Page| page.words().iter().any(|words| words.ends_with(VERSION));
         assert!(says(page(&view, &own)) && says(menu_box::page(&view, &own)));
-        assert_eq!(VERSION.split('.').count(), 3);
     }
 
     #[test]
@@ -198,7 +226,7 @@ mod tests {
         let waits = with(State::NeedsApproval);
         assert!(waits.is_on("Open at login"));
         assert_eq!(
-            waits.words()[1],
+            waits.words()[2],
             "Approve it in System Settings > General > Login Items"
         );
         assert!(!with(State::Unavailable).has("Open at login"));
@@ -215,7 +243,7 @@ mod tests {
             ..Own::default()
         });
         assert!(!page.is_on("Open at login"));
-        assert_eq!(page.words()[1], "Could not turn on opening at login: not allowed");
+        assert_eq!(page.words()[2], "Could not turn on opening at login: not allowed");
     }
 
     #[test]

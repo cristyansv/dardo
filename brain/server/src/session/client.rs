@@ -85,9 +85,9 @@ impl Client {
         self.confirms.open()
     }
 
-    /// They said yes to that one, and not in the app.
-    pub fn agree(&self, question: &str) {
-        self.confirms.answer(question, true);
+    /// They answered that one, and not in the app.
+    pub fn answer(&self, question: &str, yes: bool) {
+        self.confirms.answer(question, yes);
     }
 
     pub fn listed(&self, result: AxResult) {
@@ -272,14 +272,14 @@ mod tests {
         assert_eq!(client.question(), None);
         let (answer, first) = join(client.confirm(7, "press cmd+q".into()), async {
             let question = client.question().unwrap();
-            client.agree(&question);
+            client.answer(&question, true);
             assert_eq!(client.question(), None);
             question
         })
         .await;
         assert!(answer);
         let (answer, ()) = join(client.confirm(8, "press cmd+q".into()), async {
-            client.agree(&first);
+            client.answer(&first, true);
             assert!(client.question().is_some_and(|question| question != first));
         })
         .await;

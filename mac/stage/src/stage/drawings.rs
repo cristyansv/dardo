@@ -5,7 +5,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use dardo_protocol::brain::{DrawBy, DrawEvent, DrawKind};
-#[cfg(test)]
 use dardo_system::Point;
 
 use super::Stage;
@@ -32,7 +31,7 @@ impl Stage {
         match landing.0? {
             Wish::Draw(placed) => self.place(*placed, now)?,
             Wish::Point { at, marks, home } => {
-                self.go(Some(at), Does::Act, AT_A_POINT, now);
+                self.point(at, now);
                 if !self.paused {
                     for mark in marks {
                         self.board.add(mark, home, Host::Nothing, now)?;
@@ -51,8 +50,7 @@ impl Stage {
     }
 
     /// It goes there and stays, for the user to see where that is.
-    #[cfg(test)]
-    pub(crate) fn point(&mut self, to: Point, now: Instant) {
+    pub fn point(&mut self, to: Point, now: Instant) {
         self.go(Some(to), Does::Act, AT_A_POINT, now);
     }
 

@@ -30,13 +30,18 @@ pub(super) struct Asked {
     since: Instant,
     /// They were in its settings.
     went: bool,
+    /// How many times they have clicked once they are at the switch.
+    clicks: u32,
+    /// They are at the switch now.
+    is_at_the_switch: bool,
 }
 
 impl App {
     /// They clicked on "Allow", which is for all that is missing.
     pub(super) fn allow(&mut self) {
         let next = ORDER.into_iter().find(|lack| self.view.lacks.contains(lack));
-        self.wait_for(next);
+        // Its question leads to the switch with one of its buttons.
+        self.wait_for(next, 1);
         if let Some(lack) = next {
             self.ports.mac.allow(permission(lack));
         }
@@ -44,18 +49,28 @@ impl App {
 
     pub(super) fn open_system_settings(&mut self) {
         if let Some(lack) = self.asked.as_ref().map(|asked| asked.lack) {
-            self.wait_for(Some(lack));
+            self.wait_for(Some(lack), 0);
             self.ports.mac.open_settings(permission(lack));
         }
     }
 
-    /// macOS does not say when the user has done it.
-    fn wait_for(&mut self, lack: Option<Lack>) {
+    /// Until they click on it. The app that macOS lets look at the screen does
+    /// not see it before it opens again.
+    pub(super) fn is_at_the_switch(&self) -> bool {
+        self.asked.as_ref().is_some_and(|asked| asked.is_at_the_switch)
+    }
+
+    /// macOS does not say when the user has done it. `clicks`: so many lead to
+    /// the switch.
+    fn wait_for(&mut self, lack: Option<Lack>, clicks: u32) {
         let since = Instant::now();
+        let clicks = self.ports.mac.clicks().wrapping_add(clicks);
         self.asked = lack.map(|lack| Asked {
             lack,
             since,
             went: false,
+            clicks,
+            is_at_the_switch: false,
         });
         self.view.asked = lack.map(|lack| (lack, Way::Asks));
         let looks = unfold(PATIENCE, |left| async move {
@@ -82,6 +97,7 @@ impl App {
         if is_there {
             (asked.since, asked.went) = (Instant::now(), true);
         }
+        asked.is_at_the_switch = is_there && mac.clicks() <= asked.clicks;
         // Of the others macOS never says that it has asked.
         let is_refused = asked.lack == Lack::Microphone && mac.access(Permission::Microphone) != Access::NotAsked;
         let is_over = !is_there && (is_refused || asked.since.elapsed() >= SOON);

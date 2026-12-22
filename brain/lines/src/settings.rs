@@ -1,10 +1,7 @@
 //! What `open` calls a page of the system's settings: "Bluetooth settings",
 //! "Ajustes de Bluetooth".
 
-use dardo_text::text::lower;
-use dardo_text::unicode::without_marks;
-
-use crate::links::is_link;
+use crate::kind::named;
 
 /// The word for them in English, Spanish, French, German, Italian and
 /// Portuguese. Everything here is in small letters without accents.
@@ -20,29 +17,11 @@ const SETTINGS: [&str; 10] = [
     "configuracoes",
     "definicoes",
 ];
-/// Beside it or beside the name, and no part of either.
-const AROUND: [&str; 24] = [
-    "the", "of", "for", "in", "system", "page", "de", "del", "el", "la", "los", "las", "en", "sistema", "pagina", "du",
-    "des", "les", "fur", "di", "do", "da", "dos", "das",
-];
 
 /// What that page is about: "bluetooth", in small letters without accents.
 /// `None`: it is the name of something else, or of the settings themselves.
 pub fn page_of(name: &str) -> Option<String> {
-    if is_link(name) {
-        return None;
-    }
-    let name = without_marks(&lower(name));
-    let words = name
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty());
-    let words: Vec<&str> = words.collect();
-    let is_name = |word: &&str| !SETTINGS.contains(word) && !AROUND.contains(word);
-    let first = words.iter().position(is_name)?;
-    let last = words.iter().rposition(is_name)?;
-    let mut around = words[..first].iter().chain(&words[last + 1..]);
-    let is_page = around.any(|word| SETTINGS.contains(word));
-    is_page.then(|| words[first..=last].join(" "))
+    named(name, &SETTINGS)
 }
 
 #[cfg(test)]

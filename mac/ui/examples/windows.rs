@@ -31,7 +31,7 @@ fn main() {
 mod play {
     use std::sync::Arc;
 
-    use dardo_app::{Rehearsal, Talk, View, Wish};
+    use dardo_app::{Rehearsal, View, Wish};
     use dardo_ui::testing::samples;
 
     pub fn answer(view: &mut View, wish: Wish) {
@@ -40,8 +40,10 @@ mod play {
             Wish::Agree(yes) => view.asks = !yes,
             Wish::Allow => *view = with_settings_of(view, samples::allowing()),
             Wish::Again => *view = with_settings_of(view, samples::ready()),
-            Wish::Live(true) => view.talk = samples::live().talk,
-            Wish::Live(false) => view.talk = Talk::Off,
+            Wish::Live(on) => {
+                Arc::make_mut(&mut view.settings).live = on;
+                view.talk = if on { samples::ready() } else { samples::muted() }.talk;
+            }
             Wish::Rehearse(_) => view.rehearsal = Some(Rehearsal::Done),
             _ => {}
         }

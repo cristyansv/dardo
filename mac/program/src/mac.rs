@@ -92,6 +92,10 @@ impl dardo_app::Mac for Mac {
         permission.open_settings();
     }
 
+    fn clicks(&self) -> u32 {
+        dardo_system::clicks()
+    }
+
     fn copy(&self, text: &str) {
         let clipboard = NSPasteboard::generalPasteboard();
         clipboard.clearContents();

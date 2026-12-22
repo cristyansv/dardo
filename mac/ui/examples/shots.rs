@@ -1,5 +1,6 @@
 //! Pictures of the windows, without a window on the user's screen, and with
-//! made-up data.
+//! made-up data. What is behind a window shines through its picture. Those
+//! that end in "1x" are as on a display with one pixel for each point.
 //!
 //! `cargo run -p dardo-ui --example shots -- <folder>`
 
@@ -11,41 +12,74 @@ fn main() {
     use std::path::PathBuf;
     use std::rc::Rc;
 
-    use dardo_app::{Shortcut, View};
-    use dardo_ui::testing::{Act, Content, OffScreen, Own, Sheet, Shown, Window, Windows, samples};
+    use dardo_app::{Shortcut, Update, View};
+    use dardo_protocol::Label;
+    use dardo_ui::testing::host::Display;
+    use dardo_ui::testing::{Act, OffScreen, Own, Shown, Window, Windows, samples};
     use objc2::MainThreadMarker;
-    use objc2_foundation::NSSize;
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
 
     let folder = PathBuf::from(std::env::args().nth(1).expect("the folder for the pictures"));
     let mtm = MainThreadMarker::new().expect("a program begins on its main thread");
     let act: Act = Rc::new(|_| {});
     let save = |name: String, window: OffScreen| {
         for (dark, light) in [(false, "light"), (true, "dark")] {
-            window.is_dark(dark);
-            window.save(&folder.join(format!("{name}-{light}.png")));
+            for (pixels, at) in [(2.0, ""), (1.0, "-1x")] {
+                window.is_dark(dark);
+                window.has_pixels(pixels);
+                window.save(&folder.join(format!("{name}-{light}{at}.png")));
+            }
         }
     };
 
-    let shoot_box = |name: &str, view: &View, own: &Own| {
-        let Content::Box(page) = Shown::Box.content(view, own) else {
-            unreachable!()
-        };
-        let sheet = Sheet::new(240.0, act.clone(), mtm);
-        sheet.show(page, true);
-        let size = NSSize::new(240.0, sheet.height());
-        save(format!("box-{name}"), OffScreen::new(sheet.view(), size, mtm));
+    let screen = NSRect::new(NSPoint::ZERO, NSSize::new(1512.0, 945.0));
+    let display = Display {
+        frame: screen,
+        visible: screen,
+        notch: None,
+    };
+    // `lit`: so many rows down is the one under the pointer.
+    let shoot_box = |name: &str, view: &View, own: &Own, lit: usize| {
+        let windows = Windows::new(act.clone(), Rc::new(|| {}), mtm);
+        windows.show(Shown::Box.content(view, own), true);
+        let panel = OffScreen::instead_of(windows.menu_box.open(None, display), mtm);
+        (0..lit).for_each(|_| windows.menu_box.step(1));
+        save(format!("box-{name}"), panel);
     };
     let own = samples::own();
     let mut taken = samples::own();
     taken.keyboard.taken = vec![Shortcut::talk()];
-    for (name, view, own) in [
-        ("ready", samples::ready(), &own),
-        ("live", samples::live(), &own),
-        ("broken", samples::broken(), &own),
-        ("blind", samples::blind(), &own),
-        ("taken", samples::ready(), &taken),
+    // Where ⌃Space changes the language of the keyboard.
+    let mut others = samples::own();
+    others.keyboard.changes = vec![Shortcut::talk()];
+    let asks = View {
+        doing: Some(Label::Asking),
+        ..samples::working()
+    };
+    let release = samples::release;
+    let news = [
+        ("up-to-date", samples::with_news(Update::UpToDate)),
+        ("updating", samples::with_news(Update::Coming(release()))),
+        ("out", samples::with_news(Update::Out(release()))),
+        ("no-answer", samples::with_news(Update::NoAnswer)),
+    ];
+    for (name, view) in &news {
+        shoot_box(name, view, &own, 0);
+    }
+    for (name, view, own, lit) in [
+        ("listening", samples::ready(), &own, 0),
+        ("muted", samples::muted(), &own, 1),
+        ("broken", samples::broken(), &own, 0),
+        ("loading", samples::loading(), &own, 0),
+        ("behind", samples::behind(), &own, 2),
+        ("other-keys", samples::ready(), &others, 3),
+        ("working", samples::working(), &own, 2),
+        ("asks", asks, &own, 0),
+        ("blind", samples::blind(), &own, 0),
+        ("taken", samples::ready(), &taken, 0),
+        ("starting", View::default(), &own, 0),
     ] {
-        shoot_box(name, &view, own);
+        shoot_box(name, &view, own, lit);
     }
 
     let shoot = |name: String, window: Window, shown: Shown, view: &View, own: &Own| {
@@ -59,6 +93,10 @@ fn main() {
     for (name, own) in [("usual", &own), ("taken", &taken), ("records", &records)] {
         let name = format!("settings-{name}");
         shoot(name, Window::Settings, Shown::Settings, &samples::used(), own);
+    }
+    for (name, view) in &news {
+        let name = format!("settings-{name}");
+        shoot(name, Window::Settings, Shown::Settings, view, &own);
     }
     shoot(
         "history".into(),

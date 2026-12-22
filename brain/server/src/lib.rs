@@ -15,6 +15,7 @@ use std::cell::Cell;
 use std::convert::Infallible;
 use std::io::{self, Write, stderr};
 use std::rc::Rc;
+use std::thread;
 
 use dardo_kernel::Config;
 use dardo_kernel::connection::Connection;
@@ -36,6 +37,8 @@ pub struct Brain {
 impl Brain {
     pub fn new(config: Rc<Config>, services: Rc<dyn Services>) -> io::Result<Brain> {
         let ids = first_task_id()?;
+        // The first line of the user does not wait for it.
+        thread::spawn(dardo_gate::warm);
         let shared = Shared { config, services, ids };
         Ok(Brain {
             apps: Rc::new(Apps::new(shared)),

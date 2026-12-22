@@ -1,6 +1,7 @@
 //! The name of an app, a folder or a page of the settings, in what follows
 //! "open".
 
+use dardo_lines::folders::folder_of;
 use dardo_lines::settings::page_of;
 use dardo_text::text::{len, lower, split};
 use dardo_text::unicode::without_marks;
@@ -21,8 +22,8 @@ const NOT_A_NAME: [&str; 21] = [
     "mas", "nuevo", "nueva", "todo", "todos", "todas",
 ];
 /// Most often not the app or the folder of that name: the settings or the
-/// preview of what is in front, a new tab, the app and not the folder.
-const SELDOM_MEANT: [&str; 13] = [
+/// preview of what is in front, or a new tab.
+const SELDOM_MEANT: [&str; 12] = [
     "home",
     "preview",
     "vista previa",
@@ -32,7 +33,6 @@ const SELDOM_MEANT: [&str; 13] = [
     "ajustes",
     "configuracion",
     "buscar",
-    "music",
     "tab",
     "window",
     "up",
@@ -63,7 +63,12 @@ pub fn name_to_open(said: &str, overheard: bool) -> Option<String> {
         return None;
     }
     let is_proper = name.chars().any(char::is_uppercase) && !NOT_WITH_AN_ARTICLE.contains(&low.as_str());
-    (says_what || !has_article || is_proper || !overheard).then(|| name.to_owned())
+    // An app may have the name of a folder.
+    let opened = || match folder_of(whole) {
+        Some(_) => split(whole).join(" "),
+        None => name.to_owned(),
+    };
+    (says_what || !has_article || is_proper || !overheard).then(opened)
 }
 
 /// "Downloads" for "Downloads folder" and "carpeta de Downloads".

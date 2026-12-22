@@ -100,6 +100,8 @@ impl Fuse {
             unsafe { runs.setValues(Some(&NSArray::from_retained_slice(&values))) };
             runs.setKeyTimes(Some(&NSArray::from_retained_slice(&numbers(&|(when, _)| *when))));
             runs.setDuration(wait.left(now).as_secs_f64());
+            // The system would take it away whenever it likes.
+            runs.setRemovedOnCompletion(false);
             self.lit.addAnimation_forKey(&runs, Some(&what));
         }
     }

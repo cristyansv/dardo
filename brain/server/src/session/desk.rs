@@ -187,10 +187,10 @@ impl Desk for LiveDesk {
         self.place.client.question()
     }
 
-    fn agree(&self, question: &str, words: &str) {
+    fn answer(&self, question: &str, yes: bool, words: &str) {
         let client = &self.place.client;
         client.wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::User, words, true));
-        client.agree(question);
+        client.answer(question, yes);
     }
 }
 

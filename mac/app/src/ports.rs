@@ -114,6 +114,9 @@ pub trait Mac {
     /// Those of macOS, where they change it.
     fn open_settings(&self, permission: Permission);
 
+    /// How many times somebody clicked, in any app, since the Mac started.
+    fn clicks(&self) -> u32;
+
     /// Into the clipboard.
     fn copy(&self, text: &str);
 }

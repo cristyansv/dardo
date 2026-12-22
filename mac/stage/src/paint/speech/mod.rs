@@ -100,7 +100,11 @@ impl Speech {
             } else {
                 line.trim_end()
             };
-            Words::new(line, style, ink)
+            let words = Words::new(line, style, ink);
+            if bubble.voice == Voice::Hints {
+                words.quote(canvas.look.ink());
+            }
+            words
         };
         let words: Vec<Words> = all.iter().enumerate().map(words).collect();
         let widths: Vec<f64> = words.iter().map(|line| line.typeset().width().min(WIDEST)).collect();
@@ -241,7 +245,7 @@ impl Newest {
 /// Of an answer in a colour of its own: one sees at a glance who says it.
 fn ink(voice: Voice, look: Look) -> Colour {
     match voice {
-        Voice::Said => look.answer(),
+        Voice::Said | Voice::Hints => look.answer(),
         Voice::Heard | Voice::Warns | Voice::Typed => look.ink(),
     }
 }
@@ -250,7 +254,7 @@ fn ink(voice: Voice, look: Look) -> Colour {
 fn printed(voice: Voice, text: &str) -> String {
     match voice {
         Voice::Typed => text.to_owned(),
-        Voice::Heard | Voice::Said | Voice::Warns => signs(text),
+        Voice::Heard | Voice::Said | Voice::Warns | Voice::Hints => signs(text),
     }
 }
 
@@ -273,7 +277,7 @@ fn set(voice: Voice, text: &str, before: Option<&Speech>, ink: Colour) -> (Style
             let text = fitted(text, |text| small(text, WIDEST).len() <= STAYS);
             (Style::Body, balanced(&text, WIDEST, small))
         }
-        Voice::Said | Voice::Warns | Voice::Typed => (Style::Large, balanced(text, WIDEST, large)),
+        Voice::Said | Voice::Warns | Voice::Typed | Voice::Hints => (Style::Large, balanced(text, WIDEST, large)),
     }
 }
 
@@ -304,7 +308,7 @@ mod tests {
     use objc2_core_foundation::CGRect;
 
     use super::*;
-    use crate::paint::covered;
+    use crate::paint::{coloured, covered};
     use crate::theme::WHITE;
 
     const FOUND: &str = "I found three budgets. The newest one is from Monday.";
@@ -394,7 +398,9 @@ mod tests {
                 is_dark,
                 ..Look::default()
             };
-            assert_eq!(ink(Voice::Said, look), look.answer());
+            for voice in [Voice::Said, Voice::Hints] {
+                assert_eq!(ink(voice, look), look.answer(), "{voice:?}");
+            }
             for voice in [Voice::Heard, Voice::Warns, Voice::Typed] {
                 assert_eq!(ink(voice, look), look.ink(), "{voice:?}");
             }
@@ -402,6 +408,25 @@ mod tests {
         let is_lit = [Voice::Heard, Voice::Said, Voice::Warns, Voice::Typed]
             .map(|voice| come("Open the budget", voice).newest.is_some());
         assert_eq!(is_lit, [false, true, true, true]);
+    }
+
+    #[test]
+    fn what_they_can_say_has_the_ink_of_what_they_say() {
+        let text = "Say “open Notes”";
+        let quote = Words::new(text, Style::Large, WHITE).typeset().along("Say ".len());
+        // What is left of the quote, and the rest.
+        let parts = |voice: Voice| {
+            let speech = come(text, voice);
+            let (pixels, wide) = coloured(&speech.layer, speech.size(1.0), 2.0);
+            let quote = ((SIDE + quote) * 2.0) as usize;
+            [0..quote, quote..wide].map(|part| {
+                let rows = pixels.chunks(wide).flat_map(|row| &row[part.clone()]);
+                rows.copied().collect::<Vec<_>>()
+            })
+        };
+        let [[say, words], said, heard] = [Voice::Hints, Voice::Said, Voice::Heard].map(parts);
+        assert!(say == said[0] && say != heard[0], "the agent tells them to");
+        assert!(words == heard[1] && words != said[1], "and this is for them");
     }
 
     /// How much ink there is of the letters that were there before, and of the

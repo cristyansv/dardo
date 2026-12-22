@@ -3,33 +3,51 @@
 
 use std::cell::{Cell, RefCell};
 
+use dardo_stage::Scroll;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSAccessibility, NSColor, NSControlTextEditingDelegate, NSScrollView, NSTableColumn, NSTableRowView, NSTableView,
+    NSAccessibility, NSColor, NSControlTextEditingDelegate, NSTableColumn, NSTableRowView, NSTableView,
     NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle, NSView,
 };
-use objc2_foundation::{NSIndexSet, NSInteger, NSNotification, NSObjectProtocol, NSString, ns_string};
+use objc2_foundation::{NSIndexSet, NSInteger, NSNotification, NSObjectProtocol, NSRect, NSSize, NSString, ns_string};
 
-use super::row::RowView;
+use super::faces;
+use super::look::{INK, LENS, SHADOW, Theme};
+use super::row::{Room, RowView};
+use super::shapes::{area, capsule, fill, glowing, rim};
 use super::target::Act;
 use crate::page::{Page, Row};
 
-const HEIGHT: f64 = 28.0;
+const HEIGHT: f64 = 32.0;
+/// From the edge to what lies under the chosen one, and from there to its
+/// words.
+const EDGE: f64 = 8.0;
+const PAD: f64 = 12.0;
 
 define_class!(
-    /// What is chosen lies on grey, on which its words can be read as they
-    /// are.
-    // SAFETY: nothing else of what NSTableRowView does is changed.
+    /// What is chosen lies in a lens, as one of a few side by side does.
+    // SAFETY: only how it is drawn is another.
     #[unsafe(super(NSTableRowView))]
     #[thread_kind = MainThreadOnly]
     struct Ground;
 
     impl Ground {
+        /// Its words can be read as they are.
         #[unsafe(method(isEmphasized))]
         fn is_emphasized(&self) -> bool {
             false
+        }
+
+        #[unsafe(method(drawSelectionInRect:))]
+        fn draw_lens(&self, _: NSRect) {
+            let NSSize { width, height } = self.bounds().size;
+            let lens = area(EDGE, 1.0, width - 2.0 * EDGE, height - 2.0);
+            glowing(SHADOW, 3.0, 1.0, || fill(&capsule(lens), LENS));
+            if Theme::of(self).is_strong {
+                rim(lens, capsule, &[INK, INK], 0.0, 1.0);
+            }
         }
     }
 );
@@ -96,7 +114,12 @@ impl Rows {
             press: None,
             ..self.row(place)?
         };
-        let view = RowView::new(row, table.bounds().size.width, &self.ivars().act, self.mtm());
+        let room = Room {
+            width: table.bounds().size.width,
+            pad: EDGE + PAD,
+            least: faces::HEIGHT,
+        };
+        let view = RowView::new(row, room, &self.ivars().act, self.mtm());
         Some(view.view().into())
     }
 
@@ -107,18 +130,18 @@ impl Rows {
 }
 
 pub struct List {
-    scroll: Retained<NSScrollView>,
+    scroll: Retained<Scroll>,
     table: Retained<NSTableView>,
     rows: Retained<Rows>,
 }
 
 impl List {
     /// `name`: what VoiceOver calls it.
-    pub fn new(name: &str, act: Act, mtm: MainThreadMarker) -> List {
+    pub fn new(name: &str, act: &Act, mtm: MainThreadMarker) -> List {
         let rows = Rows::alloc(mtm).set_ivars(Ivars {
             rows: RefCell::default(),
             chosen: Cell::new(None),
-            act,
+            act: act.clone(),
         });
         // SAFETY: `init` of an NSObject.
         let rows: Retained<Rows> = unsafe { msg_send![super(rows), init] };
@@ -128,20 +151,17 @@ impl List {
             ns_string!("rows"),
         ));
         table.setHeaderView(None);
-        table.setStyle(NSTableViewStyle::Inset);
+        table.setStyle(NSTableViewStyle::Plain);
         table.setBackgroundColor(&NSColor::clearColor());
         table.setRowHeight(HEIGHT);
+        table.setIntercellSpacing(NSSize::ZERO);
         table.setAccessibilityLabel(Some(&NSString::from_str(name)));
         // SAFETY: the list holds them for as long as the table is there.
         unsafe {
             table.setDataSource(Some(ProtocolObject::from_ref(&*rows)));
             table.setDelegate(Some(ProtocolObject::from_ref(&*rows)));
         }
-        let scroll = NSScrollView::new(mtm);
-        scroll.setHasVerticalScroller(true);
-        scroll.setAutohidesScrollers(true);
-        scroll.setDrawsBackground(false);
-        scroll.setDocumentView(Some(&table));
+        let scroll = Scroll::new(&table, mtm);
         List { scroll, table, rows }
     }
 
@@ -162,7 +182,7 @@ impl List {
         }
     }
 
-    pub fn view(&self) -> &NSScrollView {
+    pub fn view(&self) -> &NSView {
         &self.scroll
     }
 }

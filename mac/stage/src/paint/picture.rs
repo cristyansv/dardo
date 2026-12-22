@@ -54,6 +54,13 @@ pub(crate) fn picture(layer: &CALayer, scale: f64) -> Vec<u8> {
 /// row from the top, and how many of them there are in a row.
 #[cfg(test)]
 pub(crate) fn covered(layer: &CALayer, size: Size, scale: f64) -> (Vec<u8>, usize) {
+    let (pixels, wide) = coloured(layer, size, scale);
+    (pixels.into_iter().map(|[.., covered]| covered).collect(), wide)
+}
+
+/// The same with the colours: red, green and blue, and how much is covered.
+#[cfg(test)]
+pub(crate) fn coloured(layer: &CALayer, size: Size, scale: f64) -> (Vec<[u8; 4]>, usize) {
     use objc2_core_graphics::{CGBitmapContextGetBytesPerRow, CGBitmapContextGetData, CGBitmapContextGetWidth};
     let [whole, sheet] = [(); 2].map(|()| {
         let sheet = CALayer::layer();
@@ -75,11 +82,9 @@ pub(crate) fn covered(layer: &CALayer, size: Size, scale: f64) -> (Vec<u8>, usiz
         (size.h * scale).round() as usize,
     );
     // SAFETY: the memory is that of the bitmap as long as that lives, and has
-    // four bytes for each pixel, the last of which is the one that is wanted.
+    // four bytes for each pixel.
     let bytes = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), row * high) };
-    let pixels = bytes
-        .chunks(row)
-        .flat_map(|row| row[..4 * wide].iter().skip(3).step_by(4));
+    let pixels = bytes.chunks(row).flat_map(|row| row[..4 * wide].as_chunks().0);
     (pixels.copied().collect(), wide)
 }
 

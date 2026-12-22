@@ -1,35 +1,45 @@
 //! The box that opens from the menu bar: how things are, what is wrong if
 //! anything is, and a few rows as in a menu.
 
-use dardo_app::{Fix, Status, Talk, View, Wish};
+use dardo_app::{Fix, Status, View, Wish};
 use dardo_protocol::Mode;
 use dardo_stage::brand::NAME;
 
-use super::{VERSION, talk_keys};
+use super::how::how;
+use super::talk_keys;
+use super::version::in_short;
 use crate::own::{Own, Todo, Window};
-use crate::page::{Mark, Page, Row, Tone, bare, line, primary, sentence, switch};
+use crate::page::{Light, Mark, Page, Row, bare, line, primary, sentence, turns};
+
+/// What each of the two switches is for, by something to say. It is the same
+/// when they are on, and so one knows it before.
+const LIVE: &str = "Say “open Notes” at any time.\nNo key to hold.";
+const BACKGROUND: &str = "Say “play some jazz” and go on typing.\nIt leaves your mouse alone.";
 
 pub fn page(view: &View, own: &Own) -> Page {
-    let status = view.status();
-    let how = line(status.words()).marked(Mark::Dot(tone(status)));
-    let is_live = matches!(view.talk, Talk::LiveStarts | Talk::Live { .. });
-    let live = line("Live").with(switch(is_live, |on, own| own.wish(Wish::Live(on))));
+    let how = line(how(view)).marked(Mark::Dart(light(view.status())));
+    // A tap of these keys does the same as the switch.
+    let (keys, trouble) = match talk_keys(view, own) {
+        Ok(keys) => (keys.to_string(), vec![]),
+        Err(trouble) => (String::new(), trouble),
+    };
+    let live = turns("Live", view.settings.live, |on, own| own.wish(Wish::Live(on)));
+    let live = live.noted(keys).explained(LIVE);
     let is_behind = view.settings.mode == Mode::Background;
-    let background = line("Background").with(switch(is_behind, stay_behind));
-    let settings = line("Settings").noted(VERSION);
+    let background = turns("Background", is_behind, stay_behind).explained(BACKGROUND);
+    let settings = line("Settings").noted(in_short(view.update.as_ref()));
     let settings = settings.opens(|own| own.open(Window::Settings));
     let quit = line("Quit").opens(|own| own.todo.push(Todo::Quit));
-    let menu = [live.apart(), background, settings.apart(), quit];
-    let rows = [how].into_iter().chain(what_is_wrong(view, own)).chain(menu);
-    Page(rows.collect())
+    let menu = [live.apart(), background.close(), settings.apart(), quit.close()];
+    let above = [how].into_iter().chain(what_is_wrong(view)).chain(trouble);
+    Page(above.chain(menu).collect())
 }
 
-fn tone(status: Status) -> Tone {
+fn light(status: Status) -> Light {
     match status {
-        Status::Ready => Tone::Good,
-        Status::Listening | Status::Thinking | Status::Working => Tone::Busy,
-        Status::NeedsYou | Status::Asking => Tone::Waits,
-        Status::Starting | Status::Paused => Tone::Off,
+        Status::Listening | Status::Thinking | Status::Working => Light::Bright,
+        Status::NeedsYou | Status::Asking => Light::Waits,
+        Status::Ready | Status::Starting | Status::Paused => Light::Off,
     }
 }
 
@@ -41,40 +51,51 @@ fn stay_behind(on: bool, own: &mut Own) {
     });
 }
 
-/// In a sentence, and under it what puts it right.
-fn what_is_wrong(view: &View, own: &Own) -> Vec<Row> {
-    let mut rows = vec![];
+/// In a sentence, and under it what puts it right if they have to.
+fn what_is_wrong(view: &View) -> Vec<Row> {
     if let Some(problem) = &view.problem {
         let fix = match problem.fix {
             Fix::Allow(lack) => primary(format!("Allow {}", lack.name()), |own| own.open(Window::FirstSteps)),
             Fix::Models | Fix::Again => primary("Try again", |own| own.wish(Wish::Again)),
         };
-        rows.extend([sentence(&problem.notice.full), bare(fix)]);
+        vec![sentence(&problem.notice.full), bare(fix)]
     } else if view.asks {
         let read = primary("Read what is sent", |own| own.open(Window::FirstSteps));
-        rows.extend([sentence(format!("{NAME} sends nothing before you agree.")), bare(read)]);
+        vec![sentence(format!("{NAME} sends nothing before you agree.")), bare(read)]
+    } else {
+        let waits = view.live_waits.iter();
+        waits.map(|why| sentence(&why.full)).collect()
     }
-    rows.extend(talk_keys(view, own).err().into_iter().flatten());
-    rows
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
-    use dardo_app::{Notice, Problem, Settings, Shortcut};
+    use dardo_app::{Notice, Problem, Settings, Shortcut, Talk, Update};
     use dardo_data::Lack;
     use dardo_protocol::Label;
 
     use super::*;
+    use crate::pages::version::VERSION;
+    use crate::testing::samples::release;
 
+    /// Live hears them.
     fn ready() -> View {
-        doing(Label::Listening)
+        View {
+            doing: Some(Label::Listening),
+            talk: Talk::Live {
+                with: "Claude".into(),
+                fps: None,
+            },
+            ..View::default()
+        }
     }
 
     fn doing(label: Label) -> View {
         View {
             doing: Some(label),
+            talk: Talk::LiveStarts,
             ..View::default()
         }
     }
@@ -86,13 +107,23 @@ mod tests {
         }
     }
 
+    fn muted() -> View {
+        View {
+            talk: Talk::Off,
+            ..with(Settings {
+                live: false,
+                ..Settings::default()
+            })
+        }
+    }
+
     fn broken(fix: Fix) -> View {
         View {
             problem: Some(Problem {
                 notice: Notice::new("It does not work", "It does not work, and this is why."),
                 fix,
             }),
-            ..ready()
+            ..doing(Label::Listening)
         }
     }
 
@@ -102,33 +133,41 @@ mod tests {
 
     #[test]
     fn there_is_only_this() {
-        let words = ["Ready", "Live", "Background", "Settings", VERSION, "Quit"];
-        assert_eq!(shown(&ready()).words(), words);
-        assert_eq!(VERSION, env!("CARGO_PKG_VERSION"), "and nobody writes it by hand");
+        let words = |version| {
+            let switches = ["Live", "⌃Space", LIVE, "Background", BACKGROUND];
+            [&["Listening"][..], &switches, &["Settings", version, "Quit"]].concat()
+        };
+        assert_eq!(shown(&ready()).words(), words(VERSION));
+        let update = Some(Update::Coming(release()));
+        assert_eq!(shown(&View { update, ..ready() }).words(), words("Updating to 9.0.1"));
     }
 
     #[test]
     fn it_begins_with_how_things_are() {
-        for (view, tone, words) in [
-            (ready(), Tone::Good, "Ready"),
-            (doing(Label::Thinking), Tone::Busy, "Thinking"),
-            (doing(Label::Working), Tone::Busy, "Working"),
-            (doing(Label::Asking), Tone::Waits, "Waiting for you"),
-            (broken(Fix::Again), Tone::Waits, "Needs you"),
-            (doing(Label::Paused), Tone::Off, "Paused"),
-            (View::default(), Tone::Off, "Starting"),
+        for (view, light, words) in [
+            (ready(), Light::Bright, "Listening"),
+            (muted(), Light::Off, "Muted"),
+            (doing(Label::Thinking), Light::Bright, "Thinking"),
+            (doing(Label::Working), Light::Bright, "Working"),
+            (doing(Label::Asking), Light::Waits, "Waiting for you"),
+            (broken(Fix::Again), Light::Waits, "Needs you"),
+            (doing(Label::Listening), Light::Off, "Starting"),
+            (View::default(), Light::Off, "Starting"),
         ] {
             let first = &shown(&view).0[0];
-            assert_eq!((&*first.words, first.mark), (words, Some(Mark::Dot(tone))));
+            assert_eq!((&*first.words, first.mark), (words, Some(Mark::Dart(light))));
         }
     }
 
     #[test]
-    fn live_is_on_from_the_moment_they_turn_it_on() {
-        let live = |talk| shown(&View { talk, ..ready() }).is_on("Live");
-        let with = "Claude".into();
-        assert!(live(Talk::LiveStarts) && live(Talk::Live { with, fps: None }));
-        assert!(!live(Talk::Off) && !live(Talk::Held));
+    fn live_is_as_they_left_it_whatever_goes_on() {
+        assert!(shown(&ready()).is_on("Live") && !shown(&muted()).is_on("Live"));
+        let holds_the_keys = |view: View| View {
+            talk: Talk::Held,
+            ..view
+        };
+        assert!(shown(&holds_the_keys(ready())).is_on("Live"));
+        assert!(!shown(&holds_the_keys(muted())).is_on("Live"));
         let mut own = Own::default();
         shown(&ready()).turn("Live", true, &mut own);
         shown(&ready()).turn("Live", false, &mut own);
@@ -174,6 +213,26 @@ mod tests {
     }
 
     #[test]
+    fn it_says_why_live_does_not_go_on_yet_and_that_is_all() {
+        let waits = View {
+            live_waits: Some(Notice::new("Live waits", "The microphone is gone.")),
+            ..doing(Label::Listening)
+        };
+        assert_eq!(shown(&waits).words()[..2], ["Waiting", "The microphone is gone."]);
+        assert_eq!(
+            shown(&waits).0.len(),
+            shown(&ready()).0.len() + 1,
+            "it goes on by itself"
+        );
+        let problem = broken(Fix::Again).problem;
+        let words = shown(&View { problem, ..waits });
+        assert!(
+            !words.words().contains(&"The microphone is gone."),
+            "one thing at a time"
+        );
+    }
+
+    #[test]
     fn who_gets_what_is_there_to_read_before_anything_is_sent() {
         let mut own = Own::default();
         let asks = View { asks: true, ..ready() };
@@ -187,6 +246,7 @@ mod tests {
         own.keyboard.taken = vec![Shortcut::talk()];
         let page = page(&ready(), &own);
         assert!(page.words()[1].contains("⌃Space"), "{:?}", page.words());
+        assert!(!page.words().contains(&"⌃Space"), "they mute nothing");
         page.press("Change it", &mut own);
         assert!(matches!(own.todo[..], [Todo::Open(Window::Settings)]));
     }

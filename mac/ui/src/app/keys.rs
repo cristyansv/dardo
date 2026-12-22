@@ -10,6 +10,11 @@ use crate::host::Told;
 use crate::own::ESC;
 use crate::shortcuts::{self, Key};
 
+/// The places of the keys that move through a menu, as macOS numbers them.
+const RETURN: u16 = 36;
+const DOWN: u16 = 125;
+const UP: u16 = 126;
+
 impl App {
     /// Has the shortcuts that the settings say, and no others.
     pub(super) fn grab(&self) {
@@ -56,10 +61,15 @@ impl App {
             return true;
         }
         let menu_box = &self.windows.menu_box;
-        let closes = keys.code == ESC && menu_box.is_open();
-        if closes {
-            menu_box.close();
+        let is_alone = keys.modifiers.is_empty();
+        match keys.code {
+            _ if !menu_box.is_open() || !is_alone => return false,
+            ESC => menu_box.close(),
+            DOWN => menu_box.step(1),
+            UP => menu_box.step(-1),
+            RETURN => return menu_box.press(),
+            _ => return false,
         }
-        closes
+        true
     }
 }

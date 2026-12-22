@@ -80,6 +80,7 @@ pub struct FakeMac {
     pub allowed: RefCell<Vec<Permission>>,
     /// Whose settings were opened.
     pub opened: RefCell<Vec<Permission>>,
+    pub clicks: Cell<u32>,
     pub copied: RefCell<String>,
 }
 
@@ -125,6 +126,7 @@ impl FakeMac {
             access: RefCell::default(),
             allowed: RefCell::default(),
             opened: RefCell::default(),
+            clicks: Cell::default(),
             copied: RefCell::default(),
         }
     }
@@ -203,6 +205,10 @@ impl Mac for FakeMac {
 
     fn open_settings(&self, permission: Permission) {
         self.opened.borrow_mut().push(permission);
+    }
+
+    fn clicks(&self) -> u32 {
+        self.clicks.get()
     }
 
     fn copy(&self, text: &str) {

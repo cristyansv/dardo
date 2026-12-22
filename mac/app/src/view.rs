@@ -42,6 +42,9 @@ pub struct View {
     pub lacks: BTreeSet<Lack>,
     /// What they are asked for now, one after another, and how it can come.
     pub asked: Option<(Lack, Way)>,
+    /// It wants to show them its icon in the menu bar, and only the windows
+    /// know where that is: they answer with [`Wish::Icon`](crate::Wish::Icon).
+    pub seeks_icon: bool,
     /// Empty until somebody asked them what they need.
     pub providers: Vec<Provider>,
     /// One that works, for when the chosen one does not.
@@ -67,6 +70,7 @@ pub enum Status {
     /// See [`View::problem`] and [`View::asks`].
     NeedsYou,
     Starting,
+    /// Live is off: they hold the talk keys while they speak.
     Ready,
     Listening,
     Thinking,
@@ -74,21 +78,6 @@ pub enum Status {
     /// There is a question on the screen.
     Asking,
     Paused,
-}
-
-impl Status {
-    pub fn words(self) -> &'static str {
-        match self {
-            Status::NeedsYou => "Needs you",
-            Status::Starting => "Starting",
-            Status::Ready => "Ready",
-            Status::Listening => "Listening",
-            Status::Thinking => "Thinking",
-            Status::Working => "Working",
-            Status::Asking => "Waiting for you",
-            Status::Paused => "Paused",
-        }
-    }
 }
 
 impl View {

@@ -77,7 +77,10 @@ fn an_app_opens_by_its_name() {
                 "open \"notas\"",
                 &["Abre la app de notas.", "Abre la aplicación notas."],
             ),
-            ("open \"descargas\"", &["Abre la carpeta de descargas."]),
+            // An app may have the same name.
+            ("open \"carpeta de descargas\"", &["Abre la carpeta de descargas."]),
+            ("open \"carpeta Música\"", &["Abre la carpeta Música."]),
+            ("open \"Música\"", &["Abre Música.", "Abre la app de Música."]),
             (
                 "open \"Preview\"",
                 &["Open the Preview app.", "Abre la app de Preview."],

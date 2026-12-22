@@ -1,6 +1,7 @@
 //! The whole app, with a Mac, a brain and a user that the tests play.
 
 mod updating;
+mod welcome;
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
@@ -73,6 +74,7 @@ impl World {
             secrets: Arc::default(),
             updates: Rc::default(),
             settings: Settings {
+                welcomed: true,
                 model: Some(CLAUDE.into()),
                 speech: Some(EAR.into()),
                 agreed: Some(agreed.map(String::from).into()),
@@ -579,6 +581,38 @@ async fn an_app_that_runs_does_not_see_that_it_may_look_at_the_screen() {
     world.mac.desk.quit(SYSTEM_SETTINGS);
     sleep(Duration::from_secs(7)).await;
     assert_eq!(world.view().asked, now(Way::Restart));
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn at_the_switch_it_says_what_to_do_until_they_click_there() {
+    let world = macos_asks().await;
+    let click = || world.mac.clicks.set(world.mac.clicks.get() + 1);
+    let hint = async || {
+        sleep(Duration::from_millis(1100)).await;
+        world.scene().hint
+    };
+    let turn_on = Some("Turn on Dardo".to_owned());
+    world.mac.access.borrow_mut().remove(&Permission::Microphone);
+    assert_eq!(hint().await, None, "macOS asks for the next");
+    click();
+    open_the_settings_of_macos(&world);
+    assert_eq!(hint().await, turn_on, "its question led them there");
+    click();
+    assert_eq!(hint().await, None);
+
+    // It asks for the last one over its settings.
+    world.mac.access.borrow_mut().remove(&Permission::Accessibility);
+    assert_eq!([hint().await, hint().await], [None, turn_on.clone()]);
+    click();
+    assert_eq!(hint().await, turn_on);
+    world.mac.desk.quit(SYSTEM_SETTINGS);
+    assert_eq!(hint().await, None, "they are elsewhere");
+    sleep(Duration::from_secs(5)).await;
+    world.wish(Wish::OpenSystemSettings).await;
+    open_the_settings_of_macos(&world);
+    assert_eq!(hint().await, turn_on);
+    click();
+    assert_eq!(hint().await, None, "our button led them there");
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]

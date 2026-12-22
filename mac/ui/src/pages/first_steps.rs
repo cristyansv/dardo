@@ -6,7 +6,7 @@ use dardo_data::Lack;
 use dardo_stage::brand::NAME;
 
 use crate::own::Todo;
-use crate::page::{Control, Mark, Page, Row, Tone, bare, dart, line, primary, sentence, title};
+use crate::page::{Mark, Page, Row, bare, dart, line, primary, sentence, title};
 
 /// In the order macOS asks for it.
 const NEEDS: [(Lack, &str); 3] = [
@@ -22,12 +22,11 @@ pub fn is_needed(view: &View) -> bool {
 }
 
 pub fn page(view: &View) -> Page {
-    let head = [bare(dart()), title("Tell your Mac what to do")];
+    let head = [bare(dart()).loose(), title("Tell your Mac what to do")];
     let sharing = view.sharing.as_ref();
-    let sent = sharing.map(|sharing| sentence(sharing.sentence(&view.settings)));
+    let sent = sharing.map(|sharing| sentence(sharing.sentence(&view.settings)).loose().close());
     let needs = NEEDS.map(|(lack, what_for)| need(view, lack, what_for));
-    let rows = head.into_iter().chain(sent).chain(needs);
-    Page(rows.chain(way_on(view).map(bare)).collect())
+    Page(head.into_iter().chain(sent).chain(needs).chain(way_on(view)).collect())
 }
 
 fn need(view: &View, lack: Lack, what_for: &str) -> Row {
@@ -36,28 +35,30 @@ fn need(view: &View, lack: Lack, what_for: &str) -> Row {
         return row.marked(Mark::Done);
     }
     match view.asked.filter(|(asked, _)| *asked == lack) {
-        Some((_, Way::Asks)) => row.marked(Mark::Dot(Tone::Busy)),
+        Some((_, Way::Asks)) => row.marked(Mark::Runs),
         Some((_, Way::Settings | Way::Restart)) => row.marked(Mark::Failed),
         None => row,
     }
 }
 
-/// The one thing to do. `None`: they have macOS in front of them, or all of
-/// it is done.
-fn way_on(view: &View) -> Option<Control> {
-    match view.asked {
-        Some((_, Way::Asks)) => None,
-        Some((_, Way::Settings)) => Some(primary("Open System Settings", |own| {
+/// The one thing to do. `None`: all of it is done.
+fn way_on(view: &View) -> Option<Row> {
+    let row = match view.asked {
+        // They have macOS in front of them. The window stays as high as it is.
+        Some((_, Way::Asks)) => line(""),
+        Some((_, Way::Settings)) => bare(primary("Open System Settings", |own| {
             own.wish(Wish::OpenSystemSettings);
         })),
-        Some((_, Way::Restart)) => Some(primary(format!("Restart {NAME}"), |own| own.todo.push(Todo::Restart))),
-        None => is_needed(view).then(|| {
-            primary("Allow", |own| {
-                own.wish(Wish::Agree(true));
-                own.wish(Wish::Allow);
-            })
-        }),
-    }
+        Some((_, Way::Restart)) => bare(primary(format!("Restart {NAME}"), |own| {
+            own.todo.push(Todo::Restart);
+        })),
+        None if is_needed(view) => bare(primary("Allow", |own| {
+            own.wish(Wish::Agree(true));
+            own.wish(Wish::Allow);
+        })),
+        None => return None,
+    };
+    Some(row.loose())
 }
 
 #[cfg(test)]
@@ -108,7 +109,7 @@ mod tests {
     fn while_macos_asks_there_is_nothing_to_press_here() {
         let mut view = asked(Lack::Accessibility, Way::Asks);
         view.lacks.remove(&Lack::Microphone);
-        assert_eq!(marks(&view), [Some(Mark::Done), Some(Mark::Dot(Tone::Busy)), None]);
+        assert_eq!(marks(&view), [Some(Mark::Done), Some(Mark::Runs), None]);
         assert_eq!(controls(&view), 1);
     }
 

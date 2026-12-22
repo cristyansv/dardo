@@ -19,6 +19,7 @@ pub enum Kind {
         look: Look,
         press: Do<()>,
     },
+    /// Without words before it, it says its own name.
     Switch {
         is_on: bool,
         turn: Do<bool>,
@@ -27,7 +28,6 @@ pub enum Kind {
         text: String,
         /// There while it is empty.
         hint: String,
-        is_secret: bool,
         typed: Do<String>,
         /// Return.
         entered: Do<()>,
@@ -38,24 +38,21 @@ pub enum Kind {
         chosen: Option<usize>,
         choose: Do<usize>,
     },
-    /// How much of it is done, from 0 to 1.
-    Progress(f64),
-    /// A bar of parts, each with its share of the whole width.
-    Parts(Vec<(Paint, f64)>),
-    /// Small words in more than one colour.
-    Painted(Vec<(Paint, String)>),
-    /// The one picture there is.
+    /// How long something took, as shares of the longest: the agent itself,
+    /// and then the user it waited for.
+    Time([f64; 2]),
+    /// The dart where the user meets it.
     Dart,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Paint {
-    /// Time that went to one of `dardo_app::STAGES`, by its place.
-    Stage(usize),
-    /// Time that a question to the user waited.
-    Waited,
-    Ink,
-    Faint,
+pub enum Light {
+    Usual,
+    /// Something goes on.
+    Bright,
+    /// The user has to do something.
+    Waits,
+    Off,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,24 +109,9 @@ pub fn field(
     unnamed(Kind::Field {
         text: text.into(),
         hint: hint.into(),
-        is_secret: false,
         typed: Do::new(typed),
         entered: Do::new(move |(), own| entered(own)),
     })
-}
-
-/// Nobody can read what is in it.
-pub fn secret(
-    text: &str,
-    hint: impl Into<String>,
-    typed: impl Fn(String, &mut Own) + 'static,
-    entered: impl Fn(&mut Own) + 'static,
-) -> Control {
-    let mut field = field(text, hint, typed, entered);
-    if let Kind::Field { is_secret, .. } = &mut field.kind {
-        *is_secret = true;
-    }
-    field
 }
 
 /// One of many, in a menu.
@@ -150,16 +132,8 @@ pub fn choice<T: PartialEq + 'static>(
     })
 }
 
-pub fn progress(share: f64) -> Control {
-    unnamed(Kind::Progress(share))
-}
-
-pub fn parts(parts: Vec<(Paint, f64)>) -> Control {
-    unnamed(Kind::Parts(parts))
-}
-
-pub fn painted(words: Vec<(Paint, String)>) -> Control {
-    unnamed(Kind::Painted(words))
+pub fn time(shares: [f64; 2]) -> Control {
+    unnamed(Kind::Time(shares))
 }
 
 pub fn dart() -> Control {

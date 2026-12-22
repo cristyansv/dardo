@@ -30,6 +30,8 @@ pub struct Read {
     pub pill: String,
     /// All of it, also while its letters still come.
     pub bubble: Option<String>,
+    /// What the user can do next, also while something else is said.
+    pub hint: Option<String>,
     /// What the question is about.
     pub asks: Option<String>,
     /// What it does by itself after a while, and how to stop that.
@@ -53,6 +55,7 @@ impl Scene {
                 None => String::new(),
             },
             bubble: self.speech(now).map(|bubble| bubble.text.clone()),
+            hint: self.hint.as_ref().map(|hint| hint.text.clone()),
             asks: self.question.as_ref().map(|question| question.about.clone()),
             notice: (self.notice.as_ref()).map(|notice| (notice.about.clone(), notice.stops.clone())),
             left: self.wait().map(|wait| wait.left(now)),
