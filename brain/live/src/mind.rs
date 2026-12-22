@@ -142,13 +142,15 @@ impl Mind {
     /// Answer what the history has for the model, until there is nothing left
     /// to do. `look`: with the screen from the start.
     pub async fn answer(&mut self, look: bool, sure: &SetOnce<()>) -> Answer {
-        match self.steps(look, sure).await {
+        let answer = match self.steps(look, sure).await {
             Ok(answer) => answer,
             Err(problem) => {
                 sure.wait().await;
                 Answer::Failed(problem)
             }
-        }
+        };
+        self.asks = matches!(answer, Answer::Asked(_));
+        answer
     }
 
     async fn steps(&mut self, mut look: bool, sure: &SetOnce<()>) -> Result<Answer, ModelError> {
@@ -185,9 +187,8 @@ impl Mind {
                 }
                 reply.words.extend(reply.done.filter(|words| !words.is_empty()));
                 let words = reply.words.join("\n");
-                self.asks = words.contains('?');
                 self.show(&words).await;
-                return Ok(match self.asks {
+                return Ok(match asks(&words) {
                     true => Answer::Asked(words),
                     false => Answer::Given(words),
                 });
@@ -228,9 +229,11 @@ impl Mind {
         }
     }
 
-    /// Everything was stopped: how a job of the planner ends is no news.
-    pub fn let_go(&self) {
+    /// Everything was stopped: how a job of the planner ends is no news, and
+    /// no question waits for an answer.
+    pub fn let_go(&mut self) {
         self.tools.let_go();
+        self.asks = false;
     }
 
     /// The work was dropped where it was. `why`: for the model.
@@ -286,6 +289,12 @@ impl Reply {
         let went_well = |(_, outcome): &(String, Option<Outcome>)| outcome.as_ref().is_some_and(|it| it.went_well);
         self.commands.is_empty() || self.done.is_some() && self.commands.iter().all(went_well)
     }
+}
+
+/// The words end with a question. A "?" before that can be part of a link.
+fn asks(words: &str) -> bool {
+    let is_after_it = |c: char| !c.is_alphanumeric() && c != '?';
+    words.trim_end_matches(is_after_it).ends_with('?')
 }
 
 /// Read a reply to its end. Its commands go out as soon as each is written.
@@ -542,6 +551,20 @@ mod tests {
         let model = ScriptedModel::new([ModelError::other(format!("no\n  credit{}", ".".repeat(300)))]);
         let problem = answer(&world, &model, "hello", false).await.problem().unwrap();
         assert!(problem.starts_with("no credit..") && problem.len() == MAX_PROBLEM);
+    }
+
+    #[test]
+    fn a_question_ends_with_its_mark() {
+        for (words, is_one) in [
+            ("Which Marta?", true),
+            ("On it.\n¿Se lo mando a Marta (la de \"ventas\")?", true),
+            ("Shall I write \"Are you coming?\"", true),
+            ("It is at example.com/?q=flights", false),
+            ("How late? It is three.", false),
+            ("", false),
+        ] {
+            assert_eq!(asks(words), is_one, "{words}");
+        }
     }
 
     #[tokio::test(start_paused = true)]

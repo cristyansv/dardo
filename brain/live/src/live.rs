@@ -601,12 +601,23 @@ mod tests {
     async fn an_answer_to_its_question_comes_with_the_screen() {
         LocalSet::new()
             .run_until(async {
-                let said = ok(&["yesterday was fine", "the one from work", "fine"]);
-                let call = Call::start(said, ["Which Marta?", "DONE Sent.", "SILENT"]).await;
-                for sees in ["[No screenshot", "[A screenshot", "[No screenshot"] {
-                    call.say().await;
-                    let told = call.model.prompt(call.model.turns() - 1);
-                    assert!(told.contains(sees), "{told}");
+                let (no, yes) = ("[No screenshot", "[A screenshot");
+                for (then, stops, sees) in [
+                    ("DONE Sent.", false, [no, yes, no]),
+                    // It was for somebody else.
+                    ("SILENT", false, [no, yes, no]),
+                    ("SILENT", true, [no, no, no]),
+                ] {
+                    let said = ok(&["yesterday was fine", "the one from work", "fine"]);
+                    let call = Call::start(said, ["Which Marta?", then, "SILENT"]).await;
+                    for sees in sees {
+                        call.say().await;
+                        let told = call.model.prompt(call.model.turns() - 1);
+                        assert!(told.contains(sees), "{then} {stops}: {told}");
+                        if stops {
+                            call.live.stop();
+                        }
+                    }
                 }
             })
             .await;
