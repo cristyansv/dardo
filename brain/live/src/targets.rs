@@ -74,6 +74,9 @@ impl Targets {
         let (mut placed, mut rest) = (String::new(), 0);
         for target in targets_of(line) {
             let whole = target.get(0).expect("a match has its text");
+            if is_where_to_go(line, &target) {
+                continue;
+            }
             let (x, y) = self.place(&target, enough).await?;
             placed += &line[rest..whole.start()];
             placed += &format!("{x} {y}");
@@ -132,6 +135,14 @@ fn targets_of(line: &str) -> Vec<Captures<'_>> {
     parts.filter(|part| part[0].starts_with('@')).collect()
 }
 
+/// `scroll @"Installation"`: that may be far below what can be seen, and the app
+/// finds it there.
+fn is_where_to_go(line: &str, target: &Captures<'_>) -> bool {
+    let whole = target.get(0).expect("a match has its text");
+    let is_last = line[whole.end()..].trim().is_empty();
+    is_last && target.get(3).is_none() && verb_of(line).is_some_and(|verb| verb == "scroll")
+}
+
 /// The line names something by its words, which has to be looked for on the
 /// screen.
 pub fn has_to_look(line: &str) -> bool {
@@ -182,6 +193,8 @@ mod tests {
             ("drag @\"search field\" @\"Go\"", "drag 1036 568 1200 568"),
             ("- circle @t1 30", "- circle 1200 568 30"),
             ("press enter", "press enter"),
+            ("scroll @\"Usage\"", "scroll @\"Usage\""),
+            ("scroll @'Go' @'Usage'", "scroll 1200 568 @'Usage'"),
         ] {
             assert_eq!(targets.put_in(line).await.as_deref(), Ok(placed), "{line}");
         }
@@ -251,6 +264,7 @@ mod tests {
         for (line, has_to) in [
             ("click @\"Go\"", true),
             ("drag 1 2 @'Trash'", true),
+            ("scroll @\"Usage\"", true),
             ("click @t1", false),
             ("click 1 2", false),
             ("type 'ask @\"Go\"'", false),
@@ -270,7 +284,12 @@ mod tests {
         };
         assert_eq!(targets.put_in("click 1036 568").await, guess("click 1036 568"));
         targets.find("search field").await.unwrap();
-        for line in ["click 1036 568", "click 1052 552", "scroll 1036 568 down"] {
+        for line in [
+            "click 1036 568",
+            "click 1052 552",
+            "scroll 1036 568 down",
+            "scroll @\"Usage\"",
+        ] {
             assert_eq!(targets.put_in(line).await.as_deref(), Ok(line));
         }
         for line in [

@@ -5,13 +5,21 @@ use std::collections::VecDeque;
 use dardo_system::{Attribute, Facts, Handle, Point, Rect};
 
 const AREA: &str = "AXScrollArea";
-const PAGE: &str = "AXWebArea";
+pub const PAGE: &str = "AXWebArea";
 
-/// How far up from what is at a place something may scroll: pages are deep.
-const DEEP: usize = 64;
+/// How far up from an element to look: pages are deep.
+pub const DEEP: usize = 64;
 
 /// The most elements of a window to look at.
 const MOST: usize = 300;
+
+/// Chrome says of what is out of view only on which side it is: it lies at
+/// that edge, and is no higher than this.
+const A_PIXEL: f64 = 1.0;
+
+pub fn is_in_view(area: Rect) -> bool {
+    area.h > A_PIXEL
+}
 
 pub struct View {
     pub what: Handle,

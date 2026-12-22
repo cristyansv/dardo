@@ -14,7 +14,7 @@ use dardo_kernel::job::unless;
 use dardo_kernel::model::Space;
 use dardo_kernel::{Conversation, Decider, egress};
 use dardo_live::Ordered;
-use dardo_planner::{Briefing, Minds, Outcome, Planner, Runner, drawing_news};
+use dardo_planner::{Briefing, Minds, Outcome, Planner, Runner, drawing_news, untyped};
 use dardo_protocol::brain::DrawEvent;
 use dardo_protocol::{Label, Mode};
 use futures_util::FutureExt;
@@ -218,7 +218,7 @@ impl Planning {
             (_, Some(Cut::Late)) => self.report(task, &Outcome::OutOfTime, ""),
             (ended, None) => match instant.came(ended) {
                 Ordered::Done(line) => {
-                    place.board.note(task, &format!("instant: {line}"));
+                    place.board.note(task, &format!("instant: {}", untyped(&line)));
                     Ending::Done
                 }
                 Ordered::Failed(why) => self.gave_up(task, instant::CODE, why),

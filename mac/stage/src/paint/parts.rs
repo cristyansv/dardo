@@ -115,7 +115,7 @@ fn signed(canvas: Canvas, words: &Lines, icon: Option<&str>, colour: Option<Colo
     if let Some(picture) = picture {
         part.add(&picture);
     }
-    part.add(&words.paint(canvas, text));
+    part.add(&words.paint(canvas, words.size.at(text.x, text.y)));
     part
 }
 

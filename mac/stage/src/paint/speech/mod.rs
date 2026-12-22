@@ -21,15 +21,11 @@ use crate::colour::Colour;
 use crate::fitting::fitted;
 use crate::flow::{Flow, reached};
 use crate::geometry::Size;
-use crate::layout::LINE;
+use crate::layout::{LINE, SIDE, WIDEST};
 use crate::lettering::Letters;
 use crate::signs::signs;
 use crate::theme::{Glow, Look};
 
-/// No line is longer than that.
-const WIDEST: f64 = 400.0;
-/// Before a line and after it.
-const SIDE: f64 = 18.0;
 /// Of a long text only the last lines run by.
 const RUN: usize = 12;
 /// So wide, and so much higher than the capitals at each end.

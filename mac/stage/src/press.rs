@@ -41,7 +41,7 @@ impl Press {
         let counts = does == Touch::No || question.is_some_and(|question| !posting && question.takes_yes(now));
         counts.then(|| Press {
             does,
-            asked: question.map(|question| question.since),
+            asked: question.map(|question| question.wait.since),
         })
     }
 

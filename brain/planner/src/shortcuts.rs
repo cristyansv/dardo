@@ -12,14 +12,8 @@ use dardo_protocol::brain::Platform;
 
 /// Chords of the macOS login window, which acts on them even when they are
 /// posted to one app's process (control+cmd+q sent to a single pid locks the
-/// screen): lock, log out, force quit, sleep, restart, shut down.
-const MACOS_SESSION: &[&str] = &[
-    "control cmd q",
-    "cmd shift q",
-    "cmd option shift q",
-    "cmd option escape",
-    "cmd option shift escape",
-];
+/// screen), and whatever else is down: lock, log out, force quit.
+const MACOS_SESSION: &[&str] = &["control cmd q", "cmd shift q", "cmd option escape"];
 /// Spotlight, the app switcher, the Dock, VoiceOver, the keyboard focus keys.
 const MACOS_GLOBAL: &[&str] = &[
     "cmd space",
@@ -66,7 +60,7 @@ const LINUX_GLOBAL: &[&str] = &[
 /// or alt+tab on Windows.
 pub fn is_global(cmd: &Command, platform: Platform) -> bool {
     match platform {
-        Platform::Macos => presses(cmd, MACOS_GLOBAL) || presses(cmd, MACOS_SESSION),
+        Platform::Macos => presses(cmd, MACOS_GLOBAL) || ends_session(cmd),
         Platform::Windows => presses(cmd, WINDOWS_GLOBAL),
         Platform::Linux => presses(cmd, LINUX_GLOBAL),
     }
@@ -77,12 +71,25 @@ pub fn is_screenshot(cmd: &Command, platform: Platform) -> bool {
     platform == Platform::Macos && presses(cmd, MACOS_SCREENSHOT)
 }
 
+fn ends_session(cmd: &Command) -> bool {
+    let keys = pressed(cmd);
+    MACOS_SESSION
+        .iter()
+        .any(|chord| chord.split(' ').all(|key| keys.contains(key)))
+}
+
 fn presses(cmd: &Command, chords: &[&str]) -> bool {
-    let Verb::Press(keys) = &cmd.verb else { return false };
-    let keys: BTreeSet<&str> = keys.iter().map(|key| unside(key)).filter(|key| *key != "fn").collect();
+    let keys = pressed(cmd);
     chords
         .iter()
         .any(|chord| chord.split(' ').collect::<BTreeSet<_>>() == keys)
+}
+
+fn pressed(cmd: &Command) -> BTreeSet<&str> {
+    let Verb::Press(keys) = &cmd.verb else {
+        return BTreeSet::new();
+    };
+    keys.iter().map(|key| unside(key)).filter(|key| *key != "fn").collect()
 }
 
 #[cfg(test)]
@@ -97,6 +104,8 @@ mod tests {
             ("press rightcmd+tab", Platform::Macos, true),
             ("press control+cmd+q", Platform::Macos, true),
             ("press fn+cmd+space", Platform::Macos, true),
+            ("press control+cmd+q+a", Platform::Macos, true),
+            ("press cmd+shift+space", Platform::Macos, false),
             ("press cmd+l", Platform::Macos, false),
             ("press right", Platform::Macos, false),
             ("press win", Platform::Windows, true),

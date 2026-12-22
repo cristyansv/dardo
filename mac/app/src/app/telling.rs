@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use dardo_eyes::Hold;
 use dardo_hands::Takeover;
 use dardo_protocol::brain::{LiveTranscript, Speaker};
-use dardo_protocol::{ErrorEvent, NackScope, TaskUpdated};
+use dardo_protocol::{ErrorEvent, Label, NackScope, TaskUpdated};
 use dardo_stage::Touch;
 use futures_util::stream::once;
 
@@ -68,6 +68,9 @@ impl App {
                 Speaker::Agent => stage.say(&text, now()),
             },
             Told::Talks(activity) => {
+                if activity.who == Speaker::User {
+                    self.live.hears(activity.active);
+                }
                 if activity.interrupted == Some(true) {
                     self.ports.sound.hush();
                 }
@@ -84,6 +87,8 @@ impl App {
     fn takes_over(&mut self, takeover: Takeover) {
         match takeover {
             Takeover::Escape => {
+                // The first of two ends what goes on, before the second comes.
+                self.escaped = [self.escaped[1], self.is_at_work()];
                 self.ports.sound.hush();
                 self.show.clear();
             }
@@ -94,10 +99,22 @@ impl App {
                 }
             }
             Takeover::StopAll => {
+                let is_talked_to = self.live.is_talked_to();
+                // Also what the app knows nothing of.
                 self.stop();
-                self.mention(&Notice::line("Stopped"));
+                if self.escaped != [false; 2] {
+                    self.mention(&Notice::line("Stopped"));
+                } else if is_talked_to {
+                    self.go_live(false);
+                }
             }
         }
+    }
+
+    /// Something goes on that they may want to stop.
+    fn is_at_work(&self) -> bool {
+        let is_busy = matches!(self.view.doing, Some(Label::Thinking | Label::Working | Label::Asking));
+        is_busy || self.tasks.active().is_some()
     }
 
     /// What it changes on the screen has changed already.

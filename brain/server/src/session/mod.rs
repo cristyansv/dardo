@@ -36,7 +36,7 @@ use dardo_kernel::{Config, SessionClock};
 use dardo_planner::Ids;
 use dardo_protocol::brain::{ClientEvent, ClientState, Incoming, InputTextAppend, LiveStart, SessionCreate, TaskId};
 use dardo_protocol::media::{self, MediaKind};
-use dardo_protocol::{Mode, NackScope, Origin, SessionCreated, ev};
+use dardo_protocol::{Mode, Origin, SessionCreated, ev};
 use dardo_speech::{clean_transcript, early_enabled, is_stop};
 use futures_util::future::join3;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -76,8 +76,6 @@ pub enum Wish {
     /// What they said while they held the talk keys.
     Said(String),
     Stop,
-    /// Also Live.
-    StopAll,
     Rerun(TaskId),
     Close(TaskId, Ending),
     Insert(String),
@@ -201,14 +199,16 @@ impl Session {
             ClientEvent::InputAudioEnd(end) => self.talk.end(end.pointer),
             ClientEvent::SessionCreate(_) => return Err("this is a session already".into()),
             ClientEvent::InputTextAppend(text) => self.wish(Wish::Text(text)),
-            ClientEvent::InputNack(nack) if nack.scope == NackScope::Escape => self.wish(Wish::StopAll),
             ClientEvent::InputNack(_) => self.wish(Wish::Stop),
             ClientEvent::TaskActivate(task) => self.wish(Wish::Rerun(task.task_id)),
             ClientEvent::TaskDismiss(task) => self.wish(Wish::Close(task.task_id, Ending::Stopped)),
             ClientEvent::TaskFinish(task) => self.wish(Wish::Close(task.task_id, Ending::Done)),
             ClientEvent::AnswerInsert(answer) => self.wish(Wish::Insert(answer.text)),
             ClientEvent::LiveStart(live) => self.wish(Wish::StartLive(live)),
-            ClientEvent::LiveStop => self.wish(Wish::StopLive),
+            ClientEvent::LiveStop => {
+                self.talk.forget();
+                self.wish(Wish::StopLive);
+            }
         }
         Ok(())
     }
@@ -237,10 +237,6 @@ impl Session {
             Wish::Text(text) => return self.answer(text).await,
             Wish::Said(words) => return self.answer_speech(&words).await,
             Wish::Stop => self.stop().await,
-            Wish::StopAll => {
-                self.live.stop();
-                self.stop().await;
-            }
             Wish::Rerun(task) => {
                 let task = self.find(&task)?;
                 if self.place.floor.is_busy() {

@@ -152,10 +152,13 @@ impl LiveMode {
         }
     }
 
-    /// The user stopped everything. The conversation goes on after that.
+    /// The user stopped everything. The conversation goes on after that, with
+    /// nothing of what they said before.
     pub fn halt(&self) {
-        if let State::On { call, .. } = &*self.state.borrow() {
-            call.stop();
+        match &mut *self.state.borrow_mut() {
+            State::Off => {}
+            State::Starting { heard, .. } => heard.clear(),
+            State::On { call, .. } => call.stop(),
         }
     }
 
@@ -248,6 +251,18 @@ mod tests {
         sleep(Duration::from_millis(1)).await;
         let on = json!({"on": true, "provider": CLAUDE});
         assert_eq!(world.app.heard("live.state"), [on, json!({"on": false})]);
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_they_said_before_a_stop_is_for_nobody_though_it_only_starts() {
+        let (world, live) = world(json!({}), config());
+        world.services.call.starts_in.set(Duration::from_secs(1));
+        live.start(None, false);
+        live.hear(&sound(1));
+        live.halt();
+        live.hear(&sound(2));
+        sleep(Duration::from_secs(2)).await;
+        assert_eq!(*world.services.call.heard.borrow(), [2]);
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

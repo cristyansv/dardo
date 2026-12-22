@@ -137,9 +137,12 @@ pub struct Stage {
 }
 
 impl Stage {
-    /// The app has said this.
+    /// The app has said this, and knows which keys talk.
     pub fn new(view: View, mtm: MainThreadMarker) -> Stage {
-        Stage::on(Mac::default(), view, mtm)
+        let mut stage = Stage::on(Mac::default(), view, mtm);
+        let first = stage.wishes.try_recv();
+        assert!(matches!(first, Ok(Wish::TalkKeys(Ok(_)))));
+        stage
     }
 
     pub fn on(mac: Mac, view: View, mtm: MainThreadMarker) -> Stage {

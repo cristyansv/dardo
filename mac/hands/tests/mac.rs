@@ -30,7 +30,7 @@ mod hands {
     };
     use dardo_lines::Button;
     use dardo_protocol::Mode;
-    use dardo_system::{Desk, Handle, Mac, Point, Rect};
+    use dardo_system::{Desk, Handle, Mac, OwnWindows, Point, Rect};
     use objc2::MainThreadMarker;
     use objc2_core_foundation::CGPoint;
     use objc2_core_graphics::{CGEvent, CGEventTapLocation, CGEventType, CGMouseButton};
@@ -54,6 +54,7 @@ mod hands {
         let area = at_rest(&*desk, window.pid());
         let runner = Runner::new(
             desk.clone(),
+            OwnWindows::default(),
             Box::new(Quartz::new(desk.clone(), layout)),
             Box::new(MacWorkspace::new(desk.clone())),
         );
@@ -83,7 +84,6 @@ mod hands {
             let app = Target {
                 name: "the window of the test".into(),
                 shared: Some(self.desk.process(pid).expect("it runs")),
-                alone: true,
             };
             let scope = Scope {
                 mode: Mode::Background,

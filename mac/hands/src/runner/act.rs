@@ -3,9 +3,9 @@
 use std::time::Instant;
 
 use dardo_lines::Button;
-use dardo_lines::keys::{is_media, is_screenshot};
+use dardo_lines::keys::{is_media, is_modifier, is_screenshot};
 use dardo_protocol::Mode;
-use dardo_system::Handle;
+use dardo_system::{Facts, Handle, Process};
 
 use super::send::only_keys;
 use super::{Runner, no_app};
@@ -19,7 +19,11 @@ use crate::{aim, chords, find};
 /// the screen.
 fn is_for_the_mac(action: &Action) -> bool {
     match action {
-        Action::Press(keys) => keys.iter().any(|key| is_media(key)) || is_screenshot(keys),
+        Action::Press(keys) => {
+            let is_media =
+                keys.iter().any(|key| is_media(key)) && keys.iter().all(|key| is_media(key) || is_modifier(key));
+            is_media || is_screenshot(keys)
+        }
         Action::Hold(key) | Action::Release(key) => is_media(key),
         _ => false,
     }
@@ -37,12 +41,14 @@ impl Runner {
         if scope.mode == Mode::Background && !is_for_the_mac(action) {
             return self.act_behind(action, app, selection, ticket);
         }
-        let only = app.filter(|app| app.alone);
-        let there = only.and_then(|app| self.process_of(app)).map(|app| app.pid);
-        let measured = self.measured(action, there);
+        let there = app.and_then(|app| self.process_of(app)).map(|app| app.pid);
+        let measured = match scope.mode {
+            Mode::DryRun => None,
+            _ => self.measured(action, there, ticket)?,
+        };
         let events = self.plan(measured.as_ref().unwrap_or(action));
-        chords::check(&events, &self.held, only.is_some())?;
-        match only {
+        chords::check(&events, &self.held, app.is_some())?;
+        match app {
             _ if scope.mode == Mode::DryRun => self.send(&events, Route::all(To::Nowhere), None, ticket),
             None => self.send(&events, Route::all(To::System), None, ticket),
             Some(app) => {
@@ -62,18 +68,60 @@ impl Runner {
         selection: Option<Selection>,
         ticket: &Ticket,
     ) -> Result<Done, Refusal> {
+        // With one app only, the picture shows nothing else.
+        if app.is_none()
+            && let Some(answer) = self.answer_for(action)
+        {
+            return self.act_on(answer, action, ticket);
+        }
         let process = self.app_behind(app, action.place()).ok_or_else(no_app)?;
         self.app = Some(process);
+        if let Action::Type(text) = action {
+            return self.type_behind(text, process, selection, ticket);
+        }
         let root = self.desk.elements(process.pid);
         let at = Instant::now();
-        if let (Some(selection), Action::Type(text)) = (selection, action) {
-            let replaced = selection.replace(&root, None, text, ticket);
-            return replaced.map(|()| Done::since(at)).map_err(|refused| refused.since(at));
-        }
         if self.held.is_empty() && self.ask(&root, action, ticket)? {
             return Ok(Done::since(at));
         }
-        let measured = self.measured(action, Some(process.pid));
+        self.send_behind(action, process, ticket)
+    }
+
+    fn type_behind(
+        &mut self,
+        text: &str,
+        process: Process,
+        selection: Option<Selection>,
+        ticket: &Ticket,
+    ) -> Result<Done, Refusal> {
+        let root = self.desk.elements(process.pid);
+        let at = Instant::now();
+        if let Some(selection) = selection {
+            let replaced = selection.replace(&root, None, text, ticket);
+            return replaced.map(|()| Done::since(at)).map_err(|refused| refused.since(at));
+        }
+        // With a key held, it is no text for a field.
+        let field = self.held.is_empty().then(|| self.field_of(&root)).flatten();
+        let secret = self.is_secret(field.as_ref().map(|(_, facts)| facts), process);
+        let done = match field {
+            Some((field, facts)) if field::insert(&field, &facts, text, ticket) => Done::since(at),
+            _ => self.send_behind(&Action::Type(text.into()), process, ticket)?,
+        };
+        Ok(Done { secret, ..done })
+    }
+
+    /// Whether what is typed there may be a password.
+    pub(super) fn is_secret(&self, field: Option<&Facts>, app: Process) -> bool {
+        match field {
+            Some(facts) if facts.is_secret() => true,
+            Some(facts) if facts.takes_text() => false,
+            // Nobody knows, unless macOS does.
+            _ => !self.is_front(app),
+        }
+    }
+
+    fn send_behind(&mut self, action: &Action, process: Process, ticket: &Ticket) -> Result<Done, Refusal> {
+        let measured = self.measured(action, Some(process.pid), ticket)?;
         let events = self.plan(measured.as_ref().unwrap_or(action));
         chords::check(&events, &self.held, true)?;
         self.send(&events, Route::all(To::Process(process.pid)), None, ticket)
@@ -93,10 +141,6 @@ impl Runner {
                 Some(find::Target::Control(control)) => ticket.holds() && control.perform("AXPress"),
                 None => false,
             },
-            Action::Type(text) => {
-                let field = self.field_of(app);
-                field.is_some_and(|field| field::insert(&field, text, ticket))
-            }
             Action::Press(keys) if field::is_select_all(keys) => match field::open_field(app) {
                 Some(field) => {
                     self.selection = Some(Selection::all(field, ticket)?);
@@ -126,9 +170,10 @@ impl Runner {
     }
 
     /// The one with the caret, else the one that the last click was on.
-    fn field_of(&self, app: &Handle) -> Option<Handle> {
+    fn field_of(&self, app: &Handle) -> Option<(Handle, Facts)> {
         let fields = [app.focused(), self.field.clone()].into_iter().flatten();
-        let takes_text = |field: &Handle| field.facts().is_some_and(|facts| facts.takes_text());
-        fields.filter(|field| field.pid() == app.pid()).find(takes_text)
+        let its_own = fields.filter(|field| field.pid() == app.pid());
+        let mut known = its_own.filter_map(|field| field.facts().map(|facts| (field, facts)));
+        known.find(|(_, facts)| facts.takes_text())
     }
 }

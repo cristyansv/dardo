@@ -21,6 +21,7 @@ const ELEMENTS: &str = include_str!("prompts/elements.txt");
 const ELEMENTS_GUIDE: &str = include_str!("prompts/elements_guide.txt");
 const ELEMENTS_DRAW: &str = include_str!("prompts/elements_draw.txt");
 const OPEN_COMMAND: &str = include_str!("prompts/open_command.txt");
+const PARTS_COMMAND: &str = include_str!("prompts/parts_command.txt");
 const OPEN_MACOS: &str = include_str!("prompts/open_macos.txt");
 const SHORTCUTS_MACOS: &str = include_str!("prompts/shortcuts_macos.txt");
 const SHORTCUTS_WINDOWS: &str = include_str!("prompts/shortcuts_windows.txt");
@@ -76,8 +77,10 @@ fn act(settings: &Settings) -> String {
         .replace("{draw_in_app}", DRAW_IN_APP)
         .replace("{draw}", if settings.draw { DRAW } else { "" });
     match settings.platform {
-        // Only the Mac app opens apps by name.
-        Platform::Macos => out.replacen("wait MS ", &format!("{OPEN_COMMAND}wait MS "), 1),
+        // Only the Mac app opens apps by name, and finds the parts of a page.
+        Platform::Macos => out
+            .replacen("type \"text\" ", &format!("{PARTS_COMMAND}type \"text\" "), 1)
+            .replacen("wait MS ", &format!("{OPEN_COMMAND}wait MS "), 1),
         _ => out,
     }
 }
@@ -278,10 +281,10 @@ mod tests {
                     let lines = shown(&system(&settings, true));
                     let shows = |verb: &str| lines.iter().any(|line| line.starts_with(verb));
                     assert!(shows("inspect") && shows("click") != settings.guide(), "{lines:?}");
-                    assert_eq!(
-                        (shows("answer"), shows("open")),
-                        (draw, !settings.guide() && platform == Platform::Macos)
-                    );
+                    let is_mac = !settings.guide() && platform == Platform::Macos;
+                    assert_eq!((shows("answer"), shows("open")), (draw, is_mac));
+                    let names_parts = lines.iter().any(|line| line.ends_with("next section"));
+                    assert_eq!(names_parts, is_mac, "{lines:?}");
                     for line in lines {
                         let line = line_in(&line, &elements);
                         assert_eq!(by_mode(&line, &settings), None);

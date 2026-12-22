@@ -1,6 +1,6 @@
 //! A text of a few lines, one under the other.
 
-use dardo_system::Point;
+use dardo_system::Rect;
 use objc2::rc::Retained;
 use objc2_quartz_core::CALayer;
 
@@ -36,15 +36,15 @@ impl Lines {
         }
     }
 
-    /// `at`: its top left corner.
-    pub fn paint(&self, canvas: Canvas, at: Point) -> Retained<CALayer> {
+    /// `area`: the room for it, which can be wider than it is.
+    pub fn paint(&self, canvas: Canvas, area: Rect) -> Retained<CALayer> {
         let layer = canvas.group();
-        layer.setFrame(rect(self.size.at(at.x, at.y)));
+        layer.setFrame(rect(area));
         for (n, line) in self.lines.iter().enumerate() {
             let size = line.line(self.size.w);
             // What is read from the right begins there.
             let left = if line.typeset().is_from_right() {
-                self.size.w - size.w
+                area.w - size.w
             } else {
                 0.0
             };

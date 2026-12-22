@@ -72,9 +72,10 @@ impl Arbiter {
                 self.escaped = Some(at);
                 true
             }
-            // Keyboard remappers repeat the keys that are down when another
-            // app comes to the front: that is nobody's hand.
-            Touch::Modifiers(down) => std::mem::replace(&mut self.modifiers, down) != down,
+            // Only one that goes down. To let go ends what was before, such as
+            // talking, and keyboard remappers repeat the keys that are down
+            // when another app comes to the front.
+            Touch::Modifiers(down) => down & !std::mem::replace(&mut self.modifiers, down) != 0,
             Touch::Key | Touch::Mouse => true,
             Touch::Motion(to) => busy && self.is_deliberate(to, at, tolerance),
         };
@@ -133,10 +134,10 @@ mod tests {
     }
 
     #[test]
-    fn modifiers_count_when_they_change() {
+    fn modifiers_count_when_they_go_down() {
         let arbiter = &mut Arbiter::default();
         assert_eq!(busy(arbiter, Touch::Modifiers(0), 1.0), Verdict::Nothing);
-        for down in [SHIFT, SHIFT | CMD, SHIFT, 0] {
+        for down in [SHIFT, SHIFT | CMD] {
             assert_eq!(busy(arbiter, Touch::Modifiers(down), 2.0), Verdict::Interrupt);
             assert_eq!(
                 busy(arbiter, Touch::Modifiers(down), 3.0),
@@ -144,13 +145,27 @@ mod tests {
                 "told once more"
             );
         }
-        assert_eq!(idle(arbiter, Touch::Modifiers(CMD), 4.0), Verdict::Nothing);
+        for down in [SHIFT, 0] {
+            assert_eq!(busy(arbiter, Touch::Modifiers(down), 4.0), Verdict::Nothing, "let go");
+        }
+        assert_eq!(busy(arbiter, Touch::Modifiers(SHIFT), 5.0), Verdict::Interrupt, "again");
+        assert_eq!(idle(arbiter, Touch::Modifiers(CMD), 6.0), Verdict::Nothing);
         assert_eq!(
-            busy(arbiter, Touch::Modifiers(CMD), 5.0),
+            busy(arbiter, Touch::Modifiers(CMD), 7.0),
             Verdict::Nothing,
             "held since before"
         );
-        assert_eq!(busy(arbiter, Touch::Modifiers(0), 6.0), Verdict::Interrupt);
+    }
+
+    /// They talk with Control and Space held and let go of Space first. The
+    /// words are there at once, so the agent is at work when Control goes up.
+    #[test]
+    fn letting_go_of_the_keys_to_talk_is_no_takeover() {
+        const CONTROL: u64 = 0x4_0000;
+        let arbiter = &mut Arbiter::default();
+        assert_eq!(idle(arbiter, Touch::Modifiers(CONTROL), 1.0), Verdict::Nothing);
+        assert_eq!(idle(arbiter, Touch::Key, 1.1), Verdict::Nothing);
+        assert_eq!(busy(arbiter, Touch::Modifiers(0), 3.0), Verdict::Nothing);
     }
 
     /// So many moves in so many seconds, over so many points to the right.

@@ -169,7 +169,7 @@ mod tests {
     use dardo_lines::Button;
     use dardo_protocol::Mode;
     use dardo_system::testing::FakeDesk;
-    use dardo_system::{Point, Rect};
+    use dardo_system::{OwnWindows, Point, Rect};
 
     use super::*;
     use crate::order::Action;
@@ -187,6 +187,7 @@ mod tests {
         let make = move || {
             Runner::new(
                 Arc::new(FakeDesk::new()),
+                OwnWindows::default(),
                 Box::new(poster),
                 Box::new(FakeWorkspace::default()),
             )
@@ -243,6 +244,7 @@ mod tests {
         let make = move || {
             Runner::new(
                 Arc::new(desk),
+                OwnWindows::default(),
                 Box::new(FakePoster::default()),
                 Box::new(FakeWorkspace::default()),
             )

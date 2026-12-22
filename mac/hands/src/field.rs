@@ -5,7 +5,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
 use dardo_lines::keys::Key;
-use dardo_system::{Attribute, Handle};
+use dardo_system::{Attribute, Facts, Handle};
 
 use crate::brake::Ticket;
 use crate::order::Refusal;
@@ -16,12 +16,12 @@ const LOOKS: usize = 20;
 const LOOK: Duration = Duration::from_millis(10);
 
 /// Whether the text is in the field. When it is not, nothing of it is, and
-/// keys may try.
-pub fn insert(field: &Handle, text: &str, ticket: &Ticket) -> bool {
+/// keys may try. What is in a field for a password is not read.
+pub fn insert(field: &Handle, facts: &Facts, text: &str, ticket: &Ticket) -> bool {
     if text.is_empty() {
         return false;
     }
-    let is_secret = field.facts().is_none_or(|facts| facts.is_secret());
+    let is_secret = facts.is_secret();
     let read = |name| if is_secret { None } else { field.text(name) };
     let before = read("AXValue");
     let selected = read("AXSelectedText").unwrap_or_default();
@@ -151,8 +151,13 @@ mod tests {
         FakeElement::new("AXTextField").of(42).holding(value)
     }
 
+    fn typed_until(field: &Arc<FakeElement>, text: &str, ticket: &Ticket) -> bool {
+        let field: Handle = field.clone();
+        insert(&field, &field.facts().unwrap(), text, ticket)
+    }
+
     fn typed(field: &Arc<FakeElement>, text: &str) -> bool {
-        insert(&(field.clone() as Handle), text, &Brake::default().ticket())
+        typed_until(field, text, &Brake::default().ticket())
     }
 
     fn value(field: &Arc<FakeElement>) -> String {
@@ -217,7 +222,7 @@ mod tests {
                 brake.pull();
             }
         });
-        assert!(!insert(&(field.clone() as Handle), " and more", &ticket));
+        assert!(!typed_until(&field, " and more", &ticket));
         assert!(field.reads() < LOOKS);
         assert_eq!(value(&field), "mine");
     }

@@ -49,7 +49,7 @@ impl App {
         let hears = self.microphone.as_ref().filter(|microphone| microphone.is_open());
         match (hears, &self.live) {
             (Some(microphone), _) if !microphone.is_live() => Talk::Held,
-            (_, Live::On(with, fps)) => Talk::Live {
+            (_, Live::On { with, fps, .. }) => Talk::Live {
                 with: with.clone(),
                 fps: *fps,
             },
@@ -67,7 +67,7 @@ impl App {
         let check = AppCheck {
             app: self.ports.places.app.clone(),
             lacks: self.view.lacks.clone(),
-            shortcut_problem: self.talk_problem.clone(),
+            shortcut_problem: self.talk_keys.as_ref().err().cloned(),
             model: config.provider.clone(),
             missing_key: names.and_then(|names| names.first()).cloned(),
         };

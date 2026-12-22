@@ -12,6 +12,7 @@ mod main_thread;
 mod own;
 mod place;
 mod process;
+mod reopen;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod under;
@@ -25,3 +26,4 @@ pub use main_thread::spawn_on_main;
 pub use own::OwnWindows;
 pub use place::{Display, Mapping, Point, Rect};
 pub use process::Process;
+pub use reopen::Reopen;

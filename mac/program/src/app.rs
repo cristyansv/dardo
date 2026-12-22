@@ -39,7 +39,7 @@ fn start() -> io::Result<()> {
     crash::write_down(places.folder.join("crashes.log"));
     let own = OwnWindows::default();
     let (layout, _following) = Layout::follow(main);
-    let hands = mac::hands(layout)?;
+    let hands = mac::hands(layout, own.clone())?;
     let (stage, scene) = Stage::new(Choices::default(), Instant::now());
     let (touches, touched) = unbounded_channel();
     let (wishes, wished) = unbounded_channel();

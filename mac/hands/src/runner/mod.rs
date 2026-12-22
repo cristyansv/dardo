@@ -2,6 +2,7 @@
 //! cannot.
 
 mod act;
+mod answer;
 mod apps;
 mod element;
 mod menu;
@@ -15,7 +16,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use dardo_protocol::Mode;
-use dardo_system::{Desk, Handle, Process};
+use dardo_system::{Desk, Handle, OwnWindows, Process};
 
 use crate::brake::Ticket;
 use crate::field::Selection;
@@ -38,6 +39,7 @@ const LARGEST_PICTURE: usize = 12 * 1024 * 1024;
 
 pub struct Runner {
     desk: Arc<dyn Desk>,
+    own: OwnWindows,
     poster: Box<dyn Poster>,
     workspace: Box<dyn Workspace>,
     held: Held,
@@ -49,18 +51,22 @@ pub struct Runner {
     field: Option<Handle>,
     /// For the next line only.
     selection: Option<Selection>,
+    /// When a line last moved a page.
+    scrolled: Option<Instant>,
 }
 
 impl Runner {
-    pub fn new(desk: Arc<dyn Desk>, poster: Box<dyn Poster>, workspace: Box<dyn Workspace>) -> Runner {
+    pub fn new(desk: Arc<dyn Desk>, own: OwnWindows, poster: Box<dyn Poster>, workspace: Box<dyn Workspace>) -> Runner {
         Runner {
             desk,
+            own,
             poster,
             workspace,
             held: Held::default(),
             app: None,
             field: None,
             selection: None,
+            scrolled: None,
         }
     }
 
@@ -80,6 +86,9 @@ impl Runner {
         };
         if done.is_err() {
             self.let_go();
+        }
+        if done.is_ok() && matches!(order, Order::Act(Action::Scroll { .. })) {
+            self.scrolled = Some(Instant::now());
         }
         done.map(|done| match menu {
             Some(menu) if self.has_closed(&menu, ticket) => Done {

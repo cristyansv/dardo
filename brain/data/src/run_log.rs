@@ -1,5 +1,5 @@
 //! What the tasks of a session did, one JSON line per note. It never leaves
-//! this computer, and what was typed is in it.
+//! this computer, and what was typed is not in it.
 
 use std::cell::RefCell;
 use std::fs::File;
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use dardo_kernel::SessionClock;
 use dardo_kernel::private::{self, reason};
-use dardo_planner::Journal;
+use dardo_planner::{Journal, untyped};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -47,11 +47,25 @@ impl Journal for RunLog {
         let mut log = self.file.borrow_mut();
         let Some(file) = &mut *log else { return };
         let t = (self.clock.now() * 10_000.0).round() / 10_000.0;
+        let details = without_typed(details);
         if let Err(e) = write(file, &Line { t, what, details }) {
             complain(&self.path, &e);
             // A line after half a line could not be read.
             *log = None;
         }
+    }
+}
+
+/// In every text, however deep it is.
+fn without_typed(details: Value) -> Value {
+    match details {
+        Value::String(text) => untyped(&text).into(),
+        Value::Array(each) => each.into_iter().map(without_typed).collect(),
+        Value::Object(fields) => fields
+            .into_iter()
+            .map(|(name, value)| (name, without_typed(value)))
+            .collect(),
+        other => other,
     }
 }
 
@@ -98,6 +112,16 @@ mod tests {
         let lines = "{\"t\":0.0,\"type\":\"turn\",\"news\":[\"é\\n\"],\"turn\":1}\n\
                      {\"t\":1.2346,\"type\":\"run_done\",\"status\":\"done\"}\n";
         assert_eq!(fs::read_to_string(runs.join("s_1a.jsonl")).unwrap(), lines);
+    }
+
+    #[test]
+    fn what_was_typed_is_not_in_it() {
+        let (_home, runs) = runs();
+        let log = RunLog::start(&runs, "s_1");
+        log.note("reply", json!({"text": "type #3 \"hunter2\"\npress return"}));
+        log.note("turn", json!({"news": ["type \"hunter2\" failed: interrupted"]}));
+        let kept = fs::read_to_string(runs.join("s_1.jsonl")).unwrap();
+        assert!(!kept.contains("hunter2") && kept.contains("press return"), "{kept}");
     }
 
     #[cfg(unix)]

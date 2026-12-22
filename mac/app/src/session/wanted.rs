@@ -105,7 +105,7 @@ fn copied(line: &WireCommand) -> Vec<u8> {
 mod tests {
     use dardo_eyes::{Row, Shot, Table};
     use dardo_kernel::SessionClock;
-    use dardo_lines::Deed;
+    use dardo_lines::{Deed, Reach};
     use dardo_protocol::brain::AxElement;
     use dardo_protocol::{ElementRef, WireImage};
     use dardo_system::testing::FakeElement;
@@ -230,6 +230,29 @@ mod tests {
             }
         ));
         assert!(why(&line("click 900 20")).starts_with("bad_command: "), "outside of it");
+    }
+
+    #[test]
+    fn a_scroll_goes_where_its_words_say() {
+        for (words, reach) in [
+            (Some("next section"), Some(Reach::NextSection)),
+            (Some("\"Usage\""), Some(Reach::Words("Usage".into()))),
+            (None, None),
+        ] {
+            let line = WireCommand {
+                reach: words.map(String::from),
+                ..line("scroll 10 20 0 120")
+            };
+            let What::Do {
+                order: Order::Act(action),
+                ..
+            } = what(&line)
+            else {
+                panic!("an order")
+            };
+            let (at, by) = (Point::new(21.0, 41.0), (0.0, 240.0));
+            assert_eq!(action, Action::Scroll { at, by, reach });
+        }
     }
 
     #[test]
