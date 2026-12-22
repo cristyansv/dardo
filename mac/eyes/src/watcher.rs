@@ -306,6 +306,9 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
         let Some(jpeg) = jpeg else {
             return Ok(true);
         };
+        if changed.is_some() {
+            self.pace.changes(at);
+        }
         // The app can have ended meanwhile.
         self.aim.app_runs()?;
         self.audience.tell(Seen::Shot(Shot {
