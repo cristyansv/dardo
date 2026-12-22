@@ -31,7 +31,7 @@ use std::rc::Rc;
 
 use freefall_gate::{is_no, is_yes};
 use freefall_kernel::connection::Message;
-use freefall_kernel::egress::voice_stays_local;
+use freefall_kernel::egress::hears_here;
 use freefall_kernel::{Config, SessionClock};
 use freefall_planner::Ids;
 use freefall_protocol::brain::{ClientEvent, ClientState, Incoming, InputTextAppend, LiveStart, SessionCreate, TaskId};
@@ -102,7 +102,7 @@ impl Session {
             provider: Some(config.provider.clone()),
             decider: Some(config.decider.clone()),
             stt: Some(config.stt.clone()),
-            voice_local: Some(voice_stays_local(&config)),
+            voice_local: Some(hears_here(&config)),
         };
         wire.tell(ev::SESSION_CREATED, &created);
         wire.tell_label();

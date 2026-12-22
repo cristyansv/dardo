@@ -44,10 +44,6 @@ pub trait Brains {
     /// Its models get ready at once.
     fn start(&self, config: Rc<Config>) -> Result<Rc<dyn Brain>, String>;
 
-    /// `vendor:model`: the best one that works here, for whoever has not
-    /// chosen any.
-    fn first_model(&self, config: Rc<Config>) -> LocalBoxFuture<'static, String>;
-
     /// Everybody whose models can be used, and what each needs to work now.
     fn providers(&self, config: Rc<Config>) -> LocalBoxFuture<'static, Vec<Provider>>;
 

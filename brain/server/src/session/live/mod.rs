@@ -57,7 +57,8 @@ impl LiveMode {
         let config = &self.place.config;
         // The app cannot offer the user's own Claude Code, so whoever wants it
         // says so in the settings, and that counts.
-        let picked = picked.filter(|_| !egress::gets_words(&config.live_provider));
+        let wants_claude = config.named.contains("live_provider") && egress::gets_words(&config.live_provider);
+        let picked = picked.filter(|_| !wants_claude);
         let allowed = self.check(picked.as_deref());
         let spec = picked.unwrap_or_else(|| config.live_provider.clone());
         if let Err(why) = allowed {
@@ -87,6 +88,9 @@ impl LiveMode {
     fn check(&self, picked: Option<&str>) -> Result<(), String> {
         let config = &self.place.config;
         let spec = picked.unwrap_or(&config.live_provider);
+        if egress::is_off(spec) {
+            return Err("no model runs Live: set live_provider in ~/.config/freefall/config.toml".into());
+        }
         // The app of this program knows what the user picked. Any other one
         // gets what the settings allow.
         if !self.place.terms.ours {
@@ -214,10 +218,12 @@ mod tests {
 
     const CLAUDE: &str = "claude-code:opus";
 
+    /// The user chose both.
     fn config() -> Config {
         Config {
             live_provider: CLAUDE.into(),
             stt: "parakeet:v3".into(),
+            named: ["live_provider", "stt"].map(String::from).into(),
             risk_threshold: 1.1,
             ..Config::default()
         }
@@ -353,9 +359,17 @@ mod tests {
     async fn the_voice_goes_where_the_user_wants() {
         let gemini = "gemini-live:gemini-live-1";
         let services = |stt: &str| Config {
+            live_provider: gemini.into(),
             stt: stt.into(),
-            ..Config::default()
+            ..config()
         };
+        let mut hears_here_by_default = services("parakeet:v3");
+        hears_here_by_default.named.remove("stt");
+        let nobody = Config {
+            live_provider: "off".into(),
+            ..config()
+        };
+        let off = "no model runs Live: set live_provider in ~/.config/freefall/config.toml";
         let on_this_mac = "parakeet:v3 is in use on this Mac: Live mode would stream your voice to its model";
         let whisper = "Voice stays on this Mac is on: Live mode would stream your voice to its model";
         for (config, picked, error) in [
@@ -364,7 +378,9 @@ mod tests {
             (services("parakeet:v3"), None, on_this_mac),
             (services("whisper-local"), Some("openai-realtime:x"), whisper),
             (services("parakeet:v3"), Some(CLAUDE), ""),
+            (hears_here_by_default, None, ""),
             (config(), Some(gemini), ""),
+            (nobody, None, off),
         ] {
             let (world, live) = world(json!({}), config);
             live.start(picked.map(Into::into), false);
@@ -394,10 +410,24 @@ mod tests {
         assert_eq!(states[1]["on"], true);
     }
 
+    /// Their screen goes to nobody but the one they asked for.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn who_picks_another_model_does_not_get_the_usual_one() {
+        let (world, live) = world(json!({}), Config::default());
+        let picked = "openai-realtime:x";
+        live.start(Some(picked.into()), false);
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(world.app.heard("live.state")[0]["provider"], picked);
+    }
+
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn no_other_model_sees_the_screen_with_claude_code() {
         let grounder = Config::default().grounder;
-        for (config, asks) in [(config(), false), (Config::default(), true)] {
+        let gemini = Config {
+            live_provider: "gemini-live:gemini-live-1".into(),
+            ..Config::default()
+        };
+        for (config, asks) in [(config(), false), (gemini, true)] {
             let (world, live) = world(json!({}), config);
             desk(&world, &live).await;
             assert_eq!(world.services.asked.borrow().contains(&grounder), asks);

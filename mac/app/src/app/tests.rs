@@ -1001,15 +1001,14 @@ async fn they_can_talk_again_before_it_has_heard_the_last_of_it() {
 #[tokio::test(flavor = "local")]
 async fn they_can_talk_as_soon_as_it_has_started() {
     let mut world = World::new();
-    world.settings.model = None;
+    world.settings.model = Some(GEMINI.into());
+    world.secrets.set("GEMINI_API_KEY", "k").unwrap();
+    let secrets = world.secrets.clone();
+    let question = secrets.ask();
     world.start();
-    settle().await;
     world.wish(Wish::Talk(true)).await;
     assert_eq!((&*world.scene().pill, world.sound.is_open()), ("Still starting", false));
-    world.brains.finds(CLAUDE);
-    world
-        .wish(Wish::Change(Box::new(|settings| settings.model = Some(CLAUDE.into()))))
-        .await;
+    drop(question);
     world.until(|view| view.talk == Talk::Held).await;
     assert!(world.sound.is_open());
 }
@@ -1312,6 +1311,23 @@ async fn live_waits_for_the_speech_model() {
     // The next brain finds it.
     world.after_sessions(1).await;
     assert_eq!((world.view().live_waits, world.sound.is_open()), (None, true));
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn nobody_hears_them_when_no_model_runs_live() {
+    let mut world = World::live();
+    world.settings.model = None;
+    world.set("provider = 'ollama:qwen3-vl:4b'");
+    world.start();
+    sleep(Duration::from_secs(60)).await;
+    let view = world.view();
+    assert_eq!(
+        (view.problem, view.live_waits.unwrap().short),
+        (None, "No model runs Live".into())
+    );
+    assert!(world.sound.opened.borrow().is_empty());
+    world.wish(Wish::Talk(true)).await;
+    assert_eq!(world.view().talk, Talk::Held, "the keys work all the same");
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
