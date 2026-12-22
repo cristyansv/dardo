@@ -1,4 +1,4 @@
-//! The colours of what Freefall shows.
+//! The colours of what Freefall shows over the screen.
 
 use crate::brand::{self, Pair};
 use crate::colour::Colour;
@@ -12,6 +12,8 @@ pub(crate) struct Look {
     pub is_strong: bool,
     /// Reduce Motion.
     pub is_still: bool,
+    /// Reduce Transparency.
+    pub is_opaque: bool,
 }
 
 /// A light around something, or a shadow under it.
@@ -27,8 +29,8 @@ pub(crate) const BLACK: Colour = Colour::hex(0x000000);
 pub(crate) const WHITE: Colour = Colour::hex(0xFFFFFF);
 /// Under what lies on the screen: a wide one, and one that shows its edge.
 pub(crate) const SHADOWS: [Glow; 2] = [
-    Glow::new(BLACK.faded(0.16), 9.0, 6.0),
-    Glow::new(BLACK.faded(0.10), 1.0, 1.0),
+    Glow::new(BLACK.faded(0.22), 16.0, 10.0),
+    Glow::new(BLACK.faded(0.14), 2.0, 1.0),
 ];
 
 impl Glow {
@@ -42,84 +44,153 @@ impl Look {
         Colour::hex(if self.is_dark { dark } else { light })
     }
 
-    pub fn orange(self) -> Colour {
-        self.pick(brand::ORANGE)
-    }
-
-    pub fn sky(self) -> Colour {
-        self.pick(brand::SKY)
+    pub fn accent(self) -> Colour {
+        self.pick(brand::ACCENT)
     }
 
     pub fn amber(self) -> Colour {
         self.pick(brand::AMBER)
     }
 
-    pub fn red(self) -> Colour {
-        self.pick([0xE3365A, 0xFF5577])
-    }
-
-    pub fn green(self) -> Colour {
-        self.pick(brand::GREEN)
-    }
-
     /// Of words.
     pub fn ink(self) -> Colour {
-        self.pick([0x15171C, 0xF3F4F7])
+        self.pick(brand::INK)
     }
 
     pub fn pale_ink(self) -> Colour {
-        self.pick([0x5A606C, 0xA4A9B5])
+        self.pick(brand::PALE_INK)
     }
 
-    /// What words are on.
+    /// What words are on where nothing blurs the screen behind them.
     pub fn surface(self) -> Colour {
-        self.pick([0xFFFFFF, 0x1D1F26])
+        self.pick(brand::SURFACE)
+    }
+
+    /// Whether the screen shows through what words are on.
+    pub fn is_glass(self) -> bool {
+        !self.is_opaque && !self.is_strong
+    }
+
+    /// Over the blurred screen: enough of it that words can be read over
+    /// anything.
+    pub fn glass(self) -> Colour {
+        match self {
+            look if !look.is_glass() => look.surface(),
+            Look { is_dark: true, .. } => self.surface().faded(0.74),
+            _ => self.surface().faded(0.70),
+        }
+    }
+
+    /// The light on the edge of glass, from its top to its bottom.
+    pub fn rim(self) -> [Colour; 3] {
+        match self.is_dark {
+            true => [0.36, 0.08, 0.18],
+            false => [0.95, 0.35, 0.70],
+        }
+        .map(|share| WHITE.faded(share))
+    }
+
+    /// Around that, against what is as light or as dark.
+    pub fn edge(self) -> (Colour, f64) {
+        match self {
+            Look { is_strong: true, .. } => (self.ink().faded(0.60), 1.0),
+            Look { is_dark: true, .. } => (BLACK.faded(0.45), 0.5),
+            _ => (BLACK.faded(0.14), 0.5),
+        }
     }
 
     /// What code is on.
     pub fn sunken(self) -> Colour {
-        self.pick([0xF2F3F5, 0x15171C])
-    }
-
-    /// Around a surface, and how wide.
-    pub fn edge(self) -> (Colour, f64) {
-        match self {
-            Look { is_strong: true, .. } => (self.ink().faded(0.35), 1.0),
-            Look { is_dark: true, .. } => (WHITE.faded(0.09), 0.5),
-            _ => (self.ink().faded(0.10), 0.5),
-        }
+        self.ink().faded(0.06)
     }
 
     /// From one part of a surface to the next.
     pub fn divider(self) -> Colour {
-        self.pick([0x15171C, 0xFFFFFF]).faded(0.16)
+        self.ink().faded(0.14)
     }
 
-    /// The companion's, from its tip to its far side.
-    pub fn body(self, mood: Mood) -> [Colour; 3] {
+    /// Under words that are still new, from the oldest letter to the newest.
+    pub fn fresh(self) -> [Colour; 4] {
+        match self.is_dark {
+            true => [0xC9BCFF, 0xA9A4FF, 0x86C5FF, 0xC8F6FF],
+            false => [0x8A5CFF, 0x6A5BFF, 0x2F6BFF, 0x0096D6],
+        }
+        .map(Colour::hex)
+    }
+
+    /// The dart's, from its tip to its tail.
+    pub fn light(self, mood: Mood) -> [Colour; 5] {
         match mood {
-            Mood::Asking | Mood::Paused => [self.amber().faded(0.85), self.amber(), self.pick([0xD48A00, 0xE8A010])],
-            Mood::Error => [self.red().faded(0.85), self.red(), self.red()],
-            _ => brand::DROP.map(|pair| self.pick(pair)),
+            Mood::Asking => [0xFFF8E8, 0xFFDC93, 0xFFB648, 0xFF8A55, 0xF0689E],
+            Mood::Error => [0xFFF0F3, 0xFFA3B7, 0xFF5C7E, 0xE8386A, 0xB92B78],
+            Mood::Paused => [0xF4F6FA, 0xCBD2DE, 0x9CA6B8, 0x7E889C, 0x6C7489],
+            _ => brand::LIGHT,
+        }
+        .map(Colour::hex)
+    }
+
+    /// Around the dart: near it, and farther out.
+    pub fn halo(self, mood: Mood) -> [Colour; 2] {
+        let [_, near, middle, far, end] = self.light(mood);
+        match mood {
+            Mood::Paused => [near.faded(0.0), near.faded(0.0)],
+            Mood::Idle => [middle.faded(0.30), far.faded(0.22)],
+            Mood::Asking | Mood::Error => [middle.faded(0.60), end.faded(0.40)],
+            _ => [near.faded(0.60), far.faded(0.45)],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::colour::contrast;
+
+    /// What one sees of something that shines through.
+    fn over(this: Colour, ground: Colour) -> Colour {
+        let part = |top: f64, under: f64| top * this.a + under * (1.0 - this.a);
+        Colour {
+            r: part(this.r, ground.r),
+            g: part(this.g, ground.g),
+            b: part(this.b, ground.b),
+            a: 1.0,
         }
     }
 
-    pub fn glow(self, mood: Mood) -> Glow {
-        match mood {
-            Mood::Asking | Mood::Paused => Glow::new(self.amber().faded(0.45), 7.0, 4.0),
-            Mood::Error => Glow::new(self.red().faded(0.40), 6.0, 4.0),
-            Mood::Working => Glow::new(self.orange().faded(0.55), 10.0, 6.0),
-            _ => Glow::new(self.orange().faded(0.40), 6.0, 4.0),
+    #[test]
+    fn words_can_be_read_whatever_is_behind_the_glass() {
+        for is_dark in [false, true] {
+            let look = Look {
+                is_dark,
+                ..Look::default()
+            };
+            for ground in [BLACK, WHITE] {
+                let glass = over(look.glass(), ground);
+                let words = contrast(look.ink(), glass);
+                assert!(words >= 7.0, "{is_dark} over {ground:?}: {words}");
+            }
+            for fresh in look.fresh() {
+                let fresh = contrast(fresh, look.surface());
+                assert!(fresh >= 3.0, "{is_dark}: {fresh}");
+            }
         }
     }
 
-    /// Before the word that says the mood.
-    pub fn dot(self, mood: Mood) -> Colour {
-        match mood {
-            Mood::Asking | Mood::Paused => self.amber(),
-            Mood::Error => self.red(),
-            Mood::Done => self.green(),
-            _ => self.orange(),
+    #[test]
+    fn who_wants_no_glass_gets_none() {
+        let plain = Look::default();
+        assert!(plain.glass().a < 1.0);
+        for look in [
+            Look {
+                is_opaque: true,
+                ..plain
+            },
+            Look {
+                is_strong: true,
+                ..plain
+            },
+        ] {
+            assert_eq!((look.is_glass(), look.glass()), (false, look.surface()));
         }
     }
 }

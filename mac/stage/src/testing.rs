@@ -10,12 +10,18 @@ use objc2::rc::Retained;
 use objc2_quartz_core::CALayer;
 
 use crate::board::Mark;
+use crate::colour::{self, Colour};
 use crate::motion::Motion;
 use crate::overlay::Card;
 use crate::paint::{Canvas, Companion, Drawings, Rings, at_once, picture, rect};
 use crate::scene::{Says, Scene};
 use crate::shape::Shape;
 use crate::theme::Look;
+
+/// How well two colours can be told apart, from 1 to 21, as WCAG counts it.
+pub fn contrast(this: u32, that: u32) -> f64 {
+    colour::contrast(Colour::hex(this), Colour::hex(that))
+}
 
 /// What somebody who looks at the screen can tell, for tests.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -71,6 +77,7 @@ impl Shot {
                 is_dark: self.is_dark,
                 is_strong: self.is_strong,
                 is_still: false,
+                is_opaque: false,
             },
             scale: 2.0,
             still_at: Some(Duration::from_millis(400)),

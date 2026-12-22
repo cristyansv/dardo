@@ -70,7 +70,7 @@ fn on(scene: &Scene, display: Display, now: Instant) -> impl Iterator<Item = &Ri
 }
 
 fn draw(canvas: Canvas, ring: &Ring) -> Retained<CAShapeLayer> {
-    let orange = canvas.look.orange();
+    let orange = canvas.look.accent();
     let layer = if ring.is_round {
         canvas.stroke(Outline::new().oval(ring.area).path(), orange, 3.0)
     } else {

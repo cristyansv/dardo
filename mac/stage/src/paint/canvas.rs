@@ -10,8 +10,8 @@ use objc2_core_foundation::{CFRetained, CGPoint, CGSize};
 use objc2_core_graphics::{CGColor, CGPath};
 use objc2_foundation::{NSArray, NSString};
 use objc2_quartz_core::{
-    CAGradientLayer, CALayer, CAShapeLayer, CATextLayer, CATransaction, kCALineCapRound, kCALineJoinRound,
-    kCATruncationEnd,
+    CAGradientLayer, CALayer, CAShapeLayer, CATextLayer, CATransaction, kCAGradientLayerRadial, kCALineCapRound,
+    kCALineJoinRound, kCATruncationEnd,
 };
 
 use super::outline::Outline;
@@ -80,6 +80,14 @@ impl Canvas {
         layer
     }
 
+    /// From the middle of a square to its sides.
+    pub fn radial(self, area: Rect, colours: &[Colour]) -> Retained<CAGradientLayer> {
+        let layer = self.gradient(area, colours, (0.5, 0.5), (1.0, 1.0));
+        // SAFETY: a constant of Core Animation.
+        layer.setType(unsafe { kCAGradientLayerRadial });
+        layer
+    }
+
     /// On one line. What does not fit there ends in dots.
     pub fn line(self, words: &Words, area: Rect) -> Retained<CATextLayer> {
         let layer = self.words(words, area);
@@ -140,6 +148,12 @@ impl Canvas {
         layer.addSublayer(&self.stroke(outline.path(), ink, width));
         layer
     }
+}
+
+/// Only what is inside of that shape is seen of it.
+pub(crate) fn cut(layer: &CALayer, shape: &CALayer) {
+    // SAFETY: the shape is made for this layer and belongs to no other.
+    unsafe { layer.setMask(Some(shape)) };
 }
 
 pub(crate) fn colour(colour: Colour) -> CFRetained<CGColor> {

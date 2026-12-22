@@ -39,7 +39,7 @@ pub(crate) struct Card {
 impl Card {
     /// `tell` hears what the user does with it.
     pub fn new(main: MainThreadMarker, canvas: Canvas, number: u64, answer: &Drawing, tell: Rc<dyn Fn(Touch)>) -> Card {
-        let accent = answer.colour.unwrap_or(canvas.look.orange());
+        let accent = answer.colour.unwrap_or(canvas.look.accent());
         let text = text_view(main, canvas, &answer.words, accent);
         let longest = HIGHEST - HEADER;
         let height = text.frame().size.height;

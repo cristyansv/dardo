@@ -1,7 +1,7 @@
 //! The one renderer: a page with AppKit's own controls.
 
 mod control;
-mod drop;
+mod dart;
 mod hold;
 mod list;
 mod look;
@@ -19,7 +19,7 @@ use objc2_app_kit::{NSLayoutAttribute, NSScrollView, NSStackView, NSUserInterfac
 use objc2_foundation::NSEdgeInsets;
 
 use crate::page::{Gap, Page, Row};
-pub use drop::icon;
+pub use dart::icon;
 pub use list::List;
 use row::RowView;
 pub use target::{Act, Target};

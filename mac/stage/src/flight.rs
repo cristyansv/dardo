@@ -13,8 +13,9 @@ use crate::life::share;
 /// Which way the tip points at rest: up and left.
 const REST: f64 = 135.0;
 const MOST_TILT: f64 = 40.0;
-const DOTS: u32 = 12;
-const DOT_EVERY: Duration = Duration::from_millis(22);
+/// How long the light behind it stays, and at how many places it is looked at.
+const LINGERS: Duration = Duration::from_millis(84);
+const PLACES: u32 = 14;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Flight {
@@ -33,22 +34,14 @@ pub(crate) struct Pose {
     pub scale: f64,
 }
 
-/// Of the trail behind it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Dot {
-    pub at: Point,
-    pub size: f64,
-    pub opacity: f64,
-}
-
 /// Where the companion rests: under the pointer, to the right.
 pub(crate) fn beside(pointer: Point) -> Point {
     pointer.moved(24.0, 20.0)
 }
 
-/// How long a flight so far takes.
+/// How long a flight so far takes: nobody waits for it.
 pub(crate) fn lasts(far: f64, speed: Speed) -> Duration {
-    Duration::from_secs_f64((far / 900.0).clamp(0.55, 1.2) / speed.factor())
+    Duration::from_secs_f64((0.16 + far / 7000.0).min(0.34) / speed.factor())
 }
 
 impl Flight {
@@ -66,12 +59,18 @@ impl Flight {
         self.since + self.lasts
     }
 
+    /// When the light behind it has caught up.
+    pub fn rests(&self) -> Instant {
+        let lingers = if self.lasts.is_zero() { Duration::ZERO } else { LINGERS };
+        self.lands() + lingers
+    }
+
     pub fn pose(&self, now: Instant) -> Pose {
         if now >= self.lands() {
             return Pose::still(self.to);
         }
         let share = share(self.since, self.lasts, now);
-        let eased = ease_in_out(share);
+        let eased = ease_out(share);
         let ahead = (self.from.toward(self.bend, eased), self.bend.toward(self.to, eased));
         let heading = (ahead.1.y - ahead.0.y).atan2(ahead.1.x - ahead.0.x).to_degrees();
         // The shorter way around, from -180 to 180.
@@ -84,21 +83,16 @@ impl Flight {
         }
     }
 
-    /// The newest first. None once it has landed.
-    pub fn trail(&self, now: Instant) -> Vec<Dot> {
-        if now >= self.lands() {
+    /// Where it was, the newest place first. When it has landed, that catches up.
+    pub fn trail(&self, now: Instant) -> Vec<Point> {
+        if now >= self.rests() {
             return Vec::new();
         }
-        let dot = |n: u32| {
-            let then = now.checked_sub(DOT_EVERY * (n + 1)).filter(|then| *then > self.since)?;
-            let age = f64::from(n) / f64::from(DOTS - 1);
-            Some(Dot {
-                at: self.pose(then).tip,
-                size: 7.0 - 6.0 * age,
-                opacity: 0.45 * (1.0 - age),
-            })
-        };
-        (0..DOTS).map_while(dot).collect()
+        let then = |n: u32| now.checked_sub(LINGERS * n / (PLACES - 1));
+        (0..PLACES)
+            .map_while(|n| then(n).filter(|then| *then >= self.since))
+            .map(|then| self.pose(then).tip)
+            .collect()
     }
 }
 
@@ -112,13 +106,9 @@ impl Pose {
     }
 }
 
-/// Slowly away, slowly in.
-fn ease_in_out(share: f64) -> f64 {
-    if share < 0.5 {
-        4.0 * share.powi(3)
-    } else {
-        1.0 - (2.0 - 2.0 * share).powi(3) / 2.0
-    }
+/// Away at once, softly in.
+fn ease_out(share: f64) -> f64 {
+    1.0 - (1.0 - share).powi(3)
 }
 
 #[cfg(test)]
@@ -142,8 +132,13 @@ mod tests {
                     scale: 1.0
                 }
             );
+            let soon = flight.pose(start + lasts / 4);
+            assert!(
+                from.distance(soon.tip) > 0.5 * from.distance(to),
+                "it is off at once: {soon:?}"
+            );
             let middle = flight.pose(start + lasts / 2);
-            assert!((middle.tip.y - 445.0).abs() < 1e-3, "over, never under: {middle:?}");
+            assert!(middle.tip.y < 480.0, "over, never under: {middle:?}");
             assert!((middle.scale - 1.12).abs() < 1e-3 && middle.tilt.abs() <= MOST_TILT);
             for now in [flight.lands(), flight.lands() + lasts] {
                 assert_eq!(
@@ -172,30 +167,36 @@ mod tests {
     }
 
     #[test]
-    fn a_trail_fades_behind_it() {
+    fn it_leaves_light_behind_that_catches_up() {
         let start = Instant::now();
-        let second = Duration::from_secs(1);
-        let flight = Flight::new(LEFT, RIGHT, start, second);
-        assert!(flight.trail(start).is_empty());
+        let lasts = Duration::from_millis(300);
+        let flight = Flight::new(LEFT, RIGHT, start, lasts);
+        assert_eq!(flight.trail(start), [LEFT], "none before the start");
+        let trail = flight.trail(start + lasts / 2);
         assert_eq!(
-            flight.trail(start + Duration::from_millis(50)).len(),
-            2,
-            "none before the start"
+            (trail.len(), trail[0]),
+            (PLACES as usize, flight.pose(start + lasts / 2).tip)
         );
-        let trail = flight.trail(start + second / 2);
-        assert_eq!(trail.len(), DOTS as usize);
-        assert!(trail.is_sorted_by(|a, b| a.at.x > b.at.x && a.size > b.size && a.opacity > b.opacity));
-        assert_eq!((trail[0].size, trail[0].opacity), (7.0, 0.45));
-        assert!(flight.trail(start + second).is_empty(), "none once it is there");
+        assert!(trail.is_sorted_by(|newer, older| newer.x > older.x));
+        let long = |ms: u64| {
+            let trail = flight.trail(flight.lands() + Duration::from_millis(ms));
+            trail.first().map_or(0.0, |tip| tip.distance(trail[trail.len() - 1]))
+        };
+        assert!(long(0) > long(40) && long(40) > long(80) && long(80) > 0.0);
+        assert_eq!((long(84), flight.rests()), (0.0, flight.lands() + LINGERS));
     }
 
     #[test]
-    fn a_far_one_takes_longer_and_never_too_long() {
+    fn without_motion_nothing_is_left_behind() {
+        let start = Instant::now();
+        let flight = Flight::new(LEFT, RIGHT, start, Duration::ZERO);
+        assert_eq!((flight.rests(), flight.trail(start)), (start, vec![]));
+    }
+
+    #[test]
+    fn a_far_one_takes_longer_and_never_long() {
         let ms = |far, speed| lasts(far, speed).as_millis();
-        assert_eq!(
-            [10.0, 900.0, 5000.0].map(|far| ms(far, Speed::Normal)),
-            [550, 1000, 1200]
-        );
-        assert!(ms(900.0, Speed::Fast) < 1000 && ms(900.0, Speed::Slow) > 1000);
+        assert_eq!([7.0, 700.0, 5000.0].map(|far| ms(far, Speed::Normal)), [161, 260, 340]);
+        assert!(ms(700.0, Speed::Fast) < 260 && ms(700.0, Speed::Slow) > 260);
     }
 }

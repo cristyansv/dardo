@@ -6,7 +6,7 @@ use freefall_kernel::split_spec;
 
 use super::{capital, how_to_talk, permissions, providers, sight, speech, step};
 use crate::own::{Own, Todo};
-use crate::page::{Mark, Page, Paint, Row, bare, button, drop, label, line, painted, primary, sentence, title};
+use crate::page::{Mark, Page, Paint, Row, bare, button, dart, label, line, painted, primary, sentence, title};
 
 /// Only shown, and nothing is done.
 const TRY: &str = "Find the most obvious button on screen and say what it does. Dry run: do not change anything.";
@@ -59,7 +59,7 @@ pub fn page(view: &View, own: &Own) -> Page {
         Step::Voice => ("How it hears you", speech::rows(view, own)),
         Step::Try => ("Try it", try_it(view, own)),
     };
-    Page([bare(drop()), title(question)].into_iter().chain(rows).collect())
+    Page([bare(dart()), title(question)].into_iter().chain(rows).collect())
 }
 
 fn agents(view: &View, own: &Own) -> Vec<Row> {

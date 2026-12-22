@@ -63,7 +63,7 @@ pub enum Kind {
     /// A long text to read, to scroll and to select from.
     Reading(String),
     /// The one picture there is.
-    Drop,
+    Dart,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -231,8 +231,8 @@ pub fn reading(text: impl Into<String>) -> Control {
     unnamed(Kind::Reading(text.into()))
 }
 
-pub fn drop() -> Control {
-    unnamed(Kind::Drop)
+pub fn dart() -> Control {
+    unnamed(Kind::Dart)
 }
 
 fn unnamed(kind: Kind) -> Control {

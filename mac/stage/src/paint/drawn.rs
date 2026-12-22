@@ -69,7 +69,7 @@ impl Drawn {
             words: None,
             body: None,
         };
-        let colour = drawing.colour.unwrap_or(canvas.look.orange());
+        let colour = drawing.colour.unwrap_or(canvas.look.accent());
         let icon = drawing.icon.as_deref();
         match &drawing.shape {
             Shape::Text(_) => drawn.say(text(canvas, &drawing.words, colour), drawing, display),

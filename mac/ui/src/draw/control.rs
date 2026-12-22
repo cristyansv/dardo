@@ -138,7 +138,7 @@ fn set(view: &NSView, control: &Control) {
                 reading.show(text);
             }
         }
-        Kind::Drop => {}
+        Kind::Dart => {}
     }
 }
 
@@ -175,7 +175,7 @@ fn as_made<T: DowncastTarget>(view: &NSView) -> &T {
 pub fn stretches(control: &Control) -> bool {
     matches!(
         control.kind,
-        Kind::Choice { is_open: true, .. } | Kind::Field { .. } | Kind::Painted(_) | Kind::Reading(_) | Kind::Drop
+        Kind::Choice { is_open: true, .. } | Kind::Field { .. } | Kind::Painted(_) | Kind::Reading(_) | Kind::Dart
     )
 }
 

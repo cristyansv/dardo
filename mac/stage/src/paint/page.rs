@@ -128,7 +128,7 @@ mod tests {
 
     fn read(text: &str) -> String {
         let look = Look::default();
-        page(text, look, look.orange()).string().to_string()
+        page(text, look, look.accent()).string().to_string()
     }
 
     #[test]

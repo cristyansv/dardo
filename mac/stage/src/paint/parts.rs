@@ -176,6 +176,7 @@ mod tests {
             is_dark: false,
             is_strong: false,
             is_still: false,
+            is_opaque: false,
         },
         scale: 2.0,
         still_at: None,
@@ -183,7 +184,7 @@ mod tests {
 
     #[test]
     fn all_that_is_written_carries_the_mark() {
-        let orange = CANVAS.look.orange();
+        let orange = CANVAS.look.accent();
         let words = Words::new("Save", Style::Label, orange).size(280.0);
         assert_eq!(tag(CANVAS, "Save", None, orange).size.w, words.w + 38.0);
         assert_eq!(tag(CANVAS, "Save", Some("star.fill"), orange).size.w, words.w + 56.0);
@@ -199,7 +200,7 @@ mod tests {
 
     #[test]
     fn a_long_label_goes_on_below() {
-        let orange = CANVAS.look.orange();
+        let orange = CANVAS.look.accent();
         let long = "Press this one first, and then the one beside it, until the list is empty";
         let (short, long) = (
             tag(CANVAS, "Save", None, orange).size,

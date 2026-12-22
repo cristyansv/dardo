@@ -10,7 +10,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::ns_string;
 
-use super::drop;
+use super::dart;
 use super::hold::HoldButton;
 use super::look;
 use super::parts::Parts;
@@ -19,6 +19,7 @@ use super::target::Target;
 use crate::page::{Kind, Look, Style};
 
 const SYMBOL: f64 = 24.0;
+const DART: f64 = 48.0;
 /// Of a slider, and of what shows progress.
 const BAR: f64 = 150.0;
 const PARTS: f64 = 180.0;
@@ -90,8 +91,8 @@ pub fn make(kind: &Kind, room: Option<f64>, target: &Target, mtm: MainThreadMark
             words.into_super().into_super()
         }
         Kind::Reading(_) => Reading::new(room.unwrap_or(FIELD), mtm).into_super().into_super(),
-        Kind::Drop => {
-            let picture = NSImageView::imageViewWithImage(&drop::picture(), mtm);
+        Kind::Dart => {
+            let picture = NSImageView::imageViewWithImage(&dart::picture(DART), mtm);
             picture.setImageAlignment(NSImageAlignment::AlignLeft);
             picture.setAccessibilityElement(false);
             picture.into_super().into_super()

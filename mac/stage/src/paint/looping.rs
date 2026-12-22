@@ -13,16 +13,15 @@ use objc2_quartz_core::{
 
 use super::canvas::Canvas;
 
-/// Slow movements need no more frames than that.
+/// These movements are soft and need no more frames than that.
 const FRAMES: CAFrameRateRange = CAFrameRateRange {
-    minimum: 15.0,
-    maximum: 30.0,
-    preferred: 30.0,
+    minimum: 30.0,
+    maximum: 60.0,
+    preferred: 60.0,
 };
 
-/// How long the light takes over the companion, and over its word, while it
-/// thinks.
-pub(crate) const SWEEP: Duration = Duration::from_millis(1100);
+/// How long the light takes to run through the companion while it is busy.
+pub(crate) const RUNS: Duration = Duration::from_millis(900);
 
 /// One number of a layer goes from one value to another, again and again.
 #[derive(Debug, Clone, Copy, PartialEq)]

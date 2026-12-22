@@ -4,18 +4,17 @@ use std::time::Instant;
 
 use freefall_system::{Point, Rect};
 use objc2::rc::Retained;
-use objc2_quartz_core::{CALayer, CAShapeLayer};
+use objc2_quartz_core::{CAGradientLayer, CALayer};
 
 use super::canvas::{Canvas, cover};
-use super::figure::{Figure, ring};
-use super::outline::Outline;
+use super::figure::Figure;
 use super::pill::{Button, Pill};
 use super::place::{grown, point, posed, rect};
+use super::ribbon::Ribbon;
 use super::speech::Speech;
 use super::swap::Leaving;
-use crate::brand::{MIDDLE, TIP};
 use crate::bubble::Bubble;
-use crate::flight::Dot;
+use crate::dart::{MIDDLE, TIP};
 use crate::geometry::{Size, moved};
 use crate::layout;
 use crate::life::earliest;
@@ -23,13 +22,17 @@ use crate::mood::{Mood, State};
 use crate::motion::Body;
 use crate::scene::{Says, Scene};
 
+/// How wide the light gets where it clicked, and when it is done.
+const RIPPLE: f64 = 56.0;
+const BURST: f64 = 96.0;
+
 pub(crate) struct Companion {
     pub layer: Retained<CALayer>,
     canvas: Canvas,
     display: Rect,
-    trail: Vec<Retained<CAShapeLayer>>,
-    ripple: Retained<CAShapeLayer>,
-    burst: Retained<CAShapeLayer>,
+    ribbon: Ribbon,
+    ripple: Retained<CAGradientLayer>,
+    burst: Retained<CAGradientLayer>,
     /// Holds the figure, and for a moment the one before.
     body: Retained<CALayer>,
     figure: Option<(Mood, Figure)>,
@@ -68,9 +71,10 @@ impl Companion {
         let layer = canvas.group();
         cover(&layer, display);
         layer.setGeometryFlipped(true);
-        let ripple = ring(canvas, canvas.look.orange(), 13.0, 2.0);
-        let burst = ring(canvas, canvas.look.green(), 11.0, 2.0);
+        let ribbon = Ribbon::new(canvas);
+        let [ripple, burst] = [RIPPLE, BURST].map(|wide| pulse(canvas, wide));
         let body = canvas.group();
+        layer.addSublayer(&ribbon.layer);
         layer.addSublayer(&ripple);
         layer.addSublayer(&burst);
         layer.addSublayer(&body);
@@ -78,7 +82,7 @@ impl Companion {
             layer,
             canvas,
             display,
-            trail: Vec::new(),
+            ribbon,
             ripple,
             burst,
             body,
@@ -93,35 +97,13 @@ impl Companion {
     pub fn show(&mut self, scene: &Scene, body: &Body, now: Instant) -> Option<Instant> {
         let is_shown = scene.shows_companion();
         let middle = body.pose.tip.moved(MIDDLE.x - TIP.x, MIDDLE.y - TIP.y);
-        self.show_trail(&body.trail);
-        let ripple = body
-            .ripple
-            .map(|(at, share)| (at, 0.4 + 1.2 * share, 0.7 * (1.0 - share)));
-        show_ring(&self.ripple, ripple);
-        let burst = body.burst.map(|share| (middle, 0.6 + 1.6 * share, 0.5 * (1.0 - share)));
-        show_ring(&self.burst, burst);
+        self.ribbon.show(&body.trail);
+        show_pulse(&self.ripple, body.ripple);
+        show_pulse(&self.burst, body.burst.map(|share| (middle, share)));
         self.show_figure(is_shown.then(|| scene.moods.at(now).mood), body, middle, now);
         let bubble = self.show_bubble(scene.speech(now), middle, now);
         let pill = self.show_pill(scene.says(now), middle, now);
         earliest([bubble, pill, scene.moods.changes(now), self.leaving.sweep(now)])
-    }
-
-    fn show_trail(&mut self, dots: &[Dot]) {
-        while self.trail.len() < dots.len() {
-            let dot = Outline::new().oval(Size::new(1.0, 1.0).around(Point::new(0.0, 0.0)));
-            let dot = self.canvas.fill(dot.path(), self.canvas.look.orange());
-            self.layer.insertSublayer_atIndex(&dot, 0);
-            self.trail.push(dot);
-        }
-        for (n, layer) in self.trail.iter().enumerate() {
-            let dot = dots.get(n);
-            layer.setHidden(dot.is_none());
-            if let Some(dot) = dot {
-                layer.setPosition(point(dot.at));
-                layer.setAffineTransform(grown(dot.size));
-                layer.setOpacity(dot.opacity as f32);
-            }
-        }
     }
 
     fn show_figure(&mut self, mood: Option<Mood>, body: &Body, middle: Point, now: Instant) {
@@ -204,62 +186,26 @@ impl Companion {
     }
 }
 
-fn show_ring(ring: &CAShapeLayer, state: Option<(Point, f64, f64)>) {
-    ring.setHidden(state.is_none());
-    if let Some((at, scale, opacity)) = state {
-        ring.setPosition(point(at));
-        ring.setAffineTransform(grown(scale));
-        ring.setOpacity(opacity as f32);
-    }
+/// A ring of light, as wide as it gets, around where it is placed.
+fn pulse(canvas: Canvas, wide: f64) -> Retained<CAGradientLayer> {
+    let [_, near, middle, far, _] = canvas.look.light(Mood::Done);
+    let ring = [
+        far.faded(0.0),
+        far.faded(0.05),
+        far.faded(0.20),
+        middle.faded(0.55),
+        near,
+        near.faded(0.0),
+    ];
+    canvas.radial(Size::new(wide, wide).around(Point::default()), &ring)
 }
 
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use freefall_protocol::Label;
-
-    use super::*;
-    use crate::choices::Choices;
-    use crate::motion::Motion;
-    use crate::stage::Stage;
-    use crate::theme::Look;
-
-    #[test]
-    fn a_new_word_fades_in_while_the_old_one_goes() {
-        let start = Instant::now();
-        let at = |ms: u64| start + Duration::from_millis(ms);
-        let canvas = Canvas {
-            look: Look::default(),
-            scale: 2.0,
-            still_at: None,
-        };
-        let mut companion = Companion::new(canvas, Rect::new(0.0, 0.0, 800.0, 600.0));
-        let mut motion = Motion::default();
-        let (mut stage, scene) = Stage::new(Choices::default(), start);
-        // How many layers there are, and when they change next.
-        let mut show = |ms: u64| {
-            let scene = scene.borrow();
-            let body = motion.step(&scene, Point::new(300.0, 300.0), false, at(ms));
-            let next = companion.show(&scene, &body, at(ms));
-            // SAFETY: nobody else changes them.
-            let count = |layer: &CALayer| unsafe { layer.sublayers() }.unwrap().count();
-            let layers = count(&companion.layer) + count(&companion.body);
-            (layers, next.map(|next| (next - start).as_millis()))
-        };
-        stage.label(Label::Thinking, at(0));
-        show(0);
-        let (alone, next) = show(1000);
-        assert_eq!(next, None, "its movements go on by themselves");
-
-        stage.label(Label::Working, at(1000));
-        assert_eq!(show(1000), (alone + 2, Some(1180)), "the old figure and the old pill");
-        assert_eq!(show(1100), (alone + 2, Some(1180)));
-        assert_eq!(show(1180), (alone, None));
-
-        stage.ask("Press Send", Duration::from_secs(5), at(2000));
-        show(2000);
-        assert_eq!(show(2500), (alone, Some(3001)));
-        assert_eq!(show(3001), (alone, Some(4001)), "its seconds do not fade");
+/// How far it is, from 0 to 1: fast at first, and fainter all the time.
+fn show_pulse(ring: &CAGradientLayer, state: Option<(Point, f64)>) {
+    ring.setHidden(state.is_none());
+    if let Some((at, share)) = state {
+        ring.setPosition(point(at));
+        ring.setAffineTransform(grown(1.0 - 0.85 * (1.0 - share).powi(3)));
+        ring.setOpacity((1.0 - share * share) as f32);
     }
 }

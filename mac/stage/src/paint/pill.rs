@@ -9,7 +9,7 @@ use objc2_foundation::{NSNumber, ns_string};
 use objc2_quartz_core::{CABasicAnimation, CALayer, CAMediaTiming};
 
 use super::canvas::Canvas;
-use super::looping::{Loop, SWEEP};
+use super::looping::{Loop, RUNS};
 use super::outline::Outline;
 use super::place::rect;
 use super::words::{Style, Words};
@@ -51,7 +51,7 @@ impl Pill {
         row.skip(4.0);
 
         let layer = on_a_capsule(canvas, row.size());
-        let dot = canvas.fill(Outline::new().oval(dot).path(), look.dot(state.mood));
+        let dot = canvas.fill(Outline::new().oval(dot).path(), look.light(state.mood)[2]);
         if state.mood == Mood::Listening {
             Loop::returning("opacity", 1.0, 0.1, Duration::from_millis(600)).run(&dot, canvas);
         }
@@ -76,7 +76,7 @@ impl Pill {
         let look = canvas.look;
         let label = |text: &str, ink| Words::new(text, Style::Label, ink);
         let words = label(&question.about, look.ink());
-        let (no, yes) = (label("Cancel", look.ink()), label("Now", look.orange()));
+        let (no, yes) = (label("Cancel", look.ink()), label("Now", look.accent()));
         let button = |words: &Words| Size::new(words.line(LONGEST).w + 18.0, 22.0);
         let mut row = Row::new(6.0, 34.0);
         let ring = row.put(Size::new(22.0, 22.0));
@@ -145,7 +145,7 @@ fn countdown(canvas: Canvas, layer: &CALayer, question: &Question, area: Rect, n
 
 /// It passes over the word while the agent thinks.
 fn light(canvas: Canvas, words: &str, area: Rect) -> Retained<CALayer> {
-    let bright = canvas.line(&Words::new(words, Style::Label, canvas.look.sky()), area);
+    let bright = canvas.line(&Words::new(words, Style::Label, canvas.look.accent()), area);
     let beam = [WHITE.faded(0.0), WHITE, WHITE.faded(0.0)];
     let beam = canvas.gradient(
         Rect::new(-area.w / 4.0, 0.0, area.w / 2.0, area.h),
@@ -153,7 +153,7 @@ fn light(canvas: Canvas, words: &str, area: Rect) -> Retained<CALayer> {
         (0.0, 0.5),
         (1.0, 0.5),
     );
-    Loop::new("transform.translation.x", 0.0, area.w, SWEEP).run(&beam, canvas);
+    Loop::new("transform.translation.x", 0.0, area.w, RUNS).run(&beam, canvas);
     // SAFETY: the mask belongs to nobody else.
     unsafe { bright.setMask(Some(&beam)) };
     // Without motion it is not there at all.

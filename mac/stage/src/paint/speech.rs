@@ -37,7 +37,7 @@ impl Speech {
             let mut words = Words::new(text, Style::Body, ink);
             if bubble.is_heard {
                 // More can come.
-                words.add("|", &font(Style::Body, false, false), look.orange());
+                words.add("|", &font(Style::Body, false, false), look.accent());
             }
             words
         };
