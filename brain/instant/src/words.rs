@@ -34,7 +34,7 @@ const ASKING: [&[&str]; 6] = [
 const AFTER: [&[&str]; 5] = [&["please"], &["thanks"], &["por", "favor"], &["porfa"], &["gracias"]];
 
 /// Spanish verbs as an order says them, and the other ways to ask for it.
-const VERBS: [(&str, &[&str]); 28] = [
+const VERBS: [(&str, &[&str]); 31] = [
     ("abre", &["abrir", "abra", "abreme", "abrirme", "me abres"]),
     ("activa", &["activar"]),
     ("actualiza", &["actualizar"]),
@@ -42,12 +42,13 @@ const VERBS: [(&str, &[&str]); 28] = [
     ("baja", &["bajar", "bajame", "bajarme", "me bajas"]),
     ("busca", &["buscar"]),
     ("cambia", &["cambiar"]),
+    ("captura", &["capturar", "capturame", "me capturas"]),
     ("cierra", &["cerrar", "cierrame", "cerrarme", "me cierras"]),
     ("copia", &["copiar"]),
     ("copialo", &["copiarlo"]),
     ("deshaz", &["deshacer", "deshace"]),
     ("deshazlo", &["deshacerlo"]),
-    ("haz", &["hacer"]),
+    ("haz", &["hacer", "hazme", "hazle", "hacerme", "me haces"]),
     ("para", &["parar", "me paras"]),
     ("pasa", &["pasar"]),
     ("pausa", &["pausar"]),
@@ -57,10 +58,12 @@ const VERBS: [(&str, &[&str]); 28] = [
     ("quita", &["quitar", "me quitas"]),
     ("reanuda", &["reanudar"]),
     ("recarga", &["recargar"]),
+    ("saca", &["sacar", "sacame", "sacarme", "me sacas"]),
     ("salta", &["saltar"]),
     ("selecciona", &["seleccionar"]),
     ("silencia", &["silenciar"]),
     ("sube", &["subir", "subeme", "subirme", "me subes"]),
+    ("toma", &["tomar"]),
     ("ve", &["ir"]),
     ("vuelve", &["volver"]),
 ];

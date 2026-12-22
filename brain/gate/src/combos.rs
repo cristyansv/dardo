@@ -48,7 +48,7 @@ const PC_SEND: &[Combo] = &[&["control", "return"], &["option", "s"]];
 /// The Win key is `cmd`: Win+R opens the Run box, which starts any command
 /// typed into it, and Win+L locks the PC.
 const WINDOWS_SYSTEM: &[Combo] = &[&["cmd", "r"], &["cmd", "l"]];
-/// Navigation, clipboard and view.
+/// Navigation, clipboard and view, and a picture of the screen for the user.
 const SAFE: &[Combo] = &[
     &["cmd", "l"],
     &["cmd", "t"],
@@ -68,6 +68,7 @@ const SAFE: &[Combo] = &[
     &["cmd", "shift", "tab"],
     &["control", "tab"],
     &["control", "shift", "tab"],
+    &["cmd", "shift", "3"],
 ];
 const PC_SAFE: &[Combo] = &[
     &["control", "l"],

@@ -281,12 +281,15 @@ fn with_one_app_the_keys_go_to_it_alone() {
 #[test]
 fn keys_for_the_mac_itself_go_to_no_app_and_not_out_of_one() {
     let mut world = world();
-    let louder = || Action::Press(vec!["volumeup", "volumeup"]);
     for mode in [Mode::Background, Mode::Drive] {
-        assert!(world.act(louder(), &everywhere(mode)).is_ok());
-        assert_eq!(world.keys(), [("volumeup", To::System); 2], "{mode:?}");
-        assert_eq!(world.act(louder(), &only_notes(mode)), Err("bad_command"), "{mode:?}");
-        assert!(world.keys().is_empty(), "{mode:?}");
+        for keys in [["volumeup"].as_slice(), &["cmd", "shift", "3"]] {
+            let press = || Action::Press(keys.to_vec());
+            assert!(world.act(press(), &everywhere(mode)).is_ok());
+            let sent: Vec<_> = keys.iter().map(|key| (*key, To::System)).collect();
+            assert_eq!(world.keys(), sent, "{mode:?}");
+            assert_eq!(world.act(press(), &only_notes(mode)), Err("bad_command"), "{mode:?}");
+            assert!(world.keys().is_empty(), "{mode:?}");
+        }
     }
     assert!(
         world
@@ -529,7 +532,12 @@ fn behind_the_others_an_app_is_asked_first() {
 #[test]
 fn behind_the_others_no_shortcut_of_the_mac_is_sent() {
     let mut world = world();
-    for keys in [vec!["cmd", "space"], vec!["cmd", "shift", "q"]] {
+    // The last one waits for the user's hand.
+    for keys in [
+        vec!["cmd", "space"],
+        vec!["cmd", "shift", "q"],
+        vec!["cmd", "shift", "4"],
+    ] {
         assert_eq!(
             world.act(Action::Press(keys), &everywhere(Mode::Background)),
             Err("bad_command")

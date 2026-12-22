@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fmt;
 
 use freefall_kernel::Frame;
-use freefall_lines::keys::is_media;
+use freefall_lines::keys::{combo, is_media, is_screenshot};
 use freefall_lines::links::{is_link, link_error};
 use freefall_lines::{MAX_OPENED, Point, quote};
 use freefall_text::text::{len, prefix};
@@ -49,7 +49,9 @@ impl Intent {
     pub fn is_harmless(&self) -> bool {
         match self {
             Intent::Open(_) | Intent::Scroll { .. } | Intent::ScrollPages(_) => true,
-            Intent::Press(keys) => keys.split('+').all(is_media),
+            Intent::Press(keys) => {
+                combo(keys, false).is_some_and(|keys| keys.iter().all(|key| is_media(key)) || is_screenshot(&keys))
+            }
             Intent::Type(_) | Intent::Click | Intent::DoubleClick | Intent::RightClick => false,
         }
     }
