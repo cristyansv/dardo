@@ -28,6 +28,9 @@ pub enum Heard {
 }
 
 pub struct Ears {
+    /// A lone word is told when nothing comes after it: a cough can begin like
+    /// one.
+    pub is_patient: bool,
     speech: Rc<dyn Recognizer>,
     waking: Option<Job<()>>,
     vad: Vad,
@@ -47,6 +50,7 @@ impl Ears {
     /// The user has finished after `silence`.
     pub fn new(speech: Rc<dyn Recognizer>, silence: Duration) -> Ears {
         Ears {
+            is_patient: false,
             speech,
             waking: None,
             vad: Vad::new(RATE, silence),
@@ -107,7 +111,7 @@ impl Ears {
         if !take(&mut self.paused) {
             return;
         }
-        if let Some(Coming::Words(_)) = self.coming.back() {
+        if let Some(Coming::Words(_) | Coming::Ready(Heard::Paused(_))) = self.coming.back() {
             self.coming.pop_back();
         } else {
             self.coming.push_back(Coming::Ready(Heard::Talking));
@@ -130,14 +134,24 @@ impl Ears {
 
     /// Nothing is lost when this is dropped before it is ready.
     pub async fn next(&mut self) -> Heard {
-        let heard = match self.coming.front_mut() {
-            None => pending().await,
-            Some(Coming::Ready(heard)) => heard.clone(),
-            Some(Coming::Words(job)) => Heard::Paused(job.await),
+        let heard = loop {
+            let may_go_on = self.is_patient && self.coming.len() == 1;
+            match self.coming.front_mut() {
+                Some(Coming::Words(job)) => {
+                    let said = Heard::Paused(job.await);
+                    self.coming[0] = Coming::Ready(said);
+                }
+                Some(Coming::Ready(heard)) if !(may_go_on && is_a_word(heard)) => break heard.clone(),
+                _ => pending().await,
+            }
         };
         self.coming.pop_front();
         heard
     }
+}
+
+fn is_a_word(heard: &Heard) -> bool {
+    matches!(heard, Heard::Paused(Ok(words)) if !words.is_empty() && !words.contains(' '))
 }
 
 #[cfg(test)]
@@ -249,6 +263,32 @@ mod tests {
             [Heard::Talking, paused("open the mail"), Heard::Done]
         );
         assert_eq!(model.heard.borrow().len(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lone_word_can_wait_for_what_comes_after_it() {
+        let two_bursts = [speech(300), quiet(300), speech(300), quiet(800)];
+        for (words, told) in [
+            (["What?", "(cough)"], vec![""]),
+            (["Wait", "wait, go back"], vec!["wait, go back"]),
+            (["go back", "go back, please"], vec!["go back", "go back, please"]),
+        ] {
+            let mut ears = ears(&ScriptedRecognizer::saying(words));
+            ears.is_patient = true;
+            let mut all = in_order(&mut ears, &two_bursts).await;
+            assert_eq!(all.pop(), Some(Heard::Done));
+            let wanted: Vec<_> = told
+                .into_iter()
+                .flat_map(|words| [Heard::Talking, paused(words)])
+                .collect();
+            assert_eq!(all, wanted);
+        }
+        let mut ears = ears(&ScriptedRecognizer::saying(["back"]));
+        ears.is_patient = true;
+        assert_eq!(
+            heard(&mut ears, &[speech(600), quiet(800)]).await,
+            [(Heard::Talking, 160), (paused("back"), 1100), (Heard::Done, 1100)]
+        );
     }
 
     #[tokio::test(start_paused = true)]
