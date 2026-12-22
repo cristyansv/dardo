@@ -34,9 +34,10 @@ impl Job {
 
 /// Deciders that never call out: the offline word check and the test script.
 const OFFLINE_DECIDERS: [&str; 4] = ["local", "heuristic", "none", "fake"];
-/// Speech-to-text that sends no audio: the test script, push to talk off, and
-/// a server that only ever listens on this computer.
-const OFFLINE_SPEECH: [&str; 3] = ["fake", "off", "whisper-local"];
+/// Speech-to-text that sends no audio: the test script, and push to talk off.
+const OFFLINE_SPEECH: [&str; 2] = ["fake", "off"];
+/// A server that only ever listens on this computer.
+const WHISPER_SERVER: &str = "whisper-local";
 /// Speech models the brain runs itself (`brain/speech`).
 pub const ON_DEVICE_SPEECH: [&str; 4] = ["parakeet", "canary", "cohere", "whisper"];
 /// Servers the user runs: local when their address is this computer's.
@@ -75,8 +76,18 @@ pub fn is_local(job: Job, spec: &str, config: &Config) -> bool {
 pub fn speech_is_local(spec: &str, config: &Config) -> bool {
     let (vendor, _) = split_spec(spec);
     OFFLINE_SPEECH.contains(&vendor.as_str())
-        || ON_DEVICE_SPEECH.contains(&vendor.as_str())
+        || recognizes_here(&vendor)
         || (vendor == "openai-compatible" && on_this_computer(config, &vendor))
+}
+
+/// The user picked speech-to-text that never lets the voice leave this
+/// computer, so a live conversation may not send it out either.
+pub fn voice_stays_local(config: &Config) -> bool {
+    recognizes_here(&split_spec(&config.stt).0)
+}
+
+fn recognizes_here(vendor: &str) -> bool {
+    vendor == WHISPER_SERVER || ON_DEVICE_SPEECH.contains(&vendor)
 }
 
 /// The live model gets what the user says in words, which are written down on

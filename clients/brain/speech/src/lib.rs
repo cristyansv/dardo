@@ -14,7 +14,7 @@ mod vad;
 
 pub use audio::{level, resampled};
 pub use early::EarlyTranscriber;
-pub use make::{early_enabled, make, push_to_talk, voice_stays_local};
+pub use make::{early_enabled, make, push_to_talk};
 pub use on_device::{MODELS, NoSuchModel, OnDevice, SpeechModel, Store, StoreError, find};
 pub use pause::{Pause, PauseWatch};
 pub use services::{ServerState, WhisperServer};

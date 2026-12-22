@@ -14,7 +14,6 @@ use freefall_planner::Ended;
 use freefall_protocol::brain::{AxElement, InkDraw, InkShape, LiveActivity, LiveState, LiveTranscript, Speaker};
 use freefall_protocol::{Label, Origin, Say, ev};
 use freefall_pycompat::text::{len, prefix, squash, suffix};
-use freefall_speech::voice_stays_local;
 use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
 
@@ -103,7 +102,7 @@ impl LiveMode {
         if !self.place.terms.owner {
             egress::check(egress::Job::Live, spec, config)?;
         }
-        if voice_stays_local(config) && !egress::gets_words(spec) {
+        if egress::voice_stays_local(config) && !egress::gets_words(spec) {
             let why = kept_here_by(config);
             return Err(format!("{why}: Live mode would stream your voice to its model"));
         }

@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use freefall_http::Http;
 use freefall_kernel::config::{ConfigError, EarlySpeech, split_spec};
-use freefall_kernel::egress::ON_DEVICE_SPEECH;
+use freefall_kernel::egress::{ON_DEVICE_SPEECH, voice_stays_local};
 use freefall_kernel::speech::Samples;
 use freefall_kernel::{Config, Recognizer, SpeechError};
 use freefall_pycompat::text::repr;
@@ -77,13 +77,6 @@ pub fn push_to_talk(config: &Config, http: &Http) -> Rc<dyn Recognizer> {
         let model = store.ready(&[&local_stt], &stt)?;
         Some(Rc::new(OnDevice::new(model, &language, &env)))
     }))
-}
-
-/// The user picked speech-to-text that never lets the voice leave this
-/// computer, so a live conversation may not send it out either.
-pub fn voice_stays_local(config: &Config) -> bool {
-    let (vendor, _) = split_spec(&config.stt);
-    vendor == WHISPER_SERVER || ON_DEVICE_SPEECH.contains(&vendor.as_str())
 }
 
 /// Whether to transcribe before push to talk ends (`EarlyTranscriber`). It may

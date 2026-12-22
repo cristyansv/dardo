@@ -28,13 +28,14 @@ use std::future::pending;
 use std::rc::Rc;
 
 use freefall_kernel::connection::Message;
+use freefall_kernel::egress::voice_stays_local;
 use freefall_kernel::{Config, SessionClock};
 use freefall_planner::Ids;
 use freefall_protocol::brain::{ClientEvent, ClientState, Incoming, InputTextAppend, LiveStart, SessionCreate, TaskId};
 use freefall_protocol::media::{self, MediaKind};
 use freefall_protocol::owner::random_hex;
 use freefall_protocol::{Mode, NackScope, Origin, SessionCreated, ev};
-use freefall_speech::{clean_transcript, early_enabled, is_stop, voice_stays_local};
+use freefall_speech::{clean_transcript, early_enabled, is_stop};
 use futures_util::future::join;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
