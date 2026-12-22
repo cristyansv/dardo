@@ -1,5 +1,7 @@
 //! A written answer: the small part of Markdown that its card shows.
 
+use std::ops::Range;
+
 use freefall_lines::MAX_TYPED;
 use objc2::AnyThread;
 use objc2::rc::Retained;
@@ -7,6 +9,8 @@ use objc2_foundation::{
     NSAttributedString, NSAttributedStringMarkdownInterpretedSyntax, NSAttributedStringMarkdownParsingOptions,
     NSInlinePresentationIntent, NSInlinePresentationIntentAttributeName, NSNumber, NSRange, NSString,
 };
+
+use crate::stress::{picked, weigh};
 
 /// A piece of it, one under the other. Their words can have [`runs`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,8 +82,25 @@ fn block(line: &str) -> Option<Block> {
 }
 
 /// The model wrote it, so a link is only its words: nothing on the card opens
-/// a page.
+/// a page. And of what is bold there, that stays which stands out.
 pub(crate) fn runs(text: &str) -> Vec<Run> {
+    let runs = marked(text);
+    let words: Vec<char> = runs.iter().flat_map(|run| run.text.chars()).collect();
+    let mut bold: Vec<Range<usize>> = Vec::new();
+    let mut at = 0;
+    for run in &runs {
+        let from = at;
+        at += run.text.chars().count();
+        match bold.last_mut() {
+            _ if !run.bold => {}
+            Some(last) if last.end == from => last.end = at,
+            _ => bold.push(from..at),
+        }
+    }
+    weigh(&runs, 0, &picked(&words, bold))
+}
+
+fn marked(text: &str) -> Vec<Run> {
     let Some(read) = read_marks(text) else {
         return vec![Run {
             text: text.to_owned(),
@@ -196,6 +217,20 @@ mod tests {
             },
         ];
         assert_eq!(runs(text), expected);
+        let text = "**Open**, then **save**. ***Close* `it`:** now";
+        let seen = runs(text).into_iter().map(|run| (run.bold, run.text));
+        let expected = [
+            (true, "Open"),
+            (false, ", then save. "),
+            (true, "Close"),
+            (true, " "),
+            (true, "it"),
+            (false, ": now"),
+        ];
+        assert_eq!(
+            seen.collect::<Vec<_>>(),
+            expected.map(|(bold, text)| (bold, text.to_owned()))
+        );
         assert_eq!(runs("2 * 3 * 4 \u{1f600} <b>"), [run("2 * 3 * 4 \u{1f600} <b>")]);
     }
 

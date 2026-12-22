@@ -49,6 +49,7 @@ impl Card {
         let text = Reading::new(WIDTH, NSSize::new(SIDE, AROUND), main);
         let inks = Inks {
             words: canvas.look.answer(),
+            stressed: canvas.look.stressed(),
             names: canvas.look.ink(),
             signs: answer.colour.unwrap_or(canvas.look.accent()),
         };

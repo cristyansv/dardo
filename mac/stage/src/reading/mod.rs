@@ -52,6 +52,7 @@ impl Reading {
         };
         let inks = Inks {
             words: look.ink(),
+            stressed: look.ink(),
             names: look.ink(),
             signs: look.accent(),
         };

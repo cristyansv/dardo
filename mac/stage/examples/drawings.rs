@@ -89,7 +89,7 @@ mod pictures {
             world.stage.transcript("When is my next meeting?", world.start);
         }),
         ("reply", 2000, &|world| {
-            let text = "At four, with the design team. It takes an hour.";
+            let text = "At **four**, with the design team. It takes an hour.";
             world.stage.say(text, world.start);
         }),
         ("thinking", 100, &|world| {
@@ -103,11 +103,11 @@ mod pictures {
             world.stage.say("Opening the budget in Numbers.", world.start)
         }),
         ("two-lines", 560, &|world| {
-            let text = "I found three budgets. The newest one is from Monday.";
+            let text = "I found **three budgets**. The newest one is from **Monday**.";
             world.stage.say(text, world.start);
         }),
         ("long", 3000, &|world| {
-            let text = "I found three budgets. The newest one is from Monday, and its first sheet has the totals that \
+            let text = "I found three budgets. The newest one is from **Monday**, and its first sheet has the totals that \
                     you asked for, with the numbers of each team and a chart that nobody has looked at since.";
             world.stage.say(text, world.start);
         }),

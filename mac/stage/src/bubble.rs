@@ -1,10 +1,12 @@
 //! Words by the companion, whoever's they are: when their letters come, how
 //! long the light on them lasts, and when they go.
 
+use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use crate::life::share;
 use crate::stay::Stay;
+use crate::stress::read;
 
 /// The new letters come one after another, and all of them soon.
 const LETTER: Duration = Duration::from_millis(14);
@@ -35,7 +37,10 @@ pub(crate) enum Voice {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Bubble {
+    /// Without the stars of the model.
     pub text: String,
+    /// What stands out of it: so many letters, from the first one on.
+    pub stressed: Vec<Range<usize>>,
     pub voice: Voice,
     /// When it came up. Its words can be others since.
     pub up: Instant,
@@ -52,6 +57,11 @@ impl Bubble {
     /// `before`: the one that is there now. Words go on from it when it has
     /// their beginning. Of what is heard, some of that can be other words now.
     pub fn new(text: &str, voice: Voice, before: Option<&Bubble>, now: Instant) -> Bubble {
+        let (text, stressed) = match voice {
+            Voice::Said => read(text),
+            Voice::Warns => (read(text).0, Vec::new()),
+            Voice::Heard | Voice::Typed | Voice::Hints => (text.to_owned(), Vec::new()),
+        };
         let goes_on = |before: &&Bubble| {
             let is_same = voice == Voice::Heard || text.starts_with(&before.text);
             before.voice == voice && is_same && !before.is_over(now)
@@ -68,14 +78,19 @@ impl Bubble {
         let settles = now + coming(voice, text.chars().count() - known);
         let mut stay = match voice {
             Voice::Heard => Stay::of(WAITS, settles),
-            Voice::Said | Voice::Warns => Stay::to_read(text, settles),
+            Voice::Said | Voice::Warns => Stay::to_read(&text, settles),
             Voice::Typed => Stay::of(SEEN, settles),
             Voice::Hints => Stay::for_good(),
         };
         // The pointer has not left it.
         stay.point(before.is_some_and(|before| before.stay.is_held()), now);
+        let stressed = match before {
+            Some(before) => kept(&before.stressed, &stressed, known),
+            None => stressed,
+        };
         Bubble {
-            text: text.to_owned(),
+            text,
+            stressed,
             voice,
             up: before.map_or(now, |before| before.up),
             since: now,
@@ -152,6 +167,14 @@ impl Bubble {
             GLOWS
         }
     }
+}
+
+/// A word stays as heavy as it came, or all that is after it would move.
+fn kept(before: &[Range<usize>], stressed: &[Range<usize>], known: usize) -> Vec<Range<usize>> {
+    let there = before.iter().filter(|part| part.start < known);
+    let grown = there.map(|part| stressed.iter().find(|new| new.start == part.start).unwrap_or(part));
+    let new = stressed.iter().filter(|part| part.start >= known);
+    grown.chain(new).cloned().collect()
 }
 
 /// How long so many letters take.
@@ -296,6 +319,39 @@ mod tests {
         let more = Bubble::new("Send it to Ana", Voice::Heard, Some(&first), start + ms(40));
         assert_eq!(more.known, 4, "one that is still coming does not begin again");
         assert_eq!(more.come(start + ms(220)), 1.0);
+    }
+
+    #[test]
+    fn a_word_that_is_there_stays_as_heavy_as_it_came() {
+        let start = Instant::now();
+        let mut last: Option<Bubble> = None;
+        let mut say = |text: &str, ms: u64| -> (usize, Vec<(usize, usize)>) {
+            let bubble = Bubble::new(text, Voice::Said, last.as_ref(), start + Duration::from_millis(ms));
+            let stressed = bubble.stressed.iter().map(|part| (part.start, part.end)).collect();
+            let known = bubble.known;
+            last = Some(bubble);
+            (known, stressed)
+        };
+        assert_eq!(say("At **fo", 0), (0, vec![(3, 5)]));
+        assert_eq!(say("At **four**, wi", 1000), (5, vec![(3, 7)]), "it grows");
+        assert_eq!(say("At **four**, with *", 2000), (11, vec![(3, 7)]));
+        assert_eq!(say("**Done**", 3000), (0, vec![(0, 4)]));
+        assert_eq!(say("Done. I sent it to **Ana**.", 4000), (4, vec![(0, 4), (19, 22)]));
+        assert_eq!(say("Yes", 5000), (0, vec![]));
+        assert_eq!(say("**Yes**, it is", 6000), (3, vec![]), "it does not become it");
+    }
+
+    #[test]
+    fn only_what_the_agent_says_stands_out() {
+        for (voice, text, count) in [
+            (Voice::Said, "It is here", 1),
+            (Voice::Warns, "It is here", 0),
+            (Voice::Heard, "It is **here**", 0),
+            (Voice::Typed, "It is **here**", 0),
+        ] {
+            let bubble = Bubble::new("It is **here**", voice, None, Instant::now());
+            assert_eq!((&*bubble.text, bubble.stressed.len()), (text, count), "{voice:?}");
+        }
     }
 
     #[test]

@@ -67,7 +67,7 @@ impl App {
             Told::Heard(LiveTranscript { role, text, .. }) => match role {
                 Speaker::User => stage.transcript(&text, now()),
                 Speaker::Agent => {
-                    stage.say(&text, now());
+                    stage.saying(&text, now());
                     self.serves();
                 }
             },
