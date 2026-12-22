@@ -732,11 +732,14 @@ dependencies = [
 name = "freefall-decide"
 version = "0.3.0"
 dependencies = [
+ "freefall-gate",
  "freefall-http",
  "freefall-kernel",
  "freefall-lines",
  "freefall-pycompat",
  "futures-util",
+ "getrandom 0.4.4",
+ "serde",
  "serde_json",
  "tokio",
 ]

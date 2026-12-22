@@ -149,6 +149,12 @@ def folds() -> dict[str, str]:
     return {c: "".join(re.findall(c, every, re.I)) for c in letters}
 
 
+def unseen() -> str:
+    """Every character that a word may hide."""
+    every = (chr(cp) for cp in range(0x110000) if not 0xD800 <= cp < 0xE000)
+    return "".join(c for c in every if local.readings(f"se{c}nd")[0] == "send")
+
+
 KINDS = {"LATIN": "Latin", "CYRILLIC": "Cyrillic"}
 
 
@@ -244,6 +250,8 @@ def main() -> None:
     data = {
         "tables": tables(),
         "folds": folds(),
+        "unseen": unseen(),
+        "lookalikes": {chr(look): latin for look, latin in local._LOOKALIKES.items()},
         "letters": letter_scripts(),
         "texts": [[t, answers(t)] for t in texts],
         "readings": [[t, local.readings(t)] for t in odd],

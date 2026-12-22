@@ -7,11 +7,6 @@ use super::after_a_question;
 use crate::own::Own;
 use crate::page::{Mark, Row, button, choice, line, progress, sentence};
 
-/// By their names in English. Any other code works too.
-const LANGUAGES: [&str; 16] = [
-    "ar", "zh", "nl", "en", "fr", "de", "hi", "it", "ja", "ko", "pl", "pt", "ru", "es", "tr", "uk",
-];
-
 pub fn rows(view: &View, own: &Own) -> Vec<Row> {
     let mut rows = vec![as_the_brain_does(view)];
     for model in &view.speech {
@@ -85,11 +80,10 @@ fn size(megabytes: u32) -> String {
 }
 
 fn spoken(now: &String) -> Row {
-    let code = |code: &str| (code.to_owned(), language::name(code).to_owned());
     let mut options = vec![(String::new(), "Automatic".to_owned())];
-    options.extend(LANGUAGES.map(code));
+    options.extend(language::NAMES.map(|(code, name)| (code.to_owned(), name.to_owned())));
     if !options.iter().any(|(known, _)| known == now) {
-        options.push(code(now));
+        options.push((now.clone(), now.clone()));
     }
     line("The language you speak").with(choice(options, now, |code, own| {
         let code = code.clone();

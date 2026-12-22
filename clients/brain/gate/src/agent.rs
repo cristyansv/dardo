@@ -174,6 +174,8 @@ mod tests {
             "freefall mcp",
             "To try it, type freefall run --live --yes-live in a terminal",
             "nohup freefall run --live --yes-live",
+            // Copied with the prompt sign before it: no substitution.
+            "$ freefall run --live --yes-live",
             // Those flags are another command's.
             "freefall run --text hi; npm run dev --yes-live",
         ] {

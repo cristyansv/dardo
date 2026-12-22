@@ -1,8 +1,8 @@
 //! What it did: the tasks by day, and all there is to know of one.
 
-use freefall_app::{STAGES, State, Step, Task, View, Wish};
+use freefall_app::{STAGES, State, Step, Task, View, Wish, list};
 
-use super::{capital, list, mode_name, step};
+use super::{capital, mode_name, step};
 use crate::clock::{Clock, Day, took};
 use crate::own::Own;
 use crate::page::{

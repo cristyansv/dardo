@@ -165,6 +165,17 @@ mod tests {
                 true,
             ),
             (notes, json!({"role": "document", "layer": "Comments"}), true),
+            // What is around it counts as much as its own name.
+            (
+                notes,
+                json!({"role": "AXTextArea", "title": "Note", "dialog": "New message"}),
+                true,
+            ),
+            (
+                code,
+                json!({"role": "AXTextArea", "title": "Editor content", "ancestor": "Copilot chat"}),
+                true,
+            ),
             (
                 code,
                 json!({"role": "AXTextArea", "title": "Editor content; press Alt+F1"}),

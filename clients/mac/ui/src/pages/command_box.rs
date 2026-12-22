@@ -1,13 +1,13 @@
 //! The box that opens from the menu bar. A row is there only when it has
 //! something to say.
 
-use freefall_app::{Card, Fix, State, Status, Talk, Task, View, Wish};
+use freefall_app::{Card, Fix, State, Status, Talk, Task, View, Wish, list};
 use freefall_data::Lack;
 use freefall_protocol::Mode;
 
 use super::permissions::permission;
 use super::settings::Pane;
-use super::{MODES, how_to_talk, list, mode_name, step};
+use super::{MODES, how_to_talk, mode_name, step};
 use crate::own::{Own, Todo, Window};
 use crate::page::{
     Look, Mark, Page, Row, Tone, bare, button, entry, field, hold, label, line, link, primary, reading, segments,

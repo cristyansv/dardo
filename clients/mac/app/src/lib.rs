@@ -29,7 +29,7 @@ pub use freefall_stage::Speed;
 pub use notice::Notice;
 pub use ports::{Brain, Brains, Guard, Mac, Places, Ports, Provider, Running, Secrets, Sound, SpeechModel};
 pub use settings::Settings;
-pub use sharing::Sharing;
+pub use sharing::{Sharing, list};
 pub use shortcut::{Modifier, Shortcut};
 pub use tasks::{STAGES, State, Step, Task};
 pub use view::{Card, Download, Fix, NewKey, Problem, Rehearsal, Status, Talk, View};

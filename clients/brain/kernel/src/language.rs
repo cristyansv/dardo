@@ -1,21 +1,22 @@
 //! The language the user speaks, as an ISO 639-1 code.
 
-/// Languages the docs and the app offer, by code. Any other code works too.
-const NAMES: &[(&str, &str)] = &[
+/// The languages to offer, by code, in the order of their names. Any other
+/// code works too.
+pub const NAMES: [(&str, &str); 16] = [
+    ("ar", "Arabic"),
+    ("zh", "Chinese"),
+    ("nl", "Dutch"),
     ("en", "English"),
-    ("es", "Spanish"),
     ("fr", "French"),
     ("de", "German"),
-    ("pt", "Portuguese"),
-    ("ar", "Arabic"),
     ("hi", "Hindi"),
-    ("zh", "Chinese"),
+    ("it", "Italian"),
     ("ja", "Japanese"),
     ("ko", "Korean"),
-    ("ru", "Russian"),
-    ("it", "Italian"),
-    ("nl", "Dutch"),
     ("pl", "Polish"),
+    ("pt", "Portuguese"),
+    ("ru", "Russian"),
+    ("es", "Spanish"),
     ("tr", "Turkish"),
     ("uk", "Ukrainian"),
 ];

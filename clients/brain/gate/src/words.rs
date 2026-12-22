@@ -152,6 +152,7 @@ mod tests {
             ("open the report", 5, 0),
             ("Invoice pagó", 5, 0),
             ("Invoice pago", 5, 4),
+            ("pagó submİt", 5, 4),
         ] {
             assert_eq!(risk_level(text, levels), want, "{text}");
         }

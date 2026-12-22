@@ -239,6 +239,14 @@ async fn a_key_the_client_reports_held_counts() {
         (Platform::Windows, "alt", "press f4", "quits or closes: "),
         (Platform::Linux, "CTRL", "press return", "sends: "),
         (Platform::Linux, "rightctrl", "type \"q\"", "quits or closes: "),
+        // The key called Delete deletes forward on Windows alone.
+        (
+            Platform::Windows,
+            "delete",
+            "hold shift",
+            "deletes: forwarddelete+shift",
+        ),
+        (Platform::Macos, "delete", "hold cmd", "deletes: cmd+delete"),
     ] {
         let desk = desk_on(platform);
         desk.user.holds.replace(vec![holds.into()]);

@@ -113,9 +113,8 @@ fn grown([x, y, w, h]: Window) -> Window {
 /// Refuses a frame that shows something outside the box somebody drew around
 /// the one app a service may see. The box: left, top, right and bottom, the
 /// last column and row included.
-pub async fn stays_inside(frame: &Frame, [left, top, right, bottom]: [i64; 4]) -> Result<(), String> {
-    let side = |from: i64, to: i64| to.saturating_sub(from).saturating_add(1);
-    let share = lit_outside(frame, vec![[left, top, side(left, right), side(top, bottom)]]).await?;
+pub async fn stays_inside(frame: &Frame, drawn: [i64; 4]) -> Result<(), String> {
+    let share = lit_outside(frame, vec![boxed(drawn)]).await?;
     if share <= BOX_LIMIT {
         return Ok(());
     }
@@ -123,6 +122,11 @@ pub async fn stays_inside(frame: &Frame, [left, top, right, bottom]: [i64; 4]) -
     Err(format!(
         "frame shows content outside the target app ({share:.1}% lit); refusing to continue"
     ))
+}
+
+fn boxed([left, top, right, bottom]: [i64; 4]) -> Window {
+    let side = |from: i64, to: i64| to.saturating_sub(from).saturating_add(1);
+    [left, top, side(left, right), side(top, bottom)]
 }
 
 /// The share of the pixels outside every window that show something. An error
@@ -231,13 +235,18 @@ mod tests {
 
     #[tokio::test]
     async fn nothing_passes_before_the_windows_are_known() {
-        for windows in [vec![], vec![[250, 150, 0, 130], [250, 150, 130, -1]]] {
+        for windows in [
+            vec![],
+            vec![[250, 150, 0, 130], [250, 150, 130, 0], [250, 150, 130, -1]],
+        ] {
             let guard = FrameGuard::default();
             guard.learn(SIZE, &windows);
             assert!(!guard.passes(&app_only()).await && guard.unknown() == Some(SIZE));
         }
         let guard = guard([800, 600]);
         assert!(!guard.passes(&app_only()).await && guard.unknown() == Some(SIZE) && guard.tripped().is_none());
+        guard.learn([640, 480], &[WINDOW]);
+        assert_eq!(guard.unknown(), Some(SIZE), "another size still waits");
         guard.learn(SIZE, &[WINDOW]);
         assert_eq!(guard.unknown(), None);
         assert!(guard.passes(&app_only()).await && !guard.passes(&whole_screen()).await);
@@ -282,6 +291,8 @@ mod tests {
         assert!(guard.passes(&app_only()).await);
         advance(Duration::from_millis(1500)).await;
         assert_eq!(guard.tripped(), None);
+        let another = Frame::new(*b"any image", 640, 480, 0.0);
+        assert!(!guard.passes(&another).await && guard.tripped().is_none(), "a new wait");
     }
 
     #[tokio::test]
@@ -316,6 +327,27 @@ mod tests {
         assert_eq!(share_lit(&half, &[]), 0.5);
         assert_eq!(share_lit(&half, &[[0, 1, 4, 2]]), 0.5);
         assert_eq!(share_lit(&half, &[[0, 0, 4, 1], [0, 2, 1, 2]]), 6.0 / 10.0);
+    }
+
+    #[test]
+    fn a_window_reaches_as_far_as_its_edge_bleeds_and_a_box_no_further() {
+        let window = grown([20, 30, 10, 5]);
+        let drawn = boxed([20, 30, 29, 34]);
+        for at in 0..50 {
+            // One lit pixel, left and right of them or above and below.
+            for (x, y, near, inside) in [(at, 32, 14..=36, 20..=29), (25, at, 24..=41, 30..=34)] {
+                let mut rgb = vec![0; 50 * 50 * 3];
+                rgb[(y * 50 + x) * 3..][..3].fill(0xff);
+                let picture = Picture {
+                    width: 50,
+                    height: 50,
+                    rgb,
+                };
+                let shows = |window| share_lit(&picture, &[window]) > 0.0;
+                assert_eq!(shows(window), !near.contains(&at), "{x},{y}");
+                assert_eq!(shows(drawn), !inside.contains(&at), "{x},{y}");
+            }
+        }
     }
 
     #[test]

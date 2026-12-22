@@ -16,13 +16,15 @@ fn fnv(text: &str) -> u64 {
     })
 }
 
-/// Python's `str(bool)`.
-fn python_bool(b: bool) -> String {
-    if b { "True".into() } else { "False".into() }
-}
+type Reading = fn(&str) -> String;
 
-fn one(f: fn(&str) -> String) -> impl Fn(char) -> String {
-    move |c| f(c.encode_utf8(&mut [0; 4]))
+/// Whether each character is one, as Python's `str(bool)`.
+fn all(text: &str, is: fn(char) -> bool) -> String {
+    if text.chars().all(is) {
+        "True".into()
+    } else {
+        "False".into()
+    }
 }
 
 #[test]
@@ -30,14 +32,14 @@ fn every_code_point_reads_as_in_python() {
     let f = fixture();
     assert_eq!(f["unidata"], UNIDATA);
     let block = f["block"].as_u64().unwrap() as u32;
-    let readings: [(&str, Box<dyn Fn(char) -> String>); 7] = [
-        ("nfc", Box::new(one(nfc))),
-        ("nfd", Box::new(one(nfd))),
-        ("nfkc", Box::new(one(nfkc))),
-        ("casefold", Box::new(one(casefold))),
-        ("without_marks", Box::new(one(without_marks))),
-        ("is_mark", Box::new(|c| python_bool(is_mark(c)))),
-        ("is_letter", Box::new(|c| python_bool(is_letter(c)))),
+    let readings: [(&str, Reading); 7] = [
+        ("nfc", nfc),
+        ("nfd", nfd),
+        ("nfkc", nfkc),
+        ("casefold", casefold),
+        ("without_marks", without_marks),
+        ("is_mark", |c| all(c, is_mark)),
+        ("is_letter", |c| all(c, is_letter)),
     ];
     for (name, read) in readings {
         let want = f["sweeps"][name].as_object().unwrap();
@@ -46,7 +48,7 @@ fn every_code_point_reads_as_in_python() {
             let first = b.parse::<u32>().unwrap() * block;
             let lines: String = (first..first + block)
                 .filter_map(char::from_u32)
-                .map(|c| read(c) + "\n")
+                .map(|c| read(c.encode_utf8(&mut [0; 4])) + "\n")
                 .collect();
             assert_eq!(format!("{:016x}", fnv(&lines)), *hash, "{name}, U+{first:04X} and up");
         }

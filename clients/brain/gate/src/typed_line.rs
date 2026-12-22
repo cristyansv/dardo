@@ -183,6 +183,8 @@ mod tests {
             (vec![typed("a\u{2028}b\rc")], "c"),
             (vec![typed("a \\\nb")], "a \\\nb"),
             (vec![typed("ls"), line("press left")], "ls"),
+            // What is said aloud is not typed.
+            (vec![typed("su"), line("say \"one\\ntwo\""), typed("do ls")], "sudo ls"),
         ] {
             assert_eq!(after(&lines).text, left);
         }
@@ -211,6 +213,9 @@ mod tests {
             verdict(&so_far, &line("press return"), &Held::default()),
             Some(Action::Confirm)
         );
+        // Erasing what is left of it does not bring back what is gone.
+        so_far.text.clear();
+        assert!(verdict(&so_far, &line("press return"), &Held::default()).is_some());
         so_far.follow(&line("press return"), &Held::default());
         assert!(so_far.text.is_empty() && !so_far.overflow);
     }

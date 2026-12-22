@@ -206,7 +206,11 @@ mod tests {
             (&["shift"], "hold cmd", &[]),
             (&["delete"], "hold cmd", &["cmd+delete"]),
             (&["cmd"], "hold mouse", &[]),
-            (&["cmd", "shift"], "type \"D \"", &["cmd+d+shift", "cmd+shift+space"]),
+            (
+                &["cmd", "shift"],
+                "type \"D\\t \"",
+                &["cmd+d+shift", "cmd+shift+tab", "cmd+shift+space"],
+            ),
             (&["shift"], "type \"d\"", &[]),
             (&["cmd"], "click 10 10", &[]),
         ] {

@@ -67,6 +67,8 @@ fn latin_lookalike(c: char) -> char {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use freefall_pycompat::unicode::without_marks;
 
     use super::*;
@@ -82,6 +84,23 @@ mod tests {
             let bare = without_marks(&text);
             let got = [text.clone(), bare.clone(), as_latin(&text), as_latin(&bare)];
             assert_eq!(serde_json::to_value(got).unwrap(), row[1], "{}", row[0]);
+        }
+    }
+
+    #[test]
+    fn no_character_hides_or_imitates_a_letter_that_python_sees_through() {
+        let fixture = words();
+        let unseen = fixture["unseen"].as_str().unwrap();
+        let char_of = |text: &str| text.chars().next().unwrap();
+        let lookalikes = fixture["lookalikes"].as_object().unwrap().iter();
+        let lookalikes: HashMap<char, char> = lookalikes
+            .map(|(look, latin)| (char_of(look), char_of(latin.as_str().unwrap())))
+            .collect();
+        assert!(unseen.chars().count() > 50 && lookalikes.len() > 30);
+        for c in '\0'..=char::MAX {
+            let hides = normalize(&String::from_iter(['s', 'e', c, 'n', 'd'])) == "send";
+            assert_eq!(hides, unseen.contains(c), "{c:?}");
+            assert_eq!(latin_lookalike(c), *lookalikes.get(&c).unwrap_or(&c), "{c:?}");
         }
     }
 }

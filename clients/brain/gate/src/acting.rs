@@ -76,7 +76,7 @@ fn open(path: &Path) -> io::Result<File> {
         file.mode(0o600);
     }
     folder.recursive(true).create(path.parent().unwrap_or(path))?;
-    file.read(true).write(true).create(true).truncate(false).open(path)
+    file.write(true).create(true).truncate(false).open(path)
 }
 
 /// The system's words without the number Rust adds: "Permission denied".
