@@ -228,6 +228,11 @@ impl Mind {
         }
     }
 
+    /// Everything was stopped: how a job of the planner ends is no news.
+    pub fn let_go(&self) {
+        self.tools.let_go();
+    }
+
     /// The work was dropped where it was. `why`: for the model.
     pub fn break_off(&mut self, why: &str) {
         self.close(why);

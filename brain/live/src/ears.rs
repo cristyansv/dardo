@@ -89,6 +89,14 @@ impl Ears {
         self.paused = false;
     }
 
+    /// What was said until now is for nobody, but a sentence goes on: "delete
+    /// it" is not what "do not delete it" means. The answer is whether one
+    /// does.
+    pub fn forget(&mut self) -> bool {
+        self.coming.clear();
+        self.watch.is_some()
+    }
+
     /// What was transcribed is not all of it. Nobody has to know when it was
     /// not told yet.
     fn went_on(&mut self) {
