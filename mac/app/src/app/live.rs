@@ -307,8 +307,8 @@ fn keeps_voice(config: &Config) -> Option<Notice> {
         Notice::new(
             "Your voice stays here: Live is off",
             format!(
-                "Live with {live} hears your voice, and you chose {stt} so that it stays on this Mac. Pick another \
-                 speech recognition in Settings > Voice, or another model for Live."
+                "Live with {live} hears your voice, and you chose {stt} so that it stays on this Mac. Name another \
+                 live_provider or stt in ~/.config/freefall/config.toml."
             ),
         )
     })
