@@ -174,7 +174,7 @@ fn is_allowed() -> bool {
             });
             answer.recv().unwrap_or(false)
         }
-        Access::Denied | Access::Restricted => false,
+        Access::SomeApps | Access::Denied | Access::Restricted => false,
     }
 }
 

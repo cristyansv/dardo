@@ -8,7 +8,7 @@ mod notes;
 mod run_log;
 mod tokens;
 
-pub use app_check::{AppCheck, Lack};
+pub use app_check::{AppCheck, Lack, SOME_APPS_ONLY};
 pub use folder::report;
 pub use notes::{Notes, NotesError, same_app};
 pub use run_log::RunLog;

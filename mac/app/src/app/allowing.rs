@@ -1,6 +1,7 @@
 //! What macOS has to allow, one after another. Each of its questions is a
 //! window of its own, and two at once lie over each other.
 
+use std::mem;
 use std::time::Duration;
 
 use freefall_data::Lack;
@@ -84,8 +85,13 @@ impl App {
     }
 
     pub(super) fn look_at_permissions(&mut self) {
+        let only_some = self.ports.mac.access(Permission::Accessibility) == Access::SomeApps;
+        let did_know = mem::replace(&mut self.some_apps_only, only_some);
+        if let Some(problem) = self.falls_short().filter(|_| !did_know) {
+            self.notify(&problem.notice);
+        }
         let mac = &self.ports.mac;
-        let lacks = |lack: &Lack| mac.access(permission(*lack)) != Access::Allowed;
+        let lacks = |lack: &Lack| !matches!(mac.access(permission(*lack)), Access::Allowed | Access::SomeApps);
         self.view.lacks = Lack::ALL.into_iter().filter(lacks).collect();
         self.deaf &= self.view.lacks.contains(&Lack::Microphone);
         let Some(asked) = &mut self.asked else { return };
