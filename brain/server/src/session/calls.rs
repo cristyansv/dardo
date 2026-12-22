@@ -15,7 +15,7 @@ use super::Session;
 use super::asked::Cause;
 use super::planning::{How, Wanted};
 use super::refusal::BUSY;
-use super::workplace::Workplace;
+use super::workplace::{By, Workplace, needs_an_app};
 
 /// The model behind a judgment sees this many of the last frames.
 const JUDGED_FRAMES: usize = 1;
@@ -123,6 +123,9 @@ impl Session {
             }
             Call::Act { lines } => {
                 let turn = place.floor.take().ok_or(BUSY)?;
+                if lines.iter().any(|line| needs_an_app(line)) {
+                    place.next_by(By::Program);
+                }
                 let ended = place.act(Rc::new(turn), Cause::default(), lines).await;
                 let ended = ended.map_err(|refusal| refusal.to_string())?;
                 json!(ended.iter().map(Ended::to_string).collect::<Vec<_>>())
