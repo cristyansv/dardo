@@ -179,9 +179,14 @@ how you are signed in. Check that the terms of your plan allow it.
 ## Safety
 
 - What you ask for is done: say "send it", and it is sent, without a question.
-- It asks before it sends, deletes, closes or signs in to something you did not
-  ask for, and before money leaves, whatever you said. Say yes, press the key or
-  click; no answer is a no. You can turn these questions off.
+- It does not ask for permission. When it is about to send, delete, close or sign
+  in to something you did not name, it shows what and counts down: 3, 2, 1. Say
+  "cancel" or press Esc, and it does not happen. The count stands still while you
+  talk.
+- Only two things wait for your yes: money you never spoke of, and what you said
+  not to do.
+- If you want to be asked, say "ask me first", or turn on **Ask me before it
+  sends, deletes or closes** in the settings.
 - It stops when you touch the mouse or the keyboard, unless it works in the
   background.
 - It never locks the Mac, logs you out or forces an app to quit.

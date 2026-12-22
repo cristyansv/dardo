@@ -9,11 +9,12 @@ use std::time::{Duration, Instant};
 use freefall_app::testing::{FakeMac, FakeSecrets, FakeSound, LEFT, home};
 use freefall_app::{Places, Ports, Rehearsal, Settings, State, View, Wish, first_view};
 use freefall_eyes::{Seen, Shot, Sight};
-use freefall_hands::{Input, To};
+use freefall_hands::{Input, Takeover, To};
 use freefall_http::testing::{Answer, StubServer};
 use freefall_kernel::Job;
 use freefall_picture::Picture;
 use freefall_protocol::Mode;
+use freefall_stage::testing::Read;
 use freefall_stage::{Choices, Scene, Stage, Touch};
 use freefall_system::testing::FakeElement;
 use freefall_system::{Attribute, Desk as _, Mapping, Point, Rect};
@@ -112,11 +113,20 @@ impl World {
     }
 
     async fn is_asked(&self) {
+        self.sees(|read| read.asks.is_some()).await;
+    }
+
+    /// Something is about to happen by itself.
+    async fn is_told(&self) {
+        self.sees(|read| read.notice.is_some()).await;
+    }
+
+    async fn sees(&self, that: fn(&Read) -> bool) {
         let mut scene = self.scene.clone();
-        let asks = |scene: &Scene| scene.read(Instant::now()).asks.is_some();
+        let that = |scene: &Scene| that(&scene.read(Instant::now()));
         // Whoever holds the scene that it finds holds up the stage.
-        let is_asked = timeout(Duration::from_secs(10), scene.wait_for(asks)).await.is_ok();
-        assert!(is_asked, "{:#?}", self.view.borrow());
+        let is_there = timeout(Duration::from_secs(10), scene.wait_for(that)).await.is_ok();
+        assert!(is_there, "{:#?}", self.view.borrow());
     }
 
     /// Where it clicked, and what for: `To::Nowhere` in a dry run.
@@ -242,6 +252,27 @@ async fn nothing_that_matters_happens_without_their_yes() {
         world.touches.send(if yes { Touch::Yes } else { Touch::No }).unwrap();
         world.ends().await;
         assert_eq!(world.clicks().len(), usize::from(yes));
+    }
+}
+
+/// And without `ask_first` they see it coming, and have a moment to stop it.
+#[tokio::test(flavor = "local")]
+async fn what_they_did_not_ask_for_happens_unless_they_stop_it() {
+    for stops in [false, true] {
+        let settings = Settings {
+            countdown: 1,
+            ..in_editor(Mode::Drive, MODEL)
+        };
+        let replies = ["click 40 20\ndone \"It is gone.\"\n", "done \"Nothing was done.\"\n"];
+        let world = World::new(settings, "Delete account", replies).await;
+        world.ask("I do not want this any more");
+        world.is_told().await;
+        assert_eq!(world.clicks(), []);
+        if stops {
+            world.mac.touch(Takeover::Escape);
+        }
+        world.ends().await;
+        assert_eq!(world.clicks().len(), usize::from(!stops));
     }
 }
 

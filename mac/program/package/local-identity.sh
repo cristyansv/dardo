@@ -34,7 +34,7 @@ fi
 
 command -v openssl >/dev/null 2>&1 || { echo "error: openssl is needed to create the local signing identity" >&2; exit 1; }
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+trap 'rm -rf "${WORK:?}"' EXIT
 cat > "$WORK/cs.cnf" <<EOF
 [req]
 distinguished_name=dn
