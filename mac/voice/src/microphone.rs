@@ -175,11 +175,12 @@ impl<I: Inputs> Listener<I> {
     /// Until it is closed, or there is nothing left to open.
     fn listen(&mut self, patience: Duration) -> Result<(), String> {
         let mut line = self.inputs.open(self.input.as_deref(), &self.bell)?;
-        self.begin(&line);
+        self.begin(&line, Link::new(line.rate));
         loop {
             // First what the bell may have rung for already, and then it waits.
             let is_over = self.bell.is_closed() || self.told.is_closed();
-            if is_over || self.is_another(&line) || self.has_hung_up(&line) {
+            let is_another = !is_over && self.is_another(&line);
+            if is_over || is_another || self.has_hung_up(&line) {
                 let Line { device, ring, rate, .. } = line;
                 drop(device);
                 self.hear(&ring, rate, None);
@@ -187,7 +188,13 @@ impl<I: Inputs> Listener<I> {
                     return Ok(());
                 }
                 line = self.open_again(patience)?;
-                self.begin(&line);
+                self.begin(
+                    &line,
+                    match is_another {
+                        true => Link::new(line.rate),
+                        false => self.link.again(line.rate),
+                    },
+                );
             } else {
                 self.hear(&line.ring, line.rate, Some(&line.device));
                 thread::park();
@@ -246,8 +253,8 @@ impl<I: Inputs> Listener<I> {
     }
 
     /// This one is open, and what was known of the last one is over.
-    fn begin(&mut self, line: &Line<I::Device>) {
-        (self.is_shut, self.link) = (false, Link::new(line.rate));
+    fn begin(&mut self, line: &Line<I::Device>, link: Link) {
+        (self.is_shut, self.link) = (false, link);
         let _ = self.told.send(Heard::Opened(line.name.clone()));
     }
 
@@ -481,17 +488,29 @@ mod tests {
     fn a_headset_that_hangs_up_is_called_again() {
         let (fake, events) = Fake::new(Ok(("headset", 24_000)));
         let (microphone, _heard) = listen(fake, None, PATIENCE);
-        for _ in 0..2 {
+        let hangs_up = |sounds: &[f32]| {
             let headset = opened(&events);
-            for sample in [0.1, 0.0, 0.1, 0.0, 0.0] {
-                takes_a_second(&headset, sample, &events);
+            let (last, before) = sounds.split_last().unwrap();
+            for sample in before {
+                takes_a_second(&headset, *sample, &events);
             }
+            headset.ring.write([*last; 24_000]);
             headset.bell.ring();
-            assert!(is_closed(&events, "headset"));
-        }
-        // This time it does not answer, and calling it once more is no help.
+            while headset.ring.waiting() > 0 {
+                thread::yield_now();
+            }
+            // It would go on giving zeros.
+            headset.bell.ring();
+            assert!(is_closed(&events, "headset"), "{sounds:?}");
+        };
+        hangs_up(&[0.1, 0.0, 0.1, 0.0, 0.0]);
+        hangs_up(&[0.1, 0.0, 0.0]);
+        // Now it does not answer.
+        hangs_up(&[0.0; 3]);
+        hangs_up(&[0.0; 6]);
+        hangs_up(&[0.0; 12]);
         let headset = opened(&events);
-        for _ in 0..5 {
+        for _ in 0..15 {
             takes_a_second(&headset, 0.0, &events);
         }
         drop(microphone);
