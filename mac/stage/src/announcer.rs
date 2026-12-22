@@ -124,6 +124,6 @@ mod tests {
         stage.error("No connection to the brain", at(5000));
         assert_eq!(said(5000), calmly("Dardo: No connection to the brain"));
         stage.label(Label::Listening, at(5100));
-        assert_eq!(said(9500), calmly("Dardo is idle"));
+        assert_eq!(said(9600), calmly("Dardo is idle"));
     }
 }

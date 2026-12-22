@@ -22,7 +22,7 @@ mod windows {
     use freefall_lines::testing::line;
     use freefall_protocol::Label;
     use freefall_protocol::brain::InkShape;
-    use freefall_stage::{Choices, Landing, Overlay, Stage, Touch};
+    use freefall_stage::{Choices, Landing, Overlay, Stage, Touch, Waits};
     use freefall_system::testing::FakeDesk;
     use freefall_system::{Display, EVENT_TAG, OwnWindows, Point, Rect};
     use objc2::MainThreadMarker;
@@ -74,7 +74,7 @@ mod windows {
 
     type Test = fn(MainThreadMarker);
 
-    const TESTS: [(&str, Test); 13] = [
+    const TESTS: [(&str, Test); 16] = [
         ("each display has its own window", each_display_has_its_own_window),
         (
             "a full-screen window has no picture",
@@ -86,6 +86,7 @@ mod windows {
             "an answer stays when its display goes",
             an_answer_stays_when_its_display_goes,
         ),
+        ("an answer has its corner", an_answer_has_its_corner),
         ("an answer hides no words", an_answer_hides_no_words),
         ("a long answer dissolves", a_long_answer_dissolves),
         ("pictures of the screen", pictures_of_the_screen),
@@ -93,6 +94,8 @@ mod windows {
         ("the agent clicks through", the_agent_clicks_through),
         ("a click takes a drawing away", a_click_takes_a_drawing_away),
         ("what the user does with an answer", what_the_user_does_with_an_answer),
+        ("the agent takes its answer away", the_agent_takes_its_answer_away),
+        ("what is read waits for the pointer", what_is_read_waits_for_the_pointer),
         ("what VoiceOver finds", what_voice_over_finds),
     ];
 
@@ -148,9 +151,19 @@ mod windows {
         }
 
         fn draw(&mut self, text: &str, on: Display) {
+            self.draw_at(text, on, 0);
+        }
+
+        fn draw_at(&mut self, text: &str, on: Display, ms: u64) {
             let picture = on.picture_of(on.area, on.area.w as u32);
             let landing = Landing::find(&*self.desk, &line(text), Some(picture), None, None, |_| Vec::new());
-            self.stage.draw(landing, self.start).unwrap();
+            let now = self.start + Duration::from_millis(ms);
+            self.stage.draw(landing, now).unwrap();
+        }
+
+        /// It does there what the user did.
+        fn touched(&mut self, touch: &Touch, ms: u64) {
+            self.stage.touched(touch, self.start + Duration::from_millis(ms));
         }
 
         fn windows_at(&self, level: isize) -> Vec<Retained<NSWindow>> {
@@ -181,6 +194,12 @@ mod windows {
             let area = button.unwrap_or_else(|| panic!("no {says}")).accessibilityFrame();
             let middle = area.origin.y + area.size.height / 2.0;
             Point::new(area.origin.x + area.size.width / 2.0, MAIN.area.h - middle)
+        }
+
+        /// Where the answer is, from the top left corner of the main display.
+        fn answer(&self) -> Rect {
+            let [x, y, w, h] = frame_of(&self.window_at(ANSWER));
+            Rect::new(x, MAIN.area.h - y - h, w, h)
         }
 
         fn touch(&mut self) -> Option<Touch> {
@@ -236,9 +255,11 @@ mod windows {
             code,
         );
         let event = event.unwrap();
-        if !is_posted {
-            return event;
-        }
+        if is_posted { posted(&event) } else { event }
+    }
+
+    /// The same by the agent.
+    fn posted(event: &NSEvent) -> Retained<NSEvent> {
         let event = event.CGEvent();
         CGEvent::set_integer_value_field(event.as_deref(), CGEventField::EventSourceUserData, EVENT_TAG);
         NSEvent::eventWithCGEvent(&event.unwrap()).unwrap()
@@ -368,10 +389,31 @@ mod windows {
         assert!(x >= 0.0 && y >= 0.0 && x + w <= MAIN.area.w && y + h <= MAIN.area.h);
     }
 
+    fn an_answer_has_its_corner(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        let corner = |answer: Rect| (MAIN.area.w - answer.right(), answer.y);
+        for (n, text) in [
+            "\"It is done.\"",
+            "320 180 \"It is **here**.\"",
+            "900 700 \"And there.\"",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let ms = 100 * n as u64;
+            world.draw_at(&format!("answer {text}"), MAIN, ms);
+            world.frame(AWAY, ms);
+            assert_eq!(world.windows_at(ANSWER).len(), 1, "one at a time");
+            assert_eq!(corner(world.answer()), (16.0, 40.0), "{text}");
+        }
+        world.draw_at("answer 1400 60 \"This one.\"", MAIN, 400);
+        world.frame(AWAY, 400);
+        assert_eq!(world.answer().x, 16.0, "it does not hide what it is about");
+    }
+
     fn an_answer_hides_no_words(marker: MainThreadMarker) {
-        let label = "box 100 100 200 80 \"Search\"";
-        // It is about something right under the words of the box.
-        let answer = "answer 320 180 \"It is **done**.\"";
+        let label = "box 1100 60 100 40 \"Search\"";
+        let answer = "answer \"It is **done**.\"";
         for [first, second] in [[label, answer], [answer, label]] {
             autoreleasepool(|_| {
                 let mut world = World::new(marker);
@@ -379,12 +421,11 @@ mod windows {
                 world.frame(AWAY, 0);
                 world.draw(second, MAIN);
                 world.frame(AWAY, 700);
-                let [x, y, w, h] = frame_of(&world.window_at(ANSWER));
-                let answer = Rect::new(x, MAIN.area.h - y - h, w, h);
-                let words = Rect::new(310.0, 127.0, 80.0, 26.0);
+                let answer = world.answer();
+                let words = Rect::new(1210.0, 67.0, 80.0, 26.0);
                 assert_eq!(answer.common(words), None, "{first} is there first");
                 world.frame(AWAY, 900);
-                assert_eq!(frame_of(&world.window_at(ANSWER)), [x, y, w, h], "it stays there");
+                assert_eq!(world.answer(), answer, "it stays there");
             });
         }
     }
@@ -443,7 +484,8 @@ mod windows {
         world.frame(AWAY, 0);
         let (yes, no) = (world.button("Yes"), world.button("No"));
         world.frame(yes, 10);
-        assert_eq!(world.touch(), Some(Touch::Over(true)));
+        let over = |since: Instant| Some(Touch::Over(Some(Waits::Question(since))));
+        assert_eq!(world.touch(), over(world.start));
         world.click(yes);
         assert_eq!(world.touch(), Some(Touch::Yes));
         world.click(no);
@@ -456,14 +498,15 @@ mod windows {
         assert_eq!(world.touch(), Some(Touch::No), "a no always counts");
         world.posting.store(false, Ordering::Relaxed);
 
-        world.stage.ask("Press Send", Duration::from_secs(60), Instant::now());
+        let since = Instant::now();
+        world.stage.ask("Press Send", Duration::from_secs(60), since);
         world.frame(yes, 20);
-        assert_eq!(world.touch(), Some(Touch::Over(true)), "it is another question");
+        assert_eq!(world.touch(), over(since), "it is another question");
         world.click(yes);
         assert_eq!(world.touch(), None, "nobody has read that yet");
 
         world.frame(AWAY, 30);
-        assert_eq!(world.touch(), Some(Touch::Over(false)));
+        assert_eq!(world.touch(), Some(Touch::Over(None)));
         assert_eq!(world.windows_at(CATCHER).len(), 0);
     }
 
@@ -530,6 +573,84 @@ mod windows {
         card.makeFirstResponder(Some(&text));
         assert!(text.performKeyEquivalent(&key(0, "a", false)));
         assert_eq!(text.selectedRange().length, "It is done.".len());
+    }
+
+    /// The place of one of its buttons on the screen.
+    fn button_of(card: &NSWindow, says: &str) -> Point {
+        let button = buttons(&card.contentView().unwrap())
+            .into_iter()
+            .find(|button| button.accessibilityLabel().unwrap().to_string() == says);
+        let button = button.unwrap();
+        let area = card.convertRectToScreen(button.convertRect_toView(button.bounds(), None));
+        let (middle, up) = (area.size.width / 2.0, area.size.height / 2.0);
+        Point::new(area.origin.x + middle, MAIN.area.h - area.origin.y - up)
+    }
+
+    fn the_agent_takes_its_answer_away(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.draw("answer \"It is done.\"", MAIN);
+        world.frame(AWAY, 700);
+        let press = |world: &mut World, says: &str| {
+            // Whoever has a window keeps it among those of the app.
+            autoreleasepool(|_| {
+                let card = world.window_at(ANSWER);
+                for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
+                    card.sendEvent(&posted(&click(&card, kind, button_of(&card, says))));
+                }
+            });
+            world.touch()
+        };
+        for says in ["Copy the answer", "Type the answer where you are"] {
+            assert_eq!(press(&mut world, says), None, "{says}: that is for the user");
+        }
+        let closed = press(&mut world, "Dismiss the answer (Esc)").unwrap();
+        assert_eq!(closed, Touch::Dismiss(1));
+        world.touched(&closed, 800);
+        world.frame(AWAY, 1000);
+        assert_eq!(world.windows_at(ANSWER).len(), 0, "it has faded");
+
+        world.draw_at("answer \"It is done.\"", MAIN, 1000);
+        world.frame(AWAY, 1700);
+        assert_eq!(world.windows_at(ANSWER).len(), 1);
+        world.draw_at("clear", MAIN, 1700);
+        world.frame(AWAY, 1900);
+        assert_eq!(world.windows_at(ANSWER).len(), 0, "with a line as well");
+    }
+
+    fn what_is_read_waits_for_the_pointer(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.stage.choose(Choices {
+            follows_pointer: false,
+            ..Choices::default()
+        });
+        world.frame(AWAY, 0);
+        world.draw("answer \"It is done.\"", MAIN);
+        world.stage.say("It is done too.", world.start);
+        world.frame(AWAY, 700);
+        assert_eq!(world.touch(), None);
+        let answer = world.answer().center();
+        world.moved(answer, true, 710);
+        assert_eq!(world.touch(), None, "the agent took it there");
+        world.moved(answer, false, 720);
+        let over = world.touch().unwrap();
+        assert_eq!(over, Touch::Over(Some(Waits::Answer(1))));
+        world.touched(&over, 720);
+        world.frame(answer, 60_000);
+        assert_eq!(world.windows_at(ANSWER).len(), 1);
+        world.frame(AWAY, 60_010);
+        let left = world.touch().unwrap();
+        assert_eq!(left, Touch::Over(None));
+        world.touched(&left, 60_010);
+        world.frame(AWAY, 64_000);
+        assert_eq!(world.windows_at(ANSWER).len(), 0, "3 seconds later it goes");
+
+        let said = world.start + Duration::from_secs(65);
+        world.stage.say("It is done too.", said);
+        world.frame(AWAY, 65_000);
+        world.frame(AWAY, 66_000);
+        // What it says hangs from the companion, which hangs from the pointer.
+        world.frame(Point::new(AWAY.x + 100.0, AWAY.y + 64.0), 66_010);
+        assert_eq!(world.touch(), Some(Touch::Over(Some(Waits::Words(said)))));
     }
 
     fn buttons(view: &NSView) -> Vec<Retained<NSButton>> {

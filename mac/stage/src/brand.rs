@@ -27,6 +27,8 @@ pub const AMBER: Pair = [0xC27400, 0xFFC15C];
 /// All is well.
 pub const GREEN: Pair = [0x0C8F62, 0x4ADE9F];
 pub const RED: Pair = [0xD92D5B, 0xFF6B8E];
+/// What the agent answers, to be told from what the user says.
+pub const ANSWER: Pair = [0x0A2D9E, 0xA9E1FF];
 /// Of words, and of those that matter less.
 pub const INK: Pair = [0x14151C, 0xF5F6FA];
 pub const PALE_INK: Pair = [0x555A68, 0xA9AEBD];
@@ -43,6 +45,27 @@ mod tests {
         for fill in FILL {
             let contrast = contrast(Colour::hex(0xFFFFFF), Colour::hex(fill));
             assert!(contrast >= 4.5, "{fill:06X}: {contrast}");
+        }
+    }
+
+    /// The glass under words as macOS shows it: the darkest of the light one,
+    /// over black and over photographs, and the lightest of the dark one, over
+    /// white and over the same.
+    const GLASS: [[u32; 4]; 2] = [
+        [0xD0D2DA, 0xD1D5DC, 0xCBD7FD, 0xD0D8E0],
+        [0x3D3F47, 0x1C4457, 0x323E4A, 0x393B5A],
+    ];
+
+    #[test]
+    fn an_answer_can_be_read_and_told_from_what_the_user_says() {
+        for (look, glasses) in GLASS.iter().enumerate() {
+            let answer = ANSWER[look];
+            for glass in glasses {
+                let contrast = contrast(Colour::hex(answer), Colour::hex(*glass));
+                assert!(contrast >= 7.0, "{answer:06X} on {glass:06X}: {contrast}");
+            }
+            let blue = |ink: u32| f64::from(ink & 0xFF) - f64::from(ink >> 16);
+            assert!(blue(answer) - blue(INK[look]) > 70.0, "{answer:06X}");
         }
     }
 

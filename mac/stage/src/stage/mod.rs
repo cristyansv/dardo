@@ -13,10 +13,10 @@ use tokio::sync::watch;
 use crate::board::Board;
 use crate::bubble::{Bubble, Voice};
 use crate::choices::Choices;
-use crate::mood::Moods;
+use crate::mood::{Mood, Moods};
 use crate::question::Question;
 use crate::scene::{Does, Scene, Trip};
-use crate::touch::Touch;
+use crate::touch::{Touch, Waits};
 
 /// Everything Freefall shows over the screen. Whoever runs the app tells it
 /// what happens; an [`Overlay`](crate::Overlay) paints what follows.
@@ -68,6 +68,9 @@ impl Stage {
     pub fn microphone(&mut self, open: bool, now: Instant) {
         if self.microphone != open {
             self.microphone = open;
+            if open {
+                self.user_begins();
+            }
             let label = if open { Label::Listening } else { self.label };
             self.change(|scene| scene.moods.label(label, open, now));
         }
@@ -95,13 +98,31 @@ impl Stage {
         self.change(|scene| scene.moods.done(now));
     }
 
+    /// Right after an error it says all of what went wrong.
     pub fn say(&mut self, text: &str, now: Instant) {
-        self.speak(text, Voice::Said, now);
+        let failed = self.scene.borrow().moods.at(now).mood == Mood::Error;
+        self.speak(text, if failed { Voice::Warns } else { Voice::Said }, now);
     }
 
     /// The user's words, as they are heard: all of them so far.
     pub fn transcript(&mut self, text: &str, now: Instant) {
+        let is_known = {
+            let scene = self.scene.borrow();
+            let heard = scene.bubble.as_ref().filter(|bubble| bubble.voice == Voice::Heard);
+            heard.is_some_and(|heard| heard.is_same(text))
+        };
+        if !text.trim().is_empty() && !is_known {
+            self.user_begins();
+        }
         self.speak(text, Voice::Heard, now);
+    }
+
+    /// To talk, or to write what they want: nothing that there was to read
+    /// stays. The app says it for what it hears of in another way.
+    pub fn user_begins(&mut self) {
+        self.board.drop_answers();
+        self.show_board();
+        self.change(Scene::hush);
     }
 
     /// What the agent writes into an app. The app has it before it is here.
@@ -125,7 +146,7 @@ impl Stage {
     }
 
     /// `None`: there is no question, or its time stands still because the
-    /// pointer is over it. It changes with [`Touch::Over`].
+    /// pointer is on it. It changes with [`Touch::Over`].
     pub fn question_left(&self, now: Instant) -> Option<Duration> {
         let scene = self.scene.borrow();
         let question = scene.question.as_ref().filter(|question| !question.is_held())?;
@@ -191,12 +212,13 @@ impl Stage {
                 self.answered(*touch == Touch::Yes, now);
                 None
             }
-            Touch::Over(over) => {
-                self.change(|scene| {
-                    if let Some(question) = &mut scene.question {
-                        question.point(*over, now);
-                    }
-                });
+            Touch::Over(on) => {
+                let answer = match on {
+                    Some(Waits::Answer(number)) => Some(*number),
+                    _ => None,
+                };
+                self.board.point(answer, now);
+                self.change(|scene| scene.point(*on, now));
                 None
             }
             Touch::Stop | Touch::Copy(_) | Touch::Insert(_) => None,
@@ -333,13 +355,14 @@ mod tests {
         world.stage.label(Label::Asking, world.start);
         world.stage.ask("Press Send", Duration::from_secs(3), world.start);
         assert_eq!(world.stage.question_left(world.at(1000)), Some(Duration::from_secs(2)));
-        world.stage.touched(&Touch::Over(true), world.at(1000));
+        let over = Touch::Over(Some(Waits::Question(world.start)));
+        world.stage.touched(&over, world.at(1000));
         assert_eq!(
             world.stage.question_left(world.at(1000)),
             None,
             "it waits for the user now"
         );
-        world.stage.touched(&Touch::Over(false), world.at(5000));
+        world.stage.touched(&Touch::Over(None), world.at(5000));
         assert_eq!(world.stage.question_left(world.at(5000)), Some(Duration::from_secs(2)));
         world.stage.error("No connection", world.at(5000));
         assert!(world.scene().question.is_some(), "what else happens does not answer it");
@@ -404,7 +427,7 @@ mod tests {
         let mut world = World::new();
         assert_eq!(world.scene().says(world.start), None);
         world.stage.error("No connection", world.start);
-        let words = |world: &World| match world.scene().says(world.at(3900)) {
+        let words = |world: &World| match world.scene().says(world.at(3700)) {
             Some(Says::Bubble(bubble)) => Some(bubble.text.clone()),
             Some(Says::Question(question)) => Some(question.about.clone()),
             None => None,
@@ -414,6 +437,109 @@ mod tests {
         assert_eq!(words(&world).as_deref(), Some("I cannot reach the brain. Is it on?"));
         world.stage.ask("Press Send", Duration::from_secs(3), world.start);
         assert_eq!(words(&world).as_deref(), Some("Press Send"));
+    }
+
+    /// What there is to read, by what it is.
+    fn read(world: &World, ms: u64) -> Vec<String> {
+        let now = world.at(ms);
+        let scene = world.scene();
+        let there = scene.marks.iter().filter(|mark| !mark.life.is_gone(now));
+        let mut all: Vec<String> = there.map(|mark| mark.drawing.words.clone()).collect();
+        if let Some(Says::Bubble(bubble)) = scene.says(now) {
+            all.push(format!("{:?}: {}", bubble.voice, bubble.text));
+        }
+        all
+    }
+
+    #[test]
+    fn a_new_answer_takes_the_place_of_the_old_one() {
+        let mut world = World::new();
+        world.draw_at("answer \"It is Tuesday.\"", 0).unwrap();
+        world.draw_at("answer \"It is here.\" @b keep", 1000).unwrap();
+        assert_eq!(read(&world, 1000), ["It is here."]);
+        // 3 seconds, 11 letters, and it fades.
+        assert_eq!(read(&world, 5459), ["It is here."]);
+        assert!(read(&world, 5460).is_empty(), "by itself");
+        world.draw_at("answer \"It is Tuesday.\"", 6000).unwrap();
+        let number = world.scene().marks[0].number;
+        world
+            .stage
+            .touched(&Touch::Over(Some(Waits::Answer(number))), world.at(7000));
+        assert_eq!(read(&world, 90_000), ["It is Tuesday."], "the pointer is on it");
+        world.stage.touched(&Touch::Over(None), world.at(90_000));
+        assert_eq!(read(&world, 93_000), ["It is Tuesday."]);
+        assert!(read(&world, 93_800).is_empty());
+    }
+
+    #[test]
+    fn nothing_to_read_stays_when_the_user_begins() {
+        let ways: [fn(&mut World); 4] = [
+            |world| world.stage.microphone(true, world.at(500)),
+            |world| world.stage.transcript("open Notes", world.at(500)),
+            |world| world.stage.user_begins(),
+            |world| {
+                world.stage.clear(world.at(500));
+            },
+        ];
+        for (n, begin) in ways.iter().enumerate() {
+            for tell in [
+                |world: &mut World| world.stage.say("It is Tuesday.", world.at(10)),
+                |world: &mut World| world.stage.error("No connection", world.at(10)),
+            ] {
+                let mut world = World::new();
+                world.draw("answer \"It is Tuesday.\"").unwrap();
+                tell(&mut world);
+                assert_eq!(read(&world, 500).len(), 2);
+                begin(&mut world);
+                let heard: &[&str] = if n == 1 { &["Heard: open Notes"] } else { &[] };
+                assert_eq!(read(&world, 500), heard);
+                assert_ne!(world.mood(500), Mood::Error);
+            }
+        }
+    }
+
+    #[test]
+    fn what_they_said_before_the_answer_takes_nothing_away() {
+        let mut world = World::new();
+        world.stage.transcript("what day is it", world.start);
+        world.draw("answer \"It is Tuesday.\"").unwrap();
+        world.stage.transcript("What day is it?", world.at(100));
+        assert_eq!(read(&world, 500), ["It is Tuesday.", "Heard: What day is it?"]);
+        world.stage.transcript(" ", world.at(200));
+        world.stage.microphone(false, world.at(200));
+        assert_eq!(read(&world, 500), ["It is Tuesday."]);
+        world.stage.transcript("What", world.at(300));
+        assert_eq!(read(&world, 500), ["Heard: What"]);
+    }
+
+    #[test]
+    fn what_goes_wrong_is_no_answer() {
+        let mut world = World::new();
+        world.stage.say("It is Tuesday.", world.start);
+        assert_eq!(read(&world, 100), ["Said: It is Tuesday."]);
+        world.stage.error("No connection", world.at(200));
+        world.stage.say("I cannot reach the brain. Is it on?", world.at(200));
+        assert_eq!(read(&world, 300), ["Warns: I cannot reach the brain. Is it on?"]);
+        world.stage.label(Label::Thinking, world.at(400));
+        world.stage.say("It is Tuesday.", world.at(500));
+        assert_eq!(read(&world, 600), ["Said: It is Tuesday."]);
+    }
+
+    #[test]
+    fn what_went_wrong_waits_for_the_pointer_too() {
+        for full in [None, Some("I cannot reach the brain. Is it on?")] {
+            let mut world = World::new();
+            world.stage.error("No connection", world.start);
+            if let Some(full) = full {
+                world.stage.say(full, world.start);
+            }
+            let over = Touch::Over(Some(Waits::Words(world.start)));
+            world.stage.touched(&over, world.at(1000));
+            assert_eq!(read(&world, 90_000).len(), 1, "{full:?}");
+            world.stage.touched(&Touch::Over(None), world.at(90_000));
+            assert_eq!(read(&world, 92_999).len(), 1);
+            assert!(read(&world, 93_000).is_empty());
+        }
     }
 
     #[test]

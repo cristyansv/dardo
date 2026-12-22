@@ -41,6 +41,10 @@ mod pictures {
     impl World {
         /// Lines of the agent, whose numbers are points here.
         fn draw(&mut self, lines: &[&str]) {
+            self.draw_at(lines, 0);
+        }
+
+        fn draw_at(&mut self, lines: &[&str], later: u64) {
             let area = Rect::new(0.0, 0.0, AREA.w, TALL);
             let picture = Mapping {
                 width: area.w as u32,
@@ -51,7 +55,7 @@ mod pictures {
             for text in lines {
                 let landing = Landing::find(&self.desk, &line(text), Some(picture), None, None, |_| Vec::new());
                 self.stage
-                    .draw(landing, self.start)
+                    .draw(landing, self.start + Duration::from_millis(later))
                     .unwrap_or_else(|error| panic!("{text}: {error}"));
             }
         }
@@ -61,18 +65,27 @@ mod pictures {
     type Story<'a> = (&'a str, u64, Tell<'a>);
     type Tell<'a> = &'a dyn Fn(&mut World);
 
-    const COMPANION: [Story; 16] = [
+    const COMPANION: [Story; 18] = [
         ("idle", 0, &|_| {}),
         ("listening", 100, &|world| {
             world.stage.microphone(true, world.start);
             world.stage.level(0.7);
         }),
-        ("heard", 460, &|world| {
+        ("heard", 520, &|world| {
             world.stage.microphone(true, world.start);
             world.stage.level(0.5);
             world.stage.transcript("Open the budget", world.start);
             let later = world.start + Duration::from_millis(400);
             world.stage.transcript("Open the budget and send it", later);
+        }),
+        ("question", 600, &|world| {
+            world.stage.microphone(true, world.start);
+            world.stage.level(0.5);
+            world.stage.transcript("When is my next meeting?", world.start);
+        }),
+        ("reply", 2000, &|world| {
+            let text = "At four, with the design team. It takes an hour.";
+            world.stage.say(text, world.start);
         }),
         ("thinking", 100, &|world| {
             world.stage.label(Label::Thinking, world.start)
@@ -142,7 +155,22 @@ mod pictures {
 
     const LONG: &str = r###"answer "## Export the search results as a PDF\nYou can do it from this window in four steps:\n1. Type what you want in the **Search** field (it already says `invoice`).\n2. Click **Search**. The results list shows 3 invoices.\n3. Open the one you need, for example *invoice result 1*.\n4. Press `cmd+p`, then choose **Save as PDF** in the print dialog.\n## Good to know\n- The PDF keeps the result's links.\n- Nothing is sent until you click **Send**.\n```\nFile > Print... > PDF > Save as PDF\n```\n---\nIf you do not see **Save as PDF**, update macOS and try again. That is all there is to it, and it works in every other app too.""###;
 
-    const ANSWERS: [Story; 4] = [
+    const TODAY: &str = r###"answer "## Today\n- **10:00** Review of the budget\n- **13:30** Lunch\n- **16:00** The design team, for an hour\n\nThe evening is free.""###;
+
+    /// On all of a display: the second one takes the place of the first.
+    const ROW: [Story; 2] = [
+        ("row-first", 1000, &|world| world.draw(&[TODAY])),
+        ("row-second", 3000, &|world| {
+            world.draw(&[TODAY]);
+            world.draw_at(
+                &["answer 420 260 \"The **budget** is this file. It is from Monday.\""],
+                2000,
+            );
+        }),
+    ];
+
+    const ANSWERS: [Story; 5] = [
+        ("answer-today", 1000, &|world| world.draw(&[TODAY])),
         ("answer", 1000, &|world| {
             world.draw(&["answer 30 60 \"The **Search** box is at the top.\"", "step 1 300 300"]);
         }),
@@ -258,6 +286,11 @@ mod pictures {
             scrolled: 0.0,
             companion: true,
         };
+        let whole = |stories| Scenes {
+            area: Rect::new(0.0, 0.0, 960.0, 600.0),
+            pointer: Point::new(380.0, 300.0),
+            ..told(stories)
+        };
         let tall = Rect::new(0.0, 0.0, AREA.w, TALL);
         let scrolled = |stories, scrolled| Scenes {
             scrolled,
@@ -290,6 +323,7 @@ mod pictures {
         for scenes in [
             told(&frames),
             told(&COMPANION),
+            whole(&ROW),
             drawn(&DRAWINGS, AREA),
             drawn(&ANSWERS, tall),
             scrolled(&SCROLLED[..1], 90.0),

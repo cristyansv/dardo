@@ -19,7 +19,7 @@ use crate::geometry::{Size, moved};
 use crate::layout::{self, Row};
 #[cfg(any(test, feature = "testing"))]
 use crate::paint::cut;
-use crate::paint::{Canvas, Glass, rect, sign};
+use crate::paint::{Canvas, Glass, Inks, rect, sign};
 use crate::reading::Reading;
 #[cfg(any(test, feature = "testing"))]
 use crate::reading::Scroll;
@@ -39,14 +39,20 @@ const AROUND: f64 = 12.0;
 pub(crate) struct Card {
     pub view: Retained<NSView>,
     pub size: Size,
+    /// Where the button is that closes it.
+    pub cross: Rect,
 }
 
 impl Card {
     /// `tell` hears what the user does with it.
     pub fn new(main: MainThreadMarker, canvas: Canvas, number: u64, answer: &Drawing, tell: Rc<dyn Fn(Touch)>) -> Card {
         let text = Reading::new(WIDTH, NSSize::new(SIDE, AROUND), main);
-        let accent = answer.colour.unwrap_or(canvas.look.accent());
-        let height = text.show(&answer.words, canvas, accent).min(HIGHEST - HEADER);
+        let inks = Inks {
+            words: canvas.look.answer(),
+            names: canvas.look.ink(),
+            signs: answer.colour.unwrap_or(canvas.look.accent()),
+        };
+        let height = text.show(&answer.words, canvas, inks).min(HIGHEST - HEADER);
         let size = Size::new(WIDTH, HEADER + height);
 
         let view = Sheet::new(main, size);
@@ -54,12 +60,19 @@ impl Card {
         text.view.setFrame(rect(Rect::new(0.0, HEADER, WIDTH, height)));
         view.addSubview(&text.view);
 
+        // From the right to the left.
         let mut right = WIDTH - TOP;
-        for button in buttons(main, canvas, number, &answer.words, tell) {
+        let mut put = |button: &Button| {
             let width = button.frame().size.width;
-            button.setFrame(rect(Rect::new(right - width, TOP, width, HEIGHT)));
+            let area = Rect::new(right - width, TOP, width, HEIGHT);
+            button.setFrame(rect(area));
             right -= width + 7.0;
-            view.addSubview(&button);
+            view.addSubview(button);
+            area
+        };
+        let cross = put(&closes(main, canvas, number, tell.clone()));
+        for button in uses(main, canvas, &answer.words, tell) {
+            put(&button);
         }
         view.setAccessibilityElement(true);
         // SAFETY: a constant of AppKit.
@@ -68,6 +81,7 @@ impl Card {
         Card {
             view: view.into_super(),
             size,
+            cross,
         }
     }
 
@@ -79,14 +93,17 @@ impl Card {
             .addSubview_positioned_relativeTo(&blur.view, NSWindowOrderingMode::Below, None);
     }
 
-    /// On a display, where it hides the least of what is `taken`.
+    /// On a display: always in the same corner, unless it hides there what it
+    /// is about, or what is `taken`.
     pub fn place(&self, about: Option<Rect>, display: Rect, taken: &Taken) -> Rect {
         let room = display.grown(-16.0);
         let under_menus = Rect::new(room.x, room.y + 24.0, room.w, room.h - 24.0);
-        let places = layout::card(self.size, about, under_menus, taken).into_iter();
         // A window is on whole points.
+        let places = layout::corners(self.size, under_menus);
         let places = places.map(|place| self.size.at(place.x.round(), place.y.round()));
-        taken.best(places).expect("there is a place for everything")
+        let mut taken = taken.clone();
+        taken.shapes.extend(about);
+        taken.best(places).expect("there are four")
     }
 
     /// For a picture: a layer that shows it. `above`: how much of a long text is
@@ -173,29 +190,29 @@ fn painted(main: MainThreadMarker, canvas: Canvas, answer: &Drawing, size: Size)
     view
 }
 
-/// From the right to the left.
-fn buttons(
-    main: MainThreadMarker,
-    canvas: Canvas,
-    number: u64,
-    text: &str,
-    tell: Rc<dyn Fn(Touch)>,
-) -> Vec<Retained<Button>> {
+/// The button that takes it away.
+fn closes(main: MainThreadMarker, canvas: Canvas, number: u64, tell: Rc<dyn Fn(Touch)>) -> Retained<Button> {
+    let close = Button::new(main, canvas, "Dismiss the answer (Esc)", move |_| {
+        tell(Touch::Dismiss(number));
+    });
+    close.show(Face::Symbol("xmark"));
+    close
+}
+
+/// Those that do something with its text.
+fn uses(main: MainThreadMarker, canvas: Canvas, text: &str, tell: Rc<dyn Fn(Touch)>) -> Vec<Retained<Button>> {
     let text = text.trim().to_owned();
     let telling = |touch: Touch| {
         let tell = tell.clone();
         move || tell(touch.clone())
     };
-    let close = telling(Touch::Dismiss(number));
-    let close = Button::new(main, canvas, "Dismiss the answer (Esc)", move |_| close());
-    close.show(Face::Symbol("xmark"));
     let copy = telling(Touch::Copy(text.clone()));
     let copy = Button::new(main, canvas, "Copy the answer", move |button| {
         copy();
         button.show(Face::Symbol("checkmark"));
     });
     copy.show(Face::Symbol("doc.on.doc"));
-    let mut buttons = vec![close, copy];
+    let mut buttons = vec![copy];
     if is_one_line(&text) {
         let insert = telling(Touch::Insert(text));
         let insert = Button::new(main, canvas, "Type the answer where you are", move |_| insert());

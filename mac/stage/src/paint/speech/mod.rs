@@ -1,13 +1,17 @@
-//! Words that come letter by letter, with a light on the newest of them.
+//! What is said by the companion. The agent's words come letter by letter,
+//! with a light on the newest of them, and the user's in plain ink.
+
+mod line;
 
 use std::time::{Duration, Instant};
 
-use freefall_system::{Point, Rect};
+use freefall_system::Point;
 use objc2::rc::Retained;
 use objc2_core_foundation::CGPoint;
 use objc2_quartz_core::{CAGradientLayer, CALayer};
 
-use super::canvas::{Canvas, cut, locate, shade};
+use self::line::{Line, Seen};
+use super::canvas::{Canvas, shade};
 use super::looping::Loop;
 use super::place::rect;
 use super::words::{Style, Words};
@@ -20,7 +24,7 @@ use crate::geometry::Size;
 use crate::layout::LINE;
 use crate::lettering::Letters;
 use crate::signs::signs;
-use crate::theme::{Glow, WHITE};
+use crate::theme::{Glow, Look};
 
 /// No line is longer than that.
 const WIDEST: f64 = 400.0;
@@ -28,10 +32,6 @@ const WIDEST: f64 = 400.0;
 const SIDE: f64 = 18.0;
 /// Of a long text only the last lines run by.
 const RUN: usize = 12;
-/// Letters come in over so much of a line behind the caret, and light is on so
-/// much of it.
-const SOFT: f64 = 20.0;
-const LIT: f64 = 150.0;
 /// So wide, and so much higher than the capitals at each end.
 const CARET: f64 = 2.0;
 const TALLER: f64 = 2.0;
@@ -66,34 +66,30 @@ pub(crate) struct Speech {
     page: Retained<CALayer>,
     lines: Vec<Line>,
     flow: Flow,
-    caret: Retained<CALayer>,
-    shine: Retained<CAGradientLayer>,
-    /// More can come after the last letter.
-    is_open: bool,
+    /// `None`: the words are the user's.
+    newest: Option<Newest>,
 }
 
-struct Line {
-    layer: Retained<CALayer>,
-    width: f64,
-    is_from_right: bool,
-    /// Its letters come in where this ends.
-    wipe: Retained<CAGradientLayer>,
-    /// The same letters, lit.
-    lit: Retained<CALayer>,
-    light: Retained<CAGradientLayer>,
+/// What is by the newest of the agent's letters.
+struct Newest {
+    caret: Retained<CALayer>,
+    shine: Retained<CAGradientLayer>,
+    /// The caret waits there for more.
+    is_open: bool,
 }
 
 impl Speech {
     /// `before`: what this one goes on from.
     pub fn new(canvas: Canvas, bubble: &Bubble, before: Option<&Speech>) -> Speech {
-        let ink = canvas.look.ink();
+        let ink = ink(bubble.voice, canvas.look);
         let shown = printed(bubble.voice, &bubble.text);
         let (style, text) = set(bubble.voice, &shown, before, ink);
         let rows = Rows {
             letters: style.letters(),
-            most: if bubble.voice == Voice::Said { STAYS } else { PASSES },
+            most: if bubble.is_to_read() { STAYS } else { PASSES },
         };
-        let is_open = bubble.voice != Voice::Said;
+        let is_open = bubble.voice == Voice::Typed;
+        let is_lit = bubble.voice != Voice::Heard;
         // What is heard or written flows: its last lines are the news.
         let (gone, all) = text.split_at(text.len().saturating_sub(RUN));
         let known: String = bubble.text.chars().take(bubble.known).collect();
@@ -121,22 +117,18 @@ impl Speech {
 
         let layer = canvas.group();
         let page = canvas.group();
-        let shine = shine(canvas);
-        page.addSublayer(&shine);
+        let newest = is_lit.then(|| Newest::new(canvas, rows.letters, is_open));
+        if let Some(newest) = &newest {
+            page.addSublayer(&newest.shine);
+        }
         let mut lines = Vec::new();
         for (words, width) in words.iter().zip(&widths) {
-            let line = Line::new(canvas, words, *width);
+            let line = Line::new(canvas, words, *width, is_lit);
             page.addSublayer(&line.layer);
             lines.push(line);
         }
-        let caret = caret(canvas, rows.letters);
-        page.addSublayer(&caret);
-        if is_open {
-            let waits = Loop {
-                waits: Duration::from_millis(500),
-                ..Loop::returning("opacity", 1.0, 0.2, Duration::from_millis(520))
-            };
-            waits.run(&caret, canvas);
+        if let Some(newest) = &newest {
+            page.addSublayer(&newest.caret);
         }
         layer.setMasksToBounds(true);
         layer.addSublayer(&page);
@@ -149,9 +141,7 @@ impl Speech {
             page,
             lines,
             flow: Flow::new(widths, from),
-            caret,
-            shine,
-            is_open,
+            newest,
         }
     }
 
@@ -160,9 +150,10 @@ impl Speech {
         self.layer.setCornerRadius(round);
     }
 
-    /// How much room it takes when so much of what is new has come.
+    /// How much room it takes when so much of what is new has come. What fades
+    /// in takes all of it at once.
     pub fn size(&self, come: f64) -> Size {
-        let along = self.flow.along(come);
+        let along = self.flow.along(if self.newest.is_some() { come } else { 1.0 });
         let rows = self.flow.rows(along).min(self.rows.most as f64);
         let wide = self.flow.width(along).ceil() + 2.0 * SIDE;
         Size::new(wide.max(LINE), self.rows.height(rows))
@@ -173,28 +164,23 @@ impl Speech {
         let light = bubble.light(now);
         let along = self.flow.along(come);
         let up = (self.flow.rows(along) - self.rows.most as f64).max(0.0);
-        for (n, (line, x)) in self.lines.iter().zip(self.flow.on_lines(along)).enumerate() {
-            line.show(x, light);
+        let ways = self.flow.on_lines(self.flow.along(0.0)).zip(self.flow.on_lines(along));
+        for (n, (line, (from, to))) in self.lines.iter().zip(ways).enumerate() {
+            line.show(Seen { from, to, come, light });
             line.go(up - n as f64);
             line.layer
                 .setPosition(CGPoint::new(self.left(line), self.rows.at(n as f64)));
         }
-        let (row, x) = self.flow.caret(along);
-        let next = Point::new(
-            self.lines.get(row).map_or(SIDE, |line| self.left(line) + line.next(x)),
-            self.rows.at(row as f64),
-        );
-        let caret = caret_size(self.rows.letters);
-        let from_right = self.lines.get(row).is_some_and(|line| line.is_from_right);
-        let from = next.moved(
-            if from_right { -AIR - CARET } else { AIR },
-            (self.rows.letters.pitch - caret.h) / 2.0,
-        );
-        self.caret.setFrame(rect(self.canvas.sharp(caret.at(from.x, from.y))));
-        self.caret.setHidden(!self.is_open && light == 0.0);
-        self.shine
-            .setFrame(rect(SHINE.around(next.moved(0.0, self.rows.letters.pitch / 2.0))));
-        self.shine.setOpacity(light as f32);
+        if let Some(newest) = &self.newest {
+            let (row, x) = self.flow.caret(along);
+            let line = self.lines.get(row);
+            let next = Point::new(
+                line.map_or(SIDE, |line| self.left(line) + line.next(x)),
+                self.rows.at(row as f64),
+            );
+            let is_from_right = line.is_some_and(|line| line.is_from_right);
+            newest.show(self.canvas, self.rows.letters, next, is_from_right, light);
+        }
         let gone = self.canvas.pixel(up * self.rows.letters.pitch);
         self.page.setPosition(CGPoint::new(0.0, -gone));
     }
@@ -224,68 +210,43 @@ impl Rows {
     }
 }
 
-impl Line {
-    /// Its places are from its top left corner.
-    fn new(canvas: Canvas, words: &Words, width: f64) -> Line {
-        let Letters { points, pitch, .. } = words.letters;
-        let is_from_right = words.typeset().is_from_right();
-        let place = Rect::new(0.0, 0.0, width, pitch);
-        // Some letters reach out of their line, and none of them is cut.
-        let across = |wide: f64| Rect::new(0.0, -points, wide, pitch + 2.0 * points);
-        let (from, to) = if is_from_right { (1.0, 0.0) } else { (0.0, 1.0) };
-        let layer = canvas.group();
-        layer.addSublayer(&canvas.line(words, place));
-        let lit = canvas.group();
-        let fresh = canvas.look.fresh();
-        let colours = [fresh[0].faded(0.0), fresh[0], fresh[1], fresh[2], fresh[3]];
-        let light = canvas.gradient(across(LIT), &colours, (from, 0.5), (to, 0.5));
-        lit.addSublayer(&light);
-        cut(&lit, &canvas.stencil(words, place));
-        layer.addSublayer(&lit);
-        let long = width + SOFT + points;
-        let colours = [WHITE, WHITE, WHITE.faded(0.0)];
-        let wipe = canvas.gradient(across(long), &colours, (from, 0.5), (to, 0.5));
-        locate(&wipe, &[0.0, 1.0 - SOFT / long, 1.0]);
-        Line {
-            layer,
-            width,
-            is_from_right,
-            wipe,
-            lit,
-            light,
+impl Newest {
+    fn new(canvas: Canvas, letters: Letters, is_open: bool) -> Newest {
+        let caret = caret(canvas, letters);
+        if is_open {
+            let waits = Loop {
+                waits: Duration::from_millis(500),
+                ..Loop::returning("opacity", 1.0, 0.2, Duration::from_millis(520))
+            };
+            waits.run(&caret, canvas);
+        }
+        Newest {
+            caret,
+            shine: shine(canvas),
+            is_open,
         }
     }
 
-    /// Where the next letter begins, so far from the first one.
-    fn next(&self, along: f64) -> f64 {
-        if self.is_from_right { self.width - along } else { along }
+    /// `next`: the top of the line where the next letter begins.
+    fn show(&self, canvas: Canvas, letters: Letters, next: Point, is_from_right: bool, light: f64) {
+        let caret = caret_size(letters);
+        let from = next.moved(
+            if is_from_right { -AIR - CARET } else { AIR },
+            (letters.pitch - caret.h) / 2.0,
+        );
+        self.caret.setFrame(rect(canvas.sharp(caret.at(from.x, from.y))));
+        self.caret.setHidden(!self.is_open && light == 0.0);
+        self.shine
+            .setFrame(rect(SHINE.around(next.moved(0.0, letters.pitch / 2.0))));
+        self.shine.setOpacity(light as f32);
     }
+}
 
-    /// So much of its way up, out of the glass. It has faded before it gets
-    /// there.
-    fn go(&self, share: f64) {
-        let left = 1.0 - share.clamp(0.0, 1.0);
-        self.layer.setOpacity((left * left) as f32);
-    }
-
-    /// `x`: where the caret is, from its start.
-    fn show(&self, x: f64, light: f64) {
-        self.layer.setHidden(x <= 0.0);
-        // When the caret has come to the end, the last letters still do.
-        let end = x + SOFT * (4.0 * (1.0 - light)).min(1.0);
-        if end >= self.width + SOFT {
-            // SAFETY: a layer needs no mask.
-            unsafe { self.layer.setMask(None) };
-        } else {
-            let middle = self.next(end - self.wipe.bounds().size.width / 2.0);
-            self.wipe.setPosition(CGPoint::new(middle, self.wipe.position().y));
-            cut(&self.layer, &self.wipe);
-        }
-        let is_lit = light > 0.0 && x - LIT < self.width;
-        self.lit.setHidden(!is_lit);
-        self.lit.setOpacity(light as f32);
-        let middle = self.next(x + 6.0 - LIT / 2.0);
-        self.light.setPosition(CGPoint::new(middle, self.light.position().y));
+/// Of an answer in a colour of its own: one sees at a glance who says it.
+fn ink(voice: Voice, look: Look) -> Colour {
+    match voice {
+        Voice::Said => look.answer(),
+        Voice::Heard | Voice::Warns | Voice::Typed => look.ink(),
     }
 }
 
@@ -293,7 +254,7 @@ impl Line {
 fn printed(voice: Voice, text: &str) -> String {
     match voice {
         Voice::Typed => text.to_owned(),
-        Voice::Heard | Voice::Said => signs(text),
+        Voice::Heard | Voice::Said | Voice::Warns => signs(text),
     }
 }
 
@@ -311,12 +272,12 @@ fn set(voice: Voice, text: &str, before: Option<&Speech>, ink: Colour) -> (Style
     }
     match voice {
         Voice::Heard => (Style::Large, going_on(&[], text, |text| large(text, WIDEST))),
-        Voice::Said if large(text, WIDEST).len() > SHORT => {
+        Voice::Said | Voice::Warns if large(text, WIDEST).len() > SHORT => {
             let small = lines(Style::Body);
             let text = fitted(text, |text| small(text, WIDEST).len() <= STAYS);
             (Style::Body, balanced(&text, WIDEST, small))
         }
-        Voice::Said | Voice::Typed => (Style::Large, balanced(text, WIDEST, large)),
+        Voice::Said | Voice::Warns | Voice::Typed => (Style::Large, balanced(text, WIDEST, large)),
     }
 }
 
@@ -344,8 +305,11 @@ fn shine(canvas: Canvas) -> Retained<CAGradientLayer> {
 
 #[cfg(test)]
 mod tests {
+    use objc2_core_foundation::CGRect;
+
     use super::*;
-    use crate::theme::Look;
+    use crate::paint::covered;
+    use crate::theme::WHITE;
 
     const FOUND: &str = "I found three budgets. The newest one is from Monday.";
 
@@ -423,11 +387,76 @@ mod tests {
         speech
     }
 
+    fn caret_of(speech: &Speech) -> CGRect {
+        speech.newest.as_ref().unwrap().caret.frame()
+    }
+
+    #[test]
+    fn one_sees_at_a_glance_who_says_it() {
+        for is_dark in [false, true] {
+            let look = Look {
+                is_dark,
+                ..Look::default()
+            };
+            assert_eq!(ink(Voice::Said, look), look.answer());
+            for voice in [Voice::Heard, Voice::Warns, Voice::Typed] {
+                assert_eq!(ink(voice, look), look.ink(), "{voice:?}");
+            }
+        }
+        let is_lit = [Voice::Heard, Voice::Said, Voice::Warns, Voice::Typed]
+            .map(|voice| come("Open the budget", voice).newest.is_some());
+        assert_eq!(is_lit, [false, true, true, true]);
+    }
+
+    /// How much ink there is of the letters that were there before, and of the
+    /// new ones, when so much of those has come.
+    fn inks(speech: &Speech, bubble: &Bubble, come: f64) -> [u64; 2] {
+        speech.fit(speech.size(1.0), LINE / 2.0);
+        speech.show(bubble, come, bubble.since);
+        let (ink, wide) = covered(&speech.layer, speech.size(1.0), 2.0);
+        speech.layer.removeFromSuperlayer();
+        let new = ((SIDE + speech.flow.along(0.0)) * 2.0) as usize;
+        [0..new, new..wide].map(|part| {
+            let rows = ink.chunks(wide).flat_map(|row| &row[part.clone()]);
+            rows.map(|ink| u64::from(*ink)).sum()
+        })
+    }
+
+    #[test]
+    fn what_the_user_says_only_fades_in_and_the_rest_stays() {
+        let canvas = Canvas {
+            look: Look::default(),
+            scale: 2.0,
+            still_at: Some(Duration::ZERO),
+        };
+        let start = Instant::now();
+        let first = Bubble::new("Open the budget", Voice::Heard, None, start);
+        let before = Speech::new(canvas, &first, None);
+        let [none, all] = [0.0, 1.0].map(|come| inks(&before, &first, come));
+        assert!(none == [0, 0] && all[1] > 0, "{none:?} {all:?}");
+        let later = start + Duration::from_secs(1);
+        let more = Bubble::new("Open the budget and send it now", Voice::Heard, Some(&first), later);
+        let speech = Speech::new(canvas, &more, Some(&before));
+        let [none, some, all] = [0.0, 0.5, 1.0].map(|come| inks(&speech, &more, come));
+        assert!(
+            none[0] > 0 && none[0] == some[0] && some[0] == all[0],
+            "{none:?} {some:?} {all:?}"
+        );
+        assert_eq!(none[1], 0, "its new words are not there yet");
+        let share = some[1] as f64 / all[1] as f64;
+        assert!((share - 0.25).abs() < 0.03, "all of them come together: {share}");
+        assert_eq!(
+            speech.size(0.0),
+            speech.size(1.0),
+            "the glass is as large as it will be"
+        );
+    }
+
     #[test]
     fn the_caret_stands_where_the_next_letter_will() {
         for text in ["Open", "Open the ", "office ✓", "Ñandú 🎯", ""] {
             let speech = come(text, Voice::Typed);
-            let caret = speech.caret.frame();
+            let caret = caret_of(&speech);
             let width = Words::new(text, Style::Large, WHITE).typeset().width();
             assert!(
                 (caret.min().x - SIDE - width - AIR).abs() <= 0.25,
@@ -437,7 +466,7 @@ mod tests {
             assert_eq!(caret.min().y + caret.size.height / 2.0, LINE / 2.0, "{text}");
         }
         let hebrew = come("שלום", Voice::Typed);
-        let caret = hebrew.caret.frame().max().x;
+        let caret = caret_of(&hebrew).max().x;
         assert!((caret - (SIDE - AIR)).abs() < 1.0, "at its left end: {caret}");
     }
 
@@ -453,7 +482,7 @@ mod tests {
             speech.show(&bubble, come, start);
             let right = line.layer.position().x + line.width;
             assert!((right - (size.w - SIDE)).abs() < 1.0, "it begins at the right side");
-            let caret = speech.caret.frame();
+            let caret = caret_of(&speech);
             assert!((caret.max().x - (SIDE - AIR)).abs() < 1.0, "{come}: {caret:?}");
         }
     }

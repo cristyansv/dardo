@@ -12,7 +12,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSRect, NSString};
 
 use super::menu;
-use crate::draw::{Act, Target, icon};
+use crate::draw::{Act, Sign, Target, icon};
 use crate::own::Todo;
 use crate::page::button;
 use crate::place::Display;
@@ -49,7 +49,7 @@ impl Icon {
         if self.status.replace(Some(status)) == Some(status) {
             return;
         }
-        self.button.setImage(Some(&icon(is_busy(status))));
+        self.button.setImage(Some(&icon(sign(status))));
         let words = format!("Freefall, {}", status.words().to_lowercase());
         self.button.setAccessibilityLabel(Some(&NSString::from_str(&words)));
     }
@@ -86,10 +86,13 @@ impl Icon {
     }
 }
 
-fn is_busy(status: Status) -> bool {
+fn sign(status: Status) -> Sign {
     match status {
-        Status::Listening | Status::Thinking | Status::Working | Status::Asking => true,
-        Status::NeedsYou | Status::Starting | Status::Ready | Status::Paused => false,
+        Status::Ready => Sign::Ready,
+        Status::Listening => Sign::Hears,
+        Status::Thinking | Status::Working => Sign::Works,
+        Status::NeedsYou | Status::Asking => Sign::Waits,
+        Status::Starting | Status::Paused => Sign::Off,
     }
 }
 
@@ -101,19 +104,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn it_has_an_orange_dot_while_something_goes_on() {
-        let live = || Talk::Live {
+    fn it_says_how_things_are() {
+        let live = Talk::Live {
             with: "Gemini".into(),
             fps: None,
         };
-        for (doing, talk, busy) in [
-            (Label::Listening, Talk::Off, false),
-            (Label::Listening, Talk::Held, true),
-            (Label::Thinking, Talk::Off, true),
-            (Label::Working, Talk::Off, true),
-            (Label::Asking, Talk::Off, true),
-            (Label::Paused, Talk::Off, false),
-            (Label::Paused, live(), true),
+        for (doing, talk, says) in [
+            (Label::Listening, Talk::Off, Sign::Ready),
+            (Label::Listening, Talk::Held, Sign::Hears),
+            (Label::Paused, live, Sign::Hears),
+            (Label::Thinking, Talk::Off, Sign::Works),
+            (Label::Working, Talk::Off, Sign::Works),
+            (Label::Asking, Talk::Off, Sign::Waits),
+            (Label::Paused, Talk::Off, Sign::Off),
         ] {
             let doing = Some(doing);
             let view = View {
@@ -121,9 +124,9 @@ mod tests {
                 talk,
                 ..View::default()
             };
-            assert_eq!(is_busy(view.status()), busy, "{doing:?}");
+            assert_eq!(sign(view.status()), says, "{doing:?}");
         }
-        // The rest of the time it has the colour of the others.
-        assert!(icon(false).isTemplate() && !icon(true).isTemplate());
+        assert_eq!(sign(Status::NeedsYou), Sign::Waits);
+        assert_eq!(sign(View::default().status()), Sign::Off, "it starts");
     }
 }

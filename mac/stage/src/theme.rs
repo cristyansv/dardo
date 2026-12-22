@@ -53,6 +53,11 @@ impl Look {
         self.pick(brand::INK)
     }
 
+    /// Of the words of an answer.
+    pub fn answer(self) -> Colour {
+        self.pick(brand::ANSWER)
+    }
+
     /// What words are on where nothing blurs the screen behind them.
     pub fn surface(self) -> Colour {
         self.pick(brand::SURFACE)

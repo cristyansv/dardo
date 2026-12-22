@@ -226,7 +226,7 @@ impl Drawn {
 /// For the words of a drawing, where they hide the least.
 fn room(canvas: Canvas, shape: &Shape, size: Size, display: Rect, taken: &Taken) -> Rect {
     let places = match shape {
-        Shape::Note(about) => layout::card(size, Some(*about), display.grown(-8.0), taken),
+        Shape::Note(about) => layout::note(size, *about, display.grown(-8.0), taken),
         shape => layout::label(shape, size, display, taken),
     };
     let best = taken.best(places.into_iter().map(|place| canvas.sharp(place)));

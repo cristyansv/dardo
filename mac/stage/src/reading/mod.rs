@@ -8,8 +8,7 @@ use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send}
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSTextView};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
-use crate::colour::Colour;
-use crate::paint::{Canvas, Capped, letters_as_they_are, page};
+use crate::paint::{Canvas, Capped, Inks, letters_as_they_are, page};
 use crate::theme::Look;
 pub use scroll::Scroll;
 
@@ -51,16 +50,20 @@ impl Reading {
             scale,
             still_at: None,
         };
-        self.show(words, canvas, look.accent())
+        let inks = Inks {
+            words: look.ink(),
+            names: look.ink(),
+            signs: look.accent(),
+        };
+        self.show(words, canvas, inks)
     }
 
-    /// `accent`: of the signs of its lists.
-    pub(crate) fn show(&self, words: &str, canvas: Canvas, accent: Colour) -> f64 {
+    pub(crate) fn show(&self, words: &str, canvas: Canvas, inks: Inks) -> f64 {
         self.lines.wear(canvas.look);
         // SAFETY: the view keeps its parts as long as it lives.
         let (storage, room) = unsafe { (self.text.textStorage(), self.text.textContainer()) };
         if let Some(storage) = storage {
-            storage.setAttributedString(&page(words, canvas, accent));
+            storage.setAttributedString(&page(words, canvas, inks));
         }
         let height = room.map_or(0.0, |room| {
             self.lines.ensureLayoutForTextContainer(&room);

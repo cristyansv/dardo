@@ -74,6 +74,11 @@ impl OnCompanion {
         self.painter.pressed().is_some()
     }
 
+    /// Whether its words are at a place.
+    pub fn says_at(&self, place: Point) -> bool {
+        self.painter.says().is_some_and(|area| area.contains(place))
+    }
+
     /// The part of the pill at a place, and all of the pill.
     pub fn at(&self, place: Point) -> Option<(Target, Rect)> {
         let pill = self.painter.pressed()?.grown(2.0);

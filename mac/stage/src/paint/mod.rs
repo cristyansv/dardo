@@ -48,7 +48,7 @@ pub(crate) use logo::logo;
 pub(crate) use outline::Outline;
 #[cfg(test)]
 pub(crate) use outline::holds;
-pub(crate) use page::page;
+pub(crate) use page::{Inks, page};
 pub(crate) use parts::sign;
 #[cfg(test)]
 pub(crate) use picture::covered;

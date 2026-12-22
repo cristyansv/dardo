@@ -254,9 +254,9 @@ mod tests {
         let (half, _) = world.show(126);
         let (all, _) = world.show(252);
         assert!(half.w > LINE && half.w < all.w && half.h == LINE, "{half:?} {all:?}");
-        assert_eq!(world.show(752), (all, Some(3232)), "it waits to be read");
-        assert_eq!(world.show(3232), (all, Some(3232)), "and fades");
-        assert_eq!(world.show(3500), (all, None));
+        assert_eq!(world.show(752), (all, Some(4332)), "it waits to be read");
+        assert_eq!(world.show(4332), (all, Some(4332)), "and fades");
+        assert_eq!(world.show(4600), (all, None));
         assert_eq!(world.capsule.pane(), None);
     }
 
@@ -295,16 +295,16 @@ mod tests {
         world.show(0);
         world.show(1000);
         assert_eq!(layers(&world), 2, "the glass and the words");
-        world.show(3300);
-        world.show(3500);
-        assert_eq!(layers(&world), 1, "they have faded");
-        world.stage.transcript("send it", world.at(4000));
-        world.show(4000);
         world.show(4400);
-        world.stage.ask("Press Send", Duration::from_secs(5), world.at(5000));
+        world.show(4600);
+        assert_eq!(layers(&world), 1, "they have faded");
+        world.stage.transcript("send it", world.at(5000));
         world.show(5000);
+        world.show(5400);
+        world.stage.ask("Press Send", Duration::from_secs(5), world.at(6000));
+        world.show(6000);
         assert_eq!(layers(&world), 3, "one goes while the other comes");
-        world.show(5300);
+        world.show(6300);
         assert_eq!(layers(&world), 2, "it is gone");
     }
 

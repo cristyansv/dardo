@@ -38,6 +38,7 @@ mod scene;
 mod shape;
 mod signs;
 mod stage;
+mod stay;
 mod taken;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
@@ -53,4 +54,4 @@ pub use paint::{Setting, Text, letters_as_they_are, spoken};
 pub use reading::{Reading, Scroll};
 pub use scene::Scene;
 pub use stage::Stage;
-pub use touch::Touch;
+pub use touch::{Touch, Waits};

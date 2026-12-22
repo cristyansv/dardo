@@ -1,6 +1,5 @@
 //! All that the agent draws on a display.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -65,10 +64,10 @@ impl Drawings {
         on(scene, display, now).next().is_some()
     }
 
-    /// `cards`: where the answers are, by their numbers. Returns when it looks
+    /// `card`: the number of the answer, and where it is. Returns when it looks
     /// different the next time by itself.
-    pub fn show(&mut self, scene: &Scene, cards: &HashMap<u64, Rect>, now: Instant) -> Option<Instant> {
-        self.arrange(scene, cards, now);
+    pub fn show(&mut self, scene: &Scene, card: Option<(u64, Rect)>, now: Instant) -> Option<Instant> {
+        self.arrange(scene, card, now);
         let mut next = None;
         for Shown { mark, drawn, .. } in &self.marks {
             let life = mark.life.seen_with(self.canvas.look);
@@ -80,20 +79,20 @@ impl Drawings {
 
     /// What was painted before is painted again only when it is another, or
     /// when its words have to make room.
-    pub fn arrange(&mut self, scene: &Scene, cards: &HashMap<u64, Rect>, now: Instant) {
+    pub fn arrange(&mut self, scene: &Scene, card: Option<(u64, Rect)>, now: Instant) {
         let (canvas, display) = (self.canvas, self.display.area);
-        // The answers and the numbers of steps have their places. The words of
+        // The answer and the numbers of steps have their places. The words of
         // each drawing leave those free, and the words of the ones before it.
         let badge = |mark: &Arc<Mark>| match mark.drawing.shape {
             Shape::Step(_, at) => Some(Size::new(BADGE, BADGE).around(at)),
             _ => None,
         };
         let mut taken = Taken::default();
-        taken.words.extend(cards.values());
+        taken.words.extend(card.map(|(_, area)| area));
         taken.words.extend(on(scene, self.display, now).filter_map(badge));
         let mut before = std::mem::take(&mut self.marks);
         for (n, mark) in on(scene, self.display, now).enumerate() {
-            let card = cards.get(&mark.number).copied();
+            let card = card.filter(|(number, _)| *number == mark.number).map(|(_, area)| area);
             let shape = &mark.drawing.shape;
             let same = |shown: &Shown| {
                 let is_it = Arc::ptr_eq(&shown.mark, mark) && shown.card == card;
@@ -123,8 +122,7 @@ impl Drawings {
 
     /// What an answer should leave free.
     pub fn taken(&self) -> Taken {
-        let is_answer = |mark: &Mark| matches!(mark.drawing.shape, Shape::Answer(_));
-        let marks = self.marks.iter().filter(|shown| !is_answer(&shown.mark));
+        let marks = self.marks.iter().filter(|shown| !shown.mark.drawing.is_answer());
         Taken {
             words: marks.clone().flat_map(|shown| shown.drawn.reach.solids()).collect(),
             shapes: marks.filter_map(|shown| shown.mark.drawing.shape.bounds()).collect(),
@@ -208,7 +206,7 @@ mod tests {
         let (scene, display) = drawn(lines, start);
         let now = start + Duration::from_secs(1);
         let mut drawings = Drawings::new(CANVAS, display);
-        drawings.show(&scene, &HashMap::new(), now);
+        drawings.show(&scene, None, now);
         (drawings, scene, now)
     }
 
@@ -269,7 +267,7 @@ mod tests {
         let mut moved = (*scene.marks[0]).clone();
         moved.drawing.shape = moved.drawing.shape.moved(50.0, 0.0);
         scene.marks = [Arc::new(moved)].into();
-        drawings.show(&scene, &HashMap::new(), now);
+        drawings.show(&scene, None, now);
         drawings.hover(number);
         assert_eq!(drawings.close.as_ref().unwrap().area.center(), at(350.0, 100.0));
     }
@@ -317,7 +315,7 @@ mod tests {
                 marks: marks.iter().map(|n| all.marks[*n].clone()).collect(),
                 ..all.clone()
             };
-            drawings.show(&scene, &card.map(|card| (99, card)).into_iter().collect(), now);
+            drawings.show(&scene, card.map(|card| (99, card)), now);
             said(&drawings)
         };
         let first = show(&[0], None);
@@ -341,7 +339,7 @@ mod tests {
             "gone by then"
         );
         let mut drawings = Drawings::new(CANVAS, other);
-        assert_eq!(drawings.show(&scene, &HashMap::new(), start), None);
+        assert_eq!(drawings.show(&scene, None, start), None);
     }
 
     #[test]
@@ -350,7 +348,7 @@ mod tests {
         let (scene, display) = drawn(&["box 100 100 200 80"], start);
         let mut drawings = Drawings::new(CANVAS, display);
         let mut next = |ms: u64| {
-            let next = drawings.show(&scene, &HashMap::new(), start + Duration::from_millis(ms));
+            let next = drawings.show(&scene, None, start + Duration::from_millis(ms));
             next.map(|next| (next - start).as_millis())
         };
         assert_eq!(next(100), Some(100), "it is being drawn");
@@ -366,8 +364,8 @@ mod tests {
             let (scene, display) = drawn(&[line], start);
             assert!(Drawings::are_on(&scene, display, start));
             let mut drawings = Drawings::new(CANVAS, display);
-            let cards = card.map(|card| (scene.marks[0].number, card)).into_iter().collect();
-            drawings.show(&scene, &cards, start);
+            let card = card.map(|card| (scene.marks[0].number, card));
+            drawings.show(&scene, card, start);
             // SAFETY: nobody changes them meanwhile.
             unsafe { drawings.marks[0].drawn.layer.sublayers() }.map_or(0, |parts| parts.len())
         };

@@ -86,10 +86,7 @@ impl Canvas {
         layer.setFrame(rect(area));
         layer.setStartPoint(CGPoint::new(from.0, from.1));
         layer.setEndPoint(CGPoint::new(to.0, to.1));
-        let colours: Vec<_> = colours.iter().map(|ink| colour(*ink)).collect();
-        let colours: Vec<&AnyObject> = colours.iter().map(|ink| (**ink).as_ref()).collect();
-        // SAFETY: a gradient takes colours of Core Graphics.
-        unsafe { layer.setColors(Some(&NSArray::from_slice(&colours))) };
+        dye(&layer, colours);
         layer
     }
 
@@ -154,6 +151,14 @@ pub(crate) fn warm(canvas: Canvas) {
         words.lines(1.0);
         canvas.line(&words, words.line(f64::MAX).at(0.0, 0.0));
     }
+}
+
+/// The colours of a gradient, from its start to its end.
+pub(crate) fn dye(gradient: &CAGradientLayer, colours: &[Colour]) {
+    let colours: Vec<_> = colours.iter().map(|ink| colour(*ink)).collect();
+    let colours: Vec<&AnyObject> = colours.iter().map(|ink| (**ink).as_ref()).collect();
+    // SAFETY: a gradient takes colours of Core Graphics.
+    unsafe { gradient.setColors(Some(&NSArray::from_slice(&colours))) };
 }
 
 /// Where along a gradient each of its colours is.

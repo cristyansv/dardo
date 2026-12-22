@@ -34,8 +34,9 @@ const TO_STOP: Size = Size::new(8.0, TO_CAPSULE.h + ROUND);
 const CAPSULE: Size = Size::new(450.0, 172.0);
 /// How round the card of an answer is.
 pub(crate) const CARD: f64 = 24.0;
-/// Between a card and what it is about.
-const CARD_GAP: f64 = 14.0;
+/// Between a note and what it is about. When that is farther away a line goes
+/// there.
+const NEAR: f64 = 14.0;
 /// Between anything and the edge of the display.
 const EDGE: f64 = 8.0;
 
@@ -107,34 +108,35 @@ fn beside(places: Vec<Rect>, about: Option<Rect>) -> Vec<Rect> {
     if free.is_empty() { places } else { free }
 }
 
-/// Where a card can go, the best place first: beside what it is about, and
-/// never over that, or in a corner when it is about nothing in particular. All
-/// of them are inside of `room`.
-pub(crate) fn card(size: Size, about: Option<Rect>, room: Rect, taken: &Taken) -> Vec<Rect> {
-    let mut places = Vec::new();
-    if let Some(about) = about {
-        let right = size.at(about.right() + CARD_GAP, about.y);
-        places.extend([
-            right,
-            size.at(about.x - CARD_GAP - size.w, about.y),
-            size.at(about.x, about.bottom() + CARD_GAP),
-            size.at(about.x, about.y - CARD_GAP - size.h),
-        ]);
-        places.extend(taken.aside(right, about));
-    }
+/// Where a note can go, the best place first: beside what it is about, and
+/// never over that. All of them are inside of `room`.
+pub(crate) fn note(size: Size, about: Rect, room: Rect, taken: &Taken) -> Vec<Rect> {
+    let right = size.at(about.right() + NEAR, about.y);
+    let places = [
+        right,
+        size.at(about.x - NEAR - size.w, about.y),
+        size.at(about.x, about.bottom() + NEAR),
+        size.at(about.x, about.y - NEAR - size.h),
+    ];
+    let places = places.into_iter().chain(taken.aside(right, about));
+    let places = places.map(|place| inside(place, room)).chain(corners(size, room));
+    beside(places.collect(), Some(about.grown(1.0)))
+}
+
+/// Where the card of an answer can go. The user looks for it in the first
+/// corner; the others are for when it would hide something there.
+pub(crate) fn corners(size: Size, room: Rect) -> [Rect; 4] {
     let (left, top) = (room.x, room.y);
     let (right, bottom) = (room.right() - size.w, room.bottom() - size.h);
     let corners = [(right, top), (left, top), (right, bottom), (left, bottom)];
-    places.extend(corners.map(|(x, y)| size.at(x, y)));
-    let places = places.into_iter().map(|place| inside(place, room)).collect();
-    beside(places, about.map(|about| about.grown(1.0)))
+    corners.map(|(x, y)| inside(size.at(x, y), room))
 }
 
 /// From a card to what it is about. `None`: they are next to each other.
 pub(crate) fn link(card: Rect, about: Rect) -> Option<(Point, Point)> {
     let from = edge(card, about.center());
     let to = edge(about.grown(4.0), from);
-    (from.distance(to) > CARD_GAP).then_some((from, to))
+    (from.distance(to) > NEAR).then_some((from, to))
 }
 
 /// The button that takes a drawing away. The pointer finds it at its corner.
@@ -289,59 +291,61 @@ mod tests {
     }
 
     #[test]
-    fn a_card_stays_on_the_display() {
+    fn a_note_stays_on_the_display() {
         let size = Size::new(380.0, 300.0);
         let room = Rect::new(16.0, 40.0, 1480.0, 926.0);
-        let near = |x: f64, y: f64| Some(Rect::new(x, y, 50.0, 20.0));
+        let near = |x: f64, y: f64| Rect::new(x, y, 50.0, 20.0);
         let cases = [
-            ("about nothing: in the corner", None, (1116.0, 40.0)),
             ("right of it", near(100.0, 200.0), (164.0, 200.0)),
             ("left of it", near(1400.0, 200.0), (1006.0, 200.0)),
             ("at the bottom", near(100.0, 900.0), (164.0, 666.0)),
             (
                 "under something wide",
-                Some(Rect::new(50.0, 100.0, 1400.0, 20.0)),
+                Rect::new(50.0, 100.0, 1400.0, 20.0),
                 (50.0, 134.0),
             ),
             ("at the top", near(100.0, 0.0), (164.0, 40.0)),
         ];
         for (name, about, (x, y)) in cases {
-            let places = card(size, about, room, &Taken::default());
+            let places = note(size, about, room, &Taken::default());
             assert_eq!(places[0], size.at(x, y), "{name}");
         }
-        let tall = Size::new(380.0, 2000.0);
-        assert_eq!(card(tall, None, room, &Taken::default())[0].y, 40.0, "its top shows");
-        assert_eq!(
-            card(size, Some(DISPLAY), room, &Taken::default())[0],
-            size.at(1116.0, 40.0),
-            "about all of it"
-        );
+        let all = note(size, DISPLAY, room, &Taken::default())[0];
+        assert_eq!(all, size.at(1116.0, 40.0), "about all there is");
     }
 
     #[test]
-    fn a_card_hides_neither_what_it_is_about_nor_the_words_there() {
+    fn a_note_hides_neither_what_it_is_about_nor_the_words_there() {
         let size = Size::new(380.0, 300.0);
         let room = Rect::new(16.0, 40.0, 1480.0, 926.0);
         let about = Rect::new(600.0, 400.0, 100.0, 40.0);
-        let place = |words: &[Rect], about: Option<Rect>| {
+        let place = |words: &[Rect]| {
             let taken = Taken {
                 words: words.to_vec(),
                 ..Taken::default()
             };
-            let place = taken.best(card(size, about, room, &taken)).unwrap();
-            assert_eq!(taken.hidden_by(place), 0.0);
-            assert!(about.is_none_or(|about| place.common(about).is_none()));
+            let place = taken.best(note(size, about, room, &taken)).unwrap();
+            assert_eq!((taken.hidden_by(place), place.common(about)), (0.0, None));
             (place.x, place.y)
         };
         let words = |x: f64, y: f64| WORDS.at(x, y);
         let [right, left, below] = [words(710.0, 409.0), words(500.0, 409.0), words(620.0, 460.0)];
-        assert_eq!(place(&[], Some(about)), (714.0, 400.0));
-        assert_eq!(place(&[right], Some(about)), (206.0, 400.0), "on the other side");
-        assert_eq!(place(&[right, left], Some(about)), (600.0, 454.0));
-        assert_eq!(place(&[right, left, below], Some(about)), (600.0, 86.0));
+        assert_eq!(place(&[]), (714.0, 400.0));
+        assert_eq!(place(&[right]), (206.0, 400.0), "on the other side");
+        assert_eq!(place(&[right, left]), (600.0, 454.0));
+        assert_eq!(place(&[right, left, below]), (600.0, 86.0));
         let all = [right, left, below, words(620.0, 200.0)];
-        assert_eq!(place(&all, Some(about)), (714.0, 105.0), "a little aside");
-        assert_eq!(place(&[words(1200.0, 100.0)], None), (16.0, 40.0), "in another corner");
+        assert_eq!(place(&all), (714.0, 105.0), "a little aside");
+    }
+
+    #[test]
+    fn a_card_has_its_corner() {
+        let size = Size::new(380.0, 300.0);
+        let room = Rect::new(16.0, 40.0, 1480.0, 926.0);
+        let places = corners(size, room).map(|place| (place.x, place.y));
+        assert_eq!(places, [(1116.0, 40.0), (16.0, 40.0), (1116.0, 666.0), (16.0, 666.0)]);
+        let tall = Size::new(380.0, 2000.0);
+        assert_eq!(corners(tall, room)[0].y, 40.0, "its top shows");
     }
 
     #[test]
