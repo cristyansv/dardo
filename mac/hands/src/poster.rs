@@ -38,7 +38,7 @@ pub struct Quartz {
 impl Poster for Quartz {
     fn post(&mut self, event: &Event, to: To) -> Result<(), Refusal> {
         let made = self.make(event, to);
-        for event in made.ok_or_else(|| Refusal::new(format!("this Mac cannot make the event {:?}", event.input)))? {
+        for event in made.ok_or_else(|| Refusal::new("this Mac cannot make that event"))? {
             match to {
                 To::System => CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event)),
                 To::Process(pid) => CGEvent::post_to_pid(pid, Some(&event)),
@@ -343,6 +343,11 @@ mod tests {
             flags: 0,
         };
         assert!(quartz.make(&event, To::System).is_none(), "no key types it now");
+        let refused = quartz.post(&event, To::Nowhere).unwrap_err();
+        assert_eq!(
+            refused.error, "this Mac cannot make that event",
+            "the text of another could be a password"
+        );
     }
 
     #[test]
