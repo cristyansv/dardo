@@ -278,6 +278,7 @@ struct On {
     opened: u64,
     starts: HashMap<i32, u64>,
     front: Option<i32>,
+    typing: Answer<i32>,
     elements: HashMap<i32, Handle>,
 }
 
@@ -297,6 +298,7 @@ impl Default for FakeDesk {
                 opened: 0,
                 starts: HashMap::new(),
                 front: None,
+                typing: Err(Unanswered::NoReply),
                 elements: HashMap::new(),
             }),
         }
@@ -354,6 +356,11 @@ impl FakeDesk {
 
     pub fn bring_forward(&self, pid: i32) {
         self.on().front = Some(pid);
+    }
+
+    /// What the system says of who gets the keys. By default it does not.
+    pub fn say_who_types(&self, app: Answer<i32>) {
+        self.on().typing = app;
     }
 
     /// Over the others.
@@ -428,6 +435,10 @@ impl Desk for FakeDesk {
     fn front(&self) -> Option<App> {
         let on = self.on();
         on.apps.iter().find(|app| Some(app.pid) == on.front).cloned()
+    }
+
+    fn typing(&self) -> Answer<i32> {
+        self.on().typing
     }
 
     fn process(&self, pid: i32) -> Option<Process> {

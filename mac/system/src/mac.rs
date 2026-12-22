@@ -15,7 +15,7 @@ use objc2_foundation::NSPoint;
 
 use crate::ax::Node;
 use crate::desk::{App, Desk, Window};
-use crate::element::Handle;
+use crate::element::{Answer, Attribute, Element, Handle, Unanswered};
 use crate::place::{Display, Point, Rect};
 use crate::process::Process;
 
@@ -71,6 +71,14 @@ impl Desk for Mac {
     fn front(&self) -> Option<App> {
         let front = NSWorkspace::sharedWorkspace().frontmostApplication()?;
         Some(describe(&front))
+    }
+
+    fn typing(&self) -> Answer<i32> {
+        match Node::whole_system().ask(&["AXFocusedApplication"]).remove(0)? {
+            Some(Attribute::Element(app)) => Ok(Some(app.pid())),
+            Some(_) => Err(Unanswered::Failed),
+            None => Ok(None),
+        }
     }
 
     fn process(&self, pid: i32) -> Option<Process> {

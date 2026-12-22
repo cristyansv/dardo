@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use crate::element::Handle;
+use crate::element::{Answer, Handle};
 use crate::place::{Display, Point, Rect};
 use crate::process::Process;
 
@@ -21,6 +21,9 @@ pub trait Desk: Send + Sync {
     fn apps(&self) -> Vec<App>;
     /// The app whose menu bar shows.
     fn front(&self) -> Option<App>;
+    /// The app that gets what is typed: often another than the one in front,
+    /// since a panel can open over that. On some Macs the system never says.
+    fn typing(&self) -> Answer<i32>;
     fn process(&self, pid: i32) -> Option<Process>;
     /// The root of an app's elements.
     fn elements(&self, pid: i32) -> Handle;

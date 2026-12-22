@@ -22,7 +22,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use freefall_eyes::{Seen, focus};
+use freefall_eyes::Seen;
 use freefall_hands::Hands;
 use freefall_kernel::connection::Message;
 use freefall_kernel::job::{off_thread, unless};
@@ -37,7 +37,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::sleep;
 
 pub use self::plan::Plan;
-use self::report::{Known, Work};
+use self::report::{Known, Typing, Work};
 use self::screen::Screen;
 #[cfg(test)]
 pub use self::told::On;
@@ -66,7 +66,7 @@ pub struct Session {
     /// It was told to stop, and has not said yet that it did.
     stopping: Cell<bool>,
     question: RefCell<Option<Question>>,
-    focus: RefCell<Option<AxFocus>>,
+    typing: RefCell<Option<Typing>>,
     sees: Cell<bool>,
     /// What it asks of accessibility, the first question first.
     queries: RefCell<VecDeque<AxQuery>>,
@@ -97,7 +97,7 @@ impl Session {
             label: Cell::new(Label::Listening),
             stopping: Cell::default(),
             question: RefCell::default(),
-            focus: RefCell::default(),
+            typing: RefCell::default(),
             sees: Cell::default(),
             queries: RefCell::default(),
             asks: Notify::new(),
@@ -212,12 +212,18 @@ impl Session {
         loop {
             // What a line that runs meanwhile does to it, the next one tells.
             let after_cmd = self.worker.last();
-            let app = self.place().app(&*self.devices.desk);
-            let focus = match app.map(|app| self.devices.desk.elements(app)) {
-                Some(app) => off_thread(move || focus(&app)).await,
+            let desk = self.devices.desk.clone();
+            let found = match self.place().scope(&*desk) {
+                Some(scope) => off_thread(move || Typing::find(&desk, scope)).await,
                 None => None,
             };
-            self.focus.replace(focus.map(|focus| AxFocus { after_cmd, ..focus }));
+            self.typing.replace(found.map(|found| Typing {
+                focus: AxFocus {
+                    after_cmd,
+                    ..found.focus
+                },
+                ..found
+            }));
             self.tell_state();
             sleep(REPORTS).await;
         }
@@ -229,8 +235,8 @@ impl Session {
             hides: self.screen.hides.get().map(|why| why.reason().into()),
             drive: self.worker.plan.drive,
         };
-        let focus = self.focus.borrow().clone();
-        let state = self.place().report(&*self.devices.desk, focus, known);
+        let typing = self.typing.borrow().clone();
+        let state = self.place().report(&*self.devices.desk, typing, known);
         self.wire.tell(ev::CLIENT_STATE, &state);
     }
 

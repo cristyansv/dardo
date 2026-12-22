@@ -12,17 +12,17 @@ const FRAMES: usize = 4;
 /// From the text in a password field up to the field.
 const PARENTS: usize = 3;
 
-/// Whose keys count for a picture.
+/// Whose keys count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Scope {
+pub enum Scope {
     /// Those of any app. `front` has the menu bar.
     Screen { front: Option<i32> },
-    /// Those of the only app in the picture.
+    /// Those of the only app that matters.
     App(i32),
 }
 
 impl Scope {
-    pub fn app(self) -> Option<i32> {
+    pub(crate) fn app(self) -> Option<i32> {
         match self {
             Scope::Screen { front } => front,
             Scope::App(app) => Some(app),
@@ -67,20 +67,28 @@ pub(crate) fn find(scope: Scope, keys: &dyn Keys) -> Focus {
     look(scope, keys).unwrap_or_else(|why| Focus::Unsure(why.into()))
 }
 
-fn look(scope: Scope, keys: &dyn Keys) -> Result<Focus, Unanswered> {
-    let mut is_certain = true;
-    let app = match scope {
-        Scope::App(pid) => Some(keys.app_of(pid)),
-        Scope::Screen { front } => match (keys.app(), front) {
-            // On some Macs the system never says, while every app answers for
-            // itself.
-            (Err(Unanswered::NoReply), Some(front)) if keys.are_with(front) => {
-                is_certain = false;
-                Some(keys.app_of(front))
-            }
-            (app, _) => app?,
-        },
+/// The app that gets what is typed, as far as anybody can tell.
+pub(crate) fn typing(scope: Scope, keys: &dyn Keys) -> Option<i32> {
+    let (app, _) = who(scope, keys).ok()?;
+    app.map(|app| app.pid())
+}
+
+/// The app with the keys, and whether that is certain.
+fn who(scope: Scope, keys: &dyn Keys) -> Result<(Option<Handle>, bool), Unanswered> {
+    let front = match scope {
+        Scope::App(pid) => return Ok((Some(keys.app_of(pid)), true)),
+        Scope::Screen { front } => front,
     };
+    match (keys.app(), front) {
+        // On some Macs the system never says, while every app answers for
+        // itself.
+        (Err(Unanswered::NoReply), Some(front)) if keys.are_with(front) => Ok((Some(keys.app_of(front)), false)),
+        (app, _) => Ok((app?, true)),
+    }
+}
+
+fn look(scope: Scope, keys: &dyn Keys) -> Result<Focus, Unanswered> {
+    let (app, is_certain) = who(scope, keys)?;
     let Some(app) = app else {
         return Ok(Focus::Harmless);
     };
@@ -377,6 +385,20 @@ mod tests {
     }
 
     #[test]
+    fn the_app_that_types_is_the_one_with_the_keys() {
+        let app = app(&plain());
+        let search: Handle = FakeElement::new("AXApplication").of(7);
+        let keys = |typing| FakeKeys {
+            app: typing,
+            ..without_an_answer(&app)
+        };
+        assert_eq!(typing(SCREEN, &keys(Err(Unanswered::NoReply))), Some(APP));
+        assert_eq!(typing(SCREEN, &keys(Ok(Some(search.clone())))), Some(7));
+        assert_eq!(typing(SCREEN, &keys(Ok(None))), None);
+        assert_eq!(typing(Scope::App(APP), &keys(Ok(Some(search.clone())))), Some(APP));
+    }
+
+    #[test]
     fn the_front_app_is_not_enough_when_another_may_have_the_keys() {
         let app = app(&plain());
         for on_top in [Some(7), None] {
@@ -385,6 +407,7 @@ mod tests {
                 ..without_an_answer(&app)
             };
             assert_eq!(show(find(SCREEN, &keys)), "FocusUnknown");
+            assert_eq!(typing(SCREEN, &keys), None);
         }
         let nothing_in_front = Scope::Screen { front: None };
         assert_eq!(show(find(nothing_in_front, &without_an_answer(&app))), "FocusUnknown");
