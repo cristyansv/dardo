@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 # The windows without the user's screen, for the tests and the pictures.
-testing = ["dep:serde_json"]
+testing = ["dep:serde_json", "freefall-stage/testing"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 freefall-app.workspace = true

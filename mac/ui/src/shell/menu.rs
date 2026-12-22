@@ -1,6 +1,7 @@
-//! The menus. Nobody sees a menu bar of ours, but AppKit finds there what ⌘V
+//! The menu of the program. Nobody sees it, but AppKit finds there what ⌘V
 //! means in a field.
 
+use freefall_stage::brand::NAME;
 use objc2::rc::Retained;
 use objc2::runtime::Sel;
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
@@ -10,14 +11,6 @@ use objc2_foundation::NSString;
 use crate::draw::{Act, Target};
 use crate::own::Window;
 use crate::page::button;
-
-/// For the other button of the mouse.
-pub fn of_the_icon(act: &Act, mtm: MainThreadMarker) -> Retained<NSMenu> {
-    let menu = NSMenu::new(mtm);
-    menu.addItem(&settings(act, mtm));
-    menu.addItem(&item("Quit Freefall", sel!(terminate:), "q", mtm));
-    menu
-}
 
 pub fn main(act: &Act, mtm: MainThreadMarker) -> Retained<NSMenu> {
     let edit = [
@@ -33,8 +26,11 @@ pub fn main(act: &Act, mtm: MainThreadMarker) -> Retained<NSMenu> {
     for (title, action, key) in edit {
         of_fields.addItem(&item(title, action, key, mtm));
     }
+    let of_the_program = NSMenu::new(mtm);
+    of_the_program.addItem(&settings(act, mtm));
+    of_the_program.addItem(&item(&format!("Quit {NAME}"), sel!(terminate:), "q", mtm));
     let all = NSMenu::new(mtm);
-    for menu in [of_the_icon(act, mtm), of_fields] {
+    for menu in [of_the_program, of_fields] {
         let holder = NSMenuItem::new(mtm);
         holder.setSubmenu(Some(&menu));
         all.addItem(&holder);

@@ -1,15 +1,19 @@
 //! A window that is there until the app ends, and only closes meanwhile.
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::time::Instant;
 
 use objc2::rc::Retained;
-use objc2::runtime::{NSObject, ProtocolObject};
+use objc2::runtime::{AnyObject, NSObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSBackingStoreType, NSPopoverDelegate, NSWindow, NSWindowDelegate, NSWindowStyleMask};
-use objc2_foundation::{NSNotification, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
+use objc2_app_kit::{
+    NSBackingStoreType, NSColor, NSTextView, NSToolbar, NSView, NSWindow, NSWindowButton, NSWindowDelegate,
+    NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
+};
+use objc2_foundation::{NSNotification, NSObjectProtocol, NSPoint, NSRect, NSString};
 
 use super::Moved;
+use crate::draw::{Glass, editor, pane};
 
 pub struct Ivars {
     is_open: Cell<bool>,
@@ -17,10 +21,11 @@ pub struct Ivars {
     /// It is gone as soon as the user is elsewhere.
     is_fleeting: bool,
     moved: Moved,
+    editor: OnceCell<Retained<NSTextView>>,
 }
 
 define_class!(
-    /// Knows whether a window, or a popover, is open.
+    /// Knows whether a window is open, and who writes in it.
     // SAFETY: NSObject asks nothing of its subclasses.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
@@ -43,12 +48,11 @@ define_class!(
                 self.closes();
             }
         }
-    }
 
-    unsafe impl NSPopoverDelegate for Watcher {
-        #[unsafe(method(popoverDidClose:))]
-        fn popover_closed(&self, _: &NSNotification) {
-            self.closes();
+        #[unsafe(method_id(windowWillReturnFieldEditor:toObject:))]
+        fn writes(&self, _: &NSWindow, _: Option<&AnyObject>) -> Option<Retained<AnyObject>> {
+            let editor = self.ivars().editor.get_or_init(|| editor(self.mtm())).clone();
+            Some(editor.into_super().into_super().into_super().into_super().into())
         }
     }
 );
@@ -60,6 +64,7 @@ impl Watcher {
             closed: Cell::new(None),
             is_fleeting,
             moved,
+            editor: OnceCell::new(),
         });
         // SAFETY: `init` of an NSObject.
         unsafe { msg_send![super(watcher), init] }
@@ -93,22 +98,38 @@ pub struct Frame {
 }
 
 impl Frame {
-    /// In the middle of the screen.
-    pub fn new(title: &str, size: NSSize, moved: Moved, mtm: MainThreadMarker) -> Frame {
+    /// In the middle of the screen, as large as what is in it.
+    pub fn new(title: &str, content: &NSView, moved: Moved, mtm: MainThreadMarker) -> Frame {
         // SAFETY: an ordinary window, which `Retained` releases, and not the
         // one who closes it.
         let window = unsafe {
             let window = NSWindow::initWithContentRect_styleMask_backing_defer(
                 NSWindow::alloc(mtm),
-                NSRect::new(NSPoint::ZERO, size),
-                NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
+                NSRect::new(NSPoint::ZERO, content.frame().size),
+                NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::FullSizeContentView,
                 NSBackingStoreType::Buffered,
                 true,
             );
             window.setReleasedWhenClosed(false);
             window
         };
+        // Its page says what it is about.
         window.setTitle(&NSString::from_str(title));
+        window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
+        window.setTitlebarAppearsTransparent(true);
+        // With a bar there, be it empty, its button is as far from the corner
+        // as in the windows of the system, and that is as round.
+        window.setToolbar(Some(&NSToolbar::new(mtm)));
+        window.setToolbarStyle(NSWindowToolbarStyle::Unified);
+        for useless in [NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton] {
+            if let Some(button) = window.standardWindowButton(useless) {
+                button.setHidden(true);
+            }
+        }
+        window.setMovableByWindowBackground(true);
+        window.setOpaque(false);
+        window.setBackgroundColor(Some(&NSColor::clearColor()));
+        window.setContentView(Some(&pane(Glass::Window, content, mtm)));
         window.center();
         let watcher = Watcher::new(false, moved, mtm);
         window.setDelegate(Some(ProtocolObject::from_ref(&*watcher)));

@@ -4,9 +4,19 @@ use objc2::MainThreadMarker;
 use objc2_foundation::NSSize;
 
 use super::{Frame, Moved};
-use crate::draw::{Act, Sheet};
+use crate::draw::{Act, Floor, Lie, Sheet};
 use crate::page::Page;
 use crate::place::Display;
+
+/// As wide as somebody says.
+const FLOOR: Floor = Floor {
+    width: 0.0,
+    top: 46.0,
+    bottom: 18.0,
+    edge: 20.0,
+    pad: 16.0,
+    lie: Lie::Plates,
+};
 
 pub struct OnePage {
     pub frame: Frame,
@@ -15,10 +25,10 @@ pub struct OnePage {
 
 impl OnePage {
     pub fn new(title: &str, width: f64, act: &Act, moved: Moved, mtm: MainThreadMarker) -> OnePage {
-        let sheet = Sheet::new(width, act.clone(), mtm);
+        let sheet = Sheet::new(Floor { width, ..FLOOR }, act, mtm);
         // As high as anything until there is a page in it.
-        let frame = Frame::new(title, NSSize::new(width, width), moved, mtm);
-        frame.window.setContentView(Some(sheet.view()));
+        sheet.view().setFrameSize(NSSize::new(width, width));
+        let frame = Frame::new(title, sheet.view(), moved, mtm);
         OnePage { frame, sheet }
     }
 
@@ -30,11 +40,11 @@ impl OnePage {
     /// Its upper edge stays there if it can.
     fn fit(&self) {
         let window = &self.frame.window;
-        let more = self.sheet.height() - window.contentLayoutRect().size.height;
+        let mut frame = window.frame();
+        let more = self.sheet.height() - frame.size.height;
         if more == 0.0 {
             return;
         }
-        let mut frame = window.frame();
         frame.size.height += more;
         frame.origin.y -= more;
         let frame = window

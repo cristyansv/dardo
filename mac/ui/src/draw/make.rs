@@ -1,116 +1,57 @@
-//! AppKit's control for each kind of ours, before it shows anything.
+//! A view for each kind of control, before it shows anything.
 
+use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2::{MainThreadMarker, sel};
-use objc2_app_kit::{
-    NSAccessibility, NSAccessibilityImageRole, NSButton, NSControl, NSControlSize, NSImageAlignment, NSImageView,
-    NSPopUpButton, NSProgressIndicator, NSSecureTextField, NSSwitch, NSTextField, NSTextFieldBezelStyle, NSView,
-};
-use objc2_foundation::ns_string;
+use objc2_app_kit::NSView;
+use objc2_foundation::NSSize;
 
-use super::dart;
-use super::look;
-use super::parts::Parts;
+use super::button::Button;
+use super::drawn::Drawn;
+use super::faces::{Face, HEIGHT};
+use super::field;
+use super::menu::Menu;
 use super::target::Target;
+use super::well::Well;
 use crate::page::{Kind, Look};
 
-const DART: f64 = 48.0;
-/// Of what shows progress.
-const BAR: f64 = 150.0;
-const PARTS: f64 = 180.0;
-const PARTS_HIGH: f64 = 24.0;
+/// The dart where the user meets it.
+pub const DART: f64 = 56.0;
+/// Over and under it.
+const LIFT: f64 = 6.0;
+/// Of a line that shows how long something took.
+const LINE: f64 = 120.0;
 /// Of a field with words before it.
 const FIELD: f64 = 240.0;
-/// A menu is as wide as its longest option, up to here.
-const MENU: f64 = 260.0;
 
 /// `room`: what there is of the line, when nothing else is on it.
-pub fn make(kind: &Kind, room: Option<f64>, target: &Target, mtm: MainThreadMarker) -> Retained<NSView> {
+pub fn make(kind: &Kind, room: Option<f64>, target: &Retained<Target>, mtm: MainThreadMarker) -> Retained<NSView> {
+    let button = |face: Face| Button::new(face, target, mtm).into_super().into_super().into_super();
     match kind {
-        Kind::Button { look, .. } => button(*look, target, mtm).into_super().into_super(),
-        Kind::Switch { .. } => {
-            let switch = NSSwitch::new(mtm);
-            tells(&switch, target);
-            switch.into_super().into_super()
+        Kind::Button { look, .. } => button(match look {
+            Look::Plain => Face::Plain,
+            Look::Primary => Face::Primary,
+        }),
+        Kind::Switch { .. } => button(if room.is_some() { Face::Turn } else { Face::Switch }),
+        Kind::Field { .. } => {
+            let field = field::make(ProtocolObject::from_ref(&**target), mtm);
+            let well = Well::new(mtm);
+            well.hold(&field, [14.0, 14.0], HEIGHT + 2.0);
+            if room.is_none() {
+                well.widthAnchor().constraintEqualToConstant(FIELD).setActive(true);
+            }
+            well.into_super()
         }
-        Kind::Field { is_secret, .. } => field(*is_secret, room, target, mtm).into_super().into_super(),
         Kind::Choice { .. } => {
-            let menu = NSPopUpButton::new(mtm);
-            let width = menu.widthAnchor().constraintLessThanOrEqualToConstant(MENU);
-            width.setActive(true);
-            tells(&menu, target);
-            menu.into_super().into_super().into_super()
+            let menu = Menu::new(target, mtm);
+            menu.into_super().into_super().into_super().into_super()
         }
-        Kind::Progress(_) => {
-            let bar = NSProgressIndicator::new(mtm);
-            bar.setIndeterminate(false);
-            bar.setMaxValue(1.0);
-            bar.widthAnchor().constraintEqualToConstant(BAR).setActive(true);
-            bar.into_super()
-        }
-        Kind::Parts(_) => {
-            let bar = Parts::new(mtm);
-            bar.widthAnchor().constraintEqualToConstant(PARTS).setActive(true);
-            bar.heightAnchor().constraintEqualToConstant(PARTS_HIGH).setActive(true);
-            bar.into_super()
-        }
-        Kind::Painted(_) => {
-            let words = NSTextField::labelWithString(ns_string!(""), mtm);
-            // Its name says what the colours do.
-            // SAFETY: a constant of AppKit.
-            words.setAccessibilityRole(Some(unsafe { NSAccessibilityImageRole }));
-            words.into_super().into_super()
-        }
-        Kind::Dart => {
-            let picture = NSImageView::imageViewWithImage(&dart::picture(DART), mtm);
-            picture.setImageAlignment(NSImageAlignment::AlignLeft);
-            picture.setAccessibilityElement(false);
-            picture.into_super().into_super()
-        }
+        Kind::Time(_) => Drawn::new(NSSize::new(LINE, HEIGHT), 0.0, mtm).into_super(),
+        Kind::Dart => dart(NSSize::new(DART, DART + 2.0 * LIFT), mtm).into_super(),
     }
 }
 
-fn button(look: Look, target: &Target, mtm: MainThreadMarker) -> Retained<NSButton> {
-    // SAFETY: nobody is told yet.
-    let button = unsafe { NSButton::buttonWithTitle_target_action(ns_string!(""), None, None, mtm) };
-    match look {
-        Look::Plain => {}
-        Look::Primary => {
-            button.setBezelColor(Some(&look::primary()));
-            // Return presses it.
-            button.setKeyEquivalent(ns_string!("\r"));
-        }
-    }
-    tells(&button, target);
-    button
-}
-
-fn field(is_secret: bool, room: Option<f64>, target: &Target, mtm: MainThreadMarker) -> Retained<NSTextField> {
-    let field = match is_secret {
-        true => NSSecureTextField::new(mtm).into_super(),
-        false => NSTextField::new(mtm),
-    };
-    field.setBezelStyle(NSTextFieldBezelStyle::RoundedBezel);
-    field.setUsesSingleLineMode(true);
-    if let Some(cell) = field.cell() {
-        cell.setScrollable(true);
-    }
-    match room {
-        Some(_) => field.setControlSize(NSControlSize::Large),
-        None => field.widthAnchor().constraintEqualToConstant(FIELD).setActive(true),
-    }
-    // SAFETY: the target is there for as long as the field: both are of the
-    // same `ControlView`.
-    unsafe { field.setDelegate(Some(ProtocolObject::from_ref(target))) };
-    field
-}
-
-fn tells(control: &NSControl, target: &Target) {
-    // SAFETY: the target has that method, and is there for as long as the
-    // control: both are of the same `ControlView`.
-    unsafe {
-        control.setTarget(Some(target));
-        control.setAction(Some(sel!(act:)));
-    }
+/// With room for its light around it.
+pub fn dart(size: NSSize, mtm: MainThreadMarker) -> Retained<Drawn> {
+    Drawn::new(size, 0.4 * size.width, mtm)
 }

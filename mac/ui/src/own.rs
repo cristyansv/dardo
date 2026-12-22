@@ -52,7 +52,7 @@ pub enum Todo {
     Open(Window),
     Copy(String),
     /// A page of the web, in their browser.
-    Browse(&'static str),
+    Browse(String),
     OpenAtLogin(bool),
     Close(Window),
     /// The app hears where the icon is.

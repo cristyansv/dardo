@@ -30,3 +30,9 @@ pub fn named<T: DowncastTarget>(view: &NSView, name: &str) -> Retained<T> {
     let mut found = named.filter_map(|view| view.downcast::<T>().ok());
     found.next().unwrap_or_else(|| panic!("no {name:?}"))
 }
+
+/// The first one of that kind.
+pub fn first<T: DowncastTarget>(view: &NSView) -> Retained<T> {
+    let mut found = all(view).into_iter().filter_map(|view| view.downcast::<T>().ok());
+    found.next().expect("one of that kind")
+}
