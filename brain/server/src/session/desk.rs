@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use freefall_instant::Last;
 use freefall_kernel::Model;
 use freefall_kernel::redact::redact;
 use freefall_lines::{Element, Point};
@@ -80,7 +81,10 @@ impl Desk for LiveDesk {
                 wire.tell(ev::LIVE_ACTIVITY, &activity);
             }
             News::Problem(why) => crate::log(&format!("Live: {}", squash(&redact(&why)))),
-            News::Says(text) => wire.tell(ev::SAY, &Say { text }),
+            News::Says(text) => {
+                wire.tell(ev::SAY, &Say { text });
+                self.place.client.did(Last::said(self.place.clock.now()));
+            }
             News::Found(at) => wire.tell(ev::INK_DRAW, &circle(at)),
         }
     }

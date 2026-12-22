@@ -92,6 +92,7 @@ impl RunHands {
 
     fn say(&self, text: &str) {
         self.client.wire.tell(ev::SAY, &Say { text: text.into() });
+        self.client.did(Last::said(self.clock.now()));
     }
 
     fn note_focus(&self, cmd: &Command, id: LineId) {
@@ -158,8 +159,8 @@ impl Hands for RunHands {
             let result = done.await;
             self.note_focus(cmd, id);
             let result = result?;
-            if cmd.acts() {
-                self.client.last.set(Last::of(cmd, self.clock.now()));
+            if let Some(last) = Last::of(cmd, self.clock.now()) {
+                self.client.did(last);
             }
             if matches!(cmd.verb, Verb::Copy(_)) && self.mode != Mode::DryRun && !self.told_clipboard.replace(true) {
                 self.say(CLIPBOARD_NOTICE);

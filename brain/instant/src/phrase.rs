@@ -10,6 +10,7 @@ use freefall_text::text::{len, lower, split, strip};
 use freefall_text::unicode::without_marks;
 
 use crate::Intent;
+use crate::cards;
 use crate::dictation;
 use crate::last::Last;
 use crate::link::link;
@@ -76,7 +77,13 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
     if !request.contains(QUOTATION_MARKS) {
         let words: Vec<&str> = iter::once(verb).chain(words.iter().skip(taken).copied()).collect();
         let (words, little) = without_a_bit(&words);
-        if let Some(last) = situation.last.filter(|last| last.is_fresh(situation.now)) {
+        let last = situation.last.filter(|last| last.is_fresh(situation.now));
+        // The programs for the other systems show no cards.
+        let is_mac = situation.platform == Platform::Macos;
+        if is_mac && cards::are_to_go(&words, last.is_some_and(|last| last.shows())) {
+            return Some(Intent::Clear);
+        }
+        if let Some(last) = last {
             let more = last.more(&words, little);
             if more.is_some() || last.is_unclear(&words) {
                 return more;

@@ -246,7 +246,13 @@ fn a_screenshot_is_one_that_the_user_keeps() {
 #[test]
 fn what_harms_nobody_need_not_wait() {
     let is_harmless = |text| recognize(text, &LIVE).unwrap().is_harmless();
-    for text in ["Haz una captura.", "Siguiente canción.", "Más volumen.", "Abre Slack."] {
+    for text in [
+        "Haz una captura.",
+        "Siguiente canción.",
+        "Más volumen.",
+        "Abre Slack.",
+        "Cierra los tooltips.",
+    ] {
         assert!(is_harmless(text), "{text}");
     }
     for text in ["Cierra la pestaña.", "Copia.", "Deshaz."] {
@@ -501,6 +507,91 @@ fn right_after_an_order_a_word_is_enough() {
     assert_for_the_model(long_ago, &["Más.", "Otra vez.", "Baja.", "Un poco más.", "Más alto."]);
     // Then it is about the page.
     assert_orders(long_ago, &[("scroll 640 400 0 120", &["Baja un poco."])]);
+}
+
+#[test]
+fn what_the_agent_shows_goes_by_its_name() {
+    let clear: &[(&str, &[&str])] = &[(
+        "clear",
+        &[
+            "Cierra los tooltips.",
+            "Cierra todos los tooltips.",
+            "Cierra el tooltip.",
+            "Cierra las tarjetas.",
+            "Quita las tarjetas, por favor.",
+            "Quítame las tarjetas.",
+            "Quita los avisos de Freefall.",
+            "Freefall, esconde los globos.",
+            "Close the cards.",
+            "Close all the cards.",
+            "Close all the tooltips.",
+            "Dismiss the tooltips.",
+            "Hide your cards.",
+        ],
+    )];
+    assert_orders(LIVE, clear);
+    let elsewhere = Situation {
+        platform: Platform::Windows,
+        ..LIVE
+    };
+    assert_for_the_model(elsewhere, clear[0].1);
+    // One of Trello, one of the system, one of the page.
+    assert_for_the_model(
+        LIVE,
+        &[
+            "Cierra la tarjeta.",
+            "Quita los avisos.",
+            "Cierra el mensaje.",
+            "Cierra las tarjetas de Trello.",
+            "Cierra el aviso de cookies.",
+            "Close the card.",
+            "Close the cards on the left.",
+        ],
+    );
+}
+
+#[test]
+fn right_after_something_was_shown_little_says_that_it_can_go() {
+    let little = &[
+        "Ciérralas todas.",
+        "Ciérralas.",
+        "Ciérralo.",
+        "Cierra eso.",
+        "Cierra esto.",
+        "Quita eso.",
+        "Quítalo.",
+        "Cierra la tarjeta.",
+        "Quita el aviso.",
+        "Close it.",
+        "Close that.",
+        "Close them all.",
+        "Dismiss that.",
+        "Dismiss.",
+    ];
+    let said = |ago| Situation {
+        last: Some(Last::said(LIVE.now - ago)),
+        ..LIVE
+    };
+    for shown in [
+        said(3.0),
+        after("answer \"Because.\""),
+        after("label 10 10 \"here\""),
+        after("point 9 9"),
+    ] {
+        assert_orders(shown, &[("clear", little)]);
+        assert_for_the_model(shown, &["Cierra la ventana.", "Más.", "Sí.", "Ciérralo todo y apaga."]);
+    }
+    // Later, and after anything else, it is about something else.
+    for other in [
+        LIVE,
+        said(15.1),
+        after("open \"Notes\""),
+        after("click 10 10"),
+        after("clear"),
+        after("press cmd+shift+3"),
+    ] {
+        assert_for_the_model(other, little);
+    }
 }
 
 /// Asked for while the keys are held, or typed: that is for nobody else.

@@ -34,7 +34,7 @@ const ASKING: [&[&str]; 6] = [
 const AFTER: [&[&str]; 5] = [&["please"], &["thanks"], &["por", "favor"], &["porfa"], &["gracias"]];
 
 /// Spanish verbs as an order says them, and the other ways to ask for it.
-const VERBS: [(&str, &[&str]); 31] = [
+const VERBS: [(&str, &[&str]); 38] = [
     ("abre", &["abrir", "abra", "abreme", "abrirme", "me abres"]),
     ("activa", &["activar"]),
     ("actualiza", &["actualizar"]),
@@ -44,18 +44,25 @@ const VERBS: [(&str, &[&str]); 31] = [
     ("cambia", &["cambiar"]),
     ("captura", &["capturar", "capturame", "me capturas"]),
     ("cierra", &["cerrar", "cierrame", "cerrarme", "me cierras"]),
+    ("cierralo", &["cerrarlo"]),
+    ("cierralas", &["cerrarlas"]),
+    ("cierralos", &["cerrarlos"]),
     ("copia", &["copiar"]),
     ("copialo", &["copiarlo"]),
     ("deshaz", &["deshacer", "deshace"]),
     ("deshazlo", &["deshacerlo"]),
     ("haz", &["hacer", "hazme", "hazle", "hacerme", "me haces"]),
+    ("esconde", &["esconder"]),
+    ("oculta", &["ocultar"]),
     ("para", &["parar", "me paras"]),
     ("pasa", &["pasar"]),
     ("pausa", &["pausar"]),
     ("pega", &["pegar"]),
     ("pegalo", &["pegarlo"]),
     ("pon", &["poner", "ponme", "ponerme", "me pones"]),
-    ("quita", &["quitar", "me quitas"]),
+    ("quita", &["quitar", "quitame", "me quitas"]),
+    ("quitalas", &["quitarlas"]),
+    ("quitalo", &["quitarlo"]),
     ("reanuda", &["reanudar"]),
     ("recarga", &["recargar"]),
     ("saca", &["sacar", "sacame", "sacarme", "me sacas"]),

@@ -49,7 +49,7 @@ impl Instant {
     /// Its lines, for the screen as it is now. `None`: a text is dictated, and
     /// a model has to find where it goes. The error is for the user.
     pub async fn lines(&self, place: &Workplace) -> Result<Option<Vec<String>>, String> {
-        if place.terms.mode() == Mode::Guide {
+        if place.terms.mode() == Mode::Guide && self.intent != Intent::Clear {
             return Err(did_not_run(&self.title, "guide_mode"));
         }
         let screen = &place.screen;
@@ -191,6 +191,25 @@ mod tests {
         let (world, model) = World::planning(json!({}), lines);
         say(&world, "do what I showed you").await;
         say(&world, "again").await;
+        assert_eq!(model.sent.borrow().len(), 2);
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_was_shown_goes_when_they_say_so() {
+        for mode in ["drive", "guide"] {
+            let answers = ["answer \"It is Tuesday.\"\ndone \"\"\n"];
+            let asked = json!({"mode": mode, "modes": ["drive", "guide"], "capabilities": ["draw"]});
+            let (world, model) = World::planning(asked, answers);
+            say(&world, "what day is it?").await;
+            say(&world, "close it").await;
+            assert_eq!(world.app.lines().last().unwrap(), "clear", "{mode}");
+            assert_eq!(model.sent.borrow().len(), 1);
+        }
+        // Now "it" is the app.
+        let lines = ["press cmd+l\nsay \"Here it is\"\ndone \"\"\n", "done \"\"\n"];
+        let (world, model) = World::planning(json!({}), lines);
+        say(&world, "go to the address").await;
+        say(&world, "close it").await;
         assert_eq!(model.sent.borrow().len(), 2);
     }
 

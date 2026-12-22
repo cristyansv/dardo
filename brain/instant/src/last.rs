@@ -44,19 +44,50 @@ pub struct Last {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Act {
-    Scroll { dx: i64, dy: i64 },
+    Scroll {
+        dx: i64,
+        dy: i64,
+    },
     Key(Key),
+    /// It showed something of its own: a card, a bubble, a drawing.
+    Shows,
+    /// There is no more of it to ask for. "Close it" is about what it brought.
+    Else,
 }
 
 impl Last {
-    /// `None`: it is nothing to ask more of.
+    /// `None`: no words are about it.
     pub fn of(line: &Command, at: f64) -> Option<Last> {
+        let media = |keys: &[Key]| keys.iter().find(|key| is_media(key)).map(|key| Act::Key(key));
         let act = match &line.verb {
             &Verb::Scroll { by: (dx, dy), .. } if (dx, dy) != (0, 0) => Act::Scroll { dx, dy },
-            Verb::Press(keys) => Act::Key(keys.iter().find(|key| is_media(key))?),
+            Verb::Press(keys) => media(keys).unwrap_or(Act::Else),
+            Verb::Draw(_) | Verb::Point(..) => Act::Shows,
+            Verb::Clear => Act::Else,
+            _ if line.acts() => Act::Else,
             _ => return None,
         };
         Some(Last { at, act })
+    }
+
+    /// It said something, in a bubble.
+    pub fn said(at: f64) -> Last {
+        Last { at, act: Act::Shows }
+    }
+
+    /// The one of the two that the next words are about: after a page came up
+    /// and "Here it is", "close it" means the page.
+    pub fn after(self, before: Option<Last>) -> Last {
+        let did_more = |before: &Last| before.act != Act::Shows && before.is_fresh(self.at);
+        match self.act {
+            Act::Shows => before.filter(did_more).unwrap_or(self),
+            _ => self,
+        }
+    }
+
+    /// What it did last was to show something of its own.
+    pub fn shows(&self) -> bool {
+        self.act == Act::Shows
     }
 
     pub fn is_fresh(&self, now: f64) -> bool {
@@ -83,6 +114,7 @@ impl Last {
                 return Some(Intent::Scroll { dx, dy });
             }
             Act::Key(key) => key,
+            Act::Shows | Act::Else => return None,
         };
         if let Some([less, more]) = level(key) {
             let key = if says(&[SAME]) {
@@ -125,6 +157,37 @@ fn part(by: i64, share: f64) -> i64 {
         by => {
             let size = (by as f64 * share).abs().round_ties_even().max(ONE_LINE);
             size.copysign(by as f64) as i64
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use freefall_lines::testing::line;
+
+    use super::*;
+
+    #[test]
+    fn words_are_about_what_it_did_before_it_said_so() {
+        let opened = |at| Last::of(&line("open \"Notes\""), at);
+        assert_eq!(Last::said(11.0).after(opened(10.0)), opened(10.0).unwrap());
+        assert_eq!(
+            Last::said(26.0).after(opened(10.0)),
+            Last::said(26.0),
+            "that was long ago"
+        );
+        assert_eq!(Last::said(11.0).after(Some(Last::said(10.0))), Last::said(11.0));
+        assert_eq!(
+            opened(12.0).unwrap().after(Some(Last::said(11.0))),
+            opened(12.0).unwrap()
+        );
+        assert_eq!(Last::said(1.0).after(None), Last::said(1.0));
+    }
+
+    #[test]
+    fn a_line_that_does_nothing_is_not_the_last_one() {
+        for text in ["wait 100", "move 1 1", "note \"x\"", "inspect 1 1 9 9"] {
+            assert_eq!(Last::of(&line(text), 0.0), None, "{text}");
         }
     }
 }
