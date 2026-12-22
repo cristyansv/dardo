@@ -260,6 +260,8 @@ impl App {
                 fps: state.fps,
                 voice: Voice::Nobody,
             };
+        } else if state.muted == Some(true) {
+            self.go_live(false);
         }
     }
 

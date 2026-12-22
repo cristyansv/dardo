@@ -99,7 +99,7 @@ impl LiveMode {
         Ok(())
     }
 
-    fn finder(&self, spec: &str) -> Finder {
+    fn finder(self: &Rc<Self>, spec: &str) -> Finder {
         let place = &self.place;
         // Claude Code points by itself, in the screenshot that it gets when
         // something was not found.
@@ -109,6 +109,7 @@ impl LiveMode {
             planning: self.planning.clone(),
             turn: None,
             asked: Rc::default(),
+            live: Rc::downgrade(self),
         };
         desk.finder(pointer.and_then(|spec| place.services.model(spec).ok()))
     }
@@ -150,6 +151,16 @@ impl LiveMode {
         if !matches!(self.state.take(), State::Off) {
             self.tell(LiveState::default());
         }
+    }
+
+    /// The user said that nobody is to listen any more. The app hears of it, so
+    /// that it does not begin again by itself.
+    pub fn mute(&self) {
+        self.state.take();
+        self.tell(LiveState {
+            muted: Some(true),
+            ..LiveState::default()
+        });
     }
 
     /// The user stopped everything. The conversation goes on after that, with
@@ -285,6 +296,23 @@ mod tests {
                 json!({"on": false, "provider": other, "error": "the quota is used up"}),
             ]
         );
+        live.start(None, false);
+        sleep(Duration::from_secs(1)).await;
+        assert!(live.hear(&sound(1)));
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn the_user_can_tell_it_to_listen_no_longer() {
+        let (world, live) = world(json!({}), config());
+        let desk = desk(&world, &live).await;
+        desk.tell(News::Muted);
+        assert!(!live.hear(&sound(1)));
+        assert_eq!(world.services.call.ended.get(), 1);
+        live.stop();
+        sleep(Duration::from_millis(1)).await;
+        let on = json!({"on": true, "provider": CLAUDE});
+        let muted = json!({"on": false, "muted": true});
+        assert_eq!(world.app.heard("live.state"), [on, muted]);
         live.start(None, false);
         sleep(Duration::from_secs(1)).await;
         assert!(live.hear(&sound(1)));

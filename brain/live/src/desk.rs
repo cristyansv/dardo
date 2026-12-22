@@ -33,6 +33,8 @@ pub enum News {
     /// The model could not do something, and the conversation goes on. Why, in
     /// words that are safe to show.
     Problem(String),
+    /// The user wants nobody to listen any more: the conversation is over.
+    Muted,
 }
 
 /// The user's computer and tasks, as far as Live may touch them.
