@@ -54,8 +54,8 @@ pub trait Brains {
     /// The speech models that can run on this Mac.
     fn speech_models(&self) -> Vec<SpeechModel>;
 
-    /// `told`: how much of it is here, from 0 to 1. Nothing stays of one that
-    /// was dropped before its end.
+    /// `told`: how much of it is here, from 0 to 1. One that was dropped
+    /// before its end goes on where it was the next time.
     fn download(&self, spec: &str, told: Box<dyn Fn(f64)>) -> LocalBoxFuture<'static, Result<(), String>>;
 
     fn delete(&self, spec: &str) -> Result<(), String>;
