@@ -75,7 +75,7 @@ impl App {
                 }
                 Speaker::Agent if text.is_empty() => self.live.answers(),
                 Speaker::Agent => {
-                    stage.saying(&text, now());
+                    stage.say(&text, now());
                     self.serves();
                 }
             },

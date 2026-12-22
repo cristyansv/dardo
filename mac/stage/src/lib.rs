@@ -37,6 +37,7 @@ mod question;
 mod reading;
 mod scene;
 mod shape;
+mod sheet;
 mod signs;
 mod stage;
 mod stay;
@@ -46,6 +47,7 @@ mod taken;
 pub mod testing;
 mod theme;
 mod touch;
+mod underline;
 mod wait;
 
 pub use answer::plain;
