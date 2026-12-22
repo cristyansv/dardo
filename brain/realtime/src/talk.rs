@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use freefall_kernel::job::unless;
 use freefall_kernel::speech::Samples;
-use freefall_live::{Desk, News, RATE, Targets, Tools};
+use freefall_live::{Desk, News, QUESTION_MARKS, RATE, Targets, Tools};
 use freefall_speech::{is_mute, is_stop};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::{Instant, timeout};
@@ -173,7 +173,7 @@ impl Talk {
                 self.answered = None;
                 let words = take(&mut self.said);
                 if !words.trim().is_empty() {
-                    self.asks = words.contains('?');
+                    self.asks = words.contains(QUESTION_MARKS);
                     self.answer(words, true);
                 }
             }
@@ -600,9 +600,11 @@ mod tests {
             scene.says([Event::Finished]).await;
             sleep(Duration::from_secs(2)).await;
             assert!(!is_new().await, "it thinks about the next step");
-            scene.says([said("Which one?"), Event::Finished]).await;
-            sleep(Duration::from_secs(60)).await;
-            assert!(!is_new().await, "they answer");
+            for which in ["Which one? Tell me.", "どれですか？"] {
+                scene.says([said(which), Event::Finished]).await;
+                sleep(Duration::from_secs(60)).await;
+                assert!(!is_new().await, "they answer");
+            }
             scene.acts("c2", "press b").await;
             sleep(Duration::from_secs(2)).await;
             scene.says([Event::Finished]).await;
