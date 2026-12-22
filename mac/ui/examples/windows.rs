@@ -31,21 +31,18 @@ fn main() {
 mod play {
     use std::sync::Arc;
 
-    use dardo_app::{NewKey, Rehearsal, Talk, View, Wish};
+    use dardo_app::{Rehearsal, Talk, View, Wish};
     use dardo_ui::testing::samples;
 
     pub fn answer(view: &mut View, wish: Wish) {
         match wish {
             Wish::Change(change) => change(Arc::make_mut(&mut view.settings)),
             Wish::Agree(yes) => view.asks = !yes,
+            Wish::Allow => *view = with_settings_of(view, samples::allowing()),
             Wish::Again => *view = with_settings_of(view, samples::ready()),
             Wish::Live(true) => view.talk = samples::live().talk,
             Wish::Live(false) => view.talk = Talk::Off,
             Wish::Rehearse(_) => view.rehearsal = Some(Rehearsal::Done),
-            Wish::Key(name, Some(_)) => {
-                let came = Some(Err("This app only plays: it keeps no key.".into()));
-                view.new_key = Some(NewKey { name, came });
-            }
             _ => {}
         }
     }

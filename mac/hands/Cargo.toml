@@ -16,6 +16,10 @@ harness = false
 name = "settings"
 harness = false
 
+[[test]]
+name = "scroll"
+harness = false
+
 [features]
 ## Hands that touch nothing, for the tests of other crates.
 testing = []

@@ -1,6 +1,6 @@
 //! Push to talk: the user holds the keys, speaks and lets go.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -11,6 +11,7 @@ use dardo_protocol::{ErrorEvent, ev};
 use dardo_speech::{EarlyTranscriber, heard_speech};
 use dardo_text::text::{len, prefix};
 
+use super::client::Client;
 use super::wire::Wire;
 
 /// Of the microphone, in samples a second.
@@ -26,12 +27,21 @@ pub struct Talk {
     speech: Rc<dyn Recognizer>,
     /// Transcribe in the pause before the keys are let go.
     early: bool,
-    wire: Rc<Wire>,
+    client: Rc<Client>,
     /// Gets the words, which are none when nobody spoke.
     said: Rc<dyn Fn(String)>,
     recording: RefCell<Recording>,
     transcribing: RefCell<Option<Job<()>>>,
-    pointed: Cell<Option<Point>>,
+    about: RefCell<Option<About>>,
+}
+
+/// What the user can mean by what they said.
+#[derive(Debug, Default)]
+pub struct About {
+    /// The question about a line that was there when they began.
+    pub question: Option<String>,
+    /// Where they pointed at the end.
+    pub pointer: Option<Point>,
 }
 
 #[derive(Default)]
@@ -40,18 +50,19 @@ struct Recording {
     early: Option<EarlyTranscriber>,
     /// The user went on for too long, so nothing of it is kept.
     too_long: bool,
+    asked: Option<String>,
 }
 
 impl Talk {
-    pub fn new(speech: Rc<dyn Recognizer>, early: bool, wire: Rc<Wire>, said: Rc<dyn Fn(String)>) -> Talk {
+    pub fn new(speech: Rc<dyn Recognizer>, early: bool, client: Rc<Client>, said: Rc<dyn Fn(String)>) -> Talk {
         Talk {
             speech,
             early,
-            wire,
+            client,
             said,
             recording: RefCell::default(),
             transcribing: RefCell::default(),
-            pointed: Cell::default(),
+            about: RefCell::default(),
         }
     }
 
@@ -68,6 +79,9 @@ impl Talk {
             };
             return;
         }
+        if recording.samples.is_empty() {
+            recording.asked = self.client.question();
+        }
         recording.samples.extend_from_slice(samples);
         if self.early {
             let start = || EarlyTranscriber::new(self.speech.clone(), RATE);
@@ -77,11 +91,12 @@ impl Talk {
 
     /// The user let the keys go. `pointer`: where they pointed then.
     pub fn end(&self, pointer: Option<Point>) {
-        let recording = self.recording.take();
+        let mut recording = self.recording.take();
+        let wire = &self.client.wire;
         if recording.too_long {
             let limit = LONGEST.as_secs();
             return tell(
-                &self.wire,
+                wire,
                 &format!("Over {limit} s. Say it in parts."),
                 "Nothing was sent.",
                 false,
@@ -91,13 +106,14 @@ impl Talk {
         // short press ends before the microphone has started.
         let mut transcribing = self.transcribing.borrow_mut();
         if transcribing.as_ref().is_some_and(|job| !job.is_finished()) {
-            return self.wire.error("audio_busy", "Still transcribing, try again");
+            return wire.error("audio_busy", "Still transcribing, try again");
         }
         if recording.samples.is_empty() {
-            return self.wire.error("audio_empty", "No audio: hold the talk keys");
+            return wire.error("audio_empty", "No audio: hold the talk keys");
         }
-        self.pointed.set(pointer);
-        let (speech, wire, said) = (self.speech.clone(), self.wire.clone(), self.said.clone());
+        let question = recording.asked.take();
+        self.about.replace(Some(About { question, pointer }));
+        let (speech, wire, said) = (self.speech.clone(), wire.clone(), self.said.clone());
         *transcribing = Some(Job::spawn(async move {
             match words(recording, &*speech).await {
                 Ok(words) => said(words),
@@ -110,9 +126,9 @@ impl Talk {
         }));
     }
 
-    /// Where the user pointed at the end of what they said last.
-    pub fn pointed(&self) -> Option<Point> {
-        self.pointed.get()
+    /// For whoever gets what the user said last. `None`: nobody here heard it.
+    pub fn about(&self) -> Option<About> {
+        self.about.take()
     }
 
     /// The microphone is for somebody else now.
@@ -124,6 +140,7 @@ impl Talk {
     pub fn cancel(&self) {
         self.forget();
         self.transcribing.take();
+        self.about.take();
     }
 }
 
@@ -198,13 +215,14 @@ mod tests {
     fn world(speech: &Rc<ScriptedRecognizer>, early: bool) -> World {
         let (out, app) = unbounded_channel();
         let wire = Rc::new(Wire::new("s".into(), SessionClock::start(), out));
+        let client = Rc::new(Client::new(wire));
         let said = Rc::<RefCell<Vec<String>>>::default();
         let words = said.clone();
         World {
             talk: Talk::new(
                 speech.clone(),
                 early,
-                wire,
+                client,
                 Rc::new(move |text| words.borrow_mut().push(text)),
             ),
             said,

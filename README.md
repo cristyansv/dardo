@@ -48,9 +48,10 @@ Just talk. It listens from the start, your words become text on your Mac, and it
 begins a moment after you stop. What needs no thinking happens at once: "scroll
 down", "next tab", "type I'll be late and send it", "take a screenshot".
 
-- **Live**, in the menu bar, is that listening. A tap of **⌃Space** mutes it, and
-  another one goes on. While it is muted, hold the keys, say what you want, and
-  let go. Where macOS switches the keyboard with ⌃Space, it is **⌃⇧Space**.
+- **Live**, in the menu bar, is that listening. Say "mute" or "deja de
+  escuchar", or tap **⌃Space**, and nobody listens until you tap it again. While
+  it is muted, hold the keys, say what you want, and let go. Where macOS switches
+  the keyboard with ⌃Space, it is **⌃⇧Space**.
 - **Background**, below it, is for working in your apps without your mouse. Some
   apps ignore clicks while they are behind. Without it, it uses your mouse and
   keyboard, and stops when you touch them.
@@ -81,7 +82,11 @@ later it is a line in `~/.config/dardo/config.toml`.
 - With an OpenAI key, OpenAI also judges which steps are risky. Without one,
   your Mac does.
 - Your voice stays on your Mac, unless you pick a service to hear you.
-- There are no statistics, no reports and no search for updates.
+- There are no statistics and no reports.
+- The app keeps itself up to date. Every ten minutes it asks GitHub for its latest
+  release, with nothing about you or your Mac in the question, and takes it only
+  with the signature of the one you have. `updates = false` in
+  `~/.config/dardo/config.toml` turns that off.
 - Password fields are black in the pictures and never read. A field that its app
   does not call a password field cannot be known.
 - Keys are in the login keychain. Settings, tasks and memory are files that only

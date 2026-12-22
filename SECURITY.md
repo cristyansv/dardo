@@ -34,5 +34,10 @@ What counts, above all:
   thing: after "send it to Ana", a step that sends something else does not ask
   either. Payments always ask. With Live on, whoever the microphone hears can
   ask for something.
+- **The key of the author.** The app updates itself from the releases of this
+  repository, and nothing of a newer version runs before macOS found it whole and
+  signed with the same certificate as the app that is there. That key is not on
+  GitHub: whoever gets into the account can publish a release, and no app takes
+  it.
 
 [README.md](README.md) says what leaves the computer and what it asks first.

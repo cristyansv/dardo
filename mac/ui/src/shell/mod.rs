@@ -1,12 +1,11 @@
 //! The windows that hold the pages.
 
-mod first_steps;
 mod frame;
 mod history;
 mod icon;
 pub mod menu;
 mod menu_box;
-mod settings;
+mod one_page;
 
 use std::rc::Rc;
 
@@ -15,12 +14,11 @@ use objc2::rc::Retained;
 use objc2_app_kit::{NSLayoutAttribute, NSStackView, NSUserInterfaceLayoutOrientation, NSView};
 use objc2_foundation::NSArray;
 
-pub use first_steps::FirstSteps;
 pub use frame::Frame;
 pub use history::History;
 pub use icon::Icon;
 pub use menu_box::MenuBox;
-pub use settings::Settings;
+pub use one_page::OnePage;
 
 /// A window has closed.
 pub type Moved = Rc<dyn Fn()>;

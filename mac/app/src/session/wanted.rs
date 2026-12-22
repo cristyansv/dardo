@@ -234,14 +234,16 @@ mod tests {
 
     #[test]
     fn a_scroll_goes_where_its_words_say() {
-        for (words, reach) in [
-            (Some("next section"), Some(Reach::NextSection)),
-            (Some("\"Usage\""), Some(Reach::Words("Usage".into()))),
-            (None, None),
+        // Without the words it is as far as the line says. With them that is
+        // for apps that do not know them: this one takes a page of the picture.
+        for (words, reach, points) in [
+            (Some("next section"), Some(Reach::NextSection), 240.0),
+            (Some("\"Usage\""), Some(Reach::Words("Usage".into())), 240.0),
+            (None, None, 140.0),
         ] {
             let line = WireCommand {
                 reach: words.map(String::from),
-                ..line("scroll 10 20 0 120")
+                ..line("scroll 10 20 0 70")
             };
             let What::Do {
                 order: Order::Act(action),
@@ -250,7 +252,7 @@ mod tests {
             else {
                 panic!("an order")
             };
-            let (at, by) = (Point::new(21.0, 41.0), (0.0, 240.0));
+            let (at, by) = (Point::new(21.0, 41.0), (0.0, points));
             assert_eq!(action, Action::Scroll { at, by, reach });
         }
     }

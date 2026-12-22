@@ -1,6 +1,6 @@
 //! What a reply asks for, line by line while the model writes it.
 
-use std::mem::replace;
+use dardo_lines::Cutter;
 
 use crate::command::Command;
 
@@ -18,23 +18,27 @@ pub enum Line {
     Said(String),
 }
 
-/// Cuts a stream of text into lines. The last one needs an end too.
+/// Cuts a stream of text into lines.
 #[derive(Debug, Default)]
 pub struct Lines {
-    unfinished: String,
+    cutter: Cutter,
 }
 
 impl Lines {
     /// The lines this piece completes.
     pub fn feed(&mut self, piece: &str) -> Vec<Line> {
-        self.unfinished.push_str(piece);
-        let Some(end) = self.unfinished.rfind('\n') else {
-            return vec![];
-        };
-        let rest = self.unfinished.split_off(end + 1);
-        let whole = replace(&mut self.unfinished, rest);
-        whole.lines().filter_map(read).collect()
+        let lines = self.cutter.feed(piece, is_command);
+        lines.iter().filter_map(|line| read(line)).collect()
     }
+
+    /// The last one, when the text ends without a break.
+    pub fn end(&mut self) -> Option<Line> {
+        read(&self.cutter.end(is_command)?)
+    }
+}
+
+fn is_command(line: &str) -> bool {
+    Command::read(line).is_some()
 }
 
 /// `None` for a line without anything in it, such as the fence of a code
@@ -79,7 +83,10 @@ mod tests {
     }
 
     fn all(reply: &str) -> Vec<Line> {
-        Lines::default().feed(&format!("{reply}\n"))
+        let mut lines = Lines::default();
+        let mut all = lines.feed(reply);
+        all.extend(lines.end());
+        all
     }
 
     #[test]
@@ -119,6 +126,15 @@ mod tests {
                 ],
             ),
             ("", vec![]),
+            // Nobody hears the text of a mail.
+            (
+                "type \"Dear Ann,\n\nBest, Tom\"\nDONE",
+                vec![act("type \"Dear Ann,\\n\\nBest, Tom\""), Line::Done("".into())],
+            ),
+            (
+                "type \"Dear Ann,\nIt is done.",
+                vec![act("type \"Dear Ann,\\nIt is done.\\n")],
+            ),
         ] {
             assert_eq!(all(reply), read, "{reply}");
         }

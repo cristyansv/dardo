@@ -9,7 +9,7 @@ use std::time::Duration;
 use dardo_kernel::job::unless;
 use dardo_kernel::speech::Samples;
 use dardo_live::{Desk, News, RATE, Targets, Tools};
-use dardo_speech::is_stop;
+use dardo_speech::{is_mute, is_stop};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::{Instant, timeout};
 
@@ -200,6 +200,9 @@ impl Talk {
             // Another service has stopped by itself, and replies to it.
             if self.facts.duplex && is_stop(words) {
                 self.stop().await;
+            }
+            if is_mute(words) {
+                self.desk.tell(News::Muted);
             }
         }
     }
@@ -532,6 +535,19 @@ mod tests {
             assert!(!scene.world.desk.is_acting());
         })
         .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn who_wants_nobody_to_listen_says_so_to_us_and_not_to_the_service() {
+        for service in [facts(), duplex()] {
+            Scene::play(service, true, async |scene| {
+                scene.says([heard("stop liste", false)]).await;
+                assert_eq!(scene.news(), [hears("stop liste", false)]);
+                scene.says([heard("Stop listening.", true)]).await;
+                assert_eq!(scene.news(), [hears("Stop listening.", true), News::Muted]);
+            })
+            .await;
+        }
     }
 
     #[tokio::test(start_paused = true)]

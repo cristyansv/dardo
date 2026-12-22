@@ -31,8 +31,31 @@ things are and which rules the code keeps.
   DARDO_MAC=1 cargo test -p dardo-hands --test settings
   ```
 
+  One scrolls a page in a window of its own, and in a Chrome with a profile of
+  its own, which closes again:
+
+  ```sh
+  DARDO_MAC=1 cargo test -p dardo-hands --test scroll
+  ```
+
+  One opens a tiny app without a window, which brings itself up to date.
+
+  ```sh
+  DARDO_MAC=1 cargo test -p dardo-update --test mac
+  ```
+
 - To see the windows of the app without the app:
   `cargo run -p dardo-ui --example shots -- some/folder`.
+
+## A release
+
+```sh
+mac/program/package/release.sh NOTES.md
+```
+
+says what it would do with a `main` that is pushed, and `--publish` does it. Every
+app that is out takes the new version as soon as nobody uses it. Its certificate
+has to be the one of the last release: without it, no app takes anything any more.
 
 ## What a change must not do
 

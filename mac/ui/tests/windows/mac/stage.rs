@@ -1,6 +1,7 @@
 //! A Mac that is not there, and the windows on it.
 
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use dardo_app::{Shortcut, View, Wish};
@@ -31,7 +32,10 @@ pub struct Mac {
     pub changes: Vec<Shortcut>,
     /// Those of the web that opened.
     pub pages: RefCell<Vec<String>>,
+    /// The programs of its System Settings.
+    pub settings: Vec<PathBuf>,
     pub has_quit: Cell<bool>,
+    pub comes_back: Cell<bool>,
 }
 
 impl Default for Mac {
@@ -49,7 +53,9 @@ impl Default for Mac {
             taken: vec![],
             changes: vec![],
             pages: RefCell::default(),
+            settings: vec![],
             has_quit: Cell::new(false),
+            comes_back: Cell::new(false),
         }
     }
 }
@@ -67,10 +73,6 @@ fn soon<T>(found: T) -> Soon<T> {
 impl Host for Mac {
     fn clock(&self) -> Clock {
         samples::own().clock
-    }
-
-    fn apps(&self) -> Vec<String> {
-        samples::own().apps
     }
 
     fn microphones(&self) -> Vec<Input> {
@@ -127,6 +129,14 @@ impl Host for Mac {
 
     fn quit(&self) {
         self.has_quit.set(true);
+    }
+
+    fn settings(&self) -> Vec<PathBuf> {
+        self.settings.clone()
+    }
+
+    fn come_back(&self) {
+        self.comes_back.set(true);
     }
 }
 

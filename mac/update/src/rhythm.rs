@@ -1,0 +1,69 @@
+//! When to look for a newer version.
+
+use std::time::Duration;
+
+/// How often to see whether it is time. A timer stands still while the Mac
+/// sleeps, so it has to be a short one: nobody has to say that the Mac woke up.
+pub const TICK: Duration = Duration::from_secs(10);
+/// After the start, and after the Mac wakes: there is more to do in that
+/// moment, and the network is not back yet.
+const SOON: Duration = Duration::from_secs(30);
+const EVERY: Duration = Duration::from_secs(10 * 60);
+/// A Mac that has a lot to do is not so late with a tick. One that slept is.
+const SLEPT: Duration = Duration::from_secs(70);
+
+pub struct Rhythm {
+    left: Duration,
+}
+
+impl Rhythm {
+    pub fn new() -> Rhythm {
+        Rhythm { left: SOON }
+    }
+
+    /// Whether to look now. `passed`: how long the last tick was on a clock
+    /// that goes on while the Mac sleeps.
+    pub fn is_time(&mut self, passed: Duration) -> bool {
+        self.left = match passed < SLEPT {
+            true => self.left.saturating_sub(passed),
+            false => SOON,
+        };
+        let is_time = self.left.is_zero();
+        if is_time {
+            self.left = EVERY;
+        }
+        is_time
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// When it looks, in seconds after the start. Every tick takes ten, but
+    /// for the odd one.
+    fn looks(ticks: usize, odd: Option<(usize, u64)>) -> Vec<u64> {
+        let (mut rhythm, mut now, mut looks) = (Rhythm::new(), 0, vec![]);
+        for tick in 1..=ticks {
+            let passed = odd.filter(|(which, _)| *which == tick).map_or(10, |(_, secs)| secs);
+            now += passed;
+            if rhythm.is_time(Duration::from_secs(passed)) {
+                looks.push(now);
+            }
+        }
+        looks
+    }
+
+    #[test]
+    fn it_looks_soon_after_the_start_and_then_every_ten_minutes() {
+        assert_eq!(looks(2, None), [0_u64; 0]);
+        assert_eq!(looks(130, None), [30, 630, 1230]);
+    }
+
+    #[test]
+    fn it_looks_soon_after_the_mac_wakes_and_not_at_once() {
+        assert_eq!(looks(20, Some((9, 3600))), [30, 80 + 3600 + 30]);
+        assert_eq!(looks(20, Some((3, 3600))), [20 + 3600 + 30], "before it ever looked");
+        assert_eq!(looks(60, Some((9, 50))), [30, 630], "it only had a lot to do");
+    }
+}

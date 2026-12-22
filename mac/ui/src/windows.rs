@@ -3,12 +3,12 @@
 
 use std::cell::OnceCell;
 
+use dardo_stage::brand::NAME;
 use objc2::MainThreadMarker;
 
 use crate::draw::Act;
 use crate::own::Window;
-use crate::pages::first_steps::Step;
-use crate::shell::{FirstSteps, Frame, History, MenuBox, Moved, Settings};
+use crate::shell::{Frame, History, MenuBox, Moved, OnePage};
 use crate::shown::{Content, Shown};
 
 pub struct Windows {
@@ -16,9 +16,9 @@ pub struct Windows {
     moved: Moved,
     mtm: MainThreadMarker,
     pub menu_box: MenuBox,
-    settings: OnceCell<Settings>,
+    settings: OnceCell<OnePage>,
     history: OnceCell<History>,
-    first_steps: OnceCell<FirstSteps>,
+    first_steps: OnceCell<OnePage>,
 }
 
 impl Windows {
@@ -34,8 +34,7 @@ impl Windows {
         }
     }
 
-    /// `step`: which of the first steps they are at.
-    pub fn shown(&self, step: Step) -> Vec<Shown> {
+    pub fn shown(&self) -> Vec<Shown> {
         let settings = self.settings.get().filter(|settings| settings.frame.is_open());
         let history = self.history.get().filter(|history| history.frame.is_open());
         let steps = self.first_steps.get().filter(|steps| steps.frame.is_open());
@@ -43,7 +42,7 @@ impl Windows {
             self.menu_box.is_open().then_some(Shown::Box),
             settings.map(|_| Shown::Settings),
             history.map(|_| Shown::History),
-            steps.map(|_| Shown::Step(step)),
+            steps.map(|_| Shown::FirstSteps),
         ];
         all.into_iter().flatten().collect()
     }
@@ -53,7 +52,7 @@ impl Windows {
             Content::Box(page) => self.menu_box.show(page, is_news),
             Content::Settings(page) => self.settings().show(page, is_news),
             Content::History { search, tasks, task } => self.history().show(search, tasks, task, is_news),
-            Content::Step { page, foot } => self.first_steps().show(page, foot, is_news),
+            Content::FirstSteps(page) => self.first_steps().show(page, is_news),
         }
     }
 
@@ -61,13 +60,12 @@ impl Windows {
         match window {
             Window::Settings => &self.settings().frame,
             Window::History => &self.history().frame,
-            Window::FirstSteps | Window::Sharing => &self.first_steps().frame,
+            Window::FirstSteps => &self.first_steps().frame,
         }
     }
 
-    fn settings(&self) -> &Settings {
-        self.settings
-            .get_or_init(|| Settings::new(&self.act, self.moved.clone(), self.mtm))
+    fn settings(&self) -> &OnePage {
+        self.settings.get_or_init(|| self.one_page("Settings", 460.0))
     }
 
     fn history(&self) -> &History {
@@ -75,8 +73,11 @@ impl Windows {
             .get_or_init(|| History::new(&self.act, self.moved.clone(), self.mtm))
     }
 
-    fn first_steps(&self) -> &FirstSteps {
-        self.first_steps
-            .get_or_init(|| FirstSteps::new(&self.act, self.moved.clone(), self.mtm))
+    fn first_steps(&self) -> &OnePage {
+        self.first_steps.get_or_init(|| self.one_page(NAME, 548.0))
+    }
+
+    fn one_page(&self, title: &str, width: f64) -> OnePage {
+        OnePage::new(title, width, &self.act, self.moved.clone(), self.mtm)
     }
 }

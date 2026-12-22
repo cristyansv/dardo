@@ -7,8 +7,8 @@ use dardo_system::{Display, EVENT_TAG, OwnWindows, Point, Rect};
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSEvent, NSEventType, NSPanel, NSScreenSaverWindowLevel, NSView,
-    NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowLevel, NSWindowSharingType, NSWindowStyleMask,
+    NSBackingStoreType, NSColor, NSEvent, NSEventType, NSPanel, NSView, NSWindowAnimationBehavior,
+    NSWindowCollectionBehavior, NSWindowLevel, NSWindowSharingType, NSWindowStyleMask,
 };
 use objc2_core_graphics::{CGEvent, CGEventField};
 
@@ -18,6 +18,10 @@ use crate::theme::Look;
 
 /// The key code of Esc.
 const ESCAPE: u16 = 53;
+
+/// The level of the companion, which is over the menu bar and full-screen apps:
+/// `NSScreenSaverWindowLevel`.
+pub const COMPANION: i64 = 1000;
 
 /// Which lies over which, from the bottom to the top.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,9 +34,8 @@ pub(super) enum Level {
 }
 
 impl Level {
-    /// Over the menu bar and full-screen apps.
     fn number(self) -> NSWindowLevel {
-        NSScreenSaverWindowLevel - 2 + self as isize
+        COMPANION as isize - Level::Companion as isize + self as isize
     }
 }
 

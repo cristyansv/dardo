@@ -1,0 +1,37 @@
+[package]
+name = "dardo-update"
+description = "The Mac app keeps itself up to date: newer versions from its own page on GitHub, and only those its author signed"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Newer versions without GitHub and without a Mac, for the tests of the crates above this one.
+testing = []
+
+[target.'cfg(target_os = "macos")'.dependencies]
+dardo-http.workspace = true
+dardo-kernel.workspace = true
+dardo-system.workspace = true
+async-stream.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+url.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+dardo-http = { workspace = true, features = ["testing"] }
+dardo-system = { workspace = true, features = ["testing"] }
+dardo-update = { path = ".", features = ["testing"] }
+objc2.workspace = true
+tokio = { workspace = true, features = ["macros"] }
+
+[[test]]
+name = "mac"
+harness = false

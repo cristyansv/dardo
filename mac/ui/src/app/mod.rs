@@ -17,6 +17,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::draw::Act;
 use crate::host::Host;
 use crate::own::{Own, Todo, Window};
+use crate::pages::first_steps;
 use crate::place::Display;
 use crate::shell::{Icon, menu};
 use crate::shortcuts::Key;
@@ -127,7 +128,11 @@ impl App {
             Todo::Copy(text) => self.host.copy(&text),
             Todo::Browse(page) => self.host.browse(page),
             Todo::OpenAtLogin(on) => self.later(self.host.open_at_login(on), |own, login| own.login = login),
-            Todo::CloseSteps => self.windows.frame(Window::FirstSteps).close(),
+            Todo::Close(window) => self.windows.frame(window).close(),
+            Todo::Restart => {
+                self.host.come_back();
+                self.host.quit();
+            }
             Todo::Quit => self.host.quit(),
         }
     }
@@ -152,7 +157,7 @@ impl App {
 
     /// Dardo was opened while it runs.
     pub fn open_again(&self) {
-        if !self.view.borrow().settings.welcomed {
+        if first_steps::is_needed(&self.view.borrow()) {
             self.open(Window::FirstSteps);
             self.follow(true);
         } else if !self.windows.menu_box.is_open() {
@@ -202,16 +207,13 @@ impl App {
     fn open(&self, window: Window) {
         self.windows.menu_box.close();
         let frame = self.windows.frame(window);
-        self.own
-            .borrow_mut()
-            .begin(window, &self.view.borrow(), frame.is_open());
         frame.opens();
         self.show(true);
         self.host.front(&frame.window);
     }
 
     pub fn shown(&self) -> Vec<Shown> {
-        self.windows.shown(self.own.borrow().step)
+        self.windows.shown()
     }
 
     /// Only what is open: nobody sees the rest.

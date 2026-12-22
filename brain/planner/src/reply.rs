@@ -89,7 +89,7 @@ impl<'a> Reply<'a> {
             self.story.tell(format!(
                 "Your reply was cut off at the token limit, so its last line {:?} did not run. Resend that command, and \
                  keep replies shorter.",
-                shown(rest)
+                shown(&rest)
             ));
         } else {
             let line = self.stream.end();

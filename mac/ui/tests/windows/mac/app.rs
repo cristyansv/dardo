@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use dardo_app::{Settings, Shortcut, View, Wish};
 use dardo_ui::testing::host::*;
-use dardo_ui::testing::{Shown, Step, samples};
+use dardo_ui::testing::{Shown, samples};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
@@ -48,7 +48,7 @@ pub fn the_box_grows_downwards_for_what_is_wrong(mtm: MainThreadMarker) {
     let stage = Stage::new(samples::ready(), mtm);
     stage.hot_key(Key::Open);
     let small = stage.window().frame();
-    stage.app.hear(samples::blind());
+    stage.app.hear(samples::broken());
     let tall = stage.window().frame();
     assert!(small.size.height < tall.size.height);
     assert_eq!((tall.min().x, tall.max().y), (small.min().x, small.max().y));
@@ -135,13 +135,12 @@ pub fn what_takes_a_moment_comes_later(mtm: MainThreadMarker) {
 }
 
 pub fn permissions_are_looked_at_for_as_long_as_they_show(mtm: MainThreadMarker) {
-    let mut stage = Stage::new(samples::installed(), mtm);
+    let mut stage = Stage::new(samples::ready(), mtm);
     stage.wishes();
     stage.app.came_to_the_front();
     assert!(stage.wishes().is_empty(), "nobody looks");
-    stage.press("Continue");
-    stage.press("I understand");
-    assert_eq!(stage.app.shown(), [Shown::Step(Step::Permissions)]);
+    stage.app.hear(samples::installed());
+    assert_eq!(stage.app.shown(), [Shown::FirstSteps]);
     stage.wishes();
     stage.app.came_to_the_front();
     assert!(matches!(stage.wishes()[..], [Wish::SeePermissions]));
@@ -152,49 +151,33 @@ pub fn permissions_are_looked_at_for_as_long_as_they_show(mtm: MainThreadMarker)
     assert!(stage.wishes().is_empty());
 }
 
-pub fn the_first_steps_open_by_themselves_and_end(mtm: MainThreadMarker) {
+pub fn the_first_steps_open_by_themselves_and_go(mtm: MainThreadMarker) {
     let mut stage = Stage::new(samples::installed(), mtm);
-    assert_eq!(stage.app.shown(), [Shown::Step(Step::Agent)]);
-    assert!(matches!(stage.wishes()[..], [Wish::SeeModels]));
-    stage.press("Continue");
-    stage.press("I understand");
-    assert_eq!(stage.app.shown(), [Shown::Step(Step::Permissions)]);
-    stage.press("Continue");
-    stage.press("Continue");
-    stage.press("Done");
-    assert_eq!(stage.app.shown(), []);
-    let mut settings = Settings::default();
-    for wish in stage.wishes() {
-        if let Wish::Change(change) = wish {
-            change(&mut settings);
-        }
-    }
-    assert!(settings.welcomed && settings.model.is_some());
+    assert_eq!(stage.app.shown(), [Shown::FirstSteps]);
+    stage.wishes();
+    stage.press("Allow");
+    assert!(matches!(stage.wishes()[..], [Wish::Agree(true), Wish::Allow]));
+    stage.app.hear(samples::allowing());
+    assert!(!stage.has("Allow"), "macOS has the word");
+    stage.app.hear(samples::refused());
+    stage.press("Open System Settings");
+    assert!(matches!(stage.wishes()[..], [Wish::OpenSystemSettings]));
+    stage.app.hear(samples::stale());
+    stage.press("Restart Dardo");
+    assert!(stage.mac.comes_back.get() && stage.mac.has_quit.get());
 
-    // Dardo is opened again, before that and after it.
-    stage.app.open_again();
-    assert_eq!(stage.app.shown(), [Shown::Step(Step::Agent)]);
+    // Dardo is opened again, before all of it is there and after that.
     stage.close();
+    assert_eq!(stage.app.shown(), []);
+    stage.app.open_again();
+    assert_eq!(stage.app.shown(), [Shown::FirstSteps]);
     stage.app.hear(samples::ready());
+    assert_eq!(stage.app.shown(), [], "they are done");
     stage.app.open_again();
     assert_eq!(stage.app.shown(), [Shown::Box]);
     let opened = stage.mac.front.borrow().len();
     stage.app.open_again();
     assert_eq!(stage.mac.front.borrow().len(), opened, "it is there already");
-}
-
-pub fn whoever_is_new_is_asked_about_alone(mtm: MainThreadMarker) {
-    let mut stage = Stage::new(samples::ready(), mtm);
-    let asks = View {
-        asks: true,
-        ..samples::ready()
-    };
-    stage.app.hear(asks);
-    assert_eq!(stage.app.shown(), [Shown::Step(Step::Sharing)]);
-    assert!(!stage.has("Back"));
-    stage.press("Not now");
-    assert!(matches!(stage.wishes()[..], [Wish::Agree(false)]));
-    assert_eq!(stage.app.shown(), []);
 }
 
 pub fn the_next_keys_are_the_new_shortcut(mtm: MainThreadMarker) {
@@ -256,15 +239,19 @@ pub fn the_app_hears_that_somebody_else_has_our_keys(mtm: MainThreadMarker) {
 }
 
 pub fn what_is_sent_is_there_to_read_again(mtm: MainThreadMarker) {
-    let mut stage = Stage::new(samples::ready(), mtm);
+    let stage = Stage::new(samples::ready(), mtm);
     stage.hot_key(Key::Open);
     stage.press("Settings");
     stage.press("Read what is sent");
-    assert_eq!(stage.app.shown(), [Shown::Settings, Shown::Step(Step::Sharing)]);
-    assert!(!stage.has("I understand"), "they did that");
-    stage.press("Done");
-    assert_eq!(stage.app.shown(), [Shown::Settings]);
-    assert!(stage.wishes().is_empty());
+    assert_eq!(stage.app.shown(), [Shown::Settings, Shown::FirstSteps]);
+    assert!(!stage.has("Allow"), "they did that");
+    stage.app.hear(samples::working());
+    stage.close();
+    assert_eq!(
+        stage.app.shown(),
+        [Shown::Settings],
+        "it stays for as long as they read"
+    );
 }
 
 pub fn the_history_opens_from_the_settings(mtm: MainThreadMarker) {

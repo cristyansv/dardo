@@ -10,12 +10,6 @@ pub use control::*;
 #[derive(Clone, PartialEq, Default)]
 pub struct Page(pub Vec<Row>);
 
-impl Page {
-    pub fn add(&mut self, row: Row) {
-        self.0.push(row);
-    }
-}
-
 impl<const N: usize> From<[Row; N]> for Page {
     fn from(rows: [Row; N]) -> Page {
         Page(rows.into())

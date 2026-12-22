@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 ## A Mac, a brain and a user that a test plays, for the tests of other crates.
-testing = ["dep:tempfile", "dardo-hands/testing", "dardo-system/testing"]
+testing = ["dep:tempfile", "dardo-hands/testing", "dardo-system/testing", "dardo-update/testing"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 dardo-data.workspace = true
@@ -20,6 +20,7 @@ dardo-lines.workspace = true
 dardo-protocol.workspace = true
 dardo-stage.workspace = true
 dardo-system.workspace = true
+dardo-update.workspace = true
 dardo-voice.workspace = true
 base64.workspace = true
 futures-util.workspace = true
@@ -34,5 +35,6 @@ dardo-hands = { workspace = true, features = ["testing"] }
 dardo-lines = { workspace = true, features = ["testing"] }
 dardo-stage = { workspace = true, features = ["testing"] }
 dardo-system = { workspace = true, features = ["testing"] }
+dardo-update = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "test-util"] }

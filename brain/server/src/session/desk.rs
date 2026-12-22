@@ -1,6 +1,6 @@
 //! What a conversation may do in this session, and what the app hears of it.
 
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use dardo_instant::Last;
 use dardo_kernel::Model;
@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use super::asked::{Asked, Cause, end};
 use super::floor::Turn;
 use super::instant::Instant;
+use super::live::LiveMode;
 use super::planning::{How, Planning, Wanted};
 use super::refusal::BUSY;
 use super::workplace::Workplace;
@@ -31,6 +32,8 @@ pub struct LiveDesk {
     /// turn.
     pub turn: Option<Rc<Turn>>,
     pub asked: Rc<Asked>,
+    /// Where the conversation is held that this desk is for. A task has none.
+    pub live: Weak<LiveMode>,
 }
 
 impl LiveDesk {
@@ -86,6 +89,11 @@ impl Desk for LiveDesk {
                 self.place.client.did(Last::said(self.place.clock.now()));
             }
             News::Found(at) => wire.tell(ev::INK_DRAW, &circle(at)),
+            News::Muted => {
+                if let Some(live) = self.live.upgrade() {
+                    live.mute();
+                }
+            }
         }
     }
 
@@ -175,14 +183,14 @@ impl Desk for LiveDesk {
         Box::pin(self.place.halt("the user said stop"))
     }
 
-    fn is_asking(&self) -> bool {
-        self.place.client.is_asking()
+    fn question(&self) -> Option<String> {
+        self.place.client.question()
     }
 
-    fn agree(&self, words: &str) {
+    fn agree(&self, question: &str, words: &str) {
         let client = &self.place.client;
         client.wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::User, words, true));
-        client.agree();
+        client.agree(question);
     }
 }
 

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use dardo_app::testing::{FakeMac, FakeSecrets, FakeSound, LEFT, home};
-use dardo_app::{Places, Ports, Settings, State, View, Wish, first_view};
+use dardo_app::{Places, Ports, Rehearsal, Settings, State, View, Wish, first_view};
 use dardo_eyes::{Seen, Shot, Sight};
 use dardo_hands::{Input, To};
 use dardo_http::testing::{Answer, StubServer};
@@ -17,6 +17,7 @@ use dardo_protocol::Mode;
 use dardo_stage::{Choices, Scene, Stage, Touch};
 use dardo_system::testing::FakeElement;
 use dardo_system::{Attribute, Desk as _, Mapping, Point, Rect};
+use dardo_update::testing::FakeUpdates;
 use serde_json::json;
 use tempfile::TempDir;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -57,6 +58,7 @@ impl World {
             mac: mac.clone(),
             sound: Rc::new(FakeSound::default()),
             secrets,
+            updates: Rc::new(FakeUpdates::default()),
             places: Places {
                 app: PathBuf::from("/Applications/Dardo.app"),
                 folder: home.path().join("app"),
@@ -192,11 +194,10 @@ async fn film(mac: Rc<FakeMac>) {
 
 #[tokio::test(flavor = "local")]
 async fn the_demo_shows_what_it_would_do_and_does_nothing() {
-    let world = World::new(in_editor(Mode::DryRun, "fake:demo"), "New note", []).await;
-    world.ask("show me");
-    let view = world.ends().await;
+    let world = World::new(in_editor(Mode::Drive, "fake:demo"), "New note", []).await;
+    world.wishes.send(Wish::Rehearse("show me".into())).unwrap();
+    let view = world.until(|view| view.rehearsal == Some(Rehearsal::Done)).await;
     assert_eq!(view.tasks[0].state, State::Done);
-    assert!(view.card.unwrap().text.starts_with("This is a dry run."));
     assert_eq!(world.clicks(), [(Point::new(201.0, 101.0), To::Nowhere)]);
 }
 

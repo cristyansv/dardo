@@ -17,12 +17,10 @@ use crate::shortcut::Shortcut;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// They saw the first steps to their end.
-    pub welcomed: bool,
-
     // What it may do.
+    /// With their mouse and keyboard, or behind their windows.
     pub mode: Mode,
-    /// It may use their mouse and keyboard.
+    /// It may use them.
     pub drive: bool,
     /// Ask before sending, deleting, paying or entering a password.
     pub confirmations: bool,
@@ -78,9 +76,8 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
-            welcomed: false,
-            mode: Mode::Background,
-            drive: false,
+            mode: Mode::Drive,
+            drive: true,
             confirmations: true,
             countdown: 3,
             tolerance: Tolerance::default(),
@@ -136,9 +133,11 @@ impl Settings {
         } else {
             0.5
         };
-        if self.mode == Mode::Drive && !self.drive {
+        // Nothing offers the others any more.
+        if self.mode != Mode::Drive {
             self.mode = Mode::Background;
         }
+        self.drive |= self.mode == Mode::Drive;
         let blank = |text: &mut Option<String>| {
             if text.as_ref().is_some_and(|text| text.trim().is_empty()) {
                 *text = None;
@@ -174,11 +173,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nothing_leaves_and_nothing_is_touched_until_the_user_says_so() {
+    fn it_is_ready_at_once_and_asks_before_anything_leaves() {
         let settings = Settings::load(Path::new("/nowhere/settings.json"));
         assert_eq!(settings, Settings::default());
-        assert_eq!((settings.agreed, settings.drive, settings.speaks), (None, false, false));
-        assert!(settings.confirmations);
+        assert_eq!((settings.mode, settings.drive), (Mode::Drive, true));
+        assert_eq!((settings.agreed, settings.confirmations), (None, true));
+        assert!(!settings.speaks);
+    }
+
+    #[test]
+    fn it_uses_their_mouse_or_works_behind_their_windows() {
+        let read = |text: &[u8]| {
+            let settings = Settings::read(text);
+            (settings.mode, settings.drive)
+        };
+        assert_eq!(
+            read(br#"{"mode": "background", "drive": false}"#),
+            (Mode::Background, false)
+        );
+        assert_eq!(read(br#"{"mode": "drive", "drive": false}"#), (Mode::Drive, true));
+        for gone in ["dry-run", "guide"] {
+            let text = json!({"mode": gone, "drive": true}).to_string();
+            assert_eq!(read(text.as_bytes()).0, Mode::Background, "{gone}");
+        }
     }
 
     #[test]
@@ -225,7 +242,7 @@ mod tests {
     #[test]
     fn what_cannot_be_is_put_right() {
         let settings = Settings::read(
-            br#"{"mode": "drive", "countdown": 200, "rate": -3, "only_app": " ", "model": "",
+            br#"{"countdown": 200, "rate": -3, "only_app": " ", "model": "",
                 "talk": "cmd+space", "stop": "shift+cmd+space"}"#,
         );
         assert_eq!(

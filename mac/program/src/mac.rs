@@ -88,6 +88,10 @@ impl dardo_app::Mac for Mac {
         permission.allow();
     }
 
+    fn open_settings(&self, permission: Permission) {
+        permission.open_settings();
+    }
+
     fn copy(&self, text: &str) {
         let clipboard = NSPasteboard::generalPasteboard();
         clipboard.clearContents();

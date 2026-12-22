@@ -297,6 +297,35 @@ fn a_page_is_what_can_be_seen_of_what_scrolls_there() {
     assert_eq!(nowhere, (OUTSIDE, 500), "no window is there");
 }
 
+#[test]
+fn a_scroll_in_the_middle_of_the_screen_is_for_the_app_in_front() {
+    const MIDDLE: Point = Point::new(720.0, 450.0);
+    let drive = everywhere(Mode::Drive);
+    let mut world = world();
+    // Notes is in front, beside the middle.
+    world
+        .desk
+        .open_window(CHATS, CHAT, Rect::new(600.0, 100.0, 700.0, 700.0));
+    let notes = Point::new(300.0, 250.0);
+    let near = Point::new(MIDDLE.x + 2.0, MIDDLE.y - 1.0);
+    assert_eq!(world.scroll(near, Reach::Pages(1.0), &drive), (notes, 210));
+    let by_pixels = |at| Action::Scroll {
+        at,
+        by: (0.0, 70.0),
+        reach: None,
+    };
+    world.act(by_pixels(MIDDLE), &drive).unwrap();
+    assert_eq!(world.turned(), Some((notes, 70)));
+    let in_chat = Point::new(700.0, 500.0);
+    assert_eq!(
+        world.scroll(in_chat, Reach::Pages(1.0), &drive),
+        (in_chat, 490),
+        "it says where"
+    );
+    world.desk.bring_forward(CHAT);
+    assert_eq!(world.scroll(MIDDLE, Reach::Pages(1.0), &drive), (MIDDLE, 490));
+}
+
 fn heading(title: &str, y: f64, h: f64) -> Arc<FakeElement> {
     let heading = FakeElement::new("AXHeading").titled(title);
     heading.placed(Rect::new(200.0, y, 250.0, h))
@@ -1018,7 +1047,11 @@ fn text_goes_into_the_field_clicked_last_until_the_caret_may_be_elsewhere() {
         let notes = only_notes(Mode::Background);
         assert!(world.act(click(INSIDE), &notes).is_ok());
         assert!(world.run(line, &notes).is_ok(), "case {case}");
-        world.sent.sent();
+        let types = |(input, _): &(Input, To)| matches!(input, Input::Text(_));
+        assert!(
+            !world.sent.sent().iter().any(types),
+            "case {case}: it goes there itself"
+        );
         assert!(world.act(text("hi"), &notes).is_ok());
         let field: Handle = field;
         assert_eq!(field.value().unwrap().ends_with("hi"), stays, "case {case}");

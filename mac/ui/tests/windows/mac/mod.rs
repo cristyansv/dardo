@@ -37,7 +37,7 @@ const TESTS: &[Test] = tests! {
     whole:
         nothing_is_cut_off
         everything_one_can_use_has_a_name_to_be_spoken
-        the_settings_are_as_high_as_their_page;
+        a_window_is_as_high_as_its_page;
     app:
         the_shortcut_opens_the_box_under_the_menu_bar_and_closes_it
         the_box_grows_downwards_for_what_is_wrong
@@ -48,8 +48,7 @@ const TESTS: &[Test] = tests! {
         the_settings_find_out_what_they_show
         what_takes_a_moment_comes_later
         permissions_are_looked_at_for_as_long_as_they_show
-        the_first_steps_open_by_themselves_and_end
-        whoever_is_new_is_asked_about_alone
+        the_first_steps_open_by_themselves_and_go
         the_next_keys_are_the_new_shortcut
         it_does_not_go_on_listening_when_the_keys_they_hold_change
         the_talk_keys_are_others_where_those_change_the_keyboard
@@ -63,7 +62,8 @@ const TESTS: &[Test] = tests! {
     run:
         the_program_ends_once_the_app_has_put_everything_back
         the_program_does_not_wait_forever_for_the_app
-        the_program_ends_with_the_app;
+        the_program_ends_with_the_app
+        the_app_opens_again_when_system_settings_quits_it;
 };
 
 const MEASURES: &[Test] = tests! {

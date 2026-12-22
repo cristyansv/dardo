@@ -12,6 +12,7 @@ use dardo_kernel::Config;
 use dardo_kernel::config::Env;
 use dardo_kernel::connection::Connection;
 use dardo_system::Desk;
+use dardo_update::Updates;
 use dardo_voice::{Access, Heard, Permission};
 use futures_util::future::LocalBoxFuture;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -21,6 +22,7 @@ pub struct Ports {
     pub mac: Rc<dyn Mac>,
     pub sound: Rc<dyn Sound>,
     pub secrets: Arc<dyn Secrets>,
+    pub updates: Rc<dyn Updates>,
     pub places: Places,
     /// Without the keys that the user saved in the app.
     pub env: Env,
@@ -106,8 +108,11 @@ pub trait Mac {
     /// Without asking the user.
     fn access(&self, permission: Permission) -> Access;
 
-    /// They clicked on "Allow".
+    /// Has macOS ask them, or opens its settings when it does not ask again.
     fn allow(&self, permission: Permission);
+
+    /// Those of macOS, where they change it.
+    fn open_settings(&self, permission: Permission);
 
     /// Into the clipboard.
     fn copy(&self, text: &str);

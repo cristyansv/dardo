@@ -1,6 +1,7 @@
 //! The Mac that the windows are on: what they read of it, and what they do
 //! with it. A test plays one.
 
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use dardo_app::Shortcut;
@@ -23,8 +24,6 @@ pub type Told = Rc<dyn Fn(Key, bool)>;
 
 pub trait Host {
     fn clock(&self) -> Clock;
-    /// The names of those that are in the Dock.
-    fn apps(&self) -> Vec<String>;
     fn microphones(&self) -> Vec<Input>;
     fn login(&self) -> Soon<Login>;
     /// And how it is then.
@@ -48,4 +47,9 @@ pub trait Host {
     /// The user sees it now, and writes in it.
     fn front(&self, window: &NSWindow);
     fn quit(&self);
+
+    /// The programs that change what macOS allows us.
+    fn settings(&self) -> Vec<PathBuf>;
+    /// Opens us again as soon as this program is gone.
+    fn come_back(&self);
 }

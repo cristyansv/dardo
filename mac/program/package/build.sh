@@ -2,6 +2,8 @@
 # Builds Dardo.app into target/package: package/build.sh [--dmg]
 #
 #   --dmg   a disk image of it, too
+#   PROFILE how cargo builds it: release, or quick, which takes seconds after a
+#           change and makes a larger app
 #   SIGN    how macOS knows it. It ties what you allow an app (your screen,
 #           your keyboard, your microphone) to its signature.
 #     adhoc    the default: with each build you have to allow it again
@@ -25,11 +27,11 @@ export MACOSX_DEPLOYMENT_TARGET=14.0
 export CFLAGS="-ffile-prefix-map=$CARGO_HOME=cargo ${CFLAGS:-}"
 export CXXFLAGS="-ffile-prefix-map=$CARGO_HOME=cargo ${CXXFLAGS:-}"
 export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=cargo --remap-path-prefix=$PWD=dardo ${RUSTFLAGS:-}"
-cargo build --release --locked -p dardo-mac
+cargo build --profile "${PROFILE:=release}" --locked -p dardo-mac
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp target/release/dardo-mac "$app/Contents/MacOS/Dardo"
+cp "target/$PROFILE/dardo-mac" "$app/Contents/MacOS/Dardo"
 cp "$here/AppIcon.icns" "$app/Contents/Resources/"
 cp "$here/Info.plist" "$app/Contents/Info.plist"
 version="$(cargo pkgid --locked -p dardo-mac | sed 's/.*[#@]//')"

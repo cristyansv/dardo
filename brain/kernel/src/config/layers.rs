@@ -40,6 +40,7 @@ const NOT_FROM_WORKING_DIRECTORY: &[&str] = &[
     "runs_dir",
     "stt",
     "stt_early",
+    "updates",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]

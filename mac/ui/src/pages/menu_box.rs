@@ -5,7 +5,6 @@ use dardo_app::{Fix, Status, Talk, View, Wish};
 use dardo_protocol::Mode;
 use dardo_stage::brand::NAME;
 
-use super::permissions::permission;
 use super::{VERSION, talk_keys};
 use crate::own::{Own, Todo, Window};
 use crate::page::{Mark, Page, Row, Tone, bare, line, primary, sentence, switch};
@@ -47,14 +46,12 @@ fn what_is_wrong(view: &View, own: &Own) -> Vec<Row> {
     let mut rows = vec![];
     if let Some(problem) = &view.problem {
         let fix = match problem.fix {
-            Fix::Allow(lack) => primary(format!("Allow {}", lack.name()), move |own| {
-                own.wish(Wish::Allow(permission(lack)));
-            }),
+            Fix::Allow(lack) => primary(format!("Allow {}", lack.name()), |own| own.open(Window::FirstSteps)),
             Fix::Models | Fix::Again => primary("Try again", |own| own.wish(Wish::Again)),
         };
         rows.extend([sentence(&problem.notice.full), bare(fix)]);
     } else if view.asks {
-        let read = primary("Read what is sent", |own| own.open(Window::Sharing));
+        let read = primary("Read what is sent", |own| own.open(Window::FirstSteps));
         rows.extend([sentence(format!("{NAME} sends nothing before you agree.")), bare(read)]);
     }
     rows.extend(talk_keys(view, own).err().into_iter().flatten());
@@ -68,7 +65,6 @@ mod tests {
     use dardo_app::{Notice, Problem, Settings, Shortcut};
     use dardo_data::Lack;
     use dardo_protocol::Label;
-    use dardo_voice::Permission;
 
     use super::*;
 
@@ -142,14 +138,18 @@ mod tests {
     #[test]
     fn it_works_behind_their_windows_or_with_their_mouse() {
         let mut own = Own::default();
-        let behind = Settings::default();
-        assert!(shown(&with(behind.clone())).is_on("Background"));
-        shown(&ready()).turn("Background", false, &mut own);
-        let drives = own.changed(&behind);
-        assert_eq!((drives.mode, drives.drive), (Mode::Drive, true), "nothing is asked");
+        let drives = Settings::default();
         assert!(!shown(&with(drives.clone())).is_on("Background"));
         shown(&with(drives.clone())).turn("Background", true, &mut own);
-        assert_eq!(own.changed(&drives).mode, Mode::Background);
+        let behind = Settings {
+            drive: false,
+            ..own.changed(&drives)
+        };
+        assert_eq!(behind.mode, Mode::Background);
+        assert!(shown(&with(behind.clone())).is_on("Background"));
+        shown(&with(behind.clone())).turn("Background", false, &mut own);
+        let drives = own.changed(&behind);
+        assert_eq!((drives.mode, drives.drive), (Mode::Drive, true), "nothing is asked");
     }
 
     #[test]
@@ -166,7 +166,7 @@ mod tests {
         let page = shown(&broken(Fix::Allow(Lack::Screen)));
         assert_eq!(page.words()[1], "It does not work, and this is why.");
         page.press("Allow Screen Recording", &mut own);
-        assert!(matches!(own.wishes()[..], [Wish::Allow(Permission::Screen)]));
+        assert!(matches!(own.todo.pop(), Some(Todo::Open(Window::FirstSteps))));
         for fix in [Fix::Again, Fix::Models] {
             shown(&broken(fix)).press("Try again", &mut own);
             assert!(matches!(own.wishes()[..], [Wish::Again]));
@@ -178,7 +178,7 @@ mod tests {
         let mut own = Own::default();
         let asks = View { asks: true, ..ready() };
         shown(&asks).press("Read what is sent", &mut own);
-        assert!(matches!(own.todo[..], [Todo::Open(Window::Sharing)]));
+        assert!(matches!(own.todo[..], [Todo::Open(Window::FirstSteps)]));
     }
 
     #[test]

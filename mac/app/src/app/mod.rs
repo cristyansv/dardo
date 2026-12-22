@@ -1,6 +1,7 @@
 //! The app itself: what the user wants, what the brain says and what macOS
 //! allows come together here.
 
+mod allowing;
 mod asking;
 mod live;
 mod patience;
@@ -11,6 +12,7 @@ mod talking;
 mod telling;
 #[cfg(test)]
 mod tests;
+mod updating;
 
 use std::io;
 use std::path::PathBuf;
@@ -19,7 +21,6 @@ use std::sync::Arc;
 use dardo_data::{AppCheck, Lack};
 use dardo_protocol::NackScope;
 use dardo_stage::{Choices, Stage, Touch};
-use dardo_voice::Permission;
 use futures_util::FutureExt;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::watch;
@@ -39,6 +40,7 @@ use crate::tasks::Tasks;
 use crate::view::{Fix, Problem, Rehearsal, View};
 use crate::wait::{first_of, there};
 use crate::wish::Wish;
+use allowing::Asked;
 use live::Live;
 use patience::Patience;
 
@@ -82,6 +84,7 @@ struct App {
     broken: Option<Problem>,
     /// They wanted to speak and macOS does not let the app hear them.
     deaf: bool,
+    asked: Option<Asked>,
     live: Live,
     /// They turned it on, and do not know yet whether it hears them.
     greets: bool,
@@ -99,6 +102,10 @@ struct App {
     is_stale: bool,
     /// What `dardo doctor` knows of the app.
     check: Option<AppCheck>,
+    /// When somebody last did or said something.
+    stirred: Instant,
+    /// A newer version has its place, and begins once this one is gone.
+    is_replaced: bool,
 }
 
 /// What the user wants now. It happens as soon as it can.
@@ -131,6 +138,8 @@ enum Errand {
     SignIn,
     /// A pause, and then what failed.
     Again,
+    Updates,
+    Install,
 }
 
 /// What comes of an errand.
@@ -178,6 +187,7 @@ impl App {
             wants: Wants::default(),
             broken: None,
             deaf: false,
+            asked: None,
             live: Live::default(),
             greets: false,
             setback: None,
@@ -187,17 +197,24 @@ impl App {
             escaped: [false; 2],
             is_stale: false,
             check: None,
+            stirred: Instant::now(),
+            is_replaced: false,
         };
         app.look_at_permissions();
         app.show_as_chosen();
+        app.say_if_updated();
         app
     }
 
     async fn run(mut self) {
-        loop {
+        while !self.is_replaced {
             self.settle().await;
             self.publish();
-            match self.next().await {
+            let event = self.next().await;
+            if event.is_life() {
+                self.stirred = Instant::now();
+            }
+            match event {
                 Event::Wish(Some(wish)) => self.wish(wish),
                 Event::Wish(None) => break,
                 Event::Session(news) => self.told(news).await,
@@ -251,7 +268,8 @@ impl App {
             Wish::Change(change) => self.change(change),
             Wish::TryVoice => self.read_aloud("Hi, I'm Dardo. Hold the talk keys and tell me what to do."),
             Wish::Key(name, key) => self.keep_key(name, key),
-            Wish::Allow(permission) => self.allow(permission),
+            Wish::Allow => self.allow(),
+            Wish::OpenSystemSettings => self.open_system_settings(),
             Wish::SeePermissions => self.look_at_permissions(),
             Wish::SeeModels => self.look_at_models(),
             Wish::Download(spec) => self.download(spec),
@@ -287,6 +305,7 @@ impl App {
         }
         self.follow_voice();
         self.look_for_needs();
+        self.look_for_updates();
         self.deliver();
     }
 
@@ -376,14 +395,6 @@ fn missing(lack: Lack) -> Problem {
     Problem {
         notice: Notice::new(&format!("Turn on {} for Dardo", lack.name()), lack.fix()),
         fix: Fix::Allow(lack),
-    }
-}
-
-fn permission(lack: Lack) -> Permission {
-    match lack {
-        Lack::Screen => Permission::Screen,
-        Lack::Accessibility => Permission::Accessibility,
-        Lack::Microphone => Permission::Microphone,
     }
 }
 

@@ -45,7 +45,7 @@ use self::board::Ending;
 use self::live::LiveMode;
 use self::planning::{Planning, Wanted};
 use self::refusal::Refusal;
-use self::talk::Talk;
+use self::talk::{About, Talk};
 use self::terms::Terms;
 use self::wire::Wire;
 use self::workplace::Workplace;
@@ -111,9 +111,10 @@ impl Session {
         let said = Rc::new(move |words| {
             let _ = spoken.send(Wish::Said(words));
         });
-        let talk = Talk::new(shared.services.speech(), early_enabled(&config), wire.clone(), said);
+        let (speech, early) = (shared.services.speech(), early_enabled(&config));
         let place = Workplace::new(config, shared.services.clone(), clock, terms, wire, shared.ids.clone());
         let place = Rc::new(place);
+        let talk = Talk::new(speech, early, place.client.clone(), said);
         let planning = Rc::new(Planning::new(place.clone()));
         let session = Session {
             live: Rc::new(LiveMode::new(place.clone(), planning.clone())),
@@ -284,15 +285,20 @@ impl Session {
     async fn answer_speech(&self, words: &str) -> Result<(), Refusal> {
         const NOTHING: &str = "No speech heard";
         const NOT_STARTED: &str = "Speech recognized. Task did not start.";
+        let client = &self.place.client;
+        // An app that recognizes speech by itself does not say when it began.
+        let About { question, pointer } = self.talk.about().unwrap_or_else(|| About {
+            question: client.question(),
+            ..About::default()
+        });
         let words = clean_transcript(words);
         if words.is_empty() {
             self.place.error(talk::CODE, NOTHING);
         } else if is_stop(&words) {
             self.stop().await;
-        } else if self.place.client.is_asking() && is_yes(&words) {
-            self.place.client.agree();
+        } else if let Some(question) = question.filter(|_| is_yes(&words)) {
+            client.agree(&question);
         } else {
-            let pointer = self.talk.pointed();
             let wanted = Wanted::new(words, Origin::User);
             match self.planning.start(Wanted { pointer, ..wanted }) {
                 Err(Refusal::Bad(why)) => {

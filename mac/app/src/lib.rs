@@ -26,11 +26,12 @@ mod words;
 
 pub use app::{first_view, run};
 pub use dardo_stage::Speed;
+pub use dardo_update::{Release, Update, Version};
 pub use notice::Notice;
 pub use ports::{Brain, Brains, Guard, Mac, Places, Ports, Provider, Running, Secrets, Sound, SpeechModel};
 pub use settings::Settings;
 pub use sharing::{Sharing, list};
 pub use shortcut::{Modifier, Shortcut};
 pub use tasks::{STAGES, State, Step, Task};
-pub use view::{Card, Download, Fix, NewKey, Problem, Rehearsal, Status, Talk, View};
+pub use view::{Card, Download, Fix, NewKey, Problem, Rehearsal, Status, Talk, View, Way};
 pub use wish::Wish;

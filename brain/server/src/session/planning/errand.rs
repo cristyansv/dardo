@@ -2,7 +2,7 @@
 //! way at once, and looks again only where it has to. That takes a model that
 //! is kept running, which is Claude Code. The planner asks the others.
 
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use dardo_kernel::Conversation;
 use dardo_kernel::job::unless;
@@ -62,6 +62,7 @@ impl Planning {
             planning: self.clone(),
             turn: Some(turn.clone()),
             asked: Rc::new(Asked::once(cause)),
+            live: Weak::new(),
         };
         let errand = Errand {
             model,

@@ -103,7 +103,7 @@ impl App {
             return;
         }
         if self.ports.mac.access(Permission::Microphone) == Access::NotAsked {
-            self.allow(Permission::Microphone);
+            self.allow();
         } else if let Some(why) = self.problem().map(|problem| problem.notice).or(self.live_waits()) {
             self.notify(&why);
         }
@@ -260,6 +260,8 @@ impl App {
                 fps: state.fps,
                 voice: Voice::Nobody,
             };
+        } else if state.muted == Some(true) {
+            self.go_live(false);
         }
     }
 

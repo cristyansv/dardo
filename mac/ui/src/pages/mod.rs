@@ -6,16 +6,12 @@ use dardo_protocol::Mode;
 
 use crate::clock::took;
 use crate::own::{Own, Window};
-use crate::page::{Control, Mark, Row, bare, button, entry, sentence};
+use crate::page::{Mark, Row, bare, button, entry, sentence};
 
 pub mod first_steps;
 pub mod history;
 pub mod menu_box;
-mod permissions;
-mod providers;
 pub mod settings;
-mod sight;
-mod speech;
 
 /// Of all of the program: its one number.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -37,23 +33,6 @@ fn talk_keys(view: &View, own: &Own) -> Result<Shortcut, Vec<Row>> {
     };
     let change = button("Change it", |own| own.open(Window::Settings));
     Err(vec![sentence(why), bare(change)])
-}
-
-/// For what cannot be undone: the button asks in its own place.
-fn after_a_question(own: &Own, title: &str, name: String, press: impl Fn(&mut Own) + 'static) -> Vec<Control> {
-    if own.sure.as_ref() != Some(&name) {
-        let ask = {
-            let name = name.clone();
-            move |own: &mut Own| own.sure = Some(name.clone())
-        };
-        return vec![button(title, ask).named(name)];
-    }
-    let keep = button("Keep", |own| own.sure = None);
-    let sure = button(format!("Yes, {}", title.to_lowercase()), move |own| {
-        own.sure = None;
-        press(own);
-    });
-    vec![keep, sure]
 }
 
 /// What the agent did, and how long it took.

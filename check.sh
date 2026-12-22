@@ -10,4 +10,6 @@ lint --workspace
 # and each program of the terminal alone.
 lint -p dardo -p dardo-speech --no-default-features
 lint -p dardo-linux -p dardo-windows
+# And the app without what only its tests ask for.
+[ "$(uname)" != Darwin ] || cargo clippy --locked -p dardo-mac -- -D warnings
 cargo test --locked --workspace
