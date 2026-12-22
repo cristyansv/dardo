@@ -17,7 +17,7 @@ use freefall_protocol::{AxPlace, ElementRef, Label, Mode, Say, WireCommand, Wire
 use freefall_text::text::is_printable;
 use futures_util::future::{LocalBoxFuture, ready};
 
-use super::client::Client;
+use super::client::{Client, TELLS_WITHIN};
 use super::reported::name;
 use super::terms::Terms;
 
@@ -130,7 +130,7 @@ impl Hands for RunHands {
             return Box::pin(ready(None));
         }
         let (client, clock) = (self.client.clone(), self.clock);
-        Box::pin(async move { client.focused(clock).await.map(Arc::new) })
+        Box::pin(async move { client.focused(clock, TELLS_WITHIN).await.map(Arc::new) })
     }
 
     fn begin(&self, cmd: &Command, frame: &Frame) -> LineId {

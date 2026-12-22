@@ -225,7 +225,7 @@ pub struct ElementRef {
     pub n: u32,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct WireCommand {
     pub cmd_id: String,
     pub line: String,

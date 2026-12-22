@@ -151,7 +151,14 @@ impl Runner {
     /// the picture a `copy` takes. Nothing is awaited between the last checks
     /// here and the post.
     async fn last_look(&self, cmd: &Command, frame: &Rc<Frame>) -> Result<Option<Picture>, Miss> {
-        let Parts { ring, hold, clock, .. } = &self.parts;
+        let Parts {
+            settings,
+            ring,
+            hold,
+            clock,
+            ..
+        } = &self.parts;
+        let needs_it = !settings.blind && !matches!(cmd.verb, Verb::Release(_));
         let changed = sight::changed_under(cmd, frame, ring, clock.now()).await;
         let copied = match cmd.verb {
             Verb::Copy(area) => Some(sight::cut(area, frame).await),
@@ -161,7 +168,7 @@ impl Runner {
             Err(Miss::Stopped)
         } else if changed {
             Err(Miss::Outdated(GONE.into()))
-        } else if !matches!(cmd.verb, Verb::Release(_)) && hold.covers(frame) {
+        } else if needs_it && hold.covers(frame) {
             Err(Miss::Outdated(hold.message()))
         } else if let Some(None) = copied {
             Err(Miss::Failed("bad_command: nothing to copy in that region".into()))

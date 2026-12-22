@@ -43,6 +43,12 @@ impl Intent {
         }
     }
 
+    /// It is about what the screen shows, so nobody does it while it cannot be
+    /// seen. A text goes where the caret is.
+    pub fn needs_the_screen(&self) -> bool {
+        self.needs_an_app() && !matches!(self, Intent::Type(_) | Intent::Open(_))
+    }
+
     /// Whether it does no harm when the user had not finished: "next song" was
     /// the start of "next song by Rosalía".
     pub fn is_harmless(&self) -> bool {

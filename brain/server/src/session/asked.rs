@@ -17,6 +17,9 @@ pub struct Cause {
     pub task: String,
     /// By the user, in theirs.
     pub asked: AskedFor,
+    /// They are about nothing that is on the screen: they run also while the
+    /// app keeps it back, or is late with it.
+    pub blind: bool,
 }
 
 impl Cause {
@@ -25,6 +28,7 @@ impl Cause {
         Cause {
             asked: AskedFor::in_words(&words),
             task: words,
+            ..Cause::default()
         }
     }
 
@@ -93,6 +97,7 @@ impl Asked {
         Cause {
             task: end(&lines(&said)).trim().into(),
             asked: AskedFor::in_words(&lines(&said[begins..])),
+            ..Cause::default()
         }
     }
 }

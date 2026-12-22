@@ -85,6 +85,19 @@ impl Screen {
         Ok(())
     }
 
+    /// The app shows it as it is now.
+    pub fn is_seen(&self) -> bool {
+        self.ring.find(|frame| self.hold.trusts(frame)).is_some()
+    }
+
+    /// Wait until it can be seen, also while the app keeps it back.
+    pub async fn comes(&self, within: Duration) -> bool {
+        self.ring
+            .wait_for(|frame| self.hold.trusts(frame), within)
+            .await
+            .is_some()
+    }
+
     /// Wait for a frame that a line written outside a task can act on. The
     /// line was meant for the screen as it was: it is refused when the app
     /// hides something meanwhile.
@@ -179,6 +192,23 @@ mod tests {
         assert_eq!((fresh, start.elapsed().as_secs()), (Ok(()), 1));
         screen.hold.stopped(9.0);
         assert_eq!(screen.fresh().await, Err("waiting for a fresh frame".into()));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn it_is_seen_again_after_the_app_hid_something() {
+        let screen = screen();
+        assert!(!screen.is_seen());
+        screen.show(0.0, 1, &jpeg(90)).unwrap();
+        assert!(screen.is_seen() && screen.comes(Duration::ZERO).await);
+        screen.held(Some("a password field".into())).unwrap();
+        assert!(!screen.is_seen() && !screen.comes(Duration::from_secs(1)).await);
+        let (comes, ()) = join(screen.comes(Duration::from_secs(3)), async {
+            sleep(Duration::from_secs(2)).await;
+            screen.held(None).unwrap();
+            screen.show(0.1, 2, &jpeg(90)).unwrap();
+        })
+        .await;
+        assert!(comes);
     }
 
     #[tokio::test(start_paused = true)]

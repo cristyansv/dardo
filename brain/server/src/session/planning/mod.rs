@@ -103,6 +103,7 @@ impl Planning {
             (Some(asked), _) => Cause {
                 task: self.title(task),
                 asked,
+                ..Cause::default()
             },
             (None, true) => Cause::request(self.title(task)),
             (None, false) => Cause {
@@ -208,10 +209,7 @@ impl Planning {
             Ok(Err(why)) => return self.gave_up(task, instant::CODE, why),
             Err(_) => return Ending::Stopped,
         };
-        let this_line = match place.board.is_by_user(task) {
-            true => Cause::this_line(),
-            false => Cause::default(),
-        };
+        let this_line = instant.cause(place.board.is_by_user(task));
         let run = match place.run(turn.clone(), this_line, Space::Pixels, decider) {
             Ok(run) => run,
             Err(refusal) => return self.gave_up(task, refusal.code(), refusal.to_string()),
@@ -219,7 +217,7 @@ impl Planning {
         match run.finish(self.too_late(), run.runner.act(&lines)).await {
             (_, Some(Cut::Stopped)) => Ending::Stopped,
             (_, Some(Cut::Late)) => self.report(task, &Outcome::OutOfTime, ""),
-            (ended, None) => match instant.came(ended) {
+            (ended, None) => match instant.came(place, ended) {
                 Ordered::Done(line) => {
                     place.board.note(task, &format!("instant: {}", untyped(&line)));
                     Ending::Done

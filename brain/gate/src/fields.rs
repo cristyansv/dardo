@@ -149,7 +149,7 @@ pub fn is_text_input(element: &Element) -> bool {
     TEXT_INPUT_ROLES.contains(&element.role.as_str())
 }
 
-pub(crate) fn is_password(element: &Element) -> bool {
+pub fn is_password(element: &Element) -> bool {
     element.role == PASSWORD_ROLE
 }
 

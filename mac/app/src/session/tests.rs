@@ -570,6 +570,18 @@ async fn what_the_agent_shows_is_there_when_the_app_says_so() {
     assert_eq!(world.result().await.error.as_deref(), Some("interrupted"));
 }
 
+/// The words of a text that could not be typed come that way.
+#[tokio::test(flavor = "local")]
+async fn words_on_a_card_need_no_picture() {
+    let mut world = World::new(|_| {});
+    assert!(world.eyes.send(Seen::Held(Hold::NoBounds)).is_ok());
+    world.lines(json!([{"cmd_id": "c_1", "line": "answer \"llego tarde\""}]));
+    let showing = told!(world, Told::Shows(showing) => showing);
+    assert_eq!(showing.line.to_string(), "answer \"llego tarde\"");
+    assert!(showing.done.send(Ok(())).is_ok());
+    assert!(world.result().await.ok);
+}
+
 #[tokio::test(flavor = "local")]
 async fn while_something_is_hidden_the_brain_knows_why() {
     let mut world = World::new(|_| {});

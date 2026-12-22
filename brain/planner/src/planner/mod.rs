@@ -33,8 +33,8 @@ const HELD_AT_MOST: Duration = Duration::from_secs(30);
 /// The client just resumed: its next frame is on the way.
 const AFTER_HOLD: Duration = Duration::from_secs(2);
 
-const NO_FRAMES: &str = "no frames captured (Screen Recording permission? The Mac app also holds frames while \
-                         Accessibility is off or a focused password field cannot be hidden)";
+/// An app that lacks a permission says so itself.
+const LATE: &str = "the picture of the screen is late: the computer is busy";
 
 /// What the session tells the model besides the task.
 pub struct Briefing {
@@ -147,8 +147,8 @@ impl Planner {
         let Parts {
             ring, hold, settings, ..
         } = self.parts();
-        if ring.wait_for(|_| true, FIRST_FRAME).await.is_none() {
-            return Err(NO_FRAMES.into());
+        if ring.wait_for(|_| true, FIRST_FRAME).await.is_none() && !hold.is_on() {
+            return Err(LATE.into());
         }
         let trusted = |f: &Frame| hold.trusts(f);
         let found = match ring.wait_for(trusted, HELD_AT_MOST).await {

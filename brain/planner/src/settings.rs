@@ -28,6 +28,9 @@ pub struct Settings {
     pub max_time: Duration,
     /// How long the screen may take to react to an action.
     pub reaction: Duration,
+    /// The lines are about nothing that is on the screen: they run also while
+    /// the client keeps it back.
+    pub blind: bool,
 }
 
 impl Settings {
