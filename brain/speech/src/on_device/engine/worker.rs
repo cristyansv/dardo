@@ -13,7 +13,7 @@ use ort::session::RunOptions;
 use tokio::sync::oneshot;
 
 use super::mel::RATE;
-use super::{Engine, Loaded, SpeechModel, Store};
+use super::{Engine, Loaded, SpeechModel, Store, runtime};
 use crate::audio::resampled;
 
 /// Less than a tenth of a second holds no word.
@@ -88,6 +88,7 @@ impl Worker {
 type Ready = Option<(&'static str, Box<dyn Engine>)>;
 
 fn serve(requests: &Receiver<Request>, load: impl Fn(&SpeechModel, &Path) -> Loaded) {
+    runtime::hurry();
     let mut ready = None;
     while let Ok(request) = requests.recv() {
         if request.answer.is_closed() {
@@ -147,7 +148,6 @@ mod tests {
     use futures_util::FutureExt;
     use ort::value::Tensor;
 
-    use super::super::runtime;
     use super::*;
     use crate::on_device::catalog::{Family, ModelFile};
 
@@ -284,6 +284,24 @@ mod tests {
         );
         t.ask(&B, "").await.unwrap();
         assert_eq!(t.events(), ["a:1 leaves", "b:1 loads", "b:1 hears", "b:1 finishes"]);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn its_thread_does_not_wait_behind_other_programs() {
+        let (told, hurries) = mpsc::channel();
+        let worker = Worker::start(move |_, _| {
+            told.send(runtime::is_in_a_hurry()).unwrap();
+            Err("nothing to load".into())
+        });
+        let recording = Recording {
+            samples: [1; 2400].into(),
+            rate: 24_000,
+            language: "",
+        };
+        let store = Store::new(&Env::default());
+        assert!(worker.transcribe(&A, &store, recording).await.is_err());
+        assert!(hurries.recv().unwrap());
     }
 
     #[tokio::test]

@@ -48,6 +48,50 @@ Now say "open Notes". From here on Freefall keeps itself up to date.
 So far it has run on one Mac (M3 Max, macOS 27). If it does not work on yours,
 open an [issue](https://github.com/manurueda/freefall-rs/issues).
 
+### Let Claude install it
+
+Paste this into Claude Code, or into any agent with a terminal on your Mac:
+
+```text
+Install Freefall on this Mac. Follow the "Steps for an agent" in
+https://raw.githubusercontent.com/manurueda/freefall-rs/main/README.md
+and tell me what only I can do.
+```
+
+#### Steps for an agent
+
+Go through them in order, and stop where one fails.
+
+1. **See that the Mac fits.** `uname -m` says `arm64`, and
+   `sw_vers -productVersion` says 14 or later. If `/Applications/Freefall.app` is
+   there already, go on with step 4: it keeps itself up to date.
+2. **Get it, and check who signed it.** Go on only if the last line is
+   `signed by its author`.
+
+   ```sh
+   dir=$(mktemp -d)
+   curl -fsSL -o "$dir/Freefall.zip" https://github.com/manurueda/freefall-rs/releases/latest/download/Freefall.zip
+   ditto -x -k "$dir/Freefall.zip" "$dir"
+   codesign --verify --strict -R='identifier "io.github.manurueda.freefall" and certificate leaf = H"e99719f31689340573d76bdafc0e3aad9348c901"' "$dir/Freefall.app" && echo "signed by its author"
+   ```
+
+   Tell the user that Apple has not checked this app. macOS says so only of what
+   a browser downloaded, so here nobody else tells them.
+3. **Put it in its place.** `mv "$dir/Freefall.app" /Applications/`
+4. **See that Claude Code is there.** `claude auth status` says whether somebody
+   is signed in. Without Claude Code, install it with
+   `curl -fsSL https://claude.ai/install.sh | bash`. If nobody is signed in, ask the
+   user to run `claude auth login`: only they can sign in, in their browser.
+5. **Open it.** `open /Applications/Freefall.app`
+6. **Tell the user what is theirs to do.** On the first page they click **Allow**,
+   and say yes each time macOS asks: Microphone, Accessibility, and Screen &
+   System Audio Recording. When macOS offers **Quit & Reopen**, they take it.
+   Never try to give these permissions for them.
+7. **Check it.** `/Applications/Freefall.app/Contents/MacOS/Freefall doctor` says
+   what is ready and what is missing.
+
+When it is ready, the user says "open Notes", and Notes opens.
+
 ### From source
 
 You need [Rust](https://rustup.rs) 1.92 or later and Apple's command line tools
