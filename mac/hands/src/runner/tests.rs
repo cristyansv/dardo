@@ -323,6 +323,24 @@ fn keys_for_the_mac_itself_go_to_no_app_and_not_out_of_one() {
 }
 
 #[test]
+fn a_key_for_the_sound_takes_no_other_key_along() {
+    let mut world = world();
+    let behind = everywhere(Mode::Background);
+    let closes = Action::Press(vec!["cmd", "w", "volumeup"]);
+    assert_eq!(world.act(closes, &behind), Err("bad_command"));
+    assert!(world.keys().is_empty());
+    let a_little = Action::Press(vec!["shift", "option", "volumeup"]);
+    assert!(world.act(a_little, &behind).is_ok());
+    let keys = world.keys();
+    assert!(
+        keys.len() == 3 && keys.iter().all(|(_, to)| *to == To::System),
+        "{keys:?}"
+    );
+    assert!(world.act(Action::Press(vec!["shift"]), &behind).is_ok());
+    assert_eq!(world.keys(), [("shift", To::Process(NOTES))]);
+}
+
+#[test]
 fn nothing_is_typed_while_the_app_is_not_in_front() {
     let mut world = world();
     let drive = only_notes(Mode::Drive);
