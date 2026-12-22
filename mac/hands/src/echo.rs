@@ -19,6 +19,8 @@ const AFTER: Duration = Duration::from_millis(130);
 /// The same where nobody can see whether the text is there.
 const BLIND: Duration = Duration::from_millis(300);
 const PATIENCE: Duration = Duration::from_millis(1_500);
+/// Later it was read long ago, and they may have changed it by hand.
+const RECENT: Duration = Duration::from_secs(5);
 
 /// So many letters tell a text by its end.
 const END: usize = 24;
@@ -68,6 +70,7 @@ pub fn apart(events: &[Event]) -> Cow<'_, [Event]> {
 pub struct Echo {
     end: String,
     letters: usize,
+    at: Option<Instant>,
 }
 
 impl Echo {
@@ -79,6 +82,7 @@ impl Echo {
                 self.letters += letters(text).count();
                 let more = self.end.chars().count().saturating_sub(END);
                 self.end = self.end.chars().skip(more).collect();
+                self.at = Some(Instant::now());
             }
             Input::KeyUp(_) | Input::Rest(_) => {}
             _ => *self = Echo::default(),
@@ -87,7 +91,8 @@ impl Echo {
 
     /// Before the next event goes there. A stop ends it, too.
     pub fn wait(&mut self, next: &Input, desk: &dyn Desk, terminal: i32, ticket: &Ticket) -> Result<(), Refusal> {
-        if self.end.is_empty() || !matches!(next, Input::KeyDown("return" | "enter")) {
+        let is_recent = self.at.is_some_and(|at| at.elapsed() < RECENT);
+        if !is_recent || !matches!(next, Input::KeyDown("return" | "enter")) {
             return Ok(());
         }
         let field = desk.elements(terminal).focused();
@@ -197,6 +202,9 @@ mod tests {
         assert!(waits(&mut typed(&["ls"]), Input::KeyDown("enter")));
         assert!(!waits(&mut typed(&["ls"]), Input::KeyDown("tab")));
         assert!(!waits(&mut Echo::default(), RETURN));
+        let mut echo = typed(&["ls"]);
+        echo.at = Instant::now().checked_sub(RECENT);
+        assert!(!waits(&mut echo, RETURN), "it was read long ago");
         let mut echo = typed(&["ls"]);
         echo.note(&Input::KeyDown("tab"), true);
         assert!(!waits(&mut echo, RETURN), "the tab may have changed it");
