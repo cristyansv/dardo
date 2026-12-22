@@ -349,3 +349,17 @@ async fn no_word_of_anybody_stands_in_it() {
         assert!(!diary.contains(word), "{word} is in it");
     }
 }
+
+#[tokio::test(flavor = "local")]
+async fn delete_all_takes_it_too() {
+    let world = World::ready().await;
+    talks(&world, true).await;
+    world.wish(Wish::Forget).await;
+    assert_eq!(world.diary.read(), <[&str; 0]>::default());
+    talks(&world, false).await;
+    assert_eq!(world.diary.read(), ["Nobody talks any more"]);
+    world.diary.is_stuck.set(true);
+    world.wish(Wish::Forget).await;
+    let says = world.scene().bubble.expect("it says so");
+    assert!(says.contains("cannot delete the diary: permission denied"), "{says}");
+}

@@ -2,6 +2,7 @@
 //! hands over the real ones, and a test plays them.
 
 use std::any::Any;
+use std::io;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -147,4 +148,7 @@ pub trait Sound {
 pub trait Diary {
     /// One line more. That it could not be written is no problem of the user.
     fn write(&self, line: &str);
+
+    /// All of it. The next line begins another one.
+    fn delete(&self) -> io::Result<()>;
 }

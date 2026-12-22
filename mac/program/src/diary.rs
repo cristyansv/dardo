@@ -36,6 +36,10 @@ impl freefall_app::Diary for Diary {
         // Whoever uses the app misses nothing, and can do nothing about it.
         let _ = add(&self.file, &line);
     }
+
+    fn delete(&self) -> io::Result<()> {
+        private::delete(&self.file)
+    }
 }
 
 fn add(file: &Path, line: &str) -> io::Result<()> {
@@ -99,6 +103,23 @@ mod tests {
         // It has room again.
         Diary::new(file.clone()).write("one more");
         assert!(fs::read_to_string(&file).unwrap().starts_with("line 50001\n"));
+    }
+
+    #[test]
+    fn it_is_gone_when_they_want_it_gone_and_the_next_line_begins_another() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join("diary.txt");
+        let diary = Diary::new(file.clone());
+        diary.write("The microphone opens: AirPods");
+        diary.delete().unwrap();
+        assert!(!file.exists());
+        diary.delete().expect("it may be gone already");
+        diary.write("Somebody talks");
+        let written = fs::read_to_string(&file).unwrap();
+        assert!(
+            written.ends_with("  Somebody talks\n") && written.lines().count() == 1,
+            "{written}"
+        );
     }
 
     #[test]
