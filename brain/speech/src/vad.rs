@@ -139,8 +139,8 @@ impl Vad {
 
     /// Watches the utterance that just started for a pause. It knows the noise
     /// of the room already, so a fan is not taken for speech.
-    pub fn pause_watch(&self, pause: Duration) -> PauseWatch {
-        PauseWatch::in_a_room(self.rate, pause, self.noise_db)
+    pub fn pause_watch(&self) -> PauseWatch {
+        PauseWatch::in_a_room(self.rate, self.noise_db)
     }
 }
 
@@ -261,7 +261,7 @@ mod tests {
         let mut vad = vad();
         let room = fan(RATE, 10_000, -48.0);
         assert_eq!(edges(&mut vad, &[room.clone(), speech(400)]), [(162_560, None)]);
-        let mut watch = vad.pause_watch(Duration::from_millis(250));
+        let mut watch = vad.pause_watch();
         assert_eq!(
             watch.feed(&[&speech(400), &room[..4800]].concat()),
             Some(crate::Pause::Began)

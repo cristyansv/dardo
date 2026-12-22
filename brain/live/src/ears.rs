@@ -15,7 +15,6 @@ use freefall_speech::{Pause, PauseWatch, Vad, Voice, clean_transcript, heard_spe
 
 /// Of the microphone, in samples per second.
 pub const RATE: u32 = 24_000;
-const PAUSE: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Heard {
@@ -59,7 +58,7 @@ impl Ears {
         match self.vad.feed(samples) {
             Some(Voice::Started) => {
                 self.coming.push_back(Coming::Ready(Heard::Talking));
-                let mut watch = self.vad.pause_watch(PAUSE);
+                let mut watch = self.vad.pause_watch();
                 watch.feed(self.vad.utterance());
                 self.watch = Some(watch);
             }
@@ -166,7 +165,7 @@ mod tests {
             heard(&mut ears(&model), &[speech(600), quiet(800)]).await,
             [
                 (Heard::Talking, 160),
-                (paused("open the mail"), 960),
+                (paused("open the mail"), 800),
                 (Heard::Done, 1100)
             ]
         );
