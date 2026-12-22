@@ -20,6 +20,7 @@ freefall-speech.workspace = true
 freefall-stage.workspace = true
 freefall-system.workspace = true
 freefall-ui.workspace = true
+freefall-update.workspace = true
 freefall-voice.workspace = true
 futures-util.workspace = true
 objc2.workspace = true
@@ -35,6 +36,7 @@ freefall-picture.workspace = true
 freefall-protocol.workspace = true
 freefall-stage = { workspace = true, features = ["testing"] }
 freefall-system = { workspace = true, features = ["testing"] }
+freefall-update = { workspace = true, features = ["testing"] }
 serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "test-util"] }

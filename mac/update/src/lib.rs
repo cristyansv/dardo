@@ -22,7 +22,7 @@ mod version;
 use futures_util::future::LocalBoxFuture;
 use futures_util::stream::LocalBoxStream;
 
-pub use release::{REPOSITORY, Release, Releases};
+pub use release::{Release, Releases};
 pub use signer::Signer;
 pub use start::start;
 pub use this_mac::{Mac, ThisMac};

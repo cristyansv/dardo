@@ -17,6 +17,7 @@ use freefall_protocol::Mode;
 use freefall_stage::{Choices, Scene, Stage, Touch};
 use freefall_system::testing::FakeElement;
 use freefall_system::{Attribute, Desk as _, Mapping, Point, Rect};
+use freefall_update::testing::FakeUpdates;
 use serde_json::json;
 use tempfile::TempDir;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -57,6 +58,7 @@ impl World {
             mac: mac.clone(),
             sound: Rc::new(FakeSound::default()),
             secrets,
+            updates: Rc::new(FakeUpdates::default()),
             places: Places {
                 app: PathBuf::from("/Applications/Freefall.app"),
                 folder: home.path().join("app"),

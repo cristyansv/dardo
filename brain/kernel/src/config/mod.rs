@@ -161,6 +161,10 @@ pub struct Config {
     /// Send an app's own notes to the model while it is in front.
     pub app_notes: bool,
 
+    /// The Mac app looks for newer versions of itself on GitHub, and puts them
+    /// in its place.
+    pub updates: bool,
+
     pub base_urls: BTreeMap<String, String>,
     pub key_envs: BTreeMap<String, Vec<String>>,
 
@@ -209,6 +213,7 @@ impl Default for Config {
             log_sessions: false,
             data_dir: PathBuf::new(),
             app_notes: true,
+            updates: true,
             base_urls: BASE_URLS.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
             key_envs: KEY_ENVS
                 .iter()

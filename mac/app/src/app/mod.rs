@@ -11,6 +11,7 @@ mod talking;
 mod telling;
 #[cfg(test)]
 mod tests;
+mod updating;
 
 use std::io;
 use std::path::PathBuf;
@@ -23,6 +24,7 @@ use freefall_voice::Permission;
 use futures_util::FutureExt;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::watch;
+use tokio::time::Instant;
 
 use crate::errands::Errands;
 use crate::memory::Memory;
@@ -93,6 +95,10 @@ struct App {
     is_stale: bool,
     /// What `freefall doctor` knows of the app.
     check: Option<AppCheck>,
+    /// When somebody last did or said something.
+    stirred: Instant,
+    /// A newer version has its place, and begins once this one is gone.
+    is_replaced: bool,
 }
 
 /// What the user wants now. It happens as soon as it can.
@@ -123,6 +129,8 @@ enum Errand {
     SignIn,
     /// A pause, and then what failed.
     Again,
+    Updates,
+    Install,
 }
 
 /// What comes of an errand.
@@ -177,17 +185,24 @@ impl App {
             talk_problem: None,
             is_stale: false,
             check: None,
+            stirred: Instant::now(),
+            is_replaced: false,
         };
         app.look_at_permissions();
         app.show_as_chosen();
+        app.say_if_updated();
         app
     }
 
     async fn run(mut self) {
-        loop {
+        while !self.is_replaced {
             self.settle().await;
             self.publish();
-            match self.next().await {
+            let event = self.next().await;
+            if event.is_life() {
+                self.stirred = Instant::now();
+            }
+            match event {
                 Event::Wish(Some(wish)) => self.wish(wish),
                 Event::Wish(None) => break,
                 Event::Session(news) => self.told(news).await,
@@ -277,6 +292,7 @@ impl App {
         }
         self.follow_voice();
         self.look_for_needs();
+        self.look_for_updates();
         self.deliver();
     }
 

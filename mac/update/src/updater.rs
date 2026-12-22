@@ -193,10 +193,12 @@ impl Parts {
     }
 
     async fn install(&self) -> bool {
-        let known = self.known.borrow().clone();
+        let known = self.known.take();
         let Some(Update::Coming(release)) = known else {
+            self.known.replace(known);
             return false;
         };
+        // Until it is done nobody hears of it, and nobody begins again.
         let Some(check) = self.check(&release).await else {
             return false;
         };
@@ -207,13 +209,10 @@ impl Parts {
             mac: self.mac.clone(),
         };
         let kept = off_thread(move || change.make()).await.err();
-        if let Some(why) = kept {
-            self.known.replace(match why {
-                // It has to come again.
-                Kept::Wrong => None,
-                Kept::NotOurs => Some(Update::Out(release)),
-            });
+        if kept == Some(Kept::NotOurs) {
+            self.known.replace(Some(Update::Out(release)));
         }
+        // What was wrong has to come again.
         kept.is_none()
     }
 }

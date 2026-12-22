@@ -25,6 +25,7 @@ use tokio::sync::watch;
 
 pub(crate) use card::Card;
 use live::{Ground, Live, on};
+pub use panel::COMPANION;
 use watching::{LookWatch, look};
 
 use crate::drawing::Drawing;
