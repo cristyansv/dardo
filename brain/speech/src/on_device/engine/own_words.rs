@@ -1,0 +1,340 @@
+//! The user's own words, in the pieces of which a model writes them.
+
+use std::collections::HashMap;
+
+use super::vocabulary::Vocabulary;
+use crate::on_device::spelling::letters;
+
+/// What a letter of such a word is worth, against the logarithm of a chance.
+/// The longer a word is, the less likely it is that something else only sounds
+/// like it.
+const WORTH: f32 = 1.0;
+
+/// The pieces of a model by their letters. Capitals, accents and spaces do not
+/// count: a model writes "stage" for STAGE and "Supa base" for Supabase.
+pub(super) struct Pieces {
+    letters: Vec<String>,
+    by_letters: HashMap<String, Vec<usize>>,
+    /// How each piece begins.
+    begins: Vec<Begins>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Begins {
+    /// With a space, and then a word.
+    AWord,
+    /// In the middle of a word.
+    Within,
+    /// It has no letters, or is no text.
+    Neither,
+}
+
+pub(super) struct OwnWords<'a> {
+    pieces: &'a Pieces,
+    words: Vec<Word>,
+}
+
+struct Word {
+    letters: String,
+    /// For each letter of the word, the pieces that go on from there, and how
+    /// many letters are written after each.
+    pieces: Vec<Vec<(usize, usize)>>,
+}
+
+/// In one of the words, while a text is written.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Place {
+    word: usize,
+    /// So many of its letters are written.
+    letters: usize,
+    /// The token of the text with which it begins.
+    pub from: usize,
+}
+
+impl Pieces {
+    pub fn new(vocabulary: &Vocabulary) -> Pieces {
+        let mut by_letters: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut begins = vec![];
+        for (piece, text) in vocabulary.pieces().enumerate() {
+            let word = text.strip_prefix(' ').unwrap_or(text);
+            begins.push(match word.chars().next() {
+                Some(first) if !first.is_alphanumeric() => Begins::Neither,
+                None => Begins::Neither,
+                _ if word.len() < text.len() => Begins::AWord,
+                _ => Begins::Within,
+            });
+            if !word.is_empty() && word.chars().all(char::is_alphanumeric) {
+                by_letters.entry(letters(word)).or_default().push(piece);
+            }
+        }
+        Pieces {
+            letters: vocabulary.pieces().map(letters).collect(),
+            by_letters,
+            begins,
+        }
+    }
+}
+
+impl<'a> OwnWords<'a> {
+    pub fn new(words: &[String], pieces: &'a Pieces) -> OwnWords<'a> {
+        let words = words.iter().map(|word| letters(word));
+        let words = words.filter(|letters| !letters.is_empty());
+        OwnWords {
+            pieces,
+            words: words.map(|letters| Word::new(letters, pieces)).collect(),
+        }
+    }
+
+    /// All of them, each before its first letter.
+    pub fn begin(&self, from: usize) -> impl Iterator<Item = Place> {
+        let place = move |word| Place { word, letters: 0, from };
+        (0..self.words.len()).map(place)
+    }
+
+    /// The pieces that go on with the word, with the places they lead to.
+    pub fn on(&self, place: Place) -> impl Iterator<Item = (usize, Place)> {
+        let pieces = self.words[place.word].pieces.get(place.letters).into_iter().flatten();
+        let fits = move |piece: usize| place.letters > 0 || self.pieces.begins[piece] == Begins::AWord;
+        let pieces = pieces.filter(move |(piece, _)| fits(*piece));
+        pieces.map(move |(piece, letters)| {
+            let place = Place {
+                letters: *letters,
+                ..place
+            };
+            (*piece, place)
+        })
+    }
+
+    /// The word is whole, and this piece does not go on with it.
+    pub fn is_over(&self, place: Place, next: usize) -> bool {
+        self.words[place.word].pieces.len() == place.letters && self.pieces.begins[next] != Begins::Within
+    }
+
+    pub fn worth(&self, place: Place) -> f32 {
+        WORTH * self.letters(place) as f32
+    }
+
+    /// How long the word is. It has no more pieces than that.
+    pub fn letters(&self, place: Place) -> usize {
+        self.words[place.word].pieces.len()
+    }
+
+    /// The text begins with something that is like the word: what is heard
+    /// wrong still has half of its letters. Where a word of theirs stands,
+    /// nothing is wrong, and no other one may take a part of it.
+    pub fn is_like(&self, place: Place, text: &[usize]) -> bool {
+        let word = &self.words[place.word];
+        let mut letters = String::new();
+        for (at, piece) in text.iter().enumerate() {
+            if letters.chars().count() < word.pieces.len() && self.there(&text[at..]).is_some() {
+                return false;
+            }
+            letters += &self.pieces.letters[*piece];
+        }
+        let wrong = apart(&word.letters, &letters);
+        wrong > 0 && 2 * wrong <= word.pieces.len()
+    }
+
+    /// The text begins with one of the words, written in any way, and with so
+    /// many tokens.
+    pub fn there(&self, text: &[usize]) -> Option<usize> {
+        self.words.iter().filter_map(|word| self.tokens(word, text)).max()
+    }
+
+    fn tokens(&self, word: &Word, text: &[usize]) -> Option<usize> {
+        let mut left = &*word.letters;
+        for (tokens, piece) in text.iter().enumerate() {
+            if left.is_empty() {
+                return (self.pieces.begins[*piece] != Begins::Within).then_some(tokens);
+            }
+            left = left.strip_prefix(&*self.pieces.letters[*piece])?;
+        }
+        left.is_empty().then_some(text.len())
+    }
+}
+
+impl Word {
+    fn new(letters: String, pieces: &Pieces) -> Word {
+        let ends: Vec<usize> = letters
+            .char_indices()
+            .map(|(at, _)| at)
+            .chain([letters.len()])
+            .collect();
+        let from = |at: usize| {
+            let to = at + 1..ends.len();
+            let pieces = to.flat_map(|to| {
+                let found = pieces.by_letters.get(&letters[ends[at]..ends[to]]);
+                found.into_iter().flatten().map(move |piece| (*piece, to))
+            });
+            pieces.collect()
+        };
+        Word {
+            pieces: (0..ends.len() - 1).map(from).collect(),
+            letters,
+        }
+    }
+}
+
+/// How many letters have to change, come or go so that a text begins with this
+/// word. Both are as [`letters`] gives them.
+fn apart(word: &str, text: &str) -> usize {
+    let text: Vec<char> = text.chars().collect();
+    // For each beginning of the text: how far it is from the letters of the
+    // word so far.
+    let mut row: Vec<usize> = (0..=text.len()).collect();
+    for letter in word.chars() {
+        let mut before = row[0];
+        row[0] += 1;
+        for (at, other) in text.iter().enumerate() {
+            let changed = before + usize::from(letter != *other);
+            before = row[at + 1];
+            row[at + 1] = changed.min(before + 1).min(row[at] + 1);
+        }
+    }
+    row.into_iter().min().unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PIECES: &str =
+        "<end> 0\n▁Supa 1\n▁base 2\nBASE 3\n▁s 4\n▁ST 5\nage 6\ns 7\n. 8\n▁ 9\n▁Mó 10\nnica 11\nu 12\n▁stay 13\n";
+
+    fn pieces() -> Pieces {
+        Pieces::new(&Vocabulary::from_lines(PIECES))
+    }
+
+    /// The one word there is, before its first letter.
+    fn word<'a>(letters: &str, pieces: &'a Pieces) -> (OwnWords<'a>, Place) {
+        let words = OwnWords::new(&[letters.to_owned()], pieces);
+        let place = words.begin(3).next().unwrap();
+        (words, place)
+    }
+
+    /// The place after these pieces, if they are pieces of the word.
+    fn written(words: &OwnWords, place: Place, written: &[usize]) -> Option<Place> {
+        let on = |place, piece: &usize| words.on(place).find(|(next, _)| next == piece).map(|(_, place)| place);
+        written.iter().try_fold(place, on)
+    }
+
+    #[test]
+    fn a_word_is_written_in_all_ways_there_are() {
+        let pieces = pieces();
+        for (letters, ways, others) in [
+            (
+                "Supabase",
+                &[&[1, 3][..], &[1, 2], &[4, 12]][..],
+                &[&[2][..], &[3], &[12]][..],
+            ),
+            ("STAGE", &[&[5, 6]], &[&[6], &[13]]),
+            ("Monica", &[&[10, 11]], &[&[11]]),
+            // Not with the end of another one.
+            ("base", &[&[2]], &[&[3]]),
+        ] {
+            let (words, place) = word(letters, &pieces);
+            for way in ways {
+                let place = written(&words, place, way).expect(letters);
+                let is_whole = !letters.starts_with("Supa") || way[0] == 1;
+                assert_eq!(
+                    (words.is_over(place, 0), place.from),
+                    (is_whole, 3),
+                    "{letters} {way:?}"
+                );
+            }
+            for way in others {
+                assert_eq!(written(&words, place, way), None, "{letters} {way:?}");
+            }
+        }
+        assert_eq!(OwnWords::new(&[" ".into(), "...".into()], &pieces).begin(0).count(), 0);
+    }
+
+    #[test]
+    fn a_word_is_over_where_no_letter_follows() {
+        let pieces = pieces();
+        let (words, place) = word("base", &pieces);
+        let place = written(&words, place, &[2]).unwrap();
+        for (next, is_over) in [(0, true), (8, true), (9, true), (1, true), (7, false)] {
+            assert_eq!(words.is_over(place, next), is_over, "{next}");
+        }
+        let (words, place) = word("Supabase", &pieces);
+        let place = written(&words, place, &[1]).unwrap();
+        assert!(!words.is_over(place, 8), "it is not whole");
+    }
+
+    #[test]
+    fn a_longer_word_is_worth_more() {
+        let pieces = pieces();
+        for (letters, long) in [("STAGE", 5), ("Supabase", 8), ("Mónica", 6)] {
+            let (words, place) = word(letters, &pieces);
+            assert_eq!((words.letters(place), words.worth(place)), (long, WORTH * long as f32));
+        }
+    }
+
+    #[test]
+    fn a_text_is_like_a_word_when_it_begins_with_half_of_it() {
+        let pieces = pieces();
+        for (letters, text, is_like) in [
+            ("STAGE", &[13][..], true),
+            ("STAGE", &[13, 2, 2], true),
+            ("STAGE", &[4, 12], false),
+            ("STAGE", &[2, 13], false),
+            ("STAGE", &[8], false),
+            ("STAGE", &[], false),
+            ("Supabase", &[1], true),
+            ("Supabase", &[4, 12], false),
+            // Nothing is wrong with these.
+            ("Supabase", &[1, 2], false),
+            ("STAGE", &[5, 6, 7], false),
+            // It comes right after, or later.
+            ("Supabase", &[4, 1, 2], false),
+            ("STAGE", &[13, 13, 5, 6], true),
+        ] {
+            let (words, place) = word(letters, &pieces);
+            assert_eq!(words.is_like(place, text), is_like, "{letters} {text:?}");
+        }
+    }
+
+    #[test]
+    fn a_word_is_found_where_it_stands() {
+        let pieces = pieces();
+        let words = OwnWords::new(&["supa".to_owned(), "Supabase".to_owned()], &pieces);
+        for (text, tokens) in [
+            (&[1, 2][..], Some(2)),
+            (&[1, 3, 8], Some(2)),
+            (&[1, 8], Some(1)),
+            (&[1, 3, 7], None),
+            (&[1, 7], None),
+            (&[4, 12], None),
+            (&[2], None),
+            (&[], None),
+        ] {
+            assert_eq!(words.there(text), tokens, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_word_of_theirs_is_never_taken_for_another_one() {
+        let pieces = pieces();
+        let list = ["Stage", "stay"].map(str::to_owned);
+        let words = OwnWords::new(&list, &pieces);
+        let stage = words.begin(0).next().unwrap();
+        assert!(!words.is_like(stage, &[13, 8]), "\"stay\" is a word of theirs");
+        assert!(words.is_like(stage, &[13, 7]), "\"stays\" is none");
+    }
+
+    #[test]
+    fn a_text_begins_with_something_that_is_more_or_less_like_a_word() {
+        for (word, text, edits) in [
+            ("supabase", "supabaseya", 0),
+            ("supabase", "superbaseya", 2),
+            ("supabase", "lasupabase", 2),
+            ("stage", "esteichel", 3),
+            ("stage", "", 5),
+            ("stage", "xyz", 5),
+            ("ñu", "ñ", 1),
+        ] {
+            assert_eq!(apart(word, text), edits, "{word}, {text}");
+        }
+    }
+}

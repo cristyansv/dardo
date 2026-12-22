@@ -60,6 +60,9 @@ pub trait Desk {
     /// model has to read them.
     fn order(&self, words: &str) -> Option<Order>;
 
+    /// Whether a text to write begins with these words. It may be long.
+    fn is_dictation(&self, words: &str) -> bool;
+
     /// The one turn to act. Nothing else acts until it is dropped, not even
     /// between two of its lines. `None`: something else is acting.
     fn take_turn(&self) -> Option<Box<dyn ActingTurn>>;

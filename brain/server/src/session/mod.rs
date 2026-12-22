@@ -42,6 +42,7 @@ use futures_util::future::join3;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use self::board::Ending;
+use self::instant::Instant;
 use self::live::LiveMode;
 use self::planning::{Planning, Wanted};
 use self::refusal::Refusal;
@@ -300,11 +301,15 @@ impl Session {
         } else if let Some(question) = question.filter(|_| is_yes(&words) || is_no(&words)) {
             client.answer(&question, is_yes(&words));
         } else {
-            let wanted = Wanted::new(words, Origin::User);
+            let wanted = Wanted::new(words.clone(), Origin::User);
             match self.planning.start(Wanted { pointer, ..wanted }) {
                 Err(Refusal::Bad(why)) => {
                     crate::log(&format!("push to talk: {NOT_STARTED} {why}"));
-                    self.place.error(talk::CODE, NOT_STARTED);
+                    let text = Instant::read(&words, None, false, &self.place);
+                    let told = text.map_or(NOT_STARTED.into(), |text| {
+                        text.give_back(&self.place, NOT_STARTED.into())
+                    });
+                    self.place.error(talk::CODE, &told);
                 }
                 started => return started.map(drop),
             }

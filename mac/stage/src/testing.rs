@@ -161,7 +161,7 @@ impl Shot {
         taken: &Taken,
         now: Instant,
     ) -> Option<(u64, Rect, Retained<CALayer>)> {
-        let mark = scene.marks.iter().find(|mark| mark.drawing.is_answer())?;
+        let mark = scene.card(now)?;
         let Mark { number, drawing, .. } = &**mark;
         let main = MainThreadMarker::new().expect("AppKit makes a card only on the main thread");
         let card = Card::new(main, canvas, *number, drawing, self.area, Rc::new(|_| {}));

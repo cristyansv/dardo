@@ -6,6 +6,7 @@ mod fallback;
 mod make;
 mod on_device;
 mod pause;
+mod seam;
 mod services;
 #[cfg(test)]
 mod testing;
@@ -18,6 +19,7 @@ pub use early::EarlyTranscriber;
 pub use make::{early_enabled, make, push_to_talk};
 pub use on_device::{HOW_TO_GET_ONE, MODELS, NoSuchModel, OnDevice, SpeechModel, Store, StoreError, find};
 pub use pause::{Pause, PauseWatch};
+pub use seam::join;
 pub use services::{ServerState, WhisperServer};
 pub use utterance::{clean_transcript, heard_speech, is_mute, is_stop};
 pub use vad::{Vad, Voice};

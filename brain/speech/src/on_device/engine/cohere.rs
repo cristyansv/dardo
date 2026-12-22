@@ -12,20 +12,27 @@ use serde::Deserialize;
 
 use super::mel::{BANDS, HOP, Mel};
 use super::noise::Noise;
+use super::own_words::{OwnWords, Pieces};
 use super::runtime::{open, open_encoder};
-use super::surest::{End, Step, surest};
+use super::surest::{Decode, Known, Step};
 use super::vocabulary::Vocabulary;
-use super::{Engine, LoadError};
+use super::{Engine, Hints, LoadError};
 
 pub(super) struct Cohere {
     format: Format,
     words: Vocabulary,
+    pieces: Pieces,
     mel: Mel,
     noise: Noise,
     encoder: Session,
     /// Turns what the encoder heard into what every step of the decoder reads.
     cache_init: Session,
-    decoder: Session,
+    decoder: Decoder,
+}
+
+/// Writes one token at a time.
+struct Decoder {
+    session: Session,
     feeds: Vec<Feed>,
 }
 
@@ -45,19 +52,30 @@ struct Heard {
     kept: Vec<DynValue>,
 }
 
+/// The decoder while it writes down one recording.
+struct Writer<'a> {
+    decoder: &'a mut Decoder,
+    heard: &'a Heard,
+    run: &'a RunOptions,
+}
+
 impl Cohere {
     pub fn load(folder: &Path) -> Result<Cohere, LoadError> {
         let graph = |name: &str| folder.join(name).join("model.onnx");
         let (cache_init, decoder) = (open(&graph("cache_init"))?, open(&graph("decoder"))?);
+        let words = Vocabulary::from_tokenizer(&fs::read_to_string(folder.join("tokenizer.json"))?)?;
         Ok(Cohere {
             format: serde_json::from_str(&fs::read_to_string(folder.join("manifest.json"))?)?,
-            words: Vocabulary::from_tokenizer(&fs::read_to_string(folder.join("tokenizer.json"))?)?,
+            pieces: Pieces::new(&words),
+            words,
             mel: Mel::new(),
             noise: Noise::new(),
             encoder: open_encoder(&graph("encoder"))?,
-            feeds: feeds(&cache_init, &decoder)?,
+            decoder: Decoder {
+                feeds: feeds(&cache_init, &decoder)?,
+                session: decoder,
+            },
             cache_init,
-            decoder,
         })
     }
 
@@ -89,63 +107,70 @@ impl Cohere {
         let kept = values(kept).collect();
         Ok(Heard { mask, kept })
     }
+}
 
-    fn read(
-        &mut self,
-        token: usize,
-        past: &[DynValue],
-        heard: &Heard,
-        run: &RunOptions,
-    ) -> ort::Result<Step<Vec<DynValue>>> {
+impl Decode for Writer<'_> {
+    type Past = Vec<DynValue>;
+
+    fn read(&mut self, token: usize, past: &Vec<DynValue>) -> ort::Result<Step<Vec<DynValue>>> {
         let token = [token as i64];
         let token = TensorRef::from_array_view(([1usize, 1], &token[..]))?;
         let inputs: Vec<SessionInputValue> = self
+            .decoder
             .feeds
             .iter()
             .map(|feed| match feed {
                 Feed::Token => (&*token).into(),
-                Feed::Mask => (&heard.mask).into(),
+                Feed::Mask => (&self.heard.mask).into(),
                 Feed::Past(i) => (&past[*i]).into(),
-                Feed::Heard(i) => (&heard.kept[*i]).into(),
+                Feed::Heard(i) => (&self.heard.kept[*i]).into(),
             })
             .collect();
-        let mut written = values(self.decoder.run_with_options(&inputs[..], run)?);
-        let scores = written
-            .next()
-            .ok_or_else(|| ort::Error::new("the decoder wrote nothing"))?;
+        let mut written = values(self.decoder.session.run_with_options(&inputs[..], self.run)?);
+        let scores = written.next();
+        let scores = scores.ok_or_else(|| ort::Error::new("the decoder wrote nothing"))?;
         Ok(Step {
             scores: scores.try_extract_tensor()?.1.to_vec(),
             past: written.collect(),
         })
     }
 
-    fn write(&mut self, heard: &Heard, prompt: &Prompt, run: &RunOptions) -> ort::Result<String> {
-        let mut begun = Step {
-            scores: vec![],
-            past: empty_past(&self.decoder)?,
+    fn before(&self, past: &Vec<DynValue>, last: usize) -> ort::Result<Vec<DynValue>> {
+        let before = |kept: &DynValue| {
+            let (shape, kept) = kept.try_extract_tensor::<f32>()?;
+            let (shape, kept) = without_the_last(shape, kept, last);
+            Ok(Tensor::from_array((shape, kept))?.into_dyn())
         };
-        for token in &prompt.beginning {
-            begun = self.read(*token, &begun.past, heard, run)?;
-        }
-        let end = End {
-            token: self.format.eos_token_id,
-            longest: self.format.max_length - prompt.beginning.len() - 1,
-        };
-        let read = |token, past: &Vec<DynValue>| self.read(token, past, heard, run);
-        let tokens = surest(&begun, &prompt.languages, &end, read)?;
-        Ok(self.words.text(&tokens))
+        past.iter().map(before).collect()
     }
 }
 
 impl Engine for Cohere {
-    fn transcribe(&mut self, wave: &[f32], languages: &[&str], run: &RunOptions) -> ort::Result<String> {
-        let prompt = self.format.prompt(languages);
+    fn transcribe(&mut self, wave: &[f32], hints: &Hints, run: &RunOptions) -> ort::Result<String> {
+        let prompt = self.format.prompt(&hints.languages);
         let prompt = prompt.ok_or_else(|| ort::Error::new("it has no prompt for this language"))?;
-        let parts = self.format.parts(wave);
         let mut texts = vec![];
-        for part in parts {
+        for part in self.format.parts(wave) {
             let heard = self.hear(part, run)?;
-            texts.push(self.write(&heard, &prompt, run)?);
+            let mut begun = Step {
+                scores: vec![],
+                past: empty_past(&self.decoder.session)?,
+            };
+            let mut writer = Writer {
+                decoder: &mut self.decoder,
+                heard: &heard,
+                run,
+            };
+            for token in &prompt.beginning {
+                begun = writer.read(*token, &begun.past)?;
+            }
+            let known = Known {
+                languages: &prompt.languages,
+                words: &OwnWords::new(&hints.words, &self.pieces),
+                end: self.format.eos_token_id,
+                longest: self.format.max_length - prompt.beginning.len() - 1,
+            };
+            texts.push(self.words.text(&known.best(begun, &mut writer)?));
         }
         texts.retain(|text| !text.is_empty());
         Ok(texts.join(" "))
@@ -188,6 +213,15 @@ fn empty_past(decoder: &Session) -> ort::Result<Vec<DynValue>> {
         });
     kept.map(|shape| Ok(Tensor::<f32>::new(&Allocator::default(), shape)?.into_dyn()))
         .collect()
+}
+
+/// What the decoder kept of all tokens but the last ones, so many. It keeps
+/// `[1, heads, tokens, size]` numbers, and those of a token never change.
+fn without_the_last(shape: &[i64], kept: &[f32], last: usize) -> ([usize; 4], Vec<f32>) {
+    let [_, heads, tokens, size] = [0, 1, 2, 3].map(|side| shape[side] as usize);
+    let left = tokens - last;
+    let of_each_head = kept.chunks(tokens * size).map(|kept| &kept[..left * size]);
+    ([1, heads, left, size], of_each_head.collect::<Vec<_>>().concat())
 }
 
 /// What the export says about itself (`manifest.json`).
@@ -289,6 +323,17 @@ mod tests {
             let prompt = format().prompt(languages).unwrap();
             assert_eq!((&prompt.beginning[..], &prompt.languages[..]), (&[7, 4][..], tokens));
         }
+    }
+
+    #[test]
+    fn a_decoder_can_forget_the_last_tokens() {
+        // Two heads, three tokens, two numbers for each.
+        let kept: Vec<f32> = (0..12).map(|x| x as f32).collect();
+        assert_eq!(
+            without_the_last(&[1, 2, 3, 2], &kept, 1),
+            ([1, 2, 2, 2], vec![0.0, 1.0, 2.0, 3.0, 6.0, 7.0, 8.0, 9.0])
+        );
+        assert_eq!(without_the_last(&[1, 2, 3, 2], &kept, 0), ([1, 2, 3, 2], kept));
     }
 
     #[test]

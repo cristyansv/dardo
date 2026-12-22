@@ -20,7 +20,8 @@ const OPENS: Duration = Duration::from_millis(150);
 const BEFORE: Duration = Duration::from_millis(400);
 /// Less silence than this cut off words said after a short pause (measured).
 const SHORTEST_SILENCE: Duration = Duration::from_millis(500);
-const LONGEST: Duration = Duration::from_secs(20);
+/// Whoever reads a text aloud can go on for minutes.
+const LONGEST: Duration = Duration::from_secs(120);
 /// Speech is this far above the noise of the room, and never below this level.
 pub(crate) const ABOVE_NOISE_DB: f64 = 12.0;
 pub(crate) const FAINTEST_DB: f64 = -45.0;
@@ -35,7 +36,8 @@ pub(crate) const ROOM_DB: f64 = -60.0;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Voice {
     Started,
-    /// The whole utterance, with the moment before its first sound.
+    /// The whole utterance, with the moment before its first sound, but for what
+    /// was forgotten.
     Ended(Samples),
 }
 
@@ -49,6 +51,8 @@ pub struct Vad {
     peak_db: f64,
     /// The utterance; between two, the last moment.
     samples: Vec<i16>,
+    /// So many of the utterance came before them.
+    forgotten: usize,
     state: State,
 }
 
@@ -75,6 +79,7 @@ impl Vad {
             noise_db: ROOM_DB,
             peak_db: NOTHING_DB,
             samples: vec![],
+            forgotten: 0,
             state: State::Waiting { voiced: 0 },
         }
     }
@@ -118,7 +123,7 @@ impl Vad {
                 if let Some(fan) = fan {
                     self.noise_db = self.noise_db.max(fan.high_db);
                 }
-                let too_long = self.samples.len() >= samples_in(LONGEST, self.rate);
+                let too_long = self.forgotten + self.samples.len() >= samples_in(LONGEST, self.rate);
                 if fan.is_none() && *quiet < self.silence && !too_long {
                     return None;
                 }
@@ -134,9 +139,17 @@ impl Vad {
         self.state = State::Waiting { voiced: 0 };
         self.peak_db = NOTHING_DB;
         self.samples.clear();
+        self.forgotten = 0;
     }
 
-    /// What was said so far in the utterance that is open; empty between two.
+    /// Nobody needs the first `samples` of this utterance any more. It goes on.
+    pub fn forget(&mut self, samples: usize) {
+        self.samples.drain(..samples);
+        self.forgotten += samples;
+    }
+
+    /// What was said so far in the utterance that is open, but for what was
+    /// forgotten; empty between two.
     pub fn utterance(&self) -> &[i16] {
         match self.state {
             State::Waiting { .. } => &[],
@@ -234,12 +247,19 @@ mod tests {
     }
 
     #[test]
-    fn nobody_talks_for_longer_than_twenty_seconds() {
-        let sounds = [syllables(RATE, 21_000, -15.0)];
+    fn nobody_talks_for_longer_than_two_minutes() {
+        let second = RATE as usize;
+        let sounds = |seconds: u32| [syllables(RATE, seconds * 1000, -15.0)];
+        let mut vad = vad();
+        assert_eq!(edges(&mut vad, &sounds(100)), [(2560, None)]);
+        vad.forget(90 * second);
         assert_eq!(
-            edges(&mut vad(), &sounds),
-            [(2560, None), (320_000, Some(320_000)), (322_560, None)]
+            edges(&mut vad, &sounds(21)),
+            [(20 * second, Some(30 * second)), (20 * second + 2560, None)]
         );
+        // The next one can be as long.
+        assert_eq!(edges(&mut vad, &sounds(118)), []);
+        assert_eq!(edges(&mut vad, &sounds(2))[0], (second, Some(120 * second)));
     }
 
     #[test]

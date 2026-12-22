@@ -206,6 +206,10 @@ impl Desk for FakeDesk {
         })
     }
 
+    fn is_dictation(&self, words: &str) -> bool {
+        words.starts_with("type")
+    }
+
     fn take_turn(&self) -> Option<Box<dyn ActingTurn>> {
         if self.acting.replace(true) {
             return None;

@@ -28,6 +28,17 @@ pub struct OnDevice {
     words: Words,
 }
 
+/// What is known of the user before they talk.
+#[derive(Clone, Default)]
+#[cfg_attr(not(feature = "engine"), expect(dead_code, reason = "nothing hears them"))]
+struct Hints {
+    /// Codes of the languages they may be speaking. Empty: the model has to
+    /// find out.
+    languages: Vec<&'static str>,
+    /// Their own words, as they write them.
+    words: Vec<String>,
+}
+
 impl OnDevice {
     pub fn new(model: &'static SpeechModel, config: &Config) -> OnDevice {
         OnDevice {
@@ -35,6 +46,13 @@ impl OnDevice {
             store: Store::new(&config.env),
             languages: language::choose(model, &config.stt_language, &config.env),
             words: config.words.clone(),
+        }
+    }
+
+    fn hints(&self) -> Hints {
+        Hints {
+            languages: self.languages.clone(),
+            words: self.words.list(),
         }
     }
 }
@@ -45,13 +63,15 @@ impl Recognizer for OnDevice {
     }
 
     fn warm(&self) -> LocalBoxFuture<'_, Result<(), SpeechError>> {
-        engine::warm(self.model, &self.store, &self.languages).boxed_local()
+        engine::warm(self.model, &self.store, self.hints()).boxed_local()
     }
 
     fn transcribe(&self, samples: Samples, rate: u32) -> LocalBoxFuture<'_, Result<String, SpeechError>> {
+        let hints = self.hints();
         async move {
-            let text = engine::transcribe(self.model, &self.store, samples, rate, &self.languages).await?;
-            Ok(as_the_user_writes(&text, &self.words.list()))
+            let words = hints.words.clone();
+            let text = engine::transcribe(self.model, &self.store, samples, rate, hints).await?;
+            Ok(as_the_user_writes(&text, &words))
         }
         .boxed_local()
     }

@@ -2,16 +2,16 @@
 
 use std::time::{Duration, Instant};
 
+use crate::answer::plain;
 use crate::brand::NAME;
-use crate::bubble::Bubble;
 use crate::mood::{Mood, State};
 use crate::question::Question;
 use crate::scene::Scene;
 
 /// Between two that can wait. The one between them is not said.
 const APART: Duration = Duration::from_millis(1500);
-/// More of an answer can come after a moment. It is said once none has for so
-/// long.
+/// More of what is in the pill can come after a moment. It is said once none
+/// has for so long.
 const QUIET: Duration = Duration::from_millis(600);
 
 #[derive(Default)]
@@ -19,9 +19,21 @@ pub(crate) struct Announcer {
     mood: Option<Mood>,
     /// Of what it wants to do, by when that came up, it said this one.
     told: Option<Instant>,
-    /// So many letters of the answer that came up then have been said.
-    answered: Option<(Instant, usize)>,
+    /// Of the answer in the pill, and of the one on a card.
+    heard: [Heard; 2],
     said: Option<Instant>,
+}
+
+/// Of the answer that came up then, so many letters have been said.
+type Heard = Option<(Instant, usize)>;
+
+/// What the agent says, to read.
+struct Answer<'a> {
+    text: &'a str,
+    /// When it came up. Its words can be more since.
+    up: Instant,
+    /// When it is said, if no more of it comes until then.
+    due: Instant,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -47,9 +59,12 @@ impl Announcer {
             Some(_) => return None,
             // It says more than the mood that comes with it.
             None => match self.unsaid(scene, now) {
-                Some(answer) => self.answer(answer, now)?,
+                Some((place, answer, said)) if answer.due <= now => {
+                    self.heard[place] = Some((answer.up, answer.text.chars().count()));
+                    plain(&answer.text.chars().skip(said).collect::<String>())
+                }
                 None if is_new && !is_soon => mood(&state),
-                None => return None,
+                _ => return None,
             },
         };
         self.said = Some(now);
@@ -59,30 +74,45 @@ impl Announcer {
     /// When it has something to say although nothing happens until then.
     pub fn changes(&self, scene: &Scene, now: Instant) -> Option<Instant> {
         // An answer waits for what the user says to a question.
-        let answer = self.unsaid(scene, now).filter(|_| scene.wait().is_none());
-        answer.map(|(answer, _)| answer.since + QUIET)
+        let next = self.unsaid(scene, now).filter(|_| scene.wait().is_none());
+        next.map(|(_, answer, _)| answer.due)
     }
 
-    /// What of an answer is new, once no more of it comes.
-    fn answer(&mut self, (answer, said): (&Bubble, usize), now: Instant) -> Option<String> {
-        if now < answer.since + QUIET {
-            return None;
-        }
-        self.answered = Some((answer.up, answer.text.chars().count()));
-        let new: String = answer.text.chars().skip(said).filter(|sign| *sign != '`').collect();
-        Some(new.trim().to_owned())
+    /// The first answer that has not been said to its end, where that is, and
+    /// how much of it has been.
+    fn unsaid<'a>(&self, scene: &'a Scene, now: Instant) -> Option<(usize, Answer<'a>, usize)> {
+        let there = answers(scene, now).into_iter().zip(self.heard).enumerate();
+        let unsaid = there.filter_map(|(place, (answer, heard))| {
+            let answer = answer?;
+            let same = heard.filter(|(up, _)| *up == answer.up);
+            let said = same.map_or(0, |(_, letters)| letters);
+            (said < answer.text.chars().count()).then_some((place, answer, said))
+        });
+        unsaid.min_by_key(|(_, answer, _)| answer.up)
     }
+}
 
-    /// An answer that has not been said to its end, and how much of it has
-    /// been. `None`: also when the app reads it aloud itself.
-    fn unsaid<'a>(&self, scene: &'a Scene, now: Instant) -> Option<(&'a Bubble, usize)> {
-        let answer = scene
-            .speech(now)
-            .filter(|bubble| bubble.is_to_read() && !scene.choices.speaks)?;
-        let said = self.answered.filter(|(up, _)| *up == answer.up);
-        let said = said.map_or(0, |(_, letters)| letters);
-        (said < answer.text.chars().count()).then_some((answer, said))
+/// In the pill, and on a card. When the app reads them aloud, there is nothing
+/// left to say.
+fn answers(scene: &Scene, now: Instant) -> [Option<Answer<'_>>; 2] {
+    if scene.choices.speaks {
+        return [None, None];
     }
+    let pill = scene.speech(now).filter(|bubble| bubble.is_to_read());
+    let pill = pill.map(|bubble| Answer {
+        text: &bubble.text,
+        up: bubble.up,
+        due: bubble.since + QUIET,
+    });
+    let card = scene.card(now).and_then(|mark| {
+        let there = mark.life.arrived()?;
+        Some(Answer {
+            text: &mark.drawing.words,
+            up: there,
+            due: there,
+        })
+    });
+    [pill, card]
 }
 
 /// What it wants to do, and when that came up.
@@ -130,11 +160,14 @@ fn inside(words: &str) -> String {
 #[cfg(test)]
 mod tests {
     use dardo_protocol::Label;
+    use dardo_system::testing::FakeDesk;
     use tokio::sync::watch;
 
     use super::*;
     use crate::choices::Choices;
+    use crate::landing::Landing;
     use crate::stage::Stage;
+    use crate::testing::line;
 
     struct World {
         stage: Stage,
@@ -159,6 +192,13 @@ mod tests {
 
         fn at(&self, ms: u64) -> Instant {
             self.start + Duration::from_millis(ms)
+        }
+
+        /// On a card.
+        fn answer(&mut self, text: &str, ms: u64) {
+            let line = line(&format!("answer \"{text}\""));
+            let landing = Landing::find(&FakeDesk::new(), &line, None, None, None, |_| Vec::new());
+            self.stage.draw(landing, self.at(ms)).unwrap();
         }
 
         /// What it says then, and whether that is urgent.
@@ -242,7 +282,29 @@ mod tests {
             ..Choices::default()
         });
         world.stage.say("It is at five.", world.at(6000));
+        world.answer("At five, in Room 2.", 6100);
         assert_eq!(world.said(6600), None, "the app says it itself");
+    }
+
+    #[test]
+    fn it_says_an_answer_on_a_card_too() {
+        let mut world = World::new();
+        // Too long for the pill: right after its words there is a card.
+        world
+            .stage
+            .say("## Today\n- **10:00** Budget\n- 16:00 Design", world.at(0));
+        world.answer(r"## Today\n- **10:00** Budget\n- 16:00 Design", 40);
+        assert_eq!(world.next(40), Some(world.at(190)), "once it is there");
+        assert_eq!(world.said(190), calmly("Today\n- 10:00 Budget\n- 16:00 Design"));
+        assert_eq!((world.said(900), world.next(900)), (None, None), "once");
+
+        world.stage.say("Here is **tomorrow**.", world.at(1000));
+        world.answer("Nothing yet.", 1100);
+        assert_eq!(world.said(1300), None, "first what came first");
+        assert_eq!(world.said(1600), calmly("Here is tomorrow."));
+        assert_eq!(world.next(1600), Some(world.at(1250)), "then the other");
+        assert_eq!(world.said(1610), calmly("Nothing yet."));
+        assert_eq!((world.said(9000), world.next(9000)), (None, None));
     }
 
     #[test]

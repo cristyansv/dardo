@@ -2,7 +2,7 @@
 
 use std::rc::{Rc, Weak};
 
-use dardo_instant::Last;
+use dardo_instant::{Last, is_dictation};
 use dardo_kernel::Model;
 use dardo_kernel::redact::redact;
 use dardo_lines::{Element, Point};
@@ -132,6 +132,10 @@ impl Desk for LiveDesk {
             order.came(&place, ended.map_err(|refusal| refusal.to_string()))
         });
         Some(Order { is_harmless, run })
+    }
+
+    fn is_dictation(&self, words: &str) -> bool {
+        is_dictation(words)
     }
 
     fn take_turn(&self) -> Option<Box<dyn ActingTurn>> {

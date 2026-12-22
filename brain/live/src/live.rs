@@ -67,11 +67,12 @@ impl Live {
         let (input, inbox) = unbounded_channel();
         let (news, notes) = unbounded_channel();
         let (desk, eyes) = (parts.finder.desk.clone(), parts.finder.eyes.clone());
+        let asked = desk.clone();
         let tools = Tools::new(desk.clone(), Targets::new(parts.finder), news);
         let talk = Talk {
             sounds: Sounds {
                 inbox,
-                ears: Ears::new(parts.speech, parts.silence),
+                ears: Ears::new(parts.speech, parts.silence, move |words| asked.is_dictation(words)),
             },
             notes,
             user: User::new(desk.clone()),
@@ -407,6 +408,7 @@ impl Talk {
                     Event::Heard(Heard::Talking) => {
                         self.user.talks(true);
                         holds = gives_time.get();
+                        self.sounds.ears.is_patient = holds;
                         holds || self.user.asked.is_some()
                     }
                     Event::Heard(Heard::Paused(said)) => {
@@ -422,6 +424,7 @@ impl Talk {
                 }
             }
         };
+        self.sounds.ears.is_patient = false;
         let sure = task.sure.initialized();
         match event {
             None => {}
@@ -707,6 +710,57 @@ mod tests {
                     "{told}"
                 );
                 assert_eq!(call.news().last(), Some(&says("Copied.")));
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_dictation_of_fifty_seconds_is_one_request() {
+        LocalSet::new()
+            .run_until(async {
+                let parts = ok(&["type one two three", "one two three four five", "three four five six"]);
+                let call = Call::start(parts, [PRESS]).await;
+                call.hear(speech(50_000)).await;
+                assert_eq!((call.model.turns(), call.news()), (0, vec![News::Talking(true)]));
+                call.hear(quiet(700)).await;
+                let told = call.model.prompt(0);
+                assert!(
+                    told.starts_with("[the user said] type one two three four five six\n\n"),
+                    "{told}"
+                );
+                assert_eq!((call.model.turns(), call.lines()), (1, vec!["press tab".to_owned()]));
+            })
+            .await;
+    }
+
+    /// It is one of its own, and complete. But the voice goes on, so the model
+    /// is asked only when it stops: "delete it" may be "delete it tomorrow".
+    #[tokio::test(start_paused = true)]
+    async fn any_other_talk_is_a_request_after_twenty_seconds() {
+        LocalSet::new()
+            .run_until(async {
+                let speech_to_text = ScriptedRecognizer::new(ok(&["open the mail", "and close it"]));
+                speech_to_text.delay.set(Duration::from_millis(500));
+                let call = Call::with(speech_to_text, [PRESS]).await;
+                call.hear(speech(20_400)).await;
+                assert_eq!(call.news(), [News::Talking(true)]);
+                call.hear(speech(200)).await;
+                assert_eq!(
+                    call.news(),
+                    [
+                        heard("open the mail", false),
+                        News::Talking(false),
+                        heard("open the mail", true),
+                        News::Talking(true)
+                    ]
+                );
+                call.hear(speech(5000)).await;
+                assert_eq!(call.model.turns(), 0);
+                call.hear(quiet(1200)).await;
+                let told = call.model.prompt(0);
+                assert!(told.contains("[the user said] open the mail\n"), "{told}");
+                assert!(told.contains("[the user said] and close it\n"), "{told}");
+                assert_eq!(call.lines(), ["press tab"]);
             })
             .await;
     }
@@ -1058,6 +1112,43 @@ mod tests {
                 assert_eq!(call.lines().len(), 1);
                 call.hear(quiet(200)).await;
                 assert_eq!((call.lines().len(), call.model.turns()), (2, 1));
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cough_that_begins_like_a_word_is_still_one() {
+        LocalSet::new()
+            .run_until(async {
+                let said = ok(&[
+                    "go through my tabs",
+                    "What?",
+                    "(cough)",
+                    "Back.",
+                    "open",
+                    "open the mail",
+                ]);
+                let call = Call::start(said, [TOUR, "SILENT", PRESS, PRESS]).await;
+                let two_bursts = [speech(300), quiet(300), speech(300), quiet(700)].concat();
+                call.say().await;
+                call.hear(two_bursts.clone()).await;
+                assert_eq!(call.model.turns(), 1);
+                call.hear(quiet(1300)).await;
+                assert_eq!(call.lines(), ["press control+tab"], "in its time");
+                call.say().await;
+                assert!(
+                    call.model
+                        .prompt(1)
+                        .contains("[the user said] Back.\n\n[Dardo note] Those words")
+                );
+                // Nobody looks at anything now, and the model begins at the
+                // first word again.
+                call.hear(two_bursts).await;
+                let told = call.model.prompt(2);
+                assert!(
+                    told.contains("[the user said] open") && !told.contains("mail"),
+                    "{told}"
+                );
             })
             .await;
     }

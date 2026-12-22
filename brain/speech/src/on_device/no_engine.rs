@@ -4,6 +4,7 @@
 use dardo_kernel::SpeechError;
 use dardo_kernel::speech::Samples;
 
+use super::Hints;
 use super::catalog::SpeechModel;
 use super::store::Store;
 
@@ -12,11 +13,11 @@ pub(super) async fn transcribe(
     _: &Store,
     _: Samples,
     _: u32,
-    _: &[&'static str],
+    _: Hints,
 ) -> Result<String, SpeechError> {
     Err(SpeechError::Off)
 }
 
-pub(super) async fn warm(_: &SpeechModel, _: &Store, _: &[&'static str]) -> Result<(), SpeechError> {
+pub(super) async fn warm(_: &SpeechModel, _: &Store, _: Hints) -> Result<(), SpeechError> {
     Err(SpeechError::Off)
 }

@@ -1,7 +1,7 @@
 //! What is dictated word for word, and what only sounds like it. A text that
 //! is wrong is worse than one that comes a second later.
 
-use dardo_instant::{Situation, recognize};
+use dardo_instant::{Situation, is_dictation, recognize};
 use dardo_kernel::{Frame, Platform};
 use dardo_lines::quote;
 
@@ -982,4 +982,30 @@ fn a_text_is_typed_letter_by_letter() {
     assert_eq!(lines(&format!("type {longest}x"), ASKED), None);
     assert_eq!(lines("type a\u{7}b", ASKED), None);
     assert_eq!(lines("escribe hola\nllego tarde", ASKED), None);
+}
+
+/// However they go on: nobody knows yet whether it is word for word.
+#[test]
+fn a_text_to_write_is_known_by_its_first_words() {
+    for begins in [
+        "Escribe mañana no puedo ir porque tengo que",
+        "Oye, por favor, escribe un correo a Ana que diga",
+        "¿Puedes escribir que llegaré tarde y que",
+        "Dicta: hola",
+        "Type I will be there at five, and then we can",
+        "Could you type the following",
+        "Write an email to Ana that says",
+    ] {
+        assert!(is_dictation(begins), "{begins}");
+    }
+    for begins in [
+        "Explícame cómo escribe la gente",
+        "Escribir es difícil, y por eso",
+        "Abre el correo y escribe a Ana que",
+        "And then he said that the type of",
+        "la la la",
+        "",
+    ] {
+        assert!(!is_dictation(begins), "{begins}");
+    }
 }

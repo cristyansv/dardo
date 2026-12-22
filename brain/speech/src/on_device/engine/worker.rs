@@ -14,7 +14,7 @@ use ort::session::RunOptions;
 use tokio::sync::oneshot;
 
 use super::mel::RATE;
-use super::{Engine, Loaded, SpeechModel, Store, runtime};
+use super::{Engine, Hints, Loaded, SpeechModel, Store, runtime};
 use crate::audio::resampled;
 
 /// Less than a tenth of a second holds no word.
@@ -32,8 +32,7 @@ pub(super) struct Worker(Sender<Request>);
 pub(super) struct Recording {
     pub samples: Samples,
     pub rate: u32,
-    /// Codes of those the user may be speaking.
-    pub languages: Vec<&'static str>,
+    pub hints: Hints,
 }
 
 struct Request {
@@ -159,7 +158,7 @@ impl Request {
             return Ok(String::new());
         }
         engine
-            .transcribe(&wave, &self.recording.languages, &self.run)
+            .transcribe(&wave, &self.recording.hints, &self.run)
             .map_err(|e| SpeechError::Local(format!("The speech model {spec} failed: {e}")))
     }
 
@@ -242,9 +241,9 @@ mod tests {
     }
 
     impl Engine for Fake {
-        fn transcribe(&mut self, wave: &[f32], script: &[&str], run: &RunOptions) -> ort::Result<String> {
+        fn transcribe(&mut self, wave: &[f32], script: &Hints, run: &RunOptions) -> ort::Result<String> {
             self.say("hears");
-            match script {
+            match script.languages[..] {
                 ["panic"] => resume_unwind(Box::new("on purpose")),
                 ["wait"] => self.go.lock().unwrap().recv().unwrap(),
                 _ => {}
@@ -297,7 +296,10 @@ mod tests {
         Recording {
             samples: [1; 2400].into(),
             rate: 24_000,
-            languages: vec![script],
+            hints: Hints {
+                languages: vec![script],
+                ..Hints::default()
+            },
         }
     }
 

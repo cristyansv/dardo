@@ -12,7 +12,7 @@ use ort::value::{DynValue, Tensor, TensorRef};
 use super::mel::{BANDS, Mel};
 use super::runtime::{highest, open, open_encoder};
 use super::vocabulary::Vocabulary;
-use super::{Engine, LoadError};
+use super::{Engine, Hints, LoadError};
 
 /// Pieces written at one place before moving on all the same.
 const MAX_AT_ONE_PLACE: usize = 10;
@@ -43,7 +43,7 @@ impl Parakeet {
 }
 
 impl Engine for Parakeet {
-    fn transcribe(&mut self, wave: &[f32], _languages: &[&str], run: &RunOptions) -> ort::Result<String> {
+    fn transcribe(&mut self, wave: &[f32], _hints: &Hints, run: &RunOptions) -> ort::Result<String> {
         let rows = self.mel.rows(wave);
         let count = rows.len() / BANDS;
         let heard = self.encoder.run_with_options(

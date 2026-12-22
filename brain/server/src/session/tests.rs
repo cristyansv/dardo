@@ -147,6 +147,29 @@ async fn what_the_user_says_is_a_task_a_stop_or_nothing() {
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
+async fn a_text_that_is_dictated_while_something_else_acts_is_not_lost() {
+    for (asked, shown, told) in [
+        (
+            json!({"capabilities": ["draw"]}),
+            &["answer \"llego tarde\""][..],
+            "Speech recognized. Task did not start.",
+        ),
+        (json!({}), &[], "Speech recognized. Task did not start. “llego tarde”"),
+    ] {
+        let world = busy(asked);
+        world
+            .say("input.text.append", json!({"text": "tidy up my notes"}))
+            .await;
+        let spoken = json!({"text": "Escribe llego tarde.", "spoken": true});
+        world.say("input.text.append", spoken).await;
+        sleep(Duration::from_millis(50)).await;
+        assert_eq!(world.app.lines(), shown);
+        assert_eq!(world.app.values("error", "message"), [told]);
+        assert_eq!(world.states(), [ACTIVE], "the other one goes on");
+    }
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
 async fn a_question_hears_a_yes_that_is_said_with_the_keys_held() {
     let lines = ScriptedModel::new(["click 10 10\ndone \"paid\"\n"]);
     let world = World::with(json!({"mode": "background"}), lines, judged_by_words());

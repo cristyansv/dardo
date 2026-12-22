@@ -95,6 +95,12 @@ impl Scene {
         bubble.filter(|_| self.shows_companion())
     }
 
+    /// The answer that has a window of its own.
+    pub(crate) fn card(&self, now: Instant) -> Option<&Arc<Mark>> {
+        let is_there = |mark: &&Arc<Mark>| mark.drawing.is_answer() && !mark.life.is_gone(now);
+        self.marks.iter().find(is_there)
+    }
+
     /// What the pointer is on waits for it.
     pub(crate) fn point(&mut self, on: Option<Waits>, now: Instant) {
         if let Some(question) = &mut self.question {
