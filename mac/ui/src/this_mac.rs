@@ -115,15 +115,11 @@ impl Host for ThisMac {
         Some(NSStatusBar::systemStatusBar().statusItemWithLength(NSSquareStatusItemLength))
     }
 
-    fn activate(&self) {
+    fn front(&self, window: &NSWindow) {
         // What replaces it asks the app at the front to let us, and that one
         // knows nothing of us.
         #[allow(deprecated)]
         self.app().activateIgnoringOtherApps(true);
-    }
-
-    fn front(&self, window: &NSWindow) {
-        self.activate();
         window.makeKeyAndOrderFront(None);
     }
 

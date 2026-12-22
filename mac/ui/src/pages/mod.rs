@@ -4,12 +4,12 @@
 use freefall_app::{Shortcut, Step, View};
 use freefall_protocol::Mode;
 
-use crate::clock::took;
 use crate::own::{Own, Window};
 use crate::page::{Mark, Row, bare, button, entry, sentence};
 
 pub mod first_steps;
 pub mod history;
+pub mod how;
 pub mod menu_box;
 pub mod settings;
 
@@ -35,12 +35,10 @@ fn talk_keys(view: &View, own: &Own) -> Result<Shortcut, Vec<Row>> {
     Err(vec![sentence(why), bare(change)])
 }
 
-/// What the agent did, and how long it took.
+/// What the agent did.
 fn step(step: &Step) -> Row {
     let mark = if step.ok { Mark::Done } else { Mark::Failed };
-    let seconds = step.took.iter().sum::<f64>() / 1000.0;
-    let note = if seconds > 0.0 { took(seconds) } else { String::new() };
-    entry(&step.text).marked(mark).noted(note)
+    entry(&step.text).marked(mark)
 }
 
 fn capital(words: &str) -> String {

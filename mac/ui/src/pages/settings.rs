@@ -6,7 +6,7 @@ use freefall_voice::login_item::State;
 
 use super::{VERSION, capital};
 use crate::own::{Login, Own, Todo, Window};
-use crate::page::{Page, Row, button, choice, label, line, switch};
+use crate::page::{Page, Row, button, choice, label, line, switch, title};
 
 /// Where its code is, and where one says that something does not work.
 const HOME: &str = "https://github.com/manurueda/dardo";
@@ -24,9 +24,10 @@ pub fn page(view: &View, own: &Own) -> Page {
         line("Ask before what I did not ask for").with(asks),
         line("What is sent").with(sent),
         line("History").with(history),
-        label(format!("{NAME} {VERSION}")).apart().with(home),
+        line(format!("{NAME} {VERSION}")).loose().with(home),
     ];
-    let all = [at_login(&own.login), talk_key(settings, own), last.into()];
+    let first = vec![title("Settings")];
+    let all = [first, at_login(&own.login), talk_key(settings, own), last.into()];
     Page(all.into_iter().flatten().collect())
 }
 
@@ -106,6 +107,7 @@ mod tests {
         assert_eq!(
             shown(&Own::default()).words(),
             [
+                "Settings",
                 "Open at login",
                 "Talk key",
                 "⌃Space",
@@ -198,7 +200,7 @@ mod tests {
         let waits = with(State::NeedsApproval);
         assert!(waits.is_on("Open at login"));
         assert_eq!(
-            waits.words()[1],
+            waits.words()[2],
             "Approve it in System Settings > General > Login Items"
         );
         assert!(!with(State::Unavailable).has("Open at login"));
@@ -215,7 +217,7 @@ mod tests {
             ..Own::default()
         });
         assert!(!page.is_on("Open at login"));
-        assert_eq!(page.words()[1], "Could not turn on opening at login: not allowed");
+        assert_eq!(page.words()[2], "Could not turn on opening at login: not allowed");
     }
 
     #[test]

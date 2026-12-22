@@ -121,8 +121,6 @@ impl Host for Mac {
         None
     }
 
-    fn activate(&self) {}
-
     fn front(&self, window: &NSWindow) {
         self.front.borrow_mut().push(window.into());
     }

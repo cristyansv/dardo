@@ -27,7 +27,6 @@ const TESTS: &[Test] = tests! {
         a_cleared_field_is_empty
         what_the_user_does_reaches_the_page
         a_control_shows_what_the_user_did_until_there_is_news
-        a_row_that_was_a_radio_button_is_no_link_afterwards
         two_options_may_have_the_same_name
         every_control_has_a_name_to_be_spoken;
     list:
@@ -41,6 +40,7 @@ const TESTS: &[Test] = tests! {
     app:
         the_shortcut_opens_the_box_under_the_menu_bar_and_closes_it
         the_box_grows_downwards_for_what_is_wrong
+        the_arrows_and_return_do_what_they_do_in_a_menu
         the_box_closes_with_esc_and_when_they_go_elsewhere
         the_click_that_closes_the_box_does_not_open_it_again
         the_menus_have_the_keys_that_one_expects_in_a_field

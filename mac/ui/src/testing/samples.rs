@@ -2,9 +2,7 @@
 
 use std::sync::Arc;
 
-use freefall_app::{
-    Download, Fix, NewKey, Notice, Problem, Provider, Settings, Sharing, SpeechModel, Step, Talk, Task, View, Way,
-};
+use freefall_app::{Download, Fix, Notice, Problem, Settings, Sharing, Step, Talk, Task, View, Way};
 use freefall_data::Lack;
 use freefall_kernel::Config;
 use freefall_protocol::{Label, Mode};
@@ -38,45 +36,6 @@ pub fn step(text: &str, ok: bool) -> Step {
         took: [40.0, 20.0, 700.0, 60.0, 90.0, 30.0],
         ..Step::default()
     }
-}
-
-/// It works.
-pub fn claude() -> Provider {
-    Provider {
-        vendor: "claude-code".into(),
-        name: "Claude".into(),
-        models: vec!["claude-opus-5-6".into(), "claude-haiku-5".into()],
-        key: None,
-        problem: None,
-    }
-}
-
-/// It needs a key.
-pub fn openai() -> Provider {
-    Provider {
-        vendor: "openai".into(),
-        name: "OpenAI".into(),
-        models: vec!["gpt-6-luna".into()],
-        key: Some("OPENAI_API_KEY".into()),
-        problem: Some("No key for OpenAI. Paste it in Settings > Models.".into()),
-    }
-}
-
-/// The first one is here.
-pub fn speech_models() -> Vec<SpeechModel> {
-    let model = |spec: &str, name: &str, about: &str, megabytes, is_here| SpeechModel {
-        spec: spec.into(),
-        name: name.into(),
-        about: about.into(),
-        megabytes,
-        is_here,
-    };
-    let nano = "understands best, in 14 languages";
-    let ultra = "the quickest, in 25 European languages";
-    vec![
-        model("cohere:transcribe-2-nano", "Cohere Transcribe Nano", nano, 481, true),
-        model("parakeet:ultra", "Parakeet Ultra", ultra, 667, false),
-    ]
 }
 
 /// Somebody who looks at it now.
@@ -190,8 +149,6 @@ pub fn busy(tasks: usize) -> View {
 pub fn installed() -> View {
     View {
         settings: Arc::default(),
-        providers: vec![openai(), claude()],
-        speech: speech_models(),
         asks: true,
         lacks: Lack::ALL.into(),
         ..new()
@@ -241,9 +198,39 @@ pub fn new() -> View {
     }
 }
 
+/// It hears them, and waits for what they say.
 pub fn ready() -> View {
     View {
         tasks: Arc::new(over()),
+        talk: Talk::Live {
+            with: "Claude".into(),
+            fps: Some(1.0),
+        },
+        ..new()
+    }
+}
+
+/// They turned that off.
+pub fn muted() -> View {
+    let settings = Settings {
+        live: false,
+        ..Settings::clone(&new().settings)
+    };
+    View {
+        settings: Arc::new(settings),
+        talk: Talk::Off,
+        ..ready()
+    }
+}
+
+/// It cannot hear them before it has what it hears with.
+pub fn loading() -> View {
+    View {
+        talk: Talk::LiveStarts,
+        download: Some(Download {
+            spec: new().listener,
+            share: Ok(0.62),
+        }),
         ..new()
     }
 }
@@ -266,14 +253,14 @@ pub fn working() -> View {
         task("Book the dentist for Monday at 9:30", "active", NOW - 8.0, steps.into()),
     );
     View {
-        doing: Some(Label::Thinking),
+        doing: Some(Label::Working),
         tasks: Arc::new(tasks),
-        ..new()
+        ..ready()
     }
 }
 
-/// It hears all they say, and has their mouse.
-pub fn live() -> View {
+/// It does all with their mouse and keyboard.
+pub fn driving() -> View {
     let settings = Settings {
         mode: Mode::Drive,
         drive: true,
@@ -281,10 +268,6 @@ pub fn live() -> View {
     };
     View {
         settings: Arc::new(settings),
-        talk: Talk::Live {
-            with: "Claude".into(),
-            fps: Some(1.0),
-        },
         ..ready()
     }
 }
@@ -298,10 +281,7 @@ pub fn broken() -> View {
             ),
             fix: Fix::Models,
         }),
-        offer: Some(Provider {
-            problem: None,
-            ..openai()
-        }),
+        talk: Talk::LiveStarts,
         ..ready()
     }
 }
@@ -336,36 +316,8 @@ pub fn used() -> View {
     ];
     View {
         settings: Arc::new(settings),
-        providers: vec![claude(), openai()],
-        speech: speech_models(),
         memory: memory.map(String::from).into(),
         notes: notes.into(),
         ..ready()
-    }
-}
-
-/// They picked somebody who needs a key.
-pub fn without_a_key() -> View {
-    let settings = Settings {
-        model: Some("openai:gpt-6-luna".into()),
-        ..Settings::clone(&new().settings)
-    };
-    View {
-        settings: Arc::new(settings),
-        new_key: Some(NewKey {
-            name: "OPENAI_API_KEY".into(),
-            came: Some(Err("OpenAI does not know this key. Copy it again, all of it.".into())),
-        }),
-        ..used()
-    }
-}
-
-pub fn downloading() -> View {
-    View {
-        download: Some(Download {
-            spec: speech_models()[1].spec.clone(),
-            share: Ok(0.42),
-        }),
-        ..used()
     }
 }

@@ -18,6 +18,7 @@ use crate::draw::Act;
 use crate::host::Host;
 use crate::own::{Own, Todo, Window};
 use crate::pages::first_steps;
+use crate::pages::how::how;
 use crate::place::Display;
 use crate::shell::{Icon, menu};
 use crate::shortcuts::Key;
@@ -83,7 +84,7 @@ impl App {
         // waits for the box.
         if let Some(display) = app.host.displays().first() {
             app.draw(Shown::Box, true);
-            app.windows.menu_box.place(*display);
+            app.windows.menu_box.place(None, *display);
         }
         app
     }
@@ -155,7 +156,7 @@ impl App {
         menu::main(&self.act, self.mtm)
     }
 
-    /// Freefall was opened while it runs.
+    /// The app was opened while it runs.
     pub fn open_again(&self) {
         if first_steps::is_needed(&self.view.borrow()) {
             self.open(Window::FirstSteps);
@@ -175,10 +176,8 @@ impl App {
 
     /// On the icon.
     pub fn clicked(&self) {
-        match &self.icon {
-            Some(icon) if icon.is_menu_wanted() => icon.show_menu(),
-            _ if self.windows.menu_box.has_just_closed() => {}
-            _ => self.toggle(),
+        if !self.windows.menu_box.has_just_closed() {
+            self.toggle();
         }
     }
 
@@ -187,20 +186,14 @@ impl App {
         let Some(under_the_pointer) = Display::at(self.host.pointer(), &displays) else {
             return;
         };
-        let icon = self
-            .icon
-            .as_ref()
-            .and_then(|icon| Some((icon, icon.display(&displays)?)));
-        let menu_box = &self.windows.menu_box;
+        let icon = self.icon.as_ref().and_then(|icon| icon.place(&displays));
+        let (under, display) = match icon {
+            Some((icon, display)) => (Some(icon), display),
+            None => (None, *under_the_pointer),
+        };
         // It has all it shows, and its size, before anybody sees it.
         self.draw(Shown::Box, true);
-        let hangs = icon.is_some_and(|(icon, display)| {
-            self.host.activate();
-            menu_box.hang(icon.view(), display)
-        });
-        if !hangs {
-            self.host.front(menu_box.float(*under_the_pointer));
-        }
+        self.host.front(self.windows.menu_box.open(under, display));
         self.follow(true);
     }
 
@@ -222,7 +215,8 @@ impl App {
             self.draw(shown, is_news);
         }
         if let Some(icon) = &self.icon {
-            icon.show(self.view.borrow().status());
+            let view = self.view.borrow();
+            icon.show(view.status(), &how(&view));
         }
     }
 

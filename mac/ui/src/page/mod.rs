@@ -22,12 +22,14 @@ impl<const N: usize> From<[Row; N]> for Page {
 pub struct Row {
     /// The room above it.
     pub gap: Gap,
+    pub ground: Ground,
     pub mark: Option<Mark>,
     pub words: String,
     pub style: Style,
     /// A sentence goes on in the next line. Anything else is cut.
     pub wraps: bool,
-    /// Small, at the right, before the controls.
+    /// Small, at the right, before the controls. On the window itself it goes
+    /// on after the words.
     pub note: String,
     /// The words can be clicked.
     pub press: Option<Do<()>>,
@@ -36,12 +38,22 @@ pub struct Row {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Gap {
-    /// One of a list.
+    /// One of a list, or about the row above it.
     None,
     #[default]
     Usual,
     /// Something else begins here.
     Wide,
+}
+
+/// What a row lies on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Ground {
+    /// On one plate with those around it, up to where something else begins.
+    #[default]
+    Plate,
+    /// On the window itself.
+    Window,
 }
 
 /// All the sizes of text there are.
@@ -53,32 +65,21 @@ pub enum Style {
     Label,
 }
 
-/// What stands before the words.
+/// What a row says without words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
-    Dot(Tone),
+    Runs,
     Done,
     Failed,
-    /// One of several, of which the user picks one.
-    Chosen(bool),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tone {
-    /// All is well.
-    Good,
-    /// It is at work.
-    Busy,
-    /// The user has to do something.
-    Waits,
-    Off,
+    /// Before the words: the dart, in the light of what they say.
+    Dart(Light),
 }
 
 pub fn title(words: impl Into<String>) -> Row {
     Row {
         style: Style::Title,
         wraps: true,
-        ..line(words)
+        ..line(words).loose()
     }
 }
 
@@ -99,7 +100,7 @@ pub fn entry(words: impl Into<String>) -> Row {
     line(words).close()
 }
 
-/// Small, for the name of a part and for what matters less.
+/// Small, for what matters less.
 pub fn label(words: impl Into<String>) -> Row {
     Row {
         style: Style::Label,
@@ -112,6 +113,11 @@ pub fn bare(control: Control) -> Row {
     line("").with(control)
 }
 
+/// All of the row turns something on, and off again.
+pub fn turns(name: &str, is_on: bool, turn: impl Fn(bool, &mut Own) + 'static) -> Row {
+    bare(switch(is_on, turn).named(name))
+}
+
 impl Row {
     pub fn with(mut self, mut control: Control) -> Row {
         if control.name.is_empty() {
@@ -119,10 +125,6 @@ impl Row {
         }
         self.controls.push(control);
         self
-    }
-
-    pub fn with_all(self, controls: impl IntoIterator<Item = Control>) -> Row {
-        controls.into_iter().fold(self, Row::with)
     }
 
     pub fn wrapped(self) -> Row {
@@ -137,6 +139,12 @@ impl Row {
     pub fn close(self) -> Row {
         let gap = Gap::None;
         Row { gap, ..self }
+    }
+
+    /// On no plate.
+    pub fn loose(self) -> Row {
+        let ground = Ground::Window;
+        Row { ground, ..self }
     }
 
     pub fn marked(self, mark: Mark) -> Row {

@@ -4,16 +4,25 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use freefall_ui::testing::page::*;
-use freefall_ui::testing::{OffScreen, Own, Sheet};
+use freefall_ui::testing::{Act, Floor, Lie, OffScreen, Own, Sheet};
 use objc2::rc::Retained;
 use objc2::{DowncastTarget, MainThreadMarker};
 use objc2_app_kit::{
-    NSButton, NSControl, NSControlStateValueOff, NSControlStateValueOn, NSPopUpButton, NSSwitch, NSTextField,
-    NSTextInputClient, NSTextView, NSView,
+    NSButton, NSControl, NSControlStateValueOff, NSControlStateValueOn, NSPopUpButton, NSTextField, NSTextInputClient,
+    NSTextView, NSView,
 };
 use objc2_foundation::{NSRange, NSSize, ns_string};
 
 use super::look;
+
+const FLOOR: Floor = Floor {
+    width: 360.0,
+    top: 10.0,
+    bottom: 10.0,
+    edge: 10.0,
+    pad: 10.0,
+    lie: Lie::Plates,
+};
 
 /// A sheet in a window, and what its controls changed.
 struct Shown {
@@ -29,9 +38,10 @@ impl Shown {
             let own = own.clone();
             Rc::new(move |what: Box<dyn FnOnce(&mut Own)>| what(&mut own.borrow_mut()))
         };
-        let sheet = Sheet::new(360.0, act, mtm);
+        let act: Act = act;
+        let sheet = Sheet::new(FLOOR, &act, mtm);
         sheet.show(page, true);
-        let window = OffScreen::new(sheet.view(), NSSize::new(360.0, sheet.height()), mtm);
+        let window = OffScreen::new(sheet.view(), NSSize::new(FLOOR.width, sheet.height()), mtm);
         sheet.view().layoutSubtreeIfNeeded();
         Shown { sheet, window, own }
     }
@@ -56,7 +66,7 @@ pub fn a_field_keeps_its_text_its_selection_and_the_keyboard(mtm: MainThreadMark
     // Something comes above it, and something goes.
     let page = Page::from([
         line("Working"),
-        sentence("Freefall cannot see the screen."),
+        sentence("It cannot see the screen."),
         line("Live").with(switch(false, |_, _| {})),
         ask("open the mail"),
     ]);
@@ -99,7 +109,7 @@ pub fn what_the_user_does_reaches_the_page(mtm: MainThreadMarker) {
     assert_eq!(did(), "now");
     click(&shown.named::<NSButton>("An old task"));
     assert_eq!(did(), "old");
-    click(&shown.named::<NSSwitch>("Live"));
+    click(&shown.named::<NSButton>("Live"));
     assert_eq!(did(), "true");
     let menu = shown.named::<NSPopUpButton>("Voice");
     menu.selectItemAtIndex(1);
@@ -122,20 +132,12 @@ pub fn what_the_user_does_reaches_the_page(mtm: MainThreadMarker) {
 pub fn a_control_shows_what_the_user_did_until_there_is_news(mtm: MainThreadMarker) {
     let page = || Page::from([line("Live").with(switch(false, |_, _| {})), ask("")]);
     let shown = Shown::new(page(), mtm);
-    let switch = shown.named::<NSSwitch>("Live");
+    let switch = shown.named::<NSButton>("Live");
     switch.setState(NSControlStateValueOn);
     shown.sheet.show(page(), false);
     assert_eq!(switch.state(), NSControlStateValueOn, "the app has not answered yet");
     shown.sheet.show(page(), true);
     assert_eq!(switch.state(), NSControlStateValueOff, "it stays off, says the app");
-}
-
-pub fn a_row_that_was_a_radio_button_is_no_link_afterwards(mtm: MainThreadMarker) {
-    let page = |name: &str, mark: Mark| Page::from([line(name).marked(mark).opens(|_| {})]);
-    let shown = Shown::new(page("Claude", Mark::Chosen(true)), mtm);
-    let radio = shown.named::<NSButton>("Claude");
-    shown.sheet.show(page("An old task", Mark::Done), true);
-    assert_ne!(shown.named::<NSButton>("An old task"), radio);
 }
 
 pub fn two_options_may_have_the_same_name(mtm: MainThreadMarker) {
@@ -154,10 +156,12 @@ pub fn every_control_has_a_name_to_be_spoken(mtm: MainThreadMarker) {
     let page = Page::from([
         ask(""),
         line("Live").with(switch(false, |_, _| {})),
+        turns("Background", false, |_, _| {}),
+        line("Settings").opens(|_| {}),
         line("Notes").with(button("Remove", |_| {}).named("Remove the notes for Mail")),
     ]);
     let shown = Shown::new(page, mtm);
-    for name in ["Ask", "Live", "Remove the notes for Mail"] {
+    for name in ["Ask", "Live", "Background", "Settings", "Remove the notes for Mail"] {
         shown.named::<NSView>(name);
     }
 }
