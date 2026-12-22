@@ -1,29 +1,33 @@
 //! The user's own words.
 
-use std::cell::RefCell;
 use std::fmt;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
 /// Names of people and of what they work with, as they write them. They can
-/// change while a brain runs, and all who have them see it at once.
+/// change while a brain runs, and all who have them see it at once, on
+/// whatever thread the brain is.
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(from = "Vec<String>", into = "Vec<String>")]
-pub struct Words(Rc<RefCell<Vec<String>>>);
+pub struct Words(Arc<Mutex<Vec<String>>>);
 
 /// A longer one is a sentence, and all models would read it from then on.
 const LONGEST: usize = 40;
 
 impl Words {
+    fn known(&self) -> MutexGuard<'_, Vec<String>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub fn set(&self, words: Vec<String>) {
-        self.0.replace(words);
+        *self.known() = words;
     }
 
     /// The user wants it to know this word, or not any more. The error says
     /// why it cannot.
     pub fn learn(&self, word: &str, on: bool) -> Result<(), String> {
-        let mut words = self.0.borrow_mut();
+        let mut words = self.known();
         if word.chars().count() > LONGEST {
             return Err("that is longer than a word or a name".into());
         }
@@ -38,12 +42,12 @@ impl Words {
     }
 
     pub fn list(&self) -> Vec<String> {
-        self.0.borrow().clone()
+        self.known().clone()
     }
 
     /// For a model that reads what the user says. `None`: there are none.
     pub fn told(&self) -> Option<String> {
-        let words = self.0.borrow().join(", ");
+        let words = self.known().join(", ");
         let told = || {
             format!(
                 "The user's own words, as they write them: {words}. A word that makes no sense where it stands and \
@@ -65,13 +69,13 @@ impl Words {
 /// Whom they know is in no log.
 impl fmt::Debug for Words {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} words", self.0.borrow().len())
+        write!(f, "{} words", self.known().len())
     }
 }
 
 impl From<Vec<String>> for Words {
     fn from(words: Vec<String>) -> Words {
-        Words(Rc::new(RefCell::new(words)))
+        Words(Arc::new(Mutex::new(words)))
     }
 }
 
