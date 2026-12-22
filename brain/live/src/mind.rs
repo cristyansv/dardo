@@ -158,6 +158,7 @@ impl Mind {
             self.ordered = false;
             let (note, problem) = match came {
                 Ordered::Done(line) => (format!("That is done: {line}."), None),
+                Ordered::Waits { why, told } => (format!("{why} They have read that."), Some(told.into())),
                 Ordered::Failed(why) => (format!("That did not work: {why}"), Some(why)),
                 Ordered::Unknown(_) => return self.answer(look, sure).await.problem(),
             };

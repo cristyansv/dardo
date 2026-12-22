@@ -136,7 +136,7 @@ impl Desk for LiveDesk {
                 Err(why) => return Ordered::Failed(why),
             };
             let ended = place.act(Rc::new(turn), Asked::once(order.cause(true)), lines).await;
-            order.came(&place, ended.map_err(|refusal| refusal.to_string()))
+            order.came(&place, ended.map_err(|refusal| refusal.to_string())).await
         });
         Some(Order { is_harmless, run })
     }

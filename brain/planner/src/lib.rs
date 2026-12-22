@@ -49,4 +49,4 @@ pub use runner::{Parts, Runner};
 pub use settings::{Settings, scale};
 pub use story::{Ended, How};
 pub use tasks::{Ids, Status, Task, Tasks};
-pub use unread::why_unread;
+pub use unread::{told_unread, why_unread};
