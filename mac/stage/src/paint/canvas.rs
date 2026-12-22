@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use freefall_system::Rect;
+use freefall_system::{Point, Rect};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::{NSFontWeightSemibold, NSImage, NSImageSymbolConfiguration};
@@ -10,15 +10,15 @@ use objc2_core_foundation::{CFRetained, CGPoint, CGSize};
 use objc2_core_graphics::{CGColor, CGPath};
 use objc2_foundation::{NSArray, NSNumber, NSString};
 use objc2_quartz_core::{
-    CAGradientLayer, CALayer, CAShapeLayer, CATextLayer, CATransaction, kCAGradientLayerRadial, kCALineCapRound,
-    kCALineJoinRound, kCATruncationEnd,
+    CAGradientLayer, CALayer, CAShapeLayer, CATransaction, kCAGradientLayerRadial, kCALineCapRound, kCALineJoinRound,
 };
 
 use super::place::{point, rect};
-use super::words::{self, Words};
+use super::words::{self, Style, Words};
+use crate::brand::NAME;
 use crate::colour::Colour;
-use crate::geometry::Size;
-use crate::theme::{Glow, Look};
+use crate::geometry::{Size, whole};
+use crate::theme::{Glow, Look, WHITE};
 
 /// What a layer has to know to look right on its display.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -32,6 +32,20 @@ pub(crate) struct Canvas {
 }
 
 impl Canvas {
+    /// The nearest one there is: what begins between two of them is not sharp.
+    pub fn pixel(self, place: f64) -> f64 {
+        (place * self.scale).round() / self.scale
+    }
+
+    /// As large, and moved to where it is sharp.
+    pub fn sharp(self, area: Rect) -> Rect {
+        Rect {
+            x: self.pixel(area.x),
+            y: self.pixel(area.y),
+            ..area
+        }
+    }
+
     /// To hold others.
     pub fn group(self) -> Retained<CALayer> {
         let layer = CALayer::layer();
@@ -72,10 +86,7 @@ impl Canvas {
         layer.setFrame(rect(area));
         layer.setStartPoint(CGPoint::new(from.0, from.1));
         layer.setEndPoint(CGPoint::new(to.0, to.1));
-        let colours: Vec<_> = colours.iter().map(|ink| colour(*ink)).collect();
-        let colours: Vec<&AnyObject> = colours.iter().map(|ink| (**ink).as_ref()).collect();
-        // SAFETY: a gradient takes colours of Core Graphics.
-        unsafe { layer.setColors(Some(&NSArray::from_slice(&colours))) };
+        dye(&layer, colours);
         layer
     }
 
@@ -87,21 +98,29 @@ impl Canvas {
         layer
     }
 
-    /// On one line. What does not fit there ends in dots.
-    pub fn line(self, words: &Words, area: Rect) -> Retained<CATextLayer> {
-        let layer = CATextLayer::layer();
-        layer.setContentsScale(self.scale);
-        // Words that fit to a hair would lose their last one.
-        layer.setFrame(rect(Rect {
-            w: area.w + 2.0,
-            ..area
-        }));
-        // SAFETY: a constant of Core Animation, and an attributed text is one
-        // of the kinds that a text layer takes.
-        unsafe {
-            layer.setTruncationMode(kCATruncationEnd);
-            layer.setString(Some(words.text()));
-        }
+    /// On one line, with the capitals in the middle of its height. What does
+    /// not fit there ends in dots.
+    pub fn line(self, words: &Words, area: Rect) -> Retained<CALayer> {
+        self.letters(words, area, false)
+    }
+
+    /// Where the letters of that line are, for a light on them. What has
+    /// colours of its own, such as an emoji, keeps them.
+    pub fn stencil(self, words: &Words, area: Rect) -> Retained<CALayer> {
+        self.letters(words, area, true)
+    }
+
+    fn letters(self, words: &Words, area: Rect, is_plain: bool) -> Retained<CALayer> {
+        // Some reach out of their line: a j, or a capital with two accents.
+        let around = whole(area.grown(words.letters.points / 2.0));
+        let base = self.pixel(area.center().y + words.letters.capitals() / 2.0);
+        let at = Point::new(area.x - around.x, base - around.y);
+        let line = words.fitted(area.w);
+        let picture = line.picture(Size::new(around.w, around.h), at, self.scale, is_plain);
+        let layer = self.group();
+        layer.setFrame(rect(around));
+        // SAFETY: a picture can be the contents of a layer.
+        unsafe { layer.setContents(Some((*picture).as_ref())) };
         layer
     }
 
@@ -123,6 +142,23 @@ impl Canvas {
         unsafe { layer.setContents(Some(&image.layerContentsForContentsScale(self.scale))) };
         Some(layer)
     }
+}
+
+/// A word in every style, for the letters that the next ones need.
+pub(crate) fn warm(canvas: Canvas) {
+    for style in Style::ALL {
+        let words = Words::new(NAME, style, WHITE);
+        words.lines(1.0);
+        canvas.line(&words, words.line(f64::MAX).at(0.0, 0.0));
+    }
+}
+
+/// The colours of a gradient, from its start to its end.
+pub(crate) fn dye(gradient: &CAGradientLayer, colours: &[Colour]) {
+    let colours: Vec<_> = colours.iter().map(|ink| colour(*ink)).collect();
+    let colours: Vec<&AnyObject> = colours.iter().map(|ink| (**ink).as_ref()).collect();
+    // SAFETY: a gradient takes colours of Core Graphics.
+    unsafe { gradient.setColors(Some(&NSArray::from_slice(&colours))) };
 }
 
 /// Where along a gradient each of its colours is.
@@ -163,4 +199,103 @@ pub(crate) fn cover(layer: &CALayer, room: Rect) {
     let area = Rect::new(0.0, 0.0, room.w, room.h);
     layer.setBounds(rect(room));
     layer.setPosition(point(area.center()));
+}
+
+#[cfg(test)]
+mod tests {
+    use objc2_core_graphics::CGPath;
+
+    use super::*;
+    use crate::paint::covered;
+
+    fn canvas(scale: f64) -> Canvas {
+        Canvas {
+            look: Look::default(),
+            scale,
+            still_at: None,
+        }
+    }
+
+    const SHEET: Size = Size::new(200.0, 60.0);
+
+    /// The first row with ink and the one after the last, in points.
+    fn rows(layer: &CALayer, scale: f64) -> (f64, f64) {
+        let (ink, wide) = covered(layer, SHEET, scale);
+        let mut rows = ink
+            .chunks(wide)
+            .enumerate()
+            .filter(|(_, row)| row.iter().any(|ink| *ink > 90));
+        let first = rows.next().expect("it is empty").0;
+        let last = rows.next_back().map_or(first, |(row, _)| row);
+        (first as f64 / scale, (last + 1) as f64 / scale)
+    }
+
+    #[test]
+    fn no_accent_and_no_tail_reaches_the_next_line() {
+        for style in Style::ALL {
+            let letters = style.letters();
+            let words = Words::new("ÁÉÍÑÜÇŶ¿¡ gjpqy (){}[]|@ßþ", style, WHITE);
+            let area = CGPath::path_bounding_box(Some(&words.typeset().outline(Point::new(0.0, letters.base()))));
+            assert!(
+                area.min().y >= 0.0 && area.max().y <= letters.pitch,
+                "{style:?}: {area:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn capitals_are_in_the_middle_and_their_edges_are_sharp() {
+        for scale in [1.0, 2.0] {
+            for style in Style::ALL {
+                for high in [24.0, 26.0, 30.0, 31.0] {
+                    let words = Words::new("HE", style, WHITE);
+                    let middle = Point::new(30.0, high / 2.0);
+                    let layer = canvas(scale).line(&words, words.line(60.0).around(middle));
+                    let (top, bottom) = rows(&layer, scale);
+                    let off = (top + bottom) / 2.0 - middle.y;
+                    assert!(
+                        off.abs() <= 0.76 / scale,
+                        "{style:?} in {high} at {scale}: {top} {bottom}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_shows_what_reaches_out_of_it() {
+        for (text, reaches) in [("Ế j", 20.0..22.0), ("ปี่ที่", 18.0..20.0)] {
+            let words = Words::new(text, Style::Large, WHITE);
+            let line = words.line(60.0).at(20.0, 20.0);
+            let (top, bottom) = rows(&canvas(2.0).line(&words, line), 2.0);
+            assert!(reaches.contains(&top), "{text}: {top}");
+            let outline = CGPath::path_bounding_box(Some(&words.typeset().outline(Point::default())));
+            assert!(
+                (bottom - top - outline.size.height).abs() <= 1.0,
+                "{text}: {top} {bottom} {outline:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_light_on_letters_leaves_an_emoji_as_it_is() {
+        let ink = |text: &str, is_light: bool| {
+            let words = Words::new(text, Style::Large, WHITE);
+            let area = words.line(200.0).at(20.0, 20.0);
+            let canvas = canvas(1.0);
+            let layer = if is_light {
+                canvas.stencil(&words, area)
+            } else {
+                canvas.line(&words, area)
+            };
+            covered(&layer, SHEET, 1.0)
+                .0
+                .iter()
+                .map(|ink| u64::from(*ink))
+                .sum::<u64>()
+        };
+        assert_eq!(ink("Hi", true), ink("Hi", false));
+        assert_eq!(ink("🎯", true), 0);
+        assert!(ink("🎯", false) > 0);
+    }
 }

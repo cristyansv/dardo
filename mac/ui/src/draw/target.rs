@@ -42,7 +42,6 @@ define_class!(
             }
             let Some(control) = sender.downcast_ref::<NSControl>() else { return };
             match kind {
-                Kind::Hold { is_held, hold, .. } => self.run(hold, !is_held),
                 Kind::Switch { turn, .. } => {
                     let switch = control.downcast_ref::<NSSwitch>();
                     self.run(turn, switch.is_some_and(|switch| switch.state() == NSControlStateValueOn));
@@ -103,12 +102,6 @@ impl Target {
 
     pub fn does(&self, kind: Kind) {
         *self.ivars().kind.borrow_mut() = kind;
-    }
-
-    pub fn held(&self, is_down: bool) {
-        if let Kind::Hold { hold, .. } = self.kind() {
-            self.run(hold, is_down);
-        }
     }
 
     /// A copy: what it does may change this very control.

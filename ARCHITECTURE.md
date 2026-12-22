@@ -23,7 +23,7 @@ may run, and checks what came of it.
 1. The app sends what the user wrote, or their voice while they hold the key.
    `speech` makes text of it.
 2. "Next song", "turn it down a bit" and other words that say it all need no
-   model, in English or Spanish: `instant` makes a line of them.
+   model, in English or Spanish: `instant` makes lines of them.
 3. In Live, and for what is asked in Drive, `live` lets Claude Code write the
    whole way at once, a line for each step: `open "Notes"`, `press cmd+n`,
    `type "Laura"`. What is not on the screen yet goes by its words, as in
@@ -34,6 +34,7 @@ may run, and checks what came of it.
    pressed in it. When the model says `done`, another question with a new picture
    finds out whether it worked.
 5. `gate` lets a line pass, asks the user or refuses it. Nothing runs around it.
+   What the user asked for in their own words passes; what pays always asks.
 6. The app does it and says what came of it.
 
 ## Crates
@@ -62,7 +63,7 @@ A crate uses only those below it.
 | `mac/` | One job |
 |---|---|
 | `program` | The app for the menu bar, and the only place that knows all the others |
-| `ui` | The box, the settings, the history, the first steps, the shortcuts |
+| `ui` | The menu, the settings, the history, the first steps, the shortcuts |
 | `app` | The session with the brain and the state of the app, without windows |
 | `stage` | The companion, its question, and what the agent draws over the screen |
 | `eyes` | Pictures that may leave the Mac, and the elements in them |
@@ -135,6 +136,8 @@ Safe:
 - A dry run and Guide post nothing, whatever the brain sends: the hands refuse.
 - A question that nobody answers is a no. A program that cannot ask says no, and
   tells the user.
+- Only what the user said or wrote counts as asked for: never the words of a
+  page, of a model or of another program.
 - Esc twice stops everything, and whatever the agent held is let go.
 - Locking the computer, logging out and forcing an app to quit are never typed.
 - What the agent posts is marked, and nothing marked can answer its questions.

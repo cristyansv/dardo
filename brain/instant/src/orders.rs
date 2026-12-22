@@ -157,6 +157,30 @@ const ORDERS: &[Order] = &[
     ),
     anywhere("cmd+=", "control+=", &["zoom in"]),
     anywhere("cmd+-", "control+-", &["zoom out"]),
+    // Of the whole screen. The keys for a part of it wait for the user's hand,
+    // so "de esta ventana" is for the model.
+    on_a_mac(
+        "cmd+shift+3",
+        &[
+            "screenshot",
+            "take|make|grab|get [a|another] screenshot",
+            "take|make|grab|get a|another screenshot of this|it",
+            "take|make|grab|get a|another screenshot of the|my|this [whole|entire] screen",
+            "take a screen shot|capture",
+            "screenshot|capture the|my|this [whole|entire] screen",
+            "screenshot this|it",
+            "take a picture|photo of the|my|this screen",
+            "pantallazo",
+            "haz|saca|toma [un|otro] pantallazo|screenshot [de esto]",
+            "haz|saca|toma [un|otro] pantallazo|screenshot de [toda] la|mi pantalla",
+            "haz|saca|toma [una|otra] captura [de esto]",
+            "haz|saca|toma [una|otra] captura de [toda] [la|mi|esta] pantalla [completa|entera]",
+            "captura [toda] [la|mi|esta] pantalla [completa|entera]",
+            "captura de pantalla [completa]",
+            "captura esto",
+            "haz|saca|toma una foto de|a la|mi|esta pantalla",
+        ],
+    ),
     on_a_mac(
         "playpause",
         &[
@@ -319,7 +343,7 @@ pub fn by_steps(key: &str, little: bool) -> Intent {
 }
 
 /// By the name that the system gives the app.
-fn is_browser(app: &str) -> bool {
+pub fn is_browser(app: &str) -> bool {
     let app = lower(strip(app));
     let app = app.strip_suffix(".exe").unwrap_or(&app);
     matches!(

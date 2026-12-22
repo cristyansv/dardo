@@ -1,8 +1,9 @@
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use freefall_lines::keys::Key;
-use freefall_lines::{Button, Deed};
+use freefall_lines::{Button, Deed, Reach};
 use freefall_system::testing::{FakeDesk, FakeElement};
 use freefall_system::{Attribute, Point, Rect, Window};
 
@@ -83,6 +84,20 @@ impl World {
     fn chat_opens(&self) {
         self.mac.knows("chat", Place::App("/Applications/Chat.app".into()));
         self.mac.opens_in(CHAT, "Chat");
+    }
+
+    /// Where a scroll by a page that would be 500 points long in the picture
+    /// went, and how far down.
+    fn page(&mut self, at: Point, pages: f64, scope: &Scope) -> (Point, i32) {
+        let (by, reach) = ((0.0, 500.0 * pages), Some(Reach::Pages(pages)));
+        self.act(Action::Scroll { at, by, reach }, scope).unwrap();
+        let sent = self.sent.sent();
+        let turn = |(input, _): &(Input, To)| match input {
+            Input::Scroll { at, down, .. } => Some((*at, -down)),
+            _ => None,
+        };
+        let turns: Vec<_> = sent.iter().filter_map(turn).collect();
+        (turns[0].0, turns.iter().map(|(_, down)| down).sum())
     }
 
     /// The keys that went out, and where.
@@ -215,6 +230,32 @@ fn on_the_whole_screen_everything_goes_to_the_mac() {
 }
 
 #[test]
+fn a_page_is_what_can_be_seen_of_what_scrolls_there() {
+    let mut world = world();
+    let scopes = [Mode::Drive, Mode::Background].map(|mode| [everywhere(mode), only_notes(mode)]);
+    for scope in scopes.iter().flatten() {
+        assert_eq!(
+            world.page(INSIDE, 1.0, scope),
+            (INSIDE, 210),
+            "as the window: {scope:?}"
+        );
+    }
+    let text = FakeElement::new("AXTextArea").placed(Rect::new(110.0, 140.0, 380.0, 900.0));
+    let area = FakeElement::new("AXScrollArea").placed(Rect::new(110.0, 140.0, 380.0, 200.0));
+    let bar = FakeElement::new("AXToolbar").placed(Rect::new(100.0, 100.0, 400.0, 40.0));
+    let window = FakeElement::new("AXWindow").placed(Rect::new(100.0, 100.0, 400.0, 300.0));
+    world.show(&[window.around(&[bar, area.around(&[text])])]);
+    for scope in scopes.iter().flatten() {
+        assert_eq!(world.page(INSIDE, 1.0, scope), (INSIDE, 180), "{scope:?}");
+        assert_eq!(world.page(INSIDE, -0.5, scope), (INSIDE, -90), "{scope:?}");
+    }
+    let drive = everywhere(Mode::Drive);
+    let on_the_bar = Point::new(150.0, 110.0);
+    assert_eq!(world.page(on_the_bar, 1.0, &drive), (Point::new(300.0, 240.0), 180));
+    assert_eq!(world.page(OUTSIDE, 1.0, &drive), (OUTSIDE, 500), "no window is there");
+}
+
+#[test]
 fn with_one_app_no_press_lands_outside_of_it() {
     let mut world = world();
     let drive = only_notes(Mode::Drive);
@@ -225,8 +266,8 @@ fn with_one_app_no_press_lands_outside_of_it() {
         Action::Drag { from: to, to: from },
         Action::Scroll {
             at: OUTSIDE,
-            across: 0,
-            down: -3,
+            by: (0.0, 40.0),
+            reach: None,
         },
     ] {
         assert_eq!(world.act(action, &drive), Err("off_target_window"));
@@ -281,12 +322,15 @@ fn with_one_app_the_keys_go_to_it_alone() {
 #[test]
 fn keys_for_the_mac_itself_go_to_no_app_and_not_out_of_one() {
     let mut world = world();
-    let louder = || Action::Press(vec!["volumeup", "volumeup"]);
     for mode in [Mode::Background, Mode::Drive] {
-        assert!(world.act(louder(), &everywhere(mode)).is_ok());
-        assert_eq!(world.keys(), [("volumeup", To::System); 2], "{mode:?}");
-        assert_eq!(world.act(louder(), &only_notes(mode)), Err("bad_command"), "{mode:?}");
-        assert!(world.keys().is_empty(), "{mode:?}");
+        for keys in [["volumeup"].as_slice(), &["cmd", "shift", "3"]] {
+            let press = || Action::Press(keys.to_vec());
+            assert!(world.act(press(), &everywhere(mode)).is_ok());
+            let sent: Vec<_> = keys.iter().map(|key| (*key, To::System)).collect();
+            assert_eq!(world.keys(), sent, "{mode:?}");
+            assert_eq!(world.act(press(), &only_notes(mode)), Err("bad_command"), "{mode:?}");
+            assert!(world.keys().is_empty(), "{mode:?}");
+        }
     }
     assert!(
         world
@@ -498,6 +542,59 @@ fn an_order_from_before_a_stop_does_nothing() {
     assert!(world.mac.opened().is_empty() && world.mac.copied().is_empty());
 }
 
+/// Esc twice while the app thinks about that answer. What had been done by
+/// then, once it came so far.
+fn stops_at(answer: usize, element: &Arc<FakeElement>, brake: Brake) -> Arc<OnceLock<Vec<String>>> {
+    let (asked, done) = (AtomicUsize::new(1), Arc::new(OnceLock::new()));
+    let (me, by_then) = (Arc::downgrade(element), done.clone());
+    let _ = element.clone().meanwhile(move || {
+        if asked.fetch_add(1, Ordering::Relaxed) == answer {
+            by_then.set(me.upgrade().unwrap().done()).unwrap();
+            brake.pull();
+        }
+    });
+    done
+}
+
+#[test]
+fn after_a_stop_an_app_is_told_to_do_nothing() {
+    type Make = fn() -> Arc<FakeElement>;
+    type Lines<'a> = &'a dyn Fn(&Arc<FakeElement>) -> Vec<Order>;
+    let (behind, notes) = (everywhere(Mode::Background), only_notes(Mode::Background));
+    let named = |element: &Arc<FakeElement>, deed| vec![using(use_of(element, deed))];
+    let press = |keys: &[Key]| Order::Act(Action::Press(keys.to_vec()));
+    let form = || field().doing(&["AXConfirm"]);
+    let cases: [(Make, Lines, &Scope); 8] = [
+        (button, &|button| named(button, Deed::Press), &notes),
+        (button, &|_| vec![Order::Act(click(INSIDE))], &behind),
+        (field, &|field| named(field, Deed::Focus), &notes),
+        (field, &|field| named(field, Deed::Type("hi".into())), &notes),
+        (field, &|_| vec![Order::Act(text("hi"))], &behind),
+        (field, &|_| vec![press(&["cmd", "a"])], &behind),
+        (field, &|_| vec![press(&["cmd", "a"]), Order::Act(text("hi"))], &behind),
+        (form, &|_| vec![press(&["return"])], &behind),
+    ];
+    for (case, (element, lines, scope)) in cases.into_iter().enumerate() {
+        for answer in 1.. {
+            let (mut world, element) = (world(), element());
+            world.show(std::slice::from_ref(&element));
+            let mut lines = lines(&element);
+            let last = lines.pop().unwrap();
+            for line in lines {
+                assert!(world.run(line, scope).is_ok());
+            }
+            let by_then = stops_at(answer, &element, world.brake.clone());
+            let ran = world.run(last, scope);
+            let Some(by_then) = by_then.get() else {
+                assert!(ran.is_ok() && answer > 1, "case {case}: {ran:?}");
+                break;
+            };
+            assert_eq!(&element.done(), by_then, "case {case}, answer {answer}");
+            assert!(world.sent.sent().is_empty(), "case {case}, answer {answer}");
+        }
+    }
+}
+
 #[test]
 fn behind_the_others_an_app_is_asked_first() {
     let mut world = world();
@@ -529,7 +626,12 @@ fn behind_the_others_an_app_is_asked_first() {
 #[test]
 fn behind_the_others_no_shortcut_of_the_mac_is_sent() {
     let mut world = world();
-    for keys in [vec!["cmd", "space"], vec!["cmd", "shift", "q"]] {
+    // The last one waits for the user's hand.
+    for keys in [
+        vec!["cmd", "space"],
+        vec!["cmd", "shift", "q"],
+        vec!["cmd", "shift", "4"],
+    ] {
         assert_eq!(
             world.act(Action::Press(keys), &everywhere(Mode::Background)),
             Err("bad_command")
@@ -583,6 +685,75 @@ fn a_field_of_one_app_takes_no_text_for_another() {
     assert_eq!(world.sent.sent(), [(Input::Text("hi".into()), To::Process(CHAT))]);
     let field: Handle = field;
     assert_eq!(field.value().as_deref(), Some(""));
+}
+
+/// A page that draws itself. An app whose caret is there names no field that
+/// has it.
+fn canvas() -> Arc<FakeElement> {
+    let canvas = FakeElement::new("AXGroup").of(NOTES);
+    canvas.placed(Rect::new(300.0, 200.0, 150.0, 150.0))
+}
+
+#[test]
+fn text_goes_into_the_field_clicked_last_until_the_caret_may_be_elsewhere() {
+    let at = Point::new(400.0, 300.0);
+    let press = |keys: &[Key]| Order::Act(Action::Press(keys.to_vec()));
+    let button = button().placed(Rect::new(300.0, 100.0, 50.0, 50.0));
+    let lines = [
+        (Order::Act(Action::Move(at)), true),
+        (
+            Order::Act(Action::Scroll {
+                at,
+                by: (0.0, 120.0),
+                reach: None,
+            }),
+            true,
+        ),
+        (Order::Act(text("Dear Ana")), true),
+        (Order::Copy(PNG.into()), true),
+        (Order::Act(click(at)), false),
+        (Order::Act(Action::Drag { from: at, to: INSIDE }), false),
+        (Order::Act(text("Ana\t")), false),
+        (press(&["tab"]), false),
+        (using(use_of(&button, Deed::Press)), false),
+        (Order::Open("Notes".into()), false),
+    ];
+    for (case, (line, stays)) in lines.into_iter().enumerate() {
+        let mut world = world();
+        world.mac.knows("notes", Place::App("/Applications/Notes.app".into()));
+        world.mac.opens_in(NOTES, "Notes");
+        let field = field();
+        world.show(&[field.clone(), canvas()]);
+        let notes = only_notes(Mode::Background);
+        assert!(world.act(click(INSIDE), &notes).is_ok());
+        assert!(world.run(line, &notes).is_ok(), "case {case}");
+        world.sent.sent();
+        assert!(world.act(text("hi"), &notes).is_ok());
+        let field: Handle = field;
+        assert_eq!(field.value().unwrap().ends_with("hi"), stays, "case {case}");
+        let keys = [(Input::Text("hi".into()), To::Process(NOTES))];
+        assert_eq!(world.sent.sent() == keys, !stays, "case {case}");
+    }
+}
+
+#[test]
+fn what_does_not_go_on_from_before_is_for_the_app_in_front() {
+    let mut world = world();
+    let behind = everywhere(Mode::Background);
+    let field = field();
+    world.show(&[field.clone(), canvas()]);
+    assert!(world.act(click(INSIDE), &behind).is_ok());
+    world.runner.let_go();
+    assert!(world.act(text("Dear "), &behind).is_ok());
+    world.runner.forget();
+    assert!(world.act(text("Ana"), &behind).is_ok());
+    let field: Handle = field;
+    assert_eq!(field.value().as_deref(), Some("Dear "), "a rest forgets nothing");
+    assert_eq!(world.sent.sent(), [(Input::Text("Ana".into()), To::Process(NOTES))]);
+    world.desk.bring_forward(CHAT);
+    world.runner.forget();
+    assert!(world.act(Action::Press(vec!["cmd", "z"]), &behind).is_ok());
+    assert_eq!(world.keys(), [("cmd", To::Process(CHAT)), ("z", To::Process(CHAT))]);
 }
 
 #[test]
@@ -665,6 +836,32 @@ fn text_for_an_element_goes_into_no_other() {
     assert!(world.run(order, &only_notes(Mode::Background)).is_ok());
     let (wanted, other): (Handle, Handle) = (wanted, other);
     assert_eq!([wanted.value().unwrap(), other.value().unwrap()], ["hi", ""]);
+}
+
+/// The app lets nobody give it the focus. The click was a moment ago, and the
+/// caret may still be where it was.
+#[test]
+fn text_for_a_field_that_had_to_be_clicked_goes_into_no_other() {
+    for mode in [Mode::Drive, Mode::Background] {
+        let mut world = world();
+        let wanted = FakeElement::new("AXTextField").of(NOTES).holding("");
+        let wanted = wanted.placed(Rect::new(140.0, 140.0, 100.0, 20.0)).taking(&["AXValue"]);
+        let password = field().placed(Rect::new(140.0, 200.0, 100.0, 20.0));
+        let password = password.with("AXSubrole", Attribute::Text("AXSecureTextField".into()));
+        let mut keys = |shown: &[Arc<FakeElement>]| {
+            world.show(shown);
+            let order = using(use_of(&wanted, Deed::Type("hi".into())));
+            assert!(world.run(order, &only_notes(mode)).is_ok());
+            let sent = world.sent.sent();
+            assert!(matches!(sent[0], (Input::Move(_), _)), "the click");
+            sent.into_iter().find(|(input, _)| matches!(input, Input::Text(_)))
+        };
+        let there = keys(&[wanted.clone(), password.clone()]);
+        assert_eq!(there, Some((Input::Text("hi".into()), To::Process(NOTES))), "{mode:?}");
+        assert!(password.done().is_empty() && wanted.done().is_empty(), "{mode:?}");
+        assert_eq!(keys(&[password, wanted.clone()]), None, "{mode:?}: it has the caret");
+        assert_eq!(wanted.done(), ["AXValue = \"hi\""], "{mode:?}");
+    }
 }
 
 #[test]

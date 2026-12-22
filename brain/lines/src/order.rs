@@ -1,12 +1,29 @@
-//! A line on its way back from the brain to the app that does it.
+//! A line on its way from the brain to the app that does it.
 
 use freefall_protocol::WireCommand;
 use freefall_protocol::brain::AxElement;
 
-use crate::command::Command;
+use crate::command::{Command, Verb};
 use crate::element::{Element, Elements};
 use crate::grammar::Grammar;
 use crate::place::Scale;
+use crate::reach::Reach;
+
+/// The line as every app reads it, with pixels in a scroll, and how far that scroll goes for an app that can look at what
+/// scrolls. `height`: that of the picture the line is about.
+pub fn sent(command: &Command, height: u32) -> (String, Option<String>) {
+    match &command.verb {
+        Verb::Scroll { at, by } if !matches!(by, Reach::Pixels(..)) => {
+            let (right, down) = by.pixels(height);
+            let in_pixels = Verb::Scroll {
+                at: *at,
+                by: Reach::Pixels(right, down),
+            };
+            (in_pixels.to_string(), Some(by.to_string()))
+        }
+        _ => (command.to_string(), None),
+    }
+}
 
 /// What the app has to do. `picture`: the width and height of the one that the numbers of the line are about, if the
 /// app still has it. `element`: the one that the line names, as the app listed it.
@@ -30,11 +47,17 @@ pub fn received(
         elements: elements.as_ref(),
         windows,
     };
-    match grammar.read(&order.line) {
-        Some(Ok(command)) => Ok(command),
-        Some(Err(rejected)) => Err(format!("bad_command: {}", rejected.reason)),
-        None => Err("bad_command: unparsed".into()),
+    let mut command = match grammar.read(&order.line) {
+        Some(Ok(command)) => command,
+        Some(Err(rejected)) => return Err(format!("bad_command: {}", rejected.reason)),
+        None => return Err("bad_command: unparsed".into()),
+    };
+    if let Verb::Scroll { by, .. } = &mut command.verb {
+        // Words from a newer brain: the pixels say it too.
+        let said = order.reach.as_deref().and_then(Reach::read);
+        *by = said.unwrap_or_else(|| by.clone());
     }
+    Ok(command)
 }
 
 #[cfg(test)]
@@ -42,6 +65,7 @@ mod tests {
     use freefall_protocol::ElementRef;
 
     use super::*;
+    use crate::testing::line;
 
     fn order(line: &str) -> WireCommand {
         WireCommand {
@@ -55,6 +79,25 @@ mod tests {
             }),
             ax_only: None,
             image: None,
+            reach: None,
+        }
+    }
+
+    #[test]
+    fn a_scroll_by_pages_is_in_pixels_too() {
+        for (written, on_the_wire, reach) in [
+            ("scroll 40 60 down", "scroll 40 60 0 560", Some("down")),
+            ("scroll 40 60 up 2", "scroll 40 60 0 -1120", Some("up 2")),
+            ("scroll 40 60 0 300", "scroll 40 60 0 300", None),
+            ("click 40 60", "click 40 60", None),
+        ] {
+            let command = line(written);
+            let (sent, far) = sent(&command, 800);
+            assert_eq!((&*sent, far.as_deref()), (on_the_wire, reach), "{written}");
+            let order = |reach| WireCommand { reach, ..order(&sent) };
+            let got = |reach| received(&order(reach), Some((200, 100)), None, false).unwrap().verb;
+            assert_eq!(got(far), command.verb, "{written}");
+            assert_eq!(got(Some("to the moon".into())), line(on_the_wire).verb, "{written}");
         }
     }
 

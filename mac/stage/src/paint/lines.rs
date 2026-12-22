@@ -42,8 +42,13 @@ impl Lines {
         layer.setFrame(rect(self.size.at(at.x, at.y)));
         for (n, line) in self.lines.iter().enumerate() {
             let size = line.line(self.size.w);
-            let y = n as f64 * self.pitch + (self.pitch - size.h) / 2.0;
-            layer.addSublayer(&canvas.line(line, size.at(0.0, y)));
+            // What is read from the right begins there.
+            let left = if line.typeset().is_from_right() {
+                self.size.w - size.w
+            } else {
+                0.0
+            };
+            layer.addSublayer(&canvas.line(line, size.at(left, n as f64 * self.pitch)));
         }
         layer
     }
@@ -58,13 +63,13 @@ mod tests {
     fn it_is_as_high_as_its_lines_and_none_is_much_shorter() {
         let set = |text: &str, most: usize| Lines::new(text, Style::Large, WHITE, 340.0, most);
         let one = set("Press Send?", 3);
-        assert_eq!((one.lines.len(), one.size.h), (1, 22.0));
+        assert_eq!((one.lines.len(), one.size.h), (1, 24.0));
         let two = set("Move 214 messages from last year to the bin?", 3);
-        assert_eq!((two.lines.len(), two.size.h), (2, 44.0));
+        assert_eq!((two.lines.len(), two.size.h), (2, 48.0));
         let widths: Vec<f64> = two.lines.iter().map(|line| line.line(340.0).w).collect();
         assert!(widths[1] > 0.7 * widths[0], "{widths:?}");
         let long = set(&"Move the messages from last year to the bin. ".repeat(9), 3);
-        assert_eq!((long.lines.len(), long.size), (3, Size::new(340.0, 66.0)));
-        assert_eq!(set("", 3).size, Size::new(0.0, 22.0));
+        assert_eq!((long.lines.len(), long.size), (3, Size::new(340.0, 72.0)));
+        assert_eq!(set("", 3).size, Size::new(0.0, 24.0));
     }
 }

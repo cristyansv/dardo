@@ -29,6 +29,7 @@ use std::convert::Infallible;
 use std::future::pending;
 use std::rc::Rc;
 
+use freefall_gate::is_yes;
 use freefall_kernel::connection::Message;
 use freefall_kernel::egress::voice_stays_local;
 use freefall_kernel::{Config, SessionClock};
@@ -292,6 +293,8 @@ impl Session {
             self.place.error(talk::CODE, NOTHING);
         } else if is_stop(&words) {
             self.stop().await;
+        } else if self.place.client.is_asking() && is_yes(&words) {
+            self.place.client.agree();
         } else {
             let pointer = self.talk.pointed();
             let wanted = Wanted::new(words, Origin::User);

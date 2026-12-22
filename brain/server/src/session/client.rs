@@ -1,16 +1,18 @@
 //! The app at the other end: the lines it runs and the questions it answers.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Duration;
 
 use freefall_gate::Keyboard;
 use freefall_instant::Last;
+use freefall_kernel::SessionClock;
 use freefall_lines::Element;
 use freefall_planner::LineId;
 use freefall_protocol::brain::{AxResult, CommandResult, CommandResults, ConfirmReply};
 use freefall_protocol::{AxPlace, AxQuery, Commands, ConfirmRequest, Label, WireCommand, ev};
+use tokio::time::sleep;
 
 use super::reported::{Reported, name};
 use super::waiting::Waiting;
@@ -29,7 +31,7 @@ pub struct Client {
     /// What the lines hold down there.
     pub keyboard: Rc<Keyboard>,
     /// For "again" and "a bit more", whoever did it.
-    pub last: Cell<Option<Last>>,
+    pub last: RefCell<Option<Last>>,
     /// When the keys are where the last line put them, at the earliest.
     pub settles: Cell<f64>,
     /// How many lines began so far. The next one has the next number.
@@ -46,7 +48,7 @@ impl Client {
             wire,
             reported: Reported::default(),
             keyboard: Rc::default(),
-            last: Cell::default(),
+            last: RefCell::default(),
             settles: Cell::default(),
             lines: Cell::default(),
             questions: Cell::default(),
@@ -70,6 +72,18 @@ impl Client {
 
     pub fn confirmed(&self, ConfirmReply { confirm_id, approved }: ConfirmReply) {
         self.confirms.answer(&confirm_id, approved);
+    }
+
+    /// The user is asked whether a line may run, and did not answer yet.
+    pub fn is_asking(&self) -> bool {
+        self.confirms.open().is_some()
+    }
+
+    /// They said yes, and not in the app.
+    pub fn agree(&self) {
+        if let Some(question) = self.confirms.open() {
+            self.confirms.answer(&question, true);
+        }
     }
 
     pub fn listed(&self, result: AxResult) {
@@ -131,8 +145,11 @@ impl Client {
         self.list(query, TELLS_WITHIN).await?.pop()
     }
 
-    /// What has the keys, of an app that can `ax.focus`.
-    pub async fn focused(&self) -> Option<Element> {
+    /// What has the keys once they are where the last line put them, of an app
+    /// that can `ax.focus`.
+    pub async fn focused(&self, clock: SessionClock) -> Option<Element> {
+        let settles_in = self.settles.get() - clock.now();
+        sleep(Duration::from_secs_f64(settles_in.max(0.0))).await;
         let query = AxQuery {
             focus: Some(true),
             ..AxQuery::default()
@@ -155,7 +172,6 @@ impl Client {
 
 #[cfg(test)]
 mod tests {
-    use freefall_kernel::SessionClock;
     use futures_util::FutureExt;
     use futures_util::future::join;
     use serde_json::{Value, json};
@@ -244,6 +260,20 @@ mod tests {
         let start = Instant::now();
         assert!(!client.confirm(8, "press cmd+q".into()).await);
         assert_eq!(start.elapsed(), CONFIRMS_WITHIN);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_yes_can_be_said_while_there_is_a_question() {
+        let (client, _app) = client();
+        client.agree();
+        assert!(!client.is_asking());
+        let (answer, ()) = join(client.confirm(7, "press cmd+q".into()), async {
+            assert!(client.is_asking());
+            client.agree();
+            assert!(!client.is_asking());
+        })
+        .await;
+        assert!(answer);
     }
 
     #[tokio::test(start_paused = true)]

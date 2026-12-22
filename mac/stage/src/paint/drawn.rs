@@ -8,15 +8,18 @@ use objc2_quartz_core::{CALayer, CAShapeLayer};
 
 use super::beam::beam;
 use super::canvas::Canvas;
+use super::glass::Around;
 use super::outline::{Outline, holds, turning_point};
 use super::parts::{Part, badge, note, tag, tie};
-use super::place::{grown, rect};
+use super::place::{grown, point, rect};
 use crate::colour::Colour;
 use crate::dart::head;
 use crate::drawing::Drawing;
+use crate::geometry::Size;
 use crate::layout;
 use crate::progress::Progress;
 use crate::shape::{Shape, Tool};
+use crate::taken::Taken;
 use crate::theme::{BLACK, Glow, WHITE};
 
 pub(crate) struct Drawn {
@@ -29,6 +32,8 @@ pub(crate) struct Drawn {
     fill: Option<Retained<CAShapeLayer>>,
     heads: Vec<Retained<CAShapeLayer>>,
     words: Option<Retained<CALayer>>,
+    /// Where those are, or the few of a card.
+    pub said: Option<Rect>,
     /// What grows while it comes.
     body: Option<Retained<CALayer>>,
 }
@@ -58,8 +63,9 @@ impl Reach {
 }
 
 impl Drawn {
-    /// `card`: where the answer is, which is a window of its own.
-    pub fn new(canvas: Canvas, drawing: &Drawing, display: Rect, card: Option<Rect>) -> Drawn {
+    /// `card`: where the answer is, which is a window of its own. `taken`: what
+    /// its words leave free.
+    pub fn new(canvas: Canvas, drawing: &Drawing, display: Rect, card: Option<Rect>, taken: &Taken) -> Drawn {
         let mut drawn = Drawn {
             layer: canvas.group(),
             reach: Reach::default(),
@@ -68,20 +74,27 @@ impl Drawn {
             fill: None,
             heads: Vec::new(),
             words: None,
+            said: None,
             body: None,
         };
         let (colour, icon) = (drawing.colour, drawing.icon.as_deref());
         match &drawing.shape {
             Shape::Note(about) => {
                 let part = note(canvas, &drawing.words, icon, colour);
-                let area = layout::card(part.size, Some(about.grown(1.0)), display.grown(-8.0));
+                let area = room(canvas, &drawing.shape, part.size, display, taken);
                 drawn.link(canvas, area, *about, colour);
                 drawn.reach.solid.push(area);
                 drawn.add_body(part, area);
+                drawn.said = Some(area);
                 return drawn;
             }
             Shape::Answer(about) => {
-                if let (Some(about), Some(card)) = (about, card) {
+                let Some(card) = card else { return drawn };
+                let around = Around::new(canvas);
+                around.fit(Size::new(card.w, card.h), layout::CARD);
+                around.layer.setPosition(point(Point::new(card.x, card.y)));
+                drawn.layer.addSublayer(&around.layer);
+                if let Some(about) = about {
                     drawn.link(canvas, card, *about, colour);
                 }
                 return drawn;
@@ -92,17 +105,28 @@ impl Drawn {
                 }
                 if let Shape::Step(number, at) = shape {
                     let part = badge(canvas, *number, colour);
-                    let area = part.size.around(*at);
+                    let area = canvas.sharp(part.size.around(*at));
                     drawn.reach.solid.push(area);
                     drawn.add_body(part, area);
                 }
                 if !drawing.words.is_empty() {
-                    drawn.say(tag(canvas, &drawing.words, icon, colour), drawing, display);
+                    let part = tag(canvas, &drawing.words, icon, colour);
+                    let area = room(canvas, &drawing.shape, part.size, display, taken);
+                    drawn.say(part, area);
                 }
             }
         }
         drawn.reach.close = Some(layout::close(&drawing.shape));
         drawn
+    }
+
+    /// Whether others are now where its words are, and those would be better
+    /// off elsewhere.
+    pub fn gives_way(&self, canvas: Canvas, shape: &Shape, display: Rect, taken: &Taken) -> bool {
+        self.said.is_some_and(|area| {
+            let size = Size::new(area.w, area.h);
+            taken.hidden_by(area) > 0.0 && room(canvas, shape, size, display, taken) != area
+        })
     }
 
     /// So far drawn, and as visible as it is then.
@@ -178,11 +202,11 @@ impl Drawn {
         self.reach.band = outline.band((width + 8.0).max(12.0));
     }
 
-    fn say(&mut self, part: Part, drawing: &Drawing, display: Rect) {
-        let area = layout::label(&drawing.shape, part.size, display);
+    fn say(&mut self, part: Part, area: Rect) {
         part.layer.setFrame(rect(area));
         self.layer.addSublayer(&part.layer);
         self.words = Some(part.layer);
+        self.said = Some(area);
         self.reach.solid.push(area);
     }
 
@@ -197,4 +221,14 @@ impl Drawn {
             self.layer.addSublayer(&tie(canvas, ends, colour));
         }
     }
+}
+
+/// For the words of a drawing, where they hide the least.
+fn room(canvas: Canvas, shape: &Shape, size: Size, display: Rect, taken: &Taken) -> Rect {
+    let places = match shape {
+        Shape::Note(about) => layout::note(size, *about, display.grown(-8.0), taken),
+        shape => layout::label(shape, size, display, taken),
+    };
+    let best = taken.best(places.into_iter().map(|place| canvas.sharp(place)));
+    best.expect("there is a place for everything")
 }

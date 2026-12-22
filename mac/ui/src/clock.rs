@@ -1,7 +1,6 @@
 //! Times in words, for whoever looks at them now.
 
 const DAY: f64 = 86_400.0;
-const WEEKDAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
@@ -50,22 +49,6 @@ impl Clock {
                 format!("{}:{minute:02} {half}", (hour + 11) % 12 + 1)
             }
             false => format!("{hour}:{minute:02}"),
-        }
-    }
-
-    /// Short enough for the end of a line.
-    pub fn ago(&self, then: f64) -> String {
-        let seconds = self.now - then;
-        if seconds < 60.0 {
-            "now".into()
-        } else if seconds < 3600.0 {
-            format!("{:.0} min", (seconds / 60.0).floor())
-        } else if seconds < DAY {
-            format!("{:.0} h", (seconds / 3600.0).floor())
-        } else if seconds < 6.0 * DAY {
-            WEEKDAYS[self.date(then).rem_euclid(7) as usize].into()
-        } else {
-            day_and_month(self.date(then))
         }
     }
 
@@ -150,22 +133,6 @@ mod tests {
         assert_eq!(new_york.time(NOW), "10:04 AM");
         assert_eq!(new_york.time(1_782_057_600.0), "12:00 PM");
         assert_eq!(new_york.day_name(1_782_057_600.0), "21 Jun");
-    }
-
-    #[test]
-    fn how_long_ago_fits_at_the_end_of_a_line() {
-        let clock = madrid();
-        for (seconds, words) in [
-            (5.0, "now"),
-            (60.0, "1 min"),
-            (3599.0, "59 min"),
-            (2.5 * HOUR, "2 h"),
-            (30.0 * HOUR, "Mon"),
-            (5.0 * DAY, "Thu"),
-            (7.0 * DAY, "15 Dec"),
-        ] {
-            assert_eq!(clock.ago(NOW - seconds), words, "{seconds}");
-        }
     }
 
     #[test]

@@ -15,7 +15,7 @@ use tokio::time::{Instant, timeout};
 
 use crate::calls::Calls;
 use crate::check::Check;
-use crate::pace::Pace;
+use crate::pace::{Pace, Work};
 use crate::realtime::Parts;
 use crate::screen::Screen;
 use crate::service::{Event, Facts, Input, Service};
@@ -27,6 +27,9 @@ const HEARD_STOP: &str = "refused: the user said stop; nothing runs until they a
 const PLAYS_LATE: Duration = Duration::from_secs(1);
 /// For the service to hear that it is over.
 const GOODBYE: Duration = Duration::from_secs(2);
+/// A model that was told what came of a call takes its next step sooner than
+/// this. Some say nothing when there is none.
+const NEXT_STEP: Duration = Duration::from_secs(5);
 
 /// What the owner of a conversation wants of it.
 pub enum Order {
@@ -42,7 +45,7 @@ pub async fn talk(service: Box<dyn Service>, parts: Parts, orders: UnboundedRece
     let (say, events) = unbounded_channel();
     let (note, notes) = unbounded_channel();
     let pace = Rc::new(Pace::new(&facts));
-    let check = Check::new(&parts.finder, parts.clock, pace.clone());
+    let check = Check::new(&parts.finder, pace.clone());
     let screen = Screen {
         eyes: parts.finder.eyes.clone(),
         facts,
@@ -63,6 +66,8 @@ pub async fn talk(service: Box<dyn Service>, parts: Parts, orders: UnboundedRece
         facts,
         heard: String::new(),
         said: String::new(),
+        asks: false,
+        answered: None,
         plays_until: None,
         stopped: false,
     };
@@ -93,6 +98,12 @@ struct Talk {
     /// What the user said so far, and what the model did.
     heard: String,
     said: String,
+    /// The model's last words were a question, so what the user says next is
+    /// for it.
+    asks: bool,
+    /// When the model was told what came of its last call. It has not ended a
+    /// reply since.
+    answered: Option<Instant>,
     plays_until: Option<Instant>,
     /// The user said stop, and nothing since.
     stopped: bool,
@@ -112,7 +123,10 @@ impl Talk {
                 Err(None) => return,
                 Ok(Err(event)) => self.react(event).await,
                 Ok(Ok(Err(note))) => self.tell(Input::Note(format!("[Freefall note] {note}"))),
-                Ok(Ok(Ok(answer))) => self.tell(answer),
+                Ok(Ok(Ok(answer))) => {
+                    self.answered = Some(Instant::now());
+                    self.tell(answer);
+                }
             }
         }
     }
@@ -127,12 +141,16 @@ impl Talk {
             Event::Talking(active) => {
                 if active {
                     self.heard.clear();
+                    if !self.goes_on() {
+                        self.desk.begins();
+                    }
                     self.give_way();
                 }
                 self.desk.tell(News::Talking(active));
             }
             Event::Heard { words, complete } => self.hear(&words, complete).await,
             Event::Call { id, tool, args } => {
+                self.asks = false;
                 let refusal = self.stopped.then_some(HEARD_STOP);
                 self.calls.begin(id, tool, args, refusal);
             }
@@ -152,8 +170,10 @@ impl Talk {
                 }
             }
             Event::Finished => {
+                self.answered = None;
                 let words = take(&mut self.said);
                 if !words.trim().is_empty() {
+                    self.asks = words.contains('?');
                     self.answer(words, true);
                 }
             }
@@ -173,6 +193,7 @@ impl Talk {
         self.desk.tell(News::Heard {
             words: self.heard.clone(),
             complete,
+            goes_on: false,
         });
         if complete {
             self.heard.clear();
@@ -183,6 +204,19 @@ impl Talk {
         }
     }
 
+    /// Whether what the user says now can be about what is under way, or was
+    /// asked.
+    fn goes_on(&self) -> bool {
+        let is_at_it = self.answered.is_some_and(|at| at.elapsed() < NEXT_STEP);
+        let is_busy = is_at_it || self.is_heard() || self.calls.work() != Work::Nothing;
+        !self.stopped && (self.asks || is_busy)
+    }
+
+    /// The voice may still play.
+    fn is_heard(&self) -> bool {
+        self.plays_until.is_some_and(|end| Instant::now() < end + PLAYS_LATE)
+    }
+
     /// The user begins to talk. What the service does not end by itself then
     /// ends here.
     fn give_way(&mut self) {
@@ -190,8 +224,7 @@ impl Talk {
             self.stopped = false;
             self.calls.break_off(BARGED_IN);
         }
-        let plays = self.plays_until.is_some_and(|end| Instant::now() < end + PLAYS_LATE);
-        if plays && !self.facts.follows_playback {
+        if self.is_heard() && !self.facts.follows_playback {
             self.hush();
         }
     }
@@ -242,6 +275,7 @@ mod tests {
         News::Heard {
             words: words.into(),
             complete,
+            goes_on: false,
         }
     }
 
@@ -524,11 +558,48 @@ mod tests {
             assert!(scene.news().is_empty());
             assert_eq!(error(&scene.results()[1]), HEARD_STOP);
             desk.takes.set(Duration::ZERO);
+            assert_eq!(desk.begins.take(), 1);
             scene.says([Event::Talking(true), said("Yes?")]).await;
+            assert_eq!(desk.begins.take(), 1, "what was stopped does not go on");
             scene.acts("c3", "press c").await;
             assert_eq!(scene.news(), [News::Talking(true), answers("Yes?", false)]);
             assert_eq!(scene.results()[2].1["ok"], true);
             assert_eq!(*desk.lines.borrow(), ["press a", "press c"]);
+        })
+        .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_the_user_says_is_new_when_nothing_is_under_way_and_nothing_was_asked() {
+        Scene::play(facts(), true, async |scene| {
+            let desk = &scene.world.desk;
+            let is_new = async || {
+                scene.says([Event::Talking(true), Event::Talking(false)]).await;
+                desk.begins.take() == 1
+            };
+            assert!(is_new().await, "at first");
+            desk.takes.set(Duration::from_secs(1));
+            scene.acts("c1", "press a").await;
+            assert!(!is_new().await, "it is at work");
+            scene.says([Event::Finished]).await;
+            sleep(Duration::from_secs(2)).await;
+            assert!(!is_new().await, "it thinks about the next step");
+            scene.says([said("Which one?"), Event::Finished]).await;
+            sleep(Duration::from_secs(60)).await;
+            assert!(!is_new().await, "they answer");
+            scene.acts("c2", "press b").await;
+            sleep(Duration::from_secs(2)).await;
+            scene.says([Event::Finished]).await;
+            assert!(is_new().await, "it was done, and said nothing");
+            scene.acts("c3", "press c").await;
+            sleep(Duration::from_secs(1) + NEXT_STEP).await;
+            assert!(is_new().await, "not even that it was done");
+            scene.says([Event::Voice(voice(1)), Event::Finished]).await;
+            assert!(!is_new().await, "they talk over it");
+            sleep(Duration::from_secs(2)).await;
+            assert!(is_new().await);
+            scene.says([said("All set."), Event::Finished]).await;
+            assert!(is_new().await, "it asked nothing");
         })
         .await;
     }

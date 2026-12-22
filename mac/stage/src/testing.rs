@@ -1,7 +1,6 @@
 //! For tests: what is shown, as somebody who looks at the screen can tell it.
 
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use freefall_system::{Display, Point, Rect};
@@ -15,7 +14,7 @@ use crate::motion::Motion;
 use crate::overlay::Card;
 use crate::paint::{self, Canvas, Companion, Drawings, ICON, Rings, at_once, picture, rect};
 use crate::scene::Scene;
-use crate::shape::Shape;
+use crate::taken::Taken;
 use crate::theme::Look;
 
 /// How well two colours can be told apart, from 1 to 21, as WCAG counts it.
@@ -91,10 +90,16 @@ pub struct Shot {
     pub is_dark: bool,
     /// Increase Contrast.
     pub is_strong: bool,
+    /// Pixels to a point.
+    pub scale: f64,
+    /// So many points of a long answer are above what shows of it.
+    pub scrolled: f64,
+    /// Else it is clear, to lay it on another one.
+    pub has_desk: bool,
 }
 
 impl Shot {
-    /// The bytes of a PNG, two pixels to a point.
+    /// The bytes of a PNG.
     pub fn paint(&self, scene: &Scene, now: Instant) -> Vec<u8> {
         let canvas = Canvas {
             look: Look {
@@ -103,28 +108,28 @@ impl Shot {
                 is_still: false,
                 is_opaque: false,
             },
-            scale: 2.0,
+            scale: self.scale,
             still_at: Some(Duration::from_millis(400)),
         };
         at_once(|| {
-            let desk = canvas.desk(self.area);
+            let desk = canvas.desk(self.area, self.has_desk);
             let body = Motion::default().step(scene, self.pointer, false, now);
             let display = Display {
                 id: 1,
                 area: self.area,
                 scale: canvas.scale,
             };
-            let cards = self.cards(canvas, scene);
-            let places = cards.iter().map(|(number, area, _)| (*number, *area)).collect();
             let mut rings = Rings::new(canvas, display);
             rings.show(scene, now);
             desk.addSublayer(&rings.layer);
             let mut drawings = Drawings::new(canvas, display);
-            drawings.show(scene, &places, now);
+            drawings.arrange(scene, None, now);
+            let card = self.card(canvas, scene, &drawings.taken());
+            drawings.show(scene, card.as_ref().map(|(number, area, _)| (*number, *area)), now);
             let hovered = drawings.at(self.pointer, now);
             drawings.hover(hovered.map(|(number, _)| number));
             desk.addSublayer(&drawings.layer);
-            for (_, _, card) in cards {
+            if let Some((_, _, card)) = card {
                 desk.addSublayer(&card);
             }
             let mut companion = Companion::new(canvas, self.area);
@@ -134,22 +139,17 @@ impl Shot {
         })
     }
 
-    /// The answers, whose windows are never shown.
-    fn cards(&self, canvas: Canvas, scene: &Scene) -> Vec<(u64, Rect, Retained<CALayer>)> {
-        let answer = |mark: &Arc<Mark>| match mark.drawing.shape {
-            Shape::Answer(about) => {
-                let main = MainThreadMarker::new().expect("AppKit makes a card only on the main thread");
-                let card = Card::new(main, canvas, mark.number, &mark.drawing, Rc::new(|_| {}));
-                let area = card.place(about, self.area);
-                let layer = card.picture(main);
-                // The desk counts from its bottom.
-                let (x, y) = (area.x - self.area.x, self.area.bottom() - area.bottom());
-                layer.setFrame(rect(Rect::new(x, y, area.w, area.h)));
-                Some((mark.number, area, layer))
-            }
-            _ => None,
-        };
-        scene.marks.iter().filter_map(answer).collect()
+    /// The answer, whose window is never shown: its number, and where it is.
+    fn card(&self, canvas: Canvas, scene: &Scene, taken: &Taken) -> Option<(u64, Rect, Retained<CALayer>)> {
+        let Mark { number, drawing, .. } = &**scene.marks.iter().find(|mark| mark.drawing.is_answer())?;
+        let main = MainThreadMarker::new().expect("AppKit makes a card only on the main thread");
+        let card = Card::new(main, canvas, *number, drawing, Rc::new(|_| {}));
+        let area = card.place(drawing.shape.bounds(), self.area, taken);
+        let layer = card.picture(main, canvas, self.scrolled);
+        // The desk counts from its bottom.
+        let (x, y) = (area.x - self.area.x, self.area.bottom() - area.bottom());
+        layer.setFrame(rect(Rect::new(x, y, area.w, area.h)));
+        Some((*number, area, layer))
     }
 }
 

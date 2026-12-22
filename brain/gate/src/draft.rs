@@ -6,6 +6,7 @@
 
 use freefall_lines::{Command, Element, Verb};
 
+use crate::effect::Effect;
 use crate::fields::return_may_send;
 use crate::harmless::answers;
 use crate::keys::Held;
@@ -23,10 +24,10 @@ impl Draft {
     pub(crate) fn check(&self, cmd: &Command, on: Option<&Element>) -> Option<Verdict> {
         let button = on.filter(|on| self.waits && answers(cmd, on))?;
         let why = format!("target is {}, which may send what was typed", button.describe());
-        Some(Verdict::confirm(why))
+        Some(Verdict::confirm(why).doing([Effect::Sends]))
     }
 
-    /// Follow a line that runs. `said_yes`: it asked, and the user let it.
+    /// Follow a line that runs. `said_yes`: the user let it, or asked for it.
     pub(crate) fn follow(&mut self, cmd: &Command, on: Option<&Element>, held: &Held, said_yes: bool) {
         if said_yes && may_send(cmd, on) {
             self.waits = false;

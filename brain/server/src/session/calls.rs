@@ -12,6 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::Session;
+use super::asked::Cause;
 use super::planning::{How, Wanted};
 use super::refusal::BUSY;
 use super::workplace::Workplace;
@@ -122,7 +123,7 @@ impl Session {
             }
             Call::Act { lines } => {
                 let turn = place.floor.take().ok_or(BUSY)?;
-                let ended = place.act(Rc::new(turn), String::new(), lines).await;
+                let ended = place.act(Rc::new(turn), Cause::default(), lines).await;
                 let ended = ended.map_err(|refusal| refusal.to_string())?;
                 json!(ended.iter().map(Ended::to_string).collect::<Vec<_>>())
             }

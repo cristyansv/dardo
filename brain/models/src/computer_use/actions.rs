@@ -1,7 +1,7 @@
 //! What a Gemini computer-use model asks for, as command lines. Its points
 //! are on a grid from 0 to 999 over the screenshot; the lines have pixels.
 
-use freefall_lines::{MAX_TYPED, MAX_WAIT_MS, keys, quote};
+use freefall_lines::{MAX_TYPED, MAX_WAIT_MS, MIN_SCROLLED, keys, quote};
 use freefall_text::text::{round, squash};
 use serde_json::Value;
 
@@ -177,7 +177,7 @@ impl Action<'_> {
             .abs()
             .min(GRID)
             / GRID;
-        let along = |size: u32| round(far * f64::from(size)).max(1);
+        let along = |size: u32| round(far * f64::from(size)).max(MIN_SCROLLED);
         let (width, height) = self.screen;
         let direction = self.args["direction"].as_str().unwrap_or("down").trim().to_lowercase();
         let (dx, dy) = match direction.as_str() {
@@ -349,7 +349,12 @@ mod tests {
                 json!({"magnitude": 500}),
                 vec!["scroll 640 400 0 400"],
             ),
-            ("scroll_document", json!({"magnitude": 0.1}), vec!["scroll 640 400 0 1"]),
+            // Less would be steps of a wheel.
+            (
+                "scroll_document",
+                json!({"magnitude": 0.1}),
+                vec!["scroll 640 400 0 31"],
+            ),
             (
                 "type",
                 json!({"text": "a \"b\"\r\nc", "press_enter": true}),

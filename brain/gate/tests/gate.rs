@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use freefall_gate::{Action, Ask, Confirm, Gate, Keyboard, Landing, Settings, Verdict};
+use freefall_gate::{Action, Ask, AskedFor, Confirm, Gate, Keyboard, Landing, Settings, Verdict};
 use freefall_kernel::config::RiskCheck;
 use freefall_kernel::testing::ScriptedDecider;
 use freefall_kernel::{Decider, Platform};
@@ -770,4 +770,178 @@ async fn text_for_an_unknown_field_asks_when_a_password_is_what_it_is_about() {
         offline(task, &[(typed, None, Action::Confirm)]).await;
     }
     offline("Task: send Bob a message", &[(typed, None, Action::Allow)]).await;
+}
+
+/// One after the other for somebody who said this, each on its own element:
+/// which of them asked. Nobody says yes.
+async fn questions_after(words: &str, desk: &Desk, lines: &[(&str, Option<&Arc<Element>>)]) -> Vec<bool> {
+    let gate = Gate::new(None, desk.user.clone(), desk.settings.clone(), desk.keyboard.clone());
+    let gate = gate.for_the_user(AskedFor::in_words(words));
+    let context = format!("Task: {words}");
+    let mut asked = vec![];
+    for (text, target) in lines {
+        let landing = Landing {
+            targets: target.iter().map(|&target| target.clone()).collect(),
+            ..Landing::default()
+        };
+        let cmd = line(text);
+        let assessed = gate.assess(&cmd, None, &context, &landing, true).await;
+        let ran = gate.finalize(&cmd, assessed).await.action == Action::Allow;
+        let questions = desk.asked().len();
+        assert_eq!(ran, questions == 0, "{text} in {words:?}");
+        asked.push(questions > 0);
+    }
+    asked
+}
+
+/// "If I ask it to send it, let it send it."
+#[tokio::test]
+async fn what_the_user_asked_for_runs_without_a_question() {
+    let message = Arc::new(element("AXTextArea", "Message"));
+    let password = Arc::new(element("AXSecureTextField", "Password"));
+    let in_dialog = Arc::new(Element {
+        dialog: "Delete Report 12?".into(),
+        ..element("AXButton", "OK")
+    });
+    let mail = Arc::new(element("AXRow", "Ana, Lunch on Friday"));
+    let page = Arc::new(element("AXWebArea", "Report"));
+    let (send, delete, pay) = (button("Send"), button("Delete"), button("Pay now"));
+    let (send, delete, pay) = (Some(&send), Some(&delete), Some(&pay));
+    let (mail, page) = (Some(&mail), Some(&page));
+    let (message, password, in_dialog) = (Some(&message), Some(&password), Some(&in_dialog));
+    for (words, lines) in [
+        (
+            "mándale un mensaje a Ana: llego tarde",
+            vec![
+                ("type \"llego tarde\"", message, false),
+                ("press return", message, false),
+                ("press cmd+return", message, false),
+                ("click 5 5", send, false),
+                // It may be the button that sends.
+                ("click 5 5", None, false),
+                ("press return", None, false),
+                ("click 5 5", delete, true),
+                ("press cmd+delete", None, true),
+                ("press delete", mail, true),
+                // Of a word.
+                ("press delete", message, false),
+                ("press delete", page, false),
+                ("press delete", None, false),
+                ("press return", pay, true),
+                ("type \"hunter2\"", password, true),
+            ],
+        ),
+        (
+            "borra el informe 12",
+            vec![
+                ("click 5 5", delete, false),
+                ("click 5 5", in_dialog, false),
+                ("press cmd+delete", None, false),
+                ("press delete", mail, false),
+                ("click 5 5", None, false),
+                ("click 5 5", send, true),
+                ("press return", message, true),
+                ("press cmd+q", None, true),
+            ],
+        ),
+        (
+            "pulsa enter",
+            vec![
+                ("press return", message, false),
+                ("press return", None, false),
+                ("press return", in_dialog, false),
+                ("press return", pay, true),
+                ("click 5 5", in_dialog, true),
+            ],
+        ),
+        (
+            // Of what is only spoken of, nothing happens.
+            "abre el correo del envío y el pago de marzo",
+            vec![
+                ("click 5 5", None, false),
+                ("click 5 5", send, true),
+                ("click 5 5", pay, true),
+            ],
+        ),
+        (
+            "sí",
+            vec![("press return", message, false), ("click 5 5", delete, false)],
+        ),
+        ("inicia sesión con hunter2", vec![("type \"hunter2\"", password, false)]),
+        ("cierra la ventana", vec![("press cmd+w", None, false)]),
+        (
+            "date de baja",
+            vec![("open \"https://example.com/unsubscribe\"", None, false)],
+        ),
+        (
+            "escríbele a Ana, pero no lo envíes",
+            vec![("type \"hola\"", message, false), ("press return", message, true)],
+        ),
+    ] {
+        let (lines, asks): (Vec<_>, Vec<bool>) = lines.into_iter().map(|(text, on, asks)| ((text, on), asks)).unzip();
+        assert_eq!(
+            questions_after(words, &desk(), &lines).await,
+            asks,
+            "{words}: {lines:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn what_pays_asks_whatever_they_said() {
+    let pay = button("Pay now");
+    for (words, text, target) in [
+        ("paga la factura", "click 5 5", Some(&pay)),
+        ("paga la factura y pulsa enter", "press return", Some(&pay)),
+        ("cómpralo", "click 5 5", None),
+        ("sí", "click 5 5", Some(&pay)),
+    ] {
+        assert_eq!(
+            questions_after(words, &desk(), &[(text, target)]).await,
+            [true],
+            "{words}"
+        );
+        // One yes does it.
+        let desk = desk();
+        desk.user.yes.set(true);
+        let gate = Gate::new(None, desk.user.clone(), desk.settings.clone(), desk.keyboard.clone());
+        let gate = gate.for_the_user(AskedFor::in_words(words));
+        let landing = Landing {
+            targets: target.into_iter().cloned().collect(),
+            ..Landing::default()
+        };
+        let assessed = gate.assess(&line(text), None, words, &landing, true).await;
+        assert_eq!(gate.finalize(&line(text), assessed).await.action, Action::Allow);
+        assert_eq!(desk.asked().len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn closing_what_they_said_to_close_asks_nothing_with_confirmations_off_either() {
+    let mut desk = desk();
+    desk.settings.confirmations = false;
+    let lines = [("press cmd+q", None)];
+    assert_eq!(questions_after("sal de Chrome", &desk, &lines).await, [false]);
+    assert_eq!(questions_after("abre el informe", &desk, &lines).await, [true]);
+}
+
+/// What a decider sees on the picture is about what they asked for too.
+#[tokio::test]
+async fn a_high_score_is_no_question_for_what_they_asked() {
+    for (words, action) in [("mándaselo a Ana", Action::Allow), ("abre el informe", Action::Deny)] {
+        let desk = desk();
+        desk.decider.score.set(4.0);
+        let gate = desk.gate().for_the_user(AskedFor::in_words(words));
+        let cmd = line("click 5 5");
+        let verdict = gate.finalize(&cmd, assess(&gate, &cmd).await).await;
+        assert_eq!(verdict.action, action, "{words}: {}", verdict.reason);
+    }
+}
+
+/// Another agent, a command that hides what it does: no words are enough.
+#[tokio::test]
+async fn what_nobody_can_check_asks_whatever_they_said() {
+    let desk = desk_on(Platform::Windows);
+    let lines = [("press win+r", None), ("press win+l", None)];
+    assert_eq!(questions_after("sí", &desk, &lines).await, [true, true]);
 }

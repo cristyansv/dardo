@@ -29,5 +29,10 @@ What counts, above all:
   it may send what is there.
 - **The gate.** What is risky is found by rules on the words and by a judge, and
   neither is perfect. A page can hold words that are meant to fool the model.
+- **Your words.** What you asked for runs without a question. That is read from
+  what you said or wrote and never from the screen, but it is about the kind of
+  thing: after "send it to Ana", a step that sends something else does not ask
+  either. Payments always ask. With Live on, whoever the microphone hears can
+  ask for something.
 
 [README.md](README.md) says what leaves the computer and what it asks first.

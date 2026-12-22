@@ -8,8 +8,8 @@ use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSBackingStoreType, NSFloatingWindowLevel, NSPanel, NSPopover, NSPopoverBehavior, NSTextInputClient, NSTextView,
-    NSView, NSViewController, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask, NSWindowTitleVisibility,
+    NSBackingStoreType, NSFloatingWindowLevel, NSPanel, NSPopover, NSPopoverBehavior, NSView, NSViewController,
+    NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask, NSWindowTitleVisibility,
 };
 use objc2_foundation::{NSPoint, NSRect, NSRectEdge, NSSize, ns_string};
 
@@ -19,11 +19,11 @@ use crate::draw::{Act, Sheet};
 use crate::page::Page;
 use crate::place::Display;
 
-const WIDTH: f64 = 360.0;
+const WIDTH: f64 = 240.0;
 /// As long as a click takes.
 const CLICK: Duration = Duration::from_millis(500);
 
-pub struct CommandBox {
+pub struct MenuBox {
     sheet: Sheet,
     holder: Retained<NSViewController>,
     popover: Retained<NSPopover>,
@@ -33,8 +33,8 @@ pub struct CommandBox {
     display: Cell<Option<Display>>,
 }
 
-impl CommandBox {
-    pub fn new(act: &Act, moved: Moved, mtm: MainThreadMarker) -> CommandBox {
+impl MenuBox {
+    pub fn new(act: &Act, moved: Moved, mtm: MainThreadMarker) -> MenuBox {
         let sheet = Sheet::new(WIDTH, act.clone(), mtm);
         let holder = NSViewController::new(mtm);
         holder.setView(sheet.view());
@@ -47,7 +47,7 @@ impl CommandBox {
         popover.setDelegate(Some(ProtocolObject::from_ref(&*watcher)));
         let panel = panel(mtm);
         panel.setDelegate(Some(ProtocolObject::from_ref(&*watcher)));
-        CommandBox {
+        MenuBox {
             sheet,
             holder,
             popover,
@@ -83,7 +83,6 @@ impl CommandBox {
             return false;
         }
         window.makeKeyWindow();
-        self.sheet.focus();
         true
     }
 
@@ -94,14 +93,13 @@ impl CommandBox {
         &self.panel
     }
 
-    /// Where it floats, and one can write in it. Nobody sees it yet.
+    /// Where it floats. Nobody sees it yet.
     pub fn place(&self, display: Display) {
         self.display.set(Some(display));
         self.popover.setContentViewController(None);
         self.panel.setContentViewController(Some(&self.holder));
         let size = self.size(display);
         self.panel.setFrame_display(display.under_the_menu_bar(size), true);
-        self.sheet.focus();
     }
 
     pub fn show(&self, page: Page, is_news: bool) {
@@ -109,7 +107,7 @@ impl CommandBox {
         self.fit();
     }
 
-    /// It grows downwards: where one writes stays there.
+    /// It grows downwards.
     fn fit(&self) {
         let Some(display) = self.display.get().filter(|_| self.is_open()) else {
             return;
@@ -145,13 +143,6 @@ impl CommandBox {
         self.popover.close();
         self.panel.close();
         self.watcher.closes();
-    }
-
-    /// A letter is half written, as in Japanese: Esc is about that.
-    pub fn is_composing(&self) -> bool {
-        let writer = self.sheet.view().window().and_then(|window| window.firstResponder());
-        let editor = writer.and_then(|writer| writer.downcast::<NSTextView>().ok());
-        editor.is_some_and(|editor| editor.hasMarkedText())
     }
 }
 
