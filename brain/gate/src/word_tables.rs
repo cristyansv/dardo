@@ -495,6 +495,13 @@ pub(crate) const NOTHING_OF_IT: &[&str] = &[
     "(?:don't|dont|do not|never|stop) ask(?:ing)?(?: (?:again|anymore|anything|questions|for))?",
     "don't forget|why not|why don't you|no (?:te |se te )?olvid(?:es|e|ar)|por que no",
     "(?:tell|ask|answer|write back|write to|let|remind) (?:to )?(?:me|us|you)",
+    // They do that themselves, or wonder whether to. With what to say it is for
+    // whoever hears it: "I have to tell Ana that I'm late".
+    "(?:(?:i|we) (?:have to|need to|must|should|want to|will)|should (?:i|we)|i'll|i'm (?:going to|gonna)|let me) \
+     (?:\\w+ )?(?:ask|tell|answer) {someone}(?: first| about (?:it|this|that))?{now}",
+    "(?:(?:tengo|tenemos|tendria|habria|hay) que|debo|debemos|deberia|necesito|quiero|voy a) \
+     (?:\\w+ )?(?:preguntar|avisar|decir|pedir|consultar|comentar|contar|escribir|responder|contestar)\
+     (?:les?|sel[oa]s?)?(?: (?:antes|primero))?(?: al? {someone})?(?: (?:antes|primero))?{now}",
     // "a reply", "his last post", "la compra"
     "(?:a|an|the|my|his|her|their|your|our|this|that|last|latest|first|next|new|every|each|any|no) \
      (?:reply|forward|text|message|e-?mail|mail|post|tweet|share|comment)",
