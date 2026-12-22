@@ -10,7 +10,7 @@ use freefall_gate::is_yes;
 use freefall_kernel::job::unless;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::{Conversation, Job, ModelError, Recognizer, SpeechError};
-use freefall_speech::is_stop;
+use freefall_speech::{is_mute, is_stop};
 use tokio::sync::SetOnce;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::sleep;
@@ -273,6 +273,8 @@ impl Talk {
                     let said = format!("[the user said] {}\n", self.user.words());
                     self.stop(&said);
                     self.desk.stop().await;
+                } else if is_mute(self.user.words()) {
+                    self.desk.tell(News::Muted);
                 }
             }
             Event::Stop => {
@@ -311,7 +313,7 @@ impl Talk {
     /// What the words so far ask for.
     fn words(&mut self) -> Option<Task> {
         let (said, interrupted, goes_on) = (self.user.words(), self.user.interrupted, self.user.goes_on);
-        if is_stop(said) || said.is_empty() && !interrupted {
+        if is_stop(said) || is_mute(said) || said.is_empty() && !interrupted {
             return None;
         }
         let order = if goes_on { None } else { self.desk.order(said) };
@@ -891,6 +893,34 @@ mod tests {
                     "{told}"
                 );
                 assert!(told.contains("[the user said] how late is it"), "{told}");
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn who_wants_nobody_to_listen_needs_no_model() {
+        LocalSet::new()
+            .run_until(async {
+                let call = Call::start(ok(&["type hello", "Deja de escuchar."]), [PRESS, PRESS]).await;
+                call.world.desk.takes.set(Duration::from_secs(9));
+                call.say().await;
+                call.news();
+                call.say().await;
+                let words = "Deja de escuchar.";
+                let news = [
+                    News::Talking(true),
+                    heard(words, false),
+                    News::Talking(false),
+                    heard(words, true),
+                    News::Muted,
+                ];
+                let told = call.news();
+                let bare = |news: &News| match news {
+                    News::Heard { words, complete, .. } => heard(words, *complete),
+                    other => other.clone(),
+                };
+                assert_eq!(told.iter().map(bare).collect::<Vec<_>>(), news);
+                assert_eq!((call.model.turns(), call.world.desk.stops.get()), (1, 0));
             })
             .await;
     }

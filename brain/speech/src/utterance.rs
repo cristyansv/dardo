@@ -32,8 +32,10 @@ pub fn clean_transcript(text: &str) -> String {
 }
 
 /// Whole utterances only, so "stop the timer" stays a request.
+type Words = LazyLock<HashSet<String>>;
+
 #[rustfmt::skip]
-static STOP_WORDS: LazyLock<HashSet<String>> = LazyLock::new(|| {
+static STOP_WORDS: Words = LazyLock::new(|| {
     [
         // English
         "stop", "stop it", "stop now", "stop that", "stop stop", "cancel", "cancel that", "cancel it", "abort", "halt",
@@ -41,7 +43,7 @@ static STOP_WORDS: LazyLock<HashSet<String>> = LazyLock::new(|| {
         // French
         "arrête", "arrêtez", "arrête-toi", "arrête toi", "arrête ça", "stoppe", "annule", "annuler",
         // Spanish, Portuguese
-        "para", "pare", "detente", "alto", "cancela", "basta", "parar",
+        "para", "pare", "detente", "alto", "cancela", "basta", "basta ya", "parar",
         // German
         "stopp", "abbrechen", "aufhören", "hör auf",
         // Arabic, with and without the article and the hamza
@@ -54,8 +56,24 @@ static STOP_WORDS: LazyLock<HashSet<String>> = LazyLock::new(|| {
     .into()
 });
 
-/// Said around a stop word.
-const POLITE: [&str; 9] = [
+/// "Mute the sound" is about the Mac.
+#[rustfmt::skip]
+static MUTE_WORDS: Words = LazyLock::new(|| {
+    [
+        // English
+        "mute", "mute yourself", "mute the mic", "mute the microphone", "turn off the mic", "turn off the microphone",
+        "stop listening", "stop listening to me", "don't listen", "don't listen to me",
+        // Spanish
+        "silencio", "silencia el micro", "silencia el micrófono", "apaga el micro", "apaga el micrófono",
+        "deja de escuchar", "deja de escucharme", "para de escuchar", "para de escucharme", "no escuches",
+        "no me escuches",
+    ]
+    .map(bare)
+    .into()
+});
+
+/// Said around these words.
+const POLITE: [&str; 11] = [
     "hey",
     "ok",
     "okay",
@@ -63,6 +81,8 @@ const POLITE: [&str; 9] = [
     "freefall",
     "s'il te plait",
     "por favor",
+    "vale",
+    "oye",
     "bitte",
     "من فضلك",
 ];
@@ -70,6 +90,16 @@ const POLITE: [&str; 9] = [
 /// The whole utterance is a stop word: it stops the running task instead of
 /// starting one.
 pub fn is_stop(text: &str) -> bool {
+    is_one_of(&STOP_WORDS, text)
+}
+
+/// The whole utterance is for a microphone that is always open: nobody is to
+/// listen any more.
+pub fn is_mute(text: &str) -> bool {
+    is_one_of(&MUTE_WORDS, text)
+}
+
+fn is_one_of(all: &HashSet<String>, text: &str) -> bool {
     let said = bare(&clean_transcript(text));
     let mut said = said.as_str();
     while let Some(rest) = POLITE
@@ -87,7 +117,7 @@ pub fn is_stop(text: &str) -> bool {
     // "stop, stop", "arrête arrête"
     let words: Vec<&str> = said.split(' ').collect();
     let repeated = matches!(words.len(), 2 | 3) && words.iter().all(|word| *word == words[0]);
-    STOP_WORDS.contains(if repeated { words[0] } else { said })
+    all.contains(if repeated { words[0] } else { said })
 }
 
 /// Small letters without accents, short vowels or punctuation.
@@ -190,8 +220,10 @@ mod tests {
             "रुको",
             "बंद करो",
             "[noise] stop",
+            "Vale, para.",
+            "Oye, basta ya, por favor",
         ] {
-            assert!(is_stop(stop), "{stop}");
+            assert!(is_stop(stop) && !is_mute(stop), "{stop}");
         }
         for request in [
             "stop the timer",
@@ -209,6 +241,50 @@ mod tests {
             "Open the notes fixture",
         ] {
             assert!(!is_stop(request), "{request}");
+        }
+    }
+
+    #[test]
+    fn whoever_says_so_wants_nobody_to_listen() {
+        for mute in [
+            "Mute.",
+            "Freefall, mute!",
+            "Mute yourself, please.",
+            "Mute the mic.",
+            "Turn off the microphone.",
+            "Stop listening.",
+            "Stop listening to me!",
+            "Don’t listen.",
+            "Silencio.",
+            "Silencio, por favor.",
+            "Silencia el micrófono.",
+            "Vale, silencia el micro.",
+            "Apaga el micro",
+            "Deja de escuchar.",
+            "Oye, deja de escucharme.",
+            "Para de escuchar",
+            "No escuches.",
+            "¡No me escuches!",
+        ] {
+            assert!(is_mute(mute) && !is_stop(mute), "{mute}");
+        }
+        for other in [
+            "Mute the sound.",
+            "Silencia el sonido.",
+            "Pon el Mac en silencio.",
+            "Mute the channel.",
+            "Silencia la conversación.",
+            "You're on mute.",
+            "Estás en silencio.",
+            "Can you mute?",
+            "Unmute.",
+            "Stop listening to that album.",
+            "Deja de escuchar esa lista y pon otra.",
+            "No escuches lo que dice.",
+            "Escucha.",
+            "",
+        ] {
+            assert!(!is_mute(other), "{other}");
         }
     }
 }

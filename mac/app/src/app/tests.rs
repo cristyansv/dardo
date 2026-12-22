@@ -1618,6 +1618,20 @@ async fn a_tap_turns_live_off_while_it_waits_too() {
 }
 
 #[tokio::test(flavor = "local")]
+async fn they_can_say_that_nobody_is_to_listen() {
+    let world = World::hearing().await;
+    let muted = json!({"on": false, "muted": true});
+    world.say("live.state", muted.clone()).await;
+    let view = world.view();
+    assert_eq!((view.settings.live, view.talk), (false, Talk::Off));
+    assert!(!world.sound.is_open());
+    assert_eq!(world.scene().bubble.as_deref(), Some("Muted. Tap ⌃Space to unmute."));
+    world.wish(Wish::Live(true)).await;
+    world.say("live.state", muted).await;
+    assert!(world.view().settings.live, "that was before");
+}
+
+#[tokio::test(flavor = "local")]
 async fn esc_twice_stops_what_runs() {
     use Takeover::{Interrupt, StopAll};
     let world = World::hearing().await;
@@ -1644,9 +1658,9 @@ async fn esc_twice_mutes_only_while_somebody_talks() {
         world.say("live.activity", activity).await;
     };
     // The microphone hears the room meanwhile.
-    let passes = async |world: &World, tenths: u32| {
-        for _ in 0..tenths {
-            sleep(Duration::from_millis(100)).await;
+    let passes = async |world: &World, seconds: u32| {
+        for _ in 0..seconds {
+            sleep(Duration::from_secs(1)).await;
             world.speak(&[0]).await;
         }
     };
@@ -1672,16 +1686,16 @@ async fn esc_twice_mutes_only_while_somebody_talks() {
     assert_eq!(twice(&world).await, nothing, "that was the agent");
     talks(&world, "user", true).await;
     talks(&world, "user", false).await;
-    passes(&world, 101).await;
+    passes(&world, 11).await;
     assert_eq!(twice(&world).await, nothing, "it has been quiet since then");
     talks(&world, "user", true).await;
-    passes(&world, 600).await;
+    passes(&world, 60).await;
     assert_eq!(twice(&world).await, muted);
 
     let world = World::hearing().await;
     talks(&world, "user", true).await;
     talks(&world, "user", false).await;
-    passes(&world, 99).await;
+    passes(&world, 9).await;
     assert_eq!(twice(&world).await, muted, "now they listen to the other one");
     world.wish(Wish::Live(true)).await;
     world.speak(&[1]).await;
