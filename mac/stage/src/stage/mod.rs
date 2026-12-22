@@ -10,7 +10,7 @@ use freefall_protocol::brain::DrawEvent;
 use freefall_system::Point;
 use tokio::sync::watch;
 
-use crate::board::Board;
+use crate::board::{Board, Mark};
 use crate::bubble::{Bubble, Voice};
 use crate::choices::Choices;
 use crate::mood::{Mood, Moods};
@@ -40,6 +40,7 @@ impl Stage {
             question: None,
             notice: None,
             bubble: None,
+            hint: None,
             trip: None,
             voice: 0.0,
             rings: Arc::default(),
@@ -128,6 +129,23 @@ impl Stage {
     /// What the agent writes into an app. The app has it before it is here.
     pub fn typing(&mut self, text: &str, now: Instant) {
         self.speak(text, Voice::Typed, now);
+    }
+
+    /// What the user can do next, for as long as that is so. All else that
+    /// there is to say comes before it.
+    pub fn hint(&mut self, text: Option<&str>, now: Instant) {
+        if self.scene.borrow().hint.as_ref().map(|hint| &*hint.text) != text {
+            let hint = text.map(|text| Bubble::new(text, Voice::Hints, None, now));
+            self.change(|scene| scene.hint = hint);
+        }
+    }
+
+    /// Whether the user still has something to read: an answer, or what went
+    /// wrong.
+    pub fn is_read(&self, now: Instant) -> bool {
+        let scene = self.scene.borrow();
+        let is_there = |mark: &Arc<Mark>| mark.drawing.is_answer() && !mark.life.is_gone(now);
+        scene.marks.iter().any(is_there) || scene.speech(now).is_some_and(Bubble::is_to_read)
     }
 
     fn speak(&mut self, text: &str, voice: Voice, now: Instant) {
@@ -583,6 +601,46 @@ mod tests {
                 assert_ne!(world.mood(500), Mood::Error);
             }
         }
+    }
+
+    #[test]
+    fn what_to_do_next_shows_while_there_is_nothing_else_to_say() {
+        let mut world = World::new();
+        world.stage.hint(Some("Say “open Notes”"), world.start);
+        let hint = ["Hints: Say “open Notes”"];
+        assert_eq!(read(&world, 86_400_000), hint, "for as long as it takes");
+        world.stage.error("No connection", world.at(100));
+        assert_eq!(read(&world, 200), ["Warns: No connection"]);
+        world.stage.transcript("open", world.at(300));
+        assert_eq!(read(&world, 400), ["Heard: open"]);
+        // 6 seconds after what they said.
+        assert_eq!(read(&world, 6600), hint, "it is still so");
+
+        world.scene.mark_unchanged();
+        world.stage.hint(Some("Say “open Notes”"), world.at(7000));
+        assert!(!world.scene.has_changed().unwrap(), "it does not come in again");
+        world.stage.choose(Choices {
+            companion: false,
+            ..Choices::default()
+        });
+        assert!(read(&world, 7000).is_empty(), "a hidden one gives none");
+        world.stage.choose(Choices::default());
+        world.stage.hint(None, world.at(7000));
+        assert!(read(&world, 7000).is_empty());
+    }
+
+    #[test]
+    fn it_knows_whether_there_is_something_to_read() {
+        let mut world = World::new();
+        let is_read = |world: &World, ms: u64| world.stage.is_read(world.at(ms));
+        world.stage.transcript("what day is it", world.start);
+        world.stage.hint(Some("Say “open Notes”"), world.start);
+        assert!(!is_read(&world, 100));
+        world.stage.say("It is Tuesday.", world.at(200));
+        // 14 letters take 196 ms to come, and 3840 to read.
+        assert_eq!([200, 4235, 4236].map(|ms| is_read(&world, ms)), [true, true, false]);
+        world.draw_at("answer \"It is Tuesday.\"", 6000).unwrap();
+        assert_eq!([6000, 12_000].map(|ms| is_read(&world, ms)), [true, false]);
     }
 
     #[test]

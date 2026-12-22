@@ -1,5 +1,7 @@
 //! What the user wants, from the windows of the app.
 
+use freefall_system::Point;
+
 use crate::settings::Settings;
 use crate::shortcut::Shortcut;
 
@@ -47,4 +49,7 @@ pub enum Wish {
     ForgetTasks,
     /// The keys to talk on this Mac, or why they do not work.
     TalkKeys(Result<Shortcut, String>),
+    /// Where its icon is, to [`View::seeks_icon`](crate::View::seeks_icon).
+    /// `None`: the menu bar has no room for it.
+    Icon(Option<Point>),
 }

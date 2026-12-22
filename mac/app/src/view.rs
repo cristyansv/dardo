@@ -42,6 +42,9 @@ pub struct View {
     pub lacks: BTreeSet<Lack>,
     /// What they are asked for now, one after another, and how it can come.
     pub asked: Option<(Lack, Way)>,
+    /// It wants to show them its icon in the menu bar, and only the windows
+    /// know where that is: they answer with [`Wish::Icon`](crate::Wish::Icon).
+    pub seeks_icon: bool,
     /// Empty until somebody asked them what they need.
     pub providers: Vec<Provider>,
     /// One that works, for when the chosen one does not.

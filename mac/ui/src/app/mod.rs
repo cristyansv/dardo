@@ -18,7 +18,7 @@ use crate::draw::Act;
 use crate::host::Host;
 use crate::own::{Own, Todo, Window};
 use crate::pages::first_steps;
-use crate::place::Display;
+use crate::place::{Display, below};
 use crate::shell::{Icon, menu};
 use crate::shortcuts::Key;
 use crate::shown::Shown;
@@ -129,6 +129,11 @@ impl App {
             Todo::Browse(page) => self.host.browse(page),
             Todo::OpenAtLogin(on) => self.later(self.host.open_at_login(on), |own, login| own.login = login),
             Todo::Close(window) => self.windows.frame(window).close(),
+            Todo::Icon => {
+                let displays = self.host.displays();
+                let place = self.icon.as_ref().and_then(|icon| icon.place(&displays));
+                self.wish(Wish::Icon(place.and_then(|(icon, _)| below(icon, &displays))));
+            }
             Todo::Restart => {
                 self.host.come_back();
                 self.host.quit();
@@ -190,7 +195,7 @@ impl App {
         let icon = self
             .icon
             .as_ref()
-            .and_then(|icon| Some((icon, icon.display(&displays)?)));
+            .and_then(|icon| Some((icon, icon.place(&displays)?.1)));
         let menu_box = &self.windows.menu_box;
         // It has all it shows, and its size, before anybody sees it.
         self.draw(Shown::Box, true);

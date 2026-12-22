@@ -13,6 +13,7 @@ mod telling;
 #[cfg(test)]
 mod tests;
 mod updating;
+mod welcome;
 
 use std::io;
 use std::path::PathBuf;
@@ -133,6 +134,8 @@ enum Errand {
     Words,
     /// They are about to allow something.
     Permissions,
+    /// To show them where it lives.
+    Home,
     /// What Live lacks.
     Lacks,
     SignIn,
@@ -280,6 +283,7 @@ impl App {
             Wish::ForgetMemory => self.forget_memory(),
             Wish::ForgetTasks => self.forget_tasks(),
             Wish::TalkKeys(keys) => self.talk_keys = keys,
+            Wish::Icon(icon) => self.show_home(icon),
         }
     }
 
@@ -306,6 +310,7 @@ impl App {
         self.follow_voice();
         self.look_for_needs();
         self.look_for_updates();
+        self.hint();
         self.deliver();
     }
 

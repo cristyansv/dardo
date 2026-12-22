@@ -1,6 +1,7 @@
 //! Where the windows go. In AppKit's coordinates: the origin at the bottom left
 //! of the first display, and y up.
 
+use freefall_system::Point;
 use objc2_app_kit::NSScreen;
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
@@ -33,6 +34,13 @@ fn notch(left: NSRect, right: NSRect) -> Option<NSRect> {
 fn has(area: NSRect, point: NSPoint) -> bool {
     let (min, max) = (area.min(), area.max());
     (min.x..=max.x).contains(&point.x) && (min.y..=max.y).contains(&point.y)
+}
+
+/// The middle of its lower edge, as the rest of the Mac counts: from the top
+/// of the first display.
+pub fn below(icon: NSRect, all: &[Display]) -> Option<Point> {
+    let first = all.first()?.frame;
+    Some(Point::new(icon.mid().x, first.max().y - icon.min().y))
 }
 
 impl Display {
@@ -141,6 +149,15 @@ mod tests {
         assert!(!macbook().shows(icon(-40.0)), "it did not fit");
         assert!(!macbook().shows(NSRect::ZERO));
         assert!(full_hd().shows(rect(760.0, 1056.0, 24.0, 24.0)));
+    }
+
+    #[test]
+    fn the_rest_of_the_mac_counts_from_the_top() {
+        let all = [full_hd(), above()];
+        let on = |y: f64| below(rect(1200.0, y, 24.0, 24.0), &all);
+        assert_eq!(on(1056.0), Some(Point::new(1212.0, 24.0)));
+        assert_eq!(on(2496.0), Some(Point::new(1212.0, -1416.0)), "above the first one");
+        assert_eq!(below(rect(1200.0, 1056.0, 24.0, 24.0), &[]), None);
     }
 
     #[test]
