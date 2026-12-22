@@ -148,6 +148,14 @@ strip = true
 [profile.release.build-override]
 strip = "none"
 
+# The same app some megabytes larger, and there in seconds after a change:
+# nothing is optimized twice.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+
 # The tests of the gate run its patterns about a million times.
 [profile.dev.package.freefall-gate]
 opt-level = 3
