@@ -28,7 +28,7 @@ pub use errand::Errand;
 pub use eyes::{Act, Eyes, VISIBLY};
 pub use finder::Finder;
 pub use live::{Live, Parts};
-pub use mind::Answer;
+pub use mind::{Answer, QUESTION_MARKS};
 pub use prompt::{Reaches, for_computer, instructions};
 pub use targets::Targets;
 pub use tools::{AFTER_A_FAILURE, BUSY, Tools};

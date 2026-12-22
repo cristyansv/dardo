@@ -75,7 +75,7 @@ fn main() {
         ("other-keys", samples::ready(), &others, 3),
         ("working", samples::working(), &own, 2),
         ("asks", asks, &own, 0),
-        ("blind", samples::blind(), &own, 0),
+        ("blind", samples::blind(), &own, 1),
         ("taken", samples::ready(), &taken, 0),
         ("starting", View::default(), &own, 0),
     ] {

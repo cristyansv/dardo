@@ -29,6 +29,8 @@ const INDENT: f64 = 22.0;
 pub(crate) struct Inks {
     /// What is said.
     pub words: Colour,
+    /// What that is about.
+    pub stressed: Colour,
     /// Titles, and what is there to be typed or pressed.
     pub names: Colour,
     /// The signs of lists.
@@ -87,7 +89,9 @@ pub(crate) fn page(text: &str, canvas: Canvas, inks: Inks) -> Retained<NSMutable
 
 fn written(text: &str, style: Style, ink: Colour, inks: Inks) -> Words {
     let parts = runs(&signs(text));
-    let words = Words::marked(&parts, style, ink);
+    // All of a title stands out.
+    let stressed = if style == Style::Heading { ink } else { inks.stressed };
+    let words = Words::marked(&parts, style, ink, stressed);
     let mut start = 0;
     for part in &parts {
         let letters = NSRange::new(start, part.text.encode_utf16().count());
@@ -196,6 +200,7 @@ mod tests {
 
     const INKS: Inks = Inks {
         words: Colour::hex(0x112233),
+        stressed: Colour::hex(0x334455),
         names: Colour::hex(0x778899),
         signs: Colour::hex(0x445566),
     };
@@ -270,7 +275,7 @@ mod tests {
 
     #[test]
     fn what_is_said_has_an_ink_of_its_own() {
-        let page = set("## Title\nWords, **more** and `cmd`.\n- One\n```\ncargo test\n```");
+        let page = set("## Title **and** more\nWords, **bold** and `cmd`.\n- One\n```\ncargo test\n```");
         let text = page.string().to_string();
         let ink = |word: &str| {
             let place = text[..text.find(word).unwrap()].encode_utf16().count();
@@ -281,10 +286,11 @@ mod tests {
             };
             ink.unwrap().downcast::<NSColor>().unwrap()
         };
-        for word in ["Words", "more", " and", ".", "One"] {
+        for word in ["Words", ".", "One"] {
             assert_eq!(ink(word), colour(INKS.words), "{word}");
         }
-        for word in ["Title", "cmd", "cargo"] {
+        assert_eq!(ink("bold"), colour(INKS.stressed));
+        for word in ["Title", "and more", "cmd", "cargo"] {
             assert_eq!(ink(word), colour(INKS.names), "{word}");
         }
         assert_eq!(ink("•"), colour(INKS.signs));

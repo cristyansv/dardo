@@ -10,12 +10,14 @@ publish.workspace = true
 [[bin]]
 name = "freefall-windows"
 path = "src/main.rs"
+test = false
 
 # Win32 test target for the end-to-end test on windows-latest: a window with
 # a text field, a password field and a button. On other OSes it only says so.
 [[bin]]
 name = "freefall-fixture"
 path = "src/bin/fixture.rs"
+test = false
 
 [dependencies]
 freefall-console.workspace = true

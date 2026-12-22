@@ -66,7 +66,7 @@ impl Fixture {
 
 #[test]
 fn every_phrase_means_what_it_meant() {
-    let fixture: Fixture = serde_json::from_str(include_str!("fixtures/phrases.json")).unwrap();
+    let fixture: Fixture = serde_json::from_str(include_str!("../fixtures/phrases.json")).unwrap();
     let wrong: Vec<_> = fixture
         .phrases
         .iter()

@@ -13,7 +13,7 @@ use super::faces::{Face, HEIGHT};
 use super::marks;
 use super::target::{Act, Target};
 use super::words::{Label, Setting};
-use crate::page::{Control, Do, Gap, Ground, Kind, Look, Mark, Row, Style};
+use crate::page::{Control, Do, Gap, Ground, Kind, Light, Look, Mark, Row, Style};
 
 const GAP: f64 = 10.0;
 /// Over and under a sentence, so that one of a single line is as high as any
@@ -52,7 +52,8 @@ impl RowView {
         let inside = room.width - 2.0 * room.pad;
         let words = said(&row, inside, act, mtm);
         let note = Label::new(Setting::of(Style::Label), inside, mtm);
-        let mark = row.mark.map(|mark| marks::make(mark, mtm));
+        let mark = row.mark.filter(|_| dart_on_it(&row).is_none());
+        let mark = mark.map(|mark| marks::make(mark, mtm));
         let is_before = row.mark.is_some_and(is_before);
         if let Some(mark) = mark.as_ref().filter(|_| is_before) {
             line.addArrangedSubview(mark);
@@ -125,6 +126,7 @@ impl RowView {
             Said::Words(words) => words.say(&row.words),
             Said::Button(button, _) => {
                 button.say(&row.words);
+                button.mark(dart_on_it(row));
                 let all = [&*row.words, note].into_iter().filter(|part| !part.is_empty());
                 let all = spoken(&all.collect::<Vec<_>>().join(", "));
                 button.setAccessibilityLabel(Some(&NSString::from_str(&all)));
@@ -195,6 +197,14 @@ impl Said {
 /// A mark says how what it is at has ended, and the dart begins the row.
 fn is_before(mark: Mark) -> bool {
     matches!(mark, Mark::Dart(_))
+}
+
+/// Where all of the row can be pressed, the dart lights up with its words.
+fn dart_on_it(row: &Row) -> Option<Light> {
+    match row.mark {
+        Some(Mark::Dart(light)) if row.press.is_some() => Some(light),
+        _ => None,
+    }
 }
 
 /// The one thing to do on a page: it stands in the corner of the window.

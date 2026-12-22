@@ -75,8 +75,8 @@ impl App {
         let key = check.missing_key.iter().map(|key| {
             let model = &check.model;
             format!(
-                "Freefall.app uses {model}, which needs {key}, and none is saved in the app. Paste it in Freefall > \
-                 Settings > Models, or pick another model there."
+                "Freefall.app uses {model}, which needs {key}, and has none. Name another model in \
+                 ~/.config/freefall/config.toml."
             )
         });
         lacks.chain(shortcut).chain(key).collect()
@@ -167,8 +167,8 @@ mod tests {
                 Lack::Microphone.fix(),
                 "Freefall.app's talk shortcut does not work: ⌥Space is already used by another app. Pick another in \
                  Freefall > Settings.",
-                "Freefall.app uses openai:gpt-6-luna, which needs OPENAI_API_KEY, and none is saved in the app. Paste \
-                 it in Freefall > Settings > Models, or pick another model there.",
+                "Freefall.app uses openai:gpt-6-luna, which needs OPENAI_API_KEY, and has none. Name another model in \
+                 ~/.config/freefall/config.toml.",
             ]
         );
     }
