@@ -503,6 +503,120 @@ fn with_one_app_the_keys_go_to_it_alone() {
     assert!(world.sent.sent().is_empty());
 }
 
+/// A shortcut in a menu: a character, and the modifiers beside cmd as
+/// accessibility numbers them (shift 1, option 2, control 4).
+fn at_keys((character, modifiers): (&str, u8)) -> Arc<FakeElement> {
+    FakeElement::new("AXMenuItem")
+        .with("AXMenuItemCmdChar", Attribute::Text(character.into()))
+        .with("AXMenuItemCmdModifiers", Attribute::Number(modifiers.into()))
+}
+
+/// An app with a menu that has only these, the last one inside of another menu.
+fn with_menu(items: &[(&str, u8)]) -> Arc<FakeElement> {
+    let around = |role: &str, inside: &[Arc<FakeElement>]| FakeElement::new(role).around(inside);
+    let mut items: Vec<_> = items.iter().copied().map(at_keys).collect();
+    let last = items
+        .pop()
+        .map(|last| around("AXMenuItem", &[around("AXMenu", &[last])]));
+    items.extend(last);
+    let bar = around("AXMenuBar", &[around("AXMenuBarItem", &[around("AXMenu", &items)])]);
+    FakeElement::new("AXApplication").with("AXMenuBar", Attribute::Element(bar))
+}
+
+/// On a keyboard without keys for the signs, as a Spanish one.
+#[test]
+fn a_shortcut_goes_to_the_keys_that_a_menu_has_for_it() {
+    let mut world = world();
+    for (keys, there) in [
+        ("cmd [", "cmd ñ"),
+        ("cmd option [", "cmd option ñ"),
+        ("cmd shift [", "cmd shift ñ"),
+        ("cmd shift ]", "cmd shift ´"),
+        ("cmd =", "cmd *"),
+        ("cmd shift =", "cmd +"),
+        ("cmd /", "cmd '"),
+        ("cmd `", "cmd <"),
+    ] {
+        world.sent.moves(&names(keys), &names(there));
+    }
+    for (keys, items, pressed) in [
+        ("cmd [", &[("N", 0), ("Ñ", 0), ("´", 0)][..], "cmd ñ"),
+        ("cmd [", &[("Ñ", 1), ("Ñ", 2), ("Ñ", 8)], "cmd ["),
+        ("cmd option [", &[("Ñ", 0), ("Ñ", 2)], "cmd option ñ"),
+        ("cmd shift ]", &[("´", 0), ("´", 1)], "cmd shift ´"),
+        // No menu has it. Every app with tabs knows the other keys for them.
+        ("cmd shift ]", &[("Ñ", 1)], "control tab"),
+        ("cmd shift [", &[], "control shift tab"),
+        ("cmd =", &[("+", 0)], "cmd +"),
+        ("cmd shift =", &[], "cmd +"),
+        // The Mac itself takes this one, and a web page looks at the sign.
+        ("cmd `", &[], "cmd <"),
+        ("cmd /", &[], "cmd /"),
+        // Nothing moved here.
+        ("cmd c", &[("C", 0)], "cmd c"),
+    ] {
+        world.desk.describe(NOTES, with_menu(items));
+        let press = Action::Press(names(keys));
+        world.act(press, &everywhere(Mode::Drive)).unwrap();
+        let sent: Vec<_> = world.keys().into_iter().map(|(key, _)| key).collect();
+        assert_eq!(sent, names(pressed), "{keys} with {items:?}");
+    }
+}
+
+#[test]
+fn the_menus_are_those_of_the_app_that_gets_the_keys() {
+    let mut world = world();
+    world.sent.moves(&["cmd", "["], &["cmd", "ñ"]);
+    let chat = with_menu(&[]);
+    world.desk.describe(NOTES, with_menu(&[("Ñ", 0)]));
+    world.desk.describe(CHAT, chat.clone());
+    fn last(world: &mut World, keys: &[Key], scope: &Scope) -> (Key, To) {
+        world.act(Action::Press(keys.to_vec()), scope).unwrap();
+        world.keys().pop().unwrap()
+    }
+    let back = ["cmd", "["];
+    let sent = last(&mut world, &back, &only_notes(Mode::Drive));
+    assert_eq!(sent, ("ñ", To::Process(NOTES)));
+    world.desk.bring_forward(CHAT);
+    let sent = last(&mut world, &back, &only_notes(Mode::Background));
+    assert_eq!(sent, ("ñ", To::Process(NOTES)));
+    assert_eq!(chat.reads(), 0);
+    let sent = last(&mut world, &back, &everywhere(Mode::Drive));
+    assert_eq!(sent, ("[", To::System));
+    // Nobody looks for what is where it always was.
+    let looked = chat.reads();
+    let sent = last(&mut world, &["cmd", "c"], &everywhere(Mode::Drive));
+    assert_eq!((sent, chat.reads()), (("c", To::System), looked));
+}
+
+/// Somebody keeps thousands of bookmarks in a menu.
+#[test]
+fn a_menu_without_end_is_not_read_to_its_end() {
+    let mut world = world();
+    world.sent.moves(&["cmd", "/"], &["cmd", "'"]);
+    let read = Arc::new(AtomicUsize::new(0));
+    let slow = || {
+        let read = read.clone();
+        at_keys(("B", 0)).meanwhile(move || {
+            read.fetch_add(1, Ordering::Relaxed);
+            std::thread::sleep(Duration::from_millis(50));
+        })
+    };
+    let menu = FakeElement::new("AXMenu").around(&std::iter::repeat_with(slow).take(100).collect::<Vec<_>>());
+    let app = FakeElement::new("AXApplication").with("AXMenuBar", Attribute::Element(menu));
+    world.desk.describe(NOTES, app);
+    let press = Action::Press(vec!["cmd", "/"]);
+    world.act(press, &everywhere(Mode::Drive)).unwrap();
+    assert_eq!(world.keys().pop().unwrap().0, "/");
+    let read = read.load(Ordering::Relaxed);
+    assert!((1..=30).contains(&read), "{read} of 100");
+}
+
+/// Keys by their names, with spaces between them.
+fn names(keys: &'static str) -> Vec<Key> {
+    keys.split(' ').collect()
+}
+
 #[test]
 fn keys_for_the_mac_itself_go_to_no_app_and_not_out_of_one() {
     let mut world = world();

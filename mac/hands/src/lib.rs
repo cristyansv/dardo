@@ -18,6 +18,7 @@ mod plan;
 mod poster;
 mod runner;
 mod sections;
+mod shortcuts;
 mod takeover;
 mod tap;
 #[cfg(any(test, feature = "testing"))]
