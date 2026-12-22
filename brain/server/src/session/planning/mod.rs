@@ -13,7 +13,7 @@ use freefall_kernel::clock::seconds;
 use freefall_kernel::job::unless;
 use freefall_kernel::model::Space;
 use freefall_kernel::{Conversation, Decider, egress};
-use freefall_planner::{Briefing, Minds, Outcome, Planner, Runner, drawing_news};
+use freefall_planner::{Briefing, Minds, Outcome, Planner, Runner, drawing_news, untyped};
 use freefall_protocol::brain::DrawEvent;
 use freefall_protocol::{Label, Mode};
 use futures_util::FutureExt;
@@ -203,7 +203,7 @@ impl Planning {
                 }
                 match instant.result(ended) {
                     Ok(line) => {
-                        place.board.note(task, &format!("instant: {line}"));
+                        place.board.note(task, &format!("instant: {}", untyped(&line)));
                         Ending::Done
                     }
                     Err(why) => self.gave_up(task, instant::CODE, why),
