@@ -1,9 +1,10 @@
 //! What a service is told about its job, and the tools it gets.
 
 use freefall_kernel::Platform;
-use freefall_live::{MAX_LINES, for_computer};
+use freefall_live::for_computer;
 use serde_json::{Value, json};
 
+use crate::call::MAX_LINES;
 use crate::wire::ToolSpec;
 
 const CHECK: &str = "check";
@@ -95,10 +96,10 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
 
 #[cfg(test)]
 mod tests {
-    use freefall_live::{Call, MAX_LINES};
     use serde_json::json;
 
     use super::*;
+    use crate::call::Call;
 
     #[test]
     fn offers_the_tools_that_work_and_explains_each() {

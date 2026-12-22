@@ -5,10 +5,11 @@ use std::future::poll_fn;
 use std::rc::Rc;
 use std::task::Poll;
 
-use freefall_live::{AFTER_A_FAILURE, Op, Tools};
+use freefall_live::{AFTER_A_FAILURE, Tools};
 use futures_util::future::LocalBoxFuture;
-use serde_json::{Value, json};
+use serde_json::Value;
 
+use crate::call::{self, Op, refused};
 use crate::check::Check;
 use crate::pace::Work;
 use crate::service::Input;
@@ -43,31 +44,31 @@ struct Running {
 
 enum Call {
     Check(Rc<Check>, String),
-    Tool(freefall_live::Call),
+    Tool(call::Call),
 }
 
 impl Call {
     async fn run(&self, tools: &Tools) -> Value {
         match self {
             Call::Check(check, question) => check.ask(question).await,
-            Call::Tool(call) => tools.run(call).await,
+            Call::Tool(call) => call.run(tools).await,
         }
     }
 
     fn acts(&self) -> bool {
-        matches!(self, Call::Tool(freefall_live::Call::Act { .. }))
+        matches!(self, Call::Tool(call::Call::Act { .. }))
     }
 
     fn changes_the_screen(&self) -> bool {
-        self.acts() || matches!(self, Call::Tool(freefall_live::Call::Draw { .. }))
+        self.acts() || matches!(self, Call::Tool(call::Call::Draw { .. }))
     }
 
     fn needs_the_screen(&self) -> bool {
-        self.changes_the_screen() || matches!(self, Call::Check(..) | Call::Tool(freefall_live::Call::Find { .. }))
+        self.changes_the_screen() || matches!(self, Call::Check(..) | Call::Tool(call::Call::Find { .. }))
     }
 
     fn stops(&self) -> bool {
-        matches!(self, Call::Tool(freefall_live::Call::Task { op: Op::Stop, .. }))
+        matches!(self, Call::Tool(call::Call::Task { op: Op::Stop, .. }))
     }
 }
 
@@ -104,7 +105,7 @@ impl Calls {
         };
         let call = match call {
             Ok(call) => call,
-            Err(why) => return self.answer(id, tool, refused(&why)),
+            Err(why) => return self.answer(id, tool, refused(why)),
         };
         if call.stops() {
             self.stop();
@@ -122,7 +123,7 @@ impl Calls {
         match (tool, &self.check, args["question"].as_str()) {
             ("check", Some(check), Some(question)) => Ok(Call::Check(check.clone(), question.into())),
             ("check", Some(_), None) => Err("missing field `question`".into()),
-            _ => freefall_live::Call::read(tool, args).map(Call::Tool),
+            _ => call::Call::read(tool, args).map(Call::Tool),
         }
     }
 
@@ -239,16 +240,12 @@ impl Calls {
     }
 }
 
-fn refused(why: &str) -> Value {
-    json!({"ok": false, "error": why})
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
+    use freefall_live::Targets;
     use freefall_live::testing::{World, button};
-    use freefall_live::{MAX_LINES, Targets};
     use freefall_planner::How;
     use serde_json::json;
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
@@ -256,6 +253,7 @@ mod tests {
     use tokio::time::{Instant, timeout};
 
     use super::*;
+    use crate::call::MAX_LINES;
 
     /// A line takes a second.
     fn world() -> World {

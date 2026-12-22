@@ -26,4 +26,4 @@ pub use finder::Finder;
 pub use live::{Live, Parts};
 pub use prompt::{for_computer, instructions};
 pub use targets::Targets;
-pub use tools::{AFTER_A_FAILURE, Call, MAX_LINES, Op, Tools};
+pub use tools::{AFTER_A_FAILURE, Tools};
