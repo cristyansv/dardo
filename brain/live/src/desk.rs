@@ -10,8 +10,14 @@ use serde_json::Value;
 pub enum News {
     /// The user began or stopped talking.
     Talking(bool),
-    /// What they said. They may go on while it is not complete.
-    Heard { words: String, complete: bool },
+    /// What they said. They may go on while it is not complete. `goes_on`:
+    /// with what they asked for before, which was still under way or which the
+    /// model asked about.
+    Heard {
+        words: String,
+        complete: bool,
+        goes_on: bool,
+    },
     /// A few words from the model.
     Says(String),
     /// The model found something here.
@@ -56,6 +62,12 @@ pub trait Desk {
 
     /// Stop everything that works for the user.
     fn stop(&self) -> LocalBoxFuture<'_, ()>;
+
+    /// The user is asked whether a line may run, and did not answer yet.
+    fn is_asking(&self) -> bool;
+
+    /// They said yes to that, in these words.
+    fn agree(&self, words: &str);
 }
 
 /// Something to do that needs no model.

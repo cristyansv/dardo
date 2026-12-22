@@ -28,6 +28,11 @@ impl<T> Waiting<T> {
         }
     }
 
+    /// A question that has no answer yet.
+    pub fn open(&self) -> Option<String> {
+        self.0.borrow().keys().next().cloned()
+    }
+
     /// An answer nobody waits for is dropped.
     pub fn answer(&self, question: &str, value: T) {
         if let Some(sender) = self.0.borrow_mut().remove(question) {

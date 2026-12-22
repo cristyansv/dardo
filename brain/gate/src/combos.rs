@@ -4,6 +4,9 @@ use std::collections::BTreeSet;
 
 use freefall_kernel::Platform;
 
+use crate::effect::Effect;
+use crate::verdict::Verdict;
+
 type Combo = &'static [&'static str];
 
 /// Each platform's shortcuts by what they do. A combination that contains one
@@ -115,12 +118,16 @@ impl Combos {
         }
     }
 
-    /// Why these keys together ask, whatever has focus.
-    pub(crate) fn asks(&self, keys: &BTreeSet<String>) -> Option<String> {
-        let deletes = || any_in(self.deletes, keys).then(|| named("deletes", keys));
-        let sends = || any_in(&[self.sends], keys).then(|| named("sends", keys));
-        let system = || any_in(&[self.system], keys).then(|| named(SYSTEM_REASON, keys));
-        deletes().or_else(|| self.closes(keys)).or_else(sends).or_else(system)
+    /// What these keys together do that asks, whatever has focus.
+    pub(crate) fn asks(&self, keys: &BTreeSet<String>) -> Option<Verdict> {
+        let confirm =
+            |combos: &[&[Combo]], what: &str| any_in(combos, keys).then(|| Verdict::confirm(named(what, keys)));
+        let deletes = confirm(self.deletes, "deletes").map(|asks| asks.doing([Effect::Deletes]));
+        let closes = confirm(self.closes, CLOSE_REASON).map(|asks| asks.doing([Effect::Closes]));
+        let sends = confirm(&[self.sends], "sends").map(|asks| asks.doing([Effect::Sends]));
+        let system = confirm(&[self.system], SYSTEM_REASON);
+        let all = [deletes, closes, sends, system].into_iter().flatten();
+        all.reduce(|first, next| first.or_stricter(Some(next)))
     }
 
     /// Why these keys together can lose unsaved work.

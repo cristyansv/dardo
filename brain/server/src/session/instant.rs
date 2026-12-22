@@ -240,17 +240,20 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
-    async fn the_safety_gate_still_asks_the_user() {
+    async fn the_safety_gate_asks_the_user_when_the_words_are_not_theirs() {
         let world = world(json!({"mode": "background", "target_app": "Notes"}));
         world.services.decider.score.set(4.0);
-        let started = world.session.planning.start(Wanted::new("press enter", Origin::User));
+        say(&world, "press enter").await;
+        assert_eq!(world.app.lines(), ["press return"]);
+        assert!(world.app.heard("confirm.request").is_empty());
+        let started = world.session.planning.start(Wanted::new("press enter", Origin::Model));
         sleep(Duration::from_secs(1)).await;
         let question = &world.app.heard("confirm.request")[0];
         let no = json!({"confirm_id": question["confirm_id"], "approved": false});
         world.say("confirm.reply", no).await;
         started.unwrap().work.await.unwrap();
         sleep(Duration::from_millis(1)).await;
-        assert!(world.app.lines().is_empty());
+        assert_eq!(world.app.lines().len(), 1);
         let message = &world.app.values("error", "message")[0];
         assert!(message.ends_with("blocked by the safety gate"), "{message}");
     }

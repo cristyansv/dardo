@@ -11,7 +11,7 @@ use freefall_planner::{Briefing, Outcome};
 use freefall_protocol::{Label, Mode};
 
 use super::{How, Planning};
-use crate::session::asked::Asked;
+use crate::session::asked::{Asked, Cause};
 use crate::session::board::Ending;
 use crate::session::desk::LiveDesk;
 use crate::session::floor::Turn;
@@ -45,17 +45,23 @@ impl Planning {
         }
     }
 
-    pub(super) async fn run_errand(self: &Rc<Self>, task: u64, turn: Rc<Turn>, model: Box<dyn Conversation>) -> Ending {
+    pub(super) async fn run_errand(
+        self: &Rc<Self>,
+        task: u64,
+        cause: Cause,
+        turn: Rc<Turn>,
+        model: Box<dyn Conversation>,
+    ) -> Ending {
         let place = &self.place;
         place.show(Label::Thinking);
-        let (title, spec) = (self.title(task), model.name().to_owned());
+        let (title, spec) = (cause.task.clone(), model.name().to_owned());
         let Briefing { hints, app_notes } = self.briefing();
         let about = app_notes().map(|notes| notes.told().join("\n"));
         let desk = LiveDesk {
             place: place.clone(),
             planning: self.clone(),
             turn: Some(turn.clone()),
-            asked: Rc::new(Asked::once(&title)),
+            asked: Rc::new(Asked::once(cause)),
         };
         let errand = Errand {
             model,
@@ -155,22 +161,23 @@ mod tests {
     async fn the_gate_hears_what_was_asked_whoever_writes_the_lines() {
         const MESSAGE: &str = "press cmd+n\ntype \"Bob\"\npress return\ntype \"I am late\"\npress return\n";
         const CLICK: &str = "click 10 10\n";
-        for (asked, lines, is_risky) in [
-            ("Send Bob a message: I am late", MESSAGE, true),
-            ("Note down that Bob is late", MESSAGE, false),
-            ("Delete the last report", CLICK, true),
-            ("Pay the invoice of March", CLICK, true),
-            ("Open the last report", CLICK, false),
+        for (asked, lines, asks) in [
+            // They said so.
+            ("Send Bob a message: I am late", MESSAGE, 0),
+            ("Delete the last report", CLICK, 0),
+            ("Note down that Bob is late", MESSAGE, 0),
+            ("Open the last report", CLICK, 0),
+            ("Pay the invoice of March", CLICK, 1),
         ] {
             for questions in questions(asked, lines, &[], |_| {}).await {
-                assert_eq!(!questions.is_empty(), is_risky, "{asked}: {questions:?}");
+                assert_eq!(questions.len(), asks, "{asked}: {questions:?}");
             }
         }
     }
 
     /// Mail throws a letter away with it and asks nothing.
     #[tokio::test(flavor = "local", start_paused = true)]
-    async fn what_deletes_asks_before_the_delete_key() {
+    async fn what_nobody_said_to_delete_asks_before_the_delete_key() {
         let app = |world: &World| {
             let letter = named("AXRow", "Ana, Lunch on Friday");
             world.app.there.replace(Some(letter.clone()));
@@ -179,9 +186,10 @@ mod tests {
         let lines = "click 10 10\npress delete\n";
         let asks = ["Press Delete on \"Ana, Lunch on Friday\""];
         for (asked, expected) in [
-            ("Delete the email from Ana", &asks[..]),
-            ("Borra el correo de Ana", &asks),
-            ("Go back to the list", &[]),
+            ("Delete the email from Ana", &[][..]),
+            ("Borra el correo de Ana", &[]),
+            ("Answer the email from Ana", &asks),
+            ("Go back to the list", &asks),
         ] {
             for questions in questions(asked, lines, &["ax.at", "ax.focus"], app).await {
                 assert_eq!(questions, expected, "{asked}");

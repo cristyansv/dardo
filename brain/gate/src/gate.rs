@@ -11,6 +11,7 @@ use freefall_kernel::{Decider, Frame, Platform};
 use freefall_lines::{Command, Element, Hold};
 use futures_util::future::LocalBoxFuture;
 
+use crate::asked_for::AskedFor;
 use crate::harmless::is_harmless;
 use crate::keyboard::Keyboard;
 use crate::keys::{Held, MODIFIER_KEYS, reported_name};
@@ -58,7 +59,8 @@ pub struct Settings {
     pub platform: Platform,
     /// False in a dry run: nothing is posted, so nobody is asked.
     pub live: bool,
-    /// Off: only quit and close shortcuts ask. The deny rules always apply.
+    /// Off: only quit and close shortcuts ask, when nobody asked for them. The
+    /// deny rules always apply.
     pub confirmations: bool,
     /// Off counts in a dry run only.
     pub risk_check: RiskCheck,
@@ -74,6 +76,7 @@ pub struct Gate {
     settings: Settings,
     keyboard: Rc<Keyboard>,
     rules: Rules,
+    asked: AskedFor,
 }
 
 impl Gate {
@@ -99,7 +102,13 @@ impl Gate {
             settings,
             keyboard,
             rules,
+            asked: AskedFor::default(),
         }
+    }
+
+    /// For lines that the user `asked` for. Without this, nobody did.
+    pub fn for_the_user(self, asked: AskedFor) -> Gate {
+        Gate { asked, ..self }
     }
 
     /// The rules and a risk score, without asking anybody: safe to run ahead
@@ -126,6 +135,7 @@ impl Gate {
             plain,
             frame,
             context,
+            asked: &self.asked,
         };
         let verdict = self.judge(case, &held, landing, fast).await;
         Verdict {
@@ -160,13 +170,20 @@ impl Gate {
             false => floor::asks(cmd, &landing.targets, case.plain),
         };
         let target = asks.as_ref().map(|asks| asks.on.clone());
-        let verdict = match (risk.score, asks) {
-            (None, _) => Verdict::confirm(format!("no usable risk score: {}", risk.backend)),
-            (Some(score), _) if !below(score, threshold) => {
-                Verdict::confirm(format!("risk {score:.2} >= {threshold:?}"))
+        let asks = asks.map(|asks| Verdict::confirm(asks.why).doing(asks.does));
+        let verdict = match risk.score {
+            None => Verdict::confirm(format!("no usable risk score: {}", risk.backend)),
+            Some(score) if !below(score, threshold) => {
+                let scored = Verdict::confirm(format!("risk {score:.2} >= {threshold:?}"));
+                // A decider that saw what no word says keeps that to itself.
+                let scored = if risk.does.is_empty() {
+                    scored
+                } else {
+                    scored.doing(risk.does)
+                };
+                scored.or_stricter(asks)
             }
-            (_, Some(asks)) => Verdict::confirm(asks.why),
-            (_, None) => Verdict::allow(""),
+            Some(_) => asks.unwrap_or_else(|| Verdict::allow("")),
         };
         Verdict {
             risk: risk.score,
@@ -180,7 +197,7 @@ impl Gate {
     /// The verdict in line order: checked again with the keys held now, asked
     /// to the user when it must be, and remembered when the line runs.
     pub async fn finalize(&self, cmd: &Command, verdict: Verdict) -> Verdict {
-        let mut verdict = self.in_order(cmd, verdict);
+        let (mut verdict, asked_for) = self.in_order(cmd, verdict);
         self.user.decided(cmd, &verdict);
         let asks = verdict.action == Action::Confirm && self.settings.live;
         if asks {
@@ -194,7 +211,7 @@ impl Gate {
         if verdict.action != Action::Deny {
             self.keyboard.press(cmd);
             let (held, on) = (self.down(&BTreeSet::new()), verdict.target.as_deref());
-            self.keyboard.follow_typed(cmd, on, &held, asks);
+            self.keyboard.follow_typed(cmd, on, &held, asks || asked_for);
         }
         verdict
     }
@@ -216,9 +233,9 @@ impl Gate {
 
     /// Lines are assessed at the same time, before the holds in front of them
     /// ran: `hold cmd`, then `press delete`, must ask like `press cmd+delete`.
-    /// Only ever stricter than the assessment, unless the user turned
-    /// confirmations off.
-    fn in_order(&self, cmd: &Command, assessed: Verdict) -> Verdict {
+    /// Only ever stricter than the assessment, unless the user asked for it or
+    /// turned confirmations off. Second: whether it runs because they asked.
+    fn in_order(&self, cmd: &Command, assessed: Verdict) -> (Verdict, bool) {
         let held = self.down(&BTreeSet::new());
         let withdrawn = (assessed.fast && !held.is_empty())
             .then(|| Verdict::confirm("a key or mouse button is held (fast path withdrawn)"));
@@ -228,10 +245,13 @@ impl Gate {
             .or_stricter(self.keyboard.check_typed(cmd, &held, &self.rules))
             .or_stricter(answers)
             .or_stricter(withdrawn);
-        if self.settings.confirmations {
-            verdict
-        } else {
-            self.rules.without_confirmations(cmd, verdict, &held)
+        let wanted = |does| self.asked.covers(does, cmd.presses_return());
+        if verdict.action == Action::Confirm && verdict.does.as_ref().is_some_and(wanted) {
+            return (verdict.let_through(" (asked for)"), true);
+        }
+        match self.settings.confirmations {
+            true => (verdict, false),
+            false => (self.rules.without_confirmations(cmd, verdict, &held), false),
         }
     }
 
