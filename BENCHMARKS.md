@@ -139,6 +139,31 @@ recordings through both, one after the other, on a Mac with other work to do:
 | Parakeet Ultra | 42 ms (100) | 63 ms (159) | 1,356 MB | 1,645 MB |
 | Parakeet v3 | 44 ms (96) | 69 ms (171) | 1,115 MB | 1,323 MB |
 
+**Two languages.** Cohere's model has to be told which language it hears. Freefall
+lets it write in each language of your Mac and keeps the text it is surest of. Wrong
+words when it is told one, when it finds out by itself, and with both:
+
+| | Spanish | English | By itself | Both |
+|---|---:|---:|---:|---:|
+| 196 orders by people from Spain | 4.8 % | 5.3 % | 5.2 % | **4.8 %** |
+| 203 orders in English ([SLURP](https://github.com/pswietojanski/slurp)) | 19.8 % | 13.1 % | 12.8 % | **12.8 %** |
+| 20 sentences with both languages in them | 16.3 % | 24.5 % | 24.5 % | **15.8 %** |
+| 120 short answers in Spanish: "sí", "para", "hazlo" | 17.1 % | 50.0 % | 35.0 % | **27.9 %** |
+| 80 short answers in English | 16.4 % | 0.8 % | 1.6 % | **0.8 %** |
+
+**Words of your own.** In a list like STAGE, Supabase, Vercel or Echegaray, 20 of
+them, each word may take the place of something that is like it. Voices of macOS said
+them in 280 orders, in Spanish, English and both, none of them used to find the
+numbers in the code:
+
+| | Without the list | With it |
+|---|---:|---:|
+| The word is right | 25 % | **63 %** |
+| All of the order is right | 27 % | **53 %** |
+| 104 orders with ordinary words that sound like one ("su base de datos", "refer to") | | none changed |
+| 763 other recordings | | 2 better, 1 worse |
+| Time it adds, on average | | 1 ms, and 5 ms where one is said |
+
 To time a recording of yours (WAV):
 
 ```sh

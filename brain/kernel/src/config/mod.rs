@@ -142,8 +142,9 @@ pub struct Config {
     /// ISO 639-1. Empty: the recognizer finds it out, and a model on this
     /// computer goes by the languages of the computer.
     pub stt_language: String,
-    /// The user's own words, which are written as they write them. In the app
-    /// those of its settings count.
+    /// The user's own words, which are written as they write them. Cohere's
+    /// model on this computer also hears them where it would have written
+    /// something that is like them. In the app those of its settings count.
     pub words: Words,
     /// The speech model on this computer for Live with Claude Code, and for
     /// push to talk when `stt` cannot run. Empty: the first one downloaded.

@@ -68,6 +68,12 @@ impl Vocabulary {
         self.0.iter().position(|p| p == piece.as_bytes())
     }
 
+    /// All of them, with a space where a word begins. What is no text by itself
+    /// is empty.
+    pub fn pieces(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().map(|piece| str::from_utf8(piece).unwrap_or(""))
+    }
+
     pub fn text(&self, ids: &[usize]) -> String {
         let bytes: Vec<u8> = ids.iter().filter_map(|id| self.0.get(*id)).flatten().copied().collect();
         String::from_utf8_lossy(&bytes).trim().to_owned()
@@ -104,6 +110,10 @@ mod tests {
         assert_eq!(words.text(&[3, 5, 6, 5]), "holas hola");
         assert_eq!(words.text(&[5, 7, 8, 9, 4]), "hola中<kept>");
         assert_eq!(words.text(&[5, 7]), "hola\u{fffd}");
+        assert_eq!(
+            words.pieces().collect::<Vec<_>>()[3..8],
+            ["", "<kept>", " hola", "s", ""]
+        );
         assert_eq!(words.text(&[3, 99]), "");
     }
 
