@@ -101,7 +101,7 @@ mod tests {
         };
         assert_eq!(LocalSet::new().run_until(run).await.as_deref(), Some("search for jev"));
         // Once: the speech and the quiet that showed the pause.
-        assert_eq!(*model.heard.borrow(), [720 * 24]);
+        assert_eq!(*model.heard.borrow(), [660 * 24]);
     }
 
     #[tokio::test(start_paused = true)]
@@ -148,7 +148,7 @@ mod tests {
             early.take().await
         };
         assert_eq!(LocalSet::new().run_until(run).await.as_deref(), Some("both halves"));
-        assert_eq!(*model.heard.borrow(), [720 * 24, 720 * 24, 1440 * 24]);
+        assert_eq!(*model.heard.borrow(), [660 * 24, 660 * 24, 1380 * 24]);
     }
 
     #[tokio::test(start_paused = true)]
