@@ -10,7 +10,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/stage-dark.png">
-    <img src="assets/stage-light.png" alt="A mail that it has written, and its question beside it: Send it to Ana? No, or Yes" width="760">
+    <img src="assets/stage-light.png" alt="It answers a mail. Beside its pointer the words light up as it writes them" width="760">
   </picture>
 </p>
 
