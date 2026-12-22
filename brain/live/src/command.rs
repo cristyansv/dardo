@@ -30,6 +30,8 @@ pub enum Command {
     Task(String),
     /// Which tasks there are.
     Tasks,
+    /// A word is one of the user's own from now on, or not any more.
+    Learn { word: String, on: bool },
     /// Nothing goes on that works for the user.
     Stop,
 }
@@ -61,6 +63,8 @@ impl Command {
             "delegate" => words(Command::Delegate),
             "task" => words(Command::Task),
             "tasks" if rest.is_empty() => Ok(Command::Tasks),
+            "learn" => words(|word| Command::Learn { word, on: true }),
+            "unlearn" => words(|word| Command::Learn { word, on: false }),
             "stop" if rest.is_empty() => Ok(Command::Stop),
             "wait" => Ok(wait(line)),
             verb if is_verb(verb) => Ok(Command::Act(line.to_owned())),
@@ -138,6 +142,7 @@ impl<'a> Doer<'a> {
             }
             Command::Task(title) => Ok(format!("noted as task #{}", self.tools.add_task(title))),
             Command::Tasks => Ok(self.tools.tasks().to_string()),
+            Command::Learn { word, on } => self.tools.learn(word, *on).map(|()| "ok".into()),
             Command::Stop => {
                 // It waits until nobody has it.
                 self.turn = None;
@@ -197,6 +202,7 @@ mod tests {
 
     #[test]
     fn a_command_is_in_small_letters_and_words_are_not() {
+        let learn = |word: &str, on| Command::Learn { word: word.into(), on };
         for (line, command) in [
             ("click 640 212", Command::Act("click 640 212".into())),
             ("- `click 640 212`", Command::Act("click 640 212`".into())),
@@ -208,6 +214,8 @@ mod tests {
             ("delegate \"tidy \\\"up\\\"\"", Command::Delegate("tidy \"up\"".into())),
             ("task \"buy milk\"", Command::Task("buy milk".into())),
             ("`tasks`", Command::Tasks),
+            ("learn \"Ada Byron\"", learn("Ada Byron", true)),
+            ("unlearn \"STAGE\"", learn("STAGE", false)),
             ("stop", Command::Stop),
         ] {
             assert_eq!(read(line), command, "{line}");
@@ -364,6 +372,8 @@ mod tests {
                     "stop",
                     "task \"buy milk\"",
                     "tasks",
+                    "learn \"STAGE\"",
+                    "unlearn \"Figma\"",
                 ];
                 let came = outcomes(&world, &lines).await;
                 assert_eq!(
@@ -377,8 +387,11 @@ mod tests {
                         (true, "stop (ok)"),
                         (true, "task \"buy milk\" (noted as task #2)"),
                         (true, "tasks ([\"tidy up\",\"buy milk\"])"),
+                        (true, "learn \"STAGE\" (ok)"),
+                        (false, "unlearn \"Figma\" (it is none of the user's words)"),
                     ]
                 );
+                assert_eq!(world.desk.words.list(), ["STAGE"]);
                 assert_eq!((world.desk.turns.get(), world.desk.stops.get()), (2, 1));
             })
             .await;

@@ -281,7 +281,7 @@ impl App {
         );
         // While devices change it is gone for a moment, which is no news.
         if self.try_later(MICROPHONE) == 2 {
-            self.mention(&Notice::line(&notice.short));
+            self.notify(&Notice::line(&notice.short));
         }
         self.setback = Some(notice);
     }

@@ -18,10 +18,12 @@ pub fn page(view: &View, own: &Own) -> Page {
     let asks = switch(settings.ask_first, |on, own| {
         own.change(move |settings| settings.ask_first = on);
     });
+    let words = button("Open", |own| own.open(Window::MyWords)).named("Open my words");
     let sent = button("Read", |own| own.open(Window::FirstSteps)).named("Read what is sent");
     let history = button("Open", |own| own.open(Window::History)).named("Open the history");
     let last = [
         microphone(settings, own),
+        line("My words").with(words),
         text_size(settings),
         line("Ask me before it sends, deletes or closes").with(asks),
         line("What is sent").with(sent),
@@ -138,6 +140,7 @@ mod tests {
                 "Talk key",
                 "⌃Space",
                 "Microphone",
+                "My words",
                 "Text size of answers",
                 "Ask me before it sends, deletes or closes",
                 "What is sent",
@@ -206,19 +209,21 @@ mod tests {
     }
 
     #[test]
-    fn it_leads_to_what_is_sent_to_the_history_and_to_its_home() {
+    fn it_leads_to_their_words_to_what_is_sent_to_the_history_and_to_its_home() {
         let mut own = Own::default();
         let page = shown(&own);
+        page.press("Open my words", &mut own);
         page.press("Read what is sent", &mut own);
         page.press("Open the history", &mut own);
         page.press("GitHub", &mut own);
         let [
+            Todo::Open(Window::MyWords),
             Todo::Open(Window::FirstSteps),
             Todo::Open(Window::History),
             Todo::Browse(home),
         ] = &own.todo[..]
         else {
-            panic!("three things to do");
+            panic!("four things to do");
         };
         assert_eq!(home, HOME);
     }

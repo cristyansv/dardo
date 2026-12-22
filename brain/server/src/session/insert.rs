@@ -37,9 +37,13 @@ pub fn insert(place: &Rc<Workplace>, answer: &str) -> Result<(), Refusal> {
     place.forgot();
     let place = place.clone();
     spawn_local(async move {
-        let ended = place
-            .act(Rc::new(turn), Cause::default(), vec![format!("type {}", quote(&text))])
-            .await;
+        // They see themselves where that is.
+        let cause = Cause {
+            blind: true,
+            ..Cause::default()
+        };
+        let line = format!("type {}", quote(&text));
+        let ended = place.act(Rc::new(turn), cause, vec![line]).await;
         if let Err(refusal @ Refusal::Acting(_)) = &ended {
             place.error(refusal.code(), refusal.to_string());
         }
@@ -105,6 +109,15 @@ mod tests {
         for bad in [String::new(), "x".repeat(MAX_TYPED + 1)] {
             assert_eq!(insert(&world.place, &bad), Err("invalid answer".into()));
         }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn types_also_while_the_app_keeps_the_screen_back() {
+        let world = world(json!({}));
+        world.place.screen.held(Some("a password field".into())).unwrap();
+        insert(&world.place, "hello").unwrap();
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(world.app.lines(), ["type \"hello\""]);
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

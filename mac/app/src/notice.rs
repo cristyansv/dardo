@@ -1,5 +1,5 @@
 //! What the app says when something goes wrong: a line for the companion,
-//! and all of it for the card.
+//! and all of it for whoever wants to read it.
 
 use dardo_protocol::ErrorEvent;
 

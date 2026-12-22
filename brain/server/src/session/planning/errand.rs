@@ -136,6 +136,20 @@ mod tests {
         assert!(!world.place.floor.is_busy());
     }
 
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn the_users_own_words_go_along() {
+        let (world, model) = world("drive", ["DONE", "DONE"]);
+        ask(&world, typed("look what is new in context")).await;
+        assert!(!model.prompt(0).contains("own words"));
+        world.place.config.words.set(vec!["Kontext".into()]);
+        ask(&world, typed("look what is new in context")).await;
+        let told = model.prompt(1);
+        assert!(
+            told.contains("as they write them: Kontext.") && told.contains("new in context"),
+            "{told}"
+        );
+    }
+
     /// What the user is asked while a request runs that is these lines, written
     /// by the planner and by the model that is kept running. They say yes.
     async fn questions(asked: &str, lines: &str, can: &[&str], setup: impl Fn(&World)) -> [Vec<String>; 2] {

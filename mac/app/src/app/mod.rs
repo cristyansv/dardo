@@ -138,7 +138,6 @@ enum Request {
 enum Errand {
     Providers,
     Claude,
-    Key,
     Download,
     /// What the user said, as this Mac understands it.
     Words,
@@ -185,9 +184,8 @@ impl App {
         touches: UnboundedReceiver<Touch>,
     ) -> App {
         let mut view = seen.borrow().clone();
-        view.keys = ports.secrets.names().into_iter().collect();
         view.speech = ports.brains.speech_models();
-        let keys = view.keys.clone();
+        let keys = ports.secrets.names().into_iter().collect();
         let mut app = App {
             mind: Mind::new(ports.brains.clone(), ports.secrets.clone(), ports.env.clone(), keys),
             show: Show::new(stage, touches, ports.mac.desk()),
@@ -283,19 +281,12 @@ impl App {
             Wish::Stop => self.stop(),
             Wish::Again => self.try_again(),
             Wish::Agree(yes) => self.agree(yes),
-            Wish::Insert => self.insert_card(),
-            Wish::CloseCard => self.view.card = None,
             Wish::Change(change) => self.change(change),
-            Wish::Key(name, key) => self.keep_key(name, key),
             Wish::Claude => self.bring_claude(),
             Wish::Allow => self.allow(),
             Wish::OpenSystemSettings => self.open_system_settings(),
             Wish::SeePermissions => self.look_at_permissions(),
-            Wish::SeeModels => self.look_at_models(),
             Wish::SeeVersion => self.ports.updates.look_now(),
-            Wish::Download(spec) => self.download(spec),
-            Wish::CancelDownload => self.cancel_download(),
-            Wish::Delete(spec) => self.delete(&spec),
             Wish::Forget => self.forget(),
             Wish::TalkKeys(keys) => self.talk_keys = keys,
             Wish::Icon(icon) => self.found_home(icon),
@@ -305,6 +296,9 @@ impl App {
 
     /// Makes what there is what the user wants.
     async fn settle(&mut self) {
+        if let Some(words) = self.mind.learned() {
+            self.change(|settings| settings.words = words);
+        }
         self.mind.choose(&self.view.settings);
         let plan = self.plan();
         let fits = |open: &Open| plan.as_ref().is_some_and(|plan| open.plan.serves(plan));
@@ -351,7 +345,6 @@ impl App {
         self.said.clear();
         self.errands.cancel(&Errand::Words);
         self.ports.sound.hush();
-        self.inserted("Insert did not run");
         if self.rehearses() {
             self.view.rehearsal = Some(Rehearsal::Failed("You stopped it.".into()));
         }
@@ -385,13 +378,6 @@ impl App {
     /// Something they have to know: a line beside the companion, and all of it
     /// where they can read it.
     fn notify(&mut self, notice: &Notice) {
-        self.mention(notice);
-        if notice.has_more() {
-            self.view.card = Some(asking::problem_card(notice));
-        }
-    }
-
-    fn mention(&mut self, notice: &Notice) {
         self.show.stage.error(&notice.short, now());
         if notice.has_more() {
             self.show.stage.say(&notice.full, now());
@@ -423,6 +409,7 @@ fn choices(settings: &Settings) -> Choices {
         follows_pointer: settings.follows_pointer,
         speed: settings.speed,
         text_size: settings.text_size,
+        speaks: settings.speaks,
         drawings_seen: settings.drawings_seen,
         companion_seen: settings.sees_itself,
     }

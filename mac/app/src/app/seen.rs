@@ -1,40 +1,22 @@
 //! What the user sees of it all.
 
 use dardo_data::AppCheck;
-use dardo_kernel::config::split_spec;
 
 use super::App;
 use super::live::Live;
-use crate::view::{Fix, Talk};
+use crate::view::Talk;
 
 impl App {
     /// Fills in what follows from the rest, and shows it if it is new.
     pub(super) fn publish(&mut self) {
-        let config = self.thinker.as_ref().map(|thinker| thinker.config.clone());
-        let chosen = config.as_ref().map(|config| split_spec(&config.provider).0);
         let problem = self.problem();
-        let works = |fix: Fix| {
-            let mut others = self.view.providers.iter();
-            let other = others.find(|one| one.problem.is_none() && Some(&one.vendor) != chosen.as_ref());
-            other.filter(|_| fix == Fix::Models).cloned()
-        };
-        let offer = problem.as_ref().and_then(|problem| works(problem.fix));
         let is_live = self.view.settings.live;
         let (sharing, asks) = (self.sharing(is_live), self.asks(is_live));
         let (talk, live_waits, claude) = (self.talks(), self.live_waits(), self.claude());
         let view = &mut self.view;
-        (view.problem, view.offer, view.sharing, view.asks) = (problem, offer, sharing, asks);
+        (view.problem, view.sharing, view.asks) = (problem, sharing, asks);
         (view.talk, view.live_waits, view.claude) = (talk, live_waits, claude);
         view.tasks = self.tasks.all();
-        if let (Some(config), Some(thinker)) = (&config, &self.thinker) {
-            view.model.clone_from(&config.provider);
-            let listener = match &*config.stt {
-                "off" => &config.local_stt,
-                stt => stt,
-            };
-            listener.clone_into(&mut view.listener);
-            view.remarks.clone_from(&thinker.config.notes);
-        }
         self.seen.send_if_modified(|seen| {
             let is_new = *seen != self.view;
             if is_new {

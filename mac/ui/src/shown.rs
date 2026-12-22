@@ -4,13 +4,14 @@ use dardo_app::View;
 
 use crate::own::Own;
 use crate::page::Page;
-use crate::pages::{first_steps, history, menu_box, settings};
+use crate::pages::{first_steps, history, menu_box, my_words, settings};
 
 /// A page that the user looks at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shown {
     Box,
     Settings,
+    MyWords,
     History,
     FirstSteps,
 }
@@ -32,6 +33,7 @@ pub enum Need {
 pub enum Content {
     Box(Page),
     Settings(Page),
+    MyWords(Page),
     History {
         search: Page,
         /// And which of them they look at.
@@ -47,6 +49,7 @@ impl Shown {
         match self {
             Shown::Box => Content::Box(menu_box::page(view, own)),
             Shown::Settings => Content::Settings(settings::page(view, own)),
+            Shown::MyWords => Content::MyWords(my_words::page(view, own)),
             Shown::History => Content::History {
                 search: history::search(own),
                 tasks: history::tasks(view, own),
@@ -62,7 +65,7 @@ impl Shown {
             Shown::Box => &[Need::Keyboard, Need::Version],
             Shown::Settings => &[Need::Login, Need::Keyboard, Need::Microphones, Need::Version],
             Shown::FirstSteps => &[Need::Permissions],
-            Shown::History => &[],
+            Shown::MyWords | Shown::History => &[],
         }
     }
 }

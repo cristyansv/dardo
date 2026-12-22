@@ -120,7 +120,8 @@ impl Windows {
         if let Some(new) = self.announcer.read(scene, now) {
             announce(self.setting.marker, &new);
         }
-        earliest([body.changes, companion, answer, rings, drawings])
+        let says = self.announcer.changes(scene, now);
+        earliest([body.changes, companion, answer, rings, drawings, says])
     }
 
     fn show_companion(&mut self, scene: &Scene, body: &Body, now: Instant) -> Option<Instant> {

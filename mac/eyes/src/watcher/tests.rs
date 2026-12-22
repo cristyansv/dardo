@@ -445,9 +445,9 @@ fn only_the_newest_picture_that_was_asked_for_counts() {
         pixels: Some(white()),
         asked: first,
     };
-    stage.take(7.2, late).unwrap();
+    stage.take(7.15, late).unwrap();
     assert!(stage.shots().is_empty());
-    stage.answer(7.3, Some(white()));
+    stage.answer(7.2, Some(white()));
     assert_eq!(stage.shots().len(), 1);
 }
 
@@ -500,7 +500,7 @@ fn password_fields_are_black() {
     stage.focus(Focus::Password(Rect::new(-220.0, 45.0, 20.0, 12.0)));
     let half_off = Rect::new(-250.0, 80.0, 20.0, 15.0);
     stage
-        .take(0.0, Event::Found(Found::Fields(APP, vec![half_off])))
+        .take(0.0, Event::Found(Found::Fields(APP, vec![half_off]), stage.start))
         .unwrap();
     stage.change(0.1, WHITE);
     let shot = stage.shots().remove(0);
@@ -603,7 +603,8 @@ fn a_page_that_turns_out_harmless_is_shown_at_once() {
     let mut stage = Stage::screen();
     stage.focus(Focus::Page(page.clone()));
     stage.change(0.1, WHITE);
-    let found = |page: &Handle, found| Event::Found(Found::InPage(page.clone(), found));
+    let start = stage.start;
+    let found = |page: &Handle, found| Event::Found(Found::InPage(page.clone(), found), start);
     stage.take(0.2, found(&page, Page::HasPassword)).unwrap();
     assert_eq!(stage.next(), 1.1, "a new picture would be held too");
     stage.take(0.3, found(&page, Page::Clean)).unwrap();
@@ -615,6 +616,53 @@ fn a_page_that_turns_out_harmless_is_shown_at_once() {
     assert_eq!(stage.shots().len(), 1);
     stage.take(0.4, found(&page, Page::Clean)).unwrap();
     assert_eq!(stage.next(), 1.35, "nothing is held any more");
+}
+
+/// Whoever waits for an app hears of a check later than it was done.
+#[test]
+fn a_page_is_harmless_for_a_while_after_it_was_checked() {
+    let page: Handle = FakeElement::new("AXWebArea").titled("News");
+    let mut stage = Stage::screen();
+    stage.focus(Focus::Page(page.clone()));
+    stage.change(0.05, WHITE);
+    let checked = Event::Found(Found::InPage(page, Page::Clean), stage.at(0.1));
+    stage.take(0.9, checked).unwrap();
+    stage.change(1.0, WHITE);
+    assert_eq!(stage.shots().len(), 1);
+    stage.change(1.2, 0);
+    assert!(stage.shots().is_empty());
+}
+
+/// Nobody knows what had the keys then.
+#[test]
+fn a_picture_that_waited_for_long_does_not_leave_at_once() {
+    let mut stage = Stage::screen();
+    let taken = Event::Picture {
+        pixels: white(),
+        at: stage.at(0.1),
+        is_new: true,
+    };
+    stage.take(0.5, taken).unwrap();
+    assert!(stage.shots().is_empty());
+}
+
+/// On a busy Mac every app can be. The first picture has nothing to go by.
+#[test]
+fn pictures_leave_though_the_app_with_the_keys_is_always_late() {
+    let mut stage = Stage::screen();
+    stage.watcher.looker.took = Duration::from_millis(400);
+    for (seconds, light) in [(0.1, WHITE), (0.6, 0), (1.1, WHITE)] {
+        stage.change(seconds, light);
+    }
+    assert_eq!(stage.shots().len(), 2);
+
+    let mut still = Stage::screen();
+    still.watcher.looker.took = Duration::from_millis(400);
+    still.change(0.1, WHITE);
+    still.look(1.1).unwrap();
+    still.answer(1.2, Some(white()));
+    assert_eq!(still.shots().len(), 1);
+    assert!(still.holds().is_empty());
 }
 
 #[test]
@@ -641,7 +689,8 @@ fn a_password_field_that_is_found_later_changes_a_still_picture() {
     let mut stage = Stage::app();
     stage.change(0.1, WHITE);
     let field = Rect::new(-220.0, 60.0, 20.0, 12.0);
-    stage.take(0.2, Event::Found(Found::Fields(APP, vec![field]))).unwrap();
+    let found = Event::Found(Found::Fields(APP, vec![field]), stage.start);
+    stage.take(0.2, found).unwrap();
     stage.stillness(1.2);
     let shots = stage.shots();
     assert!(light(&shots[1], 60, 50) < 10);

@@ -65,6 +65,9 @@ pub struct Settings {
     pub speech: Option<String>,
     /// The language they speak, such as `es`. Empty: detect it.
     pub language: String,
+    /// Their own words, as they write them, and the newest at the end: names
+    /// of people and of what they work with.
+    pub words: Vec<String>,
     /// Read the answers aloud.
     pub speaks: bool,
     /// Which voice of the system. `None`: the usual one.
@@ -104,6 +107,7 @@ impl Default for Settings {
             microphone: None,
             speech: None,
             language: String::new(),
+            words: vec![],
             speaks: false,
             voice: None,
             rate: 0.5,
@@ -155,6 +159,13 @@ impl Settings {
         for text in [&mut self.only_app, &mut self.model, &mut self.speech] {
             blank(text);
         }
+        // Whoever writes one again writes it another way.
+        let mut known = BTreeSet::new();
+        let words = self.words.iter().rev();
+        let words = words.map(|word| word.split_whitespace().collect::<Vec<_>>().join(" "));
+        let words = words.filter(|word| !word.is_empty() && known.insert(word.to_lowercase()));
+        let words: Vec<String> = words.collect();
+        self.words = words.into_iter().rev().collect();
         // Earlier ones keep their keys.
         let mut used: Vec<Shortcut> = vec![];
         for shortcut in [&mut self.talk, &mut self.open, &mut self.stop] {
@@ -241,6 +252,7 @@ mod tests {
             text_size: TextSize::ExtraLarge,
             model: Some("claude-code:claude-opus-5-6".into()),
             live: false,
+            words: vec!["STAGE".into(), "Supabase".into()],
             talk: Some("option+cmd+k".parse().unwrap()),
             open: None,
             ..Settings::default()
@@ -279,6 +291,12 @@ mod tests {
                 ..Settings::default()
             }
         );
+    }
+
+    #[test]
+    fn their_words_are_there_once_and_as_they_wrote_them_last() {
+        let settings = Settings::read(br#"{"words": ["stage", " Ada  Byron ", "", "Kontext", "STAGE", " "]}"#);
+        assert_eq!(settings.words, ["Ada Byron", "Kontext", "STAGE"]);
     }
 
     #[test]

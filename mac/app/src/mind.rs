@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use dardo_kernel::Config;
-use dardo_kernel::config::Env;
+use dardo_kernel::config::{Env, Words};
 use dardo_kernel::job::off_thread;
 use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
@@ -22,6 +22,10 @@ pub struct Mind {
     env: Env,
     /// Its keys are the ones that were read.
     choice: Choice,
+    /// Every brain has them, and they change while it runs.
+    words: Words,
+    /// What they were in the settings.
+    chosen: Vec<String>,
     /// The names of the keys that are saved and nobody has read.
     unread: BTreeSet<String>,
     /// Why the others could not be read.
@@ -48,6 +52,8 @@ impl Mind {
             secrets,
             env,
             choice: Choice::default(),
+            words: Words::default(),
+            chosen: vec![],
             unread: saved,
             refused: BTreeMap::new(),
             reading: None,
@@ -55,7 +61,15 @@ impl Mind {
         }
     }
 
+    /// The user's words, when they told the brain of one since the last choice.
+    pub fn learned(&self) -> Option<Vec<String>> {
+        let words = self.words.list();
+        (words != self.chosen).then_some(words)
+    }
+
     pub fn choose(&mut self, settings: &Settings) {
+        self.chosen.clone_from(&settings.words);
+        self.words.set(settings.words.clone());
         let choice = &mut self.choice;
         let is_same =
             settings.model == choice.model && settings.speech == choice.speech && settings.language == choice.language;
@@ -65,17 +79,6 @@ impl Mind {
             choice.language.clone_from(&settings.language);
             self.again();
         }
-    }
-
-    /// The user saved this key, or deleted it.
-    pub fn key(&mut self, name: &str, key: Option<String>) {
-        self.unread.remove(name);
-        self.refused.remove(name);
-        match key {
-            Some(key) => self.choice.keys.insert(name.to_owned(), key),
-            None => self.choice.keys.remove(name),
-        };
-        self.again();
     }
 
     /// From the start, whatever came of it before.
@@ -109,6 +112,7 @@ impl Mind {
 
     fn start(&self, mut config: Config) -> Thinker {
         config.notes.extend(self.refused.values().cloned());
+        config.words = self.words.clone();
         let config = Rc::new(config);
         Thinker {
             brain: self.brains.start(config.clone()),
@@ -208,19 +212,19 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
-    async fn it_has_the_key_that_the_user_just_gave() {
-        let mut world = World::new(&[("GEMINI_API_KEY", "old")]);
-        world.choose(Some(GEMINI));
-        assert_eq!(world.thinks().await.api_key("gemini"), Some("old"));
-        world.mind.key("GEMINI_API_KEY", Some("new".into()));
-        assert_eq!(world.thinks().await.api_key("gemini"), Some("new"));
-        world.mind.key("GEMINI_API_KEY", None);
-        assert_eq!(world.thinks().await.api_key("gemini"), None);
-        assert_eq!(
-            world.secrets.read(),
-            ["GEMINI_API_KEY"],
-            "macOS asks the user once at most"
-        );
+    async fn a_new_word_needs_no_other_brain() {
+        let mut world = World::new(&[]);
+        world.settings.words = vec!["STAGE".into()];
+        world.choose(Some(CLAUDE));
+        let config = world.thinks().await;
+        assert_eq!(config.words.list(), ["STAGE"]);
+        world.settings.words.push("Supabase".into());
+        world.choose(Some(CLAUDE));
+        assert!(is_waiting(world.mind.next()).await, "the same one goes on");
+        assert_eq!(config.words.list(), ["STAGE", "Supabase"]);
+        assert_eq!(world.mind.learned(), None);
+        config.words.learn("STAGE", false).unwrap();
+        assert_eq!(world.mind.learned().unwrap(), ["Supabase"]);
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

@@ -131,7 +131,7 @@ async fn nobody_works_for_whoever_is_signed_out() {
 async fn nobody_needs_it_when_somebody_else_thinks() {
     let mut world = World::live();
     world.set("live_provider = 'claude-code:claude-opus-5-6'");
-    world.secrets.set("GEMINI_API_KEY", "k").unwrap();
+    world.secrets.set("GEMINI_API_KEY", "k");
     world.settings.model = Some(GEMINI.into());
     let both = [provider("gemini", None), claude(Some(Missing::Program))];
     world.brains.providers.replace(both.into());

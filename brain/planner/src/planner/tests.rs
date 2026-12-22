@@ -1,8 +1,8 @@
 use std::time::Duration;
 
-use dardo_kernel::ModelError;
 use dardo_kernel::decider::{NOT_SHOWN, NOTHING_TO_SEE, SHOWN};
 use dardo_kernel::testing::{Reply as Script, ScriptedDecider, ScriptedModel};
+use dardo_kernel::{FrameRing, ModelError};
 use dardo_protocol::Mode;
 use tokio::task::LocalSet;
 use tokio::time::sleep;
@@ -364,6 +364,27 @@ async fn a_run_waits_while_the_client_holds_the_screen() {
             .unwrap()
             .contains("stopped sending the screen: a password field")
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_run_says_why_it_never_saw_the_screen() {
+    for (kept_back, why) in [
+        (None, LATE),
+        (
+            Some("a password field"),
+            "the app stopped sending the screen: a password field",
+        ),
+    ] {
+        let world = World {
+            ring: Rc::new(FrameRing::new(8)),
+            ..World::new(settings())
+        };
+        world.hold.report(kept_back.map(Into::into));
+        let model = ScriptedModel::new([DONE]);
+        let outcome = LocalSet::new().run_until(planner(&world, &model).run()).await;
+        assert!(outcome.problem().unwrap().contains(why), "{outcome:?}");
+        assert_eq!(model.turns(), 0);
+    }
 }
 
 #[tokio::test(start_paused = true)]

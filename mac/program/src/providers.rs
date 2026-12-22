@@ -1,9 +1,9 @@
-//! Everybody whose models the user can pick, and what each needs to work.
+//! Everybody whose models the user can name, and what each needs to work.
 
 use dardo_app::{Missing, Provider};
 use dardo_kernel::Config;
 use dardo_models::accounts::{Report, SignIn};
-use dardo_models::first_model::{self, ON_THIS_COMPUTER, models_that_see};
+use dardo_models::first_model::{ON_THIS_COMPUTER, models_that_see};
 use dardo_models::servers::Found;
 
 const DEMO: &str = "This is a demo: it shows a plan and where it would act, and never clicks or types. Name a real \
@@ -16,8 +16,6 @@ const WITH_A_KEY: [(&str, &str); 5] = [
     ("gemini", "Gemini"),
     ("deepseek", "DeepSeek"),
 ];
-/// After the one that Claude Code starts on.
-const MORE_OF_CLAUDE: [&str; 2] = ["claude-opus-5-6", "claude-haiku-5-5"];
 
 /// What was found out about this Mac and its user.
 pub struct Facts<'a> {
@@ -35,7 +33,6 @@ pub fn all(facts: &Facts) -> Vec<Provider> {
         ..provider(vendor, name)
     };
     let mut claude = plan("claude-code", "Claude Code", &facts.accounts.claude.fix);
-    claude.models.extend(MORE_OF_CLAUDE.map(str::to_owned));
     claude.missing = match facts.accounts.claude.sign_in {
         SignIn::NotInstalled => Some(Missing::Program),
         SignIn::No => Some(Missing::SignIn),
@@ -56,8 +53,6 @@ fn provider(vendor: &str, name: &str) -> Provider {
     Provider {
         vendor: vendor.into(),
         name: name.into(),
-        models: first_model::of(vendor).map(str::to_owned).into_iter().collect(),
-        key: None,
         problem: None,
         missing: None,
     }
@@ -68,28 +63,21 @@ fn with_a_key(vendor: &str, name: &str, facts: &Facts) -> Provider {
     let key = facts.config.key_envs.get(vendor).and_then(|names| names.first());
     let is_saved = key.is_some_and(|key| facts.keys.contains(key));
     Provider {
-        key: key.cloned(),
         problem: (!is_saved).then(|| format!("{name} needs a key.")),
         ..provider(vendor, name)
     }
 }
 
-/// On this Mac, with the models that the user has there.
+/// On this Mac, where the user has the models.
 fn ollama(found: &Found) -> Provider {
-    let models = found.models.as_deref().map(models_that_see);
-    let problem = match &models {
+    let problem = match found.models.as_deref().map(models_that_see) {
         Ok(models) if !models.is_empty() => None,
         Ok(_) => Some(format!(
             "Ollama has no model that sees pictures. Get one with: ollama pull {ON_THIS_COMPUTER}"
         )),
         Err(_) => Some("Ollama does not run. Start it with: ollama serve".into()),
     };
-    let models = match (models, &problem) {
-        (Ok(models), None) => models,
-        _ => vec![ON_THIS_COMPUTER],
-    };
     Provider {
-        models: models.into_iter().map(str::to_owned).collect(),
         problem,
         ..provider("ollama", "Ollama")
     }
@@ -141,7 +129,7 @@ mod tests {
     }
 
     #[test]
-    fn each_has_a_model_to_begin_with_and_says_what_stops_it() {
+    fn each_says_what_stops_it() {
         let all = providers("OPENAI_API_KEY", Err("not running"));
         let names: Vec<_> = all.iter().map(|one| &*one.name).collect();
         assert_eq!(
@@ -157,11 +145,6 @@ mod tests {
                 "Ollama",
                 "Demo"
             ]
-        );
-        assert!(all.iter().all(|one| !one.models.is_empty()));
-        assert_eq!(
-            all[0].models,
-            ["claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5"]
         );
         let works: Vec<_> = all
             .iter()
@@ -194,37 +177,14 @@ mod tests {
     }
 
     #[test]
-    fn only_who_needs_a_key_has_a_name_for_it() {
-        let all = providers("", Err("not running"));
-        let keys: Vec<_> = all.iter().filter_map(|one| one.key.as_deref()).collect();
-        assert_eq!(
-            keys,
-            [
-                "OPENROUTER_API_KEY",
-                "OPENAI_API_KEY",
-                "ANTHROPIC_API_KEY",
-                "GEMINI_API_KEY",
-                "DEEPSEEK_API_KEY"
-            ]
-        );
-    }
-
-    #[test]
     fn ollama_needs_a_model_that_sees() {
-        let own = &[ON_THIS_COMPUTER][..];
-        for (pulled, models, problem) in [
-            (Err("not running"), own, "Ollama does not run."),
-            (Ok(&["llama3:8b"][..]), own, "Ollama has no model that sees pictures."),
-            (Ok(&["llama3:8b", "gemma3:4b"]), &["gemma3:4b"], ""),
-            (
-                Ok(&["gemma3:4b", ON_THIS_COMPUTER]),
-                &[ON_THIS_COMPUTER, "gemma3:4b"],
-                "",
-            ),
+        for (pulled, problem) in [
+            (Err("not running"), "Ollama does not run."),
+            (Ok(&["llama3:8b"][..]), "Ollama has no model that sees pictures."),
+            (Ok(&["llama3:8b", "gemma3:4b"]), ""),
         ] {
             let all = providers("", pulled);
             let ollama = all.iter().find(|one| one.vendor == "ollama").unwrap();
-            assert_eq!(ollama.models, models);
             let said = ollama.problem.as_deref().unwrap_or_default();
             assert!(
                 said.starts_with(problem) && said.is_empty() == problem.is_empty(),

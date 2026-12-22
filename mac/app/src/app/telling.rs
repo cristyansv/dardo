@@ -32,21 +32,17 @@ impl App {
                 stage.label(label, now());
             }
             Told::Task(task) => self.follow_task(task),
-            Told::Step(step) => {
-                self.may_have_inserted(&step);
-                self.tasks.did(step);
-            }
+            Told::Step(step) => self.tasks.did(step),
             Told::Clock(report) => self.tasks.took(&report),
             Told::Says(text) => {
                 stage.say(&text, now());
                 if self.view.settings.speaks && self.live == Live::Off {
                     self.read_aloud(&plain(&text));
                 }
-                self.answer(text);
                 self.serves();
             }
             Told::Error(error) => self.failed(error),
-            Told::Blocked(note) => self.mention(&Notice::line(&note)),
+            Told::Blocked(note) => self.notify(&Notice::line(&note)),
             Told::Asks { about, by_itself } => {
                 let lasts = Duration::from_secs(self.view.settings.countdown.into());
                 match by_itself {
@@ -59,7 +55,7 @@ impl App {
             Told::GivesUp(why) => {
                 stage.cancel_preview(now());
                 if let Some(why) = why {
-                    self.mention(&Notice::line(&why));
+                    self.notify(&Notice::line(&why));
                 }
             }
             Told::Acts(at) => stage.fly(at, now()),
@@ -121,7 +117,7 @@ impl App {
                 // Also what the app knows nothing of.
                 self.stop();
                 if self.escaped != [false; 2] {
-                    self.mention(&Notice::line("Stopped"));
+                    self.notify(&Notice::line("Stopped"));
                 } else if is_talked_to {
                     self.go_live(false);
                 }
@@ -193,9 +189,6 @@ impl App {
     }
 
     fn failed(&mut self, error: ErrorEvent) {
-        if matches!(&*error.code, "insert" | "bad_event") {
-            self.inserted("Insert did not run");
-        }
         let said = std::mem::take(&mut self.said);
         if error.speech_fallback == Some(true) && !said.is_empty() {
             return self.understand_here(said, error);
@@ -229,7 +222,7 @@ impl App {
         match sees {
             Sees::Screen => {}
             Sees::Hidden(Hold::NoAccess) => self.look_at_permissions(),
-            Sees::Hidden(why) => self.mention(&Notice::line(why.advice())),
+            Sees::Hidden(why) => self.notify(&Notice::line(why.advice())),
             // It tries again by itself.
             Sees::Lost { again: true, .. } => {}
             Sees::Lost { why, .. } => {

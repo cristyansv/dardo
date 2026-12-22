@@ -10,6 +10,7 @@ mod camera;
 mod elements;
 mod gate;
 mod hold;
+mod hurried;
 mod jpeg;
 mod pace;
 mod pixels;

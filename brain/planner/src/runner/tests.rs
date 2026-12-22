@@ -390,11 +390,15 @@ async fn a_line_for_a_screen_that_is_gone_does_not_run() {
 
 #[tokio::test(start_paused = true)]
 async fn nothing_acts_on_a_screen_from_before_a_hold() {
-    let world = World::new(settings());
+    let mut world = World::new(settings());
     world.hold.report(Some("a password field".into()));
     let log = on(&world, &["click 10 10", "type \"x\""]).await;
     assert!(log.len() == 1 && log[0].contains("a password field"), "{log:?}");
     assert!(world.hands.ran().is_empty());
+    // What is about nothing on it does.
+    world.settings.blind = true;
+    on(&world, &["type \"x\""]).await;
+    assert_eq!(world.hands.ran(), ["type \"x\""]);
 }
 
 #[tokio::test(start_paused = true)]

@@ -23,7 +23,7 @@ const RUNS_WITHIN: Duration = Duration::from_secs(30);
 const CONFIRMS_WITHIN: Duration = Duration::from_secs(60);
 const LISTS_WITHIN: Duration = Duration::from_secs(2);
 /// Of one element only. A line waits for it.
-const TELLS_WITHIN: Duration = Duration::from_millis(300);
+pub const TELLS_WITHIN: Duration = Duration::from_millis(300);
 
 pub struct Client {
     pub wire: Rc<Wire>,
@@ -153,14 +153,14 @@ impl Client {
 
     /// What has the keys once they are where the last line put them, of an app
     /// that can `ax.focus`.
-    pub async fn focused(&self, clock: SessionClock) -> Option<Element> {
+    pub async fn focused(&self, clock: SessionClock, within: Duration) -> Option<Element> {
         let settles_in = self.settles.get() - clock.now();
         sleep(Duration::from_secs_f64(settles_in.max(0.0))).await;
         let query = AxQuery {
             focus: Some(true),
             ..AxQuery::default()
         };
-        self.list(query, TELLS_WITHIN).await?.pop()
+        self.list(query, within).await?.pop()
     }
 
     async fn list(&self, query: AxQuery, limit: Duration) -> Option<Vec<Element>> {

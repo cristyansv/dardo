@@ -95,6 +95,11 @@ impl Tools {
         self.desk.tasks()
     }
 
+    /// One of the user's own words, or none of them any more.
+    pub fn learn(&self, word: &str, on: bool) -> Result<(), String> {
+        self.desk.learn(word, on)
+    }
+
     /// Stop everything that works for the user.
     pub async fn stop(&self) {
         self.let_go();

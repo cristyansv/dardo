@@ -5,12 +5,12 @@ use std::sync::Arc;
 
 use dardo_app::{Provider, Secrets, SpeechModel};
 use dardo_http::Http;
-use dardo_kernel::config::{Env, Sources};
+use dardo_kernel::config::Env;
 use dardo_kernel::connection::Connection;
 use dardo_kernel::{Config, Job};
 use dardo_models::claude_process::ClaudeCode;
 use dardo_models::servers::Found;
-use dardo_models::{accounts, key_check, servers};
+use dardo_models::{accounts, servers};
 use dardo_speech::{MODELS, Store, find};
 use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, join};
@@ -31,15 +31,6 @@ impl Brains {
     pub fn new(env: Env, keys: Arc<dyn Secrets>) -> Brains {
         let http = Http::new();
         Brains { env, http, keys }
-    }
-
-    /// What the user wrote in their own file, and nothing they chose here.
-    fn settings(&self) -> Option<Config> {
-        let sources = Sources {
-            env: self.env.clone(),
-            ..Sources::default()
-        };
-        Config::load(sources).ok()
     }
 }
 
@@ -65,28 +56,10 @@ impl dardo_app::Brains for Brains {
         look.boxed_local()
     }
 
-    fn try_key(&self, name: &str, key: &str) -> LocalBoxFuture<'static, Result<(), String>> {
-        let (http, name, key) = (self.http.clone(), name.to_owned(), key.to_owned());
-        let settings = self.settings();
-        let ask = async move {
-            // With a mistake in the user's file nobody knows where it goes.
-            let Some(config) = settings else { return Ok(()) };
-            let mut vendors = config.key_envs.iter();
-            match vendors.find(|(_, names)| names.contains(&name)) {
-                Some((vendor, _)) => key_check::check(vendor, &key, &config, &http).await,
-                None => Ok(()),
-            }
-        };
-        ask.boxed_local()
-    }
-
     fn speech_models(&self) -> Vec<SpeechModel> {
         let store = Store::new(&self.env);
         let describe = |model: &dardo_speech::SpeechModel| SpeechModel {
             spec: model.spec.into(),
-            name: model.title.into(),
-            about: model.about.into(),
-            megabytes: (model.bytes() / 1_000_000) as u32,
             is_here: store.has(model),
         };
         MODELS.iter().map(describe).collect()
@@ -99,11 +72,6 @@ impl dardo_app::Brains for Brains {
             store.install(model, &http, told).await.map_err(|why| why.reason())
         };
         fetch.boxed_local()
-    }
-
-    fn delete(&self, spec: &str) -> Result<(), String> {
-        let model = find(spec).map_err(|why| why.to_string())?;
-        Store::new(&self.env).remove(model).map_err(|why| why.to_string())
     }
 
     fn install_claude(&self) -> LocalBoxFuture<'static, Result<(), String>> {
@@ -146,12 +114,12 @@ async fn let_others_in(brain: Rc<dardo_server::Brain>) {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::time::Duration;
 
     use dardo_app::testing::{FakeSecrets, home};
     use dardo_app::{Brains as _, Missing};
-    use dardo_http::testing::{Answer, StubServer};
+    use dardo_http::testing::StubServer;
+    use dardo_kernel::config::Sources;
     use dardo_server::answering;
     use tempfile::TempDir;
     use tokio::time::{sleep, timeout};
@@ -194,45 +162,24 @@ mod tests {
         until(async || answering(home.path()).await.is_empty()).await;
     }
 
-    #[tokio::test]
-    async fn a_key_is_tried_where_the_users_own_file_sends_it() {
-        let server = StubServer::start([Answer::status(401, "{}")]);
-        let (home, brains) = brains(&[]);
-        assert_eq!(brains.try_key("NOBODYS_KEY", "k").await, Ok(()));
-        let folder = home.path().join(".config/dardo");
-        fs::create_dir_all(&folder).unwrap();
-        let file = folder.join("config.toml");
-        fs::write(&file, format!("[base_urls]\nopenai = '{}'", server.url("/v1"))).unwrap();
-        assert!(brains.try_key("OPENAI_API_KEY", "k").await.is_err());
-        assert_eq!(server.requests()[0].header("authorization"), Some("Bearer k"));
-        fs::write(&file, "provider = 7").unwrap();
-        assert_eq!(
-            brains.try_key("OPENAI_API_KEY", "k").await,
-            Ok(()),
-            "nobody knows where"
-        );
-    }
-
     #[test]
     fn speech_models_say_what_they_are_and_whether_they_are_here() {
         let (_home, brains) = brains(&[]);
         let models = brains.speech_models();
         assert_eq!(models.len(), MODELS.len());
-        assert_eq!(
-            (&*models[0].spec, models[0].megabytes),
-            ("cohere:transcribe-2-nano", 481)
-        );
-        assert!(models.iter().all(|model| !model.is_here && !model.name.is_empty()));
-        assert_eq!(brains.delete("parakeet:v3"), Ok(()), "it is not there");
-        assert!(brains.delete("nobody:1").unwrap_err().contains("nobody:1"));
+        assert_eq!(models[0].spec, "cohere:transcribe-2-nano");
+        assert!(models.iter().all(|model| !model.is_here));
     }
 
     #[tokio::test]
     async fn who_has_nothing_yet_hears_what_each_needs() {
         let nobody = StubServer::start([]).url("/v1");
         let (_home, brains) = brains(&[("DARDO_OLLAMA_BASE_URL", &nobody)]);
-        let config = Rc::new(brains.settings().unwrap());
-        let providers = brains.providers(config).await;
+        let config = Config::load(Sources {
+            env: brains.env.clone(),
+            ..Sources::default()
+        });
+        let providers = brains.providers(Rc::new(config.unwrap())).await;
         assert!(providers.iter().all(|one| one.problem.is_some()), "{providers:?}");
         assert_eq!(providers[0].missing, Some(Missing::Program));
         assert!(brains.sign_in_to_claude().await.is_err());

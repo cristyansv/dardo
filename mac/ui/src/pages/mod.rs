@@ -11,6 +11,7 @@ pub mod first_steps;
 pub mod history;
 pub mod how;
 pub mod menu_box;
+pub mod my_words;
 pub mod settings;
 mod version;
 

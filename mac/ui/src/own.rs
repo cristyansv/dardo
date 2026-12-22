@@ -24,6 +24,9 @@ pub struct Own {
     /// It asks them there whether to delete it all.
     pub forgets: bool,
 
+    /// What they write to have it among their words.
+    pub new_word: String,
+
     /// The next keys they press are the ones to talk.
     pub is_recording: bool,
     /// Why the last ones cannot be.
@@ -69,6 +72,7 @@ pub enum Todo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Window {
     Settings,
+    MyWords,
     History,
     FirstSteps,
 }
@@ -90,6 +94,7 @@ impl Default for Own {
             search: String::new(),
             task: None,
             forgets: false,
+            new_word: String::new(),
             is_recording: false,
             refusal: None,
             was_needed: false,

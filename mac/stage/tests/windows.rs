@@ -146,16 +146,17 @@ mod windows {
             }
         }
 
-        /// So long after the start, with the pointer there.
-        fn frame(&self, pointer: Point, ms: u64) {
-            self.moved(pointer, false, ms);
+        /// So long after the start, with the pointer there. Gives back when it
+        /// wants the next one.
+        fn frame(&self, pointer: Point, ms: u64) -> Option<Instant> {
+            self.moved(pointer, false, ms)
         }
 
         /// By Dardo itself, or by the user.
-        fn moved(&self, pointer: Point, is_posted: bool, ms: u64) {
+        fn moved(&self, pointer: Point, is_posted: bool, ms: u64) -> Option<Instant> {
             self.desk.point(pointer);
             self.overlay.moved(is_posted);
-            autoreleasepool(|_| self.overlay.frame(self.start + Duration::from_millis(ms)));
+            autoreleasepool(|_| self.overlay.frame(self.start + Duration::from_millis(ms)))
         }
 
         fn draw(&mut self, text: &str, on: Display) {
@@ -483,9 +484,10 @@ mod windows {
         let mut world = World::new(marker);
         let hours = "\\n- **10:00** Review of the budget".repeat(20);
         world.draw(&format!("answer \"## Today{hours}\""), MAIN);
-        // How long each line is, on the sheet under the text.
-        let lines = |world: &World, ms: u64| -> Vec<f64> {
-            world.frame(AWAY, ms);
+        // How long each line is, on the sheet under the text, and whether the
+        // next frame comes at once.
+        let lines = |world: &World, ms: u64| -> (Vec<f64>, bool) {
+            let next = world.frame(AWAY, ms);
             let text = text_in(&world.window_at(ANSWER).contentView().unwrap()).unwrap();
             let scroll = text.enclosingScrollView().unwrap();
             let sheet = scroll.documentView().unwrap();
@@ -500,9 +502,10 @@ mod windows {
                 .into_iter()
                 .filter_map(|layer| layer.downcast::<CAGradientLayer>().ok());
             let long = |line: &CAGradientLayer| if line.isHidden() { 0.0 } else { line.frame().size.width };
-            lines.map(|line| long(&line)).collect()
+            let is_next = next == Some(world.start + Duration::from_millis(ms));
+            (lines.map(|line| long(&line)).collect(), is_next)
         };
-        let [none, half, all] = [150, 270, 390].map(|ms| lines(&world, ms));
+        let [(none, _), (half, goes_on), (all, _)] = [150, 270, 390].map(|ms| lines(&world, ms));
         assert_eq!(all.len(), 20, "none is under the title");
         assert!(all.iter().all(|long| *long > 30.0 && *long < 60.0), "{all:?}");
         assert!(
@@ -513,7 +516,8 @@ mod windows {
             half.iter().zip(&all).all(|(half, all)| (half - all / 2.0).abs() < 0.5),
             "{half:?} {all:?}"
         );
-        assert_eq!(lines(&world, 700), all);
+        assert!(goes_on, "until all of them is there");
+        assert_eq!(lines(&world, 700), (all, false));
     }
 
     fn the_size_of_what_is_read(marker: MainThreadMarker) {

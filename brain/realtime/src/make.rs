@@ -154,7 +154,7 @@ impl Choice<'_> {
         let can_check = can_check(&parts.finder);
         let brief = Brief {
             model: self.model,
-            instructions: &prompt::instructions(parts.platform, can_check),
+            instructions: &config.words.after(prompt::instructions(parts.platform, can_check)),
             tools: &prompt::tools(can_check),
             silence_ms: config.live_silence_ms,
             speak: parts.speak,

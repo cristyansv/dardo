@@ -217,8 +217,6 @@ pub fn new() -> View {
             agreed: Some(["Anthropic".into()].into()),
             ..Settings::default()
         }),
-        model: "claude-code:claude-opus-5-6".into(),
-        listener: "cohere:transcribe-2-nano".into(),
         sharing: Some(sharing()),
         doing: Some(Label::Listening),
         ..View::default()
@@ -254,6 +252,19 @@ pub fn with_news(update: Update) -> View {
     }
 }
 
+/// Their own words, the last one at the end.
+pub fn with_words(words: &[&str]) -> View {
+    let ready = ready();
+    let settings = Settings {
+        words: words.iter().map(|word| word.to_string()).collect(),
+        ..Settings::clone(&ready.settings)
+    };
+    View {
+        settings: Arc::new(settings),
+        ..ready
+    }
+}
+
 /// They turned that off.
 pub fn muted() -> View {
     let settings = Settings {
@@ -272,7 +283,7 @@ pub fn loading() -> View {
     View {
         talk: Talk::LiveStarts,
         download: Some(Download {
-            spec: new().listener,
+            spec: "cohere:transcribe-2-nano".into(),
             share: Ok(0.62),
         }),
         ..new()

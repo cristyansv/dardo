@@ -172,7 +172,7 @@ fn is_page_to_write_in(element: &Element) -> bool {
     element.takes_text == Some(true) && !SINGLE_LINE_ROLES.contains(&element.role.as_str())
 }
 
-pub(crate) fn is_password(element: &Element) -> bool {
+pub fn is_password(element: &Element) -> bool {
     element.role == PASSWORD_ROLE
 }
 

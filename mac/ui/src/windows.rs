@@ -17,6 +17,7 @@ pub struct Windows {
     mtm: MainThreadMarker,
     pub menu_box: MenuBox,
     settings: OnceCell<OnePage>,
+    my_words: OnceCell<OnePage>,
     history: OnceCell<History>,
     first_steps: OnceCell<OnePage>,
 }
@@ -26,6 +27,7 @@ impl Windows {
         Windows {
             menu_box: MenuBox::new(&act, moved.clone(), mtm),
             settings: OnceCell::new(),
+            my_words: OnceCell::new(),
             history: OnceCell::new(),
             first_steps: OnceCell::new(),
             act,
@@ -36,11 +38,13 @@ impl Windows {
 
     pub fn shown(&self) -> Vec<Shown> {
         let settings = self.settings.get().filter(|settings| settings.frame.is_open());
+        let my_words = self.my_words.get().filter(|words| words.frame.is_open());
         let history = self.history.get().filter(|history| history.frame.is_open());
         let steps = self.first_steps.get().filter(|steps| steps.frame.is_open());
         let all = [
             self.menu_box.is_open().then_some(Shown::Box),
             settings.map(|_| Shown::Settings),
+            my_words.map(|_| Shown::MyWords),
             history.map(|_| Shown::History),
             steps.map(|_| Shown::FirstSteps),
         ];
@@ -51,6 +55,7 @@ impl Windows {
         match content {
             Content::Box(page) => self.menu_box.show(page, is_news),
             Content::Settings(page) => self.settings().show(page, is_news),
+            Content::MyWords(page) => self.my_words().show(page, is_news),
             Content::History {
                 search,
                 tasks,
@@ -64,6 +69,7 @@ impl Windows {
     pub fn frame(&self, window: Window) -> &Frame {
         match window {
             Window::Settings => &self.settings().frame,
+            Window::MyWords => &self.my_words().frame,
             Window::History => &self.history().frame,
             Window::FirstSteps => &self.first_steps().frame,
         }
@@ -71,6 +77,10 @@ impl Windows {
 
     fn settings(&self) -> &OnePage {
         self.settings.get_or_init(|| self.one_page("Settings", 500.0))
+    }
+
+    fn my_words(&self) -> &OnePage {
+        self.my_words.get_or_init(|| self.one_page("My words", 380.0))
     }
 
     fn history(&self) -> &History {

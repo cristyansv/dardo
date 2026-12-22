@@ -83,14 +83,7 @@ impl App {
     /// is no reason to wait: it goes on by itself.
     fn is_quiet(&self) -> bool {
         // They wait for these, and would have to begin once more.
-        let mut errands = [
-            Errand::Download,
-            Errand::Words,
-            Errand::Claude,
-            Errand::Key,
-            Errand::Permissions,
-        ]
-        .iter();
+        let mut errands = [Errand::Download, Errand::Words, Errand::Claude, Errand::Permissions].iter();
         let is_busy = self.is_at_work()
             || self.wants_anything()
             || self.live.is_in_talk()

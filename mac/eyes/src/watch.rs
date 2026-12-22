@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 use std::time::Instant;
 
 use dardo_system::{Desk, Mac, OwnWindows};
@@ -14,6 +14,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use crate::aim::Aim;
 use crate::audience::Audience;
 use crate::camera::Refused;
+use crate::hurried;
 use crate::pace::{Acted, Pace};
 use crate::secrets::{self, Accessibility};
 use crate::seen::{Options, Seen, Sight};
@@ -46,14 +47,14 @@ pub fn watch(
     let (from_stream, from_looker) = (events.clone(), events.clone());
     let look = move || {
         let found = move |found| {
-            let _ = from_looker.send(Event::Found(found));
+            let _ = from_looker.send(Event::Found(found, Instant::now()));
         };
         let looker = Accessibility::new(desk.clone(), options.note, found);
         let aim = Aim::new(sight, options.longest, desk.clone(), own, Stream::new(from_stream));
         let pace = Pace::new(options.pace, acted);
         Watcher::new(aim, pace, looker, desk, watching, options.quality, Instant::now()).run(&coming);
     };
-    let thread = thread::Builder::new().name("eyes".into()).spawn(look).ok();
+    let thread = hurried::spawn("eyes", look).ok();
     if thread.is_none() {
         audience.end(Refused::Failed.into());
     }
