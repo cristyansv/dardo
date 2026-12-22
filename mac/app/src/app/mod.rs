@@ -110,8 +110,10 @@ struct App {
     is_stale: bool,
     /// What `freefall doctor` knows of the app.
     check: Option<AppCheck>,
-    /// When somebody last did or said something.
+    /// When somebody last did something, or it did something for them.
     stirred: Instant,
+    /// A newer version waits until nobody would notice.
+    is_due: bool,
     /// A newer version has its place, and begins once this one is gone.
     is_replaced: bool,
 }
@@ -151,6 +153,8 @@ enum Errand {
     /// A pause, and then what failed.
     Again,
     Updates,
+    /// To look for a moment for the newer version.
+    Gap,
     Install,
 }
 
@@ -212,6 +216,7 @@ impl App {
             is_stale: false,
             check: None,
             stirred: Instant::now(),
+            is_due: false,
             is_replaced: false,
         };
         app.look_at_permissions();
@@ -318,6 +323,7 @@ impl App {
         self.follow_voice();
         self.look_for_needs();
         self.look_for_updates();
+        self.look_for_a_gap();
         self.hint();
         self.deliver();
     }
