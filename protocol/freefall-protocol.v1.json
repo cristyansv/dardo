@@ -457,9 +457,10 @@
     },
     "LiveTranscript": {
       "x-events": ["live.transcript"], "x-direction": "brain-to-client",
+      "description": "What was said so far, from its start. An empty text of the agent, final: it is through with what the user said, or with a noise, also when nothing came of it. Not every service tells.",
       "type": "object", "required": ["role", "text"], "additionalProperties": false,
       "properties": {"role": {"enum": ["user", "agent"]}, "text": {"type": "string"}, "final": {"type": "boolean"}},
-      "examples": [{"role": "agent", "text": "Opening the search field", "final": false}]
+      "examples": [{"role": "agent", "text": "Opening the search field", "final": false}, {"role": "agent", "text": "", "final": true}]
     },
     "LiveActivity": {
       "x-events": ["live.activity"], "x-direction": "brain-to-client",

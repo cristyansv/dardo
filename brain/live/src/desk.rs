@@ -25,6 +25,9 @@ pub enum News {
     /// What the model answers, from the start of its reply. It goes on while
     /// it is not complete.
     Answers { words: String, complete: bool },
+    /// The model is through with what they said until now. It may not have been
+    /// for it, or only a noise: then nothing else is told.
+    Through,
     /// The model's voice, to play after what plays now: 16-bit samples at
     /// [`crate::RATE`], the low byte first.
     Voice(Vec<u8>),

@@ -27,6 +27,8 @@ const BRAIN: Duration = Duration::from_secs(60);
 
 /// On a phone call they are silent for so long while the other one talks.
 const RECENT: Duration = Duration::from_secs(10);
+/// The longest wait for an answer. Some services do not say that they have none.
+const ANSWERS: Duration = Duration::from_secs(60);
 
 /// How far the brain is with it.
 #[derive(Debug, PartialEq, Default)]
@@ -47,8 +49,11 @@ pub(super) enum Live {
 pub(super) enum Voice {
     Nobody,
     Talks,
-    /// Until then.
-    Talked(Instant),
+    Talked {
+        until: Instant,
+        /// The brain is through with it, whether it was for it or not.
+        is_answered: bool,
+    },
 }
 
 impl Live {
@@ -63,7 +68,19 @@ impl Live {
             Live::On { voice, .. } => match voice {
                 Voice::Nobody => false,
                 Voice::Talks => true,
-                Voice::Talked(until) => until.elapsed() <= RECENT,
+                Voice::Talked { until, .. } => until.elapsed() <= RECENT,
+            },
+            Live::Off | Live::Starts => false,
+        }
+    }
+
+    /// Somebody talks, or what they said may still be for it.
+    pub fn is_in_talk(&self) -> bool {
+        match self {
+            Live::On { voice, .. } => match voice {
+                Voice::Nobody => false,
+                Voice::Talks => true,
+                Voice::Talked { until, is_answered } => !is_answered && until.elapsed() < ANSWERS,
             },
             Live::Off | Live::Starts => false,
         }
@@ -73,8 +90,22 @@ impl Live {
         if let Live::On { voice, .. } = self {
             *voice = match talks {
                 true => Voice::Talks,
-                false => Voice::Talked(Instant::now()),
+                false => Voice::Talked {
+                    until: Instant::now(),
+                    is_answered: false,
+                },
             };
+        }
+    }
+
+    /// The brain is through with all that they said until now.
+    pub fn answers(&mut self) {
+        if let Live::On {
+            voice: Voice::Talked { is_answered, .. },
+            ..
+        } = self
+        {
+            *is_answered = true;
         }
     }
 }

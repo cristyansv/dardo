@@ -176,6 +176,9 @@ impl Talk {
                     self.asks = words.contains(QUESTION_MARKS);
                     self.answer(words, true);
                 }
+                if self.calls.work() == Work::Nothing {
+                    self.desk.tell(News::Through);
+                }
             }
             Event::Problem(why) => self.desk.tell(News::Problem(why)),
         }
@@ -361,6 +364,26 @@ mod tests {
                 [answers("Yes.", true), answers("Done", false), answers("Done", true)]
             );
             assert_eq!(news[6..], [answers(" ", false)]);
+        })
+        .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn it_is_through_when_a_reply_leaves_nothing_to_do() {
+        Scene::play(facts(), false, async |scene| {
+            let desk = &scene.world.desk;
+            let room = [Event::Talking(true), heard("and then", true), Event::Talking(false)];
+            scene.says(room).await;
+            assert_eq!(desk.through.take(), 0, "it may be for it");
+            scene.says([Event::Finished]).await;
+            assert_eq!(desk.through.take(), 1, "it was not");
+            desk.takes.set(Duration::from_secs(5));
+            scene.acts("c1", "press a").await;
+            scene.says([Event::Finished]).await;
+            assert_eq!(desk.through.take(), 0, "it works");
+            sleep(Duration::from_secs(6)).await;
+            scene.says([Event::Finished]).await;
+            assert_eq!(desk.through.take(), 1);
         })
         .await;
     }
