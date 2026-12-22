@@ -78,7 +78,14 @@ mod eyes {
         fn look_at(window: Window, desk: Arc<dyn Desk>) -> World {
             let since = Instant::now();
             let sight = Sight::App(window.pid().to_string());
-            let (eyes, mut coming) = watch(sight, Options::default(), desk.clone(), OwnWindows::default());
+            let nobody_acts = Box::new(|| None);
+            let (eyes, mut coming) = watch(
+                sight,
+                Options::default(),
+                desk.clone(),
+                OwnWindows::default(),
+                nobody_acts,
+            );
             let (told, seen) = channel();
             thread::spawn(move || {
                 while let Some(seen) = coming.blocking_recv() {
