@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use freefall_gate::{is_password, takes_text};
+use freefall_gate::{is_password, sends_with_return, takes_text};
 use freefall_instant::{Intent, Situation, did_not_run, pixel_at, recognize};
 use freefall_lines::Element;
 use freefall_live::Ordered;
@@ -59,6 +59,11 @@ impl Instant {
         self.intent.is_harmless()
     }
 
+    /// They said to send what was written before, and that is all of it.
+    pub fn sends(&self) -> bool {
+        self.intent == Intent::Send { may_go_on: false }
+    }
+
     pub fn needs_an_app(&self) -> bool {
         self.intent.needs_an_app()
     }
@@ -68,6 +73,7 @@ impl Instant {
         let cause = match &self.intent {
             _ if !by_user => Cause::default(),
             Intent::Type(dictation) if dictation.is_sent => Cause::this_message(),
+            Intent::Send { .. } => Cause::this_message(),
             Intent::Type(_) => Cause::this_text(),
             _ => Cause::this_line(),
         };
@@ -77,13 +83,18 @@ impl Instant {
         }
     }
 
-    /// Its lines, for the screen as it is now. `None`: a text is dictated, and
-    /// a model has to find where it goes. The error is for the user.
+    /// Its lines, for the screen as it is now. `None`: a model has to find
+    /// where a text goes, or how it is sent. The error is for the user.
     pub async fn lines(&self, place: &Workplace) -> Result<Option<Vec<String>>, String> {
         if place.terms.mode() == Mode::Guide && self.intent != Intent::Clear {
             return Err(did_not_run(&self.title, "guide_mode"));
         }
         if matches!(self.intent, Intent::Type(_)) && !self.has_a_place(place).await? {
+            return Ok(None);
+        }
+        // Elsewhere a button does it, or other keys.
+        let sends = matches!(self.intent, Intent::Send { .. });
+        if sends && !keys(place).await.is_some_and(|field| sends_with_return(&field)) {
             return Ok(None);
         }
         let screen = &place.screen;
@@ -193,8 +204,10 @@ fn unseen(place: &Workplace) -> String {
 mod tests {
     use std::rc::Rc;
 
+    use freefall_instant::Last;
     use freefall_kernel::Config;
     use freefall_kernel::testing::ScriptedModel;
+    use freefall_lines::testing::line;
     use freefall_protocol::Origin;
     use serde_json::{Value, json};
     use tokio::task::JoinHandle;
@@ -456,11 +469,18 @@ mod tests {
                 json!([null]),
                 "instant: press return on \"Message\" (ok)",
             ),
+            (
+                "Envíalo.",
+                json!([true]),
+                "“Envíalo.” did not run: the text is still in its field",
+            ),
         ] {
             let asked = json!({"mode": "drive", "capabilities": ["ax.focus"]});
             let world = World::with(asked, ScriptedModel::new([""; 0]), judged_by_words());
             world.app.focused.replace(Some(named("AXTextArea", "Message")));
             world.app.stays_unsent.set(true);
+            let wrote = Last::of(&line("type \"llego tarde\""), world.place.clock.now());
+            world.place.client.last.replace(wrote);
             say(&world, says).await;
             let told: Vec<Value> = world
                 .app
@@ -470,6 +490,19 @@ mod tests {
                 .collect();
             assert_eq!(json!(told), sends, "{says}");
             assert_eq!(last_note(&world), note);
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn send_it_needs_no_model_where_return_sends() {
+        for (field, sent) in [("Message", "press return"), ("Description", "press cmd+return")] {
+            let asked = json!({"mode": "drive", "capabilities": ["ax.focus"]});
+            let by_a_model = ScriptedModel::new(["press cmd+return\ndone \"sent\"\n"]);
+            let world = World::with(asked, by_a_model, judged_by_words());
+            world.app.focused.replace(Some(named("AXTextArea", field)));
+            say(&world, "Escribe llego tarde.").await;
+            say(&world, "Envíalo.").await;
+            assert_eq!(world.app.lines()[..2], ["type \"llego tarde\"", sent], "{field}");
         }
     }
 

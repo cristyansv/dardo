@@ -118,7 +118,10 @@ impl Desk for LiveDesk {
 
     fn order(&self, words: &str) -> Option<Order> {
         let order = Instant::read(words, None, true, &self.place)?;
-        let (is_harmless, place) = (order.is_harmless(), self.place.clone());
+        let place = self.place.clone();
+        // "Send it" may go on with "to Ana". Ultra fast it does not wait for
+        // that.
+        let is_harmless = order.is_harmless() || place.terms.ultra_fast && order.sends();
         let run = Box::pin(async move {
             let Some(turn) = place.floor.take() else {
                 return Ordered::Failed(order.give_back(&place, BUSY.into()));

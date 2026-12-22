@@ -56,7 +56,10 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
         return None;
     }
     let bare = without_courtesies(text);
-    if situation.overheard && bare.is_for_anybody() {
+    let last = situation.last.as_ref().filter(|last| last.is_fresh(situation.now));
+    // "Okay, pause" is, and so is "okay, send it" unless a text waits for that.
+    let is_for_anybody = situation.overheard && bare.is_for_anybody();
+    if is_for_anybody && (bare.asks || !last.is_some_and(Last::waits)) {
         return None;
     }
     // Before anything else: "gracias" and "por favor" may be what to type.
@@ -86,7 +89,6 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
     if !request.contains(QUOTATION_MARKS) {
         let words: Vec<&str> = iter::once(verb).chain(words.iter().skip(taken).copied()).collect();
         let (words, little) = without_a_bit(&words);
-        let last = situation.last.as_ref().filter(|last| last.is_fresh(situation.now));
         // The programs for the other systems show no cards.
         let is_mac = situation.platform == Platform::Macos;
         if is_mac && cards::are_to_go(&words, last.is_some_and(Last::shows)) {
@@ -94,7 +96,7 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
         }
         if let Some(last) = last {
             let more = last.more(&words, little);
-            if more.is_some() || last.is_unclear(&words) {
+            if more.is_some() || is_for_anybody || last.is_unclear(&words) {
                 return more;
             }
         }

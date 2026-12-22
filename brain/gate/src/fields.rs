@@ -142,7 +142,11 @@ static EDITOR_AREA: LazyLock<Regex> = LazyLock::new(|| {
 /// line.
 static CHAT_OR_TERMINAL: LazyLock<Regex> = LazyLock::new(|| {
     let chat = "chat|message|reply|comment|ask|prompt|agent|composer|copilot|assistant|send|question|post|write|input";
-    compile(&format!("{BEFORE}(?:{chat}|(?:{TERMINALS}){AFTER})"), IGNORE_CASE)
+    let others = "mensaje|mensagem|nachricht|escrib|respond|respuesta|pregunta";
+    compile(
+        &format!("{BEFORE}(?:{chat}|{others}|(?:{TERMINALS}){AFTER})"),
+        IGNORE_CASE,
+    )
 });
 const TERMINALS: &str = "terminal|console|shell|bash|zsh|fish|powershell|pwsh|cmd|ssh|tty";
 /// Where a page asks for the code that it has sent: "Verification code", "Digit
@@ -255,6 +259,13 @@ pub(crate) fn return_may_send(element: &Element, plain: bool) -> bool {
     let starts_a_line = |app: &str| is_document(element, app) || is_quiet(element, app);
     let is_mail = || plain && is_mail_body(element);
     keeps_return(element) && !is_mail() && !app.is_some_and(starts_a_line)
+}
+
+/// Return sends what is written there, or runs it: a chat, a prompt or a
+/// terminal, and nothing that only might be one.
+pub fn sends_with_return(element: &Element) -> bool {
+    let is_one = is_terminal(element) || reads_like_a_chat(element);
+    is_one && return_may_send(element, true) && !is_mail(element) && !signs_in(element)
 }
 
 /// What is written there is for somebody, and waits to be sent.
@@ -494,6 +505,29 @@ mod tests {
             let el = of(app, el);
             assert_eq!(return_may_send(&el, true), sends, "{el:?}");
             assert!(return_may_send(&el, false), "{el:?}");
+        }
+    }
+
+    #[test]
+    fn return_sends_for_certain_in_a_chat_and_in_a_terminal() {
+        let area = |name: &str| element("AXTextArea", name);
+        for (app, el, sends) in [
+            ("com.apple.Terminal", area(""), true),
+            ("com.googlecode.iterm2", area("shell"), true),
+            ("com.apple.MobileSMS", element("AXTextField", "Message"), true),
+            ("net.whatsapp.WhatsApp", area("Escribe un mensaje"), true),
+            ("com.google.Chrome", area("Write your prompt to Claude"), true),
+            ("com.google.Chrome", area("Message Body"), false),
+            ("com.google.Chrome", area("Description"), false),
+            (
+                "com.google.Chrome",
+                element("AXSecureTextField", "Terminal password"),
+                false,
+            ),
+            ("com.apple.mail", element("AXTextField", "Subject"), false),
+            ("com.apple.Notes", area("Note"), false),
+        ] {
+            assert_eq!(sends_with_return(&of(app, el.clone())), sends, "{app} {el:?}");
         }
     }
 

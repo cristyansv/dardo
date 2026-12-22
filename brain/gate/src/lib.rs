@@ -55,7 +55,7 @@ pub mod words;
 pub use asked_for::{AskedFor, asks_first, refers_back};
 pub use effect::Effect;
 pub use fast_path::AX_FOCUS_FAILED;
-pub use fields::{is_password, keeps_return, takes_text};
+pub use fields::{is_password, keeps_return, sends_with_return, takes_text};
 pub use gate::{Ask, Asks, Confirm, Gate, Landing, Settings};
 pub use keyboard::Keyboard;
 pub use reply::{Question, Reply, is_an_answer, stops_nothing};

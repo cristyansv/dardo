@@ -1,7 +1,7 @@
 //! What the agent did last. Right after it, "more", "back up" or "the next
 //! one" says enough.
 
-use freefall_lines::keys::{Key, is_media};
+use freefall_lines::keys::{Key, has_line_break, is_media};
 use freefall_lines::{Command, Reach, Verb};
 
 use crate::Intent;
@@ -11,6 +11,8 @@ use crate::scroll::{A_BIT, ANOTHER_PAGE};
 
 /// How many seconds such a word is still about it.
 const FRESH: f64 = 15.0;
+/// Before they say that a text may go, they read it.
+const READS: f64 = 120.0;
 
 const SAME: &[&str] = &["again|more|mas", "once more", "one more time", "otra vez"];
 const ANOTHER: &[&str] = &["another [one]", "otra"];
@@ -30,6 +32,14 @@ const SOFTER: &[&str] = &["bajalo|bajala [mas]", "mas bajo|baja|flojo"];
 const NEXT: &[&str] = &["next [one]", "[la] siguiente"];
 const PREVIOUS: &[&str] = &["previous [one]", "[la] anterior"];
 const PLAY: &[&str] = &["play", "dale al play"];
+/// Of a text that waits to be sent.
+const SEND_IT: &[&str] = &[
+    "[and] [now] send it [now|off]",
+    "[y] [ya] envialo|mandalo [ya|ahora]",
+    "[y] dale a enviar",
+];
+/// So begins "send the report", too.
+const SEND: &[&str] = &["[and] send", "[y] envia|manda|enviar [ya]"];
 
 /// The keys for less and for more.
 const LEVELS: [[Key; 2]; 2] = [["volumedown", "volumeup"], ["brightnessdown", "brightnessup"]];
@@ -46,6 +56,8 @@ pub struct Last {
 enum Act {
     Scroll(Reach),
     Key(Key),
+    /// It wrote a text, and nothing sent it.
+    Writes,
     /// It showed something of its own: a card, a bubble, a drawing.
     Shows,
     /// There is no more of it to ask for. "Close it" is about what it brought.
@@ -59,6 +71,7 @@ impl Last {
         let act = match &line.verb {
             Verb::Scroll { by, .. } if *by != Reach::Pixels(0, 0) => Act::Scroll(by.clone()),
             Verb::Press(keys) => media(keys).unwrap_or(Act::Else),
+            Verb::Type(text) if !has_line_break(text) => Act::Writes,
             Verb::Draw(_) | Verb::Point(..) => Act::Shows,
             Verb::Clear => Act::Else,
             _ if line.acts() => Act::Else,
@@ -87,8 +100,14 @@ impl Last {
         self.act == Act::Shows
     }
 
+    /// It wrote a text that nobody has sent yet.
+    pub fn waits(&self) -> bool {
+        self.act == Act::Writes
+    }
+
     pub fn is_fresh(&self, now: f64) -> bool {
-        (0.0..=FRESH).contains(&(now - self.at))
+        let lasts = if self.waits() { READS } else { FRESH };
+        (0.0..=lasts).contains(&(now - self.at))
     }
 
     /// What the words ask for after it. `little`: they also said "a bit".
@@ -116,6 +135,10 @@ impl Last {
                 return Some(Intent::Scroll(by));
             }
             Act::Key(key) => *key,
+            Act::Writes => {
+                let may_go_on = says(&[SEND]);
+                return (may_go_on || says(&[SEND_IT])).then_some(Intent::Send { may_go_on });
+            }
             Act::Shows | Act::Else => return None,
         };
         if let Some([less, more]) = level(key) {
@@ -184,6 +207,13 @@ mod tests {
             opened(12.0).unwrap()
         );
         assert_eq!(Last::said(1.0).after(None), Last::said(1.0));
+    }
+
+    #[test]
+    fn a_text_is_read_before_it_goes() {
+        let wrote = |text: &str| Last::of(&line(&format!("type {text:?}")), 0.0).unwrap();
+        assert!(wrote("hello").is_fresh(120.0) && !wrote("hello").is_fresh(121.0));
+        assert!(!wrote("hello\n").is_fresh(16.0), "it is sent");
     }
 
     #[test]

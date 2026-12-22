@@ -601,6 +601,44 @@ fn right_after_an_order_a_word_is_enough() {
 }
 
 #[test]
+fn what_was_written_goes_when_they_say_so() {
+    let send = [
+        "Envíalo.",
+        "Vale, envíalo.",
+        "Envíalo, por favor.",
+        "Envíalo ya.",
+        "Mándalo.",
+        "Y mándalo ya.",
+        "Dale a enviar.",
+        "Send it.",
+        "Okay, send it now.",
+        // More may come after these.
+        "Y envía.",
+        "Enviar.",
+        "Send.",
+    ];
+    assert_orders(after("type \"Hola\""), &[("press return", &send)]);
+    let more = [
+        "No lo envíes.",
+        "No, envíalo mañana.",
+        "Envíalo a Ana.",
+        "Envíaselo a Ana.",
+        "Envía el informe.",
+        "Send it to Ana.",
+        "Send the report.",
+        "Okay, pause.",
+        "Can you send it?",
+        "¿Lo envías?",
+    ];
+    assert_for_the_model(after("type \"Hola\""), &more);
+    // It has gone, or something else came after it.
+    for line in ["type \"Hola\\n\"", "press return", "click 10 10", "open \"Slack\""] {
+        assert_for_the_model(after(line), &send);
+    }
+    assert_for_the_model(LIVE, &send);
+}
+
+#[test]
 fn a_page_goes_to_its_parts_and_its_ends() {
     assert_orders(
         LIVE,
