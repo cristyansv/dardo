@@ -138,7 +138,9 @@ fn events(message: &Value) -> Vec<Event> {
             more().map(|words| Event::Heard { words, complete: false })
         }
         "conversation.item.input_audio_transcription.completed" => {
-            words(&message["transcript"]).map(|words| Event::Heard { words, complete: true })
+            // There are none in a noise.
+            let words = words(&message["transcript"]).unwrap_or_default();
+            Some(Event::Heard { words, complete: true })
         }
         "response.output_text.delta"
         | "response.output_audio_transcript.delta"

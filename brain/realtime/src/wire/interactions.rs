@@ -94,9 +94,9 @@ impl Interactions {
                 vec![Event::Heard { words, complete: false }]
             }
             "output.transcript.stop" if by_user => {
-                let words = self.said.remove(&id).filter(|words| !words.is_empty());
-                let all = words.map(|words| Event::Heard { words, complete: true });
-                all.into_iter().chain([Event::Talking(false)]).collect()
+                // There are none in a noise.
+                let words = self.said.remove(&id).unwrap_or_default();
+                vec![Event::Heard { words, complete: true }, Event::Talking(false)]
             }
             "output.transcript.stop" => vec![Event::Finished],
             _ => vec![],

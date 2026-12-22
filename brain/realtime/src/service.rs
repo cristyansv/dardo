@@ -41,7 +41,8 @@ pub struct Shot {
 pub enum Event {
     /// The user began or stopped talking.
     Talking(bool),
-    /// More of what they say. A complete one is all of it, from the start.
+    /// More of what they say. A complete one is all of it, from the start, and
+    /// has no words when it was only a noise.
     Heard {
         words: String,
         complete: bool,

@@ -6,12 +6,13 @@ use std::mem::take;
 use std::rc::Rc;
 use std::time::Duration;
 
+use freefall_gate::{Question, is_yes};
 use freefall_kernel::job::unless;
 use freefall_kernel::speech::Samples;
-use freefall_live::{Desk, News, QUESTION_MARKS, RATE, Targets, Tools};
+use freefall_live::{Desk, NOT_UNDERSTOOD, News, QUESTION_MARKS, RATE, Targets, Tools};
 use freefall_speech::{is_mute, is_stop};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-use tokio::time::{Instant, timeout};
+use tokio::time::{Instant, sleep_until, timeout};
 
 use crate::calls::Calls;
 use crate::check::Check;
@@ -30,6 +31,8 @@ const GOODBYE: Duration = Duration::from_secs(2);
 /// A model that was told what came of a call takes its next step sooner than
 /// this. Some say nothing when there is none.
 const NEXT_STEP: Duration = Duration::from_secs(5);
+/// The words come after the user has finished, or never.
+const WORDS_COME_WITHIN: Duration = Duration::from_secs(5);
 
 /// What the owner of a conversation wants of it.
 pub enum Order {
@@ -67,6 +70,10 @@ pub async fn talk(service: Box<dyn Service>, parts: Parts, orders: UnboundedRece
         heard: String::new(),
         said: String::new(),
         asks: false,
+        waited: None,
+        is_broken_off: false,
+        is_understood: false,
+        unheard_until: None,
         answered: None,
         plays_until: None,
         stopped: false,
@@ -101,6 +108,14 @@ struct Talk {
     /// The model's last words were a question, so what the user says next is
     /// for it.
     asks: bool,
+    /// The line that waited for the user when they began to talk.
+    waited: Option<Question>,
+    /// One of the model waited for them, and ended there.
+    is_broken_off: bool,
+    /// All that they said since they began is known.
+    is_understood: bool,
+    /// They have finished, and a line waits for so long to hear what they said.
+    unheard_until: Option<Instant>,
     /// When the model was told what came of its last call. It has not ended a
     /// reply since.
     answered: Option<Instant>,
@@ -113,7 +128,15 @@ impl Talk {
     async fn go_on(mut self) {
         loop {
             self.pace.works(self.calls.work());
+            let unheard_until = self.unheard_until;
+            let gives_up = async {
+                match unheard_until {
+                    Some(end) => sleep_until(end).await,
+                    None => pending().await,
+                }
+            };
             let ours = unless(next(&mut self.notes), self.calls.next());
+            let ours = unless(gives_up, ours);
             match unless(self.orders.recv(), unless(next(&mut self.events), ours)).await {
                 Err(Some(Order::Hear(samples))) => {
                     self.pace.hears(&samples);
@@ -122,8 +145,12 @@ impl Talk {
                 Err(Some(Order::Stop)) => self.calls.stop(),
                 Err(None) => return,
                 Ok(Err(event)) => self.react(event).await,
-                Ok(Ok(Err(note))) => self.tell(Input::Note(format!("[Freefall note] {note}"))),
-                Ok(Ok(Ok(answer))) => {
+                Ok(Ok(Err(()))) => match &*take(&mut self.heard) {
+                    "" => self.answer_a_line(NOT_UNDERSTOOD),
+                    all => self.hear(all, true).await,
+                },
+                Ok(Ok(Ok(Err(note)))) => self.tell(Input::Note(format!("[Freefall note] {note}"))),
+                Ok(Ok(Ok(Ok(answer)))) => {
                     self.answered = Some(Instant::now());
                     self.tell(answer);
                 }
@@ -138,15 +165,23 @@ impl Talk {
 
     async fn react(&mut self, event: Event) {
         match event {
-            Event::Talking(active) => {
-                if active {
-                    self.heard.clear();
-                    if !self.goes_on() {
-                        self.desk.begins();
-                    }
-                    self.give_way();
+            Event::Talking(true) => {
+                self.heard.clear();
+                self.waited = self.desk.question();
+                (self.is_understood, self.unheard_until) = (false, None);
+                if !self.goes_on() {
+                    self.desk.begins();
                 }
-                self.desk.tell(News::Talking(active));
+                self.give_way();
+                self.desk.tell(News::Talking(true));
+            }
+            Event::Talking(false) => {
+                let waits = self.is_broken_off || self.desk.question().is_some();
+                if waits && !self.is_understood {
+                    self.unheard_until = Some(Instant::now() + WORDS_COME_WITHIN);
+                } else {
+                    self.desk.tell(News::Talking(false));
+                }
             }
             Event::Heard { words, complete } => self.hear(&words, complete).await,
             Event::Call { id, tool, args } => {
@@ -154,7 +189,7 @@ impl Talk {
                 let refusal = self.stopped.then_some(HEARD_STOP);
                 self.calls.begin(id, tool, args, refusal);
             }
-            Event::Cancelled(ids) => self.calls.cancel(&ids),
+            Event::Cancelled(ids) => self.ends(|calls| calls.cancel(&ids)),
             Event::Interrupted => self.hush(),
             Event::Said(_) | Event::Voice(_) if self.stopped => {}
             Event::Said(words) => {
@@ -191,13 +226,17 @@ impl Talk {
     async fn hear(&mut self, words: &str, complete: bool) {
         if complete {
             self.heard.clear();
+            self.is_understood = true;
+            self.answer_a_line(words);
         }
         self.heard.push_str(words);
-        self.desk.tell(News::Heard {
-            words: self.heard.clone(),
-            complete,
-            goes_on: false,
-        });
+        if !self.heard.is_empty() {
+            self.desk.tell(News::Heard {
+                words: self.heard.clone(),
+                complete,
+                goes_on: false,
+            });
+        }
         if complete {
             self.heard.clear();
             // Another service has stopped by itself, and replies to it.
@@ -207,6 +246,22 @@ impl Talk {
             if is_mute(words) {
                 self.desk.tell(News::Muted);
             }
+        }
+    }
+
+    /// The line that waits hears what the user said, and the model does, too.
+    fn answer_a_line(&mut self, words: &str) {
+        let waited = self.waited.take();
+        // What the model asked itself comes first, unless the line is its own.
+        let is_for_it = !self.asks || self.calls.work() == Work::Acting;
+        if is_for_it || self.desk.question().is_some_and(|line| line.by_itself) {
+            self.desk.answer(words, waited.as_ref().filter(|_| is_for_it));
+        }
+        if take(&mut self.is_broken_off) && !words.is_empty() && !is_yes(words) {
+            self.desk.tell(News::HeldBack);
+        }
+        if self.unheard_until.take().is_some() {
+            self.desk.tell(News::Talking(false));
         }
     }
 
@@ -228,11 +283,17 @@ impl Talk {
     fn give_way(&mut self) {
         if self.facts.duplex {
             self.stopped = false;
-            self.calls.break_off(BARGED_IN);
+            self.ends(|calls| calls.break_off(BARGED_IN));
         }
         if self.is_heard() && !self.facts.follows_playback {
             self.hush();
         }
+    }
+
+    fn ends(&mut self, some: impl FnOnce(&mut Calls)) {
+        let waits = self.desk.question().is_some();
+        some(&mut self.calls);
+        self.is_broken_off |= waits && self.desk.question().is_none();
     }
 
     /// Nobody wants to hear the rest of the reply.
@@ -263,6 +324,7 @@ async fn next<T>(messages: &mut UnboundedReceiver<T>) -> T {
 
 #[cfg(test)]
 mod tests {
+    use freefall_gate::Reply;
     use freefall_live::testing::{button, view};
     use serde_json::{Value, json};
     use tokio::time::sleep;
@@ -398,6 +460,149 @@ mod tests {
                     expected.push(News::Voice(voice(1)));
                 }
                 assert_eq!(scene.news(), expected);
+            })
+            .await;
+        }
+    }
+
+    /// Some services tell the words before the end, and some after it.
+    #[tokio::test(start_paused = true)]
+    async fn a_line_that_waits_hears_what_the_user_says() {
+        for (says, waits, goes) in [
+            ("sí", Some(Reply::Yes), Some(Reply::Yes)),
+            ("cancela", Some(Reply::No), Some(Reply::No)),
+            (
+                "espera, guarda antes",
+                None,
+                Some(Reply::Else("espera, guarda antes".into())),
+            ),
+            // Only a noise.
+            ("", None, None),
+        ] {
+            for (by_itself, first, reply) in [(false, true, &waits), (true, true, &goes), (true, false, &goes)] {
+                Scene::play(facts(), false, async |scene| {
+                    let desk = &scene.world.desk;
+                    match by_itself {
+                        true => desk.announce("I press enter"),
+                        false => desk.ask("may I press enter?"),
+                    }
+                    scene.acts("c1", "press enter").await;
+                    let mut events = [Event::Talking(true), heard(says, true), Event::Talking(false)];
+                    if !first {
+                        events.swap(1, 2);
+                    }
+                    scene.says(events).await;
+                    assert_eq!(desk.answers.take().pop(), *reply, "{says} {by_itself} {first}");
+                    let talks: Vec<_> = scene
+                        .news()
+                        .into_iter()
+                        .filter(|news| matches!(news, News::Talking(_)))
+                        .collect();
+                    assert_eq!(talks, [News::Talking(true), News::Talking(false)]);
+                })
+                .await;
+            }
+        }
+    }
+
+    /// The app counts down again once they have finished.
+    #[tokio::test(start_paused = true)]
+    async fn the_user_has_not_finished_before_it_is_known_what_they_said() {
+        for (words, by_itself, reply) in [
+            ("espera", true, Some(Reply::No)),
+            ("sí", false, Some(Reply::Yes)),
+            ("", true, Some(Reply::Else(NOT_UNDERSTOOD.into()))),
+            ("", false, None),
+        ] {
+            Scene::play(facts(), false, async |scene| {
+                let desk = &scene.world.desk;
+                match by_itself {
+                    true => desk.announce("I press enter"),
+                    false => desk.ask("may I press enter?"),
+                }
+                scene
+                    .says([Event::Talking(true), heard(words, false), Event::Talking(false)])
+                    .await;
+                sleep(WORDS_COME_WITHIN / 2).await;
+                // They go on.
+                scene
+                    .says([Event::Talking(true), heard(words, false), Event::Talking(false)])
+                    .await;
+                sleep(WORDS_COME_WITHIN - Duration::from_millis(10)).await;
+                assert!(!scene.news().contains(&News::Talking(false)) && desk.answers.take().is_empty());
+                sleep(Duration::from_millis(20)).await;
+                let all = Some(hears(words, true)).filter(|_| !words.is_empty());
+                let told: Vec<_> = [News::Talking(false)].into_iter().chain(all).collect();
+                assert_eq!(scene.news(), told, "that is all they said");
+                assert_eq!(desk.answers.take().pop(), reply, "{words} {by_itself}");
+            })
+            .await;
+        }
+    }
+
+    /// Some services end what they do when the user begins to talk. What they
+    /// said then is an answer to it all the same.
+    #[tokio::test(start_paused = true)]
+    async fn a_line_that_ends_when_they_begin_does_not_go_by_itself_the_next_time() {
+        for (says, held_back) in [("no", true), ("how much is it?", true), ("yes", false), ("", false)] {
+            for (service, ends) in [(duplex(), None), (facts(), Some(Event::Cancelled(vec!["c1".into()])))] {
+                Scene::play(service, false, async |scene| {
+                    scene.world.desk.announce("I press enter");
+                    scene.acts("c1", "press enter").await;
+                    scene.says([Event::Talking(true)].into_iter().chain(ends)).await;
+                    assert_eq!(scene.world.desk.question(), None);
+                    scene.says([heard(says, true), Event::Talking(false)]).await;
+                    let news = scene.news();
+                    let at = |told: News| news.iter().position(|news| *news == told);
+                    let (held, all) = (at(News::HeldBack), at(hears(says, true)));
+                    assert_eq!(held.is_some(), held_back, "{says}");
+                    assert!(!held_back || held < all, "{says}: they can ask for it again");
+                    // It is of what they said then.
+                    scene.says([Event::Talking(true), heard("go on", true)]).await;
+                    assert!(!scene.news().contains(&News::HeldBack));
+                })
+                .await;
+            }
+        }
+    }
+
+    /// Whether it is for the model or for a job, only they know.
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_to_the_model_is_no_yes_to_the_line_of_a_job() {
+        for (says, own, by_itself, reply) in [
+            ("yes", false, true, None),
+            ("no", false, false, None),
+            ("no", false, true, Some(Reply::No)),
+            ("yes", true, false, Some(Reply::Yes)),
+        ] {
+            Scene::play(facts(), false, async |scene| {
+                let desk = &scene.world.desk;
+                match by_itself {
+                    true => desk.announce("I press enter"),
+                    false => desk.ask("may I press enter?"),
+                }
+                if own {
+                    scene.acts("c1", "press enter").await;
+                }
+                scene.says([said("Shall I?"), Event::Finished]).await;
+                scene
+                    .says([Event::Talking(true), Event::Talking(false), heard(says, true)])
+                    .await;
+                assert_eq!(desk.answers.take().pop(), reply, "{says} {own} {by_itself}");
+            })
+            .await;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_yes_is_for_the_line_that_waited_when_they_began() {
+        for (says, reply) in [("yes", None), ("no", Some(Reply::No))] {
+            Scene::play(facts(), false, async |scene| {
+                let desk = &scene.world.desk;
+                scene.says([Event::Talking(true)]).await;
+                desk.announce("I press enter");
+                scene.says([Event::Talking(false), heard(says, true)]).await;
+                assert_eq!(desk.answers.take().pop(), reply);
             })
             .await;
         }
