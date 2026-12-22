@@ -34,11 +34,12 @@ const ASKING: [&[&str]; 6] = [
 const AFTER: [&[&str]; 5] = [&["please"], &["thanks"], &["por", "favor"], &["porfa"], &["gracias"]];
 
 /// Spanish verbs as an order says them, and the other ways to ask for it.
-const VERBS: [(&str, &[&str]); 38] = [
+const VERBS: [(&str, &[&str]); 42] = [
     ("abre", &["abrir", "abra", "abreme", "abrirme", "me abres"]),
     ("activa", &["activar"]),
     ("actualiza", &["actualizar"]),
     ("apaga", &["apagar", "me apagas"]),
+    ("aprieta", &["apretar"]),
     ("baja", &["bajar", "bajame", "bajarme", "me bajas"]),
     ("busca", &["buscar"]),
     ("cambia", &["cambiar"]),
@@ -49,6 +50,7 @@ const VERBS: [(&str, &[&str]); 38] = [
     ("cierralos", &["cerrarlos"]),
     ("copia", &["copiar"]),
     ("copialo", &["copiarlo"]),
+    ("dale", &["darle"]),
     ("deshaz", &["deshacer", "deshace"]),
     ("deshazlo", &["deshacerlo"]),
     ("haz", &["hacer", "hazme", "hazle", "hacerme", "me haces"]),
@@ -60,6 +62,8 @@ const VERBS: [(&str, &[&str]); 38] = [
     ("pega", &["pegar"]),
     ("pegalo", &["pegarlo"]),
     ("pon", &["poner", "ponme", "ponerme", "me pones"]),
+    ("presiona", &["presionar"]),
+    ("pulsa", &["pulsar", "pulsale", "pulse"]),
     ("quita", &["quitar", "quitame", "me quitas"]),
     ("quitalas", &["quitarlas"]),
     ("quitalo", &["quitarlo"]),

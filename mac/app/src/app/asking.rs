@@ -25,6 +25,7 @@ impl App {
             // Whatever is only shown has to make room.
             self.view.rehearsal = None;
             self.show.stage.user_begins();
+            self.tongue.hears(text);
             self.want(Request::Ask(text.into()));
         }
     }

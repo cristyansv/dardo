@@ -11,7 +11,7 @@ use freefall_lines::{Command, Element, Verb};
 use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, ready};
 
-use crate::{Ask, AskedFor, Confirm, Gate, Landing, Settings, Verdict};
+use crate::{Ask, AskedFor, Asks, Confirm, Gate, Landing, Settings, Verdict};
 
 /// Judges a text and a Return that nobody wrote, so that the next ones find
 /// the patterns there. For a thread of its own, when the program starts.
@@ -24,7 +24,7 @@ fn judge(asked: &str, text: &str, field: &str) {
     let settings = Settings {
         platform: Platform::host(),
         live: true,
-        confirmations: true,
+        asks: Asks::First,
         risk_check: RiskCheck::Mutating,
         fast_path: true,
         threshold: 1.0,
