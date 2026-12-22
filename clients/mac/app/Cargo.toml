@@ -12,7 +12,6 @@ publish.workspace = true
 testing = ["dep:tempfile", "freefall-hands/testing", "freefall-system/testing"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
-freefall-client-core.workspace = true
 freefall-data.workspace = true
 freefall-eyes.workspace = true
 freefall-hands.workspace = true

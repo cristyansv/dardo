@@ -3,9 +3,9 @@
 
 use std::collections::BTreeSet;
 
-use freefall_client_core::disclosure::recipient;
 use freefall_kernel::Config;
 use freefall_kernel::egress::{gets_words, speech_is_local};
+use freefall_kernel::recipient::recipients;
 
 use crate::settings::Settings;
 
@@ -32,13 +32,7 @@ impl Sharing {
                 asked.extend(Some(&config.grounder).filter(|finder| config.missing_key(finder).is_none()));
             }
         }
-        let address = |vendor: &str| Some(config.base_url_unchecked(vendor));
-        let mut to: Vec<String> = vec![];
-        for name in asked.into_iter().filter_map(|model| recipient(model, &address)) {
-            if !to.contains(&name) {
-                to.push(name);
-            }
-        }
+        let to = recipients(asked.into_iter().map(String::as_str), config);
         Sharing { to, voice_stays, live }
     }
 

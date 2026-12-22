@@ -9,7 +9,7 @@ use freefall_kernel::{Config, egress};
 use freefall_models::accounts::{Plan, Report};
 use freefall_models::first_model;
 use freefall_models::servers::{self, Server};
-use freefall_speech::{ServerState, Store, WhisperServer, find};
+use freefall_speech::{HOW_TO_GET_ONE, ServerState, Store, WhisperServer, find};
 
 /// For whoever just installed Freefall.
 const NO_OTHER: &str = "No other model is ready either. Pick one: set OPENROUTER_API_KEY (one key, many models), start \
@@ -17,7 +17,6 @@ const NO_OTHER: &str = "No other model is ready either. Pick one: set OPENROUTER
                         Codex CLI, run codex login, then --provider chatgpt:, or install Claude Code, run claude once, \
                         then --provider claude-code:. Using the app instead? Paste the key in Freefall.app > Settings \
                         > Models; the app hands it only to the brain it starts, not to this terminal.";
-const DOWNLOAD: &str = "Download one in Settings > Voice, or run: freefall speech-model install";
 
 #[derive(Debug, PartialEq)]
 pub struct Access {
@@ -137,7 +136,7 @@ impl Computer<'_> {
                 Access::stopped("not downloaded", format!("is not downloaded. {how} {}", model.spec))
             }
             _ => self.key(spec).or(&format!(
-                "Or keep the voice on this computer with a speech model. {DOWNLOAD}"
+                "Or keep the voice on this computer with a speech model. {HOW_TO_GET_ONE}"
             )),
         }
     }
@@ -152,7 +151,7 @@ impl Computer<'_> {
                 "{stt} keeps your voice on this computer, so only claude-code: can run Live"
             ));
         } else if gets_words && access.problem.is_none() && Store::new(&config.env).ready(&[], "").is_none() {
-            let needs = format!("needs a speech model on this computer. {DOWNLOAD}");
+            let needs = format!("needs a speech model on this computer. {HOW_TO_GET_ONE}");
             access = Access::stopped("no speech model is on this computer", needs);
         }
         // Nobody misses the one in the defaults.

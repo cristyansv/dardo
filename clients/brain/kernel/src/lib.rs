@@ -21,6 +21,7 @@ pub mod keyless;
 pub mod language;
 pub mod model;
 pub mod private;
+pub mod recipient;
 pub mod redact;
 pub mod ring;
 pub mod speech;

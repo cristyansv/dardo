@@ -27,6 +27,7 @@ pub struct SpeechModel {
     pub about: &'static str,
     /// Must be told the language, one of these. Empty: it hears which it is.
     pub languages: &'static [&'static str],
+    #[cfg_attr(not(feature = "engine"), expect(dead_code, reason = "nothing runs it"))]
     pub(crate) family: Family,
     pub(crate) folder: &'static str,
     pub(crate) repo: &'static str,
@@ -52,8 +53,18 @@ const fn file(name: &'static str, bytes: u64, sha256: &'static str) -> ModelFile
     ModelFile { name, bytes, sha256 }
 }
 
+/// None in a Freefall without the engine that runs them.
+pub static MODELS: &[SpeechModel] = if cfg!(feature = "engine") { ALL } else { &[] };
+
+/// For somebody who has none.
+pub const HOW_TO_GET_ONE: &str = if cfg!(feature = "engine") {
+    "Download one in Settings > Voice, or run: freefall speech-model install"
+} else {
+    "This Freefall runs none itself: start whisper.cpp's whisper-server and set stt to whisper-local"
+};
+
 #[rustfmt::skip] // One file per line.
-pub static MODELS: &[SpeechModel] = &[
+const ALL: &[SpeechModel] = &[
     SpeechModel {
         spec: "cohere:transcribe-2-nano",
         title: "Cohere Transcribe Nano",
@@ -117,6 +128,9 @@ pub struct NoSuchModel(String);
 impl fmt::Display for NoSuchModel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let specs: Vec<&str> = MODELS.iter().map(|m| m.spec).collect();
+        if specs.is_empty() {
+            return f.write_str(HOW_TO_GET_ONE);
+        }
         write!(
             f,
             "Freefall does not run {}: pick one of {}, or for other languages start whisper.cpp's whisper-server and \

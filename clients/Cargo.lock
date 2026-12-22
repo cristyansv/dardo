@@ -710,7 +710,6 @@ name = "freefall-app"
 version = "0.3.0"
 dependencies = [
  "base64",
- "freefall-client-core",
  "freefall-data",
  "freefall-eyes",
  "freefall-hands",

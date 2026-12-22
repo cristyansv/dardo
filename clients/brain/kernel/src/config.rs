@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::net::{IpAddr, Ipv6Addr};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
@@ -20,7 +20,7 @@ use crate::{egress, language};
 
 /// The environment as the brain found it at start.
 #[derive(Clone, Default)]
-pub struct Env(Rc<HashMap<String, String>>);
+pub struct Env(Arc<HashMap<String, String>>);
 
 impl Env {
     pub fn from_process() -> Env {
@@ -37,13 +37,19 @@ impl Env {
     }
 
     pub fn home(&self) -> PathBuf {
-        PathBuf::from(self.get("HOME").or_else(|| self.get("USERPROFILE")).unwrap_or("."))
+        // On Windows a HOME comes from a Unix shell and may be somewhere else.
+        let names = match cfg!(windows) {
+            true => ["USERPROFILE", "HOME"],
+            false => ["HOME", "USERPROFILE"],
+        };
+        let home = names.into_iter().find_map(|name| self.get(name));
+        PathBuf::from(home.unwrap_or("."))
     }
 }
 
 impl FromIterator<(String, String)> for Env {
     fn from_iter<T: IntoIterator<Item = (String, String)>>(vars: T) -> Env {
-        Env(Rc::new(vars.into_iter().collect()))
+        Env(Arc::new(vars.into_iter().collect()))
     }
 }
 

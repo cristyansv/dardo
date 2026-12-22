@@ -12,10 +12,8 @@ use freefall_kernel::speech::Samples;
 use ort::session::RunOptions;
 use tokio::sync::oneshot;
 
-use super::catalog::SpeechModel;
 use super::mel::RATE;
-use super::store::Store;
-use super::{Engine, Loaded};
+use super::{Engine, Loaded, SpeechModel, Store};
 use crate::audio::resampled;
 
 /// Less than a tenth of a second holds no word.
@@ -149,9 +147,9 @@ mod tests {
     use futures_util::FutureExt;
     use ort::value::Tensor;
 
-    use super::super::catalog::{Family, ModelFile};
     use super::super::runtime;
     use super::*;
+    use crate::on_device::catalog::{Family, ModelFile};
 
     const fn model(spec: &'static str, files: &'static [ModelFile]) -> SpeechModel {
         SpeechModel {

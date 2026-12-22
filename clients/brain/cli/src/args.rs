@@ -1,11 +1,6 @@
 //! The command line.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::env::current_dir;
-
-use freefall_kernel::Config;
-use freefall_kernel::config::{ConfigError, Env, Sources};
-use toml::{Table, Value};
+use crate::given::{Given, Settings};
 
 pub const HELP: &str = "\
 The brain of Freefall, the voice and screen agent for your computer.
@@ -30,9 +25,6 @@ Settings come from ~/.config/freefall/config.toml, ./freefall.toml, FREEFALL_* a
   --config FILE  --provider SPEC  --decider SPEC  --stt SPEC  --stt-language CODE  --runs-dir FOLDER
 A SPEC is vendor:model, such as claude-code:claude-opus-5-6.";
 
-/// Options that every command with settings takes.
-const SETTINGS: [&str; 5] = ["provider", "decider", "stt", "stt-language", "runs-dir"];
-
 #[derive(Debug, PartialEq)]
 pub enum Command {
     Help,
@@ -43,15 +35,6 @@ pub enum Command {
     Models(Models),
     Doctor(Doctor),
     Mcp,
-}
-
-/// Where the settings of a command come from, besides the usual files and
-/// the environment.
-#[derive(Debug, Default, PartialEq)]
-pub struct Settings {
-    file: Option<String>,
-    options: Table,
-    app_provider: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -102,25 +85,13 @@ pub struct Doctor {
     pub ping: bool,
 }
 
-impl Settings {
-    pub fn load(self, env: Env) -> Result<Config, ConfigError> {
-        Config::load(Sources {
-            env,
-            file: self.file.map(Into::into),
-            working_directory: current_dir().ok(),
-            overrides: self.options,
-            app_provider: self.app_provider,
-        })
-    }
-}
-
 /// The error is a sentence for whoever typed it.
 pub fn parse(args: &[String]) -> Result<Command, String> {
     let Some((command, rest)) = args.split_first() else {
         return Ok(Command::Help);
     };
     Ok(match command.as_str() {
-        "-h" | "--help" => Command::Help,
+        "help" | "-h" | "--help" => Command::Help,
         "--version" => Command::Version,
         // Apps from before this program start the brain as a Python module.
         "-I" | "-B" => return parse(rest),
@@ -192,79 +163,10 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     })
 }
 
-/// The arguments of a command, read by what it takes.
-#[derive(Debug, Default)]
-struct Given {
-    options: BTreeMap<String, String>,
-    flags: BTreeSet<String>,
-    words: Vec<String>,
-}
-
-impl Given {
-    /// Names count only when they are written in full: a short form could
-    /// turn on what a rule about the long one forbids.
-    fn read(args: &[String], options: &[&str], flags: &[&str]) -> Result<Given, String> {
-        let mut given = Given::default();
-        let mut args = args.iter();
-        while let Some(arg) = args.next() {
-            let Some(name) = arg.strip_prefix("--") else {
-                given.words.push(arg.clone());
-                continue;
-            };
-            if name.is_empty() {
-                // What follows are words, whatever they begin with.
-                given.words.extend(args.by_ref().cloned());
-                break;
-            }
-            let (name, value) = match name.split_once('=') {
-                Some((name, value)) => (name, Some(value.to_owned())),
-                None => (name, None),
-            };
-            if options.contains(&name) || SETTINGS.contains(&name) || name == "config" {
-                let value = value.or_else(|| args.next().cloned());
-                let value = value.ok_or_else(|| format!("--{name} needs a value"))?;
-                given.options.insert(name.into(), value);
-            } else if flags.contains(&name) && value.is_none() {
-                given.flags.insert(name.into());
-            } else {
-                return Err(format!("there is no option {arg}: see freefall --help"));
-            }
-        }
-        Ok(given)
-    }
-
-    fn option(&mut self, name: &str) -> Option<String> {
-        self.options.remove(name)
-    }
-
-    fn flag(&mut self, name: &str) -> bool {
-        self.flags.remove(name)
-    }
-
-    fn words(&self) -> Vec<&str> {
-        self.words.iter().map(String::as_str).collect()
-    }
-
-    fn settings(mut self) -> Settings {
-        let mut options = Table::new();
-        for name in SETTINGS {
-            if let Some(value) = self.option(name) {
-                options.insert(name.replace('-', "_"), value.into());
-            }
-        }
-        if options.contains_key("runs_dir") {
-            options.insert("log_sessions".into(), Value::Boolean(true));
-        }
-        Settings {
-            file: self.option("config"),
-            options,
-            app_provider: None,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use toml::Value;
+
     use super::*;
 
     fn parsed(line: &str) -> Result<Command, String> {
@@ -327,7 +229,9 @@ mod tests {
         ] {
             assert_eq!(parsed(line), Err(why.into()));
         }
-        assert_eq!(parsed(""), Ok(Command::Help));
+        for line in ["", "help", "--help"] {
+            assert_eq!(parsed(line), Ok(Command::Help));
+        }
         assert_eq!(
             parsed("speech-model install"),
             Ok(Command::SpeechModel(SpeechModel::Install(None)))

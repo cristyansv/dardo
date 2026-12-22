@@ -49,9 +49,8 @@ pub fn run(action: Action, env: Env) -> Result<(), Failure> {
     Ok(())
 }
 
+/// The first one when the user named none.
 fn named(spec: Option<String>) -> Result<&'static SpeechModel, Failure> {
-    match spec {
-        Some(spec) => find(&spec).map_err(|e| Failure::Usage(e.to_string())),
-        None => Ok(&MODELS[0]),
-    }
+    let first = || MODELS.first().map_or("", |model| model.spec).to_owned();
+    find(&spec.unwrap_or_else(first)).map_err(|e| Failure::Usage(e.to_string()))
 }

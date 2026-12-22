@@ -4,9 +4,7 @@ use std::io::{self, ErrorKind};
 use std::rc::Rc;
 
 use freefall_kernel::config::Env;
-use freefall_kernel::egress::keep_unnamed_local;
 use freefall_kernel::job::unless;
-use freefall_kernel::keyless::leave_out;
 use freefall_protocol::owner::TOKEN_ENV;
 use tokio::net::TcpListener;
 
@@ -20,14 +18,8 @@ const WITH_APP: &str = "FREEFALL_EXIT_WITH_APP";
 pub fn run(args: Serve, env: Env) -> Result<(), Failure> {
     let with_app = env.get(WITH_APP) == Some("1");
     let owner_token = env.get(TOKEN_ENV).map(str::to_owned);
-    let mut config = args.settings.load(env)?;
-    if args.only_named_hosted {
-        let why = "this brain sends data only to hosted services you named";
-        let kept = keep_unnamed_local(&mut config, why, "Settings > Voice, or --stt");
-        config.kept_local.extend(kept);
-    }
-    let missing = leave_out(&mut config);
-    for note in config.kept_local.iter().chain(&config.provider_note).chain(&missing) {
+    let (config, notes) = args.settings.settle(env, args.only_named_hosted)?;
+    for note in notes {
         tell(format!("note: {note}"));
     }
     let (host, port) = (args.host, args.port);

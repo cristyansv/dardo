@@ -4,6 +4,7 @@
 mod adapters;
 mod args;
 mod doctor;
+mod given;
 mod live;
 mod mcp;
 mod models;
@@ -20,6 +21,7 @@ use std::io::{self, Write};
 use freefall_kernel::config::{ConfigError, Env};
 
 use crate::args::Command;
+pub use crate::given::{Given, Settings};
 pub use crate::start::start;
 
 /// Why a command did not do what it was asked: a sentence for the user.

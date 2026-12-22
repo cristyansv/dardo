@@ -47,7 +47,8 @@ publish = false
 [workspace.dependencies]
 freefall-client-core = { path = "core" }
 freefall-protocol = { path = "protocol" }
-freefall = { path = "brain/cli" }
+# Without the engine for speech models: a program that listens asks for it.
+freefall = { path = "brain/cli", default-features = false }
 freefall-gate = { path = "brain/gate" }
 freefall-pycompat = { path = "brain/pycompat" }
 freefall-lines = { path = "brain/lines" }
@@ -58,7 +59,7 @@ freefall-planner = { path = "brain/planner" }
 freefall-live = { path = "brain/live" }
 freefall-decide = { path = "brain/decide" }
 freefall-models = { path = "brain/models" }
-freefall-speech = { path = "brain/speech" }
+freefall-speech = { path = "brain/speech", default-features = false }
 freefall-server = { path = "brain/server" }
 freefall-data = { path = "brain/data" }
 freefall-instant = { path = "brain/instant" }

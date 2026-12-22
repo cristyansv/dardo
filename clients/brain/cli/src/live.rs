@@ -13,7 +13,7 @@ use freefall_live::{Live, Parts, instructions};
 use freefall_models::claude_process::{ClaudeCode, KeptClaude};
 use freefall_realtime::{self as realtime, Realtime};
 use freefall_server::{Call, LiveParts};
-use freefall_speech::{OnDevice, Store};
+use freefall_speech::{HOW_TO_GET_ONE, OnDevice, Store};
 use futures_util::future::LocalBoxFuture;
 use tokio::task::spawn_local;
 
@@ -22,9 +22,6 @@ use tokio::task::spawn_local;
 const SHORTEST_SILENCE_MS: u32 = 500;
 /// Turns of one Claude Code process: it keeps every screenshot it was sent.
 const TURNS: u32 = 24;
-
-const NO_SPEECH_MODEL: &str = "Live with Claude Code needs a speech model on this computer. Download one in Settings > \
-                               Voice (or run: freefall speech-model install), then turn Live on.";
 
 /// Begin one with the model of `spec`.
 pub async fn call(spec: &str, parts: LiveParts, config: &Config, http: &Http) -> Result<Box<dyn Call>, String> {
@@ -38,7 +35,9 @@ pub async fn call(spec: &str, parts: LiveParts, config: &Config, http: &Http) ->
 /// The voice stays on this computer whatever push to talk uses.
 fn listener(config: &Config) -> Result<OnDevice, String> {
     let ready = Store::new(&config.env).ready(&[&config.local_stt, &config.stt], "");
-    let model = ready.ok_or(NO_SPEECH_MODEL)?;
+    let model = ready.ok_or_else(|| {
+        format!("Live with Claude Code needs a speech model on this computer. {HOW_TO_GET_ONE}. Then turn Live on.")
+    })?;
     Ok(OnDevice::new(model, &config.stt_language, &config.env))
 }
 
@@ -134,7 +133,8 @@ mod tests {
             env: env.map(|(k, v)| (k.to_owned(), v.to_owned())).into_iter().collect(),
             ..Config::default()
         };
-        assert_eq!(listener(&config).err().as_deref(), Some(NO_SPEECH_MODEL));
+        let why = listener(&config).err().unwrap();
+        assert!(why.contains("needs a speech model on this computer"), "{why}");
     }
 
     /// Everything the app gets until an event of a kind: the kind and the data.
