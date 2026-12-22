@@ -62,6 +62,7 @@ fn an_app_opens_by_its_name() {
             ("open \"Notion\"", &["Open Notion", "Abre Notion."]),
             ("open \"Spotify\"", &["Abre el Spotify.", "Ábreme el Spotify"]),
             ("open \"App Store\"", &["Open the App Store.", "Abre la App Store."]),
+            ("open \"App Cleaner\"", &["Open App Cleaner."]),
             ("open \"iTerm\"", &["Abre el iTerm."]),
             ("open \"Mail\"", &["Abre Mail.", "Open the Mail app."]),
             ("open \"Visual Studio Code\"", &["Abre Visual Studio Code."]),
@@ -75,7 +76,11 @@ fn an_app_opens_by_its_name() {
             // With the word for it, any name is one.
             (
                 "open \"notas\"",
-                &["Abre la app de notas.", "Abre la aplicación notas."],
+                &[
+                    "Abre la app de notas.",
+                    "Abre la app notas.",
+                    "Abre la aplicación notas.",
+                ],
             ),
             // An app may have the same name.
             ("open \"carpeta de descargas\"", &["Abre la carpeta de descargas."]),
