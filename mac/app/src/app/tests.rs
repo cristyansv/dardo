@@ -2134,6 +2134,18 @@ async fn announce(world: &World, id: &str) {
     world.say("confirm.request", about).await;
 }
 
+/// The count of the app is only for what goes by itself.
+#[tokio::test(flavor = "local")]
+async fn there_is_time_to_think_about_a_question() {
+    let world = World::ready().await;
+    let question = json!({"confirm_id": "q1", "summary": "Pay $41.20?", "countdown_s": 60.0});
+    world.say("confirm.request", question).await;
+    after(59.0).await;
+    assert_eq!(answers(&world), []);
+    after(2.0).await;
+    assert_eq!(answers(&world), [("q1".into(), false)]);
+}
+
 async fn after(seconds: f64) {
     pause();
     sleep(Duration::from_secs_f64(seconds)).await;
