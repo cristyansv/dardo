@@ -242,6 +242,7 @@ mod tests {
     use crate::drawings::Drawings;
     use crate::refusal::by_mode;
     use crate::testing::{element, frame_at, line_in, listed, settings};
+    use freefall_lines::keys::{KEYS, is_media};
     use freefall_protocol::Mode;
 
     /// The lines that a prompt shows, with numbers for X, Y and the like.
@@ -321,6 +322,18 @@ mod tests {
             ..settings()
         };
         assert!(system(&spanish, false).contains("the user speaks Spanish"));
+    }
+
+    /// The programs for Windows and Linux work in Background only, and there
+    /// these keys go to nobody.
+    #[test]
+    fn it_names_the_keys_for_sound_and_music_where_they_work() {
+        for platform in [Platform::Macos, Platform::Windows, Platform::Linux] {
+            let text = system(&Settings { platform, ..settings() }, false);
+            for key in KEYS.iter().filter(|key| is_media(key)) {
+                assert_eq!(text.contains(key), platform == Platform::Macos, "{key}");
+            }
+        }
     }
 
     fn context<'a>(frame: &'a Frame, settings: &'a Settings) -> Context<'a> {
