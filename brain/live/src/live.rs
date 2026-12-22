@@ -175,7 +175,7 @@ impl User {
 
     /// What they said so far is for nobody.
     fn takes_back(&mut self) {
-        self.said = Ok(String::new());
+        (self.said, self.answer) = (Ok(String::new()), None);
         if self.talking {
             self.finishes();
         }
@@ -691,6 +691,20 @@ mod tests {
                     let line = "press tab (not run: the user started talking over you)";
                     assert!(told.contains(line) && told.contains(&words), "{told}");
                 }
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_yes_that_was_stopped_is_none() {
+        LocalSet::new()
+            .run_until(async {
+                let call = asked_and_said(&["yes", "fine"], &[speech(400), quiet(300)]).await;
+                call.live.stop();
+                call.hear(quiet(700)).await;
+                assert_eq!(call.world.desk.agreed.take(), [""; 0]);
+                call.say().await;
+                assert!(call.model.prompt(1).contains("[the user said] fine"));
             })
             .await;
     }

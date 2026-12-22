@@ -13,16 +13,75 @@ const A_LOT: f64 = 3.0;
 const MAX_PAGES: i64 = 10;
 /// A page more. Not "next page": that is also a button.
 pub const ANOTHER_PAGE: &[&str] = &["another [full] page|screen", "one more [full] page|screen"];
+/// Places of a page, and the ways to ask for them. Not "siguiente" alone,
+/// which is also a song, nor "capítulo", which is also an episode, nor "al
+/// final", which begins a sentence.
+const PLACES: &[(Reach, &[&str])] = &[
+    (
+        Reach::NextSection,
+        &[
+            "[the] next section|heading",
+            "scroll|go|move|jump|skip [down] to the next section|heading|part",
+            "[scroll|baja|ve|pasa|salta] [hasta|a] [la] siguiente|proxima seccion|parte",
+            "[scroll|baja|ve|pasa|salta] [hasta|a] [la] seccion|parte siguiente",
+            "[scroll|baja|ve|pasa|salta] [hasta|al] [el] siguiente|proximo apartado|titulo",
+        ],
+    ),
+    (
+        Reach::PreviousSection,
+        &[
+            "[the] previous section|heading",
+            "scroll|go|move|jump [back|up] to the previous section|heading|part",
+            "[scroll|sube|ve|vuelve|pasa|salta] [hasta|a] [la] seccion|parte anterior",
+            "[scroll|sube|ve|vuelve|pasa|salta] [hasta|a] [la] anterior seccion|parte",
+            "[scroll|sube|ve|vuelve|pasa|salta] [hasta|al] [el] apartado|titulo anterior",
+        ],
+    ),
+    (
+        Reach::Bottom,
+        &[
+            "baja [abajo] del todo",
+            "[scroll|baja|ve] hasta abajo",
+            "scroll|baja|ve al final|fondo [de la pagina]",
+            "[scroll|baja|ve] hasta el final|fondo [de la pagina]",
+            "scroll|go|jump [down] to the bottom|end [of the page]",
+            "scroll|go to bottom",
+            "scroll|go all the way down",
+        ],
+    ),
+    (
+        Reach::Top,
+        &[
+            "sube [arriba] del todo",
+            "[scroll|sube|ve|vuelve] hasta arriba",
+            "ve|vuelve arriba [del todo]",
+            "scroll|sube|ve|vuelve al principio|inicio|comienzo [de la pagina]",
+            "[scroll|sube|ve|vuelve] hasta el principio|inicio|comienzo [de la pagina]",
+            "scroll|go|jump [back] [up] to the top [of the page]",
+            "back to the top [of the page]",
+            "scroll|go|back to top",
+            "scroll|go all the way up",
+        ],
+    ),
+];
 /// Three lines of a page, in pixels of a frame.
 const NOTCH: i64 = 120;
 const MAX_NOTCHES: i64 = 30;
 
-/// "scroll down two pages", "haz scroll hacia arriba", "baja un poco". How
-/// much is a page when nobody says. `alone`: "baja" and nothing else is about
-/// the page too.
-pub fn scroll(words: &[&str], little: bool, alone: bool) -> Option<Reach> {
+/// "scroll down two pages", "haz scroll hacia arriba", "baja un poco", "la
+/// siguiente sección". How much is a page when nobody says. `is_read`: there
+/// is something to read, so what does not name the page is about it too.
+pub fn scroll(words: &[&str], little: bool, is_read: bool) -> Option<Reach> {
     if !little && ANOTHER_PAGE.iter().any(|pattern| fits(pattern, words)) {
         return Some(Reach::Pages(1.0));
+    }
+    let order = match words {
+        ["haz", "scroll", ..] => &words[1..],
+        _ => words,
+    };
+    let is_said = |(_, ways): &&(_, &[&str])| ways.iter().any(|pattern| fits(pattern, order));
+    if let Some((place, _)) = PLACES.iter().find(is_said).filter(|_| !little) {
+        return Some(place.clone()).filter(|_| is_read || order.first() == Some(&"scroll"));
     }
     let (verb, way, amount): (_, _, &[&str]) = match words {
         ["haz", "scroll"] | ["sigue", "bajando"] | ["keep", "scrolling"] | ["scroll", "more"] => {
@@ -49,7 +108,7 @@ pub fn scroll(words: &[&str], little: bool, alone: bool) -> Option<Reach> {
         ("scroll" | "go", [] | ["more" | "mas"]) if little => pages(A_BIT),
         _ if little => None,
         ("scroll", []) | ("scroll" | "go", ["more" | "mas"]) => pages(1.0),
-        ("go", []) if alone => pages(1.0),
+        ("go", []) if is_read => pages(1.0),
         ("page" | "pagina", []) => pages(1.0),
         ("scroll", ["a", "lot"] | ["mucho"]) => pages(A_LOT),
         ("scroll", _) => said_pages(amount).and_then(pages).or_else(by_notches),

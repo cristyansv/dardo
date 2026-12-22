@@ -163,8 +163,9 @@ impl Workplace {
     /// Stop whatever acts, and wait until it has let go of everything.
     pub async fn halt(&self, why: &str) {
         self.screen.hold.stopped(self.clock.now());
+        let stops = self.floor.is_busy();
         self.floor.clear(why).await;
-        self.client.rest(Label::Paused);
+        self.client.rest(if stops { Label::Paused } else { Label::Listening });
     }
 
     fn safety(&self, mode: Mode) -> freefall_gate::Settings {

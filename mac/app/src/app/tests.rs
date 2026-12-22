@@ -179,6 +179,27 @@ impl World {
         self.wish(Wish::Change(Box::new(change))).await;
     }
 
+    /// The talk keys go up, after they were down for long enough to speak.
+    async fn let_go(&self) {
+        sleep(Duration::from_millis(300)).await;
+        self.wish(Wish::Talk(false)).await;
+    }
+
+    /// The talk keys go down and up again at once.
+    async fn tap(&self) {
+        self.wish(Wish::Talk(true)).await;
+        self.wish(Wish::Talk(false)).await;
+    }
+
+    /// Esc, once more, and what it means: see [`freefall_hands::Takeover`].
+    async fn escape(&self, means: Option<Takeover>) {
+        self.mac.touch(Takeover::Escape);
+        if let Some(means) = means {
+            self.mac.touch(means);
+        }
+        settle().await;
+    }
+
     async fn touch(&self, touch: Touch) {
         self.running().touches.send(touch).unwrap();
         settle().await;
@@ -348,7 +369,7 @@ async fn the_doctor_knows_what_the_app_lacks() {
     world.mac.access.borrow_mut().insert(Permission::Screen, Access::Denied);
     world.start();
     world.until(|view| !view.model.is_empty()).await;
-    world.wish(Wish::TalkKeys(Some("another app has them".into()))).await;
+    world.wish(Wish::TalkKeys(Err("another app has them".into()))).await;
     let (check, _) = AppCheck::load(&world.env.home()).unwrap();
     let knows = AppCheck {
         app: "/Applications/Freefall.app".into(),
@@ -725,7 +746,7 @@ async fn it_looks_where_they_are_when_they_ask() {
     world.wish(Wish::Ask("and this?".into())).await;
     world.wish(Wish::Talk(true)).await;
     assert_eq!(world.mac.looks_at(), looks_at(LEFT), "it works there");
-    world.wish(Wish::Talk(false)).await;
+    world.let_go().await;
     world.task(1, "done", "what is this?").await;
     world.wish(Wish::Talk(true)).await;
     assert_eq!(world.mac.looks_at(), looks_at(RIGHT));
@@ -827,7 +848,7 @@ async fn they_talk_for_as_long_as_they_hold_the_keys() {
     settle().await;
     assert_eq!((world.brain().voice(), world.scene().voice), (vec![1, 2], 0.5));
     world.sound.speak(&[3]);
-    world.wish(Wish::Talk(false)).await;
+    world.let_go().await;
     assert_eq!(world.brain().voice(), [3], "it was on its way");
     let heard = world.brain().heard();
     assert!(matches!(heard[..], [ClientEvent::InputAudioEnd(_)]), "{heard:?}");
@@ -868,7 +889,7 @@ async fn they_can_talk_again_before_it_has_heard_the_last_of_it() {
     let world = World::ready().await;
     world.wish(Wish::Talk(true)).await;
     world.sound.speak(&[1]);
-    settle().await;
+    sleep(Duration::from_millis(300)).await;
     for on in [false, true] {
         world.running().wishes.send(Wish::Talk(on)).unwrap();
     }
@@ -878,7 +899,7 @@ async fn they_can_talk_again_before_it_has_heard_the_last_of_it() {
     world.sound.speak(&[2]);
     settle().await;
     assert_eq!((world.brain().voice(), world.view().talk), (vec![1, 2], Talk::Held));
-    world.wish(Wish::Talk(false)).await;
+    world.let_go().await;
     assert!(matches!(world.brain().heard()[..], [ClientEvent::InputAudioEnd(_)]));
 }
 
@@ -904,7 +925,7 @@ async fn macos_understands_them_when_the_brain_cannot() {
     let error = json!({"code": "audio", "message": "Speech service timed out.", "speech_fallback": true});
     world.wish(Wish::Talk(true)).await;
     world.sound.speak(&[1, 2]);
-    world.wish(Wish::Talk(false)).await;
+    world.let_go().await;
     world.sound.words.replace(Some(" open Notes ".into()));
     world.say("error", error.clone()).await;
     let heard = world.brain().heard();
@@ -918,7 +939,7 @@ async fn macos_understands_them_when_the_brain_cannot() {
     world.sound.is_slow.set(true);
     world.wish(Wish::Talk(true)).await;
     world.sound.speak(&[1, 2]);
-    world.wish(Wish::Talk(false)).await;
+    world.let_go().await;
     world.say("error", error.clone()).await;
     world.wish(Wish::Stop).await;
     sleep(Duration::from_millis(20)).await;
@@ -935,7 +956,7 @@ async fn macos_understands_them_when_the_brain_cannot() {
     world.sound.words.replace(None);
     world.wish(Wish::Talk(true)).await;
     world.sound.speak(&[1, 2]);
-    world.wish(Wish::Talk(false)).await;
+    world.let_go().await;
     world.say("say", json!({"text": ""})).await;
     world.say("error", error).await;
     assert_eq!(world.scene().pill, "Speech service timed out.");
@@ -950,12 +971,12 @@ async fn what_they_said_before_a_stop_is_for_no_request() {
         world.sound.speak(&[1, 2]);
         settle().await;
         if lets_go {
-            world.wish(Wish::Talk(false)).await;
+            world.let_go().await;
         }
         world.brain().heard();
         world.touch(Touch::Stop).await;
         assert_eq!((world.view().talk, world.sound.is_open()), (Talk::Off, false));
-        world.wish(Wish::Talk(false)).await;
+        world.let_go().await;
         // The brain had begun with it.
         let error = json!({"code": "audio", "message": "It timed out.", "speech_fallback": true});
         world.say("error", error).await;
@@ -986,7 +1007,7 @@ async fn without_the_microphone_nobody_listens() {
     assert!(world.view().problem.is_some(), "it is still not allowed");
     world.wish(Wish::Talk(true)).await;
     assert!(world.sound.is_open(), "macOS asks them");
-    world.wish(Wish::Talk(false)).await;
+    world.let_go().await;
     world
         .mac
         .access
@@ -1184,7 +1205,7 @@ async fn live_waits_for_the_speech_model() {
     world.wish(Wish::Talk(true)).await;
     assert_eq!(world.view().talk, Talk::Held);
     world.speak(&[1]).await;
-    world.wish(Wish::Talk(false)).await;
+    world.let_go().await;
     let heard = world.brain().heard();
     assert!(
         heard.iter().any(|event| matches!(event, ClientEvent::InputAudioEnd(_))),
@@ -1208,6 +1229,7 @@ async fn the_microphone_stays_closed_before_they_agree() {
     let view = world.view();
     assert!(view.asks && !world.sound.is_open() && view.live_waits.is_none());
     assert_eq!(world.brain().sessions(), 0);
+    world.tap().await;
     world.wish(Wish::Agree(false)).await;
     assert!(world.view().settings.live, "that was about more than Live");
     world.wish(Wish::Agree(true)).await;
@@ -1379,7 +1401,7 @@ async fn live_begins_after_the_last_of_what_they_said_with_the_keys() {
     world.speak(&[1]).await;
     world.brain().heard();
     world.sound.speak(&[2]);
-    world.wish(Wish::Talk(false)).await;
+    world.let_go().await;
     let heard = world.brain().heard();
     assert!(matches!(heard[..], [ClientEvent::InputAudioEnd(_)]), "{heard:?}");
     assert_eq!((world.brain().voice(), world.sound.is_open()), (vec![1, 2], true));
@@ -1410,19 +1432,170 @@ async fn who_turns_live_on_hears_what_is_missing() {
     assert_eq!(world.scene().pill, "Live waits for its speech model");
 }
 
-/// The brain ends Live by itself then, and gives no reason.
+/// They want to say what to do instead.
 #[tokio::test(flavor = "local")]
-async fn live_begins_again_when_they_stopped_everything() {
+async fn live_goes_on_when_they_stop_everything() {
     let world = World::hearing().await;
-    world.mac.touch(Takeover::StopAll);
+    world.wish(Wish::Stop).await;
+    let heard = world.brain().heard();
+    assert!(matches!(heard[..], [ClientEvent::InputNack(_)]), "{heard:?}");
+    assert!(matches!(world.view().talk, Talk::Live { .. }) && world.sound.is_open());
+    world.speak(&[2]).await;
+    assert_eq!((world.brain().voice(), begins(&world)), (vec![2], 0));
+    assert_eq!(world.sound.opened.borrow().len(), 1, "it was open all the time");
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn a_tap_of_the_talk_keys_turns_live_off_and_on() {
+    let world = World::hearing().await;
+    world
+        .wish(Wish::TalkKeys(Ok("control+shift+space".parse().unwrap())))
+        .await;
+    world.tap().await;
+    assert_eq!((world.view().talk, world.sound.is_open()), (Talk::Off, false));
+    assert_eq!(world.scene().bubble.as_deref(), Some("Muted. Tap ⌃⇧Space to unmute."));
+    assert!(matches!(world.brain().heard()[..], [ClientEvent::LiveStop]));
+    sleep(Duration::from_secs(600)).await;
+    let saved = || Settings::load(&settings_file(&world.places())).live;
+    assert_eq!((world.sound.is_open(), saved()), (false, false), "it stays like that");
+
+    world.tap().await;
+    assert_eq!((world.view().talk, saved()), (Talk::LiveStarts, true));
+    assert_eq!(
+        world.sound.opened.borrow().len(),
+        2,
+        "the one that opened with the keys"
+    );
+    // Some microphones take their time.
+    sleep(Duration::from_secs(4)).await;
+    assert_eq!(world.scene().bubble, None, "nobody hears them yet");
+    world.speak(&[7]).await;
+    assert_eq!(world.scene().bubble.as_deref(), Some("Listening"));
+    let heard = world.brain().heard();
+    assert!(
+        matches!(heard[..], [ClientEvent::LiveStop, ClientEvent::LiveStart(_)]),
+        "it forgets what it heard of the tap: {heard:?}"
+    );
+
+    world
+        .say("live.transcript", json!({"role": "user", "text": "open"}))
+        .await;
+    let why = json!({"on": false, "error": "The plan has no use left."});
+    world.say("live.state", why).await;
+    sleep(Duration::from_secs(1)).await;
     settle().await;
-    assert_eq!((world.view().talk, world.sound.is_open()), (Talk::LiveStarts, true));
-    world.brain().heard();
     world.speak(&[1]).await;
     assert_eq!(begins(&world), 1);
-    world.say("live.state", json!({"on": false})).await;
+    let says = world.scene().bubble;
+    assert_eq!(says.as_deref(), Some("The plan has no use left."), "they know the rest");
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn keys_that_are_held_are_no_tap() {
+    let world = World::hearing().await;
+    world.wish(Wish::Talk(true)).await;
+    world.let_go().await;
+    assert!(
+        world.view().settings.live && world.sound.is_open(),
+        "it heard them anyway"
+    );
+    let world = World::ready().await;
+    world.wish(Wish::Talk(true)).await;
+    world.let_go().await;
+    assert!(!world.view().settings.live && !world.sound.is_open());
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn a_tap_turns_live_off_while_it_waits_too() {
+    let mut world = World::live();
+    world.brains.speech_models.take();
+    world.start();
+    world.until(|view| view.doing.is_some()).await;
+    world.brain().heard();
+    let why = "Another app uses ⌃Space.".to_owned();
+    world.wish(Wish::TalkKeys(Err(why))).await;
+    world.tap().await;
+    assert_eq!((world.view().talk, world.sound.is_open()), (Talk::Off, false));
+    assert!(matches!(world.brain().heard()[..], [ClientEvent::LiveStop]));
+    assert_eq!(
+        world.scene().bubble.as_deref(),
+        Some("Muted. The menu of Freefall turns Live on again.")
+    );
+}
+
+#[tokio::test(flavor = "local")]
+async fn esc_twice_stops_what_runs() {
+    use Takeover::{Interrupt, StopAll};
+    let world = World::hearing().await;
+    let hears = || (world.view().settings.live, world.sound.is_open());
+    // The first Esc ends it, before the second one comes.
+    world.label("Working").await;
+    world.escape(Some(Interrupt)).await;
+    world.label("Paused").await;
+    world.escape(Some(StopAll)).await;
+    assert_eq!((hears(), &*world.scene().pill), ((true, true), "Stopped"));
+    // It began in between.
+    world.label("Listening").await;
+    world.escape(None).await;
+    world.task(1, "active", "tidy up").await;
+    world.escape(Some(StopAll)).await;
+    assert_eq!((hears(), &*world.scene().pill), ((true, true), "Stopped"));
+}
+
+/// In a terminal it is an everyday gesture. On a call somebody talks.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn esc_twice_mutes_only_while_somebody_talks() {
+    let talks = async |world: &World, who: &str, active: bool| {
+        let activity = json!({"who": who, "active": active});
+        world.say("live.activity", activity).await;
+    };
+    // The microphone hears the room meanwhile.
+    let passes = async |world: &World, tenths: u32| {
+        for _ in 0..tenths {
+            sleep(Duration::from_millis(100)).await;
+            world.speak(&[0]).await;
+        }
+    };
+    let twice = async |world: &World| {
+        world.brain().heard();
+        world.escape(None).await;
+        world.escape(Some(Takeover::StopAll)).await;
+        let heard = world.brain().heard();
+        assert!(
+            matches!(heard[0], ClientEvent::InputNack(_)),
+            "it stops all the same: {heard:?}"
+        );
+        let seen = world.scene();
+        let hears = world.view().settings.live && world.sound.is_open();
+        (hears, seen.pill, seen.bubble.unwrap_or_default())
+    };
+    let nothing = (true, "Listening".to_owned(), String::new());
+    let muted = (false, String::new(), "Muted. Tap ⌃Space to unmute.".to_owned());
+
+    let world = World::hearing().await;
+    assert_eq!(twice(&world).await, nothing, "nobody has said anything");
+    talks(&world, "agent", true).await;
+    assert_eq!(twice(&world).await, nothing, "that was the agent");
+    talks(&world, "user", true).await;
+    talks(&world, "user", false).await;
+    passes(&world, 101).await;
+    assert_eq!(twice(&world).await, nothing, "it has been quiet since then");
+    talks(&world, "user", true).await;
+    passes(&world, 600).await;
+    assert_eq!(twice(&world).await, muted);
+
+    let world = World::hearing().await;
+    talks(&world, "user", true).await;
+    talks(&world, "user", false).await;
+    passes(&world, 99).await;
+    assert_eq!(twice(&world).await, muted, "now they listen to the other one");
+    world.wish(Wish::Live(true)).await;
+    world.speak(&[1]).await;
     lives(&world).await;
-    assert!(matches!(world.view().talk, Talk::Live { .. }));
+    assert!(twice(&world).await.0, "that was before");
+
+    let world = World::ready().await;
+    assert_eq!(twice(&world).await, <_>::default(), "there is nothing to mute");
 }
 
 #[tokio::test(flavor = "local")]
@@ -1442,7 +1615,7 @@ async fn live_waits_for_their_yes_to_whoever_hears_them() {
     assert!(world.brain().heard().iter().any(asked("open Notes")));
     world.wish(Wish::Talk(true)).await;
     assert_eq!((world.view().talk, &*world.scene().pill), (Talk::Held, "Listening"));
-    world.wish(Wish::Talk(false)).await;
+    world.let_go().await;
 
     world.wish(Wish::Agree(false)).await;
     let view = world.view();
@@ -1623,12 +1796,11 @@ async fn they_can_take_over_at_any_time() {
         (world.sound.hushed.get(), stops()),
         (hushed + 1, vec![NackScope::UserInput])
     );
-    world.mac.touch(Takeover::StopAll);
-    settle().await;
+    world.escape(Some(Takeover::StopAll)).await;
     assert_eq!(stops(), [NackScope::Escape]);
     assert_eq!(
         (world.sound.hushed.get(), &*world.scene().pill),
-        (hushed + 2, "Stopped")
+        (hushed + 3, "Stopped")
     );
 }
 

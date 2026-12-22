@@ -27,6 +27,7 @@ mod life;
 pub mod logo;
 mod mood;
 mod motion;
+mod notice;
 mod overlay;
 mod paint;
 mod placing;
@@ -44,6 +45,7 @@ mod taken;
 pub mod testing;
 mod theme;
 mod touch;
+mod wait;
 
 pub use blur::Blur;
 pub use choices::{Choices, Speed};

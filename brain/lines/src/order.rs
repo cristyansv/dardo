@@ -88,6 +88,7 @@ mod tests {
         for (written, on_the_wire, reach) in [
             ("scroll 40 60 down", "scroll 40 60 0 560", Some("down")),
             ("scroll 40 60 up 2", "scroll 40 60 0 -1120", Some("up 2")),
+            (r#"scroll 40 60 "a \"b\"""#, "scroll 40 60 0 560", Some(r#""a \"b\"""#)),
             ("scroll 40 60 0 300", "scroll 40 60 0 300", None),
             ("click 40 60", "click 40 60", None),
         ] {

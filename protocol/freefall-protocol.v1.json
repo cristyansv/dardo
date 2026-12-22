@@ -355,7 +355,7 @@
         "image": {"description": "Only with a `copy X Y W H` line: that region of frame `frame_seq`, cut by the brain, for the client to put on the clipboard.",
                   "type": "object", "required": ["png"], "additionalProperties": false,
                   "properties": {"png": {"type": "string", "description": "base64 PNG"}, "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}},
-        "reach": {"description": "Only with a `scroll X Y DX DY` line that is not about pixels: how far it goes, for a client that can look at what scrolls at X Y. `down` and `up 0.5` are pages: as much as can be seen of it, less a little. A client that does not know the words, or finds nothing that scrolls, goes by DX DY, which come close.",
+        "reach": {"description": "Only with a `scroll X Y DX DY` line that is not about pixels: how far it goes, for a client that can look at what scrolls at X Y. `down` and `up 0.5` are pages: as much as can be seen of it, less a little. `top` and `bottom` are its ends. `next section`, `previous section` and `\"words\"` in quotes bring the heading after or before, or what has these words, to the top. A client that does not know the words, or finds nothing that scrolls, goes by DX DY, which come close.",
                   "type": "string"}
       },
       "examples": [{"cmd_id": "0003", "line": "press #2", "frame_seq": 18, "mode": "background", "element": {"table": "t1", "n": 2}},

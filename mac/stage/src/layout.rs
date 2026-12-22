@@ -27,6 +27,9 @@ const TO_CAPSULE: Size = Size::new(11.0, 10.0);
 /// How high it is with a single line, and how round.
 pub(crate) const LINE: f64 = 44.0;
 pub(crate) const ROUND: f64 = LINE / 2.0;
+/// Before its words and after them, and the longest line of them.
+pub(crate) const SIDE: f64 = 18.0;
+pub(crate) const WIDEST: f64 = 400.0;
 /// From the companion's middle to that of the button, on the other side.
 const TO_STOP: Size = Size::new(8.0, TO_CAPSULE.h + ROUND);
 /// The room for the largest one. Where there is less it hangs the other way,

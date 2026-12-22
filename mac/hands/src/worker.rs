@@ -169,7 +169,7 @@ mod tests {
     use freefall_lines::Button;
     use freefall_protocol::Mode;
     use freefall_system::testing::FakeDesk;
-    use freefall_system::{Point, Rect};
+    use freefall_system::{OwnWindows, Point, Rect};
 
     use super::*;
     use crate::order::Action;
@@ -187,6 +187,7 @@ mod tests {
         let make = move || {
             Runner::new(
                 Arc::new(FakeDesk::new()),
+                OwnWindows::default(),
                 Box::new(poster),
                 Box::new(FakeWorkspace::default()),
             )
@@ -243,6 +244,7 @@ mod tests {
         let make = move || {
             Runner::new(
                 Arc::new(desk),
+                OwnWindows::default(),
                 Box::new(FakePoster::default()),
                 Box::new(FakeWorkspace::default()),
             )

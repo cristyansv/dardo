@@ -9,6 +9,7 @@ use std::time::Instant;
 use freefall_hands::{Action, Done, Hands, Order, Refusal, Scope, Target, unchanged};
 use freefall_kernel::job::{off_thread, unless};
 use freefall_kernel::wire::Wire;
+use freefall_lines::verb_of;
 use freefall_protocol::brain::{CommandResult, CommandResults};
 use freefall_protocol::{WireCommand, ev};
 use serde_json::json;
@@ -24,6 +25,9 @@ use crate::tasks::Step;
 use crate::words;
 
 const INTERRUPTED: &str = "interrupted";
+
+/// A line whose text nobody is shown.
+const HIDDEN: &str = "type [redacted]";
 
 pub struct Worker {
     pub plan: Plan,
@@ -138,9 +142,17 @@ impl Worker {
         }
         if let Some(text) = text {
             let asked = self.asked.borrow_mut().take_if(|(asked, _)| *asked == line.cmd_id);
+            // The step is listed and kept in a file, so a text that is not known
+            // to be in another field than one for a password is not in it.
+            let types = verb_of(&line.line).as_deref() == Some("type");
+            let is_open = done.as_ref().is_ok_and(|done| !done.secret);
+            let (shown, text) = match types && !is_open {
+                true => (HIDDEN.into(), "Typed".into()),
+                false => (line.line.clone(), text),
+            };
             self.tell(Told::Step(Step {
                 command: line.cmd_id.clone(),
-                line: line.line.clone(),
+                line: shown,
                 text,
                 ok: done.is_ok(),
                 asked: asked.map_or(0.0, |(_, took)| took),
@@ -170,25 +182,28 @@ impl Worker {
                 let only = |name: &String| Target {
                     name: name.clone(),
                     shared: self.screen.shared.get(),
-                    alone: true,
                 };
                 let scope = Scope {
                     mode: wanted.mode,
                     app: self.plan.only_app.as_ref().map(only),
                 };
                 let text = match &order {
-                    Order::Act(Action::Type(text)) if !self.screen.hides_typing() => Some(text.clone()),
+                    Order::Act(Action::Type(text)) => Some(text.clone()),
                     _ => None,
                 };
+                let types = wanted.line.typed().is_some();
+                let hides = || types && self.screen.hides_typing();
+                let hid = hides();
                 let done = self.hands.run(order, scope).await?;
                 // The text can bring its own Return, and a password field.
-                if let Some(text) = text.filter(|_| !self.screen.hides_typing()) {
+                let secret = done.secret || hid || hides();
+                if let Some(text) = text.filter(|_| !secret) {
                     self.tell(Told::Types(text));
                 }
-                return Ok(done);
+                return Ok(Done { secret, ..done });
             }
         }
-        Ok(Done { at, opened: None })
+        Ok(Done::since(at))
     }
 
     fn answer(&self, line: &WireCommand, done: &Result<Done, Refusal>) {

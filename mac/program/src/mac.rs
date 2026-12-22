@@ -25,12 +25,12 @@ pub struct Mac {
     leaving: Leaving,
 }
 
-pub fn hands(layout: Layout) -> io::Result<Hands> {
+pub fn hands(layout: Layout, own: OwnWindows) -> io::Result<Hands> {
     Hands::start(move || {
         let desk = desk();
         let poster = Quartz::new(desk.clone(), layout);
         let workspace = MacWorkspace::new(desk.clone());
-        Runner::new(desk, Box::new(poster), Box::new(workspace))
+        Runner::new(desk, own, Box::new(poster), Box::new(workspace))
     })
 }
 
