@@ -942,6 +942,17 @@ async fn an_answer_stays_until_they_close_it() {
     assert_eq!(left, (None, None), "that was about something else");
 }
 
+#[test]
+fn an_answer_is_not_said_twice() {
+    for speaks in [false, true] {
+        let settings = Settings {
+            speaks,
+            ..Settings::default()
+        };
+        assert_eq!(choices(&settings).speaks, speaks, "VoiceOver leaves it to the app");
+    }
+}
+
 #[tokio::test(flavor = "local")]
 async fn an_answer_can_be_written_into_an_app() {
     let world = World::ready().await;
