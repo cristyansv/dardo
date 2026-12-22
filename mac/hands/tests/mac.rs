@@ -73,6 +73,7 @@ mod hands {
         let in_front = world.desk.front();
         world.a_button_is_pressed();
         world.a_field_is_written_in();
+        world.what_stays_in_its_field_was_not_sent();
         world.a_pick_is_there_for_the_next_line();
         world.events_reach_the_window_as_they_were_meant();
         world.the_wheel_turns_as_far_as_it_was_meant();
@@ -83,17 +84,20 @@ mod hands {
     }
 
     impl World {
-        fn act(&mut self, action: Action) -> Result<Done, Refusal> {
+        fn scope(&self) -> Scope {
             let pid = self.window.pid();
             let app = Target {
                 name: "the window of the test".into(),
                 shared: Some(self.desk.process(pid).expect("it runs")),
             };
-            let scope = Scope {
+            Scope {
                 mode: Mode::Background,
                 app: Some(app),
-            };
-            let start = Instant::now();
+            }
+        }
+
+        fn act(&mut self, action: Action) -> Result<Done, Refusal> {
+            let (start, scope) = (Instant::now(), self.scope());
             let order = Order::Act(action);
             let done = self.runner.run(&order, &scope, &self.brake.ticket());
             let Order::Act(action) = order else { unreachable!() };
@@ -141,6 +145,16 @@ mod hands {
             self.act(Action::Press(vec!["cmd", "a"])).unwrap();
             self.act(Action::Type("Ann".into())).unwrap();
             assert_eq!(self.text_of("Name"), "Ann");
+        }
+
+        /// The window says that a Return came, and its field never gets that.
+        fn what_stays_in_its_field_was_not_sent(&mut self) {
+            let (start, scope) = (Instant::now(), self.scope());
+            let order = Order::Act(Action::Press(vec!["return"]));
+            let sent = self.runner.run_to_send(&order, &scope, &self.brake.ticket());
+            println!("{:>8.2?}  a Return that sends nothing", start.elapsed());
+            assert_eq!(sent.unwrap_err().error, "still_there");
+            assert_eq!(self.window.next(), "key \"\\r\" ");
         }
 
         /// A form keeps what was picked only once the menu has closed.
