@@ -4,6 +4,8 @@
 mod access;
 mod app;
 
+use std::future::ready;
+
 use freefall_http::Http;
 use freefall_kernel::config::Env;
 use freefall_kernel::keyless::{who_listens, who_talks};
@@ -17,6 +19,7 @@ use tokio::time::Instant;
 use self::access::{Access, Computer};
 use self::app::App;
 use crate::args::Doctor;
+use crate::given::name_a_model;
 use crate::{Failure, runtime, tell};
 
 const START: &str = if cfg!(target_os = "macos") {
@@ -42,18 +45,20 @@ struct Facts {
 
 pub fn run(args: Doctor, env: Env) -> Result<(), Failure> {
     let mut config = args.settings.load(env)?;
-    if let Some(spec) = who_listens(&config) {
-        config.stt = spec.into();
-    }
-    if let Some(spec) = who_talks(&config) {
-        config.live_provider = spec;
-    }
     redact::remember(redact::secrets_in(&config));
     let app = cfg!(target_os = "macos").then(|| App::look(&config.env.home()));
     let facts = runtime::run(async {
+        let http = Http::new();
         let accounts = accounts::check(&config).await;
+        name_a_model(&mut config, &http, ready(accounts.plans())).await;
+        if let Some(spec) = who_listens(&config) {
+            config.stt = spec.into();
+        }
+        if let Some(spec) = who_talks(&config) {
+            config.live_provider = spec;
+        }
         let brains = freefall_server::answering(&config.env.home()).await;
-        look(&config, accounts, brains, args.ping).await
+        look(&config, &http, accounts, brains, args.ping).await
     })?;
     let report = facts.map(|facts| report(&config, app.as_ref(), &facts));
     for line in report.into_iter().flatten() {
@@ -62,18 +67,17 @@ pub fn run(args: Doctor, env: Env) -> Result<(), Failure> {
     Ok(())
 }
 
-async fn look(config: &Config, accounts: Report, brains: Vec<u16>, ping: bool) -> Facts {
-    let http = Http::new();
+async fn look(config: &Config, http: &Http, accounts: Report, brains: Vec<u16>, ping: bool) -> Facts {
     let computer = Computer {
         config,
-        http: &http,
+        http,
         accounts: &accounts,
     };
     let planner = computer.planner().await;
     let mut said = None;
     if ping
         && planner.problem.is_none()
-        && let Ok(model) = freefall_models::make(&config.provider, config, &http)
+        && let Ok(model) = freefall_models::make(&config.provider, config, http)
     {
         said = Some(ask(&*model).await);
     }
@@ -173,7 +177,8 @@ fn notes(config: &Config, app: Option<&App>, facts: &Facts) -> Vec<String> {
         let spec = &config.decider;
         format!("The safety checker {spec} {problem} Until then Freefall uses the offline 'local' checker or asks you.")
     });
-    let notes = app.into_iter().chain(config.kept_local.clone()).chain(checker);
+    let kept = config.provider_note.iter().chain(&config.kept_local).cloned();
+    let notes = app.into_iter().chain(kept).chain(checker);
     notes.map(|note| format!("Note: {note}")).collect()
 }
 
@@ -356,7 +361,7 @@ All good. The brain is running.";
                 ("FREEFALL_LMSTUDIO_BASE_URL", &server.url("/v1")),
             ]);
             (config.provider, config.decider) = ("lmstudio:fixture".into(), "local".into());
-            let facts = look(&config, accounts(false, false), vec![1], false).await;
+            let facts = look(&config, &Http::new(), accounts(false, false), vec![1], false).await;
             let report = report(&config, None, &facts).join("\n");
             assert!(report.contains(end), "{report}");
         }
@@ -408,10 +413,10 @@ All good. The brain is running.";
         let server = StubServer::start([Answer::ok(format!("{word}\n\ndata: [DONE]\n\n"))]);
         let mut config = config(&[("FREEFALL_OPENAI_COMPATIBLE_BASE_URL", &server.url("/v1"))]);
         config.provider = "openai-compatible:m".into();
-        let quiet = look(&config, accounts(false, false), vec![], false).await;
+        let quiet = look(&config, &Http::new(), accounts(false, false), vec![], false).await;
         assert!(quiet.ping.is_none());
         assert!(server.requests().is_empty());
-        let facts = look(&config, accounts(false, false), vec![], true).await;
+        let facts = look(&config, &Http::new(), accounts(false, false), vec![], true).await;
         assert_eq!(server.requests()[0].json()["model"], "m");
         let line = &ping(&config, &facts)[1];
         assert!(line.starts_with("  openai-compatible:m: ok, first token "), "{line}");

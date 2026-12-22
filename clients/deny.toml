@@ -1,4 +1,4 @@
-# cargo-deny policy for the Rust clients (make ci-deps, CI job "security").
+# What a dependency must be, for cargo-deny (make ci-deps).
 # Advisories: any RustSec advisory, unmaintained or yanked crate fails.
 # Licenses: permissive only. Sources: crates.io only, no git dependencies.
 
@@ -29,7 +29,11 @@ allow = [
   "Apache-2.0",
   "Unicode-3.0",
   "Unlicense",
-  # Independent JPEG Group License, permissive (FSF free); jpeg-encoder, Linux client.
+  # TLS: rustls, what it computes with, and the certificates the web trusts.
+  "ISC",
+  "BSD-3-Clause",
+  "CDLA-Permissive-2.0",
+  # Independent JPEG Group (FSF free): jpeg-encoder.
   "IJG",
 ]
 # r-efi is offered as MIT OR Apache-2.0 OR LGPL-2.1-or-later; we take MIT or Apache-2.0.

@@ -84,7 +84,7 @@ fn the_app_reads_which_speech_models_are_here() {
 fn a_taken_port_is_said_as_the_app_knows_it() {
     let taken = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = taken.local_addr().unwrap().port().to_string();
-    let (code, _, why) = ran(&["serve", "--port", &port]);
+    let (code, _, why) = ran(&["serve", "--port", &port, "--provider", "openai:m"]);
     assert_eq!(code, 2);
     assert!(why.contains("is already in use"), "{why}");
 }
@@ -92,7 +92,7 @@ fn a_taken_port_is_said_as_the_app_knows_it() {
 #[test]
 fn a_brain_ends_with_its_app_or_when_it_is_told_to() {
     let home = tempfile::tempdir().unwrap();
-    let serve = ["-m", "freefall.cli", "serve", "--port", "0"];
+    let serve = ["-m", "freefall.cli", "serve", "--port", "0", "--provider", "openai:m"];
     let (mut brain, said) = started(
         freefall(&home, &serve)
             .env("FREEFALL_EXIT_WITH_APP", "1")

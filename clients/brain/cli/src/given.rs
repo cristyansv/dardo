@@ -2,11 +2,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env::current_dir;
+use std::io;
 
+use freefall_http::Http;
 use freefall_kernel::Config;
 use freefall_kernel::config::{ConfigError, Env, Sources};
 use freefall_kernel::egress::keep_unnamed_local;
 use freefall_kernel::keyless::leave_out;
+use freefall_models::accounts;
+use freefall_models::first_model::{self, Plans};
+use tokio::runtime::{Builder, LocalOptions};
 use toml::{Table, Value};
 
 /// The options that are settings. Each is taken wherever settings are.
@@ -114,6 +119,7 @@ impl Settings {
     /// because of a key alone.
     pub fn settle(self, env: Env, only_named: bool) -> Result<(Config, Vec<String>), ConfigError> {
         let mut config = self.load(env)?;
+        look_for_a_model(&mut config).map_err(|why| ConfigError::new(why.to_string()))?;
         if only_named {
             let why = "this brain sends data only to hosted services you named";
             let kept = keep_unnamed_local(&mut config, why, "Settings > Voice, or --stt");
@@ -123,6 +129,30 @@ impl Settings {
         let kept = config.kept_local.iter().chain(&config.provider_note);
         let notes = kept.chain(&missing).cloned().collect();
         Ok((config, notes))
+    }
+}
+
+/// Before anything runs, and so on a runtime of its own.
+fn look_for_a_model(config: &mut Config) -> io::Result<()> {
+    let runtime = Builder::new_current_thread()
+        .enable_all()
+        .build_local(LocalOptions::default())?;
+    let asked = config.clone();
+    let plans = async { accounts::check(&asked).await.plans() };
+    runtime.block_on(name_a_model(config, &Http::new(), plans));
+    Ok(())
+}
+
+/// For a user who named none: the first that works on this computer.
+pub(crate) async fn name_a_model(config: &mut Config, http: &Http, plans: impl Future<Output = Plans>) {
+    if config.named.contains("provider") {
+        return;
+    }
+    if let Some(spec) = first_model::pick(config, http, plans).await {
+        config.provider_note = Some(format!(
+            "you named no model, so this uses {spec}, which works here (another one: --provider)"
+        ));
+        config.provider = spec;
     }
 }
 
@@ -152,6 +182,17 @@ mod tests {
         assert_eq!(notes, [""; 0]);
         let (config, notes) = settle("--provider anthropic:m --decider openai:x --stt off", &key, true);
         assert_eq!((&config.decider[..], &notes[..]), ("openai:x", &[][..]));
+    }
+
+    #[test]
+    fn who_names_no_model_gets_the_first_that_works() {
+        let key = [("ANTHROPIC_API_KEY", "k"), ("OPENAI_API_KEY", "k")];
+        let (config, notes) = settle("--decider local --stt off", &key, true);
+        assert_eq!(config.provider, "openai:gpt-6-luna");
+        let note = "you named no model, so this uses openai:gpt-6-luna, which works here (another one: --provider)";
+        assert_eq!(notes[..1], [note]);
+        let (config, notes) = settle("--provider anthropic:m --decider local --stt off", &key, true);
+        assert_eq!((&config.provider[..], notes), ("anthropic:m", vec![]));
     }
 
     #[test]

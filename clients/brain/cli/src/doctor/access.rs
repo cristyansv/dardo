@@ -78,20 +78,10 @@ impl Computer<'_> {
         if access.problem.is_none() {
             return access;
         }
-        match self.another_planner().await {
+        match first_model::pick(self.config, self.http, ready(self.accounts.plans())).await {
             Some(spec) => access.or(&format!("Or use a model that is ready: --provider {spec}")),
             None => access.or(NO_OTHER),
         }
-    }
-
-    async fn another_planner(&self) -> Option<String> {
-        let has_key = |vendor: &str| self.config.api_key(vendor).is_some();
-        let ollama = async {
-            let ollama = servers::of("ollama").expect("it is one");
-            ollama.look(self.config, self.http).await.models.unwrap_or_default()
-        };
-        let best = first_model::pick(has_key, ready(self.accounts.plans()), ollama).await;
-        (best != first_model::DEMO).then_some(best)
     }
 
     pub async fn decider(&self) -> Access {
@@ -364,8 +354,8 @@ mod tests {
         let ready = "Or use a model that is ready: --provider ";
         for (key, at, signed_in, another) in [
             ("OPENAI_API_KEY", &nobody, (true, true), "openai:gpt-6-luna"),
-            ("NO_KEY", &nobody, (true, true), "chatgpt:default"),
-            ("NO_KEY", &nobody, (false, true), "claude-code:claude-opus-5-6"),
+            ("NO_KEY", &nobody, (true, true), "claude-code:claude-opus-5-6"),
+            ("NO_KEY", &nobody, (true, false), "chatgpt:default"),
             ("NO_KEY", &ollama, (false, false), "ollama:qwen3-vl:4b"),
             ("NO_KEY", &nobody, (false, false), ""),
         ] {

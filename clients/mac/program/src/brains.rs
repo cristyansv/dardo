@@ -53,10 +53,9 @@ impl freefall_app::Brains for Brains {
     fn first_model(&self, config: Rc<Config>) -> LocalBoxFuture<'static, String> {
         let http = self.http.clone();
         let find = async move {
-            let has_key = |vendor: &str| config.api_key(vendor).is_some();
             let plans = async { accounts::check(&config).await.plans() };
-            let pulled = async { ollama(&config, &http).await.models.unwrap_or_default() };
-            first_model::pick(has_key, plans, pulled).await
+            let first = first_model::pick(&config, &http, plans).await;
+            first.unwrap_or(first_model::DEMO.into())
         };
         find.boxed_local()
     }

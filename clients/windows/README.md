@@ -14,8 +14,10 @@ As it starts, Freefall only tells what it would do. `--mode background` lets
 it act, in the one app `--private` names, without your mouse; `--mode guide`
 explains. `--fake` tries it on a screen that is none, on any system.
 
-Before the first picture it says who gets to see what, and waits for your
-Enter. The answer is kept per service in `%USERPROFILE%\.freefall`. Esc twice
+Whoever names no model gets the first that works: a key in the environment,
+the Claude or ChatGPT plan of a Claude Code or Codex CLI that is signed in, or
+Ollama. Before the first picture Freefall says who gets to see what, and asks
+for your yes, once per service (kept in `%USERPROFILE%\.freefall`). Esc twice
 stops everything.
 
 `--private` takes the name of the program (`notepad`) and picks its topmost

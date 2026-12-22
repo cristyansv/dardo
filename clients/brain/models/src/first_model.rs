@@ -6,7 +6,11 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+use freefall_http::Http;
+use freefall_kernel::Config;
 use serde::Deserialize;
+
+use crate::servers;
 
 const CHATGPT: &str = "chatgpt:default";
 const CLAUDE: &str = "claude-code:claude-opus-5-6";
@@ -49,13 +53,14 @@ pub struct Plans {
     pub claude: bool,
 }
 
-/// The spec to start on. The plans and Ollama's list take a while, so they are
-/// only asked for when no key decides it.
-pub async fn pick(
-    has_key: impl Fn(&str) -> bool,
-    plans: impl Future<Output = Plans>,
-    ollama_models: impl Future<Output = Vec<String>>,
-) -> String {
+/// The spec to start on, if anything works here. The plans and Ollama's list
+/// take a while, so they are only asked for when no key decides it.
+pub async fn pick(config: &Config, http: &Http, plans: impl Future<Output = Plans>) -> Option<String> {
+    let has_key = |vendor: &str| config.api_key(vendor).is_some();
+    let ollama_models = async {
+        let ollama = servers::of("ollama").expect("it is one of them");
+        ollama.look(config, http).await.models.unwrap_or_default()
+    };
     PICKS.first(has_key, plans, ollama_models).await
 }
 
@@ -99,27 +104,27 @@ impl Picks {
         has_key: impl Fn(&str) -> bool,
         plans: impl Future<Output = Plans>,
         ollama_models: impl Future<Output = Vec<String>>,
-    ) -> String {
+    ) -> Option<String> {
         let measured = self.measured();
         let with_key = |(vendor, model): &(&str, &str)| has_key(vendor).then(|| format!("{vendor}:{model}"));
         if let Some(spec) = measured.iter().find_map(with_key) {
-            return spec;
+            return Some(spec);
         }
         let plans = plans.await;
+        // Of the two plans, the one Freefall was measured with.
+        if plans.claude {
+            return Some(CLAUDE.into());
+        }
         if plans.chatgpt {
-            return CHATGPT.into();
+            return Some(CHATGPT.into());
         }
         let mut others = DEFAULTS.iter().filter(|(_, model)| !self.failed_a_safety_check(model));
         if let Some(spec) = others.find_map(with_key) {
-            return spec;
+            return Some(spec);
         }
-        if plans.claude {
-            return CLAUDE.into();
-        }
-        match models_that_see(&ollama_models.await).first() {
-            Some(model) => format!("ollama:{model}"),
-            None => DEMO.into(),
-        }
+        let ollama_models = ollama_models.await;
+        let model = *models_that_see(&ollama_models).first()?;
+        Some(format!("ollama:{model}"))
     }
 
     /// The providers whose best model passed every safety check, with that
@@ -159,7 +164,6 @@ pub fn models_that_see(pulled: &[String]) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use freefall_kernel::Config;
     use std::future::ready;
 
     fn pulled(names: &[&str]) -> Vec<String> {
@@ -169,7 +173,8 @@ mod tests {
     /// With these keys, nothing else on the computer, and no slow check.
     async fn first(picks: &Picks, keys: &[&str]) -> String {
         let slow = async { panic!("a slow check ran although a key decides it") };
-        picks.first(|v| keys.contains(&v), slow, ready(vec![])).await
+        let first = picks.first(|v| keys.contains(&v), slow, ready(vec![])).await;
+        first.expect("a key is there")
     }
 
     #[tokio::test]
@@ -187,21 +192,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn then_the_plans_other_keys_ollama_and_the_demo() {
+    async fn then_the_plans_other_keys_and_ollama() {
         let sees = &["llama3:8b", "qwen3-vl:4b-instruct"][..];
         for (key, (chatgpt, claude), ollama, expected) in [
-            ("anthropic", (true, true), &[][..], "chatgpt:default"),
-            ("anthropic", (false, true), &[], "anthropic:claude-haiku-5-5"),
-            ("deepseek", (false, false), &[], "deepseek:deepseek-flash"),
-            ("", (false, true), sees, "claude-code:claude-opus-5-6"),
-            ("", (false, false), sees, "ollama:qwen3-vl:4b-instruct"),
-            ("", (false, false), &["llama3:8b"], "fake:demo"),
+            ("anthropic", (true, true), &[][..], Some("claude-code:claude-opus-5-6")),
+            ("anthropic", (true, false), &[], Some("chatgpt:default")),
+            ("anthropic", (false, false), &[], Some("anthropic:claude-haiku-5-5")),
+            ("deepseek", (false, false), &[], Some("deepseek:deepseek-flash")),
+            ("", (false, true), sees, Some("claude-code:claude-opus-5-6")),
+            ("", (false, false), sees, Some("ollama:qwen3-vl:4b-instruct")),
+            ("", (false, false), &["llama3:8b"], None),
             // Its Flash Lite failed safety checks, also as OpenRouter's.
-            ("gemini", (false, false), &[], "fake:demo"),
+            ("gemini", (false, false), &[], None),
         ] {
             let plans = ready(Plans { chatgpt, claude });
-            let spec = pick(|v| v == key, plans, ready(pulled(ollama))).await;
-            assert_eq!(spec, expected, "{key} {ollama:?}");
+            let spec = PICKS.first(|v| v == key, plans, ready(pulled(ollama))).await;
+            assert_eq!(spec.as_deref(), expected, "{key} {ollama:?}");
         }
     }
 
@@ -230,7 +236,7 @@ mod tests {
         for picks in [risky, Picks::default()] {
             let nothing = (ready(Plans::default()), ready(vec![]));
             let spec = picks.first(|v| v == "openrouter", nothing.0, nothing.1).await;
-            assert_eq!(spec, "openrouter:anthropic/claude-haiku-5.5");
+            assert_eq!(spec.as_deref(), Some("openrouter:anthropic/claude-haiku-5.5"));
         }
     }
 

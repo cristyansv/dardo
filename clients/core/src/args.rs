@@ -14,7 +14,8 @@ usage: freefall [--text "what to do"] [options]
                     background  do it in one app, without your mouse: needs --private
                     guide       explain it to you, and do nothing
   --private APP     share the windows of this app and nothing else
-  --provider MODEL  who thinks, such as claude-code or openai:gpt-6-luna
+  --provider MODEL  who thinks, such as claude-code or openai:gpt-6-luna; without
+                    it the first that works here
   --decider MODEL   who judges what is risky; without it this computer does
   --seconds N       the longest a task may take (120)
   --max-width N     the longest side of a picture, in pixels (1920)
