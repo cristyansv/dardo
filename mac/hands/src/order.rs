@@ -79,7 +79,8 @@ pub struct Target {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Done {
-    /// When it began. A picture from before does not show it.
+    /// When it began, or the last moment when it was known not to be there yet.
+    /// A picture from before does not show it.
     pub at: Instant,
     /// The name of the app that was opened and brought to the front.
     pub opened: Option<String>,
