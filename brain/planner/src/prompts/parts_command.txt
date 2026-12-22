@@ -1,0 +1,2 @@
+scroll X Y next section | scroll X Y previous section   (to the heading after or before what is at the top)
+scroll X Y "words"        (brings the heading or the text with these words to the top, however far from the screenshot it is)

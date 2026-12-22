@@ -56,6 +56,11 @@ impl Microphone {
         self.said.is_none()
     }
 
+    /// It stays open for Live, and what it heard is for nobody.
+    pub fn goes_live(&mut self) {
+        self.said = None;
+    }
+
     /// The user still talks to it.
     pub fn is_open(&self) -> bool {
         self.open.is_some()

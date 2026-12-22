@@ -95,10 +95,11 @@ impl Moods {
     /// word shows only while the microphone is open.
     pub fn label(&mut self, label: Label, microphone: bool, now: Instant) {
         let (mood, words) = match label {
+            // After a stop they can say what to do instead.
+            Label::Listening | Label::Paused if microphone => (Mood::Listening, "Listening"),
             // The brain rests right after an error, and that does not take
             // the error away.
-            Label::Listening if !microphone => (Mood::Idle, ""),
-            Label::Listening => (Mood::Listening, label.as_str()),
+            Label::Listening => (Mood::Idle, ""),
             Label::Thinking => (Mood::Thinking, label.as_str()),
             Label::Working => (Mood::Working, label.as_str()),
             Label::Asking => (Mood::Asking, label.as_str()),
@@ -155,6 +156,7 @@ mod tests {
             (Label::Working, true, Mood::Working, "Working"),
             (Label::Asking, false, Mood::Asking, "Waiting for you"),
             (Label::Paused, false, Mood::Paused, "Paused"),
+            (Label::Paused, true, Mood::Listening, "Listening"),
         ] {
             let mut moods = Moods::new(now);
             moods.label(label, microphone, now);

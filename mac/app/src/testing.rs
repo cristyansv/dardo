@@ -18,7 +18,7 @@ use freefall_kernel::job::unless;
 use freefall_protocol::brain::{ClientEvent, Incoming, encode_brain};
 use freefall_protocol::media::{self, MediaKind};
 use freefall_system::testing::FakeDesk;
-use freefall_system::{Desk, Display, Rect};
+use freefall_system::{Desk, Display, OwnWindows, Rect};
 use freefall_voice::{Access, Heard, Permission};
 use futures_util::future::{LocalBoxFuture, ready};
 use serde_json::Value;
@@ -109,7 +109,7 @@ impl FakeMac {
         let sent = FakePoster::default();
         let hands = {
             let (desk, sent) = (desk.clone(), Box::new(sent.clone()));
-            let make = move || Runner::new(desk, sent, Box::new(FakeWorkspace::default()));
+            let make = move || Runner::new(desk, OwnWindows::default(), sent, Box::new(FakeWorkspace::default()));
             Rc::new(Hands::start(make).unwrap())
         };
         FakeMac {

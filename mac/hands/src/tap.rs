@@ -201,12 +201,14 @@ impl Ears {
 /// `None`: ours, or nothing that counts.
 fn touch(kind: CGEventType, event: &CGEvent) -> Option<Touch> {
     let event = Some(event);
-    if CGEvent::integer_value_field(event, CGEventField::EventSourceUserData) == EVENT_TAG {
+    let field = |field| CGEvent::integer_value_field(event, field);
+    if field(CGEventField::EventSourceUserData) == EVENT_TAG {
         return None;
     }
     match kind {
-        CGEventType::KeyDown => match CGEvent::integer_value_field(event, CGEventField::KeyboardEventKeycode) {
-            ESCAPE => Some(Touch::Escape),
+        CGEventType::KeyDown => match field(CGEventField::KeyboardEventKeycode) {
+            // For as long as it is held, it is pressed once.
+            ESCAPE => (field(CGEventField::KeyboardEventAutorepeat) == 0).then_some(Touch::Escape),
             _ => Some(Touch::Key),
         },
         CGEventType::FlagsChanged => Some(Touch::Modifiers(CGEvent::flags(event).0 & MODIFIERS)),
@@ -262,6 +264,16 @@ mod tests {
         CGEvent::set_flags(Some(&shift), CGEventFlags(CGEventFlags::MaskShift.0 | 0x102));
         let held = Touch::Modifiers(CGEventFlags::MaskShift.0);
         assert_eq!(touch(CGEventType::FlagsChanged, &shift), Some(held));
+    }
+
+    #[test]
+    fn esc_that_is_held_is_pressed_once() {
+        let repeated = |code: u16| {
+            let again = key(code);
+            CGEvent::set_integer_value_field(Some(&again), CGEventField::KeyboardEventAutorepeat, 1);
+            touch(CGEventType::KeyDown, &again)
+        };
+        assert_eq!((repeated(53), repeated(0)), (None, Some(Touch::Key)));
     }
 
     #[test]

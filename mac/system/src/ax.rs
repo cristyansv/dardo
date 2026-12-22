@@ -49,19 +49,14 @@ impl Node {
     }
 
     /// Wait at most that long for each answer of this app: one that hangs
-    /// would hold us up for seconds.
-    pub fn patient_for(self, seconds: f32) -> Node {
+    /// would hold us up for seconds. The same for every element found from this
+    /// one: by themselves they do not know of it.
+    pub fn patient_throughout(self, seconds: f32) -> Node {
         // SAFETY: a plain call on an element we hold.
         let _ = unsafe { self.element.set_messaging_timeout(seconds) };
-        self
-    }
-
-    /// The same, and for every element found from this one: by themselves
-    /// they do not know of it.
-    pub fn patient_throughout(self, seconds: f32) -> Node {
         Node {
             patience: Some(seconds),
-            ..self.patient_for(seconds)
+            ..self
         }
     }
 
@@ -279,20 +274,22 @@ impl Element for Node {
         }
     }
 
-    fn text_fields(&self, most: usize) -> Answer<Vec<Handle>> {
-        let names = [
-            "AXSearchKey",
-            "AXDirection",
-            "AXResultsLimit",
-            "AXVisibleOnly",
-            "AXImmediateDescendantsOnly",
-        ];
-        let (key, forward) = ("AXTextFieldSearchKey", "AXDirectionNext");
-        let (key, forward) = (CFString::from_static_str(key), CFString::from_static_str(forward));
+    fn search(&self, key: &str, words: Option<&str>, most: usize) -> Answer<Vec<Handle>> {
+        let key = CFString::from_str(key);
+        let forward = CFString::from_static_str("AXDirectionNext");
         let most = CFNumber::new_i64(most as i64);
         let no = CFBoolean::new(false);
-        let values: [&CFType; 5] = [&key, &forward, &most, no, no];
-        let names = names.map(CFString::from_static_str);
+        let words = words.map(CFString::from_str);
+        let mut asked: Vec<(&str, &CFType)> = vec![
+            ("AXSearchKey", &key),
+            ("AXDirection", &forward),
+            ("AXResultsLimit", &most),
+            ("AXVisibleOnly", no),
+            ("AXImmediateDescendantsOnly", no),
+        ];
+        asked.extend(words.iter().map(|words| ("AXSearchText", &***words as &CFType)));
+        let (names, values): (Vec<_>, Vec<_>) = asked.into_iter().unzip();
+        let names: Vec<_> = names.into_iter().map(CFString::from_str).collect();
         let names: Vec<&CFString> = names.iter().map(|name| &**name).collect();
         let search = CFDictionary::from_slices(&names, &values);
         let found = match self.about("AXUIElementsForSearchPredicate", search.as_opaque()) {

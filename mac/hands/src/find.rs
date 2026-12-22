@@ -12,8 +12,15 @@ const PARENTS: usize = 4;
 pub fn unchanged(element: &Handle, as_it_was: &Facts) -> Result<Facts, Refusal> {
     let same_name = |now: &Facts| {
         let names = |facts: &Facts| {
-            let Facts { role, title, label, .. } = facts.clone();
-            (role, title, label, facts.placeholder.clone(), facts.id.clone())
+            let facts = facts.clone();
+            [
+                facts.role,
+                facts.subrole,
+                facts.title,
+                facts.label,
+                facts.placeholder,
+                facts.id,
+            ]
         };
         names(now) == names(as_it_was)
     };
@@ -56,6 +63,7 @@ pub fn target_of(element: Handle) -> Option<Target> {
 mod tests {
     use std::sync::Arc;
 
+    use freefall_system::Attribute;
     use freefall_system::testing::FakeElement;
 
     use super::*;
@@ -84,6 +92,10 @@ mod tests {
         assert!(is_stale());
         let _ = button.clone().titled("Send");
         assert!(!is_stale());
+        let _ = button
+            .clone()
+            .with("AXSubrole", Attribute::Text("AXCloseButton".into()));
+        assert!(is_stale(), "it is for something else");
         button.forget();
         assert!(is_stale(), "it is gone");
     }

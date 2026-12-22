@@ -97,7 +97,7 @@ impl Desk for Mac {
     }
 
     fn elements(&self, pid: i32) -> Handle {
-        Arc::new(Node::app(pid).patient_for(PATIENCE))
+        Arc::new(Node::app(pid).patient_throughout(PATIENCE))
     }
 
     fn glance(&self, pid: i32) -> Handle {

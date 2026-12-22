@@ -20,7 +20,7 @@ mod settings {
 
     use freefall_hands::{Brake, Layout, MacWorkspace, Order, Quartz, Runner, Scope};
     use freefall_protocol::Mode;
-    use freefall_system::{Desk, Mac};
+    use freefall_system::{Desk, Mac, OwnWindows};
     use objc2::MainThreadMarker;
     use objc2_app_kit::NSRunningApplication;
 
@@ -44,6 +44,7 @@ mod settings {
         let (layout, _following) = Layout::follow(MainThreadMarker::new().unwrap());
         let mut runner = Runner::new(
             desk.clone(),
+            OwnWindows::default(),
             Box::new(Quartz::new(desk.clone(), layout)),
             Box::new(MacWorkspace::new(desk.clone())),
         );

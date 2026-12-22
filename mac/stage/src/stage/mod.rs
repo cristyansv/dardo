@@ -14,9 +14,11 @@ use crate::board::Board;
 use crate::bubble::{Bubble, Voice};
 use crate::choices::Choices;
 use crate::mood::{Mood, Moods};
+use crate::notice::Notice;
 use crate::question::Question;
 use crate::scene::{Does, Scene, Trip};
 use crate::touch::{Touch, Waits};
+use crate::wait::Wait;
 
 /// Everything Freefall shows over the screen. Whoever runs the app tells it
 /// what happens; an [`Overlay`](crate::Overlay) paints what follows.
@@ -36,6 +38,7 @@ impl Stage {
             choices,
             moods: Moods::new(now),
             question: None,
+            notice: None,
             bubble: None,
             trip: None,
             voice: 0.0,
@@ -138,22 +141,54 @@ impl Stage {
     /// May the agent do that? It waits so long for an answer:
     /// [`Stage::question_left`] says how long still.
     pub fn ask(&mut self, about: &str, lasts: Duration, now: Instant) {
-        let question = Question::new(about, lasts, now);
-        self.change(|scene| scene.question = Some(question));
+        let question = Question {
+            about: about.to_owned(),
+            wait: Wait::new(lasts, now),
+        };
+        self.change(|scene| {
+            scene.question = Some(question);
+            scene.notice = None;
+        });
     }
 
-    /// `None`: there is no question, or its time stands still because the
-    /// pointer is on it. It changes with [`Touch::Over`].
+    /// The agent does that by itself after a while, and nobody has to answer.
+    /// `stops`: how the user says no, in their language. The app does it when
+    /// [`Stage::question_left`] says that nothing is left.
+    pub fn notice(&mut self, about: &str, stops: &str, lasts: Duration, now: Instant) {
+        let notice = Notice {
+            about: about.to_owned(),
+            stops: stops.to_owned(),
+            wait: Wait::new(lasts, now),
+        };
+        self.change(|scene| {
+            scene.notice = Some(notice);
+            scene.question = None;
+        });
+    }
+
+    /// The time of a notice stands still for as long as somebody talks: they
+    /// may be saying no.
+    pub fn hold(&mut self, is_held: bool, now: Instant) {
+        self.change(|scene| {
+            if let Some(notice) = &mut scene.notice {
+                notice.wait.hold(is_held, now);
+            }
+        });
+    }
+
+    /// Of a question, or of a notice. `None`: there is neither, or its time
+    /// stands still. That changes with [`Touch::Over`] for a question, and
+    /// with [`Stage::hold`] for a notice.
     pub fn question_left(&self, now: Instant) -> Option<Duration> {
         let scene = self.scene.borrow();
-        let question = scene.question.as_ref().filter(|question| !question.is_held())?;
-        Some(question.left(now))
+        let wait = scene.wait().filter(|wait| !wait.is_held())?;
+        Some(wait.left(now))
     }
 
-    /// By the user, or by nobody in time, which is a no. So it is when nobody
-    /// needs the answer any more.
+    /// By the user, or by nobody in time: a no to a question, and a yes to a
+    /// notice. It is a no when nobody needs the answer any more.
     pub fn answered(&mut self, yes: bool, now: Instant) {
-        if self.scene.borrow().question.is_none() {
+        if self.scene.borrow().wait().is_none() {
             return;
         }
         if !yes {
@@ -164,6 +199,7 @@ impl Stage {
         let (label, microphone) = (self.label, self.microphone);
         self.change(|scene| {
             scene.question = None;
+            scene.notice = None;
             scene.moods.label(label, microphone, now);
         });
     }
@@ -304,6 +340,13 @@ mod tests {
             marks.iter().map(say).collect()
         }
 
+        fn notice(&mut self, ms: u64) {
+            let lasts = Duration::from_secs(3);
+            let now = self.at(ms);
+            self.stage
+                .notice("Send “Hi” to Ana", "Say “cancel” to stop", lasts, now);
+        }
+
         pub fn mood(&self, ms: u64) -> Mood {
             self.scene().moods.at(self.at(ms)).mood
         }
@@ -427,6 +470,7 @@ mod tests {
         let words = |world: &World| match world.scene().says(world.at(3700)) {
             Some(Says::Bubble(bubble)) => Some(bubble.text.clone()),
             Some(Says::Question(question)) => Some(question.about.clone()),
+            Some(Says::Notice(notice)) => Some(notice.about.clone()),
             None => None,
         };
         assert_eq!(words(&world).as_deref(), Some("No connection"));
@@ -434,6 +478,53 @@ mod tests {
         assert_eq!(words(&world).as_deref(), Some("I cannot reach the brain. Is it on?"));
         world.stage.ask("Press Send", Duration::from_secs(3), world.start);
         assert_eq!(words(&world).as_deref(), Some("Press Send"));
+        world.notice(0);
+        assert_eq!(words(&world).as_deref(), Some("Send “Hi” to Ana"));
+        world.stage.ask("Press Send", Duration::from_secs(3), world.start);
+        assert_eq!(
+            words(&world).as_deref(),
+            Some("Press Send"),
+            "one takes the place of the other"
+        );
+    }
+
+    #[test]
+    fn a_notice_waits_only_for_who_talks() {
+        let mut world = World::new();
+        world.stage.hold(true, world.start);
+        world.notice(0);
+        let left = |world: &World, ms: u64| world.stage.question_left(world.at(ms));
+        assert_eq!(left(&world, 1000), Some(Duration::from_secs(2)));
+        let over = Touch::Over(Some(Waits::Question(world.start)));
+        world.stage.touched(&over, world.at(1000));
+        assert_eq!(left(&world, 1000), Some(Duration::from_secs(2)), "not for the pointer");
+        world.stage.hold(true, world.at(1000));
+        assert_eq!(left(&world, 4000), None);
+        world.stage.hold(false, world.at(4000));
+        assert_eq!(left(&world, 4000), Some(Duration::from_secs(2)));
+        assert_eq!(left(&world, 9000), Some(Duration::ZERO), "the app does it now");
+        world.stage.answered(true, world.at(6000));
+        assert_eq!(left(&world, 6000), None);
+    }
+
+    #[test]
+    fn what_goes_by_itself_is_told_until_it_went() {
+        for (yes, mood) in [(true, Mood::Working), (false, Mood::Idle)] {
+            let mut world = World::new();
+            world.stage.choose(Choices {
+                companion: false,
+                ..Choices::default()
+            });
+            world.stage.label(Label::Working, world.start);
+            world.notice(0);
+            let scene = world.scene();
+            assert!(scene.shows_companion(), "a hidden one comes out to tell it");
+            assert!(!scene.follows_pointer(Mood::Idle), "it stands still to be read");
+            assert_eq!(scene.stops(), None, "it says how to stop it");
+            world.stage.answered(yes, world.at(3000));
+            assert_eq!((world.scene().notice, world.mood(3000)), (None, mood));
+            assert!(!world.scene().shows_companion());
+        }
     }
 
     /// What there is to read, by what it is.
