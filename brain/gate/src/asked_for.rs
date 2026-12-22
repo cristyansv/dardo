@@ -12,6 +12,7 @@ use freefall_text::unicode::without_marks;
 use regex::Regex;
 
 use crate::effect::{Effect, Effects};
+use crate::linear::build;
 use crate::reading::normalize;
 use crate::word_tables as tables;
 
@@ -49,7 +50,7 @@ static WRITTEN_GOES_OUT: LazyLock<Regex> = LazyLock::new(|| word(&[tables::WRITT
 
 fn pattern(pattern: &str) -> Regex {
     let named = |text: String, (name, stands_for): &(&str, &str)| text.replace(name, stands_for);
-    Regex::new(&NAMES.iter().fold(pattern.to_owned(), named)).expect("the pattern is a constant")
+    build(&NAMES.iter().fold(pattern.to_owned(), named))
 }
 
 /// Any of these, as words of their own.
@@ -183,11 +184,25 @@ fn gives_money(clause: &str) -> Option<usize> {
 
 /// All that they said is a yes: "sí", "vale, envíalo", "go ahead".
 pub fn is_yes(words: &str) -> bool {
-    static YES: LazyLock<Answer> = LazyLock::new(|| {
-        let requests = tables::REQUESTS.iter().flat_map(|(_, words)| words.iter());
-        Answer::of(tables::YES.iter().chain(requests).chain(tables::RETURN))
-    });
+    static YES: LazyLock<Answer> = LazyLock::new(|| Answer::of(tables::YES.iter().chain(requests()), []));
     YES.is(&plain(words))
+}
+
+/// All that they said is a no: "no", "espera", "don't send it yet".
+pub fn is_no(words: &str) -> bool {
+    static NO: LazyLock<Answer> = LazyLock::new(|| {
+        let also = tables::YES.iter().chain(requests()).chain([&tables::WITH_A_NO]);
+        Answer::of([&tables::TAKES_BACK, &tables::NO], also)
+    });
+    // "No, send it"
+    let wants_nothing = AskedFor::in_words(words) == AskedFor::in_words("");
+    wants_nothing && NO.is(&plain(words))
+}
+
+/// Whatever can be asked for, in a sentence about what is there.
+fn requests() -> impl Iterator<Item = &'static &'static str> {
+    let requests = tables::REQUESTS.iter().flat_map(|(_, words)| words.iter());
+    requests.chain(tables::RETURN)
 }
 
 /// "And to Juan, too": it is about what they asked for before.
@@ -197,7 +212,7 @@ pub fn refers_back(words: &str) -> bool {
 }
 
 /// "Yes", whatever it is about.
-static APPROVES: LazyLock<Answer> = LazyLock::new(|| Answer::of(tables::YES));
+static APPROVES: LazyLock<Answer> = LazyLock::new(|| Answer::of(tables::YES, []));
 
 /// What answers a question when nothing else is said with it.
 struct Answer {
@@ -206,13 +221,15 @@ struct Answer {
 }
 
 impl Answer {
-    fn of<'a>(words: impl IntoIterator<Item = &'a &'a str>) -> Answer {
+    /// One of the `words` makes it one, whichever of the `others` is with it.
+    fn of<'a>(words: impl IntoIterator<Item = &'a &'a str>, others: impl IntoIterator<Item = &'a &'a str>) -> Answer {
         // To send it to somebody by name is a request of its own.
         let nobody = r"[^\w\W]";
-        let words: Vec<&str> = words.into_iter().copied().collect();
-        let words = words.join("|").replace("{first}", "").replace("{someone}", nobody);
+        let either = |words: Vec<&str>| words.join("|").replace("{first}", "").replace("{someone}", nobody);
+        let words = either(words.into_iter().copied().collect());
+        let others = either(others.into_iter().copied().chain([tables::FILLERS]).collect());
         Answer {
-            only: whole(&format!("(?:(?:{words}|{})(?: |$))+", tables::FILLERS)),
+            only: whole(&format!("(?:(?:{words}|{others})(?: |$))+")),
             any: word(&[&words]),
         }
     }
@@ -535,6 +552,83 @@ mod tests {
             "it",
         ] {
             assert!(!is_yes(words), "{words}");
+        }
+    }
+
+    #[test]
+    fn a_no_is_all_of_it() {
+        for words in [
+            "no",
+            "No.",
+            "no, no",
+            "nooo",
+            "no, gracias",
+            "claro que no",
+            "mejor no",
+            "todavía no",
+            "ahora no",
+            "espera",
+            "no, espera",
+            "vale, espera un momento",
+            "un segundo",
+            "déjalo",
+            "olvídalo",
+            "cancela",
+            "cancélalo",
+            "no lo hagas",
+            "no quiero",
+            "no lo envíes",
+            "no se lo mandes todavía",
+            "no, no lo borres",
+            "no quiero enviarlo",
+            "no pulses enter",
+            "no le des a enviar",
+            "ni hablar",
+            "no hace falta",
+            "nope",
+            "no thanks",
+            "no way",
+            "not yet",
+            "of course not",
+            "wait",
+            "wait a second",
+            "hold on",
+            "don't",
+            "please don't",
+            "don't do it",
+            "do not send it",
+            "don't press enter",
+            "OK, don't send it yet",
+            "I don't want to send that",
+            "never mind",
+            "cancel it",
+        ] {
+            assert!(is_no(words) && !is_yes(words), "{words}");
+        }
+        for words in [
+            "",
+            "sí",
+            "envíalo",
+            "gracias",
+            "un",
+            "todavía",
+            "i want to",
+            "no, envíalo",
+            "espera, envíalo",
+            "no lo borres, envíalo",
+            "no, abre el calendario",
+            "no, mejor el viernes",
+            "no sé",
+            "no lo sé",
+            "no veo nada",
+            "no a Juan, a Ana",
+            "espera a que termine",
+            "cancel my plan",
+            "don't forget to send it",
+            "stop the music",
+            "note",
+        ] {
+            assert!(!is_no(words), "{words}");
         }
     }
 }

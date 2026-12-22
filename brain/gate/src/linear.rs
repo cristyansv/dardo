@@ -27,7 +27,20 @@ pub(crate) const IGNORE_CASE: Flags = Flags {
 
 /// `pattern` is a constant of this crate.
 pub(crate) fn compile(pattern: &str, flags: Flags) -> Regex {
-    Regex::new(&translate(pattern, flags)).expect("the pattern is a constant")
+    build(&translate(pattern, flags))
+}
+
+/// The same, written as `regex` reads it.
+pub(crate) fn build(pattern: &str) -> Regex {
+    #[cfg(test)]
+    BUILT.set(BUILT.get() + 1);
+    Regex::new(pattern).expect("the pattern is a constant")
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many patterns this thread has built.
+    pub(crate) static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// What `\w` matches.
