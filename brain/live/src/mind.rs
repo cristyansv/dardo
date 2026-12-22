@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::convert::Infallible;
 use std::future::pending;
+use std::mem::take;
 use std::rc::Rc;
 
 use freefall_kernel::{Conversation, Frame, ModelError, SessionClock, StreamTiming};
@@ -28,6 +29,8 @@ const MAX_COMMANDS: usize = 40;
 /// What the model is told of one, in characters.
 const MAX_TOLD: usize = 1200;
 const MAX_PROBLEM: usize = 240;
+/// Of a command that began and of which nothing more was heard.
+const BROKEN_OFF: &str = "broken off: it may be done, or a part of it";
 /// A longer answer, or one of several lines, goes on a card. The bubble shows
 /// four short lines for a few seconds.
 const LONG: usize = 90;
@@ -44,6 +47,8 @@ pub struct Mind {
     most_steps: usize,
     /// The reply under way.
     reply: RefCell<Reply>,
+    /// An order that needs no model is under way.
+    ordered: bool,
 }
 
 /// How the answer to a request ended.
@@ -113,6 +118,7 @@ impl Mind {
             clock,
             most_steps,
             reply: RefCell::default(),
+            ordered: false,
         }
     }
 
@@ -128,7 +134,10 @@ impl Mind {
     pub async fn carry_out(&mut self, order: Option<Order>, look: bool, sure: &SetOnce<()>) -> Option<String> {
         if let Some(order) = order {
             sure.wait().await;
-            let (note, problem) = match order.run.await {
+            self.ordered = true;
+            let came = order.run.await;
+            self.ordered = false;
+            let (note, problem) = match came {
                 Ordered::Done(line) => (format!("That is done: {line}."), None),
                 Ordered::Failed(why) => (format!("That did not work: {why}"), Some(why)),
                 Ordered::Unknown => return self.answer(look, sure).await.problem(),
@@ -236,13 +245,17 @@ impl Mind {
         self.asks = false;
     }
 
-    /// The work was dropped where it was. `why`: for the model.
+    /// The work was dropped where it was. `why`: for the model, of what had
+    /// not begun.
     pub fn break_off(&mut self, why: &str) {
         self.close(why);
+        if take(&mut self.ordered) {
+            self.history.tell(format!("[Freefall note] That was {BROKEN_OFF}."));
+        }
     }
 
     /// The reply is over: it and what came of it are history. `why`: what to
-    /// say of the commands that did not run to their end.
+    /// say of the commands that did not begin.
     fn close(&mut self, why: &str) -> Reply {
         let mut reply = self.reply.take();
         if reply.written.is_empty() {
@@ -366,6 +379,7 @@ async fn run(
             to_recheck = None;
         }
         let line = reply.borrow().commands[n].0.clone();
+        reply.borrow_mut().commands[n].1 = Some(Outcome::new(&line, false, BROKEN_OFF));
         let outcome = match &command {
             Err(why) => Outcome::new(&line, false, why),
             Ok(_) if stuck => Outcome::new(&line, false, AFTER_A_FAILURE),
@@ -636,15 +650,44 @@ mod tests {
                 .is_err()
         );
         assert!(!world.desk.is_acting(), "the turn was given back");
-        mind.break_off("stopped by the user");
+        mind.break_off("not run: the user stopped it");
         mind.answer(false, &sure).await;
         assert_eq!(
             model.prompt(1),
             format!(
-                "[what came of your commands]\ntask \"buy milk\" (noted as task #1)\npress tab (stopped by the \
-                 user)\npress enter (stopped by the user)\n\n{NO_LOOK}"
+                "[what came of your commands]\ntask \"buy milk\" (noted as task #1)\npress tab (broken off: it may be \
+                 done, or a part of it)\npress enter (not run: the user stopped it)\n\n{NO_LOOK}"
             )
         );
         assert_eq!(*world.desk.lines.borrow(), ["press tab"]);
+    }
+
+    /// The model would do it again.
+    #[tokio::test(start_paused = true)]
+    async fn an_order_that_was_broken_off_may_be_done() {
+        let world = World::new();
+        let model = ScriptedModel::new(["SILENT"]);
+        let mut mind = mind(&world, &model);
+        let sure = SetOnce::new_with(Some(()));
+        for seconds in [0, 5] {
+            let next_song = Order {
+                is_harmless: true,
+                run: Box::pin(async move {
+                    sleep(Duration::from_secs(seconds)).await;
+                    Ordered::Done("press nexttrack (ok)".into())
+                }),
+            };
+            let _ = timeout(Duration::from_secs(1), mind.carry_out(Some(next_song), false, &sure)).await;
+            mind.break_off("not run");
+        }
+        mind.break_off("not run");
+        mind.answer(false, &sure).await;
+        assert_eq!(
+            model.prompt(0),
+            format!(
+                "Earlier in this conversation:\n\n[user]\n[Freefall note] That is done: press nexttrack \
+                 (ok).\n\n[user]\n[Freefall note] That was broken off: it may be done, or a part of it.\n\n{NO_LOOK}"
+            )
+        );
     }
 }

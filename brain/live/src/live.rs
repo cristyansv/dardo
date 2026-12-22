@@ -337,10 +337,10 @@ impl Talk {
         let sure = task.sure.initialized();
         match event {
             None => {}
-            Some(Event::Stop) => self.mind.break_off("stopped by the user"),
+            Some(Event::Stop) => self.mind.break_off("not run: the user stopped it"),
             Some(_) => {
                 self.user.interrupted |= sure;
-                self.mind.break_off("stopped: the user started talking over you");
+                self.mind.break_off("not run: the user started talking over you");
             }
         }
         if sure {
@@ -572,7 +572,7 @@ mod tests {
             .run_until(async {
                 let call = Call::start(
                     ok(&["fill in the form", "wait, not that one", "fine"]),
-                    [PRESS, "All right.", "SILENT"],
+                    ["press tab\npress enter\nDONE", "All right.", "SILENT"],
                 )
                 .await;
                 call.world.desk.takes.set(Duration::from_secs(9));
@@ -583,7 +583,8 @@ mod tests {
                 call.hear(speech(400)).await;
                 call.hear(quiet(700)).await;
                 let told = call.model.prompt(1);
-                assert!(told.contains("stopped: the user started talking over you"), "{told}");
+                assert!(told.contains("press tab (broken off: it may be done"), "{told}");
+                assert!(told.contains("press enter (not run: the user started talking over you)"));
                 assert!(told.contains("[the user said] wait, not that one\n\n[Freefall note] Those words interrupted"));
                 assert!(told.contains("[A screenshot"), "{told}");
                 // Nothing was under way the next time.
@@ -664,7 +665,7 @@ mod tests {
     async fn a_stop_from_outside_ends_the_work_and_not_the_conversation() {
         LocalSet::new()
             .run_until(async {
-                let call = Call::start(ok(&["type hello", "go on"]), [PRESS, PRESS]).await;
+                let call = Call::start(ok(&["type hello", "go on"]), ["press tab\npress enter\nDONE", PRESS]).await;
                 call.world.desk.takes.set(Duration::from_secs(9));
                 call.say().await;
                 call.live.stop();
@@ -672,7 +673,9 @@ mod tests {
                 assert_eq!((call.lines().len(), call.model.turns()), (1, 1));
                 assert_eq!(call.world.desk.stops.get(), 0, "whoever stopped it knows");
                 call.say().await;
-                assert!(call.model.prompt(1).contains("stopped by the user"));
+                let told = call.model.prompt(1);
+                assert!(told.contains("press tab (broken off: it may be done"), "{told}");
+                assert!(told.contains("press enter (not run: the user stopped it)"), "{told}");
                 assert_eq!(call.lines().len(), 2);
             })
             .await;
