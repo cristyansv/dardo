@@ -123,10 +123,15 @@ struct Now {
 }
 
 impl Work {
+    /// When the hands were last at it: now, while they are. `None`: never.
+    pub fn last(&self) -> Option<Instant> {
+        self.now(|now| if now.is_acting { Some(Instant::now()) } else { now.ended })
+    }
+
     /// Input that comes now may be the hands' own, and is no answer of the
     /// user.
     pub fn is_acting(&self) -> bool {
-        self.now(|now| now.is_acting || now.ended.is_some_and(|ended| ended.elapsed() < GRACE))
+        self.last().is_some_and(|last| last.elapsed() < GRACE)
     }
 
     /// The keys and buttons that are down, as the brain is told of them.
@@ -197,6 +202,23 @@ mod tests {
         assert!(hands.work().held().is_empty());
         assert_eq!(sent.sent().len(), 2);
         assert!(hands.let_go().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn everybody_knows_when_the_hands_were_last_at_it() {
+        let (hands, _) = hands();
+        let work = hands.work();
+        assert_eq!(work.last(), None);
+        let meanwhile = async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let now = Instant::now();
+            assert!(work.last().unwrap() >= now, "they still are");
+        };
+        let (done, ()) = tokio::join!(hands.run(drag(), DRIVE), meanwhile);
+        done.unwrap();
+        let ended = work.last();
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(work.last(), ended);
     }
 
     #[tokio::test]

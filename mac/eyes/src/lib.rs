@@ -11,6 +11,7 @@ mod elements;
 mod gate;
 mod hold;
 mod jpeg;
+mod pace;
 mod pixels;
 mod plan;
 mod secrets;
@@ -21,5 +22,6 @@ mod watcher;
 
 pub use elements::{Row, Table, focus, search, secure_fields, table, under};
 pub use hold::Hold;
+pub use pace::Acted;
 pub use seen::{Options, Seen, Shot, Sight};
 pub use watch::{Eyes, undo_a_crash, watch};

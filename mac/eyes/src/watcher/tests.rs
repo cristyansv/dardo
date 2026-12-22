@@ -2,8 +2,8 @@
 //! chooses.
 
 use std::process;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use freefall_picture::Picture;
 use freefall_system::testing::{FakeDesk, FakeElement};
@@ -43,6 +43,8 @@ struct Stage {
     own: OwnWindows,
     seen: UnboundedReceiver<Seen>,
     is_gone: Arc<AtomicBool>,
+    /// The hands are at work until then, and every picture counts.
+    acted: Arc<Mutex<Instant>>,
     start: Instant,
 }
 
@@ -59,13 +61,17 @@ impl Stage {
             is_gone: is_gone.clone(),
         };
         let aim = Aim::new(sight, 1280, desk.clone(), own.clone(), FakeCamera::new(start));
-        let watcher = Watcher::new(aim, FakeLooker::default(), desk.clone(), audience, 91, start);
+        let acted = Arc::new(Mutex::new(start + Duration::from_secs(60)));
+        let hands = acted.clone();
+        let pace = Pace::new(4, Box::new(move || Some(*hands.lock().unwrap())));
+        let watcher = Watcher::new(aim, pace, FakeLooker::default(), desk.clone(), audience, 91, start);
         Stage {
             watcher,
             desk,
             own,
             seen,
             is_gone,
+            acted,
             start,
         }
     }
@@ -87,6 +93,16 @@ impl Stage {
 
     fn at(&self, seconds: f64) -> Instant {
         self.start + Duration::from_secs_f64(seconds)
+    }
+
+    /// The hands have done nothing since then.
+    fn hands_rest_since(&self, seconds: f64) {
+        *self.acted.lock().unwrap() = self.at(seconds);
+    }
+
+    /// Nobody waits for a picture: the last thing they did was long ago.
+    fn nobody_waits(&self) {
+        *self.acted.lock().unwrap() = self.start - Duration::from_secs(60);
     }
 
     fn camera(&mut self) -> &mut FakeCamera {
@@ -231,6 +247,105 @@ fn a_change_leaves_at_once_and_a_still_screen_once_a_second() {
     let [x, y, w, h] = changed[1].unwrap();
     assert!((58..=61).contains(&x) && (28..=31).contains(&y), "{x}, {y}");
     assert!((38..=44).contains(&w) && (18..=24).contains(&h), "{w} x {h}");
+}
+
+#[test]
+fn what_never_rests_leaves_four_times_a_second() {
+    let mut stage = Stage::screen();
+    stage.nobody_waits();
+    let frame = 1.0 / 30.0;
+    for (step, light) in (0..60).zip([0, 120, WHITE].into_iter().cycle()) {
+        let now = 0.1 + f64::from(step) * frame;
+        stage.change(now, light);
+        assert!(stage.next() > now + 2.0 * frame, "the stream brings the next one");
+    }
+    let times: Vec<_> = stage.shots().iter().map(|shot| shot.captured).collect();
+    let pauses = times.windows(2).map(|two| (two[1] - two[0]).as_secs_f64());
+    assert!((7..=8).contains(&times.len()) && pauses.into_iter().all(|pause| pause >= 0.25));
+    assert_eq!(
+        stage.watcher.looker.scopes.len(),
+        times.len(),
+        "the others cost nothing"
+    );
+}
+
+#[test]
+fn the_last_state_leaves_also_when_it_came_too_soon() {
+    let mut stage = Stage::screen();
+    stage.nobody_waits();
+    stage.change(0.1, WHITE);
+    stage.change(0.15, 100);
+    stage.change(0.2, 0);
+    assert_eq!(stage.shots().len(), 1);
+    assert_eq!(stage.next(), 0.45, "unless a newer one comes by itself");
+    stage.look(0.45).unwrap();
+    // Never the one from before: a password field can have moved since.
+    stage.answer(0.5, Some(Drawing::new(160, 120, |_, _| 0)));
+    let shot = stage.shots().remove(0);
+    assert_eq!((shot.captured, shot.changed), (stage.at(0.45), Some([0, 0, 160, 120])));
+    assert_eq!(stage.next(), 1.5);
+}
+
+#[test]
+fn a_change_that_was_taken_back_is_not_asked_for_twice() {
+    let mut stage = Stage::screen();
+    stage.nobody_waits();
+    stage.change(0.1, WHITE);
+    stage.change(0.2, 0);
+    stage.look(0.45).unwrap();
+    stage.answer(0.5, Some(white()));
+    assert_eq!(stage.shots().len(), 1);
+    assert_eq!(stage.next(), 1.1, "when it leaves once more");
+}
+
+#[test]
+fn every_picture_leaves_while_the_hands_act_and_a_while_after() {
+    let mut stage = Stage::screen();
+    stage.nobody_waits();
+    stage.change(0.1, WHITE);
+    stage.hands_rest_since(0.15);
+    let times = [0.2, 0.23, 0.26, 1.6, 1.63, 1.66, 1.7];
+    for (now, light) in times.into_iter().zip([0, WHITE].into_iter().cycle()) {
+        stage.change(now, light);
+    }
+    let left: Vec<_> = stage.shots().iter().map(|shot| shot.captured).collect();
+    assert_eq!(left, [0.1, 0.2, 0.23, 0.26, 1.6, 1.63].map(|seconds| stage.at(seconds)));
+}
+
+#[test]
+fn a_held_picture_is_looked_at_as_often_as_any_other() {
+    let mut stage = Stage::screen();
+    stage.nobody_waits();
+    stage.focus(Focus::Unsure(Hold::FocusUnknown));
+    for step in 0..10 {
+        stage.change(0.1 + 0.03 * f64::from(step), WHITE);
+    }
+    assert_eq!(stage.watcher.looker.scopes.len(), 2);
+}
+
+/// A look can take longer than a picture: an app is slow to say who has the
+/// keys just when it has something to do.
+#[test]
+fn a_picture_that_waited_too_long_gives_way_to_a_newer_one() {
+    let picture = |light, is_new| Event::Picture {
+        pixels: light,
+        at: Instant::now(),
+        is_new,
+    };
+    let left = |events: Vec<Event<i32>>| -> Vec<_> {
+        let name = |event| match event {
+            Event::Picture { pixels, .. } => pixels,
+            _ => -1,
+        };
+        newest(events).map(name).collect()
+    };
+    let events = vec![picture(1, true), Event::Blank, picture(2, true), picture(3, false)];
+    assert_eq!(
+        left(events),
+        [-1, 2, 3],
+        "one that says that nothing changed is no other"
+    );
+    assert_eq!(left(vec![picture(1, false), Event::Blank]), [1, -1]);
 }
 
 /// Encoding one takes longer than all the rest.

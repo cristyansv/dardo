@@ -65,7 +65,9 @@ impl freefall_app::Mac for Mac {
             note: Some(self.note.clone()),
             ..Options::default()
         };
-        let (eyes, seen) = freefall_eyes::watch(sight, options, self.desk.clone(), self.own.clone());
+        let work = self.hands.work();
+        let acted = Box::new(move || work.last());
+        let (eyes, seen) = freefall_eyes::watch(sight, options, self.desk.clone(), self.own.clone(), acted);
         let watching = Watching {
             eyes: Some(eyes),
             leaving: self.leaving.clone(),
