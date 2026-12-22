@@ -52,10 +52,6 @@ async fn the_user_types_a_task_and_repeats_one() {
     sleep(Duration::from_secs(1)).await;
     let origins = world.app.values("task.updated", "origin");
     assert_eq!(origins, ["user", "user", "model", "model"]);
-    world
-        .say("input.text.append", json!({"text": "tidy up", "routine_only": true}))
-        .await;
-    assert_eq!(world.app.values("error", "message"), ["unknown routine"]);
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
@@ -139,9 +135,8 @@ async fn what_the_user_says_is_a_task_a_stop_or_nothing() {
 
 #[tokio::test(flavor = "local", start_paused = true)]
 async fn a_spoken_click_lands_where_the_user_pointed() {
-    let screen = json!([{"id": 7, "width_pt": 128, "height_pt": 96, "scale": 1, "origin": [0, 0]}]);
-    let world = World::new(json!({ "displays": screen }), ScriptedModel::new([""; 0]));
-    let shown = |seq: u32| json!({"seq": seq, "display": 7});
+    let world = World::new(json!({}), ScriptedModel::new([""; 0]));
+    let shown = |seq: u32| json!({"seq": seq, "region": [0, 0, 128, 96]});
     world.say("media.frame.meta", shown(1)).await;
     let heard = [Ok("Click.".into()), Err(SpeechError::Network)];
     world.services.speech.texts.borrow_mut().extend(heard);

@@ -16,7 +16,6 @@ use freefall_console::plan::PlannedEvent;
 use freefall_console::privacy::{CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use freefall_picture::Picture;
 use freefall_protocol::Mode;
-use freefall_protocol::brain::Display;
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::Event;
 use x11rb::protocol::composite::{self, ConnectionExt as _};
@@ -497,23 +496,8 @@ impl Drop for X11Capture {
 }
 
 impl Capture for X11Capture {
-    fn displays(&self) -> Vec<Display> {
-        self.x
-            .monitors()
-            .iter()
-            .enumerate()
-            .map(|(i, m)| Display {
-                id: i as u32 + 1,
-                width_pt: m[2],
-                height_pt: m[3],
-                scale: 1.0,
-                origin: [m[0], m[1]],
-            })
-            .collect()
-    }
-
-    fn display_bounds(&self, display: u32) -> Option<[f64; 4]> {
-        self.x.monitors().get(display.checked_sub(1)? as usize).copied()
+    fn displays(&self) -> Vec<[f64; 4]> {
+        self.x.monitors()
     }
 
     fn windows(&self) -> Vec<WindowInfo> {
@@ -627,10 +611,6 @@ impl XTestInput {
 }
 
 impl Input for XTestInput {
-    fn name(&self) -> &'static str {
-        "xtest"
-    }
-
     fn post(&mut self, events: &[PlannedEvent], mode: Mode, target: Option<TargetBinding>) -> Result<(), String> {
         if mode != Mode::Drive {
             return ElementsOnly.post(events, mode, target);

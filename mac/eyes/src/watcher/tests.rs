@@ -145,7 +145,7 @@ impl Stage {
                     Told::Bound(app.pid)
                 }
                 Seen::Shot(shot) => Told::Shot(Box::new(shot)),
-                Seen::Held { why, since } => Told::Held(why, (since - self.start).as_secs_f64()),
+                Seen::Held(why) => Told::Held(why),
                 Seen::Lost { .. } => panic!("told by whoever runs the watcher"),
             });
         }
@@ -160,9 +160,9 @@ impl Stage {
         self.told().into_iter().filter_map(shot).collect()
     }
 
-    fn holds(&mut self) -> Vec<(Hold, f64)> {
+    fn holds(&mut self) -> Vec<Hold> {
         let hold = |told| match told {
-            Told::Held(why, since) => Some((why, since)),
+            Told::Held(why) => Some(why),
             _ => None,
         };
         self.told().into_iter().filter_map(hold).collect()
@@ -176,7 +176,7 @@ impl Stage {
 enum Told {
     Bound(i32),
     Shot(Box<Shot>),
-    Held(Hold, f64),
+    Held(Hold),
 }
 
 fn white() -> Drawing {
@@ -254,7 +254,7 @@ fn a_picture_says_what_it_is_of() {
     stage.change(0.1, WHITE);
     let shot = stage.shots().remove(0);
     assert_eq!((shot.mapping.display, shot.mapping.area), (1, FIRST.area));
-    assert_eq!((shot.scale, shot.cropped, shot.windows), (2.0, false, None));
+    assert_eq!(shot.windows, None);
 
     let mut stage = Stage::of(Sight::App("mail".into()));
     stage.desk.close_window(1);
@@ -264,7 +264,7 @@ fn a_picture_says_what_it_is_of() {
     stage.picture(0.1, Drawing::blank(76, 56), true);
     let shot = stage.shots().remove(0);
     assert_eq!(shot.mapping.area, Rect::new(-240.0, 40.0, 38.0, 28.0));
-    assert_eq!((shot.scale, shot.cropped, shot.windows), (2.0, true, Some(1)));
+    assert_eq!(shot.windows, Some(1));
 }
 
 #[test]
@@ -428,12 +428,12 @@ fn a_held_picture_does_not_leave_and_the_reason_is_told_once() {
     for seconds in [2.5, 2.75, 3.0] {
         stage.stillness(seconds);
     }
-    assert_eq!(stage.holds(), [(Hold::NoBounds, 0.5)]);
+    assert_eq!(stage.holds(), [Hold::NoBounds]);
     // Whoever has to do something about it hears of it at once.
     stage.focus(Focus::Unsure(Hold::NoAccess));
     stage.stillness(3.25);
     stage.stillness(3.5);
-    assert_eq!(stage.holds(), [(Hold::NoAccess, 0.5)]);
+    assert_eq!(stage.holds(), [Hold::NoAccess]);
     stage.focus(Focus::Password(Rect::new(-220.0, 45.0, 20.0, 12.0)));
     stage.stillness(3.75);
     let shots = stage.shots();
@@ -443,7 +443,7 @@ fn a_held_picture_does_not_leave_and_the_reason_is_told_once() {
     stage.change(5.9, 0);
     assert!(stage.told().is_empty(), "a new one");
     stage.change(6.0, 0);
-    assert_eq!(stage.holds(), [(Hold::NoBounds, 4.0)]);
+    assert_eq!(stage.holds(), [Hold::NoBounds]);
 }
 
 #[test]
@@ -612,7 +612,7 @@ fn an_app_that_cannot_be_followed_is_tried_again_and_told_of_once() {
     stage.look(2.1).unwrap();
     stage.change(2.2, WHITE);
     assert_eq!(stage.shown(), [1, 2, 2], "once a second");
-    assert_eq!(stage.holds(), [(Hold::CannotFollow, 1.1)]);
+    assert_eq!(stage.holds(), [Hold::CannotFollow]);
     assert!(stage.camera().asked.is_empty());
     // It comes back. What the camera was told in between is unknown.
     stage.desk.close_window(1);
@@ -666,7 +666,7 @@ fn a_display_that_changes_is_measured_again_and_one_that_goes_away_is_lost() {
     stage.change(1.1, WHITE);
     assert!(stage.shots().is_empty());
     stage.picture(1.2, Drawing::blank(80, 60), true);
-    assert_eq!(stage.shots()[0].scale, 1.0);
+    assert_eq!(stage.shots()[0].mapping.width, 80);
     stage.desk.have_displays(&[Display { scale: 1.5, ..FIRST }]);
     stage.picture(1.3, Drawing::new(80, 60, |_, _| 0), true);
     assert!(stage.shots().is_empty(), "its places would be wrong");

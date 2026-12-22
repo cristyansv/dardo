@@ -97,7 +97,7 @@ fn the_whole_program_fills_in_a_form_without_the_pointer() {
         binding: target,
         name: NAME.into(),
     };
-    let bounds = screen.capture.display_bounds(1).unwrap();
+    let bounds = screen.capture.displays()[0];
     let plan = plan_capture(&scope, bounds, &screen.capture.windows()).expect("a window to show");
     let Frame { picture, owner } = screen.capture.grab(1, &plan).unwrap().unwrap();
     assert_eq!(owner, Some(target));
@@ -154,7 +154,7 @@ fn the_whole_screen_is_the_main_display() {
     eprintln!("capture: backends");
     win::init().unwrap();
     let mut screen = win::backends(None).unwrap();
-    let bounds = screen.capture.display_bounds(1).unwrap();
+    let bounds = screen.capture.displays()[0];
     eprintln!("capture: display 1 is {bounds:?}, grabbing");
     let plan = plan_capture(&CaptureScope::FullScreen { display: 1 }, bounds, &[]).unwrap();
     let Frame { picture, owner } = screen.capture.grab(1, &plan).unwrap().unwrap();

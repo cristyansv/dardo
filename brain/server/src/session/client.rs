@@ -85,11 +85,7 @@ impl Client {
     /// answer is what the app says about it, or why it did not run.
     pub fn run(&self, cmd: WireCommand) -> impl Future<Output = Result<CommandResult, String>> {
         let answer = self.results.listen(&cmd.cmd_id);
-        let cmds = Commands {
-            cmds: vec![cmd],
-            frame_seq: None,
-        };
-        self.wire.tell(ev::COMMANDS, &cmds);
+        self.wire.tell(ev::COMMANDS, &Commands { cmds: vec![cmd] });
         async move {
             match answer.within(RUNS_WITHIN).await {
                 Some(result) if result.ok => Ok(result),
@@ -129,12 +125,7 @@ impl Client {
     async fn list(&self, at: Option<AxPlace>, limit: Duration) -> Option<Vec<AxElement>> {
         let id = self.question("ax");
         let answer = self.lists.listen(&id);
-        let query = AxQuery {
-            query_id: id,
-            app: None,
-            at,
-        };
-        self.wire.tell(ev::AX_QUERY, &query);
+        self.wire.tell(ev::AX_QUERY, &AxQuery { query_id: id, at });
         answer.within(limit).await
     }
 

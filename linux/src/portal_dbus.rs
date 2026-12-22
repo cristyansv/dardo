@@ -16,7 +16,6 @@ use freefall_console::canvas::Canvas;
 use freefall_console::plan::PlannedEvent;
 use freefall_console::privacy::{CapturePlan, TargetBinding, WindowInfo};
 use freefall_protocol::Mode;
-use freefall_protocol::brain::Display;
 use zbus::blocking::Connection;
 use zbus::proxy::CacheProperties;
 use zbus::zvariant::{ObjectPath, OwnedFd, OwnedObjectPath, OwnedValue, Value};
@@ -345,20 +344,8 @@ impl PortalCapture {
 }
 
 impl Capture for PortalCapture {
-    fn displays(&self) -> Vec<Display> {
-        let Some(b) = self.bounds() else { return Vec::new() };
-        let scale = self.frame_size().map(|f| f[0] as f64 / b[2]).unwrap_or(1.0);
-        vec![Display {
-            id: 1,
-            width_pt: b[2],
-            height_pt: b[3],
-            scale,
-            origin: [b[0], b[1]],
-        }]
-    }
-
-    fn display_bounds(&self, display: u32) -> Option<[f64; 4]> {
-        (display == 1).then(|| self.bounds()).flatten()
+    fn displays(&self) -> Vec<[f64; 4]> {
+        self.bounds().into_iter().collect()
     }
 
     fn windows(&self) -> Vec<WindowInfo> {
@@ -400,10 +387,6 @@ impl RemoteInput {
 }
 
 impl Input for RemoteInput {
-    fn name(&self) -> &'static str {
-        "portal-remote-desktop"
-    }
-
     fn post(&mut self, events: &[PlannedEvent], mode: Mode, target: Option<TargetBinding>) -> Result<(), String> {
         if mode != Mode::Drive {
             return ElementsOnly.post(events, mode, target);
@@ -455,9 +438,9 @@ pub fn start_shortcut_monitor(tx: Sender<monitor::Signal>) -> Result<(), String>
     const GS: &str = "org.freedesktop.portal.GlobalShortcuts";
     let mut p = Portal::connect()?;
     // An unsandboxed client must name an app id on the bus before it can bind
-    // GlobalShortcuts; GNOME refuses with "An app id is required" (public
-    // #906). Registering must be the connection's first portal call, and it
-    // is best-effort: older portals have no Registry (monitor::bind_error).
+    // GlobalShortcuts; GNOME refuses with "An app id is required". Registering
+    // must be the connection's first portal call, and it is best-effort: older
+    // portals have no Registry (monitor::bind_error).
     let app_id = monitor::app_id(std::env::var("FREEFALL_APP_ID").ok());
     let registered = p
         .conn

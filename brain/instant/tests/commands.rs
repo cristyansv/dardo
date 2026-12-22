@@ -2,7 +2,7 @@
 
 use freefall_instant::{InstantError, Intent, Scrolled, Situation, did_not_run, pixel_at, recognize};
 use freefall_kernel::{Frame, Platform};
-use freefall_protocol::brain::{Display, FrameMeta, Point};
+use freefall_protocol::brain::{FrameMeta, Point};
 
 const MAC: Situation = Situation {
     platform: Platform::Macos,
@@ -432,41 +432,23 @@ fn spaces_between_words_do_not_matter() {
 
 #[test]
 fn the_pointer_is_found_in_what_the_frame_shows() {
-    let displays = [Display {
-        id: 7,
-        width_pt: 64.0,
-        height_pt: 48.0,
-        scale: 2.0,
-        origin: [100.0, 50.0],
-    }];
-    let shows = |display, region| {
+    let shows = |region| {
         let frame = frame(128, 96);
         frame.describe(FrameMeta {
             seq: 1,
-            width: None,
-            height: None,
-            display,
-            scale: None,
-            changed_rect: None,
             region,
-            windows: None,
-            captured: None,
+            ..FrameMeta::default()
         });
         frame
     };
-    let at = |x, y, frame: &Frame| pixel_at(&Point { x, y }, frame, &displays);
-    let whole = shows(Some(7), None);
-    assert_eq!(at(110.0, 60.0, &whole), Some((20, 20)));
-    assert_eq!(at(99.0, 60.0, &whole), None);
-    assert_eq!(at(f64::NAN, 60.0, &whole), None);
-    // Of one app alone.
-    assert_eq!(
-        at(128.0, 96.0, &shows(Some(7), Some([0.0, 0.0, 256.0, 192.0]))),
-        Some((64, 48))
-    );
-    assert_eq!(at(1.0, 1.0, &shows(Some(7), Some([0.0; 4]))), None);
+    let at = |x, y, frame: &Frame| pixel_at(&Point { x, y }, frame);
+    let screen = shows(Some([100.0, 50.0, 64.0, 48.0]));
+    assert_eq!(at(110.0, 60.0, &screen), Some((20, 20)));
+    assert_eq!(at(99.0, 60.0, &screen), None);
+    assert_eq!(at(f64::NAN, 60.0, &screen), None);
+    assert_eq!(at(1.0, 1.0, &shows(Some([0.0; 4]))), None);
     // Nobody says what it shows.
-    assert_eq!(at(110.0, 60.0, &shows(Some(8), None)), None);
+    assert_eq!(at(110.0, 60.0, &shows(None)), None);
     assert_eq!(at(110.0, 60.0, &frame(128, 96)), None);
 }
 

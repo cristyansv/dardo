@@ -108,8 +108,7 @@ pub enum Link {
 
 /// Picks the one node the capture may link to, from the portal session's
 /// stream and the nodes its PipeWire remote lists. Never guesses: the
-/// stream's serial, else its node id, must be listed, or this refuses
-/// (public #1185, #1222).
+/// stream's serial, else its node id, must be listed, or this refuses.
 pub fn link_target(stream: &Stream, remote: &[RemoteNode]) -> Result<Link, String> {
     if let Some(serial) = stream.serial {
         return match remote.iter().any(|n| n.serial == Some(serial)) {
@@ -134,7 +133,7 @@ pub fn link_target(stream: &Stream, remote: &[RemoteNode]) -> Result<Link, Strin
 /// Stores the newest frame; the first one also says the stream is ready.
 /// The portal starts the stream before the compositor has drawn into it,
 /// and until then there is nothing to send and (KDE window streams) no
-/// size, so readiness waits for a frame (public #801, #398).
+/// size, so readiness waits for a frame.
 pub fn publish_frame<T>(latest: &Mutex<Option<T>>, frame: T, ready: &mpsc::Sender<Result<(), String>>) {
     let Ok(mut slot) = latest.lock() else { return };
     if slot.replace(frame).is_none() {
@@ -145,8 +144,8 @@ pub fn publish_frame<T>(latest: &Mutex<Option<T>>, frame: T, ready: &mpsc::Sende
 /// The error for a capture stream PipeWire put in its error state, sent at
 /// once so the client stops instead of waiting out `FIRST_FRAME_TIMEOUT`.
 /// "no more input formats" means the compositor and the client found no
-/// video format in common (public #1495: niri requires a DMA-BUF modifier,
-/// and Freefall can only read linear ones).
+/// video format in common: niri requires a DMA-BUF modifier, and Freefall can
+/// only read linear ones.
 pub fn stream_failed(error: &str) -> String {
     if error.contains("no more input formats") {
         format!(
@@ -299,8 +298,7 @@ mod tests {
 
     #[test]
     fn a_failed_format_negotiation_stops_at_once_with_a_clear_error() {
-        // public #1495: the link fails with "no more input formats"; the
-        // stream's error state is sent on the ready channel and ends the
+        // The stream's error state is sent on the ready channel and ends the
         // wait right away, not after FIRST_FRAME_TIMEOUT.
         let (tx, rx) = mpsc::channel();
         let worker = std::thread::spawn(move || {

@@ -15,7 +15,6 @@ impl Session {
         self.append(InputTextAppend {
             text,
             replay: replay.then_some(true),
-            routine_only: None,
             spoken: None,
         });
     }
@@ -25,7 +24,6 @@ impl Session {
         self.append(InputTextAppend {
             text,
             replay: None,
-            routine_only: None,
             spoken: Some(true),
         });
     }

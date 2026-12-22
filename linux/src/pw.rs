@@ -5,7 +5,7 @@
 //! Two formats are offered, both 32-bit RGB: first the plain one, which
 //! compositors answer with shared-memory buffers, then the same with the
 //! linear DMA-BUF modifier, for compositors such as niri that only share
-//! DMA-BUFs and require a modifier (public #1495). A linear DMA-BUF is mapped
+//! DMA-BUFs and require a modifier. A linear DMA-BUF is mapped
 //! read-only and copied; tiled layouts are never offered, since the CPU
 //! cannot read them as rows of pixels. If no format matches, the stream's
 //! error stops capture at once.
@@ -74,7 +74,6 @@ fn layout(f: VideoFormat) -> Option<PixelFormat> {
 /// bracketed by `DMA_BUF_IOCTL_SYNC` so the GPU's writes are visible.
 /// `PW_STREAM_FLAG_MAP_BUFFERS` maps no DMA-BUF, so `Data::data` is `None`
 /// for them. `max` is the buffer's size as PipeWire gives it (0: unknown).
-/// From public #1496 by pdl-clay.
 fn read_dmabuf(fd: i32, offset: usize, len: usize, max: usize) -> Option<Vec<u8>> {
     const PROT_READ: i32 = 1;
     const MAP_SHARED: i32 = 1;
@@ -186,9 +185,9 @@ fn format_pod(linear: bool) -> Result<Vec<u8>, String> {
         .map_err(|_| "pipewire: format pod".to_string())
 }
 
-/// The formats offered, in order of preference: shared memory first, as
-/// before #1495, so compositors that offer both keep giving it; then linear
-/// DMA-BUF for those that require a modifier.
+/// The formats offered, in order of preference: shared memory first, so
+/// compositors that offer both give that; then linear DMA-BUF for those that
+/// require a modifier.
 fn format_pods() -> Result<[Vec<u8>; 2], String> {
     Ok([format_pod(false)?, format_pod(true)?])
 }
@@ -276,8 +275,8 @@ impl PipeWireFrames {
                         linear: false,
                     })
                     .state_changed(move |_, _, _, new| {
-                        // Format negotiation failing ("no more input formats",
-                        // public #1495) ends here; no frame would ever come.
+                        // Format negotiation failing ("no more input formats")
+                        // ends here; no frame would ever come.
                         if let pw::stream::StreamState::Error(e) = new {
                             let _ = failed.send(Err(stream_failed(&e)));
                         }
@@ -429,8 +428,8 @@ mod tests {
 
     #[test]
     fn the_plain_format_is_offered_first_and_linear_dma_buf_second() {
-        // public #1495: niri marks Video:modifier mandatory, so an offer
-        // without one never links. Both offers keep the same RGB layouts.
+        // niri marks Video:modifier mandatory, so an offer without one never
+        // links. Both offers keep the same RGB layouts.
         let [plain, linear] = format_pods().unwrap();
         for bytes in [&plain, &linear] {
             let (id, props) = properties(bytes);

@@ -23,8 +23,8 @@ pub struct Screen {
     pub tables: RefCell<Tables>,
     /// The process of the only app, once its windows are in the pictures.
     pub shared: Cell<Option<Process>>,
-    /// Why no picture leaves, and since when.
-    pub hides: Cell<Option<(Hold, f64)>>,
+    /// Why no picture leaves.
+    pub hides: Cell<Option<Hold>>,
     newest: watch::Sender<Option<(u32, Mapping)>>,
 }
 

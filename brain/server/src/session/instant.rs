@@ -52,8 +52,7 @@ impl Instant {
                 false => "No screen yet: Freefall needs Screen Recording to act.".into(),
             });
         };
-        let pointer = self.pointer.as_ref();
-        let pointer = pointer.and_then(|point| pixel_at(point, &frame, &place.terms.displays));
+        let pointer = self.pointer.as_ref().and_then(|point| pixel_at(point, &frame));
         self.intent.line(&frame, pointer).map_err(|e| e.to_string())
     }
 
@@ -155,9 +154,8 @@ mod tests {
 
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn a_click_lands_where_the_user_points() {
-        let screens = json!([{"id": 7, "width_pt": 256, "height_pt": 192, "scale": 2, "origin": [1000, 0]}]);
-        let world = world(json!({ "displays": screens }));
-        let shown = |seq: u32| serde_json::from_value(json!({"seq": seq, "display": 7})).unwrap();
+        let world = world(json!({}));
+        let shown = |seq: u32| serde_json::from_value(json!({"seq": seq, "region": [1000, 0, 256, 192]})).unwrap();
         world.place.screen.describe(shown(1));
         point_and_say(&world, "click", 1100.0, 40.0).await;
         assert_eq!(world.app.lines(), ["click 50 20"]);

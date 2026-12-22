@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{BRAIN_TO_CLIENT, CLIENT_TO_BRAIN, Envelope, Mode, NackScope, Target, ev};
+use crate::{BRAIN_TO_CLIENT, CLIENT_TO_BRAIN, Envelope, Mode, NackScope, ev};
 
 // ------------------------------------------------------------------ client -> brain
 
@@ -58,24 +58,11 @@ pub enum Capture {
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct Display {
-    pub id: u32,
-    pub width_pt: f64,
-    pub height_pt: f64,
-    pub scale: f64,
-    pub origin: [f64; 2],
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct SessionCreate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub displays: Option<Vec<Display>>,
     pub modes: Vec<Mode>,
     pub mode: Mode,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub input_backend: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_app: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -106,9 +93,6 @@ pub struct InputTextAppend {
     /// A History replay: the task starts with origin model, never remembered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replay: Option<bool>,
-    /// The explicit Run button: the text names a routine, never a new prompt.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub routine_only: Option<bool>,
     /// The Mac app's on-device transcript of a push to talk the brain could
     /// not transcribe: handled as speech.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -169,6 +153,8 @@ pub struct ConfirmReply {
     pub approved: bool,
 }
 
+/// Global points where an app says it, and pixels of a frame where the brain
+/// does.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 pub struct Point {
     pub x: f64,
@@ -200,29 +186,24 @@ pub struct ClientState {
     pub drive_consent: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ax_focus: Option<AxFocus>,
-    /// While the client holds frames (a password field it cannot hide, or
-    /// no Accessibility access): the reason, and since when.
+    /// Why the client holds its frames: a password field it cannot hide, or no
+    /// Accessibility access.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frames_held: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub frames_held_since: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 pub struct FrameMeta {
     pub seq: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub width: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub height: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scale: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub changed_rect: Option<Vec<i64>>,
+    /// The part of the screens the frame shows: `x, y, w, h` in global points.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<[f64; 4]>,
+    /// What changed since the frame before: nothing when it is empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_rect: Option<Vec<i64>>,
+    /// How many windows of the only app the frame shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub windows: Option<u32>,
     /// When the pixels were captured, on the client clock of `ts` and a
@@ -291,58 +272,12 @@ pub struct AxElements {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct AxResult {
     pub query_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub app: Option<String>,
     pub elements: Vec<AxElement>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub windows: Option<Vec<[i64; 4]>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub frame: Option<[u32; 2]>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct MemorySet {
     pub text: String,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum RoutineAction {
-    Press,
-    Focus,
-    Type,
-    Plan,
-}
-
-/// One routine step. Which fields an action needs (role and label, and word
-/// for type) is checked where the brain builds the routine catalog.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct RoutineStep {
-    pub action: RoutineAction,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub role: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub word: Option<u32>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct RoutinePlan {
-    pub request: String,
-    pub target: String,
-    pub steps: Vec<RoutineStep>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct Routine {
-    pub name: String,
-    pub plan: RoutinePlan,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct RoutinesSet {
-    pub routines: Vec<Routine>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -395,7 +330,6 @@ pub enum ClientEvent {
     AxResult(AxResult),
     AxElements(AxElements),
     MemorySet(MemorySet),
-    RoutinesSet(RoutinesSet),
     AnswerInsert(AnswerInsert),
     DrawEvent(DrawEvent),
 }
@@ -433,7 +367,6 @@ impl ClientEvent {
             ev::AX_RESULT => ClientEvent::AxResult(d(kind, data)?),
             ev::AX_ELEMENTS => ClientEvent::AxElements(d(kind, data)?),
             ev::MEMORY_SET => ClientEvent::MemorySet(d(kind, data)?),
-            ev::ROUTINES_SET => ClientEvent::RoutinesSet(d(kind, data)?),
             ev::ANSWER_INSERT => ClientEvent::AnswerInsert(d(kind, data)?),
             ev::DRAW_EVENT => ClientEvent::DrawEvent(d(kind, data)?),
             other if BRAIN_TO_CLIENT.contains(&other) => return Err(format!("{other} goes brain to client")),
@@ -460,7 +393,6 @@ impl ClientEvent {
             ClientEvent::AxResult(_) => ev::AX_RESULT,
             ClientEvent::AxElements(_) => ev::AX_ELEMENTS,
             ClientEvent::MemorySet(_) => ev::MEMORY_SET,
-            ClientEvent::RoutinesSet(_) => ev::ROUTINES_SET,
             ClientEvent::AnswerInsert(_) => ev::ANSWER_INSERT,
             ClientEvent::DrawEvent(_) => ev::DRAW_EVENT,
         }
@@ -507,7 +439,7 @@ pub struct SafetyEvent {
     /// Only on `computer.safety.started` for a line that acts at a point:
     /// where it will act, in pixels of frame `frame_seq` (feedback only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target: Option<Target>,
+    pub target: Option<Point>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame_seq: Option<u32>,
     /// Only on a second `computer.safety.finished` for a line that sent a
@@ -564,8 +496,6 @@ pub struct LiveState {
     pub provider: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fps: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub audio_rate: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }

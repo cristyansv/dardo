@@ -9,7 +9,7 @@ use freefall_kernel::egress::{self, ON_DEVICE_SPEECH};
 use freefall_kernel::redact::redact;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::{Config, Job};
-use freefall_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, RATE};
+use freefall_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News};
 use freefall_planner::Ended;
 use freefall_protocol::brain::{AxElement, InkDraw, InkShape, LiveActivity, LiveState, LiveTranscript, Speaker};
 use freefall_protocol::{Label, Origin, Say, ev};
@@ -142,7 +142,6 @@ impl LiveMode {
             on: true,
             provider: Some(provider),
             fps,
-            audio_rate: Some(RATE),
             ..LiveState::default()
         });
         // The app drops the line that runs when it hears that nothing does.
@@ -391,7 +390,7 @@ mod tests {
         } = &*world.services.call;
         assert_eq!((&*heard.borrow(), stops.get(), ended.get()), (&vec![2, 3, 4], 1, 1));
         sleep(Duration::from_millis(1)).await;
-        let on = json!({"on": true, "provider": CLAUDE, "audio_rate": 24000});
+        let on = json!({"on": true, "provider": CLAUDE});
         assert_eq!(world.app.heard("live.state"), [on, json!({"on": false})]);
     }
 
@@ -411,7 +410,7 @@ mod tests {
         assert_eq!(
             world.app.heard("live.state"),
             [
-                json!({"on": true, "provider": other, "fps": 1.0, "audio_rate": 24000}),
+                json!({"on": true, "provider": other, "fps": 1.0}),
                 json!({"on": false, "provider": other, "error": "the quota is used up"}),
             ]
         );

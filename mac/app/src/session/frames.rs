@@ -21,20 +21,12 @@ impl Frames {
         if self.0.len() > KEPT {
             self.0.pop_front();
         }
-        let Mapping {
-            width,
-            height,
-            display,
-            area,
-        } = shot.mapping;
+        let Mapping { display, area, .. } = shot.mapping;
         let details = FrameMeta {
             seq: number.into(),
-            width: Some(width),
-            height: Some(height),
             display: Some(display),
-            scale: Some(shot.scale),
+            region: Some([area.x, area.y, area.w, area.h]),
             changed_rect: Some(shot.changed.map_or(vec![], |changed| changed.to_vec())),
-            region: shot.cropped.then_some([area.x, area.y, area.w, area.h]),
             windows: shot.windows,
             captured: Some(clock.at(shot.captured.into())),
         };
@@ -66,8 +58,6 @@ mod tests {
                 display: 7,
                 area: Rect::new(10.0, 20.0, 300.0, 200.0),
             },
-            scale: 2.0,
-            cropped: false,
             windows: None,
             changed: Some([1, 2, 3, 4]),
             captured: Instant::now(),
@@ -93,17 +83,16 @@ mod tests {
             ..shot(200)
         };
         let (_, details) = frames.add(&whole, clock);
-        assert_eq!((details.seq, details.width, details.display), (1, Some(200), Some(7)));
-        assert_eq!((details.changed_rect, details.region), (Some(vec![1, 2, 3, 4]), None));
+        assert_eq!((details.seq, details.display), (1, Some(7)));
+        assert_eq!(details.region, Some([10.0, 20.0, 300.0, 200.0]));
+        assert_eq!(details.changed_rect, Some(vec![1, 2, 3, 4]));
         assert!((details.captured.unwrap() - 2.0).abs() < 0.1);
         let same_app = Shot {
-            cropped: true,
             windows: Some(3),
             changed: None,
             ..shot(200)
         };
         let (_, details) = frames.add(&same_app, clock);
-        assert_eq!(details.region, Some([10.0, 20.0, 300.0, 200.0]));
         assert_eq!((details.windows, details.changed_rect), (Some(3), Some(vec![])));
     }
 }

@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use freefall_picture::Picture;
 use freefall_protocol::Mode;
-use freefall_protocol::brain::{AxElement, Display};
+use freefall_protocol::brain::AxElement;
 
 use crate::backend::{Accessibility, AxAction, Backends, Capture, Frame, Input};
 use crate::plan::{Held, Mapping, PlannedEvent};
@@ -35,7 +35,7 @@ fn screen() -> Picture {
 
 pub struct FakeCapture {
     pub screen: Rc<RefCell<Picture>>,
-    pub display: Display,
+    pub display: [f64; 4],
     pub windows: Vec<WindowInfo>,
     /// The owner the next frames report (Private mode). None = full screen.
     pub owner: Option<TargetBinding>,
@@ -46,13 +46,7 @@ impl FakeCapture {
     pub fn new() -> Self {
         FakeCapture {
             screen: Rc::new(RefCell::new(screen())),
-            display: Display {
-                id: 1,
-                width_pt: FAKE_SIZE[0].into(),
-                height_pt: FAKE_SIZE[1].into(),
-                scale: 1.0,
-                origin: [0.0, 0.0],
-            },
+            display: [0.0, 0.0, FAKE_SIZE[0].into(), FAKE_SIZE[1].into()],
             windows: Vec::new(),
             owner: None,
             grabs: Rc::new(RefCell::new(0)),
@@ -67,16 +61,8 @@ impl Default for FakeCapture {
 }
 
 impl Capture for FakeCapture {
-    fn displays(&self) -> Vec<Display> {
-        vec![self.display.clone()]
-    }
-    fn display_bounds(&self, display: u32) -> Option<[f64; 4]> {
-        (display == self.display.id).then_some([
-            self.display.origin[0],
-            self.display.origin[1],
-            self.display.width_pt,
-            self.display.height_pt,
-        ])
+    fn displays(&self) -> Vec<[f64; 4]> {
+        vec![self.display]
     }
     fn windows(&self) -> Vec<WindowInfo> {
         self.windows.clone()
@@ -125,9 +111,6 @@ pub struct FakeInput {
 }
 
 impl Input for FakeInput {
-    fn name(&self) -> &'static str {
-        "fake"
-    }
     fn post(&mut self, events: &[PlannedEvent], mode: Mode, _target: Option<TargetBinding>) -> Result<(), String> {
         assert!(
             !mode.posts_nothing(),

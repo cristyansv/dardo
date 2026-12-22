@@ -176,8 +176,6 @@ impl World {
         let shot = Shot {
             jpeg: b"a picture".into(),
             mapping,
-            scale: 2.0,
-            cropped: false,
             windows: None,
             changed: None,
             captured: now(),
@@ -1228,8 +1226,7 @@ async fn they_can_take_over_at_any_time() {
 #[tokio::test(flavor = "local")]
 async fn they_know_when_it_cannot_see() {
     let world = World::ready().await;
-    let hidden = |why| Seen::Held { why, since: now() };
-    world.mac.see(hidden(Hold::PageUnknown));
+    world.mac.see(Seen::Held(Hold::PageUnknown));
     settle().await;
     let advice = world.scene().bubble.unwrap();
     assert_eq!(advice, Hold::PageUnknown.advice());
@@ -1238,7 +1235,7 @@ async fn they_know_when_it_cannot_see() {
         .access
         .borrow_mut()
         .insert(Permission::Accessibility, Access::Denied);
-    world.mac.see(hidden(Hold::NoAccess));
+    world.mac.see(Seen::Held(Hold::NoAccess));
     let view = world.until(|view| view.problem.is_some()).await;
     assert_eq!(
         (view.problem.unwrap().fix, view.doing),

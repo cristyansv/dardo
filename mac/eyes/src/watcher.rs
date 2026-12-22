@@ -265,8 +265,6 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
         self.audience.tell(Seen::Shot(Shot {
             jpeg: jpeg.clone(),
             mapping: view.mapping,
-            scale: view.display.scale,
-            cropped: view.is_cropped(),
             windows: cover.windows().map(|windows| windows as u32),
             changed: changed.map(Area::numbers),
             captured: at,
@@ -283,7 +281,7 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
         let is_told = was_told || why.needs_help() || now.duration_since(since) >= PATIENCE;
         self.hold = Some(Holding { why, since, is_told });
         match is_told && !was_told {
-            true => self.audience.tell(Seen::Held { why, since }),
+            true => self.audience.tell(Seen::Held(why)),
             false => Ok(()),
         }
     }

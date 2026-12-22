@@ -70,9 +70,9 @@ impl FakeBrain {
         let lines: Vec<Value> = lines
             .iter()
             .enumerate()
-            .map(|(n, line)| json!({"cmd_id": format!("{n}"), "line": line}))
+            .map(|(n, line)| json!({"cmd_id": n.to_string(), "line": line, "frame_seq": picture}))
             .collect();
-        self.say("computer.commands", json!({"cmds": lines, "frame_seq": picture}));
+        self.say("computer.commands", json!({ "cmds": lines }));
     }
 
     pub fn label(&self, label: Label) {

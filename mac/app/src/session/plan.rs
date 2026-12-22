@@ -1,8 +1,7 @@
 //! What a session is opened with. A change of any of it needs another one.
 
-use freefall_protocol::brain::{self, Capture, Platform, SessionCreate};
+use freefall_protocol::brain::{Capture, Platform, SessionCreate};
 use freefall_protocol::{CAPABILITIES, Mode};
-use freefall_system::Display;
 
 use crate::settings::Settings;
 
@@ -55,7 +54,7 @@ impl Plan {
         *self == as_drawn
     }
 
-    pub fn greeting(&self, displays: &[Display]) -> SessionCreate {
+    pub fn greeting(&self) -> SessionCreate {
         let mut modes = vec![Mode::DryRun];
         modes.extend(Some(self.mode).filter(|mode| *mode != Mode::DryRun));
         let mut can = CAPABILITIES.to_vec();
@@ -64,10 +63,8 @@ impl Plan {
         can.extend(self.drawings_seen.then_some("draw.visible"));
         SessionCreate {
             client: Some(concat!("Freefall.app/", env!("CARGO_PKG_VERSION")).into()),
-            displays: Some(displays.iter().map(described).collect()),
             modes,
             mode: self.mode,
-            input_backend: None,
             target_app: self.only_app.clone(),
             capabilities: Some(can.into_iter().map(String::from).collect()),
             drive_consent: Some(self.drive),
@@ -84,20 +81,8 @@ impl Plan {
     }
 }
 
-fn described(display: &Display) -> brain::Display {
-    brain::Display {
-        id: display.id,
-        width_pt: display.area.w,
-        height_pt: display.area.h,
-        scale: display.scale,
-        origin: [display.area.x, display.area.y],
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use freefall_system::Rect;
-
     use super::*;
 
     #[test]
@@ -109,12 +94,7 @@ mod tests {
             confirmations: false,
             ..Settings::default()
         };
-        let beside = Display {
-            id: 7,
-            area: Rect::new(-1920.0, 0.0, 1920.0, 1080.0),
-            scale: 2.0,
-        };
-        let greeting = Plan::of(&settings).greeting(&[beside]);
+        let greeting = Plan::of(&settings).greeting();
         assert_eq!(
             (greeting.modes, greeting.mode),
             (vec![Mode::DryRun, Mode::Drive], Mode::Drive)
@@ -127,8 +107,6 @@ mod tests {
             (greeting.target_app, greeting.capture),
             (Some("Notes".into()), Some(Capture::App))
         );
-        let display = &greeting.displays.unwrap()[0];
-        assert_eq!((display.id, display.origin), (7, [-1920.0, 0.0]));
     }
 
     #[test]
@@ -136,7 +114,7 @@ mod tests {
         let can = |change: &dyn Fn(&mut Settings)| {
             let mut settings = Settings::default();
             change(&mut settings);
-            let can = Plan::of(&settings).greeting(&[]).capabilities.unwrap();
+            let can = Plan::of(&settings).greeting().capabilities.unwrap();
             can.into_iter()
                 .filter(|name| name.starts_with("draw"))
                 .collect::<Vec<_>>()
@@ -171,7 +149,7 @@ mod tests {
     fn a_rehearsal_is_the_same_without_acting() {
         let plan = Plan::of(&Settings::default());
         let rehearsed = plan.clone().rehearsed();
-        assert_eq!(rehearsed.greeting(&[]).modes, [Mode::DryRun]);
+        assert_eq!(rehearsed.greeting().modes, [Mode::DryRun]);
         assert_eq!(
             Plan {
                 mode: plan.mode,

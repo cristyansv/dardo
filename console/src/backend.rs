@@ -3,7 +3,7 @@
 
 use freefall_picture::Picture;
 use freefall_protocol::Mode;
-use freefall_protocol::brain::{AxElement, Display};
+use freefall_protocol::brain::AxElement;
 
 use crate::plan::{Mapping, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
@@ -20,9 +20,9 @@ pub trait Capture {
     /// Read again where the displays are. Not needed where every answer is
     /// read anew.
     fn refresh(&mut self) {}
-    fn displays(&self) -> Vec<Display>;
-    /// `[x, y, w, h]` of a display in global points.
-    fn display_bounds(&self, display: u32) -> Option<[f64; 4]>;
+    /// `[x, y, w, h]` of each display in global points. They are known by their
+    /// place in this list, from 1.
+    fn displays(&self) -> Vec<[f64; 4]>;
     /// Top-level windows, the topmost first.
     fn windows(&self) -> Vec<WindowInfo>;
     /// What `plan` allows, and nothing else. `None`: nothing of it is there
@@ -49,8 +49,6 @@ pub trait Accessibility {
 /// holds out when it asks whether the user holds a key, and lets go of it
 /// before it returns an error halfway.
 pub trait Input {
-    /// As the brain is told of it.
-    fn name(&self) -> &'static str;
     /// In Background mode to `target` only, without the user's pointer; in
     /// Drive mode as the mouse and the keyboard of the computer.
     fn post(&mut self, events: &[PlannedEvent], mode: Mode, target: Option<TargetBinding>) -> Result<(), String>;

@@ -83,9 +83,6 @@ pub const BACKGROUND_REFUSAL: &str = "bad_command: background mode on Linux acts
 pub struct ElementsOnly;
 
 impl Input for ElementsOnly {
-    fn name(&self) -> &'static str {
-        "at-spi"
-    }
     fn post(&mut self, _: &[PlannedEvent], _: Mode, _: Option<TargetBinding>) -> Result<(), String> {
         Err(BACKGROUND_REFUSAL.into())
     }

@@ -13,8 +13,8 @@ use freefall_lines::commands::is_coord_verb;
 use freefall_lines::elements::clean_element;
 use freefall_picture::Picture;
 use freefall_planner::{Hands, Line, LineId, Marks, Point, Posted, Ran, Report, moves_focus};
-use freefall_protocol::brain::{CommandResult, InkDraw, InkShape, SafetyEvent, SafetyOutcome};
-use freefall_protocol::{AxPlace, ElementRef, Label, Mode, Say, Target, WireCommand, WireImage, ev};
+use freefall_protocol::brain::{self, CommandResult, InkDraw, InkShape, SafetyEvent, SafetyOutcome};
+use freefall_protocol::{AxPlace, ElementRef, Label, Mode, Say, WireCommand, WireImage, ev};
 use freefall_text::text::is_printable;
 use futures_util::future::{LocalBoxFuture, ready};
 use serde_json::Value;
@@ -57,35 +57,15 @@ impl RunHands {
 
     fn command(&self, line: Line) -> WireCommand {
         let Line { id, cmd, frame, .. } = line;
-        let seq = Some(frame.seq as u32);
         WireCommand {
             cmd_id: name(id),
             line: cmd.raw.clone(),
-            seq,
-            frame_seq: seq,
+            frame_seq: Some(frame.seq as u32),
             mode: Some(self.mode),
-            target: self.target(cmd, frame),
             element: element(cmd),
             ax_only: line.ax_only.then_some(true),
             image: line.picture.map(|picture| image(&picture)),
         }
-    }
-
-    /// Where a line acts.
-    fn target(&self, cmd: &Command, frame: &Frame) -> Option<Target> {
-        let (x, y) = if cmd.refers_to_element() {
-            centre(cmd.element()?)?
-        } else if is_coord_verb(&cmd.verb) {
-            cmd.point()?
-        } else {
-            return None;
-        };
-        let display = frame.details().as_ref().and_then(|details| details.display);
-        Some(Target {
-            x: x as f64,
-            y: y as f64,
-            display: Some(display.unwrap_or(self.terms.first_display())),
-        })
     }
 
     /// Some lines show the user something, too.
@@ -139,7 +119,7 @@ impl Hands for RunHands {
     fn begin(&self, cmd: &Command, frame: &Frame) -> LineId {
         let id = self.client.begin_line();
         let acts = cmd.is_mutating() && cmd.verb != "copy" && self.mode != Mode::Guide;
-        let target = acts.then(|| self.target(cmd, frame)).flatten();
+        let target = acts.then(|| place(cmd)).flatten();
         self.line.set(id);
         self.previewed.set(target.is_some());
         let started = SafetyEvent {
@@ -242,6 +222,21 @@ fn image(picture: &Picture) -> WireImage {
     }
 }
 
+/// Where a line acts.
+fn place(cmd: &Command) -> Option<brain::Point> {
+    let (x, y) = if cmd.refers_to_element() {
+        centre(cmd.element()?)?
+    } else if is_coord_verb(&cmd.verb) {
+        cmd.point()?
+    } else {
+        return None;
+    };
+    Some(brain::Point {
+        x: x as f64,
+        y: y as f64,
+    })
+}
+
 /// The app that came to the front, by the name it shows.
 fn opened(result: &CommandResult) -> Option<String> {
     let name = result.observed.as_ref()?.get("opened_app")?.as_str()?;
@@ -284,7 +279,6 @@ mod tests {
             let asked = json!({
                 "mode": mode, "modes": ["dry-run", "background", "drive", "guide"], "drive_consent": true,
                 "capabilities": capabilities,
-                "displays": [{"id": 7, "width_pt": 100, "height_pt": 80, "scale": 1, "origin": [0, 0]}],
             });
             let asked = serde_json::from_value(asked).unwrap();
             let terms = Terms::agree(asked, true, &Config::default()).unwrap();
@@ -364,21 +358,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_line_goes_to_the_app_with_its_target() {
+    async fn the_app_hears_where_a_line_acts_and_then_the_line() {
         let mut world = World::new("drive");
         let ran = world.run(&line("click 40 60"), json!(null)).unwrap();
         assert_eq!((ran.posted.client_at, ran.opened), (Some(4.0), None));
         let events = world.heard();
-        let started =
-            json!({"cmd_id": "c_000000000001", "frame_seq": 5, "target": {"x": 40.0, "y": 60.0, "display": 7}});
+        let started = json!({"cmd_id": "c_000000000001", "frame_seq": 5, "target": {"x": 40.0, "y": 60.0}});
         assert_eq!(events[0], ("computer.safety.started".into(), started));
         assert_eq!(events[1].1["label"], "Working");
         assert_eq!(
             events[2].1["cmds"][0],
-            json!({
-                "cmd_id": "c_000000000001", "line": "click 40 60", "seq": 5, "frame_seq": 5, "mode": "drive",
-                "target": {"x": 40.0, "y": 60.0, "display": 7},
-            })
+            json!({"cmd_id": "c_000000000001", "line": "click 40 60", "frame_seq": 5, "mode": "drive"})
         );
     }
 
@@ -386,9 +376,9 @@ mod tests {
     async fn an_element_goes_with_the_table_it_is_from() {
         let mut world = World::new("drive");
         world.run(&line("press #3"), json!(null)).unwrap();
-        let sent = &world.heard_of("computer.commands")[0]["cmds"][0];
-        assert_eq!(sent["element"], json!({"table": "t9", "n": 3}));
-        assert_eq!(sent["target"], json!({"x": 25.0, "y": 25.0, "display": 7}));
+        let heard = world.heard();
+        assert_eq!(heard[0].1["target"], json!({"x": 25.0, "y": 25.0}));
+        assert_eq!(heard[2].1["cmds"][0]["element"], json!({"table": "t9", "n": 3}));
     }
 
     #[tokio::test]

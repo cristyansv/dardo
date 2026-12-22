@@ -141,7 +141,7 @@ mod eyes {
             assert_eq!(self.desk.process(process.pid), Some(process));
             let (when, shot) = self.shot(|_| true);
             println!("from the start to the first picture: {:.0?}", when - self.since);
-            assert_eq!((shot.windows, shot.cropped), (Some(1), true));
+            assert_eq!(shot.windows, Some(1));
             assert!(holds(shot.mapping.area, self.window.area), "all of the window is in it");
             assert!(shot.changed.is_some());
         }
@@ -303,7 +303,7 @@ mod eyes {
             let mut on_their_way = 0;
             let (when, why) = loop {
                 match self.next() {
-                    (when, Seen::Held { why, .. }) => break (when, why),
+                    (when, Seen::Held(why)) => break (when, why),
                     _ => on_their_way += 1,
                 }
             };

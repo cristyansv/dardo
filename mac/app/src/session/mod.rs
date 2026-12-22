@@ -86,7 +86,7 @@ impl Session {
     pub fn open(plan: Plan, brain: UnboundedSender<Message>, devices: Devices) -> (Session, UnboundedReceiver<Told>) {
         let (told, news) = unbounded_channel();
         let wire = Rc::new(Wire::new(brain));
-        wire.tell(ev::SESSION_CREATE, &plan.greeting(&devices.desk.displays()));
+        wire.tell(ev::SESSION_CREATE, &plan.greeting());
         let screen = Rc::new(Screen::new(wire.clone(), devices.desk.clone()));
         let hands = devices.hands.clone();
         let session = Session {
@@ -167,8 +167,8 @@ impl Session {
                     }
                     Sees::Screen
                 }
-                Seen::Held { why, since } => {
-                    self.screen.hides.set(Some((why, self.wire.clock.at(since.into()))));
+                Seen::Held(why) => {
+                    self.screen.hides.set(Some(why));
                     self.tell_state();
                     Sees::Hidden(why)
                 }
@@ -196,10 +196,7 @@ impl Session {
             };
             let found = AxResult {
                 query_id: query.query_id,
-                app: None,
                 elements,
-                windows: None,
-                frame: None,
             };
             self.wire.tell(ev::AX_RESULT, &found);
         }
@@ -230,7 +227,7 @@ impl Session {
     fn tell_state(&self) {
         let known = Known {
             down: self.held(),
-            hides: self.screen.hides.get().map(|(why, since)| (why.reason().into(), since)),
+            hides: self.screen.hides.get().map(|why| why.reason().into()),
             drive: self.worker.plan.drive,
         };
         let focus = self.focus.borrow().clone();

@@ -1,6 +1,6 @@
 //! What an app and the brain say to each other, v1. The source of truth is
-//! `protocol/freefall-protocol.v1.json`: `tests/spec.rs` checks every type
-//! here against it.
+//! `freefall-protocol.v1.json`: `tests/spec.rs` checks every type here
+//! against it.
 //!
 //! What the brain says is below; [`brain`] has what an app says to it.
 
@@ -31,7 +31,6 @@ pub mod ev {
     pub const AX_RESULT: &str = "ax.result";
     pub const AX_ELEMENTS: &str = "ax.elements";
     pub const MEMORY_SET: &str = "memory.set";
-    pub const ROUTINES_SET: &str = "routines.set";
     pub const ANSWER_INSERT: &str = "answer.insert";
     /// Only from an app with the `draw` capability.
     pub const DRAW_EVENT: &str = "draw.event";
@@ -53,7 +52,7 @@ pub mod ev {
     pub const AX_QUERY: &str = "ax.query";
 }
 
-pub const CLIENT_TO_BRAIN: [&str; 19] = [
+pub const CLIENT_TO_BRAIN: [&str; 18] = [
     ev::SESSION_CREATE,
     ev::INPUT_TEXT_APPEND,
     ev::INPUT_AUDIO_END,
@@ -70,7 +69,6 @@ pub const CLIENT_TO_BRAIN: [&str; 19] = [
     ev::AX_RESULT,
     ev::AX_ELEMENTS,
     ev::MEMORY_SET,
-    ev::ROUTINES_SET,
     ev::ANSWER_INSERT,
     ev::DRAW_EVENT,
 ];
@@ -166,10 +164,10 @@ pub struct SessionCreated {
     pub provider: Option<String>,
     #[serde(default)]
     pub decider: Option<String>,
-    /// The brain's speech-to-text spec. Absent from older brains.
+    /// The brain's speech-to-text spec.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stt: Option<String>,
-    /// Speech-to-text runs on this computer. Absent from older brains.
+    /// Speech-to-text runs on this computer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_local: Option<bool>,
     /// The brain's answer to the owner proof: HMAC-SHA256(token,
@@ -177,9 +175,6 @@ pub struct SessionCreated {
     /// the brain holds no token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_proof: Option<String>,
-    /// The brain takes this client's routines (`routines.set`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub routines: Option<bool>,
 }
 
 /// What the agent is doing, as `computer.label.updated` says it.
@@ -230,14 +225,6 @@ pub struct LabelUpdated {
     pub detail: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
-pub struct Target {
-    pub x: f64,
-    pub y: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub display: Option<u32>,
-}
-
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct ElementRef {
     pub table: String,
@@ -248,14 +235,11 @@ pub struct ElementRef {
 pub struct WireCommand {
     pub cmd_id: String,
     pub line: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub seq: Option<u32>,
+    /// The picture the line was written for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame_seq: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<Mode>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target: Option<Target>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub element: Option<ElementRef>,
     /// Set accessibility focus on the element or refuse the line
@@ -280,8 +264,6 @@ pub struct WireImage {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Commands {
     pub cmds: Vec<WireCommand>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub frame_seq: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -311,8 +293,6 @@ pub struct ErrorEvent {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct AxQuery {
     pub query_id: String,
-    #[serde(default)]
-    pub app: Option<String>,
     /// Only what takes a click there, for a client that can `ax.at`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<AxPlace>,
@@ -333,9 +313,6 @@ pub struct TaskUpdated {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<Vec<String>>,
-    /// The steps of a finished task, for the user to look at and save.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub routine: Option<brain::RoutinePlan>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<Origin>,
 }
@@ -379,17 +356,7 @@ impl BrainEvent {
         Ok(match env.kind.as_str() {
             ev::SESSION_CREATED => BrainEvent::SessionCreated(data(&env)?),
             ev::LABEL_UPDATED => BrainEvent::Label(data(&env)?),
-            ev::COMMANDS => {
-                let mut batch: Commands = data(&env)?;
-                // As on Swift, the batch supplies only missing frame references.
-                // The session still handles legacy seq and validates the mapping.
-                if let Some(seq) = batch.frame_seq {
-                    for cmd in &mut batch.cmds {
-                        cmd.frame_seq.get_or_insert(seq);
-                    }
-                }
-                BrainEvent::Commands(batch)
-            }
+            ev::COMMANDS => BrainEvent::Commands(data(&env)?),
             ev::SAFETY_STARTED => BrainEvent::SafetyStarted(data(&env)?),
             ev::SAFETY_FINISHED => BrainEvent::SafetyFinished(data(&env)?),
             ev::CONFIRM_REQUEST => BrainEvent::ConfirmRequest(data(&env)?),
@@ -446,12 +413,10 @@ mod tests {
     #[test]
     fn parses_commands_and_rejects_unknown_events() {
         let text = r#"{"type":"computer.commands","id":"e","session":"s","ts":1,
-            "data":{"cmds":[{"cmd_id":"c1","line":"click 10 20","seq":3,"frame_seq":3,"mode":"dry-run",
-            "target":{"x":10,"y":20,"display":1}}]}}"#;
+            "data":{"cmds":[{"cmd_id":"c1","line":"click 10 20","frame_seq":3,"mode":"dry-run"}]}}"#;
         match BrainEvent::parse(text).unwrap() {
             BrainEvent::Commands(c) => {
-                assert_eq!(c.cmds[0].mode, Some(Mode::DryRun));
-                assert_eq!(c.cmds[0].target.unwrap().display, Some(1));
+                assert_eq!((c.cmds[0].mode, c.cmds[0].frame_seq), (Some(Mode::DryRun), Some(3)));
             }
             other => panic!("{other:?}"),
         }

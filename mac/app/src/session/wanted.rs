@@ -157,8 +157,6 @@ mod tests {
         let shot = Shot {
             jpeg: vec![],
             mapping,
-            scale: 1.0,
-            cropped: false,
             windows: None,
             changed: None,
             captured: std::time::Instant::now(),
@@ -198,10 +196,8 @@ mod tests {
         WireCommand {
             cmd_id: "c_1".into(),
             line: text.into(),
-            seq: Some(1),
             frame_seq: Some(1),
             mode: Some(Mode::Background),
-            target: None,
             element: None,
             ax_only: None,
             image: None,

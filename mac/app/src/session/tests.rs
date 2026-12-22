@@ -192,8 +192,6 @@ impl World {
         let shot = Shot {
             jpeg: jpeg.into(),
             mapping: picture,
-            scale: 2.0,
-            cropped: false,
             windows: None,
             changed: Some([0, 0, 200, 100]),
             captured: Instant::now(),
@@ -262,7 +260,7 @@ async fn the_brain_hears_of_the_session_and_gets_each_picture_before_its_details
         panic!("the session first")
     };
     assert_eq!(world.found().await.elements, [], "no picture says yet where they are");
-    assert_eq!((asked.mode, asked.displays.unwrap()[0].id), (Mode::Drive, 1));
+    assert_eq!(asked.mode, Mode::Drive);
     world.shows(b"a picture");
     let picture = world.until(|message| match message {
         Message::Media(media) => Some(media),
@@ -277,7 +275,7 @@ async fn the_brain_hears_of_the_session_and_gets_each_picture_before_its_details
     let ClientEvent::FrameMeta(details) = world.event().await else {
         panic!("its details")
     };
-    assert_eq!((details.seq, details.width), (1, Some(200)));
+    assert_eq!((details.seq, details.display), (1, Some(1)));
     assert_eq!(told!(world, Told::Sees(sees) => sees), Sees::Screen);
 }
 
@@ -475,10 +473,9 @@ async fn while_something_is_hidden_the_brain_knows_why() {
     let mut world = World::new(|_| {});
     world.describe_editor();
     world.seen().await;
-    let since = Instant::now();
     let why = Hold::NoBounds;
     world.so_far().await;
-    assert!(world.eyes.send(Seen::Held { why, since }).is_ok());
+    assert!(world.eyes.send(Seen::Held(why)).is_ok());
     let mut states = world.so_far().await.into_iter().filter_map(event);
     let Some(ClientEvent::ClientState(state)) = states.next_back() else {
         panic!("it hears so at once")
@@ -486,7 +483,6 @@ async fn while_something_is_hidden_the_brain_knows_why() {
     assert_eq!(state.frames_held.as_deref(), Some(why.reason()));
     world.says(ev::AX_QUERY, json!({"query_id": "ax_1"}));
     assert_eq!(world.found().await.elements, [], "it would see some of it there");
-    assert!(state.frames_held_since.unwrap() < 60.0);
     assert_eq!(
         told!(world, Told::Sees(sees) if sees != Sees::Screen => sees),
         Sees::Hidden(why)
@@ -558,11 +554,7 @@ async fn no_elements_leave_once_something_is_hidden() {
     let editor = world.desk.apps().pop().unwrap();
     assert!(world.eyes.send(Seen::Bound(editor, process)).is_ok());
     world.shows(b"a picture");
-    let held = Seen::Held {
-        why: Hold::NoBounds,
-        since: Instant::now(),
-    };
-    assert!(world.eyes.send(held).is_ok());
+    assert!(world.eyes.send(Seen::Held(Hold::NoBounds)).is_ok());
     // The second report comes long after the elements were read.
     for _ in 0..3 {
         let next = world.until(|message| match event(message)? {
@@ -685,7 +677,6 @@ async fn what_the_user_says_and_wants_gets_to_the_brain() {
         ClientEvent::InputTextAppend(InputTextAppend {
             text: "open Notes".into(),
             replay,
-            routine_only: None,
             spoken,
         })
     };

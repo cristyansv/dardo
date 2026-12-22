@@ -33,7 +33,7 @@ use crate::winlist;
 #[derive(Default)]
 pub struct WinInput {
     held: Held,
-    /// The layout the keys in `held` went down with (public #1561).
+    /// The layout the keys in `held` went down with.
     held_layout: keys::HeldLayout<HKL>,
 }
 
@@ -246,9 +246,9 @@ impl WinInput {
         }
         let (screen, front_layout) = screen_and_layout();
         let layout = self.held_layout.for_batch(front_layout);
-        // Checked again before each typed character after the first (#939
-        // review): Esc, a takeover, a held modifier or another window in
-        // front stops the line within one pause.
+        // Checked again before each typed character after the first: Esc, a
+        // takeover, a held modifier or another window in front stops the line
+        // within one pause.
         let user_input = monitor::user_input_count;
         // SAFETY: GetAsyncKeyState only reads key state.
         let modifiers =
@@ -275,10 +275,6 @@ impl WinInput {
 }
 
 impl Input for WinInput {
-    fn name(&self) -> &'static str {
-        "win32"
-    }
-
     fn post(&mut self, events: &[PlannedEvent], mode: Mode, target: Option<TargetBinding>) -> Result<(), String> {
         match mode {
             Mode::Background => background(events, target.ok_or("no_target_app")?),

@@ -1,7 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use freefall_protocol::brain::Display;
 use serde_json::{Value, json};
 
 use super::*;
@@ -97,9 +96,8 @@ impl World {
     /// An element of the app, as the brain knows it from the last picture.
     fn use_element(&mut self, line: &str, n: u32) -> String {
         let element = json!({"table": "t1", "n": n});
-        let line = json!({"cmd_id": "0", "line": line, "element": element});
-        self.brain
-            .say("computer.commands", json!({"cmds": [line], "frame_seq": 1}));
+        let line = json!({"cmd_id": "0", "line": line, "frame_seq": 1, "element": element});
+        self.brain.say("computer.commands", json!({ "cmds": [line] }));
         self.client.pump(Duration::ZERO).unwrap();
         self.results().concat()
     }
@@ -149,10 +147,7 @@ fn it_says_first_what_the_user_agreed_to() {
         (&screen["mode"], &screen["modes"]),
         (&json!("dry-run"), &json!(["dry-run"]))
     );
-    assert_eq!(
-        (&screen["platform"], &screen["input_backend"]),
-        (&json!("linux"), &json!("dry-run"))
-    );
+    assert_eq!(screen["platform"], "linux");
     assert_eq!(
         (&screen["target_app"], &screen["capabilities"]),
         (&Value::Null, &Value::Null)
@@ -164,10 +159,7 @@ fn it_says_first_what_the_user_agreed_to() {
         (&app["mode"], &app["modes"]),
         (&json!("background"), &json!(["dry-run", "background"]))
     );
-    assert_eq!(
-        (&app["platform"], &app["input_backend"]),
-        (&json!("windows"), &json!("fake"))
-    );
+    assert_eq!(app["platform"], "windows");
     assert_eq!(app["target_app"], "Notes");
     assert_eq!(app["capabilities"], json!(["ax.query", "ax.elements"]));
 
@@ -179,38 +171,6 @@ fn it_says_first_what_the_user_agreed_to() {
 }
 
 #[test]
-fn the_display_it_works_on_comes_first() {
-    struct Two(Box<dyn Capture>);
-    impl Capture for Two {
-        fn displays(&self) -> Vec<Display> {
-            let one = self.0.displays().remove(0);
-            vec![Display { id: 3, ..one.clone() }, Display { id: 2, ..one.clone() }, one]
-        }
-        fn display_bounds(&self, display: u32) -> Option<[f64; 4]> {
-            self.0.display_bounds(display)
-        }
-        fn windows(&self) -> Vec<WindowInfo> {
-            self.0.windows()
-        }
-        fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Option<Frame>, String> {
-            self.0.grab(display, plan)
-        }
-    }
-    let mut world = with(Mode::DryRun, Some("Notes"), Platform::Linux, |backends| {
-        let one = mem::replace(&mut backends.capture, Box::new(FakeCapture::new()));
-        backends.capture = Box::new(Two(one));
-    });
-    let greeting = &world.brain.told("session.create")[0];
-    let ids: Vec<_> = greeting["displays"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|display| &display["id"])
-        .collect();
-    assert_eq!(ids, [1, 3, 2]);
-}
-
-#[test]
 fn a_task_begins_with_the_screen_as_it_is() {
     let mut world = world(Mode::DryRun, None);
     world.brain.heard();
@@ -218,14 +178,8 @@ fn a_task_begins_with_the_screen_as_it_is() {
     let heard = world.brain.heard();
     assert_eq!(kinds(&heard), ["picture", "media.frame.meta", "input.text.append"]);
     let details = &heard[1].1;
-    assert_eq!(
-        (&details["seq"], &details["width"], &details["height"]),
-        (&json!(1), &json!(1280), &json!(800))
-    );
-    assert_eq!(
-        (&details["display"], &details["scale"], &details["region"]),
-        (&json!(1), &json!(1.0), &Value::Null)
-    );
+    assert_eq!((&details["seq"], &details["display"]), (&json!(1), &json!(1)));
+    assert_eq!(details["region"], json!([0.0, 0.0, 1280.0, 800.0]));
     assert!(details["captured"].as_f64().unwrap() <= world.client.link.wire.clock.now());
     assert_eq!(heard[2].1, json!({"text": "say hello"}));
 }
@@ -235,9 +189,8 @@ fn a_picture_is_no_larger_than_asked_for_and_a_click_on_it_goes_where_it_should(
     let mut world = world(Mode::Drive, None);
     world.client.terms.max_width = 320;
     world.client.ask("go").unwrap();
-    let details = &world.brain.told("media.frame.meta")[0];
-    let size = [&details["width"], &details["height"], &details["scale"]];
-    assert_eq!(size, [&json!(320), &json!(200), &json!(0.25)]);
+    let picture = world.client.seen.as_ref().unwrap();
+    assert_eq!((picture.width, picture.height), (320, 200));
     assert_eq!(world.does(&["click 160 100"]), ["ok"]);
     assert_eq!(world.posted()[0], PlannedEvent::MouseMove { x: 642.0, y: 402.0 });
 }
@@ -325,10 +278,9 @@ fn of_an_app_only_its_windows_and_its_elements_are_shown() {
     world.brain.say("ax.query", json!({"query_id": "q"}));
     world.client.pump(Duration::ZERO).unwrap();
     let answer = &world.brain.told("ax.result")[0];
-    assert_eq!((&answer["query_id"], &answer["app"]), (&json!("q"), &json!("Notes")));
     assert_eq!(
-        (&answer["frame"], answer["elements"].as_array().unwrap().len()),
-        (&json!([1280, 800]), 2)
+        (&answer["query_id"], &answer["elements"]),
+        (&json!("q"), &elements["elements"])
     );
 }
 
@@ -349,11 +301,8 @@ fn of_the_whole_screen_no_elements_are_read() {
 struct Closing(Box<dyn Capture>);
 
 impl Capture for Closing {
-    fn displays(&self) -> Vec<Display> {
+    fn displays(&self) -> Vec<[f64; 4]> {
         self.0.displays()
-    }
-    fn display_bounds(&self, display: u32) -> Option<[f64; 4]> {
-        self.0.display_bounds(display)
     }
     fn windows(&self) -> Vec<WindowInfo> {
         self.0.windows()
@@ -439,10 +388,8 @@ fn what_cannot_be_done_comes_back_with_the_reason() {
         assert!(result.contains(why), "{line}: {result}");
         assert_eq!(world.client.words(), [format!("{line}: not done, {result}")]);
     }
-    let of_drive = json!({"cmd_id": "0", "line": "click 1 1", "mode": "drive"});
-    world
-        .brain
-        .say("computer.commands", json!({"cmds": [of_drive], "frame_seq": 1}));
+    let of_drive = json!({"cmd_id": "0", "line": "click 1 1", "frame_seq": 1, "mode": "drive"});
+    world.brain.say("computer.commands", json!({ "cmds": [of_drive] }));
     world.client.pump(Duration::ZERO).unwrap();
     assert_eq!(world.results(), ["bad_command: mode drive in a dry-run session"]);
     // Nobody knows where the pixels of that picture are.
@@ -708,9 +655,6 @@ fn what_went_out_halfway_does_not_stay_held() {
 fn a_window_that_took_nothing_is_explained_to_the_user() {
     struct Refuses;
     impl Input for Refuses {
-        fn name(&self) -> &'static str {
-            "refuses"
-        }
         fn post(&mut self, _: &[PlannedEvent], _: Mode, _: Option<TargetBinding>) -> Result<(), String> {
             Err("off_target_window".into())
         }

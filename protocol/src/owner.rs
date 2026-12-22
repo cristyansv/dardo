@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn each_side_has_its_own_proof() {
-        // hmac.new(b"t" * 32, b"freefall owner app\n" + b"n" * 32, "sha256").hexdigest() in Python
+        // printf 'freefall owner app\n%s' "$nonce" | openssl dgst -sha256 -hmac "$token"
         const APP: &str = "414478ee5e3b3849c5c20943ae231d5df63f434a806eda17eb925f534425b349";
         const BRAIN: &str = "7347298f512ba4252d77c5c7b308848cf08b82624d70ba197e0e83f342a32351";
         let (token, nonce) = ("t".repeat(32), "n".repeat(32));

@@ -15,7 +15,6 @@ use freefall_console::backend::{Capture, Frame};
 use freefall_console::canvas::Canvas;
 use freefall_console::privacy::{CapturePlan, TargetBinding, WindowInfo};
 use freefall_picture::Picture;
-use freefall_protocol::brain::Display;
 use windows::Graphics::Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession};
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
@@ -299,7 +298,7 @@ impl WinCapture {
         windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().map_err(err("interop"))
     }
 
-    /// Re-enumerate monitors and drop streams whose layout moved (#748).
+    /// Re-enumerate monitors and drop streams whose layout moved.
     /// The session calls this at the top of every capture cycle, so
     /// bounds, the display list and the frame crop can never disagree
     /// with live window/input coordinates. Cheap (EnumDisplayMonitors
@@ -352,29 +351,9 @@ impl Capture for WinCapture {
         self.refresh_layout();
     }
 
-    fn displays(&self) -> Vec<Display> {
+    fn displays(&self) -> Vec<[f64; 4]> {
         // Per-monitor DPI aware: points are physical pixels on Windows.
-        self.monitors
-            .iter()
-            .enumerate()
-            .map(|(i, m)| {
-                let [x, y, width_pt, height_pt] = m.bounds();
-                Display {
-                    id: i as u32 + 1,
-                    width_pt,
-                    height_pt,
-                    scale: 1.0,
-                    origin: [x, y],
-                }
-            })
-            .collect()
-    }
-
-    fn display_bounds(&self, display: u32) -> Option<[f64; 4]> {
-        // Layout is refreshed by the session (refresh()) before this read
-        // each capture cycle; never the startup layout (#748).
-        let m = self.monitors.get(display.checked_sub(1)? as usize)?;
-        Some(m.bounds())
+        self.monitors.iter().map(Monitor::bounds).collect()
     }
 
     fn windows(&self) -> Vec<WindowInfo> {

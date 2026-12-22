@@ -52,9 +52,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn round_trip_matches_python_struct_layout() {
+    fn a_frame_starts_with_its_kind_time_and_number() {
         let f = encode(MediaKind::ScreenFrame, 0.5, 17, b"jpeg");
-        // struct.pack(">BdI", 1, 0.5, 17) in Python
         assert_eq!(&f[..13], &[1, 0x3f, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17]);
         let (k, ts, seq, p) = decode(&f).unwrap();
         assert_eq!((k, ts, seq, p), (MediaKind::ScreenFrame, 0.5, 17, &b"jpeg"[..]));

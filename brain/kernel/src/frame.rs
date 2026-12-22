@@ -82,12 +82,9 @@ mod tests {
     fn meta(captured: Option<f64>) -> FrameMeta {
         FrameMeta {
             seq: 1,
-            width: None,
-            height: None,
             display: None,
-            scale: None,
-            changed_rect: None,
             region: None,
+            changed_rect: None,
             windows: None,
             captured,
         }

@@ -1,12 +1,10 @@
 //! Key names to Windows virtual-key codes, and planned events to SendInput
 //! records. Pure: no Win32 calls, so it is tested on any OS.
 //!
-//! Ported from the Windows port in the aievolutionpl/Voice-control-agent fork
-//! of Freefall, file `src/freefall/act/windows.py`, MIT licensed
-//! (<https://github.com/aievolutionpl/Voice-control-agent/blob/main/LICENSE>):
-//! the virtual-key table, extended keys,
-//! the 65536-unit absolute pointer mapping, Unicode typing as UTF-16 units and
-//! the wheel range check.
+//! The virtual-key table, the extended keys, the pointer's 65536 units, typing
+//! as UTF-16 units and the wheel's range come from aievolutionpl's
+//! Voice-control-agent, MIT licensed
+//! (<https://github.com/aievolutionpl/Voice-control-agent/blob/main/LICENSE>).
 //!
 //! SendInput posts system input: it moves the user's pointer and goes to the
 //! foreground window. Freefall uses it only in drive mode. Background mode
@@ -150,17 +148,12 @@ pub fn typed(text: &str) -> Vec<Typed> {
     out
 }
 
-/// Drive mode's pause between typed characters, in milliseconds (public
-/// #939). One `SendInput` burst of KEYEVENTF_UNICODE records dropped and
-/// repeated characters in Windows 11 Notepad while SendInput accepted every
-/// record (a classic EDIT control took the same burst exactly). On the
-/// reporter's machine, 1 character per call with a ~15 ms pause was exact in
-/// 30 of 30 runs (and 9 of 9 on `main`), 8-character batches in 14 of 30,
-/// one batch in 3 of 10, and squeezing long lines down to 6 ms corrupted 1
-/// of 3 2,000-character runs (1,993/2,000 chars, edit distance 10). Keep the
-/// full 15 ms pause at every length. The brain refuses a Windows Drive `type`
-/// line over 1,000 characters (`WINDOWS_DRIVE_TYPE_CHARS` in `dispatch.py`), so
-/// a line takes at most about 15 s, inside its 30 s wait for the command.
+/// Drive mode's pause between typed characters, in milliseconds. Notepad on
+/// Windows 11 drops and repeats characters that come faster, although
+/// `SendInput` takes every one of them: one user measured 30 good runs of 30
+/// with this pause, 14 of 30 with 8 characters per call, 3 of 10 with all of
+/// them in one call, and 2 of 3 with 6 ms. The brain refuses longer lines than
+/// Drive mode can type before it stops waiting for the result.
 pub const TYPE_GAP_MS: u64 = 15;
 
 /// Drive mode types one character per SendInput call, with [`TYPE_GAP_MS`]
@@ -193,10 +186,10 @@ pub fn pace_typing(events: &[PlannedEvent]) -> (Vec<PlannedEvent>, Vec<bool>) {
     (out, gap)
 }
 
-/// What drive mode checks before each typed character after the first
-/// (#939 review): a 2,000-character line types for seconds, and Esc twice,
-/// a takeover, held modifiers and the window in front are otherwise only
-/// looked at between commands. Any change stops the line.
+/// What drive mode checks before each typed character after the first: a long
+/// line types for seconds, and Esc twice, a takeover, held modifiers and the
+/// window in front are otherwise only looked at between commands. Any change
+/// stops the line.
 pub struct TypingWatch<'a> {
     /// A count of user input the hooks saw (key or button down, scroll);
     /// any change since the line began stops it, and so does `u64::MAX`,
@@ -343,7 +336,7 @@ pub fn require_on_target(
 /// When Windows cuts a batch short (UIPI, a secure desktop), it lets go of
 /// everything the agent holds, including a key left down in the middle of
 /// an event (a Unicode character), and returns an error. Typed text goes one
-/// character per call (`pace_typing`, public #939). Each pause between typed
+/// character per call (`pace_typing`). Each pause between typed
 /// characters goes through `pause`, which sleeps and then checks that typing
 /// may go on (`TypingWatch`); when it says no, everything held is let go and
 /// the error is returned, so a stop lands within one pause.
@@ -721,8 +714,8 @@ mod tests {
 
     #[test]
     fn scroll_commands_scroll_the_pixels_asked_the_way_asked() {
-        // Public #1195 and #322: `scroll X Y DX DY` is in screenshot pixels,
-        // DY > 0 down and DX > 0 right. 40 px are a line and 120 px (the
+        // `scroll X Y DX DY` is in pixels of the picture, DY > 0 down and
+        // DX > 0 right. 40 px are a line and 120 px (the
         // brain's NOTCH_PX) one notch of WHEEL_DELTA; the wheel's positive
         // deltas scroll up and right.
         use crate::background::{Msg, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, messages};
@@ -862,9 +855,9 @@ mod tests {
 
     #[test]
     fn a_held_punctuation_key_goes_up_as_it_went_down_only_with_the_same_layout() {
-        // From public #1561 (fiodorov9): another window's layout maps ';'
-        // elsewhere (here 'Z', as on Dvorak) or to a shifted key, which is
-        // dropped, so the layout a key went down with must be kept.
+        // Another window's layout has ';' elsewhere (here on 'Z', as Dvorak
+        // does) or behind Shift, where it is dropped, so the layout a key went
+        // down with must be kept.
         let us = |c: char| (c == ';').then_some(0x00BA);
         let other = |c: char| (c == ';').then_some(0x005A);
         let shifted = |c: char| (c == ';').then_some(0x01BC);
@@ -1030,8 +1023,6 @@ mod tests {
 
     #[test]
     fn drive_types_one_character_per_sendinput_call() {
-        // Public #939: one SendInput burst of the whole text dropped and
-        // repeated characters in Windows 11 Notepad.
         let mut held = Held::default();
         let mut sent: Vec<Vec<Record>> = Vec::new();
         let mut paused = Vec::new();
@@ -1076,8 +1067,8 @@ mod tests {
 
     #[test]
     fn a_stop_mid_line_ends_typing_within_one_pause_and_releases_held_keys() {
-        // #939 review: Esc twice, a takeover or the brain's stop must not
-        // wait for the whole line.
+        // Esc twice, a takeover or the brain's stop must not wait for the
+        // whole line.
         let mut held = Held::default();
         let mut sent: Vec<Vec<Record>> = Vec::new();
         let stop = std::cell::Cell::new(false);
@@ -1213,10 +1204,6 @@ mod tests {
 
     #[test]
     fn long_lines_keep_the_measured_typing_pause() {
-        // Public #939: squeezing long lines down to 6 ms corrupted Windows 11
-        // Notepad (1/3 at 2,000 chars). Every length up to MAX_TYPE_CHARS
-        // keeps the full TYPE_GAP_MS pause. The brain sends Windows Drive at
-        // most 1,000 characters in one line (dispatch.py), ~15 s of pauses.
         let pause_list = |text: String| -> Vec<u64> {
             let (paced, gaps) = pace_typing(&[PlannedEvent::Unicode { text }]);
             paced

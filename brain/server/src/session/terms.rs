@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use freefall_kernel::{Config, Platform};
 use freefall_protocol::Mode;
-use freefall_protocol::brain::{Capture, Display, SessionCreate};
+use freefall_protocol::brain::{Capture, SessionCreate};
 use freefall_text::text::is_printable;
 
 const MAX_APP_NAME: usize = 256;
@@ -22,7 +22,6 @@ pub struct Terms {
     pub confirmations: bool,
     /// The user's notes about an app may go to the model.
     pub app_notes: bool,
-    pub displays: Vec<Display>,
     capabilities: HashSet<String>,
     modes: Vec<Mode>,
     drive_allowed: bool,
@@ -54,7 +53,6 @@ impl Terms {
                 _ => config.confirmations,
             },
             app_notes: config.app_notes && asked.app_notes != Some(false),
-            displays: asked.displays.unwrap_or_default(),
             capabilities: asked.capabilities.into_iter().flatten().collect(),
             modes: asked.modes,
             drive_allowed: owner || config.drive_allowed,
@@ -74,11 +72,6 @@ impl Terms {
     /// With each frame the app sends what accessibility lists of its target.
     pub fn lists_elements(&self) -> bool {
         self.target_app.is_some() && self.can("ax.elements")
-    }
-
-    /// The one of a frame that names none.
-    pub fn first_display(&self) -> u32 {
-        self.displays.first().map_or(0, |display| display.id)
     }
 
     pub fn mode(&self) -> Mode {
@@ -221,11 +214,9 @@ mod tests {
     }
 
     #[test]
-    fn knows_what_the_app_can_do_and_its_first_display() {
-        let display = |id| json!({"id": id, "width_pt": 100, "height_pt": 50, "scale": 2, "origin": [0, 0]});
-        let terms = terms(json!({"capabilities": ["draw"], "displays": [display(7), display(8)]}));
+    fn knows_what_the_app_can_do() {
+        let terms = terms(json!({"capabilities": ["draw"]}));
         assert!(terms.can("draw") && !terms.can("ax.query"));
-        assert_eq!(terms.first_display(), 7);
     }
 
     #[test]

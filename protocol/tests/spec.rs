@@ -6,8 +6,8 @@
 use freefall_protocol::brain::*;
 use freefall_protocol::media::HEADER_BYTES;
 use freefall_protocol::{
-    BRAIN_TO_CLIENT, BrainEvent, CAPABILITIES, CLIENT_TO_BRAIN, ConfirmRequest, ErrorEvent, LabelUpdated, Mode, Say,
-    SessionCreated, TaskUpdated, WireCommand,
+    AxQuery, BRAIN_TO_CLIENT, BrainEvent, CAPABILITIES, CLIENT_TO_BRAIN, Commands, ConfirmRequest, ErrorEvent,
+    LabelUpdated, Mode, Say, SessionCreated, TaskUpdated, WireCommand,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -193,7 +193,6 @@ fn names_and_sizes_are_those_of_the_spec() {
 fn client_payloads_round_trip_with_every_field() {
     let s = spec();
     check::<SessionCreate>(&s, "SessionCreate");
-    check::<Display>(&s, "Display");
     check::<InputTextAppend>(&s, "InputTextAppend");
     check::<InputAudioEnd>(&s, "InputAudioEnd");
     check::<Empty>(&s, "Empty");
@@ -209,9 +208,6 @@ fn client_payloads_round_trip_with_every_field() {
     check::<AxElements>(&s, "AXElements");
     check::<AxResult>(&s, "AXResult");
     check::<MemorySet>(&s, "MemorySet");
-    check::<RoutinesSet>(&s, "RoutinesSet");
-    check::<RoutinePlan>(&s, "RoutinePlan");
-    check::<RoutineStep>(&s, "RoutineStep");
     check::<AnswerInsert>(&s, "AnswerInsert");
     check::<DrawEvent>(&s, "DrawEvent");
 }
@@ -221,6 +217,7 @@ fn brain_payloads_round_trip_with_every_field() {
     let s = spec();
     check::<SessionCreated>(&s, "SessionCreated");
     check::<LabelUpdated>(&s, "LabelUpdated");
+    check::<Commands>(&s, "Commands");
     check::<WireCommand>(&s, "WireCommand");
     check::<ConfirmRequest>(&s, "ConfirmRequest");
     check::<Say>(&s, "Say");
@@ -232,6 +229,7 @@ fn brain_payloads_round_trip_with_every_field() {
     check::<LiveState>(&s, "LiveState");
     check::<LiveTranscript>(&s, "LiveTranscript");
     check::<LiveActivity>(&s, "LiveActivity");
+    check::<AxQuery>(&s, "AXQuery");
 }
 
 #[test]

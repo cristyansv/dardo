@@ -108,7 +108,6 @@ impl Session {
             stt: Some(config.stt.clone()),
             voice_local: Some(voice_stays_local(&config)),
             owner_proof,
-            routines: None,
         };
         wire.tell(ev::SESSION_CREATED, &created);
         wire.tell_label();
@@ -204,7 +203,6 @@ impl Session {
             ClientEvent::AxElements(_) => return Err("element tables need a client with a target app".into()),
             ClientEvent::InputAudioEnd(end) => self.talk.end(end.pointer),
             ClientEvent::SessionCreate(_) => return Err("this is a session already".into()),
-            ClientEvent::RoutinesSet(_) => return Err("routines unavailable".into()),
             ClientEvent::InputTextAppend(text) => self.wish(Wish::Text(text)),
             ClientEvent::InputNack(nack) if nack.scope == NackScope::Escape => self.wish(Wish::StopAll),
             ClientEvent::InputNack(_) => self.wish(Wish::Stop),
@@ -278,9 +276,6 @@ impl Session {
     }
 
     async fn answer(&self, input: InputTextAppend) -> Result<(), Refusal> {
-        if input.routine_only == Some(true) {
-            return Err("unknown routine".into());
-        }
         // The app may recognize speech that the brain could not.
         if input.spoken == Some(true) {
             return self.answer_speech(&input.text).await;

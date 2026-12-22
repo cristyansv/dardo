@@ -174,7 +174,6 @@ mod tests {
             state: state.into(),
             title: title.into(),
             notes: None,
-            routine: None,
             origin: Some(Origin::User),
         }
     }

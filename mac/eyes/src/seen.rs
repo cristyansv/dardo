@@ -46,10 +46,7 @@ pub enum Seen {
     Bound(App, Process),
     Shot(Shot),
     /// No picture leaves until the next `Shot`.
-    Held {
-        why: Hold,
-        since: Instant,
-    },
+    Held(Hold),
     /// It ended. `again`: trying once more may work.
     Lost {
         why: String,
@@ -61,10 +58,6 @@ pub struct Shot {
     pub jpeg: Vec<u8>,
     /// Where its pixels are on the screens.
     pub mapping: Mapping,
-    /// Pixels to a point of that display.
-    pub scale: f64,
-    /// It shows only a part of the display.
-    pub cropped: bool,
     /// How many windows of the app are in it. `None`: it shows a display.
     pub windows: Option<u32>,
     /// `x, y, w, h` in its pixels. `None`: it is the last one once more.

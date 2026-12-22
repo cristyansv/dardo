@@ -8,7 +8,7 @@
 
 use freefall_console::privacy::{TargetBinding, WindowInfo};
 
-/// Which monitor streams a re-enumerated layout invalidates (#748), pure:
+/// Which monitor streams a re-enumerated layout invalidates, pure:
 /// a stream (keyed by -(display index + 1)) survives only when its monitor
 /// still exists at the same index with the same handle and rect. Handles
 /// and rects arrive as plain values so this runs on any OS; the Windows
@@ -112,7 +112,7 @@ pub fn is_frame_host_image(image_path: &str) -> bool {
 /// the frame's *and* whose process is ApplicationFrameHost.exe is
 /// re-attributed: any other program can register that class name. A frame
 /// without that child (the app is suspended) stays with the frame host and
-/// never matches a Store app target. (From public #75 by Kaviraj19.)
+/// never matches a Store app target.
 pub fn owner(w: &RawWindow) -> (u32, isize) {
     if w.class == FRAME_HOST_CLASS
         && w.frame_host
@@ -214,10 +214,10 @@ pub fn find_target(
             let missing = format!("no visible window of an app named {name:?}; start it first");
             // Windows Terminal draws cmd, PowerShell and every other console
             // program it hosts, so those have no window of their own and
-            // `--private cmd` finds nothing (public #919). Binding Windows
-            // Terminal instead would share every Terminal window and every
-            // tab, other programs' included, so Private mode never does that
-            // and the hint does not suggest it.
+            // `--private cmd` finds nothing. Binding Windows Terminal instead
+            // would share every Terminal window and every tab, other programs'
+            // included, so Private mode never does that and the hint does not
+            // suggest it.
             let terminal = windows
                 .iter()
                 .any(|(_, w)| w.on_screen && image(w.owner.pid).is_some_and(|p| exe_matches(&p, TERMINAL)));
@@ -234,14 +234,14 @@ pub fn find_target(
         })
 }
 
-/// The executable that hosts console programs on Windows 11 (public #919).
+/// The executable that hosts console programs on Windows 11.
 const TERMINAL: &str = "WindowsTerminal";
 
 /// Names Private mode never binds, whatever is on screen: each one draws
 /// windows that belong to other programs.
 fn refusal(name: &str) -> Option<String> {
     // Windows Terminal holds many tabs, each running its own program, so
-    // binding it could show or type into the wrong tab (public #919).
+    // binding it could show or type into the wrong tab.
     if exe_matches(name, TERMINAL) {
         return Some(
             "Private mode cannot share Windows Terminal: its tabs can hold other programs, so \
@@ -253,7 +253,7 @@ fn refusal(name: &str) -> Option<String> {
     }
     // ApplicationFrameHost draws the frame of every Store app. A frame whose
     // app cannot be read (suspended, starting) stays with it, so binding it
-    // could share another Store app's window (public #1240).
+    // could share another Store app's window.
     if exe_matches(name, FRAME_HOST_IMAGE) {
         return Some(
             "Private mode cannot share ApplicationFrameHost: it draws the frame of every Store \
@@ -273,7 +273,7 @@ const MAX_TITLE: usize = 60;
 /// [`find_target`] over the raw window list. When no window matches, the
 /// error lists the visible top-level windows that were considered (title,
 /// process file name, and why each does not count), so a user can report
-/// what Freefall saw (public #1240, #863). `title` reads a window's title
+/// what Freefall saw. `title` reads a window's title
 /// (GetWindowTextW); it is only called on that failure path.
 pub fn find_target_in(
     raws: &[RawWindow],
@@ -468,7 +468,7 @@ mod tests {
         );
     }
 
-    /// The desktop from public #1240: Store Notepad and Store Calculator,
+    /// A desktop with Store Notepad and Store Calculator,
     /// both drawn in frames that belong to ApplicationFrameHost (pid 500),
     /// a frame whose app is suspended, and a program that registers the
     /// frame's class name to pass for a Store app.
@@ -667,11 +667,9 @@ mod tests {
 
     #[test]
     fn a_console_program_in_windows_terminal_is_never_bound_to_the_terminal() {
-        // public #919, Windows 11: `--private cmd` and `--private powershell`
-        // found nothing while both ran, because Windows Terminal owns their
-        // windows. Private mode must never fall back to the Terminal (it
-        // would share every Terminal window and every tab), and the hint
-        // must not tell the user to bind it either.
+        // Windows Terminal owns the windows of cmd and PowerShell. Private mode
+        // must never fall back to it (it would share every window and every tab
+        // of the Terminal), and the hint must not tell the user to bind it.
         let terminal = TargetBinding { pid: 1, start_time: 5 };
         let w = |on_screen| WindowInfo {
             owner: terminal,

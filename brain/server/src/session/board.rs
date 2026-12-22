@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use freefall_planner::{Ids, Status, Tasks};
-use freefall_protocol::brain::RoutinePlan;
 use freefall_protocol::{Origin, TaskUpdated, ev};
 use serde_json::{Value, json};
 
@@ -77,15 +76,10 @@ impl Board {
         self.tasks.note(Some(id), text);
     }
 
-    /// The task that ran has ended. `routine`: its steps, for the user to keep.
-    pub fn end(&self, id: u64, how: Ending, routine: Option<RoutinePlan>) {
+    /// The task that ran has ended.
+    pub fn end(&self, id: u64, how: Ending) {
         self.current.set(None);
         self.finish(id, how);
-        if routine.is_some()
-            && let Some(update) = self.describe(id)
-        {
-            self.send(TaskUpdated { routine, ..update });
-        }
         self.publish();
     }
 
@@ -112,7 +106,6 @@ impl Board {
             state: if stopped { "stopped" } else { task.status.as_str() }.into(),
             title: task.title,
             notes: Some(self.tasks.notes(id)),
-            routine: None,
             origin: Some(if self.is_by_user(id) {
                 Origin::User
             } else {
@@ -151,14 +144,10 @@ impl Board {
         for task in self.tasks.recent(usize::MAX) {
             let update = self.describe(task.id).expect("it is on the list");
             if self.sent.borrow().get(&task.id) != Some(&update) {
-                self.send(update.clone());
+                self.wire.tell(ev::TASK_UPDATED, &update);
                 self.sent.borrow_mut().insert(task.id, update);
             }
         }
-    }
-
-    fn send(&self, update: TaskUpdated) {
-        self.wire.tell(ev::TASK_UPDATED, &update);
     }
 
     /// Publish what the model notes while it works.
@@ -223,7 +212,7 @@ mod tests {
         );
         board.publish();
         board.note(now, "written");
-        board.end(now, Ending::Done, None);
+        board.end(now, Ending::Done);
         board.publish();
         assert_eq!(heard(&mut app), [state(now, "done", 1)]);
         assert_eq!(board.current(), None);
@@ -256,31 +245,12 @@ mod tests {
             (Ending::Stopped, "stopped", "stopped"),
         ] {
             board.resume(model);
-            board.end(model, how, None);
+            board.end(model, how);
             assert_eq!(ended(model), (json!(state), json!(outcome)));
         }
         board.resume(model);
         assert_eq!(ended(model), (json!("active"), Value::Null));
         assert_eq!(board.reports(1).len(), 1);
         assert!(board.report(99).is_none() && board.describe(99).is_none());
-    }
-
-    #[tokio::test]
-    async fn the_steps_of_a_finished_task_go_out_once() {
-        let (board, mut app) = board();
-        let id = board.begin("search", Origin::User);
-        board.publish();
-        heard(&mut app);
-        let routine = RoutinePlan {
-            request: "search".into(),
-            target: "Notes".into(),
-            steps: vec![],
-        };
-        board.end(id, Ending::Done, Some(routine));
-        board.publish();
-        let (_, first) = event(app.try_recv().unwrap());
-        assert_eq!(first["routine"]["target"], "Notes");
-        let rest = heard(&mut app);
-        assert!(rest.len() <= 1, "{rest:?}");
     }
 }

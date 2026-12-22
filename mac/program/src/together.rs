@@ -179,8 +179,6 @@ async fn film(mac: Rc<FakeMac>) {
             mac.see(Seen::Shot(Shot {
                 jpeg: picture.to_jpeg(80),
                 mapping,
-                scale: 2.0,
-                cropped: false,
                 windows: None,
                 changed: None,
                 captured: Instant::now(),

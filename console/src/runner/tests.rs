@@ -214,18 +214,8 @@ fn an_app_is_shown_where_its_window_is() {
 
     struct Two(Vec<WindowInfo>);
     impl Capture for Two {
-        fn displays(&self) -> Vec<freefall_protocol::brain::Display> {
-            let at = |id, x| freefall_protocol::brain::Display {
-                id,
-                width_pt: 100.0,
-                height_pt: 100.0,
-                scale: 1.0,
-                origin: [x, 0.0],
-            };
-            vec![at(1, 0.0), at(2, 100.0)]
-        }
-        fn display_bounds(&self, _: u32) -> Option<[f64; 4]> {
-            None
+        fn displays(&self) -> Vec<[f64; 4]> {
+            vec![[0.0, 0.0, 100.0, 100.0], [100.0, 0.0, 100.0, 100.0]]
         }
         fn windows(&self) -> Vec<WindowInfo> {
             self.0.clone()

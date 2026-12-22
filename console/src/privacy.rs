@@ -11,7 +11,7 @@
 use std::slice;
 
 use freefall_lines::elements::MAX_ELEMENTS;
-use freefall_protocol::brain::{AxElement, Display};
+use freefall_protocol::brain::AxElement;
 
 /// One app instance. A pid alone can be reused; the start time pins it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -111,17 +111,16 @@ fn intersect(a: [f64; 4], b: [f64; 4]) -> Option<[f64; 4]> {
 
 /// The display with the largest part of the topmost window of that app
 /// instance; the first of them when two have as much.
-pub(crate) fn private_display(binding: TargetBinding, displays: &[Display], windows: &[WindowInfo]) -> Option<u32> {
+pub(crate) fn private_display(binding: TargetBinding, displays: &[[f64; 4]], windows: &[WindowInfo]) -> Option<u32> {
     for window in windows.iter().filter(|w| w.owner == binding && w.on_screen) {
         let mut best = None;
         let mut area = 0.0;
-        for d in displays {
-            let [x, y] = d.origin;
-            if let Some([_, _, w, h]) = intersect(window.rect, [x, y, d.width_pt, d.height_pt])
+        for (number, bounds) in (1..).zip(displays) {
+            if let Some([_, _, w, h]) = intersect(window.rect, *bounds)
                 && w * h > area
             {
                 area = w * h;
-                best = Some(d.id);
+                best = Some(number);
             }
         }
         if best.is_some() {
@@ -347,14 +346,7 @@ mod tests {
 
     #[test]
     fn private_display_follows_the_top_window_of_the_bound_instance() {
-        let display = |id, origin| Display {
-            id,
-            origin,
-            width_pt: 1280.0,
-            height_pt: 800.0,
-            scale: 1.0,
-        };
-        let displays = [display(1, [0.0, 0.0]), display(7, [-1280.0, -200.0])];
+        let displays = [[0.0, 0.0, 1280.0, 800.0], [-1280.0, -200.0, 1280.0, 800.0]];
         let win = |owner, rect, on_screen| WindowInfo { owner, rect, on_screen };
         let primary = [50.0, 50.0, 800.0, 500.0];
         let windows = [
@@ -365,7 +357,7 @@ mod tests {
             win(APP, [-320.0, 50.0, 400.0, 200.0], true),
             win(APP, primary, true),
         ];
-        assert_eq!(private_display(APP, &displays, &windows), Some(7));
+        assert_eq!(private_display(APP, &displays, &windows), Some(2));
         assert_eq!(private_display(APP, &displays, &windows[..4]), None);
         let tie = win(APP, [-100.0, 10.0, 200.0, 50.0], true);
         assert_eq!(private_display(APP, &displays, &[tie]), Some(1));

@@ -89,7 +89,7 @@ fn blue(pixel: &[u8]) -> bool {
 fn app_alone() -> (Frame, Mapping) {
     let target = binding(APP);
     let mut capture = X11Capture::new(X11::connect().unwrap(), Some(target)).unwrap();
-    let bounds = capture.display_bounds(1).unwrap();
+    let bounds = capture.displays()[0];
     let scope = CaptureScope::Private {
         display: 1,
         binding: target,
@@ -131,9 +131,8 @@ fn the_whole_screen_shows_every_app() {
         return;
     }
     let mut capture = X11Capture::new(X11::connect().unwrap(), None).unwrap();
-    assert_eq!(capture.displays().len(), 1);
-    let bounds = capture.display_bounds(1).unwrap();
-    assert_eq!(bounds, [0.0, 0.0, 1280.0, 800.0]);
+    let bounds = [0.0, 0.0, 1280.0, 800.0];
+    assert_eq!(capture.displays(), [bounds]);
     let windows = capture.windows();
     let place = |window| {
         let owner = binding(window);

@@ -7,12 +7,11 @@ pub fn has_pixels(width: i32, height: i32) -> bool {
     width > 0 && height > 0
 }
 
-/// Why Windows.Graphics.Capture cannot start, or None when it can (public
-/// #1266, from public #1013). `session`: this process's Windows session id;
-/// `supported`: what `GraphicsCaptureSession::IsSupported` returned. The
-/// check's own error is kept: it used to read as "not supported", which on
-/// Windows 11 sent people looking at their Windows version. Session 0 (an
-/// SSH or service logon) has no desktop to capture.
+/// Why Windows.Graphics.Capture cannot start, or None when it can. `session`:
+/// this process's Windows session id; `supported`: what
+/// `GraphicsCaptureSession::IsSupported` returned. The check's own error is
+/// told, because "not supported" sends people looking at their Windows version.
+/// Session 0 (an SSH or service logon) has no desktop to capture.
 pub fn capture_unavailable(session: Option<u32>, supported: Result<bool, String>) -> Option<String> {
     if session == Some(0) {
         return Some(

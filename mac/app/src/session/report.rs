@@ -13,7 +13,7 @@ pub struct Known {
     /// Keys and buttons that are down.
     pub down: Vec<String>,
     /// Why no picture leaves, and since when.
-    pub hides: Option<(String, f64)>,
+    pub hides: Option<String>,
     pub drive: bool,
 }
 
@@ -62,7 +62,6 @@ impl Work<'_> {
             .filter(|front| self.only_app.is_none() || self.app(desk) == Some(front.pid));
         let bundle = front.as_ref().filter(|front| self.keys_go_to(front)).and_then(bundle);
         let pointer = desk.pointer();
-        let (frames_held, frames_held_since) = known.hides.unzip();
         ClientState {
             held: known.down,
             frontmost_app: front.map(|front| front.name),
@@ -73,8 +72,7 @@ impl Work<'_> {
             },
             drive_consent: Some(known.drive),
             ax_focus: focus,
-            frames_held,
-            frames_held_since,
+            frames_held: known.hides,
         }
     }
 
@@ -144,17 +142,14 @@ mod tests {
         };
         let known = Known {
             down: vec!["shift".into()],
-            hides: Some(("a password field".into(), 1.5)),
+            hides: Some("a password field".into()),
             drive: true,
         };
         let report = anywhere(Mode::Drive).report(&desk(), Some(focus.clone()), known);
         assert_eq!((report.frontmost_app, report.frontmost_bundle), editor());
         assert_eq!((report.pointer.x, report.pointer.y), (10.0, 21.0));
         assert_eq!((report.held, report.ax_focus), (vec!["shift".to_string()], Some(focus)));
-        assert_eq!(
-            (report.frames_held.as_deref(), report.frames_held_since),
-            (Some("a password field"), Some(1.5))
-        );
+        assert_eq!(report.frames_held.as_deref(), Some("a password field"));
         assert_eq!(report.drive_consent, Some(true));
     }
 

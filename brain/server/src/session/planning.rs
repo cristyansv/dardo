@@ -189,7 +189,7 @@ impl Planning {
         };
         let ending = AssertUnwindSafe(work).catch_unwind().await;
         let ending = ending.unwrap_or_else(|_| self.gave_up(task, "task", "Task failed".into()));
-        self.place.board.end(task, ending, None);
+        self.place.board.end(task, ending);
         drop(turn);
     }
 

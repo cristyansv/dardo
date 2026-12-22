@@ -87,7 +87,7 @@ pub struct Client {
 
 impl Client {
     pub fn new(terms: Terms, link: Link, backends: Backends, user: UserMonitor) -> Client {
-        link.wire.tell(ev::SESSION_CREATE, &terms.greeting(&backends));
+        link.wire.tell(ev::SESSION_CREATE, &terms.greeting());
         Client {
             terms,
             link,
@@ -117,7 +117,6 @@ impl Client {
         let text = InputTextAppend {
             text: text.into(),
             replay: None,
-            routine_only: None,
             spoken: None,
         };
         self.link.wire.tell(ev::INPUT_TEXT_APPEND, &text);
@@ -302,12 +301,9 @@ impl Client {
         let number = self.shown.picture(mapping);
         let details = FrameMeta {
             seq: number.into(),
-            width: Some(width),
-            height: Some(height),
             display: Some(self.terms.scope.display()),
-            scale: Some(f64::from(width) / plan.region[2]),
+            region: Some(plan.region),
             changed_rect: None,
-            region: plan.keep.is_some().then_some(plan.region),
             windows: plan.windows,
             captured: Some(captured),
         };
@@ -344,8 +340,9 @@ impl Client {
         // The user may have moved a display since the last one.
         capture.refresh();
         let display = scope.display();
-        let bounds = capture.display_bounds(display).ok_or("the display is gone")?;
-        let Some(plan) = plan_capture(scope, bounds, &capture.windows()) else {
+        let displays = capture.displays();
+        let bounds = displays.get(display as usize - 1).ok_or("the display is gone")?;
+        let Some(plan) = plan_capture(scope, *bounds, &capture.windows()) else {
             return Ok(None);
         };
         // Whatever was done before this moment is in the picture, and nothing
@@ -383,10 +380,7 @@ impl Client {
         };
         let list = AxResult {
             query_id: query.query_id.clone(),
-            app: self.terms.scope.app().map(String::from),
-            frame: picture.filter(|_| elements.is_some()).map(|picture| picture.frame),
             elements: elements.map(|(rows, _)| rows).unwrap_or_default(),
-            windows: None,
         };
         self.link.wire.tell(ev::AX_RESULT, &list);
         Ok(())
@@ -401,27 +395,15 @@ impl Drop for Client {
 }
 
 impl Terms {
-    fn greeting(&self, backends: &Backends) -> SessionCreate {
-        let mut displays = backends.capture.displays();
-        // The brain takes the first for the one it works on until a picture
-        // says which it is.
-        if let Some(at) = displays.iter().position(|display| display.id == self.scope.display()) {
-            displays[..=at].rotate_right(1);
-        }
+    fn greeting(&self) -> SessionCreate {
         let mut modes = vec![Mode::DryRun];
         if self.mode != Mode::DryRun {
             modes.push(self.mode);
         }
-        let hands = match self.mode.posts_nothing() {
-            true => "dry-run",
-            false => backends.input.name(),
-        };
         SessionCreate {
             client: Some(self.client.clone()),
-            displays: Some(displays),
             modes,
             mode: self.mode,
-            input_backend: Some(hands.into()),
             target_app: self.scope.app().map(String::from),
             // Its elements are listed only for an app the user picked.
             capabilities: self.scope.app().map(|_| CAPABILITIES.map(String::from).into()),

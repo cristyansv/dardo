@@ -183,7 +183,7 @@ fn scope(args: &Args, opened: &Opened) -> Result<CaptureScope, String> {
     let capture = &opened.backends.capture;
     let display = match &capture.displays()[..] {
         // It may come to have a window.
-        [only] => Some(only.id),
+        [_] => Some(MAIN_DISPLAY),
         displays => private_display(binding, displays, &capture.windows()),
     };
     let display = display.ok_or_else(|| format!("no display shows a window of {name}"))?;
