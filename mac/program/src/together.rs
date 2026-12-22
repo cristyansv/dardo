@@ -48,7 +48,9 @@ impl World {
     /// model answers with `replies`, on a server of the user's.
     async fn new<const N: usize>(settings: Settings, button: &str, replies: [&str; N]) -> World {
         let server = StubServer::start(replies.map(reply));
-        let (home, env) = home(&[("FREEFALL_VLLM_BASE_URL", &server.url("/v1"))]);
+        let model = server.url("/v1");
+        // No test fetches a speech model.
+        let (home, env) = home(&[("FREEFALL_VLLM_BASE_URL", &model), ("FREEFALL_STT", "off")]);
         let mac = Rc::new(FakeMac::with_two_displays());
         mac.desk.open_app(EDITOR, "Editor", "org.example.editor");
         mac.desk.open_window(1, EDITOR, SCREEN);

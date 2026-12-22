@@ -43,7 +43,9 @@ or more.
    Claude Code yet, the page gets it first, and you sign in to your Claude plan in
    the browser.
 
-Now say "open Notes". From here on Freefall keeps itself up to date.
+Meanwhile its speech model comes, 481 MB: under its icon in the menu bar it says
+how far it is. When it is here, say "open Notes". From here on Freefall keeps
+itself up to date.
 
 So far it has run on one Mac (M3 Max, macOS 27). If it does not work on yours,
 open an [issue](https://github.com/manurueda/freefall-rs/issues).

@@ -16,7 +16,11 @@ use crate::{Ask, AskedFor, Asks, Confirm, Gate, Landing, Settings, Verdict};
 /// Judges a text and a Return that nobody wrote, so that the next ones find
 /// the patterns there. For a thread of its own, when the program starts.
 pub fn warm() {
-    judge("send it", "hello", "Message");
+    judge(
+        "ask me first\ndon't send it without asking me\nsend it",
+        "hello",
+        "Message",
+    );
 }
 
 /// What the user `asked` for, in a field of this name.
@@ -77,7 +81,13 @@ mod tests {
     fn the_first_line_of_the_user_finds_the_patterns_there() {
         warm();
         let built = BUILT.get();
-        judge("escribe llego tarde y envíalo", "llego tarde", "Mensaje");
+        for asked in [
+            "escribe llego tarde y envíalo",
+            "abre el correo",
+            "pregúntame antes, no lo envíes",
+        ] {
+            judge(asked, "llego tarde", "Mensaje");
+        }
         assert_eq!(BUILT.get(), built);
     }
 }

@@ -30,8 +30,8 @@ pub(crate) enum Voice {
     Warns,
     /// The agent's, for an app.
     Typed,
-    /// The agent's, about what the user can do next. What is in quotes in it
-    /// is for them to say.
+    /// The agent's, about what the user can do next, or what it waits for. What
+    /// is in quotes in it is for them to say.
     Hints,
 }
 
@@ -55,7 +55,8 @@ pub(crate) struct Bubble {
 
 impl Bubble {
     /// `before`: the one that is there now. Words go on from it when it has
-    /// their beginning. Of what is heard, some of that can be other words now.
+    /// their beginning. Of what is heard, some of that can be other words now,
+    /// and in a hint a number counts.
     pub fn new(text: &str, voice: Voice, before: Option<&Bubble>, now: Instant) -> Bubble {
         let (text, stressed) = match voice {
             Voice::Said => read(text),
@@ -63,7 +64,7 @@ impl Bubble {
             Voice::Heard | Voice::Typed | Voice::Hints => (text.to_owned(), Vec::new()),
         };
         let goes_on = |before: &&Bubble| {
-            let is_same = voice == Voice::Heard || text.starts_with(&before.text);
+            let is_same = matches!(voice, Voice::Heard | Voice::Hints) || text.starts_with(&before.text);
             before.voice == voice && is_same && !before.is_over(now)
         };
         let before = before.filter(goes_on);
@@ -161,10 +162,11 @@ impl Bubble {
     }
 
     fn glows(&self) -> Duration {
-        if self.voice == Voice::Heard {
-            Duration::ZERO
-        } else {
-            GLOWS
+        match self.voice {
+            Voice::Heard => Duration::ZERO,
+            // A number that counts would flicker.
+            Voice::Hints if self.known > 0 => Duration::ZERO,
+            _ => GLOWS,
         }
     }
 }
@@ -266,6 +268,26 @@ mod tests {
             assert_eq!(hint.changes(start + ms(800)), None, "nothing moves");
             assert!(!hint.is_over(start + ms(86_400_000)));
         }
+    }
+
+    #[test]
+    fn a_number_counts_without_a_new_light() {
+        let start = Instant::now();
+        let hint =
+            |text: &str, before: Option<&Bubble>, at: u64| Bubble::new(text, Voice::Hints, before, start + ms(at));
+        let first = hint("Loading, 9%", None, 0);
+        assert_eq!(first.light(start + ms(100)), 1.0);
+        let next = hint("Loading, 10%", Some(&first), 1000);
+        assert_eq!((next.up, next.known), (start, 9));
+        // 3 letters take 42 ms.
+        assert_eq!((next.come(start + ms(1021)), next.light(start + ms(1021))), (0.5, 0.0));
+        assert_eq!(
+            next.changes(start + ms(1042)),
+            None,
+            "it stands still until the next one"
+        );
+        let other = hint("No internet.", Some(&next), 2000);
+        assert_eq!((other.known, other.light(start + ms(2000))), (0, 1.0), "that is news");
     }
 
     #[test]
