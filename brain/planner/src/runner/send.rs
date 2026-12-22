@@ -102,7 +102,10 @@ impl Runner {
         let mut verdict = gate.finalize(cmd, checked).await;
         loop {
             if verdict.action == Action::Deny {
-                return Err(Miss::Denied(verdict.reason));
+                return Err(match verdict.instead {
+                    Some(words) => undone(Miss::Answered(words)),
+                    None => Miss::Denied(verdict.reason),
+                });
             }
             let picture = match self.last_look(cmd, frame).await {
                 Ok(picture) => picture,

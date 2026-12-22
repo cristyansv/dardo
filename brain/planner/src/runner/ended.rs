@@ -11,6 +11,10 @@ use crate::reaction::Posted;
 use crate::refusal::{self, Refusal};
 use crate::story::How;
 
+/// What the model is told when the user said something else than yes or no.
+const INSTEAD: &str = "The user was asked about your last command and said something else: read it there. If it asks \
+                       something, answer it with say. If it changes the task, do that now. Only then write that command \
+                       again, if it still fits: it waits for their yes.";
 /// Refusals in a row that the model may work around before the run stops.
 const MAX_RECOVERIES: u32 = 2;
 
@@ -22,6 +26,8 @@ pub(super) enum Miss {
     Refused(Refusal),
     /// The gate or the user said no.
     Denied(String),
+    /// The user was asked, and said this instead.
+    Answered(String),
     /// The screen it was written for is gone.
     Outdated(String),
     /// It went out and failed, or could not go out.
@@ -83,6 +89,11 @@ impl Runner {
             Miss::Denied(why) => {
                 self.ended(cmd, How::Denied(why));
                 self.give_up();
+            }
+            Miss::Answered(words) => {
+                self.ended(cmd, How::Answered(words));
+                self.story.tell(INSTEAD);
+                self.end_turn();
             }
             Miss::Outdated(why) => {
                 self.failed(cmd, &why);

@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use dardo_gate::{Ask, Asks, Confirm, Gate, Verdict};
+use dardo_gate::{Ask, Asks, Confirm, Gate, Reply, Verdict};
 use dardo_kernel::config::RiskCheck;
 use dardo_kernel::model::Space;
 use dardo_kernel::testing::ScriptedDecider;
@@ -163,6 +163,8 @@ impl Hands for FakeHands {
 #[derive(Default)]
 pub struct FakeUser {
     pub says_no: Cell<bool>,
+    /// The first times they are asked, instead of a yes or a no.
+    pub says: RefCell<VecDeque<String>>,
     /// The lines it was asked about.
     pub asked: RefCell<Vec<String>>,
 }
@@ -174,9 +176,10 @@ impl Confirm for FakeUser {
 
     fn decided(&self, _: &Command, _: &Verdict) {}
 
-    fn ask(&self, ask: Ask) -> LocalBoxFuture<'_, bool> {
+    fn ask(&self, ask: Ask) -> LocalBoxFuture<'_, Reply> {
         self.asked.borrow_mut().push(ask.summary);
-        Box::pin(ready(!self.says_no.get()))
+        let says = self.says.borrow_mut().pop_front().map(Reply::Else);
+        Box::pin(ready(says.unwrap_or((!self.says_no.get()).into())))
     }
 }
 

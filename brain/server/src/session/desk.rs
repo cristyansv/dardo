@@ -2,7 +2,8 @@
 
 use std::rc::{Rc, Weak};
 
-use dardo_instant::{Last, is_dictation};
+use dardo_gate::{Question, Reply};
+use dardo_instant::{Last, is_dictation, is_unfinished};
 use dardo_kernel::Model;
 use dardo_kernel::redact::redact;
 use dardo_lines::{Element, Point};
@@ -69,9 +70,13 @@ impl Desk for LiveDesk {
                 goes_on,
             } => {
                 self.asked.hear(&words, complete, goes_on);
+                if complete {
+                    self.planning.overhears(&words);
+                }
                 wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::User, &words, complete));
             }
-            News::HeldBack => self.asked.hear("not yet", true, true),
+            News::Answered(words) => wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::User, &words, true)),
+            News::HeldBack => self.asked.answered(&Reply::No),
             News::Answers { words, complete } => {
                 wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::Agent, &words, complete));
             }
@@ -128,7 +133,7 @@ impl Desk for LiveDesk {
                 Ok(None) => return Ordered::Unknown(order.has_no_place()),
                 Err(why) => return Ordered::Failed(why),
             };
-            let ended = place.act(Rc::new(turn), order.cause(true), lines).await;
+            let ended = place.act(Rc::new(turn), Asked::once(order.cause(true)), lines).await;
             order.came(&place, ended.map_err(|refusal| refusal.to_string()))
         });
         Some(Order { is_harmless, run })
@@ -136,6 +141,10 @@ impl Desk for LiveDesk {
 
     fn is_dictation(&self, words: &str) -> bool {
         is_dictation(words)
+    }
+
+    fn is_unfinished(&self, words: &str) -> bool {
+        is_unfinished(words)
     }
 
     fn take_turn(&self) -> Option<Box<dyn ActingTurn>> {
@@ -191,14 +200,12 @@ impl Desk for LiveDesk {
         Box::pin(self.place.halt("the user said stop"))
     }
 
-    fn question(&self) -> Option<String> {
+    fn question(&self) -> Option<Question> {
         self.place.client.question()
     }
 
-    fn answer(&self, question: &str, yes: bool, words: &str) {
-        let client = &self.place.client;
-        client.wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::User, words, true));
-        client.answer(question, yes);
+    fn answer(&self, words: &str, seen: Option<&Question>) {
+        self.place.client.hears(words, seen);
     }
 }
 
@@ -250,7 +257,7 @@ impl ActingTurn for LiveTurn {
         if needs_an_app(line) {
             self.place.next_by(By::Live);
         }
-        let ended = self.place.act(self.turn.clone(), self.asked.cause(), vec![line.into()]);
+        let ended = self.place.act(self.turn.clone(), self.asked.clone(), vec![line.into()]);
         Box::pin(async {
             let mut lines = ended.await.map_err(|refusal| refusal.to_string())?;
             lines.pop().ok_or("the line did not run".into())

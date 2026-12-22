@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use dardo_decide::make;
-use dardo_gate::{Action, Ask, Asks, Confirm, Gate, Landing, Settings, Verdict};
+use dardo_gate::{Action, Ask, Asks, Confirm, Gate, Landing, Reply, Settings, Verdict};
 use dardo_http::Http;
 use dardo_http::testing::{Answer, StubServer};
 use dardo_kernel::config::{ConfigError, RiskCheck};
@@ -46,7 +46,7 @@ impl Confirm for Nobody {
 
     fn decided(&self, _: &Command, _: &Verdict) {}
 
-    fn ask(&self, _: Ask) -> LocalBoxFuture<'_, bool> {
+    fn ask(&self, _: Ask) -> LocalBoxFuture<'_, Reply> {
         unreachable!("nothing is finalized")
     }
 }

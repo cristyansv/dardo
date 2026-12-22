@@ -527,6 +527,7 @@ mod tests {
         assert!(matches!(unknown, Ordered::Unknown(_)), "{unknown:?}");
         assert!(desk.order("open the letter from Ana and answer it").is_none());
         assert!(desk.is_dictation("Escribe que no puedo ir") && !desk.is_dictation("open the letter from Ana"));
+        assert!(desk.is_unfinished("Escribe que no puedo ir a la.") && !desk.is_unfinished("Escribe que no puedo."));
         let _turn = desk.take_turn().unwrap();
         let busy = desk.order("next song").unwrap().run.await;
         assert_eq!(busy, Ordered::Failed(BUSY.into()));
@@ -866,7 +867,11 @@ mod tests {
         let mut pays = turn.act("click 10 10");
         assert_eq!(desk.question(), None);
         assert!(timeout(Duration::from_secs(9), &mut pays).await.is_err(), "it waits");
-        desk.answer(&desk.question().unwrap(), true, "yes, pay it");
+        let answers = |words: &str| {
+            desk.answer(words, desk.question().as_ref());
+            desk.tell(News::Answered(words.into()));
+        };
+        answers("yes, pay it");
         assert!(pays.await.unwrap().ran());
         assert_eq!(desk.question(), None);
         let said = &world.app.heard("live.transcript")[1];
@@ -874,7 +879,7 @@ mod tests {
         // It was a yes to that, and to nothing else.
         let mut deletes = turn.act("press cmd+delete");
         assert!(timeout(Duration::from_secs(9), &mut deletes).await.is_err());
-        desk.answer(&desk.question().unwrap(), false, "no");
+        answers("no");
         assert!(!deletes.await.unwrap().ran());
     }
 
@@ -903,6 +908,43 @@ mod tests {
             // They begin to talk, and it is no yes.
             desk.tell(News::HeldBack);
         }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_no_with_the_button_is_kept() {
+        let terms = json!({"mode": "drive", "confirmations": false, "capabilities": ["countdown"]});
+        let (world, live) = world(terms, judged_by_words());
+        let desk = desk(&world, &live).await;
+        desk.tell(heard("tidy up", false));
+        let turn = desk.take_turn().unwrap();
+        for announced in [true, false] {
+            let mut closes = turn.act("press cmd+q");
+            assert!(timeout(Duration::from_secs(1), &mut closes).await.is_err());
+            let asked = world.app.heard("confirm.request").pop().unwrap();
+            assert_eq!(asked.get("by_itself").is_some(), announced);
+            let no = json!({"confirm_id": asked["confirm_id"], "approved": false});
+            world.say("confirm.reply", no).await;
+            assert!(!closes.await.unwrap().ran());
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_they_refuse_while_a_job_runs_counts_for_it() {
+        let terms = json!({"mode": "drive", "confirmations": false, "capabilities": ["countdown"]});
+        let slow = Reply {
+            before_first: Duration::from_secs(3),
+            ..Reply::from("press cmd+return\ndone \"sent\"\n")
+        };
+        let world = World::with(terms, ScriptedModel::new([slow]), judged_by_words());
+        let live = world.session.live.clone();
+        let desk = desk(&world, &live).await;
+        desk.tell(heard("write to Ana that I am late", false));
+        let _job = desk.delegate("write to Ana that he is late").unwrap();
+        desk.tell(heard("but don't send it yet", true));
+        sleep(Duration::from_secs(5)).await;
+        let asked = world.app.heard("confirm.request").pop();
+        assert_eq!(world.app.lines(), Vec::<String>::new(), "{asked:?}");
+        assert_eq!(asked.unwrap().get("by_itself"), None);
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

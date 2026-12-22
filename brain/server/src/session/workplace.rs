@@ -20,7 +20,7 @@ use dardo_protocol::{Label, Mode, WireCommand, ev};
 use tokio::sync::oneshot;
 use tokio::task::spawn_local;
 
-use super::asked::Cause;
+use super::asked::{Asked, Cause};
 use super::board::Board;
 use super::client::Client;
 use super::floor::{Floor, Turn};
@@ -152,7 +152,7 @@ impl Workplace {
     pub fn run(
         &self,
         turn: Rc<Turn>,
-        cause: Cause,
+        asked: Rc<Asked>,
         space: Space,
         decider: Option<Rc<dyn Decider>>,
     ) -> Result<Run, Refusal> {
@@ -161,14 +161,16 @@ impl Workplace {
             true => None,
             false => Some(acting::lock(&self.config.env.home())?),
         };
-        let hands = Rc::new(RunHands::new(self.client.clone(), self.terms.clone(), self.clock));
+        let Cause { task, blind, .. } = asked.cause();
+        let hands = RunHands::new(self.client.clone(), self.terms.clone(), self.clock, asked);
+        let hands = Rc::new(hands);
         let gate = Gate::new(decider, hands.clone(), self.safety(mode), self.client.keyboard.clone());
         let parts = Parts {
             settings: Settings {
-                blind: cause.blind,
+                blind,
                 ..self.settings(mode, space)
             },
-            gate: Rc::new(gate.for_the_user(cause.asked)),
+            gate: Rc::new(gate),
             hands,
             ring: self.screen.ring.clone(),
             hold: self.screen.hold.clone(),
@@ -179,7 +181,7 @@ impl Workplace {
             clock: self.clock,
         };
         Ok(Run {
-            runner: Rc::new(Runner::new(&cause.task, parts)),
+            runner: Rc::new(Runner::new(task, parts)),
             turn,
             _acting: acting,
         })
@@ -192,13 +194,13 @@ impl Workplace {
     pub fn act(
         self: &Rc<Self>,
         turn: Rc<Turn>,
-        cause: Cause,
+        asked: Rc<Asked>,
         lines: Vec<String>,
     ) -> impl Future<Output = Result<Vec<Ended>, Refusal>> + use<> {
         let place = self.clone();
         let (mut answer, ended) = oneshot::channel();
         spawn_local(async move {
-            let ended = place.run_lines(turn, cause, &lines, answer.closed()).await;
+            let ended = place.run_lines(turn, asked, &lines, answer.closed()).await;
             let _ = answer.send(ended);
         });
         async { ended.await.unwrap_or_else(|_| Err("the lines broke off".into())) }
@@ -207,17 +209,17 @@ impl Workplace {
     async fn run_lines(
         &self,
         turn: Rc<Turn>,
-        cause: Cause,
+        asked: Rc<Asked>,
         lines: &[String],
         unwanted: impl Future<Output = ()>,
     ) -> Result<Vec<Ended>, Refusal> {
         // Every line is read for a picture, also when nothing on it matters.
-        if !cause.blind || self.screen.ring.newest().is_none() {
+        if !asked.cause().blind || self.screen.ring.newest().is_none() {
             unless(turn.stopped(), self.screen.fresh())
                 .await
                 .map_err(|_| INTERRUPTED)??;
         }
-        let run = self.run(turn, cause, Space::Pixels, self.decider()?)?;
+        let run = self.run(turn, asked, Space::Pixels, self.decider()?)?;
         match run.finish(unwanted, run.runner.act(lines)).await {
             (_, Some(_)) => Err(INTERRUPTED.into()),
             (ended, None) => Ok(ended?),

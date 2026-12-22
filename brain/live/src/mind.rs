@@ -31,6 +31,11 @@ const MAX_TOLD: usize = 1200;
 const MAX_PROBLEM: usize = 240;
 /// Of a command that began and of which nothing more was heard.
 const BROKEN_OFF: &str = "broken off: it may be done, or a part of it";
+/// What the model is told when the user said something else than yes or no to a
+/// line that waited for them.
+pub const HELD_BACK: &str = "[Dardo note] Your last command was waiting for their yes, and they said that instead. \
+                             If they ask something, only answer it, in words and without a command: they say when to \
+                             go on. If they change the request, follow them. If it was not for you, carry on.";
 /// A longer answer, or one of several lines, goes on a card. The bubble shows
 /// four short lines for a few seconds.
 const LONG: usize = 90;
@@ -247,6 +252,13 @@ impl Mind {
         self.asks = false;
     }
 
+    /// Whether a line was under way when the work was dropped.
+    pub fn was_acting(&self) -> bool {
+        let reply = self.reply.borrow();
+        let mut commands = reply.commands.iter();
+        self.ordered || commands.any(|(line, outcome)| *outcome == Some(Outcome::new(line, false, BROKEN_OFF)))
+    }
+
     /// The work was dropped where it was. `why`: for the model, of what had
     /// not begun. The last line had not either if it was waiting for a yes.
     pub fn break_off(&mut self, why: &str, was_waiting: bool) {
@@ -272,14 +284,18 @@ impl Mind {
             return reply;
         }
         self.history.wrote(&reply.written);
-        let mut came = String::new();
+        let (mut came, mut held_back) = (String::new(), false);
         for (line, outcome) in &mut reply.commands {
             let outcome = outcome.get_or_insert_with(|| Outcome::new(line, false, why));
             came += "\n";
             came += prefix(&outcome.told, MAX_TOLD);
+            held_back |= outcome.held_back;
         }
         if !came.is_empty() {
             self.history.tell(format!("[what came of your commands]{came}"));
+        }
+        if held_back {
+            self.history.tell(HELD_BACK);
         }
         reply
     }
@@ -483,6 +499,21 @@ mod tests {
             told.contains("\nclick 1 1 (denied: no)\npress enter (not run: the one before it did not finish)\n"),
             "{told}"
         );
+    }
+
+    /// Such as words that they typed: nothing broke off the reply.
+    #[tokio::test(start_paused = true)]
+    async fn hears_what_they_said_to_a_line_that_waited() {
+        let world = World::new();
+        let words = How::Answered("how much is it?".into());
+        world.desk.ends.borrow_mut().push_back(Ok(words));
+        let model = ScriptedModel::new(["click 1 1\npress enter\nDONE Paid.", "It is $41.20."]);
+        answer(&world, &model, "pay it", true).await;
+        assert_eq!(*world.desk.news.borrow(), [says("It is $41.20.")]);
+        let told = model.prompt(1);
+        let came = "\nclick 1 1 (not run: the user was asked about it, and said this instead: \"how much is it?\")\n\
+                    press enter (not run: the one before it did not finish)";
+        assert!(told.contains(&format!("{came}\n\n{HELD_BACK}\n\n")), "{told}");
     }
 
     #[tokio::test(start_paused = true)]

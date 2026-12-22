@@ -139,8 +139,8 @@ Safe:
 
 - A dry run and Guide post nothing, whatever the brain sends: the hands refuse.
 - A question that nobody answers is a no. A program that cannot ask says no, and
-  tells the user. Silence is a yes only to what is announced, and only an app that
-  can count down hears of that.
+  tells the user. Silence is a yes only to what is announced, and any words but a
+  yes stop that. Only an app that can count down hears of it.
 - Only what the user said or wrote counts as asked for: never the words of a
   page, of a model or of another program.
 - Esc twice stops everything, and whatever the agent held is let go.

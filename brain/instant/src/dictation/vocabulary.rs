@@ -253,6 +253,8 @@ pub const SPELLED: [&str; 9] = [
 ];
 /// They think aloud.
 pub const HESITATES: &str = "eh|ehm|em|mmm|mm|hmm|um|uh|uhm|erm";
+/// Only between two marks: "el, este, viernes", and not "este viernes".
+pub const HESITATES_ALONE: &str = "este|ah";
 /// Between two marks: "el lunes, no, el martes".
 pub const CORRECTS: [&str; 6] = [
     "no|bueno|actually",
@@ -314,9 +316,16 @@ pub const NOT_SENT: [&str; 4] = [
 /// In a terminal.
 pub const COMMANDS: &str = "git|npm|npx|pnpm|yarn|bun|cargo|docker|sudo|brew|pip|python|python3|ssh|curl|kubectl|cd|\
                             ls|mkdir|claude";
-/// Nobody ends with one.
-pub const GOES_ON: &str = "y|e|o|ni|que|de|del|a|al|en|con|para|por|el|la|los|las|un|una|mi|tu|su|te|nos|os|le|les|se|\
-                           pero|porque|como|cuando|si|and|or|but|the|an|to|of|with|for|my|your|because|if";
+/// Nobody ends with one. After the second ones there is not even a comma.
+pub const GOES_ON: [&str; 2] = [
+    "y|e|o|ni|que|de|a|en|con|para|por|te|nos|os|le|les|se|pero|porque|como|cuando|si|and|or|but|to|of|with|for|\
+     because|if",
+    "el|la|los|las|un|una|del|al|mi|tu|su|the|an|my|your",
+];
+/// "Para él", and not "lo vemos él": a speech model writes the article so when
+/// nothing comes after it.
+pub const BEFORE_HIM: &str = "a|con|contra|de|en|entre|hacia|para|por|segun|sin|sobre|y|o|ni|que|como|es|era|fue|sea|\
+                              solo|menos";
 /// Said to the agent, or written to somebody?
 pub const COURTESIES: [&str; 2] = ["por favor", "porfa|please"];
 pub const RIGHT: &str = "vale|ok|okay";

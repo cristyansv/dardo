@@ -32,9 +32,9 @@ impl Confirm for User {
         self.decided.borrow_mut().push(verdict.clone());
     }
 
-    fn ask(&self, ask: Ask) -> LocalBoxFuture<'_, bool> {
+    fn ask(&self, ask: Ask) -> LocalBoxFuture<'_, Reply> {
         self.asked.borrow_mut().push(ask);
-        Box::pin(async { self.yes.get() })
+        Box::pin(async { self.yes.get().into() })
     }
 }
 

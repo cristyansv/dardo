@@ -11,7 +11,7 @@ use dardo_planner::{Briefing, Outcome};
 use dardo_protocol::{Label, Mode};
 
 use super::{How, Planning};
-use crate::session::asked::{Asked, Cause};
+use crate::session::asked::Asked;
 use crate::session::board::Ending;
 use crate::session::desk::LiveDesk;
 use crate::session::floor::Turn;
@@ -48,20 +48,20 @@ impl Planning {
     pub(super) async fn run_errand(
         self: &Rc<Self>,
         task: u64,
-        cause: Cause,
+        asked: Rc<Asked>,
         turn: Rc<Turn>,
         model: Box<dyn Conversation>,
     ) -> Ending {
         let place = &self.place;
         place.show(Label::Thinking);
-        let (title, spec) = (cause.task.clone(), model.name().to_owned());
+        let (title, spec) = (asked.cause().task, model.name().to_owned());
         let Briefing { hints, app_notes } = self.briefing();
         let about = app_notes().map(|notes| notes.told().join("\n"));
         let desk = LiveDesk {
             place: place.clone(),
             planning: self.clone(),
             turn: Some(turn.clone()),
-            asked: Rc::new(Asked::once(cause)),
+            asked,
             live: Weak::new(),
         };
         let errand = Errand {

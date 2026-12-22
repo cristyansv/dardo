@@ -1,9 +1,13 @@
 //! What Live needs from the session it runs in.
 
+use dardo_gate::Question;
 use dardo_lines::{Element, Point};
 use dardo_planner::Ended;
 use futures_util::future::LocalBoxFuture;
 use serde_json::Value;
+
+/// In place of words that nobody understood. They are no yes.
+pub const NOT_UNDERSTOOD: &str = "…";
 
 /// What the user sees of a live conversation.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +22,8 @@ pub enum News {
         complete: bool,
         goes_on: bool,
     },
+    /// What they said was only for a line of a job that waits for them.
+    Answered(String),
     /// They did not say yes to a line that waited for it, but something else:
     /// it was broken off, and is not to go by itself the next time.
     HeldBack,
@@ -63,6 +69,10 @@ pub trait Desk {
     /// Whether a text to write begins with these words. It may be long.
     fn is_dictation(&self, words: &str) -> bool;
 
+    /// Nobody ends so: "tell Ana that I cannot come to the". They are looking
+    /// for the next word.
+    fn is_unfinished(&self, words: &str) -> bool;
+
     /// The one turn to act. Nothing else acts until it is dropped, not even
     /// between two of its lines. `None`: something else is acting.
     fn take_turn(&self) -> Option<Box<dyn ActingTurn>>;
@@ -83,13 +93,12 @@ pub trait Desk {
     /// Stop everything that works for the user.
     fn stop(&self) -> LocalBoxFuture<'_, ()>;
 
-    /// The question whether a line may run, by its name, until the user has
-    /// answered it.
-    fn question(&self) -> Option<String>;
+    /// A line that waits for the user, until they have answered.
+    fn question(&self) -> Option<Question>;
 
-    /// They answered that one, in these words. It counts for nothing when
-    /// nobody waits for it any more.
-    fn answer(&self, question: &str, yes: bool, words: &str);
+    /// They said that, to the line that waits for them if there is one. `seen`:
+    /// the one that waited when they began.
+    fn answer(&self, words: &str, seen: Option<&Question>);
 }
 
 /// Something to do that needs no model.

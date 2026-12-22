@@ -59,8 +59,15 @@ pub struct Vad {
 /// Lengths are in samples.
 #[derive(Debug)]
 enum State {
-    Waiting { voiced: usize },
-    Open { quiet: usize, steady: Option<Steady> },
+    Waiting {
+        voiced: usize,
+    },
+    /// It ends after so much `silence`.
+    Open {
+        quiet: usize,
+        silence: usize,
+        steady: Option<Steady>,
+    },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -109,12 +116,16 @@ impl Vad {
                 if !opens {
                     return None;
                 }
-                self.state = State::Open { quiet: 0, steady: None };
+                self.state = State::Open {
+                    quiet: 0,
+                    silence: self.silence,
+                    steady: None,
+                };
                 Some(Voice::Started)
             }
-            State::Open { quiet, steady } => {
+            State::Open { quiet, silence, steady } => {
                 if is_voice {
-                    *quiet = 0;
+                    (*quiet, *silence) = (0, self.silence);
                     *steady = (db <= self.peak_db - STEADY_BELOW_DB).then(|| Steady::with(*steady, db, chunk.len()));
                 } else {
                     *quiet += chunk.len();
@@ -124,13 +135,21 @@ impl Vad {
                     self.noise_db = self.noise_db.max(fan.high_db);
                 }
                 let too_long = self.forgotten + self.samples.len() >= samples_in(LONGEST, self.rate);
-                if fan.is_none() && *quiet < self.silence && !too_long {
+                if fan.is_none() && *quiet < *silence && !too_long {
                     return None;
                 }
                 let all = take(&mut self.samples);
                 self.end();
                 Some(Voice::Ended(all.into()))
             }
+        }
+    }
+
+    /// What was said so far cannot be all of it: this time, the utterance ends
+    /// only after so much `silence`. Once they go on, it is as before.
+    pub fn wait(&mut self, longer: Duration) {
+        if let State::Open { silence, .. } = &mut self.state {
+            *silence = samples_in(longer, self.rate);
         }
     }
 
@@ -281,6 +300,23 @@ mod tests {
             edges(&mut hasty, &[speech(1000), quiet(RATE, 300), speech(500)]),
             [(2560, None)]
         );
+    }
+
+    #[test]
+    fn who_has_not_finished_gets_more_silence_until_they_go_on() {
+        let mut vad = vad();
+        let longer = Duration::from_millis(1000);
+        vad.wait(longer);
+        assert_eq!(edges(&mut vad, &[speech(1000), quiet(RATE, 280)]), [(2560, None)]);
+        vad.wait(longer);
+        assert_eq!(edges(&mut vad, &[quiet(RATE, 600), speech(1000)]), []);
+        assert_eq!(edges(&mut vad, &[quiet(RATE, 480)]), []);
+        assert_eq!(edges(&mut vad, &[quiet(RATE, 40)])[0].0, 640);
+        // They do not go on.
+        assert_eq!(edges(&mut vad, &[speech(1000), quiet(RATE, 280)]), [(2560, None)]);
+        vad.wait(longer);
+        assert_eq!(edges(&mut vad, &[quiet(RATE, 680)]), []);
+        assert_eq!(edges(&mut vad, &[quiet(RATE, 40)])[0].0, 640);
     }
 
     #[test]

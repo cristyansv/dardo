@@ -8,7 +8,7 @@ use dardo_protocol::Mode;
 use dardo_text::text::{is_format_char, len};
 use tokio::task::spawn_local;
 
-use super::asked::Cause;
+use super::asked::{Asked, Cause};
 use super::refusal::{BUSY, Refusal};
 use super::workplace::Workplace;
 
@@ -43,7 +43,7 @@ pub fn insert(place: &Rc<Workplace>, answer: &str) -> Result<(), Refusal> {
             ..Cause::default()
         };
         let line = format!("type {}", quote(&text));
-        let ended = place.act(Rc::new(turn), cause, vec![line]).await;
+        let ended = place.act(Rc::new(turn), Asked::once(cause), vec![line]).await;
         if let Err(refusal @ Refusal::Acting(_)) = &ended {
             place.error(refusal.code(), refusal.to_string());
         }

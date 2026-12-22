@@ -17,6 +17,11 @@ use self::said::{Ends, Word, words};
 use crate::pattern::fits;
 use crate::words::{quoted, split_first, without_courtesies_after};
 
+/// Nobody ends so, whatever they ask for: they are looking for the next word.
+pub fn is_unfinished(said: &str) -> bool {
+    signs::is_unfinished(&words(said))
+}
+
 /// "Escribe" asks for a text, or for something to be written.
 const WRITES: &str = "escribe|teclea|dicta";
 /// Only after "¿puedes…?": "escribir es difícil" asks for nothing.

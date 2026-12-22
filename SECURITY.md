@@ -34,10 +34,10 @@ What counts, above all:
   thing: after "send it to Ana", a step that sends something else runs too. With
   Live on, whoever the microphone hears can ask for something.
 - **Your silence.** What you did not ask for is on the screen for three seconds,
-  and then it happens. Who does not look does not see it. Money you never spoke
-  of waits for a yes. For everything else there is a switch in the settings, "Ask
-  me before it sends, deletes or closes": use it when you leave the agent alone,
-  or with pages you do not trust.
+  and then it happens, unless you say anything but a yes. Who does not look does
+  not see it. Money you never spoke of waits for a yes. For everything else there
+  is a switch in the settings, "Ask me before it sends, deletes or closes": use it
+  when you leave the agent alone, or with pages you do not trust.
 - **The key of the author.** The app updates itself from the releases of this
   repository, and nothing of a newer version runs before macOS found it whole and
   signed by whoever signed the app that is there. That key is not on GitHub:

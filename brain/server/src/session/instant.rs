@@ -154,6 +154,7 @@ impl Instant {
         let refused = lines.iter().enumerate().find_map(|(n, line)| match &line.how {
             How::Ran | How::WouldAsk => None,
             How::Denied(_) => Some(failed("blocked by the safety gate")),
+            How::Answered(_) => Some(failed("you said something else")),
             // "Abre internet": nobody has an app or a folder of that name.
             How::Failed(why) if why.starts_with("open_not_found") => {
                 Some(Ordered::Unknown(did_not_run(&self.title, why)))
@@ -621,6 +622,7 @@ mod tests {
         for ended in [
             ran(vec![How::Ran, How::Failed(why())]),
             ran(vec![How::Denied(why())]),
+            ran(vec![How::Answered(why())]),
             ran(vec![]),
             Err(INTERRUPTED.into()),
         ] {

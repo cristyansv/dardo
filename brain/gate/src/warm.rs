@@ -11,7 +11,7 @@ use dardo_lines::{Command, Element, Verb};
 use futures_util::FutureExt;
 use futures_util::future::{LocalBoxFuture, ready};
 
-use crate::{Ask, AskedFor, Asks, Confirm, Gate, Landing, Settings, Verdict};
+use crate::{Ask, AskedFor, Asks, Confirm, Gate, Landing, Reply, Settings, Verdict};
 
 /// Judges a text, a Return and a button that nobody wrote, so that the next
 /// ones find the patterns there. For a thread of its own, when the program
@@ -35,7 +35,8 @@ fn judge(asked: &str, text: &str, [field, button]: [&str; 2]) {
         threshold: 1.0,
         timeout: Duration::ZERO,
     };
-    let gate = Gate::new(None, Rc::new(Nobody), settings, Rc::default()).for_the_user(AskedFor::in_words(asked));
+    let user = Rc::new(Somebody(AskedFor::in_words(asked)));
+    let gate = Gate::new(None, user, settings, Rc::default());
     let element = |role: &str, title: &str, dialog: String| Element {
         role: role.into(),
         title: title.into(),
@@ -64,17 +65,22 @@ fn judge(asked: &str, text: &str, [field, button]: [&str; 2]) {
     }
 }
 
-struct Nobody;
+/// They asked for this, and answer nothing.
+struct Somebody(AskedFor);
 
-impl Confirm for Nobody {
+impl Confirm for Somebody {
+    fn asked_for(&self) -> AskedFor {
+        self.0.clone()
+    }
+
     fn reported_held(&self) -> Option<Vec<String>> {
         Some(vec![])
     }
 
     fn decided(&self, _: &Command, _: &Verdict) {}
 
-    fn ask(&self, _: Ask) -> LocalBoxFuture<'_, bool> {
-        Box::pin(ready(false))
+    fn ask(&self, _: Ask) -> LocalBoxFuture<'_, Reply> {
+        Box::pin(ready(Reply::Nothing))
     }
 }
 

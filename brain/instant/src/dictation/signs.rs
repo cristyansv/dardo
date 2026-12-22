@@ -249,14 +249,13 @@ fn ends_the_order(part: &[Word], asks_others: bool) -> bool {
 fn is_unclear(words: &[Word], parts: &[&[Word]], asks: bool) -> bool {
     let last = parts[parts.len() - 1];
     let later = &parts[1..];
-    let corrects = |part: &&[Word]| is_whole(part, &CORRECTS) && !part[part.len() - 1].asks;
+    let corrects =
+        |part: &&[Word]| is_whole(part, &[HESITATES_ALONE]) || is_whole(part, &CORRECTS) && !part[part.len() - 1].asks;
     let is_digo = |pair: &[Word]| is(&pair[1], "digo") && !is(&pair[0], BEFORE_DIGO);
     // "Javier con b"
     let is_letter = |word: &Word| word.bare.chars().count() == 1 && word.bare.chars().all(char::is_alphabetic);
     let spells = |pair: &[Word]| is(&pair[0], "con|sin|with|without") && is_letter(&pair[1]) && !is(&pair[1], "a");
-    let end = &words[words.len() - 1];
-    let is_an_hour = matches!(words, [.., la, one] if is(la, "la") && is(one, "una"));
-    let to_the_agent = !later.is_empty() && is_whole(last, &[RIGHT]) && end.asks
+    let to_the_agent = !later.is_empty() && is_whole(last, &[RIGHT]) && words[words.len() - 1].asks
         || later.len() == 1 && is(&words[0], HELLO) && is_whole(last, &THANKS);
     has(words, &SPELLED)
         || words
@@ -267,7 +266,24 @@ fn is_unclear(words: &[Word], parts: &[&[Word]], asks: bool) -> bool {
         || words.windows(2).any(|pair| is_digo(pair) || spells(pair))
         || ends_with(last, &COURTESIES)
         || to_the_agent
-        || is(end, GOES_ON) && !end.asks && !is_an_hour
+        || words.iter().any(|word| word.ends == Ends::Part && is(word, GOES_ON[1]))
+        || words
+            .split_inclusive(|word| word.ends == Ends::Sentence)
+            .any(is_unfinished)
+}
+
+/// They look for the next word: "mañana no puedo ir a la", "we need the, um".
+/// Not so "a la una", "vale, para" and "what is it for?".
+pub fn is_unfinished(words: &[Word]) -> bool {
+    let Some((end, before)) = words.split_last() else {
+        return false;
+    };
+    let is_after = |one_of: &str| before.last().is_some_and(|word| is(word, one_of));
+    let is_alone = before.last().is_some_and(|word| word.ends != Ends::Nothing);
+    let is_an_hour = is(end, "una") && is_after("la");
+    let is_a_stop = is(end, "para") && (is_alone || before.is_empty());
+    let needs_another = is_any(end, &GOES_ON) && !is_an_hour && !is_a_stop || is(end, "él") && !is_after(BEFORE_HIM);
+    is(end, HESITATES) || is_alone && is(end, HESITATES_ALONE) || needs_another && !end.asks
 }
 
 /// "Apaga el", "mute me", "subráyalo": an order, unless somebody does it.
