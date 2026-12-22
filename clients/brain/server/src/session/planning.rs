@@ -287,7 +287,7 @@ impl Planning {
             true => with_hint(&problem, self.slow_model_hint(model)),
             false => problem,
         };
-        self.tell(task, outcome.as_str(), &message);
+        self.place.error(outcome.as_str(), &message);
         // Never to be read as a success.
         let note = match outcome {
             Outcome::Unverified { claim, .. } if !claim.is_empty() => {
@@ -301,14 +301,9 @@ impl Planning {
 
     /// It never got to work, or broke.
     fn gave_up(&self, task: u64, code: &str, message: String) -> Ending {
-        self.tell(task, code, &message);
+        self.place.error(code, &message);
         self.place.board.note(task, &message);
         Ending::Stopped
-    }
-
-    fn tell(&self, task: u64, code: &str, message: &str) {
-        crate::log(&format!("task {task} {code}: {message}"));
-        self.place.error(code, message);
     }
 
     /// What helps when a model on this computer takes too long. A screenshot

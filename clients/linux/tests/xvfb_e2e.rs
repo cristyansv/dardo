@@ -1,243 +1,245 @@
-//! The real Linux backends against Xvfb, at-spi2-core and two GTK fixture
-//! windows (one the target, one another app stacked over it). Run by
-//! `clients/linux/scripts/e2e.sh`, which starts all of that on a Linux
-//! machine (CI: ubuntu-latest). Skipped unless FREEFALL_LINUX_E2E=1, and
-//! compiled only on Linux.
+//! On a virtual X server, with at-spi2-core and two small GTK windows, one of
+//! the app it may see and one of another app that lies on top of it: the
+//! screen, the elements, the user and the hands, and then the whole program
+//! with its real brain, whose model plays a script.
 //!
-//! Everything happens on the virtual X server: nothing on a real screen is
-//! captured, and XTest only types into Xvfb.
+//! `clients/linux/scripts/e2e.sh` starts all of that on a Linux machine, sets
+//! FREEFALL_LINUX_E2E=1 and runs these one after the other. Nothing of a real
+//! screen is looked at, and nothing is typed anywhere else.
 
 #![cfg(target_os = "linux")]
 
-use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use std::{env, fs, thread};
 
-use freefall_client_core::backend::{Accessibility, AxAction, Capture, Input};
-use freefall_client_core::plan::PlannedEvent;
+use freefall_client_core::backend::{Accessibility, AxAction, Capture, Frame, Input};
+use freefall_client_core::plan::{Mapping, PlannedEvent};
 use freefall_client_core::privacy::{CaptureScope, ProcessProbe, TargetBinding, element_table, plan_capture};
-use freefall_client_core::protocol::Mode;
-use freefall_client_core::runner::{self, Args, FAKE_TARGET, RunHooks};
 use freefall_client_core::safety::{EVENT_TAG, UserEventKind};
+use freefall_client_core::testing::{Computer, Script};
+use freefall_linux::LINUX;
 use freefall_linux::atspi_dbus::DbusSource;
 use freefall_linux::ax::AtspiAx;
-use freefall_linux::monitor::ChannelMonitor;
+use freefall_linux::monitor::Monitor;
 use freefall_linux::proc::ProcProbe;
 use freefall_linux::x11::{X11, X11Capture, XTestInput, start_monitor};
+use freefall_protocol::Mode;
+use freefall_protocol::brain::AxElement;
 use serde_json::Value;
 
+/// The app it may see: a blue window.
+const APP: &str = "FREEFALL_FIXTURE_STATUS";
+const NAME: &str = "freefall-fixture";
+/// The other one is red.
+const OTHER: &str = "FREEFALL_OTHER_STATUS";
+/// What is in the password field of both.
+const SECRET: &str = "hunter2";
+
 fn enabled() -> bool {
-    if std::env::var("FREEFALL_LINUX_E2E").as_deref() == Ok("1") {
-        return true;
+    let enabled = env::var("FREEFALL_LINUX_E2E").as_deref() == Ok("1");
+    if !enabled {
+        eprintln!("skipped: run clients/linux/scripts/e2e.sh");
     }
-    eprintln!("skipped: run clients/linux/scripts/e2e.sh (sets FREEFALL_LINUX_E2E=1)");
-    false
+    enabled
 }
 
-fn status(var: &str) -> Value {
-    let path = std::env::var(var).unwrap_or_else(|_| panic!("{var} not set"));
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+/// What a window says of itself: its process, and what was done to it.
+fn status(window: &str) -> Value {
+    let file = env::var(window).unwrap_or_else(|_| panic!("{window} is not set"));
+    serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
 }
 
-fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
-        if ok() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    panic!("timed out waiting for {what}");
+fn presses(window: &str) -> u64 {
+    status(window)["pressed"].as_u64().unwrap()
 }
 
-fn binding(var: &str) -> TargetBinding {
-    let pid = status(var)["pid"].as_u64().unwrap() as u32;
+fn typed(text: &str) -> bool {
+    status(APP)["name"].as_str().is_some_and(|name| name.contains(text))
+}
+
+fn binding(window: &str) -> TargetBinding {
+    let pid = status(window)["pid"].as_u64().unwrap() as u32;
     TargetBinding {
         pid,
-        start_time: ProcProbe.start_time(pid).expect("fixture is running"),
+        start_time: ProcProbe.start_time(pid).expect("the window is open"),
     }
 }
 
-fn is_red(p: &[u8]) -> bool {
-    p[0] > 150 && p[1] < 100 && p[2] < 100
+fn wait_for(what: &str, mut happened: impl FnMut() -> bool) {
+    let too_late = Instant::now() + Duration::from_secs(5);
+    while !happened() {
+        assert!(Instant::now() < too_late, "still waiting for {what}");
+        thread::sleep(Duration::from_millis(50));
+    }
 }
 
-#[test]
-fn xvfb_end_to_end() {
-    if !enabled() {
-        return;
-    }
-    let target = binding("FREEFALL_FIXTURE_STATUS");
-    let other = binding("FREEFALL_OTHER_STATUS");
+fn count(frame: &Frame, color: fn(&[u8]) -> bool) -> usize {
+    frame.picture.rgb.chunks_exact(3).filter(|pixel| color(pixel)).count()
+}
 
-    // 1. Window list: both fixtures, owned by pid plus start time.
-    let x = X11::connect().unwrap();
-    let pointer_before = x.pointer().unwrap();
-    let mut full = X11Capture::new(X11::connect().unwrap(), None).unwrap();
-    let windows = full.windows();
-    assert!(
-        windows.iter().any(|w| w.owner == target && w.on_screen),
-        "target window listed: {windows:?}"
-    );
-    assert!(
-        windows.iter().any(|w| w.owner == other && w.on_screen),
-        "other window listed"
-    );
-    let displays = full.displays();
-    assert_eq!(displays.len(), 1);
-    let bounds = full.display_bounds(1).unwrap();
-    assert_eq!(bounds, [0.0, 0.0, 1280.0, 800.0]);
+fn red(pixel: &[u8]) -> bool {
+    pixel[0] > 150 && pixel[1] < 100 && pixel[2] < 100
+}
 
-    // 2. Full screen (the default): the whole display, other apps included.
-    let plan = plan_capture(&CaptureScope::FullScreen { display: 1 }, bounds, &windows).unwrap();
-    let (canvas, owner) = full.grab_canvas(1, &plan).unwrap();
-    assert_eq!((canvas.width, canvas.height, owner), (1280, 800, None));
-    assert!(
-        canvas.rgb.chunks(3).any(is_red),
-        "the other app shows in a full-screen frame"
-    );
-    let frame = full.grab(1, &plan).unwrap();
-    assert_eq!(&frame.jpeg[..2], &[0xff, 0xd8]);
+fn blue(pixel: &[u8]) -> bool {
+    pixel[2] > 150 && pixel[0] < 100
+}
 
-    // 3. Private mode: only the target's own pixels, even where the other
-    //    window covers it; black everywhere else.
+/// The app alone, and where its picture is.
+fn app_alone() -> (Frame, Mapping) {
+    let target = binding(APP);
+    let mut capture = X11Capture::new(X11::connect().unwrap(), Some(target)).unwrap();
+    let bounds = capture.display_bounds(1).unwrap();
     let scope = CaptureScope::Private {
         display: 1,
         binding: target,
-        name: "freefall-fixture".into(),
+        name: NAME.into(),
     };
-    let mut private = X11Capture::new(X11::connect().unwrap(), Some(target)).unwrap();
-    // The target's window counts only once Damage reports the app redrew it
-    // after the redirect; until then there is no Private frame at all.
-    let mut seen_unpainted = false;
-    wait_for("the target's first paint", || {
-        let on = private.windows().iter().any(|w| w.owner == target && w.on_screen);
-        seen_unpainted |= !on;
-        on
+    // It is there once the app has drawn all of it again.
+    let mut plan = None;
+    wait_for("the app to draw its window", || {
+        plan = plan_capture(&scope, bounds, &capture.windows());
+        plan.is_some()
     });
-    eprintln!("private: target unpainted on the first listing: {seen_unpainted}");
-    let plan = plan_capture(&scope, bounds, &private.windows()).unwrap();
+    let plan = plan.unwrap();
     assert_eq!(plan.windows, Some(1));
-    let (canvas, owner) = private.grab_canvas(1, &plan).unwrap();
-    assert_eq!(owner, Some(target));
-    assert!(
-        !canvas.rgb.chunks(3).any(is_red),
-        "no pixel of the other app in a Private frame"
-    );
-    assert_eq!(&canvas.rgb[..3], &[0, 0, 0], "the padding around the window is black");
-    assert!(
-        canvas.rgb.chunks(3).filter(|p| p[2] > 150 && p[0] < 100).count() > 1000,
-        "the target's blue shows"
-    );
+    let frame = capture.grab(1, &plan).unwrap().unwrap();
+    let size = [frame.picture.width as u32, frame.picture.height as u32];
+    let mapping = Mapping {
+        region: plan.region,
+        frame: size,
+    };
+    (frame, mapping)
+}
 
-    // 4. Accessibility: the target only; the password is never listed.
+/// What a session would list of the app.
+fn elements(ax: &mut AtspiAx<DbusSource>, picture: &Mapping) -> Vec<AxElement> {
+    let target = binding(APP);
+    let tree = ax.tree(target, picture).unwrap();
+    assert!(!format!("{tree:?}").contains(SECRET), "{tree:?}");
+    element_table(&tree, target, picture.frame).0
+}
+
+fn named(elements: &[AxElement], title: &str) -> AxElement {
+    let found = elements.iter().find(|element| element.title.as_deref() == Some(title));
+    found.unwrap_or_else(|| panic!("no {title}: {elements:?}")).clone()
+}
+
+#[test]
+fn the_whole_screen_shows_every_app() {
+    if !enabled() {
+        return;
+    }
+    let mut capture = X11Capture::new(X11::connect().unwrap(), None).unwrap();
+    assert_eq!(capture.displays().len(), 1);
+    let bounds = capture.display_bounds(1).unwrap();
+    assert_eq!(bounds, [0.0, 0.0, 1280.0, 800.0]);
+    let windows = capture.windows();
+    let place = |window| {
+        let owner = binding(window);
+        let place = windows
+            .iter()
+            .position(|window| window.owner == owner && window.on_screen);
+        place.unwrap_or_else(|| panic!("no {window}: {windows:?}"))
+    };
+    assert!(place(OTHER) < place(APP), "the topmost first: {windows:?}");
+
+    let plan = plan_capture(&CaptureScope::FullScreen { display: 1 }, bounds, &windows).unwrap();
+    let frame = capture.grab(1, &plan).unwrap().unwrap();
+    assert_eq!(
+        (frame.picture.width, frame.picture.height, frame.owner),
+        (1280, 800, None)
+    );
+    assert!(count(&frame, red) > 1000 && count(&frame, blue) > 1000);
+}
+
+#[test]
+fn of_one_app_nothing_else_is_seen_even_where_another_lies_on_it() {
+    if !enabled() {
+        return;
+    }
+    let (frame, _) = app_alone();
+    assert_eq!(frame.owner, Some(binding(APP)));
+    assert_eq!(count(&frame, red), 0);
+    assert!(count(&frame, blue) > 1000);
+    assert_eq!(frame.picture.rgb[..3], [0, 0, 0], "around the window it is black");
+}
+
+#[test]
+fn its_elements_are_used_without_the_pointer() {
+    if !enabled() {
+        return;
+    }
+    let x = X11::connect().unwrap();
+    let (pointer, pressed, others) = (x.pointer().unwrap(), presses(APP), presses(OTHER));
+    let target = binding(APP);
     let mut ax = AtspiAx::new(DbusSource::connect().unwrap(), Box::new(ProcProbe));
-    let size = [canvas.width, canvas.height];
-    let tree = ax.tree(target, plan.region, size).unwrap();
-    let (table, _) = element_table(&tree, target, size);
-    let titles: Vec<String> = table.iter().filter_map(|e| e.title.clone()).collect();
+    let elements = elements(&mut ax, &app_alone().1);
     assert!(
-        titles.contains(&"Press me".into()) && titles.contains(&"Name".into()),
-        "{titles:?}"
+        elements
+            .iter()
+            .all(|element| element.title.as_deref() != Some("Password")),
+        "{elements:?}"
     );
-    assert!(
-        !titles.contains(&"Password".into()),
-        "password field listed: {titles:?}"
-    );
-    let dump = serde_json::to_string(&table).unwrap();
-    assert!(!dump.contains("hunter2"), "the password text leaked");
+    ax.act(target, &named(&elements, "Press me"), &AxAction::Press).unwrap();
+    wait_for("the press", || presses(APP) == pressed + 1);
+    ax.act(target, &named(&elements, "Name"), &AxAction::Focus).unwrap();
+    ax.act(target, &named(&elements, "Name"), &AxAction::Insert("Ada".into()))
+        .unwrap();
+    wait_for("the text", || typed("Ada"));
+    assert_eq!(presses(OTHER), others);
+    assert_eq!(x.pointer().unwrap(), pointer);
+}
 
-    // 5. Background mode acts through AT-SPI without the pointer.
-    let el = |t: &str| table.iter().find(|e| e.title.as_deref() == Some(t)).unwrap().clone();
-    assert_eq!(ax.act(target, &el("Press me"), &AxAction::Press), Ok("ax-press"));
-    wait_for("the press", || status("FREEFALL_FIXTURE_STATUS")["pressed"] == 1);
-    assert_eq!(ax.act(target, &el("Name"), &AxAction::Focus), Ok("ax-focus"));
-    assert_eq!(
-        ax.act(target, &el("Name"), &AxAction::Insert("Ada".into())),
-        Ok("ax-insert")
-    );
-    wait_for("the text", || {
-        status("FREEFALL_FIXTURE_STATUS")["name"]
-            .as_str()
-            .unwrap_or("")
-            .contains("Ada")
-    });
-    assert_eq!(
-        status("FREEFALL_OTHER_STATUS")["pressed"],
-        0,
-        "the other app was not touched"
-    );
-    assert_eq!(x.pointer().unwrap(), pointer_before, "the pointer did not move");
-
-    // 6. Esc twice monitor: XInput2 raw events arrive, and XTest (agent)
-    //    input is tagged so it never counts as the user's.
-    let (mut monitor, tx) = ChannelMonitor::new();
-    start_monitor(tx).unwrap();
-    std::thread::sleep(Duration::from_millis(200));
-    let mut xtest = XTestInput::new(X11::connect().unwrap()).unwrap();
-    let esc = [
+#[test]
+fn what_the_agent_types_is_not_taken_for_the_user() {
+    if !enabled() {
+        return;
+    }
+    let mut monitor = Monitor::start(start_monitor).unwrap();
+    thread::sleep(Duration::from_millis(200));
+    let escape = [
         PlannedEvent::KeyDown { key: "escape".into() },
         PlannedEvent::KeyUp { key: "escape".into() },
     ];
-    xtest.post(&esc, Mode::Drive, None).unwrap();
-    let mut seen = Vec::new();
-    wait_for("the raw Escape", || {
+    let mut hands = XTestInput::new(X11::connect().unwrap()).unwrap();
+    hands.post(&escape, Mode::Drive, None).unwrap();
+    let mut seen = vec![];
+    wait_for("Escape", || {
         seen.extend(monitor.drain());
-        seen.iter().any(|u| u.kind == UserEventKind::KeyDown { escape: true })
+        seen.iter()
+            .any(|event| event.kind == UserEventKind::KeyDown { escape: true })
     });
-    assert!(
-        seen.iter().all(|u| u.tag == EVENT_TAG),
-        "XTest input is tagged as the agent's: {seen:?}"
-    );
+    assert!(seen.iter().all(|event| event.tag == EVENT_TAG), "{seen:?}");
+}
 
-    // 7. The whole client against the real brain (fake model), Private mode.
-    if let Ok(python) = std::env::var("FREEFALL_PYTHON") {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
-        let fixture = PathBuf::from(std::env::var_os("FREEFALL_FIXTURE_STATUS").unwrap());
-        let data = fixture.parent().unwrap().join("brain");
-        std::fs::create_dir_all(&data).unwrap();
-        let mut brain = Command::new(python)
-            .arg(root.join("clients/scripts/fake_brain.py"))
-            .arg("--data-dir")
-            .arg(&data)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut line = String::new();
-        BufReader::new(brain.stdout.take().unwrap())
-            .read_line(&mut line)
-            .unwrap();
-        let port = line.trim().strip_prefix("PORT ").unwrap().to_string();
-        let real = freefall_linux::real_backends(Mode::DryRun, Some("freefall-fixture")).unwrap_or_else(|err| {
-            let x11 = X11::connect().unwrap().candidates(&ProcProbe);
-            let atspi = DbusSource::connect().map(|mut d| d.app_names()).unwrap_or_default();
-            panic!("{err}\nX11 candidates: {x11:?}\nAT-SPI apps: {atspi:?}")
-        });
-        assert_eq!(real.target, Some(target), "--private resolved to the fixture");
-        let args = Args {
-            brain: format!("ws://127.0.0.1:{port}/v1/session"),
-            text: Some("show me a dry run".into()),
-            mode: Mode::DryRun,
-            private: Some("freefall-fixture".into()),
-            fake: false,
-            seconds: 20,
-            yes: false,
-        };
-        assert!(real.monitor.is_some(), "the XInput2 monitor started");
-        let monitor = freefall_linux::require_monitor(Mode::DryRun, real.monitor).unwrap();
-        let hooks = RunHooks {
-            target: real.target.unwrap_or(FAKE_TARGET),
-            user_events: freefall_linux::user_monitor(monitor),
-            // Xvfb: a virtual screen, nothing of this computer.
-            consent: None,
-            owner_token: None,
-        };
-        let out = runner::run_with(freefall_linux::CLIENT_NAME, &args, real.backends, hooks).unwrap();
-        drop(brain.stdin.take());
-        let _ = brain.wait();
-        assert!(out[0].starts_with("session "), "{out:?}");
-        assert!(!out.iter().any(|l| l.contains("timed out")), "{out:?}");
+#[test]
+fn the_whole_program_fills_in_a_form() {
+    if !enabled() {
+        return;
     }
+    // By which numbers it will know the elements.
+    let mut ax = AtspiAx::new(DbusSource::connect().unwrap(), Box::new(ProcProbe));
+    let elements = elements(&mut ax, &app_alone().1);
+    let number = |title| named(&elements, title).n.unwrap();
+    let fill = format!("type #{} \"Grace\"\npress #{}", number("Name"), number("Press me"));
+    drop(ax);
+
+    let pressed = presses(APP);
+    let computer = Computer::new(&[&fill, "done \"Typed and pressed\""]);
+    let given = [
+        "--yes",
+        "--mode",
+        "background",
+        "--private",
+        NAME,
+        "--text",
+        "fill in the form",
+    ];
+    let mut user = Script::new([]);
+    let end = computer.run(&LINUX, &given, &mut user);
+    let told = format!("{end:?} {:?}", user.told);
+    wait_for(&format!("the form: {told}"), || {
+        typed("Grace") && presses(APP) == pressed + 1
+    });
 }

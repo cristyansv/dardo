@@ -1,9 +1,8 @@
-//! The brain's side of the wire: every client-to-brain payload with every
-//! field of its schema, and the brain-to-client payloads the client crates
-//! do not decode.
+//! What an app says to the brain, and below it what the brain says that only
+//! some apps read.
 //!
-//! A field nobody here knows is ignored: a client may be newer than its brain.
-//! `clients/protocol/tests/spec.rs` decodes every example of the spec through
+//! A field nobody here knows is ignored: an app may be newer than its brain.
+//! `tests/spec.rs` decodes every example of the spec through
 //! [`ClientEvent::decode`] and checks that no type lacks a field of its schema.
 
 use serde::{Deserialize, Serialize};

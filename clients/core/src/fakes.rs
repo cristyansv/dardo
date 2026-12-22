@@ -1,22 +1,40 @@
-//! Fake OS backends: a fixture frame, a scripted accessibility tree, an input
-//! recorder. They run on any OS and never touch the real screen, pointer or
-//! keyboard, so the whole client is testable on a Mac.
+//! A screen, an app and hands that are none: one picture, a tree of elements
+//! and a list of what would have been posted. They run on any system and
+//! touch nothing, for `--fake` and for tests.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::backend::{Accessibility, AxAction, Backends, Capture, Frame, Input};
-use crate::plan::{Held, PlannedEvent};
-use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
-use crate::protocol::{AxElement, DisplayInfo, Mode};
+use freefall_picture::Picture;
+use freefall_protocol::Mode;
+use freefall_protocol::brain::{AxElement, Display};
 
-/// 1280x800 JPEG: white, a blue button-sized block in the middle.
-pub const FIXTURE_JPEG: &[u8] = include_bytes!("../fixtures/frame.jpg");
-pub const FIXTURE_SIZE: [u32; 2] = [1280, 800];
+use crate::backend::{Accessibility, AxAction, Backends, Capture, Frame, Input};
+use crate::plan::{Held, Mapping, PlannedEvent};
+use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
+
+pub const FAKE_SIZE: [u32; 2] = [1280, 800];
+
+/// White, with something blue in the middle that could be a button.
+fn screen() -> Picture {
+    let of = |width: usize, height: usize, color: [u8; 3]| Picture {
+        width,
+        height,
+        rgb: color.repeat(width * height),
+    };
+    let [width, height] = FAKE_SIZE.map(|side| side as usize);
+    let mut screen = of(width, height, [255; 3]);
+    screen.paste(
+        &of(160, 40, [32, 80, 192]),
+        [560, 380],
+        [0, 0, width as i64, height as i64],
+    );
+    screen
+}
 
 pub struct FakeCapture {
-    pub display: DisplayInfo,
+    pub display: Display,
     pub windows: Vec<WindowInfo>,
     /// The owner the next frames report (Private mode). None = full screen.
     pub owner: Option<TargetBinding>,
@@ -26,10 +44,10 @@ pub struct FakeCapture {
 impl FakeCapture {
     pub fn new() -> Self {
         FakeCapture {
-            display: DisplayInfo {
+            display: Display {
                 id: 1,
-                width_pt: 1280.0,
-                height_pt: 800.0,
+                width_pt: FAKE_SIZE[0].into(),
+                height_pt: FAKE_SIZE[1].into(),
                 scale: 1.0,
                 origin: [0.0, 0.0],
             },
@@ -47,7 +65,7 @@ impl Default for FakeCapture {
 }
 
 impl Capture for FakeCapture {
-    fn displays(&self) -> Vec<DisplayInfo> {
+    fn displays(&self) -> Vec<Display> {
         vec![self.display.clone()]
     }
     fn display_bounds(&self, display: u32) -> Option<[f64; 4]> {
@@ -61,17 +79,15 @@ impl Capture for FakeCapture {
     fn windows(&self) -> Vec<WindowInfo> {
         self.windows.clone()
     }
-    fn grab(&mut self, _display: u32, plan: &CapturePlan) -> Result<Frame, String> {
+    fn grab(&mut self, _display: u32, plan: &CapturePlan) -> Result<Option<Frame>, String> {
         *self.grabs.borrow_mut() += 1;
-        // The fixture stands in for whatever the plan allows; Private-mode
-        // frames report the owner the test set.
+        // It stands in for whatever the plan allows; Private-mode frames
+        // report the owner the test set.
         let owner = if plan.keep.is_some() { self.owner } else { None };
-        Ok(Frame {
-            jpeg: FIXTURE_JPEG.to_vec(),
-            width: FIXTURE_SIZE[0],
-            height: FIXTURE_SIZE[1],
+        Ok(Some(Frame {
+            picture: screen(),
             owner,
-        })
+        }))
     }
 }
 
@@ -83,18 +99,14 @@ pub struct FakeAccessibility {
 }
 
 impl Accessibility for FakeAccessibility {
-    fn tree(&mut self, target: TargetBinding, _region: [f64; 4], _frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
+    fn tree(&mut self, target: TargetBinding, _picture: &Mapping) -> Result<Vec<AxNode>, String> {
         self.reads.borrow_mut().push(target);
         Ok(self.tree.borrow().clone())
     }
-    fn act(&mut self, _target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
+    fn act(&mut self, _target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<(), String> {
         let name = element.title.clone().or(element.label.clone()).unwrap_or_default();
         self.acted.borrow_mut().push((name, action.clone()));
-        Ok(match action {
-            AxAction::Press => "ax-press",
-            AxAction::Focus => "ax-focus",
-            AxAction::Insert(_) => "ax-insert",
-        })
+        Ok(())
     }
 }
 
@@ -114,12 +126,7 @@ impl Input for FakeInput {
     fn name(&self) -> &'static str {
         "fake"
     }
-    fn post(
-        &mut self,
-        events: &[PlannedEvent],
-        mode: Mode,
-        target: Option<TargetBinding>,
-    ) -> Result<&'static str, String> {
+    fn post(&mut self, events: &[PlannedEvent], mode: Mode, _target: Option<TargetBinding>) -> Result<(), String> {
         assert!(
             !mode.posts_nothing(),
             "dry-run and guide must never reach an input backend"
@@ -133,11 +140,7 @@ impl Input for FakeInput {
             self.release_all()?;
             return Err("input: blocked part way (fake)".into());
         }
-        Ok(if mode == Mode::Background && target.is_some() {
-            "pid-events"
-        } else {
-            "hid-events"
-        })
+        Ok(())
     }
     fn held(&self) -> Vec<String> {
         self.held.borrow().names()

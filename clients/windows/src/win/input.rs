@@ -11,7 +11,7 @@ use std::time::Duration;
 use freefall_client_core::backend::Input;
 use freefall_client_core::plan::{Held, PlannedEvent};
 use freefall_client_core::privacy::TargetBinding;
-use freefall_client_core::protocol::Mode;
+use freefall_protocol::Mode;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -83,7 +83,7 @@ fn post(h: HWND, msg: u32, wparam: usize, lparam: isize) -> Result<(), String> {
     unsafe { PostMessageW(Some(h), msg, WPARAM(wparam), LPARAM(lparam)) }.map_err(err("post"))
 }
 
-fn background(events: &[PlannedEvent], target: TargetBinding) -> Result<&'static str, String> {
+fn background(events: &[PlannedEvent], target: TargetBinding) -> Result<(), String> {
     let msgs = background::messages(events)?;
     let mut focus: Option<HWND> = None;
     for m in msgs {
@@ -129,7 +129,7 @@ fn background(events: &[PlannedEvent], target: TargetBinding) -> Result<&'static
                 };
                 // SAFETY: a pure mapping call.
                 let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) };
-                let extended = keys::EXTENDED_VKS.contains(&vk);
+                let extended = keys::is_extended(vk);
                 post(h, msg, vk as usize, background::key_lparam(msg, scan, extended))?;
             }
             Msg::Char { unit } => {
@@ -142,7 +142,7 @@ fn background(events: &[PlannedEvent], target: TargetBinding) -> Result<&'static
             Msg::Sleep { ms } => std::thread::sleep(Duration::from_millis(ms)),
         }
     }
-    Ok("pid-events")
+    Ok(())
 }
 
 fn input(r: &Record) -> Option<INPUT> {
@@ -210,7 +210,7 @@ fn layout_fn(layout: HKL) -> impl Fn(char) -> Option<i16> {
 }
 
 impl WinInput {
-    fn drive(&mut self, events: &[PlannedEvent], target: Option<TargetBinding>) -> Result<&'static str, String> {
+    fn drive(&mut self, events: &[PlannedEvent], target: Option<TargetBinding>) -> Result<(), String> {
         // SAFETY: GetAsyncKeyState only reads key state.
         keys::modifier_guard(
             &|vk| unsafe { GetAsyncKeyState(vk as i32) } < 0,
@@ -270,8 +270,7 @@ impl WinInput {
             },
         );
         self.held_layout.after_batch(&self.held, layout);
-        driven?;
-        Ok("hid-events")
+        driven
     }
 }
 
@@ -280,12 +279,7 @@ impl Input for WinInput {
         "win32"
     }
 
-    fn post(
-        &mut self,
-        events: &[PlannedEvent],
-        mode: Mode,
-        target: Option<TargetBinding>,
-    ) -> Result<&'static str, String> {
+    fn post(&mut self, events: &[PlannedEvent], mode: Mode, target: Option<TargetBinding>) -> Result<(), String> {
         match mode {
             Mode::Background => background(events, target.ok_or("no_target_app")?),
             Mode::Drive => self.drive(events, target),

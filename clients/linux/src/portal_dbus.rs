@@ -2,27 +2,29 @@
 //! (frames from PipeWire), RemoteDesktop input for drive mode, and the
 //! GlobalShortcuts stop shortcut.
 //!
-//! Never run on real Linux by its author: cross-checked from macOS. Needs a
-//! portal backend (GNOME, KDE, wlroots, Hyprland) and, for frames, the
-//! `pipewire` feature.
+//! Needs a portal backend (GNOME, KDE, wlroots, Hyprland) and, for frames,
+//! the `pipewire` feature. No test runs this: it only type-checks.
 
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use freefall_client_core::backend::{Capture, Frame, Input};
+use freefall_client_core::canvas::Canvas;
 use freefall_client_core::plan::PlannedEvent;
 use freefall_client_core::privacy::{CapturePlan, TargetBinding, WindowInfo};
-use freefall_client_core::protocol::{DisplayInfo, Mode};
+use freefall_protocol::Mode;
+use freefall_protocol::brain::Display;
 use zbus::blocking::Connection;
 use zbus::proxy::CacheProperties;
 use zbus::zvariant::{ObjectPath, OwnedFd, OwnedObjectPath, OwnedValue, Value};
 
-use crate::input::{self, Op};
+use crate::input::{ElementsOnly, Op, ops};
 use crate::keysyms;
 use crate::monitor;
-use crate::pixels::{self, Canvas, PixelFormat};
+use crate::pixels::PixelFormat;
 use crate::portal::{self, DESTINATION, OBJECT, Stream};
 
 fn e<E: std::fmt::Display>(err: E) -> String {
@@ -296,8 +298,8 @@ impl Drop for PortalSession {
 
 // ------------------------------------------------------------------ frames
 
-/// The newest frame PipeWire delivered.
-#[derive(Debug, Clone)]
+/// A frame as PipeWire delivers it.
+#[derive(Debug)]
 pub struct RawFrame {
     pub width: u32,
     pub height: u32,
@@ -307,7 +309,7 @@ pub struct RawFrame {
 }
 
 pub trait FrameSource {
-    fn latest(&self) -> Option<RawFrame>;
+    fn latest(&self) -> Option<Arc<RawFrame>>;
 }
 
 /// Capture over a portal stream.
@@ -343,10 +345,10 @@ impl PortalCapture {
 }
 
 impl Capture for PortalCapture {
-    fn displays(&self) -> Vec<DisplayInfo> {
+    fn displays(&self) -> Vec<Display> {
         let Some(b) = self.bounds() else { return Vec::new() };
         let scale = self.frame_size().map(|f| f[0] as f64 / b[2]).unwrap_or(1.0);
-        vec![DisplayInfo {
+        vec![Display {
             id: 1,
             width_pt: b[2],
             height_pt: b[3],
@@ -366,38 +368,20 @@ impl Capture for PortalCapture {
         }
     }
 
-    fn grab(&mut self, _display: u32, plan: &CapturePlan) -> Result<Frame, String> {
-        let f = self.frames.latest().ok_or("no frame from the compositor yet")?;
+    fn grab(&mut self, _display: u32, plan: &CapturePlan) -> Result<Option<Frame>, String> {
+        // Of the window the user picked, the compositor sends nothing else.
+        if plan.keep.is_some() && self.session.stream.source_type != Some(portal::SOURCE_WINDOW) {
+            return Err("Private mode without a window stream".into());
+        }
+        let frame = self.frames.latest().ok_or("no frame from the compositor yet")?;
         let bounds = self.bounds().ok_or("unknown stream size")?;
-        let rgb = pixels::to_rgb(&f.data, f.width, f.height, f.stride, f.format)?;
-        let full = Canvas {
-            width: f.width,
-            height: f.height,
-            rgb,
-        };
-        // The plan's region in buffer pixels (HiDPI buffers are larger than points).
-        let region = [
-            plan.region[0] - bounds[0],
-            plan.region[1] - bounds[1],
-            plan.region[2],
-            plan.region[3],
-        ];
-        let r = pixels::to_canvas(region, [0.0, 0.0, bounds[2], bounds[3]], [f.width, f.height]);
-        let mut canvas = Canvas::black(r[2].max(1) as u32, r[3].max(1) as u32);
-        canvas.paste(&full.rgb, full.width, full.height, -r[0], -r[1], [0, 0, r[2], r[3]]);
-        let owner = match (plan.keep.is_some(), self.target) {
-            (false, _) => None,
-            // The compositor streams only the picked window.
-            (true, Some(t)) if self.session.stream.source_type == Some(portal::SOURCE_WINDOW) => Some(t),
-            (true, _) => return Err("Private mode without a window stream".into()),
-        };
-        let canvas = canvas.fit_width(pixels::frame_width());
-        Ok(Frame {
-            jpeg: canvas.jpeg(pixels::JPEG_QUALITY)?,
-            width: canvas.width,
-            height: canvas.height,
-            owner,
-        })
+        let size = [frame.width, frame.height];
+        let picture = frame.format.read(size, frame.stride, &frame.data)?;
+        // On a display with more pixels than points it has them all.
+        let [_, _, width, height] = bounds;
+        let mut canvas = Canvas::new(plan, [f64::from(size[0]) / width, f64::from(size[1]) / height]);
+        canvas.show(&picture, bounds);
+        Ok(canvas.frame(self.target))
     }
 }
 
@@ -420,19 +404,14 @@ impl Input for RemoteInput {
         "portal-remote-desktop"
     }
 
-    fn post(
-        &mut self,
-        events: &[PlannedEvent],
-        mode: Mode,
-        target: Option<TargetBinding>,
-    ) -> Result<&'static str, String> {
+    fn post(&mut self, events: &[PlannedEvent], mode: Mode, target: Option<TargetBinding>) -> Result<(), String> {
         if mode != Mode::Drive {
-            return input::ElementsOnly.post(events, mode, target);
+            return ElementsOnly.post(events, mode, target);
         }
         let s = &self.session;
         let handle = ObjectPath::from(&s.handle);
         let origin = s.stream.position.unwrap_or([0, 0]);
-        for op in input::ops(events)? {
+        for op in ops(events)? {
             match op {
                 Op::Motion { x, y } => s.notify(
                     "NotifyPointerMotionAbsolute",
@@ -464,7 +443,7 @@ impl Input for RemoteInput {
                 Op::Sleep { ms } => std::thread::sleep(std::time::Duration::from_millis(ms)),
             }
         }
-        Ok("hid-events")
+        Ok(())
     }
 }
 

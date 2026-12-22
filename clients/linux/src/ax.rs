@@ -3,8 +3,9 @@
 //! EditableText). Generic over the D-Bus seam so it is tested on any OS.
 
 use freefall_client_core::backend::{Accessibility, AxAction};
+use freefall_client_core::plan::Mapping;
 use freefall_client_core::privacy::{AxNode, ProcessProbe, TargetBinding};
-use freefall_client_core::protocol::AxElement;
+use freefall_protocol::brain::AxElement;
 
 use crate::atspi::{self, Listed, PRESS_ACTIONS, Source};
 
@@ -28,14 +29,14 @@ impl<S: Source> AtspiAx<S> {
 }
 
 impl<S: Source> Accessibility for AtspiAx<S> {
-    fn tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
-        let (roots, listed) = atspi::read_tree(&mut self.src, target, self.probe.as_ref(), region, frame)?;
+    fn tree(&mut self, target: TargetBinding, picture: &Mapping) -> Result<Vec<AxNode>, String> {
+        let (roots, listed) = atspi::read_tree(&mut self.src, target, self.probe.as_ref(), *picture)?;
         self.listed = listed;
         self.last_target = Some(target);
         Ok(roots)
     }
 
-    fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
+    fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<(), String> {
         if self.last_target != Some(target) || self.probe.start_time(target.pid) != Some(target.start_time) {
             return Err("stale_target".into());
         }
@@ -51,9 +52,9 @@ impl<S: Source> Accessibility for AtspiAx<S> {
         .obj
         .clone();
         match action {
-            AxAction::Press => self.src.do_action(&found, &PRESS_ACTIONS).map(|_| "ax-press"),
-            AxAction::Focus => self.src.grab_focus(&found).map(|_| "ax-focus"),
-            AxAction::Insert(text) => self.src.insert_text(&found, text).map(|_| "ax-insert"),
+            AxAction::Press => self.src.do_action(&found, &PRESS_ACTIONS),
+            AxAction::Focus => self.src.grab_focus(&found),
+            AxAction::Insert(text) => self.src.insert_text(&found, text),
         }
     }
 }
@@ -69,8 +70,11 @@ mod tests {
     fn acts_on_the_listed_object_and_refuses_stale_ones() {
         let target = TargetBinding { pid: 10, start_time: 7 };
         let mut ax = AtspiAx::new(FakeBus::fixture(), Box::new(Alive(HashMap::from([(10, 7)]))));
-        let region = [100.0, 100.0, 400.0, 300.0];
-        let roots = ax.tree(target, region, [400, 300]).unwrap();
+        let picture = Mapping {
+            region: [100.0, 100.0, 400.0, 300.0],
+            frame: [400, 300],
+        };
+        let roots = ax.tree(target, &picture).unwrap();
         let (table, _) = element_table(&roots, target, [400, 300]);
         let go = table.iter().find(|e| e.title.as_deref() == Some("Go")).unwrap().clone();
         let name = table
@@ -78,9 +82,9 @@ mod tests {
             .find(|e| e.title.as_deref() == Some("Name"))
             .unwrap()
             .clone();
-        assert_eq!(ax.act(target, &go, &AxAction::Press), Ok("ax-press"));
-        assert_eq!(ax.act(target, &name, &AxAction::Focus), Ok("ax-focus"));
-        assert_eq!(ax.act(target, &name, &AxAction::Insert("hi".into())), Ok("ax-insert"));
+        assert_eq!(ax.act(target, &go, &AxAction::Press), Ok(()));
+        assert_eq!(ax.act(target, &name, &AxAction::Focus), Ok(()));
+        assert_eq!(ax.act(target, &name, &AxAction::Insert("hi".into())), Ok(()));
         assert_eq!(
             ax.src.acted,
             vec![

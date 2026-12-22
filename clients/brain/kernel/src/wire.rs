@@ -1,13 +1,15 @@
-//! What goes to the brain, in the order it was said.
+//! What an app tells its brain, in the order it was said.
 
 use std::cell::Cell;
 
-use freefall_kernel::SessionClock;
-use freefall_kernel::connection::Message;
 use freefall_protocol::media::{self, MediaKind};
 use serde::Serialize;
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::clock::SessionClock;
+use crate::connection::Message;
+
+/// Letting go of it ends the session.
 pub struct Wire {
     pub clock: SessionClock,
     out: UnboundedSender<Message>,

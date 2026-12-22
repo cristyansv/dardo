@@ -13,6 +13,7 @@
 
 use std::collections::HashMap;
 
+use freefall_client_core::plan::Mapping;
 use freefall_client_core::privacy::{AxNode, ProcessProbe, TargetBinding};
 
 /// AT-SPI role name (Accessible.GetRoleName) to a normalized role. The second
@@ -219,18 +220,6 @@ pub struct Listed {
     pub obj: ObjRef,
 }
 
-/// Screen extents to pixels of a frame that shows `region` at `frame` size.
-pub fn to_frame(e: [i32; 4], region: [f64; 4], frame: [u32; 2]) -> [i64; 4] {
-    let sx = frame[0] as f64 / region[2];
-    let sy = frame[1] as f64 / region[3];
-    [
-        ((e[0] as f64 - region[0]) * sx).round() as i64,
-        ((e[1] as f64 - region[1]) * sy).round() as i64,
-        (e[2] as f64 * sx).round() as i64,
-        (e[3] as f64 * sy).round() as i64,
-    ]
-}
-
 /// The bound target's application roots: only connections whose pid is the
 /// target and whose process start time still matches.
 pub fn target_apps(
@@ -253,8 +242,7 @@ struct Walk<'a> {
     probe: &'a dyn ProcessProbe,
     /// Every bus name met so far, and whether it is the target's.
     buses: HashMap<String, bool>,
-    region: [f64; 4],
-    frame: [u32; 2],
+    picture: Mapping,
     nodes: usize,
     listed: Vec<Listed>,
 }
@@ -287,7 +275,7 @@ impl Walk<'_> {
         let secure = info.secure();
         let rect = info
             .extents
-            .map(|e| to_frame(e, self.region, self.frame))
+            .map(|extents| self.picture.to_picture(extents.map(f64::from)))
             .unwrap_or([0, 0, 0, 0]);
         let role_name = if secure {
             "password text".to_string()
@@ -340,8 +328,7 @@ pub fn read_tree(
     src: &mut dyn Source,
     target: TargetBinding,
     probe: &dyn ProcessProbe,
-    region: [f64; 4],
-    frame: [u32; 2],
+    picture: Mapping,
 ) -> Result<(Vec<AxNode>, Vec<Listed>), String> {
     let apps = target_apps(src, target, probe)?;
     let buses = apps.iter().map(|a| (a.bus.clone(), true)).collect();
@@ -350,8 +337,7 @@ pub fn read_tree(
         target,
         probe,
         buses,
-        region,
-        frame,
+        picture,
         nodes: 0,
         listed: Vec::new(),
     };
@@ -383,6 +369,14 @@ pub mod tests {
     use super::*;
     use freefall_client_core::privacy::element_table;
     use std::collections::HashMap;
+
+    /// Of the area the window of the fixture is in.
+    fn picture(frame: [u32; 2]) -> Mapping {
+        Mapping {
+            region: [100.0, 100.0, 400.0, 300.0],
+            frame,
+        }
+    }
 
     #[test]
     fn a_press_is_found_whatever_the_desktop_language() {
@@ -732,7 +726,7 @@ pub mod tests {
         let target = TargetBinding { pid: 10, start_time: 7 };
         let probe = Alive(HashMap::from([(10, 7), (20, 9)]));
         // Frame shows global [100,100,400,300] at 800x600 (scale 2).
-        let (roots, listed) = read_tree(&mut bus, target, &probe, [100.0, 100.0, 400.0, 300.0], [800, 600]).unwrap();
+        let (roots, listed) = read_tree(&mut bus, target, &probe, picture([800, 600])).unwrap();
         assert!(
             bus.info_reads.iter().all(|o| o.bus != ":1.9"),
             "the other app's objects are never read, even embedded"
@@ -784,7 +778,7 @@ pub mod tests {
             pid: 10,
             start_time: 99,
         };
-        let (roots, listed) = read_tree(&mut bus, reused, &probe, [0.0, 0.0, 10.0, 10.0], [10, 10]).unwrap();
+        let (roots, listed) = read_tree(&mut bus, reused, &probe, picture([400, 300])).unwrap();
         assert!(roots.is_empty() && listed.is_empty() && bus.info_reads.is_empty());
     }
 
@@ -826,7 +820,7 @@ pub mod tests {
             .push(obj(":1.5", "/dlg"));
         let target = TargetBinding { pid: 10, start_time: 7 };
         let probe = Alive(HashMap::from([(10, 7)]));
-        let (roots, _) = read_tree(&mut bus, target, &probe, [100.0, 100.0, 400.0, 300.0], [400, 300]).unwrap();
+        let (roots, _) = read_tree(&mut bus, target, &probe, picture([400, 300])).unwrap();
         let (table, _) = element_table(&roots, target, [400, 300]);
         let dialog = |t: &str| {
             table
@@ -841,15 +835,11 @@ pub mod tests {
     }
 
     #[test]
-    fn states_and_mapping() {
+    fn states_are_bits_of_two_words() {
         assert!(has_state(&showing(), state::SHOWING));
         assert!(!has_state(&[0, 0], state::ENABLED));
         assert!(!has_state(&[], state::ENABLED));
         assert!(has_state(&[0, 1], 32));
-        assert_eq!(
-            to_frame([150, 150, 10, 10], [100.0, 100.0, 200.0, 200.0], [400, 400]),
-            [100, 100, 20, 20]
-        );
         let info = NodeInfo {
             role: ROLE_PASSWORD_TEXT,
             role_name: "Passworttext".into(),

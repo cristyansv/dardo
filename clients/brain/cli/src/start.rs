@@ -3,7 +3,7 @@
 use std::io;
 use std::rc::Rc;
 
-use freefall_kernel::{Config, Recognizer, redact};
+use freefall_kernel::{Config, Recognizer, SpeechError, redact};
 use freefall_server::{Brain, Services};
 use tokio::task::spawn_local;
 
@@ -21,7 +21,9 @@ pub fn start(config: Rc<Config>, owner_token: Option<String>) -> io::Result<Brai
 
 /// The first words the user says do not wait for the model.
 async fn warm(speech: Rc<dyn Recognizer>) {
-    if let Err(why) = speech.warm().await {
-        tell(format!("note: push to talk will not work yet. {why}"));
+    match speech.warm().await {
+        // Whoever turned it off knows.
+        Ok(()) | Err(SpeechError::Off) => {}
+        Err(why) => tell(format!("note: push to talk will not work yet. {why}")),
     }
 }

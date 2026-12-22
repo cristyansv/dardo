@@ -1,36 +1,33 @@
-//! The OS seams. Each client implements these for its platform; `fakes`
-//! implements them for tests on any OS.
+//! What each system does for a session. [`crate::fakes`] does it on any of
+//! them, without touching the screen, the mouse or the keyboard.
 
-use crate::plan::PlannedEvent;
+use freefall_picture::Picture;
+use freefall_protocol::Mode;
+use freefall_protocol::brain::{AxElement, Display};
+
+use crate::plan::{Mapping, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
-use crate::protocol::{AxElement, DisplayInfo, Mode};
 
-/// One encoded frame.
+/// One look at the screen.
 #[derive(Debug, Clone)]
 pub struct Frame {
-    pub jpeg: Vec<u8>,
-    pub width: u32,
-    pub height: u32,
-    /// The process the pixels came from: Some(binding) for a Private-mode
-    /// frame built only from that process's windows, None for full screen.
+    pub picture: Picture,
+    /// The app instance all of its pixels came from, in Private mode.
     pub owner: Option<TargetBinding>,
 }
 
 pub trait Capture {
-    /// Re-read the display layout before bounds are used for a frame
-    /// (#748). Default: no-op for backends that already read live
-    /// coordinates (X11) or cannot change (portal snapshots). The session
-    /// calls this at the top of every capture cycle.
+    /// Read again where the displays are. Not needed where every answer is
+    /// read anew.
     fn refresh(&mut self) {}
-    fn displays(&self) -> Vec<DisplayInfo>;
+    fn displays(&self) -> Vec<Display>;
     /// `[x, y, w, h]` of a display in global points.
     fn display_bounds(&self, display: u32) -> Option<[f64; 4]>;
-    /// Top-level windows with their owning process (for Private mode).
+    /// Top-level windows, the topmost first.
     fn windows(&self) -> Vec<WindowInfo>;
-    /// Capture what `plan` allows: its region, masked to `plan.keep` when set.
-    /// Windows: Windows.Graphics.Capture (per window in Private mode).
-    /// Linux: X11 per-window capture, or the ScreenCast portal on Wayland.
-    fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String>;
+    /// What `plan` allows, and nothing else. `None`: nothing of it is there
+    /// any more. An error ends the session.
+    fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Option<Frame>, String>;
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -41,49 +38,37 @@ pub enum AxAction {
 }
 
 pub trait Accessibility {
-    /// The bound target's accessibility tree, rects in pixels of the frame
-    /// that shows `region` at `frame` size. Reads only that process.
-    /// Windows: UI Automation. Linux: AT-SPI.
-    fn tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String>;
-    /// Act on an element without the pointer (invoke, focus, set value).
-    /// Returns the `observed.via` value: ax-press, ax-focus, ax-insert, ax-value.
-    fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String>;
+    /// What the app shows, in the pixels of a picture. Reads that process
+    /// only.
+    fn tree(&mut self, target: TargetBinding, picture: &Mapping) -> Result<Vec<AxNode>, String>;
+    /// Without the pointer.
+    fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<(), String>;
 }
 
+/// Whoever implements it keeps a [`crate::plan::Held`], leaves what the agent
+/// holds out when it asks whether the user holds a key, and lets go of it
+/// before it returns an error halfway.
 pub trait Input {
-    /// `input_backend` in session.create.
+    /// As the brain is told of it.
     fn name(&self) -> &'static str;
-    /// Post events. Background mode delivers to `target` only (no pointer
-    /// takeover); drive mode posts system input. Returns `observed.via`.
-    fn post(
-        &mut self,
-        events: &[PlannedEvent],
-        mode: Mode,
-        target: Option<TargetBinding>,
-    ) -> Result<&'static str, String>;
-    /// Keys and buttons the agent holds down now (`plan::Held::names`). A
-    /// backend that posts system input tracks them, leaves them out of its
-    /// "user holds a modifier" check, and lets go of them in `release_all`.
+    /// In Background mode to `target` only, without the user's pointer; in
+    /// Drive mode as the mouse and the keyboard of the computer.
+    fn post(&mut self, events: &[PlannedEvent], mode: Mode, target: Option<TargetBinding>) -> Result<(), String>;
+    /// What the agent holds down, by the names the brain is told.
     fn held(&self) -> Vec<String> {
-        Vec::new()
+        vec![]
     }
-    /// Let go of everything the agent holds; returns what was released. The
-    /// session calls it on Esc twice, user takeover, a failed post, `release
-    /// all` and exit. A backend whose post fails part way through also
-    /// releases before returning the error.
+    /// Let go of it where the pointer is. Returns what it was.
     fn release_all(&mut self) -> Result<Vec<String>, String> {
-        Ok(Vec::new())
+        Ok(vec![])
     }
-    /// Let go as a stop does (Esc twice, takeover, a failed post, exit): a
-    /// held mouse button first goes back to where it went down
-    /// (`Held::let_go_events`), so the control it was dragged onto does not
-    /// fire. Backends that hold a button override it.
+    /// Let go of it because of a stop: a button first goes back to where it
+    /// went down.
     fn let_go(&mut self) -> Result<Vec<String>, String> {
         self.release_all()
     }
 }
 
-/// Every OS seam a client needs, boxed so the session is OS-neutral.
 pub struct Backends {
     pub capture: Box<dyn Capture>,
     pub ax: Box<dyn Accessibility>,

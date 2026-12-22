@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Freefall
-Comment=Open-source computer-use agent: full screen by default, Private mode for one app
+Comment=Say what to do, and see it done on your computer
 Exec=freefall
 Icon=freefall
 Terminal=true

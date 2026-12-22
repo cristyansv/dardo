@@ -12,8 +12,8 @@
 //! foreground window. Freefall uses it only in drive mode. Background mode
 //! acts through UI Automation patterns on the bound target instead.
 
-use freefall_client_core::lines::Button;
-use freefall_client_core::plan::{Held, PlannedEvent};
+use freefall_client_core::plan::{Button, Held, LINES_PER_NOTCH, PlannedEvent};
+use freefall_client_core::safety::EVENT_TAG;
 
 pub const KEYEVENTF_EXTENDEDKEY: u32 = 0x0001;
 pub const KEYEVENTF_KEYUP: u32 = 0x0002;
@@ -33,7 +33,6 @@ pub const WHEEL_DELTA: i64 = 120;
 /// units and the brain's 120 px notch is one Windows notch. None past the
 /// signed 16-bit range a wheel record or message carries.
 pub fn wheel_units(lines: i64) -> Option<i16> {
-    use freefall_client_core::plan::LINES_PER_NOTCH;
     lines
         .checked_mul(WHEEL_DELTA / LINES_PER_NOTCH)
         .and_then(|units| i16::try_from(units).ok())
@@ -45,15 +44,14 @@ pub fn wheel_units(lines: i64) -> Option<i16> {
 /// Ctrl for `hold control`) is told apart from the other side.
 pub const MODIFIER_VKS: [u16; 8] = [0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C];
 
+/// By the names the brain's lines have for them: what others call "enter" or
+/// "ctrl" arrives as "return" and "control", and "delete" deletes backwards.
 const NAMED: &[(&str, u16)] = &[
     ("delete", 0x08),
-    ("backspace", 0x08),
     ("tab", 0x09),
     ("return", 0x0D),
-    ("enter", 0x0D),
     ("capslock", 0x14),
     ("escape", 0x1B),
-    ("esc", 0x1B),
     ("space", 0x20),
     ("pageup", 0x21),
     ("pagedown", 0x22),
@@ -66,40 +64,27 @@ const NAMED: &[(&str, u16)] = &[
     ("forwarddelete", 0x2E),
     ("help", 0x2F),
     ("cmd", 0x5B),
-    ("win", 0x5B),
     ("rightcmd", 0x5C),
     ("shift", 0xA0),
     ("rightshift", 0xA1),
     ("control", 0xA2),
-    ("ctrl", 0xA2),
     ("rightcontrol", 0xA3),
     ("option", 0xA4),
-    ("alt", 0xA4),
     ("rightoption", 0xA5),
     ("mute", 0xAD),
     ("volumedown", 0xAE),
     ("volumeup", 0xAF),
 ];
 
-const EXTENDED: &[&str] = &[
-    "pageup",
-    "pagedown",
-    "end",
-    "home",
-    "left",
-    "up",
-    "right",
-    "down",
-    "forwarddelete",
-    "cmd",
-    "win",
-    "rightcmd",
-    "rightcontrol",
-    "rightoption",
-    "mute",
-    "volumedown",
-    "volumeup",
+/// The keys of the extended part of the keyboard: the arrows and the block
+/// above them, Delete, both Windows keys, right Ctrl and Alt, the volume.
+const EXTENDED: [u16; 16] = [
+    0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2E, 0x5B, 0x5C, 0xA3, 0xA5, 0xAD, 0xAE, 0xAF,
 ];
+
+pub fn is_extended(vk: u16) -> bool {
+    EXTENDED.contains(&vk)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Vk {
@@ -111,30 +96,20 @@ pub enum Vk {
 }
 
 pub fn virtual_key(key: &str) -> Result<Vk, String> {
-    let k = key.to_ascii_lowercase();
-    if let Some((_, vk)) = NAMED.iter().find(|(n, _)| *n == k) {
+    if let Some((_, vk)) = NAMED.iter().find(|(name, _)| *name == key) {
         return Ok(Vk::Code(*vk));
     }
-    if let Some(n) = k.strip_prefix('f').and_then(|n| n.parse::<u16>().ok())
+    if let Some(n) = key.strip_prefix('f').and_then(|n| n.parse::<u16>().ok())
         && (1..=12).contains(&n)
     {
         return Ok(Vk::Code(0x70 + n - 1));
     }
-    let mut chars = k.chars();
+    let mut chars = key.chars();
     match (chars.next(), chars.next()) {
         (Some(c), None) if c.is_ascii_alphanumeric() => Ok(Vk::Code(c.to_ascii_uppercase() as u16)),
         (Some(c), None) => Ok(Vk::NeedsLayout(c)),
         _ => Err(format!("unsupported Windows key: {key}")),
     }
-}
-
-/// The virtual keys of [`EXTENDED`], for messages built from a code.
-pub const EXTENDED_VKS: [u16; 16] = [
-    0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2E, 0x5B, 0x5C, 0xA3, 0xA5, 0xAD, 0xAE, 0xAF,
-];
-
-pub fn is_extended(key: &str) -> bool {
-    EXTENDED.contains(&key.to_ascii_lowercase().as_str())
 }
 
 /// A global pixel to SendInput's 0..65535 absolute space over the virtual
@@ -303,7 +278,7 @@ fn buttons(b: Button) -> (u32, u32) {
 
 /// `dwExtraInfo` of every INPUT record the agent sends: the low-level hooks
 /// see it and the arbiter ignores the agent's own input.
-pub const EXTRA_INFO: usize = freefall_client_core::safety::EVENT_TAG as usize;
+pub const EXTRA_INFO: usize = EVENT_TAG as usize;
 
 /// Drive mode never starts while the user holds Shift, Ctrl, Alt or Win:
 /// plain agent input would combine with it into another shortcut.
@@ -604,7 +579,7 @@ pub fn records_with(
                         None => return Err(format!("key {c:?} needs the target's keyboard layout")),
                     },
                 };
-                let mut flags = if is_extended(key) { KEYEVENTF_EXTENDEDKEY } else { 0 };
+                let mut flags = if is_extended(vk) { KEYEVENTF_EXTENDEDKEY } else { 0 };
                 if matches!(e, PlannedEvent::KeyUp { .. }) {
                     flags |= KEYEVENTF_KEYUP;
                 }
@@ -636,6 +611,8 @@ pub fn records_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use freefall_lines::commands::MAX_TYPE_CHARS;
+    use freefall_lines::keys::KEY_NAMES;
 
     #[test]
     fn named_letters_function_and_layout_keys() {
@@ -643,17 +620,19 @@ mod tests {
         assert_eq!(virtual_key("cmd").unwrap(), Vk::Code(0x5B));
         assert_eq!(virtual_key("a").unwrap(), Vk::Code(0x41));
         assert_eq!(virtual_key("7").unwrap(), Vk::Code(0x37));
-        assert_eq!(virtual_key("F12").unwrap(), Vk::Code(0x7B));
+        assert_eq!(virtual_key("f12").unwrap(), Vk::Code(0x7B));
         assert_eq!(virtual_key(";").unwrap(), Vk::NeedsLayout(';'));
         assert!(virtual_key("f13").is_err());
         assert!(virtual_key("hyper").is_err());
-        assert!(is_extended("left") && !is_extended("a"));
-        for k in EXTENDED {
-            let Vk::Code(vk) = virtual_key(k).unwrap() else {
-                panic!("{k}")
-            };
-            assert!(EXTENDED_VKS.contains(&vk), "{k} {vk:#x}");
-        }
+        let extended = |key| matches!(virtual_key(key), Ok(Vk::Code(vk)) if is_extended(vk));
+        assert!(extended("left") && extended("rightcontrol") && extended("forwarddelete"));
+        assert!(!extended("a") && !extended("control") && !extended("delete"));
+    }
+
+    #[test]
+    fn every_key_a_line_can_name_is_on_the_keyboard_but_the_one_of_a_mac() {
+        let unknown: Vec<_> = KEY_NAMES.iter().filter(|key| virtual_key(key).is_err()).collect();
+        assert_eq!(unknown, [&"fn"]);
     }
 
     #[test]
@@ -747,15 +726,15 @@ mod tests {
         // brain's NOTCH_PX) one notch of WHEEL_DELTA; the wheel's positive
         // deltas scroll up and right.
         use crate::background::{Msg, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, messages};
-        use freefall_client_core::lines::parse;
         use freefall_client_core::plan::{Mapping, plan};
+        use freefall_client_core::testing::command;
 
         let map = Mapping {
             region: [0.0, 0.0, 1920.0, 1080.0],
             frame: [1920, 1080],
         };
         let screen = [0, 0, 1920, 1080];
-        let planned = |line: &str| plan(&parse(line).unwrap(), &map).unwrap();
+        let planned = |line: &str| plan(&command(line), Some(&map)).unwrap();
         let wheel = |line: &str| -> Vec<(u32, i32)> {
             records(&planned(line), screen)
                 .unwrap()
@@ -1238,7 +1217,6 @@ mod tests {
         // Notepad (1/3 at 2,000 chars). Every length up to MAX_TYPE_CHARS
         // keeps the full TYPE_GAP_MS pause. The brain sends Windows Drive at
         // most 1,000 characters in one line (dispatch.py), ~15 s of pauses.
-        use freefall_client_core::lines::MAX_TYPE_CHARS;
         let pause_list = |text: String| -> Vec<u64> {
             let (paced, gaps) = pace_typing(&[PlannedEvent::Unicode { text }]);
             paced

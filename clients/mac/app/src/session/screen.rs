@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use freefall_eyes::{Hold, Shot, search, table, under};
 use freefall_kernel::job::off_thread;
+use freefall_kernel::wire::Wire;
 use freefall_protocol::brain::AxElement;
 use freefall_protocol::ev;
 use freefall_system::{Desk, Mapping, Point, Process};
@@ -14,7 +15,6 @@ use tokio::sync::watch;
 
 use super::frames::Frames;
 use super::tables::Tables;
-use super::wire::Wire;
 
 pub struct Screen {
     wire: Rc<Wire>,

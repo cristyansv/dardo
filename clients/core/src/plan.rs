@@ -1,31 +1,57 @@
-//! Frame pixels to global points, and a parsed line to the OS-neutral events
-//! an input backend posts. Dry-run reports these as `observed.planned`.
+//! A line as the events an input backend posts, and what they leave held.
 
-use std::fmt;
+use freefall_lines::Command;
+use serde_json::Value;
 
-use crate::lines::{Button, Line};
-
-/// How the pixels of one frame map to global points.
+/// Where the pixels of one picture are on the screens.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Mapping {
-    /// Area the frame shows, `[x, y, w, h]` in global points.
+    /// The area it shows, `[x, y, w, h]` in global points.
     pub region: [f64; 4],
-    /// `[width, height]` of the frame in pixels.
+    /// Its width and height in pixels.
     pub frame: [u32; 2],
 }
 
 impl Mapping {
-    pub fn to_global(&self, px: i64, py: i64) -> Result<(f64, f64), String> {
-        let [w, h] = self.frame;
-        if px < 0 || py < 0 || px >= w as i64 || py >= h as i64 {
-            return Err("bad_command: point outside the frame".into());
+    /// The middle of a pixel.
+    pub fn to_global(&self, (px, py): (i64, i64)) -> (f64, f64) {
+        let [x, y, w, h] = self.region;
+        let [across, down] = self.frame.map(f64::from);
+        (x + (px as f64 + 0.5) * w / across, y + (py as f64 + 0.5) * h / down)
+    }
+
+    /// `[x, y, w, h]` in global points as pixels of the picture.
+    pub fn to_picture(&self, rect: [f64; 4]) -> [i64; 4] {
+        let [left, top, w, h] = self.region;
+        let (across, down) = (f64::from(self.frame[0]) / w, f64::from(self.frame[1]) / h);
+        let [x, y, w, h] = rect;
+        [(x - left) * across, (y - top) * down, w * across, h * down].map(|side| side.round() as i64)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    Left,
+    Right,
+    Middle,
+}
+
+impl Button {
+    fn of(line: &Command) -> Button {
+        match line.args.get("button").and_then(Value::as_str) {
+            Some("right") => Button::Right,
+            Some("middle") => Button::Middle,
+            _ => Button::Left,
         }
-        let sx = self.region[2] / w as f64;
-        let sy = self.region[3] / h as f64;
-        Ok((
-            self.region[0] + (px as f64 + 0.5) * sx,
-            self.region[1] + (py as f64 + 0.5) * sy,
-        ))
+    }
+
+    /// As the brain is told of it when it is held or let go of.
+    fn name(self) -> &'static str {
+        match self {
+            Button::Left => "mouse_left",
+            Button::Right => "mouse_right",
+            Button::Middle => "mouse_middle",
+        }
     }
 }
 
@@ -41,95 +67,125 @@ pub enum PlannedEvent {
     MouseUp {
         button: Button,
     },
-    /// Wheel lines, positive up and left (CGEvent's sign, as the macOS
-    /// client and the Python planner): `plan` turns the protocol's screenshot
-    /// pixels (DY > 0 down, DX > 0 right) into these with [`scroll_lines`].
+    /// In lines of a wheel, positive up and left.
     Scroll {
         dx: i64,
         dy: i64,
     },
+    /// By the names of [`freefall_lines::keys`].
     KeyDown {
         key: String,
     },
     KeyUp {
         key: String,
     },
-    /// Text typed as Unicode (no clipboard, no layout dependence).
+    /// Characters, whatever the keys that type them.
     Unicode {
         text: String,
     },
+    /// Nothing, for that long.
     Sleep {
         ms: u64,
     },
 }
 
-impl fmt::Display for PlannedEvent {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let b = |b: &Button| match b {
-            Button::Left => "left",
-            Button::Right => "right",
-            Button::Middle => "middle",
-        };
-        match self {
-            PlannedEvent::MouseMove { x, y } => write!(f, "mouse_move {x:.1} {y:.1}"),
-            PlannedEvent::MouseDown { button } => write!(f, "mouse_down {}", b(button)),
-            PlannedEvent::MouseUp { button } => write!(f, "mouse_up {}", b(button)),
-            PlannedEvent::Scroll { dx, dy } => write!(f, "scroll {dx} {dy}"),
-            PlannedEvent::KeyDown { key } => write!(f, "key_down {key}"),
-            PlannedEvent::KeyUp { key } => write!(f, "key_up {key}"),
-            PlannedEvent::Unicode { text } => write!(f, "unicode {} chars", text.chars().count()),
-            PlannedEvent::Sleep { ms } => write!(f, "sleep {ms}"),
-        }
+/// Pixels of a picture to a line of a wheel.
+const LINE_PX: f64 = 40.0;
+/// Lines to a notch of a wheel: the brain counts 120 pixels to one, and
+/// Windows and the toolkits of X11 scroll three lines.
+pub const LINES_PER_NOTCH: i64 = 3;
+
+/// At least one line for any distance. A positive distance goes down or
+/// right, positive lines go up or left.
+fn wheel(pixels: i64) -> i64 {
+    match (pixels as f64 / LINE_PX).round_ties_even() as i64 {
+        0 => -pixels.signum(),
+        lines => -lines,
     }
 }
 
-/// What the agent holds down after the events it posted (drive mode): keys
-/// pressed and not released (`hold control`), and mouse buttons. Input
-/// backends keep one, leave these out of the "user holds a modifier" check,
-/// and let go of all of them on Esc twice, takeover, a failed post and exit.
+/// The events of a line that uses the mouse or the keyboard. `picture`: the
+/// one its places are of. Nothing for any other line.
+pub fn plan(line: &Command, picture: Option<&Mapping>) -> Result<Vec<PlannedEvent>, &'static str> {
+    use PlannedEvent::*;
+    let go = |place: Option<(i64, i64)>| {
+        let (Some(place), Some(picture)) = (place, picture) else {
+            return Err("no_frame_mapping");
+        };
+        let (x, y) = picture.to_global(place);
+        Ok(MouseMove { x, y })
+    };
+    let click = |button, times| -> Result<Vec<PlannedEvent>, &'static str> {
+        let presses = (0..times).flat_map(|_| [MouseDown { button }, MouseUp { button }]);
+        Ok(std::iter::once(go(line.point())?).chain(presses).collect())
+    };
+    Ok(match line.verb.as_str() {
+        "move" => vec![go(line.point())?],
+        "click" => click(Button::of(line), line.int("count"))?,
+        "double" => click(Button::Left, 2)?,
+        "drag" => vec![
+            go(line.point())?,
+            MouseDown { button: Button::Left },
+            go(line.end_point())?,
+            MouseUp { button: Button::Left },
+        ],
+        "scroll" => vec![
+            go(line.point())?,
+            Scroll {
+                dx: wheel(line.int("dx")),
+                dy: wheel(line.int("dy")),
+            },
+        ],
+        "type" => vec![Unicode {
+            text: line.text().into(),
+        }],
+        "press" => {
+            let keys: Vec<String> = line.keys().map(String::from).collect();
+            let up: Vec<_> = keys.iter().rev().map(|key| KeyUp { key: key.clone() }).collect();
+            keys.into_iter().map(|key| KeyDown { key }).chain(up).collect()
+        }
+        "hold" if line.holds_mouse() => vec![MouseDown {
+            button: Button::of(line),
+        }],
+        "hold" => vec![KeyDown { key: line.key().into() }],
+        "release" if line.key() == "mouse" => vec![MouseUp {
+            button: Button::of(line),
+        }],
+        "release" => vec![KeyUp { key: line.key().into() }],
+        _ => vec![],
+    })
+}
+
+/// What is down after the events that went out: keys pressed and not let go
+/// of, and buttons of the mouse. A backend keeps one, leaves these out when
+/// it asks whether the user holds a key, and lets go of them all when the
+/// session says so.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Held {
+    /// In the order they went down.
     keys: Vec<String>,
     buttons: Vec<Button>,
-    /// Where the last posted move went, and where the first held button went
-    /// down (global points): a stop lets go there.
+    /// Where the last event left the pointer.
     pointer: Option<(f64, f64)>,
+    /// Where the first of the buttons went down.
     pressed_at: Option<(f64, f64)>,
 }
 
-/// `hold mouse right` parses to the key `mouse_right`: that button.
-pub fn mouse_button(key: &str) -> Option<Button> {
-    match key {
-        "mouse_left" => Some(Button::Left),
-        "mouse_right" => Some(Button::Right),
-        "mouse_middle" => Some(Button::Middle),
-        _ => None,
-    }
-}
-
-fn button_name(b: Button) -> &'static str {
-    match b {
-        Button::Left => "mouse_left",
-        Button::Right => "mouse_right",
-        Button::Middle => "mouse_middle",
-    }
-}
-
 impl Held {
-    /// One event that went out (all of its OS records were accepted).
-    pub fn apply(&mut self, e: &PlannedEvent) {
-        match e {
+    /// One event went out whole.
+    pub fn apply(&mut self, event: &PlannedEvent) {
+        match event {
             PlannedEvent::KeyDown { key } if !self.keys.contains(key) => self.keys.push(key.clone()),
-            PlannedEvent::KeyUp { key } => self.keys.retain(|k| k != key),
+            PlannedEvent::KeyUp { key } => self.keys.retain(|held| held != key),
             PlannedEvent::MouseMove { x, y } => self.pointer = Some((*x, *y)),
             PlannedEvent::MouseDown { button } if !self.buttons.contains(button) => {
                 if self.buttons.is_empty() {
                     self.pressed_at = self.pointer;
                 }
-                self.buttons.push(*button)
+                self.buttons.push(*button);
             }
             PlannedEvent::MouseUp { button } => {
-                self.buttons.retain(|b| b != button);
+                self.buttons.retain(|held| held != button);
                 if self.buttons.is_empty() {
                     self.pressed_at = None;
                 }
@@ -137,42 +193,43 @@ impl Held {
             _ => {}
         }
     }
+
     pub fn is_empty(&self) -> bool {
         self.keys.is_empty() && self.buttons.is_empty()
     }
+
     pub fn keys(&self) -> &[String] {
         &self.keys
     }
-    /// Names for `computer.input.nack` `released` and `client.state` `held`
-    /// (the macOS client's names: keys, then mouse_left and friends).
+
+    /// As the brain is told of it.
     pub fn names(&self) -> Vec<String> {
-        self.keys
-            .iter()
-            .cloned()
-            .chain(self.buttons.iter().map(|b| button_name(*b).to_string()))
-            .collect()
+        let buttons = self.buttons.iter().map(|button| button.name().into());
+        self.keys.iter().cloned().chain(buttons).collect()
     }
-    /// Events that let go of everything: buttons up first, then keys up in
-    /// the reverse order they went down.
+
+    /// Let go of everything where the pointer is: the end of a drag.
     pub fn release_events(&self) -> Vec<PlannedEvent> {
-        self.buttons
+        let buttons = self
+            .buttons
             .iter()
-            .map(|b| PlannedEvent::MouseUp { button: *b })
-            .chain(self.keys.iter().rev().map(|k| PlannedEvent::KeyUp { key: k.clone() }))
-            .collect()
+            .map(|button| PlannedEvent::MouseUp { button: *button });
+        let keys = self
+            .keys
+            .iter()
+            .rev()
+            .map(|key| PlannedEvent::KeyUp { key: key.clone() });
+        buttons.chain(keys).collect()
     }
-    /// What a stop (Esc twice, takeover, a failed post, exit) lets go with:
-    /// a held button first moves back to where it went down, since a button
-    /// fires where it is released, then everything goes up as in
-    /// `release_events`. A `release all` line uses `release_events`: it ends
-    /// a drag where the pointer is.
+
+    /// Let go of everything because of a stop: a button first goes back to
+    /// where it went down, since what is under it when it goes up takes it
+    /// for a click or a drop.
     pub fn let_go_events(&self) -> Vec<PlannedEvent> {
-        let back = match self.pressed_at {
-            Some((x, y)) if !self.buttons.is_empty() => Some(PlannedEvent::MouseMove { x, y }),
-            _ => None,
-        };
+        let back = self.pressed_at.map(|(x, y)| PlannedEvent::MouseMove { x, y });
         back.into_iter().chain(self.release_events()).collect()
     }
+
     pub fn clear(&mut self) {
         self.keys.clear();
         self.buttons.clear();
@@ -180,193 +237,140 @@ impl Held {
     }
 }
 
-/// Screenshot pixels per scroll line: the macOS client's
-/// `EventPlan.scrollPxPerLine` and the Python planner's `SCROLL_PX_PER_LINE`.
-pub const SCROLL_PX_PER_LINE: i64 = 40;
-/// Lines per wheel notch (detent): the brain's `NOTCH_PX` of 120 px is three
-/// lines of 40 px, and Windows and the X11 toolkits scroll three lines a notch.
-pub const LINES_PER_NOTCH: i64 = 3;
-
-/// Wheel lines for a scroll of `pixels` screenshot pixels, the planners' rule:
-/// `-round(pixels / 40)` with Python's half-to-even rounding, and one line the
-/// right way for any small non-zero distance. Positive lines move up or left.
-pub fn scroll_lines(pixels: i64) -> i64 {
-    let lines = (pixels as f64 / SCROLL_PX_PER_LINE as f64).round_ties_even() as i64;
-    if lines == 0 { -pixels.signum() } else { -lines }
-}
-
-/// Events for a pixel line. Element lines go through accessibility instead.
-pub fn plan(line: &Line, map: &Mapping) -> Result<Vec<PlannedEvent>, String> {
-    use PlannedEvent::*;
-    let at = |x, y| map.to_global(x, y).map(|(x, y)| MouseMove { x, y });
-    let click = |button: Button, n: u32| (0..n).flat_map(move |_| [MouseDown { button }, MouseUp { button }]);
-    Ok(match line {
-        Line::Move { x, y } => vec![at(*x, *y)?],
-        Line::Click { x, y, button, count } => std::iter::once(at(*x, *y)?).chain(click(*button, *count)).collect(),
-        Line::Double { x, y } => std::iter::once(at(*x, *y)?).chain(click(Button::Left, 2)).collect(),
-        Line::Drag { x1, y1, x2, y2 } => vec![
-            at(*x1, *y1)?,
-            MouseDown { button: Button::Left },
-            at(*x2, *y2)?,
-            MouseUp { button: Button::Left },
-        ],
-        Line::Scroll { x, y, dx, dy } => vec![
-            at(*x, *y)?,
-            Scroll {
-                dx: scroll_lines(*dx),
-                dy: scroll_lines(*dy),
-            },
-        ],
-        Line::Type { text } => vec![Unicode { text: text.clone() }],
-        Line::Press { keys } => keys
-            .iter()
-            .map(|k| KeyDown { key: k.clone() })
-            .chain(keys.iter().rev().map(|k| KeyUp { key: k.clone() }))
-            .collect(),
-        Line::Hold { key } => vec![match mouse_button(key) {
-            Some(button) => MouseDown { button },
-            None => KeyDown { key: key.clone() },
-        }],
-        // `release all` lets go of what the input backend holds (session).
-        Line::Release { key } if key == "all" => vec![],
-        Line::Release { key } => vec![match mouse_button(key) {
-            Some(button) => MouseUp { button },
-            None => KeyUp { key: key.clone() },
-        }],
-        Line::Wait { ms } => vec![Sleep { ms: *ms }],
-        Line::PressElement { .. }
-        | Line::TypeElement { .. }
-        | Line::FocusElement { .. }
-        | Line::Open { .. }
-        | Line::NoInput { .. } => vec![],
-    })
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::lines::parse;
+    use std::slice;
 
-    const MAP: Mapping = Mapping {
+    use PlannedEvent::*;
+
+    #[test]
+    fn an_area_of_the_screen_is_found_in_a_smaller_picture() {
+        let picture = Mapping {
+            region: [100.0, 100.0, 2560.0, 1600.0],
+            frame: [1280, 800],
+        };
+        assert_eq!(picture.to_picture([300.0, 200.0, 100.0, 40.0]), [100, 50, 50, 20]);
+        assert_eq!(picture.to_picture([90.0, 100.0, 10.0, 3.0]), [-5, 0, 5, 2]);
+        // Its middle is where a click on it goes.
+        assert_eq!(picture.to_global((125, 60)), (351.0, 221.0));
+    }
+
+    use super::*;
+    use crate::testing::command;
+
+    /// A display at two pixels to a point, to the right of another.
+    const PICTURE: Mapping = Mapping {
         region: [100.0, 50.0, 640.0, 400.0],
         frame: [1280, 800],
     };
 
+    fn planned(line: &str) -> Vec<PlannedEvent> {
+        plan(&command(line), Some(&PICTURE)).unwrap()
+    }
+
+    fn after(lines: &[&str]) -> Held {
+        let mut held = Held::default();
+        lines
+            .iter()
+            .flat_map(|line| planned(line))
+            .for_each(|event| held.apply(&event));
+        held
+    }
+
+    fn at((x, y): (f64, f64)) -> PlannedEvent {
+        MouseMove { x, y }
+    }
+
+    fn down(key: &str) -> PlannedEvent {
+        KeyDown { key: key.into() }
+    }
+
+    fn up(key: &str) -> PlannedEvent {
+        KeyUp { key: key.into() }
+    }
+
     #[test]
-    fn maps_frame_pixels_into_the_region() {
-        assert_eq!(MAP.to_global(0, 0).unwrap(), (100.25, 50.25));
-        assert_eq!(MAP.to_global(1279, 799).unwrap(), (739.75, 449.75));
-        assert!(MAP.to_global(1280, 0).is_err());
-        assert!(MAP.to_global(-1, 0).is_err());
+    fn a_pixel_is_its_middle_on_the_screen() {
+        assert_eq!(PICTURE.to_global((0, 0)), (100.25, 50.25));
+        assert_eq!(PICTURE.to_global((1279, 799)), (739.75, 449.75));
+    }
+
+    #[test]
+    fn a_line_becomes_what_a_hand_does() {
+        let left = || [MouseDown { button: Button::Left }, MouseUp { button: Button::Left }];
+        let place = || at((420.25, 230.25));
+        assert_eq!(planned("click 640 360"), [vec![place()], left().into()].concat());
+        for twice in ["double 640 360", "click 640 360 left x2"] {
+            assert_eq!(planned(twice), [vec![place()], left().into(), left().into()].concat());
+        }
+        let right = |down| match down {
+            true => MouseDown { button: Button::Right },
+            false => MouseUp { button: Button::Right },
+        };
+        assert_eq!(planned("click 640 360 right"), [place(), right(true), right(false)]);
+        assert_eq!(planned("hold mouse right"), [right(true)]);
+        assert_eq!(planned("release mouse right"), [right(false)]);
+        let [press, release] = left();
+        assert_eq!(
+            planned("drag 0 0 640 360"),
+            [at((100.25, 50.25)), press, place(), release]
+        );
+        assert_eq!(
+            planned("press cmd+shift+t"),
+            [down("cmd"), down("shift"), down("t"), up("t"), up("shift"), up("cmd")]
+        );
+        assert_eq!(planned(r#"type "a b""#), [Unicode { text: "a b".into() }]);
+        assert!(planned("wait 10").is_empty());
+    }
+
+    #[test]
+    fn only_a_place_needs_its_picture() {
+        assert_eq!(plan(&command("click 1 1"), None), Err("no_frame_mapping"));
+        assert_eq!(plan(&command("press a"), None), Ok(vec![down("a"), up("a")]));
+    }
+
+    #[test]
+    fn pixels_become_lines_of_a_wheel() {
+        for (dx, dy, across, along) in [
+            (0, 360, 0, -9),
+            // Any distance is a line, and half a line goes to the even one.
+            (120, -5, -3, 1),
+            (-1, 0, 1, 0),
+            (59, -60, -1, 2),
+            (100, -100, -2, 2),
+        ] {
+            let scroll = Scroll { dx: across, dy: along };
+            assert_eq!(planned(&format!("scroll 0 0 {dx} {dy}")), [at((100.25, 50.25)), scroll]);
+        }
+        assert!(wheel(i64::MIN) > 0 && wheel(i64::MAX) < 0);
     }
 
     #[test]
     fn a_stop_lets_go_where_the_button_went_down() {
-        let mut h = Held::default();
-        for line in ["move 10 72", "hold mouse", "move 70 74"] {
-            for e in plan(&parse(line).unwrap(), &MAP).unwrap() {
-                h.apply(&e);
-            }
-        }
-        let back = MAP.to_global(10, 72).unwrap();
-        assert_eq!(
-            h.let_go_events(),
-            [
-                PlannedEvent::MouseMove { x: back.0, y: back.1 },
-                PlannedEvent::MouseUp { button: Button::Left }
-            ]
-        );
-        // A `release all` line ends the drag where the pointer is.
-        assert_eq!(h.release_events(), [PlannedEvent::MouseUp { button: Button::Left }]);
-        h.apply(&PlannedEvent::MouseUp { button: Button::Left });
-        assert!(h.let_go_events().is_empty());
+        let mut held = after(&["move 10 72", "hold mouse", "move 70 74"]);
+        let release = MouseUp { button: Button::Left };
+        assert_eq!(held.let_go_events(), [at(PICTURE.to_global((10, 72))), release.clone()]);
+        assert_eq!(held.release_events(), slice::from_ref(&release));
+        held.apply(&release);
+        assert!(held.is_empty() && held.let_go_events().is_empty());
     }
 
     #[test]
-    fn scroll_pixels_become_signed_lines_like_the_other_planners() {
-        // Public #322: the protocol's DX/DY are screenshot pixels (DY > 0
-        // down), and every client wants wheel lines, positive up and left.
-        for (dx, dy, lines_x, lines_y) in [
-            (0, 360, 0, -9), // "scroll down": three notches of 120 px
-            (120, -5, -3, 1),
-            (-1, 0, 1, 0),
-            (59, -60, -1, 2),
-            (100, -100, -2, 2), // half lines round to even, as in the Python planner
-        ] {
-            let line = Line::Scroll { x: 0, y: 0, dx, dy };
-            assert_eq!(
-                plan(&line, &MAP).unwrap(),
-                [
-                    PlannedEvent::MouseMove { x: 100.25, y: 50.25 },
-                    PlannedEvent::Scroll {
-                        dx: lines_x,
-                        dy: lines_y
-                    },
-                ]
-            );
-        }
-        // The frame scale does not change the distance: lines, not pixels.
-        assert_eq!(scroll_lines(0), 0);
-        assert!(scroll_lines(i64::MIN) > 0);
-        assert!(scroll_lines(i64::MAX) < 0);
-    }
-
-    #[test]
-    fn plans_clicks_combos_and_text() {
-        let click = plan(&parse("click 640 360").unwrap(), &MAP).unwrap();
-        assert_eq!(
-            click.iter().map(ToString::to_string).collect::<Vec<_>>(),
-            ["mouse_move 420.2 230.2", "mouse_down left", "mouse_up left"]
-        );
-        let combo = plan(&parse("press cmd+shift+t").unwrap(), &MAP).unwrap();
-        assert_eq!(
-            combo.iter().map(ToString::to_string).collect::<Vec<_>>(),
-            [
-                "key_down cmd",
-                "key_down shift",
-                "key_down t",
-                "key_up t",
-                "key_up shift",
-                "key_up cmd"
-            ]
-        );
-        // The plan never carries typed text into logs, only its length.
-        let typed = plan(&parse(r#"type "secret words""#).unwrap(), &MAP).unwrap();
-        assert_eq!(typed[0].to_string(), "unicode 12 chars");
-        assert!(plan(&parse("click 5000 5").unwrap(), &MAP).is_err());
-    }
-
-    #[test]
-    fn held_tracks_holds_and_releases_in_reverse() {
-        let mut h = Held::default();
-        for line in [
+    fn what_is_held_goes_up_in_the_reverse_order() {
+        let mut held = after(&[
             "hold control",
             "hold shift",
             "press a",
             "hold mouse",
             "hold mouse right",
             "release mouse right",
-        ] {
-            for e in plan(&parse(line).unwrap(), &MAP).unwrap() {
-                h.apply(&e);
-            }
-        }
-        assert_eq!(h.names(), ["control", "shift", "mouse_left"]);
-        assert!(
-            plan(&parse("release all").unwrap(), &MAP).unwrap().is_empty(),
-            "the session releases all"
-        );
-        assert_eq!(
-            h.release_events(),
-            vec![
-                PlannedEvent::MouseUp { button: Button::Left },
-                PlannedEvent::KeyUp { key: "shift".into() },
-                PlannedEvent::KeyUp { key: "control".into() },
-            ]
-        );
-        h.apply(&PlannedEvent::KeyUp { key: "control".into() });
-        assert_eq!(h.keys(), ["shift"]);
-        h.clear();
-        assert!(h.is_empty() && h.release_events().is_empty());
+        ]);
+        assert_eq!(held.names(), ["control", "shift", "mouse_left"]);
+        let release = MouseUp { button: Button::Left };
+        assert_eq!(held.release_events(), [release, up("shift"), up("control")]);
+        held.apply(&up("control"));
+        assert_eq!(held.keys(), ["shift"]);
+        held.clear();
+        assert!(held.is_empty() && held.release_events().is_empty());
     }
 }

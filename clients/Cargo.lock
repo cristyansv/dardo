@@ -731,10 +731,15 @@ dependencies = [
 name = "freefall-client-core"
 version = "0.3.0"
 dependencies = [
+ "freefall",
+ "freefall-kernel",
+ "freefall-lines",
+ "freefall-picture",
  "freefall-protocol",
  "serde",
  "serde_json",
- "tungstenite",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -884,10 +889,13 @@ name = "freefall-linux"
 version = "0.3.0"
 dependencies = [
  "freefall-client-core",
- "jpeg-encoder",
+ "freefall-lines",
+ "freefall-picture",
+ "freefall-protocol",
  "pipewire",
  "serde",
  "serde_json",
+ "tempfile",
  "x11rb",
  "zbus",
 ]
@@ -1155,6 +1163,9 @@ name = "freefall-windows"
 version = "0.3.0"
 dependencies = [
  "freefall-client-core",
+ "freefall-lines",
+ "freefall-picture",
+ "freefall-protocol",
  "windows",
 ]
 

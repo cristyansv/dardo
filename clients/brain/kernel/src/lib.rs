@@ -27,6 +27,7 @@ pub mod ring;
 pub mod speech;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+pub mod wire;
 
 pub use clock::SessionClock;
 pub use config::{Config, split_spec};

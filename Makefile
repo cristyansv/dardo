@@ -19,7 +19,7 @@ help:
 	@echo "make bench-speed end of speech to feedback, first action and written answer, offline (scripts/bench_speed.py)"
 	@echo "make bench-report  BENCHMARKS.md from the raw runs in benchmarks/ (scripts/bench_report.py)"
 	@echo "make test        Python tests and Swift tests"
-	@echo "make test-all    brain, macOS, Windows and Linux clients, protocol (clients/MONOREPO.md)"
+	@echo "make test-all    brain, macOS, Windows and Linux clients, protocol (clients/README.md)"
 	@echo "make check-windows  type-check the real Windows backends from any OS (rustup target add x86_64-pc-windows-msvc)"
 	@echo "make check-linux type-check the Linux client for x86_64 Linux from any OS (rustup target)"
 	@echo "make ci          the merge gate: lint, schema, tests with coverage, Rust, Swift, security (what CI runs)"
@@ -81,7 +81,7 @@ test-swift:
 clean:
 	rm -rf .venv app/build app/.build build/dmg dist
 
-# ---------------------------------------------------------------- monorepo parts (clients/MONOREPO.md)
+# ---------------------------------------------------------------- monorepo parts (clients/README.md)
 # These targets never write the installed app's brain path: `make venv` builds
 # .venv for tests only.
 CLIENTS := clients/Cargo.toml
@@ -112,7 +112,6 @@ test-brain: venv
 test-protocol: venv
 	$(PY) -m pytest -p no:cacheprovider tests/test_protocol_spec.py
 	app/scripts/test.sh --filter ProtocolSpecTests
-	cargo test --locked --manifest-path $(CLIENTS) -p freefall-client-core --test spec
 	cargo test --locked --manifest-path $(CLIENTS) -p freefall-protocol --test spec
 
 # The Rust brain's safety gate against the Python gate's verdicts
@@ -132,8 +131,8 @@ test-lines-parity: venv
 	$(PY) -m pytest -p no:cacheprovider tests/test_lines_parity_fixture.py
 	cargo test --locked --manifest-path $(CLIENTS) -p freefall-pycompat -p freefall-lines
 
-test-clients: venv
-	FREEFALL_PYTHON=$(abspath $(PY)) cargo test --locked --manifest-path $(CLIENTS)
+test-clients:
+	cargo test --locked --manifest-path $(CLIENTS)
 
 test-windows:
 	cargo test --locked --manifest-path $(CLIENTS) -p freefall-windows
@@ -154,8 +153,8 @@ check-linux:
 		-p freefall-linux -p freefall-client-core --target $(LINUX_TARGET) --tests
 
 # Linux only: Xvfb, at-spi2-core and the GTK fixture (clients/linux/scripts/e2e.sh).
-e2e-linux: venv
-	FREEFALL_PYTHON=$(abspath $(PY)) clients/linux/scripts/e2e.sh
+e2e-linux:
+	clients/linux/scripts/e2e.sh
 
 # Linux x86_64 only: builds .scratch/appimage/Freefall-x86_64.AppImage. Never publishes.
 appimage-linux:

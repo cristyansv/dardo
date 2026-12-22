@@ -1,18 +1,15 @@
 #!/usr/bin/env bash
-# Linux end-to-end test of the real backends: Xvfb, a private session bus,
-# at-spi2-core and two GTK fixture windows (the target, and another app
-# stacked over it). Runs on Linux only (CI: ubuntu-latest). Nothing on a
-# real screen is captured or touched: each run starts its own display.
+# What tests/xvfb_e2e.rs needs, and then the test: Xvfb, a private session
+# bus, at-spi2-core and two GTK windows (the app it may see, and another app
+# stacked over it). Runs on Linux only. Nothing on a real screen is captured
+# or touched: each run starts its own display.
 #
 # Ubuntu packages:
 #   sudo apt-get install -y xvfb at-spi2-core dbus dbus-x11 python3-gi gir1.2-gtk-3.0
-#
-# Set FREEFALL_PYTHON to a Python with the brain installed to also run the
-# whole client against the brain with the scripted fake model.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-# The fixture needs PyGObject, which the distribution's Python has.
+# The windows need PyGObject, which the distribution's Python has.
 FIXTURE_PYTHON=${FIXTURE_PYTHON:-/usr/bin/python3}
 
 if [ "$(uname -s)" != "Linux" ]; then
@@ -92,4 +89,5 @@ sleep 0.5
 export FREEFALL_LINUX_E2E=1
 export FREEFALL_FIXTURE_STATUS="$SCRATCH/target.json"
 export FREEFALL_OTHER_STATUS="$SCRATCH/other.json"
-cargo test --locked --manifest-path "$ROOT/clients/Cargo.toml" -p freefall-linux --test xvfb_e2e -- --nocapture
+cargo test --locked --manifest-path "$ROOT/clients/Cargo.toml" -p freefall-linux --test xvfb_e2e -- \
+  --nocapture --test-threads 1

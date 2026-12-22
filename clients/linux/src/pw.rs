@@ -1,6 +1,6 @@
 //! Frames of a portal ScreenCast stream from PipeWire (Linux, `pipewire`
 //! feature). The PipeWire loop runs on its own thread and keeps the newest
-//! frame; capture takes a copy when it needs one.
+//! frame for whoever looks at it.
 //!
 //! Two formats are offered, both 32-bit RGB: first the plain one, which
 //! compositors answer with shared-memory buffers, then the same with the
@@ -28,7 +28,7 @@ use crate::portal::{
 };
 use crate::portal_dbus::{FrameSource, RawFrame};
 
-type Latest = Arc<Mutex<Option<RawFrame>>>;
+type Latest = Arc<Mutex<Option<Arc<RawFrame>>>>;
 
 // Spelled out: the `pw::keys` constants for these sit behind newer
 // pipewire-rs version features than this crate enables.
@@ -50,7 +50,7 @@ pub struct PipeWireFrames {
 }
 
 impl FrameSource for PipeWireFrames {
-    fn latest(&self) -> Option<RawFrame> {
+    fn latest(&self) -> Option<Arc<RawFrame>> {
         self.latest.lock().ok()?.clone()
     }
 }
@@ -333,7 +333,7 @@ impl PipeWireFrames {
                             format,
                             data,
                         };
-                        publish_frame(&shared, frame, &first_frame);
+                        publish_frame(&shared, Arc::new(frame), &first_frame);
                     })
                     .register();
                 let _listener = match listener {

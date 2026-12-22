@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use freefall_hands::{Done, Hands, Refusal, Scope, Target, unchanged};
 use freefall_kernel::job::{off_thread, unless};
+use freefall_kernel::wire::Wire;
 use freefall_protocol::brain::{CommandResult, CommandResults};
 use freefall_protocol::{WireCommand, ev};
 use serde_json::json;
@@ -19,7 +20,6 @@ use super::plan::Plan;
 use super::screen::Screen;
 use super::told::{Showing, Told};
 use super::wanted::{Wanted, What};
-use super::wire::Wire;
 use crate::tasks::Step;
 use crate::words;
 

@@ -11,7 +11,6 @@ mod tests;
 mod told;
 mod user;
 mod wanted;
-mod wire;
 mod worker;
 
 use std::cell::{Cell, RefCell};
@@ -27,6 +26,7 @@ use freefall_eyes::{Seen, focus};
 use freefall_hands::Hands;
 use freefall_kernel::connection::Message;
 use freefall_kernel::job::{off_thread, unless};
+use freefall_kernel::wire::Wire;
 use freefall_protocol::brain::{AxElement, AxFocus, AxResult, InkDraw, SafetyEvent, SafetyOutcome};
 use freefall_protocol::media::{self, MediaKind};
 use freefall_protocol::{AxPlace, AxQuery, BrainEvent, Label, Mode, ev};
@@ -43,7 +43,6 @@ use self::screen::Screen;
 #[cfg(test)]
 pub use self::told::On;
 pub use self::told::{Sees, Showing, Told};
-use self::wire::Wire;
 use self::worker::Worker;
 
 /// How often the brain hears about the Mac.

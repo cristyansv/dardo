@@ -73,17 +73,14 @@ freefall-ui = { path = "mac/ui" }
 freefall-voice = { path = "mac/voice" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
-# Plain ws:// to a loopback brain; no TLS stack until a remote brain is supported.
-tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
-# The brain's side of the same socket, on tokio.
+# The socket other programs reach the brain through.
 tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 # The brain's deny patterns: regex for the linear-time parts, fancy-regex for
 # the look-around and possessive groups the Python patterns use (backtracking
 # like Python's re, with a backtrack limit; an exceeded limit denies).
 regex = { version = "=1.13.2", default-features = false, features = ["std", "unicode", "perf"] }
 fancy-regex = { version = "=0.20.2", default-features = false, features = ["std", "unicode", "perf"] }
-# The brain owner token and nonces (the owner proof). Already locked through
-# tungstenite (rand), so it adds no crate.
+# Nonces nobody can guess. Already locked through tokio-tungstenite.
 getrandom = "=0.4.4"
 
 # The brain's runtime: one thread, many tasks.

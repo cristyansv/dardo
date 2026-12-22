@@ -1,3 +1,3 @@
 fn main() {
-    std::process::exit(freefall_windows::main());
+    freefall_client_core::runner::main(&freefall_windows::WINDOWS)
 }

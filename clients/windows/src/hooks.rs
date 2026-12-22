@@ -9,7 +9,7 @@
 //! and counts as the user's, which is the safe side. Background mode posts
 //! window messages that never pass through these hooks.
 
-use freefall_client_core::safety::{UserEvent, UserEventKind};
+use freefall_client_core::safety::{EVENT_TAG, UserEvent, UserEventKind};
 
 pub const WM_KEYDOWN: u32 = 0x0100;
 pub const WM_KEYUP: u32 = 0x0101;
@@ -61,7 +61,7 @@ pub fn hooks_lost(t: f64) -> [UserEvent; 2] {
 /// scroll by the user, not the agent's own tagged input. Releases and plain
 /// pointer moves do not count.
 pub fn counts_as_user_input(e: &UserEvent) -> bool {
-    e.tag != freefall_client_core::safety::EVENT_TAG
+    e.tag != EVENT_TAG
         && matches!(
             e.kind,
             UserEventKind::KeyDown { .. } | UserEventKind::MouseDown | UserEventKind::Scroll
@@ -107,17 +107,16 @@ mod tests {
     use freefall_client_core::safety::{Decision, InputArbiter};
 
     #[test]
-    fn user_escape_twice_kills_and_agent_input_is_ignored() {
-        let mut a = InputArbiter::new();
+    fn user_escape_twice_stops_and_agent_input_is_ignored() {
+        let mut a = InputArbiter::default();
         let esc = |t| keyboard(WM_KEYDOWN, VK_ESCAPE, 0, t).unwrap();
         assert_eq!(a.observe(esc(0.0), true), Decision::Interrupt);
-        assert_eq!(a.observe(esc(0.4), true), Decision::KillAll);
+        assert_eq!(a.observe(esc(0.4), true), Decision::StopAll);
         // The agent's own Esc (tagged) never counts toward Esc twice.
-        let mut a = InputArbiter::new();
+        let mut a = InputArbiter::default();
         let ours = |t| keyboard(WM_KEYDOWN, VK_ESCAPE, EXTRA_INFO, t).unwrap();
         assert_eq!(a.observe(ours(0.0), true), Decision::Ignore);
         assert_eq!(a.observe(ours(0.1), true), Decision::Ignore);
-        assert!(!a.kill.stopped());
     }
 
     #[test]
@@ -125,14 +124,14 @@ mod tests {
         assert_eq!(pumped(1), Pumped::Message);
         assert_eq!(pumped(0), Pumped::Quit);
         assert_eq!(pumped(-1), Pumped::Failed, "-1 is an error, not a message");
-        let mut a = InputArbiter::new();
+        let mut a = InputArbiter::default();
         let d: Vec<Decision> = hooks_lost(5.0).into_iter().map(|e| a.observe(e, false)).collect();
-        assert_eq!(d.last(), Some(&Decision::KillAll), "losing the hooks stops the session");
+        assert_eq!(d.last(), Some(&Decision::StopAll), "losing the hooks stops the session");
     }
 
     #[test]
     fn user_clicks_take_over_and_unknown_messages_are_skipped() {
-        let mut a = InputArbiter::new();
+        let mut a = InputArbiter::default();
         assert_eq!(
             a.observe(mouse(WM_LBUTTONDOWN, 0, 1.0).unwrap(), true),
             Decision::Interrupt

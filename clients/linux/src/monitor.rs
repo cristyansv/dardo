@@ -1,5 +1,5 @@
-//! The user's input, watched without consuming it, for the core runner's
-//! `RunHooks.user_events`.
+//! What the user does with the mouse and the keyboard, watched without
+//! taking it away from the other apps.
 //!
 //! X11: XInput2 raw events on the root window (every key, button and motion,
 //! whatever window has focus). Events from an XTest device are the agent's
@@ -16,6 +16,8 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Instant;
 
 use freefall_client_core::safety::{EVENT_TAG, UserEvent, UserEventKind};
+use freefall_client_core::session::UserMonitor;
+use freefall_protocol::Mode;
 
 /// XInput2 raw event types (XI2.h).
 pub const XI_RAW_KEY_PRESS: u16 = 13;
@@ -105,9 +107,8 @@ pub fn bind_error(err: String, app_id: &str, registered: &Result<(), String>) ->
 }
 
 /// Two Escape presses at the same instant: the core arbiter's "Esc twice",
-/// which stops everything. How a stop reaches the session through
-/// `RunHooks.user_events`.
-pub fn stop_events(t: f64) -> [UserEvent; 2] {
+/// which stops everything. How a stop reaches the session.
+fn stop_events(t: f64) -> [UserEvent; 2] {
     let esc = UserEvent {
         kind: UserEventKind::KeyDown { escape: true },
         tag: 0,
@@ -120,46 +121,29 @@ pub fn stop_events(t: f64) -> [UserEvent; 2] {
 /// connection, portal closed) is reported as a stop: the user would
 /// otherwise have no way to stop the agent.
 #[derive(Debug)]
-pub struct ChannelMonitor {
-    rx: Receiver<Signal>,
+pub struct Monitor {
+    signals: Receiver<Signal>,
     start: Instant,
     dead: bool,
-    /// `idle()` keeps its own sender, so the channel never disconnects.
-    _keep: Option<Sender<Signal>>,
 }
 
-impl ChannelMonitor {
-    pub fn new() -> (ChannelMonitor, Sender<Signal>) {
-        let (tx, rx) = channel();
-        (
-            ChannelMonitor {
-                rx,
-                start: Instant::now(),
-                dead: false,
-                _keep: None,
-            },
-            tx,
-        )
-    }
-
-    /// A monitor with no OS side, for modes that post nothing (dry-run,
-    /// Guide) when no real monitor could start: it never reports anything,
-    /// in particular never a disconnect (which would read as a stop).
-    pub fn idle() -> ChannelMonitor {
-        let (tx, rx) = channel();
-        ChannelMonitor {
-            rx,
+impl Monitor {
+    /// `watch` starts the side of the system, which sends what it sees.
+    pub fn start(watch: impl FnOnce(Sender<Signal>) -> Result<(), String>) -> Result<Monitor, String> {
+        let (sender, signals) = channel();
+        watch(sender)?;
+        Ok(Monitor {
+            signals,
             start: Instant::now(),
             dead: false,
-            _keep: Some(tx),
-        }
+        })
     }
 
-    /// Events since the last call, for `RunHooks.user_events`. Never blocks.
+    /// What the user did since the last call. Never blocks.
     pub fn drain(&mut self) -> Vec<UserEvent> {
         let mut out = Vec::new();
         loop {
-            match self.rx.try_recv() {
+            match self.signals.try_recv() {
                 Ok(Signal::User(e)) => out.push(e),
                 Ok(Signal::Stop) => out.extend(stop_events(self.start.elapsed().as_secs_f64())),
                 Err(TryRecvError::Empty) => break,
@@ -176,8 +160,24 @@ impl ChannelMonitor {
     }
 }
 
+/// What the user does, as a session asks for it. A mode that acts needs a way
+/// for the user to stop it.
+pub fn user(mode: Mode, monitor: Result<Monitor, String>) -> Result<UserMonitor, String> {
+    match monitor {
+        Ok(mut monitor) => Ok(Box::new(move || monitor.drain())),
+        Err(_) if mode.posts_nothing() => Ok(Box::new(Vec::new)),
+        Err(why) => Err(format!(
+            "{} mode needs a way to stop Freefall (Esc twice on X11, the shortcut you confirm on Wayland), and there \
+             is none: {why}",
+            mode.as_str()
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use freefall_client_core::safety::{Decision, InputArbiter};
+
     use super::*;
 
     #[test]
@@ -199,7 +199,6 @@ mod tests {
             "{e}"
         );
     }
-    use freefall_client_core::safety::{Decision, InputArbiter};
 
     #[test]
     fn raw_events_map_and_xtest_is_tagged() {
@@ -230,44 +229,51 @@ mod tests {
         assert!(!is_xtest_device("AT Translated Set 2 keyboard"));
     }
 
-    fn kills(events: &[UserEvent], arbiter: &mut InputArbiter) -> bool {
-        events.iter().any(|e| arbiter.observe(*e, true) == Decision::KillAll)
+    fn started() -> (Monitor, Sender<Signal>) {
+        let mut system = None;
+        let monitor = Monitor::start(|sender| {
+            system = Some(sender);
+            Ok(())
+        });
+        (monitor.unwrap(), system.unwrap())
+    }
+
+    fn stops(events: Vec<UserEvent>) -> bool {
+        let mut arbiter = InputArbiter::default();
+        events
+            .into_iter()
+            .any(|event| arbiter.observe(event, true) == Decision::StopAll)
     }
 
     #[test]
-    fn a_stop_or_a_dead_thread_is_esc_twice_to_the_core() {
-        let (mut m, tx) = ChannelMonitor::new();
-        assert!(m.drain().is_empty());
-        let user = from_raw(XI_RAW_KEY_PRESS, 38, 3, &[9], &[], 0.1).unwrap();
-        tx.send(Signal::User(user)).unwrap();
-        assert_eq!(m.drain(), vec![user]);
-        // A single real Esc earlier does not change the outcome.
-        let mut a = InputArbiter::new();
-        assert!(!kills(
-            &[UserEvent {
-                kind: UserEventKind::KeyDown { escape: true },
-                tag: 0,
-                t: 99.0
-            }],
-            &mut a
-        ));
-        tx.send(shortcut_activated(STOP_SHORTCUT_ID).unwrap()).unwrap();
-        assert!(kills(&m.drain(), &mut a), "the stop shortcut stops everything");
+    fn a_stop_or_the_end_of_the_watch_is_esc_twice_to_the_core() {
+        let (mut monitor, system) = started();
+        assert!(monitor.drain().is_empty());
+        let key = from_raw(XI_RAW_KEY_PRESS, 38, 3, &[9], &[], 0.1).unwrap();
+        system.send(Signal::User(key)).unwrap();
+        assert_eq!(monitor.drain(), [key]);
+        system.send(shortcut_activated(STOP_SHORTCUT_ID).unwrap()).unwrap();
+        assert!(stops(monitor.drain()));
         assert_eq!(shortcut_activated("other"), None);
-        drop(tx);
-        assert!(
-            kills(&m.drain(), &mut InputArbiter::new()),
-            "a dead monitor stops everything"
-        );
-        assert!(m.drain().is_empty(), "reported once");
+        drop(system);
+        assert!(stops(monitor.drain()));
+        assert!(monitor.drain().is_empty(), "told once");
     }
 
     #[test]
-    fn an_idle_monitor_never_reports_a_stop() {
-        let mut m = ChannelMonitor::idle();
-        for _ in 0..5 {
-            assert!(m.drain().is_empty(), "no disconnect, no Esc twice");
+    fn only_a_mode_that_acts_needs_a_way_to_stop_it() {
+        let none = || Monitor::start(|_| Err("An app id is required".into()));
+        for mode in [Mode::DryRun, Mode::Guide] {
+            let mut user = user(mode, none()).unwrap();
+            assert!((0..5).all(|_| user().is_empty()), "nobody stopped it");
         }
+        let why = user(Mode::Background, none()).err().unwrap();
+        assert!(why.starts_with("background mode needs a way to stop"), "{why}");
+        assert!(why.ends_with(": An app id is required"), "{why}");
+        let (monitor, system) = started();
+        let mut user = user(Mode::Background, Ok(monitor)).unwrap();
+        system.send(Signal::Stop).unwrap();
+        assert!(stops(user()) && user().is_empty());
     }
 
     #[test]

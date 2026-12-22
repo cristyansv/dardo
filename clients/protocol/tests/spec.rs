@@ -6,9 +6,10 @@
 use std::path::PathBuf;
 
 use freefall_protocol::brain::*;
+use freefall_protocol::media::HEADER_BYTES;
 use freefall_protocol::{
-    BRAIN_TO_CLIENT, CLIENT_TO_BRAIN, ConfirmRequest, ErrorEvent, LabelUpdated, Say, SessionCreated, TaskUpdated,
-    WireCommand,
+    BRAIN_TO_CLIENT, BrainEvent, CAPABILITIES, CLIENT_TO_BRAIN, ConfirmRequest, ErrorEvent, LabelUpdated, Mode, Say,
+    SessionCreated, TaskUpdated, WireCommand,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -159,6 +160,42 @@ fn every_client_example_decodes_for_each_of_its_events() {
     let mut all: Vec<String> = CLIENT_TO_BRAIN.iter().map(|e| e.to_string()).collect();
     all.sort();
     assert_eq!(seen, all);
+}
+
+#[test]
+fn every_brain_example_is_read_for_each_of_its_events() {
+    let s = spec();
+    let mut seen = vec![];
+    for (def, d) in s["$defs"].as_object().unwrap() {
+        if d["x-direction"] != "brain-to-client" {
+            continue;
+        }
+        for name in d["x-events"].as_array().into_iter().flatten() {
+            seen.push(name.as_str().unwrap().to_string());
+            for ex in d["examples"].as_array().into_iter().flatten() {
+                let event = json!({"type": name, "id": "e", "session": "s", "ts": 1.0, "data": ex});
+                BrainEvent::parse(&event.to_string()).unwrap_or_else(|e| panic!("{def} as {name}: {e}"));
+            }
+        }
+    }
+    seen.sort();
+    let mut all = BRAIN_TO_CLIENT.to_vec();
+    all.sort();
+    assert_eq!(seen, all);
+}
+
+#[test]
+fn names_and_sizes_are_those_of_the_spec() {
+    let s = spec();
+    assert_eq!(s["x-media"]["header_bytes"], json!(HEADER_BYTES));
+    let modes = [Mode::DryRun, Mode::Background, Mode::Drive, Mode::Guide];
+    assert_eq!(s["x-modes"], json!(modes));
+    assert_eq!(s["x-default-mode"], json!(Mode::default()));
+    let platforms = [Platform::Macos, Platform::Windows, Platform::Linux];
+    let create = &s["$defs"]["SessionCreate"]["properties"];
+    assert_eq!(create["platform"]["enum"], json!(platforms));
+    let known = s["x-capabilities"].as_array().unwrap();
+    assert!(CAPABILITIES.iter().all(|can| known.contains(&json!(can))));
 }
 
 #[test]

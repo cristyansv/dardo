@@ -7,10 +7,9 @@
 //! (Wayland); both use the operations below.
 
 use freefall_client_core::backend::Input;
-use freefall_client_core::lines::Button;
-use freefall_client_core::plan::PlannedEvent;
+use freefall_client_core::plan::{Button, PlannedEvent};
 use freefall_client_core::privacy::TargetBinding;
-use freefall_client_core::protocol::Mode;
+use freefall_protocol::Mode;
 
 use crate::keysyms;
 
@@ -80,62 +79,38 @@ pub fn ops(events: &[PlannedEvent]) -> Result<Vec<Op>, String> {
 
 pub const BACKGROUND_REFUSAL: &str = "bad_command: background mode on Linux acts on elements only (press #N, type #N, focus #N); pointer and keys need drive mode";
 
-/// Background and dry-run input: posts nothing. Drive mode gets a real backend.
+/// The hands of every mode but Drive.
 pub struct ElementsOnly;
 
 impl Input for ElementsOnly {
     fn name(&self) -> &'static str {
         "at-spi"
     }
-    fn post(
-        &mut self,
-        _events: &[PlannedEvent],
-        mode: Mode,
-        _target: Option<TargetBinding>,
-    ) -> Result<&'static str, String> {
-        match mode {
-            Mode::Background => Err(BACKGROUND_REFUSAL.into()),
-            Mode::Drive => Err("bad_command: drive mode was not set up for this session".into()),
-            Mode::DryRun | Mode::Guide => Err("bad_command: this mode posts nothing".into()),
-        }
+    fn post(&mut self, _: &[PlannedEvent], _: Mode, _: Option<TargetBinding>) -> Result<(), String> {
+        Err(BACKGROUND_REFUSAL.into())
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use freefall_client_core::plan::{Mapping, plan};
+    use freefall_client_core::testing::command;
+
     use super::*;
 
     #[test]
-    fn scroll_commands_keep_the_page_direction() {
-        // Public #322: `scroll X Y DX DY` is in screenshot pixels, DY > 0
-        // down. 120 px (the brain's NOTCH_PX) are one click.
-        use freefall_client_core::lines::parse;
-        use freefall_client_core::plan::{Mapping, plan};
-
-        let map = Mapping {
-            region: [0.0, 0.0, 128.0, 96.0],
-            frame: [128, 96],
+    fn a_line_that_scrolls_keeps_the_direction_of_the_page() {
+        let picture = Mapping {
+            region: [0.0, 0.0, 1280.0, 800.0],
+            frame: [1280, 800],
         };
-        let scroll = |s: &str| ops(&plan(&parse(s).unwrap(), &map).unwrap()).unwrap();
-        assert_eq!(
-            scroll("scroll 64 48 0 360")[1..],
-            [Op::Scroll { x_button: 5, count: 3 }]
-        );
-        assert_eq!(
-            scroll("scroll 64 48 80 -120")[1..],
-            [
-                Op::Scroll { x_button: 4, count: 1 },
-                Op::Scroll { x_button: 7, count: 1 },
-            ]
-        );
-        assert_eq!(scroll("scroll 64 48 0 3")[1..], [Op::Scroll { x_button: 5, count: 1 }]);
-        assert_eq!(
-            scroll("scroll 64 48 -80000 0")[1..],
-            [Op::Scroll {
-                x_button: 6,
-                count: 100
-            }]
-        );
+        let scroll = |line: &str| ops(&plan(&command(line), Some(&picture)).unwrap()).unwrap()[1..].to_vec();
+        let click = |x_button, count| Op::Scroll { x_button, count };
+        // In pixels of the picture, down and right; 120 are one click.
+        assert_eq!(scroll("scroll 64 48 0 360"), [click(5, 3)]);
+        assert_eq!(scroll("scroll 64 48 80 -120"), [click(4, 1), click(7, 1)]);
+        assert_eq!(scroll("scroll 64 48 0 3"), [click(5, 1)]);
+        assert_eq!(scroll("scroll 64 48 -80000 0"), [click(6, 100)]);
     }
 
     #[test]
@@ -145,8 +120,8 @@ mod tests {
             PlannedEvent::MouseDown { button: Button::Left },
             PlannedEvent::MouseUp { button: Button::Left },
             PlannedEvent::Scroll { dx: 0, dy: -6 },
-            PlannedEvent::KeyDown { key: "ctrl".into() },
-            PlannedEvent::KeyUp { key: "ctrl".into() },
+            PlannedEvent::KeyDown { key: "control".into() },
+            PlannedEvent::KeyUp { key: "control".into() },
             PlannedEvent::Unicode { text: "é\n".into() },
             PlannedEvent::Sleep { ms: 5 },
         ];
@@ -186,10 +161,8 @@ mod tests {
     }
 
     #[test]
-    fn background_never_posts_coordinates() {
-        let mut i = ElementsOnly;
-        let r = i.post(&[PlannedEvent::MouseMove { x: 1.0, y: 1.0 }], Mode::Background, None);
-        assert_eq!(r, Err(BACKGROUND_REFUSAL.into()));
-        assert!(i.post(&[], Mode::Guide, None).is_err());
+    fn without_drive_mode_the_pointer_stays_where_it_is() {
+        let refused = ElementsOnly.post(&[PlannedEvent::MouseMove { x: 1.0, y: 1.0 }], Mode::Background, None);
+        assert_eq!(refused, Err(BACKGROUND_REFUSAL.into()));
     }
 }

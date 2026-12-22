@@ -1,19 +1,21 @@
 //! Windows.Graphics.Capture. Full screen (the default): one capture item for
 //! the chosen monitor. Private mode (opt-in): one item per top-level window of
-//! the bound app instance, composited on black; no window means no frame,
+//! the bound app instance, put together on black; no window means no frame,
 //! and a failed window capture means no frame (never a fallback to the
-//! monitor). D3D11 staging readback, then JPEG through WIC.
+//! monitor). D3D11 staging readback.
 //!
 //! Capture sessions stay open between frames, so Windows keeps its yellow
 //! capture border around what is being shared for the whole run: the
-//! system's own live indicator, next to the client's disclosure line.
+//! system's own live indicator.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use freefall_client_core::backend::{Capture, Frame};
+use freefall_client_core::canvas::Canvas;
 use freefall_client_core::privacy::{CapturePlan, TargetBinding, WindowInfo};
-use freefall_client_core::protocol::DisplayInfo;
+use freefall_picture::Picture;
+use freefall_protocol::brain::Display;
 use windows::Graphics::Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession};
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
@@ -34,9 +36,8 @@ use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemIntero
 use windows::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
 use windows::core::{BOOL, Interface};
 
-use super::jpeg::Jpeg;
 use super::probe;
-use crate::frame::{self, Bgra, Layer};
+use crate::frame;
 use crate::winlist;
 
 const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
@@ -87,7 +88,7 @@ impl D3d {
         Ok(D3d { device, context, winrt })
     }
 
-    fn read(&self, texture: &ID3D11Texture2D, size: SizeInt32) -> Result<Bgra, String> {
+    fn read(&self, texture: &ID3D11Texture2D, size: SizeInt32) -> Result<Picture, String> {
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         // SAFETY: valid out pointer; the staging texture is created, copied,
         // mapped and unmapped on this thread, and read only while mapped.
@@ -107,21 +108,22 @@ impl D3d {
             self.context
                 .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
                 .map_err(err("map"))?;
-            let w = (size.Width.max(1) as u32).min(desc.Width);
-            let h = (size.Height.max(1) as u32).min(desc.Height);
+            let w = (size.Width.max(1) as u32).min(desc.Width) as usize;
+            let h = (size.Height.max(1) as u32).min(desc.Height) as usize;
             let pitch = mapped.RowPitch as usize;
-            let row = w as usize * 4;
             // D3D11 guarantees `pitch` bytes per row except the last, which
             // may end right after its pixels: never claim more than that.
-            let img = if mapped.pData.is_null() || h == 0 || row == 0 || pitch < row {
-                Err("capture: short texture readback".into())
-            } else {
-                let len = pitch * (h as usize - 1) + row;
-                let bytes = std::slice::from_raw_parts(mapped.pData as *const u8, len);
-                Bgra::from_rows(w, h, pitch, bytes)
+            let length = match mapped.pData.is_null() {
+                true => 0,
+                false => pitch * h.saturating_sub(1) + pitch.min(w * 4),
             };
+            let rows = match length {
+                0 => &[],
+                _ => std::slice::from_raw_parts(mapped.pData as *const u8, length),
+            };
+            let picture = Picture::from_rows(w, h, pitch, rows, |[blue, green, red, _]| [*red, *green, *blue]);
             self.context.Unmap(&staging, 0);
-            img
+            picture.map_err(|why| format!("capture: {why}"))
         }
     }
 }
@@ -132,7 +134,7 @@ struct Stream {
     pool: Direct3D11CaptureFramePool,
     session: GraphicsCaptureSession,
     size: SizeInt32,
-    last: Option<Bgra>,
+    last: Option<Picture>,
 }
 
 impl Stream {
@@ -153,7 +155,7 @@ impl Stream {
     /// The newest frame: drain what Windows queued, keep the last, read it
     /// back. Waits for the first frame; later, an unchanged screen reuses the
     /// previous one.
-    fn latest(&mut self, d3d: &D3d) -> Result<&Bgra, String> {
+    fn latest(&mut self, d3d: &D3d) -> Result<&Picture, String> {
         let deadline = Instant::now()
             + if self.last.is_none() {
                 FIRST_FRAME_WAIT
@@ -216,6 +218,14 @@ struct Monitor {
     rect: [i32; 4],
 }
 
+impl Monitor {
+    /// `[x, y, w, h]`.
+    fn bounds(&self) -> [f64; 4] {
+        let [left, top, right, bottom] = self.rect;
+        [left, top, right - left, bottom - top].map(f64::from)
+    }
+}
+
 unsafe extern "system" fn collect_monitor(m: HMONITOR, _: HDC, _: *mut RECT, lparam: LPARAM) -> BOOL {
     // SAFETY: lparam is the &mut Vec<(HMONITOR, bool, RECT)> passed below.
     let out = unsafe { &mut *(lparam.0 as *mut Vec<(HMONITOR, bool, RECT)>) };
@@ -245,9 +255,15 @@ fn monitors() -> Vec<Monitor> {
         .collect()
 }
 
+/// The app a window belongs to: of a Store app frame the app, not the frame
+/// host.
+fn belongs_to(hwnd: isize, target: TargetBinding) -> bool {
+    let (pid, _) = probe::owner_of(probe::hwnd(hwnd));
+    pid == target.pid && probe::start_time(pid) == Some(target.start_time)
+}
+
 pub struct WinCapture {
     d3d: D3d,
-    jpeg: Jpeg,
     monitors: Vec<Monitor>,
     /// Open streams: monitors keyed by -(display id), windows by HWND.
     streams: HashMap<isize, Stream>,
@@ -273,7 +289,6 @@ impl WinCapture {
         }
         Ok(WinCapture {
             d3d: D3d::new()?,
-            jpeg: Jpeg::new()?,
             monitors,
             streams: HashMap::new(),
             target,
@@ -302,7 +317,7 @@ impl WinCapture {
         self.monitors = fresh;
     }
 
-    fn monitor_stream(&mut self, display: u32) -> Result<(&Bgra, [i32; 4]), String> {
+    fn monitor_picture(&mut self, display: u32) -> Result<(&Picture, [f64; 4]), String> {
         self.refresh_layout();
         let m = *self
             .monitors
@@ -317,10 +332,10 @@ impl WinCapture {
         }
         let d3d = &self.d3d;
         let img = self.streams.get_mut(&key).unwrap().latest(d3d)?;
-        Ok((img, m.rect))
+        Ok((img, m.bounds()))
     }
 
-    fn window_image(&mut self, hwnd: isize) -> Result<&Bgra, String> {
+    fn window_picture(&mut self, hwnd: isize) -> Result<&Picture, String> {
         if !self.streams.contains_key(&hwnd) {
             // SAFETY: a top-level window handle of the bound target, checked by the caller.
             let item: GraphicsCaptureItem =
@@ -330,24 +345,6 @@ impl WinCapture {
         let d3d = &self.d3d;
         self.streams.get_mut(&hwnd).unwrap().latest(d3d)
     }
-
-    fn encode(&self, img: Bgra, owner: Option<TargetBinding>) -> Result<Frame, String> {
-        let img = frame::fit(img, frame::MAX_EDGE);
-        Ok(Frame {
-            jpeg: self.jpeg.encode(&img)?,
-            width: img.width,
-            height: img.height,
-            owner,
-        })
-    }
-}
-
-fn intersect(a: [f64; 4], b: [f64; 4]) -> Option<[f64; 4]> {
-    let x1 = a[0].max(b[0]);
-    let y1 = a[1].max(b[1]);
-    let x2 = (a[0] + a[2]).min(b[0] + b[2]);
-    let y2 = (a[1] + a[3]).min(b[1] + b[3]);
-    (x2 > x1 && y2 > y1).then_some([x1, y1, x2 - x1, y2 - y1])
 }
 
 impl Capture for WinCapture {
@@ -355,17 +352,20 @@ impl Capture for WinCapture {
         self.refresh_layout();
     }
 
-    fn displays(&self) -> Vec<DisplayInfo> {
+    fn displays(&self) -> Vec<Display> {
         // Per-monitor DPI aware: points are physical pixels on Windows.
         self.monitors
             .iter()
             .enumerate()
-            .map(|(i, m)| DisplayInfo {
-                id: i as u32 + 1,
-                width_pt: (m.rect[2] - m.rect[0]) as f64,
-                height_pt: (m.rect[3] - m.rect[1]) as f64,
-                scale: 1.0,
-                origin: [m.rect[0] as f64, m.rect[1] as f64],
+            .map(|(i, m)| {
+                let [x, y, width_pt, height_pt] = m.bounds();
+                Display {
+                    id: i as u32 + 1,
+                    width_pt,
+                    height_pt,
+                    scale: 1.0,
+                    origin: [x, y],
+                }
             })
             .collect()
     }
@@ -374,74 +374,39 @@ impl Capture for WinCapture {
         // Layout is refreshed by the session (refresh()) before this read
         // each capture cycle; never the startup layout (#748).
         let m = self.monitors.get(display.checked_sub(1)? as usize)?;
-        Some([
-            m.rect[0] as f64,
-            m.rect[1] as f64,
-            (m.rect[2] - m.rect[0]) as f64,
-            (m.rect[3] - m.rect[1]) as f64,
-        ])
+        Some(m.bounds())
     }
 
     fn windows(&self) -> Vec<WindowInfo> {
         probe::windows().into_iter().map(|(_, w)| w).collect()
     }
 
-    fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String> {
-        let Some(keep) = &plan.keep else {
-            // Full screen: the monitor, cropped to the plan's region.
-            let (img, rect) = self.monitor_stream(display)?;
-            let img = frame::crop(img, [rect[0] as f64, rect[1] as f64], plan.region)?;
-            return self.encode(img, None);
-        };
+    fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Option<Frame>, String> {
+        // A point is a pixel here.
+        let mut canvas = Canvas::new(plan, [1.0; 2]);
+        if plan.keep.is_none() {
+            let (picture, bounds) = self.monitor_picture(display)?;
+            canvas.show(picture, bounds);
+            return Ok(canvas.frame(None));
+        }
         // Private mode: only the bound instance's own windows, each from its
-        // own capture item. Anything missing fails closed.
+        // own capture item.
         let target = self.target.ok_or("capture: Private mode without a bound target")?;
-        let windows = probe::windows();
-        let order = winlist::paint_order(&windows, target);
-        let mut wanted: Vec<(isize, [f64; 4], [f64; 4])> = Vec::new();
+        let mut order = winlist::paint_order(&probe::windows(), target);
+        order.retain(|(_, rect)| plan.shows(*rect));
+        // Close the streams of windows that are gone; those of monitors stay.
+        self.streams
+            .retain(|key, _| *key < 0 || order.iter().any(|(hwnd, _)| hwnd == key));
         for (hwnd, rect) in order {
-            // The app the window belongs to (a Store app frame: the app, not the frame host).
-            let (pid, _) = probe::owner_of(probe::hwnd(hwnd));
-            if pid != target.pid || probe::start_time(pid) != Some(target.start_time) {
-                return Err("capture: a window changed owner".into());
-            }
-            for k in keep {
-                if let Some(part) = intersect(rect, *k) {
-                    wanted.push((hwnd, rect, part));
-                }
-            }
-        }
-        if wanted.is_empty() {
-            return Err("capture: no window of the target app on screen".into());
-        }
-        // Close streams of windows that are gone; the monitor streams stay.
-        let live: Vec<isize> = wanted.iter().map(|(h, _, _)| *h).collect();
-        self.streams.retain(|k, _| *k < 0 || live.contains(k));
-        let mut images: Vec<(Bgra, [f64; 4], [f64; 4])> = Vec::new();
-        for (hwnd, rect, part) in wanted {
-            let img = self.window_image(hwnd)?.clone();
-            // Checked again after the read: a Store frame can be handed to
-            // another app between the check above and the capture. Its pixels
-            // are dropped, never composited.
-            let (pid, _) = probe::owner_of(probe::hwnd(hwnd));
-            if pid != target.pid || probe::start_time(pid) != Some(target.start_time) {
+            let picture = self.window_picture(hwnd);
+            // Asked only now: until then a window may be closed, and a Store
+            // frame be handed to another app. Its pixels are never shown.
+            if belongs_to(hwnd, target) {
+                canvas.show(picture?, rect);
+            } else {
                 self.streams.remove(&hwnd);
-                continue;
             }
-            images.push((img, rect, part));
         }
-        if images.is_empty() {
-            return Err("capture: no window of the target app on screen".into());
-        }
-        let layers: Vec<Layer> = images
-            .iter()
-            .map(|(image, rect, part)| Layer {
-                image,
-                origin: [rect[0], rect[1]],
-                keep: *part,
-            })
-            .collect();
-        let img = frame::composite(plan.region, &layers);
-        self.encode(img, Some(target))
+        Ok(canvas.frame(Some(target)))
     }
 }

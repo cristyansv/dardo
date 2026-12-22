@@ -14,8 +14,9 @@
 //! password field.
 
 use freefall_client_core::backend::{Accessibility, AxAction};
+use freefall_client_core::plan::Mapping;
 use freefall_client_core::privacy::{AxNode, TargetBinding};
-use freefall_client_core::protocol::AxElement;
+use freefall_protocol::brain::AxElement;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationExpandCollapsePattern,
@@ -67,8 +68,6 @@ unsafe fn cached_bool(e: &IUIAutomationElement, id: i32) -> bool {
 }
 
 pub struct WinAx {
-    /// Background mode (#747): focus-stealing UIA actions are refused.
-    background: bool,
     uia: IUIAutomation,
     cache: IUIAutomationCacheRequest,
     /// Live elements of the last read, indexed by `UiaElement::handle`.
@@ -77,7 +76,7 @@ pub struct WinAx {
 }
 
 impl WinAx {
-    pub fn new(background: bool) -> Result<WinAx, String> {
+    pub fn new() -> Result<WinAx, String> {
         // SAFETY: COM is initialized (MTA) by win::init.
         unsafe {
             let uia: IUIAutomation =
@@ -95,7 +94,6 @@ impl WinAx {
                 .SetTreeFilter(&uia.ControlViewCondition().map_err(err("control view"))?)
                 .map_err(err("tree filter"))?;
             Ok(WinAx {
-                background,
                 uia,
                 cache,
                 store: Vec::new(),
@@ -186,16 +184,17 @@ impl WinAx {
     }
 }
 
-fn map_rects(e: &mut UiaElement, region: [f64; 4], frame: [u32; 2]) {
-    let r = e.rect;
-    e.rect = uia::frame_rect([r[0] as f64, r[1] as f64, r[2] as f64, r[3] as f64], region, frame);
+/// From the pixels of the screen to those of the picture. The program is
+/// aware of the DPI of each display, so that a point is a pixel.
+fn map_rects(e: &mut UiaElement, picture: &Mapping) {
+    e.rect = picture.to_picture(e.rect.map(|side| side as f64));
     for c in &mut e.children {
-        map_rects(c, region, frame);
+        map_rects(c, picture);
     }
 }
 
 impl Accessibility for WinAx {
-    fn tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
+    fn tree(&mut self, target: TargetBinding, picture: &Mapping) -> Result<Vec<AxNode>, String> {
         self.store.clear();
         self.last.clear();
         if probe::start_time(target.pid) != Some(target.start_time) {
@@ -223,14 +222,14 @@ impl Accessibility for WinAx {
                 Err(_) => continue, // closed between the list and the read
             };
             let mut e = self.read(&root, false, 0)?;
-            map_rects(&mut e, region, frame);
+            map_rects(&mut e, picture);
             self.last.push(e);
         }
         let start = probe::memo_start_time();
         Ok(self.last.iter().map(|e| uia::to_ax(e, &start)).collect())
     }
 
-    fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
+    fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<(), String> {
         let start = probe::memo_start_time();
         let found = uia::locate(&self.last, element, &start, target)
             .ok_or("stale_target")?
@@ -256,7 +255,7 @@ impl Accessibility for WinAx {
         } else {
             None
         };
-        let act = uia::plan_act(&e, action, current.as_deref(), self.background)?;
+        let act = uia::plan_act(&e, action, current.as_deref())?;
         // SAFETY: pattern calls on a live element of the bound target.
         unsafe {
             match &act {
@@ -281,7 +280,6 @@ impl Accessibility for WinAx {
                     .and_then(|p| p.SetValue(&BSTR::from(v.as_str()))),
             }
         }
-        .map_err(err("act"))?;
-        Ok(act.via())
+        .map_err(err("act"))
     }
 }

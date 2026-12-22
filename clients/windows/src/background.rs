@@ -9,8 +9,7 @@
 //! path. Posted messages do not change the keyboard state, so shortcuts with
 //! modifiers (ctrl+s) are refused here: they need drive mode.
 
-use freefall_client_core::lines::Button;
-use freefall_client_core::plan::PlannedEvent;
+use freefall_client_core::plan::{Button, PlannedEvent};
 
 use crate::keys::{self, Vk};
 
@@ -48,21 +47,6 @@ fn button_msgs(b: Button) -> (u32, u32, usize) {
         Button::Middle => (WM_MBUTTONDOWN, WM_MBUTTONUP, MK_MBUTTON),
     }
 }
-
-const MODIFIER_NAMES: [&str; 12] = [
-    "cmd",
-    "win",
-    "rightcmd",
-    "shift",
-    "rightshift",
-    "control",
-    "ctrl",
-    "rightcontrol",
-    "option",
-    "alt",
-    "rightoption",
-    "fn",
-];
 
 /// The messages for planned events. Mouse events need a point first (every
 /// planned click starts with a move); modifier keys are refused.
@@ -107,10 +91,10 @@ pub fn messages(events: &[PlannedEvent]) -> Result<Vec<Msg>, String> {
                 }
             }
             PlannedEvent::KeyDown { key } | PlannedEvent::KeyUp { key } => {
-                if MODIFIER_NAMES.contains(&key.to_ascii_lowercase().as_str()) {
-                    return Err("bad_command: shortcuts with modifiers need drive mode on Windows".into());
-                }
                 let vk = match keys::virtual_key(key)? {
+                    Vk::Code(vk) if keys::MODIFIER_VKS.contains(&vk) => {
+                        return Err("bad_command: shortcuts with modifiers need drive mode on Windows".into());
+                    }
                     Vk::Code(vk) => vk,
                     Vk::NeedsLayout(c) => {
                         // A punctuation key in background: its character, typed.

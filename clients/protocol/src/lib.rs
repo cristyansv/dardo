@@ -1,11 +1,8 @@
-//! Client <-> brain wire contract, v1, shared by the Rust clients and the
-//! Rust brain. The source of truth is `protocol/freefall-protocol.v1.json`;
-//! `clients/core/tests/spec.rs` checks the client side of this file against
-//! it and `clients/protocol/tests/spec.rs` the brain side ([`brain`]).
+//! What an app and the brain say to each other, v1. The source of truth is
+//! `protocol/freefall-protocol.v1.json`: `tests/spec.rs` checks every type
+//! here against it.
 //!
-//! The client payload types below are what the Windows and Linux clients
-//! send (a subset of each schema). [`brain`] holds what the brain receives:
-//! every field of every client-to-brain payload.
+//! What the brain says is below; [`brain`] has what an app says to it.
 
 pub mod brain;
 pub mod media;
@@ -15,7 +12,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub const SESSION_PATH: &str = "/v1/session";
-pub const DEFAULT_BRAIN_URL: &str = "ws://127.0.0.1:8765/v1/session";
 
 pub mod ev {
     // client -> brain
@@ -34,12 +30,10 @@ pub mod ev {
     pub const LIVE_STOP: &str = "live.stop";
     pub const AX_RESULT: &str = "ax.result";
     pub const AX_ELEMENTS: &str = "ax.elements";
-    /// macOS app companion events; this skeleton does not send them yet.
     pub const MEMORY_SET: &str = "memory.set";
     pub const ROUTINES_SET: &str = "routines.set";
     pub const ANSWER_INSERT: &str = "answer.insert";
-    /// TODO(draw): drawing feedback (docs/draw.md); sent only by clients with
-    /// the `draw` capability, which this client does not have yet.
+    /// Only from an app with the `draw` capability.
     pub const DRAW_EVENT: &str = "draw.event";
     // brain -> client
     pub const SESSION_CREATED: &str = "session.created";
@@ -98,7 +92,8 @@ pub const BRAIN_TO_CLIENT: [&str; 15] = [
     ev::AX_QUERY,
 ];
 
-/// Capabilities this skeleton implements. `live` and `voice.out` come later.
+/// What the apps of this repository can do: answer what accessibility lists,
+/// and send that with each picture.
 pub const CAPABILITIES: [&str; 2] = ["ax.query", "ax.elements"];
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -111,8 +106,8 @@ pub enum Mode {
     Background,
     /// Post real input; needs explicit drive consent.
     Drive,
-    /// Explain, point and draw; never act. The client refuses every
-    /// input-posting command itself, whatever the brain sends.
+    /// Explain, point and draw; never act. The app refuses every line that
+    /// would, whatever the brain sends.
     Guide,
 }
 
@@ -140,22 +135,6 @@ impl Mode {
     }
 }
 
-/// `platform` in session.create: which keyboard the planner writes for
-/// (ctrl shortcuts on Windows and Linux, cmd on macOS).
-pub const PLATFORMS: [&str; 3] = ["macos", "windows", "linux"];
-
-/// The platform a client binary declares, from its name: "freefall-windows/…"
-/// is windows, "freefall-linux/…" linux. Other names (tests) declare none and
-/// the brain assumes macOS.
-pub fn platform_of(client_name: &str) -> Option<&'static str> {
-    let base = client_name.split('/').next().unwrap_or_default();
-    match base {
-        "freefall-windows" => Some("windows"),
-        "freefall-linux" => Some("linux"),
-        _ => None,
-    }
-}
-
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Envelope {
     #[serde(rename = "type")]
@@ -169,162 +148,12 @@ pub struct Envelope {
     pub data: Value,
 }
 
-// ------------------------------------------------------------------ client -> brain
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct DisplayInfo {
-    pub id: u32,
-    pub width_pt: f64,
-    pub height_pt: f64,
-    pub scale: f64,
-    pub origin: [f64; 2],
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct SessionCreate {
-    pub client: String,
-    pub displays: Vec<DisplayInfo>,
-    pub modes: Vec<Mode>,
-    pub mode: Mode,
-    pub input_backend: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub target_app: Option<String>,
-    pub capabilities: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub drive_consent: Option<bool>,
-    /// macos, windows or linux; absent: the brain assumes its own OS.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub platform: Option<String>,
-    /// The owner proof of a client whose launcher started the brain: a
-    /// fresh nonce and HMAC-SHA256(token, "freefall owner app\n" + nonce).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub owner_nonce: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub owner_proof: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct FrameMeta {
-    pub seq: u32,
-    pub width: u32,
-    pub height: u32,
-    pub display: u32,
-    pub scale: f64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub changed_rect: Option<Vec<i64>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub region: Option<[f64; 4]>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub windows: Option<u32>,
-    /// When the pixels were captured (session clock, never after the frame's
-    /// ts). The brain counts a frame captured after a command's `at` as
-    /// showing it, even when the frame arrives before the acknowledgement.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub captured: Option<f64>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct CommandResult {
-    pub cmd_id: String,
-    pub ok: bool,
-    pub at: f64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub observed: Option<Value>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct CommandResults {
-    pub results: Vec<CommandResult>,
-}
-
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum NackScope {
     UserInput,
     Escape,
     Permission,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct InputNack {
-    pub scope: NackScope,
-    pub cmd_ids: Vec<String>,
-    pub released: Vec<String>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct ConfirmReply {
-    pub confirm_id: String,
-    pub approved: bool,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
-pub struct Point {
-    pub x: f64,
-    pub y: f64,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct ClientState {
-    pub held: Vec<String>,
-    /// The target's name when it is frontmost, else null: never another app's name.
-    pub frontmost_app: Option<String>,
-    pub pointer: Point,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub drive_consent: Option<bool>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
-pub struct AxElement {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub n: Option<u32>,
-    pub role: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub placeholder: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub value: Option<String>,
-    /// `Some(false)` for a disabled element; omitted when enabled.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub enabled: Option<bool>,
-    /// Title and text of the dialog, sheet or alert the element sits in
-    /// (`Delete "Report 12"? This cannot be undone.`), for the brain's
-    /// safety gate; omitted outside a dialog.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dialog: Option<String>,
-    pub x: i64,
-    pub y: i64,
-    pub w: i64,
-    pub h: i64,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct AxElements {
-    pub table: String,
-    pub frame_seq: u32,
-    pub frame: [u32; 2],
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub elements: Option<Vec<AxElement>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub truncated: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub unchanged: Option<bool>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct AxResult {
-    pub query_id: String,
-    pub app: Option<String>,
-    pub elements: Vec<AxElement>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub frame: Option<[u32; 2]>,
 }
 
 // ------------------------------------------------------------------ brain -> client
@@ -612,15 +441,6 @@ mod tests {
         assert_eq!(Label::parse("Waiting for you"), Some(Label::Asking));
         assert_eq!(Label::parse("Idle"), None);
         assert_eq!(Label::ALL.map(Label::is_rest), [true, false, false, false, true]);
-    }
-
-    #[test]
-    fn platform_comes_from_the_client_binary() {
-        assert_eq!(platform_of("freefall-windows/0.1"), Some("windows"));
-        assert_eq!(platform_of("freefall-linux/0.1"), Some("linux"));
-        assert_eq!(platform_of("freefall-test/0.1"), None);
-        assert_eq!(platform_of("freefall-windows-evil/0.1"), None);
-        assert!(PLATFORMS.contains(&"windows"));
     }
 
     #[test]
