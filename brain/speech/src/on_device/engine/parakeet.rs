@@ -43,7 +43,7 @@ impl Parakeet {
 }
 
 impl Engine for Parakeet {
-    fn transcribe(&mut self, wave: &[f32], _language: &str, run: &RunOptions) -> ort::Result<String> {
+    fn transcribe(&mut self, wave: &[f32], _languages: &[&str], run: &RunOptions) -> ort::Result<String> {
         let rows = self.mel.rows(wave);
         let count = rows.len() / BANDS;
         let heard = self.encoder.run_with_options(

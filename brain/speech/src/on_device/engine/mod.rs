@@ -5,6 +5,7 @@ mod mel;
 mod noise;
 mod parakeet;
 mod runtime;
+mod surest;
 mod vocabulary;
 mod worker;
 
@@ -20,18 +21,18 @@ use mel::RATE;
 use noise::Noise;
 use worker::{Recording, WORKER};
 
-/// `language`: a code, or empty for a model that hears which it is.
+/// `languages`: codes of those the user may be speaking.
 pub(super) async fn transcribe(
     model: &'static SpeechModel,
     store: &Store,
     samples: Samples,
     rate: u32,
-    language: &'static str,
+    languages: &[&'static str],
 ) -> Result<String, SpeechError> {
     let recording = Recording {
         samples,
         rate,
-        language,
+        languages: languages.to_vec(),
     };
     WORKER.transcribe(model, store, recording).await
 }
@@ -42,7 +43,7 @@ pub(super) async fn transcribe(
 pub(super) async fn warm(
     model: &'static SpeechModel,
     store: &Store,
-    language: &'static str,
+    languages: &[&'static str],
 ) -> Result<(), SpeechError> {
     let noise = Noise::new();
     let hiss = noise.series(0).map(|x| (30.0 * x) as i16);
@@ -50,16 +51,16 @@ pub(super) async fn warm(
     let recording = Recording {
         samples: hiss,
         rate: RATE,
-        language,
+        languages: languages.to_vec(),
     };
     WORKER.warm(model, store, recording).await
 }
 
 /// A loaded model.
 trait Engine {
-    /// `wave` is mono, from -1 to 1, at `RATE`. `run` can end the work from
-    /// another thread.
-    fn transcribe(&mut self, wave: &[f32], language: &str, run: &RunOptions) -> ort::Result<String>;
+    /// `wave` is mono, from -1 to 1, at `RATE`. Without `languages` it finds
+    /// out by itself. `run` can end the work from another thread.
+    fn transcribe(&mut self, wave: &[f32], languages: &[&str], run: &RunOptions) -> ort::Result<String>;
 }
 
 type LoadError = Box<dyn std::error::Error>;
