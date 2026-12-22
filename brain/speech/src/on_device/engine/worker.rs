@@ -126,7 +126,7 @@ impl Request {
         let spec = self.model.spec;
         if !self.store.has(self.model) {
             return Err(SpeechError::Local(format!(
-                "The speech model {spec} is not downloaded. Download it in Settings > Voice, or run: freefall \
+                "The speech model {spec} is not here yet. The app fetches it by itself; in a terminal, run: freefall \
                  speech-model install {spec}"
             )));
         }
@@ -335,7 +335,7 @@ mod tests {
         let t = setup();
         assert_eq!(
             t.ask(&MISSING, "").await.unwrap_err(),
-            "The speech model missing:1 is not downloaded. Download it in Settings > Voice, or run: freefall \
+            "The speech model missing:1 is not here yet. The app fetches it by itself; in a terminal, run: freefall \
              speech-model install missing:1"
         );
         assert_eq!(

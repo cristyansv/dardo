@@ -221,9 +221,7 @@ fn to_do(config: &Config, app: Option<&App>, facts: &Facts) -> Vec<String> {
             .collect();
     }
     let next = match app {
-        Some(app) if app.is_here() => {
-            "Try a request in Freefall.app: hold the talk shortcut, or click its menu bar icon and type."
-        }
+        Some(app) if app.is_here() => "Try a request in Freefall.app: say it, or hold the talk keys and say it.",
         _ if !facts.brains.is_empty() => "The brain is running.",
         _ => "Start the brain with: freefall serve",
     };
@@ -359,10 +357,7 @@ All good. The brain is running.";
     fn the_app_comes_first_and_has_keys_of_its_own() {
         for (lacks, end) in [
             (vec![Lack::Screen], "To fix (1):\n  1. Freefall cannot see the screen. "),
-            (
-                vec![],
-                "All good. Try a request in Freefall.app: hold the talk shortcut, ",
-            ),
+            (vec![], "All good. Try a request in Freefall.app: say it, "),
         ] {
             let app = app(|check| check.lacks = lacks.into_iter().collect());
             let report = report(&config(&[]), Some(&app), &facts()).join("\n");

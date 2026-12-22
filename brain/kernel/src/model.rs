@@ -262,11 +262,9 @@ impl ModelError {
     /// What the user can do about it, in one sentence.
     pub fn next_step(&self) -> Option<&'static str> {
         match self.cause {
-            Cause::Status { code: 401 | 403, .. } => {
-                Some("Re-enter the key in Settings > Models (or check the key variable for the command line).")
-            }
-            Cause::Status { code: 429, .. } => Some("Wait a minute or pick another model."),
-            Cause::Status { code, .. } if BLIPS.contains(&code) => Some("Try again in a minute or pick another model."),
+            Cause::Status { code: 401 | 403, .. } => Some("Check your key for this service."),
+            Cause::Status { code: 429, .. } => Some("Wait a minute, then try again."),
+            Cause::Status { code, .. } if BLIPS.contains(&code) => Some("Try again in a minute."),
             Cause::Network | Cause::TimedOut => Some("Check your connection or proxy, then try again."),
             _ => None,
         }

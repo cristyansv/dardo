@@ -74,8 +74,8 @@ impl Endpoint {
         }
         let vendor = self.name.split(':').next().unwrap_or_default();
         let hint = format!(
-            " Freefall asked this server for the model \"{}\", from the `provider` setting. Pick a model the server has: \
-             in the app, Settings > Models; in ~/.config/freefall/config.toml, provider = \"{vendor}:<model name>\".",
+            " Freefall asked this server for the model \"{}\", from the `provider` setting. Name one that the server has \
+             in ~/.config/freefall/config.toml: provider = \"{vendor}:<model name>\".",
             self.name
         );
         e.with_hint(&hint).into()

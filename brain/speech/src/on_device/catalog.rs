@@ -58,7 +58,7 @@ pub static MODELS: &[SpeechModel] = if cfg!(feature = "engine") { ALL } else { &
 
 /// For somebody who has none.
 pub const HOW_TO_GET_ONE: &str = if cfg!(feature = "engine") {
-    "Download one in Settings > Voice, or run: freefall speech-model install"
+    "Run: freefall speech-model install"
 } else {
     "This Freefall runs none itself: start whisper.cpp's whisper-server and set stt to whisper-local"
 };
