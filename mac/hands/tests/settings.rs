@@ -16,7 +16,7 @@ fn main() {
 #[cfg(target_os = "macos")]
 mod settings {
     use std::sync::Arc;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use freefall_hands::{Brake, Layout, MacWorkspace, Order, Quartz, Runner, Scope};
     use freefall_protocol::Mode;
@@ -61,12 +61,16 @@ mod settings {
             "Ajustes de Pantallas",
             "Login Items settings",
         ];
+        let mut patience = Duration::from_secs(5);
         for page in pages {
             let start = Instant::now();
             let order = Order::Open(page.into());
             let done = runner.run(&order, &scope, &Brake::default().ticket());
-            println!("{:>8.2?}  {page}", start.elapsed());
+            let took = start.elapsed();
+            println!("{took:>8.2?}  {page}");
             done.unwrap_or_else(|refused| panic!("{page}: {refused:?}"));
+            assert!(took < patience, "the window does not say that it shows {page}");
+            patience = Duration::from_secs(1);
         }
         assert_eq!(desk.front(), in_front, "they stayed behind");
         drop(settings);
