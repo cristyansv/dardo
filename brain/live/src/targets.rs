@@ -157,9 +157,10 @@ pub fn ends(line: &str) -> Vec<Point> {
 
 #[cfg(test)]
 mod tests {
+    use tokio::time::{Instant, sleep};
+
     use super::*;
     use crate::testing::{World, button};
-    use tokio::time::{Instant, sleep};
 
     /// A screen with a search field at 1036,568 and a button at 1200,568.
     fn targets() -> Targets {
