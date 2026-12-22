@@ -3,6 +3,7 @@
 //! The brain reads a line as soon as the model has ended it, the gate judges what it says, and the app that does it
 //! reads the same line again. All of them do it with this crate.
 
+pub mod apps;
 mod command;
 mod cutter;
 pub mod drawing;

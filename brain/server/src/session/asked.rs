@@ -92,7 +92,7 @@ impl Asked {
         let begins = said.iter().rposition(|said| !said.goes_on).unwrap_or(0);
         Cause {
             task: end(&lines(&said)).trim().into(),
-            asked: AskedFor::in_words(&lines(&said[begins..])),
+            asked: AskedFor::in_words(&lines(&said[begins..])).in_the_tongue_of(&lines(&said)),
         }
     }
 }

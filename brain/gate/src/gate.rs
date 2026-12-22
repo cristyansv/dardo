@@ -12,6 +12,7 @@ use freefall_lines::{Command, Element, Hold};
 use futures_util::future::LocalBoxFuture;
 
 use crate::asked_for::AskedFor;
+use crate::fields::is_terminal;
 use crate::harmless::is_harmless;
 use crate::keyboard::Keyboard;
 use crate::keys::{Held, MODIFIER_KEYS, reported_name};
@@ -34,7 +35,8 @@ pub struct Landing {
 /// The question a line needs answered before it runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
-    /// In words: `Press "Send"`.
+    /// In the language they talk in: "Close this tab?", and without the mark
+    /// when it goes `by_itself`.
     pub summary: String,
     pub reason: String,
     pub held: BTreeSet<Hold>,
@@ -68,6 +70,11 @@ pub trait Confirm {
     /// Whether the user says yes, or lets it go `by_itself`. No answer to a
     /// question is a no.
     fn ask(&self, ask: Ask) -> LocalBoxFuture<'_, bool>;
+
+    /// The app that the lines go to, by the name it shows. `None`: nobody knows.
+    fn app(&self) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -307,13 +314,28 @@ impl Gate {
     }
 
     fn question(&self, cmd: &Command, verdict: &Verdict) -> Ask {
-        let held = self.keyboard.held();
-        let waits = self.asked.waits_for(verdict.does.as_ref());
+        let (does, tongue) = (verdict.does.as_ref(), self.asked.tongue());
+        let by_itself = self.settings.asks == Asks::Announces && !self.asked.waits_for(does);
+        let (held, app) = (self.down(&BTreeSet::new()), self.user.app());
+        let on = verdict.target.as_deref();
+        let is_command = |line: &String| on.is_some_and(is_terminal) || self.rules.text_rules(line).is_some();
+        let runs = self.keyboard.run_by(cmd, &held).filter(is_command);
+        let line = question::Line {
+            cmd,
+            on,
+            does,
+            runs: runs.as_deref(),
+            held: &held,
+            platform: self.settings.platform,
+            app: app.as_deref(),
+            tongue,
+        };
+        let words = line.in_words();
         Ask {
-            summary: question::in_words(cmd, verdict.target.as_deref(), &held),
+            summary: if by_itself { words } else { tongue.ask(&words) },
             reason: verdict.reason.clone(),
-            held,
-            by_itself: self.settings.asks == Asks::Announces && !waits,
+            held: self.keyboard.held(),
+            by_itself,
         }
     }
 }

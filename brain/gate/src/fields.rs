@@ -141,9 +141,18 @@ static EDITOR_AREA: LazyLock<Regex> = LazyLock::new(|| {
 /// line.
 static CHAT_OR_TERMINAL: LazyLock<Regex> = LazyLock::new(|| {
     let chat = "chat|message|reply|comment|ask|prompt|agent|composer|copilot|assistant|send|question|post|write|input";
-    let terminal = "terminal|console|shell|bash|zsh|fish|powershell|pwsh|cmd|ssh|tty";
-    compile(&format!("{BEFORE}(?:{chat}|(?:{terminal}){AFTER})"), IGNORE_CASE)
+    compile(&format!("{BEFORE}(?:{chat}|(?:{TERMINALS}){AFTER})"), IGNORE_CASE)
 });
+const TERMINALS: &str = "terminal|console|shell|bash|zsh|fish|powershell|pwsh|cmd|ssh|tty";
+const TERMINAL_APPS: &[&str] = &[
+    "com.apple.terminal",
+    "com.github.wez.wezterm",
+    "com.googlecode.iterm2",
+    "com.mitchellh.ghostty",
+    "dev.warp.warp-stable",
+    "net.kovidgoyal.kitty",
+    "org.alacritty",
+];
 
 pub fn is_text_input(element: &Element) -> bool {
     TEXT_INPUT_ROLES.contains(&element.role.as_str()) || is_page_to_write_in(element)
@@ -167,6 +176,21 @@ pub fn takes_text(element: &Element) -> bool {
 /// the list they are selected in.
 pub(crate) fn is_item(element: &Element) -> bool {
     !takes_text(element) && !PLACE_ROLES.contains(&element.role.as_str())
+}
+
+/// It is one item, and its name says which. A list has a name, too, and what is
+/// selected in it another.
+pub(crate) fn is_row(element: &Element) -> bool {
+    const ROLES: &[&str] = &[
+        "AXButton",
+        "AXCell",
+        "AXImage",
+        "AXLink",
+        "AXRow",
+        "AXStaticText",
+        "row",
+    ];
+    ROLES.contains(&element.role.as_str())
 }
 
 /// It keeps the keys when Return goes down there: it starts a line, or sends
@@ -239,9 +263,24 @@ fn is_mail_body(element: &Element) -> bool {
 
 /// Of a mail. A page has to say that it is one.
 fn takes_recipients(element: &Element) -> bool {
-    let is_mail = || element.app().is_some_and(|app| lower(app) == MAIL_APP) || NEW_MAIL.is_match(&element.dialog);
     let name = element.name();
-    is_text_input(element) && (RECIPIENTS.is_match(name) || TO.is_match(name) && is_mail())
+    is_text_input(element) && (RECIPIENTS.is_match(name) || TO.is_match(name) && is_mail(element))
+}
+
+/// It is in a mail program, or where one is written on a page.
+pub(crate) fn is_mail(element: &Element) -> bool {
+    let is_app = element.app().is_some_and(|app| lower(app) == MAIL_APP);
+    is_app || NEW_MAIL.is_match(&element.dialog) || is_mail_body(element) || RECIPIENTS.is_match(element.name())
+}
+
+/// Return runs what is written there.
+pub(crate) fn is_terminal(element: &Element) -> bool {
+    static NAMES: LazyLock<Regex> = LazyLock::new(|| compile(&format!("{BEFORE}(?:{TERMINALS}){AFTER}"), IGNORE_CASE));
+    let around = [element.name(), &element.ancestor, &element.dialog];
+    let is_app = element
+        .app()
+        .is_some_and(|app| TERMINAL_APPS.contains(&lower(app).as_str()));
+    is_app || around.into_iter().any(|name| NAMES.is_match(&name.replace('_', " ")))
 }
 
 /// What a Return does there depends on what was typed.

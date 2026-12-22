@@ -11,7 +11,7 @@ use freefall_text::unicode::without_marks;
 use regex::{Captures, Regex};
 
 use crate::effect::{Effect, Effects};
-use crate::linear::{AFTER, BEFORE, EXACT, IGNORE_CASE, compile};
+use crate::linear::{AFTER, BEFORE, EXACT, IGNORE_CASE, build, compile};
 use crate::reading::{in_any_reading, normalize};
 use crate::word_tables as tables;
 
@@ -34,6 +34,14 @@ static BACKS_OUT: LazyLock<Regex> = LazyLock::new(|| {
 static MOVES_MONEY: LazyLock<Regex> = LazyLock::new(|| {
     let words = tables::MOVES_MONEY.join("|");
     compile(&format!("{BEFORE}(?:{words}){AFTER}"), IGNORE_CASE)
+});
+static AMOUNT: LazyLock<Regex> = LazyLock::new(|| {
+    let (signs, currencies) = (tables::CURRENCY_SIGNS, tables::CURRENCIES);
+    // "1 234,56" is one number.
+    let number = r"(?:\d{1,3}(?:[ .,'’]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d+)?)";
+    build(&format!(
+        r"(?i)[{signs}]\s?{number}|\b{number}\s?(?:[{signs}]|(?:{currencies})\b)"
+    ))
 });
 static MONEY: LazyLock<Regex> = LazyLock::new(|| {
     let (signs, currencies) = (tables::CURRENCY_SIGNS, tables::CURRENCIES);
@@ -103,6 +111,67 @@ pub(crate) fn sends(name: &str) -> bool {
 /// The name of a page of the settings that has a word that asks: "Login Items".
 pub(crate) fn is_page(name: &str) -> bool {
     PAGES.is_match(&normalize(name))
+}
+
+/// The amount of money in a text, as it is written there: "$41.20". `None`:
+/// there is none, or nobody can tell which of several counts.
+pub(crate) fn amount(text: &str) -> Option<&str> {
+    let mut amounts = AMOUNT.find_iter(text).map(|found| found.as_str());
+    let first = amounts.next()?;
+    amounts.all(|other| other == first).then_some(first)
+}
+
+/// The words of a button in small letters without accents, and without its
+/// shortcut and an amount: "send" of "Send (⌘Enter)". `None`: its dots say that
+/// more is asked before it does anything.
+pub(crate) fn only_words(name: &str) -> Option<String> {
+    static SHORTCUT: LazyLock<Regex> =
+        LazyLock::new(|| build(r"\([^)]*(?:[⌘⌃⌥⇧⏎↩↵]|\b(?:ctrl|cmd|enter|intro|return)\b)[^)]*\)"));
+    static SIGNS: LazyLock<Regex> = LazyLock::new(|| build(r"[\W_]+"));
+    let name = without_marks(&normalize(name));
+    if name.trim_end().ends_with("...") {
+        return None;
+    }
+    let name = SHORTCUT.replace(&name, " ");
+    let name = AMOUNT.replace(&name, " ");
+    Some(SIGNS.replace_all(&name, " ").trim().to_owned())
+}
+
+/// What a dialog asks to delete, by its name: `Report 12` in "Delete Report
+/// 12?".
+pub(crate) fn what_goes(dialog: &str) -> Option<&str> {
+    static QUOTED: LazyLock<Regex> = LazyLock::new(|| build(r#"["“„«‘]([^"“”«»’]+)["“”»’]"#));
+    static ASKED: LazyLock<Regex> =
+        LazyLock::new(|| build(r"(?i)\b(?:delete|remove|erase|borrar|eliminar|suprimir) ([^.:;?!¿]+)\?"));
+    static NO_NAME: LazyLock<Regex> = LazyLock::new(|| build(r"(?i)^(?:it|them|this|these|esto|lo)$|\b(?:or|o)\b"));
+    let mut quoted = QUOTED.captures_iter(dialog).filter_map(|found| found.get(1));
+    if let Some(name) = quoted.next() {
+        return quoted
+            .all(|other| other.as_str() == name.as_str())
+            .then_some(name.as_str());
+    }
+    let name = ASKED.captures(dialog)?.get(1)?.as_str();
+    (!NO_NAME.is_match(name)).then_some(name)
+}
+
+/// Who reads what is written in a field of this name: `Ana` in "Message to
+/// Ana".
+pub(crate) fn who_reads(field: &str) -> Option<&str> {
+    static WHO: LazyLock<Regex> = LazyLock::new(|| {
+        let (english, spanish) = ("(?:message|type|write) to", "(?:mensaje|escribe) (?:al?|para)");
+        build(&format!(
+            r"(?i)^(?:\w+ ){{0,3}}(?:(?:{english}|{spanish}) (.+)|(?:message|mensaje) ([@#].+))$"
+        ))
+    });
+    let found = WHO.captures(field)?;
+    let who = found.get(1).or(found.get(2))?.as_str();
+    Some(who.trim_end_matches(['.', '…']))
+}
+
+/// The name of a field for a message.
+pub(crate) fn is_for_a_message(field: &str) -> bool {
+    let field = normalize(field);
+    ["message", "mensaje"].iter().any(|word| field.contains(word))
 }
 
 /// Spanish "pagó" (paid) without its accent would read as "pago" (payment).
