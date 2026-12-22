@@ -22,6 +22,9 @@ use tokio::task::spawn_local;
 const SHORTEST_SILENCE_MS: u32 = 500;
 /// Turns of one Claude Code process: it keeps every screenshot it was sent.
 const TURNS: u32 = 24;
+/// It does as many goals as with more thought, and begins sooner
+/// (BENCHMARKS.md).
+const EFFORT: &str = "low";
 
 /// Begin one with the model of `spec`.
 pub async fn call(spec: &str, parts: LiveParts, config: &Config, http: &Http) -> Result<Box<dyn Call>, String> {
@@ -36,7 +39,7 @@ pub async fn call(spec: &str, parts: LiveParts, config: &Config, http: &Http) ->
 /// With Claude Code. `None` with any other model.
 pub fn conversation(spec: &str, system: &str, config: &Config) -> Option<Box<dyn Conversation>> {
     let (vendor, model) = split_spec(spec);
-    let claude = || KeptClaude::new(ClaudeCode::new(&config.env), model, None, system, TURNS);
+    let claude = || KeptClaude::new(ClaudeCode::new(&config.env), model, Some(EFFORT), system, TURNS);
     (vendor == "claude-code").then(|| Box::new(claude()) as Box<dyn Conversation>)
 }
 
