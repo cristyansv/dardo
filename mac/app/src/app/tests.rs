@@ -841,7 +841,7 @@ async fn they_can_talk_as_soon_as_it_has_started() {
     assert!(world.sound.is_open());
 }
 
-#[tokio::test(flavor = "local")]
+#[tokio::test(flavor = "local", start_paused = true)]
 async fn macos_understands_them_when_the_brain_cannot() {
     let world = World::ready().await;
     let error = json!({"code": "audio", "message": "Speech service timed out.", "speech_fallback": true});
@@ -882,6 +882,29 @@ async fn macos_understands_them_when_the_brain_cannot() {
     world.say("say", json!({"text": ""})).await;
     world.say("error", error).await;
     assert_eq!(world.scene().pill, "Speech service timed out.");
+}
+
+#[tokio::test(flavor = "local")]
+async fn what_they_said_before_a_stop_is_for_no_request() {
+    let world = World::ready().await;
+    world.sound.words.replace(Some("open Notes".into()));
+    for lets_go in [false, true] {
+        world.wish(Wish::Talk(true)).await;
+        world.sound.speak(&[1, 2]);
+        settle().await;
+        if lets_go {
+            world.wish(Wish::Talk(false)).await;
+        }
+        world.brain().heard();
+        world.touch(Touch::Stop).await;
+        assert_eq!((world.view().talk, world.sound.is_open()), (Talk::Off, false));
+        world.wish(Wish::Talk(false)).await;
+        // The brain had begun with it.
+        let error = json!({"code": "audio", "message": "It timed out.", "speech_fallback": true});
+        world.say("error", error).await;
+        let heard = world.brain().heard();
+        assert!(matches!(heard[..], [ClientEvent::InputNack(_)]), "{heard:?}");
+    }
 }
 
 #[tokio::test(flavor = "local")]
@@ -1008,6 +1031,22 @@ async fn live_says_why_it_ended() {
     assert_eq!((view.talk, world.sound.is_open()), (Talk::Off, false));
     assert_eq!(view.card.unwrap().text, "The plan has no use left.");
     assert_eq!(world.scene().pill, "Live is off");
+}
+
+/// The brain ends Live by itself then, and gives no reason.
+#[tokio::test(flavor = "local")]
+async fn live_ends_when_they_stop_everything_and_begins_again_when_they_want() {
+    let world = World::ready().await;
+    world.wish(Wish::Live(true)).await;
+    lives(&world).await;
+    world.mac.touch(Takeover::StopAll);
+    settle().await;
+    assert_eq!((world.view().talk, world.sound.is_open()), (Talk::Off, false));
+    world.wish(Wish::Live(true)).await;
+    world.say("live.state", json!({"on": false})).await;
+    assert_eq!((world.view().talk, world.sound.is_open()), (Talk::LiveStarts, true));
+    lives(&world).await;
+    assert!(matches!(world.view().talk, Talk::Live { .. }));
 }
 
 #[tokio::test(flavor = "local")]

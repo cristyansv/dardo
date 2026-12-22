@@ -279,15 +279,19 @@ impl App {
     }
 
     fn stop(&mut self) {
-        self.wants.request = None;
+        if let Some(open) = &self.open {
+            open.session.stop(NackScope::Escape);
+        }
+        // Nothing that they said until now is for what comes next.
+        self.wants = Wants::default();
+        self.end_live();
+        self.microphone = None;
+        self.said.clear();
         self.errands.cancel(&Errand::Words);
         self.ports.sound.hush();
         self.inserted("Insert did not run");
         if self.rehearses() {
             self.view.rehearsal = Some(Rehearsal::Failed("You stopped it.".into()));
-        }
-        if let Some(open) = &self.open {
-            open.session.stop(NackScope::Escape);
         }
         self.show.stage.cancel_preview(now());
     }
