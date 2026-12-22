@@ -452,6 +452,7 @@ mod tests {
             goes_on: false,
         });
         desk.tell(News::Says("Done.".into()));
+        desk.tell(News::Through);
         desk.tell(News::Found((100, 50)));
         sleep(Duration::from_millis(1)).await;
         let app = &world.app;
@@ -462,6 +463,8 @@ mod tests {
         let words = said["text"].as_str().unwrap();
         assert!(len(words) == MAX_WORDS && words.ends_with("the end"));
         assert_eq!(app.heard("say"), [json!({"text": "Done."})]);
+        let through = json!({"role": "agent", "text": "", "final": true});
+        assert_eq!(app.heard("live.transcript").last(), Some(&through));
         let circle = json!({"shape": "circle", "x": 86, "y": 36, "w": 28, "h": 28, "ttl_ms": 900});
         assert_eq!(app.heard("ink.draw"), [circle]);
     }

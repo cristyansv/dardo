@@ -74,6 +74,7 @@ impl Desk for LiveDesk {
             News::Answers { words, complete } => {
                 wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::Agent, &words, complete));
             }
+            News::Through => wire.tell(ev::LIVE_TRANSCRIPT, &said(Speaker::Agent, "", true)),
             News::Voice(sound) => wire.play(&sound),
             News::Hush => {
                 let activity = LiveActivity {

@@ -1,7 +1,7 @@
 //! The conversation: who talks, what is under way, and what breaks it off.
 
 use std::future::pending;
-use std::mem::replace;
+use std::mem::{replace, take};
 use std::pin::pin;
 use std::rc::Rc;
 use std::time::Duration;
@@ -121,6 +121,9 @@ impl Sounds {
 struct User {
     desk: Rc<dyn Desk>,
     talking: bool,
+    /// They said something, or only made a noise, and nobody is through with
+    /// that.
+    waits: bool,
     /// Until now; they may go on.
     said: Result<String, SpeechError>,
     /// They began to talk while the model was at work.
@@ -138,6 +141,7 @@ impl User {
         User {
             desk,
             talking: false,
+            waits: false,
             said: Ok(String::new()),
             interrupted: false,
             goes_on: false,
@@ -149,6 +153,7 @@ impl User {
     /// `goes_on`: about what is under way, or was asked.
     fn talks(&mut self, goes_on: bool) {
         if !replace(&mut self.talking, true) {
+            self.waits = true;
             (self.said, self.asked) = (Ok(String::new()), self.desk.question());
             if !goes_on {
                 self.desk.begins();
@@ -183,6 +188,13 @@ impl User {
         (self.said, self.answer) = (Ok(String::new()), None);
         if self.talking {
             self.finishes();
+        }
+    }
+
+    /// Nothing is under way any more.
+    fn rests(&mut self) {
+        if !self.talking && take(&mut self.waits) {
+            self.desk.tell(News::Through);
         }
     }
 
@@ -244,6 +256,7 @@ impl Talk {
     }
 
     async fn rest(&mut self) -> Event {
+        self.user.rests();
         let note = async {
             if self.user.talking {
                 pending::<()>().await;
@@ -575,6 +588,50 @@ mod tests {
                     told.contains("[the user said] but only a bit\n\n[No screenshot"),
                     "{told}"
                 );
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn it_tells_when_it_is_through_with_what_they_said() {
+        LocalSet::new()
+            .run_until(async {
+                for (words, replies) in [
+                    ("they talk to somebody else", ["SILENT"]),
+                    ("go to the next one", [PRESS]),
+                    ("next song", ["DONE"]),
+                    ("stop", ["DONE"]),
+                    // Only a noise.
+                    ("", ["DONE"]),
+                ] {
+                    let call = Call::start(ok(&[words]), replies).await;
+                    let through = &call.world.desk.through;
+                    call.hear(speech(600)).await;
+                    call.hear(quiet(400)).await;
+                    assert_eq!(through.get(), 0, "{words}: they may go on");
+                    call.hear(quiet(600)).await;
+                    assert_eq!(through.get(), 1, "{words}");
+                    call.hear(quiet(5000)).await;
+                    assert_eq!(through.get(), 1, "{words}: once");
+                }
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn it_is_not_through_while_it_works_or_they_talk_on() {
+        LocalSet::new()
+            .run_until(async {
+                let words = ok(&["fill in the form", "wait, not that one"]);
+                let call = Call::start(words, [PRESS, "All right."]).await;
+                let desk = &call.world.desk;
+                desk.takes.set(Duration::from_secs(9));
+                call.say().await;
+                assert!(desk.is_acting() && desk.through.get() == 0);
+                call.hear(speech(600)).await;
+                assert!(!desk.is_acting() && desk.through.get() == 0);
+                call.hear(quiet(700)).await;
+                assert_eq!(desk.through.get(), 1, "with both");
             })
             .await;
     }
