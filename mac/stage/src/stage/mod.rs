@@ -203,6 +203,20 @@ impl Stage {
         Some(wait.left(now))
     }
 
+    /// What it means when nobody says anything until then: a notice goes, and a
+    /// question does not.
+    pub fn in_silence(&self) -> Touch {
+        match self.scene.borrow().notice.is_some() {
+            true => Touch::Yes,
+            false => Touch::No,
+        }
+    }
+
+    /// Whether something waits for the user, to say yes or to say no.
+    pub fn waits(&self) -> bool {
+        self.scene.borrow().wait().is_some()
+    }
+
     /// By the user, or by nobody in time: a no to a question, and a yes to a
     /// notice. It is a no when nobody needs the answer any more.
     pub fn answered(&mut self, yes: bool, now: Instant) {

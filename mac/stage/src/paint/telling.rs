@@ -1,5 +1,5 @@
-//! What the agent does by itself, under it how to stop that, and a light
-//! around them that runs out.
+//! What the agent does by itself and in how many seconds, under it how to stop
+//! that, and a light around them that runs out.
 
 use std::time::Instant;
 
@@ -11,7 +11,7 @@ use super::canvas::Canvas;
 use super::fuse::Fuse;
 use super::lines::Lines;
 use super::place::rect;
-use super::words::Style;
+use super::words::{Style, Words};
 use crate::geometry::Size;
 use crate::layout::{LINE, SIDE, WIDEST};
 use crate::mood::Mood;
@@ -22,20 +22,35 @@ use crate::signs::signs;
 const MOST_LINES: usize = 3;
 /// Between the two: they are two sentences.
 const APART: f64 = 4.0;
+/// Before the seconds.
+const BEFORE: f64 = 16.0;
 
 pub(crate) struct Telling {
     pub layer: Retained<CALayer>,
     /// The words, which end where the glass does.
     inside: Retained<CALayer>,
     pub size: Size,
+    canvas: Canvas,
+    /// Where the seconds are, at the end of the first line.
+    count: Rect,
+    /// The one that shows.
+    counted: Option<(u64, Retained<CALayer>)>,
     fuse: Fuse,
+}
+
+/// As they are counted down.
+fn number(canvas: Canvas, count: u64) -> Words {
+    Words::new(&count.to_string(), Style::Large, canvas.look.answer())
 }
 
 impl Telling {
     pub fn new(canvas: Canvas, notice: &Notice, is_right: bool) -> Telling {
         let texts = [notice.about.trim_end_matches('.'), &notice.stops];
         let ink = canvas.look.ink();
-        let texts = texts.map(|text| Lines::new(&signs(text), Style::Large, ink, WIDEST, MOST_LINES));
+        let (most, _) = notice.wait.counts(notice.wait.since);
+        let count = number(canvas, most).line(WIDEST);
+        let widest = WIDEST - BEFORE - count.w;
+        let texts = texts.map(|text| Lines::new(&signs(text), Style::Large, ink, widest, MOST_LINES));
         let wide = texts.iter().map(|text| text.size.w).fold(0.0, f64::max);
         let inside = canvas.group();
         inside.setMasksToBounds(true);
@@ -49,10 +64,14 @@ impl Telling {
         let layer = canvas.group();
         layer.addSublayer(&inside);
         layer.addSublayer(&fuse.layer);
+        let count = Rect::new(SIDE + wide.ceil() + BEFORE, above, count.w.ceil(), count.h);
         Telling {
             layer,
             inside,
-            size: Size::new(wide.ceil() + 2.0 * SIDE, y - APART + above),
+            size: Size::new(count.right() + SIDE, y - APART + above),
+            canvas,
+            count,
+            counted: None,
             fuse,
         }
     }
@@ -63,8 +82,22 @@ impl Telling {
         self.fuse.fit(size, round);
     }
 
-    pub fn show(&mut self, notice: &Notice, now: Instant) {
+    /// Returns when the next second comes.
+    pub fn show(&mut self, notice: &Notice, now: Instant) -> Option<Instant> {
         self.fuse.show(&notice.wait, now);
+        let (count, next) = notice.wait.counts(now);
+        if self.counted.as_ref().is_none_or(|(shown, _)| *shown != count) {
+            let words = number(self.canvas, count);
+            let size = words.line(self.count.w);
+            // The others end where the first one does.
+            let area = Rect::new(self.count.right() - size.w, self.count.y, size.w, size.h);
+            let layer = self.canvas.line(&words, area);
+            self.inside.addSublayer(&layer);
+            if let Some((_, old)) = self.counted.replace((count, layer)) {
+                old.removeFromSuperlayer();
+            }
+        }
+        next
     }
 }
 
@@ -77,6 +110,10 @@ mod tests {
     use crate::wait::Wait;
 
     fn telling(about: &str, stops: &str) -> Telling {
+        shown(about, stops).0
+    }
+
+    fn shown(about: &str, stops: &str) -> (Telling, Notice) {
         let canvas = Canvas {
             look: Look::default(),
             scale: 2.0,
@@ -87,7 +124,22 @@ mod tests {
             stops: stops.into(),
             wait: Wait::new(Duration::from_secs(3), Instant::now()),
         };
-        Telling::new(canvas, &notice, true)
+        (Telling::new(canvas, &notice, true), notice)
+    }
+
+    #[test]
+    fn it_counts_the_seconds_at_the_end_of_its_first_line() {
+        let (mut telling, notice) = shown("Send “Hi” to Ana", "Say “cancel” to stop");
+        let start = notice.wait.since;
+        // SAFETY: nobody else changes them.
+        let layers = |telling: &Telling| unsafe { telling.inside.sublayers() }.unwrap().count();
+        for (ms, count, next) in [(0, 3, Some(1000)), (1000, 2, Some(2000)), (2000, 1, None)] {
+            let changes = telling.show(&notice, start + Duration::from_millis(ms));
+            assert_eq!(changes.map(|next| (next - start).as_millis()), next);
+            assert_eq!(telling.counted.as_ref().map(|(count, _)| *count), Some(count));
+            assert_eq!(layers(&telling), 3, "its two lines and one number");
+        }
+        assert!(telling.count.right() + SIDE == telling.size.w && telling.count.y < LINE);
     }
 
     #[test]

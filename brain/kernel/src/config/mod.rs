@@ -127,8 +127,9 @@ pub struct Config {
     /// Focusing or typing one plain line into an ordinary named text field
     /// of the accessibility table skips the decider.
     pub risk_fast_path: bool,
-    /// Ask before irreversible, high-risk actions. Off: ask only before quit
-    /// and close shortcuts; the deny rules always apply.
+    /// Ask before what cannot be undone. Off: an app that can count down shows it,
+    /// and it happens unless they stop it; with another one only the shortcuts
+    /// that quit and close ask. The deny rules always apply.
     pub confirmations: bool,
     /// Drive mode for a front end that is not of this program (`dardo serve`).
     pub drive_allowed: bool,

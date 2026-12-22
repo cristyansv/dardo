@@ -26,9 +26,10 @@ pub struct Settings {
     pub mode: Mode,
     /// It may use them.
     pub drive: bool,
-    /// Ask before sending, deleting, paying or entering a password.
-    pub confirmations: bool,
-    /// How many seconds a question waits.
+    /// Nothing is sent, deleted or closed before they say yes. Otherwise they
+    /// see what is about to happen, and have a moment to stop it.
+    pub ask_first: bool,
+    /// How many seconds it waits, for a yes or for a no.
     pub countdown: u8,
     pub tolerance: Tolerance,
 
@@ -83,7 +84,7 @@ impl Default for Settings {
             welcomed: false,
             mode: Mode::Drive,
             drive: true,
-            confirmations: true,
+            ask_first: false,
             countdown: 3,
             tolerance: Tolerance::default(),
             only_app: None,
@@ -178,12 +179,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn it_is_ready_at_once_and_asks_before_anything_leaves() {
+    fn it_is_ready_at_once_and_shares_nothing_before_they_agree() {
         let settings = Settings::load(Path::new("/nowhere/settings.json"));
         assert_eq!(settings, Settings::default());
         assert_eq!((settings.mode, settings.drive), (Mode::Drive, true));
-        assert_eq!((settings.agreed, settings.confirmations), (None, true));
+        assert_eq!(settings.agreed, None);
         assert!(!settings.speaks);
+    }
+
+    #[test]
+    fn it_asks_for_no_permission_unless_they_want_that() {
+        assert!(!Settings::default().ask_first);
+        // Every version before saved this, and nobody had chosen it.
+        assert!(!Settings::read(br#"{"confirmations": true}"#).ask_first);
+        assert!(Settings::read(br#"{"ask_first": true}"#).ask_first);
     }
 
     #[test]

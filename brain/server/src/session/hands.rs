@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
-use dardo_gate::{Action, Ask, Confirm, Verdict};
+use dardo_gate::{Action, Ask, Asks, Confirm, Verdict};
 use dardo_instant::Last;
 use dardo_kernel::{Frame, SessionClock};
 use dardo_lines::{Area, Command, Element, Point, Verb, sent};
@@ -126,7 +126,7 @@ impl Hands for RunHands {
 
     fn keys(&self) -> LocalBoxFuture<'static, Option<Arc<Element>>> {
         // It only says what to ask the user about.
-        if !self.terms.can("ax.focus") || !self.terms.confirmations {
+        if !self.terms.can("ax.focus") || self.terms.asks == Asks::Never {
             return Box::pin(ready(None));
         }
         let (client, clock) = (self.client.clone(), self.clock);
@@ -214,7 +214,7 @@ impl Confirm for RunHands {
     }
 
     fn ask(&self, ask: Ask) -> LocalBoxFuture<'_, bool> {
-        Box::pin(self.client.confirm(self.line.get(), ask.summary))
+        Box::pin(self.client.confirm(self.line.get(), ask.summary, ask.by_itself))
     }
 }
 

@@ -228,7 +228,7 @@ impl Workplace {
         dardo_gate::Settings {
             platform: self.terms.platform,
             live: mode != Mode::DryRun,
-            confirmations: self.terms.confirmations,
+            asks: self.terms.asks,
             risk_check: config.risk_check,
             fast_path: config.risk_fast_path,
             threshold: config.risk_threshold,

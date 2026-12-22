@@ -14,14 +14,14 @@ const HOME: &str = "https://github.com/manurueda/dardo";
 
 pub fn page(view: &View, own: &Own) -> Page {
     let settings = &view.settings;
-    let asks = switch(settings.confirmations, |on, own| {
-        own.change(move |settings| settings.confirmations = on);
+    let asks = switch(settings.ask_first, |on, own| {
+        own.change(move |settings| settings.ask_first = on);
     });
     let sent = button("Read", |own| own.open(Window::FirstSteps)).named("Read what is sent");
     let history = button("Open", |own| own.open(Window::History)).named("Open the history");
     let last = [
         microphone(settings, own),
-        line("Ask before anything I didn’t ask for").with(asks),
+        line("Ask me before it sends, deletes or closes").with(asks),
         line("What is sent").with(sent),
         line("History").with(history),
         version(view),
@@ -123,7 +123,7 @@ mod tests {
                 "Talk key",
                 "⌃Space",
                 "Microphone",
-                "Ask before anything I didn’t ask for",
+                "Ask me before it sends, deletes or closes",
                 "What is sent",
                 "History",
                 &format!("{NAME} 1.2.3"),
@@ -142,10 +142,10 @@ mod tests {
         };
         let usual = Settings::default();
         let page = shown(&own);
-        page.turn("Ask before anything I didn’t ask for", !usual.confirmations, &mut own);
+        page.turn("Ask me before it sends, deletes or closes", !usual.ask_first, &mut own);
         page.choose("Microphone", "AirPods", &mut own);
         let expected = Settings {
-            confirmations: !usual.confirmations,
+            ask_first: !usual.ask_first,
             microphone: Some("2".into()),
             ..usual.clone()
         };

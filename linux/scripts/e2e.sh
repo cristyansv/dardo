@@ -30,7 +30,7 @@ cleanup() {
   for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done
   for p in "${PIDS[@]}"; do wait "$p" 2>/dev/null || true; done
   if [ "$result" -eq 0 ]; then
-    rm -rf -- "$SCRATCH"
+    rm -rf -- "${SCRATCH:?}"
   else
     printf 'Xvfb test logs kept in %s\n' "$SCRATCH" >&2
   fi
@@ -69,7 +69,7 @@ export NO_AT_BRIDGE=0 GTK_A11Y=atspi
 sleep 0.5
 
 start_fixture() { # status name color x y
-  rm -f "$1"
+  rm -f "${1:?}"
   "$FIXTURE_PYTHON" "$ROOT/linux/fixtures/gtk_fixture.py" "$1" --name "$2" --color "$3" --at "$4" "$5" \
     >"$1.log" 2>&1 &
   PIDS+=($!)

@@ -33,8 +33,9 @@ may run, and checks what came of it.
    each step it shows the model the newest picture and a list of what can be
    pressed in it. When the model says `done`, another question with a new picture
    finds out whether it worked.
-5. `gate` lets a line pass, asks the user or refuses it. Nothing runs around it.
-   What the user asked for in their own words passes; what pays always asks.
+5. `gate` lets a line pass, announces it, asks the user or refuses it. Nothing
+   runs around it. What the user asked for in their own words passes. What else
+   sends, deletes or closes is announced, and runs unless they stop it.
 6. The app does it and says what came of it.
 
 ## Crates
@@ -138,7 +139,8 @@ Safe:
 
 - A dry run and Guide post nothing, whatever the brain sends: the hands refuse.
 - A question that nobody answers is a no. A program that cannot ask says no, and
-  tells the user.
+  tells the user. Silence is a yes only to what is announced, and only an app that
+  can count down hears of that.
 - Only what the user said or wrote counts as asked for: never the words of a
   page, of a model or of another program.
 - Esc twice stops everything, and whatever the agent held is let go.

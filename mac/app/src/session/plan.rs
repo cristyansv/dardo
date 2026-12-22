@@ -12,7 +12,8 @@ pub struct Plan {
     pub drive: bool,
     /// The only app it sees and works in. `None`: the whole screen.
     pub only_app: Option<String>,
-    pub confirmations: bool,
+    /// Nothing is sent, deleted or closed before the user says yes.
+    pub ask_first: bool,
     pub drawing: bool,
     /// The model finds its drawings in the pictures.
     pub drawings_seen: bool,
@@ -26,7 +27,7 @@ impl Plan {
             mode: settings.mode,
             drive: settings.drive,
             only_app: settings.only_app.clone(),
-            confirmations: settings.confirmations,
+            ask_first: settings.ask_first,
             drawing: settings.drawing,
             // Nothing of Dardo is in the pictures of one app.
             drawings_seen: settings.drawing && settings.drawings_seen && settings.only_app.is_none(),
@@ -58,7 +59,7 @@ impl Plan {
         let mut modes = vec![Mode::DryRun];
         modes.extend(Some(self.mode).filter(|mode| *mode != Mode::DryRun));
         let mut can = CAPABILITIES.to_vec();
-        can.extend(["ax.at", "ax.focus"]);
+        can.extend(["ax.at", "ax.focus", "countdown"]);
         can.extend(self.drawing.then_some("draw"));
         can.extend(self.drawings_seen.then_some("draw.visible"));
         SessionCreate {
@@ -72,7 +73,7 @@ impl Plan {
                 Some(_) => Capture::App,
                 None => Capture::Screen,
             }),
-            confirmations: Some(self.confirmations),
+            confirmations: Some(self.ask_first),
             platform: Some(Platform::Macos),
             app_notes: None,
         }
@@ -89,7 +90,7 @@ mod tests {
             mode: Mode::Drive,
             drive: true,
             only_app: Some("Notes".into()),
-            confirmations: false,
+            ask_first: true,
             ..Settings::default()
         };
         let greeting = Plan::of(&settings).greeting();
@@ -99,7 +100,7 @@ mod tests {
         );
         assert_eq!(
             (greeting.drive_consent, greeting.confirmations),
-            (Some(true), Some(false))
+            (Some(true), Some(true))
         );
         assert_eq!(
             (greeting.target_app, greeting.capture),
@@ -135,7 +136,7 @@ mod tests {
         assert!(usual.serves(&usual) && usual.serves(&still));
         assert!(!still.serves(&usual));
         assert!(!usual.serves(&plan(&|settings| settings.drawings_seen = false)));
-        assert!(!usual.serves(&plan(&|settings| settings.confirmations = false)));
+        assert!(!usual.serves(&plan(&|settings| settings.ask_first = true)));
         let elsewhere = plan(&|settings| {
             settings.drawing = false;
             settings.only_app = Some("Notes".into());

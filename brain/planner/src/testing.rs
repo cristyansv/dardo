@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use dardo_gate::{Ask, Confirm, Gate, Verdict};
+use dardo_gate::{Ask, Asks, Confirm, Gate, Verdict};
 use dardo_kernel::config::RiskCheck;
 use dardo_kernel::model::Space;
 use dardo_kernel::testing::ScriptedDecider;
@@ -221,7 +221,7 @@ impl World {
         let gate = dardo_gate::Settings {
             platform: self.settings.platform,
             live: !self.settings.dry_run(),
-            confirmations: true,
+            asks: Asks::First,
             risk_check: RiskCheck::Mutating,
             fast_path: true,
             threshold: 0.6,

@@ -6,11 +6,15 @@
 //! from the decider (`risk`), and the targets that ask at any score (`floor`).
 //! In its turn it is checked again with the keys held then and the whole line
 //! typed so far. What the user asked for in their own words then runs
-//! (`asked_for`): "send it" is a yes to what sends. For anything else they are
-//! asked, in words that name what is pressed (`question`), and for what pays
-//! always. When something cannot be known, it asks. Writing into a text field
-//! never does, whatever the field is called: sending it does. So a button like
-//! "Reply" asks only when something is written (`draft`).
+//! (`asked_for`): "send it" is a yes to what sends. Anything else is a question,
+//! in words that name what is pressed (`question`), and what pays always is. When
+//! something cannot be known, it is one, too. Writing into a text field never is,
+//! whatever the field is called: sending it is. So a button like "Reply" asks
+//! only when something is written (`draft`).
+//!
+//! The user says what becomes of a question (`Asks`): it waits for a yes, or they
+//! are only told, and the line runs unless they say no. Money that they never
+//! spoke of waits for a yes either way, and so does what they said not to do.
 //!
 //! `tests/fixtures` holds what the gate says about thousands of texts, lines
 //! and whole calls. Whoever changes a rule sees there everything it reaches.
@@ -43,11 +47,11 @@ mod warm;
 mod word_tables;
 pub mod words;
 
-pub use asked_for::{AskedFor, is_no, is_yes, refers_back};
+pub use asked_for::{AskedFor, asks_first, is_no, is_yes, refers_back};
 pub use effect::Effect;
 pub use fast_path::AX_FOCUS_FAILED;
 pub use fields::{keeps_return, takes_text};
-pub use gate::{Ask, Confirm, Gate, Landing, Settings};
+pub use gate::{Ask, Asks, Confirm, Gate, Landing, Settings};
 pub use keyboard::Keyboard;
 pub use typed_line::leaves_field_at;
 pub use verdict::{Action, Verdict};

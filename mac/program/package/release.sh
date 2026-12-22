@@ -41,7 +41,7 @@ run() {
 }
 run env PROFILE=release SIGN="${SIGN:-local}" "$here/build.sh" --dmg
 run ditto -c -k --keepParent "$out/Dardo.app" "$out/Dardo.zip"
-run rm -rf "$out/last"
+run rm -rf "${out:?}/last"
 run gh release download "$last" --repo "$repository" --pattern Dardo.zip --dir "$out/last"
 run ditto -x -k "$out/last/Dardo.zip" "$out/last"
 run takes "$out/last/Dardo.app" "$out/Dardo.app"

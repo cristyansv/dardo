@@ -138,7 +138,7 @@ mod tests {
             &[("send it to Ana", false), ("the one from work", true)],
             "send it to Ana",
         );
-        asks_for(&[("send it to Ana", false), ("no, wait", true)], "");
+        asks_for(&[("send it to Ana", false), ("no, wait", true)], "no, wait");
         // The words say so themselves.
         asks_for(
             &[("mándaselo a Ana", false), ("y a Juan también", false)],

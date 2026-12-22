@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::collections::HashSet;
 
+use dardo_gate::Asks;
 use dardo_kernel::{Config, Platform};
 use dardo_protocol::Mode;
 use dardo_protocol::brain::{Capture, SessionCreate};
@@ -19,7 +20,8 @@ pub struct Terms {
     pub target_app: Option<String>,
     /// The frames show that app's windows and nothing else.
     pub private: bool,
-    pub confirmations: bool,
+    /// How the user hears of what they did not ask for.
+    pub asks: Asks,
     /// The user's notes about an app may go to the model.
     pub app_notes: bool,
     capabilities: HashSet<String>,
@@ -42,18 +44,24 @@ impl Terms {
             // An app from before this setting showed only its target.
             None => true,
         };
+        let capabilities: HashSet<String> = asked.capabilities.into_iter().flatten().collect();
+        let waits = match asked.confirmations {
+            Some(false) if ours => false,
+            Some(true) => true,
+            _ => config.confirmations,
+        };
         let terms = Terms {
             ours,
             platform: asked.platform.unwrap_or_else(Platform::host),
             private: shows_app && target_app.is_some(),
             target_app,
-            confirmations: match asked.confirmations {
-                Some(false) if ours => false,
-                Some(true) => true,
-                _ => config.confirmations,
+            asks: match (waits, capabilities.contains("countdown")) {
+                (true, _) => Asks::First,
+                (false, true) => Asks::Announces,
+                (false, false) => Asks::Never,
             },
             app_notes: config.app_notes && asked.app_notes != Some(false),
-            capabilities: asked.capabilities.into_iter().flatten().collect(),
+            capabilities,
             modes: asked.modes,
             drive_allowed: ours || config.drive_allowed,
             mode: Cell::new(Mode::DryRun),
@@ -149,17 +157,29 @@ mod tests {
     fn an_app_from_outside_only_makes_the_settings_stricter() {
         let config = Config::default();
         let off = json!({"confirmations": false});
-        assert!(!agree(off.clone(), true, &config).unwrap().confirmations);
-        assert!(agree(off, false, &config).unwrap().confirmations);
+        assert_eq!(agree(off.clone(), true, &config).unwrap().asks, Asks::Never);
+        assert_eq!(agree(off, false, &config).unwrap().asks, Asks::First);
         let unasked = Config {
             confirmations: false,
             app_notes: false,
             ..config
         };
-        assert!(!agree(json!({}), false, &unasked).unwrap().confirmations);
+        assert_eq!(agree(json!({}), false, &unasked).unwrap().asks, Asks::Never);
         let strict = agree(json!({"confirmations": true, "app_notes": true}), false, &unasked).unwrap();
-        assert!(strict.confirmations && !strict.app_notes);
+        assert!(strict.asks == Asks::First && !strict.app_notes);
         assert!(!terms(json!({"app_notes": false})).app_notes);
+    }
+
+    #[test]
+    fn who_can_count_down_hears_of_what_nobody_asked_for() {
+        for (confirmations, can, asks) in [
+            (false, json!(["countdown"]), Asks::Announces),
+            (false, json!(["ax.query"]), Asks::Never),
+            (true, json!(["countdown"]), Asks::First),
+        ] {
+            let asked = json!({"confirmations": confirmations, "capabilities": can});
+            assert_eq!(terms(asked.clone()).asks, asks, "{asked}");
+        }
     }
 
     #[test]
