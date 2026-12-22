@@ -699,7 +699,39 @@ async fn what_they_asked_for_is_not_even_announced() {
     assert_eq!(desk.heard(), ["allow press cmd+w", "allow press cmd+return"]);
 }
 
-/// The one question that is left.
+#[tokio::test]
+async fn what_they_said_not_to_do_waits_for_a_yes() {
+    for (words, text, why) in [
+        (
+            "escríbele, pero no lo envíes todavía",
+            "press cmd+return",
+            "said not to",
+        ),
+        (
+            "ordena el escritorio sin borrar nada",
+            "press cmd+delete",
+            "said not to",
+        ),
+        (
+            "cierra la pestaña, pero pregúntame antes",
+            "press cmd+w",
+            "wants to be asked first",
+        ),
+    ] {
+        for asks in [Asks::First, Asks::Announces, Asks::Never] {
+            let mut desk = desk();
+            desk.settings.asks = asks;
+            let gate = desk.gate().for_the_user(AskedFor::in_words(words));
+            let cmd = line(text);
+            let verdict = gate.finalize(&cmd, assess(&gate, &cmd).await).await;
+            assert!(desk.heard()[1].starts_with("asked: "), "{words}: {asks:?}");
+            let ends = format!(" (the user {why}) (not confirmed)");
+            assert!(verdict.reason.ends_with(&ends), "{verdict:?}");
+        }
+    }
+}
+
+/// The one question that is left when they said nothing about it.
 #[tokio::test]
 async fn money_that_they_never_spoke_of_waits_for_a_yes() {
     let pay = button("Pay $41.20");
