@@ -96,14 +96,14 @@ impl Last {
             };
             return Some(by_steps(key, little));
         }
-        let key = match key {
+        let song = match key {
             "nexttrack" | "previoustrack" if says(&[NEXT]) => "nexttrack",
             "nexttrack" | "previoustrack" if says(&[PREVIOUS]) => "previoustrack",
             "nexttrack" | "previoustrack" if says(&[ANOTHER]) => key,
             "playpause" if says(&[PLAY]) => key,
             _ => return None,
         };
-        (!little).then(|| Intent::Press(key.into()))
+        Some(Intent::Press(song.into()))
     }
 
     /// After a song, "baja un poco" may be about the sound or about the page.

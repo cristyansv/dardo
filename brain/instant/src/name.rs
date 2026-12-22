@@ -18,9 +18,9 @@ const NOT_A_NAME: [&str; 21] = [
     "it", "un", "una", "unos", "unas", "otro", "otra", "otros", "otras", "este", "esta", "ese", "esa", "esto", "eso",
     "mas", "nuevo", "nueva", "todo", "todos", "todas",
 ];
-/// Apps and folders of a Mac, and most often something else: the preview or
-/// the settings of what is in front, or the app and not the folder.
-const SELDOM_MEANT: [&str; 10] = [
+/// Most often not the app or the folder of that name: the settings or the
+/// preview of what is in front, a new tab, the app and not the folder.
+const SELDOM_MEANT: [&str; 13] = [
     "home",
     "preview",
     "vista previa",
@@ -31,6 +31,9 @@ const SELDOM_MEANT: [&str; 10] = [
     "configuracion",
     "buscar",
     "music",
+    "tab",
+    "window",
+    "up",
 ];
 /// "the Mail" is one that came.
 const NOT_WITH_AN_ARTICLE: [&str; 2] = ["mail", "calendar"];
@@ -48,18 +51,17 @@ pub fn name_to_open(said: &str, overheard: bool) -> Option<String> {
     let fits = len(name) <= MAX_NAME && split(name).len() <= MAX_WORDS;
     let low = without_marks(&lower(name));
     let words = split(&low);
-    let is_nothing = ["tab", "window", "up"].contains(&low.as_str());
+    let is_unclear = !says_what && SELDOM_MEANT.contains(&low.as_str());
     let is_task = is_task(name)
         || words.first().is_none_or(|first| NOT_A_NAME.contains(first))
         || words.iter().any(|word| JOINING.contains(word))
         // "Monitor de Actividad" is an app, and "el correo de Ana" a mail.
         || has_article && !says_what && words.iter().any(|word| ["de", "del"].contains(word));
-    if !is_name || !fits || is_nothing || is_task {
+    if !is_name || !fits || is_unclear || is_task {
         return None;
     }
     let is_proper = name.chars().any(char::is_uppercase) && !NOT_WITH_AN_ARTICLE.contains(&low.as_str());
-    let is_clear = says_what || !SELDOM_MEANT.contains(&low.as_str()) && (!has_article || is_proper);
-    (is_clear || !overheard).then(|| name.to_owned())
+    (says_what || !has_article || is_proper || !overheard).then(|| name.to_owned())
 }
 
 /// "Downloads" for "Downloads folder" and "carpeta de Downloads".

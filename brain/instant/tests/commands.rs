@@ -229,7 +229,6 @@ fn opens_apps_and_folders_by_name() {
             // Whoever writes to the agent may leave the capital letter out.
             ("abre slack", "open \"slack\""),
             ("abre la calculadora", "open \"calculadora\""),
-            ("open the preview", "open \"preview\""),
             ("open /tmp/example.org", "open \"/tmp/example.org\""),
         ],
     );
@@ -239,6 +238,10 @@ fn opens_apps_and_folders_by_name() {
             "open",
             "open it",
             "open settings and turn on dark mode",
+            // Of the Mac, or of the app in front?
+            "open settings",
+            "open the preview",
+            "abre los ajustes",
             "abre los ajustes y activa el modo oscuro",
             "abre el correo de Ana",
             "abre una nueva factura",

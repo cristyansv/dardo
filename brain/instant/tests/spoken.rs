@@ -79,6 +79,10 @@ fn an_app_opens_by_its_name() {
             ),
             ("open \"descargas\"", &["Abre la carpeta de descargas."]),
             (
+                "open \"Preview\"",
+                &["Open the Preview app.", "Abre la app de Preview."],
+            ),
+            (
                 "open \"https://google.com\"",
                 &["Abre google.com.", "Can you open google.com?"],
             ),
