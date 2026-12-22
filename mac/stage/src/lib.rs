@@ -15,6 +15,7 @@ pub mod dart;
 mod drawing;
 mod fitting;
 mod flight;
+mod flow;
 mod following;
 mod geometry;
 mod landing;

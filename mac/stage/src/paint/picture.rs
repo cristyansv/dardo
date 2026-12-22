@@ -14,18 +14,24 @@ use objc2_core_graphics::{
 use objc2_foundation::NSDictionary;
 use objc2_quartz_core::CALayer;
 
-use super::canvas::{Canvas, colour};
-use super::place::rect;
+use super::canvas::Canvas;
 use crate::colour::Colour;
 
 impl Canvas {
-    /// Something gray to lay the others on.
+    /// A wallpaper to lay the others on. It is so soft that it looks the same
+    /// through glass, which cannot blur anything here.
     pub fn desk(self, area: Rect) -> Retained<CALayer> {
-        let desk = self.group();
-        desk.setFrame(rect(Rect::new(0.0, 0.0, area.w, area.h)));
-        let gray = if self.look.is_dark { 0x3A3D44 } else { 0xC9CCD2 };
-        desk.setBackgroundColor(Some(&colour(Colour::hex(gray))));
-        desk
+        let colours = match self.look.is_dark {
+            true => [0x0B1026, 0x2A1E5C, 0x6B2E6E],
+            false => [0x9CC2FF, 0xC9B2F6, 0xFFCDB8],
+        };
+        let desk = self.gradient(
+            Rect::new(0.0, 0.0, area.w, area.h),
+            &colours.map(Colour::hex),
+            (0.0, 1.0),
+            (1.0, 0.0),
+        );
+        desk.into_super()
     }
 }
 

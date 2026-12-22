@@ -4,19 +4,22 @@ use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2_app_kit::{
     NSAttributedStringNSExtendedStringDrawing, NSColor, NSFont, NSFontAttributeName, NSFontDescriptorSymbolicTraits,
-    NSFontWeightRegular, NSFontWeightSemibold, NSForegroundColorAttributeName, NSParagraphStyle,
-    NSParagraphStyleAttributeName, NSStringDrawingOptions,
+    NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold, NSForegroundColorAttributeName, NSLayoutManager,
+    NSParagraphStyle, NSParagraphStyleAttributeName, NSStringDrawingOptions, NSTextContainer, NSTextStorage,
 };
 use objc2_foundation::{NSAttributedString, NSMutableAttributedString, NSRange, NSSize, NSString};
 
 use crate::answer::Run;
+use crate::brand::{BODY, LARGE};
 use crate::colour::Colour;
 use crate::geometry::Size;
 
 /// All there are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Style {
-    /// On pills and buttons, and beside drawings.
+    /// What the companion says, to read at a glance.
+    Large,
+    /// On buttons, and beside drawings.
     Label,
     /// To read.
     Body,
@@ -25,13 +28,15 @@ pub(crate) enum Style {
 
 /// The font of a style. Labels are never bold: they are strong already.
 pub(crate) fn font(style: Style, bold: bool, italic: bool) -> Retained<NSFont> {
-    // SAFETY: both are constants of AppKit.
-    let (regular, strong) = unsafe { (NSFontWeightRegular, NSFontWeightSemibold) };
-    let weight = if bold || style == Style::Label { strong } else { regular };
+    // SAFETY: all are constants of AppKit.
+    let (regular, medium, strong) = unsafe { (NSFontWeightRegular, NSFontWeightMedium, NSFontWeightSemibold) };
+    let weight = if bold { strong } else { regular };
     let font = match style {
-        Style::Label => NSFont::systemFontOfSize_weight(12.0, weight),
-        Style::Body => NSFont::systemFontOfSize_weight(13.0, weight),
-        Style::Code => NSFont::monospacedSystemFontOfSize_weight(11.5, weight),
+        Style::Large => NSFont::systemFontOfSize_weight(LARGE, medium),
+        Style::Label => NSFont::systemFontOfSize_weight(BODY, strong),
+        Style::Body => NSFont::systemFontOfSize_weight(BODY, weight),
+        // Its letters are wide: it looks as large as the others.
+        Style::Code => NSFont::monospacedSystemFontOfSize_weight(BODY - 1.0, weight),
     };
     if !italic {
         return font;
@@ -117,6 +122,35 @@ impl Words {
     pub fn line(&self, longest: f64) -> Size {
         let size = self.size(f64::from(f32::MAX));
         Size::new(size.w.min(longest), size.h)
+    }
+
+    /// As they break into lines of that width. Each keeps the space it ends
+    /// with.
+    pub fn lines(&self, width: f64) -> Vec<String> {
+        let room = NSSize::new(width, f64::from(f32::MAX));
+        let room = NSTextContainer::initWithSize(NSTextContainer::alloc(), room);
+        room.setLineFragmentPadding(0.0);
+        let breaks = NSLayoutManager::new();
+        breaks.addTextContainer(&room);
+        // It holds the others, and has to live as long as they are asked.
+        let letters = NSTextStorage::new();
+        letters.setAttributedString(&self.text);
+        letters.addLayoutManager(&breaks);
+        let text = letters.string();
+        let mut lines = Vec::new();
+        let mut next = 0;
+        while next < breaks.numberOfGlyphs() {
+            let mut line = NSRange::new(0, 0);
+            // SAFETY: the range is written while the call lasts, and the null
+            // pointer is one that is not wanted.
+            let place = unsafe {
+                breaks.lineFragmentRectForGlyphAtIndex_effectiveRange(next, &mut line);
+                breaks.characterRangeForGlyphRange_actualGlyphRange(line, std::ptr::null_mut())
+            };
+            lines.push(text.substringWithRange(place).to_string());
+            next = line.location + line.length.max(1);
+        }
+        lines
     }
 
     /// What they fill when no line is longer than `width`.

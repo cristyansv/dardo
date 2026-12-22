@@ -2,9 +2,10 @@
 
 use std::time::{Duration, Instant};
 
+use crate::brand::NAME;
 use crate::mood::{Mood, State};
 use crate::question::Question;
-use crate::scene::{Says, Scene};
+use crate::scene::Scene;
 
 /// Between two that can wait. The one between them is not said.
 const APART: Duration = Duration::from_millis(1500);
@@ -33,7 +34,7 @@ impl Announcer {
         let asked = std::mem::replace(&mut self.asked, asks.map(|question| question.since));
         let is_urgent = self.asked.is_some() && self.asked != asked;
         let words = match asks {
-            Some(question) if is_urgent => about(question, now),
+            Some(question) if is_urgent => about(question),
             // It waits for an answer, and that was said.
             Some(_) => return None,
             None => mood(&state),
@@ -50,25 +51,22 @@ impl Announcer {
 
 fn mood(state: &State) -> String {
     match state.mood {
-        Mood::Error => format!("Freefall: {}", state.words),
-        Mood::Idle => "Freefall is idle".to_owned(),
-        _ => format!("Freefall is {}", inside(&state.words)),
+        Mood::Error => format!("{NAME}: {}", state.words),
+        Mood::Idle => format!("{NAME} is idle"),
+        _ => format!("{NAME} is {}", inside(&state.words)),
     }
 }
 
-/// What the pill says.
-pub(crate) fn pill(says: &Says, now: Instant) -> String {
-    match says {
-        Says::Mood(state) => format!("Freefall, {}", state.words),
-        Says::Question(question) => about(question, now),
+/// What the buttons by the companion are for.
+pub(crate) fn buttons(scene: &Scene, now: Instant) -> String {
+    match &scene.question {
+        Some(question) => about(question),
+        None => format!("{NAME}, {}", scene.moods.at(now).words),
     }
 }
 
-/// The question with the time that is left.
-fn about(question: &Question, now: Instant) -> String {
-    let left = question.seconds(now);
-    let seconds = if left == 1 { "second" } else { "seconds" };
-    format!("Freefall wants to {} in {left} {seconds}", inside(&question.about))
+fn about(question: &Question) -> String {
+    format!("{NAME} wants to {}", inside(&question.about))
 }
 
 /// As it is written inside of a sentence.
@@ -105,27 +103,27 @@ mod tests {
         assert_eq!(said(0), None, "nothing has happened yet");
 
         stage.label(Label::Working, at(0));
-        assert_eq!(said(0), calmly("Freefall is working"));
+        assert_eq!(said(0), calmly("Saeta is working"));
         assert_eq!(said(100), None, "once");
         stage.label(Label::Paused, at(200));
         assert_eq!(said(200), None, "too soon after the last one");
 
         stage.label(Label::Asking, at(300));
         stage.ask("Press Send", Duration::from_secs(5), at(300));
-        let asked = Some(("Freefall wants to press Send in 5 seconds".to_owned(), true));
+        let asked = Some(("Saeta wants to press Send".to_owned(), true));
         assert_eq!(said(300), asked, "also right after another");
         assert_eq!(said(2500), None, "nor that it waits, which is the same");
 
-        let pill = |ms: u64| super::pill(&scene.borrow().says(at(ms)).unwrap(), at(ms));
-        assert_eq!(pill(4300), "Freefall wants to press Send in 1 second");
+        let buttons = |ms: u64| super::buttons(&scene.borrow(), at(ms));
+        assert_eq!(buttons(2500), "Saeta wants to press Send");
 
         stage.answered(true, at(3000));
+        assert_eq!(buttons(3000), "Saeta, Working");
         stage.done(at(3000));
-        assert_eq!(pill(3000), "Freefall, Done");
-        assert_eq!(said(3000), calmly("Freefall is done"));
+        assert_eq!(said(3000), calmly("Saeta is done"));
         stage.error("No connection to the brain", at(5000));
-        assert_eq!(said(5000), calmly("Freefall: No connection to the brain"));
+        assert_eq!(said(5000), calmly("Saeta: No connection to the brain"));
         stage.label(Label::Listening, at(5100));
-        assert_eq!(said(9500), calmly("Freefall is idle"));
+        assert_eq!(said(9500), calmly("Saeta is idle"));
     }
 }

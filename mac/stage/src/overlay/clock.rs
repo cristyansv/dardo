@@ -11,11 +11,12 @@ use objc2_quartz_core::{CADisplayLink, CAFrameRateRange};
 
 use super::call::Call;
 
-/// Also on a faster display: all that moves here moves softly.
+/// As many as the display has: letters that come in and a flight last for a
+/// moment only.
 const FRAMES: CAFrameRateRange = CAFrameRateRange {
-    minimum: 30.0,
-    maximum: 60.0,
-    preferred: 60.0,
+    minimum: 60.0,
+    maximum: 120.0,
+    preferred: 120.0,
 };
 
 pub(super) struct Clock {

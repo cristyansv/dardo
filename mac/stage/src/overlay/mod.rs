@@ -8,6 +8,7 @@ mod catcher;
 mod clock;
 mod companion;
 mod cover;
+mod glass;
 mod live;
 mod panel;
 mod voice_over;

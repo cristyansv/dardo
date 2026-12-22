@@ -76,7 +76,10 @@ impl Loop {
         match canvas.still_at {
             _ if canvas.look.is_still => {}
             // SAFETY: every movement here is of a number.
-            Some(passed) => unsafe { layer.setValue_forKeyPath(Some(&NSNumber::new_f64(self.at(passed))), &what) },
+            Some(passed) => unsafe {
+                let value = self.at(passed.saturating_sub(self.waits));
+                layer.setValue_forKeyPath(Some(&NSNumber::new_f64(value)), &what);
+            },
             None => layer.addAnimation_forKey(&self.animation(&what), Some(&what)),
         }
     }

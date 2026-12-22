@@ -304,7 +304,7 @@ mod windows {
             let all = unsafe { view.superview() }.unwrap().layer().unwrap();
             let mut pictures = Vec::new();
             pictures_in(&all, &mut pictures);
-            let is_of_words = |[wide, high]: &[f64; 2]| *wide < 200.0 && *high < 20.0;
+            let is_of_words = |[wide, high]: &[f64; 2]| *wide < 450.0 && *high < 24.0;
             assert!(pictures.iter().all(is_of_words), "{pictures:?}");
         }
     }
@@ -392,7 +392,7 @@ mod windows {
         let mut world = World::new(marker);
         world.stage.ask("Press Send", Duration::from_secs(60), world.start);
         world.frame(AWAY, 0);
-        let (yes, no) = (world.button("Do it now"), world.button("Cancel"));
+        let (yes, no) = (world.button("Yes"), world.button("No"));
         world.frame(yes, 10);
         assert_eq!(world.touch(), Some(Touch::Over(true)));
         world.click(yes);
@@ -421,11 +421,11 @@ mod windows {
     fn the_agent_clicks_through(marker: MainThreadMarker) {
         let mut world = World::new(marker);
         world.stage.label(Label::Working, world.start);
-        world.frame(AWAY, 0);
-        let stop = world.button("Stop task");
-        world.moved(stop, true, 10);
+        world.frame(AWAY, 900);
+        let stop = world.button("Stop");
+        world.moved(stop, true, 910);
         assert_eq!(world.windows_at(CATCHER).len(), 0, "Freefall took the pointer there");
-        world.moved(stop, false, 10);
+        world.moved(stop, false, 910);
         let [x, y, w, h] = frame_of(&world.window_at(CATCHER));
         let area = Rect::new(x, MAIN.area.h - y - h, w, h);
         assert!(area.contains(stop) && h < 40.0);
@@ -489,30 +489,25 @@ mod windows {
         let mut world = World::new(marker);
         world.draw("card 400 400 \"Save it first.\"", MAIN);
         world.stage.label(Label::Working, world.start);
-        world.frame(AWAY, 700);
-        assert_eq!(words(&world.parts(DRAWINGS)[0]), "Freefall note: Save it first.");
-        let pill = world.parts(COMPANION).remove(0);
-        assert_eq!(words(&pill), "Freefall, Working");
-        let stop = parts_of(&*pill).remove(0);
-        assert_eq!(words(&stop), "Stop task");
+        world.frame(AWAY, 900);
+        assert_eq!(words(&world.parts(DRAWINGS)[0]), "Saeta note: Save it first.");
+        let buttons = world.parts(COMPANION).remove(0);
+        assert_eq!(words(&buttons), "Saeta, Working");
+        let stop = parts_of(&*buttons).remove(0);
+        assert_eq!(words(&stop), "Stop");
         assert!(stop.accessibilityPerformPress());
         assert_eq!(world.touch(), Some(Touch::Stop));
 
         world.stage.ask("Press Send", Duration::from_secs(5), world.start);
-        world.frame(AWAY, 710);
+        world.frame(AWAY, 910);
         let question = world.parts(COMPANION).remove(0);
-        assert_eq!(words(&question), "Freefall wants to press Send in 5 seconds");
+        assert_eq!(words(&question), "Saeta wants to press Send");
         world.frame(AWAY, 3_500);
-        assert_eq!(
-            words(&question),
-            "Freefall wants to press Send in 2 seconds",
-            "the same one"
-        );
-        assert_eq!(world.parts(COMPANION)[0], question);
+        assert_eq!(world.parts(COMPANION)[0], question, "VoiceOver stays on it");
         let answers = parts_of(&*question);
         assert_eq!(
             answers.iter().map(|part| words(part)).collect::<Vec<_>>(),
-            ["Cancel", "Do it now"]
+            ["No", "Yes"]
         );
         world.posting.store(true, Ordering::Relaxed);
         assert!(

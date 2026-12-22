@@ -39,16 +39,19 @@ impl OnCompanion {
         now: Instant,
     ) -> Option<Instant> {
         let next = self.painter.show(scene, body, now);
+        if setting.look.is_glass() {
+            self.cover.lay(self.painter.panes());
+        }
         self.tell(scene, setting, press, now);
         self.cover.window.let_see(scene.choices.companion_seen);
         self.cover.window.show();
         next
     }
 
-    /// VoiceOver finds the pill.
+    /// VoiceOver finds its buttons.
     fn tell(&mut self, scene: &Scene, setting: &Setting, press: &Press, now: Instant) {
         let which = || self.painter.buttons().map(|(button, _)| button);
-        let Some((says, area)) = scene.says(now).zip(self.painter.pill()) else {
+        let Some(area) = self.painter.pressed() else {
             if self.pill.take().is_some() {
                 self.cover.tell_of([]);
             }
@@ -62,7 +65,7 @@ impl OnCompanion {
         });
         let pill = self.pill.insert(pill);
         pill.tell(
-            announcer::pill(&says, now),
+            announcer::buttons(scene, now),
             area,
             self.painter.buttons(),
             setting.main(),
@@ -70,12 +73,12 @@ impl OnCompanion {
     }
 
     pub fn has_pill(&self) -> bool {
-        self.painter.pill().is_some()
+        self.painter.pressed().is_some()
     }
 
     /// The part of the pill at a place, and all of the pill.
     pub fn at(&self, place: Point) -> Option<(Target, Rect)> {
-        let pill = self.painter.pill()?.grown(2.0);
+        let pill = self.painter.pressed()?.grown(2.0);
         let button = self.painter.buttons().find(|(_, area)| area.contains(place));
         let on = Target::Pill(button.map(|(button, _)| button));
         pill.contains(place).then_some((on, pill))

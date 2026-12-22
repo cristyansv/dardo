@@ -8,7 +8,7 @@ use freefall_system::Point;
 
 use crate::choices::Speed;
 use crate::curve::bend;
-use crate::life::share;
+use crate::life::{ease_out, share};
 
 /// Which way the tip points at rest: up and left.
 const REST: f64 = 135.0;
@@ -104,11 +104,6 @@ impl Pose {
             scale: 1.0,
         }
     }
-}
-
-/// Away at once, softly in.
-fn ease_out(share: f64) -> f64 {
-    1.0 - (1.0 - share).powi(3)
 }
 
 #[cfg(test)]

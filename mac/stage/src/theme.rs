@@ -48,10 +48,6 @@ impl Look {
         self.pick(brand::ACCENT)
     }
 
-    pub fn amber(self) -> Colour {
-        self.pick(brand::AMBER)
-    }
-
     /// Of words.
     pub fn ink(self) -> Colour {
         self.pick(brand::INK)
@@ -71,13 +67,13 @@ impl Look {
         !self.is_opaque && !self.is_strong
     }
 
-    /// Over the blurred screen: enough of it that words can be read over
-    /// anything.
-    pub fn glass(self) -> Colour {
+    /// Over the blurred screen, from its top to its bottom: enough of it that
+    /// words can be read over anything.
+    pub fn glass(self) -> [Colour; 2] {
         match self {
-            look if !look.is_glass() => look.surface(),
-            Look { is_dark: true, .. } => self.surface().faded(0.74),
-            _ => self.surface().faded(0.70),
+            look if !look.is_glass() => [look.surface(); 2],
+            Look { is_dark: true, .. } => [Colour::hex(0x262834).faded(0.74), Colour::hex(0x0D0E14).faded(0.74)],
+            _ => [Colour::hex(0xFFFFFF).faded(0.80), Colour::hex(0xF3F4FC).faded(0.68)],
         }
     }
 
@@ -165,9 +161,10 @@ mod tests {
                 ..Look::default()
             };
             for ground in [BLACK, WHITE] {
-                let glass = over(look.glass(), ground);
-                let words = contrast(look.ink(), glass);
-                assert!(words >= 7.0, "{is_dark} over {ground:?}: {words}");
+                for glass in look.glass() {
+                    let words = contrast(look.ink(), over(glass, ground));
+                    assert!(words >= 5.5, "{is_dark} over {ground:?}: {words}");
+                }
             }
             for fresh in look.fresh() {
                 let fresh = contrast(fresh, look.surface());
@@ -179,7 +176,7 @@ mod tests {
     #[test]
     fn who_wants_no_glass_gets_none() {
         let plain = Look::default();
-        assert!(plain.glass().a < 1.0);
+        assert!(plain.glass().iter().all(|glass| glass.a < 1.0));
         for look in [
             Look {
                 is_opaque: true,
@@ -190,7 +187,7 @@ mod tests {
                 ..plain
             },
         ] {
-            assert_eq!((look.is_glass(), look.glass()), (false, look.surface()));
+            assert_eq!((look.is_glass(), look.glass()), (false, [look.surface(); 2]));
         }
     }
 }

@@ -14,7 +14,7 @@ use crate::colour::{self, Colour};
 use crate::motion::Motion;
 use crate::overlay::Card;
 use crate::paint::{Canvas, Companion, Drawings, Rings, at_once, picture, rect};
-use crate::scene::{Says, Scene};
+use crate::scene::Scene;
 use crate::shape::Shape;
 use crate::theme::Look;
 
@@ -26,8 +26,8 @@ pub fn contrast(this: u32, that: u32) -> f64 {
 /// What somebody who looks at the screen can tell, for tests.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Read {
-    /// The words on the pill: those of the question while there is one.
-    /// Empty: none.
+    /// What it is doing, in a word, or what the question is about. Empty:
+    /// nothing.
     pub pill: String,
     /// All of it, also while its letters still come.
     pub bubble: Option<String>,
@@ -44,9 +44,9 @@ pub struct Read {
 impl Scene {
     pub fn read(&self, now: Instant) -> Read {
         Read {
-            pill: match self.says(now) {
-                Some(Says::Mood(state)) => state.words,
-                Some(Says::Question(question)) => question.about.clone(),
+            pill: match &self.question {
+                Some(question) => question.about.clone(),
+                None if self.shows_companion() => self.moods.at(now).words,
                 None => String::new(),
             },
             bubble: self.speech(now).map(|bubble| bubble.text.clone()),
@@ -58,7 +58,7 @@ impl Scene {
     }
 }
 
-/// A picture of what is over a gray desktop, made without a window.
+/// A picture of what is over a wallpaper, made without a window.
 #[derive(Debug, Clone, Copy)]
 pub struct Shot {
     /// The part of the screens in it, as if that was a display.
