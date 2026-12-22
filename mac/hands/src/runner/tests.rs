@@ -860,9 +860,11 @@ fn an_app_that_ends_as_it_starts_is_not_waited_for() {
 const SETTINGS: i32 = 800;
 
 impl World {
-    /// System Settings is in front, and what it is asked for is this page.
+    /// System Settings is in front, and has two pages.
     fn settings_open(&self) {
-        self.mac.knows("sound settings", Place::Page(page("sound", "Sound")));
+        for (name, title) in [("sound settings", "Sound"), ("bluetooth settings", "Bluetooth")] {
+            self.mac.knows(name, Place::Page(page(title, title)));
+        }
         self.mac.opens_in(SETTINGS, "System Settings");
         self.desk
             .open_app(SETTINGS, "System Settings", "com.apple.systempreferences");
@@ -890,7 +892,7 @@ fn a_page_of_the_settings_has_opened_when_the_window_shows_it() {
         assert!(done.at > start && done.at < turns.join().unwrap());
         let is_drive = mode == Mode::Drive;
         assert_eq!(done.opened.as_deref(), is_drive.then_some("System Settings"));
-        let opened = Opening::Place(Place::Page(page("sound", "Sound")));
+        let opened = Opening::Place(Place::Page(page("Sound", "Sound")));
         assert_eq!(world.mac.opened(), [(opened, is_drive)]);
         // It is there already.
         let start = Instant::now();
@@ -913,6 +915,17 @@ fn a_page_that_this_mac_does_not_show_is_not_found() {
     let stopping = later(&world, move |_| brake.pull());
     assert!(world.open("Sound settings", &everywhere(Mode::Drive)).is_ok());
     stopping.join().unwrap();
+}
+
+/// Such as the page for the account, when it is called as the user.
+#[test]
+fn a_title_that_is_no_page_does_not_say_that_the_page_is_missing() {
+    let mut world = world();
+    world.settings_open();
+    settings_at(&world.desk, "Ana");
+    let start = Instant::now();
+    assert!(world.open("Sound settings", &everywhere(Mode::Drive)).is_ok());
+    assert!(start.elapsed() >= SHOWS_WITHIN, "it may still come");
 }
 
 #[test]
