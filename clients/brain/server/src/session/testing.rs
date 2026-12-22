@@ -1,0 +1,286 @@
+//! What the tests of a session share: an app that runs every line and shows
+//! the screen after it, and the models behind the session.
+
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::convert::Infallible;
+use std::rc::Rc;
+use std::time::Duration;
+
+use freefall_kernel::speech::Samples;
+use freefall_kernel::testing::{ScriptedDecider, ScriptedModel, ScriptedRecognizer};
+use freefall_kernel::{Config, Decider, Job, Model, Recognizer, SessionClock};
+use freefall_live::Finder;
+use freefall_picture::Picture;
+use freefall_planner::{AppNotes, Ids, Journal};
+use futures_util::future::LocalBoxFuture;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::time::sleep;
+
+use super::workplace::Workplace;
+use super::{Session, Shared};
+use crate::services::{Call, Services};
+
+pub const WIDTH: usize = 128;
+pub const HEIGHT: usize = 96;
+
+/// A screen of one gray.
+pub fn jpeg(level: u8) -> Vec<u8> {
+    let rgb = vec![level; WIDTH * HEIGHT * 3];
+    let picture = Picture {
+        width: WIDTH,
+        height: HEIGHT,
+        rgb,
+    };
+    picture.to_jpeg(80)
+}
+
+pub struct FakeServices {
+    pub model: RefCell<Rc<dyn Model>>,
+    pub decider: Rc<ScriptedDecider>,
+    pub speech: Rc<ScriptedRecognizer>,
+    pub call: Rc<FakeCall>,
+    /// What the live conversation got.
+    pub finder: RefCell<Option<Finder>>,
+    /// The specs it was asked for.
+    pub asked: RefCell<Vec<String>>,
+}
+
+impl FakeServices {
+    pub fn with(model: Rc<dyn Model>) -> FakeServices {
+        FakeServices {
+            model: RefCell::new(model),
+            decider: Rc::default(),
+            speech: ScriptedRecognizer::saying([]),
+            call: Rc::default(),
+            finder: RefCell::default(),
+            asked: RefCell::default(),
+        }
+    }
+}
+
+impl Services for FakeServices {
+    fn model(&self, spec: &str) -> Result<Rc<dyn Model>, String> {
+        self.asked.borrow_mut().push(spec.to_owned());
+        Ok(self.model.borrow().clone())
+    }
+
+    fn decider(&self, spec: &str) -> Option<Rc<dyn Decider>> {
+        self.asked.borrow_mut().push(spec.to_owned());
+        Some(self.decider.clone())
+    }
+
+    fn speech(&self) -> Rc<dyn Recognizer> {
+        self.speech.clone()
+    }
+
+    fn live<'a>(
+        &'a self,
+        _: &'a str,
+        finder: Finder,
+        _: SessionClock,
+    ) -> LocalBoxFuture<'a, Result<Box<dyn Call>, String>> {
+        self.finder.replace(Some(finder));
+        Box::pin(async {
+            sleep(self.call.starts_in.get()).await;
+            match self.call.fails.take() {
+                Some(why) => Err(why),
+                None => Ok(Box::new(Caller(self.call.clone())) as Box<dyn Call>),
+            }
+        })
+    }
+
+    fn app_notes(&self, app: &str) -> Option<AppNotes> {
+        Some(AppNotes {
+            app: app.to_owned(),
+            lines: vec![format!("a note for {app}")],
+        })
+    }
+
+    fn journal(&self, _: &str) -> Rc<dyn Journal> {
+        Rc::new(())
+    }
+}
+
+/// A live conversation in which nobody says anything.
+#[derive(Default)]
+pub struct FakeCall {
+    pub starts_in: Cell<Duration>,
+    /// Why the next one does not begin.
+    pub fails: RefCell<Option<String>>,
+    /// How much sound came in each piece.
+    pub heard: RefCell<Vec<usize>>,
+    pub stops: Cell<usize>,
+    pub ended: Cell<usize>,
+}
+
+struct Caller(Rc<FakeCall>);
+
+impl Call for Caller {
+    fn hear(&self, samples: Samples) {
+        self.0.heard.borrow_mut().push(samples.len());
+    }
+
+    fn stop(&self) {
+        self.0.stops.set(self.0.stops.get() + 1);
+    }
+}
+
+impl Drop for Caller {
+    fn drop(&mut self) {
+        self.0.ended.set(self.0.ended.get() + 1);
+    }
+}
+
+/// The app at the other end.
+pub struct App {
+    place: Rc<Workplace>,
+    /// Everything the brain sent: the event and its data.
+    heard: RefCell<Vec<(String, Value)>>,
+    /// How the next lines end; they work once these are used up.
+    pub fails: RefCell<VecDeque<&'static str>>,
+    /// How long a line takes.
+    pub takes: Cell<Duration>,
+    frames: Cell<u32>,
+}
+
+impl App {
+    pub fn show_screen(&self) {
+        let n = self.frames.get() + 1;
+        self.frames.set(n);
+        self.place.screen.show(f64::from(n), n, &jpeg(n as u8)).unwrap();
+    }
+
+    async fn run(self: Rc<Self>, mut events: UnboundedReceiver<String>) {
+        while let Some(text) = events.recv().await {
+            let mut event: Value = serde_json::from_str(&text).unwrap();
+            let (kind, data) = (event["type"].as_str().unwrap().to_owned(), event["data"].take());
+            self.heard.borrow_mut().push((kind.clone(), data.clone()));
+            if kind == "computer.commands" {
+                let error = self.fails.borrow_mut().pop_front();
+                sleep(self.takes.get()).await;
+                let result =
+                    json!({"cmd_id": data["cmds"][0]["cmd_id"], "ok": error.is_none(), "at": 1.0, "error": error});
+                let results = serde_json::from_value(json!({"results": [result]})).unwrap();
+                self.place.client.ran(results);
+                self.show_screen();
+            }
+        }
+    }
+
+    /// The data of every event of a kind, in order.
+    pub fn heard(&self, kind: &str) -> Vec<Value> {
+        let heard = self.heard.borrow();
+        heard
+            .iter()
+            .filter(|(k, _)| k == kind)
+            .map(|(_, data)| data.clone())
+            .collect()
+    }
+
+    /// One field of each of them.
+    pub fn values(&self, kind: &str, field: &str) -> Vec<String> {
+        let text = |data: Value| data[field].as_str().unwrap_or_default().to_owned();
+        self.heard(kind).into_iter().map(text).collect()
+    }
+
+    pub fn labels(&self) -> Vec<String> {
+        self.values("computer.label.updated", "label")
+    }
+
+    /// The lines it was told to run.
+    pub fn lines(&self) -> Vec<String> {
+        let line = |data: Value| data["cmds"][0]["line"].as_str().unwrap().to_owned();
+        self.heard("computer.commands").into_iter().map(line).collect()
+    }
+}
+
+/// A session, with an app that shows a first screen.
+pub struct World {
+    pub session: Rc<Session>,
+    pub place: Rc<Workplace>,
+    pub app: Rc<App>,
+    pub services: Rc<FakeServices>,
+    /// Of the user, for the lock file.
+    pub home: TempDir,
+    _app: Job<()>,
+    _work: Job<Infallible>,
+}
+
+impl World {
+    /// `asked`: what differs from an ordinary dry run in `session.create`.
+    pub fn new(asked: Value, model: Rc<dyn Model>) -> World {
+        World::with(asked, model, Config::default())
+    }
+
+    pub fn with(asked: Value, model: Rc<dyn Model>, config: Config) -> World {
+        World::build(asked, model, config, true)
+    }
+
+    /// Of an app that did not start this brain.
+    pub fn for_guest(asked: Value, config: Config) -> World {
+        World::build(asked, ScriptedModel::new([""; 0]), config, false)
+    }
+
+    fn build(asked: Value, model: Rc<dyn Model>, config: Config, owner: bool) -> World {
+        let home = tempfile::tempdir().unwrap();
+        let variables = [("HOME", home.path().to_str().unwrap()), ("FREEFALL_APP_KEYS", "1")];
+        let variables = variables.map(|(k, v)| (k.to_owned(), v.to_owned()));
+        let services = Rc::new(FakeServices::with(model));
+        let shared = Shared {
+            config: Rc::new(Config {
+                provider: "claude-code:m".into(),
+                env: variables.into_iter().collect(),
+                ..config
+            }),
+            services: services.clone(),
+            ids: Ids::default(),
+        };
+        let mut create = json!({
+            "mode": "dry-run", "modes": ["dry-run", "background", "drive", "guide"], "drive_consent": true,
+        });
+        let asked = asked.as_object().unwrap().clone();
+        create.as_object_mut().unwrap().extend(asked);
+        let create = serde_json::from_value(create).unwrap();
+        let (out, mut events) = unbounded_channel();
+        let proof = owner.then(|| "proof".into());
+        let (session, wishes) = Session::open(create, proof, &shared, out).unwrap();
+        // The greeting.
+        while events.try_recv().is_ok() {}
+        let session = Rc::new(session);
+        let place = session.place.clone();
+        let app = Rc::new(App {
+            place: place.clone(),
+            heard: RefCell::default(),
+            fails: RefCell::default(),
+            takes: Cell::new(Duration::from_millis(5)),
+            frames: Cell::default(),
+        });
+        app.show_screen();
+        let working = session.clone();
+        World {
+            _app: Job::spawn(app.clone().run(events)),
+            _work: Job::spawn(async move { working.work(wishes).await }),
+            session,
+            place,
+            app,
+            services,
+            home,
+        }
+    }
+
+    /// With a model that plays these replies.
+    pub fn planning<const N: usize>(asked: Value, replies: [&str; N]) -> (World, Rc<ScriptedModel>) {
+        let model = ScriptedModel::new(replies);
+        (World::new(asked, model.clone()), model)
+    }
+
+    /// An event of the app, and what comes of it in the next moment.
+    pub async fn say(&self, kind: &str, data: Value) {
+        let event = json!({"type": kind, "ts": 1.0, "data": data});
+        self.session.read(&event.to_string());
+        sleep(Duration::from_millis(1)).await;
+    }
+}

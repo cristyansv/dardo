@@ -1,12 +1,317 @@
-//! One app's session.
+//! One app's session: what the app says, and what comes of it.
 
 mod board;
+mod calls;
 mod client;
 mod floor;
 mod hands;
+mod insert;
+mod live;
 mod memory;
+mod planning;
+mod refusal;
 mod reported;
 mod screen;
+mod talk;
 mod terms;
+#[cfg(test)]
+pub mod testing;
+#[cfg(test)]
+mod tests;
 mod waiting;
 mod wire;
+mod workplace;
+
+use std::convert::Infallible;
+use std::future::pending;
+use std::rc::Rc;
+
+use freefall_kernel::{Config, SessionClock};
+use freefall_planner::Ids;
+use freefall_protocol::brain::{ClientEvent, ClientState, Incoming, InputTextAppend, SessionCreate, TaskId};
+use freefall_protocol::media::{self, MediaKind};
+use freefall_protocol::owner::random_hex;
+use freefall_protocol::{Mode, NackScope, Origin, SessionCreated, ev};
+use freefall_speech::{clean_transcript, early_enabled, is_stop, voice_stays_local};
+use futures_util::future::join;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+use self::board::Ending;
+use self::live::LiveMode;
+use self::planning::{How, Planning, Wanted, What};
+use self::refusal::Refusal;
+use self::talk::Talk;
+use self::terms::Terms;
+use self::wire::Wire;
+use self::workplace::Workplace;
+use crate::services::Services;
+
+/// What the sessions of a brain share.
+pub struct Shared {
+    pub config: Rc<Config>,
+    pub services: Rc<dyn Services>,
+    /// No task has the number of another one, not even of a session that is
+    /// over.
+    pub ids: Ids,
+}
+
+pub struct Session {
+    place: Rc<Workplace>,
+    planning: Rc<Planning>,
+    live: Rc<LiveMode>,
+    talk: Talk,
+    wishes: UnboundedSender<Wish>,
+}
+
+/// Something to do for the user. A stop has to end before the next one
+/// begins, so they wait for each other.
+pub enum Wish {
+    Text(InputTextAppend),
+    /// What they said while they held the talk keys.
+    Said(String),
+    Stop,
+    /// Also Live.
+    StopAll,
+    Rerun(TaskId),
+    Close(TaskId, Ending),
+    Insert(String),
+    StartLive(Option<String>),
+    StopLive,
+}
+
+impl Session {
+    /// `proof`: the answer for the app that started this brain. The app gets
+    /// what is said to `out`, and [`Session::work`] what it wishes for.
+    pub fn open(
+        asked: SessionCreate,
+        proof: Option<String>,
+        shared: &Shared,
+        out: UnboundedSender<String>,
+    ) -> Result<(Session, UnboundedReceiver<Wish>), String> {
+        let config = shared.config.clone();
+        let terms = Terms::agree(asked, proof.is_some(), &config)?;
+        let clock = SessionClock::start();
+        let wire = Rc::new(Wire::new(format!("s_{}", random_hex()?), clock, out));
+        let created = SessionCreated {
+            session: wire.session().into(),
+            brain: concat!("freefall/", env!("CARGO_PKG_VERSION")).into(),
+            provider: Some(config.provider.clone()),
+            decider: Some(config.decider.clone()),
+            stt: Some(config.stt.clone()),
+            voice_local: Some(voice_stays_local(&config)),
+            owner_proof: proof,
+            routines: None,
+        };
+        wire.tell(ev::SESSION_CREATED, &created);
+        wire.tell_label();
+        let (wishes, inbox) = unbounded_channel();
+        let spoken = wishes.clone();
+        let said = Rc::new(move |words| {
+            let _ = spoken.send(Wish::Said(words));
+        });
+        let talk = Talk::new(shared.services.speech(), early_enabled(&config), wire.clone(), said);
+        let place = Workplace::new(config, shared.services.clone(), clock, terms, wire, shared.ids.clone());
+        let place = Rc::new(place);
+        let planning = Rc::new(Planning::new(place.clone()));
+        let session = Session {
+            live: Rc::new(LiveMode::new(place.clone(), planning.clone())),
+            talk,
+            place,
+            planning,
+            wishes,
+        };
+        Ok((session, inbox))
+    }
+
+    /// What goes on for as long as the app is there.
+    pub async fn work(&self, mut wishes: UnboundedReceiver<Wish>) -> Infallible {
+        let fulfil = async {
+            while let Some(wish) = wishes.recv().await {
+                if let Err(refusal) = self.fulfil(wish).await {
+                    self.place.error(refusal.code(), refusal.to_string());
+                }
+            }
+        };
+        join(fulfil, self.place.board.follow()).await;
+        pending().await
+    }
+
+    /// The app is gone, or the brain ends.
+    pub async fn close(&self) {
+        self.live.stop();
+        self.talk.cancel();
+        self.place.floor.clear("the app is gone").await;
+    }
+
+    /// A text message from the app.
+    pub fn read(&self, text: &str) {
+        let done = Incoming::parse(text).and_then(|message| self.receive(message.event));
+        self.note(done);
+    }
+
+    /// A screenshot, or what the microphone hears.
+    pub fn take(&self, message: &[u8]) {
+        let done = media::decode(message).and_then(|(kind, ts, seq, payload)| match kind {
+            MediaKind::ScreenFrame => self.place.screen.show(ts, seq, payload),
+            MediaKind::AudioIn => self.hear(payload),
+            MediaKind::VoiceOut => Err("the voice of the agent goes to the app".into()),
+        });
+        self.note(done);
+    }
+
+    fn note(&self, done: Result<(), String>) {
+        if let Err(why) = done {
+            self.place.error("bad_event", why);
+        }
+    }
+
+    fn hear(&self, sound: &[u8]) -> Result<(), String> {
+        let (samples, rest) = sound.as_chunks::<2>();
+        if !rest.is_empty() {
+            self.talk.forget();
+            return Err("invalid PCM16".into());
+        }
+        let samples = samples.iter().map(|sample| i16::from_le_bytes(*sample)).collect();
+        if !self.live.hear(&samples) {
+            self.talk.hear(&samples);
+        }
+        Ok(())
+    }
+
+    /// What the app reports counts at once: somebody may wait for it. What
+    /// it wishes for waits its turn.
+    fn receive(&self, event: ClientEvent) -> Result<(), String> {
+        let place = &self.place;
+        match event {
+            ClientEvent::CommandResults(results) => place.client.ran(results),
+            ClientEvent::ConfirmReply(reply) => place.client.confirmed(reply),
+            ClientEvent::AxResult(list) => place.client.listed(list),
+            ClientEvent::FrameMeta(details) => place.screen.describe(details),
+            ClientEvent::DrawEvent(event) => self.planning.drawings_changed(&event),
+            ClientEvent::MemorySet(memory) => self.planning.memory.set(&memory.text)?,
+            ClientEvent::ClientState(state) => self.learn(state)?,
+            // A client bound to one app sends that app's elements and no
+            // others.
+            ClientEvent::AxElements(table) if place.terms.target_app.is_some() => place.screen.list(&table)?,
+            ClientEvent::AxElements(_) => return Err("element tables need a client with a target app".into()),
+            ClientEvent::InputAudioEnd(_) => self.talk.end(),
+            ClientEvent::SessionCreate(_) => return Err("this is a session already".into()),
+            ClientEvent::RoutinesSet(_) => return Err("routines unavailable".into()),
+            ClientEvent::InputTextAppend(text) => self.wish(Wish::Text(text)),
+            ClientEvent::InputNack(nack) if nack.scope == NackScope::Escape => self.wish(Wish::StopAll),
+            ClientEvent::InputNack(_) => self.wish(Wish::Stop),
+            ClientEvent::TaskActivate(task) => self.wish(Wish::Rerun(task.task_id)),
+            ClientEvent::TaskDismiss(task) => self.wish(Wish::Close(task.task_id, Ending::Stopped)),
+            ClientEvent::TaskFinish(task) => self.wish(Wish::Close(task.task_id, Ending::Done)),
+            ClientEvent::AnswerInsert(answer) => self.wish(Wish::Insert(answer.text)),
+            ClientEvent::LiveStart(live) => self.wish(Wish::StartLive(live.provider)),
+            ClientEvent::LiveStop => self.wish(Wish::StopLive),
+        }
+        Ok(())
+    }
+
+    fn wish(&self, wish: Wish) {
+        // Nobody fulfils it any more once the session ends.
+        let _ = self.wishes.send(wish);
+    }
+
+    fn learn(&self, state: ClientState) -> Result<(), String> {
+        let terms = &self.place.terms;
+        self.place.screen.held(state.frames_held.clone())?;
+        if let Some(given) = state.drive_consent {
+            terms.consent(given);
+            if terms.mode() == Mode::Drive && terms.check(Mode::Drive).is_err() {
+                terms.switch(Mode::DryRun)?;
+                self.wish(Wish::Stop);
+            }
+        }
+        self.place.client.reported.update(self.place.clock.now(), state);
+        Ok(())
+    }
+
+    async fn fulfil(&self, wish: Wish) -> Result<(), Refusal> {
+        match wish {
+            Wish::Text(text) => return self.answer(text).await,
+            Wish::Said(words) => return self.answer_speech(&words).await,
+            Wish::Stop => self.stop().await,
+            Wish::StopAll => {
+                self.live.stop();
+                self.stop().await;
+            }
+            Wish::Rerun(task) => {
+                let task = self.find(&task)?;
+                if self.place.floor.is_busy() {
+                    self.stop().await;
+                }
+                let what = What::Again(task);
+                let how = How::default();
+                self.planning.start(Wanted { what, how })?;
+            }
+            Wish::Close(task, how) => {
+                let task = self.find(&task)?;
+                if self.place.board.current() == Some(task) {
+                    self.stop().await;
+                }
+                self.place.board.close(task, how);
+            }
+            Wish::Insert(answer) => return insert::insert(&self.place, &answer),
+            Wish::StartLive(model) => {
+                self.talk.forget();
+                self.live.start(model);
+            }
+            Wish::StopLive => self.live.stop(),
+        }
+        Ok(())
+    }
+
+    /// Everything that works for the user ends. Live goes on listening.
+    async fn stop(&self) {
+        self.talk.cancel();
+        self.live.halt();
+        self.place.halt("the user stopped it").await;
+    }
+
+    async fn answer(&self, input: InputTextAppend) -> Result<(), Refusal> {
+        if input.routine_only == Some(true) {
+            return Err("unknown routine".into());
+        }
+        // The app may recognize speech that the brain could not.
+        if input.spoken == Some(true) {
+            return self.answer_speech(&input.text).await;
+        }
+        // An old task the user repeats may be in a model's words.
+        let origin = match input.replay {
+            Some(true) => Origin::Model,
+            _ => Origin::User,
+        };
+        self.planning.start(Wanted::new(input.text, origin)).map(drop)
+    }
+
+    async fn answer_speech(&self, words: &str) -> Result<(), Refusal> {
+        const NOTHING: &str = "No speech heard";
+        const NOT_STARTED: &str = "Speech recognized. Task did not start.";
+        let words = clean_transcript(words);
+        if words.is_empty() {
+            self.place.error(talk::CODE, NOTHING);
+        } else if is_stop(&words) {
+            self.stop().await;
+        } else if let Err(refusal) = self.planning.start(Wanted::new(words, Origin::User)) {
+            let Refusal::Bad(why) = refusal else {
+                return Err(refusal);
+            };
+            crate::log(&format!("push to talk: {NOT_STARTED} {why}"));
+            self.place.error(talk::CODE, NOT_STARTED);
+        }
+        Ok(())
+    }
+
+    /// A task on the list.
+    fn find(&self, task: &TaskId) -> Result<u64, String> {
+        let id = match task {
+            TaskId::Int(id) => u64::try_from(*id).ok(),
+            TaskId::Str(id) => id.parse().ok(),
+        };
+        id.filter(|id| self.place.board.describe(*id).is_some())
+            .ok_or("unknown task".into())
+    }
+}

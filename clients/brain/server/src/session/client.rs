@@ -1,9 +1,11 @@
 //! The app at the other end: the lines it runs and the questions it answers.
 
 use std::cell::Cell;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Duration;
 
+use freefall_gate::Keyboard;
 use freefall_planner::LineId;
 use freefall_protocol::brain::{AxElement, AxResult, CommandResult, CommandResults, ConfirmReply};
 use freefall_protocol::{AxQuery, Commands, ConfirmRequest, WireCommand, ev};
@@ -20,6 +22,8 @@ const LISTS_WITHIN: Duration = Duration::from_secs(2);
 pub struct Client {
     pub wire: Rc<Wire>,
     pub reported: Reported,
+    /// What the lines hold down there.
+    pub keyboard: Rc<Keyboard>,
     /// How many lines began so far. The next one has the next number.
     lines: Cell<LineId>,
     questions: Cell<u64>,
@@ -33,12 +37,19 @@ impl Client {
         Client {
             wire,
             reported: Reported::default(),
+            keyboard: Rc::default(),
             lines: Cell::default(),
             questions: Cell::default(),
             results: Waiting::default(),
             confirms: Waiting::default(),
             lists: Waiting::default(),
         }
+    }
+
+    /// Nothing acts now. The app lets go of every key when it hears so.
+    pub fn rest(&self, label: Label) {
+        self.keyboard.restore_held(BTreeSet::new());
+        self.wire.show(label);
     }
 
     pub fn ran(&self, CommandResults { results }: CommandResults) {

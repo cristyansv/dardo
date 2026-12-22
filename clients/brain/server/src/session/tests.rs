@@ -1,0 +1,305 @@
+use std::time::Duration;
+
+use freefall_kernel::Config;
+use freefall_kernel::testing::{Reply, ScriptedModel};
+use freefall_protocol::media;
+use serde_json::{Value, json};
+use tokio::time::sleep;
+
+use super::testing::World;
+use super::*;
+
+const ACTIVE: &str = "active";
+const STOPPED: &str = "stopped";
+
+/// A session whose first task never ends by itself.
+fn busy(asked: Value) -> World {
+    let endless = Reply {
+        before_first: Duration::from_secs(9999),
+        ..Reply::from("done\n")
+    };
+    World::new(asked, ScriptedModel::new([endless, "done\n".into(), "done\n".into()]))
+}
+
+fn state(consent: Option<bool>) -> Value {
+    json!({"held": [], "pointer": {"x": 0, "y": 0}, "drive_consent": consent})
+}
+
+impl World {
+    fn states(&self) -> Vec<String> {
+        self.app.values("task.updated", "state")
+    }
+
+    fn task(&self) -> u64 {
+        self.app.heard("task.updated").last().unwrap()["task_id"]
+            .as_u64()
+            .unwrap()
+    }
+
+    async fn call(&self, call: Value) -> Result<Value, String> {
+        self.session.call(serde_json::from_value(call).unwrap()).await
+    }
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn the_user_types_a_task_and_repeats_one() {
+    let (world, _) = World::planning(json!({}), ["done\n", "done\n"]);
+    world.say("input.text.append", json!({"text": "tidy up"})).await;
+    sleep(Duration::from_secs(1)).await;
+    world
+        .say("input.text.append", json!({"text": "tidy up", "replay": true}))
+        .await;
+    sleep(Duration::from_secs(1)).await;
+    let origins = world.app.values("task.updated", "origin");
+    assert_eq!(origins, ["user", "user", "model", "model"]);
+    world
+        .say("input.text.append", json!({"text": "tidy up", "routine_only": true}))
+        .await;
+    assert_eq!(world.app.values("error", "message"), ["unknown routine"]);
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn a_stop_ends_what_works_and_the_next_thing_waits_for_it() {
+    let world = busy(json!({}));
+    world.say("input.text.append", json!({"text": "wait"})).await;
+    let nack = |scope: &str| json!({"scope": scope, "cmd_ids": [], "released": []});
+    world
+        .session
+        .read(&json!({"type": "computer.input.nack", "ts": 1.0, "data": nack("user-input")}).to_string());
+    world.say("input.text.append", json!({"text": "next"})).await;
+    // What the screen showed before the stop no longer counts.
+    world.app.show_screen();
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(world.states(), [ACTIVE, STOPPED, ACTIVE, "done"]);
+    assert_eq!(world.app.labels()[..3], ["Thinking", "Paused", "Thinking"]);
+    assert!(world.app.heard("error").is_empty());
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn escape_also_turns_live_off() {
+    let world = World::with(
+        json!({}),
+        ScriptedModel::new([""; 0]),
+        Config {
+            live_provider: "claude-code:m".into(),
+            ..Config::default()
+        },
+    );
+    world.say("live.start", json!({})).await;
+    let nack = |scope: &str| json!({"scope": scope, "cmd_ids": [], "released": []});
+    world.say("computer.input.nack", nack("user-input")).await;
+    assert_eq!(world.services.call.stops.get(), 1);
+    let on = |world: &World| world.app.heard("live.state").last().unwrap()["on"].clone();
+    assert_eq!(on(&world), true);
+    world.say("computer.input.nack", nack("escape")).await;
+    assert_eq!(on(&world), false);
+    world.say("live.start", json!({})).await;
+    world.say("live.stop", json!({})).await;
+    assert_eq!(world.app.heard("live.state").len(), 4);
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn the_microphone_is_lives_while_it_is_on() {
+    let world = World::with(
+        json!({}),
+        ScriptedModel::new([""; 0]),
+        Config {
+            live_provider: "claude-code:m".into(),
+            ..Config::default()
+        },
+    );
+    let sound = |samples: usize| media::encode(MediaKind::AudioIn, 1.0, 1, &vec![0; 2 * samples]);
+    world.session.take(&sound(100));
+    world.say("live.start", json!({})).await;
+    world.session.take(&sound(200));
+    world.say("live.stop", json!({})).await;
+    assert_eq!(*world.services.call.heard.borrow(), [200]);
+    world.say("input.audio.end", json!({})).await;
+    assert_eq!(
+        world.app.values("error", "code"),
+        ["audio_empty"],
+        "nothing is left from before"
+    );
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_the_user_says_is_a_task_a_stop_or_nothing() {
+    let world = busy(json!({}));
+    let spoken = |text: &str| json!({"text": text, "spoken": true});
+    world.say("input.text.append", spoken("[BLANK_AUDIO]")).await;
+    assert_eq!(world.app.values("error", "message"), ["No speech heard"]);
+    world.say("input.text.append", spoken("open Notes")).await;
+    assert_eq!(world.app.heard("task.updated")[0]["origin"], "user");
+    world.say("input.text.append", spoken("and then Mail")).await;
+    let told = world.app.values("error", "message");
+    assert_eq!(told[1], "Speech recognized. Task did not start.");
+    world.say("input.text.append", spoken("Stop.")).await;
+    assert_eq!(world.states(), [ACTIVE, STOPPED]);
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn the_mouse_is_the_users_again_as_soon_as_they_take_it_back() {
+    let world = busy(json!({"mode": "drive"}));
+    world.say("client.state", state(None)).await;
+    world.say("input.text.append", json!({"text": "wait"})).await;
+    world.say("client.state", state(Some(true))).await;
+    assert_eq!((world.place.terms.mode(), world.states().len()), (Mode::Drive, 1));
+    world.say("client.state", state(Some(false))).await;
+    assert_eq!(world.place.terms.mode(), Mode::DryRun);
+    assert_eq!(world.states(), [ACTIVE, STOPPED]);
+    let refused = world.call(json!({"op": "set_mode", "mode": "drive"})).await;
+    assert_eq!(refused.unwrap_err(), "drive requires explicit app consent");
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn the_user_manages_the_list() {
+    let world = busy(json!({}));
+    world.say("input.text.append", json!({"text": "wait"})).await;
+    let task = json!({"task_id": world.task()});
+    world.say("task.dismiss", task.clone()).await;
+    assert_eq!(world.states(), [ACTIVE, STOPPED]);
+    assert!(!world.place.floor.is_busy(), "closing a task that runs ends it");
+    world
+        .say("task.finish", json!({"task_id": world.task().to_string()}))
+        .await;
+    assert_eq!(world.states().last().unwrap(), "done");
+    world.say("task.activate", task.clone()).await;
+    world.app.show_screen();
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(world.states()[3..], [ACTIVE, "done"]);
+    world.say("task.activate", json!({"task_id": 99})).await;
+    assert_eq!(world.app.values("error", "message"), ["unknown task"]);
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn running_a_task_again_ends_the_one_that_runs() {
+    let endless = Reply {
+        before_first: Duration::from_secs(9999),
+        ..Reply::from("done\n")
+    };
+    let world = World::new(
+        json!({}),
+        ScriptedModel::new(["done\n".into(), endless, "done\n".into()]),
+    );
+    world.say("input.text.append", json!({"text": "first"})).await;
+    sleep(Duration::from_secs(1)).await;
+    let first = world.task();
+    world.say("input.text.append", json!({"text": "second"})).await;
+    world.say("task.activate", json!({"task_id": first})).await;
+    world.app.show_screen();
+    sleep(Duration::from_secs(1)).await;
+    let updates = world.app.heard("task.updated");
+    let seen: Vec<_> = updates
+        .iter()
+        .map(|t| (t["title"].as_str().unwrap(), t["state"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        seen[2..],
+        [
+            ("second", ACTIVE),
+            ("second", STOPPED),
+            ("first", ACTIVE),
+            ("first", "done")
+        ]
+    );
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn another_program_runs_lines_in_the_mode_it_picks() {
+    let (world, _) = World::planning(json!({}), []);
+    let mode = world.call(json!({"op": "set_mode", "mode": "guide"})).await;
+    assert_eq!(mode, Ok(json!({"mode": "guide"})));
+    let act = json!({"op": "act", "lines": ["point 10 20 \"here\"", "press tab"]});
+    let ran = world.call(act).await.unwrap();
+    assert_eq!(ran[0], "point 10 20 \"here\" (ok)");
+    assert!(ran[1].as_str().unwrap().starts_with("press tab ("), "{ran}");
+    assert_eq!(world.app.lines().len(), 1, "nothing is pressed in Guide");
+    assert_eq!(world.app.labels().last().unwrap(), "Listening");
+    let wrong = world.call(json!({"op": "act", "lines": ["dance"]})).await;
+    assert!(wrong.unwrap_err().contains("not a command"));
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn another_program_waits_for_what_runs_and_may_stop_it() {
+    let world = busy(json!({}));
+    let started = world.call(json!({"op": "run_task", "text": "wait"})).await.unwrap();
+    assert_eq!((&started["state"], &started["outcome"]), (&json!(ACTIVE), &Value::Null));
+    for op in [
+        json!({"op": "act", "lines": ["press tab"]}),
+        json!({"op": "set_mode", "mode": "guide"}),
+        json!({"op": "run_task", "text": "more"}),
+    ] {
+        assert_eq!(world.call(op).await.unwrap_err(), refusal::BUSY);
+    }
+    assert_eq!(world.call(json!({"op": "stop"})).await, Ok(json!({"stopped": true})));
+    let status = json!({"op": "task_status", "id": started["task_id"]});
+    assert_eq!(world.call(status).await.unwrap()["outcome"], STOPPED);
+    let unknown = world
+        .call(json!({"op": "task_status", "id": 1234567}))
+        .await
+        .unwrap_err();
+    assert_eq!(unknown, "unknown task: not started in this app session");
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn another_program_sends_the_screen_only_where_the_user_allows() {
+    let (world, _) = World::planning(json!({}), []);
+    for (key, spec) in [("provider", "openai:gpt"), ("decider", "gemini-decision:x")] {
+        let refused = world
+            .call(json!({"op": "run_task", "text": "look", key: spec}))
+            .await
+            .unwrap_err();
+        assert!(refused.contains(&format!("{key} '{spec}' is not allowed")), "{refused}");
+    }
+    assert!(world.services.asked.borrow().is_empty());
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn another_program_asks_about_the_screen() {
+    let (world, _) = World::planning(json!({}), []);
+    world.services.decider.probability.set(0.7);
+    let ask = |question: Value| json!({"op": "decide", "questions": [question]});
+    let question = json!({"name": "open", "kind": "predicate", "instructions": "Is it open?"});
+    let answers = world.call(ask(question.clone())).await.unwrap();
+    assert_eq!(
+        (&answers[0]["name"], &answers[0]["probability"]),
+        (&json!("open"), &json!(0.7))
+    );
+    sleep(Duration::from_millis(1)).await;
+    assert_eq!(world.app.labels(), ["Thinking", "Listening"]);
+    for (question, why) in [
+        (
+            json!({"name": "q", "kind": "choice", "instructions": "", "options": []}),
+            "q: a choice needs options",
+        ),
+        (
+            json!({"name": "q", "kind": "score", "instructions": "", "levels": 11}),
+            "q: a score needs 2 to 10 levels",
+        ),
+    ] {
+        assert_eq!(world.call(ask(question)).await.unwrap_err(), why);
+    }
+    world
+        .say(
+            "client.state",
+            json!({"held": [], "pointer": {"x": 0, "y": 0}, "frames_held": "a password"}),
+        )
+        .await;
+    for op in [
+        ask(question),
+        json!({"op": "observe"}),
+        json!({"op": "act", "lines": ["press tab"]}),
+    ] {
+        assert!(world.call(op).await.unwrap_err().contains("a password"));
+    }
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn the_app_leaves() {
+    let world = busy(json!({}));
+    world.say("live.start", json!({})).await;
+    world.say("input.text.append", json!({"text": "wait"})).await;
+    world.session.close().await;
+    assert!(!world.place.floor.is_busy());
+    assert_eq!(world.services.call.ended.get(), 1);
+}

@@ -6,8 +6,9 @@ use std::rc::Rc;
 
 use tokio::sync::Notify;
 
-#[derive(Default)]
 pub struct Floor {
+    /// What to do when a turn ends and nobody stopped it.
+    at_rest: Box<dyn Fn()>,
     taken: Cell<bool>,
     /// Why whoever holds it has to stop.
     stop: RefCell<Option<String>>,
@@ -17,6 +18,16 @@ pub struct Floor {
 }
 
 impl Floor {
+    pub fn new(at_rest: impl Fn() + 'static) -> Floor {
+        Floor {
+            at_rest: Box::new(at_rest),
+            taken: Cell::default(),
+            stop: RefCell::default(),
+            clearing: Cell::default(),
+            news: Notify::new(),
+        }
+    }
+
     /// The one turn. `None`: something else has it.
     pub fn take(self: &Rc<Self>) -> Option<Turn> {
         if self.is_busy() {
@@ -74,16 +85,15 @@ impl Turn {
     pub async fn stopped(&self) -> String {
         self.0.wait_until(|| self.0.stop.borrow().clone()).await
     }
-
-    pub fn is_stopped(&self) -> bool {
-        self.0.stop.borrow().is_some()
-    }
 }
 
 impl Drop for Turn {
     fn drop(&mut self) {
         self.0.taken.set(false);
-        self.0.stop.take();
+        // Whoever stopped it goes on from there.
+        if self.0.stop.take().is_none() {
+            (self.0.at_rest)();
+        }
         self.0.news.notify_waiters();
     }
 }
@@ -98,23 +108,41 @@ mod tests {
 
     use super::*;
 
+    fn floor() -> Rc<Floor> {
+        Rc::new(Floor::new(|| ()))
+    }
+
     #[test]
     fn one_at_a_time() {
-        let floor = Rc::new(Floor::default());
+        let floor = floor();
         let turn = floor.take().unwrap();
         assert!(floor.is_busy() && floor.take().is_none());
         drop(turn);
         assert!(!floor.is_busy() && floor.take().is_some());
     }
 
+    #[test]
+    fn rests_after_a_turn_that_ended_by_itself() {
+        let rests = Rc::new(Cell::new(0));
+        let count = rests.clone();
+        let floor = Rc::new(Floor::new(move || count.set(count.get() + 1)));
+        drop(floor.take());
+        assert_eq!(rests.get(), 1);
+        let turn = floor.take().unwrap();
+        floor.interrupt("stop");
+        drop(turn);
+        assert_eq!(rests.get(), 1);
+        drop(floor.take());
+        assert_eq!(rests.get(), 2);
+    }
+
     #[tokio::test(start_paused = true)]
     async fn clearing_waits_until_the_holder_has_let_go() {
-        let floor = Rc::new(Floor::default());
+        let floor = floor();
         let turn = floor.take().unwrap();
         let start = Instant::now();
         let holder = async {
             assert_eq!(turn.stopped().await, "the user said stop");
-            assert!(turn.is_stopped());
             // It lets go of the mouse first.
             sleep(Duration::from_secs(1)).await;
             assert!(floor.take().is_none());
@@ -124,20 +152,20 @@ mod tests {
         join(holder, floor.clear("the user said stop")).await;
         assert_eq!(start.elapsed().as_secs(), 1);
         let next = floor.take().unwrap();
-        assert!(!next.is_stopped() && next.stopped().now_or_never().is_none());
+        assert!(next.stopped().now_or_never().is_none());
     }
 
     #[tokio::test]
     async fn stopping_nobody_stops_nobody_later() {
-        let floor = Rc::new(Floor::default());
+        let floor = floor();
         floor.interrupt("stop");
         floor.clear("stop").await;
-        assert!(!floor.take().unwrap().is_stopped());
+        assert!(floor.take().unwrap().stopped().now_or_never().is_none());
     }
 
     #[tokio::test]
     async fn giving_up_on_clearing_leaves_it_usable() {
-        let floor = Rc::new(Floor::default());
+        let floor = floor();
         let turn = floor.take().unwrap();
         assert!(floor.clear("stop").now_or_never().is_none());
         drop(turn);
@@ -146,7 +174,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_first_reason_counts() {
-        let floor = Rc::new(Floor::default());
+        let floor = floor();
         let turn = floor.take().unwrap();
         floor.interrupt("Esc");
         floor.interrupt("the session ends");

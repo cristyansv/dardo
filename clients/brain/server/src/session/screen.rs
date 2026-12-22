@@ -7,8 +7,9 @@ use std::time::Duration;
 use freefall_kernel::{Frame, FrameRing, SessionClock};
 use freefall_picture::jpeg_size;
 use freefall_planner::{ElementStore, FrameHold};
-use freefall_protocol::brain::FrameMeta;
+use freefall_protocol::brain::{AxElements, FrameMeta};
 use freefall_pycompat::text::is_printable;
+use serde_json::json;
 
 const MAX_PIXELS: usize = 16_000_000;
 const MAX_REASON: usize = 200;
@@ -66,6 +67,12 @@ impl Screen {
             frame.describe(details);
         }
         self.ring.notify();
+    }
+
+    /// The elements on a frame, as accessibility lists them.
+    pub fn list(&self, table: &AxElements) -> Result<(), String> {
+        let table = json!(table);
+        Ok(self.elements.receive(table.as_object().expect("a table"))?)
     }
 
     /// The app stopped sending the screen, with its reason, or sends it again.

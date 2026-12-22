@@ -154,7 +154,7 @@ async fn a_busy_model_is_asked_once_more_with_the_same_news() {
     assert!(first.prompt(2).contains("rejected") && first.prompt(3).contains("rejected"));
 
     let second = run(World::new(settings()), [busy(), busy()]).await;
-    let Outcome::Failed { why, model } = second.outcome else {
+    let Outcome::Failed { why, model, .. } = second.outcome else {
         panic!("{:?}", second.outcome)
     };
     assert!(why.contains("after one retry") && model.is_some(), "{why}");

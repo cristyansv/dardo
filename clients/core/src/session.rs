@@ -8,12 +8,12 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+use freefall_protocol::media::{self, MediaKind};
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::backend::{AxAction, Backends};
 use crate::lines::{self, Line};
-use crate::media::{self, MediaKind};
 use crate::owner;
 use crate::plan::{self, Mapping};
 use crate::privacy::{self, CaptureScope, FrameGuard, TargetBinding};

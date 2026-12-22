@@ -231,8 +231,10 @@ pub struct ModelError {
 pub enum Cause {
     /// The server answered with an error status, and how long it asks to wait.
     Status { code: u16, retry_after: Option<f64> },
-    /// It could not be reached, or the connection broke or timed out.
+    /// It could not be reached, or the connection broke.
     Network,
+    /// It took the request and did not answer in time.
+    TimedOut,
     /// Anything else: a reply that makes no sense, a missing program.
     Other,
 }
@@ -271,7 +273,7 @@ impl ModelError {
             Cause::Status { code, retry_after } if BLIPS.contains(&code) => {
                 Some(retry_after.map_or(BLIP_WAIT_S, |s| s.min(BLIP_MAX_WAIT_S)))
             }
-            Cause::Network => Some(BLIP_WAIT_S),
+            Cause::Network | Cause::TimedOut => Some(BLIP_WAIT_S),
             _ => None,
         }
     }
@@ -284,7 +286,7 @@ impl ModelError {
             }
             Cause::Status { code: 429, .. } => Some("Wait a minute or pick another model."),
             Cause::Status { code, .. } if BLIPS.contains(&code) => Some("Try again in a minute or pick another model."),
-            Cause::Network => Some("Check your connection or proxy, then try again."),
+            Cause::Network | Cause::TimedOut => Some("Check your connection or proxy, then try again."),
             _ => None,
         }
     }

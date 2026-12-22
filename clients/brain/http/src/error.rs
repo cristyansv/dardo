@@ -82,7 +82,8 @@ impl From<HttpError> for ModelError {
     fn from(e: HttpError) -> ModelError {
         let cause = match e.problem {
             Problem::Status { code, retry_after } => Cause::Status { code, retry_after },
-            Problem::TimedOut | Problem::Unreachable | Problem::Network => Cause::Network,
+            Problem::TimedOut => Cause::TimedOut,
+            Problem::Unreachable | Problem::Network => Cause::Network,
             Problem::Unusable => Cause::Other,
         };
         ModelError::new(cause, e.message)

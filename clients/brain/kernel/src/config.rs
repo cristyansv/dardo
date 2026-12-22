@@ -16,6 +16,7 @@ use toml::{Table, Value};
 use url::Url;
 
 use crate::egress;
+use crate::model::Space;
 
 /// The environment as the brain found it at start.
 #[derive(Clone, Default)]
@@ -155,6 +156,17 @@ pub enum CoordinateSpace {
     Auto,
     Pixels,
     Norm1000,
+}
+
+impl CoordinateSpace {
+    /// The space for a model that prefers `model`.
+    pub fn or(self, model: Space) -> Space {
+        match self {
+            CoordinateSpace::Auto => model,
+            CoordinateSpace::Pixels => Space::Pixels,
+            CoordinateSpace::Norm1000 => Space::Norm1000,
+        }
+    }
 }
 
 /// Models that keep Ollama's thinking on: all of them, or these.

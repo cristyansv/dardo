@@ -31,10 +31,21 @@ pub enum Outcome {
         why: String,
         /// The model whose call failed; `None` for any other failure.
         model: Option<String>,
+        /// That model did not answer in time.
+        late: bool,
     },
 }
 
 impl Outcome {
+    /// For any reason but the model.
+    pub fn failed(why: impl Into<String>) -> Outcome {
+        Outcome::Failed {
+            why: why.into(),
+            model: None,
+            late: false,
+        }
+    }
+
     /// For the journal.
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -49,6 +60,23 @@ impl Outcome {
         }
     }
 
+    /// The run, or the model, took too long.
+    pub fn is_late(&self) -> bool {
+        matches!(self, Outcome::OutOfTime | Outcome::Failed { late: true, .. })
+    }
+
+    /// What came of it, in the words of whoever ended it.
+    pub fn words(&self) -> Option<&str> {
+        let words = match self {
+            Outcome::Done { summary } => summary.as_deref()?,
+            Outcome::Asked { question: words } | Outcome::Unverified { claim: words, .. } | Outcome::Stopped(words) => {
+                words
+            }
+            _ => return None,
+        };
+        Some(words).filter(|words| !words.is_empty())
+    }
+
     /// What to tell the user about a task that did not end well: one line,
     /// without keys. `None`: it did.
     pub fn problem(&self) -> Option<String> {
@@ -61,8 +89,9 @@ impl Outcome {
             Outcome::Failed {
                 why,
                 model: Some(model),
+                ..
             } => because(&format!("Model call failed ({model})"), why),
-            Outcome::Failed { why, model: None } => because("Task failed", why),
+            Outcome::Failed { why, model: None, .. } => because("Task failed", why),
             Outcome::OutOfTurns(1) => "Stopped after 1 turn without finishing".into(),
             Outcome::OutOfTurns(n) => format!("Stopped after {n} turns without finishing"),
             Outcome::OutOfTime => "Task exceeded its time limit".into(),
@@ -85,6 +114,7 @@ mod tests {
         let failed = |why: &str, model: Option<&str>| Outcome::Failed {
             why: why.into(),
             model: model.map(Into::into),
+            late: false,
         };
         for (outcome, text) in [
             (failed("the  line\nbroke", None), "Task failed: the line broke"),
@@ -104,6 +134,12 @@ mod tests {
             assert_eq!(outcome.problem().as_deref(), Some(text));
         }
         assert_eq!(Outcome::Done { summary: None }.problem(), None);
+        let slow = Outcome::Failed {
+            why: "no answer".into(),
+            model: Some("ollama:x".into()),
+            late: true,
+        };
+        assert!(slow.is_late() && Outcome::OutOfTime.is_late() && !failed("busy", Some("m")).is_late());
         assert!(
             !Outcome::Stuck(vec!["press #7 \"private\"".into()])
                 .problem()

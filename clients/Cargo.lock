@@ -848,6 +848,7 @@ dependencies = [
  "freefall-pycompat",
  "freefall-speech",
  "futures-util",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

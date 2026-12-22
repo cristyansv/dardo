@@ -186,6 +186,16 @@ impl Runner {
         self.story.tell_once(drawing_news(event));
     }
 
+    /// Every line so far and how it ended.
+    pub fn lines(&self) -> Vec<Ended> {
+        self.story.lines().clone()
+    }
+
+    /// What the user was told, in order.
+    pub fn said(&self) -> Vec<String> {
+        self.story.said().clone()
+    }
+
     /// Run lines nobody planned: the user's own, or a voice model's. Returns
     /// what ran and how it ended, one entry per line.
     pub async fn act(&self, lines: &[String]) -> Result<Vec<Ended>, String> {
@@ -212,7 +222,7 @@ impl Runner {
         };
         let _ = unless(self.halt.stop_asked(), work).await;
         self.let_go().await;
-        Ok(self.story.lines().clone())
+        Ok(self.lines())
     }
 
     /// The lines planned so far have run: start afresh on `frame`. Returns

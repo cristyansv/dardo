@@ -5,8 +5,8 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use freefall_client_core::media::HEADER_BYTES;
 use freefall_client_core::privacy::{AxNode, CaptureScope, TargetBinding, element_table};
+use freefall_client_core::protocol::media::HEADER_BYTES;
 use freefall_client_core::protocol::*;
 use serde_json::{Value, json};
 

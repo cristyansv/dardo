@@ -8,6 +8,7 @@
 //! every field of every client-to-brain payload.
 
 pub mod brain;
+pub mod media;
 pub mod owner;
 
 use serde::{Deserialize, Serialize};

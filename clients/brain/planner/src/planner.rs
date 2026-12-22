@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use freefall_kernel::clock::seconds;
 use freefall_kernel::job::unless;
+use freefall_kernel::model::Cause;
 use freefall_kernel::{Decider, Frame, Message, Model, ModelError, Platform, Role, StreamTiming, Turn};
 use freefall_picture::Area;
 use freefall_protocol::Mode;
@@ -141,7 +142,7 @@ impl Planner {
         loop {
             let frames = match self.frames().await {
                 Ok(frames) => frames,
-                Err(why) => return Break(Outcome::Failed { why, model: None }),
+                Err(why) => return Break(Outcome::failed(why)),
             };
             match self.ask(n, &frames, maybe_done && !tried.any()).await {
                 Ok(()) => break,
@@ -390,6 +391,7 @@ impl Planner {
         Outcome::Failed {
             why,
             model: Some(self.model.name().chars().take(80).collect()),
+            late: error.cause == Cause::TimedOut,
         }
     }
 

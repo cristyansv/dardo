@@ -80,7 +80,7 @@ impl Board {
     /// The task that ran has ended. `routine`: its steps, for the user to keep.
     pub fn end(&self, id: u64, how: Ending, routine: Option<RoutinePlan>) {
         self.current.set(None);
-        self.close(id, how);
+        self.finish(id, how);
         if routine.is_some()
             && let Some(update) = self.describe(id)
         {
@@ -91,6 +91,11 @@ impl Board {
 
     /// The user closes a task, whether it ran or not.
     pub fn close(&self, id: u64, how: Ending) {
+        self.finish(id, how);
+        self.publish();
+    }
+
+    fn finish(&self, id: u64, how: Ending) {
         self.tasks.finish(id);
         self.endings.borrow_mut().insert(id, how);
     }
