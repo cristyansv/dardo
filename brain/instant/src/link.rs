@@ -11,8 +11,7 @@ const BUNDLES: [&str; 4] = ["com.", "org.", "net.", "io."];
 const FILES: [&str; 7] = [".app", ".exe", ".txt", ".md", ".pdf", ".docx", ".xlsx"];
 const LONGEST_LABEL: usize = 63;
 
-/// The address in what follows "open". One that nobody may open counts, too:
-/// the model must not try it some other way.
+/// The address in what follows "open". One that nobody may open counts, too.
 pub fn link(said: &str) -> Option<String> {
     let quoted = quoted(said);
     if quoted.is_none() && said.contains(is_space) {

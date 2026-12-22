@@ -5,6 +5,7 @@ use std::iter;
 use freefall_kernel::Platform;
 use freefall_lines::MAX_TYPED;
 use freefall_lines::keys::{combo, joined};
+use freefall_lines::links::link_error;
 use freefall_text::text::{is_printable, len, lower, split, strip};
 use freefall_text::unicode::without_marks;
 
@@ -54,12 +55,6 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
     let after_the_verb = |text| (0..taken).fold(text, |text, _| split_first(text).1);
     let rest = after_the_verb(request);
     match verb {
-        "open" | "abre" => {
-            // With the end of the sentence: it may belong to an address.
-            if let Some(link) = link(after_the_verb(whole)) {
-                return Some(Intent::Open(link));
-            }
-        }
         "type" | "press" if situation.overheard => return None,
         "type" => return text_to_type(rest).map(Intent::Type),
         "press" => return chord(rest, situation.platform).map(Intent::Press),
@@ -84,8 +79,20 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
         }
     }
     match verb {
-        "open" | "abre" if !rest.is_empty() => name_to_open(rest, situation.overheard).map(Intent::Open),
+        "open" | "abre" => to_open(after_the_verb(whole), rest, situation).map(Intent::Open),
         _ => None,
+    }
+}
+
+/// An address, an app or a folder. `said`: with the end of the sentence, which
+/// may belong to an address.
+fn to_open(said: &str, name: &str, situation: &Situation) -> Option<String> {
+    // The programs for the other systems open nothing.
+    let opens = situation.platform == Platform::Macos;
+    match link(said) {
+        // The model must not try some other way what nobody may open.
+        Some(link) => Some(link).filter(|link| opens || link_error(link).is_some()),
+        None => name_to_open(name, situation.overheard).filter(|_| opens),
     }
 }
 

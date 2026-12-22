@@ -186,13 +186,34 @@ fn what_an_edit_menu_does() {
             ("press cmd+a", &["Selecciona todo.", "Seleccionar todo.", "Select all."]),
         ],
     );
-    // In a terminal, control+c stops the program that runs.
-    let linux = Situation {
-        platform: Platform::Linux,
-        app: Some("Firefox"),
-        ..LIVE
-    };
-    assert_for_the_model(linux, &["Copia.", "Pega.", "Select all."]);
+}
+
+/// In a terminal, control+c stops the program that runs. The keys for the
+/// sound go to nobody in Background, which is all that these systems offer, and
+/// their programs open nothing.
+#[test]
+fn what_only_a_mac_does_is_for_the_model_elsewhere() {
+    for platform in [Platform::Windows, Platform::Linux] {
+        let there = Situation {
+            platform,
+            app: Some("Firefox"),
+            ..LIVE
+        };
+        let words = [
+            "Copia.",
+            "Pega.",
+            "Select all.",
+            "Siguiente canción.",
+            "Pause.",
+            "Mute.",
+            "Sube el volumen.",
+        ];
+        assert_for_the_model(there, &words);
+        assert_for_the_model(there, &["Abre Slack.", "Open Slack.", "Open example.com."]);
+        // The model must not try that some other way.
+        assert!(recognize("open javascript:alert(1)", &there).is_some());
+        assert!(line_in(there, "Nueva pestaña.").is_some());
+    }
 }
 
 #[test]

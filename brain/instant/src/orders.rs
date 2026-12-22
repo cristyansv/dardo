@@ -43,7 +43,8 @@ const fn in_a_browser(mac: &'static str, other: &'static str, said: &'static [&'
     }
 }
 
-/// On the others, control+c in a terminal stops the program that runs.
+/// On the others, control+c in a terminal stops the program that runs, and the
+/// keys for the sound go to nobody in Background, which is all they offer.
 const fn on_a_mac(mac: &'static str, said: &'static [&'static str]) -> Order {
     Order {
         other: None,
@@ -54,7 +55,7 @@ const fn on_a_mac(mac: &'static str, said: &'static [&'static str]) -> Order {
 const fn by_step(key: &'static str, said: &'static [&'static str]) -> Order {
     Order {
         by_step: true,
-        ..anywhere(key, key, said)
+        ..on_a_mac(key, said)
     }
 }
 
@@ -157,8 +158,7 @@ const ORDERS: &[Order] = &[
     anywhere("cmd+=", "control+=", &["zoom in"]),
     anywhere("cmd+-", "control+-", &["zoom out"]),
     // Not "para la música": "para" is also "for".
-    anywhere(
-        "playpause",
+    on_a_mac(
         "playpause",
         &[
             "pause|pausa",
@@ -171,8 +171,7 @@ const ORDERS: &[Order] = &[
             "apaga la musica",
         ],
     ),
-    anywhere(
-        "nexttrack",
+    on_a_mac(
         "nexttrack",
         &[
             "next song|track",
@@ -187,8 +186,7 @@ const ORDERS: &[Order] = &[
             "salta [esta|la] cancion",
         ],
     ),
-    anywhere(
-        "previoustrack",
+    on_a_mac(
         "previoustrack",
         &[
             "previous song|track",
@@ -199,8 +197,7 @@ const ORDERS: &[Order] = &[
             "ve|vuelve a la cancion anterior",
         ],
     ),
-    anywhere(
-        "mute",
+    on_a_mac(
         "mute",
         &[
             "mute",
@@ -213,8 +210,7 @@ const ORDERS: &[Order] = &[
     ),
     // The key for mute would bring the silence when there is none. Louder
     // ends it, and softer makes it as loud as before.
-    anywhere(
-        "volumeup+volumedown",
+    on_a_mac(
         "volumeup+volumedown",
         &[
             "unmute",
