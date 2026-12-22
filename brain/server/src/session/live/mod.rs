@@ -431,16 +431,16 @@ mod tests {
     async fn an_order_that_says_it_all_runs_by_itself() {
         let (world, live) = world(json!({"mode": "drive"}), config());
         let desk = desk(&world, &live).await;
-        let next = desk.order("siguiente canción").unwrap();
+        let next = desk.order("next song").unwrap();
         assert!(world.app.lines().is_empty(), "the user may go on");
-        assert!(next.is_harmless && !desk.order("cierra la pestaña").is_some_and(|order| order.is_harmless));
+        assert!(next.is_harmless && !desk.order("close the tab").is_some_and(|order| order.is_harmless));
         assert_eq!(next.run.await, Ordered::Done("press nexttrack (ok)".into()));
         assert_eq!(world.app.lines(), ["press nexttrack"]);
         world.app.fails.borrow_mut().push_back("open_not_found");
-        assert_eq!(desk.order("abre Cosmonauta").unwrap().run.await, Ordered::Unknown);
-        assert!(desk.order("abre la carta de Ana y contéstale").is_none());
+        assert_eq!(desk.order("open Cosmonaut").unwrap().run.await, Ordered::Unknown);
+        assert!(desk.order("open the letter from Ana and answer it").is_none());
         let _turn = desk.take_turn().unwrap();
-        let busy = desk.order("siguiente canción").unwrap().run.await;
+        let busy = desk.order("next song").unwrap().run.await;
         assert_eq!(busy, Ordered::Failed(BUSY.into()));
     }
 
