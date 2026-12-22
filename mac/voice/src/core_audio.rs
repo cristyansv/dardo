@@ -49,7 +49,10 @@ pub const NAME: Property<Text> = property(kAudioObjectPropertyName, kAudioObject
 /// Whoever gets it releases it.
 type Text = *mut CFString;
 
-const fn property<T: ?Sized>(selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope) -> Property<T> {
+pub const fn property<T: ?Sized>(
+    selector: AudioObjectPropertySelector,
+    scope: AudioObjectPropertyScope,
+) -> Property<T> {
     Property {
         address: AudioObjectPropertyAddress {
             mSelector: selector,

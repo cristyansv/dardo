@@ -122,7 +122,8 @@ down", "next tab", "type I'll be late and send it", "take a screenshot".
   it, it uses your mouse and keyboard, and stops when you touch them. The two
   switches have nothing to do with each other: you can have both.
 - **My words**, in the settings, are the names it should know: your products,
-  people, places. It hears them better then, and writes them as you do.
+  people, places. It hears them better then, and writes them as you do. You can
+  also say "learn Supabase". If it got one wrong, say so, and that one is gone.
 - "**Stop**", or **Esc twice**, stops everything. When nothing runs and you are
   talking, as on a phone call, Esc twice mutes the microphone, and Esc twice again
   unmutes it.

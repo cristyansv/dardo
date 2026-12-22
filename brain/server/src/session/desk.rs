@@ -10,7 +10,7 @@ use dardo_lines::{Element, Point};
 use dardo_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, Order, Ordered};
 use dardo_planner::Ended;
 use dardo_protocol::brain::{InkDraw, InkShape, LiveActivity, LiveTranscript, Speaker};
-use dardo_protocol::{Origin, Say, ev};
+use dardo_protocol::{Origin, Say, TaskUpdated, ev};
 use dardo_text::text::squash;
 use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
@@ -21,10 +21,12 @@ use super::instant::Instant;
 use super::live::LiveMode;
 use super::planning::{How, Planning, Wanted};
 use super::refusal::BUSY;
-use super::workplace::{By, Workplace, needs_an_app};
+use super::workplace::{By, MADE_ROOM, Workplace, needs_an_app};
 
 /// The model reads about this many tasks.
 const TASKS: usize = 8;
+/// What it is told of a job that made room for something else.
+const LEFT_OVER: &str = ". Hand over what is left of it, unless they no longer want it.";
 
 pub struct LiveDesk {
     pub place: Rc<Workplace>,
@@ -170,9 +172,8 @@ impl Desk for LiveDesk {
             ended: Box::pin(async move {
                 let _ = started.work.await;
                 working.task = None;
-                let task = working.place.board.describe(started.task).expect("it is on the list");
-                let note = task.notes.and_then(|notes| notes.into_iter().last());
-                format!("{}: {}", task.state, note.unwrap_or_default())
+                let task = working.place.board.describe(started.task);
+                how_it_ended(&task.expect("it is on the list"))
             }),
         })
     }
@@ -193,6 +194,17 @@ impl Desk for LiveDesk {
         Box::pin(self.place.halt("the user said stop"))
     }
 
+    fn make_room(&self) -> LocalBoxFuture<'_, Option<String>> {
+        Box::pin(async {
+            let board = &self.place.board;
+            // Nobody else would take it up again.
+            let theirs = board.current().filter(|task| board.is_by_user(*task));
+            self.place.make_room().await;
+            let task = board.describe(theirs?)?;
+            Some(format!("Their request {:?} ended: {}", task.title, how_it_ended(&task)))
+        })
+    }
+
     fn question(&self) -> Option<Question> {
         self.place.client.question()
     }
@@ -200,6 +212,13 @@ impl Desk for LiveDesk {
     fn answer(&self, words: &str, seen: Option<&Question>) {
         self.place.client.hears(words, seen);
     }
+}
+
+/// What the model is told of a task that is over.
+fn how_it_ended(task: &TaskUpdated) -> String {
+    let note = task.notes.iter().flatten().last().map_or("", |note| note);
+    let next = if note == MADE_ROOM { LEFT_OVER } else { "" };
+    format!("{}: {note}{next}", task.state)
 }
 
 fn said(role: Speaker, words: &str, complete: bool) -> LiveTranscript {

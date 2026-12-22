@@ -11,6 +11,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::chunks::{Chunks, Samples, level};
 use crate::inputs::CoreAudio;
+use crate::link::Link;
 use crate::ring::Ring;
 
 /// Devices come and go in steps: for so long, no microphone at all is only a
@@ -74,6 +75,9 @@ pub trait Inputs: Send + 'static {
     /// Whether it is behind a closed lid. The Mac cuts it off then, so that
     /// nobody listens, and it goes on giving zeros.
     fn is_shut(&self, device: &Self::Device) -> bool;
+
+    /// Whether it can hang up while the Mac goes on listening to it.
+    fn is_wireless(&self, device: &Self::Device) -> bool;
 }
 
 pub struct Line<D> {
@@ -130,6 +134,7 @@ fn listen<I: Inputs>(inputs: I, input: Option<&str>, patience: Duration) -> (Mic
             told: tell,
             chunks: Chunks::default(),
             is_shut: false,
+            link: Link::default(),
         };
         listener.run(patience);
     };
@@ -153,6 +158,7 @@ struct Listener<I> {
     told: UnboundedSender<Heard>,
     chunks: Chunks,
     is_shut: bool,
+    link: Link,
 }
 
 impl<I: Inputs> Listener<I> {
@@ -169,11 +175,11 @@ impl<I: Inputs> Listener<I> {
     /// Until it is closed, or there is nothing left to open.
     fn listen(&mut self, patience: Duration) -> Result<(), String> {
         let mut line = self.inputs.open(self.input.as_deref(), &self.bell)?;
-        self.tell_name(&line);
+        self.begin(&line);
         loop {
             // First what the bell may have rung for already, and then it waits.
             let is_over = self.bell.is_closed() || self.told.is_closed();
-            if is_over || self.is_another(&line) {
+            if is_over || self.is_another(&line) || self.has_hung_up(&line) {
                 let Line { device, ring, rate, .. } = line;
                 drop(device);
                 self.hear(&ring, rate, None);
@@ -181,8 +187,7 @@ impl<I: Inputs> Listener<I> {
                     return Ok(());
                 }
                 line = self.open_again(patience)?;
-                self.is_shut = false;
-                self.tell_name(&line);
+                self.begin(&line);
             } else {
                 self.hear(&line.ring, line.rate, Some(&line.device));
                 thread::park();
@@ -193,6 +198,10 @@ impl<I: Inputs> Listener<I> {
     fn is_another(&self, line: &Line<I::Device>) -> bool {
         self.bell.signals.is_changed.swap(false, Ordering::AcqRel)
             && !self.inputs.is_current(&line.device, self.input.as_deref())
+    }
+
+    fn has_hung_up(&self, line: &Line<I::Device>) -> bool {
+        self.link.is_over() && self.inputs.is_wireless(&line.device)
     }
 
     fn open_again(&self, patience: Duration) -> Result<Line<I::Device>, String> {
@@ -214,6 +223,7 @@ impl<I: Inputs> Listener<I> {
                 0 => break,
                 count => &sound[..count],
             };
+            self.link.hears(sound);
             if !self.is_cut_off(sound, device) {
                 self.chunks.feed(sound, rate);
             }
@@ -235,7 +245,9 @@ impl<I: Inputs> Listener<I> {
         self.is_shut
     }
 
-    fn tell_name(&self, line: &Line<I::Device>) {
+    /// This one is open, and what was known of the last one is over.
+    fn begin(&mut self, line: &Line<I::Device>) {
+        (self.is_shut, self.link) = (false, Link::new(line.rate));
         let _ = self.told.send(Heard::Opened(line.name.clone()));
     }
 
@@ -247,6 +259,7 @@ impl<I: Inputs> Listener<I> {
 
 #[cfg(test)]
 mod tests {
+    use std::iter;
     use std::sync::mpsc::{Receiver, Sender, channel};
     use std::sync::{Mutex, PoisonError};
 
@@ -344,6 +357,10 @@ mod tests {
         fn is_shut(&self, device: &Device) -> bool {
             device.is.0 == "Mac" && self.is_shut.load(Ordering::Relaxed)
         }
+
+        fn is_wireless(&self, device: &Device) -> bool {
+            device.is.0 == "headset"
+        }
     }
 
     fn opened(events: &Receiver<Event>) -> Test {
@@ -435,7 +452,9 @@ mod tests {
         assert!(matches!(heard.blocking_recv(), Some(Heard::Sound { .. })));
         mac.ring.write([0.0; 960]);
         mac.bell.ring();
-        assert_eq!(heard.blocking_recv(), Some(Heard::Shut), "again");
+        let is_sound = |heard: &Heard| matches!(heard, Heard::Sound { .. });
+        let next = iter::from_fn(|| heard.blocking_recv()).find(|heard| !is_sound(heard));
+        assert_eq!(next, Some(Heard::Shut), "again");
         // They put a headset on. Its zeros are a pause between two words.
         fake.becomes(Ok(("headset", 24_000)));
         mac.bell.changed();
@@ -445,6 +464,48 @@ mod tests {
         assert!(says_it_is("headset", &mut heard));
         let (lengths, _) = rest(&mut heard);
         assert!(lengths.iter().sum::<usize>() >= 1_920, "{lengths:?}");
+    }
+
+    /// A second of this, and it stays open for all of it.
+    fn takes_a_second(test: &Test, sample: f32, events: &Receiver<Event>) {
+        test.ring.write([sample; 24_000]);
+        test.bell.ring();
+        while test.ring.waiting() > 0 {
+            assert!(events.try_recv().is_err());
+            thread::yield_now();
+        }
+    }
+
+    /// AirPods do that after three seconds when the Mac sends them nothing.
+    #[test]
+    fn a_headset_that_hangs_up_is_called_again() {
+        let (fake, events) = Fake::new(Ok(("headset", 24_000)));
+        let (microphone, _heard) = listen(fake, None, PATIENCE);
+        for _ in 0..2 {
+            let headset = opened(&events);
+            for sample in [0.1, 0.0, 0.1, 0.0, 0.0] {
+                takes_a_second(&headset, sample, &events);
+            }
+            headset.bell.ring();
+            assert!(is_closed(&events, "headset"));
+        }
+        // This time it does not answer, and calling it once more is no help.
+        let headset = opened(&events);
+        for _ in 0..5 {
+            takes_a_second(&headset, 0.0, &events);
+        }
+        drop(microphone);
+        assert!(is_closed(&events, "headset"));
+    }
+
+    #[test]
+    fn one_with_a_wire_may_be_silent_for_as_long_as_it_likes() {
+        let (fake, events) = Fake::new(Ok(("desk", 24_000)));
+        let (_microphone, _heard) = listen(fake, None, PATIENCE);
+        let desk = opened(&events);
+        for sample in [0.1, 0.0, 0.0, 0.0, 0.0] {
+            takes_a_second(&desk, sample, &events);
+        }
     }
 
     #[test]

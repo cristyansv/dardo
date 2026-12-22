@@ -1,7 +1,7 @@
 //! What a model can do in a live conversation: act on the screen, look for
 //! something on it, say something and hand over a job.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use dardo_kernel::Job;
@@ -28,6 +28,9 @@ pub struct Tools {
     /// Where the news of a delegated task goes.
     notes: UnboundedSender<String>,
     delegated: RefCell<Vec<Job<()>>>,
+    /// The user has just asked for what the model does now, and it handed over
+    /// no job for that.
+    is_urgent: Cell<bool>,
 }
 
 impl Tools {
@@ -37,6 +40,24 @@ impl Tools {
             targets,
             notes,
             delegated: RefCell::default(),
+            is_urgent: Cell::default(),
+        }
+    }
+
+    /// What the model does from now on is for what the user said last. If not, it
+    /// goes on by itself.
+    pub fn serves_the_user(&self, yes: bool) {
+        self.is_urgent.set(yes);
+    }
+
+    /// Before it acts: what the user asks for now does not wait for a job from
+    /// before that.
+    pub async fn make_room(&self) {
+        if self.is_urgent.get()
+            && let Some(note) = self.desk.make_room().await
+        {
+            // When nobody reads it, the conversation is about to end.
+            let _ = self.notes.send(note);
         }
     }
 
@@ -66,6 +87,7 @@ impl Tools {
         let job = self.desk.delegate(job)?;
         let task = job.task;
         self.watch(job);
+        self.is_urgent.set(false);
         Ok(task)
     }
 
@@ -160,11 +182,25 @@ mod tests {
                 );
                 tools.delegate("tidy it again").unwrap();
                 tools.let_go();
+                sleep(Duration::from_millis(1)).await;
                 tools.delegate("and again").unwrap();
                 tools.stop().await;
                 sleep(Duration::from_secs(1)).await;
                 assert!(told.is_empty());
             })
             .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_request_that_was_typed_tells_that_it_made_room() {
+        let world = World::new();
+        let (notes, mut told) = unbounded_channel();
+        let tools = world.tools(notes);
+        tools.serves_the_user(true);
+        world.desk.elsewhere.replace(Some("\"tidy up\" was stopped".into()));
+        tools.make_room().await;
+        assert_eq!(told.try_recv().unwrap(), "\"tidy up\" was stopped");
+        tools.make_room().await;
+        assert!(told.is_empty());
     }
 }

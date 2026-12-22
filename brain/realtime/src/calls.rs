@@ -19,7 +19,7 @@ const STOPPED: &str = "stopped by the user";
 const KEPT: usize = 64;
 
 pub struct Calls {
-    tools: Rc<Tools>,
+    pub tools: Rc<Tools>,
     check: Option<Rc<Check>>,
     running: Vec<Running>,
     /// They come after one that changes the screen.

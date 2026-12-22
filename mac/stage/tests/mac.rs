@@ -133,14 +133,15 @@ mod stage {
 
         fn only_the_pill_takes_a_click(&mut self) {
             self.stage.label(Label::Working, Instant::now());
-            self.run(Duration::from_millis(500));
+            // Only what takes a while has a button that stops it.
+            self.run(Duration::from_millis(1200));
             // The pointer does not go to the button, so the button comes. The
             // second time it has turned over at the edge of the display.
             let mut tip = self.pointer.moved(24.0, 20.0);
             for _ in 0..2 {
                 let pill = parts_of(&*self.window_at(COMPANION).contentView().unwrap());
                 let stop = parts_of(&*pill[0]).remove(0);
-                assert_eq!(words(&stop), "Stop task");
+                assert_eq!(words(&stop), "Stop");
                 let stop = self.middle(stop.accessibilityFrame());
                 tip = tip.moved(self.pointer.x - stop.x, self.pointer.y - stop.y);
                 self.stage.fly(tip, Instant::now());

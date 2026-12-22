@@ -93,6 +93,9 @@ async fn act(tools: &Tools, lines: &[String]) -> Value {
     if lines.len() > MAX_LINES {
         return refused(format!("at most {MAX_LINES} lines in one call. No lines ran."));
     }
+    if !lines.iter().all(|line| draws(line)) {
+        tools.make_room().await;
+    }
     let turn = match tools.take_turn() {
         Ok(turn) => turn,
         Err(why) => return refused(why),

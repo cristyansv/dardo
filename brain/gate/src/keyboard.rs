@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use dardo_lines::{Command, Element, Hold, Verb};
 
+use crate::dictated::Text;
 use crate::draft::Draft;
 use crate::keys::Held;
 use crate::rules::Rules;
@@ -56,11 +57,17 @@ impl Keyboard {
         self.draft.borrow().check(cmd, on)
     }
 
-    /// The line runs: what it types, into what, and whether the user said yes
-    /// to it. After `press`.
-    pub(crate) fn follow_typed(&self, cmd: &Command, on: Option<&Element>, held: &Held, said_yes: bool) {
+    /// Whether `cmd`, which sends, has to leave what is written. `text`: what
+    /// becomes of that.
+    pub(crate) fn keeps_draft(&self, cmd: &Command, on: Option<&Element>, held: &Held, text: &Text) -> bool {
+        self.draft.borrow().stays(cmd, on, held, text)
+    }
+
+    /// The line runs: what it types, into what, whether the user said yes to it
+    /// and what becomes of a text. After `press`.
+    pub(crate) fn follow_typed(&self, cmd: &Command, on: Option<&Element>, held: &Held, said_yes: bool, text: &Text) {
         self.typed.borrow_mut().follow(cmd, held);
-        self.draft.borrow_mut().follow(cmd, on, held, said_yes);
+        self.draft.borrow_mut().follow(cmd, on, held, said_yes, text);
     }
 }
 

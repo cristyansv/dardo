@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use dardo_gate::{AX_FOCUS_FAILED, Asks};
+use dardo_gate::{AX_FOCUS_FAILED, AskedFor, Asks};
 use dardo_kernel::job::unless;
 use dardo_lines::Element;
 use dardo_protocol::Mode;
@@ -210,6 +210,26 @@ async fn the_model_hears_how_to_type_after_all_and_may_write_it_again() {
     assert_eq!(runner.halt.stopped(), None);
     let turn = runner.repeats.borrow_mut().end_turn(false);
     assert_eq!(turn, Repeat::No, "what did not run is no repeat");
+}
+
+/// They said "write", and the model would send it, too.
+#[tokio::test(start_paused = true)]
+async fn what_they_only_dictated_is_not_sent_and_the_model_goes_on_from_there() {
+    let world = World {
+        asks: Asks::Announces,
+        ..World::new(settings())
+    };
+    world.user.asked_for.replace(AskedFor::in_words("escribe hola"));
+    world.hands.there.replace(Some(element("AXTextArea", "Message").into()));
+    let runner = world.runner();
+    let lines = ["click 10 55", "type \"hola\"", "press return", "say \"Sent.\""].map(str::to_owned);
+    let log = LocalSet::new().run_until(runner.act(&lines)).await.unwrap();
+    let refused = log[2].to_string();
+    assert!(refused.contains("(refused: they asked you to write it"), "{refused}");
+    assert_eq!(world.hands.ran(), lines[..2], "and it does not say that it is sent");
+    assert!(runner.story.take_news()[0].contains("not to send it"));
+    assert_eq!(runner.halt.stopped(), None);
+    assert!(world.user.asked.borrow().is_empty());
 }
 
 /// In a dry run no click gives a field the keys.

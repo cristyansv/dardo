@@ -65,9 +65,10 @@ impl Instant {
 
     /// What its lines are for. `by_user`: the words are theirs.
     pub fn cause(&self, by_user: bool) -> Cause {
-        let cause = match by_user {
-            true => Cause::this_line(),
-            false => Cause::default(),
+        let cause = match &self.intent {
+            _ if !by_user => Cause::default(),
+            Intent::Type(dictation) if !dictation.is_sent => Cause::this_text(),
+            _ => Cause::this_line(),
         };
         Cause {
             blind: !self.intent.needs_the_screen(),

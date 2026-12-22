@@ -47,7 +47,7 @@ pub struct Mind {
     pub asks: bool,
     /// It does nothing now, for the user to look.
     pub gives_time: Rc<Cell<bool>>,
-    tools: Tools,
+    pub tools: Tools,
     eyes: Eyes,
     /// Replies to one request.
     most_steps: usize,
@@ -140,6 +140,7 @@ impl Mind {
     pub async fn carry_out(&mut self, order: Option<Order>, look: bool, sure: &SetOnce<()>) -> Option<String> {
         if let Some(order) = order {
             sure.wait().await;
+            self.tools.make_room().await;
             self.ordered = true;
             let came = order.run.await;
             self.ordered = false;
@@ -403,6 +404,10 @@ async fn run(
     let mut n = 0;
     while let Some(command) = commands.recv().await {
         limits.sure.wait().await;
+        if !stuck && command.as_ref().is_ok_and(Command::acts) {
+            // Before the look: a job would go on changing the screen.
+            doer.make_room().await;
+        }
         let points = command.as_ref().map(Command::points).unwrap_or_default();
         if let Some(shown) = to_recheck.filter(|_| !points.is_empty()) {
             if eyes.moved(shown, points).await {

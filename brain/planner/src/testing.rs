@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use dardo_gate::{Ask, Asks, Confirm, Gate, Reply, Verdict};
+use dardo_gate::{Ask, AskedFor, Asks, Confirm, Gate, Reply, Verdict};
 use dardo_kernel::config::RiskCheck;
 use dardo_kernel::model::Space;
 use dardo_kernel::testing::ScriptedDecider;
@@ -162,6 +162,7 @@ impl Hands for FakeHands {
 /// Answers what the gate asks.
 #[derive(Default)]
 pub struct FakeUser {
+    pub asked_for: RefCell<AskedFor>,
     pub says_no: Cell<bool>,
     /// The first times they are asked, instead of a yes or a no.
     pub says: RefCell<VecDeque<String>>,
@@ -170,6 +171,10 @@ pub struct FakeUser {
 }
 
 impl Confirm for FakeUser {
+    fn asked_for(&self) -> AskedFor {
+        self.asked_for.borrow().clone()
+    }
+
     fn reported_held(&self) -> Option<Vec<String>> {
         Some(vec![])
     }

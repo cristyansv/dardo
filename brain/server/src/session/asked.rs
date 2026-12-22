@@ -40,6 +40,14 @@ impl Cause {
             ..Cause::default()
         }
     }
+
+    /// Their words are a text, and they did not say to send it.
+    pub fn this_text() -> Cause {
+        Cause {
+            asked: AskedFor::this_text(),
+            ..Cause::default()
+        }
+    }
 }
 
 struct Said {

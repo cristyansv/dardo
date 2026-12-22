@@ -93,6 +93,10 @@ pub trait Desk {
     /// Stop everything that works for the user.
     fn stop(&self) -> LocalBoxFuture<'_, ()>;
 
+    /// The user wants something now: whoever acts stops for that, and has let go
+    /// when this ends. A note for the model: of what they had asked for elsewhere.
+    fn make_room(&self) -> LocalBoxFuture<'_, Option<String>>;
+
     /// A line that waits for the user, until they have answered.
     fn question(&self) -> Option<Question>;
 

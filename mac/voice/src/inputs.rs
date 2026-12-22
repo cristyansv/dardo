@@ -6,7 +6,7 @@ use std::sync::Arc;
 use block2::RcBlock;
 use objc2_core_audio::{
     AudioDeviceCreateIOProcIDWithBlock, AudioDeviceDestroyIOProcID, AudioDeviceIOProcID, AudioDeviceStart,
-    AudioDeviceStop, kAudioDeviceTransportTypeBuiltIn,
+    AudioDeviceStop, kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBuiltIn,
 };
 use objc2_core_audio_types::{AudioBufferList, AudioTimeStamp, kAudioFormatFlagIsFloat, kAudioFormatLinearPCM};
 
@@ -66,6 +66,7 @@ pub struct Device {
     stream: Object,
     rate: u32,
     _io: Io,
+    _silence: Option<Io>,
     _listeners: [Listener; 3],
 }
 
@@ -93,11 +94,13 @@ impl Inputs for CoreAudio {
         let ring = Arc::new(Ring::new(rate as usize));
         let io = Io::start(device, hear(ring.clone(), bell.clone(), (rate / PIECES) as usize))?;
         let name = device.text(&NAME).unwrap_or_default();
+        let silence = own_speaker(device).and_then(|speaker| Io::start(speaker, silence()).ok());
         let device = Device {
             is: device,
             stream,
             rate,
             _io: io,
+            _silence: silence,
             _listeners: listeners,
         };
         Ok(Line {
@@ -115,6 +118,36 @@ impl Inputs for CoreAudio {
     fn is_shut(&self, device: &Device) -> bool {
         device.is.get(&TRANSPORT) == Some(kAudioDeviceTransportTypeBuiltIn) && lid::is_closed()
     }
+
+    fn is_wireless(&self, device: &Device) -> bool {
+        is_wireless(device.is)
+    }
+}
+
+fn is_wireless(device: Object) -> bool {
+    device.get(&TRANSPORT) == Some(kAudioDeviceTransportTypeBluetooth)
+}
+
+/// Of a wireless headset, to which silence is played for as long as its
+/// microphone is open. AirPods hang up after three seconds without any. macOS
+/// sends it by itself, but once a short sound was played meanwhile, such as
+/// the one for a key that nobody takes, it forgets to (macOS 27.0).
+fn own_speaker(microphone: Object) -> Option<Object> {
+    let id = microphone.text(&ID).filter(|_| is_wireless(microphone))?;
+    let speaker = speaker_of(&id)?;
+    let all = SYSTEM.list(&DEVICES);
+    all.into_iter()
+        .find(|device| device.text(&ID).as_ref() == Some(&speaker))
+}
+
+/// macOS makes two devices of a headset, and names them after its address.
+fn speaker_of(microphone: &str) -> Option<String> {
+    Some(format!("{}:output", microphone.strip_suffix(":input")?))
+}
+
+/// The sound to be played comes as zeros, for whoever has something to add.
+fn silence() -> Block {
+    RcBlock::new(|_, _, _, _, _| ())
 }
 
 type Block = RcBlock<
@@ -187,8 +220,12 @@ impl Drop for Io {
 
 #[cfg(test)]
 mod tests {
+    use objc2_core_audio::{kAudioDevicePropertyDeviceIsRunning, kAudioObjectPropertyScopeGlobal};
+
     use super::*;
     use crate::chunks::{Chunks, level};
+    use crate::core_audio::{Property, property};
+    use crate::microphone::Microphone;
 
     /// Of many channels, as a device gives them: one sample of each in turn.
     fn sound(channels: usize, heard: usize) -> Vec<f32> {
@@ -222,9 +259,34 @@ mod tests {
     }
 
     #[test]
+    fn the_speaker_of_a_headset_is_told_by_its_address() {
+        let speaker = speaker_of("00-11-22-33-44-55:input");
+        assert_eq!(speaker.as_deref(), Some("00-11-22-33-44-55:output"));
+        assert_eq!(speaker_of("BuiltInMicrophoneDevice"), None);
+    }
+
+    #[test]
     fn the_microphones_are_told_without_opening_one() {
         for input in inputs() {
             assert!(!input.id.is_empty() && !input.name.is_empty());
         }
+    }
+
+    #[test]
+    #[ignore = "opens the microphone of this Mac for a moment"]
+    fn a_headset_is_sent_silence_while_its_microphone_is_open() {
+        /// In this process.
+        const RUNS: Property<u32> = property(kAudioDevicePropertyDeviceIsRunning, kAudioObjectPropertyScopeGlobal);
+        let Some(speaker) = find(None).and_then(own_speaker) else {
+            return println!("the microphone of this Mac is no wireless headset");
+        };
+        let runs = || speaker.get(&RUNS);
+        assert_eq!(runs(), Some(0));
+        let (microphone, mut heard) = Microphone::open(None);
+        println!("{:?}", heard.blocking_recv());
+        assert_eq!(runs(), Some(1));
+        drop(microphone);
+        while heard.blocking_recv().is_some() {}
+        assert_eq!(runs(), Some(0));
     }
 }

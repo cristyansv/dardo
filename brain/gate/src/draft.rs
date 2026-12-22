@@ -3,9 +3,14 @@
 //! "Reply" opens the place to write in, and in some apps the same button sends
 //! what is written there. What was typed before tells one from the other: it
 //! asks from the first word on, until the user lets that go.
+//!
+//! What they only dictated stays where it is, with all that is written behind
+//! it, until they say something that lets it go.
 
+use dardo_lines::keys::LINE_BREAKS;
 use dardo_lines::{Command, Element, Verb};
 
+use crate::dictated::Text;
 use crate::effect::Effect;
 use crate::fields::takes_answers;
 use crate::harmless::answers;
@@ -16,6 +21,24 @@ use crate::words::sends;
 #[derive(Debug, Default)]
 pub(crate) struct Draft {
     waits: bool,
+    /// Where they dictated a text that stays.
+    dictated: Option<Field>,
+}
+
+/// By its app and by what that calls it. Without a name nobody knows it.
+#[derive(Debug, PartialEq)]
+struct Field {
+    app: String,
+    name: String,
+}
+
+impl Field {
+    fn of(on: Option<&Element>) -> Field {
+        Field {
+            app: on.map(|on| on.app.clone()).unwrap_or_default(),
+            name: on.map(Element::describe).unwrap_or_default(),
+        }
+    }
 }
 
 impl Draft {
@@ -27,14 +50,42 @@ impl Draft {
         Some(Verdict::confirm(why).doing([Effect::Sends]))
     }
 
-    /// Follow a line that runs. `said_yes`: the user let it, or asked for it.
-    pub(crate) fn follow(&mut self, cmd: &Command, on: Option<&Element>, held: &Held, said_yes: bool) {
-        if said_yes && may_send(cmd, on) {
-            self.waits = false;
-        } else if writes(cmd, held) && on.is_none_or(takes_answers) {
-            self.waits = true;
+    /// Whether a line that sends would send what they dictated. `text`: what they
+    /// say of that now.
+    pub(crate) fn stays(&self, cmd: &Command, on: Option<&Element>, held: &Held, text: &Text) -> bool {
+        let Some(dictated) = self.dictated.as_ref().filter(|_| !breaks_a_line(cmd, held)) else {
+            return false;
+        };
+        match text {
+            Text::GoesOut => false,
+            Text::Stays(_) if on.is_none() || dictated.name.is_empty() => true,
+            _ if cmd.presses_return() => *dictated == Field::of(on),
+            _ => on.is_some_and(|button| button.app == dictated.app),
         }
     }
+
+    /// Follow a line that runs. `said_yes`: the user let it, or asked for it.
+    pub(crate) fn follow(&mut self, cmd: &Command, on: Option<&Element>, held: &Held, said_yes: bool, text: &Text) {
+        if said_yes && may_send(cmd, on) {
+            *self = Draft::default();
+        } else if writes(cmd, held) && on.is_none_or(takes_answers) {
+            let field = Field::of(on);
+            self.waits = true;
+            self.dictated = match text {
+                Text::GoesOut => None,
+                _ if text.is_in(cmd.typed()) => Some(field),
+                // More of it, or something else.
+                _ => self.dictated.take().filter(|dictated| *dictated == field),
+            };
+        }
+    }
+}
+
+/// The line starts a new one in the text: there is one in what it types, or its
+/// Return sends nowhere.
+fn breaks_a_line(cmd: &Command, held: &Held) -> bool {
+    let keys = held.with_line(cmd);
+    cmd.typed().is_some_and(|text| !text.ends_with(LINE_BREAKS)) || keys.contains("shift") || keys.contains("option")
 }
 
 /// Words go somewhere: typed ones, unless the keys held make shortcuts of
@@ -59,7 +110,7 @@ mod tests {
     fn after(lines: &[(&str, Option<&Element>, bool)]) -> bool {
         let mut draft = Draft::default();
         for (text, on, said_yes) in lines {
-            draft.follow(&line(text), *on, &Held::default(), *said_yes);
+            draft.follow(&line(text), *on, &Held::default(), *said_yes, &Text::Unsaid);
         }
         draft.waits
     }
@@ -86,9 +137,15 @@ mod tests {
     #[test]
     fn a_shortcut_typed_under_a_held_key_writes_nothing() {
         let mut draft = Draft::default();
-        draft.follow(&typed("w"), None, &["cmd"].into_iter().collect(), false);
+        draft.follow(&typed("w"), None, &["cmd"].into_iter().collect(), false, &Text::Unsaid);
         assert!(!draft.waits);
-        draft.follow(&typed("w"), None, &["shift"].into_iter().collect(), false);
+        draft.follow(
+            &typed("w"),
+            None,
+            &["shift"].into_iter().collect(),
+            false,
+            &Text::Unsaid,
+        );
         assert!(draft.waits);
     }
 }

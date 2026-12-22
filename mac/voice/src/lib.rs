@@ -7,6 +7,7 @@ mod chunks;
 mod core_audio;
 mod inputs;
 mod lid;
+mod link;
 pub mod login_item;
 mod microphone;
 mod permission;

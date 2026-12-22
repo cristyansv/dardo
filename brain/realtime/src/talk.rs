@@ -135,8 +135,19 @@ impl Talk {
                     None => pending().await,
                 }
             };
-            let ours = unless(next(&mut self.notes), self.calls.next());
-            let ours = unless(gives_up, ours);
+            let (is_at_it, answered) = (self.calls.work() != Work::Nothing, self.answered);
+            let note = async {
+                // Not in the middle of what they asked for: the model would
+                // hand over the rest of the job before that is done.
+                if is_at_it {
+                    pending::<()>().await;
+                }
+                if let Some(at) = answered {
+                    sleep_until(at + NEXT_STEP).await;
+                }
+                next(&mut self.notes).await
+            };
+            let ours = unless(gives_up, unless(note, self.calls.next()));
             match unless(self.orders.recv(), unless(next(&mut self.events), ours)).await {
                 Err(Some(Order::Hear(samples))) => {
                     self.pace.hears(&samples);
@@ -149,7 +160,10 @@ impl Talk {
                     "" => self.answer_a_line(NOT_UNDERSTOOD),
                     all => self.hear(all, true).await,
                 },
-                Ok(Ok(Ok(Err(note)))) => self.tell(Input::Note(format!("[Dardo note] {note}"))),
+                Ok(Ok(Ok(Err(note)))) => {
+                    self.calls.tools.serves_the_user(false);
+                    self.tell(Input::Note(format!("[Dardo note] {note}")));
+                }
                 Ok(Ok(Ok(Ok(answer)))) => {
                     self.answered = Some(Instant::now());
                     self.tell(answer);
@@ -166,6 +180,8 @@ impl Talk {
     async fn react(&mut self, event: Event) {
         match event {
             Event::Talking(true) => {
+                // The words may come after what the model does for them.
+                self.calls.tools.serves_the_user(true);
                 self.heard.clear();
                 self.waited = self.desk.question();
                 (self.is_understood, self.unheard_until) = (false, None);
@@ -668,21 +684,57 @@ mod tests {
         .await;
     }
 
+    /// Once it has done what it is at, and some say nothing when they have.
     #[tokio::test(start_paused = true)]
     async fn the_model_hears_how_a_delegated_task_ended() {
+        for says_so in [true, false] {
+            Scene::play(facts(), false, async |scene| {
+                scene
+                    .calls("c1", "task", json!({"op": "delegate", "text": "tidy up"}))
+                    .await;
+                assert_eq!(scene.notes(), [""; 0], "it may have more to do");
+                match says_so {
+                    true => scene.says([Event::Finished]).await,
+                    false => sleep(NEXT_STEP).await,
+                }
+                assert_eq!(scene.notes(), ["Delegated task #1 ended: done: tidy up"], "{says_so}");
+            })
+            .await;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_they_ask_for_now_does_not_wait_for_a_job() {
         Scene::play(facts(), false, async |scene| {
+            let desk = &scene.world.desk;
+            desk.jobs_take.set(Duration::from_secs(60));
+            let says = |words| [Event::Talking(true), heard(words, true), Event::Talking(false)];
+            let is_busy = |n: usize| error(&scene.results()[n]).starts_with("busy");
+            scene.says(says("look in the mail, and press a")).await;
             scene
-                .calls("c1", "task", json!({"op": "delegate", "text": "tidy up"}))
+                .calls("c1", "task", json!({"op": "delegate", "text": "look in the mail"}))
                 .await;
-            let told = scene.told.borrow();
-            let notes = told.iter().filter_map(|(_, told)| match told {
-                Told::Note(text) => Some(&**text),
-                _ => None,
-            });
-            assert_eq!(
-                notes.collect::<Vec<_>>(),
-                ["[Dardo note] Delegated task #1 ended: done: tidy up"]
-            );
+            scene.acts("c2", "press a").await;
+            assert!(is_busy(1) && desk.rooms.get() == 0, "both are for the same words");
+            scene.says([Event::Finished]).await;
+            scene.says(says("where is the wifi")).await;
+            scene.calls("c3", "draw", json!({"lines": ["circle 1 2 30"]})).await;
+            assert!(is_busy(2) && desk.rooms.get() == 0, "it only shows something");
+            let second = Duration::from_secs(1);
+            desk.takes.set(NEXT_STEP + second);
+            scene.acts("c4", "press b").await;
+            sleep(NEXT_STEP).await;
+            assert_eq!((desk.rooms.get(), scene.results().len()), (1, 3));
+            assert_eq!(scene.notes(), [""; 0], "it is in the middle of that");
+            sleep(second * 2).await;
+            assert_eq!(scene.results()[3].1["ok"], json!(true));
+            assert_eq!(scene.notes(), [""; 0], "it may have more to do");
+            scene.says([Event::Finished]).await;
+            assert_eq!(scene.notes(), ["Delegated task #1 ended: stopped: look in the mail"]);
+            // Nobody asked for what it does after that.
+            let _program = desk.take_turn().unwrap();
+            scene.acts("c5", "press c").await;
+            assert!(is_busy(4) && desk.rooms.get() == 1);
         })
         .await;
     }
