@@ -43,6 +43,14 @@ impl Wait {
         self.lasts.saturating_sub(ran.saturating_sub(self.held))
     }
 
+    /// Where somebody who counts down is, 3, 2, 1, and when the next one comes.
+    pub fn counts(&self, now: Instant) -> (u64, Option<Instant>) {
+        let left = self.left(now);
+        let at = (left.as_millis().div_ceil(1000) as u64).max(1);
+        let next = || now + left - Duration::from_secs(at - 1);
+        (at, (at > 1 && !self.is_held()).then(next))
+    }
+
     pub fn is_held(&self) -> bool {
         self.holds.is_some()
     }
@@ -70,6 +78,26 @@ mod tests {
         assert_eq!(left(&wait, 90_000), 1000, "again");
         wait.hold(false, at(90_000));
         assert_eq!(left(&wait, 95_000), 0);
+    }
+
+    #[test]
+    fn it_counts_down() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut wait = Wait::new(Duration::from_secs(3), start);
+        let counts = |wait: &Wait, ms: u64| {
+            let (count, next) = wait.counts(at(ms));
+            (count, next.map(|next| (next - start).as_millis()))
+        };
+        assert_eq!(counts(&wait, 0), (3, Some(1000)));
+        assert_eq!(counts(&wait, 999), (3, Some(1000)));
+        assert_eq!(counts(&wait, 1000), (2, Some(2000)));
+        assert_eq!(counts(&wait, 2500), (1, None));
+        assert_eq!(counts(&wait, 3500), (1, None), "nobody says zero");
+        wait.hold(true, at(1500));
+        assert_eq!(counts(&wait, 9000), (2, None), "it stands still");
+        wait.hold(false, at(9000));
+        assert_eq!(counts(&wait, 9000), (2, Some(9500)));
     }
 
     #[test]

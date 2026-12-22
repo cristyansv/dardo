@@ -174,13 +174,14 @@ impl Capsule {
             self.glass.fit(size, round);
             shown.on.fit(size, round);
         }
+        let mut counts = None;
         match (&mut shown.on, says) {
             (On::Speech(speech), Says::Bubble(bubble)) => speech.show(bubble, come(bubble), now),
             (On::Question(asking), Says::Question(question)) => asking.show(question, now),
-            (On::Notice(telling), Says::Notice(notice)) => telling.show(notice, now),
+            (On::Notice(telling), Says::Notice(notice)) => counts = telling.show(notice, now),
             _ => return None,
         }
-        earliest([next, (way < 1.0).then_some(now)])
+        earliest([next, counts, (way < 1.0).then_some(now)])
     }
 
     /// Where the screen is seen through it.
@@ -308,7 +309,7 @@ mod tests {
         world.show(1000);
         let (size, next) = world.show(1300);
         assert!(size.h > LINE + 24.0, "two lines: {size:?}");
-        assert_eq!(next, None, "its light runs out by itself");
+        assert_eq!(next, Some(2000), "its light runs out by itself, and its seconds do not");
         assert_eq!(world.capsule.buttons().count(), 0);
         assert!(world.capsule.pane().is_some());
     }
