@@ -63,11 +63,6 @@ impl Letters {
         0.71 * self.points
     }
 
-    /// How far down the font goes below what its letters stand on.
-    pub(crate) fn below(self) -> f64 {
-        0.295 * self.points
-    }
-
     /// What letters stand on, from the top of their line: its middle is that
     /// of the capitals.
     pub fn base(self) -> f64 {
@@ -288,7 +283,6 @@ mod tests {
             let font = font(letters, Weight::Regular, false);
             let near = |a: f64, b: f64| assert!((a - b).abs() < 0.01, "{letters:?}: {a} {b}");
             near(letters.capitals(), font.capHeight());
-            near(letters.below(), -font.descender());
             near(font.ascender() + font.descender(), font.capHeight());
             near(letters.base() - letters.capitals() / 2.0, letters.pitch / 2.0);
         }

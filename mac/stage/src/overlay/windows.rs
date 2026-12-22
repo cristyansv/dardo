@@ -20,6 +20,7 @@ use crate::motion::{Body, Motion};
 use crate::paint::{Drawings, Rings};
 use crate::press::Target;
 use crate::scene::Scene;
+use crate::taken::Taken;
 use crate::theme::Look;
 use crate::touch::Touch;
 
@@ -96,8 +97,12 @@ impl Windows {
     pub fn show(&mut self, scene: &Scene, pointer: Point, now: Instant) -> Option<Instant> {
         let body = self.motion.step(scene, pointer, self.setting.look.is_still, now);
         let companion = self.show_companion(scene, &body, now);
-        let answers = self.answers.show(scene, &self.setting, &self.hears.touch, now);
         let rings = self.show_rings(scene, now);
+        // Words make room for the answers that are there, and new answers for
+        // the words. Then those know what is around each answer.
+        self.arrange_drawings(scene, now);
+        let taken = |display| taken(&self.drawings, display);
+        let answers = self.answers.show(scene, &self.setting, &self.hears.touch, taken, now);
         let drawings = self.show_drawings(scene, now);
         if let Some(new) = self.announcer.read(scene, now) {
             announce(self.setting.marker, &new);
@@ -134,7 +139,7 @@ impl Windows {
         next
     }
 
-    fn show_drawings(&mut self, scene: &Scene, now: Instant) -> Option<Instant> {
+    fn arrange_drawings(&mut self, scene: &Scene, now: Instant) {
         let make = |display| {
             let painter = Drawings::new(self.setting.canvas(display), display);
             let cover = Cover::new(&self.setting, Level::Drawings, display, &painter.layer);
@@ -142,6 +147,13 @@ impl Windows {
         };
         let is_on = |display| Drawings::are_on(scene, display, now);
         keep(&mut self.drawings, &self.setting.displays, is_on, make);
+        let cards: HashMap<u64, Rect> = self.answers.areas().collect();
+        for Sheet { painter, .. } in &mut self.drawings {
+            painter.arrange(scene, &cards, now);
+        }
+    }
+
+    fn show_drawings(&mut self, scene: &Scene, now: Instant) -> Option<Instant> {
         let cards: HashMap<u64, Rect> = self.answers.areas().collect();
         let mut next = None;
         for Sheet { cover, painter } in &mut self.drawings {
@@ -217,6 +229,12 @@ impl Windows {
     pub fn main(&self) -> Rect {
         self.setting.main()
     }
+}
+
+/// What the agent has drawn on a display.
+fn taken(drawings: &[Sheet<Drawings>], display: Display) -> Taken {
+    let there = drawings.iter().find(|sheet| sheet.cover.display == display);
+    there.map(|sheet| sheet.painter.taken()).unwrap_or_default()
 }
 
 /// One for each display where there is something to paint.

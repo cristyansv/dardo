@@ -14,7 +14,11 @@ use crate::life::earliest;
 use crate::mood::Mood;
 use crate::scene::Scene;
 use crate::shape::Shape;
+use crate::taken::Taken;
 use crate::touch::Touch;
+
+/// It goes elsewhere when it hides that much: any words, or half of a shape.
+const TOO_MUCH: f64 = 0.5;
 
 #[derive(Default)]
 pub(super) struct Answers(Vec<Answer>);
@@ -23,15 +27,19 @@ struct Answer {
     number: u64,
     card: Card,
     window: Window,
+    /// What it is about and its display, when it got its place.
+    placed: Option<(Option<Rect>, Rect)>,
 }
 
 impl Answers {
-    /// Returns when they look different the next time by themselves.
+    /// `taken`: what they leave free on each display. Returns when they look
+    /// different the next time by themselves.
     pub fn show(
         &mut self,
         scene: &Scene,
         setting: &Setting,
         touch: &Rc<dyn Fn(Touch)>,
+        taken: impl Fn(Display) -> Taken,
         now: Instant,
     ) -> Option<Instant> {
         let is_at_work = scene.moods.at(now).mood == Mood::Working;
@@ -48,7 +56,9 @@ impl Answers {
             let life = mark.life.seen_with(setting.look);
             next = earliest([next, life.changes(now)]);
             answer.window.fade(life.opacity(now));
-            answer.window.place(answer.card.place(*about, home.area));
+            let mut taken = taken(home);
+            taken.words.extend(self.areas().map(|(_, area)| area));
+            answer.place(*about, home.area, &taken);
             answer.window.let_see(scene.choices.drawings_seen);
             answer.window.show();
             if is_at_work {
@@ -96,8 +106,27 @@ impl Answer {
         }
         let touch = touch.clone();
         let escape = Box::new(move || touch(Touch::Dismiss(number)));
-        let area = card.place(None, home.area);
+        let area = card.place(None, home.area, &Taken::default());
         let window = Window::new(setting, Level::Answer, &card.view, area, Some(escape));
-        Answer { number, card, window }
+        Answer {
+            number,
+            card,
+            window,
+            placed: None,
+        }
+    }
+
+    /// Somebody reads it: it stays where it is unless that hides too much.
+    fn place(&mut self, about: Option<Rect>, display: Rect, taken: &Taken) {
+        let by = Some((about, display));
+        let hides = taken.hidden_by(self.window.area());
+        if self.placed == by && hides < TOO_MUCH {
+            return;
+        }
+        let best = self.card.place(about, display, taken);
+        if self.placed != by || taken.hidden_by(best) < hides {
+            self.window.place(best);
+        }
+        self.placed = by;
     }
 }

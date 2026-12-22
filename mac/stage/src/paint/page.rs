@@ -4,14 +4,13 @@
 use objc2::rc::Retained;
 use objc2::{AnyThread, define_class, msg_send};
 use objc2_app_kit::{
-    NSBaselineOffsetAttributeName, NSBezierPath, NSLayoutManager, NSLineBreakStrategy, NSMutableParagraphStyle,
-    NSParagraphStyleAttributeName, NSTextAlignment, NSTextBlock, NSTextBlockLayer, NSTextBlockValueType, NSTextTab,
-    NSView,
+    NSBezierPath, NSLayoutManager, NSLineBreakStrategy, NSMutableParagraphStyle, NSParagraphStyleAttributeName,
+    NSTextAlignment, NSTextBlock, NSTextBlockLayer, NSTextBlockValueType, NSTextTab, NSView, NSWritingDirection,
 };
-use objc2_foundation::{NSArray, NSDictionary, NSMutableAttributedString, NSNumber, NSRange, NSRect, NSRectEdge};
+use objc2_foundation::{NSArray, NSDictionary, NSMutableAttributedString, NSRange, NSRect, NSRectEdge};
 
 use super::canvas::Canvas;
-use super::capped::put_on_a_cap;
+use super::capped::{put_on_a_cap, stand};
 use super::words::{Style, Words, colour};
 use crate::answer::{Block, blocks, runs};
 use crate::colour::Colour;
@@ -39,7 +38,7 @@ pub(crate) fn page(text: &str, canvas: Canvas, accent: Colour) -> Retained<NSMut
                 style.setParagraphSpacingBefore(if n == 0 { 0.0 } else { BEGINS });
                 written(text, Style::Heading, look)
             }
-            Block::Paragraph(text) => written(text, Style::Body, look),
+            Block::Paragraph(text) => said(text, look, &style),
             Block::Bullet(text) => listed("•", accent, text, look, &style),
             Block::Numbered(number, text) => listed(&format!("{number}."), accent, text, look, &style),
             Block::Code(text) => {
@@ -64,17 +63,13 @@ pub(crate) fn page(text: &str, canvas: Canvas, accent: Colour) -> Retained<NSMut
         if !is_last {
             words.join(&Words::new("\n", Style::Body, ink));
         }
-        // Else its letters stand at the bottom of their lines.
-        let up = letters.pitch - letters.below() - canvas.pixel(letters.base());
         let start = page.length();
         page.appendAttributedString(words.text());
         let block = NSRange::new(start, page.length() - start);
-        // SAFETY: the values are of the kinds that these attributes take, and
-        // the range is inside of the text.
-        unsafe {
-            page.addAttribute_value_range(NSParagraphStyleAttributeName, &style, block);
-            page.addAttribute_value_range(NSBaselineOffsetAttributeName, &NSNumber::new_f64(up), block);
-        }
+        stand(&page, block, canvas.pixel(letters.base()));
+        // SAFETY: the value is of the kind that this attribute takes, and the
+        // range is inside of the text.
+        unsafe { page.addAttribute_value_range(NSParagraphStyleAttributeName, &style, block) };
     }
     page
 }
@@ -93,13 +88,23 @@ fn written(text: &str, style: Style, look: Look) -> Words {
     words
 }
 
+/// What is read from the right begins there.
+fn said(text: &str, look: Look, style: &NSMutableParagraphStyle) -> Words {
+    let words = written(text, Style::Body, look);
+    if words.typeset().is_from_right() {
+        style.setBaseWritingDirection(NSWritingDirection::RightToLeft);
+        style.setAlignment(NSTextAlignment::Right);
+    }
+    words
+}
+
 /// The sign stands alone at the start of the lines.
 fn listed(sign: &str, accent: Colour, text: &str, look: Look, style: &NSMutableParagraphStyle) -> Words {
     // SAFETY: a tab needs no options.
     let tab = unsafe {
         NSTextTab::initWithTextAlignment_location_options(
             NSTextTab::alloc(),
-            NSTextAlignment::Left,
+            NSTextAlignment::Natural,
             INDENT,
             &NSDictionary::new(),
         )
@@ -107,7 +112,7 @@ fn listed(sign: &str, accent: Colour, text: &str, look: Look, style: &NSMutableP
     style.setTabStops(Some(&NSArray::from_retained_slice(&[tab])));
     style.setHeadIndent(INDENT);
     let mut words = Words::new(&format!("{sign}\t"), Style::Strong, accent);
-    words.join(&written(text, Style::Body, look));
+    words.join(&said(text, look, style));
     words
 }
 
@@ -164,15 +169,73 @@ impl Plate {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use objc2_app_kit::{NSTextContainer, NSTextStorage};
+    use objc2_foundation::NSSize;
 
-    fn read(text: &str) -> String {
+    use super::*;
+    use crate::paint::Capped;
+
+    fn set(text: &str) -> Retained<NSMutableAttributedString> {
         let canvas = Canvas {
             look: Look::default(),
             scale: 2.0,
             still_at: None,
         };
-        page(text, canvas, canvas.look.accent()).string().to_string()
+        page(text, canvas, canvas.look.accent())
+    }
+
+    fn read(text: &str) -> String {
+        set(text).string().to_string()
+    }
+
+    /// Of each line in that room: its height, where its letters stand from its
+    /// top, and where they begin and end.
+    fn lines(text: &str, room: f64) -> Vec<[f64; 4]> {
+        let canvas = Canvas {
+            look: Look::default(),
+            scale: 2.0,
+            still_at: None,
+        };
+        let layout = Capped::new(canvas);
+        let storage = NSTextStorage::new();
+        storage.setAttributedString(&set(text));
+        let container = NSTextContainer::initWithSize(NSTextContainer::alloc(), NSSize::new(room, 1e6));
+        container.setLineFragmentPadding(0.0);
+        layout.addTextContainer(&container);
+        storage.addLayoutManager(&layout);
+        layout.ensureLayoutForTextContainer(&container);
+        let mut lines = Vec::new();
+        let mut glyph = 0;
+        while glyph < layout.numberOfGlyphs() {
+            let mut glyphs = NSRange::default();
+            // SAFETY: the glyph is there, and the range is to be written.
+            let used = unsafe { layout.lineFragmentUsedRectForGlyphAtIndex_effectiveRange(glyph, &mut glyphs) };
+            let whole = unsafe { layout.lineFragmentRectForGlyphAtIndex_effectiveRange(glyph, std::ptr::null_mut()) };
+            let down = layout.locationForGlyphAtIndex(glyph).y - (used.min().y - whole.min().y);
+            lines.push([used.size.height, down, used.min().x, used.max().x]);
+            glyph = glyphs.end();
+        }
+        lines
+    }
+
+    #[test]
+    fn letters_of_other_alphabets_do_not_move_their_line() {
+        let text = "Export it as a PDF, 你好，世界, こんにちは, नमस्ते दुनिया, 안녕하세요, 👍🏽 and then مرحبا بالعالم too.\n\n- ok 你好\n- नमस्ते 👍🏽\n- ok";
+        let lines = lines(text, 200.0);
+        assert!(lines.len() > 5, "{lines:?}");
+        for line in &lines {
+            assert_eq!(line[..2], [21.0, 15.5], "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_read_from_the_right_begins_there() {
+        for text in ["مرحبا بالعالم", "- مرحبا بالعالم", "1. مرحبا بالعالم"] {
+            let [_, _, from, to] = lines(text, 300.0)[0];
+            assert!(from > 100.0 && to > 299.0, "{text}: {from} {to}");
+        }
+        let [_, _, from, _] = lines("- Open it", 300.0)[0];
+        assert_eq!(from, 0.0);
     }
 
     #[test]

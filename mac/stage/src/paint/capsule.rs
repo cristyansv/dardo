@@ -13,6 +13,7 @@ use super::glass::{Glass, Pane};
 use super::place::rect;
 use super::speech::Speech;
 use super::swap::Leaving;
+use crate::bubble::Bubble;
 use crate::geometry::{Size, between, moved};
 use crate::layout::{self, ROUND};
 use crate::life::{Presence, earliest, ease_out, share};
@@ -143,19 +144,16 @@ impl Capsule {
             _ => 1.0,
         };
         let way = glides(&self.before);
+        let come = |bubble: &Bubble| if is_still { 1.0 } else { bubble.come(now) };
         let shown = self.shown.as_mut()?;
-        let (goal, next) = match (&mut shown.on, says) {
+        let (goal, next) = match (&shown.on, says) {
             (On::Speech(speech), Says::Bubble(bubble)) => {
-                let come = if is_still { 1.0 } else { bubble.come(now) };
-                speech.show(bubble, come, now);
                 // Where something else was, the glass does not close first.
                 let goes_on = self.before.is_none() || bubble.known > 0;
-                (speech.size(if goes_on { come } else { 1.0 }), bubble.changes(now))
+                let come = if goes_on { come(bubble) } else { 1.0 };
+                (speech.size(come), bubble.changes(now))
             }
-            (On::Question(asking), Says::Question(question)) => {
-                asking.show(question, now);
-                (asking.size, None)
-            }
+            (On::Question(asking), _) => (asking.size, None),
             _ => return None,
         };
         let size = match self.before {
@@ -168,6 +166,11 @@ impl Capsule {
             let round = ROUND.min(size.h / 2.0);
             self.glass.fit(size, round);
             shown.on.fit(size, round);
+        }
+        match (&mut shown.on, says) {
+            (On::Speech(speech), Says::Bubble(bubble)) => speech.show(bubble, come(bubble), now),
+            (On::Question(asking), Says::Question(question)) => asking.show(question, now),
+            _ => return None,
         }
         earliest([next, (way < 1.0).then_some(now)])
     }

@@ -143,7 +143,9 @@ impl Asking {
 
 /// "Press Send" is what it would do.
 fn asked(about: &str) -> String {
-    format!("{}?", signs(about.trim_end_matches(['.', '?'])))
+    let about = signs(about.trim_end_matches('.'));
+    let asks = about.ends_with(['?', '!', '？', '！', '؟']);
+    if asks { about } else { format!("{about}?") }
 }
 
 #[cfg(test)]
@@ -152,6 +154,19 @@ mod tests {
 
     use super::*;
     use crate::theme::Look;
+
+    #[test]
+    fn it_ends_with_one_sign() {
+        for (about, asks) in [
+            ("Press Send", "Press Send?"),
+            ("Press Send.", "Press Send?"),
+            ("¿Lo envío?", "¿Lo envío?"),
+            ("Say \"Go!\"", "Say “Go!”?"),
+            ("送信しますか？", "送信しますか？"),
+        ] {
+            assert_eq!(asked(about), asks);
+        }
+    }
 
     #[test]
     fn nothing_on_it_is_cut_or_touches_the_next_thing() {

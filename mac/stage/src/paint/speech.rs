@@ -124,9 +124,8 @@ impl Speech {
         let shine = shine(canvas);
         page.addSublayer(&shine);
         let mut lines = Vec::new();
-        for (n, (words, width)) in words.iter().zip(&widths).enumerate() {
+        for (words, width) in words.iter().zip(&widths) {
             let line = Line::new(canvas, words, *width);
-            line.layer.setPosition(CGPoint::new(SIDE, rows.at(n as f64)));
             page.addSublayer(&line.layer);
             lines.push(line);
         }
@@ -169,6 +168,7 @@ impl Speech {
         Size::new(wide.max(LINE), self.rows.height(rows))
     }
 
+    /// On the glass that it was fitted to.
     pub fn show(&self, bubble: &Bubble, come: f64, now: Instant) {
         let light = bubble.light(now);
         let along = self.flow.along(come);
@@ -176,14 +176,20 @@ impl Speech {
         for (n, (line, x)) in self.lines.iter().zip(self.flow.on_lines(along)).enumerate() {
             line.show(x, light);
             line.go(up - n as f64);
+            line.layer
+                .setPosition(CGPoint::new(self.left(line), self.rows.at(n as f64)));
         }
         let (row, x) = self.flow.caret(along);
         let next = Point::new(
-            SIDE + self.lines.get(row).map_or(AIR, |line| line.next(x + AIR)),
+            self.lines.get(row).map_or(SIDE, |line| self.left(line) + line.next(x)),
             self.rows.at(row as f64),
         );
         let caret = caret_size(self.rows.letters);
-        let from = next.moved(0.0, (self.rows.letters.pitch - caret.h) / 2.0);
+        let from_right = self.lines.get(row).is_some_and(|line| line.is_from_right);
+        let from = next.moved(
+            if from_right { -AIR - CARET } else { AIR },
+            (self.rows.letters.pitch - caret.h) / 2.0,
+        );
         self.caret.setFrame(rect(self.canvas.sharp(caret.at(from.x, from.y))));
         self.caret.setHidden(!self.is_open && light == 0.0);
         self.shine
@@ -191,6 +197,17 @@ impl Speech {
         self.shine.setOpacity(light as f32);
         let gone = self.canvas.pixel(up * self.rows.letters.pitch);
         self.page.setPosition(CGPoint::new(0.0, -gone));
+    }
+
+    /// Where a line has its left end on the glass. One that is read from the
+    /// right begins at the right side.
+    fn left(&self, line: &Line) -> f64 {
+        if line.is_from_right {
+            let right = self.layer.bounds().size.width - SIDE;
+            self.canvas.pixel(right - line.width)
+        } else {
+            SIDE
+        }
     }
 }
 
@@ -420,7 +437,25 @@ mod tests {
             assert_eq!(caret.min().y + caret.size.height / 2.0, LINE / 2.0, "{text}");
         }
         let hebrew = come("שלום", Voice::Typed);
-        assert_eq!(hebrew.caret.frame().min().x, SIDE - AIR, "at its left end");
+        let caret = hebrew.caret.frame().max().x;
+        assert!((caret - (SIDE - AIR)).abs() < 1.0, "at its left end: {caret}");
+    }
+
+    #[test]
+    fn what_is_read_from_the_right_is_seen_while_it_comes() {
+        let start = Instant::now();
+        let bubble = Bubble::new("مرحبا بالعالم", Voice::Typed, None, start);
+        let speech = come(&bubble.text, Voice::Typed);
+        let line = &speech.lines[0];
+        for come in [0.4, 0.7, 1.0] {
+            let size = speech.size(come);
+            speech.fit(size, LINE / 2.0);
+            speech.show(&bubble, come, start);
+            let right = line.layer.position().x + line.width;
+            assert!((right - (size.w - SIDE)).abs() < 1.0, "it begins at the right side");
+            let caret = speech.caret.frame();
+            assert!((caret.max().x - (SIDE - AIR)).abs() < 1.0, "{come}: {caret:?}");
+        }
     }
 
     #[test]

@@ -7,6 +7,7 @@ use freefall_system::{Point, Rect};
 use crate::geometry::{Size, moved};
 use crate::placing::edge;
 use crate::shape::Shape;
+use crate::taken::Taken;
 
 /// Things side by side, each at half the height of the row.
 pub(crate) struct Row {
@@ -58,55 +59,75 @@ impl Row {
     }
 }
 
-/// The words of a drawing: beside it, for lists and forms run down and not
-/// across.
-pub(crate) fn label(shape: &Shape, size: Size, display: Rect) -> Rect {
-    let area = match shape {
-        Shape::Label(at) => size.at(at.x - size.w / 2.0, at.y),
-        Shape::Text(at) => size.at(at.x, at.y - size.h / 2.0),
+/// Where the words of a drawing can go, the best place first: beside it, for
+/// lists and forms run down and not across. `taken`: where others are.
+pub(crate) fn label(shape: &Shape, size: Size, display: Rect, taken: &Taken) -> Vec<Rect> {
+    let room = display.grown(-EDGE);
+    // What it is about, and the places around that.
+    let (about, places) = match shape {
+        Shape::Label(at) => (None, vec![size.at(at.x - size.w / 2.0, at.y)]),
+        Shape::Text(at) => (None, vec![size.at(at.x, at.y - size.h / 2.0)]),
         Shape::Step(_, at) => {
-            let left = size.at(at.x - BADGE / 2.0 - 6.0 - size.w, at.y - size.h / 2.0);
-            let right = size.at(at.x + BADGE / 2.0 + 6.0, left.y);
-            if left.x >= display.x + EDGE { left } else { right }
+            let badge = Size::new(BADGE, BADGE).around(*at);
+            let y = at.y - size.h / 2.0;
+            let sides = [size.at(badge.x - 6.0 - size.w, y), size.at(badge.right() + 6.0, y)];
+            (Some(badge), sides.into())
         }
         // At the tail, away from the head.
         Shape::Line(from, to) | Shape::Arrow { from, to, .. } => {
-            let y = if from.y <= to.y {
-                from.y - size.h - 8.0
-            } else {
-                from.y + 8.0
-            };
-            size.at(from.x - size.w / 2.0, y)
+            let tail = Rect::at(*from).grown(8.0);
+            let y = if from.y <= to.y { tail.y - size.h } else { tail.bottom() };
+            let x = if from.x <= to.x { tail.x - size.w } else { tail.right() };
+            let ends = [size.at(from.x - size.w / 2.0, y), size.at(x, from.y - size.h / 2.0)];
+            (Some(tail), ends.into())
         }
-        _ => beside(shape.bounds().unwrap_or_default(), size, display),
+        _ => {
+            let area = shape.bounds().unwrap_or_default();
+            let middle = size.around(area.center());
+            let places = [
+                size.at(area.right() + 10.0, middle.y),
+                size.at(middle.x, area.bottom() + 8.0),
+                size.at(middle.x, area.y - size.h - 8.0),
+                size.at(area.x - 10.0 - size.w, middle.y),
+            ];
+            (Some(area), places.into())
+        }
     };
-    inside(area, display.grown(-EDGE))
+    // Rather a little aside than over the words of another.
+    let near = |first: &Rect| taken.aside(*first, about.unwrap_or(Rect::at(first.center())));
+    let aside = places.first().map(near);
+    let places = places.into_iter().chain(aside.into_iter().flatten());
+    beside(places.map(|place| inside(place, room)).collect(), about)
 }
 
-fn beside(area: Rect, size: Size, display: Rect) -> Rect {
-    let middle = area.center();
-    let right = size.at(area.right() + 10.0, middle.y - size.h / 2.0);
-    let below = size.at(middle.x - size.w / 2.0, area.bottom() + 8.0);
-    if right.right() <= display.right() - EDGE {
-        right
-    } else if below.bottom() <= display.bottom() - EDGE {
-        below
-    } else {
-        size.at(below.x, area.y - size.h - 8.0)
+/// Those that do not hide what they are about, if there are any.
+fn beside(places: Vec<Rect>, about: Option<Rect>) -> Vec<Rect> {
+    let is_free = |place: &Rect| about.is_none_or(|about| place.common(about).is_none());
+    let free: Vec<Rect> = places.iter().copied().filter(is_free).collect();
+    if free.is_empty() { places } else { free }
+}
+
+/// Where a card can go, the best place first: beside what it is about, and
+/// never over that, or in a corner when it is about nothing in particular. All
+/// of them are inside of `room`.
+pub(crate) fn card(size: Size, about: Option<Rect>, room: Rect, taken: &Taken) -> Vec<Rect> {
+    let mut places = Vec::new();
+    if let Some(about) = about {
+        let right = size.at(about.right() + CARD_GAP, about.y);
+        places.extend([
+            right,
+            size.at(about.x - CARD_GAP - size.w, about.y),
+            size.at(about.x, about.bottom() + CARD_GAP),
+            size.at(about.x, about.y - CARD_GAP - size.h),
+        ]);
+        places.extend(taken.aside(right, about));
     }
-}
-
-/// A card beside what it is about, or in the corner when that is nothing in
-/// particular. It stays inside of `room`.
-pub(crate) fn card(size: Size, about: Option<Rect>, room: Rect) -> Rect {
-    let Some(about) = about else {
-        return size.at(room.right() - size.w, room.y);
-    };
-    let right = size.at(about.right() + CARD_GAP, about.y);
-    let left = size.at(about.x - CARD_GAP - size.w, about.y);
-    let below = size.at(about.x, about.bottom() + CARD_GAP);
-    let fits = |place: &Rect| place.y >= room.y && place.x >= room.x && place.right() <= room.right();
-    inside([right, left, below].into_iter().find(fits).unwrap_or(right), room)
+    let (left, top) = (room.x, room.y);
+    let (right, bottom) = (room.right() - size.w, room.bottom() - size.h);
+    let corners = [(right, top), (left, top), (right, bottom), (left, bottom)];
+    places.extend(corners.map(|(x, y)| size.at(x, y)));
+    let places = places.into_iter().map(|place| inside(place, room)).collect();
+    beside(places, about.map(|about| about.grown(1.0)))
 }
 
 /// From a card to what it is about. `None`: they are next to each other.
@@ -217,7 +238,44 @@ mod tests {
             ("alone", Shape::Text(point(200.0, 100.0)), (200.0, 89.0)),
         ];
         for (name, shape, (x, y)) in cases {
-            assert_eq!(label(&shape, WORDS, DISPLAY), WORDS.at(x, y), "{name}");
+            assert_eq!(alone(&shape, WORDS), WORDS.at(x, y), "{name}");
+        }
+    }
+
+    /// Where the words go while nothing else is there.
+    fn alone(shape: &Shape, size: Size) -> Rect {
+        label(shape, size, DISPLAY, &Taken::default())[0]
+    }
+
+    #[test]
+    fn words_leave_room_between_them() {
+        let point = Point::new;
+        let on = |x: f64, y: f64| Shape::Box(Rect::new(x, y, 100.0, 40.0));
+        let arrow = Shape::Arrow {
+            from: point(340.0, 340.0),
+            to: point(500.0, 500.0),
+            straight: true,
+        };
+        let cases = [
+            ("under it, where its right is taken", on(200.0, 300.0), (220.0, 348.0)),
+            ("a little aside", arrow, (374.0, 310.0)),
+            (
+                "on the other side of a step",
+                Shape::Step(1, point(400.0, 320.0)),
+                (419.0, 309.0),
+            ),
+            ("under the other", Shape::Label(point(340.0, 312.0)), (310.0, 335.0)),
+            ("where it was", on(600.0, 300.0), (710.0, 309.0)),
+        ];
+        for (name, shape, (x, y)) in cases {
+            // The words of a box at 200, 300.
+            let taken = Taken {
+                words: vec![WORDS.at(310.0, 309.0)],
+                ..Taken::default()
+            };
+            let place = taken.best(label(&shape, WORDS, DISPLAY, &taken)).unwrap();
+            assert_eq!(place, WORDS.at(x, y), "{name}");
+            assert_eq!(taken.hidden_by(place), 0.0, "{name}");
         }
     }
 
@@ -225,9 +283,9 @@ mod tests {
     fn words_stay_on_the_display() {
         let wide = Size::new(200.0, 22.0);
         let left = Shape::Label(Point::new(20.0, 975.0));
-        assert_eq!(label(&left, wide, DISPLAY), wide.at(8.0, 952.0));
-        let all = Shape::Box(DISPLAY);
-        assert_eq!(label(&all, wide, DISPLAY), wide.at(656.0, 8.0));
+        assert_eq!(alone(&left, wide), wide.at(8.0, 952.0));
+        let all = alone(&Shape::Box(DISPLAY), wide);
+        assert_eq!(all, wide.at(1304.0, 480.0), "it is around all there is");
     }
 
     #[test]
@@ -248,10 +306,42 @@ mod tests {
             ("at the top", near(100.0, 0.0), (164.0, 40.0)),
         ];
         for (name, about, (x, y)) in cases {
-            assert_eq!(card(size, about, room), size.at(x, y), "{name}");
+            let places = card(size, about, room, &Taken::default());
+            assert_eq!(places[0], size.at(x, y), "{name}");
         }
         let tall = Size::new(380.0, 2000.0);
-        assert_eq!(card(tall, None, room).y, 40.0, "its top shows");
+        assert_eq!(card(tall, None, room, &Taken::default())[0].y, 40.0, "its top shows");
+        assert_eq!(
+            card(size, Some(DISPLAY), room, &Taken::default())[0],
+            size.at(1116.0, 40.0),
+            "about all of it"
+        );
+    }
+
+    #[test]
+    fn a_card_hides_neither_what_it_is_about_nor_the_words_there() {
+        let size = Size::new(380.0, 300.0);
+        let room = Rect::new(16.0, 40.0, 1480.0, 926.0);
+        let about = Rect::new(600.0, 400.0, 100.0, 40.0);
+        let place = |words: &[Rect], about: Option<Rect>| {
+            let taken = Taken {
+                words: words.to_vec(),
+                ..Taken::default()
+            };
+            let place = taken.best(card(size, about, room, &taken)).unwrap();
+            assert_eq!(taken.hidden_by(place), 0.0);
+            assert!(about.is_none_or(|about| place.common(about).is_none()));
+            (place.x, place.y)
+        };
+        let words = |x: f64, y: f64| WORDS.at(x, y);
+        let [right, left, below] = [words(710.0, 409.0), words(500.0, 409.0), words(620.0, 460.0)];
+        assert_eq!(place(&[], Some(about)), (714.0, 400.0));
+        assert_eq!(place(&[right], Some(about)), (206.0, 400.0), "on the other side");
+        assert_eq!(place(&[right, left], Some(about)), (600.0, 454.0));
+        assert_eq!(place(&[right, left, below], Some(about)), (600.0, 86.0));
+        let all = [right, left, below, words(620.0, 200.0)];
+        assert_eq!(place(&all, Some(about)), (714.0, 105.0), "a little aside");
+        assert_eq!(place(&[words(1200.0, 100.0)], None), (16.0, 40.0), "in another corner");
     }
 
     #[test]

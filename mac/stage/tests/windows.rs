@@ -32,8 +32,8 @@ mod windows {
         NSView, NSWindow, NSWindowSharingType,
     };
     use objc2_core_graphics::{CGEvent, CGEventField};
-    use objc2_foundation::{NSPoint, NSString};
-    use objc2_quartz_core::CALayer;
+    use objc2_foundation::{NSPoint, NSRange, NSString};
+    use objc2_quartz_core::{CAGradientLayer, CALayer};
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
     use crate::appkit::{parts_of, text_in, windows, words};
@@ -74,7 +74,7 @@ mod windows {
 
     type Test = fn(MainThreadMarker);
 
-    const TESTS: [(&str, Test); 11] = [
+    const TESTS: [(&str, Test); 13] = [
         ("each display has its own window", each_display_has_its_own_window),
         (
             "a full-screen window has no picture",
@@ -86,6 +86,8 @@ mod windows {
             "an answer stays when its display goes",
             an_answer_stays_when_its_display_goes,
         ),
+        ("an answer hides no words", an_answer_hides_no_words),
+        ("a long answer dissolves", a_long_answer_dissolves),
         ("pictures of the screen", pictures_of_the_screen),
         ("a yes comes only from the user", a_yes_comes_only_from_the_user),
         ("the agent clicks through", the_agent_clicks_through),
@@ -364,6 +366,53 @@ mod windows {
         world.frame(AWAY, 710);
         let [x, y, w, h] = frame_of(&world.window_at(ANSWER));
         assert!(x >= 0.0 && y >= 0.0 && x + w <= MAIN.area.w && y + h <= MAIN.area.h);
+    }
+
+    fn an_answer_hides_no_words(marker: MainThreadMarker) {
+        let label = "box 100 100 200 80 \"Search\"";
+        // It is about something right under the words of the box.
+        let answer = "answer 320 180 \"It is **done**.\"";
+        for [first, second] in [[label, answer], [answer, label]] {
+            autoreleasepool(|_| {
+                let mut world = World::new(marker);
+                world.draw(first, MAIN);
+                world.frame(AWAY, 0);
+                world.draw(second, MAIN);
+                world.frame(AWAY, 700);
+                let [x, y, w, h] = frame_of(&world.window_at(ANSWER));
+                let answer = Rect::new(x, MAIN.area.h - y - h, w, h);
+                let words = Rect::new(310.0, 127.0, 80.0, 26.0);
+                assert_eq!(answer.common(words), None, "{first} is there first");
+                world.frame(AWAY, 900);
+                assert_eq!(frame_of(&world.window_at(ANSWER)), [x, y, w, h], "it stays there");
+            });
+        }
+    }
+
+    fn a_long_answer_dissolves(marker: MainThreadMarker) {
+        let long = "One more line of it. ".repeat(60);
+        for (words, is_long) in [("It is done.", false), (&long, true)] {
+            autoreleasepool(|_| {
+                let mut world = World::new(marker);
+                world.draw(&format!("answer 400 400 \"{words}\""), MAIN);
+                world.frame(AWAY, 700);
+                let text = text_in(&world.window_at(ANSWER).contentView().unwrap()).unwrap();
+                let scroll = text.enclosingScrollView().unwrap();
+                // Whether it dissolves at its upper edge, and at its lower one.
+                let ends = || {
+                    let mask = scroll.layer().unwrap().mask().unwrap();
+                    let places = mask.downcast::<CAGradientLayer>().unwrap().locations().unwrap();
+                    let place = |n: usize| places.objectAtIndex(n).doubleValue();
+                    [place(3) > 0.0, place(4) < 1.0]
+                };
+                assert_eq!(ends(), [false, is_long]);
+                // As it was measured, also where bars take room from a text.
+                let widths = [text.frame(), scroll.contentView().frame()].map(|area| area.size.width);
+                assert_eq!(widths, [380.0, 380.0]);
+                text.scrollRangeToVisible(NSRange::new(text.string().length(), 0));
+                assert_eq!(ends(), [is_long, false]);
+            });
+        }
     }
 
     fn pictures_of_the_screen(marker: MainThreadMarker) {

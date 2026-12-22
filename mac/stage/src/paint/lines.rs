@@ -41,8 +41,14 @@ impl Lines {
         let layer = canvas.group();
         layer.setFrame(rect(self.size.at(at.x, at.y)));
         for (n, line) in self.lines.iter().enumerate() {
-            let area = line.line(self.size.w).at(0.0, n as f64 * self.pitch);
-            layer.addSublayer(&canvas.line(line, area));
+            let size = line.line(self.size.w);
+            // What is read from the right begins there.
+            let left = if line.typeset().is_from_right() {
+                self.size.w - size.w
+            } else {
+                0.0
+            };
+            layer.addSublayer(&canvas.line(line, size.at(left, n as f64 * self.pitch)));
         }
         layer
     }

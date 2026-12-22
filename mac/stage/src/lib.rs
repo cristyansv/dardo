@@ -37,6 +37,7 @@ mod scene;
 mod shape;
 mod signs;
 mod stage;
+mod taken;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod theme;

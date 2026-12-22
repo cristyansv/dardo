@@ -1,14 +1,14 @@
 //! What a key, a piece of code or the name of a file lies on in a text: a
 //! small cap of glass.
 
-use freefall_system::Rect;
 use objc2_app_kit::NSBezierPath;
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 
 use super::words::colour;
 use crate::theme::{BLACK, WHITE};
 
-/// How high it is, and how far it goes beyond its letters at each side.
+/// How high it is, and how far it goes beyond the ink of its letters at each
+/// side.
 pub const HIGH: f64 = 18.0;
 pub const SIDE: f64 = 5.0;
 const ROUND: f64 = 5.0;
@@ -31,11 +31,4 @@ pub fn draw(area: CGRect, is_dark: bool, is_strong: bool) {
     shape(0.0).fill();
     colour(edge).setStroke();
     shape(0.5).stroke();
-}
-
-/// Around letters that are there, which have the room of their right side
-/// already.
-pub(crate) fn around(letters: Rect) -> Rect {
-    let top = letters.center().y - HIGH / 2.0;
-    Rect::new(letters.x - SIDE, top, letters.w + SIDE, HIGH)
 }
