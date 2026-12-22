@@ -71,6 +71,7 @@ impl LiveMode {
                 finder: this.finder(&spec),
                 platform: place.terms.platform,
                 speak,
+                ultra_fast: place.terms.ultra_fast,
                 ours: place.terms.ours,
             };
             match place.services.live(&spec, parts).await {

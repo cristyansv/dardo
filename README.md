@@ -189,7 +189,8 @@ how you are signed in. Check that the terms of your plan allow it.
   to do, what another program asks for, and a text that hides a command. While
   the screen is locked, nothing goes by itself.
 - If you want to be asked, say "ask me first", or turn on **Ask me before it
-  sends, deletes or closes** in the settings.
+  sends, deletes or closes** in the settings. If you want no countdown either, turn
+  on **Ultra fast**: then there is no time to say no.
 - It stops when you touch the mouse or the keyboard, unless it works in the
   background.
 - It never locks the Mac, logs you out or forces an app to quit.

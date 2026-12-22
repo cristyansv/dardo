@@ -122,6 +122,7 @@ async fn converse(seed: u64) {
         model: Box::new(Able(dice.clone())),
         speech: Rc::new(Hears(dice.clone())),
         silence: Duration::from_millis(500),
+        ultra_fast: dice.roll(2) == 0,
         finder: world.finder(),
     };
     let live = Live::start(parts).await.unwrap();

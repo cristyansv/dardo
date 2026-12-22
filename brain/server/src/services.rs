@@ -49,6 +49,8 @@ pub struct LiveParts {
     pub platform: Platform,
     /// The app plays the voice of the model.
     pub speak: bool,
+    /// See [`freefall_live::Parts::ultra_fast`].
+    pub ultra_fast: bool,
     /// The app of this program asks. Any other one talks only with the models
     /// that the settings allow.
     pub ours: bool,

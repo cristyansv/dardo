@@ -2146,10 +2146,29 @@ async fn announce(world: &World, id: &str) {
     world.say("confirm.request", about).await;
 }
 
+#[tokio::test(flavor = "local")]
+async fn ultra_fast_nobody_counts_down() {
+    let world = World::ready().await;
+    world.change(|settings| settings.ultra_fast = true).await;
+    announce(&world, "q1").await;
+    assert_eq!(
+        (answers(&world), world.scene().notice),
+        (vec![("q1".into(), true)], None)
+    );
+    // What waits for a yes still does.
+    let question = json!({"confirm_id": "q2", "summary": "Pay $41.20?", "countdown_s": 60.0});
+    world.say("confirm.request", question).await;
+    assert_eq!(
+        (answers(&world), world.scene().asks.as_deref()),
+        (vec![], Some("Pay $41.20?"))
+    );
+}
+
 /// Nobody can see it there and stop it.
 #[tokio::test(flavor = "local")]
 async fn nothing_goes_by_itself_behind_a_locked_screen() {
     let world = World::ready().await;
+    world.change(|settings| settings.ultra_fast = true).await;
     world.mac.locked.set(true);
     announce(&world, "q1").await;
     after(5.0).await;
