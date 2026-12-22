@@ -45,6 +45,7 @@ mod taken;
 pub mod testing;
 mod theme;
 mod touch;
+mod wait;
 
 pub use blur::Blur;
 pub use choices::{Choices, Speed};

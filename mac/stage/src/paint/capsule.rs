@@ -113,8 +113,8 @@ impl Capsule {
     fn put(&mut self, says: &Says, is_left: bool, now: Instant) {
         let (up, since) = match says {
             Says::Bubble(bubble) => (bubble.up, bubble.since),
-            Says::Question(question) => (question.since, question.since),
-            Says::Notice(notice) => (notice.since, notice.since),
+            Says::Question(question) => (question.wait.since, question.wait.since),
+            Says::Notice(notice) => (notice.wait.since, notice.wait.since),
         };
         let same = self.shown.as_ref().filter(|shown| shown.up == up);
         if same.is_some_and(|shown| shown.since == since) {
@@ -128,7 +128,7 @@ impl Capsule {
         let on = match says {
             Says::Bubble(bubble) => On::Speech(Speech::new(self.canvas, bubble, before)),
             Says::Question(question) => On::Question(Asking::new(self.canvas, question, is_left)),
-            Says::Notice(notice) => On::Notice(Telling::new(self.canvas, notice)),
+            Says::Notice(notice) => On::Notice(Telling::new(self.canvas, notice, is_left)),
         };
         self.layer.addSublayer(on.layer());
         // It has not been there before.
@@ -177,7 +177,7 @@ impl Capsule {
         match (&mut shown.on, says) {
             (On::Speech(speech), Says::Bubble(bubble)) => speech.show(bubble, come(bubble), now),
             (On::Question(asking), Says::Question(question)) => asking.show(question, now),
-            (On::Notice(_), Says::Notice(_)) => {}
+            (On::Notice(telling), Says::Notice(notice)) => telling.show(notice, now),
             _ => return None,
         }
         earliest([next, (way < 1.0).then_some(now)])
@@ -295,17 +295,20 @@ mod tests {
     }
 
     #[test]
-    fn what_goes_by_itself_has_nothing_that_runs_out_and_nothing_to_press() {
+    fn what_goes_by_itself_has_nothing_to_press() {
         let mut world = World::new(Look::default());
         world.stage.ask("Press Send", Duration::from_secs(5), world.at(0));
         world.show(0);
-        world
-            .stage
-            .notice("Send “Hi” to Ana", "Say “cancel” to stop", world.at(1000));
+        world.stage.notice(
+            "Send “Hi” to Ana",
+            "Say “cancel” to stop",
+            Duration::from_secs(3),
+            world.at(1000),
+        );
         world.show(1000);
         let (size, next) = world.show(1300);
         assert!(size.h > LINE + 24.0, "two lines: {size:?}");
-        assert_eq!(next, None);
+        assert_eq!(next, None, "its light runs out by itself");
         assert_eq!(world.capsule.buttons().count(), 0);
         assert!(world.capsule.pane().is_some());
     }

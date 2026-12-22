@@ -52,10 +52,10 @@ impl Announcer {
 /// What it wants to do, and when that came up.
 fn wants(scene: &Scene) -> Option<(Instant, String)> {
     let asks = scene.question.as_ref();
-    let asks = asks.map(|question| (question.since, about(question)));
+    let asks = asks.map(|question| (question.wait.since, about(question)));
     asks.or_else(|| {
         let notice = scene.notice.as_ref()?;
-        Some((notice.since, format!("{NAME}: {}. {}", notice.about, notice.stops)))
+        Some((notice.wait.since, format!("{NAME}: {}. {}", notice.about, notice.stops)))
     })
 }
 
@@ -136,7 +136,12 @@ mod tests {
         stage.label(Label::Listening, at(5100));
         assert_eq!(said(9600), calmly("Dardo is idle"));
 
-        stage.notice("Send “Hi” to Ana", "Say “cancel” to stop", at(9700));
+        stage.notice(
+            "Send “Hi” to Ana",
+            "Say “cancel” to stop",
+            Duration::from_secs(3),
+            at(9700),
+        );
         let told = Some(("Dardo: Send “Hi” to Ana. Say “cancel” to stop".to_owned(), true));
         assert_eq!(said(9700), told, "with how to stop it");
         assert_eq!(said(20_000), None, "once");

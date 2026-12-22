@@ -1,6 +1,6 @@
-//! What the agent does by itself in a moment, unless the user says no.
+//! What the agent does by itself after a while, unless the user says no.
 
-use std::time::Instant;
+use crate::wait::Wait;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Notice {
@@ -8,5 +8,6 @@ pub(crate) struct Notice {
     pub about: String,
     /// How to say no: "Say “cancel” to stop".
     pub stops: String,
-    pub since: Instant,
+    /// It stands still while somebody talks.
+    pub wait: Wait,
 }

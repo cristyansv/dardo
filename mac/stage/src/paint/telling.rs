@@ -1,15 +1,20 @@
-//! What the agent does in a moment, and under it how to stop that.
+//! What the agent does by itself, under it how to stop that, and a light
+//! around them that runs out.
+
+use std::time::Instant;
 
 use freefall_system::Rect;
 use objc2::rc::Retained;
 use objc2_quartz_core::CALayer;
 
 use super::canvas::Canvas;
+use super::fuse::Fuse;
 use super::lines::Lines;
 use super::place::rect;
 use super::words::Style;
 use crate::geometry::Size;
 use crate::layout::{LINE, SIDE, WIDEST};
+use crate::mood::Mood;
 use crate::notice::Notice;
 use crate::signs::signs;
 
@@ -19,43 +24,57 @@ const MOST_LINES: usize = 3;
 const APART: f64 = 4.0;
 
 pub(crate) struct Telling {
-    /// It ends where the glass does.
     pub layer: Retained<CALayer>,
+    /// The words, which end where the glass does.
+    inside: Retained<CALayer>,
     pub size: Size,
+    fuse: Fuse,
 }
 
 impl Telling {
-    pub fn new(canvas: Canvas, notice: &Notice) -> Telling {
+    pub fn new(canvas: Canvas, notice: &Notice, is_right: bool) -> Telling {
         let texts = [notice.about.trim_end_matches('.'), &notice.stops];
         let ink = canvas.look.ink();
         let texts = texts.map(|text| Lines::new(&signs(text), Style::Large, ink, WIDEST, MOST_LINES));
         let wide = texts.iter().map(|text| text.size.w).fold(0.0, f64::max);
-        let layer = canvas.group();
-        layer.setMasksToBounds(true);
+        let inside = canvas.group();
+        inside.setMasksToBounds(true);
         let above = (LINE - texts[0].pitch) / 2.0;
         let mut y = above;
         for text in &texts {
-            layer.addSublayer(&text.paint(canvas, Rect::new(SIDE, y, wide, text.size.h)));
+            inside.addSublayer(&text.paint(canvas, Rect::new(SIDE, y, wide, text.size.h)));
             y += text.size.h + APART;
         }
+        let fuse = Fuse::new(canvas, Mood::Working, is_right);
+        let layer = canvas.group();
+        layer.addSublayer(&inside);
+        layer.addSublayer(&fuse.layer);
         Telling {
             layer,
+            inside,
             size: Size::new(wide.ceil() + 2.0 * SIDE, y - APART + above),
+            fuse,
         }
     }
 
     pub fn fit(&self, size: Size, round: f64) {
-        self.layer.setFrame(rect(size.at(0.0, 0.0)));
-        self.layer.setCornerRadius(round);
+        self.inside.setFrame(rect(size.at(0.0, 0.0)));
+        self.inside.setCornerRadius(round);
+        self.fuse.fit(size, round);
+    }
+
+    pub fn show(&mut self, notice: &Notice, now: Instant) {
+        self.fuse.show(&notice.wait, now);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use super::*;
     use crate::theme::Look;
+    use crate::wait::Wait;
 
     fn telling(about: &str, stops: &str) -> Telling {
         let canvas = Canvas {
@@ -66,9 +85,9 @@ mod tests {
         let notice = Notice {
             about: about.into(),
             stops: stops.into(),
-            since: Instant::now(),
+            wait: Wait::new(Duration::from_secs(3), Instant::now()),
         };
-        Telling::new(canvas, &notice)
+        Telling::new(canvas, &notice, true)
     }
 
     #[test]

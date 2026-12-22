@@ -12,6 +12,7 @@ mod companion;
 mod drawings;
 mod drawn;
 mod figure;
+mod fuse;
 mod glass;
 #[cfg(any(test, feature = "testing"))]
 mod icon;

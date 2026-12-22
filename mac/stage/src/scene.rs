@@ -14,6 +14,7 @@ use crate::mood::{Mood, Moods};
 use crate::notice::Notice;
 use crate::question::Question;
 use crate::touch::Waits;
+use crate::wait::Wait;
 
 /// Between where the companion lands and the first of its ink.
 pub(crate) const BREATH: Duration = Duration::from_millis(50);
@@ -41,7 +42,7 @@ pub struct Scene {
 pub(crate) enum Says<'a> {
     /// May the agent do that?
     Question(&'a Question),
-    /// It does that in a moment.
+    /// It does that after a while.
     Notice(&'a Notice),
     /// Words, also a few about what went wrong.
     Bubble(Cow<'a, Bubble>),
@@ -73,7 +74,8 @@ impl Scene {
     /// What the pointer is on waits for it.
     pub(crate) fn point(&mut self, on: Option<Waits>, now: Instant) {
         if let Some(question) = &mut self.question {
-            question.point(on == Some(Waits::Question(question.since)), now);
+            let is_on = on == Some(Waits::Question(question.wait.since));
+            question.wait.hold(is_on, now);
         }
         let words = match on {
             Some(Waits::Words(up)) => Some(up),
@@ -91,9 +93,14 @@ impl Scene {
         self.moods.forget();
     }
 
-    /// It wants to do something, and it tells before it does.
-    pub(crate) fn wants(&self) -> bool {
-        self.question.is_some() || self.notice.is_some()
+    /// How long it waits with what it wants to do. `None`: it wants nothing.
+    pub(crate) fn wait(&self) -> Option<&Wait> {
+        let asks = self.question.as_ref().map(|question| &question.wait);
+        asks.or_else(|| self.notice.as_ref().map(|notice| &notice.wait))
+    }
+
+    fn wants(&self) -> bool {
+        self.wait().is_some()
     }
 
     /// From when on there is a button that stops the agent. What it wants to

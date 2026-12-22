@@ -4,20 +4,19 @@ use std::time::Instant;
 
 use freefall_system::Rect;
 use objc2::rc::Retained;
-use objc2_foundation::{NSNumber, NSString};
-use objc2_quartz_core::{CABasicAnimation, CAGradientLayer, CALayer, CAMediaTiming, CAShapeLayer};
+use objc2_quartz_core::CALayer;
 
-use super::canvas::{Canvas, cut, shade};
+use super::canvas::Canvas;
+use super::fuse::Fuse;
 use super::lines::Lines;
 use super::outline::Outline;
 use super::place::rect;
 use super::words::{Style, Words};
-use crate::geometry::{Size, moved};
+use crate::geometry::Size;
 use crate::layout::{LINE, Row, SIDE};
 use crate::mood::Mood;
 use crate::question::Question;
 use crate::signs::signs;
-use crate::theme::{Glow, WHITE};
 
 /// What the user can press by the companion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,9 +30,6 @@ pub(crate) enum Button {
 const WIDEST: f64 = 340.0;
 /// Of a button, which is as far from the end of the glass as from its sides.
 const HIGH: f64 = 30.0;
-/// How wide the light is, and how far it lies inside of the edge.
-const LIGHT: f64 = 1.75;
-const INSET: f64 = 0.75;
 /// More lines than that end in dots.
 const MOST_LINES: usize = 3;
 
@@ -44,14 +40,7 @@ pub(crate) struct Asking {
     inside: Retained<CALayer>,
     pub size: Size,
     pub buttons: [(Button, Rect); 2],
-    canvas: Canvas,
-    ring: Retained<CAGradientLayer>,
-    /// The part of it that is lit.
-    lit: Retained<CAShapeLayer>,
-    /// The companion is at its left, and there the light ends.
-    is_right: bool,
-    /// Whether its time stood still when it was last lit.
-    is_held: Option<bool>,
+    fuse: Fuse,
 }
 
 impl Asking {
@@ -73,13 +62,6 @@ impl Asking {
         let size = row.size();
         let inside = canvas.group();
         inside.setMasksToBounds(true);
-        let colours = look.light(Mood::Asking);
-        let ring = canvas.gradient(size.at(0.0, 0.0), &colours[1..], (0.0, 0.5), (1.0, 0.5));
-        let lit = canvas.stroke(Outline::new().path(), WHITE, LIGHT);
-        cut(&ring, &lit);
-        let shines = canvas.group();
-        shade(&shines, Glow::new(colours[2], 6.0, 0.0));
-        shines.addSublayer(&ring);
         inside.addSublayer(&about.paint(canvas, text));
         let face = |area: Rect| Outline::new().rounded(area, HIGH / 2.0);
         inside.addSublayer(&canvas.fill(face(on_no).path(), look.ink().faded(0.12)));
@@ -88,57 +70,26 @@ impl Asking {
             inside.addSublayer(&canvas.line(&words, words.line(WIDEST).around(area.center())));
         }
         let layer = canvas.group();
+        let fuse = Fuse::new(canvas, Mood::Asking, is_right);
         layer.addSublayer(&inside);
-        layer.addSublayer(&shines);
+        layer.addSublayer(&fuse.layer);
         Asking {
             layer,
             inside,
             size,
             buttons: [(Button::No, on_no), (Button::Yes, on_yes)],
-            canvas,
-            ring,
-            lit,
-            is_right,
-            is_held: None,
+            fuse,
         }
     }
 
-    /// The light goes along the edge of the glass, and shines beyond it.
     pub fn fit(&self, size: Size, round: f64) {
-        let area = size.at(0.0, 0.0);
-        self.inside.setFrame(rect(area));
+        self.inside.setFrame(rect(size.at(0.0, 0.0)));
         self.inside.setCornerRadius(round);
-        self.ring.setFrame(rect(area.grown(LIGHT)));
-        let way = moved(area.grown(-INSET), LIGHT, LIGHT);
-        let way = Outline::new().around(way, round - INSET, self.is_right);
-        self.lit.setPath(Some(way.path()));
+        self.fuse.fit(size, round);
     }
 
-    /// It runs out by itself, back to the companion, and stands still while
-    /// the user is about to answer.
     pub fn show(&mut self, question: &Question, now: Instant) {
-        if self.is_held == Some(question.is_held()) {
-            return;
-        }
-        self.is_held = Some(question.is_held());
-        let left = question.left(now).as_secs_f64();
-        let gone = 0.5 * (1.0 - left / question.lasts.as_secs_f64());
-        self.lit.removeAllAnimations();
-        self.lit.setStrokeStart(gone);
-        self.lit.setStrokeEnd(1.0 - gone);
-        if question.is_held() || self.canvas.still_at.is_some() {
-            return;
-        }
-        for (what, from) in [("strokeStart", gone), ("strokeEnd", 1.0 - gone)] {
-            let runs = CABasicAnimation::animationWithKeyPath(Some(&NSString::from_str(what)));
-            // SAFETY: both ends of a stroke are numbers.
-            unsafe {
-                runs.setFromValue(Some(&NSNumber::new_f64(from)));
-                runs.setToValue(Some(&NSNumber::new_f64(0.5)));
-            }
-            runs.setDuration(left);
-            self.lit.addAnimation_forKey(&runs, None);
-        }
+        self.fuse.show(&question.wait, now);
     }
 }
 
@@ -154,7 +105,8 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::theme::Look;
+    use crate::theme::{Look, WHITE};
+    use crate::wait::Wait;
 
     #[test]
     fn it_ends_with_one_sign() {
@@ -177,7 +129,10 @@ mod tests {
             still_at: None,
         };
         for about in ["Press Send", "Move 214 messages from last year to the bin", "Go"] {
-            let question = Question::new(about, Duration::from_secs(5), Instant::now());
+            let question = Question {
+                about: about.into(),
+                wait: Wait::new(Duration::from_secs(5), Instant::now()),
+            };
             let asking = Asking::new(canvas, &question, true);
             let [(_, no), (_, yes)] = asking.buttons;
             for (says, area) in [("No", no), ("Yes", yes)] {

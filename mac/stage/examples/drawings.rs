@@ -39,6 +39,11 @@ mod pictures {
     const TALL: f64 = 480.0;
 
     impl World {
+        fn notice(&mut self, about: &str) {
+            let stops = "Say \"cancel\" to stop";
+            self.stage.notice(about, stops, Duration::from_secs(3), self.start);
+        }
+
         /// Lines of the agent, whose numbers are points here.
         fn draw(&mut self, lines: &[&str]) {
             self.draw_at(lines, 0);
@@ -118,12 +123,12 @@ mod pictures {
         ("notice", 1000, &|world| {
             world.stage.label(Label::Working, world.start);
             let about = "Send \"I'll be late\" to Ana";
-            world.stage.notice(about, "Say \"cancel\" to stop", world.start);
+            world.notice(about);
         }),
-        ("notice-long", 1000, &|world| {
+        ("notice-long", 200, &|world| {
             world.stage.label(Label::Working, world.start);
             let about = "Send \"I'll be late, the train stands still and nobody knows for how long\" to Ana";
-            world.stage.notice(about, "Say \"cancel\" to stop", world.start);
+            world.notice(about);
         }),
         ("paused", 1000, &|world| world.stage.label(Label::Paused, world.start)),
         ("error", 1000, &|world| {
