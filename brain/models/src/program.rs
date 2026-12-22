@@ -1,4 +1,4 @@
-//! Programs the user installed (`claude`, `codex`, `agy`): finding one that
+//! Programs the user installed (`claude`, `codex`): finding one that
 //! nobody else could have put there, and running it without the brain's keys.
 //!
 //! Such a program signs in by itself. The brain never reads, copies or

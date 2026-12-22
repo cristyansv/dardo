@@ -25,11 +25,7 @@ pub enum Next {
     Keys(Vec<String>),
     /// To find a model that works, because nobody chose any.
     Model(Config),
-    Nothing {
-        config: Config,
-        /// What it does in another way than the settings say, and why.
-        remarks: Vec<String>,
-    },
+    Nothing(Config),
 }
 
 impl Choice {
@@ -56,10 +52,8 @@ impl Choice {
         if !is_chosen {
             return Ok(Next::Model(config));
         }
-        let missing = keyless::leave_out(&mut config);
-        let kept = config.kept_local.iter().chain(&config.provider_note);
-        let remarks = kept.cloned().chain(missing).collect();
-        Ok(Next::Nothing { config, remarks })
+        keyless::leave_out(&mut config);
+        Ok(Next::Nothing(config))
     }
 
     fn voice(&self) -> Table {
@@ -119,9 +113,9 @@ mod tests {
         names.iter().map(|name| name.to_string()).collect()
     }
 
-    fn settled(choice: &Choice, env: &Env) -> (Config, Vec<String>) {
+    fn settled(choice: &Choice, env: &Env) -> Config {
         match choice.next(env, &BTreeSet::new()) {
-            Ok(Next::Nothing { config, remarks }) => (config, remarks),
+            Ok(Next::Nothing(config)) => config,
             Ok(Next::Keys(names)) => panic!("asks for {names:?}"),
             Ok(Next::Model(_)) => panic!("asks for a model"),
             Err(why) => panic!("{why}"),
@@ -131,11 +125,11 @@ mod tests {
     #[test]
     fn claude_code_needs_no_key_and_does_what_it_can_alone() {
         let (_home, env) = user("");
-        let (config, remarks) = settled(&model("claude-code:claude-opus-5-6"), &env);
+        let config = settled(&model("claude-code:claude-opus-5-6"), &env);
         assert_eq!(config.provider, "claude-code:claude-opus-5-6");
         assert_eq!(config.live_provider, config.provider);
         assert_eq!((&*config.decider, &*config.stt), ("local", "off"));
-        assert_eq!(remarks.len(), 3, "{remarks:?}");
+        assert_eq!(config.notes.len(), 3, "{:?}", config.notes);
     }
 
     #[test]
@@ -149,12 +143,12 @@ mod tests {
         };
         assert_eq!(wanted, ["OPENAI_API_KEY"]);
         choice.keys.insert("OPENAI_API_KEY".into(), "k".into());
-        let (config, remarks) = settled(&choice, &env);
+        let config = settled(&choice, &env);
         assert_eq!(config.decider, Config::default().decider);
         assert_eq!(config.api_key("openai"), Some("k"));
-        assert_eq!(remarks.len(), 1, "only Live is another: {remarks:?}");
+        assert_eq!(config.notes.len(), 1, "only Live is another: {:?}", config.notes);
         let rest = names(&["DEEPSEEK_API_KEY"]);
-        assert!(matches!(choice.next(&env, &rest), Ok(Next::Nothing { .. })));
+        assert!(matches!(choice.next(&env, &rest), Ok(Next::Nothing(_))));
     }
 
     #[test]
@@ -165,14 +159,14 @@ mod tests {
         assert!(matches!(choice.next(&env, &saved), Ok(Next::Keys(names)) if names.len() == 2));
         assert!(matches!(choice.next(&env, &BTreeSet::new()), Ok(Next::Model(_))));
         let (_home, env) = user("provider = 'ollama:qwen3-vl:4b'");
-        assert_eq!(settled(&choice, &env).0.provider, "ollama:qwen3-vl:4b");
+        assert_eq!(settled(&choice, &env).provider, "ollama:qwen3-vl:4b");
     }
 
     #[test]
     fn the_voice_chosen_here_is_the_one_of_live_too() {
         let (_home, env) = user("local_stt = 'cohere:transcribe-2-nano'\nstt_language = 'es'");
         let claude = model("claude-code:claude-opus-5-6");
-        let (config, _) = settled(&claude, &env);
+        let config = settled(&claude, &env);
         assert_eq!(
             (&*config.local_stt, &*config.stt_language),
             ("cohere:transcribe-2-nano", "es")
@@ -182,7 +176,7 @@ mod tests {
             language: "en".into(),
             ..claude
         };
-        let (config, _) = settled(&choice, &env);
+        let config = settled(&choice, &env);
         assert_eq!((&*config.stt, &*config.local_stt), ("parakeet:v3", "parakeet:v3"));
         assert_eq!(config.stt_language, "en");
     }

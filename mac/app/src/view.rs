@@ -21,7 +21,7 @@ pub struct View {
     pub model: String,
     /// Who writes down what the user says, in the same form.
     pub listener: String,
-    /// What the brain does in another way than the settings say, and why.
+    /// What the brain does in another way than the user may expect, and why.
     pub remarks: Vec<String>,
     /// Who gets what. `None` until it is known.
     pub sharing: Option<Sharing>,

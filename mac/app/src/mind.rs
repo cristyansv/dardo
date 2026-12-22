@@ -45,8 +45,6 @@ pub struct Thinker {
     /// An error is why it cannot with these settings.
     pub brain: Result<Rc<dyn Brain>, String>,
     pub config: Rc<Config>,
-    /// What it does in another way than the settings say, and why.
-    pub remarks: Vec<String>,
 }
 
 impl Mind {
@@ -121,7 +119,7 @@ impl Mind {
                     self.step = Some(search.map(Step::Found).boxed_local());
                     continue;
                 }
-                Ok(Next::Nothing { config, remarks }) => Ok(self.start(config, remarks)),
+                Ok(Next::Nothing(config)) => Ok(self.start(config)),
                 Err(why) => Err(why),
             };
             self.is_done = true;
@@ -130,13 +128,12 @@ impl Mind {
         pending().await
     }
 
-    fn start(&self, config: Config, mut remarks: Vec<String>) -> Thinker {
+    fn start(&self, mut config: Config) -> Thinker {
+        config.notes.extend(self.refused.values().cloned());
         let config = Rc::new(config);
-        remarks.extend(self.refused.values().cloned());
         Thinker {
             brain: self.brains.start(config.clone()),
             config,
-            remarks,
         }
     }
 
@@ -265,14 +262,14 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
-    async fn a_key_that_macos_keeps_is_a_remark() {
+    async fn a_key_that_macos_keeps_is_noted() {
         let mut world = World::new(&[("GEMINI_API_KEY", "k")]);
         world.secrets.refuse("the user said no");
         world.choose(Some(GEMINI));
         let thinker = world.thinker().await;
         assert_eq!(thinker.config.api_key("gemini"), None);
-        let told = thinker.remarks.iter().any(|remark| remark.contains("the user said no"));
-        assert!(told, "{:?}", thinker.remarks);
+        let notes = &thinker.config.notes;
+        assert!(notes.iter().any(|note| note.contains("the user said no")), "{notes:?}");
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

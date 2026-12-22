@@ -111,16 +111,13 @@ impl Settings {
         })
     }
 
-    /// What a brain can start with, and what it does otherwise than the user
-    /// may expect.
-    pub fn settle(self, env: Env) -> Result<(Config, Vec<String>), ConfigError> {
+    /// What a brain can start with. Its notes are for the user.
+    pub fn settle(self, env: Env) -> Result<Config, ConfigError> {
         let mut config = self.load(env)?;
         look_for_a_model(&mut config).map_err(|why| ConfigError::new(why.to_string()))?;
         keep_to_the_named(&mut config);
-        let missing = leave_out(&mut config);
-        let kept = config.kept_local.iter().chain(&config.provider_note);
-        let notes = kept.chain(&missing).cloned().collect();
-        Ok((config, notes))
+        leave_out(&mut config);
+        Ok(config)
     }
 }
 
@@ -137,8 +134,7 @@ fn look_for_a_model(config: &mut Config) -> io::Result<()> {
 
 /// No company checks a line or hears the user because of a key alone.
 pub(crate) fn keep_to_the_named(config: &mut Config) {
-    let kept = keep_unnamed_local(config, "this brain sends data only to hosted services you named");
-    config.kept_local.extend(kept);
+    keep_unnamed_local(config, "this brain sends data only to hosted services you named");
 }
 
 /// For a user who named none: the first that works on this computer.
@@ -147,7 +143,7 @@ pub(crate) async fn name_a_model(config: &mut Config, http: &Http, plans: impl F
         return;
     }
     if let Some(spec) = first_model::pick(config, http, plans).await {
-        config.provider_note = Some(format!(
+        config.notes.push(format!(
             "you named no model, so this uses {spec}, which works here (another one: --provider)"
         ));
         config.provider = spec;
@@ -158,7 +154,7 @@ pub(crate) async fn name_a_model(config: &mut Config, http: &Http, plans: impl F
 mod tests {
     use super::*;
 
-    fn settle(line: &str, vars: &[(&str, &str)]) -> (Config, Vec<String>) {
+    fn settle(line: &str, vars: &[(&str, &str)]) -> Config {
         let home = tempfile::tempdir().unwrap();
         let home = ("HOME", home.path().to_str().unwrap());
         let vars = vars.iter().chain([&home]).map(|(k, v)| (k.to_string(), v.to_string()));
@@ -170,24 +166,26 @@ mod tests {
     #[test]
     fn a_key_alone_picks_no_company() {
         let key = [("OPENAI_API_KEY", "k")];
-        let (config, notes) = settle("--provider anthropic:m", &key);
-        assert_eq!((&config.decider[..], &config.stt[..]), ("local", "off"));
+        let Config {
+            decider, stt, notes, ..
+        } = settle("--provider anthropic:m", &key);
+        assert_eq!((&decider[..], &stt[..]), ("local", "off"));
         let why = "this brain sends data only to hosted services you named";
         assert_eq!(notes.len(), 2, "{notes:?}");
         assert!(notes.iter().all(|note| note.starts_with(why)), "{notes:?}");
-        let (config, notes) = settle("--provider anthropic:m --decider openai:x --stt off", &key);
-        assert_eq!((&config.decider[..], &notes[..]), ("openai:x", &[][..]));
+        let named = settle("--provider anthropic:m --decider openai:x --stt off", &key);
+        assert_eq!((&named.decider[..], named.notes.len()), ("openai:x", 0));
     }
 
     #[test]
     fn who_names_no_model_gets_the_first_that_works() {
         let key = [("ANTHROPIC_API_KEY", "k"), ("OPENAI_API_KEY", "k")];
-        let (config, notes) = settle("--decider local --stt off", &key);
+        let config = settle("--decider local --stt off", &key);
         assert_eq!(config.provider, "openai:gpt-6-luna");
         let note = "you named no model, so this uses openai:gpt-6-luna, which works here (another one: --provider)";
-        assert_eq!(notes[..1], [note]);
-        let (config, notes) = settle("--provider anthropic:m --decider local --stt off", &key);
-        assert_eq!((&config.provider[..], notes), ("anthropic:m", vec![]));
+        assert_eq!(config.notes[..1], [note]);
+        let named = settle("--provider anthropic:m --decider local --stt off", &key);
+        assert_eq!((&named.provider[..], named.notes.len()), ("anthropic:m", 0));
     }
 
     #[test]

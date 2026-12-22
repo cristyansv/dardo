@@ -12,8 +12,8 @@ use crate::args::Serve;
 use crate::{Failure, runtime, start, tell};
 
 pub fn run(args: Serve, env: Env) -> Result<(), Failure> {
-    let (config, notes) = args.settings.settle(env)?;
-    for note in notes {
+    let config = args.settings.settle(env)?;
+    for note in &config.notes {
         tell(format!("note: {note}"));
     }
     let served = runtime::run(async {

@@ -98,20 +98,18 @@ pub fn gets_words(live: &str) -> bool {
 
 /// A planner on this computer keeps every job the user did not name on it:
 /// a key in the environment alone never sends the screen or the voice to its
-/// company. Returns what changed, in plain words.
-pub fn keep_local(config: &mut Config) -> Vec<String> {
-    if !is_local(Job::Planner, &config.provider, config) {
-        return vec![];
+/// company.
+pub fn keep_local(config: &mut Config) {
+    if is_local(Job::Planner, &config.provider, config) {
+        let why = format!("your model {} runs on this computer", config.provider);
+        keep_unnamed_local(config, &why);
     }
-    let why = format!("your model {} runs on this computer", config.provider);
-    keep_unnamed_local(config, &why)
 }
 
 /// The same for a reason of the caller's; `why` starts each note.
-pub fn keep_unnamed_local(config: &mut Config, why: &str) -> Vec<String> {
-    let mut notes = vec![];
+pub fn keep_unnamed_local(config: &mut Config, why: &str) {
     if !config.named.contains("decider") && !is_local(Job::Decider, &config.decider, config) {
-        notes.push(format!(
+        config.notes.push(format!(
             "{why}, so the safety check uses the offline 'local' checker instead of {} (set decider to choose a \
              hosted one)",
             config.decider
@@ -119,14 +117,13 @@ pub fn keep_unnamed_local(config: &mut Config, why: &str) -> Vec<String> {
         config.decider = "local".into();
     }
     if !config.named.contains("stt") && !speech_is_local(&config.stt, config) {
-        notes.push(format!(
+        config.notes.push(format!(
             "{why}, so push to talk does not send your voice to {} (pick a speech model on this computer, or set \
              stt to choose a hosted one)",
             config.stt
         ));
         config.stt = "off".into();
     }
-    notes
 }
 
 /// Who receives the screen for `spec`: equal for two specs only when they
@@ -230,13 +227,14 @@ mod tests {
     #[test]
     fn a_local_planner_keeps_the_other_jobs_here() {
         let mut c = config("ollama:llava");
-        let notes = keep_local(&mut c);
-        assert_eq!((c.decider.as_str(), c.stt.as_str(), notes.len()), ("local", "off", 2));
-        let mut c = config("ollama:llava");
-        c.named = ["decider", "stt"].map(str::to_owned).into();
-        assert!(keep_local(&mut c).is_empty());
-        assert_eq!(c.stt, Config::default().stt);
-        assert!(keep_local(&mut config("openai:gpt-6-luna")).is_empty());
+        keep_local(&mut c);
+        assert_eq!((&*c.decider, &*c.stt, c.notes.len()), ("local", "off", 2));
+        let mut named = config("ollama:llava");
+        named.named = ["decider", "stt"].map(str::to_owned).into();
+        for mut c in [named, config("openai:gpt-6-luna")] {
+            keep_local(&mut c);
+            assert_eq!((&c.stt, c.notes.len()), (&Config::default().stt, 0));
+        }
     }
 
     #[test]

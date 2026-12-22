@@ -3,32 +3,32 @@
 
 use crate::config::{Config, key_vendor, split_spec};
 
-/// Changes the settings to what can run, and says so in plain words.
-pub fn leave_out(config: &mut Config) -> Vec<String> {
-    let mut notes = vec![];
+/// Changes the settings to what can run, and notes it.
+pub fn leave_out(config: &mut Config) {
     if config.missing_key(&config.decider).is_some() {
         let decider = &config.decider;
-        notes.push(format!(
+        config.notes.push(format!(
             "safety checker {decider} has no key, using the offline 'local' checker"
         ));
         config.decider = "local".into();
     }
     let asked = config.stt.clone();
     if let Some(spec) = who_listens(config) {
-        notes.push(format!("speech-to-text {asked} has no key, using {spec}"));
+        config
+            .notes
+            .push(format!("speech-to-text {asked} has no key, using {spec}"));
         config.stt = spec.into();
     } else if config.missing_key(&asked).is_some() {
-        notes.push(format!(
+        config.notes.push(format!(
             "speech-to-text {asked} has no key, so push to talk uses a speech model on this computer, if there is one"
         ));
         config.stt = "off".into();
     }
     let asked = config.live_provider.clone();
     if let Some(spec) = who_talks(config) {
-        notes.push(format!("Live with {asked} has no key, using {spec}"));
+        config.notes.push(format!("Live with {asked} has no key, using {spec}"));
         config.live_provider = spec;
     }
-    notes
 }
 
 /// Who hears push to talk when the model of the settings has no key. DeepSeek
@@ -62,13 +62,13 @@ mod tests {
     #[test]
     fn what_has_no_key_is_left_out_and_said() {
         let mut nothing = config(&[]);
-        let notes = leave_out(&mut nothing);
+        leave_out(&mut nothing);
         assert_eq!((&nothing.decider[..], &nothing.stt[..]), ("local", "off"));
-        assert_eq!(notes.len(), 2);
-        assert!(notes[0].starts_with("safety checker openai:gpt-6-luna has no key"));
+        assert_eq!(nothing.notes.len(), 2);
+        assert!(nothing.notes[0].starts_with("safety checker openai:gpt-6-luna has no key"));
         let mut openai = config(&[("OPENAI_API_KEY", "x")]);
-        assert_eq!(leave_out(&mut openai), [""; 0]);
-        assert_eq!(openai.stt, Config::default().stt);
+        leave_out(&mut openai);
+        assert_eq!((openai.stt, openai.notes.len()), (Config::default().stt, 0));
     }
 
     #[test]
@@ -81,6 +81,7 @@ mod tests {
             assert_eq!(config.stt, stt);
         }
     }
+
     #[test]
     fn whoever_plans_with_claude_code_talks_with_it_too() {
         let mut claude = config(&[]);

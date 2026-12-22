@@ -183,11 +183,11 @@ mod tests {
     fn what_is_wrong_is_told_once() {
         let mut view = with("claude-code:claude-opus-5-6");
         view.providers[1].problem = Some("Claude Code is not signed in.".into());
-        view.remarks = vec!["speed is off: OpenAI does not have it".into()];
+        view.remarks = vec!["Live with Gemini has no key, using Claude Code".into()];
         let words = |view: &View| page(view, &Own::default()).words().join("\n");
         let said = words(&view);
         assert!(
-            said.contains("Claude Code is not signed in.") && said.contains("speed is off"),
+            said.contains("Claude Code is not signed in.") && said.contains("Live with Gemini has no key"),
             "{said}"
         );
         assert!(

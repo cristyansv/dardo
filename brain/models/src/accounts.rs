@@ -8,20 +8,20 @@ use std::process::Output;
 use std::time::Duration;
 
 use freefall_kernel::Config;
-use futures_util::future::join3;
+use futures_util::future::join;
 use serde_json::Value;
 
 use crate::claude_process::{self, ClaudeCode};
 use crate::codex;
 use crate::first_model::Plans;
 use crate::json::json_in;
-use crate::program::{Program, Programs};
+use crate::program::Program;
 
 const LIMIT: Duration = Duration::from_secs(5);
 
 pub struct Report {
     /// One line for each program.
-    pub programs: [String; 3],
+    pub programs: [String; 2],
     pub chatgpt: Plan,
     pub claude: Plan,
 }
@@ -44,15 +44,13 @@ impl Report {
     }
 }
 
-/// Asks all of them at once.
+/// Asks both at once.
 pub async fn check(config: &Config) -> Report {
     let codex = codex::find(&config.env, &config.codex_bin).ok_or(codex::MISSING.to_owned());
     let claude = ClaudeCode::new(&config.env).find().map_err(|e| e.to_string());
-    let agy = Programs::new(&config.env).find("agy", None);
-    let (with_codex, with_claude, with_agy) = join3(
+    let (with_codex, with_claude) = join(
         status(codex.as_ref().ok(), &["login", "status"], of_codex),
         status(claude.as_ref().ok(), &["auth", "status"], of_claude),
-        status(agy.as_ref(), &["login", "--status"], |_| SignIn::Yes),
     )
     .await;
     Report {
@@ -62,11 +60,6 @@ pub async fn check(config: &Config) -> Report {
                 "Claude (claude)",
                 with_claude,
                 "provider claude-code: (runs your own Claude Code CLI, no API key)",
-            ),
-            line(
-                "Antigravity (agy)",
-                with_agy,
-                "a Gemini API key (no Antigravity route yet)",
             ),
         ],
         chatgpt: plan("Codex CLI", codex, with_codex, codex::SIGN_IN_HINT),
@@ -84,8 +77,8 @@ enum SignIn {
     NotInstalled,
 }
 
-/// `read` tells it from the output of a command that succeeded. All of them
-/// fail when nobody is signed in.
+/// `read` tells it from the output of a command that succeeded. Both fail when
+/// nobody is signed in.
 async fn status(program: Option<&Program>, args: &[&str], read: fn(&str) -> SignIn) -> SignIn {
     let Some(program) = program else {
         return SignIn::NotInstalled;
@@ -206,13 +199,11 @@ mod tests {
                 r#"[ "$*$ANTHROPIC_API_KEY" = "auth status" ] || exit 9
                    echo 'a note'; echo '{"loggedIn": true, "subscriptionType": "max", "email": "a@example.com"}'"#,
             ),
-            ("agy", r#"[ "$*" = "login --status" ]"#),
         ]);
         let report = check(&config).await;
         let expected = [
             "ChatGPT (codex): signed in; use provider chatgpt: (no API key)",
             "Claude (claude): signed in; use provider claude-code: (runs your own Claude Code CLI, no API key)",
-            "Antigravity (agy): signed in; use a Gemini API key (no Antigravity route yet)",
         ];
         assert_eq!(report.programs, expected);
         let bin = home.path().join(".local/bin");

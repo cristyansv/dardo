@@ -78,8 +78,8 @@ pub fn run(system: &System, mut args: Args, env: &Env, terminal: &mut dyn Termin
     let settings = mem::take(&mut args.settings)
         .with("stt", "off")
         .with("live_provider", "off");
-    let (config, notes) = settings.settle(env.clone()).map_err(|why| why.to_string())?;
-    for note in notes {
+    let config = settings.settle(env.clone()).map_err(|why| why.to_string())?;
+    for note in &config.notes {
         terminal.tell(&format!("note: {note}"));
     }
     if args.fake {

@@ -235,7 +235,7 @@ pub mod testing {
             fix: (!works).then(|| format!("{name}: not signed in. Sign in.")),
         };
         Report {
-            programs: ["one", "two", "three"].map(str::to_owned),
+            programs: ["one", "two"].map(str::to_owned),
             chatgpt: plan("Codex CLI", chatgpt),
             claude: plan("Claude Code", claude),
         }

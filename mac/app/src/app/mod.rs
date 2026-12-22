@@ -435,7 +435,7 @@ impl App {
                 stt => stt,
             };
             listener.clone_into(&mut view.listener);
-            view.remarks.clone_from(&thinker.remarks);
+            view.remarks.clone_from(&thinker.config.notes);
         }
         self.seen.send_if_modified(|seen| {
             let is_new = *seen != self.view;

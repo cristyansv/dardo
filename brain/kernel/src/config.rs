@@ -226,7 +226,7 @@ pub struct Config {
     /// Ask before irreversible, high-risk actions. Off: ask only before quit
     /// and close shortcuts; the deny rules always apply.
     pub confirmations: bool,
-    /// Drive mode for clients other than the app that started this brain.
+    /// Drive mode for a front end that is not of this program (`freefall serve`).
     pub drive_allowed: bool,
 
     // Voice.
@@ -269,12 +269,9 @@ pub struct Config {
     /// The settings the user chose, as opposed to the defaults.
     #[serde(skip)]
     pub named: BTreeSet<String>,
-    /// What a planner on this computer changed to keep every job on it.
+    /// What is done in another way than the user may expect, and why.
     #[serde(skip)]
-    pub kept_local: Vec<String>,
-    /// How the app's planner and the user's own setting met.
-    #[serde(skip)]
-    pub provider_note: Option<String>,
+    pub notes: Vec<String>,
 }
 
 impl Default for Config {
@@ -319,8 +316,7 @@ impl Default for Config {
                 .collect(),
             env: Env::default(),
             named: BTreeSet::new(),
-            kept_local: vec![],
-            provider_note: None,
+            notes: vec![],
         }
     }
 }
@@ -377,7 +373,7 @@ impl Config {
         }
         layers.add_env(&env)?;
         let flag_provider = overrides.contains_key("provider");
-        layers.add(overrides);
+        layers.add(overrides, "the options");
         let mut config = layers.build(env)?;
         if let Some(app) = app_provider.filter(|_| !flag_provider) {
             config.meet_app_provider(app);
@@ -390,7 +386,7 @@ impl Config {
                 *folder = config.env.home().join(rest);
             }
         }
-        config.kept_local = egress::keep_local(&mut config);
+        egress::keep_local(&mut config);
         Ok(config)
     }
 
@@ -401,7 +397,7 @@ impl Config {
         let named = self.named.contains("provider");
         if named && egress::service(&self.provider) == egress::service(&app) {
             if self.provider != app {
-                self.provider_note = Some(format!(
+                self.notes.push(format!(
                     "planner {} from your config file or environment, not the app's {app}",
                     self.provider
                 ));
@@ -409,7 +405,7 @@ impl Config {
             return;
         }
         if named && self.provider != app {
-            self.provider_note = Some(format!(
+            self.notes.push(format!(
                 "your config file or environment names planner {}, but the app chose {app} on another service, so the \
                  app's choice is used (change it in Settings > Models)",
                 self.provider
@@ -580,6 +576,7 @@ enum Trust {
 struct Layers {
     table: Table,
     named: BTreeSet<String>,
+    notes: Vec<String>,
 }
 
 impl Layers {
@@ -592,6 +589,7 @@ impl Layers {
         Ok(Layers {
             table,
             named: BTreeSet::new(),
+            notes: vec![],
         })
     }
 
@@ -626,15 +624,15 @@ impl Layers {
                 .cloned()
                 .collect();
             if !dropped.is_empty() {
-                eprintln!(
-                    "warning: ignoring {} from ./freefall.toml (a working-directory config may not change keys, \
-                     endpoints or safety checks; use the user config or --config)",
+                self.notes.push(format!(
+                    "./freefall.toml cannot set {}, because it may have come with the folder: use \
+                     ~/.config/freefall/config.toml or --config",
                     dropped.join(", ")
-                );
+                ));
                 layer.retain(|k, _| !dropped.iter().any(|d| d == k));
             }
         }
-        self.add(layer);
+        self.add(layer, &path.display().to_string());
         // Checked file by file, so the error names the one to fix.
         self.read().map(drop).map_err(|e| cannot(&e.0))
     }
@@ -664,14 +662,14 @@ impl Layers {
             };
             layer.insert(name.clone(), value);
         }
-        self.add(layer);
+        self.add(layer, "the environment");
         self.read().map(drop)
     }
 
-    /// Put a layer on top. Unknown settings are ignored, as before.
-    fn add(&mut self, layer: Table) {
-        for (name, value) in layer {
-            let name = plain(&name);
+    /// Put a layer on top. `from`: where the user wrote it.
+    fn add(&mut self, layer: Table, from: &str) {
+        for (written, value) in layer {
+            let name = plain(&written);
             match (name.as_str(), value) {
                 // `[keys] openai = "NAME"`: that variable is tried first.
                 ("keys", Value::Table(keys)) => {
@@ -689,8 +687,8 @@ impl Layers {
                         .expect("a table by default")
                         .extend(more);
                 }
-                ("key_envs", _) => continue,
-                (_, value) if self.table.contains_key(&name) || name == "keys" => {
+                // The user writes it as `keys`.
+                (_, value) if name != "key_envs" && (self.table.contains_key(&name) || name == "keys") => {
                     // A whole number is fine for a setting with decimals.
                     let value = match (&self.table.get(&name), value) {
                         (Some(Value::Float(_)), Value::Integer(n)) => Value::Float(n as f64),
@@ -698,7 +696,10 @@ impl Layers {
                     };
                     self.table.insert(name.clone(), value);
                 }
-                _ => continue,
+                _ => {
+                    self.notes.push(format!("{from}: there is no setting {written}"));
+                    continue;
+                }
             }
             self.named.insert(name);
         }
@@ -722,6 +723,7 @@ impl Layers {
         Ok(Config {
             env,
             named: self.named,
+            notes: self.notes,
             ..config
         })
     }
@@ -838,6 +840,24 @@ mod tests {
         );
         assert_eq!(c.key_envs["openai"], ["OPENAI_API_KEY"]);
         assert!(!c.named.contains("provider"));
+        let note = "./freefall.toml cannot set confirmations, keys, local_stt, provider, because it may have come with \
+                    the folder: use ~/.config/freefall/config.toml or --config";
+        assert_eq!(c.notes, [note]);
+    }
+
+    #[test]
+    fn what_is_no_setting_is_noted() {
+        let home = Home::new("unknown");
+        home.user_file("pointer = 'x'\nmax-turn = 3\nmax_turns = 4\n[key_envs]\nopenai = ['X']");
+        let c = home.load(&[], "", None).unwrap();
+        assert_eq!(
+            (c.max_turns, &c.key_envs["openai"][..]),
+            (4, &["OPENAI_API_KEY".to_owned()][..])
+        );
+        let file = home.0.join(".config/freefall/config.toml");
+        let note = |name: &str| format!("{}: there is no setting {name}", file.display());
+        assert_eq!(c.notes, ["key_envs", "max-turn", "pointer"].map(note));
+        assert_eq!(c.named.len(), 1);
     }
 
     #[test]
@@ -901,10 +921,10 @@ mod tests {
         home.user_file("provider = 'ollama:llava'");
         let c = home.load(&[], "", Some("ollama:qwen3-vl:4b-instruct")).unwrap();
         assert_eq!(c.provider, "ollama:llava");
-        assert!(c.provider_note.unwrap().contains("not the app's"));
+        assert!(c.notes[0].contains("not the app's"));
         let c = home.load(&[], "", Some("openai:gpt-6-luna")).unwrap();
         assert_eq!(c.provider, "openai:gpt-6-luna");
-        assert!(c.provider_note.unwrap().contains("on another service"));
+        assert!(c.notes[0].contains("on another service"));
     }
 
     #[test]

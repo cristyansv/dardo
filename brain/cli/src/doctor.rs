@@ -37,7 +37,7 @@ struct Facts {
     /// The ports of the user's brains; 0 is the one inside the Mac app.
     brains: Vec<u16>,
     /// Who is signed in to which program.
-    programs: [String; 3],
+    programs: [String; 2],
     folder: Vec<String>,
     /// What came of one word to the planner. `None`: nobody asked for it.
     ping: Option<Result<String, String>>,
@@ -178,8 +178,7 @@ fn notes(config: &Config, app: Option<&App>, facts: &Facts) -> Vec<String> {
         let spec = &config.decider;
         format!("The safety checker {spec} {problem} Until then Freefall uses the offline 'local' checker or asks you.")
     });
-    let kept = config.provider_note.iter().chain(&config.kept_local).cloned();
-    let notes = app.into_iter().chain(kept).chain(checker);
+    let notes = app.into_iter().chain(config.notes.iter().cloned()).chain(checker);
     notes.map(|note| format!("Note: {note}")).collect()
 }
 
@@ -263,7 +262,6 @@ Brain: running on 127.0.0.1:8765
 Agent CLIs signed in on this computer (their own status command only):
   one
   two
-  three
 Data folder: /nowhere (not created yet)
 
 All good. The brain is running.",
@@ -309,7 +307,7 @@ To fix (4):
     #[test]
     fn what_needs_no_fix_is_a_note() {
         let mut config = config(&[]);
-        config.kept_local = vec!["it runs here".into()];
+        config.notes = vec!["it runs here".into()];
         let facts = Facts {
             decider: Access::stopped("x", "needs OPENAI_API_KEY, which is not set."),
             ..facts()
