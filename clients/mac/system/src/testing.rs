@@ -1,5 +1,7 @@
 //! A desk without a Mac behind it. Tests put on it what they need.
 
+mod this_mac;
+
 use std::any::Any;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -9,6 +11,7 @@ use crate::desk::{App, Desk, Window};
 use crate::element::{Answer, Attribute, Element, Handle, Unanswered};
 use crate::place::{Display, Point, Rect};
 use crate::process::Process;
+pub use this_mac::on_this_mac;
 
 /// An element that holds what it was told, and remembers what was done to it.
 pub struct FakeElement {

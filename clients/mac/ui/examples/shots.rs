@@ -1,0 +1,79 @@
+//! Pictures of the windows, without a window on the user's screen, and with
+//! made-up data.
+//!
+//! `cargo run -p freefall-ui --example shots -- <folder>`
+
+#[cfg(not(target_os = "macos"))]
+fn main() {}
+
+#[cfg(target_os = "macos")]
+fn main() {
+    use std::path::PathBuf;
+    use std::rc::Rc;
+
+    use freefall_app::View;
+    use freefall_ui::testing::{Act, Content, OffScreen, Own, Pane, Sheet, Shown, Step, Window, Windows, samples};
+    use objc2::MainThreadMarker;
+    use objc2_foundation::NSSize;
+
+    let folder = PathBuf::from(std::env::args().nth(1).expect("the folder for the pictures"));
+    let mtm = MainThreadMarker::new().expect("a program begins on its main thread");
+    let act: Act = Rc::new(|_| {});
+    let save = |name: String, window: OffScreen| {
+        for (dark, light) in [(false, "light"), (true, "dark")] {
+            window.is_dark(dark);
+            window.save(&folder.join(format!("{name}-{light}.png")));
+        }
+    };
+
+    let shoot_box = |name: &str, view: &View, own: &Own| {
+        let Content::Box(page) = Shown::Box.content(view, own) else {
+            unreachable!()
+        };
+        let sheet = Sheet::new(360.0, act.clone(), mtm);
+        sheet.show(page, true);
+        let size = NSSize::new(360.0, sheet.height());
+        save(format!("box-{name}"), OffScreen::new(sheet.view(), size, mtm));
+    };
+    let mut own = samples::own();
+    for (name, view) in [
+        ("new", samples::new()),
+        ("ready", samples::ready()),
+        ("working", samples::working()),
+        ("broken", samples::broken()),
+        ("blind", samples::blind()),
+        ("answered", samples::answered()),
+    ] {
+        shoot_box(name, &view, &own);
+    }
+    own.wants_drive = true;
+    shoot_box("drive", &samples::ready(), &own);
+
+    let shoot = |name: String, window: Window, shown: Shown, view: &View, own: &Own| {
+        let windows = Windows::new(act.clone(), Rc::new(|| {}), mtm);
+        let frame = windows.frame(window);
+        windows.show(shown.content(view, own), true);
+        save(name, OffScreen::instead_of(&frame.window, mtm));
+    };
+    let shoot_pane = |name: &str, pane: Pane, view: &View| {
+        let name = format!("settings-{}", name.to_lowercase());
+        shoot(name, Window::Settings(pane), Shown::Pane(pane), view, &samples::own());
+    };
+    for pane in Pane::ALL {
+        shoot_pane(pane.name(), pane, &samples::used());
+    }
+    shoot_pane("key", Pane::Models, &samples::without_a_key());
+    shoot_pane("download", Pane::Voice, &samples::downloading());
+    shoot(
+        "history".into(),
+        Window::History,
+        Shown::History,
+        &samples::busy(200),
+        &own,
+    );
+    for step in Step::ALL {
+        own.step = step;
+        let name = format!("steps-{step:?}").to_lowercase();
+        shoot(name, Window::FirstSteps, Shown::Step(step), &samples::installed(), &own);
+    }
+}

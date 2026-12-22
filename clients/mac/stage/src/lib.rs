@@ -6,6 +6,7 @@
 mod announcer;
 mod answer;
 mod board;
+pub mod brand;
 mod bubble;
 mod choices;
 mod colour;

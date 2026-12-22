@@ -7,12 +7,13 @@ use objc2::rc::Retained;
 use objc2_quartz_core::{CALayer, CAShapeLayer};
 
 use super::canvas::{Canvas, cover};
-use super::figure::{Figure, MIDDLE, TIP, ring};
+use super::figure::{Figure, ring};
 use super::outline::Outline;
 use super::pill::{Button, Pill};
 use super::place::{grown, point, posed, rect};
 use super::speech::Speech;
 use super::swap::Leaving;
+use crate::brand::{MIDDLE, TIP};
 use crate::bubble::Bubble;
 use crate::flight::Dot;
 use crate::geometry::{Size, moved};

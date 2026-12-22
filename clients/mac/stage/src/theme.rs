@@ -1,5 +1,6 @@
 //! The colours of what Freefall shows.
 
+use crate::brand::{self, Pair};
 use crate::colour::Colour;
 use crate::mood::Mood;
 
@@ -37,49 +38,47 @@ impl Glow {
 }
 
 impl Look {
-    fn pick(self, light: u32, dark: u32) -> Colour {
+    fn pick(self, [light, dark]: Pair) -> Colour {
         Colour::hex(if self.is_dark { dark } else { light })
     }
 
-    /// Freefall's own.
     pub fn orange(self) -> Colour {
-        self.pick(0xFF6233, 0xFF7246)
+        self.pick(brand::ORANGE)
     }
 
     pub fn sky(self) -> Colour {
-        self.pick(0x5E9BFF, 0x7EAFFF)
+        self.pick(brand::SKY)
     }
 
-    /// It waits.
     pub fn amber(self) -> Colour {
-        self.pick(0xF2A600, 0xFFBB2E)
+        self.pick(brand::AMBER)
     }
 
     pub fn red(self) -> Colour {
-        self.pick(0xE3365A, 0xFF5577)
+        self.pick([0xE3365A, 0xFF5577])
     }
 
     pub fn green(self) -> Colour {
-        self.pick(0x1FA971, 0x38C98B)
+        self.pick(brand::GREEN)
     }
 
     /// Of words.
     pub fn ink(self) -> Colour {
-        self.pick(0x15171C, 0xF3F4F7)
+        self.pick([0x15171C, 0xF3F4F7])
     }
 
     pub fn pale_ink(self) -> Colour {
-        self.pick(0x5A606C, 0xA4A9B5)
+        self.pick([0x5A606C, 0xA4A9B5])
     }
 
     /// What words are on.
     pub fn surface(self) -> Colour {
-        self.pick(0xFFFFFF, 0x1D1F26)
+        self.pick([0xFFFFFF, 0x1D1F26])
     }
 
     /// What code is on.
     pub fn sunken(self) -> Colour {
-        self.pick(0xF2F3F5, 0x15171C)
+        self.pick([0xF2F3F5, 0x15171C])
     }
 
     /// Around a surface, and how wide.
@@ -93,19 +92,15 @@ impl Look {
 
     /// From one part of a surface to the next.
     pub fn divider(self) -> Colour {
-        self.pick(0x15171C, 0xFFFFFF).faded(0.16)
+        self.pick([0x15171C, 0xFFFFFF]).faded(0.16)
     }
 
     /// The companion's, from its tip to its far side.
     pub fn body(self, mood: Mood) -> [Colour; 3] {
         match mood {
-            Mood::Asking | Mood::Paused => [self.amber().faded(0.85), self.amber(), self.pick(0xD48A00, 0xE8A010)],
+            Mood::Asking | Mood::Paused => [self.amber().faded(0.85), self.amber(), self.pick([0xD48A00, 0xE8A010])],
             Mood::Error => [self.red().faded(0.85), self.red(), self.red()],
-            _ => [
-                self.pick(0xFF8F61, 0xFF9C73),
-                self.orange(),
-                self.pick(0xE34A1C, 0xF0582B),
-            ],
+            _ => brand::DROP.map(|pair| self.pick(pair)),
         }
     }
 

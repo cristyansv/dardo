@@ -22,6 +22,7 @@ mod words;
 pub(crate) use canvas::{Canvas, at_once, colour};
 pub(crate) use companion::Companion;
 pub(crate) use drawings::Drawings;
+pub(crate) use outline::Outline;
 pub(crate) use page::page;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use picture::picture;

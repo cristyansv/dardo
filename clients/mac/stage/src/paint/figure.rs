@@ -11,15 +11,14 @@ use super::canvas::{Canvas, cover, shade};
 use super::looping::{Loop, SWEEP};
 use super::outline::Outline;
 use super::place::{grown, point, rect, turned};
+use crate::brand::{MIDDLE, SIDE, drop};
 use crate::colour::Colour;
 use crate::mood::Mood;
 use crate::theme::WHITE;
 
 /// It is drawn in this square, and turns and grows around the middle of its
 /// round part.
-const SQUARE: Rect = Rect::new(0.0, 0.0, 28.0, 28.0);
-pub(crate) const TIP: Point = Point::new(3.0, 3.0);
-pub(crate) const MIDDLE: Point = Point::new(16.0, 16.0);
+const SQUARE: Rect = Rect::new(0.0, 0.0, SIDE, SIDE);
 /// With the light around it.
 const ROOM: f64 = 52.0;
 
@@ -80,21 +79,13 @@ pub(crate) fn ring(canvas: Canvas, ink: Colour, radius: f64, width: f64) -> Reta
     canvas.stroke(Outline::new().circle(Point::new(0.0, 0.0), radius).path(), ink, width)
 }
 
-fn drop() -> Outline {
-    // Where the lines from the tip touch the circle.
-    let (from, to) = (Point::new(18.43, 7.34), Point::new(7.34, 18.43));
-    let angle = |place: Point| (place.y - MIDDLE.y).atan2(place.x - MIDDLE.x);
-    let line = Outline::new().start(TIP).line(from);
-    line.arc(MIDDLE, 9.0, angle(from), angle(to) - angle(from)).close()
-}
-
 fn body(canvas: Canvas, mood: Mood) -> Vec<Retained<CALayer>> {
     let drop = drop();
     let look = canvas.look;
     let mut parts: Vec<Retained<CALayer>> = Vec::new();
-    let light = canvas.fill(drop.path(), look.orange());
+    let light = canvas.fill(&drop, look.orange());
     shade(&light, look.glow(mood));
-    light.setShadowPath(Some(drop.path()));
+    light.setShadowPath(Some(&drop));
     parts.push(light.into_super());
     parts.push(
         canvas
@@ -107,7 +98,7 @@ fn body(canvas: Canvas, mood: Mood) -> Vec<Retained<CALayer>> {
     // Only inside of the drop.
     for part in &parts[1..] {
         // SAFETY: the mask belongs to nobody else.
-        unsafe { part.setMask(Some(&canvas.fill(drop.path(), WHITE))) };
+        unsafe { part.setMask(Some(&canvas.fill(&drop, WHITE))) };
     }
     let shine = canvas.fill(
         Outline::new().oval(Rect::new(-4.5, -3.0, 9.0, 6.0)).path(),
@@ -117,9 +108,9 @@ fn body(canvas: Canvas, mood: Mood) -> Vec<Retained<CALayer>> {
     shine.setAffineTransform(turned(-45.0));
     parts.push(shine.into_super());
     if look.is_strong {
-        parts.push(canvas.stroke(drop.path(), look.ink().faded(0.6), 2.6).into_super());
+        parts.push(canvas.stroke(&drop, look.ink().faded(0.6), 2.6).into_super());
     }
-    parts.push(canvas.stroke(drop.path(), WHITE.faded(0.95), 1.6).into_super());
+    parts.push(canvas.stroke(&drop, WHITE.faded(0.95), 1.6).into_super());
     parts
 }
 

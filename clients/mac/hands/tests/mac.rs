@@ -15,25 +15,9 @@ fn main() {}
 fn main() {
     if std::env::args().any(|arg| arg == window::ARGUMENT) {
         window::show();
-    } else if std::env::var_os("FREEFALL_MAC").is_none() {
-        println!("left out: it acts on this Mac (FREEFALL_MAC=1 runs it)");
-    } else if is_locked() {
-        println!("left out: the screen is locked, and no app says what is in its windows");
     } else {
-        hands::try_all();
+        freefall_system::testing::on_this_mac("it clicks and types in a window of its own", hands::try_all);
     }
-}
-
-#[cfg(target_os = "macos")]
-fn is_locked() -> bool {
-    use objc2_core_foundation::{CFBoolean, CFRetained, CFString, CFType};
-    let session = objc2_core_graphics::CGSessionCopyCurrentDictionary();
-    // SAFETY: its keys are strings, and its values are some object.
-    let session = session.map(|session| unsafe {
-        CFRetained::cast_unchecked::<objc2_core_foundation::CFDictionary<CFString, CFType>>(session)
-    });
-    let locked = session.and_then(|session| session.get(&CFString::from_static_str("CGSSessionScreenIsLocked")));
-    locked.is_some_and(|locked| locked.downcast_ref::<CFBoolean>().is_some_and(CFBoolean::as_bool))
 }
 
 #[cfg(target_os = "macos")]
