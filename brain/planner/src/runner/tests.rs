@@ -384,10 +384,49 @@ async fn a_field_that_refuses_focus_is_judged_again() {
     assert_eq!(log, ["type #1 \"hello\" on \"Subject\" (ok)"]);
 }
 
+/// By the end of the count its place may look different: next to a video, or under
+/// the pointer.
+#[tokio::test(start_paused = true)]
+async fn what_they_let_go_runs_where_the_same_thing_is_there_still() {
+    for (line, then, ended) in [
+        ("click 420 320", Some("Send"), r#"on "Send" (ok)"#),
+        ("click 420 320", Some("Delete"), "(error: stale_target)"),
+        ("click 420 320", None, "(error: stale_target)"),
+        // Of its two ends one may be another by now.
+        ("drag 420 320 600 500", Some("Send"), "(error: stale_target)"),
+    ] {
+        let world = World {
+            asks: Asks::Announces,
+            ..World::new(settings())
+        };
+        world.hands.reacts.set(false);
+        world.hands.there.replace(Some(element("AXButton", "Send").into()));
+        world.user.thinks.set(Duration::from_secs(3));
+        world.ring.push(screen(2, 0.0, None));
+        let changes = async {
+            sleep(Duration::from_secs(1)).await;
+            world
+                .ring
+                .push(screen(3, 1.0, Area::within(400, 300, 40, 40, 1000, 800)));
+            world
+                .hands
+                .there
+                .replace(then.map(|name| element("AXButton", name).into()));
+        };
+        let (log, ()) = LocalSet::new()
+            .run_until(futures_util::future::join(world.act(&[line]), changes))
+            .await;
+        assert_eq!(log, [format!("{line} {ended}")]);
+        assert_eq!(world.user.asked.borrow().len(), 1);
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_line_for_a_screen_that_is_gone_does_not_run() {
     let world = World::new(settings());
     world.hands.reacts.set(false);
+    // Nobody let it go for that place.
+    world.hands.there.replace(Some(element("AXButton", "Open").into()));
     world.ring.push(screen(2, 0.0, None));
     let runner = world.runner();
     let lines = ["wait 5".to_owned(), "click 420 320".into(), "press return".into()];

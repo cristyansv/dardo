@@ -644,8 +644,8 @@ async fn what_they_refuse_while_a_task_is_at_work_waits_for_a_yes() {
     }
 }
 
-/// Its place looked different by the end of the count, so the model writes it once
-/// more. Only just that, and only at once.
+/// It had moved by the end of the count, so the model writes it once more. Only
+/// just that, and only at once.
 #[tokio::test(flavor = "local", start_paused = true)]
 async fn what_they_let_go_is_not_announced_again_when_its_place_had_changed() {
     let send = "click 10 10\n";
@@ -669,6 +669,9 @@ async fn what_they_let_go_is_not_announced_again_when_its_place_had_changed() {
         world.app.fails.borrow_mut().extend(fails);
         sleep(Duration::from_secs(2)).await;
         if fails.is_none() {
+            let mut moved = named("AXButton", "Send");
+            moved["x"] = json!(4);
+            world.app.there.replace(Some(moved));
             world.app.show_screen();
         }
         let id = &world.app.values("confirm.request", "confirm_id")[0];

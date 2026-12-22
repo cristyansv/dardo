@@ -49,6 +49,8 @@ pub struct Verdict {
     pub does: Option<Effects>,
     /// Of one that asks: it does not go by itself, because it hides what it does.
     pub needs_yes: bool,
+    /// They were asked or told what it does, and it may run.
+    pub let_go: bool,
     /// What they said to the question, when it was neither a yes nor a no.
     pub instead: Option<String>,
     /// Of one that is denied: they asked for less than that. Only the model hears
@@ -68,6 +70,7 @@ impl Verdict {
             target: None,
             does: None,
             needs_yes: false,
+            let_go: false,
             instead: None,
             unasked: false,
         }

@@ -243,6 +243,7 @@ impl Gate {
                 }
                 (Reply::Nothing, _) => (Action::Deny, " (nobody answered)"),
             };
+            verdict.let_go = action == Action::Allow;
             verdict.action = action;
             verdict.reason += answer;
         }
