@@ -1,14 +1,14 @@
-//! The shared kernel of the Rust brain: the values every part passes around
-//! (frames, the session clock, settings), secret scrubbing, and the ports,
-//! which are the traits a part asks for instead of naming a vendor.
+//! What every part of the brain shares: the values they pass around (pictures,
+//! the clock of a session, the settings), how secrets are taken out of a text,
+//! and the traits a part asks for instead of naming a company.
 //!
 //! A part depends on this crate and on the rules it needs (`freefall-gate`,
-//! `freefall-lines`), never on another part's adapters. Only the binary
-//! (`brain/cli`) picks adapters and wires them together.
+//! `freefall-lines`), and never on another part that talks to a service. Only
+//! a program (`brain/cli`, `mac/program`) picks those.
 //!
-//! Everything runs on one thread (a tokio `LocalSet`), so shared state is
-//! `Rc` and `Cell`, not locks. Work that would hold that thread for more
-//! than a few milliseconds (speech, image decoding) goes to a blocking task.
+//! Everything runs on one thread, so what is shared is `Rc` and `Cell`. What
+//! would hold that thread for more than a few milliseconds (speech, pictures)
+//! goes to [`job::off_thread`].
 
 pub mod clock;
 pub mod config;

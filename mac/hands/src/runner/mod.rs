@@ -1,0 +1,123 @@
+//! Does an order the way its mode allows, and leaves nothing down when it
+//! cannot.
+
+mod act;
+mod apps;
+mod element;
+mod open;
+mod send;
+#[cfg(test)]
+mod tests;
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use freefall_protocol::Mode;
+use freefall_system::{Desk, Handle, OwnWindows, Process};
+
+use crate::brake::Ticket;
+use crate::field::Selection;
+use crate::order::{Done, Order, Refusal, Scope};
+use crate::plan::{Held, Route, To};
+use crate::poster::Poster;
+use crate::workspace::Workspace;
+
+const GUIDE: &str = "guide_mode: Guide never acts; point, circle or say instead";
+
+const NO_APP: &str = "no_target_app";
+
+const STOPPED: &str = "interrupted";
+
+const NO_PICTURE: &str = "bad_command: copy came without a picture";
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+const LARGEST_PICTURE: usize = 12 * 1024 * 1024;
+
+pub struct Runner {
+    desk: Arc<dyn Desk>,
+    ours: OwnWindows,
+    poster: Box<dyn Poster>,
+    workspace: Box<dyn Workspace>,
+    held: Held,
+    /// The app behind the others that the last line went to. The next one
+    /// goes there too when it does not say where.
+    app: Option<Process>,
+    /// The field that the last click put the caret in.
+    field: Option<Handle>,
+    /// For the next line only.
+    selection: Option<Selection>,
+}
+
+impl Runner {
+    pub fn new(
+        desk: Arc<dyn Desk>,
+        ours: OwnWindows,
+        poster: Box<dyn Poster>,
+        workspace: Box<dyn Workspace>,
+    ) -> Runner {
+        Runner {
+            desk,
+            ours,
+            poster,
+            workspace,
+            held: Held::default(),
+            app: None,
+            field: None,
+            selection: None,
+        }
+    }
+
+    pub fn run(&mut self, order: &Order, scope: &Scope, ticket: &Ticket) -> Result<Done, Refusal> {
+        let selection = self.selection.take();
+        let done = match order {
+            _ if scope.mode == Mode::Guide => Err(Refusal::new(GUIDE)),
+            _ if !ticket.holds() => Err(Refusal::new(STOPPED)),
+            Order::Act(action) => self.act(action, scope, selection, ticket),
+            Order::Use(it) => self.use_element(it, scope, selection, ticket),
+            Order::Open(name) => self.open(name, scope),
+            Order::Copy(png) => self.copy(png, scope.mode),
+        };
+        if done.is_err() {
+            self.let_go();
+        }
+        done
+    }
+
+    pub fn held(&self) -> Vec<String> {
+        self.held.names()
+    }
+
+    /// Where the next keys go when nothing comes to the front.
+    pub fn app(&self) -> Option<Process> {
+        self.app
+    }
+
+    /// Everything goes up where it went down. The names of what did.
+    pub fn let_go(&mut self) -> Vec<String> {
+        self.selection = None;
+        let held = std::mem::take(&mut self.held);
+        for event in held.let_go() {
+            // The others go up also when one does not.
+            let _ = self
+                .poster
+                .post(&event, held.way(&event.input, Route::all(To::Nowhere)));
+        }
+        held.names()
+    }
+
+    fn copy(&self, png: &[u8], mode: Mode) -> Result<Done, Refusal> {
+        if !png.starts_with(PNG) || png.len() > LARGEST_PICTURE {
+            return Err(Refusal::new(NO_PICTURE));
+        }
+        let at = Instant::now();
+        let is_copied = mode == Mode::DryRun || self.workspace.copy(png);
+        is_copied
+            .then(|| Done::since(at))
+            .ok_or_else(|| Refusal::new("copy_failed"))
+    }
+}
+
+fn no_app() -> Refusal {
+    Refusal::new(NO_APP)
+}

@@ -1,0 +1,280 @@
+//! Settings, from the lowest priority to the highest: the defaults, the
+//! user's file (`~/.config/freefall/config.toml`), `./freefall.toml`, the
+//! environment (`FREEFALL_*`) and the command line.
+//!
+//! Keys are never stored here. The settings only name the environment
+//! variable that holds each key.
+
+mod address;
+mod env;
+mod keys;
+mod layers;
+mod load;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::Space;
+use address::BASE_URLS;
+pub use address::{is_loopback, is_loopback_url};
+pub use env::Env;
+use keys::KEY_ENVS;
+pub use keys::{key_vendor, split_spec};
+pub use load::Sources;
+
+const DEFAULT_MAX_TURNS: u32 = 6;
+/// Drive tasks often need more turns than the other modes. The repeat guard
+/// and Esc twice still stop a run that goes nowhere.
+const DRIVE_MAX_TURNS: u32 = 10;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RiskCheck {
+    /// Ask the decider about every command that changes something.
+    Mutating,
+    Off,
+}
+
+/// When to start transcribing before push to talk ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EarlySpeech {
+    /// Only when the voice stays on this computer.
+    Auto,
+    /// Always; a cloud service may be called twice.
+    On,
+    Off,
+}
+
+/// How the planner writes X Y.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CoordinateSpace {
+    /// As the model prefers.
+    Auto,
+    Pixels,
+    Norm1000,
+}
+
+impl CoordinateSpace {
+    /// The space for a model that prefers `model`.
+    pub fn or(self, model: Space) -> Space {
+        match self {
+            CoordinateSpace::Auto => model,
+            CoordinateSpace::Pixels => Space::Pixels,
+            CoordinateSpace::Norm1000 => Space::Norm1000,
+        }
+    }
+}
+
+/// Models that keep Ollama's thinking on: all of them, or these.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Think {
+    All(bool),
+    Models(Vec<String>),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Ollama {
+    pub think: Think,
+}
+
+impl Default for Ollama {
+    fn default() -> Ollama {
+        Ollama {
+            think: Think::All(false),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    // Who plans, who judges.
+    pub provider: String,
+    pub decider: String,
+    /// Other specs an MCP caller or a client may pick. An entry without a
+    /// model allows any model of that vendor (`egress`).
+    pub allowed_providers: Vec<String>,
+    pub allowed_deciders: Vec<String>,
+
+    // The planner loop.
+    /// Screenshots kept in memory.
+    pub ring_size: usize,
+    /// 0: the mode's own limit ([`Config::turns_for`]).
+    pub max_turns: u32,
+    pub max_seconds: f64,
+    pub max_tokens: u32,
+    pub frames_per_turn: usize,
+    /// How long to wait for the screen to react to an action.
+    pub app_response_timeout_s: f64,
+    pub coordinate_space: CoordinateSpace,
+
+    // Safety.
+    /// 0 to 1; at or above it the user is asked.
+    pub risk_threshold: f64,
+    pub risk_timeout_s: f64,
+    pub risk_check: RiskCheck,
+    /// Focusing or typing one plain line into an ordinary named text field
+    /// of the accessibility table skips the decider.
+    pub risk_fast_path: bool,
+    /// Ask before irreversible, high-risk actions. Off: ask only before quit
+    /// and close shortcuts; the deny rules always apply.
+    pub confirmations: bool,
+    /// Drive mode for a front end that is not of this program (`freefall serve`).
+    pub drive_allowed: bool,
+
+    // Voice.
+    pub stt: String,
+    /// ISO 639-1; empty: the recognizer detects it.
+    pub stt_language: String,
+    /// The speech model on this computer for Live with Claude Code, and for
+    /// push to talk when `stt` cannot run. Empty: the first one downloaded.
+    pub local_stt: String,
+    pub stt_early: EarlySpeech,
+
+    // Live mode.
+    pub live_provider: String,
+    /// Finds what the accessibility table does not name; empty: nothing does.
+    pub grounder: String,
+    /// Silence that ends an utterance before the live model answers.
+    pub live_silence_ms: u32,
+
+    // Models that run as programs or servers of the user's.
+    /// An absolute path; empty: a `codex` in a trusted folder.
+    pub codex_bin: String,
+    pub codex_effort: String,
+    pub ollama: Ollama,
+    /// Sent to OpenAI-compatible servers when set, such as `none`.
+    pub reasoning_effort: String,
+
+    // Files.
+    pub runs_dir: PathBuf,
+    /// Write one timing log per app session to `runs_dir`.
+    pub log_sessions: bool,
+    pub data_dir: PathBuf,
+    /// Send an app's own notes to the model while it is in front.
+    pub app_notes: bool,
+
+    pub base_urls: BTreeMap<String, String>,
+    pub key_envs: BTreeMap<String, Vec<String>>,
+
+    #[serde(skip)]
+    pub env: Env,
+    /// The settings the user chose, as opposed to the defaults.
+    #[serde(skip)]
+    pub named: BTreeSet<String>,
+    /// What is done in another way than the user may expect, and why.
+    #[serde(skip)]
+    pub notes: Vec<String>,
+}
+
+impl Default for Config {
+    fn default() -> Config {
+        Config {
+            provider: "openrouter:anthropic/claude-haiku-5.5".into(),
+            decider: "openai:gpt-6-luna".into(),
+            allowed_providers: vec![],
+            allowed_deciders: vec![],
+            ring_size: 8,
+            max_turns: 0,
+            max_seconds: 120.0,
+            max_tokens: 600,
+            frames_per_turn: 1,
+            app_response_timeout_s: 1.5,
+            coordinate_space: CoordinateSpace::Auto,
+            risk_threshold: 0.6,
+            risk_timeout_s: 2.5,
+            risk_check: RiskCheck::Mutating,
+            risk_fast_path: true,
+            confirmations: true,
+            drive_allowed: false,
+            stt: "openai:gpt-4o-mini-transcribe".into(),
+            stt_language: String::new(),
+            local_stt: String::new(),
+            stt_early: EarlySpeech::Auto,
+            live_provider: "gemini-live:gemini-live-1".into(),
+            grounder: "gemini-computer-use:gemini-3.5-flash-lite".into(),
+            live_silence_ms: 300,
+            codex_bin: String::new(),
+            codex_effort: "low".into(),
+            ollama: Ollama::default(),
+            reasoning_effort: String::new(),
+            runs_dir: "runs".into(),
+            log_sessions: false,
+            data_dir: PathBuf::new(),
+            app_notes: true,
+            base_urls: BASE_URLS.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            key_envs: KEY_ENVS
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.iter().map(|s| s.to_string()).collect()))
+                .collect(),
+            env: Env::default(),
+            named: BTreeSet::new(),
+            notes: vec![],
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigError(String);
+
+impl ConfigError {
+    pub fn new(message: impl Into<String>) -> ConfigError {
+        ConfigError(message.into())
+    }
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+impl Config {
+    pub fn ollama_thinks(&self, model: &str) -> bool {
+        match &self.ollama.think {
+            Think::All(on) => *on,
+            Think::Models(models) => models.iter().any(|m| m == model),
+        }
+    }
+
+    pub fn turns_for(&self, drive: bool) -> u32 {
+        match (self.max_turns, drive) {
+            (0, true) => DRIVE_MAX_TURNS,
+            (0, false) => DEFAULT_MAX_TURNS,
+            (n, _) => n,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turn_limits() {
+        let mut c = Config::default();
+        assert_eq!((c.turns_for(false), c.turns_for(true)), (6, 10));
+        c.max_turns = 3;
+        assert_eq!((c.turns_for(false), c.turns_for(true)), (3, 3));
+    }
+
+    #[test]
+    fn ollama_thinks_for_all_or_some() {
+        let with = |think| Config {
+            ollama: Ollama { think },
+            ..Config::default()
+        };
+        assert!(with(Think::All(true)).ollama_thinks("b"));
+        let some = with(Think::Models(vec!["a".into()]));
+        assert!(some.ollama_thinks("a") && !some.ollama_thinks("b"));
+    }
+}

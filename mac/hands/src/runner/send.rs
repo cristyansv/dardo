@@ -1,0 +1,102 @@
+//! Events on their way out, one after the other. A stop, or an app that leaves
+//! the front, ends them between two.
+
+use std::time::{Duration, Instant};
+
+use freefall_system::Process;
+
+use super::{Runner, STOPPED};
+use crate::brake::Ticket;
+use crate::order::{Action, Done, Refusal};
+use crate::plan::{Event, Input, Route, To, plan};
+
+const NOT_IN_FRONT: &str = "target_not_front: the shared app is not in front; keys would reach another app";
+
+pub(super) const LEFT_FRONT: &str =
+    "target_changed: the shared app left the front while typing; stopped and released held keys";
+
+const HELD_ELSEWHERE: &str = "target_changed";
+
+/// How long the app may take to come forward after a click.
+const FORWARD: Duration = Duration::from_millis(500);
+
+pub(super) const LOOK: Duration = Duration::from_millis(20);
+
+impl Runner {
+    pub(super) fn plan(&self, action: &Action) -> Vec<Event> {
+        // Where the last event left it. The Mac takes a moment to say so.
+        let pointer = self.held.pointer().unwrap_or_else(|| self.desk.pointer());
+        plan(action, &self.held, pointer)
+    }
+
+    /// `front`: the app that has to be in front before anything is typed, and
+    /// stay there.
+    pub(super) fn send(
+        &mut self,
+        events: &[Event],
+        route: Route,
+        front: Option<Process>,
+        ticket: &Ticket,
+    ) -> Result<Done, Refusal> {
+        if self.held.is_elsewhere(route) {
+            return Err(Refusal::new(HELD_ELSEWHERE));
+        }
+        let types = events.iter().any(|event| event.input.is_typed());
+        if types && front.is_some_and(|app| !self.comes_forward(app, ticket)) {
+            return Err(Refusal::new(NOT_IN_FRONT));
+        }
+        let at = Instant::now();
+        for event in events {
+            let sent = self.send_one(event, route, front, ticket);
+            sent.map_err(|refused| refused.since(at))?;
+        }
+        Ok(Done::since(at))
+    }
+
+    fn send_one(
+        &mut self,
+        event: &Event,
+        route: Route,
+        front: Option<Process>,
+        ticket: &Ticket,
+    ) -> Result<(), Refusal> {
+        let goes_on = match event.input {
+            Input::Rest(time) => ticket.rest(time),
+            _ => ticket.holds(),
+        };
+        if !goes_on {
+            return Err(Refusal::new(STOPPED));
+        }
+        if event.input.is_typed() && front.is_some_and(|app| !self.is_front(app)) {
+            return Err(Refusal::new(LEFT_FRONT));
+        }
+        let to = self.held.way(&event.input, route);
+        self.poster.post(event, to)?;
+        self.held.note(&event.input, to);
+        Ok(())
+    }
+
+    pub(super) fn is_front(&self, app: Process) -> bool {
+        self.desk.front().is_some_and(|front| front.pid == app.pid) && self.is_running(app)
+    }
+
+    pub(super) fn comes_forward(&self, app: Process, ticket: &Ticket) -> bool {
+        let until = Instant::now() + FORWARD;
+        loop {
+            if self.is_front(app) {
+                return true;
+            }
+            if Instant::now() >= until || !ticket.rest(LOOK) {
+                return false;
+            }
+        }
+    }
+}
+
+/// Clicks are where the user sees them. Keys are for the app only.
+pub(super) fn only_keys(app: Process) -> Route {
+    Route {
+        mouse: To::System,
+        keys: To::Process(app.pid),
+    }
+}

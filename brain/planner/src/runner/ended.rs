@@ -1,0 +1,145 @@
+//! How a line ended, and what that means for the lines after it.
+
+use freefall_lines::{Command, Hold, Verb};
+use serde_json::json;
+
+use super::send::Sent;
+use super::{Runner, Step};
+use crate::forecast::Planned;
+use crate::hands::Ran;
+use crate::reaction::Posted;
+use crate::refusal::{self, Refusal};
+use crate::story::How;
+
+/// Refusals in a row that the model may work around before the run stops.
+const MAX_RECOVERIES: u32 = 2;
+
+/// Why a line did not run.
+pub(super) enum Miss {
+    /// The run or the turn is over.
+    Stopped,
+    /// It may not run as things are.
+    Refused(Refusal),
+    /// The gate or the user said no.
+    Denied(String),
+    /// The screen it was written for is gone.
+    Outdated(String),
+    /// It went out and failed, or could not go out.
+    Failed(String),
+}
+
+impl Runner {
+    pub(super) fn ran(
+        &self,
+        step: Step,
+        Sent {
+            id,
+            ran,
+            before,
+            would_ask,
+            on,
+        }: Sent,
+    ) -> Ran {
+        let Step {
+            cmd,
+            planned,
+            mut marks,
+            ..
+        } = step;
+        marks.posted = Some(ran.posted.at);
+        if cmd.acts() {
+            self.reaction.ran(&cmd, ran.posted, before);
+            self.recoveries.set(0);
+            self.turned.borrow_mut().acted = true;
+            self.unseen.add(id, marks);
+        }
+        self.follow_mouse(&cmd, &planned);
+        self.ended_on(&cmd, on, if would_ask { How::WouldAsk } else { How::Ran });
+        self.parts.hands.clocks(id, &marks);
+        self.update_clocks();
+        ran
+    }
+
+    fn follow_mouse(&self, cmd: &Command, planned: &Planned) {
+        let mut down = self.mouse_down.borrow_mut();
+        match cmd.verb {
+            Verb::Hold(Hold::Mouse(button)) => down.extend(planned.presses_at.map(|at| (button, at))),
+            Verb::Release(Some(Hold::Mouse(button))) => drop(down.remove(&button)),
+            Verb::Release(None) => down.clear(),
+            _ => {}
+        }
+    }
+
+    pub(super) fn missed(&self, cmd: &Command, miss: Miss) {
+        self.forecast.borrow_mut().did_not_run(cmd);
+        match miss {
+            Miss::Stopped => self.ended(cmd, How::Skipped("skipped: interrupted".into())),
+            Miss::Refused(Refusal { why, advice, ends_turn }) => {
+                self.ended(cmd, How::Skipped(why));
+                advice.into_iter().for_each(|a| self.story.tell(a));
+                self.turned.borrow_mut().refused |= ends_turn;
+            }
+            Miss::Denied(why) => {
+                self.ended(cmd, How::Denied(why));
+                self.give_up();
+            }
+            Miss::Outdated(why) => {
+                self.failed(cmd, &why);
+                self.end_turn();
+            }
+            Miss::Failed(why) => {
+                if cmd.acts() {
+                    // It may have reached the app: give the screen time to react.
+                    self.reaction.sent(Posted {
+                        at: self.parts.clock.now(),
+                        client_at: None,
+                    });
+                }
+                self.failed(cmd, &why);
+                self.recover(cmd, &why);
+            }
+        }
+    }
+
+    fn failed(&self, cmd: &Command, why: &str) {
+        self.ended(cmd, How::Failed(why.into()));
+        self.story.tell(format!("{} failed: {why}", cmd.written));
+    }
+
+    pub(super) fn ended(&self, cmd: &Command, how: How) {
+        self.ended_on(cmd, None, how);
+    }
+
+    fn ended_on(&self, cmd: &Command, on: Option<String>, how: How) {
+        self.parts.journal.note(
+            "line",
+            json!({"line": cmd.to_string(), "on": on, "how": how.to_string()}),
+        );
+        self.story.ended(cmd, on, how);
+    }
+
+    /// After a line failed: go on, let the model try another way, or stop.
+    fn recover(&self, cmd: &Command, why: &str) {
+        if cmd.draws() || matches!(cmd.verb, Verb::Inspect(_)) {
+            return; // nothing was acted on
+        }
+        match refusal::way_around(why, self.parts.settings.mode) {
+            Some(hint) if self.recoveries.get() < MAX_RECOVERIES => {
+                self.recoveries.set(self.recoveries.get() + 1);
+                self.story.tell(format!("{} did not run: {hint}", cmd.written));
+                self.end_turn();
+            }
+            _ => self.give_up(),
+        }
+    }
+
+    /// The rest of the turn was written for another screen.
+    fn end_turn(&self) {
+        self.turned.borrow_mut().refused = true;
+        self.halt.end_turn();
+    }
+
+    fn give_up(&self) {
+        self.stop("command failed or denied");
+    }
+}

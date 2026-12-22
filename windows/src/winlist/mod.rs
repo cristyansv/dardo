@@ -1,0 +1,395 @@
+//! Top-level windows and process identity, pure: the real backend reads the
+//! raw values with EnumWindows, GetWindowThreadProcessId, IsWindowVisible,
+//! IsIconic, DwmGetWindowAttribute (DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS),
+//! GetClassNameW, EnumChildWindows (Store app frames only) and the process
+//! image path, and hands them here. Process identity is pid plus creation
+//! time (GetProcessTimes); a process counts as alive only while a zero-timeout
+//! wait on its handle times out (win/probe.rs), never from its exit time.
+
+mod target;
+
+use freefall_console::privacy::{TargetBinding, WindowInfo};
+
+pub use target::{exe_matches, find_target, find_target_in};
+
+/// A FILETIME (100 ns ticks since 1601) as one number: the process creation
+/// time that pins a pid to one process instance.
+pub fn filetime(low: u32, high: u32) -> u64 {
+    ((high as u64) << 32) | low as u64
+}
+
+/// One top-level window as EnumWindows reports it, in z-order (topmost first).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RawWindow {
+    /// HWND as an integer, so this stays OS-neutral.
+    pub hwnd: isize,
+    pub pid: u32,
+    pub visible: bool,
+    /// DWMWA_CLOAKED: on another virtual desktop, or a suspended UWP frame.
+    pub cloaked: bool,
+    pub iconic: bool,
+    /// WS_EX_TOOLWINDOW without WS_EX_APPWINDOW (tooltips, floating palettes
+    /// still count: they are the app's pixels; only invisible ones are dropped).
+    pub tool: bool,
+    /// DWMWA_EXTENDED_FRAME_BOUNDS: `[left, top, right, bottom]` in physical
+    /// pixels, without the invisible resize borders.
+    pub bounds: [i32; 4],
+    /// GetClassNameW.
+    pub class: String,
+    /// A Store app frame's child windows as (class, pid, hwnd); empty otherwise.
+    pub hosted: Vec<(String, u32, isize)>,
+    /// The window's own process image is ApplicationFrameHost.exe (read only
+    /// for windows of FRAME_HOST_CLASS).
+    pub frame_host: bool,
+}
+
+/// The frame every Store (UWP) app is drawn in. It belongs to
+/// ApplicationFrameHost.exe, which all Store apps share.
+pub const FRAME_HOST_CLASS: &str = "ApplicationFrameWindow";
+
+/// The Store app's own window inside that frame, owned by the app's process.
+pub const CORE_WINDOW_CLASS: &str = "Windows.UI.Core.CoreWindow";
+
+/// The process that draws every Store app frame.
+pub const FRAME_HOST_IMAGE: &str = "ApplicationFrameHost.exe";
+
+/// Top-level windows of the Windows shell that explorer.exe owns besides its
+/// folder windows: the desktop (Progman, WorkerW), the taskbars, and the
+/// desktop window's own class.
+pub const SHELL_CLASSES: [&str; 5] = [
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+    "#32769",
+];
+
+/// The window class is one of the shell's desktop or taskbar windows.
+pub fn is_shell_window(class: &str) -> bool {
+    SHELL_CLASSES.contains(&class)
+}
+
+/// Window classes of a File Explorer folder window.
+pub const FOLDER_CLASSES: [&str; 2] = ["CabinetWClass", "ExploreWClass"];
+
+/// The windows UI Automation reads for a target, from its windows as
+/// (hwnd, class) in the order given. File Explorer owns the desktop and the
+/// taskbars too; reading those returns the desktop icons instead of the open
+/// folder, so while the target has a folder window the shell's windows (and
+/// any window whose class could not be read) are left out. Without a folder
+/// window nothing changes, for File Explorer and every other app.
+pub fn ax_windows(windows: &[(isize, &str)]) -> Vec<isize> {
+    let folder = windows.iter().any(|(_, class)| FOLDER_CLASSES.contains(class));
+    windows
+        .iter()
+        .filter(|(_, class)| !folder || !(class.is_empty() || is_shell_window(class)))
+        .map(|(h, _)| *h)
+        .collect()
+}
+
+/// The image path names the Store frame host (any folder, any case).
+pub fn is_frame_host_image(image_path: &str) -> bool {
+    image_path
+        .rsplit(['\\', '/'])
+        .next()
+        .is_some_and(|f| f.eq_ignore_ascii_case(FRAME_HOST_IMAGE))
+}
+
+/// The app process a top-level window belongs to, and the window UI
+/// Automation starts from. A Store app frame is attributed to the app's own
+/// process through its CoreWindow child, so binding Calculator never binds
+/// the frame host that draws every Store app. Only a window whose class is
+/// the frame's *and* whose process is ApplicationFrameHost.exe is
+/// re-attributed: any other program can register that class name. A frame
+/// without that child (the app is suspended) stays with the frame host and
+/// never matches a Store app target.
+pub fn owner(w: &RawWindow) -> (u32, isize) {
+    if w.class == FRAME_HOST_CLASS
+        && w.frame_host
+        && let Some((_, pid, hwnd)) = w
+            .hosted
+            .iter()
+            .find(|(class, pid, _)| class == CORE_WINDOW_CLASS && *pid != w.pid)
+    {
+        return (*pid, *hwnd);
+    }
+    (w.pid, w.hwnd)
+}
+
+impl RawWindow {
+    pub fn on_screen(&self) -> bool {
+        self.visible
+            && !self.cloaked
+            && !self.iconic
+            && self.bounds[2] > self.bounds[0]
+            && self.bounds[3] > self.bounds[1]
+    }
+    pub fn rect(&self) -> [f64; 4] {
+        let [l, t, r, b] = self.bounds;
+        [l as f64, t as f64, (r - l) as f64, (b - t) as f64]
+    }
+}
+
+/// Visible windows (not cloaked, not minimized) with their owning app
+/// instance; windows whose process start time cannot be read are left out
+/// (they can never match a binding). Order kept: topmost first.
+pub fn window_infos(raws: &[RawWindow], start_time: &dyn Fn(u32) -> Option<u64>) -> Vec<(isize, WindowInfo)> {
+    raws.iter()
+        .filter(|w| w.visible)
+        .filter_map(|w| {
+            let (pid, _) = owner(w);
+            let start_time = start_time(pid)?;
+            Some((
+                w.hwnd,
+                WindowInfo {
+                    owner: TargetBinding { pid, start_time },
+                    rect: w.rect(),
+                    on_screen: w.on_screen(),
+                },
+            ))
+        })
+        .collect()
+}
+
+/// The target's windows to capture in Private mode, bottom first (paint
+/// order), so where two of its windows overlap the upper one wins.
+pub fn paint_order(windows: &[(isize, WindowInfo)], binding: TargetBinding) -> Vec<(isize, [f64; 4])> {
+    windows
+        .iter()
+        .rev()
+        .filter(|(_, w)| w.owner == binding && w.on_screen)
+        .map(|(h, w)| (*h, w.rect))
+        .collect()
+}
+
+/// The first non-null window of `candidates` (focus, caret, active), else
+/// `fallback` (the target's topmost window). Background keys go there.
+pub fn first_window(candidates: &[isize], fallback: isize) -> isize {
+    candidates.iter().copied().find(|h| *h != 0).unwrap_or(fallback)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub(crate) fn raw(hwnd: isize, pid: u32, bounds: [i32; 4]) -> RawWindow {
+        RawWindow {
+            hwnd,
+            pid,
+            visible: true,
+            bounds,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn filetime_joins_the_halves() {
+        assert_eq!(filetime(0x0000_0001, 0x01DB_0000), 0x01DB_0000_0000_0001);
+    }
+
+    #[test]
+    fn lists_visible_uncloaked_windows_with_their_instance() {
+        let mut cloaked = raw(3, 20, [0, 0, 100, 100]);
+        cloaked.cloaked = true;
+        let mut minimized = raw(4, 10, [0, 0, 100, 100]);
+        minimized.iconic = true;
+        let mut hidden = raw(5, 10, [0, 0, 100, 100]);
+        hidden.visible = false;
+        let raws = [
+            raw(1, 10, [100, 50, 500, 350]),
+            raw(2, 99, [0, 0, 10, 10]),
+            cloaked,
+            minimized,
+            hidden,
+        ];
+        let start = |pid: u32| (pid != 99).then_some(pid as u64 * 1000);
+        let list = window_infos(&raws, &start);
+        assert_eq!(list.len(), 3, "hidden and unreadable processes dropped: {list:?}");
+        assert_eq!(
+            list[0].1,
+            WindowInfo {
+                owner: TargetBinding {
+                    pid: 10,
+                    start_time: 10000
+                },
+                rect: [100.0, 50.0, 400.0, 300.0],
+                on_screen: true
+            }
+        );
+        assert!(!list[1].1.on_screen, "cloaked is not on screen");
+        assert!(!list[2].1.on_screen, "minimized is not on screen");
+    }
+
+    #[test]
+    fn a_store_app_frame_belongs_to_the_app_not_the_frame_host() {
+        let mut frame = raw(1, 500, [0, 0, 300, 400]);
+        frame.class = FRAME_HOST_CLASS.into();
+        frame.frame_host = true;
+        frame.hosted = vec![
+            ("ApplicationFrameTitleBarWindow".into(), 500, 11),
+            (CORE_WINDOW_CLASS.into(), 42, 12),
+        ];
+        assert_eq!(owner(&frame), (42, 12), "the app's process, read from its CoreWindow");
+        // The class name alone is not enough: any program can register it.
+        let mut imposter = frame.clone();
+        imposter.frame_host = false;
+        assert_eq!(
+            owner(&imposter),
+            (500, 1),
+            "not ApplicationFrameHost.exe: never re-attributed"
+        );
+        let list = window_infos(&[frame.clone()], &|pid| Some(pid as u64));
+        assert_eq!(
+            (list[0].0, list[0].1.owner.pid),
+            (1, 42),
+            "the frame is listed (captured) as the app's window"
+        );
+        // Suspended: the CoreWindow is gone, the frame stays with the host.
+        frame.hosted.truncate(1);
+        assert_eq!(owner(&frame), (500, 1));
+        // Only the frame class is re-attributed, never an ordinary window.
+        let mut other = raw(2, 7, [0, 0, 1, 1]);
+        other.hosted = vec![(CORE_WINDOW_CLASS.into(), 42, 12)];
+        assert_eq!(owner(&other), (7, 2));
+    }
+
+    #[test]
+    fn names_the_frame_host_image_in_any_folder_and_case() {
+        assert!(is_frame_host_image(r"C:\Windows\System32\ApplicationFrameHost.exe"));
+        assert!(is_frame_host_image(r"C:\WINDOWS\system32\applicationframehost.EXE"));
+        // A look-alike name in a writable folder (not a user profile path, which the leak scan refuses).
+        assert!(!is_frame_host_image(r"C:\Windows\Temp\ApplicationFrameHost.exe.evil"));
+        assert!(!is_frame_host_image(r"C:\x\NotApplicationFrameHost.exe"));
+        assert!(!is_frame_host_image(""));
+    }
+
+    #[test]
+    fn binding_one_store_app_never_captures_another() {
+        let frame = |hwnd, app_pid, core| RawWindow {
+            class: FRAME_HOST_CLASS.into(),
+            frame_host: true,
+            hosted: vec![(CORE_WINDOW_CLASS.into(), app_pid, core)],
+            ..raw(hwnd, 500, [0, 0, 100, 100])
+        };
+        let list = window_infos(&[frame(1, 42, 11), frame(2, 43, 12)], &|pid| Some(pid as u64));
+        let calculator = TargetBinding {
+            pid: 42,
+            start_time: 42,
+        };
+        let order = paint_order(&list, calculator);
+        assert_eq!(
+            order.iter().map(|(h, _)| *h).collect::<Vec<_>>(),
+            vec![1],
+            "only Calculator's frame, not every Store app"
+        );
+        let host = TargetBinding {
+            pid: 500,
+            start_time: 500,
+        };
+        assert!(
+            paint_order(&list, host).is_empty(),
+            "the frame host owns no attributed frame"
+        );
+    }
+
+    #[test]
+    fn private_mode_paints_only_the_target_bottom_first() {
+        let me = TargetBinding { pid: 10, start_time: 1 };
+        let other = TargetBinding { pid: 11, start_time: 1 };
+        let reused = TargetBinding { pid: 10, start_time: 2 };
+        let w = |owner, x| WindowInfo {
+            owner,
+            rect: [x, 0.0, 10.0, 10.0],
+            on_screen: true,
+        };
+        let list = vec![
+            (1, w(me, 1.0)),
+            (2, w(other, 2.0)),
+            (3, w(reused, 3.0)),
+            (4, w(me, 4.0)),
+        ];
+        assert_eq!(
+            paint_order(&list, me),
+            vec![(4, [4.0, 0.0, 10.0, 10.0]), (1, [1.0, 0.0, 10.0, 10.0])]
+        );
+    }
+
+    #[test]
+    fn keys_go_to_the_focus_then_caret_then_active_window() {
+        assert_eq!(first_window(&[7, 8, 9], 1), 7);
+        assert_eq!(
+            first_window(&[0, 8, 9], 1),
+            8,
+            "no focus (app in the background): the caret's window"
+        );
+        assert_eq!(first_window(&[0, 0, 9], 1), 9);
+        assert_eq!(first_window(&[0, 0, 0], 1), 1, "the topmost window last");
+    }
+
+    #[test]
+    fn desktop_taskbar_and_desktop_window_classes_are_the_shell() {
+        for class in [
+            "Progman",
+            "WorkerW",
+            "Shell_TrayWnd",
+            "Shell_SecondaryTrayWnd",
+            "#32769",
+        ] {
+            assert!(is_shell_window(class), "{class}");
+        }
+        for class in [
+            "CabinetWClass",
+            "ExploreWClass",
+            "Notepad",
+            "Chrome_WidgetWin_1",
+            "progman",
+            "",
+        ] {
+            assert!(!is_shell_window(class), "{class}");
+        }
+    }
+
+    #[test]
+    fn file_explorer_reads_its_folder_window_not_the_desktop_icons() {
+        // explorer.exe owns the desktop and the taskbars as well as the open
+        // folder; the element table must come from the folder window.
+        let explorer = [
+            (1, "Progman"),
+            (2, "Shell_TrayWnd"),
+            (3, "CabinetWClass"),
+            (4, "WorkerW"),
+            (5, "Shell_SecondaryTrayWnd"),
+            (6, "CabinetWClass"),
+        ];
+        assert_eq!(ax_windows(&explorer), vec![3, 6]);
+    }
+
+    #[test]
+    fn without_a_folder_window_explorer_keeps_every_window() {
+        // Windows 11 explorer.exe also owns XAML helper windows; with no folder
+        // open, the desktop is still the thing to read, not a helper window.
+        let no_folder = [
+            (1, "Progman"),
+            (2, "Shell_TrayWnd"),
+            (3, "XamlExplorerHostIslandWindow"),
+        ];
+        assert_eq!(ax_windows(&no_folder), vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn with_a_folder_window_an_unnamed_window_is_left_out_too() {
+        // A class that could not be read may be one of the shell's windows.
+        let explorer = [(1, "Progman"), (2, ""), (3, "CabinetWClass"), (4, "ExploreWClass")];
+        assert_eq!(ax_windows(&explorer), vec![3, 4]);
+    }
+
+    #[test]
+    fn other_apps_and_a_shell_only_target_are_unchanged() {
+        let notepad = [(7, "Notepad"), (8, "#32770")];
+        assert_eq!(ax_windows(&notepad), vec![7, 8]);
+        // Nothing but the desktop: still read it rather than nothing.
+        let desktop = [(1, "Progman"), (2, "Shell_TrayWnd")];
+        assert_eq!(ax_windows(&desktop), vec![1, 2]);
+        assert!(ax_windows(&[]).is_empty());
+    }
+}

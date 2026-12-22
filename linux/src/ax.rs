@@ -62,7 +62,7 @@ impl<S: Source> Accessibility for AtspiAx<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::atspi::tests::{Alive, FakeBus, obj};
+    use crate::atspi::testing::{Alive, FakeBus, obj};
     use freefall_console::privacy::element_table;
     use std::collections::HashMap;
 

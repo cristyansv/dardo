@@ -1,0 +1,174 @@
+//! One line on its way out: refuse what may not run, ask the gate, look at the
+//! screen once more and hand it to the client.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use freefall_gate::{AX_FOCUS_FAILED, Action};
+use freefall_kernel::Frame;
+use freefall_lines::{Command, Place, Verb};
+use freefall_picture::Picture;
+
+use super::{Miss, Parts, Runner, Step};
+use crate::hands::{Hands, Line, LineId, Ran};
+use crate::reaction::Before;
+use crate::refusal::{self, Refusal, lets_go};
+use crate::sight;
+
+pub(super) struct Sent {
+    pub(super) id: LineId,
+    pub(super) ran: Ran,
+    pub(super) before: Before,
+    /// Outside a dry run the user would have been asked.
+    pub(super) would_ask: bool,
+    /// The app's name for what it acted on.
+    pub(super) on: Option<String>,
+}
+
+impl Runner {
+    pub(super) async fn attempt(&self, mut step: Step, frame: &Rc<Frame>) -> Option<Ran> {
+        let sent = if self.halt.is_set() {
+            Err(Miss::Stopped)
+        } else if let Some(refusal) = self.refusal(&step) {
+            Err(Miss::Refused(refusal))
+        } else {
+            self.turned.borrow_mut().ran = true;
+            let sent = self.send(&mut step, frame).await;
+            if sent.is_err() {
+                self.drawings.not_shown(&step.cmd);
+            }
+            sent
+        };
+        match sent {
+            Ok(sent) => Some(self.ran(step, sent)),
+            Err(miss) => {
+                self.missed(&step.cmd, miss);
+                None
+            }
+        }
+    }
+
+    /// Why a line may not run as things are. Nobody is asked about it.
+    fn refusal(&self, step: &Step) -> Option<Refusal> {
+        let cmd = &step.cmd;
+        let mouse_down = !self.mouse_down.borrow().is_empty() || self.parts.gate.mouse_held();
+        let mut turned = self.turned.borrow_mut();
+        if turned.refused {
+            return (!lets_go(cmd, mouse_down)).then(|| Refusal::skipped("an earlier line was refused"));
+        }
+        refusal::by_mode(cmd, &self.parts.settings)
+            .or_else(|| self.drawings.refuse(cmd, self.parts.clock.now()))
+            .or_else(|| turned.strokes.refuse(cmd, mouse_down))
+            .or_else(|| (cmd.holds_mouse() && step.planned.presses_at.is_none()).then(|| refusal::unplaced_press(cmd)))
+            .or_else(|| self.repeats.borrow_mut().refuse(cmd))
+    }
+
+    /// Ask the gate and post the line.
+    async fn send(&self, step: &mut Step, frame: &Rc<Frame>) -> Result<Sent, Miss> {
+        let Parts { gate, hands, ring, .. } = &self.parts;
+        let snapped = self.on_element(&step.cmd);
+        let cmd = snapped.as_ref().unwrap_or(&step.cmd);
+        let preview = Preview {
+            hands: &**hands,
+            id: hands.begin(cmd, frame),
+            sent: Cell::new(false),
+        };
+        let held = gate.held();
+        let mut verdict = gate.finalize(cmd, (&mut step.check).await).await;
+        loop {
+            if verdict.action == Action::Deny {
+                return Err(Miss::Denied(verdict.reason));
+            }
+            let picture = match self.last_look(cmd, frame).await {
+                Ok(picture) => picture,
+                Err(miss) => {
+                    gate.restore_held(held);
+                    self.repeats.borrow_mut().forget(cmd);
+                    return Err(miss);
+                }
+            };
+            let before = Before::now(ring);
+            preview.sent.set(true);
+            let line = Line {
+                id: preview.id,
+                cmd,
+                frame,
+                picture,
+                ax_only: verdict.fast,
+            };
+            match hands.run(line).await {
+                Ok(ran) => {
+                    let would_ask = verdict.action == Action::Confirm;
+                    return Ok(Sent {
+                        id: preview.id,
+                        ran,
+                        before,
+                        would_ask,
+                        on: verdict.on(),
+                    });
+                }
+                // The gate let the line through without a judgment because it
+                // would go into one known field. The field refused keyboard
+                // focus, and nothing was typed: judge it the normal way.
+                Err(why) if verdict.fast && why.starts_with(AX_FOCUS_FAILED) => {
+                    let landing = step.planned.landing().await;
+                    let again = gate.assess(cmd, Some(frame), &self.context(), &landing, false).await;
+                    verdict = gate.finalize(cmd, again).await;
+                }
+                Err(why) => return Err(Miss::Failed(why)),
+            }
+        }
+    }
+
+    /// Whether the line still fits the screen, right before it goes out, and
+    /// the picture a `copy` takes. Nothing is awaited between the last checks
+    /// here and the post.
+    async fn last_look(&self, cmd: &Command, frame: &Rc<Frame>) -> Result<Option<Picture>, Miss> {
+        let Parts { ring, hold, clock, .. } = &self.parts;
+        let changed = sight::changed_under(cmd, frame, ring, clock.now()).await;
+        let copied = match cmd.verb {
+            Verb::Copy(area) => Some(sight::cut(area, frame).await),
+            _ => None,
+        };
+        if self.halt.is_set() {
+            Err(Miss::Stopped)
+        } else if changed {
+            Err(Miss::Outdated("stale_target".into()))
+        } else if !matches!(cmd.verb, Verb::Release(_)) && hold.covers(frame) {
+            Err(Miss::Outdated(hold.message()))
+        } else if let Some(None) = copied {
+            Err(Miss::Failed("bad_command: nothing to copy in that region".into()))
+        } else {
+            Ok(copied.flatten().map(|(_, picture)| picture))
+        }
+    }
+
+    /// `point X Y` on a known element points at the element: the client then
+    /// flies to its exact place and not to the model's guess.
+    fn on_element(&self, cmd: &Command) -> Option<Command> {
+        let Verb::Point(Place::At(at), label) = &cmd.verb else {
+            return None;
+        };
+        let target = self.table()?.elements.at(*at)?;
+        Some(Command {
+            verb: Verb::Point(Place::On(target), label.clone()),
+            written: cmd.written.clone(),
+        })
+    }
+}
+
+/// Where the client shows that a line will act. Taken back if it never does,
+/// also when the run is stopped in the middle of the check.
+struct Preview<'a> {
+    hands: &'a dyn Hands,
+    id: LineId,
+    sent: Cell<bool>,
+}
+
+impl Drop for Preview<'_> {
+    fn drop(&mut self) {
+        if !self.sent.get() {
+            self.hands.withdraw(self.id);
+        }
+    }
+}
