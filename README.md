@@ -25,8 +25,32 @@ program of 32 MB in place of a Swift app with a Python program beside it.
 
 ## Install
 
-You need a Mac with Apple silicon and macOS 14 or later,
-[Rust](https://rustup.rs) 1.92 or later, and Apple's command line tools
+You need a Mac with Apple silicon, macOS 14 or later, and a paid Claude plan: Pro
+or more.
+
+1. **Get it.** Download
+   [Freefall.zip](https://github.com/manurueda/freefall-rs/releases/latest/download/Freefall.zip).
+   In your Downloads, double-click it if it is still a zip, and drag Freefall to
+   Applications.
+2. **Open it.** Apple has not checked this app, so the first time macOS answers
+   “Freefall” Not Opened. Click **Done**. Then choose Apple menu > System
+   Settings, click **Privacy & Security**, scroll down to Security, and click
+   **Open Anyway**: that button is there for about an hour. macOS asks once more,
+   and for your password.
+3. **Click Allow** on its first page. One after another, macOS asks whether
+   Freefall may hear you, click and type for you, and see your screen. When it
+   offers **Quit & Reopen**, take it: Freefall comes back by itself. If you have no
+   Claude Code yet, the page gets it first, and you sign in to your Claude plan in
+   the browser.
+
+Now say "open Notes". From here on Freefall keeps itself up to date.
+
+So far it has run on one Mac (M3 Max, macOS 27). If it does not work on yours,
+open an [issue](https://github.com/manurueda/freefall-rs/issues).
+
+### From source
+
+You need [Rust](https://rustup.rs) 1.92 or later and Apple's command line tools
 (`xcode-select --install`).
 
 ```sh
@@ -37,16 +61,9 @@ open target/package/Freefall.app
 ```
 
 `SIGN=local` signs the app with a certificate made for your Mac, in a keychain of
-its own. With it macOS keeps the permissions you gave when you build again. The
-first steps in the app ask for everything else.
-
-Or take `Freefall.zip` from the
-[latest release](https://github.com/manurueda/freefall-rs/releases/latest). Its
-certificate is not one of Apple's, so the first time you have to allow it in
-System Settings > Privacy & Security.
-
-So far it has run on one Mac (M3 Max, macOS 27). If it does not work on yours,
-open an issue with what `freefall doctor` says.
+its own. With it macOS keeps the permissions you gave when you build again. A
+release has another signature, so your own build tells you when there is one and
+does not take it.
 
 ## Use
 
@@ -85,7 +102,7 @@ stt = "parakeet:ultra"              # writes down what you say, in 25 languages
 
 | You have | `provider` | Needs |
 |---|---|---|
-| A Claude plan | `claude-code:claude-sonnet-5-6` | [Claude Code](https://code.claude.com), signed in |
+| A Claude plan | `claude-code:claude-sonnet-5-6` | [Claude Code](https://code.claude.com), which the app gets for you |
 | A ChatGPT plan | `chatgpt:default` | [Codex CLI](https://github.com/openai/codex), signed in |
 | A model of your own | `ollama:`, `lmstudio:`, `vllm:` or `openai-compatible:` | A model that sees pictures |
 | An API key | `openai:`, `anthropic:`, `gemini:`, `openrouter:`, `deepseek:` or `vercel:` | `freefall serve`, with the key in its environment |
