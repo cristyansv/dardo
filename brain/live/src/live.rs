@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use freefall_kernel::job::unless;
 use freefall_kernel::speech::Samples;
-use freefall_kernel::{Conversation, Job, ModelError, Recognizer, SessionClock, SpeechError};
+use freefall_kernel::{Conversation, Job, ModelError, Recognizer, SpeechError};
 use freefall_speech::is_stop;
 use tokio::sync::SetOnce;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -38,7 +38,6 @@ pub struct Parts {
     /// The user has finished after this much of it.
     pub silence: Duration,
     pub finder: Finder,
-    pub clock: SessionClock,
 }
 
 /// A live conversation. It ends when this is dropped.
@@ -67,7 +66,7 @@ impl Live {
             },
             notes,
             user: User::new(desk.clone()),
-            mind: Mind::new(parts.model, tools, eyes, parts.clock, STEPS),
+            mind: Mind::new(parts.model, tools, eyes, STEPS),
             desk,
         };
         Ok(Live {
@@ -157,6 +156,14 @@ impl User {
         }
     }
 
+    /// What they said so far is for nobody. `talks`: they are still talking.
+    fn takes_back(&mut self, talks: bool) {
+        (self.said, self.interrupted) = (Ok(String::new()), false);
+        if self.talking && !talks {
+            self.finishes();
+        }
+    }
+
     fn words(&self) -> &str {
         self.said.as_deref().unwrap_or_default()
     }
@@ -227,15 +234,17 @@ impl Talk {
             }
             Event::Heard(Heard::Done) => {
                 self.user.finishes();
-                let said = self.user.words();
-                if is_stop(said) {
-                    self.mind.history.tell(format!(
-                        "[the user said] {said}\n[Freefall note] Everything was stopped."
-                    ));
+                if is_stop(self.user.words()) {
+                    let said = format!("[the user said] {}\n", self.user.words());
+                    self.stop(&said);
                     self.desk.stop().await;
                 }
             }
-            Event::Stop => {}
+            Event::Stop => {
+                let talks = self.sounds.ears.forget();
+                self.user.takes_back(talks);
+                self.stop("");
+            }
             Event::Note(note) => {
                 self.mind.history.tell(format!("[Freefall note] {note}"));
                 return Some(Task {
@@ -246,6 +255,17 @@ impl Talk {
             }
         }
         None
+    }
+
+    /// The user stopped everything, and what was under way is broken off.
+    fn stop(&mut self, said: &str) {
+        self.mind.let_go();
+        // What ended before is still worth knowing, and no reason to go on.
+        while let Ok(note) = self.notes.try_recv() {
+            self.mind.history.tell(format!("[Freefall note] {note}"));
+        }
+        let note = format!("{said}[Freefall note] Everything was stopped.");
+        self.mind.history.tell(note);
     }
 
     /// What the words so far ask for.
@@ -316,10 +336,10 @@ impl Talk {
         let sure = task.sure.initialized();
         match event {
             None => {}
-            Some(Event::Stop) => self.mind.break_off("stopped by the user"),
+            Some(Event::Stop) => self.mind.break_off("not run: the user stopped it"),
             Some(_) => {
                 self.user.interrupted |= sure;
-                self.mind.break_off("stopped: the user started talking over you");
+                self.mind.break_off("not run: the user started talking over you");
             }
         }
         if sure {
@@ -355,14 +375,17 @@ mod tests {
             words: impl IntoIterator<Item = Result<String, SpeechError>>,
             replies: impl IntoIterator<Item = R>,
         ) -> Call {
+            Call::with(ScriptedRecognizer::new(words), replies).await
+        }
+
+        async fn with<R: Into<Reply>>(speech: Rc<ScriptedRecognizer>, replies: impl IntoIterator<Item = R>) -> Call {
             let world = World::new();
             let model = ScriptedModel::new(replies);
             let parts = Parts {
                 model: Box::new(model.clone()),
-                speech: ScriptedRecognizer::new(words),
+                speech,
                 silence: Duration::from_millis(500),
                 finder: world.finder(),
-                clock: world.clock,
             };
             let live = Live::start(parts).await.unwrap();
             Call { world, model, live }
@@ -547,7 +570,7 @@ mod tests {
             .run_until(async {
                 let call = Call::start(
                     ok(&["fill in the form", "wait, not that one", "fine"]),
-                    [PRESS, "All right.", "SILENT"],
+                    ["press tab\npress enter\nDONE", "All right.", "SILENT"],
                 )
                 .await;
                 call.world.desk.takes.set(Duration::from_secs(9));
@@ -558,7 +581,8 @@ mod tests {
                 call.hear(speech(400)).await;
                 call.hear(quiet(700)).await;
                 let told = call.model.prompt(1);
-                assert!(told.contains("stopped: the user started talking over you"), "{told}");
+                assert!(told.contains("press tab (broken off: it may be done"), "{told}");
+                assert!(told.contains("press enter (not run: the user started talking over you)"));
                 assert!(told.contains("[the user said] wait, not that one\n\n[Freefall note] Those words interrupted"));
                 assert!(told.contains("[A screenshot"), "{told}");
                 // Nothing was under way the next time.
@@ -576,12 +600,23 @@ mod tests {
     async fn an_answer_to_its_question_comes_with_the_screen() {
         LocalSet::new()
             .run_until(async {
-                let said = ok(&["yesterday was fine", "the one from work", "fine"]);
-                let call = Call::start(said, ["Which Marta?", "DONE Sent.", "SILENT"]).await;
-                for sees in ["[No screenshot", "[A screenshot", "[No screenshot"] {
-                    call.say().await;
-                    let told = call.model.prompt(call.model.turns() - 1);
-                    assert!(told.contains(sees), "{told}");
+                let (no, yes) = ("[No screenshot", "[A screenshot");
+                for (then, stops, sees) in [
+                    ("DONE Sent.", false, [no, yes, no]),
+                    // It was for somebody else.
+                    ("SILENT", false, [no, yes, no]),
+                    ("SILENT", true, [no, no, no]),
+                ] {
+                    let said = ok(&["yesterday was fine", "the one from work", "fine"]);
+                    let call = Call::start(said, ["Which Marta?", then, "SILENT"]).await;
+                    for sees in sees {
+                        call.say().await;
+                        let told = call.model.prompt(call.model.turns() - 1);
+                        assert!(told.contains(sees), "{then} {stops}: {told}");
+                        if stops {
+                            call.live.stop();
+                        }
+                    }
                 }
             })
             .await;
@@ -628,7 +663,7 @@ mod tests {
     async fn a_stop_from_outside_ends_the_work_and_not_the_conversation() {
         LocalSet::new()
             .run_until(async {
-                let call = Call::start(ok(&["type hello", "go on"]), [PRESS, PRESS]).await;
+                let call = Call::start(ok(&["type hello", "go on"]), ["press tab\npress enter\nDONE", PRESS]).await;
                 call.world.desk.takes.set(Duration::from_secs(9));
                 call.say().await;
                 call.live.stop();
@@ -636,8 +671,104 @@ mod tests {
                 assert_eq!((call.lines().len(), call.model.turns()), (1, 1));
                 assert_eq!(call.world.desk.stops.get(), 0, "whoever stopped it knows");
                 call.say().await;
-                assert!(call.model.prompt(1).contains("stopped by the user"));
+                let told = call.model.prompt(1);
+                assert!(told.contains("press tab (broken off: it may be done"), "{told}");
+                assert!(told.contains("press enter (not run: the user stopped it)"), "{told}");
                 assert_eq!(call.lines().len(), 2);
+            })
+            .await;
+    }
+
+    /// It remembers what they asked for, and would do it with the next words.
+    #[tokio::test(start_paused = true)]
+    async fn a_model_that_only_thought_hears_of_a_stop_too() {
+        LocalSet::new()
+            .run_until(async {
+                let slow = Reply {
+                    before_first: Duration::from_secs(3),
+                    ..Reply::from(PRESS)
+                };
+                let words = ok(&["delete the last mail", "what time is it"]);
+                let call = Call::start(words, [slow, "SILENT".into()]).await;
+                call.say().await;
+                assert_eq!((call.model.turns(), call.lines().len()), (1, 0));
+                call.live.stop();
+                call.say().await;
+                let told = call.model.prompt(1);
+                assert!(
+                    told.contains("[Freefall note] Everything was stopped.\n\n[the user said] what time is it"),
+                    "{told}"
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_from_outside_ends_what_was_just_said() {
+        LocalSet::new()
+            .run_until(async {
+                // The words are not understood yet, and the user may go on or has
+                // finished. Or the model thinks about them already.
+                for (delay, silence, turns) in [(1500, 200, 0), (1500, 900, 0), (0, 200, 1)] {
+                    let recognizer = ScriptedRecognizer::saying(["type hello"]);
+                    recognizer.delay.set(Duration::from_millis(delay));
+                    let call = Call::with(recognizer, [PRESS]).await;
+                    call.hear(speech(600)).await;
+                    call.hear(quiet(silence)).await;
+                    call.live.stop();
+                    call.hear(quiet(3000)).await;
+                    assert_eq!((call.lines(), call.model.turns()), (vec![], turns), "{silence}");
+                    assert_eq!(call.news().last(), Some(&News::Talking(false)), "{silence}");
+                }
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_cuts_no_sentence() {
+        LocalSet::new()
+            .run_until(async {
+                let recognizer = ScriptedRecognizer::saying(["fill in the form", "do not delete it"]);
+                let call = Call::with(recognizer.clone(), [PRESS, "SILENT"]).await;
+                call.world.desk.takes.set(Duration::from_secs(9));
+                call.say().await;
+                call.hear(speech(300)).await;
+                call.live.stop();
+                call.say().await;
+                assert!(recognizer.heard.borrow()[1] > 24 * 900, "all of it");
+                let told = call.model.prompt(1);
+                assert!(
+                    told.contains("Everything was stopped.\n\n[the user said] do not delete it\n\n[No"),
+                    "{told}"
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn how_a_job_ended_is_no_reason_to_go_on_after_a_stop() {
+        LocalSet::new()
+            .run_until(async {
+                // The job ends while the user still talks, or because of the stop.
+                for (takes, before) in [(1, true), (60, false)] {
+                    for by_voice in [true, false] {
+                        let words = ok(&["tidy the desktop", "stop", "thanks"]);
+                        let call = Call::start(words, ["delegate \"tidy up\"\nDONE On it.", "SILENT"]).await;
+                        call.world.desk.jobs_take.set(Duration::from_secs(takes));
+                        call.say().await;
+                        call.hear(speech(1500)).await;
+                        if !by_voice {
+                            call.live.stop();
+                            call.world.desk.stop().await;
+                        }
+                        call.hear(quiet(3000)).await;
+                        assert_eq!(call.model.turns(), 1, "{takes} {by_voice}");
+                        call.say().await;
+                        let told = call.model.prompt(1);
+                        assert!(told.contains("[Freefall note] Everything was stopped."), "{told}");
+                        assert_eq!(told.contains("Delegated task #1 ended: done"), before, "{told}");
+                    }
+                }
             })
             .await;
     }

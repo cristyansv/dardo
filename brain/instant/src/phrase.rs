@@ -43,9 +43,12 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
     if text.contains('\n') || len(text) > MAX_TYPED + ROOM_FOR_THE_VERB {
         return None;
     }
-    let (whole, asks) = without_courtesies(text);
-    let whole = whole.trim_start_matches(['¡', '¿']);
-    let whole = if asks { whole.trim_end_matches('?') } else { whole };
+    let bare = without_courtesies(text);
+    if situation.overheard && bare.is_for_anybody {
+        return None;
+    }
+    let whole = bare.words.trim_start_matches(['¡', '¿']);
+    let whole = if bare.asks { whole.trim_end_matches('?') } else { whole };
     let request = whole.replace('’', "'");
     let request = strip(request.trim_end_matches([' ', '.', '!']));
     // Dictation and keyboards leave accents out, or write them apart.

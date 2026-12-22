@@ -78,7 +78,7 @@ impl Tools {
         }));
     }
 
-    /// The user stopped everything: how the delegated tasks end is no news.
+    /// Everything was stopped: how the delegated tasks end is no news.
     pub fn let_go(&self) {
         self.delegated.borrow_mut().clear();
     }
@@ -95,6 +95,7 @@ impl Tools {
 
     /// Stop everything that works for the user.
     pub async fn stop(&self) {
+        self.let_go();
         self.desk.stop().await;
     }
 }
@@ -121,6 +122,8 @@ mod tests {
 
     use super::*;
     use crate::testing::{World, button};
+    use std::time::Duration;
+    use tokio::time::sleep;
 
     #[tokio::test(start_paused = true)]
     async fn shows_the_user_what_it_found_and_what_it_says() {
@@ -149,8 +152,10 @@ mod tests {
                 );
                 tools.delegate("tidy it again").unwrap();
                 tools.let_go();
-                drop(tools);
-                assert_eq!(told.recv().await, None);
+                tools.delegate("and again").unwrap();
+                tools.stop().await;
+                sleep(Duration::from_secs(1)).await;
+                assert!(told.is_empty());
             })
             .await;
     }

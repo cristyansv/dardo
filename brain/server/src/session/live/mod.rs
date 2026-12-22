@@ -68,7 +68,6 @@ impl LiveMode {
             let place = &this.place;
             let parts = LiveParts {
                 finder: this.finder(&spec),
-                clock: place.clock,
                 platform: place.terms.platform,
                 speak,
                 ours: place.terms.ours,

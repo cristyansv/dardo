@@ -12,8 +12,9 @@ use freefall_picture::Picture;
 use freefall_planner::{Ended, FrameHold, How, Posted};
 use futures_util::future::{LocalBoxFuture, ready};
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedSender;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
 use crate::desk::{ActingTurn, Delegated, Desk, News, Order, Ordered};
 use crate::eyes::Eyes;
@@ -139,6 +140,9 @@ pub struct FakeDesk {
     pub ordered: Rc<RefCell<Vec<String>>>,
     /// How long a line takes.
     pub takes: Cell<Duration>,
+    /// How long a job of the planner takes, unless it is stopped.
+    pub jobs_take: Cell<Duration>,
+    stopped: Rc<Notify>,
     /// Turns taken so far.
     pub turns: Cell<usize>,
     pub stops: Cell<usize>,
@@ -192,10 +196,13 @@ impl Desk for FakeDesk {
         if self.is_acting() {
             return Err("busy".into());
         }
-        let ended = format!("done: {job}");
+        let (takes, stopped, job) = (self.jobs_take.get(), self.stopped.clone(), job.to_owned());
         Ok(Delegated {
-            task: self.add_task(job),
-            ended: Box::pin(ready(ended)),
+            task: self.add_task(&job),
+            ended: Box::pin(async move {
+                let ended = timeout(takes, stopped.notified()).await;
+                format!("{}: {job}", if ended.is_ok() { "stopped" } else { "done" })
+            }),
         })
     }
 
@@ -211,6 +218,7 @@ impl Desk for FakeDesk {
     /// Like a session, it waits until whoever acts has let go.
     fn stop(&self) -> LocalBoxFuture<'_, ()> {
         self.stops.set(self.stops.get() + 1);
+        self.stopped.notify_waiters();
         Box::pin(async {
             while self.is_acting() {
                 sleep(Duration::from_millis(1)).await;

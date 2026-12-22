@@ -60,7 +60,6 @@ impl Planning {
         let errand = Errand {
             model,
             finder: desk.finder(None),
-            clock: place.clock,
             steps: place.config.turns_for(true) as usize,
         };
         let work = errand.run(about.into_iter().chain(hints).collect(), &title);
