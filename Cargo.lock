@@ -1059,6 +1059,7 @@ dependencies = [
  "ort",
  "realfft",
  "regex",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
