@@ -110,7 +110,7 @@ impl Show {
         self.events.extend(self.stage.pause(paused, now()));
     }
 
-    /// Nobody answering a question in time is a no.
+    /// Silence is an answer too: see [`Stage::in_silence`].
     pub async fn next(&mut self) -> News {
         loop {
             if let Some(event) = self.events.pop_front() {
@@ -121,9 +121,10 @@ impl Show {
                 self.following = watch.map(|watch| follow(watch, self.desk.clone()).boxed_local());
             }
             let too_late = self.stage.question_left(now()).map(sleep);
+            let in_silence = self.stage.in_silence();
             let next = first_of([
                 next_of(self.touches.recv()).map(Next::Touch).boxed_local(),
-                there(too_late).map(|()| Next::Touch(Touch::No)).boxed_local(),
+                there(too_late).map(move |()| Next::Touch(in_silence)).boxed_local(),
                 next_of(self.landings.next()).map(Next::Landed).boxed_local(),
                 there(self.following.as_mut()).map(Next::Followed).boxed_local(),
             ])
@@ -278,6 +279,29 @@ mod tests {
         world.show.stage.ask("Press Send", Duration::from_secs(3), now());
         world.touch.send(Touch::Yes).unwrap();
         assert_eq!(soon(world.show.next()).await, News::Touch(Touch::Yes));
+        assert!(is_waiting(world.show.next()).await);
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_goes_by_itself_goes_unless_they_say_no() {
+        let mut world = World::new();
+        let notice = |world: &mut World| {
+            let lasts = Duration::from_secs(3);
+            world
+                .show
+                .stage
+                .notice("Press Send", "Say “cancel” to stop", lasts, now());
+        };
+        notice(&mut world);
+        let since = now();
+        assert_eq!(soon(world.show.next()).await, News::Touch(Touch::Yes));
+        assert_eq!((now() - since).as_secs(), 3);
+        notice(&mut world);
+        world.touch.send(Touch::No).unwrap();
+        assert_eq!(soon(world.show.next()).await, News::Touch(Touch::No));
+        // They talk, perhaps to stop it.
+        notice(&mut world);
+        world.show.stage.hold(true, now());
         assert!(is_waiting(world.show.next()).await);
     }
 

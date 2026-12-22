@@ -22,8 +22,12 @@ pub enum Told {
     Error(ErrorEvent),
     /// Why a line was refused, for the user alone: it may name another app.
     Blocked(String),
-    /// May the agent do this? The session waits for its answer.
-    Asks(String),
+    /// May the agent do this? The session waits for its answer. `by_itself`:
+    /// it does, unless the user says no.
+    Asks {
+        about: String,
+        by_itself: bool,
+    },
     /// Nobody waits for the answer any more.
     NeverMind,
     /// The agent would act there, and it is being checked whether it may.

@@ -39,6 +39,7 @@ use crate::settings::Settings;
 use crate::shortcut::Shortcut;
 use crate::show::{self, Show, now};
 use crate::tasks::Tasks;
+use crate::tongue::Tongue;
 use crate::view::{Fix, Problem, Rehearsal, View};
 use crate::wait::{first_of, there};
 use crate::wish::Wish;
@@ -82,6 +83,8 @@ struct App {
     errands: Errands<Errand, Then>,
     tasks: Tasks,
     memory: Memory,
+    /// Of what they said or wrote last.
+    tongue: Tongue,
     wants: Wants,
     /// Why nothing goes on until the user wants something again.
     broken: Option<Problem>,
@@ -185,6 +188,7 @@ impl App {
             show: Show::new(stage, touches, ports.mac.desk()),
             tasks: Tasks::new(view.tasks.clone()),
             memory: Memory::load(&memory_file(&ports.places)),
+            tongue: Tongue::default(),
             ports,
             wishes,
             seen,

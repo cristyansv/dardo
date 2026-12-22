@@ -46,9 +46,12 @@ impl App {
             }
             Told::Error(error) => self.failed(error),
             Told::Blocked(note) => self.mention(&Notice::line(&note)),
-            Told::Asks(about) => {
+            Told::Asks { about, by_itself } => {
                 let lasts = Duration::from_secs(self.view.settings.countdown.into());
-                stage.ask(&about, lasts, now());
+                match by_itself {
+                    true => stage.notice(&about, self.tongue.stops(self.live.is_on()), lasts, now()),
+                    false => stage.ask(&about, lasts, now()),
+                }
             }
             Told::NeverMind => stage.answered(false, now()),
             Told::Plans(at) => stage.preview(at, now()),
@@ -65,7 +68,10 @@ impl App {
             Told::Sees(sees) => self.sees(sees),
             Told::Live(state) => self.follow_live(state),
             Told::Heard(LiveTranscript { role, text, .. }) => match role {
-                Speaker::User => stage.transcript(&text, now()),
+                Speaker::User => {
+                    stage.transcript(&text, now());
+                    self.tongue.hears(&text);
+                }
                 Speaker::Agent => {
                     stage.saying(&text, now());
                     self.serves();
@@ -74,6 +80,8 @@ impl App {
             Told::Talks(activity) => {
                 if activity.who == Speaker::User {
                     self.live.hears(activity.active);
+                    // It may be a no.
+                    stage.hold(activity.active, now());
                 }
                 if activity.interrupted == Some(true) {
                     self.ports.sound.hush();
@@ -95,6 +103,10 @@ impl App {
                 self.escaped = [self.escaped[1], self.is_at_work()];
                 self.ports.sound.hush();
                 self.show.clear();
+                if self.show.stage.waits() {
+                    self.show.stage.answered(false, now());
+                    self.answers(false);
+                }
             }
             Takeover::Interrupt => {
                 self.show.stage.cancel_preview(now());
@@ -134,11 +146,7 @@ impl App {
         };
         match touch {
             Touch::Stop => self.stop(),
-            Touch::Yes | Touch::No => {
-                if let Some(open) = &self.open {
-                    open.session.answer(touch == Touch::Yes);
-                }
-            }
+            Touch::Yes | Touch::No => self.answers(touch == Touch::Yes),
             Touch::Copy(text) => self.ports.mac.copy(&text),
             Touch::Insert(text) => {
                 if let Some(open) = &self.open {
@@ -147,6 +155,13 @@ impl App {
             }
             Touch::Pause => self.change(|settings| settings.drawing = false),
             Touch::Over(_) | Touch::Dismiss(_) | Touch::DismissWindow(_) | Touch::Clear => {}
+        }
+    }
+
+    /// To what waits for them.
+    fn answers(&self, yes: bool) {
+        if let Some(open) = &self.open {
+            open.session.answer(yes);
         }
     }
 
@@ -199,6 +214,7 @@ impl App {
             then(move |app| match &app.open {
                 Some(open) if !words.is_empty() => {
                     app.show.stage.transcript(&words, now());
+                    app.tongue.hears(&words);
                     open.session.ask_as_spoken(words);
                 }
                 _ => app.notify(&Notice::of(&error)),

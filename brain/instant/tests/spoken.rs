@@ -190,6 +190,71 @@ fn what_an_edit_menu_does() {
 }
 
 #[test]
+fn return_is_pressed_when_they_say_so() {
+    let said = [
+        "Enter.",
+        "Pulsa enter.",
+        "Pulsa Enter, por favor.",
+        "Vale, pulsa enter.",
+        "Ahora pulsa enter.",
+        "Pulsar enter.",
+        "Púlsale a enter.",
+        "Pulsa el enter.",
+        "Pulsa la tecla enter.",
+        "Pulsa intro.",
+        "Presiona enter.",
+        "Aprieta el intro.",
+        "Haz enter.",
+        "Dale a enter.",
+        "Dale al enter.",
+        "Dale al intro.",
+        "Dale enter.",
+        "Press enter.",
+        "Press the enter key.",
+        "Hit enter.",
+        "Hit return.",
+    ];
+    // What the speech model makes of an English word within Spanish.
+    let heard = [
+        "Pool Center",
+        "Pulse Enter.",
+        "Pulse el Enter.",
+        "Pulsa la Enter.",
+        "Pulsa Entrero.",
+        "Pulsa entero.",
+        "Pulsa el entero.",
+        "Dale al entero.",
+        "Dale al entrer.",
+    ];
+    for app in [Some("Terminal"), Some("Google Chrome"), None] {
+        let there = Situation { app, ..LIVE };
+        assert_orders(there, &[("press return", &said), ("press return", &heard)]);
+    }
+    assert_for_the_model(
+        LIVE,
+        &[
+            "Intro.",
+            "Return.",
+            "Entero.",
+            "Entra.",
+            "Center.",
+            "Enter the password.",
+            "Pulsa en otro.",
+            "Pulsa el botón de enviar.",
+            "Pulsa enter y cierra la ventana.",
+            "Pulsa enter dos veces.",
+            "No pulses enter.",
+            "Dale a entender que no.",
+            "Haz la intro.",
+            "Press release.",
+            "Press cmd+t.",
+        ],
+    );
+    // They may go on: "press enter when it is done".
+    assert!(!recognize("Pulsa enter.", &LIVE).unwrap().is_harmless());
+}
+
+#[test]
 fn a_screenshot_is_one_that_the_user_keeps() {
     assert_orders(
         LIVE,
@@ -1059,7 +1124,6 @@ fn whatever_could_mean_something_else_is_for_the_model() {
         "Stop.",
         "Para ya.",
         // Whoever helps somebody else on a call says these, too.
-        "Press enter.",
         "Press command T.",
         "Click.",
         "Click here.",
