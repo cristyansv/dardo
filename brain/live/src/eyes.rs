@@ -8,7 +8,7 @@ use freefall_kernel::job::off_thread;
 use freefall_kernel::{Frame, FrameRing, SessionClock};
 use freefall_lines::Point;
 use freefall_picture::{Area, Gray};
-use freefall_planner::FrameHold;
+use freefall_planner::{FrameHold, Posted};
 use tokio::time::{sleep, timeout};
 
 /// The screen may stay as it is.
@@ -30,6 +30,14 @@ const MOST_OF_THE_SCREEN: f64 = 0.35;
 const PART_OF_THE_SPOT: f64 = 0.05;
 /// Around a point, in pixels to each side.
 const SPOT: i64 = 30;
+
+/// Something that was done on the screen.
+#[derive(Debug, Clone, Copy)]
+pub struct Act {
+    pub posted: Posted,
+    /// What it opened was there when it ended.
+    pub opened: bool,
+}
 
 #[derive(Clone)]
 pub struct Eyes {
@@ -65,22 +73,26 @@ impl Eyes {
         self.hold.why()
     }
 
-    /// The screen after an action that ended at `t`, once it has settled.
-    pub async fn look_after(&self, t: f64) -> Option<Rc<Frame>> {
-        self.settled(t).await;
+    /// The screen after `act`, once it has settled.
+    pub async fn look_after(&self, act: Act) -> Option<Rc<Frame>> {
+        self.settled(act).await;
         self.look()
     }
 
-    /// Wait until the screen shows what an action that ended at `t` did.
-    pub async fn settled(&self, t: f64) {
-        self.settle(t, REACTS_WITHIN).await;
+    /// Wait until the screen shows what `act` did.
+    pub async fn settled(&self, act: Act) {
+        let reacts_within = if act.opened { SHOWS_WITHIN } else { REACTS_WITHIN };
+        self.settle(act.posted, reacts_within).await;
     }
 
     /// The same, for so long at most when nothing changes.
-    pub async fn settle(&self, t: f64, reacts_within: Duration) {
-        let reacted = |frame: &Frame| frame.changed && frame.t > t;
-        let left = |limit: Duration| limit.saturating_sub(seconds(self.clock.now() - t));
-        if self.ring.wait_for(reacted, left(reacts_within)).await.is_none() {
+    pub async fn settle(&self, posted: Posted, reacts_within: Duration) {
+        let left = |limit: Duration| limit.saturating_sub(seconds(self.clock.now() - posted.at));
+        // It can show before the app has said that it did it.
+        let reaction = self
+            .ring
+            .wait_change_after(posted.at, left(reacts_within), posted.client_at);
+        if reaction.await.is_none() {
             return;
         }
         sleep(left(SHOWS_WITHIN.min(reacts_within))).await;
@@ -153,6 +165,7 @@ fn changed_at(before: &Gray, after: &Gray, points: &[Point]) -> bool {
 mod tests {
     use super::*;
     use crate::testing::screen;
+    use freefall_protocol::brain::FrameMeta;
     use futures_util::future::join;
     use std::future::pending;
     use tokio::time::{Instant, sleep, sleep_until};
@@ -177,6 +190,14 @@ mod tests {
         assert!(eyes.look().is_none());
     }
 
+    fn at_the_start(opened: bool) -> Act {
+        let posted = Posted {
+            at: 0.0,
+            client_at: None,
+        };
+        Act { posted, opened }
+    }
+
     /// An action ended at the start, and the screen changes after so many
     /// milliseconds each time. When what is seen changed, and when it is seen,
     /// by somebody who looks from `from` on.
@@ -193,7 +214,7 @@ mod tests {
         };
         let looking = async {
             sleep(Duration::from_millis(from)).await;
-            let seen = eyes.look_after(0.0).await.unwrap();
+            let seen = eyes.look_after(at_the_start(false)).await.unwrap();
             ((seen.t * 1000.0).round() as u64, start.elapsed().as_millis() as u64)
         };
         tokio::select! { seen = looking => seen, () = changing => unreachable!() }
@@ -221,6 +242,36 @@ mod tests {
             (630, 650),
             "a video plays"
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_was_opened_is_not_waited_for() {
+        let (_, _, eyes) = eyes();
+        let start = Instant::now();
+        eyes.settled(at_the_start(true)).await;
+        assert_eq!(start.elapsed(), SHOWS_WITHIN);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_picture_counts_from_when_the_app_acted_and_not_from_when_it_said_so() {
+        // The clock of the app is 100 seconds ahead of this one.
+        for (captured, took) in [(100.21, 400), (100.19, 1000)] {
+            let (ring, _, eyes) = eyes();
+            let start = Instant::now();
+            let mut frame = screen(0.25, Some((40, 40)));
+            frame.client_ts = Some(100.24);
+            frame.describe(FrameMeta {
+                captured: Some(captured),
+                ..FrameMeta::default()
+            });
+            ring.push(frame);
+            let posted = Posted {
+                at: 0.0,
+                client_at: Some(100.2),
+            };
+            eyes.settled(Act { posted, opened: false }).await;
+            assert_eq!(start.elapsed().as_millis(), took, "{captured}");
+        }
     }
 
     #[tokio::test(start_paused = true)]

@@ -9,7 +9,7 @@ use std::time::Duration;
 use freefall_kernel::{Frame, FrameRing, SessionClock};
 use freefall_lines::{Area, Element};
 use freefall_picture::Picture;
-use freefall_planner::{Ended, FrameHold, How};
+use freefall_planner::{Ended, FrameHold, How, Posted};
 use futures_util::future::{LocalBoxFuture, ready};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
@@ -130,6 +130,8 @@ pub struct FakeDesk {
     pub lines: RefCell<Vec<String>>,
     /// How the next lines end.
     pub ends: RefCell<VecDeque<Result<How, String>>>,
+    /// When the app did the next lines, if it says so.
+    pub posted: Cell<Option<Posted>>,
     /// How long a line takes.
     pub takes: Cell<Duration>,
     /// Turns taken so far.
@@ -209,6 +211,7 @@ impl ActingTurn for FakeTurn {
                 line: line.into(),
                 on: None,
                 how,
+                posted: self.0.posted.get(),
             })
         })
     }

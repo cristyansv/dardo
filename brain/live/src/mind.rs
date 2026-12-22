@@ -17,7 +17,7 @@ use tokio::sync::SetOnce;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::command::{Command, Doer, Outcome};
-use crate::eyes::Eyes;
+use crate::eyes::{Act, Eyes};
 use crate::history::History;
 use crate::reply::{Line, Lines};
 use crate::tools::{AFTER_A_FAILURE, Tools};
@@ -138,7 +138,7 @@ impl Mind {
         let (mut acted, mut recheck) = (None, true);
         for _ in 0..self.most_steps {
             let frame = match acted.take() {
-                Some(t) => self.eyes.look_after(t).await,
+                Some(act) => self.eyes.look_after(act).await,
                 None if look => self.eyes.look(),
                 None => None,
             };
@@ -183,9 +183,8 @@ impl Mind {
         Ok(Answer::Unfinished(self.most_steps))
     }
 
-    /// One reply, and its commands. The answer is when the last one on the
-    /// screen ended.
-    async fn step(&mut self, limits: Limits<'_>) -> Result<Option<f64>, Halt> {
+    /// One reply, and its commands. The answer is the last one on the screen.
+    async fn step(&mut self, limits: Limits<'_>) -> Result<Option<Act>, Halt> {
         let remembers_nothing = self.model.ready().await.map_err(Halt::Failed)?;
         let news = self.history.next_message(remembers_nothing);
         let message = format!("{news}\n\n{}", self.about_the_screen(&limits));
@@ -319,7 +318,7 @@ async fn run(
     tools: &Tools,
     eyes: &Eyes,
     clock: &SessionClock,
-) -> Result<Option<f64>, Halt> {
+) -> Result<Option<Act>, Halt> {
     let mut to_recheck = limits.shown.filter(|_| limits.recheck);
     let mut doer = Doer::new(tools, eyes, *clock);
     let mut stuck = false;

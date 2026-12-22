@@ -5,9 +5,10 @@ use std::time::Duration;
 
 use freefall_kernel::SessionClock;
 use freefall_lines::{Grammar, Point, Verb, is_verb, said, verb_of};
+use freefall_planner::Posted;
 use freefall_text::text::prefix;
 
-use crate::eyes::Eyes;
+use crate::eyes::{Act, Eyes};
 use crate::targets::{ends, has_to_look};
 use crate::tools::{Tools, Turn};
 
@@ -100,8 +101,8 @@ pub struct Doer<'a> {
     tools: &'a Tools,
     eyes: &'a Eyes,
     clock: SessionClock,
-    /// When the last command on the screen ended.
-    pub acted: Option<f64>,
+    /// The last command on the screen.
+    pub acted: Option<Act>,
     /// From the first command on the screen: nothing else acts between two of
     /// them.
     turn: Option<Turn<'a>>,
@@ -121,17 +122,9 @@ impl<'a> Doer<'a> {
     /// `line`: the command as the model wrote it.
     pub async fn run(&mut self, line: &str, command: &Command) -> Outcome {
         let how = match command {
-            Command::Act(line) => {
-                let began = self.clock.now();
-                let outcome = self.act(line).await;
-                // What `open` opens is there when it ends, so the screen may
-                // have changed for the last time by then.
-                let opens = verb_of(line).is_some_and(|verb| verb == "open");
-                self.acted = Some(if opens { began } else { self.clock.now() });
-                return outcome;
-            }
+            Command::Act(line) => return self.act(line).await,
             Command::Wait(limit) => {
-                let since = self.acted.unwrap_or_else(|| self.clock.now());
+                let since = self.acted.map_or_else(|| self.now(), |act| act.posted);
                 self.eyes.settle(since, *limit).await;
                 Ok("ok".into())
             }
@@ -156,6 +149,13 @@ impl<'a> Doer<'a> {
         }
     }
 
+    fn now(&self) -> Posted {
+        Posted {
+            at: self.clock.now(),
+            client_at: None,
+        }
+    }
+
     async fn act(&mut self, line: &str) -> Outcome {
         if self.turn.is_none() {
             self.turn = match self.tools.take_turn() {
@@ -165,11 +165,17 @@ impl<'a> Doer<'a> {
         }
         // It may be what the command before this one brings: something else
         // of that name could be there until then, and a menu still moves.
-        if let Some(t) = self.acted.filter(|_| has_to_look(line)) {
-            self.eyes.settled(t).await;
+        if let Some(act) = self.acted.filter(|_| has_to_look(line)) {
+            self.eyes.settled(act).await;
         }
         let turn = self.turn.as_ref().expect("it was taken");
-        match turn.act(line).await {
+        let ended = turn.act(line).await;
+        let posted = ended.as_ref().ok().and_then(|ended| ended.posted);
+        self.acted = Some(Act {
+            posted: posted.unwrap_or_else(|| self.now()),
+            opened: posted.is_some() && verb_of(line).is_some_and(|verb| verb == "open"),
+        });
+        match ended {
             Ok(ended) => {
                 let on = ended.on.iter().map(|name| format!(" on {name}")).collect::<String>();
                 Outcome::new(&format!("{}{on}", ended.line), ended.ran(), ended.how)
@@ -349,22 +355,13 @@ mod tests {
     async fn what_open_opens_is_there_when_it_ends() {
         let world = World::new();
         world.desk.shows([button("Bluetooth", 100, 40)]);
-        world.desk.takes.set(Duration::from_millis(800));
         let start = Instant::now();
-        let window = async {
-            sleep(Duration::from_millis(600)).await;
-            world.push_screen(0.6, Some((40, 40)));
-        };
-        join(
-            outcomes(&world, &["open \"System Settings\"", "click @\"Bluetooth\""]),
-            window,
-        )
-        .await;
-        assert_eq!(
-            start.elapsed().as_millis(),
-            2 * 800,
-            "it did not wait for more to change"
-        );
+        world.desk.posted.set(Some(Posted {
+            at: 0.0,
+            client_at: None,
+        }));
+        outcomes(&world, &["open \"System Settings\"", "click @\"Bluetooth\""]).await;
+        assert_eq!(start.elapsed().as_millis(), 250, "it does not wait for more to change");
     }
 
     #[tokio::test(start_paused = true)]

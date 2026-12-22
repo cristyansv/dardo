@@ -54,7 +54,8 @@ impl Runner {
             self.unseen.add(id, marks);
         }
         self.follow_mouse(&cmd, &planned);
-        self.ended_on(&cmd, on, if would_ask { How::WouldAsk } else { How::Ran });
+        let how = if would_ask { How::WouldAsk } else { How::Ran };
+        self.ended_on(&cmd, on, how, Some(ran.posted));
         self.parts.hands.clocks(id, &marks);
         self.update_clocks();
         ran
@@ -107,15 +108,15 @@ impl Runner {
     }
 
     pub(super) fn ended(&self, cmd: &Command, how: How) {
-        self.ended_on(cmd, None, how);
+        self.ended_on(cmd, None, how, None);
     }
 
-    fn ended_on(&self, cmd: &Command, on: Option<String>, how: How) {
+    fn ended_on(&self, cmd: &Command, on: Option<String>, how: How, posted: Option<Posted>) {
         self.parts.journal.note(
             "line",
             json!({"line": cmd.to_string(), "on": on, "how": how.to_string()}),
         );
-        self.story.ended(cmd, on, how);
+        self.story.ended(cmd, on, how, posted);
     }
 
     /// After a line failed: go on, let the model try another way, or stop.
