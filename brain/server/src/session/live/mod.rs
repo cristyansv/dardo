@@ -505,6 +505,28 @@ mod tests {
         assert_eq!(order.run.await, nowhere(), "nobody can tell");
     }
 
+    /// On a page that nobody writes in, the letters would be shortcuts.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_text_that_nothing_takes_waits_for_a_click_on_its_field() {
+        let asked = json!({"mode": "drive", "capabilities": ["ax.focus", "ax.at"]});
+        let (world, live) = world(asked, judged_by_words());
+        let mut page = named("AXWebArea", "News");
+        page["takes_text"] = json!(false);
+        world.app.focused.replace(Some(page));
+        world.app.there.replace(Some(named("AXTextField", "Name")));
+        let turn = desk(&world, &live).await.take_turn().unwrap();
+        let typed = turn.act("type \"Ana\"").await.unwrap();
+        assert!(
+            !typed.ran() && typed.to_string().contains("click the field first"),
+            "{typed}"
+        );
+        for line in ["click 10 10", "type \"Ana\""] {
+            assert!(turn.act(line).await.unwrap().ran(), "{line}");
+        }
+        assert_eq!(world.app.lines(), ["click 10 10", "type \"Ana\""]);
+        assert_eq!(world.app.values("confirm.request", "summary"), [""; 0]);
+    }
+
     /// Only the words of a line and of its task say how risky it is.
     fn judged_by_words() -> Config {
         Config {

@@ -38,13 +38,18 @@ impl Typing {
     /// As one of the elements. Nobody asked where it is.
     pub fn element(self) -> AxElement {
         let AxFocus {
-            role, title, context, ..
+            role,
+            title,
+            context,
+            takes_text,
+            ..
         } = self.focus;
         AxElement {
             role,
             title: Some(title).filter(|title| !title.is_empty()),
             dialog: context,
             app: self.bundle,
+            takes_text,
             ..AxElement::default()
         }
     }
@@ -177,6 +182,7 @@ mod tests {
             role: "AXTextField".into(),
             title: "Search".into(),
             context: None,
+            takes_text: Some(true),
             after_cmd: Some("c_1".into()),
         };
         let known = Known {
@@ -283,6 +289,7 @@ mod tests {
                 role: "AXTextArea".into(),
                 title: title.into(),
                 context: Some("New note".into()),
+                takes_text: Some(true),
                 after_cmd: None,
             },
         };
@@ -290,6 +297,7 @@ mod tests {
         assert_eq!((&*field.role, field.title.as_deref()), ("AXTextArea", Some("Note")));
         assert_eq!(field.dialog.as_deref(), Some("New note"));
         assert_eq!(field.app.as_deref(), Some("com.apple.Notes"));
+        assert_eq!(field.takes_text, Some(true));
         assert_eq!(typing("").element().title, None);
     }
 }

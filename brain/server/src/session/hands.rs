@@ -125,8 +125,7 @@ impl Hands for RunHands {
     }
 
     fn keys(&self) -> LocalBoxFuture<'static, Option<Arc<Element>>> {
-        // It only says what to ask the user about.
-        if !self.terms.can("ax.focus") || !self.terms.confirmations {
+        if !self.terms.can("ax.focus") {
             return Box::pin(ready(None));
         }
         let (client, clock) = (self.client.clone(), self.clock);
@@ -394,7 +393,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn asks_nothing_that_nobody_can_tell_or_needs() {
+    async fn asks_nothing_that_nobody_can_tell() {
         let mut silent = World::new("drive");
         assert_eq!(silent.hands.keys().await, None);
         assert!(silent.heard().is_empty());

@@ -37,7 +37,8 @@ stops.
 
 An app that can tell what is under a point or what has the keyboard says so in
 `capabilities` (`ax.at`, `ax.focus`). The brain asks it with `ax.query` before a
-click, a Return or a text, and judges the line by what it hears.
+click, a Return or a text, and judges the line by what it hears. It types
+nothing where the app says that no text would take it (`takes_text`).
 
 ## What an app has to keep
 

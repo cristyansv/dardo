@@ -3,18 +3,26 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
 
 use freefall_gate::{AX_FOCUS_FAILED, Action, Landing, Verdict};
 use freefall_kernel::Frame;
-use freefall_lines::{Command, Place, Verb};
+use freefall_lines::{Command, Element, Place, Verb};
 use freefall_picture::Picture;
+use tokio::time::sleep;
 
 use super::{Miss, Parts, Runner, Step};
-use crate::forecast::Planned;
+use crate::forecast::{Planned, takes_no_text, types_a_text};
 use crate::hands::{Hands, Line, LineId, Ran};
 use crate::reaction::Before;
 use crate::refusal::{self, Refusal, lets_go};
 use crate::sight;
+
+/// How long the field of a search or a dialog that just opened may take to get
+/// the keys, in seconds. A refusal costs a whole turn of the model.
+const FIELD_COMES_WITHIN: f64 = 0.5;
+const LOOKS_EVERY: Duration = Duration::from_millis(50);
 
 /// What a client says of an element that went away or is another one by now.
 /// It did nothing.
@@ -86,7 +94,10 @@ impl Runner {
             miss
         };
         let checked = (&mut step.check).await;
-        let checked = self.checked_now(cmd, checked, &step.planned, frame).await;
+        let checked = match self.checked_now(cmd, checked, &step.planned, frame).await {
+            Ok(checked) => checked,
+            Err(refusal) => return Err(undone(Miss::Refused(refusal))),
+        };
         let mut verdict = gate.finalize(cmd, checked).await;
         loop {
             if verdict.action == Action::Deny {
@@ -131,20 +142,47 @@ impl Runner {
     }
 
     /// When a line was checked, one before it was still to move the keys. In its
-    /// turn the app can say where they are, and it is checked again.
-    async fn checked_now(&self, cmd: &Command, checked: Verdict, planned: &Planned, frame: &Rc<Frame>) -> Verdict {
-        let Parts { gate, hands, .. } = &self.parts;
-        if !planned.waits_for_the_keys().await {
-            return checked;
+    /// turn the app can say where they are, and it is checked again. A text that
+    /// nothing there takes is refused.
+    async fn checked_now(
+        &self,
+        cmd: &Command,
+        checked: Verdict,
+        planned: &Planned,
+        frame: &Rc<Frame>,
+    ) -> Result<Verdict, Refusal> {
+        if !self.needs_the_keys(cmd) || !planned.waits_for_the_keys().await {
+            return Ok(checked);
         }
-        let Some(focused) = hands.keys().await else {
-            return checked;
+        // In a dry run no click gave them to a field.
+        let is_text = types_a_text(cmd) && !self.parts.settings.dry_run();
+        let Some(focused) = self.focused(is_text).await else {
+            return Ok(checked);
         };
+        if is_text && takes_no_text(&focused) {
+            return Err(refusal::no_field());
+        }
         let landing = Landing {
             targets: vec![focused],
             ..Landing::default()
         };
-        gate.assess(cmd, Some(frame), &self.context(), &landing, true).await
+        let gate = &self.parts.gate;
+        Ok(gate.assess(cmd, Some(frame), &self.context(), &landing, true).await)
+    }
+
+    /// What has the keys now. A text also waits for the field that something
+    /// just opened.
+    async fn focused(&self, is_text: bool) -> Option<Arc<Element>> {
+        let Parts { hands, clock, .. } = &self.parts;
+        let is_settled = hands.report().is_new;
+        let latest = clock.now() + if is_settled { 0.0 } else { FIELD_COMES_WITHIN };
+        loop {
+            let focused = hands.keys().await?;
+            if !is_text || !takes_no_text(&focused) || clock.now() >= latest {
+                return Some(focused);
+            }
+            sleep(LOOKS_EVERY).await;
+        }
     }
 
     /// Whether the line still fits the screen, right before it goes out, and
