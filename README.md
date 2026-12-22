@@ -130,7 +130,7 @@ down", "next tab", "type I'll be late and send it", "take a screenshot".
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/box-dark.png">
-    <img src="assets/box-light.png" alt="Its menu: Live and Background, each with what it does, the settings with the version, and Quit" width="380">
+    <img src="assets/box-light.png" alt="Its menu: Live and Background, each with what it does, the tokens of today, the settings with the version, and Quit" width="380">
   </picture>
 </p>
 
