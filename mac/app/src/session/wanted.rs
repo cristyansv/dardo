@@ -241,7 +241,7 @@ mod tests {
         ] {
             let line = WireCommand {
                 reach: words.map(String::from),
-                ..line("scroll 10 20 0 70")
+                ..line("scroll 10 20 0 120")
             };
             let What::Do {
                 order: Order::Act(action),
@@ -250,7 +250,7 @@ mod tests {
             else {
                 panic!("an order")
             };
-            let (at, by) = (Point::new(21.0, 41.0), (0.0, 140.0));
+            let (at, by) = (Point::new(21.0, 41.0), (0.0, 240.0));
             assert_eq!(action, Action::Scroll { at, by, reach });
         }
     }
