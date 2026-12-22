@@ -1,6 +1,7 @@
 //! The settings: all there is to set, on one page.
 
 use dardo_app::{Settings, Update, View};
+use dardo_stage::TextSize;
 use dardo_stage::brand::NAME;
 use dardo_voice::login_item::State;
 
@@ -21,6 +22,7 @@ pub fn page(view: &View, own: &Own) -> Page {
     let history = button("Open", |own| own.open(Window::History)).named("Open the history");
     let last = [
         microphone(settings, own),
+        text_size(settings),
         line("Ask me before it sends, deletes or closes").with(asks),
         line("What is sent").with(sent),
         line("History").with(history),
@@ -86,6 +88,19 @@ fn microphone(settings: &Settings, own: &Own) -> Row {
     }))
 }
 
+fn text_size(settings: &Settings) -> Row {
+    let sizes = [
+        (TextSize::Standard, "Standard"),
+        (TextSize::Large, "Large"),
+        (TextSize::ExtraLarge, "Extra large"),
+    ];
+    let sizes = sizes.map(|(size, name)| (size, name.to_owned())).into();
+    line("Text size of answers").with(choice(sizes, &settings.text_size, |size, own| {
+        let size = *size;
+        own.change(move |settings| settings.text_size = size);
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -123,6 +138,7 @@ mod tests {
                 "Talk key",
                 "⌃Space",
                 "Microphone",
+                "Text size of answers",
                 "Ask me before it sends, deletes or closes",
                 "What is sent",
                 "History",
@@ -144,12 +160,33 @@ mod tests {
         let page = shown(&own);
         page.turn("Ask me before it sends, deletes or closes", !usual.ask_first, &mut own);
         page.choose("Microphone", "AirPods", &mut own);
+        page.choose("Text size of answers", "Large", &mut own);
         let expected = Settings {
             ask_first: !usual.ask_first,
             microphone: Some("2".into()),
+            text_size: TextSize::Large,
             ..usual.clone()
         };
         assert_eq!(own.changed(&usual), expected);
+    }
+
+    #[test]
+    fn answers_come_in_three_sizes() {
+        let sizes = vec!["Standard", "Large", "Extra large"];
+        let options = |page: &Page| {
+            let (options, chosen) = page.options("Text size of answers");
+            assert_eq!(options, sizes);
+            chosen.map(str::to_owned)
+        };
+        assert_eq!(options(&shown(&Own::default())).as_deref(), Some("Standard"));
+        let large = Settings {
+            text_size: TextSize::ExtraLarge,
+            ..Settings::default()
+        };
+        assert_eq!(
+            options(&page(&with(large), &Own::default())).as_deref(),
+            Some("Extra large")
+        );
     }
 
     #[test]

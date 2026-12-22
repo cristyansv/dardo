@@ -162,6 +162,7 @@ pub(crate) fn tie(canvas: Canvas, (from, to): (Point, Point), colour: Option<Col
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::choices::TextSize;
     use crate::theme::Look;
 
     const CANVAS: Canvas = Canvas {
@@ -170,6 +171,7 @@ mod tests {
             is_strong: false,
             is_still: false,
             is_opaque: false,
+            text_size: TextSize::Standard,
         },
         scale: 2.0,
         still_at: None,

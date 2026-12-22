@@ -415,6 +415,7 @@ fn choices(settings: &Settings) -> Choices {
         companion: settings.companion,
         follows_pointer: settings.follows_pointer,
         speed: settings.speed,
+        text_size: settings.text_size,
         drawings_seen: settings.drawings_seen,
         companion_seen: settings.sees_itself,
     }

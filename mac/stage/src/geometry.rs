@@ -24,6 +24,10 @@ impl Size {
     pub fn around(self, center: Point) -> Rect {
         self.at(center.x - self.w / 2.0, center.y - self.h / 2.0)
     }
+
+    pub fn times(self, by: f64) -> Size {
+        Size::new(self.w * by, self.h * by)
+    }
 }
 
 /// So far on the way from one to the other.
@@ -34,6 +38,11 @@ pub(crate) fn between(from: Size, to: Size, share: f64) -> Size {
 
 pub(crate) fn moved(area: Rect, dx: f64, dy: f64) -> Rect {
     Rect::new(area.x + dx, area.y + dy, area.w, area.h)
+}
+
+/// Where it is on something that is made so much larger.
+pub(crate) fn larger(area: Rect, by: f64) -> Rect {
+    Size::new(area.w, area.h).times(by).at(area.x * by, area.y * by)
 }
 
 /// The smallest one around it on whole points.

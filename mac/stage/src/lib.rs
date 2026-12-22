@@ -50,12 +50,12 @@ mod wait;
 
 pub use answer::plain;
 pub use blur::Blur;
-pub use choices::{Choices, Speed};
+pub use choices::{Choices, Speed, TextSize};
 pub use following::{Seen, Watch};
 pub use landing::Landing;
 pub use overlay::{COMPANION, Overlay};
 pub use paint::{Setting, Text, letters_as_they_are, spoken};
-pub use reading::{Reading, Scroll};
+pub use reading::Scroll;
 pub use scene::Scene;
 pub use stage::Stage;
 pub use touch::{Touch, Waits};

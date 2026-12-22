@@ -6,8 +6,9 @@ use dardo_system::Rect;
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{NSAccessibility, NSAccessibilityGroupRole, NSView, NSWindowOrderingMode};
-use objc2_foundation::{NSSize, NSString};
 #[cfg(any(test, feature = "testing"))]
+use objc2_core_foundation::CGPoint;
+use objc2_foundation::{NSSize, NSString};
 use objc2_quartz_core::CALayer;
 
 use super::button::{Button, Face, HEIGHT};
@@ -15,11 +16,11 @@ use crate::answer::{is_one_line, plain};
 use crate::blur::Blur;
 use crate::brand::NAME;
 use crate::drawing::Drawing;
-use crate::geometry::{Size, moved};
+use crate::geometry::{Size, larger, moved};
 use crate::layout::{self, Row};
-#[cfg(any(test, feature = "testing"))]
-use crate::paint::cut;
 use crate::paint::{Canvas, Glass, Inks, rect, sign};
+#[cfg(any(test, feature = "testing"))]
+use crate::paint::{cut, grown};
 use crate::reading::Reading;
 #[cfg(any(test, feature = "testing"))]
 use crate::reading::Scroll;
@@ -27,13 +28,13 @@ use crate::taken::Taken;
 use crate::touch::Touch;
 
 const WIDTH: f64 = 380.0;
-/// A longer answer scrolls.
+/// A longer answer scrolls, and one that would not fit on its display.
 const HIGHEST: f64 = 420.0;
-/// To its buttons, whose corners go along with its own.
+/// To its buttons, whose corners go along with its own. The text begins under
+/// them.
 const TOP: f64 = layout::CARD - HEIGHT / 2.0;
 const SIDE: f64 = 18.0;
-/// Over its text, and what there is over and under that.
-const HEADER: f64 = TOP + HEIGHT;
+/// Over the text and under it.
 const AROUND: f64 = 12.0;
 
 pub(crate) struct Card {
@@ -41,11 +42,22 @@ pub(crate) struct Card {
     pub size: Size,
     /// Where the button is that closes it.
     pub cross: Rect,
+    round: f64,
 }
 
 impl Card {
-    /// `tell` hears what the user does with it.
-    pub fn new(main: MainThreadMarker, canvas: Canvas, number: u64, answer: &Drawing, tell: Rc<dyn Fn(Touch)>) -> Card {
+    /// For that display. `tell` hears what the user does with it.
+    pub fn new(
+        main: MainThreadMarker,
+        canvas: Canvas,
+        number: u64,
+        answer: &Drawing,
+        display: Rect,
+        tell: Rc<dyn Fn(Touch)>,
+    ) -> Card {
+        let zoom = canvas.zoom();
+        let glass = Glass::alone(canvas, canvas.look.glass());
+        let canvas = canvas.zoomed();
         let text = Reading::new(WIDTH, NSSize::new(SIDE, AROUND), main);
         let inks = Inks {
             words: canvas.look.answer(),
@@ -53,28 +65,42 @@ impl Card {
             names: canvas.look.ink(),
             signs: answer.colour.unwrap_or(canvas.look.accent()),
         };
-        let height = text.show(&answer.words, canvas, inks).min(HIGHEST - HEADER);
-        let size = Size::new(WIDTH, HEADER + height);
+        let top = canvas.pixel(TOP);
+        let under = top + HEIGHT;
+        let highest = HIGHEST.min(room(display).h / zoom).floor();
+        let height = text.show(&answer.words, canvas, inks);
+        let height = height.min(canvas.pixel(highest - under));
 
-        let view = Sheet::new(main, size);
-        view.addSubview(&painted(main, canvas, answer, size));
-        text.view.setFrame(rect(Rect::new(0.0, HEADER, WIDTH, height)));
-        view.addSubview(&text.view);
+        let on = Sheet::new(main, Size::new(WIDTH, under + height));
+        sign_it(&on, canvas, answer, top);
+        text.view.setFrame(rect(Rect::new(0.0, under, WIDTH, height)));
+        on.addSubview(&text.view);
 
         // From the right to the left.
-        let mut right = WIDTH - TOP;
+        let mut right = WIDTH - top;
         let mut put = |button: &Button| {
             let width = button.frame().size.width;
-            let area = Rect::new(right - width, TOP, width, HEIGHT);
+            let area = canvas.sharp(Rect::new(right - width, top, width, HEIGHT));
             button.setFrame(rect(area));
-            right -= width + 7.0;
-            view.addSubview(button);
+            right = area.x - 7.0;
+            on.addSubview(button);
             area
         };
         let cross = put(&closes(main, canvas, number, tell.clone()));
         for button in uses(main, canvas, &answer.words, tell) {
             put(&button);
         }
+
+        let size = on.grow(zoom);
+        let size = Size::new(size.w, size.h.ceil());
+        let round = layout::CARD * zoom;
+        // What is around the glass does not fit into its window.
+        glass.fit(size, round);
+        let under = Sheet::new(main, size);
+        under.show(&glass.layer);
+        let view = Sheet::new(main, size);
+        view.addSubview(&under);
+        view.addSubview(&on);
         view.setAccessibilityElement(true);
         // SAFETY: a constant of AppKit.
         view.setAccessibilityRole(Some(unsafe { NSAccessibilityGroupRole }));
@@ -82,14 +108,15 @@ impl Card {
         Card {
             view: view.into_super(),
             size,
-            cross,
+            cross: larger(cross, zoom),
+            round,
         }
     }
 
     /// The screen behind it is blurred.
     pub fn blur(&self, main: MainThreadMarker) {
         let blur = Blur::new(main);
-        blur.fit(self.size.at(0.0, 0.0), layout::CARD);
+        blur.fit(self.size.at(0.0, 0.0), self.round);
         self.view
             .addSubview_positioned_relativeTo(&blur.view, NSWindowOrderingMode::Below, None);
     }
@@ -97,10 +124,8 @@ impl Card {
     /// On a display: always in the same corner, unless it hides there what it
     /// is about, or what is `taken`.
     pub fn place(&self, about: Option<Rect>, display: Rect, taken: &Taken) -> Rect {
-        let room = display.grown(-16.0);
-        let under_menus = Rect::new(room.x, room.y + 24.0, room.w, room.h - 24.0);
         // A window is on whole points.
-        let places = layout::corners(self.size, under_menus);
+        let places = layout::corners(self.size, room(display));
         let places = places.map(|place| self.size.at(place.x.round(), place.y.round()));
         let mut taken = taken.clone();
         taken.shapes.extend(about);
@@ -127,20 +152,32 @@ impl Card {
             window
         };
         window.setContentView(Some(&self.view));
-        let parts = self.view.subviews();
-        let text = parts.iter().find_map(|part| part.downcast::<Scroll>().ok());
-        let text = text.expect("each has its text");
+        let text = text_in(&self.view).expect("each has its text");
         text.scroll(above);
         // A picture of a view knows nothing of what its layer hides.
         text.setHidden(true);
         let card = pictured(&self.view, canvas);
         text.setHidden(false);
-        let words = pictured(&text, canvas);
+        let words = pictured(&text, canvas.zoomed());
         words.setGeometryFlipped(true);
         cut(&words, text.seen());
+        // The layer of the card counts from its bottom.
+        let area = self.view.convertRect_fromView(text.bounds(), Some(&text));
+        words.setAnchorPoint(CGPoint::ZERO);
+        words.setPosition(CGPoint::new(area.origin.x, self.size.h - area.max().y));
+        words.setAffineTransform(grown(canvas.zoom()));
         card.addSublayer(&words);
         card
     }
+}
+
+#[cfg(any(test, feature = "testing"))]
+fn text_in(view: &NSView) -> Option<Retained<Scroll>> {
+    let parts = view.subviews().to_vec();
+    parts.into_iter().find_map(|part| match part.downcast::<Scroll>() {
+        Ok(text) => Some(text),
+        Err(part) => text_in(&part),
+    })
 }
 
 /// A layer with a picture of a view, at the bottom of whatever it is put on.
@@ -170,25 +207,23 @@ fn pictured(view: &NSView, canvas: Canvas) -> Retained<CALayer> {
     layer
 }
 
-/// The glass, and the sign of who says it.
-fn painted(main: MainThreadMarker, canvas: Canvas, answer: &Drawing, size: Size) -> Retained<Sheet> {
-    let view = Sheet::new(main, size);
-    view.setWantsLayer(true);
-    let layer = view.layer().expect("it has just got one");
-    // What is around it does not fit into its window.
-    let glass = Glass::alone(canvas, canvas.look.glass());
-    glass.fit(size, layout::CARD);
-    layer.addSublayer(&glass.layer);
+/// Where it can be on a display: under the menus.
+fn room(display: Rect) -> Rect {
+    let room = display.grown(-16.0);
+    Rect::new(room.x, room.y + 24.0, room.w, room.h - 24.0)
+}
+
+/// The sign of who says it.
+fn sign_it(sheet: &Sheet, canvas: Canvas, answer: &Drawing, top: f64) {
     let mut row = Row::new(SIDE - 1.0, HEIGHT);
-    let at_sign = moved(row.put(Size::new(18.0, 18.0)), 0.0, TOP);
-    layer.addSublayer(&sign(canvas, at_sign, answer.colour));
+    let at_sign = moved(row.put(Size::new(18.0, 18.0)), 0.0, top);
+    sheet.show(&sign(canvas, at_sign, answer.colour));
     row.skip(7.0);
     if let Some(icon) = &answer.icon {
-        let area = moved(row.put(Size::new(16.0, 16.0)), 0.0, TOP);
+        let area = moved(row.put(Size::new(16.0, 16.0)), 0.0, top);
         let icon = canvas.symbol(icon, canvas.look.pen(answer.colour)[1], 13.0, area);
-        icon.iter().for_each(|icon| layer.addSublayer(icon));
+        icon.iter().for_each(|icon| sheet.show(icon));
     }
-    view
 }
 
 /// The button that takes it away.
@@ -242,6 +277,21 @@ impl Sheet {
     fn new(main: MainThreadMarker, size: Size) -> Retained<Sheet> {
         let sheet = Sheet::alloc(main).set_ivars(());
         // SAFETY: a view is made with its frame.
-        unsafe { msg_send![super(sheet), initWithFrame: rect(size.at(0.0, 0.0))] }
+        let sheet: Retained<Sheet> = unsafe { msg_send![super(sheet), initWithFrame: rect(size.at(0.0, 0.0))] };
+        sheet.setWantsLayer(true);
+        sheet
+    }
+
+    fn show(&self, layer: &CALayer) {
+        self.layer().expect("it has asked for one").addSublayer(layer);
+    }
+
+    /// With all that is on it. Gives back how large it is then.
+    fn grow(&self, by: f64) -> Size {
+        let usual = self.frame().size;
+        let size = Size::new(usual.width, usual.height).times(by);
+        self.setFrameSize(NSSize::new(size.w, size.h));
+        self.setBoundsSize(usual);
+        size
     }
 }

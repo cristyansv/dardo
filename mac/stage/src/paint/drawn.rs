@@ -91,7 +91,7 @@ impl Drawn {
             Shape::Answer(about) => {
                 let Some(card) = card else { return drawn };
                 let around = Around::new(canvas);
-                around.fit(Size::new(card.w, card.h), layout::CARD);
+                around.fit(Size::new(card.w, card.h), layout::CARD * canvas.zoom());
                 around.layer.setPosition(point(Point::new(card.x, card.y)));
                 drawn.layer.addSublayer(&around.layer);
                 if let Some(about) = about {

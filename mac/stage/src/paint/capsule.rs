@@ -1,5 +1,6 @@
 //! The sheet of glass by the companion. What is on it changes, and the glass
-//! goes from the size of the one to that of the other.
+//! goes from the size of the one to that of the other. All of it is as large
+//! as the user wants to read it.
 
 use std::time::{Duration, Instant};
 
@@ -10,12 +11,12 @@ use objc2_quartz_core::CALayer;
 use super::asking::{Asking, Button};
 use super::canvas::Canvas;
 use super::glass::{Glass, Pane};
-use super::place::rect;
+use super::place::{grown, rect};
 use super::speech::Speech;
 use super::swap::Leaving;
 use super::telling::Telling;
 use crate::bubble::Bubble;
-use crate::geometry::{Size, between, moved};
+use crate::geometry::{Size, between, larger, moved};
 use crate::layout::{self, ROUND};
 use crate::life::{Presence, earliest, ease_out, share};
 use crate::scene::Says;
@@ -27,6 +28,8 @@ pub(crate) struct Capsule {
     pub layer: Retained<CALayer>,
     canvas: Canvas,
     glass: Glass,
+    /// Makes what is on the glass larger. Its sizes are those from before that.
+    zoomed: Retained<CALayer>,
     shown: Option<Shown>,
     leaving: Leaving,
     presence: Presence,
@@ -71,11 +74,15 @@ impl Capsule {
     pub fn new(canvas: Canvas) -> Capsule {
         let layer = canvas.group();
         let glass = Glass::new(canvas, canvas.look.glass());
+        let zoomed = canvas.group();
+        zoomed.setAffineTransform(grown(canvas.zoom()));
         layer.addSublayer(&glass.layer);
+        layer.addSublayer(&zoomed);
         Capsule {
             layer,
             canvas,
             glass,
+            zoomed,
             shown: None,
             leaving: Leaving::default(),
             presence: Presence::default(),
@@ -92,11 +99,12 @@ impl Capsule {
             self.presence = Presence::at_once(says.is_some());
         }
         self.presence.be(says.is_some(), now);
+        let zoom = self.canvas.zoom();
         let opacity = self.presence.opacity(now);
         self.layer.setHidden(opacity == 0.0);
         self.layer.setOpacity(opacity as f32);
         if let Some(says) = says {
-            self.put(says, layout::is_left(middle, display), now);
+            self.put(says, layout::is_left(middle, display, zoom), now);
         } else if opacity == 0.0
             && let Some(old) = self.shown.take()
         {
@@ -104,7 +112,8 @@ impl Capsule {
             self.before = None;
         }
         let next = says.and_then(|says| self.fill(says, now));
-        self.area = self.canvas.sharp(layout::capsule(self.size, middle, display));
+        let size = self.size.times(zoom);
+        self.area = self.canvas.sharp(layout::capsule(size, middle, display, zoom));
         self.layer.setFrame(rect(self.area));
         earliest([next, self.presence.changes(now), self.leaving.sweep(now)])
     }
@@ -125,12 +134,13 @@ impl Capsule {
             On::Speech(speech) => Some(speech),
             _ => None,
         });
+        let canvas = self.canvas.zoomed();
         let on = match says {
-            Says::Bubble(bubble) => On::Speech(Speech::new(self.canvas, bubble, before)),
-            Says::Question(question) => On::Question(Asking::new(self.canvas, question, is_left)),
-            Says::Notice(notice) => On::Notice(Telling::new(self.canvas, notice, is_left)),
+            Says::Bubble(bubble) => On::Speech(Speech::new(canvas, bubble, before)),
+            Says::Question(question) => On::Question(Asking::new(canvas, question, is_left)),
+            Says::Notice(notice) => On::Notice(Telling::new(canvas, notice, is_left)),
         };
-        self.layer.addSublayer(on.layer());
+        self.zoomed.addSublayer(on.layer());
         // It has not been there before.
         on.fit(self.size, ROUND.min(self.size.h / 2.0));
         if let Some(old) = self.shown.replace(Shown { up, since, on }) {
@@ -167,11 +177,12 @@ impl Capsule {
             Some((from, _)) => between(from, goal, ease_out(way)),
             None => goal,
         };
-        let size = Size::new(self.canvas.pixel(size.w), self.canvas.pixel(size.h));
+        let canvas = self.canvas.zoomed();
+        let size = Size::new(canvas.pixel(size.w), canvas.pixel(size.h));
         if self.size != size {
             self.size = size;
             let round = ROUND.min(size.h / 2.0);
-            self.glass.fit(size, round);
+            self.glass.fit(size.times(canvas.zoom()), round * canvas.zoom());
             shown.on.fit(size, round);
         }
         let mut counts = None;
@@ -188,7 +199,7 @@ impl Capsule {
     pub fn pane(&self) -> Option<Pane> {
         self.shown.as_ref().map(|_| Pane {
             area: self.area,
-            round: ROUND.min(self.area.h / 2.0),
+            round: (ROUND * self.canvas.zoom()).min(self.area.h / 2.0),
             opacity: f64::from(self.layer.opacity()),
         })
     }
@@ -202,7 +213,10 @@ impl Capsule {
             }) => asking.buttons.as_slice(),
             _ => &[],
         };
-        let there = |(button, place): &(Button, Rect)| (*button, moved(*place, self.area.x, self.area.y));
+        let there = |(button, place): &(Button, Rect)| {
+            let place = larger(*place, self.canvas.zoom());
+            (*button, moved(place, self.area.x, self.area.y))
+        };
         buttons.iter().map(there)
     }
 }
@@ -210,7 +224,7 @@ impl Capsule {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::choices::Choices;
+    use crate::choices::{Choices, TextSize};
     use crate::layout::LINE;
     use crate::scene::Scene;
     use crate::stage::Stage;
@@ -318,22 +332,22 @@ mod tests {
     fn nothing_is_left_of_what_was_there_before() {
         let mut world = World::new(Look::default());
         // SAFETY: nobody else changes them.
-        let layers = |world: &World| unsafe { world.capsule.layer.sublayers() }.unwrap().count();
+        let layers = |world: &World| unsafe { world.capsule.zoomed.sublayers() }.map_or(0, |all| all.count());
         world.stage.say("Opening the budget", world.at(0));
         world.show(0);
         world.show(1000);
-        assert_eq!(layers(&world), 2, "the glass and the words");
+        assert_eq!(layers(&world), 1, "the words");
         world.show(4400);
         world.show(4600);
-        assert_eq!(layers(&world), 1, "they have faded");
+        assert_eq!(layers(&world), 0, "they have faded");
         world.stage.transcript("send it", world.at(5000));
         world.show(5000);
         world.show(5400);
         world.stage.ask("Press Send", Duration::from_secs(5), world.at(6000));
         world.show(6000);
-        assert_eq!(layers(&world), 3, "one goes while the other comes");
+        assert_eq!(layers(&world), 2, "one goes while the other comes");
         world.show(6300);
-        assert_eq!(layers(&world), 2, "it is gone");
+        assert_eq!(layers(&world), 1, "it is gone");
     }
 
     #[test]
@@ -346,6 +360,48 @@ mod tests {
         world.stage.say(&text, world.at(2000));
         world.show(2000);
         assert_eq!(world.show(3000).0.h, 24.0 + 7.0 * 21.0, "seven smaller ones");
+    }
+
+    #[test]
+    fn what_is_larger_has_the_same_words_on_each_line() {
+        let text = "and then one more thing about the budget ".repeat(4);
+        let area = |text_size: TextSize, tell: &dyn Fn(&mut World)| {
+            let mut world = World::new(Look {
+                text_size,
+                ..Look::default()
+            });
+            tell(&mut world);
+            world.show(0);
+            world.show(1000);
+            let buttons: Vec<_> = world.capsule.buttons().map(|(_, area)| area).collect();
+            (world.capsule.pane().unwrap().area, buttons)
+        };
+        let says = |world: &mut World| world.stage.say(&text, world.at(0));
+        let asks = |world: &mut World| world.stage.ask("Press Send", Duration::from_secs(5), world.at(0));
+        let tells = |world: &mut World| {
+            let stops = "Say “cancel” to stop";
+            world
+                .stage
+                .notice("Send “Hi” to Ana", stops, Duration::from_secs(3), world.at(0));
+        };
+        for tell in [&says as &dyn Fn(&mut World), &asks, &tells] {
+            let (usual, buttons) = area(TextSize::Standard, tell);
+            for size in [TextSize::Large, TextSize::ExtraLarge] {
+                let (larger, pressed) = area(size, tell);
+                let by = size.factor();
+                // Each line may move by half a pixel, to be sharp.
+                let is_as = |this: f64, that: f64| (this - that * by).abs() <= 2.0;
+                assert!(
+                    is_as(larger.w, usual.w) && is_as(larger.h, usual.h),
+                    "{usual:?} {larger:?}"
+                );
+                assert_eq!(pressed.len(), buttons.len());
+                for (this, that) in pressed.iter().zip(&buttons) {
+                    assert!(is_as(this.w, that.w) && is_as(this.h, that.h), "{that:?} {this:?}");
+                    assert_eq!(larger.with(*this), larger, "it is on the glass");
+                }
+            }
+        }
     }
 
     #[test]

@@ -31,6 +31,14 @@ const STEPS: usize = 8;
 /// have finished.
 const SOON: Duration = Duration::from_millis(80);
 
+/// What the model is told of words that broke off its work.
+const INTERRUPTED: &str = "[Dardo note] Those words interrupted what you were doing. If they were not for you, \
+                           carry on with it; if they change the request, follow them.";
+/// Its last line was waiting for their yes.
+const HELD_BACK: &str = "[Dardo note] Your last command was waiting for their yes, and they said that instead. If \
+                         they ask something, only answer it, in words and without a command: they say when to go on. \
+                         If they change the request, follow them. If it was not for you, carry on.";
+
 /// What a conversation is made of.
 pub struct Parts {
     /// It was told the [`crate::instructions`].
@@ -123,8 +131,8 @@ struct User {
     talking: bool,
     /// Until now; they may go on.
     said: Result<String, SpeechError>,
-    /// They began to talk while the model was at work.
-    interrupted: bool,
+    /// They began to talk while the model was at work: what it is told then.
+    interrupted: Option<&'static str>,
     /// What they said is about what was under way, or was asked.
     goes_on: bool,
     /// The question about a line that was there when they began to talk.
@@ -139,7 +147,7 @@ impl User {
             desk,
             talking: false,
             said: Ok(String::new()),
-            interrupted: false,
+            interrupted: None,
             goes_on: false,
             asked: None,
             answer: None,
@@ -164,7 +172,7 @@ impl User {
     }
 
     fn finishes(&mut self) {
-        (self.talking, self.interrupted) = (false, false);
+        (self.talking, self.interrupted) = (false, None);
         self.desk.tell(News::Talking(false));
         if let Some((question, words)) = self.asked.take().zip(self.answer.take()) {
             if !words.is_empty() {
@@ -312,13 +320,13 @@ impl Talk {
 
     /// "The next one" can be about what is under way, or was asked.
     fn goes_on(&self) -> bool {
-        self.user.interrupted || self.mind.asks
+        self.user.interrupted.is_some() || self.mind.asks
     }
 
     /// What the words so far ask for.
     fn words(&mut self) -> Option<Task> {
         let (said, interrupted, goes_on) = (self.user.words(), self.user.interrupted, self.user.goes_on);
-        if is_stop(said) || is_mute(said) || said.is_empty() && !interrupted {
+        if is_stop(said) || is_mute(said) || said.is_empty() && interrupted.is_none() {
             return None;
         }
         let order = if goes_on { None } else { self.desk.order(said) };
@@ -329,12 +337,7 @@ impl Talk {
             history.tell("[Dardo note] A noise interrupted you; no words were heard.");
         } else {
             history.tell(format!("[the user said] {said}"));
-            if interrupted {
-                history.tell(
-                    "[Dardo note] Those words interrupted what you were doing. If they were not for you, carry on \
-                     with it; if they change the request, follow them.",
-                );
-            }
+            interrupted.into_iter().for_each(|note| history.tell(note));
         }
         Some(Task {
             look: goes_on || order.is_some() || needs_screen(said),
@@ -395,8 +398,19 @@ impl Talk {
             None => {}
             Some(Event::Stop) => self.mind.break_off("not run: the user stopped it", was_waiting),
             Some(_) => {
-                self.user.interrupted |= sure;
-                let why = "not run: the user started talking over you";
+                let (why, note) = match was_waiting {
+                    true => (
+                        "not run: the user was asked about it, and said something else",
+                        HELD_BACK,
+                    ),
+                    false => ("not run: the user started talking over you", INTERRUPTED),
+                };
+                if was_waiting {
+                    self.desk.tell(News::HeldBack);
+                }
+                if sure {
+                    self.user.interrupted = Some(note);
+                }
                 self.mind.break_off(why, was_waiting);
             }
         }
@@ -702,8 +716,14 @@ mod tests {
                     assert_eq!(call.world.desk.answers.take(), [], "{said:?}");
                     let told = call.model.prompt(1);
                     let words = format!("[the user said] {}\n", said.last().unwrap());
-                    let line = "press tab (not run: the user started talking over you)";
+                    let line = "press tab (not run: the user was asked about it, and said something else)";
                     assert!(told.contains(line) && told.contains(&words), "{told}");
+                    assert!(told.contains(HELD_BACK), "{told}");
+                    let news = call.news();
+                    let held_back = news.iter().position(|news| *news == News::HeldBack);
+                    let goes_on = |news: &News| matches!(news, News::Heard { goes_on: true, .. });
+                    let heard = news.iter().position(goes_on);
+                    assert!(held_back.is_some() && held_back < heard, "{news:?}");
                 }
             })
             .await;

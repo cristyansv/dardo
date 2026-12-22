@@ -54,9 +54,9 @@ impl Asking {
         let mut row = Row::new(SIDE, about.size.h + LINE - about.pitch);
         let text = row.put(about.size);
         row.skip(SIDE);
-        let on_no = row.put(button(&no));
+        let on_no = canvas.sharp(row.put(button(&no)));
         row.skip(6.0);
-        let on_yes = row.put(button(&yes));
+        let on_yes = canvas.sharp(row.put(button(&yes)));
         row.skip((LINE - HIGH) / 2.0);
 
         let size = row.size();

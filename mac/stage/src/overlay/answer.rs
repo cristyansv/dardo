@@ -95,6 +95,7 @@ impl Shown {
             setting.canvas(home),
             number,
             &mark.drawing,
+            home.area,
             touch.clone(),
         );
         if setting.look.is_glass() {

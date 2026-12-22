@@ -171,9 +171,10 @@ impl<'a> Named<'a> {
         if element.area.w <= 0 || element.area.h <= 0 {
             return None;
         }
-        let mut names: Vec<_> = names(element).map(words).filter(|name| !name.is_empty()).collect();
-        names.push(names.concat());
-        Some(Named { element, names })
+        let mut read: Vec<_> = names(element).map(words).filter(|name| !name.is_empty()).collect();
+        read.push(read.concat());
+        read.extend(names(element).filter_map(in_parts).map(|name| words(&name)));
+        Some(Named { element, names: read })
     }
 }
 
@@ -352,6 +353,20 @@ fn names(element: &Element) -> impl Iterator<Item = &str> {
     names.into_iter().map(String::as_str)
 }
 
+/// "iMessage" is a message, too: whoever reads it off a picture may miss the i.
+fn in_parts(name: &str) -> Option<String> {
+    let mut parts = String::with_capacity(name.len() + 4);
+    let mut was_small = false;
+    for letter in name.chars() {
+        if was_small && letter.is_uppercase() {
+            parts.push(' ');
+        }
+        was_small = letter.is_lowercase();
+        parts.push(letter);
+    }
+    (parts.len() > name.len()).then_some(parts)
+}
+
 /// Small letters without accents, and without the s of a plural. The fillers
 /// count when there is nothing else: "Press" can be a link.
 fn words(text: &str) -> Vec<String> {
@@ -523,6 +538,23 @@ mod tests {
             ("To field", "To:"),
         ] {
             assert_eq!(found(target, &form), Some(id), "{target}");
+        }
+    }
+
+    #[test]
+    fn a_name_in_one_word_has_the_words_it_is_made_of() {
+        let screen = screen(json!([
+            {"role": "AXStaticText", "value": "Messages", "id": "title", "x": 90, "y": 20, "w": 60, "h": 16},
+            {"role": "AXTextArea", "placeholder": "iMessage", "id": "field", "x": 270, "y": 588, "w": 650, "h": 28},
+            {"role": "AXLink", "title": "GitHub", "id": "hub", "x": 270, "y": 700, "w": 60, "h": 20},
+        ]));
+        for (target, id) in [
+            ("Message", "field"),
+            ("the message field", "field"),
+            ("iMessage", "field"),
+            ("GitHub", "hub"),
+        ] {
+            assert_eq!(found(target, &screen), Some(id), "{target}");
         }
     }
 

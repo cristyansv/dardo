@@ -22,7 +22,7 @@ mod windows {
     use dardo_lines::testing::line;
     use dardo_protocol::Label;
     use dardo_protocol::brain::InkShape;
-    use dardo_stage::{Choices, Landing, Overlay, Stage, Touch, Waits};
+    use dardo_stage::{Choices, Landing, Overlay, Stage, TextSize, Touch, Waits};
     use dardo_system::testing::FakeDesk;
     use dardo_system::{Display, EVENT_TAG, OwnWindows, Point, Rect};
     use objc2::MainThreadMarker;
@@ -74,7 +74,7 @@ mod windows {
 
     type Test = fn(MainThreadMarker);
 
-    const TESTS: [(&str, Test); 16] = [
+    const TESTS: [(&str, Test); 19] = [
         ("each display has its own window", each_display_has_its_own_window),
         (
             "a full-screen window has no picture",
@@ -89,6 +89,12 @@ mod windows {
         ("an answer has its corner", an_answer_has_its_corner),
         ("an answer hides no words", an_answer_hides_no_words),
         ("a long answer dissolves", a_long_answer_dissolves),
+        ("a cap at an edge is whole", a_cap_at_an_edge_is_whole),
+        ("the size of what is read", the_size_of_what_is_read),
+        (
+            "a large answer fits on a small display",
+            a_large_answer_fits_on_a_small_display,
+        ),
         ("pictures of the screen", pictures_of_the_screen),
         ("a yes comes only from the user", a_yes_comes_only_from_the_user),
         ("the agent clicks through", the_agent_clicks_through),
@@ -456,6 +462,81 @@ mod windows {
         }
     }
 
+    fn a_cap_at_an_edge_is_whole(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.draw("answer \"`notes.md` has it.\"", MAIN);
+        world.frame(AWAY, 700);
+        let card = world.window_at(ANSWER);
+        card.display();
+        let text = text_in(&card.contentView().unwrap()).unwrap().layer().unwrap();
+        text.displayIfNeeded();
+        // SAFETY: nobody changes them meanwhile.
+        for letters in unsafe { text.sublayers() }.iter().flatten() {
+            let area = letters.frame();
+            assert!(area.origin.x <= 13.0 && area.max().x >= 18.0 + 70.0, "{area:?}");
+        }
+    }
+
+    fn the_size_of_what_is_read(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        let answer = "It is **done**, and it has taken an hour. ".repeat(4);
+        world.draw(&format!("answer \"{answer}\""), MAIN);
+        world.stage.label(Label::Working, world.start);
+        world.frame(AWAY, 900);
+        // How wide and high the card and the button of the pill are, where the
+        // card is, and how high its text is in points of its own.
+        let seen = |world: &World| {
+            let card = world.window_at(ANSWER);
+            assert_eq!(card.alphaValue(), 1.0);
+            let area = world.answer();
+            let text = text_in(&card.contentView().unwrap()).unwrap();
+            let bar = text.enclosingScrollView().unwrap().verticalScroller().unwrap();
+            assert!(bar.isHidden(), "all of it shows");
+            let text = text.frame().size;
+            assert_eq!((MAIN.area.w - area.right(), area.y, text.width), (16.0, 40.0, 380.0));
+            let stop = parts_of(&*world.parts(COMPANION)[0]).remove(0).accessibilityFrame();
+            [area.w, area.h, stop.size.width, text.height]
+        };
+        let usual = seen(&world);
+        for (size, by) in [
+            (TextSize::Large, 1.25),
+            (TextSize::ExtraLarge, 1.5),
+            (TextSize::Standard, 1.0),
+        ] {
+            world.stage.choose(Choices {
+                text_size: size,
+                ..Choices::default()
+            });
+            world.frame(AWAY, 1000);
+            let now = seen(&world);
+            assert_eq!([now[0], now[2]], [usual[0] * by, usual[2] * by]);
+            assert!((now[1] - usual[1] * by).abs() <= 3.0, "{size:?}: {now:?}");
+            assert!((now[3] - usual[3]).abs() <= 2.0, "it has the same lines: {now:?}");
+        }
+        assert_eq!(seen(&world), usual);
+    }
+
+    fn a_large_answer_fits_on_a_small_display(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        let small = Display {
+            area: Rect::new(0.0, 0.0, 1024.0, 640.0),
+            ..MAIN
+        };
+        world.desk.have_displays(&[small]);
+        world.stage.choose(Choices {
+            text_size: TextSize::ExtraLarge,
+            ..Choices::default()
+        });
+        world.draw(&format!("answer \"{}\"", "One more line of it. ".repeat(60)), small);
+        world.frame(AWAY, 700);
+        let card = world.window_at(ANSWER);
+        let [x, y, w, h] = frame_of(&card);
+        assert!(x >= 16.0 && y >= 16.0 && x + w <= 1008.0 && y + h <= 600.0, "{y} {h}");
+        let text = text_in(&card.contentView().unwrap()).unwrap();
+        let shows = text.enclosingScrollView().unwrap().frame().size.height;
+        assert!(shows > 300.0 && text.frame().size.height > shows, "the rest scrolls");
+    }
+
     fn pictures_of_the_screen(marker: MainThreadMarker) {
         let mut world = World::new(marker);
         world.draw("box 100 100 200 80", MAIN);
@@ -655,7 +736,11 @@ mod windows {
 
     fn buttons(view: &NSView) -> Vec<Retained<NSButton>> {
         let parts = view.subviews().to_vec();
-        parts.into_iter().filter_map(|part| part.downcast().ok()).collect()
+        let found = parts.into_iter().map(|part| match part.downcast() {
+            Ok(button) => vec![button],
+            Err(part) => buttons(&part),
+        });
+        found.flatten().collect()
     }
 
     fn what_voice_over_finds(marker: MainThreadMarker) {

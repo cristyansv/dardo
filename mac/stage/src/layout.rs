@@ -30,10 +30,11 @@ pub(crate) const ROUND: f64 = LINE / 2.0;
 /// Before its words and after them, and the longest line of them.
 pub(crate) const SIDE: f64 = 18.0;
 pub(crate) const WIDEST: f64 = 400.0;
-/// From the companion's middle to that of the button, on the other side.
-const TO_STOP: Size = Size::new(8.0, TO_CAPSULE.h + ROUND);
-/// The room for the largest one. Where there is less it hangs the other way,
-/// also when it is small: it does not jump when it grows.
+/// The button that stops the agent is on the other side, in the middle of the
+/// first line. So far beyond the companion's middle it ends.
+const BEYOND: f64 = 5.0;
+/// The room for the longest text. Where there is less it hangs the other way,
+/// also when it is short: it does not jump when it grows.
 const CAPSULE: Size = Size::new(450.0, 172.0);
 /// How round the card of an answer is.
 pub(crate) const CARD: f64 = 24.0;
@@ -155,34 +156,47 @@ pub(crate) fn close(shape: &Shape) -> Rect {
     Size::new(CLOSE, CLOSE).around(corner)
 }
 
-/// To which side things hang from the companion: 1 is right, or down.
-fn hangs(middle: Point, display: Rect) -> Size {
-    let away = |is_free: bool| if is_free { 1.0 } else { -1.0 };
+/// To which side things hang from the companion: 1 is right, or down. Where
+/// neither side has the room, to that with more of it. `zoom`: how much larger
+/// than usual they are.
+fn hangs(middle: Point, display: Rect, zoom: f64) -> Size {
     let room = display.grown(-EDGE);
+    let needs = CAPSULE.times(zoom);
+    let away = |before: f64, after: f64, needs: f64| if after >= needs.min(before) { 1.0 } else { -1.0 };
     Size::new(
-        away(middle.x + TO_CAPSULE.w + CAPSULE.w <= room.right()),
-        away(middle.y + TO_CAPSULE.h + CAPSULE.h <= room.bottom()),
+        away(
+            middle.x - TO_CAPSULE.w - room.x,
+            room.right() - middle.x - TO_CAPSULE.w,
+            needs.w,
+        ),
+        away(
+            middle.y - TO_CAPSULE.h - room.y,
+            room.bottom() - middle.y - TO_CAPSULE.h,
+            needs.h,
+        ),
     )
 }
 
 /// What the companion says or asks. It grows away from it.
-pub(crate) fn capsule(size: Size, middle: Point, display: Rect) -> Rect {
-    let to = hangs(middle, display);
+pub(crate) fn capsule(size: Size, middle: Point, display: Rect, zoom: f64) -> Rect {
+    let to = hangs(middle, display, zoom);
     let from = |to: f64, gap: f64, long: f64| to * gap + (to - 1.0) / 2.0 * long;
     let (x, y) = (from(to.w, TO_CAPSULE.w, size.w), from(to.h, TO_CAPSULE.h, size.h));
     inside(size.at(middle.x + x, middle.y + y), display.grown(-EDGE))
 }
 
 /// The button that stops the agent: always at the same place by it.
-pub(crate) fn stop(middle: Point, display: Rect) -> Rect {
-    let to = hangs(middle, display);
-    let at = middle.moved(-to.w * TO_STOP.w, to.h * TO_STOP.h);
-    inside(Size::new(STOP, STOP).around(at), display.grown(-EDGE))
+pub(crate) fn stop(middle: Point, display: Rect, zoom: f64) -> Rect {
+    let to = hangs(middle, display, zoom);
+    let size = Size::new(STOP, STOP).times(zoom);
+    let away = Size::new(size.w / 2.0 - BEYOND, TO_CAPSULE.h + ROUND * zoom);
+    let at = middle.moved(-to.w * away.w, to.h * away.h);
+    inside(size.around(at), display.grown(-EDGE))
 }
 
 /// Whether the companion is at the left of what it says.
-pub(crate) fn is_left(middle: Point, display: Rect) -> bool {
-    hangs(middle, display).w > 0.0
+pub(crate) fn is_left(middle: Point, display: Rect, zoom: f64) -> bool {
+    hangs(middle, display, zoom).w > 0.0
 }
 
 /// Its top left corner shows even when it is larger than the room.
@@ -378,18 +392,18 @@ mod tests {
     fn what_the_companion_says_leaves_free_what_it_points_at() {
         let place = |x: f64, y: f64| {
             let middle = Point::new(x, y);
-            (capsule(size(120.0), middle, DISPLAY), stop(middle, DISPLAY))
+            (capsule(size(120.0), middle, DISPLAY, 1.0), stop(middle, DISPLAY, 1.0))
         };
         let (says, button) = place(500.0, 500.0);
         assert_eq!(says, size(120.0).at(511.0, 510.0));
         assert_eq!(button, Rect::new(479.0, 519.0, STOP, STOP));
         assert!(button.right() < says.x, "and they are side by side");
         assert_eq!(button.center().y, says.center().y);
-        assert!(is_left(Point::new(500.0, 500.0), DISPLAY));
+        assert!(is_left(Point::new(500.0, 500.0), DISPLAY, 1.0));
 
         let (says, button) = place(1400.0, 500.0);
         assert_eq!(says, size(120.0).at(1269.0, 510.0), "to the left");
-        assert!(button.x > says.right() && !is_left(Point::new(1400.0, 500.0), DISPLAY));
+        assert!(button.x > says.right() && !is_left(Point::new(1400.0, 500.0), DISPLAY, 1.0));
         assert_eq!(place(500.0, 900.0).0, size(120.0).at(511.0, 846.0), "over it");
     }
 
@@ -397,12 +411,39 @@ mod tests {
     fn it_grows_away_from_the_companion_and_does_not_jump() {
         let middle = Point::new(1200.0, 900.0);
         for wide in [LINE, 200.0, 450.0] {
-            let area = capsule(size(wide), middle, DISPLAY);
+            let area = capsule(size(wide), middle, DISPLAY, 1.0);
             assert_eq!((area.right(), area.bottom()), (1189.0, 890.0));
         }
         let narrow = Rect::new(0.0, 0.0, 420.0, 160.0);
-        let area = capsule(size(300.0), Point::new(200.0, 60.0), narrow);
+        let area = capsule(size(300.0), Point::new(200.0, 60.0), narrow, 1.0);
         assert!(area.x >= 8.0 && area.right() <= 412.0, "{area:?}");
+    }
+
+    #[test]
+    fn what_is_larger_fits_on_a_small_display_too() {
+        // The smallest one that a Mac has.
+        let small = Rect::new(0.0, 0.0, 1024.0, 640.0);
+        for (display, zoom) in [(DISPLAY, 1.25), (DISPLAY, 1.5), (small, 1.0), (small, 1.5)] {
+            let room = display.grown(-EDGE);
+            for n in 0..81 {
+                let [x, y] = [n % 9, n / 9].map(|n| f64::from(n) / 8.0);
+                let middle = Point::new(60.0 + x * (display.w - 120.0), 60.0 + y * (display.h - 120.0));
+                let there = |size: Size| capsule(size.times(zoom), middle, display, zoom);
+                let (line, most, button) = (there(size(120.0)), there(CAPSULE), stop(middle, display, zoom));
+                for area in [line, most, button] {
+                    assert_eq!(room.with(area), room, "{zoom} at {middle:?}");
+                }
+                assert_eq!(button.common(line), None, "{zoom} at {middle:?}");
+                assert!((button.center().y - line.center().y).abs() < 1e-9);
+            }
+        }
+    }
+
+    #[test]
+    fn it_goes_where_there_is_more_room() {
+        let small = Rect::new(0.0, 0.0, 1024.0, 640.0);
+        assert!(is_left(Point::new(500.0, 300.0), small, 1.5));
+        assert!(!is_left(Point::new(524.0, 300.0), small, 1.5));
     }
 
     fn size(wide: f64) -> Size {

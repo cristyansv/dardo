@@ -17,7 +17,7 @@ use super::place::{point, rect};
 use super::words::{self, Style, Words};
 use crate::brand::NAME;
 use crate::colour::Colour;
-use crate::geometry::{Size, whole};
+use crate::geometry::{Size, larger, whole};
 use crate::theme::{Glow, Look, WHITE};
 
 /// What a layer has to know to look right on its display.
@@ -35,6 +35,26 @@ impl Canvas {
     /// The nearest one there is: what begins between two of them is not sharp.
     pub fn pixel(self, place: f64) -> f64 {
         (place * self.scale).round() / self.scale
+    }
+
+    /// As long as this, or up to the next pixel.
+    pub fn whole(self, length: f64) -> f64 {
+        // What ends on one is not always counted as a whole number.
+        (length * self.scale - 1e-6).ceil() / self.scale
+    }
+
+    /// How much larger than usual the user wants what is there to be read.
+    pub fn zoom(self) -> f64 {
+        self.look.text_size.factor()
+    }
+
+    /// For what lies on something that is made so much larger: it is as sharp
+    /// there.
+    pub fn zoomed(self) -> Canvas {
+        Canvas {
+            scale: self.scale * self.zoom(),
+            ..self
+        }
     }
 
     /// As large, and moved to where it is sharp.
@@ -112,7 +132,8 @@ impl Canvas {
 
     fn letters(self, words: &Words, area: Rect, is_plain: bool) -> Retained<CALayer> {
         // Some reach out of their line: a j, or a capital with two accents.
-        let around = whole(area.grown(words.letters.points / 2.0));
+        let around = area.grown(words.letters.points / 2.0);
+        let around = larger(whole(larger(around, self.scale)), 1.0 / self.scale);
         let base = self.pixel(area.center().y + words.letters.capitals() / 2.0);
         let at = Point::new(area.x - around.x, base - around.y);
         let line = words.fitted(area.w);
@@ -135,9 +156,8 @@ impl Canvas {
             .configurationByApplyingConfiguration(&NSImageSymbolConfiguration::configurationWithPaletteColors(&ink));
         let image = image.imageWithSymbolConfiguration(&look)?;
         let layer = self.group();
-        layer.setFrame(rect(
-            Size::new(image.size().width, image.size().height).around(area.center()),
-        ));
+        let size = Size::new(image.size().width, image.size().height);
+        layer.setFrame(rect(self.sharp(size.around(area.center()))));
         // SAFETY: what this returns is made to be the contents of a layer.
         unsafe { layer.setContents(Some(&image.layerContentsForContentsScale(self.scale))) };
         Some(layer)

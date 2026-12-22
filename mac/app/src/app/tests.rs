@@ -18,7 +18,7 @@ use dardo_kernel::{Config, Job};
 use dardo_protocol::Mode;
 use dardo_protocol::brain::{ClientEvent, DrawBy, DrawEvent, DrawKind};
 use dardo_stage::testing::Read;
-use dardo_stage::{Scene, Speed};
+use dardo_stage::{Scene, Speed, TextSize};
 use dardo_system::{Mapping, Point, Rect};
 use dardo_update::testing::FakeUpdates;
 use dardo_voice::{Access, Heard, Permission};
@@ -2055,10 +2055,12 @@ async fn what_they_choose_is_saved_and_holds_at_once() {
         .change(|settings| {
             settings.tolerance = Tolerance::Sensitive;
             settings.speed = Speed::Fast;
+            settings.text_size = TextSize::Large;
             settings.countdown = 99;
         })
         .await;
     assert_eq!(world.mac.guard().tolerance.get(), Tolerance::Sensitive);
+    assert_eq!(world.scene().text_size, TextSize::Large);
     let saved = Settings::load(&settings_file(&world.places()));
     assert_eq!((saved.speed, saved.countdown), (Speed::Fast, 10));
     assert_eq!((&saved, world.brain().sessions()), (&*world.view().settings, 1));

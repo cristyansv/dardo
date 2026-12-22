@@ -26,13 +26,14 @@ pub(crate) struct Stop {
 
 impl Stop {
     pub fn new(canvas: Canvas) -> Stop {
-        let size = Size::new(STOP, STOP);
+        let size = Size::new(STOP, STOP).times(canvas.zoom());
         let layer = canvas.group();
         let glass = Glass::new(canvas, canvas.look.glass());
-        glass.fit(size, STOP / 2.0);
+        glass.fit(size, size.h / 2.0);
         layer.addSublayer(&glass.layer);
-        let square = Size::new(SQUARE, SQUARE).around(size.at(0.0, 0.0).center());
-        layer.addSublayer(&canvas.fill(Outline::new().rounded(square, 2.0).path(), canvas.look.ink()));
+        let square = Size::new(SQUARE, SQUARE).times(canvas.zoom());
+        let square = Outline::new().rounded(square.around(size.at(0.0, 0.0).center()), square.h / 4.0);
+        layer.addSublayer(&canvas.fill(square.path(), canvas.look.ink()));
         Stop {
             layer,
             canvas,
@@ -52,7 +53,7 @@ impl Stop {
         let opacity = self.presence.opacity(now);
         self.layer.setHidden(opacity == 0.0);
         self.layer.setOpacity(opacity as f32);
-        let area = layout::stop(middle, display);
+        let area = layout::stop(middle, display, self.canvas.zoom());
         self.layer.setFrame(rect(area));
         self.area = is_there.then_some(area);
         earliest([from.filter(|_| !is_there), self.presence.changes(now)])
@@ -61,7 +62,7 @@ impl Stop {
     pub fn pane(&self) -> Option<Pane> {
         self.area.map(|area| Pane {
             area,
-            round: STOP / 2.0,
+            round: area.h / 2.0,
             opacity: f64::from(self.layer.opacity()),
         })
     }

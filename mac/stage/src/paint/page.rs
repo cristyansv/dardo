@@ -69,7 +69,8 @@ pub(crate) fn page(text: &str, canvas: Canvas, inks: Inks) -> Retained<NSMutable
         let pitch = if matches!(block, Block::Rule) {
             1.0
         } else {
-            letters.pitch
+            // The letters of the next one stand where they are sharp too.
+            canvas.pixel(letters.pitch)
         };
         style.setMinimumLineHeight(pitch);
         style.setMaximumLineHeight(pitch);

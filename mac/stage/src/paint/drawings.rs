@@ -186,6 +186,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::choices::TextSize;
     use crate::testing::drawn;
     use crate::theme::Look;
 
@@ -195,6 +196,7 @@ mod tests {
             is_strong: false,
             is_still: false,
             is_opaque: false,
+            text_size: TextSize::Standard,
         },
         scale: 2.0,
         still_at: None,
@@ -373,5 +375,28 @@ mod tests {
         let (done, this) = ("answer \"It is done.\"", "answer 100 100 \"It is this one.\"");
         assert_eq!([parts(done, None), parts(done, card)], [0, 1], "its shadow");
         assert_eq!(parts(this, card), 2, "and a line to what it is about");
+    }
+
+    #[test]
+    fn what_is_around_a_larger_card_has_its_corners() {
+        let start = Instant::now();
+        let round = |text_size: TextSize| {
+            let (scene, display) = drawn(&["answer \"It is done.\""], start);
+            let look = Look {
+                text_size,
+                ..CANVAS.look
+            };
+            let mut drawings = Drawings::new(Canvas { look, ..CANVAS }, display);
+            let card = Rect::new(400.0, 40.0, 380.0, 120.0);
+            drawings.show(&scene, Some((scene.marks[0].number, card)), start);
+            let last = |layer: &CALayer| {
+                // SAFETY: nobody changes them meanwhile.
+                let parts = unsafe { layer.sublayers() };
+                parts.and_then(|parts| parts.lastObject()).expect("it has some")
+            };
+            last(&last(&drawings.marks[0].drawn.layer)).cornerRadius()
+        };
+        let more = round(TextSize::ExtraLarge) - round(TextSize::Standard);
+        assert_eq!(more, 0.5 * crate::layout::CARD);
     }
 }
