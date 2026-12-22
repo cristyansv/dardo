@@ -1,14 +1,16 @@
 //! What the user can say, and what comes of it.
 
-use freefall_instant::{InstantError, Intent, Scrolled, Situation, did_not_run, pixel_at, recognize};
+use freefall_instant::{InstantError, Intent, Last, Situation, did_not_run, pixel_at, recognize};
 use freefall_kernel::{Frame, Platform};
+use freefall_lines::testing::line as command;
 use freefall_protocol::brain::{FrameMeta, Point};
 
 const MAC: Situation = Situation {
     platform: Platform::Macos,
     app: Some("Safari"),
     now: 100.0,
-    last_scroll: None,
+    last: None,
+    overheard: false,
 };
 const WINDOWS: Situation = Situation {
     platform: Platform::Windows,
@@ -84,18 +86,14 @@ fn a_very_small_frame_still_scrolls_by_a_notch() {
 #[test]
 fn again_means_the_scroll_of_the_last_seconds() {
     let after = |ago, dy| Situation {
-        last_scroll: Some(Scrolled {
-            at: MAC.now - ago,
-            dx: 0,
-            dy,
-        }),
+        last: Last::of(&command(&format!("scroll 0 0 0 {dy}")), MAC.now - ago),
         ..MAC
     };
     assert_lines(
         after(14.9, 360),
         &[
             ("again", "scroll 640 400 0 360"),
-            ("keep going", "scroll 640 400 0 360"),
+            ("keep scrolling", "scroll 640 400 0 360"),
             ("another one", "scroll 640 400 0 360"),
             ("a little more", "scroll 640 400 0 180"),
         ],
@@ -112,7 +110,14 @@ fn again_means_the_scroll_of_the_last_seconds() {
     assert_lines(MAC, &[("one more page", "scroll 640 400 0 680")]);
     assert_for_the_model(
         MAC,
-        &["again", "a little more", "another", "another one", "another tab"],
+        &[
+            "again",
+            "a little more",
+            "another",
+            "another one",
+            "another tab",
+            "next page",
+        ],
     );
 }
 
@@ -221,6 +226,10 @@ fn opens_apps_and_folders_by_name() {
             ("open com.apple.Safari", "open \"com.apple.Safari\""),
             ("open README.md", "open \"README.md\""),
             ("open budget.csv", "open \"budget.csv\""),
+            // Whoever writes to the agent may leave the capital letter out.
+            ("abre slack", "open \"slack\""),
+            ("abre la calculadora", "open \"calculadora\""),
+            ("open the preview", "open \"preview\""),
             ("open /tmp/example.org", "open \"/tmp/example.org\""),
         ],
     );
@@ -230,6 +239,9 @@ fn opens_apps_and_folders_by_name() {
             "open",
             "open it",
             "open settings and turn on dark mode",
+            "abre los ajustes y activa el modo oscuro",
+            "abre el correo de Ana",
+            "abre una nueva factura",
             "open the file in Preview",
             "open one two three four five",
         ],
@@ -295,8 +307,8 @@ fn the_shortcuts_of_a_browser_in_two_languages() {
         ("Atrás", "cmd+[", "alt+left"),
         ("atra\u{301}s", "cmd+[", "alt+left"),
         ("volver atras", "cmd+[", "alt+left"),
+        ("¿Puedes volver atrás?", "cmd+[", "alt+left"),
         ("go forward", "cmd+]", "alt+right"),
-        ("¡adelante!", "cmd+]", "alt+right"),
         ("Reload the page", "cmd+r", "control+r"),
         ("recarga la página", "cmd+r", "control+r"),
         ("open a new tab", "cmd+t", "control+t"),
@@ -322,9 +334,10 @@ fn the_shortcuts_of_a_browser_in_two_languages() {
             "go back and close it",
             "undo the last three edits",
             "forward",
+            "¡adelante!",
+            "volver",
             "reload the app",
             "new tab with gmail",
-            "¿Puedes volver atrás?",
             "busca Jev en esta página",
             // Words to act on, not a wish.
             "\"undo\"",

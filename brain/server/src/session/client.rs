@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use freefall_gate::Keyboard;
-use freefall_instant::Scrolled;
+use freefall_instant::Last;
 use freefall_lines::Element;
 use freefall_planner::LineId;
 use freefall_protocol::brain::{AxResult, CommandResult, CommandResults, ConfirmReply};
@@ -28,8 +28,8 @@ pub struct Client {
     pub reported: Reported,
     /// What the lines hold down there.
     pub keyboard: Rc<Keyboard>,
-    /// For "again", whoever scrolled.
-    pub last_scroll: Cell<Option<Scrolled>>,
+    /// For "again" and "a bit more", whoever did it.
+    pub last: Cell<Option<Last>>,
     /// How many lines began so far. The next one has the next number.
     lines: Cell<LineId>,
     questions: Cell<u64>,
@@ -44,7 +44,7 @@ impl Client {
             wire,
             reported: Reported::default(),
             keyboard: Rc::default(),
-            last_scroll: Cell::default(),
+            last: Cell::default(),
             lines: Cell::default(),
             questions: Cell::default(),
             results: Waiting::default(),

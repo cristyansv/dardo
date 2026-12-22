@@ -1,0 +1,722 @@
+//! What somebody says while the microphone is open, as a speech model writes
+//! it: some of it is an order, and much of it is not.
+
+use freefall_instant::{Intent, Last, Situation, recognize};
+use freefall_kernel::{Frame, Platform};
+use freefall_lines::testing::line as command;
+
+const LIVE: Situation = Situation {
+    platform: Platform::Macos,
+    app: Some("Google Chrome"),
+    now: 100.0,
+    last: None,
+    overheard: true,
+};
+
+fn line_in(situation: Situation, text: &str) -> Option<String> {
+    let intent = recognize(text, &situation)?;
+    Some(intent.line(&Frame::new([], 1280, 800, 0.0), None).unwrap())
+}
+
+/// Each line, and all the ways to ask for it.
+fn assert_orders(situation: Situation, table: &[(&str, &[&str])]) {
+    for (line, texts) in table {
+        for text in *texts {
+            assert_eq!(line_in(situation, text).as_deref(), Some(*line), "{text:?}");
+        }
+    }
+}
+
+fn assert_for_the_model(situation: Situation, texts: &[&str]) {
+    for text in texts {
+        assert_eq!(recognize(text, &situation), None, "{text:?}");
+    }
+}
+
+/// Three seconds after that line ran.
+fn after(line: &str) -> Situation<'static> {
+    let last = Last::of(&command(line), LIVE.now - 3.0);
+    Situation { last, ..LIVE }
+}
+
+#[test]
+fn an_app_opens_by_its_name() {
+    assert_orders(
+        LIVE,
+        &[
+            (
+                "open \"Safari\"",
+                &["Abre Safari.", "Ábreme Safari", "Open Safari.", "Vale. Abre Safari."],
+            ),
+            (
+                "open \"Slack\"",
+                &[
+                    "Ábreme Slack",
+                    "¿Puedes abrir Slack?",
+                    "¿Me abres Slack?",
+                    "¿Me puedes abrir Slack, por favor?",
+                    "¿Podrías abrirme Slack?",
+                    "Oye, abre Slack, porfa.",
+                    "Venga, abre Slack.",
+                    "Can you open Slack?",
+                    "Could you please open Slack?",
+                    "Okay, open Slack, please.",
+                    "Open Slack, thanks.",
+                ],
+            ),
+            ("open \"Notion\"", &["Open Notion", "Abre Notion."]),
+            ("open \"Spotify\"", &["Abre el Spotify.", "Ábreme el Spotify"]),
+            ("open \"App Store\"", &["Open the App Store.", "Abre la App Store."]),
+            ("open \"iTerm\"", &["Abre el iTerm."]),
+            ("open \"Mail\"", &["Abre Mail.", "Open the Mail app."]),
+            ("open \"Visual Studio Code\"", &["Abre Visual Studio Code."]),
+            ("open \"reloj\"", &["Abre reloj."]),
+            ("open \"Ajustes del Sistema\"", &["Abre Ajustes del Sistema."]),
+            // With the word for it, any name is one.
+            (
+                "open \"notas\"",
+                &["Abre la app de notas.", "Abre la aplicación notas."],
+            ),
+            ("open \"descargas\"", &["Abre la carpeta de descargas."]),
+            (
+                "open \"https://google.com\"",
+                &["Abre google.com.", "Can you open google.com?"],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_tabs_and_pages_of_a_browser() {
+    assert_orders(
+        LIVE,
+        &[
+            (
+                "press cmd+t",
+                &[
+                    "Nueva pestaña.",
+                    "Abre una pestaña.",
+                    "Abre una pestaña nueva.",
+                    "Ábreme otra pestaña.",
+                    "Abre un tab nuevo.",
+                    "Open a new tab.",
+                    "Open another tab.",
+                ],
+            ),
+            (
+                "press cmd+w",
+                &[
+                    "Cierra la pestaña.",
+                    "Cierra esta pestaña, por favor.",
+                    "Cierra el tab.",
+                    "¿Puedes cerrar la pestaña?",
+                    "Close the tab.",
+                    "Close this tab.",
+                ],
+            ),
+            (
+                "press control+tab",
+                &[
+                    "Siguiente pestaña.",
+                    "Siguiente tab.",
+                    "Ve a la siguiente pestaña.",
+                    "Pasa a la pestaña siguiente.",
+                    "Next tab.",
+                    "Switch to the next tab.",
+                ],
+            ),
+            (
+                "press control+shift+tab",
+                &[
+                    "Pestaña anterior.",
+                    "Tab anterior.",
+                    "Vuelve a la pestaña anterior.",
+                    "Previous tab.",
+                ],
+            ),
+            (
+                "press cmd+[",
+                &[
+                    "Atrás.",
+                    "Vuelve atrás.",
+                    "Ve para atrás.",
+                    "¿Puedes volver atrás?",
+                    "Vuelve a la página anterior.",
+                    "Go back.",
+                ],
+            ),
+            ("press cmd+]", &["Ve hacia adelante.", "Go forward."]),
+            (
+                "press cmd+r",
+                &["Recarga la página.", "Refresca la página.", "Reload the page."],
+            ),
+        ],
+    );
+    let elsewhere = Situation {
+        app: Some("Slack"),
+        ..LIVE
+    };
+    assert_for_the_model(
+        elsewhere,
+        &["Nueva pestaña.", "Cierra la pestaña.", "Atrás.", "Recarga."],
+    );
+}
+
+#[test]
+fn what_an_edit_menu_does() {
+    assert_orders(
+        LIVE,
+        &[
+            (
+                "press cmd+z",
+                &["Deshaz.", "Deshazlo.", "Deshaz eso.", "Undo.", "Undo that."],
+            ),
+            (
+                "press cmd+c",
+                &["Copia.", "Copia esto.", "Cópialo.", "Copy.", "Copy this."],
+            ),
+            (
+                "press cmd+v",
+                &["Pega.", "Pégalo.", "Pega esto.", "Paste.", "Paste it."],
+            ),
+            ("press cmd+a", &["Selecciona todo.", "Seleccionar todo.", "Select all."]),
+        ],
+    );
+    // In a terminal, control+c stops the program that runs.
+    let linux = Situation {
+        platform: Platform::Linux,
+        app: Some("Firefox"),
+        ..LIVE
+    };
+    assert_for_the_model(linux, &["Copia.", "Pega.", "Select all."]);
+}
+
+#[test]
+fn the_sound_the_music_and_the_brightness() {
+    assert_orders(
+        LIVE,
+        &[
+            (
+                "press volumeup+volumeup",
+                &[
+                    "Sube el volumen.",
+                    "Súbeme el volumen",
+                    "¿Me subes el volumen?",
+                    "¿Puedes subir el volumen?",
+                    "Sube la música.",
+                    "Más volumen.",
+                    "Pon la música más alta.",
+                    "Turn it up.",
+                    "Turn the volume up.",
+                    "Volume up.",
+                    "Louder.",
+                ],
+            ),
+            (
+                "press volumeup",
+                &[
+                    "Sube un poco el volumen.",
+                    "Sube el volumen un poco.",
+                    "Sube un pelín la música.",
+                    "Un poco más de volumen, por favor.",
+                    "Turn it up a bit.",
+                    "A little louder.",
+                ],
+            ),
+            (
+                "press volumedown+volumedown",
+                &[
+                    "Baja el volumen.",
+                    "Baja la música.",
+                    "Menos volumen.",
+                    "Turn it down.",
+                    "Quieter, please.",
+                ],
+            ),
+            (
+                "press volumedown",
+                &[
+                    "Baja el volumen un poquito.",
+                    "¿Puedes bajar un poco la música?",
+                    "Turn the music down a little bit.",
+                ],
+            ),
+            (
+                "press mute",
+                &[
+                    "Mute.",
+                    "Silencia el sonido.",
+                    "Quita el sonido.",
+                    "Mute the sound.",
+                    "Pon el Mac en silencio.",
+                ],
+            ),
+            // Louder ends the silence, and softer makes it as loud as before.
+            (
+                "press volumeup+volumedown",
+                &["Unmute.", "Activa el sonido.", "Vuelve a poner el sonido."],
+            ),
+            (
+                "press playpause",
+                &[
+                    "Pausa.",
+                    "Pausa la música.",
+                    "Apaga la música.",
+                    "Pause.",
+                    "Pause the video.",
+                    "Stop the music.",
+                    "Reanuda la música.",
+                    "Vuelve a poner la música.",
+                    "Quita la pausa.",
+                    "Resume the music.",
+                ],
+            ),
+            (
+                "press nexttrack",
+                &[
+                    "Siguiente canción.",
+                    "Pon la siguiente canción.",
+                    "¿Me pones la siguiente canción?",
+                    "Pasa a la siguiente canción.",
+                    "Pasa de canción.",
+                    "Cambia de canción.",
+                    "Salta esta canción.",
+                    "Pon otra canción.",
+                    "Next song.",
+                    "Skip this song.",
+                    "Play the next track.",
+                ],
+            ),
+            (
+                "press previoustrack",
+                &["Canción anterior.", "Vuelve a la canción anterior.", "Previous song."],
+            ),
+            (
+                "press brightnessup+brightnessup",
+                &[
+                    "Sube el brillo.",
+                    "Más brillo.",
+                    "Sube el brillo de la pantalla.",
+                    "Make the screen brighter.",
+                ],
+            ),
+            (
+                "press brightnessdown",
+                &[
+                    "Baja un poco el brillo.",
+                    "Dim the screen a bit.",
+                    "Turn down the brightness a little.",
+                ],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_page_scrolls_in_spanish() {
+    assert_orders(
+        LIVE,
+        &[
+            (
+                "scroll 640 400 0 120",
+                &[
+                    "Baja un poco.",
+                    "Baja un poquito.",
+                    "Baja un poco más.",
+                    "¿Puedes bajar un poco?",
+                ],
+            ),
+            (
+                "scroll 640 400 0 -120",
+                &["Sube un poco.", "Haz scroll hacia arriba un poco."],
+            ),
+            (
+                "scroll 640 400 0 360",
+                &[
+                    "Haz scroll hacia abajo.",
+                    "Haz scroll.",
+                    "Scroll down.",
+                    "Baja más.",
+                    "Sigue bajando.",
+                ],
+            ),
+            ("scroll 640 400 0 680", &["Baja una página.", "Página abajo."]),
+            ("scroll 640 400 0 -1360", &["Sube dos páginas.", "Sube 2 páginas."]),
+            ("scroll 640 400 0 340", &["Baja media página."]),
+        ],
+    );
+}
+
+#[test]
+fn right_after_an_order_a_word_is_enough() {
+    assert_orders(
+        after("press volumeup+volumeup"),
+        &[
+            (
+                "press volumeup+volumeup",
+                &["Más.", "Otra vez.", "Más alto.", "Súbelo.", "Again.", "More."],
+            ),
+            ("press volumeup", &["Un poco más.", "Sube un poco.", "A bit more."]),
+            (
+                "press volumedown+volumedown",
+                &["Baja.", "Baja más.", "Más bajo.", "Bájalo.", "Sigue bajando."],
+            ),
+            (
+                "press volumedown",
+                &["Baja un poco.", "Baja un poco más.", "Un poco más bajo."],
+            ),
+        ],
+    );
+    assert_orders(
+        after("press brightnessdown"),
+        &[
+            ("press brightnessdown+brightnessdown", &["Más.", "Baja."]),
+            ("press brightnessup", &["Sube un poco."]),
+        ],
+    );
+    assert_orders(
+        after("press nexttrack"),
+        &[
+            (
+                "press nexttrack",
+                &["Otra.", "Siguiente.", "La siguiente.", "Next.", "Another one."],
+            ),
+            ("press previoustrack", &["La anterior.", "Anterior."]),
+        ],
+    );
+    assert_orders(
+        after("press playpause"),
+        &[("press playpause", &["Play.", "Dale al play."])],
+    );
+    assert_orders(
+        after("scroll 640 400 0 680"),
+        &[
+            (
+                "scroll 640 400 0 680",
+                &["Más.", "Baja.", "Baja más.", "Más abajo.", "Otra vez."],
+            ),
+            ("scroll 640 400 0 340", &["Un poco más.", "Baja un poco."]),
+            ("scroll 640 400 0 -680", &["Sube.", "Más arriba."]),
+        ],
+    );
+    // Now it is a file.
+    assert_for_the_model(after("scroll 640 400 0 680"), &["Súbelo.", "Bájalo.", "Más alto."]);
+    // Of the song, or of the page?
+    for line in ["press nexttrack", "press mute", "press playpause"] {
+        assert_for_the_model(
+            after(line),
+            &["Más.", "Más alto.", "Baja.", "Baja un poco.", "Sube más.", "Súbelo."],
+        );
+    }
+    // One further, or this one from the start?
+    assert_for_the_model(after("press nexttrack"), &["Otra vez.", "Again.", "Un poco más."]);
+    assert_for_the_model(after("click 10 10"), &["Más.", "Baja.", "Otra vez.", "Más alto."]);
+    let long_ago = Situation {
+        last: Last::of(&command("press volumeup"), LIVE.now - 16.0),
+        ..LIVE
+    };
+    assert_for_the_model(long_ago, &["Más.", "Otra vez.", "Baja.", "Un poco más.", "Más alto."]);
+    // Then it is about the page.
+    assert_orders(long_ago, &[("scroll 640 400 0 120", &["Baja un poco."])]);
+}
+
+/// Whoever wants one of these waits a second for the model. That is better
+/// than a page that is gone, or music in the middle of a call.
+#[test]
+fn whatever_could_mean_something_else_is_for_the_model() {
+    let words = [
+        // More than the order.
+        "Abre el último correo de Ana.",
+        "Abre Slack y dime si hay algo nuevo.",
+        "Abre WhatsApp y escribe a mi hermana que llego tarde.",
+        "Abre el Finder y entra en Downloads.",
+        "Abre Slack en otra pantalla.",
+        "Abre Notion, por favor, y busca las notas de ayer.",
+        "Open Safari and search for flights to London.",
+        "Open Slack in a new window.",
+        "Baja el volumen a la mitad.",
+        "Baja el volumen al 20.",
+        "Baja el volumen al 20 %.",
+        "Baja el volumen de Spotify.",
+        "Baja el volumen de la tele.",
+        "Sube el volumen al máximo en los ajustes.",
+        "Sube el volumen y pon la siguiente canción.",
+        "Sube mucho el volumen.",
+        "Turn the volume down to ten percent.",
+        "Turn it up to eleven.",
+        "Sube el brillo de la foto.",
+        "Baja el brillo del monitor de la izquierda.",
+        "Cierra la pestaña de YouTube.",
+        "Cierra todas las pestañas.",
+        "Cierra las otras pestañas.",
+        "Close the tab with the invoice.",
+        "Copia el enlace y pégalo en Notion.",
+        "Copia el texto de arriba.",
+        "Selecciona todo el texto y hazlo más grande.",
+        "Deshaz los últimos tres cambios.",
+        "Deshaz el commit.",
+        "Vuelve atrás y ciérralo.",
+        // Of a video, most likely.
+        "Vuelve un poco atrás.",
+        "Go back a bit.",
+        "Pausa un poco.",
+        "Baja hasta el final.",
+        "Baja al último mensaje.",
+        "Siguiente canción de Rosalía.",
+        "Pon la canción de ayer.",
+        // Something to do with a thing on the screen, not with the Mac.
+        "Sube el archivo.",
+        "Sube los cambios.",
+        "Sube el commit.",
+        "Súbelo a GitHub.",
+        "Súbelo.",
+        "Sube el vídeo a YouTube.",
+        "Sube el vídeo.",
+        "Sube el audio.",
+        "Sube la página.",
+        "Sube el precio.",
+        "Baja el archivo.",
+        "Baja el PDF.",
+        "Bájalo.",
+        "Bájame el vídeo.",
+        "Baja la factura.",
+        "Abre el archivo.",
+        "Abre el documento.",
+        "Abre la última factura.",
+        "Abre el correo.",
+        "Abre el mail.",
+        "Abre el Mail.",
+        "Abre el calendario.",
+        "Abre el Calendar.",
+        "Abre las fotos.",
+        "Abre los ajustes.",
+        "Abre Ajustes.",
+        "Abre Settings.",
+        "Abre la home.",
+        "Abre Home.",
+        "Abre la preview.",
+        "Open preview.",
+        "Open the console.",
+        "Abre la consola.",
+        "Abre un pull request.",
+        "Abre el pull request.",
+        "Abre una cuenta.",
+        "Abre otra.",
+        "Abre esto.",
+        "Ábrelo.",
+        "Abre más.",
+        "Abre.",
+        "Open it.",
+        "Open it here.",
+        "Open the file.",
+        "Open the door.",
+        "Open a ticket.",
+        "Cierra el trato.",
+        "Cierra el ticket.",
+        "Cierra la ventana.",
+        "Cierra esto.",
+        "Cierra Slack.",
+        "Ciérralo.",
+        "Close the deal.",
+        "Close it.",
+        "Página siguiente.",
+        "La página siguiente.",
+        "Next page.",
+        "Siguiente paso.",
+        "Next step.",
+        "Siguiente pregunta.",
+        "Siguiente tema.",
+        "Siguiente vídeo.",
+        "Siguiente episodio.",
+        "Pégalo aquí.",
+        "Paste it here.",
+        "Cópialo en un documento.",
+        "Copia de seguridad.",
+        "Silencia la conversación.",
+        "Silencia todas las respuestas.",
+        "Mute the channel.",
+        "Mute the conversation.",
+        "Pausa la campaña.",
+        "Pausa el deploy.",
+        "Pause the campaign.",
+        "Apaga el ordenador.",
+        "Quita la música.",
+        "Quita la música del vídeo.",
+        "Pon música.",
+        "Play.",
+        "Play the video of Ana.",
+        "Dale al play.",
+        "Más claro.",
+        "Darker.",
+        "Brighter.",
+        // For a person, or about one.
+        "Baja la voz.",
+        "Sube la voz.",
+        "Baja un poco la voz.",
+        "Baja a comer.",
+        "Baja ya.",
+        "Baja.",
+        "Sube.",
+        "Sube a casa.",
+        "Sube al coche.",
+        "Baja del sofá.",
+        "Baja la persiana.",
+        "Baja la tele.",
+        "Sube un poco la persiana.",
+        "Abre la puerta.",
+        "Ábreme la puerta.",
+        "¿Me abres la puerta?",
+        "Abre la ventana.",
+        "Abre los ojos.",
+        "Abre la boca.",
+        "Abre la bolsa.",
+        "Abre un poco la ventana.",
+        "Cierra la puerta.",
+        "Cierra la boca.",
+        "Cierra el pico.",
+        "Cierra los ojos.",
+        "Vuelve.",
+        "Vuelve pronto.",
+        "Vuelve a casa.",
+        "¿Puedes volver?",
+        "Pasa.",
+        "Pasa, pasa.",
+        "Pásame la canción.",
+        "Pasa la canción.",
+        "Adelante.",
+        "¡Adelante!",
+        "Go ahead.",
+        "Forward.",
+        "Avanza.",
+        "Espera.",
+        "Silencio.",
+        "Silencio, por favor.",
+        "Sigue.",
+        "Continúa.",
+        "Keep going.",
+        "Go on.",
+        "Come back.",
+        "Copy that.",
+        "Got it.",
+        "You're on mute.",
+        "Estás en mute.",
+        "Estás en silencio.",
+        "Mute yourself.",
+        "Silencia el micro.",
+        "Mute the mic.",
+        "Haz una pausa.",
+        "Una pausa.",
+        "Hacemos una pausa.",
+        "Take a break.",
+        "Cambia de tema.",
+        "Pega un grito.",
+        "Pégame.",
+        "¿Me pegas?",
+        "No pega.",
+        "¿Pega?",
+        "Turn him down.",
+        "Turn down the offer.",
+        "Turn it off.",
+        "Turn around.",
+        "Undo the damage.",
+        "Shut up.",
+        // Said about something, or not an order at all.
+        "¿Sube el volumen?",
+        "¿Abre Safari?",
+        "¿Abres Slack?",
+        "Abres Slack.",
+        "No abras Slack.",
+        "No, la anterior.",
+        "No bajes el volumen.",
+        "No subas la música.",
+        "Ha subido el volumen.",
+        "El volumen está muy alto.",
+        "Don't turn it up.",
+        "I turned it up.",
+        "Is it louder?",
+        "He's going back.",
+        "Atrás del todo.",
+        "Está atrás.",
+        "La pestaña siguiente está vacía.",
+        "Baja mucho.",
+        "Sube cinco.",
+        "Bajan un poco.",
+        "Un poco.",
+        "Un poco más.",
+        "Más.",
+        "Otra vez.",
+        "Otra.",
+        "Again.",
+        "More.",
+        "Siguiente.",
+        "La siguiente.",
+        "Next.",
+        "Skip.",
+        "Anterior.",
+        "Más alto.",
+        "Más bajo.",
+        "Más abajo.",
+        "Next week.",
+        "Next, please.",
+        "Volumen.",
+        "Música.",
+        "Brillo.",
+        "La pestaña.",
+        "Pestaña.",
+        // The end of what somebody began before a pause.
+        "La siguiente pestaña.",
+        "La pestaña anterior.",
+        "La siguiente canción.",
+        "The next song.",
+        // The answer to a question of the agent.
+        "Actualiza.",
+        "Sí.",
+        "Dale.",
+        "Vale.",
+        "Hazlo.",
+        "Yes, do it.",
+        "Deshacerlo todo.",
+        "Todo.",
+        // "Para" is "for", too: what comes after a pause.
+        "Para el vídeo.",
+        "Para la música.",
+        "Para la siguiente canción.",
+        // A stop is not for here.
+        "Para.",
+        "Stop.",
+        "Para ya.",
+        // Whoever helps somebody else on a call says these, too.
+        "Press enter.",
+        "Press command T.",
+        "Type hello.",
+        "Type B is better.",
+        "Click.",
+        "Click here.",
+        "Double click.",
+    ];
+    assert_for_the_model(LIVE, &words);
+    // Nor with another app in front.
+    let slack = Situation {
+        app: Some("Slack"),
+        ..LIVE
+    };
+    assert_for_the_model(slack, &words);
+}
+
+/// Then the words are for the model after all: "abre Internet".
+#[test]
+fn only_a_name_that_nobody_has_costs_nothing() {
+    let may_miss = |text| recognize(text, &LIVE).unwrap().may_miss();
+    for text in [
+        "Abre Internet.",
+        "Abre el PDF.",
+        "Open Gmail.",
+        "Abre la carpeta de facturas.",
+    ] {
+        assert!(may_miss(text), "{text}");
+    }
+    for text in ["Abre google.com.", "Mute.", "Cierra la pestaña.", "Baja un poco."] {
+        assert!(!may_miss(text), "{text}");
+    }
+    assert!(!Intent::Click.may_miss());
+}
