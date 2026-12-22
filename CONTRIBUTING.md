@@ -31,6 +31,13 @@ things are and which rules the code keeps.
   FREEFALL_MAC=1 cargo test -p freefall-hands --test settings
   ```
 
+  One scrolls a page in a window of its own, and in a Chrome with a profile of
+  its own, which closes again:
+
+  ```sh
+  FREEFALL_MAC=1 cargo test -p freefall-hands --test scroll
+  ```
+
 - To see the windows of the app without the app:
   `cargo run -p freefall-ui --example shots -- some/folder`.
 
