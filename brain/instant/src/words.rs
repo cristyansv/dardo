@@ -34,7 +34,7 @@ const ASKING: [&[&str]; 6] = [
 const AFTER: [&[&str]; 5] = [&["please"], &["thanks"], &["por", "favor"], &["porfa"], &["gracias"]];
 
 /// Spanish verbs as an order says them, and the other ways to ask for it.
-const VERBS: [(&str, &[&str]); 27] = [
+const VERBS: [(&str, &[&str]); 28] = [
     ("abre", &["abrir", "abra", "abreme", "abrirme", "me abres"]),
     ("activa", &["activar"]),
     ("actualiza", &["actualizar"]),
@@ -48,6 +48,7 @@ const VERBS: [(&str, &[&str]); 27] = [
     ("deshaz", &["deshacer", "deshace"]),
     ("deshazlo", &["deshacerlo"]),
     ("haz", &["hacer"]),
+    ("para", &["parar", "me paras"]),
     ("pasa", &["pasar"]),
     ("pausa", &["pausar"]),
     ("pega", &["pegar"]),
