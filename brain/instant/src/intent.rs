@@ -41,12 +41,17 @@ impl Intent {
         matches!(self, Intent::Open(name) if !is_link(name))
     }
 
+    /// The keys for the sound need none.
+    pub fn needs_an_app(&self) -> bool {
+        !matches!(self, Intent::Press(keys) if keys.split('+').all(is_media))
+    }
+
     /// Whether it does no harm when the user had not finished: "next song" was
     /// the start of "next song by Rosalía".
     pub fn is_harmless(&self) -> bool {
         match self {
             Intent::Open(_) | Intent::Scroll { .. } | Intent::ScrollPages(_) => true,
-            Intent::Press(keys) => keys.split('+').all(is_media),
+            Intent::Press(_) => !self.needs_an_app(),
             Intent::Type(_) | Intent::Click | Intent::DoubleClick | Intent::RightClick => false,
         }
     }

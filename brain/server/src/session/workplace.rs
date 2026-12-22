@@ -1,7 +1,7 @@
 //! What every run of lines shares, whoever wrote them: the app and its
 //! screen, the task list, the keyboard and the one turn to act.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::pin::pin;
 use std::rc::Rc;
 
@@ -11,8 +11,11 @@ use freefall_kernel::clock::seconds;
 use freefall_kernel::job::unless;
 use freefall_kernel::model::Space;
 use freefall_kernel::{Config, Decider, SessionClock};
+use freefall_lines::keys::is_media;
+use freefall_lines::{Effect, Grammar, Verb};
 use freefall_planner::{ElementStore, Ended, Forecast, Ids, Journal, Parts, Runner, Settings};
-use freefall_protocol::{Label, Mode};
+use freefall_protocol::brain::{LiveActivity, Speaker};
+use freefall_protocol::{Label, Mode, ev};
 use tokio::sync::oneshot;
 use tokio::task::spawn_local;
 
@@ -26,6 +29,15 @@ use super::terms::Terms;
 use super::wire::Wire;
 use crate::services::{Judge, Services};
 
+/// Whose lines go on from each other: in Background one that says no place goes
+/// where the last one worked. A task and an Insert go on from nobody's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum By {
+    Live,
+    /// Another program, through a call.
+    Program,
+}
+
 pub struct Workplace {
     pub config: Rc<Config>,
     pub services: Rc<dyn Services>,
@@ -37,6 +49,8 @@ pub struct Workplace {
     pub floor: Rc<Floor>,
     pub journal: Rc<dyn Journal>,
     forecast: Rc<RefCell<Forecast>>,
+    /// Whose line needed an app last. `None`: the app forgot where it worked.
+    last_by: Cell<Option<By>>,
 }
 
 impl Workplace {
@@ -60,6 +74,7 @@ impl Workplace {
             board: Board::new(ids, wire),
             floor: Rc::new(Floor::new(move || resting.rest(Label::Listening))),
             forecast: Rc::new(RefCell::new(Forecast::new(terms.platform))),
+            last_by: Cell::default(),
             terms: Rc::new(terms),
             config,
             services,
@@ -80,6 +95,46 @@ impl Workplace {
 
     pub fn error(&self, code: &str, message: impl Into<String>) {
         self.client.wire.error(code, message);
+    }
+
+    /// A line that needs an app is next.
+    pub fn next_by(&self, by: By) {
+        if self.last_by.get().is_some_and(|last| last != by) {
+            self.start_afresh();
+            self.forgot();
+        }
+        self.last_by.set(Some(by));
+    }
+
+    /// The user says something new to Live. A program goes on with its lines,
+    /// whatever is said beside it.
+    pub fn begins(&self) {
+        if self.last_by.get() != Some(By::Program) {
+            self.last_by.take();
+            self.start_afresh();
+        }
+    }
+
+    /// The app forgets where the last line worked when it hears of an agent that
+    /// nobody cut off and that has nothing left to do.
+    fn start_afresh(&self) {
+        let activity = LiveActivity {
+            who: Speaker::Agent,
+            active: false,
+            interrupted: None,
+        };
+        self.client.wire.tell(ev::LIVE_ACTIVITY, &activity);
+    }
+
+    /// The app forgot it, so the next keys go elsewhere: what is known to have
+    /// them was there. The only app keeps them, and so does the one in front.
+    pub fn forgot(&self) {
+        let worked = self.last_by.take().is_some();
+        if worked && self.terms.mode() == Mode::Background && self.terms.target_app.is_none() {
+            let client = &self.client;
+            client.reported.focus_moved(self.clock.now(), client.last_line());
+            self.forecast.replace(Forecast::new(self.terms.platform));
+        }
     }
 
     /// The decider of the user's settings.
@@ -194,6 +249,15 @@ impl Workplace {
             reaction: seconds(config.app_response_timeout_s),
         }
     }
+}
+
+/// It does more than to show something, to copy it or to turn the sound up.
+pub fn needs_an_app(line: &str) -> bool {
+    let cmd = Grammar::default().read(line).and_then(Result::ok);
+    cmd.is_some_and(|cmd| {
+        let acts = matches!(cmd.effect(), Effect::Acts | Effect::Prepares);
+        acts && !matches!(cmd.verb, Verb::Copy(_)) && !cmd.keys().iter().any(|key| is_media(key))
+    })
 }
 
 /// Lines that may run now. Nothing else acts until it is dropped: not in this

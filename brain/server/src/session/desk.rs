@@ -17,7 +17,7 @@ use super::floor::Turn;
 use super::instant::Instant;
 use super::planning::{How, Planning, Wanted};
 use super::refusal::BUSY;
-use super::workplace::Workplace;
+use super::workplace::{By, Workplace, needs_an_app};
 
 /// Of what the user said, in characters. They see the end of it.
 pub const MAX_WORDS: usize = 400;
@@ -80,13 +80,7 @@ impl Desk for LiveDesk {
     }
 
     fn begins(&self) {
-        // Nothing cut it off: it has nothing left to do.
-        let activity = LiveActivity {
-            who: Speaker::Agent,
-            active: false,
-            interrupted: None,
-        };
-        self.place.client.wire.tell(ev::LIVE_ACTIVITY, &activity);
+        self.place.begins();
     }
 
     fn elements(&self) -> LocalBoxFuture<'_, Option<Vec<Element>>> {
@@ -105,6 +99,9 @@ impl Desk for LiveDesk {
             let Some(turn) = place.floor.take() else {
                 return Ordered::Failed(BUSY.into());
             };
+            if order.needs_an_app() {
+                place.next_by(By::Live);
+            }
             let line = match order.line(&place).await {
                 Ok(line) => line,
                 Err(why) => return Ordered::Failed(why),
@@ -209,6 +206,9 @@ struct LiveTurn {
 
 impl ActingTurn for LiveTurn {
     fn act<'a>(&'a self, line: &'a str) -> LocalBoxFuture<'a, Result<Ended, String>> {
+        if needs_an_app(line) {
+            self.place.next_by(By::Live);
+        }
         let ended = self.place.act(self.turn.clone(), vec![line.into()]);
         Box::pin(async {
             let mut lines = ended.await.map_err(|refusal| refusal.to_string())?;

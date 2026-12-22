@@ -355,8 +355,8 @@ impl Session {
         }
     }
 
-    /// Live has nothing left to do and nobody cut it off: what the user says
-    /// now is new. A task goes on beside that.
+    /// Live has nothing left to do and nobody cut it off: what comes next is
+    /// new. A task goes on beside that.
     fn follow_talk(&self, activity: &LiveActivity) {
         let cut_off = activity.interrupted == Some(true);
         let is_done = activity.who == Speaker::Agent && !activity.active && !cut_off;

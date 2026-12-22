@@ -32,6 +32,8 @@ pub fn insert(place: &Rc<Workplace>, answer: &str) -> Result<(), Refusal> {
         );
         return Ok(());
     }
+    // It goes where the user is writing.
+    place.forgot();
     let place = place.clone();
     spawn_local(async move {
         let ended = place.act(Rc::new(turn), vec![format!("type {}", quote(&text))]).await;

@@ -42,6 +42,10 @@ impl Instant {
         self.intent.is_harmless()
     }
 
+    pub fn needs_an_app(&self) -> bool {
+        self.intent.needs_an_app()
+    }
+
     /// Its line, for the screen as it is now. The error is for the user.
     pub async fn line(&self, place: &Workplace) -> Result<String, String> {
         if place.terms.mode() == Mode::Guide {
