@@ -69,7 +69,7 @@ A crate uses only those below it.
 | `eyes` | Pictures that may leave the Mac, and the elements in them |
 | `hands` | Does a line: mouse, keys, accessibility, links, the clipboard |
 | `voice` | The microphone, the voice, permissions, the keychain |
-| `update` | A newer version of the app: found on GitHub, fetched, checked |
+| `update` | A newer version of the app: found on GitHub, fetched, checked, put in place |
 | `system` | Apps, windows, screens and what accessibility says of them |
 
 | | One job |
@@ -93,6 +93,9 @@ touches the system decides nothing and is thin, because no test sees it.
 **Said once.** A rule, a sentence to the user and a name have one place.
 
 **Only what is used.** A setting, a branch or an event nobody needs goes.
+
+**Only a program has a version**, and hands it to whoever shows or tells it. So a
+new one builds the programs again and nothing below them.
 
 **Comments say why.** A rule that is there because something went wrong keeps
 that reason in a line. Names, comments and messages are in English; words that

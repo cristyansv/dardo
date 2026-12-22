@@ -4,18 +4,24 @@ use std::sync::Arc;
 
 use freefall_app::{Settings, Shortcut, View, Wish};
 use freefall_ui::testing::host::*;
-use freefall_ui::testing::{Shown, Step, samples};
+use freefall_ui::testing::{Shown, samples};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSEventType, NSPopUpButton, NSSwitch,
+    NSAccessibility, NSButton, NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags,
+    NSEventType, NSPopUpButton,
 };
 use objc2_foundation::{NSPoint, ns_string};
 use tokio::sync::mpsc::error::TryRecvError;
 
 use super::stage::{Mac, Stage};
 
+/// With the version at its right end.
+pub const SETTINGS: &str = "Settings, 1.2.3";
 const ESC: u16 = 53;
+const RETURN: u16 = 36;
+const DOWN: u16 = 125;
+const UP: u16 = 126;
 
 fn with(view: View, change: impl FnOnce(&mut Settings)) -> View {
     let mut settings = Settings::clone(&view.settings);
@@ -39,7 +45,7 @@ pub fn the_shortcut_opens_the_box_under_the_menu_bar_and_closes_it(mtm: MainThre
     stage.hot_key(Key::Open);
     assert_eq!(stage.app.shown(), [Shown::Box]);
     let frame = stage.window().frame();
-    assert_eq!((frame.mid().x, frame.max().y, frame.size.width), (960.0, 1043.0, 240.0));
+    assert_eq!((frame.mid().x, frame.max().y, frame.size.width), (960.0, 1047.0, 300.0));
     stage.hot_key(Key::Open);
     assert_eq!(stage.app.shown(), []);
 }
@@ -48,12 +54,46 @@ pub fn the_box_grows_downwards_for_what_is_wrong(mtm: MainThreadMarker) {
     let stage = Stage::new(samples::ready(), mtm);
     stage.hot_key(Key::Open);
     let small = stage.window().frame();
-    stage.app.hear(samples::blind());
+    stage.app.hear(samples::broken());
     let tall = stage.window().frame();
     assert!(small.size.height < tall.size.height);
     assert_eq!((tall.min().x, tall.max().y), (small.min().x, small.max().y));
     stage.app.hear(samples::ready());
     assert_eq!(stage.window().frame(), small);
+}
+
+pub fn the_arrows_and_return_do_what_they_do_in_a_menu(mtm: MainThreadMarker) {
+    let mut stage = Stage::new(samples::ready(), mtm);
+    let press = |stage: &Stage, code: u16| stage.app.key_down(&key(code, NSEventModifierFlags(0)));
+    assert!(!press(&stage, DOWN), "it is for somebody else");
+    stage.hot_key(Key::Open);
+    let lit = |stage: &Stage| {
+        let lit = stage
+            .window()
+            .firstResponder()
+            .and_then(|lit| lit.downcast::<NSButton>().ok());
+        lit.and_then(|lit| lit.accessibilityLabel())
+            .map(|name| name.to_string())
+    };
+    assert_eq!(lit(&stage), None);
+    assert!(!press(&stage, RETURN), "there is nothing to press");
+    for (code, name) in [
+        (UP, "Quit"),
+        (DOWN, "Quit"),
+        (UP, SETTINGS),
+        (UP, "Background"),
+        (UP, "Live"),
+        (UP, "Live"),
+    ] {
+        assert!(press(&stage, code));
+        assert_eq!(lit(&stage).as_deref(), Some(name));
+    }
+    assert!(press(&stage, RETURN));
+    assert!(matches!(stage.wishes()[..], [Wish::Live(false)]));
+    assert_eq!(stage.app.shown(), [Shown::Box], "one sees that it is off");
+    stage.hot_key(Key::Open);
+    stage.hot_key(Key::Open);
+    assert_eq!(lit(&stage), None, "it begins again");
 }
 
 pub fn the_box_closes_with_esc_and_when_they_go_elsewhere(mtm: MainThreadMarker) {
@@ -111,7 +151,7 @@ pub fn a_window_shows_what_is_new_only_while_it_is_open(mtm: MainThreadMarker) {
 pub fn the_settings_find_out_what_they_show(mtm: MainThreadMarker) {
     let mut stage = Stage::new(samples::used(), mtm);
     stage.hot_key(Key::Open);
-    stage.press("Settings");
+    stage.press(SETTINGS);
     assert_eq!(stage.app.shown(), [Shown::Settings]);
     assert!(stage.wishes().is_empty());
     let microphone = stage.named::<NSPopUpButton>("Microphone");
@@ -124,8 +164,8 @@ pub fn the_settings_find_out_what_they_show(mtm: MainThreadMarker) {
 pub fn what_takes_a_moment_comes_later(mtm: MainThreadMarker) {
     let stage = Stage::new(samples::used(), mtm);
     stage.hot_key(Key::Open);
-    stage.press("Settings");
-    let opens = stage.named::<NSSwitch>("Open at login");
+    stage.press(SETTINGS);
+    let opens = stage.named::<NSButton>("Open at login");
     assert_eq!(opens.state(), NSControlStateValueOff);
     stage.wait(0.05);
     assert_eq!(opens.state(), NSControlStateValueOn);
@@ -135,13 +175,12 @@ pub fn what_takes_a_moment_comes_later(mtm: MainThreadMarker) {
 }
 
 pub fn permissions_are_looked_at_for_as_long_as_they_show(mtm: MainThreadMarker) {
-    let mut stage = Stage::new(samples::installed(), mtm);
+    let mut stage = Stage::new(samples::ready(), mtm);
     stage.wishes();
     stage.app.came_to_the_front();
     assert!(stage.wishes().is_empty(), "nobody looks");
-    stage.press("Continue");
-    stage.press("I understand");
-    assert_eq!(stage.app.shown(), [Shown::Step(Step::Permissions)]);
+    stage.app.hear(samples::installed());
+    assert_eq!(stage.app.shown(), [Shown::FirstSteps]);
     stage.wishes();
     stage.app.came_to_the_front();
     assert!(matches!(stage.wishes()[..], [Wish::SeePermissions]));
@@ -152,30 +191,28 @@ pub fn permissions_are_looked_at_for_as_long_as_they_show(mtm: MainThreadMarker)
     assert!(stage.wishes().is_empty());
 }
 
-pub fn the_first_steps_open_by_themselves_and_end(mtm: MainThreadMarker) {
+pub fn the_first_steps_open_by_themselves_and_go(mtm: MainThreadMarker) {
     let mut stage = Stage::new(samples::installed(), mtm);
-    assert_eq!(stage.app.shown(), [Shown::Step(Step::Agent)]);
-    assert!(matches!(stage.wishes()[..], [Wish::SeeModels]));
-    stage.press("Continue");
-    stage.press("I understand");
-    assert_eq!(stage.app.shown(), [Shown::Step(Step::Permissions)]);
-    stage.press("Continue");
-    stage.press("Continue");
-    stage.press("Done");
-    assert_eq!(stage.app.shown(), []);
-    let mut settings = Settings::default();
-    for wish in stage.wishes() {
-        if let Wish::Change(change) = wish {
-            change(&mut settings);
-        }
-    }
-    assert!(settings.welcomed && settings.model.is_some());
+    assert_eq!(stage.app.shown(), [Shown::FirstSteps]);
+    stage.wishes();
+    stage.press("Allow");
+    assert!(matches!(stage.wishes()[..], [Wish::Agree(true), Wish::Allow]));
+    stage.app.hear(samples::allowing());
+    assert!(!stage.has("Allow"), "macOS has the word");
+    stage.app.hear(samples::refused());
+    stage.press("Open System Settings");
+    assert!(matches!(stage.wishes()[..], [Wish::OpenSystemSettings]));
+    stage.app.hear(samples::stale());
+    stage.press("Restart Dardo");
+    assert!(stage.mac.comes_back.get() && stage.mac.has_quit.get());
 
-    // Freefall is opened again, before that and after it.
-    stage.app.open_again();
-    assert_eq!(stage.app.shown(), [Shown::Step(Step::Agent)]);
+    // Freefall is opened again, before all of it is there and after that.
     stage.close();
+    assert_eq!(stage.app.shown(), []);
+    stage.app.open_again();
+    assert_eq!(stage.app.shown(), [Shown::FirstSteps]);
     stage.app.hear(samples::ready());
+    assert_eq!(stage.app.shown(), [], "they are done");
     stage.app.open_again();
     assert_eq!(stage.app.shown(), [Shown::Box]);
     let opened = stage.mac.front.borrow().len();
@@ -183,18 +220,15 @@ pub fn the_first_steps_open_by_themselves_and_end(mtm: MainThreadMarker) {
     assert_eq!(stage.mac.front.borrow().len(), opened, "it is there already");
 }
 
-pub fn whoever_is_new_is_asked_about_alone(mtm: MainThreadMarker) {
+pub fn the_app_hears_that_there_is_no_icon(mtm: MainThreadMarker) {
     let mut stage = Stage::new(samples::ready(), mtm);
-    let asks = View {
-        asks: true,
+    stage.wishes();
+    let view = View {
+        seeks_icon: true,
         ..samples::ready()
     };
-    stage.app.hear(asks);
-    assert_eq!(stage.app.shown(), [Shown::Step(Step::Sharing)]);
-    assert!(!stage.has("Back"));
-    stage.press("Not now");
-    assert!(matches!(stage.wishes()[..], [Wish::Agree(false)]));
-    assert_eq!(stage.app.shown(), []);
+    stage.app.hear(view);
+    assert!(matches!(stage.wishes()[..], [Wish::Icon(None)]));
 }
 
 pub fn the_next_keys_are_the_new_shortcut(mtm: MainThreadMarker) {
@@ -202,7 +236,7 @@ pub fn the_next_keys_are_the_new_shortcut(mtm: MainThreadMarker) {
     let ours = stage.mac.ours.borrow().clone();
     assert_eq!(ours, [(Key::Talk, Shortcut::talk()), (Key::Open, Shortcut::open())]);
     stage.hot_key(Key::Open);
-    stage.press("Settings");
+    stage.press(SETTINGS);
     stage.press("Change the talk key, now Control and Space");
     assert_eq!(*stage.mac.ours.borrow(), [], "they can press the old ones too");
 
@@ -256,21 +290,25 @@ pub fn the_app_hears_that_somebody_else_has_our_keys(mtm: MainThreadMarker) {
 }
 
 pub fn what_is_sent_is_there_to_read_again(mtm: MainThreadMarker) {
-    let mut stage = Stage::new(samples::ready(), mtm);
+    let stage = Stage::new(samples::ready(), mtm);
     stage.hot_key(Key::Open);
-    stage.press("Settings");
+    stage.press(SETTINGS);
     stage.press("Read what is sent");
-    assert_eq!(stage.app.shown(), [Shown::Settings, Shown::Step(Step::Sharing)]);
-    assert!(!stage.has("I understand"), "they did that");
-    stage.press("Done");
-    assert_eq!(stage.app.shown(), [Shown::Settings]);
-    assert!(stage.wishes().is_empty());
+    assert_eq!(stage.app.shown(), [Shown::Settings, Shown::FirstSteps]);
+    assert!(!stage.has("Allow"), "they did that");
+    stage.app.hear(samples::working());
+    stage.close();
+    assert_eq!(
+        stage.app.shown(),
+        [Shown::Settings],
+        "it stays for as long as they read"
+    );
 }
 
 pub fn the_history_opens_from_the_settings(mtm: MainThreadMarker) {
     let stage = Stage::new(samples::ready(), mtm);
     stage.hot_key(Key::Open);
-    stage.press("Settings");
+    stage.press(SETTINGS);
     stage.press("Open the history");
     assert!(stage.app.shown().contains(&Shown::History));
     assert_eq!(stage.window().title().to_string(), "History");

@@ -70,7 +70,7 @@ mod pictures {
     type Story<'a> = (&'a str, u64, Tell<'a>);
     type Tell<'a> = &'a dyn Fn(&mut World);
 
-    const COMPANION: [Story; 20] = [
+    const COMPANION: [Story; 23] = [
         ("idle", 0, &|_| {}),
         ("listening", 100, &|world| {
             world.stage.microphone(true, world.start);
@@ -140,6 +140,16 @@ mod pictures {
         }),
         ("landed", 300, &|world| {
             world.stage.fly(Point::new(320.0, 60.0), world.start)
+        }),
+        ("hint", 1000, &|world| {
+            world.stage.hint(Some("Say “open Notes”"), world.start)
+        }),
+        ("hint-of-the-switch", 1000, &|world| {
+            world.stage.hint(Some("Turn on Dardo"), world.start)
+        }),
+        ("where-it-lives", 1000, &|world| {
+            world.stage.point(Point::new(480.0, 24.0), world.start);
+            world.stage.say("I live up here. ⌃Space mutes me.", world.start);
         }),
         ("at-the-edge", 700, &|world| {
             world.stage.fly(Point::new(480.0, 60.0), world.start);

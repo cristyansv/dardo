@@ -24,11 +24,12 @@ macro_rules! tests {
 const TESTS: &[Test] = tests! {
     sheet:
         a_field_keeps_its_text_its_selection_and_the_keyboard
+        a_hint_is_as_high_as_what_is_written_in_its_place
         a_cleared_field_is_empty
         what_the_user_does_reaches_the_page
         a_control_shows_what_the_user_did_until_there_is_news
-        a_row_that_was_a_radio_button_is_no_link_afterwards
         two_options_may_have_the_same_name
+        what_a_switch_is_for_stands_under_it_and_is_spoken_as_its_help
         every_control_has_a_name_to_be_spoken;
     list:
         a_long_list_makes_only_the_rows_one_sees
@@ -37,10 +38,11 @@ const TESTS: &[Test] = tests! {
     whole:
         nothing_is_cut_off
         everything_one_can_use_has_a_name_to_be_spoken
-        the_settings_are_as_high_as_their_page;
+        a_window_is_as_high_as_its_page;
     app:
         the_shortcut_opens_the_box_under_the_menu_bar_and_closes_it
         the_box_grows_downwards_for_what_is_wrong
+        the_arrows_and_return_do_what_they_do_in_a_menu
         the_box_closes_with_esc_and_when_they_go_elsewhere
         the_click_that_closes_the_box_does_not_open_it_again
         the_menus_have_the_keys_that_one_expects_in_a_field
@@ -48,8 +50,8 @@ const TESTS: &[Test] = tests! {
         the_settings_find_out_what_they_show
         what_takes_a_moment_comes_later
         permissions_are_looked_at_for_as_long_as_they_show
-        the_first_steps_open_by_themselves_and_end
-        whoever_is_new_is_asked_about_alone
+        the_first_steps_open_by_themselves_and_go
+        the_app_hears_that_there_is_no_icon
         the_next_keys_are_the_new_shortcut
         it_does_not_go_on_listening_when_the_keys_they_hold_change
         the_talk_keys_are_others_where_those_change_the_keyboard

@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use freefall_data::Lack;
 use freefall_protocol::Label;
+use freefall_update::Update;
 
+use crate::claude::{Claude, Missing};
 use crate::notice::Notice;
 use crate::ports::{Provider, SpeechModel};
 use crate::settings::Settings;
@@ -14,6 +16,8 @@ use crate::tasks::Task;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct View {
+    /// Of the program.
+    pub version: &'static str,
     pub settings: Arc<Settings>,
     /// What the user has to put right before anything can be done.
     pub problem: Option<Problem>,
@@ -27,6 +31,8 @@ pub struct View {
     pub sharing: Option<Sharing>,
     /// The user has to say yes to that first.
     pub asks: bool,
+    /// `None`: it was ready from the start, or somebody else thinks.
+    pub claude: Option<Claude>,
     /// What the agent is doing. `None`: nobody is there yet.
     pub doing: Option<Label>,
     pub talk: Talk,
@@ -39,6 +45,11 @@ pub struct View {
     pub tasks: Arc<Vec<Task>>,
     /// What macOS does not let the app do.
     pub lacks: BTreeSet<Lack>,
+    /// What they are asked for now, one after another, and how it can come.
+    pub asked: Option<(Lack, Way)>,
+    /// It wants to show them its icon in the menu bar, and only the windows
+    /// know where that is: they answer with [`Wish::Icon`](crate::Wish::Icon).
+    pub seeks_icon: bool,
     /// Empty until somebody asked them what they need.
     pub providers: Vec<Provider>,
     /// One that works, for when the chosen one does not.
@@ -52,8 +63,9 @@ pub struct View {
     pub memory: Vec<String>,
     /// By app.
     pub notes: BTreeMap<String, Vec<String>>,
-    /// Why the last one was not taken.
-    pub note_problem: Option<String>,
+    /// What is known of newer versions. `None`: nobody has looked yet, or
+    /// nobody does.
+    pub update: Option<Update>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +73,7 @@ pub enum Status {
     /// See [`View::problem`] and [`View::asks`].
     NeedsYou,
     Starting,
+    /// Live is off: they hold the talk keys while they speak.
     Ready,
     Listening,
     Thinking,
@@ -70,22 +83,13 @@ pub enum Status {
     Paused,
 }
 
-impl Status {
-    pub fn words(self) -> &'static str {
-        match self {
-            Status::NeedsYou => "Needs you",
-            Status::Starting => "Starting",
-            Status::Ready => "Ready",
-            Status::Listening => "Listening",
-            Status::Thinking => "Thinking",
-            Status::Working => "Working",
-            Status::Asking => "Waiting for you",
-            Status::Paused => "Paused",
-        }
-    }
-}
-
 impl View {
+    /// Whether there is anything of them that can be forgotten.
+    pub fn keeps_anything(&self) -> bool {
+        let is_over = self.tasks.iter().any(|task| task.state.is_over());
+        is_over || !self.memory.is_empty() || !self.notes.is_empty()
+    }
+
     /// All of it in one word, for the icon in the menu bar and for whoever
     /// opens the box.
     pub fn status(&self) -> Status {
@@ -113,12 +117,25 @@ pub struct Problem {
 /// What the button next to a problem does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fix {
+    /// Has it brought.
+    Claude(Missing),
     /// Asks macOS for it.
     Allow(Lack),
     /// Shows the models.
     Models,
     /// Tries once more.
     Again,
+}
+
+/// How something can still come that macOS was asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// They have its question or its settings in front of them.
+    Asks,
+    /// They did not allow it, and its settings are left.
+    Settings,
+    /// They were there, and only an app that begins sees what they changed.
+    Restart,
 }
 
 /// Who hears the microphone.

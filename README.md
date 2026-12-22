@@ -7,6 +7,13 @@
 
 <p align="center">Tell your Mac what to do. It looks at the screen, clicks, types, and checks that it worked.</p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/stage-dark.png">
+    <img src="assets/stage-light.png" alt="It answers a mail. Beside its pointer the words light up as it writes them" width="760">
+  </picture>
+</p>
+
 Freefall is an open-source agent for your computer that you talk to. It hears you
 with a speech model on your own Mac, and it thinks with the Claude or ChatGPT
 plan you already have, with an API key, or with a model of your own.
@@ -47,30 +54,44 @@ Just talk. It listens from the start, your words become text on your Mac, and it
 begins a moment after you stop. What needs no thinking happens at once: "scroll
 down", "next tab", "type I'll be late and send it", "take a screenshot".
 
-- **Live**, in the menu bar, is that listening. A tap of **⌃Space** mutes it, and
-  another one goes on. While it is muted, hold the keys, say what you want, and
-  let go. Where macOS switches the keyboard with ⌃Space, it is **⌃⇧Space**.
+- **Live**, in the menu bar, is that listening. Say "mute" or "deja de
+  escuchar", or tap **⌃Space**, and nobody listens until you tap it again. While
+  it is muted, hold the keys, say what you want, and let go. Where macOS switches
+  the keyboard with ⌃Space, it is **⌃⇧Space**.
 - **Background**, below it, is for working in your apps without your mouse. Some
   apps ignore clicks while they are behind. Without it, it uses your mouse and
   keyboard, and stops when you touch them.
 - "**Stop**", or **Esc twice**, stops everything. When nothing runs and you are
   talking, as on a phone call, Esc twice mutes the microphone.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/box-dark.png">
+    <img src="assets/box-light.png" alt="Its menu: Live and Background, each with an example, the settings with the version, and Quit" width="380">
+  </picture>
+</p>
+
 ## Models
 
-| You have | Model | Needs |
+There is nothing to choose. Claude Code with Sonnet 5.6 thinks and talks with
+you, and Cohere Transcribe Nano (14 languages) writes down what you say, on your
+Mac. For another one there is `~/.config/freefall/config.toml`:
+
+```toml
+provider = "chatgpt:default"        # thinks
+live_provider = "off"               # talks with you in Live
+stt = "parakeet:ultra"              # writes down what you say, in 25 languages
+```
+
+| You have | `provider` | Needs |
 |---|---|---|
 | A Claude plan | `claude-code:claude-sonnet-5-6` | [Claude Code](https://code.claude.com), signed in |
 | A ChatGPT plan | `chatgpt:default` | [Codex CLI](https://github.com/openai/codex), signed in |
-| An API key | `openai:`, `anthropic:`, `gemini:`, `openrouter:`, `deepseek:` or `vercel:` | The key |
 | A model of your own | `ollama:`, `lmstudio:`, `vllm:` or `openai-compatible:` | A model that sees pictures |
+| An API key | `openai:`, `anthropic:`, `gemini:`, `openrouter:`, `deepseek:` or `vercel:` | `freefall serve`, with the key in its environment |
 
 With a plan, Freefall starts `claude` or `codex` as you would, and never reads
 how you are signed in. Check that the terms of your plan allow it.
-
-Speech runs on your Mac with Cohere Transcribe Nano (14 languages) or Parakeet
-(25 languages), which you download in the first steps. You pick once, there;
-later it is a line in `~/.config/freefall/config.toml`.
 
 ## Privacy
 
@@ -80,11 +101,17 @@ later it is a line in `~/.config/freefall/config.toml`.
 - With an OpenAI key, OpenAI also judges which steps are risky. Without one,
   your Mac does.
 - Your voice stays on your Mac, unless you pick a service to hear you.
-- There are no statistics, no reports and no search for updates.
+- There are no statistics and no reports.
+- The app keeps itself up to date. Every ten minutes it asks GitHub for its latest
+  release, with nothing about you or your Mac in the question, and takes it only
+  with the signature of the one you have. `updates = false` in
+  `~/.config/freefall/config.toml` turns that off.
 - Password fields are black in the pictures and never read. A field that its app
   does not call a password field cannot be known.
 - Keys are in the login keychain. Settings, tasks and memory are files that only
-  you can read, in `~/Library/Application Support/Freefall`.
+  you can read, in `~/Library/Application Support/Freefall`. **Delete all**, at
+  the bottom of the history, deletes the tasks, the memory and your notes about
+  apps.
 
 ## Safety
 

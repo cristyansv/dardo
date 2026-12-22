@@ -115,6 +115,23 @@ impl Words {
         self.line.take();
     }
 
+    /// Another ink for what is in quotes, and for these. Before they are
+    /// measured.
+    pub fn quote(&self, ink: Colour) {
+        let text = self.text.string().to_string();
+        let (Some(from), Some(to)) = (text.find('“'), text.rfind('”')) else {
+            return;
+        };
+        let count = |text: &str| text.encode_utf16().count();
+        let quote = NSRange::new(count(&text[..from]), count(&text[from..]) - count(&text[to..]) + 1);
+        // SAFETY: a colour is what this attribute takes, and the range is
+        // inside of the text.
+        unsafe {
+            self.text
+                .addAttribute_value_range(NSForegroundColorAttributeName, &colour(ink), quote)
+        };
+    }
+
     pub fn text(&self) -> &NSMutableAttributedString {
         &self.text
     }

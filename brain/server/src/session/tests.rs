@@ -25,6 +25,13 @@ fn state(consent: Option<bool>) -> Value {
     json!({"held": [], "pointer": {"x": 0, "y": 0}, "drive_consent": consent})
 }
 
+/// A second of it, as the microphone sends it.
+fn voice() -> Vec<u8> {
+    let wave = |i: u32| ((f64::from(i) * 0.05).sin() * 6000.0) as i16;
+    let sound: Vec<u8> = (0..24_000).flat_map(|i| wave(i).to_le_bytes()).collect();
+    media::encode(MediaKind::AudioIn, 1.0, 1, &sound)
+}
+
 impl World {
     fn states(&self) -> Vec<String> {
         self.app.values("task.updated", "state")
@@ -158,17 +165,66 @@ async fn a_question_hears_a_yes_that_is_said_with_the_keys_held() {
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
+async fn a_no_that_is_said_with_the_keys_held_is_heard_at_once() {
+    let lines = ScriptedModel::new(["press cmd+q\n"]);
+    let world = World::with(json!({"mode": "background"}), lines, judged_by_words());
+    world
+        .services
+        .speech
+        .texts
+        .borrow_mut()
+        .push_back(Ok("No, espera.".into()));
+    world.say("input.text.append", json!({"text": "tidy up"})).await;
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(world.app.heard("confirm.request").len(), 1);
+    world.session.take(&voice());
+    world.say("input.audio.end", json!({})).await;
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(world.states(), ["active", "stopped"]);
+    assert_eq!(
+        world.app.values("error", "code"),
+        ["stopped"],
+        "and not that it is busy"
+    );
+    assert!(world.app.lines().is_empty());
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn a_yes_with_the_keys_held_is_for_what_was_asked_when_they_began() {
+    let lines = ScriptedModel::new(["press cmd+delete\npress cmd+q\ndone \"tidy\"\n"]);
+    let world = World::with(json!({"mode": "background"}), lines, judged_by_words());
+    let said = [Ok("yes".into()), Ok("yes".into())];
+    world.services.speech.texts.borrow_mut().extend(said);
+    world
+        .say("input.text.append", json!({"text": "pay both invoices"}))
+        .await;
+    sleep(Duration::from_secs(1)).await;
+    world.session.take(&voice());
+    // They click on it, too, and the next line asks.
+    let first = &world.app.values("confirm.request", "confirm_id")[0];
+    world
+        .say("confirm.reply", json!({"confirm_id": first, "approved": true}))
+        .await;
+    sleep(Duration::from_secs(1)).await;
+    for (asked, lines) in [(2, 1), (2, 3)] {
+        assert_eq!(world.app.heard("confirm.request").len(), asked);
+        world.say("input.audio.end", json!({})).await;
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(world.app.lines().len(), lines);
+        world.session.take(&voice());
+    }
+    assert!(world.app.heard("error").is_empty());
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
 async fn a_spoken_click_lands_where_the_user_pointed() {
     let world = World::new(json!({}), ScriptedModel::new([""; 0]));
     let shown = |seq: u32| json!({"seq": seq, "region": [0, 0, 128, 96]});
     world.say("media.frame.meta", shown(1)).await;
     let heard = [Ok("Click.".into()), Err(SpeechError::Network)];
     world.services.speech.texts.borrow_mut().extend(heard);
-    let voice: Vec<u8> = (0..24_000)
-        .flat_map(|i| (((f64::from(i) * 0.05).sin() * 6000.0) as i16).to_le_bytes())
-        .collect();
     for pointer in [json!({"x": 30, "y": 40}), json!({"x": 50, "y": 60})] {
-        world.session.take(&media::encode(MediaKind::AudioIn, 1.0, 1, &voice));
+        world.session.take(&voice());
         world.say("input.audio.end", json!({ "pointer": pointer })).await;
         sleep(Duration::from_secs(1)).await;
     }

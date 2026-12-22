@@ -24,8 +24,6 @@ pub type Told = Rc<dyn Fn(Key, bool)>;
 
 pub trait Host {
     fn clock(&self) -> Clock;
-    /// The names of those that are in the Dock.
-    fn apps(&self) -> Vec<String>;
     fn microphones(&self) -> Vec<Input>;
     fn login(&self) -> Soon<Login>;
     /// And how it is then.
@@ -44,9 +42,7 @@ pub trait Host {
     fn pointer(&self) -> NSPoint;
     /// A place in the menu bar.
     fn status_item(&self) -> Option<Retained<NSStatusItem>>;
-    /// What the user writes comes to us.
-    fn activate(&self);
-    /// The user sees it now, and writes in it.
+    /// The user sees it now, and it has the keyboard.
     fn front(&self, window: &NSWindow);
     fn quit(&self);
 

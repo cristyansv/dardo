@@ -3,15 +3,14 @@
 use std::cell::Cell;
 
 use freefall_app::Status;
+use freefall_stage::brand::NAME;
 use objc2::rc::Retained;
-use objc2::{MainThreadMarker, MainThreadOnly, sel};
+use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSApplication, NSCellImagePosition, NSEventMask, NSEventModifierFlags, NSEventType, NSMenu,
-    NSStatusBarButton, NSStatusItem, NSView, NSWindowOcclusionState,
+    NSAccessibility, NSCellImagePosition, NSEventMask, NSStatusBarButton, NSStatusItem, NSWindowOcclusionState,
 };
-use objc2_foundation::{NSPoint, NSRect, NSString};
+use objc2_foundation::{NSRect, NSString};
 
-use super::menu;
 use crate::draw::{Act, Sign, Target, icon};
 use crate::own::Todo;
 use crate::page::button;
@@ -19,7 +18,6 @@ use crate::place::Display;
 
 pub struct Icon {
     button: Retained<NSStatusBarButton>,
-    menu: Retained<NSMenu>,
     status: Cell<Option<Status>>,
     /// They are there for as long as somebody holds them.
     _held: (Retained<NSStatusItem>, Retained<Target>),
@@ -28,7 +26,7 @@ pub struct Icon {
 impl Icon {
     pub fn new(item: Retained<NSStatusItem>, act: &Act, mtm: MainThreadMarker) -> Option<Icon> {
         let shown = item.button(mtm)?;
-        let click = button("Freefall", |own| own.todo.push(Todo::Toggle));
+        let click = button(NAME, |own| own.todo.push(Todo::Toggle));
         let target = Target::new(click.kind, act.clone(), mtm);
         // SAFETY: the target has that method, and is held next to the button.
         unsafe {
@@ -39,50 +37,31 @@ impl Icon {
         shown.setImagePosition(NSCellImagePosition::ImageOnly);
         Some(Icon {
             button: shown,
-            menu: menu::of_the_icon(act, mtm),
             status: Cell::new(None),
             _held: (item, target),
         })
     }
 
-    pub fn show(&self, status: Status) {
-        if self.status.replace(Some(status)) == Some(status) {
-            return;
+    /// `how`: the same in words, for who does not see it.
+    pub fn show(&self, status: Status, how: &str) {
+        if self.status.replace(Some(status)) != Some(status) {
+            self.button.setImage(Some(&icon(sign(status))));
         }
-        self.button.setImage(Some(&icon(sign(status))));
-        let words = format!("Freefall, {}", status.words().to_lowercase());
+        let words = format!("{NAME}, {}", how.to_lowercase());
         self.button.setAccessibilityLabel(Some(&NSString::from_str(&words)));
     }
 
-    pub fn view(&self) -> &NSView {
-        &self.button
-    }
-
-    /// The one where the user can see it. `None`: macOS had no room for it.
-    pub fn display(&self, all: &[Display]) -> Option<Display> {
+    /// And the display where the user can see it. `None`: macOS had no room
+    /// for it.
+    pub fn place(&self, all: &[Display]) -> Option<(NSRect, Display)> {
         let window = self.button.window()?;
         if !window.occlusionState().contains(NSWindowOcclusionState::Visible) {
             return None;
         }
         let place = self.button.convertRect_toView(self.button.bounds(), None);
-        let place: NSRect = window.convertRectToScreen(place);
-        all.iter().find(|display| display.shows(place)).copied()
-    }
-
-    /// The other button of the mouse, or Control.
-    pub fn is_menu_wanted(&self) -> bool {
-        let event = NSApplication::sharedApplication(self.button.mtm()).currentEvent();
-        event.is_some_and(|event| {
-            let is_click = event.r#type() == NSEventType::LeftMouseUp;
-            let has_control = event.modifierFlags().contains(NSEventModifierFlags::Control);
-            event.r#type() == NSEventType::RightMouseUp || (is_click && has_control)
-        })
-    }
-
-    pub fn show_menu(&self) {
-        let below = NSPoint::new(0.0, self.button.bounds().size.height + 4.0);
-        self.menu
-            .popUpMenuPositioningItem_atLocation_inView(None, below, Some(&self.button));
+        let place = window.convertRectToScreen(place);
+        let display = all.iter().find(|display| display.shows(place))?;
+        Some((place, *display))
     }
 }
 

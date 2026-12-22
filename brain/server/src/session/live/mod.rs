@@ -57,7 +57,8 @@ impl LiveMode {
         let config = &self.place.config;
         // The app cannot offer the user's own Claude Code, so whoever wants it
         // says so in the settings, and that counts.
-        let picked = picked.filter(|_| !egress::gets_words(&config.live_provider));
+        let wants_claude = config.named.contains("live_provider") && egress::gets_words(&config.live_provider);
+        let picked = picked.filter(|_| !wants_claude);
         let allowed = self.check(picked.as_deref());
         let spec = picked.unwrap_or_else(|| config.live_provider.clone());
         if let Err(why) = allowed {
@@ -87,6 +88,9 @@ impl LiveMode {
     fn check(&self, picked: Option<&str>) -> Result<(), String> {
         let config = &self.place.config;
         let spec = picked.unwrap_or(&config.live_provider);
+        if egress::is_off(spec) {
+            return Err("no model runs Live: set live_provider in ~/.config/freefall/config.toml".into());
+        }
         // The app of this program knows what the user picked. Any other one
         // gets what the settings allow.
         if !self.place.terms.ours {
@@ -99,7 +103,7 @@ impl LiveMode {
         Ok(())
     }
 
-    fn finder(&self, spec: &str) -> Finder {
+    fn finder(self: &Rc<Self>, spec: &str) -> Finder {
         let place = &self.place;
         // Claude Code points by itself, in the screenshot that it gets when
         // something was not found.
@@ -109,6 +113,7 @@ impl LiveMode {
             planning: self.planning.clone(),
             turn: None,
             asked: Rc::default(),
+            live: Rc::downgrade(self),
         };
         desk.finder(pointer.and_then(|spec| place.services.model(spec).ok()))
     }
@@ -152,6 +157,16 @@ impl LiveMode {
         }
     }
 
+    /// The user said that nobody is to listen any more. The app hears of it, so
+    /// that it does not begin again by itself.
+    pub fn mute(&self) {
+        self.state.take();
+        self.tell(LiveState {
+            muted: Some(true),
+            ..LiveState::default()
+        });
+    }
+
     /// The user stopped everything. The conversation goes on after that, with
     /// nothing of what they said before.
     pub fn halt(&self) {
@@ -187,26 +202,34 @@ fn kept_here_by(config: &Config) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::mem::take;
     use std::time::Duration;
 
     use freefall_instant::did_not_run;
     use freefall_kernel::testing::{Reply, ScriptedModel};
     use freefall_live::{Desk, News, Ordered};
+    use freefall_protocol::Origin;
     use freefall_text::text::len;
     use serde_json::{Value, json};
     use tokio::time::{sleep, timeout};
 
     use super::*;
     use crate::session::asked::MAX_WORDS;
+    use crate::session::calls::Call as Asked;
+    use crate::session::insert::insert;
+    use crate::session::planning::Wanted;
     use crate::session::refusal::BUSY;
+    use crate::session::reported::name;
     use crate::session::testing::{FakeCall, World, named};
 
     const CLAUDE: &str = "claude-code:opus";
 
+    /// The user chose both.
     fn config() -> Config {
         Config {
             live_provider: CLAUDE.into(),
             stt: "parakeet:v3".into(),
+            named: ["live_provider", "stt"].map(String::from).into(),
             risk_threshold: 1.1,
             ..Config::default()
         }
@@ -291,6 +314,23 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
+    async fn the_user_can_tell_it_to_listen_no_longer() {
+        let (world, live) = world(json!({}), config());
+        let desk = desk(&world, &live).await;
+        desk.tell(News::Muted);
+        assert!(!live.hear(&sound(1)));
+        assert_eq!(world.services.call.ended.get(), 1);
+        live.stop();
+        sleep(Duration::from_millis(1)).await;
+        let on = json!({"on": true, "provider": CLAUDE});
+        let muted = json!({"on": false, "muted": true});
+        assert_eq!(world.app.heard("live.state"), [on, muted]);
+        live.start(None, false);
+        sleep(Duration::from_secs(1)).await;
+        assert!(live.hear(&sound(1)));
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
     async fn turned_off_before_it_was_on() {
         let (world, live) = world(json!({}), config());
         world.services.call.starts_in.set(Duration::from_secs(1));
@@ -325,9 +365,17 @@ mod tests {
     async fn the_voice_goes_where_the_user_wants() {
         let gemini = "gemini-live:gemini-live-1";
         let services = |stt: &str| Config {
+            live_provider: gemini.into(),
             stt: stt.into(),
-            ..Config::default()
+            ..config()
         };
+        let mut hears_here_by_default = services("parakeet:v3");
+        hears_here_by_default.named.remove("stt");
+        let nobody = Config {
+            live_provider: "off".into(),
+            ..config()
+        };
+        let off = "no model runs Live: set live_provider in ~/.config/freefall/config.toml";
         let on_this_mac = "parakeet:v3 is in use on this Mac: Live mode would stream your voice to its model";
         let whisper = "Voice stays on this Mac is on: Live mode would stream your voice to its model";
         for (config, picked, error) in [
@@ -336,7 +384,9 @@ mod tests {
             (services("parakeet:v3"), None, on_this_mac),
             (services("whisper-local"), Some("openai-realtime:x"), whisper),
             (services("parakeet:v3"), Some(CLAUDE), ""),
+            (hears_here_by_default, None, ""),
             (config(), Some(gemini), ""),
+            (nobody, None, off),
         ] {
             let (world, live) = world(json!({}), config);
             live.start(picked.map(Into::into), false);
@@ -366,10 +416,24 @@ mod tests {
         assert_eq!(states[1]["on"], true);
     }
 
+    /// Their screen goes to nobody but the one they asked for.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn who_picks_another_model_does_not_get_the_usual_one() {
+        let (world, live) = world(json!({}), Config::default());
+        let picked = "openai-realtime:x";
+        live.start(Some(picked.into()), false);
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(world.app.heard("live.state")[0]["provider"], picked);
+    }
+
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn no_other_model_sees_the_screen_with_claude_code() {
         let grounder = Config::default().grounder;
-        for (config, asks) in [(config(), false), (Config::default(), true)] {
+        let gemini = Config {
+            live_provider: "gemini-live:gemini-live-1".into(),
+            ..Config::default()
+        };
+        for (config, asks) in [(config(), false), (gemini, true)] {
             let (world, live) = world(json!({}), config);
             desk(&world, &live).await;
             assert_eq!(world.services.asked.borrow().contains(&grounder), asks);
@@ -505,6 +569,135 @@ mod tests {
         assert_eq!(order.run.await, nowhere(), "nobody can tell");
     }
 
+    /// Both work line by line, and people talk beside them.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn live_and_a_program_go_on_from_their_own_lines_only() {
+        let (world, live) = world(json!({"capabilities": ["draw"]}), config());
+        let desk = desk(&world, &live).await;
+        let live = async |line: &str| {
+            assert!(desk.take_turn().unwrap().act(line).await.unwrap().ran(), "{line}");
+        };
+        let order = async |words: &str| {
+            let ended = desk.order(words).unwrap().run.await;
+            assert!(matches!(ended, Ordered::Done(_)), "{words}");
+        };
+        let program = async |line: &str| {
+            let lines = vec![line.into()];
+            world.session.call(Asked::Act { lines }).await.unwrap();
+        };
+        // The lines for which the app was told to start afresh.
+        let afresh = || {
+            let (mut told, mut lines) = (false, vec![]);
+            for (kind, data) in world.app.events() {
+                match &*kind {
+                    "live.activity" => told = true,
+                    "computer.commands" if take(&mut told) => lines.push(data["cmds"][0]["line"].clone()),
+                    _ => {}
+                }
+            }
+            lines
+        };
+        program("press cmd+t").await;
+        desk.begins();
+        let for_no_app = [
+            "answer \"It is 42.\"",
+            "press volumeup",
+            "press cmd+shift+3",
+            "copy 0 0 64 64",
+        ];
+        for line in for_no_app {
+            live(line).await;
+        }
+        for words in ["next song", "take a screenshot", "close your cards"] {
+            order(words).await;
+        }
+        program("press cmd+l").await;
+        assert!(afresh().is_empty(), "they say something, and the program goes on");
+        live("move 10 10").await;
+        program("answer \"Done.\"").await;
+        live("press cmd+v").await;
+        program("press cmd+w").await;
+        order("undo").await;
+        program("press cmd+r").await;
+        order("open Notes").await;
+        live("type \"hello\"").await;
+        let first = [
+            "move 10 10",
+            "press cmd+w",
+            "press cmd+z",
+            "press cmd+r",
+            "open \"Notes\"",
+        ];
+        assert_eq!(afresh(), first);
+        desk.begins();
+        program("press cmd+t").await;
+        assert_eq!(afresh()[5..], ["press cmd+t"]);
+        assert_eq!(world.app.heard("live.activity").len(), 6, "it hears each once");
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_has_the_keys_is_asked_after_the_program_lost_them() {
+        let (world, live) = world(json!({"capabilities": ["ax.focus"]}), config());
+        let desk = desk(&world, &live).await;
+        world.app.focused.replace(Some(named("AXTextArea", "Message")));
+        let lines = vec!["press tab".into()];
+        world.session.call(Asked::Act { lines }).await.unwrap();
+        let typed = desk.order("Escribe hola.").unwrap().run.await;
+        assert!(matches!(typed, Ordered::Done(_)), "{typed:?}");
+        let events = world.app.events();
+        let first = |kind: &str| events.iter().position(|(heard, _)| heard == kind);
+        assert!(first("live.activity").is_some_and(|told| Some(told) < first("ax.query")));
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn nothing_else_is_judged_by_the_app_a_program_works_in() {
+        for (asked, stays) in [
+            (json!({"mode": "background"}), false),
+            // The keys go to the same place, whoever clicked.
+            (json!({"mode": "background", "target_app": "Mail"}), true),
+            (json!({"mode": "drive"}), true),
+        ] {
+            let mut can = json!({"capabilities": ["ax.at"]});
+            can.as_object_mut().unwrap().extend(asked.as_object().unwrap().clone());
+            let (world, live) = world(can, judged_by_words());
+            let desk = desk(&world, &live).await;
+            world.app.says_yes.set(true);
+            let field = |role: &str| json!({"role": role, "title": "Message", "x": 0, "y": 0, "w": 128, "h": 96});
+            let the_app_says = async |role: &str| {
+                sleep(Duration::from_secs(2)).await;
+                let mut keys = field(role);
+                keys["after_cmd"] = json!(name(world.place.client.last_line()));
+                let state = json!({"held": [], "pointer": {"x": 0, "y": 0}, "drive_consent": true, "ax_focus": keys});
+                world.say("client.state", state).await;
+            };
+            let program = async |role: &str| {
+                world.app.there.replace(Some(field(role)));
+                let lines = vec!["click 10 10".into()];
+                world.session.call(Asked::Act { lines }).await.unwrap();
+                the_app_says(role).await;
+            };
+            let task = async || {
+                let reply = "press return\ndone \"did it\"\n";
+                world.services.model.replace(ScriptedModel::new([reply]));
+                let wanted = Wanted::new("look it up", Origin::User);
+                world.session.planning.start(wanted).unwrap().work.await.unwrap();
+            };
+            program("AXTextArea").await;
+            assert!(desk.take_turn().unwrap().act("press return").await.unwrap().ran());
+            program("AXTextArea").await;
+            task().await;
+            program("AXSecureTextField").await;
+            insert(&world.place, "hello").unwrap();
+            the_app_says("AXTextArea").await;
+            // Nobody acted since.
+            task().await;
+            let questions = world.app.values("confirm.request", "summary");
+            let about: Vec<_> = questions.iter().filter_map(|asked| asked.split(' ').next()).collect();
+            let all = ["Press", "Press", "Type", "Press"];
+            assert_eq!(about, if stays { &all[..] } else { &all[3..] }, "{asked}");
+        }
+    }
+
     /// Only the words of a line and of its task say how risky it is.
     fn judged_by_words() -> Config {
         Config {
@@ -602,20 +795,18 @@ mod tests {
         desk.tell(heard("pay the invoice", false));
         let turn = desk.take_turn().unwrap();
         let mut pays = turn.act("click 10 10");
-        assert!(!desk.is_asking());
+        assert_eq!(desk.question(), None);
         assert!(timeout(Duration::from_secs(9), &mut pays).await.is_err(), "it waits");
-        assert!(desk.is_asking());
-        desk.agree("yes, pay it");
+        desk.answer(&desk.question().unwrap(), true, "yes, pay it");
         assert!(pays.await.unwrap().ran());
-        assert!(!desk.is_asking());
+        assert_eq!(desk.question(), None);
         let said = &world.app.heard("live.transcript")[1];
         assert_eq!((&said["text"], &said["final"]), (&json!("yes, pay it"), &json!(true)));
         // It was a yes to that, and to nothing else.
-        assert!(
-            timeout(Duration::from_secs(9), turn.act("press cmd+delete"))
-                .await
-                .is_err()
-        );
+        let mut deletes = turn.act("press cmd+delete");
+        assert!(timeout(Duration::from_secs(9), &mut deletes).await.is_err());
+        desk.answer(&desk.question().unwrap(), false, "no");
+        assert!(!deletes.await.unwrap().ran());
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

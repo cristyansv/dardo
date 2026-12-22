@@ -46,6 +46,10 @@ impl Instant {
         self.intent.is_harmless()
     }
 
+    pub fn needs_an_app(&self) -> bool {
+        self.intent.needs_an_app()
+    }
+
     /// Its lines, for the screen as it is now. `None`: a text is dictated, and
     /// a model has to find where it goes. The error is for the user.
     pub async fn lines(&self, place: &Workplace) -> Result<Option<Vec<String>>, String> {

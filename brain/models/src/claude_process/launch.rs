@@ -5,13 +5,11 @@ use std::io;
 use std::process::Stdio;
 
 use freefall_kernel::ModelError;
-use freefall_kernel::config::Env;
+use freefall_kernel::config::{CLAUDE, Env};
 use tokio::io::BufReader;
 
 use super::{ClaudeProcess, State};
 use crate::program::{Program, Programs};
-
-const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
 
 const INSTALL_HINT: &str = "Freefall could not find a trusted Claude Code CLI. Install it yourself (see \
                                        claude.com/claude-code), run `claude` once to sign in, or set \
@@ -36,7 +34,8 @@ const LOCKED_DOWN: [&str; 14] = [
 
 /// The model of `claude-code:model`, which may leave it out.
 pub(crate) fn or_default(model: &str) -> &str {
-    if model.is_empty() { DEFAULT_MODEL } else { model }
+    let (_, usual) = CLAUDE.split_once(':').expect("it names a model");
+    if model.is_empty() { usual } else { model }
 }
 
 /// The CLI as the user installed it.
@@ -60,6 +59,11 @@ impl ClaudeCode {
         self.programs
             .find("claude", self.chosen.as_deref())
             .ok_or_else(|| ModelError::other(INSTALL_HINT))
+    }
+
+    /// What a user would type the commands of its installer into.
+    pub(super) fn shell(&self) -> Option<Program> {
+        self.programs.find("bash", Some("/bin/bash"))
     }
 
     /// It waits for its first message and nothing leaves this computer until

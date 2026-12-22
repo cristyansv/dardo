@@ -28,6 +28,9 @@ pub(crate) enum Voice {
     Warns,
     /// The agent's, for an app.
     Typed,
+    /// The agent's, about what the user can do next. What is in quotes in it
+    /// is for them to say.
+    Hints,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -67,6 +70,7 @@ impl Bubble {
             Voice::Heard => Stay::of(WAITS, settles),
             Voice::Said | Voice::Warns => Stay::to_read(text, settles),
             Voice::Typed => Stay::of(SEEN, settles),
+            Voice::Hints => Stay::for_good(),
         };
         // The pointer has not left it.
         stay.point(before.is_some_and(|before| before.stay.is_held()), now);
@@ -154,7 +158,7 @@ impl Bubble {
 fn coming(voice: Voice, letters: usize) -> Duration {
     let most = match voice {
         Voice::Heard => return FADES_IN,
-        Voice::Said | Voice::Warns => 650,
+        Voice::Said | Voice::Warns | Voice::Hints => 650,
         Voice::Typed => 450,
     };
     LETTER
@@ -224,6 +228,20 @@ mod tests {
             bubble.point(false, start + ms(60_000));
             assert!(bubble.is_over(start + ms(63_000)));
             assert_eq!(bubble.is_over(start + ms(62_999)), !waits);
+        }
+    }
+
+    #[test]
+    fn what_to_do_next_does_not_go_by_itself() {
+        let start = Instant::now();
+        let mut hint = Bubble::new("Say “open Notes”", Voice::Hints, None, start);
+        // 16 letters take 224 ms, and the light on them 500 more.
+        assert_eq!(hint.come(start + ms(112)), 0.5, "it comes as what is said");
+        assert_eq!(hint.changes(start + ms(723)), Some(start + ms(723)));
+        for is_on in [true, false] {
+            hint.point(is_on, start + ms(800));
+            assert_eq!(hint.changes(start + ms(800)), None, "nothing moves");
+            assert!(!hint.is_over(start + ms(86_400_000)));
         }
     }
 

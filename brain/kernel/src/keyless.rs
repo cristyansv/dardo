@@ -52,8 +52,12 @@ pub fn who_talks(config: &Config) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// Everybody but who plans is a service.
     fn config(env: &[(&str, &str)]) -> Config {
         Config {
+            provider: "openai:x".into(),
+            stt: "openai:whisper-1".into(),
+            live_provider: "gemini-live:gemini-live-1".into(),
             env: env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
             ..Config::default()
         }
@@ -68,7 +72,17 @@ mod tests {
         assert!(nothing.notes[0].starts_with("safety checker openai:gpt-6-luna has no key"));
         let mut openai = config(&[("OPENAI_API_KEY", "x")]);
         leave_out(&mut openai);
-        assert_eq!((openai.stt, openai.notes.len()), (Config::default().stt, 0));
+        assert_eq!((&*openai.stt, openai.notes.len()), ("openai:whisper-1", 0));
+        let mut new = Config::default();
+        leave_out(&mut new);
+        let usual = Config::default();
+        assert_eq!((new.stt, new.live_provider), (usual.stt, usual.live_provider));
+        assert_eq!(
+            new.notes.len(),
+            1,
+            "only the safety checker has no key: {:?}",
+            new.notes
+        );
     }
 
     #[test]
@@ -91,7 +105,7 @@ mod tests {
         let mut gemini = config(&[("GEMINI_API_KEY", "x")]);
         gemini.provider = "claude-code:claude-opus-5-6".into();
         leave_out(&mut gemini);
-        assert_eq!(gemini.live_provider, Config::default().live_provider);
+        assert_eq!(gemini.live_provider, "gemini-live:gemini-live-1");
         assert_eq!(who_talks(&config(&[])), None, "a planner without a key cannot either");
     }
 }

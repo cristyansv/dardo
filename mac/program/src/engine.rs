@@ -10,10 +10,12 @@ use freefall_hands::Hands;
 use freefall_kernel::config::Env;
 use freefall_stage::{Stage, Touch};
 use freefall_system::OwnWindows;
+use freefall_update::{Updater, Version};
 use freefall_voice::Keychain;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::watch;
 
+use crate::VERSION;
 use crate::brains::Brains;
 use crate::keys::Keys;
 use crate::mac::Mac;
@@ -40,11 +42,14 @@ impl Engine {
             let env = without_keys(Env::from_process());
             let secrets = Arc::new(Keys(Keychain::new(KEYCHAIN)));
             let note = self.places.folder.join("switched-on.json");
+            let ours = Version::read(VERSION).expect("a version");
+            let updates = Updater::new(ours, self.places.app.clone(), self.places.folder.join("updates"));
             let ports = Ports {
                 brains: Rc::new(Brains::new(env.clone(), secrets.clone())),
                 mac: Rc::new(Mac::new(self.hands, self.own, note)),
                 sound: Rc::new(Sound::default()),
                 secrets,
+                updates: Rc::new(updates),
                 places: self.places,
                 env,
             };

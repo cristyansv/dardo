@@ -6,7 +6,7 @@ use std::thread;
 use std::time::SystemTime;
 
 use freefall_app::Shortcut;
-use freefall_system::{Desk, Mac, Reopen};
+use freefall_system::Reopen;
 use freefall_voice::{Input, login_item};
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
@@ -65,11 +65,6 @@ impl Host for ThisMac {
         }
     }
 
-    fn apps(&self) -> Vec<String> {
-        let in_dock = Mac.apps().into_iter().filter(|app| app.in_dock);
-        in_dock.map(|app| app.name).collect()
-    }
-
     fn microphones(&self) -> Vec<Input> {
         freefall_voice::inputs()
     }
@@ -120,15 +115,11 @@ impl Host for ThisMac {
         Some(NSStatusBar::systemStatusBar().statusItemWithLength(NSSquareStatusItemLength))
     }
 
-    fn activate(&self) {
+    fn front(&self, window: &NSWindow) {
         // What replaces it asks the app at the front to let us, and that one
         // knows nothing of us.
         #[allow(deprecated)]
         self.app().activateIgnoringOtherApps(true);
-    }
-
-    fn front(&self, window: &NSWindow) {
-        self.activate();
         window.makeKeyAndOrderFront(None);
     }
 

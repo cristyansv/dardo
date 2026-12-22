@@ -41,8 +41,7 @@ const NO_SUCH_TEXT: &str = "no_such_text: nothing on the page there has these wo
 
 impl Runner {
     /// The same scroll by its distance in points, over what it is about.
-    /// `None`: the app does not say how far that is. `app`: the only one it is
-    /// for.
+    /// `None`: it is no scroll. `app`: the only one it is for.
     pub(super) fn measured(
         &self,
         action: &Action,

@@ -1,7 +1,6 @@
 [package]
 name = "freefall-lines"
 description = "The lines that a model writes to act, point and draw: how they are read and written"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

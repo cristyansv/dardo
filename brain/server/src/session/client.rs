@@ -80,16 +80,14 @@ impl Client {
         self.confirms.answer(&confirm_id, approved);
     }
 
-    /// The user is asked whether a line may run, and did not answer yet.
-    pub fn is_asking(&self) -> bool {
-        self.confirms.open().is_some()
+    /// The question whether a line may run, until the user has answered it.
+    pub fn question(&self) -> Option<String> {
+        self.confirms.open()
     }
 
-    /// They said yes, and not in the app.
-    pub fn agree(&self) {
-        if let Some(question) = self.confirms.open() {
-            self.confirms.answer(&question, true);
-        }
+    /// They answered that one, and not in the app.
+    pub fn answer(&self, question: &str, yes: bool) {
+        self.confirms.answer(question, yes);
     }
 
     pub fn listed(&self, result: AxResult) {
@@ -122,7 +120,7 @@ impl Client {
 
     /// Whether the user lets the line run.
     pub async fn confirm(&self, line: LineId, summary: String) -> bool {
-        let id = self.question("ask");
+        let id = self.next_question("ask");
         let answer = self.confirms.listen(&id);
         self.wire.show(Label::Asking);
         let request = ConfirmRequest {
@@ -164,13 +162,13 @@ impl Client {
     }
 
     async fn list(&self, query: AxQuery, limit: Duration) -> Option<Vec<Element>> {
-        let query_id = self.question("ax");
+        let query_id = self.next_question("ax");
         let answer = self.lists.listen(&query_id);
         self.wire.tell(ev::AX_QUERY, &AxQuery { query_id, ..query });
         answer.within(limit).await
     }
 
-    fn question(&self, kind: &str) -> String {
+    fn next_question(&self, kind: &str) -> String {
         self.questions.set(self.questions.get() + 1);
         format!("{kind}_{}", self.questions.get())
     }
@@ -269,17 +267,23 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_yes_can_be_said_while_there_is_a_question() {
+    async fn a_yes_that_is_said_is_for_one_question() {
         let (client, _app) = client();
-        client.agree();
-        assert!(!client.is_asking());
-        let (answer, ()) = join(client.confirm(7, "press cmd+q".into()), async {
-            assert!(client.is_asking());
-            client.agree();
-            assert!(!client.is_asking());
+        assert_eq!(client.question(), None);
+        let (answer, first) = join(client.confirm(7, "press cmd+q".into()), async {
+            let question = client.question().unwrap();
+            client.answer(&question, true);
+            assert_eq!(client.question(), None);
+            question
         })
         .await;
         assert!(answer);
+        let (answer, ()) = join(client.confirm(8, "press cmd+q".into()), async {
+            client.answer(&first, true);
+            assert!(client.question().is_some_and(|question| question != first));
+        })
+        .await;
+        assert!(!answer);
     }
 
     #[tokio::test(start_paused = true)]

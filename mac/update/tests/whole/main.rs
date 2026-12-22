@@ -13,6 +13,7 @@ use std::time::Duration;
 use freefall_http::testing::{Answer, StubServer};
 use freefall_update::{Mac, ThisMac, Update, Updater, Updates};
 use futures_util::StreamExt;
+use futures_util::future::join;
 use futures_util::stream::LocalBoxStream;
 use world::{Tiny, World, asked, file, latest, tiny, version_of, zip};
 
@@ -197,7 +198,8 @@ async fn it_takes_the_place_of_the_old_one_and_opens_when_that_is_gone() {
     let world = World::new();
     let (updater, _news) = ready(&world).await;
     assert_eq!(updater.arrived(), None);
-    assert!(updater.install().await);
+    let (first, second) = join(updater.install(), updater.install()).await;
+    assert!(first && !second, "it happens once");
     assert_eq!(version_of(&world.app()).as_deref(), Some("1.0.1"));
     assert_eq!(version_of(&world.other()).as_deref(), Some("1.0.0"), "until it starts");
     assert_eq!(*world.mac.opens.lock().unwrap(), [world.app()]);
@@ -260,8 +262,9 @@ async fn where_the_app_may_not_write_the_user_has_to_get_it() {
     let server = StubServer::start([latest("1.0.1"), Answer::status(503, "later")]);
     let updater = world.updater(&server);
     let mut news = updater.news();
-    assert_eq!(world.mac.told(&mut news, minutes(15)).await, [OUT]);
-    assert_eq!(asked(&server), ["latest", "latest"], "it does not come for nothing");
+    assert_eq!(world.mac.told(&mut news, minutes(5)).await, [OUT]);
     assert!(!updater.install().await);
+    assert_eq!(world.mac.told(&mut news, minutes(10)).await, [OUT]);
+    assert_eq!(asked(&server), ["latest", "latest"], "it does not come for nothing");
     fs::set_permissions(&applications, Permissions::from_mode(0o700)).unwrap();
 }

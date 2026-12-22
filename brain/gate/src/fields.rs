@@ -115,6 +115,22 @@ static MAIL_BODY: LazyLock<Regex> = LazyLock::new(|| {
     let names = "message body|mail body|cuerpo del mensaje|corps du message|nachrichtentext|corpo da mensagem";
     compile(&format!(r"\A(?:{names}){AFTER}"), IGNORE_CASE)
 });
+/// Who a mail is for, as nothing but a mail calls it: Gmail's "To recipients",
+/// "Cc:". Return takes the address there and never sends.
+static RECIPIENTS: LazyLock<Regex> =
+    LazyLock::new(|| compile(r"\A(?:(?:to|cc|bcc) recipients|cc|bcc|cco)\s*:?\Z", IGNORE_CASE));
+/// The same, but only in a mail: a bank also asks "To" whom the money goes, and
+/// Return there may send it.
+static TO: LazyLock<Regex> = LazyLock::new(|| {
+    let names = "to|para|recipients|destinatarios(?: .*)?|reply to|responder a";
+    compile(&format!(r"\A(?:{names})\s*:?\Z"), IGNORE_CASE)
+});
+const MAIL_APP: &str = "com.apple.mail";
+/// The title of what opens on a page to write a mail in.
+static NEW_MAIL: LazyLock<Regex> = LazyLock::new(|| {
+    let titles = "new (?:message|mail|email)|compose|nuevo (?:mensaje|correo)|(?:mensaje|correo) nuevo|redactar";
+    compile(&format!(r"\A(?:{titles}){AFTER}"), IGNORE_CASE)
+});
 /// How a code editor's text area names itself: Xcode's "Source Editor", VS
 /// Code's and Cursor's "Editor content; ...", JetBrains' "Editor for <file>".
 static EDITOR_AREA: LazyLock<Regex> = LazyLock::new(|| {
@@ -188,10 +204,13 @@ pub(crate) fn is_plain_line(text: &str) -> bool {
 }
 
 /// A text input whose Return can send or submit: every one but a single-line
-/// search or address field, in an editor app the document itself, and all of an
-/// app that sends nothing. `plain`: Return goes down alone or with Shift, on a
-/// Mac. Only there its app counts.
+/// search or address field, who a mail is for, in an editor app the document
+/// itself, and all of an app that sends nothing. `plain`: Return goes down
+/// alone or with Shift, on a Mac. Only there its app counts.
 pub(crate) fn return_may_send(element: &Element, plain: bool) -> bool {
+    if plain && takes_recipients(element) {
+        return false;
+    }
     let role = element.role.as_str();
     let app = element.app().filter(|_| plain).map(lower);
     let app = app.as_deref();
@@ -206,11 +225,18 @@ pub(crate) fn return_may_send(element: &Element, plain: bool) -> bool {
 
 /// What is written there is for somebody, and waits to be sent.
 pub(crate) fn takes_answers(element: &Element) -> bool {
-    is_mail_body(element) || return_may_send(element, true)
+    is_mail_body(element) || takes_recipients(element) || return_may_send(element, true)
 }
 
 fn is_mail_body(element: &Element) -> bool {
     MULTILINE_ROLES.contains(&element.role.as_str()) && MAIL_BODY.is_match(element.name())
+}
+
+/// Of a mail. A page has to say that it is one.
+fn takes_recipients(element: &Element) -> bool {
+    let is_mail = || element.app().is_some_and(|app| lower(app) == MAIL_APP) || NEW_MAIL.is_match(&element.dialog);
+    let name = element.name();
+    is_text_input(element) && (RECIPIENTS.is_match(name) || TO.is_match(name) && is_mail())
 }
 
 /// What a Return does there depends on what was typed.
@@ -390,6 +416,44 @@ mod tests {
             assert!(return_may_send(&el, false), "{name}");
         }
         assert!(return_may_send(&element("AXTextField", "Message Body"), true));
+    }
+
+    #[test]
+    fn return_takes_the_address_in_a_new_mail() {
+        let (mail, browser) = ("com.apple.mail", "com.google.Chrome");
+        let field = |name: &str| element("AXTextField", name);
+        let new = |name: &str| Element {
+            dialog: "New Message To Subject".into(),
+            ..field(name)
+        };
+        for (app, el, sends) in [
+            (mail, field("To:"), false),
+            (mail, field("Para:"), false),
+            (mail, field("Cc:"), false),
+            (mail, field("Responder a:"), false),
+            (browser, element("AXComboBox", "To recipients"), false),
+            (browser, element("AXTextArea", "Bcc"), false),
+            (browser, field("Cco"), false),
+            (browser, new("To"), false),
+            (browser, new("Recipients"), false),
+            (browser, new("Destinatarios en Para"), false),
+            (browser, new("Subject"), true),
+            // A bank asks so, too, for whom the money is.
+            (browser, field("To"), true),
+            (browser, field("Para"), true),
+            (browser, field("Recipients"), true),
+            (browser, field("Destinatarios"), true),
+            (mail, field("Subject:"), true),
+            (mail, field("To do"), true),
+            (mail, element("AXSecureTextField", "To"), true),
+        ] {
+            let el = of(app, el);
+            assert_eq!(return_may_send(&el, true), sends, "{el:?}");
+            // Cmd+Return sends it.
+            assert!(return_may_send(&el, false), "{el:?}");
+        }
+        // What is there is part of what waits to be sent.
+        assert!(takes_answers(&of(mail, field("To:"))));
     }
 
     #[test]

@@ -15,7 +15,7 @@ pub fn write_down(file: PathBuf) {
         before(panic);
         let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
         let place = panic.location().map(ToString::to_string).unwrap_or_default();
-        let line = format!("{} {} {place}\n", since.as_secs(), env!("CARGO_PKG_VERSION"));
+        let line = format!("{} {} {place}\n", since.as_secs(), crate::VERSION);
         let file = OpenOptions::new().create(true).append(true).open(&file);
         // Nobody is left who could be told.
         let _ = file.and_then(|mut file| file.write_all(line.as_bytes()));

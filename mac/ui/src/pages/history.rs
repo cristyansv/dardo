@@ -5,16 +5,14 @@ use freefall_app::{STAGES, State, Step, Task, View, Wish, list};
 use super::{capital, mode_name, step};
 use crate::clock::{Clock, Day, took};
 use crate::own::Own;
-use crate::page::{
-    Control, Mark, Page, Paint, Row, Tone, bare, button, entry, field, label, painted, parts, sentence, title,
-};
+use crate::page::{Control, Mark, Page, Row, bare, button, entry, field, label, sentence, time, title};
 
 /// The stage that a question to the user is a part of.
 const ACT: usize = 3;
 
 pub fn search(own: &Own) -> Page {
     let search = field(&own.search, "Search", |text, own| own.search = text, |_| {});
-    Page::from([bare(search.named("Search"))])
+    Page::from([bare(search.named("Search")).loose()])
 }
 
 /// The place of the chosen one is there too.
@@ -55,19 +53,17 @@ fn name(day: Day) -> &'static str {
 
 fn entry_of(task: &Task, day: Day, clock: &Clock) -> Row {
     let mark = match task.state {
-        State::Queued | State::Active => Mark::Dot(Tone::Busy),
-        State::Done => Mark::Done,
-        State::Stopped => Mark::Failed,
+        State::Queued | State::Active => Some(Mark::Runs),
+        State::Done => None,
+        State::Stopped => Some(Mark::Failed),
     };
     let when = match day {
         Day::Earlier => clock.day_name(task.started),
         _ => clock.time(task.started),
     };
     let began = task.started;
-    entry(&task.title)
-        .marked(mark)
-        .noted(when)
-        .opens(move |own| own.task = Some(began))
+    let row = entry(&task.title).noted(when).opens(move |own| own.task = Some(began));
+    Row { mark, ..row }
 }
 
 fn found<'a>(view: &'a View, own: &Own) -> impl Iterator<Item = &'a Task> {
@@ -86,20 +82,38 @@ fn chosen<'a>(view: &'a View, own: &Own) -> Option<&'a Task> {
         .or_else(|| found(view, own).next())
 }
 
+/// Under the tasks, while anything is kept. It asks once, in its own place.
+pub fn forget(view: &View, own: &Own) -> Page {
+    if !view.keeps_anything() {
+        return Page::default();
+    }
+    if !own.forgets {
+        return Page::from([label("Delete all").opens(|own| own.forgets = true)]);
+    }
+    let cancel = button("Cancel", |own| own.forgets = false);
+    let delete = button("Delete", |own| {
+        own.forgets = false;
+        own.wish(Wish::Forget);
+    });
+    Page::from([label("Delete all?").with(cancel).with(delete)])
+}
+
 pub fn task(view: &View, own: &Own) -> Page {
     let Some(task) = chosen(view, own) else {
         return Page::default();
     };
-    let mut rows = vec![title(&task.title), label(about(task, &own.clock)).wrapped()];
-    rows.extend(task.notes.iter().map(sentence));
+    let about = label(about(task, &own.clock)).loose().close();
+    let mut rows = vec![title(&task.title), about];
     let again = {
         let title = task.title.clone();
         button("Show what it would do", move |own| {
             own.wish(Wish::Rehearse(title.clone()))
         })
     };
+    let notes = task.notes.iter().map(sentence);
     if task.steps.is_empty() {
-        rows.push(bare(again));
+        rows.push(bare(again).loose());
+        rows.extend(notes);
         return Page(rows);
     }
     let copy = {
@@ -110,10 +124,12 @@ pub fn task(view: &View, own: &Own) -> Page {
         let log = lines.collect::<Vec<_>>().join("\n");
         button("Copy", move |own| own.copy(log.clone()))
     };
-    rows.push(bare(copy).with(again));
-    rows.push(bare(legend()).apart());
+    rows.push(bare(copy).with(again).loose());
+    rows.extend(notes);
     let longest = task.steps.iter().map(seconds).fold(0.0, f64::max);
-    rows.extend(task.steps.iter().map(|one| step(one).with(bar(one, longest))));
+    let steps = rows.len();
+    rows.extend(task.steps.iter().map(|one| timed(one, longest)));
+    rows[steps] = rows[steps].clone().apart();
     Page(rows)
 }
 
@@ -122,7 +138,6 @@ fn seconds(step: &Step) -> f64 {
 }
 
 fn about(task: &Task, clock: &Clock) -> String {
-    let steps = task.steps.len();
     let mut about = vec![
         format!("{} {}", clock.day_name(task.started), clock.time(task.started)),
         mode_name(task.mode).to_owned(),
@@ -132,49 +147,34 @@ fn about(task: &Task, clock: &Clock) -> String {
         State::Stopped => about.push("Stopped".into()),
         State::Done => {}
     }
-    if steps > 0 {
-        about.push(format!("{steps} step{}", if steps == 1 { "" } else { "s" }));
-    }
     if let Some(ended) = task.ended {
-        let waited: f64 = task.steps.iter().map(|step| step.asked / 1000.0).sum();
-        let of_it = match waited > 0.0 {
-            true => format!(", {} of it waiting for you", took(waited)),
-            false => String::new(),
-        };
-        about.push(format!("{}{of_it}", took(ended - task.started)));
+        about.push(took(ended - task.started));
     }
     about.join(" · ")
 }
 
-fn legend() -> Control {
-    let stages = STAGES
-        .iter()
-        .enumerate()
-        .map(|(place, name)| (Paint::Stage(place), *name));
-    let all = stages.chain([(Paint::Waited, "Waited for you")]);
-    let words = all.flat_map(|(paint, name)| [(paint, "\u{25A0} ".into()), (Paint::Ink, format!("{name}    "))]);
-    painted(words.collect()).named("What the colours mean")
+/// With how long it was, next to the longest one.
+fn timed(one: &Step, longest: f64) -> Row {
+    let row = step(one);
+    if longest == 0.0 {
+        return row;
+    }
+    row.noted(took(seconds(one))).with(line_of(one, longest))
 }
 
-/// As long as the step was, next to the longest one.
-fn bar(step: &Step, longest: f64) -> Control {
+fn line_of(step: &Step, longest: f64) -> Control {
     let waited = step.asked.min(step.took[ACT]);
-    let mut times: Vec<(Paint, String, f64)> = vec![];
-    for (place, name) in STAGES.iter().enumerate() {
-        let is_act = place == ACT;
-        let its_own = step.took[place] - if is_act { waited } else { 0.0 };
-        times.push((Paint::Stage(place), name.to_lowercase(), its_own));
-        if is_act {
-            times.push((Paint::Waited, "waited for you".into(), waited));
-        }
-    }
-    times.retain(|(_, _, milliseconds)| *milliseconds > 0.0);
-    let spoken = times
-        .iter()
-        .map(|(_, name, time)| format!("{name} {}", took(time / 1000.0)));
+    let its_own = |place: usize| step.took[place] - if place == ACT { waited } else { 0.0 };
+    let stages = STAGES.iter().enumerate();
+    let mut times: Vec<(String, f64)> = stages
+        .map(|(place, name)| (name.to_lowercase(), its_own(place)))
+        .collect();
+    times.insert(ACT + 1, ("waited for you".into(), waited));
+    let spoken = times.iter().filter(|(_, milliseconds)| *milliseconds > 0.0);
+    let spoken = spoken.map(|(name, milliseconds)| format!("{name} {}", took(milliseconds / 1000.0)));
     let spoken = capital(&list(&spoken.collect::<Vec<_>>()));
-    let shares = times.iter().map(|(paint, _, time)| (*paint, time / 1000.0 / longest));
-    parts(shares.collect()).named(spoken)
+    let waited = waited / 1000.0;
+    time([seconds(step) - waited, waited].map(|seconds| seconds / longest)).named(spoken)
 }
 
 #[cfg(test)]
@@ -243,7 +243,11 @@ mod tests {
             ]
         );
         let marks: Vec<_> = page.0.iter().filter_map(|row| row.mark).collect();
-        assert_eq!(marks, [Mark::Dot(Tone::Busy), Mark::Failed, Mark::Done, Mark::Done]);
+        assert_eq!(
+            marks,
+            [Mark::Runs, Mark::Failed],
+            "nothing is to be said of what is done"
+        );
     }
 
     #[test]
@@ -290,6 +294,26 @@ mod tests {
         assert_eq!(own.search, "notes");
     }
 
+    #[test]
+    fn all_of_it_is_deleted_after_one_question() {
+        let mut own = own();
+        let nothing = view(vec![samples::task("Read the mail", "active", NOW, vec![])]);
+        assert!(forget(&nothing, &own).0.is_empty(), "it still goes on");
+        let view = view(vec![done("Shopping", NOW - 60.0)]);
+        forget(&view, &own).open("Delete all", &mut own);
+        assert_eq!(forget(&view, &own).words(), ["Delete all?"]);
+        forget(&view, &own).press("Cancel", &mut own);
+        assert_eq!(forget(&view, &own).words(), ["Delete all"]);
+        assert!(own.todo.is_empty());
+        own.forgets = true;
+        forget(&view, &own).press("Delete", &mut own);
+        assert!(matches!(own.wishes()[..], [Wish::Forget]));
+        assert!(!own.forgets);
+        own.forgets = true;
+        own.turn_away();
+        assert_eq!(forget(&view, &own).words(), ["Delete all"], "they closed it");
+    }
+
     fn asked() -> Step {
         Step {
             line: "click \"Send\"".into(),
@@ -300,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn a_task_says_when_and_how_long_and_how_much_of_it_was_the_user() {
+    fn a_task_says_when_and_how_long() {
         let mut one = samples::task(
             "Send the invoice",
             "done",
@@ -313,19 +337,19 @@ mod tests {
         assert!(
             said.starts_with(
                 "Send the invoice\n\
-                 Today 15:03 · Background · 2 steps · 12 s, 3.0 s of it waiting for you\n\
+                 Today 15:03 · Background · 12 s\n\
                  The total is 420 euros."
             ),
             "{said}"
         );
         let one = samples::task("Find a train", "stopped", NOW - 60.0, vec![step("Looked", true)]);
-        assert!(words(one).contains("Today 15:03 · Background · Stopped · 1 step · 12 s\n"));
+        assert!(words(one).contains("Today 15:03 · Background · Stopped · 12 s\n"));
         let one = samples::task("Find a train", "active", NOW - 60.0, vec![]);
         assert!(words(one).ends_with("Today 15:03 · Background · Goes on"));
     }
 
     #[test]
-    fn a_step_shows_where_its_time_went() {
+    fn a_step_shows_how_long_it_was_and_how_much_of_that_was_the_user() {
         let one = samples::task("Send the invoice", "done", NOW, vec![asked(), step("Looked", true)]);
         let page = task(&view(vec![one]), &own());
         let bar = |step: &str| {
@@ -334,23 +358,29 @@ mod tests {
                 .iter()
                 .find(|row| row.words == step)
                 .expect("a row for each step");
-            match &row.controls[0].kind {
-                Kind::Parts(parts) => (&*row.note, &*row.controls[0].name, parts),
-                _ => panic!("{step:?} has no bar"),
+            match row.controls[0].kind {
+                Kind::Time(shares) => (&*row.note, &*row.controls[0].name, shares),
+                _ => panic!("{step:?} has no line"),
             }
         };
-        let (note, spoken, parts) = bar("Clicked \"Send\"");
-        let expected = [
-            (Paint::Stage(2), 0.125),
-            (Paint::Stage(3), 0.025),
-            (Paint::Waited, 0.75),
-            (Paint::Stage(5), 0.1),
-        ];
-        assert_eq!((note, &parts[..]), ("4.0 s", &expected[..]));
+        let (note, spoken, shares) = bar("Clicked \"Send\"");
+        assert_eq!((note, shares), ("4.0 s", [0.25, 0.75]));
         assert_eq!(spoken, "Think 0.5 s, act 0.1 s, waited for you 3.0 s and check 0.4 s");
         // The other one is as long as it is next to the longest.
-        let all: f64 = bar("Looked").2.iter().map(|(_, share)| share).sum();
-        assert!((all - 0.235).abs() < 1e-9, "{all}");
+        let [its_own, waited] = bar("Looked").2;
+        assert!((its_own - 0.235).abs() < 1e-9 && waited == 0.0, "{its_own}");
+    }
+
+    #[test]
+    fn steps_of_which_nobody_knows_how_long_they_took_have_no_line() {
+        let quick = Step {
+            took: [0.0; 6],
+            ..step("Looked", true)
+        };
+        let one = samples::task("Send the invoice", "done", NOW, vec![quick]);
+        let page = task(&view(vec![one]), &own());
+        let row = page.0.last().expect("the step");
+        assert_eq!((&*row.words, &*row.note, row.controls.len()), ("Looked", "", 0));
     }
 
     #[test]

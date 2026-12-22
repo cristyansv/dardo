@@ -31,14 +31,24 @@ pub enum Intent {
 }
 
 impl Intent {
+    /// The keys for the sound and for a picture of the screen need none, nor
+    /// does what the agent itself shows.
+    pub fn needs_an_app(&self) -> bool {
+        match self {
+            Intent::Press(keys) => {
+                !combo(keys, false).is_some_and(|keys| keys.iter().all(|key| is_media(key)) || is_screenshot(&keys))
+            }
+            Intent::Clear => false,
+            _ => true,
+        }
+    }
+
     /// Whether it does no harm when the user had not finished: "next song" was
     /// the start of "next song by Rosalía".
     pub fn is_harmless(&self) -> bool {
         match self {
-            Intent::Open(_) | Intent::Scroll(_) | Intent::Clear => true,
-            Intent::Press(keys) => {
-                combo(keys, false).is_some_and(|keys| keys.iter().all(|key| is_media(key)) || is_screenshot(&keys))
-            }
+            Intent::Open(_) | Intent::Scroll(_) => true,
+            Intent::Press(_) | Intent::Clear => !self.needs_an_app(),
             Intent::Type(_) | Intent::Click | Intent::DoubleClick | Intent::RightClick => false,
         }
     }

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use freefall_kernel::Config;
-use freefall_kernel::egress::{gets_words, voice_stays_local};
+use freefall_kernel::egress::{gets_words, is_off, voice_stays_local};
 use freefall_protocol::brain::LiveState;
 use freefall_voice::{Access, Permission};
 use futures_util::stream::{once, unfold};
@@ -19,6 +19,8 @@ use crate::show::now;
 const PERMISSIONS: Duration = Duration::from_secs(2);
 /// Whether whoever answers is ready now. A program is started for that.
 const PROVIDERS: Duration = Duration::from_secs(10);
+/// Before a speech model that did not come is fetched again.
+const SPEECH_MODEL: Duration = Duration::from_secs(30);
 
 /// The longest pause before a microphone is tried again, which costs little.
 const MICROPHONE: Duration = Duration::from_secs(10);
@@ -83,6 +85,8 @@ enum Need {
     Permission,
     /// Nor when they have signed in.
     Provider,
+    /// It comes by itself.
+    SpeechModel,
     /// Only Live needs it.
     Own(Notice),
 }
@@ -103,7 +107,7 @@ impl App {
             return;
         }
         if self.ports.mac.access(Permission::Microphone) == Access::NotAsked {
-            self.allow(Permission::Microphone);
+            self.allow();
         } else if let Some(why) = self.problem().map(|problem| problem.notice).or(self.live_waits()) {
             self.notify(&why);
         }
@@ -121,6 +125,7 @@ impl App {
         }
         match self.need() {
             Some(Need::Own(why)) => Some(why),
+            Some(Need::SpeechModel) => Some(self.no_speech_model()),
             Some(Need::News) | None => self.setback.clone(),
             Some(Need::Permission | Need::Provider) => None,
         }
@@ -135,13 +140,13 @@ impl App {
         let is_heard = !gets_words(&config.live_provider) || view.speech.iter().any(|model| model.is_here);
         if !view.lacks.is_empty() {
             Some(Need::Permission)
-        } else if thinker.brain.is_err() || self.not_ready(&config.live_provider).is_some() {
+        } else if thinker.brain.is_err() || self.is_not_ready(&config.live_provider).is_some() {
             Some(Need::Provider)
         } else if self.open.is_none() || view.providers.is_empty() || self.errands.is_under_way(&Errand::Again) {
             Some(Need::News)
         } else {
-            let speech = (!is_heard).then(no_speech_model);
-            keeps_voice(config).or(speech).map(Need::Own)
+            let own = nobody_talks(config).or(keeps_voice(config)).map(Need::Own);
+            own.or((!is_heard).then_some(Need::SpeechModel))
         }
     }
 
@@ -150,16 +155,39 @@ impl App {
         let need = self
             .need()
             .filter(|_| self.view.settings.live && self.live == Live::Off);
-        let (permission, provider) = match need {
-            Some(Need::Permission) => (true, false),
-            Some(Need::Provider) => (false, true),
-            _ => (false, false),
-        };
+        let permission = matches!(need, Some(Need::Permission));
         self.look_while(permission, Errand::Lacks, PERMISSIONS, App::look_at_permissions);
+        // They may bring Claude Code by themselves, before anything else.
+        let provider = matches!(need, Some(Need::Provider)) || self.missing_of_claude().is_some();
         self.look_while(provider, Errand::SignIn, PROVIDERS, App::look_for_provider);
+        let speech_model = matches!(need, Some(Need::SpeechModel));
+        if speech_model && self.view.download.is_none() {
+            self.fetch_speech_model();
+        }
+        let failed = speech_model && self.why_it_did_not_come().is_some();
+        self.look_while(failed, Errand::SpeechModel, SPEECH_MODEL, App::fetch_speech_model);
     }
 
-    fn look_while(&mut self, is_missing: bool, kind: Errand, every: Duration, look: fn(&mut App)) {
+    /// The first one is the one for everybody.
+    fn fetch_speech_model(&mut self) {
+        if let Some(model) = self.view.speech.first() {
+            self.download(model.spec.clone());
+        }
+    }
+
+    fn why_it_did_not_come(&self) -> Option<&String> {
+        self.view.download.as_ref()?.share.as_ref().err()
+    }
+
+    fn no_speech_model(&self) -> Notice {
+        let how = match self.why_it_did_not_come() {
+            Some(why) => format!("{why} The speech model is fetched again in a moment."),
+            None => "The speech model is on its way. With it this Mac writes down what you say.".into(),
+        };
+        Notice::new("Live waits for its speech model", &how)
+    }
+
+    pub(super) fn look_while(&mut self, is_missing: bool, kind: Errand, every: Duration, look: fn(&mut App)) {
         if !is_missing {
             self.errands.cancel(&kind);
         } else if !self.errands.is_under_way(&kind) {
@@ -260,6 +288,8 @@ impl App {
                 fps: state.fps,
                 voice: Voice::Nobody,
             };
+        } else if state.muted == Some(true) {
+            self.go_live(false);
         }
     }
 
@@ -276,6 +306,16 @@ impl App {
     }
 }
 
+/// The model that thinks runs on this Mac, or the user wants none for Live.
+fn nobody_talks(config: &Config) -> Option<Notice> {
+    is_off(&config.live_provider).then(|| {
+        Notice::new(
+            "No model runs Live",
+            "Name one as live_provider in ~/.config/freefall/config.toml, or hold the talk keys while you speak.",
+        )
+    })
+}
+
 /// The user chose that their voice does not leave, and Live would send it.
 fn keeps_voice(config: &Config) -> Option<Notice> {
     let (stt, live) = (&config.stt, &config.live_provider);
@@ -289,11 +329,4 @@ fn keeps_voice(config: &Config) -> Option<Notice> {
             ),
         )
     })
-}
-
-fn no_speech_model() -> Notice {
-    Notice::new(
-        "Live waits for its speech model",
-        "Live writes down what you say on this Mac, and needs a speech model for that.",
-    )
 }

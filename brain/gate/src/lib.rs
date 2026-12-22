@@ -43,7 +43,7 @@ mod warm;
 mod word_tables;
 pub mod words;
 
-pub use asked_for::{AskedFor, is_yes, refers_back};
+pub use asked_for::{AskedFor, is_no, is_yes, refers_back};
 pub use effect::Effect;
 pub use fast_path::AX_FOCUS_FAILED;
 pub use fields::{keeps_return, takes_text};

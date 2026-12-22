@@ -6,12 +6,11 @@ pub mod samples;
 
 use freefall_app::{Settings, Wish};
 
-use crate::page::{Control, Kind, Page};
+use crate::page::{Control, Kind, Page, Row};
 
 pub use crate::app::App;
-pub use crate::draw::{Act, List, Sheet};
+pub use crate::draw::{Act, Floor, Lie, List, Sheet};
 pub use crate::own::{Own, Todo, Window};
-pub use crate::pages::first_steps::Step;
 pub use crate::run::run_on;
 pub use crate::shown::{Content, Shown};
 pub use crate::windows::Windows;
@@ -35,7 +34,7 @@ pub mod host {
 impl Page {
     /// All there is to read, in its order.
     pub fn words(&self) -> Vec<&str> {
-        let texts = self.0.iter().flat_map(|row| [&*row.words, &*row.note]);
+        let texts = self.0.iter().flat_map(|row| [said(row), &*row.note, &*row.about]);
         texts.filter(|text| !text.is_empty()).collect()
     }
 
@@ -102,14 +101,6 @@ impl Page {
         }
     }
 
-    /// Whether nobody can read what is in this field.
-    pub fn is_secret(&self, name: &str) -> bool {
-        match self.control(name) {
-            Kind::Field { is_secret, .. } => *is_secret,
-            _ => panic!("{name:?} is no field"),
-        }
-    }
-
     /// The options, and the one that is chosen.
     pub fn options(&self, name: &str) -> (Vec<&str>, Option<&str>) {
         match self.control(name) {
@@ -130,6 +121,14 @@ impl Page {
             }
             _ => panic!("{name:?} is no choice"),
         }
+    }
+}
+
+/// A switch without words before it says its own name.
+fn said(row: &Row) -> &str {
+    match row.controls.first() {
+        Some(turns) if row.words.is_empty() && matches!(turns.kind, Kind::Switch { .. }) => &turns.name,
+        _ => &row.words,
     }
 }
 

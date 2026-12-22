@@ -47,6 +47,16 @@ things are and which rules the code keeps.
 - To see the windows of the app without the app:
   `cargo run -p freefall-ui --example shots -- some/folder`.
 
+## A release
+
+```sh
+mac/program/package/release.sh NOTES.md
+```
+
+says what it would do with a `main` that is pushed, and `--publish` does it. Every
+app that is out takes the new version as soon as nobody uses it. Its certificate
+has to be the one of the last release: without it, no app takes anything any more.
+
 ## What a change must not do
 
 1. Act in a dry run or in Guide, or around the gate.
