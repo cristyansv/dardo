@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -503,23 +504,24 @@ fn with_one_app_the_keys_go_to_it_alone() {
     assert!(world.sent.sent().is_empty());
 }
 
-/// A shortcut in a menu: a character, and the modifiers beside cmd as
-/// accessibility numbers them (shift 1, option 2, control 4).
+/// A shortcut in a menu: a character, and the modifiers as accessibility
+/// numbers them (shift 1, option 2, control 4, and 8 without cmd).
 fn at_keys((character, modifiers): (&str, u8)) -> Arc<FakeElement> {
     FakeElement::new("AXMenuItem")
         .with("AXMenuItemCmdChar", Attribute::Text(character.into()))
         .with("AXMenuItemCmdModifiers", Attribute::Number(modifiers.into()))
 }
 
-/// An app with a menu that has only these, the last one inside of another menu.
+/// An app with a menu that has only these, the last one in a menu of its own at
+/// the top.
 fn with_menu(items: &[(&str, u8)]) -> Arc<FakeElement> {
     let around = |role: &str, inside: &[Arc<FakeElement>]| FakeElement::new(role).around(inside);
-    let mut items: Vec<_> = items.iter().copied().map(at_keys).collect();
-    let last = items
-        .pop()
-        .map(|last| around("AXMenuItem", &[around("AXMenu", &[last])]));
-    items.extend(last);
-    let bar = around("AXMenuBar", &[around("AXMenuBarItem", &[around("AXMenu", &items)])]);
+    let mut items: VecDeque<_> = items.iter().copied().map(at_keys).collect();
+    if let Some(last) = items.pop_back() {
+        items.push_front(around("AXMenuItem", &[around("AXMenu", &[last])]));
+    }
+    let menu = around("AXMenu", items.make_contiguous());
+    let bar = around("AXMenuBar", &[around("AXMenuBarItem", &[menu])]);
     FakeElement::new("AXApplication").with("AXMenuBar", Attribute::Element(bar))
 }
 
@@ -530,6 +532,7 @@ fn a_shortcut_goes_to_the_keys_that_a_menu_has_for_it() {
     for (keys, there) in [
         ("cmd [", "cmd ñ"),
         ("cmd option [", "cmd option ñ"),
+        ("cmd control [", "cmd control ñ"),
         ("cmd shift [", "cmd shift ñ"),
         ("cmd shift ]", "cmd shift ´"),
         ("cmd =", "cmd *"),
@@ -542,11 +545,14 @@ fn a_shortcut_goes_to_the_keys_that_a_menu_has_for_it() {
     for (keys, items, pressed) in [
         ("cmd [", &[("N", 0), ("Ñ", 0), ("´", 0)][..], "cmd ñ"),
         ("cmd [", &[("Ñ", 1), ("Ñ", 2), ("Ñ", 8)], "cmd ["),
-        ("cmd option [", &[("Ñ", 0), ("Ñ", 2)], "cmd option ñ"),
+        ("cmd option [", &[("Ñ", 2)], "cmd option ñ"),
+        ("cmd option [", &[("Ñ", 0)], "cmd option ["),
+        ("cmd control [", &[("Ñ", 4)], "cmd control ñ"),
         ("cmd shift ]", &[("´", 0), ("´", 1)], "cmd shift ´"),
-        // No menu has it. Every app with tabs knows the other keys for them.
-        ("cmd shift ]", &[("Ñ", 1)], "control tab"),
-        ("cmd shift [", &[], "control shift tab"),
+        // No menu has it there. The next tab has other keys, too, in most apps.
+        ("cmd shift ]", &[("Ñ", 1), ("\t", 13), ("\t", 12)], "control tab"),
+        ("cmd shift [", &[("\t", 12), ("\t", 13)], "control shift tab"),
+        ("cmd shift ]", &[("\t", 4)], "cmd shift ]"),
         ("cmd =", &[("+", 0)], "cmd +"),
         ("cmd shift =", &[], "cmd +"),
         // The Mac itself takes this one, and a web page looks at the sign.
