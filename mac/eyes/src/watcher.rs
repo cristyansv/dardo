@@ -128,11 +128,11 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
     pub fn run(mut self, events: &Receiver<Event<C::Pixels>>) {
         let end = loop {
             let done = autoreleasepool(|_| {
-                let wait = self.next.saturating_duration_since(Instant::now());
+                let wait = self.wakes().saturating_duration_since(Instant::now());
                 match events.recv_timeout(wait) {
                     Ok(event) => newest(iter::once(event).chain(events.try_iter()).collect())
                         .try_for_each(|event| self.take(event, Instant::now())),
-                    Err(RecvTimeoutError::Timeout) => self.look(Instant::now()),
+                    Err(RecvTimeoutError::Timeout) => self.wake(Instant::now()),
                     Err(RecvTimeoutError::Disconnected) => Err(End::Unwatched),
                 }
             });
@@ -143,7 +143,19 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
         self.audience.end(end);
     }
 
-    /// Nothing came until `next`.
+    fn wakes(&self) -> Instant {
+        self.aim.due().map_or(self.next, |due| due.min(self.next))
+    }
+
+    /// Nothing came until then.
+    fn wake(&mut self, now: Instant) -> Result<(), End> {
+        match now < self.next {
+            // For the windows alone, which takes no picture.
+            true => self.follow(now).map(drop),
+            false => self.look(now),
+        }
+    }
+
     fn look(&mut self, now: Instant) -> Result<(), End> {
         self.next = now + HEARTBEAT;
         if !self.aim.is_set() {

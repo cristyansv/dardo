@@ -13,9 +13,12 @@ use crate::pixels::windows_in;
 use crate::plan::{Subject, View, display_of, windows_of};
 use crate::seen::Sight;
 
-/// From one change to the next: each one costs pictures, and a window can be
-/// on its way across the screen.
+/// From one change to the next while there is always another one: each costs
+/// pictures.
 pub(crate) const PAUSE: Duration = Duration::from_secs(1);
+/// A window that stays where it is for so long has arrived. One that opens
+/// grows until then.
+const RESTS: Duration = Duration::from_millis(40);
 
 pub(crate) struct Aim<C> {
     sight: Sight,
@@ -34,6 +37,33 @@ struct Shown {
     live: Option<Live>,
     /// When it was last told what to show.
     told: Instant,
+    moving: Option<Moving>,
+}
+
+/// The windows of the app are not where the camera looks.
+struct Moving {
+    to: View,
+    /// Since when they are there.
+    there: Instant,
+    /// Since when they are on their way.
+    since: Instant,
+}
+
+impl Moving {
+    fn on(before: Option<Moving>, to: &View, now: Instant) -> Moving {
+        let since = before.as_ref().map_or(now, |before| before.since);
+        let same = before.filter(|before| before.to == *to);
+        Moving {
+            to: to.clone(),
+            there: same.map_or(now, |same| same.there),
+            since,
+        }
+    }
+
+    /// When to look there: they have arrived by then, or it takes too long.
+    fn ends(&self) -> Instant {
+        (self.there + RESTS).min(self.since + PAUSE)
+    }
 }
 
 pub(crate) enum Start {
@@ -116,6 +146,7 @@ impl<C: Camera> Aim<C> {
             app: app.as_ref().map(|(_, process)| *process),
             live: Some(live),
             told: now,
+            moving: None,
         });
         Ok(app.map_or(Start::Screen, |(app, process)| Start::App(app, process)))
     }
@@ -143,12 +174,18 @@ impl<C: Camera> Aim<C> {
         }
     }
 
+    /// When to follow again: no picture tells that a window has arrived.
+    pub fn due(&self) -> Option<Instant> {
+        self.shown.as_ref()?.moving.as_ref().map(Moving::ends)
+    }
+
     /// Points the camera anew when it has to.
     pub fn follow(&mut self, now: Instant) -> Result<Aimed, End> {
         self.app_runs()?;
         let Some(shown) = &mut self.shown else {
             return Ok(Aimed::Later);
         };
+        let before = shown.moving.take();
         let displays = self.desk.displays();
         if displays.is_empty() {
             // They are asleep, and wake up as they were.
@@ -167,10 +204,13 @@ impl<C: Camera> Aim<C> {
             }
         };
         let hides_us = shown.live.is_some_and(|live| live.hides_us) || !shows_us(&wanted, &*self.desk);
-        if let Some(live) = shown.live.filter(|_| hides_us) {
-            // Of the same thing, though not all of it.
-            let is_fine = wanted.of == shown.view.of && wanted.display == shown.view.display;
-            if wanted == shown.view || (is_fine && now < shown.told + PAUSE) {
+        // Of the same thing, though maybe not all of it.
+        let is_fine = |_: &Live| hides_us && wanted.of == shown.view.of && wanted.display == shown.view.display;
+        if let Some(live) = shown.live.filter(is_fine) {
+            if wanted != shown.view {
+                shown.moving = Some(Moving::on(before, &wanted, now)).filter(|moving| now < moving.ends());
+            }
+            if wanted == shown.view || shown.moving.is_some() {
                 return Ok(Aimed::At(Target {
                     view: shown.view.clone(),
                     app: shown.app,
@@ -178,8 +218,7 @@ impl<C: Camera> Aim<C> {
                     since: live.since,
                 }));
             }
-        }
-        if now < shown.told + PAUSE {
+        } else if now < shown.told + PAUSE {
             return Ok(Aimed::Later);
         }
         shown.told = now;
