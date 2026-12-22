@@ -72,6 +72,10 @@ const BEFORE_IT: [&str; 47] = [
     "yes",
 ];
 
+/// A Spanish verb after one of these tells something: "te llama tu madre", "no
+/// abre hoy". An order has another form there: "no abras", "me abres Slack".
+const TELLING: [&str; 7] = ["le", "les", "me", "no", "nos", "se", "te"];
+
 /// What is on a screen.
 #[rustfmt::skip]
 const ON_SCREEN: [&str; 26] = [
@@ -121,19 +125,20 @@ const QUESTIONS: [&str; 17] = [
 ];
 
 pub fn needs_screen(said: &str) -> bool {
-    let words = words(said);
-    let any = |of: &[&str]| words.iter().any(|word| of.contains(&word.as_str()));
-    let Some(first) = words.iter().find(|word| !BEFORE_IT.contains(&word.as_str())) else {
+    let Some(first) = first_word(said) else {
         return false;
     };
     let first = first.as_str();
+    let words = words(said);
+    let any = |of: &[&str]| words.iter().any(|word| of.contains(&word.as_str()));
     let asks = said.contains('?') || QUESTIONS.contains(&first);
     let has_trouble = || {
         let said = format!(" {} ", words.join(" "));
         TROUBLES.iter().any(|trouble| said.contains(&format!(" {trouble} ")))
     };
-    imperative(said)
-        || is_order(first)
+    let wanted = without_what_it_tells(said);
+    imperative(&wanted)
+        || first_word(&wanted).is_some_and(|word| is_order(&word))
         || said
             .split(['.', ',', ';', ':', '!', '?'])
             .skip(1)
@@ -144,6 +149,26 @@ pub fn needs_screen(said: &str) -> bool {
         || any(&ON_SCREEN)
         || any(&PLACES) && (asks || words.len() <= SHORT)
         || any(&THINGS) && asks
+}
+
+/// Without the verbs that are no orders, see [`TELLING`].
+fn without_what_it_tells(said: &str) -> String {
+    let mut before = String::new();
+    let mut rest = Vec::new();
+    for word in said.split_whitespace() {
+        let low = without_marks(&word.to_lowercase());
+        // The comma counts: "no, abre la otra" is an order.
+        let low = low.trim_start_matches(['¿', '¡']);
+        let verb = low.trim_end_matches(|c: char| !c.is_alphanumeric());
+        if !(TELLING.contains(&before.as_str()) && SPANISH.contains(verb)) {
+            rest.push(word);
+        }
+        // "Me lo manda Ana."
+        if !["la", "las", "lo", "los"].contains(&low) {
+            before = low.to_owned();
+        }
+    }
+    rest.join(" ")
 }
 
 fn is_order(word: &str) -> bool {
@@ -169,11 +194,14 @@ fn is_order_with_pronouns(word: &str) -> bool {
 /// After a comma: "esto va lento, ciérralo". A Spanish verb alone is no order
 /// there, for "vuelve" is also what a sister does at ten.
 fn goes_on_with_an_order(said: &str) -> bool {
-    let words = words(said);
-    let first = words.iter().find(|word| !BEFORE_IT.contains(&word.as_str()));
-    first.is_some_and(|word| {
-        ["haz", "pon"].contains(&word.as_str()) || ENGLISH.contains(word.as_str()) || is_order_with_pronouns(word)
+    first_word(said).is_some_and(|word| {
+        ["haz", "pon"].contains(&word.as_str()) || ENGLISH.contains(word.as_str()) || is_order_with_pronouns(&word)
     })
+}
+
+/// The first one that is not only said before an order.
+fn first_word(said: &str) -> Option<String> {
+    words(said).into_iter().find(|word| !BEFORE_IT.contains(&word.as_str()))
 }
 
 /// Small letters without accents.
@@ -279,7 +307,16 @@ mod tests {
         connect my AirPods
         dim the screen a bit
         please next
-        porfa ciérralo";
+        porfa ciérralo
+        no, abre la otra
+        no. Borra la otra
+        no abras Safari
+        no me abre el correo
+        no se ve nada
+        me abres la segunda
+        ¿me lo mandas?
+        se lo mandas a Ana
+        la siguiente";
 
     const NOT_FOR_IT: &str = "
         qué hora es
@@ -326,7 +363,19 @@ mod tests {
         Please.
         Por favor.
         porfa
-        please, please";
+        please, please
+        Te llama tu madre.
+        ¿te llama tu madre?
+        Me da igual.
+        No abre hoy.
+        ya no abre los lunes
+        Se llama Ana.
+        No pasa nada.
+        me lo manda Ana mañana
+        no lo usa nadie
+        nos llama luego
+        le da miedo
+        me di cuenta tarde";
 
     fn lines(text: &str) -> impl Iterator<Item = &str> {
         text.lines().map(str::trim).filter(|line| !line.is_empty())
