@@ -26,8 +26,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_file_is_the_one_python_writes() {
-        // wave.open(..., "wb") with 1 channel, 2 bytes and 24000 Hz.
+    fn the_file_says_how_to_play_it() {
         let header = b"RIFF\x2a\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\xc0\x5d\0\0\x80\xbb\0\0\x02\0\x10\0data\x06\0\0\0";
         let mut file = b"before".to_vec();
         write(&mut file, &[1, -2, i16::MAX], 24_000);

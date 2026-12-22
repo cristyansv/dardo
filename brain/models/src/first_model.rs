@@ -74,7 +74,7 @@ pub fn of(vendor: &str) -> Option<&'static str> {
     all.find(|(whose, _)| *whose == vendor).map(|(_, model)| model)
 }
 
-/// The benchmark's results, as `scripts/bench_report.py` writes them.
+/// How models did in the original Freefall's benchmark of whole tasks.
 #[derive(Default, Deserialize)]
 struct Picks {
     models: Vec<Measured>,

@@ -191,7 +191,7 @@ mod tests {
     }
 
     #[test]
-    fn hears_what_the_python_code_for_parakeet_heard() {
+    fn the_rows_are_the_ones_parakeet_was_exported_with() {
         // onnx-asr 0.13, NemoPreprocessorNumpy("nemo128").
         assert_close(
             &Mel::new().rows(&sweep()),
@@ -207,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn hears_what_the_python_code_for_cohere_heard() {
+    fn the_rows_are_the_ones_cohere_was_trained_with() {
         // The model's own front end, with its faint noise.
         let noise = Noise::new();
         let wave = sweep()

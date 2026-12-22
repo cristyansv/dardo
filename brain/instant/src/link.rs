@@ -52,8 +52,7 @@ fn is_label(label: &str) -> bool {
     is_plain && (1..=LONGEST_LABEL).contains(&label.len()) && !label.starts_with('-') && !label.ends_with('-')
 }
 
-/// From the root zone of the internet (`tests/fixtures/phrases.py` writes the
-/// list).
+/// From IANA's list of the internet's root zone.
 fn is_top_level(name: &str) -> bool {
     include_str!("tlds.txt").lines().any(|domain| domain == name)
 }

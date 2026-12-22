@@ -123,8 +123,7 @@ mod tests {
         tone(RATE, ms, -48.0, 200.0)
     }
 
-    /// What the watch says, and after how many milliseconds. The numbers in the
-    /// tests are what Python's `EarlyTranscriber` gives for the same samples.
+    /// What the watch says, and after how many milliseconds.
     fn pauses(sounds: &[Vec<i16>]) -> Vec<(Pause, u32)> {
         let mut watch = PauseWatch::new(RATE, Duration::from_millis(250));
         // 20 ms at a time.

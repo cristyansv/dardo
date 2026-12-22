@@ -90,7 +90,7 @@ pub fn is_task(text: &str) -> bool {
     starts || words.any(|word| JOINING.contains(&word.as_str())) || text.contains([',', ';', ':', '!', '?'])
 }
 
-/// Python's `\w`.
+/// What a word is made of.
 pub fn is_word(c: char) -> bool {
     is_letter(c) || c.is_numeric() || c == '_'
 }

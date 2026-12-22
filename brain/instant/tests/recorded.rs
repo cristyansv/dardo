@@ -1,5 +1,5 @@
-//! Every phrase becomes the same line as in the Python brain
-//! (`fixtures/phrases.py`), and every line is one the app can read.
+//! Every recorded phrase still becomes the same line, and every line is one
+//! the app can read.
 
 use freefall_instant::{Scrolled, Situation, recognize};
 use freefall_kernel::{Frame, Platform};
@@ -57,15 +57,15 @@ impl Fixture {
 }
 
 #[test]
-fn every_phrase_reads_as_in_python() {
+fn every_phrase_means_what_it_meant() {
     let fixture: Fixture = serde_json::from_str(include_str!("fixtures/phrases.json")).unwrap();
     let wrong: Vec<_> = fixture
         .phrases
         .iter()
-        .filter_map(|(text, at, python)| {
+        .filter_map(|(text, at, recorded)| {
             let at = &fixture.situations[*at];
-            let ours = fixture.answer(text, at);
-            (ours != *python).then(|| format!("{text:?} in {:?}: {ours:?}, Python {python:?}", at.1))
+            let now = fixture.answer(text, at);
+            (now != *recorded).then(|| format!("{text:?} in {:?}: {now:?}, not {recorded:?}", at.1))
         })
         .collect();
     assert!(

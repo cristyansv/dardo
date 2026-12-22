@@ -192,8 +192,8 @@ mod tests {
         edges
     }
 
-    // The numbers of the next four tests are what Python's `EnergyVAD` gives
-    // for the same samples.
+    // The next four tests hold still when an utterance begins and ends, in
+    // samples.
 
     #[test]
     fn an_utterance_ends_after_silence_and_keeps_the_moment_before_it() {
