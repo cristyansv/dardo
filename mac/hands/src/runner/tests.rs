@@ -720,6 +720,32 @@ fn text_for_an_element_goes_into_no_other() {
     assert_eq!([wanted.value().unwrap(), other.value().unwrap()], ["hi", ""]);
 }
 
+/// The app lets nobody give it the focus. The click was a moment ago, and the
+/// caret may still be where it was.
+#[test]
+fn text_for_a_field_that_had_to_be_clicked_goes_into_no_other() {
+    for mode in [Mode::Drive, Mode::Background] {
+        let mut world = world();
+        let wanted = FakeElement::new("AXTextField").of(NOTES).holding("");
+        let wanted = wanted.placed(Rect::new(140.0, 140.0, 100.0, 20.0)).taking(&["AXValue"]);
+        let password = field().placed(Rect::new(140.0, 200.0, 100.0, 20.0));
+        let password = password.with("AXSubrole", Attribute::Text("AXSecureTextField".into()));
+        let mut keys = |shown: &[Arc<FakeElement>]| {
+            world.show(shown);
+            let order = using(use_of(&wanted, Deed::Type("hi".into())));
+            assert!(world.run(order, &only_notes(mode)).is_ok());
+            let sent = world.sent.sent();
+            assert!(matches!(sent[0], (Input::Move(_), _)), "the click");
+            sent.into_iter().find(|(input, _)| matches!(input, Input::Text(_)))
+        };
+        let there = keys(&[wanted.clone(), password.clone()]);
+        assert_eq!(there, Some((Input::Text("hi".into()), To::Process(NOTES))), "{mode:?}");
+        assert!(password.done().is_empty() && wanted.done().is_empty(), "{mode:?}");
+        assert_eq!(keys(&[password, wanted.clone()]), None, "{mode:?}: it has the caret");
+        assert_eq!(wanted.done(), ["AXValue = \"hi\""], "{mode:?}");
+    }
+}
+
 #[test]
 fn an_element_that_is_not_as_it_was_is_left_alone() {
     let mut world = world();

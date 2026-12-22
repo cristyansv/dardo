@@ -67,14 +67,10 @@ impl Runner {
             self.click_on(it, now, scope, ticket)?;
         }
         let Deed::Type(text) = &it.deed else { return Ok(()) };
-        // A click puts the caret where the app wants it. Without one, the app
-        // can still be on its way there from another field.
-        let field = if is_done {
-            Some(it.element.clone())
-        } else {
-            self.field_of(&root)
-        };
-        if may_ask && field.is_some_and(|field| field::insert(&field, text, ticket)) {
+        // After a click the caret can still be in another field. The keys come
+        // after the click.
+        let has_caret = || is_done || root.focused().is_some_and(|field| field.is(&*it.element));
+        if may_ask && has_caret() && field::insert(&it.element, text, ticket) {
             return Ok(());
         }
         if scope.mode == Mode::Drive && !self.is_front(process) {

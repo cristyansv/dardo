@@ -122,7 +122,7 @@ impl Runner {
     }
 
     /// The one with the caret, else the one that the last click was on.
-    pub(super) fn field_of(&self, app: &Handle) -> Option<Handle> {
+    fn field_of(&self, app: &Handle) -> Option<Handle> {
         let fields = [app.focused(), self.field.clone()].into_iter().flatten();
         let takes_text = |field: &Handle| field.facts().is_some_and(|facts| facts.takes_text());
         fields.filter(|field| field.pid() == app.pid()).find(takes_text)
