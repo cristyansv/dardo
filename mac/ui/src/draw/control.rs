@@ -4,13 +4,12 @@ use objc2::rc::Retained;
 use objc2::{DowncastTarget, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSAccessibility, NSButton, NSControlStateValueOff, NSControlStateValueOn, NSLayoutConstraintOrientation,
-    NSMenuItem, NSPopUpButton, NSProgressIndicator, NSSegmentedControl, NSSlider, NSSwitch, NSTextField, NSView,
+    NSMenuItem, NSPopUpButton, NSProgressIndicator, NSSwitch, NSTextField, NSView,
 };
 use objc2_foundation::NSString;
 
 use super::make::make;
 use super::parts::{self, Parts};
-use super::reading::Reading;
 use super::target::{Act, Target};
 use crate::page::{Control, Kind};
 
@@ -67,36 +66,12 @@ fn set(view: &NSView, control: &Control) {
             }
             field.setPlaceholderString(Some(&NSString::from_str(hint)));
         }
-        Kind::Choice {
-            options,
-            chosen,
-            is_open: true,
-            ..
-        } => {
-            let segments: &NSSegmentedControl = as_made(view);
-            segments.setSegmentCount(options.len() as isize);
-            for (place, option) in options.iter().enumerate() {
-                segments.setLabel_forSegment(&NSString::from_str(option), place as isize);
-            }
-            segments.setSelectedSegment(chosen.map_or(-1, |place| place as isize));
-        }
-        Kind::Choice {
-            options,
-            chosen,
-            is_open: false,
-            ..
-        } => {
+        Kind::Choice { options, chosen, .. } => {
             let menu: &NSPopUpButton = as_made(view);
             if !shows(menu, options) {
                 fill(menu, options);
             }
             menu.selectItemAtIndex(chosen.map_or(-1, |place| place as isize));
-        }
-        Kind::Slider { at, .. } => {
-            let slider: &NSSlider = as_made(view);
-            if slider.doubleValue() != *at {
-                slider.setDoubleValue(*at);
-            }
         }
         Kind::Progress(share) => {
             let bar: &NSProgressIndicator = as_made(view);
@@ -109,13 +84,6 @@ fn set(view: &NSView, control: &Control) {
         Kind::Painted(painted) => {
             let words: &NSTextField = as_made(view);
             words.setAttributedStringValue(&parts::painted(painted));
-        }
-        Kind::Reading(text) => {
-            let reading: &Reading = as_made(view);
-            // The user may have scrolled, and chosen a part of it.
-            if reading.text().is_some_and(|shown| shown.string().to_string() != *text) {
-                reading.show(text);
-            }
         }
         Kind::Dart => {}
     }
@@ -145,10 +113,7 @@ fn as_made<T: DowncastTarget>(view: &NSView) -> &T {
 
 /// Whether it takes a line that has no words.
 pub fn stretches(control: &Control) -> bool {
-    matches!(
-        control.kind,
-        Kind::Choice { is_open: true, .. } | Kind::Field { .. } | Kind::Painted(_) | Kind::Reading(_) | Kind::Dart
-    )
+    matches!(control.kind, Kind::Field { .. } | Kind::Painted(_) | Kind::Dart)
 }
 
 pub fn hug(view: &NSView, priority: f32) {

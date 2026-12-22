@@ -37,7 +37,6 @@ impl App {
             Need::Keyboard => own.keyboard.changes = self.host.keyboard(),
             Need::Apps => own.apps = self.host.apps(),
             Need::Microphones => own.microphones = self.host.microphones(),
-            Need::Voices => self.later(self.host.voices(), |own, voices| own.voices = voices),
             Need::Login => self.later(self.host.login(), |own, login| own.login = login),
         }
     }

@@ -8,7 +8,7 @@ use freefall_app::{
 use freefall_data::Lack;
 use freefall_kernel::Config;
 use freefall_protocol::{Label, Mode};
-use freefall_voice::{Input, Voice};
+use freefall_voice::Input;
 use serde_json::json;
 
 use crate::own::Own;
@@ -85,18 +85,12 @@ pub fn own() -> Own {
         id: id.into(),
         name: name.into(),
     };
-    let voice = |name: &str, language: &str| Voice {
-        id: name.into(),
-        name: name.into(),
-        language: language.into(),
-    };
     let mut own = Own {
         apps: ["Calendar", "Mail", "Notes", "Safari"].map(String::from).into(),
         microphones: vec![
             input("1", "MacBook Pro Microphone"),
             input("2", "Studio Display Microphone"),
         ],
-        voices: vec![voice("Samantha", "en-US"), voice("Mónica", "es-ES")],
         ..Own::default()
     };
     own.clock.now = NOW;

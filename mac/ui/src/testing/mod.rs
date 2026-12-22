@@ -12,7 +12,6 @@ pub use crate::app::App;
 pub use crate::draw::{Act, List, Sheet};
 pub use crate::own::{Own, Todo, Window};
 pub use crate::pages::first_steps::Step;
-pub use crate::pages::settings::Pane;
 pub use crate::run::run_on;
 pub use crate::shown::{Content, Shown};
 pub use crate::windows::Windows;
@@ -29,7 +28,6 @@ pub mod host {
     pub use crate::host::*;
     pub use crate::own::Login;
     pub use crate::place::Display;
-    pub use crate::report::Machine;
     pub use crate::shortcuts::Key;
     pub use crate::this_mac::ThisMac;
 }
@@ -112,14 +110,6 @@ impl Page {
         }
     }
 
-    /// What there is in a text to read.
-    pub fn text(&self, name: &str) -> &str {
-        match self.control(name) {
-            Kind::Reading(text) => text,
-            _ => panic!("{name:?} is nothing to read"),
-        }
-    }
-
     /// The options, and the one that is chosen.
     pub fn options(&self, name: &str) -> (Vec<&str>, Option<&str>) {
         match self.control(name) {
@@ -139,13 +129,6 @@ impl Page {
                 choose.run(place.unwrap_or_else(|| panic!("no {option:?} in {options:?}")), own);
             }
             _ => panic!("{name:?} is no choice"),
-        }
-    }
-
-    pub fn slide(&self, name: &str, to: f64, own: &mut Own) {
-        match self.control(name) {
-            Kind::Slider { slide, .. } => slide.run(to, own),
-            _ => panic!("{name:?} is no slider"),
         }
     }
 }

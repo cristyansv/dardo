@@ -7,8 +7,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSControl, NSControlStateValueOn, NSControlTextEditingDelegate, NSPopUpButton, NSSegmentedControl, NSSwitch,
-    NSTextFieldDelegate, NSTextView,
+    NSControl, NSControlStateValueOn, NSControlTextEditingDelegate, NSPopUpButton, NSSwitch, NSTextFieldDelegate,
+    NSTextView,
 };
 use objc2_foundation::{NSNotification, NSObjectProtocol};
 
@@ -47,14 +47,12 @@ define_class!(
                     self.run(turn, switch.is_some_and(|switch| switch.state() == NSControlStateValueOn));
                 }
                 Kind::Choice { choose, .. } => self.run(choose, place(control)),
-                Kind::Slider { slide, .. } => self.run(slide, control.doubleValue()),
                 // Its delegate hears of a field, and nobody touches the rest.
                 Kind::Button { .. }
                 | Kind::Field { .. }
                 | Kind::Progress(_)
                 | Kind::Parts(_)
                 | Kind::Painted(_)
-                | Kind::Reading(_)
                 | Kind::Dart => {}
             }
         }
@@ -85,9 +83,7 @@ define_class!(
 /// Of the option that is chosen now.
 fn place(control: &NSControl) -> usize {
     let menu = control.downcast_ref::<NSPopUpButton>();
-    let segments = control.downcast_ref::<NSSegmentedControl>();
     let place = menu.map(|menu| menu.indexOfSelectedItem());
-    let place = place.or_else(|| segments.map(|segments| segments.selectedSegment()));
     // None is no place in any list.
     place.and_then(|place| place.try_into().ok()).unwrap_or(usize::MAX)
 }

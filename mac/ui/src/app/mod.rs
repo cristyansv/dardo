@@ -60,10 +60,7 @@ impl App {
                     app.moved();
                 }
             });
-            let mut own = Own {
-                machine: host.machine(),
-                ..Own::default()
-            };
+            let mut own = Own::default();
             own.keyboard.changes = host.keyboard();
             App {
                 me: me.clone(),
@@ -103,7 +100,7 @@ impl App {
         self.follow(false);
     }
 
-    /// Another pane shows, or a window has closed.
+    /// A window has closed.
     fn moved(&self) {
         self.follow(true);
     }
@@ -127,10 +124,8 @@ impl App {
             Todo::Wish(wish) => self.wish(wish),
             Todo::Toggle => self.clicked(),
             Todo::Open(window) => self.open(window),
-            Todo::Copy(text) => {
-                self.host.copy(&text);
-                self.own.borrow_mut().copied = text;
-            }
+            Todo::Copy(text) => self.host.copy(&text),
+            Todo::Browse(page) => self.host.browse(page),
             Todo::OpenAtLogin(on) => self.later(self.host.open_at_login(on), |own, login| own.login = login),
             Todo::CloseSteps => self.windows.frame(Window::FirstSteps).close(),
             Todo::Quit => self.host.quit(),

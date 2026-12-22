@@ -8,10 +8,10 @@ use freefall_ui::testing::{OffScreen, Own, Sheet};
 use objc2::rc::Retained;
 use objc2::{DowncastTarget, MainThreadMarker};
 use objc2_app_kit::{
-    NSButton, NSControl, NSControlStateValueOff, NSControlStateValueOn, NSPopUpButton, NSScrollView,
-    NSSegmentedControl, NSSwitch, NSTextField, NSTextInputClient, NSTextView, NSView,
+    NSButton, NSControl, NSControlStateValueOff, NSControlStateValueOn, NSPopUpButton, NSSwitch, NSTextField,
+    NSTextInputClient, NSTextView, NSView,
 };
-use objc2_foundation::{NSPoint, NSRange, NSSize, ns_string};
+use objc2_foundation::{NSRange, NSSize, ns_string};
 
 use super::look;
 
@@ -85,9 +85,6 @@ pub fn what_the_user_does_reaches_the_page(mtm: MainThreadMarker) {
     let speeds = vec![(1, "Slow".into()), (2, "Fast".into())];
     let page = Page::from([
         ask(""),
-        line("Mode").with(segments(speeds.clone(), &1, |speed, own| {
-            own.search += &speed.to_string()
-        })),
         line("Voice").with(choice(speeds, &1, |speed, own| own.search += &speed.to_string())),
         line("Live").with(switch(false, |on, own| own.search += &on.to_string())),
         line("Send").with(button("Now", |own| own.search += "now")),
@@ -104,11 +101,6 @@ pub fn what_the_user_does_reaches_the_page(mtm: MainThreadMarker) {
     assert_eq!(did(), "old");
     click(&shown.named::<NSSwitch>("Live"));
     assert_eq!(did(), "true");
-    let segments = shown.named::<NSSegmentedControl>("Mode");
-    segments.setSelectedSegment(1);
-    // SAFETY: as a click does it.
-    unsafe { segments.sendAction_to(segments.action(), segments.target().as_deref()) };
-    assert_eq!(did(), "2");
     let menu = shown.named::<NSPopUpButton>("Voice");
     menu.selectItemAtIndex(1);
     // SAFETY: as a click does it.
@@ -158,47 +150,14 @@ pub fn two_options_may_have_the_same_name(mtm: MainThreadMarker) {
     assert_eq!((menu.numberOfItems(), menu.indexOfSelectedItem()), (3, 1));
 }
 
-/// Longer than the line there is for it.
-const LINE: &str = "The invoice from Alonso is for 420 euros and is due on Friday, 8 January.\n";
-
-pub fn an_answer_is_as_high_as_its_text(mtm: MainThreadMarker) {
-    let shown = Shown::new(Page::from([bare(reading(LINE.trim()).named("Answer"))]), mtm);
-    let answer = shown.named::<NSScrollView>("Answer");
-    let text = answer.documentView().expect("the text").frame().size.height;
-    assert_eq!((answer.frame().size.height, text), (32.0, 32.0), "two lines");
-}
-
-pub fn a_long_answer_begins_at_its_beginning_and_grows_where_one_reads(mtm: MainThreadMarker) {
-    let long = LINE.repeat(8);
-    let page = |text: &str| Page::from([bare(reading(text).named("Answer"))]);
-    let shown = Shown::new(page(&long), mtm);
-    let answer = shown.named::<NSScrollView>("Answer");
-    let at = || answer.documentVisibleRect().origin.y;
-    assert_eq!(answer.frame().size.height, 180.0, "it is no higher than that");
-    assert_eq!(at(), 0.0);
-
-    answer
-        .documentView()
-        .expect("the text")
-        .scrollPoint(NSPoint::new(0.0, 50.0));
-    shown.sheet.show(page(&format!("{long}And one more.")), true);
-    shown.sheet.view().layoutSubtreeIfNeeded();
-    assert_eq!(at(), 50.0, "they are reading there");
-
-    shown.sheet.show(page(&format!("Another answer.\n{long}")), true);
-    shown.sheet.view().layoutSubtreeIfNeeded();
-    assert_eq!(at(), 0.0);
-}
-
 pub fn every_control_has_a_name_to_be_spoken(mtm: MainThreadMarker) {
     let page = Page::from([
         ask(""),
         line("Live").with(switch(false, |_, _| {})),
         line("Notes").with(button("Remove", |_| {}).named("Remove the notes for Mail")),
-        bare(reading("A long answer").named("The answer")),
     ]);
     let shown = Shown::new(page, mtm);
-    for name in ["Ask", "Live", "Remove the notes for Mail", "The answer"] {
+    for name in ["Ask", "Live", "Remove the notes for Mail"] {
         shown.named::<NSView>(name);
     }
 }
