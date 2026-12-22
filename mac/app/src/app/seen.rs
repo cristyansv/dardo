@@ -67,7 +67,7 @@ impl App {
         let check = AppCheck {
             app: self.ports.places.app.clone(),
             lacks: self.view.lacks.clone(),
-            shortcut_problem: self.talk_problem.clone(),
+            shortcut_problem: self.talk_keys.as_ref().err().cloned(),
             model: config.provider.clone(),
             missing_key: names.and_then(|names| names.first()).cloned(),
         };

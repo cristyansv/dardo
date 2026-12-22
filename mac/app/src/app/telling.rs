@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use freefall_eyes::Hold;
 use freefall_hands::Takeover;
 use freefall_protocol::brain::{LiveTranscript, Speaker};
-use freefall_protocol::{ErrorEvent, NackScope, TaskUpdated};
+use freefall_protocol::{ErrorEvent, Label, NackScope, TaskUpdated};
 use freefall_stage::Touch;
 use futures_util::stream::once;
 
@@ -84,6 +84,8 @@ impl App {
     fn takes_over(&mut self, takeover: Takeover) {
         match takeover {
             Takeover::Escape => {
+                // The first of two ends what goes on, before the second comes.
+                self.escaped = [self.escaped[1], self.is_at_work()];
                 self.ports.sound.hush();
                 self.show.clear();
             }
@@ -95,9 +97,18 @@ impl App {
             }
             Takeover::StopAll => {
                 self.stop();
-                self.mention(&Notice::line("Stopped"));
+                match self.escaped == [false; 2] && self.view.settings.live {
+                    true => self.go_live(false),
+                    false => self.mention(&Notice::line("Stopped")),
+                }
             }
         }
+    }
+
+    /// Something goes on that they may want to stop.
+    fn is_at_work(&self) -> bool {
+        let is_busy = matches!(self.view.doing, Some(Label::Thinking | Label::Working | Label::Asking));
+        is_busy || self.tasks.active().is_some()
     }
 
     /// What it changes on the screen has changed already.

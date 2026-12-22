@@ -1,8 +1,11 @@
 //! The user talks: with the keys held, or all the time with Live.
 
+use std::time::Duration;
+
 use freefall_data::Lack;
 use freefall_protocol::Label;
 use freefall_voice::{Access, Permission};
+use tokio::time::Instant;
 
 use super::live::Live;
 use super::{App, missing};
@@ -10,16 +13,37 @@ use crate::microphone::{Microphone, News};
 use crate::notice::Notice;
 use crate::show::now;
 
+/// Keys that go up so soon were not held.
+const TAP: Duration = Duration::from_millis(300);
+
 impl App {
     pub(super) fn talk(&mut self, on: bool) {
-        if on {
-            // Not another word of Freefall while they speak.
-            self.ports.sound.hush();
-            self.show.stage.user_begins();
+        if !on {
+            let pressed = self.wants.pressed.take();
+            return match pressed.is_some_and(|pressed| pressed.elapsed() < TAP) {
+                true => self.tapped(),
+                false => self.wants.talks = false,
+            };
         }
+        // Not another word of Freefall while they speak.
+        self.ports.sound.hush();
+        self.show.stage.user_begins();
         // Live hears them anyway.
-        let begins = on && self.live == Live::Off;
-        self.wants.talks = begins && self.can_begin(false) && self.may_hear();
+        self.wants.talks = self.live == Live::Off && self.can_begin(false) && self.may_hear();
+        // Before they agree there is nothing to turn off.
+        self.wants.pressed = (!self.asks(false)).then(Instant::now);
+    }
+
+    /// The talk keys are the switch of Live too.
+    fn tapped(&mut self) {
+        if std::mem::take(&mut self.wants.talks) {
+            self.microphone.iter_mut().for_each(Microphone::goes_live);
+            if let Some(open) = &self.open {
+                // It forgets what it heard: nobody says anything in a tap.
+                open.session.stop_live();
+            }
+        }
+        self.go_live(!self.view.settings.live);
     }
 
     /// Whether the user can be heard, or soon. If not, they know what to do.
@@ -101,14 +125,14 @@ impl App {
                 level,
                 is_back,
             } => {
-                if self.begins_live() {
-                    self.begin_live();
-                }
-                self.pass_on(&samples, level);
                 if is_back {
                     // It does not say any more that there is none.
                     self.show.stage.user_begins();
                 }
+                if self.begins_live() {
+                    self.begin_live();
+                }
+                self.pass_on(&samples, level);
             }
             News::Silent => {
                 let is_busy = matches!(self.view.doing, Some(Label::Thinking | Label::Working | Label::Asking));

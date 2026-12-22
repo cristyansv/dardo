@@ -13,6 +13,7 @@ use tokio::time::{Instant, sleep};
 use super::{App, Errand, then};
 use crate::microphone::Microphone;
 use crate::notice::Notice;
+use crate::show::now;
 
 /// How often to look whether macOS allows it now, which does not say so.
 const PERMISSIONS: Duration = Duration::from_secs(2);
@@ -51,7 +52,15 @@ impl App {
     /// The switch, which stays as they leave it.
     pub(super) fn go_live(&mut self, on: bool) {
         self.change(move |settings| settings.live = on);
-        if !on || !self.can_begin(true) {
+        self.greets = on;
+        if !on {
+            let muted = match &self.talk_keys {
+                Ok(keys) => format!("Muted. Tap {keys} to unmute."),
+                Err(_) => "Muted. The menu of Freefall turns Live on again.".into(),
+            };
+            return self.show.stage.say(&muted, now());
+        }
+        if !self.can_begin(true) {
             return;
         }
         if self.ports.mac.access(Permission::Microphone) == Access::NotAsked {
@@ -167,6 +176,9 @@ impl App {
         open.session.start_live(self.view.settings.speaks);
         self.live = Live::Starts;
         self.setback = None;
+        if std::mem::take(&mut self.greets) {
+            self.show.stage.say("Listening", now());
+        }
     }
 
     /// It begins again by itself if the user still wants it.

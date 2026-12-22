@@ -3,13 +3,14 @@
 use freefall_voice::Permission;
 
 use crate::settings::Settings;
+use crate::shortcut::Shortcut;
 
 pub enum Wish {
     /// Something they typed.
     Ask(String),
     /// Only show what it would do for this.
     Rehearse(String),
-    /// The talk keys went down, or up.
+    /// The talk keys went down, or up. A tap is for [`Wish::Live`].
     Talk(bool),
     Live(bool),
     /// Everything, at once.
@@ -44,6 +45,6 @@ pub enum Wish {
     ForgetNotes(String),
     ForgetMemory,
     ForgetTasks,
-    /// Why the shortcut to talk does not work, when it does not.
-    TalkKeys(Option<String>),
+    /// The keys to talk on this Mac, or why they do not work.
+    TalkKeys(Result<Shortcut, String>),
 }
