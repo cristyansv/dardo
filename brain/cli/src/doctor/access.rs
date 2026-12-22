@@ -223,6 +223,8 @@ impl Computer<'_> {
 
 #[cfg(test)]
 pub mod testing {
+    use freefall_models::accounts::SignIn;
+
     use super::*;
 
     /// The user is signed in to these programs, or has to do it first.
@@ -233,6 +235,7 @@ pub mod testing {
                 if works { "signed in" } else { "not signed in" }
             ),
             fix: (!works).then(|| format!("{name}: not signed in. Sign in.")),
+            sign_in: if works { SignIn::Yes } else { SignIn::No },
         };
         Report {
             programs: ["one", "two"].map(str::to_owned),
