@@ -475,6 +475,25 @@ fn only_a_pick_in_a_menu_waits() {
     assert!(!picks(&menu, Order::Act(click(INSIDE)), Mode::DryRun));
 }
 
+/// That need not be the one in front.
+#[test]
+fn return_picks_in_a_menu_of_the_app_it_goes_to() {
+    let mut world = world_with_menu();
+    let pick = Order::Act(Action::Press(vec!["return"]));
+    let waits = |world: &World, scope: &Scope| world.runner.menu_of(&pick, scope).is_some();
+    world.desk.bring_forward(CHAT);
+    assert!(waits(&world, &only_notes(Mode::Background)));
+    for mode in [Mode::Background, Mode::Drive] {
+        assert!(!waits(&world, &everywhere(mode)), "it goes to Chat");
+    }
+    let beside = Point::new(400.0, 300.0);
+    world.act(click(beside), &everywhere(Mode::Background)).unwrap();
+    assert!(
+        waits(&world, &everywhere(Mode::Background)),
+        "the last line went to Notes"
+    );
+}
+
 #[test]
 fn an_app_that_was_quit_or_started_again_gets_nothing() {
     let mut world = world();

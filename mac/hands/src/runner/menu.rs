@@ -38,7 +38,10 @@ impl Runner {
                 let window = self.desk.clicked(*at).filter(|window| window.layer == LAYER)?;
                 Some(window.pid).filter(|pid| !self.is_panel(*pid, *at))?
             }
-            Order::Act(Action::Press(keys)) if matches!(keys[..], ["return" | "space"]) => self.desk.front()?.pid,
+            Order::Act(Action::Press(keys)) if matches!(keys[..], ["return" | "space"]) => match scope.mode {
+                Mode::Background => self.app_behind(scope.app.as_ref(), None)?.pid,
+                _ => self.desk.front()?.pid,
+            },
             _ => return None,
         };
         let open = self.menus(pid);
