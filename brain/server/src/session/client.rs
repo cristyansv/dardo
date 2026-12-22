@@ -431,7 +431,7 @@ mod tests {
             // Whoever asked was interrupted.
             assert_eq!(client.unread().now_or_never(), None);
             app.try_recv().unwrap();
-            let (told, ()) = join(client.unread(), async {
+            let answers = async {
                 for unread in answers {
                     let query = event(app.recv().await.unwrap()).1;
                     assert_eq!(query["unread"], true);
@@ -441,8 +441,12 @@ mod tests {
                         ..AxResult::default()
                     });
                 }
-            })
-            .await;
+                std::future::pending().await
+            };
+            let told = tokio::select! {
+                told = client.unread() => told,
+                () = answers => unreachable!(),
+            };
             assert_eq!(told, unread);
             assert_eq!(client.unread().now_or_never(), Some(None), "it is told once");
         }
