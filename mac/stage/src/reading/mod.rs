@@ -8,14 +8,20 @@ use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send}
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSTextView};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
-use crate::paint::{CAP, Canvas, Capped, Inks, letters_as_they_are, page};
+use crate::geometry::{Size, moved};
+use crate::paint::{Bar, CAP, Canvas, Capped, Inks, letters_as_they_are, page, underlines};
+use crate::sheet::Sheet;
 use crate::theme::Look;
+use crate::underline::Underline;
 pub use scroll::Scroll;
 
 pub(crate) struct Reading {
     pub view: Retained<Scroll>,
+    /// Has the text, and under it the lines of what that is about.
+    page: Retained<Sheet>,
     text: Retained<Text>,
     lines: Retained<Capped>,
+    bars: Vec<Bar>,
 }
 
 impl Reading {
@@ -36,26 +42,47 @@ impl Reading {
         let room = unsafe { text.textContainer() }.expect("a text view has one");
         room.replaceLayoutManager(&lines);
         room.setLineFragmentPadding(CAP);
-        let view = Scroll::new(&text, main);
-        Reading { view, text, lines }
+        let page = Sheet::new(main, Size::new(width, 0.0));
+        page.addSubview(&text);
+        Reading {
+            view: Scroll::new(&page, main),
+            page,
+            text,
+            lines,
+            bars: Vec::new(),
+        }
     }
 
-    /// Gives back how high all of it is.
-    pub fn show(&self, words: &str, canvas: Canvas, inks: Inks) -> f64 {
+    /// Once. Gives back how high all of it is.
+    pub fn show(&mut self, words: &str, canvas: Canvas, inks: Inks) -> f64 {
         self.lines.wear(canvas.look);
         // SAFETY: the view keeps its parts as long as it lives.
         let (storage, room) = unsafe { (self.text.textStorage(), self.text.textContainer()) };
         if let Some(storage) = storage {
             storage.setAttributedString(&page(words, canvas, inks));
         }
-        let height = room.map_or(0.0, |room| {
+        let (height, under) = room.map_or((0.0, Vec::new()), |room| {
             self.lines.ensureLayoutForTextContainer(&room);
-            self.lines.usedRectForTextContainer(&room).size.height
+            let height = self.lines.usedRectForTextContainer(&room).size.height;
+            (height, underlines(&self.lines))
         });
-        let height = canvas.whole(height) + 2.0 * self.text.textContainerInset().height;
-        let width = self.text.frame().size.width;
-        self.text.setFrameSize(NSSize::new(width, height));
+        let around = self.text.textContainerInset();
+        for line in under {
+            let area = moved(line.area, around.width, around.height);
+            let bar = Bar::new(canvas, Underline { area, ..line });
+            self.page.show(&bar.layer);
+            self.bars.push(bar);
+        }
+        let height = canvas.whole(height) + 2.0 * around.height;
+        let size = NSSize::new(self.text.frame().size.width, height);
+        self.text.setFrameSize(size);
+        self.page.setFrameSize(size);
         height
+    }
+
+    /// So much of each line under what the text is about.
+    pub fn underline(&self, share: f64) {
+        self.bars.iter().for_each(|bar| bar.show(share));
     }
 }
 

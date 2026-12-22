@@ -79,15 +79,19 @@ impl Life {
         comes * (1.0 - goes)
     }
 
+    /// Since when all of it is seen. `None`: from the first moment.
+    pub fn arrived(self) -> Option<Instant> {
+        self.drawing.map(|(since, lasts)| since + lasts.max(FADES_IN))
+    }
+
     /// When it looks different the next time: `now` while it changes, and
     /// `None` when it never will.
     pub fn changes(self, now: Instant) -> Option<Instant> {
         if self.is_gone(now) {
             return None;
         }
-        let drawing = self
-            .drawing
-            .filter(|(since, lasts)| now < *since + (*lasts).max(FADES_IN));
+        let is_coming = self.arrived().is_some_and(|there| now < there);
+        let drawing = self.drawing.filter(|_| is_coming);
         let next = drawing.map(|(since, _)| since).or(self.until())?;
         Some(next.max(now))
     }

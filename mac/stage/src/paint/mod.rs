@@ -2,6 +2,7 @@
 //! what the scene, the motion and the layout say.
 
 mod asking;
+mod bar;
 mod beam;
 mod bitmap;
 mod canvas;
@@ -35,9 +36,11 @@ mod swap;
 mod telling;
 mod text;
 mod typeset;
+mod underlined;
 mod words;
 
 pub(crate) use asking::Button;
+pub(crate) use bar::Bar;
 pub(crate) use canvas::{Canvas, at_once, colour, cut, locate, warm};
 pub(crate) use cap::SIDE as CAP;
 pub(crate) use capped::Capped;
@@ -63,4 +66,5 @@ pub(crate) use place::{laid, rect};
 pub(crate) use rings::Rings;
 pub use text::{Setting, Text, letters_as_they_are, spoken};
 pub(crate) use typeset::Typeset;
+pub(crate) use underlined::underlines;
 pub(crate) use words::{Style, Words};

@@ -74,7 +74,7 @@ mod windows {
 
     type Test = fn(MainThreadMarker);
 
-    const TESTS: [(&str, Test); 19] = [
+    const TESTS: [(&str, Test); 20] = [
         ("each display has its own window", each_display_has_its_own_window),
         (
             "a full-screen window has no picture",
@@ -90,6 +90,7 @@ mod windows {
         ("an answer hides no words", an_answer_hides_no_words),
         ("a long answer dissolves", a_long_answer_dissolves),
         ("a cap at an edge is whole", a_cap_at_an_edge_is_whole),
+        ("a line under what matters", a_line_under_what_matters),
         ("the size of what is read", the_size_of_what_is_read),
         (
             "a large answer fits on a small display",
@@ -475,6 +476,43 @@ mod windows {
             let area = letters.frame();
             assert!(area.origin.x <= 13.0 && area.max().x >= 18.0 + 70.0, "{area:?}");
         }
+    }
+
+    fn a_line_under_what_matters(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        let hours = "\\n- **10:00** Review of the budget".repeat(20);
+        world.draw(&format!("answer \"## Today{hours}\""), MAIN);
+        // How long each line is, on the sheet under the text.
+        let lines = |world: &World, ms: u64| -> Vec<f64> {
+            world.frame(AWAY, ms);
+            let text = text_in(&world.window_at(ANSWER).contentView().unwrap()).unwrap();
+            let scroll = text.enclosingScrollView().unwrap();
+            let sheet = scroll.documentView().unwrap();
+            assert_eq!(
+                sheet.frame().size.height,
+                text.frame().size.height,
+                "they scroll together"
+            );
+            // SAFETY: nobody changes them meanwhile.
+            let layers = unsafe { sheet.layer().unwrap().sublayers() }.unwrap().to_vec();
+            let lines = layers
+                .into_iter()
+                .filter_map(|layer| layer.downcast::<CAGradientLayer>().ok());
+            let long = |line: &CAGradientLayer| if line.isHidden() { 0.0 } else { line.frame().size.width };
+            lines.map(|line| long(&line)).collect()
+        };
+        let [none, half, all] = [150, 270, 390].map(|ms| lines(&world, ms));
+        assert_eq!(all.len(), 20, "none is under the title");
+        assert!(all.iter().all(|long| *long > 30.0 && *long < 60.0), "{all:?}");
+        assert!(
+            none.iter().all(|long| *long == 0.0),
+            "they wait until the card is there"
+        );
+        assert!(
+            half.iter().zip(&all).all(|(half, all)| (half - all / 2.0).abs() < 0.5),
+            "{half:?} {all:?}"
+        );
+        assert_eq!(lines(&world, 700), all);
     }
 
     fn the_size_of_what_is_read(marker: MainThreadMarker) {

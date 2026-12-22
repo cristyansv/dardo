@@ -3,12 +3,13 @@
 use std::rc::Rc;
 
 use freefall_system::Rect;
+use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{NSAccessibility, NSAccessibilityGroupRole, NSView, NSWindowOrderingMode};
 #[cfg(any(test, feature = "testing"))]
 use objc2_core_foundation::CGPoint;
 use objc2_foundation::{NSSize, NSString};
+#[cfg(any(test, feature = "testing"))]
 use objc2_quartz_core::CALayer;
 
 use super::button::{Button, Face, HEIGHT};
@@ -24,6 +25,7 @@ use crate::paint::{cut, grown};
 use crate::reading::Reading;
 #[cfg(any(test, feature = "testing"))]
 use crate::reading::Scroll;
+use crate::sheet::Sheet;
 use crate::taken::Taken;
 use crate::touch::Touch;
 
@@ -42,6 +44,7 @@ pub(crate) struct Card {
     pub size: Size,
     /// Where the button is that closes it.
     pub cross: Rect,
+    text: Reading,
     round: f64,
 }
 
@@ -58,7 +61,7 @@ impl Card {
         let zoom = canvas.zoom();
         let glass = Glass::alone(canvas, canvas.look.glass());
         let canvas = canvas.zoomed();
-        let text = Reading::new(WIDTH, NSSize::new(SIDE, AROUND), main);
+        let mut text = Reading::new(WIDTH, NSSize::new(SIDE, AROUND), main);
         let inks = Inks {
             words: canvas.look.answer(),
             stressed: canvas.look.stressed(),
@@ -109,8 +112,14 @@ impl Card {
             view: view.into_super(),
             size,
             cross: larger(cross, zoom),
+            text,
             round,
         }
+    }
+
+    /// So much of each line under what it is about.
+    pub fn underline(&self, share: f64) {
+        self.text.underline(share);
     }
 
     /// The screen behind it is blurred.
@@ -136,6 +145,7 @@ impl Card {
     /// above what shows.
     #[cfg(any(test, feature = "testing"))]
     pub fn picture(&self, main: MainThreadMarker, canvas: Canvas, above: f64) -> Retained<CALayer> {
+        use objc2::MainThreadOnly;
         use objc2_app_kit::{NSBackingStoreType, NSWindow, NSWindowStyleMask};
 
         // SAFETY: a window that is not released when it closes belongs to who
@@ -256,42 +266,4 @@ fn uses(main: MainThreadMarker, canvas: Canvas, text: &str, tell: Rc<dyn Fn(Touc
         buttons.push(insert);
     }
     buttons
-}
-
-define_class!(
-    // SAFETY: a view may have subclasses, and this one keeps nothing.
-    #[unsafe(super(NSView))]
-    #[thread_kind = MainThreadOnly]
-    /// It counts from its top, as everything here does.
-    struct Sheet;
-
-    impl Sheet {
-        #[unsafe(method(isFlipped))]
-        fn is_flipped(&self) -> bool {
-            true
-        }
-    }
-);
-
-impl Sheet {
-    fn new(main: MainThreadMarker, size: Size) -> Retained<Sheet> {
-        let sheet = Sheet::alloc(main).set_ivars(());
-        // SAFETY: a view is made with its frame.
-        let sheet: Retained<Sheet> = unsafe { msg_send![super(sheet), initWithFrame: rect(size.at(0.0, 0.0))] };
-        sheet.setWantsLayer(true);
-        sheet
-    }
-
-    fn show(&self, layer: &CALayer) {
-        self.layer().expect("it has asked for one").addSublayer(layer);
-    }
-
-    /// With all that is on it. Gives back how large it is then.
-    fn grow(&self, by: f64) -> Size {
-        let usual = self.frame().size;
-        let size = Size::new(usual.width, usual.height).times(by);
-        self.setFrameSize(NSSize::new(size.w, size.h));
-        self.setBoundsSize(usual);
-        size
-    }
 }

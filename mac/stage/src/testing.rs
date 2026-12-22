@@ -17,6 +17,7 @@ use crate::paint::{self, Canvas, Companion, Drawings, ICON, Rings, at_once, pict
 use crate::scene::Scene;
 use crate::taken::Taken;
 use crate::theme::Look;
+use crate::underline::grown;
 
 /// How well two colours can be told apart, from 1 to 21, as WCAG counts it.
 pub fn contrast(this: u32, that: u32) -> f64 {
@@ -137,7 +138,7 @@ impl Shot {
             desk.addSublayer(&rings.layer);
             let mut drawings = Drawings::new(canvas, display);
             drawings.arrange(scene, None, now);
-            let card = self.card(canvas, scene, &drawings.taken());
+            let card = self.card(canvas, scene, &drawings.taken(), now);
             drawings.show(scene, card.as_ref().map(|(number, area, _)| (*number, *area)), now);
             let hovered = drawings.at(self.pointer, now);
             drawings.hover(hovered.map(|(number, _)| number));
@@ -153,11 +154,19 @@ impl Shot {
     }
 
     /// The answer, whose window is never shown: its number, and where it is.
-    fn card(&self, canvas: Canvas, scene: &Scene, taken: &Taken) -> Option<(u64, Rect, Retained<CALayer>)> {
-        let Mark { number, drawing, .. } = &**scene.marks.iter().find(|mark| mark.drawing.is_answer())?;
+    fn card(
+        &self,
+        canvas: Canvas,
+        scene: &Scene,
+        taken: &Taken,
+        now: Instant,
+    ) -> Option<(u64, Rect, Retained<CALayer>)> {
+        let mark = scene.marks.iter().find(|mark| mark.drawing.is_answer())?;
+        let Mark { number, drawing, .. } = &**mark;
         let main = MainThreadMarker::new().expect("AppKit makes a card only on the main thread");
         let card = Card::new(main, canvas, *number, drawing, self.area, Rc::new(|_| {}));
         let area = card.place(drawing.shape.bounds(), self.area, taken);
+        card.underline(grown(mark.life.seen_with(canvas.look).arrived(), now));
         let layer = card.picture(main, canvas, self.scrolled);
         // The desk counts from its bottom.
         let (x, y) = (area.x - self.area.x, self.area.bottom() - area.bottom());

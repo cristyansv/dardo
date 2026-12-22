@@ -1,7 +1,5 @@
 //! A written answer: the small part of Markdown that its card shows.
 
-use std::ops::Range;
-
 use freefall_lines::MAX_TYPED;
 use objc2::AnyThread;
 use objc2::rc::{Retained, autoreleasepool};
@@ -10,7 +8,7 @@ use objc2_foundation::{
     NSInlinePresentationIntent, NSInlinePresentationIntentAttributeName, NSNumber, NSRange, NSString,
 };
 
-use crate::stress::{picked, weigh};
+use crate::stress::{joined, picked, weigh};
 
 /// A piece of it, one under the other. Their words can have [`runs`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,17 +105,7 @@ pub fn plain(text: &str) -> String {
 pub(crate) fn runs(text: &str) -> Vec<Run> {
     let runs = marked(text);
     let words: Vec<char> = runs.iter().flat_map(|run| run.text.chars()).collect();
-    let mut bold: Vec<Range<usize>> = Vec::new();
-    let mut at = 0;
-    for run in &runs {
-        let from = at;
-        at += run.text.chars().count();
-        match bold.last_mut() {
-            _ if !run.bold => {}
-            Some(last) if last.end == from => last.end = at,
-            _ => bold.push(from..at),
-        }
-    }
+    let bold = joined(&runs, |run| run.bold);
     weigh(&runs, 0, &picked(&words, bold))
 }
 

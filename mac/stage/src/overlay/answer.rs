@@ -12,10 +12,12 @@ use super::panel::{Closes, Level, Setting, Window};
 use super::watching::hear_moves;
 use crate::board::Mark;
 use crate::geometry::display_of;
+use crate::life::earliest;
 use crate::mood::Mood;
 use crate::scene::Scene;
 use crate::taken::Taken;
 use crate::touch::Touch;
+use crate::underline::grown;
 
 /// It goes elsewhere when it hides that much: any words, or half of a shape.
 const TOO_MUCH: f64 = 0.5;
@@ -56,6 +58,8 @@ impl OnAnswer {
         let shown = self.0.insert(shown);
         let life = mark.life.seen_with(setting.look);
         shown.window.fade(life.opacity(now));
+        let lines = grown(life.arrived(), now);
+        shown.card.underline(lines);
         shown.place(mark.drawing.shape.bounds(), home.area, &taken(home));
         shown.window.let_see(scene.choices.drawings_seen);
         shown.window.show();
@@ -63,7 +67,7 @@ impl OnAnswer {
             // The agent is about to type into an app.
             shown.window.give_back_keyboard();
         }
-        life.changes(now)
+        earliest([life.changes(now), (lines < 1.0).then_some(now)])
     }
 
     pub fn clear(&mut self) {

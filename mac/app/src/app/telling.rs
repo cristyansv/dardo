@@ -73,7 +73,7 @@ impl App {
                     self.tongue.hears(&text);
                 }
                 Speaker::Agent => {
-                    stage.saying(&text, now());
+                    stage.say(&text, now());
                     self.serves();
                 }
             },

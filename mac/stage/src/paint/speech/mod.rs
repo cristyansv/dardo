@@ -18,7 +18,7 @@ use super::place::rect;
 use super::words::{Style, Words};
 use crate::answer::Run;
 use crate::breaking::{balanced, going_on};
-use crate::bubble::{Bubble, Voice};
+use crate::bubble::{Bubble, Stressed, Voice};
 use crate::colour::Colour;
 use crate::fitting::fitted;
 use crate::flow::{Flow, reached};
@@ -26,8 +26,9 @@ use crate::geometry::Size;
 use crate::layout::{LINE, SIDE, WIDEST};
 use crate::lettering::Letters;
 use crate::signs::signs;
-use crate::stress::weigh;
+use crate::stress::{are_few, weigh};
 use crate::theme::{Glow, Look};
+use crate::underline::Underline;
 
 /// Of a long text only the last lines run by.
 const RUN: usize = 12;
@@ -92,12 +93,13 @@ impl Speech {
         let looks = Looks {
             ink: ink(bubble.voice, canvas.look),
             stressed: canvas.look.stressed(),
-            parts: bubble
-                .stressed
-                .iter()
-                .map(|part| at(part.start)..at(part.end))
+            parts: (bubble.stressed.iter())
+                .map(|part| at(part.letters.start)..at(part.letters.end))
                 .collect(),
         };
+        // Without motion it is there from the first moment.
+        let there = |part: &Stressed| (!canvas.look.is_still).then_some(part.there);
+        let there: Vec<_> = bubble.stressed.iter().map(there).collect();
         let (style, text) = set(bubble.voice, &shown, before, &looks);
         let letters = style.letters();
         let rows = Rows {
@@ -129,9 +131,11 @@ impl Speech {
             if bubble.voice == Voice::Hints {
                 words.quote(canvas.look.ink());
             }
-            words
+            let under = looks.under(line, start, &words).into_iter();
+            let under: Vec<_> = under.map(|(part, line)| (line, there[part])).collect();
+            (words, under)
         };
-        let words: Vec<Words> = all.iter().enumerate().map(words).collect();
+        let (words, under): (Vec<_>, Vec<_>) = all.iter().enumerate().map(words).unzip();
         let widths: Vec<f64> = words.iter().map(|line| line.typeset().width().min(WIDEST)).collect();
         // Letters stand closer together, or as one, in the line they are in.
         let before = |line: &String| line.chars().take(letters).map(char::len_utf16).sum();
@@ -147,8 +151,8 @@ impl Speech {
             page.addSublayer(&newest.shine);
         }
         let mut lines = Vec::new();
-        for (words, width) in words.iter().zip(&widths) {
-            let line = Line::new(canvas, words, *width, is_lit);
+        for ((words, under), width) in words.iter().zip(under).zip(&widths) {
+            let line = Line::new(canvas, words, *width, is_lit, under);
             page.addSublayer(&line.layer);
             lines.push(line);
         }
@@ -191,7 +195,7 @@ impl Speech {
         let up = (self.flow.rows(along) - self.rows.most as f64).max(0.0);
         let ways = self.flow.on_lines(self.flow.along(0.0)).zip(self.flow.on_lines(along));
         for (n, (line, (from, to))) in self.lines.iter().zip(ways).enumerate() {
-            line.show(Seen { from, to, come, light });
+            line.show(Seen { from, to, come, light }, now);
             line.go(up - n as f64);
             line.layer
                 .setPosition(CGPoint::new(self.left(line), self.rows.at(n as f64)));
@@ -282,6 +286,23 @@ impl Looks {
             ..Run::default()
         };
         Words::marked(&weigh(&[all], before, &self.parts), style, self.ink, self.stressed)
+    }
+
+    /// Where a line belongs under the same piece, and under which part.
+    fn under(&self, text: &str, before: usize, words: &Words) -> Vec<(usize, Underline)> {
+        let units = |letters: usize| text.chars().take(letters).map(char::len_utf16).sum::<usize>();
+        let (letters, line) = (words.letters, words.typeset());
+        let under = |(n, part): (usize, &Range<usize>)| {
+            let [from, to] = [part.start, part.end].map(|at| units(at.saturating_sub(before)));
+            let part = line.span(from..to)?;
+            let part = part.start..part.end.min(WIDEST);
+            Some((
+                n,
+                Underline::new(part, letters.base(), letters.capitals(), line.is_from_right()),
+            ))
+        };
+        let parts = self.parts.iter().enumerate();
+        parts.filter(|(_, part)| are_few(part)).filter_map(under).collect()
     }
 }
 
@@ -517,8 +538,9 @@ mod tests {
         }
         let plain = come("It is at four, with Ana.", Voice::Said);
         assert_eq!(inked(&plain, look.stressed())[1], 0.0);
+        // What went wrong has that ink for all of it, and no part is heavier.
         let warns = come("It is at **four**, with Ana.", Voice::Warns);
-        assert_eq!((inked(&warns, look.stressed())[1], &warns.text), (0.0, &plain.text));
+        assert_eq!((warns.size(1.0), &warns.text), (plain.size(1.0), &plain.text));
     }
 
     #[test]
@@ -543,6 +565,87 @@ mod tests {
             left > SIDE + 20.0 && right < wide - SIDE - 60.0 && right > left + 20.0,
             "{left} {right} of {wide}"
         );
+    }
+
+    /// What there is of the lines under it: on which of its own, and from
+    /// where to where on the glass.
+    fn under(speech: &Speech) -> Vec<(usize, [f64; 2])> {
+        let all = speech.lines.iter().enumerate();
+        let under = all.flat_map(|(n, line)| {
+            let left = line.layer.position().x;
+            let bars = line.bars.iter().map(|(bar, _)| &bar.layer);
+            let there = bars.filter(|bar| !bar.isHidden()).map(|bar| bar.frame());
+            there.map(move |bar| (n, [left + bar.min().x, left + bar.max().x]))
+        });
+        under.collect()
+    }
+
+    #[test]
+    fn a_line_lies_under_what_an_answer_is_about_on_all_of_its_lines() {
+        let look = Look::default();
+        let two = "I have found it: **the third budget of the design team**, which is from last Monday.";
+        for (text, rows) in [
+            ("It is at **four,** with Ana.", &[0][..]),
+            ("**Ana** and **Bo**", &[0]),
+            ("**Ana** is here. **Bo** is not.", &[0, 0]),
+            (two, &[0, 1]),
+            ("הפגישה הבאה ב־**16:00**, בחדר", &[0]),
+        ] {
+            let speech = come(text, Voice::Said);
+            let lines = under(&speech);
+            assert_eq!(lines.iter().map(|(row, _)| *row).collect::<Vec<_>>(), rows, "{text}");
+            // From the first of its letters to the last.
+            let ink = inked(&speech, look.stressed());
+            let ends = |ends: [f64; 2], (_, line): &(usize, [f64; 2])| [ends[0].min(line[0]), ends[1].max(line[1])];
+            let [from, to] = lines.iter().fold([f64::MAX, 0.0], ends);
+            assert!(from <= ink[0] && ink[0] - from < 3.0, "{text}: {from} {ink:?}");
+            assert!(to >= ink[1] && to - ink[1] < 3.0, "{text}: {to} {ink:?}");
+        }
+        let long = "It is **the third budget of the design team for the new year**.";
+        assert!(under(&come(long, Voice::Said)).is_empty(), "these are not a few words");
+        for voice in [Voice::Warns, Voice::Heard, Voice::Typed, Voice::Hints] {
+            assert!(under(&come("It is at **four**.", voice)).is_empty(), "{voice:?}");
+        }
+    }
+
+    #[test]
+    fn a_line_grows_once_its_word_is_there_and_only_once() {
+        let canvas = |is_still: bool| Canvas {
+            look: Look {
+                is_still,
+                ..Look::default()
+            },
+            scale: 2.0,
+            still_at: None,
+        };
+        let start = Instant::now();
+        let ms = |ms: u64| start + Duration::from_millis(ms);
+        let first = Bubble::new("It is at **four**, with Ana", Voice::Said, None, start);
+        let speech = Speech::new(canvas(false), &first, None);
+        let long = |speech: &Speech, bubble: &Bubble, at: u64| {
+            speech.fit(speech.size(bubble.come(ms(at))), LINE / 2.0);
+            speech.show(bubble, bubble.come(ms(at)), ms(at));
+            under(speech).first().map_or(0.0, |(_, [from, to])| to - from)
+        };
+        // The word is there after 13 letters of 14 ms.
+        let all = long(&speech, &first, 600);
+        assert_eq!([long(&speech, &first, 181), long(&speech, &first, 423)], [0.0, all]);
+        assert!((long(&speech, &first, 302) - all / 2.0).abs() < 0.1);
+        let more = Bubble::new(
+            "It is at **four**, with Ana. Shall I come?",
+            Voice::Said,
+            Some(&first),
+            ms(350),
+        );
+        let goes_on = Speech::new(canvas(false), &more, Some(&speech));
+        let there = long(&speech, &first, 350);
+        assert!(there > all / 2.0 && there < all, "{there} of {all}");
+        assert!(
+            (long(&goes_on, &more, 350) - there).abs() < 0.1,
+            "it does not begin anew"
+        );
+        let still = Speech::new(canvas(true), &first, None);
+        assert_eq!(long(&still, &first, 0), all, "without motion it is there at once");
     }
 
     /// How much ink there is of the letters that were there before, and of the
