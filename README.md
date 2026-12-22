@@ -33,25 +33,27 @@ open target/package/Freefall.app
 its own. With it macOS keeps the permissions you gave when you build again. The
 first steps in the app ask for everything else.
 
+Or take `Freefall.zip` from the
+[latest release](https://github.com/manurueda/freefall-rs/releases/latest). Its
+certificate is not one of Apple's, so the first time you have to allow it in
+System Settings > Privacy & Security.
+
 So far it has run on one Mac (M3 Max, macOS 27). If it does not work on yours,
 open an issue with what `freefall doctor` says.
 
 ## Use
 
-- Hold **⌃Space**, say what you want, and let go. Where macOS switches the
-  keyboard with ⌃Space, it is **⌃⇧Space**.
-- **⇧⌘Space** opens the box to write it.
-- **Live** listens all the time, so you do not hold a key.
-- **Esc twice** stops everything.
+Just talk. It listens from the start, your words become text on your Mac, and it
+begins a moment after you stop. What needs no thinking happens at once: "scroll
+down", "next tab", "type I'll be late and send it", "take a screenshot".
 
-| Mode | |
-|---|---|
-| Dry run | It shows what it would do, and does nothing |
-| Guide | It explains, points and draws on your screen, and never acts |
-| Background | It works in your apps without your mouse. Some apps ignore clicks while they are behind |
-| Drive | It uses your mouse and keyboard. You have to allow it first |
-
-It can see the whole screen, or only one app that you pick.
+- **Live**, in the menu bar, is that listening. Without it, hold **⌃Space**, say
+  what you want, and let go. Where macOS switches the keyboard with ⌃Space, it is
+  **⌃⇧Space**.
+- **Background**, below it, is for working in your apps without your mouse. Some
+  apps ignore clicks while they are behind. Without it, it uses your mouse and
+  keyboard, and stops when you touch them.
+- "**Stop**", or **Esc twice**, stops everything.
 
 ## Models
 
@@ -66,7 +68,8 @@ With a plan, Freefall starts `claude` or `codex` as you would, and never reads
 how you are signed in. Check that the terms of your plan allow it.
 
 Speech runs on your Mac with Cohere Transcribe Nano (14 languages) or Parakeet
-(25 languages), which you download in the app. You can pick a service instead.
+(25 languages), which you download in the first steps. You pick once, there;
+later it is a line in `~/.config/freefall/config.toml`.
 
 ## Privacy
 
@@ -80,15 +83,16 @@ Speech runs on your Mac with Cohere Transcribe Nano (14 languages) or Parakeet
 - Password fields are black in the pictures and never read. A field that its app
   does not call a password field cannot be known.
 - Keys are in the login keychain. Settings, tasks and memory are files that only
-  you can read, and you can delete them in Settings.
+  you can read, in `~/Library/Application Support/Freefall`.
 
 ## Safety
 
 - What you ask for is done: say "send it", and it is sent, without a question.
 - It asks before it sends, deletes, closes or signs in to something you did not
-  ask for, and before every payment. Say yes, press the key or click; no answer
-  is a no. You can turn these questions off.
-- In Drive it stops when you touch the mouse or the keyboard.
+  ask for, and before money leaves, whatever you said. Say yes, press the key or
+  click; no answer is a no. You can turn these questions off.
+- It stops when you touch the mouse or the keyboard, unless it works in the
+  background.
 - It never locks the Mac, logs you out or forces an app to quit.
 - At the end it looks at the screen again. If it cannot see that it worked, it
   says so.

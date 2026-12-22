@@ -21,7 +21,9 @@ pub const TELLS: [&str; 5] = [
      llevo|llevamos|veo|vemos|mando|envio|paso|quedo|quedamos|confirmo|confirmamos|acepto|prefiero|propongo|adjunto|\
      escribo|llamo|hago|hacemos|haces|hare|haremos|ire|iremos|llegare|llegaremos|hablamos|seguimos|sigo|sabes|sabemos|\
      entiendo|siento|lamento|recuerdo|deberiamos|deberias|deberia|gustaria|preferiria|querria|busco|trabajo|\
-     teletrabajo|pregunto|digo|subo|bajo|abrimos|decimos|subimos|pedimos|vivimos",
+     teletrabajo|pregunto|digo|subo|bajo|abrimos|decimos|subimos|pedimos|vivimos|vuelvo|entro|cierro|reviso|apunto|\
+     miro|cojo|recojo|pido|pongo|dejo|saco|traigo|compro|pruebo|termino|empiezo|contesto|respondo|supongo|imagino|\
+     prometo|agradezco",
     "hecho|listo|lista|confirmado|enviado|aprobado|solucionado|arreglado|resuelto|terminado|pagado|reservado|\
      cancelado|aceptado|apuntado|actualizado|publicado|subido|done|fixed|sent|approved|confirmed|agreed|noted|merged|\
      deployed",
@@ -72,6 +74,13 @@ pub const SAYS: [&str; 18] = [
     "all good|set|right",
     "it looks|works|is|was|seems|needs|does|doesn't|isn't|should|will|can|has",
 ];
+/// The whole of an answer, often to another agent: "sí, hazlo".
+pub const APPROVES: [&str; 2] = [
+    "sí|si|vale|ok|okay|perfecto|venga|genial|yes|sure hazlo|dale|adelante|sigue|continua|procede",
+    "sí|si|vale|ok|okay|yes|yeah|sure|perfect go|do|continue|proceed [ahead|on|it|that|this]",
+];
+/// "Lo miro", "la tengo".
+pub const IT: &str = "lo|la|los|las";
 /// Before a sentence: "mañana no puedo", "pues no lo sé".
 pub const WHEN: [&str; 4] = [
     "manana|hoy|ahora|luego|despues|ayer|anoche|ya|tambien|tampoco|aun|todavia|entonces|pues|pero|ademas|igual|quiza|\
@@ -127,8 +136,8 @@ pub const TO_BE_WRITTEN: [&str; 5] = [
     "bien|mal|mejor|peor|claro|rapido|despacio|lento|deprisa|fatal|regular|mucho|poco|bastante|demasiado|menos|mas|\
      muy|tan|asi|solo|nada|cualquier|cualquiera|lo|bonito|pronto|fenomenal|increible|horrible|precioso|maravilla|tú|\
      él|ella|usted|it|them|him|us|more|less|better|faster|slower|quickly|slowly|clearly|carefully|well|shorter|longer|\
-     anything|nothing|whatever|new|saying|asking|thanking|explaining|apologizing|apologising|confirming|requesting|\
-     letting|inviting|reminding",
+     anything|nothing|whatever|new|really|very|saying|asking|thanking|explaining|apologizing|apologising|confirming|\
+     requesting|letting|inviting|reminding",
 ];
 /// What people write: "un correo", "tres ideas", "tests para el login".
 pub const WRITINGS: [&str; 5] = [
@@ -185,6 +194,11 @@ pub const OF_SOMEBODY: &str = "mi|mis|tu|tus|su|sus|my|your|his|her|our|their";
 /// Without a verb before it, it says where the text goes or what it is about:
 /// "Madrid en ciudad", "hola para Marta".
 pub const BELONGS: &str = "en|para|sobre|acerca|in|into|on|onto|about|for";
+/// What there is to do has them, too: "comprar un regalo para Javi".
+pub const OF_WHAT_TO_DO: &str = "para|sobre|acerca|about|for";
+/// They end as a verb does that says what to do, and are none.
+pub const NOT_TO_DO: &str = "ayer|mujer|lugar|hogar|alquiler|taller|azucar|bar|mar|par|car|star|dollar|calendar|sugar|\
+                             similar|popular|regular|familiar|movil|air|chair|fair|pair|repair|their";
 /// The same, unless a new part begins with it: "que te mejores".
 pub const JOINS: &str = "que|como|cuando|si|donde|pero|when|if|where|how|but";
 /// No verb follows one at once: "un cartel de se traspasa".
@@ -243,20 +257,20 @@ pub const TAKES_BACK: [&str; 9] = [
 /// Before "digo" it is no correction: "luego te digo".
 pub const BEFORE_DIGO: &str = "te|le|les|os|lo|la|se|no|ya|que|me|yo";
 /// What the agent does after the text.
-pub const DOES_NEXT: [&str; 3] = [
+pub const DOES_NEXT: [&str; 4] = [
     "abre|cierra|pulsa|presiona|aprieta|dale|apaga|enciende|minimiza|maximiza|silencia|guarda|guardalo|selecciona|\
      copia|copialo|pega|pegalo|envia|envialo|enviaselo|manda|mandalo|mandaselo|publica|publicalo|escribe|escribeme|\
      teclea|dicta|cierralo|cierrala|abrelo|traducelo|corrigelo|borralo|ponlo|ponle|ponme|hazlo",
     "open|close|press|hit|click|tap|save|send|copy|paste|select|scroll|submit|post|publish|write|type|translate",
     "haz|hazme clic|click|scroll|captura",
+    "sal|salte de|del",
 ];
 /// The same, unless the text asks somebody for things anyway: "arregla el bug
 /// y haz commit".
 pub const MAY_DO_NEXT: &str = "di|dime|dile|diles|avisame|avisa|pon|haz|busca|buscalo|borra|anade|adjunta|llama|leeme|\
-                               leelo|lee|contesta|responde|sal|salte|ten|callate|para|termina|sube|baja|cambia|\
-                               cambialo|ve|vete|vuelve|marca|acepta|comparte|compartelo|imprime|quita|firma|espera|go|\
-                               search|delete|add|attach|reply|call|tell|read|wait|turn|play|put|move|switch|make|\
-                               share|fix";
+                               leelo|lee|contesta|responde|ten|callate|para|termina|sube|baja|cambia|cambialo|ve|vete|\
+                               vuelve|marca|acepta|comparte|compartelo|imprime|quita|firma|espera|go|search|delete|\
+                               add|attach|reply|call|tell|read|wait|turn|play|put|move|switch|make|share|fix";
 /// What an order is about begins with one: "y apaga el ordenador".
 pub const A_THING: &str = "el|la|los|las|un|una|esto|eso|mi|tu|este|esta|ese|esa|al|a";
 /// "And mute me", "and lock the screen".

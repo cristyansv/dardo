@@ -450,6 +450,18 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_it_said_goes_when_they_say_so() {
+        let (world, live) = world(json!({"mode": "drive"}), config());
+        let desk = desk(&world, &live).await;
+        assert!(desk.order("Cierra eso.").is_none(), "nothing was said");
+        desk.tell(News::Says("It is Tuesday.".into()));
+        let order = desk.order("Cierra eso.").unwrap();
+        assert_eq!(order.run.await, Ordered::Done("clear (ok)".into()));
+        assert_eq!(world.app.lines(), ["clear"]);
+        assert!(desk.order("Cierra eso.").is_none(), "it has gone");
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
     async fn what_somebody_dictates_is_typed_only_where_a_text_has_the_keys() {
         let nowhere = || {
             Ordered::Unknown(did_not_run(

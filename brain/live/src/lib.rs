@@ -13,6 +13,8 @@ mod matching;
 mod mind;
 mod pointing;
 mod prompt;
+#[cfg(test)]
+mod random_talk;
 mod reply;
 mod request;
 mod targets;

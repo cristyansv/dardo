@@ -37,6 +37,12 @@ static REQUESTS: LazyLock<Vec<(Effect, Regex)>> = LazyLock::new(|| {
 static RETURN: LazyLock<Regex> = LazyLock::new(|| word(tables::RETURN));
 static NOT_THAT: LazyLock<Regex> = LazyLock::new(|| word(tables::NOT_THAT));
 static NOTHING_OF_IT: LazyLock<Regex> = LazyLock::new(|| word(tables::NOTHING_OF_IT));
+static GIVES: LazyLock<Regex> = LazyLock::new(|| word(tables::GIVES));
+static MONEY: LazyLock<Regex> = LazyLock::new(|| {
+    let (signs, money) = (tables::CURRENCY_SIGNS, tables::MONEY.join("|"));
+    pattern(&format!(r"[{signs}]|^(?:{money}|{})$", tables::CURRENCIES))
+});
+static NOT_MONEY: LazyLock<Regex> = LazyLock::new(|| word(&[tables::NOT_MONEY]));
 static TAKES_BACK: LazyLock<Regex> = LazyLock::new(|| whole(&format!("(?:{})", tables::TAKES_BACK)));
 static ONLY_WRITTEN: LazyLock<Regex> = LazyLock::new(|| word(&[tables::ONLY_WRITTEN]));
 static WRITTEN_GOES_OUT: LazyLock<Regex> = LazyLock::new(|| word(&[tables::WRITTEN_GOES_OUT]));
@@ -80,7 +86,7 @@ impl AskedFor {
         }
         // "Yes" says it all, and what it is about is on the screen.
         if said.lines().last().is_some_and(|line| APPROVES.is(line)) {
-            wants = Wants::all();
+            wants.extend(Wants::all());
         }
         AskedFor { known: Some(wants) }
     }
@@ -96,10 +102,17 @@ impl AskedFor {
         self.known.as_ref().map(|wants| &wants.effects)
     }
 
+    /// They spoke of money that has to go out.
+    pub(crate) fn pays(&self) -> bool {
+        self.effects().is_some_and(|wants| wants.contains(&Effect::Pays))
+    }
+
     /// Whether a line that does all this is what they asked for.
     pub(crate) fn covers(&self, does: &Effects, is_return: bool) -> bool {
         let Some(wants) = &self.known else { return false };
-        !does.contains(&Effect::Pays) && (is_return && wants.by_return || does.is_subset(&wants.effects))
+        // What goes out may be the money.
+        let may_pay = does.contains(&Effect::Pays) || (self.pays() && does.contains(&Effect::Sends));
+        !may_pay && (is_return && wants.by_return || does.is_subset(&wants.effects))
     }
 }
 
@@ -112,11 +125,19 @@ impl Wants {
         }
     }
 
+    fn extend(&mut self, more: Wants) {
+        self.effects.extend(more.effects);
+        self.by_return |= more.by_return;
+    }
+
     /// What they said next. A "no" in it is for all of it: "answer her, but
     /// don't send it".
     fn follow(&mut self, line: &str) {
         static CLAUSE: LazyLock<Regex> =
             LazyLock::new(|| pattern(r"[.,;:!?¡¿()…]+|\b(?:pero|but|sino|mejor|instead)\b"));
+        // A comma in an amount ends no clause.
+        static DECIMAL: LazyLock<Regex> = LazyLock::new(|| pattern(r"(\d)[.,](\d)"));
+        let line = &*DECIMAL.replace_all(line, "$1$2");
         let (mut wanted, mut unwanted) = (Wants::default(), Wants::default());
         for clause in CLAUSE.split(line) {
             let clause = NOTHING_OF_IT.replace_all(clause.trim(), " ");
@@ -130,6 +151,10 @@ impl Wants {
                     side.effects.insert(*effect);
                 }
             }
+            if let Some(gives) = gives_money(&clause) {
+                let side = if no < gives { &mut unwanted } else { &mut wanted };
+                side.effects.insert(Effect::Pays);
+            }
             for found in RETURN.find_iter(&clause) {
                 let side = if no < found.start() { &mut unwanted } else { &mut wanted };
                 side.by_return = true;
@@ -138,10 +163,22 @@ impl Wants {
         if ONLY_WRITTEN.is_match(line) && !WRITTEN_GOES_OUT.is_match(line) {
             unwanted.effects.insert(Effect::Sends);
         }
-        self.effects.extend(wanted.effects);
+        self.extend(wanted);
         self.effects.retain(|effect| !unwanted.effects.contains(effect));
-        self.by_return = (self.by_return || wanted.by_return) && !unwanted.by_return;
+        self.by_return &= !unwanted.by_return;
     }
+}
+
+/// Where they say that money has to go out: "send Marta 20 euros", and not
+/// "send Marta the bill of 20 euros".
+fn gives_money(clause: &str) -> Option<usize> {
+    const NEAR: usize = 8;
+    let is_money = |gives: &regex::Match| {
+        let next = clause[gives.end()..].split_whitespace().take(NEAR);
+        let mut next = next.take_while(|word| !NOT_MONEY.is_match(word));
+        next.any(|word| MONEY.is_match(word))
+    };
+    GIVES.find_iter(clause).find(is_money).map(|gives| gives.start())
 }
 
 /// All that they said is a yes: "sí", "vale, envíalo", "go ahead".
@@ -363,6 +400,53 @@ mod tests {
         ] {
             assert!(!asked.covers(&[Pays].into(), true) && !asked.covers(&[Sends, Pays].into(), false));
         }
+    }
+
+    #[test]
+    fn who_gives_money_pays() {
+        for words in [
+            "envíale veinte euros a Marta",
+            "Envíale 20,50 € a Marta.",
+            "envía a mi hermana Marta 20 euros",
+            "mándale a Juan Pérez García 20€",
+            "manda dinero a Marta",
+            "hazle un bizum de diez euros a Luis",
+            "haz una transferencia a Marta",
+            "pásale cien pavos a Luis",
+            "devuélvele los 20 euros a Ana",
+            "dona cinco euros a Cruz Roja",
+            "send Tom 30 dollars",
+            "send $20 to Tom",
+            "can you send my sister's friend Tom 30 bucks",
+            "give Tom some cash",
+            "top up my card",
+        ] {
+            let asked = AskedFor::in_words(words);
+            assert!(asked.pays(), "{words}");
+            assert!(!asked.covers(&[Sends].into(), false), "{words}");
+            // A yes to the model is no yes to the payment.
+            let asked = AskedFor::in_words(&format!("{words}\nsí"));
+            assert!(asked.pays() && !asked.covers(&[Sends].into(), true), "{words}");
+        }
+        for words in [
+            "mándale a Ana la factura de veinte euros",
+            "envíale el precio en euros",
+            "envíale un mensaje a Ana: te debo 20 euros",
+            "envíale que son 20 euros",
+            "dile a Ana que son 20 euros",
+            "send Tom the receipt of 30 dollars",
+            "send Tom a message about the money",
+            "haz clic en dinero",
+            "envíaselo a Marta",
+            "put them in order and send them",
+        ] {
+            let asked = AskedFor::in_words(words);
+            assert!(!asked.pays(), "{words}");
+            let sends = asked.covers(&[Sends].into(), false);
+            assert_eq!(sends, !words.starts_with("haz"), "{words}");
+        }
+        assert!(!AskedFor::in_words("no le mandes dinero a Marta").pays());
+        assert!(!AskedFor::in_words("envíale 20 euros a Marta\nno, espera").pays());
     }
 
     #[test]

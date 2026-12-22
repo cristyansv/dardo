@@ -41,7 +41,7 @@ impl Windows {
         let steps = self.first_steps.get().filter(|steps| steps.frame.is_open());
         let all = [
             self.menu_box.is_open().then_some(Shown::Box),
-            settings.map(|settings| Shown::Pane(settings.pane())),
+            settings.map(|_| Shown::Settings),
             history.map(|_| Shown::History),
             steps.map(|_| Shown::Step(step)),
         ];
@@ -51,7 +51,7 @@ impl Windows {
     pub fn show(&self, content: Content, is_news: bool) {
         match content {
             Content::Box(page) => self.menu_box.show(page, is_news),
-            Content::Pane(page) => self.settings().show(page, is_news),
+            Content::Settings(page) => self.settings().show(page, is_news),
             Content::History { search, tasks, task } => self.history().show(search, tasks, task, is_news),
             Content::Step { page, foot } => self.first_steps().show(page, foot, is_news),
         }
@@ -59,10 +59,7 @@ impl Windows {
 
     pub fn frame(&self, window: Window) -> &Frame {
         match window {
-            Window::Settings(pane) => {
-                self.settings().turn_to(pane);
-                &self.settings().frame
-            }
+            Window::Settings => &self.settings().frame,
             Window::History => &self.history().frame,
             Window::FirstSteps | Window::Sharing => &self.first_steps().frame,
         }

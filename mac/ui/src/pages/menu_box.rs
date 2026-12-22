@@ -6,7 +6,6 @@ use freefall_protocol::Mode;
 use freefall_stage::brand::NAME;
 
 use super::permissions::permission;
-use super::settings::Pane;
 use super::{VERSION, talk_keys};
 use crate::own::{Own, Todo, Window};
 use crate::page::{Mark, Page, Row, Tone, bare, line, primary, sentence, switch};
@@ -19,7 +18,7 @@ pub fn page(view: &View, own: &Own) -> Page {
     let is_behind = view.settings.mode == Mode::Background;
     let background = line("Background").with(switch(is_behind, stay_behind));
     let settings = line("Settings").noted(VERSION);
-    let settings = settings.opens(|own| own.open(Window::Settings(Pane::General)));
+    let settings = settings.opens(|own| own.open(Window::Settings));
     let quit = line("Quit").opens(|own| own.todo.push(Todo::Quit));
     let menu = [live.apart(), background, settings.apart(), quit];
     let rows = [how].into_iter().chain(what_is_wrong(view, own)).chain(menu);
@@ -158,10 +157,7 @@ mod tests {
         let mut own = Own::default();
         shown(&ready()).open("Settings", &mut own);
         shown(&ready()).open("Quit", &mut own);
-        assert!(matches!(
-            own.todo[..],
-            [Todo::Open(Window::Settings(Pane::General)), Todo::Quit]
-        ));
+        assert!(matches!(own.todo[..], [Todo::Open(Window::Settings), Todo::Quit]));
     }
 
     #[test]
@@ -192,6 +188,6 @@ mod tests {
         let page = page(&ready(), &own);
         assert!(page.words()[1].contains("⌃Space"), "{:?}", page.words());
         page.press("Change it", &mut own);
-        assert!(matches!(own.todo[..], [Todo::Open(Window::Settings(Pane::Shortcuts))]));
+        assert!(matches!(own.todo[..], [Todo::Open(Window::Settings)]));
     }
 }

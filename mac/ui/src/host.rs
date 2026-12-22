@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use freefall_app::Shortcut;
-use freefall_voice::{Input, Voice};
+use freefall_voice::Input;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSStatusItem, NSWindow};
 use objc2_foundation::NSPoint;
@@ -13,7 +13,6 @@ use tokio::sync::oneshot;
 use crate::clock::Clock;
 use crate::own::Login;
 use crate::place::Display;
-use crate::report::Machine;
 use crate::shortcuts::Key;
 
 /// What takes a moment to find out. Nothing comes when it cannot be found out.
@@ -24,15 +23,15 @@ pub type Told = Rc<dyn Fn(Key, bool)>;
 
 pub trait Host {
     fn clock(&self) -> Clock;
-    fn machine(&self) -> Machine;
     /// The names of those that are in the Dock.
     fn apps(&self) -> Vec<String>;
     fn microphones(&self) -> Vec<Input>;
-    fn voices(&self) -> Soon<Vec<Voice>>;
     fn login(&self) -> Soon<Login>;
     /// And how it is then.
     fn open_at_login(&self, on: bool) -> Soon<Login>;
     fn copy(&self, text: &str);
+    /// Opens a page of the web in their browser.
+    fn browse(&self, page: &str);
 
     /// What macOS changes the language of the keyboard with.
     fn keyboard(&self) -> Vec<Shortcut>;

@@ -2,8 +2,8 @@
 
 use std::rc::Rc;
 
-use freefall_app::View;
-use freefall_ui::testing::{Pane, Shown, Step, Window, Windows, samples};
+use freefall_app::{Shortcut, View};
+use freefall_ui::testing::{Own, Shown, Step, Window, Windows, samples};
 use objc2::{ClassType, MainThreadMarker};
 use objc2_app_kit::{NSAccessibility, NSControl, NSImageView, NSScreen, NSScroller, NSTextField, NSWindow};
 use objc2_foundation::{NSObjectProtocol, NSPoint, NSRect, NSSize};
@@ -14,20 +14,12 @@ type Case = (Window, Shown, View);
 
 /// Those that have only our words. The user's are cut when they are long.
 fn ours() -> Vec<Case> {
-    let settings = [
-        samples::used(),
-        samples::without_a_key(),
-        samples::downloading(),
-        samples::broken(),
-    ];
     let steps = [samples::installed(), samples::without_a_key(), samples::blind()];
-    let settings = settings
-        .iter()
-        .flat_map(|view| Pane::ALL.map(|pane| (Window::Settings(pane), Shown::Pane(pane), view.clone())));
     let steps = steps
         .iter()
         .flat_map(|view| Step::ALL.map(|step| (Window::FirstSteps, Shown::Step(step), view.clone())));
-    settings.chain(steps).collect()
+    let settings = (Window::Settings, Shown::Settings, samples::used());
+    [settings].into_iter().chain(steps).collect()
 }
 
 /// Lays out one after the other, and collects what is wrong with each.
@@ -92,26 +84,31 @@ pub fn everything_one_can_use_has_a_name_to_be_spoken(mtm: MainThreadMarker) {
     assert!(nameless.is_empty(), "{nameless:#?}");
 }
 
-pub fn the_settings_grow_downwards_as_far_as_there_is_room(mtm: MainThreadMarker) {
+pub fn the_settings_are_as_high_as_their_page(mtm: MainThreadMarker) {
     let windows = Windows::new(Rc::new(|_| {}), Rc::new(|| {}), mtm);
-    let own = samples::own();
-    let show = |pane: Pane| {
-        let frame = windows.frame(Window::Settings(pane));
-        windows.show(Shown::Pane(pane).content(&samples::used(), &own), true);
-        frame.window.frame()
+    let window = &windows.frame(Window::Settings).window;
+    let show = |own: &Own| {
+        windows.show(Shown::Settings.content(&samples::used(), own), true);
+        window.frame()
     };
-    let low = show(Pane::About);
-    let high = show(Pane::Privacy);
-    assert!(high.size.height > low.size.height);
-    assert_eq!(high.max().y, low.max().y, "its upper edge stays there");
+    let mut own = samples::own();
+    let usual = show(&own);
+    own.keyboard.taken = vec![Shortcut::talk()];
+    let taller = show(&own);
+    assert!(taller.size.height > usual.size.height);
+    assert_eq!(taller.max().y, usual.max().y, "its upper edge stays there");
 
-    show(Pane::About);
+    own.keyboard.taken.clear();
+    show(&own);
     let screen = NSScreen::screens(mtm)
         .firstObject()
         .expect("a Mac with a screen")
         .visibleFrame();
-    let window = &windows.frame(Window::Settings(Pane::About)).window;
-    window.setFrameOrigin(NSPoint::new(100.0, screen.min().y + 10.0));
-    let high = show(Pane::Privacy);
-    assert_eq!(high.min().y, screen.min().y, "it goes up when there is none below");
+    window.setFrameOrigin(NSPoint::new(100.0, screen.min().y + 5.0));
+    own.keyboard.taken = vec![Shortcut::talk()];
+    assert_eq!(
+        show(&own).min().y,
+        screen.min().y,
+        "it goes up when there is none below"
+    );
 }

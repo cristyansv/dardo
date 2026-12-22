@@ -22,7 +22,7 @@ pub use icon::Icon;
 pub use menu_box::MenuBox;
 pub use settings::Settings;
 
-/// Another pane shows, or a window has closed.
+/// A window has closed.
 pub type Moved = Rc<dyn Fn()>;
 
 /// One above the other, or side by side, with nothing between them.

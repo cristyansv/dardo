@@ -13,7 +13,7 @@ use freefall_text::text::prefix;
 use crate::effect::{Effect, Effects};
 use crate::fields::{is_item, is_password, return_may_send};
 use crate::keys::is_delete_key;
-use crate::words::{backs_out, effects};
+use crate::words::{agrees, backs_out, effects};
 
 /// Why a line asks, and what it would act on.
 #[derive(Debug, PartialEq)]
@@ -31,9 +31,10 @@ pub(crate) fn elements<'a>(cmd: &'a Command, targets: &'a [Arc<Element>]) -> &'a
 /// `None`: the line follows its score. So does one that lands where nobody
 /// knows: that is every line right after a click or a shortcut, and who is
 /// asked about each of them learns to say yes. `plain`: see `return_may_send`.
-pub(crate) fn asks<'a>(cmd: &'a Command, targets: &'a [Arc<Element>], plain: bool) -> Option<Asks<'a>> {
+/// `pays`: they spoke of money that has to go out.
+pub(crate) fn asks<'a>(cmd: &'a Command, targets: &'a [Arc<Element>], plain: bool, pays: bool) -> Option<Asks<'a>> {
     let elements = elements(cmd, targets);
-    let risky = elements.iter().filter_map(risky_target);
+    let risky = elements.iter().filter_map(|element| risky_target(element, pays));
     // A known text field is no reason to trust the score: Return in a chat box
     // sends, and a low score let it run.
     let sends = |field: &&Arc<Element>| cmd.presses_return() && return_may_send(field, plain);
@@ -64,9 +65,13 @@ pub(crate) fn asks<'a>(cmd: &'a Command, targets: &'a [Arc<Element>], plain: boo
 
 /// A target one of whose names is a risky word (button "Delete selected", an
 /// icon button with help "Move to Trash"), or a button in a dialog whose text
-/// is risky (OK under "Delete Report 12?") unless it backs out (Cancel).
-fn risky_target(element: &Arc<Element>) -> Option<Asks<'_>> {
-    let by_name: Effects = element.names().into_iter().flat_map(effects).collect();
+/// is risky (OK under "Delete Report 12?") unless it backs out (Cancel). In a
+/// request that `pays` any button that agrees may be the last one: "Confirm".
+fn risky_target(element: &Arc<Element>, pays: bool) -> Option<Asks<'_>> {
+    let mut by_name: Effects = element.names().into_iter().flat_map(effects).collect();
+    if pays && element.names().into_iter().any(agrees) {
+        by_name.insert(Effect::Pays);
+    }
     let agrees = !element.dialog.is_empty() && !backs_out(element.name());
     let by_dialog = if agrees {
         effects(&element.dialog)
@@ -90,7 +95,7 @@ mod tests {
 
     fn why(cmd: &Command, targets: &[Element]) -> Option<String> {
         let targets: Vec<Arc<Element>> = targets.iter().cloned().map(Arc::new).collect();
-        Some(asks(cmd, &targets, true)?.why)
+        Some(asks(cmd, &targets, true, false)?.why)
     }
 
     fn button(title: &str) -> Element {
@@ -137,7 +142,7 @@ mod tests {
                     ..expected
                 },
             };
-            assert_eq!(asks(&line("click 5 5"), &targets, true), Some(expected));
+            assert_eq!(asks(&line("click 5 5"), &targets, true, false), Some(expected));
         }
     }
 
@@ -181,7 +186,7 @@ mod tests {
             ),
         ] {
             let targets: Vec<Arc<Element>> = targets.into_iter().map(Arc::new).collect();
-            let asks = asks(&cmd, &targets, true).unwrap();
+            let asks = asks(&cmd, &targets, true, false).unwrap();
             assert_eq!(asks.does.into_iter().collect::<Vec<_>>(), does, "{cmd} on {targets:?}");
         }
     }

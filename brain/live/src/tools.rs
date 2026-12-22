@@ -119,13 +119,14 @@ impl Turn<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use tokio::sync::mpsc::unbounded_channel;
     use tokio::task::LocalSet;
+    use tokio::time::sleep;
 
     use super::*;
     use crate::testing::{World, button};
-    use std::time::Duration;
-    use tokio::time::sleep;
 
     #[tokio::test(start_paused = true)]
     async fn shows_the_user_what_it_found_and_what_it_says() {

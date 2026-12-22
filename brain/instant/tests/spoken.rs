@@ -246,7 +246,13 @@ fn a_screenshot_is_one_that_the_user_keeps() {
 #[test]
 fn what_harms_nobody_need_not_wait() {
     let is_harmless = |text| recognize(text, &LIVE).unwrap().is_harmless();
-    for text in ["Haz una captura.", "Siguiente canción.", "Más volumen.", "Abre Slack."] {
+    for text in [
+        "Haz una captura.",
+        "Siguiente canción.",
+        "Más volumen.",
+        "Abre Slack.",
+        "Cierra los tooltips.",
+    ] {
         assert!(is_harmless(text), "{text}");
     }
     for text in ["Cierra la pestaña.", "Copia.", "Deshaz."] {
@@ -409,7 +415,6 @@ fn a_page_scrolls_in_spanish() {
                 "scroll 640 400 down",
                 &[
                     "Baja.",
-                    "¿Puedes bajar?",
                     "Go down.",
                     "Haz scroll hacia abajo.",
                     "Haz scroll.",
@@ -431,7 +436,6 @@ fn a_page_scrolls_in_spanish() {
                     "Baja un poco.",
                     "Baja un poquito.",
                     "Baja un poco más.",
-                    "¿Puedes bajar un poco?",
                     "Scroll down a bit.",
                 ],
             ),
@@ -552,6 +556,91 @@ fn down_alone_is_for_the_page_when_there_is_something_to_read() {
     }
 }
 
+#[test]
+fn what_the_agent_shows_goes_by_its_name() {
+    let clear: &[(&str, &[&str])] = &[(
+        "clear",
+        &[
+            "Cierra los tooltips.",
+            "Cierra todos los tooltips.",
+            "Cierra el tooltip.",
+            "Cierra las tarjetas.",
+            "Quita las tarjetas, por favor.",
+            "Quítame las tarjetas.",
+            "Quita los avisos de Freefall.",
+            "Freefall, esconde los globos.",
+            "Close the cards.",
+            "Close all the cards.",
+            "Close all the tooltips.",
+            "Dismiss the tooltips.",
+            "Hide your cards.",
+        ],
+    )];
+    assert_orders(LIVE, clear);
+    let elsewhere = Situation {
+        platform: Platform::Windows,
+        ..LIVE
+    };
+    assert_for_the_model(elsewhere, clear[0].1);
+    // One of Trello, one of the system, one of the page.
+    assert_for_the_model(
+        LIVE,
+        &[
+            "Cierra la tarjeta.",
+            "Quita los avisos.",
+            "Cierra el mensaje.",
+            "Cierra las tarjetas de Trello.",
+            "Cierra el aviso de cookies.",
+            "Close the card.",
+            "Close the cards on the left.",
+        ],
+    );
+}
+
+#[test]
+fn right_after_something_was_shown_little_says_that_it_can_go() {
+    let little = &[
+        "Ciérralas todas.",
+        "Ciérralas.",
+        "Ciérralo.",
+        "Cierra eso.",
+        "Cierra esto.",
+        "Quita eso.",
+        "Quítalo.",
+        "Cierra la tarjeta.",
+        "Quita el aviso.",
+        "Close it.",
+        "Close that.",
+        "Close them all.",
+        "Dismiss that.",
+        "Dismiss.",
+    ];
+    let said = |ago| Situation {
+        last: Some(Last::said(LIVE.now - ago)),
+        ..LIVE
+    };
+    for shown in [
+        said(3.0),
+        after("answer \"Because.\""),
+        after("label 10 10 \"here\""),
+        after("point 9 9"),
+    ] {
+        assert_orders(shown.clone(), &[("clear", little)]);
+        assert_for_the_model(shown, &["Cierra la ventana.", "Más.", "Sí.", "Ciérralo todo y apaga."]);
+    }
+    // Later, and after anything else, it is about something else.
+    for other in [
+        LIVE,
+        said(15.1),
+        after("open \"Notes\""),
+        after("click 10 10"),
+        after("clear"),
+        after("press cmd+shift+3"),
+    ] {
+        assert_for_the_model(other, little);
+    }
+}
+
 /// Asked for while the keys are held, or typed: that is for nobody else.
 #[test]
 fn a_question_is_an_order_when_it_is_for_the_agent() {
@@ -578,7 +667,8 @@ fn a_question_is_an_order_when_it_is_for_the_agent() {
             &["¿Me subes el volumen?", "¿Puedes subir el volumen?"],
         ),
         ("press nexttrack", &["¿Me pones la siguiente canción?"]),
-        ("scroll 640 400 0 120", &["¿Puedes bajar un poco?"]),
+        ("scroll 640 400 down", &["¿Puedes bajar?"]),
+        ("scroll 640 400 down 0.33", &["¿Puedes bajar un poco?"]),
     ];
     assert_orders(asked, orders);
     for (_, texts) in orders {
