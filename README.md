@@ -129,7 +129,7 @@ down", "next tab", "type I'll be late and send it", "take a screenshot".
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/box-dark.png">
-    <img src="assets/box-light.png" alt="Its menu: Live and Background, each with an example, the settings with the version, and Quit" width="380">
+    <img src="assets/box-light.png" alt="Its menu: Live and Background, each with what it does, the settings with the version, and Quit" width="380">
   </picture>
 </p>
 
@@ -246,7 +246,7 @@ what they decide is tested, but **nobody has run them on a real desktop yet**.
 ## Development
 
 ```sh
-./check.sh        # format, lints and 2,200 tests, without network or screen
+./check.sh        # format, lints and 2,600 tests, without network or screen
 ```
 
 [ARCHITECTURE.md](ARCHITECTURE.md) says what is where,

@@ -6,7 +6,7 @@ use std::mem::take;
 use std::rc::Rc;
 use std::time::Duration;
 
-use dardo_gate::{Question, is_yes};
+use dardo_gate::{Question, stops_nothing};
 use dardo_kernel::job::unless;
 use dardo_kernel::speech::Samples;
 use dardo_live::{Desk, NOT_UNDERSTOOD, News, QUESTION_MARKS, RATE, Targets, Tools};
@@ -257,7 +257,7 @@ impl Talk {
         if is_for_it || self.desk.question().is_some_and(|line| line.by_itself) {
             self.desk.answer(words, waited.as_ref().filter(|_| is_for_it));
         }
-        if take(&mut self.is_broken_off) && !words.is_empty() && !is_yes(words) {
+        if take(&mut self.is_broken_off) && !words.is_empty() && !stops_nothing(words) {
             self.desk.tell(News::HeldBack);
         }
         if self.unheard_until.take().is_some() {
@@ -476,6 +476,8 @@ mod tests {
                 None,
                 Some(Reply::Else("espera, guarda antes".into())),
             ),
+            ("sigue", Some(Reply::Yes), Some(Reply::Yes)),
+            ("gracias", None, None),
             // Only a noise.
             ("", None, None),
         ] {
@@ -544,7 +546,14 @@ mod tests {
     /// said then is an answer to it all the same.
     #[tokio::test(start_paused = true)]
     async fn a_line_that_ends_when_they_begin_does_not_go_by_itself_the_next_time() {
-        for (says, held_back) in [("no", true), ("how much is it?", true), ("yes", false), ("", false)] {
+        for (says, held_back) in [
+            ("no", true),
+            ("how much is it?", true),
+            ("yes", false),
+            ("OK, go on", false),
+            ("thanks", false),
+            ("", false),
+        ] {
             for (service, ends) in [(duplex(), None), (facts(), Some(Event::Cancelled(vec!["c1".into()])))] {
                 Scene::play(service, false, async |scene| {
                     scene.world.desk.announce("I press enter");

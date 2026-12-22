@@ -6,7 +6,7 @@ use std::pin::pin;
 use std::rc::Rc;
 use std::time::Duration;
 
-use dardo_gate::{Question, is_yes};
+use dardo_gate::{Question, stops_nothing};
 use dardo_kernel::job::unless;
 use dardo_kernel::speech::Samples;
 use dardo_kernel::{Conversation, Job, ModelError, Recognizer, SpeechError};
@@ -298,7 +298,7 @@ impl Talk {
                     let is_for_it = asks
                         .as_ref()
                         .is_some_and(|line| line.reply(words, asks.as_ref()).is_some());
-                    is_yes(words) || is_for_it && !is_stop(words) && !is_mute(words)
+                    stops_nothing(words) || is_for_it && !is_stop(words) && !is_mute(words)
                 };
                 if !self.goes_on() && self.user.answers(&said, is_answer) {
                     return None;
@@ -430,7 +430,7 @@ impl Talk {
                     Event::Heard(Heard::Paused(said)) => {
                         let was_noise = take(&mut holds) && said.as_ref().is_ok_and(String::is_empty);
                         // A no is for the model, too: it may be about the rest of it.
-                        self.user.answers(said, is_yes) || was_noise
+                        self.user.answers(said, stops_nothing) || was_noise
                     }
                     Event::Stop | Event::Note(_) => false,
                 };
@@ -859,13 +859,29 @@ mod tests {
         LocalSet::new()
             .run_until(async {
                 let answer = [speech(400), quiet(400)];
-                let call = asked_and_said(&["Sí, envíalo."], &answer).await;
-                assert_eq!(call.world.desk.answers.take(), [], "they may go on");
-                call.hear(quiet(200)).await;
+                for yes in ["Sí, envíalo.", "Sigue."] {
+                    let call = asked_and_said(&[yes], &answer).await;
+                    assert_eq!(call.world.desk.answers.take(), [], "they may go on");
+                    call.hear(quiet(200)).await;
+                    assert_eq!(call.world.desk.answers.take(), [Says::Yes], "{yes}");
+                    assert!(!call.world.desk.is_acting());
+                    assert_eq!(call.model.turns(), 1, "the model has nothing to answer");
+                    assert_eq!(call.news().last(), Some(&says("All set.")));
+                }
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn thanks_are_neither_a_yes_nor_a_no() {
+        LocalSet::new()
+            .run_until(async {
+                let call = asked_and_said(&["Gracias.", "yes"], &[speech(400), quiet(700)]).await;
+                assert_eq!(call.world.desk.answers.take(), []);
+                assert!(call.world.desk.is_acting(), "it goes on waiting");
+                call.say().await;
                 assert_eq!(call.world.desk.answers.take(), [Says::Yes]);
-                assert!(!call.world.desk.is_acting());
-                assert_eq!(call.model.turns(), 1, "the model has nothing to answer");
-                assert_eq!(call.news().last(), Some(&says("All set.")));
+                assert_eq!(call.model.turns(), 1);
             })
             .await;
     }
@@ -968,7 +984,9 @@ mod tests {
             ("yes", Some(Says::Yes), Some(Says::Yes)),
             ("no", Some(Says::No), Some(Says::No)),
             ("no, wait", Some(Says::No), Some(Says::No)),
+            ("go on", Some(Says::Yes), Some(Says::Yes)),
             ("", None, None),
+            ("thanks", None, None),
             // It stops the job, and everything else.
             ("cancel", None, None),
             ("save it first", None, Some(Says::Else("save it first".into()))),
@@ -985,7 +1003,7 @@ mod tests {
                             false => desk.ask("may I press enter?"),
                         }
                         call.say().await;
-                        let is_answer = answers.is_some();
+                        let is_answer = answers.is_some() || says == "thanks";
                         assert_eq!(desk.answers.take().pop(), answers, "{says}");
                         let told = call.news().contains(&News::Answered(says.into()));
                         assert_eq!(told, is_answer, "{says}: the user reads what was heard");

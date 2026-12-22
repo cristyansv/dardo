@@ -522,6 +522,14 @@ pub(crate) const YES: &[&str] = &[
     "me parece bien|confirm(?:o|a|ado|alo)|acept(?:o|a|alo)|pulsalo|dale a enviar",
 ];
 
+/// Said to something that waits for them these are a yes, too.
+pub(crate) const GOES_ON: &str = "go on|continue|keep going|carry on|proceed|sigue|siga|continua|procede|tira";
+
+/// Thanks and praise. Somebody else in the room can be meant, and for money that
+/// is no yes.
+pub(crate) const THANKS: &str = "(?:many )?thanks|thank you(?: (?:so|very) much)?|let's go|great|perfect|(?:very )?good|fine|nice|cool|\
+     no problem|(?:muchas |mil )?gracias|vamos|genial|(?:muy )?bien|estupendo|fenomenal|guay|sin problemas?|ningun problema";
+
 /// Words of a no, beside the ones that take a request back.
 pub(crate) const NO: &str = "nope|nah|not|never|don't|dont|hang on|forget it|(?:one|a|just a) (?:moment|second|minute)|\
      nunca|jamas|cancelalo|anulalo|ni hablar|para nada|un (?:momento|segundo)";

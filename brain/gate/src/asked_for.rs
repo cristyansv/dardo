@@ -342,13 +342,29 @@ fn gives_money(clause: &str) -> Option<usize> {
 }
 
 /// All that they said is a yes: "sí", "vale, envíalo", "go ahead".
-pub fn is_yes(words: &str) -> bool {
+pub(crate) fn is_yes(words: &str) -> bool {
     static YES: LazyLock<Answer> = LazyLock::new(|| Answer::of(tables::YES.iter().chain(requests()), []));
     YES.is(&plain(words))
 }
 
+/// To something that waits for them all that they said is a yes: "sigue",
+/// "great, thanks". When nothing waits, these ask for nothing.
+pub(crate) fn lets_go(words: &str) -> bool {
+    static GOES: LazyLock<Answer> = LazyLock::new(|| {
+        let words = tables::YES.iter().chain(requests()).chain([&tables::GOES_ON]);
+        Answer::of(words, [&tables::THANKS])
+    });
+    GOES.is(&plain(words))
+}
+
+/// All that they said is thanks or praise: neither a yes nor a no.
+pub(crate) fn is_thanks(words: &str) -> bool {
+    static THANKS: LazyLock<Answer> = LazyLock::new(|| Answer::of([&tables::THANKS], []));
+    THANKS.is(&plain(words))
+}
+
 /// All that they said is a no: "no", "espera", "don't send it yet".
-pub fn is_no(words: &str) -> bool {
+pub(crate) fn is_no(words: &str) -> bool {
     // "No, send it" is none.
     AskedFor::in_words(words).wants.is_nothing() && NO.is(&plain(words))
 }
@@ -825,6 +841,8 @@ mod tests {
             "vale, abre el correo",
             "sí o no",
             "it",
+            "sigue",
+            "great, thanks",
         ] {
             assert!(!is_yes(words), "{words}");
         }

@@ -41,7 +41,7 @@ members = [
 [workspace.package]
 # Of the programs alone: with a version of its own each crate below them would
 # be built again for every new one.
-version = "0.4.17"
+version = "0.4.18"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT"
