@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use freefall_lines::keys::Key;
+
 use crate::order::Refusal;
 use crate::places::Place;
 use crate::plan::{Event, Input, To};
@@ -18,6 +20,8 @@ pub struct FakePoster(Arc<Mutex<Out>>);
 #[derive(Default)]
 struct Out {
     events: Vec<(Input, To)>,
+    /// Shortcuts that menus have at other keys, and those.
+    moved: HashMap<Vec<Key>, Vec<Key>>,
     /// What happens on the desk once so many went out.
     then: Option<(usize, Box<dyn FnMut() + Send>)>,
     room: Option<usize>,
@@ -35,6 +39,12 @@ impl FakePoster {
 
     pub fn after(&self, events: usize, then: impl FnMut() + Send + 'static) {
         self.out().then = Some((events, Box::new(then)));
+    }
+
+    /// The user's keyboard has no key for a sign: menus have these keys for
+    /// that shortcut.
+    pub fn moves(&self, keys: &[Key], there: &[Key]) {
+        self.out().moved.insert(keys.to_vec(), there.to_vec());
     }
 
     /// The Mac takes only so many more.
@@ -63,6 +73,10 @@ impl Poster for FakePoster {
             }
         }
         Ok(())
+    }
+
+    fn in_menus(&self, keys: &[Key]) -> Option<Vec<Key>> {
+        self.out().moved.get(keys).cloned()
     }
 }
 
