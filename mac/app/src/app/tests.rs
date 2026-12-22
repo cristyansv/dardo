@@ -727,7 +727,8 @@ async fn an_answer_stays_until_they_close_it() {
     world.say("say", json!({"text": "It is Tuesday."})).await;
     assert_eq!(*world.sound.read.borrow(), ["It is Tuesday."]);
     world.wish(Wish::Ask("open Notes".into())).await;
-    assert_eq!(world.view().card, None, "that was about something else");
+    let left = (world.view().card, world.scene().bubble);
+    assert_eq!(left, (None, None), "that was about something else");
 }
 
 #[tokio::test(flavor = "local")]

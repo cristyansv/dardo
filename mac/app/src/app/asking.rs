@@ -24,6 +24,7 @@ impl App {
         if !text.is_empty() {
             // Whatever is only shown has to make room.
             self.view.rehearsal = None;
+            self.show.stage.user_begins();
             self.want(Request::Ask(text.into()));
         }
     }
