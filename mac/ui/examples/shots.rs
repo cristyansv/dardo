@@ -98,6 +98,15 @@ fn main() {
         let name = format!("settings-{name}");
         shoot(name, Window::Settings, Shown::Settings, view, &own);
     }
+    let view = samples::with_words(&["STAGE", "Supabase", "RevenueCat", "Ada Byron"]);
+    shoot("my-words".into(), Window::MyWords, Shown::MyWords, &view, &own);
+    shoot(
+        "my-words-none".into(),
+        Window::MyWords,
+        Shown::MyWords,
+        &samples::ready(),
+        &own,
+    );
     let asks = Own {
         forgets: true,
         ..samples::own()

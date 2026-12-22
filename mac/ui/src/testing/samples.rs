@@ -254,6 +254,19 @@ pub fn with_news(update: Update) -> View {
     }
 }
 
+/// Their own words, the last one at the end.
+pub fn with_words(words: &[&str]) -> View {
+    let ready = ready();
+    let settings = Settings {
+        words: words.iter().map(|word| word.to_string()).collect(),
+        ..Settings::clone(&ready.settings)
+    };
+    View {
+        settings: Arc::new(settings),
+        ..ready
+    }
+}
+
 /// They turned that off.
 pub fn muted() -> View {
     let settings = Settings {
