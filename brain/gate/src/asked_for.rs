@@ -93,6 +93,8 @@ pub struct AskedFor {
     wants: Wants,
     /// The task is in the words of the user. If not, they can only say no to it.
     is_theirs: bool,
+    /// Another program wants it, and they may not even know.
+    by_a_program: bool,
     /// They said it in this language, and are asked in it.
     tongue: Tongue,
 }
@@ -149,6 +151,13 @@ impl AskedFor {
         let mut asked = AskedFor::this_line();
         asked.wants.text = Text::Stays(String::new());
         asked
+    }
+
+    pub fn by_a_program() -> AskedFor {
+        AskedFor {
+            by_a_program: true,
+            ..AskedFor::default()
+        }
     }
 
     /// They went on, in these words.
@@ -213,7 +222,8 @@ impl AskedFor {
     pub(crate) fn waits_for(&self, does: Option<&Effects>) -> bool {
         let pays = does.is_some_and(|does| does.contains(&Effect::Pays));
         // Money that they never spoke of.
-        pays && !self.pays() || self.objects(does).is_some()
+        let is_theirs_to_say = pays && !self.pays() || self.by_a_program;
+        is_theirs_to_say || self.objects(does).is_some()
     }
 
     /// What they said against doing it just like that.
@@ -1239,6 +1249,7 @@ mod tests {
         }
         let nobody = AskedFor::default();
         assert!(nobody.waits_for(Some(&[Pays].into())) && !nobody.waits_for(Some(&[Sends].into())));
+        assert!(AskedFor::by_a_program().waits_for(Some(&[Sends].into())));
         // What nobody can tell may be what they refused.
         for (words, waits) in [
             ("no lo envíes", true),

@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
+use freefall_gate::AskedFor;
 use freefall_kernel::decider::{Answer, Judgment, Kind};
 use freefall_kernel::{Observation, Question, egress};
 use freefall_planner::Ended;
@@ -116,8 +117,12 @@ impl Session {
                     decider: allowed(egress::Job::Decider, decider)?,
                     ..How::default()
                 };
-                let wanted = Wanted::new(text, Origin::Model);
-                let started = self.planning.start(Wanted { how, ..wanted });
+                let wanted = Wanted {
+                    how,
+                    asked: Some(AskedFor::by_a_program()),
+                    ..Wanted::new(text, Origin::Model)
+                };
+                let started = self.planning.start(wanted);
                 let task = started.map_err(|refusal| refusal.to_string())?.task;
                 json!(place.board.report(task))
             }
@@ -126,7 +131,11 @@ impl Session {
                 if lines.iter().any(|line| needs_an_app(line)) {
                     place.next_by(By::Program);
                 }
-                let ended = place.act(Rc::new(turn), Asked::once(Cause::default()), lines).await;
+                let cause = Cause {
+                    asked: AskedFor::by_a_program(),
+                    ..Cause::default()
+                };
+                let ended = place.act(Rc::new(turn), Asked::once(cause), lines).await;
                 let ended = ended.map_err(|refusal| refusal.to_string())?;
                 json!(ended.iter().map(Ended::to_string).collect::<Vec<_>>())
             }

@@ -4,7 +4,7 @@ use freefall_kernel::testing::{Reply, ScriptedModel};
 use freefall_kernel::{Config, SpeechError};
 use freefall_protocol::media;
 use serde_json::{Value, json};
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
 use super::testing::{World, judged_by_words};
 use super::*;
@@ -459,6 +459,21 @@ impl World {
         self.place.client.question()?;
         let asked = self.app.heard("confirm.request").pop()?;
         Some((asked["summary"].as_str()?.into(), asked["by_itself"] == true))
+    }
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_another_program_wants_waits_for_a_yes() {
+    for (op, asks) in [
+        (json!({"op": "act", "lines": ["press cmd+w"]}), "Close the window?"),
+        (json!({"op": "run_task", "text": "tidy up"}), "Quit this app?"),
+    ] {
+        let (world, _) = announcing("background", ["press cmd+q\n"]);
+        // One waits for its lines, and the other does not.
+        let _ = timeout(Duration::from_secs(1), world.call(op)).await;
+        sleep(Duration::from_secs(1)).await;
+        let asked = world.app.heard("confirm.request").pop().unwrap();
+        assert_eq!((&asked["summary"], asked.get("by_itself")), (&json!(asks), None));
     }
 }
 
