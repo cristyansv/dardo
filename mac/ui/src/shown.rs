@@ -24,6 +24,8 @@ pub enum Need {
     Microphones,
     /// Whether the app opens when they log in.
     Login,
+    /// Whether there is a newer version.
+    Version,
 }
 
 /// What is in it, as values.
@@ -57,8 +59,8 @@ impl Shown {
 
     pub fn needs(self) -> &'static [Need] {
         match self {
-            Shown::Box => &[Need::Keyboard],
-            Shown::Settings => &[Need::Login, Need::Keyboard, Need::Microphones],
+            Shown::Box => &[Need::Keyboard, Need::Version],
+            Shown::Settings => &[Need::Login, Need::Keyboard, Need::Microphones, Need::Version],
             Shown::FirstSteps => &[Need::Permissions],
             Shown::History => &[],
         }
@@ -81,5 +83,6 @@ mod tests {
         assert_eq!(who(Need::Keyboard), [Shown::Box, Shown::Settings]);
         assert_eq!(who(Need::Microphones), [Shown::Settings]);
         assert_eq!(who(Need::Login), [Shown::Settings]);
+        assert_eq!(who(Need::Version), [Shown::Box, Shown::Settings]);
     }
 }

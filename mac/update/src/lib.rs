@@ -39,6 +39,10 @@ pub trait Updates {
     /// what it knows. It never ends.
     fn news(&self) -> LocalBoxStream<'static, Update>;
 
+    /// Somebody wants to know: it looks at once, if it has not just done so.
+    /// What comes of it is among the news.
+    fn look_now(&self);
+
     /// Puts the one that is coming in the place of this app, and opens it once
     /// this program is gone. False: everything is as it was, and it may still
     /// be on its way.

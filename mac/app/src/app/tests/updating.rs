@@ -141,6 +141,15 @@ async fn the_view_has_what_is_known() {
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
+async fn it_looks_at_once_when_they_look_at_the_version() {
+    let world = World::ready().await;
+    world.updates.tell(Update::UpToDate);
+    world.wish(Wish::SeeVersion).await;
+    assert_eq!(world.updates.looks.get(), 1);
+    assert_eq!(world.view().update, Some(Update::UpToDate), "until there is news");
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
 async fn a_newer_version_begins_when_nobody_would_notice() {
     let mut world = World::ready().await;
     world.updates.is_here.set(true);
