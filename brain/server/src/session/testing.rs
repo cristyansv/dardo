@@ -10,18 +10,20 @@ use std::time::Duration;
 use freefall_kernel::connection::Message;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::testing::{ScriptedDecider, ScriptedModel, ScriptedRecognizer};
-use freefall_kernel::{Config, Conversation, Job, Model, Recognizer, Tokens};
+use freefall_kernel::{Config, Conversation, Frame, Job, Model, ModelError, Recognizer, StreamTiming, Tokens};
 use freefall_live::Finder;
 use freefall_picture::Picture;
 use freefall_planner::{AppNotes, Ids, Journal, STILL_THERE};
 use freefall_protocol::brain::Unread;
 use freefall_protocol::media::decode;
+use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
+use futures_util::stream::LocalBoxStream;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::sync::watch;
-use tokio::time::sleep;
+use tokio::time::{Instant, sleep, sleep_until};
 
 use super::workplace::Workplace;
 use super::{Session, Shared};
@@ -43,8 +45,10 @@ pub fn jpeg(level: u8) -> Vec<u8> {
 
 pub struct FakeServices {
     pub model: RefCell<Rc<dyn Model>>,
-    /// The one that is kept running, if there is one.
+    /// The one that is kept running, if there is one, and how long its program
+    /// takes to start.
     pub kept: RefCell<Option<Rc<ScriptedModel>>>,
+    pub starts_in: Cell<Duration>,
     pub decider: Rc<ScriptedDecider>,
     pub speech: Rc<ScriptedRecognizer>,
     pub call: Rc<FakeCall>,
@@ -60,6 +64,7 @@ impl FakeServices {
         FakeServices {
             model: RefCell::new(model),
             kept: RefCell::default(),
+            starts_in: Cell::default(),
             decider: Rc::default(),
             speech: ScriptedRecognizer::saying([]),
             call: Rc::default(),
@@ -77,8 +82,11 @@ impl Services for FakeServices {
     }
 
     fn conversation(&self, _: &str, _: &str) -> Option<Box<dyn Conversation>> {
-        let kept = self.kept.borrow().clone()?;
-        Some(Box::new(kept))
+        let model = self.kept.borrow().clone()?;
+        Some(Box::new(Starting {
+            model,
+            until: Instant::now() + self.starts_in.get(),
+        }))
     }
 
     /// As in the program, the offline words are nobody to ask.
@@ -119,6 +127,38 @@ impl Services for FakeServices {
 
     fn tokens(&self) -> watch::Receiver<Tokens> {
         self.tokens.subscribe()
+    }
+}
+
+/// A model whose program begins to start when it is made, and answers after that.
+struct Starting {
+    model: Rc<ScriptedModel>,
+    until: Instant,
+}
+
+impl Conversation for Starting {
+    fn name(&self) -> &str {
+        Conversation::name(&self.model)
+    }
+
+    fn ready(&mut self) -> LocalBoxFuture<'_, Result<bool, ModelError>> {
+        self.model.ready()
+    }
+
+    fn ask<'a>(
+        &'a mut self,
+        text: &'a str,
+        images: &'a [Rc<Frame>],
+        timing: &'a StreamTiming,
+    ) -> LocalBoxStream<'a, Result<String, ModelError>> {
+        let (model, until) = (&mut self.model, self.until);
+        let reply = async move {
+            if until > Instant::now() {
+                sleep_until(until).await;
+            }
+            model.ask(text, images, timing)
+        };
+        Box::pin(reply.flatten_stream())
     }
 }
 

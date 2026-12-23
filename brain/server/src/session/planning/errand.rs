@@ -4,11 +4,15 @@
 
 use std::rc::{Rc, Weak};
 
-use freefall_kernel::Conversation;
 use freefall_kernel::job::unless;
+use freefall_kernel::{Conversation, Frame, ModelError, StreamTiming};
 use freefall_live::{Answer, Errand, Reaches, instructions};
 use freefall_planner::{Briefing, Outcome};
 use freefall_protocol::{Label, Mode};
+use futures_util::StreamExt;
+use futures_util::future::{LocalBoxFuture, join};
+use futures_util::stream::LocalBoxStream;
+use tokio::sync::oneshot;
 
 use super::{How, Planning};
 use crate::session::asked::Asked;
@@ -64,12 +68,21 @@ impl Planning {
             asked,
             live: Weak::new(),
         };
+        let (begins, began) = oneshot::channel();
+        let begins = Some(begins);
         let errand = Errand {
-            model,
+            model: Box::new(Watched { model, begins }),
             finder: desk.finder(None),
             steps: place.config.most_turns() as usize,
         };
         let work = errand.run(about.into_iter().chain(hints).collect(), &title);
+        // A request that interrupts this one must not wait until a model has
+        // started for it. Before the first reply, that would slow this one down.
+        let next = async {
+            let _ = began.await;
+            self.get_ready().await;
+        };
+        let work = async { join(work, next).await.0 };
         let outcome = match unless(cut(&turn, self.too_late()), work).await {
             Err((Cut::Stopped, _)) => return Ending::Stopped,
             Err((Cut::Late, _)) => Outcome::OutOfTime,
@@ -84,6 +97,36 @@ impl Planning {
         };
         self.remember(task, &title, &outcome, "");
         self.report(task, &outcome, &spec)
+    }
+}
+
+/// A conversation that drops `begins` when its first reply does.
+struct Watched {
+    model: Box<dyn Conversation>,
+    begins: Option<oneshot::Sender<()>>,
+}
+
+impl Conversation for Watched {
+    fn name(&self) -> &str {
+        self.model.name()
+    }
+
+    fn ready(&mut self) -> LocalBoxFuture<'_, Result<bool, ModelError>> {
+        self.model.ready()
+    }
+
+    fn ask<'a>(
+        &'a mut self,
+        text: &'a str,
+        images: &'a [Rc<Frame>],
+        timing: &'a StreamTiming,
+    ) -> LocalBoxStream<'a, Result<String, ModelError>> {
+        let begins = &mut self.begins;
+        Box::pin(
+            self.model
+                .ask(text, images, timing)
+                .inspect(move |_| drop(begins.take())),
+        )
     }
 }
 
@@ -388,5 +431,27 @@ mod tests {
         planning.get_ready().await;
         ask(&world, typed("two")).await;
         assert_eq!(model.turns(), 2);
+    }
+
+    /// The start of its program would be the longest part of it.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_request_that_interrupts_another_waits_for_no_start() {
+        let thinks = Reply {
+            before_first: Duration::from_secs(9999),
+            ..Reply::from("DONE")
+        };
+        let replies = ["press tab".into(), thinks, "press space\nDONE".into()];
+        let (world, _) = world::<Reply>("drive", replies);
+        let start = Duration::from_secs(9);
+        world.services.starts_in.set(start);
+        for (words, lines) in [
+            ("check the box", &["press tab"][..]),
+            ("check the other box", &["press tab", "press space"]),
+        ] {
+            sleep(start).await;
+            world.session.planning.begin(typed(words)).await.unwrap();
+            sleep(Duration::from_secs(1)).await;
+            assert_eq!(world.app.lines(), lines, "{words}");
+        }
     }
 }
