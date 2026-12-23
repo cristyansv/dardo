@@ -11,6 +11,7 @@ dardo-gate.workspace = true
 dardo-kernel.workspace = true
 dardo-lines.workspace = true
 dardo-planner.workspace = true
+dardo-protocol.workspace = true
 dardo-text.workspace = true
 libc.workspace = true
 serde.workspace = true

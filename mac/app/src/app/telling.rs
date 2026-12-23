@@ -34,13 +34,8 @@ impl App {
             }
             Told::Task(task) => self.follow_task(task),
             Told::ToDo(plan) => stage.plan(&plan.steps, plan.done, now()),
-            Told::Step(step) => {
-                if step.ok {
-                    self.has_tried(&step.line);
-                }
-                self.tasks.did(step);
-            }
-            Told::Clock(report) => self.tasks.took(&report),
+            Told::Ran(line) => self.has_tried(&line),
+            Told::Order(order) => self.orders.add(order),
             Told::Says(text) => {
                 stage.say(&text, now());
                 self.reads(&text);
@@ -150,7 +145,7 @@ impl App {
     /// Something goes on that they may want to stop.
     pub(super) fn is_at_work(&self) -> bool {
         let is_busy = matches!(self.view.doing, Some(Label::Thinking | Label::Working | Label::Asking));
-        is_busy || self.tasks.active().is_some()
+        is_busy || self.tasks.go_on()
     }
 
     /// What it changes on the screen has changed already.
@@ -183,27 +178,24 @@ impl App {
     }
 
     fn follow_task(&mut self, task: TaskUpdated) {
-        let Some(open) = &self.open else { return };
-        let (title, state) = (task.title.clone(), task.state.clone());
-        let note = task.notes.as_ref().and_then(|notes| notes.last()).cloned();
-        let begins = self.tasks.update(task, open.plan.mode, since_1970());
-        if state == "done" {
+        let begins = self.tasks.update(&task);
+        if task.state == "done" {
             self.show.stage.done(now());
             self.serves();
         }
         if self.rehearses() {
-            match &*state {
+            match &*task.state {
                 "done" => self.view.rehearsal = Some(Rehearsal::Done),
                 "stopped" => {
+                    let note = task.notes.and_then(|mut notes| notes.pop());
                     let why = note.unwrap_or_else(|| "It stopped before the end.".into());
                     self.view.rehearsal = Some(Rehearsal::Failed(why));
                 }
                 _ => {}
             }
         } else if begins {
-            self.remember(&title);
+            self.remember(&task.title);
         }
-        self.save_tasks();
     }
 
     fn failed(&mut self, error: ErrorEvent) {

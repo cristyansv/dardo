@@ -5,14 +5,11 @@ use std::fmt;
 
 use dardo_kernel::Look;
 use dardo_lines::verb_of;
+use dardo_protocol::brain::{By, End, Order, OrderLine};
 use serde::{Deserialize, Serialize};
 
 use crate::{Moment, kept};
 
-/// What came of a line that ran.
-const OK: &str = "ok";
-/// It ran, and nothing on the screen changed.
-const NOTHING_CHANGED: &str = "nothing changed";
 /// Lines that do something in an app begin so.
 const ACTS: [&str; 11] = [
     "click", "double", "drag", "focus", "hold", "open", "press", "release", "scroll", "tab", "type",
@@ -42,39 +39,6 @@ pub struct Entry {
     /// millionths of the screen. `None`: nobody can say.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub changed: Option<i64>,
-}
-
-/// How it came.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum By {
-    Voice,
-    Typed,
-    /// They chose one from before, to be done again.
-    Again,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum End {
-    Done,
-    /// It ended with a question for them.
-    Asked,
-    /// Nothing was said or done: it was for somebody else.
-    Silent,
-    /// They said more before it was over.
-    #[serde(rename = "went on")]
-    WentOn,
-    Failed,
-    #[serde(rename = "stopped by Esc")]
-    ByEsc,
-    #[serde(rename = "stopped by voice")]
-    ByVoice,
-    /// With the mouse, the keyboard or a button.
-    #[serde(rename = "stopped by hand")]
-    ByHand,
-    /// Nobody said why: the app closed, or Live ended.
-    Stopped,
 }
 
 /// In milliseconds after [`Entry::at`]. `None`: it did not come to that.
@@ -116,12 +80,12 @@ pub struct Did {
 }
 
 impl Entry {
-    /// Without what a record must not have. The lines are so from the start.
+    /// Without what nobody may read later. The lines are so from the start.
     pub(crate) fn tidied(self) -> Entry {
         let said = kept::words(&self.said);
         // Whoever tells why may repeat what they said.
         let tidied = match kept::is_count(&said) {
-            true => |why: &str, _: &str| kept::letters(why),
+            true => |why: &str, _: &str| kept::counted(why),
             false => kept::why,
         };
         Entry {
@@ -133,9 +97,27 @@ impl Entry {
     }
 }
 
-impl End {
-    pub fn is_stop(self) -> bool {
-        matches!(self, End::ByEsc | End::ByVoice | End::ByHand | End::Stopped)
+/// As the app hears of it, whether it is kept or not: without what only the
+/// record is for.
+impl From<Entry> for Order {
+    fn from(entry: Entry) -> Order {
+        let entry = entry.tidied();
+        let line = |did: Did| OrderLine {
+            line: did.line,
+            on: did.on,
+            how: did.how,
+            after_ms: did.ms,
+        };
+        Order {
+            at: entry.at.since_1970(),
+            said: entry.said,
+            by: entry.by,
+            app: entry.app,
+            did: entry.did.into_iter().map(line).collect(),
+            ended: entry.ended,
+            why: entry.why,
+            took_ms: entry.ms.end,
+        }
     }
 }
 
@@ -145,7 +127,7 @@ impl Did {
         Did {
             line: kept::line(line),
             on: on.map(kept::on),
-            how: OK.into(),
+            how: OrderLine::OK.into(),
             ms,
             looks: vec![],
         }
@@ -164,7 +146,7 @@ impl Did {
     /// Nothing on the screen changed after it.
     pub fn changed_nothing(&mut self) {
         if self.worked() {
-            self.how = NOTHING_CHANGED.into();
+            self.how = OrderLine::NOTHING_CHANGED.into();
         }
     }
 
@@ -174,7 +156,7 @@ impl Did {
 
     /// As far as anybody knows.
     pub fn worked(&self) -> bool {
-        self.how == OK
+        self.how == OrderLine::OK
     }
 
     /// When that was known, in milliseconds after [`Entry::at`].
@@ -191,7 +173,7 @@ impl Did {
     }
 
     pub(crate) fn left_all_as_it_was(&self) -> bool {
-        self.how == NOTHING_CHANGED
+        self.how == OrderLine::NOTHING_CHANGED
     }
 
     pub(crate) fn acts(&self) -> bool {
@@ -205,11 +187,6 @@ impl fmt::Display for Did {
         let on = self.on.iter().map(|name| format!(" on {name}")).collect::<String>();
         write!(f, "{}{on} ({})", self.line, self.how)
     }
-}
-
-/// What to write in place of words that hold a password.
-pub fn counted(words: &str) -> String {
-    kept::letters(words)
 }
 
 #[cfg(test)]
@@ -295,6 +272,36 @@ mod tests {
         };
         let tidy = secret.tidied();
         assert_eq!(tidy.said, "(14 letters)");
-        assert_eq!(tidy.why.unwrap(), "(28 letters)");
+        assert_eq!(tidy.why.as_deref(), Some("(28 letters)"));
+        assert_eq!(tidy.clone().tidied(), tidy, "a second time changes nothing");
+    }
+
+    #[test]
+    fn the_app_hears_what_was_said_and_done_and_no_secret() {
+        let order = Order::from(Entry {
+            said: " my pin is 4711 ".into(),
+            why: Some("“my pin is 4711” did not run".into()),
+            ..entry()
+        });
+        let line = |line: &str, on: Option<&str>, how: &str, after_ms: i64| OrderLine {
+            line: line.into(),
+            on: on.map(str::to_owned),
+            how: how.into(),
+            after_ms,
+        };
+        let expected = Order {
+            at: 1_797_982_867.123,
+            said: "(14 letters)".into(),
+            by: By::Voice,
+            app: Some("Mail".into()),
+            did: vec![
+                line("click 640 212", Some("button \"Reply\""), "ok", 1104),
+                line("type (9 letters)", None, "error: no_echo", 1420),
+            ],
+            ended: End::ByEsc,
+            why: Some("(28 letters)".into()),
+            took_ms: 2410,
+        };
+        assert_eq!(order, expected);
     }
 }

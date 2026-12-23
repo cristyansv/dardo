@@ -58,11 +58,18 @@ impl Windows {
             Content::MyWords(page) => self.my_words().show(page, is_news),
             Content::History {
                 search,
-                tasks,
+                orders,
                 forget,
-                task,
-            } => self.history().show([search, forget, task], tasks, is_news),
+                order,
+            } => self.history().show([search, forget, order], orders, is_news),
             Content::FirstSteps(page) => self.first_steps().show(page, is_news),
+        }
+    }
+
+    /// It comes to the front, with what it shows in its place.
+    pub fn reveal(&self, window: Window) {
+        if window == Window::History {
+            self.history().reveal();
         }
     }
 

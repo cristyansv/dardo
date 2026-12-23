@@ -56,7 +56,7 @@ pub struct Workplace {
     pub board: Board,
     pub floor: Rc<Floor>,
     pub journal: Rc<dyn Journal>,
-    /// What the user orders here, for the record.
+    /// What the user orders here, for the record and for an app that shows it.
     pub traces: Rc<Traces>,
     forecast: Rc<RefCell<Forecast>>,
     /// Whose line needed an app last. `None`: the app forgot where it worked.
@@ -80,9 +80,16 @@ impl Workplace {
         };
         let screen = Screen::new(config.ring_size, elements, clock);
         let reacts_within = seconds(config.app_response_timeout_s);
+        let shows_orders = terms.can("orders").then(|| wire.clone());
         Workplace {
             journal: services.journal(wire.session()),
-            traces: Traces::new(services.record(), clock, screen.ring.clone(), reacts_within),
+            traces: Traces::new(
+                services.record(),
+                shows_orders,
+                clock,
+                screen.ring.clone(),
+                reacts_within,
+            ),
             screen,
             board: Board::new(ids, wire),
             floor: Rc::new(Floor::new(move || resting.rest(Label::Listening))),

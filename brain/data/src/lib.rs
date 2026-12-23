@@ -22,9 +22,10 @@ use std::path::Path;
 use dardo_kernel::private::reason;
 
 pub use app_check::{AppCheck, Lack, SOME_APPS_ONLY};
-pub use entry::{By, Did, End, Entry, Times, counted};
+pub use dardo_protocol::brain::{By, End};
+pub use entry::{Did, Entry, Times};
 pub use folder::report;
-pub use kept::without_texts;
+pub use kept::{MAX_SAID, counted, without_texts};
 pub use lately::Lately;
 pub use moment::Moment;
 pub use notes::{Notes, NotesError, same_app};

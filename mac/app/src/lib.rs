@@ -11,6 +11,7 @@ mod microphone;
 mod mind;
 mod notice;
 mod open;
+mod orders;
 mod ports;
 mod session;
 mod settings;
@@ -24,7 +25,7 @@ mod tongue;
 mod view;
 mod wait;
 mod wish;
-mod words;
+pub mod words;
 
 pub use app::{first_view, run};
 pub use claude::{Claude, Missing};
@@ -35,6 +36,5 @@ pub use ports::{Brain, Brains, Diary, Guard, Mac, Places, Ports, Provider, Runni
 pub use settings::Settings;
 pub use sharing::{Sharing, list};
 pub use shortcut::{Cap, Modifier, Shortcut, TalkKey};
-pub use tasks::{STAGES, State, Step, Task};
 pub use view::{Download, Fix, Problem, Rehearsal, Status, Talk, View, Way};
 pub use wish::Wish;

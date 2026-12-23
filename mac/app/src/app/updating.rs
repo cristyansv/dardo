@@ -30,6 +30,8 @@ impl Event {
             Event::Wish(_) | Event::Session(open::News::Takeover(_)) | Event::Show(show::News::Touch(_)) => true,
             Event::Session(open::News::Told(news)) => match news {
                 Told::Sees(_) | Told::Live(_) | Told::Talks(_) | Told::Ended => false,
+                // What was done for it has told so already.
+                Told::Order(_) => false,
                 Told::Heard(words) => words.role == Speaker::Agent && !words.text.is_empty(),
                 _ => true,
             },

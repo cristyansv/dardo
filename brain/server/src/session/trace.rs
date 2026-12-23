@@ -1,28 +1,34 @@
 //! What comes of an order of the user, noted while it is carried out. Whoever
-//! works for it holds its [`Trace`], and when the last one lets go, the record
-//! gets a line. Nothing here changes what is done.
+//! works for it holds its [`Trace`], and when the last one lets go, the app
+//! hears of it and the record gets a line. Nothing here changes what is done.
 
 use std::cell::RefCell;
 use std::mem::take;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, SystemTime};
 
-use dardo_data::{By, Did, End, Entry, Moment, Record, Times, counted, without_texts};
+use dardo_data::{By, Did, End, Entry, MAX_SAID, Moment, Record, Times, counted, without_texts};
 use dardo_kernel::clock::seconds;
 use dardo_kernel::job::off_thread;
 use dardo_kernel::{Frame, FrameRing, Look, SessionClock};
 use dardo_lines::Command;
 use dardo_picture::{Gray, VISIBLY};
 use dardo_planner::{Ended, Journal, Posted};
+use dardo_protocol::brain::Order;
+use dardo_protocol::ev;
+use dardo_text::text::len;
 use serde_json::Value;
 use tokio::task::spawn_local;
 
 use super::refusal::Refusal;
+use super::wire::Wire;
 use super::workplace::acts_on_an_app;
 
 /// The orders of one session.
 pub struct Traces {
     record: Rc<Record>,
+    /// To an app that shows them.
+    wire: Option<Rc<Wire>>,
     clock: SessionClock,
     ring: Rc<FrameRing>,
     /// So long an app may take to show what a line did.
@@ -31,8 +37,8 @@ pub struct Traces {
     open: RefCell<Vec<Weak<Worker>>>,
 }
 
-/// One of them. It is empty while the record is off, and for whoever works for
-/// nobody's order.
+/// One of them. It is empty when nobody wants to hear of it, and for whoever
+/// works for nobody's order.
 #[derive(Clone, Default)]
 pub struct Trace(Option<Rc<Worker>>);
 
@@ -72,10 +78,13 @@ struct Worker {
     draft: Rc<RefCell<Draft>>,
 }
 
-/// What is known of it so far. The record gets it when this goes: somebody may
-/// still look whether its last line changed something.
+/// What is known of it so far. The app and the record get it when this goes:
+/// somebody may still look whether its last line changed something.
 struct Draft {
-    record: Rc<Record>,
+    /// `None`: it was off when they gave the order. Nothing of it is kept then,
+    /// also when it is on by the end.
+    record: Option<Rc<Record>>,
+    wire: Option<Rc<Wire>>,
     at: Moment,
     came: Came,
     said: String,
@@ -150,6 +159,13 @@ impl Talk {
     }
 }
 
+/// One order in the words of both, unless they are so many that somebody only
+/// talks in the room.
+fn both(before: &str, more: &str) -> String {
+    let all = format!("{before} {more}");
+    if len(&all) <= MAX_SAID { all } else { more.into() }
+}
+
 /// In milliseconds.
 fn whole(seconds: f64) -> i64 {
     (seconds * 1000.0).round().max(0.0) as i64
@@ -174,10 +190,18 @@ async fn changed(before: &Frame, after: &Frame) -> Option<i64> {
 }
 
 impl Traces {
-    /// `ring`: where the screen shows what a line did.
-    pub fn new(record: Rc<Record>, clock: SessionClock, ring: Rc<FrameRing>, reacts_within: Duration) -> Rc<Traces> {
+    /// `wire`: to an app that shows them. `ring`: where the screen shows what a
+    /// line did.
+    pub fn new(
+        record: Rc<Record>,
+        wire: Option<Rc<Wire>>,
+        clock: SessionClock,
+        ring: Rc<FrameRing>,
+        reacts_within: Duration,
+    ) -> Rc<Traces> {
         Rc::new(Traces {
             record,
+            wire,
             clock,
             ring,
             reacts_within,
@@ -185,6 +209,7 @@ impl Traces {
         })
     }
 
+    /// Whether they want a record.
     pub fn is_on(&self) -> bool {
         self.record.is_on()
     }
@@ -192,12 +217,14 @@ impl Traces {
     /// The user wants this now. `said`: in their words, when they are known.
     /// `app`: the one in front.
     pub fn begins(self: &Rc<Self>, said: &str, by: By, app: Option<String>, came: Came) -> Trace {
-        if !self.record.is_on() {
+        let record = self.is_on().then(|| self.record.clone());
+        if record.is_none() && self.wire.is_none() {
             return Trace::default();
         }
         let ago = seconds(self.clock.now() - came.at);
         let draft = Draft {
-            record: self.record.clone(),
+            record,
+            wire: self.wire.clone(),
             at: (SystemTime::now() - ago).into(),
             came,
             said: said.into(),
@@ -251,6 +278,18 @@ impl Trace {
         });
     }
 
+    /// How the next order is said when they say more before this one is over.
+    /// While nothing was done for it, that is one order.
+    pub fn with_more(&self, words: &str) -> String {
+        let is_open = self.0.as_ref().filter(|_| self.did_nothing());
+        is_open.map_or_else(|| words.into(), |worker| both(&worker.draft.borrow().said, words))
+    }
+
+    /// What they had said `before` it is done with it.
+    pub fn takes_along(&self, before: &str) {
+        self.with(|draft, _| draft.said = both(before, &draft.said));
+    }
+
     pub fn marks(&self, part: Part) {
         self.times(|came, now| came.marks(part, now));
     }
@@ -259,10 +298,15 @@ impl Trace {
         self.with(|draft, now| change(&mut draft.came, now));
     }
 
+    /// Whoever works for it, when there is a record of it.
+    fn recorded(&self) -> Option<&Rc<Worker>> {
+        self.0.as_ref().filter(|worker| worker.draft.borrow().record.is_some())
+    }
+
     /// Sees how much of the screen changed while they talked. Nobody waits for
     /// that but the record.
     pub fn compares(&self) {
-        let Some(worker) = &self.0 else { return };
+        let Some(worker) = self.recorded() else { return };
         let draft = worker.draft.clone();
         let Some((before, after)) = draft.borrow_mut().came.screens() else {
             return;
@@ -335,9 +379,9 @@ impl Trace {
     }
 
     /// Sees whether the last line changes something on the screen in the time
-    /// that an app has for that.
+    /// that an app has for that. Only the record is worth that wait.
     fn watches(&self, posted: Posted) {
-        let Some(worker) = &self.0 else { return };
+        let Some(worker) = self.recorded() else { return };
         let (traces, draft) = (worker.traces.clone(), worker.draft.clone());
         let Some(last) = draft.borrow().last else { return };
         spawn_local(async move {
@@ -419,7 +463,7 @@ impl Drop for Worker {
 impl Drop for Draft {
     fn drop(&mut self) {
         let said = take(&mut self.said);
-        self.record.add(Entry {
+        let entry = Entry {
             at: self.at.clone(),
             said: if self.is_secret { counted(&said) } else { said },
             by: self.by,
@@ -430,7 +474,13 @@ impl Drop for Draft {
             ms: self.came.ms,
             talk_ms: self.came.talk.as_ref().and_then(|talk| talk.ms),
             changed: self.came.talk.as_ref().and_then(|talk| talk.changed),
-        });
+        };
+        if let Some(wire) = &self.wire {
+            wire.tell(ev::ORDER_ENDED, &Order::from(entry.clone()));
+        }
+        if let Some(record) = &self.record {
+            record.add(entry);
+        }
     }
 }
 
@@ -475,18 +525,23 @@ impl Journal for Traced {
 
 #[cfg(test)]
 mod tests {
+    use std::iter::from_fn;
+
     use dardo_kernel::Frame;
+    use dardo_kernel::connection::Message;
     use dardo_lines::Grammar;
     use dardo_planner::How;
     use tempfile::TempDir;
+    use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
     use tokio::time::sleep;
 
     use super::*;
-    use crate::session::testing::came;
+    use crate::session::testing::{came, event};
 
     struct World {
         traces: Rc<Traces>,
         record: Rc<Record>,
+        app: RefCell<UnboundedReceiver<Message>>,
         _home: TempDir,
     }
 
@@ -496,10 +551,13 @@ mod tests {
             let home = tempfile::tempdir().unwrap();
             let record = Rc::new(Record::in_folder(home.path()));
             record.keep(true);
-            let ring = Rc::new(FrameRing::new(8));
+            let (out, app) = unbounded_channel();
+            let clock = SessionClock::start();
+            let wire = Rc::new(Wire::new("s_1".into(), clock, out));
             World {
-                traces: Traces::new(record.clone(), SessionClock::start(), ring, Duration::from_millis(1500)),
+                traces: Traces::new(record.clone(), Some(wire), clock, Rc::new(FrameRing::new(8)), REACTS),
                 record,
+                app: app.into(),
                 _home: home,
             }
         }
@@ -531,6 +589,17 @@ mod tests {
             self.traces.ring.push(frame);
         }
 
+        /// The orders that the app was told of since the last time.
+        fn told(&self) -> Vec<Order> {
+            let mut app = self.app.borrow_mut();
+            let told = from_fn(|| app.try_recv().ok()).map(|message| {
+                let (kind, order) = event(message);
+                assert_eq!(kind, "order.ended");
+                serde_json::from_value(order).unwrap()
+            });
+            told.collect()
+        }
+
         /// The only order there is.
         fn order(&self) -> Entry {
             let mut orders = self.record.all().unwrap();
@@ -538,6 +607,8 @@ mod tests {
             orders.remove(0)
         }
     }
+
+    const REACTS: Duration = Duration::from_millis(1500);
 
     fn after(ms: u64) -> impl Future<Output = ()> {
         sleep(Duration::from_millis(ms))
@@ -579,6 +650,7 @@ mod tests {
         };
         assert_eq!(entry.ms, expected);
         assert_eq!(came(&entry), ["press control+tab: ok"]);
+        assert_eq!(world.told(), [Order::from(entry)], "the app hears the same");
     }
 
     /// Nobody waits for that: the order is over, and its last line may still
@@ -682,14 +754,17 @@ mod tests {
         );
     }
 
+    /// Nobody waits then until the screen shows what its last line did.
     #[tokio::test(flavor = "local", start_paused = true)]
-    async fn nothing_is_noted_while_the_record_is_off() {
+    async fn while_the_record_is_off_the_app_hears_of_it_and_nothing_is_kept() {
         let world = World::new();
         world.record.keep(false);
-        let trace = world.begins("do it");
-        assert!(trace.is_empty());
+        world.shows(true);
+        let trace = world.begins("log me in with hunter2");
+        // They want one from now on.
         world.record.keep(true);
-        world.runs(&trace, "click 1 2");
+        trace.hides_words();
+        world.runs(&trace, "type \"hunter2\"");
         trace.looked(Look {
             first: None,
             last: None,
@@ -698,6 +773,33 @@ mod tests {
         });
         trace.ends(End::Done);
         drop(trace);
-        assert!(world.record.all().unwrap().is_empty());
+        let told = world.told();
+        let [order] = &told[..] else { panic!("{told:?}") };
+        assert_eq!((&*order.said, order.ended), ("(22 letters)", End::Done));
+        assert_eq!((&*order.did[0].line, &*order.did[0].how), ("type (7 letters)", "ok"));
+        after(3000).await;
+        assert!(world.record.all().unwrap().is_empty() && world.told().is_empty());
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn nothing_is_noted_when_nobody_wants_to_hear_of_it() {
+        let world = World::new();
+        world.record.keep(false);
+        let traces = &world.traces;
+        let alone = Traces::new(world.record.clone(), None, traces.clock, traces.ring.clone(), REACTS);
+        let trace = alone.begins("do it", By::Typed, None, Came::now(traces.clock));
+        assert!(trace.is_empty());
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_they_add_before_anything_was_done_is_one_order() {
+        let world = World::new();
+        let trace = world.begins("Open Notes");
+        assert_eq!(trace.with_more("and write hello"), "Open Notes and write hello");
+        let long = "a".repeat(MAX_SAID);
+        assert_eq!(trace.with_more(&long), long, "somebody talks in the room");
+        world.runs(&trace, "open \"Notes\"");
+        assert_eq!(trace.with_more("and write hello"), "and write hello");
+        assert_eq!(Trace::default().with_more("next tab"), "next tab");
     }
 }

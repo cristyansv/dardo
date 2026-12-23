@@ -128,13 +128,18 @@ fn main() {
     };
     let name = "history-asks".into();
     shoot(name, Window::History, Shown::History, &samples::ready(), &asks);
-    shoot(
-        "history".into(),
-        Window::History,
-        Shown::History,
-        &samples::busy(200),
-        &own,
-    );
+    // The third one failed, and its words are long.
+    let failed = Own {
+        order: samples::ready().orders.get(2).map(|order| order.at),
+        ..samples::own()
+    };
+    for (name, view, own) in [
+        ("history", samples::busy(200), &own),
+        ("history-failed", samples::ready(), &failed),
+        ("history-none", samples::new(), &own),
+    ] {
+        shoot(name.into(), Window::History, Shown::History, &view, own);
+    }
     let without_claude = samples::without_claude;
     let (program, sign_in) = (Some(Missing::Program), Some(Missing::SignIn));
     for (name, view) in [

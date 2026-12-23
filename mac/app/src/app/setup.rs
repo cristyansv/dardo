@@ -3,12 +3,14 @@
 use std::sync::Arc;
 
 use dardo_data::{Notes, Record};
-use dardo_kernel::private::reason;
+use dardo_kernel::job::off_thread;
+use dardo_kernel::private::{self, reason};
 use futures_util::stream::once;
 
 use super::{App, Errand, choices, memory_file, settings_file, tasks_file, then};
 use crate::memory::Memory;
 use crate::notice::Notice;
+use crate::orders::Orders;
 use crate::settings::Settings;
 
 impl App {
@@ -33,6 +35,10 @@ impl App {
             self.tell_memory();
         }
         if settings.record != before.record {
+            // With the record goes what came from it.
+            if !settings.record {
+                self.forget_orders();
+            }
             self.tell_record();
         }
         if settings.speaks != before.speaks {
@@ -72,6 +78,36 @@ impl App {
         Some(Notes::in_folder(&thinker.config.data_dir))
     }
 
+    /// What they asked for before the app began, when they want a record of it.
+    /// It may be long. Without them where it cannot be read.
+    pub(super) fn read_orders(&mut self) {
+        let Some(thinker) = self.thinker.as_ref().filter(|_| self.view.settings.record) else {
+            return;
+        };
+        let folder = thinker.config.data_dir.clone();
+        let kept = async move {
+            let kept = off_thread(move || Orders::of(&Record::in_folder(&folder))).await;
+            then(move |app| {
+                app.orders.join(kept.unwrap_or_default());
+                app.hears_of_before();
+            })
+        };
+        self.errands.start(Errand::Orders, once(kept));
+    }
+
+    /// They go on in the language that they asked for most of the last ones in.
+    fn hears_of_before(&mut self) {
+        let orders = self.orders.all();
+        let said: Vec<&str> = orders.iter().take(20).map(|order| &*order.said).collect();
+        self.tongue.hears(&said.join(" "));
+    }
+
+    /// Those too that are on their way from the record.
+    fn forget_orders(&mut self) {
+        self.errands.cancel(&Errand::Orders);
+        self.orders = Orders::default();
+    }
+
     /// Also when no session is there that could do it.
     fn delete_record(&self) -> Result<(), String> {
         let Some(thinker) = &self.thinker else { return Ok(()) };
@@ -89,18 +125,24 @@ impl App {
         }
     }
 
-    /// Only what still goes on stays.
+    /// An older version of the app kept them in a file.
+    fn delete_old_tasks(&mut self) -> Result<(), String> {
+        let deleted = private::delete(&tasks_file(&self.ports.places));
+        self.view.has_old_tasks = deleted.is_err();
+        deleted.map_err(|why| format!("cannot delete the old list of tasks: {}", reason(&why)))
+    }
+
     pub(super) fn forget(&mut self) {
-        self.tasks.forget();
-        self.save_tasks();
+        self.forget_orders();
         self.memory = Memory::default();
         self.save_memory();
         self.delete_recordings();
         let notes = self.notes().map_or(Ok(()), |notes| notes.clear());
         let diary = self.ports.diary.delete();
         let diary = diary.map_err(|why| format!("cannot delete the diary: {}", reason(&why)));
-        let record = self.delete_record();
-        if let Err(why) = notes.map_err(|why| why.to_string()).and(diary).and(record) {
+        let (record, tasks) = (self.delete_record(), self.delete_old_tasks());
+        let notes = notes.map_err(|why| why.to_string());
+        if let Err(why) = notes.and(diary).and(record).and(tasks) {
             let why = format!("Dardo {why}.");
             self.notify(&Notice::new("Could not delete all", why));
         }
@@ -128,9 +170,5 @@ impl App {
         if let Some(open) = &self.open {
             open.session.remember(known);
         }
-    }
-
-    pub(super) fn save_tasks(&mut self) {
-        self.saved("the list of tasks", self.tasks.save(&tasks_file(&self.ports.places)));
     }
 }

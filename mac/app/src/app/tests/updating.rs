@@ -6,6 +6,7 @@ use dardo_system::Window;
 use dardo_update::testing::release;
 use dardo_update::{Update, Version};
 
+use super::orders::over;
 use super::*;
 use crate::claude::Missing;
 
@@ -294,6 +295,7 @@ async fn talk_that_was_not_for_it_leaves_a_gap_as_soon_as_it_knows() {
         is_said(&world, "and then she said").await;
     }
     assert_eq!(world.updates.installs.get(), 0, "nobody knows yet");
+    world.say("order.ended", over(1.0, "and then she said", "silent")).await;
     words(&world, "agent", "").await;
     assert_eq!(world.updates.installs.get(), 1, "at once: they go on in a moment");
 }

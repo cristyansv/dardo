@@ -32,7 +32,7 @@ use super::floor::{Stop, Turn};
 use super::instant::{self, Instant};
 use super::memory::Memory;
 use super::refusal::{BUSY, Refusal, check_key, is_scripted};
-use super::trace::Came;
+use super::trace::{Came, Trace};
 use super::workplace::{Cut, Workplace};
 use crate::services::Judge;
 
@@ -74,6 +74,8 @@ pub struct Planning {
     left: RefCell<Vec<u64>>,
     /// Those that the one at work was told of.
     told: RefCell<Vec<u64>>,
+    /// Those that were stopped before anything was done for them.
+    unbegun: RefCell<Vec<u64>>,
     /// Started ahead for the next errand, by its spec.
     next: RefCell<Option<(String, Box<dyn Conversation>)>>,
 }
@@ -89,6 +91,7 @@ impl Planning {
             tried: RefCell::default(),
             left: RefCell::default(),
             told: RefCell::default(),
+            unbegun: RefCell::default(),
             next: RefCell::default(),
         }
     }
@@ -326,6 +329,7 @@ impl Planning {
         let place = &self.place;
         place.show(Label::Thinking);
         let title = asked.cause().task;
+        let trace = turn.trace().clone();
         let space = place.config.coordinate_space.or(minds.model.space());
         let run = match place.run(turn, asked, space, minds.decider.clone()) {
             Ok(run) => run,
@@ -333,7 +337,7 @@ impl Planning {
         };
         self.runner.replace(Rc::downgrade(&run.runner));
         let online = minds.online.clone();
-        let planner = Planner::new(run.runner.clone(), minds, self.briefing(task));
+        let planner = Planner::new(run.runner.clone(), minds, self.briefing(task, &trace));
         let says_so = async {
             online.goes().await;
             place.client.wire.tell(ev::SAY, &Say { text: OFFLINE.into() });
@@ -375,7 +379,7 @@ impl Planning {
         sleep(self.place.config.most_time())
     }
 
-    fn briefing(&self, task: u64) -> Briefing {
+    fn briefing(&self, task: u64, trace: &Trace) -> Briefing {
         let place = &self.place;
         let mut hints = self.drawing_news.take();
         let tried = self.tried.take().filter(|(of, _)| *of == task);
@@ -390,6 +394,10 @@ impl Planning {
                  {NOT_TWICE}",
                 titles.join(" and ")
             ));
+        }
+        let unbegun = self.unbegun.borrow();
+        for &task in left.iter().rev().filter(|task| unbegun.contains(task)) {
+            trace.takes_along(&self.title(task));
         }
         self.told.replace(left);
         hints.extend(place.client.reported.hint());

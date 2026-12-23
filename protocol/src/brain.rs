@@ -565,6 +565,89 @@ pub struct Tokens {
     pub unpriced: u64,
 }
 
+/// Something that the user asked for, once it is over.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Order {
+    /// When they had said it, or typed it, in seconds since 1970.
+    pub at: f64,
+    /// In their words, as they were understood. Empty: they said none, or
+    /// nobody could read them.
+    pub said: String,
+    pub by: By,
+    /// The app in front then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    /// What was done for it, one after another.
+    pub did: Vec<OrderLine>,
+    pub ended: End,
+    /// Why it ended so, when somebody said it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    pub took_ms: i64,
+}
+
+/// How an order came.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum By {
+    Voice,
+    Typed,
+    /// One from before: they chose it, or it had to wait for another one.
+    Again,
+}
+
+/// How it ended.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum End {
+    Done,
+    /// It ended with a question for them.
+    Asked,
+    /// Nothing was said or done: it was for somebody else.
+    Silent,
+    /// They said more before it was over.
+    #[serde(rename = "went on")]
+    WentOn,
+    Failed,
+    #[serde(rename = "stopped by Esc")]
+    ByEsc,
+    #[serde(rename = "stopped by voice")]
+    ByVoice,
+    /// With the mouse, the keyboard or a button.
+    #[serde(rename = "stopped by hand")]
+    ByHand,
+    /// Nobody said why: the app closed, or Live ended.
+    Stopped,
+}
+
+impl End {
+    pub fn is_stop(self) -> bool {
+        matches!(self, End::ByEsc | End::ByVoice | End::ByHand | End::Stopped)
+    }
+}
+
+/// A line of the model, and what came of it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct OrderLine {
+    /// What was typed is only counted.
+    pub line: String,
+    /// What it acted on, as its app calls it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<String>,
+    /// [`OrderLine::OK`], or [`OrderLine::NOTHING_CHANGED`]. Anything else is
+    /// why it did not run.
+    pub how: String,
+    /// When that was known, after [`Order::at`].
+    pub after_ms: i64,
+}
+
+impl OrderLine {
+    /// It ran.
+    pub const OK: &str = "ok";
+    /// It ran, and the screen was the same after it.
+    pub const NOTHING_CHANGED: &str = "nothing changed";
+}
+
 /// One brain envelope as JSON text: brain frames always carry id, session and ts.
 pub fn encode_brain(kind: &str, id: &str, session: &str, ts: f64, data: &impl Serialize) -> Result<String, String> {
     if !BRAIN_TO_CLIENT.contains(&kind) {

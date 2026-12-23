@@ -54,6 +54,36 @@ async fn an_order_is_there_once_it_is_over() {
     assert!(!world.services.record.path().exists());
 }
 
+/// Whether they want a record or not. Then nothing of it is on the disk.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn an_app_that_shows_the_orders_hears_of_each_one_when_it_is_over() {
+    for (can, hears) in [("orders", 2), ("tokens", 0)] {
+        let terms = json!({"mode": "drive", "capabilities": [can]});
+        let replies = ["press tab\ntype \"hunter2\"\ndone \"did it\"\n".into(), endless()];
+        let world = World::new(terms, ScriptedModel::new(replies));
+        world.types("check the box", false).await;
+        world.types("tidy up", false).await;
+        assert_eq!(world.app.heard("order.ended").len(), hears / 2, "the other goes on");
+        world.say("computer.input.nack", nack("escape")).await;
+        sleep(Duration::from_secs(1)).await;
+        let told = world.app.heard("order.ended");
+        assert_eq!(told.len(), hears);
+        for (order, (said, ended)) in told
+            .iter()
+            .zip([("check the box", "done"), ("tidy up", "stopped by Esc")])
+        {
+            assert_eq!((&order["said"], &order["ended"]), (&json!(said), &json!(ended)));
+        }
+        let lines = told.first().map(|order| order["did"].as_array().unwrap().iter());
+        let lines: Vec<_> = lines.into_iter().flatten().map(|did| did["line"].clone()).collect();
+        assert_eq!(
+            lines,
+            ["press tab", "type (7 letters)", "done (6 letters)"][..3 * (hears / 2)]
+        );
+        assert!(!world.services.record.path().exists());
+    }
+}
+
 /// It would keep what the user says, for who knows whom.
 #[tokio::test(flavor = "local", start_paused = true)]
 async fn only_the_app_of_this_program_turns_it_on() {
@@ -100,6 +130,62 @@ async fn what_made_room_for_an_order_goes_on_as_one_of_its_own() {
         typed("next tab", End::Done),
     ];
     assert_eq!(world.told(), expected);
+}
+
+/// The model of the last one hears of them, and does them all.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_nothing_was_done_for_is_in_the_words_of_the_next_one() {
+    for (mode, does) in [("background", "press tab\ndone\n"), ("drive", "press tab\nDONE")] {
+        let (world, _) = announcing(mode, [endless(), endless(), does.into()]);
+        let world = world.recorded();
+        for words in ["check the box", "and the one below it", "then save it"] {
+            world.types(words, false).await;
+        }
+        sleep(Duration::from_secs(1)).await;
+        let expected = [
+            typed("check the box", End::WentOn),
+            typed("check the box and the one below it", End::WentOn),
+            typed("check the box and the one below it then save it", End::Done),
+        ];
+        assert_eq!(world.told(), expected, "{mode}");
+    }
+}
+
+/// Whoever goes on with the last of them goes on with all.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_waited_for_something_else_has_the_words_of_all() {
+    let (world, _) = announcing("drive", [endless(), endless(), "press tab\nDONE".into()]);
+    let world = world.recorded();
+    for words in ["check the box", "and the one below it", "next tab"] {
+        world.types(words, false).await;
+    }
+    sleep(Duration::from_secs(1)).await;
+    let again = ("check the box and the one below it".into(), By::Again, End::Done);
+    let told = world.told();
+    assert!(
+        told.contains(&again) && told.contains(&typed("next tab", End::Done)),
+        "{told:?}"
+    );
+}
+
+/// What was done for it is under its own words, which can hold a password then.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_something_was_done_for_is_not_in_the_words_of_the_next_one() {
+    let begins = Reply {
+        deltas: vec!["press tab\n".into(), "press return\n".into()],
+        between: Duration::from_secs(9999),
+        ..Reply::default()
+    };
+    let (world, _) = announcing("background", [begins, "done\n".into()]);
+    let world = world.recorded();
+    world.types("check the box", false).await;
+    world.types("then save it", false).await;
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(world.app.lines()[..1], ["press tab"]);
+    let mut told = world.told();
+    told.sort_by_key(|(said, ..)| said.clone());
+    let expected = [typed("check the box", End::WentOn), typed("then save it", End::Done)];
+    assert_eq!(told, expected);
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]

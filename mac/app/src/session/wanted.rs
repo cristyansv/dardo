@@ -279,11 +279,6 @@ mod tests {
         assert_eq!((it.deed, it.only_ax), (Deed::Type("hello".into()), true));
         assert_eq!(it.seen, LAST, "what the brain sees now");
         assert_eq!(at, Some(Point::new(25.0, 40.0)));
-        // What was done is told with its name.
-        assert_eq!(
-            crate::words::did(&read(&on_save("press #3")).unwrap().line).unwrap(),
-            "Clicked \"Save\""
-        );
         let gone = WireCommand {
             element: Some(ElementRef {
                 table: "e0".into(),

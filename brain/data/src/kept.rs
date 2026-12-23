@@ -24,7 +24,8 @@ const SPOKEN: [&str; 3] = ["delegate", "learn", "unlearn"];
 const MAX_NAME: usize = 60;
 const MAX_LINE: usize = 120;
 const MAX_WHY: usize = 400;
-const MAX_SAID: usize = 1000;
+/// Of what they said, in characters.
+pub const MAX_SAID: usize = 1000;
 
 static LINE: LazyLock<Pattern> = LazyLock::new(|| through_lines(r"[^A-Za-z_]*[A-Za-z_]*(.*)"));
 /// An element by its number, before the text for it.
@@ -113,7 +114,13 @@ pub(crate) fn words(said: &str) -> String {
     prefix(&redact(said), MAX_SAID).to_owned()
 }
 
-pub(crate) fn letters(text: &str) -> String {
+/// What to write in place of words that hold a password. They may be counted
+/// already.
+pub fn counted(words: &str) -> String {
+    if is_count(words) { words.into() } else { letters(words) }
+}
+
+fn letters(text: &str) -> String {
     match len(text) {
         1 => "(1 letter)".into(),
         n => format!("({n} letters)"),

@@ -54,10 +54,13 @@ impl RowView {
         let note = Label::note(inside, mtm);
         let mark = row.mark.filter(|_| dart_on_it(&row).is_none());
         let mark = mark.map(|mark| marks::make(mark, mtm));
-        let is_before = row.mark.is_some_and(is_before);
-        if let Some(mark) = mark.as_ref().filter(|_| is_before) {
-            line.addArrangedSubview(mark);
-        }
+        let place = row.mark.map(|mark| place_of(mark, &row));
+        let marked = |here: MarkPlace| {
+            if let Some(mark) = mark.as_ref().filter(|_| place == Some(here)) {
+                line.addArrangedSubview(mark);
+            }
+        };
+        marked(MarkPlace::Begins);
         // Without words the first that can takes the line, and otherwise all
         // of them stand at its right edge.
         let widest = (row.controls.iter().position(stretches)).filter(|_| row.words.is_empty());
@@ -68,6 +71,7 @@ impl RowView {
             resist(words.view(), 250.0);
             line.addArrangedSubview(words.view());
         }
+        marked(MarkPlace::BeforeTheNote);
         line.addArrangedSubview(&note);
         let rest = || {
             let rest = NSView::new(mtm);
@@ -91,9 +95,7 @@ impl RowView {
         if begins_left {
             rest();
         }
-        if let Some(mark) = mark.as_ref().filter(|_| !is_before) {
-            line.addArrangedSubview(mark);
-        }
+        marked(MarkPlace::Ends);
         let made = RowView {
             row,
             inside,
@@ -156,7 +158,7 @@ impl RowView {
         let shape = |row: &Row| {
             (
                 (row.ground, row.style, row.wraps, row.gap == Gap::None),
-                row.mark.map(is_before),
+                row.mark.map(|mark| place_of(mark, row)),
                 row.words.is_empty(),
                 row.press.is_some(),
                 row.controls.len(),
@@ -201,9 +203,21 @@ impl Said {
     }
 }
 
-/// A mark says how what it is at has ended, and the dart begins the row.
-fn is_before(mark: Mark) -> bool {
-    matches!(mark, Mark::Dart(_))
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MarkPlace {
+    Begins,
+    BeforeTheNote,
+    Ends,
+}
+
+/// A mark says how what it is at has ended, and the dart begins the row. Not
+/// every line of a list has one, and their notes line up all the same.
+fn place_of(mark: Mark, row: &Row) -> MarkPlace {
+    match mark {
+        Mark::Dart(_) => MarkPlace::Begins,
+        _ if row.gap == Gap::None => MarkPlace::BeforeTheNote,
+        _ => MarkPlace::Ends,
+    }
 }
 
 /// Where all of the row can be pressed, the dart lights up with its words.

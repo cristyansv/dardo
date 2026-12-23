@@ -4,10 +4,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use dardo_ui::testing::page::*;
-use dardo_ui::testing::{Act, List, OffScreen, Own};
+use dardo_ui::testing::{Act, Content, List, OffScreen, Own, samples};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSTableView, NSTableViewDelegate};
+use objc2_app_kit::{NSTableView, NSTableViewDelegate, NSView};
 use objc2_foundation::{NSIndexSet, NSSize};
 
 use super::look;
@@ -21,6 +21,10 @@ struct Shown {
 
 impl Shown {
     fn new(rows: usize, chosen: Option<usize>, mtm: MainThreadMarker) -> Shown {
+        Shown::with(page(rows), chosen, 240.0, mtm)
+    }
+
+    fn with(page: Page, chosen: Option<usize>, width: f64, mtm: MainThreadMarker) -> Shown {
         let own = Rc::new(RefCell::new(Own::default()));
         let act = {
             let own = own.clone();
@@ -28,8 +32,8 @@ impl Shown {
         };
         let act: Act = act;
         let list = List::new("Tasks", &act, mtm);
-        list.show(page(rows), chosen);
-        let window = OffScreen::new(list.view(), NSSize::new(240.0, 300.0), mtm);
+        list.show(page, chosen);
+        let window = OffScreen::new(list.view(), NSSize::new(width, 300.0), mtm);
         list.view().layoutSubtreeIfNeeded();
         let table = look::first(list.view());
         Shown {
@@ -82,4 +86,29 @@ pub fn a_list_stays_where_one_scrolled_it(mtm: MainThreadMarker) {
     shown.list.show(page(200), Some(1));
     shown.list.show(page(201), Some(1));
     assert_eq!(shown.table.visibleRect(), before);
+}
+
+/// The box is a little wider than the list in the window.
+pub fn a_line_of_the_history_fits_wherever_it_stands(mtm: MainThreadMarker) {
+    let content = dardo_ui::testing::Shown::History.content(&samples::ready(), &samples::own());
+    let Content::History { orders: (page, _), .. } = content else {
+        panic!("it is the history")
+    };
+    let failed = page.0.iter().find(|row| row.mark.is_some()).expect("one that failed");
+    for width in [268.0, 300.0] {
+        let shown = Shown::with(page.clone(), None, width, mtm);
+        let said = |words: &str| look::saying(shown.list.view(), words);
+        assert!(said(&failed.words).toolTip().is_some(), "its words are cut");
+        assert!(said(&failed.note).toolTip().is_none(), "and its time is whole");
+        for time in page.0.iter().filter(|row| !row.note.is_empty()) {
+            let end = look::ends(&said(&time.note));
+            // A 1 has more room around it than a 9.
+            assert!((width - 20.0 - end).abs() <= 2.0, "{}: {end} of {width}", time.note);
+        }
+        let sign = look::named::<NSView>(shown.list.view(), "Not done");
+        assert!(
+            look::ends(&sign) < look::ends(&said(&failed.note)),
+            "it stands before its time"
+        );
+    }
 }

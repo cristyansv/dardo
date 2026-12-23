@@ -16,7 +16,7 @@ impl App {
         let view = &mut self.view;
         (view.problem, view.sharing, view.asks) = (problem, sharing, asks);
         (view.talk, view.live_waits, view.claude) = (talk, live_waits, claude);
-        view.tasks = self.tasks.all();
+        view.orders = self.orders.all();
         self.seen.send_if_modified(|seen| {
             let is_new = *seen != self.view;
             if is_new {

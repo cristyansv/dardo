@@ -231,6 +231,8 @@ fn brain_payloads_round_trip_with_every_field() {
     check::<LiveActivity>(&s, "LiveActivity");
     check::<AxQuery>(&s, "AXQuery");
     check::<Tokens>(&s, "Tokens");
+    check::<Order>(&s, "Order");
+    check::<OrderLine>(&s, "OrderLine");
 }
 
 #[test]

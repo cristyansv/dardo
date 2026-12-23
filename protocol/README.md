@@ -68,6 +68,15 @@ each time it grows, and what that would cost at the prices of the API. While
 `unpriced` is more than zero it would cost more: the brain does not know the
 prices of every model.
 
+An app that shows what its user asked for says `orders` in its `capabilities`.
+Each time that something they asked for in its session is over, it hears of it in
+`order.ended`: their words, what was done for it line by line, how it ended and
+why. A text that was typed is only counted, and so are words that may have a
+password in them. Two kinds of them are not worth a place on the screen: what was
+said to somebody else (`silent`), and what they said more of before anything was
+done for it (`went on`, with an empty `did`), because the next one has the words of
+both.
+
 A line that `sends` is a Return or a click that sends what is written. An app that
 can read the field looks whether the text has left it, for 0.7 s at most, and
 answers `still_there` when it has not. Then nobody is told that it was sent, and

@@ -46,9 +46,6 @@ pub enum Kind {
         seconds: Seconds,
         set: Do<u8>,
     },
-    /// How long something took, as shares of the longest: the agent itself,
-    /// and then the user it waited for.
-    Time([f64; 2]),
     /// The dart where the user meets it.
     Dart,
 }
@@ -204,10 +201,6 @@ pub fn seconds(now: u8, ends: RangeInclusive<u8>, set: impl Fn(u8, &mut Own) + '
     let (least, most) = ends.into_inner();
     let (seconds, set) = (Seconds { least, now, most }, Do::new(set));
     unnamed(Kind::Seconds { seconds, set })
-}
-
-pub fn time(shares: [f64; 2]) -> Control {
-    unnamed(Kind::Time(shares))
 }
 
 pub fn dart() -> Control {

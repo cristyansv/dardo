@@ -65,7 +65,10 @@ impl Planning {
         match (ending, stop) {
             (Ending::Done, _) => trace.ends(End::Done),
             (Ending::Asked, _) => trace.ends(End::Asked),
-            (Ending::MadeRoom, _) => trace.ends(End::WentOn),
+            (Ending::MadeRoom, _) => {
+                self.unbegun.borrow_mut().extend(trace.did_nothing().then_some(task));
+                trace.ends(End::WentOn);
+            }
             (Ending::Stopped, Some(_)) => trace.ends(End::Stopped),
             (Ending::Stopped, None) => {
                 let notes = self.place.board.describe(task).and_then(|task| task.notes);

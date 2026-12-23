@@ -8,7 +8,7 @@ publish.workspace = true
 
 [features]
 # The windows without the user's screen, for the tests and the pictures.
-testing = ["dep:serde_json", "dardo-stage/testing"]
+testing = ["dardo-stage/testing"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 dardo-app.workspace = true
@@ -22,7 +22,6 @@ block2.workspace = true
 objc2.workspace = true
 objc2-app-kit.workspace = true
 objc2-foundation.workspace = true
-serde_json = { workspace = true, optional = true }
 tokio.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]

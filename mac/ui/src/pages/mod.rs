@@ -1,29 +1,20 @@
 //! One pure function for each page: what the app says and what only the
 //! windows know, as rows.
 
-use dardo_app::{Step, TalkKey, View};
-use dardo_protocol::Mode;
+use dardo_app::{TalkKey, View};
 
 use crate::own::{Own, Window};
-use crate::page::{Mark, Row, bare, button, entry, sentence};
+use crate::page::{Row, bare, button, label, sentence};
 
 pub mod first_steps;
 pub mod history;
 pub mod how;
 pub mod menu_box;
 pub mod my_words;
+mod order;
 pub mod settings;
 mod tokens;
 mod version;
-
-fn mode_name(mode: Mode) -> &'static str {
-    match mode {
-        Mode::DryRun => "Dry run",
-        Mode::Background => "Background",
-        Mode::Guide => "Guide",
-        Mode::Drive => "Drive",
-    }
-}
 
 /// `Err`: why it does not work, and what puts that right.
 fn talk_keys(view: &View, own: &Own) -> Result<TalkKey, Vec<Row>> {
@@ -35,10 +26,10 @@ fn talk_keys(view: &View, own: &Own) -> Result<TalkKey, Vec<Row>> {
     Err(vec![sentence(why), bare(change)])
 }
 
-/// What the agent did.
-fn step(step: &Step) -> Row {
-    let mark = if step.ok { Mark::Done } else { Mark::Failed };
-    entry(&step.text).marked(mark)
+/// The note is small, under the row that it is about.
+fn with_a_note(row: Row, note: Option<String>) -> Vec<Row> {
+    let note = note.map(|note| label(note).wrapped().close());
+    [Some(row), note].into_iter().flatten().collect()
 }
 
 fn capital(words: &str) -> String {

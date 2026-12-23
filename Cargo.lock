@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "dardo"
-version = "0.4.46"
+version = "0.4.47"
 dependencies = [
  "dardo-data",
  "dardo-decide",
@@ -515,6 +515,7 @@ dependencies = [
  "dardo-data",
  "dardo-eyes",
  "dardo-hands",
+ "dardo-instant",
  "dardo-kernel",
  "dardo-lines",
  "dardo-protocol",
@@ -555,6 +556,7 @@ dependencies = [
  "dardo-kernel",
  "dardo-lines",
  "dardo-planner",
+ "dardo-protocol",
  "dardo-text",
  "libc",
  "rustix",
@@ -697,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-linux"
-version = "0.4.46"
+version = "0.4.47"
 dependencies = [
  "dardo-console",
  "dardo-lines",
@@ -731,7 +733,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-mac"
-version = "0.4.46"
+version = "0.4.47"
 dependencies = [
  "dardo",
  "dardo-app",
@@ -946,7 +948,6 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
- "serde_json",
  "tokio",
 ]
 
@@ -997,7 +998,7 @@ dependencies = [
 
 [[package]]
 name = "dardo-windows"
-version = "0.4.46"
+version = "0.4.47"
 dependencies = [
  "dardo-console",
  "dardo-lines",

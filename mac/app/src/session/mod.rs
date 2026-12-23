@@ -20,7 +20,7 @@ use std::future::{pending, poll_fn};
 use std::pin::pin;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use dardo_eyes::Seen;
 use dardo_hands::Hands;
@@ -70,19 +70,13 @@ pub struct Session {
     stopping: Cell<bool>,
     /// The task at work.
     task: RefCell<Option<Value>>,
-    question: RefCell<Option<Question>>,
+    /// What the user has to say yes or no to.
+    question: RefCell<Option<String>>,
     typing: RefCell<Option<Typing>>,
     sees: Cell<bool>,
     /// What it asks of accessibility, the first question first.
     queries: RefCell<VecDeque<AxQuery>>,
     asks: Notify,
-}
-
-/// Something the user has to say yes or no to.
-struct Question {
-    id: String,
-    line: Option<String>,
-    since: Instant,
 }
 
 impl Session {
@@ -289,7 +283,7 @@ impl Session {
 
     fn receive(&self, event: BrainEvent) {
         self.tell(match event {
-            BrainEvent::SessionCreated(_) => return,
+            BrainEvent::SessionCreated(_) | BrainEvent::ClockReport(_) => return,
             BrainEvent::Label(news) => {
                 let Some(label) = Label::parse(&news.label) else { return };
                 self.label.set(label);
@@ -314,11 +308,7 @@ impl Session {
                 if self.stopping.get() {
                     return;
                 }
-                self.question.replace(Some(Question {
-                    id: request.confirm_id,
-                    line: request.cmd_id,
-                    since: Instant::now(),
-                }));
+                self.question.replace(Some(request.confirm_id));
                 Told::Asks {
                     about: request.summary,
                     by_itself: request.by_itself == Some(true),
@@ -355,7 +345,7 @@ impl Session {
                 self.follow_task(&task);
                 Told::Task(task)
             }
-            BrainEvent::ClockReport(report) => Told::Clock(report),
+            BrainEvent::OrderEnded(order) => Told::Order(order),
             BrainEvent::LiveState(state) => Told::Live(state),
             BrainEvent::LiveTranscript(words) => Told::Heard(words),
             BrainEvent::LiveActivity(activity) => {

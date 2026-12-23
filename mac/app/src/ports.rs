@@ -35,7 +35,7 @@ pub struct Ports {
 pub struct Places {
     /// The app itself.
     pub app: PathBuf,
-    /// The folder with its settings and its list of tasks.
+    /// The folder with its settings and what it remembers.
     pub folder: PathBuf,
 }
 

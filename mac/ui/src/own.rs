@@ -19,8 +19,8 @@ pub struct Own {
 
     /// What they look for in the history.
     pub search: String,
-    /// The task they look at there, by when it began.
-    pub task: Option<f64>,
+    /// Which of what they asked for they look at there, by when they said it.
+    pub order: Option<f64>,
     /// It asks them there whether to delete it all.
     pub forgets: bool,
 
@@ -92,7 +92,7 @@ impl Default for Own {
             },
             microphones: vec![],
             search: String::new(),
-            task: None,
+            order: None,
             forgets: false,
             new_word: String::new(),
             is_recording: false,

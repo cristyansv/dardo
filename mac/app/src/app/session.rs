@@ -57,7 +57,7 @@ impl App {
             None => self.ports.mac.read_open(&self.mind.open),
             Some(_) => self.mind.open.set(vec![]),
         }
-        if self.tasks.active().is_none()
+        if !self.tasks.go_on()
             && let Some(open) = &mut self.open
         {
             open.look();
@@ -73,7 +73,7 @@ impl App {
         self.live = Live::Off;
         self.is_unheard = false;
         self.view.doing = None;
-        self.tasks.new_session();
+        self.tasks.end();
         let stage = &mut self.show.stage;
         stage.answered(false, now());
         stage.cancel_preview(now());
@@ -89,6 +89,7 @@ impl App {
                 self.thinker = Some(thinker);
                 self.look_at_models();
                 self.read_notes();
+                self.read_orders();
             }
             Err(why) => {
                 self.thinker = None;

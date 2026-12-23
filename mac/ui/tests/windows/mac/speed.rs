@@ -51,7 +51,7 @@ pub fn how_long_the_box_takes_to_open(mtm: MainThreadMarker) {
 
 pub fn how_long_a_long_history_takes_to_open(mtm: MainThreadMarker) {
     let stage = Stage::new(samples::busy(200), mtm);
-    tell("200 tasks", || {
+    tell("200 in the history", || {
         stage.hot_key(Key::Open);
         stage.press(SETTINGS);
         stage.press("Open the history");

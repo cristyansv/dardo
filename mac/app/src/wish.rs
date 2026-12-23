@@ -31,8 +31,8 @@ pub enum Wish {
     SeePermissions,
     /// They look at the version: is there a newer one now?
     SeeVersion,
-    /// All that is kept of them: the tasks, what it remembers, what it was told
-    /// to know in one app only, and what is recorded of what they said.
+    /// All that is kept of them: what they asked for, what it remembers, what it
+    /// was told to know in one app only, and what is recorded of what they said.
     Forget,
     /// All that is recorded of what they said.
     DeleteRecordings,

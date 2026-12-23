@@ -9,7 +9,6 @@ use std::time::Instant;
 use dardo_hands::{Action, Done, Hands, Order, Refusal, Scope, Target, unchanged};
 use dardo_kernel::job::{off_thread, unless};
 use dardo_kernel::wire::Wire;
-use dardo_lines::verb_of;
 use dardo_protocol::brain::{CommandResult, CommandResults};
 use dardo_protocol::{Mode, NotDone, WireCommand, ev};
 use serde_json::{Map, json};
@@ -21,11 +20,6 @@ use super::plan::Plan;
 use super::screen::Screen;
 use super::told::{Showing, Told};
 use super::wanted::{Wanted, What};
-use crate::tasks::Step;
-use crate::words;
-
-/// A line whose text nobody is shown.
-const HIDDEN: &str = "type [redacted]";
 
 pub struct Worker {
     pub plan: Plan,
@@ -41,9 +35,6 @@ pub struct Worker {
     stopped: Notify,
     /// The last line that has run.
     last: RefCell<Option<String>>,
-    /// The last line the user was asked about, and for how long, in
-    /// milliseconds.
-    asked: RefCell<Option<(String, f64)>>,
 }
 
 impl Worker {
@@ -65,7 +56,6 @@ impl Worker {
             news: Notify::new(),
             stopped: Notify::new(),
             last: RefCell::default(),
-            asked: RefCell::default(),
         }
     }
 
@@ -96,11 +86,6 @@ impl Worker {
         self.last.borrow().clone()
     }
 
-    pub fn was_asked(&self, line: String, since: Instant) {
-        let took = since.elapsed().as_secs_f64() * 1000.0;
-        self.asked.replace(Some((line, took)));
-    }
-
     pub async fn work(&self) -> Infallible {
         loop {
             let stopped = self.stopped.notified();
@@ -124,9 +109,10 @@ impl Worker {
             let (frames, tables) = (self.screen.frames.borrow(), self.screen.tables.borrow());
             Wanted::read(line, self.plan.mode, &frames, &tables)
         };
-        let (text, done) = match wanted {
-            Ok(wanted) => (words::did(&wanted.line), self.carry_out(wanted).await),
-            Err(refusal) => (Some(line.line.clone()), Err(refusal)),
+        let types = wanted.as_ref().is_ok_and(|wanted| wanted.line.typed().is_some());
+        let done = match wanted {
+            Ok(wanted) => self.carry_out(wanted).await,
+            Err(refusal) => Err(refusal),
         };
         self.answer(line, &done);
         self.last.replace(Some(line.cmd_id.clone()));
@@ -138,24 +124,8 @@ impl Worker {
             };
             self.tell(Told::Blocked(note.into()));
         }
-        if let Some(text) = text {
-            let asked = self.asked.borrow_mut().take_if(|(asked, _)| *asked == line.cmd_id);
-            // The step is listed and kept in a file, so a text that is not known
-            // to be in another field than one for a password is not in it.
-            let types = verb_of(&line.line).as_deref() == Some("type");
-            let is_open = done.as_ref().is_ok_and(|done| !done.secret);
-            let (shown, text) = match types && !is_open {
-                true => (HIDDEN.into(), "Typed".into()),
-                false => (line.line.clone(), text),
-            };
-            self.tell(Told::Step(Step {
-                command: line.cmd_id.clone(),
-                line: shown,
-                text,
-                ok: done.is_ok(),
-                asked: asked.map_or(0.0, |(_, took)| took),
-                ..Step::default()
-            }));
+        if done.is_ok() && !types {
+            self.tell(Told::Ran(line.line.clone()));
         }
     }
 
@@ -209,11 +179,11 @@ impl Worker {
                     false => self.hands.run(order, scope).await?,
                 };
                 // The text can bring its own Return, and a password field.
-                let secret = done.secret || hid || hides();
-                if let Some(text) = text.filter(|_| !secret) {
+                let is_secret = done.secret || hid || hides();
+                if let Some(text) = text.filter(|_| !is_secret) {
                     self.tell(Told::Types(text));
                 }
-                return Ok(Done { secret, ..done });
+                return Ok(done);
             }
         }
         Ok(Done::since(at))

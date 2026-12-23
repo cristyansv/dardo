@@ -37,9 +37,9 @@ pub enum Content {
     History {
         search: Page,
         /// And which of them they look at.
-        tasks: (Page, Option<usize>),
+        orders: (Page, Option<usize>),
         forget: Page,
-        task: Page,
+        order: Page,
     },
     FirstSteps(Page),
 }
@@ -52,9 +52,9 @@ impl Shown {
             Shown::MyWords => Content::MyWords(my_words::page(view, own)),
             Shown::History => Content::History {
                 search: history::search(own),
-                tasks: history::tasks(view, own),
+                orders: history::orders(view, own),
                 forget: history::forget(view, own),
-                task: history::task(view, own),
+                order: history::order(view, own),
             },
             Shown::FirstSteps => Content::FirstSteps(first_steps::page(view)),
         }

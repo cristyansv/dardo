@@ -11,7 +11,6 @@ use super::button::Button;
 use super::dart;
 use super::drawn::Drawn;
 use super::field;
-use super::line::draw_time;
 use super::make::{DART, make};
 use super::menu::Menu;
 use super::stepper::Stepper;
@@ -41,11 +40,9 @@ impl ControlView {
         let named = field.as_deref().map_or(&*self.view, |field| field);
         let name = NSString::from_str(&self.control.name);
         named.setAccessibilityLabel(Some(&name));
-        match &self.control.kind {
-            // Of a picture without a name there is nothing to say.
-            Kind::Dart => named.setAccessibilityElement(false),
-            Kind::Time(_) => named.setAccessibilityElement(true),
-            _ => {}
+        // Of a picture without a name there is nothing to say.
+        if self.control.kind == Kind::Dart {
+            named.setAccessibilityElement(false);
         }
     }
 
@@ -89,10 +86,6 @@ impl ControlView {
             }
             Kind::Choice { options, chosen, .. } => self.made::<Menu>().show(options, *chosen),
             Kind::Seconds { seconds, .. } => self.made::<Stepper>().show(*seconds),
-            Kind::Time(shares) => {
-                let shares = *shares;
-                self.made::<Drawn>().show(Box::new(move |area| draw_time(area, shares)));
-            }
             Kind::Dart => self
                 .made::<Drawn>()
                 .show(Box::new(|area| dart::draw(area, DART, Light::Usual))),

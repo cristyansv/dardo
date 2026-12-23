@@ -48,7 +48,8 @@ const TESTS: &[Test] = tests! {
     list:
         a_long_list_makes_only_the_rows_one_sees
         a_row_that_is_chosen_tells_the_page_and_no_other_does
-        a_list_stays_where_one_scrolled_it;
+        a_list_stays_where_one_scrolled_it
+        a_line_of_the_history_fits_wherever_it_stands;
     whole:
         nothing_is_cut_off
         the_most_that_a_day_can_use_fits_in_the_menu
@@ -74,6 +75,7 @@ const TESTS: &[Test] = tests! {
         the_app_hears_that_somebody_else_has_our_keys
         what_is_sent_is_there_to_read_again
         the_history_opens_from_the_settings
+        the_history_opens_where_the_chosen_one_is
         nobody_wishes_for_anything_after_they_quit;
     hotkeys:
         a_key_of_ours_is_told_when_it_goes_down_and_up

@@ -1,4 +1,5 @@
-//! The order that is under way in a conversation, for the record.
+//! The order that is under way in a conversation, for the record and for an app
+//! that shows them.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -114,8 +115,9 @@ impl Spoken {
         if self.trace.borrow().is_wordless() {
             return self.trace.borrow().says(words);
         }
+        let words = self.trace.borrow().with_more(words);
         self.ends(End::WentOn);
-        self.trace.replace(self.orders(words));
+        self.trace.replace(self.orders(&words));
     }
 
     fn orders(&self, words: &str) -> Trace {
@@ -363,8 +365,9 @@ mod tests {
         assert_eq!(Rc::strong_count(&screen), kept, "nor while the app hides something");
     }
 
+    /// The first two are one, and nothing was done until it was all there.
     #[tokio::test(flavor = "local", start_paused = true)]
-    async fn what_they_add_is_another_order() {
+    async fn what_they_add_goes_on_with_an_order_until_something_is_done_for_it() {
         let (world, desk) = live().await;
         desk.tell(heard("Open Notes", true));
         desk.tell(News::Talking(true));
@@ -372,17 +375,24 @@ mod tests {
         assert!(world.orders().is_empty(), "it may be about something else");
         after(200).await;
         desk.tell(heard("and write hello", true));
-        desk.note(Note::Answered(&Answer::Asked("Where?".into())));
+        desk.note(Note::Did("wait 5"));
         desk.tell(heard("in a new one", true));
+        desk.note(Note::Answered(&Answer::Asked("Where?".into())));
+        desk.tell(heard("at the top", true));
         desk.note(Note::Answered(&Answer::Stuck));
         let expected = [
             ("Open Notes", End::WentOn),
-            ("and write hello", End::Asked),
-            ("in a new one", End::Failed),
+            ("Open Notes and write hello", End::WentOn),
+            ("in a new one", End::Asked),
+            ("at the top", End::Failed),
         ];
         assert_eq!(ended(&world), over(expected));
-        assert_eq!(world.orders()[1].ms.words, Some(200));
-        assert!(world.orders()[2].why.is_some());
+        assert_eq!(
+            world.orders()[1].ms.words,
+            Some(200),
+            "it counts from what they said last"
+        );
+        assert!(world.orders()[3].why.is_some());
     }
 
     /// The words of the user come from somebody else, and often later.

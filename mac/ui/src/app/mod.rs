@@ -207,6 +207,7 @@ impl App {
         let frame = self.windows.frame(window);
         frame.opens();
         self.show(true);
+        self.windows.reveal(window);
         self.host.front(&frame.window);
     }
 

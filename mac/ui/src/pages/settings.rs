@@ -5,8 +5,8 @@ use dardo_stage::TextSize;
 use dardo_stage::brand::NAME;
 use dardo_voice::login_item::State;
 
-use super::capital;
 use super::version::news;
+use super::{capital, with_a_note};
 use crate::own::{Login, Own, Todo, Window};
 use crate::page::{Item, Keys, Page, Row, button, choice, label, line, seconds, switch, title};
 
@@ -152,11 +152,6 @@ fn how_to_mute(key: &TalkKey) -> String {
             format!("Press {keys} to mute, and once more to unmute. To say one thing while muted, hold them down.")
         }
     }
-}
-
-fn with_a_note(row: Row, note: Option<String>) -> Vec<Row> {
-    let note = note.map(|note| label(note).wrapped().close());
-    [Some(row), note].into_iter().flatten().collect()
 }
 
 fn microphone(settings: &Settings, own: &Own) -> Row {

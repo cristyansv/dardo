@@ -8,13 +8,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use dardo_app::testing::{FakeMac, FakeSound, LEFT, home};
-use dardo_app::{Places, Ports, Rehearsal, Settings, State, View, Wish, first_view};
+use dardo_app::{Places, Ports, Rehearsal, Settings, View, Wish, first_view};
 use dardo_eyes::{Seen, Shot, Sight};
 use dardo_hands::{Input, Takeover, To};
 use dardo_http::testing::{Answer, StubServer};
 use dardo_kernel::Job;
 use dardo_picture::Picture;
 use dardo_protocol::Mode;
+use dardo_protocol::brain::{End, Order, OrderLine};
 use dardo_stage::testing::Read;
 use dardo_stage::{Choices, Scene, Stage, Touch};
 use dardo_system::testing::FakeElement;
@@ -107,10 +108,9 @@ impl World {
         view.wait_for(is_so).await.expect("the app runs").clone()
     }
 
-    /// The task is over, whatever came of it.
+    /// What they asked for is over, whatever came of it.
     async fn ends(&self) -> View {
-        let is_over = |view: &View| view.tasks.first().is_some_and(|task| task.state != State::Active);
-        self.until(is_over).await
+        self.until(|view| !view.orders.is_empty()).await
     }
 
     async fn is_asked(&self) {
@@ -138,6 +138,12 @@ impl World {
         });
         presses.collect()
     }
+}
+
+/// The lines that ran.
+fn done(order: &Order) -> Vec<&str> {
+    let ran = order.did.iter().filter(|did| did.how == OrderLine::OK);
+    ran.map(|did| &*did.line).collect()
 }
 
 fn diary(home: &TempDir) -> PathBuf {
@@ -216,8 +222,7 @@ async fn film(mac: Rc<FakeMac>) {
 async fn the_demo_shows_what_it_would_do_and_does_nothing() {
     let world = World::new(in_editor(Mode::Drive, "fake:demo"), "New note", []).await;
     world.wishes.send(Wish::Rehearse("show me".into())).unwrap();
-    let view = world.until(|view| view.rehearsal == Some(Rehearsal::Done)).await;
-    assert_eq!(view.tasks[0].state, State::Done);
+    world.until(|view| view.rehearsal == Some(Rehearsal::Done)).await;
     assert_eq!(world.clicks(), [(Point::new(201.0, 101.0), To::Nowhere)]);
 }
 
@@ -228,12 +233,13 @@ async fn it_clicks_where_the_model_says() {
     world.ask("I want to write something");
     let view = world.ends().await;
     assert_eq!(world.clicks(), [(Point::new(81.0, 41.0), To::System)]);
-    let task = &view.tasks[0];
+    let order = &view.orders[0];
     assert_eq!(
-        (&*task.title, &*task.steps[0].text),
-        ("I want to write something", "Clicked")
+        (&*order.said, done(order)),
+        ("I want to write something", vec!["click 40 20", "done (12 letters)"])
     );
-    assert_eq!(task.notes, ["Not verified: It is there."], "no model checks it here");
+    let no_model_checks_it_here = Some("Not verified: (12 letters)");
+    assert_eq!(order.why.as_deref(), no_model_checks_it_here);
 }
 
 /// The app reads no key.
@@ -354,8 +360,7 @@ async fn a_text_that_waits_in_a_terminal_is_never_said_to_be_sent() {
         world.ask(words);
         let view = world.ends().await;
         assert_eq!(world.mac.sent.sent(), [], "{words}");
-        let told = format!("{:?}", view.tasks).to_lowercase();
-        assert!(!told.contains("enviado") && !told.contains("sent"), "{words}: {told}");
+        assert_eq!(done(&view.orders[0]), ["done (16 letters)"], "{words}: it waits");
     }
 }
 
@@ -391,7 +396,8 @@ async fn a_tab_comes_up_by_its_name_and_no_model_is_asked() {
             .describe(TERMINAL, terminal.with("AXMainWindow", Attribute::Element(window)));
         world.ask(words);
         let view = world.ends().await;
-        assert_eq!(view.tasks[0].state, State::Done, "{words}: {:?}", view.tasks[0].notes);
+        let order = &view.orders[0];
+        assert_eq!(order.ended, End::Done, "{words}: {order:?}");
         assert_eq!(tabs[1].done(), ["AXPress"], "{words}");
         assert_eq!(world.mac.sent.sent(), [], "no key and no mouse");
     }
@@ -411,9 +417,7 @@ async fn the_next_task_begins_in_the_app_in_front() {
     world.mac.desk.open_app(CHAT, "Chat", "org.example.chat");
     world.mac.sent.sent();
     world.ask("undo");
-    world
-        .until(|view| view.tasks.len() == 2 && view.tasks[0].state == State::Done)
-        .await;
+    world.until(|view| view.orders.len() == 2).await;
     let sent = world.mac.sent.sent();
     assert!(
         !sent.is_empty() && sent.iter().all(|(_, to)| *to == To::Process(CHAT)),
