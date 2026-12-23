@@ -28,7 +28,7 @@ const LETTERS: usize = 60;
 impl Runner {
     pub(super) fn tab(&mut self, wanted: &Wanted, scope: &Scope, ticket: &Ticket) -> Result<Done, Refusal> {
         let only = scope.app.as_ref();
-        let only = only.map(|app| self.process_of(app).ok_or_else(no_app)).transpose()?;
+        let only = only.map(|app| self.process_of(app)).transpose()?;
         let mut apps = apps_by_use(&*self.desk, only.map(|app| app.pid));
         if let Wanted::OfTheTerminal(_) = wanted {
             apps.retain(|app| app.bundle.as_deref().is_some_and(is_terminal));

@@ -23,7 +23,7 @@ impl Runner {
         ticket: &Ticket,
     ) -> Result<Done, Refusal> {
         let app = scope.app.as_ref();
-        let process = app.and_then(|app| self.process_of(app)).ok_or_else(no_app)?;
+        let process = self.process_of(app.ok_or_else(no_app)?)?;
         if it.element.pid() != process.pid {
             return Err(Refusal::new(NotDone::OffTargetElement));
         }

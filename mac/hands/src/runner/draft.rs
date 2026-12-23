@@ -62,9 +62,9 @@ impl Runner {
         let keys = match (scope.mode, order) {
             (Mode::DryRun | Mode::Guide, _) => To::Nowhere,
             (_, Order::Use(it)) => To::Process(it.element.pid()),
-            (Mode::Background, Order::Act(action)) => To::Process(self.app_behind(only, action.place())?.pid),
+            (Mode::Background, Order::Act(action)) => To::Process(self.app_behind(only, action.place()).ok()?.pid),
             _ => match only {
-                Some(app) => To::Process(self.process_of(app)?.pid),
+                Some(app) => To::Process(self.process_of(app).ok()?.pid),
                 None => To::System,
             },
         };
