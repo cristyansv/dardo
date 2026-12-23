@@ -159,6 +159,13 @@ impl Talk {
     }
 }
 
+/// One order in the words of both, unless they are so many that somebody only
+/// talks in the room.
+fn both(before: &str, more: &str) -> String {
+    let all = format!("{before} {more}");
+    if len(&all) <= MAX_SAID { all } else { more.into() }
+}
+
 /// In milliseconds.
 fn whole(seconds: f64) -> i64 {
     (seconds * 1000.0).round().max(0.0) as i64
@@ -272,12 +279,15 @@ impl Trace {
     }
 
     /// How the next order is said when they say more before this one is over.
-    /// While nothing was done for it, that is one order in the words of both.
-    /// Unless they are so many that somebody only talks in the room.
+    /// While nothing was done for it, that is one order.
     pub fn with_more(&self, words: &str) -> String {
         let is_open = self.0.as_ref().filter(|_| self.did_nothing());
-        let all = is_open.map(|worker| format!("{} {words}", worker.draft.borrow().said));
-        all.filter(|all| len(all) <= MAX_SAID).unwrap_or_else(|| words.into())
+        is_open.map_or_else(|| words.into(), |worker| both(&worker.draft.borrow().said, words))
+    }
+
+    /// What they had said `before` it is done with it.
+    pub fn takes_along(&self, before: &str) {
+        self.with(|draft, _| draft.said = both(before, &draft.said));
     }
 
     pub fn marks(&self, part: Part) {

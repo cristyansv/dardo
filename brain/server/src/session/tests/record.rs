@@ -132,6 +132,62 @@ async fn what_made_room_for_an_order_goes_on_as_one_of_its_own() {
     assert_eq!(world.told(), expected);
 }
 
+/// The model of the last one hears of them, and does them all.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_nothing_was_done_for_is_in_the_words_of_the_next_one() {
+    for (mode, does) in [("background", "press tab\ndone\n"), ("drive", "press tab\nDONE")] {
+        let (world, _) = announcing(mode, [endless(), endless(), does.into()]);
+        let world = world.recorded();
+        for words in ["check the box", "and the one below it", "then save it"] {
+            world.types(words, false).await;
+        }
+        sleep(Duration::from_secs(1)).await;
+        let expected = [
+            typed("check the box", End::WentOn),
+            typed("check the box and the one below it", End::WentOn),
+            typed("check the box and the one below it then save it", End::Done),
+        ];
+        assert_eq!(world.told(), expected, "{mode}");
+    }
+}
+
+/// Whoever goes on with the last of them goes on with all.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_waited_for_something_else_has_the_words_of_all() {
+    let (world, _) = announcing("drive", [endless(), endless(), "press tab\nDONE".into()]);
+    let world = world.recorded();
+    for words in ["check the box", "and the one below it", "next tab"] {
+        world.types(words, false).await;
+    }
+    sleep(Duration::from_secs(1)).await;
+    let again = ("check the box and the one below it".into(), By::Again, End::Done);
+    let told = world.told();
+    assert!(
+        told.contains(&again) && told.contains(&typed("next tab", End::Done)),
+        "{told:?}"
+    );
+}
+
+/// What was done for it is under its own words, which can hold a password then.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_something_was_done_for_is_not_in_the_words_of_the_next_one() {
+    let begins = Reply {
+        deltas: vec!["press tab\n".into(), "press return\n".into()],
+        between: Duration::from_secs(9999),
+        ..Reply::default()
+    };
+    let (world, _) = announcing("background", [begins, "done\n".into()]);
+    let world = world.recorded();
+    world.types("check the box", false).await;
+    world.types("then save it", false).await;
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(world.app.lines()[..1], ["press tab"]);
+    let mut told = world.told();
+    told.sort_by_key(|(said, ..)| said.clone());
+    let expected = [typed("check the box", End::WentOn), typed("then save it", End::Done)];
+    assert_eq!(told, expected);
+}
+
 #[tokio::test(flavor = "local", start_paused = true)]
 async fn a_task_from_the_list_and_an_old_one_are_done_again() {
     let model = ScriptedModel::new(["done\n".into(), endless(), "done\n".into(), "done\n".into()]);
