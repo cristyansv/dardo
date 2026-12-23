@@ -24,7 +24,7 @@ async fn it_shows_once_that_is_sure_and_goes_at_once() {
     after(&world, 1900).await;
     assert_eq!(shows(&world), (false, false));
     after(&world, 200).await;
-    assert_eq!((shows(&world), &*world.scene().pill), ((true, true), OFFLINE));
+    assert_eq!((shows(&world), &*world.scene().pill), ((true, true), OFFLINE[0]));
     world.internet(false).await;
     after(&world, 60_000).await;
     assert_eq!(shows(&world), (true, true));
@@ -74,9 +74,9 @@ async fn what_goes_on_without_internet_shows_as_ever() {
     world.internet(false).await;
     after(&world, 2100).await;
     for (label, status, pill) in [
-        ("Thinking", Status::Offline, OFFLINE),
+        ("Thinking", Status::Offline, OFFLINE[0]),
         ("Working", Status::Working, "Working"),
-        ("Listening", Status::Offline, OFFLINE),
+        ("Listening", Status::Offline, OFFLINE[0]),
     ] {
         world.label(label).await;
         assert_eq!((world.view().status(), &*world.scene().pill), (status, pill));

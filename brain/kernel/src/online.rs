@@ -6,8 +6,11 @@ use std::time::Duration;
 use tokio::sync::watch::Sender;
 use tokio::time::{Instant, timeout_at};
 
-/// What the user reads and hears when there is none.
-pub const OFFLINE: &str = "No internet. I'll go on when it's back.";
+/// What the user reads and hears when there is none, in English and in Spanish.
+pub const OFFLINE: [&str; 2] = [
+    "No internet. I'll go on when it's back.",
+    "Sin internet. Sigo en cuanto vuelva.",
+];
 /// Another network takes a moment to come. That is not worth a word, and what
 /// is under way may well get through it.
 pub const SURE: Duration = Duration::from_secs(2);

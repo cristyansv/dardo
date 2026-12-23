@@ -6,8 +6,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use freefall_protocol::brain::Tokens;
-use futures_util::future::{LocalBoxFuture, ready};
+use futures_util::future::LocalBoxFuture;
 use futures_util::stream::{self, LocalBoxStream, StreamExt};
+use tokio::time::Instant;
 
 use crate::decider::{Answer, DecideError, Decider, Judgment, Kind, Observation, Question};
 use crate::frame::Frame;
@@ -61,6 +62,8 @@ pub struct ScriptedModel {
     pub forgot: Cell<bool>,
     /// How often it was made ready.
     pub readied: Cell<usize>,
+    /// It still starts, and is not ready before.
+    pub starts: Cell<Option<Instant>>,
 }
 
 impl ScriptedModel {
@@ -134,7 +137,12 @@ impl Conversation for Rc<ScriptedModel> {
 
     fn ready(&mut self) -> LocalBoxFuture<'_, Result<bool, ModelError>> {
         self.readied.set(self.readied.get() + 1);
-        Box::pin(ready(Ok(self.turns() == 0 || self.forgot.get())))
+        Box::pin(async {
+            if let Some(until) = self.starts.get() {
+                tokio::time::sleep_until(until).await;
+            }
+            Ok(self.turns() == 0 || self.forgot.get())
+        })
     }
 
     fn ask<'a>(

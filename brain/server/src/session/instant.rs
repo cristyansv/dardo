@@ -242,11 +242,9 @@ impl Instant {
 
     /// Nobody must believe that it was sent.
     fn waits(&self, unread: Unread) -> Ordered {
-        let mut tongue = Tongue::default();
-        tongue.hears(&self.title);
         Ordered::Waits {
             why: why_unread(unread),
-            told: told_unread(unread, tongue),
+            told: told_unread(unread, Tongue::of(&self.title)),
         }
     }
 }

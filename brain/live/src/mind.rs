@@ -6,6 +6,7 @@ use std::convert::Infallible;
 use std::future::pending;
 use std::mem::{replace, take};
 use std::rc::Rc;
+use std::time::Duration;
 
 use freefall_kernel::job::unless;
 use freefall_kernel::model::Cause;
@@ -13,11 +14,13 @@ use freefall_kernel::online::{OFFLINE, Online};
 use freefall_kernel::{Conversation, Frame, ModelError, StreamTiming};
 use freefall_planner::{AGAIN, Circles, Round, answer_card};
 use freefall_text::text::prefix;
+use freefall_text::tongue::Tongue;
 use futures_util::StreamExt;
 use futures_util::future::try_join;
 use futures_util::stream::{LocalBoxStream, iter};
 use tokio::sync::SetOnce;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::time::sleep;
 
 use crate::command::{Command, Doer, Outcome};
 use crate::desk::{News, Note, Order, Ordered};
@@ -47,9 +50,13 @@ const NOT_SHOWN: &str = "[Freefall note] What you wrote to the user after that w
 /// The same, when what it had sent was not read.
 const NOT_TOLD: &str = "What you wrote to them was not shown.";
 /// What it is told of what it reads late.
-pub const WAITED: &str = "[Freefall note] There was no internet until now, so that waited. Do what is still to be \
+pub const WAITED: &str = "[Freefall note] You could not be reached until now, so that waited. Do what is still to be \
                           done of all they asked for; if they changed their mind, follow what they said last. The \
                           screen may be another one by now.";
+/// So long nobody wonders whether they were heard.
+const PATIENCE: Duration = Duration::from_secs(6);
+/// What they are told then.
+pub const SLOW: [&str; 2] = ["I heard you. Claude is slow.", "Te he oído. Claude está tardando."];
 /// What it is told of a reply that ended where the connection did.
 const CUT_OFF: &str = "[Freefall note] The connection was lost, and your reply broke off there. What you wrote to the \
                        user in it was not shown to them.";
@@ -78,6 +85,10 @@ pub struct Mind {
     /// Something was done for the request before the reply under way, or they
     /// heard that it waits.
     has_begun: bool,
+    /// The reply under way has not begun for so long that they were told.
+    is_late: Cell<bool>,
+    /// What they are told in.
+    pub tongue: Tongue,
     sight: Sight,
 }
 
@@ -164,6 +175,8 @@ impl Mind {
             reply: RefCell::default(),
             ordered: false,
             has_begun: false,
+            is_late: Cell::default(),
+            tongue: Tongue::default(),
             sight: Sight::default(),
         }
     }
@@ -365,7 +378,7 @@ impl Mind {
         }
         self.has_begun = true;
         if !replace(&mut self.history.waits, true) && is_new {
-            self.tools.say(OFFLINE);
+            self.tools.say(self.tongue.pick(OFFLINE));
         }
         // A noise breaks nothing off.
         self.gives_time.set(true);
@@ -401,6 +414,13 @@ impl Mind {
             self.reply.borrow_mut().commands.push((line.clone(), None));
             already(&line, limits.shown.is_some())
         });
+        let (has_begun, is_late, gives_time) = (Cell::new(false), &self.is_late, &self.gives_time);
+        // With its first letter, or never.
+        let answers = || {
+            if is_late.take() {
+                gives_time.set(false);
+            }
+        };
         let (model, history, eyes, reply) = (&mut self.model, &mut self.history, &self.eyes, &self.reply);
         let sight = &mut self.sight;
         let tools = &self.tools;
@@ -423,25 +443,47 @@ impl Mind {
                 picture.map(std::slice::from_ref).unwrap_or(&[]),
                 &timing,
             );
-            let stream = stream.inspect(|_| tools.note(Note::Writes)).boxed_local();
-            read(stream, &limits, reply, commands).await
+            let writes = |_: &_| {
+                has_begun.set(true);
+                answers();
+                tools.note(Note::Writes);
+            };
+            read(stream.inspect(writes).boxed_local(), &limits, reply, commands).await
         };
         // What was written by the time the connection is lost runs to its end.
         let is_cut_off = |problem: &ModelError| {
             let has_begun = !reply.borrow().written.is_empty();
             !self.online.is() || has_begun && problem.cause == Cause::Network
         };
+        let waiting = async {
+            limits.sure.wait().await;
+            sleep(PATIENCE).await;
+            if !has_begun.get() {
+                tools.say(self.tongue.pick(SLOW));
+                // They can say more, and a noise breaks nothing off.
+                is_late.set(true);
+                gives_time.set(true);
+            }
+            pending::<Infallible>().await
+        };
         let reading = async {
-            let read = match unless(self.online.goes(), reading).await {
-                Ok(Err(Halt::Failed(problem))) if is_cut_off(&problem) => None,
-                read => read.ok(),
+            let read = match unless(self.online.goes(), unless(waiting, reading)).await {
+                Ok(Ok(Err(Halt::Failed(problem)))) if is_cut_off(&problem) => None,
+                Ok(Ok(read)) => Some(read),
+                Err(()) => None,
             };
+            answers();
             reply.borrow_mut().is_cut_off = read.is_none();
             read.unwrap_or(Ok(()))
         };
         let doer = Doer::new(tools, eyes, &self.gives_time);
         let running = run(queue, &limits, reply, eyes, doer);
         try_join(reading, running).await.map(|((), acted)| acted)
+    }
+
+    /// They asked for something, and the model cannot be told, or does not answer.
+    pub fn waits(&self) -> bool {
+        self.history.waits || self.is_late.get()
     }
 
     /// Everything was stopped: how a job ends is no news, no question waits for
@@ -463,7 +505,7 @@ impl Mind {
     pub fn did_nothing(&self) -> bool {
         let reply = self.reply.borrow();
         let is_new = |(_, outcome): &(String, Option<Outcome>)| outcome.is_none();
-        !self.has_begun && !self.ordered && reply.commands.iter().all(is_new)
+        !(self.has_begun || self.is_late.get() || self.ordered) && reply.commands.iter().all(is_new)
     }
 
     /// Nothing came of what they said, and it was not all: it is as if the model
@@ -476,6 +518,9 @@ impl Mind {
     /// The work was dropped where it was. `why`: for the model, of what had
     /// not begun. The last line had not either if it was waiting for a yes.
     pub fn break_off(&mut self, why: &str, was_waiting: bool) {
+        if self.is_late.take() {
+            self.history.is_late();
+        }
         let commands = &mut self.reply.get_mut().commands;
         if let Some((_, last)) = commands
             .iter_mut()
@@ -1121,7 +1166,7 @@ mod tests {
         world.online.set(false);
         let comes_back = async {
             sleep(AWAY).await;
-            assert_eq!((model.turns(), world.desk.news.take()), (0, vec![says(OFFLINE)]));
+            assert_eq!((model.turns(), world.desk.news.take()), (0, vec![says(OFFLINE[0])]));
             world.ring.push(view(world.clock.now(), 400, 300, 90));
             world.online.set(true);
         };

@@ -82,7 +82,7 @@ impl App {
         self.view.speech = self.ports.brains.speech_models();
         let why = done.err().map(|why| match self.mind.online.is() {
             true => format!("The speech model did not come: {why}. I try again by myself."),
-            false => OFFLINE.into(),
+            false => self.tongue.pick(OFFLINE).into(),
         });
         self.view.download = why.map(|why| Download { spec, share: Err(why) });
     }

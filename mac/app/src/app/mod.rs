@@ -230,8 +230,7 @@ impl App {
         let checked = AppCheck::load(&ports.env.home());
         let some_apps_only = checked.is_some_and(|(check, _)| check.some_apps_only);
         let memory = Memory::load(&memory_file(&ports.places));
-        let mut tongue = Tongue::default();
-        tongue.hears(&memory.context());
+        let tongue = Tongue::of(&memory.context());
         let known = view.settings.welcomed.then_some(view.settings.known_news);
         let mut app = App {
             mind: Mind::new(ports.brains.clone(), ports.env.clone()),
