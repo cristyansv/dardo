@@ -1,7 +1,8 @@
-//! Chromium browsers and Electron apps show accessibility nothing of their
-//! pages until they are asked to. It costs them memory and work, so they are
-//! asked only while Freefall looks, and what was switched on here is switched
-//! off again.
+//! What is built on Chromium shows accessibility nothing of its pages until
+//! somebody wants them. For a browser it is enough to be asked what it is, and
+//! nobody could list them all, so every app is asked. An Electron app has a
+//! switch. It costs the app memory and work, so it is on only while Freefall
+//! looks: what was switched on here is switched off again.
 
 use std::fs;
 use std::io;
@@ -16,29 +17,11 @@ const RETRY: Duration = Duration::from_secs(2);
 /// The newest ones that are noted down.
 const NOTED: usize = 64;
 
-/// Built on Chromium, and nothing in the app says so.
-const BROWSERS: [&str; 16] = [
-    "com.google.Chrome",
-    "com.google.Chrome.beta",
-    "com.google.Chrome.dev",
-    "com.google.Chrome.canary",
-    "org.chromium.Chromium",
-    "com.microsoft.edgemac",
-    "com.microsoft.edgemac.Beta",
-    "com.microsoft.edgemac.Dev",
-    "com.microsoft.edgemac.Canary",
-    "com.brave.Browser",
-    "com.brave.Browser.beta",
-    "com.brave.Browser.nightly",
-    "company.thebrowser.Browser",
-    "com.vivaldi.Vivaldi",
-    "com.operasoftware.Opera",
-    "com.operasoftware.OperaGX",
-];
+const ELECTRON: &str = "Contents/Frameworks/Electron Framework.framework";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Tree {
-    /// It is no app that hides its pages, as far as anybody knows.
+    /// It said what it is, and nothing more is known to help.
     Shown,
     /// It was on already: a screen reader needs it.
     Theirs,
@@ -91,11 +74,12 @@ impl Trees {
             Some(Tree::Refused(then)) if now.duration_since(then) < RETRY => return,
             _ => {}
         }
-        let hides = |app: App| app.pid == process.pid && hides_its_pages(&app);
-        let tree = match insist || desk.apps().into_iter().any(hides) {
-            true => switch_on(app, now),
-            false => Tree::Shown,
+        let has_a_switch = |app: App| app.pid == process.pid && is_electron(&app);
+        let tree = match insist || desk.apps().into_iter().any(has_a_switch) {
+            true => switch_on(app),
+            false => app.text("AXRole").map(|_| Tree::Shown),
         };
+        let tree = tree.unwrap_or(Tree::Refused(now));
         match known {
             Some(at) => self.known[at].1 = tree,
             None => self.known.push((process, tree)),
@@ -124,20 +108,15 @@ pub(crate) fn undo_a_crash(note: &Path, desk: &dyn Desk, app_of: impl Fn(i32) ->
     let _ = fs::remove_file(note);
 }
 
-fn hides_its_pages(app: &App) -> bool {
-    let electron = "Contents/Frameworks/Electron Framework.framework";
-    let is_electron = app.path.as_ref().is_some_and(|path| path.join(electron).exists());
-    is_electron || app.bundle.as_deref().is_some_and(|bundle| BROWSERS.contains(&bundle))
+fn is_electron(app: &App) -> bool {
+    app.path.as_ref().is_some_and(|path| path.join(ELECTRON).exists())
 }
 
-fn switch_on(app: &Handle, now: Instant) -> Tree {
+fn switch_on(app: &Handle) -> Option<Tree> {
     if app.get(SWITCH).and_then(Attribute::flag) == Some(true) {
-        return Tree::Theirs;
+        return Some(Tree::Theirs);
     }
-    match app.set(SWITCH, Attribute::Flag(true)) {
-        true => Tree::Ours,
-        false => Tree::Refused(now),
-    }
+    app.set(SWITCH, Attribute::Flag(true)).then_some(Tree::Ours)
 }
 
 /// Only in the very processes it was switched on in.
@@ -180,12 +159,15 @@ fn load(note: &Path) -> Vec<Process> {
 mod tests {
     use std::sync::Arc;
 
+    use freefall_system::Unanswered;
     use freefall_system::testing::{FakeDesk, FakeElement};
+    use tempfile::TempDir;
 
     use super::*;
 
-    const CHROME: i32 = 7;
-    const NOTES: i32 = 8;
+    /// Built with Electron.
+    const SLACK: i32 = 7;
+    const CHROME: i32 = 8;
     const ON: &str = "AXManualAccessibility = true";
     const OFF: &str = "AXManualAccessibility = false";
 
@@ -193,11 +175,13 @@ mod tests {
         FakeElement::new("AXApplication").of(pid).taking(&[SWITCH])
     }
 
-    fn desk() -> FakeDesk {
-        let desk = FakeDesk::new();
+    fn desk() -> (FakeDesk, TempDir) {
+        let (desk, disk) = (FakeDesk::new(), tempfile::tempdir().unwrap());
+        fs::create_dir_all(disk.path().join(ELECTRON)).unwrap();
+        desk.open_app(SLACK, "Slack", "com.tinyspeck.slackmacgap");
+        desk.lies_at(SLACK, disk.path());
         desk.open_app(CHROME, "Chrome", "com.google.Chrome");
-        desk.open_app(NOTES, "Notes", "com.apple.Notes");
-        desk
+        (desk, disk)
     }
 
     fn opened() -> Trees {
@@ -212,43 +196,40 @@ mod tests {
     }
 
     #[test]
-    fn browsers_and_electron_apps_hide_their_pages() {
-        let bundles = tempfile::tempdir().unwrap();
-        let app = |bundle: &str| App {
-            pid: 1,
-            name: "App".into(),
-            bundle: Some(bundle.into()),
-            path: Some(bundles.path().join(bundle)),
-            program: None,
-            in_dock: true,
+    fn every_app_is_asked_what_it_is_until_it_answers() {
+        let ((desk, _disk), start) = (desk(), Instant::now());
+        let chrome = || FakeElement::new("AXApplication").of(CHROME);
+        let mut trees = opened();
+        let mut is_asked = |app: Arc<FakeElement>, after| {
+            show(&mut trees, &desk, &app, false, start + after);
+            app.was_asked("AXRole")
         };
-        assert!(BROWSERS.iter().all(|bundle| hides_its_pages(&app(bundle))));
-        for other in ["com.apple.Safari", "org.mozilla.firefox", "com.apple.TextEdit"] {
-            assert!(!hides_its_pages(&app(other)), "{other}");
-        }
-        let slack = app("com.tinyspeck.slackmacgap");
-        assert!(!hides_its_pages(&slack));
-        let electron = "com.tinyspeck.slackmacgap/Contents/Frameworks/Electron Framework.framework";
-        fs::create_dir_all(bundles.path().join(electron)).unwrap();
-        assert!(hides_its_pages(&slack));
+        assert!(is_asked(
+            chrome().silent_on("AXRole", Unanswered::NoReply),
+            Duration::ZERO
+        ));
+        assert!(!is_asked(chrome(), RETRY / 2), "not for every picture");
+        assert!(is_asked(chrome(), RETRY));
+        assert!(!is_asked(chrome(), RETRY * 9), "it has answered");
     }
 
     #[test]
-    fn a_browser_is_asked_once_and_put_back_at_the_end() {
-        let (desk, chrome, notes, now) = (desk(), app(CHROME), app(NOTES), Instant::now());
+    fn an_electron_app_is_switched_on_once_and_put_back_at_the_end() {
+        let ((desk, _disk), slack, chrome, now) = (desk(), app(SLACK), app(CHROME), Instant::now());
         let mut trees = opened();
         for _ in 0..3 {
+            show(&mut trees, &desk, &slack, false, now);
             show(&mut trees, &desk, &chrome, false, now);
-            show(&mut trees, &desk, &notes, false, now);
         }
-        assert_eq!((chrome.done(), notes.done()), (vec![ON.to_string()], vec![]));
-        let handle = |pid| if pid == CHROME { chrome.clone() } else { notes.clone() } as Handle;
+        assert_eq!((slack.done(), chrome.done()), (vec![ON.to_string()], vec![]));
+        assert!(!slack.was_asked("AXRole"), "nobody could take that back");
+        let handle = |pid| if pid == SLACK { slack.clone() } else { chrome.clone() } as Handle;
         trees.close(&desk, handle);
-        assert_eq!((chrome.done(), notes.done()), (vec![ON.into(), OFF.into()], vec![]));
+        assert_eq!((slack.done(), chrome.done()), (vec![ON.into(), OFF.into()], vec![]));
 
-        show(&mut trees, &desk, &chrome, true, now);
+        show(&mut trees, &desk, &slack, true, now);
         assert_eq!(
-            chrome.done().len(),
+            slack.done().len(),
             2,
             "nobody looks any more, so nobody would put it back"
         );
@@ -256,22 +237,22 @@ mod tests {
 
     #[test]
     fn what_was_on_before_is_not_ours_to_switch_off() {
-        let (desk, now) = (desk(), Instant::now());
-        let chrome = app(CHROME).with(SWITCH, Attribute::Flag(true));
+        let ((desk, _disk), now) = (desk(), Instant::now());
+        let slack = app(SLACK).with(SWITCH, Attribute::Flag(true));
         let mut trees = opened();
-        show(&mut trees, &desk, &chrome, false, now);
-        trees.close(&desk, |_| chrome.clone());
-        assert!(chrome.done().is_empty());
+        show(&mut trees, &desk, &slack, false, now);
+        trees.close(&desk, |_| slack.clone());
+        assert!(slack.done().is_empty());
     }
 
     #[test]
     fn an_app_that_refused_is_asked_again_later() {
-        let (desk, start) = (desk(), Instant::now());
-        let deaf = FakeElement::new("AXApplication").of(CHROME);
+        let ((desk, _disk), start) = (desk(), Instant::now());
+        let deaf = FakeElement::new("AXApplication").of(SLACK);
         let mut trees = opened();
         show(&mut trees, &desk, &deaf, false, start);
         let reads = deaf.reads();
-        show(&mut trees, &desk, &deaf, false, start + Duration::from_secs(1));
+        show(&mut trees, &desk, &deaf, false, start + RETRY / 2);
         assert_eq!(deaf.reads(), reads, "not for every picture");
         let hears = deaf.taking(&[SWITCH]);
         show(&mut trees, &desk, &hears, false, start + RETRY);
@@ -280,49 +261,49 @@ mod tests {
     }
 
     #[test]
-    fn any_app_whose_page_shows_nothing_can_be_asked() {
-        let (desk, notes, now) = (desk(), app(NOTES), Instant::now());
+    fn any_app_whose_page_shows_nothing_is_switched_on() {
+        let ((desk, _disk), chrome, now) = (desk(), app(CHROME), Instant::now());
         let mut trees = opened();
-        show(&mut trees, &desk, &notes, false, now);
-        assert!(notes.done().is_empty());
-        show(&mut trees, &desk, &notes, true, now);
-        assert_eq!(notes.done(), [ON]);
+        show(&mut trees, &desk, &chrome, false, now);
+        assert!(chrome.done().is_empty());
+        show(&mut trees, &desk, &chrome, true, now);
+        assert_eq!(chrome.done(), [ON]);
     }
 
     #[test]
     fn one_that_ends_takes_nothing_from_one_that_still_looks() {
-        let (desk, chrome, now) = (desk(), app(CHROME), Instant::now());
+        let ((desk, _disk), slack, now) = (desk(), app(SLACK), Instant::now());
         let mut trees = opened();
-        show(&mut trees, &desk, &chrome, false, now);
+        show(&mut trees, &desk, &slack, false, now);
         trees.open(None);
-        trees.close(&desk, |_| chrome.clone());
-        assert_eq!(chrome.done(), [ON]);
-        trees.close(&desk, |_| chrome.clone());
-        assert_eq!(chrome.done(), [ON, OFF]);
+        trees.close(&desk, |_| slack.clone());
+        assert_eq!(slack.done(), [ON]);
+        trees.close(&desk, |_| slack.clone());
+        assert_eq!(slack.done(), [ON, OFF]);
     }
 
     #[test]
     fn a_crash_is_undone_only_in_the_same_processes() {
-        let (desk, chrome, now) = (desk(), app(CHROME), Instant::now());
+        let ((desk, _disk), slack, now) = (desk(), app(SLACK), Instant::now());
         let folder = tempfile::tempdir().unwrap();
         let note = folder.path().join("switched.json");
         let mut trees = Trees::new();
         trees.open(Some(note.clone()));
-        show(&mut trees, &desk, &chrome, false, now);
+        show(&mut trees, &desk, &slack, false, now);
         drop(trees); // crashed: nobody closed it
         assert_eq!(fs::read_to_string(&note).unwrap(), "[[7,0,1]]");
 
         let asked = |processes: &[Process]| {
             save(&note, processes).unwrap();
-            let app = app(CHROME);
+            let app = app(SLACK);
             undo_a_crash(&note, &desk, |_| app.clone());
             assert!(!note.exists(), "it is done");
             app.done()
         };
         let of = |pid, started| Process { pid, started };
-        assert_eq!(asked(&[of(CHROME, 1)]), [OFF]);
+        assert_eq!(asked(&[of(SLACK, 1)]), [OFF]);
         assert!(
-            asked(&[of(CHROME, 9), of(99, 1)]).is_empty(),
+            asked(&[of(SLACK, 9), of(99, 1)]).is_empty(),
             "another run of it, and one that is gone"
         );
         fs::write(&note, "not json").unwrap();
@@ -331,14 +312,14 @@ mod tests {
 
     #[test]
     fn the_note_goes_when_everything_is_put_back() {
-        let (desk, chrome, now) = (desk(), app(CHROME), Instant::now());
+        let ((desk, _disk), slack, now) = (desk(), app(SLACK), Instant::now());
         let folder = tempfile::tempdir().unwrap();
         let note = folder.path().join("switched.json");
         let mut trees = Trees::new();
         trees.open(Some(note.clone()));
-        show(&mut trees, &desk, &chrome, false, now);
+        show(&mut trees, &desk, &slack, false, now);
         assert!(note.exists());
-        trees.close(&desk, |_| chrome.clone());
+        trees.close(&desk, |_| slack.clone());
         assert!(!note.exists());
     }
 
