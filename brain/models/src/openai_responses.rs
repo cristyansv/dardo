@@ -75,8 +75,11 @@ impl Model for OpenAiResponses {
 
 fn reason(event: &Value) -> String {
     let response = &event["response"];
+    // An `error` event is the error itself.
+    let own = event["message"].is_string().then_some(event);
     [&event["error"], &response["error"], &response["incomplete_details"]]
         .into_iter()
+        .chain(own)
         .find(|e| e.is_object())
         .map(|e| format!(": {}", prefix(&error_text(e.to_string().as_bytes()), MAX_ERROR)))
         .unwrap_or_default()
@@ -195,6 +198,10 @@ mod tests {
             (
                 json!({"type": "error", "error": {"message": "bad"}}),
                 "OpenAI Responses: error: bad",
+            ),
+            (
+                json!({"type": "error", "code": "ERR_SOMETHING", "message": "went wrong", "param": null}),
+                "OpenAI Responses: error: went wrong (ERR_SOMETHING)",
             ),
             (
                 json!({"type": "response.incomplete", "response": {"incomplete_details": {"reason": "max_output_tokens"}}}),

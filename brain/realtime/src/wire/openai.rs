@@ -35,7 +35,7 @@ impl OpenAi {
                     "create_response": true,
                     "interrupt_response": true,
                 },
-                "transcription": {"model": "gpt-4o-mini-transcribe"},
+                "transcription": {"model": "gpt-transcribe"},
             }},
             "tools": functions(brief.tools),
             "tool_choice": "auto",
@@ -272,7 +272,7 @@ mod tests {
                             "create_response": true,
                             "interrupt_response": true,
                         },
-                        "transcription": {"model": "gpt-4o-mini-transcribe"},
+                        "transcription": {"model": "gpt-transcribe"},
                     }},
                     "tools": [
                         {"type": "function", "name": "act", "description": "Do it", "parameters": {"type": "object"}},
