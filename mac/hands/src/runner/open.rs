@@ -6,20 +6,16 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use freefall_lines::links::{is_link, link_error};
-use freefall_protocol::Mode;
+use freefall_protocol::{Mode, NotDone};
 use freefall_system::{Process, Window};
 
+use super::Runner;
 use super::send::LOOK;
-use super::{Runner, STOPPED};
 use crate::brake::Ticket;
 use crate::order::{Done, Refusal, Scope, Target};
 use crate::pages::Page;
 use crate::places::{self, Place};
-use crate::workspace::{FAILED, Opened, Opening};
-
-const NOT_ALLOWED: &str = "off_target_app";
-
-const NOT_FOUND: &str = "open_not_found";
+use crate::workspace::{Opened, Opening};
 
 /// How long the Mac may take to say that something opens.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -52,7 +48,7 @@ impl Runner {
             done.at = not_yet;
         }
         if ticket.holds() && page.is_some_and(|page| self.shows_another(opened.pid, page)) {
-            return Err(Refusal::new(NOT_FOUND).since(asked));
+            return Err(Refusal::new(NotDone::OpenNotFound).since(asked));
         }
         match opening {
             Opening::Place(Place::App(_) | Place::Page(_)) if is_drive => done.opened = Some(opened.name),
@@ -130,10 +126,10 @@ impl Runner {
 
     /// With an app to act in, only that app opens, and links in it.
     fn resolve(&self, name: &str, app: Option<&Target>) -> Result<Opening, Refusal> {
-        let not_allowed = || Refusal::new(NOT_ALLOWED);
+        let not_allowed = || Refusal::new(NotDone::OffTargetApp);
         if is_link(name) {
             if let Some(error) = link_error(name) {
-                return Err(Refusal::new(error));
+                return Err(Refusal::told(error));
             }
             let is_mail = name.trim_start().to_lowercase().starts_with("mailto:");
             let with = match app {
@@ -148,7 +144,10 @@ impl Runner {
             let url = name.into();
             return Ok(Opening::Link { url, with });
         }
-        let place = self.workspace.find(name).ok_or_else(|| Refusal::new(NOT_FOUND))?;
+        let place = self
+            .workspace
+            .find(name)
+            .ok_or_else(|| Refusal::new(NotDone::OpenNotFound))?;
         let is_allowed = match (&place, app) {
             (_, None) => true,
             (Place::App(path), Some(app)) => self.is_that(path, app),
@@ -180,9 +179,11 @@ fn answer(opened: &Receiver<Option<Opened>>, ticket: &Ticket) -> Result<Opened, 
     loop {
         match opened.recv_timeout(LOOK) {
             Ok(Some(opened)) => return Ok(opened),
-            Ok(None) | Err(RecvTimeoutError::Disconnected) => return Err(Refusal::new(FAILED)),
-            Err(RecvTimeoutError::Timeout) if !ticket.holds() => return may_still_open(STOPPED),
-            Err(RecvTimeoutError::Timeout) if asked.elapsed() >= PATIENCE => return may_still_open("open_timeout"),
+            Ok(None) | Err(RecvTimeoutError::Disconnected) => return Err(Refusal::new(NotDone::OpenFailed)),
+            Err(RecvTimeoutError::Timeout) if !ticket.holds() => return may_still_open(NotDone::Interrupted),
+            Err(RecvTimeoutError::Timeout) if asked.elapsed() >= PATIENCE => {
+                return may_still_open(NotDone::OpenTimeout);
+            }
             Err(RecvTimeoutError::Timeout) => {}
         }
     }

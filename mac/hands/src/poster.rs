@@ -41,7 +41,7 @@ pub struct Quartz {
 impl Poster for Quartz {
     fn post(&mut self, event: &Event, to: To) -> Result<(), Refusal> {
         let made = self.make(event, to);
-        for event in made.ok_or_else(|| Refusal::new("this Mac cannot make that event"))? {
+        for event in made.ok_or_else(|| Refusal::told("this Mac cannot make that event"))? {
             match to {
                 To::System => CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event)),
                 To::Process(pid) => CGEvent::post_to_pid(pid, Some(&event)),

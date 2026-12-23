@@ -11,7 +11,7 @@ use freefall_system::testing::{FakeDesk, FakeElement};
 use freefall_system::{Attribute, Element, OwnWindows, Point, Rect, Unanswered, Window};
 
 use super::open::SHOWS_WITHIN;
-use super::send::{LEFT_FRONT, LOOK};
+use super::send::LOOK;
 use super::*;
 use crate::brake::Brake;
 use crate::order::{Action, Target, Use};
@@ -938,7 +938,7 @@ fn typing_stops_when_the_app_leaves_the_front() {
     world.sent.after(2, move || desk.bring_forward(CHAT));
     let long = Order::Act(text(&"a".repeat(90)));
     let refused = world.run(long, &only_notes(Mode::Drive)).unwrap_err();
-    assert_eq!(refused.error, LEFT_FRONT);
+    assert!(refused.error.starts_with("target_changed: "), "{refused:?}");
     assert!(refused.at.is_some(), "some of it is there");
     assert_eq!(world.sent.sent().len(), 2);
 }

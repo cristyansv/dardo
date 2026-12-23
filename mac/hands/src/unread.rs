@@ -1,6 +1,7 @@
 //! Claude Code keeps what comes while it is busy, and reads it later. The key that sent it has gone out as well as any
 //! other: only the screen tells.
 
+use freefall_protocol::NotDone;
 use freefall_protocol::brain::Unread;
 use freefall_system::{Desk, Handle};
 
@@ -21,9 +22,6 @@ const RETURN_HURRIES: &str = "Entertosendthemnow";
 const QUEUED: &str = "⎿Queued";
 /// Under that, while it does so.
 const COMPACTS: &str = "Compactingconversation";
-
-/// Nothing hurries what waits until that is done, so no key is pressed for it.
-const COMPACTING: &str = "compacting";
 
 /// A text at the moment when a key sends it.
 #[derive(Clone)]
@@ -63,7 +61,8 @@ impl Sent {
             // It answers a question there.
             (None, _) if returns => return Ok(None),
             (_, None) => return Ok(None),
-            (_, Some(Unread::Compacting)) => return Err(Refusal::new(COMPACTING)),
+            // Nothing hurries what waits until that is done, so no key is pressed for it.
+            (_, Some(Unread::Compacting)) => return Err(Refusal::new(NotDone::Compacting)),
             _ if returns && !shown.contains(RETURN_HURRIES) => Was::Waiting,
             _ => Was::Hurried,
         };
@@ -312,7 +311,11 @@ mod tests {
             // That sends another one.
             (control("s"), COMPACTS_AND_MORE),
         ] {
-            assert_eq!(sent(&keys, shown, shown), Err(Refusal::new(COMPACTING)), "{keys:?}");
+            assert_eq!(
+                sent(&keys, shown, shown),
+                Err(Refusal::new(NotDone::Compacting)),
+                "{keys:?}"
+            );
         }
     }
 

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use freefall_lines::{Command, Place, Verb, drawing};
+use freefall_protocol::NotDone;
 use freefall_protocol::brain::InkShape;
 use freefall_system::{Desk, Display, Facts, Handle, Mapping, Point, Rect, Window};
 
@@ -14,7 +15,7 @@ use crate::geometry::display_of;
 use crate::placing::{self, Ground};
 use crate::shape::Shape;
 
-const NO_PICTURE: &str = "no_frame_mapping";
+const NO_PICTURE: &str = NotDone::NoFrameMapping.as_str();
 /// From where the companion lands to the words under it.
 const UNDER_COMPANION: f64 = 34.0;
 

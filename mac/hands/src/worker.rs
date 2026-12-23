@@ -66,7 +66,7 @@ impl Hands {
         let mut unless_done = PullOnDrop(Some(&self.brake));
         let done = self.act(move |runner| run(runner, &order, &scope, &ticket)).await;
         unless_done.0 = None;
-        done.unwrap_or_else(|| Err(Refusal::new("the hands have stopped")))
+        done.unwrap_or_else(|| Err(Refusal::told("the hands have stopped")))
     }
 
     /// Stops what goes on. The names of what went up.

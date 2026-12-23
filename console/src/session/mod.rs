@@ -18,7 +18,7 @@ use freefall_picture::Picture;
 use freefall_protocol::brain::{
     CommandResult, CommandResults, ConfirmReply, InputNack, InputTextAppend, Platform, SessionCreate,
 };
-use freefall_protocol::{BrainEvent, CAPABILITIES, ConfirmRequest, Label, Mode, NackScope, WireCommand, ev};
+use freefall_protocol::{BrainEvent, CAPABILITIES, ConfirmRequest, Label, Mode, NackScope, NotDone, WireCommand, ev};
 
 use self::shown::Shown;
 use crate::backend::Backends;
@@ -232,7 +232,7 @@ impl Client {
         };
         self.link.wire.tell(ev::INPUT_NACK, &stopped);
         for line in left {
-            self.report(line.cmd_id, Err("bad_command: interrupted by the user".into()));
+            self.report(line.cmd_id, Err(NotDone::BadCommand.saying("interrupted by the user")));
         }
     }
 

@@ -5,6 +5,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
 use freefall_lines::keys::Key;
+use freefall_protocol::NotDone;
 use freefall_system::{Attribute, Facts, Handle};
 
 use crate::brake::Ticket;
@@ -88,14 +89,14 @@ pub fn open_field(app: &Handle) -> Option<Handle> {
 impl Selection {
     pub fn all(field: Handle, ticket: &Ticket) -> Result<Selection, Refusal> {
         let Some(value) = field.value() else {
-            return Err(Refusal::new("stale_target"));
+            return Err(Refusal::new(NotDone::StaleTarget));
         };
         let length = value.encode_utf16().count();
         let is_set = field.can_set("AXSelectedTextRange")
             && ticket.holds()
             && field.set("AXSelectedTextRange", Attribute::Range(0, length));
         if !is_set || selected(&field) != Some((0, length)) {
-            return Err(Refusal::new("selection_unverified"));
+            return Err(Refusal::new(NotDone::SelectionUnverified));
         }
         Ok(Selection {
             field,
@@ -113,7 +114,7 @@ impl Selection {
             && self.field.value().is_some_and(|value| print(&value) == self.print)
             && selected(&self.field) == Some((0, self.length));
         if !as_it_was {
-            return Err(Refusal::new("stale_target"));
+            return Err(Refusal::new(NotDone::StaleTarget));
         }
         let name = ["AXSelectedText", "AXValue"]
             .into_iter()
@@ -124,7 +125,7 @@ impl Selection {
             return Ok(());
         }
         // Not once more: it may be there, and would be there twice.
-        Err(Refusal::new("replacement_unverified"))
+        Err(Refusal::new(NotDone::ReplacementUnverified))
     }
 }
 

@@ -15,7 +15,7 @@ macro_rules! codes {
         impl NotDone {
             pub const ALL: &[NotDone] = &[$(NotDone::$name),*];
 
-            pub fn as_str(self) -> &'static str {
+            pub const fn as_str(self) -> &'static str {
                 match self {
                     $(NotDone::$name => $code,)*
                 }

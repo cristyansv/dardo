@@ -3,11 +3,12 @@
 use std::net::Ipv6Addr;
 use std::sync::LazyLock;
 
+use freefall_protocol::NotDone;
 use freefall_text::pattern::Pattern;
 use freefall_text::text::{is_printable, is_space, lower, nfkc_has_url_delimiter, strip};
 
-const REFUSED: &str = "open_scheme_refused: use an HTTP or HTTPS link or a mailto draft";
-const INVALID: &str = "open_invalid_url: check the address and encode spaces as %20";
+const REFUSED: &str = "use an HTTP or HTTPS link or a mailto draft";
+const INVALID: &str = "check the address and encode spaces as %20";
 
 static ADDRESS: LazyLock<Pattern> = LazyLock::new(|| Pattern::plain(r"[^@/:,;?&%]+@[\w.-]+"));
 
@@ -17,15 +18,15 @@ pub fn is_link(name: &str) -> bool {
 }
 
 /// Why `open` refuses it. Whether there is such an app or folder is for who opens it to say.
-pub fn link_error(name: &str) -> Option<&'static str> {
+pub fn link_error(name: &str) -> Option<String> {
     let link = strip(name);
     let (scheme, rest) = parts(link)?;
     let is_right = match scheme.as_str() {
         "http" | "https" => is_page(rest),
         "mailto" => is_draft(rest),
-        _ => return Some(REFUSED),
+        _ => return Some(NotDone::OpenSchemeRefused.saying(REFUSED)),
     };
-    (!is_right || !is_plain(link)).then_some(INVALID)
+    (!is_right || !is_plain(link)).then(|| NotDone::OpenInvalidUrl.saying(INVALID))
 }
 
 /// `https`, and what comes after its colon.
@@ -135,7 +136,12 @@ mod tests {
             ("mailto:a@example.org?subject", INVALID),
             ("mailto:a,b@example.org", INVALID),
         ] {
-            assert_eq!(link_error(link), Some(why), "{link}");
+            let code = if why == REFUSED {
+                "open_scheme_refused"
+            } else {
+                "open_invalid_url"
+            };
+            assert_eq!(link_error(link), Some(format!("{code}: {why}")), "{link}");
         }
     }
 

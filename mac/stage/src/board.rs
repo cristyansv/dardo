@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use freefall_protocol::NotDone;
 use freefall_protocol::brain::{DrawBy, DrawEvent, DrawKind};
 use freefall_system::{Display, Rect};
 
@@ -16,7 +17,7 @@ pub(crate) const KEPT: usize = 8;
 /// Names in one event: the brain takes no more.
 const NAMES: usize = 32;
 
-const ERASE_FIRST: &str = "draw_limit: at most 8 kept drawings; erase some first";
+const ERASE_FIRST: &str = "at most 8 kept drawings; erase some first";
 
 /// A drawing on the screen.
 #[derive(Debug, Clone, PartialEq)]
@@ -51,7 +52,7 @@ impl Board {
 
     /// Drawn from `since` on, which can be ahead. It takes the place of the
     /// one with its name, and an answer that of the one before.
-    pub fn add(&mut self, drawing: Drawing, home: Display, host: Host, since: Instant) -> Result<(), &'static str> {
+    pub fn add(&mut self, drawing: Drawing, home: Display, host: Host, since: Instant) -> Result<(), String> {
         let same = |item: &Item| {
             let there = &item.mark.drawing;
             let is_named = drawing.name.is_some() && there.name == drawing.name;
@@ -61,7 +62,7 @@ impl Board {
         let is_kept = |item: &Item| item.mark.life.is_kept();
         let others = self.items.iter().filter(|item| is_kept(item) && !same(item)).count();
         if drawing.keep && others >= KEPT {
-            return Err(ERASE_FIRST);
+            return Err(NotDone::DrawLimit.saying(ERASE_FIRST));
         }
         self.items.retain(|item| !same(item));
         self.last += 1;
@@ -205,7 +206,7 @@ mod tests {
         Host::Window { id, area }
     }
 
-    fn add(board: &mut Board, drawing: Drawing) -> Result<(), &'static str> {
+    fn add(board: &mut Board, drawing: Drawing) -> Result<(), String> {
         board.add(drawing, HOME, Host::default(), Instant::now())
     }
 
@@ -231,14 +232,11 @@ mod tests {
         for n in 0..KEPT {
             add(&mut board, kept(&n.to_string())).unwrap();
         }
-        assert_eq!(add(&mut board, kept("more")), Err(ERASE_FIRST));
+        let full = Err(format!("draw_limit: {ERASE_FIRST}"));
+        assert_eq!(add(&mut board, kept("more")), full);
         add(&mut board, answer("yes")).unwrap();
         add(&mut board, a_box("short")).unwrap();
-        assert_eq!(
-            add(&mut board, kept("short")),
-            Err(ERASE_FIRST),
-            "nor by drawing one again"
-        );
+        assert_eq!(add(&mut board, kept("short")), full, "nor by drawing one again");
         add(&mut board, kept("0")).unwrap();
         board.erase("0");
         add(&mut board, kept("more")).unwrap();

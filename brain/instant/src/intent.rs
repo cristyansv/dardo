@@ -106,10 +106,10 @@ impl Intent {
 }
 
 /// Why it cannot run here, in words for the user.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstantError {
     /// `open` does not take this address.
-    Address(&'static str),
+    Address(String),
     LongAddress,
     NoPointer,
 }

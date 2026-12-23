@@ -5,6 +5,7 @@
 use std::time::{Duration, Instant};
 
 use freefall_lines::Reach;
+use freefall_protocol::NotDone;
 use freefall_system::{Display, Handle, Point, Rect};
 
 use super::Runner;
@@ -43,7 +44,7 @@ const GLIDES_WITHIN: Duration = Duration::from_secs(2);
 const ARRIVED: f64 = 2.0;
 const COMES_TO_REST: Duration = Duration::from_millis(100);
 
-const NO_SUCH_TEXT: &str = "no_such_text: nothing on the page there has these words; scroll X Y down and look";
+const NO_SUCH_TEXT: &str = "nothing on the page there has these words; scroll X Y down and look";
 
 impl Runner {
     /// The same scroll by its distance in points, over what it is about.
@@ -83,7 +84,7 @@ impl Runner {
             None => Some(self.desk.window_of(app?, at)?.area.h * PAGE_OF_WINDOW),
         };
         let far = match reach {
-            Reach::Words(_) => return Err(Refusal::new(NO_SUCH_TEXT)),
+            Reach::Words(_) => return Err(Refusal::saying(NotDone::NoSuchText, NO_SUCH_TEXT)),
             Reach::Top => Some(-TO_THE_END),
             Reach::Bottom => Some(TO_THE_END),
             Reach::Pages(pages) => page().map(|page| page * pages),

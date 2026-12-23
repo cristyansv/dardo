@@ -6,17 +6,12 @@ use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use freefall_hands::{Action, Order, Refusal, Use};
 use freefall_lines::{Command, Verb, received};
-use freefall_protocol::{Mode, WireCommand};
+use freefall_protocol::{Mode, NotDone, WireCommand};
 use freefall_system::Point;
 
 use super::frames::Frames;
 use super::tables::Tables;
 use super::told::On;
-
-/// The brain names an element of a table that is gone: it plans again on a
-/// newer one.
-const STALE: &str = "stale_target";
-const OTHER_MODE: &str = "mode_unavailable";
 
 pub struct Wanted {
     /// The line as it was read.
@@ -45,16 +40,17 @@ impl Wanted {
         let mode = match line.mode {
             // To say what it would do is always fine.
             Some(Mode::DryRun) => Mode::DryRun,
-            Some(other) if other != mode => return Err(Refusal::new(OTHER_MODE)),
+            Some(other) if other != mode => return Err(Refusal::new(NotDone::ModeUnavailable)),
             _ => mode,
         };
         let row = match &line.element {
-            Some(element) => Some(tables.find(element).ok_or_else(|| Refusal::new(STALE))?),
+            // Of a table that is gone: the brain plans again on a newer one.
+            Some(element) => Some(tables.find(element).ok_or_else(|| Refusal::new(NotDone::StaleTarget))?),
             None => None,
         };
         let picture = frames.mapping(line.frame_seq);
         let size = picture.map(|picture| (picture.width, picture.height));
-        let command = received(line, size, row.map(|row| &row.info), false).map_err(Refusal::new)?;
+        let command = received(line, size, row.map(|row| &row.info), false).map_err(Refusal::told)?;
         let element = row.map(|row| (row.element.clone(), row.facts.clone()));
         let what = match (&command.verb, element) {
             (Verb::Say(_) | Verb::Done(_) | Verb::Note(_) | Verb::Task(_) | Verb::Inspect(_), _) => What::Nothing,
@@ -353,7 +349,7 @@ mod tests {
             (Mode::Background, Mode::Guide),
             (Mode::Drive, Mode::DryRun),
         ] {
-            assert_eq!(mode(Some(asked), chosen), Err(OTHER_MODE.into()));
+            assert_eq!(mode(Some(asked), chosen), Err("mode_unavailable".into()));
         }
     }
 }

@@ -141,7 +141,7 @@ impl Show {
                     }
                     let drawn = self.stage.draw(landing, now());
                     if let Some(done) = done {
-                        let _ = done.send(drawn.map_err(Refusal::new));
+                        let _ = done.send(drawn.map_err(Refusal::told));
                     }
                 }
                 Next::Followed(seen) => {

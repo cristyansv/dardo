@@ -1,7 +1,7 @@
 //! What stops the agent: the user's own mouse and keyboard, and the mode the
 //! session is in.
 
-use freefall_protocol::Mode;
+use freefall_protocol::{Mode, NotDone};
 
 /// On every event the agent posts, so that it is not taken for the user's.
 /// The Mac's hands use the same one.
@@ -93,12 +93,12 @@ impl InputArbiter {
 pub fn check_mode(session: Mode, line: Option<Mode>, bound: bool) -> Result<(), String> {
     if let Some(line) = line.filter(|line| *line != session) {
         let (line, session) = (line.as_str(), session.as_str());
-        return Err(format!("bad_command: mode {line} in a {session} session"));
+        return Err(NotDone::BadCommand.saying(format_args!("mode {line} in a {session} session")));
     }
     match session {
         // The brain sends none in this mode. If it did, it would not run.
-        Mode::Guide => Err("bad_command: guide mode never acts".into()),
-        Mode::Background if !bound => Err("no_target_app".into()),
+        Mode::Guide => Err(NotDone::BadCommand.saying("guide mode never acts")),
+        Mode::Background if !bound => Err(NotDone::NoTargetApp.as_str().into()),
         Mode::Background | Mode::DryRun | Mode::Drive => Ok(()),
     }
 }

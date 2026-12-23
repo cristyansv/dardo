@@ -1,5 +1,6 @@
 //! What a click on an element means, and whether it is still the same one.
 
+use freefall_protocol::NotDone;
 use freefall_system::{Facts, Handle, Rect};
 
 use crate::order::Refusal;
@@ -26,7 +27,7 @@ pub fn unchanged(element: &Handle, as_it_was: &Facts) -> Result<Facts, Refusal> 
             .is_some_and(|(now, then)| is_near(now, then))
     };
     let now = element.facts().filter(|now| same_name(now) && same_area(now));
-    now.ok_or_else(|| Refusal::new("stale_target"))
+    now.ok_or_else(|| Refusal::new(NotDone::StaleTarget))
 }
 
 /// Rounding alone moves it by less.

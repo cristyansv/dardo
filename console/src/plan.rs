@@ -5,6 +5,7 @@ use std::iter;
 pub use freefall_lines::Button;
 use freefall_lines::keys::{Key, is_modifier};
 use freefall_lines::{Command, Hold, Point, Verb};
+use freefall_protocol::NotDone;
 
 /// Where the pixels of one picture are on the screens.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,7 +92,9 @@ pub fn plan(line: &Command, picture: Option<&Mapping>) -> Result<Vec<PlannedEven
     use PlannedEvent::*;
     let go = |place: Point| {
         let there = picture.map(|picture| picture.to_global(place));
-        there.map(|(x, y)| MouseMove { x, y }).ok_or("no_frame_mapping")
+        there
+            .map(|(x, y)| MouseMove { x, y })
+            .ok_or(NotDone::NoFrameMapping.as_str())
     };
     let click = |place, button, times| {
         let presses = (0..times).flat_map(|_| [MouseDown { button }, MouseUp { button }]);

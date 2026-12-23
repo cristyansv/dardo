@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use freefall_lines::{Command, Deed, Effect, Hold, Verb, received};
 use freefall_protocol::brain::{AxElement, Platform};
-use freefall_protocol::{Mode, WireCommand};
+use freefall_protocol::{Mode, NotDone, WireCommand};
 
 use super::Client;
 use crate::plan::plan;
@@ -12,10 +12,8 @@ use crate::safety::check_mode;
 
 /// The element the brain names is gone, or another one by now: it plans again
 /// on what is there.
-const STALE: &str = "stale_target";
-const DISABLED: &str = "element_disabled";
-const FOCUS: &str =
-    "background_focus: focusing would steal the foreground in Background mode; use coordinates or Drive mode";
+const STALE: &str = NotDone::StaleTarget.as_str();
+const FOCUS: &str = "focusing would steal the foreground in Background mode; use coordinates or Drive mode";
 
 impl Client {
     /// A `wait` is the next line, and it is not over.
@@ -36,7 +34,7 @@ impl Client {
     /// What came of it, for the brain. The user hears of it as well.
     pub(super) fn carry_out(&mut self, order: &WireCommand) -> Result<(), String> {
         if self.stopping {
-            return Err("bad_command: stopped by the user".into());
+            return Err(NotDone::BadCommand.saying("stopped by the user"));
         }
         let line = match self.read(order) {
             Ok(line) => line,
@@ -60,7 +58,9 @@ impl Client {
         };
         self.words.push(match done.as_ref().map_err(String::as_str) {
             Ok(()) => in_words(&line),
-            Err(why @ "off_target_window") => format!("{}: not done, {why}. {}", in_words(&line), hint(&line)),
+            Err(why) if why == NotDone::OffTargetWindow.as_str() => {
+                format!("{}: not done, {why}. {}", in_words(&line), hint(&line))
+            }
             Err(why) => format!("{}: not done, {why}", in_words(&line)),
         });
         done
@@ -87,7 +87,7 @@ impl Client {
             }
             (Verb::Open(name), _) => return self.open(name),
             (Verb::Tab(_), _) => return self.cannot("go to a tab by its name"),
-            (Verb::Copy(_), _) => return Err("bad_command: this client cannot copy pictures".into()),
+            (Verb::Copy(_), _) => return Err(NotDone::BadCommand.saying("this client cannot copy pictures")),
             (Verb::Release(None), _) => {
                 return match mode {
                     Mode::DryRun => Ok(()),
@@ -111,7 +111,7 @@ impl Client {
     fn open(&self, name: &str) -> Result<(), String> {
         let program = |name: &str| name.trim().to_lowercase().trim_end_matches(".exe").to_owned();
         if self.terms.scope.app().is_some_and(|app| program(app) != program(name)) {
-            return Err("off_target_app".into());
+            return Err(NotDone::OffTargetApp.as_str().into());
         }
         self.cannot("open apps or folders")
     }
@@ -120,7 +120,7 @@ impl Client {
     fn cannot(&self, what: &str) -> Result<(), String> {
         match self.terms.mode {
             Mode::DryRun => Ok(()),
-            _ => Err(format!("bad_command: this client cannot {what} yet")),
+            _ => Err(NotDone::BadCommand.saying(format_args!("this client cannot {what} yet"))),
         }
     }
 
@@ -130,10 +130,10 @@ impl Client {
         let (rows, _) = self.elements(picture)?.ok_or(STALE)?;
         let element = rows.into_iter().find(|row| is_still(row, seen)).ok_or(STALE)?;
         if element.enabled == Some(false) && *deed != Deed::Focus {
-            return Err(DISABLED.into());
+            return Err(NotDone::ElementDisabled.as_str().into());
         }
         if self.terms.mode == Mode::Background && takes_the_focus(deed, &element.role) {
-            return Err(FOCUS.into());
+            return Err(NotDone::BackgroundFocus.saying(FOCUS));
         }
         match (self.terms.mode, self.terms.scope.binding()) {
             (Mode::DryRun, _) => Ok(()),

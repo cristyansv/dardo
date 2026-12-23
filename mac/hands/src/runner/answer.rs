@@ -3,15 +3,16 @@
 
 use std::time::{Duration, Instant};
 
+use freefall_protocol::NotDone;
+
+use super::Runner;
 use super::send::LOOK;
-use super::{Runner, STOPPED};
 use crate::aim::covered_by;
 use crate::brake::Ticket;
 use crate::order::{Action, Done, Refusal};
 use crate::plan::{Route, To};
 
-const NOT_TAKEN: &str =
-    "off_target_window: an answer card covers that place, and only its X takes a press; clear takes it away";
+const NOT_TAKEN: &str = "an answer card covers that place, and only its X takes a press; clear takes it away";
 
 /// One whose X was pressed goes within.
 const PATIENCE: Duration = Duration::from_millis(500);
@@ -41,12 +42,12 @@ impl Runner {
             };
             if done.at.elapsed() > PATIENCE {
                 return Err(Refusal {
-                    error: NOT_TAKEN.into(),
+                    error: NotDone::OffTargetWindow.saying(NOT_TAKEN).into(),
                     ..covered_by(&there.owner)
                 });
             }
             if !ticket.rest(LOOK) {
-                return Err(Refusal::new(STOPPED).since(done.at));
+                return Err(Refusal::new(NotDone::Interrupted).since(done.at));
             }
         }
     }

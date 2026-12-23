@@ -18,7 +18,7 @@ mod tests;
 use std::sync::Arc;
 use std::time::Instant;
 
-use freefall_protocol::Mode;
+use freefall_protocol::{Mode, NotDone};
 use freefall_system::{Desk, Handle, OwnWindows, Process};
 
 use crate::brake::Ticket;
@@ -31,13 +31,9 @@ use crate::poster::Poster;
 use crate::unread::Sent;
 use crate::workspace::Workspace;
 
-const GUIDE: &str = "guide_mode: Guide never acts; point, circle or say instead";
+const GUIDE: &str = "Guide never acts; point, circle or say instead";
 
-const NO_APP: &str = "no_target_app";
-
-const STOPPED: &str = "interrupted";
-
-const NO_PICTURE: &str = "bad_command: copy came without a picture";
+const NO_PICTURE: &str = "copy came without a picture";
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -91,8 +87,8 @@ impl Runner {
         }
         let menu = self.menu_of(order, scope);
         let done = match order {
-            _ if scope.mode == Mode::Guide => Err(Refusal::new(GUIDE)),
-            _ if !ticket.holds() => Err(Refusal::new(STOPPED)),
+            _ if scope.mode == Mode::Guide => Err(Refusal::saying(NotDone::GuideMode, GUIDE)),
+            _ if !ticket.holds() => Err(Refusal::new(NotDone::Interrupted)),
             Order::Act(action) => self.act(action, scope, selection, ticket),
             Order::Use(it) => self.use_element(it, scope, selection, ticket),
             Order::Open(name) => self.open(name, scope, ticket),
@@ -152,18 +148,18 @@ impl Runner {
 
     fn copy(&self, png: &[u8], mode: Mode) -> Result<Done, Refusal> {
         if !png.starts_with(PNG) || png.len() > LARGEST_PICTURE {
-            return Err(Refusal::new(NO_PICTURE));
+            return Err(Refusal::saying(NotDone::BadCommand, NO_PICTURE));
         }
         let at = Instant::now();
         let is_copied = mode == Mode::DryRun || self.workspace.copy(png);
         is_copied
             .then(|| Done::since(at))
-            .ok_or_else(|| Refusal::new("copy_failed"))
+            .ok_or_else(|| Refusal::new(NotDone::CopyFailed))
     }
 }
 
 fn no_app() -> Refusal {
-    Refusal::new(NO_APP)
+    Refusal::new(NotDone::NoTargetApp)
 }
 
 /// Whether the caret is surely where it was, or a text is on its way there.
