@@ -1,17 +1,20 @@
 //! What runs the models: ONNX Runtime, on the CPU.
 
 mod cohere;
+mod format;
 mod instead;
 mod mel;
 mod noise;
 mod orders;
 mod own_words;
 mod parakeet;
+mod pieces;
 mod runtime;
 mod steps;
 mod surest;
 #[cfg(test)]
 mod testing;
+mod unheard;
 mod vocabulary;
 mod worker;
 
@@ -59,6 +62,12 @@ trait Engine {
     /// `wave` is mono, from -1 to 1, at `RATE`. `run` can end the work from
     /// another thread.
     fn transcribe(&mut self, wave: &[f32], hints: &Hints, run: &RunOptions) -> ort::Result<String>;
+
+    /// Finds out a little of what makes it hear the next recording better, with
+    /// the same hints. `false`: it knows all that there is.
+    fn prepare(&mut self, _hints: &Hints) -> ort::Result<bool> {
+        Ok(false)
+    }
 }
 
 type LoadError = Box<dyn std::error::Error>;

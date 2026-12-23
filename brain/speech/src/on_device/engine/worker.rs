@@ -3,7 +3,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, LazyLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -115,12 +115,14 @@ struct Ready {
     spec: &'static str,
     engine: Box<dyn Engine>,
     used: Instant,
+    /// Of its last recording.
+    hints: Hints,
 }
 
 fn serve(requests: &Receiver<Request>, load: impl Fn(&SpeechModel, &Path) -> Loaded, stays: Duration) {
     runtime::hurry();
     let mut ready = None;
-    while let Ok(request) = requests.recv() {
+    while let Some(request) = next(requests, &mut ready) {
         if request.answer.is_closed() {
             continue;
         }
@@ -137,6 +139,27 @@ fn serve(requests: &Receiver<Request>, load: impl Fn(&SpeechModel, &Path) -> Loa
     }
 }
 
+/// Until it comes, the engine prepares for it. It does so little at a time that
+/// nobody who speaks waits for that.
+fn next(requests: &Receiver<Request>, ready: &mut Option<Ready>) -> Option<Request> {
+    let mut has_more = true;
+    loop {
+        match requests.try_recv() {
+            Err(TryRecvError::Empty) if has_more => {}
+            Err(TryRecvError::Empty) => return requests.recv().ok(),
+            request => return request.ok(),
+        }
+        let prepares = || {
+            let ready = ready.as_mut();
+            ready.is_some_and(|ready| ready.engine.prepare(&ready.hints).unwrap_or(false))
+        };
+        has_more = catch_unwind(AssertUnwindSafe(prepares)).unwrap_or_else(|_| {
+            *ready = None;
+            false
+        });
+    }
+}
+
 impl Request {
     fn run(
         &self,
@@ -149,8 +172,12 @@ impl Request {
             Some(ready) => ready.engine,
             None => self.open(load)?,
         };
-        let used = Instant::now();
-        let Ready { engine, .. } = ready.insert(Ready { spec, engine, used });
+        let Ready { engine, hints, .. } = ready.insert(Ready {
+            spec,
+            engine,
+            used: Instant::now(),
+            hints: self.recording.hints.clone(),
+        });
         let wave: Vec<f32> = resampled(&self.recording.samples, self.recording.rate, RATE)
             .map(|x| (x / 32_768.0) as f32)
             .collect();
@@ -158,7 +185,7 @@ impl Request {
             return Ok(String::new());
         }
         engine
-            .transcribe(&wave, &self.recording.hints, &self.run)
+            .transcribe(&wave, hints, &self.run)
             .map_err(|e| SpeechError::Local(format!("The speech model {spec} failed: {e}")))
     }
 
@@ -221,11 +248,13 @@ mod tests {
         b"\x08\x08B\x02\x10\r:7\n\x10\n\x01x\x12\x01y\"\x08Identity\x12\x01gZ\x0f\n\x01x\x12\n\
         \n\x08\x08\x01\x12\x04\n\x02\x08\x01b\x0f\n\x01y\x12\n\n\x08\x08\x01\x12\x04\n\x02\x08\x01";
 
-    /// An engine that says what happens to it. The languages are its script.
+    /// An engine that says what happens to it. The languages are its script,
+    /// and it prepares once for each word.
     struct Fake {
         spec: &'static str,
         events: Sender<String>,
         go: Arc<Mutex<Receiver<()>>>,
+        prepared: usize,
     }
 
     impl Fake {
@@ -257,6 +286,21 @@ mod tests {
             self.say(if done.is_ok() { "finishes" } else { "is stopped" });
             done.map(|()| format!("{} samples", wave.len()))
         }
+
+        fn prepare(&mut self, script: &Hints) -> ort::Result<bool> {
+            let Some(word) = script.words.get(self.prepared) else {
+                return Ok(false);
+            };
+            self.prepared += 1;
+            self.say("prepares");
+            match &**word {
+                "panic" => resume_unwind(Box::new("on purpose")),
+                "fail" => return Err(ort::Error::new("on purpose")),
+                "wait" => self.go.lock().unwrap().recv().unwrap(),
+                _ => {}
+            }
+            Ok(true)
+        }
     }
 
     struct Setup {
@@ -281,6 +325,7 @@ mod tests {
                 spec: model.spec,
                 events: say.clone(),
                 go: wait.clone(),
+                prepared: 0,
             };
             engine.say("loads");
             Ok(Box::new(engine))
@@ -316,6 +361,21 @@ mod tests {
         ) -> Result<String, String> {
             let text = self.worker.transcribe(model, store, recording(script)).await;
             text.map_err(|e| e.to_string())
+        }
+
+        /// What it prepares for is known once it has heard something.
+        async fn ask_with_words(&self, words: &[&str]) {
+            let mut recording = recording("");
+            recording.hints.words = words.iter().map(|word| (*word).into()).collect();
+            let store = Store::new(&Env::default());
+            self.worker.transcribe(&A, &store, recording).await.unwrap();
+        }
+
+        /// The next ones, which may still have to come.
+        fn wait_for(&self, events: &[&str]) {
+            for event in events {
+                assert_eq!(self.events.recv_timeout(Duration::from_secs(60)).unwrap(), *event);
+            }
         }
 
         async fn warm(&self, model: &'static SpeechModel) {
@@ -383,6 +443,40 @@ mod tests {
         t.go.send(()).unwrap();
         t.ask(&A, "").await.unwrap();
         assert_eq!(t.events(), ["a:1 is stopped", "a:1 hears", "a:1 finishes"]);
+    }
+
+    #[tokio::test]
+    async fn it_prepares_while_nobody_speaks() {
+        let t = setup();
+        t.ask_with_words(&["", "", ""]).await;
+        t.wait_for(&["a:1 loads", "a:1 hears", "a:1 finishes"]);
+        t.wait_for(&["a:1 prepares", "a:1 prepares", "a:1 prepares"]);
+        t.ask_with_words(&["", "", ""]).await;
+        assert_eq!(t.events(), ["a:1 hears", "a:1 finishes"], "it knows all of that");
+    }
+
+    #[tokio::test]
+    async fn who_speaks_does_not_wait_until_it_has_prepared() {
+        let t = setup();
+        let words = ["wait", ""];
+        t.ask_with_words(&words).await;
+        t.wait_for(&["a:1 loads", "a:1 hears", "a:1 finishes", "a:1 prepares"]);
+        let mut next = Box::pin(t.ask_with_words(&words));
+        assert!(next.as_mut().now_or_never().is_none());
+        t.go.send(()).unwrap();
+        next.await;
+        t.wait_for(&["a:1 hears", "a:1 finishes", "a:1 prepares"]);
+    }
+
+    #[tokio::test]
+    async fn what_goes_wrong_while_it_prepares_costs_nobody_an_answer() {
+        let t = setup();
+        t.ask_with_words(&["fail", "panic"]).await;
+        t.wait_for(&["a:1 loads", "a:1 hears", "a:1 finishes", "a:1 prepares"]);
+        t.ask_with_words(&["fail", "panic"]).await;
+        t.wait_for(&["a:1 hears", "a:1 finishes", "a:1 prepares", "a:1 leaves"]);
+        t.ask_with_words(&[]).await;
+        t.wait_for(&["a:1 loads", "a:1 hears", "a:1 finishes"]);
     }
 
     #[tokio::test]

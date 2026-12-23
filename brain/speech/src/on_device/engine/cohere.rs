@@ -1,22 +1,22 @@
 //! Cohere Transcribe 2 Nano: an encoder over the whole recording, then a
 //! decoder that writes one token at a time, in the language it is told.
 
-use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
 use ort::memory::Allocator;
 use ort::session::{RunOptions, Session, SessionInputValue, SessionOutputs};
 use ort::value::{DynValue, Tensor, TensorRef, ValueType};
-use serde::Deserialize;
 
-use super::mel::{BANDS, HOP, Mel};
+use super::format::{Format, Prompt};
+use super::mel::{BANDS, Mel, RATE};
 use super::noise::Noise;
-use super::orders::orders;
-use super::own_words::{OwnWords, Pieces};
+use super::own_words::OwnWords;
+use super::pieces::Pieces;
 use super::runtime::{open, open_encoder};
 use super::steps::{Decode, Step};
-use super::surest::{Known, Language};
+use super::surest::Known;
+use super::unheard::Unheard;
 use super::vocabulary::Vocabulary;
 use super::{Engine, Hints, LoadError};
 
@@ -24,12 +24,22 @@ pub(super) struct Cohere {
     format: Format,
     words: Vocabulary,
     pieces: Pieces,
+    ear: Ear,
+    decoder: Decoder,
+    unheard: Unheard,
+    /// While it finds that out.
+    silence: Option<Silence>,
+}
+
+/// Turns a recording into what the decoder reads of it.
+struct Ear {
     mel: Mel,
     noise: Noise,
+    /// How loud the noise under each recording is.
+    dither: f32,
     encoder: Session,
     /// Turns what the encoder heard into what every step of the decoder reads.
     cache_init: Session,
-    decoder: Decoder,
 }
 
 /// Writes one token at a time.
@@ -54,6 +64,13 @@ struct Heard {
     kept: Vec<DynValue>,
 }
 
+/// A second in which nobody says a word.
+struct Silence {
+    heard: Heard,
+    /// Where the decoder stands after all of the prompt but the language.
+    begun: Step<Vec<DynValue>>,
+}
+
 /// The decoder while it writes down one recording.
 struct Writer<'a> {
     decoder: &'a mut Decoder,
@@ -66,29 +83,33 @@ impl Cohere {
         let graph = |name: &str| folder.join(name).join("model.onnx");
         let (cache_init, decoder) = (open(&graph("cache_init"))?, open(&graph("decoder"))?);
         let words = Vocabulary::from_tokenizer(&fs::read_to_string(folder.join("tokenizer.json"))?)?;
+        let format: Format = serde_json::from_str(&fs::read_to_string(folder.join("manifest.json"))?)?;
         Ok(Cohere {
-            format: serde_json::from_str(&fs::read_to_string(folder.join("manifest.json"))?)?,
             pieces: Pieces::new(&words),
             words,
-            mel: Mel::new(),
-            noise: Noise::new(),
-            encoder: open_encoder(&graph("encoder"))?,
             decoder: Decoder {
                 feeds: feeds(&cache_init, &decoder)?,
                 session: decoder,
             },
-            cache_init,
+            ear: Ear {
+                mel: Mel::new(),
+                noise: Noise::new(),
+                dither: format.dither,
+                encoder: open_encoder(&graph("encoder"))?,
+                cache_init,
+            },
+            format,
+            unheard: Unheard::open(folder.join("unheard.json")),
+            silence: None,
         })
     }
+}
 
+impl Ear {
     fn hear(&mut self, wave: &[f32], run: &RunOptions) -> ort::Result<Heard> {
         // The model was trained with a little noise under every recording.
         let noise = self.noise.series(wave.len() as u32);
-        let wave: Vec<f32> = wave
-            .iter()
-            .zip(noise)
-            .map(|(x, n)| x + self.format.dither * n)
-            .collect();
+        let wave: Vec<f32> = wave.iter().zip(noise).map(|(x, n)| x + self.dither * n).collect();
         let rows = self.mel.rows(&wave);
         let count = rows.len() / BANDS;
         let mut mask = vec![true; count];
@@ -108,6 +129,33 @@ impl Cohere {
         let kept = self.cache_init.run_with_options(ort::inputs![&hidden, &mask], run)?;
         let kept = values(kept).collect();
         Ok(Heard { mask, kept })
+    }
+}
+
+impl Decoder {
+    fn writer<'a>(&'a mut self, heard: &'a Heard, run: &'a RunOptions) -> Writer<'a> {
+        Writer {
+            decoder: self,
+            heard,
+            run,
+        }
+    }
+}
+
+impl Silence {
+    fn new(ear: &mut Ear, decoder: &mut Decoder, prompt: &Prompt, run: &RunOptions) -> ort::Result<Silence> {
+        let heard = ear.hear(&[0.0; RATE as usize], run)?;
+        let begun = decoder.writer(&heard, run).begin(prompt)?;
+        Ok(Silence { heard, begun })
+    }
+}
+
+impl Writer<'_> {
+    /// Reads all of the prompt but the language.
+    fn begin(&mut self, prompt: &Prompt) -> ort::Result<Step<Vec<DynValue>>> {
+        let nothing = Step::new(vec![], empty_past(&self.decoder.session)?);
+        let read = |begun: Step<Vec<DynValue>>, token: &usize| self.read(*token, &begun.past);
+        prompt.beginning.iter().try_fold(nothing, read)
     }
 }
 
@@ -149,24 +197,14 @@ impl Engine for Cohere {
     fn transcribe(&mut self, wave: &[f32], hints: &Hints, run: &RunOptions) -> ort::Result<String> {
         let prompt = self.format.prompt(&hints.languages);
         let prompt = prompt.ok_or_else(|| ort::Error::new("it has no prompt for this language"))?;
+        let languages = prompt.languages(hints, &self.pieces, &self.unheard);
         let mut texts = vec![];
         for part in self.format.parts(wave) {
-            let heard = self.hear(part, run)?;
-            let mut begun = Step::new(vec![], empty_past(&self.decoder.session)?);
-            let mut writer = Writer {
-                decoder: &mut self.decoder,
-                heard: &heard,
-                run,
-            };
-            for token in &prompt.beginning {
-                begun = writer.read(*token, &begun.past)?;
-            }
-            let language = |(code, token): &(&str, usize)| Language {
-                token: *token,
-                orders: OwnWords::orders(&orders(code, &hints.apps), &self.pieces),
-            };
+            let heard = self.ear.hear(part, run)?;
+            let mut writer = self.decoder.writer(&heard, run);
+            let begun = writer.begin(&prompt)?;
             let known = Known {
-                languages: &prompt.languages.iter().map(language).collect::<Vec<_>>(),
+                languages: &languages,
                 words: &OwnWords::new(&hints.words, &self.pieces),
                 end: self.format.eos_token_id,
                 longest: self.format.max_length - prompt.beginning.len() - 1,
@@ -175,6 +213,34 @@ impl Engine for Cohere {
         }
         texts.retain(|text| !text.is_empty());
         Ok(texts.join(" "))
+    }
+
+    /// How rare one more of the orders is for it, in one of the ways to write it.
+    fn prepare(&mut self, hints: &Hints) -> ort::Result<bool> {
+        let Some(prompt) = self.format.prompt(&hints.languages) else {
+            return Ok(false);
+        };
+        let languages = prompt.languages(hints, &self.pieces, &self.unheard);
+        let texts = languages.iter().flat_map(|language| {
+            let texts = language.orders.unknown();
+            texts.map(|text| (language.token, text))
+        });
+        let mut unknown = texts.filter(|(language, text)| self.unheard.chance(*language, text).is_none());
+        let Some((language, text)) = unknown.next() else {
+            self.unheard.keep();
+            self.silence = None;
+            return Ok(false);
+        };
+        let run = &RunOptions::new()?;
+        let silence = match self.silence.take() {
+            Some(silence) => silence,
+            None => Silence::new(&mut self.ear, &mut self.decoder, &prompt, run)?,
+        };
+        let Silence { heard, begun } = self.silence.insert(silence);
+        let mut writer = self.decoder.writer(heard, run);
+        let step = writer.read(language, &begun.past)?;
+        self.unheard.learn(language, text, writer.chance(&step, text)?);
+        Ok(true)
     }
 }
 
@@ -225,106 +291,9 @@ fn without_the_last(shape: &[i64], kept: &[f32], last: usize) -> ([usize; 4], Ve
     ([1, heads, left, size], of_each_head.collect::<Vec<_>>().concat())
 }
 
-/// What the export says about itself (`manifest.json`).
-#[derive(Deserialize)]
-struct Format {
-    dither: f32,
-    max_chunk_samples: usize,
-    boundary_search_samples: usize,
-    energy_window_samples: usize,
-    eos_token_id: usize,
-    max_length: usize,
-    prompts: HashMap<String, Prompts>,
-}
-
-#[derive(Deserialize)]
-struct Prompts {
-    /// Asks for every word as it was said, not for a cleaned-up text.
-    verbatim: Vec<usize>,
-}
-
-/// What the decoder reads before it writes.
-#[derive(Debug, PartialEq)]
-struct Prompt<'a> {
-    /// The same for every language.
-    beginning: Vec<usize>,
-    /// The last token is the language, one of these, each with its code.
-    languages: Vec<(&'a str, usize)>,
-}
-
-impl Format {
-    fn prompt<'a>(&self, languages: &[&'a str]) -> Option<Prompt<'a>> {
-        let of = |code: &'a str| Some((code, self.prompts.get(code)?.verbatim.split_last()?));
-        let mut known: Vec<_> = languages.iter().filter_map(|code| of(code)).collect();
-        if known.is_empty() {
-            // It finds out by itself.
-            known.push(of("auto")?);
-        }
-        let (_, (_, beginning)) = known[0];
-        Some(Prompt {
-            beginning: beginning.to_vec(),
-            languages: known.iter().map(|(code, (last, _))| (*code, **last)).collect(),
-        })
-    }
-
-    /// The recording in parts the model can take, cut at the quietest moment
-    /// near the end of each. Parts with nothing in them are left out: from
-    /// silence the model writes words nobody said.
-    fn parts<'a>(&self, mut wave: &'a [f32]) -> Vec<&'a [f32]> {
-        let mut parts = vec![];
-        while !wave.is_empty() {
-            let (part, rest) = wave.split_at(self.cut(wave));
-            parts.push(part);
-            wave = rest;
-        }
-        parts.retain(|part| part.len() >= 2 * HOP && part.iter().any(|x| *x != 0.0));
-        parts
-    }
-
-    fn cut(&self, wave: &[f32]) -> usize {
-        if wave.len() <= self.max_chunk_samples {
-            return wave.len();
-        }
-        let from = self.max_chunk_samples - self.boundary_search_samples;
-        let window = self.energy_window_samples;
-        let energy = |samples: &[f32]| samples.iter().map(|x| x * x).sum::<f32>();
-        let quietest = wave[from..self.max_chunk_samples]
-            .chunks_exact(window)
-            .map(energy)
-            .enumerate()
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map_or(0, |(i, _)| i);
-        from + quietest * window + window / 2
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn format() -> Format {
-        serde_json::from_str(
-            r#"{"dither": 0, "max_chunk_samples": 1000, "boundary_search_samples": 400, "energy_window_samples": 100,
-                "eos_token_id": 3, "max_length": 9, "more": "is ignored", "prompts": {
-                    "es": {"verbatim": [7, 4, 169], "clean": [7, 5, 169]}, "en": {"verbatim": [7, 4, 62]},
-                    "auto": {"verbatim": [7, 4, 21]}}}"#,
-        )
-        .unwrap()
-    }
-
-    #[test]
-    fn a_prompt_asks_for_every_language_the_user_may_speak() {
-        for (languages, tokens) in [
-            (&["en", "es"][..], &[("en", 62), ("es", 169)][..]),
-            (&["es"], &[("es", 169)]),
-            (&["sv", "en"], &[("en", 62)]),
-            (&["sv"], &[("auto", 21)]),
-            (&[], &[("auto", 21)]),
-        ] {
-            let prompt = format().prompt(languages).unwrap();
-            assert_eq!((&prompt.beginning[..], &prompt.languages[..]), (&[7, 4][..], tokens));
-        }
-    }
 
     #[test]
     fn a_decoder_can_forget_the_last_tokens() {
@@ -335,18 +304,5 @@ mod tests {
             ([1, 2, 2, 2], vec![0.0, 1.0, 2.0, 3.0, 6.0, 7.0, 8.0, 9.0])
         );
         assert_eq!(without_the_last(&[1, 2, 3, 2], &kept, 0), ([1, 2, 3, 2], kept));
-    }
-
-    #[test]
-    fn a_long_recording_is_cut_where_it_is_quiet() {
-        let format = format();
-        let lengths = |wave: &[f32]| format.parts(wave).iter().map(|part| part.len()).collect::<Vec<_>>();
-        let mut wave = [0.5; 2400];
-        assert_eq!(lengths(&wave[..1000]), [1000]);
-        wave[810..880].fill(0.1);
-        assert_eq!(lengths(&wave), [850, 650, 900]);
-        // Silence and scraps are left out.
-        assert_eq!(lengths(&[0.0; 1000]), [0usize; 0]);
-        assert_eq!(lengths(&wave[..1100]), [850]);
     }
 }

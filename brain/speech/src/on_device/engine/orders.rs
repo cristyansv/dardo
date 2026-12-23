@@ -17,12 +17,15 @@ pub(super) struct Order {
     pub kind: Kind,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Kind {
     /// People say it alone, and much else is like it: "espero" is not "espera".
     Alone,
-    /// Nothing else that people say is like it: nobody says "tierra WhatsApp".
+    /// Nothing else that people say is like it: nobody says "con música" alone.
     Unique,
+    /// Nor "tierra WhatsApp". But there are hundreds of apps, and some are called
+    /// like something else that people open and close: "Notes".
+    App,
     /// It begins one, and what follows can be anything: "cierra la ventana".
     Begins,
 }
@@ -68,7 +71,7 @@ pub(super) fn orders(language: &str, apps: &[String]) -> Vec<Order> {
     orders.extend(one_of_a_kind.iter().map(|words| Order::new(*words, Kind::Unique)));
     orders.extend(verbs.map(|verb| Order::new(verb, Kind::Begins)));
     for app in apps.values() {
-        orders.extend(verbs.map(|verb| Order::new(format!("{verb} {app}"), Kind::Unique)));
+        orders.extend(verbs.map(|verb| Order::new(format!("{verb} {app}"), Kind::App)));
     }
     orders
 }
@@ -85,10 +88,12 @@ mod tests {
     #[test]
     fn every_app_of_this_computer_can_be_opened_and_closed() {
         for (language, open, close) in [("es", "abre", "cierra"), ("en", "open", "close")] {
-            let orders = expected(language, &["Kiosk"]);
+            let orders = orders(language, &["Kiosk".into()]);
             for app in ["Kiosk", "WhatsApp"] {
                 for verb in [open, close] {
-                    assert!(orders.contains(&format!("{verb} {app}")), "{verb} {app}");
+                    let order = format!("{verb} {app}");
+                    let is_expected = |other: &Order| other.words == order && other.kind == Kind::App;
+                    assert!(orders.iter().any(is_expected), "{order}");
                 }
             }
         }
