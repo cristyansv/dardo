@@ -24,6 +24,8 @@ const RECENT: Duration = Duration::from_secs(5);
 
 /// So many letters tell a text by its end.
 const END: usize = 24;
+/// Fewer in one piece with their Return are sent as if somebody had typed them (measured with Claude Code).
+const AS_PASTED: usize = 60;
 /// What some show in place of a text that is longer than this: "[Pasted text #1]", "[Pasted Content 1024 chars]".
 const PASTED: &str = "[Pasted";
 const LONG: usize = 500;
@@ -76,9 +78,23 @@ pub struct Echo {
     end: String,
     letters: usize,
     at: Option<Instant>,
+    /// What it showed before a text that would count as pasted. The same text can stand there from an earlier time.
+    before: String,
 }
 
 impl Echo {
+    /// Before these go to a terminal.
+    pub fn begins(&mut self, events: &[Event], desk: &dyn Desk, terminal: i32) {
+        let texts = events.iter().filter_map(|event| match &event.input {
+            Input::Text(text) => Some(text.chars().count()),
+            _ => None,
+        });
+        if texts.sum::<usize>() >= AS_PASTED {
+            let field = desk.elements(terminal).focused();
+            self.before = field.and_then(|field| shown(&field)).unwrap_or_default();
+        }
+    }
+
     /// It went out, to a terminal or elsewhere.
     pub fn note(&mut self, input: &Input, is_terminal: bool) {
         match input {
@@ -119,10 +135,14 @@ impl Echo {
 
     /// `None`: it does not say what it shows.
     fn is_in(&self, field: &Handle) -> Option<bool> {
-        let shown = field.value()?;
-        let is_pasted = self.letters >= LONG && shown.contains(PASTED);
-        Some(is_pasted || letters(&shown).collect::<String>().contains(&self.end))
+        let shown = shown(field)?;
+        let is_new = |text: &str| shown.matches(text).count() > self.before.matches(text).count();
+        Some(self.letters >= LONG && is_new(PASTED) || is_new(&self.end))
     }
+}
+
+fn shown(field: &Handle) -> Option<String> {
+    Some(letters(&field.value()?).collect())
 }
 
 /// Without what a program puts between them so that they fit into its window,
@@ -150,10 +170,14 @@ mod tests {
 
     /// A terminal in front. It shows this once it was asked so many times.
     fn desk(shows: &str, late: usize) -> (FakeDesk, Arc<FakeElement>) {
+        desk_after("$ ", shows, late)
+    }
+
+    fn desk_after(before: &str, shows: &str, late: usize) -> (FakeDesk, Arc<FakeElement>) {
         let desk = FakeDesk::new();
         desk.open_app(SPOTLIGHT, "Spotlight", "com.apple.Spotlight");
         desk.open_app(TERMINAL, "Terminal", "com.apple.Terminal");
-        let field = FakeElement::new("AXTextArea").with("AXValue", Attribute::Text("$ ".into()));
+        let field = FakeElement::new("AXTextArea").with("AXValue", Attribute::Text(before.into()));
         let field = field.writing().late(late);
         field.set("AXValue", Attribute::Text(shows.into()));
         let root = FakeElement::new("AXApplication").of(TERMINAL);
@@ -189,6 +213,33 @@ mod tests {
         assert_eq!(returns(&mut typed(&[text]), shown, 1), (true, 2, true));
         let long = "word ".repeat(200);
         assert!(returns(&mut typed(&[&long]), "> [Pasted text #1 +3 lines]", 2).0);
+    }
+
+    /// The program there read none of it yet, and would take text and Return for something pasted.
+    #[test]
+    fn what_is_there_from_before_is_not_this_text() {
+        let goes = |before: &str, text: &str, shows: &str, late: usize| {
+            let (desk, field) = desk_after(before, shows, late);
+            let mut echo = Echo::default();
+            let event = Event {
+                input: Input::Text(text.into()),
+                flags: 0,
+            };
+            echo.begins(std::slice::from_ref(&event), &desk, TERMINAL);
+            echo.note(&event.input, true);
+            let goes = echo.wait(&RETURN, &desk, TERMINAL, &Brake::default().ticket());
+            (goes.is_ok(), field.reads())
+        };
+        let text = "Look at the tests that failed tonight and tell me which of them are new";
+        let before = format!("❯ {text}\n⏺ None of them.\n❯ ");
+        let after = format!("{before}{text}");
+        assert_eq!(goes(&before, text, &after, 5), (true, 6));
+        assert!(!goes(&before, text, &before, 0).0, "it never came");
+        let long = "word ".repeat(200);
+        let (before, after) = ("❯ [Pasted text #1]\n❯ ", "❯ [Pasted text #1]\n❯ [Pasted text #2]");
+        assert_eq!(goes(before, &long, after, 5), (true, 6));
+        // Of a short one and its Return nobody thinks that they are pasted.
+        assert_eq!(goes("❯ go on\n❯ ", "go on", "❯ go on\n❯ go on", 5), (true, 1));
     }
 
     #[test]

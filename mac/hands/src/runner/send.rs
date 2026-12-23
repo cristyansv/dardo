@@ -54,6 +54,9 @@ impl Runner {
             None => events.into(),
         };
         let at = Instant::now();
+        if let Some(app) = terminal {
+            self.echo.begins(&events, &*self.desk, app);
+        }
         let since = |refused: Refusal| refused.since(at);
         let mut unread = false;
         // A shortcut goes out as a whole, or not at all.
