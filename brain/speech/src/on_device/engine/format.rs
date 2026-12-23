@@ -5,7 +5,13 @@ use std::collections::HashMap;
 
 use serde::Deserialize;
 
+use super::Hints;
 use super::mel::HOP;
+use super::orders::orders;
+use super::own_words::OwnWords;
+use super::pieces::Pieces;
+use super::surest::Language;
+use super::unheard::Unheard;
 
 /// `manifest.json`
 #[derive(Deserialize)]
@@ -31,7 +37,17 @@ pub(super) struct Prompt<'a> {
     /// The same for every language.
     pub beginning: Vec<usize>,
     /// The last token is the language, one of these, each with its code.
-    pub languages: Vec<(&'a str, usize)>,
+    languages: Vec<(&'a str, usize)>,
+}
+
+impl Prompt<'_> {
+    pub fn languages<'a>(&self, hints: &Hints, pieces: &'a Pieces, unheard: &Unheard) -> Vec<Language<'a>> {
+        let languages = self.languages.iter().map(|(code, token)| Language {
+            token: *token,
+            orders: OwnWords::orders(&orders(code, &hints.apps), pieces, |text| unheard.chance(*token, text)),
+        });
+        languages.collect()
+    }
 }
 
 impl Format {

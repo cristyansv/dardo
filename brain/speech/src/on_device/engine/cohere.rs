@@ -8,15 +8,15 @@ use ort::memory::Allocator;
 use ort::session::{RunOptions, Session, SessionInputValue, SessionOutputs};
 use ort::value::{DynValue, Tensor, TensorRef, ValueType};
 
-use super::format::Format;
-use super::mel::{BANDS, Mel};
+use super::format::{Format, Prompt};
+use super::mel::{BANDS, Mel, RATE};
 use super::noise::Noise;
-use super::orders::orders;
 use super::own_words::OwnWords;
 use super::pieces::Pieces;
 use super::runtime::{open, open_encoder};
 use super::steps::{Decode, Step};
-use super::surest::{Known, Language};
+use super::surest::Known;
+use super::unheard::Unheard;
 use super::vocabulary::Vocabulary;
 use super::{Engine, Hints, LoadError};
 
@@ -24,12 +24,22 @@ pub(super) struct Cohere {
     format: Format,
     words: Vocabulary,
     pieces: Pieces,
+    ear: Ear,
+    decoder: Decoder,
+    unheard: Unheard,
+    /// While it finds that out.
+    silence: Option<Silence>,
+}
+
+/// Turns a recording into what the decoder reads of it.
+struct Ear {
     mel: Mel,
     noise: Noise,
+    /// How loud the noise under each recording is.
+    dither: f32,
     encoder: Session,
     /// Turns what the encoder heard into what every step of the decoder reads.
     cache_init: Session,
-    decoder: Decoder,
 }
 
 /// Writes one token at a time.
@@ -54,6 +64,13 @@ struct Heard {
     kept: Vec<DynValue>,
 }
 
+/// A second in which nobody says a word.
+struct Silence {
+    heard: Heard,
+    /// Where the decoder stands after all of the prompt but the language.
+    begun: Step<Vec<DynValue>>,
+}
+
 /// The decoder while it writes down one recording.
 struct Writer<'a> {
     decoder: &'a mut Decoder,
@@ -66,29 +83,33 @@ impl Cohere {
         let graph = |name: &str| folder.join(name).join("model.onnx");
         let (cache_init, decoder) = (open(&graph("cache_init"))?, open(&graph("decoder"))?);
         let words = Vocabulary::from_tokenizer(&fs::read_to_string(folder.join("tokenizer.json"))?)?;
+        let format: Format = serde_json::from_str(&fs::read_to_string(folder.join("manifest.json"))?)?;
         Ok(Cohere {
-            format: serde_json::from_str(&fs::read_to_string(folder.join("manifest.json"))?)?,
             pieces: Pieces::new(&words),
             words,
-            mel: Mel::new(),
-            noise: Noise::new(),
-            encoder: open_encoder(&graph("encoder"))?,
             decoder: Decoder {
                 feeds: feeds(&cache_init, &decoder)?,
                 session: decoder,
             },
-            cache_init,
+            ear: Ear {
+                mel: Mel::new(),
+                noise: Noise::new(),
+                dither: format.dither,
+                encoder: open_encoder(&graph("encoder"))?,
+                cache_init,
+            },
+            format,
+            unheard: Unheard::open(folder.join("unheard.json")),
+            silence: None,
         })
     }
+}
 
+impl Ear {
     fn hear(&mut self, wave: &[f32], run: &RunOptions) -> ort::Result<Heard> {
         // The model was trained with a little noise under every recording.
         let noise = self.noise.series(wave.len() as u32);
-        let wave: Vec<f32> = wave
-            .iter()
-            .zip(noise)
-            .map(|(x, n)| x + self.format.dither * n)
-            .collect();
+        let wave: Vec<f32> = wave.iter().zip(noise).map(|(x, n)| x + self.dither * n).collect();
         let rows = self.mel.rows(&wave);
         let count = rows.len() / BANDS;
         let mut mask = vec![true; count];
@@ -108,6 +129,33 @@ impl Cohere {
         let kept = self.cache_init.run_with_options(ort::inputs![&hidden, &mask], run)?;
         let kept = values(kept).collect();
         Ok(Heard { mask, kept })
+    }
+}
+
+impl Decoder {
+    fn writer<'a>(&'a mut self, heard: &'a Heard, run: &'a RunOptions) -> Writer<'a> {
+        Writer {
+            decoder: self,
+            heard,
+            run,
+        }
+    }
+}
+
+impl Silence {
+    fn new(ear: &mut Ear, decoder: &mut Decoder, prompt: &Prompt, run: &RunOptions) -> ort::Result<Silence> {
+        let heard = ear.hear(&[0.0; RATE as usize], run)?;
+        let begun = decoder.writer(&heard, run).begin(prompt)?;
+        Ok(Silence { heard, begun })
+    }
+}
+
+impl Writer<'_> {
+    /// Reads all of the prompt but the language.
+    fn begin(&mut self, prompt: &Prompt) -> ort::Result<Step<Vec<DynValue>>> {
+        let nothing = Step::new(vec![], empty_past(&self.decoder.session)?);
+        let read = |begun: Step<Vec<DynValue>>, token: &usize| self.read(*token, &begun.past);
+        prompt.beginning.iter().try_fold(nothing, read)
     }
 }
 
@@ -149,24 +197,14 @@ impl Engine for Cohere {
     fn transcribe(&mut self, wave: &[f32], hints: &Hints, run: &RunOptions) -> ort::Result<String> {
         let prompt = self.format.prompt(&hints.languages);
         let prompt = prompt.ok_or_else(|| ort::Error::new("it has no prompt for this language"))?;
+        let languages = prompt.languages(hints, &self.pieces, &self.unheard);
         let mut texts = vec![];
         for part in self.format.parts(wave) {
-            let heard = self.hear(part, run)?;
-            let mut begun = Step::new(vec![], empty_past(&self.decoder.session)?);
-            let mut writer = Writer {
-                decoder: &mut self.decoder,
-                heard: &heard,
-                run,
-            };
-            for token in &prompt.beginning {
-                begun = writer.read(*token, &begun.past)?;
-            }
-            let language = |(code, token): &(&str, usize)| Language {
-                token: *token,
-                orders: OwnWords::orders(&orders(code, &hints.apps), &self.pieces),
-            };
+            let heard = self.ear.hear(part, run)?;
+            let mut writer = self.decoder.writer(&heard, run);
+            let begun = writer.begin(&prompt)?;
             let known = Known {
-                languages: &prompt.languages.iter().map(language).collect::<Vec<_>>(),
+                languages: &languages,
                 words: &OwnWords::new(&hints.words, &self.pieces),
                 end: self.format.eos_token_id,
                 longest: self.format.max_length - prompt.beginning.len() - 1,
@@ -175,6 +213,34 @@ impl Engine for Cohere {
         }
         texts.retain(|text| !text.is_empty());
         Ok(texts.join(" "))
+    }
+
+    /// How rare one more of the orders is for it, in one of the ways to write it.
+    fn prepare(&mut self, hints: &Hints) -> ort::Result<bool> {
+        let Some(prompt) = self.format.prompt(&hints.languages) else {
+            return Ok(false);
+        };
+        let languages = prompt.languages(hints, &self.pieces, &self.unheard);
+        let texts = languages.iter().flat_map(|language| {
+            let texts = language.orders.unknown();
+            texts.map(|text| (language.token, text))
+        });
+        let mut unknown = texts.filter(|(language, text)| self.unheard.chance(*language, text).is_none());
+        let Some((language, text)) = unknown.next() else {
+            self.unheard.keep();
+            self.silence = None;
+            return Ok(false);
+        };
+        let run = &RunOptions::new()?;
+        let silence = match self.silence.take() {
+            Some(silence) => silence,
+            None => Silence::new(&mut self.ear, &mut self.decoder, &prompt, run)?,
+        };
+        let Silence { heard, begun } = self.silence.insert(silence);
+        let mut writer = self.decoder.writer(heard, run);
+        let step = writer.read(language, &begun.past)?;
+        self.unheard.learn(language, text, writer.chance(&step, text)?);
+        Ok(true)
     }
 }
 

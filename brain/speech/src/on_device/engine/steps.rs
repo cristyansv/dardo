@@ -18,6 +18,17 @@ pub(super) trait Decode {
 
     /// What it had kept before it read the last ones, which are so many.
     fn before(&self, past: &Self::Past, last: usize) -> ort::Result<Self::Past>;
+
+    /// The logarithm of the chance that these tokens come after that step.
+    fn chance(&mut self, step: &Step<Self::Past>, tokens: &[usize]) -> ort::Result<f32> {
+        let [next, others @ ..] = tokens else { return Ok(0.0) };
+        let chance = step.chance(*next);
+        if others.is_empty() {
+            return Ok(chance);
+        }
+        let step = self.read(*next, &step.past)?;
+        Ok(chance + self.chance(&step, others)?)
+    }
 }
 
 /// Where a decoder stands after the tokens so far.
@@ -57,6 +68,8 @@ pub(super) struct Steps<'a, D: Decode> {
     pub decoder: &'a mut D,
     /// Where it stands after these tokens.
     read: HashMap<Vec<usize>, Rc<Step<D::Past>>>,
+    /// So many tokens it has read here.
+    pub reads: usize,
 }
 
 impl<'a, D: Decode> Steps<'a, D> {
@@ -64,6 +77,7 @@ impl<'a, D: Decode> Steps<'a, D> {
         Steps {
             decoder,
             read: HashMap::new(),
+            reads: 0,
         }
     }
 
@@ -74,6 +88,7 @@ impl<'a, D: Decode> Steps<'a, D> {
             return Ok(step.clone());
         }
         let step = Rc::new(self.decoder.read(token, &step.past)?);
+        self.reads += 1;
         if tokens.len() <= SHORT {
             self.read.insert(tokens, step.clone());
         }
@@ -83,6 +98,7 @@ impl<'a, D: Decode> Steps<'a, D> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::testing::*;
     use super::*;
 
     #[test]
@@ -92,5 +108,23 @@ mod tests {
         let half = step(&[-1e9, 100.0, 100.0]);
         assert_eq!((half.first, half.chance(2)), (1, half.chance(1)));
         assert!((half.chance(1).exp() - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn several_tokens_are_as_likely_as_each_after_the_others() {
+        let next = |after: &[usize]| match after {
+            [] => vec![(SU, 20.0), (STAY, 20.0)],
+            [SU] => vec![(PER, 20.0)],
+            _ => vec![(BASE, 20.0), (DOT, 20.0)],
+        };
+        for (tokens, likely, read) in [
+            (&[SU, PER, BASE][..], 0.25, &[&[SU][..], &[SU, PER]][..]),
+            (&[STAY], 0.5, &[]),
+            (&[], 1.0, &[]),
+        ] {
+            let (chance, reads) = chance(tokens, next);
+            assert!((chance.exp() - likely).abs() < 1e-3, "{tokens:?}: {chance}");
+            assert_eq!(reads, read, "nothing comes after the last one");
+        }
     }
 }

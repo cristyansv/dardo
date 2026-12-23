@@ -12,18 +12,37 @@ use crate::on_device::spelling::letters;
 /// like it.
 const WORTH: f32 = 1.0;
 /// The same for an order, which takes the place of a whole text and may be like
-/// nothing in it. With 1, "open them" is "open Home".
+/// nothing in it.
 const WORTH_OF_AN_ORDER: f32 = 0.75;
 /// But no more than this for each of its letters that is wrong in the text: when
 /// that is one, they said another word, "espero" and not "espera".
 const WORTH_OF_WHAT_IS_WRONG: f32 = 1.5;
-/// An order that is one of a kind is worth no more than this, whatever is wrong.
-/// With two more, a misheard name of an app becomes that of another one.
-const WORTH_OF_A_UNIQUE_ONE: f32 = 8.0;
+/// An order that is one of a kind is worth this, whatever is wrong.
+const WORTH_OF_A_UNIQUE_ONE: f32 = 7.0;
+/// And one about an app, until it is known how rare that is: a model writes "close
+/// notes" whenever it sounds like that, and "cierra Ghostty" never. So it is asked
+/// how likely each is where [nobody says a word](super::unheard), and this much of
+/// that counts,
+const WORTH_OF_A_RARE_ONE: f32 = 0.7;
+/// from here on,
+const NOT_RARE: f32 = -26.0;
+/// but no less than this, with which "open YouTube" goes before "open your tube",
+const WORTH_AT_LEAST: f32 = 2.0;
+/// and no more than this.
+const WORTH_AT_MOST: f32 = 14.0;
 
 pub(super) struct OwnWords<'a> {
     pieces: &'a Pieces,
-    words: Vec<(Rc<Word>, Kind)>,
+    words: Vec<Expected>,
+}
+
+/// Somebody may say it.
+struct Expected {
+    word: Rc<Word>,
+    kind: Kind,
+    /// The logarithm of the chance of an order about an app where nobody says a
+    /// word, once the model was asked.
+    unheard: Option<f32>,
 }
 
 /// In one of the words, while a text is written.
@@ -40,19 +59,31 @@ impl<'a> OwnWords<'a> {
     pub fn new(words: &[impl AsRef<str>], pieces: &'a Pieces) -> OwnWords<'a> {
         let words = words.iter().map(|word| letters(word.as_ref()));
         let words = words.filter(|letters| !letters.is_empty());
+        let word = |letters: String| Expected {
+            word: pieces.word(&letters, Kind::Alone),
+            kind: Kind::Alone,
+            unheard: None,
+        };
         OwnWords {
             pieces,
-            words: words.map(|word| (pieces.word(&word), Kind::Alone)).collect(),
+            words: words.map(word).collect(),
         }
     }
 
-    pub fn orders(orders: &[Order], pieces: &'a Pieces) -> OwnWords<'a> {
+    /// `unheard`: how likely the model is to write this where nobody says a word.
+    pub fn orders(orders: &[Order], pieces: &'a Pieces, unheard: impl Fn(&[usize]) -> Option<f32>) -> OwnWords<'a> {
+        let word = |order: &Order| {
+            let word = pieces.word(&order.words, order.kind);
+            let ways: Option<Vec<f32>> = word.as_written.iter().map(|written| unheard(written)).collect();
+            Expected {
+                word,
+                kind: order.kind,
+                unheard: ways.and_then(|ways| ways.into_iter().reduce(f32::max)),
+            }
+        };
         OwnWords {
             pieces,
-            words: orders
-                .iter()
-                .map(|order| (pieces.word(&order.words), order.kind))
-                .collect(),
+            words: orders.iter().map(word).collect(),
         }
     }
 
@@ -64,8 +95,8 @@ impl<'a> OwnWords<'a> {
 
     /// The pieces that go on with the word, with the places they lead to.
     pub fn on(&self, place: Place) -> impl Iterator<Item = (usize, Place)> {
-        let pieces = self.words[place.word].0.pieces.get(place.letters).into_iter().flatten();
-        pieces.map(move |(piece, letters)| {
+        let ways = self.word(place).ways.get(place.letters).into_iter().flatten();
+        ways.map(move |(piece, letters)| {
             let place = Place {
                 letters: *letters,
                 ..place
@@ -76,7 +107,7 @@ impl<'a> OwnWords<'a> {
 
     /// The word is whole, and this piece does not go on with it.
     pub fn is_over(&self, place: Place, next: usize) -> bool {
-        self.words[place.word].0.pieces.len() == place.letters && self.pieces.begins(next) != Begins::Within
+        self.letters(place) == place.letters && self.pieces.begins(next) != Begins::Within
     }
 
     pub fn worth(&self, place: Place) -> f32 {
@@ -84,27 +115,45 @@ impl<'a> OwnWords<'a> {
     }
 
     pub fn kind(&self, order: Place) -> Kind {
-        self.words[order.word].1
+        self.words[order.word].kind
     }
 
     /// A text that is written for this order has more than that.
     pub fn goes_on(&self, order: Place, text: &[usize]) -> bool {
-        self.written(text).len() > self.words[order.word].0.letters.len()
+        self.written(text).len() > self.word(order).letters.len()
     }
 
     /// What an order is worth in the place of this text.
     pub fn worth_instead_of(&self, place: Place, text: &[usize]) -> f32 {
-        let word = &self.words[place.word].0;
-        let most = match self.kind(place) {
-            Kind::Unique if !self.has_one_of(word, text) => WORTH_OF_A_UNIQUE_ONE,
-            _ => WORTH_OF_WHAT_IS_WRONG * self.wrong(word, text) as f32,
-        };
-        most.min(WORTH_OF_AN_ORDER * self.letters(place) as f32)
+        let Expected { word, kind, unheard } = &self.words[place.word];
+        if matches!(kind, Kind::Unique | Kind::App) && !self.has_one_of(word, text) {
+            let worth =
+                |unheard: f32| (WORTH_OF_A_RARE_ONE * (NOT_RARE - unheard)).clamp(WORTH_AT_LEAST, WORTH_AT_MOST);
+            return unheard.map_or(WORTH_OF_A_UNIQUE_ONE, worth);
+        }
+        let wrong = WORTH_OF_WHAT_IS_WRONG * self.wrong(word, text) as f32;
+        wrong.min(WORTH_OF_AN_ORDER * self.letters(place) as f32)
+    }
+
+    /// The orders of which nobody knows yet how rare they are, though that counts:
+    /// in each way that a model writes them.
+    pub fn unknown(&self) -> impl Iterator<Item = &[usize]> {
+        let unknown = self.words.iter().filter(|expected| expected.unheard.is_none());
+        unknown.flat_map(|expected| expected.word.as_written.iter().map(|written| &**written))
+    }
+
+    /// How much of the word is written, from 0 to 1.
+    pub fn share(&self, place: Place) -> f32 {
+        place.letters as f32 / self.letters(place) as f32
     }
 
     /// How long the word is. It has no more pieces than that.
     pub fn letters(&self, place: Place) -> usize {
-        self.words[place.word].0.pieces.len()
+        self.word(place).ways.len()
+    }
+
+    fn word(&self, place: Place) -> &Word {
+        &self.words[place.word].word
     }
 
     /// The text begins with something that is like the word: what is heard
@@ -115,14 +164,14 @@ impl<'a> OwnWords<'a> {
     /// too. And where a word of theirs stands, nothing is wrong, and no other
     /// one may take a part of it.
     pub fn is_like(&self, place: Place, text: &[usize]) -> bool {
-        let word = &self.words[place.word].0;
+        let word = self.word(place);
         let wrong = self.wrong(word, text);
-        if wrong == 0 || 2 * wrong > word.pieces.len() {
+        if wrong == 0 || 2 * wrong > word.ways.len() {
             return false;
         }
         let mut before = 0;
         for (at, piece) in text.iter().enumerate() {
-            if before >= word.pieces.len() {
+            if before >= word.ways.len() {
                 break;
             }
             let later = &text[at..];
@@ -158,8 +207,8 @@ impl<'a> OwnWords<'a> {
     /// The text has one of these words in it, also as a part of a longer one.
     pub fn is_one_in(&self, text: &[usize], counts: impl Fn(Kind) -> bool) -> bool {
         let letters = self.written(text);
-        let mut words = self.words.iter().filter(|(_, kind)| counts(*kind));
-        words.any(|(word, _)| letters.contains(&word.letters))
+        let mut words = self.words.iter().filter(|expected| counts(expected.kind));
+        words.any(|expected| letters.contains(&expected.word.letters))
     }
 
     fn written(&self, text: &[usize]) -> String {
@@ -169,7 +218,11 @@ impl<'a> OwnWords<'a> {
     /// The text begins with one of the words, written in any way, and with so
     /// many tokens.
     pub fn there(&self, text: &[usize]) -> Option<usize> {
-        self.words.iter().filter_map(|(word, _)| self.tokens(word, text)).max()
+        let tokens = self
+            .words
+            .iter()
+            .filter_map(|expected| self.tokens(&expected.word, text));
+        tokens.max()
     }
 
     fn tokens(&self, word: &Word, text: &[usize]) -> Option<usize> {
@@ -205,6 +258,8 @@ fn apart(word: &str, text: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use super::super::vocabulary::Vocabulary;
     use super::*;
 
@@ -212,30 +267,6 @@ mod tests {
 
     fn pieces() -> Pieces {
         Pieces::new(&Vocabulary::from_lines(PIECES))
-    }
-
-    #[test]
-    fn an_order_is_written_word_by_word() {
-        let pieces = pieces();
-        let is_written = |words: OwnWords, text: &[usize]| {
-            let place = words.begin(0).next().unwrap();
-            written(&words, place, text).is_some_and(|place| words.is_over(place, 8))
-        };
-        let orders = |words: &str| OwnWords::orders(&[Order::new(words, Kind::Alone)], &pieces);
-        for (text, by_word) in [(&[1, 2][..], true), (&[1, 3], false), (&[1, 9, 3], false)] {
-            assert_eq!(is_written(orders("supa base"), text), by_word, "{text:?}");
-        }
-        for (order, text, is_one) in [
-            ("monica s", &[10, 11, 4][..], true),
-            ("monicas", &[10, 11, 7], true),
-            ("monica s", &[10, 11, 7], false),
-        ] {
-            assert_eq!(is_written(orders(order), text), is_one, "{order}: {text:?}");
-        }
-        assert!(
-            is_written(OwnWords::new(&["supa base"], &pieces), &[1, 3]),
-            "a word of theirs may be one"
-        );
     }
 
     /// The one word there is, before its first letter.
@@ -264,6 +295,7 @@ mod tests {
             ("Monica", &[&[10, 11]], &[&[11]]),
             // Not with the end of another one.
             ("base", &[&[2]], &[&[3]]),
+            ("supa base", &[&[1, 3]], &[]),
         ] {
             let (words, place) = word(letters, &pieces);
             for way in ways {
@@ -318,31 +350,55 @@ mod tests {
         }
     }
 
+    /// "Close notes" is worth less than "cierra Ghostty".
     #[test]
-    fn an_order_that_is_one_of_a_kind_is_worth_more_whatever_is_wrong() {
+    fn an_order_about_an_app_is_worth_what_it_is_rare() {
         let pieces = pieces();
-        let stay = 13;
-        for (order, worth) in [
-            ("supa base", 8.0 * WORTH_OF_AN_ORDER),
-            ("stage supa base", WORTH_OF_A_UNIQUE_ONE),
+        let order = Order::new("supa BASE", Kind::App);
+        let ways = &pieces.word(&order.words, order.kind).as_written;
+        for (as_called, in_small, worth) in [
+            (None, None, WORTH_OF_A_UNIQUE_ONE),
+            (Some(-90.0), None, WORTH_OF_A_UNIQUE_ONE),
+            (Some(-20.0), Some(-90.0), WORTH_AT_LEAST),
+            (Some(-90.0), Some(NOT_RARE), WORTH_AT_LEAST),
+            (Some(-31.0), Some(-40.0), 3.5),
+            (Some(-90.0), Some(-90.0), WORTH_AT_MOST),
         ] {
-            let words = OwnWords::orders(&[Order::new(order, Kind::Unique)], &pieces);
-            let place = words.begin(0).next().unwrap();
-            assert_eq!(words.worth_instead_of(place, &[stay]), worth, "{order}");
+            let unheard = |text: &[usize]| if *text == ways[0] { as_called } else { in_small };
+            let words = OwnWords::orders(slice::from_ref(&order), &pieces, unheard);
+            let (place, stay) = (words.begin(0).next().unwrap(), 13);
+            assert_eq!(
+                words.worth_instead_of(place, &[stay]),
+                worth,
+                "{as_called:?}, {in_small:?}"
+            );
+            let is_known = as_called.is_some() && in_small.is_some();
+            assert_eq!(words.unknown().count(), if is_known { 0 } else { 2 });
         }
+    }
+
+    #[test]
+    fn only_of_an_order_about_an_app_it_counts_how_rare_it_is() {
+        let pieces = pieces();
+        let orders = [Kind::Unique, Kind::Alone, Kind::Begins].map(|kind| Order::new("supa base", kind));
+        let words = OwnWords::orders(&orders, &pieces, |_| Some(-90.0));
+        assert_eq!(words.unknown().count(), 0);
+        let (place, stay) = (words.begin(0).next().unwrap(), 13);
+        assert_eq!(words.worth_instead_of(place, &[stay]), WORTH_OF_A_UNIQUE_ONE);
+        assert_eq!(OwnWords::new(&["Supabase"], &pieces).unknown().count(), 0);
     }
 
     /// "Close page" is not "close Pages".
     #[test]
     fn an_order_about_many_is_worth_little_in_the_place_of_one() {
         let pieces = pieces();
-        let words = OwnWords::orders(&[Order::new("supa bases", Kind::Unique)], &pieces);
+        let words = OwnWords::orders(&[Order::new("supa bases", Kind::App)], &pieces, |_| None);
         let place = words.begin(0).next().unwrap();
         let (supa, base, mo, stay) = (1, 2, 10, 13);
         for (text, worth) in [
             (&[supa, base][..], WORTH_OF_WHAT_IS_WRONG),
             (&[supa, base, mo], WORTH_OF_WHAT_IS_WRONG),
-            (&[supa, stay], 9.0 * WORTH_OF_AN_ORDER),
+            (&[supa, stay], WORTH_OF_A_UNIQUE_ONE),
         ] {
             assert_eq!(words.worth_instead_of(place, text), worth, "{text:?}");
         }

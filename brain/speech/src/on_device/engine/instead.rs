@@ -7,8 +7,8 @@
 //! same way, and "sierra la ventana" begins with "cierra".
 //!
 //! There are hundreds of orders. Many begin alike, and that is read once. And
-//! the likeliest one goes on first: most others are given up unread when it ends
-//! above all that they can still be.
+//! the one that fits best so far goes on first: most others are given up unread
+//! when it ends above all that they can still be.
 
 use std::rc::Rc;
 
@@ -21,13 +21,20 @@ use super::surest::{Known, Language};
 const SHORT: usize = 8;
 
 /// When it is less sure than this of its best text, it was noise or half a word.
-/// An order must be likely by itself then, and not only next to that: whoever
-/// says "no lo envíes" and is cut off does not want anything sent.
+/// What people say alone must be likely by itself then, and not only next to
+/// that: whoever says "no lo envíes" and is cut off does not want anything sent.
+/// But an app that nobody wanted is soon closed again, and music, too.
 const LOST: f32 = -1.0;
+
+/// So many tokens are read for all the orders together, and then the best one so
+/// far is taken: nearly every right one is found within thirty.
+const TOKENS: usize = 40;
 
 /// A short text in which there is no order.
 struct Heard<'a> {
     text: &'a [usize],
+    /// The logarithm of its chance.
+    sure: f32,
     /// One begins with what is there.
     has_verb: bool,
     /// Nobody says that alone, but it may be the name of an app.
@@ -72,31 +79,39 @@ pub(super) fn an_order_instead_of<D: Decode>(
     }
     let heard = Heard {
         text,
+        sure,
         has_verb: is_there(|kind| kind == Kind::Begins),
         has_their_word: known.words.is_one_in(text, |_| true),
         words: known.words,
     };
-    let (mut best, mut most) = (None, sure.max(LOST));
+    let (mut best, mut most) = (None, sure);
     let mut drafts = vec![];
     for language in known.languages {
         for order in heard.could_be(language, begun) {
             drafts.extend(order.on(most, steps)?);
         }
     }
-    // The one with the most hope comes last.
-    drafts.sort_by(|one, other| one.hope().total_cmp(&other.hope()));
-    while let Some(draft) = drafts.pop_if(|draft| draft.hope() > most) {
-        let longer = draft.on(most, steps)?.into_iter();
+    let last = steps.reads + TOKENS;
+    while steps.reads < last
+        && let Some(next) = the_best_so_far(&drafts, most)
+    {
+        let longer = drafts.swap_remove(next).on(most, steps)?.into_iter();
         for draft in longer.filter(|draft| !heard.goes_round(draft)) {
             if draft.piece != known.end {
-                let at = drafts.partition_point(|other| other.hope() < draft.hope());
-                drafts.insert(at, draft);
+                drafts.push(draft);
             } else if heard.can_be(&draft) {
                 (best, most) = (Some(draft.written().to_vec()), draft.hope());
             }
         }
     }
     Ok(best)
+}
+
+/// Which of those goes on that can still be worth more than `most`.
+fn the_best_so_far<Past>(drafts: &[Draft<Past>], most: f32) -> Option<usize> {
+    let hopeful = drafts.iter().enumerate().filter(|(_, draft)| draft.hope() > most);
+    let best = hopeful.max_by(|(_, one), (_, other)| one.so_far().total_cmp(&other.so_far()));
+    best.map(|(at, _)| at)
 }
 
 impl Heard<'_> {
@@ -109,7 +124,7 @@ impl Heard<'_> {
         let orders = &language.orders;
         let counts = |order: &Place| match orders.kind(*order) {
             Kind::Alone => !self.has_their_word,
-            Kind::Unique => true,
+            Kind::Unique | Kind::App => true,
             Kind::Begins => !self.has_verb,
         };
         orders.begin(0).filter(counts).map(|order| Draft {
@@ -120,8 +135,16 @@ impl Heard<'_> {
             place: order,
             is_whole: false,
             sure: 0.0,
-            worth: orders.worth_instead_of(order, self.text),
+            worth: self.worth(orders, order),
         })
+    }
+
+    fn worth(&self, orders: &OwnWords, order: Place) -> f32 {
+        let worth = orders.worth_instead_of(order, self.text);
+        match orders.kind(order) {
+            Kind::Unique | Kind::App => worth,
+            Kind::Alone | Kind::Begins => worth - (LOST - self.sure).max(0.0),
+        }
     }
 
     /// Nobody said so much more than what was heard.
@@ -142,6 +165,12 @@ impl<Past> Draft<'_, Past> {
     /// What it can be worth at most: no token makes it surer.
     fn hope(&self) -> f32 {
         self.sure + self.worth
+    }
+
+    /// The part of its worth counts that is written: an order that is worth much
+    /// has much hope before anybody knows whether they said anything like it.
+    fn so_far(&self) -> f32 {
+        self.sure + self.worth * self.orders.share(self.place)
     }
 
     /// Without the language, and what comes next.
@@ -181,6 +210,7 @@ impl<Past> Draft<'_, Past> {
 #[cfg(test)]
 mod tests {
     use super::super::testing::*;
+    use super::TOKENS;
 
     const IN_SPANISH: [&[&str]; 2] = [&[], &["Stage"]];
 
@@ -220,11 +250,16 @@ mod tests {
                 [ENGLISH, SU] => vec![(PER, 1.0)],
                 [SPANISH] => vec![(OPEN, 20.0), (STAGE, 20.0 - less)],
                 [SPANISH, OPEN] | [SPANISH, OPEN, _] => vec![(SU, 0.1)],
+                [SPANISH, STAGE] => vec![(END, 20.0), (SUPER, 20.0)],
                 _ => vec![(END, 20.0)],
             }
         };
-        assert_eq!(with_orders(IN_SPANISH, &[], 99, next(4.0)).0, [STAGE]);
-        assert_eq!(with_orders(IN_SPANISH, &[], 99, next(5.0)).0, [SU, PER]);
+        let heard = |order, less| with_orders([&[], &[order]], &[], 99, next(less)).0;
+        assert_eq!(heard("stage", 3.5), [STAGE]);
+        assert_eq!(heard("stage", 5.0), [SU, PER]);
+        // Next to that text, one about an app only has to be likelier.
+        assert_eq!(heard("stage super", 9.5), [STAGE, SUPER]);
+        assert_eq!(heard("stage super", 10.5), [SU, PER]);
     }
 
     #[test]
@@ -264,9 +299,8 @@ mod tests {
             })
         };
         let heard = |order, less| with_orders([&[], &[order]], &[], 99, next(less)).0;
-        // It has ten letters.
-        assert_eq!(heard("stage super", 7.4), [STAGE, SUPER]);
-        assert_eq!(heard("stage super", 7.6), [STAY, SUPER]);
+        assert_eq!(heard("stage super", 6.9), [STAGE, SUPER]);
+        assert_eq!(heard("stage super", 7.1), [STAY, SUPER]);
         assert_eq!(heard("stage", 3.1), [STAY, SUPER], "one alone");
     }
 
@@ -358,20 +392,55 @@ mod tests {
     fn what_cannot_be_the_best_order_is_not_read() {
         let next = in_spanish(|after| match after {
             [] => vec![(OPEN, 20.0), (STAGE, 18.0)],
-            [STAGE] => vec![(SUPA, 20.0), (SUPER, 18.0), (A_BASE, 17.0)],
-            [STAGE, SUPA] => vec![(BASE, 20.0)],
+            [STAGE] => vec![(SUPER, 20.0), (SUPA, 18.0), (A_BASE, 16.0)],
             _ => vec![(END, 20.0)],
         });
+        let (_, of_text) = written(&[], 99, &next);
         for orders in [
             ["stage base", "stage super", "stage supabase"],
             ["stage supabase", "stage super", "stage base"],
         ] {
             let (text, read) = with_orders([&[], &orders], &[], 99, &next);
-            assert_eq!(text, [STAGE, SUPA, BASE]);
-            let of_orders = [&[STAGE][..], &[STAGE, SUPA], &[STAGE, SUPA, BASE]];
-            let of_orders: Vec<_> = of_orders.iter().map(|tokens| [&[SPANISH], *tokens].concat()).collect();
-            assert_eq!(read[read.len() - 3..], of_orders);
+            assert_eq!(text, [STAGE, SUPER]);
+            assert_eq!(read[of_text.len()..], [&[SPANISH, STAGE][..], &[SPANISH, STAGE, SUPER]]);
         }
+    }
+
+    #[test]
+    fn the_order_that_fits_best_so_far_goes_on_first() {
+        let next = in_spanish(|after| match after {
+            [] => vec![(OPEN, 20.0), (STAGE, 19.0), (STAY, 17.5)],
+            [STAGE] => vec![(SU, 20.0), (SUPA, 18.0)],
+            [STAGE, SUPA] => vec![(BASE, 20.0)],
+            _ => vec![(END, 20.0)],
+        });
+        let (_, of_text) = written(&[], 99, &next);
+        let (text, read) = with_orders([&[], &["stay base", "stage supabase"]], &[], 99, &next);
+        assert_eq!(text, [STAGE, SUPA, BASE]);
+        let of_orders = &read[of_text.len()..];
+        let right = [
+            &[SPANISH, STAGE][..],
+            &[SPANISH, STAGE, SUPA],
+            &[SPANISH, STAGE, SUPA, BASE],
+        ];
+        assert_eq!(of_orders[..3], right, "though less can still come of it");
+        assert_eq!(of_orders[3], [SPANISH, STAY]);
+    }
+
+    /// Nobody waits longer for it.
+    #[test]
+    fn after_so_many_tokens_the_best_order_so_far_is_taken() {
+        let endless = "stay".to_owned() + &" super base".repeat(9);
+        let next = in_spanish(|after| match after {
+            [] => vec![(OPEN, 20.0), (STAGE, 19.0), (STAY, 18.0)],
+            [STAGE] => vec![(SU, 20.0), (SUPER, 18.0)],
+            [STAY, rest @ ..] => vec![([SUPER, A_BASE][rest.len() % 2], 20.0)],
+            _ => vec![(END, 20.0)],
+        });
+        let (_, of_text) = written(&[], 99, &next);
+        let (text, read) = with_orders([&[], &["stage super", &endless]], &[], 99, &next);
+        assert_eq!(text, [STAGE, SUPER]);
+        assert_eq!(read.len(), of_text.len() + TOKENS);
     }
 
     /// "Su" is likelier than "Supa", but nothing goes on to "Supabase" from there.
