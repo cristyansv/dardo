@@ -22,6 +22,7 @@ use crate::scene::{Does, Hint, Scene, Trip};
 use crate::signs::signs;
 use crate::touch::{Touch, Waits};
 use crate::wait::Wait;
+use crate::whats_new::{ToTry, WhatsNew};
 
 /// Everything Freefall shows over the screen. Whoever runs the app tells it
 /// what happens; an [`Overlay`](crate::Overlay) paints what follows.
@@ -43,6 +44,7 @@ impl Stage {
             bubble: None,
             hint: None,
             plan: None,
+            to_try: None,
             trip: None,
             voice: 0.0,
             rings: Arc::default(),
@@ -83,6 +85,17 @@ impl Stage {
             plan if steps.is_empty() => *plan = None,
             Some(plan) if plan.is_same(done) => plan.go_on(steps, done, now),
             plan => *plan = Some(Plan::new(steps, done, label, now)),
+        });
+    }
+
+    /// What is new, as long as the user can try it. It goes once they have tried
+    /// all of it. `None`: they cannot now, or there is nothing.
+    pub fn whats_new(&mut self, new: Option<&WhatsNew>, now: Instant) {
+        self.change(|scene| match (&mut scene.to_try, new) {
+            (Some(there), Some(new)) if there.is_same(new) => there.go_on(new, now),
+            (there, Some(new)) => *there = Some(ToTry::new(new, now)),
+            (Some(there), None) => there.wait(),
+            (None, None) => {}
         });
     }
 
@@ -314,6 +327,10 @@ impl Stage {
                 self.change(Scene::close_plan);
                 None
             }
+            Touch::DismissWhatsNew => {
+                self.change(Scene::close_whats_new);
+                None
+            }
             Touch::Yes | Touch::No => {
                 self.answered(*touch == Touch::Yes, now);
                 None
@@ -350,6 +367,7 @@ mod tests {
 
     use super::*;
     use crate::landing::Landing;
+    use crate::list::Part;
     use crate::mood::Mood;
     use crate::scene::Says;
     use crate::testing::line;
@@ -824,8 +842,9 @@ mod tests {
     /// The parts of what the agent does, as one sees them then.
     fn list(world: &World, ms: u64) -> Option<(Vec<String>, usize)> {
         let scene = world.scene();
-        let list = scene.list(world.at(ms));
-        list.map(|(plan, _)| (plan.steps.to_vec(), plan.done))
+        let list = scene.list(world.at(ms))?;
+        let done = list.steps.iter().filter(|step| step.part == Part::Done).count();
+        Some((list.says().map(String::from).collect(), done))
     }
 
     fn plan(world: &mut World, done: usize, ms: u64) {
@@ -876,7 +895,7 @@ mod tests {
         let mut world = World::new();
         world.stage.label(Label::Working, world.start);
         plan(&mut world, 0, 0);
-        world.stage.touched(&Touch::Over(Some(Waits::Plan)), world.at(100));
+        world.stage.touched(&Touch::Over(Some(Waits::List)), world.at(100));
         plan(&mut world, 2, 200);
         assert!(list(&world, 90_000).is_some(), "the pointer is on it");
         world.stage.touched(&Touch::Over(None), world.at(90_000));
@@ -891,6 +910,52 @@ mod tests {
             }
             plan(&mut world, 1, 100_200);
             assert_eq!(list(&world, 100_300), None, "{close}");
+        }
+    }
+
+    #[test]
+    fn what_is_new_has_time() {
+        fn seen(world: &World, ms: u64) -> Option<(String, usize)> {
+            let (says, done) = list(world, ms)?;
+            Some((says[0].clone(), done))
+        }
+        fn new(tried: bool) -> WhatsNew {
+            WhatsNew {
+                title: "New: tabs have numbers".into(),
+                tries: vec![("Say “one”".into(), tried), ("Say “two”".into(), false)],
+            }
+        }
+        let title = || new(false).title;
+
+        let mut world = World::new();
+        world.stage.whats_new(Some(&new(false)), world.start);
+        assert_eq!(seen(&world, 0), Some((title(), 0)));
+        world.stage.label(Label::Working, world.at(1000));
+        plan(&mut world, 1, 1000);
+        let at_work = Some(("Find “the invoice”".to_owned(), 1));
+        assert_eq!(seen(&world, 1000), at_work, "first what the agent does");
+        world.stage.whats_new(Some(&new(true)), world.at(2000));
+        assert_eq!(seen(&world, 2000), at_work);
+        plan(&mut world, 2, 3000);
+        assert_eq!(seen(&world, 9000), Some((title(), 1)), "and then what is new");
+
+        world.stage.transcript("open Notes", world.at(10_000));
+        world.stage.user_begins();
+        assert!(seen(&world, 10_000).is_some(), "that has nothing to do with it");
+        world.stage.whats_new(None, world.at(11_000));
+        assert_eq!(seen(&world, 11_000), None, "nobody hears them");
+        world.stage.whats_new(Some(&new(true)), world.at(12_000));
+        assert!(seen(&world, 12_000).is_some());
+
+        for close in ["clear", "the X"] {
+            let mut world = World::new();
+            world.stage.whats_new(Some(&new(false)), world.start);
+            match close {
+                "clear" => world.draw_at("clear", 100).unwrap(),
+                _ => drop(world.stage.touched(&Touch::DismissWhatsNew, world.at(100))),
+            }
+            world.stage.whats_new(Some(&new(true)), world.at(200));
+            assert_eq!(seen(&world, 200), None, "{close}");
         }
     }
 

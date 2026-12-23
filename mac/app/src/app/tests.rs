@@ -7,6 +7,7 @@ mod record;
 mod recording;
 mod updating;
 mod welcome;
+mod whats_new;
 
 use std::collections::HashMap;
 use std::fs;

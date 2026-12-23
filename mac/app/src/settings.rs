@@ -20,6 +20,8 @@ pub struct Settings {
     /// It has done something for them, and they know where it lives: nobody
     /// has to tell them any more how it goes.
     pub welcomed: bool,
+    /// Of all that was ever new, they know so many, from the oldest.
+    pub known_news: usize,
 
     // What it may do.
     /// With their mouse and keyboard, or behind their windows.
@@ -94,6 +96,7 @@ impl Default for Settings {
     fn default() -> Settings {
         Settings {
             welcomed: false,
+            known_news: 0,
             mode: Mode::Drive,
             drive: true,
             ask_first: false,

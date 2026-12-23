@@ -22,6 +22,8 @@ const ESCAPE: u16 = 53;
 /// The level of the companion, which is over the menu bar and full-screen apps:
 /// `NSScreenSaverWindowLevel`.
 pub const COMPANION: i64 = 1000;
+/// The level of the list, below it and the answer.
+pub const LIST: i64 = COMPANION - 2;
 
 /// Which lies over which, from the bottom to the top.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

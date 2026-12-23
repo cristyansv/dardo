@@ -18,6 +18,7 @@ mod telling;
 mod tests;
 mod updating;
 mod welcome;
+mod whats_new;
 
 use std::io;
 use std::path::PathBuf;
@@ -42,7 +43,7 @@ use crate::ports::{Places, Ports};
 use crate::settings::Settings;
 use crate::shortcut::TalkKey;
 use crate::show::{self, Show, now};
-use crate::tasks::Tasks;
+use crate::tasks::{Task, Tasks};
 use crate::view::{Fix, Problem, Rehearsal, View};
 use crate::wait::{first_of, there};
 use crate::wish::Wish;
@@ -51,6 +52,7 @@ use diary::Noted;
 use live::Live;
 use patience::Patience;
 use welcome::Home;
+use whats_new::ToTry;
 
 /// What there is to see before the app runs.
 pub fn first_view(version: &'static str, places: &Places) -> View {
@@ -119,6 +121,8 @@ struct App {
     /// Whether anything went on at the last two Esc.
     escaped: [bool; 2],
     home: Home,
+    /// `None`: they know all of it.
+    to_try: Option<ToTry>,
     /// What `freefall doctor` knows of the app.
     check: Option<AppCheck>,
     noted: Noted,
@@ -207,13 +211,16 @@ impl App {
         // They were told before this start: once is enough.
         let checked = AppCheck::load(&ports.env.home());
         let some_apps_only = checked.is_some_and(|(check, _)| check.some_apps_only);
+        let tongue = usual_tongue(&view.tasks);
+        let known = view.settings.welcomed.then_some(view.settings.known_news);
         let mut app = App {
             mind: Mind::new(ports.brains.clone(), ports.env.clone()),
             show: Show::new(stage, touches, ports.mac.desk()),
             tasks: Tasks::new(view.tasks.clone()),
             memory: Memory::load(&memory_file(&ports.places)),
             recordings: Recordings::in_folder(ports.places.folder.join("voice")),
-            tongue: Tongue::default(),
+            to_try: known.and_then(|known| ToTry::after(known, tongue)),
+            tongue,
             ports,
             wishes,
             seen,
@@ -355,6 +362,7 @@ impl App {
         self.look_for_updates();
         self.look_for_a_gap();
         self.hint();
+        self.show_whats_new();
         self.deliver();
     }
 
@@ -446,6 +454,14 @@ fn some_apps_only() -> Problem {
         notice: Notice::new("Freefall may use only the apps you chose", SOME_APPS_ONLY),
         fix: Fix::OpenSettings,
     }
+}
+
+/// The one that they asked for most of the last tasks in.
+fn usual_tongue(tasks: &[Task]) -> Tongue {
+    let titles: Vec<&str> = tasks.iter().take(20).map(|task| &*task.title).collect();
+    let mut tongue = Tongue::default();
+    tongue.hears(&titles.join(" "));
+    tongue
 }
 
 fn choices(settings: &Settings) -> Choices {

@@ -1,8 +1,8 @@
-//! The list of what the agent does, in a window of its own. The clicks of the
-//! user end there, and those of the agent are for what lies under it.
+//! The list of what the agent does, or of what is new, in a window of its own.
+//! The clicks of the user end there, and those of the agent are for what lies
+//! under it.
 
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use freefall_system::{Display, Point, Rect};
@@ -14,8 +14,8 @@ use super::watching::hear_moves;
 use crate::geometry::{Size, display_of};
 use crate::layout::places;
 use crate::life::{Presence, earliest, ease_out, share};
+use crate::list::List;
 use crate::paint::{Around, point};
-use crate::plan::Plan;
 use crate::scene::Scene;
 use crate::sheet::Sheet;
 use crate::standing::Standing;
@@ -39,7 +39,7 @@ pub(super) struct OnPlan {
 }
 
 struct Shown {
-    steps: Arc<[String]>,
+    says: Vec<String>,
     card: Checklist,
     around: Around,
     window: Window,
@@ -68,18 +68,18 @@ impl OnPlan {
     ) -> Option<Instant> {
         let near = self.shown.as_ref().map_or(near, |shown| shown.home.area.center());
         let list = scene.list(now).zip(display_of(near, &setting.displays));
-        let Some(((plan, life), home)) = list else {
+        let Some((list, home)) = list else {
             self.clear();
             return None;
         };
         let (shown, _before) = match self.shown.take() {
-            Some(shown) if shown.steps == plan.steps && shown.home == home => (shown, None),
+            Some(shown) if list.says().eq(&shown.says) && shown.home == home => (shown, None),
             // That one goes when this one is there.
-            before => (Shown::new(setting, home, plan, touch, before.as_ref(), now), before),
+            before => (Shown::new(setting, home, &list, touch, before.as_ref(), now), before),
         };
         let shown = self.shown.insert(shown);
-        let turns = shown.card.show(plan, now);
-        let life = life.seen_with(setting.look);
+        let turns = shown.card.show(&list, now);
+        let life = list.life.seen_with(setting.look);
         shown.window.fade(life.opacity(now));
         let mut taken = taken(home);
         let acts = scene.trip.as_ref().and_then(|trip| trip.to);
@@ -123,13 +123,13 @@ impl Shown {
     fn new(
         setting: &Setting,
         home: Display,
-        plan: &Plan,
+        list: &List,
         touch: &Rc<dyn Fn(Touch)>,
         before: Option<&Shown>,
         now: Instant,
     ) -> Shown {
         let canvas = setting.canvas(home);
-        let card = Checklist::new(setting.marker, canvas, plan, home.area, touch.clone());
+        let card = Checklist::new(setting.marker, canvas, list, home.area, touch.clone());
         let plate = &card.plate;
         if setting.look.is_glass() {
             plate.blur(setting.marker);
@@ -149,7 +149,7 @@ impl Shown {
         });
         let standing = same.map_or_else(Standing::nowhere, |same| Standing::at(home.area, same));
         Shown {
-            steps: plan.steps.clone(),
+            says: list.says().map(String::from).collect(),
             window: Window::new(setting, Level::List, &sheet, whole.at(0.0, 0.0), None),
             card,
             around,

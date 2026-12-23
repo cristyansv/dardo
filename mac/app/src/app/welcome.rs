@@ -7,6 +7,7 @@ use freefall_stage::brand::NAME;
 use freefall_system::Point;
 
 use super::live::{Live, Voice};
+use super::whats_new::ALL_OF_IT;
 use super::{App, Errand};
 use crate::show::now;
 
@@ -102,7 +103,10 @@ impl App {
             _ => String::new(),
         };
         self.show.stage.say(&format!("{home}{mutes}"), now());
-        self.change(|settings| settings.welcomed = true);
+        self.change(|settings| {
+            settings.welcomed = true;
+            settings.known_news = ALL_OF_IT;
+        });
     }
 
     fn is_talking(&self) -> bool {

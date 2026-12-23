@@ -4,6 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use freefall_eyes::Hold;
 use freefall_hands::{Takeover, Twice};
+use freefall_lines::Verb;
 use freefall_protocol::brain::{LiveTranscript, Speaker};
 use freefall_protocol::{ErrorEvent, Label, NackScope, TaskUpdated};
 use freefall_stage::{Touch, plain};
@@ -33,7 +34,12 @@ impl App {
             }
             Told::Task(task) => self.follow_task(task),
             Told::ToDo(plan) => stage.plan(&plan.steps, plan.done, now()),
-            Told::Step(step) => self.tasks.did(step),
+            Told::Step(step) => {
+                if step.ok {
+                    self.has_tried(&step.line);
+                }
+                self.tasks.did(step);
+            }
             Told::Clock(report) => self.tasks.took(&report),
             Told::Says(text) => {
                 stage.say(&text, now());
@@ -62,7 +68,13 @@ impl App {
             }
             Told::Acts(at) => stage.fly(at, now()),
             Told::Types(text) => stage.typing(&text, now()),
-            Told::Shows(what) => self.show.draw(*what, only),
+            Told::Shows(what) => {
+                // With the rest of what is there.
+                if what.line.verb == Verb::Clear {
+                    self.knows_whats_new();
+                }
+                self.show.draw(*what, only);
+            }
             Told::Looked(shape, area, lasts) => self.show.look(shape, area, lasts, only),
             Told::Sees(sees) => self.sees(sees),
             Told::Live(state) => self.follow_live(state),
@@ -156,6 +168,7 @@ impl App {
             Touch::Stop => self.stop(),
             Touch::Yes | Touch::No => self.answers(touch == Touch::Yes),
             Touch::Copy(text) => self.ports.mac.copy(&text),
+            Touch::DismissWhatsNew => self.knows_whats_new(),
             Touch::Over(_) | Touch::Dismiss(_) | Touch::DismissWindow(_) | Touch::Clear | Touch::DismissPlan => {}
         }
     }

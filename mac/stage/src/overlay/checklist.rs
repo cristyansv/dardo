@@ -1,4 +1,4 @@
-//! The card of a list: a line for each part of what the agent does.
+//! The card of a list: a line for each part of it.
 
 use std::iter::{once, repeat};
 use std::rc::Rc;
@@ -23,8 +23,8 @@ use crate::brand::NAME;
 use crate::geometry::Size;
 use crate::layout::{CARD, WIDE, room};
 use crate::lettering::BODY;
+use crate::list::{List, Step};
 use crate::paint::{Canvas, Entry, is_from_right, rect};
-use crate::plan::{Plan, Step};
 use crate::sheet::Sheet;
 use crate::touch::Touch;
 
@@ -49,19 +49,19 @@ impl Checklist {
     pub fn new(
         main: MainThreadMarker,
         canvas: Canvas,
-        plan: &Plan,
+        list: &List,
         display: Rect,
         tell: Rc<dyn Fn(Touch)>,
     ) -> Checklist {
         let large = canvas.zoomed();
-        let right = plan.steps.iter().filter(|step| is_from_right(step)).count();
-        let is_from_right = 2 * right > plan.steps.len();
+        let right = list.says().filter(|says| is_from_right(says)).count();
+        let is_from_right = 2 * right > list.steps.len();
         let cross = large.sharp(Rect::new(WIDE - TOP - HEIGHT, TOP, HEIGHT, HEIGHT));
         let set = |lines: usize| -> Vec<Entry> {
             // The first one is beside the button.
             let rights = once(cross.x - 7.0).chain(repeat(WIDE - SIDE));
-            let set = plan.steps.iter().zip(rights);
-            set.map(|(step, right)| Entry::new(large, step, right - SIDE, lines, is_from_right))
+            let set = list.says().zip(rights);
+            set.map(|(says, right)| Entry::new(large, says, right - SIDE, lines, is_from_right))
                 .collect()
         };
         let mut entries = set(LINES);
@@ -83,7 +83,8 @@ impl Checklist {
             (entry, line)
         });
         let entries = entries.collect();
-        let close = Button::new(main, large, "Dismiss the list", move |_| tell(Touch::DismissPlan));
+        let closes = list.closes.clone();
+        let close = Button::new(main, large, "Dismiss the list", move |_| tell(closes.clone()));
         close.show("xmark");
         close.setFrame(rect(side(cross, is_from_right)));
         on.addSubview(&close);
@@ -98,14 +99,15 @@ impl Checklist {
 
     /// How far each part is. Returns when it looks different the next time by
     /// itself.
-    pub fn show(&mut self, plan: &Plan, now: Instant) -> Option<Instant> {
+    pub fn show(&mut self, list: &List, now: Instant) -> Option<Instant> {
         let mut turns = false;
-        for ((entry, line), Step { says, part, was }) in self.entries.iter_mut().zip(plan.parts()) {
+        for ((entry, line), step) in self.entries.iter_mut().zip(&list.steps) {
+            let Step { says, part, was } = *step;
             if entry.part() != Some(part) {
                 line.setAccessibilityLabel(Some(&NSString::from_str(&said(part, says))));
             }
             turns |= entry.show(part, was, now);
-            entry.run(plan.is_going_on());
+            entry.run(list.is_going_on);
         }
         turns.then_some(now)
     }

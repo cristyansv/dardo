@@ -23,7 +23,7 @@ mod windows {
     use freefall_lines::testing::line;
     use freefall_protocol::Label;
     use freefall_protocol::brain::InkShape;
-    use freefall_stage::{Choices, Landing, Overlay, Stage, TextSize, Touch, Waits};
+    use freefall_stage::{Choices, Landing, Overlay, Stage, TextSize, Touch, Waits, WhatsNew};
     use freefall_system::testing::FakeDesk;
     use freefall_system::{Display, EVENT_TAG, OwnWindows, Point, Rect};
     use objc2::rc::{Retained, autoreleasepool};
@@ -78,7 +78,7 @@ mod windows {
 
     type Test = fn(MainThreadMarker);
 
-    const TESTS: [(&str, Test); 35] = [
+    const TESTS: [(&str, Test); 36] = [
         ("each display has its own window", each_display_has_its_own_window),
         (
             "a full-screen window has no picture",
@@ -123,6 +123,7 @@ mod windows {
         ("a list makes room for the agent", a_list_makes_room_for_the_agent),
         ("a list grows softly", a_list_grows_softly),
         ("the user closes the list", the_user_closes_the_list),
+        ("what is new is a list to try", what_is_new_is_a_list_to_try),
         ("what VoiceOver finds in a list", what_voice_over_finds_in_a_list),
         ("a long list fits on its display", a_long_list_fits_on_its_display),
         ("a list costs nothing at rest", a_list_costs_nothing_at_rest),
@@ -1375,7 +1376,7 @@ mod windows {
         world.moved(on, false, 720);
         assert!(!through(&world), "the user means the list");
         let over = world.touch().unwrap();
-        assert_eq!(over, Touch::Over(Some(Waits::Plan)));
+        assert_eq!(over, Touch::Over(Some(Waits::List)));
         world.touched(&over, 720);
         world.plan(&STEPS, 3, 800);
         world.frame(on, 60_000);
@@ -1403,6 +1404,34 @@ mod windows {
         assert_eq!(closes, Touch::DismissPlan);
         world.touched(&closes, 61_100);
         world.frame(AWAY, 61_100);
+        assert_eq!(world.windows_at(LIST).len(), 0, "at once");
+    }
+
+    fn what_is_new_is_a_list_to_try(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        let new = |tried| WhatsNew {
+            title: "New: tabs have numbers".into(),
+            tries: ["Say “one”", "Say “two”"].map(|says| (says.into(), tried)).into(),
+        };
+        let start = world.start;
+        world.stage.whats_new(Some(&new(false)), start);
+        world.frame(AWAY, 700);
+        let corner = Rect::new(MAIN.area.w - 16.0 - 380.0, 40.0, 380.0, 104.0);
+        assert_eq!(world.list(), corner);
+        let window = world.window_at(LIST).windowNumber();
+        world
+            .stage
+            .whats_new(Some(&new(true)), start + Duration::from_millis(800));
+        world.frame(AWAY, 1500);
+        assert_eq!((world.list(), world.window_at(LIST).windowNumber()), (corner, window));
+        autoreleasepool(|_| {
+            let close = buttons(&world.window_at(LIST).contentView().unwrap()).remove(0);
+            // SAFETY: a click on it comes from nobody in particular.
+            unsafe { close.performClick(None) };
+        });
+        assert_eq!(world.touch(), Some(Touch::DismissWhatsNew));
+        world.touched(&Touch::DismissWhatsNew, 1600);
+        world.frame(AWAY, 1600);
         assert_eq!(world.windows_at(LIST).len(), 0, "at once");
     }
 

@@ -7,37 +7,18 @@ use std::time::{Duration, Instant};
 use freefall_protocol::Label;
 
 use crate::life::Life;
+use crate::list::{DONE, List, Part, Step};
+use crate::touch::Touch;
 
-/// How long it stays once all of it is done, and when the agent leaves off
-/// before that.
-const DONE: Duration = Duration::from_secs(4);
+/// How long it stays when the agent leaves off before all of it is done.
 const LEFT_OFF: Duration = Duration::from_secs(8);
-
-/// How far the agent is with one of them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Part {
-    Done,
-    /// It is at this one.
-    Now,
-    ToCome,
-}
-
-/// One of them.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Step<'a> {
-    pub says: &'a str,
-    pub part: Part,
-    /// How far it was before, and until when.
-    pub was: Option<(Part, Instant)>,
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Plan {
-    pub steps: Arc<[String]>,
+    steps: Arc<[String]>,
     /// So many of them, from the first one. The agent is at the next one.
-    pub done: usize,
-    /// When it began, which tells it from the list after it.
-    pub since: Instant,
+    done: usize,
+    since: Instant,
     /// So many were done before, until then.
     before: Option<(usize, Instant)>,
     /// What the agent does now.
@@ -120,19 +101,21 @@ impl Plan {
         (self.life, self.is_closed) = (None, true);
     }
 
-    /// Each of them, in their order.
-    pub fn parts(&self) -> impl Iterator<Item = Step<'_>> {
-        self.steps.iter().enumerate().map(|(n, says)| {
+    /// `None`: there is nothing to see of it.
+    pub fn list(&self, now: Instant) -> Option<List<'_>> {
+        let steps = self.steps.iter().enumerate().map(|(n, says)| {
             let part = Part::of(n, self.done);
             let was = self.before.map(|(done, until)| (Part::of(n, done), until));
             let was = was.filter(|(was, _)| *was != part);
             Step { says, part, was }
+        });
+        Some(List {
+            since: self.since,
+            steps: steps.collect(),
+            is_going_on: self.is_at_work() && self.label != Label::Asking,
+            life: self.life(now)?,
+            closes: Touch::DismissPlan,
         })
-    }
-
-    /// Whether the agent acts now, and does not wait for the user.
-    pub fn is_going_on(&self) -> bool {
-        self.is_at_work() && self.label != Label::Asking
     }
 
     /// Whether the pointer is on it now.
@@ -142,8 +125,7 @@ impl Plan {
         }
     }
 
-    /// `None`: there is nothing to see of it.
-    pub fn life(&self, now: Instant) -> Option<Life> {
+    fn life(&self, now: Instant) -> Option<Life> {
         self.life.filter(|life| !life.is_gone(now))
     }
 
@@ -193,10 +175,15 @@ mod tests {
             self.plan.label(label, self.at(seconds));
         }
 
+        /// As it is while it is there.
+        fn list(&self) -> List<'_> {
+            self.plan.list(self.start).expect("one sees it")
+        }
+
         /// How much of it one sees then, from 0 to 1.
         fn seen(&self, seconds: f64) -> f64 {
             let now = self.at(seconds);
-            self.plan.life(now).map_or(0.0, |life| life.opacity(now))
+            self.plan.list(now).map_or(0.0, |list| list.life.opacity(now))
         }
     }
 
@@ -232,7 +219,7 @@ mod tests {
             (3, [Done, Done, Done]),
         ] {
             world.done(done, 1.0);
-            let seen: Vec<Part> = world.plan.parts().map(|step| step.part).collect();
+            let seen: Vec<Part> = world.list().steps.iter().map(|step| step.part).collect();
             assert_eq!(seen, parts);
         }
     }
@@ -241,7 +228,7 @@ mod tests {
     fn it_knows_how_far_each_part_was_before() {
         use Part::{Done, Now, ToCome};
         let mut world = World::new();
-        let was = |world: &World| world.plan.parts().map(|step| step.was).collect::<Vec<_>>();
+        let was = |world: &World| world.list().steps.iter().map(|step| step.was).collect::<Vec<_>>();
         assert_eq!(was(&world), [None; 3]);
         world.done(1, 10.0);
         world.done(1, 11.0);
@@ -264,11 +251,11 @@ mod tests {
             (Label::Listening, false),
         ] {
             world.label(label, 1.0);
-            assert_eq!(world.plan.is_going_on(), goes_on, "{label:?}");
+            assert_eq!(world.list().is_going_on, goes_on, "{label:?}");
         }
         world.label(Label::Working, 2.0);
         world.done(3, 3.0);
-        assert!(!world.plan.is_going_on(), "all of it is done");
+        assert!(!world.list().is_going_on, "all of it is done");
     }
 
     #[test]

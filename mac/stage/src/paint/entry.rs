@@ -19,7 +19,7 @@ use crate::breaking::balanced;
 use crate::geometry::Size;
 use crate::lettering::BODY;
 use crate::life::{ease_out, share};
-use crate::plan::Part;
+use crate::list::Part;
 use crate::theme::WHITE;
 
 const SIGN: Rect = Rect::new(0.0, (BODY.pitch - 16.0) / 2.0, 16.0, 16.0);
@@ -214,7 +214,7 @@ impl Entry {
                     .line(at(13.0, 4.5));
                 canvas.stroke(check.path(), ink, 1.75).into_super()
             }
-            Part::Now => sign(canvas, area, None),
+            Part::Title | Part::Now => sign(canvas, area, None),
             Part::ToCome => {
                 let ring = Outline::new().oval(area.grown(-1.75));
                 canvas.stroke(ring.path(), ink, 1.5).into_super()
@@ -241,7 +241,7 @@ fn words(canvas: Canvas, text: &str, part: Part) -> Words {
     let look = canvas.look;
     let run = Run {
         text: text.trim_end().to_owned(),
-        bold: part == Part::Now,
+        bold: matches!(part, Part::Title | Part::Now),
         ..Run::default()
     };
     let ink = match part {

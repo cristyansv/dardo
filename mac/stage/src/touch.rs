@@ -22,6 +22,8 @@ pub enum Touch {
     Clear,
     /// The list of what the agent does goes, and stays away.
     DismissPlan,
+    /// So does what is new.
+    DismissWhatsNew,
     /// The answer goes to the pasteboard.
     Copy(String),
 }
@@ -35,6 +37,6 @@ pub enum Waits {
     Words(Instant),
     /// By its number.
     Answer(u64),
-    /// The list of what the agent does.
-    Plan,
+    /// The list that is there.
+    List,
 }

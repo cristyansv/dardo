@@ -211,7 +211,7 @@ impl Windows {
         self.tell_seen(scene);
         let look = self.setting.look;
         let answer = self.answer.hover(matches!(over, Some(Waits::Answer(_))), look, now);
-        earliest([answer, self.plan.hover(over == Some(Waits::Plan), look, now)])
+        earliest([answer, self.plan.hover(over == Some(Waits::List), look, now)])
     }
 
     /// What the pointer is on there, and does not go meanwhile.
@@ -224,7 +224,7 @@ impl Windows {
             return Some(Waits::Answer(number));
         }
         if self.plan.is_at(place) {
-            return Some(Waits::Plan);
+            return Some(Waits::List);
         }
         self.companion.as_ref().filter(|shown| shown.says_at(place))?;
         to_read(scene, now).map(Waits::Words)

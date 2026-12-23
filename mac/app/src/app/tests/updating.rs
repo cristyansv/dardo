@@ -326,7 +326,6 @@ async fn it_waits_a_minute_while_a_window_of_its_own_is_open() {
         ("the settings", 0),
         ("a menu", 101),
         ("a drawing", 997),
-        ("a list", 998),
         ("an answer", 999),
     ] {
         let world = quiet().await;
@@ -342,5 +341,6 @@ async fn it_waits_a_minute_while_a_window_of_its_own_is_open() {
     world.mac.desk.open_window(8, EDITOR, SCREEN);
     open(&world, 25, 30.0);
     open(&world, freefall_stage::COMPANION, 200.0);
-    assert_eq!(tick(&world).await, 1, "these are always there");
+    open(&world, freefall_stage::LIST, 200.0);
+    assert_eq!(tick(&world).await, 1, "these can be there for days");
 }
