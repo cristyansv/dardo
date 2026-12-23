@@ -33,6 +33,9 @@ What counts, above all:
   what you said or wrote and never from the screen, but it is about the kind of
   thing: after "send it to Ana", a step that sends something else runs too. With
   Live on, whoever the microphone hears can ask for something.
+- **Whoever talks.** With Live on, everything that the microphone hears goes to
+  Claude as words, and a picture of the screen can go along with them or ahead of
+  them, when somebody begins to talk. Mute it for a call.
 - **Your silence.** What you did not ask for is on the screen for three seconds,
   and then it happens, unless you say anything but a yes or thanks. Who does not
   look does not see it, and while the screen is locked nobody can: then it waits

@@ -162,6 +162,10 @@ how you are signed in. Check that the terms of your plan allow it.
 - Your screen and what you ask go to the model you picked, and to nobody with a
   model on your computer. The app names everybody who gets something, and asks
   before the first picture leaves.
+- In Live, a picture of the screen can go to Claude as soon as you begin to talk,
+  before your words are there: Claude takes longer to read it than to read them.
+  That is so after an order that was about the screen, while the screen keeps
+  still. Mute the microphone, or turn Live off, and none goes.
 - When you ask for a tab and none has that name, your model gets the names of the
   tabs and windows that you have open, at most 40, to find the one you mean.
 - Your Mac judges which steps are risky, unless you name a model for that
