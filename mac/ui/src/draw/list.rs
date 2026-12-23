@@ -182,6 +182,13 @@ impl List {
         }
     }
 
+    /// The chosen one is where the user sees it.
+    pub fn reveal(&self) {
+        if let Some(place) = self.rows.ivars().chosen.get() {
+            self.table.scrollRowToVisible(place as NSInteger);
+        }
+    }
+
     pub fn view(&self) -> &NSView {
         &self.scroll
     }

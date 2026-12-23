@@ -20,8 +20,6 @@ use crate::page::{Kind, Look};
 pub const DART: f64 = 56.0;
 /// Over and under it.
 const LIFT: f64 = 6.0;
-/// Of a line that shows how long something took.
-const LINE: f64 = 120.0;
 /// Of a field with words before it.
 const FIELD: f64 = 240.0;
 
@@ -48,7 +46,6 @@ pub fn make(kind: &Kind, room: Option<f64>, target: &Retained<Target>, mtm: Main
             menu.into_super().into_super().into_super().into_super()
         }
         Kind::Seconds { seconds, .. } => Stepper::new(*seconds, target, mtm).into_super().into_super(),
-        Kind::Time(_) => Drawn::new(NSSize::new(LINE, HEIGHT), 0.0, mtm).into_super(),
         Kind::Dart => dart(NSSize::new(DART, DART + 2.0 * LIFT), mtm).into_super(),
     }
 }

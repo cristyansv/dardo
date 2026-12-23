@@ -10,10 +10,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Moment, kept};
 
-/// What came of a line that ran.
-const OK: &str = "ok";
-/// It ran, and nothing on the screen changed.
-const NOTHING_CHANGED: &str = "nothing changed";
 /// Lines that do something in an app begin so.
 const ACTS: [&str; 11] = [
     "click", "double", "drag", "focus", "hold", "open", "press", "release", "scroll", "tab", "type",
@@ -131,7 +127,7 @@ impl Did {
         Did {
             line: kept::line(line),
             on: on.map(kept::on),
-            how: OK.into(),
+            how: OrderLine::OK.into(),
             ms,
             looks: vec![],
         }
@@ -150,7 +146,7 @@ impl Did {
     /// Nothing on the screen changed after it.
     pub fn changed_nothing(&mut self) {
         if self.worked() {
-            self.how = NOTHING_CHANGED.into();
+            self.how = OrderLine::NOTHING_CHANGED.into();
         }
     }
 
@@ -160,7 +156,7 @@ impl Did {
 
     /// As far as anybody knows.
     pub fn worked(&self) -> bool {
-        self.how == OK
+        self.how == OrderLine::OK
     }
 
     /// When that was known, in milliseconds after [`Entry::at`].
@@ -177,7 +173,7 @@ impl Did {
     }
 
     pub(crate) fn left_all_as_it_was(&self) -> bool {
-        self.how == NOTHING_CHANGED
+        self.how == OrderLine::NOTHING_CHANGED
     }
 
     pub(crate) fn acts(&self) -> bool {

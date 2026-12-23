@@ -1,6 +1,7 @@
 //! A session between a brain and a Mac that only pretend.
 
 use std::cell::Cell;
+use std::time::Instant;
 
 use freefall_eyes::{Hold, Shot};
 use freefall_hands::testing::{FakeFrames, FakePoster, FakeWorkspace};
@@ -21,7 +22,6 @@ use tokio::time::timeout;
 
 use super::*;
 use crate::settings::Settings;
-use crate::tasks::Step;
 
 const EDITOR: i32 = 10;
 const CHAT: i32 = 11;
@@ -238,22 +238,15 @@ impl World {
         assert!(self.eyes.send(Seen::Shot(shot)).is_ok());
     }
 
-    /// All that the user sees of the next step: what it types, the line and
-    /// what it did.
-    async fn step(&mut self) -> Vec<String> {
-        let mut seen = vec![];
-        loop {
-            let news = self.told(|told| match told {
-                Told::Types(text) => Some((vec![text], false)),
-                Told::Step(Step { line, text, .. }) => Some((vec![line, text], true)),
-                _ => None,
-            });
-            let (words, is_over) = news.await;
-            seen.extend(words);
-            if is_over {
-                return seen;
-            }
-        }
+    /// What the app hears of the text, once the next line is over.
+    async fn typed(&mut self) -> Vec<String> {
+        self.result().await;
+        let told = std::iter::from_fn(|| self.told.try_recv().ok());
+        let typed = told.filter_map(|told| match told {
+            Told::Types(text) | Told::Ran(text) => Some(text),
+            _ => None,
+        });
+        typed.collect()
     }
 
     /// The brain has a picture to write lines for.
@@ -361,11 +354,7 @@ async fn a_line_is_done_and_both_the_brain_and_the_user_hear_of_it() {
     let place = Point::new(21.0, 21.0);
     assert_eq!(world.sent.sent(), click(place));
     assert_eq!(told!(world, Told::Acts(at) => at), place);
-    let step = told!(world, Told::Step(step) => step);
-    assert_eq!(
-        (&*step.command, &*step.text, step.ok, step.asked),
-        ("c_1", "Clicked", true, 0.0)
-    );
+    assert_eq!(told!(world, Told::Ran(line) => line), "click 10 10");
 }
 
 #[tokio::test(flavor = "local")]
@@ -374,20 +363,13 @@ async fn the_user_sees_what_is_typed_but_no_password() {
     world.seen().await;
     world.desk.type_in_secret(true);
     world.line("c_1", "type \"hunter2\"");
-    assert_eq!(world.step().await, ["type [redacted]", "Typed"]);
+    assert!(world.typed().await.is_empty());
     world.desk.type_in_secret(false);
     world.line("c_2", "type \"Dear Ana\"");
-    assert_eq!(
-        world.step().await,
-        ["Dear Ana", "type \"Dear Ana\"", "Typed \"Dear Ana\""]
-    );
+    assert_eq!(world.typed().await, ["Dear Ana"]);
     // It is for an element that is not listed any more.
     world.line("c_3", "type #3 \"hunter2\"");
-    assert_eq!(
-        world.step().await,
-        ["type [redacted]", "Typed"],
-        "nobody knows what it is"
-    );
+    assert!(world.typed().await.is_empty(), "nobody knows what it is");
 }
 
 /// macOS says it only of the app in front.
@@ -398,10 +380,11 @@ async fn a_password_for_an_app_behind_is_not_shown_either() {
     let password = world.describe_field(field.with("AXSubrole", Attribute::Text("AXSecureTextField".into())));
     world.seen().await;
     world.line("c_1", "click 10 10");
-    assert_eq!(world.step().await, ["click 10 10", "Clicked"]);
+    assert!(world.result().await.ok);
+    told!(world, Told::Ran(_) => ());
     world.desk.bring_forward(CHAT);
     world.line("c_2", "type \"hunter2\"");
-    assert_eq!(world.step().await, ["type [redacted]", "Typed"]);
+    assert!(world.typed().await.is_empty());
     assert_eq!(password.value().as_deref(), Some("hunter2"), "it is in the field");
 }
 
@@ -414,16 +397,13 @@ async fn a_line_that_cannot_be_done_says_why() {
     world.line("c_3", "open \"Nowhere\"");
     let why = world.result().await.error.unwrap();
     assert!(why.starts_with("bad_command: "), "{why}");
-    let step = told!(world, Told::Step(step) => step);
-    assert_eq!((&*step.text, step.ok), ("press #3", false));
     assert!(world.result().await.ok);
     let refused = world.result().await;
     assert_eq!((&*refused.cmd_id, refused.ok), ("c_3", false));
-    assert_eq!(
-        told!(world, Told::Step(step) => step).command,
-        "c_3",
-        "words are no step"
-    );
+    world.line("c_4", "press tab");
+    let mut ran = async || told!(world, Told::Ran(line) => line);
+    let ran = [ran().await, ran().await];
+    assert_eq!(ran, ["say \"nothing to do for the app\"", "press tab"]);
 }
 
 /// The brain says which line is there to send it: a Return can also begin a new
@@ -559,14 +539,14 @@ async fn the_user_can_interrupt_only_what_would_get_in_their_way() {
         assert!(!world.busy.get(), "they answer with the same mouse");
         if mode == Mode::Drive {
             world.line("c_1", "hold shift");
-            told!(world, Told::Step(_) => ());
+            told!(world, Told::Ran(_) => ());
             assert!(world.busy.get(), "their click would be another one");
         }
     }
 }
 
 #[tokio::test(flavor = "local")]
-async fn a_question_waits_for_the_user_and_its_step_tells_for_how_long() {
+async fn a_question_waits_for_the_user() {
     let mut world = World::new(|_| {});
     world.seen().await;
     let ask = |id: &str| json!({"confirm_id": id, "cmd_id": "c_1", "summary": "Send it", "countdown_s": 60.0});
@@ -574,7 +554,6 @@ async fn a_question_waits_for_the_user_and_its_step_tells_for_how_long() {
     world.says(ev::CONFIRM_REQUEST, ask("ask_1"));
     let asked = told!(world, Told::Asks { about, by_itself, .. } => (about, by_itself));
     assert_eq!(asked, ("Send it".into(), false));
-    std::thread::sleep(Duration::from_millis(20));
     world.session.answer(true);
     world.session.answer(false);
     let expected = ConfirmReply {
@@ -582,22 +561,8 @@ async fn a_question_waits_for_the_user_and_its_step_tells_for_how_long() {
         approved: true,
     };
     assert_eq!(world.event().await, ClientEvent::ConfirmReply(expected));
-    world.label(Label::Working);
-    world.line("c_1", "press return");
-    world.line("c_2", "press tab");
-    let asked = told!(world, Told::Step(step) => step.asked);
-    assert!((20.0..10_000.0).contains(&asked), "{asked}");
-    assert_eq!(told!(world, Told::Step(step) => step.asked), 0.0);
-    // After a no, another line comes.
-    world.says(ev::CONFIRM_REQUEST, ask("ask_2"));
-    told!(world, Told::Asks { .. } => ());
-    std::thread::sleep(Duration::from_millis(20));
-    world.session.answer(false);
-    world.line("c_3", "press tab");
-    assert_eq!(told!(world, Told::Step(step) => step.asked), 0.0);
     // The brain does not wait for ever.
-    world.label(Label::Asking);
-    world.says(ev::CONFIRM_REQUEST, ask("ask_3"));
+    world.says(ev::CONFIRM_REQUEST, ask("ask_2"));
     world.label(Label::Working);
     told!(world, Told::NeverMind => ());
     world.so_far().await;

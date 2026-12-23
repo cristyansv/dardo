@@ -35,6 +35,6 @@ pub use dictation::{Dictation, is_unfinished};
 pub use first::first_step;
 pub use intent::{InstantError, Intent};
 pub use last::Last;
-pub use not_done::did_not_run;
+pub use not_done::{did_not_run, in_words};
 pub use phrase::{Situation, is_dictation, recognize};
 pub use pointer::pixel_at;

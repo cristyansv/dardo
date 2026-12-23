@@ -3,6 +3,7 @@
 use freefall_system::testing::FakeElement;
 use freefall_system::{Attribute, Handle};
 
+use super::orders::record;
 use super::updating::words;
 use super::*;
 use crate::app::whats_new::ALL_OF_IT;
@@ -109,21 +110,31 @@ async fn who_knows_all_of_it_sees_nothing() {
 
 #[tokio::test(flavor = "local", start_paused = true)]
 async fn it_is_in_the_language_that_they_usually_talk() {
-    let mut world = World::ready().await;
     let asked = ["Abre las notas de la reunión", "Envía esto a Ana", "Close this tab"];
-    for (id, title) in (1..).zip(asked) {
-        world.task(id, "active", title).await;
-        world.task(id, "done", title).await;
+    for has_a_record in [false, true] {
+        let mut world = World::new();
+        if has_a_record {
+            world.settings.record = true;
+            record(&world, &asked);
+        } else {
+            world.start();
+            world.until(|view| view.doing.is_some()).await;
+            for (id, title) in (1..).zip(asked) {
+                world.task(id, "active", title).await;
+                world.task(id, "done", title).await;
+            }
+            world.running = None;
+        }
+        world.settings.live = true;
+        world.start();
+        world.until(|view| view.doing.is_some()).await;
+        world.until(|view| view.orders.is_empty() != has_a_record).await;
+        settle().await;
+        world.speak(&[1]).await;
+        lives(&world).await;
+        let first = tries(&world).unwrap().remove(0);
+        assert_eq!(first, ("Di «uno» en cualquier app y vas a la primera".into(), false));
+        words(&world, "user", "What is the time in the office?").await;
+        assert_eq!(tries(&world).unwrap().remove(0), first, "it is one list to its end");
     }
-    world.running = None;
-    world.settings.live = true;
-    world.start();
-    world.until(|view| view.doing.is_some()).await;
-    settle().await;
-    world.speak(&[1]).await;
-    lives(&world).await;
-    let first = tries(&world).unwrap().remove(0);
-    assert_eq!(first, ("Di «uno» en cualquier app y vas a la primera".into(), false));
-    words(&world, "user", "What is the time in the office?").await;
-    assert_eq!(tries(&world).unwrap().remove(0), first, "it is one list to its end");
 }

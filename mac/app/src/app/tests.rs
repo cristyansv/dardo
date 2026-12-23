@@ -844,7 +844,7 @@ async fn a_brain_that_ended_comes_back_with_the_next_thing_the_user_wants() {
 // ------------------------------------------------- what the user asks for
 
 #[tokio::test(flavor = "local")]
-async fn what_they_ask_for_goes_on_and_is_kept() {
+async fn what_they_ask_for_goes_on_and_is_remembered() {
     let mut world = World::ready().await;
     world.wish(Wish::Ask("  open Notes ".into())).await;
     let heard = world.brain().heard();
@@ -852,8 +852,7 @@ async fn what_they_ask_for_goes_on_and_is_kept() {
     world.label("Working").await;
     world.task(1, "active", "open Notes").await;
     let view = world.view();
-    assert_eq!((view.status(), &*view.tasks[0].title), (Status::Working, "open Notes"));
-    assert_eq!(world.scene().pill, "Working");
+    assert_eq!((view.status(), &*world.scene().pill), (Status::Working, "Working"));
     assert!(view.memory[0].contains("open Notes"), "{:?}", view.memory);
     let heard = world.brain().heard();
     let remembers =
@@ -864,16 +863,25 @@ async fn what_they_ask_for_goes_on_and_is_kept() {
     assert_eq!((world.view().status(), &*world.scene().pill), (Status::Ready, "Done"));
 
     world.start();
-    let view = world.view();
-    assert_eq!((view.tasks.len(), view.tasks[0].state), (1, crate::State::Done));
     let view = world.until(|view| !view.memory.is_empty()).await;
     assert!(view.memory[0].contains("open Notes"));
     assert!(view.keeps_anything());
     world.wish(Wish::Forget).await;
     let view = world.view();
-    assert_eq!((view.tasks.len(), view.memory.len()), (0, 0));
-    assert!(!view.keeps_anything());
-    assert!(first_view("1.2.3", &world.places()).tasks.is_empty());
+    assert!(view.memory.is_empty() && !view.keeps_anything());
+}
+
+/// It is theirs, and nobody asked them yet.
+#[tokio::test(flavor = "local")]
+async fn the_tasks_that_an_older_app_kept_are_there_until_they_delete_all() {
+    let mut world = World::new();
+    let file = tasks_file(&world.places());
+    fs::write(&file, "[]").unwrap();
+    world.start();
+    let view = world.until(|view| view.doing.is_some()).await;
+    assert!(view.keeps_anything() && file.exists());
+    world.wish(Wish::Forget).await;
+    assert!(!world.view().keeps_anything() && !file.exists());
 }
 
 #[tokio::test(flavor = "local")]
@@ -999,6 +1007,13 @@ async fn it_looks_where_they_are_when_they_ask() {
     is_at(100.0);
     world.wish(Wish::Ask("and this?".into())).await;
     assert_eq!(world.mac.looks_at(), looks_at(LEFT));
+    world.task(2, "active", "and this?").await;
+    world.change(|settings| settings.ask_first = true).await;
+    world.after_sessions(1).await;
+    is_at(500.0);
+    world.let_go().await;
+    world.wish(Wish::Talk(true)).await;
+    assert_eq!(world.mac.looks_at(), looks_at(RIGHT), "that went with its session");
 }
 
 #[tokio::test(flavor = "local")]
@@ -1040,7 +1055,7 @@ async fn what_went_on_ends_with_its_session() {
         let view = world.until(|view| view.asks).await;
         let seen = world.scene();
         assert_eq!((seen.asks, seen.goes_to, &*seen.pill), (None, None, ""));
-        assert_eq!((view.doing, view.tasks[0].state), (None, crate::State::Stopped));
+        assert_eq!(view.doing, None);
         assert_eq!(world.sound.hushed.get(), hushed + 1);
     }
 }

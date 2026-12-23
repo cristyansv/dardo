@@ -14,7 +14,6 @@ use crate::notice::Notice;
 use crate::ports::{Provider, SpeechModel};
 use crate::settings::Settings;
 use crate::sharing::Sharing;
-use crate::tasks::Task;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct View {
@@ -38,8 +37,6 @@ pub struct View {
     /// There is no internet, and what needs it waits until it is back.
     pub is_offline: bool,
     pub rehearsal: Option<Rehearsal>,
-    /// The newest first.
-    pub tasks: Arc<Vec<Task>>,
     /// What they asked for lately and what came of it, from the one that they
     /// said last.
     pub orders: Arc<Vec<Order>>,
@@ -60,6 +57,8 @@ pub struct View {
     pub notes: BTreeMap<String, Vec<String>>,
     /// How much of what they said is kept as sound.
     pub recorded: Duration,
+    /// An older version of the app kept a list of tasks, and it is still there.
+    pub has_old_tasks: bool,
     /// What is known of newer versions. `None`: nobody has looked yet, or
     /// nobody does.
     pub update: Option<Update>,
@@ -89,8 +88,8 @@ impl View {
     /// Whether there is anything of them that can be forgotten. A record has
     /// something in it from the first order on.
     pub fn keeps_anything(&self) -> bool {
-        let is_over = self.tasks.iter().any(|task| task.state.is_over()) || !self.orders.is_empty();
-        is_over || !self.memory.is_empty() || !self.notes.is_empty() || self.settings.record || !self.recorded.is_zero()
+        let is_in_a_file = self.has_old_tasks || self.settings.record || !self.recorded.is_zero();
+        is_in_a_file || !self.orders.is_empty() || !self.memory.is_empty() || !self.notes.is_empty()
     }
 
     /// All of it in one word, for the icon in the menu bar and for whoever

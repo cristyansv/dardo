@@ -135,6 +135,18 @@ mod tests {
         }
     }
 
+    /// It goes on by itself with what had to wait for something else.
+    #[test]
+    fn what_it_took_up_again_is_there_with_what_came_of_it() {
+        let went_on = order(1.0, "check the box", End::WentOn);
+        let again = with_a_line(Order {
+            by: By::Again,
+            ..order(3.0, "check the box", End::Done)
+        });
+        let orders = all([went_on, order(2.0, "next tab", End::Done), again]);
+        assert_eq!(said(&orders), ["check the box", "next tab"]);
+    }
+
     #[test]
     fn the_oldest_make_room() {
         let many = |n: usize| order(n as f64, &n.to_string(), End::Done);

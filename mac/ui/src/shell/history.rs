@@ -1,5 +1,5 @@
-//! The window of the history: the tasks on a plate at its left, and next to
-//! them the one that the user looks at.
+//! The window of the history: what the user asked for on a plate at its left,
+//! and next to it the one that they look at.
 
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
@@ -36,7 +36,7 @@ const FORGET: Floor = Floor {
     lie: Lie::Menu,
     ..SEARCH
 };
-const TASK: Floor = Floor {
+const ORDER: Floor = Floor {
     width: 548.0,
     top: 26.0,
     bottom: 28.0,
@@ -50,17 +50,17 @@ pub struct History {
     search: Sheet,
     list: List,
     forget: Sheet,
-    task: Sheet,
+    order: Sheet,
 }
 
 impl History {
     pub fn new(act: &Act, moved: Moved, mtm: MainThreadMarker) -> History {
-        let [search, forget, task] = [SEARCH, FORGET, TASK].map(|floor| Sheet::new(floor, act, mtm));
+        let [search, forget, order] = [SEARCH, FORGET, ORDER].map(|floor| Sheet::new(floor, act, mtm));
         search.hug();
         forget.hug();
-        let list = List::new("Tasks", act, mtm);
+        let list = List::new("What you asked for", act, mtm);
         let left = column(&[search.view(), list.view(), forget.view()], mtm);
-        let all = beside(&left, task.view(), mtm);
+        let all = beside(&left, order.view(), mtm);
         let frame = Frame::new("History", &all, moved, mtm);
         let window = &frame.window;
         window.setStyleMask(window.styleMask() | NSWindowStyleMask::Resizable);
@@ -73,15 +73,21 @@ impl History {
             search,
             list,
             forget,
-            task,
+            order,
         }
     }
 
-    pub fn show(&self, [search, forget, task]: [Page; 3], (tasks, chosen): (Page, Option<usize>), is_news: bool) {
+    pub fn show(&self, [search, forget, order]: [Page; 3], (orders, chosen): (Page, Option<usize>), is_news: bool) {
         self.search.show(search, is_news);
-        self.list.show(tasks, chosen);
+        self.list.show(orders, chosen);
         self.forget.show(forget, is_news);
-        self.task.show(task, is_news);
+        self.order.show(order, is_news);
+    }
+
+    /// The one that they look at may be far down in the list.
+    pub fn reveal(&self) {
+        self.frame.window.layoutIfNeeded();
+        self.list.reveal();
     }
 }
 
@@ -103,13 +109,13 @@ fn column(views: &[&NSView], mtm: MainThreadMarker) -> Retained<NSStackView> {
 fn beside(left: &NSView, right: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
     let area = |x: f64, y: f64, width: f64, height: f64| NSRect::new(NSPoint::new(x, y), NSSize::new(width, height));
     let all = NSView::new(mtm);
-    all.setFrameSize(NSSize::new(LEFT + TASK.width, HEIGHT));
+    all.setFrameSize(NSSize::new(LEFT + ORDER.width, HEIGHT));
     let plate = side(EDGE, mtm);
     plate.setFrame(area(0.0, 0.0, LEFT, HEIGHT));
     // It is flipped: what is above comes first.
     left.setFrame(area(EDGE, TOP, SEARCH.width, HEIGHT - TOP - 2.0 * EDGE));
     left.setTranslatesAutoresizingMaskIntoConstraints(true);
-    right.setFrame(area(LEFT, 0.0, TASK.width, HEIGHT));
+    right.setFrame(area(LEFT, 0.0, ORDER.width, HEIGHT));
     plate.addSubview(left);
     all.addSubview(&plate);
     all.addSubview(right);

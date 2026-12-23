@@ -4,42 +4,40 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use freefall_app::{
-    Claude, Download, Fix, Missing, Notice, Problem, Release, Settings, Sharing, Step, Talk, Task, Update, Version,
-    View, Way,
+    Claude, Download, Fix, Missing, Notice, Problem, Release, Settings, Sharing, Talk, Update, Version, View, Way,
 };
 use freefall_data::Lack;
 use freefall_kernel::Config;
-use freefall_protocol::brain::Tokens;
+use freefall_protocol::brain::{By, End, Order, OrderLine, Tokens};
 use freefall_protocol::{Label, Mode};
 use freefall_voice::Input;
-use serde_json::json;
 
 use crate::own::Own;
 
 /// Tuesday, 22 December 2026, 15:04 in Greenwich.
 pub const NOW: f64 = 1_797_951_840.0;
 
-/// `state`: as the brain says it.
-pub fn task(title: &str, state: &str, started: f64, steps: Vec<Step>) -> Task {
-    let ended = (state != "active").then_some(started + 12.4);
-    let task = json!({
-        "title": title,
-        "state": state,
-        "started": started,
-        "ended": ended,
-        "mode": "background",
-        "notes": [],
-        "steps": steps,
-    });
-    serde_json::from_value(task).expect("a task as the app keeps it")
+/// They said it, and so it ended.
+pub fn order(said: &str, at: f64, ended: End) -> Order {
+    Order {
+        at,
+        said: said.into(),
+        by: By::Voice,
+        app: None,
+        did: vec![],
+        ended,
+        why: None,
+        took_ms: 2400,
+    }
 }
 
-pub fn step(text: &str, ok: bool) -> Step {
-    Step {
-        text: text.into(),
-        ok,
-        took: [40.0, 20.0, 700.0, 60.0, 90.0, 30.0],
-        ..Step::default()
+/// `how` and `after_ms`: what came of the line, and when.
+pub fn did(line: &str, on: Option<&str>, how: &str, after_ms: i64) -> OrderLine {
+    OrderLine {
+        line: line.into(),
+        on: on.map(String::from),
+        how: how.into(),
+        after_ms,
     }
 }
 
@@ -71,81 +69,68 @@ fn sharing() -> Sharing {
     Sharing::of(&config, true)
 }
 
-fn over() -> Vec<Task> {
+fn over() -> Vec<Order> {
     vec![
-        task("Add a reminder to call the dentist", "done", NOW - 140.0, vec![]),
-        task("Put the March invoices in one folder", "done", NOW - 1500.0, vec![]),
-        task(
-            "Find the cheapest train to Valencia on Friday morning",
-            "stopped",
-            NOW - 9000.0,
-            vec![],
-        ),
-        task("Mute the notifications until six", "done", NOW - 90_000.0, vec![]),
-        task("Rename the holiday photos", "done", NOW - 700_000.0, vec![]),
+        order("What is on my calendar tomorrow?", NOW - 140.0, End::Done),
+        order("Put the March invoices in one folder", NOW - 1500.0, End::Done),
+        failed(),
+        order("Mute the notifications until six", NOW - 90_000.0, End::Done),
+        order("Rename the holiday photos", NOW - 700_000.0, End::Done),
     ]
 }
 
-/// So many tasks, and the last one with all there is to say of it.
-pub fn busy(tasks: usize) -> View {
-    let took = |took, asked| Step {
-        took,
-        asked,
-        ..Step::default()
+/// With words that no line has room for.
+fn failed() -> Order {
+    let said = "Find the cheapest train to Valencia on Friday morning, one that is there before eleven, \
+                and put it in my calendar with the seat next to the window";
+    Order {
+        app: Some("Safari".into()),
+        did: vec![
+            did("open \"Safari\"", None, "ok", 840),
+            did("press cmd+l", None, "ok", 1210),
+            did("type (22 letters)", Some("\"Address and search\""), "ok", 1390),
+            did(
+                "click @\"Friday, 25 December\"",
+                None,
+                "could not find \"Friday, 25 December\" on screen",
+                6020,
+            ),
+        ],
+        why: Some("the page did not load in 30 seconds".into()),
+        took_ms: 36_400,
+        ..order(said, NOW - 9000.0, End::Failed)
+    }
+}
+
+/// So many, and the last one with all there is to say of it.
+pub fn busy(orders: usize) -> View {
+    let last = Order {
+        app: Some("Calendar".into()),
+        did: vec![
+            did("open \"Calendar\"", None, "ok", 910),
+            did("click 712 116", Some("\"New Event\""), "ok", 1550),
+            did("type (19 letters)", Some("\"Title\""), "ok", 2030),
+            did("click 380 240", Some("\"9:30\""), OrderLine::NOTHING_CHANGED, 3200),
+            did("click @\"Add\"", None, "error: target_changed", 3350),
+            did("press return", None, "ok", 4100),
+        ],
+        took_ms: 4300,
+        ..order("Book the dentist for Monday at 9:30", NOW - 60.0, End::Done)
     };
-    let steps = [
-        (
-            "Opened Calendar",
-            true,
-            took([42.0, 21.0, 830.0, 64.0, 210.0, 38.0], 0.0),
-        ),
-        (
-            "Clicked \"New Event\"",
-            true,
-            took([39.0, 18.0, 540.0, 71.0, 95.0, 30.0], 0.0),
-        ),
-        (
-            "Typed \"Dentist, Dr. Alonso\"",
-            true,
-            took([40.0, 19.0, 610.0, 380.0, 60.0, 31.0], 0.0),
-        ),
-        (
-            "Clicked \"9:30\"",
-            false,
-            took([44.0, 20.0, 720.0, 66.0, 90.0, 240.0], 0.0),
-        ),
-        (
-            "Clicked \"Add\"",
-            true,
-            took([41.0, 22.0, 480.0, 1900.0, 88.0, 33.0], 1800.0),
-        ),
-    ];
-    let steps = steps.map(|(text, ok, step)| Step {
-        text: text.into(),
-        line: text.to_lowercase(),
-        ok,
-        ..step
-    });
-    let titles = [
+    let said = [
         "Put the March invoices in one folder",
         "Find the cheapest train to Valencia on Friday morning",
         "Mute the notifications until six",
         "Rename the holiday photos",
         "Add a reminder to call the dentist",
     ];
-    let mut all = vec![task(
-        "Book the dentist for Monday at 9:30",
-        "done",
-        NOW - 60.0,
-        steps.into(),
-    )];
-    let more = titles.into_iter().cycle().enumerate().take(tasks.saturating_sub(1));
-    all.extend(more.map(|(place, title)| {
-        let state = if place % 7 == 1 { "stopped" } else { "done" };
-        task(title, state, NOW - 9000.0 * (place + 1) as f64, vec![])
-    }));
+    let more = said.into_iter().cycle().enumerate().take(orders.saturating_sub(1));
+    let more = more.map(|(place, said)| {
+        let ended = if place % 7 == 1 { End::ByEsc } else { End::Done };
+        order(said, NOW - 9000.0 * (place + 1) as f64, ended)
+    });
     View {
-        tasks: Arc::new(all),
+        orders: Arc::new([last].into_iter().chain(more).collect()),
         ..new()
     }
 }
@@ -228,7 +213,7 @@ pub fn new() -> View {
 /// It hears them, and waits for what they say.
 pub fn ready() -> View {
     View {
-        tasks: Arc::new(over()),
+        orders: Arc::new(over()),
         talk: Talk::Live {
             with: "Claude".into(),
             fps: Some(1.0),
@@ -338,25 +323,8 @@ pub fn loading() -> View {
 }
 
 pub fn working() -> View {
-    let steps = [
-        ("Opened Calendar", true, 910.0),
-        ("Clicked \"New Event\"", true, 640.0),
-        ("Typed \"Dentist, Dr. Alonso\"", true, 480.0),
-        ("Clicked \"9:30\"", false, 1170.0),
-        ("Scrolled", true, 560.0),
-    ];
-    let steps = steps.map(|(text, ok, thought)| Step {
-        took: [40.0, 20.0, thought, 60.0, 90.0, 30.0],
-        ..step(text, ok)
-    });
-    let mut tasks = over();
-    tasks.insert(
-        0,
-        task("Book the dentist for Monday at 9:30", "active", NOW - 8.0, steps.into()),
-    );
     View {
         doing: Some(Label::Working),
-        tasks: Arc::new(tasks),
         ..ready()
     }
 }

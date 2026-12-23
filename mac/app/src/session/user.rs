@@ -8,8 +8,8 @@ use freefall_protocol::{NackScope, ev};
 use super::Session;
 
 impl Session {
-    /// Something the user typed. `replay`: from the list of old tasks, which
-    /// are not always in their words.
+    /// Something the user typed. `replay`: one from the history, which is
+    /// nothing new to remember.
     pub fn ask(&self, text: String, replay: bool) {
         self.append(InputTextAppend {
             text,
@@ -78,11 +78,7 @@ impl Session {
 
     /// What the user says to the question there is.
     pub fn answer(&self, approved: bool) {
-        let Some(question) = self.question.take() else { return };
-        if let Some(line) = question.line {
-            self.worker.was_asked(line, question.since);
-        }
-        let confirm_id = question.id;
+        let Some(confirm_id) = self.question.take() else { return };
         self.wire
             .tell(ev::CONFIRM_REPLY, &ConfirmReply { confirm_id, approved });
     }

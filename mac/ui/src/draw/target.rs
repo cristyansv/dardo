@@ -54,7 +54,7 @@ define_class!(
                     self.run(choose, place.unwrap_or(usize::MAX));
                 }
                 // Its delegate hears of a field, and nobody touches the rest.
-                Kind::Button { .. } | Kind::Seconds { .. } | Kind::Field { .. } | Kind::Time(_) | Kind::Dart => {}
+                Kind::Button { .. } | Kind::Seconds { .. } | Kind::Field { .. } | Kind::Dart => {}
             }
         }
     }

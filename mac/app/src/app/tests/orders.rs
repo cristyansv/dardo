@@ -27,7 +27,7 @@ fn is_on_disk(folder: &Path, words: &str) -> bool {
 }
 
 /// The brain wrote this down before the app began.
-fn record(world: &World, said: &[&str]) {
+pub(super) fn record(world: &World, said: &[&str]) {
     let record = Record::in_folder(&world.data());
     record.keep(true);
     for said in said {

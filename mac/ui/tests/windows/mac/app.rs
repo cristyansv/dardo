@@ -9,11 +9,12 @@ use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
     NSAccessibility, NSButton, NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags,
-    NSEventType, NSPopUpButton,
+    NSEventType, NSPopUpButton, NSTableView,
 };
-use objc2_foundation::{NSPoint, ns_string};
+use objc2_foundation::{NSIndexSet, NSPoint, ns_string};
 use tokio::sync::mpsc::error::TryRecvError;
 
+use super::look;
 use super::stage::{Mac, Stage};
 
 /// With the version at its right end.
@@ -341,6 +342,25 @@ pub fn the_history_opens_from_the_settings(mtm: MainThreadMarker) {
     stage.press("Open the history");
     assert!(stage.app.shown().contains(&Shown::History));
     assert_eq!(stage.window().title().to_string(), "History");
+}
+
+pub fn the_history_opens_where_the_chosen_one_is(mtm: MainThreadMarker) {
+    let stage = Stage::new(samples::busy(200), mtm);
+    let open = || {
+        stage.hot_key(Key::Open);
+        stage.press(SETTINGS);
+        stage.press("Open the history");
+        look::first::<NSTableView>(&stage.window().contentView().expect("a window has one"))
+    };
+    let table = open();
+    let is_seen = |row: isize| table.rowsInRect(table.visibleRect()).contains(row as usize);
+    assert!(is_seen(1) && !is_seen(150));
+    table.selectRowIndexes_byExtendingSelection(&NSIndexSet::indexSetWithIndex(150), false);
+    assert_eq!(table.selectedRow(), 150);
+    assert!(!is_seen(150), "they do not look there");
+    stage.close();
+    open();
+    assert!(is_seen(150));
 }
 
 pub fn nobody_wishes_for_anything_after_they_quit(mtm: MainThreadMarker) {

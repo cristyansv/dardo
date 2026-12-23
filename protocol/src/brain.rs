@@ -592,7 +592,7 @@ pub struct Order {
 pub enum By {
     Voice,
     Typed,
-    /// They chose one from before, to be done again.
+    /// One from before: they chose it, or it had to wait for another one.
     Again,
 }
 
@@ -634,11 +634,18 @@ pub struct OrderLine {
     /// What it acted on, as its app calls it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<String>,
-    /// `ok`, or `nothing changed`: it ran, and the screen was the same after
-    /// it. Anything else is why it did not run.
+    /// [`OrderLine::OK`], or [`OrderLine::NOTHING_CHANGED`]. Anything else is
+    /// why it did not run.
     pub how: String,
     /// When that was known, after [`Order::at`].
     pub after_ms: i64,
+}
+
+impl OrderLine {
+    /// It ran.
+    pub const OK: &str = "ok";
+    /// It ran, and the screen was the same after it.
+    pub const NOTHING_CHANGED: &str = "nothing changed";
 }
 
 /// One brain envelope as JSON text: brain frames always carry id, session and ts.

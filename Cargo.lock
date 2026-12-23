@@ -713,6 +713,7 @@ dependencies = [
  "freefall-data",
  "freefall-eyes",
  "freefall-hands",
+ "freefall-instant",
  "freefall-kernel",
  "freefall-lines",
  "freefall-protocol",
@@ -1145,7 +1146,6 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
- "serde_json",
  "tokio",
 ]
 

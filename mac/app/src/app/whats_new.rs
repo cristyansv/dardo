@@ -42,21 +42,23 @@ pub(super) const ALL_OF_IT: usize = ALL.len();
 /// The first thing that they do not know yet.
 pub(super) struct ToTry {
     nth: usize,
-    /// In one language from the start to the end.
-    says: WhatsNew,
+    /// In one language from the start to the end. `None`: nobody has seen it.
+    says: Option<WhatsNew>,
 }
 
 impl ToTry {
     /// `known`: so many of them.
-    pub fn after(known: usize, tongue: Tongue) -> Option<ToTry> {
-        let new = ALL.get(known)?;
+    pub fn after(known: usize) -> Option<ToTry> {
+        let is_new = known < ALL.len();
+        is_new.then_some(ToTry { nth: known, says: None })
+    }
+
+    fn says(&mut self, tongue: Tongue) -> &mut WhatsNew {
+        let New { title, tries } = &ALL[self.nth];
         let says = |(says, _): &([&'static str; 2], _)| (tongue.pick(*says).to_owned(), false);
-        Some(ToTry {
-            nth: known,
-            says: WhatsNew {
-                title: tongue.pick(new.title).to_owned(),
-                tries: new.tries.iter().map(says).collect(),
-            },
+        self.says.get_or_insert_with(|| WhatsNew {
+            title: tongue.pick(*title).to_owned(),
+            tries: tries.iter().map(says).collect(),
         })
     }
 }
@@ -64,9 +66,10 @@ impl ToTry {
 impl App {
     /// As long as somebody hears them say it. It waits until then.
     pub(super) fn show_whats_new(&mut self) {
-        let Some(to_try) = &self.to_try else { return };
         let is_heard = self.live.is_on() || self.view.settings.talk.is_some();
-        self.show.stage.whats_new(is_heard.then_some(&to_try.says), now());
+        let Some(to_try) = &mut self.to_try else { return };
+        let says = is_heard.then(|| &*to_try.says(self.tongue));
+        self.show.stage.whats_new(says, now());
     }
 
     /// This was done for them.
@@ -74,7 +77,7 @@ impl App {
         let Some(to_try) = &mut self.to_try else { return };
         let lines = ALL[to_try.nth].tries.iter().map(|(_, line)| *line);
         if let Some(nth) = lines.into_iter().position(|new| new == line) {
-            to_try.says.tries[nth].1 = true;
+            to_try.says(self.tongue).tries[nth].1 = true;
             self.knows_whats_new();
         }
     }

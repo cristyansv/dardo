@@ -36,8 +36,13 @@ impl Clock {
         match self.day(then) {
             Day::Today => "Today".into(),
             Day::Yesterday => "Yesterday".into(),
-            Day::Earlier => day_and_month(self.date(then)),
+            Day::Earlier => self.date_name(then),
         }
+    }
+
+    /// For whoever reads it on another day.
+    pub fn date_name(&self, then: f64) -> String {
+        day_and_month(self.date(then))
     }
 
     pub fn time(&self, then: f64) -> String {

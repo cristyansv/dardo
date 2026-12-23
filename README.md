@@ -126,6 +126,10 @@ and send it", "take a screenshot".
   also say "learn Supabase". If it got one wrong, say so, and that one is gone.
   The names of your apps, and of the tabs and windows that are open, it knows by
   itself.
+- **History**, in the settings, has the last 200 things you asked for, by day: what
+  was done for each, how long it took, and why, if it did not work. **Copy** gives
+  you that as text, for a report. It begins empty when the app starts, unless it
+  may keep what you ask.
 - **Without internet** its arrow is red, with a small sign beside it. It still
   hears you, and does what needs no thinking. The rest waits, and it goes on when
   the internet is back.
@@ -185,10 +189,11 @@ how you are signed in. Check that the terms of your plan allow it.
   have. `updates = false` in `~/.config/freefall/config.toml` turns that off.
 - Password fields are black in the pictures and never read. A field that its app
   does not call a password field cannot be known.
-- Settings, tasks and memory are files that only you can read, in
-  `~/Library/Application Support/Freefall`. **Delete all**, at the bottom of the
-  history, deletes the tasks, the memory, your notes about apps, the diary, the
-  record and what is recorded of your voice.
+- Settings and memory are files that only you can read, in
+  `~/Library/Application Support/Freefall`. The history is in no file, unless you
+  turn on the record below. **Delete all**, at the bottom of the history, deletes
+  the history, the memory, your notes about apps, the diary, the record, what is
+  recorded of your voice, and the list of tasks that an older version kept.
 - The diary is `diary.txt` in the same folder. When something does not work, it
   says what happened and when: that it heard 15 letters, and never which.
 - **Keep what I ask and what came of it, for 14 days** in the settings is off until

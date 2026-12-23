@@ -159,10 +159,9 @@ fn changes_display(view: &NSView) {
 fn picture(view: &NSView, scale: f64) -> Retained<NSBitmapImageRep> {
     let area = view.bounds();
     let texts = parts(view, &|part| part.downcast_ref::<Scroll>().is_some());
-    let texts: Vec<_> = texts
-        .into_iter()
-        .filter(|text| !text.isHiddenOrHasHiddenAncestor())
-        .collect();
+    // An empty page has no height.
+    let is_seen = |text: &&Retained<NSView>| !text.isHiddenOrHasHiddenAncestor() && text.bounds().size.height > 0.0;
+    let texts: Vec<_> = texts.iter().filter(is_seen).collect();
     let dissolved = texts.iter().map(|text| {
         let part = picture(text, scale);
         dissolve(&part, text.downcast_ref().expect("only those"), scale);

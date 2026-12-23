@@ -45,7 +45,7 @@ use crate::ports::{Places, Ports};
 use crate::settings::Settings;
 use crate::shortcut::TalkKey;
 use crate::show::{self, Show, now};
-use crate::tasks::{Task, Tasks};
+use crate::tasks::Tasks;
 use crate::view::{Fix, Problem, Rehearsal, View};
 use crate::wait::{first_of, there};
 use crate::wish::Wish;
@@ -61,7 +61,7 @@ pub fn first_view(version: &'static str, places: &Places) -> View {
     View {
         version,
         settings: Arc::new(Settings::load(&settings_file(places))),
-        tasks: Tasks::load(&tasks_file(places)).all(),
+        has_old_tasks: tasks_file(places).exists(),
         ..View::default()
     }
 }
@@ -219,16 +219,18 @@ impl App {
         // They were told before this start: once is enough.
         let checked = AppCheck::load(&ports.env.home());
         let some_apps_only = checked.is_some_and(|(check, _)| check.some_apps_only);
-        let tongue = usual_tongue(&view.tasks);
+        let memory = Memory::load(&memory_file(&ports.places));
+        let mut tongue = Tongue::default();
+        tongue.hears(&memory.context());
         let known = view.settings.welcomed.then_some(view.settings.known_news);
         let mut app = App {
             mind: Mind::new(ports.brains.clone(), ports.env.clone()),
             show: Show::new(stage, touches, ports.mac.desk()),
-            tasks: Tasks::new(view.tasks.clone()),
+            tasks: Tasks::default(),
             orders: Orders::default(),
-            memory: Memory::load(&memory_file(&ports.places)),
+            memory,
             recordings: Recordings::in_folder(ports.places.folder.join("voice")),
-            to_try: known.and_then(|known| ToTry::after(known, tongue)),
+            to_try: known.and_then(ToTry::after),
             tongue,
             ports,
             wishes,
@@ -465,14 +467,6 @@ fn some_apps_only() -> Problem {
         notice: Notice::new("Freefall may use only the apps you chose", SOME_APPS_ONLY),
         fix: Fix::OpenSettings,
     }
-}
-
-/// The one that they asked for most of the last tasks in.
-fn usual_tongue(tasks: &[Task]) -> Tongue {
-    let titles: Vec<&str> = tasks.iter().take(20).map(|task| &*task.title).collect();
-    let mut tongue = Tongue::default();
-    tongue.hears(&titles.join(" "));
-    tongue
 }
 
 fn choices(settings: &Settings) -> Choices {

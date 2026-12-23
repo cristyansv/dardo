@@ -14,6 +14,7 @@ testing = ["dep:tempfile", "freefall-hands/testing", "freefall-system/testing", 
 freefall-data.workspace = true
 freefall-eyes.workspace = true
 freefall-hands.workspace = true
+freefall-instant.workspace = true
 freefall-kernel.workspace = true
 freefall-lines.workspace = true
 freefall-protocol.workspace = true

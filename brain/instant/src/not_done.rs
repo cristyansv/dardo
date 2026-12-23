@@ -16,7 +16,7 @@ pub fn did_not_run(title: &str, why: &str) -> String {
 }
 
 /// No code is for the user, nor what comes after it: that is for a model.
-pub(crate) fn in_words(why: &str) -> Cow<'_, str> {
+pub fn in_words(why: &str) -> Cow<'_, str> {
     let Some(code) = NotDone::of(why) else {
         return spelled_out(why);
     };
