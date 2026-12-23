@@ -21,6 +21,7 @@ use self::access::{Access, Computer};
 use self::app::App;
 use crate::args::Doctor;
 use crate::given::{keep_to_the_named, name_a_model};
+use crate::live::longer_silence;
 use crate::{Failure, runtime, tell};
 
 const START: &str = if cfg!(target_os = "macos") {
@@ -64,6 +65,7 @@ pub fn run(args: Doctor, env: Env) -> Result<(), Failure> {
         if let Some(spec) = who_talks(&config) {
             config.live_provider = spec;
         }
+        config.notes.extend(longer_silence(&config));
         let brains = freefall_server::answering(&home).await;
         look(&config, &http, accounts, brains, args.ping).await
     })?;

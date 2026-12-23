@@ -14,6 +14,8 @@ use freefall_models::first_model::{self, Plans};
 use tokio::runtime::{Builder, LocalOptions};
 use toml::{Table, Value};
 
+use crate::live::longer_silence;
+
 /// The options that are settings. Each is taken wherever settings are.
 const SETTINGS: [&str; 5] = ["provider", "decider", "stt", "stt-language", "runs-dir"];
 
@@ -129,6 +131,7 @@ impl Settings {
 fn settled(mut config: Config) -> Config {
     keep_to_the_named(&mut config);
     leave_out(&mut config);
+    config.notes.extend(longer_silence(&config));
     config
 }
 
@@ -225,6 +228,26 @@ mod tests {
         let note = "you named no model, so this uses openai:gpt-6-luna, which works here (another one: --provider)";
         assert_eq!(config.notes, [note]);
         assert_eq!(first("--provider anthropic:m --decider local").provider, "anthropic:m");
+    }
+
+    #[test]
+    fn a_silence_that_claude_code_does_not_keep_is_told() {
+        let notes = |ms, live| {
+            let vars = [
+                ("FREEFALL_LIVE_SILENCE_MS", ms),
+                ("FREEFALL_LIVE_PROVIDER", live),
+                ("OPENAI_API_KEY", "k"),
+            ];
+            settle("", &vars).notes
+        };
+        let told = "live_silence_ms is 300, but Live with Claude Code waits for 500 ms: after less it would cut a \
+                    sentence in two";
+        assert_eq!(notes("300", "claude-code:m"), [told]);
+        // Enough, or somebody else listens.
+        for (ms, live) in [("500", "claude-code:m"), ("300", "off"), ("300", "openai-realtime:x")] {
+            assert!(!notes(ms, live).contains(&told.to_owned()), "{ms} {live}");
+        }
+        assert!(settle("", &[]).notes.is_empty(), "nobody asked for less");
     }
 
     #[test]

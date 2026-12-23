@@ -22,5 +22,5 @@ pub use pause::{Pause, PauseWatch};
 pub use seam::join;
 pub use services::{ServerState, WhisperServer};
 pub use utterance::{clean_transcript, heard_speech, is_mute, is_stop};
-pub use vad::{Vad, Voice};
+pub use vad::{SHORTEST_SILENCE, Vad, Voice};
 pub use wake::wake;

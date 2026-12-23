@@ -157,7 +157,8 @@ pub struct Config {
     pub live_provider: String,
     /// Finds what the accessibility table does not name; empty: nothing does.
     pub grounder: String,
-    /// Silence that ends an utterance before the live model answers.
+    /// Silence that ends an utterance before the live model answers. Claude
+    /// Code waits for at least half a second.
     pub live_silence_ms: u32,
 
     // Models that run as programs or servers of the user's.
