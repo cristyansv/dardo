@@ -2,8 +2,8 @@
 //! was said, written or shown, only how many letters it had.
 
 use freefall_hands::Takeover;
-use freefall_protocol::Label;
 use freefall_protocol::brain::{LiveActivity, LiveTranscript, Speaker};
+use freefall_protocol::{ErrorEvent, Label};
 use freefall_text::text::len;
 use freefall_update::Update;
 
@@ -139,7 +139,13 @@ impl Noted {
             Told::Asks { by_itself: false, .. } => "Asks before it goes on".into(),
             Told::Asks { by_itself: true, .. } => "Says what comes, and waits a moment".into(),
             Told::NeverMind => "Nobody waits for the answer any more".into(),
-            Told::Error(error) => format!("Error: {}", error.code),
+            Told::Error(ErrorEvent { code, tried, .. }) => match tried {
+                Some(tried) => {
+                    self.has_written = true;
+                    format!("Did not work: {code}. Things tried: {}", tried.len())
+                }
+                None => format!("Error: {code}"),
+            },
             Told::Ended => "The brain is gone".into(),
             _ => return None,
         };
