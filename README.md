@@ -135,6 +135,9 @@ and send it", "take a screenshot".
 - **A long request** gets a list at the top right of the screen: its parts, crossed
   off one by one. What you add while it works joins the list, and it is not done
   before all of it is. A part that needs your word waits for you.
+- **What you ask for while it is at something** waits there in a colour of its own,
+  also when there is no list, until its turn comes. Hide it, and it is still done;
+  say "not the court" and it is not.
 - **Without internet** its arrow is red, with a small sign beside it. It still
   hears you, and does what needs no thinking. The rest waits, and it goes on when
   the internet is back. When Claude is slow to answer, it says that it heard you,

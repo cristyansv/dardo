@@ -116,15 +116,18 @@ impl World {
 
     /// The same, and Live hears them.
     async fn hearing() -> World {
-        let mut world = World::live();
-        world.start();
-        world.until(|view| view.doing.is_some()).await;
+        World::live().hears().await
+    }
+
+    async fn hears(mut self) -> World {
+        self.start();
+        self.until(|view| view.doing.is_some()).await;
         settle().await;
-        world.speak(&[1]).await;
-        lives(&world).await;
-        world.brain().heard();
-        world.brain().voice();
-        world
+        self.speak(&[1]).await;
+        lives(&self).await;
+        self.brain().heard();
+        self.brain().voice();
+        self
     }
 
     /// What the user wrote in the settings file of the brain.

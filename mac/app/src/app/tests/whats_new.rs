@@ -63,6 +63,23 @@ async fn they_see_it_until_they_have_tried_it() {
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
+async fn they_have_tried_it_when_something_waits() {
+    let mut world = World::live();
+    world.settings.known_news = 1;
+    let world = world.hears().await;
+    let more = "Ask for something, and for one more thing while I do it";
+    let tried = |is_tried| Some(vec![(more.into(), is_tried)]);
+    world.label("Working").await;
+    let steps = ["Write it to Ana", "Book the court", "Close the page"];
+    world.say("plan.updated", json!({"steps": steps, "done": 0})).await;
+    assert_eq!((tries(&world), known(&world)), (tried(false), 1), "that is one thing");
+    world
+        .say("plan.updated", json!({"steps": steps, "done": 0, "added": [1]}))
+        .await;
+    assert_eq!((tries(&world), known(&world)), (tried(true), 2));
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
 async fn it_waits_until_somebody_hears_them() {
     let mut world = World::live();
     world.start();
@@ -99,11 +116,7 @@ async fn who_knows_all_of_it_sees_nothing() {
     for (welcomed, known_news) in [(true, ALL_OF_IT), (true, 900), (false, 0)] {
         let mut world = World::live();
         (world.settings.welcomed, world.settings.known_news) = (welcomed, known_news);
-        world.start();
-        world.until(|view| view.doing.is_some()).await;
-        settle().await;
-        world.speak(&[1]).await;
-        lives(&world).await;
+        let world = world.hears().await;
         assert_eq!(tries(&world), None, "{welcomed} {known_news}");
     }
 }
