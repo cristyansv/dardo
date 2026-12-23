@@ -38,19 +38,40 @@ type Words = LazyLock<HashSet<String>>;
 static STOP_WORDS: Words = LazyLock::new(|| {
     [
         // English
-        "stop", "stop it", "stop now", "stop that", "stop stop", "cancel", "cancel that", "cancel it", "abort", "halt",
-        "never mind", "nevermind", "freeze",
+        "stop", "stop it", "stop now", "stop that", "stop stop", "abort", "halt", "never mind", "nevermind", "freeze",
         // French
-        "arrête", "arrêtez", "arrête-toi", "arrête toi", "arrête ça", "stoppe", "annule", "annuler",
+        "arrête", "arrêtez", "arrête-toi", "arrête toi", "arrête ça", "stoppe",
         // Spanish, Portuguese
-        "para", "pare", "detente", "alto", "cancela", "basta", "basta ya", "parar",
+        "para", "pare", "detente", "alto", "basta", "basta ya", "parar",
         // German
-        "stopp", "abbrechen", "aufhören", "hör auf",
-        // Arabic, with and without the article and the hamza
-        "توقف", "وقف", "قف", "أوقف", "اوقف", "كفى", "إلغاء", "الغاء", "ألغ", "الغ",
+        "stopp", "aufhören", "hör auf",
+        // Arabic, with and without the hamza
+        "توقف", "وقف", "قف", "أوقف", "اوقف", "كفى",
         // Hindi, Chinese, Japanese, Korean, Russian
-        "रुको", "बंद करो", "रुक जाओ", "停", "停止", "停下", "别动", "取消", "止めて", "やめて", "ストップ", "止まれ",
-        "멈춰", "그만", "정지", "стоп", "остановись", "хватит", "отмена",
+        "रुको", "बंद करो", "रुक जाओ", "停", "停止", "停下", "别动", "止めて", "やめて", "ストップ", "止まれ",
+        "멈춰", "그만", "정지", "стоп", "остановись", "хватит",
+    ]
+    .map(bare)
+    .into()
+});
+
+/// They stop, too. A button that closes a question has these names, so they are
+/// also for one that is open.
+#[rustfmt::skip]
+static CANCEL_WORDS: Words = LazyLock::new(|| {
+    [
+        // English
+        "cancel", "cancel that", "cancel it",
+        // French
+        "annule", "annuler",
+        // Spanish, Portuguese
+        "cancela", "cancelar", "cancélalo", "cancélala", "cancela eso", "cancela esto",
+        // German
+        "abbrechen",
+        // Arabic, with and without the article and the hamza
+        "إلغاء", "الغاء", "ألغ", "الغ",
+        // Chinese, Russian
+        "取消", "отмена",
     ]
     .map(bare)
     .into()
@@ -92,7 +113,12 @@ const POLITE: [&str; 11] = [
 /// The whole utterance is a stop word: it stops the running task instead of
 /// starting one.
 pub fn is_stop(text: &str) -> bool {
-    is_one_of(&STOP_WORDS, text)
+    is_one_of(&STOP_WORDS, text) || is_cancel(text)
+}
+
+/// It stops, and is for the question that an app has open as well.
+pub fn is_cancel(text: &str) -> bool {
+    is_one_of(&CANCEL_WORDS, text)
 }
 
 /// The whole utterance is for a microphone that is always open: nobody is to
@@ -243,6 +269,55 @@ mod tests {
             "Open the notes fixture",
         ] {
             assert!(!is_stop(request), "{request}");
+        }
+    }
+
+    #[test]
+    fn what_means_cancel_stops_and_is_told_from_the_others() {
+        for cancel in [
+            "Cancel.",
+            "cancel that",
+            "Freefall, cancel it, please!",
+            "Cancel, cancel.",
+            "Annule.",
+            "annuler",
+            "Cancela.",
+            "¡Cancela, cancela!",
+            "Vale, cancela, por favor.",
+            "Cancelar",
+            "Cancélalo.",
+            "cancelala",
+            "Cancela eso.",
+            "cancela esto",
+            "Abbrechen!",
+            "إلغاء",
+            "الغ",
+            "取消。",
+            "Отмена.",
+        ] {
+            assert!(is_cancel(cancel) && is_stop(cancel) && !is_mute(cancel), "{cancel}");
+        }
+        for stop in [
+            "Stop.",
+            "para",
+            "alto",
+            "basta",
+            "never mind",
+            "abort",
+            "arrête",
+            "停止",
+            "стоп",
+        ] {
+            assert!(is_stop(stop) && !is_cancel(stop), "{stop}");
+        }
+        for request in [
+            "cancel my subscription",
+            "cancela la reunión",
+            "cancela eso de ayer",
+            "stop cancel",
+            "",
+        ] {
+            assert!(!is_cancel(request) && !is_stop(request), "{request}");
         }
     }
 
