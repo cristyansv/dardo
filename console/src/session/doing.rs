@@ -1,6 +1,6 @@
 //! One line of the brain, from the words to the deed.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use freefall_lines::{Command, Deed, Effect, Hold, Verb, received};
 use freefall_protocol::brain::{AxElement, Platform};
@@ -24,7 +24,7 @@ impl Client {
         let Some(Ok(Verb::Wait(ms))) = next.map(|next| self.read(next).map(|line| line.verb)) else {
             return false;
         };
-        let now = Instant::now();
+        let now = self.link.now();
         let over = now + Duration::from_millis(ms);
         let waits = now < *self.wake.get_or_insert(over);
         if !waits {

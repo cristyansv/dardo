@@ -201,11 +201,10 @@ fn while_it_works_the_brain_sees_the_screen_every_second() {
     let mut world = world(Mode::DryRun, None).at_work();
     world.client.pump(Duration::ZERO).unwrap();
     assert_eq!(*world.fakes.grabs.borrow(), 1);
-    world.client.due = Instant::now() + Duration::from_millis(20);
     // It does not wait past the moment the next one is due.
-    let began = Instant::now();
+    let began = world.client.link.now();
     world.client.pump(Duration::from_secs(9)).unwrap();
-    assert!(began.elapsed() < Duration::from_secs(5));
+    assert_eq!(world.client.link.now() - began, PICTURE_EVERY);
     world.client.pump(Duration::ZERO).unwrap();
     assert_eq!(kinds(&world.brain.heard()), ["picture", "media.frame.meta"]);
 }
@@ -213,15 +212,10 @@ fn while_it_works_the_brain_sees_the_screen_every_second() {
 /// Takes the next look now. What the brain hears of it, and when the look
 /// after it is due.
 fn next_look(world: &mut World) -> (usize, Duration) {
-    world.client.due = Instant::now();
+    world.client.due = world.client.link.now();
     world.client.pump(Duration::ZERO).unwrap();
-    // Told from now it would be less, by however long that took.
-    let next = match world.client.due.saturating_duration_since(Instant::now()) {
-        wait if wait <= LOOK_AGAIN => LOOK_AGAIN,
-        _ => PICTURE_EVERY,
-    };
     let pictures = world.brain.heard().iter().filter(|(kind, _)| kind == "picture").count();
-    (pictures, next)
+    (pictures, world.client.due - world.client.link.now())
 }
 
 #[test]
@@ -233,7 +227,7 @@ fn after_a_deed_it_looks_often_until_something_changes() {
     assert_eq!(next_look(&mut world), (1, PICTURE_EVERY));
 
     assert_eq!(world.use_element("press #1", 1), "ok");
-    assert!(world.client.due <= Instant::now() + LOOK_AGAIN);
+    assert_eq!(world.client.due, world.client.link.now() + LOOK_AGAIN);
     let reads = world.fakes.ax_reads.borrow().len();
     for _ in 0..3 {
         assert_eq!(next_look(&mut world), (0, LOOK_AGAIN));
@@ -245,7 +239,7 @@ fn after_a_deed_it_looks_often_until_something_changes() {
     // Not for ever, if nothing comes of it.
     assert_eq!(world.use_element("press #1", 1), "ok");
     assert_eq!(next_look(&mut world), (0, LOOK_AGAIN));
-    world.client.expects = Some(Instant::now());
+    world.client.expects = Some(world.client.link.now());
     assert_eq!(next_look(&mut world), (1, PICTURE_EVERY));
 }
 
@@ -325,7 +319,7 @@ fn an_app_without_a_window_shows_nothing_and_says_so_once() {
         world.brain.heard();
         world.client.ask("go").unwrap();
         for _ in 0..3 {
-            world.client.due = Instant::now();
+            world.client.due = world.client.link.now();
             world.client.pump(Duration::ZERO).unwrap();
         }
         assert_eq!(kinds(&world.brain.heard()), ["input.text.append"]);
@@ -519,11 +513,11 @@ fn a_wait_holds_the_next_line_and_nothing_else() {
     world.client.pump(Duration::ZERO).unwrap();
     assert_eq!(world.brain.told("ax.result").len(), 1);
     // It goes on as soon as the wait is over.
-    let began = Instant::now();
+    let began = world.client.link.now();
     while world.client.queue.len() > 1 {
         world.client.pump(Duration::from_secs(9)).unwrap();
     }
-    assert!(began.elapsed() < Duration::from_millis(500));
+    assert_eq!(world.client.link.now() - began, Duration::from_millis(30));
     world.client.pump(Duration::ZERO).unwrap();
     assert_eq!(world.results(), ["ok", "ok"]);
 }

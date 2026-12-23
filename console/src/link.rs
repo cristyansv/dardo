@@ -4,7 +4,7 @@
 use std::io;
 use std::rc::Rc;
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use freefall_kernel::Config;
 use freefall_kernel::connection::{Connection, Message};
@@ -38,22 +38,32 @@ impl Link {
         let brain = thread::Builder::new()
             .name("brain".into())
             .spawn(move || think(config, its))?;
-        Link::over(ours, Thread(Some(brain)))
+        let waiting = Builder::new_current_thread().enable_time().build()?;
+        Ok(Link::over(ours, waiting, Thread(Some(brain))))
     }
 
-    /// To a brain that somebody else runs.
+    /// To a brain that the test plays, on a clock that goes on only while the
+    /// link waits: a wait takes no time, and exactly as long as it should.
     #[cfg(any(test, feature = "testing"))]
     pub fn to(brain: Connection) -> io::Result<Link> {
-        Link::over(brain, Thread(None))
+        let mut waiting = Builder::new_current_thread();
+        let waiting = waiting.enable_time().start_paused(true).build()?;
+        Ok(Link::over(brain, waiting, Thread(None)))
     }
 
-    fn over(Connection { heard, told }: Connection, brain: Thread) -> io::Result<Link> {
-        Ok(Link {
+    fn over(Connection { heard, told }: Connection, waiting: Runtime, brain: Thread) -> Link {
+        Link {
             wire: Wire::new(told),
             heard,
-            waiting: Builder::new_current_thread().enable_time().build()?,
+            waiting,
             brain,
-        })
+        }
+    }
+
+    /// The moment on the clock that it waits by.
+    pub fn now(&self) -> Instant {
+        let _on_its_clock = self.waiting.enter();
+        tokio::time::Instant::now().into_std()
     }
 
     /// The next thing the brain says, if it says something in that time.
@@ -109,8 +119,6 @@ fn think(config: Config, app: Connection) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
-
     use freefall_protocol::brain::Empty;
     use freefall_protocol::ev;
 
@@ -138,12 +146,12 @@ mod tests {
     }
 
     #[test]
-    fn waiting_takes_no_longer_than_it_may() {
+    fn waiting_takes_as_long_as_it_may() {
         let (ours, _its) = Connection::pair();
         let mut link = Link::to(ours).unwrap();
-        let began = Instant::now();
-        assert_eq!(link.hear(Duration::from_millis(20)), Ok(None));
-        assert!((20..500).contains(&began.elapsed().as_millis()));
+        let (began, within) = (link.now(), Duration::from_millis(20));
+        assert_eq!(link.hear(within), Ok(None));
+        assert_eq!(link.now() - began, within);
     }
 
     #[test]
