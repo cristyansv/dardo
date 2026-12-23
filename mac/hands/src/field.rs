@@ -12,6 +12,7 @@ use freefall_text::unicode::without_marks;
 
 use crate::brake::Ticket;
 use crate::order::Refusal;
+use crate::view::{DEEP, PAGE};
 
 /// An app with a web page inside says yes at once and shows the text a
 /// moment later. Keys sent in between would type it twice.
@@ -27,6 +28,9 @@ pub fn insert(field: &Handle, facts: &Facts, text: &str, ticket: &Ticket) -> boo
     let is_secret = facts.is_secret();
     let read = |name| if is_secret { None } else { field.text(name) };
     let before = read("AXValue");
+    if !is_secret && wants_keys(field, facts, before.as_deref()) {
+        return false;
+    }
     let selected = read("AXSelectedText").unwrap_or_default();
     let set = |name, value: &str| ticket.holds() && field.set(name, Attribute::Text(value.into()));
     // Over the selection, at the caret, like typing.
@@ -60,6 +64,18 @@ pub fn insert(field: &Handle, facts: &Facts, text: &str, ticket: &Ticket) -> boo
     let plain = by_signs(text);
     let is_right = |after: &str| plain(after) == plain(&whole);
     field.can_set("AXValue") && set("AXValue", &whole) && (is_secret || shows(field, ticket, is_right) == Some(true))
+}
+
+/// Whether it is a rich text box of a web page, or may be one. Such a box shows
+/// a text that is set and its page never hears of it: an editor drops it, or
+/// keeps its button for sending off. `holds`: what is written in it.
+fn wants_keys(field: &Handle, facts: &Facts, holds: Option<&str>) -> bool {
+    // What is written in a rich one are elements in it. While nothing is, a
+    // plain one with many lines looks the same.
+    let is_blank = || holds.is_none_or(|text| text.trim().is_empty());
+    let may_be_rich = facts.role == "AXTextArea" && is_blank() || !field.children().is_empty();
+    let is_page = |(_, facts): (Handle, Facts)| facts.role == PAGE;
+    may_be_rich && field.clone().outwards().take(DEEP).any(is_page)
 }
 
 /// Whether the text went into what the field had, over what was selected. More
@@ -164,22 +180,29 @@ impl Selection {
 
     /// Puts the text in its place, only if all is as it was when it was
     /// selected. `wanted`: the element the text is for, when the agent said.
-    pub fn replace(self, app: &Handle, wanted: Option<&Handle>, text: &str, ticket: &Ticket) -> Result<(), Refusal> {
+    /// `false`: all is as it was, and the text has to come by keys.
+    pub fn replace(self, app: &Handle, wanted: Option<&Handle>, text: &str, ticket: &Ticket) -> Result<bool, Refusal> {
         let is_it = |other: &Handle| self.field.is(&**other);
         let as_it_was = open_field(app).as_ref().is_some_and(is_it)
             && wanted.is_none_or(is_it)
-            && self.field.value().is_some_and(|value| print(&value) == self.print)
             && selected(&self.field) == Some((0, self.length));
-        if !as_it_was {
+        let value = self.field.value().filter(|value| print(value) == self.print);
+        let (Some(value), Some(facts), true) = (value, self.field.facts(), as_it_was) else {
             return Err(Refusal::new(NotDone::StaleTarget));
+        };
+        if wants_keys(&self.field, &facts, Some(&value)) {
+            return Ok(false);
         }
         let name = ["AXSelectedText", "AXValue"]
             .into_iter()
             .find(|name| self.field.can_set(name));
         let is_written = name.is_some_and(|name| ticket.holds() && self.field.set(name, Attribute::Text(text.into())));
         let is_right = |value: &str| normal(value) == normal(text);
-        if is_written && shows(&self.field, ticket, is_right) != Some(false) {
-            return Ok(());
+        // An app that is busy with the text says nothing for a while. A terminal
+        // is busy with something else.
+        let is_silent_with_it = name == Some("AXSelectedText");
+        if is_written && shows(&self.field, ticket, is_right).unwrap_or(is_silent_with_it) {
+            return Ok(true);
         }
         // Not once more: it may be there, and would be there twice.
         Err(Refusal::new(NotDone::ReplacementUnverified))
@@ -198,6 +221,7 @@ fn print(text: &str) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -340,6 +364,69 @@ mod tests {
         }
     }
 
+    fn words(text: &str) -> Arc<FakeElement> {
+        FakeElement::new("AXStaticText").holding(text)
+    }
+
+    /// As a browser tells of it. The page has to be kept: what is in it only
+    /// knows it.
+    fn in_a_page(field: &Arc<FakeElement>) -> Arc<FakeElement> {
+        let group = FakeElement::new("AXGroup").around(slice::from_ref(field));
+        FakeElement::new(PAGE)
+            .with("group", Attribute::Element(group.clone()))
+            .around(&[group])
+    }
+
+    /// Measured in Chrome: it shows a value that is set, and the page gets no
+    /// event of it. A plain field gets one.
+    #[test]
+    fn a_rich_text_box_of_a_page_is_left_to_the_keys() {
+        for (role, holds, inside, takes) in [
+            ("AXTextArea", "Dear", &[words("Dear")][..], false),
+            ("AXTextField", "Dear", &[words("Dear")], false),
+            ("AXTextArea", "\n", &[FakeElement::new("AXGroup")], false),
+            // They look alike.
+            ("AXTextArea", "\n", &[], false),
+            ("AXTextArea", "", &[], false),
+            ("AXTextArea", "Dear", &[], true),
+            ("AXTextField", "Dear", &[], true),
+            ("AXTextField", "", &[], true),
+        ] {
+            let field = FakeElement::new(role).of(42).holding(holds).taking(&["AXValue"]);
+            let field = field.deaf_to(&["AXSelectedText"]).around(inside);
+            let _page = in_a_page(&field);
+            assert_eq!(
+                typed(&field, " Ana"),
+                takes,
+                "{role} with {holds:?} and {}",
+                inside.len()
+            );
+            assert_eq!(field.done().is_empty(), !takes, "{role} with {holds:?}");
+        }
+    }
+
+    /// A picture in a text of an app that is no page.
+    #[test]
+    fn what_is_in_a_text_of_an_app_is_in_nobodys_way() {
+        let field = field("Dear").writing().around(&[FakeElement::new("AXImage")]);
+        let _window = FakeElement::new("AXWindow").around(slice::from_ref(&field));
+        assert!(typed(&field, " Ana"));
+        assert_eq!(field.done(), ["AXSelectedText = \" Ana\""]);
+    }
+
+    #[test]
+    fn all_of_a_rich_text_box_is_selected_for_the_keys() {
+        let field = FakeElement::new("AXTextArea").of(42).holding("Dear").writing();
+        let field = field.around(&[words("Dear")]);
+        let _page = in_a_page(&field);
+        let selection = select(&field).unwrap();
+        assert_eq!(replace(selection, &field, "Ana"), Ok(false));
+        assert_eq!(field.done(), ["AXSelectedTextRange = 4 from 0"]);
+        let selection = select(&field).unwrap();
+        let _ = field.clone().holding("Dear Ana");
+        assert_eq!(replace(selection, &field, "Ana"), Err("stale_target"));
+    }
+
     #[test]
     fn a_stop_ends_the_wait_and_there_is_no_second_way() {
         let field = field("mine").deaf_to(&["AXSelectedText"]).writing();
@@ -396,8 +483,12 @@ mod tests {
         assert_eq!(field.done().len(), 1);
         let field = super::tests::field("old").writing().busy_after_a_text();
         let selection = select(&field).unwrap();
-        assert_eq!(replace(selection, &field, "new"), Ok(()));
+        assert_eq!(replace(selection, &field, "new"), Ok(true));
         assert!(field.reads() < LOOKS, "each look can take a second then");
+        let whole = super::tests::field("old").taking(&["AXSelectedTextRange", "AXValue"]);
+        let whole = whole.busy_after_a_text();
+        let selection = select(&whole).unwrap();
+        assert_eq!(replace(selection, &whole, "new"), Err("replacement_unverified"));
     }
 
     #[test]
@@ -417,7 +508,7 @@ mod tests {
         Selection::all(field, &Brake::default().ticket())
     }
 
-    fn replace(selection: Selection, field: &Arc<FakeElement>, text: &str) -> Result<(), &'static str> {
+    fn replace(selection: Selection, field: &Arc<FakeElement>, text: &str) -> Result<bool, &'static str> {
         let replaced = selection.replace(&app(field), None, text, &Brake::default().ticket());
         replaced.map_err(|refused| match refused.error {
             std::borrow::Cow::Borrowed(error) => error,
@@ -430,12 +521,12 @@ mod tests {
         let field = field("松竹🍎").writing();
         for text in ["海棠", "海棠"] {
             let selection = select(&field).unwrap();
-            assert_eq!(replace(selection, &field, text), Ok(()));
+            assert_eq!(replace(selection, &field, text), Ok(true));
             assert_eq!(value(&field), text);
         }
         let whole = super::tests::field("old").taking(&["AXSelectedTextRange", "AXValue"]);
         let selection = select(&whole).unwrap();
-        assert_eq!(replace(selection, &whole, "new"), Ok(()));
+        assert_eq!(replace(selection, &whole, "new"), Ok(true));
         assert_eq!(value(&whole), "new");
     }
 
