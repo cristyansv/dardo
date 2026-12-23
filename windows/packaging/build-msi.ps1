@@ -13,7 +13,6 @@
   pwsh windows/packaging/build-msi.ps1
 #>
 param(
-  [string] $Version = "0.3.0",
   [string] $WixVersion = "5.0.2"
 )
 
@@ -25,6 +24,11 @@ $Root = (Resolve-Path -LiteralPath (Join-Path $Here "..\..")).Path
 $Out = Join-Path $Here "out"
 $Stage = Join-Path $Out "stage"
 $Exe = Join-Path $Stage "bin\freefall.exe"
+# What the program says too, when it is asked for its version.
+$Manifest = [IO.File]::ReadAllText((Join-Path $Root "Cargo.toml"))
+if ($Manifest -notmatch '(?m)^version = "(\d+\.\d+\.\d+)"') { throw "no version in Cargo.toml" }
+$Version = $Matches[1]
+$Target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $Root "target" }
 
 if (Test-Path -LiteralPath $Stage) { Remove-Item -LiteralPath $Stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Exe) | Out-Null
@@ -42,7 +46,7 @@ try {
 } finally {
   $env:RUSTFLAGS = $PreviousRustFlags
 }
-Copy-Item -LiteralPath (Join-Path $Root "target\release\freefall-windows.exe") -Destination $Exe
+Copy-Item -LiteralPath (Join-Path $Target "release\freefall-windows.exe") -Destination $Exe
 
 # A program names the DLLs it imports. A machine that builds has the runtime,
 # so to start the program here would not tell.

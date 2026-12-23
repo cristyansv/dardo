@@ -80,7 +80,7 @@ checkout is too long for the linker: set `CARGO_TARGET_DIR` to a short folder.
 
 ```
 pwsh windows/packaging/build-msi.ps1
-pwsh windows/packaging/check-msi.ps1 -Msi windows/packaging/out/Freefall-0.3.0-x64.msi
+pwsh windows/packaging/check-msi.ps1 -Msi windows/packaging/out/Freefall-<version>-x64.msi
 ```
 
 The first builds `Freefall-<version>-x64.msi` with WiX 5: `freefall.exe` in
