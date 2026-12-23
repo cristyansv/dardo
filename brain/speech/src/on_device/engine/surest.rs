@@ -10,45 +10,17 @@
 //! of it. A word only ever takes the place of something: if it were a gain
 //! anywhere, a model that likes to repeat itself would write it without end.
 //!
-//! And a text of a word or two may be an order that was said alone, which it
-//! knows badly: for "envíalo" it writes "India", "Yeah" or "MBL". So it is asked
-//! how likely each order is for the same sound, and the best one takes the place
-//! of the whole text when that is not much less than what it wrote. "Every
-//! website" is "abre WhatsApp" in the same way.
+//! And a short text may be [an order](super::instead) that it knows badly.
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
+use super::instead::an_order_instead_of;
 use super::own_words::{OwnWords, Place};
-use super::runtime::highest;
+use super::steps::{Decode, Step, Steps};
 
 /// So many ways to write a word are tried in one place: the first pieces that
 /// come next the most likely.
 const WAYS: usize = 2;
-/// What it writes for an order that was said alone has no more tokens than this.
-const SHORT: usize = 8;
-/// When it is less sure than this of its best text, it was noise or half a word.
-/// An order must be likely by itself then, and not only next to that: whoever
-/// says "no lo envíes" and is cut off does not want anything sent.
-const LOST: f32 = -1.0;
-
-/// Reads one token after the other, and says how well each would come next.
-pub(super) trait Decode {
-    /// What it keeps of the tokens it has read.
-    type Past;
-
-    fn read(&mut self, token: usize, past: &Self::Past) -> ort::Result<Step<Self::Past>>;
-
-    /// What it had kept before it read the last ones, which are so many.
-    fn before(&self, past: &Self::Past, last: usize) -> ort::Result<Self::Past>;
-}
-
-/// Where a decoder stands after the tokens so far.
-pub(super) struct Step<Past> {
-    /// How well each token would come next.
-    pub scores: Vec<f32>,
-    pub past: Past,
-}
 
 /// What is known before a recording is written down.
 pub(super) struct Known<'a> {
@@ -70,6 +42,7 @@ pub(super) struct Language<'a> {
 
 /// A text that is being written.
 struct Draft<Past> {
+    /// The one of the language comes first.
     tokens: Vec<usize>,
     /// The logarithm of its chance.
     sure: f32,
@@ -102,28 +75,6 @@ struct Fork {
     worth: f32,
 }
 
-/// What could come next in a text.
-struct Chances<'s> {
-    scores: &'s [f32],
-    /// The likeliest token.
-    first: usize,
-    /// The logarithm of the chance of the text with that one.
-    sure: f32,
-}
-
-impl Chances<'_> {
-    fn after(sure: f32, scores: &[f32]) -> Chances<'_> {
-        let first = highest(scores);
-        let sure = sure + sureness(scores, first);
-        Chances { scores, first, sure }
-    }
-
-    /// The logarithm of the chance of the text with this piece.
-    fn with(&self, piece: usize) -> f32 {
-        self.sure + self.scores[piece] - self.scores[self.first]
-    }
-}
-
 impl Fork {
     /// What a text with this word can be worth at most: no token makes it surer.
     fn hope(&self) -> f32 {
@@ -137,29 +88,28 @@ impl Known<'_> {
     pub fn best<D: Decode>(&self, begun: Step<D::Past>, decoder: &mut D) -> ort::Result<Vec<usize>> {
         let mut languages: Vec<&Language> = self.languages.iter().collect();
         // The one it takes it for comes first, so that the others are given up soon.
-        languages.sort_by(|a, b| begun.scores[b.token].total_cmp(&begun.scores[a.token]));
+        languages.sort_by(|a, b| begun.chance(b.token).total_cmp(&begun.chance(a.token)));
+        let (begun, mut steps) = (Rc::new(begun), Steps::new(decoder));
         let mut best: Option<Text<D::Past>> = None;
-        let mut begins = vec![];
         for language in languages {
-            let step = Rc::new(decoder.read(language.token, &begun.past)?);
             let draft = Draft {
-                tokens: vec![],
+                tokens: vec![language.token],
                 sure: 0.0,
                 word: None,
-                step: step.clone(),
+                step: steps.after(&[], &begun, language.token)?,
             };
             let than = best.as_ref().map_or(f32::NEG_INFINITY, |best| best.sure);
-            best = self.write(draft, than, self.longest, decoder)?.or(best);
-            begins.push((&language.orders, step));
+            best = self.write(draft, than, 1 + self.longest, &mut steps)?.or(best);
         }
         let Some(best) = best else { return Ok(vec![]) };
-        let best = self.with_their_words(best, decoder)?;
-        let order = self.an_order_instead_of(&best, begins, decoder)?;
-        Ok(order.unwrap_or(best.tokens))
+        let text = self.with_their_words(best, &mut steps)?;
+        let tokens = &text.tokens[1..];
+        let order = an_order_instead_of(tokens, text.sure, self, &begun, &mut steps)?;
+        Ok(order.unwrap_or_else(|| tokens.to_vec()))
     }
 
-    fn with_their_words<D: Decode>(&self, mut text: Text<D::Past>, decoder: &mut D) -> ort::Result<Text<D::Past>> {
-        let mut from = 0;
+    fn with_their_words<D: Decode>(&self, mut text: Text<D::Past>, steps: &mut Steps<D>) -> ort::Result<Text<D::Past>> {
+        let mut from = 1;
         while from < text.tokens.len() {
             let there = &text.tokens[from..];
             if let Some(tokens) = self.words.there(there) {
@@ -169,8 +119,7 @@ impl Known<'_> {
             // A word only takes the place of something like it.
             let forks = text.forks.iter().filter(|fork| fork.place.from == from);
             let forks = forks.filter(|fork| self.words.is_like(fork.place, there)).collect();
-            let better = self.best_of(forks, &text, text.sure, text.tokens.len(), decoder)?;
-            if let Some((better, _)) = better {
+            if let Some(better) = self.best_of(forks, &text, steps)? {
                 // It has forks only after that word.
                 text = better;
             }
@@ -179,90 +128,45 @@ impl Known<'_> {
         Ok(text)
     }
 
-    /// An order in the place of a short text, which may be like nothing in it.
-    /// `None`: there is one already, or none is worth more than the text.
-    fn an_order_instead_of<D: Decode>(
-        &self,
-        text: &Text<D::Past>,
-        begins: Vec<(&OwnWords, Rc<Step<D::Past>>)>,
-        decoder: &mut D,
-    ) -> ort::Result<Option<Vec<usize>>> {
-        let is_heard = begins.iter().any(|(orders, _)| orders.is_one_in(&text.tokens));
-        if is_heard || text.tokens.is_empty() || text.tokens.len() > SHORT {
-            return Ok(None);
-        }
-        // Nobody says that alone, but it may be the name of an app.
-        let has_their_word = self.words.is_one_in(&text.tokens);
-        let (mut order, mut worth) = (None, text.sure.max(LOST));
-        for (orders, step) in begins {
-            let known = Known { words: orders, ..*self };
-            let next = Chances::after(0.0, &step.scores);
-            let counts = |order: &Place| !has_their_word || orders.is_one_of_a_kind(*order);
-            let forks = orders.begin(0).filter(counts).flat_map(|order| {
-                let worth = orders.worth_instead_of(order, &text.tokens);
-                known.ways(order, 0, &next).map(move |fork| Fork { worth, ..fork })
-            });
-            let forks: Vec<Fork> = forks.collect();
-            let mut decoder = Once {
-                decoder: &mut *decoder,
-                steps: HashMap::from([(vec![], step.clone())]),
-            };
-            let nothing = Text {
-                tokens: vec![],
-                sure: 0.0,
-                forks: vec![],
-                step: Rc::new(decoder.after(vec![])),
-            };
-            let better = known.best_of(forks.iter().collect(), &nothing, worth, text.tokens.len(), &mut decoder)?;
-            if let Some((better, more)) = better {
-                (order, worth) = (Some(better.tokens), more);
-            }
-        }
-        Ok(order)
-    }
-
-    /// The best of the texts that go another way at one of these forks, and what
-    /// it is worth. `None`: none is worth more than so much. It takes the place
-    /// of so many tokens.
+    /// The best of the texts that go another way at one of these forks. `None`:
+    /// this one is surer than any of them is worth.
     fn best_of<D: Decode>(
         &self,
         mut forks: Vec<&Fork>,
         text: &Text<D::Past>,
-        mut worth: f32,
-        tokens: usize,
-        decoder: &mut D,
-    ) -> ort::Result<Option<(Text<D::Past>, f32)>> {
+        steps: &mut Steps<D>,
+    ) -> ort::Result<Option<Text<D::Past>>> {
         forks.sort_by(|a, b| b.hope().total_cmp(&a.hope()));
-        let mut best = None;
+        let (mut best, mut worth) = (None, text.sure);
         for fork in forks {
             if fork.hope() <= worth {
                 break;
             }
-            let past = decoder.before(&text.step.past, text.tokens.len() - fork.at)?;
+            let past = steps.decoder.before(&text.step.past, text.tokens.len() - fork.at)?;
             let draft = Draft {
                 tokens: [&text.tokens[..fork.at], &[fork.piece]].concat(),
                 sure: fork.sure,
                 word: Some(fork.place),
-                step: Rc::new(decoder.read(fork.piece, &past)?),
+                step: Rc::new(steps.decoder.read(fork.piece, &past)?),
             };
             // Whatever is longer than that goes round in circles.
-            let longest = tokens + self.words.letters(fork.place);
-            let new = self.write(draft, worth - fork.worth, longest, decoder)?;
+            let longest = text.tokens.len() + self.words.letters(fork.place);
+            let new = self.write(draft, worth - fork.worth, longest, steps)?;
             if let Some(new) = new.filter(|new| new.tokens.len() < longest) {
                 worth = new.sure + fork.worth;
-                best = Some((new, worth));
+                best = Some(new);
             }
         }
         Ok(best)
     }
 
-    /// The likeliest ways to go on with a word after so many tokens.
-    fn ways(&self, word: Place, at: usize, next: &Chances) -> impl Iterator<Item = Fork> {
+    /// The likeliest ways to go on with a word after such a text.
+    fn ways<Past>(&self, word: Place, draft: &Draft<Past>) -> impl Iterator<Item = Fork> {
         let fork = |(piece, place)| Fork {
-            at,
+            at: draft.tokens.len(),
             piece,
             place,
-            sure: next.with(piece),
+            sure: draft.sure + draft.step.chance(piece),
             worth: self.words.worth(place),
         };
         let mut ways: Vec<Fork> = self.words.on(word).map(fork).collect();
@@ -277,33 +181,31 @@ impl Known<'_> {
         mut draft: Draft<D::Past>,
         than: f32,
         longest: usize,
-        decoder: &mut D,
+        steps: &mut Steps<D>,
     ) -> ort::Result<Option<Text<D::Past>>> {
         let (mut under_way, mut forks) = (vec![], vec![]);
         loop {
             let step = draft.step.clone();
-            let next = Chances::after(draft.sure, &step.scores);
-            let mut piece = next.first;
-            draft.word.take_if(|word| self.words.is_over(*word, next.first));
+            let mut piece = step.first;
+            draft.word.take_if(|word| self.words.is_over(*word, step.first));
             if let Some(word) = draft.word {
-                let Some(way) = self.ways(word, 0, &next).next() else {
+                let Some(way) = self.ways(word, &draft).next() else {
                     return Ok(None);
                 };
                 (piece, draft.word) = (way.piece, Some(way.place));
             } else {
-                let at = draft.tokens.len();
-                under_way.extend(self.words.begin(at));
+                under_way.extend(self.words.begin(draft.tokens.len()));
                 for word in &under_way {
-                    let others = self.ways(*word, at, &next).filter(|way| way.piece != next.first);
+                    let others = self.ways(*word, &draft).filter(|way| way.piece != step.first);
                     forks.extend(others.take(WAYS));
                 }
                 let on = under_way.iter().flat_map(|word| self.words.on(*word));
                 under_way = on
-                    .filter(|(piece, _)| *piece == next.first)
+                    .filter(|(piece, _)| *piece == step.first)
                     .map(|(_, place)| place)
                     .collect();
             }
-            draft.sure = next.with(piece);
+            draft.sure += step.chance(piece);
             if draft.sure <= than {
                 return Ok(None);
             }
@@ -316,153 +218,15 @@ impl Known<'_> {
                     step,
                 }));
             }
+            draft.step = steps.after(&draft.tokens, &step, piece)?;
             draft.tokens.push(piece);
-            draft.step = Rc::new(decoder.read(piece, &step.past)?);
         }
     }
-}
-
-/// A decoder that reads everything once: many orders begin alike.
-struct Once<'a, D: Decode> {
-    decoder: &'a mut D,
-    /// By all the tokens that were read for them.
-    steps: HashMap<Vec<usize>, Rc<Step<D::Past>>>,
-}
-
-impl<D: Decode> Once<'_, D> {
-    fn after(&self, tokens: Vec<usize>) -> Step<Vec<usize>> {
-        Step {
-            scores: self.steps[&tokens].scores.clone(),
-            past: tokens,
-        }
-    }
-}
-
-impl<D: Decode> Decode for Once<'_, D> {
-    type Past = Vec<usize>;
-
-    fn read(&mut self, token: usize, past: &Vec<usize>) -> ort::Result<Step<Vec<usize>>> {
-        let tokens = [&past[..], &[token]].concat();
-        if !self.steps.contains_key(&tokens) {
-            let step = self.decoder.read(token, &self.steps[past].past)?;
-            self.steps.insert(tokens.clone(), Rc::new(step));
-        }
-        Ok(self.after(tokens))
-    }
-
-    fn before(&self, past: &Vec<usize>, last: usize) -> ort::Result<Vec<usize>> {
-        Ok(past[..past.len() - last].to_vec())
-    }
-}
-
-/// How sure the model is of the token with the highest score, as the logarithm
-/// of its chance: 0 is certain.
-fn sureness(scores: &[f32], highest: usize) -> f32 {
-    let highest = scores[highest];
-    -scores.iter().map(|score| (score - highest).exp()).sum::<f32>().ln()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::orders::Order;
-    use super::super::own_words::Pieces;
-    use super::super::vocabulary::Vocabulary;
-    use super::*;
-
-    const END: usize = 0;
-    const SPANISH: usize = 1;
-    const ENGLISH: usize = 2;
-    const OPEN: usize = 3;
-    const SUPER: usize = 4;
-    const A_BASE: usize = 5;
-    const SUPA: usize = 6;
-    const BASE: usize = 7;
-    const DOT: usize = 8;
-    const STAGE: usize = 9;
-    const S: usize = 10;
-    const STAY: usize = 11;
-    const SU: usize = 12;
-    const PABASE: usize = 13;
-    const PER: usize = 14;
-    const PIECES: &str = "<end> 0\n<es> 1\n<en> 2\n▁Abre 3\n▁super 4\n▁base 5\n▁supa 6\nbase 7\n. 8\n▁stage 9\ns 10\n\
-                          ▁stay 11\n▁su 12\npabase 13\nper 14\n▁S 15\n";
-
-    /// How well tokens would come next: all others are at 0.
-    type Next = Vec<(usize, f32)>;
-
-    /// A decoder that goes on like this after each beginning, and all that it
-    /// was given to read.
-    struct Script<F> {
-        next: F,
-        reads: Vec<Vec<usize>>,
-    }
-
-    impl<F: Fn(&[usize]) -> Next> Script<F> {
-        fn after(&self, past: Vec<usize>) -> Step<Vec<usize>> {
-            let mut scores = vec![0.0; PIECES.lines().count()];
-            for (token, score) in (self.next)(&past) {
-                scores[token] = score;
-            }
-            Step { scores, past }
-        }
-    }
-
-    impl<F: Fn(&[usize]) -> Next> Decode for Script<F> {
-        type Past = Vec<usize>;
-
-        fn read(&mut self, token: usize, past: &Vec<usize>) -> ort::Result<Step<Vec<usize>>> {
-            let past = [&past[..], &[token]].concat();
-            self.reads.push(past.clone());
-            Ok(self.after(past))
-        }
-
-        fn before(&self, past: &Vec<usize>, last: usize) -> ort::Result<Vec<usize>> {
-            Ok(past[..past.len() - last].to_vec())
-        }
-    }
-
-    /// What is written with these words of the user, and what was read for it.
-    fn written(words: &[&str], longest: usize, next: impl Fn(&[usize]) -> Next) -> (Vec<usize>, Vec<Vec<usize>>) {
-        with_orders([&[], &[]], words, longest, next)
-    }
-
-    /// The same for somebody who may also give these orders in English, or those
-    /// in Spanish.
-    fn with_orders(
-        [english, spanish]: [&[&str]; 2],
-        words: &[&str],
-        longest: usize,
-        next: impl Fn(&[usize]) -> Next,
-    ) -> (Vec<usize>, Vec<Vec<usize>>) {
-        let pieces = Pieces::new(&Vocabulary::from_lines(PIECES));
-        // Those of several words are one of a kind here.
-        let order = |words: &&str| Order {
-            words: (*words).into(),
-            is_one_of_a_kind: words.contains(' '),
-        };
-        let language = |token, orders: &[&str]| Language {
-            token,
-            orders: OwnWords::orders(&orders.iter().map(order).collect::<Vec<_>>(), &pieces),
-        };
-        let known = Known {
-            languages: &[language(ENGLISH, english), language(SPANISH, spanish)],
-            words: &OwnWords::new(words, &pieces),
-            end: END,
-            longest,
-        };
-        let mut script = Script { next, reads: vec![] };
-        let text = known.best(script.after(vec![]), &mut script).unwrap();
-        (text, script.reads)
-    }
-
-    /// In every other language than Spanish the model is lost.
-    fn in_spanish(next: impl Fn(&[usize]) -> Next) -> impl Fn(&[usize]) -> Next {
-        move |after| match after {
-            [] => vec![(SPANISH, 9.0)],
-            [SPANISH, rest @ ..] => next(rest),
-            _ => vec![],
-        }
-    }
+    use super::super::testing::*;
 
     #[test]
     fn the_surest_text_is_kept_whatever_it_took_the_language_for() {
@@ -664,175 +428,5 @@ mod tests {
         let (text, read) = written(&["STAGE"], 99, next);
         assert_eq!(text, [STAY]);
         assert!(read.len() < 20, "it goes on for {} tokens", read.len());
-    }
-
-    const IN_SPANISH: [&[&str]; 2] = [&[], &["Stage"]];
-
-    /// They said "stage", an order in Spanish. For the model that is so much less
-    /// likely than "Abre", and in English it is sure of this.
-    fn stage_alone(less: f32, english: &[usize]) -> impl Fn(&[usize]) -> Next {
-        move |after| match after {
-            [] => vec![(ENGLISH, 9.0)],
-            [ENGLISH, rest @ ..] => vec![(*english.get(rest.len()).unwrap_or(&END), 20.0)],
-            [SPANISH] => vec![(OPEN, 20.0), (STAGE, 20.0 - less)],
-            _ => vec![(END, 20.0)],
-        }
-    }
-
-    #[test]
-    fn an_order_takes_the_place_of_a_short_text_whatever_that_is() {
-        for english in [&[SUPER][..], &[DOT], &[SU, PER, SU, PER, SU, PER, SU, PER]] {
-            let next = stage_alone(3.0, english);
-            assert_eq!(written(&[], 99, &next).0, english);
-            assert_eq!(with_orders(IN_SPANISH, &[], 99, &next).0, [STAGE], "{english:?}");
-        }
-    }
-
-    #[test]
-    fn a_text_stays_when_it_is_surer_than_an_order_is_worth() {
-        let next = stage_alone(5.0, &[SUPER]);
-        assert_eq!(with_orders(IN_SPANISH, &[], 99, &next).0, [SUPER]);
-    }
-
-    #[test]
-    fn where_the_model_is_lost_an_order_must_be_likely_by_itself() {
-        let next = |less: f32| {
-            move |after: &[usize]| match after {
-                [] => vec![(ENGLISH, 9.0)],
-                // About 1.9 less at each of these.
-                [ENGLISH] => vec![(SU, 1.0)],
-                [ENGLISH, SU] => vec![(PER, 1.0)],
-                [SPANISH] => vec![(OPEN, 20.0), (STAGE, 20.0 - less)],
-                [SPANISH, OPEN] | [SPANISH, OPEN, _] => vec![(SU, 0.1)],
-                _ => vec![(END, 20.0)],
-            }
-        };
-        assert_eq!(with_orders(IN_SPANISH, &[], 99, next(4.0)).0, [STAGE]);
-        assert_eq!(with_orders(IN_SPANISH, &[], 99, next(5.0)).0, [SU, PER]);
-    }
-
-    #[test]
-    fn the_likeliest_order_is_taken() {
-        let next = in_spanish(|after| match after {
-            [] => vec![(OPEN, 20.0), (STAGE, 17.0), (SUPER, 18.0)],
-            _ => vec![(END, 20.0)],
-        });
-        for orders in [["stage", "super"], ["super", "stage"]] {
-            assert_eq!(with_orders([&[], &orders], &[], 99, &next).0, [SUPER]);
-        }
-    }
-
-    #[test]
-    fn the_likeliest_order_is_taken_in_whatever_language() {
-        let next = |english: f32, spanish: f32| {
-            move |after: &[usize]| match after {
-                [] => vec![(ENGLISH, 9.0)],
-                [ENGLISH] => vec![(OPEN, 20.0), (SUPER, 20.0 - english)],
-                [SPANISH] => vec![(OPEN, 20.0), (STAGE, 20.0 - spanish)],
-                _ => vec![(END, 20.0)],
-            }
-        };
-        let orders: [&[&str]; 2] = [&["super"], &["stage"]];
-        assert_eq!(with_orders(orders, &[], 99, next(1.0, 2.0)).0, [SUPER]);
-        assert_eq!(with_orders(orders, &[], 99, next(2.0, 1.0)).0, [STAGE]);
-    }
-
-    /// "Stay super" is like "stage super", but nobody says that.
-    #[test]
-    fn an_order_that_nothing_is_like_may_be_less_sure() {
-        let next = |less: f32| {
-            in_spanish(move |after| match after {
-                [] => vec![(STAY, 20.0), (STAGE, 20.0 - less)],
-                [_] => vec![(SUPER, 20.0)],
-                _ => vec![(END, 20.0)],
-            })
-        };
-        assert_eq!(
-            with_orders([&[], &["stage super"]], &[], 99, next(4.9)).0,
-            [STAGE, SUPER]
-        );
-        assert_eq!(
-            with_orders([&[], &["stage super"]], &[], 99, next(5.1)).0,
-            [STAY, SUPER]
-        );
-        assert_eq!(
-            with_orders(IN_SPANISH, &[], 99, next(4.9)).0,
-            [STAY, SUPER],
-            "one alone"
-        );
-    }
-
-    #[test]
-    fn an_order_about_a_word_of_theirs_is_heard() {
-        let next = in_spanish(|after| match after {
-            [] => vec![(STAY, 20.0), (STAGE, 17.0)],
-            [_] => vec![(SUPA, 20.0)],
-            [_, SUPA] => vec![(BASE, 20.0)],
-            _ => vec![(END, 20.0)],
-        });
-        let heard = |order| with_orders([&[], &[order]], &["Supabase"], 99, &next).0;
-        assert_eq!(heard("stage supabase"), [STAGE, SUPA, BASE]);
-        assert_eq!(heard("stage"), [STAY, SUPA, BASE], "it was not said alone");
-    }
-
-    #[test]
-    fn what_many_orders_begin_with_is_read_once() {
-        let next = in_spanish(|after| match after {
-            [] => vec![(OPEN, 20.0), (STAGE, 18.0)],
-            [STAGE] => vec![(SUPA, 20.0), (SUPER, 19.0), (A_BASE, 18.0)],
-            _ => vec![(END, 20.0)],
-        });
-        let orders = ["stage base", "stage super", "stage super s", "stage"];
-        let (text, mut read) = with_orders([&[], &orders], &[], 99, next);
-        assert_eq!(text, [STAGE, SUPER]);
-        let all = read.len();
-        read.sort();
-        read.dedup();
-        assert_eq!(read.len(), all, "{read:?}");
-    }
-
-    #[test]
-    fn what_they_say_after_an_order_is_written_too() {
-        let next = in_spanish(|after| match after {
-            [] => vec![(OPEN, 20.0), (STAGE, 18.0)],
-            [STAGE] => vec![(SUPER, 20.0)],
-            _ => vec![(END, 20.0)],
-        });
-        assert_eq!(with_orders(IN_SPANISH, &[], 99, next).0, [STAGE, SUPER]);
-    }
-
-    /// Where it is nothing for an order, nobody waits for it either.
-    #[test]
-    fn a_text_that_is_no_order_stays_and_costs_nothing() {
-        for (what, english, own) in [
-            ("they say more", &[SU, PER, SU, PER, SU, PER, SU, PER, SU][..], ""),
-            ("nobody said anything", &[], ""),
-            ("one stands there", &[STAGE, DOT], ""),
-            ("one is a part of it: \"don't send it\"", &[SUPER, STAGE, S], ""),
-            ("it is a word of their own", &[SUPA, BASE], "Supabase"),
-        ] {
-            let next = stage_alone(3.0, english);
-            let without = written(&[own], 99, &next);
-            assert_eq!(without.0, english);
-            assert_eq!(with_orders(IN_SPANISH, &[own], 99, &next), without, "{what}");
-        }
-    }
-
-    #[test]
-    fn an_order_belongs_to_its_language() {
-        let next = |after: &[usize]| match after {
-            [] => vec![(ENGLISH, 9.0)],
-            [ENGLISH] => vec![(SUPER, 20.0), (STAGE, 19.0)],
-            [SPANISH] => vec![(OPEN, 9.0), (SU, 9.0)],
-            _ => vec![(END, 20.0)],
-        };
-        assert_eq!(with_orders(IN_SPANISH, &[], 99, next).0, [SUPER]);
-    }
-
-    #[test]
-    fn a_chance_is_what_the_scores_say_of_it() {
-        assert_eq!(sureness(&[2.0, -1e9, -1e9], 0), 0.0);
-        let half = sureness(&[-1e9, 100.0, 100.0], 1);
-        assert!((half.exp() - 0.5).abs() < 1e-6, "{half}");
     }
 }

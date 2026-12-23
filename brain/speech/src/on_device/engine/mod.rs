@@ -1,13 +1,17 @@
 //! What runs the models: ONNX Runtime, on the CPU.
 
 mod cohere;
+mod instead;
 mod mel;
 mod noise;
 mod orders;
 mod own_words;
 mod parakeet;
 mod runtime;
+mod steps;
 mod surest;
+#[cfg(test)]
+mod testing;
 mod vocabulary;
 mod worker;
 

@@ -169,7 +169,9 @@ how you are signed in. Check that the terms of your plan allow it.
   That is so after an order that was about the screen, while the screen keeps
   still. Mute the microphone, or turn Live off, and none goes.
 - When you ask for a tab and none has that name, your model gets the names of the
-  tabs and windows that you have open, at most 40, to find the one you mean.
+  tabs and windows that you have open, at most 40, to find the one you mean. The
+  same for an app: when none is called just so, it gets the names of up to five that
+  are called nearly so.
 - Your Mac judges which steps are risky, unless you name a model for that
   (`decider`).
 - Your voice stays on your Mac, unless you pick a service to hear you.

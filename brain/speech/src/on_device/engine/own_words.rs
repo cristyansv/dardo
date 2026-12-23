@@ -1,8 +1,10 @@
 //! The user's own words, in the pieces of which a model writes them.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use super::orders::Order;
+use super::orders::{Kind, Order};
 use super::vocabulary::Vocabulary;
 use crate::on_device::spelling::letters;
 
@@ -11,14 +13,14 @@ use crate::on_device::spelling::letters;
 /// like it.
 const WORTH: f32 = 1.0;
 /// The same for an order, which takes the place of a whole text and may be like
-/// nothing in it.
+/// nothing in it. With 1, "open them" is "open Home".
 const WORTH_OF_AN_ORDER: f32 = 0.75;
 /// But no more than this for each of its letters that is wrong in the text: when
 /// that is one, they said another word, "espero" and not "espera".
 const WORTH_OF_WHAT_IS_WRONG: f32 = 1.5;
-/// And an order that is one of a kind is worth this, whatever is wrong. With one
-/// more, "play Telegram" is "abre Telegram".
-const WORTH_OF_ONE_OF_A_KIND: f32 = 5.0;
+/// An order that is one of a kind is worth no more than this, whatever is wrong.
+/// With two more, a misheard name of an app becomes that of another one.
+const WORTH_OF_A_UNIQUE_ONE: f32 = 8.0;
 
 /// The pieces of a model by their letters. Capitals, accents and spaces do not
 /// count: a model writes "stage" for STAGE and "Supa base" for Supabase.
@@ -27,6 +29,9 @@ pub(super) struct Pieces {
     by_letters: HashMap<String, Vec<usize>>,
     /// How each piece begins.
     begins: Vec<Begins>,
+    /// What was asked for before: hundreds of words, and for every recording the
+    /// same ones.
+    words: RefCell<HashMap<String, Rc<Word>>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -41,7 +46,7 @@ enum Begins {
 
 pub(super) struct OwnWords<'a> {
     pieces: &'a Pieces,
-    words: Vec<Word>,
+    words: Vec<(Rc<Word>, Kind)>,
 }
 
 struct Word {
@@ -49,8 +54,6 @@ struct Word {
     /// For each letter of the word, the pieces that go on from there, and how
     /// many letters are written after each.
     pieces: Vec<Vec<(usize, usize)>>,
-    /// An order that nothing else is like.
-    is_one_of_a_kind: bool,
 }
 
 /// In one of the words, while a text is written.
@@ -83,7 +86,21 @@ impl Pieces {
             letters: vocabulary.pieces().map(letters).collect(),
             by_letters,
             begins,
+            words: RefCell::default(),
         }
+    }
+
+    /// Several words are written one by one: "cierra Slack", and not "cierras
+    /// lack".
+    fn word(&self, words: &str) -> Rc<Word> {
+        let mut known = self.words.borrow_mut();
+        if let Some(word) = known.get(words) {
+            return word.clone();
+        }
+        let parts: Vec<String> = words.split(' ').map(letters).collect();
+        let word = Rc::new(Word::new(&parts, self));
+        known.insert(words.into(), word.clone());
+        word
     }
 }
 
@@ -93,19 +110,17 @@ impl<'a> OwnWords<'a> {
         let words = words.filter(|letters| !letters.is_empty());
         OwnWords {
             pieces,
-            words: words.map(|letters| Word::new(&[letters], pieces)).collect(),
+            words: words.map(|word| (pieces.word(&word), Kind::Alone)).collect(),
         }
     }
 
-    /// Orders are written word by word: "cierra Slack", and not "cierras lack".
     pub fn orders(orders: &[Order], pieces: &'a Pieces) -> OwnWords<'a> {
-        let word = |order: &Order| Word {
-            is_one_of_a_kind: order.is_one_of_a_kind,
-            ..Word::new(&order.words.split(' ').map(letters).collect::<Vec<_>>(), pieces)
-        };
         OwnWords {
             pieces,
-            words: orders.iter().map(word).collect(),
+            words: orders
+                .iter()
+                .map(|order| (pieces.word(&order.words), order.kind))
+                .collect(),
         }
     }
 
@@ -117,7 +132,7 @@ impl<'a> OwnWords<'a> {
 
     /// The pieces that go on with the word, with the places they lead to.
     pub fn on(&self, place: Place) -> impl Iterator<Item = (usize, Place)> {
-        let pieces = self.words[place.word].pieces.get(place.letters).into_iter().flatten();
+        let pieces = self.words[place.word].0.pieces.get(place.letters).into_iter().flatten();
         pieces.map(move |(piece, letters)| {
             let place = Place {
                 letters: *letters,
@@ -129,29 +144,35 @@ impl<'a> OwnWords<'a> {
 
     /// The word is whole, and this piece does not go on with it.
     pub fn is_over(&self, place: Place, next: usize) -> bool {
-        self.words[place.word].pieces.len() == place.letters && self.pieces.begins[next] != Begins::Within
+        self.words[place.word].0.pieces.len() == place.letters && self.pieces.begins[next] != Begins::Within
     }
 
     pub fn worth(&self, place: Place) -> f32 {
         WORTH * self.letters(place) as f32
     }
 
-    pub fn is_one_of_a_kind(&self, order: Place) -> bool {
-        self.words[order.word].is_one_of_a_kind
+    pub fn kind(&self, order: Place) -> Kind {
+        self.words[order.word].1
+    }
+
+    /// A text that is written for this order has more than that.
+    pub fn goes_on(&self, order: Place, text: &[usize]) -> bool {
+        self.written(text).len() > self.words[order.word].0.letters.len()
     }
 
     /// What an order is worth in the place of this text.
     pub fn worth_instead_of(&self, place: Place, text: &[usize]) -> f32 {
-        if self.is_one_of_a_kind(place) {
-            return WORTH_OF_ONE_OF_A_KIND;
-        }
-        let wrong = self.wrong(&self.words[place.word], text) as f32;
-        (WORTH_OF_AN_ORDER * self.letters(place) as f32).min(WORTH_OF_WHAT_IS_WRONG * wrong)
+        let word = &self.words[place.word].0;
+        let most = match self.kind(place) {
+            Kind::Unique if !self.has_one_of(word, text) => WORTH_OF_A_UNIQUE_ONE,
+            _ => WORTH_OF_WHAT_IS_WRONG * self.wrong(word, text) as f32,
+        };
+        most.min(WORTH_OF_AN_ORDER * self.letters(place) as f32)
     }
 
     /// How long the word is. It has no more pieces than that.
     pub fn letters(&self, place: Place) -> usize {
-        self.words[place.word].pieces.len()
+        self.words[place.word].0.pieces.len()
     }
 
     /// The text begins with something that is like the word: what is heard
@@ -162,7 +183,7 @@ impl<'a> OwnWords<'a> {
     /// too. And where a word of theirs stands, nothing is wrong, and no other
     /// one may take a part of it.
     pub fn is_like(&self, place: Place, text: &[usize]) -> bool {
-        let word = &self.words[place.word];
+        let word = &self.words[place.word].0;
         let wrong = self.wrong(word, text);
         if wrong == 0 || 2 * wrong > word.pieces.len() {
             return false;
@@ -182,6 +203,13 @@ impl<'a> OwnWords<'a> {
         true
     }
 
+    /// The text begins with one of what the word is many of: "cierra la foto" is
+    /// not about the app Fotos, nor is "close page" about Pages.
+    fn has_one_of(&self, word: &Word, text: &[usize]) -> bool {
+        let one = word.letters.strip_suffix('s');
+        one.is_some_and(|one| self.written(text).starts_with(one))
+    }
+
     /// How many letters of the word are wrong where this text begins.
     fn wrong(&self, word: &Word, text: &[usize]) -> usize {
         let mut letters = String::new();
@@ -195,16 +223,21 @@ impl<'a> OwnWords<'a> {
         apart(&word.letters, &letters)
     }
 
-    /// The text has one of the words in it, also as a part of a longer one.
-    pub fn is_one_in(&self, text: &[usize]) -> bool {
-        let letters: String = text.iter().map(|piece| &*self.pieces.letters[*piece]).collect();
-        self.words.iter().any(|word| letters.contains(&word.letters))
+    /// The text has one of these words in it, also as a part of a longer one.
+    pub fn is_one_in(&self, text: &[usize], counts: impl Fn(Kind) -> bool) -> bool {
+        let letters = self.written(text);
+        let mut words = self.words.iter().filter(|(_, kind)| counts(*kind));
+        words.any(|(word, _)| letters.contains(&word.letters))
+    }
+
+    fn written(&self, text: &[usize]) -> String {
+        text.iter().map(|piece| &*self.pieces.letters[*piece]).collect()
     }
 
     /// The text begins with one of the words, written in any way, and with so
     /// many tokens.
     pub fn there(&self, text: &[usize]) -> Option<usize> {
-        self.words.iter().filter_map(|word| self.tokens(word, text)).max()
+        self.words.iter().filter_map(|(word, _)| self.tokens(word, text)).max()
     }
 
     fn tokens(&self, word: &Word, text: &[usize]) -> Option<usize> {
@@ -242,7 +275,6 @@ impl Word {
         Word {
             letters: parts.concat(),
             pieces: ways,
-            is_one_of_a_kind: false,
         }
     }
 }
@@ -283,16 +315,7 @@ mod tests {
             let place = words.begin(0).next().unwrap();
             written(&words, place, text).is_some_and(|place| words.is_over(place, 8))
         };
-        let orders = |words: &str| {
-            let (words, is_one_of_a_kind) = (words.into(), false);
-            OwnWords::orders(
-                &[Order {
-                    words,
-                    is_one_of_a_kind,
-                }],
-                &pieces,
-            )
-        };
+        let orders = |words: &str| OwnWords::orders(&[Order::new(words, Kind::Alone)], &pieces);
         for (text, by_word) in [(&[1, 2][..], true), (&[1, 3], false), (&[1, 9, 3], false)] {
             assert_eq!(is_written(orders("supa base"), text), by_word, "{text:?}");
         }
@@ -390,6 +413,36 @@ mod tests {
     }
 
     #[test]
+    fn an_order_that_is_one_of_a_kind_is_worth_more_whatever_is_wrong() {
+        let pieces = pieces();
+        let stay = 13;
+        for (order, worth) in [
+            ("supa base", 8.0 * WORTH_OF_AN_ORDER),
+            ("stage supa base", WORTH_OF_A_UNIQUE_ONE),
+        ] {
+            let words = OwnWords::orders(&[Order::new(order, Kind::Unique)], &pieces);
+            let place = words.begin(0).next().unwrap();
+            assert_eq!(words.worth_instead_of(place, &[stay]), worth, "{order}");
+        }
+    }
+
+    /// "Close page" is not "close Pages".
+    #[test]
+    fn an_order_about_many_is_worth_little_in_the_place_of_one() {
+        let pieces = pieces();
+        let words = OwnWords::orders(&[Order::new("supa bases", Kind::Unique)], &pieces);
+        let place = words.begin(0).next().unwrap();
+        let (supa, base, mo, stay) = (1, 2, 10, 13);
+        for (text, worth) in [
+            (&[supa, base][..], WORTH_OF_WHAT_IS_WRONG),
+            (&[supa, base, mo], WORTH_OF_WHAT_IS_WRONG),
+            (&[supa, stay], 9.0 * WORTH_OF_AN_ORDER),
+        ] {
+            assert_eq!(words.worth_instead_of(place, text), worth, "{text:?}");
+        }
+    }
+
+    #[test]
     fn a_word_is_found_wherever_its_letters_are() {
         let pieces = pieces();
         let words = OwnWords::new(&["base", "stage"], &pieces);
@@ -401,7 +454,8 @@ mod tests {
             (&[5], false),
             (&[], false),
         ] {
-            assert_eq!(words.is_one_in(text), is_there, "{text:?}");
+            assert_eq!(words.is_one_in(text, |_| true), is_there, "{text:?}");
+            assert!(!words.is_one_in(text, |kind| kind == Kind::Begins), "{text:?}");
         }
     }
 

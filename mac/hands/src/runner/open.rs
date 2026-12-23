@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use dardo_lines::links::{is_link, link_error};
+use dardo_lines::quote;
 use dardo_protocol::{Mode, NotDone};
 use dardo_system::{Process, Window};
 
@@ -144,10 +145,8 @@ impl Runner {
             let url = name.into();
             return Ok(Opening::Link { url, with });
         }
-        let place = self
-            .workspace
-            .find(name)
-            .ok_or_else(|| Refusal::new(NotDone::OpenNotFound))?;
+        let place = self.workspace.find(name);
+        let place = place.ok_or_else(|| self.not_found(name, app))?;
         let is_allowed = match (&place, app) {
             (_, None) => true,
             (Place::App(path), Some(app)) => self.is_that(path, app),
@@ -155,6 +154,21 @@ impl Runner {
             (Place::Folder(_), Some(_)) => false,
         };
         is_allowed.then_some(Opening::Place(place)).ok_or_else(not_allowed)
+    }
+
+    /// With what a model can choose from, and so that it does not take that for
+    /// what is missing. One that may use a single app hears of no other.
+    fn not_found(&self, name: &str, app: Option<&Target>) -> Refusal {
+        let like = match app {
+            Some(_) => vec![],
+            None => self.workspace.like(name),
+        };
+        if like.is_empty() {
+            return Refusal::new(NotDone::OpenNotFound);
+        }
+        let names: Vec<_> = like.iter().map(|name| quote(name)).collect();
+        let has = format_args!("but this computer has {}", names.join(", "));
+        Refusal::saying(NotDone::OpenNotFound, has)
     }
 
     /// Where the app to act in runs from.

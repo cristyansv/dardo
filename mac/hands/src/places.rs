@@ -2,7 +2,7 @@
 //! Settings. Only what is there and has that name, never the nearest one. An
 //! app wins: "Music" is both, and "Music folder" says which.
 
-use std::cell::RefCell;
+use std::cell::{Ref, RefCell};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,6 +17,7 @@ use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSString, ns_string};
 
 use crate::bundle;
+use crate::called::{Fit, fit};
 use crate::pages::{Page, Pages};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +44,9 @@ const FOLDERS: [(&[&str], &str); 9] = [
     (&["public", "publica"], "Public"),
     (&["applications", "aplicaciones"], "/Applications"),
 ];
+
+/// When more apps than this are called nearly so, the name says nothing.
+const LIKE: usize = 5;
 
 pub struct Places {
     home: PathBuf,
@@ -145,13 +149,41 @@ impl Places {
         (found.len() == 1).then(|| found.remove(0))
     }
 
+    /// The apps that are called nearly so, for whoever can tell which one is
+    /// meant: none opens by such a name. Only those that fit best.
+    pub fn like(&self, name: &str) -> Vec<String> {
+        let nearly = |app: PathBuf| Some((self.fit(name, &app)?, plain_name(&app)));
+        let mut apps: Vec<(Fit, String)> = self.installed().filter_map(nearly).collect();
+        apps.sort();
+        apps.dedup();
+        let best = apps.first().map(|(fit, _)| *fit);
+        apps.retain(|(fit, _)| Some(*fit) == best);
+        if apps.len() > LIKE {
+            return vec![];
+        }
+        apps.into_iter().map(|(_, name)| name).collect()
+    }
+
+    /// Not by what an app is called in other languages: that is known of those
+    /// that have such names.
+    fn fit(&self, name: &str, app: &Path) -> Option<Fit> {
+        let names = self.names(app)?;
+        let names = names.own.iter().map(|own| fit(name, own));
+        names.chain([fit(name, &plain_name(app))]).flatten().min()
+    }
+
+    /// `None`: see [`names_of`].
+    fn names(&self, app: &Path) -> Option<Ref<'_, Names>> {
+        if !self.names.borrow().contains_key(app) {
+            let names = names_of(app)?;
+            self.names.borrow_mut().insert(app.to_owned(), names);
+        }
+        Ref::filter_map(self.names.borrow(), |known| known.get(app)).ok()
+    }
+
     /// `wanted`: see [`plain`].
     fn named(&self, app: &Path, wanted: &str) -> Option<Named> {
-        let mut known = self.names.borrow_mut();
-        if !known.contains_key(app) {
-            known.insert(app.to_owned(), names_of(app)?);
-        }
-        let names = &known[app];
+        let names = self.names(app)?;
         let is_among = |names: &[String]| names.iter().any(|name| name == wanted);
         if is_among(&names.own) {
             return Some(Named::Own);
@@ -377,6 +409,38 @@ mod tests {
         assert_eq!(mac.find("notes.app"), Some(Place::App(notes)));
         assert_eq!(mac.find("Studio"), None, "a part of a name is not a name");
         assert_eq!(mac.find("apps/Notes"), None);
+    }
+
+    #[test]
+    fn apps_that_are_called_nearly_so_are_told_but_never_found() {
+        let mac = mac();
+        for (file, id) in [
+            ("DaVinci Resolve", "org.example.DaVinciResolve"),
+            ("Visual Studio Code", "org.example.VSCode"),
+            ("Screen Studio", "org.example.screen"),
+            ("Paint 2026", "org.example.paint"),
+            ("Easy Paint", "org.example.easy"),
+            ("Ghostty", "org.example.ghostty"),
+        ] {
+            mac.install(0, &format!("{file}.app"), Called(id, file, None));
+        }
+        mac.install(1, "Books.app", Called("org.books", "Books", Some("Catálogo de libros")));
+        for (name, like) in [
+            ("Resolve", &["DaVinci Resolve"][..]),
+            ("VS Code", &["Visual Studio Code"]),
+            ("ghosty", &["Ghostty"]),
+            ("Studio", &["Screen Studio", "Visual Studio Code"]),
+            ("Paint", &["Paint 2026"]),
+            ("Solve", &[]),
+            // So many have it that it says nothing.
+            ("example", &[]),
+            // What that is called in other languages everybody knows.
+            ("catálogo", &[]),
+            ("", &[]),
+        ] {
+            assert_eq!(mac.find(name), None, "{name}");
+            assert_eq!(mac.places.like(name), like, "{name}");
+        }
     }
 
     #[test]

@@ -39,6 +39,8 @@ pub struct Opened {
 
 pub trait Workspace {
     fn find(&self, name: &str) -> Option<Place>;
+    /// The apps that are called nearly so.
+    fn like(&self, name: &str) -> Vec<String>;
     fn bundle_id(&self, app: &Path) -> Option<String>;
     /// The app opens web pages in general, not only some links.
     fn is_browser(&self, app: &Path) -> bool;
@@ -66,6 +68,10 @@ impl MacWorkspace {
 impl Workspace for MacWorkspace {
     fn find(&self, name: &str) -> Option<Place> {
         self.places.find(name, &*self.desk)
+    }
+
+    fn like(&self, name: &str) -> Vec<String> {
+        self.places.like(name)
     }
 
     fn bundle_id(&self, app: &Path) -> Option<String> {

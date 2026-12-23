@@ -153,6 +153,10 @@ pub fn way_around(error: &str, mode: Mode) -> Option<&'static str> {
             "no app is receiving input yet. Write open \"App name\" for the app you need, or click inside one of its \
              windows first; system-wide shortcuts such as Spotlight do not work here."
         }
+        NotDone::OpenNotFound if lists_names(error) => {
+            "no app or folder has that name on this computer. If one of the apps that are called nearly so is what the \
+             task means, write open with its name as it stands there. Else do the job in an app that is already open."
+        }
         NotDone::OpenNotFound => {
             "no app or folder has that name on this computer. Use the exact app name, or do the job in an app that is \
              already open."
@@ -183,6 +187,12 @@ pub fn way_around(error: &str, mode: Mode) -> Option<&'static str> {
         NotDone::NoEcho => "the text did go out, maybe to something else: look before you type it once more.",
         _ => return None,
     })
+}
+
+/// When no app or tab has the name, the client may say which are there, for a
+/// model to choose from.
+pub fn lists_names(error: &str) -> bool {
+    error.contains('"')
 }
 
 #[cfg(test)]
@@ -252,11 +262,16 @@ mod tests {
 
     #[test]
     fn only_a_refusal_that_did_nothing_has_a_way_around() {
-        assert!(
-            way_around("open_not_found: Foo", Mode::Background)
-                .unwrap()
-                .contains("exact app name")
-        );
+        for (error, advice) in [
+            ("open_not_found", "exact app name"),
+            (
+                "open_not_found: but this computer has \"Paint 2026\"",
+                "as it stands there",
+            ),
+        ] {
+            let told = way_around(error, Mode::Background).unwrap();
+            assert!(told.contains(advice), "{told}");
+        }
         for error in [
             "off_target_window: a gap",
             "no_echo: Return was not pressed",
