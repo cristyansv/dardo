@@ -19,6 +19,9 @@ const WORTH_OF_AN_ORDER: f32 = 0.75;
 const WORTH_OF_WHAT_IS_WRONG: f32 = 1.5;
 /// An order that is one of a kind is worth this, whatever is wrong.
 const WORTH_OF_A_UNIQUE_ONE: f32 = 7.0;
+/// And this what the model does not expect at the beginning of one: with more,
+/// "por la tarde" would be "pon la tarde".
+const WORTH_OF_AN_UNEXPECTED_ONE: f32 = 4.5;
 /// And one about an app, until it is known how rare that is: a model writes "close
 /// notes" whenever it sounds like that, and "cierra Ghostty" never. So it is asked
 /// how likely each is where [nobody says a word](super::unheard), and this much of
@@ -126,13 +129,18 @@ impl<'a> OwnWords<'a> {
     /// What an order is worth in the place of this text.
     pub fn worth_instead_of(&self, place: Place, text: &[usize]) -> f32 {
         let Expected { word, kind, unheard } = &self.words[place.word];
-        if matches!(kind, Kind::Unique | Kind::App) && !self.has_one_of(word, text) {
-            let worth =
-                |unheard: f32| (WORTH_OF_A_RARE_ONE * (NOT_RARE - unheard)).clamp(WORTH_AT_LEAST, WORTH_AT_MOST);
-            return unheard.map_or(WORTH_OF_A_UNIQUE_ONE, worth);
+        match kind {
+            Kind::Unexpected => WORTH_OF_AN_UNEXPECTED_ONE,
+            Kind::Unique | Kind::App if !self.has_one_of(word, text) => {
+                let worth =
+                    |unheard: f32| (WORTH_OF_A_RARE_ONE * (NOT_RARE - unheard)).clamp(WORTH_AT_LEAST, WORTH_AT_MOST);
+                unheard.map_or(WORTH_OF_A_UNIQUE_ONE, worth)
+            }
+            Kind::Alone | Kind::Begins | Kind::Unique | Kind::App => {
+                let wrong = WORTH_OF_WHAT_IS_WRONG * self.wrong(word, text) as f32;
+                wrong.min(WORTH_OF_AN_ORDER * self.letters(place) as f32)
+            }
         }
-        let wrong = WORTH_OF_WHAT_IS_WRONG * self.wrong(word, text) as f32;
-        wrong.min(WORTH_OF_AN_ORDER * self.letters(place) as f32)
     }
 
     /// The orders of which nobody knows yet how rare they are, though that counts:
@@ -383,7 +391,8 @@ mod tests {
     #[test]
     fn only_of_an_order_about_an_app_it_counts_how_rare_it_is() {
         let pieces = pieces();
-        let orders = [Kind::Unique, Kind::Alone, Kind::Begins].map(|kind| Order::new("supa base", kind));
+        let orders =
+            [Kind::Unique, Kind::Alone, Kind::Begins, Kind::Unexpected].map(|kind| Order::new("supa base", kind));
         let words = OwnWords::orders(&orders, &pieces, |_| Some(-90.0));
         assert_eq!(words.unknown().count(), 0);
         let (place, stay) = (words.begin(0).next().unwrap(), 13);

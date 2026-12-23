@@ -29,7 +29,7 @@ const LOST: f32 = -1.0;
 
 /// So many tokens are read for all the orders together, and then the best one so
 /// far is taken: nearly every right one is found within thirty.
-const TOKENS: usize = 40;
+const TOKENS: usize = 44;
 
 /// A short text in which there is no order.
 struct Heard<'a> {
@@ -80,7 +80,7 @@ pub(super) fn an_order_instead_of<D: Decode>(
     let is_right = is_there(|kind, is_all| match kind {
         Kind::Alone => is_all,
         Kind::Unique | Kind::App => true,
-        Kind::Begins => false,
+        Kind::Begins | Kind::Unexpected => false,
     });
     if text.is_empty() || text.len() > SHORT || is_right {
         return Ok(None);
@@ -89,7 +89,7 @@ pub(super) fn an_order_instead_of<D: Decode>(
         text,
         sure,
         has_alone: is_there(|kind, _| kind == Kind::Alone),
-        has_verb: is_there(|kind, _| kind == Kind::Begins),
+        has_verb: is_there(|kind, _| kind.only_begins()),
         has_their_word: known.words.is_one_in(text, |_, _| true),
         words: known.words,
     };
@@ -134,7 +134,7 @@ impl Heard<'_> {
         let counts = |order: &Place| match orders.kind(*order) {
             Kind::Alone => !self.has_alone && !self.has_their_word,
             Kind::Unique | Kind::App => true,
-            Kind::Begins => !self.has_alone && !self.has_verb,
+            Kind::Begins | Kind::Unexpected => !self.has_alone && !self.has_verb,
         };
         orders.begin(0).filter(counts).map(|order| Draft {
             orders,
@@ -151,7 +151,7 @@ impl Heard<'_> {
     fn worth(&self, orders: &OwnWords, order: Place) -> f32 {
         let worth = orders.worth_instead_of(order, self.text);
         match orders.kind(order) {
-            Kind::Unique | Kind::App => worth,
+            Kind::Unique | Kind::App | Kind::Unexpected => worth,
             Kind::Alone | Kind::Begins => worth - (LOST - self.sure).max(0.0),
         }
     }
@@ -165,7 +165,7 @@ impl Heard<'_> {
     /// lost for it.
     fn can_be<Past>(&self, draft: &Draft<Past>) -> bool {
         let (orders, written) = (draft.orders, draft.written());
-        orders.kind(draft.place) != Kind::Begins
+        !orders.kind(draft.place).only_begins()
             || orders.goes_on(draft.place, written)
                 && (!self.has_their_word || self.words.is_one_in(written, |_, _| true))
     }
@@ -252,7 +252,7 @@ mod tests {
 
     #[test]
     fn where_the_model_is_lost_an_order_must_be_likely_by_itself() {
-        let next = |less: f32| {
+        let next = |then: usize, less: f32| {
             move |after: &[usize]| match after {
                 [] => vec![(ENGLISH, 9.0)],
                 // About 1.9 less at each of these.
@@ -260,16 +260,19 @@ mod tests {
                 [ENGLISH, SU] => vec![(PER, 1.0)],
                 [SPANISH] => vec![(OPEN, 20.0), (STAGE, 20.0 - less)],
                 [SPANISH, OPEN] | [SPANISH, OPEN, _] => vec![(SU, 0.1)],
-                [SPANISH, STAGE] => vec![(END, 20.0), (SUPER, 20.0)],
+                [SPANISH, STAGE] => vec![(then, 20.0)],
                 _ => vec![(END, 20.0)],
             }
         };
-        let heard = |order, less| with_orders([&[], &[order]], &[], 99, next(less)).0;
-        assert_eq!(heard("stage", 3.5), [STAGE]);
-        assert_eq!(heard("stage", 5.0), [SU, PER]);
-        // Next to that text, one about an app only has to be likelier.
-        assert_eq!(heard("stage super", 9.5), [STAGE, SUPER]);
-        assert_eq!(heard("stage super", 10.5), [SU, PER]);
+        let heard = |order, then, less| with_orders([&[], &[order]], &[], 99, next(then, less)).0;
+        assert_eq!(heard("stage", END, 4.0), [STAGE]);
+        assert_eq!(heard("stage", END, 5.0), [SU, PER]);
+        // Next to that text, one about an app only has to be likelier, and so has one
+        // that the model does not expect.
+        for (order, enough, too_little) in [("stage super", 10.5, 11.0), ("stage…?", 8.0, 8.5)] {
+            assert_eq!(heard(order, SUPER, enough), [STAGE, SUPER], "{order}");
+            assert_eq!(heard(order, SUPER, too_little), [SU, PER], "{order}");
+        }
     }
 
     #[test]
@@ -328,6 +331,24 @@ mod tests {
         // "Stay" has two letters wrong.
         assert_eq!(heard(2.9), [STAGE, SUPER]);
         assert_eq!(heard(3.1), [STAY, SUPER]);
+    }
+
+    /// "Con la radio" is what people say to each other.
+    #[test]
+    fn what_the_model_hardly_expects_is_worth_the_same_whatever_is_wrong() {
+        for wrong in [STAY, SUPER] {
+            let next = |less: f32| {
+                in_spanish(move |after| match after {
+                    [] => vec![(wrong, 20.0), (STAGE, 20.0 - less)],
+                    [_] => vec![(A_BASE, 20.0)],
+                    _ => vec![(END, 20.0)],
+                })
+            };
+            let heard = |less| with_orders([&[], &["stage…?"]], &[], 99, next(less));
+            assert_eq!(heard(4.4).0, [STAGE, A_BASE]);
+            assert_eq!(heard(4.6).0, [wrong, A_BASE]);
+            assert_eq!(heard(-1.0), written(&[], 99, next(-1.0)), "it is there already");
+        }
     }
 
     /// "Encierra eso" has "cierra" in it.
