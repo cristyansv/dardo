@@ -32,7 +32,6 @@ use std::future::pending;
 use std::rc::Rc;
 
 use freefall_data::{By, End};
-use freefall_gate::Question;
 use freefall_kernel::connection::Message;
 use freefall_kernel::egress::hears_here;
 use freefall_kernel::{Config, SessionClock};
@@ -42,7 +41,7 @@ use freefall_protocol::brain::{
 };
 use freefall_protocol::media::{self, MediaKind};
 use freefall_protocol::{Mode, NackScope, Origin, SessionCreated, ev};
-use freefall_speech::{clean_transcript, early_enabled, is_stop};
+use freefall_speech::{clean_transcript, early_enabled, is_cancel, is_stop};
 use futures_util::future::join4;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -313,8 +312,7 @@ impl Session {
             Some(true) => (Origin::Model, By::Again),
             _ => (Origin::User, By::Typed),
         };
-        let seen = self.place.client.question();
-        if by == By::Typed && self.goes_to_the_work(&input.text, seen, End::ByHand).await {
+        if by == By::Typed && self.goes_to_the_work(&input.text, &self.about(), by, &came).await {
             return Ok(());
         }
         let trace = match by == By::Again && self.place.terms.mode() == Mode::DryRun {
@@ -333,34 +331,44 @@ impl Session {
         trace.unless_begun(self.planning.begin(wanted).await)
     }
 
-    /// Whether the user said that to what is under way: a stop, an answer to a
-    /// line that waits for them, or a yes or a no to whoever is at work. `seen`:
-    /// the line that was there when they began. `stops`: how it ended then.
-    async fn goes_to_the_work(&self, words: &str, seen: Option<Question>, stops: End) -> bool {
-        if is_stop(words) {
-            self.stop(stops).await;
-            return true;
+    /// What somebody can mean who says or types something now.
+    fn about(&self) -> About {
+        About {
+            question: self.place.client.question(),
+            was_busy: self.place.floor.is_busy() || self.live.is_at_work(),
+            ..About::default()
         }
-        self.place.client.hears(words, seen.as_ref()) || self.planning.overhears(words)
+    }
+
+    /// Whether the user said that to what is under way: a stop, an answer to a
+    /// line that waits for them, or a yes or a no to whoever is at work. `about`:
+    /// what was there when they began.
+    async fn goes_to_the_work(&self, words: &str, about: &About, by: By, came: &Came) -> bool {
+        let seen = about.question.as_ref();
+        if !is_stop(words) {
+            return self.place.client.hears(words, seen) || self.planning.overhears(words);
+        }
+        // To a line that waited for them it was a no, and that is all.
+        let is_for_an_app = is_cancel(words) && seen.is_none();
+        let cancel = is_for_an_app.then(|| Instant::cancels(words, about.was_busy, &self.place));
+        let is_spoken = by == By::Voice;
+        self.stop(if is_spoken { End::ByVoice } else { End::ByHand }).await;
+        if let Some(cancel) = cancel.flatten() {
+            self.planning.cancel(cancel, self.place.orders(words, by, came.clone()));
+        }
+        true
     }
 
     async fn answer_speech(&self, words: &str) -> Result<(), Refusal> {
         const NOTHING: &str = "No speech heard";
         const NOT_STARTED: &str = "Speech recognized. Task did not start.";
         // An app that recognizes speech by itself does not say when it began.
-        let About {
-            question,
-            pointer,
-            ended,
-        } = self.talk.about().unwrap_or_else(|| About {
-            question: self.place.client.question(),
-            ..About::default()
-        });
+        let about = self.talk.about().unwrap_or_else(|| self.about());
         let clock = self.place.clock;
-        let mut came = Came::at(ended.map_or(clock.now(), |ended| clock.at(ended)));
+        let mut came = Came::at(about.ended.map_or(clock.now(), |ended| clock.at(ended)));
         came.marks(WORDS, clock.now());
         let words = clean_transcript(words);
-        let is_answer = !words.is_empty() && self.goes_to_the_work(&words, question, End::ByVoice).await;
+        let is_answer = !words.is_empty() && self.goes_to_the_work(&words, &about, By::Voice, &came).await;
         // What waited has heard it, so the app may count down again.
         self.place.client.wire.talks(Speaker::User, false);
         if words.is_empty() {
@@ -368,8 +376,11 @@ impl Session {
             self.place.error(talk::CODE, NOTHING);
         } else if !is_answer {
             let trace = self.place.orders(&words, By::Voice, came);
-            let wanted = Wanted::new(words.clone(), Origin::User);
-            match self.begin(Wanted { pointer, ..wanted }, trace).await {
+            let wanted = Wanted {
+                pointer: about.pointer,
+                ..Wanted::new(words.clone(), Origin::User)
+            };
+            match self.begin(wanted, trace).await {
                 Err(Refusal::Bad(why)) => {
                     crate::log(&format!("push to talk: {NOT_STARTED} {why}"));
                     let text = Instant::read(&words, None, false, &self.place);

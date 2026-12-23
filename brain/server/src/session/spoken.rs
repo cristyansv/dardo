@@ -1,7 +1,7 @@
 //! The order that is under way in a conversation, for the record and for an app
 //! that shows them.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use freefall_data::{By, End};
@@ -20,6 +20,8 @@ pub struct Spoken {
     came: RefCell<Option<Came>>,
     /// The order under way. It is empty when there is none.
     trace: RefCell<Trace>,
+    /// Something was at work when they began to talk.
+    was_busy: Cell<bool>,
 }
 
 impl Spoken {
@@ -30,7 +32,12 @@ impl Spoken {
             talk: RefCell::default(),
             came: RefCell::default(),
             trace: trace.into(),
+            was_busy: Cell::default(),
         }
+    }
+
+    pub fn was_busy(&self) -> bool {
+        self.was_busy.get()
     }
 
     pub fn trace(&self) -> Trace {
@@ -47,9 +54,17 @@ impl Spoken {
         self.trace()
     }
 
+    /// They said "cancel". It ends what was under way, and is an order of its own
+    /// for what an app asks.
+    pub fn cancels(&self, words: &str) -> Trace {
+        self.trace.replace(self.orders(words));
+        self.trace()
+    }
+
     pub fn hears(&self, news: &News) {
         match news {
             News::Talking(true) => {
+                self.was_busy.set(self.place.floor.is_busy());
                 self.came.take();
                 self.talk.replace(self.begins());
                 if self.trace.borrow().is_wordless() {
@@ -99,7 +114,7 @@ impl Spoken {
                 Answer::GaveUp(failure) => self.fails(&failure.to_string()),
                 _ => self.fails(&answer.problem().map_or("".into(), |problem| problem.to_string())),
             },
-            Note::Ordered(Ordered::Done(_) | Ordered::Waits { .. }) => self.ends(End::Done),
+            Note::Ordered(Ordered::Done(_) | Ordered::Waits { .. } | Ordered::Nothing) => self.ends(End::Done),
             Note::Ordered(Ordered::Failed(why)) => self.fails(why),
             // A model reads them now.
             Note::Ordered(Ordered::Unknown { .. }) => {}
@@ -183,7 +198,7 @@ mod tests {
             ..Config::default()
         };
         let model = ScriptedModel::new(["press tab\ndone \"did it\"\n"]);
-        let world = World::with(json!({"mode": "drive"}), model, config);
+        let world = World::with(json!({"mode": "drive", "capabilities": ["cancel"]}), model, config);
         world.services.record.keep(true);
         world.session.live.start(None, false);
         after(1000).await;
@@ -270,6 +285,34 @@ mod tests {
         let ms = &orders[0].ms;
         assert_eq!((ms.words, ms.request, ms.letters), (Some(350), Some(450), Some(1050)));
         assert_eq!((ms.action, ms.end), (Some(1055), 1355));
+    }
+
+    /// It ends the one before it, and what it did beside that has its own place.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_cancel_is_an_order_of_its_own() {
+        let (world, desk) = live().await;
+        desk.tell(heard("Check the box", true));
+        let turn = desk.take_turn().unwrap();
+        turn.act("press tab").await.unwrap();
+        drop(turn);
+        all_is_seen().await;
+        desk.tell(News::Talking(true));
+        desk.note(Note::Silent(Instant::now()));
+        after(300).await;
+        desk.tell(News::Talking(false));
+        desk.tell(heard("Cancela", true));
+        let cancel = desk.cancel("Cancela", false).unwrap();
+        desk.stop().await;
+        world.app.fails.borrow_mut().push_back("nothing_to_cancel");
+        let ordered = cancel.run.await;
+        desk.note(Note::Ordered(&ordered));
+        desk.tell(News::Through);
+        all_is_seen().await;
+        let expected = [("Check the box", End::ByVoice), ("Cancela", End::Done)];
+        assert_eq!(ended(&world), over(expected));
+        let order = &world.orders()[1];
+        assert_eq!(came(order), ["cancel any: error: nothing_to_cancel"]);
+        assert_eq!((order.by, order.ms.words), (By::Voice, Some(300)));
     }
 
     /// White, but for its upper half.

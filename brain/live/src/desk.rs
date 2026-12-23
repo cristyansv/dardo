@@ -107,6 +107,11 @@ pub trait Desk {
     /// model has to read them.
     fn order(&self, words: &str) -> Option<Order>;
 
+    /// They said "cancel", and everything is about to stop. After that, this takes
+    /// away what an app asks in front of them. `was_busy`: the word may be for what
+    /// was under way here. `None`: no app can.
+    fn cancel(&self, words: &str, was_busy: bool) -> Option<Order>;
+
     /// The line for what a request begins with, when that needs no model and the
     /// rest does: `open "Safari"` for "open Safari and find me a flight". `None`:
     /// the model writes all of it.
@@ -175,6 +180,8 @@ pub enum Ordered {
     /// The same, but nothing here is called so: the words mean something else.
     /// `tried`: for the model, the line and what the app said of it.
     Unknown { why: String, tried: Option<String> },
+    /// There was nothing to do it to, and nobody has to hear of that.
+    Nothing,
 }
 
 pub trait ActingTurn {

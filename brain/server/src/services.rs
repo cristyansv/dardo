@@ -68,6 +68,12 @@ pub trait Call {
     /// The user stopped everything: what is under way ends here.
     fn stop(&self);
 
+    /// Whether something is under way in it, or was asked. One that cannot tell
+    /// says yes.
+    fn is_at_work(&self) -> bool {
+        true
+    }
+
     /// The model it is with, when that may not be the one that was asked for.
     fn provider(&self) -> Option<&str> {
         None
@@ -91,5 +97,9 @@ impl Call for Live {
 
     fn stop(&self) {
         Live::stop(self);
+    }
+
+    fn is_at_work(&self) -> bool {
+        Live::is_at_work(self)
     }
 }

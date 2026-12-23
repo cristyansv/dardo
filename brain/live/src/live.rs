@@ -1,5 +1,6 @@
 //! The conversation: who talks, what is under way, and what breaks it off.
 
+use std::cell::Cell;
 use std::future::pending;
 use std::mem::{replace, take};
 use std::pin::pin;
@@ -12,7 +13,7 @@ use freefall_kernel::online::Online;
 use freefall_kernel::phrases::Phrases;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::{Conversation, Job, ModelError, Recognizer, SpeechError};
-use freefall_speech::{is_mute, is_stop};
+use freefall_speech::{is_cancel, is_mute, is_stop};
 use tokio::sync::SetOnce;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::sleep;
@@ -53,6 +54,7 @@ pub struct Parts {
 /// A live conversation. It ends when this is dropped.
 pub struct Live {
     input: UnboundedSender<Input>,
+    is_at_work: Rc<Cell<bool>>,
     _talk: Job<()>,
 }
 
@@ -71,6 +73,7 @@ impl Live {
         let asked = desk.clone();
         let is_dictation = move |words: &str| asked.is_dictation(words);
         let tools = Tools::new(desk.clone(), Targets::new(parts.finder), news);
+        let is_at_work = Rc::<Cell<bool>>::default();
         let talk = Talk {
             sounds: Sounds {
                 inbox,
@@ -81,10 +84,12 @@ impl Live {
             // As many replies as it takes: the user hears and sees what goes on.
             mind: Mind::new(parts.model, tools, eyes, parts.online, usize::MAX),
             soon: if parts.ultra_fast { Duration::ZERO } else { SOON },
+            is_at_work: is_at_work.clone(),
             desk,
         };
         Ok(Live {
             input,
+            is_at_work,
             _talk: Job::spawn(talk.go_on()),
         })
     }
@@ -97,6 +102,11 @@ impl Live {
     /// The user stopped everything: what is under way ends here.
     pub fn stop(&self) {
         self.send(Input::Stop);
+    }
+
+    /// Something is under way, waits or was asked.
+    pub fn is_at_work(&self) -> bool {
+        self.is_at_work.get()
     }
 
     fn send(&self, input: Input) {
@@ -285,6 +295,19 @@ struct Task {
     sure: SetOnce<()>,
 }
 
+impl Task {
+    /// Nobody has to finish talking first. When an `order` does not do it, the
+    /// model looks at what it left.
+    fn at_once(order: Option<Order>) -> Task {
+        Task {
+            look: order.is_some(),
+            order,
+            request: None,
+            sure: SetOnce::new_with(Some(())),
+        }
+    }
+}
+
 struct Talk {
     sounds: Sounds,
     /// How the things ended that the model had started.
@@ -293,6 +316,8 @@ struct Talk {
     mind: Mind,
     /// How long they are silent after a harmless order before it runs.
     soon: Duration,
+    /// For whoever types something beside the conversation.
+    is_at_work: Rc<Cell<bool>>,
     desk: Rc<dyn Desk>,
 }
 
@@ -305,8 +330,10 @@ impl Talk {
                 None => self.rest().await,
             };
             if let Some(task) = self.react(event).await {
+                self.is_at_work.set(true);
                 next = self.answer(task).await;
             }
+            self.is_at_work.set(self.goes_on());
         }
     }
 
@@ -351,16 +378,22 @@ impl Talk {
                 return self.words();
             }
             Event::Heard(Heard::Done) => {
+                let (was_asked, was_busy) = (self.user.asked.is_some(), self.goes_on());
                 self.user.finishes();
-                if is_stop(self.user.words()) {
-                    let said = format!("[the user said] {}\n", self.user.words());
-                    self.stop(&said);
+                let words = self.user.words().to_owned();
+                if is_stop(&words) {
+                    // To a line that waited for them it was a no, and that is all.
+                    let is_for_an_app = is_cancel(&words) && !was_asked;
+                    let order = is_for_an_app.then(|| self.desk.cancel(&words, was_busy));
+                    self.stop(&format!("[the user said] {words}\n"));
                     self.desk.stop().await;
-                } else {
-                    self.gives_up();
-                    if is_mute(self.user.words()) {
-                        self.desk.tell(News::Muted);
-                    }
+                    let order = order.flatten()?;
+                    self.mind.tools.serves_the_user(true);
+                    return Some(Task::at_once(Some(order)));
+                }
+                self.gives_up();
+                if is_mute(&words) {
+                    self.desk.tell(News::Muted);
                 }
             }
             Event::Stop => {
@@ -371,12 +404,7 @@ impl Talk {
             Event::Note(note) => {
                 self.mind.tools.serves_the_user(false);
                 self.mind.history.tell(format!("[Freefall note] {note}"));
-                return Some(Task {
-                    order: None,
-                    request: None,
-                    look: false,
-                    sure: SetOnce::new_with(Some(())),
-                });
+                return Some(Task::at_once(None));
             }
         }
         None
@@ -1870,6 +1898,126 @@ mod tests {
                     "{told}"
                 );
                 assert!(told.contains("[the user said] how late is it"), "{told}");
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cancel_is_for_what_an_app_asks_too() {
+        LocalSet::new()
+            .run_until(async {
+                let said = ok(&["Cancela.", "cancel that", "para", "stop", "how late is it"]);
+                let call = Call::start(said, ["Three."]).await;
+                let desk = &call.world.desk;
+                let went = Ordered::Done("cancel what is asked (ok)".into());
+                desk.orders.borrow_mut().extend([went, Ordered::Nothing]);
+                for _ in 0..4 {
+                    call.say().await;
+                }
+                assert_eq!(
+                    desk.cancels.take(),
+                    [("Cancela.".into(), false), ("cancel that".into(), false)]
+                );
+                assert_eq!(desk.ordered.take(), ["Cancela.", "cancel that"]);
+                assert_eq!((desk.stops.get(), call.model.turns()), (4, 0));
+                assert_eq!(desk.rooms.get(), 2, "whoever acts by then stops for it");
+                let is_told = |news: &News| matches!(news, News::Says(_) | News::Failed(_) | News::Answers { .. });
+                assert!(!call.news().iter().any(is_told), "the screen shows it");
+                call.say().await;
+                let told = call.model.prompt(0);
+                let notes = "[the user said] Cancela.\n[Freefall note] Everything was stopped.\n\n[user]\n\
+                             [Freefall note] That is done: cancel what is asked (ok).\n\n[user]\n\
+                             [the user said] cancel that\n[Freefall note] Everything was stopped.\n\n[user]\n\
+                             [the user said] para";
+                assert!(told.contains(notes), "{told}");
+            })
+            .await;
+    }
+
+    /// Then only what loses nothing goes with it.
+    #[tokio::test(start_paused = true)]
+    async fn a_cancel_may_be_for_the_work_alone() {
+        let slow = Reply {
+            before_first: Duration::from_secs(30),
+            ..Reply::from("DONE")
+        };
+        for (reply, takes, is_online, was_busy) in [
+            (Reply::from(PRESS), 9, true, true),
+            (slow, 0, true, true),
+            ("DONE Which one?".into(), 0, true, true),
+            (PRESS.into(), 0, false, true),
+            (PRESS.into(), 0, true, false),
+        ] {
+            LocalSet::new()
+                .run_until(async {
+                    let call = Call::start(ok(&["go on with it", "cancel"]), [reply]).await;
+                    let desk = &call.world.desk;
+                    desk.takes.set(Duration::from_secs(takes));
+                    call.world.online.set(is_online);
+                    call.say().await;
+                    let case = (call.model.turns(), takes, is_online);
+                    assert_eq!(call.live.is_at_work(), was_busy, "for whoever types it: {case:?}");
+                    call.say().await;
+                    assert_eq!(desk.cancels.take(), [("cancel".into(), was_busy)], "{case:?}");
+                    assert!(desk.stops.get() == 1 && !call.live.is_at_work());
+                })
+                .await;
+        }
+    }
+
+    /// It is an answer to that line, whoever wrote it.
+    #[tokio::test(start_paused = true)]
+    async fn a_line_that_waits_for_them_gets_a_cancel_alone() {
+        LocalSet::new()
+            .run_until(async {
+                let call = asked_and_said(&["cancel", "cancela"], &[speech(600), quiet(700)]).await;
+                let desk = &call.world.desk;
+                assert_eq!((desk.cancels.take(), desk.stops.get()), (vec![], 1));
+                desk.asks.take();
+                call.say().await;
+                assert_eq!(desk.cancels.take(), [("cancela".into(), false)]);
+            })
+            .await;
+        for by_itself in [true, false] {
+            LocalSet::new()
+                .run_until(async {
+                    let said = ok(&["write to Ana", "cancela"]);
+                    let call = Call::start(said, ["delegate \"write\"\nDONE"]).await;
+                    let desk = &call.world.desk;
+                    desk.jobs_take.set(Duration::from_secs(60));
+                    call.say().await;
+                    match by_itself {
+                        true => desk.announce("I press enter"),
+                        false => desk.ask("may I press enter?"),
+                    }
+                    call.hear(speech(300)).await;
+                    // It has gone before they are through.
+                    desk.asks.take();
+                    call.hear(speech(300)).await;
+                    call.hear(quiet(700)).await;
+                    assert_eq!((desk.cancels.take(), desk.stops.get()), (vec![], 1), "{by_itself}");
+                })
+                .await;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_model_looks_at_what_stays_after_a_cancel() {
+        LocalSet::new()
+            .run_until(async {
+                let call = Call::start(ok(&["cancel"]), ["press escape\nDONE"]).await;
+                let stays = Ordered::Unknown {
+                    why: "it is still open".into(),
+                    tried: Some("cancel what is asked (error: not_closed)".into()),
+                };
+                call.world.desk.orders.borrow_mut().push_back(stays);
+                call.say().await;
+                assert_eq!(call.lines(), ["press escape"]);
+                let told = call.model.prompt(0);
+                let notes = "[the user said] cancel\n[Freefall note] Everything was stopped.\n\n[user]\n\
+                             [Freefall note] That did not work: cancel what is asked (error: not_closed)\n\n\
+                             [A screenshot";
+                assert!(told.contains(notes), "{told}");
             })
             .await;
     }
