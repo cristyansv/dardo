@@ -524,9 +524,11 @@
       "properties": {
         "input": {"type": "integer", "minimum": 0},
         "cached": {"type": "integer", "minimum": 0},
-        "output": {"type": "integer", "minimum": 0}
+        "output": {"type": "integer", "minimum": 0},
+        "microdollars": {"type": "integer", "minimum": 0, "description": "What that would cost at the prices of the API, in millionths of a dollar, whoever pays for it."},
+        "unpriced": {"type": "integer", "minimum": 0, "description": "The part of input and output that is not in microdollars, because the brain does not know the prices of those models."}
       },
-      "examples": [{"input": 1234000, "cached": 1100000, "output": 34000}]
+      "examples": [{"input": 1234000, "cached": 1100000, "output": 34000, "microdollars": 986000, "unpriced": 0}]
     }
   }
 }

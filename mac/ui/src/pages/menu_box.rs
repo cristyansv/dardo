@@ -146,10 +146,12 @@ mod tests {
             input: 1_234_000,
             cached: 1_100_000,
             output: 34_000,
+            microdollars: 986_000,
+            unpriced: 0,
         };
         let tokens = Some((used, NOW));
         let mut all = words("1.2.3");
-        all.splice(6..6, ["Tokens today", "1.2M in · 34k out"]);
+        all.splice(6..6, ["Tokens today", "1.2M in, 34k out, about $0.99"]);
         assert_eq!(shown(&View { tokens, ..ready() }).words(), all);
         let settings = Settings {
             records_voice: true,

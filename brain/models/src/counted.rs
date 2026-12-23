@@ -104,6 +104,8 @@ mod tests {
         input: 3004,
         cached: 3000,
         output: 9,
+        microdollars: 0,
+        unpriced: 3013,
     };
 
     /// Two pieces of text, and it tells what it used with the first.

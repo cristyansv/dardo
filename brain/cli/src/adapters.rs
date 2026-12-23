@@ -162,7 +162,8 @@ mod tests {
         assert_eq!(adapters.claude_code.borrow().len(), 2);
     }
 
-    /// A Claude Code that reads 3004 tokens with each question.
+    /// A Claude Code that reads 3004 tokens with each question. It would cost
+    /// 398 millionths of a dollar.
     #[cfg(unix)]
     fn claude(home: &std::path::Path) -> String {
         use std::os::unix::fs::PermissionsExt;
@@ -170,7 +171,7 @@ mod tests {
         let said = |event| json!({"type": "stream_event", "event": event});
         let reply = [
             json!({"type": "system", "subtype": "init", "tools": [], "mcp_servers": []}),
-            said(json!({"type": "message_start", "message": {"usage": usage}})),
+            said(json!({"type": "message_start", "message": {"model": "claude-sonnet-5-6", "usage": usage}})),
             said(json!({"type": "content_block_delta", "delta": {"type": "text_delta", "text": "done"}})),
             said(json!({"type": "message_stop"})),
             json!({"type": "result", "is_error": false, "result": "done"}),
@@ -230,7 +231,8 @@ mod tests {
 
         drop((task, live, judge, adapters));
         let next = Adapters::new(config);
-        assert_eq!(next.tokens().borrow().input, 3 * 3004);
+        let tokens = *next.tokens().borrow();
+        assert_eq!((tokens.input, tokens.microdollars), (3 * 3004, 3 * 398));
     }
 
     #[test]

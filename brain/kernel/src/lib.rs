@@ -22,6 +22,7 @@ pub mod language;
 pub mod look;
 pub mod model;
 pub mod phrases;
+pub mod price;
 pub mod private;
 pub mod recipient;
 pub mod redact;

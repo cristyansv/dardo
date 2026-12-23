@@ -564,6 +564,13 @@ pub struct Tokens {
     /// The part of `input` that a model had kept of earlier requests.
     pub cached: u64,
     pub output: u64,
+    /// What that would cost at the prices of the API, in millionths of a dollar.
+    #[serde(default)]
+    pub microdollars: u64,
+    /// The part of `input` and `output` that is not in `microdollars`: nobody
+    /// here knows the prices of those models.
+    #[serde(default)]
+    pub unpriced: u64,
 }
 
 /// One brain envelope as JSON text: brain frames always carry id, session and ts.

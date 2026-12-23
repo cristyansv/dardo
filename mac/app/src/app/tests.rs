@@ -1359,6 +1359,11 @@ async fn they_can_see_what_today_has_used() {
     world.say("tokens.today", used).await;
     let (used, at) = world.view().tokens.unwrap();
     assert_eq!((used.input, used.cached, used.output), (5000, 4000, 60));
+    assert_eq!(used.microdollars, 0, "an older brain counts no money");
+    let used = json!({"input": 5000, "cached": 4000, "output": 60, "microdollars": 3000, "unpriced": 7});
+    world.say("tokens.today", used).await;
+    let used = world.view().tokens.unwrap().0;
+    assert_eq!((used.microdollars, used.unpriced), (3000, 7));
     let age = SystemTime::now().duration_since(UNIX_EPOCH + Duration::from_secs_f64(at));
     assert!(age.unwrap() < Duration::from_secs(60));
 }

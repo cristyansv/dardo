@@ -31,8 +31,8 @@ mod tests {
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn only_an_app_that_asked_for_it_is_told() {
         let (none, some) = (
-            json!({"input": 0, "cached": 0, "output": 0}),
-            json!({"input": 5000, "cached": 4000, "output": 60}),
+            json!({"input": 0, "cached": 0, "output": 0, "microdollars": 0, "unpriced": 0}),
+            json!({"input": 5000, "cached": 4000, "output": 60, "microdollars": 3000, "unpriced": 7}),
         );
         for (can, told) in [(json!(["tokens"]), vec![none, some]), (json!(["draw"]), vec![])] {
             let world = World::unseen(json!({"capabilities": can}));
@@ -41,6 +41,8 @@ mod tests {
                 input: 5000,
                 cached: 4000,
                 output: 60,
+                microdollars: 3000,
+                unpriced: 7,
             });
             sleep(Duration::from_millis(1)).await;
             assert_eq!(world.app.heard("tokens.today"), told);

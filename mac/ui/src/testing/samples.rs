@@ -282,6 +282,8 @@ pub fn recorded() -> View {
                 input: 1_234_000,
                 cached: 1_100_000,
                 output: 34_000,
+                microdollars: 986_000,
+                unpriced: 0,
             },
             NOW,
         )),
