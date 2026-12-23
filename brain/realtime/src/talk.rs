@@ -9,7 +9,7 @@ use std::time::Duration;
 use freefall_gate::{Question, stops_nothing};
 use freefall_kernel::job::unless;
 use freefall_kernel::speech::Samples;
-use freefall_live::{Desk, NOT_UNDERSTOOD, News, QUESTION_MARKS, Targets, Tools};
+use freefall_live::{Desk, NOT_UNDERSTOOD, News, Targets, Tools, asks};
 use freefall_protocol::media::RATE;
 use freefall_speech::{is_mute, is_stop};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -225,7 +225,7 @@ impl Talk {
                 self.answered = None;
                 let words = take(&mut self.said);
                 if !words.trim().is_empty() {
-                    self.asks = words.contains(QUESTION_MARKS);
+                    self.asks = asks(&words);
                     self.answer(words, true);
                 }
                 if self.calls.work() == Work::Nothing {

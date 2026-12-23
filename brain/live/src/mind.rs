@@ -657,12 +657,26 @@ fn already(line: &str, is_shown: bool) -> String {
 }
 
 /// Also of Chinese and Japanese, and of Arabic.
-pub const QUESTION_MARKS: [char; 3] = ['?', '？', '؟'];
+const QUESTION_MARKS: [char; 3] = ['?', '？', '؟'];
 
-/// The words end with a question. A "?" before that can be part of a link.
-fn asks(words: &str) -> bool {
+/// The words ask the user something. Before their end, a question in quotes is
+/// somebody else's, and a "?" before a letter is a part of a link.
+pub fn asks(words: &str) -> bool {
     let is_after_it = |c: char| !c.is_alphanumeric() && !QUESTION_MARKS.contains(&c);
-    words.trim_end_matches(is_after_it).ends_with(QUESTION_MARKS)
+    if words.trim_end_matches(is_after_it).ends_with(QUESTION_MARKS) {
+        return true;
+    }
+    let mut is_quoted = false;
+    let next = words.chars().skip(1).map(Some).chain([None]);
+    words.chars().zip(next).any(|(c, next)| {
+        is_quoted = match c {
+            '"' => !is_quoted,
+            '«' | '“' => true,
+            '»' | '”' => false,
+            _ => is_quoted,
+        };
+        QUESTION_MARKS.contains(&c) && !is_quoted && !next.is_some_and(char::is_alphanumeric)
+    })
 }
 
 /// Read a reply to its end. Its commands go out as soon as each is written.
@@ -1628,15 +1642,21 @@ mod tests {
     }
 
     #[test]
-    fn a_question_ends_with_its_mark() {
+    fn a_question_has_its_mark_outside_of_quotes() {
         for (words, is_one) in [
             ("Which Marta?", true),
             ("どれですか？", true),
             ("أي واحد؟", true),
             ("On it.\n¿Se lo mando a Marta (la de \"ventas\")?", true),
             ("Shall I write \"Are you coming?\"", true),
+            ("**What time** shall I move it to? It is at nine now.", true),
+            (
+                "I see no tab \"Matilda\". Which one? There are «Audio» and «Podcast».",
+                true,
+            ),
             ("It is at example.com/?q=flights", false),
-            ("How late? It is three.", false),
+            ("Ana asks: «¿Vienes a la reunión?». The field is empty.", false),
+            ("\"Shall we eat at two?\" and “How late?” are from Pablo.", false),
             ("", false),
         ] {
             assert_eq!(asks(words), is_one, "{words}");
