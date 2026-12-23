@@ -41,6 +41,9 @@ const TURN_LIMIT: Duration = Duration::from_secs(120);
 /// How long an interrupted turn may take to end. It takes a few milliseconds;
 /// a new process takes over a second to answer.
 const INTERRUPT_LIMIT: Duration = Duration::from_secs(2);
+/// How long that may take when it still starts. A busy computer needs many
+/// seconds for it, and a new process would have to start too.
+const START_LIMIT: Duration = Duration::from_secs(60);
 const EXIT_LIMIT: Duration = Duration::from_secs(5);
 
 /// One process. It stops when it is dropped.
@@ -84,9 +87,12 @@ impl ClaudeProcess {
 
     /// The same, after a turn whose reply was dropped is brought to its end.
     async fn ready(&mut self) -> bool {
-        if matches!(self.state, State::Asked | State::Answering | State::Interrupted) {
-            let _ = timeout(INTERRUPT_LIMIT, self.interrupt()).await;
-        }
+        let limit = match self.state {
+            State::Asked if self.turns == 0 => START_LIMIT,
+            State::Asked | State::Answering | State::Interrupted => INTERRUPT_LIMIT,
+            State::Idle | State::Failed => return self.usable(),
+        };
+        let _ = timeout(limit, self.interrupt()).await;
         self.usable()
     }
 
