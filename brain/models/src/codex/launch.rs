@@ -13,9 +13,13 @@ use crate::program::Program;
 
 const LIMIT: Duration = Duration::from_secs(15);
 
+/// The models of today bring a tool to start other agents, which no
+/// `--disable` turns off. A Codex older than 0.145, of July 2026, does not know
+/// this setting and is not run: what a ChatGPT plan has today needs a newer one.
+const NO_AGENTS: [&str; 2] = ["-c", "agents.enabled=false"];
 /// Turned off when this version has them: Codex does not start with a
 /// `--disable` it does not know.
-const FEATURES: [&str; 22] = [
+const FEATURES: [&str; 24] = [
     SHELL,
     "unified_exec",
     "apps",
@@ -29,6 +33,8 @@ const FEATURES: [&str; 22] = [
     "multi_agent",
     "multi_agent_v2",
     "memories",
+    "config_tools",
+    "multi_env_copy_file",
     "hooks",
     "goals",
     "sleep_tool",
@@ -53,18 +59,19 @@ impl Launch {
     pub async fn locked_down(codex: &Program) -> Result<Launch, ModelError> {
         let known = features(codex).await;
         if !known.contains(SHELL) {
-            return Err(ModelError::other(format!(
-                "this Codex CLI cannot turn off {SHELL}, so Dardo will not run it. Update Codex (`codex --version`) \
-                 and try again."
-            )));
+            return Err(ModelError::other(
+                "this Codex CLI cannot turn off all its tools, so Dardo will not run it. Update Codex (`codex \
+                 --version`) and try again.",
+            ));
         }
-        let off = FEATURES.iter().filter(|f| known.contains(**f));
-        let disable: Vec<&str> = off.flat_map(|f| ["--disable", *f]).collect();
-        let servers_off = mcp_servers(codex, &disable)
+        let switches = FEATURES.iter().filter(|f| known.contains(**f));
+        let switches = switches.flat_map(|f| ["--disable", *f]);
+        let off: Vec<&str> = NO_AGENTS.into_iter().chain(switches).collect();
+        let servers_off = mcp_servers(codex, &off)
             .await
             .ok_or_else(|| ModelError::other("could not list Codex MCP servers, so Dardo cannot turn them off"))?;
         let mut args = vec!["app-server".to_owned()];
-        args.extend(disable.iter().map(|&a| a.to_owned()));
+        args.extend(off.iter().map(|&a| a.to_owned()));
         args.extend(["-c".into(), "web_search=\"disabled\"".into()]);
         for name in &servers_off {
             args.extend(["-c".into(), turned_off(name)?]);
@@ -74,10 +81,8 @@ impl Launch {
 }
 
 async fn features(codex: &Program) -> HashSet<String> {
-    let output = codex
-        .run(&["features", "list"], LIMIT)
-        .await
-        .filter(|o| o.status.success());
+    let args = [&NO_AGENTS[..], &["features", "list"]].concat();
+    let output = codex.run(&args, LIMIT).await.filter(|o| o.status.success());
     let text = output
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         .unwrap_or_default();
@@ -89,10 +94,10 @@ async fn features(codex: &Program) -> HashSet<String> {
 
 /// Every server in the user's settings, those that are off too: only our own
 /// override proves it. `None` when the list cannot be read in full. It is
-/// asked with the same features off, since the servers of a plugin are gone
+/// asked with the same tools off, since the servers of a plugin are gone
 /// then, and Codex does not start with an override for one it does not have.
-async fn mcp_servers(codex: &Program, disable: &[&str]) -> Option<Vec<String>> {
-    let args = [disable, &["mcp", "list", "--json"]].concat();
+async fn mcp_servers(codex: &Program, off: &[&str]) -> Option<Vec<String>> {
+    let args = [off, &["mcp", "list", "--json"]].concat();
     let output = codex.run(&args, LIMIT).await.filter(|o| o.status.success())?;
     names(&output.stdout)
 }
@@ -132,24 +137,24 @@ mod tests {
         let (launch, stub) = launch("").await;
         let launch = launch.unwrap();
         // "fast_mode" is no tool, and the plugin's server is gone with the plugins.
-        let expected = "app-server --disable shell_tool --disable plugins --disable web_search_request \
-                        -c web_search=\"disabled\" -c mcp_servers.demo-server.enabled=false \
+        let expected = "app-server -c agents.enabled=false --disable shell_tool --disable plugins \
+                        --disable web_search_request -c web_search=\"disabled\" -c mcp_servers.demo-server.enabled=false \
                         -c mcp_servers.already_off.enabled=false";
         assert_eq!(launch.args.join(" "), expected);
         assert_eq!(launch.servers_off, ["demo-server", "already_off"]);
-        let list = "--disable shell_tool --disable plugins --disable web_search_request mcp list --json";
-        assert_eq!(stub.seen("runs"), ["features list", list]);
+        let list = "-c agents.enabled=false --disable shell_tool --disable plugins --disable web_search_request \
+                    mcp list --json";
+        assert_eq!(stub.seen("runs"), ["-c agents.enabled=false features list", list]);
     }
 
     #[tokio::test]
     async fn a_codex_that_cannot_be_locked_down_is_refused() {
         let unreadable = "could not list Codex MCP servers, so Dardo cannot turn them off";
+        let old = "this Codex CLI cannot turn off all its tools, so Dardo will not run it. Update Codex";
         for (settings, expected) in [
-            (
-                "features='plugins stable true'",
-                "this Codex CLI cannot turn off shell_tool",
-            ),
-            ("features_fail=1", "this Codex CLI cannot turn off shell_tool"),
+            ("features='plugins stable true'", old),
+            // As one does that does not know the setting.
+            ("features_fail=1", old),
             ("servers='Name  Command'", unreadable),
             ("servers_fail=1", unreadable),
             (

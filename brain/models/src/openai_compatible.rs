@@ -238,11 +238,13 @@ fn is_ollama(vendor: &str, base_url: &str) -> bool {
     vendor == "ollama" || (is_loopback_url(base_url) && port() == Some(OLLAMA_PORT))
 }
 
-/// Models that point on the grid whoever serves them: Gemini, Qwen3-VL,
-/// Qwen3.5 and Holo3, which is made from it. Qwen2.5-VL uses pixels.
+/// Models that point on the grid whoever serves them, as their makers say:
+/// Gemini, Gemma 4, Qwen3-VL, Qwen3.5 to 3.8, and Holo3 and 4, which are made
+/// from those. Qwen2.5-VL uses pixels.
 fn space_of(model: &str) -> Space {
     static ON_GRID: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"gemini|(^|/)(qwen3-vl|qwen3\.5|holo-?3(\.\d+)?)($|[:-][^/]*$)").expect("a constant")
+        Regex::new(r"gemini|(^|/)(qwen3-vl|qwen3\.[5-8]|gemma-?4|holo-?[34](\.\d+)?)($|[:-][^/]*$)")
+            .expect("a constant")
     });
     if ON_GRID.is_match(&model.to_lowercase()) {
         Space::Norm1000
@@ -423,13 +425,14 @@ mod tests {
 
     #[test]
     fn some_models_point_on_the_grid_whoever_serves_them() {
-        let grid = "qwen3.5:4b qwen3.5:9b-q4_K_M Qwen/Qwen3.5-9B qwen3.5 qwen/qwen3-vl-8b ahmadwaqar/holo-3.1:4b-q4 \
-                    Hcompany/Holo3.1-4B holo3 google/gemini-3.1-flash-lite";
+        let grid = "qwen3.5:4b qwen3.5:9b-q4_K_M Qwen/Qwen3.5-9B qwen3.5 qwen/qwen3-vl-8b qwen3.6:27b \
+                    qwen/qwen3.7-plus Qwen/Qwen3.8-27B ahmadwaqar/holo-3.1:4b-q4 Hcompany/Holo3.1-4B holo3 \
+                    Hcompany/Holo4-27B gemma4:e4b google/gemma-4-26b-a4b-it google/gemini-3.1-flash-lite";
         for model in grid.split_whitespace() {
             assert_eq!(space_of(model), Space::Norm1000, "{model}");
         }
-        for model in
-            "qwen2.5vl:7b qwen3:4b qwen3.50-fake holo1.5:7b holonet openai/gpt-5 qwen3.5/other".split_whitespace()
+        for model in "qwen2.5vl:7b qwen3:4b qwen3.50-fake qwen4 holo1.5:7b holonet gemma3:4b openai/gpt-5 qwen3.5/other"
+            .split_whitespace()
         {
             assert_eq!(space_of(model), Space::Pixels, "{model}");
         }

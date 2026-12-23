@@ -209,4 +209,6 @@ a key on the best of those that passed every safety check.
 
 - The programs for Windows and Linux on their systems.
 - Live with Gemini, OpenAI or Qwen.
+- `gemini:gemini-helium` and `deepseek:deepseek-flash`, on which somebody with no
+  other key and no plan starts.
 - Another Mac than this one.

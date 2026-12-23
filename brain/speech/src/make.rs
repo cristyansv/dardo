@@ -181,7 +181,7 @@ mod tests {
     #[test]
     fn every_kind_of_speech_to_text_is_made() {
         for (spec, expected) in [
-            ("openai:gpt-4o-mini-transcribe", "openai:gpt-4o-mini-transcribe"),
+            ("openai:gpt-transcribe", "openai:gpt-transcribe"),
             ("OpenAI-compatible: my/model:q8 ", "openai-compatible:my/model:q8"),
             ("gemini:models/gemini-x", "gemini:gemini-x"),
             ("gemini", "gemini:gemini-3.5-flash-lite"),
@@ -249,7 +249,7 @@ mod tests {
     #[tokio::test]
     async fn a_service_without_its_key_says_which() {
         for (spec, service, env) in [
-            ("openai:gpt-4o-mini-transcribe", "OpenAI", "OPENAI_API_KEY"),
+            ("openai:gpt-transcribe", "OpenAI", "OPENAI_API_KEY"),
             ("gemini:", "Gemini", "GEMINI_API_KEY"),
             ("deepseek:asr", "DeepSeek", "DEEPSEEK_API_KEY"),
         ] {
@@ -292,7 +292,7 @@ mod tests {
             ("cohere:transcribe-2-nano", true),
             ("parakeet:v3", true),
             ("parakeet:ultra", true),
-            ("openai:gpt-4o-mini-transcribe", false),
+            ("openai:gpt-transcribe", false),
             ("deepseek:asr", false),
             ("off", false),
             ("fake:x", false),

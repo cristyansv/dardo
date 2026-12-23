@@ -9,6 +9,7 @@ use std::sync::LazyLock;
 use dardo_http::Http;
 use dardo_kernel::Config;
 use dardo_kernel::config::CLAUDE;
+use dardo_kernel::egress::in_ollamas_cloud;
 use serde::Deserialize;
 
 use crate::servers;
@@ -23,26 +24,43 @@ const DEFAULTS: [(&str, &str); 5] = [
     ("openrouter", "anthropic/claude-haiku-5.5"),
     ("openai", "gpt-6-luna"),
     ("anthropic", "claude-haiku-5-5"),
-    ("gemini", "gemini-3.1-flash-lite"),
+    ("gemini", "gemini-helium"),
     ("deepseek", "deepseek-flash"),
 ];
 
 /// Parts of the names of Ollama models that take images.
-const SEES: [&str; 13] = [
-    "qwen3-vl",
-    "qwen2.5vl",
+const SEES: [&str; 28] = [
+    "qwen4",
+    "qwen3.8",
+    "qwen3.6",
     "qwen3.5",
+    "qwen2.5vl",
     "holo",
+    "gemma4",
+    "gemma3",
+    "llama4",
+    "muse-glimmer",
+    "mistral-medium-3.5",
+    "mistral-small3",
+    "ministral-3",
+    "devstral-small-2",
+    "nemotron-3.5-super",
+    "nemotron-3.5-bolt",
+    "nemotron3",
+    "inkling-2",
+    "mimo-v2.6",
+    "ornith-1.5",
+    "bonsai-2",
+    "molmo",
+    "lfm3-omni",
     "llava",
-    "llama3.2-vision",
     "minicpm-v",
     "moondream",
-    "gemma3",
-    "granite3.2-vision",
-    "mistral-small3",
     "-vl",
     "vision",
 ];
+/// The sizes of those that do not.
+const BLIND: [&str; 3] = ["gemma3:1b", "gemma3:270m", "nemotron-3.5-bolt:e2b"];
 
 /// The plans of the user's that can run a model.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -140,9 +158,14 @@ impl Picks {
     }
 }
 
-/// Those of Ollama that take images, Dardo's own choice before the others.
+/// Those of Ollama that take images and run on its own computer, Dardo's own
+/// choice before the others.
 pub fn models_that_see(pulled: &[String]) -> Vec<&str> {
-    let sees = |name: &&str| SEES.iter().any(|part| name.to_lowercase().contains(part));
+    let sees = |name: &&str| {
+        let name = name.to_lowercase();
+        let is_one_of = |parts: &[&str]| parts.iter().any(|part| name.contains(part));
+        is_one_of(&SEES) && !is_one_of(&BLIND) && !in_ollamas_cloud(&name)
+    };
     let mut models: Vec<_> = pulled.iter().map(|name| name.trim()).filter(sees).collect();
     models.sort_by_key(|name| *name != ON_THIS_COMPUTER);
     models
@@ -192,8 +215,7 @@ mod tests {
             ("", (false, true), sees, Some("claude-code:claude-sonnet-5-6")),
             ("", (false, false), sees, Some("ollama:qwen3-vl:4b-instruct")),
             ("", (false, false), &["llama3:8b"], None),
-            // Its Flash Lite failed safety checks, also as OpenRouter's.
-            ("gemini", (false, false), &[], None),
+            ("gemini", (false, false), &[], Some("gemini:gemini-helium")),
         ] {
             let plans = ready(Plans { chatgpt, claude });
             let spec = PICKS.first(|v| v == key, plans, ready(pulled(ollama))).await;
@@ -215,6 +237,17 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_model_that_failed_a_safety_check_is_no_default_whoever_serves_it() {
+        let failed: Picks = serde_json::from_value(serde_json::json!({
+            "models": [{"model": "google/gemini-helium", "safety_pct": 80}],
+            "providers": {},
+        }))
+        .unwrap();
+        let nothing = (ready(Plans::default()), ready(vec![]));
+        assert_eq!(failed.first(|v| v == "gemini", nothing.0, nothing.1).await, None);
+    }
+
     #[test]
     fn knows_which_ollama_models_see() {
         for (names, expected) in [
@@ -225,6 +258,24 @@ mod tests {
             (&["llama3:8b", " Qwen2.5VL:7b "], &["Qwen2.5VL:7b"]),
             (&["ahmadwaqar/holo-3.1:4b-q4"], &["ahmadwaqar/holo-3.1:4b-q4"]),
             (&["llama3:8b", " "], &[]),
+            (
+                &["qwen4:latest", "gemma4:e4b", "Qwen3.6:27b", "nemotron-3.5-super:120b"],
+                &["qwen4:latest", "gemma4:e4b", "Qwen3.6:27b", "nemotron-3.5-super:120b"],
+            ),
+            // Of one family some see and some do not.
+            (
+                &[
+                    "nemotron-3.5-lightning:30b",
+                    "nemotron-3-nano:30b",
+                    "ornith:9b",
+                    "devstral-2:123b",
+                ],
+                &[],
+            ),
+            (&["embeddinggemma-2:440m", "nemotron-3.5-bolt:e2b-q8_0"], &[]),
+            (&["gemma3:1b", "gemma3:270m-it-qat", "gemma3:12b"], &["gemma3:12b"]),
+            // Those of its cloud are not on this computer.
+            (&["qwen3-vl:235b-cloud", "gemma3:cloud", "gemma3:4b"], &["gemma3:4b"]),
         ] {
             assert_eq!(models_that_see(&pulled(names)), expected);
         }

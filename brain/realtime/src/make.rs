@@ -66,8 +66,11 @@ static VENDORS: [Vendor; 4] = [
         names: &["qwen", "qwen-omni", "dashscope"],
         model: "qwen3.8-omni-flash-realtime",
         account: "dashscope",
-        no_key: "no Alibaba Cloud API key (set DASHSCOPE_API_KEY)",
-        address: "https://dashscope-intl.aliyuncs.com/api-ws/v1",
+        no_key: "no Qwen Cloud API key (set DASHSCOPE_API_KEY)",
+        // Alibaba's Qwen Cloud. Its Model Studio serves this model as well, at
+        // the address of a workspace, which goes in `base_urls.dashscope`:
+        // https://<workspace>.ap-southeast-1.maas.aliyuncs.com/api-ws/v1
+        address: "https://ap-southeast-1.maas.qwencloudapi.com/api-ws/v1",
         key: bearer,
         wire: |brief| Box::new(Qwen::new(brief)),
         url: OpenAi::url,
@@ -214,10 +217,19 @@ mod tests {
                 "openai-realtime:gpt-realtime-2.1",
                 "no OpenAI API key (set OPENAI_API_KEY)",
             ),
-            ("qwen", "no Alibaba Cloud API key (set DASHSCOPE_API_KEY)"),
+            ("qwen", "no Qwen Cloud API key (set DASHSCOPE_API_KEY)"),
         ] {
             assert_eq!(problem(spec, &config).await, why);
         }
+    }
+
+    #[test]
+    fn calls_qwen_where_its_model_is() {
+        let qwen = Choice::find("qwen").unwrap();
+        assert_eq!(
+            (qwen.vendor.url)(qwen.vendor.address, qwen.model),
+            "https://ap-southeast-1.maas.qwencloudapi.com/api-ws/v1/realtime?model=qwen3.8-omni-flash-realtime"
+        );
     }
 
     #[tokio::test]

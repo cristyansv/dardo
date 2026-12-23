@@ -4,26 +4,18 @@
 //! mandatory"): they are asked once more at the lowest effort all of them
 //! take, and from then on.
 
-use std::cell::Cell;
-
-use async_stream::try_stream;
 use dardo_http::Http;
-use dardo_kernel::model::{Cause, Space};
+use dardo_kernel::model::Space;
 use dardo_kernel::{Model, ModelError, Turn};
 use futures_util::stream::LocalBoxStream;
 use serde_json::json;
 
 use crate::openai_compatible::OpenAiCompatible;
-
-/// What a model may spend on reasoning on top of the turn's own tokens. It
-/// counts against `max_tokens`: without it a short turn can spend everything
-/// thinking and return no command. Billed only when used.
-const REASONING_ROOM: u32 = 2048;
+use crate::thinking::Unthinking;
 
 pub struct OpenRouter {
     chat: OpenAiCompatible,
-    /// This model said that its reasoning cannot be turned off.
-    must_reason: Cell<bool>,
+    unthinking: Unthinking,
 }
 
 impl OpenRouter {
@@ -31,8 +23,8 @@ impl OpenRouter {
         let without = "no OpenRouter API key (set OPENROUTER_API_KEY)";
         let chat = OpenAiCompatible::over(http, "openrouter", model, key, Some(without), base_url);
         OpenRouter {
-            chat: chat.header("x-title", "Dardo"),
-            must_reason: Cell::new(false),
+            chat: chat.header("x-openrouter-title", "Dardo"),
+            unthinking: Unthinking::unless("reasoning is mandatory"),
         }
     }
 }
@@ -47,32 +39,16 @@ impl Model for OpenRouter {
     }
 
     fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<String, ModelError>> {
-        Box::pin(try_stream! {
-            let mut reasons = self.must_reason.get();
-            if !reasons {
-                let extra = json!({"reasoning": {"enabled": false}, "usage": {"include": true}});
-                for await piece in self.chat.ask(turn, turn.max_tokens, extra) {
-                    match piece {
-                        // It comes before any text, so nothing is said twice.
-                        Err(e) if is_reasoning_mandatory(&e) => reasons = true,
-                        piece => yield piece?,
-                    }
-                }
-                self.must_reason.set(reasons);
-            }
-            if reasons {
-                let extra = json!({"reasoning": {"effort": "low", "exclude": true}, "usage": {"include": true}});
-                for await piece in self.chat.ask(turn, turn.max_tokens + REASONING_ROOM, extra) {
-                    yield piece?;
-                }
-            }
-        })
+        let request = move |reasons, max_tokens| {
+            let reasoning = if reasons {
+                json!({"effort": "low", "exclude": true})
+            } else {
+                json!({"enabled": false})
+            };
+            self.chat.ask(turn, max_tokens, json!({"reasoning": reasoning}))
+        };
+        Box::pin(self.unthinking.ask(turn.max_tokens, request))
     }
-}
-
-fn is_reasoning_mandatory(e: &ModelError) -> bool {
-    matches!(e.cause, Cause::Status { code: 400, .. })
-        && e.to_string().to_lowercase().contains("reasoning is mandatory")
 }
 
 #[cfg(test)]
@@ -104,7 +80,7 @@ mod tests {
         assert_eq!(text_of(&model(&server), &[]).await, "click 1 2");
         let request = &server.requests()[0];
         assert_eq!(
-            (request.header("authorization"), request.header("x-title")),
+            (request.header("authorization"), request.header("x-openrouter-title")),
             (Some("Bearer o"), Some("Dardo"))
         );
         let body = request.json();
@@ -112,7 +88,6 @@ mod tests {
             (&body["reasoning"], &body["max_tokens"]),
             (&json!({"enabled": false}), &json!(800))
         );
-        assert_eq!(body["usage"], json!({"include": true}));
         let e = reply_to(
             &OpenRouter::new(&Http::new(), "m", None, ""),
             "go",

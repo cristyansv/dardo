@@ -35,7 +35,9 @@ impl OpenAi {
 pub fn fields<'a>(model: &'a str, language: &'a str) -> Vec<(&'a str, &'a str)> {
     let mut fields = vec![("model", model), ("response_format", "json")];
     if !language.is_empty() {
-        fields.push(("language", language));
+        // OpenAI's newest model takes a list of them instead.
+        let listed = model.starts_with("gpt-transcribe");
+        fields.push((if listed { "languages[]" } else { "language" }, language));
     }
     fields
 }
@@ -71,8 +73,15 @@ mod tests {
             Answer::ok(r#"{"text": " Open the café menu.\n"}"#),
             Answer::ok(r#"{"text": null}"#),
         ]);
-        let openai = OpenAi::new(&Http::new(), "openai", "gpt-x", "pt", key(), &server.url("/v1"));
-        assert_eq!(openai.name(), "openai:gpt-x");
+        let openai = OpenAi::new(
+            &Http::new(),
+            "openai",
+            "gpt-transcribe",
+            "pt",
+            key(),
+            &server.url("/v1"),
+        );
+        assert_eq!(openai.name(), "openai:gpt-transcribe");
         let samples: Samples = [1, -2, 3].into();
         assert_eq!(
             openai.transcribe(samples.clone(), 24_000).await.unwrap(),
@@ -91,8 +100,10 @@ mod tests {
             sent.iter().map(|r| r.header("authorization")).collect::<Vec<_>>(),
             [Some("Bearer k-1"), None]
         );
-        let expected = "model=gpt-x response_format=json language=pt file=audio.wav:audio/wav:24000 Hz:[1, -2, 3]";
-        assert_eq!(form(&sent[0]), expected);
+        assert_eq!(
+            form(&sent[0]),
+            "model=gpt-transcribe response_format=json languages[]=pt file=audio.wav:audio/wav:24000 Hz:[1, -2, 3]"
+        );
         assert_eq!(
             form(&sent[1]),
             "model=w response_format=json file=audio.wav:audio/wav:16000 Hz:[1, -2, 3]"
