@@ -45,6 +45,12 @@ things are and which rules the code keeps.
   FREEFALL_MAC=1 cargo test -p freefall-hands --test tabs
   ```
 
+  One says no to dialogs that nobody sees:
+
+  ```sh
+  FREEFALL_MAC=1 cargo test -p freefall-hands --test cancels
+  ```
+
   One opens a tiny app without a window, which brings itself up to date.
 
   ```sh
