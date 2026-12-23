@@ -11,16 +11,21 @@ use super::panel::{Closes, Level, Setting, Window};
 use super::watching::hear_moves;
 use crate::board::Mark;
 use crate::geometry::display_of;
-use crate::life::earliest;
+use crate::life::{Presence, earliest};
 use crate::mood::Mood;
 use crate::scene::Scene;
 use crate::standing::Standing;
 use crate::taken::Taken;
+use crate::theme::Look;
 use crate::touch::Touch;
 use crate::underline::grown;
 
 #[derive(Default)]
-pub(super) struct OnAnswer(Option<Shown>);
+pub(super) struct OnAnswer {
+    shown: Option<Shown>,
+    /// Of the buttons on its card.
+    buttons: Presence,
+}
 
 struct Shown {
     number: u64,
@@ -48,12 +53,12 @@ impl OnAnswer {
             self.clear();
             return None;
         };
-        let (shown, _before) = match self.0.take() {
+        let (shown, _before) = match self.shown.take() {
             Some(shown) if shown.number == mark.number => (shown, None),
             // That one goes when this one is there.
             before => (Shown::new(setting, home, mark, touch), before),
         };
-        let shown = self.0.insert(shown);
+        let shown = self.shown.insert(shown);
         let life = mark.life.seen_with(setting.look);
         shown.window.fade(life.opacity(now));
         let lines = grown(life.arrived(), now);
@@ -69,16 +74,23 @@ impl OnAnswer {
     }
 
     pub fn clear(&mut self) {
-        self.0 = None;
+        *self = OnAnswer::default();
+    }
+
+    /// `is_on`: the user has the pointer on it. Returns when it looks different
+    /// the next time by itself.
+    pub fn hover(&mut self, is_on: bool, look: Look, now: Instant) -> Option<Instant> {
+        let buttons = &self.shown.as_ref()?.card.buttons;
+        buttons.follow(is_on, &mut self.buttons, look, now)
     }
 
     pub fn window(&self) -> Option<&Window> {
-        self.0.as_ref().map(|shown| &shown.window)
+        self.shown.as_ref().map(|shown| &shown.window)
     }
 
     /// Its number, and where it is.
     pub fn area(&self) -> Option<(u64, Rect)> {
-        self.0.as_ref().map(|shown| (shown.number, shown.window.area()))
+        self.shown.as_ref().map(|shown| (shown.number, shown.window.area()))
     }
 }
 

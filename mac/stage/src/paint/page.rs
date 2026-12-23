@@ -41,6 +41,16 @@ pub(crate) struct Inks {
     pub sign: &'static str,
 }
 
+/// The words that a text begins with, and how they are set. `None`: it begins
+/// with what goes from side to side.
+pub(crate) fn begins(text: &str) -> Option<(String, Style)> {
+    match blocks(text).into_iter().next()? {
+        Block::Heading(words) => Some((words, Style::Heading)),
+        Block::Paragraph(words) | Block::Bullet(words) | Block::Numbered(_, words) => Some((words, Style::Body)),
+        Block::Code(_) | Block::Rule => None,
+    }
+}
+
 pub(crate) fn page(text: &str, canvas: Canvas, inks: Inks) -> Retained<NSMutableAttributedString> {
     let look = canvas.look;
     let blocks = blocks(text);
@@ -374,6 +384,22 @@ mod tests {
             read(text),
             "Export a PDF\nOpen the file first.\n1.\tChoose File.\n•\tBest quality\ncmd+e\n  or cmd+p\n\u{a0}\nThat is all."
         );
+    }
+
+    #[test]
+    fn its_first_line_has_words_or_goes_from_side_to_side() {
+        for (text, expected) in [
+            ("## Today\n- Lunch", Some(("Today", Style::Heading))),
+            ("\n\nIt is\nhere.\n\n- One", Some(("It is here.", Style::Body))),
+            ("- One\n- Two", Some(("One", Style::Body))),
+            ("1. One", Some(("One", Style::Body))),
+            ("```\nls\n```\nIt lists.", None),
+            ("---\nIt is all.", None),
+            ("", None),
+        ] {
+            let expected = expected.map(|(words, style)| (words.to_owned(), style));
+            assert_eq!(begins(text), expected, "{text}");
+        }
     }
 
     #[test]

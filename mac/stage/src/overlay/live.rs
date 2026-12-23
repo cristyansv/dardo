@@ -17,6 +17,7 @@ use super::clock::Clock;
 use super::watching::PointerWatch;
 use super::windows::{Hears, Windows};
 use crate::geometry::place_of;
+use crate::life::earliest;
 use crate::paint::{Button, at_once};
 use crate::press::{Press, Target, menu};
 use crate::scene::Scene;
@@ -164,11 +165,11 @@ impl Live {
         let next = at_once(|| {
             let next = windows.show(&scene, pointer, now);
             // An open menu keeps what it is about.
-            if !self.is_in_menu.get() {
-                let of_user = Some(pointer).filter(|_| !self.is_posted.get());
-                windows.hover(&scene, of_user, now);
+            if self.is_in_menu.get() {
+                return next;
             }
-            next
+            let of_user = Some(pointer).filter(|_| !self.is_posted.get());
+            earliest([next, windows.hover(&scene, of_user, now)])
         });
         self.watch_pointer(windows.follows_pointer(&scene, now));
         next

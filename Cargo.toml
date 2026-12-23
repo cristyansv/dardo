@@ -41,7 +41,7 @@ members = [
 [workspace.package]
 # Of the programs alone: with a version of its own each crate below them would
 # be built again for every new one.
-version = "0.4.39"
+version = "0.4.40"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT"
@@ -125,7 +125,7 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
   "NSAccessibility", "NSAccessibilityConstants", "NSAccessibilityElement",
   "NSAccessibilityProtocols", "NSAffineTransform", "NSAppearance", "NSApplication",
   "NSAttributedString", "NSBezierPath", "NSBitmapImageRep", "NSButton", "NSButtonCell",
-  "NSCell", "NSClipView", "NSColor", "NSColorList", "NSControl", "NSEvent", "NSFont",
+  "NSCell", "NSClipView", "NSColor", "NSColorList", "NSControl", "NSCursor", "NSEvent", "NSFont",
   "NSFontDescriptor", "NSGlassEffectView", "NSGradient", "NSGraphics", "NSGraphicsContext",
   "NSImage", "NSImageRep", "NSLayoutAnchor", "NSLayoutConstraint", "NSLayoutManager", "NSMenu",
   "NSMenuItem", "NSPanel", "NSParagraphStyle", "NSPasteboard", "NSPopUpButton", "NSResponder",

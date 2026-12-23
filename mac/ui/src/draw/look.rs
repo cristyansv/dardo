@@ -44,6 +44,17 @@ pub const EDGE: Shade = Shade([0x000000; 2], [0.07, 0.30]);
 pub const SHADOW: Shade = Shade([0x000000; 2], [0.16, 0.30]);
 /// What moves in a switch and on a slider.
 pub const KNOB: Shade = Shade([0xFFFFFF; 2], [1.0; 2]);
+/// A key of a keyboard, from its top to its bottom, and its edge.
+pub const KEY: [Shade; 2] = [
+    Shade([0xFFFFFF; 2], [1.0, 0.26]),
+    Shade([0xF6F7FB, 0xFFFFFF], [1.0, 0.16]),
+];
+pub const KEY_EDGE: [Shade; 2] = [
+    Shade([0x14151C, 0xFFFFFF], [0.13, 0.46]),
+    Shade([0x14151C, 0xFFFFFF], [0.24, 0.12]),
+];
+/// Under it: how thick it is, and its shadow.
+pub const KEY_SHADE: [Shade; 2] = [Shade([0x000000; 2], [0.26, 0.55]), Shade([0x000000; 2], [0.10, 0.28])];
 /// Over the blurred screen, from the top of a window to its bottom.
 pub const GLASS: [Shade; 2] = [
     Shade([0xF7F8FD, 0x20222C], [0.80, 0.80]),
@@ -89,6 +100,10 @@ pub fn lit() -> [Shade; 4] {
 impl Shade {
     pub fn faded(self, share: f64) -> Shade {
         Shade(self.0, self.1.map(|all| all * share))
+    }
+
+    pub fn solid(self) -> Shade {
+        Shade(self.0, [1.0; 2])
     }
 
     /// It follows the window that it is in.
@@ -203,6 +218,8 @@ mod tests {
                         // macOS makes what is behind the glass darker, or
                         // lighter, before our colour comes over it.
                         ("small ones on a plate", PALE, plate, 3.0),
+                        ("the sign on a key", INK, over(KEY[0], look, plate), 3.0),
+                        ("the name on a key", INK, over(KEY[1], look, plate), 4.0),
                         ("words on a button", INK, over(PRESSED[0], look, plate), 4.5),
                         ("words in a well", INK, over(WELL, look, plate), 4.5),
                         ("words on the first button", ON_INK, over(INK, look, plate), 4.5),

@@ -25,6 +25,8 @@ use crate::theme::WHITE;
 const SIGN: Rect = Rect::new(0.0, (BODY.pitch - 16.0) / 2.0, 16.0, 16.0);
 /// From there to the words.
 const GAP: f64 = 10.0;
+/// Where the words begin.
+pub(crate) const WORDS: f64 = SIGN.w + GAP;
 /// The line goes through the middle of the small letters, in shares of their
 /// size over what they stand on.
 const THROUGH: f64 = 0.28;
@@ -65,7 +67,7 @@ struct Face {
 impl Entry {
     /// `most`: so many lines. What does not fit there ends in dots.
     pub fn new(canvas: Canvas, text: &str, wide: f64, most: usize, is_from_right: bool) -> Entry {
-        let room = wide - SIGN.w - GAP;
+        let room = wide - WORDS;
         let now = |text: &str| words(canvas, text, Part::Now);
         let mut lines = balanced(text, room, |text, room| now(text).lines(room));
         let rest = lines.split_off(lines.len().clamp(1, most) - 1).concat();
@@ -172,7 +174,7 @@ impl Entry {
         layer.addSublayer(&sign);
         let lines = self.lines.iter().enumerate().map(|(n, (text, wide))| {
             let words = words(canvas, text, part);
-            let area = words.line(*wide).at(SIGN.w + GAP, n as f64 * BODY.pitch);
+            let area = words.line(*wide).at(WORDS, n as f64 * BODY.pitch);
             let line = canvas.group();
             line.addSublayer(&canvas.line(&words, self.side(area)));
             if part == Part::Done {

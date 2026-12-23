@@ -34,7 +34,7 @@ pub use notice::Notice;
 pub use ports::{Brain, Brains, Diary, Guard, Mac, Places, Ports, Provider, Running, Sound, SpeechModel};
 pub use settings::Settings;
 pub use sharing::{Sharing, list};
-pub use shortcut::{Modifier, Shortcut, TalkKey};
+pub use shortcut::{Cap, Modifier, Shortcut, TalkKey};
 pub use tasks::{STAGES, State, Step, Task};
 pub use view::{Download, Fix, Problem, Rehearsal, Status, Talk, View, Way};
 pub use wish::Wish;

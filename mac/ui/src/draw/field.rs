@@ -1,17 +1,14 @@
 //! A place to write in: AppKit's own, with nothing around it.
 
-use block2::RcBlock;
 use dardo_stage::{letters_as_they_are, spoken};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{
-    NSAccessibility, NSAttributedStringAttachmentConveniences, NSColor, NSFocusRingType, NSImage, NSTextAttachment,
-    NSTextField, NSTextFieldDelegate, NSTextView, NSView,
-};
+use objc2_app_kit::{NSAccessibility, NSColor, NSFocusRingType, NSTextField, NSTextFieldDelegate, NSTextView, NSView};
 use objc2_foundation::{NSAttributedString, NSNotification, NSPoint, NSRect, NSSize, NSString};
 
 use super::look::{INK, PALE, Theme, lit};
+use super::pictured::pictured;
 use super::well::Well;
 use super::words::Setting;
 use crate::page::Style;
@@ -119,27 +116,22 @@ pub fn show(field: &NSTextField, text: &str, hint: &str) {
     if field.stringValue().to_string() != text {
         field.setStringValue(&NSString::from_str(text));
     }
-    field.setPlaceholderAttributedString(Some(&pictured(hint)));
+    field.setPlaceholderAttributedString(Some(&drawn(hint)));
     field.setAccessibilityPlaceholderValue(Some(&NSString::from_str(&spoken(hint))));
 }
 
 /// AppKit puts it where the first letter will be, and knows no caps for keys:
 /// it is a picture that stands on the line, as high as a line of the letters
 /// that come.
-fn pictured(hint: &str) -> Retained<NSAttributedString> {
+fn drawn(hint: &str) -> Retained<NSAttributedString> {
     let font = setting().font();
     let [up, down] = [font.ascender(), -font.descender()];
     let size = NSSize::new(setting().width(hint), up + down);
     let hint = hint.to_owned();
-    let draw = RcBlock::new(move |area: NSRect| {
+    pictured(size, down, move |area| {
         let text = setting().inked(PALE).text(&hint, f64::from(u16::MAX), Theme::now());
         text.paint(NSPoint::new(area.origin.x, area.origin.y + up - text.base()));
-        true.into()
-    });
-    let picture = NSTextAttachment::new();
-    picture.setImage(Some(&NSImage::imageWithSize_flipped_drawingHandler(size, true, &draw)));
-    picture.setBounds(NSRect::new(NSPoint::new(0.0, -down), size));
-    NSAttributedString::attributedStringWithAttachment(&picture)
+    })
 }
 
 fn setting() -> Setting {

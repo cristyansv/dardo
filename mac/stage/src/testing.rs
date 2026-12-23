@@ -15,7 +15,7 @@ use crate::choices::TextSize;
 use crate::colour::{self, Colour};
 use crate::layout::places;
 use crate::motion::Motion;
-use crate::overlay::{Card, Checklist};
+use crate::overlay::{Buttons, Card, Checklist};
 use crate::paint::{self, Canvas, Companion, Drawings, ICON, Rings, at_once, cover, picture, point, rect};
 use crate::scene::Scene;
 use crate::shape::Shape;
@@ -181,6 +181,7 @@ impl Shot {
         let main = MainThreadMarker::new().expect("AppKit makes a card only on the main thread");
         let card = Card::new(main, canvas, *number, drawing, self.area, Rc::new(|_| {}));
         let area = card.place(drawing.shape.bounds(), self.area, taken);
+        self.hover(&card.buttons, area);
         card.underline(grown(mark.life.seen_with(canvas.look).arrived(), now));
         let layer = card.picture(main, canvas, self.scrolled);
         layer.setFrame(self.on_desk(area));
@@ -201,6 +202,7 @@ impl Shot {
         let mut list = Checklist::new(main, canvas, plan, self.area, Rc::new(|_| {}));
         list.show(plan, now);
         let area = taken.best(places(list.plate.size, self.area, None))?;
+        self.hover(&list.buttons, area);
         let layer = list.picture(main, canvas);
         layer.setFrame(self.on_desk(area));
         let around = list.plate.around(canvas);
@@ -213,6 +215,13 @@ impl Shot {
             layer.setOpacity(life.opacity(now) as f32);
         }
         Some((area, [on, layer]))
+    }
+
+    /// One sees the buttons of a card that the pointer is on.
+    fn hover(&self, buttons: &Buttons, card: Rect) {
+        if card.contains(self.pointer) {
+            buttons.show(1.0);
+        }
     }
 
     /// The desk counts from its bottom.

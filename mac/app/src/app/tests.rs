@@ -2108,8 +2108,6 @@ async fn what_they_do_on_the_screen_is_done() {
     let world = World::ready().await;
     world.touch(Touch::Copy("Dear Ana,".into())).await;
     assert_eq!(*world.mac.copied.borrow(), "Dear Ana,");
-    world.touch(Touch::Insert("Dear Ana,".into())).await;
-    assert!(matches!(&world.brain().heard()[..], [ClientEvent::AnswerInsert(answer)] if answer.text == "Dear Ana,"));
     world.touch(Touch::Stop).await;
     assert!(matches!(&world.brain().heard()[..], [ClientEvent::InputNack(stop)] if stop.scope == NackScope::Escape));
 }

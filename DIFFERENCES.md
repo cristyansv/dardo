@@ -14,7 +14,7 @@ the tag `python-and-swift`.
 - **A last look that can say "I do not know".** The question is whether a task
   worked, did not, or cannot be seen. The original asked yes or no, and took what
   leaves no trace for undone.
-- **Long answers** can be read whole, copied and inserted.
+- **Long answers** can be read whole and copied.
 - **One program.** No Python, no second process, no port. Leaving the app leaves
   nothing behind.
 

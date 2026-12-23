@@ -13,16 +13,17 @@ use objc2_foundation::NSSize;
 #[cfg(any(test, feature = "testing"))]
 use objc2_quartz_core::CALayer;
 
-use super::button::{Button, Face, HEIGHT};
+use super::button::{Button, HEIGHT};
+use super::buttons::Buttons;
 #[cfg(any(test, feature = "testing"))]
 use super::pictured::{pictured, windowed};
 use super::plate::Plate;
-use crate::answer::{is_one_line, plain};
+use crate::answer::plain;
 use crate::brand::NAME;
 use crate::drawing::Drawing;
 use crate::geometry::{Size, larger, moved};
-use crate::layout::{self, Row, WIDE, places, room};
-use crate::paint::{Canvas, Inks, rect, sign};
+use crate::layout::{CARD, Row, WIDE, places, room};
+use crate::paint::{Canvas, Inks, Style, WORDS, begins, is_from_right, rect, sign};
 #[cfg(any(test, feature = "testing"))]
 use crate::paint::{cut, grown};
 use crate::reading::Reading;
@@ -37,9 +38,8 @@ use crate::touch::Touch;
 /// A longer answer scrolls, and one that would not fit on its display.
 const HIGHEST: f64 = 420.0;
 const WHOLE: f64 = 4.0;
-/// To its buttons, whose corners go along with its own. The text begins under
-/// them.
-pub(super) const TOP: f64 = layout::CARD - HEIGHT / 2.0;
+/// To its buttons, whose corners go along with its own.
+pub(super) const TOP: f64 = CARD - HEIGHT / 2.0;
 pub(super) const SIDE: f64 = 18.0;
 /// Over the text and under it.
 const AROUND: f64 = 12.0;
@@ -48,6 +48,7 @@ const GAP: f64 = 7.0;
 
 pub(crate) struct Card {
     pub plate: Plate,
+    pub buttons: Buttons,
     /// Where the button is that closes it.
     pub cross: Rect,
     text: Reading,
@@ -66,55 +67,66 @@ impl Card {
         let zoom = canvas.zoom();
         let whole = canvas;
         let canvas = canvas.zoomed();
-        let top = canvas.pixel(TOP);
-        // What did not work begins beside the button that closes it, which is
-        // the only one there.
         let is_failure = answer.shape == Shape::Failure;
-        let (wide, under) = match is_failure {
-            true => (WIDE - top - HEIGHT - GAP + SIDE, 0.0),
-            false => (WIDE, top + HEIGHT),
-        };
-        let mut text = Reading::new(wide, NSSize::new(SIDE, AROUND), main);
+        let begins = begins(&answer.words);
+        let is_from_right = begins.as_ref().is_some_and(|(words, _)| is_from_right(words));
         let inks = inks(canvas.look, answer);
+        let lay = |column: Column| {
+            let mut text = Reading::new(column.wide, NSSize::new(SIDE, column.around), main);
+            text.shorten(column.shorter, is_from_right);
+            let height = text.show(&answer.words, canvas, inks);
+            (text, column, height)
+        };
         let highest = HIGHEST.min(room(display).h / zoom).floor();
         // What scrolls comes to rest where its letters are sharp: in each size
         // so many points are a whole number of pixels.
-        let most = ((highest - under) / WHOLE).floor() * WHOLE;
-        let height = text.show(&answer.words, canvas, inks).min(most);
+        let most = |column: &Column| ((highest - column.under) / WHOLE).floor() * WHOLE;
+        // Its words are beside the sign when all of them fit there. What scrolls
+        // would go under the buttons.
+        let beside = begins
+            .filter(|_| !is_failure && answer.icon.is_none())
+            .map(|(_, style)| lay(Column::beside(canvas, style)))
+            .filter(|(_, column, height)| *height <= most(column));
+        let (text, column, height) = beside.unwrap_or_else(|| match is_failure {
+            true => lay(Column::of_failure(canvas)),
+            false => lay(Column::below(canvas)),
+        });
+        let height = height.min(most(&column));
 
-        let on = Sheet::new(main, Size::new(WIDE, under + height));
+        let on = Sheet::new(main, Size::new(WIDE, column.under + height));
         if !is_failure {
-            sign_it(&on, canvas, answer, top);
+            sign_it(&on, canvas, answer, is_from_right);
         }
-        text.fit(Rect::new(0.0, under, wide, height));
+        let area = side(Rect::new(column.left, column.under, column.wide, height), is_from_right);
+        text.fit(Rect {
+            x: canvas.pixel(area.x),
+            ..area
+        });
         on.addSubview(&text.view);
 
-        // From the right to the left.
-        let mut right = WIDE - top;
-        let mut put = |button: &Button| {
-            let width = button.frame().size.width;
-            let area = canvas.sharp(Rect::new(right - width, top, width, HEIGHT));
-            button.setFrame(rect(area));
-            right = area.x - GAP;
-            on.addSubview(button);
-            area
-        };
         let (what, closes) = match is_failure {
             true => ("What did not work".to_owned(), "Dismiss it (Esc)"),
             false => (format!("{NAME}'s answer"), "Dismiss the answer (Esc)"),
         };
-        let cross = put(&close(main, canvas, closes, number, tell.clone()));
+        let mut buttons = vec![close(main, canvas, closes, number, tell.clone())];
         if !is_failure {
-            for button in uses(main, canvas, &answer.words, tell) {
-                put(&button);
-            }
+            buttons.push(copy(main, canvas, &answer.words, tell));
+        }
+        let place = |n: usize| {
+            let area = Rect::new(end(canvas, n) - HEIGHT, canvas.pixel(TOP), HEIGHT, HEIGHT);
+            canvas.sharp(side(area, is_from_right))
+        };
+        for (n, button) in buttons.iter().enumerate() {
+            button.setFrame(rect(place(n)));
+            on.addSubview(button);
         }
 
         let plate = Plate::new(main, whole, &on);
         plate.say(&what);
         Card {
             plate,
-            cross: larger(cross, zoom),
+            buttons: Buttons::new(buttons),
+            cross: larger(place(0), zoom),
             text,
         }
     }
@@ -158,6 +170,70 @@ impl Card {
     }
 }
 
+/// Where the text is on a card, for who reads from the left.
+struct Column {
+    left: f64,
+    wide: f64,
+    under: f64,
+    /// Over its first line and under its last one.
+    around: f64,
+    /// So much its first line ends before the others.
+    shorter: f64,
+}
+
+impl Column {
+    /// Beside the sign, as the words of a list. `first`: how the first line is
+    /// set, which is in one row with the sign, and ends before the buttons.
+    fn beside(canvas: Canvas, first: Style) -> Column {
+        Column {
+            left: WORDS,
+            wide: WIDE - WORDS,
+            under: 0.0,
+            around: canvas.pixel(CARD - first.letters().pitch / 2.0),
+            shorter: WIDE - SIDE - end(canvas, 2),
+        }
+    }
+
+    /// Under the sign and the buttons.
+    fn below(canvas: Canvas) -> Column {
+        Column {
+            left: 0.0,
+            wide: WIDE,
+            under: canvas.pixel(TOP) + HEIGHT,
+            around: AROUND,
+            shorter: 0.0,
+        }
+    }
+
+    /// Beside the button that closes it, which is the only one there. No line
+    /// goes under that.
+    fn of_failure(canvas: Canvas) -> Column {
+        Column {
+            left: 0.0,
+            wide: end(canvas, 1) + SIDE,
+            under: 0.0,
+            around: AROUND,
+            shorter: 0.0,
+        }
+    }
+}
+
+/// Where the next button ends when so many are there, and a line beside them.
+fn end(canvas: Canvas, buttons: usize) -> f64 {
+    WIDE - canvas.pixel(TOP) - buttons as f64 * (HEIGHT + GAP)
+}
+
+/// A place on a card, seen from where one begins to read.
+pub(super) fn side(area: Rect, is_from_right: bool) -> Rect {
+    match is_from_right {
+        true => Rect {
+            x: WIDE - area.right(),
+            ..area
+        },
+        false => area,
+    }
+}
+
 #[cfg(any(test, feature = "testing"))]
 fn text_in(view: &NSView) -> Option<Retained<Scroll>> {
     let parts = view.subviews().to_vec();
@@ -190,13 +266,14 @@ fn inks(look: Look, card: &Drawing) -> Inks {
 }
 
 /// The sign of who says it.
-fn sign_it(sheet: &Sheet, canvas: Canvas, answer: &Drawing, top: f64) {
+fn sign_it(sheet: &Sheet, canvas: Canvas, answer: &Drawing, is_from_right: bool) {
     let mut row = Row::new(SIDE - 1.0, HEIGHT);
-    let at_sign = moved(row.put(Size::new(18.0, 18.0)), 0.0, top);
+    let on_card = |area: Rect| side(moved(area, 0.0, canvas.pixel(TOP)), is_from_right);
+    let at_sign = on_card(row.put(Size::new(18.0, 18.0)));
     sheet.show(&sign(canvas, at_sign, answer.colour));
     row.skip(7.0);
     if let Some(icon) = &answer.icon {
-        let area = moved(row.put(Size::new(16.0, 16.0)), 0.0, top);
+        let area = on_card(row.put(Size::new(16.0, 16.0)));
         let icon = canvas.symbol(icon, canvas.look.pen(answer.colour)[1], 13.0, area);
         icon.iter().for_each(|icon| sheet.show(icon));
     }
@@ -207,29 +284,17 @@ fn close(main: MainThreadMarker, canvas: Canvas, says: &str, number: u64, tell: 
     let close = Button::new(main, canvas, says, move |_| {
         tell(Touch::Dismiss(number));
     });
-    close.show(Face::Symbol("xmark"));
+    close.show("xmark");
     close
 }
 
-/// Those that do something with its text.
-fn uses(main: MainThreadMarker, canvas: Canvas, text: &str, tell: Rc<dyn Fn(Touch)>) -> Vec<Retained<Button>> {
+/// The button that copies its text.
+fn copy(main: MainThreadMarker, canvas: Canvas, text: &str, tell: Rc<dyn Fn(Touch)>) -> Retained<Button> {
     let text = plain(text);
-    let telling = |touch: Touch| {
-        let tell = tell.clone();
-        move || tell(touch.clone())
-    };
-    let copy = telling(Touch::Copy(text.clone()));
     let copy = Button::new(main, canvas, "Copy the answer", move |button| {
-        copy();
-        button.show(Face::Symbol("checkmark"));
+        tell(Touch::Copy(text.clone()));
+        button.show("checkmark");
     });
-    copy.show(Face::Symbol("doc.on.doc"));
-    let mut buttons = vec![copy];
-    if is_one_line(&text) {
-        let insert = telling(Touch::Insert(text));
-        let insert = Button::new(main, canvas, "Type the answer where you are", move |_| insert());
-        insert.show(Face::Title("Insert"));
-        buttons.push(insert);
-    }
-    buttons
+    copy.show("doc.on.doc");
+    copy
 }

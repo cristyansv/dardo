@@ -7,7 +7,6 @@ mod client;
 mod desk;
 mod floor;
 mod hands;
-mod insert;
 mod instant;
 mod live;
 mod memory;
@@ -88,7 +87,6 @@ pub enum Wish {
     Stop(End),
     Rerun(TaskId),
     Close(TaskId, Ending),
-    Insert(String),
     StartLive(LiveStart),
     StopLive,
 }
@@ -233,7 +231,6 @@ impl Session {
             ClientEvent::TaskActivate(task) => self.wish(Wish::Rerun(task.task_id)),
             ClientEvent::TaskDismiss(task) => self.wish(Wish::Close(task.task_id, Ending::Stopped)),
             ClientEvent::TaskFinish(task) => self.wish(Wish::Close(task.task_id, Ending::Done)),
-            ClientEvent::AnswerInsert(answer) => self.wish(Wish::Insert(answer.text)),
             ClientEvent::LiveStart(live) => self.wish(Wish::StartLive(live)),
             ClientEvent::LiveStop => {
                 self.talk.forget();
@@ -288,7 +285,6 @@ impl Session {
                 }
                 self.place.board.close(task, how);
             }
-            Wish::Insert(answer) => return insert::insert(&self.place, &answer),
             Wish::StartLive(live) => {
                 self.talk.forget();
                 self.live.start(live.provider, live.speak == Some(true));

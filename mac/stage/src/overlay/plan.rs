@@ -13,13 +13,14 @@ use super::panel::{Level, Setting, Window};
 use super::watching::hear_moves;
 use crate::geometry::{Size, display_of};
 use crate::layout::places;
-use crate::life::{earliest, ease_out, share};
+use crate::life::{Presence, earliest, ease_out, share};
 use crate::paint::{Around, point};
 use crate::plan::Plan;
 use crate::scene::Scene;
 use crate::sheet::Sheet;
 use crate::standing::Standing;
 use crate::taken::Taken;
+use crate::theme::Look;
 use crate::touch::Touch;
 
 /// Around where the agent acts, so much is worth to be seen.
@@ -30,7 +31,12 @@ const ROOM: f64 = 60.0;
 const GROWS: Duration = Duration::from_millis(200);
 
 #[derive(Default)]
-pub(super) struct OnPlan(Option<Shown>);
+pub(super) struct OnPlan {
+    shown: Option<Shown>,
+    /// Of the button on its card, also when a list with other parts comes in
+    /// its place.
+    button: Presence,
+}
 
 struct Shown {
     steps: Arc<[String]>,
@@ -60,18 +66,18 @@ impl OnPlan {
         taken: impl Fn(Display) -> Taken,
         now: Instant,
     ) -> Option<Instant> {
-        let near = self.0.as_ref().map_or(near, |shown| shown.home.area.center());
+        let near = self.shown.as_ref().map_or(near, |shown| shown.home.area.center());
         let list = scene.list(now).zip(display_of(near, &setting.displays));
         let Some(((plan, life), home)) = list else {
             self.clear();
             return None;
         };
-        let (shown, _before) = match self.0.take() {
+        let (shown, _before) = match self.shown.take() {
             Some(shown) if shown.steps == plan.steps && shown.home == home => (shown, None),
             // That one goes when this one is there.
             before => (Shown::new(setting, home, plan, touch, before.as_ref(), now), before),
         };
-        let shown = self.0.insert(shown);
+        let shown = self.shown.insert(shown);
         let turns = shown.card.show(plan, now);
         let life = life.seen_with(setting.look);
         shown.window.fade(life.opacity(now));
@@ -86,11 +92,18 @@ impl OnPlan {
     }
 
     pub fn clear(&mut self) {
-        self.0 = None;
+        *self = OnPlan::default();
+    }
+
+    /// `is_on`: the user has the pointer on it. Returns when it looks different
+    /// the next time by itself.
+    pub fn hover(&mut self, is_on: bool, look: Look, now: Instant) -> Option<Instant> {
+        let button = &self.shown.as_ref()?.card.buttons;
+        button.follow(is_on, &mut self.button, look, now)
     }
 
     pub fn area(&self) -> Option<Rect> {
-        self.0.as_ref().map(|shown| shown.standing.area())
+        self.shown.as_ref().map(|shown| shown.standing.area())
     }
 
     pub fn is_at(&self, place: Point) -> bool {
@@ -99,7 +112,7 @@ impl OnPlan {
 
     /// `pointer`: where the user has it. `None`: Dardo took it there.
     pub fn catch(&self, pointer: Option<Point>) {
-        if let Some(shown) = &self.0 {
+        if let Some(shown) = &self.shown {
             shown.window.take_clicks(pointer.is_some_and(|place| self.is_at(place)));
         }
     }

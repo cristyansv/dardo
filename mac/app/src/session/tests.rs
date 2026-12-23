@@ -1021,20 +1021,6 @@ async fn what_live_does_goes_on_until_they_say_something_new() {
 }
 
 #[tokio::test(flavor = "local")]
-async fn an_answer_is_inserted_where_the_user_is_writing() {
-    let mut world = World::new(|settings| settings.mode = Mode::Background);
-    world.seen().await;
-    world.reply("click 10 10").await;
-    world.desk.bring_forward(CHAT);
-    world.session.insert("Dear Ana".into());
-    assert_eq!(world.gets_keys().await, To::Process(CHAT));
-    world.reply("click 10 10").await;
-    world.knows(Label::Working).await;
-    world.session.insert("Dear Ana".into());
-    assert_eq!(world.gets_keys().await, To::Process(EDITOR), "it is refused");
-}
-
-#[tokio::test(flavor = "local")]
 async fn what_the_user_says_and_wants_gets_to_the_brain() {
     let mut world = World::new(|_| {});
     world.desk.point(Point::new(5.0, 6.0));
@@ -1045,10 +1031,9 @@ async fn what_the_user_says_and_wants_gets_to_the_brain() {
     session.end_of_speech();
     session.start_live(true);
     session.stop_live();
-    session.insert("the answer".into());
     session.stop(NackScope::Escape);
     let mut heard = vec![];
-    while heard.len() < 9 {
+    while heard.len() < 8 {
         heard.push(world.event().await);
     }
     let text = |replay, spoken| {
@@ -1069,8 +1054,7 @@ async fn what_the_user_says_and_wants_gets_to_the_brain() {
         speak: Some(true),
     };
     assert_eq!(heard[5..7], [ClientEvent::LiveStart(live), ClientEvent::LiveStop]);
-    assert!(matches!(&heard[7], ClientEvent::AnswerInsert(answer) if answer.text == "the answer"));
-    assert!(matches!(&heard[8], ClientEvent::InputNack(stopped) if stopped.scope == NackScope::Escape));
+    assert!(matches!(&heard[7], ClientEvent::InputNack(stopped) if stopped.scope == NackScope::Escape));
 }
 
 #[tokio::test(flavor = "local")]

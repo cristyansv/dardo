@@ -254,6 +254,19 @@ pub fn with_news(update: Update) -> View {
     }
 }
 
+/// Who mutes it with keys of their own.
+pub fn with_keys(keys: &str) -> View {
+    let ready = ready();
+    let settings = Settings {
+        talk: Some(keys.parse().expect("a shortcut")),
+        ..(*ready.settings).clone()
+    };
+    View {
+        settings: Arc::new(settings),
+        ..ready
+    }
+}
+
 /// Their own words, the last one at the end.
 pub fn with_words(words: &[&str]) -> View {
     let ready = ready();

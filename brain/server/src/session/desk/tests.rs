@@ -17,7 +17,6 @@ use tokio::time::{sleep, timeout};
 
 use crate::session::asked::MAX_WORDS;
 use crate::session::calls::Call as Asked;
-use crate::session::insert::insert;
 use crate::session::live::testing::{config, desk, world};
 use crate::session::planning::Wanted;
 use crate::session::refusal::BUSY;
@@ -369,15 +368,13 @@ async fn nothing_else_is_judged_by_the_app_a_program_works_in() {
         assert!(desk.take_turn().unwrap().act("press return").await.unwrap().ran());
         program("AXTextArea").await;
         task().await;
-        program("AXSecureTextField").await;
-        insert(&world.place, "hello").unwrap();
         the_app_says("AXTextArea").await;
         // Nobody acted since.
         task().await;
         let questions = world.app.values("confirm.request", "summary");
         let about: Vec<_> = questions.iter().filter_map(|asked| asked.split(' ').next()).collect();
-        let all = ["Send", "Send", "Type", "Send"];
-        assert_eq!(about, if stays { &all[..] } else { &all[3..] }, "{asked}");
+        let all = ["Send", "Send", "Send"];
+        assert_eq!(about, if stays { &all[..] } else { &all[2..] }, "{asked}");
     }
 }
 

@@ -12,8 +12,9 @@ use objc2_foundation::NSString;
 #[cfg(any(test, feature = "testing"))]
 use objc2_quartz_core::CALayer;
 
-use super::button::{Button, Face, HEIGHT};
-use super::card::{SIDE, TOP};
+use super::button::{Button, HEIGHT};
+use super::buttons::Buttons;
+use super::card::{SIDE, TOP, side};
 #[cfg(any(test, feature = "testing"))]
 use super::pictured::{pictured, windowed};
 use super::plate::Plate;
@@ -37,6 +38,8 @@ const LINES: usize = 2;
 
 pub(crate) struct Checklist {
     pub plate: Plate,
+    /// The one that closes it.
+    pub buttons: Buttons,
     /// Each on a view of its own, which VoiceOver finds.
     entries: Vec<(Entry, Retained<Sheet>)>,
 }
@@ -69,13 +72,8 @@ impl Checklist {
         let on = Sheet::new(main, Size::new(WIDE, high(&entries)));
         let mut y = ABOVE;
         let entries = entries.into_iter().map(|entry| {
-            let x = if is_from_right {
-                WIDE - SIDE - entry.size.w
-            } else {
-                SIDE
-            };
             let line = Sheet::new(main, entry.size);
-            line.setFrame(rect(large.sharp(entry.size.at(x, y))));
+            line.setFrame(rect(large.sharp(side(entry.size.at(SIDE, y), is_from_right))));
             y += entry.size.h + BETWEEN;
             line.show(&entry.layer);
             line.setAccessibilityElement(true);
@@ -86,13 +84,16 @@ impl Checklist {
         });
         let entries = entries.collect();
         let close = Button::new(main, large, "Dismiss the list", move |_| tell(Touch::DismissPlan));
-        close.show(Face::Symbol("xmark"));
-        let left = if is_from_right { WIDE - cross.right() } else { cross.x };
-        close.setFrame(rect(Rect { x: left, ..cross }));
+        close.show("xmark");
+        close.setFrame(rect(side(cross, is_from_right)));
         on.addSubview(&close);
         let plate = Plate::new(main, canvas, &on);
         plate.say(&format!("{NAME}'s list"));
-        Checklist { plate, entries }
+        Checklist {
+            plate,
+            buttons: Buttons::new(vec![close]),
+            entries,
+        }
     }
 
     /// How far each part is. Returns when it looks different the next time by

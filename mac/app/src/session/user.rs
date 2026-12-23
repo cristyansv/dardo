@@ -1,8 +1,7 @@
 //! What the user says and wants, on its way to the brain.
 
 use dardo_protocol::brain::{
-    AnswerInsert, ConfirmReply, DrawEvent, Empty, InputAudioEnd, InputNack, InputTextAppend, LiveStart, MemorySet,
-    Point, RecordSet,
+    ConfirmReply, DrawEvent, Empty, InputAudioEnd, InputNack, InputTextAppend, LiveStart, MemorySet, Point, RecordSet,
 };
 use dardo_protocol::{NackScope, ev};
 
@@ -70,15 +69,6 @@ impl Session {
     /// brain writes it, and drops what there is when they do not.
     pub fn record(&self, on: bool) {
         self.wire.tell(ev::RECORD_SET, &RecordSet { on });
-    }
-
-    /// Writes the answer where the user is writing.
-    pub fn insert(&self, text: String) {
-        // While something else is at work, it is refused.
-        if self.label.get().is_rest() {
-            self.devices.hands.forget();
-        }
-        self.wire.tell(ev::ANSWER_INSERT, &AnswerInsert { text });
     }
 
     /// Something happened to the drawings that are on the screen.

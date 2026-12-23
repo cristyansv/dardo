@@ -54,7 +54,7 @@ define_class!(
         #[unsafe(method(intrinsicContentSize))]
         fn size(&self) -> NSSize {
             let Ivars { face, on, taller, .. } = self.ivars();
-            let NSSize { width, height } = face.size(&on.borrow().words);
+            let NSSize { width, height } = face.size(&on.borrow());
             NSSize::new(width, height + taller.get())
         }
 

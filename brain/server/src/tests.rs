@@ -192,6 +192,8 @@ async fn a_message_nobody_understands_ends_nothing() {
     for (kind, data) in [
         ("task.finish", json!({"task_id": 5})),
         ("nonsense", json!({})),
+        // From an app of before, which had a button for it.
+        ("answer.insert", json!({"text": "hello"})),
         ("session.create", json!({"modes": [], "mode": "dry-run"})),
         ("input.text.append", json!({"text": 5})),
         ("ax.elements", json!({"table": "t", "frame_seq": 1, "frame": [1, 1]})),

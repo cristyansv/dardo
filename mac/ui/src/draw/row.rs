@@ -121,6 +121,13 @@ impl RowView {
     }
 
     fn set(&self, row: &Row) {
+        let tip = (!row.tip.is_empty()).then(|| NSString::from_str(&row.tip));
+        self.view.setToolTip(tip.as_deref());
+        // VoiceOver has no pointer to rest there.
+        self.note.setAccessibilityHelp(tip.as_deref());
+        for control in &self.controls {
+            control.view.setAccessibilityHelp(tip.as_deref());
+        }
         let mut note = &*row.note;
         match &self.words {
             Said::Words(words) => words.say(&row.words),
@@ -139,10 +146,6 @@ impl RowView {
         }
         self.note.say(note);
         self.note.setHidden(note.is_empty());
-        let tip = (!row.tip.is_empty()).then(|| NSString::from_str(&row.tip));
-        self.view.setToolTip(tip.as_deref());
-        // VoiceOver has no pointer to rest there.
-        self.note.setAccessibilityHelp(tip.as_deref());
         if let (Some(view), Some(mark)) = (&self.mark, row.mark) {
             marks::show(view, mark);
         }

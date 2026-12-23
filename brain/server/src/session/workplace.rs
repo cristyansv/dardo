@@ -38,7 +38,7 @@ use crate::services::{Judge, Services};
 pub const INTERRUPTED: &str = "interrupted";
 
 /// Whose lines go on from each other: in Background one that says no place goes
-/// where the last one worked. A task and an Insert go on from nobody's.
+/// where the last one worked. A task goes on from nobody's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum By {
     Live,
@@ -261,8 +261,8 @@ impl Workplace {
         self.run(turn, asked, Space::Pixels, self.decider()?)
     }
 
-    /// Words on a card of an app that can `draw`: to read, to copy and to insert.
-    /// The user gets it whether the screen can be seen or not.
+    /// Words on a card of an app that can `draw`: to read and to copy. The user
+    /// gets it whether the screen can be seen or not.
     pub fn show_card(&self, words: &str) {
         let card = WireCommand {
             cmd_id: name(self.client.begin_line()),

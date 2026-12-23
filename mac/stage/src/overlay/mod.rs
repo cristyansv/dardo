@@ -2,6 +2,7 @@
 
 mod answer;
 mod button;
+mod buttons;
 mod call;
 mod card;
 mod catcher;
@@ -28,6 +29,8 @@ use objc2::MainThreadMarker;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::watch;
 
+#[cfg(any(test, feature = "testing"))]
+pub(crate) use buttons::Buttons;
 pub(crate) use card::Card;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use checklist::Checklist;

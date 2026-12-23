@@ -35,7 +35,6 @@ impl Notice {
             "max_turns" => "Ran out of steps before finishing",
             "unverified" => "Done, but I could not confirm it",
             "instant" => "That command did not run",
-            "insert" => "Insert did not run",
             "agent_acting" => "Another agent is acting",
             "acting_lock" => "Cannot create the acting lock",
             "audio" | "audio_busy" | "audio_empty" => "I could not hear that",
