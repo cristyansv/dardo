@@ -53,7 +53,7 @@ cargo build --locked --release --manifest-path "$ROOT/Cargo.toml" -p freefall-li
 rm -rf "${APPDIR:?}"
 install -D -m 0755 "$CARGO_TARGET_DIR/release/freefall-linux" "$APPDIR/usr/bin/freefall"
 install -m 0755 "$HERE/AppRun" "$APPDIR/AppRun"
-install -m 0644 "$HERE/freefall.desktop" "$HERE/freefall.svg" "$ROOT/LICENSE" "$APPDIR/"
+install -m 0644 "$HERE/ai.freefall.app.desktop" "$HERE/freefall.svg" "$ROOT/LICENSE" "$APPDIR/"
 if grep -rlF --binary-files=text -e "$HOME" -e "$ROOT" "$APPDIR"; then
   echo "these hold paths of this machine" >&2
   exit 1

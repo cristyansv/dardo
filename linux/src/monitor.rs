@@ -82,8 +82,9 @@ pub fn bound_trigger(shortcuts: &[(String, String)]) -> Result<String, String> {
 /// The app id Freefall registers with the portal before binding the stop
 /// shortcut: GNOME refuses BindShortcuts from an unregistered host app with
 /// "An app id is required". The portal accepts an id only when
-/// a `.desktop` file of that basename is installed, so FREEFALL_APP_ID names
-/// another one (for example the id a package manager gave the AppImage).
+/// a `.desktop` file of that basename is installed, and what it starts too.
+/// That is the one in `packaging/`; FREEFALL_APP_ID names another one (for
+/// example the id a package manager gave the AppImage).
 pub const DEFAULT_APP_ID: &str = "ai.freefall.app";
 
 pub fn app_id(env: Option<String>) -> String {
@@ -175,6 +176,13 @@ mod tests {
         assert_eq!(app_id(None), DEFAULT_APP_ID);
         assert_eq!(app_id(Some("  ".into())), DEFAULT_APP_ID);
         assert_eq!(app_id(Some("io.example.Freefall".into())), "io.example.Freefall");
+    }
+
+    #[test]
+    fn the_package_has_the_file_of_that_id() {
+        let file = format!("{}/packaging/{DEFAULT_APP_ID}.desktop", env!("CARGO_MANIFEST_DIR"));
+        let starts = std::fs::read_to_string(&file).expect(&file);
+        assert!(starts.lines().any(|line| line == "Exec=freefall"), "{starts}");
     }
 
     #[test]
