@@ -43,6 +43,8 @@ pub struct Act {
     pub posted: Posted,
     /// What it opened was there when it ended.
     pub opened: bool,
+    /// Something on the screen changes, or it has done nothing.
+    pub has_to_show: bool,
 }
 
 #[derive(Clone)]
@@ -87,10 +89,10 @@ impl Eyes {
         self.hold.why()
     }
 
-    /// The screen after `act`, once it has settled.
-    pub async fn look_after(&self, act: Act) -> Option<Rc<Frame>> {
-        self.settled(act).await;
-        self.look()
+    /// Whether `act` did nothing, as far as anybody can see. If it did, that is
+    /// known as soon as the first of it shows.
+    pub async fn did_nothing(&self, act: Act) -> bool {
+        act.has_to_show && self.reaction(act.posted, REACTS_WITHIN).await.is_none()
     }
 
     /// Wait until the screen shows what `act` did. The answer is how it did.
@@ -101,17 +103,12 @@ impl Eyes {
 
     /// The same, for so long at most when nothing changes.
     pub async fn settle(&self, posted: Posted, reacts_within: Duration) -> Look {
-        let left = |limit: Duration| limit.saturating_sub(seconds(self.clock.now() - posted.at));
-        // It can show before the app has said that it did it.
-        let reaction = self
-            .ring
-            .wait_change_after(posted.at, left(reacts_within), posted.client_at);
-        let first = reaction.await;
+        let first = self.reaction(posted, reacts_within).await;
         let look = || Look::after(posted.at, first.as_ref(), &self.ring, self.clock.now());
         if first.is_none() {
             return look();
         }
-        sleep(left(SHOWS_WITHIN.min(reacts_within))).await;
+        sleep(self.left(posted, SHOWS_WITHIN.min(reacts_within))).await;
         let holds_still = async {
             loop {
                 let rest = self.moves_for();
@@ -124,6 +121,18 @@ impl Eyes {
         // One that never does is looked at as it is.
         let _ = timeout(MOVES_FOR, holds_still).await;
         look()
+    }
+
+    /// The first picture that shows it, within so long. That can be there before
+    /// the app has said that it did it.
+    async fn reaction(&self, posted: Posted, within: Duration) -> Option<Rc<Frame>> {
+        let limit = self.left(posted, within);
+        self.ring.wait_change_after(posted.at, limit, posted.client_at).await
+    }
+
+    /// Of a time that began with that.
+    fn left(&self, posted: Posted, time: Duration) -> Duration {
+        time.saturating_sub(seconds(self.clock.now() - posted.at))
     }
 
     /// The screen is still when nothing changes for so much longer.
@@ -269,7 +278,11 @@ mod tests {
             at: 0.0,
             client_at: None,
         };
-        Act { posted, opened }
+        Act {
+            posted,
+            opened,
+            has_to_show: false,
+        }
     }
 
     /// An action ended at the start, and the screen changes after so many
@@ -288,7 +301,8 @@ mod tests {
         };
         let looking = async {
             sleep(Duration::from_millis(from)).await;
-            let seen = eyes.look_after(at_the_start(false)).await.unwrap();
+            eyes.settled(at_the_start(false)).await;
+            let seen = eyes.look().unwrap();
             ((seen.t * 1000.0).round() as u64, start.elapsed().as_millis() as u64)
         };
         tokio::select! { seen = looking => seen, () = changing => unreachable!() }
@@ -368,7 +382,11 @@ mod tests {
                 at: 0.0,
                 client_at: Some(100.2),
             };
-            eyes.settled(Act { posted, opened: false }).await;
+            let act = Act {
+                posted,
+                ..at_the_start(false)
+            };
+            eyes.settled(act).await;
             assert_eq!(start.elapsed().as_millis(), took, "{captured}");
         }
     }

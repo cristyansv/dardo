@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::fmt::Display;
 use std::time::Duration;
 
-use freefall_lines::{Grammar, Point, Verb, all_said, drawing, is_verb, said, verb_of};
+use freefall_lines::{self as lines, Grammar, Point, Verb, all_said, drawing, is_verb, said, verb_of};
 use freefall_planner::How;
 use freefall_text::text::prefix;
 use tokio::time::{Instant, sleep};
@@ -102,11 +102,14 @@ impl Command {
 
 /// What is wrong with it is for the grammar to say.
 fn wait(line: &str) -> Command {
-    let read = Grammar::default().read(line);
-    match read.map(|read| read.map(|line| line.verb)) {
-        Some(Ok(Verb::Wait(ms))) => Command::Wait(Duration::from_millis(ms)),
+    match read(line).map(|line| line.verb) {
+        Some(Verb::Wait(ms)) => Command::Wait(Duration::from_millis(ms)),
         _ => Command::Act(line.to_owned()),
     }
+}
+
+fn read(line: &str) -> Option<lines::Command> {
+    Grammar::default().read(line)?.ok()
 }
 
 impl Outcome {
@@ -240,10 +243,22 @@ impl<'a> Doer<'a> {
         }
         let turn = self.turn.as_ref().expect("it was taken");
         let ended = turn.act(line).await;
-        let posted = ended.as_ref().ok().and_then(|ended| ended.posted);
-        self.acted = Some(Act {
-            posted: posted.unwrap_or_else(|| self.eyes.at(Instant::now())),
-            opened: posted.is_some() && verb_of(line).is_some_and(|verb| matches!(&*verb, "open" | "tab")),
+        // The app says when it did something.
+        let done = ended
+            .as_ref()
+            .ok()
+            .and_then(|ended| Some((&*ended.line, ended.posted?)));
+        self.acted = Some(match done {
+            Some((line, posted)) => Act {
+                posted,
+                opened: verb_of(line).is_some_and(|verb| matches!(&*verb, "open" | "tab")),
+                has_to_show: read(line).is_some_and(|line| line.has_to_show()),
+            },
+            None => Act {
+                posted: self.eyes.at(Instant::now()),
+                opened: false,
+                has_to_show: false,
+            },
         });
         match ended {
             Ok(ended) => {

@@ -45,6 +45,8 @@ const WAIT: &str = "What they say comes next. Reply with exactly: .";
 const NOT_SHOWN: &str = "[Freefall note] What you wrote to the user after that was not shown to them.";
 /// The same, when what it had sent was not read.
 const NOT_TOLD: &str = "What you wrote to them was not shown.";
+/// Why, when it says that it is done.
+const DID_NOTHING: &str = "Nothing on the screen changed after your last command: it may have done nothing.";
 /// What the user is told.
 const STUCK: &str = "I did the same three times and got nowhere, so I stopped.";
 /// A longer answer, or one of several lines, goes on a card. The bubble shows
@@ -253,13 +255,11 @@ impl Mind {
         let (mut acted, mut recheck) = (None, true);
         let mut circles = Circles::default();
         for step in 0..self.most_steps {
-            let frame = match acted.take() {
-                Some(act) => {
-                    self.tools.note(Note::Looked(self.eyes.settled(act).await));
-                    self.eyes.look()
-                }
-                None => self.eyes.look(),
-            };
+            if let Some(act) = acted.take() {
+                self.tools.note(Note::Looked(self.eyes.settled(act).await));
+                look = true;
+            }
+            let frame = self.eyes.look();
             let is_known = match &frame {
                 Some(frame) if step == 0 => self.sight.has(&self.eyes, frame).await,
                 _ => false,
@@ -285,9 +285,9 @@ impl Mind {
                 }
             }
             sure.wait().await;
-            let unread = self.unread().await;
+            let not_yet = self.not_yet(acted).await;
             let mut reply = self.close("");
-            if let Some(why) = unread {
+            if let Some(why) = not_yet {
                 self.history.tell(format!("[Freefall note] {why} {NOT_TOLD}"));
                 continue;
             }
@@ -324,13 +324,19 @@ impl Mind {
         Ok(Answer::Unfinished(self.most_steps))
     }
 
-    /// Why the user must not hear yet that something was sent. Only words wait
-    /// for that: the commands of the reply have run.
-    async fn unread(&self) -> Option<&'static str> {
-        let speaks = self.reply.borrow().speaks();
-        match speaks {
-            true => self.tools.unread().await,
-            false => None,
+    /// Why the user must not hear yet that something is done or was sent. Only
+    /// words wait for that: the commands of the reply have run.
+    async fn not_yet(&self, acted: Option<Act>) -> Option<&'static str> {
+        let (speaks, is_done) = {
+            let reply = self.reply.borrow();
+            (reply.speaks(), reply.done.is_some())
+        };
+        if speaks && let Some(why) = self.tools.unread().await {
+            return Some(why);
+        }
+        match acted {
+            Some(act) if is_done && self.eyes.did_nothing(act).await => Some(DID_NOTHING),
+            _ => None,
         }
     }
 
@@ -1232,6 +1238,59 @@ mod tests {
             format!("[what came of your commands]\n{OPEN} (ok)\n\n{LOOK}")
         );
         assert_eq!(*world.desk.news.borrow(), [says("At **seven**.")]);
+    }
+
+    /// Does it on a screen that shows something new 100 ms later, or nothing.
+    async fn done(first: &str, changes: bool) -> (Vec<News>, Vec<String>, Duration) {
+        let world = World::new();
+        world.desk.posted.set(Some(Posted {
+            at: 0.0,
+            client_at: None,
+        }));
+        let model = ScriptedModel::new([first, "DONE It is dead."]);
+        let start = Instant::now();
+        let reacts = async {
+            sleep(Duration::from_millis(100)).await;
+            if changes {
+                world.show_another();
+            }
+            pending::<()>().await;
+        };
+        tokio::select! {
+            _ = answer(&world, &model, "download it", true) => {}
+            () = reacts => unreachable!(),
+        }
+        let told = (1..model.turns()).map(|n| model.prompt(n)).collect();
+        (world.desk.news.take(), told, start.elapsed())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_click_that_changed_nothing_is_not_done() {
+        for line in ["click 10 20", "double 10 20", "press enter", "click 9 9\nclick 10 20"] {
+            for words in ["", " Downloaded."] {
+                let (news, told, took) = done(&format!("{line}\nDONE{words}"), false).await;
+                assert_eq!(news, [says("It is dead.")], "{line}");
+                assert!(
+                    told[0].contains(&format!("{DID_NOTHING} {NOT_TOLD}\n\n{LOOK}")),
+                    "{told:?}"
+                );
+                assert_eq!(took, Duration::from_secs(1));
+            }
+            // It is as soon as something shows.
+            let (news, told, took) = done(&format!("{line}\nDONE Downloaded."), true).await;
+            assert_eq!((news, told.len()), (vec![says("Downloaded.")], 0), "{line}");
+            assert_eq!(took, Duration::from_millis(100));
+        }
+        // Of these nobody sees anything.
+        for line in [
+            "press cmd+c",
+            "scroll 10 20 down",
+            "type \"it\"",
+            "click 9 9\npress cmd+c",
+        ] {
+            let (news, _, took) = done(&format!("{line}\nDONE Downloaded."), false).await;
+            assert_eq!((news, took), (vec![says("Downloaded.")], Duration::ZERO), "{line}");
+        }
     }
 
     #[tokio::test(start_paused = true)]

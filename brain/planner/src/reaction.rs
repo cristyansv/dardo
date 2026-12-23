@@ -4,7 +4,7 @@ use std::cell::RefCell;
 
 use freefall_kernel::clock::seconds;
 use freefall_kernel::ring::FrameRing;
-use freefall_lines::{Command, Deed, Verb};
+use freefall_lines::Command;
 
 /// When a line was posted.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -104,15 +104,15 @@ impl Ran {
 }
 
 fn no_change_advice(cmd: &Command) -> Option<String> {
-    let advice = match &cmd.verb {
-        Verb::Press(keys) if keys.contains(&"return") => {
+    if !cmd.has_to_show() {
+        return None;
+    }
+    let advice = match cmd.keys() {
+        [] => "Verify the target position or try a different control.",
+        _ => {
             "In web browsers or background mode, Return may not submit the form: try clicking the Search or Submit \
              button or focusing the field first."
         }
-        Verb::Click { .. } | Verb::Double(_) | Verb::Use(_, Deed::Press) => {
-            "Verify the target position or try a different control."
-        }
-        _ => return None,
     };
     Some(format!("No visible screen change after {}. {advice}", cmd.written))
 }
