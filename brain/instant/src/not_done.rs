@@ -41,6 +41,7 @@ pub(crate) fn in_words(why: &str) -> Cow<'_, str> {
         NotDone::NoTargetApp => "there is no app to do it in",
         NotDone::NotClosed => "it is still open",
         NotDone::NotMoved => "the tab is not where it was dropped",
+        NotDone::NotSeen => "nobody can tell whether the text is there",
         NotDone::OffTargetApp | NotDone::OffTargetElement => "this session only acts in its target app",
         NotDone::OffTargetWindow => "that place is covered, or outside of the app",
         NotDone::OpenFailed => "it did not open",

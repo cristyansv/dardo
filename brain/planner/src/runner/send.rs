@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use freefall_gate::{Action, Landing, Verdict};
 use freefall_kernel::Frame;
+use freefall_lines::apps::is_terminal;
 use freefall_lines::{Command, Element, Place, Verb};
-use freefall_protocol::NotDone;
 use freefall_protocol::brain::Unread;
+use freefall_protocol::{Mode, NotDone};
 use tokio::time::sleep;
 
-use super::ended::{came_to_nothing, greyed_out};
+use super::ended::{came_to_nothing, greyed_out, not_seen};
 use super::{Miss, Parts, Runner, Step};
 use crate::forecast::{Planned, takes_no_text, types_a_text};
 use crate::hands::{Copied, Hands, Line, LineId, Ran};
@@ -128,6 +129,9 @@ impl Runner {
                 Ok(ran) => {
                     if self.is_greyed_out(cmd, &verdict, frame).await {
                         return Err(Miss::DidNothing(greyed_out(&verdict)));
+                    }
+                    if self.needs_a_look(cmd, &verdict).await {
+                        return Err(Miss::DidNothing(not_seen()));
                     }
                     let would_ask = verdict.action == Action::Confirm;
                     return Ok(Sent {
@@ -261,6 +265,26 @@ impl Runner {
             sleep(LOOKS_EVERY).await;
         }
         false
+    }
+
+    /// A model typed into something that may take no text, as a list, and its app
+    /// cannot say. In Background its window may be behind another, and no picture
+    /// shows the text.
+    async fn needs_a_look(&self, cmd: &Command, verdict: &Verdict) -> bool {
+        let Parts {
+            settings,
+            hands,
+            forecast,
+            clock,
+            ..
+        } = &self.parts;
+        let into = verdict.target.as_ref();
+        let is_field = verdict.fast || into.is_some_and(|into| into.takes_text == Some(true));
+        if is_field || !types_a_text(cmd) || settings.mode != Mode::Drive || settings.blind {
+            return false;
+        }
+        let into = hands.keys().await.filter(|into| into.takes_text.is_none());
+        into.is_some_and(|into| !is_terminal(&into.app) && forecast.borrow_mut().needs_a_look(into, clock.now()))
     }
 
     /// They let the line go for this thing, and its app says that it is there

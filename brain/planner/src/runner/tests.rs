@@ -193,8 +193,7 @@ async fn nothing_is_typed_where_no_text_takes_it() {
         (&["press tab", ana], &page, false),
         // The body of a mail.
         (&[ana], &keys("AXWebArea", Some(true)), true),
-        // A game, and an app that does not answer.
-        (&[ana], &keys("AXGroup", None), true),
+        // Its app does not answer.
         (&[ana], &None, true),
         (&["press a"], &page, true),
     ] {
@@ -211,6 +210,43 @@ async fn nothing_is_typed_where_no_text_takes_it() {
         // Not the Return after it, either.
         assert_eq!(world.hands.ran(), lines[..ran], "{keys:?}");
         assert!(runs || world.user.asked.borrow().is_empty(), "nobody is asked about it");
+    }
+}
+
+/// A list has the keys. Each letter looked for a line there, so nobody may send
+/// the text, or say that it is written, before a model has looked.
+#[tokio::test(start_paused = true)]
+async fn a_text_for_what_may_take_none_needs_a_look() {
+    let (drive, list) = (in_mode(Mode::Drive), keys("AXTable", None));
+    let by_themselves = World::new(Settings {
+        blind: true,
+        ..in_mode(Mode::Drive).settings
+    });
+    for (world, keys, runs) in [
+        (&drive, &list, false),
+        // A game.
+        (&drive, &keys("AXGroup", None), false),
+        // It takes a text, or its app says nothing.
+        (&drive, &keys("AXTextArea", Some(true)), true),
+        (&drive, &None, true),
+        // Its window may be behind another.
+        (&in_mode(Mode::Background), &list, true),
+        // The user typed it, and sees where it goes.
+        (&by_themselves, &list, true),
+    ] {
+        world.hands.keys.replace(keys.clone());
+        let runner = world.runner();
+        let lines = ["type \"Hi Ana\"", "say \"Sent.\""].map(str::to_owned);
+        let log = LocalSet::new().run_until(runner.act(&lines)).await.unwrap();
+        assert_eq!(log.len(), if runs { 2 } else { 1 }, "{keys:?} {log:?}");
+        let told = log[0].to_string();
+        assert_eq!(told.contains("(error: not_seen: "), !runs, "{told}");
+        let news = runner.story.take_news();
+        assert_eq!(
+            news.iter().any(|news| news.contains("do not say that it is written")),
+            !runs
+        );
+        assert_eq!(runner.halt.stopped(), None);
     }
 }
 

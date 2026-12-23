@@ -20,6 +20,10 @@ use futures_util::future::{FutureExt, LocalBoxFuture, Shared, join_all};
 
 use crate::hands::Report;
 
+/// A sheet gets one text after another. Whoever types there again within so many
+/// seconds has seen that it takes them.
+const HAS_SEEN_IT_FOR: f64 = 30.0;
+
 /// What the app says, when it is asked.
 type Asked = LocalBoxFuture<'static, Option<Arc<Element>>>;
 
@@ -98,6 +102,8 @@ pub struct Forecast {
     /// A line planned this turn moves focus: the client's report is old.
     report_is_old: bool,
     held: BTreeSet<Hold>,
+    /// What got a text last without its app saying that it takes one, and when.
+    unsure: Option<(Arc<Element>, f64)>,
 }
 
 impl Forecast {
@@ -109,7 +115,19 @@ impl Forecast {
             focus: None,
             report_is_old: false,
             held: BTreeSet::new(),
+            unsure: None,
         }
+    }
+
+    /// A text went `into` something, and its app does not say that it takes one.
+    /// Whether anybody has to look if it is there, before the next line runs.
+    pub fn needs_a_look(&mut self, into: Arc<Element>, now: f64) -> bool {
+        let is_seen = |(last, at): (Arc<Element>, f64)| {
+            (&last.role, &last.app) == (&into.role, &into.app) && now - at < HAS_SEEN_IT_FOR
+        };
+        let is_seen = self.unsure.take().is_some_and(is_seen);
+        self.unsure = Some((into, now));
+        !is_seen
     }
 
     /// Other lines ran before, and the user may have done anything since. The
@@ -763,6 +781,26 @@ mod tests {
         assert_eq!(held("release cmd"), "cmd+shift");
         assert_eq!(held("release all"), "shift");
         assert_eq!(held("wait 1"), "");
+    }
+
+    #[test]
+    fn a_sheet_that_took_a_text_a_moment_ago_needs_no_look() {
+        let mut forecast = forecast();
+        let mut needs_a_look = |role: &str, title: &str, app: &str, now| {
+            let element = Element {
+                role: role.into(),
+                title: title.into(),
+                app: app.into(),
+                ..Element::default()
+            };
+            forecast.needs_a_look(Arc::new(element), now)
+        };
+        assert!(needs_a_look("AXCell", "A1", "sheets", 100.0));
+        assert!(!needs_a_look("AXCell", "A2", "sheets", 102.0));
+        assert!(!needs_a_look("AXCell", "A3", "sheets", 130.0));
+        assert!(needs_a_look("AXTable", "", "sheets", 131.0));
+        assert!(needs_a_look("AXTable", "", "mail", 132.0));
+        assert!(needs_a_look("AXTable", "", "mail", 170.0));
     }
 
     #[test]

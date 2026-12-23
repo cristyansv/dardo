@@ -51,6 +51,15 @@ pub(super) fn greyed_out(verdict: &Verdict) -> String {
     ))
 }
 
+/// The same, when it typed into something that may take no text.
+pub(super) fn not_seen() -> String {
+    NotDone::NotSeen.saying(
+        "what has the keys may take no text, as a list does, so do not say that it is written, and send nothing. Look \
+         first whether the text stands where it belongs. If it does, go on. If it does not, click where it goes and \
+         type it again. If the picture does not show that app, tell the user and do not type it again",
+    )
+}
+
 /// Refusals in a row that the model may work around before the run stops.
 const MAX_RECOVERIES: u32 = 2;
 

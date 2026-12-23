@@ -56,6 +56,8 @@ codes! {
     NotClosed = "not_closed",
     /// A tab was dragged, and is not where it was dropped.
     NotMoved = "not_moved",
+    /// A text was typed into something that may take none.
+    NotSeen = "not_seen",
     OffTargetApp = "off_target_app",
     OffTargetElement = "off_target_element",
     OffTargetWindow = "off_target_window",
