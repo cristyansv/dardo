@@ -64,7 +64,7 @@ pub(crate) fn menu(mark: &Mark) -> Vec<(&'static str, Touch)> {
     [("Erase this drawing", Touch::Dismiss(mark.number))]
         .into_iter()
         .chain(others)
-        .chain([("Erase all drawings", Touch::Clear), ("Pause drawing", Touch::Pause)])
+        .chain([("Erase all drawings", Touch::Clear)])
         .collect()
 }
 
@@ -172,9 +172,8 @@ mod tests {
             "Erase this drawing",
             "Erase drawings in this window",
             "Erase all drawings",
-            "Pause drawing",
         ];
         assert_eq!(titles(true), all);
-        assert_eq!(titles(false), [all[0], all[2], all[3]]);
+        assert_eq!(titles(false), [all[0], all[2]]);
     }
 }

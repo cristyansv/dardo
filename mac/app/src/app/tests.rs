@@ -17,7 +17,7 @@ use freefall_hands::{Takeover, Tolerance, Twice};
 use freefall_kernel::config::{Env, Sources};
 use freefall_kernel::{Config, Job};
 use freefall_protocol::Mode;
-use freefall_protocol::brain::{ClientEvent, DrawBy, DrawEvent, DrawKind};
+use freefall_protocol::brain::{ClientEvent, DrawKind};
 use freefall_stage::testing::Read;
 use freefall_stage::{Scene, Speed, TextSize};
 use freefall_system::{Mapping, Point, Rect};
@@ -1054,7 +1054,6 @@ async fn what_did_not_work_is_read_aloud_as_an_answer_is() {
 #[tokio::test(flavor = "local")]
 async fn what_did_not_work_is_on_a_card_until_they_ask_for_more() {
     let world = World::ready().await;
-    world.change(|settings| settings.drawing = false).await;
     let fails = |tried: Value| {
         let error = json!({"code": "failed", "message": "It is gone.", "tried": tried});
         world.say("error", error)
@@ -2106,16 +2105,6 @@ async fn what_they_do_on_the_screen_is_done() {
     assert!(matches!(&world.brain().heard()[..], [ClientEvent::AnswerInsert(answer)] if answer.text == "Dear Ana,"));
     world.touch(Touch::Stop).await;
     assert!(matches!(&world.brain().heard()[..], [ClientEvent::InputNack(stop)] if stop.scope == NackScope::Escape));
-    world.touch(Touch::Pause).await;
-    assert!(!world.view().settings.drawing);
-    let paused = DrawEvent {
-        kind: DrawKind::Paused,
-        ids: None,
-        by: Some(DrawBy::User),
-    };
-    let heard = world.brain().heard();
-    assert!(heard.contains(&ClientEvent::DrawEvent(paused)), "{heard:?}");
-    assert_eq!(world.brain().sessions(), 1, "it is told, and stays");
 }
 
 #[tokio::test(flavor = "local")]

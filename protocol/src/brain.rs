@@ -311,8 +311,6 @@ pub enum DrawKind {
     Cleared,
     Dismissed,
     Moved,
-    Paused,
-    Resumed,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]

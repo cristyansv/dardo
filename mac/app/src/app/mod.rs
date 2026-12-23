@@ -321,7 +321,7 @@ impl App {
         }
         self.mind.choose(&self.view.settings);
         let plan = self.plan();
-        let fits = |open: &Open| plan.as_ref().is_some_and(|plan| open.plan.serves(plan));
+        let fits = |open: &Open| plan.as_ref() == Some(&open.plan);
         if !self.open.as_ref().is_some_and(fits) {
             self.leave().await;
             if let Some(plan) = plan {

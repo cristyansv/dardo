@@ -4,11 +4,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use freefall_protocol::brain::{DrawBy, DrawEvent, DrawKind};
+use freefall_protocol::brain::DrawEvent;
 use freefall_system::Point;
 
 use super::Stage;
-use crate::board::event;
 use crate::bubble::Bubble;
 use crate::flight;
 use crate::following::{Host, Seen, Watch};
@@ -33,10 +32,8 @@ impl Stage {
             Wish::Draw(placed) => self.place(*placed, now)?,
             Wish::Point { at, marks, home } => {
                 self.point(at, now);
-                if !self.paused {
-                    for mark in marks {
-                        self.board.add(mark, home, Host::Nothing, now)?;
-                    }
+                for mark in marks {
+                    self.board.add(mark, home, Host::Nothing, now)?;
                 }
             }
             Wish::Look(look) => self.look(look, now),
@@ -62,11 +59,9 @@ impl Stage {
     }
 
     fn place(&mut self, placed: Placed, now: Instant) -> Result<(), &'static str> {
-        match placed.drawing.shape {
-            // They asked for it, and have to know that nobody goes on with it.
-            Shape::Failure => self.change(Scene::close_plan),
-            _ if self.paused => return Err("draw_paused: the user turned drawing off"),
-            _ => {}
+        if placed.drawing.shape == Shape::Failure {
+            // They have to know that nobody goes on with the list.
+            self.change(Scene::close_plan);
         }
         if placed.over_password {
             return Err("draw_secure_field: never drawn over a password field");
@@ -151,19 +146,6 @@ impl Stage {
         cleared
     }
 
-    /// The user turned drawing off, or on again.
-    pub fn pause(&mut self, paused: bool, now: Instant) -> Option<DrawEvent> {
-        if self.paused == paused {
-            return None;
-        }
-        self.paused = paused;
-        if paused {
-            self.clear(now);
-        }
-        let kind = if paused { DrawKind::Paused } else { DrawKind::Resumed };
-        Some(event(kind, Vec::new(), DrawBy::User))
-    }
-
     /// What the drawings hang on, to look at it again every
     /// [`Watch::EVERY`]. `None`: nothing until the next one is drawn.
     pub fn watch(&mut self, now: Instant) -> Option<Watch> {
@@ -185,11 +167,12 @@ impl Stage {
 #[cfg(test)]
 mod tests {
     use freefall_protocol::Label;
-    use freefall_protocol::brain::InkShape;
+    use freefall_protocol::brain::{DrawBy, DrawKind, InkShape};
     use freefall_system::{Handle, Rect};
 
     use super::super::tests::{PICTURE, World};
     use super::*;
+    use crate::board::event;
     use crate::choices::Choices;
     use crate::testing::line;
     use crate::touch::Touch;
@@ -248,17 +231,13 @@ mod tests {
     }
 
     #[test]
-    fn there_is_one_card_and_what_did_not_work_is_always_told() {
+    fn there_is_one_card() {
         let mut world = World::new();
         world.draw("answer \"It is there.\"").unwrap();
         fails(&mut world, 100);
         assert_eq!(world.drawn(), ["## It is gone.\n- Look for it"]);
         world.draw_at("answer \"It is there.\"", 200).unwrap();
         assert_eq!(world.drawn(), ["It is there."]);
-        world.stage.pause(true, world.at(300));
-        assert!(world.draw_at("answer \"It is there.\"", 400).is_err());
-        fails(&mut world, 400);
-        assert_eq!(world.drawn().len(), 1, "they have asked for it");
     }
 
     #[test]
@@ -333,27 +312,6 @@ mod tests {
         let full = world.draw("box 10 10 20 20 keep");
         assert!(full.unwrap_err().starts_with("draw_limit: "));
         assert_eq!(world.drawn().len(), 8);
-    }
-
-    #[test]
-    fn paused_drawing_refuses_until_it_is_back_on() {
-        let mut world = World::new();
-        world.draw("box 10 10 20 20 @a").unwrap();
-        assert_eq!(world.stage.pause(true, world.start), by_user(DrawKind::Paused, &[]));
-        assert_eq!(world.stage.pause(true, world.start), None, "nothing new");
-        assert!(world.drawn().is_empty(), "what there was goes");
-        assert_eq!(
-            world.draw("box 10 10 20 20"),
-            Err("draw_paused: the user turned drawing off")
-        );
-        world.draw("point 10 10 \"Here\"").unwrap();
-        assert!(
-            world.drawn().is_empty() && world.scene().trip.is_some(),
-            "the companion still points"
-        );
-        world.draw("erase @a").unwrap();
-        assert_eq!(world.stage.pause(false, world.start), by_user(DrawKind::Resumed, &[]));
-        world.draw("box 10 10 20 20").unwrap();
     }
 
     #[test]

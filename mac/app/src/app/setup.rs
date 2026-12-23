@@ -41,9 +41,7 @@ impl App {
     }
 
     pub(super) fn show_as_chosen(&mut self) {
-        let settings = self.view.settings.clone();
-        self.show.stage.choose(choices(&settings));
-        self.show.pause(!settings.drawing);
+        self.show.stage.choose(choices(&self.view.settings));
     }
 
     /// Which of them work now.

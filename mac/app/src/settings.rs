@@ -51,7 +51,6 @@ pub struct Settings {
     pub speed: Speed,
     /// How large an answer is, and all that the companion says and asks.
     pub text_size: TextSize,
-    pub drawing: bool,
     /// The model finds its drawings in the pictures.
     pub drawings_seen: bool,
 
@@ -103,7 +102,6 @@ impl Default for Settings {
             follows_pointer: true,
             speed: Speed::default(),
             text_size: TextSize::default(),
-            drawing: true,
             drawings_seen: true,
             model: None,
             live: true,
@@ -271,6 +269,19 @@ mod tests {
             }
         );
         assert_eq!(Settings::read(b"{half a file"), Settings::default());
+    }
+
+    /// Nothing turned it on again.
+    #[test]
+    fn who_had_paused_the_drawings_has_them_back() {
+        let settings = Settings::read(br#"{"drawing": false, "live": false}"#);
+        assert_eq!(
+            settings,
+            Settings {
+                live: false,
+                ..Settings::default()
+            }
+        );
     }
 
     #[test]
