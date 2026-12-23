@@ -1125,8 +1125,8 @@ fn a_drag_waits_for_an_app_that_is_busy() {
     assert!(world.act(Action::Drag { from, to }, &everywhere(Mode::Drive)).is_ok());
     meanwhile.join().unwrap();
     let sent = world.sent.sent();
-    assert_eq!(sent.len(), 8 + 1);
-    assert_eq!(sent[7].0, Input::Drag(Button::Left, to));
+    assert_eq!(sent.len(), 10 + 1);
+    assert_eq!(sent[9].0, Input::Drag(Button::Left, to));
 }
 
 #[test]

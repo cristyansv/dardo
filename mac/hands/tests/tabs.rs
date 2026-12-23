@@ -86,13 +86,19 @@ mod ours {
             (tabs.to_owned(), places)
         };
         let (tabs, places) = next();
-        assert_eq!(tabs, "1234");
+        assert_eq!(tabs, "1234567");
         run(Order::Act(Action::Drag {
-            from: places[0],
-            to: places[3],
+            from: places[1],
+            to: places[6],
         }));
         let (tabs, places) = next();
-        assert_eq!(tabs, "2341", "the first one is the last one now");
+        assert_eq!(tabs, "1345672", "the second one is the last one now, and not the third");
+        run(Order::Act(Action::Drag {
+            from: places[0],
+            to: places[2],
+        }));
+        let (tabs, places) = next();
+        assert_eq!(tabs, "3415672");
         // The same by hand: a move with the button down is no jump.
         for action in [
             Action::Move(places[1]),
@@ -102,7 +108,7 @@ mod ours {
         ] {
             run(Order::Act(action));
         }
-        assert_eq!(next().0, "3241");
+        assert_eq!(next().0, "4315672");
         // Each tab is a window of its own, with a bar of its own.
         for name in ["4", "2", "2"] {
             run(Order::Tab(name.into()));
@@ -140,7 +146,9 @@ mod tabs {
     pub fn show() {
         let main = MainThreadMarker::new().unwrap();
         let app = app_behind(main);
-        let windows: Vec<_> = ["1", "2", "3", "4"].map(|name| window(name, main)).into();
+        let windows: Vec<_> = ["1", "2", "3", "4", "5", "6", "7"]
+            .map(|name| window(name, main))
+            .into();
         windows[0].orderBack(None);
         for pair in windows.windows(2) {
             pair[0].addTabbedWindow_ordered(&pair[1], NSWindowOrderingMode::Above);
@@ -165,7 +173,7 @@ mod tabs {
         let window = unsafe {
             let window = NSWindow::initWithContentRect_styleMask_backing_defer(
                 NSWindow::alloc(main),
-                NSRect::new(NSPoint::new(200.0, 200.0), NSSize::new(800.0, 200.0)),
+                NSRect::new(NSPoint::new(20.0, 200.0), NSSize::new(1400.0, 200.0)),
                 NSWindowStyleMask::Titled,
                 NSBackingStoreType::Buffered,
                 false,

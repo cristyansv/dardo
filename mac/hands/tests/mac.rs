@@ -201,7 +201,7 @@ mod hands {
                 &["move", "right down 1 at 40 40", "right up 1"],
             );
             let mut drag = vec!["move", "down 1 at 40 40"];
-            drag.extend(["drag"; 8]);
+            drag.extend(["drag"; 10]);
             drag.push("up 1");
             expect(Action::Drag { from, to }, &drag);
             expect(Action::Press(vec!["shift", "a"]), &["key \"A\" shift"]);
