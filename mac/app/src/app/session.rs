@@ -89,6 +89,7 @@ impl App {
                 self.thinker = Some(thinker);
                 self.look_at_models();
                 self.read_notes();
+                self.read_orders();
             }
             Err(why) => {
                 self.thinker = None;

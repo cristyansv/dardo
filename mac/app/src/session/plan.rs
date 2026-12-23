@@ -48,7 +48,7 @@ impl Plan {
         let mut modes = vec![Mode::DryRun];
         modes.extend(Some(self.mode).filter(|mode| *mode != Mode::DryRun));
         let mut can = CAPABILITIES.to_vec();
-        can.extend(["ax.at", "ax.focus", "ax.app", "countdown", "tokens", "draw"]);
+        can.extend(["ax.at", "ax.focus", "ax.app", "countdown", "orders", "tokens", "draw"]);
         can.extend(self.drawings_seen.then_some("draw.visible"));
         SessionCreate {
             client: Some("Freefall.app".into()),
@@ -96,7 +96,10 @@ mod tests {
             (greeting.target_app, greeting.capture),
             (Some("Notes".into()), Some(Capture::App))
         );
-        assert!(greeting.capabilities.unwrap().contains(&"tokens".to_owned()));
+        let can = greeting.capabilities.unwrap();
+        for what in ["orders", "tokens"] {
+            assert!(can.contains(&what.to_owned()), "{what}");
+        }
     }
 
     #[test]

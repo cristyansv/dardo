@@ -3,12 +3,14 @@
 use std::sync::Arc;
 
 use freefall_data::{Notes, Record};
+use freefall_kernel::job::off_thread;
 use freefall_kernel::private::reason;
 use futures_util::stream::once;
 
 use super::{App, Errand, choices, memory_file, settings_file, tasks_file, then};
 use crate::memory::Memory;
 use crate::notice::Notice;
+use crate::orders::Orders;
 use crate::settings::Settings;
 
 impl App {
@@ -33,6 +35,10 @@ impl App {
             self.tell_memory();
         }
         if settings.record != before.record {
+            // With the record goes what came from it.
+            if !settings.record {
+                self.forget_orders();
+            }
             self.tell_record();
         }
         if settings.speaks != before.speaks {
@@ -72,6 +78,26 @@ impl App {
         Some(Notes::in_folder(&thinker.config.data_dir))
     }
 
+    /// What they asked for before the app began, when they want a record of it.
+    /// It may be long. Without them where it cannot be read.
+    pub(super) fn read_orders(&mut self) {
+        let Some(thinker) = self.thinker.as_ref().filter(|_| self.view.settings.record) else {
+            return;
+        };
+        let folder = thinker.config.data_dir.clone();
+        let kept = async move {
+            let kept = off_thread(move || Orders::of(&Record::in_folder(&folder))).await;
+            then(move |app| app.orders.join(kept.unwrap_or_default()))
+        };
+        self.errands.start(Errand::Orders, once(kept));
+    }
+
+    /// Those too that are on their way from the record.
+    fn forget_orders(&mut self) {
+        self.errands.cancel(&Errand::Orders);
+        self.orders = Orders::default();
+    }
+
     /// Also when no session is there that could do it.
     fn delete_record(&self) -> Result<(), String> {
         let Some(thinker) = &self.thinker else { return Ok(()) };
@@ -93,6 +119,7 @@ impl App {
     pub(super) fn forget(&mut self) {
         self.tasks.forget();
         self.save_tasks();
+        self.forget_orders();
         self.memory = Memory::default();
         self.save_memory();
         self.delete_recordings();

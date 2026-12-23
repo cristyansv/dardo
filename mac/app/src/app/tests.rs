@@ -4,6 +4,7 @@ mod bringing;
 mod diary;
 mod hearing;
 mod internet;
+mod orders;
 mod record;
 mod recording;
 mod updating;
@@ -168,6 +169,15 @@ impl World {
     /// What macOS says of this from now on.
     fn lack(&self, permission: Permission, access: Access) {
         self.mac.access.borrow_mut().insert(permission, access);
+    }
+
+    /// Where the brain has what it keeps.
+    fn data(&self) -> PathBuf {
+        let sources = Sources {
+            env: self.env.clone(),
+            ..Sources::default()
+        };
+        Config::load(sources).unwrap().data_dir
     }
 
     fn places(&self) -> Places {

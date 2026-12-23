@@ -40,6 +40,7 @@ use crate::microphone::{self, Microphone};
 use crate::mind::{Mind, Thinker};
 use crate::notice::Notice;
 use crate::open::{self, Open};
+use crate::orders::Orders;
 use crate::ports::{Places, Ports};
 use crate::settings::Settings;
 use crate::shortcut::TalkKey;
@@ -90,6 +91,7 @@ struct App {
     microphone: Option<Microphone>,
     errands: Errands<Errand, Then>,
     tasks: Tasks,
+    orders: Orders,
     memory: Memory,
     /// Of what they said or wrote last.
     tongue: Tongue,
@@ -154,6 +156,8 @@ enum Request {
 #[derive(PartialEq)]
 enum Errand {
     Providers,
+    /// What the record has of the days before.
+    Orders,
     Claude,
     Internet,
     /// Until it is sure that there is none.
@@ -221,6 +225,7 @@ impl App {
             mind: Mind::new(ports.brains.clone(), ports.env.clone()),
             show: Show::new(stage, touches, ports.mac.desk()),
             tasks: Tasks::new(view.tasks.clone()),
+            orders: Orders::default(),
             memory: Memory::load(&memory_file(&ports.places)),
             recordings: Recordings::in_folder(ports.places.folder.join("voice")),
             to_try: known.and_then(|known| ToTry::after(known, tongue)),

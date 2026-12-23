@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use freefall_data::Lack;
 use freefall_protocol::Label;
-use freefall_protocol::brain::Tokens;
+use freefall_protocol::brain::{Order, Tokens};
 use freefall_update::Update;
 
 use crate::claude::{Claude, Missing};
@@ -40,6 +40,9 @@ pub struct View {
     pub rehearsal: Option<Rehearsal>,
     /// The newest first.
     pub tasks: Arc<Vec<Task>>,
+    /// What they asked for lately and what came of it, from the one that they
+    /// said last.
+    pub orders: Arc<Vec<Order>>,
     /// What macOS does not let the app do.
     pub lacks: BTreeSet<Lack>,
     /// What they are asked for now, one after another, and how it can come.
@@ -86,7 +89,7 @@ impl View {
     /// Whether there is anything of them that can be forgotten. A record has
     /// something in it from the first order on.
     pub fn keeps_anything(&self) -> bool {
-        let is_over = self.tasks.iter().any(|task| task.state.is_over());
+        let is_over = self.tasks.iter().any(|task| task.state.is_over()) || !self.orders.is_empty();
         is_over || !self.memory.is_empty() || !self.notes.is_empty() || self.settings.record || !self.recorded.is_zero()
     }
 

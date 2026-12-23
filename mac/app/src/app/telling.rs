@@ -41,6 +41,7 @@ impl App {
                 self.tasks.did(step);
             }
             Told::Clock(report) => self.tasks.took(&report),
+            Told::Order(order) => self.orders.add(order),
             Told::Says(text) => {
                 stage.say(&text, now());
                 self.reads(&text);

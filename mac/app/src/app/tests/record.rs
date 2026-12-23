@@ -36,11 +36,7 @@ async fn nobody_keeps_one_before_they_want_it() {
 #[tokio::test(flavor = "local")]
 async fn it_goes_when_they_want_none_and_with_all_the_rest() {
     let world = World::ready().await;
-    let data = Config::load(Sources {
-        env: world.env.clone(),
-        ..Sources::default()
-    });
-    let folder = data.unwrap().data_dir;
+    let folder = world.data();
     let record = Record::in_folder(&folder).path().to_owned();
     let write = || {
         fs::create_dir_all(&folder).unwrap();

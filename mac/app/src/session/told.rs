@@ -5,7 +5,9 @@ use std::time::Duration;
 use freefall_eyes::Hold;
 use freefall_hands::Refusal;
 use freefall_lines::Command;
-use freefall_protocol::brain::{ClockReport, InkShape, LiveActivity, LiveState, LiveTranscript, PlanUpdated, Tokens};
+use freefall_protocol::brain::{
+    ClockReport, InkShape, LiveActivity, LiveState, LiveTranscript, Order, PlanUpdated, Tokens,
+};
 use freefall_protocol::{ErrorEvent, Label, TaskUpdated};
 use freefall_system::{Facts, Handle, Mapping, Point, Rect};
 use tokio::sync::oneshot;
@@ -20,6 +22,8 @@ pub enum Told {
     /// A line has run, or was refused.
     Step(Step),
     Clock(ClockReport),
+    /// Something they asked for is over, and this came of it.
+    Order(Order),
     Says(String),
     Error(ErrorEvent),
     /// Why a line was refused, for the user alone: it may name another app.
