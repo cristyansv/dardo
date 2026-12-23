@@ -738,7 +738,7 @@ async fn nothing_more_is_asked_after_a_no() {
     assert_eq!(*world.mac.allowed.borrow(), [Permission::Microphone]);
 }
 
-#[tokio::test(flavor = "local")]
+#[tokio::test(flavor = "local", start_paused = true)]
 async fn a_brain_that_cannot_start_needs_another_model() {
     let mut world = World::new();
     world.brains.break_with(Some("Claude Code is not installed."));
@@ -1034,7 +1034,7 @@ async fn what_went_on_ends_with_its_session() {
     }
 }
 
-#[tokio::test(flavor = "local")]
+#[tokio::test(flavor = "local", start_paused = true)]
 async fn an_answer_is_shown_and_read_aloud_if_they_want_that() {
     let world = World::ready().await;
     world.say("say", json!({"text": "It is Tuesday."})).await;
