@@ -176,6 +176,20 @@ async fn an_order_that_could_not_begin_says_why() {
 }
 
 /// So long they were asked, and nobody was slow.
+/// The list of the tasks has only the sentence.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn a_task_that_the_model_gave_up_says_what_it_tried() {
+    let world = World::planning(json!({"mode": "drive"}), [""; 0]).0.recorded();
+    let failed = "failed \"It is gone.\" \"Open it: no app\"";
+    world.services.kept.replace(Some(ScriptedModel::new([failed])));
+    world.types("copy the report", false).await;
+    let order = world.orders().remove(0);
+    assert_eq!(
+        (order.ended, order.why.as_deref()),
+        (End::Failed, Some("It is gone. Tried: Open it: no app"))
+    );
+}
+
 #[tokio::test(flavor = "local", start_paused = true)]
 async fn it_says_how_long_a_line_waited_for_a_yes() {
     let reply = "press cmd+q\ndone \"tidy\"\n";

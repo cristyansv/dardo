@@ -363,9 +363,11 @@ impl Trace {
         });
     }
 
+    /// Who says only the start of the reason that is there adds nothing to it.
     pub fn fails(&self, why: &str) {
         self.with(|draft, _| {
-            if draft.ends(End::Failed) {
+            let is_known = draft.why.as_ref().is_some_and(|known| known.starts_with(why));
+            if draft.ends(End::Failed) && !is_known {
                 draft.why = Some(why.into());
             }
         });
