@@ -815,7 +815,7 @@ mod tests {
     use crate::plan::Plan;
     use crate::testing::{World, button, marked, view};
     use freefall_kernel::testing::{Reply as Script, ScriptedModel};
-    use freefall_lines::{Area, quote};
+    use freefall_lines::{Area, Element, quote};
     use freefall_planner::{How, Posted};
     use freefall_protocol::brain::Unread;
     use futures_util::future::join;
@@ -1529,6 +1529,27 @@ mod tests {
         let model = ScriptedModel::new(["click 20 20\nclick @\"Message\"\nDONE"]);
         answer(&world, &model, "reply that I agree", true).await;
         assert_eq!(*world.desk.lines.borrow(), ["click 20 20", "click 80 110"]);
+    }
+
+    /// The menu of their last message did not open, and the list of chats beside it
+    /// has the word: what they wrote would go to somebody else.
+    #[tokio::test(start_paused = true)]
+    async fn nothing_is_written_when_what_it_hoped_for_did_not_come() {
+        let world = World::new();
+        let area = |x, y, w, h| Area { x, y, w, h };
+        world.ring.push(marked(0.0, &[area(14, 104, 60, 8)]));
+        world.desk.shows([Element {
+            role: "AXStaticText".into(),
+            value: "Can you edit the video by Friday?".into(),
+            area: area(10, 100, 90, 20),
+            ..Element::default()
+        }]);
+        let edits = "click 200 90\nclick @\"Edit|Editar\"\npress cmd+a\ntype \"See you at six.\"\npress return\nDONE";
+        let model = ScriptedModel::new([edits, "The menu did not open."]);
+        answer(&world, &model, "change my last message, it is at six", true).await;
+        assert_eq!(*world.desk.lines.borrow(), ["click 200 90"]);
+        let told = model.prompt(1);
+        assert!(told.contains("could not find \"Edit|Editar\" on screen"), "{told}");
     }
 
     /// Not a picture of a window that is still on its way.

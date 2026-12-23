@@ -30,10 +30,12 @@ may run, and checks what came of it.
 3. In Live, and for what is asked in Drive, `live` lets Claude Code write the
    whole way at once, a line for each step: `open "Notes"`, `press cmd+n`,
    `type "Laura"`. What is not on the screen yet goes by its words, as in
-   `click @"New note"`, and is looked for once the screen stands still. Claude
-   sees the screen again only where the next step depends on it. The app or the
-   tab that the request begins with ("open Notes and ...", "go to Invoices and
-   ...") comes up while Claude reads the rest.
+   `click @"New note"`, and is looked for once the screen stands still. What was
+   in the picture is taken for it only when it is called so: in a menu that did
+   not open, "Edit" is no chat with that word in it. Claude sees the screen again
+   only where the next step depends on it. The app or the tab that the request
+   begins with ("open Notes and ...", "go to Invoices and ...") comes up while
+   Claude reads the rest.
    A pause does not end a request. Until something came of it, what the user says
    next is a part of it: Claude is asked again, with all the words as one request.
    A longer one has a list of its parts, which is open until all of them are
