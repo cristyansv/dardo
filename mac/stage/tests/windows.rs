@@ -113,6 +113,7 @@ mod windows {
         ("a list has its corner", a_list_has_its_corner),
         ("an answer goes below the list", an_answer_goes_below_the_list),
         ("a list makes room for the agent", a_list_makes_room_for_the_agent),
+        ("a list grows softly", a_list_grows_softly),
         ("the user closes the list", the_user_closes_the_list),
         ("what VoiceOver finds in a list", what_voice_over_finds_in_a_list),
         ("a long list fits on its display", a_long_list_fits_on_its_display),
@@ -234,6 +235,29 @@ mod windows {
         /// Where the list is. Its shadow is in its window too.
         fn list(&self) -> Rect {
             self.list_on(MAIN)
+        }
+
+        /// Where one sees its card. The window has room for what it was before.
+        fn card(&self) -> Rect {
+            autoreleasepool(|_| {
+                let window = self.window_at(LIST);
+                let card = window.contentView().unwrap().subviews().objectAtIndex(0).frame();
+                let around = area_of(&window, MAIN);
+                Rect::new(
+                    around.x + card.origin.x,
+                    around.y + card.origin.y,
+                    card.size.width,
+                    card.size.height,
+                )
+            })
+        }
+
+        /// Whether what is on its card ends where that does.
+        fn has_edge(&self) -> bool {
+            autoreleasepool(|_| {
+                let around = self.window_at(LIST).contentView().unwrap();
+                around.subviews().objectAtIndex(0).clipsToBounds()
+            })
         }
 
         /// The same where that is the main display.
@@ -1017,23 +1041,66 @@ mod windows {
         world
             .stage
             .fly(first.center(), world.start + Duration::from_millis(900));
+        world.plan(&STEPS[..2], 0, 900);
         world.frame(AWAY, 900);
-        let next = world.list();
-        assert_eq!((next.x, next.y), (16.0, 40.0));
+        let next = world.card();
+        assert_eq!((next.x, next.y, next.h), (16.0, 40.0, 76.0), "it does not fly there");
         world.stage.fly(AWAY, world.start + Duration::from_millis(1000));
         world.frame(AWAY, 1000);
         assert_eq!(world.list(), next, "it stays there");
-        world.plan(&STEPS[..2], 0, 1050);
-        world.frame(AWAY, 1050);
-        assert_eq!(world.list(), Rect { h: 76.0, ..next }, "also when it gets shorter");
-        world.draw_at("box 40 50 100 40 \"Search\"", MAIN, 1100);
-        world.frame(AWAY, 1800);
+        world.plan(&STEPS, 0, 1050);
+        for ms in [1050, 1250] {
+            world.frame(AWAY, ms);
+        }
+        assert_eq!(world.list(), Rect { h: 104.0, ..next }, "also when it gets longer");
+        world.draw_at("box 40 50 100 40 \"Search\"", MAIN, 1300);
+        world.frame(AWAY, 2000);
         let last = world.list();
         assert_eq!(
             (last.x, last.y),
             (first.x, first.y),
             "nor does it hide what the agent shows"
         );
+    }
+
+    fn a_list_grows_softly(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.stage.choose(Choices {
+            companion: false,
+            ..Choices::default()
+        });
+        world.label(Label::Working, 0);
+        world.plan(&STEPS[..2], 0, 0);
+        world.draw("answer \"It is **done**.\"", MAIN);
+        world.frame(AWAY, 1000);
+        let small = world.card();
+        assert_eq!((small, small.h), (world.list(), 76.0));
+        let at = |ms: u64| world.start + Duration::from_millis(ms);
+        let (first, half, last) = (at(1000), at(1100), at(1200));
+        world.plan(&STEPS, 0, 1000);
+        let mut highs = Vec::new();
+        for (ms, next) in [(1000, Some(first)), (1100, Some(half)), (1200, None)] {
+            assert_eq!(
+                world.frame(AWAY, ms).filter(|next| *next <= last),
+                next,
+                "after {ms} ms"
+            );
+            let card = world.card();
+            assert_eq!((card.x, card.y, card.w), (small.x, small.y, small.w));
+            assert!(world.has_edge(), "what does not fit yet is not seen");
+            assert_eq!(world.answer().y, small.y + 104.0 + 12.0, "it goes aside at once");
+            highs.push(card.h);
+        }
+        assert_eq!(highs, [76.0, 76.0 + 28.0 * 0.875, 104.0]);
+        assert_eq!(world.card(), world.list());
+
+        world.plan(&STEPS[..1], 0, 2000);
+        world.frame(AWAY, 2000);
+        world.frame(AWAY, 2100);
+        let high = world.card().h;
+        assert!(high > 48.0 && high < 104.0, "{high}");
+        world.frame(AWAY, 2200);
+        assert_eq!(world.card(), Rect { h: 48.0, ..small });
     }
 
     fn the_user_closes_the_list(marker: MainThreadMarker) {
@@ -1186,11 +1253,17 @@ mod windows {
         });
         world.label(Label::Working, 0);
         world.plan(&STEPS, 0, 0);
-        let at = |ms: u64| world.start + Duration::from_millis(ms);
+        let start = world.start;
+        let at = |ms: u64| start + Duration::from_millis(ms);
         assert_eq!(world.frame(AWAY, 100), Some(at(100)), "it fades in");
         assert_eq!(world.frame(AWAY, 700), None);
-        world.label(Label::Listening, 1000);
-        assert_eq!(world.frame(AWAY, 1000), Some(world.start + Duration::from_millis(9000)));
+        world.plan(&STEPS, 1, 2000);
+        for ms in [2000, 2300] {
+            assert_eq!(world.frame(AWAY, ms), Some(at(ms)), "one is crossed off");
+        }
+        assert_eq!(world.frame(AWAY, 2400), None, "the window server moves the sign");
+        world.label(Label::Listening, 3000);
+        assert_eq!(world.frame(AWAY, 3000), Some(at(11_000)));
         let card = world.window_at(LIST);
         assert_eq!(
             card.sharingType(),

@@ -57,9 +57,14 @@ mod pictures {
                 text_size,
                 ..Choices::default()
             });
-            let parts: Vec<String> = parts.iter().map(|&part| part.to_owned()).collect();
             self.stage.label(Label::Working, self.start);
-            self.stage.plan(&parts, done, self.start);
+            self.plan_at(parts, done, 0);
+        }
+
+        fn plan_at(&mut self, parts: &[&str], done: usize, later: u64) {
+            let parts: Vec<String> = parts.iter().map(|&part| part.to_owned()).collect();
+            let now = self.start + Duration::from_millis(later);
+            self.stage.plan(&parts, done, now);
         }
 
         /// Lines of the agent, whose numbers are points here.
@@ -316,6 +321,8 @@ mod pictures {
             );
         }),
     ];
+    /// A part is crossed off, picture by picture.
+    const CROSSED: [u64; 9] = [0, 40, 80, 125, 170, 210, 250, 310, 375];
     const PARTS: [&str; 3] = [
         "Find the invoice of November",
         "Copy the total to the budget",
@@ -416,6 +423,16 @@ mod pictures {
             .zip(&names)
             .map(|(later, name)| (&**name, *later, &typing as Tell))
             .collect();
+        let crossing = |world: &mut World| {
+            world.plan(&PARTS, 1, TextSize::Standard);
+            world.plan_at(&PARTS, 2, 1000);
+        };
+        let names = CROSSED.map(|later| format!("list-crossed-{later:03}"));
+        let crossed: Vec<Story> = CROSSED
+            .iter()
+            .zip(&names)
+            .map(|(later, name)| (&**name, 1000 + *later, &crossing as Tell))
+            .collect();
         let drawn = |stories, area| Scenes {
             stories,
             area,
@@ -472,6 +489,7 @@ mod pictures {
             drawn(&ANSWERS, tall),
             drawn(&FAILED, tall),
             drawn(&LISTS, Rect::new(0.0, 0.0, 640.0, 560.0)),
+            drawn(&crossed, Rect::new(0.0, 0.0, 440.0, 170.0)),
             scrolled(&SCROLLED[..1], 90.0),
             scrolled(&SCROLLED[1..], 9000.0),
             drawn(

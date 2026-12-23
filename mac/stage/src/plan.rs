@@ -22,6 +22,15 @@ pub(crate) enum Part {
     ToCome,
 }
 
+/// One of them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Step<'a> {
+    pub says: &'a str,
+    pub part: Part,
+    /// How far it was before, and until when.
+    pub was: Option<(Part, Instant)>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Plan {
     pub steps: Arc<[String]>,
@@ -29,6 +38,8 @@ pub(crate) struct Plan {
     pub done: usize,
     /// When it began, which tells it from the list after it.
     pub since: Instant,
+    /// So many were done before, until then.
+    before: Option<(usize, Instant)>,
     /// What the agent does now.
     label: Label,
     /// The user wants something, and nobody knows yet whether it is this.
@@ -39,12 +50,24 @@ pub(crate) struct Plan {
     is_closed: bool,
 }
 
+impl Part {
+    /// Of the one at that place, when so many are done.
+    fn of(place: usize, done: usize) -> Part {
+        match place.cmp(&done) {
+            Ordering::Less => Part::Done,
+            Ordering::Equal => Part::Now,
+            Ordering::Greater => Part::ToCome,
+        }
+    }
+}
+
 impl Plan {
     pub fn new(steps: Arc<[String]>, done: usize, label: Label, now: Instant) -> Plan {
         let mut plan = Plan {
             steps,
             done,
             since: now,
+            before: None,
             label,
             has_asked: false,
             life: Some(Life::open(now)),
@@ -62,6 +85,9 @@ impl Plan {
 
     /// The agent goes on with it, and it is there again.
     pub fn go_on(&mut self, steps: Arc<[String]>, done: usize, now: Instant) {
+        if done != self.done {
+            self.before = Some((self.done, now));
+        }
         (self.steps, self.done, self.has_asked) = (steps, done, false);
         if !self.is_closed {
             self.life = self.life(now).or(Some(Life::open(now)));
@@ -95,15 +121,18 @@ impl Plan {
     }
 
     /// Each of them, in their order.
-    pub fn parts(&self) -> impl Iterator<Item = (Part, &str)> {
-        self.steps.iter().enumerate().map(|(n, step)| {
-            let part = match n.cmp(&self.done) {
-                Ordering::Less => Part::Done,
-                Ordering::Equal => Part::Now,
-                Ordering::Greater => Part::ToCome,
-            };
-            (part, step.as_str())
+    pub fn parts(&self) -> impl Iterator<Item = Step<'_>> {
+        self.steps.iter().enumerate().map(|(n, says)| {
+            let part = Part::of(n, self.done);
+            let was = self.before.map(|(done, until)| (Part::of(n, done), until));
+            let was = was.filter(|(was, _)| *was != part);
+            Step { says, part, was }
         })
+    }
+
+    /// Whether the agent acts now, and does not wait for the user.
+    pub fn is_going_on(&self) -> bool {
+        self.is_at_work() && self.label != Label::Asking
     }
 
     /// Whether the pointer is on it now.
@@ -203,9 +232,43 @@ mod tests {
             (3, [Done, Done, Done]),
         ] {
             world.done(done, 1.0);
-            let seen: Vec<Part> = world.plan.parts().map(|(part, _)| part).collect();
+            let seen: Vec<Part> = world.plan.parts().map(|step| step.part).collect();
             assert_eq!(seen, parts);
         }
+    }
+
+    #[test]
+    fn it_knows_how_far_each_part_was_before() {
+        use Part::{Done, Now, ToCome};
+        let mut world = World::new();
+        let was = |world: &World| world.plan.parts().map(|step| step.was).collect::<Vec<_>>();
+        assert_eq!(was(&world), [None; 3]);
+        world.done(1, 10.0);
+        world.done(1, 11.0);
+        let since = |part, at| Some((part, world.at(at)));
+        assert_eq!(was(&world), [since(Now, 10.0), since(ToCome, 10.0), None]);
+        let since = [since(Now, 20.0), since(ToCome, 20.0)];
+        world.done(3, 20.0);
+        assert_eq!(was(&world), [None, since[0], since[1]]);
+        world.done(2, 21.0);
+        assert_eq!(was(&world)[2], Some((Done, world.at(21.0))), "that did not work");
+    }
+
+    #[test]
+    fn it_goes_on_while_the_agent_acts() {
+        let mut world = World::new();
+        for (label, goes_on) in [
+            (Label::Thinking, true),
+            (Label::Asking, false),
+            (Label::Working, true),
+            (Label::Listening, false),
+        ] {
+            world.label(label, 1.0);
+            assert_eq!(world.plan.is_going_on(), goes_on, "{label:?}");
+        }
+        world.label(Label::Working, 2.0);
+        world.done(3, 3.0);
+        assert!(!world.plan.is_going_on(), "all of it is done");
     }
 
     #[test]

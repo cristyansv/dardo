@@ -199,7 +199,7 @@ impl Shot {
         let (plan, life) = scene.list(now)?;
         let main = MainThreadMarker::new().expect("AppKit makes a card only on the main thread");
         let mut list = Checklist::new(main, canvas, plan, self.area, Rc::new(|_| {}));
-        list.show(plan);
+        list.show(plan, now);
         let area = taken.best(places(list.plate.size, self.area, None))?;
         let layer = list.picture(main, canvas);
         layer.setFrame(self.on_desk(area));

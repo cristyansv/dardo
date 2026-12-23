@@ -2,6 +2,7 @@
 
 use std::iter::{once, repeat};
 use std::rc::Rc;
+use std::time::Instant;
 
 use freefall_system::Rect;
 use objc2::MainThreadMarker;
@@ -22,7 +23,7 @@ use crate::geometry::Size;
 use crate::layout::{CARD, WIDE, room};
 use crate::lettering::BODY;
 use crate::paint::{Canvas, Entry, is_from_right, rect};
-use crate::plan::Plan;
+use crate::plan::{Plan, Step};
 use crate::sheet::Sheet;
 use crate::touch::Touch;
 
@@ -94,13 +95,18 @@ impl Checklist {
         Checklist { plate, entries }
     }
 
-    /// How far each part is.
-    pub fn show(&mut self, plan: &Plan) {
-        for ((entry, line), (part, step)) in self.entries.iter_mut().zip(plan.parts()) {
-            if entry.look(part) {
-                line.setAccessibilityLabel(Some(&NSString::from_str(&said(part, step))));
+    /// How far each part is. Returns when it looks different the next time by
+    /// itself.
+    pub fn show(&mut self, plan: &Plan, now: Instant) -> Option<Instant> {
+        let mut turns = false;
+        for ((entry, line), Step { says, part, was }) in self.entries.iter_mut().zip(plan.parts()) {
+            if entry.part() != Some(part) {
+                line.setAccessibilityLabel(Some(&NSString::from_str(&said(part, says))));
             }
+            turns |= entry.show(part, was, now);
+            entry.run(plan.is_going_on());
         }
+        turns.then_some(now)
     }
 
     /// For a picture: a layer that shows it.

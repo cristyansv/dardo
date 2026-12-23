@@ -14,11 +14,7 @@ use objc2_quartz_core::{
 use super::canvas::Canvas;
 
 /// These movements are soft and need no more frames than that.
-const FRAMES: CAFrameRateRange = CAFrameRateRange {
-    minimum: 30.0,
-    maximum: 60.0,
-    preferred: 60.0,
-};
+const FRAMES: f32 = 60.0;
 
 /// How long the light takes to run through the companion while it is busy.
 pub(crate) const RUNS: Duration = Duration::from_millis(900);
@@ -37,6 +33,8 @@ pub(crate) struct Loop {
     pub waits: Duration,
     /// `None`: without end.
     pub times: Option<u32>,
+    /// So many a second at most.
+    pub frames: f32,
 }
 
 impl Loop {
@@ -49,6 +47,7 @@ impl Loop {
             returns: false,
             waits: Duration::ZERO,
             times: None,
+            frames: FRAMES,
         }
     }
 
@@ -102,7 +101,11 @@ impl Loop {
         animation.setAutoreverses(self.returns);
         animation.setRepeatCount(self.times.map_or(f32::INFINITY, |times| times as f32));
         animation.setBeginTime(CACurrentMediaTime() + self.waits.as_secs_f64());
-        animation.setPreferredFrameRateRange(FRAMES);
+        animation.setPreferredFrameRateRange(CAFrameRateRange {
+            minimum: 30.0,
+            maximum: self.frames,
+            preferred: self.frames,
+        });
         // It is still there when the display sleeps and wakes.
         animation.setRemovedOnCompletion(false);
         animation

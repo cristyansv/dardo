@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use freefall_system::{Display, Point, Rect};
 use objc2_foundation::NSPoint;
@@ -13,7 +13,8 @@ use super::panel::{Level, Setting, Window};
 use super::watching::hear_moves;
 use crate::geometry::{Size, display_of};
 use crate::layout::places;
-use crate::paint::point;
+use crate::life::{earliest, ease_out, share};
+use crate::paint::{Around, point};
 use crate::plan::Plan;
 use crate::scene::Scene;
 use crate::sheet::Sheet;
@@ -25,6 +26,8 @@ use crate::touch::Touch;
 const ACTS: f64 = 24.0;
 /// Around the card, for its shadow. That of an answer is among the drawings.
 const ROOM: f64 = 60.0;
+/// How long it takes to be as high as other parts need.
+const GROWS: Duration = Duration::from_millis(200);
 
 #[derive(Default)]
 pub(super) struct OnPlan(Option<Shown>);
@@ -32,11 +35,16 @@ pub(super) struct OnPlan(Option<Shown>);
 struct Shown {
     steps: Arc<[String]>,
     card: Checklist,
+    around: Around,
     window: Window,
     /// It stays on this one.
     home: Display,
     /// By its display.
     standing: Standing<Rect>,
+    /// Where the one before it was, and until when.
+    before: Option<(Rect, Instant)>,
+    /// Where one sees it.
+    at: Rect,
 }
 
 impl OnPlan {
@@ -61,20 +69,20 @@ impl OnPlan {
         let (shown, _before) = match self.0.take() {
             Some(shown) if shown.steps == plan.steps && shown.home == home => (shown, None),
             // That one goes when this one is there.
-            before => (Shown::new(setting, home, plan, touch, before.as_ref()), before),
+            before => (Shown::new(setting, home, plan, touch, before.as_ref(), now), before),
         };
         let shown = self.0.insert(shown);
-        shown.card.show(plan);
+        let turns = shown.card.show(plan, now);
         let life = life.seen_with(setting.look);
         shown.window.fade(life.opacity(now));
         let mut taken = taken(home);
         let acts = scene.trip.as_ref().and_then(|trip| trip.to);
         taken.shapes.extend(acts.map(|at| Rect::at(at).grown(ACTS)));
-        shown.place(&taken);
+        let grows = shown.place(&taken, now);
         // As all that is about what the agent does. The model knows it.
         shown.window.let_see(scene.choices.companion_seen);
         shown.window.show();
-        life.changes(now)
+        earliest([life.changes(now), turns, grows])
     }
 
     pub fn clear(&mut self) {
@@ -82,7 +90,7 @@ impl OnPlan {
     }
 
     pub fn area(&self) -> Option<Rect> {
-        self.0.as_ref().map(Shown::area)
+        self.0.as_ref().map(|shown| shown.standing.area())
     }
 
     pub fn is_at(&self, place: Point) -> bool {
@@ -99,7 +107,14 @@ impl OnPlan {
 
 impl Shown {
     /// `before`: the one whose place it takes.
-    fn new(setting: &Setting, home: Display, plan: &Plan, touch: &Rc<dyn Fn(Touch)>, before: Option<&Shown>) -> Shown {
+    fn new(
+        setting: &Setting,
+        home: Display,
+        plan: &Plan,
+        touch: &Rc<dyn Fn(Touch)>,
+        before: Option<&Shown>,
+        now: Instant,
+    ) -> Shown {
         let canvas = setting.canvas(home);
         let card = Checklist::new(setting.marker, canvas, plan, home.area, touch.clone());
         let plate = &card.plate;
@@ -110,12 +125,10 @@ impl Shown {
         let whole = Size::new(plate.size.w + 2.0 * ROOM, plate.size.h + 2.0 * ROOM);
         let sheet = Sheet::new(setting.marker, whole);
         let around = plate.around(canvas);
-        around.layer.setPosition(point(Point::new(ROOM, ROOM)));
         sheet.show(&around.layer);
-        plate.view.setFrameOrigin(NSPoint::new(ROOM, ROOM));
         sheet.addSubview(&plate.view);
         // It is in the same corner.
-        let before = before.filter(|before| before.home == home).map(Shown::area);
+        let before = before.filter(|before| before.home == home).map(|before| before.at);
         let same = before.and_then(|before| {
             let shared = |place: &Rect| place.common(before).map_or(0.0, Rect::surface);
             let places = places(plate.size, home.area, None);
@@ -126,19 +139,45 @@ impl Shown {
             steps: plan.steps.clone(),
             window: Window::new(setting, Level::List, &sheet, whole.at(0.0, 0.0), None),
             card,
+            around,
             home,
             standing,
+            before: before.filter(|_| !setting.look.is_still).map(|before| (before, now)),
+            at: Rect::default(),
         }
     }
 
-    fn area(&self) -> Rect {
-        self.standing.area()
-    }
-
-    fn place(&mut self, taken: &Taken) {
+    /// Returns when it is somewhere else by itself.
+    fn place(&mut self, taken: &Taken, now: Instant) -> Option<Instant> {
         let (size, display) = (self.card.plate.size, self.home.area);
         let best = || taken.best(places(size, display, None));
         let area = self.standing.stand(display, taken, best);
-        self.window.place(area.grown(ROOM));
+        let way = self.before.map_or(1.0, |(_, since)| share(since, GROWS, now));
+        // It does not fly from one corner to another.
+        let is_near = |from: &Rect| from.x == area.x && (from.y == area.y || from.bottom() == area.bottom());
+        let from = self.before.map(|(before, _)| before);
+        let from = from.filter(|from| way < 1.0 && is_near(from)).unwrap_or(area);
+        let along = |from: f64, to: f64| from + (to - from) * ease_out(way);
+        let at = Rect {
+            y: along(from.y, area.y),
+            h: along(from.h, area.h),
+            ..area
+        };
+        if self.at != at {
+            self.at = at;
+            let high = from.h.max(area.h);
+            let both = Rect {
+                y: from.y.min(area.y),
+                h: high,
+                ..area
+            };
+            self.window.place(both.grown(ROOM));
+            let window = self.window.area();
+            let place = Point::new(at.x - window.x, at.y - window.y);
+            self.card.plate.view.setFrameOrigin(NSPoint::new(place.x, place.y));
+            self.around.layer.setPosition(point(place));
+            self.card.plate.fit(Size::new(at.w, at.h), &self.around);
+        }
+        (from != area).then_some(now)
     }
 }
