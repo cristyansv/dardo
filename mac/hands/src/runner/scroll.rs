@@ -80,7 +80,7 @@ impl Runner {
         }
         let page = || match &view {
             Some(view) => Some(view.seen.h * PAGE),
-            None => Some(self.window_height(app?, at)? * PAGE_OF_WINDOW),
+            None => Some(self.desk.window_of(app?, at)?.area.h * PAGE_OF_WINDOW),
         };
         let far = match reach {
             Reach::Words(_) => return Err(Refusal::new(NO_SUCH_TEXT)),
@@ -119,12 +119,6 @@ impl Runner {
             Some(window) => (window.area.center(), Some(window.pid)),
             None => (at, there),
         }
-    }
-
-    fn window_height(&self, app: i32, at: Point) -> Option<f64> {
-        let mut windows = self.desk.windows().into_iter();
-        let window = windows.find(|window| window.pid == app && window.area.contains(at))?;
-        Some(window.area.h)
     }
 }
 

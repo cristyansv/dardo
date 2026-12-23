@@ -28,7 +28,8 @@ may run, and checks what came of it.
    whole way at once, a line for each step: `open "Notes"`, `press cmd+n`,
    `type "Laura"`. What is not on the screen yet goes by its words, as in
    `click @"New note"`, and is looked for once the screen stands still. Claude
-   sees the screen again only where the next step depends on it.
+   sees the screen again only where the next step depends on it. An app that the
+   request begins with ("open Notes and ...") opens while Claude reads the rest.
 4. A long job that Live hands over goes the same way, beside the conversation.
    Other models and other modes are for `planner`. Before each step it shows the
    model the newest picture and a list of what can be pressed in it. When the
@@ -37,7 +38,9 @@ may run, and checks what came of it.
 5. `gate` lets a line pass, announces it, asks the user or refuses it. Nothing
    runs around it. What the user asked for in their own words passes. What else
    sends, deletes or closes is announced, and runs unless they stop it.
-6. The app does it and says what came of it.
+6. The app does it and says what came of it. What a line sent and is still in its
+   field, or waits in the queue of Claude Code, was not sent: nobody is told that
+   it was.
 
 ## Crates
 

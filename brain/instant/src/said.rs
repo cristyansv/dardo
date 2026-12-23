@@ -3,6 +3,7 @@
 use dardo_text::text::lower;
 use dardo_text::unicode::without_marks;
 
+use crate::pattern::fits;
 use crate::words::split_first;
 
 /// Another word without its accent: "sí" and "si", "está" and "esta". A
@@ -78,6 +79,31 @@ fn key(word: &str) -> String {
         true => low,
         false => without_marks(&low),
     }
+}
+
+/// `one_of`: "y|e|and".
+pub fn is(word: &Word, one_of: &str) -> bool {
+    one_of.split('|').any(|one| one == word.key)
+}
+
+pub fn is_any(word: &Word, lists: &[&str]) -> bool {
+    lists.iter().any(|one_of| is(word, one_of))
+}
+
+/// How many of the first words are one of these ways to say it.
+pub fn begins(words: &[Word], ways: &[&str]) -> Option<usize> {
+    const LONGEST: usize = 4;
+    let keys: Vec<&str> = words.iter().take(LONGEST).map(|word| word.key.as_str()).collect();
+    let is_one = |count: &usize| ways.iter().any(|way| fits(way, &keys[..*count]));
+    (1..=keys.len()).rev().find(is_one)
+}
+
+pub fn is_whole(words: &[Word], ways: &[&str]) -> bool {
+    begins(words, ways) == Some(words.len())
+}
+
+pub fn has(words: &[Word], ways: &[&str]) -> bool {
+    (0..words.len()).any(|from| begins(&words[from..], ways).is_some())
 }
 
 /// From mark to mark.

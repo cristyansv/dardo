@@ -3,6 +3,7 @@
 mod cohere;
 mod mel;
 mod noise;
+mod orders;
 mod own_words;
 mod parakeet;
 mod runtime;

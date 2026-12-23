@@ -9,8 +9,10 @@ use std::mem::take;
 use dardo_kernel::model::{Message, Role};
 
 const KEPT: usize = 24;
-const CORRECTION: &str =
-    "[Dardo note] The user was still talking: what you were told last was only the start. This is all of it.";
+/// Nothing runs before they have finished, a first step that the model was told
+/// of neither.
+const CORRECTION: &str = "[Dardo note] The user was still talking: what you were told last was only the start, and \
+                          nothing has run for it. This is all of it.";
 
 #[derive(Debug, Default)]
 pub struct History {

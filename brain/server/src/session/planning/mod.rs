@@ -326,11 +326,14 @@ impl Planning {
         self.report(task, &outcome, model)
     }
 
-    /// The user said this while a task is at work, and not to it.
-    pub fn overhears(&self, words: &str) {
-        if let Some(asked) = self.asked.borrow().upgrade() {
+    /// The user said this, and not to a line that waits for them. Whether that is
+    /// all: a task at work has heard it, and it asks for nothing else.
+    pub fn overhears(&self, words: &str) -> bool {
+        let at_work = self.asked.borrow().upgrade();
+        at_work.is_some_and(|asked| {
             asked.overhear(words);
-        }
+            is_an_answer(words)
+        })
     }
 
     /// Ends when a task that began now takes too long.

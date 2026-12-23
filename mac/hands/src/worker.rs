@@ -79,13 +79,20 @@ impl Hands {
     /// the app in front, unless they say where. It stops nothing.
     pub fn forget(&self) {
         let work = self.work.clone();
-        let job = move |runner: &mut Runner| {
+        self.give(move |runner| {
             runner.forget();
             work.now(|now| now.app = runner.app());
-        };
-        if let Some(jobs) = &self.jobs {
-            let _ = jobs.send(Box::new(job));
-        }
+        });
+    }
+
+    /// The app that a line would open by this name, once the hands have time to
+    /// say so.
+    pub async fn finds(&self, name: String, scope: Scope) -> Option<String> {
+        let (told, found) = oneshot::channel();
+        self.give(move |runner| {
+            let _ = told.send(runner.finds(&name, &scope));
+        });
+        found.await.ok()?
     }
 
     pub fn brake(&self) -> Brake {
@@ -99,7 +106,7 @@ impl Hands {
     async fn act<T: Send + 'static>(&self, act: impl FnOnce(&mut Runner) -> T + Send + 'static) -> Option<T> {
         let (told, done) = oneshot::channel();
         let work = self.work.clone();
-        let job = move |runner: &mut Runner| {
+        self.give(move |runner| {
             work.now(|now| now.is_acting = true);
             let done = act(runner);
             work.now(|now| {
@@ -110,9 +117,15 @@ impl Hands {
                 now.sent = runner.sent();
             });
             let _ = told.send(done);
-        };
-        self.jobs.as_ref()?.send(Box::new(job)).ok()?;
+        });
         done.await.ok()
+    }
+
+    /// Whoever waits for it hears nothing when the hands have stopped.
+    fn give(&self, job: impl FnOnce(&mut Runner) + Send + 'static) {
+        if let Some(jobs) = &self.jobs {
+            let _ = jobs.send(Box::new(job));
+        }
     }
 }
 

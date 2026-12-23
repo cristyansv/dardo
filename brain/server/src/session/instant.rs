@@ -5,8 +5,8 @@
 use std::time::Duration;
 
 use dardo_gate::{is_password, sends_with_return, takes_text};
-use dardo_instant::{Intent, Situation, did_not_run, pixel_at, recognize};
-use dardo_lines::Element;
+use dardo_instant::{Intent, Situation, did_not_run, first_app, pixel_at, recognize};
+use dardo_lines::{Element, quote};
 use dardo_live::Ordered;
 use dardo_planner::{COMPACTING, Ended, How, told_unread, why_unread};
 use dardo_protocol::brain::{Point, Unread};
@@ -40,15 +40,8 @@ impl Instant {
     /// `None`: a model has to read it. `overheard`: by a microphone that is
     /// always open.
     pub fn read(title: &str, pointer: Option<Point>, overheard: bool, place: &Workplace) -> Option<Instant> {
-        let app = place.app();
-        let situation = Situation {
-            platform: place.terms.platform,
-            app: app.as_deref(),
-            now: place.clock.now(),
-            last: place.client.last.borrow().clone(),
-            overheard,
-        };
-        recognize(title, &situation).map(|intent| Instant {
+        let intent = in_situation(overheard, place, |situation| recognize(title, situation));
+        intent.map(|intent| Instant {
             title: title.into(),
             intent,
             pointer,
@@ -197,6 +190,30 @@ impl Instant {
             told: told_unread(unread, tongue),
         }
     }
+}
+
+/// The line that a request begins with and that needs no model, when the rest
+/// needs one: it opens an app that is there. The app may be slow to say so, and
+/// then the model writes that line like the others.
+pub async fn first_step(words: &str, overheard: bool, place: &Workplace) -> Option<String> {
+    if place.terms.mode() != Mode::Drive || !place.terms.can("ax.app") {
+        return None;
+    }
+    let name = in_situation(overheard, place, |situation| first_app(words, situation))?;
+    let is_there = place.client.has_app(&name).await;
+    is_there.then(|| format!("open {}", quote(&name)))
+}
+
+/// `overheard`: by a microphone that is always open.
+fn in_situation<T>(overheard: bool, place: &Workplace, read: impl FnOnce(&Situation) -> T) -> T {
+    let app = place.app();
+    read(&Situation {
+        platform: place.terms.platform,
+        app: app.as_deref(),
+        now: place.clock.now(),
+        last: place.client.last.borrow().clone(),
+        overheard,
+    })
 }
 
 /// What has the keys, of an app that can tell.

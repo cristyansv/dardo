@@ -50,6 +50,11 @@ impl Tools {
         self.is_urgent.set(yes);
     }
 
+    /// What a request begins with, when that needs no model.
+    pub async fn first_step(&self, request: &str) -> Option<String> {
+        self.desk.first_step(request).await
+    }
+
     /// Before it acts: what the user asks for now does not wait for a job from
     /// before that.
     pub async fn make_room(&self) {

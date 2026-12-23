@@ -47,6 +47,16 @@ impl App {
         }
     }
 
+    /// They want something, and mean the display they are at. What works goes on
+    /// where it is.
+    pub(super) fn looks(&mut self) {
+        if self.tasks.active().is_none()
+            && let Some(open) = &mut self.open
+        {
+            open.look();
+        }
+    }
+
     /// Nothing of the session goes on, and nothing that it brought. Why, if it
     /// was the brain that ended it.
     pub(super) async fn leave(&mut self) -> Option<String> {

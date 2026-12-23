@@ -67,7 +67,8 @@ impl Services for Adapters {
     }
 
     fn conversation(&self, spec: &str, system: &str) -> Option<Box<dyn Conversation>> {
-        live::conversation(spec, system, &self.config, &self.count)
+        let system = system.to_owned();
+        live::conversation(spec, move || system.clone(), &self.config, &self.count)
     }
 
     fn decider(&self, spec: &str) -> Judge {

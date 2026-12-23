@@ -303,15 +303,12 @@ pub(crate) const IMPERATIVE_ANYWHERE: &[&str] = &[
     "열어|검색|찾아|클릭|입력|보여|닫아|주세요",
 ];
 
-/// Parts of the words for a password, anywhere.
-pub(crate) const PASSWORDS: &str = "pass|pwd|kennw|wachtw|hasł|hasl|contrase|senha|mot de passe|mdp|parola";
-
 /// Parts of the names of fields that take credentials, payment, identity or
 /// recovery details. They match anywhere, so a compound like Kartennummer or
 /// Bestätigungscode matches its stem. Broad on purpose: a false match only costs
 /// one question to the decider.
 pub(crate) const SENSITIVE_ANYWHERE: &[&str] = &[
-    PASSWORDS,
+    dardo_kernel::redact::PASSWORDS,
     // user name, sign-in, email, account
     "user|benutzer|utilisateur|usuari|utilizador|utente|gebruiker|użytkown|uzytkown|nutzer",
     "login|log in|logon|sign in|signin|anmeld|einlogg|identifiant|connexion|inloggen|accedi",

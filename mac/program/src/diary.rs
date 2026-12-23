@@ -21,7 +21,7 @@ impl Diary {
         let clock = NSDateFormatter::new();
         // The same for everybody, whatever calendar they live by.
         clock.setLocale(Some(&NSLocale::localeWithLocaleIdentifier(ns_string!("en_US_POSIX"))));
-        clock.setDateFormat(Some(ns_string!("yyyy-MM-dd HH:mm:ss.S")));
+        clock.setDateFormat(Some(ns_string!("yyyy-MM-dd HH:mm:ss.SSS")));
         Diary { file, clock }
     }
 
@@ -81,8 +81,8 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "0000-00-00 00:00:00.0  Somebody talks",
-                "0000-00-00 00:00:00.0  Heard 00 letters"
+                "0000-00-00 00:00:00.000  Somebody talks",
+                "0000-00-00 00:00:00.000  Heard 00 letters"
             ]
         );
         assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);

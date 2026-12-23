@@ -144,6 +144,8 @@ pub struct FakeDesk {
     /// What comes of the next words, which are orders then.
     pub orders: RefCell<VecDeque<Ordered>>,
     pub is_harmless: Cell<bool>,
+    /// What the requests begin with that a model reads.
+    pub first: RefCell<Option<String>>,
     /// The orders that began.
     pub ordered: Rc<RefCell<Vec<String>>>,
     /// How long a line takes.
@@ -233,6 +235,10 @@ impl Desk for FakeDesk {
                 came
             }),
         })
+    }
+
+    fn first_step<'a>(&'a self, _: &'a str) -> LocalBoxFuture<'a, Option<String>> {
+        Box::pin(ready(self.first.borrow().clone()))
     }
 
     fn is_dictation(&self, words: &str) -> bool {

@@ -67,6 +67,11 @@ pub trait Desk {
     /// model has to read them.
     fn order(&self, words: &str) -> Option<Order>;
 
+    /// The line for what a request begins with, when that needs no model and the
+    /// rest does: `open "Safari"` for "open Safari and find me a flight". `None`:
+    /// the model writes all of it.
+    fn first_step<'a>(&'a self, words: &'a str) -> LocalBoxFuture<'a, Option<String>>;
+
     /// Whether a text to write begins with these words. It may be long.
     fn is_dictation(&self, words: &str) -> bool;
 

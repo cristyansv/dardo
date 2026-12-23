@@ -5,6 +5,10 @@
 //! Speech rises and falls from syllable to syllable and a fan does not: a
 //! sound that stays quiet and steady for `STEADY` ends the request too, and
 //! counts as the room from then on.
+//!
+//! It falls within a word, too. The mouth is closed for a moment in "es-pera"
+//! and "haz clic", and a request that began again after each of these would
+//! begin in the middle of the word, or never.
 
 use std::mem::take;
 use std::time::Duration;
@@ -16,8 +20,10 @@ use crate::pause::PauseWatch;
 
 /// Sound this long opens a request; a click does not.
 const OPENS: Duration = Duration::from_millis(150);
-/// Kept from before that, for the soft start of the first word.
-const BEFORE: Duration = Duration::from_millis(400);
+/// It all comes within this time: no word took longer (measured).
+const WITHIN: Duration = Duration::from_millis(600);
+/// Kept from before the first sound, for the soft start of the first word.
+const BEFORE: Duration = Duration::from_millis(240);
 /// Less silence than this cut off words said after a short pause (measured).
 const SHORTEST_SILENCE: Duration = Duration::from_millis(500);
 /// Whoever reads a text aloud can go on for minutes.
@@ -59,15 +65,23 @@ pub struct Vad {
 /// Lengths are in samples.
 #[derive(Debug)]
 enum State {
-    Waiting {
-        voiced: usize,
-    },
+    Waiting(Start),
     /// It ends after so much `silence`.
     Open {
         quiet: usize,
         silence: usize,
         steady: Option<Steady>,
     },
+}
+
+/// Sound that may open a request.
+#[derive(Debug, Default, Clone, Copy)]
+struct Start {
+    /// So much of it so far. Each moment without takes back half of its length,
+    /// so that the next click does not count for this one.
+    voiced: usize,
+    /// The time since its first sound.
+    length: usize,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -87,7 +101,7 @@ impl Vad {
             peak_db: NOTHING_DB,
             samples: vec![],
             forgotten: 0,
-            state: State::Waiting { voiced: 0 },
+            state: State::Waiting(Start::default()),
         }
     }
 
@@ -102,17 +116,20 @@ impl Vad {
             self.peak_db = self.peak_db.max(db);
         }
         match &mut self.state {
-            State::Waiting { voiced } => {
-                if is_voice {
-                    *voiced += chunk.len();
-                } else {
-                    *voiced = 0;
-                    self.peak_db = NOTHING_DB;
+            State::Waiting(start) => {
+                *start = start.with(chunk.len(), is_voice);
+                if !is_voice {
                     self.noise_db = 0.95 * self.noise_db + 0.05 * db;
                 }
-                let opens = *voiced >= samples_in(OPENS, self.rate);
-                let old = self.samples.len().saturating_sub(samples_in(BEFORE, self.rate));
-                self.samples.drain(..old);
+                let kept = samples_in(BEFORE, self.rate) + start.length;
+                self.samples.drain(..self.samples.len().saturating_sub(kept));
+                let opens = start.voiced >= samples_in(OPENS, self.rate);
+                if !opens && start.length >= samples_in(WITHIN, self.rate) {
+                    *start = Start::default();
+                }
+                if start.voiced == 0 {
+                    self.peak_db = NOTHING_DB;
+                }
                 if !opens {
                     return None;
                 }
@@ -155,7 +172,7 @@ impl Vad {
 
     /// What was said so far is all of it, whether it is silent now or not.
     pub fn end(&mut self) {
-        self.state = State::Waiting { voiced: 0 };
+        self.state = State::Waiting(Start::default());
         self.peak_db = NOTHING_DB;
         self.samples.clear();
         self.forgotten = 0;
@@ -171,7 +188,7 @@ impl Vad {
     /// forgotten; empty between two.
     pub fn utterance(&self) -> &[i16] {
         match self.state {
-            State::Waiting { .. } => &[],
+            State::Waiting(_) => &[],
             State::Open { .. } => &self.samples,
         }
     }
@@ -180,6 +197,23 @@ impl Vad {
     /// of the room already, so a fan is not taken for speech.
     pub fn pause_watch(&self) -> PauseWatch {
         PauseWatch::in_a_room(self.rate, self.noise_db)
+    }
+}
+
+impl Start {
+    fn with(self, length: usize, is_voice: bool) -> Start {
+        let voiced = if is_voice {
+            self.voiced + length
+        } else {
+            self.voiced.saturating_sub(length / 2)
+        };
+        match voiced {
+            0 => Start::default(),
+            _ => Start {
+                voiced,
+                length: self.length + length,
+            },
+        }
     }
 }
 
@@ -238,6 +272,43 @@ mod tests {
     fn an_utterance_ends_after_silence_and_keeps_the_moment_before_it() {
         let sounds = [quiet(RATE, 1000), speech(1000), quiet(RATE, 1000)];
         assert_eq!(edges(&mut vad(), &sounds), [(18_560, None), (40_320, Some(28_160))]);
+    }
+
+    #[test]
+    fn a_word_is_kept_from_its_first_sound_on_when_the_mouth_closes_in_it() {
+        let kept = |word: &[Vec<i16>]| {
+            let sounds = [&[quiet(RATE, 1000)], word, &[quiet(RATE, 1000)]].concat();
+            edges(&mut vad(), &sounds)[1].1
+        };
+        let closed = |ms| quiet(RATE, ms);
+        for word in [
+            &[speech(120), closed(80), speech(400)][..],
+            &[speech(120), closed(80), speech(80), closed(80), speech(240)],
+            // No sound of "haz clic" is long enough by itself.
+            &[
+                speech(80),
+                closed(80),
+                speech(80),
+                closed(80),
+                speech(80),
+                closed(120),
+                speech(80),
+            ],
+        ] {
+            assert_eq!(kept(word), kept(&[speech(600)]));
+        }
+    }
+
+    #[test]
+    fn clicks_do_not_open_a_request_however_many_there_are() {
+        let keys = || [speech(40), quiet(RATE, 80)].concat().repeat(100);
+        assert_eq!(edges(&mut vad(), &[keys()]), []);
+        // After a longer sound they are never enough, and never nothing.
+        let mut vad = vad();
+        assert_eq!(edges(&mut vad, &[speech(120), quiet(RATE, 80), keys()]), []);
+        let sounds = [speech(1000), quiet(RATE, 1000)];
+        let and_no_key = Some(28_160);
+        assert_eq!(edges(&mut vad, &sounds), [(2560, None), (24_320, and_no_key)]);
     }
 
     #[test]

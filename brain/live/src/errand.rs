@@ -28,7 +28,7 @@ impl Errand {
         let mut mind = Mind::new(self.model, tools, eyes, self.steps);
         about.push(format!("[the user asks] {asked}"));
         mind.history.tell(about.join("\n\n"));
-        mind.answer(true, &SetOnce::new_with(Some(()))).await
+        mind.answer(Some(asked), true, &SetOnce::new_with(Some(()))).await
     }
 }
 

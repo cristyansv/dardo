@@ -14,6 +14,11 @@ use url::Url;
 
 use crate::config::Config;
 
+/// Parts of the words for a password, anywhere.
+pub const PASSWORDS: &str = "pass|pwd|kennw|wachtw|hasł|hasl|contrase|senha|mot de passe|mdp|parola";
+/// And of the other words for what lets somebody in.
+const KEYS: &str = r"api.?key|secret|token|clave|schlüssel|chiave|c[oóò]d(?:igo|ice)|\bpin\b";
+
 const MARK: &str = "[redacted]";
 /// A shorter value is not a key and would scrub ordinary words.
 const MIN_SECRET: usize = 8;
@@ -36,6 +41,13 @@ pub fn remember(values: impl IntoIterator<Item = String>) {
     known.extend(values.into_iter().filter(|v| v.len() >= MIN_SECRET));
     known.sort_by_key(|v| std::cmp::Reverse(v.len()));
     known.dedup();
+}
+
+/// Whether somebody who says this speaks of a password, a key or a code. It
+/// says so too often rather than too rarely.
+pub fn names_a_secret(text: &str) -> bool {
+    static NAMES: LazyLock<Pattern> = LazyLock::new(|| Pattern::new(&format!("{PASSWORDS}|{KEYS}"), any_case()));
+    NAMES.is_in(text)
 }
 
 /// Every value in the environment that may be a secret: the keys the settings
@@ -76,13 +88,16 @@ struct Shape {
     space: bool,
 }
 
-static SHAPES: LazyLock<Vec<Shape>> = LazyLock::new(|| {
-    let any_case = Flags {
+fn any_case() -> Flags {
+    Flags {
         ignore_case: true,
         ..Flags::default()
-    };
+    }
+}
+
+static SHAPES: LazyLock<Vec<Shape>> = LazyLock::new(|| {
     let labelled = |p: String| Shape {
-        pattern: Pattern::new(&p, any_case),
+        pattern: Pattern::new(&p, any_case()),
         keep: true,
         space: false,
     };

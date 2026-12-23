@@ -3,5 +3,6 @@
 
 mod commands;
 mod dictated;
+mod first;
 mod recorded;
 mod spoken;

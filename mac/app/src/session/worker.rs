@@ -11,7 +11,7 @@ use dardo_kernel::job::{off_thread, unless};
 use dardo_kernel::wire::Wire;
 use dardo_lines::verb_of;
 use dardo_protocol::brain::{CommandResult, CommandResults};
-use dardo_protocol::{WireCommand, ev};
+use dardo_protocol::{Mode, WireCommand, ev};
 use serde_json::{Map, json};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::{Notify, oneshot};
@@ -161,6 +161,22 @@ impl Worker {
         }
     }
 
+    /// The app of that name, if this session may open it.
+    pub async fn finds(&self, name: String) -> Option<String> {
+        self.hands.finds(name, self.scope(self.plan.mode)).await
+    }
+
+    fn scope(&self, mode: Mode) -> Scope {
+        let only = |name: &String| Target {
+            name: name.clone(),
+            shared: self.screen.shared.get(),
+        };
+        Scope {
+            mode,
+            app: self.plan.only_app.as_ref().map(only),
+        }
+    }
+
     async fn carry_out(&self, wanted: Wanted) -> Result<Done, Refusal> {
         let at = Instant::now();
         match wanted.what {
@@ -179,14 +195,6 @@ impl Worker {
                 if let Some(place) = at {
                     self.tell(Told::Acts(place));
                 }
-                let only = |name: &String| Target {
-                    name: name.clone(),
-                    shared: self.screen.shared.get(),
-                };
-                let scope = Scope {
-                    mode: wanted.mode,
-                    app: self.plan.only_app.as_ref().map(only),
-                };
                 let text = match &order {
                     Order::Act(Action::Type(text)) => Some(text.clone()),
                     _ => None,
@@ -194,6 +202,7 @@ impl Worker {
                 let types = wanted.line.typed().is_some();
                 let hides = || types && self.screen.hides_typing();
                 let hid = hides();
+                let scope = self.scope(wanted.mode);
                 let done = match wanted.sends {
                     true => self.hands.run_to_send(order, scope).await?,
                     false => self.hands.run(order, scope).await?,

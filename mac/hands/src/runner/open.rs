@@ -65,6 +65,14 @@ impl Runner {
         Ok(done)
     }
 
+    /// The app that a line would open by this name. Nothing opens.
+    pub fn finds(&self, name: &str, scope: &Scope) -> Option<String> {
+        match self.resolve(name, scope.app.as_ref()).ok()? {
+            Opening::Place(Place::App(path)) => Some(places::plain_name(&path)),
+            _ => None,
+        }
+    }
+
     /// Waits until the app can be used: it has a window, shows the page and,
     /// where it comes to the front, has the keys. The last moment it could not,
     /// so no older picture shows it. `None`: it always could, or it does not get

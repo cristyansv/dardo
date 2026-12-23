@@ -73,11 +73,11 @@ impl Keyboard {
         self.draft.borrow_mut().waits = true;
     }
 
-    /// The line runs: what it types, into what, whether the user said yes to it
-    /// and what becomes of a text. After `press`.
-    pub(crate) fn follow_typed(&self, cmd: &Command, on: Option<&Element>, held: &Held, said_yes: bool, text: &Text) {
+    /// The line runs: what it types, into what, whether it sent something as the
+    /// user wants, and what becomes of a text. After `press`.
+    pub(crate) fn follow_typed(&self, cmd: &Command, on: Option<&Element>, held: &Held, sent: bool, text: &Text) {
         self.typed.borrow_mut().follow(cmd, held);
-        self.draft.borrow_mut().follow(cmd, on, held, said_yes, text);
+        self.draft.borrow_mut().follow(cmd, on, held, sent, text);
     }
 }
 

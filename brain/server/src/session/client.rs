@@ -190,6 +190,17 @@ impl Client {
         self.list(query, TELLS_WITHIN).await?.pop()
     }
 
+    /// Whether `open` would bring an app by that name, of an app that can
+    /// `ax.app`.
+    pub async fn has_app(&self, name: &str) -> bool {
+        let query = AxQuery {
+            opens: Some(name.into()),
+            ..AxQuery::default()
+        };
+        let found = self.list(query, TELLS_WITHIN).await;
+        found.is_some_and(|found| !found.is_empty())
+    }
+
     /// What has the keys once they are where the last line put them, of an app
     /// that can `ax.focus`.
     pub async fn focused(&self, clock: SessionClock, within: Duration) -> Option<Element> {
@@ -420,7 +431,7 @@ mod tests {
             // Whoever asked was interrupted.
             assert_eq!(client.unread().now_or_never(), None);
             app.try_recv().unwrap();
-            let (told, ()) = join(client.unread(), async {
+            let answers = async {
                 for unread in answers {
                     let query = event(app.recv().await.unwrap()).1;
                     assert_eq!(query["unread"], true);
@@ -430,8 +441,12 @@ mod tests {
                         ..AxResult::default()
                     });
                 }
-            })
-            .await;
+                std::future::pending().await
+            };
+            let told = tokio::select! {
+                told = client.unread() => told,
+                () = answers => unreachable!(),
+            };
             assert_eq!(told, unread);
             assert_eq!(client.unread().now_or_never(), Some(None), "it is told once");
         }

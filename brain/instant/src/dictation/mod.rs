@@ -6,7 +6,6 @@
 //! model, and so is what could be either: a wrong text is worse than a slow
 //! one.
 
-mod said;
 mod signs;
 mod vocabulary;
 
@@ -14,8 +13,8 @@ use dardo_lines::MAX_TYPED;
 use dardo_text::text::{is_printable, is_space, len, lower, strip};
 use dardo_text::unicode::without_marks;
 
-use self::said::{Ends, Word, words};
 use crate::pattern::fits;
+use crate::said::{Ends, Word, words};
 use crate::words::{quoted, split_first, without_courtesies_after};
 
 /// Nobody ends so, whatever they ask for: they are looking for the next word.

@@ -312,6 +312,10 @@ pub struct AxQuery {
     /// terminal, when that line said `unread`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unread: Option<bool>,
+    /// Only the app that `open` finds by this name, for a client that can
+    /// `ax.app`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opens: Option<String>,
 }
 
 /// In pixels of a frame.

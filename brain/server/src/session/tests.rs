@@ -148,6 +148,19 @@ async fn what_the_user_says_is_a_task_a_stop_or_nothing() {
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
+async fn an_answer_to_nothing_is_no_task_and_no_error_while_something_works() {
+    for spoken in [false, true] {
+        let world = busy(json!({}));
+        for text in ["tidy up my notes", "Sí.", "No.", "No cierres nada.", "Gracias."] {
+            let said = json!({"text": text, "spoken": spoken});
+            world.say("input.text.append", said).await;
+        }
+        assert_eq!(world.states(), [ACTIVE]);
+        assert!(world.app.heard("error").is_empty());
+    }
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
 async fn a_text_that_is_dictated_and_cannot_be_typed_is_not_lost() {
     for (asked, shown, told) in [
         (
@@ -638,7 +651,6 @@ async fn what_they_refuse_while_a_task_is_at_work_waits_for_a_yes() {
         let (world, _) = announcing("background", [slow]);
         world.types("ordena esto", false).await;
         world.types(says, spoken).await;
-        assert_eq!(world.app.heard("error").len(), 1, "it is busy");
         sleep(Duration::from_secs(1)).await;
         assert_eq!(world.waits().unwrap().1, goes, "{says}");
     }

@@ -971,6 +971,23 @@ async fn it_looks_where_they_are_when_they_ask() {
 }
 
 #[tokio::test(flavor = "local")]
+async fn it_looks_where_they_are_each_time_they_talk_in_live() {
+    let world = World::hearing().await;
+    let looks_at = |display| Some(Sight::Screen(Some(display)));
+    let is_at = |x: f64| world.mac.desk.point(Point::new(x, 100.0));
+    for (x, display) in [(100.0, LEFT), (500.0, RIGHT), (100.0, LEFT)] {
+        is_at(x);
+        world.say("live.activity", talks(true)).await;
+        assert_eq!(world.mac.looks_at(), looks_at(display));
+        world.say("live.activity", talks(false)).await;
+    }
+    world.task(1, "active", "what is this?").await;
+    is_at(500.0);
+    world.say("live.activity", talks(true)).await;
+    assert_eq!(world.mac.looks_at(), looks_at(LEFT), "it works there");
+}
+
+#[tokio::test(flavor = "local")]
 async fn what_went_on_ends_with_its_session() {
     for asks in [false, true] {
         let mut world = World::new();

@@ -848,6 +848,8 @@ async fn a_text_that_they_dictate_stays_in_its_field() {
         ("type \"Llego tarde.\"", message),
         ("press return", message),
         ("press cmd+return", message),
+        // Mail sends with it.
+        ("press cmd+shift+d", message),
         ("click 5 5", send),
         ("type \"Llego tarde.\\n\"", message),
     ];
@@ -865,7 +867,7 @@ async fn a_text_that_they_dictate_stays_in_its_field() {
         let became = becomes(&desk, AskedFor::in_words(words), &lines).await;
         assert_eq!(
             became,
-            ["runs", "stays", "stays", "stays", "without its end"],
+            ["runs", "stays", "stays", "stays", "stays", "without its end"],
             "{words}"
         );
         // They send it later.
@@ -942,11 +944,13 @@ async fn the_rest_of_a_text_stays_with_it() {
         assert_eq!(became, ["runs", goes], "{words} on {on:?}");
     }
     // It went out, and the next one is new.
-    let desk = quiet_desk();
-    becomes(&desk, first(), &rest(message)).await;
-    let sent = becomes(&desk, AskedFor::in_words("envíalo"), &[("press return", message)]).await;
-    let next = becomes(&desk, AskedFor::in_words("y añade un saludo"), &rest(message)).await;
-    assert_eq!((sent, next), (vec!["runs"], vec!["runs", "told"]));
+    for sends in ["press return", "press cmd+shift+d"] {
+        let desk = quiet_desk();
+        becomes(&desk, first(), &rest(message)).await;
+        let sent = becomes(&desk, AskedFor::in_words("envíalo"), &[(sends, message)]).await;
+        let next = becomes(&desk, AskedFor::in_words("y añade un saludo"), &rest(message)).await;
+        assert_eq!((sent, next), (vec!["runs"], vec!["runs", "told"]), "{sends}");
+    }
 }
 
 #[tokio::test]

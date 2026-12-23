@@ -281,10 +281,8 @@ impl App {
     }
 
     pub(super) fn begin_live(&mut self) {
-        let Some(open) = &mut self.open else { return };
-        if self.tasks.active().is_none() {
-            open.look();
-        }
+        self.looks();
+        let Some(open) = &self.open else { return };
         open.session.start_live(self.view.settings.speaks);
         self.live = Live::Starts;
         self.setback = None;

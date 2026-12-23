@@ -8,32 +8,40 @@ use futures_util::stream::{LocalBoxStream, iter};
 
 use super::{ClaudeCode, ClaudeProcess, not_available, or_default};
 
-/// The process is kept while it works, until it has taken its share of turns.
-/// Then a new one takes its place.
-#[derive(Debug)]
+/// The process is kept while it works, until it has taken its share of turns or
+/// its instructions are not the ones it has. Then a new one takes its place.
 pub struct KeptClaude {
     claude: ClaudeCode,
     name: String,
     model: String,
     effort: Option<String>,
-    system: String,
+    system: Box<dyn Fn() -> String>,
     share: u32,
     process: Option<ClaudeProcess>,
+    /// The instructions that the process has: it gets them when it starts.
+    told: String,
 }
 
 impl KeptClaude {
-    /// `share` is how many turns a process takes: each screenshot stays in
-    /// its conversation.
-    pub fn new(claude: ClaudeCode, model: &str, effort: Option<&str>, system: &str, share: u32) -> KeptClaude {
+    /// `system` says what its instructions are now. `share` is how many turns a
+    /// process takes: each screenshot stays in its conversation.
+    pub fn new(
+        claude: ClaudeCode,
+        model: &str,
+        effort: Option<&str>,
+        system: impl Fn() -> String + 'static,
+        share: u32,
+    ) -> KeptClaude {
         let model = or_default(model);
         KeptClaude {
             claude,
             name: format!("claude-code:{model}"),
             model: model.into(),
             effort: effort.map(str::to_owned),
-            system: system.into(),
+            system: Box::new(system),
             share,
             process: None,
+            told: String::new(),
         }
     }
 }
@@ -45,15 +53,20 @@ impl Conversation for KeptClaude {
 
     fn ready(&mut self) -> LocalBoxFuture<'_, Result<bool, ModelError>> {
         Box::pin(async move {
+            let system = (self.system)();
             // An interrupted turn counts too.
             if let Some(process) = &mut self.process
-                && !(process.ready().await && process.turns < self.share)
+                && !(process.ready().await && process.turns < self.share && system == self.told)
             {
                 self.process = None;
             }
             let process = match &mut self.process {
                 Some(process) => process,
-                gone => gone.insert(self.claude.start(&self.model, self.effort.as_deref(), &self.system)?),
+                gone => {
+                    let process = self.claude.start(&self.model, self.effort.as_deref(), &system)?;
+                    self.told = system;
+                    gone.insert(process)
+                }
             };
             Ok(process.turns == 0)
         })
@@ -74,6 +87,8 @@ impl Conversation for KeptClaude {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::cell::RefCell;
+
     use super::*;
     use crate::claude_process::State;
     use crate::testing::{Stub, stand_still};
@@ -86,7 +101,7 @@ mod tests {
     const LONG: &str = "start; say \"$n\"; if [ \"$n\" = 1 ]; then interrupted; else stop; result; fi";
 
     fn kept(stub: &Stub, share: u32) -> KeptClaude {
-        KeptClaude::new(ClaudeCode::new(&stub.env()), "m", None, "SYS", share)
+        KeptClaude::new(ClaudeCode::new(&stub.env()), "m", None, || "SYS".into(), share)
     }
 
     async fn ask(kept: &mut KeptClaude) -> Result<String, ModelError> {
@@ -107,7 +122,7 @@ mod tests {
     #[tokio::test]
     async fn starts_with_what_it_was_given() {
         let stub = Stub::claude("");
-        let mut kept = KeptClaude::new(ClaudeCode::new(&stub.env()), "", Some("low"), "SYS", 9);
+        let mut kept = KeptClaude::new(ClaudeCode::new(&stub.env()), "", Some("low"), || "SYS".into(), 9);
         assert_eq!(kept.name(), "claude-code:claude-sonnet-5-6");
         assert_eq!(kept.ready().await, Ok(true));
         let args = stub.wait_seen("args", 20).await.join(" ");
@@ -129,6 +144,27 @@ mod tests {
         assert_eq!(kept.ready().await, Ok(true));
         assert_eq!(ask(&mut kept).await.unwrap(), "1");
         assert_eq!(stub.seen("pids").len(), 3);
+    }
+
+    #[tokio::test]
+    async fn new_instructions_reach_it_before_the_next_turn() {
+        let stub = Stub::claude(ANSWER);
+        let words = Rc::new(RefCell::new("SYS"));
+        let now = words.clone();
+        let mut kept = KeptClaude::new(
+            ClaudeCode::new(&stub.env()),
+            "m",
+            None,
+            move || now.borrow().to_string(),
+            9,
+        );
+        for (instructions, remembers_nothing, expected) in [("SYS", true, "1"), ("SYS", false, "2"), ("NEW", true, "1")]
+        {
+            words.replace(instructions);
+            assert_eq!(kept.ready().await, Ok(remembers_nothing));
+            assert_eq!(ask(&mut kept).await.unwrap(), expected, "{instructions}");
+            assert_eq!(stub.seen("args").last().map(String::as_str), Some(instructions));
+        }
     }
 
     #[tokio::test(start_paused = true)]
