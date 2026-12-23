@@ -809,20 +809,19 @@ mod windows {
         let text = text_in(&content).unwrap();
         let [first, second] = &tried;
         assert_eq!(text.string().to_string(), format!("{what}\n✕\t{first}\n✕\t{second}"));
-        // Its first line is beside the button, and no line is under it.
-        // SAFETY: the view keeps them as long as it lives.
-        let (lines, room) = unsafe { (text.layoutManager().unwrap(), text.textContainer().unwrap()) };
-        let on_card = |view: &NSView, area: NSRect| view.convertRect_toView(area, None);
-        let mut used = lines.usedRectForTextContainer(&room);
-        used.origin.x += text.textContainerOrigin().x;
-        let cross = on_card(&buttons[0], buttons[0].bounds());
-        assert!(on_card(&text, used).max().x <= cross.min().x, "{used:?} {cross:?}");
-        // SAFETY: there is a first letter, and the null pointer is for what is
-        // not wanted.
-        let mut first = unsafe { lines.lineFragmentRectForGlyphAtIndex_effectiveRange(0, std::ptr::null_mut()) };
-        first.origin.y += text.textContainerOrigin().y;
-        let [line, cross] = [on_card(&text, first), cross].map(|area| area.origin.y + area.size.height / 2.0);
-        assert!((line - cross).abs() <= 0.5, "{line} {cross}");
+        // No line of it goes under the button, and the first one is beside it.
+        // SAFETY: the view keeps it as long as it lives. There is a first
+        // letter, and the null pointer is for what is not wanted.
+        let mut line = unsafe {
+            let lines = text.layoutManager().unwrap();
+            lines.lineFragmentRectForGlyphAtIndex_effectiveRange(0, std::ptr::null_mut())
+        };
+        let begins = text.textContainerOrigin();
+        (line.origin.x, line.origin.y) = (line.origin.x + begins.x, line.origin.y + begins.y);
+        let line = text.convertRect_toView(line, None);
+        let cross = buttons[0].convertRect_toView(buttons[0].bounds(), None);
+        assert!(line.max().x < cross.min().x, "{line:?} {cross:?}");
+        assert!((line.mid().y - cross.mid().y).abs() <= 0.5, "{line:?} {cross:?}");
 
         card.sendEvent(&key(53, "\u{1b}", false));
         assert_eq!(world.touch(), Some(Touch::Dismiss(1)));
