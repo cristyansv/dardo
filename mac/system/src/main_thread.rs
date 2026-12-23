@@ -1,11 +1,12 @@
-//! Futures on the main thread, beside AppKit.
+//! What others want of the main thread, beside AppKit.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, mpsc};
 use std::task::{Context, Wake, Waker};
+use std::time::Duration;
 
 use dispatch2::DispatchQueue;
 use objc2::MainThreadMarker;
@@ -25,6 +26,22 @@ pub fn spawn_on_main(_: MainThreadMarker, work: impl Future<Output = ()> + 'stat
     WAITING.with_borrow_mut(|waiting| waiting.insert(task, Box::pin(work)));
     let is_due = AtomicBool::new(false);
     Arc::new(Turn { task, is_due }).wake();
+}
+
+/// What AppKit says there, for another thread. The main one has to run its loop.
+/// `None`: it is busy for longer than that.
+pub fn ask_on_main<T: Send + 'static>(
+    within: Duration,
+    ask: impl FnOnce(MainThreadMarker) -> T + Send + 'static,
+) -> Option<T> {
+    let (tell, told) = mpsc::channel();
+    DispatchQueue::main().exec_async(move || {
+        if let Some(main) = MainThreadMarker::new() {
+            // Nobody listens any more when it took too long.
+            let _ = tell.send(ask(main));
+        }
+    });
+    told.recv_timeout(within).ok()
 }
 
 struct Turn {

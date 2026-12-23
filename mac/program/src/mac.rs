@@ -10,7 +10,7 @@ use std::thread::{self, JoinHandle};
 
 use freefall_app::{Guard, Running};
 use freefall_eyes::{Eyes, Options, Seen, Sight};
-use freefall_hands::{Hands, Layout, MacWorkspace, Quartz, Runner, Takeover, Tap, Tolerance};
+use freefall_hands::{Hands, Layout, MacFrames, MacWorkspace, Quartz, Runner, Takeover, Tap, Tolerance};
 use freefall_system::{Desk, OwnWindows};
 use freefall_voice::{Access, Permission};
 use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
@@ -31,7 +31,7 @@ pub fn hands(layout: Layout, own: OwnWindows) -> io::Result<Hands> {
         let desk = desk();
         let poster = Quartz::new(desk.clone(), layout);
         let workspace = MacWorkspace::new(desk.clone());
-        Runner::new(desk, own, Box::new(poster), Box::new(workspace))
+        Runner::new(desk, own, Box::new(poster), Box::new(workspace), Box::new(MacFrames))
     })
 }
 

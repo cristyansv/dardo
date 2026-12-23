@@ -26,7 +26,7 @@ mod ours {
     use std::sync::Arc;
     use std::time::Instant;
 
-    use freefall_hands::{Action, Brake, Layout, MacWorkspace, Order, Quartz, Runner, Scope, Target};
+    use freefall_hands::{Action, Brake, Layout, MacFrames, MacWorkspace, Order, Quartz, Runner, Scope, Target};
     use freefall_lines::Button;
     use freefall_protocol::Mode;
     use freefall_system::{Desk, Mac, OwnWindows, Point};
@@ -63,12 +63,14 @@ mod ours {
         let scope = Scope {
             mode: Mode::Background,
             app: Some(app),
+            sees_itself: false,
         };
         let mut runner = Runner::new(
             desk.clone(),
             OwnWindows::default(),
             Box::new(Quartz::new(desk.clone(), layout)),
             Box::new(MacWorkspace::new(desk.clone())),
+            Box::new(MacFrames),
         );
         let brake = Brake::default();
         let mut run = |order| {

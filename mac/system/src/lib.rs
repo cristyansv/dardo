@@ -22,7 +22,7 @@ pub use desk::{App, Desk, Window};
 pub use element::{Answer, Attribute, Element, Facts, Handle, Unanswered};
 pub use event::{EVENT_TAG, address};
 pub use mac::{Mac, clicks, is_locked};
-pub use main_thread::spawn_on_main;
+pub use main_thread::{ask_on_main, spawn_on_main};
 pub use own::OwnWindows;
 pub use place::{Display, Mapping, Point, Rect};
 pub use process::Process;

@@ -66,6 +66,12 @@ impl Window {
     pub fn is_icon(&self) -> bool {
         self.layer == ICON
     }
+
+    /// One that somebody sees and can work in. Many apps keep others of a
+    /// single point.
+    pub fn is_ordinary(&self) -> bool {
+        self.layer == 0 && self.alpha > 0.0 && self.area.w > 1.0 && self.area.h > 1.0
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -125,6 +131,15 @@ impl dyn Desk + '_ {
             false => Some(window.pid),
         }
     }
+
+    /// The app that would be in front without that one: its window is the
+    /// first of all others. What belongs to no app is not asked for.
+    pub fn app_under(&self, top: i32) -> Option<App> {
+        let apps = self.apps();
+        let is_other = |window: &Window| window.pid != top && window.is_ordinary();
+        let mut others = self.windows().into_iter().filter(is_other);
+        others.find_map(|window| apps.iter().find(|app| app.pid == window.pid).cloned())
+    }
 }
 
 #[cfg(test)]
@@ -174,6 +189,32 @@ mod tests {
         assert_eq!(app_at(20), Some(10));
         desk.let_through(2);
         assert_eq!(app_at(0), Some(10), "it only draws over the screen");
+    }
+
+    #[test]
+    fn under_an_app_is_the_one_whose_window_comes_next() {
+        const TOP: i32 = 10;
+        let area = Rect::new(0.0, 0.0, 500.0, 500.0);
+        let desk = FakeDesk::new();
+        let under = || (&desk as &dyn Desk).app_under(TOP).map(|app| app.name);
+        for (pid, name) in [(11, "Chat"), (12, "Notes"), (13, "Helper"), (TOP, "Settings")] {
+            desk.open_app(pid, name, "org.example.app");
+        }
+        desk.open_window(1, TOP, area);
+        assert_eq!(under(), None);
+        desk.open_window(2, 11, area);
+        desk.open_window(3, 12, area);
+        desk.open_window(4, 13, Rect::new(0.0, 0.0, 1.0, 1.0));
+        desk.open_window(5, 99, area);
+        desk.float_window(6, 13, area);
+        desk.open_window(7, TOP, area);
+        assert_eq!(
+            under().as_deref(),
+            Some("Notes"),
+            "nobody sees or knows the ones before"
+        );
+        desk.send_back(12);
+        assert_eq!(under().as_deref(), Some("Chat"));
     }
 
     #[test]

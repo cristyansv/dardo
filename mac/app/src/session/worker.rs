@@ -172,6 +172,7 @@ impl Worker {
         Scope {
             mode,
             app: self.plan.only_app.as_ref().map(only),
+            sees_itself: self.plan.sees_itself,
         }
     }
 
@@ -226,7 +227,8 @@ impl Worker {
         let seen = |done: &Done| {
             let opened = done.opened.as_ref().map(|app| ("opened_app".into(), json!(app)));
             let unread = done.unread.then(|| ("unread".into(), json!(true)));
-            opened.into_iter().chain(unread).collect::<Map<_, _>>()
+            let aside = done.stepped_aside.then(|| ("stepped_aside".into(), json!(true)));
+            opened.into_iter().chain(unread).chain(aside).collect::<Map<_, _>>()
         };
         let observed = done.as_ref().ok().map(seen).filter(|seen| !seen.is_empty());
         let result = CommandResult {

@@ -15,9 +15,7 @@ use super::{Runner, no_app};
 use crate::brake::Ticket;
 use crate::called::{Fit, fit, plain};
 use crate::order::{Done, Refusal, Scope, Target};
-use crate::places::Place;
 use crate::tabs::{AppWindow, Tab, tabs_in, windows_of};
-use crate::workspace::Opening;
 
 const NOT_THERE: &str = "it did not come to the front; look where it is and press it there";
 
@@ -62,13 +60,7 @@ impl Runner {
         let in_front = scope.mode == Mode::Drive;
         let is_taken = goal.show(in_front);
         if is_taken && in_front && !self.is_front(process) && ticket.holds() {
-            let path = app
-                .path
-                .clone()
-                .ok_or_else(|| Refusal::new(NotDone::OpenFailed).since(asked))?;
-            // That it is there is seen before the Mac says so.
-            let comes = self.workspace.open(&Opening::Place(Place::App(path)), true);
-            comes.map_err(|refused| refused.since(asked))?;
+            self.call_forward(app).map_err(|refused| refused.since(asked))?;
         }
         let is_there = is_taken && self.comes_up(&goal, process, in_front, ticket, &mut done.at);
         if !ticket.holds() || !is_there {

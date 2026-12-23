@@ -511,6 +511,13 @@ impl FakeDesk {
         on.windows.insert(0, window);
     }
 
+    /// The ordinary windows of that app, behind those of all others.
+    pub fn send_back(&self, pid: i32) {
+        self.on()
+            .windows
+            .sort_by_key(|window| window.pid == pid && window.layer == 0);
+    }
+
     /// Clicks go through that window.
     pub fn let_through(&self, id: u32) {
         self.on().see_through.insert(id);

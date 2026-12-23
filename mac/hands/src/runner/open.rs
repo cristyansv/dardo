@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use freefall_lines::links::{is_link, link_error};
 use freefall_lines::quote;
 use freefall_protocol::{Mode, NotDone};
-use freefall_system::{Process, Window};
+use freefall_system::Process;
 
 use super::Runner;
 use super::send::LOOK;
@@ -97,11 +97,9 @@ impl Runner {
         }
     }
 
-    /// One that somebody sees. Many apps keep others of a single point.
     fn has_window(&self, app: Process) -> bool {
-        let is_seen = |window: &Window| window.alpha > 0.0 && window.area.w > 1.0 && window.area.h > 1.0;
         let mut windows = self.desk.windows().into_iter();
-        windows.any(|window| window.pid == app.pid && window.layer == 0 && is_seen(&window))
+        windows.any(|window| window.pid == app.pid && window.is_ordinary())
     }
 
     /// The settings call their window as the page in it.

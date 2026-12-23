@@ -14,6 +14,7 @@ use freefall_planner::{Copied, Hands, Line, LineId, Marks, Posted, Ran, Report, 
 use freefall_protocol::brain::{self, CommandResult, InkDraw, InkShape, SafetyEvent, SafetyOutcome};
 use freefall_protocol::{AxPlace, ElementRef, Label, Mode, NotDone, Say, WireCommand, WireImage, ev};
 use futures_util::future::{LocalBoxFuture, ready};
+use serde_json::Value;
 
 use super::asked::Asked;
 use super::client::{Client, TELLS_WITHIN};
@@ -183,6 +184,7 @@ impl Hands for RunHands {
                 },
                 opened: opened(&result)
                     .filter(|_| matches!(cmd.verb, Verb::Open(_) | Verb::Tab(_)) && self.mode == Mode::Drive),
+                stepped_aside: observed(&result, "stepped_aside").is_some_and(|it| *it == true),
             })
         })
     }
@@ -276,8 +278,12 @@ fn place(cmd: &Command) -> Option<brain::Point> {
 
 /// The app that came to the front, by the name it shows.
 fn opened(result: &CommandResult) -> Option<String> {
-    let name = result.observed.as_ref()?.get("opened_app")?.as_str()?;
+    let name = observed(result, "opened_app")?.as_str()?;
     is_app_name(name).then(|| name.to_owned())
+}
+
+fn observed<'a>(result: &'a CommandResult, what: &str) -> Option<&'a Value> {
+    result.observed.as_ref()?.get(what)
 }
 
 #[cfg(test)]
@@ -549,6 +555,19 @@ mod tests {
         ] {
             let ran = World::new(mode).run(&line(text), observed).unwrap();
             assert_eq!(ran.opened.as_deref(), opened, "{mode} {text}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_app_says_when_a_window_of_its_own_was_in_the_way() {
+        for (observed, stepped_aside) in [
+            (json!({"stepped_aside": true}), true),
+            (json!({"stepped_aside": "yes"}), false),
+            (json!({"unread": true}), false),
+            (json!(null), false),
+        ] {
+            let ran = World::new("drive").run(&line("press return"), observed).unwrap();
+            assert_eq!(ran.stepped_aside, stepped_aside);
         }
     }
 

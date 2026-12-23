@@ -163,7 +163,7 @@ impl Instant {
             Err(why) => return lost(&why),
         };
         let refused = lines.iter().enumerate().find_map(|(n, line)| match &line.how {
-            How::Ran | How::WouldAsk => None,
+            How::Ran | How::MadeWay | How::WouldAsk => None,
             How::Denied(_) => Some(failed("blocked by the safety gate")),
             How::Answered(_) => Some(failed("you said something else")),
             How::Skipped(why) => Some(failed(why)),

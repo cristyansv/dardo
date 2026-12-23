@@ -28,7 +28,9 @@ mod scroll {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use freefall_hands::{Action, Brake, Done, Layout, MacWorkspace, Order, Quartz, Refusal, Runner, Scope, Target};
+    use freefall_hands::{
+        Action, Brake, Done, Layout, MacFrames, MacWorkspace, Order, Quartz, Refusal, Runner, Scope, Target,
+    };
     use freefall_lines::Reach;
     use freefall_protocol::Mode;
     use freefall_system::{Desk, Handle, Mac, OwnWindows, Point};
@@ -131,6 +133,7 @@ mod scroll {
                     OwnWindows::default(),
                     Box::new(quartz),
                     Box::new(workspace),
+                    Box::new(MacFrames),
                 ),
                 middle: Point::new(0.0, 0.0),
                 wrong: 0,
@@ -226,6 +229,7 @@ mod scroll {
             let scope = Scope {
                 mode: Mode::Background,
                 app: Some(app),
+                sees_itself: false,
             };
             self.runner.run(&order, &scope, &Brake::default().ticket())
         }

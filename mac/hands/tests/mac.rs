@@ -26,7 +26,8 @@ mod hands {
     use std::time::Instant;
 
     use freefall_hands::{
-        Action, Brake, Done, Layout, MacWorkspace, Order, Quartz, Refusal, Runner, Scope, Takeover, Tap, Target,
+        Action, Brake, Done, Layout, MacFrames, MacWorkspace, Order, Quartz, Refusal, Runner, Scope, Takeover, Tap,
+        Target,
     };
     use freefall_lines::Button;
     use freefall_protocol::Mode;
@@ -60,6 +61,7 @@ mod hands {
             OwnWindows::default(),
             Box::new(Quartz::new(desk.clone(), layout)),
             Box::new(MacWorkspace::new(desk.clone())),
+            Box::new(MacFrames),
         );
         let mut world = World {
             app: desk.elements(window.pid()),
@@ -93,6 +95,7 @@ mod hands {
             Scope {
                 mode: Mode::Background,
                 app: Some(app),
+                sees_itself: false,
             }
         }
 

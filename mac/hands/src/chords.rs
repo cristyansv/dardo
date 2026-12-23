@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use freefall_lines::keys::{Key, is_media, unside};
+use freefall_lines::keys::{Key, is_media, is_modifier, unside};
 use freefall_protocol::NotDone;
 
 use crate::keys::flags_of;
@@ -61,18 +61,62 @@ pub fn check(plan: &[Event], held: &Held, one_app: bool) -> Result<(), Refusal> 
     Ok(())
 }
 
+/// Whether the plan writes something or runs a shortcut in the app that the agent
+/// sees in front. What only the Mac hears is for no app. And what closes or
+/// quits is for the one that really is in front: the user may mean a window that
+/// the agent does not see.
+pub fn is_for_the_app_seen(plan: &[Event], held: &Held) -> bool {
+    let mut held = held.clone();
+    let mut is_for_it = false;
+    for event in plan {
+        held.note(&event.input, To::Nowhere);
+        match event.input {
+            Input::Text(_) => is_for_it = true,
+            // Nothing happens yet. The next line may say which keys come to it.
+            Input::KeyDown(key) if !is_modifier(key) => {
+                let down = names(held.keys());
+                if closes(&down) {
+                    return false;
+                }
+                is_for_it |= !is_for_the_mac(&down);
+            }
+            _ => {}
+        }
+    }
+    is_for_it
+}
+
 fn has_shortcut(flags: u64) -> bool {
     flags & flags_of(["cmd", "control"]) != 0
 }
 
+/// The keys that are down, whichever side they are on.
+type Down = BTreeSet<Key>;
+
+fn names(down: impl Iterator<Item = Key>) -> Down {
+    down.map(unside).filter(|key| *key != "fn").collect()
+}
+
+fn holds(down: &Down, chord: &[Key]) -> bool {
+    chord.iter().all(|key| down.contains(key))
+}
+
+fn is_for_the_mac(down: &Down) -> bool {
+    let is_down = |chord: &&[Key]| chord.len() == down.len() && holds(down, chord);
+    SYSTEM_CHORDS.iter().any(is_down) || down.iter().any(|key| is_media(key))
+}
+
+/// A tab, a window or the whole app, whatever else is down.
+fn closes(down: &Down) -> bool {
+    [["cmd", "w"], ["cmd", "q"]].iter().any(|chord| holds(down, chord))
+}
+
 fn refuse(down: impl Iterator<Item = Key>, one_app: bool) -> Result<(), Refusal> {
-    let down: BTreeSet<&str> = down.map(unside).filter(|key| *key != "fn").collect();
-    let holds = |chord: &&[Key]| chord.iter().all(|key| down.contains(key));
-    if SESSION_CHORDS.iter().any(holds) {
+    let down = names(down);
+    if SESSION_CHORDS.iter().any(|chord| holds(&down, chord)) {
         return Err(Refusal::saying(NotDone::BadCommand, SESSION));
     }
-    let is_down = |chord: &&[Key]| chord.len() == down.len() && holds(chord);
-    if one_app && (SYSTEM_CHORDS.iter().any(is_down) || down.iter().any(|key| is_media(key))) {
+    if one_app && is_for_the_mac(&down) {
         return Err(Refusal::saying(NotDone::BadCommand, SYSTEM));
     }
     Ok(())
@@ -202,6 +246,39 @@ mod tests {
             for whose in [APP, MAC] {
                 assert_eq!(sent(press(keys), &["a"], whose), Err(SESSION), "{keys}");
             }
+        }
+    }
+
+    #[test]
+    fn only_what_writes_or_runs_a_shortcut_is_for_the_app_that_the_agent_sees() {
+        let is_for_it = |action: Action, held: &[Key]| {
+            let held = holding(held);
+            is_for_the_app_seen(&plan(&action, &held, Point::default()), &held)
+        };
+        for keys in ["return", "escape", "cmd+t", "cmd+shift+t", "w", "shift+q", "ctrl+w"] {
+            assert!(is_for_it(press(keys), &[]), "{keys}");
+        }
+        assert!(is_for_it(Action::Type("hi".into()), &[]));
+        assert!(is_for_it(Action::Hold("a"), &[]));
+        assert!(is_for_it(press("t"), &["cmd"]));
+        for keys in ["cmd+space", "cmd+tab", "cmd+shift+4", "volumeup", "ctrl+f2", "shift"] {
+            assert!(!is_for_it(press(keys), &[]), "the Mac hears {keys}, or nobody");
+        }
+        for keys in [
+            "cmd+w",
+            "cmd+q",
+            "cmd+option+w",
+            "cmd+shift+w",
+            "rightcmd+q",
+            "fn+cmd+w",
+        ] {
+            assert!(!is_for_it(press(keys), &[]), "{keys} closes what is there");
+        }
+        assert!(!is_for_it(press("w"), &["cmd"]), "it was held by an earlier line");
+        assert!(!is_for_it(Action::Hold("q"), &["rightcmd"]));
+        let at = Point::default();
+        for action in [Action::Hold("cmd"), Action::Release("a"), Action::Move(at)] {
+            assert!(!is_for_it(action, &["a"]));
         }
     }
 

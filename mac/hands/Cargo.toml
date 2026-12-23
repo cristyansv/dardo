@@ -8,6 +8,10 @@ publish.workspace = true
 
 # These need the main thread, which the usual test programs keep.
 [[test]]
+name = "frames"
+harness = false
+
+[[test]]
 name = "mac"
 harness = false
 

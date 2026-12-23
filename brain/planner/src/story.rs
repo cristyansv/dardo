@@ -12,6 +12,9 @@ use crate::reaction::Posted;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum How {
     Ran,
+    /// It ran after a window of Freefall itself had stepped aside for it. No
+    /// picture showed that one.
+    MadeWay,
     /// It ran in a dry run, where nobody is asked. Outside one the user would
     /// have been.
     WouldAsk,
@@ -29,6 +32,7 @@ impl fmt::Display for How {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             How::Ran => f.write_str("ok"),
+            How::MadeWay => f.write_str("ok, a window of Freefall itself was in the way and has stepped aside"),
             How::WouldAsk => f.write_str("ok, would ask user"),
             How::Skipped(why) => f.write_str(why),
             How::Denied(why) => write!(f, "denied: {why}"),
@@ -55,7 +59,7 @@ pub struct Ended {
 
 impl Ended {
     pub fn ran(&self) -> bool {
-        matches!(self.how, How::Ran | How::WouldAsk)
+        matches!(self.how, How::Ran | How::MadeWay | How::WouldAsk)
     }
 
     pub fn denied(&self) -> bool {
@@ -153,7 +157,7 @@ mod tests {
         for (text, on, how) in [
             ("click 1 2", Some("\"Send\""), How::Ran),
             ("press return", None, How::Failed("no".into())),
-            ("wait 5", None, How::Ran),
+            ("wait 5", None, How::MadeWay),
         ] {
             story.ended(Ended {
                 line: text.into(),
@@ -162,7 +166,10 @@ mod tests {
                 posted: None,
             });
         }
-        assert_eq!(story.recent(2), "press return (error: no); wait 5 (ok)");
+        assert_eq!(
+            story.recent(2),
+            "press return (error: no); wait 5 (ok, a window of Freefall itself was in the way and has stepped aside)"
+        );
         assert!(story.recent(9).starts_with("click 1 2 on \"Send\" (ok); "));
         assert_eq!(
             story.lines().iter().map(Ended::ran).collect::<Vec<_>>(),
