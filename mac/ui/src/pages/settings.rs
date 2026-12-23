@@ -21,6 +21,9 @@ pub fn page(view: &View, own: &Own) -> Page {
     let is_ultra_fast = switch(settings.ultra_fast, |on, own| {
         own.change(move |settings| settings.ultra_fast = on);
     });
+    let is_kept = switch(settings.record, |on, own| {
+        own.change(move |settings| settings.record = on);
+    });
     let words = button("Open", |own| own.open(Window::MyWords)).named("Open my words");
     let sent = button("Read", |own| own.open(Window::FirstSteps)).named("Read what is sent");
     let history = button("Open", |own| own.open(Window::History)).named("Open the history");
@@ -30,6 +33,7 @@ pub fn page(view: &View, own: &Own) -> Page {
         text_size(settings),
         line("Ask me before it sends, deletes or closes").with(asks),
         line("Ultra fast, with no countdown").with(is_ultra_fast),
+        line("Keep what I ask and what came of it, for 14 days").with(is_kept),
         line("What is sent").with(sent),
         line("History").with(history),
         version(view),
@@ -143,6 +147,7 @@ mod tests {
 
     const MUTE: &str = "Mute and unmute";
     const OTHERS: &str = "Other keys…";
+    const KEEP: &str = "Keep what I ask and what came of it, for 14 days";
 
     fn with(settings: Settings) -> View {
         View {
@@ -173,6 +178,7 @@ mod tests {
                 "Text size of answers",
                 "Ask me before it sends, deletes or closes",
                 "Ultra fast, with no countdown",
+                KEEP,
                 "What is sent",
                 "History",
                 &format!("{NAME} 1.2.3"),
@@ -193,16 +199,19 @@ mod tests {
         let page = shown(&own);
         page.turn("Ask me before it sends, deletes or closes", !usual.ask_first, &mut own);
         page.turn("Ultra fast, with no countdown", !usual.ultra_fast, &mut own);
+        page.turn(KEEP, !usual.record, &mut own);
         page.choose("Microphone", "AirPods", &mut own);
         page.choose("Text size of answers", "Large", &mut own);
         let expected = Settings {
             ask_first: !usual.ask_first,
             ultra_fast: !usual.ultra_fast,
+            record: !usual.record,
             microphone: Some("2".into()),
             text_size: TextSize::Large,
             ..usual.clone()
         };
         assert_eq!(own.changed(&usual), expected);
+        assert!(!shown(&Own::default()).is_on(KEEP), "until they want it");
     }
 
     #[test]

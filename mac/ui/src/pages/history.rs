@@ -181,6 +181,8 @@ fn line_of(step: &Step, longest: f64) -> Control {
 mod tests {
     use std::sync::Arc;
 
+    use freefall_app::Settings;
+
     use super::*;
     use crate::own::Todo;
     use crate::page::Kind;
@@ -299,6 +301,15 @@ mod tests {
         let mut own = own();
         let nothing = view(vec![samples::task("Read the mail", "active", NOW, vec![])]);
         assert!(forget(&nothing, &own).0.is_empty(), "it still goes on");
+        let settings = Settings {
+            record: true,
+            ..Settings::default()
+        };
+        let recorded = View {
+            settings: Arc::new(settings),
+            ..nothing
+        };
+        assert_eq!(forget(&recorded, &own).words(), ["Delete all"], "what they asked for");
         let view = view(vec![done("Shopping", NOW - 60.0)]);
         forget(&view, &own).open("Delete all", &mut own);
         assert_eq!(forget(&view, &own).words(), ["Delete all?"]);

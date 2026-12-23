@@ -46,13 +46,15 @@ What counts, above all:
   you said does your model get them, to find the one you mean: at most 40, and
   also of those that no picture shows, as in a private window behind another. No
   log of Freefall keeps that list, and with one app shared it is that app's alone.
-- **What you say, if you want a record.** Once you turn it on,
-  `~/.freefall/record.jsonl` has your words for 14 days, as they were understood:
-  that is the point of it. It never has what Freefall typed, pictures, what is in
-  your files, or keys. The words of an order are only counted when you speak of a
-  password, a key or a code in it, or when something of it was typed into a password
-  field. A password that you say for anything else, without calling it one, is in
-  it. Only you can read the file, and so can a program that runs as you.
+- **What you ask, if you want a record.** "Keep what I ask and what came of it, for
+  14 days" in the settings is off until you turn it on. Then
+  `~/.freefall/record.jsonl` has your words, as they were understood: that is the
+  point of it. It never has what Freefall typed, pictures, what is in your files, or
+  keys. The words of an order are only counted when you speak of a password, a key
+  or a code in it, or when something of it was typed into a password field. A
+  password that you say for anything else, without calling it one, is in it. When a
+  model gives up, its reason is there in its own words, which can be about what was
+  on your screen. Only you can read the file, and so can a program that runs as you.
 - **The key of the author.** The app updates itself from the releases of this
   repository, and nothing of a newer version runs before macOS found it whole and
   signed by whoever signed the app that is there. That key is not on GitHub:

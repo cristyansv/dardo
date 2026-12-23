@@ -180,15 +180,15 @@ how you are signed in. Check that the terms of your plan allow it.
   record.
 - The diary is `diary.txt` in the same folder. When something does not work, it
   says what happened and when: that it heard 15 letters, and never which.
-- There is no record of what you ask for until you turn it on. Then `record.jsonl`
-  in `~/.freefall` has a line for each order, for 14 days: your words as they were
-  understood, the app in front, what was done, what came of it and how long that
-  took. `freefall tried` finds in it what did not work. It never leaves your Mac.
-  Of what Freefall typed, and of what you say about a password, a key or a code,
-  it only has the number of letters. Of the screen it has how much of it changed,
-  and never a picture. A password that you say without calling it one is in it,
-  unless it was typed into a password field. Turn the record off, and it is
-  deleted.
+- **Keep what I ask and what came of it, for 14 days** in the settings is off until
+  you turn it on. Then `record.jsonl` in `~/.freefall` has a line for each order:
+  your words as they were understood, the app in front, what was done, what came of
+  it and how long that took. `freefall tried` finds in it what did not work. It never
+  leaves your Mac. Of what Freefall typed, and of what you say about a password, a
+  key or a code, it only has the number of letters. Of the screen it has how much of
+  it changed, and never a picture. A password that you say without calling it one is
+  in it, unless it was typed into a password field. Turn the switch off, and the
+  record is deleted.
 
 ## Safety
 
