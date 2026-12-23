@@ -13,10 +13,11 @@ use super::figure::Figure;
 use super::glass::Pane;
 use super::place::{grown, point, posed};
 use super::ribbon::Ribbon;
-use super::stop::Stop;
+use super::round::Round;
 use super::swap::Leaving;
 use crate::dart::{MIDDLE, TIP};
 use crate::geometry::Size;
+use crate::layout;
 use crate::life::earliest;
 use crate::mood::Mood;
 use crate::motion::Body;
@@ -34,7 +35,8 @@ pub(crate) struct Companion {
     ripple: Retained<CAGradientLayer>,
     burst: Retained<CAGradientLayer>,
     capsule: Capsule,
-    stop: Stop,
+    stop: Round,
+    offline: Round,
     /// Holds the figure, and for a moment the one before.
     body: Retained<CALayer>,
     figure: Option<(Mood, Figure)>,
@@ -49,9 +51,13 @@ impl Companion {
         let ribbon = Ribbon::new(canvas);
         let [ripple, burst] = [RIPPLE, BURST].map(|wide| pulse(canvas, wide));
         let capsule = Capsule::new(canvas);
-        let stop = Stop::new(canvas);
+        let (stop, offline) = (Round::stop(canvas), Round::offline(canvas));
         let body = canvas.group();
-        for part in [&ribbon.layer, &ripple, &burst, &capsule.layer, &stop.layer, &body] as [&CALayer; 6] {
+        let light: [&CALayer; 3] = [&ribbon.layer, &ripple, &burst];
+        for part in light
+            .into_iter()
+            .chain([&*capsule.layer, &stop.layer, &body, &offline.layer])
+        {
             layer.addSublayer(part);
         }
         Companion {
@@ -63,6 +69,7 @@ impl Companion {
             burst,
             capsule,
             stop,
+            offline,
             body,
             figure: None,
             leaving: Leaving::default(),
@@ -81,8 +88,12 @@ impl Companion {
         show_pulse(&self.burst, body.burst.map(|share| (middle, share)));
         self.show_figure(is_shown.then(|| scene.moods.at(now).mood), body, middle, now);
         let says = self.capsule.show(scene.says(now).as_ref(), middle, self.display, now);
-        let stops = self.stop.show(scene.stops(), middle, self.display, now);
-        earliest([says, stops, scene.moods.changes(now), self.leaving.sweep(now)])
+        let stop = layout::stop(middle, self.display, self.canvas.zoom());
+        let stops = self.stop.show(scene.stops(), stop, now);
+        let offline = layout::offline(middle, self.display, self.canvas.zoom());
+        let offline = self.offline.show(scene.offline(), offline, now);
+        let moods = scene.moods.changes(now);
+        earliest([says, stops, offline, moods, self.leaving.sweep(now)])
     }
 
     fn show_figure(&mut self, mood: Option<Mood>, body: &Body, middle: Point, now: Instant) {
@@ -101,7 +112,8 @@ impl Companion {
 
     /// Where the screen is seen through glass.
     pub fn panes(&self) -> impl Iterator<Item = Pane> {
-        self.capsule.pane().into_iter().chain(self.stop.pane())
+        let beside = self.stop.pane().into_iter().chain(self.offline.pane());
+        self.capsule.pane().into_iter().chain(beside)
     }
 
     /// Where the glass is with what it says or asks.
@@ -253,6 +265,31 @@ mod tests {
         world.stage.label(Label::Listening, world.at(900));
         world.show(900);
         assert_eq!(world.companion.pressed(), None, "at once, although it still fades");
+    }
+
+    #[test]
+    fn a_sign_beside_it_says_all_the_time_that_there_is_no_internet() {
+        let mut world = World::new();
+        world.stage.offline(Some("No internet"), world.at(0));
+        world.show(0);
+        world.show(5000);
+        assert_eq!(world.show(6000), None, "nothing is painted while it stays so");
+        let panes: Vec<Rect> = world.companion.panes().map(|pane| pane.area).collect();
+        assert_eq!(panes, [Rect::new(338.0, 305.0, 19.0, 19.0)], "in its corner");
+        assert_eq!(world.companion.pressed(), None, "there is nothing to press");
+
+        world.stage.label(Label::Working, world.at(6000));
+        world.show(6000);
+        world.show(7000);
+        world.show(7200);
+        assert_eq!(
+            (world.companion.panes().count(), world.buttons()),
+            (2, vec![Button::Stop])
+        );
+
+        world.stage.offline(None, world.at(8000));
+        world.show(8000);
+        assert_eq!(world.companion.panes().count(), 1, "at once");
     }
 
     #[test]

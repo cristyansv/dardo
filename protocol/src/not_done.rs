@@ -28,6 +28,9 @@ codes! {
     /// Of a line with `ax_only`: the element takes no keys. Nothing was clicked
     /// or typed.
     AxFocusFailed = "ax_focus_failed",
+    /// The keys were to close something, and its app asks something before it
+    /// does.
+    AsksFirst = "asks_first",
     BackgroundFocus = "background_focus",
     /// The app never does that, or cannot. What comes after it says why.
     BadCommand = "bad_command",
@@ -49,6 +52,10 @@ codes! {
     /// The names of those that are there come after it.
     NoTab = "no_tab",
     NoTargetApp = "no_target_app",
+    /// The keys were to close something, and it is there still.
+    NotClosed = "not_closed",
+    /// A tab was dragged, and is not where it was dropped.
+    NotMoved = "not_moved",
     OffTargetApp = "off_target_app",
     OffTargetElement = "off_target_element",
     OffTargetWindow = "off_target_window",

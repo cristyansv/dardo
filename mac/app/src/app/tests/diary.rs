@@ -26,6 +26,16 @@ fn lines(world: &World, with: &str) -> Vec<String> {
     lines
 }
 
+#[tokio::test(flavor = "local")]
+async fn it_says_when_the_internet_goes_and_comes_back() {
+    let world = World::ready().await;
+    world.diary.read();
+    world.internet(false).await;
+    world.internet(false).await;
+    world.internet(true).await;
+    assert_eq!(world.diary.read(), ["No internet", "There is internet"]);
+}
+
 #[tokio::test(flavor = "local", start_paused = true)]
 async fn whoever_reads_it_can_follow_a_talk() {
     let mut world = World::live();

@@ -5,7 +5,9 @@ mod errand;
 mod report;
 mod wanted;
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
+use std::convert::Infallible;
+use std::future::pending;
 use std::panic::AssertUnwindSafe;
 use std::rc::{Rc, Weak};
 
@@ -13,6 +15,7 @@ use dardo_data::By;
 use dardo_gate::{AskedFor, is_an_answer};
 use dardo_kernel::job::unless;
 use dardo_kernel::model::Space;
+use dardo_kernel::online::{OFFLINE, Online};
 use dardo_kernel::{Conversation, Decider, egress};
 use dardo_live::Ordered;
 use dardo_planner::{Briefing, Minds, Outcome, Planner, Runner, drawing_news, untyped};
@@ -66,9 +69,11 @@ pub struct Planning {
     /// The line that a task began with, which says what its words may mean: for
     /// the model that goes on with it.
     tried: RefCell<Option<(u64, String)>>,
-    /// The request of theirs that was stopped for the one at work, until somebody
-    /// takes it up again.
-    left: Cell<Option<u64>>,
+    /// The requests of theirs that were stopped for the one at work, each for
+    /// the next, until somebody takes them up again.
+    left: RefCell<Vec<u64>>,
+    /// Those that the one at work was told of.
+    told: RefCell<Vec<u64>>,
     /// Started ahead for the next errand, by its spec.
     next: RefCell<Option<(String, Box<dyn Conversation>)>>,
 }
@@ -82,7 +87,8 @@ impl Planning {
             asked: RefCell::default(),
             drawing_news: RefCell::default(),
             tried: RefCell::default(),
-            left: Cell::default(),
+            left: RefCell::default(),
+            told: RefCell::default(),
             next: RefCell::default(),
         }
     }
@@ -95,7 +101,11 @@ impl Planning {
             _ => self.make_room().await,
         };
         self.start(wanted)?;
-        self.left.set(before.filter(|&task| self.place.board.made_room(task)));
+        // The one that was stopped was to do what it was told of, too.
+        let told = self.told.take();
+        let before = before.filter(|&task| self.place.board.made_room(task));
+        self.left
+            .replace(before.map_or(vec![], |task| [told, vec![task]].concat()));
         Ok(())
     }
 
@@ -181,8 +191,14 @@ impl Planning {
             Some(decider) => Some(decider.clone()),
             None => self.second_look(&spec, mode)?,
         };
+        // One on this computer needs none.
+        let online = match egress::is_local(egress::Job::Planner, &spec, &place.config) {
+            true => Online::default(),
+            false => place.config.online.clone(),
+        };
         let minds = Minds {
             model,
+            online,
             decider,
             checker,
         };
@@ -227,14 +243,16 @@ impl Planning {
         self.place.forgot();
         drop(turn);
         // This one needed no model that could go on with it.
-        if let Some(left) = self.left.take().filter(|_| stop.is_none()) {
+        let mut left = self.left.take();
+        if let Some(last) = left.pop().filter(|_| stop.is_none()) {
+            self.left.replace(left);
             // What they had asked for may be done, so they hear of it now.
-            let title = self.title(left);
+            let title = self.title(last);
             let asked = AskedFor::default().in_the_tongue_of(&title);
             let again = Wanted {
                 asked: Some(asked),
                 trace: self.place.orders(&title, By::Again, Came::now(self.place.clock)),
-                ..Wanted::again(left)
+                ..Wanted::again(last)
             };
             // It has ended, and says why.
             let _ = self.start(again);
@@ -314,8 +332,19 @@ impl Planning {
             Err(refusal) => return self.gave_up(task, refusal.code(), refusal.to_string()),
         };
         self.runner.replace(Rc::downgrade(&run.runner));
+        let online = minds.online.clone();
         let planner = Planner::new(run.runner.clone(), minds, self.briefing(task));
-        let outcome = match run.finish(self.too_late(), planner.run()).await {
+        let says_so = async {
+            online.goes().await;
+            place.client.wire.tell(ev::SAY, &Say { text: OFFLINE.into() });
+            pending::<Infallible>().await
+        };
+        let work = async {
+            // It is large, and whoever waits for it would hold it twice.
+            let Ok(outcome) = unless(says_so, Box::pin(planner.run())).await;
+            outcome
+        };
+        let outcome = match run.finish(self.too_late(), work).await {
             (_, Some(Cut::Stopped)) => return Ending::Stopped,
             (_, Some(Cut::Late)) => Outcome::OutOfTime,
             (outcome, None) => outcome,
@@ -352,14 +381,17 @@ impl Planning {
         let tried = self.tried.take().filter(|(of, _)| *of == task);
         hints.extend(tried.map(|(_, line)| format!("This was tried before you, and it did not work: {line}")));
         hints.extend(place.board.made_room(task).then(|| format!("{AGAIN} {NOT_TWICE}")));
-        hints.extend(self.left.take().map(|left| {
-            format!(
-                "This request stopped another one of theirs that was at work: {:?}. When it is about that, do them as \
+        let left = self.left.take();
+        if !left.is_empty() {
+            let titles: Vec<_> = left.iter().map(|&task| format!("{:?}", self.title(task))).collect();
+            hints.push(format!(
+                "This request stopped another one of theirs that was at work: {}. When it is about that, do them as \
                  one. Else do it first, and then what is left of the other, unless they no longer want that. \
                  {NOT_TWICE}",
-                self.title(left)
-            )
-        }));
+                titles.join(" and ")
+            ));
+        }
+        self.told.replace(left);
         hints.extend(place.client.reported.hint());
         hints.extend(place.config.words.told());
         hints.extend(self.memory.hints(place.clock.now(), place.terms.mode()));
@@ -438,6 +470,29 @@ mod tests {
         );
         assert_eq!(world.services.asked.borrow()[0], "claude-code:m");
         assert!(!world.place.floor.is_busy());
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn without_internet_it_says_so_and_waits_unless_the_model_is_here() {
+        for (model, turns) in [("claude-code:m", 0), ("ollama:m", 1)] {
+            let (world, asked) = World::planning(json!({"mode": "background"}), ["press tab\ndone \"moved on\"\n"]);
+            world.place.config.online.set(false);
+            let how = How {
+                model: Some(model.into()),
+                ..How::default()
+            };
+            let wanted = Wanted {
+                how,
+                ..Wanted::new("go to the next field", Origin::User)
+            };
+            let started = world.session.planning.start(wanted).unwrap();
+            sleep(Duration::from_secs(600)).await;
+            assert_eq!(asked.turns(), turns, "{model}");
+            assert_eq!(world.app.values("say", "text"), vec![OFFLINE; 1 - turns]);
+            world.place.config.online.set(true);
+            started.work.await.unwrap();
+            assert_eq!(world.app.lines(), ["press tab", "done \"moved on\""]);
+        }
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

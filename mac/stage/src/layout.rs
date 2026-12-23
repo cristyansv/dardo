@@ -23,6 +23,10 @@ pub(crate) const BADGE: f64 = 26.0;
 const CLOSE: f64 = 18.0;
 /// Of the button that stops the agent.
 pub(crate) const STOP: f64 = 26.0;
+/// Of the sign that there is no internet, and how far it is from the
+/// companion's middle to its own: in the corner that the dart leaves free.
+pub(crate) const OFFLINE: f64 = 19.0;
+const TO_OFFLINE: Size = Size::new(12.5, 16.5);
 /// What the companion says hangs from its tail, so far from its middle: what
 /// it points at stays free.
 const TO_CAPSULE: Size = Size::new(11.0, 10.0);
@@ -216,6 +220,15 @@ pub(crate) fn stop(middle: Point, display: Rect, zoom: f64) -> Rect {
     let away = Size::new(size.w / 2.0 - BEYOND, TO_CAPSULE.h + ROUND * zoom);
     let at = middle.moved(-to.w * away.w, to.h * away.h);
     inside(size.around(at), display.grown(-EDGE))
+}
+
+/// The sign that there is no internet: over the companion, or under it where
+/// what it says is over it. The dart does not grow with the words, and
+/// neither does this.
+pub(crate) fn offline(middle: Point, display: Rect, zoom: f64) -> Rect {
+    let to = hangs(middle, display, zoom);
+    let at = middle.moved(TO_OFFLINE.w, -to.h * TO_OFFLINE.h);
+    inside(Size::new(OFFLINE, OFFLINE).around(at), display)
 }
 
 /// Whether the companion is at the left of what it says.
@@ -446,6 +459,19 @@ mod tests {
     }
 
     #[test]
+    fn the_sign_without_internet_is_where_nothing_is_said() {
+        let place = |x: f64, y: f64| offline(Point::new(x, y), DISPLAY, 1.0);
+        assert_eq!(place(500.0, 500.0), Rect::new(503.0, 474.0, OFFLINE, OFFLINE));
+        assert_eq!(
+            place(500.0, 900.0),
+            Rect::new(503.0, 907.0, OFFLINE, OFFLINE),
+            "under it"
+        );
+        assert_eq!(place(1508.0, 14.0).x, 1493.0, "all of it shows");
+        assert_eq!(place(1508.0, 14.0).y, 0.0);
+    }
+
+    #[test]
     fn it_grows_away_from_the_companion_and_does_not_jump() {
         let middle = Point::new(1200.0, 900.0);
         for wide in [LINE, 200.0, 450.0] {
@@ -472,6 +498,10 @@ mod tests {
                     assert_eq!(room.with(area), room, "{zoom} at {middle:?}");
                 }
                 assert_eq!(button.common(line), None, "{zoom} at {middle:?}");
+                let sign = offline(middle, display, zoom);
+                for area in [line, most, button] {
+                    assert_eq!(sign.common(area), None, "{zoom} at {middle:?}");
+                }
                 assert!((button.center().y - line.center().y).abs() < 1e-9);
             }
         }

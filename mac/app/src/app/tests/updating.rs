@@ -199,6 +199,20 @@ async fn it_waits_while_somebody_does_something() {
     assert_eq!(tick(&world).await, 0, "they hold the talk keys");
 }
 
+/// They would have to say it once more.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn it_waits_for_what_they_said_without_internet() {
+    let world = listening().await;
+    world.internet(false).await;
+    is_said(&world, "open the mail").await;
+    pass(&world, 600).await;
+    assert_eq!(tick(&world).await, 0, "it waits");
+    world.internet(true).await;
+    assert_eq!(after(&world, 2 * QUIET).await, 0, "somebody thinks about it");
+    words(&world, "agent", "").await;
+    assert_eq!(world.updates.installs.get(), 1);
+}
+
 #[tokio::test(flavor = "local", start_paused = true)]
 async fn it_waits_until_its_speech_model_is_here() {
     let mut world = World::new();

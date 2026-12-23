@@ -119,8 +119,9 @@ pub trait Mac {
     /// Whether the screen is locked, so that nobody sees what is on it.
     fn is_locked(&self) -> bool;
 
-    /// Whether it has a way to the internet. Nobody there is asked.
-    fn is_online(&self) -> bool;
+    /// Whether it has a way to the internet: at once, and each time that
+    /// changes. Nobody there is asked.
+    fn internet(&self) -> (Running, UnboundedReceiver<bool>);
 
     /// Into the clipboard.
     fn copy(&self, text: &str);

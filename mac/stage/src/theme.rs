@@ -165,7 +165,7 @@ impl Look {
     pub fn light(self, mood: Mood) -> [Colour; 5] {
         match mood {
             Mood::Asking => brand::WAITS,
-            Mood::Error => brand::FAILED,
+            Mood::Error | Mood::Offline | Mood::StillOffline => brand::FAILED,
             Mood::Paused => brand::OFF,
             _ => brand::LIGHT,
         }
@@ -178,7 +178,8 @@ impl Look {
         match mood {
             Mood::Paused => [near.faded(0.0), near.faded(0.0)],
             Mood::Idle | Mood::Waking => [middle.faded(0.30), far.faded(0.22)],
-            Mood::Asking | Mood::Error => [middle.faded(0.60), end.faded(0.40)],
+            Mood::Asking | Mood::Error | Mood::Offline => [middle.faded(0.60), end.faded(0.40)],
+            Mood::StillOffline => [middle.faded(0.30), end.faded(0.20)],
             _ => [near.faded(0.60), far.faded(0.45)],
         }
     }

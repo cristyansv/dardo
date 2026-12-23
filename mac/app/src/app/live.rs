@@ -98,6 +98,20 @@ impl Live {
         }
     }
 
+    /// What they said without internet is answered from now on.
+    pub fn can_answer(&mut self) {
+        if let Live::On {
+            voice: Voice::Talked {
+                until,
+                is_answered: false,
+            },
+            ..
+        } = self
+        {
+            *until = Instant::now();
+        }
+    }
+
     /// The brain is through with all that they said until now.
     pub fn answers(&mut self) {
         if let Live::On {

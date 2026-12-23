@@ -5,9 +5,11 @@ use dardo_kernel::testing::{Reply as Script, ScriptedDecider, ScriptedModel};
 use dardo_kernel::{FrameRing, ModelError, SessionClock};
 use dardo_lines::Command;
 use dardo_protocol::Mode;
+use futures_util::future::join;
 use tokio::task::LocalSet;
 use tokio::time::sleep;
 
+use super::ask::CUT_OFF;
 use super::*;
 use crate::circles::AGAIN;
 use crate::journal::Journal;
@@ -43,6 +45,7 @@ fn planner(world: &World, model: &Rc<ScriptedModel>) -> Planner {
     };
     let minds = Minds {
         model: model.clone(),
+        online: world.online.clone(),
         checker: Some(decider.clone()),
         decider: Some(decider),
     };
@@ -324,12 +327,91 @@ async fn a_busy_model_is_asked_once_more_with_the_same_news() {
 
 #[tokio::test(start_paused = true)]
 async fn a_call_that_breaks_after_a_line_ran_is_not_repeated() {
-    let reply = Script {
-        error: Some(ModelError::network("reset")),
-        ..CLICK.into()
+    let breaks = |error| {
+        let reply = Script {
+            error: Some(error),
+            ..CLICK.into()
+        };
+        run(World::new(settings()), [reply, DONE.into()])
     };
-    let run = run(World::new(settings()), [reply, DONE.into()]).await;
+    let run = breaks(ModelError::other("refused")).await;
     assert!(matches!(run.outcome, Outcome::Failed { .. }) && run.model.turns() == 1);
+    // It goes on from there.
+    let run = breaks(ModelError::network("reset")).await;
+    assert_eq!((run.outcome.clone(), run.model.turns()), (done("it is open"), 2));
+    let told = run.prompt(2);
+    assert!(told.contains(CUT_OFF) && told.contains("click 10 10"), "{told}");
+}
+
+/// The internet goes as soon as the model was asked so many times, for ten
+/// minutes.
+async fn run_offline(replies: impl IntoIterator<Item = Script>, asked: usize) -> Run {
+    let world = World::new(settings());
+    world.decider.probability.set(0.6);
+    let model = ScriptedModel::new(replies);
+    let planner = planner(&world, &model);
+    let goes = async {
+        while model.turns() < asked {
+            sleep(Duration::from_millis(100)).await;
+        }
+        world.online.set(false);
+        sleep(Duration::from_secs(600)).await;
+        assert_eq!(model.turns(), asked, "not meanwhile");
+        world.online.set(true);
+    };
+    let ((), outcome) = LocalSet::new().run_until(join(goes, planner.run())).await;
+    Run { world, model, outcome }
+}
+
+/// A program may say it before anybody is sure.
+fn no_way() -> Script {
+    Script {
+        before_first: Duration::from_secs(1),
+        between: Duration::from_secs(1),
+        ..ModelError::other("no way to it").into()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_internet_a_run_waits() {
+    let run = run_offline([DONE.into()], 0).await;
+    assert_eq!((run.outcome.clone(), run.model.turns()), (done("it is open"), 1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reply_that_loses_the_internet_goes_on_from_what_it_did() {
+    let long = Script {
+        deltas: [CLICK, "click 20 20\n"].map(Into::into).into(),
+        between: Duration::from_secs(9),
+        ..Script::default()
+    };
+    let fails = Script {
+        deltas: vec![CLICK.into()],
+        before_first: Duration::ZERO,
+        ..no_way()
+    };
+    for reply in [long, fails] {
+        let run = run_offline([reply, DONE.into()], 1).await;
+        assert_eq!((run.outcome.clone(), run.model.turns()), (done("it is open"), 2));
+        assert_eq!(run.ran(), ["click 10 10", "done \"it is open\""]);
+        assert!(run.prompt(2).contains(CUT_OFF));
+    }
+}
+
+/// It has written nothing yet.
+#[tokio::test(start_paused = true)]
+async fn a_model_that_loses_the_internet_is_asked_again_with_the_same_news() {
+    let late = Script {
+        before_first: Duration::from_secs(9),
+        ..DONE.into()
+    };
+    for reply in [late, no_way()] {
+        let run = run_offline(["click 10 10\nclick 5000 1\n".into(), reply, DONE.into()], 2).await;
+        assert_eq!((run.outcome.clone(), run.model.turns()), (done("it is open"), 3));
+        assert!(run.prompt(2).contains("rejected"));
+        let told = run.prompt(3);
+        assert!(told.contains("rejected") && !told.contains(CUT_OFF), "{told}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

@@ -2,7 +2,6 @@
 
 use std::cell::RefCell;
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, UdpSocket};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -11,11 +10,11 @@ use std::thread::{self, JoinHandle};
 use dardo_app::{Guard, Running};
 use dardo_eyes::{Eyes, Options, Seen, Sight};
 use dardo_hands::{Hands, Layout, MacFrames, MacWorkspace, Quartz, Runner, Takeover, Tap, Tolerance};
-use dardo_system::{Desk, OwnWindows};
+use dardo_system::{Desk, Internet, OwnWindows};
 use dardo_voice::{Access, Permission};
 use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
 use objc2_foundation::NSString;
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 pub struct Mac {
     desk: Arc<dyn Desk>,
@@ -105,13 +104,12 @@ impl dardo_app::Mac for Mac {
         dardo_system::is_locked()
     }
 
-    fn is_online(&self) -> bool {
-        // Any two that are far away.
-        let far = [
-            Ipv4Addr::new(1, 1, 1, 1).into(),
-            Ipv6Addr::new(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111).into(),
-        ];
-        far.into_iter().any(is_reachable)
+    fn internet(&self) -> (Running, UnboundedReceiver<bool>) {
+        let (told, news) = unbounded_channel();
+        let running = Internet::watch(move |is_there| {
+            let _ = told.send(is_there);
+        });
+        (Box::new(running), news)
     }
 
     fn copy(&self, text: &str) {
@@ -121,16 +119,6 @@ impl dardo_app::Mac for Mac {
         let kind = unsafe { NSPasteboardTypeString };
         clipboard.setString_forType(&NSString::from_str(text), kind);
     }
-}
-
-/// Nothing is sent: macOS only looks for the way there.
-fn is_reachable(there: IpAddr) -> bool {
-    let here: IpAddr = match there {
-        IpAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
-        IpAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
-    };
-    let socket = UdpSocket::bind((here, 0));
-    socket.and_then(|socket| socket.connect((there, 443))).is_ok()
 }
 
 struct Watching {
@@ -189,11 +177,6 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-
-    #[test]
-    fn there_is_always_a_way_to_this_mac() {
-        assert!(is_reachable(Ipv4Addr::LOCALHOST.into()) && is_reachable(Ipv6Addr::LOCALHOST.into()));
-    }
 
     #[test]
     fn the_app_does_not_end_before_the_eyes_have_closed() {

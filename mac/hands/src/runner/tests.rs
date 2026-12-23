@@ -1,9 +1,12 @@
 mod aside;
+mod closes;
+mod moves;
 mod tab;
 
 use std::collections::VecDeque;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 use std::time::Duration;
 
 use dardo_lines::keys::Key;
@@ -70,6 +73,19 @@ fn world() -> World {
 }
 
 impl World {
+    /// So long after so many events, this happens on the Mac.
+    fn later(&self, events: usize, after: Duration, happens: impl FnOnce(&FakeDesk) + Send + 'static) {
+        let desk = self.desk.clone();
+        let mut happens = Some(happens);
+        self.sent.after(events, move || {
+            let (desk, happens) = (desk.clone(), happens.take().expect("once"));
+            thread::spawn(move || {
+                thread::sleep(after);
+                happens(&desk);
+            });
+        });
+    }
+
     fn run(&mut self, order: Order, scope: &Scope) -> Result<Done, Refusal> {
         self.runner.run(&order, scope, &self.brake.ticket())
     }

@@ -35,6 +35,8 @@ pub struct View {
     /// Why nobody hears them although they want it, when `problem` and `asks`
     /// do not say it. It goes on by itself once it can.
     pub live_waits: Option<Notice>,
+    /// There is no internet, and what needs it waits until it is back.
+    pub is_offline: bool,
     pub rehearsal: Option<Rehearsal>,
     /// The newest first.
     pub tasks: Arc<Vec<Task>>,
@@ -68,6 +70,8 @@ pub enum Status {
     /// See [`View::problem`] and [`View::asks`].
     NeedsYou,
     Starting,
+    /// Nothing comes of what they say until the internet is back.
+    Offline,
     /// Live is off: they hold the talk keys while they speak.
     Ready,
     Listening,
@@ -89,6 +93,14 @@ impl View {
     /// All of it in one word, for the icon in the menu bar and for whoever
     /// opens the box.
     pub fn status(&self) -> Status {
+        match self.does() {
+            Status::Starting | Status::Listening | Status::Thinking if self.is_offline => Status::Offline,
+            status => status,
+        }
+    }
+
+    /// The same, whether or not there is internet.
+    fn does(&self) -> Status {
         let hears = self.live_waits.is_none() && matches!(self.talk, Talk::Held | Talk::Live { .. });
         match self.doing {
             Some(Label::Asking) => Status::Asking,
@@ -207,6 +219,34 @@ mod tests {
             ..ready.clone()
         };
         assert_eq!(broken.status(), Status::NeedsYou);
+    }
+
+    #[test]
+    fn without_internet_it_does_only_what_needs_none() {
+        for (doing, talk, status) in [
+            (None, Talk::Off, Status::Offline),
+            (Some(Label::Listening), Talk::Held, Status::Offline),
+            (Some(Label::Listening), Talk::LiveStarts, Status::Offline),
+            (Some(Label::Thinking), Talk::Off, Status::Offline),
+            (Some(Label::Listening), Talk::Off, Status::Ready),
+            (Some(Label::Paused), Talk::Off, Status::Paused),
+            (Some(Label::Working), Talk::Held, Status::Working),
+            (Some(Label::Asking), Talk::Held, Status::Asking),
+        ] {
+            let view = View {
+                doing,
+                talk,
+                is_offline: true,
+                ..View::default()
+            };
+            assert_eq!(view.status(), status, "{doing:?}");
+        }
+        let asks = View {
+            asks: true,
+            is_offline: true,
+            ..View::default()
+        };
+        assert_eq!(asks.status(), Status::NeedsYou, "they can say yes meanwhile");
     }
 
     #[test]

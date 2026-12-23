@@ -93,6 +93,8 @@ impl App {
         let is_busy = self.is_at_work()
             || self.wants_anything()
             || self.live.is_in_talk()
+            // What they said may wait for it.
+            || !self.mind.online.is()
             || self.show.stage.is_read(now())
             || errands.any(|errand| self.errands.is_under_way(errand));
         let quiet = if self.has_open_windows() { LEFT_OPEN } else { QUIET };

@@ -27,7 +27,7 @@ pub(super) struct Noted {
 }
 
 /// How each of them is. `None`: there is nothing to say about it.
-type Lines = [Option<String>; 7];
+type Lines = [Option<String>; 8];
 
 impl App {
     pub(super) fn begin_diary(&mut self) {
@@ -88,12 +88,18 @@ impl App {
         let problem = view.problem.as_ref().map(|problem| &problem.notice.short);
         let waits = view.live_waits.as_ref().map(|notice| &notice.short);
         let newer = view.update.as_ref().and_then(Update::release);
+        let internet = if self.mind.online.is() {
+            "There is internet"
+        } else {
+            "No internet"
+        };
         [
             Some(format!("The talk keys are {keys}")),
             // That it opens is told once it does.
             (!is_open).then(|| "The microphone closes".into()),
             Some(live),
             Some(doing.into()),
+            Some(internet.into()),
             Some(problem.map_or_else(|| "No problem any more".into(), |why| format!("Problem: {why}"))),
             waits.map(|why| format!("Problem: {why}")),
             newer.map(|release| format!("Version {} is there", release.version)),

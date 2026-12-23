@@ -115,6 +115,24 @@ pub fn is_screenshot(keys: &[Key]) -> bool {
     keys == ["3", "cmd", "shift"]
 }
 
+/// What is gone after some keys of a Mac.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Closes {
+    /// A tab, a window or all windows of an app.
+    Window,
+    App,
+}
+
+pub fn closes(keys: &[Key]) -> Option<Closes> {
+    let mut keys: Vec<&str> = keys.iter().map(|key| unside(key)).collect();
+    keys.sort_unstable();
+    match keys[..] {
+        ["cmd", "w"] | ["cmd", "shift", "w"] | ["cmd", "option", "w"] => Some(Closes::Window),
+        ["cmd", "q"] => Some(Closes::App),
+        _ => None,
+    }
+}
+
 /// `cmd` for `rightcmd`: the one on the left does the same.
 pub fn unside(key: &str) -> &str {
     key.strip_prefix("right").filter(|left| !left.is_empty()).unwrap_or(key)
@@ -180,6 +198,23 @@ mod tests {
             "cmd+shift+option+3",
         ] {
             assert!(!takes_one(keys), "{keys}");
+        }
+    }
+
+    #[test]
+    fn some_keys_close_what_is_in_front() {
+        for (keys, expected) in [
+            ("cmd+w", Some(Closes::Window)),
+            ("w+rightcmd", Some(Closes::Window)),
+            ("shift+cmd+w", Some(Closes::Window)),
+            ("cmd+alt+w", Some(Closes::Window)),
+            ("cmd+q", Some(Closes::App)),
+            // A word is gone in a terminal.
+            ("ctrl+w", None),
+            ("cmd+ctrl+q", None),
+            ("w", None),
+        ] {
+            assert_eq!(closes(&combo(keys, false).unwrap()), expected, "{keys}");
         }
     }
 

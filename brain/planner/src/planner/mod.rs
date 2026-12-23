@@ -13,6 +13,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use dardo_kernel::job::unless;
+use dardo_kernel::online::Online;
 use dardo_kernel::{Decider, Frame, Model};
 use serde_json::json;
 use tokio::time::Instant;
@@ -49,6 +50,8 @@ pub struct Briefing {
 /// Who thinks during a run.
 pub struct Minds {
     pub model: Rc<dyn Model>,
+    /// Whether it can be reached.
+    pub online: Online,
     /// Judges the screen while the model works. Without one nobody notices
     /// that a plan is stale or that the task is already complete.
     pub decider: Option<Rc<dyn Decider>>,
@@ -123,13 +126,21 @@ impl Planner {
         let changes = self.parts().ring.changes();
         let mut tried = Tried::default();
         let shown = loop {
+            // The screen may be another one by then.
+            self.minds.online.comes().await;
             let frames = match self.frames().await {
                 Ok(frames) => frames,
                 Err(why) => return Break(Outcome::failed(why)),
             };
             match self.ask(n, &frames, maybe_done && !tried.any()).await {
-                Ok(()) => break frames.last().cloned(),
+                Ok(true) => break frames.last().cloned(),
+                // The next turn goes on from what it did.
+                Ok(false) => {
+                    self.settle().await;
+                    return Continue(false);
+                }
                 Err(Cut::Done) => return Break(Outcome::Done { summary: None }),
+                Err(Cut::Failed(_, 0)) if !self.minds.online.is() => {}
                 Err(Cut::Failed(error, lines)) => {
                     if lines > 0 || !self.worth_another_try(&error, &mut tried).await {
                         return Break(self.call_failed(&error, &tried));

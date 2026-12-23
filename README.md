@@ -126,6 +126,9 @@ a screenshot".
   people, places. It hears them better then, and writes them as you do. You can
   also say "learn Supabase". If it got one wrong, say so, and that one is gone.
   The names of your apps it knows by itself.
+- **Without internet** its arrow is red, with a small sign beside it. It still
+  hears you, and does what needs no thinking. The rest waits, and it goes on when
+  the internet is back.
 - "**Stop**", or **Esc twice**, stops everything. When nothing runs and you are
   talking, as on a phone call, Esc twice mutes the microphone, and Esc twice again
   unmutes it.

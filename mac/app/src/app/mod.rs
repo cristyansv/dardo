@@ -6,6 +6,7 @@ mod asking;
 mod bringing;
 mod diary;
 mod hearing;
+mod internet;
 mod live;
 mod patience;
 mod recording;
@@ -154,6 +155,9 @@ enum Request {
 enum Errand {
     Providers,
     Claude,
+    Internet,
+    /// Until it is sure that there is none.
+    Offline,
     Download,
     /// What the user said, as this Mac understands it.
     Words,
@@ -252,6 +256,7 @@ impl App {
             is_replaced: false,
         };
         app.look_at_permissions();
+        app.watch_internet();
         app.show_as_chosen();
         app.say_if_updated();
         app.look_at_recordings();
@@ -357,6 +362,7 @@ impl App {
         // What they say may be a no to what is about to happen.
         let talks = self.is_unheard || self.wants.pressed.is_some();
         self.show.stage.hold(talks, now());
+        self.show_internet();
         self.fetch_speech_model();
         self.look_for_needs();
         self.look_for_updates();

@@ -23,6 +23,7 @@ pub(crate) fn in_words(why: &str) -> Cow<'_, str> {
     let about = why.split_once(':').map_or("", |(_, about)| about.trim());
     Cow::Borrowed(match code {
         NotDone::AxFocusFailed => "the field does not take the keys",
+        NotDone::AsksFirst => "the app asks something first",
         NotDone::BackgroundFocus => "it would bring its app to the front",
         NotDone::BadCommand if !about.is_empty() => about,
         NotDone::BadCommand => "this app cannot do that",
@@ -38,6 +39,8 @@ pub(crate) fn in_words(why: &str) -> Cow<'_, str> {
         NotDone::NoSuchText => "nothing there has these words",
         NotDone::NoTab => "no tab or window by that name",
         NotDone::NoTargetApp => "there is no app to do it in",
+        NotDone::NotClosed => "it is still open",
+        NotDone::NotMoved => "the tab is not where it was dropped",
         NotDone::OffTargetApp | NotDone::OffTargetElement => "this session only acts in its target app",
         NotDone::OffTargetWindow => "that place is covered, or outside of the app",
         NotDone::OpenFailed => "it did not open",

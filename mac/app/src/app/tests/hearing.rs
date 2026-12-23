@@ -195,15 +195,15 @@ async fn it_is_tried_again_after_a_while() {
 #[tokio::test(flavor = "local", start_paused = true)]
 async fn without_internet_it_says_only_that() {
     let mut world = new_here();
-    world.mac.offline.set(true);
+    world.mac.online(false);
     world.start();
     settle().await;
     ends(&world, Err("no server answered")).await;
     let waits = world.view().live_waits.unwrap();
-    assert_eq!(waits.full, "No internet. I go on when it is back.");
+    assert_eq!(waits.full, "No internet. I'll go on when it's back.");
     assert_eq!(comes(&world), Some((EAR.into(), Err(waits.full))));
     sleep(Duration::from_secs(11)).await;
-    world.mac.offline.set(false);
+    world.internet(true).await;
     ends(&world, Ok(())).await;
     assert_eq!((world.view().live_waits, world.sound.is_open()), (None, true));
 }

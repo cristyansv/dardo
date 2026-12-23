@@ -11,7 +11,7 @@ use super::*;
 const MUSIC: i32 = 700;
 
 /// A bar in which the pressed tab is the one that is on.
-fn bar(names: &[&str], on: usize) -> (Arc<FakeElement>, Vec<Arc<FakeElement>>) {
+pub(super) fn bar(names: &[&str], on: usize) -> (Arc<FakeElement>, Vec<Arc<FakeElement>>) {
     let tab = |name: &&str| FakeElement::new("AXRadioButton").titled(name).doing(&["AXPress"]);
     let tabs: Vec<_> = names.iter().map(tab).collect();
     let all: Vec<_> = tabs.iter().map(Arc::downgrade).collect();
@@ -28,13 +28,13 @@ fn bar(names: &[&str], on: usize) -> (Arc<FakeElement>, Vec<Arc<FakeElement>>) {
     (FakeElement::new("AXTabGroup").around(&tabs), tabs)
 }
 
-fn window(name: &str, inside: &[Arc<FakeElement>]) -> Arc<FakeElement> {
+pub(super) fn window(name: &str, inside: &[Arc<FakeElement>]) -> Arc<FakeElement> {
     let window = FakeElement::new("AXWindow").titled(name).around(inside);
     window.taking(&["AXMain", "AXMinimized"]).doing(&["AXRaise"])
 }
 
 /// The app has these windows. The one that was made its main one last is.
-fn has(world: &World, pid: i32, windows: &[Arc<FakeElement>]) -> Arc<FakeElement> {
+pub(super) fn has(world: &World, pid: i32, windows: &[Arc<FakeElement>]) -> Arc<FakeElement> {
     let app = FakeElement::new("AXApplication").of(pid).around(windows);
     let listed = windows.iter().map(|window| window.clone() as Handle).collect();
     let app = app.with("AXWindows", Attribute::Elements(listed));

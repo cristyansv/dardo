@@ -23,6 +23,9 @@ pub struct History {
     supposed: Option<usize>,
     /// The model was told something that did not stand.
     misled: bool,
+    /// They asked for something, and the model cannot be told now. Nothing is
+    /// forgotten until it is.
+    pub waits: bool,
 }
 
 impl History {
@@ -42,8 +45,9 @@ impl History {
     fn add(&mut self, role: Role, text: String) {
         self.messages.push_back(Message::new(role, text));
         self.supposed = self.supposed.map(|n| n + 1);
-        if self.messages.len() > KEPT {
-            self.messages.pop_front();
+        if !self.waits {
+            let old = self.messages.len().saturating_sub(KEPT);
+            self.messages.drain(..old);
         }
     }
 
@@ -68,6 +72,7 @@ impl History {
     /// What to tell the model now. `all`: it remembers nothing.
     pub fn next_message(&mut self, all: bool) -> String {
         let (new, misled) = (take(&mut self.new), take(&mut self.misled));
+        self.waits = false;
         if all {
             return self.whole();
         }
@@ -152,5 +157,18 @@ mod tests {
         }
         assert!(history.next_message(false).starts_with("message 5\n\nmessage 6"));
         assert!(!history.next_message(true).contains("message 4\n"));
+    }
+
+    #[test]
+    fn forgets_nothing_that_the_model_waits_for() {
+        let mut history = History::default();
+        history.tell("open the mail");
+        history.waits = true;
+        for i in 0..5 * KEPT {
+            history.tell(format!("message {i}"));
+        }
+        assert!(history.next_message(false).starts_with("open the mail\n\nmessage 0\n"));
+        history.wrote("press tab");
+        assert!(!history.next_message(true).contains("open the mail"), "it was told");
     }
 }

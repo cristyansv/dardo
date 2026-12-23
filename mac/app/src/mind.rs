@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use dardo_kernel::Config;
 use dardo_kernel::config::{Env, Words};
+use dardo_kernel::online::Online;
 use dardo_kernel::phrases::Phrases;
 
 use crate::choice::Choice;
@@ -20,6 +21,8 @@ pub struct Mind {
     pub phrases: Phrases,
     /// The names of the apps on this Mac, for every brain.
     pub apps: Words,
+    /// Whether there is internet: every brain waits for it.
+    pub online: Online,
     /// Every brain has them, and they change while it runs.
     words: Words,
     /// What they were in the settings.
@@ -43,6 +46,7 @@ impl Mind {
             choice: Choice::default(),
             phrases: Phrases::default(),
             apps: Words::default(),
+            online: Online::default(),
             words: Words::default(),
             chosen: vec![],
             is_done: false,
@@ -85,6 +89,7 @@ impl Mind {
         config.words = self.words.clone();
         config.phrases = self.phrases.clone();
         config.apps = self.apps.clone();
+        config.online = self.online.clone();
         let config = Rc::new(config);
         Ok(Thinker {
             brain: self.brains.start(config.clone()),

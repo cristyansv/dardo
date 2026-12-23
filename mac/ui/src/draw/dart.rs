@@ -28,7 +28,7 @@ pub fn draw(area: NSRect, side: f64, light: Light) {
 fn lit(dart: &NSBezierPath, needle: &NSBezierPath, light: Light, glow: f64) {
     let colours = look::light(light);
     let share = match light {
-        Light::Usual | Light::Waits => 0.45,
+        Light::Usual | Light::Waits | Light::Offline => 0.45,
         Light::Bright => 0.9,
         Light::Off => 0.0,
     };

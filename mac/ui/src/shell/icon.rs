@@ -71,6 +71,7 @@ fn sign(status: Status) -> Sign {
         Status::Listening => Sign::Hears,
         Status::Thinking | Status::Working => Sign::Works,
         Status::NeedsYou | Status::Asking => Sign::Waits,
+        Status::Offline => Sign::Offline,
         Status::Starting | Status::Paused => Sign::Off,
     }
 }
@@ -106,6 +107,7 @@ mod tests {
             assert_eq!(sign(view.status()), says, "{doing:?}");
         }
         assert_eq!(sign(Status::NeedsYou), Sign::Waits);
+        assert_eq!(sign(Status::Offline), Sign::Offline);
         assert_eq!(sign(View::default().status()), Sign::Off, "it starts");
     }
 }

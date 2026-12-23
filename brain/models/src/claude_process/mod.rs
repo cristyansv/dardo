@@ -124,7 +124,13 @@ impl ClaudeProcess {
                     Event::Answered => return Ok(None),
                     Event::Over(how) => return how.map(|()| None),
                     Event::Started => timing.mark_headers(),
-                    Event::Other => {}
+                    // It asks again by itself where the connection was lost, and
+                    // the two in one would be other commands.
+                    Event::Begins if timing.first_token().is_some() => {
+                        let why = "Claude Code lost the connection in the middle of its reply";
+                        return Err(ModelError::network(why));
+                    }
+                    Event::Begins | Event::Other => {}
                 }
             }
         });
@@ -240,7 +246,7 @@ fn not_available() -> ModelError {
 mod tests {
     use super::*;
     use crate::testing::{Stub, counted, frame, until};
-    use futures_util::TryStreamExt;
+    use futures_util::{StreamExt, TryStreamExt};
 
     fn started(stub: &Stub) -> ClaudeProcess {
         ClaudeCode::new(&stub.env()).start("m", None, "SYS").unwrap()
@@ -284,6 +290,20 @@ mod tests {
             stub.messages(),
             [json!({"type": "user", "message": {"role": "user", "content": content}})]
         );
+    }
+
+    #[tokio::test]
+    async fn a_reply_that_begins_once_more_is_broken_off() {
+        let begins = "event '{\"type\":\"stream_event\",\"event\":{\"type\":\"message_start\"}}'";
+        let again = "say 'press tab\\n'; say 'press sp'";
+        // Nothing was written yet the first time.
+        let stub = Stub::claude(&format!(
+            "start; {begins}; {begins}; {again}; {begins}; {again}; stop; result"
+        ));
+        let (mut process, timing) = (started(&stub), StreamTiming::start());
+        let pieces: Vec<_> = process.ask("x", &[], &timing).collect().await;
+        let lost = ModelError::network("Claude Code lost the connection in the middle of its reply");
+        assert_eq!(pieces, [Ok("press tab\n".into()), Ok("press sp".into()), Err(lost)]);
     }
 
     #[tokio::test]

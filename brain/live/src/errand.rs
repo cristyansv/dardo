@@ -2,6 +2,7 @@
 //! what the user wants, and sees the screen again only where it has to.
 
 use dardo_kernel::Conversation;
+use dardo_kernel::online::Online;
 use tokio::sync::SetOnce;
 use tokio::sync::mpsc::unbounded_channel;
 
@@ -14,6 +15,8 @@ pub struct Errand {
     /// It was told the [`crate::instructions`].
     pub model: Box<dyn Conversation>,
     pub finder: Finder,
+    /// Whether the model can be reached.
+    pub online: Online,
     /// Replies that it may write.
     pub steps: usize,
 }
@@ -25,7 +28,7 @@ impl Errand {
         let (desk, eyes) = (self.finder.desk.clone(), self.finder.eyes.clone());
         // Nobody waits for a task that it hands over.
         let tools = Tools::new(desk, Targets::new(self.finder), unbounded_channel().0);
-        let mut mind = Mind::new(self.model, tools, eyes, self.steps);
+        let mut mind = Mind::new(self.model, tools, eyes, self.online, self.steps);
         about.push(format!("[the user asks] {asked}"));
         mind.history.tell(about.join("\n\n"));
         mind.answer(Some(asked), true, &SetOnce::new_with(Some(()))).await
@@ -49,6 +52,7 @@ mod tests {
         let errand = Errand {
             model: Box::new(model.clone()),
             finder: world.finder(),
+            online: world.online.clone(),
             steps: 8,
         };
         let ended = errand

@@ -50,7 +50,7 @@ impl Figure {
         for part in body(canvas, mood) {
             figure.addSublayer(&part);
         }
-        if matches!(mood, Mood::Idle | Mood::Paused) {
+        if matches!(mood, Mood::Idle | Mood::Paused | Mood::StillOffline) {
             layer.setAffineTransform(grown(AT_REST));
         }
         breathe(canvas, &figure, mood);
@@ -199,6 +199,8 @@ mod tests {
             Mood::Idle,
             Mood::Waking,
             Mood::Listening,
+            Mood::Offline,
+            Mood::StillOffline,
             Mood::Paused,
             Mood::Error,
             Mood::Done,

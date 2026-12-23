@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use dardo_gate::{Question, Reply};
 use dardo_kernel::config::Words;
+use dardo_kernel::online::Online;
 use dardo_kernel::{Frame, FrameRing, SessionClock};
 use dardo_lines::{Area, Element};
 use dardo_picture::Picture;
@@ -90,6 +91,7 @@ pub struct World {
     pub ring: Rc<FrameRing>,
     pub hold: Rc<FrameHold>,
     pub clock: SessionClock,
+    pub online: Online,
 }
 
 impl World {
@@ -103,6 +105,7 @@ impl World {
             ring: Rc::new(FrameRing::new(8)),
             hold: Rc::default(),
             clock: SessionClock::start(),
+            online: Online::default(),
         };
         world.push_screen(0.0, None);
         world

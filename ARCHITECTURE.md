@@ -32,6 +32,7 @@ may run, and checks what came of it.
    request begins with ("open Notes and ...") opens while Claude reads the rest.
    After an order that was about a screen that kept still, Claude gets the next
    picture when the user begins to talk, and the words alone when they are there.
+   Without internet it is asked once that is back, with all they said until then.
 4. A long job that Live hands over goes the same way, beside the conversation.
    Other models and other modes are for `planner`. Before each step it shows the
    model the newest picture and a list of what can be pressed in it. When the
@@ -41,9 +42,11 @@ may run, and checks what came of it.
    runs around it. What the user asked for in their own words passes. What else
    sends, deletes or closes is announced, and runs unless they stop it.
 6. The app does it and says what came of it. A window of its own that is in the
-   way, such as the settings, steps aside first: no picture shows it. What a line
-   sent and is still in its field, or waits in the queue of Claude Code, was not
-   sent: nobody is told that it was.
+   way, such as the settings, steps aside first: no picture shows it. A line is
+   done when the app shows what it was for: the field is empty after a text was
+   sent, the tab is gone after cmd+w, a dragged tab is where it was dropped.
+   Else it has failed and says why (`not_done` in `protocol`), the model looks
+   again, and nobody is told that it is done.
 
 ## Crates
 

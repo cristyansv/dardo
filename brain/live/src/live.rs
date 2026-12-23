@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use dardo_gate::{Question, stops_nothing};
 use dardo_kernel::job::unless;
+use dardo_kernel::online::Online;
 use dardo_kernel::phrases::Phrases;
 use dardo_kernel::speech::Samples;
 use dardo_kernel::{Conversation, Job, ModelError, Recognizer, SpeechError};
@@ -37,6 +38,8 @@ const INTERRUPTED: &str = "[Dardo note] Those words interrupted what you were do
 pub struct Parts {
     /// It was told the [`crate::instructions`].
     pub model: Box<dyn Conversation>,
+    /// Whether it can be reached.
+    pub online: Online,
     pub speech: Rc<dyn Recognizer>,
     /// Where all that they say goes.
     pub phrases: Phrases,
@@ -76,7 +79,7 @@ impl Live {
             notes,
             user: User::new(desk.clone()),
             // As many replies as it takes: the user hears and sees what goes on.
-            mind: Mind::new(parts.model, tools, eyes, usize::MAX),
+            mind: Mind::new(parts.model, tools, eyes, parts.online, usize::MAX),
             soon: if parts.ultra_fast { Duration::ZERO } else { SOON },
             desk,
         };
@@ -359,21 +362,23 @@ impl Talk {
         self.mind.history.tell(note);
     }
 
-    /// "The next one" can be about what is under way, or was asked.
+    /// "The next one" can be about what is under way, waits or was asked.
     fn goes_on(&self) -> bool {
-        self.user.interrupted.is_some() || self.mind.asks
+        self.user.interrupted.is_some() || self.mind.history.waits || self.mind.asks
     }
 
     /// What the words so far ask for.
     fn words(&mut self) -> Option<Task> {
         let (said, interrupted, goes_on) = (self.user.words(), self.user.interrupted, self.user.goes_on);
-        if is_stop(said) || is_mute(said) || said.is_empty() && interrupted.is_none() {
+        let waits = self.mind.history.waits;
+        if is_stop(said) || is_mute(said) || said.is_empty() && interrupted.is_none() && !waits {
             return None;
         }
         if self.desk.is_unfinished(said) {
             self.sounds.ears.wait();
         }
-        let order = if goes_on { None } else { self.desk.order(said) };
+        // What needs no model does not wait with the rest.
+        let order = if goes_on && !waits { None } else { self.desk.order(said) };
         let history = &mut self.mind.history;
         history.suppose();
         if said.is_empty() {
@@ -475,7 +480,8 @@ impl Talk {
                 if was_waiting {
                     self.desk.tell(News::HeldBack);
                 }
-                if sure {
+                // Nothing was under way while it only waited.
+                if sure && !self.mind.history.waits {
                     self.user.interrupted = Some(note);
                 }
                 self.mind.break_off(why, was_waiting);
@@ -493,12 +499,14 @@ impl Talk {
 #[cfg(test)]
 mod tests {
     use dardo_gate::Reply as Says;
+    use dardo_kernel::online::OFFLINE;
     use dardo_kernel::testing::{Reply, ScriptedModel, ScriptedRecognizer};
     use tokio::task::LocalSet;
 
     use super::*;
     use crate::desk::Ordered;
     use crate::failure::Failure;
+    use crate::mind::WAITED;
     use crate::testing::{World, quiet, speech};
 
     const PRESS: &str = "press tab\nDONE All set.";
@@ -534,6 +542,7 @@ mod tests {
             let phrases = Phrases::default();
             let parts = Parts {
                 model: Box::new(model.clone()),
+                online: world.online.clone(),
                 speech,
                 phrases: phrases.clone(),
                 silence: Duration::from_millis(500),
@@ -564,6 +573,12 @@ mod tests {
             self.world.show_another();
             self.hear(speech(300)).await;
             self.hear(quiet(700)).await;
+        }
+
+        /// For good, as far as anybody knows.
+        async fn loses_internet(&self) {
+            self.world.online.set(false);
+            self.hear(quiet(2000)).await;
         }
 
         fn lines(&self) -> Vec<String> {
@@ -1508,6 +1523,132 @@ mod tests {
                 sleep(Duration::from_secs(9)).await;
                 assert_eq!((call.lines(), call.model.turns()), (vec![], 1));
                 assert_eq!(call.world.desk.stops.get(), 1);
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_they_say_without_internet_is_one_request_once_it_is_back() {
+        LocalSet::new()
+            .run_until(async {
+                let call = Call::start(ok(&["open the mail", "and answer Ana"]), [PRESS]).await;
+                call.loses_internet().await;
+                call.hear(speech(600)).await;
+                call.hear(quiet(400)).await;
+                assert_eq!(call.news().pop(), Some(heard("open the mail", false)), "they may go on");
+                call.hear(quiet(200)).await;
+                assert_eq!(call.news().pop(), Some(says(OFFLINE)));
+                call.hear(quiet(60_000)).await;
+                call.say().await;
+                let news = call.news();
+                assert!(!news.contains(&says(OFFLINE)), "once is enough");
+                let more = News::Heard {
+                    words: "and answer Ana".into(),
+                    complete: true,
+                    goes_on: true,
+                };
+                assert!(news.contains(&more), "{news:?}");
+                call.hear(quiet(60_000)).await;
+                assert_eq!((call.model.turns(), call.world.desk.through.get()), (0, 0));
+                call.world.online.set(true);
+                call.hear(quiet(40)).await;
+                let both =
+                    format!("[the user said] open the mail\n\n[user]\n[the user said] and answer Ana\n\n{WAITED}");
+                let told = call.model.prompt(0);
+                assert!(told.contains(&both), "{told}");
+                assert_eq!((call.model.turns(), call.lines()), (1, vec!["press tab".to_owned()]));
+                assert_eq!(call.world.desk.through.get(), 1, "with both");
+            })
+            .await;
+    }
+
+    /// It comes back while they still talk.
+    #[tokio::test(start_paused = true)]
+    async fn nothing_begins_over_their_words_when_the_internet_is_back() {
+        for (more, both) in [("and answer Ana", true), ("(cough)", false)] {
+            LocalSet::new()
+                .run_until(async {
+                    let call = Call::start(ok(&["open the mail", more]), [PRESS]).await;
+                    call.loses_internet().await;
+                    call.say().await;
+                    call.hear(speech(300)).await;
+                    call.world.online.set(true);
+                    call.hear(speech(600)).await;
+                    assert_eq!(call.model.turns(), 0, "{more}");
+                    call.hear(quiet(700)).await;
+                    assert_eq!((call.model.turns(), call.lines().len()), (1, 1), "{more}");
+                    let told = call.model.prompt(0);
+                    assert!(told.contains("[the user said] open the mail"), "{told}");
+                    assert_eq!(told.contains("[the user said] and answer Ana"), both, "{told}");
+                    assert!(told.contains(WAITED) && !told.contains("interrupted"), "{told}");
+                })
+                .await;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_a_stop_ends_what_waits_for_the_internet() {
+        for (then, turns) in [
+            (Some(Ok("(cough)")), 1),
+            // Nobody knows what they said then.
+            (Some(Err(SpeechError::Status(500))), 1),
+            (Some(Ok("stop")), 0),
+            // With a key.
+            (None, 0),
+        ] {
+            LocalSet::new()
+                .run_until(async {
+                    let words = then.clone().map(|words| words.map(String::from));
+                    let said = ok(&["delete the last mail"]).into_iter().chain(words);
+                    let call = Call::start(said, [PRESS, "SILENT"]).await;
+                    call.loses_internet().await;
+                    call.say().await;
+                    match then {
+                        Some(_) => call.say().await,
+                        None => call.live.stop(),
+                    }
+                    call.hear(quiet(60_000)).await;
+                    call.world.online.set(true);
+                    call.hear(quiet(1000)).await;
+                    assert_eq!((call.model.turns(), call.lines().len()), (turns, turns), "{then:?}");
+                    // That was all of it.
+                    call.say().await;
+                    assert_eq!(call.model.turns(), turns, "{then:?}: only a noise");
+                })
+                .await;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_needs_no_model_is_done_while_a_request_waits() {
+        LocalSet::new()
+            .run_until(async {
+                let call = Call::start(ok(&["open the mail", "louder", "next song"]), [PRESS]).await;
+                call.loses_internet().await;
+                call.say().await;
+                call.news();
+                let desk = &call.world.desk;
+                let done = Ordered::Done("press volumeup (ok)".into());
+                let failed = Ordered::Failed("Another app has the keys.".into());
+                desk.orders.borrow_mut().extend([done, failed]);
+                call.say().await;
+                assert_eq!(desk.ordered.take(), ["louder"]);
+                assert!(!call.news().contains(&says(OFFLINE)), "it is done");
+                call.say().await;
+                assert_eq!(desk.ordered.take(), ["next song"]);
+                assert_eq!(call.news().pop(), Some(says("Another app has the keys.")));
+                assert_eq!((call.model.turns(), desk.through.get()), (0, 0));
+                call.world.online.set(true);
+                call.hear(quiet(40)).await;
+                let told = call.model.prompt(0);
+                for part in [
+                    "[the user said] open the mail",
+                    "[Dardo note] That is done: press volumeup (ok).",
+                    "[Dardo note] That did not work: Another app has the keys.",
+                ] {
+                    assert!(told.contains(part), "{told}");
+                }
+                assert_eq!((call.model.turns(), call.lines()), (1, vec!["press tab".to_owned()]));
             })
             .await;
     }

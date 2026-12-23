@@ -5,9 +5,11 @@ mod act;
 mod answer;
 mod apps;
 mod aside;
+mod closes;
 mod draft;
 mod element;
 mod menu;
+mod moves;
 mod open;
 mod scroll;
 mod send;
@@ -99,6 +101,7 @@ impl Runner {
             self.field = None;
         }
         let menu = self.menu_of(order, scope);
+        let (closing, moving) = (self.closing_of(order, scope), self.moving_of(order, scope));
         let done = match order {
             _ if scope.mode == Mode::Guide => Err(Refusal::saying(NotDone::GuideMode, GUIDE)),
             _ if !ticket.holds() => Err(Refusal::new(NotDone::Interrupted)),
@@ -119,14 +122,16 @@ impl Runner {
         if done.is_ok() && matches!(order, Order::Act(Action::Scroll { .. })) {
             self.scrolled = Some(Instant::now());
         }
-        done.map(|done| Done {
-            at: match menu {
-                Some(menu) if self.has_closed(&menu, ticket) => Instant::now(),
-                _ => done.at,
-            },
-            stepped_aside,
-            ..done
-        })
+        let done = Done { stepped_aside, ..done? };
+        match (menu, closing, moving) {
+            (Some(menu), ..) if self.has_closed(&menu, ticket) => Ok(Done {
+                at: Instant::now(),
+                ..done
+            }),
+            (_, Some(closing), _) => self.sees_it_close(&closing, done, ticket),
+            (_, _, Some(moving)) => self.sees_it_move(&moving, done, ticket),
+            _ => Ok(done),
+        }
     }
 
     pub fn held(&self) -> Vec<String> {

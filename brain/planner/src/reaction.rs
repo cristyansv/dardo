@@ -107,12 +107,12 @@ fn no_change_advice(cmd: &Command) -> Option<String> {
     if !cmd.has_to_show() {
         return None;
     }
-    let advice = match cmd.keys() {
-        [] => "Verify the target position or try a different control.",
-        _ => {
+    let advice = match cmd.presses_return() {
+        true => {
             "In web browsers or background mode, Return may not submit the form: try clicking the Search or Submit \
              button or focusing the field first."
         }
+        false => "Verify the target position or try a different control.",
     };
     Some(format!("No visible screen change after {}. {advice}", cmd.written))
 }
@@ -157,6 +157,8 @@ mod tests {
             ("click 1 1", "target position"),
             ("press return", "Search or Submit"),
             ("press #1", "control"),
+            ("drag 1 1 90 1", "target position"),
+            ("press cmd+w", "a different control"),
         ] {
             assert!(
                 after(text, AT, &[(1.1, false, None)]).await.unwrap().contains(advice),

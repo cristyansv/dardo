@@ -59,6 +59,8 @@ pub struct ScriptedModel {
     pub space: Space,
     /// The conversation remembers nothing at its next turn.
     pub forgot: Cell<bool>,
+    /// How often it was made ready.
+    pub readied: Cell<usize>,
 }
 
 impl ScriptedModel {
@@ -131,8 +133,8 @@ impl Conversation for Rc<ScriptedModel> {
     }
 
     fn ready(&mut self) -> LocalBoxFuture<'_, Result<bool, ModelError>> {
-        let remembers_nothing = self.turns() == 0 || self.forgot.take();
-        Box::pin(ready(Ok(remembers_nothing)))
+        self.readied.set(self.readied.get() + 1);
+        Box::pin(ready(Ok(self.turns() == 0 || self.forgot.get())))
     }
 
     fn ask<'a>(
@@ -141,6 +143,7 @@ impl Conversation for Rc<ScriptedModel> {
         images: &'a [Rc<Frame>],
         timing: &'a StreamTiming,
     ) -> LocalBoxStream<'a, Result<String, ModelError>> {
+        self.forgot.set(false);
         let messages = vec![Message::new(Role::User, text)];
         self.play(messages, images.len(), timing)
     }

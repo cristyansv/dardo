@@ -89,6 +89,7 @@ async fn with_words(model: Box<dyn Conversation>, parts: LiveParts, config: &Con
     spawn_local(async move { warming.warm().await });
     let parts = Parts {
         model,
+        online: config.online.clone(),
         speech,
         phrases: config.phrases.clone(),
         silence: silence(config),

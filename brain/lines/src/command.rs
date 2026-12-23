@@ -4,7 +4,7 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::drawing::{Drawing, Erase, Shape};
 use crate::element::{Element, Target};
-use crate::keys::{self, Key, has_line_break, is_media};
+use crate::keys::{self, Key, closes, has_line_break, is_media};
 use crate::place::{Area, Place, Point};
 use crate::quotes::quote;
 use crate::reach::Reach;
@@ -156,11 +156,11 @@ impl Command {
     }
 
     /// Something on the screen changes, or it has done nothing: so it is with a
-    /// click and with Return.
+    /// click, with a drag, with Return and with what closes something.
     pub fn has_to_show(&self) -> bool {
         match &self.verb {
-            Verb::Click { .. } | Verb::Double(_) | Verb::Use(_, Deed::Press) => true,
-            _ => self.keys().contains(&"return"),
+            Verb::Click { .. } | Verb::Double(_) | Verb::Drag { .. } | Verb::Use(_, Deed::Press) => true,
+            _ => self.keys().contains(&"return") || closes(self.keys()).is_some(),
         }
     }
 

@@ -45,6 +45,8 @@ pub struct Read {
     pub notice: Option<(String, String)>,
     /// How long the question or the notice waits still.
     pub left: Option<Duration>,
+    /// There is a sign that there is no internet.
+    pub is_offline: bool,
     /// The parts of what the agent does, and how many are done.
     pub plan: Option<(Vec<String>, usize)>,
     /// What the user can say to try what is new, below its title, and whether
@@ -75,6 +77,7 @@ impl Scene {
             asks: self.question.as_ref().map(|question| question.about.clone()),
             notice: (self.notice.as_ref()).map(|notice| (notice.about.clone(), notice.stops.clone())),
             left: self.wait().map(|wait| wait.left(now)),
+            is_offline: self.offline().is_some(),
             plan: self.plan.as_ref().and_then(|plan| plan.list(now)).map(|list| {
                 let lines = lines(&list);
                 let done = lines.iter().filter(|(_, is_done)| *is_done).count();
@@ -365,8 +368,10 @@ mod tests {
         let (mut stage, scene) = Stage::new(hidden, start);
         stage.label(Label::Working, start);
         stage.say("Opening it.", start);
+        stage.offline(Some("No internet"), start);
         assert_eq!(scene.borrow().read(start), Read::default());
         stage.ask("Press Send", Duration::from_secs(5), start);
-        assert_eq!(scene.borrow().read(start).pill, "Press Send");
+        let asked = scene.borrow().read(start);
+        assert_eq!((asked.pill.as_str(), asked.is_offline), ("Press Send", true));
     }
 }

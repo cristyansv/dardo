@@ -172,6 +172,8 @@ impl Instant {
                 Some(NotDone::OpenNotFound) if !lists_names(why) => unknown(why, None),
                 // With the names of those that are there, to find the one they mean.
                 Some(NotDone::OpenNotFound | NotDone::NoTab) => unknown(why, Some(line.to_string())),
+                // Somebody has to look at what is there now.
+                Some(NotDone::NotClosed | NotDone::AsksFirst) => unknown(why, Some(line.to_string())),
                 Some(NotDone::Compacting) => self.waits(Unread::Compacting),
                 // A text is in the first line, and Return may come after it.
                 _ if n == 0 => lost(why),

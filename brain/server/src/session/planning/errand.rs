@@ -75,6 +75,7 @@ impl Planning {
         let errand = Errand {
             model: Box::new(Watched { model, begins }),
             finder: desk.finder(None),
+            online: place.config.online.clone(),
             steps: place.config.most_turns() as usize,
         };
         let work = errand.run(about.into_iter().chain(hints).collect(), &title);
@@ -137,6 +138,7 @@ mod tests {
     use std::time::Duration;
 
     use dardo_kernel::ModelError;
+    use dardo_kernel::online::OFFLINE;
     use dardo_kernel::testing::{Reply, ScriptedModel};
     use dardo_planner::why_unread;
     use dardo_protocol::Origin;
@@ -215,6 +217,45 @@ mod tests {
         ] {
             let (told, lines) = first_step(terms, words).await;
             assert!(lines.is_empty() && !told.contains("runs already"), "{words}: {told}");
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn without_internet_it_waits_and_makes_room_for_another() {
+        for (last, asks, lines, others) in [
+            (
+                "then save it",
+                "then save it",
+                &["press tab"][..],
+                "\"check the box\" and \"and the one below it\".",
+            ),
+            // That needs no model, and then the one before it goes on.
+            (
+                "next tab",
+                "and the one below it",
+                &["press control+tab", "press tab"],
+                "\"check the box\".",
+            ),
+        ] {
+            let (world, model) = world("drive", ["press tab\nDONE Sent."]);
+            world.place.config.online.set(false);
+            for words in ["check the box", "and the one below it", last] {
+                world.session.planning.begin(typed(words)).await.unwrap();
+                sleep(Duration::from_secs(600)).await;
+            }
+            assert_eq!(
+                (model.turns(), world.app.labels().pop()),
+                (0, Some("Thinking".to_owned()))
+            );
+            assert_eq!(world.app.values("say", "text"), [OFFLINE; 3]);
+            world.place.config.online.set(true);
+            sleep(Duration::from_secs(1)).await;
+            assert_eq!(world.app.lines(), lines);
+            assert_eq!(model.turns(), 1);
+            let told = model.prompt(0);
+            assert!(told.contains(&format!("[the user asks] {asks}")), "{told}");
+            let others = format!("another one of theirs that was at work: {others}");
+            assert!(told.contains(&others), "{told}");
         }
     }
 
