@@ -52,7 +52,7 @@ fn tabbed() -> (World, Arc<FakeElement>, Vec<Arc<FakeElement>>) {
     has(&world, NOTES, &[window("Groceries", &[])]);
     let (bar, tabs) = bar(&["✳ Audio", "Invoices"], 1);
     let chats = window("Invoices — 120×40", &[bar]);
-    has(&world, CHAT, &[chats.clone()]);
+    has(&world, CHAT, std::slice::from_ref(&chats));
     comes_forward(&world, CHAT);
     (world, chats, tabs)
 }
@@ -305,6 +305,14 @@ fn a_tab_that_does_not_come_is_no_success() {
     let start = Instant::now();
     assert!(why(world.drives_to("audio")).starts_with("tab_failed: "));
     assert!(start.elapsed() < SHOWS_WITHIN, "it knows at once");
+}
+
+#[test]
+fn a_window_that_stays_behind_another_is_no_success() {
+    let mut world = world();
+    let deaf = FakeElement::new("AXWindow").titled("Laura");
+    has(&world, NOTES, &[window("Groceries", &[]), deaf]);
+    assert!(why(world.drives_to("laura")).starts_with("tab_failed: "));
 }
 
 #[test]

@@ -148,7 +148,7 @@ mod tests {
     #[test]
     fn the_tabs_of_a_browser_are_deep_down_and_no_page_is_walked() {
         let link = FakeElement::new("AXRadioButton").titled("In the page");
-        let page = around("AXWebArea", &[around(BAR, &[link.clone()])]);
+        let page = around("AXWebArea", &[around(BAR, std::slice::from_ref(&link))]);
         let named = tab("", true).with("AXDescription", text("Inbox\u{200b} (3)\n"));
         let bar = (0..5).fold(around(BAR, &[named]), |inner, _| around("AXGroup", &[inner]));
         let window = around("AXWindow", &[around("AXGroup", &[page]), bar]);
@@ -186,7 +186,7 @@ mod tests {
         assert_eq!(many.last().unwrap().reads(), 0);
 
         let bar = around(BAR, &[tab("audio", true)]);
-        let window: Handle = around("AXWindow", &[bar.clone()]);
+        let window: Handle = around("AXWindow", std::slice::from_ref(&bar));
         assert!(tabs_in(&window, Instant::now()).is_empty());
         assert_eq!(bar.reads(), 0);
     }

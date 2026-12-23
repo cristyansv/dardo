@@ -893,7 +893,9 @@ async fn the_brain_hears_whose_tab_it_went_to_and_which_there_are() {
     let mut world = World::new(|_| {});
     let window = FakeElement::new("AXWindow").titled("Ana");
     let window = window.taking(&["AXMain"]).doing(&["AXRaise"]);
-    let app = FakeElement::new("AXApplication").of(CHAT).around(&[window.clone()]);
+    let app = FakeElement::new("AXApplication")
+        .of(CHAT)
+        .around(std::slice::from_ref(&window));
     world
         .desk
         .describe(CHAT, app.with("AXMainWindow", Attribute::Element(window)));
