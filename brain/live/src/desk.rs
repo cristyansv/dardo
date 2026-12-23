@@ -176,7 +176,8 @@ pub struct Order {
 pub enum Ordered {
     /// For the model: the line that ran.
     Done(String),
-    /// It ran, and what it sent waits there. `told`: for the user.
+    /// It ran, and what they see is not what they may expect: what it sent waits
+    /// there, or what it opened is behind their windows. `told`: for the user.
     Waits { why: &'static str, told: &'static str },
     /// For the user: why it did not.
     Failed(String),

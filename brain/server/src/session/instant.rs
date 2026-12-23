@@ -10,7 +10,7 @@ use dardo_instant::{self as phrases, Intent, Situation, did_not_run, pixel_at, r
 use dardo_lines::called::fit;
 use dardo_lines::{Element, Tab, quote};
 use dardo_live::Ordered;
-use dardo_planner::{Ended, How, lists_names, told_unread, why_unread};
+use dardo_planner::{Ended, How, WHY_BEHIND, lists_names, told_behind, told_unread, why_unread};
 use dardo_protocol::brain::{Point, Unread};
 use dardo_protocol::{Mode, NotDone, Say, ev};
 use dardo_text::tongue::Tongue;
@@ -205,7 +205,7 @@ impl Instant {
             Err(why) => return lost(&why),
         };
         let refused = lines.iter().enumerate().find_map(|(n, line)| match &line.how {
-            How::Ran | How::MadeWay | How::WouldAsk => None,
+            How::Ran | How::MadeWay | How::StayedBehind | How::WouldAsk => None,
             How::Denied(_) => Some(failed("blocked by the safety gate")),
             How::Answered(_) => Some(failed("you said something else")),
             How::Skipped(why) => Some(failed(why)),
@@ -227,6 +227,12 @@ impl Instant {
         }
         if let Some(unread) = place.client.unread().await {
             return self.waits(unread);
+        }
+        if lines.iter().any(|line| line.how == How::StayedBehind) {
+            return Ordered::Waits {
+                why: WHY_BEHIND,
+                told: told_behind(Tongue::of(&self.title)),
+            };
         }
         let ran: Vec<String> = lines.iter().map(|line| self.did(line)).collect();
         Ordered::Done(ran.join(", "))
@@ -394,6 +400,28 @@ mod tests {
         assert!(world.app.heard("error").is_empty());
         // Whom they write to is in such a name.
         assert_eq!(last_note(&world), "instant: open \"Safari\" (ok)");
+    }
+
+    /// They saw the same windows as before, and thought that it cannot do it.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn who_goes_to_an_app_in_background_hears_why_they_do_not_see_it() {
+        for (words, told) in [
+            ("Go to Safari.", "turn Background off in the menu"),
+            ("Vete a Safari.", "desactiva Background en el menú"),
+        ] {
+            let world = world(json!({"mode": "background", "platform": "macos"}));
+            world.place.config.apps.set(vec!["Safari".into()]);
+            world.app.stays_behind.set(true);
+            say(&world, words).await;
+            assert_eq!(world.app.lines(), ["open \"Safari\""]);
+            let said = &world.app.values("say", "text");
+            assert!(said.len() == 1 && said[0].contains(told), "{said:?}");
+            assert!(world.app.heard("error").is_empty());
+            // It was in front already.
+            world.app.stays_behind.set(false);
+            say(&world, words).await;
+            assert_eq!(world.app.heard("say").len(), 1);
+        }
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

@@ -2,6 +2,7 @@
 //! ask the model for command lines, run them through the safety gate, and
 //! check the result.
 
+mod behind;
 mod card;
 mod circles;
 mod clocks;
@@ -32,6 +33,7 @@ mod testing;
 mod unread;
 mod verify;
 
+pub use behind::{WHY_BEHIND, told_behind};
 pub use card::answer_card;
 pub use circles::{AGAIN, Circles, Round};
 pub use clocks::Marks;

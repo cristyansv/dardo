@@ -51,6 +51,7 @@ impl Runner {
         if ticket.holds() && page.is_some_and(|page| self.shows_another(opened.pid, page)) {
             return Err(Refusal::new(NotDone::OpenNotFound).since(asked));
         }
+        done.stayed_behind = !is_drive && app.is_none_or(|app| !self.is_front(app));
         match opening {
             Opening::Place(Place::App(_) | Place::Page(_)) if is_drive => done.opened = Some(opened.name),
             // A folder is shown, and nobody types into it.
