@@ -47,12 +47,15 @@ impl App {
             return;
         };
         let settings = &self.view.settings;
+        let updated = format!("🎉 Updated to {version}");
+        if settings.live {
+            return self.show.stage.say(&updated, now());
+        }
         // It comes back as they left it, and they may have forgotten how.
-        let muted = match settings.live {
-            true => String::new(),
-            false => format!(". Still muted: press {} to unmute", settings.talk_key()),
-        };
-        self.show.stage.say(&format!("🎉 Updated to {version}{muted}"), now());
+        let keys = settings.talk_key();
+        let before = format!("{updated}. Still muted: press ");
+        let text = [&*before, &keys.to_string(), " to unmute"];
+        self.show.stage.say_keys(text, keys.keys(), now());
     }
 
     /// Looks for newer versions for as long as the user wants that.

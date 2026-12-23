@@ -307,6 +307,7 @@ mod tests {
             let caps = caps.map(|Cap { sign, name }| sign.map_or(name.clone(), |sign| format!("{sign}{name}")));
             assert_eq!(caps.collect::<Vec<_>>().join(" "), printed);
         }
+        assert_eq!(TalkKey::ControlTwice.keys(), Keys::Twice(Modifier::Control.cap()));
     }
 
     #[test]

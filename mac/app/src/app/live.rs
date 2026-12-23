@@ -6,6 +6,7 @@ use std::time::Duration;
 use freefall_kernel::Config;
 use freefall_kernel::egress::{gets_words, is_off, voice_stays_local};
 use freefall_protocol::brain::LiveState;
+use freefall_stage::keys::{Cap, Keys};
 use freefall_voice::{Access, Permission};
 use futures_util::stream::{once, unfold};
 use tokio::time::{Instant, sleep};
@@ -161,12 +162,9 @@ pub(super) fn lid_is_closed() -> Notice {
 impl App {
     /// The switch, which stays as they leave it.
     pub(super) fn go_live(&mut self, on: bool) {
-        let opens = match &self.talk_keys {
-            Ok(keys) => format!("Press {keys} to unmute."),
-            Err(_) => "The menu of Freefall turns Live on again.".into(),
-        };
+        let opens = (self.talk_keys.as_ref().ok()).map(|keys| (keys.to_string(), keys.keys()));
         self.switched_by_esc = None;
-        self.switch(on, &opens);
+        self.switch(on, opens);
     }
 
     /// In a terminal Esc twice is an everyday gesture. So it mutes only who
@@ -180,15 +178,23 @@ impl App {
 
     pub(super) fn switch_with_esc(&mut self) {
         self.switched_by_esc = Some(Instant::now());
-        self.switch(!self.view.settings.live, "Press Esc twice to unmute.");
+        let esc = Cap {
+            sign: None,
+            name: "esc".into(),
+        };
+        self.switch(!self.view.settings.live, Some(("Esc twice".into(), Keys::Twice(esc))));
     }
 
-    /// `opens`: what they do to be heard again.
-    fn switch(&mut self, on: bool, opens: &str) {
+    /// `opens`: what they press to be heard again, and what that is called.
+    fn switch(&mut self, on: bool, opens: Option<(String, Keys)>) {
         self.change(move |settings| settings.live = on);
         self.greets = on;
         if !on {
-            return self.show.stage.say(&format!("Muted. {opens}"), now());
+            let stage = &mut self.show.stage;
+            return match opens {
+                Some((called, keys)) => stage.say_keys(["Muted. Press ", &called, " to unmute."], keys, now()),
+                None => stage.say("Muted. The menu of Freefall turns Live on again.", now()),
+            };
         }
         if !self.can_begin(true) {
             return;

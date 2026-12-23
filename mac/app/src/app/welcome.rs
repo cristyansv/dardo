@@ -98,11 +98,13 @@ impl App {
             }
             None => "I live in the menu bar.",
         };
-        let mutes = match &self.talk_keys {
-            Ok(keys) if self.live != Live::Off => format!(" {keys} mutes me."),
-            _ => String::new(),
-        };
-        self.show.stage.say(&format!("{home}{mutes}"), now());
+        match &self.talk_keys {
+            Ok(keys) if self.live != Live::Off => {
+                let text = [&*format!("{home} "), &keys.to_string(), " mutes me."];
+                self.show.stage.say_keys(text, keys.keys(), now());
+            }
+            _ => self.show.stage.say(home, now()),
+        }
         self.change(|settings| {
             settings.welcomed = true;
             settings.known_news = ALL_OF_IT;
