@@ -16,7 +16,7 @@ use tokio::time::sleep;
 
 use super::ended::{came_to_nothing, greyed_out, not_seen};
 use super::{Miss, Parts, Runner, Step};
-use crate::forecast::{Planned, takes_no_text, types_a_text};
+use crate::forecast::{Planned, takes_no_text, text_of, types_a_text};
 use crate::hands::{Copied, Hands, Line, LineId, Ran};
 use crate::reaction::Before;
 use crate::refusal::{self, Refusal, lets_go};
@@ -278,13 +278,14 @@ impl Runner {
             clock,
             ..
         } = &self.parts;
+        let Some(text) = text_of(cmd) else { return false };
         let into = verdict.target.as_ref();
         let is_field = verdict.fast || into.is_some_and(|into| into.takes_text == Some(true));
-        if is_field || !types_a_text(cmd) || settings.mode != Mode::Drive || settings.blind {
+        if is_field || settings.mode != Mode::Drive || settings.blind {
             return false;
         }
         let into = hands.keys().await.filter(|into| into.takes_text.is_none());
-        into.is_some_and(|into| !is_terminal(&into.app) && forecast.borrow_mut().needs_a_look(into, clock.now()))
+        into.is_some_and(|into| !is_terminal(&into.app) && forecast.borrow_mut().needs_a_look(text, into, clock.now()))
     }
 
     /// They let the line go for this thing, and its app says that it is there
