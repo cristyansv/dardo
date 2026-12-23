@@ -189,6 +189,8 @@ impl Hands for RunHands {
                 opened: opened(&result)
                     .filter(|_| matches!(cmd.verb, Verb::Open(_) | Verb::Tab(_)) && self.mode == Mode::Drive),
                 stepped_aside: observed(&result, "stepped_aside").is_some_and(|it| *it == true),
+                stayed_behind: self.mode == Mode::Background
+                    && observed(&result, "stayed_behind").is_some_and(|it| *it == true),
             })
         })
     }
@@ -572,6 +574,18 @@ mod tests {
         ] {
             let ran = World::new("drive").run(&line("press return"), observed).unwrap();
             assert_eq!(ran.stepped_aside, stepped_aside);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_app_says_when_what_it_opened_stays_behind() {
+        for (mode, observed, stayed_behind) in [
+            ("background", json!({"stayed_behind": true}), true),
+            ("background", json!(null), false),
+            ("drive", json!({"stayed_behind": true}), false),
+        ] {
+            let ran = World::new(mode).run(&line("open \"Notes\""), observed).unwrap();
+            assert_eq!(ran.stayed_behind, stayed_behind, "{mode}");
         }
     }
 

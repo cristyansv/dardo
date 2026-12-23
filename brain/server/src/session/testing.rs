@@ -262,6 +262,8 @@ pub struct App {
     pub apps: RefCell<Vec<&'static str>>,
     /// How long it takes to say so.
     pub tells_in: Cell<Duration>,
+    /// What a line opens does not come to the front.
+    pub stays_behind: Cell<bool>,
     /// The user says yes to every question, as soon as they see it.
     pub says_yes: Cell<bool>,
     frames: Cell<u32>,
@@ -289,7 +291,8 @@ impl App {
                 {
                     self.focused.replace(Some(field));
                 }
-                let observed = self.unread.get().map(|_| json!({"unread": true}));
+                let behind = self.stays_behind.get().then(|| json!({"stayed_behind": true}));
+                let observed = self.unread.get().map(|_| json!({"unread": true})).or(behind);
                 let result = json!({
                     "cmd_id": data["cmds"][0]["cmd_id"], "ok": error.is_none(), "at": 1.0, "error": error,
                     "observed": observed,
@@ -460,6 +463,7 @@ impl World {
             heard: RefCell::default(),
             fails: RefCell::default(),
             stays_unsent: Cell::default(),
+            stays_behind: Cell::default(),
             unread: Cell::default(),
             takes: Cell::new(Duration::from_millis(5)),
             draws_in: Cell::default(),

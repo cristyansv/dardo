@@ -103,6 +103,9 @@ pub struct Done {
     /// A window of Freefall itself was in the way, and has gone behind the
     /// others first.
     pub stepped_aside: bool,
+    /// What was opened, or gone to, is behind the windows of another app: in
+    /// Background nothing comes to the front.
+    pub stayed_behind: bool,
 }
 
 impl Done {
@@ -113,6 +116,7 @@ impl Done {
             secret: false,
             unread: false,
             stepped_aside: false,
+            stayed_behind: false,
         }
     }
 }

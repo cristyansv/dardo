@@ -5,6 +5,7 @@ use std::fmt;
 
 use freefall_lines::quote;
 
+use crate::behind::STAYED_BEHIND;
 use crate::journal::without_tabs;
 use crate::reaction::Posted;
 
@@ -15,6 +16,9 @@ pub enum How {
     /// It ran after a window of Freefall itself had stepped aside for it. No
     /// picture showed that one.
     MadeWay,
+    /// It opened an app or went to something in one, and that one is not in
+    /// front: Background is on.
+    StayedBehind,
     /// It ran in a dry run, where nobody is asked. Outside one the user would
     /// have been.
     WouldAsk,
@@ -33,6 +37,7 @@ impl fmt::Display for How {
         match self {
             How::Ran => f.write_str("ok"),
             How::MadeWay => f.write_str("ok, a window of Freefall itself was in the way and has stepped aside"),
+            How::StayedBehind => f.write_str(STAYED_BEHIND),
             How::WouldAsk => f.write_str("ok, would ask user"),
             How::Skipped(why) => f.write_str(why),
             How::Denied(why) => write!(f, "denied: {why}"),
@@ -59,7 +64,7 @@ pub struct Ended {
 
 impl Ended {
     pub fn ran(&self) -> bool {
-        matches!(self.how, How::Ran | How::MadeWay | How::WouldAsk)
+        matches!(self.how, How::Ran | How::MadeWay | How::StayedBehind | How::WouldAsk)
     }
 
     pub fn denied(&self) -> bool {

@@ -1834,6 +1834,23 @@ fn an_app_opens_as_the_mode_says() {
 }
 
 #[test]
+fn what_opens_in_background_says_that_it_is_not_in_front() {
+    for (mode, front, stays_behind) in [
+        (Mode::Background, NOTES, true),
+        (Mode::Background, CHAT, false),
+        (Mode::Drive, CHAT, false),
+        (Mode::DryRun, NOTES, false),
+    ] {
+        let mut world = world();
+        world.show_chat();
+        world.chat_opens();
+        world.desk.bring_forward(front);
+        let done = world.open("Chat", &everywhere(mode)).unwrap();
+        assert_eq!(done.stayed_behind, stays_behind, "{mode:?}");
+    }
+}
+
+#[test]
 fn a_name_that_nobody_has_is_answered_with_those_that_are_like_it() {
     let mut world = world();
     for name in ["paint 2026", "easy \"paint\""] {

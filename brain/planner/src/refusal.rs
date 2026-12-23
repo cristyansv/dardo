@@ -69,7 +69,10 @@ fn one_app_only(cmd: &Command, settings: &Settings) -> Option<(&'static str, Str
     let (platform, line) = (settings.platform, &cmd.written);
     if settings.mode == Mode::Background {
         let how = match platform {
-            Platform::Macos => "To launch or switch to an app write open \"App Name\".",
+            Platform::Macos => {
+                "To work in another app write open \"App Name\": it stays behind the other windows. Only the user brings \
+                 it to the front, or turns Background off in the menu of Freefall."
+            }
             _ => "Work inside the app you are given, or click inside one of its windows.",
         };
         return is_global(cmd, platform).then(|| {

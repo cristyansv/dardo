@@ -856,6 +856,23 @@ async fn the_brain_hears_which_app_it_opened() {
     assert_eq!(result.observed.unwrap()["opened_app"], "Chat");
 }
 
+/// Else it opens it again, and the user does not learn why they do not see it.
+#[tokio::test(flavor = "local")]
+async fn the_brain_hears_that_an_app_stays_behind_in_background() {
+    let mut world = World::new(|settings| settings.mode = Mode::Background);
+    world
+        .workspace
+        .knows("chat", Place::App("/Applications/Chat.app".into()));
+    world.workspace.opens_in(CHAT, "Chat");
+    world.desk.open_window(2, CHAT, SCREEN);
+    for (front, observed) in [(EDITOR, Some(json!({"stayed_behind": true}))), (CHAT, None)] {
+        world.desk.bring_forward(front);
+        world.line("c_1", "open \"Chat\"");
+        let result = world.result().await;
+        assert_eq!((result.ok, result.observed.map(Value::Object)), (true, observed));
+    }
+}
+
 /// No picture shows it, and what the user dictated once went into it.
 #[tokio::test(flavor = "local")]
 async fn the_brain_hears_that_our_own_window_was_in_the_way() {

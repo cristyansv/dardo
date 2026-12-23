@@ -87,6 +87,7 @@ pub struct FakeHands {
     pub reacts: Cell<bool>,
     /// A window of Freefall itself has to step aside for the next line.
     pub steps_aside: Cell<bool>,
+    pub stays_behind: Cell<bool>,
     /// What a click anywhere would press.
     pub there: RefCell<Option<Arc<Element>>>,
     /// What has the keys, and how often it was asked.
@@ -162,6 +163,7 @@ impl Hands for FakeHands {
                 },
                 opened: None,
                 stepped_aside: self.steps_aside.take(),
+                stayed_behind: self.stays_behind.take(),
             })
         })
     }
@@ -234,6 +236,7 @@ impl World {
                 fails: RefCell::default(),
                 reacts: Cell::new(true),
                 steps_aside: Cell::default(),
+                stays_behind: Cell::default(),
                 there: RefCell::default(),
                 keys: RefCell::default(),
                 asked_keys: Cell::default(),

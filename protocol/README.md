@@ -105,6 +105,10 @@ types there or clicks on it, and the app says `stepped_aside` in `observed`. Whe
 nothing comes to the front in its place, the line has not run, and the answer is
 `target_not_front`. A chord that closes or quits goes to what is really in front.
 
+In `background` nothing comes to the front, also what `open` and `tab` are about.
+The app says `stayed_behind` in `observed` then, so that the brain does not open it
+again and the user hears why they do not see it.
+
 ## What an app has to keep
 
 - It does nothing in `dry-run` and `guide`, whatever the brain sends.

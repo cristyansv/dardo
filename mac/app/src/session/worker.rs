@@ -198,7 +198,9 @@ impl Worker {
             let opened = done.opened.as_ref().map(|app| ("opened_app".into(), json!(app)));
             let unread = done.unread.then(|| ("unread".into(), json!(true)));
             let aside = done.stepped_aside.then(|| ("stepped_aside".into(), json!(true)));
-            opened.into_iter().chain(unread).chain(aside).collect::<Map<_, _>>()
+            let behind = done.stayed_behind.then(|| ("stayed_behind".into(), json!(true)));
+            let seen = opened.into_iter().chain(unread).chain(aside).chain(behind);
+            seen.collect::<Map<_, _>>()
         };
         let observed = done.as_ref().ok().map(seen).filter(|seen| !seen.is_empty());
         let result = CommandResult {

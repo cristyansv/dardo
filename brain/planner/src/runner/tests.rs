@@ -69,6 +69,21 @@ async fn a_line_says_that_a_window_of_freefall_itself_was_in_the_way() {
     );
 }
 
+/// It opened the same app twice, and then reached for the app switcher.
+#[tokio::test(start_paused = true)]
+async fn a_line_says_that_what_it_opened_stays_behind() {
+    let world = in_mode(Mode::Background);
+    world.hands.stays_behind.set(true);
+    let runner = world.runner();
+    let lines = ["open \"Notes\"".to_owned(), "press return".into()];
+    let log = LocalSet::new().run_until(runner.act(&lines)).await.unwrap();
+    assert!(log.iter().all(Ended::ran));
+    let told = log[0].to_string();
+    assert!(told.starts_with("open \"Notes\" (ok, but it stays behind"), "{told}");
+    assert!(told.contains("turns Background off in the menu"), "{told}");
+    assert_eq!(log[1].to_string(), "press return (ok)");
+}
+
 /// The app that lists its elements does it after it sent the picture.
 #[tokio::test(start_paused = true)]
 async fn only_a_line_with_a_place_waits_for_the_elements() {

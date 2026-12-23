@@ -62,6 +62,7 @@ impl Runner {
             };
             return Err(refused.since(asked));
         }
+        done.stayed_behind = !in_front && !self.is_front(process);
         match in_front {
             true => done.opened = Some(app.name.clone()),
             // It stays behind, so nothing else says where the next keys go.
