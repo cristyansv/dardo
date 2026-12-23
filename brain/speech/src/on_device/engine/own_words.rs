@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use super::orders::Order;
 use super::vocabulary::Vocabulary;
 use crate::on_device::spelling::letters;
 
@@ -15,6 +16,9 @@ const WORTH_OF_AN_ORDER: f32 = 0.75;
 /// But no more than this for each of its letters that is wrong in the text: when
 /// that is one, they said another word, "espero" and not "espera".
 const WORTH_OF_WHAT_IS_WRONG: f32 = 1.5;
+/// And an order that is one of a kind is worth this, whatever is wrong. With one
+/// more, "play Telegram" is "abre Telegram".
+const WORTH_OF_ONE_OF_A_KIND: f32 = 5.0;
 
 /// The pieces of a model by their letters. Capitals, accents and spaces do not
 /// count: a model writes "stage" for STAGE and "Supa base" for Supabase.
@@ -45,6 +49,8 @@ struct Word {
     /// For each letter of the word, the pieces that go on from there, and how
     /// many letters are written after each.
     pieces: Vec<Vec<(usize, usize)>>,
+    /// An order that nothing else is like.
+    is_one_of_a_kind: bool,
 }
 
 /// In one of the words, while a text is written.
@@ -87,7 +93,19 @@ impl<'a> OwnWords<'a> {
         let words = words.filter(|letters| !letters.is_empty());
         OwnWords {
             pieces,
-            words: words.map(|letters| Word::new(letters, pieces)).collect(),
+            words: words.map(|letters| Word::new(&[letters], pieces)).collect(),
+        }
+    }
+
+    /// Orders are written word by word: "cierra Slack", and not "cierras lack".
+    pub fn orders(orders: &[Order], pieces: &'a Pieces) -> OwnWords<'a> {
+        let word = |order: &Order| Word {
+            is_one_of_a_kind: order.is_one_of_a_kind,
+            ..Word::new(&order.words.split(' ').map(letters).collect::<Vec<_>>(), pieces)
+        };
+        OwnWords {
+            pieces,
+            words: orders.iter().map(word).collect(),
         }
     }
 
@@ -100,8 +118,6 @@ impl<'a> OwnWords<'a> {
     /// The pieces that go on with the word, with the places they lead to.
     pub fn on(&self, place: Place) -> impl Iterator<Item = (usize, Place)> {
         let pieces = self.words[place.word].pieces.get(place.letters).into_iter().flatten();
-        let fits = move |piece: usize| place.letters > 0 || self.pieces.begins[piece] == Begins::AWord;
-        let pieces = pieces.filter(move |(piece, _)| fits(*piece));
         pieces.map(move |(piece, letters)| {
             let place = Place {
                 letters: *letters,
@@ -120,8 +136,15 @@ impl<'a> OwnWords<'a> {
         WORTH * self.letters(place) as f32
     }
 
+    pub fn is_one_of_a_kind(&self, order: Place) -> bool {
+        self.words[order.word].is_one_of_a_kind
+    }
+
     /// What an order is worth in the place of this text.
     pub fn worth_instead_of(&self, place: Place, text: &[usize]) -> f32 {
+        if self.is_one_of_a_kind(place) {
+            return WORTH_OF_ONE_OF_A_KIND;
+        }
         let wrong = self.wrong(&self.words[place.word], text) as f32;
         (WORTH_OF_AN_ORDER * self.letters(place) as f32).min(WORTH_OF_WHAT_IS_WRONG * wrong)
     }
@@ -197,23 +220,29 @@ impl<'a> OwnWords<'a> {
 }
 
 impl Word {
-    fn new(letters: String, pieces: &Pieces) -> Word {
-        let ends: Vec<usize> = letters
-            .char_indices()
-            .map(|(at, _)| at)
-            .chain([letters.len()])
-            .collect();
-        let from = |at: usize| {
-            let to = at + 1..ends.len();
-            let pieces = to.flat_map(|to| {
-                let found = pieces.by_letters.get(&letters[ends[at]..ends[to]]);
-                found.into_iter().flatten().map(move |piece| (*piece, to))
-            });
-            pieces.collect()
-        };
+    /// No piece goes on from one of these parts into the next, and each begins
+    /// with a space.
+    fn new(parts: &[String], pieces: &Pieces) -> Word {
+        let mut ways: Vec<Vec<(usize, usize)>> = vec![];
+        for part in parts {
+            let before = ways.len();
+            let ends: Vec<usize> = part.char_indices().map(|(at, _)| at).chain([part.len()]).collect();
+            let from = |at: usize| {
+                let to = at + 1..ends.len();
+                let found = to.flat_map(|to| {
+                    let found = pieces.by_letters.get(&part[ends[at]..ends[to]]);
+                    found.into_iter().flatten().map(move |piece| (*piece, before + to))
+                });
+                found
+                    .filter(|(piece, _)| at > 0 || pieces.begins[*piece] == Begins::AWord)
+                    .collect()
+            };
+            ways.extend((0..ends.len() - 1).map(from));
+        }
         Word {
-            pieces: (0..ends.len() - 1).map(from).collect(),
-            letters,
+            letters: parts.concat(),
+            pieces: ways,
+            is_one_of_a_kind: false,
         }
     }
 }
@@ -245,6 +274,39 @@ mod tests {
 
     fn pieces() -> Pieces {
         Pieces::new(&Vocabulary::from_lines(PIECES))
+    }
+
+    #[test]
+    fn an_order_is_written_word_by_word() {
+        let pieces = pieces();
+        let is_written = |words: OwnWords, text: &[usize]| {
+            let place = words.begin(0).next().unwrap();
+            written(&words, place, text).is_some_and(|place| words.is_over(place, 8))
+        };
+        let orders = |words: &str| {
+            let (words, is_one_of_a_kind) = (words.into(), false);
+            OwnWords::orders(
+                &[Order {
+                    words,
+                    is_one_of_a_kind,
+                }],
+                &pieces,
+            )
+        };
+        for (text, by_word) in [(&[1, 2][..], true), (&[1, 3], false), (&[1, 9, 3], false)] {
+            assert_eq!(is_written(orders("supa base"), text), by_word, "{text:?}");
+        }
+        for (order, text, is_one) in [
+            ("monica s", &[10, 11, 4][..], true),
+            ("monicas", &[10, 11, 7], true),
+            ("monica s", &[10, 11, 7], false),
+        ] {
+            assert_eq!(is_written(orders(order), text), is_one, "{order}: {text:?}");
+        }
+        assert!(
+            is_written(OwnWords::new(&["supa base"], &pieces), &[1, 3]),
+            "a word of theirs may be one"
+        );
     }
 
     /// The one word there is, before its first letter.
