@@ -68,14 +68,13 @@ impl Service {
     pub fn reply<'a>(
         &'a self,
         turn: Turn<'a>,
-        temperature: Option<f64>,
         tools: Option<Value>,
     ) -> impl Stream<Item = Result<Piece, ModelError>> + 'a {
         try_stream! {
             let system = system(turn.messages);
             let mut body = Body {
                 contents: with_images(said(turn.messages), turn.images, Content::new),
-                generation_config: Generation::new(turn.max_tokens, temperature, self.thinking.get()),
+                generation_config: Generation::new(turn.max_tokens, self.thinking.get()),
                 system_instruction: (!system.is_empty()).then_some(Content { role: None, parts: vec![Part::Text(&system)] }),
                 tools,
             };
@@ -100,7 +99,7 @@ impl Service {
                 if !(asked && refused) {
                     break;
                 }
-                body.generation_config = Generation::new(turn.max_tokens, temperature, None);
+                body.generation_config = Generation::new(turn.max_tokens, None);
             }
             turn.timing.mark_done();
         }
@@ -160,6 +159,10 @@ const LOW: Thinking = Thinking::ThinkingLevel("low");
 /// The least each model accepts: a command line should not wait for thinking.
 fn least_thinking(model: &str) -> Option<Thinking> {
     static VERSION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"gemini-(\d+)(?:\.(\d+))?").expect("a constant"));
+    // The one of the fourth generation whose name does not say so.
+    if model.contains("helium") {
+        return Some(MINIMAL);
+    }
     let version = VERSION.captures(model);
     let number = |i| {
         version
@@ -207,16 +210,13 @@ struct Body<'a> {
 struct Generation {
     max_output_tokens: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
-    temperature: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     thinking_config: Option<Thinking>,
 }
 
 impl Generation {
-    fn new(max_tokens: u32, temperature: Option<f64>, thinking: Option<Thinking>) -> Generation {
+    fn new(max_tokens: u32, thinking: Option<Thinking>) -> Generation {
         Generation {
             max_output_tokens: output_limit(max_tokens, thinking),
-            temperature,
             thinking_config: thinking,
         }
     }
@@ -274,7 +274,7 @@ impl Model for Gemini {
 
     fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<String, ModelError>> {
         Box::pin(try_stream! {
-            for await piece in self.0.reply(turn, Some(0.2), None) {
+            for await piece in self.0.reply(turn, None) {
                 if let Piece::Text(text) = piece? {
                     turn.timing.mark_token();
                     yield text;
@@ -339,7 +339,6 @@ mod tests {
                 "systemInstruction": {"parts": [{"text": "SYS"}]},
                 "generationConfig": {
                     "maxOutputTokens": 800,
-                    "temperature": 0.2,
                     "thinkingConfig": {"thinkingLevel": "minimal"},
                 },
             })
@@ -429,6 +428,7 @@ mod tests {
             ("gemini-robotics-er-2-preview", None),
             ("gemini-4-hydrogen", Some(LOW)),
             ("gemini-4-neon", Some(LOW)),
+            ("gemini-helium", Some(MINIMAL)),
             ("gemini-4-live", None),
         ] {
             assert_eq!(least_thinking(model), least, "{model}");

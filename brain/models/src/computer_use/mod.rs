@@ -34,7 +34,7 @@ impl Model for ComputerUse {
         Box::pin(try_stream! {
             // What it writes is talk, not lines: it is said, a line at a time.
             let mut talk = String::new();
-            for await piece in self.0.reply(turn, None, Some(tools)) {
+            for await piece in self.0.reply(turn, Some(tools)) {
                 let action = match piece? {
                     Piece::Text(text) => {
                         talk += &text;

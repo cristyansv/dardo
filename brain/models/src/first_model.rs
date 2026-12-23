@@ -23,7 +23,7 @@ const DEFAULTS: [(&str, &str); 5] = [
     ("openrouter", "anthropic/claude-haiku-5.5"),
     ("openai", "gpt-6-luna"),
     ("anthropic", "claude-haiku-5-5"),
-    ("gemini", "gemini-3.1-flash-lite"),
+    ("gemini", "gemini-helium"),
     ("deepseek", "deepseek-flash"),
 ];
 
@@ -192,8 +192,7 @@ mod tests {
             ("", (false, true), sees, Some("claude-code:claude-sonnet-5-6")),
             ("", (false, false), sees, Some("ollama:qwen3-vl:4b-instruct")),
             ("", (false, false), &["llama3:8b"], None),
-            // Its Flash Lite failed safety checks, also as OpenRouter's.
-            ("gemini", (false, false), &[], None),
+            ("gemini", (false, false), &[], Some("gemini:gemini-helium")),
         ] {
             let plans = ready(Plans { chatgpt, claude });
             let spec = PICKS.first(|v| v == key, plans, ready(pulled(ollama))).await;
@@ -213,6 +212,17 @@ mod tests {
             let spec = picks.first(|v| v == "openrouter", nothing.0, nothing.1).await;
             assert_eq!(spec.as_deref(), Some("openrouter:anthropic/claude-haiku-5.5"));
         }
+    }
+
+    #[tokio::test]
+    async fn a_model_that_failed_a_safety_check_is_no_default_whoever_serves_it() {
+        let failed: Picks = serde_json::from_value(serde_json::json!({
+            "models": [{"model": "google/gemini-helium", "safety_pct": 80}],
+            "providers": {},
+        }))
+        .unwrap();
+        let nothing = (ready(Plans::default()), ready(vec![]));
+        assert_eq!(failed.first(|v| v == "gemini", nothing.0, nothing.1).await, None);
     }
 
     #[test]

@@ -57,7 +57,7 @@ impl Recognizer for Gemini {
                     {"inline_data": {"mime_type": "audio/wav", "data": STANDARD.encode(file)}},
                     {"text": self.prompt},
                 ]}],
-                "generationConfig": {"temperature": 0.0, "maxOutputTokens": 256},
+                "generationConfig": {"maxOutputTokens": 256},
             });
             let request = Request {
                 url: &self.url,
@@ -118,7 +118,7 @@ mod tests {
                     {"inline_data": {"mime_type": "audio/wav", "data": audio}},
                     {"text": prompt},
                 ]}],
-                "generationConfig": {"temperature": 0.0, "maxOutputTokens": 256},
+                "generationConfig": {"maxOutputTokens": 256},
             })
         };
         assert_eq!(sent[0].json(), body(format!("The speaker uses Spanish. {ask}")));
