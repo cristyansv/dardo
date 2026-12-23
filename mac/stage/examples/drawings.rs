@@ -279,7 +279,7 @@ mod pictures {
     ];
 
     /// What the agent goes through.
-    const LISTS: [Story; 9] = [
+    const LISTS: [Story; 10] = [
         ("list", 1000, &|world| world.plan(&PARTS, 1, TextSize::Standard)),
         ("list-begins", 1000, &|world| world.plan(&PARTS, 0, TextSize::Standard)),
         ("list-done", 1000, &|world| world.plan(&PARTS, 3, TextSize::Standard)),
@@ -304,6 +304,16 @@ mod pictures {
         ("list-answer", 1000, &|world| {
             world.plan(&PARTS, 1, TextSize::Standard);
             world.draw(&["answer \"The total is **1,240 €**. It is on the second page.\""]);
+        }),
+        ("list-failed", 1000, &|world| {
+            world.plan(&PARTS, 1, TextSize::Standard);
+            world.failed(
+                "I found the invoice, but I could not copy its total.",
+                &[
+                    "Open the budget: Numbers says that it is damaged",
+                    "Open the copy of Monday: the same",
+                ],
+            );
         }),
     ];
     const PARTS: [&str; 3] = [

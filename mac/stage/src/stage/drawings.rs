@@ -14,7 +14,7 @@ use crate::flight;
 use crate::following::{Host, Seen, Watch};
 use crate::landing::{Erase, Landing, Look, Placed, Wish};
 use crate::life::Life;
-use crate::scene::{BREATH, Does, Ring, Trip};
+use crate::scene::{BREATH, Does, Ring, Scene, Trip};
 use crate::shape::{Shape, Tool};
 use crate::stress::read;
 
@@ -62,9 +62,11 @@ impl Stage {
     }
 
     fn place(&mut self, placed: Placed, now: Instant) -> Result<(), &'static str> {
-        // They asked for what did not work, and have to know it.
-        if self.paused && placed.drawing.shape != Shape::Failure {
-            return Err("draw_paused: the user turned drawing off");
+        match placed.drawing.shape {
+            // They asked for it, and have to know that nobody goes on with it.
+            Shape::Failure => self.change(Scene::close_plan),
+            _ if self.paused => return Err("draw_paused: the user turned drawing off"),
+            _ => {}
         }
         if placed.over_password {
             return Err("draw_secure_field: never drawn over a password field");
@@ -182,13 +184,13 @@ impl Stage {
 
 #[cfg(test)]
 mod tests {
+    use freefall_protocol::Label;
     use freefall_protocol::brain::InkShape;
     use freefall_system::{Handle, Rect};
 
     use super::super::tests::{PICTURE, World};
     use super::*;
     use crate::choices::Choices;
-    use crate::scene::Scene;
     use crate::testing::line;
     use crate::touch::Touch;
 
@@ -231,6 +233,18 @@ mod tests {
             close(&mut world);
             assert_eq!(world.drawn(), GONE);
         }
+    }
+
+    #[test]
+    fn what_did_not_work_takes_the_place_of_the_list() {
+        let mut world = World::new();
+        world.stage.label(Label::Working, world.start);
+        let steps = ["Find it", "Copy it", "Send it"].map(String::from);
+        world.stage.plan(&steps, 1, world.at(0));
+        assert!(world.scene().list(world.at(100)).is_some());
+        fails(&mut world, 100);
+        assert!(world.scene().list(world.at(100)).is_none(), "nobody goes on with it");
+        assert!(world.scene().card(world.at(100)).is_some());
     }
 
     #[test]
