@@ -278,8 +278,10 @@ as [protocol](protocol/README.md) says. What the app does not show can be set in
 ## Windows and Linux
 
 There is a terminal program for [Windows](windows/README.md) and one for
-[Linux](linux/README.md), with the same brain and without voice. They compile, and
-what they decide is tested, but **nobody has run them on a real desktop yet**.
+[Linux](linux/README.md), with the same brain and without voice. They act in the
+background, in one app that you name: on Windows with clicks, text and single
+keys, on Linux through what accessibility lists. They compile, and what they
+decide is tested, but **nobody has run them on a real desktop yet**.
 
 ## Development
 
