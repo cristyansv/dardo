@@ -16,13 +16,14 @@ use super::place::{point, rect};
 use super::words::{Style, Words};
 use crate::answer::Run;
 use crate::breaking::balanced;
-use crate::geometry::Size;
+use crate::colour::Colour;
+use crate::geometry::{Size, side};
 use crate::lettering::BODY;
 use crate::life::{ease_out, share};
 use crate::list::Part;
-use crate::theme::WHITE;
+use crate::theme::{Look, WHITE};
 
-const SIGN: Rect = Rect::new(0.0, (BODY.pitch - 16.0) / 2.0, 16.0, 16.0);
+pub(crate) const SIGN: Rect = Rect::new(0.0, (BODY.pitch - 16.0) / 2.0, 16.0, 16.0);
 /// From there to the words.
 const GAP: f64 = 10.0;
 /// Where the words begin.
@@ -47,6 +48,8 @@ pub(crate) struct Entry {
     lines: Vec<(String, f64)>,
     /// The sign is at the right, where the words begin.
     is_from_right: bool,
+    /// So much of its sign is under a button.
+    covered: f64,
     /// How far it is, and how much of the way to look like that is behind it.
     shown: Option<(Part, f64)>,
     /// How it looks now, and how it did before for as long as one sees that.
@@ -85,8 +88,29 @@ impl Entry {
             canvas,
             lines: lines.collect(),
             is_from_right,
+            covered: 0.0,
             shown: None,
             faces: Vec::new(),
+        }
+    }
+
+    /// As narrow as its words allow.
+    pub fn narrowest(&self) -> f64 {
+        let widest = self.lines.iter().map(|(_, wide)| *wide).fold(0.0, f64::max);
+        WORDS + widest
+    }
+
+    /// Before one sees it. Its words break as they did.
+    pub fn narrow(&mut self, wide: f64) {
+        self.size.w = wide;
+        self.layer.setFrame(rect(self.size.at(0.0, 0.0)));
+    }
+
+    /// So much of a button is in the place of its sign.
+    pub fn cover(&mut self, share: f64) {
+        if self.covered != share {
+            self.covered = share;
+            self.turn(self.shown.map_or(1.0, |(_, way)| way));
         }
     }
 
@@ -162,7 +186,7 @@ impl Entry {
         }
         // First the one goes, and then the other one comes.
         for (face, seen) in self.faces.iter().zip([2.0 * way - 1.0, 1.0 - 2.0 * way]) {
-            face.sign.setOpacity(seen.max(0.0) as f32);
+            face.sign.setOpacity((seen.max(0.0) * (1.0 - self.covered)) as f32);
         }
     }
 
@@ -194,17 +218,11 @@ impl Entry {
 
     /// The same place, seen from where one begins to read.
     fn side(&self, area: Rect) -> Rect {
-        match self.is_from_right {
-            true => Rect {
-                x: self.size.w - area.right(),
-                ..area
-            },
-            false => area,
-        }
+        side(area, self.size.w, self.is_from_right)
     }
 
     fn sign(&self, part: Part) -> Retained<CALayer> {
-        let (canvas, ink, area) = (self.canvas, self.canvas.look.pale(), self.side(SIGN));
+        let (canvas, ink, area) = (self.canvas, ink(self.canvas.look, part), self.side(SIGN));
         match part {
             Part::Done => {
                 let at = |x: f64, y: f64| Point::new(area.x + x, area.y + y);
@@ -215,7 +233,7 @@ impl Entry {
                 canvas.stroke(check.path(), ink, 1.75).into_super()
             }
             Part::Title | Part::Now => sign(canvas, area, None),
-            Part::ToCome => {
+            Part::ToCome | Part::Added => {
                 let ring = Outline::new().oval(area.grown(-1.75));
                 canvas.stroke(ring.path(), ink, 1.5).into_super()
             }
@@ -245,10 +263,18 @@ fn words(canvas: Canvas, text: &str, part: Part) -> Words {
         ..Run::default()
     };
     let ink = match part {
-        Part::Done => look.pale(),
+        Part::Done | Part::Added => ink(look, part),
         _ => look.answer(),
     };
     Words::marked(&[run], Style::Body, ink, look.stressed())
+}
+
+/// Of a sign that is no dart.
+fn ink(look: Look, part: Part) -> Colour {
+    match part {
+        Part::Added => look.added(),
+        _ => look.pale(),
+    }
 }
 
 #[cfg(test)]
@@ -257,9 +283,7 @@ mod tests {
     use objc2_quartz_core::CABasicAnimation;
 
     use super::*;
-    use crate::colour::Colour;
     use crate::paint::coloured;
-    use crate::theme::Look;
 
     const WIDE: f64 = 300.0;
 
@@ -325,6 +349,7 @@ mod tests {
             (Part::Done, look.pale(), wide),
             (Part::Now, look.stressed(), 0.0),
             (Part::ToCome, look.answer(), 0.0),
+            (Part::Added, look.added(), 0.0),
         ]
         .map(|(part, ink, line)| {
             let [sign, words] = halves(&entry(text, 2, part), false);
@@ -336,7 +361,60 @@ mod tests {
             assert!(sign.iter().flatten().any(|[.., covered]| *covered > 200), "{part:?}");
             sign
         });
-        assert!(signs[0] != signs[1] && signs[1] != signs[2] && signs[0] != signs[2]);
+        for (n, sign) in signs.iter().enumerate() {
+            assert!(!signs[..n].contains(sign), "{n} looks like another");
+        }
+    }
+
+    #[test]
+    fn one_that_waits_has_a_ring_of_its_own_colour() {
+        let inked = |part: Part, ink: Colour| {
+            let [sign, _] = halves(&entry("Book the court", 2, part), false);
+            longest(&sign, ink)
+        };
+        let look = Look::default();
+        assert!(inked(Part::Added, look.added()) > 1.0 && inked(Part::ToCome, look.added()) == 0.0);
+        assert!(inked(Part::ToCome, look.pale()) > 1.0 && inked(Part::Added, look.pale()) == 0.0);
+    }
+
+    #[test]
+    fn it_can_be_as_narrow_as_its_words() {
+        for (text, is_from_right) in [("Book the court", false), ("افتح الميزانية", true)] {
+            let mut entry = Entry::new(canvas(false), text, WIDE, 2, is_from_right);
+            let wide = entry.narrowest();
+            assert!(wide > WORDS + 40.0 && wide < WIDE / 2.0, "{text}: {wide}");
+            entry.narrow(wide);
+            entry.show(Part::Now, None, Instant::now());
+            assert_eq!((entry.size.w, entry.size.h), (wide, BODY.pitch));
+            let [sign, words] = halves(&entry, is_from_right);
+            let is_there = |rows: &[Vec<[u8; 4]>]| rows.iter().flatten().any(|[.., covered]| *covered > 200);
+            assert!(is_there(&sign) && is_there(&words), "{text}: none of it is cut off");
+        }
+        let two = "Look for the mails that Ana has sent since Monday, and open the newest";
+        let mut entry = Entry::new(canvas(false), two, WIDE, 2, false);
+        let wide = entry.narrowest();
+        entry.narrow(wide);
+        assert!(wide <= WIDE && entry.size.h == 2.0 * BODY.pitch);
+    }
+
+    #[test]
+    fn a_button_takes_the_place_of_its_sign() {
+        let mut entry = entry("Book the court", 2, Part::Added);
+        let [sign, words] = halves(&entry, false);
+        entry.cover(1.0);
+        let [covered, same] = halves(&entry, false);
+        assert!(covered.iter().flatten().all(|[.., covered]| *covered == 0));
+        assert!(same == words, "its words stay");
+        // It is the turn of this one while the pointer is on it.
+        entry.show(Part::Now, None, Instant::now());
+        assert!(
+            halves(&entry, false)[0]
+                .iter()
+                .flatten()
+                .all(|[.., covered]| *covered == 0)
+        );
+        entry.cover(0.0);
+        assert!(halves(&entry, false)[0] != sign, "it is a dart by now");
     }
 
     #[test]

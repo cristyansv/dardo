@@ -10,9 +10,13 @@ use crate::geometry::Size;
 use crate::paint::{Canvas, colour};
 
 pub(super) const HEIGHT: f64 = 26.0;
+/// Of its sign, for each point of that.
+const SIGN: f64 = 11.0 / HEIGHT;
 
 pub(super) struct State {
     canvas: Canvas,
+    /// It is round.
+    wide: f64,
     press: Box<dyn Fn(&Button)>,
 }
 
@@ -59,11 +63,13 @@ impl Button {
     pub fn new(
         main: MainThreadMarker,
         canvas: Canvas,
+        wide: f64,
         says: &str,
         press: impl Fn(&Button) + 'static,
     ) -> Retained<Button> {
         let state = State {
             canvas,
+            wide,
             press: Box::new(press),
         };
         let button = Button::alloc(main).set_ivars(state);
@@ -105,11 +111,11 @@ impl Button {
 
     /// `sign`: by its name in the system.
     pub fn show(&self, sign: &str) {
-        let canvas = self.ivars().canvas;
-        let area = Size::new(HEIGHT, HEIGHT).at(0.0, 0.0);
-        let on = canvas.symbol(sign, canvas.look.ink(), 11.0, area);
+        let State { canvas, wide, .. } = *self.ivars();
+        let area = Size::new(wide, wide).at(0.0, 0.0);
+        let on = canvas.symbol(sign, canvas.look.ink(), SIGN * wide, area);
         if let Some(layer) = self.layer() {
-            layer.setCornerRadius(HEIGHT / 2.0);
+            layer.setCornerRadius(wide / 2.0);
             // SAFETY: only the main thread changes these layers.
             let old = unsafe { layer.sublayers() };
             for old in old.iter().flatten() {

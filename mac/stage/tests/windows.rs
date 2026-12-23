@@ -23,6 +23,7 @@ mod windows {
     use freefall_lines::testing::line;
     use freefall_protocol::Label;
     use freefall_protocol::brain::InkShape;
+    use freefall_stage::testing::to_do;
     use freefall_stage::{Choices, Landing, Overlay, Stage, TextSize, Touch, Waits, WhatsNew};
     use freefall_system::testing::FakeDesk;
     use freefall_system::{Display, EVENT_TAG, OwnWindows, Point, Rect};
@@ -78,7 +79,7 @@ mod windows {
 
     type Test = fn(MainThreadMarker);
 
-    const TESTS: [(&str, Test); 36] = [
+    const TESTS: [(&str, Test); 38] = [
         ("each display has its own window", each_display_has_its_own_window),
         (
             "a full-screen window has no picture",
@@ -123,6 +124,8 @@ mod windows {
         ("a list makes room for the agent", a_list_makes_room_for_the_agent),
         ("a list grows softly", a_list_grows_softly),
         ("the user closes the list", the_user_closes_the_list),
+        ("what waits is a line", what_waits_is_a_line),
+        ("the user hides what waits", the_user_hides_what_waits),
         ("what is new is a list to try", what_is_new_is_a_list_to_try),
         ("what VoiceOver finds in a list", what_voice_over_finds_in_a_list),
         ("a long list fits on its display", a_long_list_fits_on_its_display),
@@ -199,8 +202,8 @@ mod windows {
         }
 
         fn plan(&mut self, steps: &[&str], done: usize, ms: u64) {
-            let steps: Vec<String> = steps.iter().map(|&step| step.to_owned()).collect();
-            self.stage.plan(&steps, done, self.start + Duration::from_millis(ms));
+            self.stage
+                .plan(&to_do(steps, done), self.start + Duration::from_millis(ms));
         }
 
         fn label(&mut self, label: Label, ms: u64) {
@@ -1407,6 +1410,76 @@ mod windows {
         assert_eq!(world.windows_at(LIST).len(), 0, "at once");
     }
 
+    /// They asked for it while the agent was at something shorter than a list.
+    const COURT: [&str; 2] = ["Write it to Ana", "+Book the court"];
+
+    fn what_waits_is_a_line(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.label(Label::Working, 0);
+        world.plan(&COURT, 0, 0);
+        world.frame(AWAY, 700);
+        let line = world.list();
+        assert_eq!((line.right(), line.y, line.h), (MAIN.area.w - 16.0, 40.0, 36.0));
+        assert!(line.w > 120.0 && line.w < 180.0, "{line:?} is no wider than its words");
+
+        for text_size in [TextSize::Large, TextSize::ExtraLarge, TextSize::Standard] {
+            world.stage.choose(Choices {
+                text_size,
+                ..Choices::default()
+            });
+            world.frame(AWAY, 800);
+            let wide = world.card().w;
+            assert_eq!(wide, wide.round(), "{text_size:?}: a sharp edge at both sides");
+        }
+
+        world.plan(&[COURT[0], COURT[1], "+Find the invoice of November"], 0, 1000);
+        let cards = [1000, 1100, 1200].map(|ms| {
+            world.frame(AWAY, ms);
+            world.card()
+        });
+        let [first, half, last] = cards;
+        assert_eq!((first, last), (line, world.list()));
+        assert_eq!((last.right(), last.y, last.h), (line.right(), line.y, 36.0 + 26.0));
+        assert!((half.right() - line.right()).abs() < 0.001, "it grows from its corner");
+        assert!(half.w > line.w && half.w < last.w && half.h > line.h && half.h < last.h);
+
+        world.draw_at("answer \"It is **done**.\"", MAIN, 1300);
+        world.frame(AWAY, 2000);
+        let below = world.answer();
+        assert_eq!((below.right(), below.y), (last.right(), last.bottom() + 12.0));
+
+        // What they added turns out to be long.
+        world.plan(&[COURT[0], "Open the club", "Take the court", "Pay it"], 1, 3000);
+        world.frame(AWAY, 3700);
+        assert_eq!((world.list().w, world.list().h), (380.0, 132.0));
+    }
+
+    fn the_user_hides_what_waits(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.label(Label::Working, 0);
+        world.plan(&COURT, 0, 0);
+        world.frame(AWAY, 700);
+        let line = world.list();
+        let hide = button_of(&world.window_at(LIST), "Hide it (Dardo still does it)");
+        assert_eq!(
+            (hide.x - line.x, hide.y - line.y),
+            (21.0, 18.0),
+            "in the place of its circle"
+        );
+        autoreleasepool(|_| {
+            let hide = buttons(&world.window_at(LIST).contentView().unwrap()).remove(0);
+            assert_eq!(hide.alphaValue(), 0.0, "the circle is there");
+            // SAFETY: a click on it comes from nobody in particular.
+            unsafe { hide.performClick(None) };
+        });
+        let hides = world.touch().unwrap();
+        assert_eq!(hides, Touch::DismissPlan);
+        world.touched(&hides, 800);
+        world.plan(&COURT, 1, 900);
+        world.frame(AWAY, 1000);
+        assert_eq!(world.windows_at(LIST).len(), 0, "also when it is its turn");
+    }
+
     fn what_is_new_is_a_list_to_try(marker: MainThreadMarker) {
         let mut world = World::new(marker);
         let new = |tried| WhatsNew {
@@ -1480,6 +1553,10 @@ mod windows {
                 "Write it to Ana, in progress"
             ]
         );
+
+        world.plan(&[&STEPS[..], &["+Book the court"]].concat(), 2, 850);
+        world.frame(AWAY, 850);
+        assert_eq!(says(&found(&world))[3], "Book the court, waiting");
 
         // It begins where one begins to read, and its X is at the other side.
         world.plan(&["افتح الميزانية", "أرسلها إلى Ana"], 0, 900);

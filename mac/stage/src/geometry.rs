@@ -40,6 +40,17 @@ pub(crate) fn moved(area: Rect, dx: f64, dy: f64) -> Rect {
     Rect::new(area.x + dx, area.y + dy, area.w, area.h)
 }
 
+/// A place on something so wide, seen from where one begins to read.
+pub(crate) fn side(area: Rect, wide: f64, is_from_right: bool) -> Rect {
+    match is_from_right {
+        true => Rect {
+            x: wide - area.right(),
+            ..area
+        },
+        false => area,
+    }
+}
+
 /// Where it is on something that is made so much larger.
 pub(crate) fn larger(area: Rect, by: f64) -> Rect {
     Size::new(area.w, area.h).times(by).at(area.x * by, area.y * by)

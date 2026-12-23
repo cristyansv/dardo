@@ -22,7 +22,7 @@ mod pictures {
     use freefall_protocol::Label;
     use freefall_protocol::brain::InkShape;
     use freefall_stage::keys::{Cap, Keys};
-    use freefall_stage::testing::Shot;
+    use freefall_stage::testing::{Shot, to_do};
     use freefall_stage::{Choices, Landing, Scene, Stage, TextSize, WhatsNew};
     use freefall_system::testing::FakeDesk;
     use freefall_system::{Mapping, Point, Rect};
@@ -84,9 +84,8 @@ mod pictures {
         }
 
         fn plan_at(&mut self, parts: &[&str], done: usize, later: u64) {
-            let parts: Vec<String> = parts.iter().map(|&part| part.to_owned()).collect();
             let now = self.start + Duration::from_millis(later);
-            self.stage.plan(&parts, done, now);
+            self.stage.plan(&to_do(parts, done), now);
         }
 
         /// So much of it they have tried.
@@ -474,6 +473,39 @@ mod pictures {
             );
         }),
     ];
+    /// What they ask for while the agent is at something else.
+    const WAITS: [Story; 10] = [
+        ("waits", 1000, &|world| world.plan(&COURT, 0, TextSize::Standard)),
+        ("waits-two", 1000, &|world| {
+            let parts = [&COURT[..], &["+Buscar la factura de marzo"]].concat();
+            world.plan(&parts, 0, TextSize::Standard);
+        }),
+        ("waits-now", 1000, &|world| world.plan(&COURT, 1, TextSize::Standard)),
+        ("waits-one-done", 1000, &|world| {
+            let parts = [&COURT[..], &["+Buscar la factura de marzo"]].concat();
+            world.plan(&parts, 2, TextSize::Standard);
+        }),
+        ("waits-done", 1000, &|world| world.plan(&COURT, 2, TextSize::Standard)),
+        ("waits-long", 1000, &|world| {
+            let long = "+Buscar en el correo la factura de la luz de noviembre y apuntar el total en la hoja";
+            world.plan(&[COURT[0], long, COURT[1]], 0, TextSize::Standard);
+        }),
+        ("waits-largest", 1000, &|world| {
+            world.plan(&COURT, 0, TextSize::ExtraLarge)
+        }),
+        ("waits-from-right", 1000, &|world| {
+            world.plan(&["افتح الميزانية", "+أرسلها إلى Ana"], 0, TextSize::Standard);
+        }),
+        ("waits-answer", 1000, &|world| {
+            world.plan(&COURT, 0, TextSize::Standard);
+            world.draw(&["answer \"Escrito a Ana, **sin enviar**. ¿Lo envío?\""]);
+        }),
+        ("waits-on-a-list", 1000, &|world| {
+            let parts = ["Buscar el presupuesto", "Escribir a Ana", "Enviar el correo", COURT[1]];
+            world.plan(&parts, 1, TextSize::Standard);
+        }),
+    ];
+    const COURT: [&str; 2] = ["Escribir a Ana", "+Reservar la pista de las siete"];
     /// A part is crossed off, picture by picture.
     const CROSSED: [u64; 9] = [0, 40, 80, 125, 170, 210, 250, 310, 375];
     const PARTS: [&str; 3] = [
@@ -670,6 +702,8 @@ mod pictures {
             pointed(&FAILED, tall),
             read(&LISTS, large),
             pointed(&LISTS, large),
+            read(&WAITS, tall),
+            pointed(&WAITS, tall),
             read(&crossed, Rect::new(0.0, 0.0, 440.0, 170.0)),
             Scenes {
                 scrolled: 90.0,

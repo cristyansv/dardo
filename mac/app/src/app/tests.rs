@@ -1414,6 +1414,18 @@ async fn they_see_how_far_it_is_with_what_they_asked_for() {
     }
 }
 
+#[tokio::test(flavor = "local")]
+async fn they_see_what_waits_until_it_is_through_with_the_rest() {
+    let world = World::ready().await;
+    world.label("Working").await;
+    let steps = ["Write it to Ana", "Book the court"];
+    for done in [0, 1, 2] {
+        let plan = json!({"steps": steps, "done": done, "added": [1]});
+        world.say("plan.updated", plan).await;
+        assert_eq!(world.scene().plan, Some((vec![steps[1].into()], done / 2)));
+    }
+}
+
 /// What Live waits for, and how it comes.
 struct Missing {
     /// As they find it.

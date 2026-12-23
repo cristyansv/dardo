@@ -50,7 +50,7 @@ pub(crate) use cap::SIDE as CAP;
 pub(crate) use capped::Capped;
 pub(crate) use companion::Companion;
 pub(crate) use drawings::Drawings;
-pub(crate) use entry::{Entry, WORDS, is_from_right};
+pub(crate) use entry::{Entry, SIGN, WORDS, is_from_right};
 pub(crate) use glass::{Around, Glass, Pane};
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use icon::{ICON, icon};

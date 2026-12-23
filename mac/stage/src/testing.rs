@@ -3,6 +3,7 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use freefall_protocol::brain::PlanUpdated;
 use freefall_system::{Display, Point, Rect};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
@@ -17,13 +18,24 @@ use crate::keys::Keys;
 use crate::layout::places;
 use crate::list::{List, Part};
 use crate::motion::Motion;
-use crate::overlay::{Buttons, Card, Checklist};
+use crate::overlay::{Card, Checklist};
 use crate::paint::{self, Canvas, Companion, Drawings, ICON, Rings, at_once, cover, picture, point, rect};
 use crate::scene::Scene;
 use crate::shape::Shape;
 use crate::taken::Taken;
 use crate::theme::Look;
 use crate::underline::grown;
+
+/// A list as the brain sends it. `+`: the user asked for that part while the
+/// agent was at something else.
+pub fn to_do(steps: &[&str], done: usize) -> PlanUpdated {
+    let added = steps.iter().enumerate().filter(|(_, step)| step.starts_with('+'));
+    PlanUpdated {
+        added: added.map(|(place, _)| place).collect(),
+        steps: steps.iter().map(|step| step.trim_start_matches('+').into()).collect(),
+        done,
+    }
+}
 
 /// How well two colours can be told apart, from 1 to 21, as WCAG counts it.
 pub fn contrast(this: u32, that: u32) -> f64 {
@@ -211,7 +223,10 @@ impl Shot {
         let main = MainThreadMarker::new().expect("AppKit makes a card only on the main thread");
         let card = Card::new(main, canvas, *number, drawing, self.area, Rc::new(|_| {}));
         let area = card.place(drawing.shape.bounds(), self.area, taken);
-        self.hover(&card.buttons, area);
+        // One sees the buttons of a card that the pointer is on.
+        if area.contains(self.pointer) {
+            card.buttons.show(1.0);
+        }
         card.underline(grown(mark.life.seen_with(canvas.look).arrived(), now));
         let layer = card.picture(main, canvas, self.scrolled);
         layer.setFrame(self.on_desk(area));
@@ -233,7 +248,9 @@ impl Shot {
         let mut card = Checklist::new(main, canvas, &list, self.area, Rc::new(|_| {}));
         card.show(&list, now);
         let area = taken.best(places(card.plate.size, self.area, None))?;
-        self.hover(&card.buttons, area);
+        if area.contains(self.pointer) {
+            card.point();
+        }
         let layer = card.picture(main, canvas);
         layer.setFrame(self.on_desk(area));
         let around = card.plate.around(canvas);
@@ -246,13 +263,6 @@ impl Shot {
             layer.setOpacity(life.opacity(now) as f32);
         }
         Some((area, [on, layer]))
-    }
-
-    /// One sees the buttons of a card that the pointer is on.
-    fn hover(&self, buttons: &Buttons, card: Rect) {
-        if card.contains(self.pointer) {
-            buttons.show(1.0);
-        }
     }
 
     /// The desk counts from its bottom.

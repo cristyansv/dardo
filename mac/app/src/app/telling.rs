@@ -33,7 +33,7 @@ impl App {
                 stage.label(label, now());
             }
             Told::Task(task) => self.follow_task(task),
-            Told::ToDo(plan) => stage.plan(&plan.steps, plan.done, now()),
+            Told::ToDo(plan) => stage.plan(&plan, now()),
             Told::Ran(line) => self.has_tried(&line),
             Told::Order(order) => self.orders.add(order),
             Told::Says(text) => {

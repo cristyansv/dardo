@@ -18,6 +18,8 @@ pub(crate) enum Part {
     /// The agent is at this one.
     Now,
     ToCome,
+    /// The same, and they asked for it while the agent was at something else.
+    Added,
 }
 
 /// One of them.
@@ -36,6 +38,9 @@ pub(crate) struct List<'a> {
     pub since: Instant,
     /// In their order. A title comes first.
     pub steps: Vec<Step<'a>>,
+    /// It has only what they added to something shorter than a list. That is no
+    /// card: it is as narrow as its words.
+    pub is_short: bool,
     /// The agent acts now, and does not wait for the user.
     pub is_going_on: bool,
     pub life: Life,

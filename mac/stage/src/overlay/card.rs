@@ -21,7 +21,7 @@ use super::plate::Plate;
 use crate::answer::plain;
 use crate::brand::NAME;
 use crate::drawing::Drawing;
-use crate::geometry::{Size, larger, moved};
+use crate::geometry::{Size, larger, moved, side};
 use crate::layout::{CARD, Row, WIDE, places, room};
 use crate::paint::{Canvas, Inks, Style, WORDS, begins, is_from_right, rect, sign};
 #[cfg(any(test, feature = "testing"))]
@@ -97,7 +97,11 @@ impl Card {
         if !is_failure {
             sign_it(&on, canvas, answer, is_from_right);
         }
-        let area = side(Rect::new(column.left, column.under, column.wide, height), is_from_right);
+        let area = side(
+            Rect::new(column.left, column.under, column.wide, height),
+            WIDE,
+            is_from_right,
+        );
         text.fit(Rect {
             x: canvas.pixel(area.x),
             ..area
@@ -114,14 +118,14 @@ impl Card {
         }
         let place = |n: usize| {
             let area = Rect::new(end(canvas, n) - HEIGHT, canvas.pixel(TOP), HEIGHT, HEIGHT);
-            canvas.sharp(side(area, is_from_right))
+            canvas.sharp(side(area, WIDE, is_from_right))
         };
         for (n, button) in buttons.iter().enumerate() {
             button.setFrame(rect(place(n)));
             on.addSubview(button);
         }
 
-        let plate = Plate::new(main, whole, &on);
+        let plate = Plate::new(main, whole, &on, CARD);
         plate.say(&what);
         Card {
             plate,
@@ -223,17 +227,6 @@ fn end(canvas: Canvas, buttons: usize) -> f64 {
     WIDE - canvas.pixel(TOP) - buttons as f64 * (HEIGHT + GAP)
 }
 
-/// A place on a card, seen from where one begins to read.
-pub(super) fn side(area: Rect, is_from_right: bool) -> Rect {
-    match is_from_right {
-        true => Rect {
-            x: WIDE - area.right(),
-            ..area
-        },
-        false => area,
-    }
-}
-
 #[cfg(any(test, feature = "testing"))]
 fn text_in(view: &NSView) -> Option<Retained<Scroll>> {
     let parts = view.subviews().to_vec();
@@ -268,7 +261,7 @@ fn inks(look: Look, card: &Drawing) -> Inks {
 /// The sign of who says it.
 fn sign_it(sheet: &Sheet, canvas: Canvas, answer: &Drawing, is_from_right: bool) {
     let mut row = Row::new(SIDE - 1.0, HEIGHT);
-    let on_card = |area: Rect| side(moved(area, 0.0, canvas.pixel(TOP)), is_from_right);
+    let on_card = |area: Rect| side(moved(area, 0.0, canvas.pixel(TOP)), WIDE, is_from_right);
     let at_sign = on_card(row.put(Size::new(18.0, 18.0)));
     sheet.show(&sign(canvas, at_sign, answer.colour));
     row.skip(7.0);
@@ -281,7 +274,7 @@ fn sign_it(sheet: &Sheet, canvas: Canvas, answer: &Drawing, is_from_right: bool)
 
 /// The button that takes it away.
 fn close(main: MainThreadMarker, canvas: Canvas, says: &str, number: u64, tell: Rc<dyn Fn(Touch)>) -> Retained<Button> {
-    let close = Button::new(main, canvas, says, move |_| {
+    let close = Button::new(main, canvas, HEIGHT, says, move |_| {
         tell(Touch::Dismiss(number));
     });
     close.show("xmark");
@@ -291,7 +284,7 @@ fn close(main: MainThreadMarker, canvas: Canvas, says: &str, number: u64, tell: 
 /// The button that copies its text.
 fn copy(main: MainThreadMarker, canvas: Canvas, text: &str, tell: Rc<dyn Fn(Touch)>) -> Retained<Button> {
     let text = plain(text);
-    let copy = Button::new(main, canvas, "Copy the answer", move |button| {
+    let copy = Button::new(main, canvas, HEIGHT, "Copy the answer", move |button| {
         tell(Touch::Copy(text.clone()));
         button.show("checkmark");
     });
