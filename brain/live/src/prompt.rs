@@ -16,9 +16,9 @@ pub fn instructions(platform: Platform, how: Reaches) -> String {
         Reaches::Live => (LIVE, LIVE_TOLD, LIVE_COMMANDS, ABOUT_LIVE_COMMANDS),
         Reaches::AsRequest => (AS_REQUEST, AS_REQUEST_TOLD, "", ""),
     };
-    // Only the Mac app opens apps by name, and finds the parts of a page.
+    // Only the Mac app finds apps, tabs and the parts of a page by name.
     let (open_line, open, parts, example) = match platform {
-        Platform::Macos => ("\nopen \"Safari\"", OPEN, PARTS, EXAMPLE),
+        Platform::Macos => ("\nopen \"Safari\"\ntab \"Audio\"", OPEN, PARTS, EXAMPLE),
         _ => ("", "", "", ""),
     };
     let text = INSTRUCTIONS
@@ -66,6 +66,7 @@ const AS_REQUEST_TOLD: &str = r#"- "[the user asks] ...": what they want now. Do
 
 const OPEN: &str = r#"
 - open starts an app or switches to it, and goes to a page of System Settings, a folder or a link: open "Bluetooth settings", open "Downloads folder", open "https://example.com". Never use Spotlight or the Dock for that.
+- tab goes to a tab or a window by its name. "Tab", "tap" or "pestaña" with a name means one in any app, also when you see none of that name. When there is none, you get the names that are there: write tab with the one they mean.
 - Sound, music and brightness, from any app: press volumeup (it also ends mute; volumeup+volumeup is two steps), volumedown, mute, playpause, nexttrack, previoustrack, brightnessup or brightnessdown.
 - When the user wants a screenshot, press cmd+shift+3: that saves it for them and shows it. The pictures that you get are not it."#;
 
@@ -235,5 +236,17 @@ mod tests {
         assert!(mac.contains("\nopen \"Safari\"\n") && mac.contains("Never use Spotlight or the Dock"));
         assert!(mac.contains(" For \"turn on Night Shift\":\nopen \"Displays settings\"\n"));
         assert!(!instructions(Platform::Windows, Reaches::Live).contains("open \""));
+    }
+
+    /// It sees the tabs of the app in front, and they may mean one of another.
+    #[test]
+    fn a_tab_is_gone_to_by_its_name_where_the_app_can() {
+        for how in [Reaches::Live, Reaches::AsRequest] {
+            let mac = instructions(Platform::Macos, how);
+            assert!(mac.contains("\ntab \"Audio\"\n"));
+            assert!(mac.contains("\"tap\"") && mac.contains("in any app") && mac.contains("the names that are there"));
+            assert!(!instructions(Platform::Windows, how).contains("tab \""));
+        }
+        assert!(matches!(Command::read("tab \"Audio\""), Some(Ok(_))));
     }
 }
