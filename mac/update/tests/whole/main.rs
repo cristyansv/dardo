@@ -40,6 +40,11 @@ async fn a_newer_version_comes_once_and_waits() {
     assert_eq!(world.mac.told(&mut news, minutes(2)).await, ["1.0.1 comes"]);
     assert_eq!(asked(&server), ["latest", FILE, KEPT, "latest"]);
     assert_eq!(world.mac.verified.load(Relaxed), 1, "and reads all of it once");
+    assert_eq!(
+        world.mac.signer_read.load(Relaxed),
+        1,
+        "nobody else signs an app that runs"
+    );
     // The app starts again before it is in place.
     let server = StubServer::start([latest("1.0.1")]);
     let mut news = world.updater(&server).news();
