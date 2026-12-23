@@ -83,6 +83,9 @@ impl App {
                     self.live.hears(activity.active);
                     self.is_unheard = activity.active;
                 }
+                if activity.who == Speaker::User && activity.active {
+                    self.looks();
+                }
                 if activity.interrupted == Some(true) {
                     self.ports.sound.hush();
                 }

@@ -31,16 +31,14 @@ impl App {
 
     /// Hands what the user asked for to the session, if there is one.
     pub(super) fn deliver(&mut self) {
-        let Some(open) = &mut self.open else { return };
-        let Some(request) = self.wants.request.take() else {
-            return;
-        };
-        if self.tasks.active().is_none() {
-            open.look();
+        if self.wants.request.is_some() {
+            self.looks();
         }
-        match request {
-            Request::Ask(text) => open.session.ask(text, false),
-            Request::Rehearse(text) => open.session.ask(text, true),
+        let Some(open) = &self.open else { return };
+        match self.wants.request.take() {
+            Some(Request::Ask(text)) => open.session.ask(text, false),
+            Some(Request::Rehearse(text)) => open.session.ask(text, true),
+            None => {}
         }
     }
 

@@ -105,13 +105,13 @@ impl App {
     }
 
     fn listen(&mut self, is_live: bool) {
-        let Some(open) = &mut self.open else { return };
+        let Some(open) = &self.open else { return };
         if self.microphone.is_some() {
             // They speak again before the last of it was heard.
             open.session.end_of_speech();
         }
-        if !is_live && self.tasks.active().is_none() {
-            open.look();
+        if !is_live {
+            self.looks();
         }
         let device = self.ports.sound.listen(self.view.settings.microphone.as_deref());
         self.microphone = Some(Microphone::new(device, is_live));
