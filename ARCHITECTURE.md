@@ -36,9 +36,17 @@ may run, and checks what came of it.
    ...") comes up while Claude reads the rest.
    A pause does not end a request. Until something came of it, what the user says
    next is a part of it: Claude is asked again, with all the words as one request.
+   A longer one has a list of its parts, which is open until all of them are
+   crossed off. What the user adds joins it, and nothing is done while a part is
+   left: Claude hears which, once, and goes on or asks the user. A line that waits
+   for their yes goes on waiting when the word that was heard is no answer.
    After an order that was about a screen that kept still, Claude gets the next
    picture when the user begins to talk, and the words alone when they are there.
    Without internet it is asked once that is back, with all they said until then.
+   A reply that does not begin within two seconds is asked for once more, and after
+   six seconds the user reads that Claude is slow: what needs no thinking does not
+   wait for it. One process of Claude Code takes 24 turns; the next one starts
+   before that, so nobody waits for it.
 4. A long job that Live hands over goes the same way, beside the conversation.
    Other models and other modes are for `planner`. Before each step it shows the
    model the newest picture and a list of what can be pressed in it. When the

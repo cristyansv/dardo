@@ -3,11 +3,13 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
 use freefall_kernel::{Frame, Job};
 use freefall_planner::{Ended, why_unread};
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::time::Instant;
 
 use crate::desk::{ActingTurn, Delegated, Desk, News, Note};
 use crate::failure::Failure;
@@ -17,6 +19,8 @@ use crate::targets::Targets;
 /// Of a message in the bubble, in characters.
 const MAX_SAID: usize = 400;
 const MAX_NOTE: usize = 500;
+/// A list that nobody came back to for so long is not under way any more.
+const FORGOTTEN: Duration = Duration::from_secs(300);
 /// What becomes of something that was to follow an action that did not go
 /// well.
 pub const AFTER_A_FAILURE: &str = "not run: the one before it did not finish";
@@ -35,6 +39,8 @@ pub struct Tools {
     is_urgent: Cell<bool>,
     /// The last one it wrote.
     plan: RefCell<Plan>,
+    /// Since when it is as it is.
+    planned: Cell<Instant>,
     /// That is for what the model does now, and not for something before that.
     is_planned: Cell<bool>,
 }
@@ -48,6 +54,7 @@ impl Tools {
             delegated: RefCell::default(),
             is_urgent: Cell::default(),
             plan: RefCell::default(),
+            planned: Cell::new(Instant::now()),
             is_planned: Cell::default(),
         }
     }
@@ -104,6 +111,7 @@ impl Tools {
 
     /// What the user asked for did not work.
     pub fn give_up(&self, failure: &Failure) {
+        self.end_plan();
         self.desk.tell(News::Failed(failure.clone()));
     }
 
@@ -117,9 +125,10 @@ impl Tools {
         self.is_planned.set(false);
     }
 
-    /// What is left to do for the user, part by part.
+    /// What is left to do for the user, part by part. A list that is not
+    /// through goes on, whatever they said since.
     pub fn plan(&self, steps: &[String]) {
-        if !self.is_planned.replace(true) {
+        if !self.is_planned.replace(true) && self.left().is_empty() {
             self.plan.take();
         }
         self.plan.borrow_mut().go_on_with(steps);
@@ -134,14 +143,30 @@ impl Tools {
         }
     }
 
-    /// What the user asked for is done, and with it the plan for that.
-    pub fn finish(&self) {
-        if self.is_planned.get() && self.plan.borrow_mut().finish() {
+    /// Whether the list is of what the model does now.
+    pub fn is_planned(&self) -> bool {
+        self.is_planned.get()
+    }
+
+    /// The parts of the list that are still to do.
+    pub fn left(&self) -> Vec<String> {
+        match self.planned.get().elapsed() < FORGOTTEN {
+            true => self.plan.borrow().left().to_vec(),
+            false => vec![],
+        }
+    }
+
+    /// Nobody goes on with what is left of the list. One that is through goes
+    /// by itself.
+    pub fn end_plan(&self) {
+        if !self.plan.borrow().left().is_empty() {
+            self.plan.take();
             self.show_plan();
         }
     }
 
     fn show_plan(&self) {
+        self.planned.set(Instant::now());
         self.desk.tell(News::Plan(self.plan.borrow().clone()));
     }
 
@@ -233,37 +258,92 @@ mod tests {
         assert_eq!(*world.desk.news.borrow(), [News::Found((1200, 568)), long]);
     }
 
-    #[test]
-    fn a_plan_is_for_one_request_that_can_go_on() {
+    /// The last list that the user was shown: its parts, and how many are done.
+    fn shown(world: &World) -> Option<(String, usize)> {
+        let last = world.desk.news.take().pop();
+        last.map(|news| match news {
+            News::Plan(plan) => (plan.steps.join(", "), plan.done),
+            other => panic!("{other:?}"),
+        })
+    }
+
+    fn list(tools: &Tools, steps: &[&str]) {
+        tools.plan(&steps.iter().map(|&step| step.into()).collect::<Vec<_>>());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_list_is_open_until_all_of_it_is_done() {
         let world = World::new();
         let tools = world.tools(unbounded_channel().0);
-        let shown = || {
-            let last = world.desk.news.take().pop();
-            last.map(|news| match news {
-                News::Plan(plan) => (plan.steps.join(", "), plan.done),
-                other => panic!("{other:?}"),
-            })
+        tools.tick();
+        tools.end_plan();
+        assert!(shown(&world).is_none() && tools.left().is_empty(), "there is none");
+        list(&tools, &["find it", "copy it", "send it"]);
+        assert_eq!(shown(&world), Some(("find it, copy it, send it".into(), 0)));
+        tools.tick();
+        list(&tools, &["ask for it"]);
+        assert_eq!(shown(&world), Some(("find it, ask for it".into(), 1)));
+        // They ask for something more in the middle of it.
+        tools.begin();
+        assert_eq!(tools.left(), ["ask for it"]);
+        list(&tools, &["ask for it", "send it"]);
+        assert_eq!(shown(&world), Some(("find it, ask for it, send it".into(), 1)));
+        tools.tick();
+        tools.tick();
+        assert_eq!((shown(&world).unwrap().1, tools.left()), (3, vec![]));
+        list(&tools, &["archive it"]);
+        assert_eq!(
+            shown(&world),
+            Some(("find it, ask for it, send it, archive it".into(), 3)),
+            "of the same request"
+        );
+        tools.tick();
+        tools.begin();
+        list(&tools, &["another", "thing"]);
+        assert_eq!(shown(&world), Some(("another, thing".into(), 0)), "nothing was left");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_list_that_is_over_goes_away() {
+        let world = World::new();
+        let tools = world.tools(unbounded_channel().0);
+        let nothing_worked = Failure {
+            what: "No.".into(),
+            tried: vec![],
         };
-        let list = |steps: &[&str]| tools.plan(&steps.iter().map(|&step| step.into()).collect::<Vec<_>>());
+        for end in [&|| tools.end_plan(), &|| tools.give_up(&nothing_worked)] as [&dyn Fn(); 2] {
+            list(&tools, &["find it", "copy it"]);
+            tools.tick();
+            world.desk.news.take();
+            end();
+            let gone = News::Plan(Plan::default());
+            assert!(world.desk.news.take().contains(&gone) && tools.left().is_empty());
+            list(&tools, &["find it"]);
+            tools.tick();
+            world.desk.news.take();
+            end();
+            assert!(
+                !world.desk.news.take().contains(&gone),
+                "they see that all of it is done"
+            );
+        }
+    }
+
+    /// Nobody pays a bill that they spoke of an hour ago.
+    #[tokio::test(start_paused = true)]
+    async fn a_list_that_nobody_came_back_to_is_forgotten() {
+        let world = World::new();
+        let tools = world.tools(unbounded_channel().0);
+        list(&tools, &["find it", "pay it"]);
+        sleep(FORGOTTEN - Duration::from_secs(1)).await;
         tools.tick();
-        tools.finish();
-        assert_eq!(shown(), None, "there is no plan");
-        list(&["find it", "copy it", "send it"]);
-        assert_eq!(shown(), Some(("find it, copy it, send it".into(), 0)));
-        tools.tick();
-        list(&["ask for it"]);
-        assert_eq!(shown(), Some(("find it, ask for it".into(), 1)));
-        // They ask for the time in the middle of it, and then say "go on".
+        sleep(FORGOTTEN - Duration::from_secs(1)).await;
+        assert_eq!(tools.left(), ["pay it"], "since they were last at it");
+        sleep(Duration::from_secs(2)).await;
+        assert!(tools.left().is_empty());
         tools.begin();
-        tools.finish();
-        assert_eq!(shown(), None, "that was something else");
-        tools.begin();
-        tools.tick();
-        assert_eq!(shown(), Some(("find it, ask for it".into(), 2)));
-        tools.begin();
-        list(&["another", "thing"]);
-        tools.finish();
-        assert_eq!(shown(), Some(("another, thing".into(), 2)));
+        list(&tools, &["another", "thing"]);
+        assert_eq!(shown(&world), Some(("another, thing".into(), 0)));
     }
 
     #[tokio::test(start_paused = true)]

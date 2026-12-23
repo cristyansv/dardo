@@ -132,9 +132,13 @@ and send it", "take a screenshot".
   was done for each, how long it took, and why, if it did not work. **Copy** gives
   you that as text, for a report. It begins empty when the app starts, unless it
   may keep what you ask.
+- **A long request** gets a list at the top right of the screen: its parts, crossed
+  off one by one. What you add while it works joins the list, and it is not done
+  before all of it is. A part that needs your word waits for you.
 - **Without internet** its arrow is red, with a small sign beside it. It still
   hears you, and does what needs no thinking. The rest waits, and it goes on when
-  the internet is back.
+  the internet is back. When Claude is slow to answer, it says that it heard you,
+  and what you say meanwhile is added.
 - "**Stop**", or **Esc twice**, stops everything. When nothing runs and you are
   talking, as on a phone call, Esc twice mutes the microphone, and Esc twice again
   unmutes it.

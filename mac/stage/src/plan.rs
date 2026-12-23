@@ -10,8 +10,9 @@ use crate::life::Life;
 use crate::list::{DONE, List, Part, Step};
 use crate::touch::Touch;
 
-/// How long it stays when the agent leaves off before all of it is done.
-const LEFT_OFF: Duration = Duration::from_secs(8);
+/// How long it stays when the agent leaves off before all of it is done: it
+/// waits for a word of the user. The brain takes away what nobody goes on with.
+const LEFT_OFF: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Plan {
@@ -23,7 +24,7 @@ pub(crate) struct Plan {
     before: Option<(usize, Instant)>,
     /// What the agent does now.
     label: Label,
-    /// The user wants something, and nobody knows yet whether it is this.
+    /// The user has said something since it was shown.
     has_asked: bool,
     /// `None`: there is nothing to see of it.
     life: Option<Life>,
@@ -59,9 +60,9 @@ impl Plan {
     }
 
     /// Whether it is still this list when so many are done. A new one begins
-    /// with none.
+    /// with none, and can be what they add to one that is there.
     pub fn is_same(&self, done: usize) -> bool {
-        done > 0 || (self.done == 0 && !self.has_asked)
+        done > 0 || (self.done == 0 && (!self.has_asked || self.life.is_some()))
     }
 
     /// The agent goes on with it, and it is there again.
@@ -83,16 +84,16 @@ impl Plan {
             return;
         }
         if !was_at_work {
-            // What they asked for since is something else.
-            self.life = self.life(now).filter(|_| !self.has_asked);
+            self.life = self.life(now);
         }
         self.stay(now);
     }
 
-    /// Who wants something new has no use for what is left of the old.
+    /// Who wants something new has no use for one that is through. What they say
+    /// may be what another one waits for.
     pub fn user_begins(&mut self) {
         self.has_asked = true;
-        if !self.is_at_work() {
+        if self.is_through() {
             self.life = None;
         }
     }
@@ -129,15 +130,19 @@ impl Plan {
         self.life.filter(|life| !life.is_gone(now))
     }
 
+    fn is_through(&self) -> bool {
+        self.done == self.steps.len()
+    }
+
     fn is_at_work(&self) -> bool {
-        self.done < self.steps.len() && !self.label.is_rest()
+        !self.is_through() && !self.label.is_rest()
     }
 
     /// From now on, for as long as it is of use.
     fn stay(&mut self, now: Instant) {
-        let lasts = match self.done < self.steps.len() {
-            true => self.label.is_rest().then_some(LEFT_OFF),
-            false => Some(DONE),
+        let lasts = match self.is_through() {
+            true => Some(DONE),
+            false => self.label.is_rest().then_some(LEFT_OFF),
         };
         if let Some(life) = &mut self.life {
             life.stay(lasts, now);
@@ -276,7 +281,7 @@ mod tests {
             world.done(1, 5.0);
             world.label(label, 10.0);
             assert_eq!(
-                [18.0, 18.4, 18.8].map(|at| world.seen(at)),
+                [70.0, 70.4, 70.8].map(|at| world.seen(at)),
                 [1.0, 0.5, 0.0],
                 "{label:?}"
             );
@@ -290,57 +295,67 @@ mod tests {
         world.label(Label::Working, 1.5);
         assert_eq!(world.seen(LATER), 1.0);
         world.label(Label::Listening, 10.0);
-        world.label(Label::Working, 18.4);
+        world.label(Label::Working, 70.4);
         assert_eq!(
-            [18.4, 18.475, LATER].map(|at| world.seen(at)),
+            [70.4, 70.475, LATER].map(|at| world.seen(at)),
             [0.5, 1.0, 1.0],
             "it comes back from there"
         );
-        world.label(Label::Listening, 20.0);
-        world.label(Label::Working, 40.0);
-        assert_eq!(world.seen(40.0), 0.0, "what is gone does not come by itself");
+        world.label(Label::Listening, 80.0);
+        world.label(Label::Working, 150.0);
+        assert_eq!(world.seen(150.0), 0.0, "what is gone does not come by itself");
     }
 
     #[test]
-    fn who_asks_for_something_else_sees_no_more_of_it() {
-        for (done, label) in [(1, Label::Paused), (3, Label::Working)] {
-            let mut world = World::new();
-            world.done(done, 1.0);
-            world.label(label, 2.0);
-            world.plan.user_begins();
-            assert_eq!(world.seen(2.5), 0.0, "at once");
-            world.label(Label::Working, 3.0);
-            assert_eq!(world.seen(3.5), 0.0);
-        }
+    fn who_asks_for_something_else_sees_no_more_of_what_is_through() {
+        let mut world = World::new();
+        world.done(3, 1.0);
+        world.plan.user_begins();
+        assert_eq!(world.seen(1.5), 0.0, "at once");
+        world.label(Label::Working, 2.0);
+        assert_eq!(world.seen(2.5), 0.0);
     }
 
     #[test]
-    fn what_they_say_meanwhile_may_be_about_it() {
+    fn what_they_say_may_be_what_it_waits_for() {
+        let mut world = World::new();
+        world.done(1, 1.0);
+        world.label(Label::Listening, 2.0);
+        world.plan.user_begins();
+        assert_eq!(world.seen(30.0), 1.0);
+        world.label(Label::Thinking, 30.0);
+        assert_eq!(world.seen(LATER), 1.0);
+    }
+
+    /// They add something before any of it is done.
+    #[test]
+    fn it_does_not_come_anew_with_what_they_add() {
         let mut world = World::new();
         world.plan.user_begins();
-        assert_eq!(world.seen(LATER), 1.0, "the agent is at it");
-        world.label(Label::Paused, 10.0);
-        assert_eq!(world.seen(15.0), 1.0, "it was a stop");
-        world.label(Label::Thinking, 16.0);
-        assert_eq!(world.seen(16.0), 0.0, "it was something else");
+        assert!(world.plan.is_same(0));
+        world.plan.go_on(
+            steps(&["Find it", "Copy it", "Send it", "Make it dark"]),
+            0,
+            world.at(5.0),
+        );
+        assert_eq!((world.seen(5.0), world.list().steps.len()), (1.0, 4));
     }
 
     #[test]
     fn it_is_back_when_the_agent_goes_on_with_it() {
         let mut world = World::new();
         world.label(Label::Listening, 1.0);
-        world.plan.user_begins();
-        world.label(Label::Working, 2.0);
-        world.done(1, 3.0);
-        assert_eq!([3.0, 3.15, LATER].map(|at| world.seen(at)), [0.0, 1.0, 1.0]);
-        world.label(Label::Listening, 4.0);
-        world.plan.go_on(steps(&["Find it", "Ask for it"]), 1, world.at(30.0));
+        world.label(Label::Working, 70.0);
+        world.done(1, 71.0);
+        assert_eq!([71.0, 71.15, LATER].map(|at| world.seen(at)), [0.0, 1.0, 1.0]);
+        world.label(Label::Listening, 80.0);
+        world.plan.go_on(steps(&["Find it", "Ask for it"]), 1, world.at(150.0));
         assert_eq!(
-            [30.15, 38.0].map(|at| world.seen(at)),
+            [150.15, 210.0].map(|at| world.seen(at)),
             [1.0, 1.0],
             "it was gone, and has other parts"
         );
-        assert_eq!(world.seen(38.8), 0.0, "nobody works on it");
+        assert_eq!(world.seen(210.8), 0.0, "nobody works on it");
     }
 
     #[test]
@@ -350,6 +365,7 @@ mod tests {
         world.done(1, 1.0);
         assert!(!world.plan.is_same(0) && world.plan.is_same(1));
         let mut world = World::new();
+        world.plan.close();
         world.plan.user_begins();
         assert!(!world.plan.is_same(0), "they asked for it once more");
         assert!(world.plan.is_same(1), "they said go on");

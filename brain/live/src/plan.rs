@@ -8,6 +8,12 @@ const MOST: usize = 9;
 /// Of a part, in characters.
 const LONGEST: usize = 80;
 
+/// What the model reads of the parts that are left.
+pub fn still_on_it(left: &[String]) -> String {
+    let left: Vec<String> = left.iter().map(|step| format!("\"{step}\"")).collect();
+    format!("Still on the list: {}.", left.join(", "))
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Plan {
     pub steps: Vec<String>,
@@ -35,11 +41,9 @@ impl Plan {
         is_left
     }
 
-    /// All of them are done. False: they were already.
-    pub fn finish(&mut self) -> bool {
-        let is_left = self.done < self.steps.len();
-        self.done = self.steps.len();
-        is_left
+    /// What is still to do.
+    pub fn left(&self) -> &[String] {
+        &self.steps[self.done..]
     }
 }
 
@@ -59,11 +63,13 @@ mod tests {
     #[test]
     fn its_parts_are_crossed_off_one_after_another() {
         let mut list = Plan::default();
-        assert!(!list.tick() && !list.finish(), "there is none");
+        assert!(!list.tick() && list.left().is_empty(), "there is none");
         list.go_on_with(&texts(&["Look up the total", "", "Write\nit  to Ana"]));
         assert_eq!(list, plan(&["Look up the total", "Write it to Ana"], 0));
-        assert!(list.tick() && list.tick() && !list.tick());
-        assert_eq!(list.done, 2);
+        assert!(list.tick());
+        assert_eq!(list.left(), ["Write it to Ana"]);
+        assert!(list.tick() && !list.tick());
+        assert!(list.done == 2 && list.left().is_empty());
     }
 
     #[test]
@@ -71,8 +77,6 @@ mod tests {
         let mut list = plan(&["Find it", "Copy it", "Send it"], 1);
         list.go_on_with(&texts(&["Ask for it"]));
         assert_eq!(list, plan(&["Find it", "Ask for it"], 1));
-        assert!(list.finish() && !list.finish());
-        assert_eq!(list.done, 2);
     }
 
     #[test]
