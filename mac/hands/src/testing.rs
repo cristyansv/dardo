@@ -148,6 +148,17 @@ impl Workspace for FakeWorkspace {
         self.inside().places.get(&name.to_lowercase()).cloned()
     }
 
+    fn like(&self, name: &str) -> Vec<String> {
+        let inside = self.inside();
+        let names = inside
+            .places
+            .keys()
+            .filter(|known| known.contains(&name.to_lowercase()));
+        let mut names: Vec<String> = names.cloned().collect();
+        names.sort();
+        names
+    }
+
     fn bundle_id(&self, _: &Path) -> Option<String> {
         None
     }

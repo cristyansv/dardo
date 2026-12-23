@@ -1707,6 +1707,26 @@ fn an_app_opens_as_the_mode_says() {
     assert!(world.sent.sent().is_empty());
 }
 
+#[test]
+fn a_name_that_nobody_has_is_answered_with_those_that_are_like_it() {
+    let mut world = world();
+    for name in ["paint 2026", "easy \"paint\""] {
+        world.mac.knows(name, Place::App("/Applications/Paint.app".into()));
+    }
+    for (scope, error) in [
+        (
+            everywhere(Mode::Drive),
+            r#"open_not_found: but this computer has "easy \"paint\"", "paint 2026""#,
+        ),
+        // Who may use one app hears of no other.
+        (only_notes(Mode::Drive), "open_not_found"),
+    ] {
+        let refused = world.run(Order::Open("Paint".into()), &scope).unwrap_err();
+        assert_eq!(refused.error, error);
+    }
+    assert!(world.mac.opened().is_empty());
+}
+
 /// What happens on the desk a moment later. When it had.
 fn later(world: &World, then: impl FnOnce(&FakeDesk) + Send + 'static) -> std::thread::JoinHandle<Instant> {
     let desk = world.desk.clone();

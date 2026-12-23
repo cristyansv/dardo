@@ -8,7 +8,7 @@ use freefall_gate::{is_password, sends_with_return, takes_text};
 use freefall_instant::{Intent, Situation, did_not_run, first_app, pixel_at, recognize};
 use freefall_lines::{Element, quote};
 use freefall_live::Ordered;
-use freefall_planner::{Ended, How, told_unread, why_unread};
+use freefall_planner::{Ended, How, lists_names, told_unread, why_unread};
 use freefall_protocol::brain::{Point, Unread};
 use freefall_protocol::{Mode, NotDone, Say, ev};
 use freefall_text::tongue::Tongue;
@@ -169,9 +169,9 @@ impl Instant {
             How::Skipped(why) => Some(failed(why)),
             How::Failed(why) => Some(match NotDone::of(why) {
                 // "Abre internet": nobody has an app or a folder of that name.
-                Some(NotDone::OpenNotFound) => unknown(why, None),
+                Some(NotDone::OpenNotFound) if !lists_names(why) => unknown(why, None),
                 // With the names of those that are there, to find the one they mean.
-                Some(NotDone::NoTab) => unknown(why, Some(line.to_string())),
+                Some(NotDone::OpenNotFound | NotDone::NoTab) => unknown(why, Some(line.to_string())),
                 Some(NotDone::Compacting) => self.waits(Unread::Compacting),
                 // A text is in the first line, and Return may come after it.
                 _ if n == 0 => lost(why),
@@ -416,8 +416,14 @@ mod tests {
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn a_name_that_nobody_has_is_for_the_model() {
         let internet = ("Abre internet.", "open \"internet\"", "open_not_found");
+        let app = (
+            "Abre Paint.",
+            "open \"Paint\"",
+            "open_not_found: but this computer has \"Paint 2026\"",
+        );
         let tab = ("Tap de Audio.", "tab \"Audio\"", "no_tab: Mail: \"Audios\"");
-        for ((said, line, why), is_kept_running) in [(internet, true), (internet, false), (tab, true), (tab, false)] {
+        let names = [internet, app, tab].into_iter();
+        for ((said, line, why), is_kept_running) in names.flat_map(|name| [(name, true), (name, false)]) {
             let turn_by_turn = ["open Safari\ndone \"there it is\"\n"];
             let (world, planner) = World::planning(json!({"mode": "drive"}), turn_by_turn);
             let at_once = ScriptedModel::new(["open \"Safari\"\nDONE there it is"]);
@@ -432,7 +438,7 @@ mod tests {
             };
             assert_eq!(
                 told.contains(&format!("{line} (error: {why})")),
-                said == tab.0,
+                said != internet.0,
                 "{told}"
             );
             assert_eq!(world.app.values("task.updated", "state"), ["active", "done"]);
