@@ -23,7 +23,7 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "ax.at", "ax.focus", "ax.app", "countdown", "draw", "draw.visible", "tokens"],
+  "x-capabilities": ["ax.query", "ax.elements", "ax.at", "ax.focus", "ax.app", "countdown", "draw", "draw.visible", "orders", "tokens"],
   "x-draw": {
     "description": "Drawing on the user's screen: shapes, ink and the written answer card, sent as ordinary computer.commands lines that never post input, in every mode, Guide included. The brain sends the lines below only to clients whose session.create capabilities include draw; without it only point and the four simple lines (circle X Y R, arrow X1 Y1 X2 Y2, highlight X Y W H, clear) go out. draw.visible: the client lets its drawing layer into the frames it sends, so the model sees its own marks. Coordinates are frame pixels; #N is an element of the named table (WireCommand.element) and the drawing follows that element. The Mac app implements all of it. The programs for Windows and Linux do not draw: they do not announce draw, and only acknowledge point and the four simple lines.",
     "lines": [
@@ -70,7 +70,7 @@
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "record.set", "draw.event",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "plan.updated", "clock.report",
-          "error", "live.state", "live.transcript", "live.activity", "ax.query", "tokens.today"
+          "error", "live.state", "live.transcript", "live.activity", "ax.query", "tokens.today", "order.ended"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
         "session": {"type": ["string", "null"], "maxLength": 128},
@@ -109,7 +109,8 @@
         {"if": {"properties": {"type": {"const": "live.transcript"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveTranscript"}}}},
         {"if": {"properties": {"type": {"const": "live.activity"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveActivity"}}}},
         {"if": {"properties": {"type": {"const": "ax.query"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/AXQuery"}}}},
-        {"if": {"properties": {"type": {"const": "tokens.today"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Tokens"}}}}
+        {"if": {"properties": {"type": {"const": "tokens.today"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Tokens"}}}},
+        {"if": {"properties": {"type": {"const": "order.ended"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Order"}}}}
       ]
     },
     "BrainEnvelope": {
@@ -523,6 +524,36 @@
         "unpriced": {"type": "integer", "minimum": 0, "description": "The part of input and output that is not in microdollars, because the brain does not know the prices of those models."}
       },
       "examples": [{"input": 1234000, "cached": 1100000, "output": 34000, "microdollars": 986000, "unpriced": 0}]
+    },
+    "Order": {
+      "x-events": ["order.ended"], "x-direction": "brain-to-client",
+      "description": "Only sent to clients whose session.create capabilities include orders: something that the user asked for in this session is over. What was typed for it is only counted, as in \"type (9 letters)\", and so are words of theirs that may have a password in them. All of them come, also those that a client may not want to show: what was said to somebody else (silent), and what they said more of before anything was done for it (went on).",
+      "type": "object", "required": ["at", "said", "by", "did", "ended", "took_ms"], "additionalProperties": false,
+      "properties": {
+        "at": {"type": "number", "minimum": 0, "description": "When they had said it, or typed it, in seconds since 1970."},
+        "said": {"type": "string", "description": "In their words, as they were understood. Empty: they said none, or nobody could read them."},
+        "by": {"enum": ["voice", "typed", "again"], "description": "again: they chose one from before, or it goes on after it made room for another one."},
+        "app": {"type": "string", "description": "The app in front then."},
+        "did": {"type": "array", "items": {"$ref": "#/$defs/OrderLine"}, "description": "What was done for it, one after another."},
+        "ended": {"enum": ["done", "asked", "silent", "went on", "failed", "stopped by Esc", "stopped by voice", "stopped by hand", "stopped"],
+                  "description": "asked: with a question for them. silent: nothing was said or done, it was for somebody else. went on: they said more before it was over. stopped by hand: with the mouse, the keyboard or a button. stopped: nobody said why, as when the session ends."},
+        "why": {"type": "string", "description": "Why it ended so, when somebody said it."},
+        "took_ms": {"type": "integer", "minimum": 0}
+      },
+      "examples": [
+        {"at": 1798000867.123, "said": "tell Ada that I am late", "by": "voice", "app": "Mail", "did": [{"line": "click 640 212", "on": "button \"Reply\"", "how": "ok", "after_ms": 1104}, {"line": "type (9 letters)", "how": "error: no_echo", "after_ms": 1420}], "ended": "failed", "why": "The field took no text.", "took_ms": 2410},
+        {"at": 1798000871.5, "said": "", "by": "voice", "did": [], "ended": "failed", "why": "No speech heard", "took_ms": 300}
+      ]
+    },
+    "OrderLine": {
+      "description": "A line of the model, and what came of it.",
+      "type": "object", "required": ["line", "how", "after_ms"], "additionalProperties": false,
+      "properties": {
+        "line": {"type": "string"},
+        "on": {"type": "string", "description": "What it acted on, as its app calls it."},
+        "how": {"type": "string", "description": "ok. Or nothing changed: it ran, and the screen was the same after it. Anything else is why it did not run."},
+        "after_ms": {"type": "integer", "minimum": 0, "description": "When that was known, after at."}
+      }
     }
   }
 }

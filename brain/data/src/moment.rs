@@ -30,6 +30,11 @@ impl Moment {
         &self.text[..10]
     }
 
+    /// In seconds.
+    pub fn since_1970(&self) -> f64 {
+        self.ms as f64 / 1000.0
+    }
+
     /// Milliseconds from `earlier` to this one.
     pub fn since(&self, earlier: &Moment) -> i64 {
         self.ms - earlier.ms
@@ -138,6 +143,7 @@ mod tests {
         ] {
             let moment: Moment = text.parse().unwrap();
             assert_eq!((moment.ms, moment.to_string()), (ms, text.into()));
+            assert_eq!(moment.since_1970(), ms as f64 / 1000.0);
         }
         for text in [
             "",

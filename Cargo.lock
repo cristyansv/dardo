@@ -753,6 +753,7 @@ dependencies = [
  "freefall-kernel",
  "freefall-lines",
  "freefall-planner",
+ "freefall-protocol",
  "freefall-text",
  "libc",
  "rustix",

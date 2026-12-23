@@ -289,7 +289,7 @@ impl Session {
 
     fn receive(&self, event: BrainEvent) {
         self.tell(match event {
-            BrainEvent::SessionCreated(_) => return,
+            BrainEvent::SessionCreated(_) | BrainEvent::OrderEnded(_) => return,
             BrainEvent::Label(news) => {
                 let Some(label) = Label::parse(&news.label) else { return };
                 self.label.set(label);
