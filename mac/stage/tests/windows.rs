@@ -74,7 +74,7 @@ mod windows {
 
     type Test = fn(MainThreadMarker);
 
-    const TESTS: [(&str, Test); 21] = [
+    const TESTS: [(&str, Test); 22] = [
         ("each display has its own window", each_display_has_its_own_window),
         (
             "a full-screen window has no picture",
@@ -103,6 +103,10 @@ mod windows {
         ("a click takes a drawing away", a_click_takes_a_drawing_away),
         ("what the user does with an answer", what_the_user_does_with_an_answer),
         ("the agent takes its answer away", the_agent_takes_its_answer_away),
+        (
+            "what did not work is there to be read",
+            what_did_not_work_is_there_to_be_read,
+        ),
         ("what is read waits for the pointer", what_is_read_waits_for_the_pointer),
         ("what VoiceOver finds", what_voice_over_finds),
     ];
@@ -782,6 +786,46 @@ mod windows {
         world.draw_at("clear", MAIN, 1700);
         world.frame(AWAY, 1900);
         assert_eq!(world.windows_at(ANSWER).len(), 0, "with a line as well");
+    }
+
+    fn what_did_not_work_is_there_to_be_read(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        let what = "I could not copy the links of the collection Audio.";
+        let tried = ["Open it: Instagram says that it is not available", "Load it again"].map(String::from);
+        let landing = Landing::of_failure(&*world.desk, what, &tried);
+        world.stage.draw(landing, world.start).unwrap();
+        world.frame(AWAY, 700);
+        let hour = 60 * 60 * 1000;
+        world.frame(AWAY, hour);
+        let card = world.window_at(ANSWER);
+        assert_eq!((card.alphaValue(), MAIN.area.w - world.answer().right()), (1.0, 16.0));
+
+        let content = card.contentView().unwrap();
+        let buttons = buttons(&content);
+        let says: Vec<_> = (buttons.iter())
+            .map(|button| button.accessibilityLabel().unwrap().to_string())
+            .collect();
+        assert_eq!(says, ["Dismiss it (Esc)"], "there is nothing to copy or to type");
+        let text = text_in(&content).unwrap();
+        let [first, second] = &tried;
+        assert_eq!(text.string().to_string(), format!("{what}\n✕\t{first}\n✕\t{second}"));
+        // Its first line is beside the button, and no line is under it.
+        // SAFETY: the view keeps them as long as it lives.
+        let (lines, room) = unsafe { (text.layoutManager().unwrap(), text.textContainer().unwrap()) };
+        let on_card = |view: &NSView, area: NSRect| view.convertRect_toView(area, None);
+        let mut used = lines.usedRectForTextContainer(&room);
+        used.origin.x += text.textContainerOrigin().x;
+        let cross = on_card(&buttons[0], buttons[0].bounds());
+        assert!(on_card(&text, used).max().x <= cross.min().x, "{used:?} {cross:?}");
+        // SAFETY: there is a first letter, and the null pointer is for what is
+        // not wanted.
+        let mut first = unsafe { lines.lineFragmentRectForGlyphAtIndex_effectiveRange(0, std::ptr::null_mut()) };
+        first.origin.y += text.textContainerOrigin().y;
+        let [line, cross] = [on_card(&text, first), cross].map(|area| area.origin.y + area.size.height / 2.0);
+        assert!((line - cross).abs() <= 0.5, "{line} {cross}");
+
+        card.sendEvent(&key(53, "\u{1b}", false));
+        assert_eq!(world.touch(), Some(Touch::Dismiss(1)));
     }
 
     fn what_is_read_waits_for_the_pointer(marker: MainThreadMarker) {

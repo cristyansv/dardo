@@ -8,6 +8,7 @@ use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_quartz_core::CALayer;
 
+use crate::answer::plain;
 use crate::board::Mark;
 use crate::choices::TextSize;
 use crate::colour::{self, Colour};
@@ -15,6 +16,7 @@ use crate::motion::Motion;
 use crate::overlay::Card;
 use crate::paint::{self, Canvas, Companion, Drawings, ICON, Rings, at_once, picture, rect};
 use crate::scene::Scene;
+use crate::shape::Shape;
 use crate::taken::Taken;
 use crate::theme::Look;
 use crate::underline::grown;
@@ -42,6 +44,8 @@ pub struct Read {
     pub left: Option<Duration>,
     /// How many drawings there are.
     pub drawings: usize,
+    /// What did not work, and what was tried for it, a line for each.
+    pub failed: Option<String>,
     /// Where the companion was sent.
     pub goes_to: Option<Point>,
     /// How loud the user speaks.
@@ -64,6 +68,8 @@ impl Scene {
             notice: (self.notice.as_ref()).map(|notice| (notice.about.clone(), notice.stops.clone())),
             left: self.wait().map(|wait| wait.left(now)),
             drawings: self.marks.iter().filter(|mark| !mark.life.is_gone(now)).count(),
+            failed: (self.card(now).filter(|mark| mark.drawing.shape == Shape::Failure))
+                .map(|mark| plain(&mark.drawing.words)),
             goes_to: self.place(now).or_else(|| self.trip.as_ref().and_then(|trip| trip.to)),
             voice: self.voice,
             text_size: self.choices.text_size,

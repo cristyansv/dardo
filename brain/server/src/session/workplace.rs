@@ -105,8 +105,8 @@ impl Workplace {
         self.client.wire.error(code, message);
     }
 
-    /// What the user asked for did not work, and nobody goes on with it. They
-    /// can say to close that.
+    /// What the user asked for did not work, and nobody goes on with it. The app
+    /// shows that until they close it.
     pub fn failed(&self, code: &str, Failure { what, tried }: Failure) {
         let error = ErrorEvent {
             code: code.into(),
@@ -115,7 +115,7 @@ impl Workplace {
             tried: Some(tried),
         };
         self.client.wire.tell(ev::ERROR, &error);
-        self.client.did(Last::said(self.clock.now()));
+        self.client.did(Last::stays(self.clock.now()));
     }
 
     /// A line that needs an app is next.

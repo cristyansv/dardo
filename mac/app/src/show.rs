@@ -85,6 +85,11 @@ impl Show {
         });
     }
 
+    /// What they asked for did not work.
+    pub fn failed(&mut self, what: String, tried: Vec<String>) {
+        self.land(None, None, move |desk, _| Landing::of_failure(desk, &what, &tried));
+    }
+
     fn land(
         &mut self,
         done: Option<Done>,

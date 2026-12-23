@@ -44,6 +44,12 @@ mod pictures {
             self.stage.notice(about, stops, Duration::from_secs(3), self.start);
         }
 
+        fn failed(&mut self, what: &str, tried: &[&str]) {
+            let tried: Vec<String> = tried.iter().map(|&tried| tried.into()).collect();
+            let landing = Landing::of_failure(&self.desk, what, &tried);
+            self.stage.draw(landing, self.start).expect("it is always told");
+        }
+
         /// Lines of the agent, whose numbers are points here.
         fn draw(&mut self, lines: &[&str]) {
             self.draw_at(lines, 0);
@@ -218,6 +224,42 @@ mod pictures {
         }),
         ("answer-long", 1000, &|world| world.draw(&[LONG])),
     ];
+    const FAILED: [Story; 4] = [
+        ("failed", 1000, &|world| {
+            world.failed(
+                "No he podido copiar los enlaces.",
+                &[
+                    "Abrir la colección Audio: Instagram dice que no está disponible",
+                    "Cargarla otra vez: lo mismo",
+                    "Ir desde tu perfil: no sale",
+                ],
+            );
+        }),
+        ("failed-english", 1000, &|world| {
+            world.failed(
+                "The invoice of March is in your downloads, but I could not send it to Ana.",
+                &[
+                    "Attach it in Mail: Send stays off",
+                    "Drag it into the message: nothing happens",
+                ],
+            );
+        }),
+        ("failed-short", 1000, &|world| world.failed("No network.", &[])),
+        ("failed-long", 1000, &|world| {
+            world.failed(
+                "He encontrado las tres facturas de noviembre y las he guardado en la carpeta de Hacienda, pero no he \
+                 podido subirlas a la web de la gestoría, que no carga.",
+                &[
+                    "Abrir la web de la gestoría: el servidor no responde y la página se queda en blanco",
+                    "Abrirla en Safari en lugar de en Chrome: tampoco carga",
+                    "Entrar por el enlace del último correo de la gestoría: lleva a la misma página, que sigue en blanco",
+                    "Subirlas desde la carpeta que compartes con ellos en Drive: no tienes permiso para añadir nada",
+                    "Esperar un minuto y volver a cargarla: lo mismo",
+                ],
+            );
+        }),
+    ];
+
     /// In its middle, and at its end.
     const SCROLLED: [Story; 2] = [
         ("answer-middle", 1000, &|world| world.draw(&[LONG])),
@@ -361,6 +403,7 @@ mod pictures {
             whole(&ROW),
             drawn(&DRAWINGS, AREA),
             drawn(&ANSWERS, tall),
+            drawn(&FAILED, tall),
             scrolled(&SCROLLED[..1], 90.0),
             scrolled(&SCROLLED[1..], 9000.0),
             drawn(
@@ -390,7 +433,7 @@ mod pictures {
                 start,
             };
             tell(&mut world);
-            let is_strong = ["working", "asking", "shapes", "notes", "answer"].contains(name);
+            let is_strong = ["working", "asking", "shapes", "notes", "answer", "failed"].contains(name);
             let looks = [("light", false, false), ("dark", true, false), ("strong", false, true)];
             for (look, is_dark, is_strong) in &looks[..if is_strong { 3 } else { 2 }] {
                 // As on a screen of today, and as on one with larger pixels.

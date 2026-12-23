@@ -572,6 +572,31 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_did_not_work_goes_when_they_say_so_however_late() {
+        let (world, live) = world(json!({"mode": "drive"}), config());
+        let desk = desk(&world, &live).await;
+        let fails = || desk.tell(News::Failed(Failure::because("No network.")));
+        fails();
+        sleep(Duration::from_secs(3600)).await;
+        let order = desk.order("Cierra eso.").unwrap();
+        assert_eq!(order.run.await, Ordered::Done("clear (ok)".into()));
+        // They clicked it away, and "that" is something else.
+        for by_hand in [
+            json!({"kind": "dismissed", "by": "user"}),
+            json!({"kind": "cleared", "by": "user"}),
+            json!({"kind": "cleared", "ids": ["a"], "by": "user"}),
+        ] {
+            fails();
+            world
+                .say("draw.event", json!({"kind": "dismissed", "ids": ["a"], "by": "user"}))
+                .await;
+            assert!(desk.order("Cierra eso.").is_some(), "that was a drawing");
+            world.say("draw.event", by_hand).await;
+            assert!(desk.order("Cierra eso.").is_none());
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
     async fn what_it_said_goes_when_they_say_so() {
         for news in [
             News::Says("It is Tuesday.".into()),

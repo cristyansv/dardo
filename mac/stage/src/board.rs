@@ -9,6 +9,7 @@ use freefall_system::{Display, Rect};
 use crate::drawing::Drawing;
 use crate::following::Host;
 use crate::life::Life;
+use crate::shape::Shape;
 
 pub(crate) const ON_SCREEN: usize = 24;
 pub(crate) const KEPT: usize = 8;
@@ -64,10 +65,10 @@ impl Board {
         }
         self.items.retain(|item| !same(item));
         self.last += 1;
-        let life = if drawing.is_answer() {
-            Life::to_read(&drawing.words, since)
-        } else {
-            Life::new(since, drawing.draws, drawing.keep)
+        let life = match drawing.shape {
+            Shape::Answer(_) => Life::to_read(&drawing.words, since),
+            Shape::Failure => Life::open(since),
+            _ => Life::new(since, drawing.draws, drawing.keep),
         };
         let item = Item {
             mark: Arc::new(Mark {
@@ -171,7 +172,6 @@ mod tests {
     use freefall_system::Point;
 
     use super::*;
-    use crate::shape::Shape;
 
     const HOME: Display = Display {
         id: 1,

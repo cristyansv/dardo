@@ -327,11 +327,14 @@ mod tests {
         let error = json!({"code": "failed", "message": "I cannot find it.", "tried": tried});
         assert_eq!(world.app.heard("error"), [error]);
         assert!(world.app.heard("say").is_empty(), "once is enough");
-        // The next one need not try the same.
+        // The next one need not try the same. That card was no drawing of it.
+        world
+            .say("draw.event", json!({"kind": "dismissed", "by": "user"}))
+            .await;
         ask(&world, typed("look for it again")).await;
         let told = model.prompt(2);
         let result = "result: not finished (stopped); I cannot find it. Tried: Look in Downloads: it is not there";
-        assert!(told.contains(result), "{told}");
+        assert!(told.contains(result) && !told.contains("dismissed"), "{told}");
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

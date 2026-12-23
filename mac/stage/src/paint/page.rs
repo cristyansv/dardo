@@ -37,6 +37,8 @@ pub(crate) struct Inks {
     pub names: Colour,
     /// The signs of lists.
     pub signs: Colour,
+    /// The one of a list without numbers.
+    pub sign: &'static str,
 }
 
 pub(crate) fn page(text: &str, canvas: Canvas, inks: Inks) -> Retained<NSMutableAttributedString> {
@@ -54,7 +56,7 @@ pub(crate) fn page(text: &str, canvas: Canvas, inks: Inks) -> Retained<NSMutable
                 said(text, Style::Heading, inks, &style)
             }
             Block::Paragraph(text) => said(text, Style::Body, inks, &style),
-            Block::Bullet(text) => listed("•", text, inks, &style),
+            Block::Bullet(text) => listed(inks.sign, text, inks, &style),
             Block::Numbered(number, text) => listed(&format!("{number}."), text, inks, &style),
             Block::Code(text) => {
                 style.setParagraphSpacing(0.0);
@@ -209,6 +211,7 @@ mod tests {
         stressed: Colour::hex(0x334455),
         names: Colour::hex(0x778899),
         signs: Colour::hex(0x445566),
+        sign: "•",
     };
 
     fn set(text: &str) -> Retained<NSMutableAttributedString> {
@@ -371,6 +374,17 @@ mod tests {
             read(text),
             "Export a PDF\nOpen the file first.\n1.\tChoose File.\n•\tBest quality\ncmd+e\n  or cmd+p\n\u{a0}\nThat is all."
         );
+    }
+
+    #[test]
+    fn a_list_has_the_sign_that_it_is_written_with() {
+        let canvas = Canvas {
+            look: Look::default(),
+            scale: 2.0,
+            still_at: None,
+        };
+        let page = page("- One\n1. Two", canvas, Inks { sign: "✕", ..INKS });
+        assert_eq!(page.string().to_string(), "✕\tOne\n1.\tTwo");
     }
 
     #[test]

@@ -823,8 +823,13 @@ fn right_after_something_was_shown_little_says_that_it_can_go() {
         last: Some(Last::said(LIVE.now - ago)),
         ..LIVE
     };
+    let stays = Situation {
+        last: Some(Last::stays(LIVE.now - 99.0)),
+        ..LIVE
+    };
     for shown in [
         said(3.0),
+        stays,
         after("answer \"Because.\""),
         after("label 10 10 \"here\""),
         after("point 9 9"),

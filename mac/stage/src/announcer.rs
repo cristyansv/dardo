@@ -308,6 +308,17 @@ mod tests {
     }
 
     #[test]
+    fn it_says_what_did_not_work_and_what_was_tried() {
+        let mut world = World::new();
+        let tried = ["Open it: gone", "Look for it"].map(String::from);
+        let landing = Landing::of_failure(&FakeDesk::new(), "I cannot find it.", &tried);
+        world.stage.draw(landing, world.at(0)).unwrap();
+        let said = "I cannot find it.\n- Open it: gone\n- Look for it";
+        assert_eq!((world.said(0), world.said(150)), (None, calmly(said)));
+        assert_eq!((world.said(9000), world.next(9000)), (None, None), "once");
+    }
+
+    #[test]
     fn a_question_comes_before_an_answer() {
         let mut world = World::new();
         world.stage.say("It is at four.", world.at(0));

@@ -60,6 +60,8 @@ enum Act {
     Writes,
     /// It showed something of its own: a card, a bubble, a drawing.
     Shows,
+    /// That stays until they close it.
+    Stays,
     /// There is no more of it to ask for. "Close it" is about what it brought.
     Else,
 }
@@ -85,10 +87,15 @@ impl Last {
         Last { at, act: Act::Shows }
     }
 
+    /// It showed what stays on the screen until they close it.
+    pub fn stays(at: f64) -> Last {
+        Last { at, act: Act::Stays }
+    }
+
     /// The one of the two that the next words are about: after a page came up
     /// and "Here it is", "close it" means the page.
     pub fn after(self, before: Option<Last>) -> Last {
-        let did_more = |before: &Last| before.act != Act::Shows && before.is_fresh(self.at);
+        let did_more = |before: &Last| !before.shows() && before.is_fresh(self.at);
         match self.act {
             Act::Shows => before.filter(did_more).unwrap_or(self),
             _ => self,
@@ -97,7 +104,12 @@ impl Last {
 
     /// What it did last was to show something of its own.
     pub fn shows(&self) -> bool {
-        self.act == Act::Shows
+        matches!(self.act, Act::Shows | Act::Stays)
+    }
+
+    /// It is there until they close it.
+    pub fn is_open(&self) -> bool {
+        self.act == Act::Stays
     }
 
     /// It wrote a text that nobody has sent yet.
@@ -106,7 +118,11 @@ impl Last {
     }
 
     pub fn is_fresh(&self, now: f64) -> bool {
-        let lasts = if self.waits() { READS } else { FRESH };
+        let lasts = match self.act {
+            Act::Stays => f64::INFINITY,
+            Act::Writes => READS,
+            _ => FRESH,
+        };
         (0.0..=lasts).contains(&(now - self.at))
     }
 
@@ -139,7 +155,7 @@ impl Last {
                 let may_go_on = says(&[SEND]);
                 return (may_go_on || says(&[SEND_IT])).then_some(Intent::Send { may_go_on });
             }
-            Act::Shows | Act::Else => return None,
+            Act::Shows | Act::Stays | Act::Else => return None,
         };
         if let Some([less, more]) = level(key) {
             let key = if says(&[SAME]) {
@@ -207,6 +223,9 @@ mod tests {
             opened(12.0).unwrap()
         );
         assert_eq!(Last::said(1.0).after(None), Last::said(1.0));
+        // A card that stays is what they see last.
+        assert_eq!(Last::stays(11.0).after(opened(10.0)), Last::stays(11.0));
+        assert_eq!(Last::said(12.0).after(Some(Last::stays(11.0))), Last::said(12.0));
     }
 
     #[test]

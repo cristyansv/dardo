@@ -206,14 +206,17 @@ impl App {
             }
             self.misheard();
         }
-        if error.tried.is_some() {
-            self.reads(&error.message);
-        }
         let notice = Notice::of(&error);
         if self.rehearses() {
             self.view.rehearsal = Some(Rehearsal::Failed(notice.full.clone()));
         }
-        self.notify(&notice);
+        match error.tried {
+            Some(tried) => {
+                self.reads(&notice.full);
+                self.show.failed(notice.full, tried);
+            }
+            None => self.notify(&notice),
+        }
     }
 
     /// Nobody the brain can ask understood it, and macOS may.

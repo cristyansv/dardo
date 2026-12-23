@@ -25,8 +25,10 @@ use crate::paint::{cut, grown};
 use crate::reading::Reading;
 #[cfg(any(test, feature = "testing"))]
 use crate::reading::Scroll;
+use crate::shape::Shape;
 use crate::sheet::Sheet;
 use crate::taken::Taken;
+use crate::theme::Look;
 use crate::touch::Touch;
 
 const WIDTH: f64 = 380.0;
@@ -39,6 +41,8 @@ const TOP: f64 = layout::CARD - HEIGHT / 2.0;
 const SIDE: f64 = 18.0;
 /// Over the text and under it.
 const AROUND: f64 = 12.0;
+/// From one button to the next, and to words beside one.
+const GAP: f64 = 7.0;
 
 pub(crate) struct Card {
     pub view: Retained<NSView>,
@@ -62,15 +66,16 @@ impl Card {
         let zoom = canvas.zoom();
         let glass = Glass::alone(canvas, canvas.look.glass());
         let canvas = canvas.zoomed();
-        let mut text = Reading::new(WIDTH, NSSize::new(SIDE, AROUND), main);
-        let inks = Inks {
-            words: canvas.look.answer(),
-            stressed: canvas.look.stressed(),
-            names: canvas.look.ink(),
-            signs: answer.colour.unwrap_or(canvas.look.accent()),
-        };
         let top = canvas.pixel(TOP);
-        let under = top + HEIGHT;
+        // What did not work begins beside the button that closes it, which is
+        // the only one there.
+        let is_failure = answer.shape == Shape::Failure;
+        let (wide, under) = match is_failure {
+            true => (WIDTH - top - HEIGHT - GAP + SIDE, 0.0),
+            false => (WIDTH, top + HEIGHT),
+        };
+        let mut text = Reading::new(wide, NSSize::new(SIDE, AROUND), main);
+        let inks = inks(canvas.look, answer);
         let highest = HIGHEST.min(room(display).h / zoom).floor();
         // What scrolls comes to rest where its letters are sharp: in each size
         // so many points are a whole number of pixels.
@@ -78,8 +83,10 @@ impl Card {
         let height = text.show(&answer.words, canvas, inks).min(most);
 
         let on = Sheet::new(main, Size::new(WIDTH, under + height));
-        sign_it(&on, canvas, answer, top);
-        text.fit(Rect::new(0.0, under, WIDTH, height));
+        if !is_failure {
+            sign_it(&on, canvas, answer, top);
+        }
+        text.fit(Rect::new(0.0, under, wide, height));
         on.addSubview(&text.view);
 
         // From the right to the left.
@@ -88,13 +95,19 @@ impl Card {
             let width = button.frame().size.width;
             let area = canvas.sharp(Rect::new(right - width, top, width, HEIGHT));
             button.setFrame(rect(area));
-            right = area.x - 7.0;
+            right = area.x - GAP;
             on.addSubview(button);
             area
         };
-        let cross = put(&closes(main, canvas, number, tell.clone()));
-        for button in uses(main, canvas, &answer.words, tell) {
-            put(&button);
+        let (what, closes) = match is_failure {
+            true => ("What did not work".to_owned(), "Dismiss it (Esc)"),
+            false => (format!("{NAME}'s answer"), "Dismiss the answer (Esc)"),
+        };
+        let cross = put(&close(main, canvas, closes, number, tell.clone()));
+        if !is_failure {
+            for button in uses(main, canvas, &answer.words, tell) {
+                put(&button);
+            }
         }
 
         let size = on.grow(zoom);
@@ -110,7 +123,7 @@ impl Card {
         view.setAccessibilityElement(true);
         // SAFETY: a constant of AppKit.
         view.setAccessibilityRole(Some(unsafe { NSAccessibilityGroupRole }));
-        view.setAccessibilityLabel(Some(&NSString::from_str(&format!("{NAME}'s answer"))));
+        view.setAccessibilityLabel(Some(&NSString::from_str(&what)));
         Card {
             view: view.into_super(),
             size,
@@ -226,6 +239,28 @@ fn room(display: Rect) -> Rect {
     Rect::new(room.x, room.y + 24.0, room.w, room.h - 24.0)
 }
 
+/// What did not work is red, and so is the sign before each thing that was
+/// tried.
+fn inks(look: Look, card: &Drawing) -> Inks {
+    let answer = Inks {
+        words: look.answer(),
+        stressed: look.stressed(),
+        names: look.ink(),
+        signs: card.colour.unwrap_or(look.accent()),
+        sign: "•",
+    };
+    match card.shape {
+        Shape::Failure => Inks {
+            words: look.ink(),
+            stressed: look.wrong(),
+            signs: look.wrong(),
+            sign: "✕",
+            ..answer
+        },
+        _ => answer,
+    }
+}
+
 /// The sign of who says it.
 fn sign_it(sheet: &Sheet, canvas: Canvas, answer: &Drawing, top: f64) {
     let mut row = Row::new(SIDE - 1.0, HEIGHT);
@@ -240,8 +275,8 @@ fn sign_it(sheet: &Sheet, canvas: Canvas, answer: &Drawing, top: f64) {
 }
 
 /// The button that takes it away.
-fn closes(main: MainThreadMarker, canvas: Canvas, number: u64, tell: Rc<dyn Fn(Touch)>) -> Retained<Button> {
-    let close = Button::new(main, canvas, "Dismiss the answer (Esc)", move |_| {
+fn close(main: MainThreadMarker, canvas: Canvas, says: &str, number: u64, tell: Rc<dyn Fn(Touch)>) -> Retained<Button> {
+    let close = Button::new(main, canvas, says, move |_| {
         tell(Touch::Dismiss(number));
     });
     close.show(Face::Symbol("xmark"));

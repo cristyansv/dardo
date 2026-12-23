@@ -25,6 +25,9 @@ pub const ACCENT: Pair = [0x3D5BFF, 0x8EA2FF];
 /// It waits for the user.
 pub const AMBER: Pair = [0xC27400, 0xFFC15C];
 pub const RED: Pair = [0xD92D5B, 0xFF6B8E];
+/// Of words over the screen that say what did not work. RED is too weak on
+/// glass.
+pub const WRONG: Pair = [0xB3101F, 0xFF8A8A];
 /// What the agent answers, to be told from what the user says.
 pub const ANSWER: Pair = [0x0A2D9E, 0xA9E1FF];
 /// What that is about, which is bold too: white, and on a light ground the ink
@@ -76,6 +79,18 @@ mod tests {
                 assert!(contrast >= 7.0, "{ink:06X} on {glass:06X}: {contrast}");
             }
             assert!(blue(ANSWER[look]) - blue(INK[look]) > 70.0, "{:06X}", ANSWER[look]);
+        }
+    }
+
+    #[test]
+    fn what_did_not_work_can_be_read_and_is_red() {
+        for (look, glasses) in GLASS.iter().enumerate() {
+            for glass in glasses.iter().chain([&SURFACE[look]]) {
+                let contrast = contrast(Colour::hex(WRONG[look]), Colour::hex(*glass));
+                assert!(contrast >= 4.5, "on {glass:06X}: {contrast}");
+            }
+            let Colour { r, g, b, .. } = Colour::hex(WRONG[look]);
+            assert!(r - g.max(b) > 0.4, "{:06X}", WRONG[look]);
         }
     }
 

@@ -35,6 +35,14 @@ impl Life {
         }
     }
 
+    /// There at once, until whoever put it there takes it away.
+    pub fn open(since: Instant) -> Life {
+        Life {
+            drawing: Some((since, Duration::ZERO)),
+            stay: Some(Stay::for_good()),
+        }
+    }
+
     /// There at once, and gone after `lasts`.
     pub fn brief(since: Instant, lasts: Duration) -> Life {
         Life {

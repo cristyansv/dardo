@@ -291,6 +291,17 @@ impl World {
         self.running().scene.borrow().read(now())
     }
 
+    /// The card of what did not work, once it is there.
+    async fn failure(&self) -> String {
+        let mut scene = self.running().scene.clone();
+        let is_there = scene.wait_for(|scene| scene.read(now()).failed.is_some());
+        let scene = timeout(Duration::from_secs(8), is_there)
+            .await
+            .expect("a card")
+            .unwrap();
+        scene.read(now()).failed.unwrap()
+    }
+
     /// What the user sees when it is so.
     async fn until(&self, is_so: impl FnMut(&View) -> bool) -> View {
         let mut view = self.running().view.clone();
@@ -1038,6 +1049,27 @@ async fn what_did_not_work_is_read_aloud_as_an_answer_is() {
     let error = json!({"code": "failed", "message": "It is gone.", "tried": ["Look in Downloads"]});
     world.say("error", error).await;
     assert_eq!(*world.sound.read.borrow(), ["It is gone."]);
+}
+
+#[tokio::test(flavor = "local")]
+async fn what_did_not_work_is_on_a_card_until_they_ask_for_more() {
+    let world = World::ready().await;
+    world.change(|settings| settings.drawing = false).await;
+    let fails = |tried: Value| {
+        let error = json!({"code": "failed", "message": "It is gone.", "tried": tried});
+        world.say("error", error)
+    };
+    fails(json!(["Look in Downloads: no"])).await;
+    assert_eq!(world.failure().await, "It is gone.\n- Look in Downloads: no");
+    let seen = world.scene();
+    assert_eq!((seen.bubble, &*seen.pill), (None, ""), "it is said once");
+    world.wish(Wish::Ask("open Notes".into())).await;
+    assert_eq!(world.scene().failed, None, "that was about something else");
+    fails(json!([])).await;
+    assert_eq!(world.failure().await, "It is gone.", "nobody knows what was tried");
+    world.mac.touch(Takeover::Escape);
+    settle().await;
+    assert_eq!(world.scene().failed, None);
 }
 
 #[test]
