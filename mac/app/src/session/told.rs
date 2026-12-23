@@ -5,7 +5,7 @@ use std::time::Duration;
 use freefall_eyes::Hold;
 use freefall_hands::Refusal;
 use freefall_lines::Command;
-use freefall_protocol::brain::{ClockReport, InkShape, LiveActivity, LiveState, LiveTranscript, Tokens};
+use freefall_protocol::brain::{ClockReport, InkShape, LiveActivity, LiveState, LiveTranscript, PlanUpdated, Tokens};
 use freefall_protocol::{ErrorEvent, Label, TaskUpdated};
 use freefall_system::{Facts, Handle, Mapping, Point, Rect};
 use tokio::sync::oneshot;
@@ -15,6 +15,8 @@ use crate::tasks::Step;
 pub enum Told {
     Label(Label),
     Task(TaskUpdated),
+    /// The parts of what the user asked for, and how many are done.
+    ToDo(PlanUpdated),
     /// A line has run, or was refused.
     Step(Step),
     Clock(ClockReport),

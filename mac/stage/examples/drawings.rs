@@ -22,7 +22,7 @@ mod pictures {
     use freefall_protocol::Label;
     use freefall_protocol::brain::InkShape;
     use freefall_stage::testing::Shot;
-    use freefall_stage::{Choices, Landing, Scene, Stage};
+    use freefall_stage::{Choices, Landing, Scene, Stage, TextSize};
     use freefall_system::testing::FakeDesk;
     use freefall_system::{Mapping, Point, Rect};
     use tokio::sync::watch;
@@ -48,6 +48,18 @@ mod pictures {
             let tried: Vec<String> = tried.iter().map(|&tried| tried.into()).collect();
             let landing = Landing::of_failure(&self.desk, what, &tried);
             self.stage.draw(landing, self.start).expect("it is always told");
+        }
+
+        /// So many of the parts are done.
+        fn plan(&mut self, parts: &[&str], done: usize, text_size: TextSize) {
+            self.stage.choose(Choices {
+                companion: false,
+                text_size,
+                ..Choices::default()
+            });
+            let parts: Vec<String> = parts.iter().map(|&part| part.to_owned()).collect();
+            self.stage.label(Label::Working, self.start);
+            self.stage.plan(&parts, done, self.start);
         }
 
         /// Lines of the agent, whose numbers are points here.
@@ -266,6 +278,51 @@ mod pictures {
         ("answer-end", 1000, &|world| world.draw(&[LONG])),
     ];
 
+    /// What the agent goes through.
+    const LISTS: [Story; 9] = [
+        ("list", 1000, &|world| world.plan(&PARTS, 1, TextSize::Standard)),
+        ("list-begins", 1000, &|world| world.plan(&PARTS, 0, TextSize::Standard)),
+        ("list-done", 1000, &|world| world.plan(&PARTS, 3, TextSize::Standard)),
+        ("list-one", 1000, &|world| {
+            world.plan(&PARTS[..1], 0, TextSize::Standard)
+        }),
+        ("list-nine", 1000, &|world| {
+            world.plan(&LONG_PARTS, 4, TextSize::Standard)
+        }),
+        ("list-large", 1000, &|world| world.plan(&PARTS, 1, TextSize::Large)),
+        ("list-largest", 1000, &|world| {
+            world.plan(&LONG_PARTS, 4, TextSize::ExtraLarge)
+        }),
+        ("list-from-right", 1000, &|world| {
+            let parts = [
+                "افتح الميزانية",
+                "انسخ المجموع من الورقة الأولى إلى الرسالة",
+                "أرسلها إلى Ana",
+            ];
+            world.plan(&parts, 1, TextSize::Standard);
+        }),
+        ("list-answer", 1000, &|world| {
+            world.plan(&PARTS, 1, TextSize::Standard);
+            world.draw(&["answer \"The total is **1,240 €**. It is on the second page.\""]);
+        }),
+    ];
+    const PARTS: [&str; 3] = [
+        "Find the invoice of November",
+        "Copy the total to the budget",
+        "Write it to Ana",
+    ];
+    const LONG_PARTS: [&str; 9] = [
+        "Find the invoice of November",
+        "Look for the mails that Ana has sent since Monday, and open the newest one",
+        "Save its attachment to the folder of the project",
+        "Open the budget in Numbers",
+        "Copy the total of the invoice to the second sheet, below the one of October",
+        "Check that the sum at the end is still right",
+        "Export the first sheet as a PDF",
+        "Write to Ana that all of it is done, with the PDF and the new sum in the mail",
+        "Close Numbers",
+    ];
+
     const DRAWINGS: [Story; 7] = [
         ("shapes", 1000, &|world| {
             world.draw(&[
@@ -404,6 +461,7 @@ mod pictures {
             drawn(&DRAWINGS, AREA),
             drawn(&ANSWERS, tall),
             drawn(&FAILED, tall),
+            drawn(&LISTS, Rect::new(0.0, 0.0, 640.0, 560.0)),
             scrolled(&SCROLLED[..1], 90.0),
             scrolled(&SCROLLED[1..], 9000.0),
             drawn(
@@ -433,7 +491,7 @@ mod pictures {
                 start,
             };
             tell(&mut world);
-            let is_strong = ["working", "asking", "shapes", "notes", "answer", "failed"].contains(name);
+            let is_strong = ["working", "asking", "shapes", "notes", "answer", "failed", "list"].contains(name);
             let looks = [("light", false, false), ("dark", true, false), ("strong", false, true)];
             for (look, is_dark, is_strong) in &looks[..if is_strong { 3 } else { 2 }] {
                 // As on a screen of today, and as on one with larger pixels.

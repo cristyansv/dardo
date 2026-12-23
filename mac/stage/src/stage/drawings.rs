@@ -141,6 +141,7 @@ impl Stage {
         self.change(|scene| {
             scene.bubble = None;
             scene.moods.forget();
+            scene.close_plan();
             scene.rings = Arc::default();
             // One that shows something has nothing to show any more.
             scene.trip.take_if(|trip| !trip.stays.is_zero());

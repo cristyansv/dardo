@@ -95,6 +95,16 @@ mod tests {
     }
 
     #[test]
+    fn what_is_over_can_still_be_read() {
+        for (look, glasses) in GLASS.iter().enumerate() {
+            for glass in glasses {
+                let contrast = contrast(Colour::hex(PALE_INK[look]), Colour::hex(*glass));
+                assert!(contrast >= 4.5, "on {glass:06X}: {contrast}");
+            }
+        }
+    }
+
+    #[test]
     fn the_line_under_what_it_is_about_is_seen_on_the_glass() {
         for (look, glasses) in GLASS.iter().enumerate() {
             for (part, glass) in UNDER.iter().flat_map(|part| glasses.map(|glass| (part[look], glass))) {

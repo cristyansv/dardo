@@ -12,6 +12,7 @@ mod capsule;
 mod companion;
 mod drawings;
 mod drawn;
+mod entry;
 mod figure;
 mod fuse;
 mod glass;
@@ -41,12 +42,15 @@ mod words;
 
 pub(crate) use asking::Button;
 pub(crate) use bar::Bar;
+#[cfg(any(test, feature = "testing"))]
+pub(crate) use canvas::cover;
 pub(crate) use canvas::{Canvas, at_once, colour, cut, locate, warm};
 pub(crate) use cap::SIDE as CAP;
 pub(crate) use capped::Capped;
 pub(crate) use companion::Companion;
 pub(crate) use drawings::Drawings;
-pub(crate) use glass::{Glass, Pane};
+pub(crate) use entry::{Entry, is_from_right};
+pub(crate) use glass::{Around, Glass, Pane};
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use icon::{ICON, icon};
 #[cfg(any(test, feature = "testing"))]
@@ -62,7 +66,7 @@ pub(crate) use picture::picture;
 pub(crate) use picture::{coloured, covered};
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use place::grown;
-pub(crate) use place::{laid, rect};
+pub(crate) use place::{laid, point, rect};
 pub(crate) use rings::Rings;
 pub use text::{Setting, Text, letters_as_they_are, spoken};
 pub(crate) use typeset::Typeset;

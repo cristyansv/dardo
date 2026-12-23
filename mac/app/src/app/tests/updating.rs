@@ -325,7 +325,8 @@ async fn it_waits_a_minute_while_a_window_of_its_own_is_open() {
     for (what, layer) in [
         ("the settings", 0),
         ("a menu", 101),
-        ("a drawing", 998),
+        ("a drawing", 997),
+        ("a list", 998),
         ("an answer", 999),
     ] {
         let world = quiet().await;

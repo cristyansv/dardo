@@ -1362,6 +1362,17 @@ async fn they_can_see_what_today_has_used() {
     assert!(age.unwrap() < Duration::from_secs(60));
 }
 
+#[tokio::test(flavor = "local")]
+async fn they_see_how_far_it_is_with_what_they_asked_for() {
+    let world = World::ready().await;
+    world.label("Working").await;
+    let steps = ["Find the invoice", "Write it to Ana"];
+    for done in [0, 1] {
+        world.say("plan.updated", json!({"steps": steps, "done": done})).await;
+        assert_eq!(world.scene().plan, Some((steps.map(String::from).to_vec(), done)));
+    }
+}
+
 /// What Live waits for, and how it comes.
 struct Missing {
     /// As they find it.

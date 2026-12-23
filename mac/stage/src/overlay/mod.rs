@@ -5,12 +5,17 @@ mod button;
 mod call;
 mod card;
 mod catcher;
+mod checklist;
 mod clock;
 mod companion;
 mod cover;
 mod glass;
 mod live;
 mod panel;
+#[cfg(any(test, feature = "testing"))]
+mod pictured;
+mod plan;
+mod plate;
 mod voice_over;
 mod watching;
 mod windows;
@@ -24,6 +29,8 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::watch;
 
 pub(crate) use card::Card;
+#[cfg(any(test, feature = "testing"))]
+pub(crate) use checklist::Checklist;
 use live::{Ground, Live, on};
 pub use panel::COMPANION;
 use watching::{LookWatch, look};

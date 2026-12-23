@@ -1,7 +1,9 @@
 //! Shows the real windows over the screen for some seconds, to see how they
 //! move. Nothing is pressed, and it ends by itself.
 //!
-//! `cargo run -p freefall-stage --example live`
+//! `cargo run -p freefall-stage --example live [-- list]`
+//!
+//! `list`: only the list of what the agent goes through.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -19,7 +21,7 @@ mod screen {
     use freefall_lines::testing::line;
     use freefall_protocol::Label;
     use freefall_stage::{Choices, Landing, Overlay, Stage};
-    use freefall_system::{Desk, Mac, OwnWindows};
+    use freefall_system::{Desk, Mac, OwnWindows, Point};
     use objc2::MainThreadMarker;
     use objc2::rc::autoreleasepool;
     use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEventMask};
@@ -83,6 +85,35 @@ mod screen {
         }),
     ];
 
+    /// So many parts of a list are done.
+    fn list(stage: &mut Stage, done: usize, now: Instant) {
+        let parts = [
+            "Find the invoice of November",
+            "Copy the total to the second sheet of the budget, below the one of October",
+            "Write it to Ana",
+        ];
+        stage.plan(&parts.map(String::from), done, now);
+    }
+
+    const LIST: [Step; 6] = [
+        (2500, |stage, now| {
+            stage.label(Label::Working, now);
+            list(stage, 0, now);
+        }),
+        (2500, |stage, now| list(stage, 1, now)),
+        (2500, |stage, now| {
+            // It would act under the list.
+            let area = Mac.displays()[0].area;
+            stage.fly(Point::new(area.right() - 200.0, area.y + 80.0), now);
+        }),
+        (2500, |stage, now| list(stage, 2, now)),
+        (1500, |stage, _| draw(stage, &["answer \"The total is **1,240 €**.\""])),
+        (6000, |stage, now| {
+            list(stage, 3, now);
+            stage.label(Label::Listening, now);
+        }),
+    ];
+
     pub fn show() {
         if Mac.displays().is_empty() {
             println!("nothing to see: the displays sleep");
@@ -95,9 +126,11 @@ mod screen {
         let (mut stage, scenes) = Stage::new(Choices::default(), Instant::now());
         let (touch, mut touches) = unbounded_channel();
         let _overlay = Overlay::new(main, scenes, OwnWindows::default(), touch, Arc::new(|| false));
-        for (lasts, happens) in STEPS {
+        let only_list = std::env::args().nth(1).is_some_and(|what| what == "list");
+        let steps: &[Step] = if only_list { &LIST } else { &STEPS };
+        for (lasts, happens) in steps {
             happens(&mut stage, Instant::now());
-            let until = NSDate::dateWithTimeIntervalSinceNow(lasts as f64 / 1000.0);
+            let until = NSDate::dateWithTimeIntervalSinceNow(*lasts as f64 / 1000.0);
             let next = || {
                 // SAFETY: the mode is a constant.
                 let mode = unsafe { NSDefaultRunLoopMode };

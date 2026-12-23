@@ -32,6 +32,7 @@ impl App {
                 stage.label(label, now());
             }
             Told::Task(task) => self.follow_task(task),
+            Told::ToDo(plan) => stage.plan(&plan.steps, plan.done, now()),
             Told::Step(step) => self.tasks.did(step),
             Told::Clock(report) => self.tasks.took(&report),
             Told::Says(text) => {
@@ -161,7 +162,7 @@ impl App {
                 }
             }
             Touch::Pause => self.change(|settings| settings.drawing = false),
-            Touch::Over(_) | Touch::Dismiss(_) | Touch::DismissWindow(_) | Touch::Clear => {}
+            Touch::Over(_) | Touch::Dismiss(_) | Touch::DismissWindow(_) | Touch::Clear | Touch::DismissPlan => {}
         }
     }
 

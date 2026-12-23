@@ -27,6 +27,8 @@ pub const COMPANION: i64 = 1000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Level {
     Drawings,
+    /// What the agent goes through.
+    List,
     Answer,
     Companion,
     /// What takes the user's clicks.
@@ -246,6 +248,13 @@ impl Window {
             self.area = area;
             self.panel
                 .setFrame_display(rect(turned_over(area, self.setting.main())), false);
+        }
+    }
+
+    /// Or they are for what is beneath it.
+    pub fn take_clicks(&self, takes: bool) {
+        if self.panel.ignoresMouseEvents() == takes {
+            self.panel.setIgnoresMouseEvents(!takes);
         }
     }
 

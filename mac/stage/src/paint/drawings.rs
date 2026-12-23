@@ -126,6 +126,7 @@ impl Drawings {
         Taken {
             words: marks.clone().flat_map(|shown| shown.drawn.reach.solids()).collect(),
             shapes: marks.filter_map(|shown| shown.mark.drawing.shape.bounds()).collect(),
+            list: None,
         }
     }
 

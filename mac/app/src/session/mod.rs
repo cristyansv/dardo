@@ -349,7 +349,7 @@ impl Session {
             }
             BrainEvent::Say(said) => Told::Says(said.text),
             BrainEvent::Error(error) => Told::Error(error),
-            BrainEvent::PlanUpdated(_) => return,
+            BrainEvent::PlanUpdated(plan) => Told::ToDo(plan),
             BrainEvent::TaskUpdated(task) => {
                 self.follow_task(&task);
                 Told::Task(task)
