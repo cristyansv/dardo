@@ -95,6 +95,8 @@ fn main() {
         let name = format!("settings-{name}");
         shoot(name, Window::Settings, Shown::Settings, view, &own);
     }
+    let view = samples::with_keys("option+space");
+    shoot("settings-keys".into(), Window::Settings, Shown::Settings, &view, &own);
     let name = "settings-records-voice".into();
     shoot(name, Window::Settings, Shown::Settings, &samples::recorded(), &own);
     let view = samples::with_words(&["STAGE", "Supabase", "RevenueCat", "Ada Byron"]);

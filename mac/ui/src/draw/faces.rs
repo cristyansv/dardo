@@ -6,12 +6,13 @@ use objc2_app_kit::NSBezierPath;
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use super::dart;
+use super::keys;
 use super::look::{INK, KNOB, ON_INK, PALE, PRESSED, SHADOW, Shade, Theme, lit};
 use super::marks::BEFORE;
 use super::shapes::{area, blend, capsule, fill, glowing, plate, rim, within};
 use super::symbols::{put, symbol};
 use super::words::Setting;
-use crate::page::{Light, Style};
+use crate::page::{Keys, Light, Style};
 
 pub const HEIGHT: f64 = 28.0;
 /// Of one that is all of a row.
@@ -27,6 +28,9 @@ const LAST: f64 = 9.0;
 const OTHERS: f64 = 7.0;
 /// Between words and what stands next to them.
 const GAP: f64 = 10.0;
+/// The light around a key, and a little air: it goes so far over what its row
+/// counts with, up and down.
+const OVER: f64 = 6.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Face {
@@ -36,6 +40,9 @@ pub enum Face {
     Primary,
     /// Words in a capsule, and a sign that there are others.
     Choice,
+    /// The same with keys to press in place of the words. It lies on nothing
+    /// until the pointer is there.
+    Keys,
     Switch,
     /// All of a row: its words, and small ones at the right. It lies on
     /// nothing until the pointer or the keyboard is there.
@@ -52,6 +59,8 @@ pub struct On {
     /// The dart before the words of a row, in its light.
     pub dart: Option<Light>,
     pub words: String,
+    /// In place of the words.
+    pub keys: Option<Keys>,
     pub note: String,
     /// Under the words, as far as the switch.
     pub about: String,
@@ -83,7 +92,7 @@ impl Face {
     fn setting(self) -> Setting {
         let body = Setting::of(Style::Body);
         match self {
-            Face::Plain | Face::Choice => body.weighing(Weight::Medium),
+            Face::Plain | Face::Choice | Face::Keys => body.weighing(Weight::Medium),
             Face::Primary => body.weighing(Weight::Medium).inked(ON_INK),
             Face::Row | Face::Turn | Face::Switch => body,
             Face::Quiet => small(false),
@@ -93,7 +102,7 @@ impl Face {
     /// At both sides of what is on it.
     fn pad(self) -> f64 {
         match self {
-            Face::Plain | Face::Primary | Face::Choice => 14.0,
+            Face::Plain | Face::Primary | Face::Choice | Face::Keys => 14.0,
             Face::Row | Face::Turn | Face::Quiet => 10.0,
             Face::Switch => 0.0,
         }
@@ -105,20 +114,29 @@ impl Face {
         if self.is_row() { self.pad() } else { 0.0 }
     }
 
+    /// How far it is drawn over the height that its row counts with, up and
+    /// down.
+    pub fn over(self) -> f64 {
+        if self == Face::Keys { OVER } else { 0.0 }
+    }
+
     /// As in a menu, one of them at most is lit.
     pub fn is_row(self) -> bool {
         matches!(self, Face::Row | Face::Turn | Face::Quiet)
     }
 
-    pub fn size(self, words: &str) -> NSSize {
+    pub fn size(self, on: &On) -> NSSize {
         let beside = match self {
             Face::Switch => return SWITCH,
-            Face::Choice => GAP + OTHERS,
+            Face::Choice | Face::Keys => GAP + OTHERS,
             _ => 0.0,
         };
-        let words = self.setting().width(words);
+        let inside = match &on.keys {
+            Some(keys) => keys::size(keys).width,
+            None => self.setting().width(&on.words),
+        };
         let height = if self.is_row() { ROW } else { HEIGHT };
-        NSSize::new(beside + words + 2.0 * self.pad(), height)
+        NSSize::new(beside + inside + 2.0 * self.pad(), height)
     }
 
     /// How much higher it is with that under its words, in a row so wide.
@@ -132,7 +150,10 @@ impl Face {
 
     /// What the keyboard rings while it is there.
     pub fn outline(self, whole: NSRect) -> Retained<NSBezierPath> {
-        capsule(whole)
+        match self {
+            Face::Keys => plate(whole, LIT),
+            _ => capsule(whole),
+        }
     }
 
     pub fn draw(self, whole: NSRect, on: &On, state: State) {
@@ -154,15 +175,23 @@ impl Face {
                 if state.theme.is_strong {
                     rim(whole, capsule, &[INK, INK], 0.0, 1.0);
                 }
-                let mut room = inside;
-                if self == Face::Choice {
-                    room.size.width -= GAP + OTHERS;
-                    let place = area(inside.max().x - OTHERS, whole.origin.y, OTHERS, whole.size.height);
-                    if let Some(others) = symbol("chevron.up.chevron.down", 9.5) {
-                        put(&others, PALE, place);
-                    }
-                }
+                let room = if self == Face::Choice { others(inside) } else { inside };
                 write(&on.words, setting.ink, room);
+            }
+            Face::Keys => {
+                if let Some(shade) = state.ground() {
+                    // Around what is on it, and no farther: a line of words
+                    // may stand under the row.
+                    let high = on.keys.as_ref().map_or(HEIGHT, |keys| keys::size(keys).height);
+                    let less = (whole.size.height - high) / 2.0 - 1.0;
+                    let lit = area(whole.origin.x, whole.origin.y + less, whole.size.width, high + 2.0);
+                    fill(&self.outline(lit), shade);
+                }
+                let room = others(inside);
+                match &on.keys {
+                    Some(keys) => keys::draw(keys, room, state.theme),
+                    None => write(&on.words, setting.ink, room),
+                }
             }
             Face::Primary => {
                 let share = match state {
@@ -199,6 +228,19 @@ impl Face {
             Face::Switch => switch(whole, state),
         }
     }
+}
+
+/// The sign that there are others, and what is left of the room before it.
+fn others(room: NSRect) -> NSRect {
+    let NSRect { origin, size } = room;
+    if let Some(others) = symbol("chevron.up.chevron.down", 9.5) {
+        put(
+            &others,
+            PALE,
+            area(room.max().x - OTHERS, origin.y, OTHERS, size.height),
+        );
+    }
+    area(origin.x, origin.y, size.width - GAP - OTHERS, size.height)
 }
 
 fn small(wraps: bool) -> Setting {

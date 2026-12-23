@@ -6,7 +6,7 @@ pub mod samples;
 
 use freefall_app::{Settings, Wish};
 
-use crate::page::{Control, Kind, Page, Row};
+use crate::page::{Control, Keys, Kind, Page, Row};
 
 pub use crate::app::App;
 pub use crate::draw::{Act, Floor, Lie, List, Sheet};
@@ -105,7 +105,7 @@ impl Page {
     pub fn options(&self, name: &str) -> (Vec<&str>, Option<&str>) {
         match self.control(name) {
             Kind::Choice { options, chosen, .. } => {
-                let options: Vec<&str> = options.iter().map(String::as_str).collect();
+                let options: Vec<&str> = options.iter().map(|option| &*option.words).collect();
                 let chosen = chosen.map(|place| options[place]);
                 (options, chosen)
             }
@@ -113,10 +113,18 @@ impl Page {
         }
     }
 
+    /// What each option shows in place of its words.
+    pub fn keys(&self, name: &str) -> Vec<Option<&Keys>> {
+        match self.control(name) {
+            Kind::Choice { options, .. } => options.iter().map(|option| option.keys.as_ref()).collect(),
+            _ => panic!("{name:?} is no choice"),
+        }
+    }
+
     pub fn choose(&self, name: &str, option: &str, own: &mut Own) {
         match self.control(name) {
             Kind::Choice { options, choose, .. } => {
-                let place = options.iter().position(|one| one == option);
+                let place = options.iter().position(|one| one.words == option);
                 choose.run(place.unwrap_or_else(|| panic!("no {option:?} in {options:?}")), own);
             }
             _ => panic!("{name:?} is no choice"),

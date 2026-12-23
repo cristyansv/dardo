@@ -30,6 +30,22 @@ impl Modifier {
             Modifier::Command => ("cmd", '⌘', "Command"),
         }
     }
+
+    pub fn cap(self) -> Cap {
+        let (_, sign, name) = self.names();
+        Cap {
+            sign: Some(sign),
+            name: name.to_lowercase(),
+        }
+    }
+}
+
+/// What is printed on a key of a Mac.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cap {
+    /// Only those that change what the others do have one.
+    pub sign: Option<char>,
+    pub name: String,
 }
 
 /// In the settings it is `control+shift+space`.
@@ -108,6 +124,16 @@ impl Shortcut {
         }
     }
 
+    /// Its keys as they are on the keyboard.
+    pub fn caps(&self) -> Vec<Cap> {
+        let name = self.shown_key();
+        // A letter is a capital there, and a word has none.
+        let is_word = name.chars().count() > 1 && !is_function_key(&self.key());
+        let name = if is_word { name.to_lowercase() } else { name };
+        let modifiers = self.modifiers.iter().map(|modifier| modifier.cap());
+        modifiers.chain([Cap { sign: None, name }]).collect()
+    }
+
     /// Why the user cannot have it. `others`: what they already use in
     /// Freefall.
     pub fn refusal(&self, others: &[Shortcut]) -> Option<String> {
@@ -121,8 +147,7 @@ impl Shortcut {
             ));
         }
         let types = self.modifiers.iter().all(|m| *m == Modifier::Shift);
-        let function_key = key.strip_prefix('f').is_some_and(|n| n.parse::<u8>().is_ok());
-        if types && !function_key {
+        if types && !is_function_key(&key) {
             return Some("Add ⌃, ⌥ or ⌘ so normal typing never triggers it.".into());
         }
         let text = String::from(self.clone());
@@ -222,6 +247,10 @@ impl FromStr for Shortcut {
     }
 }
 
+fn is_function_key(key: &str) -> bool {
+    key.strip_prefix('f').is_some_and(|n| n.parse::<u8>().is_ok())
+}
+
 fn code(key: &str) -> Option<u16> {
     let number = || key.strip_prefix("key")?.parse().ok();
     keys::code(key).or_else(number)
@@ -260,6 +289,22 @@ mod tests {
         assert_eq!(TalkKey::ControlTwice.words(), "Control twice");
         for bad in ["cmd+shift", "a+b", "", "cmd+nothing"] {
             assert!(bad.parse::<Shortcut>().is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn its_keys_are_named_as_on_the_keyboard() {
+        for (text, printed) in [
+            ("option+space", "⌥option space"),
+            ("cmd+shift+option+ctrl+k", "⌃control ⌥option ⇧shift ⌘command K"),
+            ("cmd+.", "⌘command ."),
+            ("option+f13", "⌥option F13"),
+            ("cmd+left", "⌘command ←"),
+            ("cmd+escape", "⌘command esc"),
+        ] {
+            let caps = Shortcut::of(text).caps().into_iter();
+            let caps = caps.map(|Cap { sign, name }| sign.map_or(name.clone(), |sign| format!("{sign}{name}")));
+            assert_eq!(caps.collect::<Vec<_>>().join(" "), printed);
         }
     }
 

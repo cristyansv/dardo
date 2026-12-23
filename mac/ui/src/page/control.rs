@@ -3,6 +3,8 @@
 
 use std::rc::Rc;
 
+use freefall_app::Cap;
+
 use crate::own::Own;
 
 #[derive(Clone, PartialEq)]
@@ -33,7 +35,7 @@ pub enum Kind {
         entered: Do<()>,
     },
     Choice {
-        options: Vec<String>,
+        options: Vec<Item>,
         /// `None`: none of them yet.
         chosen: Option<usize>,
         choose: Do<usize>,
@@ -43,6 +45,26 @@ pub enum Kind {
     Time([f64; 2]),
     /// The dart where the user meets it.
     Dart,
+}
+
+/// One of a choice.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Item {
+    pub words: String,
+    /// One sees them in place of the words, and hears the words.
+    pub keys: Option<Keys>,
+}
+
+/// Keys to press, as they are on the keyboard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Keys {
+    Twice {
+        cap: Cap,
+        /// It goes out from the key two times, unless the key does not work:
+        /// then a line under the row says so, and would touch the light.
+        has_light: bool,
+    },
+    Together(Vec<Cap>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +82,12 @@ pub enum Look {
     Plain,
     /// The one thing to do on this page.
     Primary,
+}
+
+impl From<String> for Item {
+    fn from(words: String) -> Item {
+        Item { words, keys: None }
+    }
 }
 
 impl Control {
@@ -116,13 +144,13 @@ pub fn field(
 
 /// One of many, in a menu.
 pub fn choice<T: PartialEq + 'static>(
-    options: Vec<(T, String)>,
+    options: Vec<(T, impl Into<Item>)>,
     now: &T,
     choose: impl Fn(&T, &mut Own) + 'static,
 ) -> Control {
-    let (values, options): (Vec<T>, Vec<String>) = options.into_iter().unzip();
+    let (values, options): (Vec<T>, Vec<_>) = options.into_iter().unzip();
     unnamed(Kind::Choice {
-        options,
+        options: options.into_iter().map(Into::into).collect(),
         chosen: values.iter().position(|value| value == now),
         choose: Do::new(move |place: usize, own| {
             if let Some(value) = values.get(place) {

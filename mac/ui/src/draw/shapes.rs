@@ -109,13 +109,37 @@ fn light(shades: &[Shade], area: NSRect, angle: f64) {
 
 /// Draws with a light around it, or with a shadow so far under it.
 pub fn glowing(shade: Shade, blur: f64, down: f64, draw: impl FnOnce()) {
+    // It counts from the bottom, also in a view that does not.
+    shadowed(shade, blur, NSSize::new(0.0, -down), draw);
+}
+
+/// The shadow of what is in an area, so far under it, and only what is around
+/// it: it would be seen through what is not solid.
+pub fn cast(area: NSRect, shape: impl Fn(NSRect) -> Retained<NSBezierPath>, shade: Shade, blur: f64, down: f64) {
+    let room = within(area, -2.0 * (blur + down));
+    // In a picture that is a text, AppKit turns over what is up for a shadow,
+    // but not what is right: so what casts it is at the left, and as low.
+    let aside = room.size.width;
+    let mut under = area;
+    under.origin.x -= aside;
+    under.origin.y += down;
     kept(|| {
-        let glow = NSShadow::new();
-        glow.setShadowColor(Some(&shade.color()));
-        glow.setShadowBlurRadius(blur);
-        // It counts from the bottom, also in a view that does not.
-        glow.setShadowOffset(NSSize::new(0.0, -down));
-        glow.set();
+        let around = NSBezierPath::bezierPathWithRect(room);
+        around.appendBezierPath(&shape(area));
+        around.setWindingRule(NSWindingRule::EvenOdd);
+        around.addClip();
+        let to = NSSize::new(aside, 0.0);
+        shadowed(shade, blur, to, || fill(&shape(under), shade.solid()));
+    });
+}
+
+fn shadowed(shade: Shade, blur: f64, to: NSSize, draw: impl FnOnce()) {
+    kept(|| {
+        let shadow = NSShadow::new();
+        shadow.setShadowColor(Some(&shade.color()));
+        shadow.setShadowBlurRadius(blur);
+        shadow.setShadowOffset(to);
+        shadow.set();
         draw();
     });
 }
@@ -129,7 +153,29 @@ fn kept(draw: impl FnOnce()) {
 
 #[cfg(test)]
 mod tests {
+    use block2::RcBlock;
+    use objc2_app_kit::{NSAttributedStringNSStringDrawing as _, NSBitmapImageRep, NSImage};
+
+    use super::super::look::SHADOW;
+    use super::super::pictured::pictured;
     use super::*;
+
+    #[test]
+    fn a_shadow_falls_down_also_in_a_picture_that_is_a_text() {
+        let size = NSSize::new(40.0, 40.0);
+        let text = pictured(size, 0.0, move |all| {
+            cast(within(all, 12.0), capsule, SHADOW.solid(), 0.0, 4.0);
+        });
+        let draw = RcBlock::new(move |_: NSRect| {
+            text.drawAtPoint(NSPoint::ZERO);
+            true.into()
+        });
+        let picture = NSImage::imageWithSize_flipped_drawingHandler(size, false, &draw);
+        let picture = NSBitmapImageRep::imageRepWithData(&picture.TIFFRepresentation().unwrap()).unwrap();
+        let ink = |y: isize| picture.colorAtX_y(20, y).unwrap().alphaComponent();
+        let lines: Vec<isize> = (0..40).filter(|y| ink(*y) > 0.5).collect();
+        assert!(lines.len() == 4 && lines.iter().all(|y| *y > 20), "{lines:?}");
+    }
 
     #[test]
     fn a_plate_fills_its_area_and_its_corners_are_round() {

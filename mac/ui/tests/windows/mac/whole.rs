@@ -6,7 +6,9 @@ use freefall_app::View;
 use freefall_protocol::brain::Tokens;
 use freefall_ui::testing::{Own, Shown, Window, Windows, samples};
 use objc2::{ClassType, MainThreadMarker};
-use objc2_app_kit::{NSAccessibility, NSButton, NSControl, NSPopUpButton, NSScreen, NSScroller, NSView, NSWindow};
+use objc2_app_kit::{
+    NSAccessibility, NSButton, NSControl, NSPopUpButton, NSScreen, NSScroller, NSStackView, NSView, NSWindow,
+};
 use objc2_foundation::{NSObjectProtocol, NSPoint};
 
 use super::look;
@@ -24,7 +26,14 @@ fn ours() -> Vec<Case> {
         samples::ready(),
     ];
     let steps = steps.map(|view| (Window::FirstSteps, Shown::FirstSteps, view));
-    let settings = [samples::used(), samples::recorded()];
+    let settings = [
+        samples::used(),
+        samples::recorded(),
+        samples::with_keys("option+space"),
+        // The widest that there can be.
+        samples::with_keys("option+shift+forwarddelete"),
+        samples::with_keys("control+option+shift+cmd+space"),
+    ];
     let settings = settings.map(|view| (Window::Settings, Shown::Settings, view));
     let words = samples::with_words(&["STAGE", "Supabase"]);
     let words = (Window::MyWords, Shown::MyWords, words);
@@ -52,8 +61,9 @@ fn wrong(cases: Vec<Case>, is_wrong: fn(&NSWindow, &NSView) -> bool, mtm: MainTh
 
 pub fn nothing_is_cut_off(mtm: MainThreadMarker) {
     let is_cut = |_: &NSWindow, view: &NSView| {
-        // Words that are cut can be read whole under the pointer.
-        if view.toolTip().is_some() {
+        // Words that are cut can be read whole under the pointer. A row says
+        // more of itself there.
+        if view.toolTip().is_some() && view.downcast_ref::<NSStackView>().is_none() {
             return true;
         }
         let Some(button) = view.downcast_ref::<NSButton>() else {

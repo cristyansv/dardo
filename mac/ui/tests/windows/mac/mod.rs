@@ -29,8 +29,11 @@ const TESTS: &[Test] = tests! {
         what_the_user_does_reaches_the_page
         a_control_shows_what_the_user_did_until_there_is_news
         two_options_may_have_the_same_name
+        keys_to_press_are_seen_as_a_picture_and_heard_as_words
+        a_row_with_keys_is_as_high_as_the_others_and_touches_none
         what_a_switch_is_for_stands_under_it_and_is_spoken_as_its_help
         there_is_more_under_the_pointer_and_for_who_hears_it
+        more_of_a_row_is_the_help_of_what_one_uses_in_it
         every_note_ends_at_the_edge
         every_control_has_a_name_to_be_spoken;
     list:

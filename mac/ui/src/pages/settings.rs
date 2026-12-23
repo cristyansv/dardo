@@ -1,6 +1,6 @@
 //! The settings: all there is to set, on one page.
 
-use freefall_app::{Settings, TalkKey, Update, View, Wish};
+use freefall_app::{Modifier, Settings, TalkKey, Update, View, Wish};
 use freefall_stage::TextSize;
 use freefall_stage::brand::NAME;
 use freefall_voice::login_item::State;
@@ -8,7 +8,7 @@ use freefall_voice::login_item::State;
 use super::capital;
 use super::version::news;
 use crate::own::{Login, Own, Todo, Window};
-use crate::page::{Page, Row, button, choice, label, line, switch, title};
+use crate::page::{Item, Keys, Page, Row, button, choice, label, line, switch, title};
 
 /// Where its code is, and where one says that something does not work.
 const HOME: &str = "https://github.com/manurueda/dardo";
@@ -99,16 +99,31 @@ fn talk_key(settings: &Settings, own: &Own) -> Vec<Row> {
     let now = settings.talk_key();
     let mut keys = vec![TalkKey::ControlTwice, now.clone()];
     keys.dedup();
-    let keys = keys.into_iter().map(|key| (key.words(), Some(key)));
-    let keys = keys.chain([("Other keys…".to_owned(), None)]);
-    let keys = keys.map(|(words, key)| (key, words)).collect();
-    let note = own.keyboard.trouble(&now).unwrap_or_else(|| how_to_mute(&now));
+    let keys = keys.into_iter().map(|key| (to_press(&key, own), Some(key)));
+    let keys = keys.chain([("Other keys…".to_owned().into(), None)]);
+    let keys = keys.map(|(item, key)| (key, item)).collect();
+    let trouble = own.keyboard.trouble(&now);
+    let how = trouble.is_none().then(|| how_to_mute(&now));
     let keys = choice(keys, &Some(now), |key, own| match key.clone() {
         Some(TalkKey::ControlTwice) => own.change(|settings| settings.talk = None),
         Some(TalkKey::Keys(keys)) => own.change(|settings| settings.talk = Some(keys)),
         None => own.record(true),
     });
-    with_a_note(row.with(keys), Some(note))
+    with_a_note(row.hinted(how.unwrap_or_default()).with(keys), trouble)
+}
+
+fn to_press(key: &TalkKey, own: &Own) -> Item {
+    let keys = match key {
+        TalkKey::ControlTwice => Keys::Twice {
+            cap: Modifier::Control.cap(),
+            has_light: own.keyboard.trouble(key).is_none(),
+        },
+        TalkKey::Keys(keys) => Keys::Together(keys.caps()),
+    };
+    Item {
+        words: key.words(),
+        keys: Some(keys),
+    }
 }
 
 /// Nobody would guess the last of it.
@@ -163,11 +178,11 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use freefall_app::Shortcut;
+    use freefall_app::{Cap, Shortcut};
     use freefall_voice::Input;
 
     use super::*;
-    use crate::testing::samples::{ready, release, with_news};
+    use crate::testing::samples::{ready, release, with_keys, with_news};
 
     const MUTE: &str = "Mute and unmute";
     const OTHERS: &str = "Other keys…";
@@ -189,6 +204,11 @@ mod tests {
         text.parse().unwrap()
     }
 
+    /// What is under the pointer on the row with the keys to mute.
+    fn how(page: &Page) -> &str {
+        &page.0.iter().find(|row| row.words == MUTE).unwrap().tip
+    }
+
     #[test]
     fn there_is_only_this() {
         assert_eq!(
@@ -197,7 +217,6 @@ mod tests {
                 "Settings",
                 "Open at login",
                 MUTE,
-                &how_to_mute(&TalkKey::ControlTwice),
                 "Microphone",
                 "My words",
                 RECORD,
@@ -386,11 +405,39 @@ mod tests {
             page.options(MUTE),
             (vec!["Control twice", theirs, OTHERS], Some(theirs))
         );
-        assert!(page.words().iter().any(|words| words.starts_with("Press ⌥⌘K to mute")));
+        assert!(how(&page).starts_with("Press ⌥⌘K to mute"));
         page.choose(MUTE, theirs, &mut own);
         assert_eq!(own.changed(&settings).talk, settings.talk);
         page.choose(MUTE, "Control twice", &mut own);
         assert_eq!(own.changed(&settings).talk, None);
+    }
+
+    #[test]
+    fn the_keys_to_mute_look_as_on_the_keyboard() {
+        let cap = |sign, name: &str| Cap {
+            sign,
+            name: name.into(),
+        };
+        let twice = |has_light| Keys::Twice {
+            cap: cap(Some('⌃'), "control"),
+            has_light,
+        };
+        let mut own = Own::default();
+        assert_eq!(shown(&own).keys(MUTE), [Some(&twice(true)), None]);
+        let theirs = Keys::Together(vec![cap(Some('⌥'), "option"), cap(None, "space")]);
+        own.keyboard.dictates = true;
+        let page = page(&with_keys("option+space"), &own);
+        assert_eq!(page.keys(MUTE), [Some(&twice(false)), Some(&theirs), None]);
+    }
+
+    #[test]
+    fn how_to_mute_is_under_the_pointer_unless_the_keys_do_something_else() {
+        let mut own = Own::default();
+        assert!(how(&shown(&own)).starts_with("Press Control twice to mute, and twice again"));
+        own.keyboard.dictates = true;
+        let page = shown(&own);
+        assert_eq!(how(&page), "");
+        assert!(page.words()[3].starts_with("macOS starts its own dictation"));
     }
 
     #[test]

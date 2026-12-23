@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use freefall_app::Modifier;
 use freefall_ui::testing::page::*;
 use freefall_ui::testing::{Act, Floor, Lie, OffScreen, Own, Sheet};
 use objc2::rc::Retained;
@@ -11,7 +12,7 @@ use objc2_app_kit::{
     NSAccessibility, NSButton, NSControl, NSControlStateValueOff, NSControlStateValueOn, NSPopUpButton, NSTextField,
     NSTextInputClient, NSTextView, NSView,
 };
-use objc2_foundation::{NSRange, NSSize, ns_string};
+use objc2_foundation::{NSRange, NSSize, NSString, ns_string};
 
 use super::look;
 
@@ -102,7 +103,7 @@ pub fn a_cleared_field_is_empty(mtm: MainThreadMarker) {
 }
 
 pub fn what_the_user_does_reaches_the_page(mtm: MainThreadMarker) {
-    let speeds = vec![(1, "Slow".into()), (2, "Fast".into())];
+    let speeds = vec![(1, "Slow".to_owned()), (2, "Fast".to_owned())];
     let page = Page::from([
         ask(""),
         line("Voice").with(choice(speeds, &1, |speed, own| own.search += &speed.to_string())),
@@ -162,6 +163,49 @@ pub fn two_options_may_have_the_same_name(mtm: MainThreadMarker) {
     assert_eq!((menu.numberOfItems(), menu.indexOfSelectedItem()), (3, 1));
 }
 
+/// With what mutes it: a key twice, or others.
+fn mutes() -> Row {
+    let twice = Item {
+        words: "Control twice".into(),
+        keys: Some(Keys::Twice {
+            cap: Modifier::Control.cap(),
+            has_light: true,
+        }),
+    };
+    line("Mute").with(choice(vec![(1, twice), (2, "Others".to_owned().into())], &1, |_, _| {}))
+}
+
+pub fn keys_to_press_are_seen_as_a_picture_and_heard_as_words(mtm: MainThreadMarker) {
+    let shown = Shown::new(Page::from([mutes()]), mtm);
+    let menu = shown.named::<NSPopUpButton>("Mute");
+    let items = menu.itemArray();
+    let items = items
+        .iter()
+        .map(|item| (item.title().to_string(), item.attributedTitle().is_some()));
+    let expected = [("Control twice".to_owned(), true), ("Others".to_owned(), false)];
+    assert_eq!(items.collect::<Vec<_>>(), expected);
+    // VoiceOver stops at its cell.
+    let value = menu.cell().and_then(|cell| cell.accessibilityValue());
+    let value = value.and_then(|value| value.downcast::<NSString>().ok());
+    assert_eq!(value.map(|value| value.to_string()).as_deref(), Some("Control twice"));
+}
+
+pub fn a_row_with_keys_is_as_high_as_the_others_and_touches_none(mtm: MainThreadMarker) {
+    let voice = |name: &str| line(name).with(choice(vec![(1, "Slow".to_owned())], &1, |_, _| {}));
+    let usual = Shown::new(Page::from([voice("Above"), voice("Mute"), voice("Below")]), mtm);
+    let shown = Shown::new(Page::from([voice("Above"), mutes(), voice("Below")]), mtm);
+    assert_eq!(shown.sheet.height(), usual.sheet.height());
+    let [above, keys, below] = ["Above", "Mute", "Below"].map(|name| {
+        let menu = shown.named::<NSPopUpButton>(name);
+        menu.convertRect_toView(menu.bounds(), None)
+    });
+    let row = (above.mid().y - below.mid().y) / 2.0;
+    assert_eq!(above.mid().y - keys.mid().y, row);
+    // Its light goes over what a control has, and not as far as the lines.
+    let high = keys.size.height;
+    assert!(above.size.height < high && high < row, "{high} in {row}");
+}
+
 pub fn what_a_switch_is_for_stands_under_it_and_is_spoken_as_its_help(mtm: MainThreadMarker) {
     let page = |about: &str| Page::from([turns("Background", false, |_, _| {}).explained(about)]);
     let shown = Shown::new(page(""), mtm);
@@ -191,6 +235,15 @@ pub fn there_is_more_under_the_pointer_and_for_who_hears_it(mtm: MainThreadMarke
     assert_eq!(told(), (vec![more.clone()], Some(more.clone())));
     shown.sheet.show(Page::from([line("Listening"), used()]), true);
     assert_eq!(told(), (vec![], None));
+}
+
+pub fn more_of_a_row_is_the_help_of_what_one_uses_in_it(mtm: MainThreadMarker) {
+    let shown = Shown::new(Page::from([mutes().hinted("Twice again unmutes it.")]), mtm);
+    let menu = shown.named::<NSPopUpButton>("Mute");
+    let help = || menu.accessibilityHelp().map(|help| help.to_string());
+    assert_eq!(help().as_deref(), Some("Twice again unmutes it."));
+    shown.sheet.show(Page::from([mutes()]), true);
+    assert_eq!(help(), None);
 }
 
 pub fn every_note_ends_at_the_edge(mtm: MainThreadMarker) {
