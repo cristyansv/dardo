@@ -812,7 +812,7 @@ async fn run(
 mod tests {
     use super::*;
     use crate::desk::News;
-    use crate::plan::Plan;
+    use crate::plan::plan;
     use crate::testing::{World, button, marked, view};
     use dardo_kernel::testing::{Reply as Script, ScriptedModel};
     use dardo_lines::{Area, Element, quote};
@@ -1020,10 +1020,7 @@ mod tests {
             () = watch => {}
         }
         look();
-        let plan = |done| {
-            let steps = ["Find it", "Copy it", "Send it"].map(Into::into).into();
-            News::Plan(Plan { steps, done })
-        };
+        let plan = |done| list(&["Find it", "Copy it", "Send it"], done);
         assert_eq!(
             *seen.borrow(),
             [
@@ -1043,8 +1040,7 @@ mod tests {
     }
 
     fn list(steps: &[&str], done: usize) -> News {
-        let steps = steps.iter().map(|&step| step.into()).collect();
-        News::Plan(Plan { steps, done })
+        News::Plan(plan(steps, done))
     }
 
     #[tokio::test(start_paused = true)]
@@ -1167,11 +1163,10 @@ mod tests {
             what: "No la encuentro.".into(),
             tried: vec!["Abrirla: no está".into(), "Buscarla: no sale".into()],
         };
-        let steps = ["Find it", "Copy it", "Send it"].map(Into::into).into();
         assert_eq!(
             *world.desk.news.borrow(),
             [
-                News::Plan(Plan { steps, done: 0 }),
+                list(&["Find it", "Copy it", "Send it"], 0),
                 list(&[], 0),
                 News::Failed(failure.clone())
             ],

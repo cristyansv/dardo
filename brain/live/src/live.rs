@@ -35,10 +35,12 @@ const SOON: Duration = Duration::from_millis(80);
 
 /// What the model is told of words that broke off its work.
 const INTERRUPTED: &str = "[Dardo note] Those words interrupted what you were doing. What they ask for in them \
-                           comes on top of that, so do both, unless they change it or take it back. If they were not \
-                           for you, carry on.";
+                           comes on top of that, so do both, unless they change it or take it back. When you write a \
+                           plan now, put a + before each part that they just added: plan \"part\" \"+part\". If they \
+                           were not for you, carry on.";
 /// And when parts of its list are left. What they are comes before that.
-const MORE: &str = "If these words add something, write plan again with all that is left.";
+const MORE: &str =
+    "If these words add something, write plan again with all that is left, and a + before each part that they add.";
 
 /// What a conversation is made of.
 pub struct Parts {
@@ -630,7 +632,7 @@ mod tests {
     use crate::failure::Failure;
     use crate::history::LATE;
     use crate::mind::{SLOW, WAITED};
-    use crate::plan::Plan;
+    use crate::plan::{Plan, plan};
     use crate::testing::{World, quiet, speech};
 
     const PRESS: &str = "press tab\nDONE All set.";
@@ -1118,6 +1120,26 @@ mod tests {
                         .prompt(2)
                         .starts_with("[the user said] fine\n\n[No screenshot")
                 );
+            })
+            .await;
+    }
+
+    /// What it was at is no list, until something waits for it.
+    #[tokio::test(start_paused = true)]
+    async fn what_they_ask_for_while_it_works_waits_on_a_list() {
+        LocalSet::new()
+            .run_until(async {
+                let replies = [
+                    "press tab\npress enter\nDONE",
+                    "plan \"Write to Ana\" \"+Book the court\"\npress enter\ntick",
+                ];
+                let call = Call::start(ok(&["write to Ana", "and book the court"]), replies).await;
+                call.world.desk.takes.set(Duration::from_secs(9));
+                call.say().await;
+                assert!(call.world.desk.is_acting());
+                call.say().await;
+                let list = News::Plan(plan(&["Write to Ana", "+Book the court"], 0));
+                assert_eq!(call.news().last(), Some(&list));
             })
             .await;
     }

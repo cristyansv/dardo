@@ -99,6 +99,7 @@ impl ToTry {
         Some(List {
             since: self.since,
             steps: once(title).chain(tries).collect(),
+            is_short: false,
             is_going_on: false,
             life: self.life.filter(|life| !life.is_gone(now))?,
             closes: Touch::DismissWhatsNew,

@@ -1,4 +1,5 @@
-//! The parts of a long request: how long the user sees the list of them.
+//! The parts of a long request, and what they add to it or to a shorter one:
+//! how long the user sees the list of them.
 
 use std::cmp::Ordering;
 use std::sync::Arc;
@@ -13,12 +14,16 @@ use crate::touch::Touch;
 /// How long it stays when the agent leaves off before all of it is done: it
 /// waits for a word of the user. The brain takes away what nobody goes on with.
 const LEFT_OFF: Duration = Duration::from_secs(60);
+/// Fewer parts than that are no list, unless the agent begins with one.
+const LONG: usize = 3;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Plan {
-    steps: Arc<[String]>,
+    steps: Arc<[ToDo]>,
     /// So many of them, from the first one. The agent is at the next one.
     done: usize,
+    /// They asked for more while the agent had no list: one sees only that.
+    is_short: bool,
     since: Instant,
     /// So many were done before, until then.
     before: Option<(usize, Instant)>,
@@ -32,20 +37,18 @@ pub(crate) struct Plan {
     is_closed: bool,
 }
 
-impl Part {
-    /// Of the one at that place, when so many are done.
-    fn of(place: usize, done: usize) -> Part {
-        match place.cmp(&done) {
-            Ordering::Less => Part::Done,
-            Ordering::Equal => Part::Now,
-            Ordering::Greater => Part::ToCome,
-        }
-    }
+/// One of the parts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ToDo {
+    pub says: String,
+    /// They asked for it while the agent was at something else.
+    pub is_added: bool,
 }
 
 impl Plan {
-    pub fn new(steps: Arc<[String]>, done: usize, label: Label, now: Instant) -> Plan {
+    pub fn new(steps: Arc<[ToDo]>, done: usize, label: Label, now: Instant) -> Plan {
         let mut plan = Plan {
+            is_short: is_short(&steps),
             steps,
             done,
             since: now,
@@ -66,10 +69,12 @@ impl Plan {
     }
 
     /// The agent goes on with it, and it is there again.
-    pub fn go_on(&mut self, steps: Arc<[String]>, done: usize, now: Instant) {
+    pub fn go_on(&mut self, steps: Arc<[ToDo]>, done: usize, now: Instant) {
         if done != self.done {
             self.before = Some((self.done, now));
         }
+        // What one has seen of a list stays.
+        self.is_short &= is_short(&steps);
         (self.steps, self.done, self.has_asked) = (steps, done, false);
         if !self.is_closed {
             self.life = self.life(now).or(Some(Life::open(now)));
@@ -104,15 +109,20 @@ impl Plan {
 
     /// `None`: there is nothing to see of it.
     pub fn list(&self, now: Instant) -> Option<List<'_>> {
-        let steps = self.steps.iter().enumerate().map(|(n, says)| {
-            let part = Part::of(n, self.done);
-            let was = self.before.map(|(done, until)| (Part::of(n, done), until));
+        let steps = self.seen().map(|(n, step)| {
+            let part = step.part(n, self.done);
+            let was = self.before.map(|(done, until)| (step.part(n, done), until));
             let was = was.filter(|(was, _)| *was != part);
-            Step { says, part, was }
+            Step {
+                says: &step.says,
+                part,
+                was,
+            }
         });
         Some(List {
             since: self.since,
             steps: steps.collect(),
+            is_short: self.is_short,
             is_going_on: self.is_at_work() && self.label != Label::Asking,
             life: self.life(now)?,
             closes: Touch::DismissPlan,
@@ -130,8 +140,14 @@ impl Plan {
         self.life.filter(|life| !life.is_gone(now))
     }
 
+    /// Those that one sees, and the place of each.
+    fn seen(&self) -> impl Iterator<Item = (usize, &ToDo)> {
+        let steps = self.steps.iter().enumerate();
+        steps.filter(|(_, step)| step.is_added || !self.is_short)
+    }
+
     fn is_through(&self) -> bool {
-        self.done == self.steps.len()
+        self.seen().all(|(n, _)| n < self.done)
     }
 
     fn is_at_work(&self) -> bool {
@@ -150,6 +166,24 @@ impl Plan {
     }
 }
 
+impl ToDo {
+    /// How far it is at that place, when so many are done.
+    fn part(&self, place: usize, done: usize) -> Part {
+        match place.cmp(&done) {
+            Ordering::Less => Part::Done,
+            Ordering::Equal => Part::Now,
+            Ordering::Greater if self.is_added => Part::Added,
+            Ordering::Greater => Part::ToCome,
+        }
+    }
+}
+
+/// They asked for more, and what the agent is at is no list without that.
+fn is_short(steps: &[ToDo]) -> bool {
+    let added = steps.iter().filter(|step| step.is_added).count();
+    added > 0 && steps.len() - added < LONG
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,8 +196,12 @@ mod tests {
     impl World {
         /// The agent begins with three parts.
         fn new() -> World {
+            World::of(&["Find it", "Copy it", "Send it"])
+        }
+
+        fn of(parts: &[&str]) -> World {
             let start = Instant::now();
-            let plan = Plan::new(steps(&["Find it", "Copy it", "Send it"]), 0, Label::Working, start);
+            let plan = Plan::new(steps(parts), 0, Label::Working, start);
             World { plan, start }
         }
 
@@ -185,6 +223,17 @@ mod tests {
             self.plan.list(self.start).expect("one sees it")
         }
 
+        /// Its parts, and how far each is.
+        fn parts(&self) -> Vec<(&str, Part)> {
+            let list = self.list();
+            list.steps.iter().map(|step| (step.says, step.part)).collect()
+        }
+
+        fn go_on(&mut self, parts: &[&str], done: usize, seconds: f64) {
+            assert!(self.plan.is_same(done));
+            self.plan.go_on(steps(parts), done, self.at(seconds));
+        }
+
         /// How much of it one sees then, from 0 to 1.
         fn seen(&self, seconds: f64) -> f64 {
             let now = self.at(seconds);
@@ -192,8 +241,13 @@ mod tests {
         }
     }
 
-    fn steps(steps: &[&str]) -> Arc<[String]> {
-        steps.iter().map(|&step| step.to_owned()).collect()
+    /// `+`: they asked for that one while the agent was at something else.
+    fn steps(steps: &[&str]) -> Arc<[ToDo]> {
+        let step = |step: &&str| ToDo {
+            says: step.trim_start_matches('+').into(),
+            is_added: step.starts_with('+'),
+        };
+        steps.iter().map(step).collect()
     }
 
     const LATER: f64 = 3600.0;
@@ -392,5 +446,63 @@ mod tests {
         assert_eq!(world.seen(LATER), 1.0);
         world.plan.point(false, world.at(LATER));
         assert_eq!([3.0, 3.8].map(|at| world.seen(LATER + at)), [1.0, 0.0]);
+    }
+
+    #[test]
+    fn what_they_add_to_a_list_waits_on_it() {
+        use Part::{Added, Done, Now, ToCome};
+        let mut world = World::new();
+        world.done(1, 1.0);
+        world.go_on(&["Find it", "Copy it", "Send it", "+Book the court"], 1, 2.0);
+        assert!(!world.list().is_short);
+        let court = "Book the court";
+        assert_eq!(
+            world.parts(),
+            [("Find it", Done), ("Copy it", Now), ("Send it", ToCome), (court, Added)]
+        );
+        world.done(3, 3.0);
+        assert_eq!(world.parts()[3], (court, Now), "it is its turn");
+        assert_eq!(world.list().steps[3].was, Some((Added, world.at(3.0))));
+    }
+
+    #[test]
+    fn what_they_add_to_something_shorter_is_all_one_sees() {
+        use Part::{Added, Done, Now};
+        let mut world = World::of(&["Write to Ana", "+Book the court"]);
+        let (court, bill) = ("Book the court", "Find the invoice");
+        assert!(world.list().is_short);
+        assert_eq!(world.parts(), [(court, Added)]);
+        world.go_on(&["Write to Ana", "+Book the court", "+Find the invoice"], 0, 1.0);
+        assert_eq!(world.parts(), [(court, Added), (bill, Added)]);
+        world.done(1, 2.0);
+        assert_eq!(world.parts(), [(court, Now), (bill, Added)]);
+        world.done(2, 3.0);
+        assert_eq!(
+            (world.parts(), world.seen(LATER)),
+            (vec![(court, Done), (bill, Now)], 1.0)
+        );
+        world.done(3, 10.0);
+        assert_eq!([14.0, 14.8].map(|at| world.seen(at)), [1.0, 0.0]);
+    }
+
+    /// The agent goes on with something that nobody sees on it.
+    #[test]
+    fn it_goes_once_all_that_one_sees_of_it_is_done() {
+        let mut world = World::of(&["Write to Ana", "+Book the court"]);
+        world.go_on(&["Write to Ana", "+Book the court", "Close the page"], 2, 10.0);
+        assert_eq!(world.parts(), [("Book the court", Part::Done)]);
+        assert_eq!([14.0, 14.8].map(|at| world.seen(at)), [1.0, 0.0]);
+    }
+
+    #[test]
+    fn a_list_of_the_agent_is_never_short() {
+        // It wrote down two parts by itself, and they saw them.
+        let mut world = World::of(&["Open the cards", "Pay it"]);
+        world.go_on(&["Open the cards", "Pay it", "+Make it dark"], 0, 1.0);
+        assert_eq!((world.list().is_short, world.parts().len()), (false, 3));
+        // What they added turns out to be long.
+        let mut world = World::of(&["Write to Ana", "+Book the court"]);
+        world.go_on(&["Write to Ana", "Open the club", "Take the court", "Pay it"], 1, 1.0);
+        assert_eq!((world.list().is_short, world.parts().len()), (false, 4));
     }
 }

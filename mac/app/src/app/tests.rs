@@ -116,15 +116,18 @@ impl World {
 
     /// The same, and Live hears them.
     async fn hearing() -> World {
-        let mut world = World::live();
-        world.start();
-        world.until(|view| view.doing.is_some()).await;
+        World::live().hears().await
+    }
+
+    async fn hears(mut self) -> World {
+        self.start();
+        self.until(|view| view.doing.is_some()).await;
         settle().await;
-        world.speak(&[1]).await;
-        lives(&world).await;
-        world.brain().heard();
-        world.brain().voice();
-        world
+        self.speak(&[1]).await;
+        lives(&self).await;
+        self.brain().heard();
+        self.brain().voice();
+        self
     }
 
     /// What the user wrote in the settings file of the brain.
@@ -1411,6 +1414,18 @@ async fn they_see_how_far_it_is_with_what_they_asked_for() {
     for done in [0, 1] {
         world.say("plan.updated", json!({"steps": steps, "done": done})).await;
         assert_eq!(world.scene().plan, Some((steps.map(String::from).to_vec(), done)));
+    }
+}
+
+#[tokio::test(flavor = "local")]
+async fn they_see_what_waits_until_it_is_through_with_the_rest() {
+    let world = World::ready().await;
+    world.label("Working").await;
+    let steps = ["Write it to Ana", "Book the court"];
+    for done in [0, 1, 2] {
+        let plan = json!({"steps": steps, "done": done, "added": [1]});
+        world.say("plan.updated", plan).await;
+        assert_eq!(world.scene().plan, Some((vec![steps[1].into()], done / 2)));
     }
 }
 

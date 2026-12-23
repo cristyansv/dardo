@@ -111,6 +111,8 @@ impl Runner {
             How::WouldAsk
         } else if ran.stepped_aside {
             How::MadeWay
+        } else if ran.stayed_behind {
+            How::StayedBehind
         } else {
             How::Ran
         };

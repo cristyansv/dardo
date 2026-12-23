@@ -11,6 +11,7 @@ use dardo_stage::{Touch, plain};
 use futures_util::stream::once;
 
 use super::live::Live;
+use super::whats_new::Outcome;
 use super::{App, Errand, some_apps_only, then};
 use crate::notice::Notice;
 use crate::open;
@@ -33,8 +34,13 @@ impl App {
                 stage.label(label, now());
             }
             Told::Task(task) => self.follow_task(task),
-            Told::ToDo(plan) => stage.plan(&plan.steps, plan.done, now()),
-            Told::Ran(line) => self.has_tried(&line),
+            Told::ToDo(plan) => {
+                stage.plan(&plan, now());
+                if !plan.added.is_empty() {
+                    self.has_tried(Outcome::Waits);
+                }
+            }
+            Told::Ran(line) => self.has_tried(Outcome::Ran(&line)),
             Told::Order(order) => self.orders.add(order),
             Told::Says(text) => {
                 stage.say(&text, now());

@@ -27,7 +27,7 @@ use crate::touch::Touch;
 const ACTS: f64 = 24.0;
 /// Around the card, for its shadow. That of an answer is among the drawings.
 const ROOM: f64 = 60.0;
-/// How long it takes to be as high as other parts need.
+/// How long it takes to be as large as other parts need.
 const GROWS: Duration = Duration::from_millis(200);
 
 #[derive(Default)]
@@ -40,6 +40,7 @@ pub(super) struct OnPlan {
 
 struct Shown {
     says: Vec<String>,
+    is_short: bool,
     card: Checklist,
     around: Around,
     window: Window,
@@ -73,7 +74,7 @@ impl OnPlan {
             return None;
         };
         let (shown, _before) = match self.shown.take() {
-            Some(shown) if list.says().eq(&shown.says) && shown.home == home => (shown, None),
+            Some(shown) if shown.is_of(&list) && shown.home == home => (shown, None),
             // That one goes when this one is there.
             before => (Shown::new(setting, home, &list, touch, before.as_ref(), now), before),
         };
@@ -98,8 +99,8 @@ impl OnPlan {
     /// `is_on`: the user has the pointer on it. Returns when it looks different
     /// the next time by itself.
     pub fn hover(&mut self, is_on: bool, look: Look, now: Instant) -> Option<Instant> {
-        let button = &self.shown.as_ref()?.card.buttons;
-        button.follow(is_on, &mut self.button, look, now)
+        let card = &mut self.shown.as_mut()?.card;
+        card.follow(is_on, &mut self.button, look, now)
     }
 
     pub fn area(&self) -> Option<Rect> {
@@ -150,6 +151,7 @@ impl Shown {
         let standing = same.map_or_else(Standing::nowhere, |same| Standing::at(home.area, same));
         Shown {
             says: list.says().map(String::from).collect(),
+            is_short: list.is_short,
             window: Window::new(setting, Level::List, &sheet, whole.at(0.0, 0.0), None),
             card,
             around,
@@ -160,6 +162,10 @@ impl Shown {
         }
     }
 
+    fn is_of(&self, list: &List) -> bool {
+        list.says().eq(&self.says) && list.is_short == self.is_short
+    }
+
     /// Returns when it is somewhere else by itself.
     fn place(&mut self, taken: &Taken, now: Instant) -> Option<Instant> {
         let (size, display) = (self.card.plate.size, self.home.area);
@@ -167,24 +173,22 @@ impl Shown {
         let area = self.standing.stand(display, taken, best);
         let way = self.before.map_or(1.0, |(_, since)| share(since, GROWS, now));
         // It does not fly from one corner to another.
-        let is_near = |from: &Rect| from.x == area.x && (from.y == area.y || from.bottom() == area.bottom());
+        let is_near = |from: &Rect| {
+            let is_beside = from.x == area.x || from.right() == area.right();
+            is_beside && (from.y == area.y || from.bottom() == area.bottom())
+        };
         let from = self.before.map(|(before, _)| before);
         let from = from.filter(|from| way < 1.0 && is_near(from)).unwrap_or(area);
         let along = |from: f64, to: f64| from + (to - from) * ease_out(way);
         let at = Rect {
+            x: along(from.x, area.x),
             y: along(from.y, area.y),
+            w: along(from.w, area.w),
             h: along(from.h, area.h),
-            ..area
         };
         if self.at != at {
             self.at = at;
-            let high = from.h.max(area.h);
-            let both = Rect {
-                y: from.y.min(area.y),
-                h: high,
-                ..area
-            };
-            self.window.place(both.grown(ROOM));
+            self.window.place(from.with(area).grown(ROOM));
             let window = self.window.area();
             let place = Point::new(at.x - window.x, at.y - window.y);
             self.card.plate.view.setFrameOrigin(NSPoint::new(place.x, place.y));

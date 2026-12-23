@@ -42,6 +42,9 @@ pub const UNDER: [Pair; 4] = [
     [0x4F3FF0, 0x7387FF],
     [0x7E35E0, 0xA976FF],
 ];
+/// Of what they asked for while the agent is at something else. No other words
+/// have it, so it says that they wait.
+pub const ADDED: Pair = [0x5D2ED9, 0xBBA7FF];
 /// Of words, and of those that matter less.
 pub const INK: Pair = [0x14151C, 0xF5F6FA];
 pub const PALE_INK: Pair = [0x555A68, 0xA9AEBD];
@@ -105,12 +108,23 @@ mod tests {
     }
 
     #[test]
-    fn what_is_over_can_still_be_read() {
+    fn what_is_over_and_what_waits_can_still_be_read() {
         for (look, glasses) in GLASS.iter().enumerate() {
-            for glass in glasses {
-                let contrast = contrast(Colour::hex(PALE_INK[look]), Colour::hex(*glass));
-                assert!(contrast >= 4.5, "on {glass:06X}: {contrast}");
+            for (ink, glass) in [PALE_INK, ADDED]
+                .iter()
+                .flat_map(|ink| glasses.map(|glass| (ink[look], glass)))
+            {
+                let contrast = contrast(Colour::hex(ink), Colour::hex(glass));
+                assert!(contrast >= 4.5, "{ink:06X} on {glass:06X}: {contrast}");
             }
+        }
+    }
+
+    #[test]
+    fn what_waits_can_be_told_from_an_answer() {
+        for look in [0, 1] {
+            let [added, answer] = [ADDED, ANSWER].map(|pair| Colour::hex(pair[look]));
+            assert!(added.r > added.g && answer.r < answer.g, "{added:?} is no blue");
         }
     }
 

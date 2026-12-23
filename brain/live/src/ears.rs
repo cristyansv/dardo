@@ -390,6 +390,22 @@ mod tests {
         assert_eq!(model.heard.borrow().len(), 1, "it is transcribed once");
     }
 
+    /// The microphone is gone, and whoever sends its sound says so with silence.
+    #[tokio::test(start_paused = true)]
+    async fn a_silence_can_come_all_at_once() {
+        let model = ScriptedRecognizer::saying(["open the mail"]);
+        let mut ears = ears(&model);
+        assert_eq!(in_order(&mut ears, &[speech(600)]).await, [Heard::Talking]);
+        let rest = async {
+            quiet(3000).chunks(CHUNK).for_each(|chunk| ears.feed(chunk));
+            [ears.next().await, ears.next().await]
+        };
+        assert_eq!(
+            LocalSet::new().run_until(rest).await,
+            [paused("open the mail"), Heard::Done]
+        );
+    }
+
     /// As in the middle of "that", before its last sound.
     #[tokio::test(start_paused = true)]
     async fn a_moment_of_quiet_between_two_sounds_is_no_pause() {

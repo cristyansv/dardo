@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use dardo_protocol::Label;
-use dardo_protocol::brain::DrawEvent;
+use dardo_protocol::brain::{DrawEvent, PlanUpdated};
 use dardo_system::Point;
 use tokio::sync::watch;
 
@@ -17,7 +17,7 @@ use crate::choices::Choices;
 use crate::keys::Keys;
 use crate::mood::{Mood, Moods};
 use crate::notice::Notice;
-use crate::plan::Plan;
+use crate::plan::{Plan, ToDo};
 use crate::question::Question;
 use crate::scene::{Does, Hint, Scene, Trip};
 use crate::signs::signs;
@@ -77,11 +77,14 @@ impl Stage {
         });
     }
 
-    /// The parts of what the user asked for, all of them each time, and how many
-    /// are done: from the first one. The agent is at the next one.
-    pub fn plan(&mut self, steps: &[String], done: usize, now: Instant) {
-        let steps: Arc<[String]> = steps.iter().map(|step| signs(&plain(step))).collect();
-        let (done, label) = (done.min(steps.len()), self.label);
+    /// The parts of what the user asked for, all of them each time.
+    pub fn plan(&mut self, plan: &PlanUpdated, now: Instant) {
+        let steps = plan.steps.iter().enumerate().map(|(place, says)| ToDo {
+            says: signs(&plain(says)),
+            is_added: plan.added.contains(&place),
+        });
+        let steps: Arc<[ToDo]> = steps.collect();
+        let (done, label) = (plan.done.min(steps.len()), self.label);
         self.change(|scene| match &mut scene.plan {
             plan if steps.is_empty() => *plan = None,
             Some(plan) if plan.is_same(done) => plan.go_on(steps, done, now),
@@ -398,7 +401,7 @@ mod tests {
     use crate::list::Part;
     use crate::mood::Mood;
     use crate::scene::Says;
-    use crate::testing::line;
+    use crate::testing::{line, to_do};
 
     const WINDOW: Rect = Rect::new(100.0, 50.0, 500.0, 250.0);
     pub const PICTURE: Mapping = Mapping {
@@ -931,8 +934,8 @@ mod tests {
     }
 
     fn plan(world: &mut World, done: usize, ms: u64) {
-        let steps = ["Find **“the invoice”**", "Copy the total"].map(String::from);
-        world.stage.plan(&steps, done, world.at(ms));
+        let steps = ["Find **“the invoice”**", "Copy the total"];
+        world.stage.plan(&to_do(&steps, done), world.at(ms));
     }
 
     #[test]
@@ -945,7 +948,7 @@ mod tests {
         plan(&mut world, 7, 90_000);
         assert_eq!(list(&world, 90_000), Some((steps, 2)), "no more than there are");
         assert_eq!(list(&world, 94_800), None, "all of it is done");
-        world.stage.plan(&[], 0, world.at(95_000));
+        world.stage.plan(&to_do(&[], 0), world.at(95_000));
         assert_eq!(world.scene().plan, None, "there is nothing to do");
     }
 

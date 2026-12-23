@@ -33,7 +33,7 @@ pub use finder::Finder;
 pub use live::{Live, Parts};
 pub use matching::names_it;
 pub use mind::{Answer, asks};
-pub use plan::Plan;
+pub use plan::{Plan, Step};
 pub use prompt::{Reaches, for_computer, instructions};
 pub use targets::Targets;
 pub use tools::{AFTER_A_FAILURE, BUSY, Tools};

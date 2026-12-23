@@ -212,6 +212,7 @@ pub(crate) fn said(part: Part, step: &str) -> String {
     match part {
         Part::Done => format!("{step}, done"),
         Part::Now => format!("{step}, in progress"),
+        Part::Added => format!("{step}, waiting"),
         Part::Title | Part::ToCome => step.to_owned(),
     }
 }
@@ -258,7 +259,7 @@ mod tests {
     use crate::choices::Choices;
     use crate::landing::Landing;
     use crate::stage::Stage;
-    use crate::testing::line;
+    use crate::testing::{line, to_do};
     use crate::touch::Touch;
     use crate::whats_new::WhatsNew;
 
@@ -456,26 +457,25 @@ mod tests {
     #[test]
     fn it_says_the_list_once_and_then_what_is_done() {
         let mut world = World::new();
-        let steps = |steps: &[&str]| steps.iter().map(|&step| step.to_owned()).collect::<Vec<_>>();
-        let three = steps(&["Find it", "Copy it", "Send it"]);
+        let three = |done| to_do(&["Find it", "Copy it", "Send it"], done);
         world.stage.label(Label::Working, world.at(0));
-        world.stage.plan(&three, 0, world.at(0));
+        world.stage.plan(&three(0), world.at(0));
         assert_eq!(
             world.said(0),
             calmly("To do: Find it\nCopy it\nSend it"),
             "more than a mood"
         );
         assert_eq!((world.said(5000), world.next(5000)), (None, None), "once");
-        world.stage.plan(&three, 1, world.at(6000));
+        world.stage.plan(&three(1), world.at(6000));
         assert_eq!(world.said(6000), calmly("Done: Find it"));
-        world.stage.plan(&three, 2, world.at(6100));
+        world.stage.plan(&three(2), world.at(6100));
         assert_eq!(world.said(6100), None, "too soon after the last one");
-        world.stage.plan(&three, 3, world.at(6200));
+        world.stage.plan(&three(3), world.at(6200));
         assert_eq!(world.next(6200), Some(world.at(7500)));
         assert_eq!(world.said(7500), calmly("Done: Copy it\nSend it"));
         assert_eq!((world.said(9500), world.next(9500)), (None, None));
 
-        world.stage.plan(&three, 0, world.at(20_000));
+        world.stage.plan(&three(0), world.at(20_000));
         assert_eq!(
             world.said(20_000),
             calmly("To do: Find it\nCopy it\nSend it"),
@@ -483,7 +483,7 @@ mod tests {
         );
         world
             .stage
-            .plan(&steps(&["Find it", "Ask for it"]), 1, world.at(22_000));
+            .plan(&to_do(&["Find it", "+Ask for it"], 1), world.at(22_000));
         assert_eq!(
             world.said(22_000),
             calmly("To do: Ask for it"),
@@ -491,7 +491,7 @@ mod tests {
         );
 
         world.stage.touched(&Touch::DismissPlan, world.at(23_000));
-        world.stage.plan(&three, 2, world.at(24_000));
+        world.stage.plan(&three(2), world.at(24_000));
         assert_eq!(world.said(24_000), None, "they have closed it");
     }
 
@@ -512,12 +512,12 @@ mod tests {
     #[test]
     fn what_is_done_waits_for_what_matters_more() {
         let mut world = World::new();
-        let steps = ["Find it", "Send it"].map(String::from);
+        let steps = |done| to_do(&["Find it", "Send it"], done);
         world.stage.label(Label::Working, world.at(0));
-        world.stage.plan(&steps, 0, world.at(0));
+        world.stage.plan(&steps(0), world.at(0));
         world.said(0);
         world.stage.say("I have it.", world.at(2000));
-        world.stage.plan(&steps, 1, world.at(2600));
+        world.stage.plan(&steps(1), world.at(2600));
         assert_eq!(world.said(2600), calmly("I have it."), "first the answer");
         assert_eq!(world.next(2600), Some(world.at(4100)));
         world.stage.ask("Send it", Duration::from_secs(60), world.at(3000));

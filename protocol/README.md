@@ -43,6 +43,9 @@ and sends it again each time one more is done or something was added. Show it
 while the agent works, and for a while when it leaves off with a part undone: that
 may wait for the user's word. An empty list takes it away. An app that has no place
 for it leaves it out.
+What the user asked for while the agent was at something else is `added`: show that it
+waits. A shorter request has no list until then, so those parts are all there is to
+show of it.
 
 When something that the user asked for did not work, the `error` that ends it has
 a list, `tried`: what the agent did for it, each with what came of it. Show its
@@ -104,6 +107,10 @@ them to be in front. In `drive` such a window goes behind the others before a li
 types there or clicks on it, and the app says `stepped_aside` in `observed`. When
 nothing comes to the front in its place, the line has not run, and the answer is
 `target_not_front`. A chord that closes or quits goes to what is really in front.
+
+In `background` nothing comes to the front, also what `open` and `tab` are about.
+The app says `stayed_behind` in `observed` then, so that the brain does not open it
+again and the user hears why they do not see it.
 
 ## What an app has to keep
 

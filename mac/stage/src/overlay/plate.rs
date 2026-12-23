@@ -9,7 +9,6 @@ use objc2_foundation::{NSSize, NSString};
 
 use crate::blur::Blur;
 use crate::geometry::Size;
-use crate::layout::CARD;
 use crate::paint::{Around, Canvas, Glass};
 use crate::sheet::Sheet;
 
@@ -22,11 +21,12 @@ pub(crate) struct Plate {
 
 impl Plate {
     /// As large as `on`, once that is as large as the user wants what they read.
-    pub fn new(main: MainThreadMarker, canvas: Canvas, on: &Sheet) -> Plate {
+    /// `round`: how round its corners are before that.
+    pub fn new(main: MainThreadMarker, canvas: Canvas, on: &Sheet, round: f64) -> Plate {
         let zoom = canvas.zoom();
         let size = on.grow(zoom);
-        let size = Size::new(size.w, size.h.ceil());
-        let round = CARD * zoom;
+        let size = Size::new(size.w.ceil(), size.h.ceil());
+        let round = round * zoom;
         let glass = Glass::alone(canvas, canvas.look.glass());
         glass.fit(size, round);
         let under = Sheet::new(main, size);

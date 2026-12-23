@@ -10,31 +10,54 @@ use crate::show::now;
 /// Something new, in English and in Spanish.
 struct New {
     title: [&'static str; 2],
-    /// What they can say, and the line that comes of it.
-    tries: &'static [([&'static str; 2], &'static str)],
+    /// What they can say, and what comes of it.
+    tries: &'static [([&'static str; 2], Outcome<'static>)],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Outcome<'a> {
+    /// The agent has run this line.
+    Ran(&'a str),
+    /// What they asked for is on the list, and it is not its turn yet.
+    Waits,
 }
 
 /// From the oldest. The settings say how many of them they know, so that a new
 /// one goes to the end and none is taken out.
-const ALL: [New; 1] = [New {
-    title: [
-        "New: the tabs of your terminal have numbers",
-        "Nuevo: las pestañas de tu terminal tienen número",
-    ],
-    tries: &[
-        (
+const ALL: [New; 2] = [
+    New {
+        title: [
+            "New: the tabs of your terminal have numbers",
+            "Nuevo: las pestañas de tu terminal tienen número",
+        ],
+        tries: &[
+            (
+                [
+                    "Say “one” in any app to go to the first",
+                    "Di «uno» en cualquier app y vas a la primera",
+                ],
+                Outcome::Ran("tab 1"),
+            ),
+            (
+                ["Say “two” to go to the second", "Di «dos» y vas a la segunda"],
+                Outcome::Ran("tab 2"),
+            ),
+        ],
+    },
+    New {
+        title: [
+            "New: you see what waits for its turn",
+            "Nuevo: ves lo que espera su turno",
+        ],
+        tries: &[(
             [
-                "Say “one” in any app to go to the first",
-                "Di «uno» en cualquier app y vas a la primera",
+                "Ask for something, and for one more thing while I do it",
+                "Pídeme algo y, mientras lo hago, pídeme otra cosa",
             ],
-            "tab 1",
-        ),
-        (
-            ["Say “two” to go to the second", "Di «dos» y vas a la segunda"],
-            "tab 2",
-        ),
-    ],
-}];
+            Outcome::Waits,
+        )],
+    },
+];
 
 /// Whoever is told how it goes has nothing new to learn.
 pub(super) const ALL_OF_IT: usize = ALL.len();
@@ -72,11 +95,11 @@ impl App {
         self.show.stage.whats_new(says, now());
     }
 
-    /// This was done for them.
-    pub(super) fn has_tried(&mut self, line: &str) {
+    /// This came of what they said.
+    pub(super) fn has_tried(&mut self, outcome: Outcome) {
         let Some(to_try) = &mut self.to_try else { return };
-        let lines = ALL[to_try.nth].tries.iter().map(|(_, line)| *line);
-        if let Some(nth) = lines.into_iter().position(|new| new == line) {
+        let mut tries = ALL[to_try.nth].tries.iter();
+        if let Some(nth) = tries.position(|(_, new)| *new == outcome) {
             to_try.says(self.tongue).tries[nth].1 = true;
             self.knows_whats_new();
         }

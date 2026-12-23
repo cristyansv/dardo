@@ -57,6 +57,9 @@ pub struct Ran {
     /// A window of Dardo itself, which no picture shows, was in the way of the
     /// line and has gone behind the others.
     pub stepped_aside: bool,
+    /// What an `open` or a `tab` is about did not come to the front, since
+    /// Background is on.
+    pub stayed_behind: bool,
 }
 
 pub trait Hands {

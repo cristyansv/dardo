@@ -39,9 +39,10 @@ may run, and checks what came of it.
    A pause does not end a request. Until something came of it, what the user says
    next is a part of it: Claude is asked again, with all the words as one request.
    A longer one has a list of its parts, which is open until all of them are
-   crossed off. What the user adds joins it, and nothing is done while a part is
-   left: Claude hears which, once, and goes on or asks the user. A line that waits
-   for their yes goes on waiting when the word that was heard is no answer.
+   crossed off. What the user adds joins it, marked by Claude with a +, and the app
+   shows that it waits. Nothing is done while a part is left: Claude hears which,
+   once, and goes on or asks the user. A line that waits for their yes goes on
+   waiting when the word that was heard is no answer.
    After an order that was about a screen that kept still, Claude gets the next
    picture when the user begins to talk, and the words alone when they are there.
    Without internet it is asked once that is back, with all they said until then.

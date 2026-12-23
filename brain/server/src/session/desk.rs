@@ -106,7 +106,7 @@ impl Desk for LiveDesk {
                 self.place.failed(GAVE_UP, failure);
             }
             News::Found(at) => wire.tell(ev::INK_DRAW, &circle(at)),
-            News::Plan(Plan { steps, done }) => wire.tell(ev::PLAN_UPDATED, &PlanUpdated { steps, done }),
+            News::Plan(plan) => wire.tell(ev::PLAN_UPDATED, &listed(plan)),
             News::Muted => {
                 if let Some(live) = self.live.upgrade() {
                     live.mute();
@@ -280,6 +280,16 @@ fn said(role: Speaker, words: &str, complete: bool) -> LiveTranscript {
         role,
         text: end(words).into(),
         is_final: Some(complete),
+    }
+}
+
+/// As the app gets it.
+fn listed(Plan { steps, done }: Plan) -> PlanUpdated {
+    let places = steps.iter().enumerate().filter(|(_, step)| step.is_added);
+    PlanUpdated {
+        added: places.map(|(place, _)| place).collect(),
+        steps: steps.into_iter().map(|step| step.says).collect(),
+        done,
     }
 }
 

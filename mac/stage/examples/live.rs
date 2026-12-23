@@ -21,6 +21,7 @@ mod screen {
 
     use dardo_lines::testing::line;
     use dardo_protocol::Label;
+    use dardo_stage::testing::to_do;
     use dardo_stage::{Choices, Landing, Overlay, Stage};
     use dardo_system::{Desk, Mac, OwnWindows, Point};
     use objc2::MainThreadMarker;
@@ -93,7 +94,7 @@ mod screen {
             "Copy the total to the second sheet of the budget, below the one of October",
             "Write it to Ana",
         ];
-        stage.plan(&parts.map(String::from), done, now);
+        stage.plan(&to_do(&parts, done), now);
     }
 
     const LIST: [Step; 6] = [

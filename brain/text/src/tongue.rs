@@ -5,7 +5,7 @@
 const SPANISH: &[&str] = &[
     "abre", "al", "aquí", "cierra", "con", "cuando", "de", "del", "el", "en", "envía", "es", "esa", "ese", "eso",
     "esta", "este", "esto", "está", "gracias", "la", "las", "le", "lo", "los", "manda", "mi", "mis", "para", "pero",
-    "pon", "por", "que", "qué", "se", "su", "sí", "te", "tu", "un", "una", "vale", "y", "ya",
+    "pon", "por", "que", "qué", "se", "su", "sí", "te", "tu", "un", "una", "vale", "vete", "y", "ya",
 ];
 const ENGLISH: &[&str] = &[
     "and", "are", "at", "can", "close", "do", "for", "from", "in", "is", "it", "my", "of", "on", "open", "please",
@@ -85,6 +85,8 @@ mod tests {
             ("Cierra esto.", Tongue::Spanish),
             ("Close this tab.", Tongue::English),
             ("¿Me lo mandas?", Tongue::Spanish),
+            ("Yes.", Tongue::English),
+            ("Vete a Safari.", Tongue::Spanish),
             ("Yes.", Tongue::English),
             ("Sí.", Tongue::Spanish),
         ] {

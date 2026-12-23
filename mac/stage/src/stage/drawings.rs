@@ -176,7 +176,7 @@ mod tests {
     use super::*;
     use crate::board::event;
     use crate::choices::Choices;
-    use crate::testing::line;
+    use crate::testing::{line, to_do};
     use crate::touch::Touch;
 
     fn by_user(kind: DrawKind, ids: &[&str]) -> Option<DrawEvent> {
@@ -224,8 +224,9 @@ mod tests {
     fn what_did_not_work_takes_the_place_of_the_list() {
         let mut world = World::new();
         world.stage.label(Label::Working, world.start);
-        let steps = ["Find it", "Copy it", "Send it"].map(String::from);
-        world.stage.plan(&steps, 1, world.at(0));
+        world
+            .stage
+            .plan(&to_do(&["Find it", "Copy it", "Send it"], 1), world.at(0));
         assert!(world.scene().list(world.at(100)).is_some());
         fails(&mut world, 100);
         assert!(world.scene().list(world.at(100)).is_none(), "nobody goes on with it");
