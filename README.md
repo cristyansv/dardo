@@ -110,8 +110,8 @@ does not take it.
 
 Just talk. It listens from the start, your words become text on your Mac, and it
 begins a moment after you stop. What needs no thinking happens at once: "scroll
-down", "next tab", "go to the budget tab", "type I'll be late and send it", "take
-a screenshot".
+down", "a bit further up", "next tab", "go to the budget tab", "type I'll be late
+and send it", "take a screenshot".
 
 - **Live**, in the menu bar, is that listening. Press **Control twice** to mute it,
   and twice again to unmute it. "Mute" and "deja de escuchar" mute it too. To say

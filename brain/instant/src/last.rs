@@ -67,6 +67,8 @@ enum Act {
     Shows,
     /// That stays until they close it.
     Stays,
+    /// It clicked or dragged there. "A bit lower" may be about the place.
+    Points,
     /// There is no more of it to ask for. "Close it" is about what it brought.
     Else,
 }
@@ -84,6 +86,7 @@ impl Last {
             Verb::Type(text) if !has_line_break(text) => Act::Writes,
             Verb::Draw(_) | Verb::Point(..) => Act::Shows,
             Verb::Clear => Act::Else,
+            _ if line.acts() && line.point().is_some() => Act::Points,
             _ if line.acts() => Act::Else,
             _ => return None,
         };
@@ -169,7 +172,7 @@ impl Last {
                 let may_go_on = says(&[SEND]);
                 return (may_go_on || says(&[SEND_IT])).then_some(Intent::Send { may_go_on });
             }
-            Act::Shows | Act::Stays | Act::Else => return None,
+            Act::Shows | Act::Stays | Act::Points | Act::Else => return None,
         };
         if let Some([less, more]) = level(key) {
             let key = if is_the_same() {
@@ -193,10 +196,15 @@ impl Last {
         Some(Intent::Press(song.into()))
     }
 
-    /// After a song, "baja un poco" may be about the sound or about the page.
+    /// After a song, "baja un poco" may be about the sound or about the page, and
+    /// after a click "un poco más abajo" is about where that was.
     pub fn is_unclear(&self, words: &[&str]) -> bool {
-        let is_up_or_down = || [UP, DOWN].concat().iter().any(|pattern| fits(pattern, words));
-        matches!(self.act, Act::Key(key) if level(key).is_none()) && is_up_or_down()
+        let says = |ways: [&[&str]; 2]| ways.concat().iter().any(|pattern| fits(pattern, words));
+        match self.act {
+            Act::Key(key) => level(key).is_none() && says([UP, DOWN]),
+            Act::Points => says([FURTHER_UP, FURTHER_DOWN]),
+            _ => false,
+        }
     }
 }
 

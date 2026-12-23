@@ -1,8 +1,8 @@
 //! The tab, the window or the app that somebody wants to go to.
 
-use freefall_lines::Tab;
 use freefall_lines::apps::is_browser;
 use freefall_lines::called::{Fit, fit};
+use freefall_lines::{Nth, Tab};
 use freefall_text::text::{len, lower, split, strip};
 use freefall_text::unicode::{is_letter, without_marks};
 
@@ -41,9 +41,10 @@ const SHOW: [&str; 2] = ["open|show|find|select [me]", "bring|pull up"];
 const ARTICLES: [&str; 8] = ["the", "my", "la", "el", "los", "las", "mi", "mis"];
 
 /// They say which one by where it is or what it is like, or say something of it.
-const NO_NAME: [&str; 8] = [
+const NO_NAME: [&str; 9] = [
     "nueva|nuevo|otra|otro|misma|mismo|new|other|another|same",
-    "siguiente|proxima|anterior|primera|primer|segunda|tercera|ultima|next|previous|prev|last|first|second|third",
+    "siguiente|proxima|proximo|anterior|primera|primer|primero|segunda|segundo|tercera|tercer|tercero|ultima|ultimo",
+    "next|previous|prev|last|first|second|third",
     "un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez",
     "one|two|three|four|five|six|seven|eight|nine|ten",
     "izquierda|derecha|arriba|abajo|lado|atras|delante|fondo|casa|left|right",
@@ -82,6 +83,7 @@ const PLACES: [&str; 9] = [
 const MOST: u8 = 40;
 /// In a browser the key for the ninth goes to the last one.
 const WITH_A_KEY: u8 = 8;
+const LAST: &str = "ultimo|ultima|last";
 
 /// By the names of the apps.
 const TERMINALS: [&str; 8] = [
@@ -186,7 +188,7 @@ pub fn numbered(words: &[&str], app: Option<&str>) -> Option<Intent> {
         "go|switch|jump|change [back] to [the] terminal [number]",
     ];
     if is_one_of(&of_the_terminal, before) {
-        return counted(number).map(in_the_terminal);
+        return counted(number).map(Nth::At).map(in_the_terminal);
     }
     let by_number = [
         "tab|tap|pestana [numero|number]",
@@ -195,19 +197,23 @@ pub fn numbered(words: &[&str], app: Option<&str>) -> Option<Intent> {
     ];
     // Not without a verb: "la segunda pestaña" can be the end of more.
     let by_place = [
-        "ve|cambia|pasa|salta|vuelve a|al [la|el]",
+        "ve|cambia|pasa|salta|vuelve [alla|ahi] a|al [la|el]",
         "go|switch|jump|change [back] to [the]",
     ];
     let nth = match words {
-        _ if is_one_of(&by_number, before) => counted(number),
+        _ if is_one_of(&by_number, before) => counted(number).map(Nth::At),
         [before @ .., place, "tab" | "tap" | "pestana"] if is_one_of(&by_place, before) => placed(place),
         _ => None,
     }?;
-    let app = lower(strip(app?));
-    match TERMINALS.contains(&&*app) {
-        true => Some(in_the_terminal(nth)),
-        false => in_a_browser(nth).filter(|_| is_browser(&app)),
+    match app? {
+        app if is_a_terminal(app) => Some(in_the_terminal(nth)),
+        app => in_a_browser(nth).filter(|_| is_browser(app)),
     }
+}
+
+/// By its name.
+pub fn is_a_terminal(app: &str) -> bool {
+    TERMINALS.contains(&&*lower(strip(app)))
 }
 
 /// "A la segunda", right after they went to another one, which was one of the
@@ -234,8 +240,9 @@ fn counted(word: &str) -> Option<u8> {
     nth.filter(|nth| (1..=MOST).contains(nth))
 }
 
-fn placed(word: &str) -> Option<u8> {
-    which(&PLACES, word)
+fn placed(word: &str) -> Option<Nth> {
+    let last = fits(LAST, &[word]).then_some(Nth::Last);
+    which(&PLACES, word).map(Nth::At).or(last)
 }
 
 fn which(ways: &[&str], word: &str) -> Option<u8> {
@@ -243,12 +250,16 @@ fn which(ways: &[&str], word: &str) -> Option<u8> {
     u8::try_from(at + 1).ok()
 }
 
-fn in_the_terminal(nth: u8) -> Intent {
+fn in_the_terminal(nth: Nth) -> Intent {
     Intent::Tab(Tab::OfTheTerminal(nth))
 }
 
-fn in_a_browser(nth: u8) -> Option<Intent> {
-    (nth <= WITH_A_KEY).then(|| Intent::Press(format!("cmd+{nth}")))
+fn in_a_browser(nth: Nth) -> Option<Intent> {
+    let key = match nth {
+        Nth::At(nth) => Some(nth).filter(|nth| *nth <= WITH_A_KEY)?,
+        Nth::Last => WITH_A_KEY + 1,
+    };
+    Some(Intent::Press(format!("cmd+{key}")))
 }
 
 /// Where the name stands in the words. A name has a capital letter where these

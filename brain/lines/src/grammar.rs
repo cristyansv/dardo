@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use freefall_text::pattern::{Flags, Pattern, group};
 use freefall_text::text::{int, is_printable, is_space, len, lower, quoted, squash, strip};
 
-use crate::command::{Button, Command, Deed, Hold, Tab, Task, Verb};
+use crate::command::{Button, Command, Deed, Hold, Nth, Tab, Task, Verb};
 use crate::drawing;
 use crate::element::{Elements, Target};
 use crate::keys::{combo, key};
@@ -178,6 +178,7 @@ impl Grammar<'_> {
             _ if takes_element && (verb == "focus" || rest.starts_with('#')) => {
                 Err(format!("{verb} needs #N (an element id from the table)").into())
             }
+            "tab" if rest == "last" => Ok(Verb::Tab(Tab::OfTheTerminal(Nth::Last))),
             "tab" if begins_with_number(rest) => nth_tab(rest),
             "type" | "say" | "done" | "note" | "open" | "tab" => with_words(verb, rest),
             "point" => self.point(rest),
@@ -416,7 +417,7 @@ fn named(name: String) -> Result<String, String> {
 fn nth_tab(rest: &str) -> Read<Verb> {
     let nth = rest.parse().ok().filter(|nth| *nth > 0);
     let nth = nth.ok_or("tab needs a name in quotes, or the number of a tab of the terminal")?;
-    Ok(Verb::Tab(Tab::OfTheTerminal(nth)))
+    Ok(Verb::Tab(Tab::OfTheTerminal(Nth::At(nth))))
 }
 
 fn is_name(name: &str) -> bool {
