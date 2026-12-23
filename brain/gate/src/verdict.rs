@@ -61,6 +61,11 @@ pub struct Verdict {
 }
 
 impl Verdict {
+    /// It sends something, as far as anybody can tell.
+    pub(crate) fn does_send(&self) -> bool {
+        self.does.as_ref().is_some_and(|does| does.contains(&Effect::Sends))
+    }
+
     fn new(action: Action, reason: impl Into<String>) -> Verdict {
         Verdict {
             action,

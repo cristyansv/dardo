@@ -12,7 +12,7 @@ use freefall_lines::{Command, Element, Hold};
 use futures_util::future::LocalBoxFuture;
 
 use crate::asked_for::AskedFor;
-use crate::effect::Effect;
+use crate::draft::may_send;
 use crate::fields::{is_terminal, is_terminal_app};
 use crate::harmless::is_harmless;
 use crate::keyboard::Keyboard;
@@ -252,8 +252,8 @@ impl Gate {
             let (held, asked) = (self.down(&BTreeSet::new()), self.user.asked_for());
             verdict.sends = self.sends(cmd, &verdict, &held, &asked);
             let on = verdict.target.as_deref();
-            self.keyboard
-                .follow_typed(cmd, on, &held, asks || asked_for, asked.text());
+            let sent = (asks || asked_for) && (verdict.does_send() || may_send(cmd, on));
+            self.keyboard.follow_typed(cmd, on, &held, sent, asked.text());
         }
         verdict
     }
@@ -332,7 +332,7 @@ impl Gate {
         // Nobody knows what has the keys. That is no reason to ask, and one to leave
         // a text where it is.
         let is_unknown = self.settings.asks == Asks::Announces && on.is_none() && does.is_none();
-        let sends = does.is_some_and(|does| does.contains(&Effect::Sends)) || is_unknown && cmd.presses_return();
+        let sends = verdict.does_send() || is_unknown && cmd.presses_return();
         let is_command = self.is_command(on) == Some(true);
         let asks = self.settings.asks == Asks::First;
         sends && !is_command && !asks && self.keyboard.keeps_draft(cmd, on, held, asked.text())
@@ -340,9 +340,8 @@ impl Gate {
 
     /// Whether the line is there to send what is written.
     fn sends(&self, cmd: &Command, verdict: &Verdict, held: &Held, asked: &AskedFor) -> bool {
-        let does = verdict.does.as_ref();
         let is_command = self.is_command(verdict.target.as_deref()) == Some(true);
-        does.is_some_and(|does| does.contains(&Effect::Sends))
+        verdict.does_send()
             && !is_command
             && !asked.names_it(cmd.presses_return())
             && self.keyboard.sends_draft(cmd, held)

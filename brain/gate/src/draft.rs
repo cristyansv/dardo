@@ -70,9 +70,10 @@ impl Draft {
         (self.waits || cmd.presses_return()) && !breaks_a_line(cmd, held)
     }
 
-    /// Follow a line that runs. `said_yes`: the user let it, or asked for it.
-    pub(crate) fn follow(&mut self, cmd: &Command, on: Option<&Element>, held: &Held, said_yes: bool, text: &Text) {
-        if said_yes && may_send(cmd, on) {
+    /// Follow a line that runs. `sent`: it was to send something, and the user
+    /// let it or asked for it.
+    pub(crate) fn follow(&mut self, cmd: &Command, on: Option<&Element>, held: &Held, sent: bool, text: &Text) {
+        if sent {
             *self = Draft::default();
         } else if writes(cmd, held) && on.is_none_or(takes_answers) {
             let field = Field::of(on);
@@ -90,7 +91,8 @@ impl Draft {
 /// Return sends nowhere.
 fn breaks_a_line(cmd: &Command, held: &Held) -> bool {
     let keys = held.with_line(cmd);
-    cmd.typed().is_some_and(|text| !text.ends_with(LINE_BREAKS)) || keys.contains("shift") || keys.contains("option")
+    let sends_nowhere = keys.contains("shift") || keys.contains("option");
+    cmd.typed().is_some_and(|text| !text.ends_with(LINE_BREAKS)) || cmd.presses_return() && sends_nowhere
 }
 
 /// Words go somewhere: typed ones, unless the keys held make shortcuts of
@@ -103,7 +105,7 @@ fn writes(cmd: &Command, held: &Held) -> bool {
 }
 
 /// Return, or a button that sends or answers.
-fn may_send(cmd: &Command, on: Option<&Element>) -> bool {
+pub(crate) fn may_send(cmd: &Command, on: Option<&Element>) -> bool {
     cmd.presses_return() || on.is_some_and(|on| on.names().into_iter().any(sends))
 }
 
@@ -115,7 +117,9 @@ mod tests {
     fn after(lines: &[(&str, Option<&Element>, bool)]) -> bool {
         let mut draft = Draft::default();
         for (text, on, said_yes) in lines {
-            draft.follow(&line(text), *on, &Held::default(), *said_yes, &Text::Unsaid);
+            let cmd = line(text);
+            let sent = *said_yes && may_send(&cmd, *on);
+            draft.follow(&cmd, *on, &Held::default(), sent, &Text::Unsaid);
         }
         draft.waits
     }
