@@ -14,6 +14,8 @@ const SOON: Duration = Duration::from_millis(800);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mood {
     Idle,
+    /// They may speak in a moment: the microphone does not hear them yet.
+    Waking,
     Listening,
     Thinking,
     Working,
@@ -39,6 +41,8 @@ pub(crate) struct Moods {
     brief: Option<(State, Stay)>,
     /// Since when it has something to do. `None`: it has nothing.
     busy: Option<Instant>,
+    /// Whether an open microphone hears by now.
+    hears: bool,
 }
 
 impl State {
@@ -57,6 +61,7 @@ impl Moods {
             steady: State::new(Mood::Idle, "", now),
             brief: None,
             busy: None,
+            hears: true,
         }
     }
 
@@ -91,12 +96,21 @@ impl Moods {
         self.brief = None;
     }
 
+    /// Whether an open microphone hears by now.
+    pub fn hears(&mut self, hears: bool, now: Instant) {
+        self.hears = hears;
+        if matches!(self.steady.mood, Mood::Waking | Mood::Listening) {
+            self.label(Label::Listening, true, now);
+        }
+    }
+
     /// The brain rests as "Listening" whether or not anybody hears. That
-    /// word shows only while the microphone is open.
+    /// word shows only while the microphone does.
     pub fn label(&mut self, label: Label, microphone: bool, now: Instant) {
         let (mood, words) = match label {
             // After a stop they can say what to do instead.
-            Label::Listening | Label::Paused if microphone => (Mood::Listening, "Listening"),
+            Label::Listening | Label::Paused if microphone && self.hears => (Mood::Listening, "Listening"),
+            Label::Listening | Label::Paused if microphone => (Mood::Waking, ""),
             // The brain rests right after an error, and that does not take
             // the error away.
             Label::Listening => (Mood::Idle, ""),
@@ -107,7 +121,7 @@ impl Moods {
         };
         let is_brief = self.brief.as_ref().is_some_and(|(_, stay)| stay.over(now).is_none());
         // It rests like that too while the user can speak at any time.
-        let rests = matches!(mood, Mood::Idle | Mood::Listening);
+        let rests = matches!(mood, Mood::Idle | Mood::Waking | Mood::Listening);
         let interrupts = !rests && is_brief;
         if interrupts {
             self.forget();
@@ -115,8 +129,7 @@ impl Moods {
         if interrupts || mood != self.steady.mood {
             self.steady = State::new(mood, words, now);
         }
-        let is_busy = !matches!(mood, Mood::Idle | Mood::Listening);
-        self.busy = self.busy.or(Some(now)).filter(|_| is_busy);
+        self.busy = self.busy.or(Some(now)).filter(|_| !rests);
     }
 
     /// From when on the user can stop it. `None`: there is nothing to stop.
@@ -163,6 +176,30 @@ mod tests {
             assert_eq!(seen(&moods, now), (mood, words.to_owned()));
             assert_eq!(moods.changes(now), None);
         }
+    }
+
+    /// A headset takes a moment each time that it is called.
+    #[test]
+    fn it_listens_only_once_it_hears() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut moods = Moods::new(start);
+        moods.hears(false, start);
+        assert_eq!(moods.at(start).mood, Mood::Idle, "nobody wants to speak");
+        moods.label(Label::Listening, true, at(1));
+        assert_eq!(seen(&moods, at(1)), (Mood::Waking, String::new()));
+        assert_eq!(moods.stops(), None);
+        moods.hears(true, at(800));
+        assert_eq!(seen(&moods, at(800)), (Mood::Listening, "Listening".to_owned()));
+        moods.hears(false, at(900));
+        assert_eq!(moods.at(at(900)).mood, Mood::Waking, "it is called once more");
+        moods.label(Label::Working, true, at(1000));
+        for hears in [true, false] {
+            moods.hears(hears, at(1100));
+            assert_eq!(moods.at(at(1100)).mood, Mood::Working, "what it does goes on");
+        }
+        moods.label(Label::Paused, true, at(1200));
+        assert_eq!(moods.at(at(1200)).mood, Mood::Waking);
     }
 
     #[test]

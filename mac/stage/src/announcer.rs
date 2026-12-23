@@ -51,11 +51,13 @@ impl Announcer {
     /// What of the scene is new since the last time.
     pub fn read(&mut self, scene: &Scene, now: Instant) -> Option<Announcement> {
         let state = scene.moods.at(now);
-        let before = self.mood.replace(state.mood);
+        // Before it hears they would talk to nobody. Nothing is said of that.
+        let mood = Some(state.mood).filter(|mood| *mood != Mood::Waking).or(self.mood);
+        let before = std::mem::replace(&mut self.mood, mood);
         let wants = wants(scene);
         let told = std::mem::replace(&mut self.told, wants.as_ref().map(|(since, _)| *since));
         let is_urgent = self.told.is_some() && self.told != told;
-        let is_new = before.is_some_and(|before| before != state.mood);
+        let is_new = before.is_some() && before != self.mood;
         let is_soon = now < self.calm(now);
         let words = match wants {
             Some((_, words)) if is_urgent => words,
@@ -73,7 +75,7 @@ impl Announcer {
                         self.listed = Some(plan.clone());
                         words
                     }
-                    None if is_new && unsaid.is_none() => mood(&state),
+                    None if is_new && unsaid.is_none() => in_words(&state),
                     None => return None,
                 },
             },
@@ -166,7 +168,7 @@ pub(crate) fn said(part: Part, step: &str) -> String {
     }
 }
 
-fn mood(state: &State) -> String {
+fn in_words(state: &State) -> String {
     match state.mood {
         Mood::Error => format!("{NAME}: {}", state.words),
         Mood::Idle => format!("{NAME} is idle"),
@@ -290,11 +292,22 @@ mod tests {
         assert_eq!(world.said(5000), calmly("Dardo: No connection to the brain"));
         world.stage.label(Label::Listening, world.at(5100));
         assert_eq!(world.said(9600), calmly("Dardo is idle"));
+        world.stage.hears(false, world.at(12_000));
+        world.stage.microphone(true, world.at(12_000));
+        assert_eq!(world.said(12_000), None, "they would talk to nobody");
+        world.stage.hears(true, world.at(12_800));
+        assert_eq!(world.said(12_800), calmly("Dardo is listening"));
+        for hears in [false, true] {
+            world.stage.hears(hears, world.at(14_500));
+            assert_eq!(world.said(14_500), None, "their headset is called once more");
+        }
 
         let (about, stops) = ("Send “Hi” to Ana", "Say “cancel” to stop");
-        world.stage.notice(about, stops, Duration::from_secs(3), world.at(9700));
+        world
+            .stage
+            .notice(about, stops, Duration::from_secs(3), world.at(14_600));
         let told = at_once("Dardo: Send “Hi” to Ana. Say “cancel” to stop");
-        assert_eq!(world.said(9700), told, "with how to stop it");
+        assert_eq!(world.said(14_600), told, "with how to stop it");
         assert_eq!(world.said(20_000), None, "once");
     }
 

@@ -177,7 +177,7 @@ impl Look {
         let [_, near, middle, far, end] = self.light(mood);
         match mood {
             Mood::Paused => [near.faded(0.0), near.faded(0.0)],
-            Mood::Idle => [middle.faded(0.30), far.faded(0.22)],
+            Mood::Idle | Mood::Waking => [middle.faded(0.30), far.faded(0.22)],
             Mood::Asking | Mood::Error => [middle.faded(0.60), end.faded(0.40)],
             _ => [near.faded(0.60), far.faded(0.45)],
         }

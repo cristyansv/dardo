@@ -176,10 +176,33 @@ fn breaths(mood: Mood) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::Look;
+
+    /// So one sees at once that the keys do something, and when to talk.
+    #[test]
+    fn it_wakes_before_its_light_comes_on() {
+        let canvas = Canvas {
+            look: Look::default(),
+            scale: 2.0,
+            still_at: None,
+        };
+        let large = |mood| Figure::new(canvas, mood).layer.affineTransform().a;
+        assert!(large(Mood::Idle) < large(Mood::Waking));
+        assert_eq!(large(Mood::Waking), large(Mood::Listening));
+        let bright = |mood| canvas.look.halo(mood).map(|ink| ink.a);
+        assert!(bright(Mood::Waking) < bright(Mood::Listening));
+    }
 
     #[test]
     fn it_falls_asleep_when_it_has_nothing_to_do() {
-        for mood in [Mood::Idle, Mood::Listening, Mood::Paused, Mood::Error, Mood::Done] {
+        for mood in [
+            Mood::Idle,
+            Mood::Waking,
+            Mood::Listening,
+            Mood::Paused,
+            Mood::Error,
+            Mood::Done,
+        ] {
             assert_eq!(breaths(mood), Some(10), "{mood:?}");
         }
         for mood in [Mood::Thinking, Mood::Working, Mood::Asking] {

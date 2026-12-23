@@ -101,6 +101,12 @@ impl Stage {
         }
     }
 
+    /// Whether an open microphone hears by now. Until then the companion is
+    /// awake and says nothing, or the user would talk to nobody.
+    pub fn hears(&mut self, hears: bool, now: Instant) {
+        self.change(|scene| scene.moods.hears(hears, now));
+    }
+
     /// How loud the user speaks, from 0 to 1.
     pub fn level(&mut self, level: f64) {
         let level = level.clamp(0.0, 1.0);
@@ -517,6 +523,11 @@ mod tests {
         world.stage.microphone(true, world.start);
         world.stage.microphone(false, world.start);
         assert_eq!(world.mood(0), Mood::Thinking, "back to what the agent does");
+        world.stage.hears(false, world.start);
+        world.stage.microphone(true, world.start);
+        assert_eq!(world.mood(0), Mood::Waking, "the keys are not dead");
+        world.stage.hears(true, world.start);
+        assert_eq!(world.mood(0), Mood::Listening);
     }
 
     #[test]
