@@ -1416,6 +1416,31 @@ fn behind_the_others_text_goes_into_the_field_with_the_caret() {
     assert!(world.act(text("!"), &behind).is_ok(), "a stop drops it too");
 }
 
+/// It says yes to what is set and shows only what runs in it, which changes all
+/// the time. Dardo said that it had typed, and nothing was there.
+#[test]
+fn a_terminal_that_draws_by_itself_gets_the_keys() {
+    let mut world = world();
+    let screen = |second: usize| format!("⠋ Working {second}s\n❯ ");
+    let field = FakeElement::new("AXTextArea").of(NOTES).holding(&screen(0));
+    let field = field.placed(Rect::new(140.0, 140.0, 100.0, 20.0));
+    let field = field.taking(&["AXFocused"]).deaf_to(&["AXValue"]);
+    let (me, looks) = (Arc::downgrade(&field), AtomicUsize::new(1));
+    let field = field.meanwhile(move || {
+        let look = looks.fetch_add(1, Ordering::Relaxed);
+        if let Some(field) = me.upgrade() {
+            field.holding(&screen(look));
+        }
+    });
+    world.show(std::slice::from_ref(&field));
+    let keys = [(Input::Text("hi".into()), To::Process(NOTES))];
+    world.act(text("hi"), &everywhere(Mode::Background)).unwrap();
+    assert_eq!(world.sent.sent(), keys);
+    let order = using(use_of(&field, Deed::Type("hi".into())));
+    world.run(order, &only_notes(Mode::Background)).unwrap();
+    assert_eq!(world.sent.sent(), keys, "also when the line names it");
+}
+
 /// Whoever shows what was typed looks at it, and asks macOS about the app in
 /// front.
 #[test]

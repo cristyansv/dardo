@@ -7,6 +7,8 @@ use std::time::Duration;
 use dardo_lines::keys::Key;
 use dardo_protocol::NotDone;
 use dardo_system::{Attribute, Facts, Handle};
+use dardo_text::text::lower;
+use dardo_text::unicode::without_marks;
 
 use crate::brake::Ticket;
 use crate::order::Refusal;
@@ -16,8 +18,8 @@ use crate::order::Refusal;
 const LOOKS: usize = 20;
 const LOOK: Duration = Duration::from_millis(10);
 
-/// Whether the text is in the field. When it is not, nothing of it is, and
-/// keys may try. What is in a field for a password is not read.
+/// Whether the text is in the field. When nobody can tell, keys may try. What is
+/// in a field for a password is not read.
 pub fn insert(field: &Handle, facts: &Facts, text: &str, ticket: &Ticket) -> bool {
     if text.is_empty() {
         return false;
@@ -26,19 +28,24 @@ pub fn insert(field: &Handle, facts: &Facts, text: &str, ticket: &Ticket) -> boo
     let read = |name| if is_secret { None } else { field.text(name) };
     let before = read("AXValue");
     let selected = read("AXSelectedText").unwrap_or_default();
-    // Many fields write it their own way, like a card number in groups. So it
-    // is there as soon as the field holds anything else, or does not say.
-    let has_changed = |after: Option<&str>| after != before.as_deref();
-    let written = |name, value: &str| {
-        field.can_set(name)
-            && ticket.holds()
-            && field.set(name, Attribute::Text(value.into()))
-            && (is_secret || shows(field, ticket, has_changed))
-    };
+    let set = |name, value: &str| ticket.holds() && field.set(name, Attribute::Text(value.into()));
     // Over the selection, at the caret, like typing.
-    let is_there = normal(&selected) == normal(text);
-    if !is_secret && is_there || written("AXSelectedText", text) {
-        return true;
+    if field.can_set("AXSelectedText") {
+        if !is_secret && normal(&selected) == normal(text) {
+            return true;
+        }
+        if set("AXSelectedText", text) {
+            let had = before.as_deref().unwrap_or_default();
+            let is_right = |after: &str| has_taken(had, &selected, text, after);
+            // An app that is busy with the text says nothing for a while.
+            if is_secret || shows(field, ticket, is_right).unwrap_or(before.is_some()) {
+                return true;
+            }
+            // It holds something else by now, which the whole would undo.
+            if read("AXValue") != before {
+                return false;
+            }
+        }
     }
     let before = before.as_deref().unwrap_or_default();
     // An empty editor of a web page says it holds one line.
@@ -48,7 +55,52 @@ pub fn insert(field: &Handle, facts: &Facts, text: &str, ticket: &Ticket) -> boo
     } else {
         format!("{before}{text}")
     };
-    written("AXValue", &whole)
+    // A terminal says yes and does nothing, and what runs in it changes what it
+    // shows at any time. So only the text itself counts here, and no silence.
+    let plain = by_signs(text);
+    let is_right = |after: &str| plain(after) == plain(&whole);
+    field.can_set("AXValue") && set("AXValue", &whole) && (is_secret || shows(field, ticket, is_right) == Some(true))
+}
+
+/// Whether the text went into what the field had, over what was selected. More
+/// may come right after it, as in an address that is completed.
+fn has_taken(had: &str, selected: &str, text: &str, has: &str) -> bool {
+    let [had, selected, text, has] = [had, selected, text, has].map(by_letters(text));
+    // Some say what they are for while they are empty.
+    if has == text {
+        return true;
+    }
+    let [had, selected, text, has] = [&had, &selected, &text, &has].map(|text| text.as_bytes());
+    let same = had.iter().zip(has).take_while(|(one, other)| one == other).count();
+    let same_end = had.iter().rev().zip(has.iter().rev());
+    let same_end = same_end.take_while(|(one, other)| one == other).count();
+    (0..=same).any(|start| {
+        let after = had.len().checked_sub(start + selected.len());
+        after.is_some_and(|after| after <= same_end && start + text.len() + after <= has.len())
+            && had[start..].starts_with(selected)
+            && has[start..].starts_with(text)
+    })
+}
+
+/// How to compare what has this text in it. Fields break lines their own way,
+/// but a text of spaces alone is lost without them.
+fn by_signs(text: &str) -> fn(&str) -> String {
+    match text.trim().is_empty() {
+        true => normal,
+        false => |text| text.split_whitespace().collect(),
+    }
+}
+
+/// The same for a field that writes it its own way, like a card number in
+/// groups: only the letters and digits count, if there are any.
+fn by_letters(text: &str) -> fn(&str) -> String {
+    match text.contains(char::is_alphanumeric) {
+        true => |text| {
+            let bare = without_marks(&lower(text));
+            bare.chars().filter(|letter| letter.is_alphanumeric()).collect()
+        },
+        false => by_signs(text),
+    }
 }
 
 /// Editors change what they were given: another end of line, a space that
@@ -57,12 +109,17 @@ fn normal(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n").replace('\u{a0}', " ")
 }
 
-/// `is_right`: of what the field holds, when it says so.
-fn shows(field: &Handle, ticket: &Ticket, is_right: impl Fn(Option<&str>) -> bool) -> bool {
-    (0..=LOOKS).any(|look| {
-        let goes_on = look == 0 || ticket.rest(LOOK);
-        goes_on && is_right(field.value().as_deref())
-    })
+/// `is_right`: of what the field holds. `None`: it does not say.
+fn shows(field: &Handle, ticket: &Ticket, is_right: impl Fn(&str) -> bool) -> Option<bool> {
+    for look in 0..=LOOKS {
+        if look > 0 && !ticket.rest(LOOK) {
+            break;
+        }
+        if is_right(&field.value()?) {
+            return Some(true);
+        }
+    }
+    Some(false)
 }
 
 /// Everything in a field, selected, and seen to be. An app in the background
@@ -120,8 +177,8 @@ impl Selection {
             .into_iter()
             .find(|name| self.field.can_set(name));
         let is_written = name.is_some_and(|name| ticket.holds() && self.field.set(name, Attribute::Text(text.into())));
-        let is_right = |value: Option<&str>| value.is_none_or(|value| normal(value) == normal(text));
-        if is_written && shows(&self.field, ticket, is_right) {
+        let is_right = |value: &str| normal(value) == normal(text);
+        if is_written && shows(&self.field, ticket, is_right) != Some(false) {
             return Ok(());
         }
         // Not once more: it may be there, and would be there twice.
@@ -142,6 +199,7 @@ fn print(text: &str) -> u64 {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use dardo_system::testing::FakeElement;
 
@@ -211,6 +269,75 @@ mod tests {
             "and one that takes neither"
         );
         assert!(!typed(&field, ""));
+    }
+
+    /// Says yes to a whole value and ignores it, as a terminal does. Each look
+    /// finds the next of these screens.
+    fn terminal(screens: &'static [&str]) -> Arc<FakeElement> {
+        let field = FakeElement::new("AXTextArea").of(42).deaf_to(&["AXValue"]);
+        let (me, looks) = (Arc::downgrade(&field), AtomicUsize::new(0));
+        field.holding(screens[0]).meanwhile(move || {
+            let look = looks.fetch_add(1, Ordering::Relaxed);
+            if let Some(field) = me.upgrade() {
+                field.holding(screens[look % screens.len()]);
+            }
+        })
+    }
+
+    /// Dardo said that it had typed, and the Return went to an empty line.
+    #[test]
+    fn a_terminal_that_changes_by_itself_did_not_take_the_text() {
+        let screens: [&[&str]; 3] = [
+            &["⠋ Working 9s\n❯ ", "⠙ Working 10s\n❯ ", "⠹ Working 11s\n❯ "],
+            &["1. yes\n❯ ", "1. yes\n1. yes\n❯ ", "1. yes\n1. yes\n1. yes\n❯ "],
+            // The text stands there from before.
+            &["❯ go on\n⠋\n❯ ", "❯ go on\n⠙ y\n❯ "],
+        ];
+        for screens in screens {
+            for text in ["go on", "1", "y", "yes", "?", " "] {
+                assert!(!typed(&terminal(screens), text), "{text:?} in {screens:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_is_selected_in_a_terminal_is_not_typed_yet() {
+        let field = terminal(&["$ ls\n$ "]).with("AXSelectedText", Attribute::Text("ls".into()));
+        assert!(!typed(&field, "ls"));
+    }
+
+    #[test]
+    fn a_terminal_that_says_nothing_any_more_did_not_take_the_text() {
+        let field = field("$ ").deaf_to(&["AXValue"]).busy_after_a_text();
+        assert!(!typed(&field, "ls"));
+        assert!(field.reads() < LOOKS, "each look can take a second then");
+    }
+
+    #[test]
+    fn a_field_has_taken_a_text_when_it_holds_it_and_what_it_had() {
+        for (had, selected, text, has) in [
+            ("Hello world", "", " big", "Hello big world"),
+            ("hello", "", "hello", "helhellolo"),
+            ("say hello now", "say hello now", "hello", "hello"),
+            ("one two one", "one", "1", "one two 1"),
+            ("", "", "1234", "1,234.00"),
+            ("", "", "goo", "google.com"),
+            ("Write a message", "", "Hi", "Hi"),
+            ("", "", "an\u{303}o \"a\"", "AÑO “a”"),
+            ("a b", "", "👍", "a 👍b"),
+            ("ab", "", " ", "a\u{a0}b"),
+        ] {
+            assert!(has_taken(had, selected, text, has), "{text:?} in {has:?}");
+        }
+        for (had, text, has) in [
+            ("9s", "1", "10s"),
+            ("go on 1", "go on", "go on 2"),
+            ("a", "👍", "a 👎"),
+            ("ab", " ", "ab"),
+            ("one", "two", "one three"),
+        ] {
+            assert!(!has_taken(had, "", text, has), "{text:?} in {has:?}");
+        }
     }
 
     #[test]
