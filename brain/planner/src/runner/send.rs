@@ -13,7 +13,7 @@ use freefall_protocol::NotDone;
 use freefall_protocol::brain::Unread;
 use tokio::time::sleep;
 
-use super::ended::{NOT_SENT, greyed_out};
+use super::ended::{came_to_nothing, greyed_out};
 use super::{Miss, Parts, Runner, Step};
 use crate::forecast::{Planned, takes_no_text, types_a_text};
 use crate::hands::{Copied, Hands, Line, LineId, Ran};
@@ -148,15 +148,17 @@ impl Runner {
                         verdict = gate.finalize(cmd, again).await;
                     }
                     Some(NotDone::StaleTarget) => return Err(undone(Miss::Outdated(why))),
-                    Some(code @ NotDone::StillThere) => {
-                        gate.is_still_there();
-                        return Err(Miss::DidNothing(code.saying(NOT_SENT)));
-                    }
                     Some(code @ NotDone::Compacting) => {
                         let why = code.saying(why_unread(Unread::Compacting));
                         return Err(undone(Miss::DidNothing(why)));
                     }
-                    _ => return Err(Miss::Failed(why)),
+                    code => {
+                        if code == Some(NotDone::StillThere) {
+                            gate.is_still_there();
+                        }
+                        let nothing = code.and_then(|code| Some(code.saying(came_to_nothing(code)?)));
+                        return Err(nothing.map_or(Miss::Failed(why), Miss::DidNothing));
+                    }
                 },
             }
         }

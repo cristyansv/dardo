@@ -17,11 +17,26 @@ use crate::story::{Ended, How};
 const INSTEAD: &str = "The user was asked about your last command and said something else: read it there. If it asks \
                        something, answer it with say. If it changes the task, do that now. Only then write that command \
                        again, if it still fits: it waits for their yes.";
-/// What it is told when a text that it sent stays in its field. A page that
-/// takes its time looks the same as one that did nothing.
-pub(super) const NOT_SENT: &str = "the text is still in its field, so do not say that it was sent. Look first: a page \
-                        may be busy with it, then wait and look again. Or Return begins a new line there, and a button \
-                        sends it";
+
+/// What it is told when its line went out and the app saw that nothing came of
+/// it. An app that takes its time looks the same as one that did nothing.
+pub(super) fn came_to_nothing(code: NotDone) -> Option<&'static str> {
+    Some(match code {
+        NotDone::StillThere => {
+            "the text is still in its field, so do not say that it was sent. Look first: a page may be busy with it, \
+             then wait and look again. Or Return begins a new line there, and a button sends it"
+        }
+        NotDone::NotClosed => {
+            "it is still open, so do not say that it is closed. Look first: the app may be slow, or the keys may do \
+             something else there"
+        }
+        NotDone::AsksFirst => {
+            "nothing is closed yet: the app asks something first. Read it, and answer it only the way the user wants. \
+             When you do not know that, ask them"
+        }
+        _ => return None,
+    })
+}
 
 /// The same, when what it clicked is greyed out.
 pub(super) fn greyed_out(verdict: &Verdict) -> String {

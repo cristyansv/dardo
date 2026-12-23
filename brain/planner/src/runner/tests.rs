@@ -411,6 +411,26 @@ async fn a_text_that_stays_in_its_field_was_not_sent() {
     assert!(world.user.asked.borrow().is_empty());
 }
 
+/// The app closed nothing, or asks something before it does. The model must not
+/// say that it is closed, and what was to follow does not run.
+#[tokio::test(start_paused = true)]
+async fn what_is_still_open_was_not_closed() {
+    for (code, told) in [
+        ("not_closed", "do not say that it is closed"),
+        ("asks_first", "the app asks something first"),
+    ] {
+        let world = World::new(settings());
+        world.hands.fails.borrow_mut().push_back(Some(code));
+        let runner = world.runner();
+        let lines = ["press cmd+w", "press cmd+w", "say \"Closed.\""].map(String::from);
+        let log = LocalSet::new().run_until(runner.act(&lines)).await.unwrap();
+        assert_eq!(world.hands.ran(), ["press cmd+w"]);
+        assert!(log[0].to_string().contains(&format!("(error: {code}: ")), "{}", log[0]);
+        assert!(runner.story.take_news()[0].contains(told));
+        assert_eq!(runner.halt.stopped(), None, "it looks again");
+    }
+}
+
 /// A download that waits for a box to be ticked. The model must not say that it
 /// has it, and nothing that was to follow runs.
 #[tokio::test(start_paused = true)]
