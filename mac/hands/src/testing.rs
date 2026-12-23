@@ -60,7 +60,7 @@ impl Poster for FakePoster {
             return Ok(());
         }
         match &mut out.room {
-            Some(0) => return Err(Refusal::new("no room")),
+            Some(0) => return Err(Refusal::told("no room")),
             Some(room) => *room -= 1,
             None => {}
         }

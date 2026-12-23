@@ -39,7 +39,7 @@ impl Terms {
     pub fn agree(asked: SessionCreate, ours: bool, config: &Config) -> Result<Terms, String> {
         let target_app = asked.target_app.filter(|app| !app.trim().is_empty());
         if let Some(app) = &target_app
-            && (app.chars().count() > MAX_APP_NAME || !is_printable(app))
+            && !is_app_name(app)
         {
             return Err("invalid target_app".into());
         }
@@ -123,6 +123,11 @@ impl Terms {
     pub fn takes_scripts(&self, mode: Mode) -> bool {
         mode.posts_nothing() || (mode == Mode::Background && self.target_app.is_some())
     }
+}
+
+/// It can be the name of an app: it goes to the model and into the record.
+pub fn is_app_name(name: &str) -> bool {
+    is_printable(name) && name.chars().count() <= MAX_APP_NAME
 }
 
 #[cfg(test)]

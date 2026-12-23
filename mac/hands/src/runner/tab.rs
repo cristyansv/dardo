@@ -6,22 +6,20 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use dardo_lines::quote;
-use dardo_protocol::Mode;
+use dardo_protocol::{Mode, NotDone};
 use dardo_system::{App, Attribute, Handle, Process};
 
 use super::open::SHOWS_WITHIN;
 use super::send::LOOK;
-use super::{Runner, STOPPED, no_app};
+use super::{Runner, no_app};
 use crate::brake::Ticket;
 use crate::called::{Fit, fit, plain};
 use crate::order::{Done, Refusal, Scope, Target};
 use crate::places::Place;
 use crate::tabs::{AppWindow, Tab, tabs_in, windows_of};
-use crate::workspace::{FAILED, Opening};
+use crate::workspace::Opening;
 
-const NOT_FOUND: &str = "no_tab";
-
-const NOT_THERE: &str = "tab_failed: it did not come to the front; look where it is and press it there";
+const NOT_THERE: &str = "it did not come to the front; look where it is and press it there";
 
 /// How long an app may take to tell its windows and tabs.
 const TELLS_WITHIN: Duration = Duration::from_millis(400);
@@ -52,9 +50,9 @@ impl Runner {
     pub(super) fn tab(&mut self, name: &str, scope: &Scope, ticket: &Ticket) -> Result<Done, Refusal> {
         let open = self.what_is_open(self.apps_by_use(scope.app.as_ref())?, name);
         if !ticket.holds() {
-            return Err(Refusal::new(STOPPED));
+            return Err(Refusal::new(NotDone::Interrupted));
         }
-        let (app, goal) = meant(name, &open).ok_or_else(|| Refusal::new(there_is(&open)))?;
+        let (app, goal) = meant(name, &open).ok_or_else(|| there_is(&open))?;
         let asked = Instant::now();
         let mut done = Done::since(asked);
         if scope.mode == Mode::DryRun {
@@ -64,15 +62,21 @@ impl Runner {
         let in_front = scope.mode == Mode::Drive;
         let is_taken = goal.show(in_front);
         if is_taken && in_front && !self.is_front(process) && ticket.holds() {
-            let path = app.path.clone().ok_or_else(|| Refusal::new(FAILED).since(asked))?;
+            let path = app
+                .path
+                .clone()
+                .ok_or_else(|| Refusal::new(NotDone::OpenFailed).since(asked))?;
             // That it is there is seen before the Mac says so.
             let comes = self.workspace.open(&Opening::Place(Place::App(path)), true);
             comes.map_err(|refused| refused.since(asked))?;
         }
         let is_there = is_taken && self.comes_up(&goal, process, in_front, ticket, &mut done.at);
         if !ticket.holds() || !is_there {
-            let why = if ticket.holds() { NOT_THERE } else { STOPPED };
-            return Err(Refusal::new(why).since(asked));
+            let refused = match ticket.holds() {
+                true => Refusal::saying(NotDone::TabFailed, NOT_THERE),
+                false => Refusal::new(NotDone::Interrupted),
+            };
+            return Err(refused.since(asked));
         }
         match in_front {
             true => done.opened = Some(app.name.clone()),
@@ -210,8 +214,8 @@ fn goals<'a>(app: &'a App, windows: &'a [AppWindow]) -> impl Iterator<Item = Goa
     tabs.chain(own).chain(of_the_app)
 }
 
-/// What a model can choose from when nobody has the name: of every app some.
-fn there_is(open: &[Open]) -> String {
+/// Nobody has the name. It says what a model can choose from: of every app some.
+fn there_is(open: &[Open]) -> Refusal {
     let named = open.iter().map(|Open { app, windows }| (&*app.name, names(windows)));
     let named: Vec<_> = named.filter(|(_, names)| !names.is_empty()).take(NAMES).collect();
     let told = |most: usize| named.iter().map(|(_, names)| names.len().min(most)).sum::<usize>();
@@ -225,8 +229,8 @@ fn there_is(open: &[Open]) -> String {
         format!("{app}: {}{more}", quoted.join(", "))
     });
     match apps.collect::<Vec<_>>().join("; ") {
-        none if none.is_empty() => NOT_FOUND.into(),
-        names => format!("{NOT_FOUND}: {names}"),
+        none if none.is_empty() => Refusal::new(NotDone::NoTab),
+        names => Refusal::saying(NotDone::NoTab, names),
     }
 }
 

@@ -8,7 +8,7 @@ mod qwen;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use dardo_http::error_text;
-use dardo_live::RATE;
+use dardo_protocol::media::RATE;
 use dardo_speech::resampled;
 use serde_json::{Value, json};
 use url::Url;

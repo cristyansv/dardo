@@ -11,7 +11,7 @@ use dardo_kernel::job::{off_thread, unless};
 use dardo_kernel::wire::Wire;
 use dardo_lines::verb_of;
 use dardo_protocol::brain::{CommandResult, CommandResults};
-use dardo_protocol::{Mode, WireCommand, ev};
+use dardo_protocol::{Mode, NotDone, WireCommand, ev};
 use serde_json::{Map, json};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::{Notify, oneshot};
@@ -23,8 +23,6 @@ use super::told::{Showing, Told};
 use super::wanted::{Wanted, What};
 use crate::tasks::Step;
 use crate::words;
-
-const INTERRUPTED: &str = "interrupted";
 
 /// A line whose text nobody is shown.
 const HIDDEN: &str = "type [redacted]";
@@ -78,7 +76,7 @@ impl Worker {
 
     /// It comes from a plan that was stopped.
     pub fn refuse(&self, line: &WireCommand) {
-        self.answer(line, &Err(Refusal::new(INTERRUPTED)));
+        self.answer(line, &Err(Refusal::new(NotDone::Interrupted)));
     }
 
     /// No line is wanted any more, and nothing stays held. The brain waits
@@ -189,7 +187,9 @@ impl Worker {
                 let (done, shown) = oneshot::channel();
                 let line = wanted.line;
                 self.tell(Told::Shows(Box::new(Showing { line, on: *on, done })));
-                shown.await.unwrap_or_else(|_| Err(Refusal::new(INTERRUPTED)))?;
+                shown
+                    .await
+                    .unwrap_or_else(|_| Err(Refusal::new(NotDone::Interrupted)))?;
             }
             What::Do { order, at } => {
                 if let Some(place) = at {

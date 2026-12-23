@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use dardo_protocol::NotDone;
 use dardo_protocol::brain::DrawEvent;
 use dardo_system::Point;
 
@@ -26,7 +27,7 @@ const RINGS: usize = 24;
 impl Stage {
     /// What a line shows. The error is why it does not, in the words that the
     /// brain knows.
-    pub fn draw(&mut self, landing: Landing, now: Instant) -> Result<(), &'static str> {
+    pub fn draw(&mut self, landing: Landing, now: Instant) -> Result<(), String> {
         self.board.forget_gone(now);
         match landing.0? {
             Wish::Draw(placed) => self.place(*placed, now)?,
@@ -58,13 +59,13 @@ impl Stage {
         self.go(Some(points[0]), Does::Ink { points, since, lasts }, AFTER_INK, now);
     }
 
-    fn place(&mut self, placed: Placed, now: Instant) -> Result<(), &'static str> {
+    fn place(&mut self, placed: Placed, now: Instant) -> Result<(), String> {
         if placed.drawing.shape == Shape::Failure {
             // They have to know that nobody goes on with the list.
             self.change(Scene::close_plan);
         }
         if placed.over_password {
-            return Err("draw_secure_field: never drawn over a password field");
+            return Err(NotDone::DrawSecureField.saying("never drawn over a password field"));
         }
         let trip = self.hand(&placed, now);
         let answer = placed.drawing.is_answer().then(|| placed.drawing.words.clone());
@@ -301,11 +302,14 @@ mod tests {
             field,
         );
         let refused = world.stage.draw(landing, world.start);
-        assert_eq!(refused, Err("draw_secure_field: never drawn over a password field"));
+        assert_eq!(
+            refused.unwrap_err(),
+            "draw_secure_field: never drawn over a password field"
+        );
         let nowhere = Landing::find(&world.desk, &line("box 1 1 5 5"), None, None, None, |_: &Handle| {
             Vec::new()
         });
-        assert_eq!(world.stage.draw(nowhere, world.start), Err("no_frame_mapping"));
+        assert_eq!(world.stage.draw(nowhere, world.start), Err("no_frame_mapping".into()));
         for n in 0..8 {
             world.draw(&format!("box 10 10 20 20 @k{n} keep")).unwrap();
         }

@@ -1,6 +1,8 @@
 //! How a line ended, and what that means for the lines after it.
 
+use dardo_gate::Verdict;
 use dardo_lines::{Command, Hold, Verb};
+use dardo_protocol::NotDone;
 use serde_json::json;
 
 use super::send::Sent;
@@ -17,9 +19,19 @@ const INSTEAD: &str = "The user was asked about your last command and said somet
                        again, if it still fits: it waits for their yes.";
 /// What it is told when a text that it sent stays in its field. A page that
 /// takes its time looks the same as one that did nothing.
-pub(super) const NOT_SENT: &str = "still_there: the text is still in its field, so do not say that it was sent. Look first: a page \
+pub(super) const NOT_SENT: &str = "the text is still in its field, so do not say that it was sent. Look first: a page \
                         may be busy with it, then wait and look again. Or Return begins a new line there, and a button \
                         sends it";
+
+/// The same, when what it clicked is greyed out.
+pub(super) fn greyed_out(verdict: &Verdict) -> String {
+    let it = verdict.on().unwrap_or("it".into());
+    NotDone::ElementDisabled.saying(format_args!(
+        "{it} is greyed out, so do not say that it worked. Look first: something before it may have to be filled in or \
+         ticked, or a page is busy"
+    ))
+}
+
 /// Refusals in a row that the model may work around before the run stops.
 const MAX_RECOVERIES: u32 = 2;
 
@@ -35,8 +47,8 @@ pub(super) enum Miss {
     Answered(String),
     /// The screen it was written for is gone.
     Outdated(String),
-    /// What it was to send was not sent, for this reason.
-    NotSent(String),
+    /// It went out, and nothing came of it for this reason.
+    DidNothing(String),
     /// It went out and failed, or could not go out.
     Failed(String),
 }
@@ -106,7 +118,7 @@ impl Runner {
                 self.failed(cmd, &why);
                 self.end_turn();
             }
-            Miss::NotSent(why) => {
+            Miss::DidNothing(why) => {
                 self.failed(cmd, &why);
                 self.end_turn();
             }

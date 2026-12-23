@@ -3,9 +3,10 @@
 
 use std::time::{Duration, Instant};
 
+use dardo_protocol::NotDone;
 use dardo_system::Process;
 
-use super::{Runner, STOPPED};
+use super::Runner;
 use crate::brake::Ticket;
 use crate::echo;
 use crate::order::{Action, Done, Refusal};
@@ -13,12 +14,9 @@ use crate::pace::Pace;
 use crate::plan::{Event, Input, Route, To, plan};
 use crate::unread::Sent;
 
-const NOT_IN_FRONT: &str = "target_not_front: the shared app is not in front; keys would reach another app";
+const NOT_IN_FRONT: &str = "the shared app is not in front; keys would reach another app";
 
-pub(super) const LEFT_FRONT: &str =
-    "target_changed: the shared app left the front while typing; stopped and released held keys";
-
-const HELD_ELSEWHERE: &str = "target_changed";
+const LEFT_FRONT: &str = "the shared app left the front while typing; stopped and released held keys";
 
 /// How long the app may take to come forward after a click.
 const FORWARD: Duration = Duration::from_millis(500);
@@ -42,11 +40,11 @@ impl Runner {
         ticket: &Ticket,
     ) -> Result<Done, Refusal> {
         if self.held.is_elsewhere(route) {
-            return Err(Refusal::new(HELD_ELSEWHERE));
+            return Err(Refusal::new(NotDone::TargetChanged));
         }
         let types = events.iter().any(|event| event.input.is_typed());
         if types && front.is_some_and(|app| !self.comes_forward(app, ticket)) {
-            return Err(Refusal::new(NOT_IN_FRONT));
+            return Err(Refusal::saying(NotDone::TargetNotFront, NOT_IN_FRONT));
         }
         let terminal = types.then(|| echo::terminal(&*self.desk, route.keys)).flatten();
         let events = match terminal {
@@ -94,10 +92,10 @@ impl Runner {
             _ => ticket.holds(),
         };
         if !goes_on {
-            return Err(Refusal::new(STOPPED));
+            return Err(Refusal::new(NotDone::Interrupted));
         }
         if event.input.is_typed() && front.is_some_and(|app| !self.is_front(app)) {
-            return Err(Refusal::new(LEFT_FRONT));
+            return Err(Refusal::saying(NotDone::TargetChanged, LEFT_FRONT));
         }
         let to = self.held.way(&event.input, route);
         self.poster.post(event, to)?;

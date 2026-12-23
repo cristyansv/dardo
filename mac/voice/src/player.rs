@@ -7,7 +7,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::chunks::RATE;
+use dardo_protocol::media::RATE;
+
 use crate::ring::Ring;
 use crate::speaker::Speaker;
 

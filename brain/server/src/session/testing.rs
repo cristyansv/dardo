@@ -14,7 +14,7 @@ use dardo_kernel::testing::{ScriptedDecider, ScriptedModel, ScriptedRecognizer};
 use dardo_kernel::{Config, Conversation, Frame, Job, Model, ModelError, Recognizer, StreamTiming, Tokens};
 use dardo_live::Finder;
 use dardo_picture::Picture;
-use dardo_planner::{AppNotes, Ids, Journal, STILL_THERE};
+use dardo_planner::{AppNotes, Ids, Journal};
 use dardo_protocol::brain::Unread;
 use dardo_protocol::media::decode;
 use futures_util::FutureExt;
@@ -273,7 +273,7 @@ impl App {
             self.heard.borrow_mut().push((kind.clone(), data.clone()));
             if kind == "computer.commands" {
                 let stays = self.stays_unsent.get() && data["cmds"][0]["sends"] == true;
-                let error = self.fails.borrow_mut().pop_front().or(stays.then_some(STILL_THERE));
+                let error = self.fails.borrow_mut().pop_front().or(stays.then_some("still_there"));
                 sleep(self.takes.get()).await;
                 let observed = self.unread.get().map(|_| json!({"unread": true}));
                 let result = json!({

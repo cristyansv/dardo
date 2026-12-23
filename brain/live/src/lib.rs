@@ -26,9 +26,8 @@ pub mod testing;
 mod tools;
 
 pub use desk::{ActingTurn, Delegated, Desk, NOT_UNDERSTOOD, News, Note, Order, Ordered};
-pub use ears::RATE;
 pub use errand::Errand;
-pub use eyes::{Act, Eyes, VISIBLY};
+pub use eyes::{Act, Eyes};
 pub use failure::Failure;
 pub use finder::Finder;
 pub use live::{Live, Parts};

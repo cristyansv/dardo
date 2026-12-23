@@ -41,7 +41,7 @@ members = [
 [workspace.package]
 # Of the programs alone: with a version of its own each crate below them would
 # be built again for every new one.
-version = "0.4.30"
+version = "0.4.31"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT"
@@ -76,7 +76,8 @@ dardo-ui = { path = "mac/ui" }
 dardo-update = { path = "mac/update" }
 dardo-voice = { path = "mac/voice" }
 serde = { version = "=1.0.230", features = ["derive"] }
-serde_json = "=1.0.157"
+# Every number as it was written: one moment is compared with another.
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
 # The socket other programs reach the brain through.
 tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 # The gate's patterns: regex where time grows with the text alone, fancy-regex

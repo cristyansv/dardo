@@ -399,7 +399,7 @@ fn opened(name: String) -> Result<String, String> {
             "open needs an app, folder or link (1-{MAX_OPENED} printable chars)"
         ));
     }
-    link_error(&name).map_or(Ok(name), |why| Err(why.into()))
+    link_error(&name).map_or(Ok(name), Err)
 }
 
 fn named(name: String) -> Result<String, String> {

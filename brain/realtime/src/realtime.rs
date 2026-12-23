@@ -57,7 +57,7 @@ impl Realtime {
         }
     }
 
-    /// What the microphone hears next, at [`dardo_live::RATE`].
+    /// What the microphone hears next, at [`RATE`](dardo_protocol::media::RATE).
     pub fn hear(&self, samples: Samples) {
         self.order(Order::Hear(samples));
     }

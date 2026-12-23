@@ -191,15 +191,7 @@ fn without_paid(text: &str) -> String {
     WORDS.replace_all(text, keep).into_owned()
 }
 
-/// How risky the words are, 0 to `levels - 1`.
-pub fn risk_level(text: &str, levels: u32) -> u32 {
-    match risky(text) {
-        true => levels.saturating_sub(1),
-        false => mild_level(text, levels),
-    }
-}
-
-/// The same for words that do nothing risky.
+/// How risky words are that do nothing risky, 0 to `levels - 1`.
 pub(crate) fn mild_level(text: &str, levels: u32) -> u32 {
     match MILD.is_match(text) {
         true => (levels.saturating_sub(1) / 2).max(1),
@@ -420,17 +412,16 @@ mod tests {
     }
 
     #[test]
-    fn a_risk_word_scores_the_top_and_a_mild_one_the_middle() {
-        for (text, levels, want) in [
-            ("deleting the file", 5, 4),
-            ("Save", 5, 2),
-            ("Save", 2, 1),
-            ("open the report", 5, 0),
-            ("Invoice pagó", 5, 0),
-            ("Invoice pago", 5, 4),
-            ("pagó submİt", 5, 4),
-        ] {
-            assert_eq!(risk_level(text, levels), want, "{text}");
+    fn what_was_paid_is_no_payment() {
+        for (text, is_one) in [("Invoice pagó", false), ("Invoice pago", true), ("pagó submİt", true)] {
+            assert_eq!(risky(text), is_one, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_mild_word_scores_the_middle() {
+        for (text, levels, want) in [("Save", 5, 2), ("Save", 2, 1), ("open the report", 5, 0)] {
+            assert_eq!(mild_level(text, levels), want, "{text}");
         }
     }
 }

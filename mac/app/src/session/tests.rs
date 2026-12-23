@@ -12,7 +12,7 @@ use dardo_protocol::brain::{
     self, ClientEvent, ClientState, CommandResult, ConfirmReply, Incoming, InkShape, InputAudioEnd, InputNack,
     InputTextAppend, LiveStart, Unread, encode_brain,
 };
-use dardo_protocol::{NackScope, Say};
+use dardo_protocol::{NackScope, NotDone, Say};
 use dardo_system::testing::{FakeDesk, FakeElement};
 use dardo_system::{Attribute, Display, Element as _, Handle, OwnWindows, Point, Process};
 use serde_json::{Value, json};
@@ -613,7 +613,7 @@ async fn what_the_agent_shows_is_there_when_the_app_says_so() {
     let showing = told!(world, Told::Shows(showing) => showing);
     assert_eq!(showing.line.to_string(), "circle 10 20 30");
     assert_eq!(showing.on.picture.unwrap().width, 200);
-    assert!(showing.done.send(Err(Refusal::new("draw_limit"))).is_ok());
+    assert!(showing.done.send(Err(Refusal::new(NotDone::DrawLimit))).is_ok());
     assert_eq!(world.result().await.error.as_deref(), Some("draw_limit"));
     world.line("c_2", "circle 10 20 30");
     drop(told!(world, Told::Shows(showing) => showing));

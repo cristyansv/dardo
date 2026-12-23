@@ -3,14 +3,17 @@
 
 pub const HEADER_BYTES: usize = 13;
 
+/// Samples in a second of either sound.
+pub const RATE: u32 = 24_000;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum MediaKind {
     /// Client -> brain JPEG screen frame.
     ScreenFrame = 1,
-    /// Client -> brain PCM16 24 kHz mono audio.
+    /// Client -> brain PCM16 mono audio at [`RATE`].
     AudioIn = 2,
-    /// Brain -> client PCM16 24 kHz mono agent voice.
+    /// Brain -> client PCM16 mono agent voice at [`RATE`].
     VoiceOut = 3,
 }
 

@@ -8,10 +8,8 @@ use std::mem::take;
 use std::rc::Rc;
 
 use dardo_kernel::{Conversation, Frame, ModelError, StreamTiming};
-use dardo_lines::drawing::MAX_ANSWER;
-use dardo_lines::quote;
-use dardo_planner::{AGAIN, Circles, Round};
-use dardo_text::text::{is_printable_char, prefix};
+use dardo_planner::{AGAIN, Circles, Round, answer_card};
+use dardo_text::text::prefix;
 use futures_util::StreamExt;
 use futures_util::future::try_join;
 use futures_util::stream::{LocalBoxStream, iter};
@@ -49,9 +47,6 @@ const NOT_TOLD: &str = "What you wrote to them was not shown.";
 const DID_NOTHING: &str = "Nothing on the screen changed after your last command: it may have done nothing.";
 /// What the user is told.
 const STUCK: &str = "I did the same three times and got nowhere, so I stopped.";
-/// A longer answer, or one of several lines, goes on a card. The bubble shows
-/// four short lines for a few seconds.
-const LONG: usize = 90;
 
 pub struct Mind {
     pub model: Box<dyn Conversation>,
@@ -444,13 +439,9 @@ impl Mind {
 
     /// The last words of an answer.
     async fn show(&self, words: &str) {
-        if words.chars().count() > LONG || words.contains('\n') {
-            let text: String = prefix(words, MAX_ANSWER)
-                .chars()
-                .filter(|&c| is_printable_char(c) || c == '\n' || c == '\t')
-                .collect();
+        if let Some(card) = answer_card(words) {
             let on_card = match self.tools.take_turn() {
-                Ok(turn) => turn.act(&format!("answer {}", quote(&text))).await,
+                Ok(turn) => turn.act(&card.to_string()).await,
                 Err(why) => Err(why),
             };
             // A client that does not draw shows what fits in the bubble.
@@ -648,7 +639,7 @@ mod tests {
     use crate::plan::Plan;
     use crate::testing::{World, button, marked};
     use dardo_kernel::testing::{Reply as Script, ScriptedModel};
-    use dardo_lines::Area;
+    use dardo_lines::{Area, quote};
     use dardo_planner::{How, Posted};
     use dardo_protocol::brain::Unread;
     use std::future::pending;

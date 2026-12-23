@@ -81,25 +81,12 @@ impl ElementStore {
             }
         }
     }
-
-    /// Wait for a table other than `previous`.
-    pub async fn next(&self, previous: Option<&ElementTable>) -> Rc<ElementTable> {
-        loop {
-            let news = self.news.notified();
-            let is_new = |table: &Rc<ElementTable>| previous.is_none_or(|old| old.elements.list != table.elements.list);
-            if let Some(table) = self.latest().filter(is_new) {
-                return table;
-            }
-            news.await;
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing::frame_at;
-    use futures_util::FutureExt;
     use futures_util::future::join;
     use tokio::time::sleep;
 
@@ -182,16 +169,5 @@ mod tests {
             store.receive(told).unwrap();
             assert_eq!(store.latest().unwrap().frame_seq, frame_seq);
         }
-    }
-
-    #[tokio::test]
-    async fn next_waits_for_another_table() {
-        let store = ElementStore::default();
-        store.receive(table("a", 1)).unwrap();
-        let first = store.next(None).await;
-        store.receive(table("a", 2)).unwrap();
-        assert!(store.next(Some(&first)).now_or_never().is_none());
-        store.receive(table("b", 3)).unwrap();
-        assert_eq!(store.next(Some(&first)).await.elements.list, "b");
     }
 }

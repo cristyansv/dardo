@@ -3,15 +3,16 @@
 use std::collections::BTreeSet;
 
 use dardo_lines::keys::{Key, is_media, unside};
+use dardo_protocol::NotDone;
 
 use crate::keys::flags_of;
 use crate::order::Refusal;
 use crate::plan::{Event, Held, Input, To};
 
-const SESSION: &str = "bad_command: system chord (lock, log out or Force Quit) is never sent";
-const SYSTEM: &str = "bad_command: system shortcut (app search, app switcher, screenshot, Dock, VoiceOver, a focus \
+const SESSION: &str = "system chord (lock, log out or Force Quit) is never sent";
+const SYSTEM: &str = "system shortcut (app search, app switcher, screenshot, Dock, VoiceOver, a focus \
                       key, sound, brightness or music) is not sent while keys go only to the shared app";
-const SHORTCUTS: &str = "bad_command: text is not typed while cmd or control is held (it would run shortcuts); \
+const SHORTCUTS: &str = "text is not typed while cmd or control is held (it would run shortcuts); \
                          release them first";
 
 /// These lock the Mac, log out or open Force Quit, also when they are sent to
@@ -52,7 +53,7 @@ pub fn check(plan: &[Event], held: &Held, one_app: bool) -> Result<(), Refusal> 
         match event.input {
             Input::KeyDown(_) => refuse(held.keys(), one_app)?,
             Input::Text(_) if has_shortcut(event.flags) || has_shortcut(flags_of(held.keys())) => {
-                return Err(Refusal::new(SHORTCUTS));
+                return Err(Refusal::saying(NotDone::BadCommand, SHORTCUTS));
             }
             _ => {}
         }
@@ -68,11 +69,11 @@ fn refuse(down: impl Iterator<Item = Key>, one_app: bool) -> Result<(), Refusal>
     let down: BTreeSet<&str> = down.map(unside).filter(|key| *key != "fn").collect();
     let holds = |chord: &&[Key]| chord.iter().all(|key| down.contains(key));
     if SESSION_CHORDS.iter().any(holds) {
-        return Err(Refusal::new(SESSION));
+        return Err(Refusal::saying(NotDone::BadCommand, SESSION));
     }
     let is_down = |chord: &&[Key]| chord.len() == down.len() && holds(chord);
     if one_app && (SYSTEM_CHORDS.iter().any(is_down) || down.iter().any(|key| is_media(key))) {
-        return Err(Refusal::new(SYSTEM));
+        return Err(Refusal::saying(NotDone::BadCommand, SYSTEM));
     }
     Ok(())
 }
@@ -101,9 +102,10 @@ mod tests {
     fn sent(action: Action, held: &[Key], one_app: bool) -> Result<(), &'static str> {
         let held = holding(held);
         let plan = plan(&action, &held, Point::default());
-        check(&plan, &held, one_app).map_err(|refused| match refused.error {
-            std::borrow::Cow::Borrowed(error) => error,
-            error => panic!("{error}"),
+        check(&plan, &held, one_app).map_err(|refused| {
+            let is_it = |why: &&str| refused.error == format!("bad_command: {why}");
+            let known = [SESSION, SYSTEM, SHORTCUTS].into_iter().find(is_it);
+            known.unwrap_or_else(|| panic!("{refused:?}"))
         })
     }
 

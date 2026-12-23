@@ -593,4 +593,12 @@ mod tests {
         }
         assert_eq!(Platform::parse("MacOS"), None);
     }
+
+    /// Whether a picture is from before a click hangs on it.
+    #[test]
+    fn a_moment_comes_in_as_it_was_sent() {
+        let sent = 9.493397142970935;
+        let read: FrameMeta = serde_json::from_str(&format!(r#"{{"seq": 1, "captured": {sent:?}}}"#)).unwrap();
+        assert_eq!(read.captured, Some(sent));
+    }
 }

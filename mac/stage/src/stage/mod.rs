@@ -388,14 +388,14 @@ mod tests {
             self.start + Duration::from_millis(ms)
         }
 
-        pub fn draw_at(&mut self, text: &str, ms: u64) -> Result<(), &'static str> {
+        pub fn draw_at(&mut self, text: &str, ms: u64) -> Result<(), String> {
             let landing = Landing::find(&self.desk, &line(text), Some(PICTURE), None, None, |_: &Handle| {
                 Vec::new()
             });
             self.stage.draw(landing, self.at(ms))
         }
 
-        pub fn draw(&mut self, text: &str) -> Result<(), &'static str> {
+        pub fn draw(&mut self, text: &str) -> Result<(), String> {
             self.draw_at(text, 0)
         }
 

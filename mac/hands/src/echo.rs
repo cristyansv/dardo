@@ -7,6 +7,7 @@ use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use dardo_lines::apps::is_terminal;
+use dardo_protocol::NotDone;
 use dardo_system::{Desk, Handle};
 
 use crate::brake::Ticket;
@@ -30,7 +31,7 @@ const AS_PASTED: usize = 60;
 const PASTED: &str = "[Pasted";
 const LONG: usize = 500;
 
-const NOT_THERE: &str = "no_echo: the terminal does not show this text, so Return was not pressed. Something else may \
+const NOT_THERE: &str = "the terminal does not show this text, so Return was not pressed. Something else may \
                          have the keys: look, and click into the terminal first. If it never shows what is typed \
                          there, press return again";
 
@@ -127,7 +128,7 @@ impl Echo {
         if is_there == Some(false) && ticket.holds() {
             // Only once: who asks again knows better.
             *self = Echo::default();
-            return Err(Refusal::new(NOT_THERE));
+            return Err(Refusal::saying(NotDone::NoEcho, NOT_THERE));
         }
         ticket.rest(if is_there.is_some() { AFTER } else { BLIND });
         Ok(())

@@ -3,18 +3,16 @@
 use std::time::Instant;
 
 use dardo_lines::{Button, Deed};
-use dardo_protocol::Mode;
+use dardo_protocol::{Mode, NotDone};
 use dardo_system::{Facts, Process};
 
 use super::send::only_keys;
 use super::{Runner, no_app};
 use crate::brake::Ticket;
 use crate::field::{self, Selection};
-use crate::order::{Action, Done, NO_PLACE, Refusal, Scope, Use};
+use crate::order::{Action, Done, Refusal, Scope, Use};
 use crate::plan::{Route, To};
 use crate::{chords, find};
-
-const ONLY_AX: &str = "ax_focus_failed";
 
 impl Runner {
     pub(super) fn use_element(
@@ -27,11 +25,11 @@ impl Runner {
         let app = scope.app.as_ref();
         let process = app.and_then(|app| self.process_of(app)).ok_or_else(no_app)?;
         if it.element.pid() != process.pid {
-            return Err(Refusal::new("off_target_element"));
+            return Err(Refusal::new(NotDone::OffTargetElement));
         }
         let now = find::unchanged(&it.element, &it.as_it_was)?;
         if !now.enabled && it.deed != Deed::Focus {
-            return Err(Refusal::new("element_disabled"));
+            return Err(Refusal::new(NotDone::ElementDisabled));
         }
         let at = Instant::now();
         if scope.mode != Mode::DryRun {
@@ -81,7 +79,7 @@ impl Runner {
                 self.click_on(it, now, scope, ticket)?;
             }
             if !self.comes_forward(process, ticket) {
-                return Err(Refusal::new("off_target_element"));
+                return Err(Refusal::new(NotDone::OffTargetElement));
             }
         }
         let events = self.plan(&Action::Type(text.clone()));
@@ -96,12 +94,12 @@ impl Runner {
     /// For an element that does not do it when it is asked to.
     fn click_on(&mut self, it: &Use, now: &Facts, scope: &Scope, ticket: &Ticket) -> Result<(), Refusal> {
         if it.only_ax {
-            return Err(Refusal::new(ONLY_AX));
+            return Err(Refusal::new(NotDone::AxFocusFailed));
         }
         let center = now.area.map(|area| area.center());
         let at = center
             .filter(|at| it.seen.contains(*at))
-            .ok_or_else(|| Refusal::new(NO_PLACE))?;
+            .ok_or_else(|| Refusal::new(NotDone::NoFrameMapping))?;
         let (button, count) = (Button::Left, 1);
         self.act(&Action::Click { at, button, count }, scope, None, ticket)
             .map(drop)

@@ -3,7 +3,7 @@
 
 use dardo_kernel::Platform;
 use dardo_lines::{Command, Effect, Hold, Verb};
-use dardo_protocol::Mode;
+use dardo_protocol::{Mode, NotDone};
 
 use crate::settings::Settings;
 use crate::shortcuts::{is_global, is_screenshot};
@@ -148,35 +148,39 @@ pub fn unasked(line: &str, why: &str) -> Refusal {
 /// `None`: it cannot, and the run stops.
 pub fn way_around(error: &str, mode: Mode) -> Option<&'static str> {
     let is_behind = matches!(mode, Mode::Background | Mode::DryRun);
-    Some(match error.split(':').next().unwrap_or("").trim() {
-        "no_target_app" if is_behind => {
+    Some(match NotDone::of(error)? {
+        NotDone::NoTargetApp if is_behind => {
             "no app is receiving input yet. Write open \"App name\" for the app you need, or click inside one of its \
              windows first; system-wide shortcuts such as Spotlight do not work here."
         }
-        "open_not_found" => {
+        NotDone::OpenNotFound => {
             "no app or folder has that name on this computer. Use the exact app name, or do the job in an app that is \
              already open."
         }
-        "no_tab" => {
+        NotDone::NoTab => {
             "no tab and no window has that name. If one of those that are there is what the task means, write tab with \
              its name as it stands there. Else open the app or the page."
         }
-        "off_target_app" => {
+        NotDone::OffTargetApp => {
             "this session is limited to one app, so another app or a folder cannot be opened. Do the task inside the \
              shared app, or tell the user with say what you need them to share."
         }
-        "element_disabled" => "that element is disabled right now. Look at the screenshot for what must happen first.",
-        "off_target_element" => "that element is not in the app you are working in. Use the elements listed this turn.",
-        "off_target_window" => {
+        NotDone::ElementDisabled => {
+            "that element is disabled right now. Look at the screenshot for what must happen first."
+        }
+        NotDone::OffTargetElement => {
+            "that element is not in the app you are working in. Use the elements listed this turn."
+        }
+        NotDone::OffTargetWindow => {
             "nothing was pressed: that place is outside the windows of the shared app, or another window covers it. Use \
              an element listed this turn, or a place that you can see."
         }
-        "background_focus" => {
+        NotDone::BackgroundFocus => {
             "focusing that element would bring its app to the front, which Background mode never does. Click it by its \
              position, or type into it with type #N; if it really needs focus, say so with say and ask the user to \
              switch to Drive mode."
         }
-        "no_echo" => "the text did go out, maybe to something else: look before you type it once more.",
+        NotDone::NoEcho => "the text did go out, maybe to something else: look before you type it once more.",
         _ => return None,
     })
 }

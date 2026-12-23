@@ -20,6 +20,7 @@ mod intent;
 mod last;
 mod link;
 mod name;
+mod not_done;
 mod orders;
 mod pattern;
 mod phrase;
@@ -31,7 +32,8 @@ mod words;
 
 pub use dictation::{Dictation, is_unfinished};
 pub use first::first_app;
-pub use intent::{InstantError, Intent, did_not_run};
+pub use intent::{InstantError, Intent};
 pub use last::Last;
+pub use not_done::did_not_run;
 pub use phrase::{Situation, is_dictation, recognize};
 pub use pointer::pixel_at;

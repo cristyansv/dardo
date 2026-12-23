@@ -1,7 +1,7 @@
 //! A line on its way from the brain to the app that does it.
 
-use dardo_protocol::WireCommand;
 use dardo_protocol::brain::AxElement;
+use dardo_protocol::{NotDone, WireCommand};
 
 use crate::command::{Command, Verb};
 use crate::element::{Element, Elements};
@@ -49,8 +49,8 @@ pub fn received(
     };
     let mut command = match grammar.read(&order.line) {
         Some(Ok(command)) => command,
-        Some(Err(rejected)) => return Err(format!("bad_command: {}", rejected.reason)),
-        None => return Err("bad_command: unparsed".into()),
+        Some(Err(rejected)) => return Err(NotDone::BadCommand.saying(rejected.reason)),
+        None => return Err(NotDone::BadCommand.saying("unparsed")),
     };
     if let Verb::Scroll { by, .. } = &mut command.verb {
         // Words from a newer brain: the pixels say it too.

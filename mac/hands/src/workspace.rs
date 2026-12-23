@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 
 use block2::RcBlock;
+use dardo_protocol::NotDone;
 use dardo_system::Desk;
 use objc2::AnyThread;
 use objc2::rc::Retained;
@@ -35,8 +36,6 @@ pub struct Opened {
     /// It has a place in the Dock.
     pub in_dock: bool,
 }
-
-pub(crate) const FAILED: &str = "open_failed";
 
 pub trait Workspace {
     fn find(&self, name: &str) -> Option<Place>;
@@ -83,7 +82,7 @@ impl Workspace for MacWorkspace {
     }
 
     fn open(&self, what: &Opening, front: bool) -> Result<Receiver<Option<Opened>>, Refusal> {
-        let failed = || Refusal::new(FAILED);
+        let failed = || Refusal::new(NotDone::OpenFailed);
         let mac = NSWorkspace::sharedWorkspace();
         let how = NSWorkspaceOpenConfiguration::configuration();
         how.setActivates(front);
@@ -117,7 +116,7 @@ impl Workspace for MacWorkspace {
                 with(link(&page.link()).ok_or_else(failed)?, &settings);
             }
             Opening::Link { url, with: app } => {
-                let url = link(url).ok_or_else(|| Refusal::new("open_invalid_url"))?;
+                let url = link(url).ok_or_else(|| Refusal::new(NotDone::OpenInvalidUrl))?;
                 match app {
                     Some(app) => with(url, &*file(app).ok_or_else(failed)?),
                     None => mac.openURL_configuration_completionHandler(&url, &how, Some(&done)),

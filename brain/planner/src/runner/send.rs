@@ -6,16 +6,17 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use dardo_gate::{AX_FOCUS_FAILED, Action, Landing, Verdict};
+use dardo_gate::{Action, Landing, Verdict};
 use dardo_kernel::Frame;
 use dardo_lines::{Command, Element, Place, Verb};
+use dardo_protocol::NotDone;
 use dardo_protocol::brain::Unread;
 use tokio::time::sleep;
 
-use super::ended::NOT_SENT;
+use super::ended::{NOT_SENT, greyed_out};
 use super::{Miss, Parts, Runner, Step};
 use crate::forecast::{Planned, takes_no_text, types_a_text};
-use crate::hands::{COMPACTING, Copied, GONE, Hands, Line, LineId, Ran, STILL_THERE};
+use crate::hands::{Copied, Hands, Line, LineId, Ran};
 use crate::reaction::Before;
 use crate::refusal::{self, Refusal, lets_go};
 use crate::sight;
@@ -26,6 +27,9 @@ use crate::unread::why_unread;
 /// longer.
 const FIELD_COMES_WITHIN: f64 = 1.0;
 const LOOKS_EVERY: Duration = Duration::from_millis(50);
+/// How long a page may take to turn a button on after its box was ticked, in
+/// seconds.
+const TURNS_ON_WITHIN: f64 = 0.3;
 
 pub(super) struct Sent {
     pub(super) id: LineId,
@@ -122,6 +126,9 @@ impl Runner {
             };
             match hands.run(line).await {
                 Ok(ran) => {
+                    if self.is_greyed_out(cmd, &verdict, frame).await {
+                        return Err(Miss::DidNothing(greyed_out(&verdict)));
+                    }
                     let would_ask = verdict.action == Action::Confirm;
                     return Ok(Sent {
                         id: preview.id,
@@ -131,24 +138,26 @@ impl Runner {
                         on: verdict.on(),
                     });
                 }
-                // The gate let the line through without a judgment because it
-                // would go into one known field. The field refused keyboard
-                // focus, and nothing was typed: judge it the normal way.
-                Err(why) if verdict.fast && why.starts_with(AX_FOCUS_FAILED) => {
-                    let landing = step.planned.landing().await;
-                    let again = gate.assess(cmd, Some(frame), &self.context(), &landing, false).await;
-                    verdict = gate.finalize(cmd, again).await;
-                }
-                Err(why) if why.starts_with(GONE) => return Err(undone(Miss::Outdated(why))),
-                Err(why) if why.starts_with(STILL_THERE) => {
-                    gate.is_still_there();
-                    return Err(Miss::NotSent(NOT_SENT.into()));
-                }
-                Err(why) if why.starts_with(COMPACTING) => {
-                    let why = format!("{COMPACTING}: {}", why_unread(Unread::Compacting));
-                    return Err(undone(Miss::NotSent(why)));
-                }
-                Err(why) => return Err(Miss::Failed(why)),
+                Err(why) => match NotDone::of(&why) {
+                    // The gate let the line through without a judgment because it
+                    // would go into one known field. The field refused keyboard
+                    // focus, and nothing was typed: judge it the normal way.
+                    Some(NotDone::AxFocusFailed) if verdict.fast => {
+                        let landing = step.planned.landing().await;
+                        let again = gate.assess(cmd, Some(frame), &self.context(), &landing, false).await;
+                        verdict = gate.finalize(cmd, again).await;
+                    }
+                    Some(NotDone::StaleTarget) => return Err(undone(Miss::Outdated(why))),
+                    Some(code @ NotDone::StillThere) => {
+                        gate.is_still_there();
+                        return Err(Miss::DidNothing(code.saying(NOT_SENT)));
+                    }
+                    Some(code @ NotDone::Compacting) => {
+                        let why = code.saying(why_unread(Unread::Compacting));
+                        return Err(undone(Miss::DidNothing(why)));
+                    }
+                    _ => return Err(Miss::Failed(why)),
+                },
             }
         }
     }
@@ -218,14 +227,36 @@ impl Runner {
         if self.halt.is_set() {
             Err(Miss::Stopped)
         } else if changed {
-            Err(Miss::Outdated(GONE.into()))
+            Err(Miss::Outdated(NotDone::StaleTarget.as_str().into()))
         } else if needs_it && hold.covers(frame) {
             Err(Miss::Outdated(hold.message()))
         } else if let Some(None) = copied {
-            Err(Miss::Failed("bad_command: nothing to copy in that region".into()))
+            Err(Miss::Failed(
+                NotDone::BadCommand.saying("nothing to copy in that region"),
+            ))
         } else {
             Ok(copied.flatten())
         }
+    }
+
+    /// What was clicked did not take it: that was greyed out before, and is still.
+    async fn is_greyed_out(&self, cmd: &Command, verdict: &Verdict, frame: &Rc<Frame>) -> bool {
+        let Parts {
+            settings, hands, clock, ..
+        } = &self.parts;
+        let is_off = |on: Option<&Element>| on.is_some_and(|on| on.is_disabled);
+        let clicked = cmd.point().filter(|_| cmd.has_to_show() && !settings.dry_run());
+        let Some(at) = clicked.filter(|_| is_off(verdict.target.as_deref())) else {
+            return false;
+        };
+        let latest = clock.now() + TURNS_ON_WITHIN;
+        while is_off(hands.under(at, frame).await.as_deref()) {
+            if clock.now() >= latest {
+                return true;
+            }
+            sleep(LOOKS_EVERY).await;
+        }
+        false
     }
 
     /// They let the line go for this thing, and its app says that it is there

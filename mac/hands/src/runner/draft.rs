@@ -7,7 +7,7 @@
 use std::time::{Duration, Instant};
 
 use dardo_lines::Deed;
-use dardo_protocol::Mode;
+use dardo_protocol::{Mode, NotDone};
 use dardo_system::{Desk, Handle};
 
 use super::Runner;
@@ -15,8 +15,6 @@ use crate::brake::Ticket;
 use crate::echo::{app_of, letters};
 use crate::order::{Action, Done, Order, Refusal, Scope};
 use crate::plan::To;
-
-const STILL_THERE: &str = "still_there";
 
 const LOOK: Duration = Duration::from_millis(10);
 /// An app may take that long to say what was just typed.
@@ -48,7 +46,7 @@ impl Runner {
         };
         if draft.is_some_and(|draft| !draft.leaves(&*self.desk, ticket)) {
             self.let_go();
-            return Err(Refusal::new(STILL_THERE).since(done.at));
+            return Err(Refusal::new(NotDone::StillThere).since(done.at));
         }
         Ok(done)
     }

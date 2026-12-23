@@ -1,9 +1,10 @@
 //! Shows the real windows over the screen for some seconds, to see how they
 //! move. Nothing is pressed, and it ends by itself.
 //!
-//! `cargo run -p dardo-stage --example live [-- list]`
+//! `cargo run -p dardo-stage --example live [-- list|failed]`
 //!
-//! `list`: only the list of what the agent goes through.
+//! `list`: only the list of what the agent goes through. `failed`: that list
+//! when a part of it does not work, and the card that says so.
 
 #[cfg(not(target_os = "macos"))]
 fn main() {}
@@ -114,6 +115,24 @@ mod screen {
         }),
     ];
 
+    const FAILED: [Step; 3] = [
+        (2000, |stage, now| {
+            stage.label(Label::Working, now);
+            list(stage, 0, now);
+        }),
+        (2000, |stage, now| list(stage, 1, now)),
+        (8000, |stage, now| {
+            let tried = [
+                "Opened the budget: it is locked by somebody else",
+                "Waited and opened it again: the same",
+                "Looked for a copy that is not locked",
+            ];
+            let landing = Landing::of_failure(&Mac, "The total is not in the budget yet", &tried.map(String::from));
+            stage.draw(landing, now).unwrap();
+            stage.label(Label::Listening, now);
+        }),
+    ];
+
     pub fn show() {
         if Mac.displays().is_empty() {
             println!("nothing to see: the displays sleep");
@@ -123,11 +142,19 @@ mod screen {
         let app = NSApplication::sharedApplication(main);
         app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
         app.finishLaunching();
-        let (mut stage, scenes) = Stage::new(Choices::default(), Instant::now());
+        // A recording shows all of it.
+        let choices = Choices {
+            companion_seen: true,
+            ..Choices::default()
+        };
+        let (mut stage, scenes) = Stage::new(choices, Instant::now());
         let (touch, mut touches) = unbounded_channel();
         let _overlay = Overlay::new(main, scenes, OwnWindows::default(), touch, Arc::new(|| false));
-        let only_list = std::env::args().nth(1).is_some_and(|what| what == "list");
-        let steps: &[Step] = if only_list { &LIST } else { &STEPS };
+        let steps: &[Step] = match std::env::args().nth(1).as_deref() {
+            Some("list") => &LIST,
+            Some("failed") => &FAILED,
+            _ => &STEPS,
+        };
         for (lasts, happens) in steps {
             happens(&mut stage, Instant::now());
             let until = NSDate::dateWithTimeIntervalSinceNow(*lasts as f64 / 1000.0);

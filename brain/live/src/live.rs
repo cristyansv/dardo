@@ -86,7 +86,7 @@ impl Live {
         })
     }
 
-    /// What the microphone hears next, at [`crate::RATE`].
+    /// What the microphone hears next, at [`RATE`](dardo_protocol::media::RATE).
     pub fn hear(&self, samples: Samples) {
         self.send(Input::Sound(samples));
     }

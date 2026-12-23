@@ -19,11 +19,9 @@ use dardo_kernel::job::unless;
 use dardo_kernel::phrases::Phrases;
 use dardo_kernel::speech::Samples;
 use dardo_kernel::{Job, Recognizer, SpeechError};
+use dardo_protocol::media::RATE;
 use dardo_speech::{OnePhrase, Pause, PauseWatch, Vad, Voice, clean_transcript, join, wake};
 use tokio::time::Instant;
-
-/// Of the microphone, in samples per second.
-pub const RATE: u32 = 24_000;
 
 /// So many samples at most are transcribed at once: the words are wanted in the
 /// pause that follows them.

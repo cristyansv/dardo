@@ -9,6 +9,7 @@ use dardo_kernel::phrases::Phrases;
 use dardo_kernel::redact::redact;
 use dardo_kernel::{Job, Recognizer, SpeechError};
 use dardo_protocol::brain::{Point, Speaker};
+use dardo_protocol::media::RATE;
 use dardo_protocol::{ErrorEvent, ev};
 use dardo_speech::{EarlyTranscriber, OnePhrase};
 use dardo_text::text::{len, prefix};
@@ -17,8 +18,6 @@ use tokio::time::Instant;
 use super::client::Client;
 use super::wire::Wire;
 
-/// Of the microphone, in samples a second.
-pub const RATE: u32 = 24_000;
 const LONGEST: Duration = Duration::from_secs(120);
 const MAX_SAMPLES: usize = RATE as usize * LONGEST.as_secs() as usize;
 /// The app shows one short line over the screen.

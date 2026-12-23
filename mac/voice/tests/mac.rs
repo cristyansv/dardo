@@ -11,7 +11,8 @@
 use std::ptr::{self, NonNull};
 use std::time::{Duration, Instant};
 
-use dardo_voice::{Access, Heard, Microphone, Permission, RATE, inputs, transcribe};
+use dardo_protocol::media::RATE;
+use dardo_voice::{Access, Heard, Microphone, Permission, inputs, transcribe};
 use objc2_core_audio::{
     AudioHardwareCreateAggregateDevice, AudioHardwareDestroyAggregateDevice, AudioObjectGetPropertyData, AudioObjectID,
     AudioObjectPropertyAddress, kAudioAggregateDeviceIsPrivateKey, kAudioAggregateDeviceNameKey,

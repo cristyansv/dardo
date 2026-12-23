@@ -1,12 +1,13 @@
 //! Where a press may land when the agent has one app only: on a part of its
 //! windows that nothing covers.
 
+use dardo_protocol::NotDone;
 use dardo_system::{Desk, Point};
 
 use crate::order::Refusal;
 use crate::plan::{Event, Input};
 
-const COVERED: &str = "off_target_window: blocked by another app's window";
+const COVERED: &str = "blocked by another app's window";
 
 /// The places where the plan presses something, lets go of it or scrolls.
 pub fn presses(plan: &[Event]) -> Vec<Point> {
@@ -28,10 +29,11 @@ pub fn check(desk: &dyn Desk, app: &str, pid: i32, places: &[Point]) -> Result<(
             Some(window) if window.pid == pid && pid != own => {}
             Some(window) => return Err(covered_by(&window.owner)),
             None => {
-                return Err(Refusal::new(format!(
-                    "off_target_window: that point is not on a visible part of {app}'s windows (a gap or the border \
-                     around them); aim inside a visible part of the app"
-                )));
+                let why = format!(
+                    "that point is not on a visible part of {app}'s windows (a gap or the border around them); aim \
+                     inside a visible part of the app"
+                );
+                return Err(Refusal::saying(NotDone::OffTargetWindow, why));
             }
         }
     }
@@ -41,7 +43,7 @@ pub fn check(desk: &dyn Desk, app: &str, pid: i32, places: &[Point]) -> Result<(
 /// The brain does not hear whose window it is.
 pub fn covered_by(owner: &str) -> Refusal {
     let owner = if owner.is_empty() { "another window" } else { owner };
-    Refusal::new(COVERED).noted(format!("Blocked by {owner}"))
+    Refusal::saying(NotDone::OffTargetWindow, COVERED).noted(format!("Blocked by {owner}"))
 }
 
 #[cfg(test)]
@@ -83,7 +85,7 @@ mod tests {
 
     fn is_covered(result: Result<(), Refusal>, note: &str) {
         let refused = result.unwrap_err();
-        assert_eq!(refused.error, COVERED);
+        assert_eq!(refused.error, format!("off_target_window: {COVERED}"));
         assert_eq!(refused.note.as_deref(), Some(note));
     }
 

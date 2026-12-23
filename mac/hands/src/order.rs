@@ -1,11 +1,12 @@
 //! What the hands are asked to do, and how it went.
 
 use std::borrow::Cow;
+use std::fmt::Display;
 use std::time::Instant;
 
 use dardo_lines::keys::Key;
 use dardo_lines::{Button, Command, Deed, Hold, Reach, Verb};
-use dardo_protocol::Mode;
+use dardo_protocol::{Mode, NotDone};
 use dardo_system::{Facts, Handle, Mapping, Point, Process, Rect};
 
 /// What a person does with a mouse and a keyboard.
@@ -116,7 +117,16 @@ pub struct Refusal {
 }
 
 impl Refusal {
-    pub fn new(error: impl Into<Cow<'static, str>>) -> Refusal {
+    pub fn new(code: NotDone) -> Refusal {
+        Refusal::told(code.as_str())
+    }
+
+    pub(crate) fn saying(code: NotDone, what: impl Display) -> Refusal {
+        Refusal::told(code.saying(what))
+    }
+
+    /// As another part says it, which may have no code for it.
+    pub fn told(error: impl Into<Cow<'static, str>>) -> Refusal {
         Refusal {
             error: error.into(),
             note: None,
@@ -136,13 +146,11 @@ impl Refusal {
     }
 }
 
-pub(crate) const NO_PLACE: &str = "no_frame_mapping";
-
 impl Action {
     /// The line as something to do. `picture`: where the picture its numbers
     /// are about lies on the screens.
     pub fn read(line: &Command, picture: Option<Mapping>) -> Result<Action, Refusal> {
-        let picture = || picture.ok_or_else(|| Refusal::new(NO_PLACE));
+        let picture = || picture.ok_or_else(|| Refusal::new(NotDone::NoFrameMapping));
         let place = |(x, y): (i64, i64)| Ok(picture()?.on_screen(x as f64, y as f64));
         let click = |at, button, count| {
             Ok(Action::Click {
@@ -171,8 +179,9 @@ impl Action {
             Verb::Release(Some(Hold::Key(key))) => Ok(Action::Release(key)),
             Verb::Release(Some(Hold::Mouse(_))) => Ok(Action::ReleaseMouse),
             Verb::Release(None) => Ok(Action::ReleaseAll),
-            _ => Err(Refusal::new(
-                "bad_command: not something to do with the mouse or the keyboard",
+            _ => Err(Refusal::saying(
+                NotDone::BadCommand,
+                "not something to do with the mouse or the keyboard",
             )),
         }
     }

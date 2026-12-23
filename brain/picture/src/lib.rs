@@ -11,7 +11,7 @@ mod testing;
 use std::fmt;
 
 pub use area::Area;
-pub use gray::Gray;
+pub use gray::{Gray, VISIBLY};
 pub use jpeg::jpeg_size;
 pub use picture::Picture;
 

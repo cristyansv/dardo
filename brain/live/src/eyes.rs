@@ -7,7 +7,7 @@ use dardo_kernel::clock::seconds;
 use dardo_kernel::job::off_thread;
 use dardo_kernel::{Frame, FrameRing, Look, SessionClock};
 use dardo_lines::{self as lines, Point};
-use dardo_picture::{Area, Gray};
+use dardo_picture::{Area, Gray, VISIBLY};
 use dardo_planner::{FrameHold, Posted};
 use tokio::time::{Instant, sleep, timeout};
 
@@ -23,8 +23,6 @@ const STILL: Duration = Duration::from_millis(150);
 /// A video never holds still.
 const MOVES_FOR: Duration = Duration::from_millis(400);
 
-/// A pixel changed by more levels than a JPEG changes on its own.
-pub const VISIBLY: u8 = 24;
 /// Another view, not something that moves in the same one.
 const MOST_OF_THE_SCREEN: f64 = 0.35;
 /// A text cursor, in pixels. A switch that flips is not much larger.

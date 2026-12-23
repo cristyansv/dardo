@@ -173,6 +173,14 @@ mod tests {
     }
 
     #[test]
+    fn a_button_that_is_greyed_out_says_so() {
+        let button = || some("AXButton", 20.0).titled("Download");
+        let off = button().with("AXEnabled", Attribute::Flag(false));
+        let enabled = [button(), off].map(|button| click(button).unwrap().enabled);
+        assert_eq!(enabled, [None, Some(false)]);
+    }
+
+    #[test]
     fn a_button_without_a_name_goes_by_the_group_it_is_in() {
         let inner = |button| some("AXGroup", 100.0).around(&[button]);
         let named = some("AXGroup", 200.0).titled("Delete the project");

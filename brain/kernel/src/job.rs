@@ -5,6 +5,7 @@ use std::pin::{Pin, pin};
 use std::task::{Context, Poll};
 
 use futures_util::future::{Either, select};
+use tokio::sync::Notify;
 use tokio::task::{JoinHandle, spawn_blocking, spawn_local};
 
 /// Do heavy work on another thread, so the brain keeps listening meanwhile.
@@ -22,6 +23,19 @@ pub async fn unless<S, T>(stop: impl Future<Output = S>, work: impl Future<Outpu
     match select(pin!(stop), pin!(work)).await {
         Either::Left((why, _)) => Err(why),
         Either::Right((done, _)) => Ok(done),
+    }
+}
+
+/// Returns what `ready` does, once that is something. `news`: whoever changes
+/// what it looks at tells everybody who waits there.
+pub async fn wait_until<T>(news: &Notify, ready: impl Fn() -> Option<T>) -> T {
+    loop {
+        // Listen before looking, so nothing can happen in the gap.
+        let told = news.notified();
+        if let Some(value) = ready() {
+            return value;
+        }
+        told.await;
     }
 }
 

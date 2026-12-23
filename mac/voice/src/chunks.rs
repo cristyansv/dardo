@@ -3,10 +3,9 @@
 
 use std::sync::Arc;
 
-use crate::resample::Resampler;
+use dardo_protocol::media::RATE;
 
-/// Samples in a second of everything the brain hears and says.
-pub const RATE: u32 = 24_000;
+use crate::resample::Resampler;
 
 /// 40 ms.
 const CHUNK: usize = 960;

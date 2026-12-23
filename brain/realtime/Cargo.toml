@@ -14,6 +14,7 @@ dardo-kernel.workspace = true
 dardo-lines.workspace = true
 dardo-live.workspace = true
 dardo-picture.workspace = true
+dardo-protocol.workspace = true
 dardo-text.workspace = true
 dardo-speech.workspace = true
 futures-util = { workspace = true, features = ["sink"] }
@@ -28,5 +29,4 @@ dardo-http = { workspace = true, features = ["testing"] }
 dardo-kernel = { workspace = true, features = ["testing"] }
 dardo-live = { workspace = true, features = ["testing"] }
 dardo-planner.workspace = true
-dardo-protocol.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "test-util"] }

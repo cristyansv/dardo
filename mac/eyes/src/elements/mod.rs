@@ -156,7 +156,6 @@ fn numbered(mut rows: Vec<Row>, most: usize) -> Vec<Row> {
     rows.truncate(most);
     for (n, row) in (1..).zip(&mut rows) {
         row.info.n = Some(n);
-        row.info.enabled = (!row.facts.enabled).then_some(false);
     }
     rows
 }
@@ -480,7 +479,7 @@ mod tests {
 
         let found = find_in(app);
         assert_eq!(found.len(), 202);
-        assert!(found.iter().all(|info| info.n.is_none() && info.enabled.is_none()));
+        assert!(found.iter().all(|info| info.n.is_none()));
         assert_eq!(found[0].title.as_deref(), Some("Rename"));
     }
 

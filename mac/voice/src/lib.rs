@@ -19,7 +19,7 @@ mod ring;
 mod speaker;
 mod watch;
 
-pub use chunks::{RATE, Samples};
+pub use chunks::Samples;
 pub use inputs::{Input, inputs};
 pub use microphone::{Heard, Microphone};
 pub use permission::{Access, Permission};

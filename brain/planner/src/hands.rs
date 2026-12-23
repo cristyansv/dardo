@@ -56,18 +56,6 @@ pub struct Ran {
     pub opened: Option<String>,
 }
 
-/// What a client says of an element that went away or is another one by now.
-/// It did nothing.
-pub const GONE: &str = "stale_target";
-
-/// What it says of a line that `sends` when the text is in its field still. The
-/// key or the click went out.
-pub const STILL_THERE: &str = "still_there";
-
-/// What it says of a key that was to send what waits in Claude Code, while that
-/// compacts its conversation. It was not pressed.
-pub const COMPACTING: &str = "compacting";
-
 pub trait Hands {
     fn report(&self) -> Report;
 

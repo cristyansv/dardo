@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use dardo_kernel::Frame;
 use dardo_kernel::job::off_thread;
-use dardo_live::{Eyes, VISIBLY};
-use dardo_picture::{Area, Gray, Picture};
+use dardo_live::Eyes;
+use dardo_picture::{Area, Gray, Picture, VISIBLY};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::oneshot;
 use tokio::time::Instant;
