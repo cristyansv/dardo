@@ -127,6 +127,13 @@ impl Stage {
         self.watcher.wake(now)
     }
 
+    /// It looks by itself when its time has come, and nothing else happens.
+    fn pass_until(&mut self, seconds: f64) {
+        while self.next() < seconds {
+            self.wake(self.next()).unwrap();
+        }
+    }
+
     fn take(&mut self, seconds: f64, event: Event<Drawing>) -> Result<(), End> {
         let now = self.at(seconds);
         self.camera().now = now;
@@ -163,8 +170,18 @@ impl Stage {
 
     /// When it looks by itself.
     fn next(&self) -> f64 {
-        let next = self.watcher.wakes().saturating_duration_since(self.start);
-        (next.as_secs_f64() * 1000.0).round() / 1000.0
+        self.seconds(self.watcher.wakes())
+    }
+
+    /// When it asked for a picture.
+    fn asked(&mut self) -> Vec<f64> {
+        let asked = self.camera().asked.clone();
+        asked.into_iter().map(|at| self.seconds(at)).collect()
+    }
+
+    fn seconds(&self, at: Instant) -> f64 {
+        let since = at.saturating_duration_since(self.start);
+        (since.as_secs_f64() * 1000.0).round() / 1000.0
     }
 
     /// Displays the camera was pointed at.
@@ -276,12 +293,13 @@ fn what_never_rests_leaves_four_times_a_second() {
     let frame = 1.0 / 30.0;
     for (step, light) in (0..60).zip([0, 120, WHITE].into_iter().cycle()) {
         let now = 0.1 + f64::from(step) * frame;
+        stage.pass_until(now);
         stage.change(now, light);
-        assert!(stage.next() > now + 2.0 * frame, "the stream brings the next one");
     }
     let times: Vec<_> = stage.shots().iter().map(|shot| shot.captured).collect();
-    let pauses = times.windows(2).map(|two| (two[1] - two[0]).as_secs_f64());
-    assert!((7..=8).contains(&times.len()) && pauses.into_iter().all(|pause| pause >= 0.25));
+    let mut pauses = times.windows(2).map(|two| (two[1] - two[0]).as_secs_f64());
+    assert!((7..=8).contains(&times.len()) && pauses.all(|pause| pause > 0.25 - frame));
+    assert!(stage.asked().is_empty(), "the stream brings all of them");
     let looks = stage.watcher.looker.scopes.len();
     assert_eq!(
         (looks, stage.reads.get()),
@@ -298,25 +316,75 @@ fn the_last_state_leaves_also_when_it_came_too_soon() {
     stage.change(0.15, 100);
     stage.change(0.2, 0);
     assert_eq!(stage.shots().len(), 1);
-    assert_eq!(stage.next(), 0.45, "unless a newer one comes by itself");
-    stage.look(0.45).unwrap();
-    // Never the one from before: a password field can have moved since.
-    stage.answer(0.5, Some(Drawing::new(160, 120, |_, _| 0)));
+    assert_eq!(stage.next(), 0.35, "a quarter of a second after the first");
+    stage.wake(0.35).unwrap();
     let shot = stage.shots().remove(0);
-    assert_eq!((shot.captured, shot.changed), (stage.at(0.45), Some([0, 0, 160, 120])));
-    assert_eq!(stage.next(), 1.5);
+    assert_eq!((shot.captured, shot.changed), (stage.at(0.2), Some([0, 0, 160, 120])));
+    assert_eq!(stage.next(), 1.35);
+    assert!(stage.asked().is_empty());
 }
 
 #[test]
-fn a_change_that_was_taken_back_is_not_asked_for_twice() {
+fn a_picture_that_waits_is_as_new_as_the_stream_says() {
+    let mut stage = Stage::screen();
+    stage.nobody_waits();
+    stage.change(0.1, 0);
+    stage.change(0.2, WHITE);
+    stage.stillness(0.3);
+    assert_eq!(stage.next(), 0.35);
+    stage.wake(0.35).unwrap();
+    let captured: Vec<_> = stage.shots().iter().map(|shot| shot.captured).collect();
+    assert_eq!(captured, [stage.at(0.1), stage.at(0.3)]);
+
+    stage.change(0.4, 0);
+    stage.take(0.5, Event::Blank).unwrap();
+    assert_eq!(stage.next(), 1.5, "what waited is no longer there");
+}
+
+#[test]
+fn a_change_that_was_taken_back_is_no_news() {
     let mut stage = Stage::screen();
     stage.nobody_waits();
     stage.change(0.1, WHITE);
     stage.change(0.2, 0);
-    stage.look(0.45).unwrap();
-    stage.answer(0.5, Some(white()));
+    stage.change(0.3, WHITE);
+    stage.wake(0.35).unwrap();
     assert_eq!(stage.shots().len(), 1);
     assert_eq!(stage.next(), 1.1, "when it leaves once more");
+}
+
+/// macOS paints all of the screen anew for a picture that is asked for, and the
+/// stream calls that new. Asking because of it would never end.
+#[test]
+fn a_picture_that_was_asked_for_is_no_reason_to_ask_for_another() {
+    let mut stage = Stage::screen();
+    stage.nobody_waits();
+    stage.change(0.1, WHITE);
+    stage.wake(1.1).unwrap();
+    stage.answer(1.15, Some(white()));
+    assert_eq!(stage.shots().len(), 2);
+    stage.change(1.16, WHITE);
+    stage.change(1.2, WHITE);
+    stage.pass_until(2.1);
+    assert_eq!(stage.shots().len(), 0);
+    assert_eq!(stage.asked(), [1.1]);
+}
+
+/// The answer about the keys is about now, and a field can have moved since the
+/// picture was taken.
+#[test]
+fn a_picture_that_waited_does_not_leave_when_the_keys_went_elsewhere() {
+    let mut stage = Stage::screen();
+    stage.nobody_waits();
+    stage.change(0.1, WHITE);
+    stage.change(0.15, 0);
+    stage.focus(Focus::Password(Rect::new(-230.0, 50.0, 20.0, 10.0)));
+    stage.wake(0.35).unwrap();
+    assert_eq!(stage.shots().len(), 1);
+    assert_eq!(stage.asked(), [0.35], "a new one comes at once");
+    stage.answer(0.4, Some(Drawing::new(160, 120, |_, _| 0)));
+    assert_eq!(stage.shots().len(), 1);
+    assert!(stage.holds().is_empty());
 }
 
 #[test]
