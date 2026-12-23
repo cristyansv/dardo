@@ -74,7 +74,7 @@ mod eyes {
         world.a_window_that_never_rests_comes_four_times_a_second();
         world.while_the_hands_act_every_picture_comes();
         world.the_picture_follows_the_window();
-        world.an_app_that_does_not_answer_holds_the_pictures();
+        world.an_app_that_does_not_answer_holds_the_pictures_while_somebody_types_a_password();
         let window = world.nothing_comes_once_it_is_closed();
         World::look_at(window, desk).it_ends_with_the_app();
         println!("all of it works");
@@ -332,8 +332,9 @@ mod eyes {
             assert!(light(&shot, self.empty()) > BRIGHT);
         }
 
-        fn an_app_that_does_not_answer_holds_the_pictures(&self) {
+        fn an_app_that_does_not_answer_holds_the_pictures_while_somebody_types_a_password(&self) {
             let (_, shot) = self.shot(|_| true);
+            let password = SecretKeys::ask();
             self.window.sleep();
             let start = Instant::now();
             let mut on_their_way = 0;
@@ -349,10 +350,11 @@ mod eyes {
             assert!(self.table(shot.mapping).rows.is_empty());
             println!("its table is given up after {:.1?}", start.elapsed());
             assert!(self.during(Duration::from_secs(2)).is_empty());
-            self.window.wake();
+            drop(password);
             let start = Instant::now();
             let (when, _) = self.shot(|_| true);
-            println!("once it does: a picture after {:.0?}", when - start);
+            println!("once nobody types a password: a picture after {:.0?}", when - start);
+            self.window.wake();
         }
 
         fn nothing_comes_once_it_is_closed(self) -> Window {
@@ -384,6 +386,30 @@ mod eyes {
                 assert!(start.elapsed() < LONG);
             }
         }
+    }
+
+    /// As a password field does while it has the keys.
+    struct SecretKeys;
+
+    impl SecretKeys {
+        fn ask() -> SecretKeys {
+            // SAFETY: it counts who asks, and `drop` takes this one back.
+            unsafe { EnableSecureEventInput() };
+            SecretKeys
+        }
+    }
+
+    impl Drop for SecretKeys {
+        fn drop(&mut self) {
+            // SAFETY: it was asked for once.
+            unsafe { DisableSecureEventInput() };
+        }
+    }
+
+    #[link(name = "Carbon", kind = "framework")]
+    unsafe extern "C" {
+        fn EnableSecureEventInput() -> i32;
+        fn DisableSecureEventInput() -> i32;
     }
 
     fn holds(outer: Rect, inner: Rect) -> bool {

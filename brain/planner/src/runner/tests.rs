@@ -530,15 +530,27 @@ async fn a_line_for_a_screen_that_is_gone_does_not_run() {
 
 #[tokio::test(start_paused = true)]
 async fn nothing_acts_on_a_screen_from_before_a_hold() {
-    let mut world = World::new(settings());
+    let mut world = World::new(Settings {
+        draw: true,
+        ..settings()
+    });
     world.hold.report(Some("a password field".into()));
     let log = on(&world, &["click 10 10", "type \"x\""]).await;
     assert!(log.len() == 1 && log[0].contains("a password field"), "{log:?}");
     assert!(world.hands.ran().is_empty());
-    // What is about nothing on it does.
+    // Escape and another app get them out of there, and an answer says why.
+    let ways_out = [
+        "press escape",
+        "open \"Terminal\"",
+        "tab \"notes\"",
+        "answer \"Close it\"",
+    ];
+    let log = on(&world, &ways_out).await;
+    assert_eq!(world.hands.ran(), ways_out, "{log:?}");
+    // And so does what is about nothing on it.
     world.settings.blind = true;
     on(&world, &["type \"x\""]).await;
-    assert_eq!(world.hands.ran(), ["type \"x\""]);
+    assert_eq!(world.hands.ran()[ways_out.len()..], ["type \"x\""]);
 }
 
 #[tokio::test(start_paused = true)]

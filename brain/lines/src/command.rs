@@ -2,9 +2,9 @@
 
 use std::fmt::{self, Display, Formatter};
 
-use crate::drawing::{Drawing, Erase};
+use crate::drawing::{Drawing, Erase, Shape};
 use crate::element::{Element, Target};
-use crate::keys::{self, Key, has_line_break};
+use crate::keys::{self, Key, has_line_break, is_media};
 use crate::place::{Area, Place, Point};
 use crate::quotes::quote;
 use crate::reach::Reach;
@@ -155,6 +155,17 @@ impl Command {
         }
     }
 
+    /// It was written for what the screen shows. The others come to the same
+    /// whatever is there, and get the user out when nobody can see it.
+    pub fn is_about_the_screen(&self) -> bool {
+        match &self.verb {
+            Verb::Open(_) | Verb::Tab(_) | Verb::Release(_) | Verb::Erase(_) | Verb::Clear => false,
+            Verb::Press(keys) => keys[..] != ["escape"] && !keys.iter().all(|key| is_media(key)),
+            Verb::Draw(drawing) => drawing.shape != Shape::Answer,
+            _ => self.effect() != Effect::None,
+        }
+    }
+
     /// The element of the list that the line names.
     pub fn target(&self) -> Option<&Target> {
         match &self.verb {
@@ -302,6 +313,42 @@ impl Display for Hold {
             Hold::Key(key) => f.write_str(keys::written(key)),
             Hold::Mouse(Button::Left) => f.write_str("mouse"),
             Hold::Mouse(button) => write!(f, "mouse {button}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testing::line;
+
+    /// A window that nobody can look at keeps nobody in it.
+    #[test]
+    fn what_gets_the_user_out_is_about_nothing_on_the_screen() {
+        for out in [
+            "press escape",
+            "open \"Terminal\"",
+            "open \"https://example.com\"",
+            "tab \"notes\"",
+            "press playpause",
+            "answer \"Close it\"",
+            "say \"Close it\"",
+            "clear",
+            "release all",
+            "wait 100",
+        ] {
+            assert!(!line(out).is_about_the_screen(), "{out}");
+        }
+        for seen in [
+            "click 5 5",
+            "scroll 5 5 down",
+            "type \"yes\"",
+            "press return",
+            "press cmd+w",
+            "press shift+escape",
+            "copy 0 0 50 50",
+            "circle 5 5 3",
+        ] {
+            assert!(line(seen).is_about_the_screen(), "{seen}");
         }
     }
 }

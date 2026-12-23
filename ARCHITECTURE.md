@@ -138,8 +138,9 @@ Private:
   the moment it started. Everything else in a picture is black before it is
   encoded, and nothing else is read or pressed. When the app is gone, so is the
   session.
-- A password field is black and never read, nor anything in it. When it is not
-  known whether the user is in one, there is no picture.
+- A password field is black and never read, nor anything in it. When some
+  program takes a password and nobody says where, there is no picture. Escape,
+  another app and another tab work then, too: nobody is locked in.
 
 Safe:
 

@@ -217,7 +217,7 @@ impl Runner {
             clock,
             ..
         } = &self.parts;
-        let needs_it = !settings.blind && !matches!(cmd.verb, Verb::Release(_));
+        let needs_it = !settings.blind && cmd.is_about_the_screen();
         let looks_different = sight::changed_under(cmd, frame, ring, clock.now()).await;
         let changed = looks_different && !self.is_there_still(cmd, frame, verdict).await;
         let copied = match cmd.verb {
