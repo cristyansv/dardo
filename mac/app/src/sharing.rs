@@ -57,6 +57,10 @@ impl Sharing {
         &self.to
     }
 
+    pub fn is_on_their_plan(&self) -> bool {
+        self.is_on_their_plan
+    }
+
     /// The ones the user has not agreed to.
     pub fn new_to(&self, agreed: Option<&BTreeSet<String>>) -> Vec<&str> {
         let known = |name: &&str| agreed.is_some_and(|agreed| agreed.contains(*name));

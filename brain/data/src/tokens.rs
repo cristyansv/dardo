@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{fs, mem};
 
-use dardo_kernel::Tokens;
-use dardo_kernel::private;
+use dardo_kernel::price::{Price, Read};
+use dardo_kernel::{Tokens, private};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -51,6 +51,8 @@ impl Count {
                 input: before.input.saturating_add(used.input),
                 cached: before.cached.saturating_add(used.cached),
                 output: before.output.saturating_add(used.output),
+                microdollars: before.microdollars.saturating_add(used.microdollars),
+                unpriced: before.unpriced.saturating_add(used.unpriced),
             },
         }
     }
@@ -128,7 +130,26 @@ impl Drop for TokensToday {
 fn read(file: &Path) -> Count {
     let text = fs::read(file).ok();
     let count = text.and_then(|text| serde_json::from_slice(&text).ok());
-    count.unwrap_or_default()
+    let count: Count = count.unwrap_or_default();
+    Count {
+        tokens: with_money(count.tokens),
+        ..count
+    }
+}
+
+/// An older brain counted no money. Nearly all of such a day is of Sonnet 5.6.
+fn with_money(tokens: Tokens) -> Tokens {
+    if tokens.microdollars > 0 || tokens.unpriced > 0 {
+        return tokens;
+    }
+    let read = Read {
+        new: tokens.input.saturating_sub(tokens.cached),
+        cached: tokens.cached,
+        ..Read::default()
+    };
+    let price = Price::of("claude-sonnet-5-6", read);
+    let microdollars = price.map_or(0, |price| price.microdollars(tokens.output));
+    Tokens { microdollars, ..tokens }
 }
 
 #[cfg(test)]
@@ -144,6 +165,8 @@ mod tests {
         input: 5000,
         cached: 4000,
         output: 60,
+        microdollars: 5000,
+        unpriced: 0,
     };
 
     /// A folder, and a calendar that somebody turns.
@@ -163,6 +186,8 @@ mod tests {
             input: n * USED.input,
             cached: n * USED.cached,
             output: n * USED.output,
+            microdollars: n * USED.microdollars,
+            unpriced: 0,
         }
     }
 
@@ -192,10 +217,43 @@ mod tests {
             tokens.add(USED);
             assert_eq!(*tokens.follow().borrow(), times(n));
         }
-        let written = r#"{"day":"2026-12-22","input":15000,"cached":12000,"output":180}"#;
-        assert_eq!(file(&home).unwrap(), written);
+        assert_eq!(
+            file(&home).unwrap(),
+            r#"{"day":"2026-12-22","input":15000,"cached":12000,"output":180,"microdollars":15000,"unpriced":0}"#
+        );
         fs::write(home.path().join("tokens.json"), "half a").unwrap();
         assert_eq!(*open().follow().borrow(), Tokens::default(), "one cannot know");
+    }
+
+    /// As Sonnet 5.6, and all that did not come from its cache as plain input.
+    #[tokio::test]
+    async fn what_was_counted_before_there_were_prices_has_one_at_once() {
+        let (home, _, open) = calendar();
+        let before = r#"{"day":"2026-12-22","input":4700000,"cached":4500000,"output":28000}"#;
+        fs::write(home.path().join("tokens.json"), before).unwrap();
+        let tokens = open();
+        let microdollars = || tokens.follow().borrow().microdollars;
+        assert_eq!(microdollars(), 1_130_000);
+        tokens.add(USED);
+        assert_eq!(microdollars(), 1_135_000);
+        drop(tokens);
+        assert_eq!(open().follow().borrow().microdollars, 1_135_000);
+    }
+
+    #[tokio::test]
+    async fn what_has_no_known_price_never_gets_one() {
+        let (_home, _, open) = calendar();
+        let without = Tokens {
+            input: 9,
+            output: 1,
+            unpriced: 10,
+            ..Tokens::default()
+        };
+        for (used, microdollars, unpriced) in [(without, 0, 10), (USED, 5000, 10), (without, 5000, 20)] {
+            open().add(used);
+            let tokens = *open().follow().borrow();
+            assert_eq!((tokens.microdollars, tokens.unpriced), (microdollars, unpriced));
+        }
     }
 
     #[tokio::test]

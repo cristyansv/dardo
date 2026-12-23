@@ -64,7 +64,9 @@ request begins with opening one, and opens it while a model still reads the rest
 
 An app that shows how much the models read and write says `tokens` in its
 `capabilities`. It hears the sum of the day in `tokens.today`, at the start and
-each time it grows.
+each time it grows, and what that would cost at the prices of the API. While
+`unpriced` is more than zero it would cost more: the brain does not know the
+prices of every model.
 
 A line that `sends` is a Return or a click that sends what is written. An app that
 can read the field looks whether the text has left it, for 0.7 s at most, and

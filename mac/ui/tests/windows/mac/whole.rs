@@ -3,12 +3,14 @@
 use std::rc::Rc;
 
 use dardo_app::View;
+use dardo_protocol::brain::Tokens;
 use dardo_ui::testing::{Own, Shown, Window, Windows, samples};
 use objc2::{ClassType, MainThreadMarker};
 use objc2_app_kit::{NSAccessibility, NSButton, NSControl, NSPopUpButton, NSScreen, NSScroller, NSView, NSWindow};
 use objc2_foundation::{NSObjectProtocol, NSPoint};
 
 use super::look;
+use super::stage::Mac;
 
 type Case = (Window, Shown, View);
 
@@ -63,6 +65,28 @@ pub fn nothing_is_cut_off(mtm: MainThreadMarker) {
     };
     let cut = wrong(ours(), is_cut, mtm);
     assert!(cut.is_empty(), "{cut:#?}");
+}
+
+pub fn the_most_that_a_day_can_use_fits_in_the_menu(mtm: MainThreadMarker) {
+    let used = Tokens {
+        input: 888_000_000,
+        output: 888_000,
+        microdollars: 8_888_000_000,
+        ..Tokens::default()
+    };
+    let view = View {
+        tokens: Some((used, samples::NOW)),
+        ..samples::ready()
+    };
+    let windows = Windows::new(Rc::new(|_| {}), Rc::new(|| {}), mtm);
+    windows.show(Shown::Box.content(&view, &samples::own()), true);
+    let menu = windows.menu_box.open(None, Mac::default().display);
+    let page = menu.contentView().expect("a window has one");
+    page.layoutSubtreeIfNeeded();
+    for words in ["Tokens today", "888M in, 888k out, about $8888"] {
+        let all = look::saying(&page, words).toolTip();
+        assert!(all.is_none(), "{words} is cut");
+    }
 }
 
 pub fn everything_one_can_use_has_a_name_to_be_spoken(mtm: MainThreadMarker) {

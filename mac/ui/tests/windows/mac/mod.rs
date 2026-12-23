@@ -39,6 +39,7 @@ const TESTS: &[Test] = tests! {
         a_list_stays_where_one_scrolled_it;
     whole:
         nothing_is_cut_off
+        the_most_that_a_day_can_use_fits_in_the_menu
         everything_one_can_use_has_a_name_to_be_spoken
         a_window_is_as_high_as_its_page;
     app:

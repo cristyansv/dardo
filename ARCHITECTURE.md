@@ -54,7 +54,7 @@ A crate uses only those below it.
 | `server` | A session with an app: one task at a time, whoever asked for it |
 | `realtime` | A conversation with a service that hears, sees and speaks: Gemini, OpenAI, Qwen |
 | `live` | Claude Code, kept running, writes the whole way to what the user wants: in Live, and for one request |
-| `data` | The files of the user: notes about apps, logs, the record of what they asked for and what in it did not work, the tokens of today, their voice if they want it recorded |
+| `data` | The files of the user: notes about apps, logs, the record of what they asked for and what in it did not work, the tokens of today and what they would cost, their voice if they want it recorded |
 | `planner` | A task, from what the user asked to what happened |
 | `instant` | The phrases that need no model |
 | `models` | Who thinks: Claude Code, Codex, services with a key, servers of the user |
@@ -62,7 +62,7 @@ A crate uses only those below it.
 | `speech` | From sound to words, on this computer or with a service |
 | `gate` | Allow, ask or deny a line. One agent acts at a time, and a picture shows only what it may |
 | `http` | The one HTTP client: limits, streams, errors without secrets |
-| `kernel` | What everybody shares: settings, the clock, private files, what must not be shown, and the traits a part asks for |
+| `kernel` | What everybody shares: settings, the clock, private files, what must not be shown, what a request costs, and the traits a part asks for |
 | `lines` | The lines a model writes, the names of keys, the list of elements |
 | `picture` | Pictures of a screen: made, cut, compared, encoded |
 | `text` | What is a letter, a space or the same letter, for whatever must be safe, and the language somebody talks in |

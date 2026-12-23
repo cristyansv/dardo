@@ -1,6 +1,8 @@
-//! How much the models have read and written today, in one quiet line.
+//! How much the models have read and written today, and about what that would
+//! cost, in one quiet line.
 
-use dardo_app::View;
+use dardo_app::{Sharing, View};
+use dardo_protocol::brain::Tokens;
 
 use crate::clock::Day;
 use crate::own::Own;
@@ -12,11 +14,28 @@ pub fn used_today(view: &View, own: &Own) -> Option<Row> {
     if tokens.input + tokens.output == 0 || own.clock.day(at) != Day::Today {
         return None;
     }
-    let row = label("Tokens today").noted(format!("{} in · {} out", short(tokens.input), short(tokens.output)));
-    Some(match tokens.cached {
-        0 => row,
-        cached => row.hinted(format!("{} of what it read came from the cache.", short(cached))),
-    })
+    let mut says = format!("{} in, {} out", short(tokens.input), short(tokens.output));
+    let mut more = vec![];
+    if tokens.cached > 0 {
+        more.push(format!("{} of what it read came from the cache.", short(tokens.cached)));
+    }
+    if let Some(cost) = cost(&tokens) {
+        says += &format!(", about {cost}");
+        more.push(match view.sharing.as_ref().is_some_and(Sharing::is_on_their_plan) {
+            true => "At API prices. Your plan covers it.".into(),
+            false => "At API prices.".into(),
+        });
+    }
+    Some(label("Tokens today").noted(says).hinted(more.join("\n")))
+}
+
+/// `None`: less than a cent, or nobody knows what some of it costs.
+fn cost(tokens: &Tokens) -> Option<String> {
+    let dollars = tokens.microdollars as f64 / 1e6;
+    // What rounds up to ten dollars is said as those are.
+    let digits = if dollars < 9.995 { 2 } else { 0 };
+    let is_known = tokens.unpriced == 0 && dollars >= 0.01;
+    is_known.then(|| format!("${dollars:.digits$}"))
 }
 
 /// In two digits or three, whatever it is: 940, 4.1k, 12k, 1.2M.
@@ -34,16 +53,24 @@ fn short(count: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use dardo_protocol::brain::Tokens;
+    use dardo_kernel::Config;
 
     use super::*;
     use crate::testing::samples::{NOW, own, ready};
 
-    fn line(input: u64, cached: u64, output: u64, at: f64) -> Option<(String, String)> {
-        let tokens = Tokens { input, cached, output };
+    const USED: Tokens = Tokens {
+        input: 1_234_000,
+        cached: 1_100_000,
+        output: 34_000,
+        microdollars: 986_000,
+        unpriced: 0,
+    };
+
+    /// What it says, and under the pointer.
+    fn line(tokens: Tokens, at: f64, view: View) -> Option<(String, String)> {
         let view = View {
             tokens: Some((tokens, at)),
-            ..ready()
+            ..view
         };
         let row = used_today(&view, &own())?;
         assert_eq!(row.words, "Tokens today");
@@ -51,23 +78,62 @@ mod tests {
     }
 
     #[test]
-    fn it_says_what_went_in_and_out_and_more_under_the_pointer() {
-        let all = line(1_234_000, 1_100_000, 34_000, NOW);
-        let more = "1.1M of what it read came from the cache.";
-        assert_eq!(all, Some(("1.2M in · 34k out".into(), more.into())));
-        // Not every model tells them apart.
-        let plain = line(4100, 0, 89, NOW);
-        assert_eq!(plain, Some(("4.1k in · 89 out".into(), String::new())));
+    fn it_says_what_went_in_and_out_and_what_that_would_cost() {
+        let (note, tip) = line(USED, NOW, ready()).unwrap();
+        assert_eq!(note, "1.2M in, 34k out, about $0.99");
+        assert_eq!(
+            tip,
+            "1.1M of what it read came from the cache.\nAt API prices. Your plan covers it."
+        );
+        // Not every model tells what came from a cache, and not all have a price.
+        let plain = Tokens {
+            cached: 0,
+            unpriced: 1,
+            ..USED
+        };
+        let plain = line(plain, NOW, ready());
+        assert_eq!(plain, Some(("1.2M in, 34k out".into(), String::new())));
+    }
+
+    #[test]
+    fn who_has_a_key_pays_for_it() {
+        let config = Config {
+            provider: "anthropic:claude-haiku-5-5".into(),
+            ..Config::default()
+        };
+        let view = View {
+            sharing: Some(Sharing::of(&config, false)),
+            ..ready()
+        };
+        let tokens = Tokens { cached: 0, ..USED };
+        assert_eq!(line(tokens, NOW, view).unwrap().1, "At API prices.");
     }
 
     #[test]
     fn it_is_there_from_the_first_one_until_midnight() {
         assert!(used_today(&ready(), &own()).is_none(), "an older brain never says it");
-        assert_eq!(line(0, 0, 0, NOW), None);
+        assert_eq!(line(Tokens::default(), NOW, ready()), None);
         // It is four minutes past three in the afternoon.
         let midnight = NOW - 15.0 * 3600.0 - 4.0 * 60.0;
-        assert!(line(5, 0, 1, midnight).is_some());
-        assert_eq!(line(5, 0, 1, midnight - 1.0), None);
+        assert!(line(USED, midnight, ready()).is_some());
+        assert_eq!(line(USED, midnight - 1.0, ready()), None);
+    }
+
+    #[test]
+    fn money_has_cents_as_long_as_they_matter() {
+        for (microdollars, says) in [
+            (0, None),
+            (9_999, None),
+            (10_000, Some("$0.01")),
+            (2_099_000, Some("$2.10")),
+            (9_994_000, Some("$9.99")),
+            (9_995_000, Some("$10")),
+            (12_400_000, Some("$12")),
+            (1_234_567_890, Some("$1235")),
+        ] {
+            let tokens = Tokens { microdollars, ..USED };
+            assert_eq!(cost(&tokens).as_deref(), says, "{microdollars}");
+        }
     }
 
     #[test]

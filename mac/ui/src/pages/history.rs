@@ -143,14 +143,14 @@ fn about(task: &Task, clock: &Clock) -> String {
         mode_name(task.mode).to_owned(),
     ];
     match task.state {
-        State::Queued | State::Active => about.push("Goes on".into()),
-        State::Stopped => about.push("Stopped".into()),
+        State::Queued | State::Active => about.push("goes on".into()),
+        State::Stopped => about.push("stopped".into()),
         State::Done => {}
     }
     if let Some(ended) = task.ended {
         about.push(took(ended - task.started));
     }
-    about.join(" · ")
+    about.join(", ")
 }
 
 /// With how long it was, next to the longest one.
@@ -348,15 +348,15 @@ mod tests {
         assert!(
             said.starts_with(
                 "Send the invoice\n\
-                 Today 15:03 · Background · 12 s\n\
+                 Today 15:03, Background, 12 s\n\
                  The total is 420 euros."
             ),
             "{said}"
         );
         let one = samples::task("Find a train", "stopped", NOW - 60.0, vec![step("Looked", true)]);
-        assert!(words(one).contains("Today 15:03 · Background · Stopped · 12 s\n"));
+        assert!(words(one).contains("Today 15:03, Background, stopped, 12 s\n"));
         let one = samples::task("Find a train", "active", NOW - 60.0, vec![]);
-        assert!(words(one).ends_with("Today 15:03 · Background · Goes on"));
+        assert!(words(one).ends_with("Today 15:03, Background, goes on"));
     }
 
     #[test]

@@ -6,6 +6,7 @@ use std::rc::Rc;
 use async_stream::try_stream;
 use dardo_http::Http;
 use dardo_http::image::{Base64, MIME};
+use dardo_kernel::price::{Price, Read};
 use dardo_kernel::{Frame, Model, ModelError, Role, StreamTiming, Turn};
 use futures_util::stream::LocalBoxStream;
 use serde::Serialize;
@@ -148,6 +149,7 @@ pub fn read(event: &Value, timing: &StreamTiming) -> Result<Said, ModelError> {
             count(&timing.cached_tokens, usage, &["cache_read_input_tokens"]);
             // More than these only when nobody stops the reply.
             count(&timing.output_tokens, usage, &["output_tokens"]);
+            timing.price.set(price(&event["message"]));
         }
         Some("message_delta") => {
             count(&timing.output_tokens, &event["usage"], &["output_tokens"]);
@@ -163,6 +165,21 @@ pub fn read(event: &Value, timing: &StreamTiming) -> Result<Said, ModelError> {
         _ => {}
     }
     Ok(Said::Nothing)
+}
+
+/// Of the model that answers, whatever name it was asked by.
+fn price(message: &Value) -> Option<Price> {
+    let usage = &message["usage"];
+    let tokens = |count: &Value| count.as_u64().unwrap_or_default();
+    let hour = tokens(&usage["cache_creation"]["ephemeral_1h_input_tokens"]);
+    let read = Read {
+        new: tokens(&usage["input_tokens"]),
+        // Where nobody tells them apart, it is for five minutes, as usual.
+        five_minutes: tokens(&usage["cache_creation_input_tokens"]).saturating_sub(hour),
+        hour,
+        cached: tokens(&usage["cache_read_input_tokens"]),
+    };
+    Price::of(message["model"].as_str()?, read)
 }
 
 #[cfg(test)]
@@ -227,6 +244,35 @@ mod tests {
         assert_eq!(reply.unwrap(), "click 1 2\n");
         assert_eq!(counted(&timing), (Some(3412), Some(3000), Some(4)));
         assert!(timing.truncated.get() && timing.first_token().is_some() && timing.done().is_some());
+    }
+
+    /// As Claude Code tells it, and what it says that the request would cost:
+    /// 0.0024807 dollars.
+    #[tokio::test]
+    async fn a_reply_costs_what_the_model_that_gave_it_does() {
+        let costs = async |model: Value, kept: Value| {
+            let usage = json!({
+                "input_tokens": 2, "cache_creation_input_tokens": 415, "cache_read_input_tokens": 4067,
+                "cache_creation": kept, "output_tokens": 1,
+            });
+            let (_, timing) = reply(&[
+                json!({"type": "message_start", "message": {"model": model, "usage": usage}}),
+                json!({"type": "message_delta", "delta": {}, "usage": {"output_tokens": 41}}),
+            ])
+            .await;
+            let tokens = timing.tokens();
+            (tokens.microdollars, tokens.unpriced)
+        };
+        let sonnet = json!("claude-sonnet-5-6");
+        let hour = json!({"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 415});
+        assert_eq!(costs(sonnet.clone(), hour.clone()).await, (2481, 0));
+        let both = json!({"ephemeral_5m_input_tokens": 400, "ephemeral_1h_input_tokens": 15});
+        assert_eq!(costs(sonnet.clone(), both).await, (1881, 0));
+        // Where nobody tells them apart, it is for five minutes, as usual.
+        assert_eq!(costs(sonnet, json!(null)).await, (1858, 0));
+        for unknown in [json!("claude-next"), json!(null)] {
+            assert_eq!(costs(unknown, hour.clone()).await, (0, 2 + 415 + 4067 + 41));
+        }
     }
 
     /// It has read all the same.

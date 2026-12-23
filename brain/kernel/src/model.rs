@@ -14,6 +14,7 @@ use futures_util::stream::LocalBoxStream;
 use tokio::time::Instant;
 
 use crate::frame::Frame;
+use crate::price::Price;
 use crate::redact::redact;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +83,8 @@ pub struct StreamTiming {
     /// The part of `input_tokens` that it had kept, when it tells them apart.
     pub cached_tokens: Cell<Option<u64>>,
     pub output_tokens: Cell<Option<u64>>,
+    /// `None`: nobody here knows it.
+    pub price: Cell<Option<Price>>,
     /// The reply stopped at the token limit: its last line may be cut in the
     /// middle, so it is not run.
     pub truncated: Cell<bool>,
@@ -97,6 +100,7 @@ impl StreamTiming {
             input_tokens: Cell::new(None),
             cached_tokens: Cell::new(None),
             output_tokens: Cell::new(None),
+            price: Cell::new(None),
             truncated: Cell::new(false),
         }
     }
@@ -130,10 +134,17 @@ impl StreamTiming {
     /// What is known by now of what it used.
     pub fn tokens(&self) -> Tokens {
         let known = |tokens: &Cell<Option<u64>>| tokens.get().unwrap_or_default();
+        let (input, output) = (known(&self.input_tokens), known(&self.output_tokens));
+        let (microdollars, unpriced) = match self.price.get() {
+            Some(price) => (price.microdollars(output), 0),
+            None => (0, input.saturating_add(output)),
+        };
         Tokens {
-            input: known(&self.input_tokens),
+            input,
             cached: known(&self.cached_tokens),
-            output: known(&self.output_tokens),
+            output,
+            microdollars,
+            unpriced,
         }
     }
 }
@@ -277,6 +288,7 @@ impl std::error::Error for ModelError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::price::Read;
 
     #[test]
     fn a_busy_server_is_worth_one_more_try() {
@@ -327,5 +339,26 @@ mod tests {
         timing.mark_token();
         assert_eq!(timing.headers(), first);
         assert!(timing.first_token() > first);
+    }
+
+    #[test]
+    fn what_it_used_has_a_price_or_is_counted_as_without() {
+        let timing = StreamTiming::start();
+        assert_eq!(timing.tokens(), Tokens::default(), "nothing costs nothing");
+        timing.input_tokens.set(Some(3000));
+        timing.output_tokens.set(Some(1));
+        let tokens = timing.tokens();
+        assert_eq!((tokens.microdollars, tokens.unpriced), (0, 3001));
+        let read = Read {
+            new: 3000,
+            ..Read::default()
+        };
+        timing.price.set(Price::of("claude-sonnet-5-6", read));
+        // The end of the reply says how much it has become.
+        for (output, microdollars) in [(1, 6010), (50, 6500)] {
+            timing.output_tokens.set(Some(output));
+            let tokens = timing.tokens();
+            assert_eq!((tokens.microdollars, tokens.unpriced), (microdollars, 0));
+        }
     }
 }
