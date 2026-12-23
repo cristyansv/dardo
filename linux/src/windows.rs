@@ -111,9 +111,10 @@ impl PaintTracker {
         self.frames.contains_key(&frame)
     }
 
-    /// Start tracking a frame right after redirecting it (and creating its
-    /// Damage object). Its client area is `client`, relative to the frame;
-    /// `size` is the frame's geometry, so the first resize already counts.
+    /// Start tracking a redirected frame, once the report that comes with its
+    /// Damage object was heard. Its client area is `client`, relative to the
+    /// frame; `size` is the frame's geometry, so the first resize already
+    /// counts.
     pub fn track(&mut self, frame: u32, client: [i32; 4], size: [i32; 2]) {
         self.frames.insert(
             frame,

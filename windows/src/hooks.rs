@@ -46,17 +46,6 @@ pub fn pumped(get_message: i32) -> Pumped {
     }
 }
 
-/// When the hook thread dies, Esc twice can no longer be seen: the session
-/// stops as if the user pressed it (fail-safe), and the run ends.
-pub fn hooks_lost(t: f64) -> [UserEvent; 2] {
-    let esc = |t| UserEvent {
-        kind: UserEventKind::KeyDown { escape: true },
-        tag: 0,
-        t,
-    };
-    [esc(t), esc(t + 0.01)]
-}
-
 /// Input that stops a typed line in drive mode: a key or button press or a
 /// scroll by the user, not the agent's own tagged input. Releases and plain
 /// pointer moves do not count.
@@ -124,9 +113,6 @@ mod tests {
         assert_eq!(pumped(1), Pumped::Message);
         assert_eq!(pumped(0), Pumped::Quit);
         assert_eq!(pumped(-1), Pumped::Failed, "-1 is an error, not a message");
-        let mut a = InputArbiter::default();
-        let d: Vec<Decision> = hooks_lost(5.0).into_iter().map(|e| a.observe(e, false)).collect();
-        assert_eq!(d.last(), Some(&Decision::StopAll), "losing the hooks stops the session");
     }
 
     #[test]

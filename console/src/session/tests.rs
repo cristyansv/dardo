@@ -49,7 +49,7 @@ fn with(mode: Mode, app: Option<&str>, platform: Platform, change: impl FnOnce(&
         max_width: 1280,
     };
     World {
-        client: Client::new(terms, link, backends, Box::new(move || theirs.take())),
+        client: Client::new(terms, link, backends, Box::new(move || Ok(theirs.take()))),
         brain,
         fakes,
         user,
@@ -375,13 +375,19 @@ fn what_cannot_be_done_comes_back_with_the_reason() {
     let mut world = world(Mode::DryRun, None).at_work();
     for (line, why) in [
         ("click 5000 5", "outside screenshot"),
-        ("dance", "bad_command: unparsed"),
-        ("press #1", "bad_command"),
+        ("dance", "unparsed"),
+        ("press #1", ""),
         ("copy 0 0 20 20", "cannot copy"),
     ] {
         let result = world.does(&[line]).concat();
-        assert!(result.contains(why), "{line}: {result}");
-        assert_eq!(world.client.words(), [format!("{line}: not done, {result}")]);
+        assert!(
+            result.starts_with("bad_command") && result.contains(why),
+            "{line}: {result}"
+        );
+        // The user reads why, and no code.
+        let words = world.client.words().concat();
+        assert!(words.starts_with(&format!("“{line}” did not run: ")), "{words}");
+        assert!(words.contains(why) && !words.contains("bad_command"), "{words}");
     }
     let of_drive = json!({"cmd_id": "0", "line": "click 1 1", "frame_seq": 1, "mode": "drive"});
     world.brain.say("computer.commands", json!({ "cmds": [of_drive] }));
@@ -619,15 +625,31 @@ fn the_user_goes_before_the_next_line() {
         looked.set(looked.get() + 1);
         let kind = UserEventKind::MouseDown;
         let is_then = looked.get() == 3;
-        is_then
-            .then_some(UserEvent { kind, tag: 0, t: 1.0 })
-            .into_iter()
-            .collect()
+        let event = is_then.then_some(UserEvent { kind, tag: 0, t: 1.0 });
+        Ok(event.into_iter().collect())
     });
     let results = world.does(&["press a", "press b", "press c"]);
     let interrupted = "bad_command: interrupted by the user";
     assert_eq!(results, ["ok", interrupted, interrupted]);
     assert_eq!(world.posted().len(), 2);
+}
+
+#[test]
+fn it_ends_when_nobody_would_see_the_user_stop_it() {
+    // How often it still saw them: not at all, or up to the second line.
+    for (seen, done) in [(0, 0), (2, 1)] {
+        let mut world = world(Mode::Background, Some("Notes")).at_work();
+        let looks = Cell::new(0);
+        world.client.user = Box::new(move || match looks.replace(looks.get() + 1) < seen {
+            true => Ok(vec![]),
+            false => Err(UNSEEN.into()),
+        });
+        world.brain.ask_for(&["type \"a\"", "type \"b\""], 1);
+        assert_eq!(world.client.pump(Duration::ZERO), Err(UNSEEN.into()));
+        assert_eq!(world.posted().len(), done);
+        // Nor does it begin with something else.
+        assert_eq!(world.client.ask("again"), Err(UNSEEN.into()));
+    }
 }
 
 #[test]
@@ -665,10 +687,7 @@ fn a_window_that_took_nothing_is_explained_to_the_user() {
     .at_work();
     assert_eq!(world.does(&["click 1 1", "press a"]), ["off_target_window"; 2]);
     let words = world.client.words();
-    assert!(
-        words[0].starts_with("click 1 1: not done, off_target_window. Is that place"),
-        "{words:?}"
-    );
+    assert!(words[0].contains("that place is covered"), "{words:?}");
     assert!(words[1].contains("the field you mean"), "{words:?}");
 }
 
@@ -691,9 +710,28 @@ fn nothing_stays_held_when_it_ends() {
     assert!(held(brain_gone).is_empty());
 }
 
+/// What the protocol has, and before each of it something of a brain that
+/// knows more.
 #[test]
-fn what_nobody_understands_ends_the_session() {
-    let mut world = world(Mode::DryRun, None).at_work();
-    world.brain.say("no.such.event", json!({}));
-    assert!(world.client.pump(Duration::ZERO).is_err());
+fn nothing_the_brain_says_ends_the_session() {
+    let protocol = include_str!("../../../protocol/dardo-protocol.v1.json");
+    let protocol: Value = serde_json::from_str(protocol).unwrap();
+    let list = |of: &Value, name: &str| of[name].as_array().cloned().unwrap_or_default();
+    let mut world = world(Mode::DryRun, Some("Notes")).at_work();
+    let mut kinds = 0;
+    for about in protocol["$defs"].as_object().unwrap().values() {
+        if about["x-direction"] != "brain-to-client" {
+            continue;
+        }
+        for kind in list(about, "x-events") {
+            kinds += 1;
+            for data in list(about, "examples") {
+                world.brain.say("no.such.event", json!({}));
+                world.brain.say(kind.as_str().unwrap(), data.clone());
+                let heard = world.client.pump(Duration::ZERO);
+                assert!(matches!(heard, Ok(Some(_))), "{kind} {data}: {heard:?}");
+            }
+        }
+    }
+    assert_eq!(kinds, dardo_protocol::BRAIN_TO_CLIENT.len());
 }

@@ -8,14 +8,15 @@ use std::time::Duration;
 
 use dardo_gate::{Action, Landing, Verdict};
 use dardo_kernel::Frame;
+use dardo_lines::apps::is_terminal;
 use dardo_lines::{Command, Element, Place, Verb};
-use dardo_protocol::NotDone;
 use dardo_protocol::brain::Unread;
+use dardo_protocol::{Mode, NotDone};
 use tokio::time::sleep;
 
-use super::ended::{came_to_nothing, greyed_out};
+use super::ended::{came_to_nothing, greyed_out, not_seen};
 use super::{Miss, Parts, Runner, Step};
-use crate::forecast::{Planned, takes_no_text, types_a_text};
+use crate::forecast::{Planned, may_take_none, takes_no_text, text_of, types_a_text};
 use crate::hands::{Copied, Hands, Line, LineId, Ran};
 use crate::reaction::Before;
 use crate::refusal::{self, Refusal, lets_go};
@@ -128,6 +129,9 @@ impl Runner {
                 Ok(ran) => {
                     if self.is_greyed_out(cmd, &verdict, frame).await {
                         return Err(Miss::DidNothing(greyed_out(&verdict)));
+                    }
+                    if self.needs_a_look(cmd, &verdict).await {
+                        return Err(Miss::DidNothing(not_seen()));
                     }
                     let would_ask = verdict.action == Action::Confirm;
                     return Ok(Sent {
@@ -261,6 +265,26 @@ impl Runner {
             sleep(LOOKS_EVERY).await;
         }
         false
+    }
+
+    /// A model typed into something that may take no text, as a list, and its app
+    /// cannot say. In Background its window may be behind another, and no picture
+    /// shows the text.
+    async fn needs_a_look(&self, cmd: &Command, verdict: &Verdict) -> bool {
+        let Parts {
+            settings,
+            hands,
+            forecast,
+            clock,
+            ..
+        } = &self.parts;
+        let Some(text) = text_of(cmd) else { return false };
+        let is_sure = verdict.fast || verdict.target.as_ref().is_some_and(|into| !may_take_none(into));
+        if is_sure || settings.mode != Mode::Drive || settings.blind {
+            return false;
+        }
+        let into = hands.keys().await.filter(|into| may_take_none(into));
+        into.is_some_and(|into| !is_terminal(&into.app) && forecast.borrow_mut().needs_a_look(text, into, clock.now()))
     }
 
     /// They let the line go for this thing, and its app says that it is there

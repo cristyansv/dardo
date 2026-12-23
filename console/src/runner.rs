@@ -210,7 +210,7 @@ fn fake(args: &Args) -> Opened {
     Opened {
         backends,
         target,
-        user: Box::new(Vec::new),
+        user: Box::new(|| Ok(vec![])),
     }
 }
 

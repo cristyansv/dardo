@@ -16,7 +16,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Instant;
 
 use dardo_console::safety::{EVENT_TAG, UserEvent, UserEventKind};
-use dardo_console::session::UserMonitor;
+use dardo_console::session::{UNSEEN, UserMonitor};
 use dardo_protocol::Mode;
 
 /// XInput2 raw event types (XI2.h).
@@ -82,8 +82,9 @@ pub fn bound_trigger(shortcuts: &[(String, String)]) -> Result<String, String> {
 /// The app id Dardo registers with the portal before binding the stop
 /// shortcut: GNOME refuses BindShortcuts from an unregistered host app with
 /// "An app id is required". The portal accepts an id only when
-/// a `.desktop` file of that basename is installed, so DARDO_APP_ID names
-/// another one (for example the id a package manager gave the AppImage).
+/// a `.desktop` file of that basename is installed, and what it starts too.
+/// That is the one in `packaging/`; DARDO_APP_ID names another one (for
+/// example the id a package manager gave the AppImage).
 pub const DEFAULT_APP_ID: &str = "ai.dardo.app";
 
 pub fn app_id(env: Option<String>) -> String {
@@ -117,14 +118,11 @@ fn stop_events(t: f64) -> [UserEvent; 2] {
     [esc, esc]
 }
 
-/// The session's end of the monitor thread. A thread that dies (lost X
-/// connection, portal closed) is reported as a stop: the user would
-/// otherwise have no way to stop the agent.
+/// The session's end of the monitor thread.
 #[derive(Debug)]
 pub struct Monitor {
     signals: Receiver<Signal>,
     start: Instant,
-    dead: bool,
 }
 
 impl Monitor {
@@ -135,28 +133,21 @@ impl Monitor {
         Ok(Monitor {
             signals,
             start: Instant::now(),
-            dead: false,
         })
     }
 
-    /// What the user did since the last call. Never blocks.
-    pub fn drain(&mut self) -> Vec<UserEvent> {
+    /// What the user did since the last call. Never blocks. An error: the
+    /// thread is gone (lost X connection, portal closed).
+    pub fn drain(&mut self) -> Result<Vec<UserEvent>, String> {
         let mut out = Vec::new();
         loop {
             match self.signals.try_recv() {
                 Ok(Signal::User(e)) => out.push(e),
                 Ok(Signal::Stop) => out.extend(stop_events(self.start.elapsed().as_secs_f64())),
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    if !self.dead {
-                        self.dead = true;
-                        out.extend(stop_events(self.start.elapsed().as_secs_f64()));
-                    }
-                    break;
-                }
+                Err(TryRecvError::Empty) => return Ok(out),
+                Err(TryRecvError::Disconnected) => return Err(UNSEEN.into()),
             }
         }
-        out
     }
 }
 
@@ -165,7 +156,7 @@ impl Monitor {
 pub fn user(mode: Mode, monitor: Result<Monitor, String>) -> Result<UserMonitor, String> {
     match monitor {
         Ok(mut monitor) => Ok(Box::new(move || monitor.drain())),
-        Err(_) if mode.posts_nothing() => Ok(Box::new(Vec::new)),
+        Err(_) if mode.posts_nothing() => Ok(Box::new(|| Ok(vec![]))),
         Err(why) => Err(format!(
             "{} mode needs a way to stop Dardo (Esc twice on X11, the shortcut you confirm on Wayland), and there \
              is none: {why}",
@@ -185,6 +176,13 @@ mod tests {
         assert_eq!(app_id(None), DEFAULT_APP_ID);
         assert_eq!(app_id(Some("  ".into())), DEFAULT_APP_ID);
         assert_eq!(app_id(Some("io.example.Dardo".into())), "io.example.Dardo");
+    }
+
+    #[test]
+    fn the_package_has_the_file_of_that_id() {
+        let file = format!("{}/packaging/{DEFAULT_APP_ID}.desktop", env!("CARGO_MANIFEST_DIR"));
+        let starts = std::fs::read_to_string(&file).expect(&file);
+        assert!(starts.lines().any(|line| line == "Exec=dardo"), "{starts}");
     }
 
     #[test]
@@ -242,18 +240,20 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_or_the_end_of_the_watch_is_esc_twice_to_the_core() {
+    fn a_stop_is_esc_twice_to_the_core_and_the_end_of_the_watch_an_error() {
         let (mut monitor, system) = started();
-        assert!(monitor.drain().is_empty());
+        assert_eq!(monitor.drain(), Ok(vec![]));
         let key = from_raw(XI_RAW_KEY_PRESS, 38, 3, &[9], &[], 0.1).unwrap();
         system.send(Signal::User(key)).unwrap();
-        assert_eq!(monitor.drain(), [key]);
+        assert_eq!(monitor.drain(), Ok(vec![key]));
         system.send(shortcut_activated(STOP_SHORTCUT_ID).unwrap()).unwrap();
-        assert!(stops(monitor.drain()));
+        assert!(stops(monitor.drain().unwrap()));
         assert_eq!(shortcut_activated("other"), None);
         drop(system);
-        assert!(stops(monitor.drain()));
-        assert!(monitor.drain().is_empty(), "told once");
+        assert_eq!(
+            [monitor.drain(), monitor.drain()],
+            [Err(UNSEEN.into()), Err(UNSEEN.into())]
+        );
     }
 
     #[test]
@@ -261,7 +261,7 @@ mod tests {
         let none = || Monitor::start(|_| Err("An app id is required".into()));
         for mode in [Mode::DryRun, Mode::Guide] {
             let mut user = user(mode, none()).unwrap();
-            assert!((0..5).all(|_| user().is_empty()), "nobody stopped it");
+            assert!((0..5).all(|_| user() == Ok(vec![])), "nobody stopped it");
         }
         let why = user(Mode::Background, none()).err().unwrap();
         assert!(why.starts_with("background mode needs a way to stop"), "{why}");
@@ -269,7 +269,7 @@ mod tests {
         let (monitor, system) = started();
         let mut user = user(Mode::Background, Ok(monitor)).unwrap();
         system.send(Signal::Stop).unwrap();
-        assert!(stops(user()) && user().is_empty());
+        assert!(stops(user().unwrap()) && user() == Ok(vec![]));
     }
 
     #[test]

@@ -12,6 +12,7 @@ testing = ["dep:tempfile", "tokio/test-util"]
 
 [dependencies]
 dardo.workspace = true
+dardo-instant.workspace = true
 dardo-kernel.workspace = true
 dardo-lines.workspace = true
 dardo-picture.workspace = true

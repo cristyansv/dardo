@@ -506,6 +506,7 @@ mod tests {
             let by_a_model = ScriptedModel::new(["click 10 20\ntype \"llego tarde\"\ndone \"typed\"\n"]);
             let world = World::with(asked.clone(), by_a_model, judged_by_words());
             world.app.focused.replace(focused.clone());
+            world.app.clicked.replace(Some(named("AXTextArea", "Note")));
             say(&world, "Escribe llego tarde.").await;
             assert_eq!(world.app.lines(), lines, "{focused:?}");
             assert_eq!(world.app.values("task.updated", "state"), ["active", "done"]);

@@ -1,37 +1,50 @@
 //! What the roles and the states of AT-SPI mean here.
 
-/// The name of a role (Accessible.GetRoleName) as the console calls it.
-pub fn role(name: &str) -> &'static str {
-    match name {
-        "push button" | "toggle button" | "button" => "button",
-        "text" | "entry" | "editbar" | "password text" => "field",
-        "terminal" => "terminal", // not a text field for the focus floor: Return runs a command
-        "link" => "link",
-        "page tab" => "tab",
-        "menu item" | "check menu item" | "radio menu item" => "menuitem",
-        "table cell" => "cell",
-        "list item" | "table row" | "tree item" => "row",
-        "check box" => "checkbox",
-        "radio button" => "radio",
-        "combo box" => "combobox",
-        "slider" | "spin button" => "slider",
-        "label" | "static" | "paragraph" | "heading" | "caption" => "text",
-        "image" | "icon" => "image",
-        "frame" | "window" | "dialog" => "window",
+/// A role (AtspiRole) as the console calls it. By its number: GTK 4 has names
+/// of its own ("text box"), and a name can be a translated one.
+pub fn role(role: u32) -> &'static str {
+    match role {
+        // Also one that stays down, and one that opens a menu.
+        43 | 62 | 129 => "button",
+        // Text, entry, bar.
+        ROLE_PASSWORD_TEXT | 61 | 77 | 79 => "field",
+        60 => "terminal", // not a text field for the focus floor: Return runs a command
+        88 => "link",
+        37 => "tab",
+        // Also with a check mark or a dot.
+        8 | 35 | 45 => "menuitem",
+        56 => "cell",
+        // Of a list, a table, a tree.
+        32 | 90 | 91 => "row",
+        // Also a switch.
+        7 | 130 => "checkbox",
+        44 => "radio",
+        11 => "combobox",
+        // Also a number with two arrows.
+        51 | 52 => "slider",
+        // Label, paragraph, caption, heading, static.
+        29 | 73 | 81 | 83 | 116 => "text",
+        26 | 27 => "image",
+        ROLE_DIALOG | 23 | 69 => "window",
         _ => "group",
     }
 }
 
-// The numbers of a role (AtspiRole) are looked at besides its name, which can
-// be a translated one.
-pub const ROLE_PASSWORD_TEXT: u32 = 40;
 pub const ROLE_ALERT: u32 = 2;
 pub const ROLE_DIALOG: u32 = 16;
 pub const ROLE_FILE_CHOOSER: u32 = 19;
+pub const ROLE_MENU: u32 = 33;
+pub const ROLE_PASSWORD_TEXT: u32 = 40;
 
 /// Protected text, which is never read nor listed.
 pub fn is_secure(role: u32, name: &str) -> bool {
     role == ROLE_PASSWORD_TEXT || name == "password text"
+}
+
+/// Whether what is in it may be read. GTK 4 tells a hidden text in plain, and
+/// does not say that it is hidden: its fields have other names.
+pub fn may_be_read(name: &str) -> bool {
+    matches!(name, "text" | "entry" | "editbar" | "terminal")
 }
 
 /// A container whose title and text say what the buttons in it do. The
@@ -61,16 +74,16 @@ mod tests {
 
     #[test]
     fn a_role_has_a_plain_name() {
-        for (name, plain) in [
-            ("entry", "field"),
-            ("password text", "field"),
-            ("spin button", "slider"),
-            ("something new", "group"),
+        for (number, plain) in [
+            (79, "field"),
+            (ROLE_PASSWORD_TEXT, "field"),
+            (52, "slider"),
+            (1_000, "group"),
             // The brain takes a "field" for one that keeps the focus; Return
             // in a terminal runs a command.
-            ("terminal", "terminal"),
+            (60, "terminal"),
         ] {
-            assert_eq!(role(name), plain);
+            assert_eq!(role(number), plain);
         }
     }
 

@@ -1,0 +1,3 @@
+- You act in the windows of one app while the user goes on with their own mouse and keyboard, and it is reached by its elements only: press #N and type #N "text". Of the commands above, every key, everything with X Y and type without #N do not reach it.
+- When what you need is not in the list, press what leads to it, such as a menu, a tab or a button. When nothing does, tell the user with say what they have to do.
+- Never use destructive shell commands.

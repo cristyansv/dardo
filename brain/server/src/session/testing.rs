@@ -251,6 +251,8 @@ pub struct App {
     /// not answer.
     pub there: RefCell<Option<Value>>,
     pub focused: RefCell<Option<Value>>,
+    /// What has the keys after the next click, when that is something else.
+    pub clicked: RefCell<Option<Value>>,
     /// The apps that `open` finds by their name.
     pub apps: RefCell<Vec<&'static str>>,
     /// How long it takes to say so.
@@ -275,6 +277,13 @@ impl App {
                 let stays = self.stays_unsent.get() && data["cmds"][0]["sends"] == true;
                 let error = self.fails.borrow_mut().pop_front().or(stays.then_some("still_there"));
                 sleep(self.takes.get()).await;
+                if data["cmds"][0]["line"]
+                    .as_str()
+                    .is_some_and(|line| line.starts_with("click "))
+                    && let Some(field) = self.clicked.take()
+                {
+                    self.focused.replace(Some(field));
+                }
                 let observed = self.unread.get().map(|_| json!({"unread": true}));
                 let result = json!({
                     "cmd_id": data["cmds"][0]["cmd_id"], "ok": error.is_none(), "at": 1.0, "error": error,
@@ -451,6 +460,7 @@ impl World {
             draws_in: Cell::default(),
             there: RefCell::default(),
             focused: RefCell::default(),
+            clicked: RefCell::default(),
             apps: RefCell::default(),
             tells_in: Cell::default(),
             says_yes: Cell::default(),

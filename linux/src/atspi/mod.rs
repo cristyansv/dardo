@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use dardo_console::plan::Mapping;
 use dardo_console::privacy::{AxNode, ProcessProbe, TargetBinding};
 
-use self::roles::{has_state, is_dialog, is_secure, role, state};
+use self::roles::{ROLE_MENU, has_state, is_dialog, is_secure, may_be_read, role, state};
 
 /// An accessible object: D-Bus unique name of its application plus object path.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -39,6 +39,9 @@ pub struct NodeInfo {
     pub interfaces: Vec<String>,
     /// Component.GetExtents in screen coordinates, when it has Component.
     pub extents: Option<[i32; 4]>,
+    /// The same in its window, when it has no place on the screen: GTK 4 does
+    /// not know where its windows are.
+    pub in_window: Option<[i32; 4]>,
 }
 
 impl NodeInfo {
@@ -75,8 +78,31 @@ pub trait Source {
 pub const MAX_NODES: usize = 3000;
 pub const MAX_DEPTH: usize = 48;
 pub const MAX_TEXT: i32 = 500;
-/// Actions tried in order for `press #N`.
-pub const PRESS_ACTIONS: [&str; 6] = ["click", "press", "activate", "toggle", "jump", "open"];
+/// Actions tried in order for `press #N`. The last ones are of a page in
+/// Firefox or Chromium, where each says what a click on the element does.
+pub const PRESS_ACTIONS: [&str; 12] = [
+    "click",
+    "press",
+    "activate",
+    "toggle",
+    "jump",
+    "open",
+    "check",
+    "uncheck",
+    "cycle",
+    "select",
+    "switch",
+    "clickancestor",
+];
+
+/// How long a text is for the toolkit that takes it. It cuts it there.
+pub fn text_length(text: &str, toolkit: &str) -> usize {
+    match toolkit {
+        "Qt" => text.encode_utf16().count(),
+        // Bytes, in GTK 4 and for whoever is behind ATK.
+        _ => text.len(),
+    }
+}
 
 /// Index of the first `preferred` action of an element with `count`
 /// actions, matched on each action's untranslated name (Action.GetName).
@@ -167,15 +193,20 @@ impl Walk<'_> {
             return None;
         }
         let secure = is_secure(info.role, &info.role_name);
-        let extents = info.extents.map(|extents| extents.map(f64::from));
+        let role = match info.role {
+            _ if secure => "field",
+            // The name of a menu, to open it. The menu around the items does nothing.
+            ROLE_MENU if info.has("Action") => "menuitem",
+            number => role(number),
+        };
         let mut node = AxNode {
-            role: if secure { "field" } else { role(&info.role_name) }.into(),
+            role: role.into(),
             title: some(&info.name),
             label: some(&info.description),
             enabled: has_state(&info.states, state::ENABLED) || has_state(&info.states, state::SENSITIVE),
             secure,
             owner: Some(self.target),
-            rect: extents.map_or([0; 4], |extents| self.picture.to_picture(extents)),
+            rect: self.place(&info),
             ..AxNode::default()
         };
         // Of protected text nobody asks what it says or what is in it.
@@ -183,7 +214,7 @@ impl Walk<'_> {
             return Some(node);
         }
         node.dialog = is_dialog(info.role, &info.role_name);
-        if matches!(&node.role[..], "field" | "terminal") && info.has("Text") {
+        if matches!(role, "field" | "terminal") && may_be_read(&info.role_name) && info.has("Text") {
             node.value = self.src.text(obj, MAX_TEXT);
         }
         self.listed.push(Listed {
@@ -199,6 +230,16 @@ impl Walk<'_> {
             }
         }
         Some(node)
+    }
+
+    /// In the picture, which begins where the window does.
+    fn place(&self, info: &NodeInfo) -> [i64; 4] {
+        let [left, top, ..] = self.picture.region;
+        let place = match info.in_window {
+            Some([x, y, w, h]) => Some([left + f64::from(x), top + f64::from(y), w.into(), h.into()]),
+            None => info.extents.map(|extents| extents.map(f64::from)),
+        };
+        place.map_or([0; 4], |place| self.picture.to_picture(place))
     }
 }
 
@@ -293,6 +334,66 @@ mod tests {
             press_action_index(2, &localized, |_: i32| None, &PRESS_ACTIONS),
             Some(1)
         );
+    }
+
+    #[test]
+    fn what_a_page_offers_for_a_click_is_a_press() {
+        for (name, is_press) in [("check", true), ("clickAncestor", true), ("expand", false)] {
+            let found = press_action_index(1, &[], |_: i32| Some(name.into()), &PRESS_ACTIONS);
+            assert_eq!(found, is_press.then_some(0), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_text_is_as_long_as_its_toolkit_counts() {
+        assert_eq!(text_length("año 😀", "gtk"), 9);
+        assert_eq!(text_length("año 😀", "Qt"), 6);
+    }
+
+    /// One more element in the window of the fixture.
+    fn add(bus: &mut FakeBus, role_name: &str, role: u32, name: &str, change: impl FnOnce(&mut NodeInfo)) {
+        let at = obj(":1.5", name);
+        let place = [0, 0, 20, 20];
+        bus.add(at.clone(), role_name, role, name, place, vec![], Some("what is in it"));
+        change(&mut bus.nodes.get_mut(&at).unwrap().0);
+        bus.nodes.get_mut(&obj(":1.5", "/w")).unwrap().1.push(at);
+    }
+
+    /// The last rows of the table, as the brain gets them.
+    fn last_rows<const N: usize>(bus: &mut FakeBus) -> [(String, String, Option<String>, [i64; 4]); N] {
+        let target = TargetBinding { pid: 10, start_time: 7 };
+        let probe = Alive(HashMap::from([(10, 7)]));
+        let (roots, _) = read_tree(bus, target, &probe, picture([400, 300])).unwrap();
+        let (table, _) = element_table(&roots, target, [400, 300]);
+        let rows = table[table.len() - N..].iter().cloned();
+        let rows = rows.map(|row| (row.role, row.title.unwrap(), row.value, [row.x, row.y, row.w, row.h]));
+        rows.collect::<Vec<_>>().try_into().unwrap()
+    }
+
+    /// It has names of its own for the roles, does not know where its windows
+    /// are, and tells a hidden text in plain.
+    #[test]
+    fn an_app_of_gtk_4_is_listed_and_its_fields_are_not_read() {
+        let mut bus = FakeBus::fixture();
+        let place = [30, 250, 90, 20];
+        add(&mut bus, "text box", 79, "Code", |info| info.in_window = Some(place));
+        add(&mut bus, "checkbox", 7, "I agree", |info| info.in_window = Some(place));
+        let row = |role: &str, title: &str| (role.into(), title.into(), None, place.map(i64::from));
+        assert_eq!(last_rows(&mut bus), [row("field", "Code"), row("checkbox", "I agree")]);
+        assert!(!bus.text_reads.contains(&obj(":1.5", "Code")));
+    }
+
+    #[test]
+    fn a_menu_is_what_opens_it_and_not_what_is_around_its_items() {
+        let mut bus = FakeBus::fixture();
+        for (name, acts) in [("File", true), ("Around", false)] {
+            add(&mut bus, "menu", ROLE_MENU, name, |info| {
+                info.extents = Some([110, 390, 20, 10]);
+                info.interfaces.extend(acts.then(|| "org.a11y.atspi.Action".into()));
+            });
+        }
+        let [plug, file] = last_rows(&mut bus);
+        assert_eq!((&plug.1[..], &file.0[..], &file.1[..]), ("Plug", "menuitem", "File"));
     }
 
     #[test]

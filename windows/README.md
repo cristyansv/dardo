@@ -14,11 +14,19 @@ As it starts, Dardo only tells what it would do. `--mode background` lets
 it act, in the one app `--private` names, without your mouse; `--mode guide`
 explains. `--fake` tries it on a screen that is none, on any system.
 
-Whoever names no model gets the first that works: a key in the environment,
-the Claude or ChatGPT plan of a Claude Code or Codex CLI that is signed in, or
-Ollama. Before the first picture Dardo says who gets to see what, and asks
-for your yes, once per service (kept in `%USERPROFILE%\.dardo`). Esc twice
-stops everything.
+In the background the app gets clicks, drags, text and single keys. No shortcut
+such as Ctrl+S reaches it and nothing stays held down, so Dardo goes through
+its menus and buttons. It opens no app and finds no tab by its name, as the app
+for the Mac does. And what you did not ask for, such as to send or delete
+something, it does not do: a terminal has no way to ask you. It says what it
+left.
+
+Whoever names no model gets the first that works: a key in the environment, or
+Ollama. The plan of a Claude Code or Codex CLI is not used on Windows: Dardo
+only runs one that nobody else could have put there, and here it cannot tell
+whose file it is. Before the first picture Dardo says who gets to see what,
+and asks for your yes, once per service (kept in `%USERPROFILE%\.dardo`).
+Esc twice stops everything.
 
 `--private` takes the name of the program (`notepad`) and picks its topmost
 window. An app from the Store is found by its own program (`CalculatorApp`),
@@ -39,9 +47,9 @@ Windows.
 | Pictures of a display | Windows.Graphics.Capture of the monitor, read back through D3D11 | `frame.rs`, console `canvas.rs` |
 | Pictures of one app | one capture per window of the app, put on black; a window handed to another app in between is left out | `winlist`, console `canvas.rs` and `privacy.rs` |
 | Elements | UI Automation, `ElementFromHandleBuildCache` on the app's windows. What a password field holds, or anything below one, is never read | `uia.rs` |
-| Hands, background | `InvokePattern`, `TogglePattern`, `SelectionItemPattern`, `ExpandCollapsePattern`, `ValuePattern.SetValue` and `SetFocus`; for points and keys, messages to the app's own windows. The pointer never moves | `uia.rs`, `background.rs` |
+| Hands, background | `InvokePattern`, `TogglePattern`, `SelectionItemPattern`, `ExpandCollapsePattern` and `ValuePattern.SetValue`; for points and keys, messages to the app's own windows. The pointer never moves | `uia.rs`, `background.rs` |
 | Hands, drive | `SendInput`, every record marked as the agent's | `keys` |
-| The user | `WH_KEYBOARD_LL` and `WH_MOUSE_LL` on a thread of their own, which swallow nothing. If Windows takes the hooks away, the session stops | `hooks.rs` |
+| The user | `WH_KEYBOARD_LL` and `WH_MOUSE_LL` on a thread of their own, which swallow nothing. If that thread ends, so does Dardo. But Windows drops a hook that takes too long without saying so, and then Esc is not seen | `hooks.rs` |
 
 Drive mode, with your mouse and keyboard, is written and tested but not
 offered: nobody has seen it on a real desktop, and in a terminal you have no
@@ -80,7 +88,7 @@ checkout is too long for the linker: set `CARGO_TARGET_DIR` to a short folder.
 
 ```
 pwsh windows/packaging/build-msi.ps1
-pwsh windows/packaging/check-msi.ps1 -Msi windows/packaging/out/Dardo-0.3.0-x64.msi
+pwsh windows/packaging/check-msi.ps1 -Msi windows/packaging/out/Dardo-<version>-x64.msi
 ```
 
 The first builds `Dardo-<version>-x64.msi` with WiX 5: `dardo.exe` in

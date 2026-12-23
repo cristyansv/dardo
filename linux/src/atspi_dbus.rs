@@ -11,7 +11,7 @@ use serde::de::DeserializeOwned;
 use zbus::blocking::Connection;
 use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Type, Value};
 
-use crate::atspi::{NodeInfo, ObjRef, Source, press_action_index};
+use crate::atspi::{NodeInfo, ObjRef, Source, press_action_index, text_length};
 
 const REGISTRY: &str = "org.a11y.atspi.Registry";
 const ROOT: &str = "/org/a11y/atspi/accessible/root";
@@ -20,8 +20,10 @@ const COMPONENT: &str = "org.a11y.atspi.Component";
 const TEXT: &str = "org.a11y.atspi.Text";
 const EDITABLE: &str = "org.a11y.atspi.EditableText";
 const ACTION: &str = "org.a11y.atspi.Action";
-/// ATSPI_COORD_TYPE_SCREEN.
+const APPLICATION: &str = "org.a11y.atspi.Application";
+/// ATSPI_COORD_TYPE_SCREEN and ATSPI_COORD_TYPE_WINDOW.
 const COORD_SCREEN: u32 = 0;
+const COORD_WINDOW: u32 = 1;
 /// A busy application must not stall the client.
 const CALL_TIMEOUT: Duration = Duration::from_millis(1500);
 
@@ -132,13 +134,13 @@ impl Source for DbusSource {
     fn info(&mut self, o: &ObjRef) -> Result<NodeInfo, String> {
         let (b, p) = (o.bus.as_str(), o.path.as_str());
         let interfaces: Vec<String> = self.call(b, p, ACCESSIBLE, "GetInterfaces", &())?;
-        let extents = if interfaces.iter().any(|i| i == COMPONENT) {
-            self.call::<_, (i32, i32, i32, i32)>(b, p, COMPONENT, "GetExtents", &(COORD_SCREEN,))
-                .ok()
-                .map(|(x, y, w, h)| [x, y, w, h])
-        } else {
-            None
+        let extents = |of: u32| {
+            let place = self.call::<_, (i32, i32, i32, i32)>(b, p, COMPONENT, "GetExtents", &(of,));
+            place.ok().map(|(x, y, w, h)| [x, y, w, h])
         };
+        let has_place = interfaces.iter().any(|i| i == COMPONENT);
+        let on_screen = has_place.then(|| extents(COORD_SCREEN)).flatten();
+        let is_nowhere = matches!(on_screen, Some([0, 0, ..]));
         Ok(NodeInfo {
             role: self.call(b, p, ACCESSIBLE, "GetRole", &())?,
             role_name: self.call(b, p, ACCESSIBLE, "GetRoleName", &())?,
@@ -146,7 +148,8 @@ impl Source for DbusSource {
             description: self.prop(b, p, ACCESSIBLE, "Description").unwrap_or_default(),
             states: self.call(b, p, ACCESSIBLE, "GetState", &())?,
             interfaces,
-            extents,
+            extents: on_screen,
+            in_window: is_nowhere.then(|| extents(COORD_WINDOW)).flatten(),
         })
     }
 
@@ -168,7 +171,7 @@ impl Source for DbusSource {
     fn do_action(&mut self, o: &ObjRef, preferred: &[&str]) -> Result<(), String> {
         let actions: Vec<(String, String, String)> = self.call(&o.bus, &o.path, ACTION, "GetActions", &())?;
         if actions.is_empty() {
-            return Err("bad_command: the element has no action".into());
+            return Err("not_in_background: the element has no action".into());
         }
         // GetActions lists the names in the desktop's language; GetName(i)
         // is the untranslated one that `preferred` holds.
@@ -177,7 +180,7 @@ impl Source for DbusSource {
         // Only a known press-like action: the first action of an unknown
         // element could do anything (delete, expand, open a menu).
         let index = press_action_index(actions.len(), &localized, untranslated, preferred)
-            .ok_or("bad_command: the element has no press action (click, press, activate, toggle, jump or open)")?;
+            .ok_or("not_in_background: the element has no press action")?;
         let ok: bool = self.call(&o.bus, &o.path, ACTION, "DoAction", &(index,))?;
         if ok {
             Ok(())
@@ -202,7 +205,8 @@ impl Source for DbusSource {
         } else {
             self.prop(&o.bus, &o.path, TEXT, "CharacterCount").unwrap_or(0)
         };
-        let length = text.chars().count() as i32;
+        let toolkit: String = self.prop(&o.bus, ROOT, APPLICATION, "ToolkitName").unwrap_or_default();
+        let length = text_length(text, &toolkit) as i32;
         let ok: bool = self.call(&o.bus, &o.path, EDITABLE, "InsertText", &(position, text, length))?;
         if ok {
             Ok(())

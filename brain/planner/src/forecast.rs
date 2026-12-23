@@ -20,6 +20,10 @@ use futures_util::future::{FutureExt, LocalBoxFuture, Shared, join_all};
 
 use crate::hands::Report;
 
+/// A sheet gets one text after another. Whoever types another one there within so
+/// many seconds has seen that it takes them.
+const HAS_SEEN_IT_FOR: f64 = 30.0;
+
 /// What the app says, when it is asked.
 type Asked = LocalBoxFuture<'static, Option<Arc<Element>>>;
 
@@ -98,6 +102,16 @@ pub struct Forecast {
     /// A line planned this turn moves focus: the client's report is old.
     report_is_old: bool,
     held: BTreeSet<Hold>,
+    /// The last text that went into something whose app does not say that it takes
+    /// one, and when.
+    unsure: Option<Unsure>,
+}
+
+#[derive(Debug)]
+struct Unsure {
+    into: Arc<Element>,
+    text: String,
+    at: f64,
 }
 
 impl Forecast {
@@ -109,7 +123,26 @@ impl Forecast {
             focus: None,
             report_is_old: false,
             held: BTreeSet::new(),
+            unsure: None,
         }
+    }
+
+    /// This text went `into` something, and its app does not say that it takes
+    /// one. Whether anybody has to look if it is there, before the next line runs.
+    /// Whoever types the same once more did not find it.
+    pub fn needs_a_look(&mut self, text: &str, into: Arc<Element>, now: f64) -> bool {
+        let is_seen = |last: Unsure| {
+            (&last.into.role, &last.into.app) == (&into.role, &into.app)
+                && last.text != text
+                && now - last.at < HAS_SEEN_IT_FOR
+        };
+        let is_seen = self.unsure.take().is_some_and(is_seen);
+        self.unsure = Some(Unsure {
+            into,
+            text: text.to_owned(),
+            at: now,
+        });
+        !is_seen
     }
 
     /// Other lines ran before, and the user may have done anything since. The
@@ -247,14 +280,28 @@ impl Forecast {
     }
 }
 
-/// More than a Tab or a Return, and for whatever has the keys.
+/// What it types into whatever has the keys, when that is more than a Tab or a
+/// Return.
+pub fn text_of(cmd: &Command) -> Option<&str> {
+    match &cmd.verb {
+        Verb::Type(text) if !text.trim().is_empty() => Some(text),
+        _ => None,
+    }
+}
+
 pub fn types_a_text(cmd: &Command) -> bool {
-    matches!(&cmd.verb, Verb::Type(text) if text.chars().any(|c| !c.is_whitespace()))
+    text_of(cmd).is_some()
 }
 
 /// Its app says so, as of a page to read or a button.
 pub fn takes_no_text(element: &Element) -> bool {
     element.takes_text == Some(false)
+}
+
+/// It is no field, and its app does not say whether it takes a text, as of a
+/// list or a game.
+pub fn may_take_none(element: &Element) -> bool {
+    element.takes_text.is_none() && !takes_text(element)
 }
 
 /// It types, or presses whatever has the keys.
@@ -763,6 +810,28 @@ mod tests {
         assert_eq!(held("release cmd"), "cmd+shift");
         assert_eq!(held("release all"), "shift");
         assert_eq!(held("wait 1"), "");
+    }
+
+    #[test]
+    fn a_sheet_that_took_a_text_a_moment_ago_needs_no_look() {
+        let mut forecast = forecast();
+        let mut needs_a_look = |text: &str, role: &str, app: &str, now| {
+            let element = Element {
+                role: role.into(),
+                app: app.into(),
+                ..Element::default()
+            };
+            forecast.needs_a_look(text, Arc::new(element), now)
+        };
+        assert!(needs_a_look("milk", "AXCell", "sheets", 100.0));
+        assert!(!needs_a_look("bread", "AXCell", "sheets", 102.0));
+        assert!(!needs_a_look("eggs", "AXCell", "sheets", 130.0));
+        // It did not find it there.
+        assert!(needs_a_look("eggs", "AXCell", "sheets", 131.0));
+        assert!(!needs_a_look("salt", "AXCell", "sheets", 132.0));
+        assert!(needs_a_look("rice", "AXTable", "sheets", 133.0));
+        assert!(needs_a_look("oil", "AXTable", "mail", 134.0));
+        assert!(needs_a_look("tea", "AXTable", "mail", 170.0));
     }
 
     #[test]

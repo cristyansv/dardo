@@ -10,7 +10,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC, MapVirtualKeyW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GUITHREADINFO, GetGUIThreadInfo, GetWindowThreadProcessId, PostMessageW, WindowFromPoint,
+    CS_DBLCLKS, GCL_STYLE, GUITHREADINFO, GetClassLongW, GetGUIThreadInfo, GetWindowThreadProcessId, PostMessageW,
+    WindowFromPoint,
 };
 
 use super::owned_by;
@@ -63,6 +64,8 @@ fn post(h: HWND, msg: u32, wparam: usize, lparam: isize) -> Result<(), String> {
 pub(super) fn send(events: &[PlannedEvent], target: TargetBinding) -> Result<(), String> {
     let msgs = background::messages(events)?;
     let mut focus: Option<HWND> = None;
+    // Where a button went down. It gets the rest of the drag too.
+    let mut pressed: Option<HWND> = None;
     for m in msgs {
         match m {
             Msg::Mouse { msg, x, y, wparam } => {
@@ -71,15 +74,18 @@ pub(super) fn send(events: &[PlannedEvent], target: TargetBinding) -> Result<(),
                     y: y.floor() as i32,
                 };
                 // SAFETY: plain queries; the result is checked before use.
-                let h = unsafe { WindowFromPoint(screen) };
+                let h = pressed.unwrap_or_else(|| unsafe { WindowFromPoint(screen) });
                 if !owned_by(h, target) {
                     return Err("off_target_window".into());
                 }
+                pressed = (wparam != 0).then_some(h);
                 let mut client = screen;
                 // SAFETY: valid window and out pointer.
-                unsafe {
+                let class = unsafe {
                     let _ = ScreenToClient(h, &mut client);
-                }
+                    GetClassLongW(h, GCL_STYLE)
+                };
+                let msg = background::for_class(msg, class & CS_DBLCLKS.0 != 0);
                 post(h, msg, wparam, background::point_lparam(client.x, client.y))?;
             }
             Msg::Wheel { msg, x, y, delta } => {

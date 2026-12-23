@@ -4,6 +4,9 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::iter;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use dardo_console::backend::{Capture, Frame};
 use dardo_console::canvas::Canvas;
@@ -19,6 +22,9 @@ use x11rb::wrapper::ConnectionExt as _;
 use super::{X11, e};
 use crate::proc::ProcProbe;
 use crate::windows::{self, Owned, PaintTracker, X11Window};
+
+/// How long an app has to draw its window again before it is looked at later.
+const DRAWS_IN: Duration = Duration::from_millis(300);
 
 pub struct X11Capture {
     x: X11,
@@ -82,7 +88,7 @@ impl X11Capture {
     }
 
     /// Redirect a frame, watch it for drawing (Damage) and for map and size
-    /// changes (StructureNotify), and ask the app to repaint it all.
+    /// changes (StructureNotify), and let the app repaint it all.
     fn redirect(&self, window: &X11Window, client: [i32; 4]) -> Result<(), String> {
         let c = &self.x.conn;
         // Read before the redirect: a resize in between leaves a stale
@@ -97,17 +103,39 @@ impl X11Capture {
             &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY),
         )
         .map_err(e)?;
-        // Created after the redirect: the server's seed copy is never
-        // reported, only drawing that happens from now on.
         let damage = c.generate_id().map_err(e)?;
         c.damage_create(damage, window.frame, damage::ReportLevel::BOUNDING_BOX)
             .map_err(e)?;
-        c.clear_area(true, window.id, 0, 0, 0, 0).map_err(e)?;
         self.redirected.borrow_mut().insert(window.frame, damage);
-        self.paint
-            .borrow_mut()
-            .track(window.frame, client, [geo.width.into(), geo.height.into()]);
+        // The server reports the whole window at once, its seed copy
+        // included. That is heard before the window is tracked: only what is
+        // drawn from now on counts.
+        self.pump()?;
+        let size = [geo.width.into(), geo.height.into()];
+        self.paint.borrow_mut().track(window.frame, client, size);
+        if self.is_composited() {
+            self.paint.borrow_mut().on_damage(window.frame, client);
+            return Ok(());
+        }
+        // A window in the window is cleared by itself.
+        let inside = c.query_tree(window.id).map_err(e)?.reply().map_err(e)?.children;
+        for part in iter::once(window.id).chain(inside) {
+            c.clear_area(true, part, 0, 0, 0, 0).map_err(e)?;
+        }
+        let until = Instant::now() + DRAWS_IN;
+        while !self.paint.borrow().painted(window.frame) && Instant::now() < until {
+            sleep(Duration::from_millis(10));
+            self.pump()?;
+        }
         Ok(())
+    }
+
+    /// With a compositor every window has a pixmap of its own from the start,
+    /// and no other window was ever copied into it.
+    fn is_composited(&self) -> bool {
+        let owner = self.x.conn.get_selection_owner(self.x.atoms.compositor).ok();
+        let owner = owner.and_then(|owner| owner.reply().ok());
+        owner.is_some_and(|reply| reply.owner != x11rb::NONE)
     }
 
     /// Apply every pending Damage, map and configure event.

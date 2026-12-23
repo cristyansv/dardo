@@ -180,9 +180,13 @@ pub fn way_around(error: &str, mode: Mode) -> Option<&'static str> {
              an element listed this turn, or a place that you can see."
         }
         NotDone::BackgroundFocus => {
-            "focusing that element would bring its app to the front, which Background mode never does. Click it by its \
-             position, or type into it with type #N; if it really needs focus, say so with say and ask the user to \
-             switch to Drive mode."
+            "focusing that element would bring its app to the front, which Background mode never does. To write into it, \
+             type #N \"text\" is enough: it needs no focus. If something else needs it, tell the user with say what they \
+             have to do."
+        }
+        NotDone::NotInBackground => {
+            "that does not reach an app in the background, and nothing was done. Use another element listed this turn \
+             (press #N, type #N \"text\"), or tell the user with say what they have to do."
         }
         NotDone::NoEcho => "the text did go out, maybe to something else: look before you type it once more.",
         _ => return None,
@@ -268,9 +272,13 @@ mod tests {
                 "open_not_found: but this computer has \"Paint 2026\"",
                 "as it stands there",
             ),
+            ("not_in_background: no shortcuts", "press #N"),
+            ("background_focus: it would come to the front", "type #N"),
         ] {
             let told = way_around(error, Mode::Background).unwrap();
             assert!(told.contains(advice), "{told}");
+            // Who refuses these has no other mode that acts.
+            assert!(!told.contains("Drive"), "{told}");
         }
         for error in [
             "off_target_window: a gap",

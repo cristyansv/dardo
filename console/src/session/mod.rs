@@ -40,7 +40,11 @@ pub struct Terms {
 }
 
 /// What the user did with the mouse and the keyboard since it was last asked.
-pub type UserMonitor = Box<dyn FnMut() -> Vec<UserEvent>>;
+/// An error, [`UNSEEN`], once nobody sees that any more.
+pub type UserMonitor = Box<dyn FnMut() -> Result<Vec<UserEvent>, String>>;
+
+/// Why the session ends then.
+pub const UNSEEN: &str = "Dardo would not notice any more if you stopped it, so it ends here. Start it again.";
 
 pub struct Client {
     terms: Terms,
@@ -91,7 +95,7 @@ impl Client {
     pub fn ask(&mut self, text: &str) -> Result<(), String> {
         // The end of the task before it.
         while self.hear(Duration::ZERO)?.is_some() {}
-        let _ = (self.user)();
+        (self.user)()?;
         self.arbiter = InputArbiter::default();
         self.stopping = false;
         self.show()?;
@@ -107,7 +111,7 @@ impl Client {
     /// Goes on with the session until the brain says something, and at most
     /// that long. An error ends the session.
     pub fn pump(&mut self, within: Duration) -> Result<Option<BrainEvent>, String> {
-        self.heed_the_user();
+        self.heed_the_user()?;
         if self.due <= self.link.now() {
             self.show()?;
         }
@@ -122,21 +126,24 @@ impl Client {
     }
 
     fn hear(&mut self, within: Duration) -> Result<Option<BrainEvent>, String> {
-        match self.link.hear(within) {
-            Ok(Some(text)) => {
-                let event = BrainEvent::parse(&text)?;
-                self.obey(&event)?;
-                Ok(Some(event))
-            }
-            // Only now: a stop the brain has sent comes before the next line.
-            Ok(None) => {
-                self.work();
-                Ok(None)
-            }
-            Err(Over) => {
-                self.let_go();
-                Err(self.link.why_over())
-            }
+        loop {
+            return match self.link.hear(within) {
+                Ok(Some(text)) => {
+                    // What it does not know is not for it.
+                    let Ok(event) = BrainEvent::parse(&text) else { continue };
+                    self.obey(&event)?;
+                    Ok(Some(event))
+                }
+                // Only now: a stop the brain has sent comes before the next line.
+                Ok(None) => {
+                    self.work()?;
+                    Ok(None)
+                }
+                Err(Over) => {
+                    self.let_go();
+                    Err(self.link.why_over())
+                }
+            };
         }
     }
 
@@ -144,7 +151,7 @@ impl Client {
         match event {
             BrainEvent::Commands(lines) => {
                 self.queue.extend(lines.cmds.iter().cloned());
-                self.work();
+                self.work()?;
             }
             BrainEvent::Label(label) if Label::parse(&label.label).is_some_and(Label::is_rest) => self.rest(),
             BrainEvent::Say(say) => self.words.push(say.text.clone()),
@@ -178,17 +185,18 @@ impl Client {
     }
 
     /// Does the lines of the queue, up to a `wait` that is not over.
-    fn work(&mut self) {
+    fn work(&mut self) -> Result<(), String> {
         while !self.queue.is_empty() {
             // The user goes first.
-            if self.heed_the_user() != Decision::Ignore || self.must_wait() {
-                return;
+            if self.heed_the_user()? != Decision::Ignore || self.must_wait() {
+                break;
             }
             if let Some(line) = self.queue.pop_front() {
                 let done = self.carry_out(&line);
                 self.report(line.cmd_id, done);
             }
         }
+        Ok(())
     }
 
     fn report(&self, cmd_id: String, done: Result<(), String>) {
@@ -205,9 +213,9 @@ impl Client {
 
     /// Esc twice stops the agent in every mode. Where both would use the same
     /// mouse and keyboard, any other use of them does too.
-    fn heed_the_user(&mut self) -> Decision {
+    fn heed_the_user(&mut self) -> Result<Decision, String> {
         let mut all = Decision::Ignore;
-        for event in (self.user)() {
+        for event in (self.user)()? {
             let works = !self.queue.is_empty() || !self.backends.input.held().is_empty();
             let decision = self.arbiter.observe(event, works && self.terms.mode == Mode::Drive);
             match decision {
@@ -217,7 +225,7 @@ impl Client {
             }
             all = all.max(decision);
         }
-        all
+        Ok(all)
     }
 
     fn stop(&mut self, scope: NackScope) {

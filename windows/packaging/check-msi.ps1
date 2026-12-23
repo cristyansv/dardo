@@ -11,7 +11,7 @@
   Both logs of msiexec are written next to the MSI.
 
 .EXAMPLE
-  pwsh windows/packaging/check-msi.ps1 -Msi windows/packaging/out/Dardo-0.3.0-x64.msi
+  pwsh windows/packaging/check-msi.ps1 -Msi windows/packaging/out/Dardo-<version>-x64.msi
 #>
 param(
   [Parameter(Mandatory = $true)] [string] $Msi
