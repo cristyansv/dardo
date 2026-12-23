@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use freefall_gate::{Action, Landing, Verdict};
+use freefall_gate::{Action, Landing, Verdict, reader};
 use freefall_kernel::Frame;
 use freefall_lines::apps::is_terminal;
 use freefall_lines::{Command, Element, Place, Verb};
@@ -98,7 +98,8 @@ impl Runner {
             miss
         };
         let checked = (&mut step.check).await;
-        let checked = match self.checked_now(cmd, checked, &step.planned, frame).await {
+        let checked = self.checked_now(cmd, checked, &step.planned, frame).await;
+        let checked = match checked.and_then(|checked| self.for_whom_it_knows(cmd, checked)) {
             Ok(checked) => checked,
             Err(refusal) => return Err(undone(Miss::Refused(refusal))),
         };
@@ -195,6 +196,17 @@ impl Runner {
         };
         let gate = &self.parts.gate;
         Ok(gate.assess(cmd, Some(frame), &self.context(), &landing, true).await)
+    }
+
+    /// A step that the model took without looking can end in the chat of somebody
+    /// else. What it writes is not for them.
+    fn for_whom_it_knows(&self, cmd: &Command, checked: Verdict) -> Result<Verdict, Refusal> {
+        let writes = cmd.typed().is_some() || cmd.presses_return();
+        let who = checked.target.as_deref().filter(|_| writes).and_then(reader);
+        match who.filter(|who| !self.parts.hands.knows(who)) {
+            Some(who) => Err(refusal::for_a_stranger(&cmd.written, who)),
+            None => Ok(checked),
+        }
     }
 
     /// What has the keys now. A text also waits for the field that something

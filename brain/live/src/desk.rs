@@ -75,6 +75,9 @@ pub enum Note<'a> {
     Asks(Option<&'a Rc<Frame>>),
     /// More of its reply is here.
     Writes,
+    /// The next line for the app names something by its words, and has pixels for
+    /// them by then.
+    Names(&'a str),
     /// A command was done that is nothing for the app.
     Did(&'a str),
     /// A command did not get as far as the app.

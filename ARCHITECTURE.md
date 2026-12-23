@@ -56,7 +56,9 @@ may run, and checks what came of it.
    worked.
 5. `gate` lets a line pass, announces it, asks the user or refuses it. Nothing
    runs around it. What the user asked for in their own words passes. What else
-   sends, deletes or closes is announced, and runs unless they stop it.
+   sends, deletes or closes is announced, and runs unless they stop it. When a
+   field says that its message is for somebody whom nobody named, and Claude has
+   not seen that their chat is open, nothing is written there: it looks first.
 6. The app does it and says what came of it. A window of its own that is in the
    way, such as the settings, steps aside first: no picture shows it. A line is
    done when the app shows what it was for: a text is in its field, the field is

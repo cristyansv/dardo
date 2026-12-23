@@ -14,7 +14,7 @@ use tokio::time::Instant;
 use crate::desk::{ActingTurn, Delegated, Desk, News, Note};
 use crate::failure::Failure;
 use crate::plan::Plan;
-use crate::targets::Targets;
+use crate::targets::{Targets, has_to_look};
 
 /// Of a message in the bubble, in characters.
 const MAX_SAID: usize = 400;
@@ -228,7 +228,11 @@ impl Turn<'_> {
     /// One line. It may name what it is about, as `click @"Send"`. An error:
     /// it could not even begin.
     pub async fn act(&self, line: &str) -> Result<Ended, String> {
-        let placed = self.tools.targets.put_in(line.trim()).await;
+        let line = line.trim();
+        if has_to_look(line) {
+            self.tools.note(Note::Names(line));
+        }
+        let placed = self.tools.targets.put_in(line).await;
         let placed = placed.inspect_err(|why| self.tools.note(Note::Refused { line, why }))?;
         self.turn.act(&placed).await
     }

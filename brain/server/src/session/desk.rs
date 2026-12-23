@@ -116,6 +116,15 @@ impl Desk for LiveDesk {
     }
 
     fn note(&self, note: Note<'_>) {
+        match note {
+            Note::Asks(_) => {
+                let client = &self.place.client;
+                let keys = client.reported.report(client.last_line()).focus;
+                self.asked.sees(keys.as_deref());
+            }
+            Note::Names(line) => self.asked.writes(line),
+            _ => {}
+        }
         self.spoken.notes(note);
     }
 
@@ -314,6 +323,7 @@ impl ActingTurn for LiveTurn {
         if needs_an_app(line) {
             self.place.next_by(By::Live);
         }
+        self.asked.writes(line);
         let ended = self.place.act(self.turn.clone(), self.asked.clone(), vec![line.into()]);
         Box::pin(async {
             let mut lines = ended.await.map_err(|refusal| refusal.to_string())?;

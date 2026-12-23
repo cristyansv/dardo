@@ -139,6 +139,10 @@ impl Hands for RunHands {
         Box::pin(async move { client.focused(clock, TELLS_WITHIN).await.map(Arc::new) })
     }
 
+    fn knows(&self, reader: &str) -> bool {
+        self.asked.knows(reader)
+    }
+
     fn begin(&self, cmd: &Command, frame: &Frame) -> LineId {
         let id = self.client.begin_line();
         let acts = cmd.acts() && !matches!(cmd.verb, Verb::Copy(_)) && self.mode != Mode::Guide;

@@ -18,11 +18,11 @@ use regex::Regex;
 
 use crate::combos::Combos;
 use crate::effect::{Effect, Effects};
-use crate::fields::{is_mail, is_password, is_row, is_terminal, keeps_return, takes_text};
+use crate::fields::{is_mail, is_password, is_row, is_terminal, keeps_return, reader, takes_text};
 use crate::keys::{Held, is_delete_key, is_focus_key};
 use crate::linear::build;
 use crate::phrases::{self as says, BUTTONS, Named, Phrase};
-use crate::words::{amount, effects, is_for_a_message, only_words, what_goes, who_reads};
+use crate::words::{amount, effects, is_for_a_message, only_words, what_goes};
 
 const NAME_CHARS: usize = 40;
 const TEXT_CHARS: usize = 70;
@@ -121,7 +121,7 @@ impl Line<'_> {
         let Some(field) = self.on.filter(|on| is_written_in(on)) else {
             return self.say(says::SEND_IT);
         };
-        if let Some(who) = field.names().into_iter().find_map(who_reads) {
+        if let Some(who) = reader(field) {
             return self.name(says::SEND_MESSAGE_TO, who);
         }
         match field.name() {

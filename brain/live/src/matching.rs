@@ -349,6 +349,13 @@ fn nth(place: Place, mut rows: Vec<(Distance, &Element)>) -> Option<(Distance, &
     }
 }
 
+/// Whether these words are about somebody or something of that name: "tell Ana"
+/// is about Ana López.
+pub fn names_it(said: &str, name: &str) -> bool {
+    let said = words(said);
+    words(name).iter().any(|word| said.iter().any(|it| is_like(it, word)))
+}
+
 /// Top to bottom, then left to right: a few pixels up or down are one row.
 pub fn reading_order(element: &Element) -> (i64, i64) {
     (element.area.y.saturating_add(4).div_euclid(8), element.area.x)
@@ -696,6 +703,21 @@ mod tests {
             ]));
             let (element, fit) = best(target, &screen).unwrap();
             assert_eq!(is_called(target, element, fit), is_it, "{target}: {role} {name}");
+        }
+    }
+
+    #[test]
+    fn whoever_says_one_of_its_words_names_it() {
+        for (said, name, names) in [
+            ("dile a Ana que llego tarde", "Ana López", true),
+            ("write to ana", "ANA", true),
+            ("escríbele a Dani", "Daniel Ruiz", true),
+            ("mándalo al grupo de la casa", "La casa", true),
+            ("mándalo a la de siempre", "Grupo de la casa", false),
+            ("change my last message", "Ana López", false),
+            ("change it", "❤️", false),
+        ] {
+            assert_eq!(names_it(said, name), names, "{said}: {name}");
         }
     }
 
