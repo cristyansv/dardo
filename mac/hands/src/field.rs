@@ -28,6 +28,8 @@ pub fn insert(field: &Handle, facts: &Facts, text: &str, ticket: &Ticket) -> boo
     let is_secret = facts.is_secret();
     let read = |name| if is_secret { None } else { field.text(name) };
     let before = read("AXValue");
+    // An app that is busy with the text says nothing for a while.
+    let was_told = before.is_some();
     if !is_secret && wants_keys(field, facts, before.as_deref()) {
         return false;
     }
@@ -41,8 +43,7 @@ pub fn insert(field: &Handle, facts: &Facts, text: &str, ticket: &Ticket) -> boo
         if set("AXSelectedText", text) {
             let had = before.as_deref().unwrap_or_default();
             let is_right = |after: &str| has_taken(had, &selected, text, after);
-            // An app that is busy with the text says nothing for a while.
-            if is_secret || shows(field, ticket, is_right).unwrap_or(before.is_some()) {
+            if is_secret || shows(field, ticket, is_right).unwrap_or(was_told) {
                 return true;
             }
             // It holds something else by now, which the whole would undo.
@@ -60,10 +61,13 @@ pub fn insert(field: &Handle, facts: &Facts, text: &str, ticket: &Ticket) -> boo
         format!("{before}{text}")
     };
     // A terminal says yes and does nothing, and what runs in it changes what it
-    // shows at any time. So only the text itself counts here, and no silence.
+    // shows at any time: only the text itself counts there, and no silence. In a
+    // plain field of a page only the page writes, in its own way: "1,234" for 1234.
+    let in_page = is_in_page(field);
     let plain = by_signs(text);
-    let is_right = |after: &str| plain(after) == plain(&whole);
-    field.can_set("AXValue") && set("AXValue", &whole) && (is_secret || shows(field, ticket, is_right) == Some(true))
+    let is_right = |after: &str| plain(after) == plain(&whole) || in_page && after != before;
+    let is_there = || shows(field, ticket, is_right).unwrap_or(in_page && was_told);
+    field.can_set("AXValue") && set("AXValue", &whole) && (is_secret || is_there())
 }
 
 /// Whether it is a rich text box of a web page, or may be one. Such a box shows
@@ -74,8 +78,11 @@ fn wants_keys(field: &Handle, facts: &Facts, holds: Option<&str>) -> bool {
     // plain one with many lines looks the same.
     let is_blank = || holds.is_none_or(|text| text.trim().is_empty());
     let may_be_rich = facts.role == "AXTextArea" && is_blank() || !field.children().is_empty();
-    let is_page = |(_, facts): (Handle, Facts)| facts.role == PAGE;
-    may_be_rich && field.clone().outwards().take(DEEP).any(is_page)
+    may_be_rich && is_in_page(field)
+}
+
+fn is_in_page(field: &Handle) -> bool {
+    field.clone().outwards().take(DEEP).any(|(_, facts)| facts.role == PAGE)
 }
 
 /// Whether the text went into what the field had, over what was selected. More
@@ -476,6 +483,41 @@ mod tests {
         }
     }
 
+    /// In Chrome only a whole value does anything, and what the page makes of it is
+    /// up to the page: an amount typed twice is another amount.
+    #[test]
+    fn what_a_page_writes_its_own_way_is_not_left_to_the_keys_too() {
+        fn digits(text: &str) -> String {
+            text.chars().filter(char::is_ascii_digit).collect()
+        }
+        type Form = fn(&str) -> String;
+        let amount: Form = |text| {
+            let digits = digits(text);
+            let from_the_end: Vec<_> = digits.as_bytes().rchunks(3).rev().collect();
+            String::from_utf8(from_the_end.join(&b',')).unwrap()
+        };
+        let phone: Form = |text| match digits(text) {
+            digits if digits.len() > 6 => format!("({}) {}-{}", &digits[..3], &digits[3..6], &digits[6..]),
+            digits => digits,
+        };
+        let expiry: Form = |text| match digits(text) {
+            digits if digits.len() > 2 => format!("{}/{}", &digits[..2], &digits[2..]),
+            digits => digits,
+        };
+        for (form, before, text, after) in [
+            (amount, "", "1234", "1,234"),
+            (amount, "1,234", "56", "123,456"),
+            (phone, "", "3051234567", "(305) 123-4567"),
+            (expiry, "", "1226", "12/26"),
+        ] {
+            let field = field(before).taking(&["AXValue"]).deaf_to(&["AXSelectedText"]);
+            let field = field.writing_as(form);
+            let _page = in_a_page(&field);
+            assert!(typed(&field, text), "else the keys type {text} once more");
+            assert_eq!(value(&field), after);
+        }
+    }
+
     #[test]
     fn a_text_that_its_app_is_busy_with_is_not_written_again() {
         let field = field("old").writing().busy_after_a_text();
@@ -489,6 +531,9 @@ mod tests {
         let whole = whole.busy_after_a_text();
         let selection = select(&whole).unwrap();
         assert_eq!(replace(selection, &whole, "new"), Err("replacement_unverified"));
+        let plain = super::tests::field("old").taking(&["AXValue"]).busy_after_a_text();
+        let _page = in_a_page(&plain);
+        assert!(typed(&plain, " new"), "nothing else writes there");
     }
 
     #[test]

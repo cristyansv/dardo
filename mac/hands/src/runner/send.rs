@@ -16,7 +16,8 @@ use crate::unread::Sent;
 
 const NOT_IN_FRONT: &str = "the shared app is not in front; keys would reach another app";
 
-const OTHER_WINDOW: &str = "another window of that app has its keys, so nothing was typed; click into the field first";
+const OTHER_WINDOW: &str =
+    "another window of that app has its keys, so nothing was typed; the user has to click into this one";
 
 const LEFT_FRONT: &str = "the shared app left the front while typing; stopped and released held keys";
 
