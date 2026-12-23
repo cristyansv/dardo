@@ -147,6 +147,7 @@ mod tests {
     };
 
     use super::super::Output;
+    use super::super::start::start;
     use super::*;
 
     const SIZE: [usize; 2] = [6, 5];
@@ -274,7 +275,8 @@ mod tests {
     #[test]
     fn what_the_stream_says_is_passed_on() {
         let (told, heard) = channel();
-        let output = Output::new(told);
+        let (starts, wanted) = start();
+        let output = Output::new(told, starts);
         // SAFETY: a stream that never starts, and calls as it makes them.
         unsafe {
             let stream = SCStream::new();
@@ -284,6 +286,7 @@ mod tests {
         }
         assert!(matches!(heard.try_recv(), Ok(Event::Picture { is_new: true, .. })));
         assert!(matches!(heard.try_recv(), Ok(Event::Ended(_))));
+        assert_eq!(wanted.wait(Duration::ZERO), Ok(()), "so it runs");
     }
 
     #[test]
