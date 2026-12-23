@@ -34,6 +34,8 @@ struct Atoms {
     wm_pid: u32,
     wm_state: u32,
     wm_state_hidden: u32,
+    /// The selection a compositor owns.
+    compositor: u32,
 }
 
 /// One X connection with what every backend needs from it.
@@ -57,6 +59,7 @@ impl X11 {
             wm_pid: atom(b"_NET_WM_PID")?,
             wm_state: atom(b"_NET_WM_STATE")?,
             wm_state_hidden: atom(b"_NET_WM_STATE_HIDDEN")?,
+            compositor: atom(format!("_NET_WM_CM_S{screen}").as_bytes())?,
         };
         Ok(X11 {
             conn,

@@ -37,7 +37,7 @@ parts that call Linux.
 | Part | X11 | Wayland |
 |---|---|---|
 | Pictures of a display | the root window, monitors from RandR | ScreenCast portal and PipeWire, with the feature `pipewire` |
-| Pictures of one app | the pixmaps of its windows (Composite), put on black. A window counts once Damage says that the app has drawn all of it since its pixmap was made; until then it could show what another window left there | the one window you pick in the portal |
+| Pictures of one app | the pixmaps of its windows (Composite), put on black. A window counts once Damage says that the app has drawn all of it since its pixmap was made; until then it could show what another window left there. With a compositor it counts at once: no other window ever was in its pixmap | the one window you pick in the portal |
 | Elements | AT-SPI, only with `--private`, and only of connections of that process, checked again for every name met on the way. What a password field holds is never read | the same |
 | Hands, background | the actions of AT-SPI (one that means press, never just the first), its text and its focus. Points and keys are refused: the pointer never moves | the same |
 | Hands, drive | XTest | RemoteDesktop portal |
