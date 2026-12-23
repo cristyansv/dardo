@@ -411,20 +411,22 @@ async fn a_text_that_stays_in_its_field_was_not_sent() {
     assert!(world.user.asked.borrow().is_empty());
 }
 
-/// The app closed nothing, or asks something before it does. The model must not
-/// say that it is closed, and what was to follow does not run.
+/// The app closed nothing, or asks something before it does; or another tab has
+/// moved. The model must not say that it is done, and what was to follow does not
+/// run.
 #[tokio::test(start_paused = true)]
-async fn what_is_still_open_was_not_closed() {
-    for (code, told) in [
-        ("not_closed", "do not say that it is closed"),
-        ("asks_first", "the app asks something first"),
+async fn what_the_app_did_not_do_is_not_done() {
+    for (line, code, told) in [
+        ("press cmd+w", "not_closed", "do not say that it is closed"),
+        ("press cmd+w", "asks_first", "the app asks something first"),
+        ("drag 100 10 700 10", "not_moved", "do not say that it was moved"),
     ] {
         let world = World::new(settings());
         world.hands.fails.borrow_mut().push_back(Some(code));
         let runner = world.runner();
-        let lines = ["press cmd+w", "press cmd+w", "say \"Closed.\""].map(String::from);
+        let lines = [line, "press cmd+w", "say \"Done.\""].map(String::from);
         let log = LocalSet::new().run_until(runner.act(&lines)).await.unwrap();
-        assert_eq!(world.hands.ran(), ["press cmd+w"]);
+        assert_eq!(world.hands.ran(), [line]);
         assert!(log[0].to_string().contains(&format!("(error: {code}: ")), "{}", log[0]);
         assert!(runner.story.take_news()[0].contains(told));
         assert_eq!(runner.halt.stopped(), None, "it looks again");

@@ -54,6 +54,8 @@ codes! {
     NoTargetApp = "no_target_app",
     /// The keys were to close something, and it is there still.
     NotClosed = "not_closed",
+    /// A tab was dragged, and is not where it was dropped.
+    NotMoved = "not_moved",
     OffTargetApp = "off_target_app",
     OffTargetElement = "off_target_element",
     OffTargetWindow = "off_target_window",

@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use freefall_lines::apps::is_terminal;
-use freefall_lines::keys::{Key, unside};
+use freefall_lines::keys::{Closes, closes};
 use freefall_protocol::{Mode, NotDone};
 use freefall_system::{Attribute, Handle, Process};
 
@@ -12,7 +12,7 @@ use super::Runner;
 use super::send::LOOK;
 use crate::brake::Ticket;
 use crate::order::{Action, Done, Order, Refusal, Scope};
-use crate::tabs::tabs_in;
+use crate::tabs::{shown_by, tabs_in};
 
 /// For an app to say what is open in it, before the keys go down.
 const TELLS_WITHIN: Duration = Duration::from_millis(150);
@@ -48,7 +48,7 @@ impl Runner {
         let Order::Act(Action::Press(keys)) = order else {
             return None;
         };
-        let is_app = closes(keys)?;
+        let is_app = closes(keys)? == Closes::App;
         let app = match scope.mode {
             Mode::Background => self.app_behind(scope.app.as_ref(), None)?,
             Mode::Drive => self.desk.process(self.desk.front()?.pid)?,
@@ -121,8 +121,7 @@ impl Runner {
 
 impl Inside {
     fn of(app: &Handle, is_terminal: bool) -> Inside {
-        let front = app.element("AXFocusedWindow").or_else(|| app.element("AXMainWindow"));
-        let Some(front) = front else {
+        let Some(front) = shown_by(app) else {
             return Inside::default();
         };
         let until = Instant::now() + TELLS_WITHIN;
@@ -158,15 +157,4 @@ fn asks(window: &Handle) -> bool {
     let is_dialog = || matches!(window.text("AXSubrole").as_deref(), Some("AXDialog" | "AXSystemDialog"));
     let is_modal = || matches!(window.get("AXModal"), Some(Attribute::Flag(true)));
     is_sheet(window) || is_dialog() || is_modal() || window.children().iter().any(is_sheet)
-}
-
-/// Whether it is the app that they close. `None`: they close nothing.
-fn closes(keys: &[Key]) -> Option<bool> {
-    let mut names: Vec<&str> = keys.iter().map(|key| unside(key)).collect();
-    names.sort_unstable();
-    match names[..] {
-        ["cmd", "w"] | ["cmd", "shift", "w"] | ["cmd", "option", "w"] => Some(false),
-        ["cmd", "q"] => Some(true),
-        _ => None,
-    }
 }

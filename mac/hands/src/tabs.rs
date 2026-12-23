@@ -46,6 +46,12 @@ pub fn windows_of(app: &Handle, until: Instant) -> Vec<AppWindow> {
     windows
 }
 
+/// The window of an app that has the keys, or would have them if it were in
+/// front.
+pub fn shown_by(app: &Handle) -> Option<Handle> {
+    app.element("AXFocusedWindow").or_else(|| app.element("AXMainWindow"))
+}
+
 /// Of the first bar in a window that has some.
 pub fn tabs_in(window: &Handle, until: Instant) -> Vec<Tab> {
     let mut left = VecDeque::from([(window.clone(), false)]);

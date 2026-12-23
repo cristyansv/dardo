@@ -9,6 +9,7 @@ mod closes;
 mod draft;
 mod element;
 mod menu;
+mod moves;
 mod open;
 mod scroll;
 mod send;
@@ -99,7 +100,8 @@ impl Runner {
         if !leaves_the_caret(order) {
             self.field = None;
         }
-        let (menu, closing) = (self.menu_of(order, scope), self.closing_of(order, scope));
+        let menu = self.menu_of(order, scope);
+        let (closing, moving) = (self.closing_of(order, scope), self.moving_of(order, scope));
         let done = match order {
             _ if scope.mode == Mode::Guide => Err(Refusal::saying(NotDone::GuideMode, GUIDE)),
             _ if !ticket.holds() => Err(Refusal::new(NotDone::Interrupted)),
@@ -121,12 +123,13 @@ impl Runner {
             self.scrolled = Some(Instant::now());
         }
         let done = Done { stepped_aside, ..done? };
-        match (menu, closing) {
-            (Some(menu), _) if self.has_closed(&menu, ticket) => Ok(Done {
+        match (menu, closing, moving) {
+            (Some(menu), ..) if self.has_closed(&menu, ticket) => Ok(Done {
                 at: Instant::now(),
                 ..done
             }),
-            (_, Some(closing)) => self.sees_it_close(&closing, done, ticket),
+            (_, Some(closing), _) => self.sees_it_close(&closing, done, ticket),
+            (_, _, Some(moving)) => self.sees_it_move(&moving, done, ticket),
             _ => Ok(done),
         }
     }

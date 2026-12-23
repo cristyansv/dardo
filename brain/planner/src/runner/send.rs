@@ -247,7 +247,9 @@ impl Runner {
             settings, hands, clock, ..
         } = &self.parts;
         let is_off = |on: Option<&Element>| on.is_some_and(|on| on.is_disabled);
-        let clicked = cmd.point().filter(|_| cmd.has_to_show() && !settings.dry_run());
+        // A drag can go on from what takes no click.
+        let is_click = cmd.has_to_show() && cmd.end_point() == cmd.point();
+        let clicked = cmd.point().filter(|_| is_click && !settings.dry_run());
         let Some(at) = clicked.filter(|_| is_off(verdict.target.as_deref())) else {
             return false;
         };

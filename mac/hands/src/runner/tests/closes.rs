@@ -1,7 +1,5 @@
 //! Closing a tab, a window or an app, and what an app does instead.
 
-use std::thread;
-
 use super::tab::{bar, has, window};
 use super::*;
 
@@ -15,15 +13,7 @@ fn cmd(key: &'static str) -> Action {
 
 /// So long after its keys, this happens in the app.
 fn then(world: &World, after: Duration, happens: impl FnOnce(&FakeDesk) + Send + 'static) {
-    let desk = world.desk.clone();
-    let mut happens = Some(happens);
-    world.sent.after(EVENTS, move || {
-        let (desk, happens) = (desk.clone(), happens.take().expect("once"));
-        thread::spawn(move || {
-            thread::sleep(after);
-            happens(&desk);
-        });
-    });
+    world.later(EVENTS, after, happens);
 }
 
 const SOON: Duration = Duration::from_millis(80);

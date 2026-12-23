@@ -34,6 +34,10 @@ pub(super) fn came_to_nothing(code: NotDone) -> Option<&'static str> {
             "nothing is closed yet: the app asks something first. Read it, and answer it only the way the user wants. \
              When you do not know that, ask them"
         }
+        NotDone::NotMoved => {
+            "the tab is not where it was dropped, so do not say that it was moved there. Look first: it may have to go \
+             further, or the one beside it has moved"
+        }
         _ => return None,
     })
 }
