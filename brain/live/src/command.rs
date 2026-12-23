@@ -80,6 +80,8 @@ impl Command {
             "stop" if rest.is_empty() => Ok(Command::Stop),
             "wait" => Ok(wait(line)),
             "show" => Ok(Command::Show(Duration::from_millis(rest.parse().ok()?))),
+            // "cancel the order" is for the user.
+            "cancel" if read(line).is_none() => return None,
             verb if is_verb(verb) => Ok(Command::Act(line.to_owned())),
             _ => return None,
         })
@@ -293,6 +295,7 @@ mod tests {
             ("2. press enter", Command::Act("press enter".into())),
             ("doubleclick @\"Mail\"", Command::Act("doubleclick @\"Mail\"".into())),
             ("circle 640 212 30", Command::Act("circle 640 212 30".into())),
+            ("cancel", Command::Act("cancel".into())),
             ("wait 800", Command::Wait(Duration::from_millis(800))),
             ("wait a bit", Command::Act("wait a bit".into())),
             ("show 3000", Command::Show(Duration::from_secs(3))),
@@ -314,6 +317,7 @@ mod tests {
             "Click on File, then on Export.",
             "Stop",
             "stop the music first",
+            "cancel the order first",
             "plan the trip with her",
             "tick the box",
             "show me the way",

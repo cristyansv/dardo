@@ -60,6 +60,9 @@ codes! {
     NotMoved = "not_moved",
     /// A text was typed into something that may take none.
     NotSeen = "not_seen",
+    /// No app asks anything in front of the user. Or there is something to write
+    /// in what it asks, and nobody said that this may be lost.
+    NothingToCancel = "nothing_to_cancel",
     OffTargetApp = "off_target_app",
     OffTargetElement = "off_target_element",
     OffTargetWindow = "off_target_window",

@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use crate::{Moment, kept};
 
 /// Lines that do something in an app begin so.
-const ACTS: [&str; 11] = [
-    "click", "double", "drag", "focus", "hold", "open", "press", "release", "scroll", "tab", "type",
+const ACTS: [&str; 12] = [
+    "cancel", "click", "double", "drag", "focus", "hold", "open", "press", "release", "scroll", "tab", "type",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

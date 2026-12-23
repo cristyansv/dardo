@@ -14,9 +14,9 @@ use freefall_text::pattern::{Flags, Pattern, group};
 use freefall_text::text::{len, prefix, squash, strip};
 
 /// They say where they do something or to what, by its place or its name.
-const NAMING: [&str; 14] = [
-    "click", "copy", "double", "drag", "focus", "inspect", "move", "open", "scroll", "show", "stop", "tab", "tasks",
-    "wait",
+const NAMING: [&str; 15] = [
+    "cancel", "click", "copy", "double", "drag", "focus", "inspect", "move", "open", "scroll", "show", "stop", "tab",
+    "tasks", "wait",
 ];
 /// Besides those of [`freefall_lines`], in a conversation.
 const SPOKEN: [&str; 3] = ["delegate", "learn", "unlearn"];
@@ -241,6 +241,7 @@ mod tests {
             ("open Safari", "open \"Safari\""),
             ("open \"the Music folder\"", "open \"the Music folder\""),
             ("tab \"Inbox\"", "tab \"Inbox\""),
+            ("cancel any", "cancel any"),
             ("wait 800", "wait 800"),
             ("tasks", "tasks"),
             ("type \"hunter2\"", "type (7 letters)"),

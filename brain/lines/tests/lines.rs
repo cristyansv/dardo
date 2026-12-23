@@ -100,6 +100,8 @@ fn a_line_acts() {
         ("tab last", "tab last"),
         ("tab \"last\"", "tab \"last\""),
         ("tab \"3\"", "tab \"3\""),
+        ("cancel", "cancel"),
+        ("cancel any", "cancel any"),
         ("copy 10 20 300 200", "copy 10 20 300 200"),
         ("wait 0", "wait 0"),
         ("inspect -8 -4 20 14", "inspect -8 -4 20 14"),
@@ -363,6 +365,8 @@ fn what_only_talks_is_no_line() {
         "box office",
         "Clear the field",
         "clear the field",
+        "cancel the order",
+        "Cancel any order",
         "Erase it",
         "42",
     ] {
