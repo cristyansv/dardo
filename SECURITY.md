@@ -32,10 +32,14 @@ What counts, above all:
 - **Your words.** What you asked for runs without a question. That is read from
   what you said or wrote and never from the screen, but it is about the kind of
   thing: after "send it to Ana", a step that sends something else runs too. With
-  Live on, whoever the microphone hears can ask for something.
+  Live on, whoever the microphone hears can ask for something, but not while you
+  are on a call on this Mac.
 - **Whoever talks.** With Live on, everything that the microphone hears goes to
   Claude as words, and a picture of the screen can go along with them or ahead of
-  them, when somebody begins to talk. Mute it for a call.
+  them, when somebody begins to talk. Half a second after another app begins to use
+  a microphone, as on a call, it hears nothing more until that is over, unless you
+  tell it to with Control twice. What macOS hears by itself, as for "Hey Siri", does
+  not count. It knows nothing of a call on a phone beside your Mac: mute it for that.
 - **Your silence.** What you did not ask for is on the screen for three seconds, or
   as many as you chose in the settings, and then it happens, unless you say anything
   but a yes or thanks. With the countdown turned off it happens at once. Who does not

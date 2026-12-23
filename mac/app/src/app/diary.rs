@@ -51,6 +51,12 @@ impl App {
         self.noted.cause = event.cause();
     }
 
+    /// They are on a call, and want Live to hear them.
+    pub(super) fn note_all_the_same(&self) {
+        let line = format!("Live listens all the same, by {}", self.noted.cause);
+        self.ports.diary.write(&line);
+    }
+
     /// Whatever came of the last event.
     pub(super) fn note_changes(&mut self) {
         let is_live = self.view.settings.live;
@@ -98,6 +104,7 @@ impl App {
             // That it opens is told once it does.
             (!is_open).then(|| "The microphone closes".into()),
             Some(live),
+            self.yields().map(|why| format!("{why}: Live waits")),
             Some(doing.into()),
             Some(internet.into()),
             Some(problem.map_or_else(|| "No problem any more".into(), |why| format!("Problem: {why}"))),

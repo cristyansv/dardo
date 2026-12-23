@@ -29,9 +29,10 @@ impl App {
 
     pub(super) fn talks(&self) -> Talk {
         let hears = self.microphone.as_ref().filter(|microphone| microphone.is_open());
-        match (hears, &self.live) {
-            (Some(microphone), _) if !microphone.is_live() => Talk::Held,
-            (_, Live::On { with, fps, .. }) => Talk::Live {
+        match (hears, self.yields(), &self.live) {
+            (Some(microphone), ..) if !microphone.is_live() => Talk::Held,
+            (_, Some(why), _) => Talk::Waits(why),
+            (_, _, Live::On { with, fps, .. }) => Talk::Live {
                 with: with.clone(),
                 fps: *fps,
             },

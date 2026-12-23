@@ -13,7 +13,7 @@ async fn so_far(world: &World, role: &str, text: &str) {
 }
 
 /// The talk keys that every Mac has.
-async fn control_twice(world: &World) {
+pub(super) async fn control_twice(world: &World) {
     world.mac.touch(Takeover::Control(Twice::Down));
     world.mac.touch(Takeover::Control(Twice::Up));
     settle().await;

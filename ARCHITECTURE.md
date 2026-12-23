@@ -85,7 +85,7 @@ A crate uses only those below it.
 | `stage` | The companion, its question, and what the agent draws over the screen |
 | `eyes` | Pictures that may leave the Mac, and the elements in them |
 | `hands` | Does a line: mouse, keys, accessibility, links, the clipboard |
-| `voice` | The microphone, the voice, permissions |
+| `voice` | The microphone and who else uses one, the voice, permissions |
 | `update` | A newer version of the app: found on GitHub, fetched, checked, put in place |
 | `system` | Apps, windows, screens and what accessibility says of them |
 

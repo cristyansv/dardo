@@ -1,5 +1,5 @@
-//! What Core Audio says of the sound devices of this Mac, and when that
-//! changes.
+//! What Core Audio says of the sound devices of this Mac and of the programs
+//! that use them, and when that changes.
 
 use std::marker::PhantomData;
 use std::mem::MaybeUninit;
@@ -12,13 +12,14 @@ use objc2_core_audio::{
     AudioObjectPropertyAddress, AudioObjectPropertyScope, AudioObjectPropertySelector,
     AudioObjectRemovePropertyListenerBlock, kAudioDevicePropertyDeviceUID, kAudioDevicePropertyStreams,
     kAudioDevicePropertyTransportType, kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDevices,
-    kAudioObjectPropertyElementMain, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal,
-    kAudioObjectPropertyScopeInput, kAudioObjectSystemObject, kAudioStreamPropertyVirtualFormat,
+    kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyElementMain, kAudioObjectPropertyName,
+    kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput, kAudioObjectSystemObject,
+    kAudioProcessPropertyIsRunningInput, kAudioProcessPropertyPID, kAudioStreamPropertyVirtualFormat,
 };
 use objc2_core_audio_types::AudioStreamBasicDescription;
 use objc2_core_foundation::{CFRetained, CFString};
 
-/// The system itself, a device, or a stream of one.
+/// The system itself, a device, a stream of one, or a program.
 #[repr(transparent)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Object(pub AudioObjectID);
@@ -45,6 +46,12 @@ pub const FORMAT: Property<AudioStreamBasicDescription> =
 pub const TRANSPORT: Property<u32> = property(kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal);
 pub const ID: Property<Text> = property(kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal);
 pub const NAME: Property<Text> = property(kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal);
+/// Every program that has to do with sound. An older macOS tells of none.
+pub const PROGRAMS: Property<[Object]> =
+    property(kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal);
+pub const PID: Property<i32> = property(kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal);
+/// 1 while it does.
+pub const USES_INPUT: Property<u32> = property(kAudioProcessPropertyIsRunningInput, kAudioObjectPropertyScopeGlobal);
 
 /// Whoever gets it releases it.
 type Text = *mut CFString;

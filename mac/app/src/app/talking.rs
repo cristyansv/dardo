@@ -29,6 +29,11 @@ impl App {
         // Not another word of Freefall while they speak.
         self.ports.sound.hush();
         self.show.stage.user_begins();
+        if self.works_unheard() {
+            // The keys can open the microphone only for something new, and that
+            // would end what it does.
+            return self.listens_all_the_same();
+        }
         // Live hears them anyway.
         self.wants.talks = self.live == Live::Off && self.can_begin(false) && self.may_hear();
         // Before they agree there is nothing to turn off.
@@ -50,7 +55,7 @@ impl App {
                 open.session.stop_live();
             }
         }
-        self.go_live(!self.view.settings.live);
+        self.switch_live(!self.view.settings.live);
     }
 
     /// Whether the user can be heard, or soon. If not, they know what to do.
@@ -76,6 +81,9 @@ impl App {
 
     /// Opens and closes the microphone as the user wants it.
     pub(super) fn follow_voice(&mut self) {
+        if self.yields().is_some() {
+            self.yield_microphone();
+        }
         // The last of what they said with the keys comes first.
         let is_free = self.microphone.as_ref().is_none_or(Microphone::is_live);
         let wanted = match self.open {
@@ -96,7 +104,7 @@ impl App {
                 self.listen(is_live);
             }
         }
-        let is_heard = (wanted == Some(false) || self.live != Live::Off) && !self.is_shut();
+        let is_heard = wanted.is_some_and(|is_live| !is_live || self.live != Live::Off) && !self.is_shut();
         let hears = self.hears();
         let stage = &mut self.show.stage;
         stage.hears(hears, now());

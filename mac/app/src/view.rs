@@ -74,7 +74,8 @@ pub enum Status {
     Starting,
     /// Nothing comes of what they say until the internet is back.
     Offline,
-    /// Live is off: they hold the talk keys while they speak.
+    /// Live is off, or waits for another app: they hold the talk keys while
+    /// they speak.
     Ready,
     Listening,
     Thinking,
@@ -158,6 +159,8 @@ pub enum Talk {
     /// For as long as they hold the talk keys.
     Held,
     LiveStarts,
+    /// Another app, as on a call, and this says which. Live goes on after that.
+    Waits(String),
     /// With whom, and how many pictures a second they get.
     Live {
         with: String,
@@ -273,6 +276,11 @@ mod tests {
         assert_eq!(view.status(), Status::Thinking);
         (view.doing, view.asks) = (Some(Label::Listening), false);
         assert_eq!(view.status(), Status::Starting, "nobody hears them yet");
+        view.talk = Talk::Waits("Zoom uses the microphone".into());
+        for (label, status) in [(Label::Listening, Status::Ready), (Label::Working, Status::Working)] {
+            view.doing = Some(label);
+            assert_eq!(view.status(), status, "it is as if they had muted it");
+        }
         view.live_waits = Some(Notice::line("The lid is closed"));
         for (label, status) in [
             (Label::Listening, Status::Starting),
