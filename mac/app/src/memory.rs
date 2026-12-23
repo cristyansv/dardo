@@ -6,6 +6,7 @@ use std::io;
 use std::path::Path;
 
 use freefall_kernel::private;
+use freefall_kernel::redact::names_a_secret;
 use serde::{Deserialize, Serialize};
 
 /// Of each kind.
@@ -13,8 +14,6 @@ const KEPT: usize = 12;
 const MAX_CHARS: usize = 200;
 /// Of all of it together.
 const MAX_CONTEXT: usize = 1500;
-/// Who says one of these says no more of it to anybody.
-const PRIVATE: [&str; 5] = ["password", "passcode", "api key", "secret", "token"];
 /// What follows is what they want.
 const REMEMBER: [&str; 3] = ["remember that ", "remember: ", "remember "];
 const PREFERENCES: [&str; 9] = [
@@ -103,8 +102,7 @@ fn preference(said: &str) -> Option<&str> {
 
 /// One line without anything that may be a key or a password.
 fn clean(text: &str) -> Option<String> {
-    let lower = text.to_lowercase();
-    if PRIVATE.iter().any(|word| lower.contains(word)) {
+    if names_a_secret(text) {
         return None;
     }
     let words: Vec<&str> = text.split_whitespace().filter(|word| !may_be_a_key(word)).collect();
@@ -163,10 +161,18 @@ mod tests {
 
     #[test]
     fn keys_and_passwords_are_not() {
-        assert_eq!(
-            after(&["my Password is hunter2", "remember the API key"]),
-            Memory::default()
-        );
+        for said in [
+            "my Password is hunter2",
+            "remember the API key",
+            "recuerda que mi contraseña es hunter2",
+            "la CLAVE del wifi es hunter2",
+            "el código es 123456",
+            "mein Passwort ist hunter2",
+            "my pin is 1234",
+        ] {
+            assert_eq!(after(&[said]), Memory::default(), "{said}");
+        }
+        assert_ne!(after(&["pinta el panel de Opinión"]), Memory::default());
         let key = ["abcdef", "ghijkl", "0123456789"].concat();
         let memory = after(&[
             &format!("use \"{key}\" for the build"),

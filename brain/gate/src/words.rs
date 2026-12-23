@@ -55,7 +55,7 @@ static AGREES: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static ANSWERS: LazyLock<Regex> = LazyLock::new(|| any_of(tables::ANSWERS, tables::ANSWERS_ANYWHERE, IGNORE_CASE));
-static PASSWORDS: LazyLock<Regex> = LazyLock::new(|| compile(tables::PASSWORDS, IGNORE_CASE));
+static PASSWORDS: LazyLock<Regex> = LazyLock::new(|| compile(freefall_kernel::redact::PASSWORDS, IGNORE_CASE));
 static SENDS: LazyLock<Regex> = LazyLock::new(|| any_of(tables::SENDS, tables::SENDS_ANYWHERE, IGNORE_CASE));
 static PAGES: LazyLock<Regex> =
     LazyLock::new(|| compile(&format!(r"\A(?:{})\Z", tables::PAGES.join("|")), IGNORE_CASE));
