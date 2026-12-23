@@ -7,7 +7,7 @@ use freefall_app::{Update, View};
 pub fn in_short(view: &View) -> String {
     match &view.update {
         None | Some(Update::NoAnswer) => view.version.into(),
-        Some(Update::UpToDate) => format!("{} · {}", view.version, news(view)),
+        Some(Update::UpToDate) => format!("{}, {}", view.version, news(view).to_lowercase()),
         Some(Update::Coming(_) | Update::Out(_)) => news(view),
     }
 }
@@ -33,7 +33,7 @@ mod tests {
         let says = |view: &View| [in_short(view), news(view)];
         assert_eq!(says(&ready()), ["1.2.3", ""], "nobody has looked yet");
         for (update, short, long) in [
-            (Update::UpToDate, "1.2.3 · Up to date", "Up to date"),
+            (Update::UpToDate, "1.2.3, up to date", "Up to date"),
             (Update::Coming(release()), "Updating to 9.0.1", "Updating to 9.0.1"),
             (Update::Out(release()), "9.0.1 is out", "9.0.1 is out"),
             (Update::NoAnswer, "1.2.3", "Could not check for updates"),
