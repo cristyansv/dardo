@@ -140,6 +140,10 @@ pub struct Facts {
     pub enabled: bool,
 }
 
+/// How far out from what is at a place the one that takes a click there is: an
+/// icon in a button, a text in a link.
+const TAKES: usize = 4;
+
 const FACTS: [&str; 10] = [
     "AXRole",
     "AXSubrole",
@@ -297,6 +301,14 @@ impl dyn Element {
         })
     }
 
+    /// The one that a click on this element is for: itself, or what it is in.
+    /// The brain judges this one, and so nothing else may be pressed. `None`:
+    /// only its app knows.
+    pub fn clicked(self: Arc<Self>) -> Option<(Handle, Facts)> {
+        let takes = |facts: &Facts| facts.takes_text() || facts.is_secret() || facts.is_control();
+        self.outwards().take(TAKES).find(|(_, facts)| takes(facts))
+    }
+
     /// What is written in it. The caller has seen that it is no password.
     pub fn value(&self) -> Option<String> {
         self.text("AXValue")
@@ -352,6 +364,42 @@ mod tests {
         assert_eq!(way(button.clone()), ["AXButton", "AXGroup"]);
         button.forget();
         assert!(way(button).is_empty());
+    }
+
+    #[test]
+    fn a_click_is_for_the_nearest_that_takes_it() {
+        let clicked = |on: &Arc<FakeElement>| {
+            let on: Handle = on.clone();
+            on.clicked().map(|(_, facts)| facts.role)
+        };
+        for (inside, takes) in [
+            ("AXTextArea", "AXTextArea"),
+            ("AXSecureTextField", "AXSecureTextField"),
+            // Whether or not it can be pressed.
+            ("AXCheckBox", "AXCheckBox"),
+            ("AXGroup", "AXButton"),
+        ] {
+            let icon = FakeElement::new("AXImage");
+            let inside = FakeElement::new(inside).around(std::slice::from_ref(&icon));
+            let button = FakeElement::new("AXButton").doing(&["AXPress"]);
+            let _button = button.around(std::slice::from_ref(&inside));
+            assert_eq!(clicked(&icon).as_deref(), Some(takes));
+            assert_eq!(clicked(&inside).as_deref(), Some(takes));
+        }
+    }
+
+    #[test]
+    fn what_is_far_out_does_not_take_a_click() {
+        let mut nested = vec![FakeElement::new("AXImage")];
+        for role in ["AXGroup", "AXGroup", "AXGroup", "AXButton"] {
+            let around = FakeElement::new(role).around(&nested[nested.len() - 1..]);
+            nested.push(around);
+        }
+        let clicked = |on: usize| {
+            let on: Handle = nested[on].clone();
+            on.clicked().is_some()
+        };
+        assert!(!clicked(0) && clicked(1));
     }
 
     #[test]

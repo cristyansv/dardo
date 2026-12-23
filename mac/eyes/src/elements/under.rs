@@ -2,26 +2,21 @@
 //! screen, and the brain asks the user before it presses "Delete".
 
 use freefall_protocol::brain::AxElement;
-use freefall_system::{Desk, Facts, Handle, Mapping, Point};
+use freefall_system::{Desk, Handle, Mapping, Point};
 
 use super::context::{NAME, cut, dialog_around, is_panel, own_name};
 use super::walk::{Around, describe};
 use super::{bundle_of, icons};
 use crate::secrets::Scope;
 
-/// How far up from what is there the one that takes the click is: an icon in a
-/// button, a text in a link.
-const TAKES: usize = 4;
-/// And the group that names it.
+/// How far up from the one that takes the click the group that names it is.
 const NAMES: usize = 12;
 
 /// The control or the field that takes the click, and its app, without what is
 /// written in it. `None`: there is none, or nothing says what it is.
 pub fn under(desk: &dyn Desk, scope: Scope, place: Point, picture: Mapping) -> Option<AxElement> {
     let app = app_there(desk, scope, place)?;
-    let takes = |facts: &Facts| facts.takes_text() || facts.is_control() || facts.is_secret();
-    let mut outwards = desk.elements(app).under(place)?.outwards().take(TAKES);
-    let (element, facts) = outwards.find(|(_, facts)| takes(facts))?;
+    let (element, facts) = desk.elements(app).under(place)?.clicked()?;
     if facts.role == icons::ROLE {
         return icons::describe(&facts, || icons::name_of(&desk.apps(), app), picture);
     }
