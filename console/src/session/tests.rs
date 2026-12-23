@@ -691,9 +691,28 @@ fn nothing_stays_held_when_it_ends() {
     assert!(held(brain_gone).is_empty());
 }
 
+/// What the protocol has, and before each of it something of a brain that
+/// knows more.
 #[test]
-fn what_nobody_understands_ends_the_session() {
-    let mut world = world(Mode::DryRun, None).at_work();
-    world.brain.say("no.such.event", json!({}));
-    assert!(world.client.pump(Duration::ZERO).is_err());
+fn nothing_the_brain_says_ends_the_session() {
+    let protocol = include_str!("../../../protocol/freefall-protocol.v1.json");
+    let protocol: Value = serde_json::from_str(protocol).unwrap();
+    let list = |of: &Value, name: &str| of[name].as_array().cloned().unwrap_or_default();
+    let mut world = world(Mode::DryRun, Some("Notes")).at_work();
+    let mut kinds = 0;
+    for about in protocol["$defs"].as_object().unwrap().values() {
+        if about["x-direction"] != "brain-to-client" {
+            continue;
+        }
+        for kind in list(about, "x-events") {
+            kinds += 1;
+            for data in list(about, "examples") {
+                world.brain.say("no.such.event", json!({}));
+                world.brain.say(kind.as_str().unwrap(), data.clone());
+                let heard = world.client.pump(Duration::ZERO);
+                assert!(matches!(heard, Ok(Some(_))), "{kind} {data}: {heard:?}");
+            }
+        }
+    }
+    assert_eq!(kinds, freefall_protocol::BRAIN_TO_CLIENT.len());
 }

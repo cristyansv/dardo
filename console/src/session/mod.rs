@@ -122,21 +122,24 @@ impl Client {
     }
 
     fn hear(&mut self, within: Duration) -> Result<Option<BrainEvent>, String> {
-        match self.link.hear(within) {
-            Ok(Some(text)) => {
-                let event = BrainEvent::parse(&text)?;
-                self.obey(&event)?;
-                Ok(Some(event))
-            }
-            // Only now: a stop the brain has sent comes before the next line.
-            Ok(None) => {
-                self.work();
-                Ok(None)
-            }
-            Err(Over) => {
-                self.let_go();
-                Err(self.link.why_over())
-            }
+        loop {
+            return match self.link.hear(within) {
+                Ok(Some(text)) => {
+                    // What it does not know is not for it.
+                    let Ok(event) = BrainEvent::parse(&text) else { continue };
+                    self.obey(&event)?;
+                    Ok(Some(event))
+                }
+                // Only now: a stop the brain has sent comes before the next line.
+                Ok(None) => {
+                    self.work();
+                    Ok(None)
+                }
+                Err(Over) => {
+                    self.let_go();
+                    Err(self.link.why_over())
+                }
+            };
         }
     }
 
