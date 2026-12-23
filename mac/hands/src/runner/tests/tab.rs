@@ -274,6 +274,18 @@ fn with_one_app_nobody_else_is_asked() {
     assert_eq!(why(world.tab("audio", &only_notes(Mode::Drive))), "no_target_app");
 }
 
+/// It has windows, too, as its settings, and nobody means those.
+#[test]
+fn the_agent_itself_is_not_asked() {
+    let (mut world, _, _) = tabbed();
+    let own = std::process::id() as i32;
+    world.desk.open_app(own, "Agent", "org.example.agent");
+    world.desk.bring_forward(NOTES);
+    let itself = has(&world, own, &[window("Audio settings", &[])]);
+    assert!(why(world.drives_to("audio settings")).starts_with("no_tab: "));
+    assert_eq!(itself.reads(), 0);
+}
+
 #[test]
 fn in_the_background_it_shows_in_its_window_and_nothing_comes_to_the_front() {
     let (mut world, chats, tabs) = tabbed();
