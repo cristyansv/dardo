@@ -1,6 +1,6 @@
 [package]
 name = "freefall-data"
-description = "What Freefall keeps in files of the user: the notes about apps, the logs of its sessions, the tokens of today, a report on the data folder, and the Mac app's check of itself"
+description = "What Freefall keeps in files of the user: the notes about apps, the logs of its sessions, the record of what they asked for, the tokens of today, a report on the data folder, and the Mac app's check of itself"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 freefall-kernel.workspace = true
+freefall-lines.workspace = true
 freefall-planner.workspace = true
 freefall-text.workspace = true
 libc.workspace = true

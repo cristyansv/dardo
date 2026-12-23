@@ -15,6 +15,7 @@ mod planning;
 mod refusal;
 mod reported;
 mod screen;
+mod spoken;
 mod talk;
 mod terms;
 #[cfg(test)]
@@ -22,6 +23,7 @@ pub mod testing;
 #[cfg(test)]
 mod tests;
 mod tokens;
+mod trace;
 mod waiting;
 mod wire;
 mod workplace;
@@ -30,6 +32,7 @@ use std::convert::Infallible;
 use std::future::pending;
 use std::rc::Rc;
 
+use freefall_data::{By, End};
 use freefall_gate::Question;
 use freefall_kernel::connection::Message;
 use freefall_kernel::egress::hears_here;
@@ -39,7 +42,7 @@ use freefall_protocol::brain::{
     ClientEvent, ClientState, Incoming, InputTextAppend, LiveStart, SessionCreate, Speaker, TaskId,
 };
 use freefall_protocol::media::{self, MediaKind};
-use freefall_protocol::{Mode, Origin, SessionCreated, ev};
+use freefall_protocol::{Mode, NackScope, Origin, SessionCreated, ev};
 use freefall_speech::{clean_transcript, early_enabled, is_stop};
 use futures_util::future::join4;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -51,6 +54,7 @@ use self::planning::{Planning, Wanted};
 use self::refusal::Refusal;
 use self::talk::{About, Talk};
 use self::terms::Terms;
+use self::trace::{Came, Trace, WORDS};
 use self::wire::Wire;
 use self::workplace::Workplace;
 use crate::secret::random_hex;
@@ -80,7 +84,8 @@ pub enum Wish {
     Text(InputTextAppend),
     /// What they said while they held the talk keys.
     Said(String),
-    Stop,
+    /// In that way.
+    Stop(End),
     Rerun(TaskId),
     Close(TaskId, Ending),
     Insert(String),
@@ -119,7 +124,12 @@ impl Session {
         let (speech, early) = (shared.services.speech(), early_enabled(&config));
         let place = Workplace::new(config, shared.services.clone(), clock, terms, wire, shared.ids.clone());
         let place = Rc::new(place);
-        let talk = Talk::new(speech, early, place.client.clone(), said);
+        let ordered = place.clone();
+        let unread = Rc::new(move |ended, why: &str| {
+            let came = Came::at(ordered.clock.at(ended));
+            ordered.orders("", By::Voice, came).fails(why);
+        });
+        let talk = Talk::new(speech, early, place.client.clone(), said, unread);
         let planning = Rc::new(Planning::new(place.clone()));
         let session = Session {
             live: Rc::new(LiveMode::new(place.clone(), planning.clone())),
@@ -204,6 +214,8 @@ impl Session {
             ClientEvent::DrawEvent(event) if place.client.closed(&event) => {}
             ClientEvent::DrawEvent(event) => self.planning.drawings_changed(&event),
             ClientEvent::MemorySet(memory) => self.planning.memory.set(&memory.text)?,
+            ClientEvent::RecordSet(record) if place.terms.ours => place.services.record().keep(record.on),
+            ClientEvent::RecordSet(_) => return Err("only the app of this program turns the record on".into()),
             ClientEvent::ClientState(state) => self.learn(state)?,
             // A client bound to one app sends that app's elements and no
             // others.
@@ -212,7 +224,11 @@ impl Session {
             ClientEvent::InputAudioEnd(end) => self.talk.end(end.pointer),
             ClientEvent::SessionCreate(_) => return Err("this is a session already".into()),
             ClientEvent::InputTextAppend(text) => self.wish(Wish::Text(text)),
-            ClientEvent::InputNack(_) => self.wish(Wish::Stop),
+            ClientEvent::InputNack(stopped) => self.wish(Wish::Stop(match stopped.scope {
+                NackScope::Escape => End::ByEsc,
+                NackScope::UserInput => End::ByHand,
+                NackScope::Permission => End::Stopped,
+            })),
             ClientEvent::TaskActivate(task) => self.wish(Wish::Rerun(task.task_id)),
             ClientEvent::TaskDismiss(task) => self.wish(Wish::Close(task.task_id, Ending::Stopped)),
             ClientEvent::TaskFinish(task) => self.wish(Wish::Close(task.task_id, Ending::Done)),
@@ -238,7 +254,7 @@ impl Session {
             terms.consent(given);
             if terms.mode() == Mode::Drive && terms.check(Mode::Drive).is_err() {
                 terms.switch(Mode::DryRun)?;
-                self.wish(Wish::Stop);
+                self.wish(Wish::Stop(End::Stopped));
             }
         }
         self.place.client.reported.update(self.place.clock.now(), state);
@@ -249,18 +265,25 @@ impl Session {
         match wish {
             Wish::Text(text) => return self.answer(text).await,
             Wish::Said(words) => return self.answer_speech(&words).await,
-            Wish::Stop => self.stop().await,
+            Wish::Stop(how) => self.stop(how).await,
             Wish::Rerun(task) => {
                 let task = self.find(&task)?;
                 if self.place.floor.is_busy() {
-                    self.stop().await;
+                    self.stop(End::ByHand).await;
                 }
-                self.planning.start(Wanted::again(task))?;
+                let trace = self
+                    .place
+                    .orders(&self.planning.title(task), By::Again, Came::now(self.place.clock));
+                let again = Wanted {
+                    trace: trace.clone(),
+                    ..Wanted::again(task)
+                };
+                trace.unless_begun(self.planning.start(again))?;
             }
             Wish::Close(task, how) => {
                 let task = self.find(&task)?;
                 if self.place.board.current() == Some(task) {
-                    self.stop().await;
+                    self.stop(End::ByHand).await;
                 }
                 self.place.board.close(task, how);
             }
@@ -275,7 +298,8 @@ impl Session {
     }
 
     /// Everything that works for the user ends. Live goes on listening.
-    async fn stop(&self) {
+    async fn stop(&self, how: End) {
+        self.place.traces.stopped(how, &Trace::default());
         self.talk.cancel();
         self.live.halt();
         self.place.halt("the user stopped it").await;
@@ -286,22 +310,38 @@ impl Session {
         if input.spoken == Some(true) {
             return self.answer_speech(&input.text).await;
         }
+        let came = Came::now(self.place.clock);
         // An old task the user repeats may be in a model's words.
-        if input.replay == Some(true) {
-            return self.planning.begin(Wanted::new(input.text, Origin::Model)).await;
-        }
-        if self.goes_to_the_work(&input.text, self.place.client.question()).await {
+        let (origin, by) = match input.replay {
+            Some(true) => (Origin::Model, By::Again),
+            _ => (Origin::User, By::Typed),
+        };
+        let seen = self.place.client.question();
+        if by == By::Typed && self.goes_to_the_work(&input.text, seen, End::ByHand).await {
             return Ok(());
         }
-        self.planning.begin(Wanted::new(input.text, Origin::User)).await
+        let trace = match by == By::Again && self.place.terms.mode() == Mode::DryRun {
+            // They only want to see what it would do.
+            true => Trace::default(),
+            false => self.place.orders(&input.text, by, came),
+        };
+        self.begin(Wanted::new(input.text, origin), trace).await
+    }
+
+    async fn begin(&self, wanted: Wanted, trace: Trace) -> Result<(), Refusal> {
+        let wanted = Wanted {
+            trace: trace.clone(),
+            ..wanted
+        };
+        trace.unless_begun(self.planning.begin(wanted).await)
     }
 
     /// Whether the user said that to what is under way: a stop, an answer to a
     /// line that waits for them, or a yes or a no to whoever is at work. `seen`:
-    /// the line that was there when they began.
-    async fn goes_to_the_work(&self, words: &str, seen: Option<Question>) -> bool {
+    /// the line that was there when they began. `stops`: how it ended then.
+    async fn goes_to_the_work(&self, words: &str, seen: Option<Question>, stops: End) -> bool {
         if is_stop(words) {
-            self.stop().await;
+            self.stop(stops).await;
             return true;
         }
         self.place.client.hears(words, seen.as_ref()) || self.planning.overhears(words)
@@ -311,19 +351,28 @@ impl Session {
         const NOTHING: &str = "No speech heard";
         const NOT_STARTED: &str = "Speech recognized. Task did not start.";
         // An app that recognizes speech by itself does not say when it began.
-        let About { question, pointer } = self.talk.about().unwrap_or_else(|| About {
+        let About {
+            question,
+            pointer,
+            ended,
+        } = self.talk.about().unwrap_or_else(|| About {
             question: self.place.client.question(),
             ..About::default()
         });
+        let clock = self.place.clock;
+        let mut came = Came::at(ended.map_or(clock.now(), |ended| clock.at(ended)));
+        came.marks(WORDS, clock.now());
         let words = clean_transcript(words);
-        let is_answer = !words.is_empty() && self.goes_to_the_work(&words, question).await;
+        let is_answer = !words.is_empty() && self.goes_to_the_work(&words, question, End::ByVoice).await;
         // What waited has heard it, so the app may count down again.
         self.place.client.wire.talks(Speaker::User, false);
         if words.is_empty() {
+            self.place.orders("", By::Voice, came).fails(NOTHING);
             self.place.error(talk::CODE, NOTHING);
         } else if !is_answer {
+            let trace = self.place.orders(&words, By::Voice, came);
             let wanted = Wanted::new(words.clone(), Origin::User);
-            match self.planning.begin(Wanted { pointer, ..wanted }).await {
+            match self.begin(Wanted { pointer, ..wanted }, trace).await {
                 Err(Refusal::Bad(why)) => {
                     crate::log(&format!("push to talk: {NOT_STARTED} {why}"));
                     let text = Instant::read(&words, None, false, &self.place);

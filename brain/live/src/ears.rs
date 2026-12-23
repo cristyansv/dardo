@@ -19,6 +19,7 @@ use freefall_kernel::job::unless;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::{Job, Recognizer, SpeechError};
 use freefall_speech::{Pause, PauseWatch, Vad, Voice, clean_transcript, heard_speech, join, wake};
+use tokio::time::Instant;
 
 /// Of the microphone, in samples per second.
 pub const RATE: u32 = 24_000;
@@ -53,6 +54,8 @@ pub struct Ears {
     /// A lone word is told when nothing comes after it: a cough can begin like
     /// one.
     pub is_patient: bool,
+    /// When the last sound was of what they said until the last pause.
+    pub quiet_since: Instant,
     speech: Rc<dyn Recognizer>,
     waking: Option<Job<()>>,
     vad: Vad,
@@ -81,6 +84,7 @@ impl Ears {
     pub fn new(speech: Rc<dyn Recognizer>, silence: Duration, is_dictation: impl Fn(&str) -> bool + 'static) -> Ears {
         Ears {
             is_patient: false,
+            quiet_since: Instant::now(),
             speech,
             waking: None,
             vad: Vad::new(RATE, silence),
@@ -110,13 +114,17 @@ impl Ears {
                     return;
                 }
                 if !take(&mut self.paused) {
+                    self.quiet_since = Instant::now();
                     self.transcribe(rest);
                 }
                 self.coming.push_back(Coming::Ready(Heard::Done));
             }
             None => {
-                match self.watch.as_mut().and_then(|watch| watch.feed(samples)) {
+                let pause = self.watch.as_mut().and_then(|watch| watch.feed(samples));
+                match pause {
                     Some(Pause::Began) => {
+                        let quiet = self.watch.as_ref().map(PauseWatch::quiet).unwrap_or_default();
+                        self.quiet_since = Instant::now() - quiet;
                         self.went_on();
                         self.transcribe(self.vad.utterance().into());
                         self.paused = true;
@@ -129,6 +137,7 @@ impl Ears {
                     && let Some(part) = self.vad.utterance().get(..PART)
                 {
                     self.part = Some(self.words(part.into()));
+                    self.quiet_since = Instant::now();
                 }
             }
         }
@@ -303,6 +312,14 @@ mod tests {
 
     fn paused(words: &str) -> Heard {
         Heard::Paused(Ok(words.into()))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn knows_when_they_fell_silent() {
+        let start = Instant::now();
+        let mut ears = ears(&ScriptedRecognizer::saying(["open the mail"]));
+        heard(&mut ears, &[speech(600), quiet(800)]).await;
+        assert_eq!((ears.quiet_since - start).as_millis(), 580, "its last sound came then");
     }
 
     #[tokio::test(start_paused = true)]

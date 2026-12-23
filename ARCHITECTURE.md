@@ -52,7 +52,7 @@ A crate uses only those below it.
 | `server` | A session with an app: one task at a time, whoever asked for it |
 | `realtime` | A conversation with a service that hears, sees and speaks: Gemini, OpenAI, Qwen |
 | `live` | Claude Code, kept running, writes the whole way to what the user wants: in Live, and for one request |
-| `data` | The files of the user: notes about apps, logs, the tokens of today |
+| `data` | The files of the user: notes about apps, logs, the record of what they asked for, the tokens of today |
 | `planner` | A task, from what the user asked to what happened |
 | `instant` | The phrases that need no model |
 | `models` | Who thinks: Claude Code, Codex, services with a key, servers of the user |

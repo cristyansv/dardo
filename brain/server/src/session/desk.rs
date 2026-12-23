@@ -2,12 +2,13 @@
 
 use std::rc::{Rc, Weak};
 
+use freefall_data::End;
 use freefall_gate::{Question, Reply};
 use freefall_instant::{Last, is_dictation, is_unfinished};
 use freefall_kernel::Model;
 use freefall_kernel::redact::redact;
 use freefall_lines::{Element, Point};
-use freefall_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, Order, Ordered, Plan};
+use freefall_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, Note, Order, Ordered, Plan};
 use freefall_planner::Ended;
 use freefall_protocol::brain::{InkDraw, InkShape, LiveActivity, LiveTranscript, PlanUpdated, Speaker, Unread};
 use freefall_protocol::{Origin, Say, TaskUpdated, ev};
@@ -22,6 +23,7 @@ use super::instant::{Instant, first_step};
 use super::live::LiveMode;
 use super::planning::{Planning, Wanted};
 use super::refusal::BUSY;
+use super::spoken::Spoken;
 use super::workplace::{By, Workplace, needs_an_app};
 
 /// The model reads about this many tasks.
@@ -40,6 +42,7 @@ pub struct LiveDesk {
     /// turn.
     pub turn: Option<Rc<Turn>>,
     pub asked: Rc<Asked>,
+    pub spoken: Rc<Spoken>,
     /// Where the conversation is held that this desk is for. A task has none.
     pub live: Weak<LiveMode>,
 }
@@ -61,6 +64,7 @@ impl LiveDesk {
 
 impl Desk for LiveDesk {
     fn tell(&self, news: News) {
+        self.spoken.hears(&news);
         let wire = &self.place.client.wire;
         match news {
             News::Talking(active) => wire.talks(Speaker::User, active),
@@ -111,6 +115,10 @@ impl Desk for LiveDesk {
         }
     }
 
+    fn note(&self, note: Note<'_>) {
+        self.spoken.notes(note);
+    }
+
     fn begins(&self) {
         self.place.begins();
     }
@@ -126,12 +134,12 @@ impl Desk for LiveDesk {
 
     fn order(&self, words: &str) -> Option<Order> {
         let order = Instant::read(words, None, true, &self.place)?;
-        let place = self.place.clone();
+        let (place, spoken) = (self.place.clone(), self.spoken.clone());
         // "Send it" may go on with "to Ana". Ultra fast it does not wait for
         // that.
         let is_harmless = order.is_harmless() || place.terms.ultra_fast && order.sends();
         let run = Box::pin(async move {
-            let Some(turn) = place.floor.take() else {
+            let Some(turn) = place.floor.take_for(spoken.trace()) else {
                 return Ordered::Failed(order.give_back(&place, BUSY.into()));
             };
             // Before its lines: a text asks the app what has the keys.
@@ -168,7 +176,7 @@ impl Desk for LiveDesk {
     fn take_turn(&self) -> Option<Box<dyn ActingTurn>> {
         let turn = match &self.turn {
             Some(turn) => turn.clone(),
-            None => Rc::new(self.place.floor.take()?),
+            None => Rc::new(self.place.floor.take_for(self.spoken.works())?),
         };
         let (place, asked) = (self.place.clone(), self.asked.clone());
         Some(Box::new(LiveTurn { place, turn, asked }))
@@ -177,6 +185,7 @@ impl Desk for LiveDesk {
     fn delegate(&self, job: &str) -> Result<Delegated, String> {
         let wanted = Wanted {
             asked: Some(self.asked.cause().asked),
+            trace: self.spoken.trace(),
             ..Wanted::new(job, Origin::Model)
         };
         let started = self.planning.start(wanted);
@@ -213,6 +222,7 @@ impl Desk for LiveDesk {
     }
 
     fn stop(&self) -> LocalBoxFuture<'_, ()> {
+        self.place.traces.stopped(End::ByVoice, &self.spoken.trace());
         Box::pin(self.place.halt("the user said stop"))
     }
 

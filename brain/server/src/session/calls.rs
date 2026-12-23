@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
+use freefall_data::End;
 use freefall_gate::AskedFor;
 use freefall_kernel::decider::{Answer, Judgment, Kind};
 use freefall_kernel::{Observation, Question, egress};
@@ -96,7 +97,7 @@ impl Session {
                 json!({ "mode": mode })
             }
             Call::Stop => {
-                self.stop().await;
+                self.stop(End::Stopped).await;
                 json!({"stopped": true})
             }
             Call::RunTask {

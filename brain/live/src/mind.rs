@@ -19,7 +19,7 @@ use tokio::sync::SetOnce;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::command::{Command, Doer, Outcome};
-use crate::desk::{News, Order, Ordered};
+use crate::desk::{News, Note, Order, Ordered};
 use crate::eyes::{Act, Eyes};
 use crate::failure::Failure;
 use crate::history::History;
@@ -203,6 +203,7 @@ impl Mind {
             self.ordered = true;
             let came = order.run.await;
             self.ordered = false;
+            self.tools.note(Note::Ordered(&came));
             let (note, problem) = match came {
                 Ordered::Done(line) => (format!("That is done: {line}."), None),
                 Ordered::Waits { why, told } => (format!("{why} They have read that."), Some(News::Says(told.into()))),
@@ -239,6 +240,7 @@ impl Mind {
             }
         };
         self.asks = matches!(answer, Answer::Asked(_));
+        self.tools.note(Note::Answered(&answer));
         answer
     }
 
@@ -252,7 +254,10 @@ impl Mind {
         let mut circles = Circles::default();
         for step in 0..self.most_steps {
             let frame = match acted.take() {
-                Some(act) => self.eyes.look_after(act).await,
+                Some(act) => {
+                    self.tools.note(Note::Looked(self.eyes.settled(act).await));
+                    self.eyes.look()
+                }
                 None => self.eyes.look(),
             };
             let is_known = match &frame {
@@ -341,6 +346,7 @@ impl Mind {
         });
         let (model, history, eyes, reply) = (&mut self.model, &mut self.history, &self.eyes, &self.reply);
         let sight = &mut self.sight;
+        let tools = &self.tools;
         let reading = async {
             let remembers_nothing = model.ready().await.map_err(Halt::Failed)?;
             let news = history.next_message(remembers_nothing);
@@ -352,14 +358,16 @@ impl Mind {
             let about = [Some(news), Some(about_the_screen(eyes, &limits, is_known)), given];
             let message = about.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
             let timing = StreamTiming::start();
+            tools.note(Note::Asks);
             let stream = model.ask(
                 message.trim_start(),
                 picture.map(std::slice::from_ref).unwrap_or(&[]),
                 &timing,
             );
+            let stream = stream.inspect(|_| tools.note(Note::Writes)).boxed_local();
             read(stream, &limits, reply, commands).await
         };
-        let doer = Doer::new(&self.tools, eyes, &self.gives_time);
+        let doer = Doer::new(tools, eyes, &self.gives_time);
         let running = run(queue, &limits, reply, eyes, doer);
         try_join(reading, running).await.map(|((), acted)| acted)
     }
@@ -404,7 +412,10 @@ impl Mind {
         }
         let (mut came, mut held_back) = (String::new(), false);
         for (line, outcome) in &mut reply.commands {
-            let outcome = outcome.get_or_insert_with(|| Outcome::new(line, false, why));
+            let outcome = outcome.get_or_insert_with(|| {
+                self.tools.note(Note::Refused { line, why });
+                Outcome::new(line, false, why)
+            });
             if !outcome.told.is_empty() {
                 came += "\n";
                 came += prefix(&outcome.told, MAX_TOLD);
@@ -601,8 +612,8 @@ async fn run(
         let points = command.as_ref().map(Command::points).unwrap_or_default();
         if let Some(shown) = to_recheck.filter(|_| !points.is_empty()) {
             // What it opened covers what is in the screenshot.
-            if let Some(act) = doer.acted.filter(|act| act.opened) {
-                eyes.settled(act).await;
+            if doer.acted.is_some_and(|act| act.opened) {
+                doer.looks().await;
             }
             if eyes.moved(shown, points).await {
                 let why = "not run: the screen changed after that screenshot. Here it is now.";
@@ -613,8 +624,8 @@ async fn run(
         let line = reply.borrow().commands[n].0.clone();
         reply.borrow_mut().commands[n].1 = Some(Outcome::new(&line, false, BROKEN_OFF));
         let outcome = match &command {
-            Err(why) => Outcome::new(&line, false, why),
-            Ok(_) if stuck => Outcome::new(&line, false, AFTER_A_FAILURE),
+            Err(why) => doer.refused(&line, why),
+            Ok(_) if stuck => doer.refused(&line, AFTER_A_FAILURE),
             Ok(command) => doer.run(&line, command).await,
         };
         stuck |= !outcome.went_well;
@@ -671,6 +682,33 @@ mod tests {
         assert_eq!(*world.desk.news.borrow(), [says("Done.")]);
         assert_eq!((model.turns(), model.sent.borrow()[0].images), (1, 1));
         assert_eq!(model.prompt(0), format!("press accept\n\n{LOOK}"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn tells_what_a_record_of_it_needs() {
+        let world = World::new();
+        let model = ScriptedModel::new(["press tab\nclick @t9\npress enter", "wait 5\nDONE"]);
+        answer(&world, &model, "the next one", true).await;
+        let expected = [
+            "Asks",
+            "Writes",
+            "Refused { line: \"click @t9\", why: \"unknown ref t9\" }",
+            "Refused { line: \"press enter\", why: \"not run: the one before it did not finish\" }",
+            "Looked(Look { first: None, last: None, look: 1000, then: None })",
+            "Asks",
+            "Writes",
+            "Did(\"wait 5\")",
+            "Answered(Given(\"\"))",
+        ];
+        assert_eq!(world.desk.notes.take(), expected);
+
+        let model = ScriptedModel::new(["click 5 5\nDONE", "DONE"]);
+        answer(&world, &model, "go ahead", false).await;
+        let why = "not run: you had no screenshot to point in. Here it is.";
+        assert_eq!(
+            world.desk.notes.borrow()[2],
+            format!("Refused {{ line: \"click 5 5\", why: {why:?} }}")
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -1245,6 +1283,11 @@ mod tests {
                     .prompt(1)
                     .contains("click 100 100 (not run: the screen changed after that screenshot.")
             );
+            let looks = world.desk.notes.take();
+            let looks = looks
+                .iter()
+                .filter(|note| note.starts_with("Looked(Look { first: Some(100)"));
+            assert_eq!(looks.count(), 2, "before that click, and for the next one");
         }
         // It was there already, and nothing changes.
         let world = World::new();

@@ -1,15 +1,36 @@
 //! What Freefall keeps in files of the user, which nobody else can read: the
-//! notes about apps, the logs of its sessions, the tokens of today, a report on
-//! their folder, and what the Mac app found out about itself.
+//! notes about apps, the logs of its sessions, the record of what they asked for,
+//! the tokens of today, a report on their folder, and what the Mac app found out
+//! about itself.
 
 mod app_check;
+mod entry;
 mod folder;
+mod kept;
+mod lately;
+mod moment;
 mod notes;
+mod record;
 mod run_log;
 mod tokens;
 
+use std::io::{self, Write, stderr};
+use std::path::Path;
+
+use freefall_kernel::private::reason;
+
 pub use app_check::{AppCheck, Lack, SOME_APPS_ONLY};
+pub use entry::{By, Did, End, Entry, Times, counted};
 pub use folder::report;
+pub use kept::without_texts;
+pub use lately::Lately;
+pub use moment::Moment;
 pub use notes::{Notes, NotesError, same_app};
+pub use record::Record;
 pub use run_log::RunLog;
 pub use tokens::TokensToday;
+
+fn complain(file: &Path, error: &io::Error) {
+    // An app that is gone reads nothing any more.
+    let _ = writeln!(stderr(), "cannot write {}: {}", file.display(), reason(error));
+}

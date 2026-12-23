@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use freefall_kernel::clock::seconds;
 use freefall_kernel::job::off_thread;
-use freefall_kernel::{Frame, FrameRing, SessionClock};
+use freefall_kernel::{Frame, FrameRing, Look, SessionClock};
 use freefall_lines::{self as lines, Point};
 use freefall_picture::{Area, Gray};
 use freefall_planner::{FrameHold, Posted};
@@ -93,21 +93,23 @@ impl Eyes {
         self.look()
     }
 
-    /// Wait until the screen shows what `act` did.
-    pub async fn settled(&self, act: Act) {
+    /// Wait until the screen shows what `act` did. The answer is how it did.
+    pub async fn settled(&self, act: Act) -> Look {
         let reacts_within = if act.opened { SHOWS_WITHIN } else { REACTS_WITHIN };
-        self.settle(act.posted, reacts_within).await;
+        self.settle(act.posted, reacts_within).await
     }
 
     /// The same, for so long at most when nothing changes.
-    pub async fn settle(&self, posted: Posted, reacts_within: Duration) {
+    pub async fn settle(&self, posted: Posted, reacts_within: Duration) -> Look {
         let left = |limit: Duration| limit.saturating_sub(seconds(self.clock.now() - posted.at));
         // It can show before the app has said that it did it.
         let reaction = self
             .ring
             .wait_change_after(posted.at, left(reacts_within), posted.client_at);
-        if reaction.await.is_none() {
-            return;
+        let first = reaction.await;
+        let look = || Look::after(posted.at, first.as_ref(), &self.ring, self.clock.now());
+        if first.is_none() {
+            return look();
         }
         sleep(left(SHOWS_WITHIN.min(reacts_within))).await;
         let holds_still = async {
@@ -121,6 +123,7 @@ impl Eyes {
         };
         // One that never does is looked at as it is.
         let _ = timeout(MOVES_FOR, holds_still).await;
+        look()
     }
 
     /// The screen is still when nothing changes for so much longer.
@@ -313,6 +316,31 @@ mod tests {
             (630, 650),
             "a video plays"
         );
+    }
+
+    /// A button that shows that it was pressed, and the window that it opens.
+    #[tokio::test(start_paused = true)]
+    async fn says_how_the_screen_took_it() {
+        let (ring, _, eyes) = eyes();
+        let changing = async {
+            for (at, area) in [(20, [0, 0, 32, 24]), (160, [0, 0, 160, 120])] {
+                sleep(Duration::from_millis(at)).await;
+                let frame = screen(at as f64 / 1000.0, None);
+                frame.describe(FrameMeta {
+                    changed_rect: Some(area.into()),
+                    ..FrameMeta::default()
+                });
+                ring.push(frame);
+            }
+        };
+        let (look, ()) = join(eyes.settled(at_the_start(false)), changing).await;
+        let expected = Look {
+            first: Some(20),
+            last: Some(160),
+            look: 310,
+            then: Some(0.25),
+        };
+        assert_eq!(look, expected);
     }
 
     #[tokio::test(start_paused = true)]

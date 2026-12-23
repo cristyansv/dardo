@@ -13,7 +13,7 @@ use freefall_kernel::job::unless;
 use freefall_kernel::model::Space;
 use freefall_kernel::{Config, Decider, SessionClock};
 use freefall_lines::keys::{is_media, is_screenshot};
-use freefall_lines::{Effect, Grammar, Verb, quote};
+use freefall_lines::{Command, Effect, Grammar, Verb, quote};
 use freefall_live::Failure;
 use freefall_planner::{ElementStore, Ended, Forecast, Ids, Journal, Parts, Runner, Settings};
 use freefall_protocol::brain::Speaker;
@@ -30,6 +30,7 @@ use super::refusal::Refusal;
 use super::reported::name;
 use super::screen::Screen;
 use super::terms::Terms;
+use super::trace::{Came, Trace, Traced, Traces};
 use super::wire::Wire;
 use crate::services::{Judge, Services};
 
@@ -55,6 +56,8 @@ pub struct Workplace {
     pub board: Board,
     pub floor: Rc<Floor>,
     pub journal: Rc<dyn Journal>,
+    /// What the user orders here, for the record.
+    pub traces: Rc<Traces>,
     forecast: Rc<RefCell<Forecast>>,
     /// Whose line needed an app last. `None`: the app forgot where it worked.
     last_by: Cell<Option<By>>,
@@ -75,9 +78,12 @@ impl Workplace {
             true => ElementStore::expecting(),
             false => ElementStore::default(),
         };
+        let screen = Screen::new(config.ring_size, elements, clock);
+        let reacts_within = seconds(config.app_response_timeout_s);
         Workplace {
             journal: services.journal(wire.session()),
-            screen: Screen::new(config.ring_size, elements, clock),
+            traces: Traces::new(services.record(), clock, screen.ring.clone(), reacts_within),
+            screen,
             board: Board::new(ids, wire),
             floor: Rc::new(Floor::new(move || resting.rest(Label::Listening))),
             forecast: Rc::new(RefCell::new(Forecast::new(terms.platform))),
@@ -93,6 +99,11 @@ impl Workplace {
     /// The one that input goes to, when it is known.
     pub fn app(&self) -> Option<String> {
         self.terms.app(&self.client.reported)
+    }
+
+    /// The user orders this. `said`: in their words, when anybody knows them.
+    pub fn orders(&self, said: &str, by: freefall_data::By, came: Came) -> Trace {
+        self.traces.begins(said, by, self.app(), came)
     }
 
     pub fn show(&self, label: Label) {
@@ -171,7 +182,14 @@ impl Workplace {
             false => Some(acting::lock(&self.config.env.home())?),
         };
         let Cause { task, blind, .. } = asked.cause();
-        let hands = RunHands::new(self.client.clone(), self.terms.clone(), self.clock, asked);
+        let trace = turn.trace().clone();
+        let hands = RunHands::new(
+            self.client.clone(),
+            self.terms.clone(),
+            self.clock,
+            asked,
+            trace.clone(),
+        );
         let hands = Rc::new(hands);
         let gate = Gate::new(decider, hands.clone(), self.safety(mode), self.client.keyboard.clone());
         let parts = Parts {
@@ -185,7 +203,7 @@ impl Workplace {
             hold: self.screen.hold.clone(),
             elements: self.screen.elements.clone(),
             tasks: self.board.tasks.clone(),
-            journal: self.journal.clone(),
+            journal: Rc::new(Traced::new(self.journal.clone(), trace, !mode.posts_nothing())),
             forecast: self.forecast.clone(),
             clock: self.clock,
         };
@@ -222,17 +240,25 @@ impl Workplace {
         lines: &[String],
         unwanted: impl Future<Output = ()>,
     ) -> Result<Vec<Ended>, Refusal> {
+        let trace = turn.trace().clone();
+        // The run notes only what it had.
+        let never_began = |why: &str| lines.iter().for_each(|line| trace.refused(line, why));
+        let ready = self.get_ready(turn, asked).await;
+        let run = ready.inspect_err(|refusal| never_began(&refusal.to_string()))?;
+        match run.finish(unwanted, run.runner.act(lines)).await {
+            (_, Some(_)) => Err(INTERRUPTED.into()),
+            (ended, None) => Ok(ended.inspect_err(|why| never_began(why))?),
+        }
+    }
+
+    async fn get_ready(&self, turn: Rc<Turn>, asked: Rc<Asked>) -> Result<Run, Refusal> {
         // Every line is read for a picture, also when nothing on it matters.
         if !asked.cause().blind || self.screen.ring.newest().is_none() {
             unless(turn.stopped(), self.screen.fresh())
                 .await
                 .map_err(|_| INTERRUPTED)??;
         }
-        let run = self.run(turn, asked, Space::Pixels, self.decider()?)?;
-        match run.finish(unwanted, run.runner.act(lines)).await {
-            (_, Some(_)) => Err(INTERRUPTED.into()),
-            (ended, None) => Ok(ended?),
-        }
+        self.run(turn, asked, Space::Pixels, self.decider()?)
     }
 
     /// Words on a card of an app that can `draw`: to read, to copy and to insert.
@@ -303,11 +329,13 @@ impl Workplace {
 /// take a picture of the screen.
 pub fn needs_an_app(line: &str) -> bool {
     let cmd = Grammar::default().read(line).and_then(Result::ok);
-    cmd.is_some_and(|cmd| {
-        let acts = matches!(cmd.effect(), Effect::Acts | Effect::Prepares);
-        let is_for_the_mac = cmd.keys().iter().any(|key| is_media(key)) || is_screenshot(cmd.keys());
-        acts && !is_for_the_mac && !matches!(cmd.verb, Verb::Copy(_))
-    })
+    cmd.is_some_and(|cmd| acts_on_an_app(&cmd))
+}
+
+pub fn acts_on_an_app(cmd: &Command) -> bool {
+    let acts = matches!(cmd.effect(), Effect::Acts | Effect::Prepares);
+    let is_for_the_mac = cmd.keys().iter().any(|key| is_media(key)) || is_screenshot(cmd.keys());
+    acts && !is_for_the_mac && !matches!(cmd.verb, Verb::Copy(_))
 }
 
 /// Lines that may run now. Nothing else acts until it is dropped: not in this

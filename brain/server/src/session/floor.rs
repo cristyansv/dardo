@@ -6,6 +6,8 @@ use std::rc::Rc;
 
 use tokio::sync::Notify;
 
+use super::trace::Trace;
+
 /// Why whoever acts has to stop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stop {
@@ -54,11 +56,17 @@ impl Floor {
 
     /// The one turn. `None`: something else has it.
     pub fn take(self: &Rc<Self>) -> Option<Turn> {
+        self.take_for(Trace::default())
+    }
+
+    /// The same, to do what the user ordered.
+    pub fn take_for(self: &Rc<Self>, trace: Trace) -> Option<Turn> {
         if self.is_busy() {
             return None;
         }
         self.taken.set(true);
-        Some(Turn(self.clone()))
+        let floor = self.clone();
+        Some(Turn { floor, trace })
     }
 
     pub fn is_busy(&self) -> bool {
@@ -108,29 +116,36 @@ impl Drop for Clearing<'_> {
 }
 
 /// The right to act, until it is dropped.
-pub struct Turn(Rc<Floor>);
+pub struct Turn {
+    floor: Rc<Floor>,
+    trace: Trace,
+}
 
 impl Turn {
     /// Returns why, once the holder has to stop.
     pub async fn stopped(&self) -> Stop {
-        self.0.wait_until(|| self.stop()).await
+        self.floor.wait_until(|| self.stop()).await
     }
 
     /// Why the holder has to stop, if it has to.
     pub fn stop(&self) -> Option<Stop> {
-        self.0.stop.get()
+        self.floor.stop.get()
+    }
+
+    pub fn trace(&self) -> &Trace {
+        &self.trace
     }
 }
 
 impl Drop for Turn {
     fn drop(&mut self) {
-        self.0.taken.set(false);
-        self.0.stop.take();
+        self.floor.taken.set(false);
+        self.floor.stop.take();
         // Whoever waits for it goes on from there.
-        if self.0.clearing.get() == 0 {
-            (self.0.at_rest)();
+        if self.floor.clearing.get() == 0 {
+            (self.floor.at_rest)();
         }
-        self.0.news.notify_waiters();
+        self.floor.news.notify_waiters();
     }
 }
 

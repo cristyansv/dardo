@@ -7,6 +7,7 @@ use std::convert::Infallible;
 use std::rc::Rc;
 use std::time::Duration;
 
+use freefall_data::{Entry, Record};
 use freefall_kernel::connection::Message;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::testing::{ScriptedDecider, ScriptedModel, ScriptedRecognizer};
@@ -57,10 +58,14 @@ pub struct FakeServices {
     /// The specs it was asked for.
     pub asked: RefCell<Vec<String>>,
     pub tokens: watch::Sender<Tokens>,
+    /// It is off until a test wants one.
+    pub record: Rc<Record>,
+    _data: TempDir,
 }
 
 impl FakeServices {
     pub fn with(model: Rc<dyn Model>) -> FakeServices {
+        let data = tempfile::tempdir().unwrap();
         FakeServices {
             model: RefCell::new(model),
             kept: RefCell::default(),
@@ -71,6 +76,8 @@ impl FakeServices {
             finder: RefCell::default(),
             asked: RefCell::default(),
             tokens: watch::Sender::default(),
+            record: Rc::new(Record::in_folder(data.path())),
+            _data: data,
         }
     }
 }
@@ -123,6 +130,10 @@ impl Services for FakeServices {
 
     fn journal(&self, _: &str) -> Rc<dyn Journal> {
         Rc::new(())
+    }
+
+    fn record(&self) -> Rc<Record> {
+        self.record.clone()
     }
 
     fn tokens(&self) -> watch::Receiver<Tokens> {
@@ -349,6 +360,13 @@ pub fn judged_by_words() -> Config {
     }
 }
 
+/// Each line of an order, with what came of it.
+pub fn came(order: &Entry) -> Vec<String> {
+    let did = json!(order.did);
+    let how = |did: &Value| format!("{}: {}", did["line"], did["how"]).replace('"', "");
+    did.as_array().unwrap().iter().map(how).collect()
+}
+
 /// An element as the app names it, at the top of the screen.
 pub fn named(role: &str, title: &str) -> Value {
     json!({"role": role, "title": title, "x": 0, "y": 0, "w": 128, "h": 40})
@@ -454,6 +472,11 @@ impl World {
     pub fn planning<const N: usize>(asked: Value, replies: [&str; N]) -> (World, Rc<ScriptedModel>) {
         let model = ScriptedModel::new(replies);
         (World::new(asked, model.clone()), model)
+    }
+
+    /// What the user ordered and is over, when they want a record of it.
+    pub fn orders(&self) -> Vec<Entry> {
+        self.services.record.all().unwrap()
     }
 
     /// An event of the app, and what comes of it in the next moment.

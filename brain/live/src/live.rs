@@ -15,7 +15,7 @@ use tokio::sync::SetOnce;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::sleep;
 
-use crate::desk::{Desk, NOT_UNDERSTOOD, News, Order};
+use crate::desk::{Desk, NOT_UNDERSTOOD, News, Note, Order};
 use crate::ears::{Ears, Heard};
 use crate::finder::Finder;
 use crate::mind::{HELD_BACK, Mind};
@@ -187,7 +187,9 @@ impl User {
         }
         self.show_words(true);
         if let Err(problem) = &self.said {
-            self.desk.tell(News::Says(problem.to_string()));
+            let problem = problem.to_string();
+            self.desk.note(Note::NotHeard(&problem));
+            self.desk.tell(News::Says(problem));
         }
         // What the model hears is no yes to the line of a job, so it does not go
         // by itself any more. A stop ends all.
@@ -309,6 +311,7 @@ impl Talk {
                     return None;
                 }
                 self.user.goes_on = self.goes_on();
+                self.desk.note(Note::Silent(self.sounds.ears.quiet_since));
                 self.user.pauses(said);
                 return self.words();
             }
@@ -633,6 +636,22 @@ mod tests {
                 ] {
                     assert!(told.contains(note), "{told}");
                 }
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn tells_when_they_fell_silent_and_what_came_of_an_order() {
+        LocalSet::new()
+            .run_until(async {
+                let call = Call::start(ok(&["next song"]), [""; 0]).await;
+                let done = Ordered::Done("press nexttrack (ok)".into());
+                call.world.desk.orders.borrow_mut().push_back(done);
+                call.say().await;
+                assert_eq!(
+                    call.world.desk.notes.take(),
+                    ["silent for 120 ms", "Ordered(Done(\"press nexttrack (ok)\"))"]
+                );
             })
             .await;
     }
@@ -1802,6 +1821,10 @@ mod tests {
                 let call = Call::start(words, ["Hi!"]).await;
                 call.say().await;
                 assert_eq!(call.news().last(), Some(&says("speech-to-text failed: HTTP 500")));
+                assert_eq!(
+                    call.world.desk.notes.borrow()[1],
+                    "NotHeard(\"speech-to-text failed: HTTP 500\")"
+                );
                 call.say().await;
                 assert_eq!(call.news().last(), Some(&says("Hi!")));
             })

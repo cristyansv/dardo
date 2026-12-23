@@ -749,6 +749,7 @@ name = "freefall-data"
 version = "0.0.0"
 dependencies = [
  "freefall-kernel",
+ "freefall-lines",
  "freefall-planner",
  "freefall-text",
  "libc",
@@ -1032,6 +1033,7 @@ name = "freefall-server"
 version = "0.0.0"
 dependencies = [
  "base64",
+ "freefall-data",
  "freefall-gate",
  "freefall-instant",
  "freefall-kernel",

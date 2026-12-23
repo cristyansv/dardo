@@ -2,7 +2,7 @@
 
 use freefall_protocol::brain::{
     AnswerInsert, ConfirmReply, DrawEvent, Empty, InputAudioEnd, InputNack, InputTextAppend, LiveStart, MemorySet,
-    Point,
+    Point, RecordSet,
 };
 use freefall_protocol::{NackScope, ev};
 
@@ -64,6 +64,12 @@ impl Session {
     /// What the brain knows about the user.
     pub fn remember(&self, text: String) {
         self.wire.tell(ev::MEMORY_SET, &MemorySet { text });
+    }
+
+    /// Whether they want it kept what they ask for and what came of it. The
+    /// brain writes it, and drops what there is when they do not.
+    pub fn record(&self, on: bool) {
+        self.wire.tell(ev::RECORD_SET, &RecordSet { on });
     }
 
     /// Writes the answer where the user is writing.

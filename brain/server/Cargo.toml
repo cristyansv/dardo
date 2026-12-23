@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+freefall-data.workspace = true
 freefall-gate.workspace = true
 freefall-instant.workspace = true
 freefall-kernel.workspace = true

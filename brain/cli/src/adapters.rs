@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use freefall_data::{Notes, RunLog, TokensToday};
+use freefall_data::{Notes, Record, RunLog, TokensToday};
 use freefall_http::Http;
 use freefall_kernel::config::ConfigError;
 use freefall_kernel::{Config, Conversation, Model, Recognizer, Tokens, split_spec};
@@ -26,6 +26,7 @@ pub struct Adapters {
     claude_code: RefCell<HashMap<String, Rc<dyn Model>>>,
     tokens: Rc<TokensToday>,
     count: Count,
+    record: Rc<Record>,
 }
 
 impl Adapters {
@@ -34,6 +35,7 @@ impl Adapters {
         let tokens = Rc::new(TokensToday::in_folder(&config.data_dir));
         let sum = tokens.clone();
         Adapters {
+            record: Rc::new(Record::in_folder(&config.data_dir)),
             speech: push_to_talk(&config, &http),
             config,
             http,
@@ -94,6 +96,10 @@ impl Services for Adapters {
             true => Rc::new(RunLog::start(&self.config.runs_dir, session)),
             false => Rc::new(()),
         }
+    }
+
+    fn record(&self) -> Rc<Record> {
+        self.record.clone()
     }
 
     fn tokens(&self) -> watch::Receiver<Tokens> {

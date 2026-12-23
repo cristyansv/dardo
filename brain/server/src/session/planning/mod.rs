@@ -9,6 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::panic::AssertUnwindSafe;
 use std::rc::{Rc, Weak};
 
+use freefall_data::By;
 use freefall_gate::{AskedFor, is_an_answer};
 use freefall_kernel::job::unless;
 use freefall_kernel::model::Space;
@@ -28,6 +29,7 @@ use super::floor::{Stop, Turn};
 use super::instant::{self, Instant};
 use super::memory::Memory;
 use super::refusal::{BUSY, Refusal, check_key, is_scripted};
+use super::trace::Came;
 use super::workplace::{Cut, Workplace};
 use crate::services::Judge;
 
@@ -108,7 +110,7 @@ impl Planning {
 
     pub fn start(self: &Rc<Self>, wanted: Wanted) -> Result<Started, Refusal> {
         let place = &self.place;
-        let turn = place.floor.take().ok_or(BUSY)?;
+        let turn = place.floor.take_for(wanted.trace.clone()).ok_or(BUSY)?;
         if matches!(&wanted.what, What::New { title, .. } if title.trim().is_empty()) {
             return Err("empty task".into());
         }
@@ -221,14 +223,17 @@ impl Planning {
             ending = Ending::MadeRoom;
         }
         self.place.board.end(task, ending);
+        self.record(task, ending, stop, turn.trace());
         self.place.forgot();
         drop(turn);
         // This one needed no model that could go on with it.
         if let Some(left) = self.left.take().filter(|_| stop.is_none()) {
             // What they had asked for may be done, so they hear of it now.
-            let asked = AskedFor::default().in_the_tongue_of(&self.title(left));
+            let title = self.title(left);
+            let asked = AskedFor::default().in_the_tongue_of(&title);
             let again = Wanted {
                 asked: Some(asked),
+                trace: self.place.orders(&title, By::Again, Came::now(self.place.clock)),
                 ..Wanted::again(left)
             };
             // It has ended, and says why.
@@ -237,7 +242,7 @@ impl Planning {
         self.get_ready().await;
     }
 
-    fn title(&self, task: u64) -> String {
+    pub fn title(&self, task: u64) -> String {
         self.place.board.tasks.get(task).map(|t| t.title).unwrap_or_default()
     }
 

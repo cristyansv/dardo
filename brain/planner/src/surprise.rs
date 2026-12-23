@@ -83,7 +83,7 @@ impl Planner {
     async fn is_stale(&self, judge: &dyn Decider, frame: &Rc<Frame>, base: &Frame) -> bool {
         let described = |f: &Frame| f.seq == frame.seq && f.details().is_some();
         self.parts().ring.wait_for(described, DESCRIPTION).await;
-        if let Some(area) = changed_area(frame).filter(|_| same_windows(frame, base)) {
+        if let Some(area) = frame.changed_area().filter(|_| same_windows(frame, base)) {
             let [_, _, w, h] = area;
             if ((w * h) as f64) < SMALL * f64::from(frame.width) * f64::from(frame.height) {
                 return false;
@@ -113,15 +113,6 @@ impl Planner {
         let same =
             |ElementTable { elements: now, .. }: &ElementTable| now.list == planned.list || now.rows == planned.rows;
         now.is_some_and(|now| now.frame_seq >= frame.seq && same(&now))
-    }
-}
-
-/// Where the frame changed, if the client said so. Nothing changed: no size.
-fn changed_area(frame: &Frame) -> Option<[i64; 4]> {
-    let details = frame.details();
-    match details.as_ref()?.changed_rect.as_deref()? {
-        [] => Some([0; 4]),
-        rect => rect.try_into().ok(),
     }
 }
 
@@ -155,22 +146,15 @@ mod tests {
 
     #[test]
     fn a_window_or_a_new_size_is_never_a_small_change() {
-        let with = |windows, rect: Option<Vec<i64>>| {
+        let with = |windows| {
             let frame = frame_at(1, 0.0);
             frame.describe(FrameMeta {
-                windows,
-                changed_rect: rect,
+                windows: Some(windows),
                 ..FrameMeta::default()
             });
             frame
         };
-        let base = with(Some(1), None);
-        assert!(same_windows(&with(Some(1), None), &base) && !same_windows(&with(Some(2), None), &base));
-        assert_eq!(changed_area(&with(None, Some(vec![1, 2, 3, 4]))), Some([1, 2, 3, 4]));
-        assert_eq!(changed_area(&with(None, Some(vec![]))), Some([0; 4]));
-        assert_eq!(
-            (changed_area(&with(None, None)), changed_area(&frame_at(1, 0.0))),
-            (None, None)
-        );
+        let base = with(1);
+        assert!(same_windows(&with(1), &base) && !same_windows(&with(2), &base));
     }
 }

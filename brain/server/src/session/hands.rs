@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
-use freefall_gate::{Action, Ask, AskedFor, Confirm, Reply, Verdict};
+use freefall_gate::{Action, Ask, AskedFor, Confirm, Reply, Verdict, is_password};
 use freefall_instant::Last;
 use freefall_kernel::{Frame, SessionClock};
 use freefall_lines::{Area, Command, Element, Point, Verb, sent};
@@ -20,6 +20,7 @@ use super::asked::Asked;
 use super::client::{Client, TELLS_WITHIN};
 use super::reported::name;
 use super::terms::Terms;
+use super::trace::Trace;
 
 /// How long an app may take to move the keys after a click, a Tab or a
 /// shortcut, in seconds. Until then it says where they were.
@@ -33,6 +34,7 @@ pub struct RunHands {
     terms: Rc<Terms>,
     clock: SessionClock,
     asked: Rc<Asked>,
+    trace: Trace,
     mode: Mode,
     /// The line whose turn it is.
     line: Cell<LineId>,
@@ -45,13 +47,14 @@ pub struct RunHands {
 
 impl RunHands {
     /// For a run in the mode the session is in now, and for what they `asked`.
-    pub fn new(client: Rc<Client>, terms: Rc<Terms>, clock: SessionClock, asked: Rc<Asked>) -> RunHands {
+    pub fn new(client: Rc<Client>, terms: Rc<Terms>, clock: SessionClock, asked: Rc<Asked>, trace: Trace) -> RunHands {
         RunHands {
             mode: terms.mode(),
             client,
             terms,
             clock,
             asked,
+            trace,
             line: Cell::default(),
             written: RefCell::default(),
             previewed: Cell::default(),
@@ -211,7 +214,11 @@ impl Confirm for RunHands {
         Some(self.client.reported.held())
     }
 
-    fn decided(&self, _: &Command, verdict: &Verdict) {
+    fn decided(&self, cmd: &Command, verdict: &Verdict) {
+        let writes = cmd.typed().is_some() || !cmd.keys().is_empty();
+        if writes && verdict.target.as_deref().is_some_and(is_password) {
+            self.trace.hides_words();
+        }
         let finished = SafetyEvent {
             cmd_id: name(self.line.get()),
             risk: verdict.risk,
@@ -231,7 +238,12 @@ impl Confirm for RunHands {
             let (line, by_itself) = (format!("{}: {}", self.written.borrow(), ask.summary), ask.by_itself);
             let reply = match self.asked.has_let_go(&line) && by_itself {
                 true => Reply::Yes,
-                false => self.client.confirm(self.line.get(), ask.summary, by_itself).await,
+                false => {
+                    let since = self.clock.now();
+                    let reply = self.client.confirm(self.line.get(), ask.summary, by_itself).await;
+                    self.trace.waited(self.clock.now() - since);
+                    reply
+                }
             };
             self.asked.answered(&reply);
             if by_itself && reply == Reply::Yes {
@@ -314,7 +326,7 @@ mod tests {
             let mut frame = Frame::new(*b"a frame", 100, 80, 0.0);
             frame.seq = 5;
             World {
-                hands: RunHands::new(client.clone(), Rc::new(terms), clock, Rc::default()),
+                hands: RunHands::new(client.clone(), Rc::new(terms), clock, Rc::default(), Trace::default()),
                 client,
                 app,
                 frame: Rc::new(frame),

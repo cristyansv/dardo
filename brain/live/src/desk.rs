@@ -1,11 +1,15 @@
 //! What Live needs from the session it runs in.
 
 use freefall_gate::Question;
+use freefall_kernel::Look;
 use freefall_lines::{Element, Point};
 use freefall_planner::Ended;
 use freefall_protocol::brain::Unread;
 use futures_util::future::LocalBoxFuture;
 use serde_json::Value;
+use tokio::time::Instant;
+
+use crate::mind::Answer;
 
 use crate::failure::Failure;
 use crate::plan::Plan;
@@ -58,9 +62,35 @@ pub enum News {
     Muted,
 }
 
+/// What happens to what they asked for. Only a record of it is made from that.
+#[derive(Debug)]
+pub enum Note<'a> {
+    /// The last sound of what they say was then. They may go on.
+    Silent(Instant),
+    /// They have finished, and nobody could read what they said, for this reason.
+    NotHeard(&'a str),
+    /// The model is asked now.
+    Asks,
+    /// More of its reply is here.
+    Writes,
+    /// A command was done that is nothing for the app.
+    Did(&'a str),
+    /// A command did not get as far as the app.
+    Refused { line: &'a str, why: &'a str },
+    /// Somebody waited until the screen showed what the last line did.
+    Looked(Look),
+    /// The model is done with it.
+    Answered(&'a Answer),
+    /// The same, when it needed no model.
+    Ordered(&'a Ordered),
+}
+
 /// The user's computer and tasks, as far as Live may touch them.
 pub trait Desk {
     fn tell(&self, news: News);
+
+    /// It changes nothing of what is done.
+    fn note(&self, _: Note<'_>) {}
 
     /// The user begins to say something new: nothing is under way that it could
     /// be about, and nothing was asked. Its lines do not go on from the ones

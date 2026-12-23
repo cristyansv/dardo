@@ -4,6 +4,8 @@ use freefall_gate::AskedFor;
 use freefall_protocol::brain::Point;
 use freefall_protocol::{Mode, Origin};
 
+use crate::session::trace::Trace;
+
 /// What somebody wants done.
 pub struct Wanted {
     pub what: What,
@@ -12,6 +14,8 @@ pub struct Wanted {
     pub pointer: Option<Point>,
     /// What the user asked for, when the words of the task are not theirs.
     pub asked: Option<AskedFor>,
+    /// The order of theirs that it is for.
+    pub trace: Trace,
 }
 
 pub enum What {
@@ -41,6 +45,7 @@ impl Wanted {
             how: How::default(),
             pointer: None,
             asked: None,
+            trace: Trace::default(),
         }
     }
 
@@ -50,6 +55,7 @@ impl Wanted {
             how: How::default(),
             pointer: None,
             asked: None,
+            trace: Trace::default(),
         }
     }
 }

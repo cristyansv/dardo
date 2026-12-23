@@ -76,10 +76,11 @@ pub enum Status {
 }
 
 impl View {
-    /// Whether there is anything of them that can be forgotten.
+    /// Whether there is anything of them that can be forgotten. A record has
+    /// something in it from the first order on.
     pub fn keeps_anything(&self) -> bool {
         let is_over = self.tasks.iter().any(|task| task.state.is_over());
-        is_over || !self.memory.is_empty() || !self.notes.is_empty()
+        is_over || !self.memory.is_empty() || !self.notes.is_empty() || self.settings.record
     }
 
     /// All of it in one word, for the icon in the menu bar and for whoever

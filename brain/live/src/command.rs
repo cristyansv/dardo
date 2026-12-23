@@ -9,6 +9,7 @@ use freefall_planner::How;
 use freefall_text::text::prefix;
 use tokio::time::{Instant, sleep};
 
+use crate::desk::Note;
 use crate::eyes::{Act, Eyes};
 use crate::targets::{ends, has_to_look};
 use crate::tools::{Tools, Turn};
@@ -159,6 +160,20 @@ impl<'a> Doer<'a> {
         }
     }
 
+    /// Waits until the screen shows what the last command on it did.
+    pub async fn looks(&self) {
+        if let Some(act) = self.acted {
+            self.tools.note(Note::Looked(self.eyes.settled(act).await));
+        }
+    }
+
+    /// It does not get as far as the app.
+    pub fn refused(&self, line: &str, why: impl Display) -> Outcome {
+        let why = why.to_string();
+        self.tools.note(Note::Refused { line, why: &why });
+        Outcome::new(line, false, why)
+    }
+
     /// `line`: the command as the model wrote it.
     pub async fn run(&mut self, line: &str, command: &Command) -> Outcome {
         let how = match command {
@@ -166,7 +181,10 @@ impl<'a> Doer<'a> {
             Command::Wait(limit) => {
                 let now = self.eyes.at(Instant::now());
                 let since = self.acted.map_or(now, |act| act.posted);
-                self.eyes.settle(since, *limit).await;
+                let look = self.eyes.settle(since, *limit).await;
+                if self.acted.is_some() {
+                    self.tools.note(Note::Looked(look));
+                }
                 Ok("ok".into())
             }
             Command::Show(time) => {
@@ -200,8 +218,11 @@ impl<'a> Doer<'a> {
             }
         };
         match how {
-            Ok(how) => Outcome::new(line, true, how),
-            Err(why) => Outcome::new(line, false, why),
+            Ok(how) => {
+                self.tools.note(Note::Did(line));
+                Outcome::new(line, true, how)
+            }
+            Err(why) => self.refused(line, why),
         }
     }
 
@@ -209,13 +230,13 @@ impl<'a> Doer<'a> {
         if self.turn.is_none() {
             self.turn = match self.tools.take_turn() {
                 Ok(turn) => Some(turn),
-                Err(why) => return Outcome::new(line, false, why),
+                Err(why) => return self.refused(line, why),
             };
         }
         // It may be what the command before this one brings: something else
         // of that name could be there until then, and a menu still moves.
-        if let Some(act) = self.acted.filter(|_| has_to_look(line)) {
-            self.eyes.settled(act).await;
+        if has_to_look(line) {
+            self.looks().await;
         }
         let turn = self.turn.as_ref().expect("it was taken");
         let ended = turn.act(line).await;

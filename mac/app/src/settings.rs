@@ -44,6 +44,9 @@ pub struct Settings {
     pub agreed: Option<BTreeSet<String>>,
     /// Remember their last tasks and what they prefer.
     pub memory: bool,
+    /// Keep what they ask for and what came of it, on this Mac and for two
+    /// weeks.
+    pub record: bool,
 
     // What it shows.
     pub companion: bool,
@@ -98,6 +101,7 @@ impl Default for Settings {
             sees_itself: false,
             agreed: None,
             memory: true,
+            record: false,
             companion: true,
             follows_pointer: true,
             speed: Speed::default(),
@@ -192,7 +196,7 @@ mod tests {
         assert_eq!(settings, Settings::default());
         assert_eq!((settings.mode, settings.drive), (Mode::Drive, true));
         assert_eq!(settings.agreed, None);
-        assert!(!settings.speaks);
+        assert!(!settings.speaks && !settings.record);
     }
 
     #[test]

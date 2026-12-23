@@ -3,6 +3,7 @@
 use freefall_kernel::{Frame, ModelError, Platform};
 use freefall_lines::{Command, Elements, Grammar, Rejected, Stream, Verb};
 
+use crate::journal::Journal;
 use crate::settings::{Settings, scale};
 use crate::story::Story;
 
@@ -17,6 +18,7 @@ pub struct Written {
 pub struct Reply<'a> {
     /// Where the model hears what became of its reply.
     story: &'a Story,
+    journal: &'a dyn Journal,
     stream: Stream<'a>,
     /// The whole of it so far.
     pub text: String,
@@ -32,7 +34,13 @@ pub struct Reply<'a> {
 }
 
 impl<'a> Reply<'a> {
-    pub fn new(frame: &Frame, elements: Option<&'a Elements>, settings: &Settings, story: &'a Story) -> Reply<'a> {
+    pub fn new(
+        frame: &Frame,
+        elements: Option<&'a Elements>,
+        settings: &Settings,
+        story: &'a Story,
+        journal: &'a dyn Journal,
+    ) -> Reply<'a> {
         let grammar = Grammar {
             scale: scale(settings.space, frame),
             elements,
@@ -40,6 +48,7 @@ impl<'a> Reply<'a> {
         };
         Reply {
             story,
+            journal,
             stream: Stream::new(grammar),
             text: String::new(),
             line_started: None,
@@ -122,6 +131,7 @@ impl<'a> Reply<'a> {
                 Err(Rejected { line, reason }) if !self.rejected => {
                     self.rejected = true;
                     self.story.tell(format!("rejected {line:?}: {reason}"));
+                    self.journal.rejected(&line, &reason);
                 }
                 Ok(cmd) => self.skipped.push(cmd.written),
                 Err(rejected) => self.skipped.push(rejected.line),
@@ -143,7 +153,7 @@ mod tests {
     /// Read pieces that arrive at 1 s, 2 s, ...: the lines and the news.
     fn read(pieces: &[&str], cut: bool) -> (Vec<String>, Vec<String>) {
         let story = Story::default();
-        let mut reply = Reply::new(&frame_at(1, 0.0), None, &settings(), &story);
+        let mut reply = Reply::new(&frame_at(1, 0.0), None, &settings(), &story, &());
         let mut lines = vec![];
         for (i, piece) in pieces.iter().enumerate() {
             lines.extend(reply.feed(piece, 1.0 + i as f64));
@@ -155,7 +165,7 @@ mod tests {
     #[test]
     fn hands_over_each_line_as_soon_as_it_ends() {
         let story = Story::default();
-        let mut reply = Reply::new(&frame_at(1, 0.0), None, &settings(), &story);
+        let mut reply = Reply::new(&frame_at(1, 0.0), None, &settings(), &story, &());
         assert_eq!(reply.feed("cli", 1.0), []);
         let written = reply.feed("ck 1 2\nwait", 2.0);
         assert_eq!(
@@ -201,7 +211,7 @@ mod tests {
         let (lines, news) = read(&["Sure, I will do that."], false);
         assert!(lines.is_empty() && news[0].contains("no valid command lines"));
         let story = Story::default();
-        let mut reply = Reply::new(&frame_at(1, 0.0), None, &settings(), &story);
+        let mut reply = Reply::new(&frame_at(1, 0.0), None, &settings(), &story, &());
         reply.feed(" \n", 1.0);
         assert!(reply.end(false, 2.0).is_err());
     }

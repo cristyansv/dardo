@@ -9,7 +9,7 @@ use freefall_planner::{Ended, why_unread};
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::desk::{ActingTurn, Delegated, Desk, News};
+use crate::desk::{ActingTurn, Delegated, Desk, News, Note};
 use crate::failure::Failure;
 use crate::plan::Plan;
 use crate::targets::Targets;
@@ -82,8 +82,11 @@ impl Tools {
     /// Nothing else acts until it is dropped.
     pub fn take_turn(&self) -> Result<Turn<'_>, String> {
         let turn = self.desk.take_turn().ok_or(BUSY)?;
-        let targets = &self.targets;
-        Ok(Turn { targets, turn })
+        Ok(Turn { tools: self, turn })
+    }
+
+    pub fn note(&self, note: Note<'_>) {
+        self.desk.note(note);
     }
 
     /// Look for something and show the user where it is. The answer is a name
@@ -192,7 +195,7 @@ impl Tools {
 
 /// The one turn to act.
 pub struct Turn<'a> {
-    targets: &'a Targets,
+    tools: &'a Tools,
     turn: Box<dyn ActingTurn>,
 }
 
@@ -200,8 +203,9 @@ impl Turn<'_> {
     /// One line. It may name what it is about, as `click @"Send"`. An error:
     /// it could not even begin.
     pub async fn act(&self, line: &str) -> Result<Ended, String> {
-        let line = self.targets.put_in(line.trim()).await?;
-        self.turn.act(&line).await
+        let placed = self.tools.targets.put_in(line.trim()).await;
+        let placed = placed.inspect_err(|why| self.tools.note(Note::Refused { line, why }))?;
+        self.turn.act(&placed).await
     }
 }
 

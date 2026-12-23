@@ -19,7 +19,7 @@ use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::{sleep, timeout};
 
-use crate::desk::{ActingTurn, Delegated, Desk, News, Order, Ordered};
+use crate::desk::{ActingTurn, Delegated, Desk, News, Note, Order, Ordered};
 use crate::eyes::Eyes;
 use crate::finder::Finder;
 use crate::targets::Targets;
@@ -149,6 +149,8 @@ pub struct FakeDesk {
     elements: RefCell<Option<Vec<Element>>>,
     /// What the user saw and heard.
     pub news: RefCell<Vec<News>>,
+    /// What it was told for a record.
+    pub notes: RefCell<Vec<String>>,
     /// How many times the model was through with what they said.
     pub through: Cell<usize>,
     /// How many times something new began.
@@ -230,6 +232,13 @@ impl Desk for FakeDesk {
             News::Through => self.through.set(self.through.get() + 1),
             news => self.news.borrow_mut().push(news),
         }
+    }
+
+    fn note(&self, note: Note<'_>) {
+        self.notes.borrow_mut().push(match note {
+            Note::Silent(since) => format!("silent for {} ms", since.elapsed().as_millis()),
+            note => format!("{note:?}"),
+        });
     }
 
     fn begins(&self) {

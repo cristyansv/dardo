@@ -3,6 +3,7 @@
 mod bringing;
 mod diary;
 mod hearing;
+mod record;
 mod updating;
 mod welcome;
 

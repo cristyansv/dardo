@@ -176,9 +176,18 @@ how you are signed in. Check that the terms of your plan allow it.
   does not call a password field cannot be known.
 - Settings, tasks and memory are files that only you can read, in
   `~/Library/Application Support/Freefall`. **Delete all**, at the bottom of the
-  history, deletes the tasks, the memory, your notes about apps and the diary.
+  history, deletes the tasks, the memory, your notes about apps, the diary and the
+  record.
 - The diary is `diary.txt` in the same folder. When something does not work, it
   says what happened and when: that it heard 15 letters, and never which.
+- There is no record of what you ask for until you turn it on. Then `record.jsonl`
+  in `~/.freefall` has a line for each order, for 14 days: your words as they were
+  understood, the app in front, what was done, what came of it and how long that
+  took, so that you can find what did not work. It never leaves your Mac. Of what
+  Freefall typed, and of what you say about a password, a key or a code, it only
+  has the number of letters, and there are no pictures in it. A password that you
+  say without calling it one is in it, unless it was typed into a password field.
+  Turn the record off, and it is deleted.
 
 ## Safety
 

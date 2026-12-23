@@ -67,7 +67,8 @@
         "type": {"enum": [
           "session.create", "input.text.append", "input.audio.end", "computer.command.results", "computer.input.nack",
           "task.activate", "task.dismiss", "task.finish", "confirm.reply", "client.state", "media.frame.meta",
-          "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event",
+          "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "record.set", "answer.insert",
+          "draw.event",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "plan.updated", "clock.report",
           "error", "live.state", "live.transcript", "live.activity", "ax.query", "tokens.today"
@@ -92,6 +93,7 @@
         {"if": {"properties": {"type": {"const": "ax.result"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/AXResult"}}}},
         {"if": {"properties": {"type": {"const": "ax.elements"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/AXElements"}}}},
         {"if": {"properties": {"type": {"const": "memory.set"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/MemorySet"}}}},
+        {"if": {"properties": {"type": {"const": "record.set"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/RecordSet"}}}},
         {"if": {"properties": {"type": {"const": "answer.insert"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/AnswerInsert"}}}},
         {"if": {"properties": {"type": {"const": "draw.event"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/DrawEvent"}}}},
         {"if": {"properties": {"type": {"const": "session.created"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/SessionCreated"}}}},
@@ -169,6 +171,13 @@
       "type": "object", "required": ["text"], "additionalProperties": false,
       "properties": {"text": {"type": "string", "maxLength": 2000}},
       "examples": [{"text": "Stated preferences: I use Arc"}, {"text": ""}]
+    },
+    "RecordSet": {
+      "x-events": ["record.set"], "x-direction": "client-to-brain",
+      "description": "Whether the brain keeps what the user asks for and what came of it, in record.jsonl in its data folder, for 14 days. It keeps nothing until it hears on, and off deletes what is there. Only from the app that comes with the brain.",
+      "type": "object", "required": ["on"], "additionalProperties": false,
+      "properties": {"on": {"type": "boolean"}},
+      "examples": [{"on": true}, {"on": false}]
     },
     "AnswerInsert": {
       "x-events": ["answer.insert"], "x-direction": "client-to-brain",

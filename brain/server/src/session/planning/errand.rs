@@ -19,6 +19,7 @@ use crate::session::asked::Asked;
 use crate::session::board::Ending;
 use crate::session::desk::LiveDesk;
 use crate::session::floor::Turn;
+use crate::session::spoken::Spoken;
 use crate::session::workplace::{Cut, cut};
 
 impl Planning {
@@ -66,6 +67,7 @@ impl Planning {
             planning: self.clone(),
             turn: Some(turn.clone()),
             asked,
+            spoken: Spoken::new(place.clone(), turn.trace().clone()).into(),
             live: Weak::new(),
         };
         let (begins, began) = oneshot::channel();

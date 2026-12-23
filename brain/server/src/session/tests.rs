@@ -11,6 +11,8 @@ use tokio::time::{sleep, timeout};
 use super::testing::{World, judged_by_words, named};
 use super::*;
 
+mod record;
+
 const ACTIVE: &str = "active";
 const STOPPED: &str = "stopped";
 

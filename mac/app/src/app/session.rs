@@ -36,6 +36,7 @@ impl App {
                 self.open = Some(open);
                 self.view.doing = Some(Label::Listening);
                 self.tell_memory();
+                self.tell_record();
             }
             Err(why) => {
                 self.broken = Some(Problem {
