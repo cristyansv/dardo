@@ -153,9 +153,19 @@ pub enum Fit {
 /// `Appearance|Apariencia`: whoever wrote it did not know the language of the
 /// screen. `None`: no name comes close enough.
 pub fn best<'a>(target: &str, elements: &'a [Element]) -> Option<(&'a Element, Fit)> {
+    best_of(target, elements, |_| true)
+}
+
+/// The same, of those that `may_be` it. A row keeps its place among all of the
+/// list.
+pub fn best_of<'a>(
+    target: &str,
+    elements: &'a [Element],
+    may_be: impl Fn(&Element) -> bool,
+) -> Option<(&'a Element, Fit)> {
     let elements: Vec<Named> = elements.iter().filter_map(Named::read).collect();
     let names = target.split('|').map(Wanted::read);
-    let nearest = names.filter_map(|wanted| wanted.nearest(&elements));
+    let nearest = names.filter_map(|wanted| wanted.nearest(&elements, &may_be));
     let (distance, element) = nearest.min_by_key(|(distance, _)| *distance)?;
     let fit = match (distance.unlike, distance.others) {
         (0, 0) => Fit::Exact,
@@ -201,14 +211,22 @@ impl Wanted {
         wanted
     }
 
-    fn nearest<'a>(&self, elements: &[Named<'a>]) -> Option<(Distance, &'a Element)> {
+    fn nearest<'a>(
+        &self,
+        elements: &[Named<'a>],
+        may_be: impl Fn(&Element) -> bool,
+    ) -> Option<(Distance, &'a Element)> {
+        let may_be = |it: &(Distance, &Element)| may_be(it.1);
         let near = |is_row: bool| {
             let distance = move |it: &Named<'a>| Some((self.distance(it, is_row)?, it.element));
             elements.iter().filter_map(distance)
         };
-        let by_name = near(false).min_by_key(|(distance, _)| *distance);
+        let by_name = near(false).filter(may_be).min_by_key(|(distance, _)| *distance);
         // "Last name" is no place in a list.
-        let by_place = self.place.and_then(|place| nth(place, near(true).collect()));
+        let by_place = self
+            .place
+            .and_then(|place| nth(place, near(true).collect()))
+            .filter(may_be);
         by_name
             .into_iter()
             .chain(by_place)
@@ -438,6 +456,20 @@ mod tests {
         ] {
             assert_eq!(found(target, &screen), id, "{target}");
         }
+    }
+
+    /// The third row is not the second one because that was there before.
+    #[test]
+    fn one_that_may_not_be_it_keeps_its_place_in_the_list() {
+        let screen = results();
+        let of = |target, new: &[&str]| {
+            let found = best_of(target, &screen, |element| new.contains(&element.id.as_str()));
+            found.map(|(element, _)| element.id.clone())
+        };
+        assert_eq!(of("second result", &["result-1", "result-3"]), None);
+        assert_eq!(of("second result", &["result-2"]).as_deref(), Some("result-2"));
+        assert_eq!(of("result", &["result-3"]).as_deref(), Some("result-3"));
+        assert_eq!(of("result", &[]), None);
     }
 
     #[test]

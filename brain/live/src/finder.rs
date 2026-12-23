@@ -12,8 +12,8 @@ use freefall_text::text::prefix;
 use tokio::time::{Instant, timeout};
 
 use crate::desk::Desk;
-use crate::eyes::{Eyes, Since};
-use crate::matching::{Fit, best, is_icon, reading_order};
+use crate::eyes::Eyes;
+use crate::matching::{Fit, best, best_of, is_icon, reading_order};
 use crate::pointing::point_at;
 
 /// Between two looks at the accessibility tree when the screen stays still.
@@ -79,16 +79,14 @@ impl Finder {
             };
             let (comes_within, patience) = match best(target, &elements) {
                 Some((element, Fit::Exact)) => return Some(element.into()),
-                Some((element, fit)) if fit >= enough => match self.since(shown).await {
-                    Some(since) => match best_new(target, &elements, enough, &since) {
-                        Some(element) => return Some((&element).into()),
-                        None => (NOTHING_COMES, patience.min(OPENS_WITHIN)),
-                    },
-                    None => return Some(element.into()),
+                Some((_, fit)) => match self.best_new(target, &elements, shown).await {
+                    Some((element, fit)) if fit >= enough => return Some(element.into()),
+                    // The wrong click costs more than the wait.
+                    _ if fit == Fit::Part => (patience, patience),
+                    _ if fit >= enough => (NOTHING_COMES, patience.min(OPENS_WITHIN)),
+                    _ => (NOTHING_COMES, patience),
                 },
-                // The wrong click costs more than the wait.
-                Some((_, Fit::Part)) => (patience, patience),
-                _ => (NOTHING_COMES, patience),
+                None => (NOTHING_COMES, patience),
             };
             listed = elements;
             let left = patience.saturating_sub(start.elapsed());
@@ -98,7 +96,11 @@ impl Finder {
             // It usually appears together with a new frame.
             self.eyes.wait_change(seen, left.min(POLL)).await;
         }
-        if let Some((element, _)) = best(target, &listed) {
+        // What has only some of the words, and was in the screenshot, is something else.
+        let has_all = |(_, fit): &(&Element, Fit)| *fit > Fit::Part;
+        let new = self.best_new(target, &listed, shown).await;
+        let known = best(target, &listed).filter(has_all);
+        if let Some((element, _)) = new.filter(has_all).or(known).or(new) {
             return Some(element.into());
         }
         if let Some(element) = self.choose(target, listed).await {
@@ -107,8 +109,20 @@ impl Finder {
         self.point(target).await
     }
 
-    async fn since(&self, shown: Option<&Rc<Frame>>) -> Option<Since> {
-        self.eyes.since(shown?).await
+    /// The best one that was not in the screenshot, as far as that can be told.
+    async fn best_new<'a>(
+        &self,
+        target: &str,
+        elements: &'a [Element],
+        shown: Option<&Rc<Frame>>,
+    ) -> Option<(&'a Element, Fit)> {
+        let since = match shown {
+            Some(shown) => self.eyes.since(shown).await,
+            None => None,
+        };
+        best_of(target, elements, |element| {
+            since.as_ref().is_none_or(|since| !since.was_there(element.area))
+        })
     }
 
     async fn choose(&self, target: &str, mut elements: Vec<Element>) -> Option<Element> {
@@ -153,22 +167,6 @@ impl Finder {
             at: at.ok()?.ok()??,
             label: target.to_owned(),
         })
-    }
-}
-
-/// The best one that was not on the screen before, if one fits well `enough`.
-fn best_new(target: &str, elements: &[Element], enough: Fit, since: &Since) -> Option<Element> {
-    let mut left = elements.to_vec();
-    loop {
-        let (element, fit) = best(target, &left)?;
-        if fit < enough {
-            return None;
-        }
-        if !since.was_there(element.area) {
-            return Some(element.clone());
-        }
-        let known = element.clone();
-        left.retain(|element| *element != known);
     }
 }
 
@@ -326,6 +324,14 @@ mod tests {
             (label(found), start.elapsed().as_millis()),
             ("webarea \"message body\"".into(), 200)
         );
+
+        // What has only some of the words is not what was there, but what came.
+        let reply = || button("Reply", 200, 40);
+        world.desk.shows([reply()]);
+        assert_eq!(label(find("Reply body", None).await), "button \"Reply\"");
+        assert_eq!(find("Reply body", Some(&shown)).await, None);
+        world.desk.shows([reply(), button("Body", 60, 100)]);
+        assert_eq!(label(find("Reply body", Some(&shown)).await), "button \"Body\"");
 
         // Something else goes on moving.
         world.desk.shows([write()]);
