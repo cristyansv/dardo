@@ -141,7 +141,8 @@ pub enum Ordered {
     /// For the user: why it did not.
     Failed(String),
     /// The same, but nothing here is called so: the words mean something else.
-    Unknown(String),
+    /// `tried`: for the model, the line and what the app said of it.
+    Unknown { why: String, tried: Option<String> },
 }
 
 pub trait ActingTurn {

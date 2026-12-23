@@ -26,6 +26,7 @@ mod phrase;
 mod pointer;
 mod said;
 mod scroll;
+mod tab;
 mod words;
 
 pub use dictation::{Dictation, is_unfinished};

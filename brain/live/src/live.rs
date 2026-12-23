@@ -767,21 +767,34 @@ mod tests {
     async fn what_only_sounds_like_an_order_is_for_the_model() {
         LocalSet::new()
             .run_until(async {
-                let unknown = || Ordered::Unknown("no app by that name".into());
-                let said = ok(&["open the internet", "next song no, the one before"]);
-                let call = Call::start(said, ["DONE Which page?", "DONE It plays."]).await;
-                call.world.desk.orders.borrow_mut().push_back(unknown());
-                call.say().await;
-                let told = call.model.prompt(0);
-                assert!(
-                    told.starts_with("[the user said] open the internet\n\n[A screenshot"),
-                    "{told}"
-                );
+                let unknown = |tried: Option<&str>| Ordered::Unknown {
+                    why: "nothing by that name".into(),
+                    tried: tried.map(String::from),
+                };
+                let said = ok(&["open the internet", "the Ana tab", "next song no, the one before"]);
+                let call = Call::start(said, ["DONE", "DONE Which of the two?", "DONE It plays."]).await;
+                // It chooses among what there is.
+                let tried = "tab \"Ana\" (error: no_tab: Mail: \"Anna\", \"Hannah\")";
+                for (n, tried, told) in [
+                    (0, None, "[the user said] open the internet\n\n[A screenshot".into()),
+                    (
+                        1,
+                        Some(tried),
+                        format!(
+                            "[the user said] the Ana tab\n\n[Freefall note] That did not work: {tried}\n\n[A screenshot"
+                        ),
+                    ),
+                ] {
+                    call.world.desk.orders.borrow_mut().push_back(unknown(tried));
+                    call.say().await;
+                    let prompt = call.model.prompt(n);
+                    assert!(prompt.starts_with(&told), "{prompt}");
+                }
                 // It asked, so what they say now is an answer.
-                call.world.desk.orders.borrow_mut().push_back(unknown());
+                call.world.desk.orders.borrow_mut().push_back(unknown(None));
                 call.say().await;
                 assert_eq!(call.world.desk.orders.borrow().len(), 1);
-                assert_eq!(call.model.turns(), 2);
+                assert_eq!(call.model.turns(), 3);
             })
             .await;
     }

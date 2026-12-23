@@ -61,6 +61,9 @@ pub struct Planning {
     /// And what it is for.
     asked: RefCell<Weak<Asked>>,
     drawing_news: RefCell<Vec<String>>,
+    /// The line that a task began with, which says what its words may mean: for
+    /// the model that goes on with it.
+    tried: RefCell<Option<(u64, String)>>,
     /// The request of theirs that was stopped for the one at work, until somebody
     /// takes it up again.
     left: Cell<Option<u64>>,
@@ -76,6 +79,7 @@ impl Planning {
             runner: RefCell::default(),
             asked: RefCell::default(),
             drawing_news: RefCell::default(),
+            tried: RefCell::default(),
             left: Cell::default(),
             next: RefCell::default(),
         }
@@ -281,8 +285,9 @@ impl Planning {
                     Ending::Done
                 }
                 Ordered::Failed(why) => self.gave_up(task, instant::CODE, why),
-                Ordered::Unknown(why) => {
+                Ordered::Unknown { why, tried } => {
                     drop(run);
+                    self.tried.replace(tried.map(|line| (task, line)));
                     let ending = self.hand_on(task, asked, turn, how).await;
                     ending.unwrap_or_else(|| self.gave_up(task, instant::CODE, why))
                 }
@@ -344,6 +349,8 @@ impl Planning {
     fn briefing(&self, task: u64) -> Briefing {
         let place = &self.place;
         let mut hints = self.drawing_news.take();
+        let tried = self.tried.take().filter(|(of, _)| *of == task);
+        hints.extend(tried.map(|(_, line)| format!("This was tried before you, and it did not work: {line}")));
         hints.extend(self.made_room(task).then(|| format!("{AGAIN} {NOT_TWICE}")));
         hints.extend(self.left.take().map(|left| {
             format!(

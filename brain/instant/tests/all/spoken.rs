@@ -5,7 +5,7 @@ use freefall_instant::{Last, Situation, recognize};
 use freefall_kernel::{Frame, Platform};
 use freefall_lines::testing::line as command;
 
-const LIVE: Situation = Situation {
+pub const LIVE: Situation = Situation {
     platform: Platform::Macos,
     app: Some("Google Chrome"),
     now: 100.0,
@@ -20,7 +20,7 @@ fn line_in(situation: Situation, text: &str) -> Option<String> {
 }
 
 /// Each line, and all the ways to ask for it.
-fn assert_orders(situation: Situation, table: &[(&str, &[&str])]) {
+pub fn assert_orders(situation: Situation, table: &[(&str, &[&str])]) {
     for (line, texts) in table {
         for text in *texts {
             assert_eq!(line_in(situation.clone(), text).as_deref(), Some(*line), "{text:?}");
@@ -28,7 +28,7 @@ fn assert_orders(situation: Situation, table: &[(&str, &[&str])]) {
     }
 }
 
-fn assert_for_the_model(situation: Situation, texts: &[&str]) {
+pub fn assert_for_the_model(situation: Situation, texts: &[&str]) {
     for text in texts {
         assert_eq!(recognize(text, &situation), None, "{text:?}");
     }

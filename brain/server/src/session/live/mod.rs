@@ -540,7 +540,16 @@ mod tests {
         assert_eq!(world.app.lines(), ["press nexttrack"]);
         world.app.fails.borrow_mut().push_back("open_not_found");
         let unknown = desk.order("open Cosmonaut").unwrap().run.await;
-        assert!(matches!(unknown, Ordered::Unknown(_)), "{unknown:?}");
+        assert!(matches!(unknown, Ordered::Unknown { tried: None, .. }), "{unknown:?}");
+        let why = "no_tab: Mail: \"Audios\"";
+        world.app.fails.borrow_mut().push_back(why);
+        let tab = desk.order("Tap de Audio.").unwrap();
+        assert!(tab.is_harmless);
+        let unknown = Ordered::Unknown {
+            why: did_not_run("Tap de Audio.", why),
+            tried: Some(format!("tab \"Audio\" (error: {why})")),
+        };
+        assert_eq!(tab.run.await, unknown);
         assert!(desk.order("open the letter from Ana and answer it").is_none());
         assert!(desk.is_dictation("Escribe que no puedo ir") && !desk.is_dictation("open the letter from Ana"));
         assert!(desk.is_unfinished("Escribe que no puedo ir a la.") && !desk.is_unfinished("Escribe que no puedo."));
@@ -615,11 +624,9 @@ mod tests {
 
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn what_somebody_dictates_is_typed_only_where_a_text_has_the_keys() {
-        let nowhere = || {
-            Ordered::Unknown(did_not_run(
-                "Escribe hola.",
-                "click where the text goes, and say it again",
-            ))
+        let nowhere = || Ordered::Unknown {
+            why: did_not_run("Escribe hola.", "click where the text goes, and say it again"),
+            tried: None,
         };
         for (focused, ended) in [
             (

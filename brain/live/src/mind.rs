@@ -170,7 +170,12 @@ impl Mind {
                 Ordered::Done(line) => (format!("That is done: {line}."), None),
                 Ordered::Waits { why, told } => (format!("{why} They have read that."), Some(News::Says(told.into()))),
                 Ordered::Failed(why) => (format!("That did not work: {why}"), Some(News::Says(why))),
-                Ordered::Unknown(_) => return self.answer(request, look, sure).await.problem().map(News::Failed),
+                Ordered::Unknown { tried, .. } => {
+                    if let Some(tried) = tried {
+                        self.history.tell(format!("[Freefall note] That did not work: {tried}"));
+                    }
+                    return self.answer(request, look, sure).await.problem().map(News::Failed);
+                }
             };
             self.history.tell(format!("[Freefall note] {note}"));
             return problem;

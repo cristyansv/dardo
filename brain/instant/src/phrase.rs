@@ -17,6 +17,7 @@ use crate::link::link;
 use crate::name::name_to_open;
 use crate::orders;
 use crate::scroll::{is_to_read, scroll};
+use crate::tab::tab_to_go_to;
 use crate::words::{
     as_order, split_first, without_a_bit, without_courtesies, without_courtesies_before, without_first, without_last,
 };
@@ -85,12 +86,12 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
         "press" if !situation.overheard => return chord(rest, situation.platform).map(Intent::Press),
         _ => {}
     }
+    let words: Vec<&str> = iter::once(verb).chain(words.iter().skip(taken).copied()).collect();
+    // The programs for the other systems show no cards and know no tabs.
+    let is_mac = situation.platform == Platform::Macos;
     // Words in quotation marks are something to act on.
     if !request.contains(QUOTATION_MARKS) {
-        let words: Vec<&str> = iter::once(verb).chain(words.iter().skip(taken).copied()).collect();
         let (words, little) = without_a_bit(&words);
-        // The programs for the other systems show no cards.
-        let is_mac = situation.platform == Platform::Macos;
         if is_mac && cards::are_to_go(&words, last.is_some_and(Last::shows)) {
             return Some(Intent::Clear);
         }
@@ -108,6 +109,10 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
         if let Some(intent) = scroll(&words, little, is_read).map(Intent::Scroll).or_else(click) {
             return Some(intent);
         }
+    }
+    let tab = || tab_to_go_to(&words, &split(request), situation.overheard);
+    if let Some(name) = is_mac.then(tab).flatten() {
+        return Some(Intent::Tab(name));
     }
     match verb {
         "open" | "abre" => to_open(after_the_verb(whole), rest, situation).map(Intent::Open),

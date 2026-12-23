@@ -139,7 +139,10 @@ impl Desk for LiveDesk {
             }
             let lines = match order.lines(&place).await {
                 Ok(Some(lines)) => lines,
-                Ok(None) => return Ordered::Unknown(order.has_no_place()),
+                Ok(None) => {
+                    let why = order.has_no_place();
+                    return Ordered::Unknown { why, tried: None };
+                }
                 Err(why) => return Ordered::Failed(why),
             };
             let ended = place.act(Rc::new(turn), Asked::once(order.cause(true)), lines).await;
