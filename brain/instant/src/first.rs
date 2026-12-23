@@ -120,6 +120,11 @@ const SPANS: &str = "segundo|segundos|minuto|minutos|min|mins|hora|horas|rato|ra
 /// Here begins what they want to know: "busca cómo", "find out where".
 const ASKED: &str = "qué|quién|quienes|cuál|cuales|cuándo|cuánto|cuánta|cuántos|cuántas|dónde|cómo|what|who|whose|which|\
                      where|how|why|whether";
+/// Between the verb and that: "find out which", "search for how".
+const TO_LOOK_UP: [&str; 1] = ["out|up|for|on|me"];
+/// A clause about the thing can put it off, too: "the standup which I hear has
+/// been pushed to three".
+const CLAUSE: &str = "que|that|which|who|whose|where|donde";
 /// And here what somebody is told: "dile que", "an email saying".
 const SAID: &str = "que|diciendo|that|saying";
 const OF_US: &str = "i|i'm|i'll|i've|i'd|we|we're|we'll|we've";
@@ -172,8 +177,8 @@ const BEFORE: &str = "primero|first";
 
 /// What is in front, or is marked there.
 const IN_FRONT: [&str; 6] = [
-    "esto|eso|aquello|these|those|actual|current|shown|seleccion|seleccionado|seleccionada|seleccionados|seleccionadas|selection|selected|\
-     abierto|abierta|abiertos|abiertas",
+    "esto|eso|aquello|these|those|actual|current|shown|seleccion|seleccionado|seleccionada|seleccionados|\
+     seleccionadas|selection|selected|abierto|abierta|abiertos|abiertas",
     "have|had|got open",
     "que estoy|estaba|sale|aparece",
     "estoy|estaba leyendo|viendo|mirando|escribiendo|editando",
@@ -191,9 +196,10 @@ const TO_DO: [&str; 1] = ["lo que tengo|tenemos|hay|queda hoy|manana|para|pendie
 /// "Cerca de aquí" is on no screen.
 const NEAR: &str = "de|por|desde|near|around|from";
 /// "The text" is in front, and "the text of the song" is somewhere else.
-const THINGS: &str = "texto|parrafo|frase|direccion|codigo|numero|mensaje|foto|captura|error|tabla|documento|archivo|archivos|fichero|articulo|imagen|enlace|url|pagina|pestana|pestanas|\
-                      ventana|ventanas|text|paragraph|sentence|address|code|number|message|photo|screenshot|table|document|file|files|article|image|picture|link|page|tab|tabs|\
-                      window|windows";
+const THINGS: &str = "texto|parrafo|frase|direccion|codigo|numero|mensaje|foto|captura|error|tabla|documento|archivo|\
+                      archivos|fichero|articulo|imagen|enlace|url|pagina|pestana|pestanas|ventana|ventanas|text|\
+                      paragraph|sentence|address|code|number|message|photo|screenshot|table|document|file|files|\
+                      article|image|picture|link|page|tab|tabs|window|windows";
 const THE: &str = "el|la|los|las|the";
 const OF: &str = "de|del|que|sobre|para|con|web|llamado|llamada|of|from|about|for|that|with|called|named";
 /// After "that" they begin a sentence: "write that the rent is due".
@@ -275,12 +281,11 @@ impl<'w, 'a> Step<'w, 'a> {
         let about = &order[self.taken.min(order.len())..];
         // "Que si llueve no vamos": all of it is said.
         let begins_with = 1 + usize::from(said.get(1).is_some_and(|word| is(word, IF)));
-        let is_free = |words: &[Word]| {
-            // "A las once" is at eleven.
-            let is_once = |at: usize| is(&words[at], "once") && (at == 0 || !is(&words[at - 1], "las"));
-            !has(words, &CONDITIONS) && !(0..words.len()).any(is_once)
-        };
-        self.is_about_something_new(about)
+        // "A las once" is at eleven.
+        let is_free = |words: &[Word]| !has(words, &CONDITIONS) && !has_but_after("las", words, "once");
+        // "Lo que tengo para hoy" is the thing itself.
+        !(self.kind == Kind::Does && has_but_after("lo", about, CLAUSE))
+            && self.is_about_something_new(about)
             && is_free(about)
             && is_free(said.get(begins_with..).unwrap_or_default())
             && !has(about, &[NOT, THERE])
@@ -299,15 +304,24 @@ impl<'w, 'a> Step<'w, 'a> {
         const NEAR_ENOUGH: usize = 6;
         let asks = |at: usize| at < NEAR_ENOUGH && is(&self.words[0], "pregunta|preguntale|ask");
         let is_if = |at: usize| is(&self.words[at], IF) && (is_whole(&self.words[..at], &WHETHER) || asks(at));
-        let is_said = |word: &Word| match self.kind {
-            Kind::Does => is(word, ASKED),
-            Kind::Tells => is(word, ASKED) || is(word, SAID) || is(word, OF_US),
-            Kind::Reminds | Kind::Moves(_) => is(word, ASKED) || is(word, SAID),
+        let is_said = |at: usize| {
+            let (word, before) = (&self.words[at], &self.words[self.taken..at]);
+            match self.kind {
+                Kind::Does => is(word, ASKED) && (before.is_empty() || is_whole(before, &TO_LOOK_UP)),
+                Kind::Tells => is(word, ASKED) || is(word, SAID) || is(word, OF_US),
+                Kind::Reminds | Kind::Moves(_) => is(word, ASKED) || is(word, SAID),
+            }
         };
         (self.taken..self.words.len())
-            .find(|&at| is_if(at) || is_said(&self.words[at]))
+            .find(|&at| is_if(at) || is_said(at))
             .unwrap_or(self.words.len())
     }
+}
+
+/// One of these words, where the one before it is another than `before`.
+fn has_but_after(before: &str, words: &[Word], one_of: &str) -> bool {
+    let is_after = |at: usize| at > 0 && is(&words[at - 1], before);
+    (0..words.len()).any(|at| is(&words[at], one_of) && !is_after(at))
 }
 
 /// Of a verb with its pronouns, and whether one of them is a thing: "búscame",
