@@ -24,7 +24,7 @@ use tokio::task::spawn_local;
 use super::asked::{Asked, Cause};
 use super::board::Board;
 use super::client::Client;
-use super::floor::{Floor, Turn};
+use super::floor::{Floor, Stop, Turn};
 use super::hands::RunHands;
 use super::refusal::Refusal;
 use super::reported::name;
@@ -35,8 +35,6 @@ use crate::services::{Judge, Services};
 
 /// Why a run ended that somebody stopped.
 pub const INTERRUPTED: &str = "interrupted";
-/// And one that made room for what the user asked for.
-pub const MADE_ROOM: &str = "the user asked for something else";
 
 /// Whose lines go on from each other: in Background one that says no place goes
 /// where the last one worked. A task and an Insert go on from nobody's.
@@ -251,7 +249,7 @@ impl Workplace {
     }
 
     /// Stop whatever acts, and wait until it has let go of everything.
-    pub async fn halt(&self, why: &str) {
+    pub async fn halt(&self, why: &'static str) {
         self.screen.hold.stopped(self.clock.now());
         let stops = self.floor.is_busy();
         self.floor.clear(why).await;
@@ -262,7 +260,7 @@ impl Workplace {
     /// of everything first.
     pub async fn make_room(&self) {
         if self.floor.is_busy() {
-            self.floor.clear(MADE_ROOM).await;
+            self.floor.clear(Stop::MadeRoom).await;
             // The app drops the line that still runs there.
             self.client.rest(Label::Listening);
         }
@@ -330,10 +328,10 @@ pub enum Cut {
 
 /// Ends when somebody wants the turn back, or it is `too_late`. The answer
 /// says why.
-pub async fn cut(turn: &Turn, too_late: impl Future<Output = ()>) -> (Cut, String) {
+pub async fn cut(turn: &Turn, too_late: impl Future<Output = ()>) -> (Cut, &'static str) {
     match unless(turn.stopped(), too_late).await {
-        Err(why) => (Cut::Stopped, why),
-        Ok(()) => (Cut::Late, "its time was up".into()),
+        Err(stop) => (Cut::Stopped, stop.as_str()),
+        Ok(()) => (Cut::Late, "its time was up"),
     }
 }
 
@@ -349,7 +347,7 @@ impl Run {
         match unless(cut(&self.turn, too_late), work.as_mut()).await {
             Ok(done) => (done, None),
             Err((cut, why)) => {
-                self.runner.stop(&why);
+                self.runner.stop(why);
                 (work.await, Some(cut))
             }
         }

@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use freefall_kernel::testing::{Reply, ScriptedModel};
 use freefall_kernel::{Config, SpeechError};
+use freefall_protocol::brain::Unread;
 use freefall_protocol::media;
 use futures_util::FutureExt;
 use serde_json::{Value, json};
@@ -490,6 +491,37 @@ async fn what_they_ask_for_now_stops_what_is_at_work() {
         let told = model.prompt(1);
         assert!(told.contains("that was at work: \"read all my mail\"."), "{told}");
     }
+}
+
+/// Whatever it noted since.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_was_stopped_for_something_else_hears_that_when_it_goes_on() {
+    let model = ScriptedModel::new([endless(), "done\n".into(), "done\n".into()]);
+    let world = World::new(json!({}), model.clone());
+    world.types("read all my mail", false).await;
+    let task = world.task();
+    world.types("turn the wifi off", false).await;
+    world.place.board.note(task, "half of it is read");
+    world.say("task.activate", json!({"task_id": task})).await;
+    sleep(Duration::from_secs(1)).await;
+    let told = model.prompt(2);
+    assert!(told.contains("This was stopped in the middle"), "{told}");
+}
+
+/// The text is sent, and only what the program there made of it is not known yet.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_was_done_when_they_asked_for_the_next_is_not_done_again() {
+    let terms = json!({"mode": "drive", "capabilities": ["ax.focus"]});
+    let world = World::with(terms, ScriptedModel::new(["done\n"]), judged_by_words());
+    world.app.focused.replace(Some(named("AXTextArea", "Message")));
+    world.app.unread.set(Some(Unread::Sending));
+    for words in ["Escribe llego tarde y envíalo.", "next tab"] {
+        world.say("input.text.append", json!({"text": words})).await;
+        sleep(Duration::from_millis(100)).await;
+    }
+    sleep(Duration::from_secs(9)).await;
+    assert_eq!(world.app.lines()[1..], ["press return", "press control+tab"]);
+    assert_eq!(world.states(), [ACTIVE, "done", ACTIVE, "done"]);
 }
 
 /// No model takes it up there, so it begins again. Part of it may be done, so what
