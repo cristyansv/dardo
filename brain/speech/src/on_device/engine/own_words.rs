@@ -18,7 +18,7 @@ const WORTH_OF_AN_ORDER: f32 = 0.75;
 /// But no more than this for each of its letters that is wrong in the text: when
 /// that is one, they said another word, "espero" and not "espera".
 const WORTH_OF_WHAT_IS_WRONG: f32 = 1.5;
-/// Whatever is wrong, an order that is one of a kind is worth no more than this.
+/// An order that is one of a kind is worth no more than this, whatever is wrong.
 /// With two more, a misheard name of an app becomes that of another one.
 const WORTH_OF_A_UNIQUE_ONE: f32 = 8.0;
 
@@ -162,9 +162,10 @@ impl<'a> OwnWords<'a> {
 
     /// What an order is worth in the place of this text.
     pub fn worth_instead_of(&self, place: Place, text: &[usize]) -> f32 {
+        let word = &self.words[place.word].0;
         let most = match self.kind(place) {
-            Kind::Unique => WORTH_OF_A_UNIQUE_ONE,
-            Kind::Alone | Kind::Begins => WORTH_OF_WHAT_IS_WRONG * self.wrong(&self.words[place.word].0, text) as f32,
+            Kind::Unique if !self.has_one_of(word, text) => WORTH_OF_A_UNIQUE_ONE,
+            _ => WORTH_OF_WHAT_IS_WRONG * self.wrong(word, text) as f32,
         };
         most.min(WORTH_OF_AN_ORDER * self.letters(place) as f32)
     }
@@ -200,6 +201,13 @@ impl<'a> OwnWords<'a> {
             before += self.pieces.letters[*piece].chars().count();
         }
         true
+    }
+
+    /// The text begins with one of what the word is many of: "cierra la foto" is
+    /// not about the app Fotos, nor is "close page" about Pages.
+    fn has_one_of(&self, word: &Word, text: &[usize]) -> bool {
+        let one = word.letters.strip_suffix('s');
+        one.is_some_and(|one| self.written(text).starts_with(one))
     }
 
     /// How many letters of the word are wrong where this text begins.
@@ -415,6 +423,22 @@ mod tests {
             let words = OwnWords::orders(&[Order::new(order, Kind::Unique)], &pieces);
             let place = words.begin(0).next().unwrap();
             assert_eq!(words.worth_instead_of(place, &[stay]), worth, "{order}");
+        }
+    }
+
+    /// "Close page" is not "close Pages".
+    #[test]
+    fn an_order_about_many_is_worth_little_in_the_place_of_one() {
+        let pieces = pieces();
+        let words = OwnWords::orders(&[Order::new("supa bases", Kind::Unique)], &pieces);
+        let place = words.begin(0).next().unwrap();
+        let (supa, base, mo, stay) = (1, 2, 10, 13);
+        for (text, worth) in [
+            (&[supa, base][..], WORTH_OF_WHAT_IS_WRONG),
+            (&[supa, base, mo], WORTH_OF_WHAT_IS_WRONG),
+            (&[supa, stay], 9.0 * WORTH_OF_AN_ORDER),
+        ] {
+            assert_eq!(words.worth_instead_of(place, text), worth, "{text:?}");
         }
     }
 
