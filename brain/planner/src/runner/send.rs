@@ -6,16 +6,17 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use freefall_gate::{AX_FOCUS_FAILED, Action, Landing, Verdict};
+use freefall_gate::{Action, Landing, Verdict};
 use freefall_kernel::Frame;
 use freefall_lines::{Command, Element, Place, Verb};
+use freefall_protocol::NotDone;
 use freefall_protocol::brain::Unread;
 use tokio::time::sleep;
 
 use super::ended::{NOT_SENT, greyed_out};
 use super::{Miss, Parts, Runner, Step};
 use crate::forecast::{Planned, takes_no_text, types_a_text};
-use crate::hands::{COMPACTING, Copied, GONE, Hands, Line, LineId, Ran, STILL_THERE};
+use crate::hands::{Copied, Hands, Line, LineId, Ran};
 use crate::reaction::Before;
 use crate::refusal::{self, Refusal, lets_go};
 use crate::sight;
@@ -137,24 +138,26 @@ impl Runner {
                         on: verdict.on(),
                     });
                 }
-                // The gate let the line through without a judgment because it
-                // would go into one known field. The field refused keyboard
-                // focus, and nothing was typed: judge it the normal way.
-                Err(why) if verdict.fast && why.starts_with(AX_FOCUS_FAILED) => {
-                    let landing = step.planned.landing().await;
-                    let again = gate.assess(cmd, Some(frame), &self.context(), &landing, false).await;
-                    verdict = gate.finalize(cmd, again).await;
-                }
-                Err(why) if why.starts_with(GONE) => return Err(undone(Miss::Outdated(why))),
-                Err(why) if why.starts_with(STILL_THERE) => {
-                    gate.is_still_there();
-                    return Err(Miss::DidNothing(NOT_SENT.into()));
-                }
-                Err(why) if why.starts_with(COMPACTING) => {
-                    let why = format!("{COMPACTING}: {}", why_unread(Unread::Compacting));
-                    return Err(undone(Miss::DidNothing(why)));
-                }
-                Err(why) => return Err(Miss::Failed(why)),
+                Err(why) => match NotDone::of(&why) {
+                    // The gate let the line through without a judgment because it
+                    // would go into one known field. The field refused keyboard
+                    // focus, and nothing was typed: judge it the normal way.
+                    Some(NotDone::AxFocusFailed) if verdict.fast => {
+                        let landing = step.planned.landing().await;
+                        let again = gate.assess(cmd, Some(frame), &self.context(), &landing, false).await;
+                        verdict = gate.finalize(cmd, again).await;
+                    }
+                    Some(NotDone::StaleTarget) => return Err(undone(Miss::Outdated(why))),
+                    Some(code @ NotDone::StillThere) => {
+                        gate.is_still_there();
+                        return Err(Miss::DidNothing(code.saying(NOT_SENT)));
+                    }
+                    Some(code @ NotDone::Compacting) => {
+                        let why = code.saying(why_unread(Unread::Compacting));
+                        return Err(undone(Miss::DidNothing(why)));
+                    }
+                    _ => return Err(Miss::Failed(why)),
+                },
             }
         }
     }
@@ -224,11 +227,13 @@ impl Runner {
         if self.halt.is_set() {
             Err(Miss::Stopped)
         } else if changed {
-            Err(Miss::Outdated(GONE.into()))
+            Err(Miss::Outdated(NotDone::StaleTarget.as_str().into()))
         } else if needs_it && hold.covers(frame) {
             Err(Miss::Outdated(hold.message()))
         } else if let Some(None) = copied {
-            Err(Miss::Failed("bad_command: nothing to copy in that region".into()))
+            Err(Miss::Failed(
+                NotDone::BadCommand.saying("nothing to copy in that region"),
+            ))
         } else {
             Ok(copied.flatten())
         }

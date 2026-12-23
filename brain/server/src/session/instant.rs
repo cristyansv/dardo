@@ -8,9 +8,9 @@ use freefall_gate::{is_password, sends_with_return, takes_text};
 use freefall_instant::{Intent, Situation, did_not_run, first_app, pixel_at, recognize};
 use freefall_lines::{Element, quote};
 use freefall_live::Ordered;
-use freefall_planner::{COMPACTING, Ended, How, told_unread, why_unread};
+use freefall_planner::{Ended, How, told_unread, why_unread};
 use freefall_protocol::brain::{Point, Unread};
-use freefall_protocol::{Mode, Say, ev};
+use freefall_protocol::{Mode, NotDone, Say, ev};
 use freefall_text::tongue::Tongue;
 
 use super::asked::Cause;
@@ -81,7 +81,7 @@ impl Instant {
     /// where a text goes, or how it is sent. The error is for the user.
     pub async fn lines(&self, place: &Workplace) -> Result<Option<Vec<String>>, String> {
         if place.terms.mode() == Mode::Guide && self.intent != Intent::Clear {
-            return Err(did_not_run(&self.title, "guide_mode"));
+            return Err(did_not_run(&self.title, NotDone::GuideMode.as_str()));
         }
         if matches!(self.intent, Intent::Type(_)) && !self.has_a_place(place).await? {
             return Ok(None);
@@ -166,14 +166,17 @@ impl Instant {
             How::Ran | How::WouldAsk => None,
             How::Denied(_) => Some(failed("blocked by the safety gate")),
             How::Answered(_) => Some(failed("you said something else")),
-            // "Abre internet": nobody has an app or a folder of that name.
-            How::Failed(why) if why.starts_with("open_not_found") => Some(unknown(why, None)),
-            // With the names of those that are there, to find the one they mean.
-            How::Failed(why) if why.starts_with("no_tab") => Some(unknown(why, Some(line.to_string()))),
-            How::Failed(why) if why.starts_with(COMPACTING) => Some(self.waits(Unread::Compacting)),
-            // A text is in the first line, and Return may come after it.
-            How::Failed(why) if n == 0 => Some(lost(why)),
-            How::Skipped(why) | How::Failed(why) => Some(failed(why)),
+            How::Skipped(why) => Some(failed(why)),
+            How::Failed(why) => Some(match NotDone::of(why) {
+                // "Abre internet": nobody has an app or a folder of that name.
+                Some(NotDone::OpenNotFound) => unknown(why, None),
+                // With the names of those that are there, to find the one they mean.
+                Some(NotDone::NoTab) => unknown(why, Some(line.to_string())),
+                Some(NotDone::Compacting) => self.waits(Unread::Compacting),
+                // A text is in the first line, and Return may come after it.
+                _ if n == 0 => lost(why),
+                _ => failed(why),
+            }),
         });
         if let Some(refused) = refused {
             return refused;
@@ -490,7 +493,7 @@ mod tests {
             (
                 Some("app_not_ready"),
                 &["type \"llego tarde\""],
-                "“Escribe llego tarde y envíalo.” did not run: app_not_ready",
+                "“Escribe llego tarde y envíalo.” did not run: app not ready",
             ),
         ] {
             let asked = json!({"mode": "drive", "capabilities": ["ax.focus"]});
@@ -785,9 +788,9 @@ mod tests {
         for (text, end) in [
             (
                 "llego tarde",
-                "“Escribe llego tarde” did not run: app_not_ready".to_owned(),
+                "“Escribe llego tarde” did not run: app not ready".to_owned(),
             ),
-            (long.trim(), format!("app_not_ready “{}”", long.trim())),
+            (long.trim(), format!("app not ready “{}”", long.trim())),
         ] {
             let world = World::with(json!({"mode": "drive"}), nobody(), judged_by_words());
             world.app.fails.borrow_mut().extend(["app_not_ready"]);

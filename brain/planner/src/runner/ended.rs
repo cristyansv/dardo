@@ -2,6 +2,7 @@
 
 use freefall_gate::Verdict;
 use freefall_lines::{Command, Hold, Verb};
+use freefall_protocol::NotDone;
 use serde_json::json;
 
 use super::send::Sent;
@@ -18,17 +19,17 @@ const INSTEAD: &str = "The user was asked about your last command and said somet
                        again, if it still fits: it waits for their yes.";
 /// What it is told when a text that it sent stays in its field. A page that
 /// takes its time looks the same as one that did nothing.
-pub(super) const NOT_SENT: &str = "still_there: the text is still in its field, so do not say that it was sent. Look first: a page \
+pub(super) const NOT_SENT: &str = "the text is still in its field, so do not say that it was sent. Look first: a page \
                         may be busy with it, then wait and look again. Or Return begins a new line there, and a button \
                         sends it";
 
 /// The same, when what it clicked is greyed out.
 pub(super) fn greyed_out(verdict: &Verdict) -> String {
     let it = verdict.on().unwrap_or("it".into());
-    format!(
-        "greyed_out: {it} is greyed out, so do not say that it worked. Look first: something before it may have to be \
-         filled in or ticked, or a page is busy"
-    )
+    NotDone::ElementDisabled.saying(format_args!(
+        "{it} is greyed out, so do not say that it worked. Look first: something before it may have to be filled in or \
+         ticked, or a page is busy"
+    ))
 }
 
 /// Refusals in a row that the model may work around before the run stops.

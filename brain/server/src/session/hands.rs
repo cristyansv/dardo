@@ -10,9 +10,9 @@ use freefall_gate::{Action, Ask, AskedFor, Confirm, Reply, Verdict, is_password}
 use freefall_instant::Last;
 use freefall_kernel::{Frame, SessionClock};
 use freefall_lines::{Area, Command, Element, Point, Verb, sent};
-use freefall_planner::{Copied, GONE, Hands, Line, LineId, Marks, Posted, Ran, Report, moves_focus};
+use freefall_planner::{Copied, Hands, Line, LineId, Marks, Posted, Ran, Report, moves_focus};
 use freefall_protocol::brain::{self, CommandResult, InkDraw, InkShape, SafetyEvent, SafetyOutcome};
-use freefall_protocol::{AxPlace, ElementRef, Label, Mode, Say, WireCommand, WireImage, ev};
+use freefall_protocol::{AxPlace, ElementRef, Label, Mode, NotDone, Say, WireCommand, WireImage, ev};
 use freefall_text::text::is_printable;
 use futures_util::future::{LocalBoxFuture, ready};
 
@@ -168,7 +168,7 @@ impl Hands for RunHands {
         Box::pin(async move {
             let result = done.await;
             self.note_focus(cmd, id);
-            if !matches!(&result, Err(why) if why.starts_with(GONE)) {
+            if !matches!(&result, Err(why) if NotDone::of(why) == Some(NotDone::StaleTarget)) {
                 self.asked.ran();
             }
             let result = result?;

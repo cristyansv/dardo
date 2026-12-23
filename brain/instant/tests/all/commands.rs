@@ -3,6 +3,7 @@
 use freefall_instant::{Dictation, InstantError, Intent, Last, Situation, did_not_run, pixel_at, recognize};
 use freefall_kernel::{Frame, Platform};
 use freefall_lines::testing::line as command;
+use freefall_protocol::NotDone;
 use freefall_protocol::brain::{FrameMeta, Point};
 
 const MAC: Situation = Situation {
@@ -254,16 +255,19 @@ fn opens_web_pages_and_mail_drafts() {
 /// The model is never asked to try such an address some other way.
 #[test]
 fn an_address_it_does_not_open_is_refused_at_once() {
-    for (address, why) in [
-        ("file:///Applications/Calculator.app", "open_scheme_refused"),
-        ("javascript:alert(1)", "open_scheme_refused"),
-        ("custom-app:run", "open_scheme_refused"),
-        ("https://user:secret@example.org", "open_invalid_url"),
-        ("mailto:a@example.org?bcc=b@example.org", "open_invalid_url"),
+    let (scheme, address) = (
+        "only HTTP, HTTPS and mailto drafts are supported",
+        "check the link or mail address",
+    );
+    for (link, why) in [
+        ("file:///Applications/Calculator.app", scheme),
+        ("javascript:alert(1)", scheme),
+        ("custom-app:run", scheme),
+        ("https://user:secret@example.org", address),
+        ("mailto:a@example.org?bcc=b@example.org", address),
     ] {
-        for text in [format!("open {address}"), format!("open \"{address}\"")] {
-            let refused = line(&text).unwrap();
-            assert!(refused.starts_with(why), "{text}: {refused}");
+        for text in [format!("open {link}"), format!("open \"{link}\"")] {
+            assert_eq!(line(&text).as_deref(), Some(why), "{text}");
         }
     }
     let long = format!("open example.com/{}", "a".repeat(200));
@@ -463,11 +467,27 @@ fn says_why_nothing_happened() {
             "guide_mode: Guide never acts",
             "Guide mode never acts; switch to Background or Drive to run it",
         ),
+        ("bad_command: that key is never sent", "that key is never sent"),
         ("blocked by the safety gate", "blocked by the safety gate"),
+        ("set OPENAI_API_KEY", "set OPENAI_API_KEY"),
+        // An app of another version.
+        ("app_not_ready", "app not ready"),
+        ("file_locked: a_b.txt is in use", "file locked: a_b.txt is in use"),
     ] {
         assert_eq!(did_not_run("open Foo", why), format!("“open Foo” did not run: {words}"));
     }
     let long = did_not_run(&"x".repeat(90), &"y".repeat(400));
     assert_eq!(long.chars().count(), 300);
     assert!(long.starts_with(&format!("“{}” did", "x".repeat(80))));
+}
+
+#[test]
+fn the_user_reads_no_code_of_an_app() {
+    for code in NotDone::ALL {
+        for why in [code.as_str().to_owned(), code.saying("look again")] {
+            let told = did_not_run("open Foo", &why);
+            let words = told.strip_prefix("“open Foo” did not run: ").unwrap();
+            assert!(!words.is_empty() && !words.contains('_'), "{why}: {words}");
+        }
+    }
 }

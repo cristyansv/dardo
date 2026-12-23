@@ -39,7 +39,7 @@ pub struct Verdict {
     pub backend: String,
     pub decision_ms: Option<f64>,
     /// Allowed without asking the decider: the client must refuse the line
-    /// when the field does not take keyboard focus (`AX_FOCUS_FAILED`).
+    /// when the field does not take keyboard focus (`ax_focus_failed`).
     pub fast: bool,
     /// The element the line acts on, if anybody knows, and of two the one
     /// that made it ask.

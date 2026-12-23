@@ -7,12 +7,10 @@ use freefall_kernel::Frame;
 use freefall_lines::keys::{combo, is_media, is_screenshot};
 use freefall_lines::links::link_error;
 use freefall_lines::{MAX_OPENED, Point, Reach, Verb, quote};
-use freefall_text::text::{len, prefix};
+use freefall_text::text::len;
 
 use crate::Dictation;
-
-const MAX_TITLE: usize = 80;
-const MAX_MESSAGE: usize = 300;
+use crate::not_done::in_words;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Intent {
@@ -119,7 +117,7 @@ pub enum InstantError {
 impl fmt::Display for InstantError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            InstantError::Address(why) => f.write_str(why),
+            InstantError::Address(why) => f.write_str(&in_words(why)),
             InstantError::LongAddress => write!(f, "open address exceeds {MAX_OPENED} characters"),
             InstantError::NoPointer => f.write_str(
                 "Point at what to click, then hold the talk keys and say “click”: the pointer is not over the screen \
@@ -130,23 +128,3 @@ impl fmt::Display for InstantError {
 }
 
 impl Error for InstantError {}
-
-/// What the user reads when the line of `title` did not run. `why`: what the
-/// app or the safety gate answered, often a code.
-pub fn did_not_run(title: &str, why: &str) -> String {
-    let why = match why.split(':').next().unwrap_or_default() {
-        "open_scheme_refused" => "only HTTP, HTTPS and mailto drafts are supported",
-        "open_invalid_url" => "check the link or mail address",
-        "open_not_found" => "no app or folder by that name",
-        "no_tab" => "no tab or window by that name",
-        "off_target_app" => "this session only acts in its target app",
-        "stale_target" => "the screen changed; try again",
-        "still_there" => "the text is still in its field",
-        "no_echo" => "the terminal does not show the text",
-        "mode_unavailable" => "that mode is not available",
-        "guide_mode" => "Guide mode never acts; switch to Background or Drive to run it",
-        _ => why,
-    };
-    let message = format!("“{}” did not run: {why}", prefix(title, MAX_TITLE));
-    prefix(&message, MAX_MESSAGE).to_owned()
-}

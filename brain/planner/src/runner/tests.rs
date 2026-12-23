@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use freefall_gate::{AX_FOCUS_FAILED, AskedFor, Asks};
+use freefall_gate::{AskedFor, Asks};
 use freefall_kernel::job::unless;
 use freefall_lines::Element;
 use freefall_protocol::Mode;
@@ -418,7 +418,7 @@ async fn a_click_on_what_is_greyed_out_did_nothing() {
         let (log, ()) = tokio::join!(on(&world, &lines), page);
         assert_eq!(world.hands.ran(), lines[..if works { 2 } else { 1 }]);
         assert_eq!(log[0] == "click 10 55 on \"Download\" (ok)", works, "{log:?}");
-        let grey = "click 10 55 (error: greyed_out: \"Download\" is greyed out, so do not say that it worked.";
+        let grey = "click 10 55 (error: element_disabled: \"Download\" is greyed out, so do not say that it worked.";
         assert_eq!(log[0].starts_with(grey), !works, "{log:?}");
     }
 }
@@ -456,7 +456,7 @@ async fn a_drawing_that_fails_does_not_end_anything() {
 async fn a_field_that_refuses_focus_is_judged_again() {
     let world = World::new(settings());
     form(&world);
-    world.hands.fails.borrow_mut().push_back(Some(AX_FOCUS_FAILED));
+    world.hands.fails.borrow_mut().push_back(Some("ax_focus_failed"));
     let log = on(&world, &["type #1 \"hello\""]).await;
     assert_eq!(
         *world.hands.calls.borrow(),
