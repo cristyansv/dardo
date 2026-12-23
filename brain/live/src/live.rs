@@ -23,6 +23,7 @@ use crate::desk::{Desk, NOT_UNDERSTOOD, News, Note, Order};
 use crate::ears::{Ears, Heard};
 use crate::finder::Finder;
 use crate::mind::{HELD_BACK, Mind};
+use crate::plan::still_on_it;
 use crate::request::needs_screen;
 use crate::targets::Targets;
 use crate::tools::Tools;
@@ -33,8 +34,11 @@ use crate::tools::Tools;
 const SOON: Duration = Duration::from_millis(80);
 
 /// What the model is told of words that broke off its work.
-const INTERRUPTED: &str = "[Dardo note] Those words interrupted what you were doing. If they were not for you, \
-                           carry on with it; if they change the request, follow them.";
+const INTERRUPTED: &str = "[Dardo note] Those words interrupted what you were doing. What they ask for in them \
+                           comes on top of that, so do both, unless they change it or take it back. If they were not \
+                           for you, carry on.";
+/// And when parts of its list are left. What they are comes before that.
+const MORE: &str = "If these words add something, write plan again with all that is left.";
 
 /// What a conversation is made of.
 pub struct Parts {
@@ -495,6 +499,10 @@ impl Talk {
             self.mind.tongue.hears(words);
             history.tell(format!("[the user said] {words}"));
             interrupted.iter().for_each(|note| history.tell(*note));
+            let left = self.mind.tools.left();
+            if !left.is_empty() {
+                history.tell(format!("[Dardo note] {} {MORE}", still_on_it(&left)));
+            }
         }
         Some(Task {
             look: *goes_on || order.is_some() || needs_screen(words),
@@ -622,6 +630,7 @@ mod tests {
     use crate::failure::Failure;
     use crate::history::LATE;
     use crate::mind::{SLOW, WAITED};
+    use crate::plan::Plan;
     use crate::testing::{World, quiet, speech};
 
     const PRESS: &str = "press tab\nDONE All set.";
@@ -1295,6 +1304,47 @@ mod tests {
                 call.say().await;
                 assert_eq!(call.world.desk.answers.take(), [Says::Yes]);
                 assert_eq!(call.model.turns(), 1);
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_they_add_comes_with_what_is_left_of_the_list() {
+        LocalSet::new()
+            .run_until(async {
+                let said = [
+                    "pay it, and show me the cards",
+                    "make it dark as well",
+                    "stop",
+                    "is it dark?",
+                ];
+                let replies = [
+                    "plan \"Open the cards\" \"Pay it\"\nclick 1 1\ntick",
+                    "With which one?",
+                    "click 2 2",
+                    "With which one?",
+                    "DONE It is.",
+                ];
+                let call = Call::start(ok(&said), replies).await;
+                let says = async || {
+                    call.say().await;
+                    // It looks at what came of it.
+                    sleep(Duration::from_secs(5)).await;
+                };
+                says().await;
+                assert!(!call.model.prompt(0).contains("the list"));
+                says().await;
+                let note = format!("[Dardo note] Still on the list: \"Pay it\". {MORE}");
+                let told = call.model.prompt(2);
+                let all = format!("[the user said] make it dark as well\n\n{note}\n\n[");
+                assert!(told.starts_with(&all), "{told}");
+                call.news();
+                call.say().await;
+                let gone = News::Plan(Plan::default());
+                assert_eq!(call.news().last(), Some(&gone), "it stops with all the rest");
+                call.say().await;
+                let told = call.model.prompt(4);
+                assert!(told.contains("is it dark?") && !told.contains("the list"), "{told}");
             })
             .await;
     }

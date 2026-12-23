@@ -151,6 +151,10 @@ pub enum Said {
 
 pub fn read(event: &Value, timing: &StreamTiming) -> Result<Said, ModelError> {
     match event["type"].as_str() {
+        // It thought in between, and what it wrote before that ends its line.
+        Some("content_block_start") if event["content_block"]["type"] == "text" && timing.first_token().is_some() => {
+            return Ok(Said::Text("\n".into()));
+        }
         Some("content_block_delta") => {
             let delta = &event["delta"];
             let text = match delta["type"].as_str() {
@@ -302,6 +306,23 @@ mod tests {
         assert_eq!(reply.unwrap(), "click 1 2\n");
         assert_eq!(counted(&timing), (Some(3412), Some(3000), Some(4)));
         assert!(timing.truncated.get() && timing.first_token().is_some() && timing.done().is_some());
+    }
+
+    #[tokio::test]
+    async fn what_it_writes_after_a_thought_begins_a_line() {
+        let begins = |kind: &str| json!({"type": "content_block_start", "content_block": {"type": kind}});
+        let (reply, _) = reply(&[
+            begins("thinking"),
+            begins("text"),
+            text(json!("click 1 ")),
+            text(json!("2")),
+            begins("thinking"),
+            begins("text"),
+            text(json!("press tab")),
+            json!({"type": "message_stop"}),
+        ])
+        .await;
+        assert_eq!(reply.unwrap(), "click 1 2\npress tab");
     }
 
     /// As Claude Code tells it, and what it says that the request would cost:

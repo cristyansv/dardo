@@ -33,7 +33,10 @@ impl Errand {
         mind.tongue = Tongue::of(asked);
         about.push(format!("[the user asks] {asked}"));
         mind.history.tell(about.join("\n\n"));
-        mind.answer(Some(asked), true, &SetOnce::new_with(Some(()))).await
+        let answer = mind.answer(Some(asked), true, &SetOnce::new_with(Some(()))).await;
+        // Whoever goes on with it has a list of their own.
+        mind.tools.end_plan();
+        answer
     }
 }
 

@@ -9,7 +9,7 @@ use std::time::Duration;
 use dardo_gate::{Question, stops_nothing};
 use dardo_kernel::job::unless;
 use dardo_kernel::speech::Samples;
-use dardo_live::{Desk, NOT_UNDERSTOOD, News, QUESTION_MARKS, Targets, Tools};
+use dardo_live::{Desk, NOT_UNDERSTOOD, News, Targets, Tools, asks};
 use dardo_protocol::media::RATE;
 use dardo_speech::{is_mute, is_stop};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -225,7 +225,7 @@ impl Talk {
                 self.answered = None;
                 let words = take(&mut self.said);
                 if !words.trim().is_empty() {
-                    self.asks = words.contains(QUESTION_MARKS);
+                    self.asks = asks(&words);
                     self.answer(words, true);
                 }
                 if self.calls.work() == Work::Nothing {

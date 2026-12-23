@@ -68,11 +68,13 @@ impl Question {
         (has_all_keys || button.is_some()).then_some(Question { element, button })
     }
 
-    /// Of a web page: the dialog that the keys are in.
+    /// Of a web page: the dialog that the keys are in. A mail or an entry that
+    /// somebody writes can be in one, and is no question.
     fn around(keys: Handle) -> Option<Question> {
+        let writes = keys.facts().is_some_and(|facts| facts.takes_text());
         let is_dialog = |facts: &Facts| matches!(&*facts.subrole, "AXApplicationDialog" | "AXApplicationAlertDialog");
         let (element, _) = keys.outwards().find(|(_, facts)| is_dialog(facts))?;
-        Some(Question { element, button: None })
+        (!holds_a_long_text(&element, writes)).then_some(Question { element, button: None })
     }
 
     /// Somebody may have written something in it. In one that has too much in it
@@ -82,6 +84,17 @@ impl Question {
         let is_field = |(_, facts): (Handle, Facts)| facts.takes_text() || facts.is_secret();
         inside.by_ref().take(MOST).any(is_field) || inside.next().is_some()
     }
+}
+
+/// There is something in a field for more than a line. `writes`: they are at it,
+/// so what nobody has looked at counts, too.
+fn holds_a_long_text(question: &Handle, writes: bool) -> bool {
+    let mut inside = inside(question);
+    let is_text = |(element, facts): (Handle, Facts)| {
+        let text = (facts.role == "AXTextArea").then(|| element.text("AXValue"));
+        text.flatten().is_some_and(|text| !text.trim().is_empty())
+    };
+    inside.by_ref().take(MOST).any(is_text) || writes && inside.next().is_some()
 }
 
 /// Of the sheets that hang on the window, one on the other, the last. Without
@@ -279,6 +292,27 @@ mod tests {
             assert!(question.is_none_or(|it| it.element.is(&*dialog) && it.button.is_none()));
             assert!(with_keys(&search).is_none(), "they are elsewhere in the page");
         }
+    }
+
+    #[test]
+    fn a_mail_that_is_being_written_in_a_page_is_no_question() {
+        let is_one = |body: &str, keys_in: usize, others: usize| {
+            let body = FakeElement::new("AXTextArea").with("AXValue", text(body));
+            let inside = [FakeElement::new("AXTextField"), button("Send"), body];
+            let texts = vec![FakeElement::new("AXStaticText"); others];
+            let dialog = FakeElement::new("AXGroup").with("AXSubrole", text("AXApplicationDialog"));
+            let _dialog = dialog.around(&[inside.to_vec(), texts].concat());
+            let app = FakeElement::new("AXApplication")
+                .with("AXFocusedUIElement", Attribute::Element(inside[keys_in].clone()));
+            asked_by(&(app as Handle)).unwrap().is_some()
+        };
+        for keys in 0..3 {
+            assert!(is_one(" \n", keys, 0), "nothing is written yet");
+            assert!(!is_one("Dear Ana,\nthank you", keys, 0));
+        }
+        // Nobody has seen all of it.
+        assert!(!is_one("", 0, MOST) && !is_one("", 2, MOST));
+        assert!(is_one("", 1, MOST), "they do not write");
     }
 
     fn may_hold_a_text(inside: &[Arc<FakeElement>]) -> bool {

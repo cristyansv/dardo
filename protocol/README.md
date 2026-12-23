@@ -39,8 +39,10 @@ you`, and the question is over. When the user takes over, send
 `computer.input.nack`: the task stops.
 
 For a request with several parts the brain sends a list of them (`plan.updated`),
-and sends it again each time one more is done. Show it while the agent works. An
-app that has no place for it leaves it out.
+and sends it again each time one more is done or something was added. Show it
+while the agent works, and for a while when it leaves off with a part undone: that
+may wait for the user's word. An empty list takes it away. An app that has no place
+for it leaves it out.
 
 When something that the user asked for did not work, the `error` that ends it has
 a list, `tried`: what the agent did for it, each with what came of it. Show its

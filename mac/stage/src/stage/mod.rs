@@ -912,26 +912,24 @@ mod tests {
     }
 
     #[test]
-    fn the_list_goes_when_the_agent_does_something_else() {
-        let ways: [fn(&mut World); 3] = [
-            |world| world.stage.transcript("open Notes", world.at(500)),
+    fn what_is_left_of_the_list_waits_for_the_user_until_they_clear_it() {
+        let says: [fn(&mut World); 2] = [
+            |world| world.stage.transcript("the blue one", world.at(500)),
             |world| world.stage.user_begins(),
-            |world| {
-                world.stage.clear(world.at(500));
-            },
         ];
-        for begin in ways {
+        for say in says {
             let mut world = World::new();
             world.stage.label(Label::Working, world.start);
             plan(&mut world, 1, 0);
             world.stage.label(Label::Listening, world.at(100));
-            assert!(list(&world, 500).is_some());
-            begin(&mut world);
-            assert_eq!(list(&world, 500), None, "at once");
-            world.stage.label(Label::Working, world.at(600));
-            assert_eq!(list(&world, 700), None);
-            plan(&mut world, 0, 800);
-            assert!(list(&world, 900).is_some(), "that is another list");
+            say(&mut world);
+            assert!(list(&world, 50_000).is_some());
+            world.stage.label(Label::Working, world.at(50_000));
+            assert!(list(&world, 90_000).is_some(), "the agent goes on with it");
+            world.stage.clear(world.at(90_000));
+            assert_eq!(list(&world, 90_000), None);
+            plan(&mut world, 0, 90_100);
+            assert!(list(&world, 90_100).is_some(), "that is another list");
         }
     }
 

@@ -1549,7 +1549,11 @@ mod windows {
         }
         assert_eq!(world.frame(AWAY, 2400), None, "the window server moves the sign");
         world.label(Label::Listening, 3000);
-        assert_eq!(world.frame(AWAY, 3000), Some(at(11_000)));
+        assert_eq!(
+            world.frame(AWAY, 3000),
+            Some(at(63_000)),
+            "it waits a minute for a word"
+        );
         let card = world.window_at(LIST);
         assert_eq!(
             card.sharingType(),

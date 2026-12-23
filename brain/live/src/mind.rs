@@ -27,6 +27,7 @@ use crate::desk::{News, Note, Order, Ordered};
 use crate::eyes::{Act, Eyes};
 use crate::failure::Failure;
 use crate::history::History;
+use crate::plan::still_on_it;
 use crate::reply::{Line, Lines};
 use crate::sight::Sight;
 use crate::tools::{AFTER_A_FAILURE, Tools};
@@ -62,6 +63,9 @@ const CUT_OFF: &str = "[Dardo note] The connection was lost, and your reply brok
                        user in it was not shown to them.";
 /// Why, when it says that it is done.
 const DID_NOTHING: &str = "Nothing on the screen changed after your last command: it may have done nothing.";
+/// Why, when parts of its list are left. What they are comes before that.
+const UNDONE: &str = "Cross off what is done, go on with what is not, and ask the user where you need a word of \
+                      theirs. If nobody wants the rest, say so and end once more.";
 /// What the user is told.
 const STUCK: &str = "I did the same three times and got nowhere, so I stopped.";
 
@@ -286,7 +290,7 @@ impl Mind {
         mut look: bool,
         sure: &SetOnce<()>,
     ) -> Result<Answer, ModelError> {
-        let (mut acted, mut recheck) = (None, true);
+        let (mut acted, mut recheck, mut owed) = (None, true, usize::MAX);
         let mut circles = Circles::default();
         for step in 0..self.most_steps {
             if let Some(act) = acted.take() {
@@ -326,7 +330,16 @@ impl Mind {
                 continue;
             }
             sure.wait().await;
-            let not_yet = self.not_yet(acted).await;
+            let left = self.leaves();
+            let not_yet = match self.not_yet(acted).await {
+                Some(why) => Some(why.into()),
+                // It hears of them again when some of them are done since.
+                None if (1..owed).contains(&left.len()) => {
+                    owed = left.len();
+                    Some(format!("{} {UNDONE}", still_on_it(&left)))
+                }
+                None => None,
+            };
             let mut reply = self.close("");
             if let Some(why) = not_yet {
                 self.history.tell(format!("[Dardo note] {why} {NOT_TOLD}"));
@@ -341,11 +354,12 @@ impl Mind {
                 if reply.silent {
                     return Ok(Answer::Given(String::new()));
                 }
-                if reply.done.is_some() {
-                    self.tools.finish();
+                let is_question = asks(&words);
+                if !left.is_empty() && !is_question {
+                    self.tools.end_plan();
                 }
                 self.show(&words).await;
-                return Ok(match asks(&words) {
+                return Ok(match is_question {
                     true => Answer::Asked(words),
                     false => Answer::Given(words),
                 });
@@ -401,6 +415,21 @@ impl Mind {
         match acted {
             Some(act) if is_done && self.eyes.did_nothing(act).await => Some(DID_NOTHING),
             _ => None,
+        }
+    }
+
+    /// The parts of its list that nobody has done, when the reply ends the work
+    /// for them. A question leaves them open, and so does an answer that has
+    /// nothing to do with them.
+    fn leaves(&self) -> Vec<String> {
+        let reply = self.reply.borrow();
+        let ends = reply.finishes() && reply.speaks() && reply.failed.is_none();
+        let waits = reply.done.is_none() && asks(&reply.says());
+        let has_begun = |(_, outcome): &(String, Option<Outcome>)| outcome.is_some();
+        let is_at_work = self.has_begun || self.tools.is_planned() || reply.commands.iter().any(has_begun);
+        match ends && !waits && is_at_work {
+            true => self.tools.left(),
+            false => vec![],
         }
     }
 
@@ -490,6 +519,7 @@ impl Mind {
     /// an answer, and nothing for the internet.
     pub fn let_go(&mut self) {
         self.tools.let_go();
+        self.tools.end_plan();
         self.asks = false;
         self.history.waits = false;
     }
@@ -657,12 +687,26 @@ fn already(line: &str, is_shown: bool) -> String {
 }
 
 /// Also of Chinese and Japanese, and of Arabic.
-pub const QUESTION_MARKS: [char; 3] = ['?', '？', '؟'];
+const QUESTION_MARKS: [char; 3] = ['?', '？', '؟'];
 
-/// The words end with a question. A "?" before that can be part of a link.
-fn asks(words: &str) -> bool {
+/// The words ask the user something. Before their end, a question in quotes is
+/// somebody else's, and a "?" before a letter is a part of a link.
+pub fn asks(words: &str) -> bool {
     let is_after_it = |c: char| !c.is_alphanumeric() && !QUESTION_MARKS.contains(&c);
-    words.trim_end_matches(is_after_it).ends_with(QUESTION_MARKS)
+    if words.trim_end_matches(is_after_it).ends_with(QUESTION_MARKS) {
+        return true;
+    }
+    let mut is_quoted = false;
+    let next = words.chars().skip(1).map(Some).chain([None]);
+    words.chars().zip(next).any(|(c, next)| {
+        is_quoted = match c {
+            '"' => !is_quoted,
+            '«' | '“' => true,
+            '»' | '”' => false,
+            _ => is_quoted,
+        };
+        QUESTION_MARKS.contains(&c) && !is_quoted && !next.is_some_and(char::is_alphanumeric)
+    })
 }
 
 /// Read a reply to its end. Its commands go out as soon as each is written.
@@ -953,7 +997,7 @@ mod tests {
         world.desk.takes.set(Duration::from_secs(1));
         let model = ScriptedModel::new([
             "open \"Mail\"\nplan \"Find it\" \"Copy it\" \"Send it\"\nclick 1 1\ntick",
-            "press COMMAND+c\ntick\nclick 2 2\nDONE Sent.",
+            "press COMMAND+c\ntick\nclick 2 2\ntick\nDONE Sent.",
         ]);
         let mut mind = mind(&world, &model);
         mind.history.tell("send it to Ana");
@@ -988,13 +1032,127 @@ mod tests {
                 (4, plan(2)),
                 (4, plan(3)),
                 (4, says("Sent."))
-            ]
+            ],
+            "each part when it is done"
         );
         let told = model.prompt(1);
         assert!(
             told.contains("[what came of your commands]\nopen \"Mail\" (ok)\nclick 1 1 (ok)\n\n"),
             "{told}"
         );
+    }
+
+    fn list(steps: &[&str], done: usize) -> News {
+        let steps = steps.iter().map(|&step| step.into()).collect();
+        News::Plan(Plan { steps, done })
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn is_not_done_before_all_of_the_list_is() {
+        let world = World::new();
+        let model = ScriptedModel::new([
+            "plan \"Pay it\" \"Raise the limit\"\nclick 1 1\nDONE Raised.",
+            "tick\nclick 2 2\ntick\nDONE Both.",
+        ]);
+        answer(&world, &model, "pay it and raise the limit", true).await;
+        let parts = ["Pay it", "Raise the limit"];
+        let seen = [list(&parts, 0), list(&parts, 1), list(&parts, 2), says("Both.")];
+        assert_eq!(world.desk.news.take(), seen, "the first words were not true");
+        let told = model.prompt(1);
+        let still = "[Dardo note] Still on the list: \"Pay it\", \"Raise the limit\". ";
+        assert!(told.contains(still) && told.contains(NOT_TOLD), "{told}");
+    }
+
+    /// It cannot be done, or they do not want it any more.
+    #[tokio::test(start_paused = true)]
+    async fn is_asked_once_for_what_it_leaves_on_the_list() {
+        for says_so in ["DONE Only that.", "Only that."] {
+            let world = World::new();
+            let begins = "plan \"Pay it\" \"Raise the limit\"\nclick 1 1\ntick";
+            let model = ScriptedModel::new([begins, says_so, says_so, "click 2 2\nDONE Open."]);
+            let mut mind = mind(&world, &model);
+            mind.history.tell("pay it and raise the limit");
+            let sure = SetOnce::new_with(Some(()));
+            mind.carry_out(None, None, true, &sure).await;
+            assert_eq!(model.turns(), 3, "{says_so}");
+            let news = world.desk.news.take();
+            assert_eq!(news[news.len() - 2..], [list(&[], 0), says("Only that.")], "{says_so}");
+            mind.history.tell("open Notes");
+            mind.carry_out(None, None, true, &sure).await;
+            assert_eq!(model.turns(), 4, "nothing is left of it");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn is_asked_again_when_it_went_on_and_left_more() {
+        let world = World::new();
+        let model = ScriptedModel::new([
+            "plan \"One\" \"Two\" \"Three\"\nclick 1 1\ntick\nDONE",
+            "click 2 2\ntick\nDONE",
+            "click 3 3\ntick\nDONE All.",
+        ]);
+        answer(&world, &model, "all three", true).await;
+        assert_eq!(world.desk.lines.borrow().len(), 3);
+        assert!(model.prompt(1).contains("Still on the list: \"Two\", \"Three\"."));
+        assert!(model.prompt(2).contains("Still on the list: \"Three\"."));
+        assert_eq!(world.desk.news.borrow().last(), Some(&says("All.")));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_list_waits_for_what_they_have_to_say() {
+        let world = World::new();
+        let model = ScriptedModel::new([
+            "plan \"Open the cards\" \"Pay it\"\nclick 1 1\ntick",
+            "With which one?",
+            "DONE It is five.",
+            "click 2 2\ntick\nDONE Paid.",
+        ]);
+        let mut mind = mind(&world, &model);
+        let sure = SetOnce::new_with(Some(()));
+        let parts = ["Open the cards", "Pay it"];
+        for (said, seen) in [
+            (
+                "pay it, and show me the cards first",
+                vec![list(&parts, 0), list(&parts, 1), says("With which one?")],
+            ),
+            ("what time is it?", vec![says("It is five.")]),
+            ("the blue one", vec![list(&parts, 2), says("Paid.")]),
+        ] {
+            mind.history.tell(said);
+            mind.carry_out(None, None, true, &sure).await;
+            assert_eq!(world.desk.news.take(), seen, "{said}");
+        }
+        assert_eq!(model.turns(), 4, "nobody asks it for what waits for them");
+    }
+
+    /// The parts that it wrote down for one thing they asked for before are
+    /// also in the way of being done with another.
+    #[tokio::test(start_paused = true)]
+    async fn what_they_ask_for_in_between_is_not_all() {
+        for asks in [
+            "Raised. With which one do I pay?",
+            "DONE Raised. With which one do I pay? I see two.",
+        ] {
+            let world = World::new();
+            let model = ScriptedModel::new([
+                "plan \"Open the cards\" \"Pay it\"\nclick 1 1\ntick",
+                "With which one?",
+                "click 3 3\nDONE Raised.",
+                asks,
+            ]);
+            let mut mind = mind(&world, &model);
+            let sure = SetOnce::new_with(Some(()));
+            for said in ["pay it, and show me the cards first", "raise the limit of that one"] {
+                mind.history.tell(said);
+                mind.carry_out(None, None, true, &sure).await;
+            }
+            assert!(model.prompt(3).contains("Still on the list: \"Pay it\". "));
+            assert_eq!(
+                world.desk.news.borrow().last(),
+                Some(&says(asks.trim_start_matches("DONE ")))
+            );
+            assert_eq!(mind.tools.left(), ["Pay it"], "it waits for their word");
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -1012,7 +1170,11 @@ mod tests {
         let steps = ["Find it", "Copy it", "Send it"].map(Into::into).into();
         assert_eq!(
             *world.desk.news.borrow(),
-            [News::Plan(Plan { steps, done: 0 }), News::Failed(failure.clone())],
+            [
+                News::Plan(Plan { steps, done: 0 }),
+                list(&[], 0),
+                News::Failed(failure.clone())
+            ],
             "nothing of it is done, and nothing else is said"
         );
         assert_eq!(*world.desk.lines.borrow(), ["click 1 1", "press escape"]);
@@ -1628,15 +1790,21 @@ mod tests {
     }
 
     #[test]
-    fn a_question_ends_with_its_mark() {
+    fn a_question_has_its_mark_outside_of_quotes() {
         for (words, is_one) in [
             ("Which Marta?", true),
             ("どれですか？", true),
             ("أي واحد؟", true),
             ("On it.\n¿Se lo mando a Marta (la de \"ventas\")?", true),
             ("Shall I write \"Are you coming?\"", true),
+            ("**What time** shall I move it to? It is at nine now.", true),
+            (
+                "I see no tab \"Matilda\". Which one? There are «Audio» and «Podcast».",
+                true,
+            ),
             ("It is at example.com/?q=flights", false),
-            ("How late? It is three.", false),
+            ("Ana asks: «¿Vienes a la reunión?». The field is empty.", false),
+            ("\"Shall we eat at two?\" and “How late?” are from Pablo.", false),
             ("", false),
         ] {
             assert_eq!(asks(words), is_one, "{words}");
