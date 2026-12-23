@@ -254,11 +254,7 @@ impl<'a> Doer<'a> {
                 opened: verb_of(line).is_some_and(|verb| matches!(&*verb, "open" | "tab")),
                 has_to_show: read(line).is_some_and(|line| line.has_to_show()),
             },
-            None => Act {
-                posted: self.eyes.at(Instant::now()),
-                opened: false,
-                has_to_show: false,
-            },
+            None => self.eyes.at(Instant::now()).into(),
         });
         match ended {
             Ok(ended) => {

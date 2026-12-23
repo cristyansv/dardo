@@ -47,6 +47,17 @@ pub struct Act {
     pub has_to_show: bool,
 }
 
+/// It was done then, and nobody knows what it was.
+impl From<Posted> for Act {
+    fn from(posted: Posted) -> Act {
+        Act {
+            posted,
+            opened: false,
+            has_to_show: false,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Eyes {
     ring: Rc<FrameRing>,
@@ -279,9 +290,8 @@ mod tests {
             client_at: None,
         };
         Act {
-            posted,
             opened,
-            has_to_show: false,
+            ..posted.into()
         }
     }
 
@@ -382,11 +392,7 @@ mod tests {
                 at: 0.0,
                 client_at: Some(100.2),
             };
-            let act = Act {
-                posted,
-                ..at_the_start(false)
-            };
-            eyes.settled(act).await;
+            eyes.settled(posted.into()).await;
             assert_eq!(start.elapsed().as_millis(), took, "{captured}");
         }
     }
