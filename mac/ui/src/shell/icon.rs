@@ -89,8 +89,10 @@ mod tests {
             with: "Gemini".into(),
             fps: None,
         };
+        let on_a_call = Talk::Waits("Zoom uses the microphone".into());
         for (doing, talk, says) in [
             (Label::Listening, Talk::Off, Sign::Ready),
+            (Label::Listening, on_a_call, Sign::Ready),
             (Label::Listening, Talk::Held, Sign::Hears),
             (Label::Paused, live, Sign::Hears),
             (Label::Thinking, Talk::Off, Sign::Works),

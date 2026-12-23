@@ -27,7 +27,7 @@ pub(super) struct Noted {
 }
 
 /// How each of them is. `None`: there is nothing to say about it.
-type Lines = [Option<String>; 8];
+type Lines = [Option<String>; 9];
 
 impl App {
     pub(super) fn begin_diary(&mut self) {
@@ -49,6 +49,12 @@ impl App {
             self.ports.diary.write(&line);
         }
         self.noted.cause = event.cause();
+    }
+
+    /// They are on a call, and want Live to hear them.
+    pub(super) fn note_all_the_same(&self) {
+        let line = format!("Live listens all the same, by {}", self.noted.cause);
+        self.ports.diary.write(&line);
     }
 
     /// Whatever came of the last event.
@@ -98,6 +104,7 @@ impl App {
             // That it opens is told once it does.
             (!is_open).then(|| "The microphone closes".into()),
             Some(live),
+            self.yields().map(|why| format!("{why}: Live waits")),
             Some(doing.into()),
             Some(internet.into()),
             Some(problem.map_or_else(|| "No problem any more".into(), |why| format!("Problem: {why}"))),

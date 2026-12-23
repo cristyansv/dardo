@@ -67,6 +67,7 @@ fn main() {
     for (name, view, own, lit) in [
         ("listening", samples::ready(), &own, 0),
         ("muted", samples::muted(), &own, 1),
+        ("on-a-call", samples::on_a_call(), &own, 0),
         ("broken", samples::broken(), &own, 0),
         ("loading", samples::loading(), &own, 0),
         ("no-internet", samples::without_internet(), &own, 0),

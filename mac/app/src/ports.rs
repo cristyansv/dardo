@@ -142,6 +142,10 @@ pub trait Sound {
     /// `input`: the id of a microphone. `None`: the one the Mac uses.
     fn listen(&self, input: Option<&str>) -> (Running, UnboundedReceiver<Heard>);
 
+    /// The other apps that use a microphone, by the names that the user knows:
+    /// at once, and each time that they are others. None is opened for it.
+    fn others(&self) -> (Running, UnboundedReceiver<Vec<String>>);
+
     /// The voice of a model, at 24 kHz.
     fn play(&self, samples: &[i16]);
 

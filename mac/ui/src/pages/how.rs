@@ -1,13 +1,13 @@
 //! How things are, in a word or two.
 
-use dardo_app::{Status, View};
+use dardo_app::{Status, Talk, View};
 
 pub fn how(view: &View) -> String {
     let words = match view.status() {
         Status::Starting => return starting(view),
         Status::NeedsYou => "Needs you",
         Status::Offline => "No internet",
-        Status::Ready => "Muted",
+        Status::Ready => return unheard(view),
         Status::Listening => "Listening",
         Status::Thinking => "Thinking",
         Status::Working => "Working",
@@ -15,6 +15,14 @@ pub fn how(view: &View) -> String {
         Status::Paused => "Paused",
     };
     words.into()
+}
+
+/// They want it so, or another app has the microphone.
+fn unheard(view: &View) -> String {
+    match &view.talk {
+        Talk::Waits(why) => why.clone(),
+        _ => "Muted".into(),
+    }
 }
 
 /// They want to be heard, and nobody hears them yet.
@@ -29,7 +37,7 @@ fn starting(view: &View) -> String {
 
 #[cfg(test)]
 mod tests {
-    use dardo_app::{Download, Notice, Talk};
+    use dardo_app::{Download, Notice};
     use dardo_protocol::Label;
 
     use super::*;
@@ -48,6 +56,8 @@ mod tests {
         assert_eq!(how(&with(Talk::Off)), "Muted");
         assert_eq!(how(&with(Talk::Live { with: with_whom, fps })), "Listening");
         assert_eq!(how(&with(Talk::Held)), "Listening");
+        let on_a_call = Talk::Waits("Zoom uses the microphone".into());
+        assert_eq!(how(&with(on_a_call)), "Zoom uses the microphone");
     }
 
     #[test]

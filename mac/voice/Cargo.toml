@@ -8,6 +8,7 @@ publish.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 dardo-protocol.workspace = true
+dardo-system.workspace = true
 tokio.workspace = true
 block2.workspace = true
 dispatch2.workspace = true

@@ -66,7 +66,12 @@ pub fn forget(view: &View, own: &Own) -> Page {
         own.forgets = false;
         own.wish(Wish::Forget);
     });
-    Page::from([label("Delete all?").with(cancel).with(delete)])
+    let asks = label("Delete the history, its memory and all recordings?").wrapped();
+    let answers = Row {
+        controls: vec![cancel, delete],
+        ..label("")
+    };
+    Page::from([asks, answers])
 }
 
 pub fn order(view: &View, own: &Own) -> Page {
@@ -201,7 +206,8 @@ mod tests {
         assert_eq!(forget(&recorded, &own).words(), ["Delete all"], "what they asked for");
         let view = view(vec![done("Shopping", NOW - 60.0)]);
         forget(&view, &own).open("Delete all", &mut own);
-        assert_eq!(forget(&view, &own).words(), ["Delete all?"]);
+        let asks = "Delete the history, its memory and all recordings?";
+        assert_eq!(forget(&view, &own).words(), [asks], "that is more than the list");
         forget(&view, &own).press("Cancel", &mut own);
         assert_eq!(forget(&view, &own).words(), ["Delete all"]);
         assert!(own.todo.is_empty());

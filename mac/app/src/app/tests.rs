@@ -10,6 +10,7 @@ mod recording;
 mod updating;
 mod welcome;
 mod whats_new;
+mod yielding;
 
 use std::collections::HashMap;
 use std::fs;

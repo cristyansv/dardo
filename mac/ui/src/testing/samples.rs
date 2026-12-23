@@ -310,6 +310,14 @@ pub fn muted() -> View {
     }
 }
 
+/// They talk to somebody else.
+pub fn on_a_call() -> View {
+    View {
+        talk: Talk::Waits("Zoom uses the microphone".into()),
+        ..ready()
+    }
+}
+
 /// It cannot hear them before it has what it hears with.
 pub fn loading() -> View {
     View {

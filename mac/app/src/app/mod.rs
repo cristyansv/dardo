@@ -20,6 +20,7 @@ mod tests;
 mod updating;
 mod welcome;
 mod whats_new;
+mod yielding;
 
 use std::io;
 use std::path::PathBuf;
@@ -41,6 +42,7 @@ use crate::mind::{Mind, Thinker};
 use crate::notice::Notice;
 use crate::open::{self, Open};
 use crate::orders::Orders;
+use crate::others::Others;
 use crate::ports::{Places, Ports};
 use crate::settings::Settings;
 use crate::shortcut::TalkKey;
@@ -108,6 +110,10 @@ struct App {
     live: Live,
     /// They turned it on, and do not know yet whether it hears them.
     greets: bool,
+    /// The other apps that use the microphone.
+    others: Others,
+    /// They know that Live waits for one of those.
+    knows_who: bool,
     /// Since Esc twice muted it, or unmuted it, nothing else has.
     switched_by_esc: Option<Instant>,
     /// Why Live does not go on. It is tried again.
@@ -162,6 +168,10 @@ enum Errand {
     Internet,
     /// Until it is sure that there is none.
     Offline,
+    /// Who else uses the microphone.
+    Others,
+    /// Until one of them counts, or does not any more.
+    OthersCount,
     Download,
     /// What the user said, as this Mac understands it.
     Words,
@@ -248,6 +258,8 @@ impl App {
             asked: None,
             live: Live::default(),
             greets: false,
+            others: Others::default(),
+            knows_who: false,
             switched_by_esc: None,
             setback: None,
             patience: Patience::default(),
@@ -264,6 +276,7 @@ impl App {
         };
         app.look_at_permissions();
         app.watch_internet();
+        app.watch_others();
         app.show_as_chosen();
         app.say_if_updated();
         app.look_at_recordings();
@@ -327,7 +340,7 @@ impl App {
             Wish::Ask(text) => self.ask(&text),
             Wish::Rehearse(text) => self.rehearse(text),
             Wish::Talk(on) => self.talk(on),
-            Wish::Live(on) => self.go_live(on),
+            Wish::Live(on) => self.switch_live(on),
             Wish::Stop => self.stop(),
             Wish::Again => self.try_again(),
             Wish::Agree(yes) => self.agree(yes),
@@ -364,6 +377,7 @@ impl App {
         {
             self.give_up(&problem.notice);
         }
+        self.follow_others();
         self.follow_voice();
         self.record_voice();
         // What they say may be a no to what is about to happen.

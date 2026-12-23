@@ -448,6 +448,8 @@ pub struct FakeSound {
     microphone: Rc<RefCell<Option<UnboundedSender<Heard>>>>,
     /// Which microphones were opened.
     pub opened: RefCell<Vec<Option<String>>>,
+    others: RefCell<Vec<String>>,
+    asks: RefCell<Option<Asks>>,
     pub played: RefCell<Vec<i16>>,
     pub read: RefCell<Vec<String>>,
     pub hushed: Cell<usize>,
@@ -455,6 +457,12 @@ pub struct FakeSound {
     pub words: RefCell<Option<String>>,
     /// It takes a moment for that.
     pub is_slow: Cell<bool>,
+}
+
+/// Who wants to know the others, and whether they still do.
+struct Asks {
+    told: UnboundedSender<Vec<String>>,
+    running: Weak<()>,
 }
 
 /// Its last sound has come when it closes.
@@ -480,6 +488,25 @@ impl FakeSound {
         let microphone = self.microphone.borrow();
         microphone.as_ref().expect("it is open").send(news).unwrap();
     }
+
+    /// These apps use a microphone from now on, and no other.
+    pub fn others_are(&self, names: &[&str]) {
+        self.others.replace(names.iter().map(|name| name.to_string()).collect());
+        if let Some(asks) = &*self.asks.borrow() {
+            let _ = asks.told.send(self.others.borrow().clone());
+        }
+    }
+
+    /// Nobody tells of them any more.
+    pub fn others_are_unknown(&self) {
+        self.asks.take();
+    }
+
+    /// Somebody still wants to know them.
+    pub fn is_asked(&self) -> bool {
+        let asks = self.asks.borrow();
+        asks.as_ref().is_some_and(|asks| asks.running.strong_count() > 0)
+    }
 }
 
 impl Sound for FakeSound {
@@ -492,6 +519,18 @@ impl Sound for FakeSound {
         let place = &self.microphone;
         place.replace(Some(told));
         (Box::new(FakeMicrophone(place.clone())), heard)
+    }
+
+    fn others(&self) -> (Running, UnboundedReceiver<Vec<String>>) {
+        let (told, others) = unbounded_channel();
+        told.send(self.others.borrow().clone()).unwrap();
+        let running = Rc::new(());
+        let asks = Asks {
+            told,
+            running: Rc::downgrade(&running),
+        };
+        self.asks.replace(Some(asks));
+        (Box::new(running), others)
     }
 
     fn play(&self, samples: &[i16]) {

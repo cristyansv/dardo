@@ -62,6 +62,17 @@ impl Live {
         matches!(self, Live::On { .. })
     }
 
+    /// Somebody talks, and nobody knows yet what it is.
+    pub fn hears_somebody(&self) -> bool {
+        matches!(
+            self,
+            Live::On {
+                voice: Voice::Talks,
+                ..
+            }
+        )
+    }
+
     /// Somebody talks, or did a moment ago.
     pub fn is_talked_to(&self) -> bool {
         match self {
@@ -189,8 +200,13 @@ impl App {
         }
     }
 
-    /// Once it has begun, only what breaks it ends it.
     pub(super) fn goes_live(&self) -> bool {
+        self.can_go_live() && self.others.first().is_none()
+    }
+
+    /// Unless another app has the microphone. Once it has begun, only what
+    /// breaks it ends it.
+    pub(super) fn can_go_live(&self) -> bool {
         self.view.settings.live && !self.rehearses() && (self.live != Live::Off || self.need().is_none())
     }
 
@@ -199,7 +215,7 @@ impl App {
         if self.is_shut() {
             return Some(lid_is_closed());
         }
-        if !self.view.settings.live || self.live != Live::Off {
+        if !self.view.settings.live || self.live != Live::Off || self.yields().is_some() {
             return None;
         }
         match self.need() {
