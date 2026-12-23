@@ -129,7 +129,7 @@ enum Need {
 pub(super) fn lid_is_closed() -> Notice {
     Notice::new(
         "I can't hear you: the lid is closed",
-        "With the lid closed, this Mac turns its own microphone off. Connect a headset, pick another microphone in          Settings, or open the lid.",
+        "With the lid closed, this Mac turns its own microphone off. Connect a headset, pick another microphone in Settings, or open the lid.",
     )
 }
 
