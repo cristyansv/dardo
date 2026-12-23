@@ -63,6 +63,7 @@ impl FakeBus {
             },
             interfaces,
             extents: Some(ext),
+            in_window: None,
         };
         self.nodes.insert(o, (info, kids, text.map(str::to_string)));
     }
