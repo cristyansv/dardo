@@ -7,24 +7,41 @@ use std::path::Path;
 use std::process;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
+use std::time::Duration;
 
 use freefall_system::Process;
 use objc2::rc::autoreleasepool;
 use objc2_foundation::{NSBundle, NSString, ns_string};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::core_audio::{Listener, Object, PID, PROGRAMS, Property, SYSTEM, USES_INPUT};
+use crate::core_audio::{ANYTHING, INPUTS, Listener, Object, PID, PROGRAMS, Property, SYSTEM, USES_INPUT};
 use crate::whom::whom;
+
+/// It looks again after this when it cannot rely on news, then after twice
+/// that, and so on.
+const SOON: Duration = Duration::from_millis(50);
+/// But not less often than this.
+const SELDOM: Duration = Duration::from_secs(2);
 
 /// They are followed for as long as this lives.
 pub struct Others {
     news: Sender<News>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum News {
     Changed,
     /// Nobody wants to know any more.
     Over,
+}
+
+/// What Core Audio says at one moment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Look {
+    /// Whom the user talks to.
+    names: Vec<String>,
+    /// There will be news when that changes.
+    sure: bool,
 }
 
 impl Others {
@@ -38,7 +55,12 @@ impl Others {
         let (told, names) = unbounded_channel();
         let (news, changes) = channel();
         let bell = news.clone();
-        let work = move || follow(name, &bell, &changes, &told);
+        let work = move || {
+            let _list = listen(SYSTEM, &PROGRAMS, &bell);
+            let mut programs = vec![];
+            let look = || autoreleasepool(|_| look(&mut programs, &bell, &name));
+            follow(look, |limit| next(&changes, limit), &told);
+        };
         // Without a thread nobody tells of them, and everything else works.
         let _ = thread::Builder::new().name("others".into()).spawn(work);
         (Others { news }, names)
@@ -51,39 +73,79 @@ impl Drop for Others {
     }
 }
 
+/// `news`: waits for some, for so long or for ever.
 fn follow(
-    name: impl Fn(Object) -> Option<String>,
-    bell: &Sender<News>,
-    changes: &Receiver<News>,
+    mut look: impl FnMut() -> Look,
+    mut news: impl FnMut(Option<Duration>) -> Option<News>,
     told: &UnboundedSender<Vec<String>>,
 ) {
-    let _list = listen(SYSTEM, &PROGRAMS, bell);
-    let mut programs: Vec<(Object, Listener)> = vec![];
-    let mut before = None;
+    let (mut before, mut wait) = (None, SOON);
     loop {
-        let there = SYSTEM.list(&PROGRAMS);
-        programs.retain(|(program, _)| there.contains(program));
-        for program in there {
-            if !programs.iter().any(|(known, _)| *known == program) {
-                // It is asked after that: nothing it does meanwhile is missed.
-                programs.push((program, listen(program, &USES_INPUT, bell)));
-            }
-        }
-        let use_one = programs
-            .iter()
-            .filter(|(program, _)| program.get(&USES_INPUT) == Some(1));
-        let mut names: Vec<String> = autoreleasepool(|_| use_one.filter_map(|(program, _)| name(*program)).collect());
-        // An app may have several programs.
-        names.sort();
-        names.dedup();
+        let Look { names, sure } = look();
         if before.as_ref() != Some(&names) {
             let _ = told.send(names.clone());
             before = Some(names);
         }
-        // Many come at once, and one look is enough for them.
-        let mut news = changes.recv().into_iter().chain(changes.try_iter());
-        if news.any(|news| matches!(news, News::Over)) {
-            return;
+        wait = match news((!sure).then_some(wait)) {
+            Some(News::Over) => return,
+            Some(News::Changed) => SOON,
+            None => (wait * 2).min(SELDOM),
+        };
+    }
+}
+
+/// Many come at once, and one look is enough for them.
+fn next(changes: &Receiver<News>, limit: Option<Duration>) -> Option<News> {
+    let first = match limit {
+        Some(limit) => changes.recv_timeout(limit).ok(),
+        None => changes.recv().ok(),
+    };
+    first.into_iter().chain(changes.try_iter()).max()
+}
+
+fn look(programs: &mut Vec<(Object, Listener)>, bell: &Sender<News>, name: impl Fn(Object) -> Option<String>) -> Look {
+    let mut look = Look::nobody();
+    let there = SYSTEM.list(&PROGRAMS);
+    programs.retain(|(program, _)| there.contains(program));
+    for program in there {
+        if !programs.iter().any(|(known, _)| *known == program) {
+            programs.push((program, listen(program, &ANYTHING, bell)));
+            // What it does in this moment may be no news yet.
+            look.sure = false;
+        }
+    }
+    for (program, _) in programs {
+        let uses_one = program.get(&USES_INPUT) == Some(1);
+        look.add(uses_one, !program.list(&INPUTS).is_empty(), || name(*program));
+    }
+    look
+}
+
+impl Look {
+    fn nobody() -> Self {
+        Look {
+            names: vec![],
+            sure: true,
+        }
+    }
+
+    /// `has_one`: a device with a microphone is among those of the program.
+    ///
+    /// Only of that is there news, on macOS 27, and of nothing else that has
+    /// to do with microphones. It comes a moment before the microphone is in
+    /// use, and there is none when a program begins to use that of a headset
+    /// on which it plays something, nor when the second of two uses ends. In
+    /// each of these cases the two do not agree.
+    fn add(&mut self, uses_one: bool, has_one: bool, name: impl FnOnce() -> Option<String>) {
+        if (uses_one || has_one)
+            && let Some(name) = name()
+        {
+            self.sure &= uses_one == has_one;
+            // An app may have several programs.
+            if uses_one && !self.names.contains(&name) {
+                self.names.push(name);
+                self.names.sort();
+            }
         }
     }
 }
@@ -140,10 +202,13 @@ fn name(app: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::process::Command;
+    use std::{fs, iter};
 
     use super::*;
+
+    const NOBODY: &[&str] = &[];
+    const ZOOM: &[&str] = &["Zoom"];
 
     #[test]
     fn they_are_told_at_once_and_until_nobody_wants_to_know() {
@@ -152,6 +217,95 @@ mod tests {
         assert!(first.iter().all(|name| !name.is_empty()), "{first:?}");
         drop(others);
         while names.blocking_recv().is_some() {}
+    }
+
+    /// The looks that it takes, and what comes when it waits after each: how
+    /// long it waits, and what it tells.
+    fn follows(looks: &[(&[&str], bool)], news: &[Option<News>]) -> (Vec<Option<Duration>>, Vec<Vec<String>>) {
+        let owned = |names: &[&str]| names.iter().map(|name| name.to_string()).collect();
+        let (mut looks, mut news, mut waits) = (looks.iter(), news.iter(), vec![]);
+        let (told, mut names) = unbounded_channel();
+        let look = || {
+            let (names, sure) = looks.next().unwrap();
+            Look {
+                names: owned(names),
+                sure: *sure,
+            }
+        };
+        let wait = |limit| {
+            waits.push(limit);
+            *news.next().unwrap()
+        };
+        follow(look, wait, &told);
+        (waits, iter::from_fn(|| names.try_recv().ok()).collect())
+    }
+
+    #[test]
+    fn it_waits_for_news_and_tells_what_is_new() {
+        let (changed, over) = (Some(News::Changed), Some(News::Over));
+        let looks = [(NOBODY, true), (ZOOM, true), (ZOOM, true), (NOBODY, true)];
+        let (waits, told) = follows(&looks, &[changed, changed, changed, over]);
+        assert_eq!(waits, [None; 4], "it does not look by itself");
+        assert_eq!(told, [vec![], vec!["Zoom".to_owned()], vec![]]);
+    }
+
+    /// The news of a call comes a moment before it hears.
+    #[test]
+    fn it_looks_again_by_itself_while_it_cannot_rely_on_news() {
+        let (changed, over) = (Some(News::Changed), Some(News::Over));
+        let looks = [(NOBODY, true), (NOBODY, false), (NOBODY, false), (ZOOM, true)];
+        let (waits, told) = follows(&looks, &[changed, None, None, over]);
+        let limit = |ms| Some(Duration::from_millis(ms));
+        assert_eq!(waits, [None, limit(50), limit(100), None]);
+        assert_eq!(told, [vec![], vec!["Zoom".to_owned()]]);
+
+        // An app that plays something on a headset may do so for hours.
+        let mut news = [None; 9];
+        (news[7], news[8]) = (changed, over);
+        let (waits, _) = follows(&[(NOBODY, false); 9], &news);
+        assert_eq!(waits, [50, 100, 200, 400, 800, 1600, 2000, 2000, 50].map(limit));
+    }
+
+    #[test]
+    fn only_of_the_devices_of_a_program_is_there_news() {
+        for (uses_one, has_one, counts, names, sure) in [
+            (false, false, true, vec![], true),
+            (true, true, true, vec!["Zoom"], true),
+            (false, true, true, vec![], false),
+            (true, false, true, vec!["Zoom"], false),
+            (true, true, false, vec![], true),
+            (false, true, false, vec![], true),
+        ] {
+            let mut look = Look::nobody();
+            look.add(uses_one, has_one, || counts.then(|| "Zoom".into()));
+            assert_eq!(
+                (look.names, look.sure),
+                (names.iter().map(|name| name.to_string()).collect(), sure)
+            );
+        }
+    }
+
+    #[test]
+    fn an_app_with_several_programs_is_one() {
+        let mut look = Look::nobody();
+        for name in ["Zoom", "FaceTime", "Zoom"] {
+            look.add(true, true, || Some(name.into()));
+        }
+        assert_eq!(look.names, ["FaceTime", "Zoom"]);
+    }
+
+    #[test]
+    fn many_news_are_one_and_the_end_is_not_missed() {
+        let (news, changes) = channel();
+        for one in [News::Changed, News::Changed] {
+            news.send(one).unwrap();
+        }
+        assert_eq!(next(&changes, None), Some(News::Changed));
+        assert_eq!(next(&changes, Some(Duration::ZERO)), None);
+        for one in [News::Changed, News::Over, News::Changed] {
+            news.send(one).unwrap();
+        }
+        assert_eq!(next(&changes, None), Some(News::Over));
     }
 
     #[test]

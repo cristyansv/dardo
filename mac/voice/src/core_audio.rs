@@ -12,9 +12,11 @@ use objc2_core_audio::{
     AudioObjectPropertyAddress, AudioObjectPropertyScope, AudioObjectPropertySelector,
     AudioObjectRemovePropertyListenerBlock, kAudioDevicePropertyDeviceUID, kAudioDevicePropertyStreams,
     kAudioDevicePropertyTransportType, kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDevices,
-    kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyElementMain, kAudioObjectPropertyName,
-    kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput, kAudioObjectSystemObject,
-    kAudioProcessPropertyIsRunningInput, kAudioProcessPropertyPID, kAudioStreamPropertyVirtualFormat,
+    kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyElementMain, kAudioObjectPropertyElementWildcard,
+    kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput,
+    kAudioObjectPropertyScopeWildcard, kAudioObjectPropertySelectorWildcard, kAudioObjectSystemObject,
+    kAudioProcessPropertyDevices, kAudioProcessPropertyIsRunningInput, kAudioProcessPropertyPID,
+    kAudioStreamPropertyVirtualFormat,
 };
 use objc2_core_audio_types::AudioStreamBasicDescription;
 use objc2_core_foundation::{CFRetained, CFString};
@@ -52,6 +54,17 @@ pub const PROGRAMS: Property<[Object]> =
 pub const PID: Property<i32> = property(kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal);
 /// 1 while it does.
 pub const USES_INPUT: Property<u32> = property(kAudioProcessPropertyIsRunningInput, kAudioObjectPropertyScopeGlobal);
+/// The devices with an input that it has to do with, if only for its sound.
+pub const INPUTS: Property<[Object]> = property(kAudioProcessPropertyDevices, kAudioObjectPropertyScopeInput);
+/// Whatever changes of an object. It has no value, and can be listened to.
+pub const ANYTHING: Property<()> = Property {
+    address: AudioObjectPropertyAddress {
+        mSelector: kAudioObjectPropertySelectorWildcard,
+        mScope: kAudioObjectPropertyScopeWildcard,
+        mElement: kAudioObjectPropertyElementWildcard,
+    },
+    value: PhantomData,
+};
 
 /// Whoever gets it releases it.
 type Text = *mut CFString;
