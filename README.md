@@ -124,7 +124,8 @@ a screenshot".
 - **My words**, in the settings, are the names it should know: your products,
   people, places. It hears them better then, and writes them as you do. You can
   also say "learn Supabase". If it got one wrong, say so, and that one is gone.
-  The names of your apps it knows by itself.
+  The names of your apps, and of the tabs and windows that are open, it knows by
+  itself.
 - **Without internet** its arrow is red, with a small sign beside it. It still
   hears you, and does what needs no thinking. The rest waits, and it goes on when
   the internet is back.

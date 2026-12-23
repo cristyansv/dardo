@@ -10,9 +10,9 @@ use std::time::Duration;
 
 use freefall_eyes::{Seen, Sight};
 use freefall_hands::testing::{FakeFrames, FakePoster, FakeWorkspace};
-use freefall_hands::{Hands, Runner, Takeover, Tolerance};
+use freefall_hands::{Hands, Runner, Takeover, Tolerance, names_open_now};
 use freefall_kernel::Config;
-use freefall_kernel::config::Env;
+use freefall_kernel::config::{Env, Words};
 use freefall_kernel::connection::{Connection, Message};
 use freefall_kernel::job::unless;
 use freefall_protocol::brain::{ClientEvent, Incoming, encode_brain};
@@ -237,6 +237,10 @@ impl Mac for FakeMac {
 
     fn apps(&self) -> Vec<String> {
         self.installed.borrow().clone()
+    }
+
+    fn read_open(&self, into: &Words) {
+        into.set(names_open_now(&*self.desk, None));
     }
 
     fn clicks(&self) -> u32 {

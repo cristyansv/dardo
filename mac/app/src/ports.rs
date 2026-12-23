@@ -10,7 +10,7 @@ use std::sync::Arc;
 use freefall_eyes::{Seen, Sight};
 use freefall_hands::{Hands, Takeover, Tolerance};
 use freefall_kernel::Config;
-use freefall_kernel::config::Env;
+use freefall_kernel::config::{Env, Words};
 use freefall_kernel::connection::Connection;
 use freefall_system::Desk;
 use freefall_update::Updates;
@@ -112,6 +112,10 @@ pub trait Mac {
 
     /// The names of the apps that are on it.
     fn apps(&self) -> Vec<String>;
+
+    /// Puts the names of the tabs and windows that are open there, in place of
+    /// those of before. That takes the apps a moment, and nobody waits for it.
+    fn read_open(&self, into: &Words);
 
     /// How many times somebody clicked, in any app, since the Mac started.
     fn clicks(&self) -> u32;

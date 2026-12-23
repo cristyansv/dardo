@@ -4,8 +4,9 @@
 //! One line per file: milliseconds, path, text, with a tab between them. A
 //! model on this computer is loaded and warm before the first one. Set
 //! FREEFALL_STT_LANGUAGE to a code such as `es` for one language alone,
-//! FREEFALL_WORDS to words of your own, and FREEFALL_APPS to the names of apps,
-//! with a comma between them.
+//! FREEFALL_WORDS to words of your own and FREEFALL_APPS to the names of apps,
+//! with a comma between them, and FREEFALL_OPEN to those of tabs and windows,
+//! one a line.
 
 use std::error::Error;
 use std::time::Instant;
@@ -20,14 +21,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let spec = args.next().ok_or("usage: transcribe <spec> <wav>...")?;
     let env = Env::from_process();
-    let listed = |name| {
-        let all = env.get(name).unwrap_or("").split(',');
+    let listed = |name, between: char| {
+        let all = env.get(name).unwrap_or("").split(between);
         Words::from(all.map(str::to_owned).collect::<Vec<_>>())
     };
     let config = Config {
         stt_language: env.get("FREEFALL_STT_LANGUAGE").unwrap_or("").into(),
-        words: listed("FREEFALL_WORDS"),
-        apps: listed("FREEFALL_APPS"),
+        words: listed("FREEFALL_WORDS", ','),
+        apps: listed("FREEFALL_APPS", ','),
+        open: listed("FREEFALL_OPEN", '\n'),
         env,
         ..Config::default()
     };

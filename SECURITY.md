@@ -45,11 +45,13 @@ What counts, above all:
   escape codes, or a line that starts another agent. For everything else there is a
   switch in the settings, "Ask me before it sends, deletes or closes": use it when
   you leave the agent alone, or with pages you do not trust.
-- **The names of your tabs.** To go to a tab or a window by its name, Freefall
-  reads the names of all that are open, on your Mac. Only when none has the name
-  you said does your model get them, to find the one you mean: at most 40, and
-  also of those that no picture shows, as in a private window behind another. No
-  log of Freefall keeps that list, and with one app shared it is that app's alone.
+- **The names of your tabs.** When you begin to talk, Freefall reads the names of
+  the tabs and windows that are open, so that it hears "go to Invoices" right and
+  can go there. They stay in the memory of your Mac until the next time. Only when
+  none has the name you said does your model get them, to find the one you mean: at
+  most 40, and also of those that no picture shows, as in a private window behind
+  another. No log of Freefall keeps that list, and with one app shared it is that
+  app's alone.
 - **What you ask, if you want a record.** "Keep what I ask and what came of it, for
   14 days" in the settings is off until you turn it on. Then
   `~/.freefall/record.jsonl` has your words, as they were understood: that is the

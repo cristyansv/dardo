@@ -24,7 +24,8 @@ use freefall_protocol::Mode;
 use freefall_protocol::brain::{ClientEvent, DrawKind};
 use freefall_stage::testing::Read;
 use freefall_stage::{Scene, Speed, TextSize};
-use freefall_system::{Mapping, Point, Rect};
+use freefall_system::testing::FakeElement;
+use freefall_system::{Attribute, Mapping, Point, Rect};
 use freefall_update::testing::FakeUpdates;
 use freefall_voice::{Access, Heard, Permission};
 use serde_json::{Value, json};
@@ -2268,6 +2269,33 @@ async fn the_brain_knows_which_apps_there_are() {
     world.change(|settings| settings.ask_first = true).await;
     world.after_sessions(1).await;
     assert_eq!(apps.list(), ["Chat", "Editor", "Kiosk"], "a new session looks again");
+}
+
+#[tokio::test(flavor = "local")]
+async fn the_brain_knows_what_is_open_when_they_begin_to_talk() {
+    let world = World::hearing().await;
+    let open = world.brains.started()[0].open.clone();
+    let has_window = |name: &str| {
+        let window = FakeElement::new("AXWindow").titled(name);
+        let app = FakeElement::new("AXApplication").around(std::slice::from_ref(&window));
+        let app = app.with("AXWindows", Attribute::Elements(vec![window]));
+        world.mac.desk.open_app(500, "Notes", "com.apple.Notes");
+        world.mac.desk.describe(500, app);
+    };
+    let begins = async || {
+        for active in [false, true] {
+            let activity = json!({"who": "user", "active": active});
+            world.say("live.activity", activity).await;
+        }
+    };
+    for name in ["Invoices", "Holidays"] {
+        has_window(name);
+        begins().await;
+        assert_eq!(open.list(), [name], "as it is now");
+    }
+    world.change(|settings| settings.only_app = Some("Mail".into())).await;
+    begins().await;
+    assert!(open.list().is_empty(), "only Mail is shared");
 }
 
 #[tokio::test(flavor = "local")]

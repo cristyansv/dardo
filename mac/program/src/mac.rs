@@ -9,7 +9,10 @@ use std::thread::{self, JoinHandle};
 
 use freefall_app::{Guard, Running};
 use freefall_eyes::{Eyes, Options, Seen, Sight};
-use freefall_hands::{Hands, Layout, MacFrames, MacWorkspace, Quartz, Runner, Takeover, Tap, Tolerance};
+use freefall_hands::{
+    Hands, Layout, MacFrames, MacWorkspace, Quartz, Runner, Takeover, Tap, Tolerance, names_open_now,
+};
+use freefall_kernel::config::Words;
 use freefall_system::{Desk, Internet, OwnWindows};
 use freefall_voice::{Access, Permission};
 use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
@@ -94,6 +97,11 @@ impl freefall_app::Mac for Mac {
 
     fn apps(&self) -> Vec<String> {
         freefall_hands::installed_apps()
+    }
+
+    fn read_open(&self, into: &Words) {
+        let (desk, into) = (self.desk.clone(), into.clone());
+        thread::spawn(move || into.set(names_open_now(&*desk, None)));
     }
 
     fn clicks(&self) -> u32 {
