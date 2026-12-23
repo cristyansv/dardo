@@ -7,11 +7,12 @@
 //! Element lines (press #N, type #N, focus #N) do not come here: they go
 //! through UI Automation patterns ([`crate::uia`]), which is the preferred
 //! path. Posted messages do not change the keyboard state, so shortcuts with
-//! modifiers (ctrl+s) are refused here: they need drive mode. So are the keys
-//! for sound and music, which are for Windows and not for a window.
+//! modifiers (ctrl+s) are refused here. So are the keys for sound and music,
+//! which are for Windows and not for a window.
 
 use freefall_console::plan::{Button, PlannedEvent};
 
+use crate::hooks::WM_MOUSEMOVE;
 use crate::keys::{self, Vk};
 
 pub const WM_KEYDOWN: u32 = 0x0100;
@@ -28,6 +29,8 @@ pub const WM_MOUSEHWHEEL: u32 = 0x020E;
 pub const MK_LBUTTON: usize = 0x0001;
 pub const MK_RBUTTON: usize = 0x0002;
 pub const MK_MBUTTON: usize = 0x0010;
+/// From the message of a press to that of the second one of a double click.
+const TWICE: u32 = 2;
 
 /// One message to post. Mouse messages carry the global point; the backend
 /// finds the window under it, checks its owner and converts to client
@@ -49,21 +52,47 @@ fn button_msgs(b: Button) -> (u32, u32, usize) {
     }
 }
 
+/// What a window gets for a press, whose class may not ask for double clicks.
+/// Windows sees to that for the real mouse, and not for a message.
+pub fn for_class(msg: u32, takes_double_clicks: bool) -> u32 {
+    let twice = [WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN].map(|down| down + TWICE);
+    match twice.contains(&msg) && !takes_double_clicks {
+        true => msg - TWICE,
+        false => msg,
+    }
+}
+
 /// The messages for planned events. Mouse events need a point first (every
 /// planned click starts with a move); modifier keys are refused.
 pub fn messages(events: &[PlannedEvent]) -> Result<Vec<Msg>, String> {
     let mut out = Vec::new();
     let mut at: Option<(f64, f64)> = None;
     let mut buttons = 0usize;
+    // The press that another one here makes a double click.
+    let mut once: Option<Button> = None;
     for e in events {
         match e {
-            PlannedEvent::MouseMove { x, y } => at = Some((*x, *y)),
+            PlannedEvent::MouseMove { x, y } => {
+                at = Some((*x, *y));
+                once = None;
+                // The pointer stays where it is. Only of a drag the window has to know.
+                if buttons != 0 {
+                    out.push(Msg::Mouse {
+                        msg: WM_MOUSEMOVE,
+                        x: *x,
+                        y: *y,
+                        wparam: buttons,
+                    });
+                }
+            }
             PlannedEvent::MouseDown { button } | PlannedEvent::MouseUp { button } => {
                 let (x, y) = at.ok_or("bad_command: no point for the click")?;
                 let (down, up, mk) = button_msgs(*button);
                 let msg = if matches!(e, PlannedEvent::MouseDown { .. }) {
                     buttons |= mk;
-                    down
+                    let is_second = once.take() == Some(*button);
+                    once = (!is_second).then_some(*button);
+                    if is_second { down + TWICE } else { down }
                 } else {
                     buttons &= !mk;
                     up
@@ -94,10 +123,10 @@ pub fn messages(events: &[PlannedEvent]) -> Result<Vec<Msg>, String> {
             PlannedEvent::KeyDown { key } | PlannedEvent::KeyUp { key } => {
                 let vk = match keys::virtual_key(key)? {
                     Vk::Code(vk) if keys::MODIFIER_VKS.contains(&vk) => {
-                        return Err("bad_command: shortcuts with modifiers need drive mode on Windows".into());
+                        return Err("bad_command: a window in the background takes no shortcuts with modifiers".into());
                     }
                     Vk::Code(vk) if keys::is_media(vk) => {
-                        return Err("bad_command: the keys for sound and music need drive mode on Windows".into());
+                        return Err("bad_command: a window in the background takes no keys for sound and music".into());
                     }
                     Vk::Code(vk) => vk,
                     Vk::NeedsLayout(c) => {
@@ -188,6 +217,52 @@ mod tests {
         );
     }
 
+    fn mouse(events: &[PlannedEvent]) -> Vec<(u32, f64, usize)> {
+        let messages = messages(events).unwrap().into_iter();
+        let of = |message| match message {
+            Msg::Mouse { msg, x, wparam, .. } => (msg, x, wparam),
+            other => panic!("{other:?}"),
+        };
+        messages.map(of).collect()
+    }
+
+    #[test]
+    fn the_second_press_of_a_double_click_says_so() {
+        let there = [PlannedEvent::MouseMove { x: 5.0, y: 5.0 }];
+        for (button, down, twice, held) in [
+            (Button::Left, WM_LBUTTONDOWN, 0x0203, MK_LBUTTON),
+            (Button::Right, WM_RBUTTONDOWN, 0x0206, MK_RBUTTON),
+            (Button::Middle, WM_MBUTTONDOWN, 0x0209, MK_MBUTTON),
+        ] {
+            let click = [PlannedEvent::MouseDown { button }, PlannedEvent::MouseUp { button }];
+            let up = (down + 1, 5.0, 0);
+            let [once, again] = [(down, 5.0, held), (twice, 5.0, held)];
+            let thrice = [&there[..], &click, &click, &click].concat();
+            assert_eq!(mouse(&thrice), [once, up, again, up, once, up]);
+            let apart = [&there[..], &click, &there, &click].concat();
+            assert_eq!(mouse(&apart), [once, up, once, up]);
+            // Not every window wants to know.
+            assert_eq!([down, twice].map(|msg| for_class(msg, true)), [down, twice]);
+            assert_eq!([down, twice].map(|msg| for_class(msg, false)), [down, down]);
+        }
+    }
+
+    #[test]
+    fn a_drag_tells_the_window_where_it_goes() {
+        let button = Button::Left;
+        let drag = [
+            PlannedEvent::MouseMove { x: 5.0, y: 5.0 },
+            PlannedEvent::MouseDown { button },
+            PlannedEvent::MouseMove { x: 90.0, y: 5.0 },
+            PlannedEvent::MouseUp { button },
+        ];
+        let moved = (WM_MOUSEMOVE, 90.0, MK_LBUTTON);
+        assert_eq!(
+            mouse(&drag),
+            [(WM_LBUTTONDOWN, 5.0, MK_LBUTTON), moved, (WM_LBUTTONUP, 90.0, 0)]
+        );
+    }
+
     #[test]
     fn text_is_chars_and_named_keys_are_key_messages() {
         let ev = [
@@ -213,7 +288,7 @@ mod tests {
     fn what_a_message_to_a_window_cannot_do_is_refused_in_background() {
         for key in ["control", "volumeup", "nexttrack"] {
             let refused = messages(&[PlannedEvent::KeyDown { key }]).unwrap_err();
-            assert!(refused.contains("drive mode"), "{key}");
+            assert!(refused.contains("in the background"), "{key}: {refused}");
         }
     }
 
