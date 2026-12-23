@@ -5,7 +5,8 @@ use std::future::pending;
 use std::time::Duration;
 
 use freefall_kernel::job::unless;
-use freefall_voice::{Alarm, Heard, RATE, Samples, Watch};
+use freefall_protocol::media::RATE;
+use freefall_voice::{Alarm, Heard, Samples, Watch};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::{Instant, sleep_until};
 

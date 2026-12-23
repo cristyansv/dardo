@@ -13,20 +13,18 @@ use freefall_lines::{Area, Command, Element, Point, Verb, sent};
 use freefall_planner::{Copied, Hands, Line, LineId, Marks, Posted, Ran, Report, moves_focus};
 use freefall_protocol::brain::{self, CommandResult, InkDraw, InkShape, SafetyEvent, SafetyOutcome};
 use freefall_protocol::{AxPlace, ElementRef, Label, Mode, NotDone, Say, WireCommand, WireImage, ev};
-use freefall_text::text::is_printable;
 use futures_util::future::{LocalBoxFuture, ready};
 
 use super::asked::Asked;
 use super::client::{Client, TELLS_WITHIN};
 use super::reported::name;
-use super::terms::Terms;
+use super::terms::{Terms, is_app_name};
 use super::trace::Trace;
 
 /// How long an app may take to move the keys after a click, a Tab or a
 /// shortcut, in seconds. Until then it says where they were.
 const SETTLES: f64 = 0.04;
 const INSPECT_SHOWS_MS: u64 = 1200;
-const MAX_APP_NAME: usize = 256;
 const CLIPBOARD_NOTICE: &str = "I copied a picture to your clipboard. It replaced what you had copied before.";
 
 pub struct RunHands {
@@ -279,7 +277,7 @@ fn place(cmd: &Command) -> Option<brain::Point> {
 /// The app that came to the front, by the name it shows.
 fn opened(result: &CommandResult) -> Option<String> {
     let name = result.observed.as_ref()?.get("opened_app")?.as_str()?;
-    (is_printable(name) && name.chars().count() <= MAX_APP_NAME).then(|| name.to_owned())
+    is_app_name(name).then(|| name.to_owned())
 }
 
 #[cfg(test)]

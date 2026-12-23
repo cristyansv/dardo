@@ -7,7 +7,7 @@ use freefall_kernel::clock::seconds;
 use freefall_kernel::job::off_thread;
 use freefall_kernel::{Frame, FrameRing, Look, SessionClock};
 use freefall_lines::{self as lines, Point};
-use freefall_picture::{Area, Gray};
+use freefall_picture::{Area, Gray, VISIBLY};
 use freefall_planner::{FrameHold, Posted};
 use tokio::time::{Instant, sleep, timeout};
 
@@ -23,8 +23,6 @@ const STILL: Duration = Duration::from_millis(150);
 /// A video never holds still.
 const MOVES_FOR: Duration = Duration::from_millis(400);
 
-/// A pixel changed by more levels than a JPEG changes on its own.
-pub const VISIBLY: u8 = 24;
 /// Another view, not something that moves in the same one.
 const MOST_OF_THE_SCREEN: f64 = 0.35;
 /// A text cursor, in pixels. A switch that flips is not much larger.

@@ -5,6 +5,7 @@ use std::ffi::c_void;
 use std::ptr::{self, NonNull};
 use std::sync::Arc;
 
+use freefall_protocol::media::RATE;
 use objc2_audio_toolbox::{
     AURenderCallbackStruct, AudioComponentDescription, AudioComponentFindNext, AudioComponentInstanceDispose,
     AudioComponentInstanceNew, AudioOutputUnitStart, AudioOutputUnitStop, AudioUnit, AudioUnitInitialize,
@@ -17,7 +18,6 @@ use objc2_core_audio_types::{
     kAudioFormatLinearPCM,
 };
 
-use crate::chunks::RATE;
 use crate::core_audio::check;
 use crate::player::Output;
 use crate::ring::Ring;

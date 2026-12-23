@@ -7,12 +7,10 @@ use std::rc::Rc;
 
 use freefall_kernel::Frame;
 use freefall_kernel::job::off_thread;
-use freefall_picture::Gray;
+use freefall_picture::{Gray, VISIBLY};
 
 /// So many of the last replies are looked through: a circle of eight, twice.
 const KEPT: usize = 16;
-/// A pixel changed by more levels than a JPEG changes on its own.
-const VISIBLY: u8 = 24;
 /// So much of a screen changes by itself: a clock, a caret.
 const BY_ITSELF: f64 = 0.0005;
 

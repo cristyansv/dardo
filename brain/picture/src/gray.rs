@@ -6,6 +6,9 @@ use crate::jpeg::decode;
 use crate::scale::{shrink, smaller};
 use crate::{Area, BadPicture};
 
+/// By more levels than a JPEG changes a pixel on its own.
+pub const VISIBLY: u8 = 24;
+
 /// How bright each pixel is, rows from the top.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gray {

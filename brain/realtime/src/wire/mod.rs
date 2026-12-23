@@ -8,7 +8,7 @@ mod qwen;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use freefall_http::error_text;
-use freefall_live::RATE;
+use freefall_protocol::media::RATE;
 use freefall_speech::resampled;
 use serde_json::{Value, json};
 use url::Url;

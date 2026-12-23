@@ -13,7 +13,7 @@ use tokio::sync::oneshot;
 /// What goes to a service.
 #[derive(Debug)]
 pub enum Input {
-    /// What the microphone hears, at [`freefall_live::RATE`].
+    /// What the microphone hears, at [`RATE`](freefall_protocol::media::RATE).
     Sound(Samples),
     Screen(Shot),
     /// Something the model did not ask about and should know.

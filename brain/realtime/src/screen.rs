@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use freefall_kernel::Frame;
 use freefall_kernel::job::off_thread;
-use freefall_live::{Eyes, VISIBLY};
-use freefall_picture::{Area, Gray, Picture};
+use freefall_live::Eyes;
+use freefall_picture::{Area, Gray, Picture, VISIBLY};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::oneshot;
 use tokio::time::Instant;

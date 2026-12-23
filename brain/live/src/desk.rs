@@ -53,7 +53,7 @@ pub enum News {
     /// for it, or only a noise: then nothing else is told.
     Through,
     /// The model's voice, to play after what plays now: 16-bit samples at
-    /// [`crate::RATE`], the low byte first.
+    /// [`RATE`](freefall_protocol::media::RATE), the low byte first.
     Voice(Vec<u8>),
     /// Drop what was not played yet.
     Hush,

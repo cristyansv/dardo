@@ -9,6 +9,7 @@ use freefall_kernel::phrases::Phrases;
 use freefall_kernel::redact::redact;
 use freefall_kernel::{Job, Recognizer, SpeechError};
 use freefall_protocol::brain::{Point, Speaker};
+use freefall_protocol::media::RATE;
 use freefall_protocol::{ErrorEvent, ev};
 use freefall_speech::{EarlyTranscriber, OnePhrase};
 use freefall_text::text::{len, prefix};
@@ -17,8 +18,6 @@ use tokio::time::Instant;
 use super::client::Client;
 use super::wire::Wire;
 
-/// Of the microphone, in samples a second.
-pub const RATE: u32 = 24_000;
 const LONGEST: Duration = Duration::from_secs(120);
 const MAX_SAMPLES: usize = RATE as usize * LONGEST.as_secs() as usize;
 /// The app shows one short line over the screen.

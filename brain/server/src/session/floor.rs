@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use freefall_kernel::job::wait_until;
 use tokio::sync::Notify;
 
 use super::trace::Trace;
@@ -86,23 +87,12 @@ impl Floor {
         self.clearing.set(self.clearing.get() + 1);
         let _done = Clearing(self);
         self.interrupt(why);
-        self.wait_until(|| (!self.taken.get()).then_some(())).await;
+        wait_until(&self.news, || (!self.taken.get()).then_some(())).await;
     }
 
     /// Once nobody has it, and nobody waits for it.
     pub async fn is_free(&self) {
-        self.wait_until(|| (!self.is_busy()).then_some(())).await;
-    }
-
-    async fn wait_until<T>(&self, ready: impl Fn() -> Option<T>) -> T {
-        loop {
-            // Listen before looking, so nothing can happen in the gap.
-            let news = self.news.notified();
-            if let Some(value) = ready() {
-                return value;
-            }
-            news.await;
-        }
+        wait_until(&self.news, || (!self.is_busy()).then_some(())).await;
     }
 }
 
@@ -124,7 +114,7 @@ pub struct Turn {
 impl Turn {
     /// Returns why, once the holder has to stop.
     pub async fn stopped(&self) -> Stop {
-        self.floor.wait_until(|| self.stop()).await
+        wait_until(&self.floor.news, || self.stop()).await
     }
 
     /// Why the holder has to stop, if it has to.

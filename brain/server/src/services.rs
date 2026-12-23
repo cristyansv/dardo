@@ -62,7 +62,7 @@ pub struct LiveParts {
 
 /// A live conversation with some model. It ends when this is dropped.
 pub trait Call {
-    /// What the microphone hears next, at [`freefall_live::RATE`].
+    /// What the microphone hears next, at [`RATE`](freefall_protocol::media::RATE).
     fn hear(&self, samples: Samples);
 
     /// The user stopped everything: what is under way ends here.

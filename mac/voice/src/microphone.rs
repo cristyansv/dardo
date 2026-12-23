@@ -27,7 +27,7 @@ pub enum Heard {
     /// What they say reaches it from now on: once each time that it opens. What
     /// was said to a headset before that is lost.
     Hears,
-    /// 40 ms at [`RATE`](crate::RATE), one channel, and how loud: 0 to 1. The
+    /// 40 ms at [`RATE`](freefall_protocol::media::RATE), one channel, and how loud: 0 to 1. The
     /// last one is shorter.
     Sound { samples: Samples, level: f64 },
     /// It is the one of the Mac itself, and the lid is closed. The next sound

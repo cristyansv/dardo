@@ -19,11 +19,9 @@ use freefall_kernel::job::unless;
 use freefall_kernel::phrases::Phrases;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::{Job, Recognizer, SpeechError};
+use freefall_protocol::media::RATE;
 use freefall_speech::{OnePhrase, Pause, PauseWatch, Vad, Voice, clean_transcript, join, wake};
 use tokio::time::Instant;
-
-/// Of the microphone, in samples per second.
-pub const RATE: u32 = 24_000;
 
 /// So many samples at most are transcribed at once: the words are wanted in the
 /// pause that follows them.

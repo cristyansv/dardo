@@ -14,6 +14,7 @@ freefall-kernel.workspace = true
 freefall-lines.workspace = true
 freefall-live.workspace = true
 freefall-picture.workspace = true
+freefall-protocol.workspace = true
 freefall-text.workspace = true
 freefall-speech.workspace = true
 futures-util = { workspace = true, features = ["sink"] }
@@ -28,5 +29,4 @@ freefall-http = { workspace = true, features = ["testing"] }
 freefall-kernel = { workspace = true, features = ["testing"] }
 freefall-live = { workspace = true, features = ["testing"] }
 freefall-planner.workspace = true
-freefall-protocol.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "test-util"] }

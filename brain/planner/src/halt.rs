@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 
+use freefall_kernel::job::wait_until;
 use tokio::sync::Notify;
 
 #[derive(Debug, Default)]
@@ -40,23 +41,12 @@ impl Halt {
 
     /// Returns the reason once the run has to end.
     pub async fn stop_asked(&self) -> String {
-        self.wait_until(|| self.stopped()).await
+        wait_until(&self.news, || self.stopped()).await
     }
 
     /// Returns once nothing more of this turn may run.
     pub async fn asked(&self) {
-        self.wait_until(|| self.is_set().then_some(())).await;
-    }
-
-    async fn wait_until<T>(&self, ready: impl Fn() -> Option<T>) -> T {
-        loop {
-            // Listen before looking, so a stop cannot land in the gap.
-            let news = self.news.notified();
-            if let Some(value) = ready() {
-                return value;
-            }
-            news.await;
-        }
+        wait_until(&self.news, || self.is_set().then_some(())).await;
     }
 }
 

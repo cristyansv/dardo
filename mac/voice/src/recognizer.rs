@@ -7,6 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use block2::RcBlock;
+use freefall_protocol::media::RATE;
 use objc2::AnyThread;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2_avf_audio::{AVAudioCommonFormat, AVAudioFormat, AVAudioPCMBuffer};
@@ -14,7 +15,6 @@ use objc2_foundation::{NSError, NSLocale, NSOperationQueue, NSString};
 use objc2_speech::{SFSpeechAudioBufferRecognitionRequest, SFSpeechRecognitionResult, SFSpeechRecognizer};
 use tokio::sync::oneshot;
 
-use crate::chunks::RATE;
 use crate::permission::{Access, Permission, ask_for_speech};
 
 /// For the next words. Apple takes a few seconds for the longest recording,
