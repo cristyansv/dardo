@@ -89,7 +89,7 @@ impl Known<'_> {
         let mut languages: Vec<&Language> = self.languages.iter().collect();
         // The one it takes it for comes first, so that the others are given up soon.
         languages.sort_by(|a, b| begun.chance(b.token).total_cmp(&begun.chance(a.token)));
-        let mut steps = Steps::new(decoder);
+        let (begun, mut steps) = (Rc::new(begun), Steps::new(decoder));
         let mut best: Option<Text<D::Past>> = None;
         for language in languages {
             let draft = Draft {

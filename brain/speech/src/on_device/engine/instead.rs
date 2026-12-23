@@ -60,7 +60,7 @@ pub(super) fn an_order_instead_of<D: Decode>(
     text: &[usize],
     sure: f32,
     known: &Known,
-    begun: &Step<D::Past>,
+    begun: &Rc<Step<D::Past>>,
     steps: &mut Steps<D>,
 ) -> ort::Result<Option<Vec<usize>>> {
     let is_there = |counts: fn(Kind) -> bool| {
@@ -79,35 +79,32 @@ pub(super) fn an_order_instead_of<D: Decode>(
     let (mut best, mut most) = (None, sure.max(LOST));
     let mut drafts = vec![];
     for language in known.languages {
-        let step = steps.after(&[], begun, language.token)?;
-        let hopeful = heard.drafts(language, &step).filter(|draft| draft.hope() > most);
-        drafts.extend(hopeful);
+        for order in heard.could_be(language, begun) {
+            drafts.extend(order.on(most, steps)?);
+        }
     }
     // The one with the most hope comes last.
     drafts.sort_by(|one, other| one.hope().total_cmp(&other.hope()));
-    while let Some(mut draft) = drafts.pop_if(|draft| draft.hope() > most) {
-        draft.step = steps.after(&draft.tokens, &draft.step, draft.piece)?;
-        draft.tokens.push(draft.piece);
-        if !draft.goes_on() || heard.goes_round(&draft) {
-            continue;
-        }
-        if draft.piece != known.end {
-            let at = drafts.partition_point(|other| other.hope() < draft.hope());
-            drafts.insert(at, draft);
-        } else if draft.hope() > most && heard.can_be(&draft) {
-            most = draft.hope();
-            best = Some(draft.written().to_vec());
+    while let Some(draft) = drafts.pop_if(|draft| draft.hope() > most) {
+        let longer = draft.on(most, steps)?.into_iter();
+        for draft in longer.filter(|draft| !heard.goes_round(draft)) {
+            if draft.piece != known.end {
+                let at = drafts.partition_point(|other| other.hope() < draft.hope());
+                drafts.insert(at, draft);
+            } else if heard.can_be(&draft) {
+                (best, most) = (Some(draft.written().to_vec()), draft.hope());
+            }
         }
     }
     Ok(best)
 }
 
 impl Heard<'_> {
-    /// All that could have been said, in every way to begin it.
-    fn drafts<'a, Past>(
+    /// The orders that somebody may have given, before anything is written.
+    fn could_be<'a, Past>(
         &self,
         language: &'a Language<'a>,
-        step: &Rc<Step<Past>>,
+        begun: &Rc<Step<Past>>,
     ) -> impl Iterator<Item = Draft<'a, Past>> {
         let orders = &language.orders;
         let counts = |order: &Place| match orders.kind(*order) {
@@ -115,18 +112,15 @@ impl Heard<'_> {
             Kind::Unique => true,
             Kind::Begins => !self.has_verb,
         };
-        orders.begin(0).filter(counts).flat_map(move |order| {
-            let worth = orders.worth_instead_of(order, self.text);
-            orders.on(order).map(move |(piece, place)| Draft {
-                orders,
-                tokens: vec![language.token],
-                step: step.clone(),
-                piece,
-                place,
-                is_whole: false,
-                sure: step.chance(piece),
-                worth,
-            })
+        orders.begin(0).filter(counts).map(|order| Draft {
+            orders,
+            tokens: vec![],
+            step: begun.clone(),
+            piece: language.token,
+            place: order,
+            is_whole: false,
+            sure: 0.0,
+            worth: orders.worth_instead_of(order, self.text),
         })
     }
 
@@ -155,21 +149,32 @@ impl<Past> Draft<'_, Past> {
         &self.tokens[1..]
     }
 
-    /// The likeliest piece comes next. `false`: the order has none there.
-    fn goes_on(&mut self) -> bool {
-        self.is_whole |= self.orders.is_over(self.place, self.step.first);
-        if self.is_whole {
-            self.piece = self.step.first;
+    /// With its next piece, in every way to go on from there that can still be
+    /// worth more than `most`.
+    fn on<D: Decode<Past = Past>>(self, most: f32, steps: &mut Steps<D>) -> ort::Result<Vec<Self>> {
+        let step = steps.after(&self.tokens, &self.step, self.piece)?;
+        let tokens = [&self.tokens[..], &[self.piece]].concat();
+        let is_whole = self.is_whole || self.orders.is_over(self.place, step.first);
+        let ways: Vec<(usize, Place)> = if is_whole {
+            vec![(step.first, self.place)]
         } else {
-            let chance = |(piece, _): &(usize, Place)| self.step.chance(*piece);
-            let ways = self.orders.on(self.place);
-            let Some(way) = ways.max_by(|one, other| chance(one).total_cmp(&chance(other))) else {
-                return false;
-            };
-            (self.piece, self.place) = way;
-        }
-        self.sure += self.step.chance(self.piece);
-        true
+            self.orders.on(self.place).collect()
+        };
+        let ways = ways
+            .into_iter()
+            .map(|(piece, place)| (piece, place, self.sure + step.chance(piece)));
+        let hopeful = ways.filter(|(.., sure)| sure + self.worth > most);
+        let draft = |(piece, place, sure)| Draft {
+            orders: self.orders,
+            tokens: tokens.clone(),
+            step: step.clone(),
+            piece,
+            place,
+            is_whole,
+            sure,
+            worth: self.worth,
+        };
+        Ok(hopeful.map(draft).collect())
     }
 }
 
@@ -367,6 +372,31 @@ mod tests {
             let of_orders: Vec<_> = of_orders.iter().map(|tokens| [&[SPANISH], *tokens].concat()).collect();
             assert_eq!(read[read.len() - 3..], of_orders);
         }
+    }
+
+    /// "Su" is likelier than "Supa", but nothing goes on to "Supabase" from there.
+    #[test]
+    fn an_order_is_found_on_a_way_that_is_less_likely_at_first() {
+        let next = in_spanish(|after| match after {
+            [] => vec![(OPEN, 20.0), (STAGE, 18.0)],
+            [STAGE] => vec![(SU, 20.0), (SUPA, 18.0)],
+            [STAGE, SUPA] => vec![(BASE, 20.0)],
+            _ => vec![(END, 20.0)],
+        });
+        let (text, _) = with_orders([&[], &["stage supabase"]], &[], 99, next);
+        assert_eq!(text, [STAGE, SUPA, BASE]);
+    }
+
+    #[test]
+    fn what_an_order_and_the_text_begin_with_is_read_once() {
+        let next = in_spanish(|after| match after {
+            [] => vec![(STAGE, 20.0)],
+            [STAGE] => vec![(A_BASE, 20.0), (SUPER, 18.0)],
+            _ => vec![(END, 20.0)],
+        });
+        let (text, read) = with_orders([&[], &["stage super"]], &[], 99, next);
+        assert_eq!(text, [STAGE, SUPER]);
+        assert_eq!(read.iter().filter(|read| **read == [SPANISH, STAGE]).count(), 1);
     }
 
     #[test]
