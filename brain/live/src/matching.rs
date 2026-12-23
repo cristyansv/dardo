@@ -8,7 +8,7 @@
 
 use std::cmp::Reverse;
 
-use freefall_lines::Element;
+use freefall_lines::{Element, TEXT_FIELDS};
 use freefall_text::unicode::without_marks;
 
 /// Of 100. Below this share of its words a name is not what the user means.
@@ -16,32 +16,26 @@ const ENOUGH: usize = 50;
 /// Names this close to the best one are the rows of the same list.
 const SAME_LIST: usize = 15;
 
-const TEXT: &[&str] = &["AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"];
+/// The roles of each kind, on a Mac and then on a PC.
+const TEXT: &[&str] = &TEXT_FIELDS;
+#[rustfmt::skip]
 const BUTTON: &[&str] = &[
-    "AXButton",
-    "AXMenuButton",
-    "AXPopUpButton",
-    "AXLink",
-    "AXCheckBox",
-    "AXRadioButton",
-    "AXTab",
-    "AXMenuItem",
+    "AXButton", "AXMenuButton", "AXPopUpButton", "AXLink", "AXCheckBox", "AXRadioButton", "AXTab", "AXMenuItem",
+    "button", "link", "checkbox", "radio", "tab", "menuitem",
 ];
-const LINK: &[&str] = &["AXLink"];
-const CHECKBOX: &[&str] = &["AXCheckBox"];
-const TAB: &[&str] = &["AXTab", "AXRadioButton"];
-const MENU: &[&str] = &["AXMenuItem", "AXMenuButton", "AXPopUpButton", "AXMenuBarItem"];
-const ICON: &[&str] = &["AXMenuBarItem", "AXImage", "AXButton"];
+const LINK: &[&str] = &["AXLink", "link"];
+const CHECKBOX: &[&str] = &["AXCheckBox", "checkbox"];
+const TAB: &[&str] = &["AXTab", "AXRadioButton", "tab"];
+#[rustfmt::skip]
+const MENU: &[&str] = &["AXMenuItem", "AXMenuButton", "AXPopUpButton", "AXMenuBarItem", "menuitem"];
+const ICON: &[&str] = &["AXMenuBarItem", "AXImage", "AXButton", "image", "button"];
 /// Named like a control, and worth a click too.
+#[rustfmt::skip]
 const OTHER: &[&str] = &[
-    "AXCell",
-    "AXRow",
-    "AXMenuBarItem",
-    "AXDisclosureTriangle",
-    "AXImage",
-    "AXSlider",
+    "AXCell", "AXRow", "AXMenuBarItem", "AXDisclosureTriangle", "AXImage", "AXSlider",
+    "cell", "row", "image", "slider",
 ];
-const PLAIN_TEXT: &str = "AXStaticText";
+const PLAIN_TEXT: &[&str] = &["AXStaticText", "text"];
 
 /// Words that name a kind of element, in English and Spanish.
 const KINDS: &[(&[&str], &[&str])] = &[
@@ -336,7 +330,7 @@ fn weight(element: &Element) -> usize {
     match element.role.as_str() {
         // What the windows have of that name is meant first.
         _ if is_icon(element) => 75,
-        PLAIN_TEXT => 80,
+        role if PLAIN_TEXT.contains(&role) => 80,
         role if !is_control(role) => 60,
         _ => 100,
     }
@@ -441,6 +435,17 @@ mod tests {
             ("", None),
         ] {
             assert_eq!(found(target, &screen), id, "{target}");
+        }
+    }
+
+    #[test]
+    fn a_pc_has_other_names_for_the_kinds() {
+        let screen = screen(json!([
+            {"role": "field", "placeholder": "Search", "id": "w1", "x": 9, "y": 8, "w": 259, "h": 20},
+            {"role": "button", "label": "Search", "id": "w2", "x": 300, "y": 8, "w": 57, "h": 20},
+        ]));
+        for (target, id) in [("search field", "w1"), ("the Search button", "w2")] {
+            assert_eq!(found(target, &screen), Some(id), "{target}");
         }
     }
 

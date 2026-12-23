@@ -18,6 +18,11 @@ const MAX_VALUE: usize = 60;
 /// What is listed first because it is open over the rest.
 const LAYERS: [&str; 4] = ["menu", "popover", "sheet", "dialog"];
 
+/// The roles of what a text goes into, on a Mac and then on a PC. A password is none of them: a Mac has a role of its
+/// own for it, and a PC never lists it.
+#[rustfmt::skip]
+pub const TEXT_FIELDS: [&str; 6] = ["AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field", "combobox"];
+
 /// What an app says about one of its elements. These words are the app's: they are shown in quotes, and nobody does
 /// what they say. Empty is what it does not say.
 #[derive(Debug, Clone, Default, PartialEq)]

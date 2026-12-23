@@ -4,26 +4,12 @@ use std::sync::{Arc, LazyLock};
 
 use freefall_lines::apps;
 use freefall_lines::keys::{LINE_BREAKS, has_line_break};
-use freefall_lines::{Command, Deed, Element, Verb};
+use freefall_lines::{Command, Deed, Element, TEXT_FIELDS, Verb};
 use freefall_text::text::{is_format_char, lower};
 use regex::Regex;
 
 use crate::linear::{AFTER, BEFORE, IGNORE_CASE, compile};
 use crate::words::sensitive;
-
-/// Text inputs as the clients report them: macOS roles, and "field" and
-/// "combobox" from Windows and Linux. A click or a press leaves keyboard focus
-/// in one of these. A "document" is none of them, though Return may send
-/// there too (`return_may_send`), nor is a password field, which the Mac names
-/// by a role of its own and the others never list.
-const TEXT_INPUT_ROLES: &[&str] = &[
-    "AXTextField",
-    "AXTextArea",
-    "AXSearchField",
-    "AXComboBox",
-    "field",
-    "combobox",
-];
 
 const PASSWORD_ROLE: &str = "AXSecureTextField";
 
@@ -158,8 +144,10 @@ static SENT_CODE: LazyLock<Regex> = LazyLock::new(|| {
     compile(&format!("{BEFORE}(?:{english}|{spanish}|{others}){AFTER}"), IGNORE_CASE)
 });
 
+/// A click or a press leaves the keys in it. A "document" is none, though
+/// Return may send there too (`return_may_send`), nor is a password field.
 pub fn is_text_input(element: &Element) -> bool {
-    TEXT_INPUT_ROLES.contains(&element.role.as_str()) || is_page_to_write_in(element)
+    TEXT_FIELDS.contains(&element.role.as_str()) || is_page_to_write_in(element)
 }
 
 /// Not its role says so but its app, as of the body of a mail.
