@@ -22,5 +22,6 @@ mod prompt;
 pub mod servers;
 #[cfg(test)]
 mod testing;
+mod thinking;
 
 pub use make::make;

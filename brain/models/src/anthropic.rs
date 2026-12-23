@@ -1,5 +1,8 @@
 //! Anthropic's Messages API. Claude Code writes the same events and takes the
 //! same content.
+//!
+//! Thinking is off, for speed. The models that always think do it as little as
+//! they can.
 
 use std::rc::Rc;
 
@@ -8,18 +11,21 @@ use freefall_http::Http;
 use freefall_http::image::{Base64, MIME};
 use freefall_kernel::price::{Price, Read};
 use freefall_kernel::{Frame, Model, ModelError, Role, StreamTiming, Turn};
+use futures_util::Stream;
 use futures_util::stream::LocalBoxStream;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::endpoint::{Endpoint, count};
 use crate::prompt::{said, system, with_images};
+use crate::thinking::Unthinking;
 
-pub const API_VERSION: &str = "2023-06-01";
+const API_VERSION: &str = "2026-10-21";
 
 pub struct Anthropic {
     model: String,
     endpoint: Endpoint,
+    unthinking: Unthinking,
 }
 
 impl Anthropic {
@@ -31,23 +37,28 @@ impl Anthropic {
         Anthropic {
             model: model.into(),
             endpoint,
+            unthinking: Unthinking::unless("thinking"),
         }
     }
-}
 
-impl Model for Anthropic {
-    fn name(&self) -> &str {
-        self.endpoint.name()
-    }
-
-    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<String, ModelError>> {
-        Box::pin(try_stream! {
+    fn ask<'a>(
+        &'a self,
+        turn: Turn<'a>,
+        thinks: bool,
+        max_tokens: u32,
+    ) -> impl Stream<Item = Result<String, ModelError>> + 'a {
+        try_stream! {
             let body = Body {
                 model: &self.model,
-                max_tokens: turn.max_tokens,
+                max_tokens,
                 messages: with_images(said(turn.messages), turn.images, Content::new),
                 stream: true,
                 system: system(turn.messages),
+                thinking: if thinks {
+                    json!({"output_config": {"effort": "low"}})
+                } else {
+                    json!({"thinking": {"type": "disabled"}})
+                },
             };
             for await event in self.endpoint.events(&body, turn.timing) {
                 match read(&event?, turn.timing)? {
@@ -63,7 +74,18 @@ impl Model for Anthropic {
                 }
             }
             Err(ModelError::other("Anthropic stream ended before message_stop"))?;
-        })
+        }
+    }
+}
+
+impl Model for Anthropic {
+    fn name(&self) -> &str {
+        self.endpoint.name()
+    }
+
+    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<String, ModelError>> {
+        let request = move |thinks, max_tokens| self.ask(turn, thinks, max_tokens);
+        Box::pin(self.unthinking.ask(turn.max_tokens, request))
     }
 }
 
@@ -75,6 +97,8 @@ struct Body<'a> {
     stream: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
     system: String,
+    #[serde(flatten)]
+    thinking: Value,
 }
 
 /// A message.
@@ -185,7 +209,7 @@ fn price(message: &Value) -> Option<Price> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{counted, events, frame, reply_to, sent};
+    use crate::testing::{counted, events, frame, reply_to, sent, text_of};
     use freefall_http::testing::{Answer, StubServer};
     use serde_json::json;
 
@@ -212,7 +236,7 @@ mod tests {
         assert_eq!(request.path, "/v1/messages");
         assert_eq!(
             (request.header("x-api-key"), request.header("anthropic-version")),
-            (Some("k"), Some("2023-06-01"))
+            (Some("k"), Some("2026-10-21"))
         );
         let image =
             json!({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": "/9hqcGVn"}});
@@ -225,8 +249,42 @@ mod tests {
                 "messages": messages,
                 "stream": true,
                 "system": "SYS",
+                "thinking": {"type": "disabled"},
             })
         );
+    }
+
+    #[tokio::test]
+    async fn a_model_that_always_thinks_is_asked_again_with_room_for_it() {
+        // As Anthropic documents them.
+        for refusal in [
+            r#""thinking.type.disabled" is not supported for this model. Use "thinking.type.adaptive" and to minimize thinking, set "output_config.effort" to "low"."#,
+            r#"To turn thinking off on this model, send "thinking": {"type": "between_tools"} instead of {"type": "disabled"}."#,
+        ] {
+            let refusal = json!({"type": "error", "error": {"type": "invalid_request_error", "message": refusal}});
+            let refusal = Answer::status(400, refusal.to_string());
+            let answer = || events(&[text(json!("wait 1")), json!({"type": "message_stop"})]);
+            let server = StubServer::start([refusal, answer(), answer()]);
+            let model = Anthropic::new(&Http::new(), "claude-opus-5-6", Some("k"), &server.url("/v1"));
+            for _ in 0..2 {
+                assert_eq!(text_of(&model, &[]).await, "wait 1");
+            }
+            let asked = |body: &Value| ["thinking", "output_config", "max_tokens"].map(|field| body[field].clone());
+            let without = [json!({"type": "disabled"}), json!(null), json!(800)];
+            let with = [json!(null), json!({"effort": "low"}), json!(2848)];
+            let bodies: Vec<_> = sent(&server).iter().map(asked).collect();
+            assert_eq!(bodies, [without, with.clone(), with]);
+        }
+    }
+
+    #[tokio::test]
+    async fn any_other_refusal_ends_the_turn() {
+        let refusal = r#"{"error": {"type": "invalid_request_error", "message": "max_tokens: too large"}}"#;
+        let server = StubServer::start([Answer::status(400, refusal)]);
+        let model = Anthropic::new(&Http::new(), "m", Some("k"), &server.url(""));
+        let refused = reply_to(&model, "go", &[], &StreamTiming::start()).await;
+        assert!(refused.unwrap_err().to_string().contains("too large"));
+        assert_eq!(sent(&server).len(), 1);
     }
 
     #[tokio::test]
