@@ -17,6 +17,10 @@ const NOBODY: [&str; 6] = [
     "Sound.appex/Contents/MacOS/Sound",
 ];
 
+/// Where Xcode has the phones that it simulates. An app that is tried there
+/// opens a microphone again and again, and nobody is on a call.
+const PHONES: [&str; 2] = ["CoreSimulator", "XCTestDevices"];
+
 /// The calls of FaceTime and of the iPhone. They go on without their app.
 const CALLS: [&str; 2] = ["avconferenced", "callservicesd"];
 
@@ -25,7 +29,10 @@ const CALLS: [&str; 2] = ["avconferenced", "callservicesd"];
 /// itself.
 pub fn whom(program: &Path, owner: &Path, name: impl FnOnce(&Path) -> Option<String>) -> Option<String> {
     let is_one_of = |files: &[&str]| files.iter().any(|file| program.ends_with(file));
-    if is_one_of(&NOBODY) {
+    let is_tried = program
+        .iter()
+        .any(|folder| PHONES.iter().any(|phones| folder == *phones));
+    if is_tried || is_one_of(&NOBODY) {
         return None;
     }
     if is_one_of(&CALLS) {
@@ -109,5 +116,15 @@ mod tests {
         }
         let own = "/Applications/Sound.app/Contents/MacOS/Sound";
         assert_eq!(whom(own, own).as_deref(), Some("Sound"), "that is an app");
+    }
+
+    #[test]
+    fn who_tries_an_app_for_a_phone_talks_to_nobody() {
+        let app = "data/Containers/Bundle/Application/2F/Memos.app/Memos";
+        for phone in ["CoreSimulator/Devices/7A", "XCTestDevices/7A"] {
+            let program = format!("/Users/ana/Library/Developer/{phone}/{app}");
+            assert_eq!(whom(&program, "/sbin/launchd_sim"), None, "{program}");
+            assert_eq!(whom(&program, &program), None, "{program}");
+        }
     }
 }
