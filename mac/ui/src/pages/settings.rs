@@ -59,8 +59,9 @@ fn recordings(view: &View) -> Vec<Row> {
     vec![records, label(format!("{much} recorded")).close().with(delete)]
 }
 
-/// It counts down or it asks: each switch turns the other off. With both off it
-/// does it at once.
+/// It counts down or it asks: each switch turns the other off, and asking no
+/// more brings the countdown back that was there. With both off it does it at
+/// once.
 fn before_it_acts(settings: &Settings) -> Vec<Row> {
     let counts = switch(settings.counts_down(), |on, own| {
         own.change(move |settings| settings.count_down(on));
@@ -285,6 +286,8 @@ mod tests {
         for (switch, on, counts, asks) in [
             (ASKS, true, false, true),
             (COUNTS, true, true, false),
+            (ASKS, true, false, true),
+            (ASKS, false, true, false),
             (COUNTS, false, false, false),
             (ASKS, true, false, true),
             (ASKS, false, false, false),

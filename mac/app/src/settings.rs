@@ -145,10 +145,10 @@ impl Settings {
         self.ask_first &= !on;
     }
 
-    /// The countdown does not come back by itself when this is turned off.
+    /// When this is turned off again, it is as it was before: who had a
+    /// countdown is not without one all of a sudden.
     pub fn ask(&mut self, on: bool) {
         self.ask_first = on;
-        self.ultra_fast |= !on;
     }
 
     pub fn load(file: &Path) -> Settings {
@@ -253,9 +253,13 @@ mod tests {
         assert!(settings.ultra_fast, "the brain hears of it");
         settings.count_down(true);
         assert!(!settings.ultra_fast);
-        settings.ask(true);
-        settings.ask(false);
-        assert_eq!(before_it_acts(&settings), [false, false], "none turns the other on");
+        for on in [true, false] {
+            settings.count_down(on);
+            settings.ask(true);
+            assert_eq!(before_it_acts(&settings), [false, true]);
+            settings.ask(false);
+            assert_eq!(before_it_acts(&settings), [on, false], "as it was before");
+        }
         assert_eq!(settings.countdown, Settings::default().countdown);
     }
 
