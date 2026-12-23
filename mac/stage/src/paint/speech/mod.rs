@@ -18,11 +18,12 @@ use super::place::rect;
 use super::words::{Style, Words};
 use crate::answer::Run;
 use crate::breaking::{balanced, going_on};
-use crate::bubble::{Bubble, Stressed, Voice};
+use crate::bubble::{Bubble, Named, Stressed, Voice};
 use crate::colour::Colour;
 use crate::fitting::fitted;
 use crate::flow::{Flow, reached};
 use crate::geometry::Size;
+use crate::keys::{Keys, SMALL};
 use crate::layout::{LINE, SIDE, WIDEST};
 use crate::lettering::Letters;
 use crate::signs::signs;
@@ -32,6 +33,11 @@ use crate::underline::Underline;
 
 /// Of a long text only the last lines run by.
 const RUN: usize = 12;
+/// The letter that keys are in a printed text: what Unicode has for things
+/// that are none.
+const KEYS: char = '\u{FFFC}';
+/// It stays with the key before it.
+const TWICE: &str = "\u{A0}×2";
 /// So wide, and so much higher than the capitals at each end.
 const CARET: f64 = 2.0;
 const TALLER: f64 = 2.0;
@@ -84,18 +90,17 @@ struct Newest {
 impl Speech {
     /// `before`: what this one goes on from.
     pub fn new(canvas: Canvas, bubble: &Bubble, before: Option<&Speech>) -> Speech {
-        let shown = printed(bubble.voice, &bubble.text);
+        let shown = printed(bubble, usize::MAX);
         // Some signs of a printed text are one where a keyboard has three.
-        let at = |letters: usize| {
-            let before: String = bubble.text.chars().take(letters).collect();
-            printed(bubble.voice, &before).chars().count()
-        };
+        let at = |letters: usize| printed(bubble, letters).chars().count();
+        let keys = bubble.named.as_ref().map(|named| &named.keys);
         let looks = Looks {
             ink: ink(bubble.voice, canvas.look),
             stressed: canvas.look.stressed(),
             parts: (bubble.stressed.iter())
                 .map(|part| at(part.letters.start)..at(part.letters.end))
                 .collect(),
+            keys: keys.map(|keys| SMALL.width(keys)),
         };
         // Without motion it is there from the first moment.
         let there = |part: &Stressed| (!canvas.look.is_still).then_some(part.there);
@@ -152,7 +157,8 @@ impl Speech {
         }
         let mut lines = Vec::new();
         for ((words, under), width) in words.iter().zip(under).zip(&widths) {
-            let line = Line::new(canvas, words, *width, is_lit, under);
+            let keys = keys.and_then(|keys| Some((keys, words.room(KEYS)?)));
+            let line = Line::new(canvas, words, *width, is_lit, under, keys);
             page.addSublayer(&line.layer);
             lines.push(line);
         }
@@ -276,6 +282,8 @@ struct Looks {
     /// What stands out has this one, and where it is.
     stressed: Colour,
     parts: Vec<Range<usize>>,
+    /// How wide the keys in it are.
+    keys: Option<f64>,
 }
 
 impl Looks {
@@ -285,7 +293,11 @@ impl Looks {
             text: text.to_owned(),
             ..Run::default()
         };
-        Words::marked(&weigh(&[all], before, &self.parts), style, self.ink, self.stressed)
+        let words = Words::marked(&weigh(&[all], before, &self.parts), style, self.ink, self.stressed);
+        if let Some(width) = self.keys {
+            words.make_room(KEYS, width);
+        }
+        words
     }
 
     /// Where a line belongs under the same piece, and under which part.
@@ -314,13 +326,29 @@ fn ink(voice: Voice, look: Look) -> Colour {
     }
 }
 
-/// What is written looks as it does in the app. Nobody sees where a model says
-/// that there is code.
-fn printed(voice: Voice, text: &str) -> String {
-    match voice {
-        Voice::Typed => text.to_owned(),
-        Voice::Heard | Voice::Said | Voice::Warns | Voice::Hints => signs(text).replace('`', ""),
+/// Up to one of its letters. What is written looks as it does in the app.
+/// Nobody sees where a model says that there is code. Keys are there once all of
+/// what they are called is.
+fn printed(bubble: &Bubble, letters: usize) -> String {
+    let part = |letters: Range<usize>| {
+        let part: String = (bubble.text.chars().skip(letters.start).take(letters.len())).collect();
+        match bubble.voice {
+            Voice::Typed => part,
+            Voice::Heard | Voice::Said | Voice::Warns | Voice::Hints => signs(&part).replace('`', ""),
+        }
+    };
+    let Some(Named { letters: called, keys }) = &bubble.named else {
+        return part(0..letters);
+    };
+    let mut text = part(0..letters.min(called.start));
+    if letters >= called.end {
+        text.push(KEYS);
+        if matches!(keys, Keys::Twice(_)) {
+            text.push_str(TWICE);
+        }
+        text += &part(called.end..letters);
     }
+    text
 }
 
 /// In which style, and its lines. Words that go on from others stay as they
@@ -380,6 +408,7 @@ mod tests {
     use objc2_core_foundation::CGRect;
 
     use super::*;
+    use crate::keys::Cap;
     use crate::paint::{coloured, covered};
     use crate::theme::WHITE;
 
@@ -646,6 +675,133 @@ mod tests {
         );
         let still = Speech::new(canvas(true), &first, None);
         assert_eq!(long(&still, &first, 0), all, "without motion it is there at once");
+    }
+
+    fn cap(sign: char, name: &str) -> Cap {
+        Cap {
+            sign: Some(sign),
+            name: name.into(),
+        }
+    }
+
+    fn control_twice() -> Keys {
+        Keys::Twice(cap('⌃', "control"))
+    }
+
+    const MUTED: [&str; 3] = ["Muted. Press ", "Control twice", " to unmute."];
+
+    fn naming(text: [&str; 3], keys: Keys, before: Option<&Bubble>, now: Instant) -> Bubble {
+        let mut bubble = Bubble::new(&text.concat(), Voice::Said, before, now);
+        bubble.named = Some(Named::new(text, keys));
+        bubble
+    }
+
+    fn moving() -> Canvas {
+        Canvas {
+            look: Look::default(),
+            scale: 2.0,
+            still_at: None,
+        }
+    }
+
+    #[test]
+    fn keys_take_the_place_of_what_they_are_called_and_their_line_gets_no_higher() {
+        let together = Keys::Together(vec![cap('⌥', "option"), cap('⌘', "command")]);
+        for (keys, shown) in [
+            (control_twice(), "Muted. Press \u{FFFC}\u{A0}×2 to unmute."),
+            (together, "Muted. Press \u{FFFC} to unmute."),
+        ] {
+            let speech = Speech::new(moving(), &naming(MUTED, keys.clone(), None, Instant::now()), None);
+            assert_eq!(speech.text, [shown]);
+            let words = Words::new(&shown.replace(KEYS, ""), Style::Large, WHITE);
+            let room = speech.flow.width(speech.flow.along(1.0)) - words.typeset().width();
+            assert!((room - SMALL.width(&keys)).abs() < 1.0, "{shown}: {room}");
+            assert_eq!(speech.size(1.0).h, LINE);
+        }
+    }
+
+    #[test]
+    fn what_is_printed_on_a_key_has_the_ink_of_no_answer() {
+        let start = Instant::now();
+        let bubble = naming(MUTED, control_twice(), None, start);
+        let speech = Speech::new(moving(), &bubble, None);
+        speech.fit(speech.size(1.0), LINE / 2.0);
+        speech.show(&bubble, 1.0, start + Duration::from_secs(9));
+        let look = Look::default();
+        let before = Words::new(MUTED[0], Style::Large, WHITE).typeset().width();
+        let [from, to] = [0.0, SMALL.width(&control_twice())].map(|wide| SIDE + before + wide);
+        let [left, right, top, bottom] = inked(&speech, look.ink());
+        let across = [from, left, right, to];
+        assert!(across.is_sorted_by(|one, next| one < next), "{across:?}");
+        let down = [12.0, top, bottom, LINE - 12.0];
+        assert!(down.is_sorted_by(|one, next| one < next), "{down:?}");
+    }
+
+    #[test]
+    fn keys_come_as_a_whole_where_there_is_glass_under_them() {
+        let start = Instant::now();
+        let bubble = naming(MUTED, control_twice(), None, start);
+        let speech = Speech::new(moving(), &bubble, None);
+        let (keys, end) = speech.lines[0].keys.as_ref().unwrap();
+        let place = keys.frame();
+        let seen: Vec<f32> = (0..=200)
+            .map(|step| {
+                let come = f64::from(step) / 200.0;
+                let glass = speech.size(come);
+                speech.fit(glass, LINE / 2.0);
+                speech.show(&bubble, come, start);
+                assert_eq!(keys.frame(), place, "they do not move");
+                assert!(keys.opacity() == 0.0 || SIDE + end <= glass.w - SIDE, "at {come}");
+                keys.opacity()
+            })
+            .collect();
+        assert!((seen[0], seen[200]) == (0.0, 1.0) && seen.is_sorted(), "{seen:?}");
+        let ways = seen.iter().filter(|seen| **seen > 0.0 && **seen < 1.0).count();
+        assert!(ways > 3, "they do not jump: {seen:?}");
+    }
+
+    #[test]
+    fn what_is_said_once_more_goes_on_where_it_was_also_at_its_keys() {
+        let start = Instant::now();
+        let first = naming(MUTED, control_twice(), None, start);
+        let wide = |text: &str| Words::new(text, Style::Large, WHITE).typeset().width();
+        let keys = wide(MUTED[0]) + SMALL.width(&control_twice());
+        // A letter takes 14 ms: 7 of them, half of what the keys are called,
+        // and 2 after that.
+        for (ms, from, sees) in [
+            (100, wide("Muted. "), 0.0),
+            (250, wide(MUTED[0]), 0.0),
+            (400, keys + wide("\u{A0}×2 t"), 1.0),
+        ] {
+            let again = naming(MUTED, control_twice(), Some(&first), start + Duration::from_millis(ms));
+            let speech = Speech::new(moving(), &again, None);
+            let along = speech.flow.along(0.0);
+            assert!((along - from).abs() < 1.0, "after {ms} ms: {along} and not {from}");
+            speech.show(&again, 0.0, again.since);
+            let (keys, _) = speech.lines[0].keys.as_ref().unwrap();
+            assert_eq!(keys.opacity(), sees, "after {ms} ms");
+        }
+    }
+
+    #[test]
+    fn how_often_to_press_a_key_stays_with_it() {
+        let mut lines = [0, 0];
+        for (before, after) in (0..9).flat_map(|before| (0..9).map(move |after| (before, after))) {
+            let before = format!("{}Press ", "or not ".repeat(before));
+            let text = [&*before, "Control twice", &*" or not".repeat(after)];
+            let bubble = naming(text, control_twice(), None, Instant::now());
+            let speech = Speech::new(moving(), &bubble, None);
+            let with_keys = speech.text.iter().position(|line| line.contains(KEYS)).unwrap();
+            assert!(speech.text[with_keys].contains("×2"), "{:?}", speech.text);
+            let there: Vec<bool> = speech.lines.iter().map(|line| line.keys.is_some()).collect();
+            let expected: Vec<bool> = (0..there.len()).map(|n| n == with_keys).collect();
+            assert_eq!(there, expected);
+            lines[usize::from(with_keys > 0)] += 1;
+        }
+        assert!(
+            lines.iter().all(|times| *times > 3),
+            "on the first line and on others: {lines:?}"
+        );
     }
 
     /// How much ink there is of the letters that were there before, and of the

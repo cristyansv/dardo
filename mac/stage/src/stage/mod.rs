@@ -12,8 +12,9 @@ use tokio::sync::watch;
 
 use crate::answer::plain;
 use crate::board::Board;
-use crate::bubble::{Bubble, Voice};
+use crate::bubble::{Bubble, Named, Voice};
 use crate::choices::Choices;
+use crate::keys::Keys;
 use crate::mood::{Mood, Moods};
 use crate::notice::Notice;
 use crate::plan::Plan;
@@ -151,8 +152,21 @@ impl Stage {
     /// What the agent says: all of it so far. Right after an error it is all of
     /// what went wrong.
     pub fn say(&mut self, text: &str, now: Instant) {
-        let failed = self.scene.borrow().moods.at(now).mood == Mood::Error;
-        self.speak(text, if failed { Voice::Warns } else { Voice::Said }, now);
+        self.speak(text, None, self.voice(now), now);
+    }
+
+    /// The same about keys: what is before them, what they are called, and what
+    /// is after that. One sees the keys, and hears what they are called.
+    pub fn say_keys(&mut self, text: [&str; 3], keys: Keys, now: Instant) {
+        let named = Named::new(text, keys);
+        self.speak(&text.concat(), Some(named), self.voice(now), now);
+    }
+
+    fn voice(&self, now: Instant) -> Voice {
+        match self.scene.borrow().moods.at(now).mood {
+            Mood::Error => Voice::Warns,
+            _ => Voice::Said,
+        }
     }
 
     /// The user's words, as they are heard: all of them so far.
@@ -165,7 +179,7 @@ impl Stage {
         if !text.trim().is_empty() && !is_known {
             self.user_begins();
         }
-        self.speak(text, Voice::Heard, now);
+        self.speak(text, None, Voice::Heard, now);
     }
 
     /// To talk, or to write what they want: nothing that there was to read
@@ -178,7 +192,7 @@ impl Stage {
 
     /// What the agent writes into an app. The app has it before it is here.
     pub fn typing(&mut self, text: &str, now: Instant) {
-        self.speak(text, Voice::Typed, now);
+        self.speak(text, None, Voice::Typed, now);
     }
 
     /// What the user can do next, or what the agent waits for, for as long as
@@ -207,9 +221,10 @@ impl Stage {
         scene.card(now).is_some() || scene.speech(now).is_some_and(Bubble::is_to_read)
     }
 
-    fn speak(&mut self, text: &str, voice: Voice, now: Instant) {
+    fn speak(&mut self, text: &str, named: Option<Named>, voice: Voice, now: Instant) {
         self.change(|scene| {
-            let new = Bubble::new(text.trim(), voice, scene.bubble.as_ref(), now);
+            let mut new = Bubble::new(text.trim(), voice, scene.bubble.as_ref(), now);
+            new.named = named;
             scene.bubble = (!new.text.is_empty()).then_some(new);
         });
     }
@@ -378,6 +393,7 @@ mod tests {
     use freefall_system::{Handle, Mapping, Rect};
 
     use super::*;
+    use crate::keys::Cap;
     use crate::landing::Landing;
     use crate::list::Part;
     use crate::mood::Mood;
@@ -585,6 +601,28 @@ mod tests {
             let parts = bubble.stressed.iter().map(|part| &bubble.text[part.letters.clone()]);
             assert_eq!(parts.collect::<Vec<_>>(), all, "{text}");
         }
+    }
+
+    #[test]
+    fn keys_are_seen_and_what_they_are_called_is_heard() {
+        let mut world = World::new();
+        let keys = Keys::Twice(Cap {
+            sign: Some('⌃'),
+            name: "control".into(),
+        });
+        let text = ["Muted. Press ", "Control twice", " to unmute."];
+        for (failed, voice) in [(false, Voice::Said), (true, Voice::Warns)] {
+            if failed {
+                world.stage.error("No connection", world.at(10));
+            }
+            world.stage.say_keys(text, keys.clone(), world.at(20));
+            assert_eq!(world.scene().bubble.unwrap().voice, voice);
+            let read = world.scene().read(world.at(20));
+            assert_eq!(read.bubble.as_deref(), Some("Muted. Press Control twice to unmute."));
+            assert_eq!(read.keys.as_ref(), Some(&keys));
+        }
+        world.stage.say("It is Tuesday.", world.at(30));
+        assert_eq!(world.scene().read(world.at(30)).keys, None);
     }
 
     #[test]

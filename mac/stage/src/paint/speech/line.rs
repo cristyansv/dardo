@@ -1,5 +1,6 @@
 //! A line of what the companion says, and how its letters come in.
 
+use std::ops::Range;
 use std::time::Instant;
 
 use freefall_system::Rect;
@@ -7,6 +8,7 @@ use objc2::rc::Retained;
 use objc2_core_foundation::CGPoint;
 use objc2_quartz_core::{CAGradientLayer, CALayer};
 
+use crate::keys::Keys;
 use crate::lettering::Letters;
 use crate::paint::bar::Bar;
 use crate::paint::canvas::{Canvas, cut, dye, locate};
@@ -21,11 +23,15 @@ const LIT: f64 = 150.0;
 
 pub(super) struct Line {
     pub layer: Retained<CALayer>,
+    /// All of it but the keys, which come as a whole.
+    inside: Retained<CALayer>,
     pub width: f64,
     pub is_from_right: bool,
     comes: Comes,
     /// Each with the moment when the words over it are there.
     pub bars: Vec<(Bar, Option<Instant>)>,
+    /// The keys in it, and where they end.
+    pub keys: Option<(Retained<CALayer>, f64)>,
 }
 
 /// How far a line has come. The places are from its start.
@@ -54,24 +60,26 @@ enum Comes {
 
 impl Line {
     /// Its places are from its top left corner. `under`: the lines under it,
-    /// and since when their words are there.
+    /// and since when their words are there. `keys`: and the room for them.
     pub fn new(
         canvas: Canvas,
         words: &Words,
         width: f64,
         is_lit: bool,
         under: Vec<(Underline, Option<Instant>)>,
+        keys: Option<(&Keys, Range<f64>)>,
     ) -> Line {
         let Letters { points, pitch, .. } = words.letters;
         let is_from_right = words.typeset().is_from_right();
         let place = Rect::new(0.0, 0.0, width, pitch);
-        let layer = canvas.group();
+        let [layer, inside] = [canvas.group(), canvas.group()];
+        layer.addSublayer(&inside);
         let bars = under.into_iter().map(|(line, there)| (Bar::new(canvas, line), there));
         let bars: Vec<_> = bars.collect();
         for (bar, _) in &bars {
-            layer.addSublayer(&bar.layer);
+            inside.addSublayer(&bar.layer);
         }
-        layer.addSublayer(&canvas.line(words, place));
+        inside.addSublayer(&canvas.line(words, place));
         // Some letters reach out of their line, and none of them is cut.
         let across = |x: f64, wide: f64| Rect::new(x, -points, wide, pitch + 2.0 * points);
         let (from, to) = if is_from_right { (1.0, 0.0) } else { (0.0, 1.0) };
@@ -83,7 +91,7 @@ impl Line {
             let light = gradient(across(0.0, LIT), &colours);
             letters.addSublayer(&light);
             cut(&letters, &canvas.stencil(words, place));
-            layer.addSublayer(&letters);
+            inside.addSublayer(&letters);
             let long = width + SOFT + points;
             let wipe = gradient(across(0.0, long), &[WHITE, WHITE, WHITE.faded(0.0)]);
             locate(&wipe, &[0.0, 1.0 - SOFT / long, 1.0]);
@@ -91,12 +99,19 @@ impl Line {
         } else {
             Comes::Softly(gradient(across(-points, width + 2.0 * points), &[]))
         };
+        let keys = keys.map(|(keys, room)| {
+            let keys = canvas.keys(keys, Rect::new(room.start, 0.0, room.end - room.start, pitch));
+            layer.addSublayer(&keys);
+            (keys, room.end)
+        });
         Line {
             layer,
+            inside,
             width,
             is_from_right,
             comes,
             bars,
+            keys,
         }
     }
 
@@ -139,6 +154,10 @@ impl Line {
                 self.move_to(light, seen.to + 6.0 - LIT / 2.0);
                 // When the caret has come to the end, the last letters still do.
                 let end = seen.to + SOFT * (4.0 * (1.0 - seen.light)).min(1.0);
+                if let Some((keys, to)) = &self.keys {
+                    // As a letter does, once the caret is behind all of them.
+                    keys.setOpacity(((end - to) / SOFT).clamp(0.0, 1.0) as f32);
+                }
                 (end < self.width + SOFT).then(|| {
                     self.move_to(wipe, end - wipe.bounds().size.width / 2.0);
                     wipe
@@ -146,9 +165,9 @@ impl Line {
             }
         };
         match mask {
-            Some(mask) => cut(&self.layer, mask),
+            Some(mask) => cut(&self.inside, mask),
             // SAFETY: a layer needs no mask.
-            None => unsafe { self.layer.setMask(None) },
+            None => unsafe { self.inside.setMask(None) },
         }
     }
 

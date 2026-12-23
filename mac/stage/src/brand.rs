@@ -115,6 +115,24 @@ mod tests {
     }
 
     #[test]
+    fn what_is_printed_on_a_key_can_be_read_over_the_glass() {
+        for (look, glasses) in GLASS.iter().enumerate() {
+            for ((key, share), glass) in KEY.iter().flat_map(|part| glasses.map(|glass| (part, glass))) {
+                let [key, glass] = [key[look], glass].map(Colour::hex);
+                let over = |key: f64, glass: f64| glass + (key - glass) * share[look];
+                let key = Colour {
+                    r: over(key.r, glass.r),
+                    g: over(key.g, glass.g),
+                    b: over(key.b, glass.b),
+                    a: 1.0,
+                };
+                let contrast = contrast(Colour::hex(INK[look]), key);
+                assert!(contrast >= 4.5, "on {key:?} over {glass:?}: {contrast}");
+            }
+        }
+    }
+
+    #[test]
     fn the_line_under_what_it_is_about_is_seen_on_the_glass() {
         for (look, glasses) in GLASS.iter().enumerate() {
             for (part, glass) in UNDER.iter().flat_map(|part| glasses.map(|glass| (part[look], glass))) {

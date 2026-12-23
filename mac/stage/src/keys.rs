@@ -60,6 +60,18 @@ pub const LARGE: Measures = Measures {
     alone: 12.0,
 };
 
+/// In a line of what the companion says. It gets no higher for them.
+pub(crate) const SMALL: Measures = Measures {
+    high: 20.0,
+    wide: 32.0,
+    long: 48.0,
+    round: 4.5,
+    pad: 3.5,
+    apart: 3.0,
+    name: 7.5,
+    alone: 10.5,
+};
+
 impl Keys {
     fn caps(&self) -> &[Cap] {
         match self {
@@ -180,4 +192,36 @@ fn printed(words: &str, points: f64, look: Look) -> Text {
         is_strong: look.is_strong,
     };
     Text::new(words, &how, f64::from(u16::MAX))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cap(sign: &str, name: &str) -> Cap {
+        Cap {
+            sign: sign.chars().next(),
+            name: name.into(),
+        }
+    }
+
+    #[test]
+    fn many_keys_have_no_names_and_take_little_room() {
+        let caps = [
+            cap("⌃", "control"),
+            cap("⌥", "option"),
+            cap("⌘", "command"),
+            cap("", "K"),
+        ];
+        for of in [LARGE, SMALL] {
+            let three = Keys::Together(caps[1..].to_vec());
+            let named: f64 = caps[1..].iter().map(|cap| of.width_of(cap, true)).sum();
+            assert_eq!(of.width(&three), named + 2.0 * of.apart);
+            assert!(named > 2.0 * of.wide + of.high, "command is longer than most");
+            let four = Keys::Together(caps.to_vec());
+            assert_eq!(of.width(&four), 4.0 * of.high + 3.0 * of.apart, "each is square");
+            let twice = Keys::Twice(caps[0].clone());
+            assert_eq!(of.width(&twice), of.wide);
+        }
+    }
 }

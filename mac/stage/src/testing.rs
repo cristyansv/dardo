@@ -13,6 +13,7 @@ use crate::answer::plain;
 use crate::board::Mark;
 use crate::choices::TextSize;
 use crate::colour::{self, Colour};
+use crate::keys::Keys;
 use crate::layout::places;
 use crate::list::{List, Part};
 use crate::motion::Motion;
@@ -37,6 +38,8 @@ pub struct Read {
     pub pill: String,
     /// All of it, also while its letters still come.
     pub bubble: Option<String>,
+    /// The keys that are seen in it, in place of what they are called.
+    pub keys: Option<Keys>,
     /// What the user can do next, also while something else is said.
     pub hint: Option<String>,
     /// What the question is about.
@@ -73,6 +76,9 @@ impl Scene {
                 None => String::new(),
             },
             bubble: self.speech(now).map(|bubble| bubble.text.clone()),
+            keys: (self.speech(now))
+                .and_then(|bubble| bubble.named.as_ref())
+                .map(|named| named.keys.clone()),
             hint: self.hint.as_ref().map(|hint| hint.bubble.text.clone()),
             asks: self.question.as_ref().map(|question| question.about.clone()),
             notice: (self.notice.as_ref()).map(|notice| (notice.about.clone(), notice.stops.clone())),
