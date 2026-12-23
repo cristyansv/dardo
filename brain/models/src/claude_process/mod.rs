@@ -44,6 +44,11 @@ const INTERRUPT_LIMIT: Duration = Duration::from_secs(2);
 /// How long that may take when it still starts. A busy computer needs many
 /// seconds for it, and a new process would have to start too.
 const START_LIMIT: Duration = Duration::from_secs(60);
+/// How long a reply may take to begin once its turn has. One in a thousand takes
+/// longer, and it is that request alone: another one is answered at once.
+const BEGINS_WITHIN: Duration = Duration::from_secs(2);
+/// What it is told then, before the same message.
+const AGAIN: &str = "[That did not reach you, and nobody interrupted anything. Here it is once more.]";
 const EXIT_LIMIT: Duration = Duration::from_secs(5);
 
 /// One process. It stops when it is dropped.
@@ -61,6 +66,8 @@ pub(crate) struct ClaudeProcess {
     errors: File,
     state: State,
     turns: u32,
+    /// How long the last reply took to begin.
+    began_after: Duration,
     /// Empty, and gone with the process.
     _folder: TempDir,
 }
@@ -77,6 +84,14 @@ enum State {
     Interrupted,
     /// It takes no other turn.
     Failed,
+}
+
+enum Piece {
+    Text(String),
+    /// The reply is complete.
+    End,
+    /// It should have begun by now.
+    Late,
 }
 
 impl ClaudeProcess {
@@ -108,35 +123,75 @@ impl ClaudeProcess {
             if !self.usable() {
                 Err(not_available())?;
             }
-            self.state = State::Asked;
-            self.unsent = message(text, images);
+            self.tell(message(text, images));
             let deadline = Instant::now() + TURN_LIMIT;
-            while let Some(text) = self.piece(deadline, timing).await? {
-                timing.mark_token();
-                yield text;
+            let mut may_be_late = true;
+            loop {
+                match self.piece(deadline, may_be_late, timing).await? {
+                    Piece::Text(text) => {
+                        timing.mark_token();
+                        may_be_late = false;
+                        yield text;
+                    }
+                    Piece::End => break,
+                    Piece::Late => {
+                        may_be_late = false;
+                        // One that does not even stop may still answer.
+                        if let Ok(Ok(())) = timeout(INTERRUPT_LIMIT, self.interrupt()).await {
+                            self.tell(message(&format!("{AGAIN}\n\n{text}"), images));
+                        }
+                    }
+                }
             }
             self.end_turn();
             timing.mark_done();
         }
     }
 
-    /// The next piece of the reply, or `None` at its end. A turn that fails
-    /// stops the process: it would go on for nobody, on the user's plan.
-    async fn piece(&mut self, deadline: Instant, timing: &StreamTiming) -> Result<Option<String>, ModelError> {
+    fn tell(&mut self, message: VecDeque<u8>) {
+        (self.state, self.unsent) = (State::Asked, message);
+    }
+
+    /// The next piece of the reply. A turn that fails stops the process: it
+    /// would go on for nobody, on the user's plan.
+    async fn piece(
+        &mut self,
+        deadline: Instant,
+        may_be_late: bool,
+        timing: &StreamTiming,
+    ) -> Result<Piece, ModelError> {
+        // Where the way to the model is slow, the next reply is late, too.
+        let patience = BEGINS_WITHIN.max(4 * self.began_after);
+        let mut started = None;
         let piece = timeout_at(deadline, async {
             loop {
-                match self.event(timing).await? {
-                    Event::Text(text) => return Ok(Some(text)),
-                    Event::Answered => return Ok(None),
-                    Event::Over(how) => return how.map(|()| None),
-                    Event::Started => timing.mark_headers(),
+                let event = match started {
+                    None => self.event(timing).await,
+                    Some(at) => match timeout_at(at + patience, self.event(timing)).await {
+                        Ok(event) => event,
+                        Err(_) => return Ok(Piece::Late),
+                    },
+                };
+                match event? {
+                    Event::Text(text) => return Ok(Piece::Text(text)),
+                    Event::Answered => return Ok(Piece::End),
+                    Event::Over(how) => return how.map(|()| Piece::End),
+                    Event::Started => {
+                        timing.mark_headers();
+                        started = may_be_late.then(Instant::now);
+                    }
                     // It asks again by itself where the connection was lost, and
                     // the two in one would be other commands.
                     Event::Begins if timing.first_token().is_some() => {
                         let why = "Claude Code lost the connection in the middle of its reply";
                         return Err(ModelError::network(why));
                     }
-                    Event::Begins | Event::Other => {}
+                    Event::Begins => {
+                        if let Some(at) = started.take() {
+                            self.began_after = at.elapsed();
+                        }
+                    }
+                    Event::Other => {}
                 }
             }
         });
@@ -250,9 +305,13 @@ fn not_available() -> ModelError {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
-    use crate::testing::{Stub, counted, frame, until};
+    use crate::testing::{Stub, counted, frame, stand_still, until};
+    use futures_util::future::join;
     use futures_util::{StreamExt, TryStreamExt};
+    use tokio::time::sleep;
 
     fn started(stub: &Stub) -> ClaudeProcess {
         ClaudeCode::new(&stub.env()).start("m", None, "SYS").unwrap()
@@ -389,6 +448,110 @@ mod tests {
         ] {
             assert_eq!(error(turn).await, expected, "{turn}");
         }
+    }
+
+    /// The head of a reply.
+    const BEGINS: &str = "event '{\"type\":\"stream_event\",\"event\":{\"type\":\"message_start\",\"message\":\
+                          {\"usage\":{\"input_tokens\":7}}}}'";
+
+    /// One turn. No time passes before it is `there`, then this much, and after
+    /// that none until it `ends`.
+    async fn ask_and_wait(
+        stub: &Stub,
+        process: &mut ClaudeProcess,
+        there: impl Fn(&StreamTiming) -> bool,
+        passes: Duration,
+        ends: impl Fn() -> bool,
+    ) -> Result<String, ModelError> {
+        let (timing, is_over, clock) = (StreamTiming::start(), Cell::new(false), stand_still());
+        let waits = async {
+            until("it is there", || there(&timing)).await;
+            drop(clock);
+            sleep(passes).await;
+            let _clock = stand_still();
+            stub.tell("go");
+            until("it ends", || is_over.get() || ends()).await;
+        };
+        let answers = async {
+            let answer = process.ask("now", &[frame(10, 10)], &timing).try_collect().await;
+            is_over.set(true);
+            answer
+        };
+        join(answers, waits).await.0
+    }
+
+    fn has_started(timing: &StreamTiming) -> bool {
+        timing.headers().is_some()
+    }
+
+    fn sent(stub: &Stub) -> Vec<Value> {
+        stub.messages().iter().map(|line| line["type"].clone()).collect()
+    }
+
+    /// One request hangs, and another one is answered at once.
+    #[tokio::test(start_paused = true)]
+    async fn a_reply_that_does_not_begin_is_asked_for_once_more() {
+        let stub = Stub::claude(&format!(
+            "start; if [ \"$n\" = 1 ]; then interrupted; else {BEGINS}; say \"$n\"; stop; result; fi"
+        ));
+        let mut process = started(&stub);
+        let asked = Instant::now();
+        let answer = ask_and_wait(&stub, &mut process, has_started, BEGINS_WITHIN, || false).await;
+        assert_eq!((answer.unwrap().as_str(), asked.elapsed()), ("2", BEGINS_WITHIN));
+        assert_eq!(sent(&stub), ["user", "control_request", "user"]);
+        let messages = stub.messages();
+        let part = |message: usize, part: usize| messages[message]["message"]["content"][part].clone();
+        assert_eq!(part(2, 0), part(0, 0), "with the picture");
+        assert_eq!(part(2, 1)["text"], format!("{AGAIN}\n\nnow"));
+        let _clock = stand_still();
+        assert_eq!(ask(&mut process, "x").await.unwrap(), "3", "it goes on as ever");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nobody_is_asked_again_who_still_starts_or_who_thinks() {
+        let is_there = |_: &StreamTiming| true;
+        let has_begun = |timing: &StreamTiming| timing.input_tokens.get().is_some();
+        let late = format!("wait_for go; start; {BEGINS}; say 1; stop; result");
+        let thinks = format!("start; {BEGINS}; wait_for go; say 1; stop; result");
+        for (turn, begins, passes) in [
+            (late, &is_there as &dyn Fn(&StreamTiming) -> bool, 3),
+            (thinks, &has_begun, 60),
+        ] {
+            let stub = Stub::claude(&turn);
+            let mut process = started(&stub);
+            let passes = Duration::from_secs(passes);
+            let answer = ask_and_wait(&stub, &mut process, begins, passes, || false).await;
+            assert_eq!(answer.unwrap(), "1", "{turn}");
+            assert_eq!(sent(&stub), ["user"], "{turn}");
+        }
+    }
+
+    /// Where every request takes long, each one twice would take longer.
+    #[tokio::test(start_paused = true)]
+    async fn who_took_long_the_last_time_may_take_longer() {
+        let stub = Stub::claude(&format!(
+            "start; wait_for go; rm \"$seen/go\"; {BEGINS}; say \"$n\"; stop; result"
+        ));
+        let mut process = started(&stub);
+        for (n, passes) in [("1", 1), ("2", 3)] {
+            let passes = Duration::from_secs(passes);
+            let answer = ask_and_wait(&stub, &mut process, has_started, passes, || false).await;
+            assert_eq!(answer.unwrap(), n);
+        }
+        assert_eq!(sent(&stub), ["user", "user"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn it_is_asked_again_only_once() {
+        let stub = Stub::claude("start; interrupted");
+        let mut process = started(&stub);
+        let is_asked_again = || stub.messages().len() == 3;
+        let answer = ask_and_wait(&stub, &mut process, has_started, BEGINS_WITHIN, is_asked_again).await;
+        assert_eq!(
+            answer.unwrap_err().to_string(),
+            "Claude Code gave no answer within 120 s"
+        );
+        assert_eq!(sent(&stub), ["user", "control_request", "user"]);
     }
 
     #[tokio::test(start_paused = true)]
