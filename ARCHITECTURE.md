@@ -57,9 +57,9 @@ may run, and checks what came of it.
    sends, deletes or closes is announced, and runs unless they stop it.
 6. The app does it and says what came of it. A window of its own that is in the
    way, such as the settings, steps aside first: no picture shows it. A line is
-   done when the app shows what it was for: the field is empty after a text was
-   sent, the tab is gone after cmd+w, what an app asked is gone after a "cancel",
-   a dragged tab is where it was dropped.
+   done when the app shows what it was for: a text is in its field, the field is
+   empty after it was sent, the tab is gone after cmd+w, what an app asked is gone
+   after a "cancel", a dragged tab is where it was dropped.
    Else it has failed and says why (`not_done` in `protocol`), the model looks
    again, and nobody is told that it is done.
 

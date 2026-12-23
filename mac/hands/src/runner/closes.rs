@@ -51,7 +51,7 @@ impl Runner {
         };
         let is_app = closes(keys)? == Closes::App;
         let app = match scope.mode {
-            Mode::Background => self.app_behind(scope.app.as_ref(), None)?,
+            Mode::Background => self.app_behind(scope.app.as_ref(), None).ok()?,
             Mode::Drive => self.desk.process(self.desk.front()?.pid)?,
             _ => return None,
         };

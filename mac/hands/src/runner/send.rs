@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use dardo_protocol::NotDone;
-use dardo_system::Process;
+use dardo_system::{Handle, Process};
 
 use super::Runner;
 use crate::brake::Ticket;
@@ -15,6 +15,9 @@ use crate::plan::{Event, Input, Route, To, plan};
 use crate::unread::Sent;
 
 const NOT_IN_FRONT: &str = "the shared app is not in front; keys would reach another app";
+
+const OTHER_WINDOW: &str =
+    "another window of that app has its keys, so nothing was typed; the user has to click into this one";
 
 const LEFT_FRONT: &str = "the shared app left the front while typing; stopped and released held keys";
 
@@ -113,6 +116,27 @@ impl Runner {
         let clicked = || desk.clicked(at).map(|window| window.pid);
         let pace = self.pace.get_or_insert_with(|| Pace::of(to, clicked));
         pace.wait(desk, ticket)
+    }
+
+    /// Keys for an app go to the window of it that has them, wherever the field
+    /// is. They wait for that one, and go to no other.
+    pub(super) fn is_in_reach(&self, field: &Handle, app: &Handle, ticket: &Ticket) -> Result<(), Refusal> {
+        let window = field.element("AXWindow");
+        let is_elsewhere = || {
+            let has_keys = app.focused().and_then(|focused| focused.element("AXWindow"));
+            // Not every app says.
+            window
+                .as_ref()
+                .zip(has_keys)
+                .is_some_and(|(window, other)| !window.is(&*other))
+        };
+        if is_so_within(FORWARD, ticket, || !is_elsewhere()) {
+            return Ok(());
+        }
+        Err(match ticket.holds() {
+            true => Refusal::saying(NotDone::NotInBackground, OTHER_WINDOW),
+            false => Refusal::new(NotDone::Interrupted),
+        })
     }
 
     pub(super) fn is_front(&self, app: Process) -> bool {

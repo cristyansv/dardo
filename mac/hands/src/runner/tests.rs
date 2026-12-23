@@ -1,6 +1,7 @@
 mod aside;
 mod cancels;
 mod closes;
+mod itself;
 mod moves;
 mod tab;
 
@@ -1414,6 +1415,92 @@ fn behind_the_others_text_goes_into_the_field_with_the_caret() {
     world.runner.let_go();
     let _ = field.holding("of the user, once more");
     assert!(world.act(text("!"), &behind).is_ok(), "a stop drops it too");
+}
+
+/// It says yes to what is set and shows only what runs in it, which changes all
+/// the time. Dardo said that it had typed, and nothing was there.
+#[test]
+fn a_terminal_that_draws_by_itself_gets_the_keys() {
+    let mut world = world();
+    let screen = |second: usize| format!("⠋ Working {second}s\n❯ ");
+    let field = FakeElement::new("AXTextArea").of(NOTES).holding(&screen(0));
+    let field = field.placed(Rect::new(140.0, 140.0, 100.0, 20.0));
+    let field = field.taking(&["AXFocused"]).deaf_to(&["AXValue"]);
+    let (me, looks) = (Arc::downgrade(&field), AtomicUsize::new(1));
+    let field = field.meanwhile(move || {
+        let look = looks.fetch_add(1, Ordering::Relaxed);
+        if let Some(field) = me.upgrade() {
+            field.holding(&screen(look));
+        }
+    });
+    world.show(std::slice::from_ref(&field));
+    let keys = [(Input::Text("hi".into()), To::Process(NOTES))];
+    world.act(text("hi"), &everywhere(Mode::Background)).unwrap();
+    assert_eq!(world.sent.sent(), keys);
+    let order = using(use_of(&field, Deed::Type("hi".into())));
+    world.run(order, &only_notes(Mode::Background)).unwrap();
+    assert_eq!(world.sent.sent(), keys, "also when the line names it");
+}
+
+/// The box of a message in a web page, and that page.
+fn message(holds: &str) -> [Arc<FakeElement>; 2] {
+    let area = Rect::new(140.0, 140.0, 100.0, 20.0);
+    let words = FakeElement::new("AXStaticText").holding(holds);
+    let message = FakeElement::new("AXTextArea").of(NOTES).holding(holds).placed(area);
+    let message = message.writing().around(&[words]);
+    let page = FakeElement::new("AXWebArea").of(NOTES).placed(area);
+    [message.clone(), page.around(&[message])]
+}
+
+/// It would show a text that is set, and its page would not hear of it.
+#[test]
+fn a_rich_text_box_of_a_page_gets_the_keys() {
+    let mut world = world();
+    let keys = |text: &str| [(Input::Text(text.into()), To::Process(NOTES))];
+    let [field, page] = message("Dear");
+    world.show(std::slice::from_ref(&page));
+    let named = || using(use_of(&field, Deed::Type("Ana".into())));
+    let focus = Attribute::Element(field.clone());
+    let app = FakeElement::new("AXApplication").of(NOTES).around(&[page]);
+    world.desk.describe(NOTES, app.with("AXFocusedUIElement", focus));
+    let notes = only_notes(Mode::Background);
+    world.act(text("Ana"), &notes).unwrap();
+    assert_eq!(world.sent.sent(), keys("Ana"));
+    world.run(named(), &notes).unwrap();
+    assert_eq!(world.sent.sent(), keys("Ana"));
+    assert_eq!(field.done(), ["AXFocused = true"], "no text is set");
+    // All of it is selected first, and the keys go over that.
+    for order in [Order::Act(text("Ana")), named()] {
+        world.act(Action::Press(vec!["cmd", "a"]), &notes).unwrap();
+        world.run(order, &notes).unwrap();
+        assert_eq!(world.sent.sent(), keys("Ana"));
+    }
+    let all = "AXSelectedTextRange = 4 from 0";
+    assert_eq!(field.done(), ["AXFocused = true", all, all]);
+}
+
+/// They would go into whatever has the caret there.
+#[test]
+fn keys_for_a_field_go_to_no_other_window_of_its_app() {
+    let mut world = world();
+    let notes = only_notes(Mode::Background);
+    let window = |title: &str| FakeElement::new("AXWindow").of(NOTES).titled(title);
+    let (here, there) = (window("Here"), window("There"));
+    let is_in = |window: &Arc<FakeElement>| Attribute::Element(window.clone());
+    let wanted = FakeElement::new("AXTextArea").of(NOTES).taking(&["AXFocused"]);
+    let wanted = wanted
+        .placed(Rect::new(140.0, 140.0, 100.0, 20.0))
+        .with("AXWindow", is_in(&here));
+    let other = canvas().with("AXWindow", is_in(&there));
+    world.show(&[wanted.clone(), other.clone()]);
+    let named = || using(use_of(&wanted, Deed::Type("hi".into())));
+    assert_eq!(code(world.run(named(), &notes)), Err("not_in_background"));
+    world.act(click(INSIDE), &notes).unwrap();
+    assert_eq!(world.act(text("hi"), &notes), Err("not_in_background"));
+    assert!(world.sent.sent().is_empty());
+    let _ = other.with("AXWindow", is_in(&here));
+    world.run(named(), &notes).unwrap();
+    assert_eq!(world.sent.sent(), [(Input::Text("hi".into()), To::Process(NOTES))]);
 }
 
 /// Whoever shows what was typed looks at it, and asks macOS about the app in

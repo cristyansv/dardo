@@ -23,7 +23,7 @@ impl Runner {
         ticket: &Ticket,
     ) -> Result<Done, Refusal> {
         let app = scope.app.as_ref();
-        let process = app.and_then(|app| self.process_of(app)).ok_or_else(no_app)?;
+        let process = self.process_of(app.ok_or_else(no_app)?)?;
         if it.element.pid() != process.pid {
             return Err(Refusal::new(NotDone::OffTargetElement));
         }
@@ -52,18 +52,24 @@ impl Runner {
         ticket: &Ticket,
     ) -> Result<(), Refusal> {
         let root = self.desk.elements(process.pid);
+        let mut is_selected = false;
         if let (Some(selection), Deed::Type(text)) = (selection, &it.deed) {
-            return selection.replace(&root, Some(&it.element), text, ticket);
+            if selection.replace(&root, Some(&it.element), text, ticket)? {
+                return Ok(());
+            }
+            // The keys go over it. A click would take that away.
+            is_selected = true;
         }
         // With a key held, it is a click of another kind.
         let may_ask = self.held.is_empty();
-        let is_done = may_ask
-            && match it.deed {
-                Deed::Press if !now.takes_text() => {
-                    it.element.can("AXPress") && ticket.holds() && it.element.perform("AXPress")
-                }
-                _ => self.focus(&it.element, ticket),
-            };
+        let is_done = is_selected
+            || may_ask
+                && match it.deed {
+                    Deed::Press if !now.takes_text() => {
+                        it.element.can("AXPress") && ticket.holds() && it.element.perform("AXPress")
+                    }
+                    _ => self.focus(&it.element, ticket),
+                };
         if !is_done {
             self.click_on(it, now, scope, ticket)?;
         }
@@ -71,16 +77,19 @@ impl Runner {
         // After a click the caret can still be in another field. The keys come
         // after the click.
         let has_caret = || is_done || root.focused().is_some_and(|field| field.is(&*it.element));
-        if may_ask && has_caret() && field::insert(&it.element, now, text, ticket) {
+        if may_ask && !is_selected && has_caret() && field::insert(&it.element, now, text, ticket) {
             return Ok(());
         }
         if scope.mode == Mode::Drive && !self.is_front(process) {
-            if is_done {
+            if is_done && !is_selected {
                 self.click_on(it, now, scope, ticket)?;
             }
             if !self.comes_forward(process, ticket) {
                 return Err(Refusal::new(NotDone::OffTargetElement));
             }
+        }
+        if scope.mode == Mode::Background {
+            self.is_in_reach(&it.element, &root, ticket)?;
         }
         let events = self.plan(&Action::Type(text.clone()));
         let (route, front) = match scope.mode {

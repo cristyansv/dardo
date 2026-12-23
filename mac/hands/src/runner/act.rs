@@ -7,8 +7,8 @@ use dardo_lines::keys::{is_media, is_modifier, is_screenshot};
 use dardo_protocol::Mode;
 use dardo_system::{Facts, Handle, Process};
 
+use super::Runner;
 use super::send::only_keys;
-use super::{Runner, no_app};
 use crate::brake::Ticket;
 use crate::field::{self, Selection};
 use crate::order::{Action, Done, Refusal, Scope, Target};
@@ -42,7 +42,7 @@ impl Runner {
             return self.act_behind(action, app, selection, ticket);
         }
         self.make_way(action, scope, ticket)?;
-        let there = app.and_then(|app| self.process_of(app)).map(|app| app.pid);
+        let there = app.and_then(|app| self.process_of(app).ok()).map(|app| app.pid);
         let fitted = match scope.mode {
             Mode::DryRun => None,
             _ => self.fitted(action, there, ticket)?,
@@ -57,7 +57,7 @@ impl Runner {
             _ if scope.mode == Mode::DryRun => self.send(&events, Route::all(To::Nowhere), None, ticket),
             None => self.send(&events, Route::all(To::System), None, ticket),
             Some(app) => {
-                let process = self.process_of(app).ok_or_else(no_app)?;
+                let process = self.process_of(app)?;
                 aim::check(&*self.desk, &app.name, process.pid, &aim::presses(&events))?;
                 self.send(&events, only_keys(process), Some(process), ticket)
             }
@@ -89,7 +89,7 @@ impl Runner {
         {
             return self.act_on(answer, action, ticket);
         }
-        let process = self.app_behind(app, action.place()).ok_or_else(no_app)?;
+        let process = self.app_behind(app, action.place())?;
         self.app = Some(process);
         if let Action::Type(text) = action {
             return self.type_behind(text, process, selection, ticket);
@@ -112,15 +112,24 @@ impl Runner {
         let root = self.desk.elements(process.pid);
         let at = Instant::now();
         if let Some(selection) = selection {
-            let replaced = selection.replace(&root, None, text, ticket);
-            return replaced.map(|()| Done::since(at)).map_err(|refused| refused.since(at));
+            return match selection.replace(&root, None, text, ticket) {
+                Ok(true) => Ok(Done::since(at)),
+                // Over what is selected.
+                Ok(false) => self.send_behind(&Action::Type(text.into()), process, ticket),
+                Err(refused) => Err(refused.since(at)),
+            };
         }
         // With a key held, it is no text for a field.
         let field = self.held.is_empty().then(|| self.field_of(&root)).flatten();
         let secret = self.is_secret(field.as_ref().map(|(_, facts)| facts), process);
         let done = match field {
             Some((field, facts)) if field::insert(&field, &facts, text, ticket) => Done::since(at),
-            _ => self.send_behind(&Action::Type(text.into()), process, ticket)?,
+            field => {
+                if let Some((field, _)) = field {
+                    self.is_in_reach(&field, &root, ticket)?;
+                }
+                self.send_behind(&Action::Type(text.into()), process, ticket)?
+            }
         };
         Ok(Done { secret, ..done })
     }

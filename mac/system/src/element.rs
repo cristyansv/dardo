@@ -21,7 +21,9 @@ pub trait Element: Send + Sync + 'static {
         self.ask(names).into_iter().map(|answer| answer.ok()?).collect()
     }
     fn can_set(&self, name: &str) -> bool;
-    /// Whether the app took it, which does not say that it shows.
+    /// Whether the app took it, which does not say that it shows. An element of
+    /// this very program takes it from the main thread only, and so it is with
+    /// `perform`.
     fn set(&self, name: &str, value: Attribute) -> bool;
     fn actions(&self) -> Vec<String>;
     fn perform(&self, action: &str) -> bool;

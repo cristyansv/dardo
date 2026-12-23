@@ -86,7 +86,7 @@ impl Runner {
             .desk
             .process(front)
             .filter(|_| front != std::process::id() as i32)?;
-        let is_it = |only: &Target| self.process_of(only) == Some(app);
+        let is_it = |only: &Target| self.process_of(only) == Ok(app);
         scope.app.as_ref().is_none_or(is_it).then_some(app)
     }
 
