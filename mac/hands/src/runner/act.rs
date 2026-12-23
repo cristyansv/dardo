@@ -112,15 +112,24 @@ impl Runner {
         let root = self.desk.elements(process.pid);
         let at = Instant::now();
         if let Some(selection) = selection {
-            let replaced = selection.replace(&root, None, text, ticket);
-            return replaced.map(|()| Done::since(at)).map_err(|refused| refused.since(at));
+            return match selection.replace(&root, None, text, ticket) {
+                Ok(true) => Ok(Done::since(at)),
+                // Over what is selected.
+                Ok(false) => self.send_behind(&Action::Type(text.into()), process, ticket),
+                Err(refused) => Err(refused.since(at)),
+            };
         }
         // With a key held, it is no text for a field.
         let field = self.held.is_empty().then(|| self.field_of(&root)).flatten();
         let secret = self.is_secret(field.as_ref().map(|(_, facts)| facts), process);
         let done = match field {
             Some((field, facts)) if field::insert(&field, &facts, text, ticket) => Done::since(at),
-            _ => self.send_behind(&Action::Type(text.into()), process, ticket)?,
+            field => {
+                if let Some((field, _)) = field {
+                    self.is_in_reach(&field, &root, ticket)?;
+                }
+                self.send_behind(&Action::Type(text.into()), process, ticket)?
+            }
         };
         Ok(Done { secret, ..done })
     }
