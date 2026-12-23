@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use freefall_gate::{is_password, sends_with_return, takes_text};
-use freefall_instant::{Intent, Situation, did_not_run, first_app, pixel_at, recognize};
+use freefall_instant::{self as phrases, Intent, Situation, did_not_run, pixel_at, recognize};
 use freefall_lines::{Element, quote};
 use freefall_live::Ordered;
 use freefall_planner::{Ended, How, lists_names, told_unread, why_unread};
@@ -206,7 +206,9 @@ pub async fn first_step(words: &str, overheard: bool, place: &Workplace) -> Opti
     if place.terms.mode() != Mode::Drive || !place.terms.can("ax.app") {
         return None;
     }
-    let name = in_situation(overheard, place, |situation| first_app(words, situation))?;
+    let step = in_situation(overheard, place, |situation| phrases::first_step(words, situation))?;
+    // Nobody here knows which tabs there are.
+    let Intent::Open(name) = step else { return None };
     let is_there = place.client.has_app(&name).await;
     is_there.then(|| format!("open {}", quote(&name)))
 }
@@ -220,6 +222,8 @@ fn in_situation<T>(overheard: bool, place: &Workplace, read: impl FnOnce(&Situat
         now: place.clock.now(),
         last: place.client.last.borrow().clone(),
         overheard,
+        open: &[],
+        apps: &[],
     })
 }
 

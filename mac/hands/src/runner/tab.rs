@@ -1,11 +1,11 @@
-//! Going to a tab or a window by its name, whichever app has it.
+//! Going to a tab or a window by its name, whichever app has it, and to a tab of
+//! the terminal by its number.
 
-use std::iter;
-use std::sync::mpsc::channel;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use freefall_lines::quote;
+use freefall_lines::apps::is_terminal;
+use freefall_lines::called::{Fit, fit, plain};
+use freefall_lines::{Tab as Wanted, quote};
 use freefall_protocol::{Mode, NotDone};
 use freefall_system::{App, Attribute, Handle, Process};
 
@@ -13,17 +13,11 @@ use super::open::SHOWS_WITHIN;
 use super::send::LOOK;
 use super::{Runner, no_app};
 use crate::brake::Ticket;
-use crate::called::{Fit, fit, plain};
-use crate::order::{Done, Refusal, Scope, Target};
-use crate::tabs::{AppWindow, Tab, tabs_in, windows_of};
+use crate::open_now::{Goal, Open, apps_by_use, goals, names, what_is_open};
+use crate::order::{Done, Refusal, Scope};
+use crate::tabs::{Tab, tabs_in};
 
 const NOT_THERE: &str = "it did not come to the front; look where it is and press it there";
-
-/// How long an app may take to tell its windows and tabs.
-const TELLS_WITHIN: Duration = Duration::from_millis(400);
-
-/// How much later its last answer may come.
-const LAST_ANSWER: Duration = Duration::from_millis(200);
 
 /// The most names a model gets to choose from.
 const NAMES: usize = 40;
@@ -31,26 +25,24 @@ const NAMES: usize = 40;
 /// The most letters of each.
 const LETTERS: usize = 60;
 
-/// What an app has open.
-struct Open {
-    app: App,
-    windows: Vec<AppWindow>,
-}
-
-/// A tab, or a window by itself.
-struct Goal<'a> {
-    window: &'a Handle,
-    name: &'a str,
-    tab: Option<&'a Tab>,
-}
-
 impl Runner {
-    pub(super) fn tab(&mut self, name: &str, scope: &Scope, ticket: &Ticket) -> Result<Done, Refusal> {
-        let open = self.what_is_open(self.apps_by_use(scope.app.as_ref())?, name);
+    pub(super) fn tab(&mut self, wanted: &Wanted, scope: &Scope, ticket: &Ticket) -> Result<Done, Refusal> {
+        let only = scope.app.as_ref();
+        let only = only.map(|app| self.process_of(app).ok_or_else(no_app)).transpose()?;
+        let mut apps = apps_by_use(&*self.desk, only.map(|app| app.pid));
+        if let Wanted::OfTheTerminal(_) = wanted {
+            apps.retain(|app| app.bundle.as_deref().is_some_and(is_terminal));
+            apps.truncate(1);
+        }
+        let is_it = |open: &str| matches!(wanted, Wanted::Named(name) if fit(name, open) == Some(Fit::BEST));
+        let open = what_is_open(&*self.desk, apps, is_it);
         if !ticket.holds() {
             return Err(Refusal::new(NotDone::Interrupted));
         }
-        let (app, goal) = meant(name, &open).ok_or_else(|| there_is(&open))?;
+        let (app, goal) = match wanted {
+            Wanted::Named(name) => meant(name, &open).ok_or_else(|| there_is(&open)),
+            Wanted::OfTheTerminal(nth) => at_place(*nth, open.first()),
+        }?;
         let asked = Instant::now();
         let mut done = Done::since(asked);
         if scope.mode == Mode::DryRun {
@@ -76,54 +68,6 @@ impl Runner {
             false => self.app = Some(process),
         }
         Ok(done)
-    }
-
-    /// The app in front, then the others as they were used last: that is how
-    /// their windows lie. Those that have none on the screens come at the end.
-    fn apps_by_use(&self, only: Option<&Target>) -> Result<Vec<App>, Refusal> {
-        let mut apps = self.desk.apps();
-        if let Some(only) = only {
-            let only = self.process_of(only).ok_or_else(no_app)?;
-            apps.retain(|app| app.pid == only.pid);
-            return Ok(apps);
-        }
-        let ordinary = self.desk.windows().into_iter().filter(|window| window.layer == 0);
-        let front = self.desk.front().map(|app| app.pid);
-        let used: Vec<i32> = front.into_iter().chain(ordinary.map(|window| window.pid)).collect();
-        let place = |app: &App| used.iter().position(|pid| *pid == app.pid);
-        let own = std::process::id() as i32;
-        apps.retain(|app| app.pid != own && (app.in_dock || place(app).is_some()));
-        apps.sort_by_key(|app| place(app).unwrap_or(usize::MAX));
-        Ok(apps)
-    }
-
-    /// All apps are asked at once. Nobody waits for the others when one has a
-    /// name that none of theirs can beat, and an app that hangs has nothing.
-    fn what_is_open(&self, apps: Vec<App>, wanted: &str) -> Vec<Open> {
-        let until = Instant::now() + TELLS_WITHIN;
-        let (told, heard) = channel();
-        for (i, app) in apps.iter().enumerate() {
-            let (app, told) = (self.desk.glance(app.pid), told.clone());
-            // Nobody listens any more when it takes too long.
-            thread::spawn(move || told.send((i, windows_of(&app, until))));
-        }
-        drop(told);
-        let mut known: Vec<Option<Vec<AppWindow>>> = apps.iter().map(|_| None).collect();
-        let left = || (until + LAST_ANSWER).saturating_duration_since(Instant::now());
-        while let Ok((i, windows)) = heard.recv_timeout(left()) {
-            known[i] = Some(windows);
-            let first = iter::zip(&apps, &known).map_while(|(app, windows)| Some((app, windows.as_ref()?)));
-            let mut names = first
-                .flat_map(|(app, windows)| goals(app, windows))
-                .map(|goal| goal.name);
-            if names.any(|name| fit(wanted, name) == Some(Fit::BEST)) {
-                break;
-            }
-        }
-        let known = known.into_iter().map(Option::unwrap_or_default);
-        iter::zip(apps, known)
-            .map(|(app, windows)| Open { app, windows })
-            .collect()
     }
 
     /// Whether it shows in time. `not_yet` is then the last moment when it did
@@ -167,9 +111,12 @@ impl Goal<'_> {
             return main.is(&**self.window);
         };
         // The bar can be another now, as that of another window.
-        let is_it = |now: &Tab| now.button.is(&*tab.button) || plain(&now.name) == plain(&tab.name);
-        let mut tabs = tabs_in(&main, until).into_iter();
-        tabs.any(|now| now.is_on != Some(false) && is_it(&now))
+        let is_it = |place: usize, now: &Tab| match self.place {
+            Some(wanted) => place == wanted,
+            None => now.button.is(&*tab.button) || plain(&now.name) == plain(&tab.name),
+        };
+        let mut tabs = tabs_in(&main, until).into_iter().enumerate();
+        tabs.any(|(place, now)| now.is_on != Some(false) && is_it(place, &now))
     }
 }
 
@@ -183,27 +130,27 @@ fn meant<'a>(wanted: &str, open: &'a [Open]) -> Option<(&'a App, Goal<'a>)> {
     Some((app, goal))
 }
 
-/// As they were used last, as far as can be known: of a window the tab that is
-/// on. The windows come after the tabs, since most are called as one in them,
-/// and then the front one as that of its app: few have its name.
-fn goals<'a>(app: &'a App, windows: &'a [AppWindow]) -> impl Iterator<Item = Goal<'a>> {
-    let tabs = windows.iter().flat_map(|AppWindow { window, tabs, .. }| {
-        let (on, off): (Vec<&Tab>, Vec<&Tab>) = tabs.iter().partition(|tab| tab.is_on == Some(true));
-        let tabs = on.into_iter().chain(off);
-        tabs.map(move |tab| Goal {
-            window,
-            name: &tab.name,
-            tab: Some(tab),
-        })
-    });
-    let by_itself = |AppWindow { window, .. }: &'a AppWindow, name: &'a str| Goal {
-        window,
-        name,
-        tab: None,
+/// The tab at that place of the front window, as people count them. A window
+/// without a bar has one.
+fn at_place(nth: u8, terminal: Option<&Open>) -> Result<(&App, Goal<'_>), Refusal> {
+    let none = |why: String| Refusal::saying(NotDone::NoTab, &why);
+    let front = terminal.and_then(|Open { app, windows }| Some((app, windows.first()?)));
+    let (app, front) = front.ok_or_else(|| none("no terminal has a window".into()))?;
+    let place = usize::from(nth).saturating_sub(1);
+    let tab = front.tabs.get(place);
+    if tab.is_none() && (place > 0 || !front.tabs.is_empty()) {
+        return Err(none(match front.tabs.len() {
+            0 => format!("{} does not tell its tabs; press cmd+{nth} there may do it", app.name),
+            all => format!("{} has {all} tabs", app.name),
+        }));
+    }
+    let goal = Goal {
+        window: &front.window,
+        name: &front.name,
+        tab,
+        place: tab.map(|_| place),
     };
-    let own = windows.iter().map(move |window| by_itself(window, &window.name));
-    let of_the_app = windows.first().map(|window| by_itself(window, &app.name));
-    tabs.chain(own).chain(of_the_app)
+    Ok((app, goal))
 }
 
 /// Nobody has the name. It says what a model can choose from: of every app some.
@@ -224,20 +171,6 @@ fn there_is(open: &[Open]) -> Refusal {
         none if none.is_empty() => Refusal::new(NotDone::NoTab),
         names => Refusal::saying(NotDone::NoTab, names),
     }
-}
-
-/// Each once: of a window its tabs, or its own when it has none.
-fn names(windows: &[AppWindow]) -> Vec<&str> {
-    let mut names = Vec::new();
-    for window in windows {
-        let own = window.tabs.is_empty().then_some(&*window.name);
-        for name in window.tabs.iter().map(|tab| &*tab.name).chain(own) {
-            if !name.is_empty() && !names.contains(&name) {
-                names.push(name);
-            }
-        }
-    }
-    names
 }
 
 fn shortened(name: &str) -> String {

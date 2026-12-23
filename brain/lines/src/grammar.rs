@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use freefall_text::pattern::{Flags, Pattern, group};
 use freefall_text::text::{int, is_printable, is_space, len, lower, quoted, squash, strip};
 
-use crate::command::{Button, Command, Deed, Hold, Task, Verb};
+use crate::command::{Button, Command, Deed, Hold, Tab, Task, Verb};
 use crate::drawing;
 use crate::element::{Elements, Target};
 use crate::keys::{combo, key};
@@ -178,6 +178,7 @@ impl Grammar<'_> {
             _ if takes_element && (verb == "focus" || rest.starts_with('#')) => {
                 Err(format!("{verb} needs #N (an element id from the table)").into())
             }
+            "tab" if begins_with_number(rest) => nth_tab(rest),
             "type" | "say" | "done" | "note" | "open" | "tab" => with_words(verb, rest),
             "point" => self.point(rest),
             "scroll" => self.scroll(rest),
@@ -378,7 +379,7 @@ fn with_words(verb: &str, rest: &str) -> Read<Verb> {
     Ok(match verb {
         "type" => Verb::Type(typed(text)?),
         "open" => Verb::Open(opened(text)?),
-        "tab" => Verb::Tab(named(text)?),
+        "tab" => Verb::Tab(Tab::Named(named(text)?)),
         "say" => Verb::Say(text),
         "done" => Verb::Done(text),
         _ => Verb::Note(text),
@@ -409,6 +410,13 @@ fn named(name: String) -> Result<String, String> {
             "tab needs the name of a tab or a window (1-{MAX_OPENED} printable chars); the key is press tab"
         )),
     }
+}
+
+/// Without quotation marks: a tab can be called "3".
+fn nth_tab(rest: &str) -> Read<Verb> {
+    let nth = rest.parse().ok().filter(|nth| *nth > 0);
+    let nth = nth.ok_or("tab needs a name in quotes, or the number of a tab of the terminal")?;
+    Ok(Verb::Tab(Tab::OfTheTerminal(nth)))
 }
 
 fn is_name(name: &str) -> bool {

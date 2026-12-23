@@ -1,6 +1,9 @@
-//! Going to a tab or a window by its name.
+//! Going to a tab or a window by its name, and to a tab of the terminal by its
+//! number.
 
 use std::thread;
+
+use freefall_lines::Tab as Wanted;
 
 use super::*;
 
@@ -65,7 +68,11 @@ fn comes_forward(world: &World, pid: i32) {
 
 impl World {
     fn tab(&mut self, name: &str, scope: &Scope) -> Result<Done, Refusal> {
-        self.run(Order::Tab(name.into()), scope)
+        self.run(Order::Tab(Wanted::Named(name.into())), scope)
+    }
+
+    fn counts_to(&mut self, nth: u8) -> Result<Done, Refusal> {
+        self.run(Order::Tab(Wanted::OfTheTerminal(nth)), &everywhere(Mode::Drive))
     }
 
     fn drives_to(&mut self, name: &str) -> Result<Done, Refusal> {
@@ -366,4 +373,72 @@ fn a_stop_while_the_apps_are_asked_leaves_all_as_it_is() {
     let _ = chats.clone().meanwhile(move || brake.pull());
     assert_eq!(why(world.drives_to("audio")), "interrupted");
     assert!(chats.done().is_empty() && tabs[0].done().is_empty());
+}
+
+/// A terminal behind the app in front, with a window of these tabs, of which the
+/// first is on.
+fn terminal(names: &[&str]) -> (World, Vec<Arc<FakeElement>>) {
+    let world = world();
+    has(&world, NOTES, &[window("Groceries", &[])]);
+    world.desk.open_app(MUSIC, "Terminal", "com.apple.Terminal");
+    world.desk.bring_forward(NOTES);
+    let (bar, tabs) = bar(names, 0);
+    let inside = if names.is_empty() { vec![] } else { vec![bar] };
+    has(&world, MUSIC, &[window("ana — 120×40", &inside)]);
+    comes_forward(&world, MUSIC);
+    (world, tabs)
+}
+
+#[test]
+fn a_number_goes_to_that_tab_of_the_terminal() {
+    let (mut world, tabs) = terminal(&["zsh", "zsh", "zsh"]);
+    let done = world.counts_to(3).unwrap();
+    assert_eq!(done.opened.as_deref(), Some("Terminal"));
+    assert_eq!(world.front(), Some(MUSIC));
+    let pressed: Vec<usize> = tabs.iter().map(|tab| tab.done().len()).collect();
+    assert_eq!(pressed, [0, 0, 1]);
+    assert!(world.sent.sent().is_empty(), "no mouse and no keys");
+    // It is there already.
+    let (mut world, tabs) = terminal(&["zsh", "zsh"]);
+    assert!(world.counts_to(1).is_ok());
+    assert_eq!(world.front(), Some(MUSIC));
+    assert!(tabs[0].done().is_empty());
+}
+
+#[test]
+fn a_tab_without_a_name_is_counted_as_well() {
+    let (mut world, tabs) = terminal(&["ana", "", "vim"]);
+    assert!(world.counts_to(3).is_ok());
+    assert_eq!(tabs[2].done(), ["AXPress"]);
+}
+
+/// All have one name, so it is known by its place.
+#[test]
+fn a_numbered_tab_that_does_not_come_is_no_success() {
+    let (mut world, _) = terminal(&[]);
+    let stuck = |name: &&str| FakeElement::new("AXRadioButton").titled(name).doing(&["AXPress"]);
+    let tabs: Vec<_> = ["zsh", "zsh"].iter().map(stuck).collect();
+    tabs[0].clone().with("AXValue", Attribute::Flag(true));
+    tabs[1].clone().with("AXValue", Attribute::Flag(false));
+    let bar = FakeElement::new("AXTabGroup").around(&tabs);
+    has(&world, MUSIC, &[window("ana", &[bar])]);
+    assert_eq!(code(world.counts_to(2)), Err("tab_failed"));
+}
+
+#[test]
+fn without_such_a_tab_it_says_how_many_there_are() {
+    let (mut world, tabs) = terminal(&["zsh", "zsh"]);
+    assert_eq!(why(world.counts_to(3)), "no_tab: Terminal has 2 tabs");
+    assert!(tabs.iter().all(|tab| tab.done().is_empty()));
+    assert_eq!(world.front(), Some(NOTES));
+    // A window without a bar is the first and the only one.
+    let (mut world, _) = terminal(&[]);
+    assert!(world.counts_to(1).is_ok());
+    assert_eq!(world.front(), Some(MUSIC));
+    let (mut world, _) = terminal(&[]);
+    let told = "no_tab: Terminal does not tell its tabs; press cmd+2 there may do it";
+    assert_eq!(why(world.counts_to(2)), told);
+    // Nobody else is a terminal.
+    let (mut world, ..) = tabbed();
+    assert_eq!(why(world.counts_to(1)), "no_tab: no terminal has a window");
 }

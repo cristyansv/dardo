@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use freefall_lines::called::{Fit, fit};
 use freefall_lines::folders::folder_of;
 use freefall_lines::settings::page_of;
 use freefall_system::Desk;
@@ -17,7 +18,6 @@ use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSString, ns_string};
 
 use crate::bundle;
-use crate::called::{Fit, fit};
 use crate::pages::{Page, Pages};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -183,11 +183,6 @@ fn all_else_about_tabs_is_for_the_model() {
                 "Go to the other tab.",
                 "Go to that tab.",
                 // Which one, by where it is or by what is in it.
-                "Ve a la pestaña 3.",
-                "Go to tab 3.",
-                "Ve a la pestaña tres.",
-                "Ve a la tercera pestaña.",
-                "Go to the third tab.",
                 "Ve a la pestaña de al lado.",
                 "Ve a la pestaña de la izquierda.",
                 "Go to the left tab.",

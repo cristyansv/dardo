@@ -4,6 +4,7 @@
 mod commands;
 mod dictated;
 mod first;
+mod going;
 mod recorded;
 mod spoken;
 mod tabs;

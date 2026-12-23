@@ -44,6 +44,8 @@ impl Fixture {
                 Last::of(&Command::new(Verb::Scroll { at: (0, 0), by }), at)
             }),
             overheard: false,
+            open: &[],
+            apps: &[],
         };
         let frame = Frame::new([], *width, *height, self.now);
         let line = match recognize(text, &situation)?.lines(&frame, *pointer) {

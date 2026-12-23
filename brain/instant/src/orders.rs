@@ -127,10 +127,13 @@ const ORDERS: &[Order] = &[
         &[
             "[the] next tab",
             "go|switch to [the] next tab",
-            "siguiente pestana|tab",
+            "siguiente pestana|tab|tap",
             "pestana siguiente",
-            "ve|pasa|cambia a la siguiente pestana",
-            "ve|pasa|cambia a la pestana siguiente",
+            "ve|pasa|cambia|salta a la siguiente pestana|tab|tap",
+            "ve|pasa|cambia|salta a la pestana|tab|tap siguiente",
+            // "Etapa" is a "tap" that was heard wrong, as "al" says.
+            "ve|pasa|cambia|salta al siguiente tab|tap|etapa",
+            "ve|pasa|cambia|salta al tab|tap siguiente",
         ],
     ),
     anywhere(
@@ -139,8 +142,9 @@ const ORDERS: &[Order] = &[
         &[
             "[the] previous|prev tab",
             "go|switch to [the] previous|prev tab",
-            "pestana|tab anterior",
-            "ve|vuelve|pasa|cambia a la pestana anterior",
+            "pestana|tab|tap anterior",
+            "ve|vuelve|pasa|cambia|salta a la pestana|tab|tap anterior",
+            "ve|vuelve|pasa|cambia|salta al tab|tap anterior",
         ],
     ),
     anywhere(

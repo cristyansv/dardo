@@ -5,7 +5,7 @@ use std::fmt::Display;
 use std::time::Instant;
 
 use freefall_lines::keys::Key;
-use freefall_lines::{Button, Command, Deed, Hold, Reach, Verb};
+use freefall_lines::{Button, Command, Deed, Hold, Reach, Tab, Verb};
 use freefall_protocol::{Mode, NotDone};
 use freefall_system::{Facts, Handle, Mapping, Point, Process, Rect};
 
@@ -45,8 +45,8 @@ pub enum Order {
     Use(Box<Use>),
     /// An app, a folder, a page of System Settings or a link, as the user calls it.
     Open(String),
-    /// A tab or a window, whichever app has it, as the user calls it.
-    Tab(String),
+    /// A tab or a window, as the user calls it.
+    Tab(Tab),
     /// A picture in PNG for the clipboard.
     Copy(Vec<u8>),
 }

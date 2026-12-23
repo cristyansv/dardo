@@ -96,6 +96,8 @@ fn a_line_acts() {
         ("tab \"✳ audio | 120×40\"", "tab \"✳ audio | 120×40\""),
         ("Tab \"Audio\"", "tab \"Audio\""),
         ("tab Audio", "tab \"Audio\""),
+        ("tab 3", "tab 3"),
+        ("tab \"3\"", "tab \"3\""),
         ("copy 10 20 300 200", "copy 10 20 300 200"),
         ("wait 0", "wait 0"),
         ("inspect -8 -4 20 14", "inspect -8 -4 20 14"),
@@ -109,6 +111,8 @@ fn a_line_acts() {
 }
 
 const NO_NAME: &str = "no: tab needs the name of a tab or a window (1-200 printable chars); the key is press tab";
+
+const NO_NUMBER: &str = "no: tab needs a name in quotes, or the number of a tab of the terminal";
 
 const NO_REACH: &str = "no: scroll needs X Y and how far: down, up, down 2 (pages), top, bottom, next section, \
                         \"words to go to\" or DX DY (pixels)";
@@ -276,6 +280,9 @@ fn a_wrong_line_says_what_is_wrong() {
             "no: open_scheme_refused: use an HTTP or HTTPS link or a mailto draft",
         ),
         ("tab", NO_NAME),
+        ("tab 0", NO_NUMBER),
+        ("tab 1000", NO_NUMBER),
+        ("tab 2 of the terminal", NO_NUMBER),
         ("tab \" \"", NO_NAME),
         ("tab \"a\\nb\"", NO_NAME),
         ("wait", "no: wait needs MS"),

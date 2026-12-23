@@ -2,7 +2,7 @@
 
 use freefall_lines::drawing::{Drawing, Shape};
 use freefall_lines::keys::joined;
-use freefall_lines::{Command, Deed, Hold, Verb};
+use freefall_lines::{Command, Deed, Hold, Tab, Verb};
 
 /// The user knows the beginning of a longer one.
 const MAX_NAME: usize = 40;
@@ -24,7 +24,8 @@ pub fn did(line: &Command) -> Option<String> {
         Verb::Use(_, Deed::Press) => named("Clicked", element),
         Verb::Use(_, Deed::Focus) => named("Went to", element),
         Verb::Open(what) => format!("Opened {what}"),
-        Verb::Tab(name) => named("Went to", name),
+        Verb::Tab(Tab::Named(name)) => named("Went to", name),
+        Verb::Tab(Tab::OfTheTerminal(nth)) => format!("Went to tab {nth} of the terminal"),
         Verb::Copy(_) => "Copied a picture".into(),
         Verb::Wait(_) => "Waited".into(),
         Verb::Inspect(_) => "Looked closer".into(),
@@ -98,6 +99,7 @@ mod tests {
             ("release mouse", "Let go of the mouse button"),
             ("open \"Notes\"", "Opened Notes"),
             ("tab \"Audio\"", "Went to \"Audio\""),
+            ("tab 3", "Went to tab 3 of the terminal"),
             ("wait 300", "Waited"),
             ("point 10 20 \"the menu\"", "Pointed at \"the menu\""),
             ("point #1", "Pointed at \"Save\""),

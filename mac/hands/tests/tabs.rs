@@ -27,7 +27,7 @@ mod ours {
     use std::time::Instant;
 
     use freefall_hands::{Action, Brake, Layout, MacFrames, MacWorkspace, Order, Quartz, Runner, Scope, Target};
-    use freefall_lines::Button;
+    use freefall_lines::{Button, Tab};
     use freefall_protocol::Mode;
     use freefall_system::{Desk, Mac, OwnWindows, Point};
     use objc2::MainThreadMarker;
@@ -112,10 +112,13 @@ mod ours {
         }
         assert_eq!(next().0, "4315672");
         // Each tab is a window of its own, with a bar of its own.
+        let shown = || {
+            let main = desk.elements(process.pid).element("AXMainWindow");
+            main.expect("one of them").text("AXTitle")
+        };
         for name in ["4", "2", "2"] {
-            run(Order::Tab(name.into()));
-            let shown = desk.elements(process.pid).element("AXMainWindow").expect("one of them");
-            assert_eq!(shown.text("AXTitle").as_deref(), Some(name));
+            run(Order::Tab(Tab::Named(name.into())));
+            assert_eq!(shown().as_deref(), Some(name));
         }
         println!("all of it works");
     }

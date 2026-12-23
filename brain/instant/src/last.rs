@@ -2,12 +2,13 @@
 //! one" says enough.
 
 use freefall_lines::keys::{Key, has_line_break, is_media};
-use freefall_lines::{Command, Reach, Verb};
+use freefall_lines::{Command, Reach, Tab, Verb};
 
 use crate::Intent;
 use crate::orders::by_steps;
 use crate::pattern::fits;
 use crate::scroll::{A_BIT, ANOTHER_PAGE};
+use crate::tab::numbered_again;
 
 /// How many seconds such a word is still about it.
 const FRESH: f64 = 15.0;
@@ -21,16 +22,16 @@ const DOWN: &[&str] = &["down", "baja [mas]", "sigue bajando"];
 
 /// Only of a page.
 const FURTHER: &[&str] = &["keep scrolling|going", "scroll more", "sigue"];
-const FURTHER_UP: &[&str] = &["[mas] arriba"];
-const FURTHER_DOWN: &[&str] = &["[mas] abajo"];
+const FURTHER_UP: &[&str] = &["[mas|para|hacia] arriba"];
+const FURTHER_DOWN: &[&str] = &["[mas|para|hacia] abajo"];
 /// Only of the sound and the brightness: after a page, "súbelo" is about a
 /// file.
 const LOUDER: &[&str] = &["subelo|subela [mas]", "mas alto|alta|fuerte"];
 const SOFTER: &[&str] = &["bajalo|bajala [mas]", "mas bajo|baja|flojo"];
-/// Of songs, and of the parts of a page. Not "otra vez": that may be the same
-/// song.
-const NEXT: &[&str] = &["next [one]", "[la] siguiente"];
-const PREVIOUS: &[&str] = &["previous [one]", "[la] anterior"];
+/// Of songs, of tabs, and of the parts of a page. Not "otra vez": that may be the
+/// same song.
+const NEXT: &[&str] = &["[the] next [one]", "[la] siguiente"];
+const PREVIOUS: &[&str] = &["[the] previous [one]", "[la] anterior"];
 const PLAY: &[&str] = &["play", "dale al play"];
 /// Of a text that waits to be sent.
 const SEND_IT: &[&str] = &[
@@ -56,7 +57,11 @@ pub struct Last {
 enum Act {
     Scroll(Reach),
     Key(Key),
-    /// It wrote a text, and nothing sent it.
+    /// It went to another tab of the same window, or to one of the terminal.
+    Tabs {
+        of_the_terminal: bool,
+    },
+    /// It wrote a text or put one there, and nothing sent it.
     Writes,
     /// It showed something of its own: a card, a bubble, a drawing.
     Shows,
@@ -72,6 +77,9 @@ impl Last {
         let media = |keys: &[Key]| keys.iter().find(|key| is_media(key)).map(|key| Act::Key(key));
         let act = match &line.verb {
             Verb::Scroll { by, .. } if *by != Reach::Pixels(0, 0) => Act::Scroll(by.clone()),
+            Verb::Press(keys) if is_a_paste(keys) => Act::Writes,
+            Verb::Press(keys) if goes_to_a_tab(keys) => Act::Tabs { of_the_terminal: false },
+            Verb::Tab(Tab::OfTheTerminal(_)) => Act::Tabs { of_the_terminal: true },
             Verb::Press(keys) => media(keys).unwrap_or(Act::Else),
             Verb::Type(text) if !has_line_break(text) => Act::Writes,
             Verb::Draw(_) | Verb::Point(..) => Act::Shows,
@@ -129,6 +137,8 @@ impl Last {
     /// What the words ask for after it. `little`: they also said "a bit".
     pub fn more(&self, words: &[&str], little: bool) -> Option<Intent> {
         let says = |ways: &[&[&str]]| ways.concat().iter().any(|pattern| fits(pattern, words));
+        // "Un poquito."
+        let is_the_same = || says(&[SAME]) || little && words.is_empty();
         let key = match &self.act {
             Act::Scroll(by) => {
                 let far = if little { A_BIT } else { 1.0 };
@@ -141,7 +151,7 @@ impl Last {
                     Reach::Pages(far)
                 } else if says(&[UP, FURTHER_UP]) {
                     Reach::Pages(-far)
-                } else if !says(&[SAME, ANOTHER, ANOTHER_PAGE, FURTHER]) {
+                } else if !is_the_same() && !says(&[ANOTHER, ANOTHER_PAGE, FURTHER]) {
                     return None;
                 } else if way(by) != 0.0 && (little || says(&[ANOTHER_PAGE])) {
                     Reach::Pages(way(by) * far)
@@ -151,6 +161,10 @@ impl Last {
                 return Some(Intent::Scroll(by));
             }
             Act::Key(key) => *key,
+            Act::Tabs { .. } if little => return None,
+            Act::Tabs { .. } if says(&[NEXT]) => return Some(Intent::Press("control+tab".into())),
+            Act::Tabs { .. } if says(&[PREVIOUS]) => return Some(Intent::Press("control+shift+tab".into())),
+            Act::Tabs { of_the_terminal } => return numbered_again(words, *of_the_terminal),
             Act::Writes => {
                 let may_go_on = says(&[SEND]);
                 return (may_go_on || says(&[SEND_IT])).then_some(Intent::Send { may_go_on });
@@ -158,7 +172,7 @@ impl Last {
             Act::Shows | Act::Stays | Act::Else => return None,
         };
         if let Some([less, more]) = level(key) {
-            let key = if says(&[SAME]) {
+            let key = if is_the_same() {
                 key
             } else if says(&[DOWN, SOFTER]) {
                 less
@@ -183,6 +197,19 @@ impl Last {
     pub fn is_unclear(&self, words: &[&str]) -> bool {
         let is_up_or_down = || [UP, DOWN].concat().iter().any(|pattern| fits(pattern, words));
         matches!(self.act, Act::Key(key) if level(key).is_none()) && is_up_or_down()
+    }
+}
+
+/// A text, or a picture for a program in a terminal.
+fn is_a_paste(keys: &[Key]) -> bool {
+    matches!(keys, ["cmd" | "control", "v"])
+}
+
+fn goes_to_a_tab(keys: &[Key]) -> bool {
+    match keys {
+        ["control", "tab"] | ["control", "shift", "tab"] => true,
+        ["cmd", key] => key.starts_with(|c: char| c.is_ascii_digit()),
+        _ => false,
     }
 }
 

@@ -1,7 +1,7 @@
 //! Longer requests that begin with opening an app: whether that runs at once,
 //! while a model reads all of it. A step too early is much worse than none.
 
-use freefall_instant::{Situation, first_app};
+use freefall_instant::{Intent, Situation, first_step};
 use freefall_kernel::Platform;
 use freefall_text::unicode::without_marks;
 
@@ -11,6 +11,8 @@ const ASKED: Situation = Situation {
     now: 100.0,
     last: None,
     overheard: false,
+    open: &[],
+    apps: &[],
 };
 const LIVE: Situation = Situation {
     overheard: true,
@@ -27,7 +29,10 @@ const APPS: &str = "safari|notas|notes|slack|spotify|calendario|calendar|mail|wh
 /// The name of the app that opens at once.
 fn at_once(said: &str, situation: &Situation) -> Option<String> {
     let is_there = |name: &String| APPS.split('|').any(|app| app == without_marks(&name.to_lowercase()));
-    first_app(said, situation).filter(is_there)
+    match first_step(said, situation)? {
+        Intent::Open(name) => Some(name).filter(is_there),
+        _ => None,
+    }
 }
 
 fn assert_at_once(situations: &[Situation], table: &[(&str, &[&str])]) {
