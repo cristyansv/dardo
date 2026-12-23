@@ -110,12 +110,6 @@ const LIFTS: [f64; 2] = [4.0, 12.0];
 /// The most a text event carries, in UTF-16 units.
 const CHUNK: usize = 20;
 
-/// How long the keys rest before each text event. Of those that come faster the
-/// Mac or the app drops some, and what was in them is missing. Measured with
-/// Claude Code in iTerm2 on an M2: 1 ms loses most of a long text, 2 ms some of
-/// it, 5 ms nothing. Twice that, for a slower Mac.
-const PACE: Duration = Duration::from_millis(10);
-
 /// With the button down. One single step would be no drag for many apps.
 fn way(button: Button, from: Point, to: Point) -> impl Iterator<Item = Input> {
     let far = from.distance(to);
@@ -178,11 +172,7 @@ pub fn plan(action: &Action, held: &Held, pointer: Point) -> Vec<Event> {
             let turns = turns(*by).flat_map(|(across, down)| [Input::Scroll { at, across, down }, Input::Rest(STEP)]);
             [Input::Move(at)].into_iter().chain(turns).map(event).collect()
         }
-        Action::Type(text) => {
-            // Before the first one too: another line may have typed just now.
-            let texts = chunks(text).into_iter().map(Input::Text);
-            texts.flat_map(|text| [Input::Rest(PACE), text]).map(event).collect()
-        }
+        Action::Type(text) => chunks(text).into_iter().map(Input::Text).map(event).collect(),
         Action::Press(keys) => press(keys, flags),
         Action::HoldMouse(_) if held.button.is_some() => vec![],
         Action::HoldMouse(button) => vec![event(Input::Down {
@@ -279,7 +269,6 @@ fn chunks(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::echo::apart;
 
     const SHIFT: u64 = 0x2_0000;
 
@@ -501,21 +490,6 @@ mod tests {
         held.note(&up(THERE), To::System);
         held.note(&Input::KeyUp("shift"), To::Process(42));
         assert!(held.is_empty() && !held.is_elsewhere(mac));
-    }
-
-    /// A prompt in a terminal lost whole parts of a text that came at once.
-    #[test]
-    fn a_long_text_goes_no_faster_than_an_app_takes_it() {
-        let typed = |text: &str| plan(&Action::Type(text.into()), &Held::default(), HERE);
-        let (rest, part) = (Input::Rest(PACE), Input::Text("a".repeat(20)));
-        let end = |text: &str| Input::Text(text.into());
-        let long = typed(&format!("{}b\n", "a".repeat(40)));
-        let paced = [&rest, &part, &rest, &part, &rest].map(Input::clone);
-        assert_eq!(inputs(&long), [&paced[..], &[end("b\n")]].concat());
-        // In a terminal the break at the end is still a key of its own.
-        let line = [end("b"), Input::KeyDown("return"), Input::KeyUp("return")];
-        assert_eq!(inputs(&apart(&long)), [&paced[..], &line].concat());
-        assert!(typed("").is_empty());
     }
 
     #[test]

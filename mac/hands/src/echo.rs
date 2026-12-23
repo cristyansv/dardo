@@ -2,6 +2,8 @@
 //!
 //! It reads all that has come as one piece. When it was busy, that is the text and the Return, and Claude Code and
 //! Codex take both for something pasted: the Return is a new line in it, and nothing was sent.
+//!
+//! A long text goes no faster than the terminal takes it.
 
 use std::borrow::Cow;
 use std::time::{Duration, Instant};
@@ -13,6 +15,13 @@ use freefall_system::{Desk, Handle};
 use crate::brake::Ticket;
 use crate::order::Refusal;
 use crate::plan::{Event, Input, To};
+
+/// How long the keys rest before each part of a text. Of those that come faster some are lost on their way, with what
+/// is in them. Measured with Claude Code in iTerm2 on an M2: 1 ms loses most of a long text, 2 ms some of it, 5 ms
+/// nothing. Twice that, for a slower Mac. An M3 Max lost nothing at any speed.
+const PACE: Duration = Duration::from_millis(10);
+/// It takes them as fast as they come.
+const APPLES: &str = "com.apple.Terminal";
 
 const LOOK: Duration = Duration::from_millis(10);
 /// A Return that comes sooner than anybody types is still a part of the text.
@@ -35,6 +44,14 @@ const NOT_THERE: &str = "the terminal does not show this text, so Return was not
                          have the keys: look, and click into the terminal first. If it never shows what is typed \
                          there, press return again";
 
+/// One that has the keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Terminal {
+    pub app: i32,
+    /// It loses what comes too fast.
+    is_slow: bool,
+}
+
 /// The app that gets these keys.
 pub fn app_of(desk: &dyn Desk, keys: To) -> Option<i32> {
     match keys {
@@ -46,14 +63,39 @@ pub fn app_of(desk: &dyn Desk, keys: To) -> Option<i32> {
 }
 
 /// The same, when that is a terminal.
-pub fn terminal(desk: &dyn Desk, keys: To) -> Option<i32> {
+pub fn terminal(desk: &dyn Desk, keys: To) -> Option<Terminal> {
     let app = app_of(desk, keys)?;
     let app = desk.apps().into_iter().find(|one| one.pid == app)?;
-    app.bundle.as_deref().is_some_and(is_terminal).then_some(app.pid)
+    let bundle = app.bundle.filter(|bundle| is_terminal(bundle))?;
+    Some(Terminal {
+        app: app.pid,
+        is_slow: bundle != APPLES,
+    })
+}
+
+impl Terminal {
+    /// These, so that all of them arrive there and the last Return is one.
+    pub fn takes(self, events: &[Event]) -> Cow<'_, [Event]> {
+        let events = apart(events);
+        if !self.is_slow {
+            return events;
+        }
+        // Before the first part too: another line may have typed just now.
+        let rests = |event: &Event| {
+            matches!(event.input, Input::Text(_)).then(|| Event {
+                input: Input::Rest(PACE),
+                ..event.clone()
+            })
+        };
+        let paced = events
+            .iter()
+            .flat_map(|event| rests(event).into_iter().chain([event.clone()]));
+        paced.collect::<Vec<_>>().into()
+    }
 }
 
 /// The break at the end of a text becomes a key of its own.
-pub fn apart(events: &[Event]) -> Cow<'_, [Event]> {
+fn apart(events: &[Event]) -> Cow<'_, [Event]> {
     let Some((last, before)) = events.split_last() else {
         return events.into();
     };
@@ -167,6 +209,15 @@ mod tests {
 
     const TERMINAL: i32 = 700;
     const SPOTLIGHT: i32 = 701;
+    const ITERM: i32 = 702;
+    const APPLES_OWN: Terminal = Terminal {
+        app: TERMINAL,
+        is_slow: false,
+    };
+    const ANOTHER: Terminal = Terminal {
+        app: ITERM,
+        is_slow: true,
+    };
     const RETURN: Input = Input::KeyDown("return");
 
     /// A terminal in front. It shows this once it was asked so many times.
@@ -284,27 +335,44 @@ mod tests {
     #[test]
     fn it_is_told_by_the_app_that_has_the_keys() {
         let (desk, _) = desk("$ ", 0);
-        assert_eq!(terminal(&desk, To::System), Some(TERMINAL));
-        assert_eq!(terminal(&desk, To::Process(TERMINAL)), Some(TERMINAL));
+        assert_eq!(terminal(&desk, To::System), Some(APPLES_OWN));
+        assert_eq!(terminal(&desk, To::Process(TERMINAL)), Some(APPLES_OWN));
         assert_eq!(terminal(&desk, To::Process(SPOTLIGHT)), None);
         assert_eq!(terminal(&desk, To::Nowhere), None);
         desk.say_who_types(Ok(Some(SPOTLIGHT)));
         assert_eq!(terminal(&desk, To::System), None, "it opened over the terminal");
+        desk.open_app(ITERM, "iTerm2", "com.googlecode.iterm2");
+        assert_eq!(terminal(&desk, To::Process(ITERM)), Some(ANOTHER));
+    }
+
+    fn takes(terminal: Terminal, texts: &[&str]) -> Vec<Input> {
+        let event = |text: &&str| Event {
+            input: Input::Text(text.to_string()),
+            flags: 0,
+        };
+        let events: Vec<_> = texts.iter().map(event).collect();
+        let taken = terminal.takes(&events);
+        taken.iter().map(|event| event.input.clone()).collect()
     }
 
     #[test]
     fn a_break_at_the_end_is_a_key_of_its_own() {
-        let inputs = |texts: &[&str]| -> Vec<Input> {
-            let event = |text: &&str| Event {
-                input: Input::Text(text.to_string()),
-                flags: 0,
-            };
-            let events: Vec<_> = texts.iter().map(event).collect();
-            apart(&events).iter().map(|event| event.input.clone()).collect()
-        };
         let text = |text: &str| Input::Text(text.into());
+        let inputs = |texts: &[&str]| takes(APPLES_OWN, texts);
         assert_eq!(inputs(&["one\ntwo", " three"]), [text("one\ntwo"), text(" three")]);
         let ends = [text("one\n"), text("two"), RETURN, Input::KeyUp("return")];
         assert_eq!(inputs(&["one\n", "two\n"]), ends);
+    }
+
+    /// A prompt in iTerm2 lost whole parts of a text that came at once.
+    #[test]
+    fn a_long_text_goes_no_faster_than_the_terminal_takes_it() {
+        let text = |text: &str| Input::Text(text.into());
+        let (one, two, rest) = (text("one"), text("two"), Input::Rest(PACE));
+        let ends = [RETURN, Input::KeyUp("return")];
+        let paced = [rest.clone(), one.clone(), rest, two.clone()];
+        assert_eq!(takes(ANOTHER, &["one", "two\n"]), [&paced[..], &ends].concat());
+        assert_eq!(takes(APPLES_OWN, &["one", "two\n"]), [&[one, two][..], &ends].concat());
+        assert_eq!(takes(ANOTHER, &[]), []);
     }
 }
