@@ -58,6 +58,7 @@ fn light(status: Status) -> Light {
     match status {
         Status::Listening | Status::Thinking | Status::Working => Light::Bright,
         Status::NeedsYou | Status::Asking => Light::Waits,
+        Status::Offline => Light::Offline,
         Status::Ready | Status::Starting | Status::Paused => Light::Off,
     }
 }
@@ -92,7 +93,7 @@ mod tests {
     use freefall_protocol::brain::Tokens;
 
     use super::*;
-    use crate::testing::samples::{NOW, blind, installed, ready, release, without_claude};
+    use crate::testing::samples::{NOW, blind, installed, ready, release, without_claude, without_internet};
 
     fn doing(label: Label) -> View {
         View {
@@ -179,6 +180,7 @@ mod tests {
             (broken(Fix::Again), Light::Waits, "Needs you"),
             (doing(Label::Listening), Light::Off, "Starting"),
             (View::default(), Light::Off, "Starting"),
+            (without_internet(), Light::Offline, "No internet"),
         ] {
             let first = &shown(&view).0[0];
             assert_eq!((&*first.words, first.mark), (words, Some(Mark::Dart(light))));

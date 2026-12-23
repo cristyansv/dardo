@@ -114,6 +114,18 @@ impl Stage {
         self.change(|scene| scene.moods.hears(hears, now));
     }
 
+    /// They do not want to be heard. Else it rests only because it cannot hear
+    /// them now.
+    pub fn mute(&mut self, is_muted: bool) {
+        self.change(|scene| scene.moods.mute(is_muted));
+    }
+
+    /// There is no internet, and these words say it for a moment. `None`:
+    /// there is.
+    pub fn offline(&mut self, words: Option<&str>, now: Instant) {
+        self.change(|scene| scene.moods.offline(words, now));
+    }
+
     /// How loud the user speaks, from 0 to 1.
     pub fn level(&mut self, level: f64) {
         let level = level.clamp(0.0, 1.0);
@@ -690,6 +702,7 @@ mod tests {
             for tell in [
                 |world: &mut World| world.stage.say("It is Tuesday.", world.at(10)),
                 |world: &mut World| world.stage.error("No connection", world.at(10)),
+                |world: &mut World| world.stage.offline(Some("No internet"), world.at(10)),
             ] {
                 let mut world = World::new();
                 world.draw("answer \"It is Tuesday.\"").unwrap();
@@ -698,7 +711,7 @@ mod tests {
                 begin(&mut world);
                 let heard: &[&str] = if n == 0 { &["Heard: open Notes"] } else { &[] };
                 assert_eq!(read(&world, 500), heard);
-                assert_ne!(world.mood(500), Mood::Error);
+                assert!(![Mood::Error, Mood::Offline].contains(&world.mood(500)));
             }
         }
     }
@@ -727,6 +740,38 @@ mod tests {
         world.stage.choose(Choices::default());
         world.stage.hint(None, None, world.at(7000));
         assert!(read(&world, 7000).is_empty());
+    }
+
+    #[test]
+    fn that_there_is_no_internet_is_said_when_there_is_no_more_to_say() {
+        let mut world = World::new();
+        world.stage.hint(Some("Say “open Notes”"), None, world.start);
+        world.stage.offline(Some("No internet"), world.start);
+        assert_eq!(read(&world, 3600), ["Warns: No internet"]);
+        world.stage.say("It is Tuesday.", world.at(100));
+        assert_eq!(read(&world, 3600), ["Said: It is Tuesday."]);
+        assert_eq!(
+            read(&world, 6000),
+            ["Hints: Say “open Notes”"],
+            "it was said for a moment"
+        );
+        assert!(world.scene().read(world.at(6000)).is_offline);
+        world.stage.offline(None, world.at(7000));
+        assert!(!world.scene().read(world.at(7000)).is_offline);
+    }
+
+    #[test]
+    fn who_waits_for_the_internet_reads_that_only_there() {
+        let mut world = World::new();
+        let there = Point::new(900.0, 30.0);
+        world.stage.hint(Some("No internet"), Some(there), world.start);
+        world.stage.offline(Some("No internet"), world.start);
+        assert_eq!(read(&world, 100), ["Hints: No internet"]);
+        assert_eq!(
+            world.scene().read(world.at(100)).goes_to,
+            Some(there),
+            "it does not come back"
+        );
     }
 
     #[test]

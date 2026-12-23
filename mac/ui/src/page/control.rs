@@ -74,6 +74,8 @@ pub enum Light {
     Bright,
     /// The user has to do something.
     Waits,
+    /// There is no internet.
+    Offline,
     Off,
 }
 

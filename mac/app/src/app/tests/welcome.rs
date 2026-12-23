@@ -160,11 +160,15 @@ async fn what_it_waits_for_is_where_it_lives() {
     settle().await;
     assert_eq!(waits(&world), at_the_icon("Loading, 62%"));
 
-    world.mac.offline.set(true);
+    world.internet(false).await;
     download.end(Err("no server answered".into()));
     settle().await;
-    assert_eq!(waits(&world), at_the_icon("No internet. I go on when it is back."));
-    sleep(Duration::from_secs(11)).await;
+    let offline = at_the_icon("No internet. I'll go on when it's back.");
+    assert_eq!(waits(&world), offline);
+    sleep(Duration::from_secs(3)).await;
+    assert_eq!((waits(&world), world.scene().is_offline), (offline, true));
+    sleep(Duration::from_secs(8)).await;
+    world.internet(true).await;
     let download = world.brains.download.take().unwrap();
     download.tell(0.63);
     settle().await;

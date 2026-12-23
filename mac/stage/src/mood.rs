@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use freefall_protocol::Label;
 
+use crate::life::earliest;
 use crate::stay::Stay;
 
 /// How long it shows that something is done.
@@ -18,6 +19,10 @@ pub(crate) enum Mood {
     Waking,
     Listening,
     Thinking,
+    /// There is no internet, and it says so.
+    Offline,
+    /// There still is none.
+    StillOffline,
     Working,
     Asking,
     Paused,
@@ -39,6 +44,10 @@ pub(crate) struct State {
 pub(crate) struct Moods {
     steady: State,
     brief: Option<(State, Stay)>,
+    /// `None`: there is internet.
+    offline: Option<(State, Stay)>,
+    /// They do not want to be heard, and it rests for that.
+    is_muted: bool,
     /// Since when it has something to do. `None`: it has nothing.
     busy: Option<Instant>,
     /// Whether an open microphone hears by now.
@@ -60,12 +69,32 @@ impl Moods {
         Moods {
             steady: State::new(Mood::Idle, "", now),
             brief: None,
+            offline: None,
+            is_muted: false,
             busy: None,
             hears: true,
         }
     }
 
+    /// As its light tells it.
     pub fn at(&self, now: Instant) -> State {
+        let does = self.does(now);
+        let Some((offline, stay)) = self.offline.as_ref().filter(|_| self.waits(does.mood)) else {
+            return does;
+        };
+        match stay.over(now) {
+            None => offline.clone(),
+            Some(over) => State::new(Mood::StillOffline, &offline.words, over),
+        }
+    }
+
+    /// Without internet nothing comes of what it does then, or not much.
+    fn waits(&self, does: Mood) -> bool {
+        matches!(does, Mood::Waking | Mood::Listening | Mood::Thinking) || does == Mood::Idle && !self.is_muted
+    }
+
+    /// The same, whether or not there is internet.
+    pub fn does(&self, now: Instant) -> State {
         let Some((brief, stay)) = &self.brief else {
             return self.steady.clone();
         };
@@ -80,20 +109,46 @@ impl Moods {
 
     /// When it changes by itself. `None`: it does not.
     pub fn changes(&self, now: Instant) -> Option<Instant> {
-        let (_, stay) = self.brief.as_ref()?;
-        stay.until().filter(|until| now < *until)
+        let ends = [&self.brief, &self.offline].map(|one| one.as_ref().and_then(|(_, stay)| stay.until()));
+        earliest(ends.map(|end| end.filter(|end| now < *end)))
     }
 
     /// Whether the pointer is on the words that came up then.
     pub fn point(&mut self, words: Option<Instant>, now: Instant) {
-        if let Some((brief, stay)) = &mut self.brief {
-            stay.point(words == Some(brief.since), now);
+        for (state, stay) in self.brief.iter_mut().chain(&mut self.offline) {
+            stay.point(words == Some(state.since), now);
         }
     }
 
-    /// What just happened does not matter any more.
+    /// What went wrong, for as long as its words are there to be read.
+    pub fn warns(&self, now: Instant) -> Option<&State> {
+        let is_there = |(_, stay): &&(State, Stay)| stay.over(now).is_none();
+        let error = self.brief.as_ref().filter(is_there);
+        let error = error.filter(|(state, _)| state.mood == Mood::Error);
+        error.or(self.offline.as_ref().filter(is_there)).map(|(state, _)| state)
+    }
+
+    /// Nobody reads any more what just happened.
     pub fn forget(&mut self) {
         self.brief = None;
+        if let Some((offline, stay)) = &mut self.offline {
+            *stay = Stay::of(Duration::ZERO, offline.since);
+        }
+    }
+
+    /// There is no internet, and these words say it for a moment. `None`:
+    /// there is.
+    pub fn offline(&mut self, words: Option<&str>, now: Instant) {
+        self.offline = words.map(|words| (State::new(Mood::Offline, words, now), Stay::to_read(words, now)));
+    }
+
+    /// Since when there is no internet, and what it says of that.
+    pub fn without_internet(&self) -> Option<&State> {
+        self.offline.as_ref().map(|(state, _)| state)
+    }
+
+    pub fn mute(&mut self, is_muted: bool) {
+        self.is_muted = is_muted;
     }
 
     /// Whether an open microphone hears by now.
@@ -124,7 +179,7 @@ impl Moods {
         let rests = matches!(mood, Mood::Idle | Mood::Waking | Mood::Listening);
         let interrupts = !rests && is_brief;
         if interrupts {
-            self.forget();
+            self.brief = None;
         }
         if interrupts || mood != self.steady.mood {
             self.steady = State::new(mood, words, now);
@@ -243,6 +298,80 @@ mod tests {
         moods.error("No", at(62_000));
         moods.forget();
         assert_eq!(moods.at(at(62_000)).mood, Mood::Working);
+    }
+
+    const OFFLINE: &str = "No internet";
+
+    #[test]
+    fn without_internet_that_shows_unless_it_has_more_to_tell() {
+        let now = Instant::now();
+        for (label, microphone, is_muted, mood) in [
+            (Label::Listening, false, false, Mood::Offline),
+            (Label::Listening, true, false, Mood::Offline),
+            (Label::Listening, true, true, Mood::Offline),
+            (Label::Thinking, false, true, Mood::Offline),
+            (Label::Listening, false, true, Mood::Idle),
+            (Label::Paused, false, false, Mood::Paused),
+            (Label::Working, false, false, Mood::Working),
+            (Label::Asking, false, false, Mood::Asking),
+        ] {
+            let mut moods = Moods::new(now);
+            moods.mute(is_muted);
+            moods.offline(Some(OFFLINE), now);
+            moods.label(label, microphone, now);
+            assert_eq!(moods.at(now).mood, mood, "{label:?}, {microphone}, {is_muted}");
+            moods.offline(None, now);
+            assert_eq!(moods.at(now), moods.does(now), "it is back at once");
+        }
+        let mut moods = Moods::new(now);
+        moods.label(Label::Listening, true, now);
+        moods.hears(false, now);
+        moods.offline(Some(OFFLINE), now);
+        assert_eq!(
+            (moods.at(now).mood, moods.does(now).mood),
+            (Mood::Offline, Mood::Waking)
+        );
+        moods.done(now);
+        assert_eq!(moods.at(now).mood, Mood::Done);
+        moods.error("No", now);
+        assert_eq!(moods.at(now).mood, Mood::Error);
+    }
+
+    #[test]
+    fn it_says_once_that_there_is_no_internet_and_then_only_shows_it() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut moods = Moods::new(start);
+        let warns = |moods: &Moods, ms: u64| moods.warns(at(ms)).map(|state| state.words.clone());
+        assert_eq!((warns(&moods, 0), moods.without_internet()), (None, None));
+        moods.offline(Some(OFFLINE), start);
+        // 3 seconds, and 11 letters.
+        assert_eq!(seen(&moods, at(3659)), (Mood::Offline, OFFLINE.to_owned()));
+        assert_eq!((warns(&moods, 3659), warns(&moods, 3660)), (Some(OFFLINE.into()), None));
+        assert_eq!(moods.changes(at(100)), Some(at(3660)));
+        assert_eq!(seen(&moods, at(3660)), (Mood::StillOffline, OFFLINE.to_owned()));
+        assert_eq!(moods.changes(at(3660)), None, "nothing is painted while it stays so");
+        assert_eq!(moods.without_internet().unwrap().since, start);
+    }
+
+    #[test]
+    fn its_words_about_the_internet_come_after_an_error_and_wait_for_the_pointer() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut moods = Moods::new(start);
+        moods.offline(Some(OFFLINE), start);
+        moods.error("No", at(100));
+        let warns = |moods: &Moods, ms: u64| moods.warns(at(ms)).map(|state| state.words.clone());
+        assert_eq!(warns(&moods, 100).as_deref(), Some("No"));
+        assert_eq!(moods.changes(at(100)), Some(at(3220)), "whichever is over first");
+        assert_eq!(warns(&moods, 3220).as_deref(), Some(OFFLINE));
+        moods.point(Some(start), at(3300));
+        assert_eq!(warns(&moods, 60_000).as_deref(), Some(OFFLINE));
+        moods.point(None, at(60_000));
+        assert_eq!(moods.changes(at(60_000)), Some(at(63_000)));
+        moods.forget();
+        assert_eq!((warns(&moods, 60_000), moods.changes(at(60_000))), (None, None));
+        assert_eq!(moods.at(at(60_000)).mood, Mood::StillOffline, "they have only read it");
     }
 
     #[test]

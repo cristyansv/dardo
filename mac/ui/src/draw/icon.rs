@@ -10,6 +10,8 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSAffineTransform, NSPoint, NSRect, NSSize};
 
+use super::symbols::symbol;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sign {
     /// It is hollow.
@@ -20,20 +22,24 @@ pub enum Sign {
     Works,
     /// A dot: the user has to look.
     Waits,
+    /// It makes room for the sign that macOS has for no internet.
+    Offline,
     /// It is hollow, and faint.
     Off,
 }
 
 /// As large as the others there.
 const SIDE: f64 = 18.0;
-/// Around the square of the dart.
-const EDGE: f64 = 1.0;
+/// The square of the dart, and where it has less room.
+const LARGE: NSRect = area(1.0, 1.0, 16.0);
+const SMALL: NSRect = area(-0.1, 5.2, 12.0);
 const OUTLINE: f64 = 1.3;
 /// Where its way begins and ends, as far down as to the right.
 const WAY: [f64; 2] = [12.3, 16.1];
 const WAY_WIDTH: f64 = 1.5;
 /// In the corner that the dart leaves free: its middle, and its radius.
 const DOT: (NSPoint, f64) = (NSPoint::new(14.7, 3.3), 2.3);
+const NO_INTERNET: (&str, f64) = ("wifi.slash", 8.0);
 const FAINT: f64 = 0.4;
 
 pub fn icon(sign: Sign) -> Retained<NSImage> {
@@ -41,15 +47,19 @@ pub fn icon(sign: Sign) -> Retained<NSImage> {
         let share = if sign == Sign::Off { FAINT } else { 1.0 };
         NSColor::blackColor().colorWithAlphaComponent(share).set();
         match sign {
-            Sign::Ready | Sign::Off => outline(&body()),
-            Sign::Hears => body().fill(),
+            Sign::Ready | Sign::Off => outline(&body(LARGE)),
+            Sign::Hears => body(LARGE).fill(),
             Sign::Works => {
-                body().fill();
+                body(LARGE).fill();
                 way().stroke();
             }
             Sign::Waits => {
-                body().fill();
+                body(LARGE).fill();
                 dot().fill();
+            }
+            Sign::Offline => {
+                body(SMALL).fill();
+                no_internet();
             }
         }
         true.into()
@@ -59,10 +69,14 @@ pub fn icon(sign: Sign) -> Retained<NSImage> {
     image
 }
 
-fn body() -> Retained<NSBezierPath> {
+const fn area(x: f64, y: f64, side: f64) -> NSRect {
+    NSRect::new(NSPoint::new(x, y), NSSize::new(side, side))
+}
+
+fn body(square: NSRect) -> Retained<NSBezierPath> {
     let place = NSAffineTransform::transform();
-    place.translateXBy_yBy(EDGE, EDGE);
-    place.scaleBy((SIDE - 2.0 * EDGE) / dart::SIDE);
+    place.translateXBy_yBy(square.origin.x, square.origin.y);
+    place.scaleBy(square.size.width / dart::SIDE);
     place.transformBezierPath(&NSBezierPath::bezierPathWithCGPath(&dart::dart()))
 }
 
@@ -92,13 +106,29 @@ fn dot() -> Retained<NSBezierPath> {
     NSBezierPath::bezierPathWithOvalInRect(NSRect::new(corner, NSSize::new(2.0 * radius, 2.0 * radius)))
 }
 
+/// In the same corner. It is sharp only on whole points.
+fn no_internet() {
+    let (name, points) = NO_INTERNET;
+    if let Some(sign) = symbol(name, points) {
+        let size = sign.size();
+        sign.drawInRect(NSRect::new(NSPoint::new(SIDE - size.width, 0.0), size));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use objc2_app_kit::NSBitmapImageRep;
 
     use super::*;
 
-    const SIGNS: [Sign; 5] = [Sign::Ready, Sign::Hears, Sign::Works, Sign::Waits, Sign::Off];
+    const SIGNS: [Sign; 6] = [
+        Sign::Ready,
+        Sign::Hears,
+        Sign::Works,
+        Sign::Waits,
+        Sign::Off,
+        Sign::Offline,
+    ];
 
     /// How much each of its pixels is covered, row by row.
     fn ink(sign: Sign) -> Vec<Vec<f64>> {

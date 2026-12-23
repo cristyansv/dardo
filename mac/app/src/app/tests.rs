@@ -3,6 +3,7 @@
 mod bringing;
 mod diary;
 mod hearing;
+mod internet;
 mod record;
 mod recording;
 mod updating;
@@ -230,6 +231,11 @@ impl World {
     /// They say something, and the brain hears of Live with it.
     async fn speak(&self, samples: &[i16]) {
         self.sound.speak(samples);
+        settle().await;
+    }
+
+    async fn internet(&self, is_there: bool) {
+        self.mac.online(is_there);
         settle().await;
     }
 

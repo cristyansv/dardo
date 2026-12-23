@@ -44,6 +44,10 @@ mod pictures {
             self.stage.notice(about, stops, Duration::from_secs(3), self.start);
         }
 
+        fn offline(&mut self) {
+            self.stage.offline(Some(OFFLINE), self.start);
+        }
+
         fn failed(&mut self, what: &str, tried: &[&str]) {
             let tried: Vec<String> = tried.iter().map(|&tried| tried.into()).collect();
             let landing = Landing::of_failure(&self.desk, what, &tried);
@@ -192,8 +196,9 @@ mod pictures {
             world.stage.hint(Some("Loading, 62%"), icon, next);
         }),
         ("no-internet", 1000, &|world| {
-            let text = "No internet. I go on when it is back.";
-            world.stage.hint(Some(text), Some(Point::new(480.0, 24.0)), world.start);
+            world.offline();
+            let icon = Some(Point::new(480.0, 24.0));
+            world.stage.hint(Some(OFFLINE), icon, world.start);
         }),
         ("where-it-lives", 1000, &|world| {
             world.stage.point(Point::new(480.0, 24.0), world.start);
@@ -203,6 +208,40 @@ mod pictures {
             world.stage.fly(Point::new(480.0, 60.0), world.start);
             world.stage.label(Label::Working, world.start);
             world.stage.say("It is in the other window.", world.start);
+        }),
+    ];
+
+    const OFFLINE: &str = "No internet. I'll go on when it's back.";
+
+    /// It says so for a moment, and then shows it whatever it does.
+    const WITHOUT: [Story; 8] = [
+        ("offline", 1000, &|world| world.offline()),
+        ("offline-still", 9000, &|world| world.offline()),
+        ("offline-heard", 9000, &|world| {
+            world.offline();
+            world.stage.microphone(true, world.start);
+            world.stage.level(0.65);
+        }),
+        ("offline-thinking", 9000, &|world| {
+            world.offline();
+            world.stage.label(Label::Thinking, world.start);
+        }),
+        ("offline-working", 9000, &|world| {
+            world.offline();
+            world.stage.label(Label::Working, world.start);
+        }),
+        ("offline-muted", 9000, &|world| {
+            world.offline();
+            world.stage.mute(true);
+        }),
+        ("offline-paused", 9000, &|world| {
+            world.offline();
+            world.stage.label(Label::Paused, world.start);
+        }),
+        ("offline-at-the-bottom", 700, &|world| {
+            world.offline();
+            world.stage.label(Label::Thinking, world.start - Duration::from_secs(1));
+            world.stage.point(Point::new(120.0, 150.0), world.start);
         }),
     ];
 
@@ -575,6 +614,7 @@ mod pictures {
         for scenes in [
             told(&frames),
             told(&COMPANION),
+            told(&WITHOUT),
             whole(&ROW),
             drawn(&DRAWINGS, AREA),
             read(&ABOUT, tall),

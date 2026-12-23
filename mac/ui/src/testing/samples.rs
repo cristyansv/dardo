@@ -237,6 +237,14 @@ pub fn ready() -> View {
     }
 }
 
+/// It hears them, and nothing comes of it yet.
+pub fn without_internet() -> View {
+    View {
+        is_offline: true,
+        ..ready()
+    }
+}
+
 /// One that is newer than this program will be for long.
 pub fn release() -> Release {
     let page = "https://github.com/manurueda/dardo/releases/tag/v9.0.1";

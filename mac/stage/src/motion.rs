@@ -111,8 +111,10 @@ impl Motion {
             }
         }
         let State { mood, since, .. } = scene.moods.at(now);
+        // Without internet it still hears them, and can be stopped.
+        let does = scene.moods.does(now).mood;
         let stands = self.speed == (0.0, 0.0) && self.tip.distance(pointer) < NEAR;
-        let waits = mood == Mood::Thinking && stands;
+        let waits = does == Mood::Thinking && stands;
         if self.going.is_none() && scene.follows_pointer(mood) && !waits {
             if jumps {
                 self.rest_at(rest);
@@ -131,7 +133,7 @@ impl Motion {
         };
         let shakes = while_new(Mood::Error, SHAKES);
         let burst = while_new(Mood::Done, BURST);
-        let heard = if mood == Mood::Listening { scene.voice } else { 0.0 };
+        let heard = if does == Mood::Listening { scene.voice } else { 0.0 };
         self.hear(heard, step);
         if ripple.is_some() || shakes.is_some() || burst.is_some() || self.voice != heard {
             changes = Some(now);
@@ -366,6 +368,19 @@ mod tests {
             Point::new(504.0, 120.0),
             "it is not in the way of who speaks"
         );
+    }
+
+    #[test]
+    fn without_internet_it_hears_and_can_be_stopped_as_ever() {
+        let mut world = World::new();
+        world.stage.offline(Some("No internet"), world.start);
+        world.stage.microphone(true, world.start);
+        world.stage.level(1.0);
+        assert_eq!(world.run(0..=500).voice, 1.0, "they see that it hears them");
+        world.stage.microphone(false, world.at(500));
+        world.stage.label(Label::Thinking, world.at(500));
+        world.pointer = Point::new(170.0, 170.0);
+        assert_eq!(world.run(500..=1500).pose.tip, REST, "the pointer can reach the button");
     }
 
     #[test]

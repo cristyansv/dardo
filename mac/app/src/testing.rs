@@ -85,8 +85,9 @@ pub struct FakeMac {
     pub installed: RefCell<Vec<String>>,
     pub clicks: Cell<u32>,
     pub locked: Cell<bool>,
-    /// It has no way to the internet.
-    pub offline: Cell<bool>,
+    is_online: Cell<bool>,
+    /// Who wants to know that, and whether they still do.
+    internet: RefCell<Option<(UnboundedSender<bool>, Weak<()>)>>,
     pub copied: RefCell<String>,
 }
 
@@ -138,7 +139,8 @@ impl FakeMac {
             installed: RefCell::new(vec!["Chat".into(), "Editor".into()]),
             clicks: Cell::default(),
             locked: Cell::default(),
-            offline: Cell::default(),
+            is_online: Cell::new(true),
+            internet: RefCell::default(),
             copied: RefCell::default(),
         }
     }
@@ -149,6 +151,20 @@ impl FakeMac {
 
     pub fn touch(&self, takeover: Takeover) {
         self.takeovers.borrow().as_ref().unwrap().send(takeover).unwrap();
+    }
+
+    /// Whether there is internet from now on.
+    pub fn online(&self, is_there: bool) {
+        self.is_online.set(is_there);
+        if let Some((told, _)) = &*self.internet.borrow() {
+            let _ = told.send(is_there);
+        }
+    }
+
+    /// Somebody still wants to know that.
+    pub fn is_watched(&self) -> bool {
+        let internet = self.internet.borrow();
+        internet.as_ref().is_some_and(|(_, running)| running.strong_count() > 0)
     }
 
     /// What it looks at now.
@@ -231,8 +247,12 @@ impl Mac for FakeMac {
         self.locked.get()
     }
 
-    fn is_online(&self) -> bool {
-        !self.offline.get()
+    fn internet(&self) -> (Running, UnboundedReceiver<bool>) {
+        let (told, news) = unbounded_channel();
+        let running = Rc::new(());
+        self.internet.replace(Some((told, Rc::downgrade(&running))));
+        self.online(self.is_online.get());
+        (Box::new(running), news)
     }
 
     fn copy(&self, text: &str) {

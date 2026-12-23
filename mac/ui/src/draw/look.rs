@@ -83,6 +83,7 @@ pub fn light(light: Light) -> [Shade; 5] {
     let [on_light, on_dark] = match light {
         Light::Usual | Light::Bright => [brand::DEEP, brand::LIGHT],
         Light::Waits => [brand::WAITS; 2],
+        Light::Offline => [brand::FAILED; 2],
         Light::Off => [brand::OFF; 2],
     };
     std::array::from_fn(|place| {

@@ -11,7 +11,7 @@ use crate::bubble::{Bubble, Voice};
 use crate::choices::Choices;
 use crate::life::Life;
 use crate::list::List;
-use crate::mood::{Mood, Moods};
+use crate::mood::{Mood, Moods, State};
 use crate::notice::Notice;
 use crate::plan::Plan;
 use crate::question::Question;
@@ -66,7 +66,8 @@ pub(crate) enum Says<'a> {
 }
 
 impl Scene {
-    /// A question comes first, and an error is often told in full too.
+    /// A question comes first, and an error is often told in full too. That
+    /// there is no internet can be why the user has to wait: it is said once.
     pub(crate) fn says(&self, now: Instant) -> Option<Says<'_>> {
         if let Some(question) = &self.question {
             return Some(Says::Question(question));
@@ -80,13 +81,13 @@ impl Scene {
         if !self.shows_companion() {
             return None;
         }
-        let state = self.moods.at(now);
-        if state.mood == Mood::Error {
+        let hint = self.hint.as_ref().map(|hint| &hint.bubble);
+        let is_news = |state: &&State| hint.is_none_or(|hint| hint.text != state.words);
+        if let Some(state) = self.moods.warns(now).filter(is_news) {
             let words = Bubble::new(&state.words, Voice::Warns, None, state.since);
             return Some(Says::Bubble(Cow::Owned(words)));
         }
-        let hint = self.hint.as_ref();
-        hint.map(|hint| Says::Bubble(Cow::Borrowed(&hint.bubble)))
+        hint.map(|hint| Says::Bubble(Cow::Borrowed(hint)))
     }
 
     /// Where the companion has to be for what it says. `None`: by the pointer.
@@ -175,6 +176,12 @@ impl Scene {
     pub(crate) fn stops(&self) -> Option<Instant> {
         let is_there = !self.wants() && self.shows_companion();
         self.moods.stops().filter(|_| is_there)
+    }
+
+    /// From when on there is a sign that there is no internet.
+    pub(crate) fn offline(&self) -> Option<Instant> {
+        let offline = self.moods.without_internet();
+        offline.filter(|_| self.shows_companion()).map(|state| state.since)
     }
 
     /// A hidden one comes out for that: nobody else would tell the user.

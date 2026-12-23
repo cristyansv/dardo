@@ -6,6 +6,7 @@ mod asking;
 mod bringing;
 mod diary;
 mod hearing;
+mod internet;
 mod live;
 mod patience;
 mod recording;
@@ -93,6 +94,9 @@ struct App {
     /// Of what they said or wrote last.
     tongue: Tongue,
     wants: Wants,
+    /// This Mac has a way to the internet. It shows a moment later that it has
+    /// none.
+    is_online: bool,
     /// Why nothing goes on until the user wants something again.
     broken: Option<Problem>,
     /// Why Claude Code did not come when they wanted it.
@@ -154,6 +158,9 @@ enum Request {
 enum Errand {
     Providers,
     Claude,
+    Internet,
+    /// Until it is sure that there is none.
+    Offline,
     Download,
     /// What the user said, as this Mac understands it.
     Words,
@@ -230,6 +237,7 @@ impl App {
             microphone: None,
             errands: Errands::default(),
             wants: Wants::default(),
+            is_online: true,
             broken: None,
             trouble: None,
             deaf: false,
@@ -252,6 +260,7 @@ impl App {
             is_replaced: false,
         };
         app.look_at_permissions();
+        app.watch_internet();
         app.show_as_chosen();
         app.say_if_updated();
         app.look_at_recordings();
@@ -357,6 +366,7 @@ impl App {
         // What they say may be a no to what is about to happen.
         let talks = self.is_unheard || self.wants.pressed.is_some();
         self.show.stage.hold(talks, now());
+        self.show_internet();
         self.fetch_speech_model();
         self.look_for_needs();
         self.look_for_updates();

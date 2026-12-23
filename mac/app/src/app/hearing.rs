@@ -9,14 +9,13 @@ use futures_util::StreamExt;
 use futures_util::stream::{once, poll_fn};
 use tokio::sync::mpsc::unbounded_channel;
 
+use super::internet::OFFLINE;
 use super::{App, Errand, then};
 use crate::ports::SpeechModel;
 use crate::view::Download;
 
 /// Before one that did not come is fetched again. It goes on where it was.
 const PAUSE: Duration = Duration::from_secs(10);
-
-const OFFLINE: &str = "No internet. I go on when it is back.";
 
 impl App {
     /// Once they have agreed, whatever else is missing: nothing takes so long.
@@ -81,7 +80,7 @@ impl App {
     fn downloaded(&mut self, spec: String, done: Result<(), String>) {
         self.errands.cancel(&Errand::Download);
         self.view.speech = self.ports.brains.speech_models();
-        let why = done.err().map(|why| match self.ports.mac.is_online() {
+        let why = done.err().map(|why| match self.is_online {
             true => format!("The speech model did not come: {why}. I try again by myself."),
             false => OFFLINE.into(),
         });

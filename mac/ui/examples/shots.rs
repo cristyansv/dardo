@@ -68,6 +68,7 @@ fn main() {
         ("muted", samples::muted(), &own, 1),
         ("broken", samples::broken(), &own, 0),
         ("loading", samples::loading(), &own, 0),
+        ("no-internet", samples::without_internet(), &own, 0),
         ("behind", samples::behind(), &own, 2),
         ("working", samples::working(), &own, 2),
         ("asks", asks, &own, 0),

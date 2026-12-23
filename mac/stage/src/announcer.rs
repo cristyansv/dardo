@@ -25,6 +25,8 @@ pub(crate) struct Announcer {
     heard: [Heard; 2],
     /// The list, as it was when it was said last.
     listed: Option<Listed>,
+    /// It said that there is no internet since then.
+    offline: Option<Instant>,
     said: Option<Instant>,
 }
 
@@ -58,8 +60,10 @@ impl Announcer {
     /// What of the scene is new since the last time.
     pub fn read(&mut self, scene: &Scene, now: Instant) -> Option<Announcement> {
         let state = scene.moods.at(now);
-        // Before it hears they would talk to nobody. Nothing is said of that.
-        let mood = Some(state.mood).filter(|mood| *mood != Mood::Waking).or(self.mood);
+        // Before it hears they would talk to nobody. Nothing is said of that,
+        // and that there is no internet is said in full.
+        let is_quiet = matches!(state.mood, Mood::Waking | Mood::Offline | Mood::StillOffline);
+        let mood = Some(state.mood).filter(|_| !is_quiet).or(self.mood);
         let before = std::mem::replace(&mut self.mood, mood);
         let wants = wants(scene);
         let told = std::mem::replace(&mut self.told, wants.as_ref().map(|(since, _)| *since));
@@ -77,13 +81,17 @@ impl Announcer {
                     plain(&answer.text.chars().skip(said).collect::<String>())
                 }
                 _ if is_soon => return None,
-                unsaid => match self.unlisted(scene, now) {
-                    Some((listed, words)) => {
+                unsaid => match (self.untold(scene), self.unlisted(scene, now)) {
+                    (Some(offline), _) => {
+                        self.offline = Some(offline.since);
+                        in_words(offline)
+                    }
+                    (None, Some((listed, words))) => {
                         self.listed = Some(listed);
                         words
                     }
-                    None if is_new && unsaid.is_none() => in_words(&state),
-                    None => return None,
+                    (None, None) if is_new && unsaid.is_none() => in_words(&state),
+                    (None, None) => return None,
                 },
             },
         };
@@ -98,13 +106,20 @@ impl Announcer {
             return None;
         }
         let answer = self.unsaid(scene, now).map(|(_, answer, _)| answer.due);
+        let offline = self.untold(scene).map(|_| self.calm(now));
         let list = self.unlisted(scene, now).map(|_| self.calm(now));
-        earliest([answer, list])
+        earliest([answer, offline, list])
     }
 
     /// From then on it can say what can wait.
     fn calm(&self, now: Instant) -> Instant {
         self.said.map_or(now, |said| (said + APART).max(now))
+    }
+
+    /// That there is no internet, when that has not been said.
+    fn untold<'a>(&self, scene: &'a Scene) -> Option<&'a State> {
+        let offline = scene.moods.without_internet();
+        offline.filter(|state| self.offline != Some(state.since))
     }
 
     /// The list there is, and what has not been said of it: all that is to do,
@@ -203,7 +218,7 @@ pub(crate) fn said(part: Part, step: &str) -> String {
 
 fn in_words(state: &State) -> String {
     match state.mood {
-        Mood::Error => format!("{NAME}: {}", state.words),
+        Mood::Error | Mood::Offline => format!("{NAME}: {}", state.words),
         Mood::Idle => format!("{NAME} is idle"),
         _ => format!("{NAME} is {}", inside(&state.words)),
     }
@@ -343,6 +358,37 @@ mod tests {
         let told = at_once("Dardo: Send “Hi” to Ana. Say “cancel” to stop");
         assert_eq!(world.said(14_600), told, "with how to stop it");
         assert_eq!(world.said(20_000), None, "once");
+    }
+
+    #[test]
+    fn it_says_once_that_there_is_no_internet_whatever_it_does() {
+        const OFFLINE: &str = "No internet. I'll go on when it's back.";
+        let mut world = World::new();
+        world.stage.microphone(true, world.at(0));
+        assert_eq!(world.said(0), calmly("Dardo is listening"));
+        world.stage.offline(Some(OFFLINE), world.at(500));
+        assert_eq!(world.said(500), None, "too soon after the last one");
+        assert_eq!(world.next(500), Some(world.at(1500)), "it does not get lost");
+        let told = calmly("Dardo: No internet. I'll go on when it's back.");
+        assert_eq!(world.said(1500), told);
+        assert_eq!((world.said(9000), world.next(9000)), (None, None), "once");
+        world.stage.offline(None, world.at(10_000));
+        assert_eq!(world.said(10_000), None, "it listens as before");
+
+        world.stage.microphone(false, world.at(12_000));
+        assert_eq!(world.said(12_000), calmly("Dardo is idle"));
+        world.stage.mute(true);
+        for (label, ms) in [
+            (Label::Listening, 20_000),
+            (Label::Paused, 30_000),
+            (Label::Working, 40_000),
+        ] {
+            world.stage.offline(None, world.at(ms));
+            world.stage.label(label, world.at(ms));
+            world.said(ms);
+            world.stage.offline(Some(OFFLINE), world.at(ms + 5000));
+            assert_eq!(world.said(ms + 5000), told, "{label:?}");
+        }
     }
 
     #[test]

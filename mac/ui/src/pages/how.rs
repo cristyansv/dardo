@@ -6,6 +6,7 @@ pub fn how(view: &View) -> String {
     let words = match view.status() {
         Status::Starting => return starting(view),
         Status::NeedsYou => "Needs you",
+        Status::Offline => "No internet",
         Status::Ready => "Muted",
         Status::Listening => "Listening",
         Status::Thinking => "Thinking",
