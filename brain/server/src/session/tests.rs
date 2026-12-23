@@ -363,6 +363,17 @@ async fn another_program_runs_lines_in_the_mode_it_picks() {
     assert!(wrong.unwrap_err().contains("not a command"));
 }
 
+/// Every app can paste a PNG.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_a_line_copies_reaches_the_app_as_a_png() {
+    let (world, _) = World::planning(json!({"mode": "drive"}), []);
+    let copy = json!({"op": "act", "lines": ["copy 20 30 64 48"]});
+    world.call(copy).await.unwrap();
+    let image = &world.app.heard("computer.commands")[0]["cmds"][0]["image"];
+    assert_eq!((&image["width"], &image["height"]), (&json!(64), &json!(48)));
+    assert!(image["png"].as_str().unwrap().starts_with("iVBORw0KGgo"), "{image}");
+}
+
 #[tokio::test(flavor = "local", start_paused = true)]
 async fn another_program_waits_for_what_runs_and_may_stop_it() {
     let world = busy(json!({}));

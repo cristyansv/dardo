@@ -10,8 +10,7 @@ use freefall_gate::{Action, Ask, AskedFor, Confirm, Reply, Verdict};
 use freefall_instant::Last;
 use freefall_kernel::{Frame, SessionClock};
 use freefall_lines::{Area, Command, Element, Point, Verb, sent};
-use freefall_picture::Picture;
-use freefall_planner::{GONE, Hands, Line, LineId, Marks, Posted, Ran, Report, moves_focus};
+use freefall_planner::{Copied, GONE, Hands, Line, LineId, Marks, Posted, Ran, Report, moves_focus};
 use freefall_protocol::brain::{self, CommandResult, InkDraw, InkShape, SafetyEvent, SafetyOutcome};
 use freefall_protocol::{AxPlace, ElementRef, Label, Mode, Say, WireCommand, WireImage, ev};
 use freefall_text::text::is_printable;
@@ -74,7 +73,7 @@ impl RunHands {
             }),
             ax_only: line.ax_only.then_some(true),
             sends: line.sends.then_some(true),
-            image: line.picture.map(|picture| image(&picture)),
+            image: line.picture.map(image),
             reach,
         }
     }
@@ -247,11 +246,11 @@ impl Confirm for RunHands {
     }
 }
 
-fn image(picture: &Picture) -> WireImage {
+fn image(copied: Copied) -> WireImage {
     WireImage {
-        png: BASE64_STANDARD.encode(picture.to_png()),
-        width: Some(picture.width as u32),
-        height: Some(picture.height as u32),
+        png: BASE64_STANDARD.encode(copied.png),
+        width: Some(copied.width),
+        height: Some(copied.height),
     }
 }
 
