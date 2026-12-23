@@ -1,11 +1,10 @@
-//! The user's own words, in the pieces of which a model writes them.
+//! The user's own words and what people say alone: where they stand in a text,
+//! and what they are worth there.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::orders::{Kind, Order};
-use super::vocabulary::Vocabulary;
+use super::pieces::{Begins, Pieces, Word};
 use crate::on_device::spelling::letters;
 
 /// What a letter of such a word is worth, against the logarithm of a chance.
@@ -22,38 +21,9 @@ const WORTH_OF_WHAT_IS_WRONG: f32 = 1.5;
 /// With two more, a misheard name of an app becomes that of another one.
 const WORTH_OF_A_UNIQUE_ONE: f32 = 8.0;
 
-/// The pieces of a model by their letters. Capitals, accents and spaces do not
-/// count: a model writes "stage" for STAGE and "Supa base" for Supabase.
-pub(super) struct Pieces {
-    letters: Vec<String>,
-    by_letters: HashMap<String, Vec<usize>>,
-    /// How each piece begins.
-    begins: Vec<Begins>,
-    /// What was asked for before: hundreds of words, and for every recording the
-    /// same ones.
-    words: RefCell<HashMap<String, Rc<Word>>>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Begins {
-    /// With a space, and then a word.
-    AWord,
-    /// In the middle of a word.
-    Within,
-    /// It has no letters, or is no text.
-    Neither,
-}
-
 pub(super) struct OwnWords<'a> {
     pieces: &'a Pieces,
     words: Vec<(Rc<Word>, Kind)>,
-}
-
-struct Word {
-    letters: String,
-    /// For each letter of the word, the pieces that go on from there, and how
-    /// many letters are written after each.
-    pieces: Vec<Vec<(usize, usize)>>,
 }
 
 /// In one of the words, while a text is written.
@@ -64,44 +34,6 @@ pub(super) struct Place {
     letters: usize,
     /// The token of the text with which it begins.
     pub from: usize,
-}
-
-impl Pieces {
-    pub fn new(vocabulary: &Vocabulary) -> Pieces {
-        let mut by_letters: HashMap<String, Vec<usize>> = HashMap::new();
-        let mut begins = vec![];
-        for (piece, text) in vocabulary.pieces().enumerate() {
-            let word = text.strip_prefix(' ').unwrap_or(text);
-            begins.push(match word.chars().next() {
-                Some(first) if !first.is_alphanumeric() => Begins::Neither,
-                None => Begins::Neither,
-                _ if word.len() < text.len() => Begins::AWord,
-                _ => Begins::Within,
-            });
-            if !word.is_empty() && word.chars().all(char::is_alphanumeric) {
-                by_letters.entry(letters(word)).or_default().push(piece);
-            }
-        }
-        Pieces {
-            letters: vocabulary.pieces().map(letters).collect(),
-            by_letters,
-            begins,
-            words: RefCell::default(),
-        }
-    }
-
-    /// Several words are written one by one: "cierra Slack", and not "cierras
-    /// lack".
-    fn word(&self, words: &str) -> Rc<Word> {
-        let mut known = self.words.borrow_mut();
-        if let Some(word) = known.get(words) {
-            return word.clone();
-        }
-        let parts: Vec<String> = words.split(' ').map(letters).collect();
-        let word = Rc::new(Word::new(&parts, self));
-        known.insert(words.into(), word.clone());
-        word
-    }
 }
 
 impl<'a> OwnWords<'a> {
@@ -144,7 +76,7 @@ impl<'a> OwnWords<'a> {
 
     /// The word is whole, and this piece does not go on with it.
     pub fn is_over(&self, place: Place, next: usize) -> bool {
-        self.words[place.word].0.pieces.len() == place.letters && self.pieces.begins[next] != Begins::Within
+        self.words[place.word].0.pieces.len() == place.letters && self.pieces.begins(next) != Begins::Within
     }
 
     pub fn worth(&self, place: Place) -> f32 {
@@ -194,11 +126,11 @@ impl<'a> OwnWords<'a> {
                 break;
             }
             let later = &text[at..];
-            let is_better = self.pieces.begins[*piece] == Begins::AWord && self.wrong(word, later) < wrong;
+            let is_better = self.pieces.begins(*piece) == Begins::AWord && self.wrong(word, later) < wrong;
             if is_better || self.there(later).is_some() {
                 return false;
             }
-            before += self.pieces.letters[*piece].chars().count();
+            before += self.pieces.letters(*piece).chars().count();
         }
         true
     }
@@ -218,7 +150,7 @@ impl<'a> OwnWords<'a> {
             if letters.len() > 2 * word.letters.len() {
                 break;
             }
-            letters += &self.pieces.letters[*piece];
+            letters += self.pieces.letters(*piece);
         }
         apart(&word.letters, &letters)
     }
@@ -231,7 +163,7 @@ impl<'a> OwnWords<'a> {
     }
 
     fn written(&self, text: &[usize]) -> String {
-        text.iter().map(|piece| &*self.pieces.letters[*piece]).collect()
+        text.iter().map(|piece| self.pieces.letters(*piece)).collect()
     }
 
     /// The text begins with one of the words, written in any way, and with so
@@ -244,38 +176,11 @@ impl<'a> OwnWords<'a> {
         let mut left = &*word.letters;
         for (tokens, piece) in text.iter().enumerate() {
             if left.is_empty() {
-                return (self.pieces.begins[*piece] != Begins::Within).then_some(tokens);
+                return (self.pieces.begins(*piece) != Begins::Within).then_some(tokens);
             }
-            left = left.strip_prefix(&*self.pieces.letters[*piece])?;
+            left = left.strip_prefix(self.pieces.letters(*piece))?;
         }
         left.is_empty().then_some(text.len())
-    }
-}
-
-impl Word {
-    /// No piece goes on from one of these parts into the next, and each begins
-    /// with a space.
-    fn new(parts: &[String], pieces: &Pieces) -> Word {
-        let mut ways: Vec<Vec<(usize, usize)>> = vec![];
-        for part in parts {
-            let before = ways.len();
-            let ends: Vec<usize> = part.char_indices().map(|(at, _)| at).chain([part.len()]).collect();
-            let from = |at: usize| {
-                let to = at + 1..ends.len();
-                let found = to.flat_map(|to| {
-                    let found = pieces.by_letters.get(&part[ends[at]..ends[to]]);
-                    found.into_iter().flatten().map(move |piece| (*piece, before + to))
-                });
-                found
-                    .filter(|(piece, _)| at > 0 || pieces.begins[*piece] == Begins::AWord)
-                    .collect()
-            };
-            ways.extend((0..ends.len() - 1).map(from));
-        }
-        Word {
-            letters: parts.concat(),
-            pieces: ways,
-        }
     }
 }
 
@@ -300,6 +205,7 @@ fn apart(word: &str, text: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use super::super::vocabulary::Vocabulary;
     use super::*;
 
     const PIECES: &str = "<end> 0\n▁Supa 1\n▁base 2\nBASE 3\n▁s 4\n▁ST 5\nage 6\ns 7\n. 8\n▁ 9\n▁Mó 10\nnica 11\nu 12\n▁stay 13\n▁bass 14\n";

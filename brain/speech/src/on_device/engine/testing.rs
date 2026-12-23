@@ -1,7 +1,8 @@
 //! A model that writes as it is told.
 
 use super::orders::{Kind, Order};
-use super::own_words::{OwnWords, Pieces};
+use super::own_words::OwnWords;
+use super::pieces::Pieces;
 use super::steps::{Decode, Step};
 use super::surest::{Known, Language};
 use super::vocabulary::Vocabulary;
