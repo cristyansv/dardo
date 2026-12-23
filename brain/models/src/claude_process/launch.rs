@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 use std::io;
 use std::process::Stdio;
+use std::time::Duration;
 
 use dardo_kernel::ModelError;
 use dardo_kernel::config::{CLAUDE, Env};
@@ -100,6 +101,7 @@ fn spawn(program: &Program, args: &[&str]) -> io::Result<ClaudeProcess> {
         errors,
         state: State::Idle,
         turns: 0,
+        began_after: Duration::ZERO,
         _folder: folder,
     })
 }

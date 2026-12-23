@@ -18,7 +18,10 @@ pub struct KeptClaude {
     system: Box<dyn Fn() -> String>,
     share: u32,
     process: Option<ClaudeProcess>,
-    /// The instructions that the process has: it gets them when it starts.
+    /// The one that takes its place. It starts in time, so that nobody waits for
+    /// that.
+    next: Option<ClaudeProcess>,
+    /// The instructions that both have: they get them when they start.
     told: String,
 }
 
@@ -41,8 +44,13 @@ impl KeptClaude {
             system: Box::new(system),
             share,
             process: None,
+            next: None,
             told: String::new(),
         }
+    }
+
+    fn start(&self) -> Result<ClaudeProcess, ModelError> {
+        self.claude.start(&self.model, self.effort.as_deref(), &self.told)
     }
 }
 
@@ -54,21 +62,25 @@ impl Conversation for KeptClaude {
     fn ready(&mut self) -> LocalBoxFuture<'_, Result<bool, ModelError>> {
         Box::pin(async move {
             let system = (self.system)();
+            if system != self.told {
+                (self.process, self.next, self.told) = (None, None, system);
+            }
             // An interrupted turn counts too.
             if let Some(process) = &mut self.process
-                && !(process.ready().await && process.turns < self.share && system == self.told)
+                && !(process.ready().await && process.turns < self.share)
             {
-                self.process = None;
+                self.process = self.next.take();
+                self.process.take_if(|next| !next.usable());
             }
-            let process = match &mut self.process {
-                Some(process) => process,
-                gone => {
-                    let process = self.claude.start(&self.model, self.effort.as_deref(), &system)?;
-                    self.told = system;
-                    gone.insert(process)
-                }
+            let turns = match &self.process {
+                Some(process) => process.turns,
+                None => self.process.insert(self.start()?).turns,
             };
-            Ok(process.turns == 0)
+            if turns >= self.share - self.share / 4 && self.next.is_none() {
+                // Whoever needs it learns why there is none.
+                self.next = self.start().ok();
+            }
+            Ok(turns == 0)
         })
     }
 
@@ -88,13 +100,14 @@ impl Conversation for KeptClaude {
 #[cfg(all(test, unix))]
 mod tests {
     use std::cell::RefCell;
+    use std::time::Duration;
 
     use super::*;
     use crate::claude_process::State;
     use crate::testing::{Stub, stand_still};
     use futures_util::{FutureExt, StreamExt, TryStreamExt};
     use serde_json::{Value, json};
-    use tokio::time::Instant;
+    use tokio::time::{Instant, timeout};
 
     const ANSWER: &str = "start; say \"$n\"; stop; result";
     /// Its first reply goes on until it is interrupted.
@@ -112,6 +125,13 @@ mod tests {
     async fn ask_and_drop(kept: &mut KeptClaude) {
         let first = kept.ask("go", &[], &StreamTiming::start()).next().await;
         assert_eq!(first, Some(Ok("1".into())));
+    }
+
+    /// Turns, until the one is there that comes after it.
+    async fn go_on_until_the_next(kept: &mut KeptClaude) {
+        while kept.ready().await.is_ok() && kept.next.is_none() {
+            ask(kept).await.unwrap();
+        }
     }
 
     /// What was sent, by its type.
@@ -218,6 +238,88 @@ mod tests {
         assert_eq!(kept.ready().await, Ok(false));
         assert_eq!(sent(&stub), ["user", "control_request"]);
         assert_eq!(stub.messages()[0]["message"]["content"][0]["text"], *text);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn one_that_still_starts_is_waited_for() {
+        let stub = Stub::claude(&format!("wait_for go; {LONG}"));
+        let mut kept = kept(&stub, 9);
+        kept.ready().await.unwrap();
+        let timing = StreamTiming::start();
+        assert!(kept.ask("go", &[], &timing).next().now_or_never().is_none());
+        let is_late = timeout(Duration::from_secs(50), kept.ready()).await.is_err();
+        assert!(is_late, "a new one would have to start, too");
+        let _clock = stand_still();
+        stub.tell("go");
+        assert_eq!(kept.ready().await, Ok(false));
+        assert_eq!(ask(&mut kept).await.unwrap(), "2");
+        assert_eq!(stub.seen("pids").len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn one_that_does_not_begin_its_turn_is_given_up() {
+        // One that has answered before takes no time to begin.
+        for (turns, limit) in [(0, 60), (1, 2)] {
+            let stub = Stub::claude(&format!("[ \"$n\" -gt {turns} ] && exec cat > /dev/null; {ANSWER}"));
+            let mut kept = kept(&stub, 9);
+            let clock = stand_still();
+            kept.ready().await.unwrap();
+            for _ in 0..turns {
+                ask(&mut kept).await.unwrap();
+            }
+            let timing = StreamTiming::start();
+            assert!(kept.ask("go", &[], &timing).next().now_or_never().is_none());
+            drop(clock);
+            let asked = Instant::now();
+            assert_eq!(kept.ready().await, Ok(true));
+            assert_eq!(asked.elapsed().as_secs(), limit, "after {turns} turns");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_next_one_is_there_before_it_is_needed() {
+        let stub = Stub::claude(ANSWER);
+        let mut kept = kept(&stub, 8);
+        for turn in 1..=8 {
+            assert_eq!(kept.ready().await, Ok(turn == 1));
+            assert_eq!(ask(&mut kept).await.unwrap(), turn.to_string());
+            let started = 1 + usize::from(turn > 6);
+            assert_eq!(stub.wait_seen("pids", started).await.len(), started, "at turn {turn}");
+        }
+        assert_eq!(kept.ready().await, Ok(true));
+        stub.wait_gone(0).await;
+        assert_eq!(ask(&mut kept).await.unwrap(), "1");
+        assert_eq!(stub.seen("pids").len(), 2, "it is that one");
+    }
+
+    #[tokio::test]
+    async fn the_next_one_is_for_one_that_fails_too() {
+        let stub = Stub::claude(ANSWER);
+        let words = Rc::new(RefCell::new("SYS"));
+        let now = words.clone();
+        let system = move || now.borrow().to_string();
+        let mut kept = KeptClaude::new(ClaudeCode::new(&stub.env()), "m", None, system, 4);
+        go_on_until_the_next(&mut kept).await;
+        kept.process.as_mut().unwrap().child.kill().await.unwrap();
+        assert_eq!(kept.ready().await, Ok(true));
+        assert_eq!(ask(&mut kept).await.unwrap(), "1");
+        assert_eq!(stub.seen("pids").len(), 2);
+        // Not when it is gone too, and not with what it was told before.
+        for (new_words, started) in [("SYS", 4), ("NEW", 6)] {
+            go_on_until_the_next(&mut kept).await;
+            stub.wait_seen("pids", started - 1).await;
+            match new_words {
+                "NEW" => drop(words.replace(new_words)),
+                _ => {
+                    kept.process.as_mut().unwrap().child.kill().await.unwrap();
+                    kept.next.as_mut().unwrap().child.kill().await.unwrap();
+                }
+            }
+            assert_eq!(kept.ready().await, Ok(true));
+            assert_eq!(ask(&mut kept).await.unwrap(), "1");
+            assert_eq!(stub.seen("pids").len(), started, "{new_words}");
+            assert_eq!(stub.seen("args").last().map(String::as_str), Some(new_words));
+        }
     }
 
     #[tokio::test(start_paused = true)]
