@@ -24,7 +24,7 @@ use freefall_protocol::brain::DrawEvent;
 
 use self::ended::Miss;
 pub(crate) use self::turned::Turned;
-use crate::card;
+use crate::card::answer_card;
 use crate::clocks::{Marks, Unseen};
 use crate::drawings::{Drawings, drawing_news};
 use crate::elements::{ElementStore, TABLE_WAIT};
@@ -244,8 +244,10 @@ impl Runner {
             return;
         };
         self.took_effect(&cmd, ran, frame).await;
+        // A model is told to write `answer` for what is long, and often says it.
         if self.parts.settings.draw
-            && let Some(card) = card::for_long_reply(&cmd)
+            && let Verb::Say(words) = &cmd.verb
+            && let Some(card) = answer_card(words)
         {
             let marks = Marks::at(self.parts.clock.now(), frame.t);
             self.attempt(self.plan(card, frame, marks), frame).await;

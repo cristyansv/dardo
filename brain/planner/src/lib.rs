@@ -32,6 +32,7 @@ mod testing;
 mod unread;
 mod verify;
 
+pub use card::answer_card;
 pub use circles::{AGAIN, Circles, Round};
 pub use clocks::Marks;
 pub use drawings::drawing_news;

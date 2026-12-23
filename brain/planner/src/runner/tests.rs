@@ -582,11 +582,16 @@ async fn a_long_reply_goes_on_the_card_too() {
         draw: true,
         ..settings()
     });
-    let long = format!("say \"{}\"", "word ".repeat(30));
+    let long = |verb: &str| format!("{verb} \"{}\"", "word ".repeat(30));
     let runner = world.runner();
-    LocalSet::new().run_until(runner.act(&[long])).await.unwrap();
+    let lines = [long("note"), long("say")];
+    LocalSet::new().run_until(runner.act(&lines)).await.unwrap();
     let ran = world.hands.ran();
-    assert!(ran.len() == 2 && ran[1].starts_with("answer \"word word"), "{ran:?}");
+    let cards: Vec<_> = ran.iter().filter(|line| line.starts_with("answer")).collect();
+    assert!(
+        cards.len() == 1 && cards[0].starts_with("answer \"word word"),
+        "{ran:?}"
+    );
     assert_eq!(runner.story.said().len(), 1);
     assert!(runner.turned().asks(), "no model wrote the card");
 }
