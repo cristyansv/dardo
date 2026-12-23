@@ -54,6 +54,8 @@ codes! {
     NoTargetApp = "no_target_app",
     /// The keys were to close something, and it is there still.
     NotClosed = "not_closed",
+    /// It does not reach an app behind the others. Nothing was done.
+    NotInBackground = "not_in_background",
     /// A tab was dragged, and is not where it was dropped.
     NotMoved = "not_moved",
     /// A text was typed into something that may take none.

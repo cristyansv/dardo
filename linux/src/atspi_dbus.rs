@@ -171,7 +171,7 @@ impl Source for DbusSource {
     fn do_action(&mut self, o: &ObjRef, preferred: &[&str]) -> Result<(), String> {
         let actions: Vec<(String, String, String)> = self.call(&o.bus, &o.path, ACTION, "GetActions", &())?;
         if actions.is_empty() {
-            return Err("bad_command: the element has no action".into());
+            return Err("not_in_background: the element has no action".into());
         }
         // GetActions lists the names in the desktop's language; GetName(i)
         // is the untranslated one that `preferred` holds.
@@ -180,7 +180,7 @@ impl Source for DbusSource {
         // Only a known press-like action: the first action of an unknown
         // element could do anything (delete, expand, open a menu).
         let index = press_action_index(actions.len(), &localized, untranslated, preferred)
-            .ok_or("bad_command: the element has no press action")?;
+            .ok_or("not_in_background: the element has no press action")?;
         let ok: bool = self.call(&o.bus, &o.path, ACTION, "DoAction", &(index,))?;
         if ok {
             Ok(())

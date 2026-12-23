@@ -77,7 +77,7 @@ pub fn ops(events: &[PlannedEvent]) -> Result<Vec<Op>, String> {
     Ok(out)
 }
 
-pub const BACKGROUND_REFUSAL: &str = "bad_command: background mode on Linux acts on elements only (press #N, type #N, focus #N); pointer and keys need drive mode";
+pub const BACKGROUND_REFUSAL: &str = "not_in_background: on Linux only elements are used there (press #N, type #N)";
 
 /// The hands of every mode but Drive.
 pub struct ElementsOnly;
@@ -92,6 +92,7 @@ impl Input for ElementsOnly {
 mod tests {
     use freefall_console::plan::{Mapping, plan};
     use freefall_lines::testing::line;
+    use freefall_protocol::NotDone;
 
     use super::*;
 
@@ -161,5 +162,6 @@ mod tests {
     fn without_drive_mode_the_pointer_stays_where_it_is() {
         let refused = ElementsOnly.post(&[PlannedEvent::MouseMove { x: 1.0, y: 1.0 }], Mode::Background, None);
         assert_eq!(refused, Err(BACKGROUND_REFUSAL.into()));
+        assert_eq!(NotDone::of(BACKGROUND_REFUSAL), Some(NotDone::NotInBackground));
     }
 }

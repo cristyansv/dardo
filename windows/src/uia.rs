@@ -258,7 +258,7 @@ pub fn plan_act(e: &UiaElement, deed: &Deed, current: Option<&str>) -> Result<Ui
         Deed::Press if field => UiaAct::Focus,
         // Only when no modern pattern is there: one action, chosen here, never a try-and-fall-through.
         Deed::Press if p.default_action => UiaAct::DefaultAction,
-        Deed::Press => return Err("bad_command: element has no press action".into()),
+        Deed::Press => return Err("not_in_background: the element has no press action".into()),
         Deed::Type(text) if p.value => {
             let current = current.ok_or("bad_command: could not read the current field value")?;
             UiaAct::SetValue(format!("{current}{text}"))

@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 
 use freefall_kernel::model::Space;
 use freefall_kernel::{Frame, Platform, language};
+use freefall_protocol::Mode;
 use freefall_text::pattern::{Flags, Pattern};
 use freefall_text::text::squash;
 
@@ -26,6 +27,9 @@ const OPEN_MACOS: &str = include_str!("prompts/open_macos.txt");
 const SHORTCUTS_MACOS: &str = include_str!("prompts/shortcuts_macos.txt");
 const SHORTCUTS_WINDOWS: &str = include_str!("prompts/shortcuts_windows.txt");
 const SHORTCUTS_LINUX: &str = include_str!("prompts/shortcuts_linux.txt");
+/// Instead of the shortcuts, where none reaches an app in the background.
+const BACKGROUND_WINDOWS: &str = include_str!("prompts/background_windows.txt");
+const BACKGROUND_LINUX: &str = include_str!("prompts/background_linux.txt");
 /// Said every turn in Background mode, because a model reaches for Spotlight
 /// first.
 pub const BACKGROUND: &str = include_str!("prompts/background.txt");
@@ -65,8 +69,11 @@ pub fn system(settings: &Settings, elements: bool) -> String {
 }
 
 fn act(settings: &Settings) -> String {
+    let is_behind = settings.mode == Mode::Background;
     let (os, modifier, shortcuts) = match settings.platform {
         Platform::Macos => ("macOS", "cmd", format!("{OPEN_MACOS}\n{SHORTCUTS_MACOS}")),
+        Platform::Windows if is_behind => ("Windows", "ctrl", BACKGROUND_WINDOWS.to_owned()),
+        Platform::Linux if is_behind => ("Linux", "ctrl", BACKGROUND_LINUX.to_owned()),
         Platform::Windows => ("Windows", "ctrl", SHORTCUTS_WINDOWS.to_owned()),
         Platform::Linux => ("Linux", "ctrl", SHORTCUTS_LINUX.to_owned()),
     };
@@ -247,7 +254,6 @@ mod tests {
     use crate::refusal::by_mode;
     use crate::testing::{element, frame_at, line_in, listed, settings};
     use freefall_lines::keys::{KEYS, is_media};
-    use freefall_protocol::Mode;
 
     /// The lines that a prompt shows, with numbers for X, Y and the like.
     fn shown(prompt: &str) -> Vec<String> {
@@ -299,7 +305,7 @@ mod tests {
     #[test]
     fn it_fits_the_computer_and_the_model() {
         for platform in [Platform::Macos, Platform::Windows, Platform::Linux] {
-            for mode in [Mode::Drive, Mode::Guide] {
+            for mode in [Mode::Drive, Mode::Background, Mode::Guide] {
                 for space in [Space::Pixels, Space::Norm1000] {
                     let settings = Settings {
                         mode,
@@ -336,6 +342,23 @@ mod tests {
             let text = system(&Settings { platform, ..settings() }, false);
             for key in KEYS.iter().filter(|key| is_media(key)) {
                 assert_eq!(text.contains(key), platform == Platform::Macos, "{key}");
+            }
+        }
+    }
+
+    /// Their apps take no shortcut in the background.
+    #[test]
+    fn on_windows_and_linux_it_advises_shortcuts_only_where_they_arrive() {
+        for platform in [Platform::Macos, Platform::Windows, Platform::Linux] {
+            for mode in [Mode::DryRun, Mode::Background] {
+                let settings = Settings {
+                    mode,
+                    platform,
+                    ..settings()
+                };
+                let advises = system(&settings, false).contains("press the item's shortcut");
+                let arrives = platform == Platform::Macos || mode != Mode::Background;
+                assert_eq!(advises, arrives, "{platform:?} {mode:?}");
             }
         }
     }

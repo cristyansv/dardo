@@ -86,7 +86,7 @@ pub fn messages(events: &[PlannedEvent]) -> Result<Vec<Msg>, String> {
                 }
             }
             PlannedEvent::MouseDown { button } | PlannedEvent::MouseUp { button } => {
-                let (x, y) = at.ok_or("bad_command: no point for the click")?;
+                let (x, y) = at.ok_or("not_in_background: no button is held there")?;
                 let (down, up, mk) = button_msgs(*button);
                 let msg = if matches!(e, PlannedEvent::MouseDown { .. }) {
                     buttons |= mk;
@@ -123,10 +123,10 @@ pub fn messages(events: &[PlannedEvent]) -> Result<Vec<Msg>, String> {
             PlannedEvent::KeyDown { key } | PlannedEvent::KeyUp { key } => {
                 let vk = match keys::virtual_key(key)? {
                     Vk::Code(vk) if keys::MODIFIER_VKS.contains(&vk) => {
-                        return Err("bad_command: a window in the background takes no shortcuts with modifiers".into());
+                        return Err("not_in_background: no shortcut with a modifier arrives there".into());
                     }
                     Vk::Code(vk) if keys::is_media(vk) => {
-                        return Err("bad_command: a window in the background takes no keys for sound and music".into());
+                        return Err("not_in_background: no key for sound or music arrives there".into());
                     }
                     Vk::Code(vk) => vk,
                     Vk::NeedsLayout(c) => {
@@ -185,6 +185,8 @@ pub fn point_lparam(x: i32, y: i32) -> isize {
 
 #[cfg(test)]
 mod tests {
+    use freefall_protocol::NotDone;
+
     use super::*;
 
     #[test]
@@ -288,7 +290,11 @@ mod tests {
     fn what_a_message_to_a_window_cannot_do_is_refused_in_background() {
         for key in ["control", "volumeup", "nexttrack"] {
             let refused = messages(&[PlannedEvent::KeyDown { key }]).unwrap_err();
-            assert!(refused.contains("in the background"), "{key}: {refused}");
+            assert_eq!(
+                NotDone::of(&refused),
+                Some(NotDone::NotInBackground),
+                "{key}: {refused}"
+            );
         }
     }
 
