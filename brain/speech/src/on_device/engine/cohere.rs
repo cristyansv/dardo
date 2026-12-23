@@ -15,7 +15,8 @@ use super::noise::Noise;
 use super::orders::orders;
 use super::own_words::{OwnWords, Pieces};
 use super::runtime::{open, open_encoder};
-use super::surest::{Decode, Known, Language, Step};
+use super::steps::{Decode, Step};
+use super::surest::{Known, Language};
 use super::vocabulary::Vocabulary;
 use super::{Engine, Hints, LoadError};
 
@@ -130,10 +131,8 @@ impl Decode for Writer<'_> {
         let mut written = values(self.decoder.session.run_with_options(&inputs[..], self.run)?);
         let scores = written.next();
         let scores = scores.ok_or_else(|| ort::Error::new("the decoder wrote nothing"))?;
-        Ok(Step {
-            scores: scores.try_extract_tensor()?.1.to_vec(),
-            past: written.collect(),
-        })
+        let scores = scores.try_extract_tensor()?.1.to_vec();
+        Ok(Step::new(scores, written.collect()))
     }
 
     fn before(&self, past: &Vec<DynValue>, last: usize) -> ort::Result<Vec<DynValue>> {
@@ -153,10 +152,7 @@ impl Engine for Cohere {
         let mut texts = vec![];
         for part in self.format.parts(wave) {
             let heard = self.hear(part, run)?;
-            let mut begun = Step {
-                scores: vec![],
-                past: empty_past(&self.decoder.session)?,
-            };
+            let mut begun = Step::new(vec![], empty_past(&self.decoder.session)?);
             let mut writer = Writer {
                 decoder: &mut self.decoder,
                 heard: &heard,
