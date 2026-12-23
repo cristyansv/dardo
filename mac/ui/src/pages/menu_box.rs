@@ -93,9 +93,7 @@ mod tests {
     use freefall_protocol::brain::Tokens;
 
     use super::*;
-    use crate::testing::samples::{
-        NOW, blind, installed, on_a_call, ready, release, without_claude, without_internet,
-    };
+    use crate::testing::samples::{NOW, blind, installed, on_a_call, ready, release, without_claude, without_internet};
 
     fn doing(label: Label) -> View {
         View {
