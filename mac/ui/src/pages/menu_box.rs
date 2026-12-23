@@ -93,7 +93,9 @@ mod tests {
     use freefall_protocol::brain::Tokens;
 
     use super::*;
-    use crate::testing::samples::{NOW, blind, installed, ready, release, without_claude, without_internet};
+    use crate::testing::samples::{
+        NOW, blind, installed, on_a_call, ready, release, without_claude, without_internet,
+    };
 
     fn doing(label: Label) -> View {
         View {
@@ -174,6 +176,7 @@ mod tests {
         for (view, light, words) in [
             (ready(), Light::Bright, "Listening"),
             (muted(), Light::Off, "Muted"),
+            (on_a_call(), Light::Off, "Zoom uses the microphone"),
             (doing(Label::Thinking), Light::Bright, "Thinking"),
             (doing(Label::Working), Light::Bright, "Working"),
             (doing(Label::Asking), Light::Waits, "Waiting for you"),
@@ -190,6 +193,7 @@ mod tests {
     #[test]
     fn live_is_as_they_left_it_whatever_goes_on() {
         assert!(shown(&ready()).is_on("Live") && !shown(&muted()).is_on("Live"));
+        assert!(shown(&on_a_call()).is_on("Live"), "nobody muted it");
         let holds_the_keys = |view: View| View {
             talk: Talk::Held,
             ..view
