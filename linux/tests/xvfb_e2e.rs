@@ -205,7 +205,7 @@ fn what_the_agent_types_is_not_taken_for_the_user() {
     hands.post(&escape, Mode::Drive, None).unwrap();
     let mut seen = vec![];
     wait_for("Escape", || {
-        seen.extend(monitor.drain());
+        seen.extend(monitor.drain().unwrap());
         seen.iter()
             .any(|event| event.kind == UserEventKind::KeyDown { escape: true })
     });

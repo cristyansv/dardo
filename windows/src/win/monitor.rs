@@ -9,6 +9,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use freefall_console::safety::UserEvent;
+use freefall_console::session::UNSEEN;
 use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -139,14 +140,13 @@ impl Monitor {
         Ok(Monitor { rx, thread })
     }
 
-    /// Everything the user did since the last call. If the hook thread died,
-    /// Esc twice can no longer be seen: report it as pressed (fail-safe).
-    pub fn drain(&self) -> Vec<UserEvent> {
-        let mut events: Vec<UserEvent> = self.rx.try_iter().collect();
-        if LOST.swap(false, Ordering::SeqCst) {
-            events.extend(hooks::hooks_lost(now()));
+    /// Everything the user did since the last call. An error: the hook thread
+    /// is gone, and with it Esc.
+    pub fn drain(&self) -> Result<Vec<UserEvent>, String> {
+        match LOST.load(Ordering::SeqCst) {
+            true => Err(UNSEEN.into()),
+            false => Ok(self.rx.try_iter().collect()),
         }
-        events
     }
 }
 

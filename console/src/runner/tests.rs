@@ -58,11 +58,10 @@ fn open(args: &Args) -> Result<Opened, String> {
                 tag: 0,
                 t,
             };
-            if is_enough {
-                vec![escape(1.0), escape(1.2)]
-            } else {
-                vec![]
-            }
+            Ok(match is_enough {
+                true => vec![escape(1.0), escape(1.2)],
+                false => vec![],
+            })
         }),
     })
 }

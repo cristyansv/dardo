@@ -49,7 +49,7 @@ fn with(mode: Mode, app: Option<&str>, platform: Platform, change: impl FnOnce(&
         max_width: 1280,
     };
     World {
-        client: Client::new(terms, link, backends, Box::new(move || theirs.take())),
+        client: Client::new(terms, link, backends, Box::new(move || Ok(theirs.take()))),
         brain,
         fakes,
         user,
@@ -619,15 +619,31 @@ fn the_user_goes_before_the_next_line() {
         looked.set(looked.get() + 1);
         let kind = UserEventKind::MouseDown;
         let is_then = looked.get() == 3;
-        is_then
-            .then_some(UserEvent { kind, tag: 0, t: 1.0 })
-            .into_iter()
-            .collect()
+        let event = is_then.then_some(UserEvent { kind, tag: 0, t: 1.0 });
+        Ok(event.into_iter().collect())
     });
     let results = world.does(&["press a", "press b", "press c"]);
     let interrupted = "bad_command: interrupted by the user";
     assert_eq!(results, ["ok", interrupted, interrupted]);
     assert_eq!(world.posted().len(), 2);
+}
+
+#[test]
+fn it_ends_when_nobody_would_see_the_user_stop_it() {
+    // How often it still saw them: not at all, or up to the second line.
+    for (seen, done) in [(0, 0), (2, 1)] {
+        let mut world = world(Mode::Background, Some("Notes")).at_work();
+        let looks = Cell::new(0);
+        world.client.user = Box::new(move || match looks.replace(looks.get() + 1) < seen {
+            true => Ok(vec![]),
+            false => Err(UNSEEN.into()),
+        });
+        world.brain.ask_for(&["type \"a\"", "type \"b\""], 1);
+        assert_eq!(world.client.pump(Duration::ZERO), Err(UNSEEN.into()));
+        assert_eq!(world.posted().len(), done);
+        // Nor does it begin with something else.
+        assert_eq!(world.client.ask("again"), Err(UNSEEN.into()));
+    }
 }
 
 #[test]

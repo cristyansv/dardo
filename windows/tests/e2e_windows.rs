@@ -193,7 +193,7 @@ fn the_hooks_tell_the_escape_of_the_user_from_that_of_the_agent() {
         }
         sleep(Duration::from_millis(200));
         let mut arbiter = InputArbiter::default();
-        let events = monitor.drain().into_iter();
+        let events = monitor.drain().unwrap().into_iter();
         events.map(|event| arbiter.observe(event, true)).collect::<Vec<_>>()
     };
     let agent = press_twice(EXTRA_INFO);
