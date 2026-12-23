@@ -171,6 +171,9 @@ pub struct FakeDesk {
     pub first: RefCell<Option<String>>,
     /// The orders that began.
     pub ordered: Rc<RefCell<Vec<String>>>,
+    /// What they said to cancel something, and whether that may have been the
+    /// work.
+    pub cancels: RefCell<Vec<(String, bool)>>,
     /// How long a line takes.
     pub takes: Cell<Duration>,
     /// How long a job takes, unless it is stopped.
@@ -266,6 +269,11 @@ impl Desk for FakeDesk {
                 came
             }),
         })
+    }
+
+    fn cancel(&self, words: &str, was_busy: bool) -> Option<Order> {
+        self.cancels.borrow_mut().push((words.into(), was_busy));
+        self.order(words)
     }
 
     fn first_step<'a>(&'a self, _: &'a str) -> LocalBoxFuture<'a, Option<String>> {

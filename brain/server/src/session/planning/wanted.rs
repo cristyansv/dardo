@@ -16,6 +16,8 @@ pub struct Wanted {
     pub asked: Option<AskedFor>,
     /// The order of theirs that it is for.
     pub trace: Trace,
+    /// What was done for it already and did not work, for the model.
+    pub tried: Option<String>,
 }
 
 pub enum What {
@@ -46,6 +48,7 @@ impl Wanted {
             pointer: None,
             asked: None,
             trace: Trace::default(),
+            tried: None,
         }
     }
 
@@ -56,6 +59,7 @@ impl Wanted {
             pointer: None,
             asked: None,
             trace: Trace::default(),
+            tried: None,
         }
     }
 }

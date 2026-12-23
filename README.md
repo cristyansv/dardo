@@ -139,6 +139,10 @@ and send it", "take a screenshot".
 - "**Stop**", or **Esc twice**, stops everything. When nothing runs and you are
   talking, as on a phone call, Esc twice mutes the microphone, and Esc twice again
   unmutes it.
+- "**Cancel**" stops everything, too, and then says no to what the app in front of
+  you asks, such as whether a tab may close. When something was running, you may
+  have meant that alone: then a question that you can write in stays until you say
+  it again.
 
 <p align="center">
   <picture>

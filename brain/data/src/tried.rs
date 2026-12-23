@@ -18,12 +18,13 @@ const SOON: i64 = 60_000;
 /// To the first action, without the time that they were asked whether it may.
 const SLOW: i64 = 3_000;
 
-/// Of a line that did not run. The user said so, or something else came in
-/// between, and nothing was wrong with it.
-const NO_REFUSAL: [&str; 6] = [
+/// Of a line that did not run. The user said so, something else came in between
+/// or there was nothing to do, and nothing was wrong with it.
+const NO_REFUSAL: [&str; 7] = [
     "skipped:",
     "not run:",
     "interrupted",
+    "nothing_to_cancel",
     "(not confirmed)",
     "(stopped by the user)",
     "(the user said something else)",

@@ -11,7 +11,7 @@ use std::future::pending;
 use std::panic::AssertUnwindSafe;
 use std::rc::{Rc, Weak};
 
-use dardo_data::By;
+use dardo_data::{By, End};
 use dardo_gate::{AskedFor, is_an_answer};
 use dardo_kernel::job::unless;
 use dardo_kernel::model::Space;
@@ -20,7 +20,7 @@ use dardo_kernel::{Conversation, Decider, egress};
 use dardo_live::Ordered;
 use dardo_planner::{Briefing, Minds, Outcome, Planner, Runner, drawing_news, untyped};
 use dardo_protocol::brain::DrawEvent;
-use dardo_protocol::{Label, Mode, Say, ev};
+use dardo_protocol::{Label, Mode, Origin, Say, ev};
 use futures_util::FutureExt;
 use tokio::task::{JoinHandle, spawn_local};
 use tokio::time::sleep;
@@ -112,6 +112,39 @@ impl Planning {
         Ok(())
     }
 
+    /// They said "cancel", and everything stopped: now what an app asks in front of
+    /// them goes, too. When it stays, a model looks at it. Before that it is no task,
+    /// and nobody waits for it.
+    pub fn cancel(self: &Rc<Self>, cancel: Instant, trace: Trace) {
+        let planning = self.clone();
+        spawn_local(async move {
+            let place = &planning.place;
+            let Some(turn) = place.floor.take_for(trace.clone()) else {
+                return;
+            };
+            // "Paused" says that something was stopped.
+            let rests = place.client.wire.label();
+            match cancel.run(place, turn).await {
+                Ordered::Unknown { tried, .. } => {
+                    let wanted = Wanted {
+                        tried,
+                        trace: trace.clone(),
+                        ..Wanted::new(cancel.title(), Origin::User)
+                    };
+                    if let Err(refusal) = trace.unless_begun(planning.begin(wanted).await) {
+                        place.error(refusal.code(), refusal.to_string());
+                    }
+                }
+                came => {
+                    trace.ends(End::Done);
+                    if came == Ordered::Nothing && !place.floor.is_busy() {
+                        place.client.rest(rests);
+                    }
+                }
+            }
+        });
+    }
+
     /// Whoever acts stops for something that the user asks for. Returns what they
     /// had typed themselves: nobody else would take it up again.
     pub async fn make_room(&self) -> Option<u64> {
@@ -131,7 +164,9 @@ impl Planning {
         place.terms.check(mode)?;
         let instant = match &wanted.what {
             // Whoever names a model wants that model to do it.
-            What::New { title, .. } if wanted.how.model.is_none() => Instant::read(title, wanted.pointer, false, place),
+            What::New { title, .. } if wanted.how.model.is_none() && wanted.tried.is_none() => {
+                Instant::read(title, wanted.pointer, false, place)
+            }
             _ => None,
         };
         let way = match instant {
@@ -149,6 +184,9 @@ impl Planning {
                 task
             }
         };
+        if let Some(line) = wanted.tried {
+            self.tried.replace(Some((task, line)));
+        }
         let cause = match (wanted.asked, place.board.is_by_user(task)) {
             (Some(asked), _) => Cause {
                 task: self.title(task),
@@ -305,6 +343,7 @@ impl Planning {
                     place.client.wire.tell(ev::SAY, &Say { text: told.into() });
                     Ending::Done
                 }
+                Ordered::Nothing => Ending::Done,
                 Ordered::Failed(why) => self.gave_up(task, instant::CODE, why),
                 Ordered::Unknown { why, tried } => {
                     drop(run);
@@ -437,7 +476,6 @@ mod tests {
     use dardo_kernel::model::Cause;
     use dardo_kernel::testing::{Reply, ScriptedModel};
     use dardo_kernel::{Config, Model, ModelError, Turn as Asked};
-    use dardo_protocol::Origin;
     use dardo_text::text::len;
     use futures_util::future::join;
     use futures_util::stream::LocalBoxStream;

@@ -47,6 +47,11 @@ pub enum Order {
     Open(String),
     /// A tab or a window, as the user calls it.
     Tab(Tab),
+    /// What the app in front asks goes away. `any`: also when there is something
+    /// to write in it.
+    Cancel {
+        any: bool,
+    },
     /// A picture in PNG for the clipboard.
     Copy(Vec<u8>),
 }

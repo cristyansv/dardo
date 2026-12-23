@@ -1,4 +1,5 @@
 mod aside;
+mod cancels;
 mod closes;
 mod moves;
 mod tab;
@@ -252,6 +253,7 @@ fn a_guide_never_acts() {
         using(use_of(&button, Deed::Press)),
         Order::Open("Notes".into()),
         Order::Tab(Tab::Named("Notes".into())),
+        Order::Cancel { any: true },
         Order::Copy(PNG.into()),
     ] {
         assert_eq!(code(world.run(order, &everywhere(Mode::Guide))), Err("guide_mode"));
@@ -1176,6 +1178,7 @@ fn an_order_from_before_a_stop_does_nothing() {
         Order::Act(click(INSIDE)),
         Order::Open("Notes".into()),
         Order::Tab(Tab::Named("Notes".into())),
+        Order::Cancel { any: true },
         Order::Copy(PNG.into()),
         using(use_of(&button, Deed::Press)),
     ] {

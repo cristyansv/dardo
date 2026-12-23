@@ -8,6 +8,7 @@ use objc2_app_kit::{
     NSVisualEffectState, NSVisualEffectView, NSWorkspace,
 };
 use objc2_foundation::NSRect;
+use objc2_quartz_core::kCACornerCurveContinuous;
 
 use super::look::{EDGE, GLASS, INK, RIM, SOLID, Theme};
 use super::plates::draw_plate;
@@ -81,6 +82,7 @@ pub fn pane(glass: Glass, content: &NSView, mtm: MainThreadMarker) -> Retained<N
     // colours with those of the screen.
     let blur = match glass {
         Glass::Panel(round) => {
+            cut(&all, round);
             let blur = Blur::new(mtm);
             blur.round(round);
             blur.view
@@ -95,6 +97,21 @@ pub fn pane(glass: Glass, content: &NSView, mtm: MainThreadMarker) -> Retained<N
         all.addSubview(view);
     }
     all
+}
+
+/// Nothing in it is seen outside of its corners. macOS draws a shadow and a
+/// line around a window in the shape of all that is in it, and the glass of
+/// macOS has a faint shadow in its corners while the user is at it: without
+/// this, that line is square.
+fn cut(all: &NSView, round: f64) {
+    all.setWantsLayer(true);
+    all.setClipsToBounds(true);
+    if let Some(layer) = all.layer() {
+        layer.setCornerRadius(round);
+        // As those of a `plate`.
+        // SAFETY: a constant of QuartzCore.
+        layer.setCornerCurve(unsafe { kCACornerCurveContinuous });
+    }
 }
 
 /// A plate for what stands at the side of a window.

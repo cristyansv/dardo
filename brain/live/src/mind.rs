@@ -226,6 +226,7 @@ impl Mind {
                 Ordered::Done(line) => (format!("That is done: {line}."), None),
                 Ordered::Waits { why, told } => (format!("{why} They have read that."), Some(told.into())),
                 Ordered::Failed(why) => (format!("That did not work: {why}"), Some(why)),
+                Ordered::Nothing => return None,
                 Ordered::Unknown { tried, .. } => {
                     if let Some(tried) = tried {
                         self.history.tell(format!("[Dardo note] That did not work: {tried}"));

@@ -139,6 +139,73 @@ async fn an_order_that_says_it_all_runs_by_itself() {
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
+async fn a_cancel_takes_away_what_an_app_asks() {
+    let (world, live) = world(json!({"mode": "drive", "capabilities": ["cancel"]}), config());
+    let desk = desk(&world, &live).await;
+    let mut run = 0;
+    for (error, was_busy, line, told) in [
+        (
+            None,
+            false,
+            "cancel any",
+            "Done(\"cancel what an app asks in front of them (ok)\")",
+        ),
+        (None, true, "cancel", "Done("),
+        // The stop has worked, so they hear of no error.
+        (Some("nothing_to_cancel"), false, "cancel any", "Nothing"),
+        (Some("app_not_ready"), false, "cancel any", "Nothing"),
+        (
+            Some("not_closed"),
+            false,
+            "cancel any",
+            "Unknown { why: \"“Cancela.” did not run: it is still open\", tried: Some(\"cancel what an app asks in \
+             front of them (error: not_closed",
+        ),
+    ] {
+        world.app.fails.borrow_mut().extend(error);
+        let order = desk.cancel("Cancela.", was_busy).unwrap();
+        assert_eq!(world.app.lines().len(), run, "everything stops first");
+        let came = format!("{:?}", order.run.await);
+        run += 1;
+        assert!(came.starts_with(told), "{came}");
+        assert_eq!(world.app.lines()[run - 1..], [line]);
+    }
+    // Nobody has to see the screen for it.
+    world.place.screen.held(Some("a password".into())).unwrap();
+    let order = desk.cancel("cancel", false).unwrap();
+    assert!(!order.is_harmless && matches!(order.run.await, Ordered::Done(_)));
+    let _turn = desk.take_turn().unwrap();
+    assert_eq!(desk.cancel("cancel", false).unwrap().run.await, Ordered::Nothing);
+    assert_eq!(world.app.lines().len(), run + 1, "something else acts");
+}
+
+/// They had begun to say it when that job was still at work.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn a_cancel_may_be_for_a_job_that_is_over_by_now() {
+    let (world, live) = world(json!({"mode": "drive", "capabilities": ["cancel"]}), config());
+    let desk = desk(&world, &live).await;
+    for (is_at_work, line) in [(true, "cancel"), (false, "cancel any")] {
+        let job = is_at_work.then(|| desk.take_turn().unwrap());
+        desk.tell(News::Talking(true));
+        drop(job);
+        desk.cancel("cancel", false).unwrap().run.await;
+        assert_eq!(world.app.lines().last().unwrap(), line);
+    }
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn only_an_app_that_can_cancel_is_told_to() {
+    for asked in [
+        json!({"mode": "drive"}),
+        // There, nothing is touched.
+        json!({"mode": "guide", "capabilities": ["cancel"]}),
+    ] {
+        let (world, live) = world(asked, config());
+        assert!(desk(&world, &live).await.cancel("cancel", false).is_none());
+    }
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
 async fn what_somebody_dictates_is_never_lost() {
     let asked = json!({"mode": "drive", "capabilities": ["ax.focus", "draw"]});
     let (world, live) = world(asked, judged_by_words());

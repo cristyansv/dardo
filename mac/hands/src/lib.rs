@@ -20,6 +20,7 @@ mod pages;
 mod places;
 mod plan;
 mod poster;
+mod question;
 mod runner;
 mod sections;
 mod shortcuts;

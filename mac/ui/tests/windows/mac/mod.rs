@@ -1,4 +1,5 @@
 mod app;
+mod corners;
 mod hotkeys;
 mod list;
 mod look;
@@ -55,6 +56,8 @@ const TESTS: &[Test] = tests! {
         the_most_that_a_day_can_use_fits_in_the_menu
         everything_one_can_use_has_a_name_to_be_spoken
         a_window_is_as_high_as_its_page;
+    corners:
+        the_line_around_the_box_follows_its_corners;
     app:
         the_shortcut_opens_the_box_under_the_menu_bar_and_closes_it
         the_box_grows_downwards_for_what_is_wrong

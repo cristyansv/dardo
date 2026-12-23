@@ -146,18 +146,24 @@ impl Desk for LiveDesk {
             if order.needs_an_app() {
                 place.next_by(By::Live);
             }
-            let lines = match order.lines(&place).await {
-                Ok(Some(lines)) => lines,
-                Ok(None) => {
-                    let why = order.has_no_place();
-                    return Ordered::Unknown { why, tried: None };
-                }
-                Err(why) => return Ordered::Failed(why),
-            };
-            let ended = place.act(Rc::new(turn), Asked::once(order.cause(true)), lines).await;
-            order.came(&place, ended.map_err(|refusal| refusal.to_string())).await
+            order.run(&place, turn).await
         });
         Some(Order { is_harmless, run })
+    }
+
+    fn cancel(&self, words: &str, was_busy: bool) -> Option<Order> {
+        let cancel = Instant::cancels(words, was_busy || self.spoken.was_busy(), &self.place)?;
+        let (place, trace) = (self.place.clone(), self.spoken.cancels(words));
+        let run = Box::pin(async move {
+            match place.floor.take_for(trace) {
+                Some(turn) => cancel.run(&place, turn).await,
+                None => Ordered::Nothing,
+            }
+        });
+        Some(Order {
+            is_harmless: false,
+            run,
+        })
     }
 
     fn first_step<'a>(&'a self, words: &'a str) -> LocalBoxFuture<'a, Option<String>> {

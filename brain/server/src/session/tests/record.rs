@@ -116,6 +116,19 @@ async fn it_says_how_they_stopped_it() {
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
+async fn what_a_cancel_did_beside_the_stop_is_there_too() {
+    for (spoken, by, how) in [(false, By::Typed, End::ByHand), (true, By::Voice, End::ByVoice)] {
+        let world = busy(cancelling("drive")).recorded();
+        world.app.fails.borrow_mut().push_back("nothing_to_cancel");
+        world.types("tidy up", false).await;
+        world.types("cancela", spoken).await;
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(world.told(), [typed("tidy up", how), ("cancela".into(), by, End::Done)]);
+        assert_eq!(came(&world.orders()[1]), ["cancel: error: nothing_to_cancel"]);
+    }
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
 async fn what_made_room_for_an_order_goes_on_as_one_of_its_own() {
     let (world, _) = announcing("drive", [endless(), "press cmd+return\nDONE".into()]);
     let world = world.recorded();

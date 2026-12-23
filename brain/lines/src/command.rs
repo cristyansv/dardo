@@ -53,6 +53,11 @@ pub enum Verb {
     /// An app, a folder or a link.
     Open(String),
     Tab(Tab),
+    /// What an app asks in front of the user goes away. `any`: also when there
+    /// is something to write in it, which is lost then.
+    Cancel {
+        any: bool,
+    },
     /// This part of the picture goes to the clipboard.
     Copy(Area),
     /// Milliseconds.
@@ -175,7 +180,8 @@ impl Command {
     /// whatever is there, and get the user out when nobody can see it.
     pub fn is_about_the_screen(&self) -> bool {
         match &self.verb {
-            Verb::Open(_) | Verb::Tab(_) | Verb::Release(_) | Verb::Erase(_) | Verb::Clear => false,
+            Verb::Open(_) | Verb::Tab(_) | Verb::Cancel { .. } => false,
+            Verb::Release(_) | Verb::Erase(_) | Verb::Clear => false,
             Verb::Press(keys) => keys[..] != ["escape"] && !keys.iter().all(|key| is_media(key)),
             Verb::Draw(drawing) => drawing.shape != Shape::Answer,
             _ => self.effect() != Effect::None,
@@ -222,7 +228,7 @@ impl Command {
         match self.verb {
             Verb::Click { .. } | Verb::Double(_) | Verb::Drag { .. } | Verb::Scroll { .. } => Effect::Acts,
             Verb::Type(_) | Verb::Press(_) | Verb::Hold(_) | Verb::Use(..) => Effect::Acts,
-            Verb::Open(_) | Verb::Tab(_) | Verb::Copy(_) => Effect::Acts,
+            Verb::Open(_) | Verb::Tab(_) | Verb::Cancel { .. } | Verb::Copy(_) => Effect::Acts,
             Verb::Move(_) | Verb::Release(_) => Effect::Prepares,
             Verb::Point(..) | Verb::Draw(_) | Verb::Erase(_) | Verb::Clear => Effect::Shows,
             Verb::Wait(_) | Verb::Inspect(_) => Effect::None,
@@ -280,6 +286,8 @@ impl Display for Verb {
             Verb::Use(target, Deed::Type(text)) => write!(f, "type {target} {}", quote(text)),
             Verb::Open(what) => write!(f, "open {}", quote(what)),
             Verb::Tab(tab) => write!(f, "tab {tab}"),
+            Verb::Cancel { any: false } => write!(f, "cancel"),
+            Verb::Cancel { any: true } => write!(f, "cancel any"),
             Verb::Copy(area) => write!(f, "copy {area}"),
             Verb::Wait(ms) => write!(f, "wait {ms}"),
             Verb::Inspect(area) => write!(f, "inspect {area}"),
@@ -364,6 +372,7 @@ mod tests {
             "open \"https://example.com\"",
             "tab \"notes\"",
             "press playpause",
+            "cancel",
             "answer \"Close it\"",
             "say \"Close it\"",
             "clear",

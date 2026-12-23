@@ -48,6 +48,8 @@ pub type Unread = Rc<dyn Fn(Instant, &str)>;
 pub struct About {
     /// The line that waited for them when they began.
     pub question: Option<Question>,
+    /// Whether something was at work then.
+    pub was_busy: bool,
     /// Where they pointed at the end.
     pub pointer: Option<Point>,
     /// When that was.
@@ -63,6 +65,7 @@ struct Recording {
     /// The user went on for too long, so nothing of it is kept.
     too_long: bool,
     asked: Option<Question>,
+    was_busy: bool,
 }
 
 impl Talk {
@@ -102,6 +105,7 @@ impl Talk {
         }
         if recording.samples.is_empty() {
             recording.asked = self.client.question();
+            recording.was_busy = !self.client.wire.label().is_rest();
         }
         recording.samples.extend_from_slice(samples);
         let one_phrase = || OnePhrase::new(self.speech.clone(), self.phrases.clone(), [].into());
@@ -138,6 +142,7 @@ impl Talk {
         let question = recording.asked.take();
         self.about.replace(Some(About {
             question,
+            was_busy: recording.was_busy,
             pointer,
             ended: Some(ended),
         }));

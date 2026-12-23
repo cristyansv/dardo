@@ -124,6 +124,8 @@ fn a_refused_line_counts_until_another_one_does_something() {
             &[],
         ),
         (&[("click 1 2", "skipped: interrupted")], &[]),
+        (&[("cancel any", "error: nothing_to_cancel")], &[]),
+        (&[("cancel any", "error: not_closed")], &["refused: cancel any"]),
     ] {
         assert_eq!(after(lines), expected, "{lines:?}");
     }

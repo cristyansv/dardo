@@ -477,7 +477,7 @@ async fn the_app_leaves() {
 /// The modes of an app that counts down, and what a model writes there: the
 /// planner, and one that is kept running.
 fn announcing<R: Into<Reply>>(mode: &str, replies: impl IntoIterator<Item = R>) -> (World, Rc<ScriptedModel>) {
-    let terms = json!({"mode": mode, "confirmations": false, "capabilities": ["countdown"]});
+    let terms = json!({"mode": mode, "confirmations": false, "capabilities": ["countdown", "cancel"]});
     let model = ScriptedModel::new(replies);
     let world = World::with(terms, model.clone(), judged_by_words());
     if mode == "drive" {
@@ -637,6 +637,126 @@ async fn what_they_say_while_it_counts_down_stops_it_and_is_heard() {
             assert!(!world.place.floor.is_busy(), "{text}");
         }
     }
+}
+
+fn cancelling(mode: &str) -> Value {
+    json!({"mode": mode, "capabilities": ["cancel"]})
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn who_says_cancel_may_mean_what_an_app_asks() {
+    for mode in ["dry-run", "background", "drive"] {
+        for (words, spoken, lines) in [
+            ("Cancela.", true, &["cancel any"][..]),
+            ("cancel that", false, &["cancel any"]),
+            ("Para.", true, &[]),
+            ("stop", false, &[]),
+        ] {
+            for error in [None, Some("nothing_to_cancel")] {
+                let (world, model) = World::planning(cancelling(mode), [""; 0]);
+                world.app.fails.borrow_mut().extend(error);
+                world.types(words, spoken).await;
+                assert_eq!(world.app.lines(), lines, "{mode}: {words}");
+                for told in ["error", "say", "task.updated"] {
+                    assert!(world.app.heard(told).is_empty(), "{told}: {words}");
+                }
+                assert!(!world.place.floor.is_busy() && model.turns() == 0);
+            }
+        }
+    }
+}
+
+/// Then only what loses nothing goes with it.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn a_cancel_may_be_for_the_work_alone() {
+    for spoken in [true, false] {
+        let world = busy(cancelling("drive"));
+        world.types("tidy up", false).await;
+        world.app.fails.borrow_mut().push_back("nothing_to_cancel");
+        world.types("cancela", spoken).await;
+        assert_eq!(world.app.lines(), ["cancel"]);
+        assert_eq!(world.app.labels().last().unwrap(), "Paused", "they see that it stopped");
+        world.types("cancela", spoken).await;
+        assert_eq!(world.app.lines()[1..], ["cancel any"]);
+    }
+    // They had begun to say it when that was still at work.
+    let slow = Reply {
+        before_first: Duration::from_millis(1500),
+        ..Reply::from("done\n")
+    };
+    let world = World::new(cancelling("drive"), ScriptedModel::new([slow]));
+    world
+        .services
+        .speech
+        .texts
+        .borrow_mut()
+        .push_back(Ok("Cancela.".into()));
+    world.types("tidy up", false).await;
+    world.session.take(&voice());
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(world.states(), [ACTIVE, "done"]);
+    world.session.take(&voice());
+    world.say("input.audio.end", json!({})).await;
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(world.app.lines().last().unwrap(), "cancel");
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn a_typed_cancel_may_be_for_live_alone() {
+    let world = World::with(
+        cancelling("drive"),
+        ScriptedModel::new([""; 0]),
+        live::testing::config(),
+    );
+    world.say("live.start", json!({})).await;
+    for (is_at_work, line) in [(true, "cancel"), (false, "cancel any")] {
+        world.services.call.at_work.set(is_at_work);
+        world.types("cancel", false).await;
+        assert_eq!(world.app.lines().last().unwrap(), line);
+    }
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn a_model_looks_at_what_stays_after_a_cancel() {
+    for (mode, done) in [("background", "done"), ("drive", "DONE")] {
+        let (world, model) = announcing(mode, [format!("press escape\n{done} \"it is gone\"\n").as_str()]);
+        world.app.fails.borrow_mut().push_back("not_closed");
+        world.types("Cancela.", true).await;
+        sleep(Duration::from_secs(2)).await;
+        assert_eq!(world.app.lines()[..2], ["cancel any", "press escape"], "{mode}");
+        let told = model.prompt(0);
+        let tried = "This was tried before you, and it did not work: cancel what an app asks in front of them (error: \
+                     not_closed";
+        assert!(told.contains("Cancela.") && told.contains(tried), "{told}");
+        assert_eq!(world.states(), [ACTIVE, "done"]);
+        assert!(world.app.heard("error").is_empty());
+    }
+    let nobody = Config {
+        provider: "openai:x".into(),
+        ..judged_by_words()
+    };
+    let world = World::with(cancelling("drive"), ScriptedModel::new([""; 0]), nobody);
+    world.app.fails.borrow_mut().push_back("not_closed");
+    world.types("cancel", false).await;
+    assert_eq!(world.app.heard("error").len(), 1, "they hear that no model can look");
+}
+
+/// An app may take its time to put it away.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn nobody_waits_until_it_is_cancelled() {
+    let (world, _) = World::planning(cancelling("background"), ["press tab\n", "done\n"]);
+    world.app.takes.set(Duration::from_secs(3));
+    world.types("cancela", false).await;
+    assert!(world.place.floor.is_busy());
+    let stop = json!({"scope": "escape", "cmd_ids": [], "released": []});
+    world.say("computer.input.nack", stop).await;
+    assert!(!world.place.floor.is_busy());
+    world.types("cancela", false).await;
+    world.types("tidy up", false).await;
+    assert!(world.place.board.current().is_some());
+    sleep(Duration::from_secs(20)).await;
+    assert_eq!(world.app.lines()[..3], ["cancel any", "cancel any", "press tab"]);
+    assert_eq!(world.app.values("error", "message"), [""; 0]);
 }
 
 /// They held the keys before the line was there: a yes is for something else,

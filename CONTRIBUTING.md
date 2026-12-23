@@ -45,6 +45,12 @@ things are and which rules the code keeps.
   DARDO_MAC=1 cargo test -p dardo-hands --test tabs
   ```
 
+  One says no to dialogs that nobody sees:
+
+  ```sh
+  DARDO_MAC=1 cargo test -p dardo-hands --test cancels
+  ```
+
   One opens a tiny app without a window, which brings itself up to date.
 
   ```sh

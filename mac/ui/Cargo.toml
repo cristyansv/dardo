@@ -22,11 +22,13 @@ block2.workspace = true
 objc2.workspace = true
 objc2-app-kit.workspace = true
 objc2-foundation.workspace = true
+objc2-quartz-core.workspace = true
 tokio.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 dardo-ui = { path = ".", features = ["testing"] }
 libc.workspace = true
+objc2-core-graphics.workspace = true
 
 [[test]]
 name = "windows"

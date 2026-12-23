@@ -182,6 +182,7 @@ pub struct FakeCall {
     /// How much sound came in each piece.
     pub heard: RefCell<Vec<usize>>,
     pub stops: Cell<usize>,
+    pub at_work: Cell<bool>,
     pub ended: Cell<usize>,
     /// The other side hangs up: why.
     pub hangs_up: RefCell<Option<tokio::sync::oneshot::Receiver<String>>>,
@@ -196,6 +197,10 @@ impl Call for Caller {
 
     fn stop(&self) {
         self.0.stops.set(self.0.stops.get() + 1);
+    }
+
+    fn is_at_work(&self) -> bool {
+        self.0.at_work.get()
     }
 
     fn provider(&self) -> Option<&str> {

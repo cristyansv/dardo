@@ -183,6 +183,17 @@ fn clicks_only_where_the_user_points() {
     assert_for_the_model(MAC, &["click the Send button", "left click", "double"]);
 }
 
+/// To say it stops everything, and whoever does that comes here afterwards.
+#[test]
+fn no_words_only_cancel_what_an_app_asks() {
+    for (any, line) in [(false, "cancel"), (true, "cancel any")] {
+        let intent = Intent::Cancel { any };
+        assert_eq!(intent.lines(&frame(640, 400), None).unwrap(), [line]);
+        assert!(!intent.needs_the_screen() && !intent.is_harmless());
+    }
+    assert_for_the_model(MAC, &["cancel", "cancel that", "cancela"]);
+}
+
 #[test]
 fn opens_apps_and_folders_by_name() {
     assert_lines(

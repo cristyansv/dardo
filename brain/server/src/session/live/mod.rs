@@ -184,6 +184,11 @@ impl LiveMode {
         }
     }
 
+    /// Whether somebody who types "cancel" may mean what it does or asks.
+    pub fn is_at_work(&self) -> bool {
+        matches!(&*self.state.borrow(), State::On { call, .. } if call.is_at_work())
+    }
+
     /// False: it is off, and what the microphone hears is not for it.
     pub fn hear(&self, samples: &Samples) -> bool {
         match &mut *self.state.borrow_mut() {
@@ -245,6 +250,19 @@ mod tests {
         sleep(Duration::from_millis(1)).await;
         let on = json!({"on": true, "provider": CLAUDE});
         assert_eq!(world.app.heard("live.state"), [on, json!({"on": false})]);
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn it_is_at_work_only_while_it_is_on() {
+        let (world, live) = world(json!({}), config());
+        let at_work = &world.services.call.at_work;
+        at_work.set(true);
+        assert!(!live.is_at_work());
+        live.start(None, false);
+        sleep(Duration::from_secs(1)).await;
+        assert!(live.is_at_work());
+        at_work.set(false);
+        assert!(!live.is_at_work());
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

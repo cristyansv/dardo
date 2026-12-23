@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use dardo_lines::Deed;
 use dardo_protocol::Mode;
-use dardo_system::Point;
+use dardo_system::{Handle, Point, Process};
 
 use super::Runner;
 use super::send::LOOK;
@@ -57,6 +57,24 @@ impl Runner {
             }
         }
         true
+    }
+
+    /// The menu that an app has open, and the element that all of it is in. What
+    /// else lies on that layer is none, such as a help tag.
+    pub(super) fn open_menu(&self, app: Process) -> Option<(Menu, Handle)> {
+        let elements = self.desk.elements(app.pid);
+        let windows = self.desk.windows().into_iter();
+        let mut windows = windows.filter(|window| window.pid == app.pid && window.layer == LAYER);
+        let element = windows.find_map(|window| {
+            let around = elements.at(window.area.center())?.outwards();
+            Some(around.filter(|(_, facts)| facts.role == "AXMenu").last()?.0)
+        })?;
+        let open = self.menus(app.pid);
+        Some((Menu { pid: app.pid, open }, element))
+    }
+
+    pub(super) fn is_away(&self, menu: &Menu) -> bool {
+        self.menus(menu.pid).is_disjoint(&menu.open)
     }
 
     /// The Control Center is on that layer too, and stays open. An app that

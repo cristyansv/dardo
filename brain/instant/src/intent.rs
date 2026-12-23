@@ -32,17 +32,24 @@ pub enum Intent {
     RightClick,
     /// What the agent itself shows goes away.
     Clear,
+    /// What an app asks in front of the user goes away. `any`: also when there is
+    /// something to write in it. No words mean only this: they stop everything
+    /// first.
+    Cancel {
+        any: bool,
+    },
 }
 
 impl Intent {
     /// The keys for the sound and for a picture of the screen need none, nor
-    /// does what the agent itself shows.
+    /// does what the agent itself shows. What is to be cancelled is in front,
+    /// wherever the last line worked.
     pub fn needs_an_app(&self) -> bool {
         match self {
             Intent::Press(keys) => {
                 !combo(keys, false).is_some_and(|keys| keys.iter().all(|key| is_media(key)) || is_screenshot(&keys))
             }
-            Intent::Clear => false,
+            Intent::Clear | Intent::Cancel { .. } => false,
             _ => true,
         }
     }
@@ -63,7 +70,12 @@ impl Intent {
         match self {
             Intent::Open(_) | Intent::Tab(_) | Intent::Scroll(_) => true,
             Intent::Press(_) | Intent::Clear => !self.needs_an_app(),
-            Intent::Type(_) | Intent::Send { .. } | Intent::Click | Intent::DoubleClick | Intent::RightClick => false,
+            Intent::Type(_)
+            | Intent::Send { .. }
+            | Intent::Click
+            | Intent::DoubleClick
+            | Intent::RightClick
+            | Intent::Cancel { .. } => false,
         }
     }
 
@@ -99,6 +111,7 @@ impl Intent {
             Intent::DoubleClick => format!("double {}", at_pointer()?),
             Intent::RightClick => format!("click {} right", at_pointer()?),
             Intent::Clear => "clear".into(),
+            Intent::Cancel { any } => Verb::Cancel { any: *any }.to_string(),
         };
         Ok(vec![line])
     }

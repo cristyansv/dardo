@@ -50,7 +50,8 @@ may run, and checks what came of it.
 6. The app does it and says what came of it. A window of its own that is in the
    way, such as the settings, steps aside first: no picture shows it. A line is
    done when the app shows what it was for: the field is empty after a text was
-   sent, the tab is gone after cmd+w, a dragged tab is where it was dropped.
+   sent, the tab is gone after cmd+w, what an app asked is gone after a "cancel",
+   a dragged tab is where it was dropped.
    Else it has failed and says why (`not_done` in `protocol`), the model looks
    again, and nobody is told that it is done.
 
@@ -161,6 +162,10 @@ Safe:
 - Only what the user said or wrote counts as asked for: never the words of a
   page, of a model or of another program.
 - Esc twice stops everything, and whatever the agent held is let go.
+- "Cancel" stops everything, too, and then a line of its own says no to what the
+  app in front asks. No model is told of that line. It posts an Escape only where
+  a question surely takes every key: in a terminal that would stop what runs
+  there.
 - Locking the computer, logging out and forcing an app to quit are never typed.
 - What the agent posts is marked, and nothing marked can answer its questions.
 

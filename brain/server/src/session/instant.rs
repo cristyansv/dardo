@@ -2,6 +2,7 @@
 //! example.com", "type hello". No model plans them. Their lines go past the
 //! safety gate like any other.
 
+use std::rc::Rc;
 use std::time::Duration;
 
 use dardo_gate::{is_password, sends_with_return, takes_text};
@@ -14,7 +15,8 @@ use dardo_protocol::brain::{Point, Unread};
 use dardo_protocol::{Mode, NotDone, Say, ev};
 use dardo_text::tongue::Tongue;
 
-use super::asked::Cause;
+use super::asked::{Asked, Cause};
+use super::floor::Turn;
 use super::workplace::{INTERRUPTED, Workplace};
 
 /// Of an error the app shows as one about such a command.
@@ -50,6 +52,24 @@ impl Instant {
         })
     }
 
+    /// What an app asks in front of the user, once everything has stopped: they
+    /// said "cancel". `was_busy`: that may have been for what was under way here,
+    /// so nothing goes that somebody may have written in. `None`: the app cannot.
+    pub fn cancels(words: &str, was_busy: bool, place: &Workplace) -> Option<Instant> {
+        let can = place.terms.can("cancel") && place.terms.mode() != Mode::Guide;
+        can.then(|| Instant {
+            title: words.into(),
+            intent: Intent::Cancel { any: !was_busy },
+            pointer: None,
+            overheard: false,
+        })
+    }
+
+    /// In the words of the user.
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
     pub fn is_harmless(&self) -> bool {
         self.intent.is_harmless()
     }
@@ -75,6 +95,27 @@ impl Instant {
         Cause {
             blind: !self.intent.needs_the_screen(),
             ..cause
+        }
+    }
+
+    /// Do it in this turn. The answer is what came of it.
+    pub async fn run(&self, place: &Rc<Workplace>, turn: Turn) -> Ordered {
+        let came = match self.lines(place).await {
+            Ok(Some(lines)) => {
+                let ended = place.act(Rc::new(turn), Asked::once(self.cause(true)), lines).await;
+                self.came(place, ended.map_err(|refusal| refusal.to_string())).await
+            }
+            Ok(None) => Ordered::Unknown {
+                why: self.has_no_place(),
+                tried: None,
+            },
+            Err(why) => Ordered::Failed(why),
+        };
+        match came {
+            // It has stopped what they wanted to stop, and mostly nothing else was
+            // there.
+            Ordered::Failed(_) if matches!(self.intent, Intent::Cancel { .. }) => Ordered::Nothing,
+            came => came,
         }
     }
 
@@ -172,9 +213,9 @@ impl Instant {
                 // "Abre internet": nobody has an app or a folder of that name.
                 Some(NotDone::OpenNotFound) if !lists_names(why) => unknown(why, None),
                 // With the names of those that are there, to find the one they mean.
-                Some(NotDone::OpenNotFound | NotDone::NoTab) => unknown(why, Some(line.to_string())),
+                Some(NotDone::OpenNotFound | NotDone::NoTab) => unknown(why, Some(self.did(line))),
                 // Somebody has to look at what is there now.
-                Some(NotDone::NotClosed | NotDone::AsksFirst) => unknown(why, Some(line.to_string())),
+                Some(NotDone::NotClosed | NotDone::AsksFirst) => unknown(why, Some(self.did(line))),
                 Some(NotDone::Compacting) => self.waits(Unread::Compacting),
                 // A text is in the first line, and Return may come after it.
                 _ if n == 0 => lost(why),
@@ -187,8 +228,16 @@ impl Instant {
         if let Some(unread) = place.client.unread().await {
             return self.waits(unread);
         }
-        let ran: Vec<String> = lines.iter().map(ToString::to_string).collect();
+        let ran: Vec<String> = lines.iter().map(|line| self.did(line)).collect();
         Ordered::Done(ran.join(", "))
+    }
+
+    /// A line and what came of it, for a model. None knows the one that cancels.
+    fn did(&self, line: &Ended) -> String {
+        match self.intent {
+            Intent::Cancel { .. } => format!("cancel what an app asks in front of them ({})", line.how),
+            _ => line.to_string(),
+        }
     }
 
     /// Nobody must believe that it was sent.
@@ -252,8 +301,6 @@ fn unseen(place: &Workplace) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
-
     use dardo_instant::Last;
     use dardo_kernel::Config;
     use dardo_kernel::testing::ScriptedModel;

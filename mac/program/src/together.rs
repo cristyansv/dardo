@@ -4,6 +4,7 @@
 use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::slice;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -401,6 +402,38 @@ async fn a_tab_comes_up_by_its_name_and_no_model_is_asked() {
         assert_eq!(tabs[1].done(), ["AXPress"], "{words}");
         assert_eq!(world.mac.sent.sent(), [], "no key and no mouse");
     }
+}
+
+/// Everything stops, and then the button of the app says no.
+#[tokio::test(flavor = "local")]
+async fn who_says_cancel_sees_the_question_of_an_app_go() {
+    let settings = Settings {
+        only_app: None,
+        ..in_editor(Mode::Drive, MODEL)
+    };
+    let world = World::new(settings, "New note", []).await;
+    let [end, no] = ["Terminate", "Cancel"].map(|name| FakeElement::new("AXButton").titled(name).doing(&["AXPress"]));
+    let question = FakeElement::new("AXSheet").around(&[end.clone(), no.clone()]);
+    let window = FakeElement::new("AXWindow")
+        .titled("audio")
+        .around(slice::from_ref(&question));
+    let goes = move || {
+        if !no.done().is_empty() {
+            question.forget();
+        }
+    };
+    let terminal = FakeElement::new("AXApplication")
+        .of(TERMINAL)
+        .with("AXFocusedWindow", Attribute::Element(window))
+        .meanwhile(goes);
+    world.mac.desk.open_app(TERMINAL, "Terminal", "com.apple.Terminal");
+    world.mac.desk.describe(TERMINAL, terminal);
+    world.ask("Cancela.");
+    let view = world.ends().await;
+    let order = &view.orders[0];
+    assert_eq!((order.ended, done(order)), (End::Done, vec!["cancel any"]), "{order:?}");
+    assert_eq!(end.done(), [""; 0]);
+    assert_eq!(world.mac.sent.sent(), [], "no key and no mouse");
 }
 
 /// The first one worked in the editor. Then the user goes on in a chat.
