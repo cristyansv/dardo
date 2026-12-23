@@ -11,7 +11,7 @@ page='{"result":{"data":[{"name":"demo-server","tools":{}}],"nextCursor":"p2"}}'
 last_page='{"result":{"data":[{"name":"already_off","tools":{}}],"nextCursor":null}}'
 [ -f "$seen/settings" ] && . "$seen/settings"
 case "$*" in
-  'features list') printf '%s\n' "$features"; exit "${features_fail:-0}" ;;
+  *'features list') printf '%s\n' "$features"; exit "${features_fail:-0}" ;;
   *'mcp list --json') printf '%s\n' "$servers"; exit "${servers_fail:-0}" ;;
   'login status') printf '%s\n' "$login"; exit "${login_fail:-0}" ;;
 esac
