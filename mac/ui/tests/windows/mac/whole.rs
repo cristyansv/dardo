@@ -22,10 +22,11 @@ fn ours() -> Vec<Case> {
         samples::ready(),
     ];
     let steps = steps.map(|view| (Window::FirstSteps, Shown::FirstSteps, view));
-    let settings = (Window::Settings, Shown::Settings, samples::used());
+    let settings = [samples::used(), samples::recorded()];
+    let settings = settings.map(|view| (Window::Settings, Shown::Settings, view));
     let words = samples::with_words(&["STAGE", "Supabase"]);
     let words = (Window::MyWords, Shown::MyWords, words);
-    [settings, words].into_iter().chain(steps).collect()
+    settings.into_iter().chain([words]).chain(steps).collect()
 }
 
 /// Lays out one after the other, and collects what is wrong with each.

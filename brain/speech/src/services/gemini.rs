@@ -3,14 +3,13 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use freefall_http::{Http, Request};
-use freefall_kernel::language;
 use freefall_kernel::speech::Samples;
-use freefall_kernel::{Recognizer, SpeechError};
+use freefall_kernel::{Recognizer, SpeechError, language, wav};
 use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
 
-use super::{Key, patience, wav};
+use super::{Key, patience};
 
 const DEFAULT_MODEL: &str = "gemini-3.5-flash-lite";
 const ASK: &str =

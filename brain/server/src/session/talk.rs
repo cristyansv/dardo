@@ -5,11 +5,12 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use freefall_gate::Question;
+use freefall_kernel::phrases::Phrases;
 use freefall_kernel::redact::redact;
 use freefall_kernel::{Job, Recognizer, SpeechError};
 use freefall_protocol::brain::{Point, Speaker};
 use freefall_protocol::{ErrorEvent, ev};
-use freefall_speech::{EarlyTranscriber, heard_speech};
+use freefall_speech::{EarlyTranscriber, OnePhrase};
 use freefall_text::text::{len, prefix};
 use tokio::time::Instant;
 
@@ -27,6 +28,8 @@ pub const CODE: &str = "audio";
 
 pub struct Talk {
     speech: Rc<dyn Recognizer>,
+    /// Where all that they say goes.
+    phrases: Phrases,
     /// Transcribe in the pause before the keys are let go.
     early: bool,
     client: Rc<Client>,
@@ -55,6 +58,8 @@ pub struct About {
 #[derive(Default)]
 struct Recording {
     samples: Vec<i16>,
+    /// Who hears it, from the first sound.
+    speech: Option<Rc<dyn Recognizer>>,
     early: Option<EarlyTranscriber>,
     /// The user went on for too long, so nothing of it is kept.
     too_long: bool,
@@ -64,6 +69,7 @@ struct Recording {
 impl Talk {
     pub fn new(
         speech: Rc<dyn Recognizer>,
+        phrases: Phrases,
         early: bool,
         client: Rc<Client>,
         said: Rc<dyn Fn(String)>,
@@ -71,6 +77,7 @@ impl Talk {
     ) -> Talk {
         Talk {
             speech,
+            phrases,
             early,
             client,
             said,
@@ -83,7 +90,7 @@ impl Talk {
 
     /// What the microphone hears while the keys are down.
     pub fn hear(&self, samples: &[i16]) {
-        let mut recording = self.recording.borrow_mut();
+        let recording = &mut *self.recording.borrow_mut();
         if recording.too_long {
             return;
         }
@@ -98,8 +105,10 @@ impl Talk {
             recording.asked = self.client.question();
         }
         recording.samples.extend_from_slice(samples);
+        let one_phrase = || OnePhrase::new(self.speech.clone(), self.phrases.clone(), [].into());
+        let speech = recording.speech.get_or_insert_with(|| Rc::new(one_phrase()));
         if self.early {
-            let start = || EarlyTranscriber::new(self.speech.clone(), RATE);
+            let start = || EarlyTranscriber::new(speech.clone(), RATE);
             recording.early.get_or_insert_with(start).feed(samples);
         }
     }
@@ -133,10 +142,10 @@ impl Talk {
             pointer,
             ended: Some(ended),
         }));
-        let (speech, client) = (self.speech.clone(), self.client.clone());
+        let client = self.client.clone();
         let (said, unread) = (self.said.clone(), self.unread.clone());
         *transcribing = Some(Job::spawn(async move {
-            match words(recording, &*speech).await {
+            match words(recording).await {
                 Ok(words) => said(words),
                 Err(error) => {
                     // The app may try again with the speech model of the system.
@@ -172,17 +181,16 @@ impl Talk {
     }
 }
 
-async fn words(recording: Recording, speech: &dyn Recognizer) -> Result<String, SpeechError> {
+async fn words(recording: Recording) -> Result<String, SpeechError> {
     if let Some(early) = recording.early
         && let Some(words) = early.take().await
     {
         return Ok(words);
     }
-    // A recording without a voice goes nowhere.
-    if !heard_speech(&recording.samples, RATE) {
-        return Ok(String::new());
+    match recording.speech {
+        Some(speech) => speech.transcribe(recording.samples.into(), RATE).await,
+        None => Ok(String::new()),
     }
-    speech.transcribe(recording.samples.into(), RATE).await
 }
 
 /// `short` is all the user sees.
@@ -243,6 +251,7 @@ mod tests {
         said: Rc<RefCell<Vec<String>>>,
         /// Why nobody could read it.
         unread: Rc<RefCell<Vec<String>>>,
+        phrases: Phrases,
         app: UnboundedReceiver<Message>,
     }
 
@@ -252,9 +261,11 @@ mod tests {
         let client = Rc::new(Client::new(wire));
         let [said, unread] = [(); 2].map(|()| Rc::<RefCell<Vec<String>>>::default());
         let (words, whys) = (said.clone(), unread.clone());
+        let phrases = Phrases::default();
         World {
             talk: Talk::new(
                 speech.clone(),
+                phrases.clone(),
                 early,
                 client.clone(),
                 Rc::new(move |text| words.borrow_mut().push(text)),
@@ -263,6 +274,7 @@ mod tests {
             client,
             said,
             unread,
+            phrases,
             app,
         }
     }
@@ -316,6 +328,26 @@ mod tests {
         sleep(Duration::from_secs(1)).await;
         assert_eq!(*world.said.borrow(), [""]);
         assert!(speech.heard.borrow().is_empty());
+    }
+
+    /// It may have been transcribed until a pause, and then they went on.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn whoever_records_it_gets_it_once_and_whole() {
+        for (early, texts) in [(false, &["open Notes"][..]), (true, &["open", "open Notes"])] {
+            let speech = ScriptedRecognizer::saying(texts.iter().copied());
+            let world = world(&speech, early);
+            let mut phrases = world.phrases.follow();
+            let sounds = [sound(500, true), sound(300, false), sound(500, true), sound(300, false)];
+            speak(&world.talk, &sounds).await;
+            assert!(phrases.try_recv().is_err());
+            world.talk.end(None);
+            sleep(Duration::from_millis(1)).await;
+            let phrase = phrases.try_recv().unwrap();
+            assert_eq!(phrase.words.unwrap(), "open Notes");
+            assert_eq!(speech.heard.borrow().last(), Some(&phrase.sound.len()));
+            assert!(phrase.before.is_empty(), "nobody heard them before they held the keys");
+            assert!(phrases.try_recv().is_err());
+        }
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

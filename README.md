@@ -176,8 +176,8 @@ how you are signed in. Check that the terms of your plan allow it.
   does not call a password field cannot be known.
 - Settings, tasks and memory are files that only you can read, in
   `~/Library/Application Support/Freefall`. **Delete all**, at the bottom of the
-  history, deletes the tasks, the memory, your notes about apps, the diary and the
-  record.
+  history, deletes the tasks, the memory, your notes about apps, the diary, the
+  record and what is recorded of your voice.
 - The diary is `diary.txt` in the same folder. When something does not work, it
   says what happened and when: that it heard 15 letters, and never which.
 - **Keep what I ask and what came of it, for 14 days** in the settings is off until
@@ -189,6 +189,14 @@ how you are signed in. Check that the terms of your plan allow it.
   it changed, and never a picture. A password that you say without calling it one is
   in it, unless it was typed into a password field. Turn the switch off, and the
   record is deleted.
+- **Record my voice, for 7 days** in the settings is off until you turn it on. It
+  is there to find out what the speech model misheard. While it is on, each phrase
+  is kept in the folder `voice`, beside the diary: its sound with the second before
+  it, the words that were understood, and the name of the microphone. Whoever talks
+  near you is in it, too. Nothing of it leaves your Mac, and the menu says that it is
+  on. Each phrase goes after 7 days, and its sound before that when all of them take
+  more than 1 GB. **Delete**, under the switch, and **Delete all** take them at once.
+  What a model hears by itself in Live, such as Gemini, is not recorded.
 
 ## Safety
 

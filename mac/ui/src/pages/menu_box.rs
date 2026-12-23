@@ -10,7 +10,7 @@ use super::talk_keys;
 use super::tokens::used_today;
 use super::version::in_short;
 use crate::own::{Own, Todo, Window};
-use crate::page::{Light, Mark, Page, Row, bare, line, primary, sentence, turns};
+use crate::page::{Light, Mark, Page, Row, bare, label, line, primary, sentence, turns};
 
 /// What each of the two switches is for: whether it hears, and how it works.
 /// One can have both.
@@ -37,13 +37,21 @@ pub fn page(view: &View, own: &Own) -> Page {
     let settings = line("Settings").noted(in_short(view));
     let settings = settings.opens(|own| own.open(Window::Settings));
     let quit = line("Quit").opens(|own| own.todo.push(Todo::Quit));
-    let last = used_today(view, own).into_iter().chain([settings, quit]);
+    let last = records(view).into_iter().chain(used_today(view, own));
+    let last = last.chain([settings, quit]);
     let last = last.enumerate().map(|(place, row)| match place {
         0 => row.apart(),
         _ => row.close(),
     });
     let above = [how].into_iter().chain(wrong).chain(trouble);
     Page(above.chain([live.apart(), background.close()]).chain(last).collect())
+}
+
+/// Nobody has to look for it in the settings: it is their voice, and that of
+/// whoever is near them.
+fn records(view: &View) -> Option<Row> {
+    let records = || label("Records your voice").opens(|own| own.open(Window::Settings));
+    view.settings.records_voice.then(records)
 }
 
 fn light(status: Status) -> Light {
@@ -143,6 +151,19 @@ mod tests {
         let mut all = words("1.2.3");
         all.splice(6..6, ["Tokens today", "1.2M in · 34k out"]);
         assert_eq!(shown(&View { tokens, ..ready() }).words(), all);
+        let settings = Settings {
+            records_voice: true,
+            ..Settings::default()
+        };
+        all.splice(6..6, ["Records your voice"]);
+        let page = shown(&View {
+            tokens,
+            ..with(settings)
+        });
+        assert_eq!(page.words(), all);
+        let mut own = Own::default();
+        page.open("Records your voice", &mut own);
+        assert!(matches!(own.todo[..], [Todo::Open(Window::Settings)]));
     }
 
     #[test]

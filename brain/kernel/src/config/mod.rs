@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::clock::seconds;
 use crate::model::Space;
+use crate::phrases::Phrases;
 use address::BASE_URLS;
 pub use address::{is_loopback, is_loopback_url};
 pub use env::Env;
@@ -184,6 +185,11 @@ pub struct Config {
     pub base_urls: BTreeMap<String, String>,
     pub key_envs: BTreeMap<String, Vec<String>>,
 
+    /// What the user says goes there. Only the app that starts a brain can
+    /// record it, and no file asks for that.
+    #[serde(skip)]
+    pub phrases: Phrases,
+
     #[serde(skip)]
     pub env: Env,
     /// The settings the user chose, as opposed to the defaults.
@@ -236,6 +242,7 @@ impl Default for Config {
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.iter().map(|s| s.to_string()).collect()))
                 .collect(),
+            phrases: Phrases::default(),
             env: Env::default(),
             named: BTreeSet::new(),
             notes: vec![],

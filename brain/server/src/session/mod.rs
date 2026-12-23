@@ -122,6 +122,7 @@ impl Session {
             let _ = spoken.send(Wish::Said(words));
         });
         let (speech, early) = (shared.services.speech(), early_enabled(&config));
+        let phrases = config.phrases.clone();
         let place = Workplace::new(config, shared.services.clone(), clock, terms, wire, shared.ids.clone());
         let place = Rc::new(place);
         let ordered = place.clone();
@@ -129,7 +130,7 @@ impl Session {
             let came = Came::at(ordered.clock.at(ended));
             ordered.orders("", By::Voice, came).fails(why);
         });
-        let talk = Talk::new(speech, early, place.client.clone(), said, unread);
+        let talk = Talk::new(speech, phrases, early, place.client.clone(), said, unread);
         let planning = Rc::new(Planning::new(place.clone()));
         let session = Session {
             live: Rc::new(LiveMode::new(place.clone(), planning.clone())),

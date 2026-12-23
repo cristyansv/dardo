@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use freefall_gate::{Question, stops_nothing};
 use freefall_kernel::job::unless;
+use freefall_kernel::phrases::Phrases;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::{Conversation, Job, ModelError, Recognizer, SpeechError};
 use freefall_speech::{is_mute, is_stop};
@@ -37,6 +38,8 @@ pub struct Parts {
     /// It was told the [`crate::instructions`].
     pub model: Box<dyn Conversation>,
     pub speech: Rc<dyn Recognizer>,
+    /// Where all that they say goes.
+    pub phrases: Phrases,
     /// The user has finished after this much of it.
     pub silence: Duration,
     /// An order that does no harm runs as soon as its words are understood.
@@ -63,11 +66,12 @@ impl Live {
         let (news, notes) = unbounded_channel();
         let (desk, eyes) = (parts.finder.desk.clone(), parts.finder.eyes.clone());
         let asked = desk.clone();
+        let is_dictation = move |words: &str| asked.is_dictation(words);
         let tools = Tools::new(desk.clone(), Targets::new(parts.finder), news);
         let talk = Talk {
             sounds: Sounds {
                 inbox,
-                ears: Ears::new(parts.speech, parts.silence, move |words| asked.is_dictation(words)),
+                ears: Ears::new(parts.speech, parts.phrases, parts.silence, is_dictation),
             },
             notes,
             user: User::new(desk.clone()),
@@ -502,6 +506,7 @@ mod tests {
     struct Call {
         world: World,
         model: Rc<ScriptedModel>,
+        phrases: Phrases,
         live: Live,
     }
 
@@ -526,15 +531,22 @@ mod tests {
         ) -> Call {
             let world = World::new();
             let model = ScriptedModel::new(replies);
+            let phrases = Phrases::default();
             let parts = Parts {
                 model: Box::new(model.clone()),
                 speech,
+                phrases: phrases.clone(),
                 silence: Duration::from_millis(500),
                 ultra_fast,
                 finder: world.finder(),
             };
             let live = Live::start(parts).await.unwrap();
-            Call { world, model, live }
+            Call {
+                world,
+                model,
+                phrases,
+                live,
+            }
         }
 
         /// Sound as it comes from a microphone, 20 ms at a time.
@@ -652,6 +664,25 @@ mod tests {
                     call.world.desk.notes.take(),
                     ["silent for 120 ms", "Ordered(Done(\"press nexttrack (ok)\"))"]
                 );
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn whoever_records_it_gets_what_was_understood() {
+        LocalSet::new()
+            .run_until(async {
+                let call = Call::start(ok(&["next song", "what plays"]), ["A song."]).await;
+                let mut phrases = call.phrases.follow();
+                call.world.desk.is_harmless.set(true);
+                let done = Ordered::Done("press nexttrack (ok)".into());
+                call.world.desk.orders.borrow_mut().push_back(done);
+                call.say().await;
+                call.say().await;
+                for words in ["next song", "what plays"] {
+                    assert_eq!(phrases.try_recv().unwrap().words.unwrap(), words);
+                }
+                assert!(phrases.try_recv().is_err());
             })
             .await;
     }

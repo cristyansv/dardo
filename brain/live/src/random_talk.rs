@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use freefall_kernel::phrases::Phrases;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::{Conversation, Frame, ModelError, Recognizer, SpeechError, StreamTiming};
 use futures_util::StreamExt;
@@ -121,6 +122,7 @@ async fn converse(seed: u64) {
     let parts = Parts {
         model: Box::new(Able(dice.clone())),
         speech: Rc::new(Hears(dice.clone())),
+        phrases: Phrases::default(),
         silence: Duration::from_millis(500),
         ultra_fast: dice.roll(2) == 0,
         finder: world.finder(),

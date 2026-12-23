@@ -94,6 +94,7 @@ impl App {
         self.save_tasks();
         self.memory = Memory::default();
         self.save_memory();
+        self.delete_recordings();
         let notes = self.notes().map_or(Ok(()), |notes| notes.clear());
         let diary = self.ports.diary.delete();
         let diary = diary.map_err(|why| format!("cannot delete the diary: {}", reason(&why)));

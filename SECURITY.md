@@ -55,6 +55,14 @@ What counts, above all:
   password that you say for anything else, without calling it one, is in it. When a
   model gives up, its reason is there in its own words, which can be about what was
   on your screen. Only you can read the file, and so can a program that runs as you.
+- **Your recordings.** "Record my voice, for 7 days" in the settings is off until
+  you turn it on. Then the sound of what you say lies on your disk, with the words
+  that were understood: also a password that you say aloud, and what others say near
+  you, so tell them. It is in `~/Library/Application Support/Freefall/voice`. Other
+  people with an account on this Mac cannot open it, but every program that runs as
+  you can. Freefall sends nothing of it anywhere, and the menu says that it is on.
+  Each phrase goes after 7 days, and "Delete" takes all of them at once. A backup of
+  your Mac, such as Time Machine, can hold them for longer.
 - **The key of the author.** The app updates itself from the releases of this
   repository, and nothing of a newer version runs before macOS found it whole and
   signed by whoever signed the app that is there. That key is not on GitHub:

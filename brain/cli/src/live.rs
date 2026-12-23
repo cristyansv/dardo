@@ -90,6 +90,7 @@ async fn with_words(model: Box<dyn Conversation>, parts: LiveParts, config: &Con
     let parts = Parts {
         model,
         speech,
+        phrases: config.phrases.clone(),
         silence: silence(config),
         ultra_fast: parts.ultra_fast,
         finder: parts.finder,

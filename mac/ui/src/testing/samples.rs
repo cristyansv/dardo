@@ -1,6 +1,7 @@
 //! What there could be to see, made up.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use freefall_app::{
     Claude, Download, Fix, Missing, Notice, Problem, Release, Settings, Sharing, Step, Talk, Task, Update, Version,
@@ -8,6 +9,7 @@ use freefall_app::{
 };
 use freefall_data::Lack;
 use freefall_kernel::Config;
+use freefall_protocol::brain::Tokens;
 use freefall_protocol::{Label, Mode};
 use freefall_voice::Input;
 use serde_json::json;
@@ -262,6 +264,28 @@ pub fn with_words(words: &[&str]) -> View {
     View {
         settings: Arc::new(settings),
         ..ready
+    }
+}
+
+/// Somebody who wants to know what the speech model makes of what they say.
+pub fn recorded() -> View {
+    let used = used();
+    let settings = Settings {
+        records_voice: true,
+        ..Settings::clone(&used.settings)
+    };
+    View {
+        settings: Arc::new(settings),
+        recorded: Duration::from_secs(14 * 60 + 20),
+        tokens: Some((
+            Tokens {
+                input: 1_234_000,
+                cached: 1_100_000,
+                output: 34_000,
+            },
+            NOW,
+        )),
+        ..used
     }
 }
 

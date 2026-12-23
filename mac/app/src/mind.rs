@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use freefall_kernel::Config;
 use freefall_kernel::config::{Env, Words};
+use freefall_kernel::phrases::Phrases;
 
 use crate::choice::Choice;
 use crate::ports::{Brain, Brains};
@@ -15,6 +16,8 @@ pub struct Mind {
     brains: Rc<dyn Brains>,
     env: Env,
     choice: Choice,
+    /// Where every brain tells what the user says.
+    pub phrases: Phrases,
     /// Every brain has them, and they change while it runs.
     words: Words,
     /// What they were in the settings.
@@ -36,6 +39,7 @@ impl Mind {
             brains,
             env,
             choice: Choice::default(),
+            phrases: Phrases::default(),
             words: Words::default(),
             chosen: vec![],
             is_done: false,
@@ -76,6 +80,7 @@ impl Mind {
         self.is_done = true;
         let mut config = self.choice.config(&self.env)?;
         config.words = self.words.clone();
+        config.phrases = self.phrases.clone();
         let config = Rc::new(config);
         Ok(Thinker {
             brain: self.brains.start(config.clone()),

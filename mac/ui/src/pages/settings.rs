@@ -1,6 +1,6 @@
 //! The settings: all there is to set, on one page.
 
-use freefall_app::{Settings, TalkKey, Update, View};
+use freefall_app::{Settings, TalkKey, Update, View, Wish};
 use freefall_stage::TextSize;
 use freefall_stage::brand::NAME;
 use freefall_voice::login_item::State;
@@ -27,9 +27,8 @@ pub fn page(view: &View, own: &Own) -> Page {
     let words = button("Open", |own| own.open(Window::MyWords)).named("Open my words");
     let sent = button("Read", |own| own.open(Window::FirstSteps)).named("Read what is sent");
     let history = button("Open", |own| own.open(Window::History)).named("Open the history");
+    let voice = [microphone(settings, own), line("My words").with(words)];
     let last = [
-        microphone(settings, own),
-        line("My words").with(words),
         text_size(settings),
         line("Ask me before it sends, deletes or closes").with(asks),
         line("Ultra fast, with no countdown").with(is_ultra_fast),
@@ -39,8 +38,32 @@ pub fn page(view: &View, own: &Own) -> Page {
         version(view),
     ];
     let first = vec![title("Settings")];
-    let all = [first, at_login(&own.login), talk_key(settings, own), last.into()];
+    let all = [
+        first,
+        at_login(&own.login),
+        talk_key(settings, own),
+        voice.into(),
+        recordings(view),
+        last.into(),
+    ];
     Page(all.into_iter().flatten().collect())
+}
+
+/// What there is of them is said as long as there is any, also when the switch
+/// is off.
+fn recordings(view: &View) -> Vec<Row> {
+    let records = switch(view.settings.records_voice, |on, own| {
+        own.change(move |settings| settings.records_voice = on);
+    });
+    let records = line("Record my voice, for 7 days").with(records);
+    let much = match view.recorded.as_secs() / 60 {
+        _ if view.recorded.is_zero() => return vec![records],
+        0 => "Less than a minute".to_owned(),
+        1 => "1 minute".to_owned(),
+        minutes => format!("{minutes} minutes"),
+    };
+    let delete = button("Delete", |own| own.wish(Wish::DeleteRecordings)).named("Delete what is recorded");
+    vec![records, label(format!("{much} recorded")).close().with(delete)]
 }
 
 /// And where it comes from: a newer one that does not come by itself is there
@@ -138,6 +161,7 @@ fn text_size(settings: &Settings) -> Row {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::time::Duration;
 
     use freefall_app::Shortcut;
     use freefall_voice::Input;
@@ -148,6 +172,7 @@ mod tests {
     const MUTE: &str = "Mute and unmute";
     const OTHERS: &str = "Other keys…";
     const KEEP: &str = "Keep what I ask and what came of it, for 14 days";
+    const RECORD: &str = "Record my voice, for 7 days";
 
     fn with(settings: Settings) -> View {
         View {
@@ -175,6 +200,7 @@ mod tests {
                 &how_to_mute(&TalkKey::ControlTwice),
                 "Microphone",
                 "My words",
+                RECORD,
                 "Text size of answers",
                 "Ask me before it sends, deletes or closes",
                 "Ultra fast, with no countdown",
@@ -200,18 +226,39 @@ mod tests {
         page.turn("Ask me before it sends, deletes or closes", !usual.ask_first, &mut own);
         page.turn("Ultra fast, with no countdown", !usual.ultra_fast, &mut own);
         page.turn(KEEP, !usual.record, &mut own);
+        page.turn(RECORD, !usual.records_voice, &mut own);
         page.choose("Microphone", "AirPods", &mut own);
         page.choose("Text size of answers", "Large", &mut own);
         let expected = Settings {
             ask_first: !usual.ask_first,
             ultra_fast: !usual.ultra_fast,
             record: !usual.record,
+            records_voice: !usual.records_voice,
             microphone: Some("2".into()),
             text_size: TextSize::Large,
             ..usual.clone()
         };
         assert_eq!(own.changed(&usual), expected);
         assert!(!shown(&Own::default()).is_on(KEEP), "until they want it");
+    }
+
+    #[test]
+    fn what_is_recorded_can_be_deleted_also_when_the_switch_is_off() {
+        assert!(!shown(&Own::default()).is_on(RECORD));
+        for (seconds, says) in [
+            (4, "Less than a minute recorded"),
+            (60, "1 minute recorded"),
+            (14 * 60 + 59, "14 minutes recorded"),
+        ] {
+            let view = View {
+                recorded: Duration::from_secs(seconds),
+                ..ready()
+            };
+            let (page, mut own) = (page(&view, &Own::default()), Own::default());
+            assert!(page.words().contains(&says), "{:?}", page.words());
+            page.press("Delete what is recorded", &mut own);
+            assert!(matches!(own.wishes()[..], [Wish::DeleteRecordings]));
+        }
     }
 
     #[test]

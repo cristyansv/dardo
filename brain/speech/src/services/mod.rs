@@ -4,7 +4,6 @@ mod deepseek;
 mod form;
 mod gemini;
 mod openai;
-mod wav;
 mod whisper_server;
 
 use std::time::Duration;

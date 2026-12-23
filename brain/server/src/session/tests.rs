@@ -284,6 +284,19 @@ async fn a_spoken_click_lands_where_the_user_pointed() {
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
+async fn whoever_starts_a_brain_can_record_what_it_hears() {
+    let config = Config::default();
+    let mut phrases = config.phrases.follow();
+    let world = World::with(json!({}), ScriptedModel::new([""; 0]), config);
+    world.services.speech.texts.borrow_mut().push_back(Ok("tierra".into()));
+    world.session.take(&voice());
+    world.say("input.audio.end", json!({})).await;
+    sleep(Duration::from_secs(1)).await;
+    let phrase = phrases.try_recv().unwrap();
+    assert_eq!((phrase.words.unwrap().as_str(), phrase.sound.len()), ("tierra", 24_000));
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
 async fn the_mouse_is_the_users_again_as_soon_as_they_take_it_back() {
     let world = busy(json!({"mode": "drive"}));
     world.say("client.state", state(None)).await;

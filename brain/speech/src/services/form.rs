@@ -1,10 +1,10 @@
 //! A recording as the file of a form, and the `{"text": "..."}` that comes back.
 
 use freefall_http::{Http, json_body};
-use freefall_kernel::SpeechError;
+use freefall_kernel::{SpeechError, wav};
 use serde_json::Value;
 
-use super::{patience, wav};
+use super::patience;
 
 /// The letters between the parts. A recording is noise, in which these do not
 /// come one after the other.

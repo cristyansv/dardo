@@ -72,6 +72,9 @@ pub struct Settings {
     /// Their own words, as they write them, and the newest at the end: names
     /// of people and of what they work with.
     pub words: Vec<String>,
+    /// All that they say is recorded and kept for some days, so that they can
+    /// find out what the speech model made of it.
+    pub records_voice: bool,
     /// Read the answers aloud.
     pub speaks: bool,
     /// Which voice of the system. `None`: the usual one.
@@ -113,6 +116,7 @@ impl Default for Settings {
             speech: None,
             language: String::new(),
             words: vec![],
+            records_voice: false,
             speaks: false,
             voice: None,
             rate: 0.5,
@@ -196,7 +200,7 @@ mod tests {
         assert_eq!(settings, Settings::default());
         assert_eq!((settings.mode, settings.drive), (Mode::Drive, true));
         assert_eq!(settings.agreed, None);
-        assert!(!settings.speaks && !settings.record);
+        assert!(!settings.speaks && !settings.record && !settings.records_voice);
     }
 
     #[test]

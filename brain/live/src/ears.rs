@@ -16,9 +16,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use freefall_kernel::job::unless;
+use freefall_kernel::phrases::Phrases;
 use freefall_kernel::speech::Samples;
 use freefall_kernel::{Job, Recognizer, SpeechError};
-use freefall_speech::{Pause, PauseWatch, Vad, Voice, clean_transcript, heard_speech, join, wake};
+use freefall_speech::{OnePhrase, Pause, PauseWatch, Vad, Voice, clean_transcript, join, wake};
 use tokio::time::Instant;
 
 /// Of the microphone, in samples per second.
@@ -31,6 +32,11 @@ const PART: usize = 20 * RATE as usize;
 const AGAIN: usize = 4 * RATE as usize;
 /// As the microphone sends them.
 const CHUNK: usize = RATE as usize / 50;
+/// The sound before a phrase goes with it to whoever records them. The start of
+/// a word can be so soft that it was cut off.
+const BEFORE: usize = RATE as usize;
+/// When somebody is found to talk, a moment of that is over.
+const LAST: usize = 2 * BEFORE;
 
 /// Quiet for so long, they have paused. Between two words that belong together
 /// there is hardly ever more (measured).
@@ -57,8 +63,13 @@ pub struct Ears {
     /// When the last sound was of what they said until the last pause.
     pub quiet_since: Instant,
     speech: Rc<dyn Recognizer>,
+    phrases: Phrases,
+    /// `speech`, for what they say in one go.
+    phrase: Rc<dyn Recognizer>,
     waking: Option<Job<()>>,
     vad: Vad,
+    /// The end of all that was heard until now.
+    last: Vec<i16>,
     /// While somebody talks, unless nobody has to hear it.
     watch: Option<PauseWatch>,
     /// Whether a text to write begins with these words.
@@ -81,13 +92,21 @@ enum Coming {
 
 impl Ears {
     /// The user has finished after `silence`.
-    pub fn new(speech: Rc<dyn Recognizer>, silence: Duration, is_dictation: impl Fn(&str) -> bool + 'static) -> Ears {
+    pub fn new(
+        speech: Rc<dyn Recognizer>,
+        phrases: Phrases,
+        silence: Duration,
+        is_dictation: impl Fn(&str) -> bool + 'static,
+    ) -> Ears {
         Ears {
             is_patient: false,
             quiet_since: Instant::now(),
+            phrase: speech.clone(),
             speech,
+            phrases,
             waking: None,
             vad: Vad::new(RATE, silence),
+            last: vec![],
             watch: None,
             is_dictation: Box::new(is_dictation),
             part: None,
@@ -98,8 +117,13 @@ impl Ears {
     }
 
     pub fn feed(&mut self, samples: &[i16]) {
+        self.last.extend_from_slice(samples);
+        self.last.drain(..self.last.len().saturating_sub(LAST));
         match self.vad.feed(samples) {
             Some(Voice::Started) => {
+                // It is longer when a client sends seconds at once.
+                let before = self.last.len().saturating_sub(self.vad.utterance().len());
+                self.begins(self.last[before.saturating_sub(BEFORE)..before].into());
                 self.waking = Some(wake(self.speech.clone()));
                 self.coming.push_back(Coming::Ready(Heard::Talking));
                 let mut watch = self.vad.pause_watch();
@@ -117,6 +141,7 @@ impl Ears {
                     self.quiet_since = Instant::now();
                     self.transcribe(rest);
                 }
+                self.is_over();
                 self.coming.push_back(Coming::Ready(Heard::Done));
             }
             None => {
@@ -150,10 +175,14 @@ impl Ears {
         {
             self.vad.forget(PART - AGAIN);
             self.before = Some(said.clone());
+            // What came before the rest of it is in the part.
+            self.begins([].into());
             return;
         }
         // As if they had paused there.
-        let since = self.vad.utterance()[PART..].to_vec();
+        let (said, since) = self.vad.utterance().split_at(PART);
+        self.last = said[PART - LAST..].to_vec();
+        let since = since.to_vec();
         self.went_on();
         self.finish();
         self.coming.push_back(Coming::Ready(Heard::Paused(words)));
@@ -174,6 +203,7 @@ impl Ears {
         self.vad.end();
         self.watch = None;
         self.part = None;
+        self.is_over();
     }
 
     /// What was said until now is for nobody, and neither is the rest of a
@@ -182,6 +212,17 @@ impl Ears {
         self.coming.clear();
         self.watch = None;
         self.part = None;
+        self.is_over();
+    }
+
+    /// A phrase, or the next part of one.
+    fn begins(&mut self, before: Samples) {
+        self.phrase = Rc::new(OnePhrase::new(self.speech.clone(), self.phrases.clone(), before));
+    }
+
+    /// The phrase is told once its last words are known.
+    fn is_over(&mut self) {
+        self.phrase = self.speech.clone();
     }
 
     /// What was transcribed is not all of it. Nobody has to know when it was
@@ -205,7 +246,7 @@ impl Ears {
 
     /// All they said in one go until the end of `samples`.
     fn words(&self, samples: Samples) -> Job<Words> {
-        let (speech, before) = (self.speech.clone(), self.before.clone());
+        let (speech, before) = (self.phrase.clone(), self.before.clone());
         Job::spawn(async move {
             let Some(before) = before else {
                 return words_in(&*speech, samples).await;
@@ -263,18 +304,17 @@ fn is_a_word(heard: &Heard) -> bool {
 }
 
 async fn words_in(speech: &dyn Recognizer, samples: Samples) -> Words {
-    match heard_speech(&samples, RATE) {
-        true => Ok(clean_transcript(&speech.transcribe(samples, RATE).await?)),
-        false => Ok(String::new()),
-    }
+    Ok(clean_transcript(&speech.transcribe(samples, RATE).await?))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing::{quiet, speech};
+    use freefall_kernel::phrases::Phrase;
     use freefall_kernel::testing::ScriptedRecognizer;
     use futures_util::FutureExt;
+    use tokio::sync::mpsc::UnboundedReceiver;
     use tokio::task::LocalSet;
     use tokio::time::sleep;
 
@@ -300,8 +340,23 @@ mod tests {
     }
 
     fn ears(speech: &Rc<ScriptedRecognizer>) -> Ears {
+        recorded(speech).0
+    }
+
+    /// And what whoever records them gets.
+    fn recorded(speech: &Rc<ScriptedRecognizer>) -> (Ears, UnboundedReceiver<Phrase>) {
         let is_dictation = |words: &str| words.starts_with("type");
-        Ears::new(speech.clone(), Duration::from_millis(500), is_dictation)
+        let phrases = Phrases::default();
+        let told = phrases.follow();
+        let silence = Duration::from_millis(500);
+        (Ears::new(speech.clone(), phrases, silence, is_dictation), told)
+    }
+
+    /// The words of each phrase, and how long its sound was.
+    fn told(phrases: &mut UnboundedReceiver<Phrase>) -> Vec<(String, usize)> {
+        let all = std::iter::from_fn(|| phrases.try_recv().ok());
+        all.map(|phrase| (phrase.words.unwrap(), phrase.sound.len() / 24))
+            .collect()
     }
 
     /// How long each recording was that it was given.
@@ -582,6 +637,115 @@ mod tests {
                 Heard::Done,
             ]
         );
+    }
+
+    /// Its pitch rises, so that no two moments of it are alike.
+    fn rising(ms: usize) -> Vec<i16> {
+        let turns = |i: f64| 200.0 * i / 24_000.0 + (i / 24_000.0).powi(2);
+        let tone = |i: usize| (6_000.0 * (std::f64::consts::TAU * turns(i as f64)).sin()) as i16;
+        (0..24 * ms).map(tone).collect()
+    }
+
+    /// Where the next phrase begins in all that was heard, with the sound
+    /// before it, and how long that is.
+    fn place(all: &[i16], phrases: &mut UnboundedReceiver<Phrase>) -> (usize, usize) {
+        let phrase = phrases.try_recv().expect("a phrase");
+        let whole = [&*phrase.before, &*phrase.sound].concat();
+        let place = all.windows(whole.len()).position(|part| part == whole);
+        let place = place.expect("no sample is missing, and none is there twice");
+        (place / 24, phrase.before.len() / 24)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_second_before_a_phrase_is_recorded_with_it() {
+        let model = ScriptedRecognizer::saying(["tierra", "close it"]);
+        let (mut ears, mut phrases) = recorded(&model);
+        // The start of the first word is too soft to be heard.
+        let soft: Vec<i16> = rising(700).iter().map(|sample| sample / 100).collect();
+        let sounds = [quiet(1500), soft, rising(600), quiet(700), rising(500), quiet(800)];
+        in_order(&mut ears, &sounds).await;
+        // It takes 160 ms to find somebody who talks, and 400 go to the model.
+        let all = sounds.concat();
+        assert_eq!(place(&all, &mut phrases), (2200 + 160 - 400 - 1000, 1000));
+        // The first one was over after half a second of silence.
+        assert_eq!(place(&all, &mut phrases), (2800 + 500 - 1000, 1000));
+    }
+
+    /// There is no silence between two of them.
+    #[tokio::test(start_paused = true)]
+    async fn the_second_before_it_can_be_the_end_of_the_last_one() {
+        let model = ScriptedRecognizer::saying(["la la", "la"]);
+        model.delay.set(Duration::from_millis(500));
+        let (mut ears, mut phrases) = recorded(&model);
+        let sounds = [rising(30_000), quiet(800)];
+        in_order(&mut ears, &sounds).await;
+        let all = sounds.concat();
+        assert_eq!(place(&all, &mut phrases), (0, 0), "nothing was before it");
+        assert_eq!(place(&all, &mut phrases), (19_000, 1000));
+    }
+
+    /// As from a program of somebody else.
+    #[tokio::test(start_paused = true)]
+    async fn seconds_that_come_at_once_are_recorded_too() {
+        let model = ScriptedRecognizer::saying(["open the mail"]);
+        let (mut ears, mut phrases) = recorded(&model);
+        let listen = async { ears.feed(&speech(5000)) };
+        LocalSet::new().run_until(listen).await;
+        in_order(&mut ears, &[quiet(800)]).await;
+        assert_eq!(told(&mut phrases)[0].0, "open the mail");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn each_phrase_is_recorded_once_with_its_last_words() {
+        let went_on = [speech(600), quiet(400), speech(400), quiet(800)];
+        let two = [speech(600), quiet(600), speech(400), quiet(3000)];
+        for (words, takes, sounds, kept) in [
+            (["open", "open the mail"], 0, &went_on, vec![("open the mail", 1480)]),
+            // It is known too late that they paused.
+            (["open the mail", ""], 360, &went_on, vec![("open the mail", 1480)]),
+            // Was it a noise, or did the model not understand them?
+            (["(cough)", "close it"], 0, &two, vec![("", 660), ("close it", 580)]),
+            (["open", "close it"], 1500, &two, vec![("open", 660), ("close it", 580)]),
+        ] {
+            let model = ScriptedRecognizer::saying(words);
+            model.delay.set(Duration::from_millis(takes));
+            let (mut ears, mut phrases) = recorded(&model);
+            in_order(&mut ears, sounds).await;
+            let kept: Vec<_> = kept.into_iter().map(|(words, ms)| (words.to_owned(), ms)).collect();
+            assert_eq!(told(&mut phrases), kept);
+        }
+    }
+
+    /// With the words of that part alone. It begins with the end of the one
+    /// before, unless the model had to hear it once more without that.
+    #[tokio::test(start_paused = true)]
+    async fn a_long_dictation_is_recorded_in_its_parts() {
+        let texts = ["type one two three", "one two three four", "something else", "five"];
+        let model = ScriptedRecognizer::saying(texts);
+        let (mut ears, mut phrases) = recorded(&model);
+        in_order(&mut ears, &[speech(40_000), quiet(800)]).await;
+        let parts = [
+            ("type one two three", 20_000),
+            ("one two three four", 20_000),
+            ("five", 4080),
+        ];
+        assert_eq!(told(&mut phrases), parts.map(|(words, ms)| (words.to_owned(), ms)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_is_broken_off_is_recorded_as_far_as_it_was_understood() {
+        let model = ScriptedRecognizer::saying(["louder", "open"]);
+        let (mut ears, mut phrases) = recorded(&model);
+        in_order(&mut ears, &[speech(600), quiet(200)]).await;
+        assert_eq!(told(&mut phrases), [], "they may go on");
+        ears.finish();
+        assert_eq!(told(&mut phrases), [("louder".to_owned(), 660)]);
+        in_order(&mut ears, &[quiet(500), speech(600), quiet(200)]).await;
+        ears.forget();
+        assert_eq!(told(&mut phrases), [("open".to_owned(), 900)]);
+        // The rest of the sentence is for nobody.
+        in_order(&mut ears, &[speech(600), quiet(800)]).await;
+        assert_eq!(told(&mut phrases), []);
     }
 
     #[tokio::test(start_paused = true)]

@@ -21,6 +21,7 @@ pub mod keyless;
 pub mod language;
 pub mod look;
 pub mod model;
+pub mod phrases;
 pub mod private;
 pub mod recipient;
 pub mod redact;
@@ -28,6 +29,7 @@ pub mod ring;
 pub mod speech;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+pub mod wav;
 pub mod wire;
 
 pub use clock::SessionClock;

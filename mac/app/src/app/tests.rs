@@ -4,6 +4,7 @@ mod bringing;
 mod diary;
 mod hearing;
 mod record;
+mod recording;
 mod updating;
 mod welcome;
 
