@@ -62,6 +62,14 @@ nothing where the app says that no text would take it (`takes_text`).
 One that can tell which app a name opens says `ax.app`. The brain asks it when a
 request begins with opening one, and opens it while a model still reads the rest.
 
+One that can say no to what another app asks says `cancel`. When the user says that
+word, everything stops, and then comes one more line: `cancel` for a question with
+nothing to write in it, `cancel any` for whatever is asked. It is for a sheet, a
+dialog or a menu of the app in front. The app presses the button for it, or Escape
+when there is none, and no Escape where nothing is asked: that stops what runs in a
+terminal. With nothing to cancel the answer is `nothing_to_cancel`, and nobody is
+told of it.
+
 An app that shows how much the models read and write says `tokens` in its
 `capabilities`. It hears the sum of the day in `tokens.today`, at the start and
 each time it grows, and what that would cost at the prices of the API. While

@@ -66,6 +66,10 @@ impl Wanted {
                 order: Order::Tab(tab.clone()),
                 at: None,
             },
+            (Verb::Cancel { any }, _) => What::Do {
+                order: Order::Cancel { any: *any },
+                at: None,
+            },
             (Verb::Copy(_), _) => What::Do {
                 order: Order::Copy(copied(line)),
                 at: None,
@@ -303,6 +307,20 @@ mod tests {
             );
         }
         assert!(matches!(what(&line("clear")), What::Show(_)));
+    }
+
+    #[test]
+    fn what_an_app_asks_is_cancelled_wherever_it_is() {
+        for (text, may_be_written_in) in [("cancel", false), ("cancel any", true)] {
+            let What::Do {
+                order: Order::Cancel { any },
+                at: None,
+            } = what(&line(text))
+            else {
+                panic!("an order without a place")
+            };
+            assert_eq!(any, may_be_written_in, "{text}");
+        }
     }
 
     #[test]
