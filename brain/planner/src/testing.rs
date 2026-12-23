@@ -92,6 +92,8 @@ pub struct FakeHands {
     /// What has the keys, and how often it was asked.
     pub keys: RefCell<Option<Arc<Element>>>,
     pub asked_keys: Cell<usize>,
+    /// Whom the model has not seen, and nobody named.
+    pub stranger: Cell<Option<&'static str>>,
     /// What it was asked, in order: `run click 1 1`, `withdraw click 1 1`.
     pub calls: RefCell<Vec<String>>,
     /// The lines that had to empty their field.
@@ -134,6 +136,10 @@ impl Hands for FakeHands {
     fn keys(&self) -> LocalBoxFuture<'static, Option<Arc<Element>>> {
         self.asked_keys.update(|asked| asked + 1);
         Box::pin(ready(self.keys.borrow().clone()))
+    }
+
+    fn knows(&self, reader: &str) -> bool {
+        self.stranger.get() != Some(reader)
     }
 
     fn run<'a>(&'a self, line: Line<'a>) -> LocalBoxFuture<'a, Result<Ran, String>> {
@@ -231,6 +237,7 @@ impl World {
                 there: RefCell::default(),
                 keys: RefCell::default(),
                 asked_keys: Cell::default(),
+                stranger: Cell::default(),
                 calls: RefCell::default(),
                 sent: RefCell::default(),
                 begun: RefCell::default(),

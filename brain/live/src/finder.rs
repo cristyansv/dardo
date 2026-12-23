@@ -13,7 +13,7 @@ use tokio::time::{Instant, timeout};
 
 use crate::desk::Desk;
 use crate::eyes::Eyes;
-use crate::matching::{Fit, best, best_of, is_icon, reading_order};
+use crate::matching::{Fit, best, best_of, is_called, is_icon, reading_order};
 use crate::pointing::point_at;
 
 /// Between two looks at the accessibility tree when the screen stays still.
@@ -79,11 +79,11 @@ impl Finder {
             };
             let (comes_within, patience) = match best(target, &elements) {
                 Some((element, Fit::Exact)) => return Some(element.into()),
-                Some((_, fit)) => match self.best_new(target, &elements, shown).await {
+                Some((known, fit)) => match self.best_new(target, &elements, shown).await {
                     Some((element, fit)) if fit >= enough => return Some(element.into()),
                     // The wrong click costs more than the wait.
                     _ if fit == Fit::Part => (patience, patience),
-                    _ if fit >= enough => (NOTHING_COMES, patience.min(OPENS_WITHIN)),
+                    _ if fit >= enough && is_called(target, known, fit) => (NOTHING_COMES, patience.min(OPENS_WITHIN)),
                     _ => (NOTHING_COMES, patience),
                 },
                 None => (NOTHING_COMES, patience),
@@ -96,10 +96,11 @@ impl Finder {
             // It usually appears together with a new frame.
             self.eyes.wait_change(seen, left.min(POLL)).await;
         }
-        // What has only some of the words, and was in the screenshot, is something else.
-        let has_all = |(_, fit): &(&Element, Fit)| *fit > Fit::Part;
+        // Whoever wanted something in the screenshot would have pointed at it. In a
+        // menu that did not open, "Edit" is no chat with that word in it.
+        let known = best_of(target, &listed, |element, fit| is_called(target, element, fit));
         let new = self.best_new(target, &listed, shown).await;
-        let known = best(target, &listed).filter(has_all);
+        let has_all = |(_, fit): &(&Element, Fit)| *fit > Fit::Part;
         if let Some((element, _)) = new.filter(has_all).or(known).or(new) {
             return Some(element.into());
         }
@@ -120,7 +121,7 @@ impl Finder {
             Some(shown) => self.eyes.since(shown).await,
             None => None,
         };
-        best_of(target, elements, |element| {
+        best_of(target, elements, |element, _| {
             since.as_ref().is_none_or(|since| !since.was_there(element.area))
         })
     }
@@ -278,6 +279,7 @@ mod tests {
         let area = |x, y, w, h| Area { x, y, w, h };
         let sign = area(210, 45, 10, 10);
         let write = || button("New Message", 200, 40);
+        let send = || button("Message (⌘Enter)", 200, 40);
         let body = |area| Element {
             role: "AXWebArea".into(),
             title: "message body".into(),
@@ -305,9 +307,14 @@ mod tests {
             "button \"New Message\"",
             "that is its name"
         );
-        // Nothing else has that name, and nothing comes.
+        // Nothing else has that word, and nothing comes.
         world.desk.shows([write()]);
-        assert_eq!(label(find("Message", Some(&shown)).await), "button \"New Message\"");
+        assert_eq!(find("Message", Some(&shown)).await, None);
+        world.desk.shows([write(), send()]);
+        assert_eq!(
+            label(find("Message", Some(&shown)).await),
+            "button \"Message (⌘Enter)\""
+        );
         assert!(start.elapsed().is_zero());
 
         // It comes a moment later.
@@ -334,7 +341,7 @@ mod tests {
         assert_eq!(label(find("Reply body", Some(&shown)).await), "button \"Body\"");
 
         // Something else goes on moving.
-        world.desk.shows([write()]);
+        world.desk.shows([send()]);
         let start = Instant::now();
         let video = async {
             for i in 0..20 {
@@ -343,10 +350,43 @@ mod tests {
             }
         };
         let gives_up = async {
-            assert_eq!(label(find("Message", Some(&shown)).await), "button \"New Message\"");
+            assert_eq!(
+                label(find("Message", Some(&shown)).await),
+                "button \"Message (⌘Enter)\""
+            );
             assert_eq!(start.elapsed(), OPENS_WITHIN);
         };
         futures_util::future::join(video, gives_up).await;
+    }
+
+    /// The menu of a message did not open. A chat in the list beside it has the
+    /// word, and was there all along.
+    #[tokio::test(start_paused = true)]
+    async fn a_word_in_what_was_there_is_not_its_name() {
+        let area = |x, y, w, h| Area { x, y, w, h };
+        let words = area(14, 104, 60, 8);
+        let there = |role: &str, words: &str| Element {
+            role: role.into(),
+            value: words.into(),
+            area: area(10, 100, 90, 20),
+            ..Element::default()
+        };
+        let world = World::new();
+        let shown = world.ring.push(marked(0.0, &[words]));
+        let finder = world.finder();
+        let find = |name| finder.find(name, PATIENCE, Fit::More, Some(&shown));
+        let chat = || there("AXStaticText", "Can you edit the video by Friday?");
+        world.desk.shows([chat()]);
+        assert_eq!(find("Edit|Editar").await, None);
+        world.desk.shows([chat(), button("Edit message", 200, 40)]);
+        let found = find("Edit|Editar").await.unwrap();
+        assert_eq!(found.label, "button \"Edit message\"", "the menu is open");
+        // What came can be a row of a list, with all that it says.
+        world.ring.push(marked(world.clock.now(), &[]));
+        world
+            .desk
+            .shows([there("AXRow", "Ana, yesterday, see you at the station at six")]);
+        assert!(find("Ana").await.is_some());
     }
 
     #[tokio::test(start_paused = true)]

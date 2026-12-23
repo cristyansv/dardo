@@ -31,6 +31,7 @@ pub use eyes::{Act, Eyes};
 pub use failure::Failure;
 pub use finder::Finder;
 pub use live::{Live, Parts};
+pub use matching::names_it;
 pub use mind::{Answer, asks};
 pub use plan::Plan;
 pub use prompt::{Reaches, for_computer, instructions};

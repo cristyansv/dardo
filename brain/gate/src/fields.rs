@@ -9,7 +9,7 @@ use dardo_text::text::{is_format_char, lower};
 use regex::Regex;
 
 use crate::linear::{AFTER, BEFORE, IGNORE_CASE, compile};
-use crate::words::sensitive;
+use crate::words::{is_for_a_message, sensitive, who_reads};
 
 const PASSWORD_ROLE: &str = "AXSecureTextField";
 
@@ -157,6 +157,12 @@ fn is_page_to_write_in(element: &Element) -> bool {
 
 pub fn is_password(element: &Element) -> bool {
     element.role == PASSWORD_ROLE
+}
+
+/// Who gets the message that is written in this, when it says so.
+pub fn reader(field: &Element) -> Option<&str> {
+    let mut names = field.names().into_iter().filter(|name| is_for_a_message(name));
+    names.find_map(who_reads)
 }
 
 /// Return there signs in, and sends nothing to anybody.

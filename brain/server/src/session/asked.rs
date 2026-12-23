@@ -5,7 +5,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use dardo_gate::{AskedFor, Reply, refers_back};
+use dardo_gate::{AskedFor, Reply, reader, refers_back};
+use dardo_lines::Element;
+use dardo_live::names_it;
 use dardo_text::text::{len, suffix};
 
 /// Of what the user said, in characters. They see the end of it.
@@ -78,6 +80,11 @@ pub struct Asked {
     /// The line that was announced last, and they let it go. Until something runs,
     /// or they say something.
     let_go: RefCell<Option<String>>,
+    /// What the model wrote for their last request, line by line.
+    wrote: RefCell<String>,
+    /// Who gets the messages that are written where the model is, as far as
+    /// anybody knows.
+    reader: RefCell<Option<String>>,
 }
 
 impl Asked {
@@ -107,6 +114,30 @@ impl Asked {
         self.told.replace(words.into());
     }
 
+    /// The model writes this line.
+    pub fn writes(&self, line: &str) {
+        let mut wrote = self.wrote.borrow_mut();
+        wrote.push_str(line);
+        wrote.push('\n');
+    }
+
+    /// The model sees the screen now, and this has the keys there.
+    pub fn sees(&self, keys: Option<&Element>) {
+        if let Some(who) = keys.and_then(reader) {
+            self.reader.replace(Some(who.into()));
+        }
+    }
+
+    /// Whether the model may write to them. It was at their chat already, or the
+    /// user or one of its lines named them. If not, it hears who that is, and may
+    /// once it has looked.
+    pub fn knows(&self, who: &str) -> bool {
+        let before = self.reader.replace(Some(who.into()));
+        // One request begins where the user is.
+        let was_there = before.map_or(self.once.is_some(), |before| before == who);
+        was_there || names_it(&self.cause().task, who) || names_it(&self.wrote.borrow(), who)
+    }
+
     /// They were told that this line runs now, and did not stop it.
     pub fn lets_go(&self, line: String) {
         self.let_go.replace(Some(line));
@@ -133,6 +164,9 @@ impl Asked {
 
     pub fn hear(&self, words: &str, complete: bool, goes_on: bool) {
         self.let_go.take();
+        if complete && !goes_on {
+            self.wrote.take();
+        }
         let mut said = self.said.borrow_mut();
         said.pop_if(|last| !last.complete);
         said.push(Said {
@@ -181,6 +215,8 @@ pub fn end(words: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use dardo_lines::testing::element;
+
     use super::*;
 
     #[test]
@@ -225,6 +261,32 @@ mod tests {
             &[("borra la nota", false), ("abre el correo", false), ("otra vez", false)],
             "abre el correo",
         );
+    }
+
+    #[test]
+    fn a_model_writes_to_whom_it_sees_or_somebody_names() {
+        let field = |name: &str| element("AXTextArea", name);
+        for (seen, said, wrote, who, knows) in [
+            ("Type a message to Ana", "", "", "Ana", true),
+            ("Type a message to Ana", "tell her at six", "press cmd+a", "Bob", false),
+            ("Type a message to Ana", "tell Bob", "", "Bob Ruiz", true),
+            ("Type a message to Ana", "tell my mum", "type \"Mum\"", "Mum", true),
+            // Nobody knows where it was.
+            ("Search", "answer the first one", "click 200 90", "Bob", false),
+            ("Search", "answer Bob", "click 200 90", "Bob", true),
+        ] {
+            let asked = Asked::default();
+            asked.sees(Some(&field(seen)));
+            asked.hear(said, true, false);
+            asked.writes(wrote);
+            // What has the keys now takes no message, or nobody can say.
+            asked.sees(Some(&field("Search")));
+            asked.sees(None);
+            assert_eq!(asked.knows(who), knows, "{who} after {seen}, {said:?}, {wrote:?}");
+            assert!(asked.knows(who), "it looks before it writes again");
+        }
+        // They are at that chat, and send what is written there.
+        assert!(Asked::once(Cause::request("send it".into())).knows("Bob"));
     }
 
     #[test]

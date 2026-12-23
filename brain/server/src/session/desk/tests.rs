@@ -7,7 +7,7 @@ use std::time::Duration;
 use dardo_instant::did_not_run;
 use dardo_kernel::Config;
 use dardo_kernel::testing::{Reply, ScriptedModel};
-use dardo_live::{Failure, News, Ordered, Plan};
+use dardo_live::{Failure, News, Note, Ordered, Plan};
 use dardo_protocol::Origin;
 use dardo_text::text::len;
 use futures_util::FutureExt;
@@ -536,6 +536,67 @@ async fn what_somebody_dictates_is_sent_when_they_say_so() {
     assert!(act("press return").await.ends_with("(ok)"));
     assert_eq!(world.app.lines().len(), 3);
     assert_eq!(world.app.values("confirm.request", "summary"), [""; 0]);
+}
+
+/// The menu of a message did not open, and the click for it went to the chat of
+/// somebody else.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn nothing_is_written_to_somebody_whom_nobody_named() {
+    let (world, live) = world(who_wants_no_questions(), judged_by_words());
+    let desk = desk(&world, &live).await;
+    let act = async |line: &str| desk.take_turn().unwrap().act(line).await.unwrap().to_string();
+    let opens = async |who: &str| {
+        let chat = named("AXTextArea", &format!("Type a message to {who}"));
+        world.app.clicked.replace(Some(chat));
+        assert!(act("click 10 10").await.contains("(ok"));
+    };
+    desk.tell(heard("tell Ana that it is at six", false));
+    opens("Ana López").await;
+    assert!(act("type \"It is at six.\"").await.ends_with("(ok)"), "they named her");
+    assert!(act("press return").await.ends_with("(ok)"));
+
+    desk.tell(heard("no, at seven, change it", false));
+    opens("Bob").await;
+    let refused = act("type \"It is at seven.\"").await;
+    assert!(
+        refused.contains("(refused: ") && refused.contains("\"Bob\""),
+        "{refused}"
+    );
+    assert_eq!(world.app.lines().len(), 4, "nothing was typed");
+
+    // It has looked, and Bob is right.
+    assert!(act("type \"It is at seven.\"").await.ends_with("(ok)"));
+    // The model named who that is, in one line or another.
+    opens("Carla (work)").await;
+    desk.note(Note::Names("click @\"Carla\""));
+    assert!(act("type \"Hi\"").await.ends_with("(ok)"));
+    opens("Mum").await;
+    assert!(act("type \"Hi mum!\"").await.ends_with("(ok)"));
+    assert_eq!(world.app.values("confirm.request", "summary"), [""; 0]);
+}
+
+/// They open the chats themselves, and say no name.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn a_message_goes_to_whom_the_model_sees_there() {
+    let (world, live) = world(who_wants_no_questions(), judged_by_words());
+    let desk = desk(&world, &live).await;
+    let opens = async |who: &str| {
+        sleep(Duration::from_secs(2)).await;
+        let mut keys = named("AXTextArea", &format!("Type a message to {who}"));
+        keys["after_cmd"] = json!(name(world.place.client.last_line()));
+        let state = json!({"held": [], "pointer": {"x": 0, "y": 0}, "drive_consent": true, "ax_focus": keys});
+        world.say("client.state", state).await;
+    };
+    for (who, then_opens) in [("Ana", None), ("Bob", None), ("Carla", Some("Dave"))] {
+        opens(who).await;
+        desk.tell(heard("write that I am late", false));
+        desk.note(Note::Asks(None));
+        if let Some(who) = then_opens {
+            opens(who).await;
+        }
+        let wrote = desk.take_turn().unwrap().act("type \"I am late.\"").await.unwrap();
+        assert_eq!(wrote.ran(), then_opens.is_none(), "{who}: {wrote}");
+    }
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]

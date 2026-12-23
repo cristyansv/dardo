@@ -72,6 +72,13 @@ pub trait Hands {
     /// What has the keys now, when the client can tell.
     fn keys(&self) -> LocalBoxFuture<'static, Option<Arc<Element>>>;
 
+    /// Whether the model may write to them: it has seen that this is their chat, or
+    /// somebody named them. If not, it may once it has looked. Without this,
+    /// nobody says.
+    fn knows(&self, _reader: &str) -> bool {
+        true
+    }
+
     /// Post a line and wait until the client ran it. It is posted before the
     /// first `await`, so nothing can come between the last check and it.
     fn run<'a>(&'a self, line: Line<'a>) -> LocalBoxFuture<'a, Result<Ran, String>>;

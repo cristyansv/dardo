@@ -104,6 +104,8 @@ impl Spoken {
                 self.marks(LETTERS);
                 self.trace.borrow().compares();
             }
+            // The line itself comes with what it did.
+            Note::Names(_) => {}
             Note::Did(line) => trace.did_itself(line),
             Note::Refused { line, why } => trace.refused(line, why),
             Note::Looked(look) => trace.looked(look),

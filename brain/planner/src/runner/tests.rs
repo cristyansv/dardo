@@ -251,6 +251,32 @@ async fn a_text_for_what_may_take_none_needs_a_look() {
     }
 }
 
+/// A click for a menu went to another chat.
+#[tokio::test(start_paused = true)]
+async fn a_message_is_not_for_a_stranger() {
+    for (line, name, runs) in [
+        ("type \"At seven.\"", "Type a message to Bob", false),
+        ("press return", "Type a message to Bob", false),
+        // It sends nothing.
+        ("press cmd+a", "Type a message to Bob", true),
+        ("type \"At seven.\"", "Type to search", true),
+        ("type \"At seven.\"", "Type a message to Ana", true),
+    ] {
+        let world = World::new(settings());
+        world.hands.stranger.replace(Some("Bob"));
+        world.hands.keys.replace(Some(element("AXTextArea", name).into()));
+        let runner = world.runner();
+        let lines = ["press tab", line, "say \"Sent.\""].map(str::to_owned);
+        let log = LocalSet::new().run_until(runner.act(&lines)).await.unwrap();
+        assert_eq!(log[1].ran(), runs, "{log:?}");
+        assert_eq!(world.hands.ran().len(), if runs { 3 } else { 1 }, "{line} in {name}");
+        let news = runner.story.take_news().concat();
+        assert_eq!(news.contains("a message to \"Bob\""), !runs, "{news}");
+        assert_eq!(runner.halt.stopped(), None, "it may go on from there");
+        assert!(runs || world.user.asked.borrow().is_empty(), "nobody is asked about it");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_model_hears_how_to_type_after_all_and_may_write_it_again() {
     let world = World::new(settings());

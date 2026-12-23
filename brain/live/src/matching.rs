@@ -37,6 +37,9 @@ const OTHER: &[&str] = &[
 ];
 const PLAIN_TEXT: &[&str] = &["AXStaticText", "text"];
 
+/// Where a name ends, and how the thing is begins.
+const ENDS: &[char] = &[',', ';', ':', '(', '[', '|', '·', '•', '–', '—', '\n'];
+
 /// Words that name a kind of element, in English and Spanish.
 const KINDS: &[(&[&str], &[&str])] = &[
     (
@@ -147,26 +150,52 @@ pub enum Fit {
 /// `Appearance|Apariencia`: whoever wrote it did not know the language of the
 /// screen. `None`: no name comes close enough.
 pub fn best<'a>(target: &str, elements: &'a [Element]) -> Option<(&'a Element, Fit)> {
-    best_of(target, elements, |_| true)
+    best_of(target, elements, |_, _| true)
 }
 
-/// The same, of those that `may_be` it. A row keeps its place among all of the
-/// list.
+/// The same, of those that `may_be` it when their name fits so well. A row
+/// keeps its place among all of the list.
 pub fn best_of<'a>(
     target: &str,
     elements: &'a [Element],
-    may_be: impl Fn(&Element) -> bool,
+    may_be: impl Fn(&Element, Fit) -> bool,
 ) -> Option<(&'a Element, Fit)> {
     let elements: Vec<Named> = elements.iter().filter_map(Named::read).collect();
     let names = target.split('|').map(Wanted::read);
     let nearest = names.filter_map(|wanted| wanted.nearest(&elements, &may_be));
     let (distance, element) = nearest.min_by_key(|(distance, _)| *distance)?;
-    let fit = match (distance.unlike, distance.others) {
-        (0, 0) => Fit::Exact,
-        (0, _) => Fit::More,
-        _ => Fit::Part,
-    };
-    Some((element, fit))
+    Some((element, distance.fit()))
+}
+
+/// Whether `target` is its very name, and not a word that it has by chance. A
+/// field says what goes there: "Type a message to Ana". Other things say how they
+/// are after their name: "Inbox, 12 unread". A text has words about anything.
+pub fn is_called(target: &str, element: &Element, fit: Fit) -> bool {
+    match element.role.as_str() {
+        _ if fit == Fit::Exact => true,
+        role if TEXT.contains(&role) => fit == Fit::More,
+        role if PLAIN_TEXT.contains(&role) => false,
+        _ => {
+            let names = names(element).filter_map(|name| name.split(ENDS).next());
+            let named = Named {
+                element,
+                names: names.map(words).collect(),
+            };
+            let is_it = |distance: Distance| distance.fit() == Fit::Exact;
+            let mut wanted = target.split('|').map(Wanted::read);
+            wanted.any(|wanted| wanted.distance(&named, false).is_some_and(is_it))
+        }
+    }
+}
+
+impl Distance {
+    fn fit(&self) -> Fit {
+        match (self.unlike, self.others) {
+            (0, 0) => Fit::Exact,
+            (0, _) => Fit::More,
+            _ => Fit::Part,
+        }
+    }
 }
 
 impl<'a> Named<'a> {
@@ -208,9 +237,9 @@ impl Wanted {
     fn nearest<'a>(
         &self,
         elements: &[Named<'a>],
-        may_be: impl Fn(&Element) -> bool,
+        may_be: impl Fn(&Element, Fit) -> bool,
     ) -> Option<(Distance, &'a Element)> {
-        let may_be = |it: &(Distance, &Element)| may_be(it.1);
+        let may_be = |(distance, element): &(Distance, &Element)| may_be(element, distance.fit());
         let near = |is_row: bool| {
             let distance = move |it: &Named<'a>| Some((self.distance(it, is_row)?, it.element));
             elements.iter().filter_map(distance)
@@ -318,6 +347,13 @@ fn nth(place: Place, mut rows: Vec<(Distance, &Element)>) -> Option<(Distance, &
         Place::Nth(n) => rows.get(n - 1).copied(),
         Place::Last => rows.last().copied(),
     }
+}
+
+/// Whether these words are about somebody or something of that name: "tell Ana"
+/// is about Ana López.
+pub fn names_it(said: &str, name: &str) -> bool {
+    let said = words(said);
+    words(name).iter().any(|word| said.iter().any(|it| is_like(it, word)))
 }
 
 /// Top to bottom, then left to right: a few pixels up or down are one row.
@@ -468,7 +504,7 @@ mod tests {
     fn one_that_may_not_be_it_keeps_its_place_in_the_list() {
         let screen = results();
         let of = |target, new: &[&str]| {
-            let found = best_of(target, &screen, |element| new.contains(&element.id.as_str()));
+            let found = best_of(target, &screen, |element, _| new.contains(&element.id.as_str()));
             found.map(|(element, _)| element.id.clone())
         };
         assert_eq!(of("second result", &["result-1", "result-3"]), None);
@@ -637,6 +673,51 @@ mod tests {
         ] {
             let screen = list("AXButton", &[title]);
             assert_eq!(best(target, &screen).map(|(_, fit)| fit), Some(fit), "{target}");
+        }
+    }
+
+    #[test]
+    fn a_word_that_it_has_by_chance_is_not_its_name() {
+        for (role, name, target, is_it) in [
+            ("AXButton", "Send (⌘Enter)", "Send|Enviar", true),
+            ("AXButton", "Inbox, 12 unread", "Inbox", true),
+            ("AXMenuBarItem", "Wi-Fi, connected, 3 bars", "the Wi-Fi icon", true),
+            ("AXRow", "Ana, yesterday: see you at the station", "Ana", true),
+            ("AXTextField", "Search or start a new chat", "Buscar|Search", true),
+            ("AXTextArea", "Type a message to Ana", "Type a message", true),
+            ("AXStaticText", "Edit", "Edit|Editar", true),
+            (
+                "AXStaticText",
+                "Can you edit the video by Friday?",
+                "Edit|Editar",
+                false,
+            ),
+            ("AXStaticText", "Edit: then send it", "Edit|Editar", false),
+            ("AXRow", "Bob, yesterday: I will edit it", "Edit|Editar", false),
+            ("AXButton", "Edit profile", "Edit|Editar", false),
+            ("AXButton", "New Message", "Message", false),
+            ("AXButton", "Send", "Send later", false),
+        ] {
+            let screen = screen(json!([
+                {"role": role, "title": name, "x": 0, "y": 0, "w": 9, "h": 9},
+            ]));
+            let (element, fit) = best(target, &screen).unwrap();
+            assert_eq!(is_called(target, element, fit), is_it, "{target}: {role} {name}");
+        }
+    }
+
+    #[test]
+    fn whoever_says_one_of_its_words_names_it() {
+        for (said, name, names) in [
+            ("dile a Ana que llego tarde", "Ana López", true),
+            ("write to ana", "ANA", true),
+            ("escríbele a Dani", "Daniel Ruiz", true),
+            ("mándalo al grupo de la casa", "La casa", true),
+            ("mándalo a la de siempre", "Grupo de la casa", false),
+            ("change my last message", "Ana López", false),
+            ("change it", "❤️", false),
+        ] {
+            assert_eq!(names_it(said, name), names, "{said}: {name}");
         }
     }
 

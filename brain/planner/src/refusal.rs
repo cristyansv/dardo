@@ -2,7 +2,7 @@
 //! something this client cannot do.
 
 use dardo_kernel::Platform;
-use dardo_lines::{Command, Effect, Hold, Verb};
+use dardo_lines::{Command, Effect, Hold, Verb, quote};
 use dardo_protocol::{Mode, NotDone};
 
 use crate::settings::Settings;
@@ -131,6 +131,19 @@ pub fn no_field() -> Refusal {
              then type. Only a game takes keys without a field: press them one by one there (press a)."
                 .into(),
         ),
+        ends_turn: true,
+    }
+}
+
+/// A message to somebody whom the model has not seen there and nobody named.
+pub fn for_a_stranger(line: &str, who: &str) -> Refusal {
+    let what = format!("what has the keys is a message to {}, whom nobody named", quote(who));
+    let then = "look which chat is open, and write there only if it is the right one";
+    Refusal {
+        why: format!("refused: {what}: {then}"),
+        advice: Some(format!(
+            "{line} refused, and nothing was written: {what}. Before you go on, {then}."
+        )),
         ends_turn: true,
     }
 }
