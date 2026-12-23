@@ -228,6 +228,7 @@ async fn a_text_for_what_may_take_none_needs_a_look() {
         (&drive, &keys("AXGroup", None), false),
         // It takes a text, or its app says nothing.
         (&drive, &keys("AXTextArea", Some(true)), true),
+        (&drive, &keys("AXTextArea", None), true),
         (&drive, &None, true),
         // Its window may be behind another.
         (&in_mode(Mode::Background), &list, true),

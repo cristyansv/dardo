@@ -16,7 +16,7 @@ use tokio::time::sleep;
 
 use super::ended::{came_to_nothing, greyed_out, not_seen};
 use super::{Miss, Parts, Runner, Step};
-use crate::forecast::{Planned, takes_no_text, text_of, types_a_text};
+use crate::forecast::{Planned, may_take_none, takes_no_text, text_of, types_a_text};
 use crate::hands::{Copied, Hands, Line, LineId, Ran};
 use crate::reaction::Before;
 use crate::refusal::{self, Refusal, lets_go};
@@ -279,12 +279,11 @@ impl Runner {
             ..
         } = &self.parts;
         let Some(text) = text_of(cmd) else { return false };
-        let into = verdict.target.as_ref();
-        let is_field = verdict.fast || into.is_some_and(|into| into.takes_text == Some(true));
-        if is_field || settings.mode != Mode::Drive || settings.blind {
+        let is_sure = verdict.fast || verdict.target.as_ref().is_some_and(|into| !may_take_none(into));
+        if is_sure || settings.mode != Mode::Drive || settings.blind {
             return false;
         }
-        let into = hands.keys().await.filter(|into| into.takes_text.is_none());
+        let into = hands.keys().await.filter(|into| may_take_none(into));
         into.is_some_and(|into| !is_terminal(&into.app) && forecast.borrow_mut().needs_a_look(text, into, clock.now()))
     }
 

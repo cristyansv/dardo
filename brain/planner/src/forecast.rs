@@ -298,6 +298,12 @@ pub fn takes_no_text(element: &Element) -> bool {
     element.takes_text == Some(false)
 }
 
+/// It is no field, and its app does not say whether it takes a text, as of a
+/// list or a game.
+pub fn may_take_none(element: &Element) -> bool {
+    element.takes_text.is_none() && !takes_text(element)
+}
+
 /// It types, or presses whatever has the keys.
 fn uses_keys(cmd: &Command) -> bool {
     matches!(cmd.verb, Verb::Type(_)) || is_focus_key(cmd) || is_delete_key(cmd)
