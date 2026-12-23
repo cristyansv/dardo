@@ -169,9 +169,10 @@ pub fn place_to_go_to(words: &[&str], said: &[&str], situation: &Situation) -> O
 }
 
 /// "Dos", "la tres", "number four": each tab of the terminal has its number,
-/// whatever is in front.
+/// whatever is in front. Said in passing it is heard as a question: "¿Tres?".
 pub fn number_alone(said: &str) -> Option<u8> {
-    let low = without_marks(&lower(said.trim_end_matches(['.', '!'])));
+    let said = said.trim_start_matches('¿').trim_end_matches(['.', '!', '?']);
+    let low = without_marks(&lower(said));
     let words = split(&low);
     let (number, before) = words.split_last()?;
     let ways = ["[el|la|al] [numero]", "a la [numero]", "[the] [number]"];

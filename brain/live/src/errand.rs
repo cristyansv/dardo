@@ -3,6 +3,7 @@
 
 use dardo_kernel::Conversation;
 use dardo_kernel::online::Online;
+use dardo_text::tongue::Tongue;
 use tokio::sync::SetOnce;
 use tokio::sync::mpsc::unbounded_channel;
 
@@ -29,6 +30,7 @@ impl Errand {
         // Nobody waits for a task that it hands over.
         let tools = Tools::new(desk, Targets::new(self.finder), unbounded_channel().0);
         let mut mind = Mind::new(self.model, tools, eyes, self.online, self.steps);
+        mind.tongue = Tongue::of(asked);
         about.push(format!("[the user asks] {asked}"));
         mind.history.tell(about.join("\n\n"));
         mind.answer(Some(asked), true, &SetOnce::new_with(Some(()))).await

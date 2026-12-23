@@ -20,6 +20,12 @@ pub enum Tongue {
 }
 
 impl Tongue {
+    pub fn of(words: &str) -> Tongue {
+        let mut tongue = Tongue::default();
+        tongue.hears(words);
+        tongue
+    }
+
     /// They said or wrote this. It stays the same where that does not tell.
     pub fn hears(&mut self, words: &str) {
         let words = words.to_lowercase();

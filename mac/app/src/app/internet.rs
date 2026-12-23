@@ -33,6 +33,8 @@ impl App {
 
     fn show_offline(&mut self, is_offline: bool) {
         self.view.is_offline = is_offline;
-        self.show.stage.offline(is_offline.then_some(OFFLINE), now());
+        self.show
+            .stage
+            .offline(is_offline.then_some(self.tongue.pick(OFFLINE)), now());
     }
 }

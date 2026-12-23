@@ -13,16 +13,22 @@ const KEPT: usize = 24;
 /// of neither.
 const CORRECTION: &str = "[Dardo note] The user was still talking: what you were told last was only the start, and \
                           nothing has run for it. This is all of it.";
+/// The model never answered to that.
+pub const LATE: &str = "[Dardo note] You did not answer to what you were told last, and nothing has run for it. This \
+                        is all of it.";
 
 #[derive(Debug, Default)]
 pub struct History {
     messages: VecDeque<Message>,
     /// So many of the last ones are new to the model.
     new: usize,
+    /// So many of them were when it was asked last.
+    asked: usize,
     /// So many of the last ones stand only if the user had finished talking.
     supposed: Option<usize>,
-    /// The model was told something that did not stand.
-    misled: bool,
+    /// The model was told something that does not stand as it was. What it is
+    /// told of that.
+    misled: Option<&'static str>,
     /// They asked for something, and the model cannot be told now. Nothing is
     /// forgotten until it is.
     pub waits: bool,
@@ -64,28 +70,31 @@ impl History {
     /// They had not.
     pub fn take_back(&mut self) {
         let wrong = self.supposed.take().unwrap_or(0);
-        self.misled |= wrong > self.new;
+        if wrong > self.new {
+            self.misled = Some(CORRECTION);
+        }
         self.new = self.new.saturating_sub(wrong);
         self.messages.truncate(self.messages.len().saturating_sub(wrong));
+    }
+
+    /// The model did not answer to that. It waits until it can be told again.
+    pub fn is_late(&mut self) {
+        self.new += take(&mut self.asked);
+        (self.misled, self.waits) = (Some(LATE), true);
     }
 
     /// What to tell the model now. `all`: it remembers nothing.
     pub fn next_message(&mut self, all: bool) -> String {
         let new = take(&mut self.new);
-        self.waits = false;
+        (self.asked, self.waits) = (new, false);
         if all {
-            self.misled = false;
+            self.misled = None;
             return self.whole();
         }
         // It comes with the words that set it right.
-        let misled = new > 0 && take(&mut self.misled);
+        let misled = if new > 0 { self.misled.take() } else { None };
         let new = self.messages.iter().rev().take(new).rev().map(|m| m.content.as_str());
-        misled
-            .then_some(CORRECTION)
-            .into_iter()
-            .chain(new)
-            .collect::<Vec<_>>()
-            .join("\n\n")
+        misled.into_iter().chain(new).collect::<Vec<_>>().join("\n\n")
     }
 
     fn whole(&self) -> String {
@@ -151,6 +160,31 @@ mod tests {
                 .next_message(true)
                 .ends_with("[assistant]\nHi\n\n[user]\nopen the mail")
         );
+    }
+
+    #[test]
+    fn what_the_model_never_answered_is_told_again() {
+        let mut history = History::default();
+        history.tell("hello");
+        assert_eq!(history.next_message(false), "hello");
+        history.wrote("Hi");
+        history.tell("open the mail");
+        history.tell("what came of it");
+        history.next_message(false);
+        history.is_late();
+        assert!(history.waits);
+        history.tell("louder");
+        let all = "open the mail\n\nwhat came of it\n\nlouder";
+        assert_eq!(history.next_message(false), format!("{LATE}\n\n{all}"));
+        assert!(!history.waits);
+        // Again, and by then the model remembers nothing.
+        history.is_late();
+        let whole = history.next_message(true);
+        assert!(
+            whole.ends_with("[user]\nopen the mail\n\n[user]\nwhat came of it\n\n[user]\nlouder"),
+            "{whole}"
+        );
+        assert_eq!(history.next_message(false), "");
     }
 
     #[test]

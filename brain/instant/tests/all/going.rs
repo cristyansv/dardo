@@ -302,6 +302,8 @@ fn a_number_alone_is_a_tab_of_the_terminal() {
             &[
                 "Tres.",
                 "Three.",
+                "¿Tres?",
+                "Vale, ¿tres?",
                 "Oye, tres.",
                 "Dardo, tres.",
                 "Vete a la terminal tres.",
@@ -323,8 +325,8 @@ fn a_number_alone_is_a_tab_of_the_terminal() {
         &[
             "Uno de los dos.",
             "Uno, dos, tres.",
-            "¿Uno?",
             "¿Me das dos?",
+            "¿Uno de los dos?",
             "Dos cosas.",
             "Two of them.",
             "A las tres.",

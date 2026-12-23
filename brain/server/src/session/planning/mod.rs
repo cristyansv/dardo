@@ -21,6 +21,7 @@ use dardo_live::Ordered;
 use dardo_planner::{Briefing, Minds, Outcome, Planner, Runner, drawing_news, untyped};
 use dardo_protocol::brain::DrawEvent;
 use dardo_protocol::{Label, Mode, Origin, Say, ev};
+use dardo_text::tongue::Tongue;
 use futures_util::FutureExt;
 use tokio::task::{JoinHandle, spawn_local};
 use tokio::time::sleep;
@@ -379,7 +380,8 @@ impl Planning {
         let planner = Planner::new(run.runner.clone(), minds, self.briefing(task, &trace));
         let says_so = async {
             online.goes().await;
-            place.client.wire.tell(ev::SAY, &Say { text: OFFLINE.into() });
+            let text = Tongue::of(&title).pick(OFFLINE).into();
+            place.client.wire.tell(ev::SAY, &Say { text });
             pending::<Infallible>().await
         };
         let work = async {
@@ -534,7 +536,7 @@ mod tests {
             let started = world.session.planning.start(wanted).unwrap();
             sleep(Duration::from_secs(600)).await;
             assert_eq!(asked.turns(), turns, "{model}");
-            assert_eq!(world.app.values("say", "text"), vec![OFFLINE; 1 - turns]);
+            assert_eq!(world.app.values("say", "text"), vec![OFFLINE[0]; 1 - turns]);
             world.place.config.online.set(true);
             started.work.await.unwrap();
             assert_eq!(world.app.lines(), ["press tab", "done \"moved on\""]);

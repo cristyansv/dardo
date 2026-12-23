@@ -276,7 +276,7 @@ mod tests {
                 (model.turns(), world.app.labels().pop()),
                 (0, Some("Thinking".to_owned()))
             );
-            assert_eq!(world.app.values("say", "text"), [OFFLINE; 3]);
+            assert_eq!(world.app.values("say", "text"), [OFFLINE[0]; 3]);
             world.place.config.online.set(true);
             sleep(Duration::from_secs(1)).await;
             assert_eq!(world.app.lines(), lines);
