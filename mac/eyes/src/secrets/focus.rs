@@ -1,6 +1,6 @@
 //! What gets the keys: a password field, something else, or nobody can tell.
 //! One wrong "something else" shows a password, so every silence on the way
-//! holds the picture.
+//! holds the picture while some program takes one.
 
 use dardo_system::{Answer, Handle, Rect, Unanswered};
 
@@ -64,7 +64,18 @@ impl From<Unanswered> for Hold {
 }
 
 pub(crate) fn find(scope: Scope, keys: &dyn Keys) -> Focus {
-    look(scope, keys).unwrap_or_else(|why| Focus::Unsure(why.into()))
+    look(scope, keys).unwrap_or_else(|why| unsaid(why.into(), keys.are_secret()))
+}
+
+/// Nobody says what has the keys, and some apps never do: the window of AirDrop
+/// is one of its own, and as long as it was there nothing could be seen or done.
+/// But who takes a password keeps other programs from reading the keys, and the
+/// Mac knows that of all of them.
+pub(crate) fn unsaid(why: Hold, are_secret: bool) -> Focus {
+    match why {
+        Hold::FocusUnknown if !are_secret => Focus::Harmless,
+        why => Focus::Unsure(why),
+    }
 }
 
 /// The app that gets what is typed, as far as anybody can tell.
@@ -295,6 +306,15 @@ mod tests {
         show(find(Scope::App(APP), &FakeKeys::with(app)))
     }
 
+    /// While some program takes a password.
+    fn with_a_secret(app: &Arc<FakeElement>) -> String {
+        let keys = FakeKeys {
+            secret: true,
+            ..FakeKeys::with(app)
+        };
+        show(find(Scope::App(APP), &keys))
+    }
+
     #[test]
     fn a_password_field_with_the_keys_is_found() {
         assert_eq!(in_app(&app(&password())), "the password field");
@@ -326,20 +346,24 @@ mod tests {
     }
 
     #[test]
-    fn any_silence_about_the_field_holds() {
-        for (silence, held) in [
-            (Unanswered::NoReply, "FocusUnknown"),
-            (Unanswered::Failed, "FocusUnknown"),
-            (Unanswered::NotAllowed, "NoAccess"),
+    fn any_silence_about_the_field_holds_while_a_secret_is_typed() {
+        for (silence, held, otherwise) in [
+            (Unanswered::NoReply, "FocusUnknown", "harmless"),
+            (Unanswered::Failed, "FocusUnknown", "harmless"),
+            (Unanswered::NotAllowed, "NoAccess", "NoAccess"),
         ] {
-            for name in ["AXRole", "AXSubrole"] {
-                assert_eq!(in_app(&app(&plain().silent_on(name, silence))), held, "{name}");
+            let mut silent: Vec<_> = ["AXRole", "AXSubrole"]
+                .map(|name| app(&plain().silent_on(name, silence)))
+                .into();
+            // As the window of AirDrop, for as long as it is there.
+            let nameless = FakeElement::new("AXApplication").of(APP);
+            silent.push(nameless.silent_on("AXFocusedUIElement", silence));
+            for app in silent {
+                assert_eq!((&*with_a_secret(&app), &*in_app(&app)), (held, otherwise));
             }
-            let app = FakeElement::new("AXApplication").of(APP);
-            assert_eq!(in_app(&app.silent_on("AXFocusedUIElement", silence)), held);
         }
         let role_is_no_word = plain().with("AXRole", Attribute::Number(3.0));
-        assert_eq!(in_app(&app(&role_is_no_word)), "FocusUnknown");
+        assert_eq!(with_a_secret(&app(&role_is_no_word)), "FocusUnknown");
     }
 
     #[test]
@@ -402,21 +426,31 @@ mod tests {
     fn the_front_app_is_not_enough_when_another_may_have_the_keys() {
         let app = app(&plain());
         for on_top in [Some(7), None] {
-            let keys = FakeKeys {
+            let keys = |secret| FakeKeys {
                 on_top,
+                secret,
                 ..without_an_answer(&app)
             };
-            assert_eq!(show(find(SCREEN, &keys)), "FocusUnknown");
-            assert_eq!(typing(SCREEN, &keys), None);
+            assert_eq!(show(find(SCREEN, &keys(true))), "FocusUnknown");
+            assert_eq!(
+                show(find(SCREEN, &keys(false))),
+                "harmless",
+                "nobody asks for a password"
+            );
+            assert_eq!(typing(SCREEN, &keys(false)), None);
         }
+        let secret = |app: &Arc<FakeElement>| FakeKeys {
+            secret: true,
+            ..without_an_answer(app)
+        };
         let nothing_in_front = Scope::Screen { front: None };
-        assert_eq!(show(find(nothing_in_front, &without_an_answer(&app))), "FocusUnknown");
+        assert_eq!(show(find(nothing_in_front, &secret(&app))), "FocusUnknown");
         assert_eq!(app.reads(), 0);
 
         let names_nothing = FakeElement::new("AXApplication").of(APP);
-        assert_eq!(show(find(SCREEN, &without_an_answer(&names_nothing))), "FocusUnknown");
+        assert_eq!(show(find(SCREEN, &secret(&names_nothing))), "FocusUnknown");
         let hangs = names_nothing.silent_on("AXFocusedUIElement", Unanswered::NoReply);
-        assert_eq!(show(find(SCREEN, &without_an_answer(&hangs))), "FocusUnknown");
+        assert_eq!(show(find(SCREEN, &secret(&hangs))), "FocusUnknown");
     }
 
     #[test]
@@ -429,6 +463,7 @@ mod tests {
         ] {
             let keys = FakeKeys {
                 app: answer,
+                secret: true,
                 ..without_an_answer(&app)
             };
             assert_eq!(show(find(SCREEN, &keys)), found);
@@ -539,7 +574,7 @@ mod tests {
             ),
             ("what is above the caret", caret(page(), &in_group)),
         ] {
-            assert_eq!(in_app(&app(&page)), "FocusUnknown", "{what}");
+            assert_eq!(with_a_secret(&app(&page)), "FocusUnknown", "{what}");
         }
         let page = page().silent_on("AXFocusedUIElement", Unanswered::NotAllowed);
         assert_eq!(in_app(&app(&page)), "NoAccess");
@@ -549,6 +584,6 @@ mod tests {
     fn pages_in_pages_without_end_hold() {
         let nested = |frames| (0..frames).fold(password(), |inner, _| focusing(page(), &inner));
         assert_eq!(in_app(&app(&nested(4))), "the password field");
-        assert_eq!(in_app(&app(&nested(5))), "FocusUnknown");
+        assert_eq!(with_a_secret(&app(&nested(5))), "FocusUnknown");
     }
 }

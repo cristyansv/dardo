@@ -28,6 +28,16 @@ pub(super) enum Kind {
     App,
     /// It begins one, and what follows can be anything: "cierra la ventana".
     Begins,
+    /// So does this. But a model learned from what people tell each other, and that
+    /// begins with what sounds like it: "con" for "pon", and "has" for "haz".
+    Unexpected,
+}
+
+impl Kind {
+    /// What follows can be anything.
+    pub fn only_begins(self) -> bool {
+        matches!(self, Kind::Begins | Kind::Unexpected)
+    }
 }
 
 impl Order {
@@ -57,9 +67,9 @@ const IN_SPANISH: [&str; 12] = [
 /// In the language with this code. `apps`: the names of those that are on this
 /// computer.
 pub(super) fn orders(language: &str, apps: &[String]) -> Vec<Order> {
-    let (alone, one_of_a_kind, verbs): (&[&str], &[&str], _) = match language {
-        "es" => (&IN_SPANISH, &["pon música"], ["abre", "cierra"]),
-        "en" => (&["send it"], &[], ["open", "close"]),
+    let (alone, one_of_a_kind, unexpected, verbs): (&[&str], &[&str], &[&str], _) = match language {
+        "es" => (&IN_SPANISH, &["pon música"], &["pon", "haz"], ["abre", "cierra"]),
+        "en" => (&["send it"], &[], &[], ["open", "close"]),
         _ => return vec![],
     };
     // Each once, however it is written.
@@ -69,6 +79,7 @@ pub(super) fn orders(language: &str, apps: &[String]) -> Vec<Order> {
     let mut orders: Vec<Order> = vec![];
     orders.extend(alone.iter().map(|words| Order::new(*words, Kind::Alone)));
     orders.extend(one_of_a_kind.iter().map(|words| Order::new(*words, Kind::Unique)));
+    orders.extend(unexpected.iter().map(|verb| Order::new(*verb, Kind::Unexpected)));
     orders.extend(verbs.map(|verb| Order::new(verb, Kind::Begins)));
     for app in apps.values() {
         orders.extend(verbs.map(|verb| Order::new(format!("{verb} {app}"), Kind::App)));

@@ -5,7 +5,7 @@
 pub enum Hold {
     /// Nobody lets Dardo use accessibility, so it sees no password field.
     NoAccess,
-    /// An app did not say what has the keys.
+    /// Some program takes a password, and an app did not say what has the keys.
     FocusUnknown,
     /// A password field has them, and nobody knows where it is.
     NoBounds,
@@ -23,7 +23,9 @@ impl Hold {
     pub fn reason(self) -> &'static str {
         match self {
             Hold::NoAccess => "frame held: Accessibility is off, so password fields cannot be hidden",
-            Hold::FocusUnknown => "frame held: the focused element may be a password field and could not be checked",
+            Hold::FocusUnknown => {
+                "frame held: something asks for a password and does not say where; escape, open and tab work meanwhile"
+            }
             Hold::NoBounds => "frame held: focused password field has no bounds",
             Hold::PageUnknown => "frame held: the focused field in a web page could not be checked",
             Hold::PageTooLarge => "frame held: the web page is too large to check for password fields",
@@ -36,7 +38,9 @@ impl Hold {
     pub fn advice(self) -> &'static str {
         match self {
             Hold::NoAccess => "Allow Accessibility to share the screen",
-            Hold::FocusUnknown => "Dardo can't check the focused field for a password. Click into the app to continue.",
+            Hold::FocusUnknown => {
+                "Something asks for a password, so Dardo does not look at the screen. Close it to go on, or say “escape”."
+            }
             Hold::NoBounds => "Screen paused: a password field is focused",
             Hold::PageUnknown => "Dardo can't check this page for password fields. Click into the page to continue.",
             Hold::PageTooLarge => {

@@ -100,9 +100,11 @@ pub(super) fn with_orders(
     next: impl Fn(&[usize]) -> Next,
 ) -> (Vec<usize>, Vec<Vec<usize>>) {
     let pieces = Pieces::new(&Vocabulary::from_lines(&PIECES));
-    // Here those of several words are about an app, and "stage…" begins one.
-    let order = |words: &&str| match words.strip_suffix('…') {
-        Some(verb) => Order::new(verb, Kind::Begins),
+    // Here those of several words are about an app, "stage…" begins one, and so
+    // does "stage…?", which the model hardly expects.
+    let order = |words: &&str| match words.split_once('…') {
+        Some((verb, "")) => Order::new(verb, Kind::Begins),
+        Some((verb, _)) => Order::new(verb, Kind::Unexpected),
         None if words.contains(' ') => Order::new(*words, Kind::App),
         None => Order::new(*words, Kind::Alone),
     };

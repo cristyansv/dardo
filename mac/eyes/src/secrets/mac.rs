@@ -82,8 +82,9 @@ impl Looker for Accessibility {
         if !self.is_allowed(Instant::now()) {
             return (Focus::Unsure(Hold::NoAccess), Duration::ZERO);
         }
-        let (focus, took) = self.keys.time(scope, WAIT);
-        (focus.unwrap_or(Focus::Unsure(Hold::FocusUnknown)), took)
+        let (answer, took) = self.keys.time(scope, WAIT);
+        let late = || focus::unsaid(Hold::FocusUnknown, self.desk.types_in_secret());
+        (answer.unwrap_or_else(late), took)
     }
 
     fn send(&mut self, errand: Errand) {
