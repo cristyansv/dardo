@@ -9,6 +9,7 @@ use std::sync::LazyLock;
 use freefall_http::Http;
 use freefall_kernel::Config;
 use freefall_kernel::config::CLAUDE;
+use freefall_kernel::egress::in_ollamas_cloud;
 use serde::Deserialize;
 
 use crate::servers;
@@ -140,9 +141,10 @@ impl Picks {
     }
 }
 
-/// Those of Ollama that take images, Freefall's own choice before the others.
+/// Those of Ollama that take images and run on its own computer, Freefall's own
+/// choice before the others.
 pub fn models_that_see(pulled: &[String]) -> Vec<&str> {
-    let sees = |name: &&str| SEES.iter().any(|part| name.to_lowercase().contains(part));
+    let sees = |name: &&str| !in_ollamas_cloud(name) && SEES.iter().any(|part| name.to_lowercase().contains(part));
     let mut models: Vec<_> = pulled.iter().map(|name| name.trim()).filter(sees).collect();
     models.sort_by_key(|name| *name != ON_THIS_COMPUTER);
     models
@@ -235,6 +237,8 @@ mod tests {
             (&["llama3:8b", " Qwen2.5VL:7b "], &["Qwen2.5VL:7b"]),
             (&["ahmadwaqar/holo-3.1:4b-q4"], &["ahmadwaqar/holo-3.1:4b-q4"]),
             (&["llama3:8b", " "], &[]),
+            // Those of its cloud are not on this computer.
+            (&["qwen3-vl:235b-cloud", "gemma3:cloud", "gemma3:4b"], &["gemma3:4b"]),
         ] {
             assert_eq!(models_that_see(&pulled(names)), expected);
         }

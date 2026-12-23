@@ -42,7 +42,8 @@ const OFFLINE_SPEECH: [&str; 2] = ["fake", OFF];
 const WHISPER_SERVER: &str = "whisper-local";
 /// Speech models the brain runs itself (`brain/speech`).
 pub const ON_DEVICE_SPEECH: [&str; 4] = ["parakeet", "canary", "cohere", "whisper"];
-/// Servers the user runs: local when their address is this computer's.
+/// Servers the user runs: local when their address is this computer's, but for
+/// the models of Ollama's cloud.
 const SELF_HOSTED: [&str; 5] = ["openai-compatible", "ollama", "lmstudio", "vllm", "nemotron"];
 /// Where the Nemotron server listens when the settings do not say.
 pub const NEMOTRON_DEFAULT_URL: &str = "http://127.0.0.1:8000/v1";
@@ -50,7 +51,17 @@ pub const NEMOTRON_DEFAULT_URL: &str = "http://127.0.0.1:8000/v1";
 const ROUTERS: [&str; 2] = ["openrouter", "vercel"];
 const MAX_SPEC: usize = 256;
 
-fn on_this_computer(config: &Config, vendor: &str) -> bool {
+/// Ollama runs these in its own cloud, although the Ollama on this computer is
+/// asked for them: `gemma4:cloud`, `gpt-oss:120b-cloud`.
+pub fn in_ollamas_cloud(model: &str) -> bool {
+    let tag = model.rsplit_once(':').map(|(_, tag)| tag.to_ascii_lowercase());
+    tag.is_some_and(|tag| tag.ends_with("cloud"))
+}
+
+fn on_this_computer(config: &Config, vendor: &str, model: &str) -> bool {
+    if in_ollamas_cloud(model) {
+        return false;
+    }
     match config.base_url(vendor) {
         Ok(url) if url.is_empty() && vendor == "nemotron" => is_loopback_url(NEMOTRON_DEFAULT_URL),
         Ok(url) => is_loopback_url(&url),
@@ -71,15 +82,15 @@ pub fn is_local(job: Job, spec: &str, config: &Config) -> bool {
     } else if vendor == "fake" {
         return true;
     }
-    SELF_HOSTED.contains(&vendor.as_str()) && on_this_computer(config, &vendor)
+    SELF_HOSTED.contains(&vendor.as_str()) && on_this_computer(config, &vendor, rest)
 }
 
 /// True when this speech-to-text keeps the voice on this computer.
 pub fn speech_is_local(spec: &str, config: &Config) -> bool {
-    let (vendor, _) = split_spec(spec);
+    let (vendor, model) = split_spec(spec);
     OFFLINE_SPEECH.contains(&vendor.as_str())
         || recognizes_here(&vendor)
-        || (vendor == "openai-compatible" && on_this_computer(config, &vendor))
+        || (vendor == "openai-compatible" && on_this_computer(config, &vendor, model))
 }
 
 /// The user picked speech-to-text that never lets the voice leave this
@@ -233,6 +244,32 @@ mod tests {
         assert!(!is_local(Job::Decider, "structured:ollama:llava", &c));
         assert!(is_local(Job::Decider, "structured:vllm:x", &c));
         assert!(is_local(Job::Decider, "nemotron", &c));
+    }
+
+    #[test]
+    fn a_model_of_ollamas_cloud_is_not_local() {
+        let c = Config::default();
+        let local = |spec: &str| {
+            let decider = is_local(Job::Decider, &format!("structured:{spec}"), &c);
+            assert_eq!(is_local(Job::Planner, spec, &c), decider, "{spec}");
+            decider
+        };
+        for spec in [
+            "ollama:gemma4:cloud",
+            "ollama:gemma4:31b-cloud",
+            "ollama:GPT-OSS:120B-Cloud",
+            "openai-compatible:gemma4:cloud",
+        ] {
+            assert!(!local(spec), "{spec}");
+        }
+        for spec in [
+            "ollama:gemma4:e4b",
+            "ollama:cloud",
+            "ollama:me/my-cloud",
+            "ollama:my-cloud:4b",
+        ] {
+            assert!(local(spec), "{spec}");
+        }
     }
 
     #[test]
