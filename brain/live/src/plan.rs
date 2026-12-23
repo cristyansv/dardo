@@ -1,5 +1,5 @@
 //! The parts of a longer request, as the model wrote them down. The user sees
-//! them as a list, and which of them are done.
+//! them as a list, which of them are done, and which they asked for meanwhile.
 
 use freefall_text::text::on_one_line;
 
@@ -16,19 +16,36 @@ pub fn still_on_it(left: &[String]) -> String {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Plan {
-    pub steps: Vec<String>,
+    pub steps: Vec<Step>,
     /// So many of them, from the first one.
     pub done: usize,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    pub says: String,
+    /// They asked for it while the agent was at something else.
+    pub is_added: bool,
+}
+
 impl Plan {
-    /// These are left to do. What was done stays on the list, as far as there
-    /// is room for it.
+    /// These are left to do, with a + before each that was added. What was done
+    /// stays on the list, as far as there is room for it.
     pub fn go_on_with(&mut self, steps: &[String]) {
-        let steps = steps.iter().map(|step| on_one_line(step, LONGEST));
-        let steps: Vec<String> = steps.filter(|step| !step.is_empty()).take(MOST).collect();
+        let before = self.steps.split_off(self.done);
+        // It stays so, also when it is written down again without that.
+        let was_added = |says: &str| before.iter().any(|step| step.is_added && step.says == says);
+        let steps = steps.iter().map(|step| {
+            let bare = step.trim_start();
+            let says = on_one_line(bare.strip_prefix('+').unwrap_or(bare), LONGEST);
+            Step {
+                is_added: bare.starts_with('+') || was_added(&says),
+                says,
+            }
+        });
+        let steps = steps.filter(|step| !step.says.is_empty()).take(MOST);
+        let steps: Vec<Step> = steps.collect();
         let goes = (self.done + steps.len()).saturating_sub(MOST);
-        self.steps.truncate(self.done);
         self.steps.drain(..goes);
         self.done -= goes;
         self.steps.extend(steps);
@@ -42,19 +59,27 @@ impl Plan {
     }
 
     /// What is still to do.
-    pub fn left(&self) -> &[String] {
+    pub fn left(&self) -> &[Step] {
         &self.steps[self.done..]
+    }
+}
+
+/// `+`: they asked for that one while the agent was at something else.
+#[cfg(test)]
+pub fn plan(steps: &[&str], done: usize) -> Plan {
+    let step = |step: &&str| Step {
+        says: step.trim_start_matches('+').into(),
+        is_added: step.starts_with('+'),
+    };
+    Plan {
+        steps: steps.iter().map(step).collect(),
+        done,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn plan(steps: &[&str], done: usize) -> Plan {
-        let steps = steps.iter().map(|&step| step.into()).collect();
-        Plan { steps, done }
-    }
 
     fn texts(steps: &[&str]) -> Vec<String> {
         steps.iter().map(|&step| step.into()).collect()
@@ -67,7 +92,7 @@ mod tests {
         list.go_on_with(&texts(&["Look up the total", "", "Write\nit  to Ana"]));
         assert_eq!(list, plan(&["Look up the total", "Write it to Ana"], 0));
         assert!(list.tick());
-        assert_eq!(list.left(), ["Write it to Ana"]);
+        assert_eq!(list.left(), plan(&["Write it to Ana"], 0).steps);
         assert!(list.tick() && !list.tick());
         assert!(list.done == 2 && list.left().is_empty());
     }
@@ -88,6 +113,18 @@ mod tests {
         list.go_on_with(&[more.clone(), more].concat());
         assert_eq!((list.steps.len(), list.done), (MOST, 0));
         list.go_on_with(&["é".repeat(LONGEST + 1)]);
-        assert_eq!(list.steps, ["é".repeat(LONGEST)]);
+        assert_eq!(list, plan(&[&"é".repeat(LONGEST)], 0));
+    }
+
+    #[test]
+    fn it_knows_what_they_asked_for_meanwhile() {
+        // It wrote to Ana, which was no list.
+        let mut list = Plan::default();
+        list.go_on_with(&texts(&["Write to Ana", "+Book the court"]));
+        assert_eq!(list, plan(&["Write to Ana", "+Book the court"], 0));
+        list.tick();
+        list.go_on_with(&texts(&["+ Find the invoice", "Open the club", "Book the court", "+"]));
+        let all = ["Write to Ana", "+Find the invoice", "Open the club", "+Book the court"];
+        assert_eq!(list, plan(&all, 1), "it need not say so again");
     }
 }

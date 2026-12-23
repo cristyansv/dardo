@@ -7,7 +7,7 @@ use std::time::Duration;
 use freefall_instant::did_not_run;
 use freefall_kernel::Config;
 use freefall_kernel::testing::{Reply, ScriptedModel};
-use freefall_live::{Failure, News, Note, Ordered, Plan};
+use freefall_live::{Failure, News, Note, Ordered, Plan, Step};
 use freefall_protocol::Origin;
 use freefall_text::text::len;
 use futures_util::FutureExt;
@@ -42,10 +42,17 @@ async fn the_app_shows_the_conversation() {
     }));
     desk.tell(News::Through);
     desk.tell(News::Found((100, 50)));
-    desk.tell(News::Plan(Plan {
-        steps: vec!["Find it".into(), "Send it".into()],
-        done: 1,
-    }));
+    let step = |says: &str, is_added| Step {
+        says: says.into(),
+        is_added,
+    };
+    let steps = [step("Find it", false), step("Send it", false), step("Book it", true)];
+    for steps in [&steps[..2], &steps] {
+        desk.tell(News::Plan(Plan {
+            steps: steps.to_vec(),
+            done: 1,
+        }));
+    }
     sleep(Duration::from_millis(1)).await;
     let app = &world.app;
     let activity = [("agent", false), ("user", true)].map(|(who, active)| json!({"who": who, "active": active}));
@@ -61,8 +68,11 @@ async fn the_app_shows_the_conversation() {
     assert_eq!(app.heard("live.transcript").last(), Some(&through));
     let circle = json!({"shape": "circle", "x": 86, "y": 36, "w": 28, "h": 28, "ttl_ms": 900});
     assert_eq!(app.heard("ink.draw"), [circle]);
-    let plan = json!({"steps": ["Find it", "Send it"], "done": 1});
-    assert_eq!(app.heard("plan.updated"), [plan]);
+    let plans = [
+        json!({"steps": ["Find it", "Send it"], "done": 1}),
+        json!({"steps": ["Find it", "Send it", "Book it"], "done": 1, "added": [2]}),
+    ];
+    assert_eq!(app.heard("plan.updated"), plans);
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]

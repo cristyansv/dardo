@@ -151,7 +151,7 @@ impl Tools {
     /// The parts of the list that are still to do.
     pub fn left(&self) -> Vec<String> {
         match self.planned.get().elapsed() < FORGOTTEN {
-            true => self.plan.borrow().left().to_vec(),
+            true => self.plan.borrow().left().iter().map(|step| step.says.clone()).collect(),
             false => vec![],
         }
     }
@@ -266,7 +266,10 @@ mod tests {
     fn shown(world: &World) -> Option<(String, usize)> {
         let last = world.desk.news.take().pop();
         last.map(|news| match news {
-            News::Plan(plan) => (plan.steps.join(", "), plan.done),
+            News::Plan(Plan { steps, done }) => {
+                let says: Vec<_> = steps.into_iter().map(|step| step.says).collect();
+                (says.join(", "), done)
+            }
             other => panic!("{other:?}"),
         })
     }

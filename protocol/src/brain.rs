@@ -510,6 +510,9 @@ pub struct PlanUpdated {
     pub steps: Vec<String>,
     /// So many of them are done, from the first one.
     pub done: usize,
+    /// Those that the user asked for while the agent was at something else, by their place, from 0.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added: Vec<usize>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
