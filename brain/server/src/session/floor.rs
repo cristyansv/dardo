@@ -1,5 +1,5 @@
-//! Who acts now. One at a time: a task, a line from Live, an answer the user
-//! inserts or a command from another program.
+//! Who acts now. One at a time: a task, a line from Live or a command from
+//! another program.
 
 use std::cell::Cell;
 use std::rc::Rc;

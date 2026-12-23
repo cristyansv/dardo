@@ -33,7 +33,6 @@ pub mod ev {
     pub const AX_ELEMENTS: &str = "ax.elements";
     pub const MEMORY_SET: &str = "memory.set";
     pub const RECORD_SET: &str = "record.set";
-    pub const ANSWER_INSERT: &str = "answer.insert";
     /// Only from an app with the `draw` capability.
     pub const DRAW_EVENT: &str = "draw.event";
     // brain -> client
@@ -57,7 +56,7 @@ pub mod ev {
     pub const TOKENS_TODAY: &str = "tokens.today";
 }
 
-pub const CLIENT_TO_BRAIN: [&str; 19] = [
+pub const CLIENT_TO_BRAIN: [&str; 18] = [
     ev::SESSION_CREATE,
     ev::INPUT_TEXT_APPEND,
     ev::INPUT_AUDIO_END,
@@ -75,7 +74,6 @@ pub const CLIENT_TO_BRAIN: [&str; 19] = [
     ev::AX_ELEMENTS,
     ev::MEMORY_SET,
     ev::RECORD_SET,
-    ev::ANSWER_INSERT,
     ev::DRAW_EVENT,
 ];
 pub const BRAIN_TO_CLIENT: [&str; 17] = [
