@@ -93,7 +93,9 @@ mod tests {
 
     use freefall_kernel::ModelError;
     use freefall_kernel::testing::{Reply, ScriptedModel};
+    use freefall_planner::why_unread;
     use freefall_protocol::Origin;
+    use freefall_protocol::brain::Unread;
     use serde_json::json;
     use tokio::time::sleep;
 
@@ -296,6 +298,18 @@ mod tests {
             let told = model.prompt(1);
             assert!(told.contains("goes by itself when that is done"), "{told}");
         }
+    }
+
+    /// The key went out, and Claude Code answers something else first.
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_waits_in_a_queue_is_never_said_to_be_sent() {
+        let replies = ["type \"go on\"\npress return\nDONE Sent.", "DONE It is in the queue."];
+        let (world, model) = world("drive", replies);
+        world.app.unread.set(Some(Unread::Queued));
+        ask(&world, typed("tell Claude to go on")).await;
+        assert_eq!(world.app.values("say", "text"), ["It is in the queue."]);
+        let told = model.prompt(1);
+        assert!(told.contains(why_unread(Unread::Queued)), "{told}");
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

@@ -3,6 +3,7 @@ use std::time::Duration;
 use freefall_kernel::testing::{Reply, ScriptedModel};
 use freefall_kernel::{Config, SpeechError};
 use freefall_protocol::media;
+use futures_util::FutureExt;
 use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
 
@@ -504,15 +505,21 @@ async fn what_an_order_stopped_goes_on_after_it() {
     assert!(world.waits().is_some_and(|(_, by_itself)| by_itself));
     let told = model.prompt(1);
     assert!(told.contains("This was stopped in the middle"), "{told}");
-    // Both end with a stop.
-    let (world, _) = announcing("drive", [endless(), lines.into()]);
-    world.types("send Ana the report", false).await;
-    world.app.takes.set(Duration::from_secs(9));
-    world.types("next tab", false).await;
-    world.types("stop", false).await;
-    // The app lets go of the line.
-    sleep(Duration::from_secs(9)).await;
-    assert_eq!(world.states(), [ACTIVE, STOPPED, ACTIVE, STOPPED]);
+    // Both end with a stop, also when whoever said it is gone before the app has let
+    // go of the line.
+    for stays in [true, false] {
+        let (world, _) = announcing("drive", [endless(), lines.into()]);
+        world.types("send Ana the report", false).await;
+        world.app.takes.set(Duration::from_secs(9));
+        world.types("next tab", false).await;
+        if stays {
+            world.types("stop", false).await;
+        } else {
+            assert!(world.place.halt("the user said stop").now_or_never().is_none());
+        }
+        sleep(Duration::from_secs(9)).await;
+        assert_eq!(world.states(), [ACTIVE, STOPPED, ACTIVE, STOPPED], "{stays}");
+    }
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]

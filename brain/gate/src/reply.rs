@@ -79,6 +79,7 @@ mod tests {
             "",
             "abre el correo",
             "no cierres nada y abre el correo",
+            "envíalo sin cerrar nada",
             "no, a Ana",
             "espera, guarda antes",
             "no encuentro el correo",
