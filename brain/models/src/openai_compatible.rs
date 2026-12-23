@@ -10,7 +10,7 @@ use freefall_http::image::DataUrl;
 use freefall_kernel::config::is_loopback_url;
 use freefall_kernel::model::Space;
 use freefall_kernel::redact::redact_provider_text;
-use freefall_kernel::{Delta, Frame, Model, ModelError, Role, Turn};
+use freefall_kernel::{Frame, Model, ModelError, Role, Turn};
 use freefall_text::text::prefix;
 use futures_util::Stream;
 use futures_util::stream::LocalBoxStream;
@@ -109,7 +109,7 @@ impl OpenAiCompatible {
         turn: Turn<'a>,
         max_tokens: u32,
         extra: Value,
-    ) -> impl Stream<Item = Result<Delta, ModelError>> + 'a {
+    ) -> impl Stream<Item = Result<String, ModelError>> + 'a {
         let timing = turn.timing;
         try_stream! {
             let body = Body {
@@ -164,7 +164,7 @@ impl Model for OpenAiCompatible {
         self.space
     }
 
-    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<Delta, ModelError>> {
+    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<String, ModelError>> {
         Box::pin(self.ask(turn, turn.max_tokens, self.extra.clone()))
     }
 }
@@ -277,7 +277,7 @@ mod tests {
         ])]);
         let (model, timing) = (at(&server), StreamTiming::start());
         let pieces = reply_to(&model, "go", &[frame(4, 2)], &timing).await.unwrap();
-        assert_eq!(pieces, ["click 1 ".into(), "2\n".into()]);
+        assert_eq!(pieces, ["click 1 ", "2\n"]);
         assert_eq!(counted(&timing), (Some(7), Some(5), Some(2)));
         assert!(timing.truncated.get() && timing.first_token().is_some() && timing.done().is_some());
         let request = &server.requests()[0];

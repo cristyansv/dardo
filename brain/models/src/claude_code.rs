@@ -7,7 +7,7 @@ use std::cell::RefCell;
 
 use async_stream::try_stream;
 use freefall_kernel::config::Env;
-use freefall_kernel::{Delta, Message, Model, ModelError, Role, Turn};
+use freefall_kernel::{Message, Model, ModelError, Role, Turn};
 use futures_util::stream::LocalBoxStream;
 
 use crate::claude_process::{ClaudeCode, ClaudeProcess, or_default};
@@ -54,13 +54,13 @@ impl Model for ClaudeCodeModel {
         &self.name
     }
 
-    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<Delta, ModelError>> {
+    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<String, ModelError>> {
         let system = prompt::system(turn.messages);
         let message = message(turn.messages);
         Box::pin(try_stream! {
             let mut process = self.process(&system)?;
             for await text in process.ask(&message, turn.images, turn.timing) {
-                yield text?.into();
+                yield text?;
             }
             drop(process);
             // Without one the next step starts its own, and says why it cannot.
@@ -103,11 +103,7 @@ mod tests {
     async fn step(model: &ClaudeCodeModel, system: &str) -> Result<String, ModelError> {
         let messages = [Message::new(Role::System, system), Message::new(Role::User, "go")];
         let timing = StreamTiming::start();
-        model
-            .stream(turn(&messages, &timing))
-            .map_ok(|d| d.text)
-            .try_collect()
-            .await
+        model.stream(turn(&messages, &timing)).try_collect().await
     }
 
     fn turn<'a>(messages: &'a [Message], timing: &'a StreamTiming) -> Turn<'a> {
@@ -162,7 +158,7 @@ mod tests {
         let model = ClaudeCodeModel::new("m", &stub.env());
         let (messages, timing) = ([Message::new(Role::User, "go")], StreamTiming::start());
         let first = model.stream(turn(&messages, &timing)).next().await;
-        assert_eq!(first.unwrap().unwrap().text, "click 1 1");
+        assert_eq!(first.unwrap().unwrap(), "click 1 1");
         stub.wait_gone(0).await;
         assert_eq!(stub.messages().len(), 1);
         assert!(model.next.borrow().is_none());

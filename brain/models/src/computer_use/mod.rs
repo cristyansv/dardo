@@ -6,7 +6,7 @@ mod actions;
 
 use async_stream::try_stream;
 use freefall_http::Http;
-use freefall_kernel::{Delta, Model, ModelError, Turn};
+use freefall_kernel::{Model, ModelError, Turn};
 use futures_util::stream::LocalBoxStream;
 use serde_json::json;
 
@@ -28,7 +28,7 @@ impl Model for ComputerUse {
         self.0.name()
     }
 
-    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<Delta, ModelError>> {
+    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<String, ModelError>> {
         let screen = turn.images.last().map_or(SCREEN, |f| (f.width, f.height));
         let tools = json!([{"computerUse": {"environment": "ENVIRONMENT_DESKTOP"}}]);
         Box::pin(try_stream! {
@@ -47,12 +47,12 @@ impl Model for ComputerUse {
                 };
                 for line in said(&mut talk).into_iter().chain(action) {
                     turn.timing.mark_token();
-                    yield (line + "\n").into();
+                    yield line + "\n";
                 }
             }
             if let Some(line) = said(&mut talk) {
                 turn.timing.mark_token();
-                yield (line + "\n").into();
+                yield line + "\n";
             }
         })
     }
@@ -99,7 +99,7 @@ mod tests {
         let (model, timing) = (at(&server), StreamTiming::start());
         assert_eq!(model.name(), "gemini-computer-use:gemini-4-neon");
         let pieces = reply_to(&model, "go", &[frame(1440, 900)], &timing).await.unwrap();
-        let lines: Vec<&str> = pieces.iter().map(|d| d.text.trim_end()).collect();
+        let lines: Vec<&str> = pieces.iter().map(|piece| piece.trim_end()).collect();
         assert_eq!(
             lines,
             [

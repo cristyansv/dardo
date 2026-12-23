@@ -114,7 +114,7 @@ async fn ask(model: &dyn Model) -> Result<String, String> {
         max_tokens: 20,
         timing: &timing,
     };
-    let text: Result<String, _> = model.stream(turn).map_ok(|piece| piece.text).try_collect().await;
+    let text: Result<String, _> = model.stream(turn).try_collect().await;
     let text = text.map_err(|why| why.to_string().chars().take(160).collect::<String>())?;
     let word: String = text.trim().chars().take(20).collect();
     if word.is_empty() {

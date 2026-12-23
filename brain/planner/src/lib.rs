@@ -24,7 +24,6 @@ mod settings;
 mod shortcuts;
 mod sight;
 mod story;
-mod stream_guard;
 mod strokes;
 mod surprise;
 mod tasks;

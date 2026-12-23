@@ -5,7 +5,7 @@ use std::rc::Rc;
 use async_stream::try_stream;
 use freefall_http::image::DataUrl;
 use freefall_http::{Http, error_text};
-use freefall_kernel::{Delta, Frame, Model, ModelError, Role, Turn};
+use freefall_kernel::{Frame, Model, ModelError, Role, Turn};
 use freefall_text::text::prefix;
 use futures_util::stream::LocalBoxStream;
 use serde::Serialize;
@@ -38,7 +38,7 @@ impl Model for OpenAiResponses {
         self.endpoint.name()
     }
 
-    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<Delta, ModelError>> {
+    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<String, ModelError>> {
         Box::pin(try_stream! {
             let body = Body {
                 model: &self.model,
@@ -160,7 +160,7 @@ mod tests {
         let (model, timing) = (at(&server), StreamTiming::start());
         assert_eq!(model.name(), "openai:gpt-6-luna");
         let pieces = reply_to(&model, "go", &[frame(4, 2)], &timing).await.unwrap();
-        assert_eq!(pieces, ["click 1 ".into(), "2\n".into()]);
+        assert_eq!(pieces, ["click 1 ", "2\n"]);
         assert_eq!(counted(&timing), (Some(7), Some(5), Some(2)));
         assert!(timing.first_token().is_some() && timing.done().is_some());
         let request = &server.requests()[0];

@@ -35,6 +35,6 @@ pub use decider::{Answer, Decider, Observation, Question};
 pub use frame::Frame;
 pub use freefall_protocol::brain::{Platform, Tokens};
 pub use job::Job;
-pub use model::{Conversation, Delta, Message, Model, ModelError, Role, StreamTiming, Turn};
+pub use model::{Conversation, Message, Model, ModelError, Role, StreamTiming, Turn};
 pub use ring::FrameRing;
 pub use speech::{Recognizer, SpeechError};

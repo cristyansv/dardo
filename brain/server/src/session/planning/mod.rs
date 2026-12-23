@@ -396,7 +396,7 @@ mod tests {
     use freefall_kernel::decider::NOTHING_TO_SEE;
     use freefall_kernel::model::Cause;
     use freefall_kernel::testing::{Reply, ScriptedModel};
-    use freefall_kernel::{Config, Delta, Model, ModelError, Turn as Asked};
+    use freefall_kernel::{Config, Model, ModelError, Turn as Asked};
     use freefall_protocol::Origin;
     use freefall_text::text::len;
     use futures_util::future::join;
@@ -670,7 +670,7 @@ mod tests {
             "broken:m"
         }
 
-        fn stream<'a>(&'a self, _: Asked<'a>) -> LocalBoxStream<'a, Result<Delta, ModelError>> {
+        fn stream<'a>(&'a self, _: Asked<'a>) -> LocalBoxStream<'a, Result<String, ModelError>> {
             panic!("a bug")
         }
     }

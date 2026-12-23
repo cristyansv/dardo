@@ -49,8 +49,8 @@ impl Structured {
             max_tokens: MIN_TOKENS.max(ANSWER_TOKENS * questions.len() as u32),
             timing: &StreamTiming::start(),
         };
-        let pieces = self.model.stream(turn).map_ok(|delta| delta.text);
-        let reply: String = pieces.try_collect().await.map_err(|e| self.failed(&e))?;
+        let reply: Result<String, _> = self.model.stream(turn).try_collect().await;
+        let reply = reply.map_err(|e| self.failed(&e))?;
         let judgments = serde_json::from_str(object(&reply))
             .map_err(|_| "it is not JSON")
             .and_then(|reply| read(questions, &reply, Shape::Listed));
@@ -268,7 +268,7 @@ mod tests {
         fn stream<'a>(
             &'a self,
             turn: Turn<'a>,
-        ) -> futures_util::stream::LocalBoxStream<'a, Result<freefall_kernel::Delta, ModelError>> {
+        ) -> futures_util::stream::LocalBoxStream<'a, Result<String, ModelError>> {
             self.max_tokens.borrow_mut().push(turn.max_tokens);
             Box::pin(futures_util::stream::empty())
         }

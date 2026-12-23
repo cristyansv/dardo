@@ -9,7 +9,7 @@ use std::cell::Cell;
 use async_stream::try_stream;
 use freefall_http::Http;
 use freefall_kernel::model::{Cause, Space};
-use freefall_kernel::{Delta, Model, ModelError, Turn};
+use freefall_kernel::{Model, ModelError, Turn};
 use futures_util::stream::LocalBoxStream;
 use serde_json::json;
 
@@ -46,7 +46,7 @@ impl Model for OpenRouter {
         self.chat.space()
     }
 
-    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<Delta, ModelError>> {
+    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<String, ModelError>> {
         Box::pin(try_stream! {
             let mut reasons = self.must_reason.get();
             if !reasons {
