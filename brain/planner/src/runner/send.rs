@@ -12,7 +12,7 @@ use freefall_lines::{Command, Element, Place, Verb};
 use freefall_protocol::brain::Unread;
 use tokio::time::sleep;
 
-use super::ended::NOT_SENT;
+use super::ended::{NOT_SENT, greyed_out};
 use super::{Miss, Parts, Runner, Step};
 use crate::forecast::{Planned, takes_no_text, types_a_text};
 use crate::hands::{COMPACTING, Copied, GONE, Hands, Line, LineId, Ran, STILL_THERE};
@@ -26,6 +26,9 @@ use crate::unread::why_unread;
 /// longer.
 const FIELD_COMES_WITHIN: f64 = 1.0;
 const LOOKS_EVERY: Duration = Duration::from_millis(50);
+/// How long a page may take to turn a button on after its box was ticked, in
+/// seconds.
+const TURNS_ON_WITHIN: f64 = 0.3;
 
 pub(super) struct Sent {
     pub(super) id: LineId,
@@ -122,6 +125,9 @@ impl Runner {
             };
             match hands.run(line).await {
                 Ok(ran) => {
+                    if self.is_greyed_out(cmd, &verdict, frame).await {
+                        return Err(Miss::DidNothing(greyed_out(&verdict)));
+                    }
                     let would_ask = verdict.action == Action::Confirm;
                     return Ok(Sent {
                         id: preview.id,
@@ -142,11 +148,11 @@ impl Runner {
                 Err(why) if why.starts_with(GONE) => return Err(undone(Miss::Outdated(why))),
                 Err(why) if why.starts_with(STILL_THERE) => {
                     gate.is_still_there();
-                    return Err(Miss::NotSent(NOT_SENT.into()));
+                    return Err(Miss::DidNothing(NOT_SENT.into()));
                 }
                 Err(why) if why.starts_with(COMPACTING) => {
                     let why = format!("{COMPACTING}: {}", why_unread(Unread::Compacting));
-                    return Err(undone(Miss::NotSent(why)));
+                    return Err(undone(Miss::DidNothing(why)));
                 }
                 Err(why) => return Err(Miss::Failed(why)),
             }
@@ -226,6 +232,26 @@ impl Runner {
         } else {
             Ok(copied.flatten())
         }
+    }
+
+    /// What was clicked did not take it: that was greyed out before, and is still.
+    async fn is_greyed_out(&self, cmd: &Command, verdict: &Verdict, frame: &Rc<Frame>) -> bool {
+        let Parts {
+            settings, hands, clock, ..
+        } = &self.parts;
+        let is_off = |on: Option<&Element>| on.is_some_and(|on| on.is_disabled);
+        let clicked = cmd.point().filter(|_| cmd.has_to_show() && !settings.dry_run());
+        let Some(at) = clicked.filter(|_| is_off(verdict.target.as_deref())) else {
+            return false;
+        };
+        let latest = clock.now() + TURNS_ON_WITHIN;
+        while is_off(hands.under(at, frame).await.as_deref()) {
+            if clock.now() >= latest {
+                return true;
+            }
+            sleep(LOOKS_EVERY).await;
+        }
+        false
     }
 
     /// They let the line go for this thing, and its app says that it is there

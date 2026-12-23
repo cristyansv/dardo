@@ -396,6 +396,33 @@ async fn a_text_that_stays_in_its_field_was_not_sent() {
     assert!(world.user.asked.borrow().is_empty());
 }
 
+/// A download that waits for a box to be ticked. The model must not say that it
+/// has it, and nothing that was to follow runs.
+#[tokio::test(start_paused = true)]
+async fn a_click_on_what_is_greyed_out_did_nothing() {
+    let button = |is_disabled| {
+        let button = element("AXButton", "Download");
+        Some(Arc::new(Element { is_disabled, ..button }))
+    };
+    // The box was ticked by the line before: a page takes a moment to show that.
+    for (enabled_after, works) in [(None, false), (Some(100), true)] {
+        let world = World::new(settings());
+        world.hands.there.replace(button(true));
+        let page = async {
+            if let Some(ms) = enabled_after {
+                sleep(LINE_TAKES + Duration::from_millis(ms)).await;
+                world.hands.there.replace(button(false));
+            }
+        };
+        let lines = ["click 10 55", "say \"Downloaded.\""];
+        let (log, ()) = tokio::join!(on(&world, &lines), page);
+        assert_eq!(world.hands.ran(), lines[..if works { 2 } else { 1 }]);
+        assert_eq!(log[0] == "click 10 55 on \"Download\" (ok)", works, "{log:?}");
+        let grey = "click 10 55 (error: greyed_out: \"Download\" is greyed out, so do not say that it worked.";
+        assert_eq!(log[0].starts_with(grey), !works, "{log:?}");
+    }
+}
+
 /// The user says "send it" of a text that waits in Claude Code. The model must
 /// not say that it did.
 #[tokio::test(start_paused = true)]

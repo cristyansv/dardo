@@ -1,5 +1,6 @@
 //! How a line ended, and what that means for the lines after it.
 
+use freefall_gate::Verdict;
 use freefall_lines::{Command, Hold, Verb};
 use serde_json::json;
 
@@ -20,6 +21,16 @@ const INSTEAD: &str = "The user was asked about your last command and said somet
 pub(super) const NOT_SENT: &str = "still_there: the text is still in its field, so do not say that it was sent. Look first: a page \
                         may be busy with it, then wait and look again. Or Return begins a new line there, and a button \
                         sends it";
+
+/// The same, when what it clicked is greyed out.
+pub(super) fn greyed_out(verdict: &Verdict) -> String {
+    let it = verdict.on().unwrap_or("it".into());
+    format!(
+        "greyed_out: {it} is greyed out, so do not say that it worked. Look first: something before it may have to be \
+         filled in or ticked, or a page is busy"
+    )
+}
+
 /// Refusals in a row that the model may work around before the run stops.
 const MAX_RECOVERIES: u32 = 2;
 
@@ -35,8 +46,8 @@ pub(super) enum Miss {
     Answered(String),
     /// The screen it was written for is gone.
     Outdated(String),
-    /// What it was to send was not sent, for this reason.
-    NotSent(String),
+    /// It went out, and nothing came of it for this reason.
+    DidNothing(String),
     /// It went out and failed, or could not go out.
     Failed(String),
 }
@@ -106,7 +117,7 @@ impl Runner {
                 self.failed(cmd, &why);
                 self.end_turn();
             }
-            Miss::NotSent(why) => {
+            Miss::DidNothing(why) => {
                 self.failed(cmd, &why);
                 self.end_turn();
             }

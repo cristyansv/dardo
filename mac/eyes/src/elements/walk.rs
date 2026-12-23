@@ -179,6 +179,7 @@ pub(super) fn describe(
         ancestor: some(ancestor),
         dialog: some(&around.dialog),
         layer: around.layer.map(str::to_string),
+        enabled: (!facts.enabled).then_some(false),
         x,
         y,
         w,
