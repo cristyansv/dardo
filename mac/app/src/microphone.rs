@@ -23,12 +23,15 @@ pub struct Microphone {
     since: Instant,
     watch: Watch,
     is_shut: bool,
+    hears: bool,
 }
 
 #[derive(Debug, PartialEq)]
 pub enum News {
-    /// It hears from now on, and this is its name.
+    /// It is open, and this is its name.
     Opened(String),
+    /// What they say reaches it from now on.
+    Hears,
     Sound {
         samples: Samples,
         /// How loud, from 0 to 1.
@@ -55,6 +58,7 @@ impl Microphone {
             since: Instant::now(),
             watch: Watch::new(0.0),
             is_shut: false,
+            hears: false,
         }
     }
 
@@ -77,6 +81,12 @@ impl Microphone {
         self.is_shut
     }
 
+    /// What they say reaches it. A headset takes a moment for that each time
+    /// that it opens.
+    pub fn hears(&self) -> bool {
+        self.hears
+    }
+
     /// The last sound still comes, and then [`News::Said`].
     pub fn release(&mut self) {
         self.open = None;
@@ -96,10 +106,15 @@ impl Microphone {
             let now = self.since.elapsed().as_secs_f64();
             return match heard {
                 Ok(Some(Heard::Opened(name))) => {
+                    self.hears = false;
                     if std::mem::take(&mut self.is_shut) {
                         self.watch.knows(now);
                     }
                     News::Opened(name)
+                }
+                Ok(Some(Heard::Hears)) => {
+                    self.hears = true;
+                    News::Hears
                 }
                 Ok(Some(Heard::Shut)) => {
                     self.is_shut = true;
@@ -224,6 +239,23 @@ mod tests {
         let start = Instant::now();
         assert_eq!(microphone.next().await, lost("no sound comes from it", &[]));
         assert_eq!(start.elapsed(), Duration::from_secs(12));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn it_hears_once_it_says_so_each_time_that_it_opens() {
+        let (mut microphone, told, _device) = open(true);
+        assert!(!microphone.hears(), "it opens still");
+        for name in ["AirPods", "desk"] {
+            told.send(Heard::Opened(name.into())).unwrap();
+            assert_eq!(microphone.next().await, News::Opened(name.into()));
+            assert!(!microphone.hears());
+            told.send(sound(&[0])).unwrap();
+            assert_eq!(microphone.next().await, news(&[0], false));
+            assert!(!microphone.hears(), "it may be nothing but zeros");
+            told.send(Heard::Hears).unwrap();
+            assert_eq!(microphone.next().await, News::Hears);
+            assert!(microphone.hears());
+        }
     }
 
     #[tokio::test(start_paused = true)]

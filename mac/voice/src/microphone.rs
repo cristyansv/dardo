@@ -21,9 +21,12 @@ const AGAIN: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Heard {
-    /// It hears from now on, and this is its name. It comes again when another
-    /// device goes on in its place.
+    /// It is open, and this is its name. It comes again when another device
+    /// goes on in its place, and when a headset is called once more.
     Opened(String),
+    /// What they say reaches it from now on: once each time that it opens. What
+    /// was said to a headset before that is lost.
+    Hears,
     /// 40 ms at [`RATE`](crate::RATE), one channel, and how loud: 0 to 1. The
     /// last one is shorter.
     Sound { samples: Samples, level: f64 },
@@ -134,6 +137,7 @@ fn listen<I: Inputs>(inputs: I, input: Option<&str>, patience: Duration) -> (Mic
             told: tell,
             chunks: Chunks::default(),
             is_shut: false,
+            hears: false,
             link: Link::default(),
         };
         listener.run(patience);
@@ -158,6 +162,8 @@ struct Listener<I> {
     told: UnboundedSender<Heard>,
     chunks: Chunks,
     is_shut: bool,
+    /// They were told so.
+    hears: bool,
     link: Link,
 }
 
@@ -231,6 +237,9 @@ impl<I: Inputs> Listener<I> {
                 count => &sound[..count],
             };
             self.link.hears(sound);
+            if self.link.is_up() {
+                self.hears();
+            }
             if !self.is_cut_off(sound, device) {
                 self.chunks.feed(sound, rate);
             }
@@ -254,8 +263,18 @@ impl<I: Inputs> Listener<I> {
 
     /// This one is open, and what was known of the last one is over.
     fn begin(&mut self, line: &Line<I::Device>, link: Link) {
-        (self.is_shut, self.link) = (false, link);
+        (self.is_shut, self.hears, self.link) = (false, false, link);
         let _ = self.told.send(Heard::Opened(line.name.clone()));
+        // One with a wire has no link that has to come up.
+        if !self.inputs.is_wireless(&line.device) {
+            self.hears();
+        }
+    }
+
+    fn hears(&mut self) {
+        if !std::mem::replace(&mut self.hears, true) {
+            let _ = self.told.send(Heard::Hears);
+        }
     }
 
     fn tell(&self, samples: Samples) {
@@ -387,7 +406,7 @@ mod tests {
         let mut lengths = Vec::new();
         while let Some(heard) = heard.blocking_recv() {
             match heard {
-                Heard::Opened(_) | Heard::Shut => {}
+                Heard::Opened(_) | Heard::Hears | Heard::Shut => {}
                 Heard::Sound { samples, .. } => lengths.push(samples.len()),
                 Heard::Lost(why) => return (lengths, Some(why)),
             }
@@ -395,8 +414,10 @@ mod tests {
         (lengths, None)
     }
 
+    /// With a wire it hears as soon as it is open.
     fn says_it_is(name: &str, heard: &mut UnboundedReceiver<Heard>) -> bool {
         heard.blocking_recv() == Some(Heard::Opened(name.into()))
+            && (name == "headset" || heard.blocking_recv() == Some(Heard::Hears))
     }
 
     #[test]
@@ -473,6 +494,52 @@ mod tests {
         assert!(lengths.iter().sum::<usize>() >= 1_920, "{lengths:?}");
     }
 
+    /// All that it told of so many samples of each of these.
+    fn told_of(name: &'static str, sounds: &[(f32, usize)]) -> Vec<Heard> {
+        let (fake, events) = Fake::new(Ok((name, 24_000)));
+        let (microphone, mut heard) = listen(fake, None, PATIENCE);
+        let test = opened(&events);
+        for (sample, count) in sounds {
+            for piece in vec![*sample; *count].chunks(960) {
+                test.ring.write(piece.iter().copied());
+                test.bell.ring();
+                while test.ring.waiting() > 0 {
+                    thread::yield_now();
+                }
+            }
+        }
+        drop(microphone);
+        iter::from_fn(|| heard.blocking_recv()).collect()
+    }
+
+    fn times_it_hears(told: &[Heard]) -> usize {
+        told.iter().filter(|heard| **heard == Heard::Hears).count()
+    }
+
+    /// Its link takes up to a second, and it gives zeros until then.
+    #[test]
+    fn a_headset_says_that_it_hears_before_its_first_sound() {
+        let told = told_of("headset", &[(0.0, 20_000), (0.1, 4_800), (0.0, 4_800), (0.1, 4_800)]);
+        let is_sound = |heard: &Heard| matches!(heard, Heard::Sound { level, .. } if *level > 0.0);
+        let first = told.iter().find(|heard| **heard == Heard::Hears || is_sound(heard));
+        assert_eq!((first, times_it_hears(&told)), (Some(&Heard::Hears), 1));
+    }
+
+    /// Some give zeros for as long as nobody talks: they would wait for each
+    /// other.
+    #[test]
+    fn a_headset_with_nothing_but_zeros_says_so_after_a_second_and_a_half() {
+        assert_eq!(times_it_hears(&told_of("headset", &[(0.0, 35_999)])), 0);
+        assert_eq!(times_it_hears(&told_of("headset", &[(0.0, 36_000)])), 1);
+    }
+
+    #[test]
+    fn one_with_a_wire_hears_as_soon_as_it_is_open() {
+        let told = told_of("desk", &[(0.0, 960), (0.1, 960)]);
+        assert_eq!(told[..2], [Heard::Opened("desk".into()), Heard::Hears]);
+        assert_eq!(times_it_hears(&told), 1);
+    }
+
     /// A second of this, and it stays open for all of it.
     fn takes_a_second(test: &Test, sample: f32, events: &Receiver<Event>) {
         test.ring.write([sample; 24_000]);
@@ -487,7 +554,7 @@ mod tests {
     #[test]
     fn a_headset_that_hangs_up_is_called_again() {
         let (fake, events) = Fake::new(Ok(("headset", 24_000)));
-        let (microphone, _heard) = listen(fake, None, PATIENCE);
+        let (microphone, mut heard) = listen(fake, None, PATIENCE);
         let hangs_up = |sounds: &[f32]| {
             let headset = opened(&events);
             let (last, before) = sounds.split_last().unwrap();
@@ -515,6 +582,9 @@ mod tests {
         }
         drop(microphone);
         assert!(is_closed(&events, "headset"));
+        let told = iter::from_fn(|| heard.blocking_recv()).filter(|heard| !matches!(heard, Heard::Sound { .. }));
+        let each_time = [Heard::Opened("headset".into()), Heard::Hears];
+        assert_eq!(told.collect::<Vec<_>>(), vec![each_time; 6].concat());
     }
 
     #[test]
