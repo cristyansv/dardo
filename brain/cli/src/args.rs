@@ -14,6 +14,9 @@ usage: freefall <command> [options]
   models          the public models of --vendor openrouter or vercel
     --vision --tools            only those that take images, only those that call tools
     --refresh                   ask again instead of using the copy of the last day
+  tried           what you asked for lately, where it looks as if that had not worked
+    --since TIME                only of that time until now, as in 2h, 30m or 7d
+    --json                      for a program: a line for each
   doctor          what works on this computer and what to fix
     --ping                      ask the model for a word
   mcp             tools for other agents, over stdio
@@ -31,6 +34,7 @@ pub enum Command {
     SpeechModel(SpeechModel),
     Notes(Notes),
     Models(Models),
+    Tried(Tried),
     Doctor(Doctor),
     Mcp,
 }
@@ -71,6 +75,14 @@ pub struct Models {
     pub vision: bool,
     pub tools: bool,
     pub refresh: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Tried {
+    pub settings: Settings,
+    /// In milliseconds.
+    pub since: Option<i64>,
+    pub json: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -134,6 +146,14 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
                 settings: given.settings(),
             })
         }
+        "tried" => {
+            let mut given = Given::read(rest, &["since"], &["json"])?;
+            Command::Tried(Tried {
+                since: given.option("since").map(|time| milliseconds(&time)).transpose()?,
+                json: given.flag("json"),
+                settings: given.settings(),
+            })
+        }
         "doctor" => {
             let mut given = Given::read(rest, &[], &["ping"])?;
             Command::Doctor(Doctor {
@@ -144,6 +164,16 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "mcp" => Command::Mcp,
         other => return Err(format!("there is no command {other:?}: see freefall --help")),
     })
+}
+
+/// `2h`, `30m`, `7d`.
+fn milliseconds(time: &str) -> Result<i64, String> {
+    let of = |unit: char, minutes: i64| {
+        let count: u32 = time.strip_suffix(unit)?.parse().ok()?;
+        Some(i64::from(count) * minutes * 60_000)
+    };
+    let read = of('m', 1).or_else(|| of('h', 60)).or_else(|| of('d', 24 * 60));
+    read.ok_or_else(|| format!("since takes a time as in 2h, 30m or 7d, got {time}"))
 }
 
 #[cfg(test)]
@@ -176,6 +206,21 @@ mod tests {
         };
         let (app, text) = ("Mail".into(), "--sign with Sam".into());
         assert_eq!(notes.change, Change::Add { app, text });
+    }
+
+    #[test]
+    fn a_time_is_so_many_minutes_hours_or_days() {
+        for (time, minutes) in [("30m", 30), ("2h", 120), ("7d", 7 * 24 * 60)] {
+            let Ok(Command::Tried(tried)) = parsed(&format!("tried --since {time} --json")) else {
+                panic!("{time}")
+            };
+            assert_eq!((tried.since, tried.json), (Some(minutes * 60_000), true));
+        }
+        for time in ["2", "h", "-2h", "2 h", "two", "1.5h"] {
+            let args = ["tried".into(), format!("--since={time}")];
+            let why = format!("since takes a time as in 2h, 30m or 7d, got {time}");
+            assert_eq!(parse(&args), Err(why));
+        }
     }
 
     #[test]

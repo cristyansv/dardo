@@ -13,6 +13,7 @@ mod notes;
 mod record;
 mod run_log;
 mod tokens;
+mod tried;
 
 use std::io::{self, Write, stderr};
 use std::path::Path;
@@ -29,6 +30,7 @@ pub use notes::{Notes, NotesError, same_app};
 pub use record::Record;
 pub use run_log::RunLog;
 pub use tokens::TokensToday;
+pub use tried::{Tried, tried};
 
 fn complain(file: &Path, error: &io::Error) {
     // An app that is gone reads nothing any more.

@@ -1,7 +1,10 @@
 //! One order of the user, as the record has it: what they said, what was done
 //! for it, and how it ended.
 
+use std::fmt;
+
 use freefall_kernel::Look;
+use freefall_lines::verb_of;
 use serde::{Deserialize, Serialize};
 
 use crate::{Moment, kept};
@@ -10,6 +13,10 @@ use crate::{Moment, kept};
 const OK: &str = "ok";
 /// It ran, and nothing on the screen changed.
 const NOTHING_CHANGED: &str = "nothing changed";
+/// Lines that do something in an app begin so.
+const ACTS: [&str; 11] = [
+    "click", "double", "drag", "focus", "hold", "open", "press", "release", "scroll", "tab", "type",
+];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
@@ -160,6 +167,35 @@ impl Did {
     /// As far as anybody knows.
     pub fn worked(&self) -> bool {
         self.how == OK
+    }
+
+    /// When that was known, in milliseconds after [`Entry::at`].
+    pub fn ms(&self) -> i64 {
+        self.ms
+    }
+
+    pub(crate) fn line(&self) -> &str {
+        &self.line
+    }
+
+    pub(crate) fn how(&self) -> &str {
+        &self.how
+    }
+
+    pub(crate) fn left_all_as_it_was(&self) -> bool {
+        self.how == NOTHING_CHANGED
+    }
+
+    pub(crate) fn acts(&self) -> bool {
+        verb_of(&self.line).is_some_and(|verb| ACTS.contains(&&*verb))
+    }
+}
+
+/// `click 640 212 on button "Reply" (ok)`, as a task says it.
+impl fmt::Display for Did {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let on = self.on.iter().map(|name| format!(" on {name}")).collect::<String>();
+        write!(f, "{}{on} ({})", self.line, self.how)
     }
 }
 

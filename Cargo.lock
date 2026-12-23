@@ -748,6 +748,7 @@ dependencies = [
 name = "freefall-data"
 version = "0.0.0"
 dependencies = [
+ "freefall-gate",
  "freefall-kernel",
  "freefall-lines",
  "freefall-planner",

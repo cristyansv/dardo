@@ -183,11 +183,11 @@ how you are signed in. Check that the terms of your plan allow it.
 - There is no record of what you ask for until you turn it on. Then `record.jsonl`
   in `~/.freefall` has a line for each order, for 14 days: your words as they were
   understood, the app in front, what was done, what came of it and how long that
-  took, so that you can find what did not work. It never leaves your Mac. Of what
-  Freefall typed, and of what you say about a password, a key or a code, it only
-  has the number of letters, and there are no pictures in it. A password that you
-  say without calling it one is in it, unless it was typed into a password field.
-  Turn the record off, and it is deleted.
+  took. `freefall tried` finds in it what did not work. It never leaves your Mac.
+  Of what Freefall typed, and of what you say about a password, a key or a code,
+  it only has the number of letters, and there are no pictures in it. A password
+  that you say without calling it one is in it, unless it was typed into a password
+  field. Turn the record off, and it is deleted.
 
 ## Safety
 
@@ -237,6 +237,7 @@ The app is also a command:
 ```sh
 alias freefall=/Applications/Freefall.app/Contents/MacOS/Freefall   # where you put it
 freefall doctor     # what works here, and what to fix
+freefall tried      # what you asked for and looks as if it had not worked
 freefall help
 ```
 

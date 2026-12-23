@@ -354,6 +354,7 @@ mod tests {
     fn their_words_stay_as_they_were_understood() {
         assert_eq!(words(" Escribe \"hola\", y mándalo. "), "Escribe \"hola\", y mándalo.");
         assert_eq!(len(&words(&"é".repeat(2000))), MAX_SAID);
+        assert!(is_count(&letters("a")) && is_count(&letters("hunter2")) && !is_count("(two letters"));
         assert_eq!(
             words("https://a.example/?key=abcdefgh12"),
             "https://a.example/?key=[redacted]"
