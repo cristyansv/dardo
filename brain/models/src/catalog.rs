@@ -161,7 +161,12 @@ async fn fetch(vendor: Vendor, base_url: &str, http: &Http) -> Result<Vec<Listed
     Ok(models)
 }
 
-/// `None` for a model that makes pictures, video or numbers.
+/// How OpenRouter and Vercel end the ids of what only takes many requests at
+/// once, to answer them later.
+const BATCH: [&str; 2] = [":batch", "-batch"];
+
+/// `None` for a model that makes pictures, video or numbers, or that does not
+/// answer at once.
 fn listed(vendor: Vendor, model: &Value) -> Option<Listed> {
     let (modalities, reads, writes, context) = match vendor {
         Vendor::OpenRouter => (
@@ -179,6 +184,9 @@ fn listed(vendor: Vendor, model: &Value) -> Option<Listed> {
         return None;
     }
     let id = model["id"].as_str().filter(|id| !id.trim().is_empty())?;
+    if BATCH.iter().any(|end| id.ends_with(end)) {
+        return None;
+    }
     Some(Listed {
         id: id.into(),
         name: model["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(id).into(),
@@ -350,6 +358,7 @@ mod tests {
             lite,
             model("text/only", &["text"], "text", &["tools"]),
             model("image/maker", &["text", "image"], "image", &["tools"]),
+            model("openai/gpt-6-luna:batch", &["text", "image"], "text", &["tools"]),
             {"id": ""},
             "not a model",
         ]))
@@ -369,7 +378,8 @@ mod tests {
         });
         let video = json!({"id": "alibaba/happywan", "type": "video", "tags": ["vision", "tool-use"]});
         let qwen = json!({"id": "alibaba/qwen-3-14b", "type": "language", "tags": ["tool-use"]});
-        answer(json!([luna, grok, video, qwen]))
+        let batch = json!({"id": "openai/gpt-6-luna-batch", "type": "language", "tags": ["vision", "tool-use"]});
+        answer(json!([luna, grok, video, qwen, batch]))
     }
 
     #[tokio::test]
