@@ -39,7 +39,8 @@ static SECRETS: RwLock<Vec<String>> = RwLock::new(vec![]);
 pub fn remember(values: impl IntoIterator<Item = String>) {
     let mut known = SECRETS.write().unwrap_or_else(|e| e.into_inner());
     known.extend(values.into_iter().filter(|v| v.len() >= MIN_SECRET));
-    known.sort_by_key(|v| std::cmp::Reverse(v.len()));
+    // Then by the text, so that equal ones stand side by side.
+    known.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
     known.dedup();
 }
 
@@ -285,6 +286,18 @@ mod tests {
             redact("a zq-secret-1-and-more b zq-secret-1 short"),
             "a [redacted] b [redacted] short"
         );
+    }
+
+    /// Each start of the brain in the app tells it the same ones again.
+    #[test]
+    fn a_key_it_knows_already_is_kept_once() {
+        let keys = || ["zr-secret-a", "zr-secret-b"].map(String::from);
+        remember(keys());
+        remember(keys());
+        let known = SECRETS.read().unwrap();
+        for key in keys() {
+            assert_eq!(known.iter().filter(|k| **k == key).count(), 1, "{key}");
+        }
     }
 
     #[test]

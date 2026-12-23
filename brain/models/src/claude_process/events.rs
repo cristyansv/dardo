@@ -7,8 +7,15 @@ use serde_json::Value;
 use crate::anthropic::{self, Said};
 
 pub const SIGN_IN_HINT: &str = "Run `claude` once in Terminal and sign in with your Claude account.";
-/// Words of a message about a missing sign-in.
-const SIGN_IN_WORDS: [&str; 6] = ["login", "logged in", "log in", "sign in", "signed in", "auth"];
+/// What it says when nobody is signed in, or no longer. Whole phrases: "auth" is
+/// in "unknown certificate authority" too, and some networks want a "sign in".
+const SIGNED_OUT: [&str; 5] = [
+    "not logged in",
+    "run /login",
+    "run `claude auth login`",
+    "failed to authenticate: ",
+    "failed to authenticate. api error: 401",
+];
 const MAX_ERROR: usize = 300;
 
 #[derive(Debug, PartialEq)]
@@ -83,8 +90,60 @@ pub fn exit_error(why: &str) -> ModelError {
 
 fn not_signed_in(text: &str) -> Option<ModelError> {
     let text = text.to_lowercase();
-    SIGN_IN_WORDS
+    SIGNED_OUT
         .iter()
-        .any(|word| text.contains(word))
+        .any(|phrase| text.contains(phrase))
         .then(|| ModelError::other(format!("Claude Code is not signed in. {SIGN_IN_HINT}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// What the user reads when a turn ends with these words, and when the
+    /// program does.
+    fn shown(said: &str) -> [String; 2] {
+        let line = json!({"type": "result", "is_error": true, "result": said});
+        let Ok(Event::Over(Err(over))) = read(&line, &StreamTiming::start()) else {
+            panic!("{said} is no error");
+        };
+        [over, exit_error(said)].map(|error| error.to_string())
+    }
+
+    /// In the words of Claude Code 2.1.356, and in older ones.
+    #[test]
+    fn whoever_is_not_signed_in_hears_what_to_do() {
+        for said in [
+            "Not logged in · Please run /login",
+            "Not logged in. Run claude auth login to authenticate.",
+            "Login expired · Please run /login",
+            "OAuth token revoked · Please run /login",
+            "Session expired. Please run /login to sign in again.",
+            "Invalid API key · Please run /login",
+            "Your sign-in was not accepted. Run `claude auth login` (or /login in a local session), then try again.",
+            "Failed to authenticate: OAuth session expired and could not be refreshed",
+            "Failed to authenticate. API Error: 401 Invalid authentication credentials",
+        ] {
+            let what_to_do = format!("Claude Code is not signed in. {SIGN_IN_HINT}");
+            assert_eq!(shown(said), [what_to_do.clone(), what_to_do], "{said}");
+        }
+    }
+
+    /// To sign in again would not help, and would hide what is wrong.
+    #[test]
+    fn a_problem_of_another_kind_keeps_its_own_words() {
+        for said in [
+            "Unable to connect to API: unknown certificate authority",
+            "Unable to connect to API: sign in to network or proxy.",
+            "HTTP/1.1 407 Proxy Authentication Required",
+            "Failed to authenticate. API Error: 403 Forbidden",
+            "Failed to refresh OAuth token: another Claude Code process is refreshing it",
+            "Failed to refresh OAuth token: can't save to the Keychain. Otherwise, retry, then `claude auth login`",
+        ] {
+            let kept =
+                ["Claude Code error", "Claude Code ended without an answer"].map(|what| format!("{what}: {said}"));
+            assert_eq!(shown(said), kept);
+        }
+    }
 }
