@@ -117,7 +117,25 @@ libc = "=0.2.191"
 block2 = "=0.6.2"
 dispatch2 = "=0.3.1"
 objc2 = "=0.6.5"
-objc2-app-kit = "=0.3.2"
+# AppKit and Foundation with all their features take over twice as long to compile, and three
+# times the disk. Whoever uses another class adds the file it is in to the list.
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+  "std", "block2", "libc", "objc2-core-foundation", "objc2-core-graphics", "objc2-quartz-core",
+  "NSAccessibility", "NSAccessibilityConstants", "NSAccessibilityElement",
+  "NSAccessibilityProtocols", "NSAffineTransform", "NSAppearance", "NSApplication",
+  "NSAttributedString", "NSBezierPath", "NSBitmapImageRep", "NSButton", "NSButtonCell",
+  "NSCell", "NSClipView", "NSColor", "NSColorList", "NSControl", "NSEvent", "NSFont",
+  "NSFontDescriptor", "NSGlassEffectView", "NSGradient", "NSGraphics", "NSGraphicsContext",
+  "NSImage", "NSImageRep", "NSLayoutAnchor", "NSLayoutConstraint", "NSLayoutManager", "NSMenu",
+  "NSMenuItem", "NSPanel", "NSParagraphStyle", "NSPasteboard", "NSPopUpButton", "NSResponder",
+  "NSRunningApplication", "NSScreen", "NSScrollView", "NSScroller", "NSSecureTextField",
+  "NSShadow", "NSStackView", "NSStatusBar", "NSStatusBarButton", "NSStatusItem",
+  "NSStringDrawing", "NSTableColumn", "NSTableHeaderView", "NSTableRowView", "NSTableView",
+  "NSText", "NSTextAttachment", "NSTextContainer", "NSTextField", "NSTextInputClient",
+  "NSTextStorage", "NSTextTable", "NSTextView", "NSToolbar", "NSTrackingArea",
+  "NSUserInterfaceItemIdentification", "NSUserInterfaceLayout", "NSView", "NSVisualEffectView",
+  "NSWindow", "NSWindowTabGroup", "NSWorkspace",
+] }
 objc2-application-services = "=0.3.2"
 objc2-audio-toolbox = { version = "=0.3.2", default-features = false, features = ["std", "objc2-core-audio-types", "AUComponent", "AudioComponent", "AudioOutputUnit", "AudioUnitProperties"] }
 objc2-av-foundation = { version = "=0.3.2", default-features = false, features = ["std", "block2", "AVCaptureDevice", "AVMediaFormat"] }
@@ -129,7 +147,15 @@ objc2-core-graphics = "=0.3.2"
 objc2-core-media = { version = "=0.3.2", default-features = false, features = ["std", "objc2", "objc2-core-video", "CMSampleBuffer", "CMSync", "CMTime"] }
 objc2-core-text = "=0.3.2"
 objc2-core-video = "=0.3.2"
-objc2-foundation = "=0.3.2"
+objc2-foundation = { version = "=0.3.2", default-features = false, features = [
+  "std", "block2", "objc2-core-foundation", "NSAffineTransform", "NSAppleEventDescriptor",
+  "NSAppleEventManager", "NSArray", "NSAttributedString", "NSBundle", "NSData", "NSDate",
+  "NSDateFormatter", "NSDictionary", "NSDistributedNotificationCenter", "NSEnumerator",
+  "NSError", "NSFormatter", "NSGeometry", "NSIndexSet", "NSJSONSerialization",
+  "NSKeyValueCoding", "NSKeyValueObserving", "NSLocale", "NSNotification", "NSObjCRuntime",
+  "NSObject", "NSOperation", "NSPropertyList", "NSRange", "NSRunLoop", "NSString", "NSTimeZone",
+  "NSTimer", "NSURL", "NSUserDefaults", "NSValue",
+] }
 objc2-quartz-core = { version = "=0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "CAAnimation", "CABase", "CADisplayLink", "CAFrameRateRange", "CAGradientLayer", "CALayer", "CAMediaTiming", "CAMediaTimingFunction", "CAShapeLayer", "CATextLayer", "CATransaction", "CATransform3D"] }
 objc2-service-management = { version = "=0.3.2", default-features = false, features = ["std", "objc2", "objc2-foundation", "SMAppService"] }
 objc2-speech = { version = "=0.3.2", default-features = false, features = ["std", "block2", "objc2-avf-audio", "SFSpeechRecognitionRequest", "SFSpeechRecognitionResult", "SFSpeechRecognitionTask", "SFSpeechRecognizer", "SFTranscription", "SFTranscriptionSegment"] }
