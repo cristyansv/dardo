@@ -370,7 +370,7 @@ async fn a_tab_comes_up_by_its_name_and_no_model_is_asked() {
         "Vete a Freefall",
         "vale, vete a la tab de freefall",
         "go to Freefall",
-        "tab dos",
+        "dos",
     ] {
         let world = World::new(settings.clone(), "New note", []).await;
         let tabs =
