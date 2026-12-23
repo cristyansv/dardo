@@ -125,23 +125,23 @@ impl Places {
     }
 
     fn folder_called(&self, name: &str) -> Option<Place> {
-        let name = without_marks(&lower(name));
+        let name = plain(name);
         let (_, path) = FOLDERS.iter().find(|(names, _)| names.contains(&&*name))?;
         let folder = self.home.join(path);
         is_folder(&folder).then_some(Place::Folder(folder))
     }
 
     fn app_file(&self, name: &str) -> Option<PathBuf> {
-        let name = name.to_lowercase();
+        let name = plain(name);
         let file = format!("{}.app", name.strip_suffix(".app").unwrap_or(&name));
-        self.installed().find(|app| file_name(app).to_lowercase() == file)
+        self.installed().find(|app| plain(&file_name(app)) == file)
     }
 
     /// By a name from inside of the app. Two apps of the same name are none,
     /// and what one is called in some language never hides the real name of
     /// another.
     fn app_called(&self, name: &str) -> Option<PathBuf> {
-        let wanted = name.to_lowercase();
+        let wanted = plain(name);
         let (mut own, mut translated) = (Vec::new(), Vec::new());
         for app in self.installed() {
             match self.named(&app, &wanted) {
@@ -154,7 +154,7 @@ impl Places {
         (found.len() == 1).then(|| found.remove(0))
     }
 
-    /// `wanted`: in small letters.
+    /// `wanted`: see [`plain`].
     fn named(&self, app: &Path, wanted: &str) -> Option<Named> {
         let mut known = self.names.borrow_mut();
         if !known.contains_key(app) {
@@ -185,6 +185,11 @@ pub fn bundle_id(app: &Path) -> Option<String> {
     bundle::text(&bundle::info(app)?, ns_string!("CFBundleIdentifier"))
 }
 
+/// As names are compared: whoever types or writes down "musica" means Música.
+fn plain(name: &str) -> String {
+    without_marks(&lower(name))
+}
+
 /// Without the ".app".
 pub fn plain_name(app: &Path) -> String {
     app.file_stem().unwrap_or_default().to_string_lossy().into_owned()
@@ -208,7 +213,7 @@ enum Named {
 
 /// `None`: the app does not say, as one that is still being installed.
 fn names_of(app: &Path) -> Option<Names> {
-    let small = |name: String| name.to_lowercase();
+    let small = |name: String| plain(&name);
     autoreleasepool(|_| {
         let info = bundle::info(app)?;
         let id = bundle::text(&info, ns_string!("CFBundleIdentifier"));
@@ -310,7 +315,7 @@ mod tests {
     fn an_app_wins_over_a_folder_of_its_name() {
         let mac = mac();
         let music = mac.install(1, "Music.app", Called("org.example.music", "Music", Some("Música")));
-        for name in ["Music", "music", "Música"] {
+        for name in ["Music", "music", "Música", "musica"] {
             assert_eq!(mac.find(name), Some(Place::App(music.clone())), "{name}");
         }
         for name in ["the Music folder", "music folder", "la carpeta Música", "~/Music"] {
