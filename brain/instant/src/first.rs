@@ -1,10 +1,10 @@
 //! What a longer request begins with: "abre Safari" of "abre Safari y busca
 //! vuelos a Roma". That can run while a model still reads all of it.
 //!
-//! Only to open an app: that is right whatever the rest comes to, and twice is
-//! the same as once. The rest must not take it back, put both off, or be about
-//! what is in front until then. An app that opens too early is much worse than
-//! one that waits for the model, as all does here that is not known.
+//! Only to open an app: twice is the same as once. The rest must not take it
+//! back, put it off, or be about what is in front until then. An app that opens
+//! too early is much worse than one that waits for the model, as all does here
+//! that is not known, and all that could also be about whether or when to open it.
 
 use crate::Intent;
 use crate::phrase::{Situation, recognize};
@@ -12,28 +12,28 @@ use crate::said::{Ends, Word, begins, has, is, is_whole, parts, words};
 use crate::words::as_order;
 
 const AND: &str = "y|e|and|then";
-/// Before the verb of the next step: "y luego ahí", "and then please", "y, eh,".
+/// Before the verb of the next step, or alone: "y luego ahí", "y, eh,", ", please".
 const THEN: &str = "y|e|and|then|luego|despues|entonces|ahora|now|ahi|alli|there|tambien|also|just|please|porfa|por|\
                     favor|eh|em|mmm|um|uh|er|erm|like|pues";
 
-/// Verbs of a next step, by what the words after them can be about.
-const VERBS: [(Kind, &str); 8] = [
+/// Verbs of a next step.
+const VERBS: [(Kind, &str); 9] = [
     (
         Kind::Tells,
-        "di|decir|cuenta|apunta|anota|escribe|teclea|pregunta|contesta|responde|comenta|avisa|recuerda|mira|comprueba|\
-         revisa",
+        "di|decir|cuenta|apunta|anota|escribe|teclea|pregunta|contesta|responde|comenta|avisa|mira|comprueba|revisa",
     ),
     (
         Kind::Tells,
-        "tell|ask|let|note|jot|write|type|enter|text|message|reply|answer|remind|check|see|work",
+        "tell|ask|let|note|jot|write|type|enter|text|message|reply|answer|check|see|work",
     ),
+    (Kind::Reminds, "recuerda|remind"),
     (
-        Kind::Seeks,
+        Kind::Does,
         "busca|encuentra|crea|haz|anade|agrega|redacta|abre|lee|ensena|muestra|da|saca|calcula|suma|multiplica|divide|\
          convierte|programa|agenda|reserva|compra|pide|elige|escoge|compara|dibuja|disena",
     ),
     (
-        Kind::Seeks,
+        Kind::Does,
         "search|find|look|google|create|make|add|draft|file|open|read|show|give|get|calculate|multiply|divide|convert|\
          schedule|book|buy|order|pick|choose|compare|draw|design",
     ),
@@ -62,62 +62,123 @@ const VERBS: [(Kind, &str); 8] = [
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Kind {
-    /// All that follows is what somebody is to be told, or what they ask.
+    /// "Dile a Ana que…".
     Tells,
-    /// A time is about the thing: "busca vuelos para mañana". A condition is
-    /// about when to do it.
-    Seeks,
-    /// So is a time: "pon jazz a las ocho".
+    /// At a time of its own.
+    Reminds,
     Does,
     /// It may be about what is in front until then: "manda el documento". Not
     /// so with one of these words, for something new.
     Moves(&'static str),
 }
 
-/// These have a time of their own: "pon una alarma a las siete".
-const TIMED: &str = "alarma|despertador|temporizador|recordatorio|reunion|cita|evento|alarm|timer|reminder|meeting|\
-                     appointment|event|call";
-const CONDITIONS: [&str; 4] = [
-    "cuando|si|hasta|mientras|luego|despues|when|if|once|until|unless|while|after|later",
-    "en cuanto",
-    "una vez que",
-    "as soon as",
+/// These have a time of their own, too: "pon una alarma a las siete".
+const ALARMS: &str = "alarma|despertador|alarm";
+/// So have these when they are new: "crea un evento a las cinco", and not "entra
+/// en la reunión a las cinco".
+const TIMED: &str = "temporizador|recordatorio|reunion|cita|evento|timer|reminder|meeting|appointment|event|call";
+const NEW: &str = "un|una|otro|otra|nuevo|nueva|a|an|another|new";
+
+const CONDITIONS: [&str; 12] = [
+    "cuando|si|hasta|mientras|antes|luego|despues|salvo|excepto|suponiendo|when|whenever|if|until|till|unless|while|\
+     before|after|later|except|provided|assuming",
+    "mas tarde",
+    "en cuanto|caso",
+    "in case",
+    "una vez",
+    "siempre que",
+    "a no ser",
+    "a menos|partir",
+    "as soon|long as",
+    "al acabar|terminar|salir|llegar|volver",
+    "only|just then",
+    "solo entonces",
 ];
-const TIMES: [&str; 5] = [
+const NOT: &str = "no|not|don't|dont|never|nunca|ni|nor|tampoco";
+/// In front, or in what is not open yet.
+const THERE: &str = "ahi|alli|there";
+const TIMES: [&str; 8] = [
     "manana|tomorrow|tonight|cada|every",
-    "esta|this noche|tarde|afternoon|evening|morning",
+    "esta|este|this noche|tarde|manana|finde|semana|afternoon|evening|morning|week|weekend",
+    "por la manana|tarde|noche",
+    "in the morning|afternoon|evening",
+    "at night|dawn|dusk|lunchtime|bedtime",
+    "a mediodia|medianoche",
     "el|este|on|this|next lunes|martes|miercoles|jueves|viernes|sabado|domingo|monday|tuesday|wednesday|thursday|friday|\
      saturday|sunday",
-    "a|para|sobre la|las una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce",
-    "at one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midnight",
+    "la|el semana|mes|ano que viene",
 ];
+const HOURS: &str = "una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|mediodia|medianoche|one|two|three|four|\
+                     five|six|seven|eight|nine|ten|eleven|twelve|half|quarter|noon|midnight";
+/// "Vuelos para mañana", "the mail from Monday": a time of the thing.
+const OF_IT: &str = "de|del|para|desde|of|for|from|since";
 /// "En cinco minutos", "in half an hour".
 const PUTS_OFF: &str = "en|dentro|in";
-const SPANS: &str = "segundo|segundos|minuto|minutos|min|hora|horas|rato|momento|second|seconds|minute|minutes|hour|hours|\
-                     while|moment";
+const SPANS: &str = "segundo|segundos|minuto|minutos|min|mins|hora|horas|rato|ratito|momento|momentito|dias|semanas|second|\
+                     seconds|minute|minutes|hour|hours|while|moment|bit|sec|secs|days|weeks";
 
-/// They want something else, or something else before it.
-const TAKES_BACK: [&str; 6] = [
-    "pero|but|instead|rather|perdon|perdona|sorry|digo|espera|wait|actually|nada|olvida|olvidalo|dejalo|cancela|cancel",
+/// Here begins what they want to know: "busca cómo", "find out where".
+const ASKED: &str = "qué|quién|quienes|cuál|cuales|cuándo|cuánto|cuánta|cuántos|cuántas|dónde|cómo|what|who|whose|which|\
+                     where|how|why|whether";
+/// And here what somebody is told: "dile que", "an email saying".
+const SAID: &str = "que|diciendo|that|saying";
+const OF_US: &str = "i|i'm|i'll|i've|i'd|we|we're|we'll|we've";
+const IF: &str = "si|if|cuando|when";
+/// After these it is no condition: "mira si", "tell me when".
+const WHETHER: [&str; 6] = [
+    "dime|avisame|mira|mirame|comprueba|revisa|pregunta|preguntale|check|see|ask",
+    "mira a ver",
+    "tell me",
+    "let me know",
+    "find|work out",
+    "look up",
+];
+
+/// They want something else, or something else before it, or not to open it.
+const TAKES_BACK: [&str; 22] = [
+    "pero|but|aunque|although|though|instead|rather|perdon|perdona|sorry|digo|espera|wait|actually|nada|olvida|olvidalo|\
+     olvidate|dejalo|cancela|cancelalo|cancel|corrijo|rectifico|correction|nvm|nevermind|kidding|joking|jk|broma|\
+     otherwise|usa|utiliza|use",
     "quiero|queria decir",
     "en vez|lugar",
     "i mean|meant",
     "never mind",
-    "scratch|forget|strike that|it",
+    "scratch|scrap|forget|strike|skip that|it|this",
+    "make that",
+    "second|other|better thought|thoughts",
+    "thinking about|of it",
+    "come to think",
+    "now i think",
+    "pensandolo",
+    "lo pienso",
+    "hold|hang on",
+    "changed my mind",
+    "change of plan|plans|heart|mind",
+    "cambio|cambie|cambiado de idea|opinion|planes|plan",
+    "si|if no|not",
+    "de hecho",
+    "en realidad",
+    "no|not|todavia|aun|ahora no|not|antes|hasta|before|until|yet|now|ahora|need|hace|open|opening|abras|abrir|abrirlo|\
+     abrirla|don't|dont",
+    "sin|without tener|que|abrir|abrirlo|abrirla|abrirlos|abrirlas|having|actually|even|ever|really|opening|launching|\
+     starting|it",
 ];
-/// Between two marks: "…, no, abre Chrome".
-const TAKES_BACK_ALONE: &str = "no|bueno";
+/// "O mejor", "or just", "or can you", and not "o algo así".
+const OR_ELSE: &str = "no|not|just|maybe|perhaps|can|could|you|i|we|if|better|even|instead|else|let|leave|mejor|puedes|\
+                       podrias|si|bien|solo|simplemente|directamente|casi|igual|quiza|quizas|sea";
 /// "Mejor en Chrome", and not "el mejor hotel".
 const BETTER: &str = "mejor|better";
-const BEFORE: &str = "antes|primero|before|first";
+const BEFORE: &str = "primero|first";
 
 /// What is in front, or is marked there.
-const IN_FRONT: [&str; 4] = [
-    "esto|eso|aquello|these|those|seleccion|seleccionado|seleccionada|seleccionados|seleccionadas|selection|selected|\
+const IN_FRONT: [&str; 6] = [
+    "esto|eso|aquello|these|those|actual|current|shown|seleccion|seleccionado|seleccionada|seleccionados|seleccionadas|selection|selected|\
      abierto|abierta|abiertos|abiertas",
-    "have|had open",
+    "have|had|got open",
+    "que estoy|estaba|sale|aparece",
     "estoy|estaba leyendo|viendo|mirando|escribiendo|editando",
-    "i'm|am|was reading|watching|writing|editing|looking",
+    "i'm|am|was reading|watching|writing|editing|looking|seeing",
+    "page|tab|site|website|article|document|file|folder|chat|channel i'm on|in",
 ];
 const THIS: &str = "este|esta|estos|estas|ese|esa|esos|esas|this";
 /// "Esta tarde", "this week".
@@ -130,8 +191,8 @@ const TO_DO: [&str; 1] = ["lo que tengo|tenemos|hay|queda hoy|manana|para|pendie
 /// "Cerca de aquí" is on no screen.
 const NEAR: &str = "de|por|desde|near|around|from";
 /// "The text" is in front, and "the text of the song" is somewhere else.
-const THINGS: &str = "texto|parrafo|documento|archivo|archivos|fichero|articulo|imagen|enlace|url|pagina|pestana|pestanas|\
-                      ventana|ventanas|text|paragraph|document|file|files|article|image|picture|link|page|tab|tabs|\
+const THINGS: &str = "texto|parrafo|frase|direccion|codigo|numero|mensaje|foto|captura|error|tabla|documento|archivo|archivos|fichero|articulo|imagen|enlace|url|pagina|pestana|pestanas|\
+                      ventana|ventanas|text|paragraph|sentence|address|code|number|message|photo|screenshot|table|document|file|files|article|image|picture|link|page|tab|tabs|\
                       window|windows";
 const THE: &str = "el|la|los|las|the";
 const OF: &str = "de|del|que|sobre|para|con|web|llamado|llamada|of|from|about|for|that|with|called|named";
@@ -162,9 +223,8 @@ fn is_next(words: &[Word], at: usize) -> bool {
 
 /// Whether the step before these words is right whatever they come to.
 fn stands(rest: &[Word]) -> bool {
-    let begins: Vec<usize> = (0..rest.len())
-        .filter(|&at| is_next(rest, at) && Step::read(&rest[at..]).is_some())
-        .collect();
+    let is_step = |at: usize| Step::read(&rest[at..]).is_some();
+    let begins: Vec<usize> = (0..rest.len()).filter(|&at| is_next(rest, at) && is_step(at)).collect();
     let ends = begins.iter().skip(1).copied().chain([rest.len()]);
     let mut steps = begins
         .iter()
@@ -172,7 +232,14 @@ fn stands(rest: &[Word]) -> bool {
         .filter_map(|(&at, end)| Step::read(&rest[at..end]));
     let is_first_now = steps.next().is_some_and(|step| !step.is_about_it && step.is_for_now());
     let is_more_now = |step: Step| !(step.is_about_it && matches!(step.kind, Kind::Moves(_))) && step.is_for_now();
-    is_first_now && steps.all(is_more_now) && !takes_back(rest) && !is_about_the_front(rest)
+    // "…, on second thought", "…, not before four", "…, just kidding".
+    let mut part_at = 0;
+    let is_known = parts(rest).into_iter().all(|part| {
+        let at = part_at;
+        part_at += part.len();
+        is_step(at) || part.iter().all(|word| is(word, THEN))
+    });
+    is_first_now && steps.all(is_more_now) && is_known && !takes_back(rest) && !is_about_the_front(rest)
 }
 
 /// One thing to do, up to the next one.
@@ -180,8 +247,9 @@ struct Step<'w, 'a> {
     kind: Kind,
     /// "Pégalo", "find it": what that is was said before, or is in front.
     is_about_it: bool,
-    /// After the verb.
-    about: &'w [Word<'a>],
+    /// From the verb on, and how many words the verb takes.
+    words: &'w [Word<'a>],
+    taken: usize,
 }
 
 impl<'w, 'a> Step<'w, 'a> {
@@ -191,28 +259,54 @@ impl<'w, 'a> Step<'w, 'a> {
         let keys: Vec<&str> = words.iter().take(2).map(|word| word.key.as_str()).collect();
         let (verb, taken) = as_order(&keys);
         let (kind, is_with_it) = kind_of(verb)?;
-        let about = &words[taken..];
-        let is_about_it = is_with_it || about.first().is_some_and(|word| is(word, "it|them"));
+        let is_about_it = is_with_it || words.get(taken).is_some_and(|word| is(word, "it|them"));
         Some(Step {
             kind,
             is_about_it,
-            about,
+            words,
+            taken,
         })
     }
 
+    /// A time, a condition or a "no" may be about whether and when to do it. In
+    /// what somebody is told or asked, a time and a "no" are not.
     fn is_for_now(&self) -> bool {
-        let is_new = |new: &str| {
-            let mut articles = self.about.iter().filter(|word| is(word, new) || is(word, THE));
-            articles.next().is_some_and(|word| is(word, new))
+        let (order, said) = self.words.split_at(self.said_from());
+        let about = &order[self.taken.min(order.len())..];
+        // "Que si llueve no vamos": all of it is said.
+        let begins_with = 1 + usize::from(said.get(1).is_some_and(|word| is(word, IF)));
+        let is_free = |words: &[Word]| {
+            // "A las once" is at eleven.
+            let is_once = |at: usize| is(&words[at], "once") && (at == 0 || !is(&words[at - 1], "las"));
+            !has(words, &CONDITIONS) && !(0..words.len()).any(is_once)
         };
-        match self.kind {
-            Kind::Tells => return true,
-            Kind::Moves(new) if !is_new(new) => return false,
-            _ if has(self.about, &[TIMED]) => return true,
-            Kind::Does if is_at_a_time(self.about) => return false,
-            _ => {}
-        }
-        !has(self.about, &CONDITIONS) && !is_put_off(self.about)
+        self.is_about_something_new(about)
+            && is_free(about)
+            && is_free(said.get(begins_with..).unwrap_or_default())
+            && !has(about, &[NOT, THERE])
+            && (self.kind == Kind::Reminds || is_timed(about) || !is_at_a_time(about) && !is_put_off(about))
+    }
+
+    fn is_about_something_new(&self, about: &[Word]) -> bool {
+        let Kind::Moves(new) = self.kind else { return true };
+        let mut articles = about.iter().filter(|word| is(word, new) || is(word, THE));
+        articles.next().is_some_and(|word| is(word, new))
+    }
+
+    /// Where that begins which they want to know, or which somebody is told.
+    fn said_from(&self) -> usize {
+        /// "Ask the team in Leeds if…".
+        const NEAR_ENOUGH: usize = 6;
+        let asks = |at: usize| at < NEAR_ENOUGH && is(&self.words[0], "pregunta|preguntale|ask");
+        let is_if = |at: usize| is(&self.words[at], IF) && (is_whole(&self.words[..at], &WHETHER) || asks(at));
+        let is_said = |word: &Word| match self.kind {
+            Kind::Does => is(word, ASKED),
+            Kind::Tells => is(word, ASKED) || is(word, SAID) || is(word, OF_US),
+            Kind::Reminds | Kind::Moves(_) => is(word, ASKED) || is(word, SAID),
+        };
+        (self.taken..self.words.len())
+            .find(|&at| is_if(at) || is_said(&self.words[at]))
+            .unwrap_or(self.words.len())
     }
 }
 
@@ -238,10 +332,19 @@ fn kind_of(verb: &str) -> Option<(Kind, bool)> {
     })
 }
 
+fn is_timed(words: &[Word]) -> bool {
+    let is_new = |at: usize| at == 0 || is(&words[at - 1], NEW);
+    let is_one = |(at, word): (usize, &Word)| is(word, ALARMS) || is(word, TIMED) && is_new(at);
+    words.iter().enumerate().any(is_one)
+}
+
 fn is_at_a_time(words: &[Word]) -> bool {
-    let is_a_number = |word: &Word| word.key.starts_with(|c: char| c.is_ascii_digit());
-    let at_a_number = |pair: &[Word]| is(&pair[0], "at|las") && is_a_number(&pair[1]);
-    has(words, &TIMES) || words.windows(2).any(at_a_number)
+    let is_before = |at: usize, by: usize, one_of: &str| at >= by && is(&words[at - by], one_of);
+    let is_an_hour = |word: &Word| is(word, HOURS) || word.key.starts_with(|c: char| c.is_ascii_digit());
+    words.iter().enumerate().any(|(at, word)| {
+        let is_at_it = is_before(at, 1, "at|al") || is_before(at, 1, "la|las") && is_before(at, 2, "a|para|sobre");
+        is_an_hour(word) && is_at_it || begins(&words[at..], &TIMES).is_some() && !is_before(at, 1, OF_IT)
+    })
 }
 
 fn is_put_off(words: &[Word]) -> bool {
@@ -251,19 +354,19 @@ fn is_put_off(words: &[Word]) -> bool {
     (0..words.len()).any(|at| is(&words[at], PUTS_OFF) && is_a_span(at))
 }
 
-/// "…, no, mejor abre Chrome", "… but first save it".
+/// "…, no, mejor abre Chrome", "… but first save it", "… or just add it".
 fn takes_back(rest: &[Word]) -> bool {
     let is_after = |at: usize, one_of: &str| at > 0 && is(&rest[at - 1], one_of);
     let is_set_apart = |at: usize| at > 0 && (rest[at - 1].ends != Ends::Nothing || is_after(at, AND));
     let is_later = |word: &Word| is(word, "luego|despues") && word.ends != Ends::Nothing;
     has(rest, &TAKES_BACK)
         || is_later(&rest[0])
-        || parts(rest).iter().any(|part| is_whole(part, &[TAKES_BACK_ALONE]))
         || rest.iter().enumerate().any(|(at, word)| {
             is(word, BETTER) && !is_after(at, "el|la|los|las|lo|un|una|the|a|any")
                 || is(word, BEFORE) && is_set_apart(at)
                 // "Busca vuelos no abre Chrome": nobody says no to an order so.
                 || is_after(at, "no|o|or") && kind_of(&word.key).is_some()
+                || is_after(at, "o|or") && is(word, OR_ELSE)
         })
 }
 

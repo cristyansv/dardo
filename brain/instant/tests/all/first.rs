@@ -100,7 +100,6 @@ fn an_app_opens_while_a_model_reads_the_rest() {
                     "Por favor, abre Notas y crea una nota nueva.",
                     "Abre Notas, crea una nota y escribe la lista de la compra.",
                     "Abre Notas y léeme la última.",
-                    "Abre la app Notas y apunta la lista de la compra: leche, pan y huevos.",
                     "Abre la aplicación Notas y añade leche a la lista de la compra.",
                 ],
             ),
@@ -120,7 +119,6 @@ fn an_app_opens_while_a_model_reads_the_rest() {
                 &[
                     "Abre Slack y dile a Marta que llego tarde.",
                     "Abre Slack y dile a Ana que esta tarde no puedo.",
-                    "Abre Slack y dile a Ana que me llame cuando pueda.",
                     "Abre Slack, busca el canal de ventas y dime qué hay nuevo.",
                     "Abre Slack y mira si me ha escrito Ana.",
                     "Abre Slack y dime si hay algo nuevo.",
@@ -274,13 +272,7 @@ fn an_app_opens_while_a_model_reads_the_rest() {
                 "Keynote",
                 &["Abre Keynote y crea una presentación con tres diapositivas."],
             ),
-            (
-                "Telegram",
-                &[
-                    "Abre Telegram y dile a Jorge que me llame.",
-                    "Open Telegram and tell Jorge to call me when he can.",
-                ],
-            ),
+            ("Telegram", &["Abre Telegram y dile a Jorge que me llame."]),
             (
                 "ChatGPT",
                 &[
@@ -321,7 +313,7 @@ fn a_question_and_an_article_are_enough_with_the_talk_keys() {
         ),
         ("Spotify", &["¿Me abres Spotify y me pones algo de jazz?"]),
         ("calendario", &["Abre el calendario y dime qué tengo mañana."]),
-        ("calculadora", &["Abre la calculadora y calcula el 21 % de 340."]),
+        ("calculadora", &["Abre la calculadora y multiplica 38 por 12."]),
         ("terminal", &["Open the terminal and run npm test."]),
         ("mensajes", &["Abre los mensajes y léeme el último de Ana."]),
     ];
@@ -379,6 +371,38 @@ fn what_they_turn_around_waits_for_the_model() {
             "Open Safari and search for flights but in Chrome.",
             "Open Safari and search for flights, wait, open Chrome.",
             "Open Safari and search for flights, never mind.",
+            "abre recordatorios y añade leche o añádela sin abrir nada",
+            "abre recordatorios y añade leche o si puedes añádela tú",
+            "abre reloj y pon un temporizador de doce minutos o puedes ponerlo tú directamente",
+            "abre mapas y busca la clínica pensándolo bien mándame solo la dirección",
+            "abre safari y busca vuelos a roma he cambiado de idea",
+            "abre slack y dile a ana que voy no no le digas nada",
+            "abre tiempo y dime si va a llover o dímelo tú",
+            "Abre Tiempo y dime si va a llover, aunque me lo puedes decir sin abrirlo.",
+            "Abre Notas y dime si apunté lo del dentista, si no, apúntalo en Recordatorios.",
+            "Abre Spotify y pon jazz, es broma.",
+            "Abre Safari y busca vuelos a Roma, que Chrome tiene mis contraseñas.",
+            "Abre Safari y busca vuelos a Roma, o sea en Chrome.",
+            "abre safari y busca vuelos a roma no hace falta que lo abras",
+            "Abre Notas y no apuntes nada.",
+            "Abre Safari y busca vuelos, qué va, abre Chrome.",
+            "open reminders and add milk, or just add it without opening anything",
+            "open clock and set a timer for twelve minutes, or can you just set it without opening it",
+            "open maps and get directions to the Harbourview clinic, on second thought just send the address to my phone",
+            "open reminders and add milk or just add it yourself",
+            "open clock and set a timer for twelve minutes or can you do that without it",
+            "open maps and get directions to the clinic on second thought send me the address",
+            "open notes and add milk without actually opening it",
+            "open safari and search for flights i changed my mind",
+            "open slack and tell ana i'm late no don't tell her",
+            "open safari and search for flights make that chrome",
+            "Open Calendar and tell me what I have tomorrow, or you can just tell me.",
+            "Open Safari and search for flights, although Chrome has my passwords.",
+            "Open Safari and search for flights, hold on, I'm in a meeting.",
+            "Open Spotify and play some jazz, just kidding.",
+            "Open Notes and add milk to the list, if not just remember it.",
+            "Open Safari and search for flights, the other browser.",
+            "Open Reminders and add milk, there is no need to open it.",
         ],
     );
 }
@@ -433,6 +457,104 @@ fn what_hangs_on_a_condition_or_a_time_waits_for_the_model() {
             "If Ana has written, open Notes and add the time.",
             "Open Safari once the update is done and go to YouTube.",
             "Tomorrow open Slack and tell Ana I'm coming.",
+            "abre Zoom y entra en la reunión de Nerea, que empieza a las cuatro, no antes",
+            "abre zoom y entra en la reunión de nerea que empieza a las cuatro no antes",
+            "Abre Zoom y entra en la reunión de Nerea a las cuatro.",
+            "Abre Zoom y únete cinco minutos antes de la reunión.",
+            "Abre Slack y avisa a Ana a las cuatro.",
+            "Abre Slack y avisa a Ana a las 16:00.",
+            "Abre Slack y dile a Ana mañana que no voy.",
+            "Abre Slack y avisa al equipo cuando acabe la reunión.",
+            "Abre Slack y dile a Ana que ya está cuando termine la descarga.",
+            "Abre Mail y escribe a Ana si no ha contestado.",
+            "Abre Mail y contesta a Ana el lunes.",
+            "Abre Safari y compra las entradas mañana a las diez.",
+            "Abre Safari y descarga el informe al acabar la reunión.",
+            "Abre Word y escribe el informe esta noche.",
+            "Abre Spotify y pon jazz más tarde.",
+            "Abre Spotify y pon jazz a partir de las ocho.",
+            "Abre Spotify y pon jazz por la noche.",
+            "Abre Slack y dile a Ana que voy, todavía no.",
+            "Abre Reloj y pon un temporizador cuando meta la pasta.",
+            "Open Zoom and join Nerea's meeting at four.",
+            "Open Zoom and join the meeting, not before four.",
+            "Open Zoom and join five minutes before the meeting.",
+            "Open Slack and message Ana at four.",
+            "Open Slack and tell Ana tomorrow that I'm not coming.",
+            "Open Slack and tell the team I'm out once the meeting ends.",
+            "Open Slack and tell Ana it is done when the download finishes.",
+            "Open Slack and tell Ana I'm coming, not yet.",
+            "Open Messages and text Ana if it rains.",
+            "Open Mail and reply to Ana on Monday.",
+            "Open Safari and buy the tickets tomorrow at ten.",
+            "Open Safari and check the score if the match has started.",
+            "Open Word and write the report tonight.",
+            "Open Spotify and play some jazz in a bit.",
+            "Open Clock and start the timer in five minutes.",
+        ],
+    );
+}
+
+/// They mean it for now. The words alone do not say so, and it is only slower.
+#[test]
+fn what_could_also_put_it_off_waits_for_the_model() {
+    assert_whole(
+        &[ASKED, LIVE],
+        &[
+            "Abre Slack y dile a Ana que me llame cuando pueda.",
+            "Open Telegram and tell Jorge to call me when he can.",
+            "Abre Safari y busca vuelos a Roma el viernes.",
+            "Open Safari and book a table on Saturday at nine.",
+            "Abre Notas y apunta la lista de la compra: leche, pan y huevos.",
+            "Abre Spotify y pon algo tranquilo, que estoy estudiando.",
+            // A sign alone is read as a dash.
+            "Abre Calculadora y calcula el 21 % de 340.",
+        ],
+    );
+}
+
+/// It is about what they are told or asked, or about the thing.
+#[test]
+fn a_time_an_if_or_a_no_can_be_no_reason_to_wait() {
+    assert_at_once(
+        &[ASKED, LIVE],
+        &[
+            (
+                "Safari",
+                &[
+                    "Abre Safari y busca vuelos para mañana.",
+                    "Abre Safari y busca un restaurante para el viernes.",
+                    "Open Safari and find a hotel for tonight.",
+                    "Open Safari and find out when the shop closes tomorrow.",
+                    "Open Safari and search for hotels or hostels in Rome.",
+                ],
+            ),
+            (
+                "Slack",
+                &[
+                    "Abre Slack y dile a Ana que no puedo ir a las cuatro.",
+                    "Abre Slack y pregunta a Ana si viene a las cuatro.",
+                    "Open Slack and tell Ana that I can't make it at four.",
+                    "Open Slack and tell Ana I can't make it at four.",
+                    "Open Slack and ask Ana if she is coming at four.",
+                    "Open Slack and let me know if Ana has replied.",
+                ],
+            ),
+            ("Mail", &["Open Mail and tell me when the flight leaves tomorrow."]),
+            ("Spotify", &["Abre Spotify y pon jazz o algo así."]),
+            (
+                "Reloj",
+                &[
+                    "Abre Reloj y pon el despertador a las siete.",
+                    "Abre Reloj y pon un temporizador de doce minutos.",
+                ],
+            ),
+            ("Clock", &["Open Clock and set a timer for twelve minutes."]),
+            (
+                "Reminders",
+                &["Open Reminders and remind me tomorrow at nine to call Ana."],
+            ),
+            ("Zoom", &["Abre Zoom y entra en la reunión de las cuatro."]),
         ],
     );
 }
@@ -495,6 +617,16 @@ fn what_is_about_the_screen_as_it_is_now_waits_for_the_model() {
             "Open Slack and close the window.",
             "Open Mail and attach the document I have open.",
             "Open Mail and send Ana the document I have open.",
+            "Abre Notas y apunta el número que sale ahí.",
+            "Abre Notas y apunta la dirección.",
+            "Abre Slack y dile a Ana el código.",
+            "Abre Notas y guarda la página actual.",
+            "Abre Slack y mándale a Ana un resumen de la página en la que estoy.",
+            "Open Notes and write down the number shown there.",
+            "Open Notes and write the address down.",
+            "Open Notes and write a summary of the current page.",
+            "Open Slack and send Ana a link to the page I'm on.",
+            "Open Mail and answer the email I've got open.",
         ],
     );
 }
