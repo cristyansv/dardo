@@ -183,7 +183,7 @@ fn ping(config: &Config, facts: &Facts) -> Vec<String> {
 /// What is good to know and needs no fix.
 fn notes(config: &Config, app: Option<&App>, facts: &Facts) -> Vec<String> {
     let app = app.and_then(App::model).map(|model| {
-        format!("This is about a brain you start in this terminal. Freefall.app uses {model}, and keys of its own.")
+        format!("This is about a brain you start in this terminal. Freefall.app uses {model}, and no keys.")
     });
     let checker = facts.decider.problem.as_ref().map(|problem| {
         let spec = &config.decider;
@@ -230,6 +230,7 @@ fn to_do(config: &Config, app: Option<&App>, facts: &Facts) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::time::Duration;
 
     use freefall_data::Lack;
@@ -277,6 +278,47 @@ All good. The brain is running.",
             env!("CARGO_PKG_VERSION")
         );
         assert_eq!(words, expected);
+    }
+
+    /// The sections that messages of any program name, as in "(README: Models)".
+    fn sections_named_in(folder: &Path) -> Vec<String> {
+        let mut named = vec![];
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                named.extend(sections_named_in(&path));
+            } else if path.extension().is_some_and(|it| it == "rs") {
+                let code = fs::read_to_string(&path).unwrap();
+                let named_here = code.split(concat!("(README", ": ")).skip(1);
+                // A long message goes on in the next line of the code.
+                let whole = |rest: &str| rest.split(')').next().unwrap().replace('\\', "");
+                named.extend(named_here.map(|rest| whole(rest).split_whitespace().collect::<Vec<_>>().join(" ")));
+            }
+        }
+        named
+    }
+
+    #[test]
+    fn a_section_of_the_readme_that_a_message_names_is_there() {
+        let whole = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let readme = fs::read_to_string(whole.join("README.md")).unwrap();
+        let titles: Vec<&str> = readme.lines().filter(|line| line.starts_with('#')).collect();
+        let is_there = |section: &str| {
+            titles
+                .iter()
+                .any(|title| title.trim_start_matches('#').trim() == section)
+        };
+        let named: Vec<String> = ["brain", "console", "linux", "mac", "windows"]
+            .iter()
+            .flat_map(|folder| sections_named_in(&whole.join(folder)))
+            .collect();
+        assert!(
+            !named.is_empty(),
+            "no message names one: this test looks in the wrong place"
+        );
+        for section in named {
+            assert!(is_there(&section), "the README has no {section:?}");
+        }
     }
 
     #[test]
@@ -354,7 +396,7 @@ All good. The brain is running.";
     }
 
     #[test]
-    fn the_app_comes_first_and_has_keys_of_its_own() {
+    fn the_app_comes_first_and_uses_no_keys() {
         for (lacks, end) in [
             (vec![Lack::Screen], "To fix (1):\n  1. Freefall cannot see the screen. "),
             (vec![], "All good. Try a request in Freefall.app: say it, "),
@@ -365,7 +407,7 @@ All good. The brain is running.";
             let (_, after) = after
                 .split_once("\n\nNote: This is about a brain you start in this terminal. ")
                 .unwrap();
-            let own = "Freefall.app uses openai:gpt-6-luna, and keys of its own.\n\n";
+            let own = "Freefall.app uses openai:gpt-6-luna, and no keys.\n\n";
             assert!(after.starts_with(&format!("{own}{end}")), "{after}");
         }
     }

@@ -12,11 +12,11 @@ use freefall_models::servers::{self, Server};
 use freefall_speech::{HOW_TO_GET_ONE, ServerState, Store, WhisperServer, find};
 
 /// For whoever just installed Freefall.
-const NO_OTHER: &str = "No other model is ready either. Pick one: set OPENROUTER_API_KEY (one key, many models), start \
-                        Ollama (ollama serve) with a model that takes images, or use a plan you have: install the \
-                        Codex CLI, run codex login, then --provider chatgpt:, or install Claude Code, run claude once, \
-                        then --provider claude-code:. Using the app instead? Paste the key in Freefall.app > Settings \
-                        > Models; the app hands it only to the brain it starts, not to this terminal.";
+const NO_OTHER: &str = "No other model is ready either. Pick one (README: Models): set OPENROUTER_API_KEY (one key, \
+                        many models), start Ollama (ollama serve) with a model that takes images, or use a plan you \
+                        have: install the Codex CLI, run codex login, then --provider chatgpt:, or install Claude \
+                        Code, run claude once, then --provider claude-code:. Using the app instead? It needs no key: \
+                        it gets Claude Code for you and works on your Claude plan.";
 
 #[derive(Debug, PartialEq)]
 pub struct Access {
@@ -217,10 +217,7 @@ impl Computer<'_> {
                      <model.bin>";
         Access::stopped(
             state,
-            format!(
-                "runs on a Whisper server of yours, but none answers at {url}. Start one (README: Voice that stays on \
-                 your Mac): {start}"
-            ),
+            format!("runs on a Whisper server of yours, but none answers at {url}. Start one: {start}"),
         )
     }
 }
@@ -436,7 +433,7 @@ mod tests {
     async fn a_whisper_server_here_only_has_to_answer() {
         let not_found = || Answer::status(404, "");
         let elsewhere = Answer::status(302, "").header("location", "http://example.org/");
-        let nobody = "runs on a Whisper server of yours, but none answers at URL. Start one ";
+        let nobody = "runs on a Whisper server of yours, but none answers at URL. Start one: whisper-server ";
         for (answers, state, problem) in [
             (vec![Answer::ok("{}")], "answers at URL", ""),
             (
