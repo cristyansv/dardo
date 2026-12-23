@@ -6,6 +6,7 @@ use std::future::pending;
 use std::rc::Rc;
 
 use freefall_kernel::job::unless;
+use freefall_kernel::model::Cause;
 use freefall_kernel::{Frame, Message, ModelError, Platform, Role, StreamTiming, Turn};
 use freefall_picture::Area;
 use freefall_protocol::Mode;
@@ -29,6 +30,10 @@ const LINES_SHOWN: usize = 12;
 /// model whether it is done.
 const SURELY_DONE: f64 = 0.8;
 
+/// What the model is told of a reply that ended where the connection did.
+pub(super) const CUT_OFF: &str =
+    "The connection was lost, and your last reply broke off there. Go on from what the screen shows.";
+
 /// Why a turn ended before its reply did.
 pub(super) enum Cut {
     /// The screen already showed the task complete.
@@ -44,8 +49,9 @@ struct Extras {
 }
 
 impl Planner {
-    /// Ask the model for its next lines and run them as they come.
-    pub(super) async fn ask(&self, n: u32, frames: &[Rc<Frame>], maybe_done: bool) -> Result<(), Cut> {
+    /// Ask the model for its next lines and run them as they come. The answer
+    /// is whether the reply came to its end: the connection may before.
+    pub(super) async fn ask(&self, n: u32, frames: &[Rc<Frame>], maybe_done: bool) -> Result<bool, Cut> {
         let (runner, frame) = (&self.runner, &frames[frames.len() - 1]);
         runner.new_turn(frame).await;
         let asked = self.parts().clock.now();
@@ -93,7 +99,7 @@ impl Planner {
             runner.story.put_back(extras.news);
             runner.zooms.borrow_mut().splice(..0, extras.zooms);
         }
-        ended.map(|_| ())
+        ended.map(|(is_whole, ())| is_whole)
     }
 
     fn messages(&self, n: u32, frames: &[Rc<Frame>], extras: &Extras) -> [Message; 2] {
@@ -148,7 +154,8 @@ impl Planner {
         [Message::new(Role::System, system), Message::new(Role::User, text)]
     }
 
-    /// Hand over each line as soon as the model finished writing it.
+    /// Hand over each line as soon as the model finished writing it. The answer
+    /// is that of [`Self::ask`].
     async fn read(
         &self,
         messages: &[Message],
@@ -157,7 +164,7 @@ impl Planner {
         asked: f64,
         queue: UnboundedSender<Step>,
         lines: &Cell<usize>,
-    ) -> Result<(), ModelError> {
+    ) -> Result<bool, ModelError> {
         let (
             runner,
             Parts {
@@ -194,17 +201,24 @@ impl Planner {
         let elements = table.as_ref().map(|table| &table.elements);
         let mut reply = Reply::new(frame, elements, settings, &runner.story, &**journal);
         let mut stream = self.minds.model.stream(turn);
+        let (online, mut is_whole) = (&self.minds.online, true);
         loop {
-            let Ok(piece) = unless(runner.halt.asked(), stream.next()).await else {
+            let Ok(piece) = unless(runner.halt.asked(), unless(online.goes(), stream.next())).await else {
                 break;
             };
             let now = clock.now();
-            if piece.is_some() {
+            if matches!(piece, Ok(Some(_))) {
                 journal.writes();
             }
-            match piece {
+            match piece.unwrap_or_else(|()| Some(Err(ModelError::network("the connection was lost")))) {
                 None => {
                     hand_over(reply.end(timing.truncated.get(), now)?);
+                    break;
+                }
+                // What it wrote until then has its effect.
+                Some(Err(error)) if lines.get() > 0 && (error.cause == Cause::Network || !online.is()) => {
+                    runner.story.tell(CUT_OFF);
+                    is_whole = false;
                     break;
                 }
                 Some(piece) => hand_over(reply.feed(&piece?, now)),
@@ -219,7 +233,7 @@ impl Planner {
                 "output_tokens": timing.output_tokens.get(),
             }),
         );
-        Ok(())
+        Ok(is_whole)
     }
 }
 

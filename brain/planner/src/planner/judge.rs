@@ -89,7 +89,7 @@ impl Planner {
 
     /// Give the screen time to react to the last action. False when a click or
     /// a Return changed nothing: the model hears it.
-    async fn settle(&self) -> bool {
+    pub(super) async fn settle(&self) -> bool {
         let Parts { settings, ring, .. } = self.parts();
         if settings.dry_run() {
             return true;

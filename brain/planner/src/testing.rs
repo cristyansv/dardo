@@ -10,6 +10,7 @@ use std::time::Duration;
 use freefall_gate::{Ask, AskedFor, Asks, Confirm, Gate, Reply, Verdict};
 use freefall_kernel::config::RiskCheck;
 use freefall_kernel::model::Space;
+use freefall_kernel::online::Online;
 use freefall_kernel::testing::ScriptedDecider;
 use freefall_kernel::{Decider, Frame, FrameRing, Platform, SessionClock};
 pub use freefall_lines::testing::{element, line, line_in, line_on, listed};
@@ -212,6 +213,7 @@ pub struct World {
     pub tasks: Rc<Tasks>,
     pub journal: Rc<dyn Journal>,
     pub clock: SessionClock,
+    pub online: Online,
 }
 
 impl World {
@@ -243,6 +245,7 @@ impl World {
             tasks: Rc::default(),
             journal: Rc::new(()),
             clock,
+            online: Online::default(),
         }
     }
 
