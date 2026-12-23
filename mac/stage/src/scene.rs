@@ -10,12 +10,14 @@ use crate::board::Mark;
 use crate::bubble::{Bubble, Voice};
 use crate::choices::Choices;
 use crate::life::Life;
+use crate::list::List;
 use crate::mood::{Mood, Moods};
 use crate::notice::Notice;
 use crate::plan::Plan;
 use crate::question::Question;
 use crate::touch::Waits;
 use crate::wait::Wait;
+use crate::whats_new::ToTry;
 
 /// Between where the companion lands and the first of its ink.
 pub(crate) const BREATH: Duration = Duration::from_millis(50);
@@ -34,6 +36,8 @@ pub struct Scene {
     pub(crate) hint: Option<Hint>,
     /// The last one, also when nobody sees it any more.
     pub(crate) plan: Option<Plan>,
+    /// The same.
+    pub(crate) to_try: Option<ToTry>,
     pub(crate) trip: Option<Trip>,
     /// How loud the user speaks, from 0 to 1.
     pub(crate) voice: f64,
@@ -104,10 +108,11 @@ impl Scene {
         self.marks.iter().find(is_there)
     }
 
-    /// The parts of what the agent does, while there is a list of them.
-    pub(crate) fn list(&self, now: Instant) -> Option<(&Plan, Life)> {
-        let plan = self.plan.as_ref()?;
-        Some((plan, plan.life(now)?))
+    /// The parts of what the agent does, while there is a list of them. What is
+    /// new has time.
+    pub(crate) fn list(&self, now: Instant) -> Option<List<'_>> {
+        let plan = self.plan.as_ref().and_then(|plan| plan.list(now));
+        plan.or_else(|| self.to_try.as_ref()?.list(now))
     }
 
     /// What the pointer is on waits for it.
@@ -124,8 +129,12 @@ impl Scene {
             bubble.point(words == Some(bubble.up), now);
         }
         self.moods.point(words, now);
+        let is_on_list = on == Some(Waits::List);
         if let Some(plan) = &mut self.plan {
-            plan.point(on == Some(Waits::Plan), now);
+            plan.point(is_on_list, now);
+        }
+        if let Some(to_try) = &mut self.to_try {
+            to_try.point(is_on_list, now);
         }
     }
 
@@ -142,6 +151,12 @@ impl Scene {
     pub(crate) fn close_plan(&mut self) {
         if let Some(plan) = &mut self.plan {
             plan.close();
+        }
+    }
+
+    pub(crate) fn close_whats_new(&mut self) {
+        if let Some(to_try) = &mut self.to_try {
+            to_try.close();
         }
     }
 

@@ -4,6 +4,7 @@
 //! reads the same line again. All of them do it with this crate.
 
 pub mod apps;
+pub mod called;
 mod command;
 mod cutter;
 pub mod drawing;
@@ -24,7 +25,7 @@ mod table;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
-pub use command::{Button, Command, Deed, Effect, Hold, Task, Verb};
+pub use command::{Button, Command, Deed, Effect, Hold, Tab, Task, Verb};
 pub use cutter::Cutter;
 pub use element::{Element, Elements, TEXT_FIELDS, Target, clean};
 pub use grammar::{Grammar, MAX_OPENED, MAX_TYPED, MAX_WAIT_MS, Rejected, is_verb, verb_of};

@@ -7,7 +7,7 @@ use crate::pattern::fits;
 
 const NAME: &str = "dardo";
 /// What comes before a request.
-const BEFORE: [&[&str]; 13] = [
+const BEFORE: [&[&str]; 17] = [
     &["please"],
     &["hey"],
     &["ok"],
@@ -21,6 +21,10 @@ const BEFORE: [&[&str]; 13] = [
     &["bueno"],
     &["a", "ver"],
     &["ahora"],
+    &["y"],
+    &["luego"],
+    &["and"],
+    &["then"],
 ];
 /// They make a question of a request.
 const ASKING: [&[&str]; 6] = [
@@ -75,7 +79,7 @@ const VERBS: [(&str, &[&str]); 42] = [
     ("silencia", &["silenciar"]),
     ("sube", &["subir", "subeme", "subirme", "me subes"]),
     ("toma", &["tomar"]),
-    ("ve", &["ir"]),
+    ("ve", &["ir", "vete", "vamos"]),
     ("vuelve", &["volver"]),
 ];
 
@@ -160,7 +164,16 @@ fn before<'a>(request: &'a str, said: &[&str]) -> Option<&'a str> {
 
 /// In small letters, without accents and the marks of a sentence.
 fn plain(word: &str) -> String {
-    without_marks(&lower(word.trim_matches(['.', '…', '!', '¡', '?', '¿'])))
+    without_marks(&lower(word.trim_matches(['.', '…', ',', '!', '¡', '?', '¿'])))
+}
+
+/// "Baja, baja un poco": without the first of two that are the same.
+pub fn without_stutter(text: &str) -> &str {
+    let (first, rest) = split_first(text);
+    match plain(first) == plain(split_first(rest).0) && !rest.is_empty() {
+        true => without_stutter(rest),
+        false => text,
+    }
 }
 
 /// The first of the words as an order says it, and how many words it takes:

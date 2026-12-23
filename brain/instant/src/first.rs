@@ -1,10 +1,11 @@
 //! What a longer request begins with: "abre Safari" of "abre Safari y busca
 //! vuelos a Roma". That can run while a model still reads all of it.
 //!
-//! Only to open an app: twice is the same as once. The rest must not take it
-//! back, put it off, or be about what is in front until then. An app that opens
-//! too early is much worse than one that waits for the model, as all does here
-//! that is not known, and all that could also be about whether or when to open it.
+//! Only to open an app, or to go somewhere: twice is the same as once. The rest
+//! must not take it back, put it off, or be about what is in front until then. An
+//! app that opens too early is much worse than one that waits for the model, as
+//! all does here that is not known, and all that could also be about whether or
+//! when to open it.
 
 use crate::Intent;
 use crate::phrase::{Situation, recognize};
@@ -206,20 +207,21 @@ const OF: &str = "de|del|que|sobre|para|con|web|llamado|llamada|of|from|about|fo
 const TELLS_THAT: &str = "i|i'm|i'll|i've|i'd|we|we're|we'll|we've|you|you're|he|he's|she|she's|they|they're|it|it's|the|a|an|\
                           my|our|your|his|her|there|there's|nobody|everybody|everything";
 
-/// The name of an app that can open at once, for a request that a model has to
-/// read. Whether there is one of that name, only the Mac knows.
-pub fn first_app(text: &str, situation: &Situation) -> Option<String> {
+/// The app that can open at once, or the tab that can come to the front, for a
+/// request that a model has to read. Whether there is one of that name, only the
+/// Mac knows.
+pub fn first_step(text: &str, situation: &Situation) -> Option<Intent> {
     let words = words(text);
     let opens = |at: usize| {
         let first = text[..words[at].at].trim_end_matches(|c: char| !c.is_alphanumeric());
         match recognize(first, situation)? {
-            Intent::Open(name) => Some((at, name)),
+            goes @ (Intent::Open(_) | Intent::Tab(_)) => Some((at, goes)),
             _ => None,
         }
     };
     let next = (1..words.len()).filter(|&at| is_next(&words, at) && Step::read(&words[at..]).is_some());
-    let (at, name) = next.filter_map(opens).next()?;
-    stands(&words[at..]).then_some(name)
+    let (at, step) = next.filter_map(opens).next()?;
+    stands(&words[at..]).then_some(step)
 }
 
 /// Something new can begin there.

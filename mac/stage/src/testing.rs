@@ -14,6 +14,7 @@ use crate::board::Mark;
 use crate::choices::TextSize;
 use crate::colour::{self, Colour};
 use crate::layout::places;
+use crate::list::{List, Part};
 use crate::motion::Motion;
 use crate::overlay::{Buttons, Card, Checklist};
 use crate::paint::{self, Canvas, Companion, Drawings, ICON, Rings, at_once, cover, picture, point, rect};
@@ -46,6 +47,9 @@ pub struct Read {
     pub left: Option<Duration>,
     /// The parts of what the agent does, and how many are done.
     pub plan: Option<(Vec<String>, usize)>,
+    /// What the user can say to try what is new, below its title, and whether
+    /// they have.
+    pub whats_new: Option<Vec<(String, bool)>>,
     /// How many drawings there are.
     pub drawings: usize,
     /// What did not work, and what was tried for it, a line for each.
@@ -71,7 +75,16 @@ impl Scene {
             asks: self.question.as_ref().map(|question| question.about.clone()),
             notice: (self.notice.as_ref()).map(|notice| (notice.about.clone(), notice.stops.clone())),
             left: self.wait().map(|wait| wait.left(now)),
-            plan: self.list(now).map(|(plan, _)| (plan.steps.to_vec(), plan.done)),
+            plan: self.plan.as_ref().and_then(|plan| plan.list(now)).map(|list| {
+                let lines = lines(&list);
+                let done = lines.iter().filter(|(_, is_done)| *is_done).count();
+                (lines.into_iter().map(|(says, _)| says).collect(), done)
+            }),
+            whats_new: self
+                .to_try
+                .as_ref()
+                .and_then(|new| new.list(now))
+                .map(|list| lines(&list)),
             drawings: self.marks.iter().filter(|mark| !mark.life.is_gone(now)).count(),
             failed: (self.card(now).filter(|mark| mark.drawing.shape == Shape::Failure))
                 .map(|mark| plain(&mark.drawing.words)),
@@ -80,6 +93,14 @@ impl Scene {
             text_size: self.choices.text_size,
         }
     }
+}
+
+/// Each line of it, and whether that is done.
+fn lines(list: &List) -> Vec<(String, bool)> {
+    let lines = list.steps.iter().filter(|step| step.part != Part::Title);
+    lines
+        .map(|step| (step.says.to_owned(), step.part == Part::Done))
+        .collect()
 }
 
 /// The app's icon, so many pixels wide: the bytes of a PNG.
@@ -188,8 +209,8 @@ impl Shot {
         Some((*number, area, layer))
     }
 
-    /// The list of what the agent does, whose window is never shown: where it
-    /// is, what is around it, and itself.
+    /// The list, whose window is never shown: where it is, what is around it, and
+    /// itself.
     fn list(
         &self,
         canvas: Canvas,
@@ -197,15 +218,16 @@ impl Shot {
         taken: &Taken,
         now: Instant,
     ) -> Option<(Rect, [Retained<CALayer>; 2])> {
-        let (plan, life) = scene.list(now)?;
+        let list = scene.list(now)?;
+        let life = list.life;
         let main = MainThreadMarker::new().expect("AppKit makes a card only on the main thread");
-        let mut list = Checklist::new(main, canvas, plan, self.area, Rc::new(|_| {}));
-        list.show(plan, now);
-        let area = taken.best(places(list.plate.size, self.area, None))?;
-        self.hover(&list.buttons, area);
-        let layer = list.picture(main, canvas);
+        let mut card = Checklist::new(main, canvas, &list, self.area, Rc::new(|_| {}));
+        card.show(&list, now);
+        let area = taken.best(places(card.plate.size, self.area, None))?;
+        self.hover(&card.buttons, area);
+        let layer = card.picture(main, canvas);
         layer.setFrame(self.on_desk(area));
-        let around = list.plate.around(canvas);
+        let around = card.plate.around(canvas);
         around.layer.setPosition(point(Point::new(area.x, area.y)));
         let on = canvas.group();
         cover(&on, self.area);

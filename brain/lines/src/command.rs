@@ -52,8 +52,7 @@ pub enum Verb {
     Use(Target, Deed),
     /// An app, a folder or a link.
     Open(String),
-    /// The tab or the window of that name, whichever app has it.
-    Tab(String),
+    Tab(Tab),
     /// This part of the picture goes to the clipboard.
     Copy(Area),
     /// Milliseconds.
@@ -92,6 +91,16 @@ pub enum Task {
     Done(u64),
 }
 
+/// A tab to go to.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Tab {
+    /// The tab or the window of that name, whichever app has it.
+    Named(String),
+    /// The one at that place in the terminal, as people count them: in the one
+    /// that was used last, when another app is in front.
+    OfTheTerminal(u8),
+}
+
 /// What a line does to the computer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effect {
@@ -116,7 +125,7 @@ impl Command {
     pub fn text(&self) -> &str {
         match &self.verb {
             Verb::Type(text) | Verb::Use(_, Deed::Type(text)) => text,
-            Verb::Open(name) | Verb::Tab(name) => name,
+            Verb::Open(name) | Verb::Tab(Tab::Named(name)) => name,
             Verb::Say(text) | Verb::Done(text) | Verb::Note(text) | Verb::Task(Task::Add(text)) => text,
             Verb::Draw(drawing) => &drawing.words,
             _ => "",
@@ -263,7 +272,7 @@ impl Display for Verb {
             Verb::Use(target, Deed::Focus) => write!(f, "focus {target}"),
             Verb::Use(target, Deed::Type(text)) => write!(f, "type {target} {}", quote(text)),
             Verb::Open(what) => write!(f, "open {}", quote(what)),
-            Verb::Tab(name) => write!(f, "tab {}", quote(name)),
+            Verb::Tab(tab) => write!(f, "tab {tab}"),
             Verb::Copy(area) => write!(f, "copy {area}"),
             Verb::Wait(ms) => write!(f, "wait {ms}"),
             Verb::Inspect(area) => write!(f, "inspect {area}"),
@@ -283,6 +292,15 @@ impl Display for Verb {
             Verb::Draw(drawing) => drawing.fmt(f),
             Verb::Erase(what) => write!(f, "erase {what}"),
             Verb::Clear => write!(f, "clear"),
+        }
+    }
+}
+
+impl Display for Tab {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Tab::Named(name) => write!(f, "{}", quote(name)),
+            Tab::OfTheTerminal(nth) => write!(f, "{nth}"),
         }
     }
 }

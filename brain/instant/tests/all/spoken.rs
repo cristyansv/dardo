@@ -11,6 +11,8 @@ pub const LIVE: Situation = Situation {
     now: 100.0,
     last: None,
     overheard: true,
+    open: &[],
+    apps: &[],
 };
 
 fn line_in(situation: Situation, text: &str) -> Option<String> {
@@ -35,7 +37,7 @@ pub fn assert_for_the_model(situation: Situation, texts: &[&str]) {
 }
 
 /// Three seconds after that line ran.
-fn after(line: &str) -> Situation<'static> {
+pub fn after(line: &str) -> Situation<'static> {
     let last = Last::of(&command(line), LIVE.now - 3.0);
     Situation { last, ..LIVE }
 }

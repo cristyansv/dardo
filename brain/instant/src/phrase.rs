@@ -3,9 +3,9 @@
 use std::iter;
 
 use dardo_kernel::Platform;
-use dardo_lines::MAX_TYPED;
 use dardo_lines::keys::{combo, joined};
 use dardo_lines::links::link_error;
+use dardo_lines::{MAX_TYPED, Tab};
 use dardo_text::text::{len, lower, split, strip};
 use dardo_text::unicode::without_marks;
 
@@ -17,9 +17,10 @@ use crate::link::link;
 use crate::name::name_to_open;
 use crate::orders;
 use crate::scroll::{is_to_read, scroll};
-use crate::tab::tab_to_go_to;
+use crate::tab::{number_alone, numbered, place_to_go_to, tab_to_go_to};
 use crate::words::{
     as_order, split_first, without_a_bit, without_courtesies, without_courtesies_before, without_first, without_last,
+    without_stutter,
 };
 
 const MAX_KEYS: usize = 5;
@@ -40,6 +41,10 @@ pub struct Situation<'a> {
     pub last: Option<Last>,
     /// The microphone is always open: some words are for somebody else.
     pub overheard: bool,
+    /// The names of the tabs and windows that are open.
+    pub open: &'a [String],
+    /// And of the apps on this computer.
+    pub apps: &'a [String],
 }
 
 /// Whether that begins a text to write, however it goes on: "escribe …", "can
@@ -58,6 +63,13 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
     }
     let bare = without_courtesies(text);
     let last = situation.last.as_ref().filter(|last| last.is_fresh(situation.now));
+    // The programs for the other systems show no cards and know no tabs.
+    let is_mac = situation.platform == Platform::Macos;
+    if let Some(nth) = number_alone(without_stutter(bare.words)) {
+        // It may be the rest of a text that waits.
+        let is_a_tab = is_mac && !bare.asks && !last.is_some_and(Last::waits);
+        return is_a_tab.then_some(Intent::Tab(Tab::OfTheTerminal(nth)));
+    }
     // "Okay, pause" is, and so is "okay, send it" unless a text waits for that.
     let is_for_anybody = situation.overheard && bare.is_for_anybody();
     if is_for_anybody && (bare.asks || !last.is_some_and(Last::waits)) {
@@ -69,7 +81,7 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
         let is_mail = situation.app.is_some_and(|app| MAIL.contains(&app));
         return order.text(is_mail).map(Intent::Type);
     }
-    let whole = bare.words.trim_start_matches(['¡', '¿']);
+    let whole = without_stutter(bare.words.trim_start_matches(['¡', '¿']));
     let whole = if bare.asks { whole.trim_end_matches('?') } else { whole };
     let request = whole.replace('’', "'");
     let request = strip(request.trim_end_matches([' ', '.', '!']));
@@ -87,8 +99,6 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
         _ => {}
     }
     let words: Vec<&str> = iter::once(verb).chain(words.iter().skip(taken).copied()).collect();
-    // The programs for the other systems show no cards and know no tabs.
-    let is_mac = situation.platform == Platform::Macos;
     // Words in quotation marks are something to act on.
     if !request.contains(QUOTATION_MARKS) {
         let (words, little) = without_a_bit(&words);
@@ -110,9 +120,14 @@ pub fn recognize(text: &str, situation: &Situation) -> Option<Intent> {
             return Some(intent);
         }
     }
-    let tab = || tab_to_go_to(&words, &split(request), situation.overheard);
-    if let Some(name) = is_mac.then(tab).flatten() {
-        return Some(Intent::Tab(name));
+    let goes = || {
+        let said = split(request);
+        numbered(&words, situation.app)
+            .or_else(|| tab_to_go_to(&words, &said, situation.overheard).map(|name| Intent::Tab(Tab::Named(name))))
+            .or_else(|| place_to_go_to(&words, &said, situation))
+    };
+    if let Some(intent) = is_mac.then(goes).flatten() {
+        return Some(intent);
     }
     match verb {
         "open" | "abre" => to_open(after_the_verb(whole), rest, situation).map(Intent::Open),

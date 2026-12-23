@@ -4,7 +4,7 @@ use std::process;
 use std::time::Duration;
 
 use dardo_protocol::brain::Speaker;
-use dardo_stage::COMPANION;
+use dardo_stage::{COMPANION, LIST};
 use dardo_system::Window;
 use dardo_update::Update;
 use futures_util::stream::once;
@@ -101,10 +101,12 @@ impl App {
 
     /// Also what the agent drew is in one. The icon and the companion are
     /// always there, and whoever opens the box of the icon reads in it that a
-    /// newer version comes.
+    /// newer version comes. The list of what is new can stay for days.
     fn has_open_windows(&self) -> bool {
         let is_open = |window: &Window| {
-            i64::from(window.pid) == i64::from(process::id()) && window.layer != COMPANION && !window.is_icon()
+            i64::from(window.pid) == i64::from(process::id())
+                && ![COMPANION, LIST].contains(&window.layer)
+                && !window.is_icon()
         };
         self.ports.mac.desk().windows().iter().any(is_open)
     }

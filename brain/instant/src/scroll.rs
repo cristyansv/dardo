@@ -92,6 +92,7 @@ pub fn scroll(words: &[&str], little: bool, is_read: bool) -> Option<Reach> {
             ("scroll", *way, amount)
         }
         ["keep", "scrolling" | "going", way] => ("scroll", *way, &[]),
+        ["ve" | "baja" | "sube", "para" | "hacia", way] => ("go", *way, &[]),
         ["baja", amount @ ..] => ("go", "down", amount),
         ["sube", amount @ ..] => ("go", "up", amount),
         [verb, way, amount @ ..] => (*verb, *way, amount),

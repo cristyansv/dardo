@@ -24,6 +24,7 @@ pub struct AppWindow {
 
 pub struct Tab {
     pub button: Handle,
+    /// Empty: it has none to go by, and still counts as one.
     pub name: String,
     /// `None`: the app does not say.
     pub is_on: Option<bool>,
@@ -60,7 +61,7 @@ pub fn tabs_in(window: &Handle, until: Instant) -> Vec<Tab> {
             let mut text = || read.next().flatten().and_then(Attribute::text).unwrap_or_default();
             let (role, subrole) = (text(), text());
             if role == "AXRadioButton" && (is_bar || subrole == "AXTabButton") {
-                tabs.extend(Tab::of(element));
+                tabs.push(Tab::of(element));
                 continue;
             }
             others += 1;
@@ -78,8 +79,7 @@ pub fn tabs_in(window: &Handle, until: Instant) -> Vec<Tab> {
 }
 
 impl Tab {
-    /// `None`: it has no name to go by.
-    fn of(button: Handle) -> Option<Tab> {
+    fn of(button: Handle) -> Tab {
         let mut read = button.read(&["AXTitle", "AXDescription", "AXValue"]).into_iter();
         let mut next = || read.next().flatten();
         let (title, label) = (next().and_then(Attribute::text), next().and_then(Attribute::text));
@@ -88,11 +88,11 @@ impl Tab {
             Some(Attribute::Number(on)) => Some(on != 0.0),
             _ => None,
         };
-        Some(Tab {
-            name: name(title).or_else(|| name(label))?,
+        Tab {
+            name: name(title).or_else(|| name(label)).unwrap_or_default(),
             button,
             is_on,
-        })
+        }
     }
 }
 
@@ -157,13 +157,17 @@ mod tests {
     }
 
     #[test]
-    fn what_a_bar_has_are_tabs_and_other_choices_are_none() {
+    fn what_a_bar_has_are_tabs_also_without_a_name_and_other_choices_are_none() {
         let choice = |name: &str| FakeElement::new("AXRadioButton").titled(name);
         let numbered = choice("audio").with("AXValue", Attribute::Number(1.0));
         let bar = around(BAR, &[numbered, choice("invoices"), choice(" ")]);
         assert_eq!(
             told(around("AXWindow", &[around("AXGroup", &[choice("Yes")]), bar])),
-            [("audio".into(), Some(true)), ("invoices".into(), None)]
+            [
+                ("audio".into(), Some(true)),
+                ("invoices".into(), None),
+                (String::new(), None)
+            ]
         );
         assert_eq!(told(around("AXWindow", &[around("AXGroup", &[choice("Yes")])])), []);
     }

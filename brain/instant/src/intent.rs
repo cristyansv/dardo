@@ -6,7 +6,7 @@ use std::fmt;
 use dardo_kernel::Frame;
 use dardo_lines::keys::{combo, is_media, is_screenshot};
 use dardo_lines::links::link_error;
-use dardo_lines::{MAX_OPENED, Point, Reach, Verb, quote};
+use dardo_lines::{MAX_OPENED, Point, Reach, Tab, Verb, quote};
 use dardo_text::text::len;
 
 use crate::Dictation;
@@ -16,8 +16,7 @@ use crate::not_done::in_words;
 pub enum Intent {
     /// An app or a folder by its name, a web page or a mail draft.
     Open(String),
-    /// The tab or the window of that name, whichever app has it.
-    Tab(String),
+    Tab(Tab),
     /// Word for word.
     Type(Dictation),
     /// What was written before goes, with Return: only where that sends it.
@@ -84,7 +83,7 @@ impl Intent {
                 None if len(name) > MAX_OPENED => return Err(InstantError::LongAddress),
                 None => format!("open {}", quote(name)),
             },
-            Intent::Tab(name) => Verb::Tab(name.clone()).to_string(),
+            Intent::Tab(tab) => Verb::Tab(tab.clone()).to_string(),
             Intent::Type(dictation) => {
                 let line = format!("type {}", quote(&dictation.text));
                 let sends = dictation.is_sent.then(|| "press return".into());

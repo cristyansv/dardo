@@ -427,11 +427,11 @@ mod tests {
     async fn the_next_request_finds_a_model_that_has_started() {
         let (world, model) = world("drive", ["DONE One.", "DONE Two."]);
         let planning = &world.session.planning;
-        ask(&world, typed("one")).await;
+        ask(&world, typed("tidy up")).await;
         let (spec, _) = planning.next.take().expect("one is ready");
         assert_eq!(spec, "claude-code:m");
         planning.get_ready().await;
-        ask(&world, typed("two")).await;
+        ask(&world, typed("tidy up again")).await;
         assert_eq!(model.turns(), 2);
     }
 

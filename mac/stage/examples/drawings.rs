@@ -22,7 +22,7 @@ mod pictures {
     use dardo_protocol::Label;
     use dardo_protocol::brain::InkShape;
     use dardo_stage::testing::Shot;
-    use dardo_stage::{Choices, Landing, Scene, Stage, TextSize};
+    use dardo_stage::{Choices, Landing, Scene, Stage, TextSize, WhatsNew};
     use dardo_system::testing::FakeDesk;
     use dardo_system::{Mapping, Point, Rect};
     use tokio::sync::watch;
@@ -69,6 +69,17 @@ mod pictures {
             let parts: Vec<String> = parts.iter().map(|&part| part.to_owned()).collect();
             let now = self.start + Duration::from_millis(later);
             self.stage.plan(&parts, done, now);
+        }
+
+        /// So much of it they have tried.
+        fn whats_new(&mut self, [title, tries @ ..]: [&str; 3], tried: usize, text_size: TextSize) {
+            self.read_in(text_size);
+            let tries = tries.iter().enumerate();
+            let new = WhatsNew {
+                title: title.into(),
+                tries: tries.map(|(n, &says)| (says.into(), n < tried)).collect(),
+            };
+            self.stage.whats_new(Some(&new), self.start);
         }
 
         /// Lines of the agent, whose numbers are points here.
@@ -333,7 +344,7 @@ mod pictures {
     ];
 
     /// What the agent goes through.
-    const LISTS: [Story; 10] = [
+    const LISTS: [Story; 14] = [
         ("list", 1000, &|world| world.plan(&PARTS, 1, TextSize::Standard)),
         ("list-begins", 1000, &|world| world.plan(&PARTS, 0, TextSize::Standard)),
         ("list-done", 1000, &|world| world.plan(&PARTS, 3, TextSize::Standard)),
@@ -359,6 +370,16 @@ mod pictures {
             world.plan(&PARTS, 1, TextSize::Standard);
             world.draw(&["answer \"The total is **1,240 €**. It is on the second page.\""]);
         }),
+        ("list-new", 1000, &|world| world.whats_new(NEW, 0, TextSize::Standard)),
+        ("list-new-tried", 1000, &|world| {
+            world.whats_new(NEW, 1, TextSize::Standard)
+        }),
+        ("list-new-spanish", 1000, &|world| {
+            world.whats_new(NEW_IN_SPANISH, 1, TextSize::Standard)
+        }),
+        ("list-new-largest", 1000, &|world| {
+            world.whats_new(NEW_IN_SPANISH, 1, TextSize::ExtraLarge)
+        }),
         ("list-failed", 1000, &|world| {
             world.plan(&PARTS, 1, TextSize::Standard);
             world.failed(
@@ -376,6 +397,16 @@ mod pictures {
         "Find the invoice of November",
         "Copy the total to the budget",
         "Write it to Ana",
+    ];
+    const NEW: [&str; 3] = [
+        "New: the tabs of your terminal have numbers",
+        "Say “one” in any app to go to the first",
+        "Say “two” to go to the second",
+    ];
+    const NEW_IN_SPANISH: [&str; 3] = [
+        "Nuevo: las pestañas de tu terminal tienen número",
+        "Di «uno» en cualquier app y vas a la primera",
+        "Di «dos» y vas a la segunda",
     ];
     const LONG_PARTS: [&str; 9] = [
         "Find the invoice of November",
