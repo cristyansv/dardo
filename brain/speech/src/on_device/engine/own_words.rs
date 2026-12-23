@@ -205,10 +205,13 @@ impl<'a> OwnWords<'a> {
     }
 
     /// The text has one of these words in it, also as a part of a longer one.
-    pub fn is_one_in(&self, text: &[usize], counts: impl Fn(Kind) -> bool) -> bool {
+    /// Of those that count, by their kind and whether they are all of it.
+    pub fn is_one_in(&self, text: &[usize], counts: impl Fn(Kind, bool) -> bool) -> bool {
         let letters = self.written(text);
-        let mut words = self.words.iter().filter(|expected| counts(expected.kind));
-        words.any(|expected| letters.contains(&expected.word.letters))
+        let mut words = self.words.iter();
+        words.any(|Expected { word, kind, .. }| {
+            letters.contains(&word.letters) && counts(*kind, letters == word.letters)
+        })
     }
 
     fn written(&self, text: &[usize]) -> String {
@@ -408,16 +411,18 @@ mod tests {
     fn a_word_is_found_wherever_its_letters_are() {
         let pieces = pieces();
         let words = OwnWords::new(&["base", "stage"], &pieces);
-        for (text, is_there) in [
-            (&[1, 3][..], true),
-            (&[8, 2, 7], true),
-            (&[4, 5, 6, 8], true),
-            (&[13, 14], false),
-            (&[5], false),
-            (&[], false),
+        for (text, is_there, is_all) in [
+            (&[1, 3][..], true, false),
+            (&[8, 2, 7], true, false),
+            (&[4, 5, 6, 8], true, false),
+            (&[5, 6, 8], true, true),
+            (&[13, 14], false, false),
+            (&[5], false, false),
+            (&[], false, false),
         ] {
-            assert_eq!(words.is_one_in(text, |_| true), is_there, "{text:?}");
-            assert!(!words.is_one_in(text, |kind| kind == Kind::Begins), "{text:?}");
+            assert_eq!(words.is_one_in(text, |_, _| true), is_there, "{text:?}");
+            assert_eq!(words.is_one_in(text, |_, is_all| is_all), is_all, "{text:?}");
+            assert!(!words.is_one_in(text, |kind, _| kind == Kind::Begins), "{text:?}");
         }
     }
 

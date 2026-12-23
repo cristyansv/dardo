@@ -17,8 +17,9 @@ use super::own_words::{OwnWords, Place};
 use super::steps::{Decode, Step, Steps};
 use super::surest::{Known, Language};
 
-/// What it writes for an order that was said alone has no more tokens than this.
-const SHORT: usize = 8;
+/// What it writes for an order that was said alone has no more tokens than this:
+/// "Cierra para ellos desktop." has eight, and that is Parallels Desktop.
+const SHORT: usize = 10;
 
 /// When it is less sure than this of its best text, it was noise or half a word.
 /// What people say alone must be likely by itself then, and not only next to
@@ -35,6 +36,8 @@ struct Heard<'a> {
     text: &'a [usize],
     /// The logarithm of its chance.
     sure: f32,
+    /// What people say alone is a part of it: "no la envía", "abre para ellos".
+    has_alone: bool,
     /// One begins with what is there.
     has_verb: bool,
     /// Nobody says that alone, but it may be the name of an app.
@@ -70,18 +73,24 @@ pub(super) fn an_order_instead_of<D: Decode>(
     begun: &Rc<Step<D::Past>>,
     steps: &mut Steps<D>,
 ) -> ort::Result<Option<Vec<usize>>> {
-    let is_there = |counts: fn(Kind) -> bool| {
+    let is_there = |counts: fn(Kind, bool) -> bool| {
         let mut languages = known.languages.iter();
         languages.any(|language| language.orders.is_one_in(text, counts))
     };
-    if text.is_empty() || text.len() > SHORT || is_there(|kind| kind != Kind::Begins) {
+    let is_right = is_there(|kind, is_all| match kind {
+        Kind::Alone => is_all,
+        Kind::Unique | Kind::App => true,
+        Kind::Begins => false,
+    });
+    if text.is_empty() || text.len() > SHORT || is_right {
         return Ok(None);
     }
     let heard = Heard {
         text,
         sure,
-        has_verb: is_there(|kind| kind == Kind::Begins),
-        has_their_word: known.words.is_one_in(text, |_| true),
+        has_alone: is_there(|kind, _| kind == Kind::Alone),
+        has_verb: is_there(|kind, _| kind == Kind::Begins),
+        has_their_word: known.words.is_one_in(text, |_, _| true),
         words: known.words,
     };
     let (mut best, mut most) = (None, sure);
@@ -123,9 +132,9 @@ impl Heard<'_> {
     ) -> impl Iterator<Item = Draft<'a, Past>> {
         let orders = &language.orders;
         let counts = |order: &Place| match orders.kind(*order) {
-            Kind::Alone => !self.has_their_word,
+            Kind::Alone => !self.has_alone && !self.has_their_word,
             Kind::Unique | Kind::App => true,
-            Kind::Begins => !self.has_verb,
+            Kind::Begins => !self.has_alone && !self.has_verb,
         };
         orders.begin(0).filter(counts).map(|order| Draft {
             orders,
@@ -157,7 +166,8 @@ impl Heard<'_> {
     fn can_be<Past>(&self, draft: &Draft<Past>) -> bool {
         let (orders, written) = (draft.orders, draft.written());
         orders.kind(draft.place) != Kind::Begins
-            || orders.goes_on(draft.place, written) && (!self.has_their_word || self.words.is_one_in(written, |_| true))
+            || orders.goes_on(draft.place, written)
+                && (!self.has_their_word || self.words.is_one_in(written, |_, _| true))
     }
 }
 
@@ -210,7 +220,7 @@ impl<Past> Draft<'_, Past> {
 #[cfg(test)]
 mod tests {
     use super::super::testing::*;
-    use super::TOKENS;
+    use super::{SHORT, TOKENS};
 
     const IN_SPANISH: [&[&str]; 2] = [&[], &["Stage"]];
 
@@ -227,7 +237,7 @@ mod tests {
 
     #[test]
     fn an_order_takes_the_place_of_a_short_text_whatever_that_is() {
-        for english in [&[SUPER][..], &[DOT], &[SU, PER, SU, PER, SU, PER, SU, PER]] {
+        for english in [&[SUPER][..], &[DOT], &[SU, PER].repeat(SHORT / 2)] {
             let next = stage_alone(3.0, english);
             assert_eq!(written(&[], 99, &next).0, english);
             assert_eq!(with_orders(IN_SPANISH, &[], 99, &next).0, [STAGE], "{english:?}");
@@ -498,7 +508,7 @@ mod tests {
     #[test]
     fn a_text_that_is_no_order_stays_and_costs_nothing() {
         for (what, english, own) in [
-            ("they say more", &[SU, PER, SU, PER, SU, PER, SU, PER, SU][..], ""),
+            ("they say more", &[SU; SHORT + 1][..], ""),
             ("nobody said anything", &[], ""),
             ("one stands there", &[STAGE, DOT], ""),
             ("one is a part of it: \"don't send it\"", &[SUPER, STAGE, S], ""),
@@ -509,6 +519,26 @@ mod tests {
             assert_eq!(without.0, english);
             assert_eq!(with_orders(IN_SPANISH, &[own], 99, &next), without, "{what}");
         }
+    }
+
+    /// "Para" is in "abre para ellos desktop".
+    #[test]
+    fn a_text_with_an_order_inside_of_it_may_be_about_an_app() {
+        let next = |english| {
+            move |after: &[usize]| match after {
+                [] => vec![(ENGLISH, 9.0)],
+                [ENGLISH, rest @ ..] if rest.len() < 2 => vec![([STAGE, english][rest.len()], 20.0)],
+                [SPANISH] => vec![(OPEN, 20.0), (STAY, 20.0), (SUPER, 17.0)],
+                [SPANISH, SUPER] => vec![(A_BASE, 20.0)],
+                _ => vec![(END, 20.0)],
+            }
+        };
+        let heard = |orders: &[&str], english| with_orders([&[], orders], &[], 99, next(english));
+        assert_eq!(heard(&["stage", "super base"], PER).0, [SUPER, A_BASE]);
+        assert_eq!(heard(&["stage", "stay"], PER).0, [STAGE, PER], "but not another one");
+        // Where it is all of the text, that is right.
+        let as_it_is = written(&[], 99, next(DOT));
+        assert_eq!(heard(&["stage", "super base"], DOT), as_it_is);
     }
 
     #[test]
