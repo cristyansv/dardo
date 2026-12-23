@@ -284,7 +284,7 @@ impl Talk {
                 None => pending().await,
             }
         };
-        match unless(self.sounds.next(), unless(note, self.mind.rest())).await {
+        match unless(self.sounds.next(), unless(note, self.mind.rest(self.user.talking))).await {
             Err(event) | Ok(Err(event)) => event,
         }
     }
@@ -542,9 +542,12 @@ mod tests {
             }
         }
 
-        /// One thing said, and the silence after it.
+        /// One thing said, and the silence after it. The screen is another one
+        /// than the time before.
         async fn say(&self) {
-            self.hear(speech(600)).await;
+            self.hear(speech(300)).await;
+            self.world.show_another();
+            self.hear(speech(300)).await;
             self.hear(quiet(700)).await;
         }
 
@@ -814,7 +817,7 @@ mod tests {
                 assert!(told.starts_with("[Freefall note] The user was still talking"), "{told}");
                 assert!(told.contains("nothing has run for it"), "{told}");
                 assert!(
-                    told.contains("[the user said] delete no, copy the text\n\n[A"),
+                    told.contains("[the user said] delete no, copy the text\n\n[A screenshot"),
                     "{told}"
                 );
                 assert_eq!(call.news().last(), Some(&says("Copied.")));
@@ -884,7 +887,11 @@ mod tests {
                 assert_eq!(call.news(), [News::Talking(true), heard(start, false)]);
                 call.say().await;
                 assert_eq!(call.lines(), ["press tab"]);
-                assert!(call.model.prompt(1).contains(&format!("[the user said] {all}\n\n[A")));
+                assert!(
+                    call.model
+                        .prompt(1)
+                        .contains(&format!("[the user said] {all}\n\n[A screenshot"))
+                );
                 // They do not find it.
                 call.hear(speech(600)).await;
                 call.hear(quiet(1900)).await;
@@ -915,7 +922,7 @@ mod tests {
                 assert!(told.contains("press tab (broken off: it may be done"), "{told}");
                 assert!(told.contains("press enter (not run: the user started talking over you)"));
                 assert!(told.contains("[the user said] wait, not that one\n\n[Freefall note] Those words interrupted"));
-                assert!(told.contains("[A screenshot"), "{told}");
+                assert!(told.contains("[The screen still looks"), "{told}");
                 // Nothing was under way the next time.
                 call.say().await;
                 assert!(

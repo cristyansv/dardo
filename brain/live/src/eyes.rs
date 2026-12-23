@@ -27,6 +27,12 @@ const MOVES_FOR: Duration = Duration::from_millis(400);
 pub const VISIBLY: u8 = 24;
 /// Another view, not something that moves in the same one.
 const MOST_OF_THE_SCREEN: f64 = 0.35;
+/// A text cursor, in pixels. A switch that flips is not much larger.
+const A_CURSOR: f64 = 60.0;
+/// Of the height. Its clock runs, and an icon there shows that somebody talks.
+const MENU_BAR: f64 = 0.04;
+/// In bytes. No cursor makes as much of a difference.
+const ANOTHER_SCREEN: usize = 4096;
 const PART_OF_THE_SPOT: f64 = 0.05;
 /// Around a point, in pixels to each side.
 const SPOT: i64 = 30;
@@ -138,6 +144,22 @@ impl Eyes {
         self.ring.wait_for(|_| self.changes() > seen, limit).await;
     }
 
+    /// Whether a screenshot shows what an earlier one did. A cursor may blink.
+    pub async fn is_same(&self, before: &Rc<Frame>, after: &Rc<Frame>) -> bool {
+        let (before, after) = (before.jpeg.clone(), after.jpeg.clone());
+        if before == after {
+            return true;
+        }
+        if before.len().abs_diff(after.len()) > ANOTHER_SCREEN {
+            return false;
+        }
+        off_thread(move || match (Gray::from_jpeg(&before), Gray::from_jpeg(&after)) {
+            (Ok(before), Ok(after)) => is_same(&before, &after),
+            _ => false,
+        })
+        .await
+    }
+
     /// What is on the screen now, beside the screenshot that was `shown`.
     pub async fn since(&self, shown: &Rc<Frame>) -> Option<Since> {
         let (before, after) = (shown.jpeg.clone(), self.look()?.jpeg.clone());
@@ -184,6 +206,16 @@ impl Since {
                     && self.before.changed(&self.after, area, VISIBLY) <= PART_OF_THE_SPOT
             })
     }
+}
+
+fn is_same(before: &Gray, after: &Gray) -> bool {
+    let whole = after.whole();
+    let area = Area {
+        top: (whole.bottom as f64 * MENU_BAR) as usize,
+        ..whole
+    };
+    (before.width, before.height) == (after.width, after.height)
+        && before.changed(after, area, VISIBLY) * (area.width() * area.height()) as f64 <= A_CURSOR
 }
 
 fn changed_at(before: &Gray, after: &Gray, points: &[Point]) -> bool {

@@ -112,6 +112,12 @@ impl World {
         self.ring.push(screen(t, square));
     }
 
+    /// A screen that is like none of the ones before.
+    pub fn show_another(&self) {
+        let n = 10 * self.ring.changes() as usize;
+        self.push_screen(self.clock.now(), Some((n % 250, 60 + n / 250 % 100)));
+    }
+
     pub fn eyes(&self) -> Eyes {
         Eyes::new(self.ring.clone(), self.hold.clone(), self.clock)
     }
