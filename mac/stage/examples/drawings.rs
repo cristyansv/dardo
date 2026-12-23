@@ -50,13 +50,17 @@ mod pictures {
             self.stage.draw(landing, self.start).expect("it is always told");
         }
 
-        /// So many of the parts are done.
-        fn plan(&mut self, parts: &[&str], done: usize, text_size: TextSize) {
+        fn read_in(&mut self, text_size: TextSize) {
             self.stage.choose(Choices {
                 companion: false,
                 text_size,
                 ..Choices::default()
             });
+        }
+
+        /// So many of the parts are done.
+        fn plan(&mut self, parts: &[&str], done: usize, text_size: TextSize) {
+            self.read_in(text_size);
             self.stage.label(Label::Working, self.start);
             self.plan_at(parts, done, 0);
         }
@@ -227,8 +231,11 @@ mod pictures {
         }),
     ];
 
-    const ANSWERS: [Story; 5] = [
-        ("answer-today", 1000, &|world| world.draw(&[TODAY])),
+    const LINES: &str = "answer \"The **budget** is the file from Monday. Its first sheet has the totals of each team, \
+                         and the second one says how they were counted. Design has **1,240 €**, less than in October.\"";
+
+    /// These two are at the bottom, beside what they are about.
+    const ABOUT: [Story; 2] = [
         ("answer", 1000, &|world| {
             world.draw(&["answer 30 60 \"The **Search** box is at the top.\"", "step 1 300 300"]);
         }),
@@ -236,12 +243,48 @@ mod pictures {
             let answer = "answer 40 60 \"It is **here**. Press `cmd+f`, or [click it](x).\"";
             world.draw(&["box 60 200 120 34 \"Search\"", "box 60 260 120 34 \"Send it\"", answer]);
         }),
+    ];
+    const ANSWERS: [Story; 7] = [
+        ("answer-line", 1000, &|world| {
+            world.draw(&["answer \"The total is **1,240 €**.\""])
+        }),
+        ("answer-lines", 1000, &|world| world.draw(&[LINES])),
+        ("answer-today", 1000, &|world| world.draw(&[TODAY])),
+        ("answer-steps", 1000, &|world| {
+            world.draw(&[
+                r#"answer "1. Open **Settings**, and there the page that says Sound.\n2. Choose *Speakers*.\n3. Say it again.""#,
+            ]);
+        }),
+        ("answer-from-right", 1000, &|world| {
+            world.draw(&[
+                "answer \"الاجتماع القادم في الساعة **16:00** مع فريق التصميم، في الغرفة الكبيرة، ويستمر ساعة.\"",
+            ]);
+        }),
         ("answer-code", 1000, &|world| {
             world.draw(&[r#"answer "Run this:\n```\ncargo test\n  --all\n```""#]);
         }),
         ("answer-long", 1000, &|world| world.draw(&[LONG])),
     ];
-    const FAILED: [Story; 4] = [
+    /// In larger letters.
+    const LARGE: [Story; 4] = [
+        ("answer-large", 1000, &|world| {
+            world.read_in(TextSize::Large);
+            world.draw(&[LINES]);
+        }),
+        ("answer-largest", 1000, &|world| {
+            world.read_in(TextSize::ExtraLarge);
+            world.draw(&[LINES]);
+        }),
+        ("answer-line-largest", 1000, &|world| {
+            world.read_in(TextSize::ExtraLarge);
+            world.draw(&["answer \"The total is **1,240 €**.\""]);
+        }),
+        ("failed-largest", 1000, &|world| {
+            world.read_in(TextSize::ExtraLarge);
+            world.failed("The total is not in the budget yet.", &["Open it: it is locked"]);
+        }),
+    ];
+    const FAILED: [Story; 5] = [
         ("failed", 1000, &|world| {
             world.failed(
                 "No he podido copiar los enlaces.",
@@ -262,6 +305,12 @@ mod pictures {
             );
         }),
         ("failed-short", 1000, &|world| world.failed("No network.", &[])),
+        ("failed-from-right", 1000, &|world| {
+            world.failed(
+                "لم أتمكن من نسخ المجموع إلى الميزانية.",
+                &["فتح الميزانية: الملف مقفل", "فتح نسخة يوم الاثنين: لم يتغير شيء"],
+            );
+        }),
         ("failed-long", 1000, &|world| {
             world.failed(
                 "He encontrado las tres facturas de noviembre y las he guardado en la carpeta de Hacienda, pero no he \
@@ -406,6 +455,8 @@ mod pictures {
     /// Stories in an area of that size, with the pointer there.
     struct Scenes<'a> {
         stories: &'a [Story<'a>],
+        /// After the names of their pictures.
+        ending: &'a str,
         area: Rect,
         pointer: Point,
         /// How much of a long answer is above what shows.
@@ -435,6 +486,7 @@ mod pictures {
             .collect();
         let drawn = |stories, area| Scenes {
             stories,
+            ending: "",
             area,
             pointer: Point::new(24.0, 50.0),
             scrolled: 0.0,
@@ -442,6 +494,7 @@ mod pictures {
         };
         let told = |stories| Scenes {
             stories,
+            ending: "",
             area: Rect::new(0.0, 0.0, 540.0, 232.0),
             pointer: Point::new(10.0, 10.0),
             scrolled: 0.0,
@@ -453,9 +506,16 @@ mod pictures {
             ..told(stories)
         };
         let tall = Rect::new(0.0, 0.0, AREA.w, TALL);
-        let scrolled = |stories, scrolled| Scenes {
-            scrolled,
-            ..drawn(stories, tall)
+        let large = Rect::new(0.0, 0.0, 640.0, 560.0);
+        // Cards, which have buttons only while the pointer is on them.
+        let read = |stories, area| Scenes {
+            pointer: Point::new(8.0, 470.0),
+            ..drawn(stories, area)
+        };
+        let pointed = |stories, area| Scenes {
+            ending: "-pointed",
+            pointer: Point::new(300.0, 60.0),
+            ..drawn(stories, area)
         };
         for (n, text) in LETTERS.iter().enumerate() {
             let typed = |world: &mut World| world.stage.typing(text, world.start);
@@ -486,13 +546,25 @@ mod pictures {
             told(&COMPANION),
             whole(&ROW),
             drawn(&DRAWINGS, AREA),
-            drawn(&ANSWERS, tall),
-            drawn(&FAILED, tall),
-            drawn(&LISTS, Rect::new(0.0, 0.0, 640.0, 560.0)),
-            drawn(&crossed, Rect::new(0.0, 0.0, 440.0, 170.0)),
-            scrolled(&SCROLLED[..1], 90.0),
-            scrolled(&SCROLLED[1..], 9000.0),
-            drawn(
+            read(&ABOUT, tall),
+            read(&ANSWERS, tall),
+            pointed(&ANSWERS, tall),
+            read(&LARGE, large),
+            pointed(&LARGE, large),
+            read(&FAILED, tall),
+            pointed(&FAILED, tall),
+            read(&LISTS, large),
+            pointed(&LISTS, large),
+            read(&crossed, Rect::new(0.0, 0.0, 440.0, 170.0)),
+            Scenes {
+                scrolled: 90.0,
+                ..pointed(&SCROLLED[..1], tall)
+            },
+            Scenes {
+                scrolled: 9000.0,
+                ..read(&SCROLLED[1..], tall)
+            },
+            read(
                 &[("letters-card", 1000, &answered), ("letters-list", 1000, &listed)],
                 tall,
             ),
@@ -534,7 +606,8 @@ mod pictures {
                         has_desk: std::env::args().nth(2).is_none(),
                     };
                     let picture = shot.paint(&world.scene.borrow(), start + Duration::from_millis(*later));
-                    std::fs::write(folder.join(format!("{name}-{look}{pixels}.png")), picture)?;
+                    let ending = self.ending;
+                    std::fs::write(folder.join(format!("{name}{ending}-{look}{pixels}.png")), picture)?;
                 }
             }
             Ok(())

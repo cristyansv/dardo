@@ -159,7 +159,7 @@ fn is_coloured(run: &CTRun) -> bool {
 mod tests {
     use super::*;
     use crate::answer::Run;
-    use crate::paint::{Style, Words};
+    use crate::paint::words::{Style, Words};
     use crate::theme::WHITE;
 
     fn set(text: &str) -> Typeset {

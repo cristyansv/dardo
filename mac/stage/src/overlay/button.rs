@@ -1,22 +1,15 @@
-//! A button on an answer's card.
+//! A button on a card.
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
-use objc2_app_kit::{NSAccessibility, NSButton, NSEvent, NSTrackingArea, NSTrackingAreaOptions};
+use objc2_app_kit::{NSAccessibility, NSButton, NSCursor, NSEvent, NSTrackingArea, NSTrackingAreaOptions};
 use objc2_foundation::NSString;
 
 use crate::geometry::Size;
-use crate::paint::{Canvas, Style, Words, colour};
+use crate::paint::{Canvas, colour};
 
 pub(super) const HEIGHT: f64 = 26.0;
-
-/// What is on it.
-pub(super) enum Face {
-    /// By its name in the system.
-    Symbol(&'static str),
-    Title(&'static str),
-}
 
 pub(super) struct State {
     canvas: Canvas,
@@ -52,6 +45,12 @@ define_class!(
         fn mouse_exited(&self, _event: &NSEvent) {
             self.shade(0.09);
         }
+
+        /// It may lie on a text, over which the pointer is another one.
+        #[unsafe(method(cursorUpdate:))]
+        fn cursor_update(&self, _event: &NSEvent) {
+            NSCursor::arrowCursor().set();
+        }
     }
 );
 
@@ -81,42 +80,34 @@ impl Button {
             button.setTarget(Some(&button));
             button.setAction(Some(sel!(press:)));
         }
-        let options = NSTrackingAreaOptions::MouseEnteredAndExited
-            | NSTrackingAreaOptions::ActiveAlways
-            | NSTrackingAreaOptions::InVisibleRect;
-        // SAFETY: the owner takes these events, and it lives as long as its
-        // area. Nothing goes with them.
-        let area = unsafe {
-            NSTrackingArea::initWithRect_options_owner_userInfo(
-                NSTrackingArea::alloc(),
-                button.bounds(),
-                options,
-                Some(&button),
-                None,
-            )
-        };
-        button.addTrackingArea(&area);
+        type Tells = NSTrackingAreaOptions;
+        // Only a window with the keyboard asks which pointer it is.
+        for options in [
+            Tells::MouseEnteredAndExited | Tells::ActiveAlways,
+            Tells::CursorUpdate | Tells::ActiveInKeyWindow,
+        ] {
+            // SAFETY: the owner takes these events, and it lives as long as its
+            // area. Nothing goes with them.
+            let area = unsafe {
+                NSTrackingArea::initWithRect_options_owner_userInfo(
+                    NSTrackingArea::alloc(),
+                    button.bounds(),
+                    options | Tells::InVisibleRect,
+                    Some(&button),
+                    None,
+                )
+            };
+            button.addTrackingArea(&area);
+        }
         button.shade(0.09);
         button
     }
 
-    /// It gets as wide as what is on it.
-    pub fn show(&self, face: Face) {
+    /// `sign`: by its name in the system.
+    pub fn show(&self, sign: &str) {
         let canvas = self.ivars().canvas;
-        let ink = canvas.look.ink();
-        let (size, on) = match face {
-            Face::Symbol(name) => {
-                let size = Size::new(HEIGHT, HEIGHT);
-                (size, canvas.symbol(name, ink, 11.0, size.at(0.0, 0.0)))
-            }
-            Face::Title(title) => {
-                let words = Words::new(title, Style::Label, ink);
-                let line = words.line(200.0);
-                let size = Size::new(line.w + 24.0, HEIGHT);
-                let on = canvas.line(&words, line.around(size.at(0.0, 0.0).center()));
-                (size, Some(on))
-            }
-        };
+        let area = Size::new(HEIGHT, HEIGHT).at(0.0, 0.0);
+        let on = canvas.symbol(sign, canvas.look.ink(), 11.0, area);
         if let Some(layer) = self.layer() {
             layer.setCornerRadius(HEIGHT / 2.0);
             // SAFETY: only the main thread changes these layers.
@@ -128,9 +119,6 @@ impl Button {
                 layer.addSublayer(&on);
             }
         }
-        let mut area = self.frame();
-        (area.size.width, area.size.height) = (size.w, size.h);
-        self.setFrame(area);
     }
 
     fn shade(&self, ink: f64) {

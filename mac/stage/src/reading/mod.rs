@@ -6,8 +6,8 @@ use freefall_system::Rect;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSTextView};
-use objc2_foundation::{NSPoint, NSRect, NSSize};
+use objc2_app_kit::{NSBezierPath, NSEvent, NSEventModifierFlags, NSTextView};
+use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize};
 
 use crate::geometry::{Size, moved};
 use crate::paint::{Bar, CAP, Canvas, Capped, Inks, letters_as_they_are, page, rect, underlines};
@@ -52,6 +52,19 @@ impl Reading {
             lines,
             bars: Vec::new(),
         }
+    }
+
+    /// Its first line ends so much before the others. To be said before the
+    /// text is there.
+    pub fn shorten(&self, by: f64, is_from_right: bool) {
+        // SAFETY: the view keeps its room as long as it lives.
+        let room = unsafe { self.text.textContainer() };
+        let Some(room) = room.filter(|_| by > 0.0) else { return };
+        let left = if is_from_right { 0.0 } else { room.size().width - by };
+        // Only one line is that high up.
+        let taken = Size::new(by, 1.0).at(left, 0.0);
+        let taken = NSBezierPath::bezierPathWithRect(rect(taken));
+        room.setExclusionPaths(&NSArray::from_retained_slice(&[taken]));
     }
 
     /// Once. Gives back how high all of it is.
@@ -110,6 +123,14 @@ define_class!(
         #[unsafe(method(acceptsFirstMouse:))]
         fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
             true
+        }
+
+        /// The system moves it to a whole point, and the first line has to be
+        /// as far down as what is beside it.
+        #[unsafe(method(textContainerOrigin))]
+        fn text_container_origin(&self) -> NSPoint {
+            let around = self.textContainerInset();
+            NSPoint::new(around.width, around.height)
         }
 
         #[unsafe(method(drawRect:))]

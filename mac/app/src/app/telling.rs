@@ -156,11 +156,6 @@ impl App {
             Touch::Stop => self.stop(),
             Touch::Yes | Touch::No => self.answers(touch == Touch::Yes),
             Touch::Copy(text) => self.ports.mac.copy(&text),
-            Touch::Insert(text) => {
-                if let Some(open) = &self.open {
-                    open.session.insert(text);
-                }
-            }
             Touch::Over(_) | Touch::Dismiss(_) | Touch::DismissWindow(_) | Touch::Clear | Touch::DismissPlan => {}
         }
     }

@@ -189,8 +189,9 @@ impl Windows {
     }
 
     /// `pointer`: where the user has it. `None`: Freefall took it there, and
-    /// its clicks are for the apps.
-    pub fn hover(&mut self, scene: &Scene, pointer: Option<Point>, now: Instant) {
+    /// its clicks are for the apps. Returns when it looks different the next
+    /// time by itself.
+    pub fn hover(&mut self, scene: &Scene, pointer: Option<Point>, now: Instant) -> Option<Instant> {
         let on = pointer.and_then(|place| self.at(place, now));
         let drawing = match on {
             Some((Target::Drawing(number), _)) => Some(number),
@@ -208,6 +209,9 @@ impl Windows {
             (self.hears.touch)(Touch::Over(over));
         }
         self.tell_seen(scene);
+        let look = self.setting.look;
+        let answer = self.answer.hover(matches!(over, Some(Waits::Answer(_))), look, now);
+        earliest([answer, self.plan.hover(over == Some(Waits::Plan), look, now)])
     }
 
     /// What the pointer is on there, and does not go meanwhile.

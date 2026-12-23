@@ -49,7 +49,7 @@ pub(crate) use cap::SIDE as CAP;
 pub(crate) use capped::Capped;
 pub(crate) use companion::Companion;
 pub(crate) use drawings::Drawings;
-pub(crate) use entry::{Entry, is_from_right};
+pub(crate) use entry::{Entry, WORDS, is_from_right};
 pub(crate) use glass::{Around, Glass, Pane};
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use icon::{ICON, icon};
@@ -58,7 +58,7 @@ pub(crate) use logo::logo;
 pub(crate) use outline::Outline;
 #[cfg(test)]
 pub(crate) use outline::holds;
-pub(crate) use page::{Inks, page};
+pub(crate) use page::{Inks, begins, page};
 pub(crate) use parts::sign;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use picture::picture;
@@ -71,4 +71,4 @@ pub(crate) use rings::Rings;
 pub use text::{Setting, Text, letters_as_they_are, spoken};
 pub(crate) use typeset::Typeset;
 pub(crate) use underlined::underlines;
-pub(crate) use words::{Style, Words};
+pub(crate) use words::Style;

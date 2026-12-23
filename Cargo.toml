@@ -125,7 +125,7 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
   "NSAccessibility", "NSAccessibilityConstants", "NSAccessibilityElement",
   "NSAccessibilityProtocols", "NSAffineTransform", "NSAppearance", "NSApplication",
   "NSAttributedString", "NSBezierPath", "NSBitmapImageRep", "NSButton", "NSButtonCell",
-  "NSCell", "NSClipView", "NSColor", "NSColorList", "NSControl", "NSEvent", "NSFont",
+  "NSCell", "NSClipView", "NSColor", "NSColorList", "NSControl", "NSCursor", "NSEvent", "NSFont",
   "NSFontDescriptor", "NSGlassEffectView", "NSGradient", "NSGraphics", "NSGraphicsContext",
   "NSImage", "NSImageRep", "NSLayoutAnchor", "NSLayoutConstraint", "NSLayoutManager", "NSMenu",
   "NSMenuItem", "NSPanel", "NSParagraphStyle", "NSPasteboard", "NSPopUpButton", "NSResponder",

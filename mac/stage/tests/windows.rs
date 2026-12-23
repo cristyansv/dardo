@@ -15,6 +15,7 @@ fn main() {
 #[cfg(target_os = "macos")]
 mod windows {
     use std::collections::BTreeSet;
+    use std::ptr::null_mut;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
@@ -25,14 +26,16 @@ mod windows {
     use freefall_stage::{Choices, Landing, Overlay, Stage, TextSize, Touch, Waits};
     use freefall_system::testing::FakeDesk;
     use freefall_system::{Display, EVENT_TAG, OwnWindows, Point, Rect};
-    use objc2::MainThreadMarker;
     use objc2::rc::{Retained, autoreleasepool};
+    use objc2::runtime::AnyObject;
+    use objc2::{MainThreadMarker, msg_send};
     use objc2_app_kit::{
-        NSAccessibility, NSAccessibilityElement, NSAccessibilityStaticTextRole, NSApplication, NSButton, NSEvent,
-        NSEventModifierFlags, NSEventType, NSView, NSWindow, NSWindowSharingType,
+        NSAccessibility, NSAccessibilityElement, NSAccessibilityStaticTextRole, NSApplication, NSButton, NSCell,
+        NSCursor, NSEvent, NSEventModifierFlags, NSEventType, NSFont, NSFontAttributeName, NSTextView,
+        NSTrackingAreaOptions, NSView, NSWindow, NSWindowSharingType,
     };
     use objc2_core_graphics::{CGEvent, CGEventField};
-    use objc2_foundation::{NSPoint, NSRange, NSRect, NSString};
+    use objc2_foundation::{NSArray, NSPoint, NSRange, NSRect, NSString, ns_string};
     use objc2_quartz_core::{CAGradientLayer, CALayer};
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
@@ -75,7 +78,7 @@ mod windows {
 
     type Test = fn(MainThreadMarker);
 
-    const TESTS: [(&str, Test); 30] = [
+    const TESTS: [(&str, Test); 35] = [
         ("each display has its own window", each_display_has_its_own_window),
         (
             "a full-screen window has no picture",
@@ -88,6 +91,7 @@ mod windows {
             an_answer_stays_when_its_display_goes,
         ),
         ("an answer has its corner", an_answer_has_its_corner),
+        ("an answer begins beside its sign", an_answer_begins_beside_its_sign),
         ("an answer hides no words", an_answer_hides_no_words),
         ("a long answer dissolves", a_long_answer_dissolves),
         ("a cap at an edge is whole", a_cap_at_an_edge_is_whole),
@@ -102,6 +106,9 @@ mod windows {
         ("a yes comes only from the user", a_yes_comes_only_from_the_user),
         ("the agent clicks through", the_agent_clicks_through),
         ("a click takes a drawing away", a_click_takes_a_drawing_away),
+        ("a button has the arrow", a_button_has_the_arrow),
+        ("buttons come with the pointer", buttons_come_with_the_pointer),
+        ("buttons hide no words", buttons_hide_no_words),
         ("what the user does with an answer", what_the_user_does_with_an_answer),
         ("the agent takes its answer away", the_agent_takes_its_answer_away),
         (
@@ -110,6 +117,7 @@ mod windows {
         ),
         ("what is read waits for the pointer", what_is_read_waits_for_the_pointer),
         ("what VoiceOver finds", what_voice_over_finds),
+        ("what VoiceOver finds on a card", what_voice_over_finds_on_a_card),
         ("a list has its corner", a_list_has_its_corner),
         ("an answer goes below the list", an_answer_goes_below_the_list),
         ("a list makes room for the agent", a_list_makes_room_for_the_agent),
@@ -181,6 +189,12 @@ mod windows {
             let landing = Landing::find(&*self.desk, &line(text), Some(picture), None, None, |_| Vec::new());
             let now = self.start + Duration::from_millis(ms);
             self.stage.draw(landing, now).unwrap();
+        }
+
+        fn failed(&mut self, what: &str, tried: &[&str]) {
+            let tried: Vec<String> = tried.iter().map(|&tried| tried.to_owned()).collect();
+            let landing = Landing::of_failure(&*self.desk, what, &tried);
+            self.stage.draw(landing, self.start).unwrap();
         }
 
         fn plan(&mut self, steps: &[&str], done: usize, ms: u64) {
@@ -480,6 +494,56 @@ mod windows {
         assert_eq!(world.answer().x, 16.0, "it does not hide what it is about");
     }
 
+    fn an_answer_begins_beside_its_sign(marker: MainThreadMarker) {
+        let seen = |words: &str| {
+            autoreleasepool(|_| {
+                let mut world = World::new(marker);
+                world.draw(&format!("answer {words}"), MAIN);
+                world.frame(AWAY, 700);
+                let (area, card) = (world.answer(), world.window_at(ANSWER));
+                let text = text_in(&card.contentView().unwrap()).unwrap();
+                let close = button_of(&card, "Dismiss the answer (Esc)");
+                let letters = letters_of(&text);
+                let left = letters.iter().map(|ink| ink.x).fold(f64::MAX, f64::min);
+                let right = letters.iter().map(|ink| ink.right()).fold(0.0, f64::max);
+                // Its height, where its words begin and end, how far down the
+                // first line is, and where the button is that closes it.
+                let line = area.h - first_line(&text).center().y;
+                (area.h, [left, right], line, [close.x - area.x, close.y - area.y])
+            })
+        };
+        let near = |this: f64, that: f64| (this - that).abs() < 1.5;
+        let (high, [left, _], line, close) = seen("\"It is **done**.\"");
+        assert_eq!(
+            (high, line, close),
+            (48.0, 24.0, [356.0, 24.0]),
+            "as a line of the list"
+        );
+        assert!(near(left, 44.0), "{left}");
+        let (_, [left, _], line, _) = seen("\"## Today\\n- Lunch\\n\\nIt is all.\"");
+        assert!(near(left, 44.0) && line == 24.0, "{left} {line}");
+        let (high, [_, right], line, close) = seen("\"تم ذلك.\"");
+        assert_eq!(
+            (high, line, close),
+            (48.0, 24.0, [24.0, 24.0]),
+            "it begins at the right"
+        );
+        assert!(near(right, 380.0 - 44.0), "{right}");
+        // These have no room there: what goes from side to side, what scrolls,
+        // and what has a sign of its own.
+        let long = format!("\"{}\"", "One more line of it. ".repeat(60));
+        for words in [
+            "\"```\\nls\\n```\"",
+            "\"---\\nIt is.\"",
+            &long,
+            "\"It is.\" icon=star.fill",
+        ] {
+            let (_, [left, _], line, close) = seen(words);
+            assert!(left < 34.0 && line > 37.0 + 12.0, "{words}: {left} {line}");
+            assert_eq!(close, [356.0, 24.0]);
+        }
+    }
+
     fn an_answer_hides_no_words(marker: MainThreadMarker) {
         let label = "box 1100 60 100 40 \"Search\"";
         let answer = "answer \"It is **done**.\"";
@@ -518,7 +582,7 @@ mod windows {
                 assert_eq!(ends(), [false, is_long]);
                 // As it was measured, also where bars take room from a text.
                 let widths = [text.frame(), scroll.contentView().frame()].map(|area| area.size.width);
-                assert_eq!(widths, [380.0, 380.0]);
+                assert_eq!(widths, if is_long { [380.0, 380.0] } else { [354.0, 354.0] });
                 text.scrollRangeToVisible(NSRange::new(text.string().length(), 0));
                 assert_eq!(ends(), [is_long, false]);
             });
@@ -596,7 +660,7 @@ mod windows {
             let bar = text.enclosingScrollView().unwrap().verticalScroller().unwrap();
             assert!(bar.isHidden(), "all of it shows");
             let text = text.frame().size;
-            assert_eq!((MAIN.area.w - area.right(), area.y, text.width), (16.0, 40.0, 380.0));
+            assert_eq!((MAIN.area.w - area.right(), area.y, text.width), (16.0, 40.0, 354.0));
             let stop = parts_of(&*world.parts(COMPANION)[0]).remove(0).accessibilityFrame();
             [area.w, area.h, stop.size.width, text.height]
         };
@@ -767,6 +831,168 @@ mod windows {
         assert_eq!(world.windows_at(DRAWINGS).len() + world.windows_at(CATCHER).len(), 0);
     }
 
+    /// Under them there may be words, and the pointer for those is another one.
+    fn a_button_has_the_arrow(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.draw("answer \"It is **done**.\"", MAIN);
+        world.frame(AWAY, 700);
+        let card = world.window_at(ANSWER);
+        for button in buttons(&card.contentView().unwrap()) {
+            let asks = NSTrackingAreaOptions::CursorUpdate | NSTrackingAreaOptions::ActiveInKeyWindow;
+            let mut areas = button.trackingAreas().into_iter();
+            assert!(areas.any(|area| area.options().contains(asks)));
+            NSCursor::IBeamCursor().set();
+            button.cursorUpdate(&click(&card, NSEventType::MouseMoved, AWAY));
+            assert_eq!(NSCursor::currentCursor(), NSCursor::arrowCursor());
+        }
+    }
+
+    fn buttons_come_with_the_pointer(marker: MainThreadMarker) {
+        type Shows = fn(&mut World);
+        let cards: [(isize, usize, Shows); 3] = [
+            (ANSWER, 2, |world| world.draw("answer \"It is **done**.\"", MAIN)),
+            (ANSWER, 1, |world| world.failed("No network.", &[])),
+            (LIST, 1, |world| world.plan(&STEPS, 0, 0)),
+        ];
+        // How well one sees those of a card.
+        let seen = |world: &World, level: isize| -> Vec<f64> {
+            let buttons = buttons(&world.window_at(level).contentView().unwrap());
+            buttons.iter().map(|button| button.alphaValue()).collect()
+        };
+        for (level, count, shows) in cards {
+            autoreleasepool(|_| {
+                let mut world = World::new(marker);
+                world.stage.choose(Choices {
+                    companion: false,
+                    ..Choices::default()
+                });
+                world.label(Label::Working, 0);
+                shows(&mut world);
+                world.frame(AWAY, 1000);
+                let on = area_of(&world.window_at(level), MAIN).center();
+                for (pointer, is_posted, ms, share, goes_on) in [
+                    (AWAY, false, 1000, 0.0, false),
+                    // The agent took it there.
+                    (on, true, 1000, 0.0, false),
+                    (on, false, 1000, 0.0, true),
+                    (on, false, 1060, 0.5, true),
+                    (on, false, 1120, 1.0, false),
+                    (AWAY, false, 1300, 1.0, true),
+                    (AWAY, false, 1390, 0.5, true),
+                    (AWAY, false, 1480, 0.0, false),
+                ] {
+                    let next = world.moved(pointer, is_posted, ms);
+                    let is_next = next == Some(world.start + Duration::from_millis(ms));
+                    assert_eq!(
+                        (seen(&world, level), is_next),
+                        (vec![share; count], goes_on),
+                        "at {level}, after {ms} ms"
+                    );
+                }
+            });
+        }
+
+        let mut world = World::new(marker);
+        world.label(Label::Working, 0);
+        world.plan(&STEPS, 0, 0);
+        world.frame(AWAY, 700);
+        let on = world.list().center();
+        for ms in [1000, 1120] {
+            world.frame(on, ms);
+        }
+        world.plan(&STEPS[..2], 0, 1200);
+        world.frame(on, 1200);
+        assert_eq!(seen(&world, LIST), [1.0], "another list is under the pointer");
+    }
+
+    /// The ink of each letter of a text, as its window counts.
+    fn letters_of(text: &NSTextView) -> Vec<Rect> {
+        // SAFETY: the view keeps them as long as it lives.
+        let (lines, words) = unsafe { (text.layoutManager().unwrap(), text.textStorage().unwrap()) };
+        let begins = text.textContainerOrigin();
+        let letters = (0..lines.numberOfGlyphs()).map(|glyph| {
+            let at = lines.locationForGlyphAtIndex(glyph);
+            let letter = lines.characterIndexForGlyphAtIndex(glyph);
+            // SAFETY: the letter is there, and the null pointers are for what is
+            // not wanted.
+            let (line, font) = unsafe {
+                let font = words.attribute_atIndex_effectiveRange(NSFontAttributeName, letter, null_mut());
+                let line = lines.lineFragmentRectForGlyphAtIndex_effectiveRange(glyph, null_mut());
+                (line, font.unwrap().downcast::<NSFont>().unwrap())
+            };
+            let ink = font.boundingRectForCGGlyph(lines.CGGlyphAtIndex(glyph));
+            let x = begins.x + line.origin.x + at.x + ink.origin.x;
+            let y = begins.y + line.origin.y + at.y - ink.max().y;
+            place(text.convertRect_toView(NSRect::new(NSPoint::new(x, y), ink.size), None))
+        });
+        letters.filter(|ink| ink.w > 0.0).collect()
+    }
+
+    fn place(area: NSRect) -> Rect {
+        Rect::new(area.origin.x, area.origin.y, area.size.width, area.size.height)
+    }
+
+    /// The first line of a text, as its window counts.
+    fn first_line(text: &NSTextView) -> Rect {
+        // SAFETY: the view keeps it as long as it lives. There is a first
+        // letter, and the null pointer is for what is not wanted.
+        let mut line = unsafe {
+            let lines = text.layoutManager().unwrap();
+            lines.lineFragmentUsedRectForGlyphAtIndex_effectiveRange(0, null_mut())
+        };
+        let begins = text.textContainerOrigin();
+        (line.origin.x, line.origin.y) = (line.origin.x + begins.x, line.origin.y + begins.y);
+        place(text.convertRect_toView(line, None))
+    }
+
+    fn buttons_hide_no_words(marker: MainThreadMarker) {
+        let line = "It is in the second sheet of the budget, below the one of October. ";
+        let from_right = "إنه في الورقة الثانية من الميزانية، تحت ورقة أكتوبر. ";
+        let texts = [
+            "It is done.".to_owned(),
+            line.repeat(4),
+            line.repeat(40),
+            // Longer than a line.
+            "word".repeat(20),
+            format!("## {line}\\n- {line}"),
+            format!("- **{line}**\\n- {line}"),
+            format!("```\\n{line}\\n```\\n{line}"),
+            format!("---\\n{line}"),
+            from_right.repeat(4),
+            from_right.repeat(60),
+            format!("## {from_right}\\n1. {from_right}"),
+        ];
+        let sizes = [TextSize::Standard, TextSize::Large, TextSize::ExtraLarge];
+        let ways = [MAIN, LEFT].into_iter().flat_map(|on| sizes.map(|size| (on, size)));
+        for ((on, text_size), words) in ways.flat_map(|way| texts.iter().map(move |words| (way, words))) {
+            autoreleasepool(|_| {
+                let mut world = World::new(marker);
+                world.stage.choose(Choices {
+                    text_size,
+                    ..Choices::default()
+                });
+                world.draw(&format!("answer 400 400 \"{words}\""), on);
+                world.frame(AWAY, 700);
+                let card = world.window_at(ANSWER).contentView().unwrap();
+                let text = text_in(&card).unwrap();
+                let buttons = buttons(&card);
+                assert_eq!(buttons.len(), 2);
+                for above in [0.0, 6.0, 12.0, 18.0, 9000.0] {
+                    text.scrollPoint(NSPoint::new(0.0, above));
+                    let shows = place(text.convertRect_toView(text.visibleRect(), None));
+                    let letters: Vec<Rect> = letters_of(&text).iter().filter_map(|ink| ink.common(shows)).collect();
+                    assert!(!letters.is_empty());
+                    for button in &buttons {
+                        // To a pixel, as the system places what scrolls.
+                        let button = place(button.convertRect_toView(button.bounds(), None)).grown(-0.5);
+                        let hidden = letters.iter().find(|ink| ink.common(button).is_some());
+                        assert_eq!(hidden, None, "{button:?} {text_size:?} {above} {words}");
+                    }
+                }
+            });
+        }
+    }
+
     fn what_the_user_does_with_an_answer(marker: MainThreadMarker) {
         let mut world = World::new(marker);
         world.draw("answer 400 400 \"It is **done**.\"", MAIN);
@@ -776,7 +1002,6 @@ mod windows {
 
         for (says, does) in [
             ("Copy the answer", Touch::Copy("It is done.".into())),
-            ("Type the answer where you are", Touch::Insert("It is done.".into())),
             ("Dismiss the answer (Esc)", Touch::Dismiss(1)),
         ] {
             let button = buttons(&card.contentView().unwrap())
@@ -827,9 +1052,7 @@ mod windows {
             });
             world.touch()
         };
-        for says in ["Copy the answer", "Type the answer where you are"] {
-            assert_eq!(press(&mut world, says), None, "{says}: that is for the user");
-        }
+        assert_eq!(press(&mut world, "Copy the answer"), None, "that is for the user");
         let closed = press(&mut world, "Dismiss the answer (Esc)").unwrap();
         assert_eq!(closed, Touch::Dismiss(1));
         world.touched(&closed, 800);
@@ -847,9 +1070,8 @@ mod windows {
     fn what_did_not_work_is_there_to_be_read(marker: MainThreadMarker) {
         let mut world = World::new(marker);
         let what = "I could not copy the links of the collection Audio.";
-        let tried = ["Open it: Instagram says that it is not available", "Load it again"].map(String::from);
-        let landing = Landing::of_failure(&*world.desk, what, &tried);
-        world.stage.draw(landing, world.start).unwrap();
+        let tried = ["Open it: Instagram says that it is not available", "Load it again"];
+        world.failed(what, &tried);
         world.frame(AWAY, 700);
         let hour = 60 * 60 * 1000;
         world.frame(AWAY, hour);
@@ -861,23 +1083,16 @@ mod windows {
         let says: Vec<_> = (buttons.iter())
             .map(|button| button.accessibilityLabel().unwrap().to_string())
             .collect();
-        assert_eq!(says, ["Dismiss it (Esc)"], "there is nothing to copy or to type");
+        assert_eq!(says, ["Dismiss it (Esc)"], "there is nothing to copy");
         let text = text_in(&content).unwrap();
         let [first, second] = &tried;
         assert_eq!(text.string().to_string(), format!("{what}\n✕\t{first}\n✕\t{second}"));
         // No line of it goes under the button, and the first one is beside it.
-        // SAFETY: the view keeps it as long as it lives. There is a first
-        // letter, and the null pointer is for what is not wanted.
-        let mut line = unsafe {
-            let lines = text.layoutManager().unwrap();
-            lines.lineFragmentRectForGlyphAtIndex_effectiveRange(0, std::ptr::null_mut())
-        };
-        let begins = text.textContainerOrigin();
-        (line.origin.x, line.origin.y) = (line.origin.x + begins.x, line.origin.y + begins.y);
-        let line = text.convertRect_toView(line, None);
-        let cross = buttons[0].convertRect_toView(buttons[0].bounds(), None);
-        assert!(line.max().x < cross.min().x, "{line:?} {cross:?}");
-        assert!((line.mid().y - cross.mid().y).abs() <= 0.5, "{line:?} {cross:?}");
+        let cross = place(buttons[0].convertRect_toView(buttons[0].bounds(), None));
+        let line = first_line(&text);
+        assert!((line.center().y - cross.center().y).abs() <= 0.5, "{line:?} {cross:?}");
+        let ends = letters_of(&text).iter().map(|ink| ink.right()).fold(0.0, f64::max);
+        assert!(ends < cross.x, "{ends} {cross:?}");
 
         card.sendEvent(&key(53, "\u{1b}", false));
         assert_eq!(world.touch(), Some(Touch::Dismiss(1)));
@@ -963,6 +1178,48 @@ mod windows {
         assert_eq!(world.touch(), None);
     }
 
+    /// The buttons that VoiceOver finds in there, and what each says. To AppKit
+    /// a button is its cell, whose name is with its view.
+    fn presses_in(part: &AnyObject, found: &mut Vec<(String, Retained<NSCell>)>) {
+        // SAFETY: AppKit gives only what has this method.
+        let parts: Option<Retained<NSArray>> = unsafe { msg_send![part, accessibilityChildren] };
+        for part in parts.iter().flatten() {
+            match part.downcast::<NSCell>() {
+                Ok(button) => {
+                    // SAFETY: the view is there as long as its window.
+                    let view = unsafe { button.controlView() }.unwrap();
+                    found.push((view.accessibilityLabel().unwrap().to_string(), button));
+                }
+                Err(part) => presses_in(&part, found),
+            }
+        }
+    }
+
+    fn what_voice_over_finds_on_a_card(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.label(Label::Working, 0);
+        world.plan(&STEPS, 0, 0);
+        world.draw("answer \"It is **done**.\"", MAIN);
+        world.frame(AWAY, 700);
+        let answer = [
+            ("Copy the answer", Touch::Copy("It is done.".into())),
+            ("Dismiss the answer (Esc)", Touch::Dismiss(1)),
+        ];
+        let list = [("Dismiss the list", Touch::DismissPlan)];
+        for (level, expected) in [(ANSWER, &answer[..]), (LIST, &list)] {
+            let mut found = Vec::new();
+            autoreleasepool(|_| presses_in(&world.window_at(level).contentView().unwrap(), &mut found));
+            assert_eq!(found.len(), expected.len(), "at {level}");
+            for (says, does) in expected {
+                let button = found.iter().find(|(name, _)| name == says);
+                let (_, button) = button.unwrap_or_else(|| panic!("nobody sees {says}, and it is there"));
+                // SAFETY: a cell takes the actions that it names.
+                let () = unsafe { msg_send![&**button, accessibilityPerformAction: ns_string!("AXPress")] };
+                assert_eq!(world.touch().as_ref(), Some(does));
+            }
+        }
+    }
+
     const STEPS: [&str; 3] = ["Find the invoice", "Copy the total", "Write it to Ana"];
 
     fn a_list_has_its_corner(marker: MainThreadMarker) {
@@ -1014,7 +1271,7 @@ mod windows {
 
         // There is no room below nine of them on a small one.
         let small = Display {
-            area: Rect::new(0.0, 0.0, 1024.0, 400.0),
+            area: Rect::new(0.0, 0.0, 1024.0, 380.0),
             ..MAIN
         };
         world.desk.have_displays(&[small]);

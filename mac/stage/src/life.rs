@@ -136,6 +136,14 @@ impl Presence {
         }
     }
 
+    /// The same for who wants no motion: at once.
+    pub fn be_for(&mut self, look: Look, is_there: bool, now: Instant) {
+        if look.is_still {
+            *self = Presence::at_once(is_there);
+        }
+        self.be(is_there, now);
+    }
+
     /// There or not, without a way between them.
     pub fn at_once(is_there: bool) -> Presence {
         Presence {
@@ -290,6 +298,13 @@ mod tests {
         let life = Life::new(start + ms(900), ms(450), false).seen_with(still);
         assert_eq!((life.drawn(start), life.opacity(start)), (1.0, 1.0));
         assert_eq!(life.changes(start), Some(start + ms(7350)), "it goes when it would");
+        let mut there = Presence::default();
+        for (is_there, opacity) in [(true, 1.0), (false, 0.0)] {
+            there.be_for(still, is_there, start);
+            assert_eq!((there.opacity(start), there.changes(start)), (opacity, None));
+        }
+        there.be_for(Look::default(), true, start);
+        assert_eq!((there.opacity(start), there.changes(start)), (0.0, Some(start)));
     }
 
     #[test]

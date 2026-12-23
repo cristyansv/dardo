@@ -1,6 +1,5 @@
 //! A written answer: the small part of Markdown that its card shows.
 
-use freefall_lines::MAX_TYPED;
 use objc2::AnyThread;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2_foundation::{
@@ -79,8 +78,8 @@ fn block(line: &str) -> Option<Block> {
     }
 }
 
-/// Its words as one writes them without Markdown: to copy, to type and to read
-/// aloud. Its lists keep their signs.
+/// Its words as one writes them without Markdown: to copy and to read aloud.
+/// Its lists keep their signs.
 pub fn plain(text: &str) -> String {
     let mut is_code = false;
     let written = |line: &str| {
@@ -155,12 +154,6 @@ fn read_marks(text: &str) -> Option<Retained<NSAttributedString>> {
         None,
     )
     .ok()
-}
-
-/// Whether it can go into the field the user is in, as it is.
-pub(crate) fn is_one_line(text: &str) -> bool {
-    let text = text.trim();
-    !text.is_empty() && !text.contains('\n') && text.chars().count() <= MAX_TYPED
 }
 
 #[cfg(test)]
@@ -253,14 +246,5 @@ mod tests {
         );
         assert_eq!(plain("Done."), "Done.");
         assert_eq!(plain(" "), "");
-    }
-
-    #[test]
-    fn only_a_line_can_be_typed() {
-        assert!(is_one_line(" Dear Ana, see you on Monday. \n"));
-        assert!(!is_one_line("First.\nSecond."));
-        assert!(!is_one_line("  "));
-        assert!(is_one_line(&"é".repeat(MAX_TYPED)));
-        assert!(!is_one_line(&"é".repeat(MAX_TYPED + 1)));
     }
 }

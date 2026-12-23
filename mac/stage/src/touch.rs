@@ -24,8 +24,6 @@ pub enum Touch {
     DismissPlan,
     /// The answer goes to the pasteboard.
     Copy(String),
-    /// It goes to where the user types.
-    Insert(String),
 }
 
 /// What does not go while the pointer is on it.
