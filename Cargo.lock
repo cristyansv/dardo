@@ -734,6 +734,7 @@ name = "freefall-console"
 version = "0.0.0"
 dependencies = [
  "freefall",
+ "freefall-instant",
  "freefall-kernel",
  "freefall-lines",
  "freefall-picture",

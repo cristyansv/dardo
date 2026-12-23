@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use freefall_instant::did_not_run;
 use freefall_lines::{Command, Deed, Effect, Hold, Verb, received};
 use freefall_protocol::brain::{AxElement, Platform};
 use freefall_protocol::{Mode, NotDone, WireCommand};
@@ -13,7 +14,9 @@ use crate::safety::check_mode;
 /// The element the brain names is gone, or another one by now: it plans again
 /// on what is there.
 const STALE: &str = NotDone::StaleTarget.as_str();
-const FOCUS: &str = "focusing would steal the foreground in Background mode; use coordinates or Drive mode";
+const FOCUS: &str = "focusing would steal the foreground in Background mode";
+/// Of keys. What the user reads for the code is about a place.
+const NO_WINDOW: &str = "no window took it. Is it still open, and the field you mean selected in it?";
 
 impl Client {
     /// A `wait` is the next line, and it is not over.
@@ -39,7 +42,7 @@ impl Client {
         let line = match self.read(order) {
             Ok(line) => line,
             Err(why) => {
-                self.words.push(format!("{}: not done, {why}", order.line));
+                self.words.push(did_not_run(&order.line, &why));
                 return Err(why);
             }
         };
@@ -58,10 +61,10 @@ impl Client {
         };
         self.words.push(match done.as_ref().map_err(String::as_str) {
             Ok(()) => in_words(&line),
-            Err(why) if why == NotDone::OffTargetWindow.as_str() => {
-                format!("{}: not done, {why}. {}", in_words(&line), hint(&line))
+            Err(why) if why == NotDone::OffTargetWindow.as_str() && !is_about_a_place(&line) => {
+                did_not_run(&in_words(&line), NO_WINDOW)
             }
-            Err(why) => format!("{}: not done, {why}", in_words(&line)),
+            Err(why) => did_not_run(&in_words(&line), why),
         });
         done
     }
@@ -175,14 +178,10 @@ fn in_words(line: &Command) -> String {
     }
 }
 
-/// What the user can look at when the window did not take it.
-fn hint(line: &Command) -> &'static str {
+fn is_about_a_place(line: &Command) -> bool {
     let is_the_mouse = matches!(
         line.verb,
         Verb::Hold(Hold::Mouse(_)) | Verb::Release(Some(Hold::Mouse(_)))
     );
-    match line.point().is_some() || is_the_mouse {
-        true => "Is that place inside the window, with nothing over it?",
-        false => "Is the window still open, and the field you mean selected in it?",
-    }
+    line.point().is_some() || is_the_mouse
 }

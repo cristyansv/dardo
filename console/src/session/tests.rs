@@ -375,13 +375,19 @@ fn what_cannot_be_done_comes_back_with_the_reason() {
     let mut world = world(Mode::DryRun, None).at_work();
     for (line, why) in [
         ("click 5000 5", "outside screenshot"),
-        ("dance", "bad_command: unparsed"),
-        ("press #1", "bad_command"),
+        ("dance", "unparsed"),
+        ("press #1", ""),
         ("copy 0 0 20 20", "cannot copy"),
     ] {
         let result = world.does(&[line]).concat();
-        assert!(result.contains(why), "{line}: {result}");
-        assert_eq!(world.client.words(), [format!("{line}: not done, {result}")]);
+        assert!(
+            result.starts_with("bad_command") && result.contains(why),
+            "{line}: {result}"
+        );
+        // The user reads why, and no code.
+        let words = world.client.words().concat();
+        assert!(words.starts_with(&format!("“{line}” did not run: ")), "{words}");
+        assert!(words.contains(why) && !words.contains("bad_command"), "{words}");
     }
     let of_drive = json!({"cmd_id": "0", "line": "click 1 1", "frame_seq": 1, "mode": "drive"});
     world.brain.say("computer.commands", json!({ "cmds": [of_drive] }));
@@ -681,10 +687,7 @@ fn a_window_that_took_nothing_is_explained_to_the_user() {
     .at_work();
     assert_eq!(world.does(&["click 1 1", "press a"]), ["off_target_window"; 2]);
     let words = world.client.words();
-    assert!(
-        words[0].starts_with("click 1 1: not done, off_target_window. Is that place"),
-        "{words:?}"
-    );
+    assert!(words[0].contains("that place is covered"), "{words:?}");
     assert!(words[1].contains("the field you mean"), "{words:?}");
 }
 
