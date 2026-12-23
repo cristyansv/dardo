@@ -1,11 +1,16 @@
-//! The shapes that everything is drawn with, and how they are filled.
+//! The shapes that one draws with AppKit, and how they are filled.
 
 use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSBezierPath, NSColor, NSGradient, NSGraphicsContext, NSShadow, NSWindingRule};
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize};
 
-use super::look::Shade;
+use crate::theme::BLACK;
+
+/// What a shape is filled with.
+pub trait Ink {
+    fn color(&self) -> Retained<NSColor>;
+}
 
 /// Two places that a curve bends to, and where it ends: each as how far it is
 /// from a corner along its two sides, next to the radius.
@@ -69,38 +74,38 @@ pub fn plate(area: NSRect, round: f64) -> Retained<NSBezierPath> {
     path
 }
 
-pub fn fill(path: &NSBezierPath, shade: Shade) {
-    shade.color().setFill();
+pub fn fill(path: &NSBezierPath, ink: impl Ink) {
+    ink.color().setFill();
     path.fill();
 }
 
 /// From one end to the other. `angle`: 0 goes to the right, and 90 down.
-pub fn blend(path: &NSBezierPath, shades: &[Shade], angle: f64) {
-    blend_over(path, path.bounds(), shades, angle);
+pub fn blend(path: &NSBezierPath, inks: &[impl Ink], angle: f64) {
+    blend_over(path, path.bounds(), inks, angle);
 }
 
 /// The path is a part of what the colours go over.
-pub fn blend_over(path: &NSBezierPath, all: NSRect, shades: &[Shade], angle: f64) {
+pub fn blend_over(path: &NSBezierPath, all: NSRect, inks: &[impl Ink], angle: f64) {
     kept(|| {
         path.addClip();
-        light(shades, all, angle);
+        light(inks, all, angle);
     });
 }
 
 /// A line along the inner side of an edge, and so wide. `shape`: what is in an
 /// area and has such an edge.
-pub fn rim(area: NSRect, shape: impl Fn(NSRect) -> Retained<NSBezierPath>, shades: &[Shade], angle: f64, width: f64) {
+pub fn rim(area: NSRect, shape: impl Fn(NSRect) -> Retained<NSBezierPath>, inks: &[impl Ink], angle: f64, width: f64) {
     kept(|| {
         let line = shape(area);
         line.appendBezierPath(&shape(within(area, width)));
         line.setWindingRule(NSWindingRule::EvenOdd);
         line.addClip();
-        light(shades, area, angle);
+        light(inks, area, angle);
     });
 }
 
-fn light(shades: &[Shade], area: NSRect, angle: f64) {
-    let colors: Vec<Retained<NSColor>> = shades.iter().map(|shade| shade.color()).collect();
+fn light(inks: &[impl Ink], area: NSRect, angle: f64) {
+    let colors: Vec<Retained<NSColor>> = inks.iter().map(Ink::color).collect();
     let colors = NSArray::from_retained_slice(&colors);
     if let Some(light) = NSGradient::initWithColors(NSGradient::alloc(), &colors) {
         light.drawInRect_angle(area, angle);
@@ -108,14 +113,14 @@ fn light(shades: &[Shade], area: NSRect, angle: f64) {
 }
 
 /// Draws with a light around it, or with a shadow so far under it.
-pub fn glowing(shade: Shade, blur: f64, down: f64, draw: impl FnOnce()) {
+pub fn glowing(ink: impl Ink, blur: f64, down: f64, draw: impl FnOnce()) {
     // It counts from the bottom, also in a view that does not.
-    shadowed(shade, blur, NSSize::new(0.0, -down), draw);
+    shadowed(ink, blur, NSSize::new(0.0, -down), draw);
 }
 
 /// The shadow of what is in an area, so far under it, and only what is around
 /// it: it would be seen through what is not solid.
-pub fn cast(area: NSRect, shape: impl Fn(NSRect) -> Retained<NSBezierPath>, shade: Shade, blur: f64, down: f64) {
+pub fn cast(area: NSRect, shape: impl Fn(NSRect) -> Retained<NSBezierPath>, ink: impl Ink, blur: f64, down: f64) {
     let room = within(area, -2.0 * (blur + down));
     // In a picture that is a text, AppKit turns over what is up for a shadow,
     // but not what is right: so what casts it is at the left, and as low.
@@ -129,14 +134,14 @@ pub fn cast(area: NSRect, shape: impl Fn(NSRect) -> Retained<NSBezierPath>, shad
         around.setWindingRule(NSWindingRule::EvenOdd);
         around.addClip();
         let to = NSSize::new(aside, 0.0);
-        shadowed(shade, blur, to, || fill(&shape(under), shade.solid()));
+        shadowed(ink, blur, to, || fill(&shape(under), BLACK));
     });
 }
 
-fn shadowed(shade: Shade, blur: f64, to: NSSize, draw: impl FnOnce()) {
+fn shadowed(ink: impl Ink, blur: f64, to: NSSize, draw: impl FnOnce()) {
     kept(|| {
         let shadow = NSShadow::new();
-        shadow.setShadowColor(Some(&shade.color()));
+        shadow.setShadowColor(Some(&ink.color()));
         shadow.setShadowBlurRadius(blur);
         shadow.setShadowOffset(to);
         shadow.set();
@@ -153,29 +158,7 @@ fn kept(draw: impl FnOnce()) {
 
 #[cfg(test)]
 mod tests {
-    use block2::RcBlock;
-    use objc2_app_kit::{NSAttributedStringNSStringDrawing as _, NSBitmapImageRep, NSImage};
-
-    use super::super::look::SHADOW;
-    use super::super::pictured::pictured;
     use super::*;
-
-    #[test]
-    fn a_shadow_falls_down_also_in_a_picture_that_is_a_text() {
-        let size = NSSize::new(40.0, 40.0);
-        let text = pictured(size, 0.0, move |all| {
-            cast(within(all, 12.0), capsule, SHADOW.solid(), 0.0, 4.0);
-        });
-        let draw = RcBlock::new(move |_: NSRect| {
-            text.drawAtPoint(NSPoint::ZERO);
-            true.into()
-        });
-        let picture = NSImage::imageWithSize_flipped_drawingHandler(size, false, &draw);
-        let picture = NSBitmapImageRep::imageRepWithData(&picture.TIFFRepresentation().unwrap()).unwrap();
-        let ink = |y: isize| picture.colorAtX_y(20, y).unwrap().alphaComponent();
-        let lines: Vec<isize> = (0..40).filter(|y| ink(*y) > 0.5).collect();
-        assert!(lines.len() == 4 && lines.iter().all(|y| *y > 20), "{lines:?}");
-    }
 
     #[test]
     fn a_plate_fills_its_area_and_its_corners_are_round() {

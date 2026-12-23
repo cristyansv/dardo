@@ -12,7 +12,7 @@ use super::marks::BEFORE;
 use super::shapes::{area, blend, capsule, fill, glowing, plate, rim, within};
 use super::symbols::{put, symbol};
 use super::words::Setting;
-use crate::page::{Keys, Light, Style};
+use crate::page::{Light, Style, ToPress};
 
 pub const HEIGHT: f64 = 28.0;
 /// Of one that is all of a row.
@@ -60,7 +60,7 @@ pub struct On {
     pub dart: Option<Light>,
     pub words: String,
     /// In place of the words.
-    pub keys: Option<Keys>,
+    pub keys: Option<ToPress>,
     pub note: String,
     /// Under the words, as far as the switch.
     pub about: String,

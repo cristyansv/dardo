@@ -1,6 +1,6 @@
 //! The colours of what Freefall shows over the screen.
 
-use crate::brand::{self, Pair};
+use crate::brand::{self, Pair, Tint};
 use crate::choices::TextSize;
 use crate::colour::Colour;
 use crate::mood::Mood;
@@ -45,6 +45,10 @@ impl Glow {
 impl Look {
     fn pick(self, [light, dark]: Pair) -> Colour {
         Colour::hex(if self.is_dark { dark } else { light })
+    }
+
+    pub fn tint(self, (colour, share): Tint) -> Colour {
+        self.pick(colour).faded(share[usize::from(self.is_dark)])
     }
 
     pub fn accent(self) -> Colour {

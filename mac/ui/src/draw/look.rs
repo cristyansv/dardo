@@ -5,6 +5,7 @@ use std::ptr::NonNull;
 use block2::RcBlock;
 use freefall_stage::brand::{self, Pair};
 use freefall_stage::lettering::{BODY, Letters, SMALL, TITLE, Weight};
+use freefall_stage::shapes::Ink;
 use objc2::rc::Retained;
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceName, NSAppearanceNameAccessibilityHighContrastAqua,
@@ -46,17 +47,6 @@ pub const EDGE: Shade = Shade([0x000000; 2], [0.07, 0.30]);
 pub const SHADOW: Shade = Shade([0x000000; 2], [0.16, 0.30]);
 /// What moves in a switch and on a slider.
 pub const KNOB: Shade = Shade([0xFFFFFF; 2], [1.0; 2]);
-/// A key of a keyboard, from its top to its bottom, and its edge.
-pub const KEY: [Shade; 2] = [
-    Shade([0xFFFFFF; 2], [1.0, 0.26]),
-    Shade([0xF6F7FB, 0xFFFFFF], [1.0, 0.16]),
-];
-pub const KEY_EDGE: [Shade; 2] = [
-    Shade([0x14151C, 0xFFFFFF], [0.13, 0.46]),
-    Shade([0x14151C, 0xFFFFFF], [0.24, 0.12]),
-];
-/// Under it: how thick it is, and its shadow.
-pub const KEY_SHADE: [Shade; 2] = [Shade([0x000000; 2], [0.26, 0.55]), Shade([0x000000; 2], [0.10, 0.28])];
 /// Over the blurred screen, from the top of a window to its bottom.
 pub const GLASS: [Shade; 2] = [
     Shade([0xF7F8FD, 0x20222C], [0.80, 0.80]),
@@ -105,10 +95,6 @@ impl Shade {
         Shade(self.0, self.1.map(|all| all * share))
     }
 
-    pub fn solid(self) -> Shade {
-        Shade(self.0, [1.0; 2])
-    }
-
     /// It follows the window that it is in.
     pub fn color(self) -> Retained<NSColor> {
         let provider = RcBlock::new(move |appearance: NonNull<NSAppearance>| {
@@ -125,6 +111,12 @@ impl Shade {
         let look = usize::from(is_dark);
         let part = |shift: u32| f64::from(self.0[look] >> shift & 0xFF) / 255.0;
         NSColor::colorWithSRGBRed_green_blue_alpha(part(16), part(8), part(0), self.1[look])
+    }
+}
+
+impl Ink for Shade {
+    fn color(&self) -> Retained<NSColor> {
+        Shade::color(*self)
     }
 }
 
@@ -210,6 +202,7 @@ mod tests {
     #[test]
     fn all_words_can_be_read_over_any_screen() {
         assert!((contrast(plain(0x000000), plain(0xFFFFFF)) - 21.0).abs() < 0.01);
+        let [top, bottom] = brand::KEY.map(|(colour, share)| Shade(colour, share));
         for look in [0, 1] {
             for screen in [0x000000, 0x808080, 0xFFFFFF] {
                 for glass in GLASS {
@@ -221,8 +214,8 @@ mod tests {
                         // macOS makes what is behind the glass darker, or
                         // lighter, before our colour comes over it.
                         ("small ones on a plate", PALE, plate, 3.0),
-                        ("the sign on a key", INK, over(KEY[0], look, plate), 3.0),
-                        ("the name on a key", INK, over(KEY[1], look, plate), 4.0),
+                        ("the sign on a key", INK, over(top, look, plate), 3.0),
+                        ("the name on a key", INK, over(bottom, look, plate), 4.0),
                         ("words on a button", INK, over(PRESSED[0], look, plate), 4.5),
                         ("words in a well", INK, over(WELL, look, plate), 4.5),
                         ("words on the first button", ON_INK, over(INK, look, plate), 4.5),

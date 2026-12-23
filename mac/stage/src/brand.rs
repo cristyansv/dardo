@@ -6,6 +6,8 @@ pub const NAME: &str = "Dardo";
 
 /// A colour in light and in dark, as 0xRRGGBB.
 pub type Pair = [u32; 2];
+/// The same, and how much of it there is in each.
+pub type Tint = (Pair, [f64; 2]);
 
 /// What the dart is made of, from its tip to its tail. It lies on wallpapers
 /// and not on windows, so it is the same in light and in dark.
@@ -45,6 +47,14 @@ pub const INK: Pair = [0x14151C, 0xF5F6FA];
 pub const PALE_INK: Pair = [0x555A68, 0xA9AEBD];
 /// What words are on.
 pub const SURFACE: Pair = [0xFFFFFF, 0x14151D];
+/// A key of a keyboard, from its top to its bottom, and its edge.
+pub const KEY: [Tint; 2] = [([0xFFFFFF; 2], [1.0, 0.26]), ([0xF6F7FB, 0xFFFFFF], [1.0, 0.16])];
+pub const KEY_EDGE: [Tint; 2] = [
+    ([0x14151C, 0xFFFFFF], [0.13, 0.46]),
+    ([0x14151C, 0xFFFFFF], [0.24, 0.12]),
+];
+/// Under it: how thick it is, and its shadow.
+pub const KEY_SHADE: [Tint; 2] = [([0x000000; 2], [0.26, 0.55]), ([0x000000; 2], [0.10, 0.28])];
 
 #[cfg(test)]
 mod tests {

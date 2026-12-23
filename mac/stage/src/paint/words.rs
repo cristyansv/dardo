@@ -13,6 +13,7 @@ use crate::answer::Run;
 use crate::colour::Colour;
 use crate::geometry::Size;
 use crate::lettering::{self, BODY, CODE, HEADING, LARGE, Letters, SMALL, Weight};
+use crate::shapes::Ink;
 
 /// All there are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +73,12 @@ impl Style {
 
 pub(crate) fn colour(colour: Colour) -> Retained<NSColor> {
     NSColor::colorWithSRGBRed_green_blue_alpha(colour.r, colour.g, colour.b, colour.a)
+}
+
+impl Ink for Colour {
+    fn color(&self) -> Retained<NSColor> {
+        colour(*self)
+    }
 }
 
 pub(crate) struct Words {
