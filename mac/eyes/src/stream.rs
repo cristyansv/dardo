@@ -250,6 +250,9 @@ fn configuration(view: &View) -> Retained<SCStreamConfiguration> {
         let configuration = SCStreamConfiguration::new();
         configuration.setWidth(picture.width as usize);
         configuration.setHeight(picture.height as usize);
+        // After rounding to whole blocks, the mapping and its masks still
+        // span the entire picture. Leave no padding at the edges.
+        configuration.setPreservesAspectRatio(false);
         if view.is_cropped() {
             let corner = CGPoint::new(picture.area.x - display.x, picture.area.y - display.y);
             configuration.setSourceRect(CGRect::new(corner, CGSize::new(picture.area.w, picture.area.h)));
@@ -363,6 +366,7 @@ mod tests {
             let is = configuration(view);
             // SAFETY: getters.
             unsafe {
+                assert!(!is.preservesAspectRatio(), "the picture must fill the mapping");
                 let rect = is.sourceRect();
                 let crop = [rect.origin.x, rect.origin.y, rect.size.width, rect.size.height];
                 ([is.width(), is.height()], crop, is.minimumFrameInterval())

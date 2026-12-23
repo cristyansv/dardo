@@ -33,7 +33,7 @@ impl View {
         View {
             of: Subject::Screen { but_show },
             display,
-            mapping: display.picture_of(display.area, longest),
+            mapping: capture_mapping(display, display.area, longest),
         }
     }
 
@@ -43,7 +43,7 @@ impl View {
         Some(View {
             of: Subject::App(pid),
             display,
-            mapping: display.picture_of(area, longest),
+            mapping: capture_mapping(display, area, longest),
         })
     }
 
@@ -61,6 +61,16 @@ impl View {
     pub fn is_cropped(&self) -> bool {
         self.mapping.area != self.display.area
     }
+}
+
+/// ScreenCaptureKit can omit the last row or column of colour samples for
+/// odd sizes in 4:2:0. Fit whole blocks of two by two to the same area.
+fn capture_mapping(display: Display, area: Rect, longest: u32) -> Mapping {
+    let mut picture = display.picture_of(area, longest);
+    let even = |side: u32| (side & !1).max(2);
+    picture.width = even(picture.width);
+    picture.height = even(picture.height);
+    picture
 }
 
 /// Of that very process, so not those of a second copy of the app; and not
@@ -177,10 +187,20 @@ mod tests {
         let place = view.mapping.on_screen(361.0, 220.0);
         assert!((place.x - 1224.75).abs() < 0.2 && (place.y - 772.25).abs() < 0.2);
         assert_eq!(view.mapping.in_picture(place), Some((361, 220)));
+    }
 
+    #[test]
+    fn the_camera_gets_whole_two_by_two_blocks_without_losing_any_of_the_view() {
         let whole = View::of_screen(LAPTOP, BTreeSet::new(), 1280);
-        assert_eq!((whole.mapping.width, whole.mapping.height), (1280, 831));
+        assert_eq!((whole.mapping.width, whole.mapping.height), (1280, 830));
         assert!(!whole.is_cropped());
+
+        let window = Rect::new(-1000.0, 100.0, 401.0, 301.0);
+        let crop = View::of_app(501, &[window], LEFT, 1280).unwrap().mapping;
+        assert_eq!(crop.area, Rect::new(-1008.0, 92.0, 417.0, 317.0));
+        assert_eq!((crop.width, crop.height), (416, 316));
+        let last = crop.on_screen(415.0, 315.0);
+        assert_eq!(crop.in_picture(last), Some((415, 315)));
     }
 
     #[test]
