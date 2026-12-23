@@ -19,7 +19,7 @@ use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::{sleep, timeout};
 
-use crate::desk::{ActingTurn, Delegated, Desk, News, Order, Ordered};
+use crate::desk::{ActingTurn, Delegated, Desk, News, Note, Order, Ordered};
 use crate::eyes::Eyes;
 use crate::finder::Finder;
 use crate::targets::Targets;
@@ -43,10 +43,22 @@ pub fn view(t: f64, width: usize, height: usize, level: u8) -> Frame {
 
 /// A gray screen with a white square on it, from its left top corner.
 pub fn screen(t: f64, square: Option<(usize, usize)>) -> Frame {
+    let square = square.map(|(left, top)| Area {
+        x: left as i64,
+        y: top as i64,
+        w: SPOT as i64,
+        h: SPOT as i64,
+    });
+    marked(t, square.as_slice())
+}
+
+/// A gray screen where these areas are white.
+pub fn marked(t: f64, areas: &[Area]) -> Frame {
     let mut rgb = vec![90; WIDTH * HEIGHT * 3];
-    if let Some((left, top)) = square {
-        for y in top..top + SPOT {
-            rgb[(y * WIDTH + left) * 3..(y * WIDTH + left + SPOT) * 3].fill(255);
+    for area in areas {
+        let (left, wide) = (area.x as usize, area.w as usize);
+        for y in area.y as usize..(area.y + area.h) as usize {
+            rgb[(y * WIDTH + left) * 3..(y * WIDTH + left + wide) * 3].fill(255);
         }
     }
     frame(
@@ -100,6 +112,12 @@ impl World {
         self.ring.push(screen(t, square));
     }
 
+    /// A screen that is like none of the ones before.
+    pub fn show_another(&self) {
+        let n = 10 * self.ring.changes() as usize;
+        self.push_screen(self.clock.now(), Some((n % 250, 60 + n / 250 % 100)));
+    }
+
     pub fn eyes(&self) -> Eyes {
         Eyes::new(self.ring.clone(), self.hold.clone(), self.clock)
     }
@@ -131,6 +149,8 @@ pub struct FakeDesk {
     elements: RefCell<Option<Vec<Element>>>,
     /// What the user saw and heard.
     pub news: RefCell<Vec<News>>,
+    /// What it was told for a record.
+    pub notes: RefCell<Vec<String>>,
     /// How many times the model was through with what they said.
     pub through: Cell<usize>,
     /// How many times something new began.
@@ -212,6 +232,14 @@ impl Desk for FakeDesk {
             News::Through => self.through.set(self.through.get() + 1),
             news => self.news.borrow_mut().push(news),
         }
+    }
+
+    fn note(&self, note: Note<'_>) {
+        self.notes.borrow_mut().push(match note {
+            Note::Silent(since) => format!("silent for {} ms", since.elapsed().as_millis()),
+            Note::Asks(shown) => shown.map_or("asks without a picture", |_| "asks with a picture").into(),
+            note => format!("{note:?}"),
+        });
     }
 
     fn begins(&self) {

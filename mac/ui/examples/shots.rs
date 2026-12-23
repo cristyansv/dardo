@@ -74,6 +74,7 @@ fn main() {
         ("blind", samples::blind(), &own, 1),
         ("taken", samples::ready(), &taken, 0),
         ("starting", View::default(), &own, 0),
+        ("records-voice", samples::recorded(), &own, 0),
     ] {
         shoot_box(name, &view, own, lit);
     }
@@ -94,6 +95,8 @@ fn main() {
         let name = format!("settings-{name}");
         shoot(name, Window::Settings, Shown::Settings, view, &own);
     }
+    let name = "settings-records-voice".into();
+    shoot(name, Window::Settings, Shown::Settings, &samples::recorded(), &own);
     let view = samples::with_words(&["STAGE", "Supabase", "RevenueCat", "Ada Byron"]);
     shoot("my-words".into(), Window::MyWords, Shown::MyWords, &view, &own);
     shoot(

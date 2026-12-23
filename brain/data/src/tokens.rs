@@ -3,16 +3,17 @@
 //! misses the last minute before a crash.
 
 use std::cell::{Cell, RefCell};
-use std::io::{self, Write, stderr};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 use std::{fs, mem};
 
 use dardo_kernel::Tokens;
-use dardo_kernel::private::{self, reason};
+use dardo_kernel::private;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use tokio::time::Instant;
+
+use crate::{Moment, complain};
 
 /// From one time it is written to the next.
 const SELDOM: Duration = Duration::from_secs(60);
@@ -61,7 +62,7 @@ impl Count {
 
 impl TokensToday {
     pub fn in_folder(data_dir: &Path) -> TokensToday {
-        TokensToday::with_calendar(data_dir, Box::new(today))
+        TokensToday::with_calendar(data_dir, Box::new(|| Moment::now().day().into()))
     }
 
     fn with_calendar(data_dir: &Path, today: Box<dyn Fn() -> String>) -> TokensToday {
@@ -128,31 +129,6 @@ fn read(file: &Path) -> Count {
     let text = fs::read(file).ok();
     let count = text.and_then(|text| serde_json::from_slice(&text).ok());
     count.unwrap_or_default()
-}
-
-fn complain(file: &Path, error: &io::Error) {
-    // An app that is gone reads nothing any more.
-    let _ = writeln!(stderr(), "cannot write {}: {}", file.display(), reason(error));
-}
-
-/// As 2026-12-22, on the clock of this computer.
-fn today() -> String {
-    let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-    day_of(since_1970.as_secs() as libc::time_t)
-}
-
-fn day_of(moment: libc::time_t) -> String {
-    // SAFETY: a date is numbers, and the name of its time zone where it has
-    // one: zeros are good for both. The call fills it in and keeps nothing.
-    let date = unsafe {
-        let mut date: libc::tm = mem::zeroed();
-        #[cfg(unix)]
-        libc::localtime_r(&moment, &mut date);
-        #[cfg(windows)]
-        libc::localtime_s(&mut date, &moment);
-        date
-    };
-    format!("{}-{:02}-{:02}", date.tm_year + 1900, date.tm_mon + 1, date.tm_mday)
 }
 
 #[cfg(test)]
@@ -298,20 +274,5 @@ mod tests {
         fs::remove_dir(&path).unwrap();
         drop(tokens);
         assert_eq!(*open().follow().borrow(), times(2));
-    }
-
-    /// In most places the day does not begin when it does in Greenwich.
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn a_day_begins_at_midnight_here() {
-        // The hours around the end of 2026.
-        for moment in (1_798_675_200..1_798_848_000).step_by(3600) {
-            let date = std::process::Command::new("/bin/date")
-                .args(["-r", &moment.to_string(), "+%Y-%m-%d"])
-                .output()
-                .unwrap();
-            assert_eq!(day_of(moment), String::from_utf8(date.stdout).unwrap().trim());
-        }
-        assert_eq!(today().len(), "2026-12-22".len());
     }
 }

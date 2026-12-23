@@ -4,11 +4,12 @@ use std::cell::Cell;
 use std::fmt::Display;
 use std::time::Duration;
 
-use dardo_lines::{Grammar, Point, Verb, all_said, drawing, is_verb, said, verb_of};
+use dardo_lines::{self as lines, Grammar, Point, Verb, all_said, drawing, is_verb, said, verb_of};
 use dardo_planner::How;
 use dardo_text::text::prefix;
 use tokio::time::{Instant, sleep};
 
+use crate::desk::Note;
 use crate::eyes::{Act, Eyes};
 use crate::targets::{ends, has_to_look};
 use crate::tools::{Tools, Turn};
@@ -101,11 +102,14 @@ impl Command {
 
 /// What is wrong with it is for the grammar to say.
 fn wait(line: &str) -> Command {
-    let read = Grammar::default().read(line);
-    match read.map(|read| read.map(|line| line.verb)) {
-        Some(Ok(Verb::Wait(ms))) => Command::Wait(Duration::from_millis(ms)),
+    match read(line).map(|line| line.verb) {
+        Some(Verb::Wait(ms)) => Command::Wait(Duration::from_millis(ms)),
         _ => Command::Act(line.to_owned()),
     }
+}
+
+fn read(line: &str) -> Option<lines::Command> {
+    Grammar::default().read(line)?.ok()
 }
 
 impl Outcome {
@@ -159,6 +163,20 @@ impl<'a> Doer<'a> {
         }
     }
 
+    /// Waits until the screen shows what the last command on it did.
+    pub async fn looks(&self) {
+        if let Some(act) = self.acted {
+            self.tools.note(Note::Looked(self.eyes.settled(act).await));
+        }
+    }
+
+    /// It does not get as far as the app.
+    pub fn refused(&self, line: &str, why: impl Display) -> Outcome {
+        let why = why.to_string();
+        self.tools.note(Note::Refused { line, why: &why });
+        Outcome::new(line, false, why)
+    }
+
     /// `line`: the command as the model wrote it.
     pub async fn run(&mut self, line: &str, command: &Command) -> Outcome {
         let how = match command {
@@ -166,7 +184,10 @@ impl<'a> Doer<'a> {
             Command::Wait(limit) => {
                 let now = self.eyes.at(Instant::now());
                 let since = self.acted.map_or(now, |act| act.posted);
-                self.eyes.settle(since, *limit).await;
+                let look = self.eyes.settle(since, *limit).await;
+                if self.acted.is_some() {
+                    self.tools.note(Note::Looked(look));
+                }
                 Ok("ok".into())
             }
             Command::Show(time) => {
@@ -200,8 +221,11 @@ impl<'a> Doer<'a> {
             }
         };
         match how {
-            Ok(how) => Outcome::new(line, true, how),
-            Err(why) => Outcome::new(line, false, why),
+            Ok(how) => {
+                self.tools.note(Note::Did(line));
+                Outcome::new(line, true, how)
+            }
+            Err(why) => self.refused(line, why),
         }
     }
 
@@ -209,20 +233,28 @@ impl<'a> Doer<'a> {
         if self.turn.is_none() {
             self.turn = match self.tools.take_turn() {
                 Ok(turn) => Some(turn),
-                Err(why) => return Outcome::new(line, false, why),
+                Err(why) => return self.refused(line, why),
             };
         }
         // It may be what the command before this one brings: something else
         // of that name could be there until then, and a menu still moves.
-        if let Some(act) = self.acted.filter(|_| has_to_look(line)) {
-            self.eyes.settled(act).await;
+        if has_to_look(line) {
+            self.looks().await;
         }
         let turn = self.turn.as_ref().expect("it was taken");
         let ended = turn.act(line).await;
-        let posted = ended.as_ref().ok().and_then(|ended| ended.posted);
-        self.acted = Some(Act {
-            posted: posted.unwrap_or_else(|| self.eyes.at(Instant::now())),
-            opened: posted.is_some() && verb_of(line).is_some_and(|verb| matches!(&*verb, "open" | "tab")),
+        // The app says when it did something.
+        let done = ended
+            .as_ref()
+            .ok()
+            .and_then(|ended| Some((&*ended.line, ended.posted?)));
+        self.acted = Some(match done {
+            Some((line, posted)) => Act {
+                posted,
+                opened: verb_of(line).is_some_and(|verb| matches!(&*verb, "open" | "tab")),
+                has_to_show: read(line).is_some_and(|line| line.has_to_show()),
+            },
+            None => self.eyes.at(Instant::now()).into(),
         });
         match ended {
             Ok(ended) => {

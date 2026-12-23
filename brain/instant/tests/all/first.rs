@@ -491,6 +491,12 @@ fn what_hangs_on_a_condition_or_a_time_waits_for_the_model() {
             "Open Word and write the report tonight.",
             "Open Spotify and play some jazz in a bit.",
             "Open Clock and start the timer in five minutes.",
+            "open Zoom and join the standup which I'm now hearing has been pushed to three",
+            "Open Zoom and join the call that Priya moved to three.",
+            "Open Zoom and join the standup whose start has been pushed to three.",
+            "Open Safari and buy the tickets which go on sale at noon.",
+            "Abre Zoom y entra en la reunión que han pasado a las tres.",
+            "Abre Safari y compra las entradas que salen a la venta el viernes.",
         ],
     );
 }
@@ -505,6 +511,8 @@ fn what_could_also_put_it_off_waits_for_the_model() {
             "Open Telegram and tell Jorge to call me when he can.",
             "Abre Safari y busca vuelos a Roma el viernes.",
             "Open Safari and book a table on Saturday at nine.",
+            "Abre Safari y busca un fontanero que abra hoy.",
+            "Open Maps and find a café that has wifi.",
             "Abre Notas y apunta la lista de la compra: leche, pan y huevos.",
             "Abre Spotify y pon algo tranquilo, que estoy estudiando.",
             // A sign alone is read as a dash.
@@ -526,6 +534,9 @@ fn a_time_an_if_or_a_no_can_be_no_reason_to_wait() {
                     "Abre Safari y busca un restaurante para el viernes.",
                     "Open Safari and find a hotel for tonight.",
                     "Open Safari and find out when the shop closes tomorrow.",
+                    "Open Safari and find out which shops open tomorrow.",
+                    "Open Safari and search for how to boil an egg.",
+                    "Abre Safari y busca cómo quitar una mancha de vino.",
                     "Open Safari and search for hotels or hostels in Rome.",
                 ],
             ),

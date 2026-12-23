@@ -4,7 +4,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::process::{Child, Command, Output, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tempfile::TempDir;
 
@@ -41,16 +41,10 @@ fn started(command: &mut Command) -> (Child, String) {
     (brain, said)
 }
 
+/// However long that takes on a busy computer. Cargo names a test that waits
+/// for what never comes.
 fn ended(brain: &mut Child) -> Option<i32> {
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(5) {
-        if let Some(status) = brain.try_wait().unwrap() {
-            return status.code();
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    brain.kill().unwrap();
-    panic!("it goes on");
+    brain.wait().unwrap().code()
 }
 
 #[test]

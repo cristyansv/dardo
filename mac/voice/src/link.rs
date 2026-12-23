@@ -1,7 +1,11 @@
-//! Whether a wireless headset has hung up.
+//! The link to a wireless headset: it comes up, and the headset may hang up.
 
 /// It answers as soon as this, and is never without a sound for so long.
 const SECONDS: usize = 2;
+/// No link takes so long to come up. Whoever gives nothing but zeros after it
+/// gives them until somebody talks, and nobody talks to one that does not
+/// listen.
+const COMES_UP_MS: usize = 1_500;
 /// When one that gave no sound at all is called again, each time later. The
 /// Mac was just taking its last call down, for example. More calls would help
 /// nobody.
@@ -45,6 +49,11 @@ impl Link {
         self.zeros = last.map_or(self.zeros + sound.len(), |last| sound.len() - last - 1);
         self.has_answered |= last.is_some() && self.heard < SECONDS * self.rate;
         self.heard += sound.len();
+    }
+
+    /// What they say to it is heard by now. Before that it gives zeros.
+    pub fn is_up(&self) -> bool {
+        !self.is_silent() || self.heard * 1_000 >= COMES_UP_MS * self.rate
     }
 
     pub fn is_over(&self) -> bool {
@@ -103,6 +112,17 @@ mod tests {
         link = hears(link.again(100), &[(0.1, 50), (0.0, 200)]);
         assert!(link.is_over());
         assert!(hears(link.again(100), &[(0.0, 300)]).is_over());
+    }
+
+    #[test]
+    fn it_is_up_with_the_first_sound_or_after_a_second_and_a_half() {
+        let is_up = |sounds: &[(f32, usize)]| hears(Link::new(100), sounds).is_up();
+        assert!(!is_up(&[]) && !is_up(&[(0.0, 149)]));
+        assert!(is_up(&[(0.0, 149), (1e-7, 1)]));
+        assert!(is_up(&[(0.0, 150)]), "some give zeros until somebody talks");
+        assert!(is_up(&[(0.1, 1), (0.0, 100)]), "that is a pause");
+        let again = hears(Link::new(100), &[(0.1, 50), (0.0, 200)]).again(100);
+        assert!(!again.is_up(), "it was called once more");
     }
 
     #[test]

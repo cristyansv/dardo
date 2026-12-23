@@ -1,17 +1,43 @@
 //! Who acts now. One at a time: a task, a line from Live, an answer the user
 //! inserts or a command from another program.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::rc::Rc;
 
 use tokio::sync::Notify;
+
+use super::trace::Trace;
+
+/// Why whoever acts has to stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stop {
+    /// The user asked for something else. What stops may go on after that.
+    MadeRoom,
+    /// It does not go on, and this is why.
+    ForGood(&'static str),
+}
+
+impl Stop {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Stop::MadeRoom => "the user asked for something else",
+            Stop::ForGood(why) => why,
+        }
+    }
+}
+
+impl From<&'static str> for Stop {
+    fn from(why: &'static str) -> Stop {
+        Stop::ForGood(why)
+    }
+}
 
 pub struct Floor {
     /// What to do when a turn ends and nobody waits for that.
     at_rest: Box<dyn Fn()>,
     taken: Cell<bool>,
     /// Why whoever holds it has to stop.
-    stop: RefCell<Option<String>>,
+    stop: Cell<Option<Stop>>,
     /// Somebody waits until it is free, and nobody takes it before.
     clearing: Cell<usize>,
     news: Notify,
@@ -22,7 +48,7 @@ impl Floor {
         Floor {
             at_rest: Box::new(at_rest),
             taken: Cell::default(),
-            stop: RefCell::default(),
+            stop: Cell::default(),
             clearing: Cell::default(),
             news: Notify::new(),
         }
@@ -30,11 +56,17 @@ impl Floor {
 
     /// The one turn. `None`: something else has it.
     pub fn take(self: &Rc<Self>) -> Option<Turn> {
+        self.take_for(Trace::default())
+    }
+
+    /// The same, to do what the user ordered.
+    pub fn take_for(self: &Rc<Self>, trace: Trace) -> Option<Turn> {
         if self.is_busy() {
             return None;
         }
         self.taken.set(true);
-        Some(Turn(self.clone()))
+        let floor = self.clone();
+        Some(Turn { floor, trace })
     }
 
     pub fn is_busy(&self) -> bool {
@@ -42,15 +74,15 @@ impl Floor {
     }
 
     /// Whoever holds it has to stop now. It lets go when it is ready.
-    pub fn interrupt(&self, why: &str) {
+    pub fn interrupt(&self, why: impl Into<Stop>) {
         if self.taken.get() {
-            self.stop.borrow_mut().get_or_insert_with(|| why.to_owned());
+            self.stop.set(self.stop.get().or(Some(why.into())));
             self.news.notify_waiters();
         }
     }
 
     /// Stop whoever holds it and wait until it has let go.
-    pub async fn clear(&self, why: &str) {
+    pub async fn clear(&self, why: impl Into<Stop>) {
         self.clearing.set(self.clearing.get() + 1);
         let _done = Clearing(self);
         self.interrupt(why);
@@ -84,29 +116,36 @@ impl Drop for Clearing<'_> {
 }
 
 /// The right to act, until it is dropped.
-pub struct Turn(Rc<Floor>);
+pub struct Turn {
+    floor: Rc<Floor>,
+    trace: Trace,
+}
 
 impl Turn {
     /// Returns why, once the holder has to stop.
-    pub async fn stopped(&self) -> String {
-        self.0.wait_until(|| self.stop()).await
+    pub async fn stopped(&self) -> Stop {
+        self.floor.wait_until(|| self.stop()).await
     }
 
     /// Why the holder has to stop, if it has to.
-    pub fn stop(&self) -> Option<String> {
-        self.0.stop.borrow().clone()
+    pub fn stop(&self) -> Option<Stop> {
+        self.floor.stop.get()
+    }
+
+    pub fn trace(&self) -> &Trace {
+        &self.trace
     }
 }
 
 impl Drop for Turn {
     fn drop(&mut self) {
-        self.0.taken.set(false);
-        self.0.stop.take();
+        self.floor.taken.set(false);
+        self.floor.stop.take();
         // Whoever waits for it goes on from there.
-        if self.0.clearing.get() == 0 {
-            (self.0.at_rest)();
+        if self.floor.clearing.get() == 0 {
+            (self.floor.at_rest)();
         }
-        self.0.news.notify_waiters();
+        self.floor.news.notify_waiters();
     }
 }
 
@@ -155,7 +194,7 @@ mod tests {
         let turn = floor.take().unwrap();
         let start = Instant::now();
         let holder = async {
-            assert_eq!(turn.stopped().await, "the user said stop");
+            assert_eq!(turn.stopped().await, "the user said stop".into());
             // It lets go of the mouse first.
             sleep(Duration::from_secs(1)).await;
             assert!(floor.take().is_none());
@@ -191,6 +230,6 @@ mod tests {
         let turn = floor.take().unwrap();
         floor.interrupt("Esc");
         floor.interrupt("the session ends");
-        assert_eq!(turn.stopped().await, "Esc");
+        assert_eq!(turn.stopped().await, "Esc".into());
     }
 }

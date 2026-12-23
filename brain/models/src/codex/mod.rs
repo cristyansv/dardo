@@ -17,8 +17,7 @@ use std::rc::Rc;
 use async_stream::try_stream;
 use dardo_http::image::DataUrl;
 use dardo_kernel::config::Env;
-use dardo_kernel::model::Place;
-use dardo_kernel::{Delta, Frame, Message, Model, ModelError, Turn};
+use dardo_kernel::{Frame, Message, Model, ModelError, Turn};
 use dardo_text::text::strip;
 use futures_util::future::LocalBoxFuture;
 use futures_util::stream::LocalBoxStream;
@@ -112,30 +111,28 @@ impl Model for ChatGpt {
         Box::pin(async { self.server().await.map(drop) })
     }
 
-    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<Delta, ModelError>> {
+    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<String, ModelError>> {
         Box::pin(try_stream! {
             let server = self.server().await?;
             let ask = |thread_id| Ask { thread_id, input: input(turn.messages, turn.images), effort: &self.effort };
             let mut codex = CodexTurn::start(server, &self.thread(turn.messages), ask).await?;
             turn.timing.mark_headers();
             let asked = if self.model.is_empty() { Asked::Nothing } else { Asked::Model(&self.model) };
-            let mut offset = 0;
+            let mut called = false;
             loop {
                 match codex.next(asked, turn.timing).await? {
                     Said::Lines(lines) => {
                         for line in lines {
                             turn.timing.mark_token();
-                            let text = line + "\n";
-                            let place = Some(Place { offset, attempt: 0 });
-                            offset += text.len();
-                            yield Delta { text, place };
+                            called = true;
+                            yield line + "\n";
                         }
                     }
                     // The model may write its lines as text instead. After a
                     // call the text is only talk.
-                    Said::End(chat) if offset == 0 && !strip(&chat).is_empty() => {
+                    Said::End(chat) if !called && !strip(&chat).is_empty() => {
                         turn.timing.mark_token();
-                        yield format!("{}\n", strip(&chat)).into();
+                        yield format!("{}\n", strip(&chat));
                         break;
                     }
                     Said::End(_) => break,
@@ -263,12 +260,8 @@ mod tests {
         let (codex, timing) = (model(&stub, ""), StreamTiming::start());
         assert_eq!(codex.name(), "chatgpt:default");
         let pieces = reply_to(&codex, "go", &[frame(64, 40)], &timing).await.unwrap();
-        let at = |offset, text: &str| Delta {
-            text: text.into(),
-            place: Some(Place { offset, attempt: 0 }),
-        };
         // The chat text after a call is not a command.
-        assert_eq!(pieces, [at(0, "press cmd+t\n"), at(12, "done \"ok\"\n")]);
+        assert_eq!(pieces, ["press cmd+t\n", "done \"ok\"\n"]);
         assert_eq!(counted(&timing), (Some(1200), Some(900), Some(30)));
         assert!(timing.headers() <= timing.first_token() && timing.first_token() <= timing.done());
 
@@ -621,7 +614,7 @@ mod tests {
         }
         let mut second = codex.stream(turn(&two));
         let (first, second) = join(first.next(), second.next()).await;
-        let text = |piece: Option<Result<Delta, ModelError>>| piece.unwrap().unwrap().text;
+        let text = |piece: Option<Result<String, ModelError>>| piece.unwrap().unwrap();
         assert_eq!((text(first), text(second)), ("thr_1\n".into(), "thr_2 thr_2\n".into()));
     }
 
@@ -638,7 +631,7 @@ mod tests {
                 timing: &timing,
             };
             let mut reply = codex.stream(turn);
-            assert_eq!(reply.next().await.unwrap().unwrap().text, "press cmd+t\n");
+            assert_eq!(reply.next().await.unwrap().unwrap(), "press cmd+t\n");
             if late {
                 tokio::time::pause();
                 let error = reply.next().await.unwrap().unwrap_err();

@@ -166,7 +166,7 @@ fn heard(news: &microphone::News) -> Option<String> {
         News::Sound { is_back: true, .. } => Some("The microphone gives sound again".into()),
         News::Lost { why, .. } => Some(format!("The microphone fails: {why}")),
         // What they are told says it.
-        News::Shut | News::Sound { .. } | News::Said(_) => None,
+        News::Hears | News::Shut | News::Sound { .. } | News::Said(_) => None,
     }
 }
 

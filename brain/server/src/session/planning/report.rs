@@ -1,5 +1,6 @@
 //! How a task ended: for the user, for the task list and for the tasks after it.
 
+use dardo_data::End;
 use dardo_kernel::redact::redact;
 use dardo_kernel::{Platform, egress};
 use dardo_live::Failure;
@@ -8,6 +9,8 @@ use dardo_text::text::{len, prefix, squash};
 
 use super::Planning;
 use crate::session::board::Ending;
+use crate::session::floor::Stop;
+use crate::session::trace::Trace;
 
 pub(super) const MAX_MESSAGE: usize = 300;
 
@@ -55,6 +58,20 @@ impl Planning {
         self.remember(task, title, &Outcome::Stopped(failure.to_string()), "");
         self.place.board.note(task, &failure.what);
         Ending::Stopped
+    }
+
+    /// The same, for the record. `stop`: why it had to stop, if it had to.
+    pub(super) fn record(&self, task: u64, ending: Ending, stop: Option<Stop>, trace: &Trace) {
+        match (ending, stop) {
+            (Ending::Done, _) => trace.ends(End::Done),
+            (Ending::Asked, _) => trace.ends(End::Asked),
+            (Ending::MadeRoom, _) => trace.ends(End::WentOn),
+            (Ending::Stopped, Some(_)) => trace.ends(End::Stopped),
+            (Ending::Stopped, None) => {
+                let notes = self.place.board.describe(task).and_then(|task| task.notes);
+                trace.fails(notes.iter().flatten().last().map_or("", |why| why));
+            }
+        }
     }
 
     /// It never got to work, or broke.

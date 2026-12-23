@@ -44,6 +44,9 @@ pub struct Settings {
     pub agreed: Option<BTreeSet<String>>,
     /// Remember their last tasks and what they prefer.
     pub memory: bool,
+    /// Keep what they ask for and what came of it, on this Mac and for two
+    /// weeks.
+    pub record: bool,
 
     // What it shows.
     pub companion: bool,
@@ -51,7 +54,6 @@ pub struct Settings {
     pub speed: Speed,
     /// How large an answer is, and all that the companion says and asks.
     pub text_size: TextSize,
-    pub drawing: bool,
     /// The model finds its drawings in the pictures.
     pub drawings_seen: bool,
 
@@ -70,6 +72,9 @@ pub struct Settings {
     /// Their own words, as they write them, and the newest at the end: names
     /// of people and of what they work with.
     pub words: Vec<String>,
+    /// All that they say is recorded and kept for some days, so that they can
+    /// find out what the speech model made of it.
+    pub records_voice: bool,
     /// Read the answers aloud.
     pub speaks: bool,
     /// Which voice of the system. `None`: the usual one.
@@ -99,11 +104,11 @@ impl Default for Settings {
             sees_itself: false,
             agreed: None,
             memory: true,
+            record: false,
             companion: true,
             follows_pointer: true,
             speed: Speed::default(),
             text_size: TextSize::default(),
-            drawing: true,
             drawings_seen: true,
             model: None,
             live: true,
@@ -111,6 +116,7 @@ impl Default for Settings {
             speech: None,
             language: String::new(),
             words: vec![],
+            records_voice: false,
             speaks: false,
             voice: None,
             rate: 0.5,
@@ -194,7 +200,7 @@ mod tests {
         assert_eq!(settings, Settings::default());
         assert_eq!((settings.mode, settings.drive), (Mode::Drive, true));
         assert_eq!(settings.agreed, None);
-        assert!(!settings.speaks);
+        assert!(!settings.speaks && !settings.record && !settings.records_voice);
     }
 
     #[test]
@@ -271,6 +277,19 @@ mod tests {
             }
         );
         assert_eq!(Settings::read(b"{half a file"), Settings::default());
+    }
+
+    /// Nothing turned it on again.
+    #[test]
+    fn who_had_paused_the_drawings_has_them_back() {
+        let settings = Settings::read(br#"{"drawing": false, "live": false}"#);
+        assert_eq!(
+            settings,
+            Settings {
+                live: false,
+                ..Settings::default()
+            }
+        );
     }
 
     #[test]

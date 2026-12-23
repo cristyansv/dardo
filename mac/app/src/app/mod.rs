@@ -8,6 +8,7 @@ mod diary;
 mod hearing;
 mod live;
 mod patience;
+mod recording;
 mod seen;
 mod session;
 mod setup;
@@ -22,7 +23,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use dardo_data::{AppCheck, Lack, SOME_APPS_ONLY};
+use dardo_data::{AppCheck, Lack, Recordings, SOME_APPS_ONLY};
 use dardo_protocol::NackScope;
 use dardo_stage::{Choices, Stage, Touch};
 use dardo_text::tongue::Tongue;
@@ -109,6 +110,7 @@ struct App {
     patience: Patience,
     /// What they said last with the talk keys.
     said: Vec<i16>,
+    recordings: Recordings,
     /// They talk to Live, or said something with the talk keys, and it is not
     /// known yet what.
     is_unheard: bool,
@@ -166,6 +168,13 @@ enum Errand {
     /// To look for a moment for the newer version.
     Gap,
     Install,
+    /// What they say, for as long as it is recorded.
+    Phrases,
+    /// To see how much is recorded, without what is too old.
+    Recordings,
+    /// Until more of it is.
+    OldRecordings,
+    DeleteRecordings,
 }
 
 /// What comes of an errand.
@@ -203,6 +212,7 @@ impl App {
             show: Show::new(stage, touches, ports.mac.desk()),
             tasks: Tasks::new(view.tasks.clone()),
             memory: Memory::load(&memory_file(&ports.places)),
+            recordings: Recordings::in_folder(ports.places.folder.join("voice")),
             tongue: Tongue::default(),
             ports,
             wishes,
@@ -237,6 +247,7 @@ impl App {
         app.look_at_permissions();
         app.show_as_chosen();
         app.say_if_updated();
+        app.look_at_recordings();
         app
     }
 
@@ -308,6 +319,7 @@ impl App {
             Wish::SeePermissions => self.look_at_permissions(),
             Wish::SeeVersion => self.ports.updates.look_now(),
             Wish::Forget => self.forget(),
+            Wish::DeleteRecordings => self.delete_recordings(),
             Wish::TalkKeys(keys) => self.talk_keys = keys,
             Wish::Icon(icon) => self.found_home(icon),
             Wish::Menu(is_open) => self.home.is_open = is_open,
@@ -321,7 +333,7 @@ impl App {
         }
         self.mind.choose(&self.view.settings);
         let plan = self.plan();
-        let fits = |open: &Open| plan.as_ref().is_some_and(|plan| open.plan.serves(plan));
+        let fits = |open: &Open| plan.as_ref() == Some(&open.plan);
         if !self.open.as_ref().is_some_and(fits) {
             self.leave().await;
             if let Some(plan) = plan {
@@ -334,6 +346,7 @@ impl App {
             self.give_up(&problem.notice);
         }
         self.follow_voice();
+        self.record_voice();
         // What they say may be a no to what is about to happen.
         let talks = self.is_unheard || self.wants.pressed.is_some();
         self.show.stage.hold(talks, now());

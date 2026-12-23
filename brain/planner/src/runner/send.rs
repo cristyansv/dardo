@@ -9,14 +9,13 @@ use std::time::Duration;
 use dardo_gate::{AX_FOCUS_FAILED, Action, Landing, Verdict};
 use dardo_kernel::Frame;
 use dardo_lines::{Command, Element, Place, Verb};
-use dardo_picture::Picture;
 use dardo_protocol::brain::Unread;
 use tokio::time::sleep;
 
 use super::ended::NOT_SENT;
 use super::{Miss, Parts, Runner, Step};
 use crate::forecast::{Planned, takes_no_text, types_a_text};
-use crate::hands::{COMPACTING, GONE, Hands, Line, LineId, Ran, STILL_THERE};
+use crate::hands::{COMPACTING, Copied, GONE, Hands, Line, LineId, Ran, STILL_THERE};
 use crate::reaction::Before;
 use crate::refusal::{self, Refusal, lets_go};
 use crate::sight;
@@ -201,7 +200,7 @@ impl Runner {
     /// Whether the line still fits the screen, right before it goes out, and
     /// the picture a `copy` takes. Nothing is awaited between the last checks
     /// here and the post.
-    async fn last_look(&self, cmd: &Command, frame: &Rc<Frame>, verdict: &Verdict) -> Result<Option<Picture>, Miss> {
+    async fn last_look(&self, cmd: &Command, frame: &Rc<Frame>, verdict: &Verdict) -> Result<Option<Copied>, Miss> {
         let Parts {
             settings,
             ring,
@@ -213,7 +212,7 @@ impl Runner {
         let looks_different = sight::changed_under(cmd, frame, ring, clock.now()).await;
         let changed = looks_different && !self.is_there_still(cmd, frame, verdict).await;
         let copied = match cmd.verb {
-            Verb::Copy(area) => Some(sight::cut(area, frame).await),
+            Verb::Copy(area) => Some(sight::copy(area, frame).await),
             _ => None,
         };
         if self.halt.is_set() {
@@ -225,7 +224,7 @@ impl Runner {
         } else if let Some(None) = copied {
             Err(Miss::Failed("bad_command: nothing to copy in that region".into()))
         } else {
-            Ok(copied.flatten().map(|(_, picture)| picture))
+            Ok(copied.flatten())
         }
     }
 

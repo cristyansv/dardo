@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::clock::seconds;
 use crate::model::Space;
+use crate::phrases::Phrases;
 use address::BASE_URLS;
 pub use address::{is_loopback, is_loopback_url};
 pub use env::Env;
@@ -100,6 +101,7 @@ impl Default for Ollama {
 pub struct Config {
     // Who plans, who judges.
     pub provider: String,
+    /// `local`: nobody but the words of the line and of what was asked.
     pub decider: String,
     /// Other specs an MCP caller or a client may pick. An entry without a
     /// model allows any model of that vendor (`egress`).
@@ -156,7 +158,8 @@ pub struct Config {
     pub live_provider: String,
     /// Finds what the accessibility table does not name; empty: nothing does.
     pub grounder: String,
-    /// Silence that ends an utterance before the live model answers.
+    /// Silence that ends an utterance before the live model answers. Claude
+    /// Code waits for at least half a second.
     pub live_silence_ms: u32,
 
     // Models that run as programs or servers of the user's.
@@ -182,6 +185,11 @@ pub struct Config {
     pub base_urls: BTreeMap<String, String>,
     pub key_envs: BTreeMap<String, Vec<String>>,
 
+    /// What the user says goes there. Only the app that starts a brain can
+    /// record it, and no file asks for that.
+    #[serde(skip)]
+    pub phrases: Phrases,
+
     #[serde(skip)]
     pub env: Env,
     /// The settings the user chose, as opposed to the defaults.
@@ -196,7 +204,7 @@ impl Default for Config {
     fn default() -> Config {
         Config {
             provider: CLAUDE.into(),
-            decider: "openai:gpt-6-luna".into(),
+            decider: "local".into(),
             allowed_providers: vec![],
             allowed_deciders: vec![],
             ring_size: 8,
@@ -218,7 +226,7 @@ impl Default for Config {
             local_stt: String::new(),
             stt_early: EarlySpeech::Auto,
             live_provider: CLAUDE.into(),
-            grounder: "gemini-computer-use:gemini-3.5-flash-lite".into(),
+            grounder: String::new(),
             live_silence_ms: 300,
             codex_bin: String::new(),
             codex_effort: "low".into(),
@@ -234,6 +242,7 @@ impl Default for Config {
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.iter().map(|s| s.to_string()).collect()))
                 .collect(),
+            phrases: Phrases::default(),
             env: Env::default(),
             named: BTreeSet::new(),
             notes: vec![],

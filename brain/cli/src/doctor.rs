@@ -21,6 +21,7 @@ use self::access::{Access, Computer};
 use self::app::App;
 use crate::args::Doctor;
 use crate::given::{keep_to_the_named, name_a_model};
+use crate::live::longer_silence;
 use crate::{Failure, runtime, tell};
 
 const START: &str = if cfg!(target_os = "macos") {
@@ -52,7 +53,11 @@ pub fn run(args: Doctor, env: Env) -> Result<(), Failure> {
     let facts = runtime::run(async {
         let http = Http::new();
         let accounts = accounts::check(&config).await;
-        name_a_model(&mut config, &http, ready(accounts.plans())).await;
+        // As the program for a terminal does there, which asks before anybody
+        // sees the screen.
+        if !cfg!(target_os = "macos") {
+            name_a_model(&mut config, &http, ready(accounts.plans())).await;
+        }
         keep_to_the_named(&mut config);
         if let Some(spec) = who_listens(&config) {
             config.stt = spec.into();
@@ -60,6 +65,7 @@ pub fn run(args: Doctor, env: Env) -> Result<(), Failure> {
         if let Some(spec) = who_talks(&config) {
             config.live_provider = spec;
         }
+        config.notes.extend(longer_silence(&config));
         let brains = dardo_server::answering(&home).await;
         look(&config, &http, accounts, brains, args.ping).await
     })?;
@@ -114,7 +120,7 @@ async fn ask(model: &dyn Model) -> Result<String, String> {
         max_tokens: 20,
         timing: &timing,
     };
-    let text: Result<String, _> = model.stream(turn).map_ok(|piece| piece.text).try_collect().await;
+    let text: Result<String, _> = model.stream(turn).try_collect().await;
     let text = text.map_err(|why| why.to_string().chars().take(160).collect::<String>())?;
     let word: String = text.trim().chars().take(20).collect();
     if word.is_empty() {
@@ -182,9 +188,9 @@ fn ping(config: &Config, facts: &Facts) -> Vec<String> {
 
 /// What is good to know and needs no fix.
 fn notes(config: &Config, app: Option<&App>, facts: &Facts) -> Vec<String> {
-    let app = app.and_then(App::model).map(|model| {
-        format!("This is about a brain you start in this terminal. Dardo.app uses {model}, and keys of its own.")
-    });
+    let app = app
+        .and_then(App::model)
+        .map(|model| format!("This is about a brain you start in this terminal. Dardo.app uses {model}, and no keys."));
     let checker = facts.decider.problem.as_ref().map(|problem| {
         let spec = &config.decider;
         format!("The safety checker {spec} {problem} Until then Dardo uses the offline 'local' checker or asks you.")
@@ -230,6 +236,7 @@ fn to_do(config: &Config, app: Option<&App>, facts: &Facts) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::time::Duration;
 
     use dardo_data::Lack;
@@ -245,7 +252,7 @@ mod tests {
     fn facts() -> Facts {
         Facts {
             planner: Access::ready("Claude Code at /bin/x, signed in"),
-            decider: Access::ready("key found in $OPENAI_API_KEY"),
+            decider: Access::ready("needs no key"),
             speech: Access::ready("downloaded"),
             live: Access::ready("Claude Code at /bin/x, signed in"),
             brains: vec![8765],
@@ -263,7 +270,7 @@ mod tests {
 
 What the settings pick:
   Model            claude-code:claude-sonnet-5-6, Claude Code at /bin/x, signed in
-  Safety checker   openai:gpt-6-luna, key found in $OPENAI_API_KEY
+  Safety checker   local, needs no key
   Push to talk     cohere:transcribe-2-nano, downloaded
   Live             claude-code:claude-sonnet-5-6, Claude Code at /bin/x, signed in
 
@@ -277,6 +284,47 @@ All good. The brain is running.",
             env!("CARGO_PKG_VERSION")
         );
         assert_eq!(words, expected);
+    }
+
+    /// The sections that messages of any program name, as in "(README: Models)".
+    fn sections_named_in(folder: &Path) -> Vec<String> {
+        let mut named = vec![];
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                named.extend(sections_named_in(&path));
+            } else if path.extension().is_some_and(|it| it == "rs") {
+                let code = fs::read_to_string(&path).unwrap();
+                let named_here = code.split(concat!("(README", ": ")).skip(1);
+                // A long message goes on in the next line of the code.
+                let whole = |rest: &str| rest.split(')').next().unwrap().replace('\\', "");
+                named.extend(named_here.map(|rest| whole(rest).split_whitespace().collect::<Vec<_>>().join(" ")));
+            }
+        }
+        named
+    }
+
+    #[test]
+    fn a_section_of_the_readme_that_a_message_names_is_there() {
+        let whole = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let readme = fs::read_to_string(whole.join("README.md")).unwrap();
+        let titles: Vec<&str> = readme.lines().filter(|line| line.starts_with('#')).collect();
+        let is_there = |section: &str| {
+            titles
+                .iter()
+                .any(|title| title.trim_start_matches('#').trim() == section)
+        };
+        let named: Vec<String> = ["brain", "console", "linux", "mac", "windows"]
+            .iter()
+            .flat_map(|folder| sections_named_in(&whole.join(folder)))
+            .collect();
+        assert!(
+            !named.is_empty(),
+            "no message names one: this test looks in the wrong place"
+        );
+        for section in named {
+            assert!(is_there(&section), "the README has no {section:?}");
+        }
     }
 
     #[test]
@@ -338,6 +386,7 @@ To fix (4):
     fn what_needs_no_fix_is_a_note() {
         let mut config = config(&[]);
         config.notes = vec!["it runs here".into()];
+        config.decider = "openai:gpt-6-luna".into();
         let facts = Facts {
             decider: Access::stopped("x", "needs OPENAI_API_KEY, which is not set."),
             ..facts()
@@ -354,7 +403,7 @@ All good. The brain is running.";
     }
 
     #[test]
-    fn the_app_comes_first_and_has_keys_of_its_own() {
+    fn the_app_comes_first_and_uses_no_keys() {
         for (lacks, end) in [
             (vec![Lack::Screen], "To fix (1):\n  1. Dardo cannot see the screen. "),
             (vec![], "All good. Try a request in Dardo.app: say it, "),
@@ -365,7 +414,7 @@ All good. The brain is running.";
             let (_, after) = after
                 .split_once("\n\nNote: This is about a brain you start in this terminal. ")
                 .unwrap();
-            let own = "Dardo.app uses openai:gpt-6-luna, and keys of its own.\n\n";
+            let own = "Dardo.app uses openai:gpt-6-luna, and no keys.\n\n";
             assert!(after.starts_with(&format!("{own}{end}")), "{after}");
         }
     }

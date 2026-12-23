@@ -19,7 +19,9 @@ pub mod frame;
 pub mod job;
 pub mod keyless;
 pub mod language;
+pub mod look;
 pub mod model;
+pub mod phrases;
 pub mod private;
 pub mod recipient;
 pub mod redact;
@@ -27,6 +29,7 @@ pub mod ring;
 pub mod speech;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+pub mod wav;
 pub mod wire;
 
 pub use clock::SessionClock;
@@ -35,6 +38,7 @@ pub use dardo_protocol::brain::{Platform, Tokens};
 pub use decider::{Answer, Decider, Observation, Question};
 pub use frame::Frame;
 pub use job::Job;
-pub use model::{Conversation, Delta, Message, Model, ModelError, Role, StreamTiming, Turn};
+pub use look::Look;
+pub use model::{Conversation, Message, Model, ModelError, Role, StreamTiming, Turn};
 pub use ring::FrameRing;
 pub use speech::{Recognizer, SpeechError};

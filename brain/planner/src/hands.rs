@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use dardo_kernel::Frame;
 use dardo_lines::{Command, Element, Point};
-use dardo_picture::Picture;
 use futures_util::future::LocalBoxFuture;
 
 use crate::clocks::Marks;
@@ -28,6 +27,13 @@ pub struct Report {
 /// Names one line on the wire.
 pub type LineId = u64;
 
+/// A part of the screen, for the clipboard.
+pub struct Copied {
+    pub png: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
 /// A checked line, ready to run.
 pub struct Line<'a> {
     pub id: LineId,
@@ -35,7 +41,7 @@ pub struct Line<'a> {
     /// The frame the model saw when it wrote the line.
     pub frame: &'a Rc<Frame>,
     /// What a `copy` puts on the clipboard.
-    pub picture: Option<Picture>,
+    pub picture: Option<Copied>,
     /// Set accessibility focus or fail: no click or keys at the element's
     /// centre instead. The gate let the line through on that condition.
     pub ax_only: bool,

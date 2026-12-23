@@ -22,8 +22,6 @@ pub enum Touch {
     Clear,
     /// The list of what the agent does goes, and stays away.
     DismissPlan,
-    /// No more drawings, until the user says so.
-    Pause,
     /// The answer goes to the pasteboard.
     Copy(String),
     /// It goes to where the user types.

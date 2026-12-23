@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use dardo_http::Http;
+use dardo_kernel::egress::gets_words;
 use dardo_kernel::redact::redact;
 use dardo_kernel::speech::Samples;
 use dardo_kernel::{Config, Conversation, Recognizer, split_spec};
@@ -14,13 +15,10 @@ use dardo_models::claude_process::{ClaudeCode, KeptClaude};
 use dardo_models::counted::{Count, Counted};
 use dardo_realtime::{self as realtime, Realtime};
 use dardo_server::{Call, LiveParts};
-use dardo_speech::{HOW_TO_GET_ONE, OnDevice, Store};
+use dardo_speech::{HOW_TO_GET_ONE, OnDevice, SHORTEST_SILENCE, Store};
 use futures_util::future::LocalBoxFuture;
 use tokio::task::spawn_local;
 
-/// Claude Code reads the voice as words, and a shorter silence would cut a
-/// sentence in two.
-const SHORTEST_SILENCE_MS: u32 = 500;
 /// Turns of one Claude Code process: it keeps every screenshot it was sent.
 const TURNS: u32 = 24;
 /// It does as many goals as with more thought, and begins sooner
@@ -66,6 +64,23 @@ fn listener(config: &Config) -> Result<OnDevice, String> {
     Ok(OnDevice::new(model, config))
 }
 
+/// As it was set. The ears wait for no less than [`SHORTEST_SILENCE`].
+fn silence(config: &Config) -> Duration {
+    Duration::from_millis(config.live_silence_ms.into())
+}
+
+/// A note for whoever set less than what Claude Code waits for.
+pub fn longer_silence(config: &Config) -> Option<String> {
+    let is_kept = silence(config) >= SHORTEST_SILENCE || !gets_words(&config.live_provider);
+    (config.named.contains("live_silence_ms") && !is_kept).then(|| {
+        let (set, least) = (config.live_silence_ms, SHORTEST_SILENCE.as_millis());
+        format!(
+            "live_silence_ms is {set}, but Live with Claude Code waits for {least} ms: after less it would cut a \
+             sentence in two"
+        )
+    })
+}
+
 /// The model reads what the user says.
 async fn with_words(model: Box<dyn Conversation>, parts: LiveParts, config: &Config) -> Result<Live, String> {
     let speech = Rc::new(listener(config)?);
@@ -75,7 +90,8 @@ async fn with_words(model: Box<dyn Conversation>, parts: LiveParts, config: &Con
     let parts = Parts {
         model,
         speech,
-        silence: Duration::from_millis(config.live_silence_ms.max(SHORTEST_SILENCE_MS).into()),
+        phrases: config.phrases.clone(),
+        silence: silence(config),
         ultra_fast: parts.ultra_fast,
         finder: parts.finder,
     };

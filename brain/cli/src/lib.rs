@@ -13,6 +13,7 @@ pub mod runtime;
 mod serve;
 mod speech_model;
 mod start;
+mod tried;
 
 use std::env::args_os;
 use std::fmt;
@@ -82,6 +83,7 @@ fn run() -> Result<(), Failure> {
         Command::SpeechModel(action) => speech_model::run(action, env)?,
         Command::Notes(notes) => notes::run(notes, env)?,
         Command::Models(models) => models::run(models, env)?,
+        Command::Tried(tried) => tried::run(tried, env)?,
         Command::Doctor(doctor) => doctor::run(doctor, env)?,
         Command::Mcp => mcp::run(env)?,
     }

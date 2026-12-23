@@ -6,12 +6,11 @@ use std::sync::Arc;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
-use dardo_gate::{Action, Ask, AskedFor, Confirm, Reply, Verdict};
+use dardo_gate::{Action, Ask, AskedFor, Confirm, Reply, Verdict, is_password};
 use dardo_instant::Last;
 use dardo_kernel::{Frame, SessionClock};
 use dardo_lines::{Area, Command, Element, Point, Verb, sent};
-use dardo_picture::Picture;
-use dardo_planner::{GONE, Hands, Line, LineId, Marks, Posted, Ran, Report, moves_focus};
+use dardo_planner::{Copied, GONE, Hands, Line, LineId, Marks, Posted, Ran, Report, moves_focus};
 use dardo_protocol::brain::{self, CommandResult, InkDraw, InkShape, SafetyEvent, SafetyOutcome};
 use dardo_protocol::{AxPlace, ElementRef, Label, Mode, Say, WireCommand, WireImage, ev};
 use dardo_text::text::is_printable;
@@ -21,6 +20,7 @@ use super::asked::Asked;
 use super::client::{Client, TELLS_WITHIN};
 use super::reported::name;
 use super::terms::Terms;
+use super::trace::Trace;
 
 /// How long an app may take to move the keys after a click, a Tab or a
 /// shortcut, in seconds. Until then it says where they were.
@@ -34,6 +34,7 @@ pub struct RunHands {
     terms: Rc<Terms>,
     clock: SessionClock,
     asked: Rc<Asked>,
+    trace: Trace,
     mode: Mode,
     /// The line whose turn it is.
     line: Cell<LineId>,
@@ -46,13 +47,14 @@ pub struct RunHands {
 
 impl RunHands {
     /// For a run in the mode the session is in now, and for what they `asked`.
-    pub fn new(client: Rc<Client>, terms: Rc<Terms>, clock: SessionClock, asked: Rc<Asked>) -> RunHands {
+    pub fn new(client: Rc<Client>, terms: Rc<Terms>, clock: SessionClock, asked: Rc<Asked>, trace: Trace) -> RunHands {
         RunHands {
             mode: terms.mode(),
             client,
             terms,
             clock,
             asked,
+            trace,
             line: Cell::default(),
             written: RefCell::default(),
             previewed: Cell::default(),
@@ -74,7 +76,7 @@ impl RunHands {
             }),
             ax_only: line.ax_only.then_some(true),
             sends: line.sends.then_some(true),
-            image: line.picture.map(|picture| image(&picture)),
+            image: line.picture.map(image),
             reach,
         }
     }
@@ -212,7 +214,11 @@ impl Confirm for RunHands {
         Some(self.client.reported.held())
     }
 
-    fn decided(&self, _: &Command, verdict: &Verdict) {
+    fn decided(&self, cmd: &Command, verdict: &Verdict) {
+        let writes = cmd.typed().is_some() || !cmd.keys().is_empty();
+        if writes && verdict.target.as_deref().is_some_and(is_password) {
+            self.trace.hides_words();
+        }
         let finished = SafetyEvent {
             cmd_id: name(self.line.get()),
             risk: verdict.risk,
@@ -232,7 +238,12 @@ impl Confirm for RunHands {
             let (line, by_itself) = (format!("{}: {}", self.written.borrow(), ask.summary), ask.by_itself);
             let reply = match self.asked.has_let_go(&line) && by_itself {
                 true => Reply::Yes,
-                false => self.client.confirm(self.line.get(), ask.summary, by_itself).await,
+                false => {
+                    let since = self.clock.now();
+                    let reply = self.client.confirm(self.line.get(), ask.summary, by_itself).await;
+                    self.trace.waited(self.clock.now() - since);
+                    reply
+                }
             };
             self.asked.answered(&reply);
             if by_itself && reply == Reply::Yes {
@@ -247,11 +258,11 @@ impl Confirm for RunHands {
     }
 }
 
-fn image(picture: &Picture) -> WireImage {
+fn image(copied: Copied) -> WireImage {
     WireImage {
-        png: BASE64_STANDARD.encode(picture.to_png()),
-        width: Some(picture.width as u32),
-        height: Some(picture.height as u32),
+        png: BASE64_STANDARD.encode(copied.png),
+        width: Some(copied.width),
+        height: Some(copied.height),
     }
 }
 
@@ -315,7 +326,7 @@ mod tests {
             let mut frame = Frame::new(*b"a frame", 100, 80, 0.0);
             frame.seq = 5;
             World {
-                hands: RunHands::new(client.clone(), Rc::new(terms), clock, Rc::default()),
+                hands: RunHands::new(client.clone(), Rc::new(terms), clock, Rc::default(), Trace::default()),
                 client,
                 app,
                 frame: Rc::new(frame),

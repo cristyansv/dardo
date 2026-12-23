@@ -30,6 +30,8 @@ may run, and checks what came of it.
    `click @"New note"`, and is looked for once the screen stands still. Claude
    sees the screen again only where the next step depends on it. An app that the
    request begins with ("open Notes and ...") opens while Claude reads the rest.
+   After an order that was about a screen that kept still, Claude gets the next
+   picture when the user begins to talk, and the words alone when they are there.
 4. A long job that Live hands over goes the same way, beside the conversation.
    Other models and other modes are for `planner`. Before each step it shows the
    model the newest picture and a list of what can be pressed in it. When the
@@ -52,11 +54,11 @@ A crate uses only those below it.
 | `server` | A session with an app: one task at a time, whoever asked for it |
 | `realtime` | A conversation with a service that hears, sees and speaks: Gemini, OpenAI, Qwen |
 | `live` | Claude Code, kept running, writes the whole way to what the user wants: in Live, and for one request |
-| `data` | The files of the user: notes about apps, logs, the tokens of today |
+| `data` | The files of the user: notes about apps, logs, the record of what they asked for and what in it did not work, the tokens of today, their voice if they want it recorded |
 | `planner` | A task, from what the user asked to what happened |
 | `instant` | The phrases that need no model |
 | `models` | Who thinks: Claude Code, Codex, services with a key, servers of the user |
-| `decide` | Who judges: words on this computer, a model or a service |
+| `decide` | Who judges besides the words of the gate: a model or a service |
 | `speech` | From sound to words, on this computer or with a service |
 | `gate` | Allow, ask or deny a line. One agent acts at a time, and a picture shows only what it may |
 | `http` | The one HTTP client: limits, streams, errors without secrets |

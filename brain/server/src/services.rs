@@ -3,6 +3,7 @@
 use std::future::pending;
 use std::rc::Rc;
 
+use dardo_data::Record;
 use dardo_kernel::speech::Samples;
 use dardo_kernel::{Conversation, Decider, Model, Platform, Recognizer, Tokens};
 use dardo_live::{Finder, Live};
@@ -37,6 +38,9 @@ pub trait Services {
 
     /// Where a session writes down what its tasks do.
     fn journal(&self, session: &str) -> Rc<dyn Journal>;
+
+    /// What the user asked for and what came of it, if they want that kept.
+    fn record(&self) -> Rc<Record>;
 
     /// What all of them have read and written today.
     fn tokens(&self) -> watch::Receiver<Tokens>;

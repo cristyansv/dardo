@@ -3,14 +3,13 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use dardo_http::{Http, Request};
-use dardo_kernel::language;
 use dardo_kernel::speech::Samples;
-use dardo_kernel::{Recognizer, SpeechError};
+use dardo_kernel::{Recognizer, SpeechError, language, wav};
 use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
 
-use super::{Key, patience, wav};
+use super::{Key, patience};
 
 const DEFAULT_MODEL: &str = "gemini-3.5-flash-lite";
 const ASK: &str =

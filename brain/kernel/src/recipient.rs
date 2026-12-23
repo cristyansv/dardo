@@ -125,6 +125,21 @@ mod tests {
     }
 
     #[test]
+    fn whoever_names_nobody_sends_something_to_anthropic_alone() {
+        let config = Config::default();
+        let Config {
+            provider,
+            decider,
+            stt,
+            live_provider,
+            grounder,
+            ..
+        } = &config;
+        let all = [provider, decider, stt, live_provider, grounder].map(String::as_str);
+        assert_eq!(recipients(all, &config), ["Anthropic"]);
+    }
+
+    #[test]
     fn what_stays_on_this_computer_has_no_recipient() {
         for spec in [
             "",

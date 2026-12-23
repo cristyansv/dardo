@@ -7,7 +7,7 @@ use std::path::Path;
 use dardo_kernel::private::reason;
 use serde_json::Value;
 
-use crate::Notes;
+use crate::{Notes, Record};
 
 struct Store {
     name: &'static str,
@@ -24,7 +24,13 @@ pub fn report(folder: &Path) -> Vec<String> {
     let (privacy, why) = privacy(&info);
     let state = format!("{privacy}, {}; {why}", writable(folder));
     let mut lines = vec![format!("Data folder: {} ({state})", folder.display())];
-    let stores = [notes(folder), catalog(folder), logs(folder), tokens(folder)];
+    let stores = [
+        notes(folder),
+        catalog(folder),
+        logs(folder),
+        record(folder),
+        tokens(folder),
+    ];
     lines.extend(stores.into_iter().flatten().map(|store| {
         let size = size(store.bytes);
         format!("  {:<14}  {size:>8}  {}", store.name, store.holds)
@@ -74,6 +80,20 @@ fn logs(folder: &Path) -> Option<Store> {
         name: "runs/",
         bytes,
         holds: count(logs.len(), "timing log"),
+    })
+}
+
+fn record(folder: &Path) -> Option<Store> {
+    let record = Record::in_folder(folder);
+    let bytes = fs::metadata(record.path()).ok()?.len();
+    let holds = match record.all() {
+        Ok(orders) => count(orders.len(), "order"),
+        Err(why) => format!("cannot be read ({})", reason(&why)),
+    };
+    Some(Store {
+        name: "record.jsonl",
+        bytes,
+        holds,
     })
 }
 
@@ -185,6 +205,9 @@ mod tests {
         fs::create_dir(folder.path().join("catalog")).unwrap();
         let list = json!({"fetched_at": 1, "models": [], "more": "x".repeat(3 << 20)});
         fs::write(folder.path().join("catalog/openrouter.json"), list.to_string()).unwrap();
+        let order =
+            r#"{"at":"2026-12-23T00:41:07.123+01:00","said":"hi","by":"typed","did":[],"ended":"done","ms":{"end":7}}"#;
+        fs::write(folder.path().join("record.jsonl"), format!("{order}\n{order}\n")).unwrap();
         fs::write(folder.path().join("tokens.json"), "{}").unwrap();
         assert_eq!(
             on(&folder)[1..],
@@ -192,6 +215,7 @@ mod tests {
                 "  app-notes.json      83 B  per-app notes",
                 "  catalog/          3.0 MB  1 saved model list",
                 "  runs/               2 KB  2 timing logs",
+                "  record.jsonl       206 B  2 orders",
                 "  tokens.json          2 B  how many tokens the models used today",
             ]
         );

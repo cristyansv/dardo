@@ -6,7 +6,7 @@ use std::rc::Rc;
 use async_stream::try_stream;
 use dardo_http::Http;
 use dardo_http::image::{Base64, MIME};
-use dardo_kernel::{Delta, Frame, Model, ModelError, Role, StreamTiming, Turn};
+use dardo_kernel::{Frame, Model, ModelError, Role, StreamTiming, Turn};
 use futures_util::stream::LocalBoxStream;
 use serde::Serialize;
 use serde_json::Value;
@@ -39,7 +39,7 @@ impl Model for Anthropic {
         self.endpoint.name()
     }
 
-    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<Delta, ModelError>> {
+    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<String, ModelError>> {
         Box::pin(try_stream! {
             let body = Body {
                 model: &self.model,
@@ -52,7 +52,7 @@ impl Model for Anthropic {
                 match read(&event?, turn.timing)? {
                     Said::Text(text) => {
                         turn.timing.mark_token();
-                        yield text.into();
+                        yield text;
                     }
                     Said::End => {
                         turn.timing.mark_done();
@@ -181,12 +181,7 @@ mod tests {
         let (server, timing) = (StubServer::start([events(sent)]), StreamTiming::start());
         let model = Anthropic::new(&Http::new(), "m", Some("k"), &server.url(""));
         let pieces = reply_to(&model, "go", &[], &timing).await;
-        (
-            pieces
-                .map(|p| p.into_iter().map(|d| d.text).collect())
-                .map_err(|e| e.to_string()),
-            timing,
-        )
+        (pieces.map(|p| p.concat()).map_err(|e| e.to_string()), timing)
     }
 
     #[tokio::test]

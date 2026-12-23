@@ -301,6 +301,11 @@ pub struct MemorySet {
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct RecordSet {
+    pub on: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct AnswerInsert {
     pub text: String,
 }
@@ -311,8 +316,6 @@ pub enum DrawKind {
     Cleared,
     Dismissed,
     Moved,
-    Paused,
-    Resumed,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -350,6 +353,7 @@ pub enum ClientEvent {
     AxResult(AxResult),
     AxElements(AxElements),
     MemorySet(MemorySet),
+    RecordSet(RecordSet),
     AnswerInsert(AnswerInsert),
     DrawEvent(DrawEvent),
 }
@@ -387,6 +391,7 @@ impl ClientEvent {
             ev::AX_RESULT => ClientEvent::AxResult(d(kind, data)?),
             ev::AX_ELEMENTS => ClientEvent::AxElements(d(kind, data)?),
             ev::MEMORY_SET => ClientEvent::MemorySet(d(kind, data)?),
+            ev::RECORD_SET => ClientEvent::RecordSet(d(kind, data)?),
             ev::ANSWER_INSERT => ClientEvent::AnswerInsert(d(kind, data)?),
             ev::DRAW_EVENT => ClientEvent::DrawEvent(d(kind, data)?),
             other if BRAIN_TO_CLIENT.contains(&other) => return Err(format!("{other} goes brain to client")),
@@ -413,6 +418,7 @@ impl ClientEvent {
             ClientEvent::AxResult(_) => ev::AX_RESULT,
             ClientEvent::AxElements(_) => ev::AX_ELEMENTS,
             ClientEvent::MemorySet(_) => ev::MEMORY_SET,
+            ClientEvent::RecordSet(_) => ev::RECORD_SET,
             ClientEvent::AnswerInsert(_) => ev::ANSWER_INSERT,
             ClientEvent::DrawEvent(_) => ev::DRAW_EVENT,
         }

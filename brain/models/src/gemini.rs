@@ -9,7 +9,7 @@ use dardo_http::Http;
 use dardo_http::image::{Base64, MIME};
 use dardo_kernel::model::{Cause, Space};
 use dardo_kernel::redact::redact_provider_text;
-use dardo_kernel::{Delta, Frame, Model, ModelError, Role, StreamTiming, Turn};
+use dardo_kernel::{Frame, Model, ModelError, Role, StreamTiming, Turn};
 use dardo_text::text::prefix;
 use futures_util::Stream;
 use futures_util::stream::LocalBoxStream;
@@ -272,12 +272,12 @@ impl Model for Gemini {
         Space::Norm1000
     }
 
-    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<Delta, ModelError>> {
+    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<String, ModelError>> {
         Box::pin(try_stream! {
             for await piece in self.0.reply(turn, Some(0.2), None) {
                 if let Piece::Text(text) = piece? {
                     turn.timing.mark_token();
-                    yield text.into();
+                    yield text;
                 }
             }
         })
@@ -322,7 +322,7 @@ mod tests {
             ("gemini:gemini-3.1-flash-lite", Space::Norm1000)
         );
         let pieces = reply_to(&model, "go", &[frame(4, 2)], &timing).await.unwrap();
-        assert_eq!(pieces, ["press return\n".into()]);
+        assert_eq!(pieces, ["press return\n"]);
         assert_eq!(counted(&timing), (Some(9), Some(8), Some(5)));
         assert!(timing.truncated.get() && timing.done().is_some());
         let request = &server.requests()[0];

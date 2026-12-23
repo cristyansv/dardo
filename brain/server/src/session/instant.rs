@@ -252,13 +252,13 @@ mod tests {
 
     use super::*;
     use crate::session::planning::{How as Way, Wanted};
-    use crate::session::testing::{World, judged_by_words, named};
+    use crate::session::testing::{World, judged, judged_by_words, named};
 
     /// A session whose model must not be asked: it has no key.
     fn world(asked: Value) -> World {
         let config = Config {
             provider: "openai:x".into(),
-            ..Config::default()
+            ..judged()
         };
         World::with(asked, ScriptedModel::new([""; 0]), config)
     }

@@ -56,6 +56,7 @@ mod tests {
     fn config(env: &[(&str, &str)]) -> Config {
         Config {
             provider: "openai:x".into(),
+            decider: "openai:gpt-6-luna".into(),
             stt: "openai:whisper-1".into(),
             live_provider: "gemini-live:gemini-live-1".into(),
             env: env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
@@ -77,12 +78,7 @@ mod tests {
         leave_out(&mut new);
         let usual = Config::default();
         assert_eq!((new.stt, new.live_provider), (usual.stt, usual.live_provider));
-        assert_eq!(
-            new.notes.len(),
-            1,
-            "only the safety checker has no key: {:?}",
-            new.notes
-        );
+        assert!(new.notes.is_empty(), "nothing of it needs a key: {:?}", new.notes);
     }
 
     #[test]

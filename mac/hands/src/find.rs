@@ -4,10 +4,6 @@ use dardo_system::{Facts, Handle, Rect};
 
 use crate::order::Refusal;
 
-/// How far up from the element at a place the one that takes the click is: an
-/// icon in a button, a text in a link.
-const PARENTS: usize = 4;
-
 /// What the element is now, if it is still what the agent saw there.
 pub fn unchanged(element: &Handle, as_it_was: &Facts) -> Result<Facts, Refusal> {
     let same_name = |now: &Facts| {
@@ -46,17 +42,15 @@ pub enum Target {
     Control(Handle),
 }
 
-/// What a plain click on the element is for. `None`: only its app knows.
+/// What a plain click on the element is for. `None`: only its app knows, or
+/// what it is for cannot be asked, and nothing else is.
 pub fn target_of(element: Handle) -> Option<Target> {
-    element.outwards().take(PARENTS).find_map(|(element, facts)| {
-        if facts.takes_text() {
-            Some(Target::Field(element))
-        } else if facts.is_control() && element.can("AXPress") {
-            Some(Target::Control(element))
-        } else {
-            None
-        }
-    })
+    let (element, facts) = element.clicked()?;
+    if facts.takes_text() || facts.is_secret() {
+        Some(Target::Field(element))
+    } else {
+        element.can("AXPress").then_some(Target::Control(element))
+    }
 }
 
 #[cfg(test)]
@@ -119,17 +113,21 @@ mod tests {
         );
     }
 
+    /// The brain has judged the nearest, whether or not it can be pressed.
     #[test]
-    fn what_is_far_above_does_not_take_the_click() {
-        let deep = FakeElement::new("AXImage");
-        let mut kept = vec![deep.clone()];
-        for _ in 0..3 {
-            let parent = FakeElement::new("AXGroup").around(&kept[kept.len() - 1..]);
-            kept.push(parent);
-        }
-        let button = FakeElement::new("AXButton").doing(&["AXPress"]).around(&kept[3..]);
-        assert!(target_of(deep).is_none());
-        assert!(target_of(kept[1].clone()).is_some());
-        drop(button);
+    fn nothing_but_what_was_judged_is_pressed() {
+        let around = |inside: &Arc<FakeElement>| {
+            let delete = FakeElement::new("AXButton").titled("Delete").doing(&["AXPress"]);
+            delete.around(std::slice::from_ref(inside))
+        };
+        let icon = FakeElement::new("AXImage");
+        let more = FakeElement::new("AXButton").around(std::slice::from_ref(&icon));
+        let delete = around(&more);
+        assert!(target_of(icon).is_none(), "the app knows what a click on it does");
+        drop(delete);
+        let password = FakeElement::new("AXSecureTextField");
+        let delete = around(&password);
+        assert!(matches!(target_of(password), Some(Target::Field(_))));
+        drop(delete);
     }
 }

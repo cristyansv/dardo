@@ -1,11 +1,11 @@
 //! Reads whole command lines out of a reply the model is still writing.
 
-use dardo_kernel::{Delta, Frame, ModelError, Platform};
+use dardo_kernel::{Frame, ModelError, Platform};
 use dardo_lines::{Command, Elements, Grammar, Rejected, Stream, Verb};
 
+use crate::journal::Journal;
 use crate::settings::{Settings, scale};
 use crate::story::Story;
-use crate::stream_guard::{Diverged, StreamGuard};
 
 /// A finished line, and when the model began and ended it.
 #[derive(Debug, PartialEq)]
@@ -18,8 +18,10 @@ pub struct Written {
 pub struct Reply<'a> {
     /// Where the model hears what became of its reply.
     story: &'a Story,
+    journal: &'a dyn Journal,
     stream: Stream<'a>,
-    guard: StreamGuard,
+    /// The whole of it so far.
+    pub text: String,
     line_started: Option<f64>,
     lines: usize,
     /// `done` ends the reply: what the model wrote after it never runs.
@@ -32,7 +34,13 @@ pub struct Reply<'a> {
 }
 
 impl<'a> Reply<'a> {
-    pub fn new(frame: &Frame, elements: Option<&'a Elements>, settings: &Settings, story: &'a Story) -> Reply<'a> {
+    pub fn new(
+        frame: &Frame,
+        elements: Option<&'a Elements>,
+        settings: &Settings,
+        story: &'a Story,
+        journal: &'a dyn Journal,
+    ) -> Reply<'a> {
         let grammar = Grammar {
             scale: scale(settings.space, frame),
             elements,
@@ -40,8 +48,9 @@ impl<'a> Reply<'a> {
         };
         Reply {
             story,
+            journal,
             stream: Stream::new(grammar),
-            guard: StreamGuard::default(),
+            text: String::new(),
             line_started: None,
             lines: 0,
             done: false,
@@ -50,28 +59,18 @@ impl<'a> Reply<'a> {
         }
     }
 
-    /// The whole reply so far.
-    pub fn text(&self) -> &str {
-        self.guard.text()
-    }
-
     /// The lines that end with this piece.
-    pub fn feed(&mut self, piece: &Delta, now: f64) -> Result<Vec<Written>, Diverged> {
-        let text = self.guard.feed(piece).inspect_err(|_| {
-            self.story.tell(
-                "Your reply started over with different lines after some had already run. Look at the new screenshot \
-                 and plan from there.",
-            );
-        })?;
-        if !text.trim().is_empty() {
+    pub fn feed(&mut self, piece: &str, now: f64) -> Vec<Written> {
+        self.text.push_str(piece);
+        if !piece.trim().is_empty() {
             self.line_started.get_or_insert(now);
         }
-        let lines = self.stream.feed(&text);
+        let lines = self.stream.feed(piece);
         let written = self.take(lines, now);
-        if text.contains('\n') {
+        if piece.contains('\n') {
             self.line_started = (!self.stream.unfinished().is_empty()).then_some(now);
         }
-        Ok(written)
+        written
     }
 
     /// The reply ended. `cut`: at the token limit, so its last line may be
@@ -79,10 +78,7 @@ impl<'a> Reply<'a> {
     pub fn end(&mut self, cut: bool, now: f64) -> Result<Vec<Written>, ModelError> {
         let rest = self.stream.unfinished();
         let mut last = vec![];
-        if self.guard.missing() > 0 {
-            self.story
-                .tell("Part of your reply was lost in transit; the lines after it did not run.");
-        } else if self.guard.text().trim().is_empty() {
+        if self.text.trim().is_empty() {
             // Asking again with the same screen would waste a turn.
             return Err(ModelError::other("the planner returned no text"));
         } else if cut && !rest.is_empty() {
@@ -135,6 +131,7 @@ impl<'a> Reply<'a> {
                 Err(Rejected { line, reason }) if !self.rejected => {
                     self.rejected = true;
                     self.story.tell(format!("rejected {line:?}: {reason}"));
+                    self.journal.rejected(&line, &reason);
                 }
                 Ok(cmd) => self.skipped.push(cmd.written),
                 Err(rejected) => self.skipped.push(rejected.line),
@@ -156,10 +153,10 @@ mod tests {
     /// Read pieces that arrive at 1 s, 2 s, ...: the lines and the news.
     fn read(pieces: &[&str], cut: bool) -> (Vec<String>, Vec<String>) {
         let story = Story::default();
-        let mut reply = Reply::new(&frame_at(1, 0.0), None, &settings(), &story);
+        let mut reply = Reply::new(&frame_at(1, 0.0), None, &settings(), &story, &());
         let mut lines = vec![];
         for (i, piece) in pieces.iter().enumerate() {
-            lines.extend(reply.feed(&(*piece).into(), 1.0 + i as f64).unwrap());
+            lines.extend(reply.feed(piece, 1.0 + i as f64));
         }
         lines.extend(reply.end(cut, 9.0).unwrap());
         (lines.into_iter().map(|w| w.cmd.written).collect(), story.take_news())
@@ -168,16 +165,16 @@ mod tests {
     #[test]
     fn hands_over_each_line_as_soon_as_it_ends() {
         let story = Story::default();
-        let mut reply = Reply::new(&frame_at(1, 0.0), None, &settings(), &story);
-        assert_eq!(reply.feed(&"cli".into(), 1.0).unwrap(), []);
-        let written = reply.feed(&"ck 1 2\nwait".into(), 2.0).unwrap();
+        let mut reply = Reply::new(&frame_at(1, 0.0), None, &settings(), &story, &());
+        assert_eq!(reply.feed("cli", 1.0), []);
+        let written = reply.feed("ck 1 2\nwait", 2.0);
         assert_eq!(
             (written[0].cmd.written.as_str(), written[0].started, written[0].ended),
             ("click 1 2", 1.0, 2.0)
         );
         let written = reply.end(false, 4.0).unwrap();
         assert_eq!(written.len(), 0, "wait needs a number");
-        assert_eq!(reply.text(), "click 1 2\nwait");
+        assert_eq!(reply.text, "click 1 2\nwait");
         assert!(story.take_news()[0].starts_with("rejected \"wait\""));
     }
 
@@ -214,8 +211,8 @@ mod tests {
         let (lines, news) = read(&["Sure, I will do that."], false);
         assert!(lines.is_empty() && news[0].contains("no valid command lines"));
         let story = Story::default();
-        let mut reply = Reply::new(&frame_at(1, 0.0), None, &settings(), &story);
-        reply.feed(&" \n".into(), 1.0).unwrap();
+        let mut reply = Reply::new(&frame_at(1, 0.0), None, &settings(), &story, &());
+        reply.feed(" \n", 1.0);
         assert!(reply.end(false, 2.0).is_err());
     }
 }

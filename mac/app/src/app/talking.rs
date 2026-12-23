@@ -97,7 +97,9 @@ impl App {
             }
         }
         let is_heard = (wanted == Some(false) || self.live != Live::Off) && !self.is_shut();
+        let hears = self.hears();
         let stage = &mut self.show.stage;
+        stage.hears(hears, now());
         stage.microphone(is_heard, now());
         if !is_heard {
             stage.level(0.0);
@@ -127,7 +129,8 @@ impl App {
     pub(super) fn heard(&mut self, news: News) {
         let is_live = self.microphone.as_ref().is_some_and(Microphone::is_live);
         match news {
-            News::Opened(_) => {}
+            News::Opened(name) => self.mind.phrases.hear_with(name),
+            News::Hears => self.greet(),
             News::Sound {
                 samples,
                 level,
@@ -140,9 +143,7 @@ impl App {
                 if self.begins_live() {
                     self.begin_live();
                 }
-                if std::mem::take(&mut self.greets) {
-                    self.show.stage.say("Listening", now());
-                }
+                self.greet();
                 self.pass_on(&samples, level);
             }
             News::Silent if self.begins_live() => {
@@ -175,6 +176,14 @@ impl App {
         }
     }
 
+    /// They turned Live on, and can speak from now on.
+    fn greet(&mut self) {
+        let can_speak = self.live != Live::Off && self.hears();
+        if can_speak && std::mem::take(&mut self.greets) {
+            self.show.stage.say("Listening", now());
+        }
+    }
+
     /// While the agent is at work, they wait for something else.
     fn is_not_heard(&mut self, why: &str) {
         if !matches!(self.view.doing, Some(Label::Thinking | Label::Working | Label::Asking)) {
@@ -184,6 +193,10 @@ impl App {
 
     pub(super) fn is_shut(&self) -> bool {
         self.microphone.as_ref().is_some_and(Microphone::is_shut)
+    }
+
+    fn hears(&self) -> bool {
+        self.microphone.as_ref().is_some_and(Microphone::hears)
     }
 
     fn spoken(&mut self, said: Vec<i16>) {

@@ -7,7 +7,7 @@ use crate::backend::{Capture, Deed, Frame};
 use crate::fakes::FakeHandles;
 use crate::privacy::{AxNode, CapturePlan, WindowInfo};
 use crate::safety::{UserEvent, UserEventKind};
-use crate::testing::{Computer, Script};
+use crate::testing::{Computer, Script, env};
 
 const APP: TargetBinding = TargetBinding { pid: 42, start_time: 7 };
 
@@ -106,6 +106,22 @@ fn the_screen_stays_closed_until_the_user_agrees() {
     let mut user = Script::new([]);
     assert_eq!(computer.run(&SYSTEM, &text, &mut user), Ok(()));
     assert!(user.asked.is_empty());
+}
+
+#[test]
+fn whoever_names_no_model_is_asked_about_the_first_that_works() {
+    let home = tempfile::tempdir().unwrap();
+    let env = env(home.path(), &[("OPENAI_API_KEY", "x")]);
+    let args = Args::read(&["--text", "try it"].map(String::from)).unwrap();
+    let mut user = Script::new(["n"]);
+    assert!(run(&SYSTEM, args, &env, &mut user).is_err());
+    let told = user.told.last().unwrap();
+    assert!(
+        told.ends_with("sends your whole screen and what you ask for to OpenAI."),
+        "{told}"
+    );
+    assert_eq!(user.asked, ["Do you agree? [y/N]"]);
+    assert!(screen(|_| ()).is_none());
 }
 
 #[test]

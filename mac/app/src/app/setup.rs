@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use dardo_data::Notes;
+use dardo_data::{Notes, Record};
 use dardo_kernel::private::reason;
 use futures_util::stream::once;
 
@@ -32,6 +32,9 @@ impl App {
         if settings.memory != before.memory {
             self.tell_memory();
         }
+        if settings.record != before.record {
+            self.tell_record();
+        }
         if settings.speaks != before.speaks {
             self.end_live();
         }
@@ -41,9 +44,7 @@ impl App {
     }
 
     pub(super) fn show_as_chosen(&mut self) {
-        let settings = self.view.settings.clone();
-        self.show.stage.choose(choices(&settings));
-        self.show.pause(!settings.drawing);
+        self.show.stage.choose(choices(&self.view.settings));
     }
 
     /// Which of them work now.
@@ -70,16 +71,35 @@ impl App {
         Some(Notes::in_folder(&thinker.config.data_dir))
     }
 
+    /// Also when no session is there that could do it.
+    fn delete_record(&self) -> Result<(), String> {
+        let Some(thinker) = &self.thinker else { return Ok(()) };
+        let deleted = Record::in_folder(&thinker.config.data_dir).delete();
+        deleted.map_err(|why| format!("cannot delete the record: {}", reason(&why)))
+    }
+
+    pub(super) fn tell_record(&mut self) {
+        let on = self.view.settings.record;
+        if let Some(open) = &self.open {
+            open.session.record(on);
+        }
+        if !on && let Err(why) = self.delete_record() {
+            self.notify(&Notice::new("Could not delete the record", format!("Dardo {why}.")));
+        }
+    }
+
     /// Only what still goes on stays.
     pub(super) fn forget(&mut self) {
         self.tasks.forget();
         self.save_tasks();
         self.memory = Memory::default();
         self.save_memory();
+        self.delete_recordings();
         let notes = self.notes().map_or(Ok(()), |notes| notes.clear());
         let diary = self.ports.diary.delete();
         let diary = diary.map_err(|why| format!("cannot delete the diary: {}", reason(&why)));
-        if let Err(why) = notes.map_err(|why| why.to_string()).and(diary) {
+        let record = self.delete_record();
+        if let Err(why) = notes.map_err(|why| why.to_string()).and(diary).and(record) {
             let why = format!("Dardo {why}.");
             self.notify(&Notice::new("Could not delete all", why));
         }

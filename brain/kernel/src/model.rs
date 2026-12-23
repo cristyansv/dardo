@@ -58,36 +58,6 @@ pub enum Space {
     Norm1000,
 }
 
-/// Where a piece of text belongs, from an adapter that may hand over the same
-/// text twice (a retried turn, a stream that resends after a reconnect).
-/// A reply that starts over counts `attempt` up and starts again at offset 0.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Place {
-    /// Bytes of this attempt's text before the piece.
-    pub offset: usize,
-    pub attempt: u32,
-}
-
-/// A piece of the reply's text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Delta {
-    pub text: String,
-    /// `None`: it follows what came before.
-    pub place: Option<Place>,
-}
-
-impl From<String> for Delta {
-    fn from(text: String) -> Delta {
-        Delta { text, place: None }
-    }
-}
-
-impl From<&str> for Delta {
-    fn from(text: &str) -> Delta {
-        text.to_owned().into()
-    }
-}
-
 /// What one call sends to the model.
 #[derive(Clone, Copy)]
 pub struct Turn<'a> {
@@ -192,8 +162,9 @@ pub trait Model {
         Box::pin(ready(Ok(())))
     }
 
-    /// Dropping the stream cancels the request.
-    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<Delta, ModelError>>;
+    /// The text of the reply as it arrives. Dropping the stream cancels the
+    /// request.
+    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<String, ModelError>>;
 }
 
 /// A model that remembers the conversation, so that a turn says only what is

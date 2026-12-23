@@ -71,7 +71,7 @@ impl Drawings {
             (DrawKind::Cleared, _) => budget.clear(),
             (DrawKind::Dismissed, []) => budget.is_gone(None),
             (DrawKind::Dismissed, ids) => ids.iter().for_each(|id| budget.is_gone(Some(id))),
-            (DrawKind::Moved | DrawKind::Paused | DrawKind::Resumed, _) => {}
+            (DrawKind::Moved, _) => {}
         }
     }
 }
@@ -164,10 +164,6 @@ pub fn drawing_news(event: &DrawEvent) -> String {
         DrawKind::Moved => {
             format!("{which} moved with its window or element: the screen changed, look again before clicking.")
         }
-        DrawKind::Paused => {
-            "The user paused drawing: draw lines are not shown until they turn it back on. Answer with say.".into()
-        }
-        DrawKind::Resumed => "Drawing is back on.".into(),
     }
 }
 

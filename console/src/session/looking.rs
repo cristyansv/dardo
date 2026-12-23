@@ -1,7 +1,7 @@
 //! What the brain is shown: the screen or one app, and the elements of that app.
 
 use std::mem;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use dardo_picture::Picture;
 use dardo_protocol::brain::{AxElement, AxResult, FrameMeta};
@@ -38,7 +38,7 @@ impl Client {
         let is_new = look
             .as_ref()
             .is_some_and(|look| self.seen.as_ref() != Some(&look.picture));
-        let waits = !is_new && self.expects.is_some_and(|end| Instant::now() < end);
+        let waits = !is_new && self.expects.is_some_and(|end| self.link.now() < end);
         match look {
             // Nothing came of it yet.
             Some(_) if waits => {}
@@ -48,7 +48,7 @@ impl Client {
         if !waits {
             self.expects = None;
         }
-        self.due = Instant::now() + if waits { LOOK_AGAIN } else { PICTURE_EVERY };
+        self.due = self.link.now() + if waits { LOOK_AGAIN } else { PICTURE_EVERY };
         Ok(())
     }
 
@@ -94,8 +94,8 @@ impl Client {
 
     /// Something was done: the brain waits to see what comes of it.
     pub(super) fn expect_a_change(&mut self) {
-        self.due = Instant::now() + LOOK_AGAIN;
-        self.expects = Some(Instant::now() + PATIENCE);
+        self.due = self.link.now() + LOOK_AGAIN;
+        self.expects = Some(self.link.now() + PATIENCE);
     }
 
     /// `None`: nothing of the app it is bound to is on the screen.

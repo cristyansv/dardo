@@ -3,7 +3,7 @@
 use std::cell::{Ref, RefCell};
 use std::fmt;
 
-use dardo_lines::{Command, quote};
+use dardo_lines::quote;
 
 use crate::journal::without_tabs;
 use crate::reaction::Posted;
@@ -78,13 +78,8 @@ pub struct Story {
 }
 
 impl Story {
-    pub fn ended(&self, cmd: &Command, on: Option<String>, how: How, posted: Option<Posted>) {
-        self.lines.borrow_mut().push(Ended {
-            line: cmd.written.clone(),
-            on,
-            how,
-            posted,
-        });
+    pub fn ended(&self, line: Ended) {
+        self.lines.borrow_mut().push(line);
     }
 
     /// Something the model hears on its next turn.
@@ -138,7 +133,6 @@ impl Story {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::line;
 
     #[test]
     fn news_are_told_once_and_come_back_when_nobody_heard_them() {
@@ -161,7 +155,12 @@ mod tests {
             ("press return", None, How::Failed("no".into())),
             ("wait 5", None, How::Ran),
         ] {
-            story.ended(&line(text), on.map(String::from), how, None);
+            story.ended(Ended {
+                line: text.into(),
+                on: on.map(String::from),
+                how,
+                posted: None,
+            });
         }
         assert_eq!(story.recent(2), "press return (error: no); wait 5 (ok)");
         assert!(story.recent(9).starts_with("click 1 2 on \"Send\" (ok); "));
@@ -176,8 +175,14 @@ mod tests {
     fn a_question_about_the_run_leaves_the_names_of_the_tabs_out() {
         let story = Story::default();
         let why = "no_tab: Mail: \"The divorce\"";
-        story.ended(&line("tab \"Ana\""), None, How::Failed(why.into()), None);
-        story.ended(&line("wait 5"), None, How::Ran, None);
+        for (line, how) in [("tab \"Ana\"", How::Failed(why.into())), ("wait 5", How::Ran)] {
+            story.ended(Ended {
+                line: line.into(),
+                on: None,
+                how,
+                posted: None,
+            });
+        }
         assert_eq!(story.recent(2), "tab \"Ana\" (error: no_tab); wait 5 (ok)");
         assert!(
             story.lines()[0].to_string().contains("The divorce"),

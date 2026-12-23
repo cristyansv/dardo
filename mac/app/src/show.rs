@@ -110,11 +110,6 @@ impl Show {
         self.events.extend(self.stage.clear(now()));
     }
 
-    /// `paused`: nothing is drawn until the user wants it again.
-    pub fn pause(&mut self, paused: bool) {
-        self.events.extend(self.stage.pause(paused, now()));
-    }
-
     /// Silence is an answer too: see [`Stage::in_silence`].
     pub async fn next(&mut self) -> News {
         loop {
@@ -237,11 +232,11 @@ mod tests {
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn whoever_draws_hears_when_it_is_there() {
         let mut world = World::new();
-        assert_eq!(world.drawn("box 10 10 50 20 @a keep").await, Ok(()));
-        world.show.pause(true);
-        assert_eq!(soon(world.show.next()).await, told(DrawKind::Paused, &[], DrawBy::User));
-        let refusal = world.drawn("box 10 10 50 20").await.unwrap_err();
-        assert!(refusal.error.starts_with("draw_paused"), "{refusal:?}");
+        for _ in 0..8 {
+            assert_eq!(world.drawn("box 10 10 50 20 keep").await, Ok(()));
+        }
+        let refusal = world.drawn("box 10 10 50 20 keep").await.unwrap_err();
+        assert!(refusal.error.starts_with("draw_limit"), "{refusal:?}");
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
@@ -311,10 +306,14 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
-    async fn the_user_turns_drawing_off() {
+    async fn what_the_user_erases_is_told() {
         let mut world = World::new();
-        world.touch.send(Touch::Pause).unwrap();
-        assert_eq!(soon(world.show.next()).await, News::Touch(Touch::Pause));
-        assert_eq!(soon(world.show.next()).await, told(DrawKind::Paused, &[], DrawBy::User));
+        world.drawn("box 10 10 50 20 @a keep").await.unwrap();
+        world.touch.send(Touch::Clear).unwrap();
+        assert_eq!(soon(world.show.next()).await, News::Touch(Touch::Clear));
+        assert_eq!(
+            soon(world.show.next()).await,
+            told(DrawKind::Cleared, &["a"], DrawBy::User)
+        );
     }
 }

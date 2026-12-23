@@ -25,7 +25,7 @@ const WITHIN: Duration = Duration::from_millis(600);
 /// Kept from before the first sound, for the soft start of the first word.
 const BEFORE: Duration = Duration::from_millis(240);
 /// Less silence than this cut off words said after a short pause (measured).
-const SHORTEST_SILENCE: Duration = Duration::from_millis(500);
+pub const SHORTEST_SILENCE: Duration = Duration::from_millis(500);
 /// Whoever reads a text aloud can go on for minutes.
 const LONGEST: Duration = Duration::from_secs(120);
 /// Speech is this far above the noise of the room, and never below this level.

@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use dardo_kernel::clock::seconds;
 use dardo_kernel::job::off_thread;
-use dardo_kernel::{Frame, FrameRing, SessionClock};
-use dardo_lines::Point;
+use dardo_kernel::{Frame, FrameRing, Look, SessionClock};
+use dardo_lines::{self as lines, Point};
 use dardo_picture::{Area, Gray};
 use dardo_planner::{FrameHold, Posted};
 use tokio::time::{Instant, sleep, timeout};
@@ -27,6 +27,12 @@ const MOVES_FOR: Duration = Duration::from_millis(400);
 pub const VISIBLY: u8 = 24;
 /// Another view, not something that moves in the same one.
 const MOST_OF_THE_SCREEN: f64 = 0.35;
+/// A text cursor, in pixels. A switch that flips is not much larger.
+const A_CURSOR: f64 = 60.0;
+/// Of the height. Its clock runs, and an icon there shows that somebody talks.
+const MENU_BAR: f64 = 0.04;
+/// In bytes. No cursor makes as much of a difference.
+const ANOTHER_SCREEN: usize = 4096;
 const PART_OF_THE_SPOT: f64 = 0.05;
 /// Around a point, in pixels to each side.
 const SPOT: i64 = 30;
@@ -37,6 +43,19 @@ pub struct Act {
     pub posted: Posted,
     /// What it opened was there when it ended.
     pub opened: bool,
+    /// Something on the screen changes, or it has done nothing.
+    pub has_to_show: bool,
+}
+
+/// It was done then, and nobody knows what it was.
+impl From<Posted> for Act {
+    fn from(posted: Posted) -> Act {
+        Act {
+            posted,
+            opened: false,
+            has_to_show: false,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -81,29 +100,26 @@ impl Eyes {
         self.hold.why()
     }
 
-    /// The screen after `act`, once it has settled.
-    pub async fn look_after(&self, act: Act) -> Option<Rc<Frame>> {
-        self.settled(act).await;
-        self.look()
+    /// Whether `act` did nothing, as far as anybody can see. If it did, that is
+    /// known as soon as the first of it shows.
+    pub async fn did_nothing(&self, act: Act) -> bool {
+        act.has_to_show && self.reaction(act.posted, REACTS_WITHIN).await.is_none()
     }
 
-    /// Wait until the screen shows what `act` did.
-    pub async fn settled(&self, act: Act) {
+    /// Wait until the screen shows what `act` did. The answer is how it did.
+    pub async fn settled(&self, act: Act) -> Look {
         let reacts_within = if act.opened { SHOWS_WITHIN } else { REACTS_WITHIN };
-        self.settle(act.posted, reacts_within).await;
+        self.settle(act.posted, reacts_within).await
     }
 
     /// The same, for so long at most when nothing changes.
-    pub async fn settle(&self, posted: Posted, reacts_within: Duration) {
-        let left = |limit: Duration| limit.saturating_sub(seconds(self.clock.now() - posted.at));
-        // It can show before the app has said that it did it.
-        let reaction = self
-            .ring
-            .wait_change_after(posted.at, left(reacts_within), posted.client_at);
-        if reaction.await.is_none() {
-            return;
+    pub async fn settle(&self, posted: Posted, reacts_within: Duration) -> Look {
+        let first = self.reaction(posted, reacts_within).await;
+        let look = || Look::after(posted.at, first.as_ref(), &self.ring, self.clock.now());
+        if first.is_none() {
+            return look();
         }
-        sleep(left(SHOWS_WITHIN.min(reacts_within))).await;
+        sleep(self.left(posted, SHOWS_WITHIN.min(reacts_within))).await;
         let holds_still = async {
             loop {
                 let rest = self.moves_for();
@@ -115,6 +131,19 @@ impl Eyes {
         };
         // One that never does is looked at as it is.
         let _ = timeout(MOVES_FOR, holds_still).await;
+        look()
+    }
+
+    /// The first picture that shows it, within so long. That can be there before
+    /// the app has said that it did it.
+    async fn reaction(&self, posted: Posted, within: Duration) -> Option<Rc<Frame>> {
+        let limit = self.left(posted, within);
+        self.ring.wait_change_after(posted.at, limit, posted.client_at).await
+    }
+
+    /// Of a time that began with that.
+    fn left(&self, posted: Posted, time: Duration) -> Duration {
+        time.saturating_sub(seconds(self.clock.now() - posted.at))
     }
 
     /// The screen is still when nothing changes for so much longer.
@@ -138,6 +167,34 @@ impl Eyes {
         self.ring.wait_for(|_| self.changes() > seen, limit).await;
     }
 
+    /// Whether a screenshot shows what an earlier one did. A cursor may blink.
+    pub async fn is_same(&self, before: &Rc<Frame>, after: &Rc<Frame>) -> bool {
+        let (before, after) = (before.jpeg.clone(), after.jpeg.clone());
+        if before == after {
+            return true;
+        }
+        if before.len().abs_diff(after.len()) > ANOTHER_SCREEN {
+            return false;
+        }
+        off_thread(move || match (Gray::from_jpeg(&before), Gray::from_jpeg(&after)) {
+            (Ok(before), Ok(after)) => is_same(&before, &after),
+            _ => false,
+        })
+        .await
+    }
+
+    /// What is on the screen now, beside the screenshot that was `shown`.
+    pub async fn since(&self, shown: &Rc<Frame>) -> Option<Since> {
+        let (before, after) = (shown.jpeg.clone(), self.look()?.jpeg.clone());
+        off_thread(move || {
+            Some(Since {
+                before: Gray::from_jpeg(&before).ok()?,
+                after: Gray::from_jpeg(&after).ok()?,
+            })
+        })
+        .await
+    }
+
     /// Whether what a model points at changed since the screenshot it was
     /// shown, or most of the screen did. A clock or a cursor somewhere else
     /// does not count: asking the model again takes a whole step.
@@ -153,6 +210,35 @@ impl Eyes {
         })
         .await
     }
+}
+
+/// A screenshot, and what the screen showed later.
+pub struct Since {
+    before: Gray,
+    after: Gray,
+}
+
+impl Since {
+    /// What can be seen in `area` was there before. An empty page can also have
+    /// come over another empty one: that is a no.
+    pub fn was_there(&self, area: lines::Area) -> bool {
+        let (width, height) = (self.after.width, self.after.height);
+        (self.before.width, self.before.height) == (width, height)
+            && Area::within(area.x, area.y, area.w, area.h, width, height).is_some_and(|area| {
+                self.after.has_marks(area, VISIBLY)
+                    && self.before.changed(&self.after, area, VISIBLY) <= PART_OF_THE_SPOT
+            })
+    }
+}
+
+fn is_same(before: &Gray, after: &Gray) -> bool {
+    let whole = after.whole();
+    let area = Area {
+        top: (whole.bottom as f64 * MENU_BAR) as usize,
+        ..whole
+    };
+    (before.width, before.height) == (after.width, after.height)
+        && before.changed(after, area, VISIBLY) * (area.width() * area.height()) as f64 <= A_CURSOR
 }
 
 fn changed_at(before: &Gray, after: &Gray, points: &[Point]) -> bool {
@@ -203,7 +289,10 @@ mod tests {
             at: 0.0,
             client_at: None,
         };
-        Act { posted, opened }
+        Act {
+            opened,
+            ..posted.into()
+        }
     }
 
     /// An action ended at the start, and the screen changes after so many
@@ -222,7 +311,8 @@ mod tests {
         };
         let looking = async {
             sleep(Duration::from_millis(from)).await;
-            let seen = eyes.look_after(at_the_start(false)).await.unwrap();
+            eyes.settled(at_the_start(false)).await;
+            let seen = eyes.look().unwrap();
             ((seen.t * 1000.0).round() as u64, start.elapsed().as_millis() as u64)
         };
         tokio::select! { seen = looking => seen, () = changing => unreachable!() }
@@ -252,6 +342,31 @@ mod tests {
         );
     }
 
+    /// A button that shows that it was pressed, and the window that it opens.
+    #[tokio::test(start_paused = true)]
+    async fn says_how_the_screen_took_it() {
+        let (ring, _, eyes) = eyes();
+        let changing = async {
+            for (at, area) in [(20, [0, 0, 32, 24]), (160, [0, 0, 160, 120])] {
+                sleep(Duration::from_millis(at)).await;
+                let frame = screen(at as f64 / 1000.0, None);
+                frame.describe(FrameMeta {
+                    changed_rect: Some(area.into()),
+                    ..FrameMeta::default()
+                });
+                ring.push(frame);
+            }
+        };
+        let (look, ()) = join(eyes.settled(at_the_start(false)), changing).await;
+        let expected = Look {
+            first: Some(20),
+            last: Some(160),
+            look: 310,
+            then: Some(0.25),
+        };
+        assert_eq!(look, expected);
+    }
+
     #[tokio::test(start_paused = true)]
     async fn what_was_opened_is_not_waited_for() {
         let (_, _, eyes) = eyes();
@@ -277,7 +392,7 @@ mod tests {
                 at: 0.0,
                 client_at: Some(100.2),
             };
-            eyes.settled(Act { posted, opened: false }).await;
+            eyes.settled(posted.into()).await;
             assert_eq!(start.elapsed().as_millis(), took, "{captured}");
         }
     }

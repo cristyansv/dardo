@@ -33,6 +33,9 @@ What counts, above all:
   what you said or wrote and never from the screen, but it is about the kind of
   thing: after "send it to Ana", a step that sends something else runs too. With
   Live on, whoever the microphone hears can ask for something.
+- **Whoever talks.** With Live on, everything that the microphone hears goes to
+  Claude as words, and a picture of the screen can go along with them or ahead of
+  them, when somebody begins to talk. Mute it for a call.
 - **Your silence.** What you did not ask for is on the screen for three seconds,
   and then it happens, unless you say anything but a yes or thanks. Who does not
   look does not see it, and while the screen is locked nobody can: then it waits
@@ -46,6 +49,23 @@ What counts, above all:
   you said does your model get them, to find the one you mean: at most 40, and
   also of those that no picture shows, as in a private window behind another. No
   log of Dardo keeps that list, and with one app shared it is that app's alone.
+- **What you ask, if you want a record.** "Keep what I ask and what came of it, for
+  14 days" in the settings is off until you turn it on. Then
+  `~/.dardo/record.jsonl` has your words, as they were understood: that is the
+  point of it. It never has what Dardo typed, pictures, what is in your files, or
+  keys. The words of an order are only counted when you speak of a password, a key
+  or a code in it, or when something of it was typed into a password field. A
+  password that you say for anything else, without calling it one, is in it. When a
+  model gives up, its reason is there in its own words, which can be about what was
+  on your screen. Only you can read the file, and so can a program that runs as you.
+- **Your recordings.** "Record my voice, for 7 days" in the settings is off until
+  you turn it on. Then the sound of what you say lies on your disk, with the words
+  that were understood: also a password that you say aloud, and what others say near
+  you, so tell them. It is in `~/Library/Application Support/Dardo/voice`. Other
+  people with an account on this Mac cannot open it, but every program that runs as
+  you can. Dardo sends nothing of it anywhere, and the menu says that it is on.
+  Each phrase goes after 7 days, and "Delete" takes all of them at once. A backup of
+  your Mac, such as Time Machine, can hold them for longer.
 - **The key of the author.** The app updates itself from the releases of this
   repository, and nothing of a newer version runs before macOS found it whole and
   signed by whoever signed the app that is there. That key is not on GitHub:

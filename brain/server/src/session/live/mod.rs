@@ -15,6 +15,8 @@ use dardo_text::text::{prefix, squash};
 
 use super::desk::LiveDesk;
 use super::planning::Planning;
+use super::spoken::Spoken;
+use super::trace::Trace;
 use super::workplace::Workplace;
 use crate::services::{Call, LiveParts};
 
@@ -114,6 +116,7 @@ impl LiveMode {
             planning: self.planning.clone(),
             turn: None,
             asked: Rc::default(),
+            spoken: Spoken::new(place.clone(), Trace::default()).into(),
             live: Rc::downgrade(self),
         };
         desk.finder(pointer.and_then(|spec| place.services.model(spec).ok()))
@@ -432,12 +435,16 @@ mod tests {
 
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn no_other_model_sees_the_screen_with_claude_code() {
-        let grounder = Config::default().grounder;
+        let grounder = "gemini-computer-use:x".to_owned();
         let gemini = Config {
             live_provider: "gemini-live:gemini-live-1".into(),
             ..Config::default()
         };
         for (config, asks) in [(config(), false), (gemini, true)] {
+            let config = Config {
+                grounder: grounder.clone(),
+                ..config
+            };
             let (world, live) = world(json!({}), config);
             desk(&world, &live).await;
             assert_eq!(world.services.asked.borrow().contains(&grounder), asks);

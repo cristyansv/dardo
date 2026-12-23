@@ -117,26 +117,6 @@ pub trait Decider {
 
 // The standard questions, worded in one place so every backend sees the same.
 
-pub fn addressed_to_agent() -> Question {
-    Question {
-        name: "addressed_to_agent".into(),
-        kind: Kind::Predicate,
-        instructions: "Is this transcript chunk a request or instruction addressed to the computer assistant (as \
-                       opposed to background talk, a phone call, or the user talking to someone else)?"
-            .into(),
-    }
-}
-
-pub fn target(options: Vec<String>) -> Question {
-    Question {
-        name: "target".into(),
-        kind: Kind::Choice(options),
-        instructions: "The user referred to something on screen (for example 'this' or 'that'). Which candidate \
-                       element do they most likely mean?"
-            .into(),
-    }
-}
-
 pub fn step_done() -> Question {
     Question {
         name: "step_done".into(),
@@ -206,14 +186,7 @@ mod tests {
 
     #[test]
     fn wording_is_one_line() {
-        for q in [
-            addressed_to_agent(),
-            target(vec![]),
-            step_done(),
-            shown(),
-            risk(5),
-            needs_replan(),
-        ] {
+        for q in [step_done(), shown(), risk(5), needs_replan()] {
             assert!(
                 !q.instructions.contains('\n') && !q.instructions.contains("  "),
                 "{}",

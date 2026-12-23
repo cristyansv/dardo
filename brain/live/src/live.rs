@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use dardo_gate::{Question, stops_nothing};
 use dardo_kernel::job::unless;
+use dardo_kernel::phrases::Phrases;
 use dardo_kernel::speech::Samples;
 use dardo_kernel::{Conversation, Job, ModelError, Recognizer, SpeechError};
 use dardo_speech::{is_mute, is_stop};
@@ -15,7 +16,7 @@ use tokio::sync::SetOnce;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::sleep;
 
-use crate::desk::{Desk, NOT_UNDERSTOOD, News, Order};
+use crate::desk::{Desk, NOT_UNDERSTOOD, News, Note, Order};
 use crate::ears::{Ears, Heard};
 use crate::finder::Finder;
 use crate::mind::{HELD_BACK, Mind};
@@ -37,6 +38,8 @@ pub struct Parts {
     /// It was told the [`crate::instructions`].
     pub model: Box<dyn Conversation>,
     pub speech: Rc<dyn Recognizer>,
+    /// Where all that they say goes.
+    pub phrases: Phrases,
     /// The user has finished after this much of it.
     pub silence: Duration,
     /// An order that does no harm runs as soon as its words are understood.
@@ -63,11 +66,12 @@ impl Live {
         let (news, notes) = unbounded_channel();
         let (desk, eyes) = (parts.finder.desk.clone(), parts.finder.eyes.clone());
         let asked = desk.clone();
+        let is_dictation = move |words: &str| asked.is_dictation(words);
         let tools = Tools::new(desk.clone(), Targets::new(parts.finder), news);
         let talk = Talk {
             sounds: Sounds {
                 inbox,
-                ears: Ears::new(parts.speech, parts.silence, move |words| asked.is_dictation(words)),
+                ears: Ears::new(parts.speech, parts.phrases, parts.silence, is_dictation),
             },
             notes,
             user: User::new(desk.clone()),
@@ -187,7 +191,9 @@ impl User {
         }
         self.show_words(true);
         if let Err(problem) = &self.said {
-            self.desk.tell(News::Says(problem.to_string()));
+            let problem = problem.to_string();
+            self.desk.note(Note::NotHeard(&problem));
+            self.desk.tell(News::Says(problem));
         }
         // What the model hears is no yes to the line of a job, so it does not go
         // by itself any more. A stop ends all.
@@ -284,7 +290,7 @@ impl Talk {
                 None => pending().await,
             }
         };
-        match unless(self.sounds.next(), unless(note, self.mind.rest())).await {
+        match unless(self.sounds.next(), unless(note, self.mind.rest(self.user.talking))).await {
             Err(event) | Ok(Err(event)) => event,
         }
     }
@@ -309,6 +315,7 @@ impl Talk {
                     return None;
                 }
                 self.user.goes_on = self.goes_on();
+                self.desk.note(Note::Silent(self.sounds.ears.quiet_since));
                 self.user.pauses(said);
                 return self.words();
             }
@@ -499,6 +506,7 @@ mod tests {
     struct Call {
         world: World,
         model: Rc<ScriptedModel>,
+        phrases: Phrases,
         live: Live,
     }
 
@@ -523,15 +531,22 @@ mod tests {
         ) -> Call {
             let world = World::new();
             let model = ScriptedModel::new(replies);
+            let phrases = Phrases::default();
             let parts = Parts {
                 model: Box::new(model.clone()),
                 speech,
+                phrases: phrases.clone(),
                 silence: Duration::from_millis(500),
                 ultra_fast,
                 finder: world.finder(),
             };
             let live = Live::start(parts).await.unwrap();
-            Call { world, model, live }
+            Call {
+                world,
+                model,
+                phrases,
+                live,
+            }
         }
 
         /// Sound as it comes from a microphone, 20 ms at a time.
@@ -542,9 +557,12 @@ mod tests {
             }
         }
 
-        /// One thing said, and the silence after it.
+        /// One thing said, and the silence after it. The screen is another one
+        /// than the time before.
         async fn say(&self) {
-            self.hear(speech(600)).await;
+            self.hear(speech(300)).await;
+            self.world.show_another();
+            self.hear(speech(300)).await;
             self.hear(quiet(700)).await;
         }
 
@@ -630,6 +648,41 @@ mod tests {
                 ] {
                     assert!(told.contains(note), "{told}");
                 }
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn tells_when_they_fell_silent_and_what_came_of_an_order() {
+        LocalSet::new()
+            .run_until(async {
+                let call = Call::start(ok(&["next song"]), [""; 0]).await;
+                let done = Ordered::Done("press nexttrack (ok)".into());
+                call.world.desk.orders.borrow_mut().push_back(done);
+                call.say().await;
+                assert_eq!(
+                    call.world.desk.notes.take(),
+                    ["silent for 120 ms", "Ordered(Done(\"press nexttrack (ok)\"))"]
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn whoever_records_it_gets_what_was_understood() {
+        LocalSet::new()
+            .run_until(async {
+                let call = Call::start(ok(&["next song", "what plays"]), ["A song."]).await;
+                let mut phrases = call.phrases.follow();
+                call.world.desk.is_harmless.set(true);
+                let done = Ordered::Done("press nexttrack (ok)".into());
+                call.world.desk.orders.borrow_mut().push_back(done);
+                call.say().await;
+                call.say().await;
+                for words in ["next song", "what plays"] {
+                    assert_eq!(phrases.try_recv().unwrap().words.unwrap(), words);
+                }
+                assert!(phrases.try_recv().is_err());
             })
             .await;
     }
@@ -814,7 +867,7 @@ mod tests {
                 assert!(told.starts_with("[Dardo note] The user was still talking"), "{told}");
                 assert!(told.contains("nothing has run for it"), "{told}");
                 assert!(
-                    told.contains("[the user said] delete no, copy the text\n\n[A"),
+                    told.contains("[the user said] delete no, copy the text\n\n[A screenshot"),
                     "{told}"
                 );
                 assert_eq!(call.news().last(), Some(&says("Copied.")));
@@ -884,7 +937,11 @@ mod tests {
                 assert_eq!(call.news(), [News::Talking(true), heard(start, false)]);
                 call.say().await;
                 assert_eq!(call.lines(), ["press tab"]);
-                assert!(call.model.prompt(1).contains(&format!("[the user said] {all}\n\n[A")));
+                assert!(
+                    call.model
+                        .prompt(1)
+                        .contains(&format!("[the user said] {all}\n\n[A screenshot"))
+                );
                 // They do not find it.
                 call.hear(speech(600)).await;
                 call.hear(quiet(1900)).await;
@@ -915,7 +972,7 @@ mod tests {
                 assert!(told.contains("press tab (broken off: it may be done"), "{told}");
                 assert!(told.contains("press enter (not run: the user started talking over you)"));
                 assert!(told.contains("[the user said] wait, not that one\n\n[Dardo note] Those words interrupted"));
-                assert!(told.contains("[A screenshot"), "{told}");
+                assert!(told.contains("[The screen still looks"), "{told}");
                 // Nothing was under way the next time.
                 call.say().await;
                 assert!(
@@ -1795,6 +1852,10 @@ mod tests {
                 let call = Call::start(words, ["Hi!"]).await;
                 call.say().await;
                 assert_eq!(call.news().last(), Some(&says("speech-to-text failed: HTTP 500")));
+                assert_eq!(
+                    call.world.desk.notes.borrow()[1],
+                    "NotHeard(\"speech-to-text failed: HTTP 500\")"
+                );
                 call.say().await;
                 assert_eq!(call.news().last(), Some(&says("Hi!")));
             })

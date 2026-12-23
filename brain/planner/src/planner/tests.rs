@@ -2,14 +2,17 @@ use std::time::Duration;
 
 use dardo_kernel::decider::{NOT_SHOWN, NOTHING_TO_SEE, SHOWN};
 use dardo_kernel::testing::{Reply as Script, ScriptedDecider, ScriptedModel};
-use dardo_kernel::{FrameRing, ModelError};
+use dardo_kernel::{FrameRing, ModelError, SessionClock};
+use dardo_lines::Command;
 use dardo_protocol::Mode;
 use tokio::task::LocalSet;
 use tokio::time::sleep;
 
 use super::*;
 use crate::circles::AGAIN;
+use crate::journal::Journal;
 use crate::settings::Settings;
+use crate::story::Ended;
 use crate::testing::{World, frame_at, screen, settings};
 
 const CLICK: &str = "click 10 10\n";
@@ -83,6 +86,63 @@ async fn lines_run_while_the_model_is_still_writing() {
     LocalSet::new().run_until(planner.run()).await;
     // The click changed the screen long before the reply ended at 4 s.
     assert!(ring.changed_after(0.0).unwrap().t < 0.1);
+}
+
+/// When a journal was told what, in milliseconds.
+struct Told(SessionClock, RefCell<Vec<(u64, String)>>);
+
+impl Told {
+    fn hears(&self, what: impl Into<String>) {
+        let ms = (self.0.now() * 1000.0).round() as u64;
+        self.1.borrow_mut().push((ms, what.into()));
+    }
+}
+
+impl Journal for Told {
+    fn note(&self, _: &'static str, _: serde_json::Value) {}
+
+    fn asks(&self) {
+        self.hears("asks");
+    }
+
+    fn writes(&self) {
+        self.hears("writes");
+    }
+
+    fn rejected(&self, line: &str, why: &str) {
+        self.hears(format!("rejected {line}: {why}"));
+    }
+
+    fn ended(&self, _: &Command, line: &Ended) {
+        self.hears(line.to_string());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_journal_hears_when_the_model_is_asked_and_writes_and_how_each_line_ended() {
+    let mut world = World::new(settings());
+    world.hands.fails.borrow_mut().extend([None, Some("no_echo")]);
+    let told = Rc::new(Told(world.clock, RefCell::default()));
+    world.journal = told.clone();
+    let reply = Script {
+        deltas: [CLICK, "type \"hi\"\nclick 1\n"].map(Into::into).into(),
+        before_first: Duration::from_millis(700),
+        between: Duration::from_millis(400),
+        ..Script::default()
+    };
+    run(world, [reply]).await;
+    let told = told.1.borrow();
+    assert_eq!(told[0], (0, "asks".into()));
+    let of = |what: &str| {
+        told.iter()
+            .filter(|(_, it)| it.starts_with(what))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(of("writes").iter().map(|(ms, _)| *ms).collect::<Vec<_>>(), [700, 1100]);
+    assert_eq!(of("click"), [(705, "click 10 10 (ok)".into())]);
+    assert_eq!(of("type")[0].1, "type \"hi\" (error: no_echo)");
+    assert!(of("rejected click 1: ")[0].0 == 1100, "{told:?}");
 }
 
 #[tokio::test(start_paused = true)]

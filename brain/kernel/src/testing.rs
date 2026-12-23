@@ -6,19 +6,18 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use dardo_protocol::brain::Tokens;
-use futures_util::TryStreamExt;
 use futures_util::future::{LocalBoxFuture, ready};
 use futures_util::stream::{self, LocalBoxStream, StreamExt};
 
 use crate::decider::{Answer, DecideError, Decider, Judgment, Kind, Observation, Question};
 use crate::frame::Frame;
-use crate::model::{Conversation, Delta, Message, Model, ModelError, Role, Space, StreamTiming, Turn};
+use crate::model::{Conversation, Message, Model, ModelError, Role, Space, StreamTiming, Turn};
 use crate::speech::{Recognizer, Samples, SpeechError};
 
 /// One scripted reply: pieces of text, then maybe an error.
 #[derive(Debug, Clone, Default)]
 pub struct Reply {
-    pub deltas: Vec<Delta>,
+    pub deltas: Vec<String>,
     pub error: Option<ModelError>,
     pub before_first: Duration,
     pub between: Duration,
@@ -88,7 +87,7 @@ impl ScriptedModel {
         messages: Vec<Message>,
         images: usize,
         timing: &'a StreamTiming,
-    ) -> LocalBoxStream<'a, Result<Delta, ModelError>> {
+    ) -> LocalBoxStream<'a, Result<String, ModelError>> {
         self.sent.borrow_mut().push(Sent { messages, images });
         let reply = self.replies.borrow_mut().pop_front().unwrap_or_default();
         let (first, between, tokens) = (reply.before_first, reply.between, reply.tokens);
@@ -121,7 +120,7 @@ impl Model for ScriptedModel {
         self.space
     }
 
-    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<Delta, ModelError>> {
+    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<String, ModelError>> {
         self.play(turn.messages.to_vec(), turn.images.len(), turn.timing)
     }
 }
@@ -144,8 +143,6 @@ impl Conversation for Rc<ScriptedModel> {
     ) -> LocalBoxStream<'a, Result<String, ModelError>> {
         let messages = vec![Message::new(Role::User, text)];
         self.play(messages, images.len(), timing)
-            .map_ok(|delta| delta.text)
-            .boxed_local()
     }
 }
 

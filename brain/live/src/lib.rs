@@ -19,12 +19,13 @@ mod prompt;
 mod random_talk;
 mod reply;
 mod request;
+mod sight;
 mod targets;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod tools;
 
-pub use desk::{ActingTurn, Delegated, Desk, NOT_UNDERSTOOD, News, Order, Ordered};
+pub use desk::{ActingTurn, Delegated, Desk, NOT_UNDERSTOOD, News, Note, Order, Ordered};
 pub use ears::RATE;
 pub use errand::Errand;
 pub use eyes::{Act, Eyes, VISIBLY};

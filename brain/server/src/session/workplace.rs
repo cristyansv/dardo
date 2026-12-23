@@ -13,7 +13,7 @@ use dardo_kernel::job::unless;
 use dardo_kernel::model::Space;
 use dardo_kernel::{Config, Decider, SessionClock};
 use dardo_lines::keys::{is_media, is_screenshot};
-use dardo_lines::{Effect, Grammar, Verb, quote};
+use dardo_lines::{Command, Effect, Grammar, Verb, quote};
 use dardo_live::Failure;
 use dardo_planner::{ElementStore, Ended, Forecast, Ids, Journal, Parts, Runner, Settings};
 use dardo_protocol::brain::Speaker;
@@ -24,19 +24,18 @@ use tokio::task::spawn_local;
 use super::asked::{Asked, Cause};
 use super::board::Board;
 use super::client::Client;
-use super::floor::{Floor, Turn};
+use super::floor::{Floor, Stop, Turn};
 use super::hands::RunHands;
 use super::refusal::Refusal;
 use super::reported::name;
 use super::screen::Screen;
 use super::terms::Terms;
+use super::trace::{Came, Trace, Traced, Traces};
 use super::wire::Wire;
 use crate::services::{Judge, Services};
 
 /// Why a run ended that somebody stopped.
 pub const INTERRUPTED: &str = "interrupted";
-/// And one that made room for what the user asked for.
-pub const MADE_ROOM: &str = "the user asked for something else";
 
 /// Whose lines go on from each other: in Background one that says no place goes
 /// where the last one worked. A task and an Insert go on from nobody's.
@@ -57,6 +56,8 @@ pub struct Workplace {
     pub board: Board,
     pub floor: Rc<Floor>,
     pub journal: Rc<dyn Journal>,
+    /// What the user orders here, for the record.
+    pub traces: Rc<Traces>,
     forecast: Rc<RefCell<Forecast>>,
     /// Whose line needed an app last. `None`: the app forgot where it worked.
     last_by: Cell<Option<By>>,
@@ -77,9 +78,12 @@ impl Workplace {
             true => ElementStore::expecting(),
             false => ElementStore::default(),
         };
+        let screen = Screen::new(config.ring_size, elements, clock);
+        let reacts_within = seconds(config.app_response_timeout_s);
         Workplace {
             journal: services.journal(wire.session()),
-            screen: Screen::new(config.ring_size, elements, clock),
+            traces: Traces::new(services.record(), clock, screen.ring.clone(), reacts_within),
+            screen,
             board: Board::new(ids, wire),
             floor: Rc::new(Floor::new(move || resting.rest(Label::Listening))),
             forecast: Rc::new(RefCell::new(Forecast::new(terms.platform))),
@@ -95,6 +99,11 @@ impl Workplace {
     /// The one that input goes to, when it is known.
     pub fn app(&self) -> Option<String> {
         self.terms.app(&self.client.reported)
+    }
+
+    /// The user orders this. `said`: in their words, when anybody knows them.
+    pub fn orders(&self, said: &str, by: dardo_data::By, came: Came) -> Trace {
+        self.traces.begins(said, by, self.app(), came)
     }
 
     pub fn show(&self, label: Label) {
@@ -173,7 +182,14 @@ impl Workplace {
             false => Some(acting::lock(&self.config.env.home())?),
         };
         let Cause { task, blind, .. } = asked.cause();
-        let hands = RunHands::new(self.client.clone(), self.terms.clone(), self.clock, asked);
+        let trace = turn.trace().clone();
+        let hands = RunHands::new(
+            self.client.clone(),
+            self.terms.clone(),
+            self.clock,
+            asked,
+            trace.clone(),
+        );
         let hands = Rc::new(hands);
         let gate = Gate::new(decider, hands.clone(), self.safety(mode), self.client.keyboard.clone());
         let parts = Parts {
@@ -187,7 +203,7 @@ impl Workplace {
             hold: self.screen.hold.clone(),
             elements: self.screen.elements.clone(),
             tasks: self.board.tasks.clone(),
-            journal: self.journal.clone(),
+            journal: Rc::new(Traced::new(self.journal.clone(), trace, !mode.posts_nothing())),
             forecast: self.forecast.clone(),
             clock: self.clock,
         };
@@ -224,17 +240,25 @@ impl Workplace {
         lines: &[String],
         unwanted: impl Future<Output = ()>,
     ) -> Result<Vec<Ended>, Refusal> {
+        let trace = turn.trace().clone();
+        // The run notes only what it had.
+        let never_began = |why: &str| lines.iter().for_each(|line| trace.refused(line, why));
+        let ready = self.get_ready(turn, asked).await;
+        let run = ready.inspect_err(|refusal| never_began(&refusal.to_string()))?;
+        match run.finish(unwanted, run.runner.act(lines)).await {
+            (_, Some(_)) => Err(INTERRUPTED.into()),
+            (ended, None) => Ok(ended.inspect_err(|why| never_began(why))?),
+        }
+    }
+
+    async fn get_ready(&self, turn: Rc<Turn>, asked: Rc<Asked>) -> Result<Run, Refusal> {
         // Every line is read for a picture, also when nothing on it matters.
         if !asked.cause().blind || self.screen.ring.newest().is_none() {
             unless(turn.stopped(), self.screen.fresh())
                 .await
                 .map_err(|_| INTERRUPTED)??;
         }
-        let run = self.run(turn, asked, Space::Pixels, self.decider()?)?;
-        match run.finish(unwanted, run.runner.act(lines)).await {
-            (_, Some(_)) => Err(INTERRUPTED.into()),
-            (ended, None) => Ok(ended?),
-        }
+        self.run(turn, asked, Space::Pixels, self.decider()?)
     }
 
     /// Words on a card of an app that can `draw`: to read, to copy and to insert.
@@ -251,7 +275,7 @@ impl Workplace {
     }
 
     /// Stop whatever acts, and wait until it has let go of everything.
-    pub async fn halt(&self, why: &str) {
+    pub async fn halt(&self, why: &'static str) {
         self.screen.hold.stopped(self.clock.now());
         let stops = self.floor.is_busy();
         self.floor.clear(why).await;
@@ -262,7 +286,7 @@ impl Workplace {
     /// of everything first.
     pub async fn make_room(&self) {
         if self.floor.is_busy() {
-            self.floor.clear(MADE_ROOM).await;
+            self.floor.clear(Stop::MadeRoom).await;
             // The app drops the line that still runs there.
             self.client.rest(Label::Listening);
         }
@@ -305,11 +329,13 @@ impl Workplace {
 /// take a picture of the screen.
 pub fn needs_an_app(line: &str) -> bool {
     let cmd = Grammar::default().read(line).and_then(Result::ok);
-    cmd.is_some_and(|cmd| {
-        let acts = matches!(cmd.effect(), Effect::Acts | Effect::Prepares);
-        let is_for_the_mac = cmd.keys().iter().any(|key| is_media(key)) || is_screenshot(cmd.keys());
-        acts && !is_for_the_mac && !matches!(cmd.verb, Verb::Copy(_))
-    })
+    cmd.is_some_and(|cmd| acts_on_an_app(&cmd))
+}
+
+pub fn acts_on_an_app(cmd: &Command) -> bool {
+    let acts = matches!(cmd.effect(), Effect::Acts | Effect::Prepares);
+    let is_for_the_mac = cmd.keys().iter().any(|key| is_media(key)) || is_screenshot(cmd.keys());
+    acts && !is_for_the_mac && !matches!(cmd.verb, Verb::Copy(_))
 }
 
 /// Lines that may run now. Nothing else acts until it is dropped: not in this
@@ -330,10 +356,10 @@ pub enum Cut {
 
 /// Ends when somebody wants the turn back, or it is `too_late`. The answer
 /// says why.
-pub async fn cut(turn: &Turn, too_late: impl Future<Output = ()>) -> (Cut, String) {
+pub async fn cut(turn: &Turn, too_late: impl Future<Output = ()>) -> (Cut, &'static str) {
     match unless(turn.stopped(), too_late).await {
-        Err(why) => (Cut::Stopped, why),
-        Ok(()) => (Cut::Late, "its time was up".into()),
+        Err(stop) => (Cut::Stopped, stop.as_str()),
+        Ok(()) => (Cut::Late, "its time was up"),
     }
 }
 
@@ -349,7 +375,7 @@ impl Run {
         match unless(cut(&self.turn, too_late), work.as_mut()).await {
             Ok(done) => (done, None),
             Err((cut, why)) => {
-                self.runner.stop(&why);
+                self.runner.stop(why);
                 (work.await, Some(cut))
             }
         }

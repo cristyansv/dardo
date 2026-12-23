@@ -2,12 +2,16 @@ use std::time::Duration;
 
 use dardo_kernel::testing::{Reply, ScriptedModel};
 use dardo_kernel::{Config, SpeechError};
+use dardo_protocol::brain::Unread;
 use dardo_protocol::media;
+use futures_util::FutureExt;
 use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
 
 use super::testing::{World, judged_by_words, named};
 use super::*;
+
+mod record;
 
 const ACTIVE: &str = "active";
 const STOPPED: &str = "stopped";
@@ -280,6 +284,19 @@ async fn a_spoken_click_lands_where_the_user_pointed() {
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
+async fn whoever_starts_a_brain_can_record_what_it_hears() {
+    let config = Config::default();
+    let mut phrases = config.phrases.follow();
+    let world = World::with(json!({}), ScriptedModel::new([""; 0]), config);
+    world.services.speech.texts.borrow_mut().push_back(Ok("tierra".into()));
+    world.session.take(&voice());
+    world.say("input.audio.end", json!({})).await;
+    sleep(Duration::from_secs(1)).await;
+    let phrase = phrases.try_recv().unwrap();
+    assert_eq!((phrase.words.unwrap().as_str(), phrase.sound.len()), ("tierra", 24_000));
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
 async fn the_mouse_is_the_users_again_as_soon_as_they_take_it_back() {
     let world = busy(json!({"mode": "drive"}));
     world.say("client.state", state(None)).await;
@@ -359,6 +376,17 @@ async fn another_program_runs_lines_in_the_mode_it_picks() {
     assert_eq!(world.app.labels().last().unwrap(), "Listening");
     let wrong = world.call(json!({"op": "act", "lines": ["dance"]})).await;
     assert!(wrong.unwrap_err().contains("not a command"));
+}
+
+/// Every app can paste a PNG.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_a_line_copies_reaches_the_app_as_a_png() {
+    let (world, _) = World::planning(json!({"mode": "drive"}), []);
+    let copy = json!({"op": "act", "lines": ["copy 20 30 64 48"]});
+    world.call(copy).await.unwrap();
+    let image = &world.app.heard("computer.commands")[0]["cmds"][0]["image"];
+    assert_eq!((&image["width"], &image["height"]), (&json!(64), &json!(48)));
+    assert!(image["png"].as_str().unwrap().starts_with("iVBORw0KGgo"), "{image}");
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]
@@ -491,6 +519,37 @@ async fn what_they_ask_for_now_stops_what_is_at_work() {
     }
 }
 
+/// Whatever it noted since.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_was_stopped_for_something_else_hears_that_when_it_goes_on() {
+    let model = ScriptedModel::new([endless(), "done\n".into(), "done\n".into()]);
+    let world = World::new(json!({}), model.clone());
+    world.types("read all my mail", false).await;
+    let task = world.task();
+    world.types("turn the wifi off", false).await;
+    world.place.board.note(task, "half of it is read");
+    world.say("task.activate", json!({"task_id": task})).await;
+    sleep(Duration::from_secs(1)).await;
+    let told = model.prompt(2);
+    assert!(told.contains("This was stopped in the middle"), "{told}");
+}
+
+/// The text is sent, and only what the program there made of it is not known yet.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn what_was_done_when_they_asked_for_the_next_is_not_done_again() {
+    let terms = json!({"mode": "drive", "capabilities": ["ax.focus"]});
+    let world = World::with(terms, ScriptedModel::new(["done\n"]), judged_by_words());
+    world.app.focused.replace(Some(named("AXTextArea", "Message")));
+    world.app.unread.set(Some(Unread::Sending));
+    for words in ["Escribe llego tarde y envíalo.", "next tab"] {
+        world.say("input.text.append", json!({"text": words})).await;
+        sleep(Duration::from_millis(100)).await;
+    }
+    sleep(Duration::from_secs(9)).await;
+    assert_eq!(world.app.lines()[1..], ["press return", "press control+tab"]);
+    assert_eq!(world.states(), [ACTIVE, "done", ACTIVE, "done"]);
+}
+
 /// No model takes it up there, so it begins again. Part of it may be done, so what
 /// they had asked for is no longer done without a word.
 #[tokio::test(flavor = "local", start_paused = true)]
@@ -504,15 +563,21 @@ async fn what_an_order_stopped_goes_on_after_it() {
     assert!(world.waits().is_some_and(|(_, by_itself)| by_itself));
     let told = model.prompt(1);
     assert!(told.contains("This was stopped in the middle"), "{told}");
-    // Both end with a stop.
-    let (world, _) = announcing("drive", [endless(), lines.into()]);
-    world.types("send Ana the report", false).await;
-    world.app.takes.set(Duration::from_secs(9));
-    world.types("next tab", false).await;
-    world.types("stop", false).await;
-    // The app lets go of the line.
-    sleep(Duration::from_secs(9)).await;
-    assert_eq!(world.states(), [ACTIVE, STOPPED, ACTIVE, STOPPED]);
+    // Both end with a stop, also when whoever said it is gone before the app has let
+    // go of the line.
+    for stays in [true, false] {
+        let (world, _) = announcing("drive", [endless(), lines.into()]);
+        world.types("send Ana the report", false).await;
+        world.app.takes.set(Duration::from_secs(9));
+        world.types("next tab", false).await;
+        if stays {
+            world.types("stop", false).await;
+        } else {
+            assert!(world.place.halt("the user said stop").now_or_never().is_none());
+        }
+        sleep(Duration::from_secs(9)).await;
+        assert_eq!(world.states(), [ACTIVE, STOPPED, ACTIVE, STOPPED], "{stays}");
+    }
 }
 
 #[tokio::test(flavor = "local", start_paused = true)]

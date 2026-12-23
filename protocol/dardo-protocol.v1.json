@@ -53,7 +53,7 @@
     },
     "limits": {
       "brain": "at most 12 draw lines per model turn, 24 per 10 s, 8 kept drawings, 2 answer cards per turn; over a limit the line is refused with feedback and the run goes on",
-      "client": "at most 24 drawings on screen (the oldest one not kept fades first) and 8 kept (draw_limit); never over a secure text field (draw_secure_field: only the field's frame is read, never its value); drawing turned off by the user (draw_paused)"
+      "client": "at most 24 drawings on screen (the oldest one not kept fades first) and 8 kept (draw_limit); never over a secure text field (draw_secure_field: only the field's frame is read, never its value)"
     },
     "user": "One Esc clears every drawing (draw.event cleared); Esc twice still stops everything. A click on a drawing's outline, label or close button dismisses it; its context menu erases it or every drawing in its window. Drawings on a window or element follow it when it moves (draw.event moved)."
   },
@@ -67,7 +67,8 @@
         "type": {"enum": [
           "session.create", "input.text.append", "input.audio.end", "computer.command.results", "computer.input.nack",
           "task.activate", "task.dismiss", "task.finish", "confirm.reply", "client.state", "media.frame.meta",
-          "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event",
+          "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "record.set", "answer.insert",
+          "draw.event",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "plan.updated", "clock.report",
           "error", "live.state", "live.transcript", "live.activity", "ax.query", "tokens.today"
@@ -92,6 +93,7 @@
         {"if": {"properties": {"type": {"const": "ax.result"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/AXResult"}}}},
         {"if": {"properties": {"type": {"const": "ax.elements"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/AXElements"}}}},
         {"if": {"properties": {"type": {"const": "memory.set"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/MemorySet"}}}},
+        {"if": {"properties": {"type": {"const": "record.set"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/RecordSet"}}}},
         {"if": {"properties": {"type": {"const": "answer.insert"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/AnswerInsert"}}}},
         {"if": {"properties": {"type": {"const": "draw.event"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/DrawEvent"}}}},
         {"if": {"properties": {"type": {"const": "session.created"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/SessionCreated"}}}},
@@ -170,6 +172,13 @@
       "properties": {"text": {"type": "string", "maxLength": 2000}},
       "examples": [{"text": "Stated preferences: I use Arc"}, {"text": ""}]
     },
+    "RecordSet": {
+      "x-events": ["record.set"], "x-direction": "client-to-brain",
+      "description": "Whether the brain keeps what the user asks for and what came of it, in record.jsonl in its data folder, for 14 days. It keeps nothing until it hears on, and off deletes what is there. Only from the app that comes with the brain.",
+      "type": "object", "required": ["on"], "additionalProperties": false,
+      "properties": {"on": {"type": "boolean"}},
+      "examples": [{"on": true}, {"on": false}]
+    },
     "AnswerInsert": {
       "x-events": ["answer.insert"], "x-direction": "client-to-brain",
       "description": "Type an answer into the focused field: one type line through the safety gate in the session's mode. Whitespace is collapsed and Unicode control and format characters are removed. A run that does not end ok sends error code insert.",
@@ -179,10 +188,10 @@
     },
     "DrawEvent": {
       "x-events": ["draw.event"], "x-direction": "client-to-brain",
-      "description": "Something happened to the model's drawings that it did not do: the user cleared them (Esc, menu) or dismissed one, a drawing moved with its window or element (look again before clicking), or the user paused or resumed drawing. The brain turns it into one feedback line for the planner. ids are the drawings' @ids, when they had one. Only from clients that announce draw.",
+      "description": "Something happened to the model's drawings that it did not do: the user cleared them (Esc, menu) or dismissed one, or a drawing moved with its window or element (look again before clicking). The brain turns it into one feedback line for the planner. ids are the drawings' @ids, when they had one. Only from clients that announce draw.",
       "type": "object", "required": ["kind"], "additionalProperties": false,
       "properties": {
-        "kind": {"enum": ["cleared", "dismissed", "moved", "paused", "resumed"]},
+        "kind": {"enum": ["cleared", "dismissed", "moved"]},
         "ids": {"type": "array", "maxItems": 32, "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,24}$"}},
         "by": {"enum": ["user", "client"]}
       },

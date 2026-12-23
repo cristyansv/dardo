@@ -7,21 +7,24 @@ use std::convert::Infallible;
 use std::rc::Rc;
 use std::time::Duration;
 
+use dardo_data::{Entry, Record};
 use dardo_kernel::connection::Message;
 use dardo_kernel::speech::Samples;
 use dardo_kernel::testing::{ScriptedDecider, ScriptedModel, ScriptedRecognizer};
-use dardo_kernel::{Config, Conversation, Job, Model, Recognizer, Tokens};
+use dardo_kernel::{Config, Conversation, Frame, Job, Model, ModelError, Recognizer, StreamTiming, Tokens};
 use dardo_live::Finder;
 use dardo_picture::Picture;
 use dardo_planner::{AppNotes, Ids, Journal, STILL_THERE};
 use dardo_protocol::brain::Unread;
 use dardo_protocol::media::decode;
+use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
+use futures_util::stream::LocalBoxStream;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::sync::watch;
-use tokio::time::sleep;
+use tokio::time::{Instant, sleep, sleep_until};
 
 use super::workplace::Workplace;
 use super::{Session, Shared};
@@ -43,8 +46,10 @@ pub fn jpeg(level: u8) -> Vec<u8> {
 
 pub struct FakeServices {
     pub model: RefCell<Rc<dyn Model>>,
-    /// The one that is kept running, if there is one.
+    /// The one that is kept running, if there is one, and how long its program
+    /// takes to start.
     pub kept: RefCell<Option<Rc<ScriptedModel>>>,
+    pub starts_in: Cell<Duration>,
     pub decider: Rc<ScriptedDecider>,
     pub speech: Rc<ScriptedRecognizer>,
     pub call: Rc<FakeCall>,
@@ -53,19 +58,26 @@ pub struct FakeServices {
     /// The specs it was asked for.
     pub asked: RefCell<Vec<String>>,
     pub tokens: watch::Sender<Tokens>,
+    /// It is off until a test wants one.
+    pub record: Rc<Record>,
+    _data: TempDir,
 }
 
 impl FakeServices {
     pub fn with(model: Rc<dyn Model>) -> FakeServices {
+        let data = tempfile::tempdir().unwrap();
         FakeServices {
             model: RefCell::new(model),
             kept: RefCell::default(),
+            starts_in: Cell::default(),
             decider: Rc::default(),
             speech: ScriptedRecognizer::saying([]),
             call: Rc::default(),
             finder: RefCell::default(),
             asked: RefCell::default(),
             tokens: watch::Sender::default(),
+            record: Rc::new(Record::in_folder(data.path())),
+            _data: data,
         }
     }
 }
@@ -77,8 +89,11 @@ impl Services for FakeServices {
     }
 
     fn conversation(&self, _: &str, _: &str) -> Option<Box<dyn Conversation>> {
-        let kept = self.kept.borrow().clone()?;
-        Some(Box::new(kept))
+        let model = self.kept.borrow().clone()?;
+        Some(Box::new(Starting {
+            model,
+            until: Instant::now() + self.starts_in.get(),
+        }))
     }
 
     /// As in the program, the offline words are nobody to ask.
@@ -117,8 +132,44 @@ impl Services for FakeServices {
         Rc::new(())
     }
 
+    fn record(&self) -> Rc<Record> {
+        self.record.clone()
+    }
+
     fn tokens(&self) -> watch::Receiver<Tokens> {
         self.tokens.subscribe()
+    }
+}
+
+/// A model whose program begins to start when it is made, and answers after that.
+struct Starting {
+    model: Rc<ScriptedModel>,
+    until: Instant,
+}
+
+impl Conversation for Starting {
+    fn name(&self) -> &str {
+        Conversation::name(&self.model)
+    }
+
+    fn ready(&mut self) -> LocalBoxFuture<'_, Result<bool, ModelError>> {
+        self.model.ready()
+    }
+
+    fn ask<'a>(
+        &'a mut self,
+        text: &'a str,
+        images: &'a [Rc<Frame>],
+        timing: &'a StreamTiming,
+    ) -> LocalBoxStream<'a, Result<String, ModelError>> {
+        let (model, until) = (&mut self.model, self.until);
+        let reply = async move {
+            if until > Instant::now() {
+                sleep_until(until).await;
+            }
+            model.ask(text, images, timing)
+        };
+        Box::pin(reply.flatten_stream())
     }
 }
 
@@ -292,6 +343,14 @@ impl App {
     }
 }
 
+/// The scripted decider judges.
+pub fn judged() -> Config {
+    Config {
+        decider: "scripted".into(),
+        ..Config::default()
+    }
+}
+
 /// Without a decider: only the words of a line and of what was asked say how
 /// risky it is.
 pub fn judged_by_words() -> Config {
@@ -299,6 +358,13 @@ pub fn judged_by_words() -> Config {
         decider: "local".into(),
         ..Config::default()
     }
+}
+
+/// Each line of an order, with what came of it.
+pub fn came(order: &Entry) -> Vec<String> {
+    let did = json!(order.did);
+    let how = |did: &Value| format!("{}: {}", did["line"], did["how"]).replace('"', "");
+    did.as_array().unwrap().iter().map(how).collect()
 }
 
 /// An element as the app names it, at the top of the screen.
@@ -321,7 +387,7 @@ pub struct World {
 impl World {
     /// `asked`: what differs from an ordinary dry run in `session.create`.
     pub fn new(asked: Value, model: Rc<dyn Model>) -> World {
-        World::with(asked, model, Config::default())
+        World::with(asked, model, judged())
     }
 
     pub fn with(asked: Value, model: Rc<dyn Model>, config: Config) -> World {
@@ -406,6 +472,11 @@ impl World {
     pub fn planning<const N: usize>(asked: Value, replies: [&str; N]) -> (World, Rc<ScriptedModel>) {
         let model = ScriptedModel::new(replies);
         (World::new(asked, model.clone()), model)
+    }
+
+    /// What the user ordered and is over, when they want a record of it.
+    pub fn orders(&self) -> Vec<Entry> {
+        self.services.record.all().unwrap()
     }
 
     /// An event of the app, and what comes of it in the next moment.

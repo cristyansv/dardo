@@ -60,6 +60,15 @@ impl Frame {
         self.details().as_ref().and_then(|d| d.captured)
     }
 
+    /// Where it changed, as x, y, width and height in its pixels, if the client
+    /// said so. Nothing changed: no size.
+    pub fn changed_area(&self) -> Option<[i64; 4]> {
+        match self.details().as_ref()?.changed_rect.as_deref()? {
+            [] => Some([0; 4]),
+            rect => rect.try_into().ok(),
+        }
+    }
+
     pub fn same_size(&self, other: &Frame) -> bool {
         (self.width, self.height) == (other.width, other.height)
     }
@@ -98,6 +107,24 @@ mod tests {
         assert_eq!(f.captured(), None);
         f.describe(meta(Some(99.9)));
         assert_eq!(f.captured(), Some(99.9));
+    }
+
+    #[test]
+    fn it_knows_where_it_changed_when_the_client_says_so() {
+        let f = Frame::new(vec![1], 10, 10, 5.0);
+        assert_eq!(f.changed_area(), None);
+        for (told, area) in [
+            (Some(vec![1, 2, 3, 4]), Some([1, 2, 3, 4])),
+            (Some(vec![]), Some([0; 4])),
+            (Some(vec![1, 2]), None),
+            (None, None),
+        ] {
+            f.describe(FrameMeta {
+                changed_rect: told,
+                ..meta(None)
+            });
+            assert_eq!(f.changed_area(), area);
+        }
     }
 
     #[test]

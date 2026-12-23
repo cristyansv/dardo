@@ -146,6 +146,15 @@ impl Command {
         self.keys().contains(&"return") || self.typed().is_some_and(has_line_break)
     }
 
+    /// Something on the screen changes, or it has done nothing: so it is with a
+    /// click and with Return.
+    pub fn has_to_show(&self) -> bool {
+        match &self.verb {
+            Verb::Click { .. } | Verb::Double(_) | Verb::Use(_, Deed::Press) => true,
+            _ => self.keys().contains(&"return"),
+        }
+    }
+
     /// The element of the list that the line names.
     pub fn target(&self) -> Option<&Target> {
         match &self.verb {

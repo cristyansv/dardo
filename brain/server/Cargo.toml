@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+dardo-data.workspace = true
 dardo-gate.workspace = true
 dardo-instant.workspace = true
 dardo-kernel.workspace = true

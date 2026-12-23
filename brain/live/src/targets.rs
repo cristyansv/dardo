@@ -1,9 +1,11 @@
 //! `@"Search button"` and `@t1` in a command line become the place they name.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::LazyLock;
 use std::time::Duration;
 
+use dardo_kernel::Frame;
 use dardo_lines::links::is_link;
 use dardo_lines::{Grammar, Point, Verb, verb_of};
 use regex::{Captures, Regex};
@@ -34,6 +36,8 @@ pub struct Targets {
     /// The last line opened a page. Until it is there, the browser shows only
     /// its own "Search Tabs" and "Address and search bar".
     page_comes: Cell<bool>,
+    /// The screenshot that whoever writes the lines has in front of them.
+    shown: RefCell<Option<Rc<Frame>>>,
     by_name: bool,
 }
 
@@ -43,8 +47,14 @@ impl Targets {
             finder,
             found: RefCell::default(),
             page_comes: Cell::default(),
+            shown: RefCell::default(),
             by_name: false,
         }
+    }
+
+    /// The next lines are written with this screenshot in front of them.
+    pub fn looks_at(&self, shown: Option<&Rc<Frame>>) {
+        self.shown.replace(shown.cloned());
     }
 
     /// For a model that cannot tell where in a screenshot something is: its
@@ -58,7 +68,7 @@ impl Targets {
 
     /// Look for something now, and give it a name (`t1`).
     pub async fn find(&self, target: &str) -> Option<(String, Found)> {
-        let found = self.finder.find(target, GLANCE, Fit::More).await?;
+        let found = self.finder.find(target, GLANCE, Fit::More, None).await?;
         Some((self.remember(found.clone()), found))
     }
 
@@ -118,7 +128,8 @@ impl Targets {
             .or(target.get(2))
             .expect("one of the three matched")
             .as_str();
-        let found = self.finder.find(words, PATIENCE, enough).await;
+        let shown = self.shown.borrow().clone();
+        let found = self.finder.find(words, PATIENCE, enough, shown.as_ref()).await;
         let found = found.ok_or_else(|| format!("could not find {words:?} on screen"))?;
         let at = found.at;
         self.remember(found);

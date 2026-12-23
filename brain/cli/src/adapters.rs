@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use dardo_data::{Notes, RunLog, TokensToday};
+use dardo_data::{Notes, Record, RunLog, TokensToday};
 use dardo_http::Http;
 use dardo_kernel::config::ConfigError;
 use dardo_kernel::{Config, Conversation, Model, Recognizer, Tokens, split_spec};
@@ -26,6 +26,7 @@ pub struct Adapters {
     claude_code: RefCell<HashMap<String, Rc<dyn Model>>>,
     tokens: Rc<TokensToday>,
     count: Count,
+    record: Rc<Record>,
 }
 
 impl Adapters {
@@ -34,6 +35,7 @@ impl Adapters {
         let tokens = Rc::new(TokensToday::in_folder(&config.data_dir));
         let sum = tokens.clone();
         Adapters {
+            record: Rc::new(Record::in_folder(&config.data_dir)),
             speech: push_to_talk(&config, &http),
             config,
             http,
@@ -72,12 +74,9 @@ impl Services for Adapters {
     }
 
     fn decider(&self, spec: &str) -> Judge {
-        let config = &self.config;
         let model = |model: &str| self.model_for(spec, model);
-        let judge = dardo_decide::make(spec, config, &self.http, model).map_err(|e| e.to_string())?;
-        let has_key = config.missing_key(spec).is_none();
-        let is_offline = matches!(&split_spec(spec).0[..], "local" | "heuristic" | "none");
-        Ok(Some(judge).filter(|_| has_key && !is_offline))
+        let judge = dardo_decide::make(spec, &self.config, &self.http, model).map_err(|e| e.to_string())?;
+        Ok(judge.filter(|_| self.config.missing_key(spec).is_none()))
     }
 
     fn speech(&self) -> Rc<dyn Recognizer> {
@@ -97,6 +96,10 @@ impl Services for Adapters {
             true => Rc::new(RunLog::start(&self.config.runs_dir, session)),
             false => Rc::new(()),
         }
+    }
+
+    fn record(&self) -> Rc<Record> {
+        self.record.clone()
     }
 
     fn tokens(&self) -> watch::Receiver<Tokens> {

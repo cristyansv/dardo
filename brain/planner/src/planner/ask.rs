@@ -168,6 +168,7 @@ impl Planner {
             },
         ) = (&self.runner, self.parts());
         let timing = StreamTiming::start();
+        journal.asks();
         let turn = Turn {
             messages,
             images,
@@ -191,29 +192,29 @@ impl Planner {
         };
         let table = runner.table();
         let elements = table.as_ref().map(|table| &table.elements);
-        let mut reply = Reply::new(frame, elements, settings, &runner.story);
+        let mut reply = Reply::new(frame, elements, settings, &runner.story, &**journal);
         let mut stream = self.minds.model.stream(turn);
         loop {
             let Ok(piece) = unless(runner.halt.asked(), stream.next()).await else {
                 break;
             };
             let now = clock.now();
+            if piece.is_some() {
+                journal.writes();
+            }
             match piece {
                 None => {
                     hand_over(reply.end(timing.truncated.get(), now)?);
                     break;
                 }
-                Some(piece) => match reply.feed(&piece?, now) {
-                    Ok(written) => hand_over(written),
-                    Err(_) => break,
-                },
+                Some(piece) => hand_over(reply.feed(&piece?, now)),
             }
         }
         let since = |t: Option<Instant>| t.map(|t| (t - timing.started).as_millis() as u64);
         journal.note(
             "reply",
             json!({
-                "text": reply.text(), "first_token_ms": since(timing.first_token()),
+                "text": reply.text, "first_token_ms": since(timing.first_token()),
                 "input_tokens": timing.input_tokens.get(), "cached_tokens": timing.cached_tokens.get(),
                 "output_tokens": timing.output_tokens.get(),
             }),

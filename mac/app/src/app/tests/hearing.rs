@@ -58,6 +58,54 @@ async fn live_fetches_it_and_waits_for_it() {
     assert_eq!((world.view().live_waits, world.sound.is_open()), (None, true));
 }
 
+/// It takes up to a second until its link is up. What they say to it before
+/// that is lost.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn with_a_headset_it_listens_only_once_that_hears() {
+    let world = World::ready().await;
+    world.wish(Wish::Talk(true)).await;
+    assert_eq!(world.scene().pill, "Listening", "one with a wire hears at once");
+    let is_silent = async |world: &World| {
+        world.sound.tell(Heard::Opened("AirPods".into()));
+        for _ in 0..20 {
+            world.speak(&[0]).await;
+            assert_eq!((world.view().talk, &*world.scene().pill), (Talk::Held, ""));
+        }
+    };
+    is_silent(&world).await;
+    world.sound.tell(Heard::Hears);
+    world.speak(&[1]).await;
+    assert_eq!(world.scene().pill, "Listening");
+    is_silent(&world).await;
+    // Whatever it was, the brain gets it.
+    world.let_go().await;
+    assert_eq!((world.brain().voice().len(), &*world.scene().pill), (41, ""));
+}
+
+/// The brain gets ready meanwhile.
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn who_unmutes_with_a_headset_hears_when_they_can_talk() {
+    let world = World::ready().await;
+    world.tap().await;
+    world.sound.tell(Heard::Opened("AirPods".into()));
+    world.speak(&[0]).await;
+    lives(&world).await;
+    world.speak(&[0]).await;
+    let says = |world: &World| (world.scene().pill, world.scene().bubble);
+    assert_eq!((begins(&world), says(&world)), (1, (String::new(), None)));
+    world.sound.tell(Heard::Hears);
+    settle().await;
+    assert_eq!(says(&world), ("Listening".into(), Some("Listening".into())));
+
+    // It hangs up while the agent works, and is called once more.
+    world.label("Working").await;
+    world.sound.tell(Heard::Opened("AirPods".into()));
+    world.speak(&[0]).await;
+    world.sound.tell(Heard::Hears);
+    world.speak(&[1]).await;
+    assert_eq!(world.scene().pill, "Working");
+}
+
 /// They work at a screen on the desk, and their headset is in its case.
 #[tokio::test(flavor = "local", start_paused = true)]
 async fn behind_a_closed_lid_it_says_that_it_cannot_hear_them() {
@@ -83,6 +131,7 @@ async fn behind_a_closed_lid_it_says_that_it_cannot_hear_them() {
 
     // Their headset is there.
     world.sound.tell(Heard::Opened("AirPods".into()));
+    world.sound.tell(Heard::Hears);
     world.speak(&[1]).await;
     assert_eq!((begins(&world), world.view().live_waits), (1, None));
     assert_eq!(world.scene().pill, "Listening");

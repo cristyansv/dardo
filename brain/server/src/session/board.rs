@@ -17,6 +17,8 @@ pub enum Ending {
     /// The model needs an answer from the user, who gives it with a new task.
     Asked,
     Stopped,
+    /// Stopped for what the user asked for next. It may go on after that.
+    MadeRoom,
 }
 
 pub struct Board {
@@ -25,7 +27,7 @@ pub struct Board {
     /// Tasks the user asked for in the app. The others are a model's or
     /// another program's, and the app does not remember them.
     by_user: RefCell<Vec<u64>>,
-    /// The last ending of each task that ran.
+    /// The last ending of each task that ran, also of one that runs again.
     endings: RefCell<HashMap<u64, Ending>>,
     sent: RefCell<HashMap<u64, TaskUpdated>>,
     current: Cell<Option<u64>>,
@@ -68,7 +70,6 @@ impl Board {
     /// A task runs again.
     pub fn resume(&self, id: u64) {
         self.tasks.activate(id);
-        self.endings.borrow_mut().remove(&id);
         self.current.set(Some(id));
     }
 
@@ -100,7 +101,7 @@ impl Board {
 
     pub fn describe(&self, id: u64) -> Option<TaskUpdated> {
         let task = self.tasks.get(id)?;
-        let stopped = self.ending(id) == Some(Ending::Stopped);
+        let stopped = matches!(self.ending(id), Some(Ending::Stopped | Ending::MadeRoom));
         Some(TaskUpdated {
             task_id: id.into(),
             state: if stopped { "stopped" } else { task.status.as_str() }.into(),
@@ -119,7 +120,7 @@ impl Board {
     pub fn report(&self, id: u64) -> Option<Value> {
         let finished = self.tasks.get(id)?.status == Status::Done;
         let outcome = match self.ending(id) {
-            Some(Ending::Stopped) => Some("stopped"),
+            Some(Ending::Stopped | Ending::MadeRoom) => Some("stopped"),
             Some(Ending::Asked) if finished => Some("needs_input"),
             _ if finished => Some("completed"),
             _ => None,
@@ -135,8 +136,14 @@ impl Board {
         tasks.iter().filter_map(|task| self.report(task.id)).collect()
     }
 
+    /// The user asked for something else when it last ran, and it was not done.
+    pub fn made_room(&self, id: u64) -> bool {
+        self.endings.borrow().get(&id) == Some(&Ending::MadeRoom)
+    }
+
     fn ending(&self, id: u64) -> Option<Ending> {
-        self.endings.borrow().get(&id).copied()
+        let runs = self.current() == Some(id);
+        self.endings.borrow().get(&id).copied().filter(|_| !runs)
     }
 
     /// Tell the app about every task that changed since it last heard of it.
@@ -243,13 +250,16 @@ mod tests {
             (Ending::Done, "done", "completed"),
             (Ending::Asked, "done", "needs_input"),
             (Ending::Stopped, "stopped", "stopped"),
+            (Ending::MadeRoom, "stopped", "stopped"),
         ] {
             board.resume(model);
             board.end(model, how);
             assert_eq!(ended(model), (json!(state), json!(outcome)));
+            assert_eq!(board.made_room(model), how == Ending::MadeRoom);
         }
         board.resume(model);
         assert_eq!(ended(model), (json!("active"), Value::Null));
+        assert!(board.made_room(model), "whoever does it now has to know");
         assert_eq!(board.reports(1).len(), 1);
         assert!(board.report(99).is_none() && board.describe(99).is_none());
     }

@@ -1,13 +1,15 @@
 [package]
 name = "dardo-data"
-description = "What Dardo keeps in files of the user: the notes about apps, the logs of its sessions, the tokens of today, a report on the data folder, and the Mac app's check of itself"
+description = "What Dardo keeps in files of the user: the notes about apps, the logs of its sessions, the record of what they asked for, the tokens of today, a report on the data folder, the Mac app's check of itself, and their voice if they want it recorded"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [dependencies]
+dardo-gate.workspace = true
 dardo-kernel.workspace = true
+dardo-lines.workspace = true
 dardo-planner.workspace = true
 dardo-text.workspace = true
 libc.workspace = true

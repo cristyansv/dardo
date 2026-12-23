@@ -16,7 +16,6 @@ pub struct Plan {
     pub ask_first: bool,
     /// What they say is done at once, though they may go on.
     pub ultra_fast: bool,
-    pub drawing: bool,
     /// The model finds its drawings in the pictures.
     pub drawings_seen: bool,
     /// Dardo's own windows are in the pictures too.
@@ -31,9 +30,8 @@ impl Plan {
             only_app: settings.only_app.clone(),
             ask_first: settings.ask_first,
             ultra_fast: settings.ultra_fast,
-            drawing: settings.drawing,
             // Nothing of Dardo is in the pictures of one app.
-            drawings_seen: settings.drawing && settings.drawings_seen && settings.only_app.is_none(),
+            drawings_seen: settings.drawings_seen && settings.only_app.is_none(),
             sees_itself: settings.sees_itself,
         }
     }
@@ -46,24 +44,11 @@ impl Plan {
         }
     }
 
-    /// Whether a session with this plan is good for that one too. To stop
-    /// drawing takes no other session.
-    pub fn serves(&self, wanted: &Plan) -> bool {
-        let drawing = if wanted.drawing { wanted } else { self };
-        let as_drawn = Plan {
-            drawing: drawing.drawing,
-            drawings_seen: drawing.drawings_seen,
-            ..wanted.clone()
-        };
-        *self == as_drawn
-    }
-
     pub fn greeting(&self) -> SessionCreate {
         let mut modes = vec![Mode::DryRun];
         modes.extend(Some(self.mode).filter(|mode| *mode != Mode::DryRun));
         let mut can = CAPABILITIES.to_vec();
-        can.extend(["ax.at", "ax.focus", "ax.app", "countdown", "tokens"]);
-        can.extend(self.drawing.then_some("draw"));
+        can.extend(["ax.at", "ax.focus", "ax.app", "countdown", "tokens", "draw"]);
         can.extend(self.drawings_seen.then_some("draw.visible"));
         SessionCreate {
             client: Some("Dardo.app".into()),
@@ -115,7 +100,7 @@ mod tests {
     }
 
     #[test]
-    fn it_draws_only_when_the_user_lets_it_and_sees_it_only_on_the_whole_screen() {
+    fn it_sees_its_drawings_only_on_the_whole_screen() {
         let can = |change: &dyn Fn(&mut Settings)| {
             let mut settings = Settings::default();
             change(&mut settings);
@@ -127,28 +112,6 @@ mod tests {
         assert_eq!(can(&|_| {}), ["draw", "draw.visible"]);
         assert_eq!(can(&|settings| settings.drawings_seen = false), ["draw"]);
         assert_eq!(can(&|settings| settings.only_app = Some("Notes".into())), ["draw"]);
-        assert!(can(&|settings| settings.drawing = false).is_empty());
-    }
-
-    #[test]
-    fn only_to_draw_less_takes_no_other_session() {
-        let plan = |change: &dyn Fn(&mut Settings)| {
-            let mut settings = Settings::default();
-            change(&mut settings);
-            Plan::of(&settings)
-        };
-        let usual = plan(&|_| {});
-        let still = plan(&|settings| settings.drawing = false);
-        assert!(usual.serves(&usual) && usual.serves(&still));
-        assert!(!still.serves(&usual));
-        assert!(!usual.serves(&plan(&|settings| settings.drawings_seen = false)));
-        assert!(!usual.serves(&plan(&|settings| settings.ask_first = true)));
-        assert!(!usual.serves(&plan(&|settings| settings.ultra_fast = true)));
-        let elsewhere = plan(&|settings| {
-            settings.drawing = false;
-            settings.only_app = Some("Notes".into());
-        });
-        assert!(!usual.serves(&elsewhere));
     }
 
     #[test]

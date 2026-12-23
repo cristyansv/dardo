@@ -25,6 +25,7 @@ use crate::elements::ElementStore;
 use crate::forecast::Forecast;
 use crate::hands::{Hands, Line, LineId, Ran, Report};
 use crate::hold::FrameHold;
+use crate::journal::Journal;
 use crate::reaction::Posted;
 use crate::runner::{Parts, Runner};
 use crate::settings::Settings;
@@ -206,6 +207,7 @@ pub struct World {
     pub hold: Rc<FrameHold>,
     pub elements: Rc<ElementStore>,
     pub tasks: Rc<Tasks>,
+    pub journal: Rc<dyn Journal>,
     pub clock: SessionClock,
 }
 
@@ -235,6 +237,7 @@ impl World {
             hold: Rc::default(),
             elements: Rc::default(),
             tasks: Rc::default(),
+            journal: Rc::new(()),
             clock,
         }
     }
@@ -260,7 +263,7 @@ impl World {
                 hold: self.hold.clone(),
                 elements: self.elements.clone(),
                 tasks: self.tasks.clone(),
-                journal: Rc::new(()),
+                journal: self.journal.clone(),
                 forecast: Rc::new(RefCell::new(Forecast::new(self.settings.platform))),
                 clock: self.clock,
             },

@@ -30,8 +30,6 @@ pub struct Stage {
     board: Board,
     label: Label,
     microphone: bool,
-    /// The user turned drawing off.
-    paused: bool,
     rings: u64,
 }
 
@@ -55,7 +53,6 @@ impl Stage {
             board: Board::default(),
             label: Label::Listening,
             microphone: false,
-            paused: false,
             rings: 0,
         };
         (stage, seen)
@@ -80,9 +77,6 @@ impl Stage {
     /// The parts of what the user asked for, all of them each time, and how many
     /// are done: from the first one. The agent is at the next one.
     pub fn plan(&mut self, steps: &[String], done: usize, now: Instant) {
-        if self.paused {
-            return;
-        }
         let steps: Arc<[String]> = steps.iter().map(|step| signs(&plain(step))).collect();
         let (done, label) = (done.min(steps.len()), self.label);
         self.change(|scene| match &mut scene.plan {
@@ -99,6 +93,12 @@ impl Stage {
             let label = if open { Label::Listening } else { self.label };
             self.change(|scene| scene.moods.label(label, open, now));
         }
+    }
+
+    /// Whether an open microphone hears by now. Until then the companion is
+    /// awake and says nothing, or the user would talk to nobody.
+    pub fn hears(&mut self, hears: bool, now: Instant) {
+        self.change(|scene| scene.moods.hears(hears, now));
     }
 
     /// How loud the user speaks, from 0 to 1.
@@ -314,7 +314,6 @@ impl Stage {
                 self.change(Scene::close_plan);
                 None
             }
-            Touch::Pause => return self.pause(true, now),
             Touch::Yes | Touch::No => {
                 self.answered(*touch == Touch::Yes, now);
                 None
@@ -517,6 +516,11 @@ mod tests {
         world.stage.microphone(true, world.start);
         world.stage.microphone(false, world.start);
         assert_eq!(world.mood(0), Mood::Thinking, "back to what the agent does");
+        world.stage.hears(false, world.start);
+        world.stage.microphone(true, world.start);
+        assert_eq!(world.mood(0), Mood::Waking, "the keys are not dead");
+        world.stage.hears(true, world.start);
+        assert_eq!(world.mood(0), Mood::Listening);
     }
 
     #[test]
@@ -841,9 +845,6 @@ mod tests {
         assert_eq!(list(&world, 94_800), None, "all of it is done");
         world.stage.plan(&[], 0, world.at(95_000));
         assert_eq!(world.scene().plan, None, "there is nothing to do");
-        world.stage.pause(true, world.at(96_000));
-        plan(&mut world, 0, 96_000);
-        assert_eq!(list(&world, 96_000), None, "they want nothing on their screen");
     }
 
     #[test]

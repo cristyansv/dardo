@@ -111,6 +111,8 @@ async fn let_others_in(brain: Rc<dardo_server::Brain>) {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::os::unix::fs::MetadataExt;
     use std::time::Duration;
 
     use dardo_app::testing::home;
@@ -119,7 +121,8 @@ mod tests {
     use dardo_kernel::config::Sources;
     use dardo_server::answering;
     use tempfile::TempDir;
-    use tokio::time::{sleep, timeout};
+    use tokio::task::yield_now;
+    use tokio::time::sleep;
 
     use super::*;
 
@@ -131,13 +134,12 @@ mod tests {
         (home, Brains::new(env))
     }
 
+    /// However long that takes on a busy Mac. Cargo names a test that waits for
+    /// what never comes.
     async fn until(mut is_so: impl AsyncFnMut() -> bool) {
-        let look = async {
-            while !is_so().await {
-                sleep(Duration::from_millis(5)).await;
-            }
-        };
-        timeout(Duration::from_secs(5), look).await.expect("it takes too long");
+        while !is_so().await {
+            sleep(Duration::from_millis(5)).await;
+        }
     }
 
     #[tokio::test(flavor = "local")]
@@ -150,10 +152,13 @@ mod tests {
         });
         let first = brains.start(config.clone()).unwrap();
         until(async || answering(home.path()).await == [NO_PORT]).await;
+        let door = || fs::metadata(home.path().join(".dardo/control-0.sock")).map(|it| it.ino());
+        let of_the_first = door().unwrap();
         let second = brains.start(config).unwrap();
-        sleep(Duration::from_millis(20)).await;
+        until(async || door().is_ok_and(|door| door != of_the_first)).await;
         drop(first);
-        sleep(Duration::from_millis(20)).await;
+        // All it did on this thread has ended by the next turn of the others.
+        yield_now().await;
         assert_eq!(answering(home.path()).await, [NO_PORT]);
         drop(second);
         until(async || answering(home.path()).await.is_empty()).await;

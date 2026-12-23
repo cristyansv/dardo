@@ -9,7 +9,7 @@ use crate::forecast::Planned;
 use crate::hands::Ran;
 use crate::reaction::Posted;
 use crate::refusal::{self, Refusal};
-use crate::story::How;
+use crate::story::{Ended, How};
 
 /// What the model is told when the user said something else than yes or no.
 const INSTEAD: &str = "The user was asked about your last command and said something else: read it there. If it asks \
@@ -138,7 +138,14 @@ impl Runner {
             "line",
             json!({"line": cmd.to_string(), "on": on, "how": how.to_string()}),
         );
-        self.story.ended(cmd, on, how, posted);
+        let line = Ended {
+            line: cmd.written.clone(),
+            on,
+            how,
+            posted,
+        };
+        self.parts.journal.ended(cmd, &line);
+        self.story.ended(line);
     }
 
     /// After a line failed: go on, let the model try another way, or stop.

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use dardo_kernel::decider::{Answer, Kind};
 use dardo_kernel::{Decider, Observation, Question};
-use dardo_live::{Act, Eyes, Finder};
+use dardo_live::{Eyes, Finder};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
@@ -45,13 +45,10 @@ impl Check {
     }
 
     async fn probability(&self, question: &str) -> Result<f64, String> {
-        let frame = match self.pace.acted().filter(|ended| ended.elapsed() < SETTLED) {
-            Some(ended) => {
-                let posted = self.eyes.at(ended);
-                self.eyes.look_after(Act { posted, opened: false }).await
-            }
-            None => self.eyes.look(),
-        };
+        if let Some(ended) = self.pace.acted().filter(|ended| ended.elapsed() < SETTLED) {
+            self.eyes.settled(self.eyes.at(ended).into()).await;
+        }
+        let frame = self.eyes.look();
         let frame = frame.ok_or_else(|| format!("the screen cannot be shown now: {}", self.eyes.why_not()))?;
         let question = [Question {
             name: "check".into(),

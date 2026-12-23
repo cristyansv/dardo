@@ -14,9 +14,18 @@ const KEPT: usize = 12;
 const MAX_CHARS: usize = 200;
 /// Of all of it together.
 const MAX_CONTEXT: usize = 1500;
-/// What follows is what they want.
-const REMEMBER: [&str; 3] = ["remember that ", "remember: ", "remember "];
-const PREFERENCES: [&str; 9] = [
+/// What follows is what they want. Who types leaves accents out.
+const REMEMBER: [&str; 8] = [
+    "remember that ",
+    "remember: ",
+    "remember ",
+    "recuerda que ",
+    "acuérdate de que ",
+    "acuérdate de ",
+    "acuerdate de que ",
+    "acuerdate de ",
+];
+const PREFERENCES: [&str; 12] = [
     "i prefer ",
     "i always ",
     "i never ",
@@ -26,6 +35,9 @@ const PREFERENCES: [&str; 9] = [
     "always ",
     "never ",
     "my name is ",
+    "prefiero ",
+    "a partir de ahora ",
+    "a partir de ahora, ",
 ];
 
 /// An older app wrote when, too.
@@ -149,6 +161,25 @@ mod tests {
     }
 
     #[test]
+    fn it_knows_what_they_prefer_in_spanish_too() {
+        for (said, preference) in [
+            ("Prefiero Arc", "Prefiero Arc"),
+            ("Recuerda que uso Arc", "uso Arc"),
+            ("acuérdate de que uso Arc", "uso Arc"),
+            ("Acuérdate de cerrar Arc", "cerrar Arc"),
+            ("acuerdate de cerrar Arc", "cerrar Arc"),
+            ("a partir de ahora usa Arc", "a partir de ahora usa Arc"),
+            ("A partir de ahora, usa Arc.", "A partir de ahora, usa Arc."),
+        ] {
+            let lines = after(&[said]).lines();
+            assert_eq!(lines[0], format!("Stated preferences: {preference}"), "{said}");
+        }
+        for said in ["abre Arc", "recuérdame que llame a Ana"] {
+            assert_eq!(after(&[said]).preferences, [], "{said}");
+        }
+    }
+
+    #[test]
     fn little_is_kept() {
         let long = "é".repeat(300);
         let many: Vec<String> = (0..30).map(|n| format!("I like {n} {long}")).collect();
@@ -165,6 +196,8 @@ mod tests {
             "my Password is hunter2",
             "remember the API key",
             "recuerda que mi contraseña es hunter2",
+            "acuérdate de que el pin es 1234",
+            "a partir de ahora la clave es hunter2",
             "la CLAVE del wifi es hunter2",
             "el código es 123456",
             "mein Passwort ist hunter2",

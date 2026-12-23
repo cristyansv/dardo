@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use dardo_http::testing::{Answer, StubServer};
 use dardo_kernel::config::Env;
-use dardo_kernel::{Delta, Frame, Message, Model, ModelError, Role, StreamTiming, Turn};
+use dardo_kernel::{Frame, Message, Model, ModelError, Role, StreamTiming, Turn};
 use futures_util::TryStreamExt;
 use serde_json::Value;
 
@@ -24,7 +24,7 @@ pub async fn reply_to(
     text: &str,
     images: &[Rc<Frame>],
     timing: &StreamTiming,
-) -> Result<Vec<Delta>, ModelError> {
+) -> Result<Vec<String>, ModelError> {
     let messages = [Message::new(Role::System, "SYS"), Message::new(Role::User, text)];
     model
         .stream(Turn {
@@ -38,10 +38,8 @@ pub async fn reply_to(
 }
 
 pub async fn text_of(model: &dyn Model, images: &[Rc<Frame>]) -> String {
-    let pieces = reply_to(model, "go", images, &StreamTiming::start())
-        .await
-        .expect("a reply");
-    pieces.into_iter().map(|d| d.text).collect()
+    let pieces = reply_to(model, "go", images, &StreamTiming::start()).await;
+    pieces.expect("a reply").concat()
 }
 
 /// The tokens it read, those of them that it had kept, and those it wrote.

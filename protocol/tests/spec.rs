@@ -208,6 +208,7 @@ fn client_payloads_round_trip_with_every_field() {
     check::<AxElements>(&s, "AXElements");
     check::<AxResult>(&s, "AXResult");
     check::<MemorySet>(&s, "MemorySet");
+    check::<RecordSet>(&s, "RecordSet");
     check::<AnswerInsert>(&s, "AnswerInsert");
     check::<DrawEvent>(&s, "DrawEvent");
 }

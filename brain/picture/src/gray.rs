@@ -45,6 +45,15 @@ impl Gray {
         changed as f64 / (area.width() * area.height()) as f64
     }
 
+    /// Whether something can be told apart in the area: two of its pixels
+    /// differ by more than `by` levels.
+    pub fn has_marks(&self, area: Area, by: u8) -> bool {
+        let rows = (area.top..area.bottom).map(|y| y * self.width);
+        let levels = rows.flat_map(|row| &self.levels[row + area.left..row + area.right]);
+        let (darkest, brightest) = levels.fold((u8::MAX, 0), |(low, high), level| (low.min(*level), high.max(*level)));
+        brightest.saturating_sub(darkest) > by
+    }
+
     /// The smallest area with every pixel that differs by more than `by`
     /// levels from the one in a picture of the same size.
     pub fn difference(&self, other: &Gray, by: u8) -> Option<Area> {
@@ -106,6 +115,15 @@ mod tests {
         );
         assert_eq!(before.changed(&before, before.whole(), 0), 0.0);
         assert!(Gray::from_jpeg(b"not a jpeg").is_err());
+    }
+
+    #[test]
+    fn says_whether_an_area_is_plain() {
+        let gray = Gray::from_jpeg(&picture(64, 48, Area::within(16, 8, 32, 32, 64, 48)).to_jpeg(95)).unwrap();
+        for (x, w, has_marks) in [(0, 8, false), (24, 8, false), (8, 16, true)] {
+            let area = Area::within(x, 16, w, 8, 64, 48).unwrap();
+            assert_eq!(gray.has_marks(area, 24), has_marks, "{x}");
+        }
     }
 
     #[test]

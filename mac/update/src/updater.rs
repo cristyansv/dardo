@@ -1,7 +1,7 @@
 //! All of it together: looks, gets what is newer, checks it, and puts it in
 //! the place of this app.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::fs;
 use std::io;
 use std::path::PathBuf;
@@ -47,6 +47,8 @@ struct Parts {
     folder: Folder,
     releases: Releases,
     mac: Arc<dyn Mac>,
+    /// Of this app, once somebody had to know.
+    signer: OnceCell<Signer>,
     /// Since the last look. One that is coming is here already.
     known: RefCell<Option<Update>>,
     /// Somebody wants to know now.
@@ -72,6 +74,7 @@ impl Updater {
             folder: Folder::new(setting.folder),
             releases: setting.releases,
             mac: setting.mac,
+            signer: OnceCell::new(),
             known: RefCell::default(),
             wanted: Notify::new(),
         }))
@@ -128,9 +131,15 @@ impl Updates for Updater {
 }
 
 impl Parts {
+    /// It stays the same for as long as the app runs, and to ask starts a
+    /// program. Without an answer it is asked again.
     async fn signer(&self) -> Option<Signer> {
-        let (mac, app) = (self.mac.clone(), self.app.clone());
-        off_thread(move || mac.signer(&app)).await
+        if self.signer.get().is_none() {
+            let (mac, app) = (self.mac.clone(), self.app.clone());
+            let signer = off_thread(move || mac.signer(&app)).await?;
+            let _ = self.signer.set(signer);
+        }
+        self.signer.get().cloned()
     }
 
     /// The answer is a newer version that is not here yet.

@@ -9,6 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::panic::AssertUnwindSafe;
 use std::rc::{Rc, Weak};
 
+use dardo_data::By;
 use dardo_gate::{AskedFor, is_an_answer};
 use dardo_kernel::job::unless;
 use dardo_kernel::model::Space;
@@ -24,11 +25,12 @@ use tokio::time::sleep;
 pub use self::wanted::{How, Wanted, What};
 use super::asked::{Asked, Cause};
 use super::board::Ending;
-use super::floor::Turn;
+use super::floor::{Stop, Turn};
 use super::instant::{self, Instant};
 use super::memory::Memory;
 use super::refusal::{BUSY, Refusal, check_key, is_scripted};
-use super::workplace::{Cut, MADE_ROOM, Workplace};
+use super::trace::Came;
+use super::workplace::{Cut, Workplace};
 use crate::services::Judge;
 
 /// What the user did to the drawings since the last task, in lines.
@@ -93,7 +95,7 @@ impl Planning {
             _ => self.make_room().await,
         };
         self.start(wanted)?;
-        self.left.set(before.filter(|&task| self.made_room(task)));
+        self.left.set(before.filter(|&task| self.place.board.made_room(task)));
         Ok(())
     }
 
@@ -106,15 +108,9 @@ impl Planning {
         theirs
     }
 
-    /// That is how it ended.
-    pub fn made_room(&self, task: u64) -> bool {
-        let notes = self.place.board.describe(task).and_then(|task| task.notes);
-        notes.iter().flatten().last().is_some_and(|note| note == MADE_ROOM)
-    }
-
     pub fn start(self: &Rc<Self>, wanted: Wanted) -> Result<Started, Refusal> {
         let place = &self.place;
-        let turn = place.floor.take().ok_or(BUSY)?;
+        let turn = place.floor.take_for(wanted.trace.clone()).ok_or(BUSY)?;
         if matches!(&wanted.what, What::New { title, .. } if title.trim().is_empty()) {
             return Err("empty task".into());
         }
@@ -220,20 +216,24 @@ impl Planning {
             }
         };
         let ending = AssertUnwindSafe(work).catch_unwind().await;
-        let ending = ending.unwrap_or_else(|_| self.gave_up(task, "task", "Task failed".into()));
+        let mut ending = ending.unwrap_or_else(|_| self.gave_up(task, "task", "Task failed".into()));
         let stop = turn.stop();
-        if stop.as_deref() == Some(MADE_ROOM) {
-            self.place.board.note(task, MADE_ROOM);
+        if ending == Ending::Stopped && stop == Some(Stop::MadeRoom) {
+            self.place.board.note(task, Stop::MadeRoom.as_str());
+            ending = Ending::MadeRoom;
         }
         self.place.board.end(task, ending);
+        self.record(task, ending, stop, turn.trace());
         self.place.forgot();
         drop(turn);
         // This one needed no model that could go on with it.
         if let Some(left) = self.left.take().filter(|_| stop.is_none()) {
             // What they had asked for may be done, so they hear of it now.
-            let asked = AskedFor::default().in_the_tongue_of(&self.title(left));
+            let title = self.title(left);
+            let asked = AskedFor::default().in_the_tongue_of(&title);
             let again = Wanted {
                 asked: Some(asked),
+                trace: self.place.orders(&title, By::Again, Came::now(self.place.clock)),
                 ..Wanted::again(left)
             };
             // It has ended, and says why.
@@ -242,7 +242,7 @@ impl Planning {
         self.get_ready().await;
     }
 
-    fn title(&self, task: u64) -> String {
+    pub fn title(&self, task: u64) -> String {
         self.place.board.tasks.get(task).map(|t| t.title).unwrap_or_default()
     }
 
@@ -351,7 +351,7 @@ impl Planning {
         let mut hints = self.drawing_news.take();
         let tried = self.tried.take().filter(|(of, _)| *of == task);
         hints.extend(tried.map(|(_, line)| format!("This was tried before you, and it did not work: {line}")));
-        hints.extend(self.made_room(task).then(|| format!("{AGAIN} {NOT_TWICE}")));
+        hints.extend(place.board.made_room(task).then(|| format!("{AGAIN} {NOT_TWICE}")));
         hints.extend(self.left.take().map(|left| {
             format!(
                 "This request stopped another one of theirs that was at work: {:?}. When it is about that, do them as \
@@ -396,7 +396,7 @@ mod tests {
     use dardo_kernel::decider::NOTHING_TO_SEE;
     use dardo_kernel::model::Cause;
     use dardo_kernel::testing::{Reply, ScriptedModel};
-    use dardo_kernel::{Config, Delta, Model, ModelError, Turn as Asked};
+    use dardo_kernel::{Config, Model, ModelError, Turn as Asked};
     use dardo_protocol::Origin;
     use dardo_text::text::len;
     use futures_util::future::join;
@@ -670,7 +670,7 @@ mod tests {
             "broken:m"
         }
 
-        fn stream<'a>(&'a self, _: Asked<'a>) -> LocalBoxStream<'a, Result<Delta, ModelError>> {
+        fn stream<'a>(&'a self, _: Asked<'a>) -> LocalBoxStream<'a, Result<String, ModelError>> {
             panic!("a bug")
         }
     }

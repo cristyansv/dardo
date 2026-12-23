@@ -2,12 +2,13 @@
 
 use std::rc::{Rc, Weak};
 
+use dardo_data::End;
 use dardo_gate::{Question, Reply};
 use dardo_instant::{Last, is_dictation, is_unfinished};
 use dardo_kernel::Model;
 use dardo_kernel::redact::redact;
 use dardo_lines::{Element, Point};
-use dardo_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, Order, Ordered, Plan};
+use dardo_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, Note, Order, Ordered, Plan};
 use dardo_planner::Ended;
 use dardo_protocol::brain::{InkDraw, InkShape, LiveActivity, LiveTranscript, PlanUpdated, Speaker, Unread};
 use dardo_protocol::{Origin, Say, TaskUpdated, ev};
@@ -16,12 +17,14 @@ use futures_util::future::LocalBoxFuture;
 use serde_json::{Value, json};
 
 use super::asked::{Asked, end};
+use super::board::Board;
 use super::floor::Turn;
 use super::instant::{Instant, first_step};
 use super::live::LiveMode;
 use super::planning::{Planning, Wanted};
 use super::refusal::BUSY;
-use super::workplace::{By, MADE_ROOM, Workplace, needs_an_app};
+use super::spoken::Spoken;
+use super::workplace::{By, Workplace, needs_an_app};
 
 /// The model reads about this many tasks.
 const TASKS: usize = 8;
@@ -39,6 +42,7 @@ pub struct LiveDesk {
     /// turn.
     pub turn: Option<Rc<Turn>>,
     pub asked: Rc<Asked>,
+    pub spoken: Rc<Spoken>,
     /// Where the conversation is held that this desk is for. A task has none.
     pub live: Weak<LiveMode>,
 }
@@ -60,6 +64,7 @@ impl LiveDesk {
 
 impl Desk for LiveDesk {
     fn tell(&self, news: News) {
+        self.spoken.hears(&news);
         let wire = &self.place.client.wire;
         match news {
             News::Talking(active) => wire.talks(Speaker::User, active),
@@ -110,6 +115,10 @@ impl Desk for LiveDesk {
         }
     }
 
+    fn note(&self, note: Note<'_>) {
+        self.spoken.notes(note);
+    }
+
     fn begins(&self) {
         self.place.begins();
     }
@@ -125,12 +134,12 @@ impl Desk for LiveDesk {
 
     fn order(&self, words: &str) -> Option<Order> {
         let order = Instant::read(words, None, true, &self.place)?;
-        let place = self.place.clone();
+        let (place, spoken) = (self.place.clone(), self.spoken.clone());
         // "Send it" may go on with "to Ana". Ultra fast it does not wait for
         // that.
         let is_harmless = order.is_harmless() || place.terms.ultra_fast && order.sends();
         let run = Box::pin(async move {
-            let Some(turn) = place.floor.take() else {
+            let Some(turn) = place.floor.take_for(spoken.trace()) else {
                 return Ordered::Failed(order.give_back(&place, BUSY.into()));
             };
             // Before its lines: a text asks the app what has the keys.
@@ -167,7 +176,7 @@ impl Desk for LiveDesk {
     fn take_turn(&self) -> Option<Box<dyn ActingTurn>> {
         let turn = match &self.turn {
             Some(turn) => turn.clone(),
-            None => Rc::new(self.place.floor.take()?),
+            None => Rc::new(self.place.floor.take_for(self.spoken.works())?),
         };
         let (place, asked) = (self.place.clone(), self.asked.clone());
         Some(Box::new(LiveTurn { place, turn, asked }))
@@ -176,6 +185,7 @@ impl Desk for LiveDesk {
     fn delegate(&self, job: &str) -> Result<Delegated, String> {
         let wanted = Wanted {
             asked: Some(self.asked.cause().asked),
+            trace: self.spoken.trace(),
             ..Wanted::new(job, Origin::Model)
         };
         let started = self.planning.start(wanted);
@@ -184,18 +194,17 @@ impl Desk for LiveDesk {
             place: self.place.clone(),
             task: Some(started.task),
         };
-        let planning = self.planning.clone();
         Ok(Delegated {
             task: started.task,
             ended: Box::pin(async move {
                 let _ = started.work.await;
                 working.task = None;
-                if planning.made_room(started.task) {
+                let place = &working.place;
+                if place.board.made_room(started.task) {
                     // Nobody can take it up again before that.
-                    working.place.floor.is_free().await;
+                    place.floor.is_free().await;
                 }
-                let task = working.place.board.describe(started.task);
-                how_it_ended(&task.expect("it is on the list"))
+                how_it_ended(&place.board, started.task)
             }),
         })
     }
@@ -213,14 +222,16 @@ impl Desk for LiveDesk {
     }
 
     fn stop(&self) -> LocalBoxFuture<'_, ()> {
+        self.place.traces.stopped(End::ByVoice, &self.spoken.trace());
         Box::pin(self.place.halt("the user said stop"))
     }
 
     fn make_room(&self) -> LocalBoxFuture<'_, Option<String>> {
         Box::pin(async {
             let task = self.planning.make_room().await?;
-            let task = self.place.board.describe(task)?;
-            Some(format!("Their request {:?} ended: {}", task.title, how_it_ended(&task)))
+            let board = &self.place.board;
+            let title = board.tasks.get(task)?.title;
+            Some(format!("Their request {title:?} ended: {}", how_it_ended(board, task)))
         })
     }
 
@@ -238,14 +249,15 @@ impl Desk for LiveDesk {
 }
 
 /// What the model is told of a task that is over.
-fn how_it_ended(task: &TaskUpdated) -> String {
-    let note = task.notes.iter().flatten().last().map_or("", |note| note);
-    let next = match task.state.as_str() {
-        _ if note == MADE_ROOM => LEFT_OVER,
+fn how_it_ended(board: &Board, task: u64) -> String {
+    let TaskUpdated { state, notes, .. } = board.describe(task).expect("it is on the list");
+    let note = notes.iter().flatten().last().map_or("", |note| note);
+    let next = match state.as_str() {
+        _ if board.made_room(task) => LEFT_OVER,
         "done" | "stopped" if !note.is_empty() => HAS_READ,
         _ => "",
     };
-    format!("{}: {note}{next}", task.state)
+    format!("{state}: {note}{next}")
 }
 
 fn said(role: Speaker, words: &str, complete: bool) -> LiveTranscript {

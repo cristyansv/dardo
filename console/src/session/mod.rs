@@ -70,13 +70,13 @@ impl Client {
     pub fn new(terms: Terms, link: Link, backends: Backends, user: UserMonitor) -> Client {
         link.wire.tell(ev::SESSION_CREATE, &terms.greeting());
         Client {
+            due: link.now(),
             terms,
             link,
             backends,
             user,
             arbiter: InputArbiter::default(),
             shown: Shown::default(),
-            due: Instant::now(),
             expects: None,
             seen: None,
             hidden: false,
@@ -108,11 +108,11 @@ impl Client {
     /// that long. An error ends the session.
     pub fn pump(&mut self, within: Duration) -> Result<Option<BrainEvent>, String> {
         self.heed_the_user();
-        if self.due <= Instant::now() {
+        if self.due <= self.link.now() {
             self.show()?;
         }
         let first = self.wake.map_or(self.due, |wake| wake.min(self.due));
-        self.hear(within.min(first.saturating_duration_since(Instant::now())))
+        self.hear(within.min(first.saturating_duration_since(self.link.now())))
     }
 
     /// What there is to tell the user since it was last asked: what was done,

@@ -449,8 +449,10 @@ impl FakeSound {
 }
 
 impl Sound for FakeSound {
+    /// One with a wire, which hears as soon as it is open.
     fn listen(&self, input: Option<&str>) -> (Running, UnboundedReceiver<Heard>) {
         let (told, heard) = unbounded_channel();
+        told.send(Heard::Hears).unwrap();
         self.opened.borrow_mut().push(input.map(String::from));
         // One at a time has its own place.
         let place = &self.microphone;

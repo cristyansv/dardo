@@ -33,6 +33,8 @@ pub struct TestMac {
     time: Arc<Mutex<Time>>,
     /// Of the app that runs.
     pub signer: Mutex<Option<Signer>>,
+    /// How many times it was asked for that.
+    pub signer_read: AtomicUsize,
     /// How many times it read a whole app.
     pub verified: AtomicUsize,
     /// What opens when this program is gone.
@@ -98,6 +100,7 @@ impl Mac for TestMac {
     }
 
     fn signer(&self, _app: &Path) -> Option<Signer> {
+        self.signer_read.fetch_add(1, Relaxed);
         self.signer.lock().unwrap().clone()
     }
 

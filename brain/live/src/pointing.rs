@@ -29,7 +29,7 @@ pub async fn point_at(model: &dyn Model, target: &str, frame: &Rc<Frame>) -> Res
     });
     // The first point is the answer. What comes after it is not waited for.
     while let Some(piece) = reply.next().await {
-        if let Some(point) = point_in(lines.feed(&piece?.text)) {
+        if let Some(point) = point_in(lines.feed(&piece?)) {
             return Ok(Some(point));
         }
     }

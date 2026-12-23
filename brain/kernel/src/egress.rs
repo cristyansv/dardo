@@ -120,14 +120,6 @@ pub fn keep_local(config: &mut Config) {
 
 /// The same for a reason of the caller's; `why` starts each note.
 pub fn keep_unnamed_local(config: &mut Config, why: &str) {
-    if !config.named.contains("decider") && !is_local(Job::Decider, &config.decider, config) {
-        config.notes.push(format!(
-            "{why}, so the safety check uses the offline 'local' checker instead of {} (set decider to choose a \
-             hosted one)",
-            config.decider
-        ));
-        config.decider = "local".into();
-    }
     if !config.named.contains("stt") && !speech_is_local(&config.stt, config) {
         config.notes.push(format!(
             "{why}, so push to talk does not send your voice to {} (pick a speech model on this computer, or set \
@@ -251,10 +243,10 @@ mod tests {
         };
         let mut c = voice_leaves("ollama:llava");
         keep_local(&mut c);
-        assert_eq!((&*c.decider, &*c.stt, &*c.live_provider), ("local", "off", "off"));
-        assert_eq!(c.notes.len(), 3, "{:?}", c.notes);
+        assert_eq!((&*c.stt, &*c.live_provider), ("off", "off"));
+        assert_eq!(c.notes.len(), 2, "{:?}", c.notes);
         let mut named = voice_leaves("ollama:llava");
-        named.named = ["decider", "stt", "live_provider"].map(str::to_owned).into();
+        named.named = ["stt", "live_provider"].map(str::to_owned).into();
         for mut c in [named, voice_leaves("openai:gpt-6-luna")] {
             keep_local(&mut c);
             assert_eq!((&*c.stt, c.notes.len()), ("openai:whisper-1", 0));

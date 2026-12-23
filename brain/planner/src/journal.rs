@@ -2,14 +2,29 @@
 
 use std::sync::LazyLock;
 
+use dardo_lines::Command;
 use dardo_text::pattern::{Flags, Pattern, group};
 use serde_json::Value;
+
+use crate::story::Ended;
 
 /// Keeps what happened, for whoever looks into a run later. It stays on this
 /// computer; the user's memory and app notes are never in it, and what was
 /// typed and the names of their tabs are taken out of it: see [`untyped`].
 pub trait Journal {
     fn note(&self, what: &'static str, details: Value);
+
+    /// A model is asked now.
+    fn asks(&self) {}
+
+    /// More of its reply is here.
+    fn writes(&self) {}
+
+    /// A line of it makes no sense, so nobody runs it.
+    fn rejected(&self, _line: &str, _why: &str) {}
+
+    /// A line had its turn. What it typed is still in it.
+    fn ended(&self, _: &Command, _: &Ended) {}
 }
 
 /// Nobody keeps a log.

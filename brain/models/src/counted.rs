@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use async_stream::stream;
 use dardo_kernel::model::Space;
-use dardo_kernel::{Conversation, Delta, Frame, Model, ModelError, StreamTiming, Tokens, Turn};
+use dardo_kernel::{Conversation, Frame, Model, ModelError, StreamTiming, Tokens, Turn};
 use futures_util::future::LocalBoxFuture;
 use futures_util::stream::LocalBoxStream;
 
@@ -40,7 +40,7 @@ impl Model for Counted<Rc<dyn Model>> {
         self.model.warm()
     }
 
-    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<Delta, ModelError>> {
+    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<String, ModelError>> {
         counted(self.model.stream(turn), turn.timing, &self.count)
     }
 }
@@ -127,7 +127,7 @@ mod tests {
         let model = Counted::new(ScriptedModel::new([reply(), reply()]) as Rc<dyn Model>, count);
         for n in 1..=2 {
             let pieces = reply_to(&model, "go", &[], &StreamTiming::start()).await.unwrap();
-            assert_eq!(pieces, ["click 1 ".into(), "2\n".into()]);
+            assert_eq!(pieces, ["click 1 ", "2\n"]);
             assert_eq!(*list.borrow(), vec![USED; n]);
         }
     }
@@ -163,7 +163,7 @@ mod tests {
             fn warm(&self) -> LocalBoxFuture<'_, Result<(), ModelError>> {
                 Box::pin(ready(Err(ModelError::other("cold"))))
             }
-            fn stream<'a>(&'a self, _: Turn<'a>) -> LocalBoxStream<'a, Result<Delta, ModelError>> {
+            fn stream<'a>(&'a self, _: Turn<'a>) -> LocalBoxStream<'a, Result<String, ModelError>> {
                 unreachable!("nobody asks it")
             }
         }

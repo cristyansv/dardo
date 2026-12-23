@@ -60,6 +60,12 @@ mod tests {
         let mut standing = Standing::nowhere();
         assert_eq!(standing.stand(1, &free, || Some(first)), first);
         assert_eq!(standing.stand(1, &free, || Some(second)), first, "it is being read");
+        let partly = taken(&[Rect::new(30.0, 0.0, 50.0, 20.0)]);
+        assert_eq!(
+            standing.stand(1, &partly, || Some(second)),
+            first,
+            "most of that is seen"
+        );
         assert_eq!(standing.stand(1, &taken(&[first]), || Some(second)), second);
         assert_eq!(standing.stand(1, &free, || Some(first)), second, "nor does it go back");
         let both = taken(&[first, second]);

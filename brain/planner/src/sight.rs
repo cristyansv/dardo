@@ -8,6 +8,8 @@ use dardo_kernel::ring::FrameRing;
 use dardo_lines::{self as lines, Command, Verb};
 use dardo_picture::{Area, Picture};
 
+use crate::hands::Copied;
+
 /// For this long after the model saw the screen, a line acts without looking
 /// again.
 const TRUSTED_S: f64 = 1.5;
@@ -58,19 +60,32 @@ fn area(frame: &Frame, x: i64, y: i64, w: i64, h: i64) -> Option<Area> {
     Area::within(x, y, w, h, frame.width as usize, frame.height as usize)
 }
 
-/// A part of the frame, for a `copy` or an `inspect`.
-pub async fn cut(lines::Area { x, y, w, h }: lines::Area, frame: &Frame) -> Option<(Area, Picture)> {
+/// What `make` makes of a part of the frame, all of it beside the brain's one
+/// thread.
+async fn cut<T: Send + 'static>(
+    lines::Area { x, y, w, h }: lines::Area,
+    frame: &Frame,
+    make: impl FnOnce(Picture) -> T + Send + 'static,
+) -> Option<(Area, T)> {
     let area = area(frame, x, y, w, h)?;
     let jpeg = frame.jpeg.clone();
-    let picture = off_thread(move || Picture::from_jpeg(&jpeg).ok().map(|p| p.crop(area))).await?;
-    Some((area, picture))
+    let made = off_thread(move || Picture::from_jpeg(&jpeg).ok().map(|p| make(p.crop(area)))).await?;
+    Some((area, made))
 }
 
-/// The same enlarged, for the model's next turn.
+/// A part of the frame for the clipboard.
+pub async fn copy(area: lines::Area, frame: &Frame) -> Option<Copied> {
+    let copied = cut(area, frame, |picture| Copied {
+        png: picture.to_png(),
+        width: picture.width as u32,
+        height: picture.height as u32,
+    });
+    copied.await.map(|(_, copied)| copied)
+}
+
+/// One enlarged, for the model's next turn.
 pub async fn zoom(area: lines::Area, frame: &Frame) -> Option<(Area, Rc<Frame>)> {
-    let (area, picture) = cut(area, frame).await?;
-    let t = frame.t;
-    let (jpeg, width, height) = off_thread(move || {
+    let zoomed = cut(area, frame, |picture| {
         let scale = (ZOOM_SIDE / picture.width.max(picture.height) as f64).min(ZOOM_MOST);
         let picture = if scale > 1.0 { picture.enlarged(scale) } else { picture };
         (
@@ -78,9 +93,9 @@ pub async fn zoom(area: lines::Area, frame: &Frame) -> Option<(Area, Rc<Frame>)>
             picture.width as u32,
             picture.height as u32,
         )
-    })
-    .await;
-    Some((area, Rc::new(Frame::new(jpeg, width, height, t))))
+    });
+    let (area, (jpeg, width, height)) = zoomed.await?;
+    Some((area, Rc::new(Frame::new(jpeg, width, height, frame.t))))
 }
 
 #[cfg(test)]
@@ -152,7 +167,19 @@ mod tests {
         assert_eq!((area.left, area.bottom, zoom.width, zoom.height), (400, 340, 160, 160));
         let picture = Picture::from_jpeg(&zoom.jpeg).unwrap();
         assert!(picture.rgb.iter().all(|v| *v > 200));
-        let (_, cut) = cut(square, &frame).await.unwrap();
-        assert_eq!((cut.width, cut.height), (40, 40));
+    }
+
+    #[tokio::test]
+    async fn a_copy_is_a_png_of_the_area() {
+        let area = lines::Area {
+            x: 980,
+            y: 300,
+            w: 40,
+            h: 30,
+        };
+        let copied = copy(area, &at(1, 0.0, None)).await.unwrap();
+        // What is outside of the screen is not there.
+        assert_eq!((copied.width, copied.height), (20, 30));
+        assert_eq!(copied.png[16..24], [0, 0, 0, 20, 0, 0, 0, 30], "it says so itself");
     }
 }

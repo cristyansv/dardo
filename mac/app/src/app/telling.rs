@@ -161,7 +161,6 @@ impl App {
                     open.session.insert(text);
                 }
             }
-            Touch::Pause => self.change(|settings| settings.drawing = false),
             Touch::Over(_) | Touch::Dismiss(_) | Touch::DismissWindow(_) | Touch::Clear | Touch::DismissPlan => {}
         }
     }

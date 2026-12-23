@@ -31,9 +31,11 @@ pub enum Wish {
     SeePermissions,
     /// They look at the version: is there a newer one now?
     SeeVersion,
-    /// All that is kept of them: the tasks, what it remembers, and what it was
-    /// told to know in one app only.
+    /// All that is kept of them: the tasks, what it remembers, what it was told
+    /// to know in one app only, and what is recorded of what they said.
     Forget,
+    /// All that is recorded of what they said.
+    DeleteRecordings,
     /// What they talk with on this Mac, or why it does not work.
     TalkKeys(Result<TalkKey, String>),
     /// Where its icon is, to [`View::seeks_icon`](crate::View::seeks_icon).

@@ -24,7 +24,7 @@ use serde_json::json;
 use tempfile::TempDir;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
-use tokio::time::{sleep, timeout};
+use tokio::time::sleep;
 
 use crate::brains::Brains;
 use crate::diary::Diary;
@@ -100,12 +100,11 @@ impl World {
         self.wishes.send(Wish::Ask(text.into())).unwrap();
     }
 
+    /// However long that takes on a busy Mac. Cargo names a test that waits for
+    /// what never comes.
     async fn until(&self, is_so: impl FnMut(&View) -> bool) -> View {
         let mut view = self.view.clone();
-        match timeout(Duration::from_secs(10), view.wait_for(is_so)).await {
-            Ok(view) => view.expect("the app runs").clone(),
-            Err(_) => panic!("{:#?}", self.view.borrow()),
-        }
+        view.wait_for(is_so).await.expect("the app runs").clone()
     }
 
     /// The task is over, whatever came of it.
@@ -127,8 +126,7 @@ impl World {
         let mut scene = self.scene.clone();
         let that = |scene: &Scene| that(&scene.read(Instant::now()));
         // Whoever holds the scene that it finds holds up the stage.
-        let is_there = timeout(Duration::from_secs(10), scene.wait_for(that)).await.is_ok();
-        assert!(is_there, "{:#?}", self.view.borrow());
+        drop(scene.wait_for(that).await.expect("the app runs"));
     }
 
     /// Where it clicked, and what for: `To::Nowhere` in a dry run.

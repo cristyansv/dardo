@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use async_stream::stream;
 use dardo_kernel::config::{ConfigError, Env};
-use dardo_kernel::{Delta, Model, ModelError, Turn};
+use dardo_kernel::{Model, ModelError, Turn};
 use dardo_text::text::prefix;
 use futures_util::stream::LocalBoxStream;
 
@@ -114,7 +114,7 @@ impl Model for Fake {
         &self.name
     }
 
-    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<Delta, ModelError>> {
+    fn stream<'a>(&'a self, turn: Turn<'a>) -> LocalBoxStream<'a, Result<String, ModelError>> {
         let reply = self.next_reply(&turn);
         Box::pin(stream! {
             pause(self.before_first).await;
@@ -222,6 +222,6 @@ mod tests {
         let ms = |at: Option<Instant>| at.unwrap().duration_since(start).as_millis();
         assert_eq!((ms(timing.headers()), ms(timing.first_token())), (300, 310));
         assert_eq!(ms(timing.done()), 300 + 10 * pieces.len() as u128);
-        assert!(pieces.iter().all(|p| p.text.chars().count() <= PIECE));
+        assert!(pieces.iter().all(|piece| piece.chars().count() <= PIECE));
     }
 }

@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use dardo_data::Lack;
 use dardo_protocol::Label;
@@ -52,6 +53,8 @@ pub struct View {
     pub memory: Vec<String>,
     /// By app.
     pub notes: BTreeMap<String, Vec<String>>,
+    /// How much of what they said is kept as sound.
+    pub recorded: Duration,
     /// What is known of newer versions. `None`: nobody has looked yet, or
     /// nobody does.
     pub update: Option<Update>,
@@ -76,10 +79,11 @@ pub enum Status {
 }
 
 impl View {
-    /// Whether there is anything of them that can be forgotten.
+    /// Whether there is anything of them that can be forgotten. A record has
+    /// something in it from the first order on.
     pub fn keeps_anything(&self) -> bool {
         let is_over = self.tasks.iter().any(|task| task.state.is_over());
-        is_over || !self.memory.is_empty() || !self.notes.is_empty()
+        is_over || !self.memory.is_empty() || !self.notes.is_empty() || self.settings.record || !self.recorded.is_zero()
     }
 
     /// All of it in one word, for the icon in the menu bar and for whoever
