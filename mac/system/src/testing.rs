@@ -4,6 +4,7 @@ mod this_mac;
 
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
@@ -44,6 +45,7 @@ struct State {
     way: Vec<(Duration, Rect)>,
     began: Option<Instant>,
     done: Vec<String>,
+    asked: HashSet<String>,
 }
 
 const SHOW: &str = "AXScrollToVisible";
@@ -234,6 +236,10 @@ impl FakeElement {
     pub fn reads(&self) -> usize {
         self.reads.load(Ordering::Relaxed)
     }
+
+    pub fn was_asked(&self, name: &str) -> bool {
+        self.state().asked.contains(name)
+    }
 }
 
 impl Element for FakeElement {
@@ -245,6 +251,7 @@ impl Element for FakeElement {
         self.reads.fetch_add(1, Ordering::Relaxed);
         self.think();
         let mut state = self.state();
+        state.asked.extend(names.iter().map(|name| name.to_string()));
         state.glide();
         match state.coming.take() {
             Some((0, name, value)) => state.show(name, value),
@@ -421,6 +428,13 @@ impl FakeDesk {
         let start = on.opened;
         on.starts.insert(pid, start);
         on.front = Some(pid);
+    }
+
+    /// Where it lies on the disk.
+    pub fn lies_at(&self, pid: i32, path: &Path) {
+        let mut on = self.on();
+        let app = on.apps.iter_mut().find(|app| app.pid == pid);
+        app.expect("it runs").path = Some(path.into());
     }
 
     /// It works in the background only.
