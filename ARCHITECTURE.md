@@ -56,7 +56,7 @@ A crate uses only those below it.
 | `planner` | A task, from what the user asked to what happened |
 | `instant` | The phrases that need no model |
 | `models` | Who thinks: Claude Code, Codex, services with a key, servers of the user |
-| `decide` | Who judges: words on this computer, a model or a service |
+| `decide` | Who judges besides the words of the gate: a model or a service |
 | `speech` | From sound to words, on this computer or with a service |
 | `gate` | Allow, ask or deny a line. One agent acts at a time, and a picture shows only what it may |
 | `http` | The one HTTP client: limits, streams, errors without secrets |

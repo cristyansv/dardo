@@ -184,6 +184,7 @@ mod tests {
             provider: claude().provider,
             decider: claude().decider,
             stt: claude().stt,
+            grounder: "gemini-computer-use:x".into(),
             ..config
         };
         let live = |config: &Config| Sharing::of(config, true);

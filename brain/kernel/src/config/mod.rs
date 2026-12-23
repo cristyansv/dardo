@@ -100,6 +100,7 @@ impl Default for Ollama {
 pub struct Config {
     // Who plans, who judges.
     pub provider: String,
+    /// `local`: nobody but the words of the line and of what was asked.
     pub decider: String,
     /// Other specs an MCP caller or a client may pick. An entry without a
     /// model allows any model of that vendor (`egress`).
@@ -196,7 +197,7 @@ impl Default for Config {
     fn default() -> Config {
         Config {
             provider: CLAUDE.into(),
-            decider: "openai:gpt-6-luna".into(),
+            decider: "local".into(),
             allowed_providers: vec![],
             allowed_deciders: vec![],
             ring_size: 8,
@@ -218,7 +219,7 @@ impl Default for Config {
             local_stt: String::new(),
             stt_early: EarlySpeech::Auto,
             live_provider: CLAUDE.into(),
-            grounder: "gemini-computer-use:gemini-3.5-flash-lite".into(),
+            grounder: String::new(),
             live_silence_ms: 300,
             codex_bin: String::new(),
             codex_effort: "low".into(),

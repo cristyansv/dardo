@@ -195,8 +195,7 @@ mod tests {
         assert_eq!([&*decider, &*live_provider], ["local", "off"]);
         assert_eq!(stt, Config::default().stt, "it hears here");
         let why = "this brain sends data only to hosted services you named";
-        assert_eq!(notes.len(), 2, "{notes:?}");
-        assert!(notes.iter().all(|note| note.starts_with(why)), "{notes:?}");
+        assert!(notes.len() == 1 && notes[0].starts_with(why), "{notes:?}");
         let live = ("FREEFALL_LIVE_PROVIDER", "openai:y");
         let named = settle("--provider anthropic:m --decider openai:x", &[key, live]);
         assert_eq!([&*named.decider, &*named.live_provider], ["openai:x", "openai:y"]);

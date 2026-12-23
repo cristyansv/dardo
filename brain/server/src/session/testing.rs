@@ -332,6 +332,14 @@ impl App {
     }
 }
 
+/// The scripted decider judges.
+pub fn judged() -> Config {
+    Config {
+        decider: "scripted".into(),
+        ..Config::default()
+    }
+}
+
 /// Without a decider: only the words of a line and of what was asked say how
 /// risky it is.
 pub fn judged_by_words() -> Config {
@@ -361,7 +369,7 @@ pub struct World {
 impl World {
     /// `asked`: what differs from an ordinary dry run in `session.create`.
     pub fn new(asked: Value, model: Rc<dyn Model>) -> World {
-        World::with(asked, model, Config::default())
+        World::with(asked, model, judged())
     }
 
     pub fn with(asked: Value, model: Rc<dyn Model>, config: Config) -> World {

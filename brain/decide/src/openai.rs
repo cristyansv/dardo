@@ -224,7 +224,6 @@ mod tests {
         }
     }
 
-    /// The default decider: whoever has no OpenAI key gets the offline check.
     #[tokio::test]
     async fn without_a_key_it_is_not_there() {
         let server = StubServer::start([Reply::ok("{}")]);

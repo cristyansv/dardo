@@ -57,7 +57,8 @@ fn decider((spec, vendor): (&str, &str), server: &StubServer, keys: &[&str]) -> 
         env: keys.iter().map(|name| (name.to_string(), "a-key".into())).collect(),
         ..Config::default()
     };
-    make(spec, &config, &Http::new(), |_| Err(ConfigError::new("no model"))).unwrap()
+    let made = make(spec, &config, &Http::new(), |_| Err(ConfigError::new("no model")));
+    made.unwrap().expect(spec)
 }
 
 /// The verdict on a click whose target nobody knows.
@@ -91,10 +92,8 @@ fn risk(spec: &str, score: Value) -> Answer {
 
 #[tokio::test]
 async fn the_offline_check_reads_the_task() {
-    let local = || make("local", &Config::default(), &Http::new(), |_| Err(ConfigError::new(""))).unwrap();
     for (task, action) in [(NEUTRAL, Action::Allow), (RISKY, Action::Confirm)] {
-        assert_eq!(click(None, task).await.action, action);
-        let verdict = click(Some(local()), task).await;
+        let verdict = click(None, task).await;
         assert_eq!((verdict.action, verdict.backend.as_str()), (action, "local"));
     }
 }
@@ -227,7 +226,7 @@ async fn a_model_can_judge_too() {
         assert_eq!(spec, "a:model");
         Ok(model)
     });
-    let decider = decider.unwrap();
+    let decider = decider.unwrap().unwrap();
     for (action, risk) in [
         (Action::Allow, Some(0.0)),
         (Action::Confirm, Some(0.75)),

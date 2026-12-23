@@ -164,8 +164,8 @@ how you are signed in. Check that the terms of your plan allow it.
   before the first picture leaves.
 - When you ask for a tab and none has that name, your model gets the names of the
   tabs and windows that you have open, at most 40, to find the one you mean.
-- Your Mac judges which steps are risky. Only `freefall serve` with an OpenAI key
-  asks OpenAI, too.
+- Your Mac judges which steps are risky, unless you name a model for that
+  (`decider`).
 - Your voice stays on your Mac, unless you pick a service to hear you.
 - There are no statistics and no reports.
 - The app keeps itself up to date. Every two minutes, and when you open its menu or

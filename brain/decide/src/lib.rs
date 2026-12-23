@@ -1,16 +1,14 @@
 //! Adapters for the `Decider` port.
 //!
-//! The offline word check answers at once, from the text alone. The others ask
-//! a model or a service, and their replies are untrusted input: one that is
-//! not a complete, well-formed set of answers is an error, and the safety gate
-//! asks the user. A backend that is away, busy or has no key is another error:
-//! then the gate uses the offline words.
+//! They ask a model or a service, and the replies are untrusted input: one that
+//! is not a complete, well-formed set of answers is an error, and the safety
+//! gate asks the user. A backend that is away, busy or has no key is another
+//! error: then the gate goes by the words alone, as it does without a decider.
 
 mod answers;
 mod fake;
 mod gemini;
 mod jev;
-mod local;
 mod make;
 mod nemotron;
 mod openai;

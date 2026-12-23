@@ -11,7 +11,6 @@ use freefall_text::text::quoted;
 use crate::fake::Fake;
 use crate::gemini::{self, Gemini};
 use crate::jev::{self, Jev};
-use crate::local::Local;
 use crate::nemotron::{self, Nemotron};
 use crate::openai::{self, OpenAi};
 use crate::structured::Structured;
@@ -32,20 +31,20 @@ const KINDS: [&str; 13] = [
     "typesafe",
 ];
 
-/// The decider that `spec` names, such as `local`, `openai:gpt-6-luna` or
-/// `structured:openrouter:x/y`. `model` makes the model of the last kind from
-/// what follows. A service without its key is made all the same: each request
-/// says which key is missing, and nothing is sent.
+/// The decider that `spec` names, such as `openai:gpt-6-luna` or
+/// `structured:openrouter:x/y`, and nobody for `local`. `model` makes the model
+/// of the last kind from what follows. A service without its key is made all the
+/// same: each request says which key is missing, and nothing is sent.
 pub fn make(
     spec: &str,
     config: &Config,
     http: &Http,
     model: impl FnOnce(&str) -> Result<Rc<dyn Model>, ConfigError>,
-) -> Result<Rc<dyn Decider>, ConfigError> {
+) -> Result<Option<Rc<dyn Decider>>, ConfigError> {
     let (kind, rest) = split_spec(spec);
     let service = |vendor| Ok::<_, ConfigError>((config.api_key(vendor), address(config, vendor)?));
-    Ok(match kind.as_str() {
-        "local" | "heuristic" | "none" => Rc::new(Local),
+    let decider: Rc<dyn Decider> = match kind.as_str() {
+        "local" | "heuristic" | "none" => return Ok(None),
         "fake" => Rc::new(Fake::new(&config.env)?),
         "structured" => Rc::new(Structured::new(model(rest)?)),
         "openai" | "openai-decisions" | "decisions" => {
@@ -84,7 +83,8 @@ pub fn make(
             let why = format!("unknown decider {}; known: {known}", quoted(&kind));
             return Err(ConfigError::new(why));
         }
-    })
+    };
+    Ok(Some(decider))
 }
 
 /// Where a service is, by the settings or else by default. The settings hold
@@ -113,7 +113,7 @@ mod tests {
     use super::*;
     use crate::testing::{env, judgments, predicate};
 
-    fn made(spec: &str, config: &Config) -> Result<Rc<dyn Decider>, ConfigError> {
+    fn made(spec: &str, config: &Config) -> Result<Option<Rc<dyn Decider>>, ConfigError> {
         make(spec, config, &Http::new(), |spec| match spec {
             "fake:scripted" => Ok(ScriptedModel::new([""])),
             _ => Err(ConfigError::new(format!("no model {spec:?}"))),
@@ -122,11 +122,10 @@ mod tests {
 
     #[test]
     fn every_kind_is_made_and_named() {
+        for nobody in ["local", " Local ", "heuristic", "none", &Config::default().decider] {
+            assert!(made(nobody, &Config::default()).unwrap().is_none(), "{nobody}");
+        }
         for (spec, name) in [
-            ("local", "local"),
-            (" Local ", "local"),
-            ("heuristic", "local"),
-            ("none", "local"),
             ("fake", "fake"),
             ("openai", "openai:gpt-6-luna"),
             ("openai:gpt-6-luna", "openai:gpt-6-luna"),
@@ -146,13 +145,13 @@ mod tests {
             ("nemotron:my/copy", "nemotron:my/copy"),
             ("structured:fake:scripted", "structured:fake:scripted"),
         ] {
-            assert_eq!(made(spec, &Config::default()).expect(spec).name(), name);
+            let decider = made(spec, &Config::default()).unwrap().expect(spec);
+            assert_eq!(decider.name(), name);
         }
         assert!(KINDS.is_sorted());
         for kind in KINDS.into_iter().filter(|kind| *kind != "structured") {
             assert!(made(kind, &Config::default()).is_ok(), "{kind}");
         }
-        assert!(made(&Config::default().decider, &Config::default()).is_ok());
     }
 
     #[test]
@@ -227,7 +226,7 @@ mod tests {
                 ]),
                 ..Config::default()
             };
-            let decider = made(spec, &config).unwrap();
+            let decider = made(spec, &config).unwrap().unwrap();
             let about = Observation {
                 text: "hi",
                 ..Observation::default()

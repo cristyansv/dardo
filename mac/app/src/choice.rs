@@ -78,7 +78,7 @@ mod tests {
         assert_eq!(config.provider, "claude-code:claude-sonnet-5-6");
         assert_eq!(config.live_provider, config.provider);
         assert_eq!((&*config.decider, &*config.stt), ("local", "cohere:transcribe-2-nano"));
-        assert_eq!(config.notes.len(), 1, "of the safety checker: {:?}", config.notes);
+        assert!(config.notes.is_empty(), "{:?}", config.notes);
     }
 
     #[test]

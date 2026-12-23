@@ -250,7 +250,7 @@ mod tests {
     fn facts() -> Facts {
         Facts {
             planner: Access::ready("Claude Code at /bin/x, signed in"),
-            decider: Access::ready("key found in $OPENAI_API_KEY"),
+            decider: Access::ready("needs no key"),
             speech: Access::ready("downloaded"),
             live: Access::ready("Claude Code at /bin/x, signed in"),
             brains: vec![8765],
@@ -268,7 +268,7 @@ mod tests {
 
 What the settings pick:
   Model            claude-code:claude-sonnet-5-6, Claude Code at /bin/x, signed in
-  Safety checker   openai:gpt-6-luna, key found in $OPENAI_API_KEY
+  Safety checker   local, needs no key
   Push to talk     cohere:transcribe-2-nano, downloaded
   Live             claude-code:claude-sonnet-5-6, Claude Code at /bin/x, signed in
 
@@ -384,6 +384,7 @@ To fix (4):
     fn what_needs_no_fix_is_a_note() {
         let mut config = config(&[]);
         config.notes = vec!["it runs here".into()];
+        config.decider = "openai:gpt-6-luna".into();
         let facts = Facts {
             decider: Access::stopped("x", "needs OPENAI_API_KEY, which is not set."),
             ..facts()
