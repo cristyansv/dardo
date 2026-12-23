@@ -93,6 +93,10 @@ impl dardo_app::Mac for Mac {
         permission.open_settings();
     }
 
+    fn apps(&self) -> Vec<String> {
+        dardo_hands::installed_apps()
+    }
+
     fn clicks(&self) -> u32 {
         dardo_system::clicks()
     }

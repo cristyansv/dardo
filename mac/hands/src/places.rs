@@ -62,16 +62,7 @@ struct Names {
 
 impl Places {
     pub fn of_this_mac() -> Places {
-        let home = std::env::home_dir().unwrap_or_default();
-        let system = [
-            "/Applications",
-            "/Applications/Utilities",
-            "/System/Applications",
-            "/System/Applications/Utilities",
-        ];
-        let mut apps: Vec<PathBuf> = system.iter().map(PathBuf::from).collect();
-        apps.push(home.join("Applications"));
-        let places = Places::new(home, apps, Pages::of_this_mac());
+        let places = Places::new(home(), folders_of_apps(), Pages::of_this_mac());
         // It takes a moment: once, before anybody waits for it.
         for app in places.installed() {
             places.named(&app, "");
@@ -169,10 +160,38 @@ impl Places {
     }
 
     fn installed(&self) -> impl Iterator<Item = PathBuf> {
-        let entries = self.apps.iter().filter_map(|folder| fs::read_dir(folder).ok());
-        let paths = entries.flatten().filter_map(|entry| Some(entry.ok()?.path()));
-        paths.filter(|path| path.extension().is_some_and(|kind| kind.eq_ignore_ascii_case("app")))
+        apps_in(&self.apps)
     }
+}
+
+fn home() -> PathBuf {
+    std::env::home_dir().unwrap_or_default()
+}
+
+fn folders_of_apps() -> Vec<PathBuf> {
+    let system = [
+        "/Applications",
+        "/Applications/Utilities",
+        "/System/Applications",
+        "/System/Applications/Utilities",
+    ];
+    let own = home().join("Applications");
+    system.into_iter().map(PathBuf::from).chain([own]).collect()
+}
+
+fn apps_in(folders: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
+    let entries = folders.iter().filter_map(|folder| fs::read_dir(folder).ok());
+    let paths = entries.flatten().filter_map(|entry| Some(entry.ok()?.path()));
+    paths.filter(|path| path.extension().is_some_and(|kind| kind.eq_ignore_ascii_case("app")))
+}
+
+/// The names of all the apps on this Mac, as people see them in the Finder.
+pub fn installed_apps() -> Vec<String> {
+    names_in(&folders_of_apps()).collect()
+}
+
+fn names_in(folders: &[PathBuf]) -> impl Iterator<Item = String> {
+    apps_in(folders).map(|app| plain_name(&app))
 }
 
 /// Also when one is a link to the other, as Safari's is.
@@ -358,6 +377,20 @@ mod tests {
         assert_eq!(mac.find("notes.app"), Some(Place::App(notes)));
         assert_eq!(mac.find("Studio"), None, "a part of a name is not a name");
         assert_eq!(mac.find("apps/Notes"), None);
+    }
+
+    #[test]
+    fn the_names_of_all_apps_are_those_of_their_files() {
+        let mac = mac();
+        for (place, file) in [(0, "Reckoner.app"), (1, "Notes.app"), (1, "Tool.APP")] {
+            mac.install(place, file, Called("org.example.app", "Some app", None));
+        }
+        fs::write(mac.places.apps[0].join("Read me.txt"), "").unwrap();
+        fs::remove_dir_all(mac.folder.path().join("home")).unwrap();
+        let mut names: Vec<String> = names_in(&mac.places.apps).collect();
+        names.sort();
+        assert_eq!(names, ["Notes", "Reckoner", "Tool"]);
+        assert_eq!(names_in(&["/nowhere".into()]).count(), 0);
     }
 
     #[test]

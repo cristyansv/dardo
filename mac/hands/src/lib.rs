@@ -37,7 +37,7 @@ pub use brake::Brake;
 pub use find::unchanged;
 pub use layout::{Following, Layout};
 pub use order::{Action, Done, Order, Refusal, Scope, Target, Use};
-pub use places::Place;
+pub use places::{Place, installed_apps};
 pub use plan::{Event, Input, To};
 pub use poster::{Poster, Quartz};
 pub use runner::Runner;

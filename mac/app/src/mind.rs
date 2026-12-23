@@ -18,6 +18,8 @@ pub struct Mind {
     choice: Choice,
     /// Where every brain tells what the user says.
     pub phrases: Phrases,
+    /// The names of the apps on this Mac, for every brain.
+    pub apps: Words,
     /// Every brain has them, and they change while it runs.
     words: Words,
     /// What they were in the settings.
@@ -40,6 +42,7 @@ impl Mind {
             env,
             choice: Choice::default(),
             phrases: Phrases::default(),
+            apps: Words::default(),
             words: Words::default(),
             chosen: vec![],
             is_done: false,
@@ -81,6 +84,7 @@ impl Mind {
         let mut config = self.choice.config(&self.env)?;
         config.words = self.words.clone();
         config.phrases = self.phrases.clone();
+        config.apps = self.apps.clone();
         let config = Rc::new(config);
         Ok(Thinker {
             brain: self.brains.start(config.clone()),

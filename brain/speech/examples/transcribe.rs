@@ -3,15 +3,16 @@
 //!
 //! One line per file: milliseconds, path, text, with a tab between them. A
 //! model on this computer is loaded and warm before the first one. Set
-//! DARDO_STT_LANGUAGE to a code such as `es` for one language alone, and
-//! DARDO_WORDS to words of your own, with a comma between them.
+//! DARDO_STT_LANGUAGE to a code such as `es` for one language alone,
+//! DARDO_WORDS to words of your own, and DARDO_APPS to the names of apps,
+//! with a comma between them.
 
 use std::error::Error;
 use std::time::Instant;
 
 use dardo_http::Http;
 use dardo_kernel::Config;
-use dardo_kernel::config::Env;
+use dardo_kernel::config::{Env, Words};
 use dardo_speech::make;
 use tokio::runtime;
 
@@ -19,10 +20,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let spec = args.next().ok_or("usage: transcribe <spec> <wav>...")?;
     let env = Env::from_process();
-    let words = env.get("DARDO_WORDS").unwrap_or("");
+    let listed = |name| {
+        let all = env.get(name).unwrap_or("").split(',');
+        Words::from(all.map(str::to_owned).collect::<Vec<_>>())
+    };
     let config = Config {
         stt_language: env.get("DARDO_STT_LANGUAGE").unwrap_or("").into(),
-        words: words.split(',').map(str::to_owned).collect::<Vec<_>>().into(),
+        words: listed("DARDO_WORDS"),
+        apps: listed("DARDO_APPS"),
         env,
         ..Config::default()
     };

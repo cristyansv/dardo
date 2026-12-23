@@ -31,6 +31,7 @@ impl App {
         let Some(Ok(brain)) = self.thinker.as_ref().map(|thinker| &thinker.brain) else {
             return;
         };
+        self.mind.apps.set(self.ports.mac.apps());
         match Open::new(plan, &**brain, self.ports.mac.clone(), self.view.settings.tolerance) {
             Ok(open) => {
                 self.open = Some(open);
