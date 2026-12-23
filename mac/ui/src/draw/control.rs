@@ -14,6 +14,7 @@ use super::field;
 use super::line::draw_time;
 use super::make::{DART, make};
 use super::menu::Menu;
+use super::stepper::Stepper;
 use super::target::{Act, Target};
 use crate::page::{Control, Kind, Light, Look};
 
@@ -87,6 +88,7 @@ impl ControlView {
                 }
             }
             Kind::Choice { options, chosen, .. } => self.made::<Menu>().show(options, *chosen),
+            Kind::Seconds { seconds, .. } => self.made::<Stepper>().show(*seconds),
             Kind::Time(shares) => {
                 let shares = *shares;
                 self.made::<Drawn>().show(Box::new(move |area| draw_time(area, shares)));

@@ -8,19 +8,13 @@ use dardo_voice::login_item::State;
 use super::capital;
 use super::version::news;
 use crate::own::{Login, Own, Todo, Window};
-use crate::page::{Item, Keys, Page, Row, button, choice, label, line, switch, title};
+use crate::page::{Item, Keys, Page, Row, button, choice, label, line, seconds, switch, title};
 
 /// Where its code is, and where one says that something does not work.
 const HOME: &str = "https://github.com/manurueda/dardo";
 
 pub fn page(view: &View, own: &Own) -> Page {
     let settings = &view.settings;
-    let asks = switch(settings.ask_first, |on, own| {
-        own.change(move |settings| settings.ask_first = on);
-    });
-    let is_ultra_fast = switch(settings.ultra_fast, |on, own| {
-        own.change(move |settings| settings.ultra_fast = on);
-    });
     let is_kept = switch(settings.record, |on, own| {
         own.change(move |settings| settings.record = on);
     });
@@ -29,9 +23,6 @@ pub fn page(view: &View, own: &Own) -> Page {
     let history = button("Open", |own| own.open(Window::History)).named("Open the history");
     let voice = [microphone(settings, own), line("My words").with(words)];
     let last = [
-        text_size(settings),
-        line("Ask me before it sends, deletes or closes").with(asks),
-        line("Ultra fast, with no countdown").with(is_ultra_fast),
         line("Keep what I ask and what came of it, for 14 days").with(is_kept),
         line("What is sent").with(sent),
         line("History").with(history),
@@ -44,6 +35,8 @@ pub fn page(view: &View, own: &Own) -> Page {
         talk_key(settings, own),
         voice.into(),
         recordings(view),
+        vec![text_size(settings)],
+        before_it_acts(settings),
         last.into(),
     ];
     Page(all.into_iter().flatten().collect())
@@ -64,6 +57,27 @@ fn recordings(view: &View) -> Vec<Row> {
     };
     let delete = button("Delete", |own| own.wish(Wish::DeleteRecordings)).named("Delete what is recorded");
     vec![records, label(format!("{much} recorded")).close().with(delete)]
+}
+
+/// It counts down or it asks: each switch turns the other off, and asking no
+/// more brings the countdown back that was there. With both off it does it at
+/// once.
+fn before_it_acts(settings: &Settings) -> Vec<Row> {
+    let counts = switch(settings.counts_down(), |on, own| {
+        own.change(move |settings| settings.count_down(on));
+    });
+    let within = seconds(settings.countdown, Settings::COUNTDOWN, |seconds, own| {
+        own.change(move |settings| settings.countdown = seconds);
+    });
+    let asks = switch(settings.ask_first, |on, own| {
+        own.change(move |settings| settings.ask(on));
+    });
+    let mut rows = vec![line("Count down before it sends, deletes or closes").with(counts)];
+    if settings.counts_down() {
+        rows.push(line("Seconds to cancel").with(within));
+    }
+    rows.push(line("Ask me before it sends, deletes or closes").with(asks));
+    rows
 }
 
 /// And where it comes from: a newer one that does not come by itself is there
@@ -185,6 +199,9 @@ mod tests {
     use crate::testing::samples::{ready, release, with_keys, with_news};
 
     const MUTE: &str = "Mute and unmute";
+    const COUNTS: &str = "Count down before it sends, deletes or closes";
+    const SECONDS: &str = "Seconds to cancel";
+    const ASKS: &str = "Ask me before it sends, deletes or closes";
     const OTHERS: &str = "Other keys…";
     const KEEP: &str = "Keep what I ask and what came of it, for 14 days";
     const RECORD: &str = "Record my voice, for 7 days";
@@ -221,8 +238,9 @@ mod tests {
                 "My words",
                 RECORD,
                 "Text size of answers",
-                "Ask me before it sends, deletes or closes",
-                "Ultra fast, with no countdown",
+                COUNTS,
+                SECONDS,
+                ASKS,
                 KEEP,
                 "What is sent",
                 "History",
@@ -242,15 +260,13 @@ mod tests {
         };
         let usual = Settings::default();
         let page = shown(&own);
-        page.turn("Ask me before it sends, deletes or closes", !usual.ask_first, &mut own);
-        page.turn("Ultra fast, with no countdown", !usual.ultra_fast, &mut own);
         page.turn(KEEP, !usual.record, &mut own);
         page.turn(RECORD, !usual.records_voice, &mut own);
         page.choose("Microphone", "AirPods", &mut own);
         page.choose("Text size of answers", "Large", &mut own);
+        page.set(SECONDS, 5, &mut own);
         let expected = Settings {
-            ask_first: !usual.ask_first,
-            ultra_fast: !usual.ultra_fast,
+            countdown: 5,
             record: !usual.record,
             records_voice: !usual.records_voice,
             microphone: Some("2".into()),
@@ -259,6 +275,39 @@ mod tests {
         };
         assert_eq!(own.changed(&usual), expected);
         assert!(!shown(&Own::default()).is_on(KEEP), "until they want it");
+    }
+
+    #[test]
+    fn of_two_switches_one_turns_the_other_off() {
+        let mut own = Own::default();
+        let mut settings = Settings::default();
+        let shown = |settings: &Settings| page(&with(settings.clone()), &Own::default());
+        assert!(shown(&settings).is_on(COUNTS));
+        for (switch, on, counts, asks) in [
+            (ASKS, true, false, true),
+            (COUNTS, true, true, false),
+            (ASKS, true, false, true),
+            (ASKS, false, true, false),
+            (COUNTS, false, false, false),
+            (ASKS, true, false, true),
+            (ASKS, false, false, false),
+        ] {
+            shown(&settings).turn(switch, on, &mut own);
+            settings = own.changed(&settings);
+            let page = shown(&settings);
+            assert_eq!([page.is_on(COUNTS), page.is_on(ASKS)], [counts, asks], "{switch}: {on}");
+            assert_eq!(page.has(SECONDS), counts, "they are there while it counts");
+        }
+    }
+
+    #[test]
+    fn they_choose_how_long_they_have_to_cancel() {
+        let settings = Settings {
+            countdown: 7,
+            ..Settings::default()
+        };
+        let seconds = page(&with(settings), &Own::default()).seconds(SECONDS);
+        assert_eq!((seconds.least, seconds.now, seconds.most), (1, 7, 10));
     }
 
     #[test]

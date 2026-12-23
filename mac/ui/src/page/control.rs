@@ -1,6 +1,7 @@
 //! What there is in a row besides words, and what happens when the user does
 //! something with it.
 
+use std::ops::RangeInclusive;
 use std::rc::Rc;
 
 use dardo_app::Cap;
@@ -40,6 +41,11 @@ pub enum Kind {
         chosen: Option<usize>,
         choose: Do<usize>,
     },
+    /// One less or one more at a time.
+    Seconds {
+        seconds: Seconds,
+        set: Do<u8>,
+    },
     /// How long something took, as shares of the longest: the agent itself,
     /// and then the user it waited for.
     Time([f64; 2]),
@@ -67,6 +73,14 @@ pub enum Keys {
     Together(Vec<Cap>),
 }
 
+/// How many there are now, and how few and how many there can be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Seconds {
+    pub least: u8,
+    pub now: u8,
+    pub most: u8,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Light {
     Usual,
@@ -84,6 +98,29 @@ pub enum Look {
     Plain,
     /// The one thing to do on this page.
     Primary,
+}
+
+impl Seconds {
+    /// So many more, or less. `None`: it goes no further.
+    pub fn step(self, by: i8) -> Option<Seconds> {
+        let now = self.now.checked_add_signed(by)?;
+        (self.least..=self.most)
+            .contains(&now)
+            .then_some(Seconds { now, ..self })
+    }
+
+    /// As one sees them.
+    pub fn short(self) -> String {
+        format!("{} s", self.now)
+    }
+
+    /// As one hears them.
+    pub fn spoken(self) -> String {
+        match self.now {
+            1 => "1 second".to_owned(),
+            now => format!("{now} seconds"),
+        }
+    }
 }
 
 impl From<String> for Item {
@@ -162,6 +199,13 @@ pub fn choice<T: PartialEq + 'static>(
     })
 }
 
+/// `ends`: how few and how many there can be.
+pub fn seconds(now: u8, ends: RangeInclusive<u8>, set: impl Fn(u8, &mut Own) + 'static) -> Control {
+    let (least, most) = ends.into_inner();
+    let (seconds, set) = (Seconds { least, now, most }, Do::new(set));
+    unnamed(Kind::Seconds { seconds, set })
+}
+
 pub fn time(shares: [f64; 2]) -> Control {
     unnamed(Kind::Time(shares))
 }
@@ -203,5 +247,28 @@ impl<T> Clone for Do<T> {
 impl<T> PartialEq for Do<T> {
     fn eq(&self, _: &Do<T>) -> bool {
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seconds_go_as_far_as_they_can_and_say_how_many_they_are() {
+        let three = Seconds {
+            least: 1,
+            now: 3,
+            most: 4,
+        };
+        let way = |by: i8| {
+            let steps = std::iter::successors(Some(three), move |seconds| seconds.step(by));
+            steps
+                .map(|seconds| (seconds.short(), seconds.spoken()))
+                .collect::<Vec<_>>()
+        };
+        let said = |short: &str, spoken: &str| (short.to_owned(), spoken.to_owned());
+        assert_eq!(way(1), [said("3 s", "3 seconds"), said("4 s", "4 seconds")]);
+        assert_eq!(way(-1)[1..], [said("2 s", "2 seconds"), said("1 s", "1 second")]);
     }
 }

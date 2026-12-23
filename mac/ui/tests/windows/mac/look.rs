@@ -3,7 +3,7 @@
 use objc2::DowncastTarget;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSAccessibility, NSView};
-use objc2_foundation::{NSPoint, NSString};
+use objc2_foundation::{NSPoint, NSRect, NSString};
 
 /// Itself too.
 pub fn each(view: &NSView, tell: &mut dyn FnMut(&NSView)) {
@@ -57,6 +57,16 @@ pub fn ends(view: &NSView) -> f64 {
     let last = (0..columns).rev().find(has_ink).expect("it draws something");
     let end = NSPoint::new((last + 1) as f64 / columns as f64 * area.size.width, 0.0);
     view.convertPoint_toView(end, None).x
+}
+
+/// The most ink that there is in a part of it, from 0 to 1.
+pub fn ink(view: &NSView, part: NSRect) -> f64 {
+    let picture = view.bitmapImageRepForCachingDisplayInRect(part).expect("it has a size");
+    view.cacheDisplayInRect_toBitmapImageRep(part, &picture);
+    let (columns, lines) = (picture.pixelsWide(), picture.pixelsHigh());
+    let places = (0..columns).flat_map(|column| (0..lines).map(move |line| (column, line)));
+    let colors = places.filter_map(|(column, line)| picture.colorAtX_y(column, line));
+    colors.map(|color| color.alphaComponent()).fold(0.0, f64::max)
 }
 
 /// The first one of that kind.

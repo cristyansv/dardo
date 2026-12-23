@@ -11,8 +11,9 @@ fn main() {}
 fn main() {
     use std::path::PathBuf;
     use std::rc::Rc;
+    use std::sync::Arc;
 
-    use dardo_app::{Missing, Update, View};
+    use dardo_app::{Missing, Settings, Update, View};
     use dardo_protocol::Label;
     use dardo_ui::testing::host::Display;
     use dardo_ui::testing::{Act, OffScreen, Own, Shown, Window, Windows, samples};
@@ -95,6 +96,18 @@ fn main() {
     for (name, view) in &news {
         let name = format!("settings-{name}");
         shoot(name, Window::Settings, Shown::Settings, view, &own);
+    }
+    let with = |change: fn(&mut Settings)| {
+        let mut view = samples::used();
+        change(Arc::make_mut(&mut view.settings));
+        view
+    };
+    for (name, view) in [
+        ("asks", with(|settings| settings.ask(true))),
+        ("at-once", with(|settings| settings.count_down(false))),
+    ] {
+        let name = format!("settings-{name}");
+        shoot(name, Window::Settings, Shown::Settings, &view, &own);
     }
     let view = samples::with_keys("option+space");
     shoot("settings-keys".into(), Window::Settings, Shown::Settings, &view, &own);
