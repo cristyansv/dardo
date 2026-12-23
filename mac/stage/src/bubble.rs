@@ -4,6 +4,7 @@
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
+use crate::keys::Keys;
 use crate::life::share;
 use crate::stay::Stay;
 use crate::stress::read;
@@ -44,11 +45,31 @@ pub(crate) struct Stressed {
     pub there: Instant,
 }
 
+/// Keys that a text names. One sees them in place of what they are called.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Named {
+    /// The letters of that, from the first one of the text on.
+    pub letters: Range<usize>,
+    pub keys: Keys,
+}
+
+impl Named {
+    /// `text`: what is before them, what they are called, and what is after it.
+    pub fn new(text: [&str; 3], keys: Keys) -> Named {
+        let [before, called, _] = text.map(|part| part.chars().count());
+        Named {
+            letters: before..before + called,
+            keys,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Bubble {
     /// Without the stars of the model.
     pub text: String,
     pub stressed: Vec<Stressed>,
+    pub named: Option<Named>,
     pub voice: Voice,
     /// When it came up. Its words can be others since.
     pub up: Instant,
@@ -112,6 +133,7 @@ impl Bubble {
         Bubble {
             text,
             stressed,
+            named: None,
             voice,
             up: before.map_or(now, |before| before.up),
             since: now,

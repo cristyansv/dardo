@@ -6,7 +6,7 @@ pub mod samples;
 
 use dardo_app::{Settings, Wish};
 
-use crate::page::{Control, Keys, Kind, Page, Row, Seconds};
+use crate::page::{Control, Kind, Page, Row, Seconds, ToPress};
 
 pub use crate::app::App;
 pub use crate::draw::{Act, Floor, Lie, List, Sheet};
@@ -128,7 +128,7 @@ impl Page {
     }
 
     /// What each option shows in place of its words.
-    pub fn keys(&self, name: &str) -> Vec<Option<&Keys>> {
+    pub fn keys(&self, name: &str) -> Vec<Option<&ToPress>> {
         match self.control(name) {
             Kind::Choice { options, .. } => options.iter().map(|option| option.keys.as_ref()).collect(),
             _ => panic!("{name:?} is no choice"),

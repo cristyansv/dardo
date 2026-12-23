@@ -4,7 +4,7 @@
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 
-use dardo_app::Cap;
+use dardo_stage::keys::Keys;
 
 use crate::own::Own;
 
@@ -55,19 +55,16 @@ pub enum Kind {
 pub struct Item {
     pub words: String,
     /// One sees them in place of the words, and hears the words.
-    pub keys: Option<Keys>,
+    pub keys: Option<ToPress>,
 }
 
 /// Keys to press, as they are on the keyboard.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Keys {
-    Twice {
-        cap: Cap,
-        /// It goes out from the key two times, unless the key does not work:
-        /// then a line under the row says so, and would touch the light.
-        has_light: bool,
-    },
-    Together(Vec<Cap>),
+pub struct ToPress {
+    pub keys: Keys,
+    /// It goes out two times from one to press twice, unless that does not
+    /// work: then a line under the row says so, and would touch the light.
+    pub has_light: bool,
 }
 
 /// How many there are now, and how few and how many there can be.

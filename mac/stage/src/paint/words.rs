@@ -1,18 +1,21 @@
 //! Words with their looks, measured.
 
 use std::cell::OnceCell;
+use std::ops::Range;
 
 use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSColor, NSFont, NSForegroundColorAttributeName};
-use objc2_core_text::CTTypesetter;
+use objc2_core_text::{CTTypesetter, kCTRunDelegateAttributeName};
 use objc2_foundation::{NSAttributedString, NSMutableAttributedString, NSRange, NSString};
 
+use super::room::room;
 use super::typeset::Typeset;
 use crate::answer::Run;
 use crate::colour::Colour;
 use crate::geometry::Size;
 use crate::lettering::{self, BODY, CODE, HEADING, LARGE, Letters, SMALL, Weight};
+use crate::shapes::Ink;
 
 /// All there are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +77,12 @@ pub(crate) fn colour(colour: Colour) -> Retained<NSColor> {
     NSColor::colorWithSRGBRed_green_blue_alpha(colour.r, colour.g, colour.b, colour.a)
 }
 
+impl Ink for Colour {
+    fn color(&self) -> Retained<NSColor> {
+        colour(*self)
+    }
+}
+
 pub(crate) struct Words {
     text: Retained<NSMutableAttributedString>,
     /// The first of them.
@@ -131,6 +140,31 @@ impl Words {
             self.text
                 .addAttribute_value_range(NSForegroundColorAttributeName, &colour(ink), quote)
         };
+    }
+
+    /// In place of that letter there is only room, so wide. Before they are
+    /// measured.
+    pub fn make_room(&self, letter: char, width: f64) {
+        let Some(at) = self.find(letter) else { return };
+        // SAFETY: this attribute takes what `room` makes, and the range is
+        // inside of the text.
+        unsafe {
+            let name = kCTRunDelegateAttributeName.as_ref();
+            self.text
+                .addAttribute_value_range(name, (*room(width)).as_ref(), NSRange::new(at, 1))
+        };
+    }
+
+    /// From where to where that goes. `None`: there is no such letter.
+    pub fn room(&self, letter: char) -> Option<Range<f64>> {
+        let at = self.find(letter)?;
+        self.typeset().span(at..at + 1)
+    }
+
+    /// As `NSString` counts them.
+    fn find(&self, letter: char) -> Option<usize> {
+        let text = self.text.string().to_string();
+        text.find(letter).map(|at| text[..at].encode_utf16().count())
     }
 
     pub fn text(&self) -> &NSMutableAttributedString {

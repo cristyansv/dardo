@@ -19,13 +19,14 @@ mod menu;
 mod pictured;
 mod plates;
 mod row;
-mod shapes;
 mod sheet;
 mod stepper;
 mod symbols;
 mod target;
 mod well;
 mod words;
+
+use dardo_stage::shapes;
 
 pub use button::Button;
 pub use field::editor;

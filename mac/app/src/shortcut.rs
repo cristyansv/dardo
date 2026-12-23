@@ -7,6 +7,7 @@ use std::str::FromStr;
 
 use dardo_hands::keys;
 use dardo_lines::keys::key;
+use dardo_stage::keys::{Cap, Keys};
 use serde::{Deserialize, Serialize};
 
 /// In the order macOS shows them.
@@ -38,14 +39,6 @@ impl Modifier {
             name: name.to_lowercase(),
         }
     }
-}
-
-/// What is printed on a key of a Mac.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Cap {
-    /// Only those that change what the others do have one.
-    pub sign: Option<char>,
-    pub name: String,
 }
 
 /// In the settings it is `control+shift+space`.
@@ -189,6 +182,14 @@ impl TalkKey {
             TalkKey::Keys(keys) => keys.words(),
         }
     }
+
+    /// As they are on the keyboard.
+    pub fn keys(&self) -> Keys {
+        match self {
+            TalkKey::ControlTwice => Keys::Twice(Modifier::Control.cap()),
+            TalkKey::Keys(keys) => Keys::Together(keys.caps()),
+        }
+    }
 }
 
 impl fmt::Display for TalkKey {
@@ -306,6 +307,7 @@ mod tests {
             let caps = caps.map(|Cap { sign, name }| sign.map_or(name.clone(), |sign| format!("{sign}{name}")));
             assert_eq!(caps.collect::<Vec<_>>().join(" "), printed);
         }
+        assert_eq!(TalkKey::ControlTwice.keys(), Keys::Twice(Modifier::Control.cap()));
     }
 
     #[test]

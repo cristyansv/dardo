@@ -109,6 +109,7 @@ async fn what_it_says_there_is_so() {
         (Some(ICON), control, false, "I live up here."),
     ] {
         let world = new_here().await;
+        let seen = keys.as_ref().ok().filter(|_| live).map(TalkKey::keys);
         world.wish(Wish::TalkKeys(keys)).await;
         world.task(1, "active", "Open Notes").await;
         world.task(1, "done", "Open Notes").await;
@@ -116,6 +117,7 @@ async fn what_it_says_there_is_so() {
         world.change(move |settings| settings.live = live).await;
         world.wish(Wish::Icon(icon)).await;
         assert_eq!(world.scene().bubble.as_deref(), Some(says));
+        assert_eq!(world.scene().keys, seen);
         assert_eq!(world.scene().goes_to, icon);
     }
 }

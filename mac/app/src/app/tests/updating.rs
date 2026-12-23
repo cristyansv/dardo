@@ -105,6 +105,7 @@ async fn it_says_once_that_it_is_a_newer_version() {
         world.start();
         settle().await;
         assert_eq!(world.scene().bubble.as_deref(), Some(says));
+        assert_eq!(world.scene().keys.is_some(), !live, "one sees what to press");
         assert_eq!(world.updates.arrived.get(), None);
     }
 }

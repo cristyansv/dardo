@@ -2,13 +2,14 @@
 
 use std::time::Duration;
 
+use block2::RcBlock;
 use dardo_system::{Point, Rect};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::{NSFontWeightSemibold, NSImage, NSImageSymbolConfiguration};
 use objc2_core_foundation::{CFRetained, CGPoint, CGSize};
 use objc2_core_graphics::{CGColor, CGPath};
-use objc2_foundation::{NSArray, NSNumber, NSString};
+use objc2_foundation::{NSArray, NSNumber, NSPoint, NSRect, NSSize, NSString};
 use objc2_quartz_core::{
     CAGradientLayer, CALayer, CAShapeLayer, CATransaction, kCAGradientLayerRadial, kCALineCapRound, kCALineJoinRound,
 };
@@ -18,7 +19,11 @@ use super::words::{self, Style, Words};
 use crate::brand::NAME;
 use crate::colour::Colour;
 use crate::geometry::{Size, larger, whole};
+use crate::keys::{Keys, SMALL};
 use crate::theme::{Glow, Look, WHITE};
+
+/// So far goes the shadow of a key.
+const SHADOW: f64 = 5.0;
 
 /// What a layer has to know to look right on its display.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -155,12 +160,30 @@ impl Canvas {
         let look = shape
             .configurationByApplyingConfiguration(&NSImageSymbolConfiguration::configurationWithPaletteColors(&ink));
         let image = image.imageWithSymbolConfiguration(&look)?;
+        Some(self.image(&image, area))
+    }
+
+    /// As they are on the keyboard, small.
+    pub fn keys(self, keys: &Keys, area: Rect) -> Retained<CALayer> {
+        // Their edges are sharp when the first of them begins on a pixel.
+        let around = self.whole(SHADOW);
+        let size = NSSize::new(SMALL.width(keys) + 2.0 * around, SMALL.high + 2.0 * around);
+        let (keys, look) = (keys.clone(), self.look);
+        let draw = RcBlock::new(move |_: NSRect| {
+            SMALL.draw(&keys, NSPoint::new(around, around), look.is_dark, look.is_strong);
+            true.into()
+        });
+        self.image(&NSImage::imageWithSize_flipped_drawingHandler(size, true, &draw), area)
+    }
+
+    /// In the middle of that area.
+    fn image(self, image: &NSImage, area: Rect) -> Retained<CALayer> {
         let layer = self.group();
         let size = Size::new(image.size().width, image.size().height);
         layer.setFrame(rect(self.sharp(size.around(area.center()))));
         // SAFETY: what this returns is made to be the contents of a layer.
         unsafe { layer.setContents(Some(&image.layerContentsForContentsScale(self.scale))) };
-        Some(layer)
+        layer
     }
 }
 
@@ -226,6 +249,7 @@ mod tests {
     use objc2_core_graphics::CGPath;
 
     use super::*;
+    use crate::keys::Cap;
     use crate::paint::covered;
 
     fn canvas(scale: f64) -> Canvas {
@@ -278,6 +302,27 @@ mod tests {
                         "{style:?} in {high} at {scale}: {top} {bottom}"
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn keys_are_in_the_middle_of_their_line_and_their_edges_are_sharp() {
+        let keys = Keys::Twice(Cap {
+            sign: Some('⌃'),
+            name: "control".into(),
+        });
+        let area = Rect::new(20.0, 10.0, SMALL.width(&keys), 24.0);
+        for scale in [1.0, 2.0] {
+            let layer = canvas(scale).keys(&keys, area);
+            assert_eq!(rows(&layer, scale), (12.0, 32.0), "at {scale}");
+        }
+        // Text can be larger, and then a point has other pixels.
+        for scale in [1.0, 1.25, 1.5, 2.0, 2.5, 3.0] {
+            let picture = canvas(scale).keys(&keys, area).frame();
+            let around = (picture.size.width - SMALL.width(&keys)) / 2.0;
+            for place in [picture.min().x, around].map(|at| at * scale) {
+                assert!((place - place.round()).abs() < 1e-6, "at {scale}: {place}");
             }
         }
     }

@@ -1,6 +1,7 @@
 //! ScreenCaptureKit as the camera.
 
 mod sample;
+mod start;
 
 use std::process;
 use std::sync::mpsc::{Sender, sync_channel};
@@ -25,6 +26,7 @@ use crate::camera::{Camera, Live, Refused};
 use crate::plan::{Subject, View};
 use crate::watcher::Event;
 pub(crate) use sample::Buffer;
+use start::{Starts, Wanted};
 
 /// How long the system may take for what it is told.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -46,6 +48,8 @@ struct Running {
     configuration: Retained<SCStreamConfiguration>,
     /// `None`: a change failed, and it may show anything.
     shows: Option<View>,
+    /// `None`: it ends.
+    wanted: Option<Wanted>,
     /// Nowhere does it say that the stream keeps them itself.
     _called: (Retained<Output>, DispatchRetained<DispatchQueue>),
 }
@@ -58,7 +62,8 @@ impl Stream {
     fn start(&self, view: &View) -> Result<Running, Refused> {
         let filter = Filter::of(view)?;
         let configuration = configuration(view);
-        let output = Output::new(self.events.clone());
+        let (starts, wanted) = start::start();
+        let output = Output::new(self.events.clone(), starts.clone());
         let queue = DispatchQueue::new("dardo.eyes", None);
         let delegate = ProtocolObject::from_ref(&*output);
         // SAFETY: the output can be called on any thread.
@@ -70,15 +75,25 @@ impl Stream {
         // SAFETY: as above, and nobody else uses the queue.
         let added = unsafe { stream.addStreamOutput_type_sampleHandlerQueue_error(output_of, kind, Some(&queue)) };
         added.map_err(|error| refused(&error))?;
-        // SAFETY: the block takes what the call hands to it.
-        finish(|done| unsafe { stream.startCaptureWithCompletionHandler(Some(done)) })?;
-        Ok(Running {
+        let starting = stream.clone();
+        let answered = RcBlock::new(move |error: *mut NSError| {
+            if starts.is_answered(said(error)) {
+                // SAFETY: nobody else has it any more.
+                unsafe { starting.stopCaptureWithCompletionHandler(None) };
+            }
+        });
+        // SAFETY: the block takes what the call hands to it, on any thread.
+        unsafe { stream.startCaptureWithCompletionHandler(Some(&answered)) };
+        let runs = wanted.wait(PATIENCE);
+        let running = Running {
             stream,
             filter,
             configuration,
             shows: Some(view.clone()),
+            wanted: Some(wanted),
             _called: (output, queue),
-        })
+        };
+        runs.map(|()| running)
     }
 }
 
@@ -147,6 +162,8 @@ impl Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
+        // One that has not started yet refuses to stop.
+        self.wanted = None;
         // SAFETY: the block takes what the call hands to it.
         let _ = finish(|done| unsafe { self.stream.stopCaptureWithCompletionHandler(Some(done)) });
     }
@@ -256,13 +273,17 @@ fn configuration(view: &View) -> Retained<SCStreamConfiguration> {
 /// Waits until the system has done something.
 fn finish(call: impl FnOnce(&DynBlock<dyn Fn(*mut NSError)>)) -> Result<(), Refused> {
     let (told, answer) = sync_channel(1);
-    let done = RcBlock::new(move |error: *mut NSError| {
-        // SAFETY: an error, or null when all went well.
-        let error = unsafe { error.as_ref() };
-        let _ = told.send(error.map_or(Ok(()), |error| Err(refused(error))));
+    let done = RcBlock::new(move |error| {
+        let _ = told.send(said(error));
     });
     call(&done);
     answer.recv_timeout(PATIENCE).unwrap_or(Err(Refused::Failed))
+}
+
+fn said(error: *mut NSError) -> Result<(), Refused> {
+    // SAFETY: an error, or null when all went well.
+    let error = unsafe { error.as_ref() };
+    error.map_or(Ok(()), |error| Err(refused(error)))
 }
 
 fn ended(error: &NSError) -> End {
@@ -289,7 +310,7 @@ fn has_code(error: &NSError, code: SCStreamErrorCode) -> bool {
 define_class!(
     // SAFETY: NSObject asks nothing of its subclasses.
     #[unsafe(super(NSObject))]
-    #[ivars = Sender<Event<Buffer>>]
+    #[ivars = (Sender<Event<Buffer>>, Starts)]
     struct Output;
 
     unsafe impl NSObjectProtocol for Output {}
@@ -297,8 +318,10 @@ define_class!(
     unsafe impl SCStreamOutput for Output {
         #[unsafe(method(stream:didOutputSampleBuffer:ofType:))]
         fn brings(&self, _: &SCStream, sample: &CMSampleBuffer, _: SCStreamOutputType) {
+            let (events, starts) = self.ivars();
             if let Some(event) = sample::event(sample) {
-                let _ = self.ivars().send(event);
+                starts.brings_a_picture();
+                let _ = events.send(event);
             }
         }
     }
@@ -306,14 +329,14 @@ define_class!(
     unsafe impl SCStreamDelegate for Output {
         #[unsafe(method(stream:didStopWithError:))]
         fn stopped(&self, _: &SCStream, error: &NSError) {
-            let _ = self.ivars().send(Event::Ended(ended(error)));
+            let _ = self.ivars().0.send(Event::Ended(ended(error)));
         }
     }
 );
 
 impl Output {
-    fn new(events: Sender<Event<Buffer>>) -> Retained<Output> {
-        let output = Output::alloc().set_ivars(events);
+    fn new(events: Sender<Event<Buffer>>, starts: Starts) -> Retained<Output> {
+        let output = Output::alloc().set_ivars((events, starts));
         // SAFETY: NSObject's `init` takes nothing.
         unsafe { msg_send![super(output), init] }
     }

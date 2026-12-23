@@ -24,6 +24,7 @@ use dardo_kernel::config::{Env, Sources};
 use dardo_kernel::{Config, Job};
 use dardo_protocol::Mode;
 use dardo_protocol::brain::{ClientEvent, DrawKind};
+use dardo_stage::keys::{Cap, Keys};
 use dardo_stage::testing::Read;
 use dardo_stage::{Scene, Speed, TextSize};
 use dardo_system::testing::FakeElement;
@@ -1717,12 +1718,12 @@ async fn live_goes_on_when_they_stop_everything() {
 #[tokio::test(flavor = "local", start_paused = true)]
 async fn a_tap_of_the_talk_keys_turns_live_off_and_on() {
     let world = World::hearing().await;
-    world
-        .wish(Wish::TalkKeys(Ok(TalkKey::Keys("option+cmd+k".parse().unwrap()))))
-        .await;
+    let keys = TalkKey::Keys("option+cmd+k".parse().unwrap());
+    world.wish(Wish::TalkKeys(Ok(keys.clone()))).await;
     world.tap().await;
     assert_eq!((world.view().talk, world.sound.is_open()), (Talk::Off, false));
     assert_eq!(world.scene().bubble.as_deref(), Some("Muted. Press ⌥⌘K to unmute."));
+    assert_eq!(world.scene().keys, Some(keys.keys()), "one sees them");
     assert!(matches!(world.brain().heard()[..], [ClientEvent::LiveStop]));
     sleep(Duration::from_secs(600)).await;
     let saved = || Settings::load(&settings_file(&world.places())).live;
@@ -1772,8 +1773,9 @@ async fn control_twice_mutes_and_unmutes() {
     };
     let world = World::hearing().await;
     assert!(!twice(&world, 0.1, Twice::Up).await.1);
-    let says = world.scene().bubble;
-    assert_eq!(says.as_deref(), Some("Muted. Press Control twice to unmute."));
+    let says = world.scene();
+    assert_eq!(says.bubble.as_deref(), Some("Muted. Press Control twice to unmute."));
+    assert_eq!(says.keys, Some(TalkKey::ControlTwice.keys()));
     assert_eq!(
         twice(&world, 2.0, Twice::Up).await,
         (Talk::Held, false),
@@ -1897,6 +1899,11 @@ async fn esc_twice_mutes_only_while_somebody_talks() {
     talks(&world, "user", true).await;
     passes(&world, 60).await;
     assert_eq!(twice(&world).await, muted);
+    let esc = Cap {
+        sign: None,
+        name: "esc".into(),
+    };
+    assert_eq!(world.scene().keys, Some(Keys::Twice(esc)));
 
     let world = World::hearing().await;
     talks(&world, "user", true).await;

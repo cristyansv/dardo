@@ -31,6 +31,7 @@ mod pixels;
 mod place;
 mod ribbon;
 mod rings;
+mod room;
 mod round;
 mod speech;
 mod swap;

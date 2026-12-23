@@ -21,6 +21,7 @@ mod pictures {
     use dardo_lines::testing::line;
     use dardo_protocol::Label;
     use dardo_protocol::brain::InkShape;
+    use dardo_stage::keys::{Cap, Keys};
     use dardo_stage::testing::Shot;
     use dardo_stage::{Choices, Landing, Scene, Stage, TextSize, WhatsNew};
     use dardo_system::testing::FakeDesk;
@@ -32,6 +33,13 @@ mod pictures {
         scene: watch::Receiver<Scene>,
         desk: FakeDesk,
         start: Instant,
+    }
+
+    fn control() -> Cap {
+        Cap {
+            sign: Some('⌃'),
+            name: "control".into(),
+        }
     }
 
     /// In which the lines count.
@@ -46,6 +54,12 @@ mod pictures {
 
         fn offline(&mut self) {
             self.stage.offline(Some(OFFLINE), self.start);
+        }
+
+        fn muted(&mut self, called: &str, keys: Keys) {
+            self.stage.mute(true);
+            let text = ["Muted. Press ", called, " to unmute."];
+            self.stage.say_keys(text, keys, self.start);
         }
 
         fn failed(&mut self, what: &str, tried: &[&str]) {
@@ -112,7 +126,7 @@ mod pictures {
     type Story<'a> = (&'a str, u64, Tell<'a>);
     type Tell<'a> = &'a dyn Fn(&mut World);
 
-    const COMPANION: [Story; 25] = [
+    const COMPANION: [Story; 30] = [
         ("idle", 0, &|_| {}),
         ("listening", 100, &|world| {
             world.stage.microphone(true, world.start);
@@ -202,7 +216,37 @@ mod pictures {
         }),
         ("where-it-lives", 1000, &|world| {
             world.stage.point(Point::new(480.0, 24.0), world.start);
-            world.stage.say("I live up here. Control twice mutes me.", world.start);
+            let text = ["I live up here. ", "Control twice", " mutes me."];
+            world.stage.say_keys(text, Keys::Twice(control()), world.start);
+        }),
+        ("muted", 1000, &|world| {
+            world.muted("Control twice", Keys::Twice(control()))
+        }),
+        ("muted-comes", 310, &|world| {
+            world.muted("Control twice", Keys::Twice(control()))
+        }),
+        ("muted-large", 1000, &|world| {
+            world.stage.choose(Choices {
+                text_size: TextSize::ExtraLarge,
+                ..Choices::default()
+            });
+            world.muted("Control twice", Keys::Twice(control()));
+        }),
+        ("muted-by-keys", 1000, &|world| {
+            let space = Cap {
+                sign: None,
+                name: "space".into(),
+            };
+            world.muted("⌃Space", Keys::Together(vec![control(), space]));
+        }),
+        ("muted-still", 1000, &|world| {
+            world.stage.mute(true);
+            let text = [
+                "🎉 Updated to 1.2.3. Still muted: press ",
+                "Control twice",
+                " to unmute",
+            ];
+            world.stage.say_keys(text, Keys::Twice(control()), world.start);
         }),
         ("at-the-edge", 700, &|world| {
             world.stage.fly(Point::new(480.0, 60.0), world.start);
@@ -662,7 +706,10 @@ mod pictures {
                 start,
             };
             tell(&mut world);
-            let is_strong = ["working", "asking", "shapes", "notes", "answer", "failed", "list"].contains(name);
+            let is_strong = [
+                "working", "asking", "muted", "shapes", "notes", "answer", "failed", "list",
+            ]
+            .contains(name);
             let looks = [("light", false, false), ("dark", true, false), ("strong", false, true)];
             for (look, is_dark, is_strong) in &looks[..if is_strong { 3 } else { 2 }] {
                 // As on a screen of today, and as on one with larger pixels.

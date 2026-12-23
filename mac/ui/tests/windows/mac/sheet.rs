@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use dardo_app::Modifier;
+use dardo_app::TalkKey;
 use dardo_ui::testing::page::*;
 use dardo_ui::testing::{Act, Floor, Lie, OffScreen, Own, Sheet};
 use objc2::rc::Retained;
@@ -167,8 +167,8 @@ pub fn two_options_may_have_the_same_name(mtm: MainThreadMarker) {
 fn mutes() -> Row {
     let twice = Item {
         words: "Control twice".into(),
-        keys: Some(Keys::Twice {
-            cap: Modifier::Control.cap(),
+        keys: Some(ToPress {
+            keys: TalkKey::ControlTwice.keys(),
             has_light: true,
         }),
     };

@@ -1,6 +1,6 @@
 //! The settings: all there is to set, on one page.
 
-use dardo_app::{Modifier, Settings, TalkKey, Update, View, Wish};
+use dardo_app::{Settings, TalkKey, Update, View, Wish};
 use dardo_stage::TextSize;
 use dardo_stage::brand::NAME;
 use dardo_voice::login_item::State;
@@ -8,7 +8,7 @@ use dardo_voice::login_item::State;
 use super::version::news;
 use super::{capital, with_a_note};
 use crate::own::{Login, Own, Todo, Window};
-use crate::page::{Item, Keys, Page, Row, button, choice, label, line, seconds, switch, title};
+use crate::page::{Item, Page, Row, ToPress, button, choice, label, line, seconds, switch, title};
 
 /// Where its code is, and where one says that something does not work.
 const HOME: &str = "https://github.com/manurueda/dardo";
@@ -127,16 +127,12 @@ fn talk_key(settings: &Settings, own: &Own) -> Vec<Row> {
 }
 
 fn to_press(key: &TalkKey, own: &Own) -> Item {
-    let keys = match key {
-        TalkKey::ControlTwice => Keys::Twice {
-            cap: Modifier::Control.cap(),
-            has_light: own.keyboard.trouble(key).is_none(),
-        },
-        TalkKey::Keys(keys) => Keys::Together(keys.caps()),
-    };
     Item {
         words: key.words(),
-        keys: Some(keys),
+        keys: Some(ToPress {
+            keys: key.keys(),
+            has_light: *key == TalkKey::ControlTwice && own.keyboard.trouble(key).is_none(),
+        }),
     }
 }
 
@@ -187,7 +183,8 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use dardo_app::{Cap, Shortcut};
+    use dardo_app::Shortcut;
+    use dardo_stage::keys::{Cap, Keys};
     use dardo_voice::Input;
 
     use super::*;
@@ -462,13 +459,16 @@ mod tests {
             sign,
             name: name.into(),
         };
-        let twice = |has_light| Keys::Twice {
-            cap: cap(Some('⌃'), "control"),
+        let twice = |has_light| ToPress {
+            keys: Keys::Twice(cap(Some('⌃'), "control")),
             has_light,
         };
         let mut own = Own::default();
         assert_eq!(shown(&own).keys(MUTE), [Some(&twice(true)), None]);
-        let theirs = Keys::Together(vec![cap(Some('⌥'), "option"), cap(None, "space")]);
+        let theirs = ToPress {
+            keys: Keys::Together(vec![cap(Some('⌥'), "option"), cap(None, "space")]),
+            has_light: false,
+        };
         own.keyboard.dictates = true;
         let page = page(&with_keys("option+space"), &own);
         assert_eq!(page.keys(MUTE), [Some(&twice(false)), Some(&theirs), None]);

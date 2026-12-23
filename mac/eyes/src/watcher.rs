@@ -27,9 +27,6 @@ const OPENS_WITHIN: Duration = Duration::from_secs(5);
 /// When to look for it again. Also what the stream gets to bring a picture by
 /// itself once it shows something else.
 const SOON: Duration = Duration::from_millis(250);
-/// What the stream gets to bring a newer picture than one that came too soon:
-/// it does while something moves.
-const MOVES: Duration = Duration::from_millis(100);
 /// When to ask for another picture after one that did not leave.
 const RETRY: Duration = Duration::from_millis(500);
 /// After this a picture that was asked for does not come any more.
@@ -63,7 +60,7 @@ fn newest<P>(events: Vec<Event<P>>) -> impl Iterator<Item = Event<P>> {
     events.filter_map(move |(at, event)| (!is_old(at, &event)).then_some(event))
 }
 
-pub(crate) struct Watcher<C, L> {
+pub(crate) struct Watcher<C: Camera, L> {
     aim: Aim<C>,
     pace: Pace,
     looker: L,
@@ -78,6 +75,9 @@ pub(crate) struct Watcher<C, L> {
     sent: Option<Instant>,
     /// What it was, to send it once more while nothing changes.
     last: Option<(Cover, Vec<u8>)>,
+    /// The newest one that came too soon after a look, and when it was on the
+    /// screen.
+    waits: Option<(C::Pixels, Instant)>,
     /// When the picture was asked for that has not come yet.
     asked: Option<Instant>,
     /// When to look if nothing comes until then.
@@ -113,6 +113,7 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
             hold: None,
             sent: None,
             last: None,
+            waits: None,
             asked: None,
             next: now,
         }
@@ -155,6 +156,12 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
         if !self.aim.is_set() {
             return self.begin(now);
         }
+        if let Some((pixels, at)) = self.waits.take()
+            && self.consider(&pixels, at, now)?
+        {
+            self.next = self.due().unwrap_or(self.next);
+            return Ok(());
+        }
         let Some(target) = self.follow(now)?.filter(|target| !target.is_empty()) else {
             return Ok(());
         };
@@ -182,14 +189,15 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
     fn take(&mut self, event: Event<C::Pixels>, now: Instant) -> Result<(), End> {
         match event {
             Event::Picture { pixels, at, is_new } => {
+                let waited = self.waits.is_some();
                 self.called(now);
-                let is_wanted = is_new || self.hold.is_some() || self.is_due(now);
+                let is_wanted = is_new || waited || self.hold.is_some() || self.is_due(now);
                 let opens = self.pace.opens(now);
                 if is_wanted && opens <= now {
                     self.consider(&pixels, at, now)?;
                 } else if is_wanted {
-                    // The last one of a change comes too soon as well.
-                    self.next = opens + MOVES;
+                    self.waits = Some((pixels, at));
+                    self.next = opens;
                 }
             }
             Event::Blank => self.called(now),
@@ -219,9 +227,10 @@ impl<C: Camera, L: Looker> Watcher<C, L> {
         Ok(())
     }
 
-    /// The stream speaks for the screen itself: a picture that was asked for
-    /// before is older than what it says.
+    /// The stream speaks for the screen itself: a picture that waits or was
+    /// asked for before is older than what it says.
     fn called(&mut self, now: Instant) {
+        self.waits = None;
         self.asked = None;
         self.next = now + HEARTBEAT;
     }
