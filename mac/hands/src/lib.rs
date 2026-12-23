@@ -6,6 +6,7 @@
 mod aim;
 mod brake;
 mod bundle;
+mod called;
 mod chords;
 mod echo;
 mod field;
@@ -21,6 +22,7 @@ mod poster;
 mod runner;
 mod sections;
 mod shortcuts;
+mod tabs;
 mod takeover;
 mod tap;
 #[cfg(any(test, feature = "testing"))]

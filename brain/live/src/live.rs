@@ -415,7 +415,7 @@ impl Talk {
                 let next = unless(self.sounds.next(), unless(says_it_all, result)).await;
                 let next = match next {
                     Ok(Ok(problem)) => {
-                        problem.into_iter().for_each(|why| self.desk.tell(News::Says(why)));
+                        problem.into_iter().for_each(|news| self.desk.tell(news));
                         break None;
                     }
                     Ok(Err(())) => {
@@ -491,6 +491,7 @@ mod tests {
 
     use super::*;
     use crate::desk::Ordered;
+    use crate::failure::Failure;
     use crate::testing::{World, quiet, speech};
 
     const PRESS: &str = "press tab\nDONE All set.";
@@ -766,21 +767,34 @@ mod tests {
     async fn what_only_sounds_like_an_order_is_for_the_model() {
         LocalSet::new()
             .run_until(async {
-                let unknown = || Ordered::Unknown("no app by that name".into());
-                let said = ok(&["open the internet", "next song no, the one before"]);
-                let call = Call::start(said, ["DONE Which page?", "DONE It plays."]).await;
-                call.world.desk.orders.borrow_mut().push_back(unknown());
-                call.say().await;
-                let told = call.model.prompt(0);
-                assert!(
-                    told.starts_with("[the user said] open the internet\n\n[A screenshot"),
-                    "{told}"
-                );
+                let unknown = |tried: Option<&str>| Ordered::Unknown {
+                    why: "nothing by that name".into(),
+                    tried: tried.map(String::from),
+                };
+                let said = ok(&["open the internet", "the Ana tab", "next song no, the one before"]);
+                let call = Call::start(said, ["DONE", "DONE Which of the two?", "DONE It plays."]).await;
+                // It chooses among what there is.
+                let tried = "tab \"Ana\" (error: no_tab: Mail: \"Anna\", \"Hannah\")";
+                for (n, tried, told) in [
+                    (0, None, "[the user said] open the internet\n\n[A screenshot".into()),
+                    (
+                        1,
+                        Some(tried),
+                        format!(
+                            "[the user said] the Ana tab\n\n[Dardo note] That did not work: {tried}\n\n[A screenshot"
+                        ),
+                    ),
+                ] {
+                    call.world.desk.orders.borrow_mut().push_back(unknown(tried));
+                    call.say().await;
+                    let prompt = call.model.prompt(n);
+                    assert!(prompt.starts_with(&told), "{prompt}");
+                }
                 // It asked, so what they say now is an answer.
-                call.world.desk.orders.borrow_mut().push_back(unknown());
+                call.world.desk.orders.borrow_mut().push_back(unknown(None));
                 call.say().await;
                 assert_eq!(call.world.desk.orders.borrow().len(), 1);
-                assert_eq!(call.model.turns(), 2);
+                assert_eq!(call.model.turns(), 3);
             })
             .await;
     }
@@ -1754,6 +1768,21 @@ mod tests {
                         .contains("[Dardo note] Delegated task #1 ended: done: tidy up")
                 );
                 assert_eq!(call.news()[4..], [says("On it."), says("It is tidy now.")]);
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_model_that_does_not_answer_is_a_failure_and_the_next_one_works() {
+        LocalSet::new()
+            .run_until(async {
+                let replies = [Reply::from(ModelError::other("no network")), "Hi!".into()];
+                let call = Call::start(ok(&["hello", "hello"]), replies).await;
+                call.say().await;
+                let failure = Failure::because("no network");
+                assert_eq!(call.news().last(), Some(&News::Failed(failure)));
+                call.say().await;
+                assert_eq!(call.news().last(), Some(&says("Hi!")));
             })
             .await;
     }

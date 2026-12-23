@@ -12,6 +12,7 @@ use crate::choices::Choices;
 use crate::life::Life;
 use crate::mood::{Mood, Moods};
 use crate::notice::Notice;
+use crate::plan::Plan;
 use crate::question::Question;
 use crate::touch::Waits;
 use crate::wait::Wait;
@@ -31,6 +32,8 @@ pub struct Scene {
     pub(crate) notice: Option<Notice>,
     pub(crate) bubble: Option<Bubble>,
     pub(crate) hint: Option<Hint>,
+    /// The last one, also when nobody sees it any more.
+    pub(crate) plan: Option<Plan>,
     pub(crate) trip: Option<Trip>,
     /// How loud the user speaks, from 0 to 1.
     pub(crate) voice: f64,
@@ -101,6 +104,12 @@ impl Scene {
         self.marks.iter().find(is_there)
     }
 
+    /// The parts of what the agent does, while there is a list of them.
+    pub(crate) fn list(&self, now: Instant) -> Option<(&Plan, Life)> {
+        let plan = self.plan.as_ref()?;
+        Some((plan, plan.life(now)?))
+    }
+
     /// What the pointer is on waits for it.
     pub(crate) fn point(&mut self, on: Option<Waits>, now: Instant) {
         if let Some(question) = &mut self.question {
@@ -115,12 +124,25 @@ impl Scene {
             bubble.point(words == Some(bubble.up), now);
         }
         self.moods.point(words, now);
+        if let Some(plan) = &mut self.plan {
+            plan.point(on == Some(Waits::Plan), now);
+        }
     }
 
-    /// Nobody reads any more what the agent said, or what went wrong.
+    /// Nobody reads any more what the agent said, what went wrong and what it
+    /// has left off.
     pub(crate) fn hush(&mut self) {
         self.bubble.take_if(|bubble| bubble.is_to_read());
         self.moods.forget();
+        if let Some(plan) = &mut self.plan {
+            plan.user_begins();
+        }
+    }
+
+    pub(crate) fn close_plan(&mut self) {
+        if let Some(plan) = &mut self.plan {
+            plan.close();
+        }
     }
 
     /// How long it waits with what it wants to do. `None`: it wants nothing.

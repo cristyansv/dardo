@@ -2,6 +2,8 @@
 //! and what is around the companion. The painter and the click test share it,
 //! so a click lands on what is there.
 
+use std::iter::once;
+
 use dardo_system::{Point, Rect};
 
 use crate::geometry::{Size, moved};
@@ -36,8 +38,12 @@ const BEYOND: f64 = 5.0;
 /// The room for the longest text. Where there is less it hangs the other way,
 /// also when it is short: it does not jump when it grows.
 const CAPSULE: Size = Size::new(450.0, 172.0);
-/// How round the card of an answer is.
+/// How round the card of an answer is, and that of a list.
 pub(crate) const CARD: f64 = 24.0;
+/// How wide both are.
+pub(crate) const WIDE: f64 = 380.0;
+/// Between them when one is under the other.
+const BETWEEN: f64 = 12.0;
 /// Between a note and what it is about. When that is farther away a line goes
 /// there.
 const NEAR: f64 = 14.0;
@@ -127,8 +133,26 @@ pub(crate) fn note(size: Size, about: Rect, room: Rect, taken: &Taken) -> Vec<Re
     beside(places.collect(), Some(about.grown(1.0)))
 }
 
-/// Where the card of an answer can go. The user looks for it in the first
-/// corner; the others are for when it would hide something there.
+/// Where a card can be on a display: under the menus.
+pub(crate) fn room(display: Rect) -> Rect {
+    let room = display.grown(-16.0);
+    Rect::new(room.x, room.y + 24.0, room.w, room.h - 24.0)
+}
+
+/// Where a card can go on a display. The user looks for it in the first corner,
+/// or below the list of what the agent does when that is there. The others are
+/// for when it would hide something.
+pub(crate) fn places(size: Size, display: Rect, list: Option<Rect>) -> impl Iterator<Item = Rect> {
+    let room = room(display);
+    let below = list.map(|list| size.at(list.right() - size.w, list.bottom() + BETWEEN));
+    let below = below.filter(|place| place.bottom() <= room.bottom());
+    let [first, others @ ..] = corners(size, room);
+    let places = once(first).chain(below).chain(others);
+    // A window is on whole points.
+    places.map(move |place| size.at(place.x.round(), place.y.round()))
+}
+
+/// Of a room, the ones at the top first.
 pub(crate) fn corners(size: Size, room: Rect) -> [Rect; 4] {
     let (left, top) = (room.x, room.y);
     let (right, bottom) = (room.right() - size.w, room.bottom() - size.h);
@@ -353,6 +377,20 @@ mod tests {
         assert_eq!(place(&[right, left, below]), (600.0, 86.0));
         let all = [right, left, below, words(620.0, 200.0)];
         assert_eq!(place(&all), (714.0, 105.0), "a little aside");
+    }
+
+    #[test]
+    fn an_answer_goes_below_a_list() {
+        let (size, display) = (Size::new(380.0, 100.0), Rect::new(0.0, 0.0, 1000.0, 600.0));
+        let list = |high: f64| Rect::new(604.0, 40.0, 380.0, high);
+        let ys = |list| {
+            places(size, display, list)
+                .map(|place| (place.x, place.y))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ys(None), [(604.0, 40.0), (16.0, 40.0), (604.0, 484.0), (16.0, 484.0)]);
+        assert_eq!(ys(Some(list(200.0)))[1], (604.0, 252.0));
+        assert_eq!(ys(Some(list(440.0))), ys(None), "there is no room for it");
     }
 
     #[test]

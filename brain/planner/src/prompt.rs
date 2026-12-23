@@ -77,7 +77,7 @@ fn act(settings: &Settings) -> String {
         .replace("{draw_in_app}", DRAW_IN_APP)
         .replace("{draw}", if settings.draw { DRAW } else { "" });
     match settings.platform {
-        // Only the Mac app opens apps by name, and finds the parts of a page.
+        // Only the Mac app finds apps, tabs and the parts of a page by name.
         Platform::Macos => out
             .replacen("type \"text\" ", &format!("{PARTS_COMMAND}type \"text\" "), 1)
             .replacen("wait MS ", &format!("{OPEN_COMMAND}wait MS "), 1),
@@ -283,7 +283,7 @@ mod tests {
                     let shows = |verb: &str| lines.iter().any(|line| line.starts_with(verb));
                     assert!(shows("inspect") && shows("click") != settings.guide(), "{lines:?}");
                     let is_mac = !settings.guide() && platform == Platform::Macos;
-                    assert_eq!((shows("answer"), shows("open")), (draw, is_mac));
+                    assert_eq!((shows("answer"), shows("open"), shows("tab ")), (draw, is_mac, is_mac));
                     let names_parts = lines.iter().any(|line| line.ends_with("next section"));
                     assert_eq!(names_parts, is_mac, "{lines:?}");
                     for line in lines {

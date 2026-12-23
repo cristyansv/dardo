@@ -29,6 +29,9 @@ pub(crate) enum Shape {
     Note(Rect),
     /// Beside what it is about, if that is on the screen.
     Answer(Option<Rect>),
+    /// What the user asked for did not work. It is on the card of an answer, and
+    /// stays until they close it.
+    Failure,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +54,7 @@ impl Shape {
             Shape::Note(area) | Shape::Answer(Some(area)) if area.surface() == 0.0 => Some(area.grown(ROOM)),
             Shape::Note(area) => Some(*area),
             Shape::Answer(area) => *area,
+            Shape::Failure => None,
         }
     }
 
@@ -72,6 +76,7 @@ impl Shape {
             Shape::Text(at) => Shape::Text(point(at)),
             Shape::Note(place) => Shape::Note(area(place)),
             Shape::Answer(place) => Shape::Answer(place.as_ref().map(area)),
+            Shape::Failure => Shape::Failure,
         }
     }
 }
@@ -119,6 +124,8 @@ mod tests {
             );
             assert_eq!(shape.moved(1.0, 1.0).bounds(), Some(moved(around, 1.0, 1.0)));
         }
-        assert_eq!(Shape::Answer(None).moved(1.0, 1.0).bounds(), None);
+        for shape in [Shape::Answer(None), Shape::Failure] {
+            assert_eq!((shape.moved(1.0, 1.0).bounds(), shape.moved(1.0, 1.0)), (None, shape));
+        }
     }
 }

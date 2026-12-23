@@ -10,13 +10,16 @@ use dardo_protocol::brain::DrawEvent;
 use dardo_system::Point;
 use tokio::sync::watch;
 
+use crate::answer::plain;
 use crate::board::Board;
 use crate::bubble::{Bubble, Voice};
 use crate::choices::Choices;
 use crate::mood::{Mood, Moods};
 use crate::notice::Notice;
+use crate::plan::Plan;
 use crate::question::Question;
 use crate::scene::{Does, Hint, Scene, Trip};
+use crate::signs::signs;
 use crate::touch::{Touch, Waits};
 use crate::wait::Wait;
 
@@ -41,6 +44,7 @@ impl Stage {
             notice: None,
             bubble: None,
             hint: None,
+            plan: None,
             trip: None,
             voice: 0.0,
             rings: Arc::default(),
@@ -65,7 +69,27 @@ impl Stage {
     pub fn label(&mut self, label: Label, now: Instant) {
         self.label = label;
         let microphone = self.microphone;
-        self.change(|scene| scene.moods.label(label, microphone, now));
+        self.change(|scene| {
+            scene.moods.label(label, microphone, now);
+            if let Some(plan) = &mut scene.plan {
+                plan.label(label, now);
+            }
+        });
+    }
+
+    /// The parts of what the user asked for, all of them each time, and how many
+    /// are done: from the first one. The agent is at the next one.
+    pub fn plan(&mut self, steps: &[String], done: usize, now: Instant) {
+        if self.paused {
+            return;
+        }
+        let steps: Arc<[String]> = steps.iter().map(|step| signs(&plain(step))).collect();
+        let (done, label) = (done.min(steps.len()), self.label);
+        self.change(|scene| match &mut scene.plan {
+            plan if steps.is_empty() => *plan = None,
+            Some(plan) if plan.is_same(done) => plan.go_on(steps, done, now),
+            plan => *plan = Some(Plan::new(steps, done, label, now)),
+        });
     }
 
     /// Whether somebody hears the user. In Live it can open while they read.
@@ -286,6 +310,10 @@ impl Stage {
             Touch::Dismiss(number) => self.board.dismiss(*number),
             Touch::DismissWindow(number) => self.board.dismiss_window_of(*number),
             Touch::Clear => return self.clear(now),
+            Touch::DismissPlan => {
+                self.change(Scene::close_plan);
+                None
+            }
             Touch::Pause => return self.pause(true, now),
             Touch::Yes | Touch::No => {
                 self.answered(*touch == Touch::Yes, now);
@@ -789,6 +817,82 @@ mod tests {
         assert_eq!(world.scene().stops(), None);
     }
 
+    /// The parts of what the agent does, as one sees them then.
+    fn list(world: &World, ms: u64) -> Option<(Vec<String>, usize)> {
+        let scene = world.scene();
+        let list = scene.list(world.at(ms));
+        list.map(|(plan, _)| (plan.steps.to_vec(), plan.done))
+    }
+
+    fn plan(world: &mut World, done: usize, ms: u64) {
+        let steps = ["Find **“the invoice”**", "Copy the total"].map(String::from);
+        world.stage.plan(&steps, done, world.at(ms));
+    }
+
+    #[test]
+    fn the_user_sees_what_the_agent_goes_through() {
+        let mut world = World::new();
+        world.stage.label(Label::Working, world.start);
+        plan(&mut world, 0, 0);
+        let steps = ["Find “the invoice”", "Copy the total"].map(String::from).to_vec();
+        assert_eq!(list(&world, 90_000), Some((steps.clone(), 0)), "in plain words");
+        plan(&mut world, 7, 90_000);
+        assert_eq!(list(&world, 90_000), Some((steps, 2)), "no more than there are");
+        assert_eq!(list(&world, 94_800), None, "all of it is done");
+        world.stage.plan(&[], 0, world.at(95_000));
+        assert_eq!(world.scene().plan, None, "there is nothing to do");
+        world.stage.pause(true, world.at(96_000));
+        plan(&mut world, 0, 96_000);
+        assert_eq!(list(&world, 96_000), None, "they want nothing on their screen");
+    }
+
+    #[test]
+    fn the_list_goes_when_the_agent_does_something_else() {
+        let ways: [fn(&mut World); 3] = [
+            |world| world.stage.transcript("open Notes", world.at(500)),
+            |world| world.stage.user_begins(),
+            |world| {
+                world.stage.clear(world.at(500));
+            },
+        ];
+        for begin in ways {
+            let mut world = World::new();
+            world.stage.label(Label::Working, world.start);
+            plan(&mut world, 1, 0);
+            world.stage.label(Label::Listening, world.at(100));
+            assert!(list(&world, 500).is_some());
+            begin(&mut world);
+            assert_eq!(list(&world, 500), None, "at once");
+            world.stage.label(Label::Working, world.at(600));
+            assert_eq!(list(&world, 700), None);
+            plan(&mut world, 0, 800);
+            assert!(list(&world, 900).is_some(), "that is another list");
+        }
+    }
+
+    #[test]
+    fn the_user_can_close_the_list_and_keep_it() {
+        let mut world = World::new();
+        world.stage.label(Label::Working, world.start);
+        plan(&mut world, 0, 0);
+        world.stage.touched(&Touch::Over(Some(Waits::Plan)), world.at(100));
+        plan(&mut world, 2, 200);
+        assert!(list(&world, 90_000).is_some(), "the pointer is on it");
+        world.stage.touched(&Touch::Over(None), world.at(90_000));
+        assert!(list(&world, 93_800).is_none());
+
+        for close in ["clear", "the X"] {
+            plan(&mut world, 0, 100_000);
+            assert!(list(&world, 100_000).is_some());
+            match close {
+                "clear" => world.draw_at("clear", 100_100).unwrap(),
+                _ => drop(world.stage.touched(&Touch::DismissPlan, world.at(100_100))),
+            }
+            plan(&mut world, 1, 100_200);
+            assert_eq!(list(&world, 100_300), None, "{close}");
+        }
+    }
+
     #[test]
     fn nobody_is_woken_for_nothing() {
         let mut world = World::new();
@@ -806,5 +910,10 @@ mod tests {
         assert_eq!(world.scene().voice, 0.4);
         world.stage.level(7.0);
         assert_eq!(world.scene().voice, 1.0);
+        world.stage.label(Label::Working, world.start);
+        plan(&mut world, 1, 0);
+        world.scene.mark_unchanged();
+        plan(&mut world, 1, 1000);
+        assert!(!world.scene.has_changed().unwrap());
     }
 }

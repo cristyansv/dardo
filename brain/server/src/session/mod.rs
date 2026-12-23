@@ -201,6 +201,7 @@ impl Session {
             ClientEvent::ConfirmReply(reply) => place.client.confirmed(reply),
             ClientEvent::AxResult(list) => place.client.listed(list),
             ClientEvent::FrameMeta(details) => place.screen.describe(details),
+            ClientEvent::DrawEvent(event) if place.client.closed(&event) => {}
             ClientEvent::DrawEvent(event) => self.planning.drawings_changed(&event),
             ClientEvent::MemorySet(memory) => self.planning.memory.set(&memory.text)?,
             ClientEvent::ClientState(state) => self.learn(state)?,

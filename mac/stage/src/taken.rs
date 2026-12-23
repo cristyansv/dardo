@@ -11,8 +11,10 @@ const A_LITTLE: f64 = 0.15;
 pub(crate) struct Taken {
     /// Where there is something to read.
     pub words: Vec<Rect>,
-    /// What the agent shows with its lines.
+    /// What the agent shows with its lines, and where it acts.
     pub shapes: Vec<Rect>,
+    /// The list of what the agent does, which is there to be read too.
+    pub list: Option<Rect>,
 }
 
 impl Taken {
@@ -25,6 +27,7 @@ impl Taken {
         let words = self
             .words
             .iter()
+            .chain(&self.list)
             .filter_map(|one| share(near, one))
             .map(|share| 1.0 + share);
         let shapes = self.shapes.iter().filter_map(|one| share(place, one));
@@ -84,12 +87,14 @@ mod tests {
         let taken = Taken {
             words: vec![WORDS],
             shapes: vec![Rect::new(300.0, 100.0, 50.0, 20.0)],
+            list: Some(Rect::new(500.0, 100.0, 50.0, 20.0)),
         };
         let hidden = |x: f64, y: f64| taken.hidden_by(Rect::new(x, y, 60.0, 26.0));
         assert_eq!(hidden(184.0, 100.0), 0.0, "there is room between them");
         assert!(hidden(183.0, 100.0) > 1.0, "too near");
         assert_eq!(hidden(295.0, 95.0), 1.0);
         assert_eq!(hidden(345.0, 95.0), 0.0, "only a little of it");
+        assert!(hidden(545.0, 95.0) > 1.0, "a list is words");
     }
 
     #[test]

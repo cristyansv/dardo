@@ -152,6 +152,10 @@ impl Instant {
     pub async fn came(&self, place: &Workplace, ended: Result<Vec<Ended>, String>) -> Ordered {
         let failed = |why: &str| Ordered::Failed(did_not_run(&self.title, why));
         let lost = |why: &str| Ordered::Failed(self.give_back(place, did_not_run(&self.title, why)));
+        let unknown = |why: &str, tried| Ordered::Unknown {
+            why: did_not_run(&self.title, why),
+            tried,
+        };
         let lines = match ended {
             Ok(lines) if lines.is_empty() => return failed("stopped"),
             Ok(lines) => lines,
@@ -163,9 +167,9 @@ impl Instant {
             How::Denied(_) => Some(failed("blocked by the safety gate")),
             How::Answered(_) => Some(failed("you said something else")),
             // "Abre internet": nobody has an app or a folder of that name.
-            How::Failed(why) if why.starts_with("open_not_found") => {
-                Some(Ordered::Unknown(did_not_run(&self.title, why)))
-            }
+            How::Failed(why) if why.starts_with("open_not_found") => Some(unknown(why, None)),
+            // With the names of those that are there, to find the one they mean.
+            How::Failed(why) if why.starts_with("no_tab") => Some(unknown(why, Some(line.to_string()))),
             How::Failed(why) if why.starts_with(COMPACTING) => Some(self.waits(Unread::Compacting)),
             // A text is in the first line, and Return may come after it.
             How::Failed(why) if n == 0 => Some(lost(why)),
@@ -408,14 +412,26 @@ mod tests {
 
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn a_name_that_nobody_has_is_for_the_model() {
-        for is_kept_running in [true, false] {
+        let internet = ("Abre internet.", "open \"internet\"", "open_not_found");
+        let tab = ("Tap de Audio.", "tab \"Audio\"", "no_tab: Mail: \"Audios\"");
+        for ((said, line, why), is_kept_running) in [(internet, true), (internet, false), (tab, true), (tab, false)] {
             let turn_by_turn = ["open Safari\ndone \"there it is\"\n"];
             let (world, planner) = World::planning(json!({"mode": "drive"}), turn_by_turn);
             let at_once = ScriptedModel::new(["open \"Safari\"\nDONE there it is"]);
             world.services.kept.replace(is_kept_running.then(|| at_once.clone()));
-            world.app.fails.borrow_mut().extend(["open_not_found"]);
-            say(&world, "Abre internet.").await;
-            assert_eq!(world.app.lines()[..2], ["open \"internet\"", "open \"Safari\""]);
+            world.app.fails.borrow_mut().extend([why]);
+            say(&world, said).await;
+            assert_eq!(world.app.lines()[..2], [line, "open \"Safari\""]);
+            let told = if is_kept_running {
+                at_once.prompt(0)
+            } else {
+                planner.prompt(0)
+            };
+            assert_eq!(
+                told.contains(&format!("{line} (error: {why})")),
+                said == tab.0,
+                "{told}"
+            );
             assert_eq!(world.app.values("task.updated", "state"), ["active", "done"]);
             assert_eq!(last_note(&world), "there it is");
             assert!(world.app.heard("error").is_empty());

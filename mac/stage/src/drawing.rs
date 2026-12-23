@@ -1,10 +1,12 @@
 //! What a line of the agent says about a drawing.
 
+use std::iter::once;
 use std::time::Duration;
 
 use dardo_lines::drawing;
 use dardo_system::Point;
 
+use crate::answer::plain;
 use crate::colour::Colour;
 use crate::curve;
 use crate::placing::{self, Ground};
@@ -65,8 +67,17 @@ impl Drawing {
         }
     }
 
+    /// What did not work, and what was tried for it. A model wrote them, and
+    /// here nothing stands out but the first.
+    pub fn failure(what: &str, tried: &[String]) -> Drawing {
+        let tried = tried.iter().map(|tried| format!("\n- {}", plain(tried)));
+        let words: String = once(format!("## {}", plain(what))).chain(tried).collect();
+        Drawing::plain(Shape::Failure, &words)
+    }
+
+    /// It has the card that there is one of.
     pub fn is_answer(&self) -> bool {
-        matches!(self.shape, Shape::Answer(_))
+        matches!(self.shape, Shape::Answer(_) | Shape::Failure)
     }
 }
 
@@ -115,6 +126,18 @@ mod tests {
         );
         let answer = read("answer \"It is there.\" keep");
         assert!(answer.is_answer() && !answer.keep, "none of them stays behind");
+    }
+
+    #[test]
+    fn a_failure_is_a_title_and_a_list() {
+        let tried = ["Open **Audio**: gone", "Load `it` again"].map(String::from);
+        let failed = Drawing::failure("I could **not** copy it.", &tried);
+        assert_eq!(
+            failed.words,
+            "## I could not copy it.\n- Open Audio: gone\n- Load it again"
+        );
+        assert!(failed.is_answer() && !failed.keep);
+        assert_eq!(Drawing::failure("No network.", &[]).words, "## No network.");
     }
 
     #[test]

@@ -4,7 +4,9 @@ use std::time::{Duration, Instant};
 
 use crate::answer::plain;
 use crate::brand::NAME;
+use crate::life::earliest;
 use crate::mood::{Mood, State};
+use crate::plan::{Part, Plan};
 use crate::question::Question;
 use crate::scene::Scene;
 
@@ -21,6 +23,8 @@ pub(crate) struct Announcer {
     told: Option<Instant>,
     /// Of the answer in the pill, and of the one on a card.
     heard: [Heard; 2],
+    /// The list of what the agent does, as it was when it was said last.
+    listed: Option<Plan>,
     said: Option<Instant>,
 }
 
@@ -52,7 +56,7 @@ impl Announcer {
         let told = std::mem::replace(&mut self.told, wants.as_ref().map(|(since, _)| *since));
         let is_urgent = self.told.is_some() && self.told != told;
         let is_new = before.is_some_and(|before| before != state.mood);
-        let is_soon = self.said.is_some_and(|said| now < said + APART);
+        let is_soon = now < self.calm(now);
         let words = match wants {
             Some((_, words)) if is_urgent => words,
             // It waits, and that was said.
@@ -63,8 +67,15 @@ impl Announcer {
                     self.heard[place] = Some((answer.up, answer.text.chars().count()));
                     plain(&answer.text.chars().skip(said).collect::<String>())
                 }
-                None if is_new && !is_soon => mood(&state),
-                _ => return None,
+                _ if is_soon => return None,
+                unsaid => match self.unlisted(scene, now) {
+                    Some((plan, words)) => {
+                        self.listed = Some(plan.clone());
+                        words
+                    }
+                    None if is_new && unsaid.is_none() => mood(&state),
+                    None => return None,
+                },
             },
         };
         self.said = Some(now);
@@ -73,9 +84,30 @@ impl Announcer {
 
     /// When it has something to say although nothing happens until then.
     pub fn changes(&self, scene: &Scene, now: Instant) -> Option<Instant> {
-        // An answer waits for what the user says to a question.
-        let next = self.unsaid(scene, now).filter(|_| scene.wait().is_none());
-        next.map(|(_, answer, _)| answer.due)
+        // All of it waits for what the user says to a question.
+        if scene.wait().is_some() {
+            return None;
+        }
+        let answer = self.unsaid(scene, now).map(|(_, answer, _)| answer.due);
+        let list = self.unlisted(scene, now).map(|_| self.calm(now));
+        earliest([answer, list])
+    }
+
+    /// From then on it can say what can wait.
+    fn calm(&self, now: Instant) -> Instant {
+        self.said.map_or(now, |said| (said + APART).max(now))
+    }
+
+    /// The list there is, and what has not been said of it: all that is to do,
+    /// or what is done since.
+    fn unlisted<'a>(&self, scene: &'a Scene, now: Instant) -> Option<(&'a Plan, String)> {
+        let (plan, _) = scene.list(now)?;
+        let same = |told: &&Plan| told.since == plan.since && told.steps == plan.steps;
+        let (about, steps) = match self.listed.as_ref().filter(same) {
+            Some(told) => ("Done", plan.steps.get(told.done..plan.done)?),
+            None => ("To do", &plan.steps[plan.done..]),
+        };
+        (!steps.is_empty()).then(|| (plan, format!("{about}: {}", steps.join("\n"))))
     }
 
     /// The first answer that has not been said to its end, where that is, and
@@ -125,6 +157,15 @@ fn wants(scene: &Scene) -> Option<(Instant, String)> {
     })
 }
 
+/// A part of what the agent does, and how far it is.
+pub(crate) fn said(part: Part, step: &str) -> String {
+    match part {
+        Part::Done => format!("{step}, done"),
+        Part::Now => format!("{step}, in progress"),
+        Part::ToCome => step.to_owned(),
+    }
+}
+
 fn mood(state: &State) -> String {
     match state.mood {
         Mood::Error => format!("{NAME}: {}", state.words),
@@ -168,6 +209,7 @@ mod tests {
     use crate::landing::Landing;
     use crate::stage::Stage;
     use crate::testing::line;
+    use crate::touch::Touch;
 
     struct World {
         stage: Stage,
@@ -305,6 +347,77 @@ mod tests {
         assert_eq!(world.next(1600), Some(world.at(1250)), "then the other");
         assert_eq!(world.said(1610), calmly("Nothing yet."));
         assert_eq!((world.said(9000), world.next(9000)), (None, None));
+    }
+
+    #[test]
+    fn it_says_what_did_not_work_and_what_was_tried() {
+        let mut world = World::new();
+        let tried = ["Open it: gone", "Look for it"].map(String::from);
+        let landing = Landing::of_failure(&FakeDesk::new(), "I cannot find it.", &tried);
+        world.stage.draw(landing, world.at(0)).unwrap();
+        let said = "I cannot find it.\n- Open it: gone\n- Look for it";
+        assert_eq!((world.said(0), world.said(150)), (None, calmly(said)));
+        assert_eq!((world.said(9000), world.next(9000)), (None, None), "once");
+    }
+
+    #[test]
+    fn it_says_the_list_once_and_then_what_is_done() {
+        let mut world = World::new();
+        let steps = |steps: &[&str]| steps.iter().map(|&step| step.to_owned()).collect::<Vec<_>>();
+        let three = steps(&["Find it", "Copy it", "Send it"]);
+        world.stage.label(Label::Working, world.at(0));
+        world.stage.plan(&three, 0, world.at(0));
+        assert_eq!(
+            world.said(0),
+            calmly("To do: Find it\nCopy it\nSend it"),
+            "more than a mood"
+        );
+        assert_eq!((world.said(5000), world.next(5000)), (None, None), "once");
+        world.stage.plan(&three, 1, world.at(6000));
+        assert_eq!(world.said(6000), calmly("Done: Find it"));
+        world.stage.plan(&three, 2, world.at(6100));
+        assert_eq!(world.said(6100), None, "too soon after the last one");
+        world.stage.plan(&three, 3, world.at(6200));
+        assert_eq!(world.next(6200), Some(world.at(7500)));
+        assert_eq!(world.said(7500), calmly("Done: Copy it\nSend it"));
+        assert_eq!((world.said(9500), world.next(9500)), (None, None));
+
+        world.stage.plan(&three, 0, world.at(20_000));
+        assert_eq!(
+            world.said(20_000),
+            calmly("To do: Find it\nCopy it\nSend it"),
+            "it is another list"
+        );
+        world
+            .stage
+            .plan(&steps(&["Find it", "Ask for it"]), 1, world.at(22_000));
+        assert_eq!(
+            world.said(22_000),
+            calmly("To do: Ask for it"),
+            "it has other parts now"
+        );
+
+        world.stage.touched(&Touch::DismissPlan, world.at(23_000));
+        world.stage.plan(&three, 2, world.at(24_000));
+        assert_eq!(world.said(24_000), None, "they have closed it");
+    }
+
+    #[test]
+    fn what_is_done_waits_for_what_matters_more() {
+        let mut world = World::new();
+        let steps = ["Find it", "Send it"].map(String::from);
+        world.stage.label(Label::Working, world.at(0));
+        world.stage.plan(&steps, 0, world.at(0));
+        world.said(0);
+        world.stage.say("I have it.", world.at(2000));
+        world.stage.plan(&steps, 1, world.at(2600));
+        assert_eq!(world.said(2600), calmly("I have it."), "first the answer");
+        assert_eq!(world.next(2600), Some(world.at(4100)));
+        world.stage.ask("Send it", Duration::from_secs(60), world.at(3000));
+        assert_eq!(world.said(3000), at_once("Dardo wants to send it"));
+        assert_eq!((world.said(5000), world.next(5000)), (None, None));
+        world.stage.answered(true, world.at(6000));
+        assert_eq!(world.said(6000), calmly("Done: Find it"));
     }
 
     #[test]

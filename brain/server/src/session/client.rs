@@ -11,7 +11,9 @@ use dardo_kernel::SessionClock;
 use dardo_lines::Element;
 use dardo_live::NOT_UNDERSTOOD;
 use dardo_planner::LineId;
-use dardo_protocol::brain::{AxResult, CommandResult, CommandResults, ConfirmReply, Speaker, Unread};
+use dardo_protocol::brain::{
+    AxResult, CommandResult, CommandResults, ConfirmReply, DrawEvent, DrawKind, Speaker, Unread,
+};
 use dardo_protocol::{AxPlace, AxQuery, Commands, ConfirmRequest, Label, WireCommand, ev};
 use serde_json::Value;
 use tokio::time::{Instant, sleep};
@@ -78,6 +80,19 @@ impl Client {
     pub fn did(&self, last: Last) {
         let before = self.last.take();
         self.last.replace(Some(last.after(before)));
+    }
+
+    /// Whether that is all about what stays until they close it, which has no
+    /// name. It is gone, and no words are about it.
+    pub fn closed(&self, event: &DrawEvent) -> bool {
+        let has_no_name = event.ids.iter().flatten().next().is_none();
+        let goes = match event.kind {
+            DrawKind::Cleared => true,
+            DrawKind::Dismissed => has_no_name,
+            _ => false,
+        };
+        let open = self.last.borrow_mut().take_if(|last| goes && last.is_open());
+        open.is_some() && has_no_name
     }
 
     /// Nothing acts now. The app lets go of every key when it hears so.

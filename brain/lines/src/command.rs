@@ -52,6 +52,8 @@ pub enum Verb {
     Use(Target, Deed),
     /// An app, a folder or a link.
     Open(String),
+    /// The tab or the window of that name, whichever app has it.
+    Tab(String),
     /// This part of the picture goes to the clipboard.
     Copy(Area),
     /// Milliseconds.
@@ -113,7 +115,8 @@ impl Command {
     /// The words of a line that writes, says or opens something.
     pub fn text(&self) -> &str {
         match &self.verb {
-            Verb::Type(text) | Verb::Use(_, Deed::Type(text)) | Verb::Open(text) => text,
+            Verb::Type(text) | Verb::Use(_, Deed::Type(text)) => text,
+            Verb::Open(name) | Verb::Tab(name) => name,
             Verb::Say(text) | Verb::Done(text) | Verb::Note(text) | Verb::Task(Task::Add(text)) => text,
             Verb::Draw(drawing) => &drawing.words,
             _ => "",
@@ -183,7 +186,7 @@ impl Command {
         match self.verb {
             Verb::Click { .. } | Verb::Double(_) | Verb::Drag { .. } | Verb::Scroll { .. } => Effect::Acts,
             Verb::Type(_) | Verb::Press(_) | Verb::Hold(_) | Verb::Use(..) => Effect::Acts,
-            Verb::Open(_) | Verb::Copy(_) => Effect::Acts,
+            Verb::Open(_) | Verb::Tab(_) | Verb::Copy(_) => Effect::Acts,
             Verb::Move(_) | Verb::Release(_) => Effect::Prepares,
             Verb::Point(..) | Verb::Draw(_) | Verb::Erase(_) | Verb::Clear => Effect::Shows,
             Verb::Wait(_) | Verb::Inspect(_) => Effect::None,
@@ -240,6 +243,7 @@ impl Display for Verb {
             Verb::Use(target, Deed::Focus) => write!(f, "focus {target}"),
             Verb::Use(target, Deed::Type(text)) => write!(f, "type {target} {}", quote(text)),
             Verb::Open(what) => write!(f, "open {}", quote(what)),
+            Verb::Tab(name) => write!(f, "tab {}", quote(name)),
             Verb::Copy(area) => write!(f, "copy {area}"),
             Verb::Wait(ms) => write!(f, "wait {ms}"),
             Verb::Inspect(area) => write!(f, "inspect {area}"),

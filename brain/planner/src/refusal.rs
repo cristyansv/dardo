@@ -157,6 +157,10 @@ pub fn way_around(error: &str, mode: Mode) -> Option<&'static str> {
             "no app or folder has that name on this computer. Use the exact app name, or do the job in an app that is \
              already open."
         }
+        "no_tab" => {
+            "no tab and no window has that name. If one of those that are there is what the task means, write tab with \
+             its name as it stands there. Else open the app or the page."
+        }
         "off_target_app" => {
             "this session is limited to one app, so another app or a folder cannot be opened. Do the task inside the \
              shared app, or tell the user with say what you need them to share."
@@ -249,7 +253,11 @@ mod tests {
                 .unwrap()
                 .contains("exact app name")
         );
-        for error in ["off_target_window: a gap", "no_echo: Return was not pressed"] {
+        for error in [
+            "off_target_window: a gap",
+            "no_echo: Return was not pressed",
+            "no_tab: Mail: \"Inbox\"",
+        ] {
             assert!(way_around(error, Mode::Drive).is_some(), "{error}");
         }
         for (error, mode) in [

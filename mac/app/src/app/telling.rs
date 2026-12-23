@@ -32,13 +32,12 @@ impl App {
                 stage.label(label, now());
             }
             Told::Task(task) => self.follow_task(task),
+            Told::ToDo(plan) => stage.plan(&plan.steps, plan.done, now()),
             Told::Step(step) => self.tasks.did(step),
             Told::Clock(report) => self.tasks.took(&report),
             Told::Says(text) => {
                 stage.say(&text, now());
-                if self.view.settings.speaks && self.live == Live::Off {
-                    self.read_aloud(&plain(&text));
-                }
+                self.reads(&text);
                 self.serves();
             }
             Told::Error(error) => self.failed(error),
@@ -163,7 +162,7 @@ impl App {
                 }
             }
             Touch::Pause => self.change(|settings| settings.drawing = false),
-            Touch::Over(_) | Touch::Dismiss(_) | Touch::DismissWindow(_) | Touch::Clear => {}
+            Touch::Over(_) | Touch::Dismiss(_) | Touch::DismissWindow(_) | Touch::Clear | Touch::DismissPlan => {}
         }
     }
 
@@ -212,7 +211,13 @@ impl App {
         if self.rehearses() {
             self.view.rehearsal = Some(Rehearsal::Failed(notice.full.clone()));
         }
-        self.notify(&notice);
+        match error.tried {
+            Some(tried) => {
+                self.reads(&notice.full);
+                self.show.failed(notice.full, tried);
+            }
+            None => self.notify(&notice),
+        }
     }
 
     /// Nobody the brain can ask understood it, and macOS may.
@@ -273,6 +278,13 @@ impl App {
             notice,
             fix: Fix::Again,
         });
+    }
+
+    /// To who wants to hear it. In Live the model has a voice of its own.
+    fn reads(&self, text: &str) {
+        if self.view.settings.speaks && self.live == Live::Off {
+            self.read_aloud(&plain(text));
+        }
     }
 
     pub(super) fn read_aloud(&self, text: &str) {

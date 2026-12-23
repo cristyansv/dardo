@@ -18,6 +18,8 @@ const MAX_MESSAGE: usize = 300;
 pub enum Intent {
     /// An app or a folder by its name, a web page or a mail draft.
     Open(String),
+    /// The tab or the window of that name, whichever app has it.
+    Tab(String),
     /// Word for word.
     Type(Dictation),
     /// What was written before goes, with Return: only where that sends it.
@@ -51,14 +53,18 @@ impl Intent {
     /// It is about what the screen shows, so nobody does it while it cannot be
     /// seen. A text goes where the caret is.
     pub fn needs_the_screen(&self) -> bool {
-        self.needs_an_app() && !matches!(self, Intent::Type(_) | Intent::Send { .. } | Intent::Open(_))
+        self.needs_an_app()
+            && !matches!(
+                self,
+                Intent::Type(_) | Intent::Send { .. } | Intent::Open(_) | Intent::Tab(_)
+            )
     }
 
     /// Whether it does no harm when the user had not finished: "next song" was
     /// the start of "next song by Rosalía".
     pub fn is_harmless(&self) -> bool {
         match self {
-            Intent::Open(_) | Intent::Scroll(_) => true,
+            Intent::Open(_) | Intent::Tab(_) | Intent::Scroll(_) => true,
             Intent::Press(_) | Intent::Clear => !self.needs_an_app(),
             Intent::Type(_) | Intent::Send { .. } | Intent::Click | Intent::DoubleClick | Intent::RightClick => false,
         }
@@ -80,6 +86,7 @@ impl Intent {
                 None if len(name) > MAX_OPENED => return Err(InstantError::LongAddress),
                 None => format!("open {}", quote(name)),
             },
+            Intent::Tab(name) => Verb::Tab(name.clone()).to_string(),
             Intent::Type(dictation) => {
                 let line = format!("type {}", quote(&dictation.text));
                 let sends = dictation.is_sent.then(|| "press return".into());
@@ -131,6 +138,7 @@ pub fn did_not_run(title: &str, why: &str) -> String {
         "open_scheme_refused" => "only HTTP, HTTPS and mailto drafts are supported",
         "open_invalid_url" => "check the link or mail address",
         "open_not_found" => "no app or folder by that name",
+        "no_tab" => "no tab or window by that name",
         "off_target_app" => "this session only acts in its target app",
         "stale_target" => "the screen changed; try again",
         "still_there" => "the text is still in its field",

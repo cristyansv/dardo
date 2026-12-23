@@ -25,7 +25,7 @@ impl Progress {
         let after = |share: f64| ((line - share) / (1.0 - share)).max(0.0);
         let (words, scale) = match shape {
             Shape::Label(_) | Shape::Text(_) => (1.0, 1.0),
-            Shape::Note(_) | Shape::Answer(_) => (1.0, 0.96 + 0.04 * line),
+            Shape::Note(_) | Shape::Answer(_) | Shape::Failure => (1.0, 0.96 + 0.04 * line),
             Shape::Step(..) => (after(0.5), pop(line)),
             _ => (after(0.6), 1.0),
         };

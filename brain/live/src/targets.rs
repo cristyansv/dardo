@@ -20,7 +20,7 @@ const GLANCE: Duration = Duration::from_millis(600);
 const CLOSE: u64 = 16;
 
 /// The words after these are for an app or for the user: an @ there is an @.
-const TEXT_VERBS: [&str; 7] = ["type", "say", "done", "note", "task", "open", "answer"];
+const TEXT_VERBS: [&str; 8] = ["type", "say", "done", "note", "task", "open", "tab", "answer"];
 
 /// Text in quotes, which stays as it is, or a target.
 static QUOTES_AND_TARGETS: LazyLock<Regex> = LazyLock::new(|| {
@@ -248,6 +248,7 @@ mod tests {
             "write mail @t1",
             "1. say \"Look at @t1\"",
             "open https://example.com/@t1",
+            "tab \"Ana (@t1) / X\"",
             "point \"see @t1\"",
             "label 1 2 \"a \\\" @t1\"",
         ] {

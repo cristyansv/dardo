@@ -7,9 +7,9 @@ use dardo_instant::{Last, is_dictation, is_unfinished};
 use dardo_kernel::Model;
 use dardo_kernel::redact::redact;
 use dardo_lines::{Element, Point};
-use dardo_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, Order, Ordered};
+use dardo_live::{ActingTurn, Delegated, Desk, Eyes, Finder, News, Order, Ordered, Plan};
 use dardo_planner::Ended;
-use dardo_protocol::brain::{InkDraw, InkShape, LiveActivity, LiveTranscript, Speaker, Unread};
+use dardo_protocol::brain::{InkDraw, InkShape, LiveActivity, LiveTranscript, PlanUpdated, Speaker, Unread};
 use dardo_protocol::{Origin, Say, TaskUpdated, ev};
 use dardo_text::text::squash;
 use futures_util::future::LocalBoxFuture;
@@ -25,9 +25,11 @@ use super::workplace::{By, MADE_ROOM, Workplace, needs_an_app};
 
 /// The model reads about this many tasks.
 const TASKS: usize = 8;
+/// The `code` of an error that the model itself told.
+const GAVE_UP: &str = "failed";
 /// What it is told of a job that made room for something else.
 const LEFT_OVER: &str = ". Hand over what is left of it, unless they no longer want it.";
-/// The same, of one that is done: its last words were for the user.
+/// The same, of any other that is over: its last words were for the user.
 const HAS_READ: &str = " (they have read that: reply SILENT, unless there is more to do for them)";
 
 pub struct LiveDesk {
@@ -94,7 +96,12 @@ impl Desk for LiveDesk {
                 wire.tell(ev::SAY, &Say { text });
                 self.place.client.did(Last::said(self.place.clock.now()));
             }
+            News::Failed(failure) => {
+                self.asked.told(&failure.what);
+                self.place.failed(GAVE_UP, failure);
+            }
             News::Found(at) => wire.tell(ev::INK_DRAW, &circle(at)),
+            News::Plan(Plan { steps, done }) => wire.tell(ev::PLAN_UPDATED, &PlanUpdated { steps, done }),
             News::Muted => {
                 if let Some(live) = self.live.upgrade() {
                     live.mute();
@@ -132,7 +139,10 @@ impl Desk for LiveDesk {
             }
             let lines = match order.lines(&place).await {
                 Ok(Some(lines)) => lines,
-                Ok(None) => return Ordered::Unknown(order.has_no_place()),
+                Ok(None) => {
+                    let why = order.has_no_place();
+                    return Ordered::Unknown { why, tried: None };
+                }
                 Err(why) => return Ordered::Failed(why),
             };
             let ended = place.act(Rc::new(turn), Asked::once(order.cause(true)), lines).await;
@@ -232,7 +242,7 @@ fn how_it_ended(task: &TaskUpdated) -> String {
     let note = task.notes.iter().flatten().last().map_or("", |note| note);
     let next = match task.state.as_str() {
         _ if note == MADE_ROOM => LEFT_OVER,
-        "done" if !note.is_empty() => HAS_READ,
+        "done" | "stopped" if !note.is_empty() => HAS_READ,
         _ => "",
     };
     format!("{}: {note}{next}", task.state)

@@ -43,6 +43,26 @@ impl Life {
         }
     }
 
+    /// There at once, until it is said how long it [stays](Life::stay).
+    pub fn open(since: Instant) -> Life {
+        Life {
+            drawing: Some((since, Duration::ZERO)),
+            stay: Some(Stay::for_good()),
+        }
+    }
+
+    /// So long from now on. What has begun to fade is back. `None`: until it is
+    /// said again.
+    pub fn stay(&mut self, lasts: Option<Duration>, now: Instant) {
+        let seen = self.opacity(now);
+        if seen < 1.0 {
+            self.drawing = Some((now - FADES_IN.mul_f64(seen), Duration::ZERO));
+        }
+        if let Some(stay) = &mut self.stay {
+            stay.last(lasts, now);
+        }
+    }
+
     /// Whether the pointer is on it now.
     pub fn point(&mut self, is_on: bool, now: Instant) {
         if let Some(stay) = &mut self.stay {
@@ -220,6 +240,20 @@ mod tests {
         life.point(false, late);
         assert_eq!(life.changes(late), Some(late + ms(3000)));
         assert!(life.is_gone(late + ms(3800)));
+    }
+
+    #[test]
+    fn what_has_begun_to_fade_can_stay() {
+        let start = Instant::now();
+        let mut life = Life::open(start);
+        assert_eq!((life.opacity(start), life.changes(start + ms(150))), (0.0, None));
+        life.stay(Some(ms(1000)), start + ms(2000));
+        assert_eq!(life.opacity(start + ms(2000)), 1.0, "it does not come again");
+        let half = start + ms(3400);
+        assert_eq!((life.opacity(half), life.changes(half)), (0.5, Some(half)));
+        life.stay(None, half);
+        assert_eq!([0, 75].map(|later| life.opacity(half + ms(later))), [0.5, 1.0]);
+        assert_eq!(life.changes(half + ms(75)), None);
     }
 
     #[test]

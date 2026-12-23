@@ -208,7 +208,7 @@ mod tests {
 
     use dardo_instant::did_not_run;
     use dardo_kernel::testing::{Reply, ScriptedModel};
-    use dardo_live::{Desk, News, Ordered};
+    use dardo_live::{Desk, Failure, News, Ordered, Plan};
     use dardo_protocol::Origin;
     use dardo_text::text::len;
     use futures_util::FutureExt;
@@ -456,8 +456,16 @@ mod tests {
             goes_on: false,
         });
         desk.tell(News::Says("Done.".into()));
+        desk.tell(News::Failed(Failure {
+            what: "It is gone.".into(),
+            tried: vec!["Look for it".into()],
+        }));
         desk.tell(News::Through);
         desk.tell(News::Found((100, 50)));
+        desk.tell(News::Plan(Plan {
+            steps: vec!["Find it".into(), "Send it".into()],
+            done: 1,
+        }));
         sleep(Duration::from_millis(1)).await;
         let app = &world.app;
         let activity = [("agent", false), ("user", true)].map(|(who, active)| json!({"who": who, "active": active}));
@@ -467,10 +475,14 @@ mod tests {
         let words = said["text"].as_str().unwrap();
         assert!(len(words) == MAX_WORDS && words.ends_with("the end"));
         assert_eq!(app.heard("say"), [json!({"text": "Done."})]);
+        let failed = json!({"code": "failed", "message": "It is gone.", "tried": ["Look for it"]});
+        assert_eq!(app.heard("error"), [failed]);
         let through = json!({"role": "agent", "text": "", "final": true});
         assert_eq!(app.heard("live.transcript").last(), Some(&through));
         let circle = json!({"shape": "circle", "x": 86, "y": 36, "w": 28, "h": 28, "ttl_ms": 900});
         assert_eq!(app.heard("ink.draw"), [circle]);
+        let plan = json!({"steps": ["Find it", "Send it"], "done": 1});
+        assert_eq!(app.heard("plan.updated"), [plan]);
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
@@ -528,7 +540,16 @@ mod tests {
         assert_eq!(world.app.lines(), ["press nexttrack"]);
         world.app.fails.borrow_mut().push_back("open_not_found");
         let unknown = desk.order("open Cosmonaut").unwrap().run.await;
-        assert!(matches!(unknown, Ordered::Unknown(_)), "{unknown:?}");
+        assert!(matches!(unknown, Ordered::Unknown { tried: None, .. }), "{unknown:?}");
+        let why = "no_tab: Mail: \"Audios\"";
+        world.app.fails.borrow_mut().push_back(why);
+        let tab = desk.order("Tap de Audio.").unwrap();
+        assert!(tab.is_harmless);
+        let unknown = Ordered::Unknown {
+            why: did_not_run("Tap de Audio.", why),
+            tried: Some(format!("tab \"Audio\" (error: {why})")),
+        };
+        assert_eq!(tab.run.await, unknown);
         assert!(desk.order("open the letter from Ana and answer it").is_none());
         assert!(desk.is_dictation("Escribe que no puedo ir") && !desk.is_dictation("open the letter from Ana"));
         assert!(desk.is_unfinished("Escribe que no puedo ir a la.") && !desk.is_unfinished("Escribe que no puedo."));
@@ -560,24 +581,52 @@ mod tests {
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
-    async fn what_it_said_goes_when_they_say_so() {
+    async fn what_did_not_work_goes_when_they_say_so_however_late() {
         let (world, live) = world(json!({"mode": "drive"}), config());
         let desk = desk(&world, &live).await;
-        assert!(desk.order("Cierra eso.").is_none(), "nothing was said");
-        desk.tell(News::Says("It is Tuesday.".into()));
+        let fails = || desk.tell(News::Failed(Failure::because("No network.")));
+        fails();
+        sleep(Duration::from_secs(3600)).await;
         let order = desk.order("Cierra eso.").unwrap();
         assert_eq!(order.run.await, Ordered::Done("clear (ok)".into()));
-        assert_eq!(world.app.lines(), ["clear"]);
-        assert!(desk.order("Cierra eso.").is_none(), "it has gone");
+        // They clicked it away, and "that" is something else.
+        for by_hand in [
+            json!({"kind": "dismissed", "by": "user"}),
+            json!({"kind": "cleared", "by": "user"}),
+            json!({"kind": "cleared", "ids": ["a"], "by": "user"}),
+        ] {
+            fails();
+            world
+                .say("draw.event", json!({"kind": "dismissed", "ids": ["a"], "by": "user"}))
+                .await;
+            assert!(desk.order("Cierra eso.").is_some(), "that was a drawing");
+            world.say("draw.event", by_hand).await;
+            assert!(desk.order("Cierra eso.").is_none());
+        }
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn what_it_said_goes_when_they_say_so() {
+        for news in [
+            News::Says("It is Tuesday.".into()),
+            News::Failed(Failure::because("No network.")),
+        ] {
+            let (world, live) = world(json!({"mode": "drive"}), config());
+            let desk = desk(&world, &live).await;
+            assert!(desk.order("Cierra eso.").is_none(), "nothing was said");
+            desk.tell(news);
+            let order = desk.order("Cierra eso.").unwrap();
+            assert_eq!(order.run.await, Ordered::Done("clear (ok)".into()));
+            assert_eq!(world.app.lines(), ["clear"]);
+            assert!(desk.order("Cierra eso.").is_none(), "it has gone");
+        }
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn what_somebody_dictates_is_typed_only_where_a_text_has_the_keys() {
-        let nowhere = || {
-            Ordered::Unknown(did_not_run(
-                "Escribe hola.",
-                "click where the text goes, and say it again",
-            ))
+        let nowhere = || Ordered::Unknown {
+            why: did_not_run("Escribe hola.", "click where the text goes, and say it again"),
+            tried: None,
         };
         for (focused, ended) in [
             (
@@ -1061,13 +1110,22 @@ mod tests {
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn a_job_in_drive_is_done_as_it_does_things_itself() {
         let (world, live) = world(json!({"mode": "drive"}), config());
-        let kept = ScriptedModel::new(["press tab\npress space\nDONE Tidy."]);
+        let kept = ScriptedModel::new([
+            "press tab\npress space\nDONE Tidy.",
+            "failed \"It is gone.\" \"Look for it\"",
+        ]);
         world.services.kept.replace(Some(kept.clone()));
         let desk = desk(&world, &live).await;
         let job = desk.delegate("tidy up").unwrap();
         assert!(job.ended.await.starts_with("done: Tidy."));
         assert_eq!(world.app.lines(), ["press tab", "press space"]);
         assert!(kept.turns() == 1 && kept.prompt(0).contains("[the user asks] tidy up"));
+        // The user has read it, so nobody has to say it again.
+        let job = desk.delegate("find the letter from Ana").unwrap();
+        assert_eq!(
+            job.ended.await,
+            "stopped: It is gone. (they have read that: reply SILENT, unless there is more to do for them)"
+        );
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]

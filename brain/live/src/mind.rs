@@ -11,7 +11,7 @@ use dardo_kernel::{Conversation, Frame, ModelError, StreamTiming};
 use dardo_lines::drawing::MAX_ANSWER;
 use dardo_lines::quote;
 use dardo_planner::{AGAIN, Circles, Round};
-use dardo_text::text::{is_printable_char, prefix, squash};
+use dardo_text::text::{is_printable_char, prefix};
 use futures_util::StreamExt;
 use futures_util::future::try_join;
 use futures_util::stream::{LocalBoxStream, iter};
@@ -19,17 +19,17 @@ use tokio::sync::SetOnce;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::command::{Command, Doer, Outcome};
-use crate::desk::{Order, Ordered};
+use crate::desk::{News, Order, Ordered};
 use crate::eyes::{Act, Eyes};
+use crate::failure::Failure;
 use crate::history::History;
 use crate::reply::{Line, Lines};
 use crate::tools::{AFTER_A_FAILURE, Tools};
 
 /// Commands of one reply. A long form needs fewer.
 const MAX_COMMANDS: usize = 40;
-/// What the model is told of one, in characters.
-const MAX_TOLD: usize = 1200;
-const MAX_PROBLEM: usize = 240;
+/// What the model is told of one, in characters: the names of forty tabs fit.
+const MAX_TOLD: usize = 3200;
 /// Of a command that began and of which nothing more was heard.
 const BROKEN_OFF: &str = "broken off: it may be done, or a part of it";
 /// What the model is told when the user said something else than yes or no to a
@@ -71,6 +71,8 @@ pub enum Answer {
     Given(String),
     /// With a question for the user, which they have seen.
     Asked(String),
+    /// The model could not do it. The user has seen that, and what it tried.
+    GaveUp(Failure),
     /// After so many replies, which are all that it may write.
     Unfinished(usize),
     /// It did the same for the third time, and got nowhere.
@@ -79,13 +81,13 @@ pub enum Answer {
 }
 
 impl Answer {
-    /// For the user, when it did not end well.
-    pub fn problem(&self) -> Option<String> {
+    /// For the user, who has not seen yet that it did not end well.
+    pub fn problem(&self) -> Option<Failure> {
         match self {
-            Answer::Given(_) | Answer::Asked(_) => None,
-            Answer::Unfinished(steps) => Some(format!("Stopped after {steps} steps.")),
-            Answer::Stuck => Some(STUCK.into()),
-            Answer::Failed(problem) => Some(prefix(&squash(&problem.to_string()), MAX_PROBLEM).to_owned()),
+            Answer::Given(_) | Answer::Asked(_) | Answer::GaveUp(_) => None,
+            Answer::Unfinished(steps) => Some(Failure::because(&format!("Stopped after {steps} steps."))),
+            Answer::Stuck => Some(Failure::because(STUCK)),
+            Answer::Failed(problem) => Some(Failure::because(&problem.to_string())),
         }
     }
 }
@@ -103,6 +105,8 @@ struct Reply {
     silent: bool,
     /// The commands finish the request, and then it says this.
     done: Option<String>,
+    /// It goes on with the request no longer.
+    failed: Option<Failure>,
 }
 
 /// Why a reply was not read to its end.
@@ -155,7 +159,7 @@ impl Mind {
         request: Option<&str>,
         look: bool,
         sure: &SetOnce<()>,
-    ) -> Option<String> {
+    ) -> Option<News> {
         if let Some(order) = order {
             sure.wait().await;
             self.tools.make_room().await;
@@ -164,20 +168,26 @@ impl Mind {
             self.ordered = false;
             let (note, problem) = match came {
                 Ordered::Done(line) => (format!("That is done: {line}."), None),
-                Ordered::Waits { why, told } => (format!("{why} They have read that."), Some(told.into())),
-                Ordered::Failed(why) => (format!("That did not work: {why}"), Some(why)),
-                Ordered::Unknown(_) => return self.answer(request, look, sure).await.problem(),
+                Ordered::Waits { why, told } => (format!("{why} They have read that."), Some(News::Says(told.into()))),
+                Ordered::Failed(why) => (format!("That did not work: {why}"), Some(News::Says(why))),
+                Ordered::Unknown { tried, .. } => {
+                    if let Some(tried) = tried {
+                        self.history.tell(format!("[Dardo note] That did not work: {tried}"));
+                    }
+                    return self.answer(request, look, sure).await.problem().map(News::Failed);
+                }
             };
             self.history.tell(format!("[Dardo note] {note}"));
             return problem;
         }
-        self.answer(request, look, sure).await.problem()
+        self.answer(request, look, sure).await.problem().map(News::Failed)
     }
 
     /// Answer what the history has for the model, until there is nothing left
     /// to do. `request`: what the user asks for, when that goes on from nothing.
     /// `look`: with the screen from the start.
     pub async fn answer(&mut self, request: Option<&str>, look: bool, sure: &SetOnce<()>) -> Answer {
+        self.tools.begin();
         let first = match request {
             Some(request) => self.tools.first_step(request).await,
             None => None,
@@ -229,15 +239,22 @@ impl Mind {
             }
             sure.wait().await;
             let unread = self.unread().await;
-            let reply = self.close("");
+            let mut reply = self.close("");
             if let Some(why) = unread {
                 self.history.tell(format!("[Dardo note] {why} {NOT_TOLD}"));
                 continue;
             }
             let words = reply.says();
             if reply.finishes() {
+                if let Some(failure) = reply.failed.take() {
+                    self.tools.give_up(&failure);
+                    return Ok(Answer::GaveUp(failure));
+                }
                 if reply.silent {
                     return Ok(Answer::Given(String::new()));
+                }
+                if reply.done.is_some() {
+                    self.tools.finish();
                 }
                 self.show(&words).await;
                 return Ok(match asks(&words) {
@@ -339,8 +356,10 @@ impl Mind {
         let (mut came, mut held_back) = (String::new(), false);
         for (line, outcome) in &mut reply.commands {
             let outcome = outcome.get_or_insert_with(|| Outcome::new(line, false, why));
-            came += "\n";
-            came += prefix(&outcome.told, MAX_TOLD);
+            if !outcome.told.is_empty() {
+                came += "\n";
+                came += prefix(&outcome.told, MAX_TOLD);
+            }
             held_back |= outcome.held_back;
         }
         if !came.is_empty() {
@@ -394,12 +413,17 @@ impl Reply {
 
     /// The user hears something, or that it is done.
     fn speaks(&self) -> bool {
-        !self.silent && (self.done.is_some() || !self.words.is_empty())
+        !self.silent && (self.is_last() || !self.words.is_empty())
+    }
+
+    /// The model thinks that nothing is left to do for the request.
+    fn is_last(&self) -> bool {
+        self.done.is_some() || self.failed.is_some()
     }
 
     /// Nothing is left to do for the request.
     fn finishes(&self) -> bool {
-        self.commands.is_empty() || self.done.is_some() && self.went_well() == self.commands.len()
+        self.commands.is_empty() || self.is_last() && self.went_well() == self.commands.len()
     }
 
     /// To the user.
@@ -489,6 +513,7 @@ async fn read(
                 Line::Look => {}
                 Line::Silent => reply.silent = true,
                 Line::Done(words) => reply.done = Some(words),
+                Line::Failed(failure) => reply.failed = Some(failure),
                 Line::Said(words) => {
                     let after = reply.commands.len();
                     reply.words.push((after, words));
@@ -546,6 +571,7 @@ async fn run(
 mod tests {
     use super::*;
     use crate::desk::News;
+    use crate::plan::Plan;
     use crate::testing::{World, button};
     use dardo_kernel::testing::{Reply as Script, ScriptedModel};
     use dardo_planner::{How, Posted};
@@ -602,6 +628,18 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn it_gets_all_the_names_to_choose_a_tab_from() {
+        let world = World::new();
+        let names = vec![format!("\"{}\"", "n".repeat(60)); 40].join(", ");
+        let why = format!("no_tab: Google Chrome: {names}");
+        world.desk.ends.borrow_mut().push_back(Ok(How::Failed(why.clone())));
+        let model = ScriptedModel::new(["tab \"Ana\"", "There is none."]);
+        answer(&world, &model, "go to the Ana tab", true).await;
+        let told = format!("[what came of your commands]\ntab \"Ana\" (error: {why})\n");
+        assert!(model.prompt(1).starts_with(&told), "{}", model.prompt(1));
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_failed_command_gets_another_reply_even_after_done() {
         let world = World::new();
         world.desk.ends.borrow_mut().push_back(Ok(How::Denied("no".into())));
@@ -647,6 +685,11 @@ mod tests {
             ("press enter\nEnviado.", "", 1),
             ("press enter\nclick 1 1\nDONE Enviado.", "", 2),
             ("press enter\nDONE", "", 1),
+            (
+                "press enter\nfailed \"Enviado, pero sin la foto.\" \"Adjuntarla\"",
+                "",
+                1,
+            ),
             // It looks first, and says it then.
             ("press enter", "Enviado.", 1),
         ] {
@@ -667,6 +710,95 @@ mod tests {
         let model = ScriptedModel::new(["press enter", "SILENT"]);
         answer(&world, &model, "tell it to stop", true).await;
         assert!(world.desk.unread.get().is_some());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn crosses_off_what_is_done_as_it_is_done() {
+        let world = World::new();
+        world.desk.takes.set(Duration::from_secs(1));
+        let model = ScriptedModel::new([
+            "open \"Mail\"\nplan \"Find it\" \"Copy it\" \"Send it\"\nclick 1 1\ntick",
+            "press COMMAND+c\ntick\nclick 2 2\nDONE Sent.",
+        ]);
+        let mut mind = mind(&world, &model);
+        mind.history.tell("send it to Ana");
+        let sure = SetOnce::new_with(Some(()));
+        // What came, and how many lines had begun: the next one does as soon as a part is crossed off.
+        let seen = RefCell::new(vec![]);
+        let look = || {
+            let ran = world.desk.lines.borrow().len();
+            let news = world.desk.news.take().into_iter();
+            seen.borrow_mut().extend(news.map(|news| (ran, news)));
+        };
+        let watch = async {
+            loop {
+                look();
+                sleep(Duration::from_millis(100)).await;
+            }
+        };
+        tokio::select! {
+            _ = mind.answer(None, true, &sure) => {}
+            () = watch => {}
+        }
+        look();
+        let plan = |done| {
+            let steps = ["Find it", "Copy it", "Send it"].map(Into::into).into();
+            News::Plan(Plan { steps, done })
+        };
+        assert_eq!(
+            *seen.borrow(),
+            [
+                (2, plan(0)),
+                (2, plan(1)),
+                (4, plan(2)),
+                (4, plan(3)),
+                (4, says("Sent."))
+            ]
+        );
+        let told = model.prompt(1);
+        assert!(
+            told.contains("[what came of your commands]\nopen \"Mail\" (ok)\nclick 1 1 (ok)\n\n"),
+            "{told}"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ends_with_what_it_tried_when_nothing_worked() {
+        let world = World::new();
+        let model = ScriptedModel::new([
+            "plan \"Find it\" \"Copy it\" \"Send it\"\nclick 1 1",
+            "No está.\npress escape\nfailed \"No la encuentro.\" \"Abrirla: no está\" \"Buscarla: no sale\"\nDONE",
+        ]);
+        let ended = answer(&world, &model, "copy the links of the collection", true).await;
+        let failure = Failure {
+            what: "No la encuentro.".into(),
+            tried: vec!["Abrirla: no está".into(), "Buscarla: no sale".into()],
+        };
+        let steps = ["Find it", "Copy it", "Send it"].map(Into::into).into();
+        assert_eq!(
+            *world.desk.news.borrow(),
+            [News::Plan(Plan { steps, done: 0 }), News::Failed(failure.clone())],
+            "nothing of it is done, and nothing else is said"
+        );
+        assert_eq!(*world.desk.lines.borrow(), ["click 1 1", "press escape"]);
+        assert_eq!(ended.problem(), None, "they have read it");
+        assert!(matches!(ended, Answer::GaveUp(ended) if ended == failure));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn does_not_give_up_when_what_it_did_last_is_not_as_it_thinks() {
+        let world = World::new();
+        world
+            .desk
+            .ends
+            .borrow_mut()
+            .push_back(Ok(How::Failed("too soon".into())));
+        let model = ScriptedModel::new([
+            "click 1 1\nfailed \"I could not.\" \"Open it\"",
+            "click 1 1\nDONE Open.",
+        ]);
+        answer(&world, &model, "open it", true).await;
+        assert_eq!(*world.desk.news.borrow(), [says("Open.")]);
     }
 
     /// Such as words that they typed: nothing broke off the reply.
@@ -929,14 +1061,14 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn silence_is_not_shown_and_a_problem_fits_in_the_bubble() {
+    async fn silence_is_not_shown_and_a_problem_is_short() {
         let world = World::new();
         let model = ScriptedModel::new(["SILENT\n(They talk to somebody else.)"]);
         let ended = answer(&world, &model, "and then I told her", false).await;
         assert!(world.desk.news.borrow().is_empty() && ended.problem().is_none());
-        let model = ScriptedModel::new([ModelError::other(format!("no\n  credit{}", ".".repeat(300)))]);
+        let model = ScriptedModel::new([ModelError::other(format!("no\n  credit{}", ".".repeat(400)))]);
         let problem = answer(&world, &model, "hello", false).await.problem().unwrap();
-        assert!(problem.starts_with("no credit..") && problem.len() == MAX_PROBLEM);
+        assert!(problem.what.starts_with("no credit..") && problem.what.len() == 300);
     }
 
     #[test]
@@ -985,7 +1117,7 @@ mod tests {
         mind.most_steps = usize::MAX;
         mind.history.tell("find it");
         let ended = mind.answer(None, true, &SetOnce::new_with(Some(()))).await;
-        assert_eq!(ended.problem().as_deref(), Some(STUCK));
+        assert_eq!(ended.problem(), Some(Failure::because(STUCK)));
         assert_eq!(world.desk.lines.borrow().len(), 5);
         let warned = |n: usize| model.prompt(n).contains(AGAIN);
         assert_eq!([1, 2, 3, 4].map(warned), [false, false, true, true]);
@@ -997,7 +1129,7 @@ mod tests {
         let replies: Vec<String> = (1..20).map(|more| "press tab\n".repeat(MAX_COMMANDS + more)).collect();
         let model = ScriptedModel::new(replies.iter().map(String::as_str));
         let ended = answer(&world, &model, "go on", false).await;
-        assert_eq!(ended.problem().unwrap(), "Stopped after 3 steps.");
+        assert_eq!(ended.problem(), Some(Failure::because("Stopped after 3 steps.")));
         assert_eq!(model.turns(), STEPS);
         assert!(
             model

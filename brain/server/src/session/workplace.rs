@@ -14,9 +14,10 @@ use dardo_kernel::model::Space;
 use dardo_kernel::{Config, Decider, SessionClock};
 use dardo_lines::keys::{is_media, is_screenshot};
 use dardo_lines::{Effect, Grammar, Verb, quote};
+use dardo_live::Failure;
 use dardo_planner::{ElementStore, Ended, Forecast, Ids, Journal, Parts, Runner, Settings};
 use dardo_protocol::brain::Speaker;
-use dardo_protocol::{Label, Mode, WireCommand};
+use dardo_protocol::{ErrorEvent, Label, Mode, WireCommand, ev};
 use tokio::sync::oneshot;
 use tokio::task::spawn_local;
 
@@ -102,6 +103,19 @@ impl Workplace {
 
     pub fn error(&self, code: &str, message: impl Into<String>) {
         self.client.wire.error(code, message);
+    }
+
+    /// What the user asked for did not work, and nobody goes on with it. The app
+    /// shows that until they close it.
+    pub fn failed(&self, code: &str, Failure { what, tried }: Failure) {
+        let error = ErrorEvent {
+            code: code.into(),
+            message: what,
+            speech_fallback: None,
+            tried: Some(tried),
+        };
+        self.client.wire.tell(ev::ERROR, &error);
+        self.client.did(Last::stays(self.clock.now()));
     }
 
     /// A line that needs an app is next.

@@ -7,6 +7,9 @@ use dardo_protocol::brain::Unread;
 use futures_util::future::LocalBoxFuture;
 use serde_json::Value;
 
+use crate::failure::Failure;
+use crate::plan::Plan;
+
 /// In place of words that nobody understood. They are no yes.
 pub const NOT_UNDERSTOOD: &str = "…";
 
@@ -30,8 +33,13 @@ pub enum News {
     HeldBack,
     /// A few words from the model.
     Says(String),
+    /// What they asked for did not work, and nobody goes on with it.
+    Failed(Failure),
     /// The model found something here.
     Found(Point),
+    /// What it is going to do for a longer request, and what of that is done.
+    /// It takes the place of the one before.
+    Plan(Plan),
     /// What the model answers, from the start of its reply. It goes on while
     /// it is not complete.
     Answers { words: String, complete: bool },
@@ -133,7 +141,8 @@ pub enum Ordered {
     /// For the user: why it did not.
     Failed(String),
     /// The same, but nothing here is called so: the words mean something else.
-    Unknown(String),
+    /// `tried`: for the model, the line and what the app said of it.
+    Unknown { why: String, tried: Option<String> },
 }
 
 pub trait ActingTurn {

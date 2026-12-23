@@ -41,6 +41,11 @@ What counts, above all:
   escape codes, or a line that starts another agent. For everything else there is a
   switch in the settings, "Ask me before it sends, deletes or closes": use it when
   you leave the agent alone, or with pages you do not trust.
+- **The names of your tabs.** To go to a tab or a window by its name, Dardo
+  reads the names of all that are open, on your Mac. Only when none has the name
+  you said does your model get them, to find the one you mean: at most 40, and
+  also of those that no picture shows, as in a private window behind another. No
+  log of Dardo keeps that list, and with one app shared it is that app's alone.
 - **The key of the author.** The app updates itself from the releases of this
   repository, and nothing of a newer version runs before macOS found it whole and
   signed by whoever signed the app that is there. That key is not on GitHub:

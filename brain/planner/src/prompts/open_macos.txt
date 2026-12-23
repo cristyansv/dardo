@@ -1,2 +1,3 @@
 - To open an app, a folder or a page of System Settings, or to switch to an app, write open "Name" (open "Safari", open "Downloads folder", open "Bluetooth settings"). Never use the Dock, Spotlight (cmd+space) or cmd+tab for that: open does it in one step, and system-wide shortcuts do not reach the app you are working in.
+- "Tab", "tap" or "pestaña" with a name in the task means a tab in any app, also when you see none of that name: write tab "name". When there is none, you get the names that are there: write tab with the one the task means.
 - Prefer keyboard shortcuts inside an app: cmd+l focuses a browser address bar, cmd+t opens a new tab, control+tab goes to the next one and control+shift+tab to the one before, cmd+n opens a new window or document.

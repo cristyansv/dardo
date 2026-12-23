@@ -28,8 +28,8 @@ mod windows {
     use objc2::MainThreadMarker;
     use objc2::rc::{Retained, autoreleasepool};
     use objc2_app_kit::{
-        NSAccessibility, NSAccessibilityElement, NSApplication, NSButton, NSEvent, NSEventModifierFlags, NSEventType,
-        NSView, NSWindow, NSWindowSharingType,
+        NSAccessibility, NSAccessibilityElement, NSAccessibilityStaticTextRole, NSApplication, NSButton, NSEvent,
+        NSEventModifierFlags, NSEventType, NSView, NSWindow, NSWindowSharingType,
     };
     use objc2_core_graphics::{CGEvent, CGEventField};
     use objc2_foundation::{NSPoint, NSRange, NSRect, NSString};
@@ -57,7 +57,8 @@ mod windows {
     const AWAY: Point = Point::new(700.0, 500.0);
 
     // Over the menu bar, and one over the other.
-    const DRAWINGS: isize = 998;
+    const DRAWINGS: isize = 997;
+    const LIST: isize = 998;
     const ANSWER: isize = 999;
     const COMPANION: isize = 1000;
     const CATCHER: isize = 1001;
@@ -74,7 +75,7 @@ mod windows {
 
     type Test = fn(MainThreadMarker);
 
-    const TESTS: [(&str, Test); 21] = [
+    const TESTS: [(&str, Test); 30] = [
         ("each display has its own window", each_display_has_its_own_window),
         (
             "a full-screen window has no picture",
@@ -103,8 +104,20 @@ mod windows {
         ("a click takes a drawing away", a_click_takes_a_drawing_away),
         ("what the user does with an answer", what_the_user_does_with_an_answer),
         ("the agent takes its answer away", the_agent_takes_its_answer_away),
+        (
+            "what did not work is there to be read",
+            what_did_not_work_is_there_to_be_read,
+        ),
         ("what is read waits for the pointer", what_is_read_waits_for_the_pointer),
         ("what VoiceOver finds", what_voice_over_finds),
+        ("a list has its corner", a_list_has_its_corner),
+        ("an answer goes below the list", an_answer_goes_below_the_list),
+        ("a list makes room for the agent", a_list_makes_room_for_the_agent),
+        ("a list grows softly", a_list_grows_softly),
+        ("the user closes the list", the_user_closes_the_list),
+        ("what VoiceOver finds in a list", what_voice_over_finds_in_a_list),
+        ("a long list fits on its display", a_long_list_fits_on_its_display),
+        ("a list costs nothing at rest", a_list_costs_nothing_at_rest),
     ];
 
     struct World {
@@ -170,6 +183,15 @@ mod windows {
             self.stage.draw(landing, now).unwrap();
         }
 
+        fn plan(&mut self, steps: &[&str], done: usize, ms: u64) {
+            let steps: Vec<String> = steps.iter().map(|&step| step.to_owned()).collect();
+            self.stage.plan(&steps, done, self.start + Duration::from_millis(ms));
+        }
+
+        fn label(&mut self, label: Label, ms: u64) {
+            self.stage.label(label, self.start + Duration::from_millis(ms));
+        }
+
         /// It does there what the user did.
         fn touched(&mut self, touch: &Touch, ms: u64) {
             self.stage.touched(touch, self.start + Duration::from_millis(ms));
@@ -207,8 +229,40 @@ mod windows {
 
         /// Where the answer is, from the top left corner of the main display.
         fn answer(&self) -> Rect {
-            let [x, y, w, h] = frame_of(&self.window_at(ANSWER));
-            Rect::new(x, MAIN.area.h - y - h, w, h)
+            area_of(&self.window_at(ANSWER), MAIN)
+        }
+
+        /// Where the list is. Its shadow is in its window too.
+        fn list(&self) -> Rect {
+            self.list_on(MAIN)
+        }
+
+        /// Where one sees its card. The window has room for what it was before.
+        fn card(&self) -> Rect {
+            autoreleasepool(|_| {
+                let window = self.window_at(LIST);
+                let card = window.contentView().unwrap().subviews().objectAtIndex(0).frame();
+                let around = area_of(&window, MAIN);
+                Rect::new(
+                    around.x + card.origin.x,
+                    around.y + card.origin.y,
+                    card.size.width,
+                    card.size.height,
+                )
+            })
+        }
+
+        /// Whether what is on its card ends where that does.
+        fn has_edge(&self) -> bool {
+            autoreleasepool(|_| {
+                let around = self.window_at(LIST).contentView().unwrap();
+                around.subviews().objectAtIndex(0).clipsToBounds()
+            })
+        }
+
+        /// The same where that is the main display.
+        fn list_on(&self, main: Display) -> Rect {
+            area_of(&self.window_at(LIST), main).grown(-60.0)
         }
 
         fn touch(&mut self) -> Option<Touch> {
@@ -277,6 +331,12 @@ mod windows {
     fn frame_of(window: &NSWindow) -> [f64; 4] {
         let area = window.frame();
         [area.origin.x, area.origin.y, area.size.width, area.size.height]
+    }
+
+    /// From the top left corner of the main display.
+    fn area_of(window: &NSWindow, main: Display) -> Rect {
+        let [x, y, w, h] = frame_of(window);
+        Rect::new(x, main.area.h - y - h, w, h)
     }
 
     fn numbers(windows: &[Retained<NSWindow>]) -> BTreeSet<u32> {
@@ -784,6 +844,45 @@ mod windows {
         assert_eq!(world.windows_at(ANSWER).len(), 0, "with a line as well");
     }
 
+    fn what_did_not_work_is_there_to_be_read(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        let what = "I could not copy the links of the collection Audio.";
+        let tried = ["Open it: Instagram says that it is not available", "Load it again"].map(String::from);
+        let landing = Landing::of_failure(&*world.desk, what, &tried);
+        world.stage.draw(landing, world.start).unwrap();
+        world.frame(AWAY, 700);
+        let hour = 60 * 60 * 1000;
+        world.frame(AWAY, hour);
+        let card = world.window_at(ANSWER);
+        assert_eq!((card.alphaValue(), MAIN.area.w - world.answer().right()), (1.0, 16.0));
+
+        let content = card.contentView().unwrap();
+        let buttons = buttons(&content);
+        let says: Vec<_> = (buttons.iter())
+            .map(|button| button.accessibilityLabel().unwrap().to_string())
+            .collect();
+        assert_eq!(says, ["Dismiss it (Esc)"], "there is nothing to copy or to type");
+        let text = text_in(&content).unwrap();
+        let [first, second] = &tried;
+        assert_eq!(text.string().to_string(), format!("{what}\n✕\t{first}\n✕\t{second}"));
+        // No line of it goes under the button, and the first one is beside it.
+        // SAFETY: the view keeps it as long as it lives. There is a first
+        // letter, and the null pointer is for what is not wanted.
+        let mut line = unsafe {
+            let lines = text.layoutManager().unwrap();
+            lines.lineFragmentRectForGlyphAtIndex_effectiveRange(0, std::ptr::null_mut())
+        };
+        let begins = text.textContainerOrigin();
+        (line.origin.x, line.origin.y) = (line.origin.x + begins.x, line.origin.y + begins.y);
+        let line = text.convertRect_toView(line, None);
+        let cross = buttons[0].convertRect_toView(buttons[0].bounds(), None);
+        assert!(line.max().x < cross.min().x, "{line:?} {cross:?}");
+        assert!((line.mid().y - cross.mid().y).abs() <= 0.5, "{line:?} {cross:?}");
+
+        card.sendEvent(&key(53, "\u{1b}", false));
+        assert_eq!(world.touch(), Some(Touch::Dismiss(1)));
+    }
+
     fn what_is_read_waits_for_the_pointer(marker: MainThreadMarker) {
         let mut world = World::new(marker);
         world.stage.choose(Choices {
@@ -862,5 +961,315 @@ mod windows {
         assert!(answers[1].accessibilityPerformPress());
         assert_eq!(world.touch(), Some(Touch::Yes));
         assert_eq!(world.touch(), None);
+    }
+
+    const STEPS: [&str; 3] = ["Find the invoice", "Copy the total", "Write it to Ana"];
+
+    fn a_list_has_its_corner(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.label(Label::Working, 0);
+        world.plan(&STEPS, 0, 0);
+        world.frame(AWAY, 700);
+        let corner = Rect::new(MAIN.area.w - 16.0 - 380.0, 40.0, 380.0, 104.0);
+        assert_eq!(world.list(), corner);
+        let window = world.window_at(LIST).windowNumber();
+        for (done, ms) in [(1, 1000), (3, 2000)] {
+            world.plan(&STEPS, done, ms);
+            world.frame(AWAY, ms);
+            assert_eq!((world.list(), world.window_at(LIST).windowNumber()), (corner, window));
+            assert_eq!(world.window_at(LIST).alphaValue(), 1.0, "it does not come anew");
+        }
+        world.frame(AWAY, 7000);
+        assert_eq!(world.windows_at(LIST).len(), 0, "all of it is done");
+
+        world.plan(&STEPS[..1], 0, 8000);
+        world.frame(AWAY, 8700);
+        assert_eq!(world.list(), Rect { h: 48.0, ..corner });
+        world.stage.choose(Choices {
+            text_size: TextSize::ExtraLarge,
+            ..Choices::default()
+        });
+        world.frame(AWAY, 8710);
+        let large = world.list();
+        assert_eq!((large.right(), large.y, large.w), (corner.right(), corner.y, 570.0));
+    }
+
+    fn an_answer_goes_below_the_list(marker: MainThreadMarker) {
+        let answer = "answer \"It is **done**.\"";
+        let mut world = World::new(marker);
+        world.label(Label::Working, 0);
+        world.draw(answer, MAIN);
+        world.frame(AWAY, 700);
+        let first = world.answer();
+        world.plan(&STEPS, 0, 1000);
+        world.frame(AWAY, 1000);
+        let (list, below) = (world.list(), world.answer());
+        assert_eq!((list.right(), list.y), (first.right(), first.y), "it has the corner");
+        assert_eq!((below.right(), below.y), (list.right(), list.bottom() + 12.0));
+
+        world.touched(&Touch::DismissPlan, 1100);
+        world.frame(AWAY, 1100);
+        assert_eq!(world.windows_at(LIST).len(), 0);
+        assert_eq!(world.answer(), below, "nobody pulls it away from who reads it");
+
+        // There is no room below nine of them on a small one.
+        let small = Display {
+            area: Rect::new(0.0, 0.0, 1024.0, 400.0),
+            ..MAIN
+        };
+        world.desk.have_displays(&[small]);
+        world.overlay.looks_different();
+        world.stage.user_begins();
+        world.plan(&[STEPS[0]; 9], 0, 2000);
+        world.draw_at(answer, small, 2000);
+        world.frame(AWAY, 2700);
+        let beside = area_of(&world.window_at(ANSWER), small);
+        assert_eq!((world.list_on(small).right(), beside.x), (1024.0 - 16.0, 16.0));
+    }
+
+    fn a_list_makes_room_for_the_agent(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.label(Label::Working, 0);
+        world.plan(&STEPS, 0, 0);
+        world.frame(AWAY, 700);
+        let first = world.list();
+        world
+            .stage
+            .fly(Point::new(300.0, 80.0), world.start + Duration::from_millis(800));
+        world.frame(AWAY, 800);
+        assert_eq!(world.list(), first, "it is somewhere else");
+        world
+            .stage
+            .fly(first.center(), world.start + Duration::from_millis(900));
+        world.plan(&STEPS[..2], 0, 900);
+        world.frame(AWAY, 900);
+        let next = world.card();
+        assert_eq!((next.x, next.y, next.h), (16.0, 40.0, 76.0), "it does not fly there");
+        world.stage.fly(AWAY, world.start + Duration::from_millis(1000));
+        world.frame(AWAY, 1000);
+        assert_eq!(world.list(), next, "it stays there");
+        world.plan(&STEPS, 0, 1050);
+        for ms in [1050, 1250] {
+            world.frame(AWAY, ms);
+        }
+        assert_eq!(world.list(), Rect { h: 104.0, ..next }, "also when it gets longer");
+        world.draw_at("box 40 50 100 40 \"Search\"", MAIN, 1300);
+        world.frame(AWAY, 2000);
+        let last = world.list();
+        assert_eq!(
+            (last.x, last.y),
+            (first.x, first.y),
+            "nor does it hide what the agent shows"
+        );
+    }
+
+    fn a_list_grows_softly(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.stage.choose(Choices {
+            companion: false,
+            ..Choices::default()
+        });
+        world.label(Label::Working, 0);
+        world.plan(&STEPS[..2], 0, 0);
+        world.draw("answer \"It is **done**.\"", MAIN);
+        world.frame(AWAY, 1000);
+        let small = world.card();
+        assert_eq!((small, small.h), (world.list(), 76.0));
+        let at = |ms: u64| world.start + Duration::from_millis(ms);
+        let (first, half, last) = (at(1000), at(1100), at(1200));
+        world.plan(&STEPS, 0, 1000);
+        let mut highs = Vec::new();
+        for (ms, next) in [(1000, Some(first)), (1100, Some(half)), (1200, None)] {
+            assert_eq!(
+                world.frame(AWAY, ms).filter(|next| *next <= last),
+                next,
+                "after {ms} ms"
+            );
+            let card = world.card();
+            assert_eq!((card.x, card.y, card.w), (small.x, small.y, small.w));
+            assert!(world.has_edge(), "what does not fit yet is not seen");
+            assert_eq!(world.answer().y, small.y + 104.0 + 12.0, "it goes aside at once");
+            highs.push(card.h);
+        }
+        assert_eq!(highs, [76.0, 76.0 + 28.0 * 0.875, 104.0]);
+        assert_eq!(world.card(), world.list());
+
+        world.plan(&STEPS[..1], 0, 2000);
+        world.frame(AWAY, 2000);
+        world.frame(AWAY, 2100);
+        let high = world.card().h;
+        assert!(high > 48.0 && high < 104.0, "{high}");
+        world.frame(AWAY, 2200);
+        assert_eq!(world.card(), Rect { h: 48.0, ..small });
+    }
+
+    fn the_user_closes_the_list(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.label(Label::Working, 0);
+        world.plan(&STEPS, 0, 0);
+        world.frame(AWAY, 700);
+        let on = world.list().center();
+        // Whether clicks go through it.
+        let through = |world: &World| world.window_at(LIST).ignoresMouseEvents();
+        assert!(through(&world));
+        world.moved(on, true, 710);
+        assert!(through(&world), "that is a click of the agent");
+        assert_eq!(world.touch(), None);
+        world.moved(on, false, 720);
+        assert!(!through(&world), "the user means the list");
+        let over = world.touch().unwrap();
+        assert_eq!(over, Touch::Over(Some(Waits::Plan)));
+        world.touched(&over, 720);
+        world.plan(&STEPS, 3, 800);
+        world.frame(on, 60_000);
+        assert_eq!(world.windows_at(LIST).len(), 1, "they read it");
+        let shadow = Point::new(world.list().x - 10.0, on.y);
+        world.frame(shadow, 60_100);
+        assert!(through(&world), "there is only its shadow");
+        world.frame(on, 60_200);
+
+        world.plan(&STEPS, 0, 61_000);
+        world.frame(AWAY, 61_000);
+        assert!(through(&world));
+        while let Some(over) = world.touch() {
+            assert!(matches!(over, Touch::Over(_)));
+        }
+        autoreleasepool(|_| {
+            let card = world.window_at(LIST);
+            assert!(!card.canBecomeKeyWindow() && !card.canBecomeMainWindow());
+            let close = buttons(&card.contentView().unwrap()).remove(0);
+            assert_eq!(close.accessibilityLabel().unwrap().to_string(), "Dismiss the list");
+            // SAFETY: a click on it comes from nobody in particular.
+            unsafe { close.performClick(None) };
+        });
+        let closes = world.touch().unwrap();
+        assert_eq!(closes, Touch::DismissPlan);
+        world.touched(&closes, 61_100);
+        world.frame(AWAY, 61_100);
+        assert_eq!(world.windows_at(LIST).len(), 0, "at once");
+    }
+
+    fn what_voice_over_finds_in_a_list(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.label(Label::Working, 0);
+        world.plan(&STEPS, 1, 0);
+        world.frame(AWAY, 700);
+        // What each part says, and where it is on the card. Whoever has a view
+        // keeps its window.
+        let found = |world: &World| {
+            autoreleasepool(|_| {
+                let around = world.window_at(LIST).contentView().unwrap();
+                let view = around.subviews().objectAtIndex(0);
+                assert_eq!(view.accessibilityLabel().unwrap().to_string(), "Dardo's list");
+                let mut lines = Vec::new();
+                texts_in(&view, &mut lines);
+                let area = world.list();
+                let place = |line: &NSView| {
+                    let line = line.accessibilityFrame();
+                    [line.origin.x - area.x, MAIN.area.h - line.max().y - area.y]
+                };
+                let says = |line: &NSView| line.accessibilityLabel().unwrap().to_string();
+                lines.iter().map(|line| (says(line), place(line))).collect::<Vec<_>>()
+            })
+        };
+        let says = |found: &[(String, [f64; 2])]| found.iter().map(|(says, _)| says.clone()).collect::<Vec<_>>();
+        let first = found(&world);
+        assert_eq!(
+            says(&first),
+            [
+                "Find the invoice, done",
+                "Copy the total, in progress",
+                "Write it to Ana"
+            ]
+        );
+        let places: Vec<_> = first.iter().map(|(_, place)| *place).collect();
+        assert_eq!(places, [[18.0, 13.5], [18.0, 41.5], [18.0, 69.5]]);
+        world.plan(&STEPS, 2, 800);
+        world.frame(AWAY, 800);
+        assert_eq!(
+            says(&found(&world)),
+            [
+                "Find the invoice, done",
+                "Copy the total, done",
+                "Write it to Ana, in progress"
+            ]
+        );
+
+        // It begins where one begins to read, and its X is at the other side.
+        world.plan(&["افتح الميزانية", "أرسلها إلى Ana"], 0, 900);
+        world.frame(AWAY, 1700);
+        let close = button_of(&world.window_at(LIST), "Dismiss the list");
+        assert_eq!(close.x - world.list().x, 11.0 + 13.0);
+        assert!(found(&world).iter().all(|(_, [x, _])| *x >= 18.0));
+    }
+
+    /// The views that are words, from the top to the bottom.
+    fn texts_in(view: &NSView, found: &mut Vec<Retained<NSView>>) {
+        for part in view.subviews() {
+            // SAFETY: a constant of AppKit.
+            if part.accessibilityRole().as_deref() == Some(unsafe { NSAccessibilityStaticTextRole }) {
+                found.push(part);
+            } else {
+                texts_in(&part, found);
+            }
+        }
+    }
+
+    fn a_long_list_fits_on_its_display(marker: MainThreadMarker) {
+        let long = "Look for the invoice of November in the mails that Ana has sent, and copy its total";
+        let small = Display {
+            area: Rect::new(0.0, 0.0, 1024.0, 640.0),
+            ..MAIN
+        };
+        for (display, high) in [(MAIN, 460.0..470.0), (small, 400.0..600.0)] {
+            autoreleasepool(|_| {
+                let mut world = World::new(marker);
+                world.desk.have_displays(&[display]);
+                let text_size = if display == small {
+                    TextSize::ExtraLarge
+                } else {
+                    TextSize::Standard
+                };
+                world.stage.choose(Choices {
+                    text_size,
+                    ..Choices::default()
+                });
+                world.label(Label::Working, 0);
+                world.plan(&[long; 9], 4, 0);
+                world.frame(AWAY, 700);
+                let list = world.list_on(display);
+                assert!(high.contains(&list.h), "{list:?}");
+                assert!(list.x >= 16.0 && list.y >= 40.0 && list.right() <= display.area.w - 16.0);
+                assert!(list.bottom() <= display.area.h - 16.0, "{list:?}");
+            });
+        }
+    }
+
+    fn a_list_costs_nothing_at_rest(marker: MainThreadMarker) {
+        let mut world = World::new(marker);
+        world.stage.choose(Choices {
+            companion: false,
+            ..Choices::default()
+        });
+        world.label(Label::Working, 0);
+        world.plan(&STEPS, 0, 0);
+        let start = world.start;
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        assert_eq!(world.frame(AWAY, 100), Some(at(100)), "it fades in");
+        assert_eq!(world.frame(AWAY, 700), None);
+        world.plan(&STEPS, 1, 2000);
+        for ms in [2000, 2300] {
+            assert_eq!(world.frame(AWAY, ms), Some(at(ms)), "one is crossed off");
+        }
+        assert_eq!(world.frame(AWAY, 2400), None, "the window server moves the sign");
+        world.label(Label::Listening, 3000);
+        assert_eq!(world.frame(AWAY, 3000), Some(at(11_000)));
+        let card = world.window_at(LIST);
+        assert_eq!(
+            card.sharingType(),
+            NSWindowSharingType::None,
+            "the model knows its list"
+        );
+        assert_eq!(world.own.drawings(), BTreeSet::new());
     }
 }

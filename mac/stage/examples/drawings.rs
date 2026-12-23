@@ -22,7 +22,7 @@ mod pictures {
     use dardo_protocol::Label;
     use dardo_protocol::brain::InkShape;
     use dardo_stage::testing::Shot;
-    use dardo_stage::{Choices, Landing, Scene, Stage};
+    use dardo_stage::{Choices, Landing, Scene, Stage, TextSize};
     use dardo_system::testing::FakeDesk;
     use dardo_system::{Mapping, Point, Rect};
     use tokio::sync::watch;
@@ -42,6 +42,29 @@ mod pictures {
         fn notice(&mut self, about: &str) {
             let stops = "Di “cancela” para cancelar";
             self.stage.notice(about, stops, Duration::from_secs(3), self.start);
+        }
+
+        fn failed(&mut self, what: &str, tried: &[&str]) {
+            let tried: Vec<String> = tried.iter().map(|&tried| tried.into()).collect();
+            let landing = Landing::of_failure(&self.desk, what, &tried);
+            self.stage.draw(landing, self.start).expect("it is always told");
+        }
+
+        /// So many of the parts are done.
+        fn plan(&mut self, parts: &[&str], done: usize, text_size: TextSize) {
+            self.stage.choose(Choices {
+                companion: false,
+                text_size,
+                ..Choices::default()
+            });
+            self.stage.label(Label::Working, self.start);
+            self.plan_at(parts, done, 0);
+        }
+
+        fn plan_at(&mut self, parts: &[&str], done: usize, later: u64) {
+            let parts: Vec<String> = parts.iter().map(|&part| part.to_owned()).collect();
+            let now = self.start + Duration::from_millis(later);
+            self.stage.plan(&parts, done, now);
         }
 
         /// Lines of the agent, whose numbers are points here.
@@ -218,10 +241,103 @@ mod pictures {
         }),
         ("answer-long", 1000, &|world| world.draw(&[LONG])),
     ];
+    const FAILED: [Story; 4] = [
+        ("failed", 1000, &|world| {
+            world.failed(
+                "No he podido copiar los enlaces.",
+                &[
+                    "Abrir la colección Audio: Instagram dice que no está disponible",
+                    "Cargarla otra vez: lo mismo",
+                    "Ir desde tu perfil: no sale",
+                ],
+            );
+        }),
+        ("failed-english", 1000, &|world| {
+            world.failed(
+                "The invoice of March is in your downloads, but I could not send it to Ana.",
+                &[
+                    "Attach it in Mail: Send stays off",
+                    "Drag it into the message: nothing happens",
+                ],
+            );
+        }),
+        ("failed-short", 1000, &|world| world.failed("No network.", &[])),
+        ("failed-long", 1000, &|world| {
+            world.failed(
+                "He encontrado las tres facturas de noviembre y las he guardado en la carpeta de Hacienda, pero no he \
+                 podido subirlas a la web de la gestoría, que no carga.",
+                &[
+                    "Abrir la web de la gestoría: el servidor no responde y la página se queda en blanco",
+                    "Abrirla en Safari en lugar de en Chrome: tampoco carga",
+                    "Entrar por el enlace del último correo de la gestoría: lleva a la misma página, que sigue en blanco",
+                    "Subirlas desde la carpeta que compartes con ellos en Drive: no tienes permiso para añadir nada",
+                    "Esperar un minuto y volver a cargarla: lo mismo",
+                ],
+            );
+        }),
+    ];
+
     /// In its middle, and at its end.
     const SCROLLED: [Story; 2] = [
         ("answer-middle", 1000, &|world| world.draw(&[LONG])),
         ("answer-end", 1000, &|world| world.draw(&[LONG])),
+    ];
+
+    /// What the agent goes through.
+    const LISTS: [Story; 10] = [
+        ("list", 1000, &|world| world.plan(&PARTS, 1, TextSize::Standard)),
+        ("list-begins", 1000, &|world| world.plan(&PARTS, 0, TextSize::Standard)),
+        ("list-done", 1000, &|world| world.plan(&PARTS, 3, TextSize::Standard)),
+        ("list-one", 1000, &|world| {
+            world.plan(&PARTS[..1], 0, TextSize::Standard)
+        }),
+        ("list-nine", 1000, &|world| {
+            world.plan(&LONG_PARTS, 4, TextSize::Standard)
+        }),
+        ("list-large", 1000, &|world| world.plan(&PARTS, 1, TextSize::Large)),
+        ("list-largest", 1000, &|world| {
+            world.plan(&LONG_PARTS, 4, TextSize::ExtraLarge)
+        }),
+        ("list-from-right", 1000, &|world| {
+            let parts = [
+                "افتح الميزانية",
+                "انسخ المجموع من الورقة الأولى إلى الرسالة",
+                "أرسلها إلى Ana",
+            ];
+            world.plan(&parts, 1, TextSize::Standard);
+        }),
+        ("list-answer", 1000, &|world| {
+            world.plan(&PARTS, 1, TextSize::Standard);
+            world.draw(&["answer \"The total is **1,240 €**. It is on the second page.\""]);
+        }),
+        ("list-failed", 1000, &|world| {
+            world.plan(&PARTS, 1, TextSize::Standard);
+            world.failed(
+                "I found the invoice, but I could not copy its total.",
+                &[
+                    "Open the budget: Numbers says that it is damaged",
+                    "Open the copy of Monday: the same",
+                ],
+            );
+        }),
+    ];
+    /// A part is crossed off, picture by picture.
+    const CROSSED: [u64; 9] = [0, 40, 80, 125, 170, 210, 250, 310, 375];
+    const PARTS: [&str; 3] = [
+        "Find the invoice of November",
+        "Copy the total to the budget",
+        "Write it to Ana",
+    ];
+    const LONG_PARTS: [&str; 9] = [
+        "Find the invoice of November",
+        "Look for the mails that Ana has sent since Monday, and open the newest one",
+        "Save its attachment to the folder of the project",
+        "Open the budget in Numbers",
+        "Copy the total of the invoice to the second sheet, below the one of October",
+        "Check that the sum at the end is still right",
+        "Export the first sheet as a PDF",
+        "Write to Ana that all of it is done, with the PDF and the new sum in the mail",
+        "Close Numbers",
     ];
 
     const DRAWINGS: [Story; 7] = [
@@ -307,6 +423,16 @@ mod pictures {
             .zip(&names)
             .map(|(later, name)| (&**name, *later, &typing as Tell))
             .collect();
+        let crossing = |world: &mut World| {
+            world.plan(&PARTS, 1, TextSize::Standard);
+            world.plan_at(&PARTS, 2, 1000);
+        };
+        let names = CROSSED.map(|later| format!("list-crossed-{later:03}"));
+        let crossed: Vec<Story> = CROSSED
+            .iter()
+            .zip(&names)
+            .map(|(later, name)| (&**name, 1000 + *later, &crossing as Tell))
+            .collect();
         let drawn = |stories, area| Scenes {
             stories,
             area,
@@ -361,6 +487,9 @@ mod pictures {
             whole(&ROW),
             drawn(&DRAWINGS, AREA),
             drawn(&ANSWERS, tall),
+            drawn(&FAILED, tall),
+            drawn(&LISTS, Rect::new(0.0, 0.0, 640.0, 560.0)),
+            drawn(&crossed, Rect::new(0.0, 0.0, 440.0, 170.0)),
             scrolled(&SCROLLED[..1], 90.0),
             scrolled(&SCROLLED[1..], 9000.0),
             drawn(
@@ -390,7 +519,7 @@ mod pictures {
                 start,
             };
             tell(&mut world);
-            let is_strong = ["working", "asking", "shapes", "notes", "answer"].contains(name);
+            let is_strong = ["working", "asking", "shapes", "notes", "answer", "failed", "list"].contains(name);
             let looks = [("light", false, false), ("dark", true, false), ("strong", false, true)];
             for (look, is_dark, is_strong) in &looks[..if is_strong { 3 } else { 2 }] {
                 // As on a screen of today, and as on one with larger pixels.

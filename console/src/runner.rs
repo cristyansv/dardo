@@ -7,7 +7,7 @@ use std::time::Duration;
 use dardo_kernel::config::Env;
 use dardo_kernel::recipient::recipients;
 use dardo_protocol::brain::Platform;
-use dardo_protocol::{BrainEvent, Mode, Origin};
+use dardo_protocol::{BrainEvent, ErrorEvent, Mode, Origin};
 
 use crate::args::{Args, HELP};
 use crate::backend::Backends;
@@ -146,15 +146,14 @@ fn finish(client: &mut Client, text: &str, terminal: &mut dyn Terminal) -> Resul
         match event? {
             // Refused before it was a task.
             Some(BrainEvent::Error(error)) if !began => return Ok(Err(error.message)),
-            Some(BrainEvent::Error(error)) => trouble = Some(error.message),
+            Some(BrainEvent::Error(error)) => trouble = Some(error),
             Some(BrainEvent::TaskUpdated(task)) if task.origin == Some(Origin::User) => match task.state.as_str() {
                 "done" => {
                     terminal.tell(&last_note(task.notes).unwrap_or("Done".into()));
                     return Ok(Ok(()));
                 }
-                // Its last note tells also what the agent claimed.
                 "stopped" => {
-                    let why = trouble.map(|trouble| last_note(task.notes).unwrap_or(trouble));
+                    let why = trouble.map(|error| what_went_wrong(error, last_note(task.notes)));
                     return Ok(Err(why.unwrap_or("Stopped".into())));
                 }
                 _ => began = true,
@@ -166,6 +165,15 @@ fn finish(client: &mut Client, text: &str, terminal: &mut dyn Terminal) -> Resul
 
 fn last_note(notes: Option<Vec<String>>) -> Option<String> {
     notes?.pop()
+}
+
+/// With all that was tried, each on a line. `note`: tells also what the agent
+/// claimed.
+fn what_went_wrong(error: ErrorEvent, note: Option<String>) -> String {
+    let tried = error.tried.unwrap_or_default();
+    let tried = tried.iter().map(|tried| format!("\n  x {tried}"));
+    let what = note.unwrap_or(error.message);
+    [what].into_iter().chain(tried).collect()
 }
 
 /// The part of the screen others see.

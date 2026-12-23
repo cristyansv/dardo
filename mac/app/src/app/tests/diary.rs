@@ -266,6 +266,13 @@ async fn who_answers_with_a_card_is_not_silent() {
         world.diary.read(),
         ["The model shows something", "The model is through"]
     );
+    let failed = json!({"code": "failed", "message": "It is gone.", "tried": ["Look for it"]});
+    world.say("error", failed).await;
+    words(&world, "agent", "").await;
+    assert_eq!(
+        world.diary.read(),
+        ["Did not work: failed. Things tried: 1", "The model is through"]
+    );
 }
 
 /// Whoever says, writes or shows something here says a word of its own.
@@ -302,6 +309,8 @@ async fn no_word_of_anybody_stands_in_it() {
     let task = json!({"task_id": 1, "state": "done", "title": "espresso", "notes": ["mandolin"], "origin": "user"});
     world.say("task.updated", task).await;
     world.say("error", json!({"code": "audio", "message": "nutmeg"})).await;
+    let failed = json!({"code": "failed", "message": "ocarina", "tried": ["pistachio", "saffron"]});
+    world.say("error", failed).await;
     words(&world, "agent", "").await;
     world.say("live.state", json!({"on": false, "error": "origami"})).await;
     world.wish(Wish::Ask("paprika".into())).await;
@@ -320,6 +329,7 @@ async fn no_word_of_anybody_stands_in_it() {
         "Asks before it goes on",
         "It may not go on",
         "Error: audio",
+        "Did not work: failed. Things tried: 2",
         "The model is through",
         "Problem: Live stopped",
         "Problem: Dardo stopped",
@@ -342,10 +352,13 @@ async fn no_word_of_anybody_stands_in_it() {
         "lavender",
         "mandolin",
         "nutmeg",
+        "ocarina",
         "origami",
         "paprika",
+        "pistachio",
         "quince",
         "rhubarb",
+        "saffron",
     ] {
         assert!(!diary.contains(word), "{word} is in it");
     }

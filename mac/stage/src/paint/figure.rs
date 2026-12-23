@@ -9,8 +9,8 @@ use objc2_quartz_core::{CAGradientLayer, CALayer};
 
 use super::canvas::{Canvas, cover, cut, shade};
 use super::looping::{Loop, RUNS};
-use super::place::{grown, point, rect, turned};
-use crate::dart::{MIDDLE, SIDE, dart, needle};
+use super::place::{grown, laid, point, posed, rect, turned};
+use crate::dart::{MIDDLE, SIDE, dart, mark, needle};
 use crate::geometry::Size;
 use crate::mood::Mood;
 use crate::theme::{BLACK, Glow, WHITE};
@@ -92,7 +92,7 @@ fn body(canvas: Canvas, mood: Mood) -> Vec<Retained<CALayer>> {
     glass.setFrame(rect(SQUARE));
     glass.addSublayer(&along(&light));
     if matches!(mood, Mood::Thinking | Mood::Working) {
-        glass.addSublayer(&beam(canvas));
+        glass.addSublayer(&beam(canvas, runs(RUNS)));
     }
     cut(&glass, &canvas.fill(&dart, WHITE));
 
@@ -108,12 +108,35 @@ fn body(canvas: Canvas, mood: Mood) -> Vec<Retained<CALayer>> {
     parts
 }
 
+/// The same light in the small one before words, which lies there. It is
+/// calmer there, and half of the frames are enough.
+pub(crate) fn light(canvas: Canvas, area: Rect) -> Retained<CALayer> {
+    let by = area.w / SIDE;
+    let calm = Loop {
+        frames: 30.0,
+        ..runs(2 * RUNS)
+    };
+    let beam = beam(canvas, calm);
+    beam.setPosition(point(Point::new(area.w / 2.0, area.h / 2.0)));
+    beam.setAffineTransform(posed(45.0, by));
+    let light = canvas.group();
+    light.setFrame(rect(area));
+    light.addSublayer(&beam);
+    let shape = laid(&mark(), Point::default(), Point::default(), 0.0, by);
+    cut(&light, &canvas.fill(&shape, WHITE));
+    light
+}
+
+fn runs(lasts: Duration) -> Loop {
+    Loop::new("transform.translation.x", 24.0, -24.0, lasts)
+}
+
 /// A light that runs through it, from its tail to its tip, while it is busy.
-fn beam(canvas: Canvas) -> Retained<CALayer> {
+fn beam(canvas: Canvas, runs: Loop) -> Retained<CALayer> {
     let light = [0.0, 0.9, 0.0].map(|share| WHITE.faded(share));
     let long = Size::new(SIDE * 0.6, SIDE * 2.0).around(MIDDLE);
     let beam = canvas.gradient(long, &light, (0.0, 0.5), (1.0, 0.5));
-    Loop::new("transform.translation.x", 24.0, -24.0, RUNS).run(&beam, canvas);
+    runs.run(&beam, canvas);
     // Its own left is where the tip is.
     let along = canvas.group();
     along.setFrame(rect(SQUARE));

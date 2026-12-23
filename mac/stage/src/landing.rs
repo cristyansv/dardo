@@ -115,6 +115,21 @@ impl Landing {
         }))
     }
 
+    /// Of what did not work, on the display that the user is at.
+    pub fn of_failure(desk: &dyn Desk, what: &str, tried: &[String]) -> Landing {
+        let pointer = desk.pointer();
+        let Some(home) = display_of(pointer, &desk.displays()) else {
+            return Landing(Err(NO_PICTURE));
+        };
+        Landing(Ok(Wish::Draw(Box::new(Placed {
+            drawing: Drawing::failure(what, tried),
+            home,
+            host: Host::Nothing,
+            over_password: false,
+            pointer,
+        }))))
+    }
+
     /// Of the ring or the frame that says where the brain looks.
     pub fn of_look(desk: &dyn Desk, shape: InkShape, area: Rect, lasts: Duration, only: Option<i32>) -> Landing {
         let Some(home) = display_of(area.center(), &desk.displays()) else {

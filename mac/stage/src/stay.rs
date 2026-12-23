@@ -31,6 +31,12 @@ impl Stay {
         }
     }
 
+    /// From now on so long, and as long as the pointer is on it. `None`: for
+    /// good.
+    pub fn last(&mut self, lasts: Option<Duration>, now: Instant) {
+        self.until = lasts.map(|lasts| now + lasts);
+    }
+
     pub fn to_read(text: &str, since: Instant) -> Stay {
         let letters = u32::try_from(text.chars().count()).unwrap_or(u32::MAX);
         Stay::of(FINDS + LETTER.saturating_mul(letters), since)
@@ -88,6 +94,22 @@ mod tests {
         long.point(true, at(1));
         long.point(false, at(2));
         assert_eq!(long.until(), Some(at(60)), "it takes nothing away");
+    }
+
+    #[test]
+    fn it_can_be_said_again_how_long_it_stays() {
+        let start = Instant::now();
+        let at = |seconds: u64| start + Duration::from_secs(seconds);
+        let mut stay = Stay::for_good();
+        stay.last(Some(Duration::from_secs(4)), at(10));
+        assert_eq!(stay.until(), Some(at(14)));
+        stay.point(true, at(11));
+        stay.last(Some(Duration::from_secs(8)), at(12));
+        assert_eq!(stay.until(), None, "the pointer is still on it");
+        stay.point(false, at(13));
+        assert_eq!(stay.until(), Some(at(20)));
+        stay.last(None, at(15));
+        assert_eq!((stay.until(), stay.over(at(1000))), (None, None));
     }
 
     #[test]

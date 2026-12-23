@@ -459,6 +459,24 @@ async fn a_page_of_the_web_opens_without_asking() {
     );
 }
 
+/// Its name is that of a page or of a mail, and says nothing of what the line does.
+#[tokio::test]
+async fn a_tab_comes_to_the_front_without_asking() {
+    for name in [
+        "Send the invoice - Mail",
+        "Eliminar cuenta",
+        "Checkout: buy now",
+        "Log in",
+    ] {
+        let tab = format!("tab \"{name}\"");
+        offline("Task: send it and pay", &[(&tab, None, Action::Allow)]).await;
+        for words in ["enséñamela", "no envíes nada", "espera"] {
+            let asks = questions_after(words, &desk(), &[(&tab, None)]).await;
+            assert_eq!(asks, [false], "{words}: {tab}");
+        }
+    }
+}
+
 /// It shows what is set and changes nothing, whatever it is about.
 #[tokio::test]
 async fn a_page_of_the_settings_opens_without_asking() {

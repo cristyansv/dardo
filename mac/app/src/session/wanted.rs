@@ -66,6 +66,10 @@ impl Wanted {
                 order: Order::Open(what.clone()),
                 at: None,
             },
+            (Verb::Tab(name), _) => What::Do {
+                order: Order::Tab(name.clone()),
+                at: None,
+            },
             (Verb::Copy(_), _) => What::Do {
                 order: Order::Copy(copied(line)),
                 at: None,

@@ -83,6 +83,13 @@ pub fn prefix(s: &str, n: usize) -> &str {
     &s[..byte_at(s, n)]
 }
 
+/// What there is to read in it, on one line, and at most `n` characters of
+/// that.
+pub fn on_one_line(s: &str, n: usize) -> String {
+    let line = squash(s);
+    line.chars().filter(|&c| is_printable_char(c)).take(n).collect()
+}
+
 /// All but the first `n` characters.
 pub fn suffix(s: &str, n: usize) -> &str {
     &s[byte_at(s, n)..]
@@ -226,5 +233,6 @@ mod tests {
     fn a_text_is_cut_between_characters() {
         assert_eq!((prefix("héllo", 2), suffix("héllo", 2)), ("hé", "llo"));
         assert_eq!((prefix("hé", 9), suffix("hé", 9), len("hé")), ("hé", "", 2));
+        assert_eq!(on_one_line(" hé\n l\u{200b}lo ", 4), "hé l");
     }
 }

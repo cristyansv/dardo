@@ -13,7 +13,7 @@ const MAX_NAME: usize = 60;
 const MAX_WORDS: usize = 4;
 
 /// What makes a task of a name in Spanish: "Slack y dime…".
-const JOINING: [&str; 15] = [
+pub const JOINING: [&str; 15] = [
     "y", "e", "en", "con", "para", "por", "que", "a", "al", "desde", "hasta", "sobre", "luego", "si", "como",
 ];
 /// No name begins with one of these.
@@ -22,8 +22,8 @@ const NOT_A_NAME: [&str; 21] = [
     "mas", "nuevo", "nueva", "todo", "todos", "todas",
 ];
 /// Most often not the app or the folder of that name: the settings or the
-/// preview of what is in front, or a new tab.
-const SELDOM_MEANT: [&str; 12] = [
+/// preview of what is in front.
+const SELDOM_MEANT: [&str; 10] = [
     "home",
     "preview",
     "vista previa",
@@ -33,8 +33,6 @@ const SELDOM_MEANT: [&str; 12] = [
     "ajustes",
     "configuracion",
     "buscar",
-    "tab",
-    "window",
     "up",
 ];
 /// "the Mail" is one that came.
@@ -57,6 +55,8 @@ pub fn name_to_open(said: &str, overheard: bool) -> Option<String> {
     let is_task = is_task(name)
         || words.first().is_none_or(|first| NOT_A_NAME.contains(first))
         || words.iter().any(|word| JOINING.contains(word))
+        // "Private window", "pestaña de ajustes".
+        || matches!(words[..], [.., "tab" | "window"] | ["pestana" | "ventana", ..])
         // "Monitor de Actividad" is an app, and "el correo de Ana" a mail.
         || has_article && !says_what && words.iter().any(|word| ["de", "del"].contains(word));
     if !is_name || !fits || is_unclear || is_task {

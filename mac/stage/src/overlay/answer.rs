@@ -14,12 +14,10 @@ use crate::geometry::display_of;
 use crate::life::earliest;
 use crate::mood::Mood;
 use crate::scene::Scene;
+use crate::standing::Standing;
 use crate::taken::Taken;
 use crate::touch::Touch;
 use crate::underline::grown;
-
-/// It goes elsewhere when it hides that much: any words, or half of a shape.
-const TOO_MUCH: f64 = 0.5;
 
 #[derive(Default)]
 pub(super) struct OnAnswer(Option<Shown>);
@@ -28,8 +26,8 @@ struct Shown {
     number: u64,
     card: Card,
     window: Window,
-    /// What it is about and its display, when it got its place.
-    placed: Option<(Option<Rect>, Rect)>,
+    /// By what it is about, and its display.
+    standing: Standing<(Option<Rect>, Rect)>,
 }
 
 impl OnAnswer {
@@ -103,32 +101,23 @@ impl Shown {
             touch.clone(),
         );
         if setting.look.is_glass() {
-            card.blur(setting.marker);
+            card.plate.blur(setting.marker);
         }
-        hear_moves(&card.view);
+        hear_moves(&card.plate.view);
         let touch = touch.clone();
         let closes = Closes::new(card.cross, move || touch(Touch::Dismiss(number)));
         let area = card.place(None, home.area, &Taken::default());
-        let window = Window::new(setting, Level::Answer, &card.view, area, Some(closes));
+        let window = Window::new(setting, Level::Answer, &card.plate.view, area, Some(closes));
         Shown {
             number,
             card,
             window,
-            placed: None,
+            standing: Standing::nowhere(),
         }
     }
 
-    /// Somebody reads it: it stays where it is unless that hides too much.
     fn place(&mut self, about: Option<Rect>, display: Rect, taken: &Taken) {
-        let by = Some((about, display));
-        let hides = taken.hidden_by(self.window.area());
-        if self.placed == by && hides < TOO_MUCH {
-            return;
-        }
-        let best = self.card.place(about, display, taken);
-        if self.placed != by || taken.hidden_by(best) < hides {
-            self.window.place(best);
-        }
-        self.placed = by;
+        let best = || Some(self.card.place(about, display, taken));
+        self.window.place(self.standing.stand((about, display), taken, best));
     }
 }

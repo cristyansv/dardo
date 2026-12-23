@@ -2,12 +2,12 @@
 
 use std::sync::LazyLock;
 
-use dardo_text::pattern::{Flags, Pattern};
+use dardo_text::pattern::{Flags, Pattern, group};
 use serde_json::Value;
 
 /// Keeps what happened, for whoever looks into a run later. It stays on this
 /// computer; the user's memory and app notes are never in it, and what was
-/// typed is taken out of it: see [`untyped`].
+/// typed and the names of their tabs are taken out of it: see [`untyped`].
 pub trait Journal {
     fn note(&self, what: &'static str, details: Value);
 }
@@ -17,7 +17,8 @@ impl Journal for () {
     fn note(&self, _: &'static str, _: Value) {}
 }
 
-/// Words to keep, without the text of a line that types: it can be a password.
+/// Words to keep, without the text of a line that types, which can be a
+/// password, and [without the names](without_tabs) of tabs.
 pub fn untyped(words: &str) -> String {
     static TYPES: LazyLock<Pattern> = LazyLock::new(|| {
         let flags = Flags {
@@ -26,7 +27,20 @@ pub fn untyped(words: &str) -> String {
         };
         Pattern::new(r"\b(?:type|write)\b.*", flags)
     });
-    TYPES.replace(words, |_| "type [redacted]".into())
+    TYPES.replace(&without_tabs(words), |_| "type [redacted]".into())
+}
+
+/// When no tab has a name, the app lists those that are there: for the model
+/// that chooses among them, and for nobody else.
+pub fn without_tabs(words: &str) -> String {
+    static LISTED: LazyLock<Pattern> = LazyLock::new(|| {
+        let flags = Flags {
+            multiline: true,
+            ..Flags::default()
+        };
+        Pattern::new(r"\bno_tab: .*?(\)?)$", flags)
+    });
+    LISTED.replace(words, |found| format!("no_tab{}", group(found, 1)))
 }
 
 #[cfg(test)]
@@ -45,6 +59,10 @@ mod tests {
             ),
             ("rejected \"type \\\"hunter2\": no end", "rejected \"type [redacted]"),
             ("open \"Typewriter\"", "open \"Typewriter\""),
+            (
+                "tab \"Ana\" (error: no_tab: Mail: \"The divorce (2)\")\npress a",
+                "tab \"Ana\" (error: no_tab)\npress a",
+            ),
         ] {
             assert_eq!(untyped(words), kept);
         }

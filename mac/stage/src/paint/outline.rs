@@ -95,7 +95,8 @@ impl Outline {
                 let start = new.start(*points.first()?);
                 smooth(points).into_iter().fold(start, Outline::curve)
             }
-            Shape::Step(..) | Shape::Label(_) | Shape::Text(_) | Shape::Note(_) | Shape::Answer(_) => return None,
+            Shape::Step(..) | Shape::Label(_) | Shape::Text(_) => return None,
+            Shape::Note(_) | Shape::Answer(_) | Shape::Failure => return None,
         })
     }
 

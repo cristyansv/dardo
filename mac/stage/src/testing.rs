@@ -6,15 +6,19 @@ use std::time::{Duration, Instant};
 use dardo_system::{Display, Point, Rect};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
+use objc2_core_foundation::CGRect;
 use objc2_quartz_core::CALayer;
 
+use crate::answer::plain;
 use crate::board::Mark;
 use crate::choices::TextSize;
 use crate::colour::{self, Colour};
+use crate::layout::places;
 use crate::motion::Motion;
-use crate::overlay::Card;
-use crate::paint::{self, Canvas, Companion, Drawings, ICON, Rings, at_once, picture, rect};
+use crate::overlay::{Card, Checklist};
+use crate::paint::{self, Canvas, Companion, Drawings, ICON, Rings, at_once, cover, picture, point, rect};
 use crate::scene::Scene;
+use crate::shape::Shape;
 use crate::taken::Taken;
 use crate::theme::Look;
 use crate::underline::grown;
@@ -40,8 +44,12 @@ pub struct Read {
     pub notice: Option<(String, String)>,
     /// How long the question or the notice waits still.
     pub left: Option<Duration>,
+    /// The parts of what the agent does, and how many are done.
+    pub plan: Option<(Vec<String>, usize)>,
     /// How many drawings there are.
     pub drawings: usize,
+    /// What did not work, and what was tried for it, a line for each.
+    pub failed: Option<String>,
     /// Where the companion was sent.
     pub goes_to: Option<Point>,
     /// How loud the user speaks.
@@ -63,7 +71,10 @@ impl Scene {
             asks: self.question.as_ref().map(|question| question.about.clone()),
             notice: (self.notice.as_ref()).map(|notice| (notice.about.clone(), notice.stops.clone())),
             left: self.wait().map(|wait| wait.left(now)),
+            plan: self.list(now).map(|(plan, _)| (plan.steps.to_vec(), plan.done)),
             drawings: self.marks.iter().filter(|mark| !mark.life.is_gone(now)).count(),
+            failed: (self.card(now).filter(|mark| mark.drawing.shape == Shape::Failure))
+                .map(|mark| plain(&mark.drawing.words)),
             goes_to: self.place(now).or_else(|| self.trip.as_ref().and_then(|trip| trip.to)),
             voice: self.voice,
             text_size: self.choices.text_size,
@@ -138,12 +149,16 @@ impl Shot {
             desk.addSublayer(&rings.layer);
             let mut drawings = Drawings::new(canvas, display);
             drawings.arrange(scene, None, now);
-            let card = self.card(canvas, scene, &drawings.taken(), now);
+            let mut taken = drawings.taken();
+            let list = self.list(canvas, scene, &taken, now);
+            taken.list = list.as_ref().map(|(area, _)| *area);
+            let card = self.card(canvas, scene, &taken, now);
             drawings.show(scene, card.as_ref().map(|(number, area, _)| (*number, *area)), now);
             let hovered = drawings.at(self.pointer, now);
             drawings.hover(hovered.map(|(number, _)| number));
             desk.addSublayer(&drawings.layer);
-            if let Some((_, _, card)) = card {
+            let list = list.into_iter().flat_map(|(_, list)| list);
+            for card in list.chain(card.map(|(_, _, card)| card)) {
                 desk.addSublayer(&card);
             }
             let mut companion = Companion::new(canvas, self.area);
@@ -168,10 +183,42 @@ impl Shot {
         let area = card.place(drawing.shape.bounds(), self.area, taken);
         card.underline(grown(mark.life.seen_with(canvas.look).arrived(), now));
         let layer = card.picture(main, canvas, self.scrolled);
-        // The desk counts from its bottom.
-        let (x, y) = (area.x - self.area.x, self.area.bottom() - area.bottom());
-        layer.setFrame(rect(Rect::new(x, y, area.w, area.h)));
+        layer.setFrame(self.on_desk(area));
         Some((*number, area, layer))
+    }
+
+    /// The list of what the agent does, whose window is never shown: where it
+    /// is, what is around it, and itself.
+    fn list(
+        &self,
+        canvas: Canvas,
+        scene: &Scene,
+        taken: &Taken,
+        now: Instant,
+    ) -> Option<(Rect, [Retained<CALayer>; 2])> {
+        let (plan, life) = scene.list(now)?;
+        let main = MainThreadMarker::new().expect("AppKit makes a card only on the main thread");
+        let mut list = Checklist::new(main, canvas, plan, self.area, Rc::new(|_| {}));
+        list.show(plan, now);
+        let area = taken.best(places(list.plate.size, self.area, None))?;
+        let layer = list.picture(main, canvas);
+        layer.setFrame(self.on_desk(area));
+        let around = list.plate.around(canvas);
+        around.layer.setPosition(point(Point::new(area.x, area.y)));
+        let on = canvas.group();
+        cover(&on, self.area);
+        on.setGeometryFlipped(true);
+        on.addSublayer(&around.layer);
+        for layer in [&on, &layer] {
+            layer.setOpacity(life.opacity(now) as f32);
+        }
+        Some((area, [on, layer]))
+    }
+
+    /// The desk counts from its bottom.
+    fn on_desk(&self, area: Rect) -> CGRect {
+        let (x, y) = (area.x - self.area.x, self.area.bottom() - area.bottom());
+        rect(Rect::new(x, y, area.w, area.h))
     }
 }
 

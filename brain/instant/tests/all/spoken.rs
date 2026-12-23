@@ -5,7 +5,7 @@ use dardo_instant::{Last, Situation, recognize};
 use dardo_kernel::{Frame, Platform};
 use dardo_lines::testing::line as command;
 
-const LIVE: Situation = Situation {
+pub const LIVE: Situation = Situation {
     platform: Platform::Macos,
     app: Some("Google Chrome"),
     now: 100.0,
@@ -20,7 +20,7 @@ fn line_in(situation: Situation, text: &str) -> Option<String> {
 }
 
 /// Each line, and all the ways to ask for it.
-fn assert_orders(situation: Situation, table: &[(&str, &[&str])]) {
+pub fn assert_orders(situation: Situation, table: &[(&str, &[&str])]) {
     for (line, texts) in table {
         for text in *texts {
             assert_eq!(line_in(situation.clone(), text).as_deref(), Some(*line), "{text:?}");
@@ -28,7 +28,7 @@ fn assert_orders(situation: Situation, table: &[(&str, &[&str])]) {
     }
 }
 
-fn assert_for_the_model(situation: Situation, texts: &[&str]) {
+pub fn assert_for_the_model(situation: Situation, texts: &[&str]) {
     for text in texts {
         assert_eq!(recognize(text, &situation), None, "{text:?}");
     }
@@ -823,8 +823,13 @@ fn right_after_something_was_shown_little_says_that_it_can_go() {
         last: Some(Last::said(LIVE.now - ago)),
         ..LIVE
     };
+    let stays = Situation {
+        last: Some(Last::stays(LIVE.now - 99.0)),
+        ..LIVE
+    };
     for shown in [
         said(3.0),
+        stays,
         after("answer \"Because.\""),
         after("label 10 10 \"here\""),
         after("point 9 9"),

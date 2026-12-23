@@ -184,6 +184,23 @@ fn in_the_background_it_acts_in_one_app() {
 }
 
 #[test]
+fn what_did_not_work_comes_with_what_was_tried() {
+    let error = |tried: Option<Vec<String>>| ErrorEvent {
+        code: "failed".into(),
+        message: "It is gone.".into(),
+        speech_fallback: None,
+        tried,
+    };
+    let tried = vec!["Open it: no".into(), "Look for it".into()];
+    let note = || Some("It is gone.".into());
+    assert_eq!(
+        what_went_wrong(error(Some(tried)), note()),
+        "It is gone.\n  x Open it: no\n  x Look for it"
+    );
+    assert_eq!(what_went_wrong(error(None), None), "It is gone.");
+}
+
+#[test]
 fn escape_twice_ends_the_task_and_not_the_program() {
     let computer = Computer::new(&["wait 9000"]);
     PATIENCE.set(Some(10));

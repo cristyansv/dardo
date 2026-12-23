@@ -111,7 +111,8 @@ does not take it.
 
 Just talk. It listens from the start, your words become text on your Mac, and it
 begins a moment after you stop. What needs no thinking happens at once: "scroll
-down", "next tab", "type I'll be late and send it", "take a screenshot".
+down", "next tab", "go to the budget tab", "type I'll be late and send it", "take
+a screenshot".
 
 - **Live**, in the menu bar, is that listening. Press **Control twice** to mute it,
   and twice again to unmute it. "Mute" and "deja de escuchar" mute it too. To say
@@ -162,6 +163,8 @@ how you are signed in. Check that the terms of your plan allow it.
 - Your screen and what you ask go to the model you picked, and to nobody with a
   model on your computer. The app names everybody who gets something, and asks
   before the first picture leaves.
+- When you ask for a tab and none has that name, your model gets the names of the
+  tabs and windows that you have open, at most 40, to find the one you mean.
 - Your Mac judges which steps are risky. Only `dardo serve` with an OpenAI key
   asks OpenAI, too.
 - Your voice stays on your Mac, unless you pick a service to hear you.

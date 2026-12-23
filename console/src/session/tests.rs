@@ -482,6 +482,14 @@ fn only_the_app_it_is_about_may_be_opened() {
 }
 
 #[test]
+fn it_knows_no_tabs_by_their_name() {
+    let cannot = "bad_command: this client cannot go to a tab by its name yet";
+    for (mode, answer) in [(Mode::Drive, cannot), (Mode::DryRun, "ok")] {
+        assert_eq!(world(mode, None).at_work().does(&["tab \"Audio\""]), [answer]);
+    }
+}
+
+#[test]
 fn guide_never_acts() {
     let mut world = world(Mode::Guide, None).at_work();
     let done = world.does(&["say \"Look here\"", "point 10 20 \"Save\"", "click 10 20"]);

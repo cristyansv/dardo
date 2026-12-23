@@ -88,13 +88,13 @@ impl Drawn {
                 drawn.said = Some(area);
                 return drawn;
             }
-            Shape::Answer(about) => {
+            Shape::Answer(_) | Shape::Failure => {
                 let Some(card) = card else { return drawn };
                 let around = Around::new(canvas);
                 around.fit(Size::new(card.w, card.h), layout::CARD * canvas.zoom());
                 around.layer.setPosition(point(Point::new(card.x, card.y)));
                 drawn.layer.addSublayer(&around.layer);
-                if let Some(about) = about {
+                if let Shape::Answer(Some(about)) = &drawing.shape {
                     drawn.link(canvas, card, *about, colour);
                 }
                 return drawn;

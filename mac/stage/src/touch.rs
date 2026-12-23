@@ -20,6 +20,8 @@ pub enum Touch {
     DismissWindow(u64),
     /// All of them go.
     Clear,
+    /// The list of what the agent does goes, and stays away.
+    DismissPlan,
     /// No more drawings, until the user says so.
     Pause,
     /// The answer goes to the pasteboard.
@@ -37,4 +39,6 @@ pub enum Waits {
     Words(Instant),
     /// By its number.
     Answer(u64),
+    /// The list of what the agent does.
+    Plan,
 }

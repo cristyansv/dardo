@@ -14,7 +14,7 @@ use crate::flight;
 use crate::following::{Host, Seen, Watch};
 use crate::landing::{Erase, Landing, Look, Placed, Wish};
 use crate::life::Life;
-use crate::scene::{BREATH, Does, Ring, Trip};
+use crate::scene::{BREATH, Does, Ring, Scene, Trip};
 use crate::shape::{Shape, Tool};
 use crate::stress::read;
 
@@ -62,8 +62,11 @@ impl Stage {
     }
 
     fn place(&mut self, placed: Placed, now: Instant) -> Result<(), &'static str> {
-        if self.paused {
-            return Err("draw_paused: the user turned drawing off");
+        match placed.drawing.shape {
+            // They asked for it, and have to know that nobody goes on with it.
+            Shape::Failure => self.change(Scene::close_plan),
+            _ if self.paused => return Err("draw_paused: the user turned drawing off"),
+            _ => {}
         }
         if placed.over_password {
             return Err("draw_secure_field: never drawn over a password field");
@@ -140,6 +143,7 @@ impl Stage {
         self.change(|scene| {
             scene.bubble = None;
             scene.moods.forget();
+            scene.close_plan();
             scene.rings = Arc::default();
             // One that shows something has nothing to show any more.
             scene.trip.take_if(|trip| !trip.stays.is_zero());
@@ -180,18 +184,81 @@ impl Stage {
 
 #[cfg(test)]
 mod tests {
+    use dardo_protocol::Label;
     use dardo_protocol::brain::InkShape;
     use dardo_system::{Handle, Rect};
 
     use super::super::tests::{PICTURE, World};
     use super::*;
     use crate::choices::Choices;
-    use crate::scene::Scene;
     use crate::testing::line;
     use crate::touch::Touch;
 
     fn by_user(kind: DrawKind, ids: &[&str]) -> Option<DrawEvent> {
         Some(event(kind, ids.iter().map(|id| id.to_string()).collect(), DrawBy::User))
+    }
+
+    /// What did not work, after so many milliseconds.
+    fn fails(world: &mut World, ms: u64) {
+        let landing = Landing::of_failure(&world.desk, "It is gone.", &["Look for it".into()]);
+        world.stage.draw(landing, world.at(ms)).unwrap();
+    }
+
+    #[test]
+    fn what_did_not_work_stays_until_they_close_it_or_ask_for_more() {
+        const GONE: &[&str] = &[];
+        const FAILED: &[&str] = &["## It is gone.\n- Look for it"];
+        let hour = 60 * 60 * 1000;
+        let mut world = World::new();
+        fails(&mut world, 0);
+        assert!(world.stage.watch(world.at(hour)).is_none(), "it hangs on nothing");
+        assert_eq!(world.drawn(), FAILED);
+        assert!(world.scene().card(world.at(hour)).is_some() && world.stage.is_read(world.at(hour)));
+        let closes: [&dyn Fn(&mut World); 4] = [
+            &|world| {
+                let number = world.scene().marks[0].number;
+                let closed = world.stage.touched(&Touch::Dismiss(number), world.at(hour));
+                assert_eq!(closed, by_user(DrawKind::Dismissed, &[]));
+            },
+            &|world| {
+                let closed = world.stage.touched(&Touch::Clear, world.at(hour));
+                assert_eq!(closed, by_user(DrawKind::Cleared, &[]), "with Esc");
+            },
+            &|world| world.draw_at("clear", hour).unwrap(),
+            &|world| world.stage.user_begins(),
+        ];
+        for close in closes {
+            fails(&mut world, 0);
+            assert_eq!(world.drawn(), FAILED);
+            close(&mut world);
+            assert_eq!(world.drawn(), GONE);
+        }
+    }
+
+    #[test]
+    fn what_did_not_work_takes_the_place_of_the_list() {
+        let mut world = World::new();
+        world.stage.label(Label::Working, world.start);
+        let steps = ["Find it", "Copy it", "Send it"].map(String::from);
+        world.stage.plan(&steps, 1, world.at(0));
+        assert!(world.scene().list(world.at(100)).is_some());
+        fails(&mut world, 100);
+        assert!(world.scene().list(world.at(100)).is_none(), "nobody goes on with it");
+        assert!(world.scene().card(world.at(100)).is_some());
+    }
+
+    #[test]
+    fn there_is_one_card_and_what_did_not_work_is_always_told() {
+        let mut world = World::new();
+        world.draw("answer \"It is there.\"").unwrap();
+        fails(&mut world, 100);
+        assert_eq!(world.drawn(), ["## It is gone.\n- Look for it"]);
+        world.draw_at("answer \"It is there.\"", 200).unwrap();
+        assert_eq!(world.drawn(), ["It is there."]);
+        world.stage.pause(true, world.at(300));
+        assert!(world.draw_at("answer \"It is there.\"", 400).is_err());
+        fails(&mut world, 400);
+        assert_eq!(world.drawn().len(), 1, "they have asked for it");
     }
 
     #[test]

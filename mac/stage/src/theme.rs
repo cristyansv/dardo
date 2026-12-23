@@ -66,6 +66,16 @@ impl Look {
         self.pick(brand::STRESSED)
     }
 
+    /// Of what did not work.
+    pub fn wrong(self) -> Colour {
+        self.pick(brand::WRONG)
+    }
+
+    /// Of what is over, and of a ring that waits to be ticked off.
+    pub fn pale(self) -> Colour {
+        self.pick(brand::PALE_INK)
+    }
+
     /// Of the line under that, from its first letter to its last.
     pub fn underline(self) -> [Colour; 4] {
         brand::UNDER.map(|part| self.pick(part))
