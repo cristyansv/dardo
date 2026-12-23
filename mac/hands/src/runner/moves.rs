@@ -42,7 +42,7 @@ impl Runner {
             return None;
         };
         let app = match scope.mode {
-            Mode::Background => self.app_behind(scope.app.as_ref(), Some(*from))?,
+            Mode::Background => self.app_behind(scope.app.as_ref(), Some(*from)).ok()?,
             Mode::Drive => self.desk.process(self.desk.clicked(*from)?.pid)?,
             _ => return None,
         };

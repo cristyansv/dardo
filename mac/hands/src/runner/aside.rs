@@ -7,9 +7,9 @@
 use freefall_protocol::{Mode, NotDone};
 use freefall_system::{App, Point};
 
+use super::Runner;
 use super::open::SHOWS_WITHIN;
 use super::send::is_so_within;
-use super::{Runner, no_app};
 use crate::brake::Ticket;
 use crate::echo::app_of;
 use crate::frames::Focus;
@@ -29,7 +29,7 @@ impl Runner {
             return Ok(());
         }
         let only = match &scope.app {
-            Some(app) => Some(self.process_of(app).ok_or_else(no_app)?.pid),
+            Some(app) => Some(self.process_of(app)?.pid),
             None => None,
         };
         let events = self.plan(action);

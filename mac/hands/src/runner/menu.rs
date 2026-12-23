@@ -39,7 +39,7 @@ impl Runner {
                 Some(window.pid).filter(|pid| !self.is_panel(*pid, *at))?
             }
             Order::Act(Action::Press(keys)) if matches!(keys[..], ["return" | "space"]) => match scope.mode {
-                Mode::Background => self.app_behind(scope.app.as_ref(), None)?.pid,
+                Mode::Background => self.app_behind(scope.app.as_ref(), None).ok()?.pid,
                 _ => self.desk.front()?.pid,
             },
             _ => return None,

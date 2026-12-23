@@ -5,6 +5,7 @@ use std::ffi::c_void;
 use std::ptr::{self, NonNull};
 use std::sync::Arc;
 
+use objc2::MainThreadMarker;
 use objc2_application_services::{
     AXCopyMultipleAttributeOptions, AXError, AXTextMarkerRange, AXUIElement, AXValue, AXValueType,
 };
@@ -58,6 +59,11 @@ impl Node {
             patience: Some(seconds),
             ..self
         }
+    }
+
+    /// Whether it may be told to do something from this thread.
+    fn may_be_told(&self) -> bool {
+        may_tell(self.pid(), MainThreadMarker::new().is_some())
     }
 
     fn found(&self, element: CFRetained<AXUIElement>) -> Handle {
@@ -159,6 +165,12 @@ fn is_done(told: AXError) -> bool {
     matches!(told, AXError::Success | AXError::CannotComplete)
 }
 
+/// Within this program no message goes out: AppKit does it in the thread that
+/// asks, and ends the program when that is not the main one.
+fn may_tell(pid: i32, on_main: bool) -> bool {
+    on_main || pid != std::process::id() as i32
+}
+
 fn unanswered<T>(error: AXError) -> Answer<T> {
     match error {
         AXError::NoValue | AXError::AttributeUnsupported => Ok(None),
@@ -213,6 +225,9 @@ impl Element for Node {
     }
 
     fn set(&self, name: &str, value: Attribute) -> bool {
+        if !self.may_be_told() {
+            return false;
+        }
         let name = CFString::from_str(name);
         // SAFETY: the app refuses a value of a kind it did not expect.
         let set = |value: &CFType| is_done(unsafe { self.element.set_attribute_value(&name, value) });
@@ -247,7 +262,7 @@ impl Element for Node {
 
     fn perform(&self, action: &str) -> bool {
         // SAFETY: a plain call on an element we hold.
-        is_done(unsafe { self.element.perform_action(&CFString::from_str(action)) })
+        self.may_be_told() && is_done(unsafe { self.element.perform_action(&CFString::from_str(action)) })
     }
 
     fn at(&self, point: Point) -> Option<Handle> {
@@ -331,6 +346,8 @@ fn unwrapped<T>(value: &AXValue, kind: AXValueType, mut out: T) -> T {
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
     use objc2_core_foundation::kCFNull;
 
     use super::*;
@@ -363,6 +380,19 @@ mod tests {
         ] {
             assert!(!is_done(no), "{no:?}");
         }
+    }
+
+    /// The hands pressed the icon of Freefall itself: its menu closed in their
+    /// thread, and AppKit ended the program.
+    #[test]
+    fn only_the_main_thread_tells_this_program_to_do_something() {
+        let own = std::process::id() as i32;
+        assert!(!may_tell(own, false));
+        assert!(may_tell(own, true));
+        assert!(may_tell(own + 1, false));
+        // Also when all tests run on the main thread, one after the other.
+        let elsewhere = |pid| thread::spawn(move || Node::app(pid).may_be_told()).join().unwrap();
+        assert!(!elsewhere(own) && elsewhere(own + 1));
     }
 
     #[test]
